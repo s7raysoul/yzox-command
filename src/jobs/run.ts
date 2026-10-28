@@ -28,12 +28,17 @@ export async function startJob(type: JobType, payload: Payload, userId: string |
   // En production (APP_URL et JOB_SECRET définis sur Netlify) ; en local ces variables sont absentes.
   const siteUrl = process.env.APP_URL;
   if (siteUrl && process.env.JOB_SECRET) {
+    // Une fonction d'arrière-plan répond toujours 202 ; toute autre réponse (redirection, erreur) signale un problème.
     const res = await fetch(`${siteUrl}/.netlify/functions/jobs-background`, {
       method: "POST",
+      redirect: "manual",
       headers: { "content-type": "application/json", "x-job-secret": process.env.JOB_SECRET ?? "" },
       body: JSON.stringify({ jobId: job.id }),
     });
-    if (!res.ok && res.status !== 202) throw new Error(`Déclenchement de la tâche impossible (${res.status}).`);
+    if (res.status !== 202) {
+      await supabase.from("jobs").update({ status: "error", error: `Déclenchement impossible (HTTP ${res.status}).` }).eq("id", job.id);
+      throw new Error(`Déclenchement de la tâche impossible (${res.status}).`);
+    }
   } else {
     void executeJob(job.id);
   }
