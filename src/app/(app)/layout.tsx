@@ -3,33 +3,75 @@ import { requireUser } from "@/lib/auth";
 import { signOut } from "../login/actions";
 import { NavLink } from "./nav-link";
 
+function Logo() {
+  return (
+    <Link href="/" className="flex items-center gap-2.5">
+      <span className="grid size-8 place-items-center rounded-lg bg-gradient-to-br from-[#5b8cff] to-[#2a4fd6] text-sm font-bold text-white shadow-[0_0_20px_rgba(91,140,255,0.35)]">
+        Y
+      </span>
+      <span className="text-[15px] font-semibold tracking-tight text-sidebar-fg">
+        Yzox <span className="font-normal text-sidebar-muted">Command</span>
+      </span>
+    </Link>
+  );
+}
+
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const { user } = await requireUser();
+  const { supabase, user } = await requireUser();
+  const { count: toValidate } = await supabase
+    .from("offer_drafts")
+    .select("id", { count: "exact", head: true })
+    .in("status", ["brouillon", "pret"]);
+
+  const nav = (
+    <>
+      <NavLink href="/" icon="home">
+        Tableau de bord
+      </NavLink>
+      <NavLink href="/projets" icon="projects">
+        Projets
+      </NavLink>
+      <NavLink href="/a-valider" icon="inbox" badge={toValidate ?? 0}>
+        À valider
+      </NavLink>
+      <NavLink href="/entreprises" icon="companies">
+        Entreprises
+      </NavLink>
+    </>
+  );
 
   return (
-    <>
-      <header className="bg-slate-900">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
-          <Link href="/" className="text-lg font-semibold tracking-tight text-white">
-            Yzox <span className="text-amber-400">Command</span>
-          </Link>
-          <nav className="order-last -mx-1 flex basis-full gap-1 overflow-x-auto px-1 sm:order-none sm:flex-1 sm:basis-auto">
-            <NavLink href="/">Tableau de bord</NavLink>
-            <NavLink href="/projets">Projets</NavLink>
-            <NavLink href="/a-valider">À valider</NavLink>
-            <NavLink href="/entreprises">Entreprises</NavLink>
-          </nav>
-          <div className="ml-auto flex items-center gap-3 text-sm">
-            <span className="hidden text-slate-400 sm:inline">{user.email}</span>
-            <form action={signOut}>
-              <button type="submit" className="rounded-md px-2 py-1 text-slate-300 hover:bg-white/10 hover:text-white">
-                Déconnexion
-              </button>
-            </form>
-          </div>
+    <div className="flex min-h-screen flex-col lg:flex-row">
+      {/* Menu latéral (ordinateur) */}
+      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-sidebar-line bg-sidebar px-4 py-5 lg:flex">
+        <div className="px-2">
+          <Logo />
         </div>
+        <nav className="mt-8 flex flex-col gap-1">{nav}</nav>
+        <div className="mt-auto space-y-2 border-t border-sidebar-line px-2 pt-4">
+          <p className="truncate text-xs text-sidebar-muted">{user.email}</p>
+          <form action={signOut}>
+            <button type="submit" className="text-xs font-medium text-sidebar-muted hover:text-sidebar-fg">
+              Se déconnecter
+            </button>
+          </form>
+        </div>
+      </aside>
+
+      {/* Barre du haut (téléphone et tablette) */}
+      <header className="sticky top-0 z-10 border-b border-sidebar-line bg-sidebar/95 backdrop-blur lg:hidden">
+        <div className="flex items-center justify-between px-4 py-3">
+          <Logo />
+          <form action={signOut}>
+            <button type="submit" className="text-xs font-medium text-sidebar-muted hover:text-sidebar-fg">
+              Déconnexion
+            </button>
+          </form>
+        </div>
+        <nav className="flex gap-1 overflow-x-auto px-3 pb-2">{nav}</nav>
       </header>
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">{children}</main>
-    </>
+
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 lg:px-10 lg:py-10">{children}</main>
+    </div>
   );
 }

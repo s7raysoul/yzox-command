@@ -22,7 +22,7 @@ export default async function EditCompanyPage({ params }: { params: Promise<{ id
         <DeleteCompanyButton action={deleteCompany.bind(null, company.id)} name={company.name} />
       </div>
       <CompanyForm company={company} action={updateCompany.bind(null, company.id)} submitLabel="Enregistrer" />
-      <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+      <section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
         <h2 className="font-semibold">Envoi des e-mails (Infomaniak)</h2>
         <MailSettingsForm
           summary={mailSummary}

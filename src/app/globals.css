@@ -1,11 +1,111 @@
 @import "tailwindcss";
 
+/*
+ * Palette Yzox Command : style premium, accent bleu.
+ * Les couleurs sont des variables : le mode sombre suit automatiquement le réglage de l'appareil.
+ */
+:root {
+  --bg: #f5f7fb;
+  --surface: #ffffff;
+  --surface-2: #f0f3f8;
+  --line: #e3e8f0;
+  --line-strong: #cfd7e3;
+  --fg: #0e1626;
+  --fg-2: #334155;
+  --muted: #64748b;
+  --faint: #94a3b8;
+
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-soft: #e8efff;
+
+  --success: #047857;
+  --success-soft: #e6f6ee;
+  --warning: #a35b06;
+  --warning-soft: #fdf4e3;
+  --danger: #b91c1c;
+  --danger-soft: #fdecec;
+
+  /* Menu latéral : sombre dans les deux modes, pour l'aspect premium. */
+  --sidebar: #0b1120;
+  --sidebar-line: rgba(255, 255, 255, 0.07);
+  --sidebar-fg: #e6ebf3;
+  --sidebar-muted: #8a94a6;
+
+  --glow: radial-gradient(1200px 500px at 70% -10%, rgba(37, 99, 235, 0.08), transparent 60%);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #080c14;
+    --surface: #0f1522;
+    --surface-2: #161e2e;
+    --line: rgba(255, 255, 255, 0.07);
+    --line-strong: rgba(255, 255, 255, 0.13);
+    --fg: #e8edf5;
+    --fg-2: #c2cad6;
+    --muted: #8a94a6;
+    --faint: #5d6778;
+
+    --accent: #5b8cff;
+    --accent-hover: #7aa2ff;
+    --accent-soft: rgba(91, 140, 255, 0.13);
+
+    --success: #4ade80;
+    --success-soft: rgba(74, 222, 128, 0.11);
+    --warning: #fbbf24;
+    --warning-soft: rgba(251, 191, 36, 0.11);
+    --danger: #f87171;
+    --danger-soft: rgba(248, 113, 113, 0.11);
+
+    --sidebar: #060a12;
+    --glow: radial-gradient(1200px 500px at 70% -10%, rgba(91, 140, 255, 0.12), transparent 60%);
+    color-scheme: dark;
+  }
+}
+
 @theme inline {
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-fg: var(--fg);
+  --color-fg-2: var(--fg-2);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-line: var(--sidebar-line);
+  --color-sidebar-fg: var(--sidebar-fg);
+  --color-sidebar-muted: var(--sidebar-muted);
 }
 
 body {
-  background: var(--color-slate-50);
-  color: var(--color-slate-900);
+  background: var(--glow), var(--bg);
+  background-attachment: fixed;
+  color: var(--fg);
+}
+
+/* Champs de formulaire lisibles dans les deux modes. */
+input,
+textarea,
+select {
+  color-scheme: inherit;
+}
+
+::selection {
+  background: var(--accent-soft);
 }

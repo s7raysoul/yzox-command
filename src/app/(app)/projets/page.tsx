@@ -3,6 +3,7 @@ import type { Analysis } from "@/analysis/prompt";
 import { requireUser } from "@/lib/auth";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { CANTONS, CFC_LABELS, SOURCE_SHORT_LABELS } from "@/lib/referentiels";
+import { PageHeader } from "../page-header";
 
 const KINDS = [
   { code: "enquete", label: "Mises à l'enquête" },
@@ -10,9 +11,9 @@ const KINDS = [
 ] as const;
 
 const SCORE_LABELS: Record<number, { label: string; className: string }> = {
-  3: { label: "Très pertinent", className: "bg-emerald-600 text-white" },
-  2: { label: "Pertinent", className: "bg-emerald-50 text-emerald-800" },
-  1: { label: "Possible", className: "bg-slate-100 text-slate-600" },
+  3: { label: "Très pertinent", className: "bg-success text-white" },
+  2: { label: "Pertinent", className: "bg-success-soft text-success" },
+  1: { label: "Possible", className: "bg-surface-2 text-muted" },
 };
 
 const PROJECT_FIELDS =
@@ -72,14 +73,17 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">{company ? `Projets pour ${company.name}` : "Projets"}</h1>
-        {count != null && count > 0 && (
-          <p className="text-sm text-slate-500">
-            {count > 100 ? `100 plus récents sur ${count}` : `${count} projet${count > 1 ? "s" : ""}`}
-          </p>
-        )}
-      </div>
+      <PageHeader
+        eyebrow={company ? "Projets pertinents" : "Tous les projets"}
+        title={company ? company.name : "Projets"}
+        description={
+          count != null && count > 0
+            ? count > 100
+              ? `Les 100 plus récents sur ${count.toLocaleString("fr-CH")}`
+              : `${count} projet${count > 1 ? "s" : ""}`
+            : undefined
+        }
+      />
 
       <div className="space-y-2">
         <nav className="flex flex-wrap gap-2" aria-label="Filtrer par entreprise">
@@ -116,7 +120,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
           <p className="pt-1 text-sm">
             <Link
               href={filterHref(filters, { tous: filters.tous ? undefined : "1" })}
-              className="font-medium text-amber-700 hover:underline"
+              className="font-medium text-accent hover:underline"
             >
               {filters.tous ? "Masquer les projets seulement « possibles »" : "Afficher aussi les projets « possibles »"}
             </Link>
@@ -125,7 +129,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
       </div>
 
       {projects && projects.length > 0 ? (
-        <ul className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white">
+        <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">
           {projects.map((p) => {
             const analysis = (Array.isArray(p.project_analyses) ? p.project_analyses[0] : p.project_analyses) ?? null;
             const trades = ((analysis?.trades ?? []) as Analysis["trades"]).filter((t) => t.confidence !== "faible");
@@ -141,34 +145,34 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                   {score && (
                     <p className="flex flex-wrap items-center gap-2 text-sm">
                       <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${score.className}`}>{score.label}</span>
-                      {match?.reason && <span className="text-slate-600">{match.reason}</span>}
+                      {match?.reason && <span className="text-muted">{match.reason}</span>}
                     </p>
                   )}
-                  <Link href={`/projets/${p.id}`} className="line-clamp-2 font-medium hover:text-amber-700 hover:underline">
+                  <Link href={`/projets/${p.id}`} className="line-clamp-2 font-medium hover:text-accent hover:underline">
                     {heading}
                   </Link>
-                  {detail && <p className="line-clamp-2 text-sm text-slate-600">{detail}</p>}
-                  <p className="text-sm text-slate-500">
+                  {detail && <p className="line-clamp-2 text-sm text-muted">{detail}</p>}
+                  <p className="text-sm text-muted">
                     {[p.commune, p.canton, p.kind === "appel_offres" ? "Appel d'offres" : "Mise à l'enquête", SOURCE_SHORT_LABELS[p.source]]
                       .filter(Boolean)
                       .join(" · ")}
                   </p>
                   {contact && (
-                    <p className="text-sm text-slate-700">
+                    <p className="text-sm text-fg-2">
                       {p.kind === "appel_offres" ? "Adjudicateur" : "Architecte"} : {contact}
                     </p>
                   )}
                   {(trades.length > 0 || analysis?.is_relevant_work === false) && (
                     <div className="flex flex-wrap gap-1.5 pt-1">
                       {analysis?.is_relevant_work === false && (
-                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500">Hors corps de métier</span>
+                        <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs text-muted">Hors corps de métier</span>
                       )}
                       {trades.map((t) => (
                         <span
                           key={t.cfc}
                           title={t.reason}
                           className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                            t.confidence === "haute" ? "bg-amber-100 text-amber-900" : "bg-amber-50 text-amber-800"
+                            t.confidence === "haute" ? "bg-accent/20 text-accent" : "bg-accent-soft text-accent"
                           }`}
                         >
                           {CFC_LABELS[t.cfc] ?? `CFC ${t.cfc}`}
@@ -178,15 +182,15 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                   )}
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 text-sm sm:flex-col sm:items-end">
-                  {p.published_on && <span className="text-slate-500">Publié le {formatDate(p.published_on)}</span>}
+                  {p.published_on && <span className="text-muted">Publié le {formatDate(p.published_on)}</span>}
                   {p.offer_deadline && (
-                    <span className="font-medium text-slate-700">Offres jusqu&apos;au {formatDateTime(p.offer_deadline)}</span>
+                    <span className="font-medium text-fg-2">Offres jusqu&apos;au {formatDateTime(p.offer_deadline)}</span>
                   )}
                   {!p.offer_deadline && p.inquiry_end && (
-                    <span className="text-slate-700">Fin d&apos;enquête le {formatDate(p.inquiry_end)}</span>
+                    <span className="text-fg-2">Fin d&apos;enquête le {formatDate(p.inquiry_end)}</span>
                   )}
                   {p.official_url && (
-                    <a href={p.official_url} target="_blank" rel="noreferrer" className="font-medium text-amber-700 hover:underline">
+                    <a href={p.official_url} target="_blank" rel="noreferrer" className="font-medium text-accent hover:underline">
                       Source officielle
                     </a>
                   )}
@@ -196,9 +200,9 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
           })}
         </ul>
       ) : (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
-          <p className="font-medium text-slate-700">Aucun projet pour ces critères</p>
-          <p className="mt-1 text-sm text-slate-500">
+        <div className="rounded-2xl border border-dashed border-line-strong bg-surface p-8 text-center">
+          <p className="font-medium text-fg-2">Aucun projet pour ces critères</p>
+          <p className="mt-1 text-sm text-muted">
             {company
               ? "Les projets apparaissent ici une fois analysés par l'IA. Vérifiez aussi les métiers et cantons de l'entreprise."
               : "Lancez une collecte depuis le tableau de bord ou modifiez les filtres."}
@@ -206,7 +210,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         </div>
       )}
 
-      <footer className="space-y-1 text-xs text-slate-500">
+      <footer className="space-y-1 text-xs text-muted">
         <p>Sources : simap.ch — Ceci n&apos;est pas une publication officielle ; les données de simap.ch font foi.</p>
         <p>Vaud : données CAMAC, État de Vaud. Genève : Données SITG. Communes : geo.admin.ch (swisstopo).</p>
         <p>Résumés et métiers proposés par l&apos;IA : à vérifier sur la source officielle.</p>
@@ -221,7 +225,7 @@ function FilterChip({ href, active, children }: { href: string; active: boolean;
       href={href}
       aria-current={active ? "page" : undefined}
       className={`rounded-full border px-3 py-1 text-sm ${
-        active ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 bg-white text-slate-700 hover:border-slate-400"
+        active ? "border-accent bg-accent text-white" : "border-line-strong bg-surface text-fg-2 hover:border-muted"
       }`}
     >
       {children}

@@ -98,12 +98,12 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
 
   return (
     <div className="space-y-6">
-      <Link href="/projets" className="text-sm font-medium text-amber-700 hover:underline">
+      <Link href="/projets" className="text-sm font-medium text-accent hover:underline">
         ← Tous les projets
       </Link>
 
       <header className="space-y-2">
-        <p className="text-sm text-slate-500">
+        <p className="text-sm text-muted">
           {[project.commune, project.canton, isTender ? "Appel d'offres" : "Mise à l'enquête", SOURCE_SHORT_LABELS[project.source]]
             .filter(Boolean)
             .join(" · ")}
@@ -116,7 +116,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
           )}
           {!project.offer_deadline && project.inquiry_end && <span>Fin d&apos;enquête le {formatDate(project.inquiry_end)}</span>}
           {project.official_url && (
-            <a href={project.official_url} target="_blank" rel="noreferrer" className="font-medium text-amber-700 hover:underline">
+            <a href={project.official_url} target="_blank" rel="noreferrer" className="font-medium text-accent hover:underline">
               Source officielle
             </a>
           )}
@@ -124,41 +124,41 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
       </header>
 
       <div className="grid gap-6 lg:grid-cols-3">
-        <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 lg:col-span-2">
+        <section className="space-y-4 rounded-2xl border border-line bg-surface p-5 lg:col-span-2">
           <h2 className="font-semibold">{isTender ? "Annonce publique" : "Avis d'enquête"}</h2>
-          {project.description && <p className="whitespace-pre-line text-sm leading-relaxed text-slate-700">{project.description}</p>}
+          {project.description && <p className="whitespace-pre-line text-sm leading-relaxed text-fg-2">{project.description}</p>}
           <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[auto_1fr]">
             {facts
               .filter(([, value]) => value)
               .map(([label, value]) => (
                 <div key={label} className="contents">
-                  <dt className="text-slate-500">{label}</dt>
-                  <dd className="text-slate-800">{value}</dd>
+                  <dt className="text-muted">{label}</dt>
+                  <dd className="text-fg">{value}</dd>
                 </div>
               ))}
           </dl>
         </section>
 
-        <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+        <section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
           <h2 className="font-semibold">Analyse IA</h2>
-          {analysis?.summary ? <p className="text-sm text-slate-700">{analysis.summary}</p> : <p className="text-sm text-slate-500">Pas encore analysé.</p>}
+          {analysis?.summary ? <p className="text-sm text-fg-2">{analysis.summary}</p> : <p className="text-sm text-muted">Pas encore analysé.</p>}
           {trades.length > 0 && (
             <ul className="space-y-1 text-sm">
               {trades.map((t) => (
                 <li key={t.cfc}>
                   <span className="font-medium">{CFC_LABELS[t.cfc] ?? `CFC ${t.cfc}`}</span>
-                  <span className="text-slate-500"> · {t.confidence} · {t.reason}</span>
+                  <span className="text-muted"> · {t.confidence} · {t.reason}</span>
                 </li>
               ))}
             </ul>
           )}
           {matches && matches.length > 0 && (
-            <div className="space-y-1 border-t border-slate-100 pt-3 text-sm">
+            <div className="space-y-1 border-t border-line pt-3 text-sm">
               <p className="font-medium">Pertinent pour</p>
               {matches.map((m) => (
                 <p key={m.company_id}>
                   {companyNames.get(m.company_id ?? "")}{" "}
-                  <span className="text-slate-500">· {SCORE_LABELS[m.score ?? 1]}</span>
+                  <span className="text-muted">· {SCORE_LABELS[m.score ?? 1]}</span>
                 </p>
               ))}
             </div>
@@ -167,11 +167,11 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
       </div>
 
       {isTender && (
-        <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+        <section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="font-semibold">Dossier d&apos;appel d&apos;offres</h2>
             {dossier?.status === "done" && (
-              <p className="text-xs text-slate-500">Fiche établie par l&apos;IA le {formatDateTime(dossier.updated_at)} — à vérifier dans les documents pour les points décisifs.</p>
+              <p className="text-xs text-muted">Fiche établie par l&apos;IA le {formatDateTime(dossier.updated_at)} — à vérifier dans les documents pour les points décisifs.</p>
             )}
           </div>
 
@@ -182,25 +182,25 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
                 files={(dossier.files ?? []) as unknown as FileReport[]}
                 today={today}
               />
-              <div className="border-t border-slate-100 pt-4">
+              <div className="border-t border-line pt-4">
                 <DossierUpload projectId={project.id} replace />
               </div>
             </>
           ) : (
             <>
               {dossier?.status === "processing" && (
-                <p className="rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-600">
+                <p className="rounded-lg bg-surface-2 px-3 py-2 text-sm text-muted">
                   Lecture du dossier en cours depuis le {formatDateTime(dossier.updated_at)}. Rechargez la page dans un moment.
                 </p>
               )}
               {dossier?.status === "error" && (
-                <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">Échec de la lecture : {dossier.error}</p>
+                <p className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">Échec de la lecture : {dossier.error}</p>
               )}
-              <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-600">
+              <ol className="list-decimal space-y-1 pl-5 text-sm text-muted">
                 <li>
                   Ouvrez l&apos;appel d&apos;offres sur{" "}
                   {project.official_url ? (
-                    <a href={project.official_url} target="_blank" rel="noreferrer" className="font-medium text-amber-700 hover:underline">
+                    <a href={project.official_url} target="_blank" rel="noreferrer" className="font-medium text-accent hover:underline">
                       simap.ch
                     </a>
                   ) : (
@@ -216,16 +216,16 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
         </section>
       )}
 
-      <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+      <section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
         <div>
           <h2 className="font-semibold">{isTender ? "Préparer une offre" : "Prendre contact"}</h2>
-          <p className="mt-1 text-sm text-slate-500">
+          <p className="mt-1 text-sm text-muted">
             {isTender
               ? `L'IA prépare la lettre d'accompagnement, l'organisation du chantier, les références, les pièces à joindre et les questions à poser${dossier?.status === "done" ? ", à partir de la fiche du dossier" : " (déposez d'abord le dossier pour un résultat plus précis)"}.`
               : "L'IA rédige l'e-mail et le courrier à l'architecte ou au maître d'ouvrage pour proposer vos services."}
           </p>
         </div>
-        <ul className="divide-y divide-slate-100">
+        <ul className="divide-y divide-line">
           {offerCompanies.map((c) => {
             const draft = draftByCompany.get(c.id);
             const score = matchScores.get(c.id);
@@ -233,7 +233,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
               <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                 <div>
                   <p className="font-medium">{c.name}</p>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-muted">
                     {score ? SCORE_LABELS[score] : "Pas identifiée comme concernée"}
                     {draft && ` · ${DRAFT_STATUS[draft.status] ?? draft.status} (${formatDateTime(draft.updated_at)})`}
                   </p>
@@ -241,7 +241,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
                 {draft ? (
                   <Link
                     href={`/projets/${project.id}/offre/${c.id}`}
-                    className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium hover:bg-slate-50"
+                    className="rounded-lg border border-line-strong px-3 py-1.5 text-sm font-medium hover:bg-surface-2"
                   >
                     Ouvrir le brouillon
                   </Link>

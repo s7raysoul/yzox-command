@@ -5,7 +5,7 @@ import type { OfferContent, OfferKind } from "@/offers/draft";
 import type { DraftActionState } from "../actions";
 
 const inputClass =
-  "mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm leading-relaxed text-slate-900 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/30 focus:outline-none";
+  "mt-1 block w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm leading-relaxed text-fg focus:border-accent focus:ring-2 focus:ring-accent/30 focus:outline-none";
 
 const STATUS_OPTIONS = [
   { value: "brouillon", label: "Brouillon" },
@@ -100,10 +100,10 @@ export function DraftEditor({
         </Field>
       )}
 
-      <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 pt-4">
+      <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
         <label className="text-sm">
           <span className="sr-only">Statut</span>
-          <select name="status" defaultValue={status} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+          <select name="status" defaultValue={status} className="rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm">
             {STATUS_OPTIONS.map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
@@ -116,7 +116,7 @@ export function DraftEditor({
           name="intent"
           value="save"
           disabled={pending}
-          className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-60"
+          className="rounded-lg border border-line-strong bg-surface px-4 py-2 text-sm font-medium hover:bg-surface-2 disabled:opacity-60"
         >
           {pending ? "En cours…" : "Enregistrer"}
         </button>
@@ -126,24 +126,24 @@ export function DraftEditor({
             name="intent"
             value="send"
             disabled={pending}
-            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
+            className="rounded-lg bg-success px-4 py-2 text-sm font-medium text-white hover:bg-success/90 disabled:opacity-60"
           >
             {sentAt ? "Renvoyer" : sendLabel}
           </button>
         )}
         {state?.message && !pending && (
-          <span role="status" className="text-sm text-emerald-700">
+          <span role="status" className="text-sm text-success">
             {state.message}
           </span>
         )}
         {state?.error && (
-          <span role="alert" className="text-sm text-red-700">
+          <span role="alert" className="text-sm text-danger">
             {state.error}
           </span>
         )}
       </div>
       {!sendFrom && (
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-muted">
           Pour envoyer directement depuis l&apos;application, configurez l&apos;envoi des e-mails dans la fiche de l&apos;entreprise.
         </p>
       )}
@@ -154,7 +154,7 @@ export function DraftEditor({
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block">
-      <span className="text-sm font-medium text-slate-700">{label}</span>
+      <span className="text-sm font-medium text-fg-2">{label}</span>
       {children}
     </label>
   );

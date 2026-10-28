@@ -4,9 +4,9 @@ import { formatDate } from "@/lib/format";
 import { CFC_LABELS } from "@/lib/referentiels";
 
 const FIT_STYLES = {
-  forte: "bg-emerald-600 text-white",
-  moyenne: "bg-emerald-50 text-emerald-800",
-  faible: "bg-slate-100 text-slate-600",
+  forte: "bg-success text-white",
+  moyenne: "bg-success-soft text-success",
+  faible: "bg-surface-2 text-muted",
 } as const;
 
 export function DossierFiche({ fiche, files, today }: { fiche: DossierExtraction; files: FileReport[]; today: string }) {
@@ -15,7 +15,7 @@ export function DossierFiche({ fiche, files, today }: { fiche: DossierExtraction
   return (
     <div className="space-y-6">
       <div className="space-y-2">
-        <p className="leading-relaxed text-slate-800">{fiche.summary}</p>
+        <p className="leading-relaxed text-fg">{fiche.summary}</p>
         <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
           {fiche.object && <Row label="Objet">{fiche.object}</Row>}
           {fiche.contracting_authority && <Row label="Adjudicateur">{fiche.contracting_authority}</Row>}
@@ -25,17 +25,17 @@ export function DossierFiche({ fiche, files, today }: { fiche: DossierExtraction
 
       {fiche.key_dates.length > 0 && (
         <Block title="Dates clés">
-          <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+          <ul className="divide-y divide-line rounded-lg border border-line">
             {fiche.key_dates.map((d, i) => {
               const past = d.date !== "" && d.date < today;
               return (
-                <li key={i} className={`flex flex-wrap items-baseline justify-between gap-2 px-3 py-2 text-sm ${past ? "text-slate-400" : ""}`}>
+                <li key={i} className={`flex flex-wrap items-baseline justify-between gap-2 px-3 py-2 text-sm ${past ? "text-faint" : ""}`}>
                   <span className="font-medium">
                     {d.label}
                     {d.mandatory && (
-                      <span className="ml-2 rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700">Obligatoire</span>
+                      <span className="ml-2 rounded-full bg-danger-soft px-2 py-0.5 text-xs font-medium text-danger">Obligatoire</span>
                     )}
-                    {d.note && <span className="block font-normal text-slate-500">{d.note}</span>}
+                    {d.note && <span className="block font-normal text-muted">{d.note}</span>}
                   </span>
                   <span className="tabular-nums">
                     {d.date ? formatDate(d.date) : "—"}
@@ -55,7 +55,7 @@ export function DossierFiche({ fiche, files, today }: { fiche: DossierExtraction
               <li key={i} className="flex flex-wrap items-baseline gap-2 text-sm">
                 <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${FIT_STYLES[c.fit]}`}>{c.fit}</span>
                 <span className="font-medium">{c.company}</span>
-                <span className="text-slate-600">{c.comment}</span>
+                <span className="text-muted">{c.comment}</span>
               </li>
             ))}
           </ul>
@@ -68,8 +68,8 @@ export function DossierFiche({ fiche, files, today }: { fiche: DossierExtraction
             {fiche.lots.map((l, i) => (
               <li key={i}>
                 <span className="font-medium">{l.name}</span>
-                {l.estimated_value && <span className="text-slate-500"> · {l.estimated_value}</span>}
-                {l.description && <p className="text-slate-600">{l.description}</p>}
+                {l.estimated_value && <span className="text-muted"> · {l.estimated_value}</span>}
+                {l.description && <p className="text-muted">{l.description}</p>}
               </li>
             ))}
           </ul>
@@ -78,14 +78,14 @@ export function DossierFiche({ fiche, files, today }: { fiche: DossierExtraction
 
       {fiche.award_criteria.length > 0 && (
         <Block title="Critères d'adjudication">
-          <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 text-sm">
+          <ul className="divide-y divide-line rounded-lg border border-line text-sm">
             {fiche.award_criteria.map((c, i) => (
               <li key={i} className="px-3 py-2">
                 <div className="flex justify-between gap-4">
                   <span className="font-medium">{c.criterion}</span>
                   <span className="shrink-0 font-semibold tabular-nums">{c.weight}</span>
                 </div>
-                {c.details && <p className="text-slate-600">{c.details}</p>}
+                {c.details && <p className="text-muted">{c.details}</p>}
               </li>
             ))}
           </ul>
@@ -93,9 +93,9 @@ export function DossierFiche({ fiche, files, today }: { fiche: DossierExtraction
       )}
 
       {fiche.attention_points.length > 0 && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
-          <h3 className="mb-2 font-semibold text-amber-900">Points d&apos;attention</h3>
-          <List items={fiche.attention_points} className="text-amber-900" />
+        <div className="rounded-xl border border-warning/30 bg-warning-soft p-4">
+          <h3 className="mb-2 font-semibold text-warning">Points d&apos;attention</h3>
+          <List items={fiche.attention_points} className="text-warning" />
         </div>
       )}
 
@@ -104,7 +104,7 @@ export function DossierFiche({ fiche, files, today }: { fiche: DossierExtraction
           <ol className="space-y-1.5 text-sm">
             {fiche.offer_checklist.map((item, i) => (
               <li key={i} className="flex gap-2">
-                <span className="mt-0.5 size-4 shrink-0 rounded border border-slate-300" aria-hidden />
+                <span className="mt-0.5 size-4 shrink-0 rounded border border-line-strong" aria-hidden />
                 {item}
               </li>
             ))}
@@ -124,11 +124,11 @@ export function DossierFiche({ fiche, files, today }: { fiche: DossierExtraction
               {fiche.contacts.map((c, i) => (
                 <li key={i}>
                   <span className="font-medium">{c.name || c.role}</span>
-                  {c.name && c.role && <span className="text-slate-500"> · {c.role}</span>}
-                  <span className="block text-slate-600">
+                  {c.name && c.role && <span className="text-muted"> · {c.role}</span>}
+                  <span className="block text-muted">
                     {[c.email, c.phone].filter(Boolean).map((v, j) =>
                       v.includes("@") ? (
-                        <a key={j} href={`mailto:${v}`} className="mr-3 text-amber-700 hover:underline">
+                        <a key={j} href={`mailto:${v}`} className="mr-3 text-accent hover:underline">
                           {v}
                         </a>
                       ) : (
@@ -148,14 +148,14 @@ export function DossierFiche({ fiche, files, today }: { fiche: DossierExtraction
       {fiche.trades.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {fiche.trades.map((t) => (
-            <span key={t.cfc} title={t.reason} className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
+            <span key={t.cfc} title={t.reason} className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent">
               {CFC_LABELS[t.cfc] ?? `CFC ${t.cfc}`}
             </span>
           ))}
         </div>
       )}
 
-      <details className="text-sm text-slate-500">
+      <details className="text-sm text-muted">
         <summary className="cursor-pointer">
           {files.length - ignored.length} fichier{files.length - ignored.length > 1 ? "s" : ""} lu
           {files.length - ignored.length > 1 ? "s" : ""}
@@ -163,7 +163,7 @@ export function DossierFiche({ fiche, files, today }: { fiche: DossierExtraction
         </summary>
         <ul className="mt-2 space-y-0.5">
           {files.map((f, i) => (
-            <li key={i} className={f.used ? "" : "text-slate-400"}>
+            <li key={i} className={f.used ? "" : "text-faint"}>
               {f.used ? "✓" : "–"} {f.name}
               {f.note && ` (${f.note})`}
             </li>
@@ -177,8 +177,8 @@ export function DossierFiche({ fiche, files, today }: { fiche: DossierExtraction
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <>
-      <dt className="text-slate-500">{label}</dt>
-      <dd className="text-slate-800">{children}</dd>
+      <dt className="text-muted">{label}</dt>
+      <dd className="text-fg">{children}</dd>
     </>
   );
 }
@@ -206,7 +206,7 @@ function ListBlock({ title, items }: { title: string; items: string[] }) {
   if (items.length === 0) return null;
   return (
     <Block title={title}>
-      <List items={items} className="text-slate-700" />
+      <List items={items} className="text-fg-2" />
     </Block>
   );
 }

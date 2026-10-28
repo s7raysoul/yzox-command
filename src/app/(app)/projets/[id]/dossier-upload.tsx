@@ -62,13 +62,13 @@ export function DossierUpload({ projectId, replace = false }: { projectId: strin
         }}
         onClick={() => input.current?.click()}
         className={`cursor-pointer rounded-xl border-2 border-dashed p-6 text-center transition-colors ${
-          dragging ? "border-amber-500 bg-amber-50" : "border-slate-300 bg-slate-50 hover:border-slate-400"
+          dragging ? "border-accent bg-accent-soft" : "border-line-strong bg-surface-2 hover:border-muted"
         }`}
       >
-        <p className="font-medium text-slate-700">
+        <p className="font-medium text-fg-2">
           {replace ? "Déposer un nouveau dossier" : "Déposez ici le dossier d'appel d'offres"}
         </p>
-        <p className="mt-1 text-sm text-slate-500">
+        <p className="mt-1 text-sm text-muted">
           ZIP téléchargé sur simap, ou fichiers PDF, Word, Excel — 50 Mo au maximum. Cliquez pour choisir.
         </p>
         <input
@@ -83,7 +83,7 @@ export function DossierUpload({ projectId, replace = false }: { projectId: strin
 
       {files.length > 0 && (
         <div className="flex flex-wrap items-center gap-3">
-          <p className={`text-sm ${tooBig ? "text-red-700" : "text-slate-600"}`}>
+          <p className={`text-sm ${tooBig ? "text-danger" : "text-muted"}`}>
             {files.length} fichier{files.length > 1 ? "s" : ""} · {(total / 1024 / 1024).toFixed(1)} Mo
             {tooBig && " — trop volumineux"}
           </p>
@@ -91,16 +91,16 @@ export function DossierUpload({ projectId, replace = false }: { projectId: strin
             type="button"
             onClick={submit}
             disabled={busy || tooBig}
-            className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
+            className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-60"
           >
             {uploading ? "Envoi des fichiers…" : running ? "Lecture du dossier par l'IA…" : "Analyser le dossier"}
           </button>
-          {running && <span className="text-sm text-slate-500">En arrière-plan : de une à plusieurs minutes.</span>}
+          {running && <span className="text-sm text-muted">En arrière-plan : de une à plusieurs minutes.</span>}
         </div>
       )}
 
       {(uploadError || error) && (
-        <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+        <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">
           {uploadError ?? error}
         </p>
       )}

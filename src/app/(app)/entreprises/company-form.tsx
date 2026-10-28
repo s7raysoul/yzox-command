@@ -9,7 +9,7 @@ import type { CompanyFormState } from "./actions";
 type Company = Tables<"companies">;
 
 const inputClass =
-  "mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/30 focus:outline-none";
+  "mt-1 block w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-fg focus:border-accent focus:ring-2 focus:ring-accent/30 focus:outline-none";
 
 export function CompanyForm({
   company,
@@ -46,7 +46,7 @@ export function CompanyForm({
           <textarea name="activity_description" rows={3} defaultValue={company?.activity_description ?? ""} className={inputClass} />
         </Field>
         <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" name="is_active" defaultChecked={company?.is_active ?? true} className="size-4 accent-amber-600" />
+          <input type="checkbox" name="is_active" defaultChecked={company?.is_active ?? true} className="size-4 accent-accent" />
           Entreprise active (reçoit des projets)
         </label>
       </Section>
@@ -55,7 +55,7 @@ export function CompanyForm({
         <div className="grid gap-5 sm:grid-cols-2">
           {CFC_GROUPS.map((group) => (
             <fieldset key={group.label}>
-              <legend className="mb-2 text-sm font-medium text-slate-700">{group.label}</legend>
+              <legend className="mb-2 text-sm font-medium text-fg-2">{group.label}</legend>
               <div className="space-y-1.5">
                 {group.codes.map((cfc) => (
                   <label key={cfc.code} className="flex items-center gap-2 text-sm">
@@ -64,9 +64,9 @@ export function CompanyForm({
                       name="cfc_codes"
                       value={cfc.code}
                       defaultChecked={company?.cfc_codes.includes(cfc.code)}
-                      className="size-4 accent-amber-600"
+                      className="size-4 accent-accent"
                     />
-                    <span className="w-12 shrink-0 font-mono text-xs text-slate-500">{cfc.code}</span>
+                    <span className="w-12 shrink-0 font-mono text-xs text-muted">{cfc.code}</span>
                     {cfc.label}
                   </label>
                 ))}
@@ -78,11 +78,11 @@ export function CompanyForm({
 
       <Section title="Zone et type de chantiers">
         <fieldset>
-          <legend className="text-sm font-medium text-slate-700">Cantons</legend>
+          <legend className="text-sm font-medium text-fg-2">Cantons</legend>
           <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2">
             {CANTONS.map((c) => (
               <label key={c.code} className="flex items-center gap-2 text-sm">
-                <input type="checkbox" name="cantons" value={c.code} defaultChecked={cantons.includes(c.code)} className="size-4 accent-amber-600" />
+                <input type="checkbox" name="cantons" value={c.code} defaultChecked={cantons.includes(c.code)} className="size-4 accent-accent" />
                 {c.label}
               </label>
             ))}
@@ -100,11 +100,11 @@ export function CompanyForm({
           <textarea name="communes" rows={2} defaultValue={company?.communes.join(", ") ?? ""} className={inputClass} />
         </Field>
         <fieldset>
-          <legend className="text-sm font-medium text-slate-700">Taille des chantiers visés</legend>
+          <legend className="text-sm font-medium text-fg-2">Taille des chantiers visés</legend>
           <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2">
             {PROJECT_SIZES.map((s) => (
               <label key={s.code} className="flex items-center gap-2 text-sm">
-                <input type="checkbox" name="project_sizes" value={s.code} defaultChecked={sizes.includes(s.code)} className="size-4 accent-amber-600" />
+                <input type="checkbox" name="project_sizes" value={s.code} defaultChecked={sizes.includes(s.code)} className="size-4 accent-accent" />
                 {s.label}
               </label>
             ))}
@@ -115,7 +115,7 @@ export function CompanyForm({
             type="checkbox"
             name="wants_public_tenders"
             defaultChecked={company?.wants_public_tenders ?? true}
-            className="size-4 accent-amber-600"
+            className="size-4 accent-accent"
           />
           Intéressée par les marchés publics (simap)
         </label>
@@ -186,7 +186,7 @@ export function CompanyForm({
       </Section>
 
       {state.error && (
-        <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+        <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">
           {state.error}
         </p>
       )}
@@ -195,11 +195,11 @@ export function CompanyForm({
         <button
           type="submit"
           disabled={pending}
-          className="rounded-lg bg-slate-900 px-4 py-2.5 font-medium text-white hover:bg-slate-800 disabled:opacity-60"
+          className="rounded-lg bg-accent px-4 py-2.5 font-medium text-white hover:bg-accent-hover disabled:opacity-60"
         >
           {pending ? "Enregistrement…" : submitLabel}
         </button>
-        <Link href="/entreprises" className="rounded-lg px-4 py-2.5 text-slate-600 hover:bg-slate-100">
+        <Link href="/entreprises" className="rounded-lg px-4 py-2.5 text-muted hover:bg-surface-2">
           Annuler
         </Link>
       </div>
@@ -209,7 +209,7 @@ export function CompanyForm({
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+    <section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
       <h2 className="font-semibold">{title}</h2>
       {children}
     </section>
@@ -229,12 +229,12 @@ function Field({
 }) {
   return (
     <label className="block">
-      <span className="text-sm font-medium text-slate-700">
+      <span className="text-sm font-medium text-fg-2">
         {label}
-        {required && <span className="text-red-600"> *</span>}
+        {required && <span className="text-danger"> *</span>}
       </span>
       {children}
-      {hint && <span className="mt-1 block text-xs text-slate-500">{hint}</span>}
+      {hint && <span className="mt-1 block text-xs text-muted">{hint}</span>}
     </label>
   );
 }
