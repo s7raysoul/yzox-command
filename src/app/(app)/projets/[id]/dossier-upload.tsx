@@ -1,42 +1,50 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import { createClient } from "@/lib/supabase/client";
+import { startDossier } from "../../jobs-actions";
+import { useJob } from "../../use-job";
 
 const ACCEPT = ".pdf,.zip,.docx,.xlsx,.txt,.csv";
 const MAX_BYTES = 50 * 1024 * 1024;
 
+/** Nom de fichier sûr pour le stockage (sans accents ni caractères spéciaux). */
+function storageName(name: string) {
+  return name.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\w.-]+/g, "_");
+}
+
 export function DossierUpload({ projectId, replace = false }: { projectId: string; replace?: boolean }) {
-  const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<File[]>([]);
   const [dragging, setDragging] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const { run, running, error } = useJob(() => setFiles([]));
 
   const total = files.reduce((sum, f) => sum + f.size, 0);
   const tooBig = total > MAX_BYTES;
+  const busy = uploading || running;
 
   async function submit() {
     if (files.length === 0 || tooBig) return;
-    setPending(true);
-    setMessage(null);
-    const body = new FormData();
-    for (const file of files) body.append("files", file);
-    try {
-      const res = await fetch(`/api/projets/${projectId}/dossier`, { method: "POST", body });
-      if (!res.ok) {
-        const data = (await res.json().catch(() => null)) as { error?: string } | null;
-        setMessage(data?.error ?? `Erreur ${res.status}`);
-      } else {
-        setFiles([]);
+    setUploading(true);
+    setUploadError(null);
+    // Les fichiers vont directement dans le stockage (pas de limite de taille de requête), puis sont lus en arrière-plan.
+    const storage = createClient().storage.from("dossiers");
+    const folder = `${projectId}/${crypto.randomUUID()}`;
+    const paths: string[] = [];
+    for (const file of files) {
+      const path = `${folder}/${storageName(file.name)}`;
+      const { error: uploadErr } = await storage.upload(path, file, { contentType: file.type || "application/octet-stream" });
+      if (uploadErr) {
+        setUploading(false);
+        setUploadError(`Envoi de « ${file.name} » impossible : ${uploadErr.message}`);
+        return;
       }
-    } catch {
-      setMessage("Connexion interrompue. Réessayez.");
-    } finally {
-      setPending(false);
-      router.refresh();
+      paths.push(path);
     }
+    setUploading(false);
+    run(() => startDossier(projectId, paths));
   }
 
   return (
@@ -82,18 +90,18 @@ export function DossierUpload({ projectId, replace = false }: { projectId: strin
           <button
             type="button"
             onClick={submit}
-            disabled={pending || tooBig}
+            disabled={busy || tooBig}
             className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
           >
-            {pending ? "Lecture du dossier par l'IA…" : "Analyser le dossier"}
+            {uploading ? "Envoi des fichiers…" : running ? "Lecture du dossier par l'IA…" : "Analyser le dossier"}
           </button>
-          {pending && <span className="text-sm text-slate-500">Cela peut prendre de une à plusieurs minutes.</span>}
+          {running && <span className="text-sm text-slate-500">En arrière-plan : de une à plusieurs minutes.</span>}
         </div>
       )}
 
-      {message && (
+      {(uploadError || error) && (
         <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
-          {message}
+          {uploadError ?? error}
         </p>
       )}
     </div>

@@ -1,0 +1,73 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { requireUser } from "@/lib/auth";
+import { startJob, type JobType } from "@/jobs/run";
+
+export type JobStart = { jobId?: string; error?: string };
+export type JobStatus = { status: "queued" | "running" | "done" | "error"; message?: string; error?: string };
+
+async function start(type: JobType, payload: Parameters<typeof startJob>[1]): Promise<JobStart> {
+  const { user } = await requireUser();
+  if (type !== "collect" && !process.env.ANTHROPIC_API_KEY) return { error: "Clé API Anthropic manquante." };
+  try {
+    return { jobId: await startJob(type, payload, user.id) };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+export async function startCollect() {
+  return start("collect", {});
+}
+
+export async function startDraftsBatch() {
+  return start("drafts", {});
+}
+
+export async function startDraft(projectId: string, companyId: string) {
+  return start("draft", { projectId, companyId });
+}
+
+export async function startDossier(projectId: string, paths: string[]) {
+  // Les chemins doivent appartenir au dossier de ce projet dans le stockage.
+  if (paths.length === 0 || paths.some((p) => !p.startsWith(`${projectId}/`))) return { error: "Fichiers invalides." };
+  return start("dossier", { projectId, paths });
+}
+
+/** Message lisible pour le résultat d'une tâche terminée. */
+function describe(type: string, result: Record<string, unknown> | null) {
+  if (!result) return undefined;
+  if (type === "collect") {
+    const summaries = (result.summaries ?? []) as { created: number; status: string; source: string }[];
+    const created = summaries.reduce((sum, s) => sum + (s.created ?? 0), 0);
+    const failed = summaries.filter((s) => s.status === "error").map((s) => s.source);
+    const analyzed = (result.analysis as { analyzed?: number } | null)?.analyzed ?? 0;
+    return [
+      created > 0 ? `${created} nouveaux projets.` : "Aucun nouveau projet.",
+      analyzed > 0 ? `${analyzed} analysés par l'IA.` : "",
+      failed.length > 0 ? `Échec : ${failed.join(", ")}.` : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+  }
+  if (type === "drafts") {
+    const { created = 0, remaining = 0 } = result as { created?: number; remaining?: number };
+    if (created === 0) return "Aucun nouveau projet très pertinent à préparer.";
+    return `${created} brouillon${created > 1 ? "s" : ""} préparé${created > 1 ? "s" : ""}.${remaining > 0 ? ` ${remaining} autres au prochain clic.` : ""}`;
+  }
+  return "Terminé.";
+}
+
+export async function getJobStatus(jobId: string): Promise<JobStatus> {
+  const { supabase } = await requireUser();
+  const { data: job } = await supabase.from("jobs").select("type, status, result, error").eq("id", jobId).maybeSingle();
+  if (!job) return { status: "error", error: "Tâche introuvable." };
+  if (job.status === "done") {
+    revalidatePath("/", "layout");
+    return { status: "done", message: describe(job.type, job.result as Record<string, unknown> | null) };
+  }
+  if (job.status === "error") return { status: "error", error: job.error ?? "Échec de la tâche." };
+  return { status: job.status as JobStatus["status"] };
+}
+

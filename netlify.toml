@@ -1,0 +1,8 @@
+# Déploiement Netlify : Next.js est détecté automatiquement (adaptateur OpenNext).
+[build]
+  command = "pnpm build"
+
+# Fonctions propres à l'application : tâches de fond et collecte planifiée.
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"

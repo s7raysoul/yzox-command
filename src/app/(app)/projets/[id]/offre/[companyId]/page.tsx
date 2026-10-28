@@ -6,7 +6,7 @@ import { mailSettingsSummary } from "@/mail/send";
 import { bidderInfo } from "@/offers/bidder";
 import type { OfferContent, OfferKind } from "@/offers/draft";
 import { outgoingEmail } from "@/offers/emails";
-import { generateDraft, saveDraft } from "../actions";
+import { saveDraft } from "../actions";
 import { GenerateButton } from "../generate-button";
 import { DraftEditor } from "./draft-editor";
 
@@ -33,7 +33,6 @@ export default async function OfferPage({ params }: { params: Promise<{ id: stri
 
   const kind: OfferKind = project.kind === "appel_offres" ? "offre" : "prise_de_contact";
   const title = project.title ?? project.description ?? "Projet";
-  const generate = generateDraft.bind(null, project.id, company.id);
   const content = draft ? (draft.content as unknown as OfferContent) : null;
   const info = bidderInfo(company);
   const mailSettings = await mailSettingsSummary(company.id);
@@ -60,7 +59,7 @@ export default async function OfferPage({ params }: { params: Promise<{ id: stri
           <p className="text-sm text-slate-600">
             L&apos;IA prépare {kind === "offre" ? "la lettre d'accompagnement, l'organisation du chantier, la présentation des références, la liste des pièces et les questions à poser" : "l'e-mail et le courrier à l'architecte ou au maître d'ouvrage"} à partir du projet et de la fiche de {company.name}.
           </p>
-          <GenerateButton action={generate} label="Préparer avec l'IA" />
+          <GenerateButton projectId={project.id} companyId={company.id} label="Préparer avec l'IA" />
         </section>
       ) : (
         <div className="grid gap-6 lg:grid-cols-3">
@@ -162,7 +161,8 @@ export default async function OfferPage({ params }: { params: Promise<{ id: stri
             <div className="rounded-2xl border border-slate-200 bg-white p-5 text-sm">
               <p className="mb-2 text-slate-500">Brouillon rédigé le {formatDateTime(draft.created_at)}.</p>
               <GenerateButton
-                action={generate}
+                projectId={project.id}
+                companyId={company.id}
                 label="Régénérer avec l'IA"
                 confirmMessage="Remplacer le brouillon actuel (et vos modifications) par une nouvelle version ?"
               />

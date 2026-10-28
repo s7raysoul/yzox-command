@@ -8,7 +8,6 @@ import { formatDate, formatDateTime } from "@/lib/format";
 import { CFC_LABELS, SOURCE_SHORT_LABELS } from "@/lib/referentiels";
 import { DossierFiche } from "./dossier-fiche";
 import { DossierUpload } from "./dossier-upload";
-import { generateDraft } from "./offre/actions";
 import { GenerateButton } from "./offre/generate-button";
 
 const DRAFT_STATUS: Record<string, string> = { brouillon: "Brouillon", pret: "Prêt à envoyer", envoye: "Envoyé" };
@@ -247,7 +246,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
                     Ouvrir le brouillon
                   </Link>
                 ) : (
-                  <GenerateButton action={generateDraft.bind(null, project.id, c.id)} label="Préparer avec l'IA" />
+                  <GenerateButton projectId={project.id} companyId={c.id} label="Préparer avec l'IA" />
                 )}
               </li>
             );

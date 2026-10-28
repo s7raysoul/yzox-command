@@ -1,39 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import type { Json } from "@/lib/database.types";
 import { sendCompanyEmail } from "@/mail/send";
-import { createDraft, prepareTopDrafts } from "@/offers/create";
 import type { OfferContent, OfferKind } from "@/offers/draft";
 import { outgoingEmail } from "@/offers/emails";
 
 export type DraftActionState = { error?: string; message?: string } | null;
-
-export async function generateDraft(projectId: string, companyId: string): Promise<DraftActionState> {
-  const { supabase, user } = await requireUser();
-  if (!process.env.ANTHROPIC_API_KEY) return { error: "Clé API Anthropic manquante dans .env.local." };
-
-  const result = await createDraft(supabase, projectId, companyId, user.id);
-  if (result.error) return { error: result.error };
-  revalidatePath(`/projets/${projectId}`);
-  revalidatePath("/a-valider");
-  redirect(`/projets/${projectId}/offre/${companyId}`);
-}
-
-export async function prepareDrafts(): Promise<DraftActionState> {
-  const { supabase, user } = await requireUser();
-  if (!process.env.ANTHROPIC_API_KEY) return { error: "Clé API Anthropic manquante dans .env.local." };
-
-  const { created, errors, remaining } = await prepareTopDrafts(supabase, user.id);
-  revalidatePath("/a-valider");
-  if (created === 0 && errors.length === 0) return { message: "Aucun nouveau projet très pertinent à préparer." };
-  const parts = [`${created} brouillon${created > 1 ? "s" : ""} préparé${created > 1 ? "s" : ""}.`];
-  if (remaining > 0) parts.push(`${remaining} autres au prochain clic.`);
-  if (errors.length > 0) parts.push(`${errors.length} en échec.`);
-  return { message: parts.join(" "), error: errors.length > 0 && created === 0 ? errors[0] : undefined };
-}
 
 const EDITABLE_TEXT = ["email_subject", "email_body", "cover_letter", "approach", "references_intro", "follow_up"] as const;
 const STATUSES = ["brouillon", "pret", "envoye"];

@@ -11,7 +11,10 @@
     "user:create": "node --env-file=.env.local scripts/create-user.mjs",
     "db:types": "supabase gen types typescript --local > src/lib/database.types.ts",
     "collect": "tsx --env-file=.env.local scripts/collect.ts",
-    "analyze": "tsx --env-file=.env.local scripts/analyze.ts"
+    "analyze": "tsx --env-file=.env.local scripts/analyze.ts",
+    "collect:prod": "tsx --env-file=.env.production.local scripts/collect.ts",
+    "analyze:prod": "tsx --env-file=.env.production.local scripts/analyze.ts",
+    "user:create:prod": "node --env-file=.env.production.local scripts/create-user.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.3.0",

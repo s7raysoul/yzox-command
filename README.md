@@ -4,6 +4,7 @@ Veille des mises à l'enquête et des appels d'offres en Suisse romande (VD, FR,
 
 - Sources de données : [docs/sources.md](docs/sources.md)
 - Plan de construction : [docs/plan.md](docs/plan.md)
+- Mise en ligne sur Netlify : [docs/deploiement.md](docs/deploiement.md)
 
 ## Démarrer en local
 

@@ -1,0 +1,91 @@
+# Mise en ligne sur Netlify
+
+Le site tourne sur **Netlify** et les données sont dans **Supabase**. Les comptes et les clés sont à créer et à saisir par toi : Claude ne crée pas de compte et ne saisit pas de clé à ta place.
+
+## 1. Base de données : Supabase
+
+1. Crée un compte sur [supabase.com](https://supabase.com), puis **New project** :
+   - nom : `yzox-command` ;
+   - région : Europe, Zurich si elle est proposée ;
+   - mot de passe de la base : garde-le pour toi.
+2. Dans **Project Settings → API Keys**, repère :
+   - le *Project URL* ;
+   - la clé *publishable* ;
+   - la clé *secret*.
+3. Dans le terminal, depuis le dossier du projet :
+
+   ```bash
+   pnpm supabase login
+   ```
+
+   ```bash
+   pnpm supabase link --project-ref <identifiant-du-projet>
+   ```
+
+   ```bash
+   pnpm supabase db push --include-seed
+   ```
+
+   La première commande ouvre le navigateur pour te connecter. La deuxième demande le mot de passe de la base. La troisième crée toutes les tables et tes 5 entreprises.
+4. Dans **Authentication → Sign In / Providers**, désactive *Allow new users to sign up* : seules les personnes que tu ajoutes pourront se connecter.
+
+## 2. Le code sur GitHub (recommandé)
+
+Crée un dépôt **privé** vide sur GitHub, par exemple `yzox-command`, et donne-moi son adresse : je pousse le code. Chaque mise à jour poussée sur GitHub sera ensuite déployée automatiquement par Netlify.
+
+*Variante sans GitHub* : déployer depuis le Mac avec Netlify CLI (`netlify login`, puis `netlify deploy --build --prod`). Chaque mise à jour se redéploie alors à la main.
+
+## 3. Netlify
+
+1. Crée un compte sur [netlify.com](https://netlify.com), puis **Add new site → Import an existing project** et choisis le dépôt GitHub. La construction est détectée automatiquement (`netlify.toml`).
+2. Dans **Site configuration → Environment variables**, ajoute :
+
+| Variable | Valeur |
+|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | *Project URL* de Supabase |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | clé *publishable* de Supabase |
+| `SUPABASE_SECRET_KEY` | clé *secret* de Supabase |
+| `ANTHROPIC_API_KEY` | une **nouvelle** clé créée sur console.anthropic.com |
+| `ANALYSIS_MODEL` | `claude-haiku-5-5` |
+| `ENCRYPTION_KEY` | à générer avec la commande ci-dessous |
+| `JOB_SECRET` | à générer avec la même commande (une autre valeur) |
+| `APP_URL` | l'adresse du site, par ex. `https://yzox-command.netlify.app` |
+
+   Commande pour générer une valeur aléatoire :
+
+   ```bash
+   openssl rand -base64 32
+   ```
+
+3. Relance un déploiement (**Deploys → Trigger deploy**).
+4. Dans Supabase, **Authentication → URL Configuration** : mets l'adresse Netlify comme *Site URL*.
+5. Vérifie que ton forfait Netlify inclut les **fonctions d'arrière-plan** (tâches longues) et les **fonctions planifiées** (collecte du matin).
+
+## 4. Premier démarrage
+
+1. **Ton compte** : dans Supabase, **Authentication → Users → Add user**, avec ton e-mail, un mot de passe et *Auto confirm user*.
+2. **Collecte initiale depuis le Mac** : la première collecte (30 jours, 6 sources, environ 2 000 projets) est trop longue pour une tâche Netlify. Crée un fichier `.env.production.local` à la racine du projet, avec les mêmes variables qu'à l'étape 3 sauf `APP_URL` et `JOB_SECRET`, puis lance dans l'ordre :
+
+   ```bash
+   pnpm collect:prod
+   ```
+
+   Ensuite, lance deux fois de plus celle-ci, pour lire tous les avis de Neuchâtel (60 par passage) :
+
+   ```bash
+   pnpm collect:prod ne_sitn
+   ```
+
+   Enfin, l'analyse de tous les projets :
+
+   ```bash
+   pnpm analyze:prod --limit 3000
+   ```
+
+3. Connecte-toi au site, complète les fiches entreprises et la section **Envoi des e-mails (Infomaniak)** de chacune.
+
+## Ensuite, chaque matin
+
+- **5h UTC** (6h en hiver, 7h en été) : une collecte par source, chacune suivie de l'analyse des nouveaux projets (fonction `daily`).
+- **45 minutes plus tard** : brouillons des projets très pertinents, prêts dans **À valider** (fonction `daily-drafts`).
+- Les boutons « Lancer la collecte », « Préparer les brouillons », « Préparer avec l'IA » et le dépôt de dossier lancent des **tâches de fond** (15 minutes au maximum), suivies dans la page.

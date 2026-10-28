@@ -77,6 +77,20 @@ isOneToOne: true
       referencedColumns: ["company_id"]
     }
                   ]
+                },"jobs": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"error": string | null,"finished_at": string | null,"id": string,"payload": NonNullable<Json>,"result": Json | null,"started_at": string | null,"status": string,"type": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"error"?: string | null,"finished_at"?: string | null,"id"?: string,"payload"?: NonNullable<Json>,"result"?: Json | null,"started_at"?: string | null,"status"?: string,"type": string
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"error"?: string | null,"finished_at"?: string | null,"id"?: string,"payload"?: NonNullable<Json>,"result"?: Json | null,"started_at"?: string | null,"status"?: string,"type"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"offer_drafts": {
                   Row: {
                     "company_id": string,"content": NonNullable<Json>,"created_at": string,"created_by": string | null,"id": string,"input_tokens": number | null,"kind": string,"model": string | null,"output_tokens": number | null,"project_id": string,"recipient_email": string | null,"send_error": string | null,"sent_at": string | null,"status": string,"updated_at": string
