@@ -110,11 +110,21 @@ export const vsAmtsblatt: Collector = {
     log(`${ids.length} demandes publiées depuis le ${isoDate(since)}`);
 
     const records: ProjectRecord[] = [];
+    // Une publication illisible ne doit pas faire échouer tout le passage ; on abandonne seulement si trop d'échecs.
+    const failures: string[] = [];
     for (const id of ids) {
-      const record = parsePublication(await fetchText(`${API}/${id}/xml`), id);
-      if (record) records.push(record);
+      try {
+        const record = parsePublication(await fetchText(`${API}/${id}/xml`), id);
+        if (record) records.push(record);
+      } catch (e) {
+        failures.push((e as Error).message);
+        if (failures.length > Math.max(5, ids.length * 0.1)) {
+          throw new Error(`${failures.length} publications illisibles (dernière erreur : ${failures.at(-1)})`);
+        }
+      }
       await sleep(300);
     }
+    if (failures.length > 0) log(`${failures.length} publications ignorées (${failures[0]})`);
     return records;
   },
 };

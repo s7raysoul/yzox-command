@@ -122,7 +122,14 @@ export default async function DashboardPage() {
                     ) : !run ? (
                       <Badge tone="slate">Jamais collectée</Badge>
                     ) : run.status === "error" ? (
-                      <Badge tone="red">Dernière collecte en échec</Badge>
+                      <>
+                        <Badge tone="red">Dernière collecte en échec</Badge>
+                        {run.error && (
+                          <span title={run.error} className="line-clamp-2 max-w-56 text-xs text-red-700">
+                            {run.error}
+                          </span>
+                        )}
+                      </>
                     ) : run.status === "running" ? (
                       <Badge tone="slate">Collecte en cours</Badge>
                     ) : (

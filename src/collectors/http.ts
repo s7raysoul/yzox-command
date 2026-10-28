@@ -1,28 +1,41 @@
 // Identification honnête et neutre auprès des services publics interrogés.
 const USER_AGENT = "YzoxCommand/0.1 (veille interne)";
 
-export async function fetchText(url: string): Promise<string> {
-  const res = await fetch(url, {
-    headers: { "User-Agent": USER_AGENT },
-    signal: AbortSignal.timeout(30_000),
-    cache: "no-store",
-  });
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status} sur ${new URL(url).host}`);
+const RETRY_DELAYS_MS = [2000, 6000];
+
+/**
+ * Requête avec deux nouvelles tentatives en cas d'erreur passagère (réseau, délai dépassé, 429, 5xx).
+ * Les autres erreurs (403, 404…) sont remontées tout de suite.
+ */
+async function request(url: string): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const res = await fetch(url, {
+        headers: { "User-Agent": USER_AGENT },
+        signal: AbortSignal.timeout(30_000),
+        cache: "no-store",
+      });
+      if (res.ok) return res;
+      const retryable = res.status === 429 || res.status >= 500;
+      if (!retryable || attempt >= RETRY_DELAYS_MS.length) {
+        throw new Error(`HTTP ${res.status} sur ${new URL(url).host}`, { cause: "http" });
+      }
+    } catch (e) {
+      const httpError = e instanceof Error && e.cause === "http";
+      if (httpError || attempt >= RETRY_DELAYS_MS.length) {
+        throw httpError ? e : new Error(`${new URL(url).host} injoignable : ${(e as Error).message}`);
+      }
+    }
+    await sleep(RETRY_DELAYS_MS[attempt]);
   }
-  return res.text();
+}
+
+export async function fetchText(url: string): Promise<string> {
+  return (await request(url)).text();
 }
 
 export async function fetchBytes(url: string): Promise<Uint8Array> {
-  const res = await fetch(url, {
-    headers: { "User-Agent": USER_AGENT },
-    signal: AbortSignal.timeout(30_000),
-    cache: "no-store",
-  });
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status} sur ${new URL(url).host}`);
-  }
-  return new Uint8Array(await res.arrayBuffer());
+  return new Uint8Array(await (await request(url)).arrayBuffer());
 }
 
 export async function fetchJson<T>(url: string): Promise<T> {
