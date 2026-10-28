@@ -1,0 +1,230 @@
+import Link from "next/link";
+import type { Analysis } from "@/analysis/prompt";
+import { requireUser } from "@/lib/auth";
+import { formatDate, formatDateTime } from "@/lib/format";
+import { CANTONS, CFC_LABELS, SOURCE_SHORT_LABELS } from "@/lib/referentiels";
+
+const KINDS = [
+  { code: "enquete", label: "Mises à l'enquête" },
+  { code: "appel_offres", label: "Appels d'offres" },
+] as const;
+
+const SCORE_LABELS: Record<number, { label: string; className: string }> = {
+  3: { label: "Très pertinent", className: "bg-emerald-600 text-white" },
+  2: { label: "Pertinent", className: "bg-emerald-50 text-emerald-800" },
+  1: { label: "Possible", className: "bg-slate-100 text-slate-600" },
+};
+
+const PROJECT_FIELDS =
+  "id, source, kind, canton, commune, title, nature, description, architect, contracting_authority, published_on, inquiry_end, offer_deadline, official_url, project_analyses(summary, trades, is_relevant_work, error)";
+
+type Filters = { canton?: string; type?: string; entreprise?: string; tous?: string };
+type Match = { score: number; reason: string | null };
+
+function filterHref(current: Filters, change: Filters) {
+  const params = new URLSearchParams();
+  const next = { ...current, ...change };
+  for (const key of ["entreprise", "tous", "type", "canton"] as const) {
+    if (next[key]) params.set(key, next[key]);
+  }
+  const query = params.toString();
+  return query ? `/projets?${query}` : "/projets";
+}
+
+export default async function ProjectsPage({ searchParams }: { searchParams: Promise<Filters> }) {
+  const filters = await searchParams;
+  const { supabase } = await requireUser();
+
+  const { data: companies } = await supabase.from("companies").select("id, name").eq("is_active", true).order("name");
+  const company = companies?.find((c) => c.id === filters.entreprise);
+
+  // Avec une entreprise choisie : on part des correspondances calculées en base, triées par date.
+  const matches = new Map<string, Match>();
+  let count: number | null = null;
+  let projectQuery = supabase.from("projects").select(PROJECT_FIELDS, { count: company ? undefined : "exact" });
+
+  if (company) {
+    let matchQuery = supabase
+      .from("project_matches")
+      .select("project_id, score, reason", { count: "exact" })
+      .eq("company_id", company.id)
+      .gte("score", filters.tous ? 1 : 2)
+      .order("published_on", { ascending: false, nullsFirst: false })
+      .limit(100);
+    if (filters.canton) matchQuery = matchQuery.eq("canton", filters.canton);
+    if (filters.type) matchQuery = matchQuery.eq("kind", filters.type);
+    const { data, count: matchCount } = await matchQuery;
+    for (const m of data ?? []) {
+      if (m.project_id && m.score != null) matches.set(m.project_id, { score: m.score, reason: m.reason });
+    }
+    count = matchCount;
+    projectQuery = projectQuery.in("id", [...matches.keys()]);
+  } else {
+    if (filters.canton) projectQuery = projectQuery.eq("canton", filters.canton);
+    if (filters.type) projectQuery = projectQuery.eq("kind", filters.type);
+  }
+
+  const { data: projects, count: projectCount } = await projectQuery
+    .order("published_on", { ascending: false, nullsFirst: false })
+    .order("created_at", { ascending: false })
+    .limit(100);
+  count ??= projectCount;
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h1 className="text-2xl font-semibold tracking-tight">{company ? `Projets pour ${company.name}` : "Projets"}</h1>
+        {count != null && count > 0 && (
+          <p className="text-sm text-slate-500">
+            {count > 100 ? `100 plus récents sur ${count}` : `${count} projet${count > 1 ? "s" : ""}`}
+          </p>
+        )}
+      </div>
+
+      <div className="space-y-2">
+        <nav className="flex flex-wrap gap-2" aria-label="Filtrer par entreprise">
+          <FilterChip href={filterHref(filters, { entreprise: undefined, tous: undefined })} active={!company}>
+            Toutes les entreprises
+          </FilterChip>
+          {companies?.map((c) => (
+            <FilterChip key={c.id} href={filterHref(filters, { entreprise: c.id })} active={company?.id === c.id}>
+              {c.name}
+            </FilterChip>
+          ))}
+        </nav>
+        <nav className="flex flex-wrap gap-2" aria-label="Filtrer par type">
+          <FilterChip href={filterHref(filters, { type: undefined })} active={!filters.type}>
+            Tous les types
+          </FilterChip>
+          {KINDS.map((k) => (
+            <FilterChip key={k.code} href={filterHref(filters, { type: k.code })} active={filters.type === k.code}>
+              {k.label}
+            </FilterChip>
+          ))}
+        </nav>
+        <nav className="flex flex-wrap gap-2" aria-label="Filtrer par canton">
+          <FilterChip href={filterHref(filters, { canton: undefined })} active={!filters.canton}>
+            Tous les cantons
+          </FilterChip>
+          {CANTONS.map((c) => (
+            <FilterChip key={c.code} href={filterHref(filters, { canton: c.code })} active={filters.canton === c.code}>
+              {c.label}
+            </FilterChip>
+          ))}
+        </nav>
+        {company && (
+          <p className="pt-1 text-sm">
+            <Link
+              href={filterHref(filters, { tous: filters.tous ? undefined : "1" })}
+              className="font-medium text-amber-700 hover:underline"
+            >
+              {filters.tous ? "Masquer les projets seulement « possibles »" : "Afficher aussi les projets « possibles »"}
+            </Link>
+          </p>
+        )}
+      </div>
+
+      {projects && projects.length > 0 ? (
+        <ul className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white">
+          {projects.map((p) => {
+            const analysis = (Array.isArray(p.project_analyses) ? p.project_analyses[0] : p.project_analyses) ?? null;
+            const trades = ((analysis?.trades ?? []) as Analysis["trades"]).filter((t) => t.confidence !== "faible");
+            const heading = p.title ?? analysis?.summary ?? p.description ?? p.nature ?? "Projet sans titre";
+            const detail = p.title ? analysis?.summary : analysis?.summary ? p.description : null;
+            const contact = p.kind === "appel_offres" ? p.contracting_authority : p.architect;
+            const match = matches.get(p.id);
+            const score = match ? SCORE_LABELS[match.score] : null;
+
+            return (
+              <li key={p.id} className="flex flex-col gap-2 p-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+                <div className="min-w-0 space-y-1">
+                  {score && (
+                    <p className="flex flex-wrap items-center gap-2 text-sm">
+                      <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${score.className}`}>{score.label}</span>
+                      {match?.reason && <span className="text-slate-600">{match.reason}</span>}
+                    </p>
+                  )}
+                  <Link href={`/projets/${p.id}`} className="line-clamp-2 font-medium hover:text-amber-700 hover:underline">
+                    {heading}
+                  </Link>
+                  {detail && <p className="line-clamp-2 text-sm text-slate-600">{detail}</p>}
+                  <p className="text-sm text-slate-500">
+                    {[p.commune, p.canton, p.kind === "appel_offres" ? "Appel d'offres" : "Mise à l'enquête", SOURCE_SHORT_LABELS[p.source]]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                  {contact && (
+                    <p className="text-sm text-slate-700">
+                      {p.kind === "appel_offres" ? "Adjudicateur" : "Architecte"} : {contact}
+                    </p>
+                  )}
+                  {(trades.length > 0 || analysis?.is_relevant_work === false) && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {analysis?.is_relevant_work === false && (
+                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500">Hors corps de métier</span>
+                      )}
+                      {trades.map((t) => (
+                        <span
+                          key={t.cfc}
+                          title={t.reason}
+                          className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                            t.confidence === "haute" ? "bg-amber-100 text-amber-900" : "bg-amber-50 text-amber-800"
+                          }`}
+                        >
+                          {CFC_LABELS[t.cfc] ?? `CFC ${t.cfc}`}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 text-sm sm:flex-col sm:items-end">
+                  {p.published_on && <span className="text-slate-500">Publié le {formatDate(p.published_on)}</span>}
+                  {p.offer_deadline && (
+                    <span className="font-medium text-slate-700">Offres jusqu&apos;au {formatDateTime(p.offer_deadline)}</span>
+                  )}
+                  {!p.offer_deadline && p.inquiry_end && (
+                    <span className="text-slate-700">Fin d&apos;enquête le {formatDate(p.inquiry_end)}</span>
+                  )}
+                  {p.official_url && (
+                    <a href={p.official_url} target="_blank" rel="noreferrer" className="font-medium text-amber-700 hover:underline">
+                      Source officielle
+                    </a>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
+          <p className="font-medium text-slate-700">Aucun projet pour ces critères</p>
+          <p className="mt-1 text-sm text-slate-500">
+            {company
+              ? "Les projets apparaissent ici une fois analysés par l'IA. Vérifiez aussi les métiers et cantons de l'entreprise."
+              : "Lancez une collecte depuis le tableau de bord ou modifiez les filtres."}
+          </p>
+        </div>
+      )}
+
+      <footer className="space-y-1 text-xs text-slate-500">
+        <p>Sources : simap.ch — Ceci n&apos;est pas une publication officielle ; les données de simap.ch font foi.</p>
+        <p>Vaud : données CAMAC, État de Vaud. Genève : Données SITG. Communes : geo.admin.ch (swisstopo).</p>
+        <p>Résumés et métiers proposés par l&apos;IA : à vérifier sur la source officielle.</p>
+      </footer>
+    </div>
+  );
+}
+
+function FilterChip({ href, active, children }: { href: string; active: boolean; children: React.ReactNode }) {
+  return (
+    <Link
+      href={href}
+      aria-current={active ? "page" : undefined}
+      className={`rounded-full border px-3 py-1 text-sm ${
+        active ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 bg-white text-slate-700 hover:border-slate-400"
+      }`}
+    >
+      {children}
+    </Link>
+  );
+}

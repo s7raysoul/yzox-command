@@ -1,0 +1,91 @@
+# Sources de données — Yzox-Command
+
+Recherche vérifiée le 28.10.2026 par requêtes réelles, sans compte ni login.
+Périmètre : **Vaud, Fribourg, Valais, Genève, Neuchâtel**, plus les marchés publics (simap.ch).
+
+## Vue d'ensemble
+
+| Source | Où | Accès | Architecte / requérant ? | Volume | Feu vert juridique |
+|---|---|---|---|---|---|
+| **Valais** | Bulletin officiel sur amtsblattportal.ch, rubrique BA-VS05 | API XML gratuite, sans clé | ✅ oui, avec propriétaire, parcelle et coordonnées | ~112 / semaine (~76 en français) | ⚠️ API déclarée « libre », mais robots.txt l'interdit : confirmation à demander |
+| **Fribourg** | Feuille officielle en ligne (fo.fr.ch) | Pages HTML gratuites, chaque vendredi | ✅ oui, avec propriétaire, coordonnées et n° FRIAC | 60–80 / semaine | ⚠️ aucune CGU, et les robots d'IA sont bloqués : autorisation à demander |
+| **Vaud** | CAMAC | Application de consultation et couche géo quotidienne | ⏳ à confirmer dans l'application CAMAC | ~75 / semaine | ✅ autorisation écrite InfoCamac (toutes les données, toutes les entreprises) |
+| **Genève** | SITG, jeu de données ouvert SIT_AUTOR_DOSSIER | API gratuite, usage commercial autorisé | ❌ non : type, description, statut et point seulement | ~35 demandes DD/DP/M + ~110 APA / semaine | ✅ licence ouverte, avec la mention « Données SITG » |
+| **Neuchâtel** | SITN : WFS et PDF d'avis SATAC | WFS gratuit, sans login | ✅ dans le PDF d'avis (requérant, auteur des plans) | ~34 / semaine | ⚠️ fair use de 20 requêtes/min ; un contact préalable « peut être nécessaire » |
+| **Marchés publics** | simap.ch | API officielle gratuite | ✅ pouvoir adjudicateur et son e-mail | ~150 appels d'offres construction / 30 jours sur les 5 cantons | ✅ usage commercial autorisé, mention obligatoire |
+
+---
+
+## Valais — la meilleure source
+
+- **Endpoint (liste)** : `https://amtsblattportal.ch/api/v1/publications/xml?publicationStates=PUBLISHED&tenant=kabvs&subRubrics=BA-VS05&publicationDate.start=AAAA-MM-JJ&publicationDate.end=AAAA-MM-JJ&pageRequest.size=100&pageRequest.page=0`
+- **Détail** : `https://amtsblattportal.ch/api/v1/publications/{id}/xml` (existe aussi en `/pdf` et en JSON).
+- **Documentation** : https://amtsblattportal.ch/docs/api/
+- **Rythme** : publication en lot chaque vendredi (~100–125 avis). Délai d'opposition de 30 jours.
+- **Champs** : commune et n° OFS, titre du projet, n° eConstruction, requérant, auteur des plans (personne et entreprise), propriétaire(s), parcelle(s), coordonnées LV95, zone, dérogations, date limite d'opposition. **Pas de rue** : il faut géocoder à partir des coordonnées.
+- **Langue** : avis en français et en allemand (Haut-Valais). On peut filtrer par langue ou par commune.
+- **À ne pas utiliser** : eConstruction, qui exige un SwissID et interdit la reproduction.
+- **Démarche** : confirmer l'usage commercial de l'API auprès de la Chancellerie (STK-eAB@admin.vs.ch).
+
+## Fribourg
+
+- **Source** : la Feuille officielle en ligne, gratuite (seule la version papier est payante). La version en ligne fait foi.
+  - Rubrique « Permis de construire et de démolir » : `https://fo.fr.ch/archive/{année}/{n°}/21`, avec une page par district (7 districts).
+  - PDF du numéro : `https://fo.fr.ch/system/files/issues/pdfs/FO_{année}-{n°}-interactif.pdf`
+- **Rythme** : chaque vendredi à 7h. L'enquête dure 14 jours (30 pour certains projets). La date de début est celle du numéro.
+- **Champs** : commune, rue, coordonnées LV95, architecte ou mandataire (nom et adresse), propriétaire ou requérant, objet, article RF, n° FRIAC.
+- **Format** : tableau HTML régulier à analyser. Pas d'API, et le flux RSS est vide.
+- **Complément ouvert** (licence ouverte, mention « © Etat de Fribourg ») : la couche FRIAC `https://maps.fr.ch/ags/rest/services/OpenData/Demandes_de_permis_de_construire_en_traitement/FeatureServer/0`. Elle a **2 à 5 semaines de retard** sur la Feuille officielle : elle ne sert pas à détecter les projets, mais à suivre les décisions.
+- **Démarche** : robots.txt bloque nommément les robots d'IA. Il faut demander une autorisation écrite à la Chancellerie d'État avant toute collecte automatique.
+
+## Vaud
+
+- **Autorisation** : InfoCamac a donné son accord écrit pour toutes les données et toutes les entreprises. **Garder une copie du mail dans `docs/autorisations/`.**
+- **Application de consultation CAMAC** : https://prestations.vd.ch/pub/actiscamac/101091 (application web, interface interne non documentée). Il reste à vérifier qu'elle donne bien le propriétaire et l'auteur des plans.
+- **Couche géo quotidienne** : `https://www.ogc.vd.ch/public/rest/services/OGC/wmsVD/MapServer/537/query`, sans authentification, 2000 résultats par requête.
+  - Champs : NO_CAMAC, NO_FAO, DATE_ENQUETE, NATURE, DESCRIPTION, DECISION_COMMUNALE, DATE_DECISION, ETAT, point (EPSG:2056).
+  - Cette couche est diffusée par la DCG : vérifier que l'autorisation CAMAC la couvre, sinon écrire à info.diffusion@vd.ch.
+- **FAO vaudoise** (faovd.ch, éditeur Impactmédias) : avis complets avec propriétaire et auteur des plans, mais l'abonnement coûte 89 CHF/an et les CGU limitent l'usage au cadre personnel. **L'autorisation CAMAC ne couvre pas la FAO.** On ne l'utilise que si la CAMAC ne fournit pas les noms.
+
+## Genève
+
+- **Source ouverte** : le jeu de données SITG `SIT_AUTOR_DOSSIER`, mis à jour chaque jour.
+  - API : `https://vector.sitg.ge.ch/arcgis/rest/services/SIT_AUTOR_DOSSIER/FeatureServer/0/query` (JSON / GeoJSON, 4000 résultats par requête).
+  - Fichiers : `https://extract.sitg.ge.ch/files/SIT_AUTOR_DOSSIER-{csv,geojson,gpkg}.zip`
+  - Champs : ID_DOSSIER, TYPE_DOSSIER (DD, DP, M, APA…), NO_DOSSIER, STATUT (ENREGISTREMENT, INSTRUCTION, ACCEPTE, CHANTIER…), DATE_DEPOT, DESCRIPTION, LIEN_SAD (lien vers la fiche SAD Consult), point LV95.
+  - Filtres utiles : types DD, DP et M, statuts ENREGISTREMENT ou INSTRUCTION, nouveaux dépôts depuis le dernier passage.
+- **Ce qui manque** : requérant, mandataire, parcelle et commune. La FAO genevoise les contient, mais elle est protégée par un CAPTCHA, **qu'on ne contourne pas**.
+- **Démarche** : demander à l'Office des autorisations de construire (OAC) un accès structuré qui inclut le requérant et le mandataire. En attendant, l'application affiche le lien SAD Consult de chaque dossier pour une consultation manuelle.
+
+## Neuchâtel
+
+- **WFS** (sans login) : `https://sitn.ne.ch/services/wms?MAP=services&SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=at034_autorisation_construire_pendant` (sortie GML uniquement, EPSG:2056).
+  - Champs : commune cadastrale, instance_id (n° SATAC), type de demande, type de construction, description, situation (lieu-dit, rue), debut_enquete, fin_enquete, liens vers l'avis et le plan, point.
+  - La couche `at034_autorisation_construire_apres` contient l'historique depuis 2014.
+- **PDF d'avis** : `https://sitn.ne.ch/satac_document?id={uuid}&type=at034&doctype=avis`. Il contient parcelle(s), coordonnées, requérant(s), auteur(s) des plans avec adresse, zone et dérogations. Il faut un PDF par dossier, soit ~35 par semaine.
+- **Rythme** : chaque vendredi.
+- **Limite** : la procédure simplifiée avec accord des voisins n'est pas publiée, donc elle est invisible.
+- **Démarche** : écrire au SITN (sitn@ne.ch) ou au support SATAC (satac.support@ne.ch) pour valider l'usage. Mention « © SITN » obligatoire.
+
+## Marchés publics — simap.ch
+
+- **API officielle** (OpenAPI) : documentation sur https://www.simap.ch/api-doc/
+- **Recherche** : `GET https://www.simap.ch/api/publications/v2/project/project-search?projectSubTypes=construction&newestPubTypes=tender&orderAddressCantons=VD&orderAddressCantons=FR&orderAddressCantons=VS&orderAddressCantons=GE&orderAddressCantons=NE&newestPublicationFrom=AAAA-MM-JJ`
+  - Filtres : `cpvCodes`, `bkpCodes` (CFC), `processTypes`… Pagination par `lastItem`, 20 résultats par page.
+- **Détail** : `GET https://www.simap.ch/api/publications/v1/project/{projectId}/publication-details/{publicationId}`. Il donne le délai de remise des offres, le CPV, la description, le pouvoir adjudicateur avec son e-mail, les critères, etc.
+- **Conditions** : gratuit, usage commercial autorisé, données non modifiables. **Mention obligatoire** : « Ceci n'est pas une publication officielle ; les données de simap.ch font foi ». Une redevance pourrait être introduite plus tard, avec un préavis d'un mois.
+- **Limites** :
+  - Les documents d'appel d'offres exigent un compte simap ; c'est l'utilisateur qui les télécharge.
+  - Les marchés de gré à gré et sur invitation n'y figurent généralement pas.
+
+## Plan B payant
+
+- **Batimag** (version romande de Baublatt, Infopro Digital) : 55 CHF/mois pour les permis de toute la Suisse sur 30 jours, avec export CSV ; option appels d'offres à +15 CHF/mois. L'offre Xplorer annonce des « interfaces API », sans prix public. Utile en complément si un canton refuse.
+
+## Règles communes pour les collecteurs
+
+- **Cadence** : un passage par jour, ou le vendredi pour VS, FR et NE ; moins de 20 requêtes par minute ; mise en cache.
+- **Identification** : un User-Agent honnête qui nomme l'application et donne un contact. Ne jamais se faire passer pour un navigateur.
+- **Ne jamais contourner** un CAPTCHA (FAO GE), un login (eConstruction VS, documents simap) ou un paywall (FAO VD).
+- **Mentions de source** affichées dans l'application : simap (phrase officielle), « Données SITG », « © Etat de Fribourg », « © SITN ».
+- **Protection des données (LPD)** : les noms de particuliers sont des données personnelles. On stocke le minimum, on purge les projets anciens, et on contacte en priorité l'architecte ou le mandataire (un contact professionnel).

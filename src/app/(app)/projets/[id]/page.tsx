@@ -1,0 +1,208 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import type { Analysis } from "@/analysis/prompt";
+import type { FileReport } from "@/dossiers/files";
+import type { DossierExtraction } from "@/dossiers/schema";
+import { requireUser } from "@/lib/auth";
+import { formatDate, formatDateTime } from "@/lib/format";
+import { CFC_LABELS, SOURCE_SHORT_LABELS } from "@/lib/referentiels";
+import { DossierFiche } from "./dossier-fiche";
+import { DossierUpload } from "./dossier-upload";
+
+const SCORE_LABELS: Record<number, string> = { 3: "Très pertinent", 2: "Pertinent", 1: "Possible" };
+const PROCESS_TYPES: Record<string, string> = {
+  open: "Procédure ouverte",
+  selective: "Procédure sélective",
+  invitation: "Procédure sur invitation",
+  direct: "Gré à gré",
+};
+const YES_NO: Record<string, string> = { yes: "Oui", no: "Non" };
+
+type Raw = Record<string, unknown>;
+
+/** Lit un champ imbriqué de l'annonce simap ; les textes multilingues sont pris en français. */
+function rawValue(raw: unknown, path: string): string | null {
+  let value: unknown = raw;
+  for (const key of path.split(".")) {
+    if (value == null || typeof value !== "object") return null;
+    value = (value as Raw)[key];
+  }
+  if (value && typeof value === "object" && "fr" in (value as Raw)) {
+    const m = value as Record<string, string | null>;
+    value = m.fr ?? m.de ?? m.it ?? m.en;
+  }
+  if (typeof value === "string") return value.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() || null;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return null;
+}
+
+export default async function ProjectPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const { supabase } = await requireUser();
+
+  const [{ data: project }, { data: matches }, { data: dossier }, { data: companies }] = await Promise.all([
+    supabase.from("projects").select("*, project_analyses(*)").eq("id", id).maybeSingle(),
+    supabase.from("project_matches").select("company_id, score, reason").eq("project_id", id).order("score", { ascending: false }),
+    supabase.from("tender_dossiers").select("*").eq("project_id", id).maybeSingle(),
+    supabase.from("companies").select("id, name"),
+  ]);
+  if (!project) notFound();
+
+  const analysis = (Array.isArray(project.project_analyses) ? project.project_analyses[0] : project.project_analyses) ?? null;
+  const trades = (analysis?.trades ?? []) as Analysis["trades"];
+  const companyNames = new Map((companies ?? []).map((c) => [c.id, c.name]));
+  const heading = project.title ?? analysis?.summary ?? project.description ?? project.nature ?? "Projet sans titre";
+  const detail = (project.raw as Raw | null)?.detail;
+  const isTender = project.kind === "appel_offres";
+  const today = new Date().toISOString().slice(0, 10);
+
+  const facts: [string, string | null][] = isTender
+    ? [
+        ["Adjudicateur", project.contracting_authority],
+        ["Adresse", [rawValue(detail, "project-info.procOfficeAddress.street"), rawValue(detail, "project-info.procOfficeAddress.city")].filter(Boolean).join(", ") || null],
+        ["Téléphone", rawValue(detail, "project-info.procOfficeAddress.phone")],
+        ["E-mail", project.contact_email],
+        ["Procédure", PROCESS_TYPES[rawValue(detail, "procurement.processType") ?? ""] ?? null],
+        ["Code CPV", project.nature],
+        ["Délai de remise des offres", formatDateTime(project.offer_deadline)],
+        ["Sous-traitance", YES_NO[rawValue(detail, "terms.subContractorAllowed") ?? ""] ?? null],
+        ["Remarque sous-traitance", rawValue(detail, "terms.subContractorNote")],
+        ["Consortium", YES_NO[rawValue(detail, "terms.consortiumAllowed") ?? ""] ?? null],
+        ["Variantes", YES_NO[rawValue(detail, "procurement.variants") ?? ""] ?? null],
+        ["Offres partielles", YES_NO[rawValue(detail, "procurement.partialOffers") ?? ""] ?? null],
+        ["Remise de l'offre", rawValue(detail, "project-info.offerSpecificNote")],
+        ["Voies de recours", rawValue(detail, "terms.remediesNotice")],
+      ]
+    : [
+        ["Commune", project.commune],
+        ["Adresse", project.address],
+        ["Parcelle", project.parcel],
+        ["Nature", project.nature],
+        ["Requérant", project.applicant],
+        ["Propriétaire", project.owner],
+        ["Architecte / auteur des plans", project.architect],
+        ["Enquête publique", project.inquiry_start ? `du ${formatDate(project.inquiry_start)} au ${formatDate(project.inquiry_end) ?? "?"}` : null],
+      ];
+
+  return (
+    <div className="space-y-6">
+      <Link href="/projets" className="text-sm font-medium text-amber-700 hover:underline">
+        ← Tous les projets
+      </Link>
+
+      <header className="space-y-2">
+        <p className="text-sm text-slate-500">
+          {[project.commune, project.canton, isTender ? "Appel d'offres" : "Mise à l'enquête", SOURCE_SHORT_LABELS[project.source]]
+            .filter(Boolean)
+            .join(" · ")}
+          {project.published_on && ` · publié le ${formatDate(project.published_on)}`}
+        </p>
+        <h1 className="text-2xl font-semibold tracking-tight">{heading}</h1>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+          {project.offer_deadline && (
+            <span className="font-medium">Offres jusqu&apos;au {formatDateTime(project.offer_deadline)}</span>
+          )}
+          {!project.offer_deadline && project.inquiry_end && <span>Fin d&apos;enquête le {formatDate(project.inquiry_end)}</span>}
+          {project.official_url && (
+            <a href={project.official_url} target="_blank" rel="noreferrer" className="font-medium text-amber-700 hover:underline">
+              Source officielle
+            </a>
+          )}
+        </div>
+      </header>
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 lg:col-span-2">
+          <h2 className="font-semibold">{isTender ? "Annonce publique" : "Avis d'enquête"}</h2>
+          {project.description && <p className="whitespace-pre-line text-sm leading-relaxed text-slate-700">{project.description}</p>}
+          <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[auto_1fr]">
+            {facts
+              .filter(([, value]) => value)
+              .map(([label, value]) => (
+                <div key={label} className="contents">
+                  <dt className="text-slate-500">{label}</dt>
+                  <dd className="text-slate-800">{value}</dd>
+                </div>
+              ))}
+          </dl>
+        </section>
+
+        <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+          <h2 className="font-semibold">Analyse IA</h2>
+          {analysis?.summary ? <p className="text-sm text-slate-700">{analysis.summary}</p> : <p className="text-sm text-slate-500">Pas encore analysé.</p>}
+          {trades.length > 0 && (
+            <ul className="space-y-1 text-sm">
+              {trades.map((t) => (
+                <li key={t.cfc}>
+                  <span className="font-medium">{CFC_LABELS[t.cfc] ?? `CFC ${t.cfc}`}</span>
+                  <span className="text-slate-500"> · {t.confidence} · {t.reason}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {matches && matches.length > 0 && (
+            <div className="space-y-1 border-t border-slate-100 pt-3 text-sm">
+              <p className="font-medium">Pertinent pour</p>
+              {matches.map((m) => (
+                <p key={m.company_id}>
+                  {companyNames.get(m.company_id ?? "")}{" "}
+                  <span className="text-slate-500">· {SCORE_LABELS[m.score ?? 1]}</span>
+                </p>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {isTender && (
+        <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="font-semibold">Dossier d&apos;appel d&apos;offres</h2>
+            {dossier?.status === "done" && (
+              <p className="text-xs text-slate-500">Fiche établie par l&apos;IA le {formatDateTime(dossier.updated_at)} — à vérifier dans les documents pour les points décisifs.</p>
+            )}
+          </div>
+
+          {dossier?.status === "done" && dossier.extraction ? (
+            <>
+              <DossierFiche
+                fiche={dossier.extraction as unknown as DossierExtraction}
+                files={(dossier.files ?? []) as unknown as FileReport[]}
+                today={today}
+              />
+              <div className="border-t border-slate-100 pt-4">
+                <DossierUpload projectId={project.id} replace />
+              </div>
+            </>
+          ) : (
+            <>
+              {dossier?.status === "processing" && (
+                <p className="rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-600">
+                  Lecture du dossier en cours depuis le {formatDateTime(dossier.updated_at)}. Rechargez la page dans un moment.
+                </p>
+              )}
+              {dossier?.status === "error" && (
+                <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">Échec de la lecture : {dossier.error}</p>
+              )}
+              <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-600">
+                <li>
+                  Ouvrez l&apos;appel d&apos;offres sur{" "}
+                  {project.official_url ? (
+                    <a href={project.official_url} target="_blank" rel="noreferrer" className="font-medium text-amber-700 hover:underline">
+                      simap.ch
+                    </a>
+                  ) : (
+                    "simap.ch"
+                  )}
+                  , connecté à votre compte, et téléchargez le dossier.
+                </li>
+                <li>Déposez le fichier ZIP (ou les PDF) ci-dessous : l&apos;IA lit tout et remplit la fiche.</li>
+              </ol>
+              <DossierUpload projectId={project.id} />
+            </>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}

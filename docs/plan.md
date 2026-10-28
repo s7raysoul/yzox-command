@@ -1,0 +1,90 @@
+# Plan de construction — Yzox-Command
+
+Application web multi-entreprises. Des agents IA repèrent chaque jour les nouvelles mises à l'enquête et les nouveaux appels d'offres en **VD, FR, VS, GE et NE**. Ils les trient pour chaque entreprise et préparent les prises de contact. Les sources sont détaillées dans [sources.md](sources.md).
+
+## Principes
+
+- **Validation humaine avant tout envoi.** L'IA propose, l'utilisateur valide en un clic.
+- **Contact professionnel en priorité** : l'architecte, le mandataire ou le pouvoir adjudicateur, pas le particulier (LCD et LPD).
+- **Chaque source est activée en production quand son feu vert juridique est acquis** (voir sources.md). Vaud (CAMAC), Genève (SITG) et simap sont déjà OK.
+- Interface en français, utilisable sur téléphone.
+
+## Technique
+
+- **Next.js** (TypeScript) pour l'application web.
+- **Supabase** (Postgres) pour la base de données, les comptes utilisateurs et le stockage. On développe en local, puis on met en ligne.
+- **API Claude** : `claude-haiku-5-5` pour trier et extraire en volume, `claude-sonnet-5-5` pour rédiger les offres.
+- **Tâches planifiées** pour la collecte quotidienne.
+- **Envoi** depuis la boîte mail de l'entreprise, pas depuis un outil de mailing de masse.
+
+## Étapes
+
+### Étape 1 — Fondations ✅
+- Création du projet, de la base de données et des comptes utilisateurs.
+- **Fiches entreprises** : nom, métiers, codes CFC, zone d'intervention (cantons, communes, rayon), taille de chantier visée, références, signature, modèles de lettres.
+- **Modèle commun « Projet »** : source, n° officiel, canton, commune, adresse ou coordonnées, nature des travaux, description, requérant, architecte/mandataire, dates d'enquête, échéance, lien vers la source officielle.
+
+### Étape 2 — Collecteurs de données ✅ (sauf Fribourg)
+
+État au 28.10.2026 :
+- **Actifs** : simap, Vaud (couche CAMAC), Genève (SITG). La commune est déduite des coordonnées via geo.admin.ch.
+- **Codés, en attente d'autorisation** : Neuchâtel, Valais. Testés en lecture seule (`pnpm collect --dry-run ne_sitn`), rien n'est enregistré.
+- **Pas encore codé** : Fribourg (pages HTML de la Feuille officielle), en attente de l'autorisation de la Chancellerie.
+- **Noms manquants** :
+  - Vaud et Genève n'ont pas d'architecte ni de propriétaire dans les sources ouvertes.
+  - La consultation CAMAC est protégée par Cloudflare Turnstile, qu'on ne contourne pas : il faut demander à la CAMAC un export ou un accès.
+  - Pour Neuchâtel, les noms se trouvent dans le PDF d'avis, qu'il reste à lire.
+
+Prévu à l'origine :
+- Un connecteur par source, dans cet ordre : simap → Vaud (CAMAC) → Genève (SITG) → Neuchâtel (SITN) → Valais (amtsblattportal) → Fribourg (Feuille officielle).
+- Exécution quotidienne, dédoublonnage, conservation de la donnée brute et de la donnée normalisée.
+- Journal de chaque passage (combien de projets, erreurs) pour repérer un site qui change.
+
+### Étape 3 — Agent de tri ✅
+
+Le 28.10.2026, 1 145 projets ont été analysés avec `claude-haiku-5-5` (choix de l'utilisateur), pour environ 0,28 USD au total et sans aucun échec.
+
+Fonctionnement retenu :
+- L'IA analyse chaque projet **une seule fois** et produit un résumé, le type de travaux, l'ampleur et les métiers CFC (confiance haute, moyenne ou faible, avec une raison). Résultat dans `project_analyses`.
+- La pertinence par entreprise est **calculée en base** (vue `project_matches`) : métiers × cantons × taille × marchés publics. Modifier une entreprise ne relance pas l'IA.
+- Modèle : `claude-haiku-5-5`, réglé dans `ANALYSIS_MODEL` (`.env.local`). Sans ce réglage, le code utilise `claude-opus-5-5`.
+- Lancement : `pnpm analyze --limit N`, ou automatiquement après le bouton « Lancer la collecte » (100 projets par clic).
+- Pas encore pris en compte : le rayon d'intervention et les communes prioritaires (il faut d'abord géolocaliser la localité de base).
+
+Prévu à l'origine :
+- Claude lit chaque projet et en déduit :
+  - le type de travaux ;
+  - les corps de métier concernés (CFC) ;
+  - l'ampleur estimée ;
+  - un résumé en une phrase.
+- Il donne une **note de pertinence par entreprise**, avec une explication courte (« rénovation de toiture : pertinent pour la ferblanterie »).
+
+### Dossiers d'appel d'offres ✅ (ajouté à la demande)
+
+- **Fiche projet `/projets/<id>`** : l'annonce publique complète (simap) ou l'avis d'enquête, l'analyse IA et les entreprises concernées.
+- **Dépôt du dossier simap** : ZIP, PDF, Word ou Excel. L'IA (`claude-opus-5-5`, modifiable avec `DOSSIER_MODEL`) remplit une fiche avec dates, lots, critères pondérés, conditions, garanties, quantités, points d'attention, liste de contrôle et adéquation par entreprise.
+- **Accès aux documents** : simap ne les rend accessibles qu'avec un compte fournisseur. Le téléchargement reste donc manuel ; demander à simap un accès officiel avant toute automatisation.
+
+### Étape 4 — Tableau de bord
+- Liste des nouveaux projets par entreprise, triés par note.
+- Filtres : canton, commune, type, échéance.
+- Carte des projets.
+- Fiche projet avec le lien vers l'avis officiel.
+
+### Étape 5 — Agent de contact et de rédaction
+- Il identifie l'interlocuteur (architecte, mandataire, pouvoir adjudicateur) et ses coordonnées professionnelles.
+- Il rédige un brouillon personnalisé (e-mail ou lettre PDF) avec la bonne entreprise et les bonnes références.
+- L'utilisateur valide, puis le message part depuis la boîte de l'entreprise.
+
+### Étape 6 — Suivi commercial
+- Statuts : nouveau → contacté → relancé → devis → gagné / perdu.
+- Relances proposées automatiquement (par exemple quand le permis est délivré).
+- Statistiques : taux de réponse par entreprise, par canton et par type de projet.
+
+## Ce qu'il faut de ta part
+
+1. **La liste de tes entreprises** : nom, métiers et zone d'intervention.
+2. **Une clé API Anthropic** (console.anthropic.com), que tu colles toi-même dans le fichier `.env.local`.
+3. **Un compte Supabase**, au moment de la mise en ligne.
+4. **Les demandes d'autorisation** pour VS, FR, NE (et l'accès étendu pour GE) : je rédige les mails, tu les envoies.
+5. **Une copie du mail d'autorisation InfoCamac**, à ranger dans `docs/autorisations/`.
