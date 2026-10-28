@@ -14,6 +14,12 @@ export async function mailSettingsSummary(companyId: string) {
   return data;
 }
 
+/** Entreprises dont l'envoi d'e-mails est configuré. */
+export async function companiesWithMail() {
+  const { data } = await createAdminClient().from("company_mail_settings").select("company_id");
+  return new Set((data ?? []).map((row) => row.company_id));
+}
+
 async function transportFor(companyId: string) {
   const { data } = await createAdminClient()
     .from("company_mail_settings")

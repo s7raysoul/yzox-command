@@ -56,6 +56,9 @@ function describe(type: string, result: Record<string, unknown> | null) {
     const started = ((result.started ?? []) as string[]).length;
     return `Collecte lancée pour ${started} sources en parallèle : les résultats apparaissent dans quelques minutes.`;
   }
+  if (type === "drafts" && Array.isArray(result.started)) {
+    return `Préparation lancée pour ${result.started.length} entreprises : les brouillons arrivent dans quelques minutes.`;
+  }
   if (type === "drafts") {
     const { created = 0, remaining = 0 } = result as { created?: number; remaining?: number };
     if (created === 0) return "Aucun nouveau projet très pertinent à préparer.";

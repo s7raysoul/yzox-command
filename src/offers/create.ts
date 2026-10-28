@@ -56,48 +56,57 @@ export async function createDraft(
 }
 
 /**
- * Prépare les brouillons des projets « très pertinents » récents qui n'en ont pas encore,
- * quelques-uns par entreprise, pour remplir la page « À valider ».
+ * Brouillons préparés automatiquement chaque matin : chaque opportunité vaudoise pertinente ou très pertinente
+ * (choix de l'utilisateur du 28.10.2026). Les autres cantons restent disponibles à la demande.
+ */
+export const AUTO_DRAFTS = { cantons: ["VD"], minScore: 2, sinceDays: 3 };
+
+type PrepareOptions = {
+  perCompany?: number;
+  maxTotal?: number;
+  sinceDays?: number;
+  concurrency?: number;
+  minScore?: number;
+  cantons?: string[];
+  companyId?: string;
+};
+
+/**
+ * Prépare les brouillons des projets pertinents récents qui n'en ont pas encore, pour remplir la page « À valider ».
  */
 export async function prepareTopDrafts(
   supabase: SupabaseClient<Database>,
   userId: string | null,
-  { perCompany = 2, maxTotal = 6, sinceDays = 7, concurrency = 3 } = {},
+  { perCompany = 2, maxTotal = 6, sinceDays = 7, concurrency = 3, minScore = 3, cantons, companyId }: PrepareOptions = {},
 ) {
   const since = new Date(Date.now() - sinceDays * 86_400_000).toISOString().slice(0, 10);
-  const { data: companies } = await supabase.from("companies").select("id").eq("is_active", true);
+  let companiesQuery = supabase.from("companies").select("id").eq("is_active", true);
+  if (companyId) companiesQuery = companiesQuery.eq("id", companyId);
+  const { data: companies } = await companiesQuery;
   const todo: { projectId: string; companyId: string }[] = [];
 
   for (const company of companies ?? []) {
+    let matchesQuery = supabase
+      .from("project_matches")
+      .select("project_id")
+      .eq("company_id", company.id)
+      .gte("score", minScore)
+      .gte("published_on", since)
+      .order("score", { ascending: false })
+      .order("published_on", { ascending: false })
+      .limit(500);
+    if (cantons) matchesQuery = matchesQuery.in("canton", cantons);
     const [{ data: matches }, { data: drafts }] = await Promise.all([
-      supabase
-        .from("project_matches")
-        .select("project_id, kind")
-        .eq("company_id", company.id)
-        .eq("score", 3)
-        .gte("published_on", since)
-        .order("published_on", { ascending: false })
-        .limit(50),
+      matchesQuery,
       supabase.from("offer_drafts").select("project_id").eq("company_id", company.id),
     ]);
     const done = new Set((drafts ?? []).map((d) => d.project_id));
-    const candidates = (matches ?? []).filter((m) => m.project_id && !done.has(m.project_id));
-    if (candidates.length === 0) continue;
-
-    // Pour une prise de contact, il faut un interlocuteur nommé : on garde les enquêtes avec un architecte connu.
-    const { data: withContact } = await supabase
-      .from("projects")
-      .select("id, kind, architect")
-      .in("id", candidates.map((m) => m.project_id!));
-    const usable = new Set(
-      (withContact ?? []).filter((p) => p.kind === "appel_offres" || (p.architect ?? "") !== "").map((p) => p.id),
-    );
-    for (const m of candidates.filter((c) => usable.has(c.project_id!)).slice(0, perCompany)) {
+    for (const m of (matches ?? []).filter((x) => x.project_id && !done.has(x.project_id)).slice(0, perCompany)) {
       todo.push({ projectId: m.project_id!, companyId: company.id });
     }
   }
 
-  // Quelques rédactions en parallèle pour que le clic ne dure pas trop longtemps.
+  // Quelques rédactions en parallèle pour que le passage ne dure pas trop longtemps.
   let created = 0;
   const errors: string[] = [];
   const queue = todo.slice(0, maxTotal);

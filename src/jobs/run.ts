@@ -5,7 +5,7 @@ import type { SourceCode } from "@/collectors/types";
 import { processDossier } from "@/dossiers/process";
 import type { Json } from "@/lib/database.types";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createDraft, prepareTopDrafts } from "@/offers/create";
+import { AUTO_DRAFTS, createDraft, prepareTopDrafts } from "@/offers/create";
 
 export type JobType = "collect" | "dossier" | "draft" | "drafts" | "daily";
 
@@ -73,10 +73,22 @@ export async function executeJob(jobId: string) {
         result = { projectId: payload.projectId, companyId: payload.companyId };
         break;
       }
-      case "drafts":
-        // Lancé par l'utilisateur (6 brouillons) ou chaque matin (10 brouillons, sans utilisateur).
-        result = await prepareTopDrafts(supabase, job.created_by, job.created_by ? {} : { maxTotal: 10 });
+      case "drafts": {
+        // Règles automatiques (AUTO_DRAFTS) : une tâche par entreprise, en parallèle, pour rester sous les 15 minutes.
+        if (!payload.companyId) {
+          const { data: companies } = await supabase.from("companies").select("id").eq("is_active", true);
+          result = { started: await Promise.all((companies ?? []).map((c) => startJob("drafts", { companyId: c.id }, job.created_by))) };
+          break;
+        }
+        result = await prepareTopDrafts(supabase, job.created_by, {
+          ...AUTO_DRAFTS,
+          companyId: payload.companyId,
+          perCompany: 80,
+          maxTotal: 80,
+          concurrency: 4,
+        });
         break;
+      }
       case "daily":
         // Chaque matin : une tâche de collecte par source, pour rester sous les 15 minutes d'une tâche de fond.
         result = { started: await Promise.all(ACTIVE_SOURCES.map((s) => startJob("collect", { sources: [s] }, null))) };

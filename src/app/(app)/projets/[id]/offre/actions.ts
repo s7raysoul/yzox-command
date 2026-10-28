@@ -3,9 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
 import type { Json } from "@/lib/database.types";
-import { sendCompanyEmail } from "@/mail/send";
-import type { OfferContent, OfferKind } from "@/offers/draft";
-import { outgoingEmail } from "@/offers/emails";
+import type { OfferContent } from "@/offers/draft";
+import { sendSavedDraft } from "@/offers/send";
 
 export type DraftActionState = { error?: string; message?: string } | null;
 
@@ -19,7 +18,7 @@ export async function saveDraft(draftId: string, _prev: DraftActionState, formDa
   const { supabase } = await requireUser();
   const { data: draft } = await supabase
     .from("offer_drafts")
-    .select("project_id, company_id, kind, content, projects(*), companies(*)")
+    .select("project_id, content")
     .eq("id", draftId)
     .maybeSingle();
   if (!draft) return { error: "Brouillon introuvable." };
@@ -55,22 +54,24 @@ export async function saveDraft(draftId: string, _prev: DraftActionState, formDa
   if (!sending) return { message: "Enregistré." };
 
   // Envoi, uniquement sur action explicite de l'utilisateur (bouton « Valider et envoyer »).
-  if (!recipient) return { error: "Indiquez l'adresse du destinataire." };
-  if (!draft.projects || !draft.companies) return { error: "Projet ou entreprise introuvable." };
-  const email = outgoingEmail(draft.kind as OfferKind, content, draft.projects, draft.companies);
-  if (!email) return { error: "Aucune question à envoyer." };
-  try {
-    await sendCompanyEmail(draft.company_id, { to: recipient, ...email });
-  } catch (e) {
-    const message = (e as Error).message;
-    await supabase.from("offer_drafts").update({ send_error: message }).eq("id", draftId);
-    return { error: `Envoi impossible : ${message}` };
-  }
-  await supabase
-    .from("offer_drafts")
-    .update({ status: "envoye", sent_at: new Date().toISOString(), send_error: null })
-    .eq("id", draftId);
+  const result = await sendSavedDraft(supabase, draftId);
   revalidatePath(`/projets/${draft.project_id}`);
   revalidatePath("/a-valider");
-  return { message: `Envoyé à ${recipient}.` };
+  return result;
+}
+
+/** « Valider et envoyer » directement depuis la liste « À valider », sans ouvrir le brouillon. */
+export async function sendDraftFromList(draftId: string): Promise<DraftActionState> {
+  const { supabase } = await requireUser();
+  const result = await sendSavedDraft(supabase, draftId);
+  revalidatePath("/a-valider");
+  return result;
+}
+
+/** Écarte un brouillon : il quitte la liste « À valider » sans être envoyé. */
+export async function ignoreDraft(draftId: string): Promise<DraftActionState> {
+  const { supabase } = await requireUser();
+  const { error } = await supabase.from("offer_drafts").update({ status: "ignore" }).eq("id", draftId);
+  revalidatePath("/a-valider");
+  return error ? { error: "Impossible d'écarter ce brouillon." } : { message: "Écarté." };
 }

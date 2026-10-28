@@ -1,14 +1,16 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
+import { companiesWithMail } from "@/mail/send";
 import type { OfferContent } from "@/offers/draft";
 import { PageHeader } from "../page-header";
+import { DraftActions } from "./draft-actions";
 import { PrepareButton } from "./prepare-button";
 
-const STATUS_LABELS: Record<string, string> = { brouillon: "Brouillon", pret: "Prêt à envoyer", envoye: "Envoyé" };
 
 export default async function ToValidatePage() {
   const { supabase } = await requireUser();
+  const withMail = await companiesWithMail();
   const [{ data: pending }, { data: sent }] = await Promise.all([
     supabase
       .from("offer_drafts")
@@ -33,6 +35,10 @@ export default async function ToValidatePage() {
       >
         <PrepareButton />
       </PageHeader>
+      <p className="rounded-xl border border-line bg-surface px-4 py-3 text-sm text-muted">
+        Chaque matin, un brouillon est préparé automatiquement pour chaque opportunité vaudoise pertinente. « Valider et envoyer »
+        apparaît dès que le destinataire est connu et que la boîte e-mail de l&apos;entreprise est configurée.
+      </p>
 
       {pending && pending.length > 0 ? (
         <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">
@@ -60,15 +66,12 @@ export default async function ToValidatePage() {
                     {missing > 0 && <span className="ml-3 text-warning">{missing} information{missing > 1 ? "s" : ""} à compléter</span>}
                   </p>
                 </div>
-                <div className="flex shrink-0 items-center gap-3 text-sm">
-                  <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs font-medium text-muted">{STATUS_LABELS[d.status]}</span>
-                  <Link
-                    href={`/projets/${d.project_id}/offre/${d.company_id}`}
-                    className="rounded-lg border border-line-strong px-3 py-1.5 font-medium hover:bg-surface-2"
-                  >
-                    Relire
-                  </Link>
-                </div>
+                <DraftActions
+                  draftId={d.id}
+                  href={`/projets/${d.project_id}/offre/${d.company_id}`}
+                  recipient={d.recipient_email}
+                  canSend={withMail.has(d.company_id)}
+                />
               </li>
             );
           })}

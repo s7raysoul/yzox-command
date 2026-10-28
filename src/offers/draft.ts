@@ -2,8 +2,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { Tables } from "@/lib/database.types";
 import { formatDate, formatDateTime } from "@/lib/format";
 
-// Modèle par défaut : Claude Opus 5.5 (rédaction). OFFER_MODEL permet d'en choisir un autre.
-const MODEL = process.env.OFFER_MODEL || "claude-opus-5-5";
+// Modèle par défaut : Claude Haiku 5.5 (choix de l'utilisateur, rédaction économique). OFFER_MODEL permet d'en choisir un autre.
+const MODEL = process.env.OFFER_MODEL || "claude-haiku-5-5";
 
 export type OfferKind = "offre" | "prise_de_contact";
 
