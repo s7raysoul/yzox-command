@@ -64,23 +64,9 @@ Crée un dépôt **privé** vide sur GitHub, par exemple `yzox-command`, et donn
 ## 4. Premier démarrage
 
 1. **Ton compte** : dans Supabase, **Authentication → Users → Add user**, avec ton e-mail, un mot de passe et *Auto confirm user*.
-2. **Collecte initiale depuis le Mac** : la première collecte (30 jours, 6 sources, environ 2 000 projets) est trop longue pour une tâche Netlify. Crée un fichier `.env.production.local` à la racine du projet, avec les mêmes variables qu'à l'étape 3 sauf `APP_URL` et `JOB_SECRET`, puis lance dans l'ordre :
+2. **Collecte initiale** : connecte-toi au site et clique sur **Lancer la collecte**. Une tâche par source démarre en parallèle (30 jours d'historique la première fois), chacune suivie de l'analyse de ses projets. Relance le bouton une ou deux fois les heures suivantes, pour lire les derniers avis de Neuchâtel (60 PDF par passage) et finir l'analyse.
 
-   ```bash
-   pnpm collect:prod
-   ```
-
-   Ensuite, lance deux fois de plus celle-ci, pour lire tous les avis de Neuchâtel (60 par passage) :
-
-   ```bash
-   pnpm collect:prod ne_sitn
-   ```
-
-   Enfin, l'analyse de tous les projets :
-
-   ```bash
-   pnpm analyze:prod --limit 3000
-   ```
+   *Variante depuis le Mac*, sans limite de durée : crée `.env.production.local`, avec les mêmes variables qu'à l'étape 3 sauf `APP_URL` et `JOB_SECRET`, puis lance `pnpm collect:prod` et `pnpm analyze:prod --limit 3000`.
 
 3. Connecte-toi au site, complète les fiches entreprises et la section **Envoi des e-mails (Infomaniak)** de chacune.
 

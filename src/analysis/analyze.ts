@@ -73,9 +73,10 @@ async function analyzeOne(client: Anthropic, project: Project) {
 }
 
 /** Analyse les projets qui n'ont encore jamais été analysés, du plus récent au plus ancien. */
-type Options = { limit?: number; log?: (message: string) => void };
+// sources : limite l'analyse à certaines sources (une tâche de collecte par source analyse seulement ses projets).
+type Options = { limit?: number; log?: (message: string) => void; sources?: string[] };
 
-export async function analyzePending({ limit = 200, log = () => {} }: Options = {}): Promise<AnalysisSummary> {
+export async function analyzePending({ limit = 200, log = () => {}, sources }: Options = {}): Promise<AnalysisSummary> {
   const supabase = createAdminClient();
   const client = new Anthropic({ maxRetries: 4 });
 
@@ -121,11 +122,13 @@ export async function analyzePending({ limit = 200, log = () => {} }: Options = 
   // Par lots : la base ne renvoie pas plus de 1000 lignes par requête.
   let remaining = limit;
   while (remaining > 0) {
-    const { data: pending, error } = await supabase
+    let query = supabase
       .from("projects_to_analyze")
       .select("*")
       .order("published_on", { ascending: false, nullsFirst: false })
       .limit(Math.min(remaining, BATCH));
+    if (sources) query = query.in("source", sources);
+    const { data: pending, error } = await query;
     if (error) throw new Error(error.message);
     projects = (pending ?? []) as Project[];
     if (projects.length === 0) break;

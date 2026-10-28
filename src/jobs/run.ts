@@ -53,7 +53,9 @@ export async function executeJob(jobId: string) {
     switch (job.type as JobType) {
       case "collect": {
         const summaries = await runCollectors(payload.sources ?? ACTIVE_SOURCES);
-        const analysis = process.env.ANTHROPIC_API_KEY ? await analyzePending({ limit: 400 }) : null;
+        const analysis = process.env.ANTHROPIC_API_KEY
+          ? await analyzePending({ limit: 600, sources: payload.sources })
+          : null;
         result = { summaries, analysis };
         break;
       }

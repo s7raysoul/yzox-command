@@ -17,8 +17,9 @@ async function start(type: JobType, payload: Parameters<typeof startJob>[1]): Pr
   }
 }
 
+// Une tâche par source, en parallèle : même la première collecte (30 jours) reste sous les 15 minutes par tâche.
 export async function startCollect() {
-  return start("collect", {});
+  return start("daily", {});
 }
 
 export async function startDraftsBatch() {
@@ -50,6 +51,10 @@ function describe(type: string, result: Record<string, unknown> | null) {
     ]
       .filter(Boolean)
       .join(" ");
+  }
+  if (type === "daily") {
+    const started = ((result.started ?? []) as string[]).length;
+    return `Collecte lancée pour ${started} sources en parallèle : les résultats apparaissent dans quelques minutes.`;
   }
   if (type === "drafts") {
     const { created = 0, remaining = 0 } = result as { created?: number; remaining?: number };
