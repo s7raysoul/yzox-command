@@ -54,6 +54,13 @@ Sur la fiche d'un appel d'offres (`/projets/<id>`), on dépose le dossier télé
 
 Pour l'analyse des projets, le modèle par défaut est `claude-opus-5-5`. Pour en choisir un autre, ajouter `ANALYSIS_MODEL=claude-haiku-5-5` dans `.env.local`. Le coût estimé s'affiche à la fin de chaque passage.
 
+## Offres et envoi des e-mails
+
+- Sur la fiche d'un projet, « Préparer avec l'IA » rédige l'offre ou la prise de contact pour une entreprise (modèle `OFFER_MODEL`, par défaut `claude-opus-5-5`).
+- La page **À valider** regroupe les brouillons. Le bouton « Préparer les brouillons de la semaine » rédige ceux des projets très pertinents (6 par clic au maximum).
+- **Envoi** : chaque entreprise configure sa boîte Infomaniak (`mail.infomaniak.com`, port 465) dans sa fiche. Le mot de passe est chiffré avec `ENCRYPTION_KEY` (`.env.local`) et n'est jamais réaffiché. Un e-mail ne part qu'au clic sur « Valider et envoyer », avec une copie cachée à l'entreprise.
+- **Test local** : le serveur de messagerie de Supabase (Mailpit) reçoit les e-mails sur `127.0.0.1:56325` ; on les lit sur http://127.0.0.1:56324.
+
 ## Commandes utiles
 
 | Commande | Rôle |

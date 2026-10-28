@@ -24,12 +24,13 @@ Application web multi-entreprises. Des agents IA repèrent chaque jour les nouve
 - **Fiches entreprises** : nom, métiers, codes CFC, zone d'intervention (cantons, communes, rayon), taille de chantier visée, références, signature, modèles de lettres.
 - **Modèle commun « Projet »** : source, n° officiel, canton, commune, adresse ou coordonnées, nature des travaux, description, requérant, architecte/mandataire, dates d'enquête, échéance, lien vers la source officielle.
 
-### Étape 2 — Collecteurs de données ✅ (sauf Fribourg)
+### Étape 2 — Collecteurs de données ✅
 
 État au 28.10.2026 :
 - **Actifs** : simap, Vaud (couche CAMAC), Genève (SITG). La commune est déduite des coordonnées via geo.admin.ch.
-- **Codés, en attente d'autorisation** : Neuchâtel, Valais. Testés en lecture seule (`pnpm collect --dry-run ne_sitn`), rien n'est enregistré.
-- **Pas encore codé** : Fribourg (pages HTML de la Feuille officielle), en attente de l'autorisation de la Chancellerie.
+- **Actifs depuis le 28.10.2026** : Neuchâtel (SITN) et Valais (Bulletin officiel). L'utilisateur indique avoir toutes les autorisations.
+- **Fribourg actif depuis le 28.10.2026** : pages district de la Feuille officielle (architecte ou mandataire, propriétaire, parcelle, n° FRIAC, repère « Sans appel d'offres »).
+- **Neuchâtel** : requérant et auteur des plans lus dans le PDF de chaque avis, au plus 60 par passage et 3,5 s entre deux PDF (fair use SITN).
 - **Noms manquants** :
   - Vaud et Genève n'ont pas d'architecte ni de propriétaire dans les sources ouvertes.
   - La consultation CAMAC est protégée par Cloudflare Turnstile, qu'on ne contourne pas : il faut demander à la CAMAC un export ou un accès.
@@ -71,7 +72,19 @@ Prévu à l'origine :
 - Carte des projets.
 - Fiche projet avec le lien vers l'avis officiel.
 
-### Étape 5 — Agent de contact et de rédaction
+### Étape 5 — Agent de contact et de rédaction ✅
+
+- **Fiche entreprise** : renseignements administratifs (raison sociale, IDE, signataire, RC, effectif, certifications, présentation).
+- **Préparer avec l'IA**, sur la fiche d'un projet, entreprise par entreprise (`offer_drafts`, modèle `OFFER_MODEL`, par défaut `claude-opus-5-5`) :
+  - appel d'offres : lettre d'accompagnement, organisation et méthodologie, présentation des références, pièces à joindre, questions à l'adjudicateur, points à vérifier ;
+  - mise à l'enquête : e-mail et courrier à l'architecte, relance prévue.
+- **Brouillon modifiable**, avec un statut (brouillon, prêt, envoyé) et un export Word. L'e-mail s'ouvre dans la messagerie de l'utilisateur. Rien n'est envoyé automatiquement.
+- **Page « À valider »** : tous les brouillons à relire. Préparation en lot des projets très pertinents de la semaine (2 par entreprise, 6 par clic).
+- **Envoi** : boîte Infomaniak de chaque entreprise (SMTP, mot de passe chiffré AES-256-GCM, table `company_mail_settings` sans accès navigateur). « Valider et envoyer » envoie depuis l'adresse de l'entreprise, avec une copie cachée. Le statut passe à « envoyé ».
+- **Reste manuel** : le dépôt de l'offre sur simap (engagement juridique) et la recherche de l'adresse e-mail de l'architecte.
+- **Aucune invention** : l'IA ne crée pas de références ni de chiffres. Ce qui manque est marqué « [à compléter] ». Les prix restent à l'entreprise.
+
+Prévu à l'origine :
 - Il identifie l'interlocuteur (architecte, mandataire, pouvoir adjudicateur) et ses coordonnées professionnelles.
 - Il rédige un brouillon personnalisé (e-mail ou lettre PDF) avec la bonne entreprise et les bonnes références.
 - L'utilisateur valide, puis le message part depuis la boîte de l'entreprise.

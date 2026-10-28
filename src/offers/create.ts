@@ -1,0 +1,114 @@
+import Anthropic from "@anthropic-ai/sdk";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database, Json } from "@/lib/database.types";
+import { draftOffer } from "./draft";
+
+/** Rédige (ou remplace) le brouillon d'un projet pour une entreprise et l'enregistre. */
+export async function createDraft(
+  supabase: SupabaseClient<Database>,
+  projectId: string,
+  companyId: string,
+  userId: string | null,
+): Promise<{ error?: string }> {
+  const [{ data: project }, { data: company }, { data: analysis }, { data: match }, { data: dossier }] = await Promise.all([
+    supabase.from("projects").select("*").eq("id", projectId).maybeSingle(),
+    supabase.from("companies").select("*").eq("id", companyId).maybeSingle(),
+    supabase.from("project_analyses").select("summary").eq("project_id", projectId).maybeSingle(),
+    supabase.from("project_matches").select("reason").eq("project_id", projectId).eq("company_id", companyId).maybeSingle(),
+    supabase.from("tender_dossiers").select("status, extraction").eq("project_id", projectId).maybeSingle(),
+  ]);
+  if (!project || !company) return { error: "Projet ou entreprise introuvable." };
+
+  const kind = project.kind === "appel_offres" ? "offre" : "prise_de_contact";
+  try {
+    const result = await draftOffer({
+      kind,
+      project,
+      company,
+      analysisSummary: analysis?.summary ?? null,
+      matchReason: match?.reason ?? null,
+      dossierFiche: dossier?.status === "done" ? dossier.extraction : null,
+    });
+    const { error } = await supabase.from("offer_drafts").upsert(
+      {
+        project_id: projectId,
+        company_id: companyId,
+        kind,
+        status: "brouillon",
+        content: result.content as unknown as NonNullable<Json>,
+        model: result.model,
+        input_tokens: result.usage.input,
+        output_tokens: result.usage.output,
+        created_by: userId,
+        recipient_email: kind === "offre" ? project.contact_email : null,
+        sent_at: null,
+        send_error: null,
+      },
+      { onConflict: "project_id,company_id" },
+    );
+    if (error) return { error: "Enregistrement du brouillon impossible." };
+    return {};
+  } catch (e) {
+    return {
+      error: e instanceof Anthropic.APIError ? `Erreur du service d'IA (${e.status ?? "réseau"}) : réessayez.` : (e as Error).message,
+    };
+  }
+}
+
+/**
+ * Prépare les brouillons des projets « très pertinents » récents qui n'en ont pas encore,
+ * quelques-uns par entreprise, pour remplir la page « À valider ».
+ */
+export async function prepareTopDrafts(
+  supabase: SupabaseClient<Database>,
+  userId: string | null,
+  { perCompany = 2, maxTotal = 6, sinceDays = 7, concurrency = 3 } = {},
+) {
+  const since = new Date(Date.now() - sinceDays * 86_400_000).toISOString().slice(0, 10);
+  const { data: companies } = await supabase.from("companies").select("id").eq("is_active", true);
+  const todo: { projectId: string; companyId: string }[] = [];
+
+  for (const company of companies ?? []) {
+    const [{ data: matches }, { data: drafts }] = await Promise.all([
+      supabase
+        .from("project_matches")
+        .select("project_id, kind")
+        .eq("company_id", company.id)
+        .eq("score", 3)
+        .gte("published_on", since)
+        .order("published_on", { ascending: false })
+        .limit(50),
+      supabase.from("offer_drafts").select("project_id").eq("company_id", company.id),
+    ]);
+    const done = new Set((drafts ?? []).map((d) => d.project_id));
+    const candidates = (matches ?? []).filter((m) => m.project_id && !done.has(m.project_id));
+    if (candidates.length === 0) continue;
+
+    // Pour une prise de contact, il faut un interlocuteur nommé : on garde les enquêtes avec un architecte connu.
+    const { data: withContact } = await supabase
+      .from("projects")
+      .select("id, kind, architect")
+      .in("id", candidates.map((m) => m.project_id!));
+    const usable = new Set(
+      (withContact ?? []).filter((p) => p.kind === "appel_offres" || (p.architect ?? "") !== "").map((p) => p.id),
+    );
+    for (const m of candidates.filter((c) => usable.has(c.project_id!)).slice(0, perCompany)) {
+      todo.push({ projectId: m.project_id!, companyId: company.id });
+    }
+  }
+
+  // Quelques rédactions en parallèle pour que le clic ne dure pas trop longtemps.
+  let created = 0;
+  const errors: string[] = [];
+  const queue = todo.slice(0, maxTotal);
+  await Promise.all(
+    Array.from({ length: concurrency }, async () => {
+      for (let item = queue.shift(); item; item = queue.shift()) {
+        const result = await createDraft(supabase, item.projectId, item.companyId, userId);
+        if (result.error) errors.push(result.error);
+        else created++;
+      }
+    }),
+  );
+  return { created, errors, remaining: Math.max(0, todo.length - maxTotal) };
+}

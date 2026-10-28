@@ -58,8 +58,10 @@ export async function runCollectors(sources: SourceCode[], { dryRun = false, log
         continue;
       }
 
-      const existing = await existingCommunes(supabase, source, records);
-      await fillCommunes(records, existing, prefix);
+      const existing = await existingRows(supabase, source, records);
+      keepKnownValues(records, existing);
+      await collector.enrich?.(records, { since, log: prefix });
+      await fillCommunes(records, prefix);
 
       for (let i = 0; i < records.length; i += CHUNK) {
         const { error } = await supabase
@@ -102,36 +104,43 @@ function cleanStrings(record: ProjectRecord): ProjectRecord {
   return cleaned as ProjectRecord;
 }
 
-/** Projets déjà en base pour cette source, avec leur commune connue (ou null). */
-async function existingCommunes(
-  supabase: ReturnType<typeof createAdminClient>,
-  source: SourceCode,
-  records: ProjectRecord[],
-) {
-  const existing = new Map<string, string | null>();
+// Valeurs obtenues lors d'un passage précédent (géolocalisation, lecture de PDF…) qu'un nouveau passage ne doit pas effacer.
+const KEPT_FIELDS = ["commune", "address", "parcel", "applicant", "owner", "architect", "architect_contact"] as const;
+type KnownValues = Pick<ProjectRecord, (typeof KEPT_FIELDS)[number]>;
+
+/** Projets déjà en base pour cette source, avec les valeurs à conserver. */
+async function existingRows(supabase: ReturnType<typeof createAdminClient>, source: SourceCode, records: ProjectRecord[]) {
+  const existing = new Map<string, KnownValues>();
   const refs = records.map((r) => r.source_ref);
   for (let i = 0; i < refs.length; i += CHUNK) {
     const { data, error } = await supabase
       .from("projects")
-      .select("source_ref, commune")
+      .select(`source_ref, ${KEPT_FIELDS.join(", ")}`)
       .eq("source", source)
-      .in("source_ref", refs.slice(i, i + CHUNK));
+      .in("source_ref", refs.slice(i, i + CHUNK))
+      .returns<(KnownValues & { source_ref: string })[]>();
     if (error) throw new Error(error.message);
-    for (const row of data) existing.set(row.source_ref, row.commune);
+    for (const row of data) existing.set(row.source_ref, row);
   }
   return existing;
 }
 
+/** Reprend les valeurs connues quand la source ne les fournit pas (une chaîne vide compte : « déjà lu, rien trouvé »). */
+function keepKnownValues(records: ProjectRecord[], existing: Map<string, KnownValues>) {
+  for (const record of records) {
+    const known = existing.get(record.source_ref);
+    if (!known) continue;
+    for (const field of KEPT_FIELDS) {
+      if (record[field] == null && known[field] != null) record[field] = known[field];
+    }
+  }
+}
+
 /** Vaud et Genève ne donnent pas la commune : on la déduit des coordonnées, une seule fois par projet. */
-async function fillCommunes(records: ProjectRecord[], existing: Map<string, string | null>, log: (m: string) => void) {
+async function fillCommunes(records: ProjectRecord[], log: (m: string) => void) {
   let lookups = 0;
   for (const record of records) {
     if (record.commune) continue;
-    const known = existing.get(record.source_ref);
-    if (known) {
-      record.commune = known;
-      continue;
-    }
     if (record.lv95_east == null || record.lv95_north == null) continue;
     try {
       record.commune = await communeFromLv95(record.lv95_east, record.lv95_north);

@@ -1,8 +1,11 @@
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
+import { mailSettingsSummary } from "@/mail/send";
 import { deleteCompany, updateCompany } from "../actions";
 import { CompanyForm } from "../company-form";
 import { DeleteCompanyButton } from "../delete-button";
+import { saveMailSettings } from "../mail-actions";
+import { MailSettingsForm } from "../mail-settings-form";
 
 export default async function EditCompanyPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -10,6 +13,7 @@ export default async function EditCompanyPage({ params }: { params: Promise<{ id
   const { data: company } = await supabase.from("companies").select("*").eq("id", id).maybeSingle();
 
   if (!company) notFound();
+  const mailSummary = await mailSettingsSummary(company.id);
 
   return (
     <div className="space-y-6">
@@ -18,6 +22,15 @@ export default async function EditCompanyPage({ params }: { params: Promise<{ id
         <DeleteCompanyButton action={deleteCompany.bind(null, company.id)} name={company.name} />
       </div>
       <CompanyForm company={company} action={updateCompany.bind(null, company.id)} submitLabel="Enregistrer" />
+      <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+        <h2 className="font-semibold">Envoi des e-mails (Infomaniak)</h2>
+        <MailSettingsForm
+          summary={mailSummary}
+          defaultEmail={company.email}
+          defaultName={company.legal_name ?? company.name}
+          action={saveMailSettings.bind(null, company.id)}
+        />
+      </section>
     </div>
   );
 }

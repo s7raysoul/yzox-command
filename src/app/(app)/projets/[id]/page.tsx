@@ -8,6 +8,10 @@ import { formatDate, formatDateTime } from "@/lib/format";
 import { CFC_LABELS, SOURCE_SHORT_LABELS } from "@/lib/referentiels";
 import { DossierFiche } from "./dossier-fiche";
 import { DossierUpload } from "./dossier-upload";
+import { generateDraft } from "./offre/actions";
+import { GenerateButton } from "./offre/generate-button";
+
+const DRAFT_STATUS: Record<string, string> = { brouillon: "Brouillon", pret: "Prêt à envoyer", envoye: "Envoyé" };
 
 const SCORE_LABELS: Record<number, string> = { 3: "Très pertinent", 2: "Pertinent", 1: "Possible" };
 const PROCESS_TYPES: Record<string, string> = {
@@ -40,13 +44,21 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
   const { id } = await params;
   const { supabase } = await requireUser();
 
-  const [{ data: project }, { data: matches }, { data: dossier }, { data: companies }] = await Promise.all([
+  const [{ data: project }, { data: matches }, { data: dossier }, { data: companies }, { data: drafts }] = await Promise.all([
     supabase.from("projects").select("*, project_analyses(*)").eq("id", id).maybeSingle(),
     supabase.from("project_matches").select("company_id, score, reason").eq("project_id", id).order("score", { ascending: false }),
     supabase.from("tender_dossiers").select("*").eq("project_id", id).maybeSingle(),
-    supabase.from("companies").select("id, name"),
+    supabase.from("companies").select("id, name, is_active").order("name"),
+    supabase.from("offer_drafts").select("company_id, status, updated_at").eq("project_id", id),
   ]);
   if (!project) notFound();
+
+  // Entreprises concernées d'abord (par pertinence), puis les autres entreprises actives.
+  const matchScores = new Map((matches ?? []).map((m) => [m.company_id, m.score ?? 0]));
+  const draftByCompany = new Map((drafts ?? []).map((d) => [d.company_id, d]));
+  const offerCompanies = (companies ?? [])
+    .filter((c) => c.is_active)
+    .sort((a, b) => (matchScores.get(b.id) ?? 0) - (matchScores.get(a.id) ?? 0));
 
   const analysis = (Array.isArray(project.project_analyses) ? project.project_analyses[0] : project.project_analyses) ?? null;
   const trades = (analysis?.trades ?? []) as Analysis["trades"];
@@ -81,6 +93,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
         ["Requérant", project.applicant],
         ["Propriétaire", project.owner],
         ["Architecte / auteur des plans", project.architect],
+        ["Adresse de l'architecte", project.architect_contact],
         ["Enquête publique", project.inquiry_start ? `du ${formatDate(project.inquiry_start)} au ${formatDate(project.inquiry_end) ?? "?"}` : null],
       ];
 
@@ -203,6 +216,44 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
           )}
         </section>
       )}
+
+      <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
+        <div>
+          <h2 className="font-semibold">{isTender ? "Préparer une offre" : "Prendre contact"}</h2>
+          <p className="mt-1 text-sm text-slate-500">
+            {isTender
+              ? `L'IA prépare la lettre d'accompagnement, l'organisation du chantier, les références, les pièces à joindre et les questions à poser${dossier?.status === "done" ? ", à partir de la fiche du dossier" : " (déposez d'abord le dossier pour un résultat plus précis)"}.`
+              : "L'IA rédige l'e-mail et le courrier à l'architecte ou au maître d'ouvrage pour proposer vos services."}
+          </p>
+        </div>
+        <ul className="divide-y divide-slate-100">
+          {offerCompanies.map((c) => {
+            const draft = draftByCompany.get(c.id);
+            const score = matchScores.get(c.id);
+            return (
+              <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <div>
+                  <p className="font-medium">{c.name}</p>
+                  <p className="text-xs text-slate-500">
+                    {score ? SCORE_LABELS[score] : "Pas identifiée comme concernée"}
+                    {draft && ` · ${DRAFT_STATUS[draft.status] ?? draft.status} (${formatDateTime(draft.updated_at)})`}
+                  </p>
+                </div>
+                {draft ? (
+                  <Link
+                    href={`/projets/${project.id}/offre/${c.id}`}
+                    className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium hover:bg-slate-50"
+                  >
+                    Ouvrir le brouillon
+                  </Link>
+                ) : (
+                  <GenerateButton action={generateDraft.bind(null, project.id, c.id)} label="Préparer avec l'IA" />
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </section>
     </div>
   );
 }

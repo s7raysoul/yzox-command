@@ -1,0 +1,50 @@
+import nodemailer from "nodemailer";
+import { decryptSecret } from "@/lib/crypto";
+import { createAdminClient } from "@/lib/supabase/admin";
+
+export const DEFAULT_SMTP = { host: "mail.infomaniak.com", port: 465 };
+
+/** Réglages d'envoi d'une entreprise, sans le mot de passe (affichables). */
+export async function mailSettingsSummary(companyId: string) {
+  const { data } = await createAdminClient()
+    .from("company_mail_settings")
+    .select("smtp_host, smtp_port, smtp_user, from_name, verified_at")
+    .eq("company_id", companyId)
+    .maybeSingle();
+  return data;
+}
+
+async function transportFor(companyId: string) {
+  const { data } = await createAdminClient()
+    .from("company_mail_settings")
+    .select("*")
+    .eq("company_id", companyId)
+    .maybeSingle();
+  if (!data) throw new Error("L'envoi d'e-mails n'est pas configuré pour cette entreprise.");
+  const transport = nodemailer.createTransport({
+    host: data.smtp_host,
+    port: data.smtp_port,
+    secure: data.smtp_port === 465,
+    auth: { user: data.smtp_user, pass: decryptSecret(data.password_encrypted) },
+    connectionTimeout: 15_000,
+  });
+  return { transport, settings: data };
+}
+
+/** Vérifie la connexion et l'identifiant auprès du serveur d'envoi. */
+export async function verifyCompanyMail(companyId: string) {
+  const { transport } = await transportFor(companyId);
+  await transport.verify();
+  await createAdminClient()
+    .from("company_mail_settings")
+    .update({ verified_at: new Date().toISOString() })
+    .eq("company_id", companyId);
+}
+
+/** Envoie un e-mail depuis l'adresse de l'entreprise, avec une copie cachée à cette même adresse (trace de l'envoi). */
+export async function sendCompanyEmail(companyId: string, message: { to: string; subject: string; text: string }) {
+  const { transport, settings } = await transportFor(companyId);
+  const from = settings.from_name ? `"${settings.from_name.replace(/"/g, "")}" <${settings.smtp_user}>` : settings.smtp_user;
+  const info = await transport.sendMail({ from, to: message.to, bcc: settings.smtp_user, subject: message.subject, text: message.text });
+  return info.messageId;
+}

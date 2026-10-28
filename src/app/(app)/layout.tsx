@@ -16,6 +16,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <nav className="order-last -mx-1 flex basis-full gap-1 overflow-x-auto px-1 sm:order-none sm:flex-1 sm:basis-auto">
             <NavLink href="/">Tableau de bord</NavLink>
             <NavLink href="/projets">Projets</NavLink>
+            <NavLink href="/a-valider">À valider</NavLink>
             <NavLink href="/entreprises">Entreprises</NavLink>
           </nav>
           <div className="ml-auto flex items-center gap-3 text-sm">

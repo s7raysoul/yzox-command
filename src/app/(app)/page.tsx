@@ -8,7 +8,7 @@ type Supabase = Awaited<ReturnType<typeof requireUser>>["supabase"];
 
 async function loadDashboard(supabase: Supabase) {
   const weekAgo = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString().slice(0, 10);
-  const [companies, projectsTotal, projectsWeek, runs, weekMatches] = await Promise.all([
+  const [companies, projectsTotal, projectsWeek, runs, sourceCounts] = await Promise.all([
     supabase.from("companies").select("id, name, cfc_codes, is_active").order("name"),
     supabase.from("projects").select("id", { count: "exact", head: true }),
     supabase.from("projects").select("id", { count: "exact", head: true }).gte("published_on", weekAgo),
@@ -17,26 +17,41 @@ async function loadDashboard(supabase: Supabase) {
       .select("source, status, finished_at, started_at, new_count, error")
       .order("started_at", { ascending: false })
       .limit(60),
-    supabase.from("project_matches").select("company_id").gte("score", 2).gte("published_on", weekAgo),
+    Promise.all(
+      SOURCES.map(async (s) => {
+        const { count } = await supabase.from("projects").select("id", { count: "exact", head: true }).eq("source", s.code);
+        return [s.code, count ?? 0] as const;
+      }),
+    ),
   ]);
 
-  // Projets pertinents des 7 derniers jours, par entreprise.
-  const matchCounts = new Map<string, number>();
-  for (const m of weekMatches.data ?? []) {
-    if (m.company_id) matchCounts.set(m.company_id, (matchCounts.get(m.company_id) ?? 0) + 1);
-  }
+  // Projets pertinents des 7 derniers jours, par entreprise (comptés en base : pas de limite de lignes).
+  const matchCounts = new Map(
+    await Promise.all(
+      (companies.data ?? []).map(async (c) => {
+        const { count } = await supabase
+          .from("project_matches")
+          .select("project_id", { count: "exact", head: true })
+          .eq("company_id", c.id)
+          .gte("score", 2)
+          .gte("published_on", weekAgo);
+        return [c.id, count ?? 0] as const;
+      }),
+    ),
+  );
+  const totals = new Map<string, number>(sourceCounts);
 
   // Dernier passage par source (la liste est triée du plus récent au plus ancien).
   const lastRuns = new Map<string, NonNullable<typeof runs.data>[number]>();
   for (const run of runs.data ?? []) {
     if (!lastRuns.has(run.source)) lastRuns.set(run.source, run);
   }
-  return { companies, projectsTotal, projectsWeek, lastRuns, matchCounts };
+  return { companies, projectsTotal, projectsWeek, lastRuns, matchCounts, totals };
 }
 
 export default async function DashboardPage() {
   const { supabase } = await requireUser();
-  const { companies, projectsTotal, projectsWeek, lastRuns, matchCounts } = await loadDashboard(supabase);
+  const { companies, projectsTotal, projectsWeek, lastRuns, matchCounts, totals } = await loadDashboard(supabase);
 
   const activeCompanies = (companies.data ?? []).filter((c) => c.is_active);
 
@@ -102,6 +117,8 @@ export default async function DashboardPage() {
                   <div className="flex shrink-0 flex-col items-end gap-1 text-right">
                     {!s.authorized ? (
                       <Badge tone="amber">{s.ready ? "Prête, autorisation à demander" : "Autorisation à demander"}</Badge>
+                    ) : !s.ready ? (
+                      <Badge tone="slate">Collecteur en préparation</Badge>
                     ) : !run ? (
                       <Badge tone="slate">Jamais collectée</Badge>
                     ) : run.status === "error" ? (
@@ -109,10 +126,13 @@ export default async function DashboardPage() {
                     ) : run.status === "running" ? (
                       <Badge tone="slate">Collecte en cours</Badge>
                     ) : (
-                      <Badge tone="green">{run.new_count ?? 0} nouveaux</Badge>
+                      <Badge tone="green">{(totals.get(s.code) ?? 0).toLocaleString("fr-CH")} projets en base</Badge>
                     )}
                     {run && (
-                      <span className="text-xs text-slate-500">{formatDateTime(run.finished_at ?? run.started_at)}</span>
+                      <span className="text-xs text-slate-500">
+                        Dernier passage {formatDateTime(run.finished_at ?? run.started_at)}
+                        {run.status === "success" && ` · ${run.new_count ?? 0} nouveau${(run.new_count ?? 0) > 1 ? "x" : ""}`}
+                      </span>
                     )}
                   </div>
                 </li>

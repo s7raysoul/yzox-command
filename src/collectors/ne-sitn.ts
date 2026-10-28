@@ -1,5 +1,6 @@
 import { XMLParser } from "fast-xml-parser";
-import { fetchText } from "./http";
+import { extractText, getDocumentProxy } from "unpdf";
+import { fetchBytes, fetchText, sleep } from "./http";
 import type { Collector } from "./types";
 
 // WFS public du SITN (fair use : 20 requêtes/min, mention « © SITN »).
@@ -7,6 +8,11 @@ import type { Collector } from "./types";
 const WFS_URL =
   "https://sitn.ne.ch/services/wms?MAP=services&SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature" +
   "&TYPENAMES=at034_autorisation_construire_pendant&COUNT=1000";
+
+// Les noms (requérant, auteur des plans) ne figurent que dans le PDF de chaque avis.
+// 3,5 s entre deux PDF pour rester sous 20 requêtes/min ; le reste est repris au passage suivant.
+const PDF_DELAY_MS = 3500;
+const MAX_PDF_PER_RUN = 60;
 
 type Feature = {
   cadastre?: string;
@@ -27,6 +33,46 @@ const parser = new XMLParser({
   htmlEntities: true,
   isArray: (name) => name === "member",
 });
+
+// Libellés des rubriques de l'avis, dans l'ordre où ils apparaissent.
+const AVIS_LABELS = [
+  "Commune",
+  "L'enquête publique",
+  "Publication FAO",
+  "Dossier SATAC",
+  "Parcelle(s) et coordonnées",
+  "Situation",
+  "Description de l'ouvrage",
+  "Requérant(s)",
+  "Auteur(s) des plans",
+  "Demande de permis de construire",
+  "Affectation de la zone",
+  "Autorisation(s) spéciale(s)",
+  "Particularités",
+  "La pose de perches",
+  "Les plans peuvent",
+  "Les oppositions",
+];
+
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const NEXT_LABEL = AVIS_LABELS.map(escape).join("|");
+
+/** Lit la valeur d'une rubrique de l'avis, éventuellement sur plusieurs lignes. */
+function avisField(text: string, label: string) {
+  const match = text.match(new RegExp(`${escape(label)}\\s*:([\\s\\S]*?)(?=\\n(?:${NEXT_LABEL})|$)`));
+  const value = match?.[1].replace(/\s+/g, " ").replace(/\s+,/g, ",").trim();
+  return value || null;
+}
+
+export function parseAvis(text: string) {
+  const parcels = avisField(text, "Parcelle(s) et coordonnées");
+  return {
+    applicant: avisField(text, "Requérant(s)"),
+    architect: avisField(text, "Auteur(s) des plans"),
+    // « 1151 - Brot-Plamboz ; 1152 - Brot-Plamboz ; 2546076/1201977 » : on retire les coordonnées.
+    parcel: parcels?.split(";").map((p) => p.trim()).filter((p) => p && !/^\d{7}\/\d{7}$/.test(p)).join(" ; ") || null,
+  };
+}
 
 export const neSitn: Collector = {
   source: "ne_sitn",
@@ -61,5 +107,29 @@ export const neSitn: Collector = {
           raw: f,
         };
       });
+  },
+
+  // applicant à null = avis jamais lu. Après lecture, une rubrique vide est enregistrée comme "" pour ne pas relire le PDF.
+  async enrich(records, { log }) {
+    const pending = records.filter((r) => r.applicant == null && r.official_url);
+    const batch = pending.slice(0, MAX_PDF_PER_RUN);
+    let read = 0;
+    for (const record of batch) {
+      try {
+        const pdf = await getDocumentProxy(await fetchBytes(record.official_url!));
+        const { text } = await extractText(pdf, { mergePages: true });
+        const avis = parseAvis(text);
+        record.applicant = avis.applicant ?? "";
+        record.architect = avis.architect ?? "";
+        record.parcel = avis.parcel ?? record.parcel ?? null;
+        read++;
+      } catch {
+        // PDF indisponible : on réessaiera au prochain passage.
+      }
+      await sleep(PDF_DELAY_MS);
+    }
+    if (batch.length > 0) {
+      log(`${read} avis PDF lus${pending.length > batch.length ? `, ${pending.length - batch.length} restants au prochain passage` : ""}`);
+    }
   },
 };

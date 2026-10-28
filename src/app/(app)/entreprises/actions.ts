@@ -29,6 +29,13 @@ function parseCompany(formData: FormData): TablesInsert<"companies"> | string {
   const email = text(formData, "email");
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return "L'adresse e-mail n'est pas valide.";
 
+  const employees = optionalInteger(text(formData, "employees_count"));
+  const founded = optionalInteger(text(formData, "founded_year"));
+  if (Number.isNaN(employees)) return "L'effectif doit être un nombre entier.";
+  if (Number.isNaN(founded) || (founded !== null && (founded < 1800 || founded > 2100))) {
+    return "L'année de fondation n'est pas valide.";
+  }
+
   return {
     name,
     activity_description: text(formData, "activity_description"),
@@ -49,8 +56,25 @@ function parseCompany(formData: FormData): TablesInsert<"companies"> | string {
     signature: text(formData, "signature"),
     reference_projects: text(formData, "reference_projects"),
     letter_template: text(formData, "letter_template"),
+    legal_name: text(formData, "legal_name"),
+    uid_number: text(formData, "uid_number"),
+    signatory_name: text(formData, "signatory_name"),
+    signatory_role: text(formData, "signatory_role"),
+    contact_name: text(formData, "contact_name"),
+    employees_count: employees,
+    founded_year: founded,
+    insurance_rc: text(formData, "insurance_rc"),
+    certifications: text(formData, "certifications"),
+    presentation: text(formData, "presentation"),
     is_active: formData.get("is_active") === "on",
   };
+}
+
+/** Entier facultatif : null si vide, NaN si invalide. */
+function optionalInteger(value: string | null) {
+  if (value === null) return null;
+  const n = Number(value);
+  return Number.isInteger(n) ? n : NaN;
 }
 
 export async function createCompany(_prev: CompanyFormState, formData: FormData): Promise<CompanyFormState> {

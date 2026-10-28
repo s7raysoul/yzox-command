@@ -15,4 +15,9 @@ export type CollectContext = {
 export type Collector = {
   source: SourceCode;
   collect(ctx: CollectContext): Promise<ProjectRecord[]>;
+  /**
+   * Complète les projets avec des informations plus coûteuses à obtenir (ex. noms lus dans un PDF).
+   * Appelé après la reprise des valeurs déjà connues en base : ne traite que ce qui manque encore.
+   */
+  enrich?(records: ProjectRecord[], ctx: CollectContext): Promise<void>;
 };

@@ -13,6 +13,18 @@ export async function fetchText(url: string): Promise<string> {
   return res.text();
 }
 
+export async function fetchBytes(url: string): Promise<Uint8Array> {
+  const res = await fetch(url, {
+    headers: { "User-Agent": USER_AGENT },
+    signal: AbortSignal.timeout(30_000),
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status} sur ${new URL(url).host}`);
+  }
+  return new Uint8Array(await res.arrayBuffer());
+}
+
 export async function fetchJson<T>(url: string): Promise<T> {
   return JSON.parse(await fetchText(url)) as T;
 }

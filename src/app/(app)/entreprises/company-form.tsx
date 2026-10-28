@@ -138,6 +138,41 @@ export function CompanyForm({
         </div>
       </Section>
 
+      <Section title="Renseignements administratifs (repris dans les offres)">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Raison sociale complète" hint="Ex. « MS Charpente et Couverture Sàrl ».">
+            <input name="legal_name" defaultValue={company?.legal_name ?? ""} className={inputClass} />
+          </Field>
+          <Field label="N° IDE" hint="CHE-123.456.789">
+            <input name="uid_number" defaultValue={company?.uid_number ?? ""} className={inputClass} />
+          </Field>
+          <Field label="Personne habilitée à signer">
+            <input name="signatory_name" defaultValue={company?.signatory_name ?? ""} className={inputClass} />
+          </Field>
+          <Field label="Fonction du signataire">
+            <input name="signatory_role" defaultValue={company?.signatory_role ?? ""} className={inputClass} />
+          </Field>
+          <Field label="Interlocuteur pour les offres">
+            <input name="contact_name" defaultValue={company?.contact_name ?? ""} className={inputClass} />
+          </Field>
+          <Field label="Assurance RC" hint="Assureur et montant couvert.">
+            <input name="insurance_rc" defaultValue={company?.insurance_rc ?? ""} className={inputClass} />
+          </Field>
+          <Field label="Effectif">
+            <input name="employees_count" type="number" min={0} inputMode="numeric" defaultValue={company?.employees_count ?? ""} className={inputClass} />
+          </Field>
+          <Field label="Année de fondation">
+            <input name="founded_year" type="number" min={1800} max={2100} inputMode="numeric" defaultValue={company?.founded_year ?? ""} className={inputClass} />
+          </Field>
+        </div>
+        <Field label="Certifications, labels, CCT, associations">
+          <textarea name="certifications" rows={2} defaultValue={company?.certifications ?? ""} className={inputClass} />
+        </Field>
+        <Field label="Présentation de l'entreprise" hint="Quelques phrases que l'IA reprendra dans les lettres.">
+          <textarea name="presentation" rows={3} defaultValue={company?.presentation ?? ""} className={inputClass} />
+        </Field>
+      </Section>
+
       <Section title="Pour les offres">
         <Field label="Références" hint="Chantiers réalisés à citer dans les offres.">
           <textarea name="reference_projects" rows={3} defaultValue={company?.reference_projects ?? ""} className={inputClass} />

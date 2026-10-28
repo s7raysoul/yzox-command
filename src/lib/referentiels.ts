@@ -84,9 +84,9 @@ export const SOURCES = [
   { code: "simap", label: "simap.ch", short: "simap.ch", detail: "Appels d'offres publics", authorized: true, ready: true },
   { code: "vd_camac", label: "Vaud", short: "CAMAC", detail: "CAMAC", authorized: true, ready: true },
   { code: "ge_sitg", label: "Genève", short: "SITG", detail: "SITG (données ouvertes)", authorized: true, ready: true },
-  { code: "ne_sitn", label: "Neuchâtel", short: "SITN", detail: "SITN", authorized: false, ready: true },
-  { code: "vs_amtsblatt", label: "Valais", short: "Bulletin officiel", detail: "Bulletin officiel", authorized: false, ready: true },
-  { code: "fr_fo", label: "Fribourg", short: "Feuille officielle", detail: "Feuille officielle", authorized: false, ready: false },
+  { code: "ne_sitn", label: "Neuchâtel", short: "SITN", detail: "SITN", authorized: true, ready: true },
+  { code: "vs_amtsblatt", label: "Valais", short: "Bulletin officiel", detail: "Bulletin officiel", authorized: true, ready: true },
+  { code: "fr_fo", label: "Fribourg", short: "Feuille officielle", detail: "Feuille officielle", authorized: true, ready: true },
 ] as const;
 
 export const SOURCE_SHORT_LABELS: Record<string, string> = Object.fromEntries(

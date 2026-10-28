@@ -1,0 +1,203 @@
+import Anthropic from "@anthropic-ai/sdk";
+import type { Tables } from "@/lib/database.types";
+import { formatDate, formatDateTime } from "@/lib/format";
+
+// Modèle par défaut : Claude Opus 5.5 (rédaction). OFFER_MODEL permet d'en choisir un autre.
+const MODEL = process.env.OFFER_MODEL || "claude-opus-5-5";
+
+export type OfferKind = "offre" | "prise_de_contact";
+
+export type OfferContent = {
+  email_subject: string;
+  email_body: string;
+  cover_letter: string;
+  approach: string;
+  references_intro: string;
+  documents_checklist: { item: string; status: "dans_le_profil" | "a_preparer" | "a_verifier"; note: string }[];
+  questions: string[];
+  follow_up: string;
+  internal_notes: string[];
+  missing_info: string[];
+};
+
+const text = { type: "string" };
+const stringList = { type: "array", items: { type: "string" } };
+
+const OFFER_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: [
+    "email_subject",
+    "email_body",
+    "cover_letter",
+    "approach",
+    "references_intro",
+    "documents_checklist",
+    "questions",
+    "follow_up",
+    "internal_notes",
+    "missing_info",
+  ],
+  properties: {
+    email_subject: text,
+    email_body: text,
+    cover_letter: text,
+    approach: text,
+    references_intro: text,
+    documents_checklist: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["item", "status", "note"],
+        properties: {
+          item: text,
+          status: { type: "string", enum: ["dans_le_profil", "a_preparer", "a_verifier"] },
+          note: text,
+        },
+      },
+    },
+    questions: stringList,
+    follow_up: text,
+    internal_notes: stringList,
+    missing_info: stringList,
+  },
+};
+
+const SYSTEM_PROMPT = `Tu rédiges pour une entreprise de construction de Suisse romande. Tu prépares soit une offre en réponse à un appel d'offres public, soit une prise de contact avec l'architecte ou le maître d'ouvrage d'un projet mis à l'enquête.
+
+Règles générales :
+- Français de Suisse romande, vouvoiement, ton professionnel, direct et sobre, sans formules creuses.
+- N'invente jamais d'informations sur l'entreprise (références, certifications, effectif, chiffres) : utilise seulement le profil fourni. S'il manque une information utile, écris [à compléter] dans le texte et ajoute-la dans missing_info.
+- Ne mentionne aucun prix, rabais ni montant d'offre : le chiffrage reste à l'entreprise.
+- N'invente pas de faits sur le projet : appuie-toi sur l'avis, l'annonce et la fiche du dossier fournis.
+- cover_letter : corps complet de la lettre (ligne « Objet : … », formule d'appel, paragraphes, formule de politesse), sans en-tête ni signature, qui sont ajoutés automatiquement.
+- internal_notes : points que l'entreprise doit vérifier avant d'envoyer (non destinés au client).
+
+Pour une OFFRE (appel d'offres) :
+- cover_letter : lettre d'accompagnement de l'offre, qui rappelle le marché et le ou les lots visés, et met en avant ce qui répond aux critères d'adjudication.
+- approach : texte « Organisation et méthodologie », sans répéter ce titre, adapté aux critères qualitatifs (organisation du chantier, personnel, délais, contraintes du site). Vide si le marché ne l'évalue pas et qu'aucune information ne le justifie.
+- references_intro : paragraphe qui présente les références du profil les plus proches du marché.
+- documents_checklist : chaque pièce demandée par le dossier ; status « dans_le_profil » si le profil contient l'information, « a_preparer » si un document doit être produit ou joint, « a_verifier » en cas de doute.
+- questions : questions de clarification utiles à poser à l'adjudicateur avant le délai (liste vide si rien d'utile).
+- email_subject : objet de l'envoi de l'offre ; email_body : vide.
+- follow_up : vide.
+
+Pour une PRISE DE CONTACT (mise à l'enquête) :
+- email_body : e-mail court (8 lignes au maximum) à l'architecte ou au maître d'ouvrage : qui nous sommes, pourquoi nous les contactons pour ce projet précis, ce que nous proposons (visite, devis, conseils), une invitation claire à répondre.
+- cover_letter : version courrier postal du même message, un peu plus développée.
+- follow_up : quand et comment relancer, en une ou deux phrases (par exemple après la fin de l'enquête ou à la délivrance du permis).
+- approach, references_intro : vides ou une phrase si utile ; documents_checklist et questions : listes vides.`;
+
+type Company = Tables<"companies">;
+type Project = Tables<"projects">;
+
+function companyProfile(c: Company) {
+  const lines: [string, unknown][] = [
+    ["Nom", c.name],
+    ["Raison sociale", c.legal_name],
+    ["Activités", c.activity_description],
+    ["Codes CFC", c.cfc_codes.join(", ")],
+    ["Présentation", c.presentation],
+    ["Références", c.reference_projects],
+    ["Certifications / CCT", c.certifications],
+    ["Effectif", c.employees_count],
+    ["Année de fondation", c.founded_year],
+    ["Assurance RC", c.insurance_rc],
+    ["N° IDE", c.uid_number],
+    ["Adresse", c.address],
+    ["Localité de base", c.base_locality],
+    ["Téléphone", c.phone],
+    ["E-mail", c.email],
+    ["Site web", c.website],
+    ["Interlocuteur", c.contact_name],
+    ["Signataire", [c.signatory_name, c.signatory_role].filter(Boolean).join(", ")],
+    ["Modèle de lettre de l'entreprise (à suivre pour le ton)", c.letter_template],
+  ];
+  return lines
+    .map(([label, value]) => `${label} : ${value === null || value === undefined || value === "" ? "non renseigné" : value}`)
+    .join("\n");
+}
+
+function projectDetails(p: Project, analysisSummary: string | null) {
+  const lines: [string, unknown][] = [
+    ["Type", p.kind === "appel_offres" ? "appel d'offres public" : "mise à l'enquête"],
+    ["Titre", p.title],
+    ["Description", p.description],
+    ["Nature", p.nature],
+    ["Commune", p.commune ? `${p.commune} (${p.canton})` : p.canton],
+    ["Adresse", p.address],
+    ["Adjudicateur", p.contracting_authority],
+    ["Requérant", p.applicant],
+    ["Architecte / auteur des plans", p.architect],
+    ["Adresse de l'architecte", p.architect_contact],
+    ["Fin d'enquête", formatDate(p.inquiry_end)],
+    ["Délai de remise des offres", formatDateTime(p.offer_deadline) && `${formatDateTime(p.offer_deadline)} (heure suisse)`],
+    ["Résumé IA", analysisSummary],
+  ];
+  return lines
+    .filter(([, v]) => v !== null && v !== undefined && v !== "")
+    .map(([label, value]) => `${label} : ${value}`)
+    .join("\n");
+}
+
+export async function draftOffer(args: {
+  kind: OfferKind;
+  project: Project;
+  company: Company;
+  analysisSummary: string | null;
+  matchReason: string | null;
+  dossierFiche: unknown | null;
+}) {
+  const { kind, project, company, analysisSummary, matchReason, dossierFiche } = args;
+  const client = new Anthropic({ maxRetries: 3 });
+
+  const parts = [
+    `Tâche : ${kind === "offre" ? "préparer l'OFFRE pour cet appel d'offres" : "préparer la PRISE DE CONTACT pour ce projet mis à l'enquête"}.`,
+    "",
+    "## Projet",
+    projectDetails(project, analysisSummary),
+    matchReason ? `Pourquoi ce projet concerne l'entreprise : ${matchReason}` : "",
+    "",
+    "## Entreprise qui répond",
+    companyProfile(company),
+  ];
+  if (dossierFiche) {
+    parts.push("", "## Fiche du dossier d'appel d'offres (extraite des documents officiels)", JSON.stringify(dossierFiche));
+  } else if (kind === "offre") {
+    parts.push("", "Le dossier complet n'a pas encore été déposé : base-toi sur l'annonce et signale-le dans internal_notes.");
+  }
+
+  // Repli côté serveur en cas de refus (non disponible pour Haiku).
+  const fallback = MODEL.startsWith("claude-haiku")
+    ? {}
+    : { betas: ["server-side-fallback-2026-07-01" as const], fallbacks: "default" as const };
+
+  const message = await client.beta.messages
+    .stream({
+      model: MODEL,
+      max_tokens: 16000,
+      system: SYSTEM_PROMPT,
+      messages: [{ role: "user", content: parts.filter((p) => p !== undefined).join("\n") }],
+      output_config: { effort: "medium", format: { type: "json_schema", schema: OFFER_SCHEMA } },
+      ...fallback,
+    })
+    .finalMessage();
+
+  if (message.stop_reason === "refusal") throw new Error("Rédaction refusée par le modèle.");
+  if (message.stop_reason === "max_tokens") throw new Error("Réponse coupée : texte trop long.");
+  const block = message.content.find((b) => b.type === "text");
+  if (!block || block.type !== "text") throw new Error("Réponse vide du modèle.");
+
+  return {
+    content: JSON.parse(block.text) as OfferContent,
+    model: message.model,
+    usage: {
+      input:
+        message.usage.input_tokens +
+        (message.usage.cache_creation_input_tokens ?? 0) +
+        (message.usage.cache_read_input_tokens ?? 0),
+      output: message.usage.output_tokens,
+    },
+  };
+}
