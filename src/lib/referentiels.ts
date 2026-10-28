@@ -1,7 +1,6 @@
 export const CANTONS = [
   { code: "VD", label: "Vaud" },
   { code: "FR", label: "Fribourg" },
-  { code: "VS", label: "Valais" },
   { code: "GE", label: "Genève" },
   { code: "NE", label: "Neuchâtel" },
 ] as const;
@@ -85,7 +84,6 @@ export const SOURCES = [
   { code: "vd_camac", label: "Vaud", short: "CAMAC", detail: "CAMAC", authorized: true, ready: true },
   { code: "ge_sitg", label: "Genève", short: "SITG", detail: "SITG (données ouvertes)", authorized: true, ready: true },
   { code: "ne_sitn", label: "Neuchâtel", short: "SITN", detail: "SITN", authorized: true, ready: true },
-  { code: "vs_amtsblatt", label: "Valais", short: "Bulletin officiel", detail: "Bulletin officiel", authorized: true, ready: true },
   { code: "fr_fo", label: "Fribourg", short: "Feuille officielle", detail: "Feuille officielle", authorized: true, ready: true },
 ] as const;
 

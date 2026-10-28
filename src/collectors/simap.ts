@@ -5,7 +5,7 @@ import type { Collector, ProjectRecord } from "./types";
 // API publique simap.ch : https://www.simap.ch/api-doc/
 // Mention obligatoire : « Ceci n'est pas une publication officielle ; les données de simap.ch font foi ».
 const BASE = "https://www.simap.ch/api";
-const CANTONS = ["VD", "FR", "VS", "GE", "NE"];
+const CANTONS = ["VD", "FR", "GE", "NE"];
 
 type Multilingual = { fr?: string | null; de?: string | null; it?: string | null; en?: string | null } | null;
 

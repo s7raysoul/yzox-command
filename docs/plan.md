@@ -26,6 +26,8 @@ Application web multi-entreprises. Des agents IA repèrent chaque jour les nouve
 
 ### Étape 2 — Collecteurs de données ✅
 
+**Valais abandonné le 28.10.2026** (décision de l'utilisateur, et le Bulletin officiel ne répondait pas depuis Netlify). Le code du collecteur reste disponible dans l'historique git (commit 0c681b5).
+
 État au 28.10.2026 :
 - **Actifs** : simap, Vaud (couche CAMAC), Genève (SITG). La commune est déduite des coordonnées via geo.admin.ch.
 - **Actifs depuis le 28.10.2026** : Neuchâtel (SITN) et Valais (Bulletin officiel). L'utilisateur indique avoir toutes les autorisations.

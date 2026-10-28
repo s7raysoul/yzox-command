@@ -1,6 +1,6 @@
 import type { TablesInsert } from "@/lib/database.types";
 
-export type SourceCode = "simap" | "vd_camac" | "ge_sitg" | "ne_sitn" | "vs_amtsblatt" | "fr_fo";
+export type SourceCode = "simap" | "vd_camac" | "ge_sitg" | "ne_sitn" | "fr_fo";
 
 export type ProjectRecord = Omit<TablesInsert<"projects">, "id" | "created_at" | "updated_at"> & {
   source: SourceCode;
