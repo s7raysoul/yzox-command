@@ -8,6 +8,7 @@ import { processDossier } from "@/dossiers/process";
 import { runEstimate } from "@/estimates/run";
 import { runFollowUps } from "@/followups/run";
 import type { Json } from "@/lib/database.types";
+import { geocodeMissingCompanies } from "@/lib/geocode";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { AUTO_DRAFTS, createDraft, prepareTopDrafts } from "@/offers/create";
 
@@ -101,10 +102,14 @@ export async function executeJob(jobId: string) {
         });
         break;
       }
-      case "daily":
+      case "daily": {
         // Chaque matin : une tâche de collecte par source, pour rester sous les 15 minutes d'une tâche de fond.
-        result = { started: await Promise.all(ACTIVE_SOURCES.map((s) => startJob("collect", { sources: [s] }, null))) };
+        const started = await Promise.all(ACTIVE_SOURCES.map((s) => startJob("collect", { sources: [s] }, null)));
+        // Puis position des localités de base encore inconnues (rayon d'intervention), sans bloquer la collecte.
+        const geocoded = await geocodeMissingCompanies(supabase).catch(() => null);
+        result = { started, geocoded: geocoded?.updated ?? null };
         break;
+      }
       case "followups":
         // Relances à valider : envois sans réponse et permis délivrés (Vaud). Rien n'est envoyé.
         result = await runFollowUps(supabase);

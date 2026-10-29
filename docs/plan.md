@@ -52,7 +52,7 @@ Fonctionnement retenu :
 - La pertinence par entreprise est **calculée en base** (vue `project_matches`) : métiers × cantons × taille × marchés publics. Modifier une entreprise ne relance pas l'IA.
 - Modèle : `claude-haiku-5-5`, réglé dans `ANALYSIS_MODEL` (`.env.local`). Sans ce réglage, le code utilise `claude-opus-5-5`.
 - Lancement : `pnpm analyze --limit N`, ou automatiquement après le bouton « Lancer la collecte » (100 projets par clic).
-- Pas encore pris en compte : le rayon d'intervention et les communes prioritaires (il faut d'abord géolocaliser la localité de base).
+- ✅ Rayon d'intervention et communes prioritaires (29.10.2026) : la localité de base est située avec geo.admin.ch ; la vue `project_matches` écarte les projets hors du rayon et signale les communes prioritaires (colonne `priority`).
 
 Prévu à l'origine :
 - Claude lit chaque projet et en déduit :
@@ -71,7 +71,7 @@ Prévu à l'origine :
 ### Étape 4 — Tableau de bord
 - Liste des nouveaux projets par entreprise, triés par note.
 - Filtres : canton, commune, type, échéance.
-- Carte des projets.
+- ✅ Carte des projets (29.10.2026) : page « Carte », points sur le fond swisstopo, base et rayon de l'entreprise choisie.
 - Fiche projet avec le lien vers l'avis officiel.
 
 ### Étape 5 — Agent de contact et de rédaction ✅
@@ -100,6 +100,7 @@ Prévu à l'origine :
 - ✅ Dossier administratif avec alertes (29.10.2026) : attestations AVS, SUVA, impôts, LPP, CCT, RC, registre du commerce et poursuites déposées dans la fiche de chaque entreprise (dépôt privé `documents`, table `company_documents`), alerte sur le tableau de bord 30 jours avant l'échéance, pièces couvertes cochées par l'IA dans la liste des offres et signalées sur la page de l'offre. `expiringDocuments(client, jours)` sert aussi au récapitulatif du matin.
 - ✅ Agenda des échéances (29.10.2026) : page « Agenda » sur 60 jours (délais d'offre des appels d'offres pertinents, dates clés des dossiers avec les visites obligatoires, fins d'enquête des projets avec brouillon, actions du suivi, attestations à renouveler) et flux iCalendar `/api/agenda.ics` protégé par un jeton secret régénérable, pour s'abonner depuis Apple Calendrier ou Infomaniak Calendar.
 - ✅ Récapitulatif du matin (29.10.2026) : e-mail interne à l'équipe chaque matin à 6h45 UTC (fonction `daily-digest`) avec les nouveaux projets pertinents par entreprise depuis le dernier envoi, les brouillons et relances à valider, les échéances des 7 prochains jours, les documents à renouveler et les actions du suivi en retard. Réglages (activation, destinataires, boîte d'envoi d'une entreprise) et envoi de test dans la page « Paramètres » ; rien ne part s'il n'y a rien à signaler.
+- ✅ Rayon d'intervention et carte (29.10.2026) : la localité de base de chaque entreprise est située avec le service de recherche de geo.admin.ch (MN95) à l'enregistrement de la fiche, et chaque matin pour celles qui manquent. Le rapprochement (vue `project_matches`) écarte les projets plus loin que le rayon, à vol d'oiseau ; les projets sans coordonnées (simap) restent proposés. Les communes prioritaires passent en tête dans « Projets » (badge « Commune prioritaire ») et dans les brouillons automatiques. Page « Carte » (Leaflet, fond gris swisstopo) : projets récents filtrés par entreprise, type, canton et période, avec la base et le cercle du rayon.
 - ✅ Aide au chiffrage (29.10.2026) : bibliothèque de prix unitaires par entreprise (table `price_items`, import Excel ou CSV) et, sur chaque appel d'offres, rapprochement par l'IA des positions de la série de prix déposée avec cette bibliothèque (tâche `estimate`, table `estimates`). Les prix viennent toujours de la bibliothèque, jamais de l'IA ; les positions sans équivalent restent à chiffrer. Tableau modifiable et export Excel avec la ligne TOTAL.
 
 ## Ce qu'il faut de ta part

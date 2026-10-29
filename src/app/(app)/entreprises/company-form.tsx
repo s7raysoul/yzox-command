@@ -89,16 +89,22 @@ export function CompanyForm({
           </div>
         </fieldset>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Localité de base" hint="Point de départ pour le rayon d'intervention.">
+          <Field label="Localité de base" hint="Commune ou NPA suisse (ex. « Bulle » ou « 1630 ») : point de départ du rayon.">
             <input name="base_locality" defaultValue={company?.base_locality ?? ""} className={inputClass} />
           </Field>
-          <Field label="Rayon d'intervention (km)" hint="Laisser vide pour tout le canton.">
+          <Field label="Rayon d'intervention (km)" hint="À vol d'oiseau depuis la localité de base. Laisser vide pour tout le canton.">
             <input name="radius_km" type="number" min={1} inputMode="numeric" defaultValue={company?.radius_km ?? ""} className={inputClass} />
           </Field>
         </div>
-        <Field label="Communes prioritaires" hint="Séparées par des virgules (facultatif).">
+        <BasePosition company={company} />
+        <Field label="Communes prioritaires" hint="Séparées par des virgules (facultatif). Leurs projets passent en tête de liste.">
           <textarea name="communes" rows={2} defaultValue={company?.communes.join(", ") ?? ""} className={inputClass} />
         </Field>
+        <p className="text-xs text-muted">
+          Le rayon écarte les projets trop éloignés des projets pertinents, de la carte, du récapitulatif et des brouillons
+          automatiques ; les projets sans position (appels d&apos;offres simap) restent proposés. Les communes prioritaires
+          passent en premier dans la liste des projets et les brouillons automatiques.
+        </p>
         <fieldset>
           <legend className="text-sm font-medium text-fg-2">Taille des chantiers visés</legend>
           <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2">
@@ -204,6 +210,30 @@ export function CompanyForm({
         </Link>
       </div>
     </form>
+  );
+}
+
+/** Position trouvée pour la localité de base (enregistrée), ou avertissement si le rayon ne peut pas s'appliquer. */
+function BasePosition({ company }: { company?: Company }) {
+  if (!company?.base_locality) {
+    return company?.radius_km ? (
+      <p className="rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning">
+        Indiquez une localité de base : sans elle, le rayon n&apos;est pas appliqué.
+      </p>
+    ) : null;
+  }
+  if (company.base_east == null) {
+    return (
+      <p className="rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning">
+        Localité introuvable : le rayon n&apos;est pas appliqué. Vérifiez l&apos;orthographe ou indiquez le NPA.
+      </p>
+    );
+  }
+  return (
+    <p className="text-sm text-muted">
+      Position trouvée : <span className="font-medium text-fg-2">{company.base_label ?? company.base_locality}</span>{" "}
+      (geo.admin.ch / swisstopo)
+    </p>
   );
 }
 

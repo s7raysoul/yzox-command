@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import type { TablesInsert } from "@/lib/database.types";
+import { geocodeLocality } from "@/lib/geocode";
 import { CANTON_CODES, CFC_LABELS, PROJECT_SIZE_CODES } from "@/lib/referentiels";
 
 export type CompanyFormState = { error?: string };
@@ -70,6 +71,12 @@ function parseCompany(formData: FormData): TablesInsert<"companies"> | string {
   };
 }
 
+/** Position de la localité de base (geo.admin.ch) : null si vide, introuvable ou service indisponible. */
+async function basePosition(locality: string | null) {
+  const found = locality ? await geocodeLocality(locality).catch(() => null) : null;
+  return { base_east: found?.east ?? null, base_north: found?.north ?? null, base_label: found?.label ?? null };
+}
+
 /** Entier facultatif : null si vide, NaN si invalide. */
 function optionalInteger(value: string | null) {
   if (value === null) return null;
@@ -82,7 +89,8 @@ export async function createCompany(_prev: CompanyFormState, formData: FormData)
   const company = parseCompany(formData);
   if (typeof company === "string") return { error: company };
 
-  const { error } = await supabase.from("companies").insert(company);
+  const position = await basePosition(company.base_locality ?? null);
+  const { error } = await supabase.from("companies").insert({ ...company, ...position });
   if (error) return { error: "L'enregistrement a échoué. Réessayez." };
 
   revalidatePath("/", "layout");
@@ -98,7 +106,11 @@ export async function updateCompany(
   const company = parseCompany(formData);
   if (typeof company === "string") return { error: company };
 
-  const { error } = await supabase.from("companies").update(company).eq("id", id);
+  // Localité inchangée et déjà située : on garde la position ; sinon on la recherche à nouveau.
+  const { data: stored } = await supabase.from("companies").select("base_locality, base_east").eq("id", id).maybeSingle();
+  const unchanged = stored?.base_locality === company.base_locality && stored?.base_east != null;
+  const position = unchanged ? {} : await basePosition(company.base_locality ?? null);
+  const { error } = await supabase.from("companies").update({ ...company, ...position }).eq("id", id);
   if (error) return { error: "L'enregistrement a échoué. Réessayez." };
 
   revalidatePath("/", "layout");

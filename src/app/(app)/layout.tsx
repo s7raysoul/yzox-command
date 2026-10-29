@@ -32,6 +32,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <NavLink href="/projets" icon="projects">
         Projets
       </NavLink>
+      <NavLink href="/carte" icon="map">
+        Carte
+      </NavLink>
       <NavLink href="/a-valider" icon="inbox" badge={toValidate}>
         À valider
       </NavLink>

@@ -120,6 +120,8 @@ export async function prepareTopDrafts(
       .eq("company_id", company.id)
       .gte("score", minScore)
       .gte("published_on", since)
+      // Communes prioritaires de l'entreprise d'abord, puis les plus pertinents et les plus récents.
+      .order("priority", { ascending: false })
       .order("score", { ascending: false })
       .order("published_on", { ascending: false })
       .limit(500);

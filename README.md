@@ -109,6 +109,14 @@ Pour l'analyse des projets, le modèle par défaut est `claude-opus-5-5`. Pour e
 - C'est le seul e-mail envoyé automatiquement, et uniquement à l'équipe. Rien ne part s'il est désactivé ou s'il n'y a rien à signaler. Un seul message pour tous les destinataires (ils se voient entre eux), avec une copie cachée dans la boîte d'envoi.
 - Réglages dans la ligne unique de `app_settings` (réservée au serveur), avec l'heure du dernier envoi (`digest_last_sent_at`) ; après une longue pause, le récapitulatif ne remonte pas plus loin que 7 jours. Les liens utilisent `APP_URL` (en local, http://localhost:3000).
 
+## Rayon d'intervention et carte
+
+- **Localité de base** (fiche de l'entreprise) : commune ou NPA suisse, située avec le service de recherche de geo.admin.ch (swisstopo) à l'enregistrement (colonnes `base_east`, `base_north`, `base_label` en MN95). La fiche affiche « Position trouvée » ou « Localité introuvable » ; la tâche `daily` retente chaque matin les localités sans position.
+- **Rayon** : la vue `project_matches` écarte les projets plus loin que `radius_km` (à vol d'oiseau depuis la base). Les projets sans coordonnées (appels d'offres simap) restent proposés. Le rayon vaut pour la liste des projets, la carte, le récapitulatif, l'agenda et les brouillons automatiques.
+- **Communes prioritaires** : colonne `priority` de la vue (comparaison sans casse, accents ni précision « (VD) ») ; ces projets passent en tête dans « Projets » avec le badge « Commune prioritaire », et dans les brouillons automatiques.
+- **Coordonnées des projets** : `projects.lat` et `projects.lon` sont des colonnes générées depuis les coordonnées MN95 (formules approchées de swisstopo, fonctions SQL `lv95_to_lat` / `lv95_to_lon`) ; une coordonnée hors de Suisse donne une position vide.
+- **Carte** (`/carte`) : projets des 7, 30 ou 90 derniers jours, filtrés par entreprise, type et canton, sur le fond gris de swisstopo (WMTS, « © swisstopo ») avec Leaflet, chargé seulement sur cette page. Avec une entreprise : projets pertinents, base et cercle du rayon.
+
 ## Aide au chiffrage
 
 - **Bibliothèque de prix** (`/entreprises/<id>/prix`, lien « Bibliothèque de prix → » dans la fiche de l'entreprise) : prix unitaires de l'entreprise (CFC, désignation, unité, prix en CHF), ajoutés, modifiés ou supprimés sur place, ou importés depuis un fichier Excel (.xlsx) ou CSV (colonnes « CFC », « Désignation », « Unité », « Prix unitaire », ligne d'en-tête trouvée dans les 30 premières lignes). L'import ajoute les lignes (sans doublon) ou remplace toute la bibliothèque, et indique les lignes ignorées.

@@ -1,0 +1,103 @@
+/*
+ * Carte des projets (Leaflet) : bulles et contrôles aux couleurs de l'application, en mode clair comme en sombre.
+ * Ces règles hors couche Tailwind passent après leaflet.css ; le préfixe .project-map les rend prioritaires.
+ */
+.project-map.leaflet-container {
+  font: inherit;
+  font-size: 0.875rem;
+  background: var(--surface-2);
+}
+
+.project-map.leaflet-container:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.project-map .leaflet-popup-content-wrapper,
+.project-map .leaflet-popup-tip,
+.project-map .leaflet-tooltip {
+  background: var(--surface);
+  color: var(--fg);
+  border-color: var(--line);
+}
+
+.project-map .leaflet-popup-content {
+  margin: 12px 28px 12px 14px;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.project-map .leaflet-popup-content p {
+  margin: 0 0 0.25rem;
+}
+
+.project-map .map-popup-title {
+  font-weight: 500;
+}
+
+.project-map .map-popup-meta {
+  color: var(--muted);
+}
+
+.project-map .map-popup-score {
+  color: var(--fg-2);
+}
+
+.project-map .leaflet-popup-content a,
+.project-map .leaflet-control-attribution a {
+  color: var(--accent);
+}
+
+.project-map .map-popup-link {
+  font-weight: 500;
+}
+
+.project-map a.leaflet-popup-close-button {
+  color: var(--muted);
+}
+
+.project-map .leaflet-tooltip-top::before {
+  border-top-color: var(--surface);
+}
+.project-map .leaflet-tooltip-bottom::before {
+  border-bottom-color: var(--surface);
+}
+.project-map .leaflet-tooltip-left::before {
+  border-left-color: var(--surface);
+}
+.project-map .leaflet-tooltip-right::before {
+  border-right-color: var(--surface);
+}
+
+.project-map .leaflet-bar,
+.project-map.leaflet-touch .leaflet-bar {
+  border-color: var(--line-strong);
+}
+
+.project-map .leaflet-bar a {
+  background-color: var(--surface);
+  border-bottom-color: var(--line);
+  color: var(--fg);
+}
+
+.project-map .leaflet-bar a:hover,
+.project-map .leaflet-bar a:focus {
+  background-color: var(--surface-2);
+}
+
+.project-map .leaflet-bar a.leaflet-disabled {
+  background-color: var(--surface-2);
+  color: var(--faint);
+}
+
+.project-map.leaflet-container .leaflet-control-attribution {
+  background: color-mix(in srgb, var(--surface) 85%, transparent);
+  color: var(--muted);
+}
+
+@media (prefers-color-scheme: dark) {
+  /* Fond de carte gris inversé (clair sur sombre) ; les points, dessinés au-dessus, gardent leurs couleurs. */
+  .project-map .leaflet-tile-pane {
+    filter: invert(1) brightness(0.85) contrast(0.9);
+  }
+}

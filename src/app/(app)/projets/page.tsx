@@ -21,7 +21,7 @@ const PROJECT_FIELDS =
   "id, source, source_ref, simap_number:raw->search->>projectNumber, kind, canton, commune, title, nature, description, architect, contracting_authority, published_on, inquiry_end, offer_deadline, official_url, project_analyses(summary, trades, is_relevant_work, error)";
 
 type Filters = { canton?: string; type?: string; entreprise?: string; tous?: string };
-type Match = { score: number; reason: string | null };
+type Match = { score: number; reason: string | null; priority: boolean };
 
 function filterHref(current: Filters, change: Filters) {
   const params = new URLSearchParams();
@@ -40,7 +40,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const { data: companies } = await supabase.from("companies").select("id, name").eq("is_active", true).order("name");
   const company = companies?.find((c) => c.id === filters.entreprise);
 
-  // Avec une entreprise choisie : on part des correspondances calculées en base, triées par date.
+  // Avec une entreprise choisie : on part des correspondances calculées en base (rayon appliqué),
+  // communes prioritaires d'abord puis par date.
   const matches = new Map<string, Match>();
   let count: number | null = null;
   let projectQuery = supabase.from("projects").select(PROJECT_FIELDS, { count: company ? undefined : "exact" });
@@ -48,16 +49,19 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   if (company) {
     let matchQuery = supabase
       .from("project_matches")
-      .select("project_id, score, reason", { count: "exact" })
+      .select("project_id, score, reason, priority", { count: "exact" })
       .eq("company_id", company.id)
       .gte("score", filters.tous ? 1 : 2)
+      .order("priority", { ascending: false })
       .order("published_on", { ascending: false, nullsFirst: false })
       .limit(100);
     if (filters.canton) matchQuery = matchQuery.eq("canton", filters.canton);
     if (filters.type) matchQuery = matchQuery.eq("kind", filters.type);
     const { data, count: matchCount } = await matchQuery;
     for (const m of data ?? []) {
-      if (m.project_id && m.score != null) matches.set(m.project_id, { score: m.score, reason: m.reason });
+      if (m.project_id && m.score != null) {
+        matches.set(m.project_id, { score: m.score, reason: m.reason, priority: m.priority === true });
+      }
     }
     count = matchCount;
     projectQuery = projectQuery.in("id", [...matches.keys()]);
@@ -66,11 +70,16 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
     if (filters.type) projectQuery = projectQuery.eq("kind", filters.type);
   }
 
-  const { data: projects, count: projectCount } = await projectQuery
+  const { data: rows, count: projectCount } = await projectQuery
     .order("published_on", { ascending: false, nullsFirst: false })
     .order("created_at", { ascending: false })
     .limit(100);
   count ??= projectCount;
+  // Tri stable : les communes prioritaires restent en tête, chaque groupe gardant l'ordre par date.
+  const projects = rows && company
+    ? [...rows].sort((a, b) => Number(matches.get(b.id)?.priority ?? false) - Number(matches.get(a.id)?.priority ?? false))
+    : rows;
+  const hasPriority = [...matches.values()].some((m) => m.priority);
 
   return (
     <div className="space-y-6">
@@ -80,7 +89,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         description={
           count != null && count > 0
             ? count > 100
-              ? `Les 100 plus récents sur ${count.toLocaleString("fr-CH")}`
+              ? `Les 100 ${hasPriority ? "premiers (communes prioritaires d'abord)" : "plus récents"} sur ${count.toLocaleString("fr-CH")}`
               : `${count} projet${count > 1 ? "s" : ""}`
             : undefined
         }
@@ -147,6 +156,9 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                   {score && (
                     <p className="flex flex-wrap items-center gap-2 text-sm">
                       <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${score.className}`}>{score.label}</span>
+                      {match?.priority && (
+                        <span className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent">Commune prioritaire</span>
+                      )}
                       {match?.reason && <span className="text-muted">{match.reason}</span>}
                     </p>
                   )}
