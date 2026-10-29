@@ -9,6 +9,8 @@ import { mailSettingsSummary } from "@/mail/send";
 import { bidderInfo } from "@/offers/bidder";
 import type { OfferContent, OfferKind } from "@/offers/draft";
 import { outgoingEmail } from "@/offers/emails";
+import { memberOptions } from "@/team/members";
+import { AssignSelect } from "../../../../assign-select";
 import { saveDraft } from "../actions";
 import { GenerateButton } from "../generate-button";
 import { DraftEditor } from "./draft-editor";
@@ -46,10 +48,11 @@ export default async function OfferPage({ params }: { params: Promise<{ id: stri
   const { id, companyId } = await params;
   const { supabase } = await requireUser();
 
-  const [{ data: project }, { data: company }, { data: draft }] = await Promise.all([
+  const [{ data: project }, { data: company }, { data: draft }, members] = await Promise.all([
     supabase.from("projects").select("*").eq("id", id).maybeSingle(),
     supabase.from("companies").select("*").eq("id", companyId).maybeSingle(),
     supabase.from("offer_drafts").select("*").eq("project_id", id).eq("company_id", companyId).maybeSingle(),
+    memberOptions(supabase),
   ]);
   if (!project || !company) notFound();
 
@@ -110,7 +113,15 @@ export default async function OfferPage({ params }: { params: Promise<{ id: stri
             />
           </section>
 
-          <aside className="space-y-4">
+          <aside className="min-w-0 space-y-4">
+            <div className="space-y-2 rounded-2xl border border-line bg-surface p-5">
+              <h2 className="font-semibold">Responsable</h2>
+              <AssignSelect draftId={draft.id} assignedTo={draft.assigned_to} members={members} />
+              <p className="text-xs text-muted">
+                Le brouillon apparaît dans «&nbsp;Mes brouillons&nbsp;» de la personne choisie (page À valider).
+              </p>
+            </div>
+
             <div className="space-y-2 rounded-2xl border border-line bg-surface p-5">
               <h2 className="font-semibold">Exporter</h2>
               <a

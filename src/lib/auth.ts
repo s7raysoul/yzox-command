@@ -1,5 +1,9 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { redirect } from "next/navigation";
+import type { Database } from "@/lib/database.types";
 import { createClient } from "@/lib/supabase/server";
+
+export const ADMIN_ONLY = "Réservé aux administrateurs.";
 
 // Point d'entrée unique pour lire l'utilisateur côté serveur.
 // À appeler dans chaque page et chaque Server Action : le proxy ne fait qu'une vérification optimiste.
@@ -13,4 +17,25 @@ export async function requireUser() {
     redirect("/login");
   }
   return { supabase, user };
+}
+
+/** Profil de l'équipe (nom affiché et rôle) ; null pour un compte sans profil. */
+export async function getProfile(supabase: SupabaseClient<Database>, userId: string) {
+  const { data } = await supabase.from("profiles").select("id, full_name, role").eq("id", userId).maybeSingle();
+  return data;
+}
+
+/** Contrôle des actions réservées aux administrateurs : elles renvoient ADMIN_ONLY sinon. */
+export async function isAdmin(supabase: SupabaseClient<Database>, userId: string) {
+  return (await getProfile(supabase, userId))?.role === "admin";
+}
+
+/** Pages réservées aux administrateurs : les autres membres retournent au tableau de bord. */
+export async function requireAdmin() {
+  const { supabase, user } = await requireUser();
+  const profile = await getProfile(supabase, user.id);
+  if (profile?.role !== "admin") {
+    redirect("/");
+  }
+  return { supabase, user, profile };
 }

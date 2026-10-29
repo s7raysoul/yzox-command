@@ -217,17 +217,23 @@ isOneToOne: false
                   ]
                 },"offer_drafts": {
                   Row: {
-                    "company_id": string,"content": NonNullable<Json>,"created_at": string,"created_by": string | null,"id": string,"input_tokens": number | null,"kind": string,"model": string | null,"next_action_on": string | null,"outcome": string | null,"outcome_amount": number | null,"outcome_note": string | null,"outcome_updated_at": string | null,"output_tokens": number | null,"project_id": string,"quoted_at": string | null,"recipient_email": string | null,"replied_at": string | null,"send_error": string | null,"sent_at": string | null,"status": string,"updated_at": string
+                    "assigned_to": string | null,"company_id": string,"content": NonNullable<Json>,"created_at": string,"created_by": string | null,"id": string,"input_tokens": number | null,"kind": string,"model": string | null,"next_action_on": string | null,"outcome": string | null,"outcome_amount": number | null,"outcome_note": string | null,"outcome_updated_at": string | null,"output_tokens": number | null,"project_id": string,"quoted_at": string | null,"recipient_email": string | null,"replied_at": string | null,"send_error": string | null,"sent_at": string | null,"status": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "company_id": string,"content"?: NonNullable<Json>,"created_at"?: string,"created_by"?: string | null,"id"?: string,"input_tokens"?: number | null,"kind": string,"model"?: string | null,"next_action_on"?: string | null,"outcome"?: string | null,"outcome_amount"?: number | null,"outcome_note"?: string | null,"outcome_updated_at"?: string | null,"output_tokens"?: number | null,"project_id": string,"quoted_at"?: string | null,"recipient_email"?: string | null,"replied_at"?: string | null,"send_error"?: string | null,"sent_at"?: string | null,"status"?: string,"updated_at"?: string
+                    "assigned_to"?: string | null,"company_id": string,"content"?: NonNullable<Json>,"created_at"?: string,"created_by"?: string | null,"id"?: string,"input_tokens"?: number | null,"kind": string,"model"?: string | null,"next_action_on"?: string | null,"outcome"?: string | null,"outcome_amount"?: number | null,"outcome_note"?: string | null,"outcome_updated_at"?: string | null,"output_tokens"?: number | null,"project_id": string,"quoted_at"?: string | null,"recipient_email"?: string | null,"replied_at"?: string | null,"send_error"?: string | null,"sent_at"?: string | null,"status"?: string,"updated_at"?: string
                   }
                   Update: {
-                    "company_id"?: string,"content"?: NonNullable<Json>,"created_at"?: string,"created_by"?: string | null,"id"?: string,"input_tokens"?: number | null,"kind"?: string,"model"?: string | null,"next_action_on"?: string | null,"outcome"?: string | null,"outcome_amount"?: number | null,"outcome_note"?: string | null,"outcome_updated_at"?: string | null,"output_tokens"?: number | null,"project_id"?: string,"quoted_at"?: string | null,"recipient_email"?: string | null,"replied_at"?: string | null,"send_error"?: string | null,"sent_at"?: string | null,"status"?: string,"updated_at"?: string
+                    "assigned_to"?: string | null,"company_id"?: string,"content"?: NonNullable<Json>,"created_at"?: string,"created_by"?: string | null,"id"?: string,"input_tokens"?: number | null,"kind"?: string,"model"?: string | null,"next_action_on"?: string | null,"outcome"?: string | null,"outcome_amount"?: number | null,"outcome_note"?: string | null,"outcome_updated_at"?: string | null,"output_tokens"?: number | null,"project_id"?: string,"quoted_at"?: string | null,"recipient_email"?: string | null,"replied_at"?: string | null,"send_error"?: string | null,"sent_at"?: string | null,"status"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
+      foreignKeyName: "offer_drafts_assigned_to_fkey"
+      columns: ["assigned_to"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "offer_drafts_company_id_fkey"
       columns: ["company_id"]
 isOneToOne: false
@@ -279,6 +285,20 @@ isOneToOne: false
       referencedColumns: ["company_id"]
     }
                   ]
+                },"profiles": {
+                  Row: {
+                    "created_at": string,"full_name": string | null,"id": string,"role": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"full_name"?: string | null,"id": string,"role"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"full_name"?: string | null,"id"?: string,"role"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"project_analyses": {
                   Row: {
                     "analyzed_at": string,"error": string | null,"input_tokens": number | null,"is_relevant_work": boolean | null,"model": string,"output_tokens": number | null,"project_id": string,"size": string | null,"summary": string | null,"trades": NonNullable<Json>,"work_type": string | null
@@ -301,6 +321,38 @@ isOneToOne: true
       foreignKeyName: "project_analyses_project_id_fkey"
       columns: ["project_id"]
 isOneToOne: true
+      referencedRelation: "projects_to_analyze"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"project_notes": {
+                  Row: {
+                    "author_id": string | null,"body": string,"created_at": string,"id": string,"project_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "author_id"?: string | null,"body": string,"created_at"?: string,"id"?: string,"project_id": string
+                  }
+                  Update: {
+                    "author_id"?: string | null,"body"?: string,"created_at"?: string,"id"?: string,"project_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "project_notes_author_id_fkey"
+      columns: ["author_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "project_notes_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "project_notes_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
       referencedRelation: "projects_to_analyze"
       referencedColumns: ["id"]
     }

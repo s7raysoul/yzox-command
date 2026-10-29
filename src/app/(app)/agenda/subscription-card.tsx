@@ -4,7 +4,7 @@ import { useActionState, useRef, useState } from "react";
 import { regenerateCalendarLink } from "./actions";
 
 /** Lien d'abonnement au flux .ics : copie, ouverture dans Calendrier, consignes et régénération. */
-export function SubscriptionCard({ url }: { url: string | null }) {
+export function SubscriptionCard({ url, canRegenerate }: { url: string | null; canRegenerate: boolean }) {
   const [state, formAction, pending] = useActionState(regenerateCalendarLink, null);
   const [copied, setCopied] = useState<"copie" | "selection" | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -82,24 +82,30 @@ export function SubscriptionCard({ url }: { url: string | null }) {
         </li>
       </ul>
 
-      <form
-        action={formAction}
-        onSubmit={(e) => {
-          if (!confirm("Régénérer le lien ? L'ancien lien cessera de fonctionner dans tous les calendriers abonnés.")) e.preventDefault();
-        }}
-        className="flex flex-wrap items-center gap-3 border-t border-line pt-4"
-      >
-        <button
-          type="submit"
-          disabled={pending}
-          className="rounded-lg px-3 py-2 text-sm font-medium text-danger hover:bg-danger-soft disabled:opacity-60"
+      {canRegenerate ? (
+        <form
+          action={formAction}
+          onSubmit={(e) => {
+            if (!confirm("Régénérer le lien ? L'ancien lien cessera de fonctionner dans tous les calendriers abonnés.")) e.preventDefault();
+          }}
+          className="flex flex-wrap items-center gap-3 border-t border-line pt-4"
         >
-          {pending ? "Régénération…" : "Régénérer le lien"}
-        </button>
-        <span className="text-xs text-muted">Si le lien a circulé hors de l&apos;équipe.</span>
-        {state?.message && !pending && <span role="status" className="text-sm text-success">{state.message}</span>}
-        {state?.error && !pending && <span role="alert" className="text-sm text-danger">{state.error}</span>}
-      </form>
+          <button
+            type="submit"
+            disabled={pending}
+            className="rounded-lg px-3 py-2 text-sm font-medium text-danger hover:bg-danger-soft disabled:opacity-60"
+          >
+            {pending ? "Régénération…" : "Régénérer le lien"}
+          </button>
+          <span className="text-xs text-muted">Si le lien a circulé hors de l&apos;équipe.</span>
+          {state?.message && !pending && <span role="status" className="text-sm text-success">{state.message}</span>}
+          {state?.error && !pending && <span role="alert" className="text-sm text-danger">{state.error}</span>}
+        </form>
+      ) : (
+        <p className="border-t border-line pt-4 text-xs text-muted">
+          Si le lien a circulé hors de l&apos;équipe, un administrateur peut le régénérer.
+        </p>
+      )}
     </section>
   );
 }

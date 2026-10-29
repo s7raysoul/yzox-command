@@ -5,6 +5,9 @@ import { formatDate, formatDateTime } from "@/lib/format";
 import { companiesWithMail } from "@/mail/send";
 import type { OfferContent } from "@/offers/draft";
 import { signatureBlock } from "@/offers/emails";
+import { memberOptions } from "@/team/members";
+import { displayName } from "@/team/rules";
+import { AssignSelect } from "../assign-select";
 import { PageHeader } from "../page-header";
 import { DraftActions } from "./draft-actions";
 import { FollowUpItem } from "./followup-item";
@@ -26,30 +29,52 @@ function reasonBadge(reason: string, sentAt: string | null | undefined, decision
   return { label, className: "bg-warning-soft text-warning" };
 }
 
-export default async function ToValidatePage() {
-  const { supabase } = await requireUser();
+function FilterChip({ href, active, children }: { href: string; active: boolean; children: React.ReactNode }) {
+  return (
+    <Link
+      href={href}
+      aria-current={active ? "page" : undefined}
+      className={`rounded-full border px-3 py-1 text-sm ${
+        active ? "border-accent bg-accent text-white" : "border-line-strong bg-surface text-fg-2 hover:border-muted"
+      }`}
+    >
+      {children}
+    </Link>
+  );
+}
+
+export default async function ToValidatePage({ searchParams }: { searchParams: Promise<{ mes?: string }> }) {
+  const { mes } = await searchParams;
+  const { supabase, user } = await requireUser();
+  // « Mes brouillons » : ceux attribués à l'utilisateur, et les relances de ces brouillons.
+  const mine = mes === "1";
   const withMail = await companiesWithMail();
-  const [{ data: pending }, { data: sent }, { data: followUps }] = await Promise.all([
+  const pendingQuery = supabase
+    .from("offer_drafts")
+    .select(
+      "id, kind, status, recipient_email, content, updated_at, project_id, company_id, assigned_to, projects(title, description, commune, canton, offer_deadline, inquiry_end), companies(name)",
+    )
+    .in("status", ["brouillon", "pret"]);
+  const sentQuery = supabase
+    .from("offer_drafts")
+    .select("id, kind, recipient_email, sent_at, project_id, company_id, projects(title, description), companies(name)")
+    .eq("status", "envoye");
+  const followUpsQuery = supabase
+    .from("follow_ups")
+    .select(
+      "id, reason, subject, body, recipient_email, send_error, offer_drafts!inner(project_id, company_id, sent_at, assigned_to, profiles(full_name), projects(title, description, commune, decision_on), companies(name))",
+    )
+    .eq("status", "a_valider");
+  const [{ data: pending }, { data: sent }, { data: followUps }, { count: mineCount }, members] = await Promise.all([
+    (mine ? pendingQuery.eq("assigned_to", user.id) : pendingQuery).order("updated_at", { ascending: false }).limit(100),
+    (mine ? sentQuery.eq("assigned_to", user.id) : sentQuery).order("sent_at", { ascending: false, nullsFirst: false }).limit(20),
+    (mine ? followUpsQuery.eq("offer_drafts.assigned_to", user.id) : followUpsQuery).order("created_at", { ascending: false }).limit(100),
     supabase
       .from("offer_drafts")
-      .select("id, kind, status, recipient_email, content, updated_at, project_id, company_id, projects(title, description, commune, canton, offer_deadline, inquiry_end), companies(name)")
+      .select("id", { count: "exact", head: true })
       .in("status", ["brouillon", "pret"])
-      .order("updated_at", { ascending: false })
-      .limit(100),
-    supabase
-      .from("offer_drafts")
-      .select("id, kind, recipient_email, sent_at, project_id, company_id, projects(title, description), companies(name)")
-      .eq("status", "envoye")
-      .order("sent_at", { ascending: false, nullsFirst: false })
-      .limit(20),
-    supabase
-      .from("follow_ups")
-      .select(
-        "id, reason, subject, body, recipient_email, send_error, offer_drafts(project_id, company_id, sent_at, projects(title, description, commune, decision_on), companies(name))",
-      )
-      .eq("status", "a_valider")
-      .order("created_at", { ascending: false })
-      .limit(100),
+      .eq("assigned_to", user.id),
+    memberOptions(supabase),
   ]);
   // Signature de chaque entreprise concernée, montrée à la relecture d'une relance.
   const followUpCompanyIds = [...new Set((followUps ?? []).map((f) => f.offer_drafts.company_id))];
@@ -76,6 +101,15 @@ export default async function ToValidatePage() {
         que la boîte e-mail de l&apos;entreprise est configurée.
       </p>
 
+      <div className="flex flex-wrap gap-2">
+        <FilterChip href="/a-valider" active={!mine}>
+          Tous
+        </FilterChip>
+        <FilterChip href="/a-valider?mes=1" active={mine}>
+          Mes brouillons{mineCount ? ` (${mineCount})` : ""}
+        </FilterChip>
+      </div>
+
       {pending && pending.length > 0 ? (
         <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">
           {pending.map((d) => {
@@ -101,6 +135,9 @@ export default async function ToValidatePage() {
                     )}
                     {missing > 0 && <span className="ml-3 text-warning">{missing} information{missing > 1 ? "s" : ""} à compléter</span>}
                   </p>
+                  <div className="mt-1">
+                    <AssignSelect draftId={d.id} assignedTo={d.assigned_to} members={members} />
+                  </div>
                 </div>
                 <DraftActions
                   draftId={d.id}
@@ -114,7 +151,9 @@ export default async function ToValidatePage() {
         </ul>
       ) : (
         <p className="rounded-2xl border border-dashed border-line-strong bg-surface p-8 text-center text-muted">
-          Rien à valider pour l&apos;instant. Cliquez sur « Préparer les brouillons de la semaine ».
+          {mine
+            ? "Aucun brouillon à valider ne vous est attribué."
+            : "Rien à valider pour l'instant. Cliquez sur « Préparer les brouillons de la semaine »."}
         </p>
       )}
 
@@ -147,7 +186,12 @@ export default async function ToValidatePage() {
                     {title}
                   </Link>
                   <p className="text-sm text-muted">
-                    {[draft?.companies?.name, draft?.projects?.commune, draft?.sent_at && `premier e-mail le ${formatDate(draft.sent_at)}`]
+                    {[
+                      draft?.companies?.name,
+                      draft?.projects?.commune,
+                      draft?.sent_at && `premier e-mail le ${formatDate(draft.sent_at)}`,
+                      draft?.assigned_to && `attribué à ${displayName(draft.profiles?.full_name)}`,
+                    ]
                       .filter(Boolean)
                       .join(" · ")}
                   </p>
@@ -166,8 +210,8 @@ export default async function ToValidatePage() {
           </ul>
         ) : (
           <p className="rounded-2xl border border-dashed border-line-strong bg-surface p-5 text-center text-sm text-muted">
-            Aucune relance à valider. Elles sont préparées chaque matin : envoi sans réponse depuis {FOLLOWUP_DAYS} jours, ou permis
-            délivré pour un projet vaudois.
+            {mine ? "Aucune relance sur vos brouillons. " : "Aucune relance à valider. "}Elles sont préparées chaque matin : envoi sans
+            réponse depuis {FOLLOWUP_DAYS} jours, ou permis délivré pour un projet vaudois.
           </p>
         )}
       </section>

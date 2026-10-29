@@ -20,11 +20,17 @@ Copier `.env.example` en `.env.local` et le remplir avec les valeurs de `pnpm su
 
 ## Comptes utilisateurs
 
-Les inscriptions publiques sont fermées. Pour créer un compte :
+Les inscriptions publiques sont fermées. Pour créer un compte depuis le terminal :
 
 ```bash
 pnpm user:create prenom@exemple.ch MotDePasse
 ```
+
+- **Équipe** (`/equipe`) : la liste des comptes (nom, e-mail, rôle, dernière connexion). Un administrateur invite un collègue (e-mail, nom, rôle) : Supabase lui envoie un e-mail d'invitation, le lien passe par `/auth/confirm` (ou `/auth/accept` pour le lien par défaut, dont la session arrive dans le fragment de l'adresse) puis `/mot-de-passe`, où il choisit son mot de passe. Lien expiré : on invite à nouveau la même adresse.
+- **Rôles** (table `profiles`, créée par un déclencheur à chaque nouveau compte ; le premier compte est administrateur) : les administrateurs gèrent l'équipe, les réglages du récapitulatif et le lien de l'agenda ; les membres font tout le reste. Contrôle côté serveur (`requireAdmin`, `isAdmin`) ; personne ne retire son propre compte et l'équipe garde au moins un administrateur. Retirer un membre supprime son compte ; ses notes et brouillons restent, sans auteur.
+- **Attribution** : chaque brouillon peut être attribué à un membre (« Attribué à » dans « À valider » et sur la page du brouillon) ; le filtre « Mes brouillons » de « À valider » ne montre que les siens et leurs relances.
+- **Notes de l'équipe** (table `project_notes`) : sur la page de chaque projet, avec l'auteur et la date ; chacun supprime les siennes.
+- « Changer mon mot de passe » : en bas du menu et sur la page « Équipe ». En production, ajouter `<APP_URL>/auth/confirm` aux *Redirect URLs* de Supabase et configurer un SMTP pour les invitations (voir [docs/deploiement.md](docs/deploiement.md)).
 
 ## Collecte des projets
 

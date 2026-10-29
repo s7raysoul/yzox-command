@@ -58,13 +58,15 @@ Crée un dépôt **privé** vide sur GitHub, par exemple `yzox-command`, et donn
    ```
 
 3. Relance un déploiement (**Deploys → Trigger deploy**).
-4. Dans Supabase, **Authentication → URL Configuration** : mets l'adresse Netlify comme *Site URL*.
+4. Dans Supabase, **Authentication → URL Configuration** : mets l'adresse Netlify comme *Site URL*, et ajoute `https://<adresse-du-site>/auth/confirm` dans *Redirect URLs* (lien des invitations de la page « Équipe »).
+   - Les invitations partent du service d'e-mail par défaut de Supabase : il n'écrit qu'aux membres de l'organisation Supabase et quelques e-mails par heure seulement. Pour inviter des collègues, configure un serveur SMTP dans **Authentication → Emails → SMTP Settings** (par ex. la boîte Infomaniak d'une entreprise).
+   - Facultatif : le modèle d'e-mail *Invite user* peut pointer directement vers `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=invite` ; le lien par défaut fonctionne aussi.
 5. Vérifie que ton forfait Netlify inclut les **fonctions d'arrière-plan** (tâches longues) et les **fonctions planifiées** (collecte du matin).
 6. Dans la console Anthropic, vérifie que la **recherche web** est autorisée pour l'organisation : elle sert à trouver l'e-mail des architectes.
 
 ## 4. Premier démarrage
 
-1. **Ton compte** : dans Supabase, **Authentication → Users → Add user**, avec ton e-mail, un mot de passe et *Auto confirm user*.
+1. **Ton compte** : dans Supabase, **Authentication → Users → Add user**, avec ton e-mail, un mot de passe et *Auto confirm user*. Le premier compte devient administrateur ; invite ensuite les collègues depuis la page **Équipe** du site.
 2. **Collecte initiale** : connecte-toi au site et clique sur **Lancer la collecte**. Une tâche par source démarre en parallèle (30 jours d'historique la première fois), chacune suivie de l'analyse de ses projets. Relance le bouton une ou deux fois les heures suivantes, pour lire les derniers avis de Neuchâtel (60 PDF par passage) et finir l'analyse.
 
    *Variante depuis le Mac*, sans limite de durée : crée `.env.production.local`, avec les mêmes variables qu'à l'étape 3 sauf `APP_URL` et `JOB_SECRET`, puis lance `pnpm collect:prod` et `pnpm analyze:prod --limit 3000`.

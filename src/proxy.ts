@@ -4,8 +4,9 @@ import { NextResponse, type NextRequest } from "next/server";
 // Chemins accessibles sans session, comparés exactement : chacun vérifie lui-même son accès (jeton du flux .ics).
 const PUBLIC_PATHS = new Set(["/api/agenda.ics"]);
 
+// /auth/… : arrivée depuis un lien d'invitation, avant toute session (le jeton du lien fait office d'accès).
 function isPublicPath(pathname: string) {
-  return PUBLIC_PATHS.has(pathname);
+  return PUBLIC_PATHS.has(pathname) || pathname.startsWith("/auth/");
 }
 
 // Rafraîchit la session Supabase à chaque requête et redirige les visiteurs non connectés.

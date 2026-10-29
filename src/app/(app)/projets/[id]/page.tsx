@@ -12,6 +12,7 @@ import { DossierFiche } from "./dossier-fiche";
 import { DossierUpload } from "./dossier-upload";
 import { EstimateTable, type EstimateRow } from "./estimate-table";
 import { EstimateUpload } from "./estimate-upload";
+import { ProjectNotes } from "./notes";
 import { GenerateButton } from "./offre/generate-button";
 
 const DRAFT_STATUS: Record<string, string> = { brouillon: "Brouillon", pret: "Prêt à envoyer", envoye: "Envoyé" };
@@ -74,15 +75,21 @@ export default async function ProjectPage({
 }) {
   const { id } = await params;
   const { chiffrage } = await searchParams;
-  const { supabase } = await requireUser();
+  const { supabase, user } = await requireUser();
 
-  const [{ data: project }, { data: matches }, { data: dossier }, { data: companies }, { data: drafts }, { data: estimates }] = await Promise.all([
+  const [{ data: project }, { data: matches }, { data: dossier }, { data: companies }, { data: drafts }, { data: estimates }, { data: notes }] = await Promise.all([
     supabase.from("projects").select("*, project_analyses(*)").eq("id", id).maybeSingle(),
     supabase.from("project_matches").select("company_id, score, reason").eq("project_id", id).order("score", { ascending: false }),
     supabase.from("tender_dossiers").select("*").eq("project_id", id).maybeSingle(),
     supabase.from("companies").select("id, name, is_active").order("name"),
     supabase.from("offer_drafts").select("company_id, status, updated_at").eq("project_id", id),
     supabase.from("estimates").select("id, company_id, updated_at").eq("project_id", id).order("updated_at", { ascending: false }),
+    supabase
+      .from("project_notes")
+      .select("id, body, created_at, author_id, profiles(full_name)")
+      .eq("project_id", id)
+      .order("created_at", { ascending: false })
+      .limit(100),
   ]);
   if (!project) notFound();
 
@@ -369,6 +376,8 @@ export default async function ProjectPage({
           })}
         </ul>
       </section>
+
+      <ProjectNotes projectId={project.id} notes={notes ?? []} userId={user.id} />
     </div>
   );
 }

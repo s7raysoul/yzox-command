@@ -1,5 +1,5 @@
 import { getAppSettings } from "@/digest/settings";
-import { requireUser } from "@/lib/auth";
+import { isAdmin, requireUser } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { companiesWithMail } from "@/mail/send";
@@ -8,12 +8,13 @@ import { DigestForm } from "./digest-form";
 import { TestDigestButton } from "./test-digest-button";
 
 export default async function SettingsPage() {
-  const { supabase } = await requireUser();
-  const [settings, withMail, { data: companies }] = await Promise.all([
+  const { supabase, user } = await requireUser();
+  const [settings, withMail, { data: companies }, canEdit] = await Promise.all([
     // Réglages lus avec le client admin (table réservée au serveur).
     getAppSettings(createAdminClient()),
     companiesWithMail(),
     supabase.from("companies").select("id, name").order("name"),
+    isAdmin(supabase, user.id),
   ]);
   const senders = (companies ?? []).filter((c) => withMail.has(c.id));
   const senderMissing = Boolean(settings.digest_sender_company_id) && !withMail.has(settings.digest_sender_company_id!);
@@ -45,15 +46,17 @@ export default async function SettingsPage() {
           recipients={settings.digest_recipients}
           senderId={senderMissing ? null : settings.digest_sender_company_id}
           senders={senders}
+          readOnly={!canEdit}
         />
         <div className="space-y-3 border-t border-line pt-4">
           <p className="text-sm text-muted">
             {settings.digest_last_sent_at
               ? `Dernier récapitulatif : ${formatDateTime(settings.digest_last_sent_at)}.`
               : "Aucun récapitulatif quotidien envoyé pour l'instant."}{" "}
-            Le test part tout de suite aux destinataires enregistrés, sur les dernières 24 heures, avec «&nbsp;[Test]&nbsp;» dans l&apos;objet.
+            {canEdit &&
+              "Le test part tout de suite aux destinataires enregistrés, sur les dernières 24 heures, avec « [Test] » dans l'objet."}
           </p>
-          <TestDigestButton />
+          {canEdit && <TestDigestButton />}
         </div>
       </section>
     </div>

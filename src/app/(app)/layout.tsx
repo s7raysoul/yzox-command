@@ -1,11 +1,12 @@
 import Link from "next/link";
-import { requireUser } from "@/lib/auth";
+import { getProfile, requireUser } from "@/lib/auth";
+import { displayName } from "@/team/rules";
 import { signOut } from "../login/actions";
 import { NavLink } from "./nav-link";
 
 function Logo() {
   return (
-    <Link href="/" className="flex items-center gap-2.5">
+    <Link href="/" className="flex shrink-0 items-center gap-2.5">
       <span className="grid size-8 place-items-center rounded-lg bg-gradient-to-br from-[#5b8cff] to-[#2a4fd6] text-sm font-bold text-white shadow-[0_0_20px_rgba(91,140,255,0.35)]">
         Y
       </span>
@@ -18,11 +19,13 @@ function Logo() {
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { supabase, user } = await requireUser();
-  const [{ count: drafts }, { count: followUps }] = await Promise.all([
+  const [{ count: drafts }, { count: followUps }, profile] = await Promise.all([
     supabase.from("offer_drafts").select("id", { count: "exact", head: true }).in("status", ["brouillon", "pret"]),
     supabase.from("follow_ups").select("id", { count: "exact", head: true }).eq("status", "a_valider"),
+    getProfile(supabase, user.id),
   ]);
   const toValidate = (drafts ?? 0) + (followUps ?? 0);
+  const name = displayName(profile?.full_name, user.email);
 
   const nav = (
     <>
@@ -53,6 +56,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <NavLink href="/statistiques" icon="chart">
         Statistiques
       </NavLink>
+      <NavLink href="/equipe" icon="team">
+        Équipe
+      </NavLink>
     </>
   );
 
@@ -72,7 +78,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <nav className="mt-8 flex flex-col gap-1">{nav}</nav>
         <nav className="mt-auto flex flex-col gap-1 pb-3">{settingsLink}</nav>
         <div className="space-y-2 border-t border-sidebar-line px-2 pt-4">
-          <p className="truncate text-xs text-sidebar-muted">{user.email}</p>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-medium text-sidebar-fg">{name}</p>
+            <p className="truncate text-xs text-sidebar-muted">{user.email}</p>
+          </div>
+          <Link href="/mot-de-passe" className="block text-xs font-medium text-sidebar-muted hover:text-sidebar-fg">
+            Changer mon mot de passe
+          </Link>
           <form action={signOut}>
             <button type="submit" className="text-xs font-medium text-sidebar-muted hover:text-sidebar-fg">
               Se déconnecter
@@ -83,13 +95,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
       {/* Barre du haut (téléphone et tablette) */}
       <header className="sticky top-0 z-10 border-b border-sidebar-line bg-sidebar/95 backdrop-blur lg:hidden">
-        <div className="flex items-center justify-between px-4 py-3">
+        <div className="flex items-center justify-between gap-3 px-4 py-3">
           <Logo />
-          <form action={signOut}>
-            <button type="submit" className="text-xs font-medium text-sidebar-muted hover:text-sidebar-fg">
-              Déconnexion
-            </button>
-          </form>
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="truncate text-xs text-sidebar-muted">{name}</span>
+            <form action={signOut} className="shrink-0">
+              <button type="submit" className="text-xs font-medium text-sidebar-muted hover:text-sidebar-fg">
+                Déconnexion
+              </button>
+            </form>
+          </div>
         </div>
         <nav className="flex gap-1 overflow-x-auto px-3 pb-2">
           {nav}

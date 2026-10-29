@@ -2,14 +2,15 @@
 
 import { revalidatePath } from "next/cache";
 import { regenerateCalendarToken } from "@/agenda/token";
-import { requireUser } from "@/lib/auth";
+import { ADMIN_ONLY, isAdmin, requireUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 type FormState = { error?: string; message?: string } | null;
 
-/** Nouveau lien d'abonnement : l'ancien cesse de fonctionner dans tous les calendriers abonnés. */
+/** Nouveau lien d'abonnement : l'ancien cesse de fonctionner dans tous les calendriers abonnés. Réservé aux administrateurs. */
 export async function regenerateCalendarLink(): Promise<FormState> {
-  await requireUser();
+  const { supabase, user } = await requireUser();
+  if (!(await isAdmin(supabase, user.id))) return { error: ADMIN_ONLY };
   try {
     await regenerateCalendarToken(createAdminClient());
   } catch {

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { PRICE_BUCKET } from "@/estimates/library";
-import { requireUser } from "@/lib/auth";
+import { ADMIN_ONLY, isAdmin, requireUser } from "@/lib/auth";
 import { startJob, type JobType } from "@/jobs/run";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID_RE } from "@/lib/validation";
@@ -49,8 +49,10 @@ export async function startArchitectSearch(architectId: string) {
   return start("architects", { architectId });
 }
 
-// Envoi immédiat d'un récapitulatif sur les dernières 24 heures, avec les réglages enregistrés.
+// Envoi immédiat d'un récapitulatif sur les dernières 24 heures, avec les réglages enregistrés (administrateurs).
 export async function startDigestTest() {
+  const { supabase, user } = await requireUser();
+  if (!(await isAdmin(supabase, user.id))) return { error: ADMIN_ONLY };
   return start("digest", { test: true });
 }
 

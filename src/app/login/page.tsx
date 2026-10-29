@@ -1,6 +1,8 @@
 import { LoginForm } from "./login-form";
 
-export default function LoginPage() {
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ erreur?: string }> }) {
+  const { erreur } = await searchParams;
+
   return (
     <main className="flex flex-1 items-center justify-center px-4 py-12">
       <div className="w-full max-w-sm">
@@ -14,6 +16,11 @@ export default function LoginPage() {
           <p className="mt-1.5 text-sm text-muted">Mises à l&apos;enquête et appels d&apos;offres en Suisse romande</p>
         </div>
         <div className="rounded-2xl border border-line bg-surface/80 p-6 shadow-xl shadow-black/5 backdrop-blur">
+          {erreur === "lien" && (
+            <p role="alert" className="mb-4 rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning">
+              Ce lien n&apos;est plus valable (déjà utilisé ou expiré). Connectez-vous, ou demandez une nouvelle invitation à un administrateur.
+            </p>
+          )}
           <LoginForm />
         </div>
       </div>
