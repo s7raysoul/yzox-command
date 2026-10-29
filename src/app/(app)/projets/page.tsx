@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { Analysis } from "@/analysis/prompt";
 import { requireUser } from "@/lib/auth";
 import { formatDate, formatDateTime } from "@/lib/format";
+import { officialReference } from "@/lib/references";
 import { CANTONS, CFC_LABELS, SOURCE_SHORT_LABELS } from "@/lib/referentiels";
 import { PageHeader } from "../page-header";
 
@@ -17,7 +18,7 @@ const SCORE_LABELS: Record<number, { label: string; className: string }> = {
 };
 
 const PROJECT_FIELDS =
-  "id, source, kind, canton, commune, title, nature, description, architect, contracting_authority, published_on, inquiry_end, offer_deadline, official_url, project_analyses(summary, trades, is_relevant_work, error)";
+  "id, source, source_ref, simap_number:raw->search->>projectNumber, kind, canton, commune, title, nature, description, architect, contracting_authority, published_on, inquiry_end, offer_deadline, official_url, project_analyses(summary, trades, is_relevant_work, error)";
 
 type Filters = { canton?: string; type?: string; entreprise?: string; tous?: string };
 type Match = { score: number; reason: string | null };
@@ -136,6 +137,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
             const heading = p.title ?? analysis?.summary ?? p.description ?? p.nature ?? "Projet sans titre";
             const detail = p.title ? analysis?.summary : analysis?.summary ? p.description : null;
             const contact = p.kind === "appel_offres" ? p.contracting_authority : p.architect;
+            const reference = officialReference(p);
             const match = matches.get(p.id);
             const score = match ? SCORE_LABELS[match.score] : null;
 
@@ -153,7 +155,13 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                   </Link>
                   {detail && <p className="line-clamp-2 text-sm text-muted">{detail}</p>}
                   <p className="text-sm text-muted">
-                    {[p.commune, p.canton, p.kind === "appel_offres" ? "Appel d'offres" : "Mise à l'enquête", SOURCE_SHORT_LABELS[p.source]]
+                    {[
+                      p.commune,
+                      p.canton,
+                      p.kind === "appel_offres" ? "Appel d'offres" : "Mise à l'enquête",
+                      SOURCE_SHORT_LABELS[p.source],
+                      reference && `${reference.label} ${reference.value}`,
+                    ]
                       .filter(Boolean)
                       .join(" · ")}
                   </p>

@@ -5,6 +5,7 @@ import type { FileReport } from "@/dossiers/files";
 import type { DossierExtraction } from "@/dossiers/schema";
 import { requireUser } from "@/lib/auth";
 import { formatDate, formatDateTime } from "@/lib/format";
+import { officialReference, vaudFaoNumber } from "@/lib/references";
 import { CFC_LABELS, SOURCE_SHORT_LABELS } from "@/lib/referentiels";
 import { DossierFiche } from "./dossier-fiche";
 import { DossierUpload } from "./dossier-upload";
@@ -67,8 +68,10 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
   const isTender = project.kind === "appel_offres";
   const today = new Date().toISOString().slice(0, 10);
 
+  const reference = officialReference(project);
   const facts: [string, string | null][] = isTender
     ? [
+        [reference?.label ?? "N° simap", reference?.value ?? null],
         ["Adjudicateur", project.contracting_authority],
         ["Adresse", [rawValue(detail, "project-info.procOfficeAddress.street"), rawValue(detail, "project-info.procOfficeAddress.city")].filter(Boolean).join(", ") || null],
         ["Téléphone", rawValue(detail, "project-info.procOfficeAddress.phone")],
@@ -85,6 +88,8 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
         ["Voies de recours", rawValue(detail, "terms.remediesNotice")],
       ]
     : [
+        [reference?.label ?? "N° de dossier", reference?.value ?? null],
+        ["N° FAO (dossier communal)", project.source === "vd_camac" ? vaudFaoNumber(project.raw) : null],
         ["Commune", project.commune],
         ["Adresse", project.address],
         ["Parcelle", project.parcel],

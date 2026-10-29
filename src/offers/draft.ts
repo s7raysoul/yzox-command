@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { Tables } from "@/lib/database.types";
 import { formatDate, formatDateTime } from "@/lib/format";
+import { officialReference, vaudFaoNumber } from "@/lib/references";
 
 // Modèle par défaut : Claude Haiku 5.5 (choix de l'utilisateur, rédaction économique). OFFER_MODEL permet d'en choisir un autre.
 const MODEL = process.env.OFFER_MODEL || "claude-haiku-5-5";
@@ -120,8 +121,11 @@ function companyProfile(c: Company) {
 }
 
 function projectDetails(p: Project, analysisSummary: string | null) {
+  const reference = officialReference(p);
   const lines: [string, unknown][] = [
     ["Type", p.kind === "appel_offres" ? "appel d'offres public" : "mise à l'enquête"],
+    ["Référence officielle du dossier (à citer dans l'objet et le texte)", reference && `${reference.label} ${reference.value}`],
+    ["N° FAO (dossier communal)", p.source === "vd_camac" ? vaudFaoNumber(p.raw) : null],
     ["Titre", p.title],
     ["Description", p.description],
     ["Nature", p.nature],
