@@ -78,6 +78,15 @@ Pour l'analyse des projets, le modèle par défaut est `claude-opus-5-5`. Pour e
 - Les relances apparaissent dans la section **Relances** de la page À valider : relire et modifier, écarter, ou « Valider et envoyer » depuis la boîte de l'entreprise. Rien ne part sans votre clic.
 - Une seule relance par motif et par envoi (table `follow_ups`). Régénérer le brouillon d'origine supprime ses relances.
 
+## Carnet des architectes
+
+- **Architectes** (`/architectes`) : un bureau par fiche (table `architects`), créée à chaque collecte à partir de l'auteur des plans des avis fribourgeois et neuchâtelois (`projects.architect_id`). Le nom est normalisé (sans accents ni forme juridique) : « GMS Architectes S.A. » et « gms architectes SA » partagent la fiche. Deux bureaux au nom identique dans des localités différentes aussi : corrigez à la main.
+- Le carnet est classé par projets pertinents des 90 derniers jours, avec l'historique des envois, des réponses et des affaires gagnées (vue `architect_overview`).
+- **Recherche de l'e-mail** : chaque matin (fonction `daily-architects`, 6h30 UTC), avec « Chercher les e-mails manquants » ou « Chercher l'e-mail » sur une fiche. L'IA (modèle `ARCHITECT_FINDER_MODEL`, par défaut `claude-sonnet-5-5`, avec la recherche web) ne retient que l'adresse publiée sur le site du bureau ou dans un annuaire professionnel ; la page source est relue pour vérifier que l'adresse y figure. Rien n'est deviné.
+- 30 bureaux par passage au plus, seulement ceux dont une prise de contact à valider n'a pas de destinataire, et une seule recherche par bureau tous les 90 jours (environ 0,05 à 0,10 USD par bureau, recherches web comprises). La recherche web doit être activée pour l'organisation dans la console Anthropic.
+- L'e-mail trouvé ou saisi à la main complète les prises de contact à valider sans destinataire ; un destinataire déjà saisi n'est jamais remplacé. Rien n'est envoyé sans votre clic.
+- Sur la fiche d'un projet, le nom de l'architecte mène à sa fiche (coordonnées modifiables et notes de l'équipe).
+
 ## Commandes utiles
 
 | Commande | Rôle |

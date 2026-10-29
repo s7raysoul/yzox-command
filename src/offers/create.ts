@@ -1,7 +1,15 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/lib/database.types";
-import { draftOffer } from "./draft";
+import { draftOffer, type OfferKind } from "./draft";
+
+/** Destinataire proposé : l'adjudicateur pour une offre, l'e-mail connu de l'architecte pour une prise de contact. */
+export function recipientFor(
+  kind: OfferKind,
+  project: { contact_email: string | null; architects: { email: string | null } | null },
+) {
+  return kind === "offre" ? project.contact_email : (project.architects?.email ?? null);
+}
 
 /** Rédige (ou remplace) le brouillon d'un projet pour une entreprise et l'enregistre. */
 export async function createDraft(
@@ -11,7 +19,7 @@ export async function createDraft(
   userId: string | null,
 ): Promise<{ error?: string }> {
   const [{ data: project }, { data: company }, { data: analysis }, { data: match }, { data: dossier }] = await Promise.all([
-    supabase.from("projects").select("*").eq("id", projectId).maybeSingle(),
+    supabase.from("projects").select("*, architects(email)").eq("id", projectId).maybeSingle(),
     supabase.from("companies").select("*").eq("id", companyId).maybeSingle(),
     supabase.from("project_analyses").select("summary").eq("project_id", projectId).maybeSingle(),
     supabase.from("project_matches").select("reason").eq("project_id", projectId).eq("company_id", companyId).maybeSingle(),
@@ -48,7 +56,7 @@ export async function createDraft(
         input_tokens: result.usage.input,
         output_tokens: result.usage.output,
         created_by: userId,
-        recipient_email: kind === "offre" ? project.contact_email : null,
+        recipient_email: recipientFor(kind, project),
         sent_at: null,
         send_error: null,
         // Un brouillon régénéré repart de zéro, suivi commercial compris.

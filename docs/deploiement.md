@@ -60,6 +60,7 @@ Crée un dépôt **privé** vide sur GitHub, par exemple `yzox-command`, et donn
 3. Relance un déploiement (**Deploys → Trigger deploy**).
 4. Dans Supabase, **Authentication → URL Configuration** : mets l'adresse Netlify comme *Site URL*.
 5. Vérifie que ton forfait Netlify inclut les **fonctions d'arrière-plan** (tâches longues) et les **fonctions planifiées** (collecte du matin).
+6. Dans la console Anthropic, vérifie que la **recherche web** est autorisée pour l'organisation : elle sert à trouver l'e-mail des architectes.
 
 ## 4. Premier démarrage
 
@@ -75,4 +76,5 @@ Crée un dépôt **privé** vide sur GitHub, par exemple `yzox-command`, et donn
 - **5h UTC** (6h en hiver, 7h en été) : une collecte par source, chacune suivie de l'analyse des nouveaux projets (fonction `daily`).
 - **45 minutes plus tard** : brouillons des projets très pertinents, prêts dans **À valider** (fonction `daily-drafts`).
 - **6h15 UTC** : relances des envois sans réponse et des permis délivrés (Vaud), à valider dans **À valider** (fonction `daily-followups`).
+- **6h30 UTC** : e-mails des architectes qui manquent aux prises de contact à valider, cherchés sur le web (fonction `daily-architects`).
 - Les boutons « Lancer la collecte », « Préparer les brouillons », « Préparer avec l'IA » et le dépôt de dossier lancent des **tâches de fond** (15 minutes au maximum), suivies dans la page.

@@ -10,6 +10,7 @@ const ICONS = {
   companies: "M4 21V7l8-4 8 4v14M9 21v-5h6v5M8 10h.01M12 10h.01M16 10h.01M8 13.5h.01M12 13.5h.01M16 13.5h.01",
   pipeline: "M4 4h4v16H4V4ZM10 4h4v11h-4V4ZM16 4h4v6h-4V4Z",
   chart: "M4 4v16h16M8 16v-4M12 16V8M16 16v-6",
+  architect: "M12 3v2M10 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M11 8.8 6 21M13 8.8 18 21M7.8 16.5h8.4",
 } as const;
 
 export type NavIcon = keyof typeof ICONS;

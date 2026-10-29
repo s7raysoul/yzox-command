@@ -23,7 +23,21 @@ export type Database = {
           }
         },"public": {
           Tables: {
-            "collector_runs": {
+            "architects": {
+                  Row: {
+                    "address": string | null,"created_at": string,"email": string | null,"email_checked_at": string | null,"email_confidence": string | null,"email_source_url": string | null,"id": string,"name": string,"name_key": string,"notes": string | null,"phone": string | null,"updated_at": string,"website": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "address"?: string | null,"created_at"?: string,"email"?: string | null,"email_checked_at"?: string | null,"email_confidence"?: string | null,"email_source_url"?: string | null,"id"?: string,"name": string,"name_key": string,"notes"?: string | null,"phone"?: string | null,"updated_at"?: string,"website"?: string | null
+                  }
+                  Update: {
+                    "address"?: string | null,"created_at"?: string,"email"?: string | null,"email_checked_at"?: string | null,"email_confidence"?: string | null,"email_source_url"?: string | null,"id"?: string,"name"?: string,"name_key"?: string,"notes"?: string | null,"phone"?: string | null,"updated_at"?: string,"website"?: string | null
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"collector_runs": {
                   Row: {
                     "error": string | null,"fetched_count": number | null,"finished_at": string | null,"id": string,"new_count": number | null,"source": string,"started_at": string,"status": string
                   }
@@ -177,17 +191,29 @@ isOneToOne: true
                   ]
                 },"projects": {
                   Row: {
-                    "address": string | null,"applicant": string | null,"architect": string | null,"architect_contact": string | null,"canton": string,"commune": string | null,"contact_email": string | null,"contracting_authority": string | null,"created_at": string,"decision": string | null,"decision_checked_at": string | null,"decision_on": string | null,"description": string | null,"id": string,"inquiry_end": string | null,"inquiry_start": string | null,"kind": string,"lv95_east": number | null,"lv95_north": number | null,"nature": string | null,"offer_deadline": string | null,"official_url": string | null,"owner": string | null,"parcel": string | null,"published_on": string | null,"raw": Json | null,"source": string,"source_ref": string,"title": string | null,"updated_at": string
+                    "address": string | null,"applicant": string | null,"architect": string | null,"architect_contact": string | null,"architect_id": string | null,"canton": string,"commune": string | null,"contact_email": string | null,"contracting_authority": string | null,"created_at": string,"decision": string | null,"decision_checked_at": string | null,"decision_on": string | null,"description": string | null,"id": string,"inquiry_end": string | null,"inquiry_start": string | null,"kind": string,"lv95_east": number | null,"lv95_north": number | null,"nature": string | null,"offer_deadline": string | null,"official_url": string | null,"owner": string | null,"parcel": string | null,"published_on": string | null,"raw": Json | null,"source": string,"source_ref": string,"title": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "address"?: string | null,"applicant"?: string | null,"architect"?: string | null,"architect_contact"?: string | null,"canton": string,"commune"?: string | null,"contact_email"?: string | null,"contracting_authority"?: string | null,"created_at"?: string,"decision"?: string | null,"decision_checked_at"?: string | null,"decision_on"?: string | null,"description"?: string | null,"id"?: string,"inquiry_end"?: string | null,"inquiry_start"?: string | null,"kind": string,"lv95_east"?: number | null,"lv95_north"?: number | null,"nature"?: string | null,"offer_deadline"?: string | null,"official_url"?: string | null,"owner"?: string | null,"parcel"?: string | null,"published_on"?: string | null,"raw"?: Json | null,"source": string,"source_ref": string,"title"?: string | null,"updated_at"?: string
+                    "address"?: string | null,"applicant"?: string | null,"architect"?: string | null,"architect_contact"?: string | null,"architect_id"?: string | null,"canton": string,"commune"?: string | null,"contact_email"?: string | null,"contracting_authority"?: string | null,"created_at"?: string,"decision"?: string | null,"decision_checked_at"?: string | null,"decision_on"?: string | null,"description"?: string | null,"id"?: string,"inquiry_end"?: string | null,"inquiry_start"?: string | null,"kind": string,"lv95_east"?: number | null,"lv95_north"?: number | null,"nature"?: string | null,"offer_deadline"?: string | null,"official_url"?: string | null,"owner"?: string | null,"parcel"?: string | null,"published_on"?: string | null,"raw"?: Json | null,"source": string,"source_ref": string,"title"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "address"?: string | null,"applicant"?: string | null,"architect"?: string | null,"architect_contact"?: string | null,"canton"?: string,"commune"?: string | null,"contact_email"?: string | null,"contracting_authority"?: string | null,"created_at"?: string,"decision"?: string | null,"decision_checked_at"?: string | null,"decision_on"?: string | null,"description"?: string | null,"id"?: string,"inquiry_end"?: string | null,"inquiry_start"?: string | null,"kind"?: string,"lv95_east"?: number | null,"lv95_north"?: number | null,"nature"?: string | null,"offer_deadline"?: string | null,"official_url"?: string | null,"owner"?: string | null,"parcel"?: string | null,"published_on"?: string | null,"raw"?: Json | null,"source"?: string,"source_ref"?: string,"title"?: string | null,"updated_at"?: string
+                    "address"?: string | null,"applicant"?: string | null,"architect"?: string | null,"architect_contact"?: string | null,"architect_id"?: string | null,"canton"?: string,"commune"?: string | null,"contact_email"?: string | null,"contracting_authority"?: string | null,"created_at"?: string,"decision"?: string | null,"decision_checked_at"?: string | null,"decision_on"?: string | null,"description"?: string | null,"id"?: string,"inquiry_end"?: string | null,"inquiry_start"?: string | null,"kind"?: string,"lv95_east"?: number | null,"lv95_north"?: number | null,"nature"?: string | null,"offer_deadline"?: string | null,"official_url"?: string | null,"owner"?: string | null,"parcel"?: string | null,"published_on"?: string | null,"raw"?: Json | null,"source"?: string,"source_ref"?: string,"title"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
-                    
+                    {
+      foreignKeyName: "projects_architect_id_fkey"
+      columns: ["architect_id"]
+isOneToOne: false
+      referencedRelation: "architect_overview"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "projects_architect_id_fkey"
+      columns: ["architect_id"]
+isOneToOne: false
+      referencedRelation: "architects"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"tender_dossiers": {
                   Row: {
@@ -218,7 +244,15 @@ isOneToOne: true
                 }
           }
           Views: {
-            "project_matches": {
+            "architect_overview": {
+                  Row: {
+                    "address": string | null,"created_at": string,"drafts_sent": number | null,"email": string | null,"email_checked_at": string | null,"email_confidence": string | null,"email_source_url": string | null,"id": string,"last_project_on": string | null,"name": string,"name_key": string,"notes": string | null,"phone": string | null,"projects_total": number | null,"relevant_90d": number | null,"replies": number | null,"updated_at": string,"website": string | null,"won": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
+                },"project_matches": {
                   Row: {
                     "canton": string,"company_id": string,"kind": string,"matched_cfc": (string)[] | null,"project_id": string,"published_on": string | null,"reason": string | null,"score": number | null
                   }

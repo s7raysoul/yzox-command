@@ -1,3 +1,4 @@
+import { linkProjectArchitects } from "@/architects/link";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { communeFromLv95 } from "./geo";
 import { COLLECTORS } from "./index";
@@ -87,6 +88,16 @@ export async function runCollectors(sources: SourceCode[], { dryRun = false, log
           .eq("id", runId);
       }
       summaries.push({ source, status: "error", fetched: 0, created: 0, error: message });
+    }
+  }
+
+  // Fiches architectes des projets enregistrés (FR, NE) : la collecte n'échoue jamais à cause de ce lien.
+  if (!dryRun) {
+    try {
+      const { linked, created } = await linkProjectArchitects(supabase);
+      if (linked > 0) log(`${linked} projets reliés à leur architecte (${created} nouvelles fiches)`);
+    } catch (e) {
+      log(`lien des architectes impossible : ${e instanceof Error ? e.message : String(e)}`);
     }
   }
   return summaries;

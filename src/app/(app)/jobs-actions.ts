@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
 import { startJob, type JobType } from "@/jobs/run";
+import { UUID_RE } from "@/lib/validation";
 
 export type JobStart = { jobId?: string; error?: string };
 export type JobStatus = { status: "queued" | "running" | "done" | "error"; message?: string; error?: string };
@@ -32,6 +33,15 @@ export async function startDraft(projectId: string, companyId: string) {
 
 export async function startFollowUps() {
   return start("followups", {});
+}
+
+export async function startArchitects() {
+  return start("architects", {});
+}
+
+export async function startArchitectSearch(architectId: string) {
+  if (!UUID_RE.test(architectId)) return { error: "Architecte introuvable." };
+  return start("architects", { architectId });
 }
 
 export async function startDossier(projectId: string, paths: string[]) {
@@ -81,6 +91,41 @@ function describe(type: string, result: Record<string, unknown> | null) {
     const s = created > 1 ? "s" : "";
     return [
       `${created} relance${s} préparée${s}${createdGranted > 0 ? ` (dont ${createdGranted} permis délivré${createdGranted > 1 ? "s" : ""})` : ""}.`,
+      remaining > 0 ? `${remaining} autres au prochain clic.` : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+  }
+  if (type === "architects" && typeof result.found === "boolean") {
+    // Recherche d'un seul bureau (bouton « Chercher l'e-mail »).
+    const { found, email, filled = 0, note, skipped } = result as {
+      found: boolean;
+      email?: string | null;
+      filled?: number;
+      note?: string;
+      skipped?: string;
+    };
+    if (skipped) return skipped;
+    if (!found) return `Aucun e-mail officiel trouvé.${note ? ` ${note}` : ""}`;
+    return `E-mail trouvé : ${email}.${filled > 0 ? ` ${filled} brouillon${filled > 1 ? "s" : ""} complété${filled > 1 ? "s" : ""}.` : ""}`;
+  }
+  if (type === "architects") {
+    const { searched = 0, found = 0, filled = 0, remaining = 0, linked = 0, errors = [], skipped } = result as {
+      searched?: number;
+      found?: number;
+      filled?: number;
+      remaining?: number;
+      linked?: number;
+      errors?: string[];
+      skipped?: string;
+    };
+    if (skipped) return skipped;
+    if (searched === 0) {
+      if (errors.length > 0) return `Aucune recherche aboutie : ${errors[0]}`;
+      return linked > 0 ? `${linked} projets reliés à leur architecte ; aucun e-mail à chercher.` : "Aucun e-mail à chercher.";
+    }
+    return [
+      `${found} e-mail${found > 1 ? "s" : ""} trouvé${found > 1 ? "s" : ""} sur ${searched} cabinet${searched > 1 ? "s" : ""} ; ${filled} brouillon${filled > 1 ? "s" : ""} complété${filled > 1 ? "s" : ""}.`,
       remaining > 0 ? `${remaining} autres au prochain clic.` : "",
     ]
       .filter(Boolean)

@@ -69,7 +69,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
   const today = new Date().toISOString().slice(0, 10);
 
   const reference = officialReference(project);
-  const facts: [string, string | null][] = isTender
+  const facts: [string, React.ReactNode][] = isTender
     ? [
         [reference?.label ?? "N° simap", reference?.value ?? null],
         ["Adjudicateur", project.contracting_authority],
@@ -96,7 +96,16 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
         ["Nature", project.nature],
         ["Requérant", project.applicant],
         ["Propriétaire", project.owner],
-        ["Architecte / auteur des plans", project.architect],
+        [
+          "Architecte / auteur des plans",
+          project.architect && project.architect_id ? (
+            <Link href={`/architectes/${project.architect_id}`} className="font-medium text-accent hover:underline">
+              {project.architect}
+            </Link>
+          ) : (
+            project.architect
+          ),
+        ],
         ["Adresse de l'architecte", project.architect_contact],
         ["Enquête publique", project.inquiry_start ? `du ${formatDate(project.inquiry_start)} au ${formatDate(project.inquiry_end) ?? "?"}` : null],
       ];

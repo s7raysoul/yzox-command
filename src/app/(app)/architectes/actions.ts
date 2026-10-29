@@ -1,0 +1,64 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { fillDraftRecipients } from "@/architects/recipients";
+import { isSafePublicUrl } from "@/architects/safe-url";
+import { requireUser } from "@/lib/auth";
+import { UUID_RE, isEmail } from "@/lib/validation";
+
+type FormState = { error?: string; message?: string } | null;
+
+/** Corrige à la main l'e-mail, le site et le téléphone d'un architecte, puis complète ses brouillons sans destinataire. */
+export async function updateArchitect(architectId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(architectId)) return { error: "Architecte introuvable." };
+
+  const email = String(formData.get("email") ?? "").trim().toLowerCase();
+  if (email && !isEmail(email)) return { error: "L'adresse e-mail n'est pas valide." };
+  const rawWebsite = String(formData.get("website") ?? "").trim();
+  // « www.bureau.ch » est accepté : on ajoute https://.
+  const website = rawWebsite && !/^https?:\/\//i.test(rawWebsite) ? `https://${rawWebsite}` : rawWebsite;
+  if (website && !isSafePublicUrl(website)) return { error: "Le site web doit être une adresse internet valide (https://…)." };
+  const phone = String(formData.get("phone") ?? "").trim();
+  if (phone.length > 40) return { error: "Le numéro de téléphone est trop long (40 caractères au maximum)." };
+
+  const { data: current } = await supabase.from("architects").select("email").eq("id", architectId).maybeSingle();
+  if (!current) return { error: "Architecte introuvable." };
+
+  const { error } = await supabase
+    .from("architects")
+    .update({
+      email: email || null,
+      website: website || null,
+      phone: phone || null,
+      // Un e-mail saisi à la main remplace la source trouvée par la recherche.
+      ...(email !== (current.email ?? "") ? { email_source_url: null, email_confidence: email ? "manuel" : null } : {}),
+    })
+    .eq("id", architectId);
+  if (error) return { error: "Enregistrement impossible." };
+
+  const filled = email ? await fillDraftRecipients(supabase, architectId) : 0;
+  revalidatePath(`/architectes/${architectId}`);
+  revalidatePath("/architectes");
+  if (filled > 0) revalidatePath("/a-valider");
+  return {
+    message: filled > 0 ? `Enregistré. ${filled} brouillon${filled > 1 ? "s" : ""} complété${filled > 1 ? "s" : ""}.` : "Enregistré.",
+  };
+}
+
+/** Notes internes de l'équipe sur un bureau (contacts, habitudes, chantiers communs). */
+export async function saveArchitectNotes(architectId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(architectId)) return { error: "Architecte introuvable." };
+  const notes = String(formData.get("notes") ?? "").trim();
+  if (notes.length > 5000) return { error: "Les notes sont trop longues (5000 caractères au maximum)." };
+
+  const { data, error } = await supabase
+    .from("architects")
+    .update({ notes: notes || null })
+    .eq("id", architectId)
+    .select("id");
+  if (error || !data?.length) return { error: "Enregistrement impossible." };
+  revalidatePath(`/architectes/${architectId}`);
+  return { message: "Notes enregistrées." };
+}

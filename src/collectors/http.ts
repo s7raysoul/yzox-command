@@ -42,6 +42,41 @@ export async function fetchJson<T>(url: string): Promise<T> {
   return JSON.parse(await fetchText(url)) as T;
 }
 
+/**
+ * Page dont l'adresse vient d'une source non fiable (réponse d'un modèle) : chaque redirection est suivie à la main
+ * et doit être acceptée par `allow`, et la lecture s'arrête à `maxBytes`. Pas de nouvelle tentative.
+ */
+export async function fetchCheckedText(url: string, allow: (url: URL) => Promise<boolean>, maxBytes = 2_000_000) {
+  let current = new URL(url);
+  for (let hop = 0; hop <= 3; hop++) {
+    if (!(await allow(current))) throw new Error(`Adresse refusée : ${current.host}`);
+    const res = await fetch(current, {
+      headers: { "User-Agent": USER_AGENT },
+      signal: AbortSignal.timeout(20_000),
+      cache: "no-store",
+      redirect: "manual",
+    });
+    const location = res.headers.get("location");
+    if (res.status >= 300 && res.status < 400 && location) {
+      current = new URL(location, current);
+      continue;
+    }
+    if (!res.ok) throw new Error(`HTTP ${res.status} sur ${current.host}`);
+    const reader = res.body?.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    while (reader && size < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      size += value.length;
+    }
+    await reader?.cancel().catch(() => {});
+    return new TextDecoder().decode(Buffer.concat(chunks));
+  }
+  throw new Error("Trop de redirections.");
+}
+
 export function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }

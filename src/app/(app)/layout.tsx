@@ -38,6 +38,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <NavLink href="/suivi" icon="pipeline">
         Suivi
       </NavLink>
+      <NavLink href="/architectes" icon="architect">
+        Architectes
+      </NavLink>
       <NavLink href="/entreprises" icon="companies">
         Entreprises
       </NavLink>

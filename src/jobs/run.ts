@@ -1,4 +1,5 @@
 import { analyzePending } from "@/analysis/analyze";
+import { runArchitectsJob } from "@/architects/job";
 import { ACTIVE_SOURCES } from "@/collectors";
 import { runCollectors } from "@/collectors/run";
 import type { SourceCode } from "@/collectors/types";
@@ -8,9 +9,9 @@ import type { Json } from "@/lib/database.types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { AUTO_DRAFTS, createDraft, prepareTopDrafts } from "@/offers/create";
 
-export type JobType = "collect" | "dossier" | "draft" | "drafts" | "daily" | "followups";
+export type JobType = "collect" | "dossier" | "draft" | "drafts" | "daily" | "followups" | "architects";
 
-type Payload = { projectId?: string; companyId?: string; paths?: string[]; sources?: SourceCode[] };
+type Payload = { projectId?: string; companyId?: string; paths?: string[]; sources?: SourceCode[]; architectId?: string };
 
 /**
  * Crée une tâche de fond et la déclenche.
@@ -97,6 +98,10 @@ export async function executeJob(jobId: string) {
       case "followups":
         // Relances à valider : envois sans réponse et permis délivrés (Vaud). Rien n'est envoyé.
         result = await runFollowUps(supabase);
+        break;
+      case "architects":
+        // Carnet des architectes : liens projet → bureau et recherche des e-mails manquants. Rien n'est envoyé.
+        result = await runArchitectsJob(supabase, payload);
         break;
     }
     await supabase

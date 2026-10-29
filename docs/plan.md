@@ -83,7 +83,7 @@ Prévu à l'origine :
 - **Brouillon modifiable**, avec un statut (brouillon, prêt, envoyé) et un export Word. L'e-mail s'ouvre dans la messagerie de l'utilisateur. Rien n'est envoyé automatiquement.
 - **Page « À valider »** : tous les brouillons à relire. Préparation en lot des projets très pertinents de la semaine (2 par entreprise, 6 par clic).
 - **Envoi** : boîte Infomaniak de chaque entreprise (SMTP, mot de passe chiffré AES-256-GCM, table `company_mail_settings` sans accès navigateur). « Valider et envoyer » envoie depuis l'adresse de l'entreprise, avec une copie cachée. Le statut passe à « envoyé ».
-- **Reste manuel** : le dépôt de l'offre sur simap (engagement juridique) et la recherche de l'adresse e-mail de l'architecte.
+- **Reste manuel** : le dépôt de l'offre sur simap (engagement juridique). L'e-mail de l'architecte est cherché automatiquement depuis le 29.10.2026 (carnet des architectes, Étape 6), sauf pour Vaud et Genève où les sources ouvertes ne donnent pas l'architecte.
 - **Aucune invention** : l'IA ne crée pas de références ni de chiffres. Ce qui manque est marqué « [à compléter] ». Les prix restent à l'entreprise.
 
 Prévu à l'origine :
@@ -96,6 +96,7 @@ Prévu à l'origine :
 - ✅ Relances proposées automatiquement (29.10.2026) : chaque matin, relance des prises de contact restées sans réponse après `FOLLOWUP_DAYS` jours (10 par défaut), et relance « permis délivré » dès que la couche CAMAC indique la décision communale d'un projet vaudois déjà contacté. Relecture, « Écarter » ou « Valider et envoyer » dans la section « Relances » de la page « À valider » ; rien ne part sans clic.
 - ✅ Statistiques (29.10.2026) : page « Statistiques » sur 30 jours, 90 jours ou 12 mois. Taux de réponse et de réussite et CHF gagnés par entreprise, par canton et par source, communes et architectes qui répondent le plus. Calcul en base (fonctions SQL), sans limite de lignes.
 - ✅ Tableau de bord : actions à faire aujourd'hui ou en retard, devis en cours.
+- ✅ Carnet des architectes (29.10.2026) : page « Architectes », une fiche par bureau reliée aux projets FR et NE à chaque collecte, classée par projets pertinents des 90 derniers jours, avec l'historique des envois et des notes. L'e-mail professionnel est cherché par l'IA avec la recherche web (`claude-sonnet-5-5`, 30 bureaux par matin, une fois par 90 jours) sur le site du bureau ou un annuaire professionnel, vérifié sur la page source, puis reporté sur les prises de contact sans destinataire.
 
 ## Ce qu'il faut de ta part
 
