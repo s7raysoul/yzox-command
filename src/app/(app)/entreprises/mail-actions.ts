@@ -4,11 +4,10 @@ import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
 import { encryptSecret } from "@/lib/crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { isEmail } from "@/lib/validation";
 import { DEFAULT_SMTP, verifyCompanyMail } from "@/mail/send";
 
 export type MailSettingsState = { error?: string; message?: string } | null;
-
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function saveMailSettings(companyId: string, _prev: MailSettingsState, formData: FormData): Promise<MailSettingsState> {
   await requireUser();
@@ -20,7 +19,7 @@ export async function saveMailSettings(companyId: string, _prev: MailSettingsSta
   const password = String(formData.get("smtp_password") ?? "");
   const fromName = String(formData.get("from_name") ?? "").trim() || null;
 
-  if (!EMAIL.test(smtpUser)) return { error: "Indiquez l'adresse e-mail complète d'envoi." };
+  if (!isEmail(smtpUser)) return { error: "Indiquez l'adresse e-mail complète d'envoi." };
   if (!Number.isInteger(port) || port <= 0) return { error: "Port invalide." };
 
   const { data: existing } = await admin.from("company_mail_settings").select("company_id").eq("company_id", companyId).maybeSingle();

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
 import type { Json } from "@/lib/database.types";
+import { isEmail } from "@/lib/validation";
 import type { OfferContent } from "@/offers/draft";
 import { sendSavedDraft } from "@/offers/send";
 
@@ -10,8 +11,6 @@ export type DraftActionState = { error?: string; message?: string } | null;
 
 const EDITABLE_TEXT = ["email_subject", "email_body", "cover_letter", "approach", "references_intro", "follow_up"] as const;
 const STATUSES = ["brouillon", "pret", "envoye"];
-
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Enregistre le brouillon ; avec intent=send, l'envoie ensuite depuis l'adresse de l'entreprise. */
 export async function saveDraft(draftId: string, _prev: DraftActionState, formData: FormData): Promise<DraftActionState> {
@@ -24,7 +23,7 @@ export async function saveDraft(draftId: string, _prev: DraftActionState, formDa
   if (!draft) return { error: "Brouillon introuvable." };
   const sending = formData.get("intent") === "send";
   const recipient = String(formData.get("recipient_email") ?? "").trim() || null;
-  if (recipient && !EMAIL.test(recipient)) return { error: "L'adresse du destinataire n'est pas valide." };
+  if (recipient && !isEmail(recipient)) return { error: "L'adresse du destinataire n'est pas valide." };
 
   const content = { ...(draft.content as unknown as OfferContent) };
   for (const field of EDITABLE_TEXT) {

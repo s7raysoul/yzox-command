@@ -74,4 +74,5 @@ Crée un dépôt **privé** vide sur GitHub, par exemple `yzox-command`, et donn
 
 - **5h UTC** (6h en hiver, 7h en été) : une collecte par source, chacune suivie de l'analyse des nouveaux projets (fonction `daily`).
 - **45 minutes plus tard** : brouillons des projets très pertinents, prêts dans **À valider** (fonction `daily-drafts`).
+- **6h15 UTC** : relances des envois sans réponse et des permis délivrés (Vaud), à valider dans **À valider** (fonction `daily-followups`).
 - Les boutons « Lancer la collecte », « Préparer les brouillons », « Préparer avec l'IA » et le dépôt de dossier lancent des **tâches de fond** (15 minutes au maximum), suivies dans la page.

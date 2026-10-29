@@ -18,10 +18,11 @@ function Logo() {
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { supabase, user } = await requireUser();
-  const { count: toValidate } = await supabase
-    .from("offer_drafts")
-    .select("id", { count: "exact", head: true })
-    .in("status", ["brouillon", "pret"]);
+  const [{ count: drafts }, { count: followUps }] = await Promise.all([
+    supabase.from("offer_drafts").select("id", { count: "exact", head: true }).in("status", ["brouillon", "pret"]),
+    supabase.from("follow_ups").select("id", { count: "exact", head: true }).eq("status", "a_valider"),
+  ]);
+  const toValidate = (drafts ?? 0) + (followUps ?? 0);
 
   const nav = (
     <>
@@ -31,7 +32,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <NavLink href="/projets" icon="projects">
         Projets
       </NavLink>
-      <NavLink href="/a-valider" icon="inbox" badge={toValidate ?? 0}>
+      <NavLink href="/a-valider" icon="inbox" badge={toValidate}>
         À valider
       </NavLink>
       <NavLink href="/suivi" icon="pipeline">

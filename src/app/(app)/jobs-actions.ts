@@ -30,6 +30,10 @@ export async function startDraft(projectId: string, companyId: string) {
   return start("draft", { projectId, companyId });
 }
 
+export async function startFollowUps() {
+  return start("followups", {});
+}
+
 export async function startDossier(projectId: string, paths: string[]) {
   // Les chemins doivent appartenir au dossier de ce projet dans le stockage.
   if (paths.length === 0 || paths.some((p) => !p.startsWith(`${projectId}/`))) return { error: "Fichiers invalides." };
@@ -63,6 +67,24 @@ function describe(type: string, result: Record<string, unknown> | null) {
     const { created = 0, remaining = 0 } = result as { created?: number; remaining?: number };
     if (created === 0) return "Aucun nouveau projet très pertinent à préparer.";
     return `${created} brouillon${created > 1 ? "s" : ""} préparé${created > 1 ? "s" : ""}.${remaining > 0 ? ` ${remaining} autres au prochain clic.` : ""}`;
+  }
+  if (type === "followups") {
+    const { created = 0, createdGranted = 0, remaining = 0, errors = [], skipped } = result as {
+      created?: number;
+      createdGranted?: number;
+      remaining?: number;
+      errors?: string[];
+      skipped?: string;
+    };
+    if (skipped) return skipped;
+    if (created === 0) return errors.length > 0 ? `Aucune relance préparée : ${errors[0]}` : "Aucune relance à préparer.";
+    const s = created > 1 ? "s" : "";
+    return [
+      `${created} relance${s} préparée${s}${createdGranted > 0 ? ` (dont ${createdGranted} permis délivré${createdGranted > 1 ? "s" : ""})` : ""}.`,
+      remaining > 0 ? `${remaining} autres au prochain clic.` : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
   }
   return "Terminé.";
 }

@@ -3,11 +3,12 @@ import { ACTIVE_SOURCES } from "@/collectors";
 import { runCollectors } from "@/collectors/run";
 import type { SourceCode } from "@/collectors/types";
 import { processDossier } from "@/dossiers/process";
+import { runFollowUps } from "@/followups/run";
 import type { Json } from "@/lib/database.types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { AUTO_DRAFTS, createDraft, prepareTopDrafts } from "@/offers/create";
 
-export type JobType = "collect" | "dossier" | "draft" | "drafts" | "daily";
+export type JobType = "collect" | "dossier" | "draft" | "drafts" | "daily" | "followups";
 
 type Payload = { projectId?: string; companyId?: string; paths?: string[]; sources?: SourceCode[] };
 
@@ -92,6 +93,10 @@ export async function executeJob(jobId: string) {
       case "daily":
         // Chaque matin : une tâche de collecte par source, pour rester sous les 15 minutes d'une tâche de fond.
         result = { started: await Promise.all(ACTIVE_SOURCES.map((s) => startJob("collect", { sources: [s] }, null))) };
+        break;
+      case "followups":
+        // Relances à valider : envois sans réponse et permis délivrés (Vaud). Rien n'est envoyé.
+        result = await runFollowUps(supabase);
         break;
     }
     await supabase

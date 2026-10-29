@@ -29,6 +29,14 @@ export async function createDraft(
       matchReason: match?.reason ?? null,
       dossierFiche: dossier?.status === "done" ? dossier.extraction : null,
     });
+    // Un brouillon régénéré n'a plus été envoyé : ses relances sont caduques.
+    const { data: existing } = await supabase
+      .from("offer_drafts")
+      .select("id")
+      .eq("project_id", projectId)
+      .eq("company_id", companyId)
+      .maybeSingle();
+    if (existing) await supabase.from("follow_ups").delete().eq("draft_id", existing.id);
     const { error } = await supabase.from("offer_drafts").upsert(
       {
         project_id: projectId,

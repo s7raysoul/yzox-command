@@ -2,8 +2,8 @@ import { queryArcgis } from "./arcgis";
 import { swissDateToIso } from "./http";
 import type { Collector } from "./types";
 
-// Couche quotidienne des demandes de permis à l'enquête (données CAMAC, diffusées par l'État de Vaud).
-const LAYER = "https://www.ogc.vd.ch/public/rest/services/OGC/wmsVD/MapServer/537";
+// Couche quotidienne des demandes de permis (données CAMAC, diffusées par l'État de Vaud), relue aussi pour les décisions.
+export const VD_CAMAC_LAYER = "https://www.ogc.vd.ch/public/rest/services/OGC/wmsVD/MapServer/537";
 // Le lien d'avis de la couche (actis.vd.ch) est hors ligne : on renvoie vers la consultation CAMAC.
 const CONSULTATION_URL = "https://prestations.vd.ch/pub/actiscamac/101091";
 
@@ -21,7 +21,7 @@ export const vdCamac: Collector = {
 
   // Toutes les enquêtes en cours sont relues à chaque passage (quelques centaines) : pas besoin de « since ».
   async collect({ log }) {
-    const features = await queryArcgis<Attributes>(LAYER, {
+    const features = await queryArcgis<Attributes>(VD_CAMAC_LAYER, {
       where: "ETAT = 'Enquête publique en cours'",
       outFields: "NO_CAMAC,NO_FAO,DATE_ENQUETE,NATURE,DESCRIPTION,ETAT",
     });

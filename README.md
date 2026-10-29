@@ -70,6 +70,14 @@ Pour l'analyse des projets, le modèle par défaut est `claude-opus-5-5`. Pour e
 - Les chiffres sont calculés en base (fonctions `outcome_stats` et `outcome_top`, réservées aux utilisateurs connectés).
 - Régénérer un brouillon avec l'IA remet son suivi à zéro.
 
+## Relances
+
+- Chaque matin (fonction `daily-followups`, 6h15 UTC) ou avec le bouton « Préparer les relances » de la page **À valider**, l'IA rédige des relances courtes (modèle `FOLLOWUP_MODEL`, par défaut `claude-haiku-5-5`) :
+  - **sans réponse** : prise de contact envoyée depuis plus de `FOLLOWUP_DAYS` jours (10 par défaut) et toujours « en attente » ;
+  - **permis délivré** (Vaud) : la décision communale des projets qui ont reçu un envoi est relue chaque jour dans la couche CAMAC (colonnes `decision`, `decision_on` des projets). Dès que le permis est accordé, une relance propose un devis ou une visite.
+- Les relances apparaissent dans la section **Relances** de la page À valider : relire et modifier, écarter, ou « Valider et envoyer » depuis la boîte de l'entreprise. Rien ne part sans votre clic.
+- Une seule relance par motif et par envoi (table `follow_ups`). Régénérer le brouillon d'origine supprime ses relances.
+
 ## Commandes utiles
 
 | Commande | Rôle |
