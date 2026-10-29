@@ -1,17 +1,13 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { storageName } from "@/lib/storage-name";
 import { createClient } from "@/lib/supabase/client";
 import { startDossier } from "../../jobs-actions";
 import { useJob } from "../../use-job";
 
 const ACCEPT = ".pdf,.zip,.docx,.xlsx,.txt,.csv";
 const MAX_BYTES = 50 * 1024 * 1024;
-
-/** Nom de fichier sûr pour le stockage (sans accents ni caractères spéciaux). */
-function storageName(name: string) {
-  return name.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\w.-]+/g, "_");
-}
 
 export function DossierUpload({ projectId, replace = false }: { projectId: string; replace?: boolean }) {
   const input = useRef<HTMLInputElement>(null);

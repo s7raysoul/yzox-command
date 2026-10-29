@@ -65,6 +65,32 @@ export type Database = {
                   Relationships: [
                     
                   ]
+                },"company_documents": {
+                  Row: {
+                    "company_id": string,"created_at": string,"doc_type": string,"expires_on": string | null,"file_name": string,"id": string,"issued_on": string | null,"label": string | null,"notes": string | null,"storage_path": string,"uploaded_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_id": string,"created_at"?: string,"doc_type": string,"expires_on"?: string | null,"file_name": string,"id"?: string,"issued_on"?: string | null,"label"?: string | null,"notes"?: string | null,"storage_path": string,"uploaded_by"?: string | null
+                  }
+                  Update: {
+                    "company_id"?: string,"created_at"?: string,"doc_type"?: string,"expires_on"?: string | null,"file_name"?: string,"id"?: string,"issued_on"?: string | null,"label"?: string | null,"notes"?: string | null,"storage_path"?: string,"uploaded_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "company_documents_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "company_documents_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "project_matches"
+      referencedColumns: ["company_id"]
+    }
+                  ]
                 },"company_mail_settings": {
                   Row: {
                     "company_id": string,"from_name": string | null,"password_encrypted": string,"smtp_host": string,"smtp_port": number,"smtp_user": string,"updated_at": string,"verified_at": string | null

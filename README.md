@@ -87,6 +87,14 @@ Pour l'analyse des projets, le modèle par défaut est `claude-opus-5-5`. Pour e
 - L'e-mail trouvé ou saisi à la main complète les prises de contact à valider sans destinataire ; un destinataire déjà saisi n'est jamais remplacé. Rien n'est envoyé sans votre clic.
 - Sur la fiche d'un projet, le nom de l'architecte mène à sa fiche (coordonnées modifiables et notes de l'équipe).
 
+## Dossier administratif
+
+- Dans la fiche de chaque entreprise, la section **Dossier administratif** range les attestations demandées dans les appels d'offres : AVS, SUVA, impôts, LPP, CCT, assurance RC, registre du commerce, office des poursuites, autres. PDF ou photo (JPG, PNG, WebP, HEIC), 10 Mo au maximum, avec dates de délivrance et d'échéance.
+- Les fichiers vont directement du navigateur dans le dépôt privé `documents` de Supabase (table `company_documents` pour les fiches). Le téléchargement passe par un lien signé valable 60 secondes, créé au clic. Uniquement des attestations de l'entreprise : pas de fiches de salaire ni de données personnelles.
+- Badges : valide, « expire dans X jours » (30 jours ou moins), expiré, sans date. Le **tableau de bord** liste les documents expirés ou à renouveler dans les 30 jours ; un document remplacé par un plus récent du même type n'est plus signalé.
+- **Offres** : les attestations valables sont transmises à l'IA, qui coche « Dans la fiche » les pièces correspondantes. Sur la page de l'offre, chaque pièce demandée indique le document valable ou expiré qui la couvre (correspondance par mots-clés, à titre indicatif).
+- Supprimer une entreprise supprime aussi ses fichiers.
+
 ## Commandes utiles
 
 | Commande | Rôle |

@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { latestDocumentsByType, type LatestDocument } from "@/documents/expiring";
+import { isUsable } from "@/documents/status";
+import { docTypeShort, matchDocTypes } from "@/documents/types";
 import { requireUser } from "@/lib/auth";
-import { formatDateTime } from "@/lib/format";
+import { formatDate, formatDateTime } from "@/lib/format";
 import { mailSettingsSummary } from "@/mail/send";
 import { bidderInfo } from "@/offers/bidder";
 import type { OfferContent, OfferKind } from "@/offers/draft";
@@ -15,6 +18,25 @@ const CHECKLIST_STATUS = {
   a_preparer: { label: "À préparer", className: "bg-accent-soft text-accent" },
   a_verifier: { label: "À vérifier", className: "bg-surface-2 text-muted" },
 } as const;
+
+/** Pièces demandées couvertes par le dossier administratif de l'entreprise (correspondance par mots-clés : indication). */
+function documentCoverage(item: string, documents: Map<string, LatestDocument>) {
+  const types = matchDocTypes(item);
+  const valid = types.flatMap((t) => {
+    const doc = documents.get(t);
+    return doc && isUsable(doc.status) ? [doc] : [];
+  });
+  const expired = types.flatMap((t) => {
+    const doc = documents.get(t);
+    return doc && !isUsable(doc.status) ? [doc] : [];
+  });
+  return { valid, expired, covered: types.length > 0 && valid.length === types.length };
+}
+
+function documentName(d: LatestDocument) {
+  const name = docTypeShort(d.doc_type);
+  return d.expires_on ? `${name} (jusqu'au ${formatDate(d.expires_on)})` : name;
+}
 
 function mailto(to: string | null, subject: string, body: string) {
   return `mailto:${to ?? ""}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
@@ -38,6 +60,10 @@ export default async function OfferPage({ params }: { params: Promise<{ id: stri
   const mailSettings = await mailSettingsSummary(company.id);
   const email = content ? outgoingEmail(kind, content, project, company) : null;
   const recipient = draft?.recipient_email ?? (kind === "offre" ? project.contact_email : null);
+  const checklist = content?.documents_checklist ?? [];
+  const companyDocuments = checklist.length > 0 ? await latestDocumentsByType(supabase, company.id) : new Map<string, LatestDocument>();
+  const coverage = checklist.map((d) => documentCoverage(d.item, companyDocuments));
+  const coveredCount = coverage.filter((c) => c.covered).length;
 
   return (
     <div className="space-y-6">
@@ -131,20 +157,43 @@ export default async function OfferPage({ params }: { params: Promise<{ id: stri
               </div>
             )}
 
-            {content.documents_checklist.length > 0 && (
+            {checklist.length > 0 && (
               <div className="rounded-2xl border border-line bg-surface p-5">
                 <h2 className="mb-2 font-semibold">Pièces à joindre</h2>
                 <ul className="space-y-2 text-sm">
-                  {content.documents_checklist.map((d, i) => (
-                    <li key={i}>
+                  {checklist.map((d, i) => (
+                    <li key={i} className="break-words">
                       <span className={`mr-2 rounded-full px-2 py-0.5 text-xs font-medium ${CHECKLIST_STATUS[d.status].className}`}>
                         {CHECKLIST_STATUS[d.status].label}
                       </span>
                       {d.item}
                       {d.note && <span className="block text-xs text-muted">{d.note}</span>}
+                      {coverage[i].valid.length > 0 && (
+                        <span className="mt-1 block">
+                          <span className="inline-block max-w-full rounded-full bg-success-soft px-2 py-0.5 text-xs font-medium text-success">
+                            {coverage[i].valid.length > 1 ? "Documents valides" : "Document valide"} :{" "}
+                            {coverage[i].valid.map(documentName).join(", ")}
+                          </span>
+                        </span>
+                      )}
+                      {coverage[i].expired.length > 0 && (
+                        <span className="mt-1 block">
+                          <span className="inline-block max-w-full rounded-full bg-danger-soft px-2 py-0.5 text-xs font-medium text-danger">
+                            {coverage[i].expired.length > 1 ? "Documents expirés" : "Document expiré"} :{" "}
+                            {coverage[i].expired.map((e) => docTypeShort(e.doc_type)).join(", ")}
+                          </span>
+                        </span>
+                      )}
                     </li>
                   ))}
                 </ul>
+                <p className="mt-3 border-t border-line pt-3 text-xs text-muted">
+                  {coveredCount} pièce{coveredCount > 1 ? "s" : ""} sur {checklist.length} couverte{coveredCount > 1 ? "s" : ""} par le
+                  dossier administratif (indication).{" "}
+                  <Link href={`/entreprises/${company.id}#documents`} className="font-medium text-accent hover:underline">
+                    Gérer les documents
+                  </Link>
+                </p>
               </div>
             )}
 

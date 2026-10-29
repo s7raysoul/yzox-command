@@ -107,6 +107,9 @@ export async function updateCompany(
 
 export async function deleteCompany(id: string) {
   const { supabase } = await requireUser();
+  // La suppression en cascade efface les fiches du dossier administratif, pas les fichiers : on les retire d'abord.
+  const { data: documents } = await supabase.from("company_documents").select("storage_path").eq("company_id", id).limit(1000);
+  if (documents?.length) await supabase.storage.from("documents").remove(documents.map((d) => d.storage_path));
   await supabase.from("companies").delete().eq("id", id);
   revalidatePath("/", "layout");
   redirect("/entreprises");

@@ -6,6 +6,7 @@ import { CompanyForm } from "../company-form";
 import { DeleteCompanyButton } from "../delete-button";
 import { saveMailSettings } from "../mail-actions";
 import { MailSettingsForm } from "../mail-settings-form";
+import { DocumentsSection } from "./documents-section";
 
 export default async function EditCompanyPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -22,6 +23,7 @@ export default async function EditCompanyPage({ params }: { params: Promise<{ id
         <DeleteCompanyButton action={deleteCompany.bind(null, company.id)} name={company.name} />
       </div>
       <CompanyForm company={company} action={updateCompany.bind(null, company.id)} submitLabel="Enregistrer" />
+      <DocumentsSection companyId={company.id} />
       <section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
         <h2 className="font-semibold">Envoi des e-mails (Infomaniak)</h2>
         <MailSettingsForm

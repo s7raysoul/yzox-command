@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
+import { isIsoDay } from "@/lib/validation";
 import { OUTCOME_CODES, nextMilestones, parseChf, type OutcomeState } from "@/offers/outcomes";
 
 /** Enregistre la suite donnée à un envoi : résultat, montant, note et prochaine action. */
@@ -44,11 +45,4 @@ export async function updateOutcome(draftId: string, _prev: OutcomeState, formDa
   revalidatePath("/statistiques");
   revalidatePath("/");
   return { message: "Enregistré." };
-}
-
-/** Date AAAA-MM-JJ qui existe vraiment (pas de 31 février). */
-function isIsoDay(value: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
 }

@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { expiringDocuments } from "@/documents/expiring";
+import { STATUS_BADGE, statusLabel } from "@/documents/status";
+import { docTypeShort } from "@/documents/types";
 import { requireUser } from "@/lib/auth";
 import { formatDate, formatDateTime, todayZurich } from "@/lib/format";
 import { CFC_LABELS, SOURCES } from "@/lib/referentiels";
@@ -7,9 +10,11 @@ import { CollectButton } from "./collect-button";
 
 type Supabase = Awaited<ReturnType<typeof requireUser>>["supabase"];
 
+const DOCUMENTS_SHOWN = 8;
+
 async function loadDashboard(supabase: Supabase) {
   const weekAgo = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString().slice(0, 10);
-  const [companies, projectsTotal, projectsWeek, runs, sourceCounts, followUp] = await Promise.all([
+  const [companies, projectsTotal, projectsWeek, runs, sourceCounts, followUp, documents] = await Promise.all([
     supabase.from("companies").select("id, name, cfc_codes, is_active").order("name"),
     supabase.from("projects").select("id", { count: "exact", head: true }),
     supabase.from("projects").select("id", { count: "exact", head: true }).gte("published_on", weekAgo),
@@ -25,6 +30,8 @@ async function loadDashboard(supabase: Supabase) {
       }),
     ),
     loadFollowUp(supabase),
+    // Attestations expirées ou qui expirent dans les 30 jours (une erreur de lecture ne bloque pas le tableau de bord).
+    expiringDocuments(supabase, 30).catch(() => []),
   ]);
 
   // Projets pertinents des 7 derniers jours, par entreprise (comptés en base : pas de limite de lignes).
@@ -48,7 +55,7 @@ async function loadDashboard(supabase: Supabase) {
   for (const run of runs.data ?? []) {
     if (!lastRuns.has(run.source)) lastRuns.set(run.source, run);
   }
-  return { companies, projectsTotal, projectsWeek, lastRuns, matchCounts, totals, followUp };
+  return { companies, projectsTotal, projectsWeek, lastRuns, matchCounts, totals, followUp, documents };
 }
 
 /** Suivi commercial : actions prévues aujourd'hui ou en retard, devis en attente de réponse. */
@@ -81,12 +88,13 @@ async function loadFollowUp(supabase: Supabase) {
 
 export default async function DashboardPage() {
   const { supabase } = await requireUser();
-  const { companies, projectsTotal, projectsWeek, lastRuns, matchCounts, totals, followUp } = await loadDashboard(supabase);
+  const { companies, projectsTotal, projectsWeek, lastRuns, matchCounts, totals, followUp, documents } = await loadDashboard(supabase);
 
   const activeCompanies = (companies.data ?? []).filter((c) => c.is_active);
 
   const weekTotal = projectsWeek.count ?? 0;
   const moreDue = followUp.dueCount - followUp.due.length;
+  const shownDocuments = documents.slice(0, DOCUMENTS_SHOWN);
 
   return (
     <div className="space-y-8">
@@ -104,6 +112,35 @@ export default async function DashboardPage() {
         <Stat label="Projets en base" hint="Toutes sources" value={projectsTotal.count ?? 0} href="/projets" />
         <Stat label="Entreprises actives" hint="Profils de ciblage" value={activeCompanies.length} href="/entreprises" />
       </section>
+
+      {documents.length > 0 && (
+        <Panel title="Documents à renouveler">
+          <ul className="divide-y divide-line">
+            {shownDocuments.map((d) => (
+              <li key={d.id}>
+                <Link
+                  href={`/entreprises/${d.company_id}#documents`}
+                  className="-mx-2 flex items-center justify-between gap-4 rounded-lg px-2 py-3 transition-colors hover:bg-surface-2"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate font-medium">{d.label ?? docTypeShort(d.doc_type)}</p>
+                    <p className="mt-0.5 truncate text-sm text-muted">{d.company_name}</p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_BADGE[d.status.kind]}`}>{statusLabel(d.status)}</span>
+                    <p className="mt-1 text-[11px] text-muted">{formatDate(d.expires_on)}</p>
+                  </div>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          {documents.length > shownDocuments.length && (
+            <p className="pt-2 text-sm text-muted">
+              Et {documents.length - shownDocuments.length} autre{documents.length - shownDocuments.length > 1 ? "s" : ""} dans les fiches des entreprises.
+            </p>
+          )}
+        </Panel>
+      )}
 
       <section className="grid gap-6 lg:grid-cols-5">
         <Panel title="Projets pertinents par entreprise" action={{ href: "/entreprises", label: "Gérer" }} className="lg:col-span-3">

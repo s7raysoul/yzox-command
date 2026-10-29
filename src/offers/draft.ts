@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { docTypeLabel } from "@/documents/types";
 import type { Tables } from "@/lib/database.types";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { officialReference, vaudFaoNumber } from "@/lib/references";
@@ -80,6 +81,7 @@ Pour une OFFRE (appel d'offres) :
 - approach : texte « Organisation et méthodologie », sans répéter ce titre, adapté aux critères qualitatifs (organisation du chantier, personnel, délais, contraintes du site). Vide si le marché ne l'évalue pas et qu'aucune information ne le justifie.
 - references_intro : paragraphe qui présente les références du profil les plus proches du marché.
 - documents_checklist : chaque pièce demandée par le dossier ; status « dans_le_profil » si le profil contient l'information, « a_preparer » si un document doit être produit ou joint, « a_verifier » en cas de doute.
+- Une pièce couverte par un document de la liste « Documents administratifs valides » du profil : status « dans_le_profil », note « Document disponible (valable jusqu'au JJ.MM.AAAA) », ou « Document disponible » s'il n'a pas d'échéance. Sans document correspondant dans cette liste, la règle précédente s'applique.
 - questions : questions de clarification utiles à poser à l'adjudicateur avant le délai (liste vide si rien d'utile).
 - email_subject : objet de l'envoi de l'offre ; email_body : vide.
 - follow_up : vide.
@@ -93,7 +95,15 @@ Pour une PRISE DE CONTACT (mise à l'enquête) :
 type Company = Tables<"companies">;
 type Project = Tables<"projects">;
 
-function companyProfile(c: Company) {
+/** Document valable du dossier administratif de l'entreprise (fichier disponible). */
+export type ProfileDocument = { doc_type: string; label: string | null; expires_on: string | null };
+
+function describeDocument(d: ProfileDocument) {
+  const name = d.doc_type === "autre" ? (d.label ?? "Autre document") : docTypeLabel(d.doc_type);
+  return d.expires_on ? `${name} (valable jusqu'au ${formatDate(d.expires_on)})` : `${name} (sans échéance)`;
+}
+
+export function companyProfile(c: Company, documents?: ProfileDocument[]) {
   const lines: [string, unknown][] = [
     ["Nom", c.name],
     ["Raison sociale", c.legal_name],
@@ -115,6 +125,9 @@ function companyProfile(c: Company) {
     ["Signataire", [c.signatory_name, c.signatory_role].filter(Boolean).join(", ")],
     ["Modèle de lettre de l'entreprise (à suivre pour le ton)", c.letter_template],
   ];
+  if (documents) {
+    lines.push(["Documents administratifs valides (fichiers disponibles)", documents.map(describeDocument).join(" ; ") || "aucun"]);
+  }
   return lines
     .map(([label, value]) => `${label} : ${value === null || value === undefined || value === "" ? "non renseigné" : value}`)
     .join("\n");
@@ -152,8 +165,10 @@ export async function draftOffer(args: {
   analysisSummary: string | null;
   matchReason: string | null;
   dossierFiche: unknown | null;
+  /** Documents valables du dossier administratif (offres seulement) ; absent = non communiqué. */
+  documents?: ProfileDocument[];
 }) {
-  const { kind, project, company, analysisSummary, matchReason, dossierFiche } = args;
+  const { kind, project, company, analysisSummary, matchReason, dossierFiche, documents } = args;
   const client = new Anthropic({ maxRetries: 3 });
 
   const parts = [
@@ -164,7 +179,7 @@ export async function draftOffer(args: {
     matchReason ? `Pourquoi ce projet concerne l'entreprise : ${matchReason}` : "",
     "",
     "## Entreprise qui répond",
-    companyProfile(company),
+    companyProfile(company, documents),
   ];
   if (dossierFiche) {
     parts.push("", "## Fiche du dossier d'appel d'offres (extraite des documents officiels)", JSON.stringify(dossierFiche));

@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { validDocuments } from "@/documents/expiring";
 import type { Database, Json } from "@/lib/database.types";
 import { draftOffer, type OfferKind } from "./draft";
 
@@ -18,12 +19,13 @@ export async function createDraft(
   companyId: string,
   userId: string | null,
 ): Promise<{ error?: string }> {
-  const [{ data: project }, { data: company }, { data: analysis }, { data: match }, { data: dossier }] = await Promise.all([
+  const [{ data: project }, { data: company }, { data: analysis }, { data: match }, { data: dossier }, documents] = await Promise.all([
     supabase.from("projects").select("*, architects(email)").eq("id", projectId).maybeSingle(),
     supabase.from("companies").select("*").eq("id", companyId).maybeSingle(),
     supabase.from("project_analyses").select("summary").eq("project_id", projectId).maybeSingle(),
     supabase.from("project_matches").select("reason").eq("project_id", projectId).eq("company_id", companyId).maybeSingle(),
     supabase.from("tender_dossiers").select("status, extraction").eq("project_id", projectId).maybeSingle(),
+    validDocuments(supabase, companyId),
   ]);
   if (!project || !company) return { error: "Projet ou entreprise introuvable." };
 
@@ -36,6 +38,8 @@ export async function createDraft(
       analysisSummary: analysis?.summary ?? null,
       matchReason: match?.reason ?? null,
       dossierFiche: dossier?.status === "done" ? dossier.extraction : null,
+      // Attestations valables du dossier administratif : l'IA les coche dans la liste des pièces de l'offre.
+      documents: kind === "offre" ? documents : undefined,
     });
     // Un brouillon régénéré n'a plus été envoyé : ses relances sont caduques.
     const { data: existing } = await supabase
