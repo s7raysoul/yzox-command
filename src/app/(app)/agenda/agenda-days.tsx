@@ -51,7 +51,7 @@ export function AgendaDays({ events, today, days }: { events: AgendaEvent[]; tod
               {EVENT_TYPES[type].label} · {counts.get(type)}
             </span>
           ))}
-        {mandatory > 0 && <span className="rounded-full bg-danger px-2.5 py-0.5 text-xs font-semibold text-white">Obligatoire · {mandatory}</span>}
+        {mandatory > 0 && <span className="rounded-full bg-danger px-2.5 py-0.5 text-xs font-semibold text-on-solid">Obligatoire · {mandatory}</span>}
       </div>
 
       <div className="space-y-6">
@@ -87,7 +87,7 @@ function EventRow({ event }: { event: AgendaEvent }) {
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${chip}`}>{type.label}</span>
-          {event.mandatory && <span className="rounded-full bg-danger px-2 py-0.5 text-xs font-semibold text-white">Obligatoire</span>}
+          {event.mandatory && <span className="rounded-full bg-danger px-2 py-0.5 text-xs font-semibold text-on-solid">Obligatoire</span>}
         </div>
         <Link href={event.href} className="line-clamp-2 break-words text-sm font-medium hover:text-accent hover:underline">
           {event.title}

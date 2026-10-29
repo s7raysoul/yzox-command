@@ -126,7 +126,7 @@ export function DraftEditor({
             name="intent"
             value="send"
             disabled={pending}
-            className="rounded-lg bg-success px-4 py-2 text-sm font-medium text-white hover:bg-success/90 disabled:opacity-60"
+            className="rounded-lg bg-success px-4 py-2 text-sm font-medium text-on-solid hover:bg-success/90 disabled:opacity-60"
           >
             {sentAt ? "Renvoyer" : sendLabel}
           </button>

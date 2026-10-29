@@ -75,8 +75,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <div className="px-2">
           <Logo />
         </div>
-        <nav className="mt-8 flex flex-col gap-1">{nav}</nav>
-        <nav className="mt-auto flex flex-col gap-1 pb-3">{settingsLink}</nav>
+        {/* Liens défilants sur un écran peu haut : le compte et la déconnexion restent visibles en bas. */}
+        <div className="mt-8 flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <nav className="flex flex-col gap-1">{nav}</nav>
+          <nav className="mt-auto flex flex-col gap-1 pt-1 pb-3">{settingsLink}</nav>
+        </div>
         <div className="space-y-2 border-t border-sidebar-line px-2 pt-4">
           <div className="min-w-0">
             <p className="truncate text-sm font-medium text-sidebar-fg">{name}</p>
@@ -106,7 +109,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             </form>
           </div>
         </div>
-        <nav className="flex gap-1 overflow-x-auto px-3 pb-2">
+        {/* Fondu à droite : la rangée défile ; le lien de la page ouverte y est ramené (NavLink). */}
+        <nav className="flex gap-1 overflow-x-auto pr-8 pb-2 pl-3 [mask-image:linear-gradient(to_right,#000_calc(100%_-_2rem),transparent)]">
           {nav}
           {settingsLink}
         </nav>

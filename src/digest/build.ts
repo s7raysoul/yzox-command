@@ -81,19 +81,24 @@ function linker(appUrl: string) {
 
 type Link = ReturnType<typeof linker>;
 
-/** (1) Projets arrivés depuis `since` et pertinents (score 2 ou 3) pour une entreprise active, groupés par entreprise. */
+/**
+ * (1) Projets analysés depuis `since` et pertinents (score 2 ou 3) pour une entreprise active, groupés par entreprise.
+ * Date de l'analyse et non de la collecte : un projet analysé en retard (panne de l'IA, collecte encore en cours)
+ * figure dans le récapitulatif suivant au lieu de n'apparaître dans aucun.
+ */
 async function newProjectsSection(admin: Admin, since: Date, link: Link) {
   const ids: string[] = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await admin
-      .from("projects")
-      .select("id")
-      .gte("created_at", since.toISOString())
-      .order("created_at")
-      .order("id")
+      .from("project_analyses")
+      .select("project_id")
+      .gte("analyzed_at", since.toISOString())
+      .is("error", null)
+      .order("analyzed_at")
+      .order("project_id")
       .range(from, from + 999);
     fail("des nouveaux projets", error);
-    ids.push(...(data ?? []).map((p) => p.id));
+    ids.push(...(data ?? []).map((a) => a.project_id));
     if (!data || data.length < 1000) break;
   }
 

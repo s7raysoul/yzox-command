@@ -25,6 +25,8 @@
   --warning-soft: #fdf4e3;
   --danger: #b91c1c;
   --danger-soft: #fdecec;
+  /* Texte sur un fond plein success ou danger (boutons d'envoi, pastilles « Obligatoire »). */
+  --on-solid: #ffffff;
 
   /* Menu latéral : sombre dans les deux modes, pour l'aspect premium. */
   --sidebar: #0b1120;
@@ -58,6 +60,8 @@
     --warning-soft: rgba(251, 191, 36, 0.11);
     --danger: #f87171;
     --danger-soft: rgba(248, 113, 113, 0.11);
+    /* Vert et rouge clairs en mode sombre : texte foncé pour rester lisible. */
+    --on-solid: #0b1120;
 
     --sidebar: #060a12;
     --glow: radial-gradient(1200px 500px at 70% -10%, rgba(91, 140, 255, 0.12), transparent 60%);
@@ -87,6 +91,7 @@
   --color-warning-soft: var(--warning-soft);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
+  --color-on-solid: var(--on-solid);
   --color-sidebar: var(--sidebar);
   --color-sidebar-line: var(--sidebar-line);
   --color-sidebar-fg: var(--sidebar-fg);

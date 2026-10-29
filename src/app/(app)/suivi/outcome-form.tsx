@@ -10,12 +10,15 @@ const inputClass =
 /** Mise à jour du suivi d'un envoi, repliée par défaut pour garder les colonnes lisibles. */
 export function OutcomeForm({
   draftId,
+  projectTitle,
   outcome,
   amount,
   note,
   nextActionOn,
 }: {
   draftId: string;
+  /** Titre du projet, pour distinguer les boutons « Mettre à jour » des lecteurs d'écran. */
+  projectTitle: string;
   outcome: string;
   amount: number | null;
   note: string | null;
@@ -27,7 +30,12 @@ export function OutcomeForm({
 
   if (!open) {
     return (
-      <button type="button" onClick={() => setOpen(true)} className="text-sm font-medium text-accent hover:underline">
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-label={`Mettre à jour le suivi : ${projectTitle.length > 80 ? `${projectTitle.slice(0, 79)}…` : projectTitle}`}
+        className="text-sm font-medium text-accent hover:underline"
+      >
         Mettre à jour
       </button>
     );

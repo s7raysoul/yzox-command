@@ -23,7 +23,7 @@ export async function DocumentsSection({ companyId }: { companyId: string }) {
   const toRenew = documents.filter((d) => d.status.kind === "bientot" || d.status.kind === "expire").length;
 
   return (
-    <section id="documents" className="scroll-mt-6 space-y-4 rounded-2xl border border-line bg-surface p-5">
+    <section id="documents" className="scroll-mt-28 space-y-4 lg:scroll-mt-6 rounded-2xl border border-line bg-surface p-5">
       <div className="space-y-1">
         <h2 className="font-semibold">Dossier administratif</h2>
         <p className="text-sm text-muted">

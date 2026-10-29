@@ -7,10 +7,13 @@ import { PageHeader } from "../page-header";
 import { InviteForm } from "./invite-form";
 import { MemberRow, type MemberView } from "./member-row";
 
-/** État du compte, mis en forme ici (fuseau suisse) plutôt que dans le navigateur. */
-function memberStatus(m: TeamMember) {
-  if (m.lastSignInAt) return `Dernière connexion le ${formatDateTime(m.lastSignInAt)}`;
-  if (m.invitedAt) return `Invitation envoyée le ${formatDate(m.invitedAt)}, pas encore acceptée`;
+/**
+ * État du compte, mis en forme ici (fuseau suisse) plutôt que dans le navigateur. Les dates de connexion ne sont
+ * montrées qu'aux administrateurs (et à chacun pour son propre compte) : données d'activité, minimisées (LPD).
+ */
+function memberStatus(m: TeamMember, withDates: boolean) {
+  if (m.lastSignInAt) return withDates ? `Dernière connexion le ${formatDateTime(m.lastSignInAt)}` : "Actif";
+  if (m.invitedAt) return withDates ? `Invitation envoyée le ${formatDate(m.invitedAt)}, pas encore acceptée` : "Invitation en attente";
   return "Jamais connecté";
 }
 
@@ -20,7 +23,13 @@ export default async function TeamPage() {
   const members = await loadTeam(supabase, createAdminClient());
   const canManage = members.find((m) => m.id === user.id)?.role === "admin";
   const admins = members.filter((m) => m.role === "admin").length;
-  const views: MemberView[] = members.map((m) => ({ id: m.id, name: m.name, email: m.email, role: m.role, status: memberStatus(m) }));
+  const views: MemberView[] = members.map((m) => ({
+    id: m.id,
+    name: m.name,
+    email: m.email,
+    role: m.role,
+    status: memberStatus(m, canManage || m.id === user.id),
+  }));
 
   return (
     <div className="space-y-6">

@@ -15,6 +15,7 @@ const KINDS = [
 
 const PERIODS = [7, 30, 90] as const;
 const DEFAULT_PERIOD = 30;
+const LONGEST_PERIOD = PERIODS[PERIODS.length - 1];
 // Plafonds : la page reste légère (tableau compact de quelques centaines de Ko au plus).
 const MAX_MATCHES = 1000;
 const MAX_PROJECTS = 3000;
@@ -237,7 +238,41 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
         </p>
       )}
 
-      <MapLoader projects={projects} base={base} />
+      {shown === 0 ? (
+        <div className="rounded-2xl border border-dashed border-line-strong bg-surface p-8 text-center">
+          <p className="font-medium text-fg-2">Aucun projet situé pour ces filtres</p>
+          <p className="mt-1 text-sm text-muted">
+            {kind === "appel_offres"
+              ? "Les appels d'offres simap n'ont pas de position : retrouvez-les dans la liste des projets."
+              : "Aucun projet de cette sélection n'a de position sur la période choisie : élargissez la période ou retirez un filtre."}
+          </p>
+          <div className="mt-3 flex flex-wrap justify-center gap-x-4 gap-y-1 text-sm font-medium">
+            {kind === "appel_offres" && (
+              // Mêmes filtres dans la liste (sans la période, que la liste n'a pas).
+              <Link href={filterHref(filters, { periode: undefined }).replace(/^\/carte/, "/projets")} className="text-accent hover:underline">
+                Voir la liste des projets
+              </Link>
+            )}
+            {kind !== "appel_offres" && days < LONGEST_PERIOD && (
+              <Link href={filterHref(filters, { periode: String(LONGEST_PERIOD) })} className="text-accent hover:underline">
+                Voir {LONGEST_PERIOD} jours
+              </Link>
+            )}
+            {canton && (
+              <Link href={filterHref(filters, { canton: undefined })} className="text-accent hover:underline">
+                Tous les cantons
+              </Link>
+            )}
+            {company && !filters.tous && kind !== "appel_offres" && (
+              <Link href={filterHref(filters, { tous: "1" })} className="text-accent hover:underline">
+                Afficher les projets « possibles »
+              </Link>
+            )}
+          </div>
+        </div>
+      ) : (
+        <MapLoader projects={projects} base={base} />
+      )}
 
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-muted">
         <span className="flex items-center gap-2">

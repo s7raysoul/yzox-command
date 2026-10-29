@@ -95,7 +95,8 @@ export default async function StatisticsPage({ searchParams }: { searchParams: P
         <Kpi label="Envois" value={totals.sent.toLocaleString("fr-CH")} hint={`${totals.prepared.toLocaleString("fr-CH")} brouillons préparés`} />
         <Kpi label="Taux de réponse" value={rate(totals.replies, totals.sent)} hint={`${totals.replies} réponse${totals.replies > 1 ? "s" : ""}`} />
         <Kpi label="Affaires gagnées" value={totals.won.toLocaleString("fr-CH")} hint={`${totals.lost} perdue${totals.lost > 1 ? "s" : ""}`} />
-        <Kpi label="CHF gagnés" value={formatChf(totals.won_amount)} hint="Montants notés dans le suivi" highlight />
+        {/* Espace normal avant « CHF » : un grand montant passe à la ligne au lieu d'être coupé. */}
+        <Kpi label="CHF gagnés" value={formatChf(totals.won_amount).replace(/\s+CHF$/, " CHF")} hint="Montants notés dans le suivi" highlight />
       </section>
 
       <StatsTable title="Par entreprise" rows={byDimension("company", (id) => companyNames.get(id) ?? "Entreprise")} />
@@ -121,7 +122,9 @@ function Kpi({ label, value, hint, highlight }: { label: string; value: string; 
       className={`min-w-0 rounded-2xl border p-4 sm:p-5 ${highlight ? "border-accent/40 bg-accent-soft" : "border-line bg-surface"}`}
     >
       <p className="truncate text-xs font-medium uppercase tracking-wider text-muted">{label}</p>
-      <p className={`mt-2 truncate text-2xl font-semibold tracking-tight tabular-nums sm:text-3xl ${highlight ? "text-accent" : ""}`}>
+      <p
+        className={`mt-2 text-xl leading-tight font-semibold tracking-tight break-words tabular-nums sm:text-3xl ${highlight ? "text-accent" : ""}`}
+      >
         {value}
       </p>
       <p className="mt-1 text-xs text-muted">{hint}</p>

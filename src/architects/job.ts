@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sleep } from "@/collectors/http";
 import type { Database } from "@/lib/database.types";
-import { RECHECK_DAYS, findArchitectEmail } from "./find-email";
+import { RECHECK_DAYS, RETRY_FAILED_DAYS, SearchUnavailableError, findArchitectEmail } from "./find-email";
 import { linkProjectArchitects } from "./link";
 
 type Admin = SupabaseClient<Database>;
@@ -12,7 +12,7 @@ const CHUNK = 200;
 
 /**
  * Architectes à rechercher : ceux des projets dont une prise de contact à valider n'a pas de destinataire,
- * sans e-mail et pas vérifiés depuis 90 jours. Les bureaux qui ont le plus de brouillons en attente d'abord.
+ * sans e-mail, pas vérifiés depuis 90 jours ni en échec depuis 7 jours. Les bureaux qui ont le plus de brouillons en attente d'abord.
  */
 async function candidateArchitects(admin: Admin) {
   const draftsByProject = new Map<string, number>();
@@ -45,6 +45,7 @@ async function candidateArchitects(admin: Admin) {
   }
 
   const since = new Date(Date.now() - RECHECK_DAYS * 86_400_000).toISOString();
+  const failedSince = new Date(Date.now() - RETRY_FAILED_DAYS * 86_400_000).toISOString();
   const architectIds = [...draftsByArchitect.keys()];
   const todo: string[] = [];
   for (let i = 0; i < architectIds.length; i += CHUNK) {
@@ -53,7 +54,8 @@ async function candidateArchitects(admin: Admin) {
       .select("id")
       .in("id", architectIds.slice(i, i + CHUNK))
       .is("email", null)
-      .or(`email_checked_at.is.null,email_checked_at.lt.${since}`);
+      .or(`email_checked_at.is.null,email_checked_at.lt.${since}`)
+      .or(`email_search_failed_at.is.null,email_search_failed_at.lt.${failedSince}`);
     if (error) throw new Error(error.message);
     todo.push(...(data ?? []).map((a) => a.id));
   }
@@ -94,6 +96,8 @@ export async function runArchitectsJob(admin: Admin, { architectId }: { architec
           searches += result.searches;
         } catch (e) {
           errors.push((e as Error).message);
+          // Recherche web non activée : les bureaux suivants échoueraient de la même façon.
+          if (e instanceof SearchUnavailableError) queue.length = 0;
         }
         await sleep(500);
       }

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useRef } from "react";
 
 const ICONS = {
   home: "M3 10.5 12 3l9 7.5M5 9v11h5v-6h4v6h5V9",
@@ -40,9 +41,20 @@ export function NavLink({
 }) {
   const pathname = usePathname();
   const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
+  const ref = useRef<HTMLAnchorElement>(null);
+
+  // Rangée horizontale (téléphone) : le lien actif est centré dans la rangée, sans faire défiler la page.
+  useEffect(() => {
+    const link = ref.current;
+    const row = link?.parentElement;
+    if (!active || !link || !row || row.scrollWidth <= row.clientWidth) return;
+    const offset = link.getBoundingClientRect().left - row.getBoundingClientRect().left;
+    row.scrollLeft += offset - (row.clientWidth - link.offsetWidth) / 2;
+  }, [active]);
 
   return (
     <Link
+      ref={ref}
       href={href}
       aria-current={active ? "page" : undefined}
       className={`group flex shrink-0 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${

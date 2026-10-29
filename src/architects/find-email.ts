@@ -12,6 +12,12 @@ const MODEL = process.env.ARCHITECT_FINDER_MODEL || "claude-sonnet-5-5";
 /** Une recherche par bureau tous les 90 jours au plus, même quand rien n'a été trouvé (pas de double facturation). */
 export const RECHECK_DAYS = 90;
 
+/** Après une recherche en échec (refus, réponse coupée, erreur du service), nouvel essai automatique 7 jours plus tard. */
+export const RETRY_FAILED_DAYS = 7;
+
+/** Recherche web non activée pour l'organisation : aucun bureau ne peut être cherché, le passage s'arrête. */
+export class SearchUnavailableError extends Error {}
+
 const MAX_TURNS = 3;
 
 type Admin = SupabaseClient<Database>;
@@ -89,7 +95,9 @@ async function pageMentions(sourceUrl: string | null, email: string) {
 
 function apiError(e: unknown): never {
   if (e instanceof Anthropic.APIError) {
-    if (e.status === 400 && /web.?search/i.test(e.message)) throw new Error("Recherche web non activée pour l'organisation Anthropic.");
+    if (e.status === 400 && /web.?search/i.test(e.message)) {
+      throw new SearchUnavailableError("Recherche web non activée pour l'organisation Anthropic.");
+    }
     throw new Error(`Erreur du service d'IA (${e.status ?? "réseau"}) : réessayez.`);
   }
   throw e;
@@ -176,7 +184,17 @@ export async function findArchitectEmail(admin: Admin, architectId: string, { fo
     .filter(Boolean)
     .join("\n");
 
-  const { report, searches, usage, model } = await searchContact(prompt);
+  let search: Awaited<ReturnType<typeof searchContact>>;
+  try {
+    search = await searchContact(prompt);
+  } catch (e) {
+    // Échec noté sur la fiche : le passage du matin ne relance pas chaque jour une recherche payante vouée à l'échec.
+    if (!(e instanceof SearchUnavailableError)) {
+      await admin.from("architects").update({ email_search_failed_at: new Date().toISOString() }).eq("id", architectId);
+    }
+    throw e;
+  }
+  const { report, searches, usage, model } = search;
 
   const candidate = report.email?.trim().toLowerCase() || null;
   const email =
@@ -189,6 +207,7 @@ export async function findArchitectEmail(admin: Admin, architectId: string, { fo
     .from("architects")
     .update({
       email_checked_at: new Date().toISOString(),
+      email_search_failed_at: null,
       // Un e-mail déjà connu n'est remplacé que par un e-mail vérifié.
       ...(email
         ? { email, email_source_url: report.source_url, email_confidence: report.confidence }

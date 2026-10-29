@@ -132,6 +132,7 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
                           )}
                           <OutcomeForm
                             draftId={d.id}
+                            projectTitle={title}
                             outcome={d.outcome ?? "en_attente"}
                             amount={d.outcome_amount}
                             note={d.outcome_note}

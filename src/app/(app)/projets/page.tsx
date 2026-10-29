@@ -12,7 +12,7 @@ const KINDS = [
 ] as const;
 
 const SCORE_LABELS: Record<number, { label: string; className: string }> = {
-  3: { label: "Très pertinent", className: "bg-success text-white" },
+  3: { label: "Très pertinent", className: "bg-success text-on-solid" },
   2: { label: "Pertinent", className: "bg-success-soft text-success" },
   1: { label: "Possible", className: "bg-surface-2 text-muted" },
 };

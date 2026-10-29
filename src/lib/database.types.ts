@@ -51,14 +51,14 @@ isOneToOne: false
                   ]
                 },"architects": {
                   Row: {
-                    "address": string | null,"created_at": string,"email": string | null,"email_checked_at": string | null,"email_confidence": string | null,"email_source_url": string | null,"id": string,"name": string,"name_key": string,"notes": string | null,"phone": string | null,"updated_at": string,"website": string | null
+                    "address": string | null,"created_at": string,"email": string | null,"email_checked_at": string | null,"email_confidence": string | null,"email_search_failed_at": string | null,"email_source_url": string | null,"id": string,"name": string,"name_key": string,"notes": string | null,"phone": string | null,"updated_at": string,"website": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "address"?: string | null,"created_at"?: string,"email"?: string | null,"email_checked_at"?: string | null,"email_confidence"?: string | null,"email_source_url"?: string | null,"id"?: string,"name": string,"name_key": string,"notes"?: string | null,"phone"?: string | null,"updated_at"?: string,"website"?: string | null
+                    "address"?: string | null,"created_at"?: string,"email"?: string | null,"email_checked_at"?: string | null,"email_confidence"?: string | null,"email_search_failed_at"?: string | null,"email_source_url"?: string | null,"id"?: string,"name": string,"name_key": string,"notes"?: string | null,"phone"?: string | null,"updated_at"?: string,"website"?: string | null
                   }
                   Update: {
-                    "address"?: string | null,"created_at"?: string,"email"?: string | null,"email_checked_at"?: string | null,"email_confidence"?: string | null,"email_source_url"?: string | null,"id"?: string,"name"?: string,"name_key"?: string,"notes"?: string | null,"phone"?: string | null,"updated_at"?: string,"website"?: string | null
+                    "address"?: string | null,"created_at"?: string,"email"?: string | null,"email_checked_at"?: string | null,"email_confidence"?: string | null,"email_search_failed_at"?: string | null,"email_source_url"?: string | null,"id"?: string,"name"?: string,"name_key"?: string,"notes"?: string | null,"phone"?: string | null,"updated_at"?: string,"website"?: string | null
                   }
                   Relationships: [
                     
@@ -459,6 +459,9 @@ isOneToOne: true
           Functions: {
             "commune_key":
 { Args: { "value": string }; Returns: string
+                           },
+"is_team_member":
+{ Args: Record<PropertyKey, never>; Returns: boolean
                            },
 "lv95_to_lat":
 { Args: { "e": number,"n": number }; Returns: number

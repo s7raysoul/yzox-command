@@ -4,7 +4,7 @@ import { formatDate } from "@/lib/format";
 import { CFC_LABELS } from "@/lib/referentiels";
 
 const FIT_STYLES = {
-  forte: "bg-success text-white",
+  forte: "bg-success text-on-solid",
   moyenne: "bg-success-soft text-success",
   faible: "bg-surface-2 text-muted",
 } as const;

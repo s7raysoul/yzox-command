@@ -47,7 +47,7 @@ export function DraftActions({
             onClick={() => {
               if (confirm(`Envoyer maintenant à ${recipient} ?`)) run(() => sendDraftFromList(draftId));
             }}
-            className="rounded-lg bg-success px-3 py-1.5 text-sm font-medium text-white hover:bg-success/90 disabled:opacity-60"
+            className="rounded-lg bg-success px-3 py-1.5 text-sm font-medium text-on-solid hover:bg-success/90 disabled:opacity-60"
           >
             {pending ? "Envoi…" : "Valider et envoyer"}
           </button>

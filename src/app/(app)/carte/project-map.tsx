@@ -117,7 +117,7 @@ export default function ProjectMap({ projects, base }: { projects: MapProject[];
       ref={container}
       role="region"
       aria-label="Carte des projets"
-      className="project-map isolate h-[70vh] min-h-[420px] w-full overflow-hidden rounded-2xl border border-line"
+      className="project-map isolate h-[55vh] min-h-[360px] w-full overflow-hidden rounded-2xl border border-line lg:h-[70vh] lg:min-h-[420px]"
     />
   );
 }

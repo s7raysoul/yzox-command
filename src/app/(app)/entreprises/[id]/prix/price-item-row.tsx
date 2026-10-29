@@ -130,6 +130,8 @@ export function PriceItemRow({ item }: { item: Item }) {
   }, null);
   const [deleting, startDelete] = useTransition();
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  // Nom accessible des boutons : la désignation distingue les centaines de « Modifier » et « Supprimer » de la liste.
+  const label = item.designation.length > 60 ? `${item.designation.slice(0, 59)}…` : item.designation;
 
   if (editing) {
     return (
@@ -181,6 +183,7 @@ export function PriceItemRow({ item }: { item: Item }) {
         <button
           type="button"
           onClick={() => setEditing(true)}
+          aria-label={`Modifier « ${label} »`}
           className="rounded-lg px-2.5 py-1 text-sm font-medium text-accent hover:bg-accent-soft"
         >
           Modifier
@@ -196,6 +199,7 @@ export function PriceItemRow({ item }: { item: Item }) {
               if (result.error) setDeleteError(result.error);
             });
           }}
+          aria-label={`Supprimer « ${label} »`}
           className="rounded-lg px-2.5 py-1 text-sm font-medium text-danger hover:bg-danger-soft disabled:opacity-60"
         >
           {deleting ? "Suppression…" : "Supprimer"}

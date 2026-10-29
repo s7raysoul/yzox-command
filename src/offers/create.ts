@@ -12,13 +12,31 @@ export function recipientFor(
   return kind === "offre" ? project.contact_email : (project.architects?.email ?? null);
 }
 
+type DraftOptions = {
+  /** Préparation automatique : un brouillon existant (envoyé ou non) n'est jamais remplacé. */
+  onlyNew?: boolean;
+  /** Régénération confirmée par l'utilisateur : remplace aussi un message déjà envoyé, suivi compris. */
+  replaceSent?: boolean;
+};
+
 /** Rédige (ou remplace) le brouillon d'un projet pour une entreprise et l'enregistre. */
 export async function createDraft(
   supabase: SupabaseClient<Database>,
   projectId: string,
   companyId: string,
   userId: string | null,
-): Promise<{ error?: string }> {
+  { onlyNew = false, replaceSent = false }: DraftOptions = {},
+): Promise<{ error?: string; skipped?: boolean }> {
+  const { data: existing, error: existingError } = await supabase
+    .from("offer_drafts")
+    .select("id, status")
+    .eq("project_id", projectId)
+    .eq("company_id", companyId)
+    .maybeSingle();
+  if (existingError) return { error: "Lecture du brouillon existant impossible." };
+  if (existing && onlyNew) return { skipped: true };
+  if (existing?.status === "envoye" && !replaceSent) return { error: "Ce message a déjà été envoyé : il n'est pas remplacé." };
+
   const [{ data: project }, { data: company }, { data: analysis }, { data: match }, { data: dossier }, documents] = await Promise.all([
     supabase.from("projects").select("*, architects(email)").eq("id", projectId).maybeSingle(),
     supabase.from("companies").select("*").eq("id", companyId).maybeSingle(),
@@ -42,13 +60,7 @@ export async function createDraft(
       documents: kind === "offre" ? documents : undefined,
     });
     // Un brouillon régénéré n'a plus été envoyé : ses relances sont caduques.
-    const { data: existing } = await supabase
-      .from("offer_drafts")
-      .select("id")
-      .eq("project_id", projectId)
-      .eq("company_id", companyId)
-      .maybeSingle();
-    if (existing) await supabase.from("follow_ups").delete().eq("draft_id", existing.id);
+    if (existing && !onlyNew) await supabase.from("follow_ups").delete().eq("draft_id", existing.id);
     const { error } = await supabase.from("offer_drafts").upsert(
       {
         project_id: projectId,
@@ -72,7 +84,8 @@ export async function createDraft(
         replied_at: null,
         quoted_at: null,
       },
-      { onConflict: "project_id,company_id" },
+      // Brouillon créé entre-temps (rédaction manuelle en parallèle) : la préparation automatique n'y touche pas.
+      { onConflict: "project_id,company_id", ignoreDuplicates: onlyNew },
     );
     if (error) return { error: "Enregistrement du brouillon impossible." };
     return {};
@@ -88,6 +101,8 @@ export async function createDraft(
  * (choix de l'utilisateur du 28.10.2026). Les autres cantons restent disponibles à la demande.
  */
 export const AUTO_DRAFTS = { cantons: ["VD"], minScore: 2, sinceDays: 3 };
+
+const CHUNK = 200;
 
 type PrepareOptions = {
   perCompany?: number;
@@ -126,13 +141,23 @@ export async function prepareTopDrafts(
       .order("published_on", { ascending: false })
       .limit(500);
     if (cantons) matchesQuery = matchesQuery.in("canton", cantons);
-    const [{ data: matches }, { data: drafts }] = await Promise.all([
-      matchesQuery,
-      supabase.from("offer_drafts").select("project_id").eq("company_id", company.id),
-    ]);
-    const done = new Set((drafts ?? []).map((d) => d.project_id));
-    for (const m of (matches ?? []).filter((x) => x.project_id && !done.has(x.project_id)).slice(0, perCompany)) {
-      todo.push({ projectId: m.project_id!, companyId: company.id });
+    const { data: matches } = await matchesQuery;
+    const ids = [...new Set((matches ?? []).flatMap((m) => (m.project_id ? [m.project_id] : [])))];
+
+    // Brouillons existants des seuls projets candidats : une lecture de tous les brouillons de l'entreprise
+    // serait tronquée à 1000 lignes et ferait régénérer des brouillons déjà envoyés.
+    const done = new Set<string>();
+    for (let i = 0; i < ids.length; i += CHUNK) {
+      const { data: drafts, error } = await supabase
+        .from("offer_drafts")
+        .select("project_id")
+        .eq("company_id", company.id)
+        .in("project_id", ids.slice(i, i + CHUNK));
+      if (error) throw new Error(`Lecture des brouillons impossible : ${error.message}`);
+      for (const d of drafts ?? []) done.add(d.project_id);
+    }
+    for (const projectId of ids.filter((id) => !done.has(id)).slice(0, perCompany)) {
+      todo.push({ projectId, companyId: company.id });
     }
   }
 
@@ -143,9 +168,9 @@ export async function prepareTopDrafts(
   await Promise.all(
     Array.from({ length: concurrency }, async () => {
       for (let item = queue.shift(); item; item = queue.shift()) {
-        const result = await createDraft(supabase, item.projectId, item.companyId, userId);
+        const result = await createDraft(supabase, item.projectId, item.companyId, userId, { onlyNew: true });
         if (result.error) errors.push(result.error);
-        else created++;
+        else if (!result.skipped) created++;
       }
     }),
   );

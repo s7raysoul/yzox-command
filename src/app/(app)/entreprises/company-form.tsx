@@ -101,9 +101,9 @@ export function CompanyForm({
           <textarea name="communes" rows={2} defaultValue={company?.communes.join(", ") ?? ""} className={inputClass} />
         </Field>
         <p className="text-xs text-muted">
-          Le rayon écarte les projets trop éloignés des projets pertinents, de la carte, du récapitulatif et des brouillons
-          automatiques ; les projets sans position (appels d&apos;offres simap) restent proposés. Les communes prioritaires
-          passent en premier dans la liste des projets et les brouillons automatiques.
+          Les projets situés au-delà du rayon sont retirés des projets pertinents, de la carte, du récapitulatif et des
+          brouillons automatiques ; les projets sans position (appels d&apos;offres simap) restent proposés. Les communes
+          prioritaires passent en premier dans la liste des projets et les brouillons automatiques.
         </p>
         <fieldset>
           <legend className="text-sm font-medium text-fg-2">Taille des chantiers visés</legend>

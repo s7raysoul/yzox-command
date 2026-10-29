@@ -244,7 +244,7 @@ export default async function DashboardPage() {
           )}
         </Panel>
 
-        <Panel title="Devis en cours" action={{ href: "/statistiques", label: "Statistiques" }} className="lg:col-span-2">
+        <Panel title="Devis en cours" action={{ href: "/suivi#devis", label: "Voir les devis" }} className="lg:col-span-2">
           <p className="mt-2 text-4xl font-semibold tracking-tight tabular-nums">{followUp.quoteCount.toLocaleString("fr-CH")}</p>
           <p className="mt-1 text-sm text-muted">
             {followUp.quoteCount === 0

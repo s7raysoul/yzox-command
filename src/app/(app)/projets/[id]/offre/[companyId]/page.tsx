@@ -228,7 +228,11 @@ export default async function OfferPage({ params }: { params: Promise<{ id: stri
                 projectId={project.id}
                 companyId={company.id}
                 label="Régénérer avec l'IA"
-                confirmMessage="Remplacer le brouillon actuel (et vos modifications) par une nouvelle version ?"
+                confirmMessage={
+                  draft.status === "envoye"
+                    ? "Ce message a déjà été envoyé. Le remplacer par un nouveau brouillon efface aussi son suivi et ses relances. Continuer ?"
+                    : "Remplacer le brouillon actuel (et vos modifications) par une nouvelle version ?"
+                }
               />
             </div>
           </aside>

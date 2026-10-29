@@ -44,6 +44,7 @@ export function FollowUpItem({
             <button
               type="button"
               onClick={() => setOpen(!open)}
+              aria-expanded={open}
               className="rounded-lg border border-line-strong px-3 py-1.5 text-sm font-medium hover:bg-surface-2"
             >
               {open ? "Fermer" : "Relire"}
@@ -64,7 +65,7 @@ export function FollowUpItem({
                 onClick={() => {
                   if (confirm(`Envoyer maintenant la relance à ${recipient} ?`)) run(() => sendFollowUpAction(followUpId));
                 }}
-                className="rounded-lg bg-success px-3 py-1.5 text-sm font-medium text-white hover:bg-success/90 disabled:opacity-60"
+                className="rounded-lg bg-success px-3 py-1.5 text-sm font-medium text-on-solid hover:bg-success/90 disabled:opacity-60"
               >
                 {pending ? "Envoi…" : "Valider et envoyer"}
               </button>
@@ -128,7 +129,7 @@ export function FollowUpItem({
                 name="intent"
                 value="send"
                 disabled={saving}
-                className="rounded-lg bg-success px-4 py-2 text-sm font-medium text-white hover:bg-success/90 disabled:opacity-60"
+                className="rounded-lg bg-success px-4 py-2 text-sm font-medium text-on-solid hover:bg-success/90 disabled:opacity-60"
               >
                 Valider et envoyer
               </button>

@@ -81,7 +81,8 @@ export async function executeJob(jobId: string) {
         result = await processDossier(payload.projectId!, payload.paths ?? [], job.created_by);
         break;
       case "draft": {
-        const { error } = await createDraft(supabase, payload.projectId!, payload.companyId!, job.created_by);
+        // Bouton « Préparer » ou « Régénérer » : demande explicite, confirmée dans la page pour un message déjà envoyé.
+        const { error } = await createDraft(supabase, payload.projectId!, payload.companyId!, job.created_by, { replaceSent: true });
         if (error) throw new Error(error);
         result = { projectId: payload.projectId, companyId: payload.companyId };
         break;
