@@ -47,10 +47,20 @@ export async function verifyCompanyMail(companyId: string) {
     .eq("company_id", companyId);
 }
 
-/** Envoie un e-mail depuis l'adresse de l'entreprise, avec une copie cachée à cette même adresse (trace de l'envoi). */
-export async function sendCompanyEmail(companyId: string, message: { to: string; subject: string; text: string }) {
+/**
+ * Envoie un e-mail depuis l'adresse de l'entreprise, avec une copie cachée à cette même adresse (trace de l'envoi).
+ * `html` (facultatif) ajoute une version mise en forme à côté du texte brut.
+ */
+export async function sendCompanyEmail(companyId: string, message: { to: string; subject: string; text: string; html?: string }) {
   const { transport, settings } = await transportFor(companyId);
   const from = settings.from_name ? `"${settings.from_name.replace(/"/g, "")}" <${settings.smtp_user}>` : settings.smtp_user;
-  const info = await transport.sendMail({ from, to: message.to, bcc: settings.smtp_user, subject: message.subject, text: message.text });
+  const info = await transport.sendMail({
+    from,
+    to: message.to,
+    bcc: settings.smtp_user,
+    subject: message.subject,
+    text: message.text,
+    ...(message.html ? { html: message.html } : {}),
+  });
   return info.messageId;
 }

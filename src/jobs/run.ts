@@ -3,15 +3,16 @@ import { runArchitectsJob } from "@/architects/job";
 import { ACTIVE_SOURCES } from "@/collectors";
 import { runCollectors } from "@/collectors/run";
 import type { SourceCode } from "@/collectors/types";
+import { runDigest } from "@/digest/send";
 import { processDossier } from "@/dossiers/process";
 import { runFollowUps } from "@/followups/run";
 import type { Json } from "@/lib/database.types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { AUTO_DRAFTS, createDraft, prepareTopDrafts } from "@/offers/create";
 
-export type JobType = "collect" | "dossier" | "draft" | "drafts" | "daily" | "followups" | "architects";
+export type JobType = "collect" | "dossier" | "draft" | "drafts" | "daily" | "followups" | "architects" | "digest";
 
-type Payload = { projectId?: string; companyId?: string; paths?: string[]; sources?: SourceCode[]; architectId?: string };
+type Payload = { projectId?: string; companyId?: string; paths?: string[]; sources?: SourceCode[]; architectId?: string; test?: boolean };
 
 /**
  * Crée une tâche de fond et la déclenche.
@@ -102,6 +103,10 @@ export async function executeJob(jobId: string) {
       case "architects":
         // Carnet des architectes : liens projet → bureau et recherche des e-mails manquants. Rien n'est envoyé.
         result = await runArchitectsJob(supabase, payload);
+        break;
+      case "digest":
+        // Récapitulatif du matin : e-mail interne à l'équipe (le seul envoi automatique).
+        result = await runDigest(supabase, { test: payload.test === true });
         break;
     }
     await supabase

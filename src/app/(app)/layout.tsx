@@ -53,6 +53,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     </>
   );
 
+  const settingsLink = (
+    <NavLink href="/parametres" icon="settings">
+      Paramètres
+    </NavLink>
+  );
+
   return (
     <div className="flex min-h-screen flex-col lg:flex-row">
       {/* Menu latéral (ordinateur) */}
@@ -61,7 +67,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <Logo />
         </div>
         <nav className="mt-8 flex flex-col gap-1">{nav}</nav>
-        <div className="mt-auto space-y-2 border-t border-sidebar-line px-2 pt-4">
+        <nav className="mt-auto flex flex-col gap-1 pb-3">{settingsLink}</nav>
+        <div className="space-y-2 border-t border-sidebar-line px-2 pt-4">
           <p className="truncate text-xs text-sidebar-muted">{user.email}</p>
           <form action={signOut}>
             <button type="submit" className="text-xs font-medium text-sidebar-muted hover:text-sidebar-fg">
@@ -81,7 +88,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             </button>
           </form>
         </div>
-        <nav className="flex gap-1 overflow-x-auto px-3 pb-2">{nav}</nav>
+        <nav className="flex gap-1 overflow-x-auto px-3 pb-2">
+          {nav}
+          {settingsLink}
+        </nav>
       </header>
 
       <main className="mx-auto w-full min-w-0 max-w-6xl flex-1 px-4 py-8 lg:px-10 lg:py-10">{children}</main>

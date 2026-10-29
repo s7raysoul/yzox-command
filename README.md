@@ -102,6 +102,13 @@ Pour l'analyse des projets, le modèle par défaut est `claude-opus-5-5`. Pour e
 - Ce flux est le seul chemin accessible sans session. Sans le bon jeton, il répond 404 : le jeton est rangé dans la table `app_settings` (réservée au serveur) et comparé en temps constant. « Régénérer le lien » invalide aussitôt l'ancien.
 - Les liens vers les projets dans le calendrier utilisent `APP_URL` (en local, l'adresse de la requête).
 
+## Récapitulatif du matin
+
+- Chaque matin à 6h45 UTC (7h45 en hiver, 8h45 en été ; fonction `daily-digest`, tâche `digest`), un e-mail interne résume pour l'équipe : les nouveaux projets pertinents de chaque entreprise depuis le dernier récapitulatif (nombre et les 5 meilleurs, avec leur lien), les brouillons et relances à valider, les échéances des 7 prochains jours (agenda), les documents à renouveler dans les 30 jours et les actions du suivi prévues aujourd'hui ou en retard.
+- **Paramètres** (`/parametres`, en bas du menu) : activation, destinataires (20 au maximum, adresses de l'équipe uniquement) et boîte d'envoi, choisie parmi les entreprises dont l'envoi d'e-mails est configuré. Le bouton « Envoyer un récapitulatif de test » l'envoie tout de suite, sur les dernières 24 heures, avec « [Test] » dans l'objet.
+- C'est le seul e-mail envoyé automatiquement, et uniquement à l'équipe. Rien ne part s'il est désactivé ou s'il n'y a rien à signaler. Un seul message pour tous les destinataires (ils se voient entre eux), avec une copie cachée dans la boîte d'envoi.
+- Réglages dans la ligne unique de `app_settings` (réservée au serveur), avec l'heure du dernier envoi (`digest_last_sent_at`) ; après une longue pause, le récapitulatif ne remonte pas plus loin que 7 jours. Les liens utilisent `APP_URL` (en local, http://localhost:3000).
+
 ## Commandes utiles
 
 | Commande | Rôle |

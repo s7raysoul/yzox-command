@@ -8,9 +8,12 @@ import { UUID_RE } from "@/lib/validation";
 export type JobStart = { jobId?: string; error?: string };
 export type JobStatus = { status: "queued" | "running" | "done" | "error"; message?: string; error?: string };
 
+// Tâches qui appellent l'IA : refusées sans clé API. La collecte et le récapitulatif s'en passent.
+const NEEDS_AI: JobType[] = ["dossier", "draft", "drafts", "followups", "architects"];
+
 async function start(type: JobType, payload: Parameters<typeof startJob>[1]): Promise<JobStart> {
   const { user } = await requireUser();
-  if (type !== "collect" && !process.env.ANTHROPIC_API_KEY) return { error: "Clé API Anthropic manquante." };
+  if (NEEDS_AI.includes(type) && !process.env.ANTHROPIC_API_KEY) return { error: "Clé API Anthropic manquante." };
   try {
     return { jobId: await startJob(type, payload, user.id) };
   } catch (e) {
@@ -42,6 +45,11 @@ export async function startArchitects() {
 export async function startArchitectSearch(architectId: string) {
   if (!UUID_RE.test(architectId)) return { error: "Architecte introuvable." };
   return start("architects", { architectId });
+}
+
+// Envoi immédiat d'un récapitulatif sur les dernières 24 heures, avec les réglages enregistrés.
+export async function startDigestTest() {
+  return start("digest", { test: true });
 }
 
 export async function startDossier(projectId: string, paths: string[]) {
@@ -130,6 +138,12 @@ function describe(type: string, result: Record<string, unknown> | null) {
     ]
       .filter(Boolean)
       .join(" ");
+  }
+  if (type === "digest") {
+    const { sent = 0, test, skipped } = result as { sent?: number; test?: boolean; skipped?: string };
+    if (skipped === "désactivé") return "Récapitulatif désactivé.";
+    if (skipped) return "Rien à signaler : aucun e-mail envoyé.";
+    return `Récapitulatif${test ? " de test" : ""} envoyé à ${sent} destinataire${sent > 1 ? "s" : ""}.`;
   }
   return "Terminé.";
 }
