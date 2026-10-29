@@ -23,7 +23,21 @@ export type Database = {
           }
         },"public": {
           Tables: {
-            "architects": {
+            "app_settings": {
+                  Row: {
+                    "calendar_token": string | null,"id": boolean,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "calendar_token"?: string | null,"id"?: boolean,"updated_at"?: string
+                  }
+                  Update: {
+                    "calendar_token"?: string | null,"id"?: boolean,"updated_at"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"architects": {
                   Row: {
                     "address": string | null,"created_at": string,"email": string | null,"email_checked_at": string | null,"email_confidence": string | null,"email_source_url": string | null,"id": string,"name": string,"name_key": string,"notes": string | null,"phone": string | null,"updated_at": string,"website": string | null
                   }

@@ -98,6 +98,7 @@ Prévu à l'origine :
 - ✅ Tableau de bord : actions à faire aujourd'hui ou en retard, devis en cours.
 - ✅ Carnet des architectes (29.10.2026) : page « Architectes », une fiche par bureau reliée aux projets FR et NE à chaque collecte, classée par projets pertinents des 90 derniers jours, avec l'historique des envois et des notes. L'e-mail professionnel est cherché par l'IA avec la recherche web (`claude-sonnet-5-5`, 30 bureaux par matin, une fois par 90 jours) sur le site du bureau ou un annuaire professionnel, vérifié sur la page source, puis reporté sur les prises de contact sans destinataire.
 - ✅ Dossier administratif avec alertes (29.10.2026) : attestations AVS, SUVA, impôts, LPP, CCT, RC, registre du commerce et poursuites déposées dans la fiche de chaque entreprise (dépôt privé `documents`, table `company_documents`), alerte sur le tableau de bord 30 jours avant l'échéance, pièces couvertes cochées par l'IA dans la liste des offres et signalées sur la page de l'offre. `expiringDocuments(client, jours)` servira au récapitulatif du matin.
+- ✅ Agenda des échéances (29.10.2026) : page « Agenda » sur 60 jours (délais d'offre des appels d'offres pertinents, dates clés des dossiers avec les visites obligatoires, fins d'enquête des projets avec brouillon, actions du suivi, attestations à renouveler) et flux iCalendar `/api/agenda.ics` protégé par un jeton secret régénérable, pour s'abonner depuis Apple Calendrier ou Infomaniak Calendar.
 
 ## Ce qu'il faut de ta part
 

@@ -95,6 +95,13 @@ Pour l'analyse des projets, le modèle par défaut est `claude-opus-5-5`. Pour e
 - **Offres** : les attestations valables sont transmises à l'IA, qui coche « Dans la fiche » les pièces correspondantes. Sur la page de l'offre, chaque pièce demandée indique le document valable ou expiré qui la couvre (correspondance par mots-clés, à titre indicatif).
 - Supprimer une entreprise supprime aussi ses fichiers.
 
+## Agenda des échéances
+
+- **Agenda** (`/agenda`) : les échéances des 60 prochains jours, groupées par jour et colorées par type. On y trouve les délais de remise des appels d'offres pertinents (score 2 ou 3 pour une entreprise active), les dates clés des dossiers lus par l'IA (visite, questions…), les fins d'enquête des projets qui ont un brouillon, les prochaines actions du suivi et les attestations à renouveler. Les dates obligatoires sont mises en évidence.
+- **Abonnement** : le lien affiché en bas de la page (`/api/agenda.ics?token=…`) s'ajoute dans Apple Calendrier, Infomaniak Calendar, Outlook ou Google Agenda. Il couvre les 7 derniers jours et les 6 prochains mois, se met à jour tout seul et prévient la veille des dates obligatoires.
+- Ce flux est le seul chemin accessible sans session. Sans le bon jeton, il répond 404 : le jeton est rangé dans la table `app_settings` (réservée au serveur) et comparé en temps constant. « Régénérer le lien » invalide aussitôt l'ancien.
+- Les liens vers les projets dans le calendrier utilisent `APP_URL` (en local, l'adresse de la requête).
+
 ## Commandes utiles
 
 | Commande | Rôle |

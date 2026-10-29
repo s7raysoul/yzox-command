@@ -181,7 +181,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
       </div>
 
       {isTender && (
-        <section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
+        <section id="dossier" className="scroll-mt-24 space-y-4 rounded-2xl border border-line bg-surface p-5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="font-semibold">Dossier d&apos;appel d&apos;offres</h2>
             {dossier?.status === "done" && (

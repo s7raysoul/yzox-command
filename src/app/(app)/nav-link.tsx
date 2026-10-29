@@ -11,6 +11,7 @@ const ICONS = {
   pipeline: "M4 4h4v16H4V4ZM10 4h4v11h-4V4ZM16 4h4v6h-4V4Z",
   chart: "M4 4v16h16M8 16v-4M12 16V8M16 16v-6",
   architect: "M12 3v2M10 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M11 8.8 6 21M13 8.8 18 21M7.8 16.5h8.4",
+  calendar: "M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1ZM4 10h16M8 3v4M16 3v4M8 14h.01M12 14h.01M16 14h.01",
 } as const;
 
 export type NavIcon = keyof typeof ICONS;

@@ -1,0 +1,266 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { addDays } from "@/documents/status";
+import { docTypeShort } from "@/documents/types";
+import type { Database } from "@/lib/database.types";
+import { isIsoDay } from "@/lib/validation";
+import { parseTime, zurichDate, zurichToUtc } from "./time";
+
+// Échéances de l'agenda : délais d'offre, dates clés des dossiers, fins d'enquête, actions du suivi, documents à renouveler.
+
+type Client = SupabaseClient<Database>;
+
+export type AgendaEventType = "delai_offre" | "date_cle" | "fin_enquete" | "action" | "document";
+
+export type AgendaEvent = {
+  /** Identifiant stable d'un passage à l'autre (calendriers abonnés). */
+  uid: string;
+  type: AgendaEventType;
+  /** Jour suisse, AAAA-MM-JJ. */
+  date: string;
+  /** Instant UTC (ISO) quand l'heure est connue ; sinon événement sur la journée. */
+  start?: string;
+  title: string;
+  detail?: string;
+  mandatory: boolean;
+  projectId?: string;
+  href: string;
+};
+
+export const EVENT_TYPES: Record<AgendaEventType, { label: string; className: string }> = {
+  delai_offre: { label: "Délai d'offre", className: "bg-accent-soft text-accent" },
+  date_cle: { label: "Date clé", className: "bg-warning-soft text-warning" },
+  fin_enquete: { label: "Fin d'enquête", className: "bg-surface-2 text-fg-2" },
+  action: { label: "Suivi", className: "bg-success-soft text-success" },
+  document: { label: "Document", className: "bg-danger-soft text-danger" },
+};
+
+const CHUNK = 100;
+const UID_DOMAIN = "yzox-command";
+
+type KeyDate = { label?: unknown; date?: unknown; time?: unknown; mandatory?: unknown; note?: unknown };
+
+function clip(text: string, max: number) {
+  const clean = text.replace(/\s+/g, " ").trim();
+  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
+}
+
+function projectTitle(p: { title: string | null; description: string | null } | null, fallback: string) {
+  return clip(p?.title ?? p?.description ?? fallback, 140);
+}
+
+function place(commune: string | null, canton: string | null) {
+  return [commune?.trim(), canton].filter(Boolean).join(", ");
+}
+
+function chunks<T>(items: T[], size: number) {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+function fail(what: string, error: { message: string } | null) {
+  if (error) throw new Error(`Lecture ${what} impossible : ${error.message}`);
+}
+
+/**
+ * Échéances entre deux jours suisses inclus (AAAA-MM-JJ), triées par jour, puis heure (heures précises d'abord), puis titre.
+ * Le client de l'utilisateur (page Agenda) ou le client admin (flux .ics) : chaque requête est bornée par la période.
+ */
+export async function buildAgendaEvents(client: Client, { from, to }: { from: string; to: string }): Promise<AgendaEvent[]> {
+  const fromUtc = zurichToUtc(from, "00:00");
+  const endUtc = zurichToUtc(addDays(to, 1), "00:00");
+
+  const [companies, tenders, dossiers, inquiries, actions, documents] = await Promise.all([
+    client.from("companies").select("id, name").eq("is_active", true),
+    client
+      .from("projects")
+      .select("id, title, description, commune, canton, offer_deadline")
+      .eq("kind", "appel_offres")
+      .gte("offer_deadline", fromUtc)
+      .lt("offer_deadline", endUtc)
+      .order("offer_deadline")
+      .limit(1000),
+    // Dossiers lus par l'IA pour les appels d'offres encore ouverts (ou sans délai connu).
+    client
+      .from("tender_dossiers")
+      .select("project_id, key_dates:extraction->key_dates, projects!inner(title, description, offer_deadline)")
+      .eq("status", "done")
+      .or(`offer_deadline.is.null,offer_deadline.gte."${fromUtc}"`, { referencedTable: "projects" })
+      .limit(500),
+    // Enquêtes pour lesquelles un brouillon existe (prise de contact préparée ou envoyée).
+    client
+      .from("offer_drafts")
+      .select("project_id, companies(name), projects!inner(title, description, commune, canton, kind, inquiry_end)")
+      .neq("status", "ignore")
+      .eq("projects.kind", "enquete")
+      .gte("projects.inquiry_end", from)
+      .lte("projects.inquiry_end", to)
+      .limit(1000),
+    client
+      .from("offer_drafts")
+      .select("id, project_id, company_id, next_action_on, outcome_note, projects(title, description), companies(name)")
+      .eq("status", "envoye")
+      .or("outcome.is.null,outcome.not.in.(gagne,perdu)")
+      .gte("next_action_on", from)
+      .lte("next_action_on", to)
+      .order("next_action_on")
+      .limit(500),
+    client
+      .from("company_documents")
+      .select("id, company_id, doc_type, label, expires_on, companies(name)")
+      .gte("expires_on", from)
+      .lte("expires_on", to)
+      .order("expires_on")
+      .limit(500),
+  ]);
+  fail("des entreprises", companies.error);
+  fail("des appels d'offres", tenders.error);
+  fail("des dossiers", dossiers.error);
+  fail("des enquêtes", inquiries.error);
+  fail("du suivi", actions.error);
+  fail("des documents", documents.error);
+
+  const events: AgendaEvent[] = [];
+  const companyNames = new Map((companies.data ?? []).map((c) => [c.id, c.name]));
+
+  // (a) Délais d'offre des appels d'offres pertinents (score 2 ou 3) pour une entreprise active.
+  const tenderRows = tenders.data ?? [];
+  const matched = new Map<string, Set<string>>();
+  for (const ids of chunks(tenderRows.map((t) => t.id), CHUNK)) {
+    const { data, error } = await client.from("project_matches").select("project_id, company_id").in("project_id", ids).gte("score", 2);
+    fail("des correspondances", error);
+    for (const m of data ?? []) {
+      if (!m.project_id || !m.company_id) continue;
+      const set = matched.get(m.project_id) ?? new Set<string>();
+      set.add(m.company_id);
+      matched.set(m.project_id, set);
+    }
+  }
+  const deadlineDays = new Map<string, string>();
+  for (const t of tenderRows) {
+    const companyIds = matched.get(t.id);
+    if (!companyIds || !t.offer_deadline) continue;
+    const names = [...companyIds]
+      .map((id) => companyNames.get(id))
+      .filter((name): name is string => Boolean(name))
+      .sort((a, b) => a.localeCompare(b, "fr"));
+    deadlineDays.set(t.id, zurichDate(t.offer_deadline));
+    events.push({
+      uid: `offre-${t.id}@${UID_DOMAIN}`,
+      type: "delai_offre",
+      date: zurichDate(t.offer_deadline),
+      start: new Date(t.offer_deadline).toISOString(),
+      title: `Remise des offres — ${projectTitle(t, "Appel d'offres")}`,
+      detail: [names.join(", "), place(t.commune, t.canton)].filter(Boolean).join(" · ") || undefined,
+      mandatory: false,
+      projectId: t.id,
+      href: `/projets/${t.id}`,
+    });
+  }
+
+  // (b) Dates clés des fiches de dossier (visite, questions, ouverture des offres…).
+  for (const d of dossiers.data ?? []) {
+    const keyDates = Array.isArray(d.key_dates) ? (d.key_dates as unknown as KeyDate[]) : [];
+    keyDates.forEach((k, index) => {
+      const date = typeof k?.date === "string" ? k.date.trim() : "";
+      if (!isIsoDay(date) || date < from || date > to) return;
+      const label = typeof k.label === "string" && k.label.trim() ? clip(k.label, 80) : "Date clé";
+      // Le délai de remise figure déjà en (a) : on ne le répète pas.
+      if (deadlineDays.get(d.project_id) === date && /remise|d[ée]p[ôo]t|offres?\b|soumission/i.test(label)) return;
+      const time = parseTime(typeof k.time === "string" ? k.time : null);
+      const note = typeof k.note === "string" ? clip(k.note, 300) : "";
+      events.push({
+        uid: `cle-${d.project_id}-${index}-${date}@${UID_DOMAIN}`,
+        type: "date_cle",
+        date,
+        start: time ? zurichToUtc(date, time) : undefined,
+        title: `${label} — ${projectTitle(d.projects, "Appel d'offres")}`,
+        detail: note || undefined,
+        mandatory: k.mandatory === true,
+        projectId: d.project_id,
+        href: `/projets/${d.project_id}#dossier`,
+      });
+    });
+  }
+
+  // (c) Fins d'enquête publique, une par projet (plusieurs entreprises peuvent avoir un brouillon).
+  type InquiryRow = NonNullable<typeof inquiries.data>[number];
+  const inquiryByProject = new Map<string, { project: InquiryRow["projects"]; names: Set<string> }>();
+  for (const row of inquiries.data ?? []) {
+    const entry = inquiryByProject.get(row.project_id) ?? { project: row.projects, names: new Set<string>() };
+    if (row.companies?.name) entry.names.add(row.companies.name);
+    inquiryByProject.set(row.project_id, entry);
+  }
+  for (const [projectId, { project, names }] of inquiryByProject) {
+    if (!project?.inquiry_end) continue;
+    events.push({
+      uid: `enquete-${projectId}@${UID_DOMAIN}`,
+      type: "fin_enquete",
+      date: project.inquiry_end,
+      title: `Fin d'enquête — ${projectTitle(project, "Mise à l'enquête")}`,
+      detail:
+        [[...names].sort((a, b) => a.localeCompare(b, "fr")).join(", "), place(project.commune, project.canton)]
+          .filter(Boolean)
+          .join(" · ") || undefined,
+      mandatory: false,
+      projectId,
+      href: `/projets/${projectId}`,
+    });
+  }
+
+  // (d) Prochaines actions notées dans le suivi commercial (affaires encore ouvertes).
+  for (const a of actions.data ?? []) {
+    if (!a.next_action_on) continue;
+    events.push({
+      uid: `action-${a.id}@${UID_DOMAIN}`,
+      type: "action",
+      date: a.next_action_on,
+      title: `Action : ${a.companies?.name ?? "Entreprise"} — ${projectTitle(a.projects, "Projet")}`,
+      detail: a.outcome_note ? clip(a.outcome_note, 300) : undefined,
+      mandatory: false,
+      projectId: a.project_id,
+      href: `/projets/${a.project_id}/offre/${a.company_id}`,
+    });
+  }
+
+  // (e) Attestations qui arrivent à échéance, sauf celles déjà remplacées par une plus récente du même type.
+  const docRows = documents.data ?? [];
+  const latest = new Map<string, string>();
+  if (docRows.length > 0) {
+    const { data: newer, error } = await client
+      .from("company_documents")
+      .select("company_id, doc_type, expires_on")
+      .in("company_id", [...new Set(docRows.map((d) => d.company_id))])
+      .gt("expires_on", docRows[0].expires_on!)
+      .limit(1000);
+    fail("des documents", error);
+    for (const d of newer ?? []) {
+      const key = `${d.company_id}|${d.doc_type}`;
+      if (d.expires_on && d.expires_on > (latest.get(key) ?? "")) latest.set(key, d.expires_on);
+    }
+  }
+  for (const d of docRows) {
+    if (!d.expires_on) continue;
+    if (d.doc_type !== "autre" && (latest.get(`${d.company_id}|${d.doc_type}`) ?? "") > d.expires_on) continue;
+    const company = d.companies?.name ?? "Entreprise";
+    events.push({
+      uid: `doc-${d.id}@${UID_DOMAIN}`,
+      type: "document",
+      date: d.expires_on,
+      title: `Échéance : ${clip(d.label ?? docTypeShort(d.doc_type), 80)} — ${company}`,
+      detail: "Attestation à renouveler",
+      mandatory: false,
+      href: `/entreprises/${d.company_id}#documents`,
+    });
+  }
+
+  // Comparaison simple (pas localeCompare) pour les dates et heures ISO.
+  const compare = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
+  return events.sort(
+    (a, b) =>
+      compare(a.date, b.date) ||
+      (a.start ? 0 : 1) - (b.start ? 0 : 1) ||
+      compare(a.start ?? "", b.start ?? "") ||
+      a.title.localeCompare(b.title, "fr"),
+  );
+}

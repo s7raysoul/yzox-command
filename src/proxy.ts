@@ -1,6 +1,13 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
+// Chemins accessibles sans session, comparés exactement : chacun vérifie lui-même son accès (jeton du flux .ics).
+const PUBLIC_PATHS = new Set(["/api/agenda.ics"]);
+
+function isPublicPath(pathname: string) {
+  return PUBLIC_PATHS.has(pathname);
+}
+
 // Rafraîchit la session Supabase à chaque requête et redirige les visiteurs non connectés.
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
@@ -27,6 +34,9 @@ export async function proxy(request: NextRequest) {
   );
 
   const { data } = await supabase.auth.getClaims();
+  if (isPublicPath(request.nextUrl.pathname)) {
+    return response;
+  }
   const isLoggedIn = Boolean(data?.claims);
   const isLoginPage = request.nextUrl.pathname.startsWith("/login");
 
