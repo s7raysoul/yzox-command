@@ -84,7 +84,12 @@ export default async function ToValidatePage() {
 
       {sent && sent.length > 0 && (
         <section className="space-y-2">
-          <h2 className="font-semibold">Envoyés récemment</h2>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="font-semibold">Envoyés récemment</h2>
+            <Link href="/suivi" className="text-sm font-medium text-accent hover:underline">
+              Suivre les réponses →
+            </Link>
+          </div>
           <ul className="divide-y divide-line rounded-2xl border border-line bg-surface text-sm">
             {sent.map((d) => (
               <li key={d.id} className="flex flex-wrap justify-between gap-2 px-4 py-3">

@@ -34,8 +34,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <NavLink href="/a-valider" icon="inbox" badge={toValidate ?? 0}>
         À valider
       </NavLink>
+      <NavLink href="/suivi" icon="pipeline">
+        Suivi
+      </NavLink>
       <NavLink href="/entreprises" icon="companies">
         Entreprises
+      </NavLink>
+      <NavLink href="/statistiques" icon="chart">
+        Statistiques
       </NavLink>
     </>
   );
@@ -71,7 +77,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <nav className="flex gap-1 overflow-x-auto px-3 pb-2">{nav}</nav>
       </header>
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 lg:px-10 lg:py-10">{children}</main>
+      <main className="mx-auto w-full min-w-0 max-w-6xl flex-1 px-4 py-8 lg:px-10 lg:py-10">{children}</main>
     </div>
   );
 }

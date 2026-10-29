@@ -8,6 +8,8 @@ const ICONS = {
   projects: "M4 5h16M4 12h16M4 19h10",
   inbox: "M4 13h4l2 3h4l2-3h4M4 13l2-8h12l2 8v6H4v-6Z",
   companies: "M4 21V7l8-4 8 4v14M9 21v-5h6v5M8 10h.01M12 10h.01M16 10h.01M8 13.5h.01M12 13.5h.01M16 13.5h.01",
+  pipeline: "M4 4h4v16H4V4ZM10 4h4v11h-4V4ZM16 4h4v6h-4V4Z",
+  chart: "M4 4v16h16M8 16v-4M12 16V8M16 16v-6",
 } as const;
 
 export type NavIcon = keyof typeof ICONS;

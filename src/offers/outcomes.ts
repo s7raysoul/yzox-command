@@ -1,0 +1,64 @@
+/** Suite donnée à un envoi, dans l'ordre du parcours commercial (saisie à la main sur la page « Suivi »). */
+export const OUTCOMES = [
+  { code: "en_attente", label: "En attente", className: "bg-surface-2 text-muted" },
+  { code: "reponse", label: "Réponse reçue", className: "bg-accent-soft text-accent" },
+  { code: "visite", label: "Visite", className: "bg-accent-soft text-accent" },
+  { code: "devis", label: "Devis envoyé", className: "bg-warning-soft text-warning" },
+  { code: "gagne", label: "Gagné", className: "bg-success-soft text-success" },
+  { code: "perdu", label: "Perdu", className: "bg-danger-soft text-danger" },
+] as const;
+
+export type OutcomeCode = (typeof OUTCOMES)[number]["code"];
+
+export const OUTCOME_CODES: readonly string[] = OUTCOMES.map((o) => o.code);
+
+/** Affaires terminées : plus d'action à prévoir. */
+export const CLOSED_OUTCOMES: readonly string[] = ["gagne", "perdu"];
+
+/** Résultats pour lesquels un montant a un sens (devis, affaire gagnée ou perdue). */
+export const OUTCOMES_WITH_AMOUNT: readonly string[] = ["devis", "gagne", "perdu"];
+
+export type OutcomeState = { error?: string; message?: string } | null;
+
+const REPLIED: readonly string[] = ["reponse", "visite", "devis", "gagne"];
+const QUOTED: readonly string[] = ["devis", "gagne"];
+
+/**
+ * Jalons du suivi : la première réponse et le premier devis sont datés une seule fois,
+ * et restent acquis si l'affaire est perdue ensuite.
+ */
+export function nextMilestones(
+  current: { replied_at: string | null; quoted_at: string | null },
+  outcome: string,
+  now: string,
+) {
+  return {
+    replied_at: current.replied_at ?? (REPLIED.includes(outcome) ? now : null),
+    quoted_at: current.quoted_at ?? (QUOTED.includes(outcome) ? now : null),
+  };
+}
+
+/**
+ * Montant saisi en CHF : « 12'500.50 », « 12 500,50 », « CHF 12500 » ou « 12'500.– ».
+ * Vide : null. Illisible ou négatif : NaN.
+ */
+export function parseChf(value: string | null | undefined): number | null {
+  let text = (value ?? "").trim();
+  if (!text) return null;
+  text = text
+    .replace(/^(chf|fr\.)\s*/i, "")
+    .replace(/\s*chf$/i, "")
+    .replace(/[\s'’]/g, "")
+    .replace(/[.,][-–—]$/, "");
+  // Avec virgule et point, le dernier des deux sépare les centimes.
+  const decimal = Math.max(text.lastIndexOf("."), text.lastIndexOf(","));
+  if (decimal >= 0) text = `${text.slice(0, decimal).replace(/[.,]/g, "")}.${text.slice(decimal + 1)}`;
+  return /^\d+(\.\d+)?$/.test(text) ? Number(text) : NaN;
+}
+
+const chf = new Intl.NumberFormat("fr-CH", { style: "currency", currency: "CHF", maximumFractionDigits: 0 });
+const chfCents = new Intl.NumberFormat("fr-CH", { style: "currency", currency: "CHF", minimumFractionDigits: 2 });
+
+export function formatChf(value: number) {
+  return Number.isInteger(value) ? chf.format(value) : chfCents.format(value);
+}

@@ -43,6 +43,14 @@ export async function createDraft(
         recipient_email: kind === "offre" ? project.contact_email : null,
         sent_at: null,
         send_error: null,
+        // Un brouillon régénéré repart de zéro, suivi commercial compris.
+        outcome: null,
+        outcome_amount: null,
+        outcome_note: null,
+        next_action_on: null,
+        outcome_updated_at: null,
+        replied_at: null,
+        quoted_at: null,
       },
       { onConflict: "project_id,company_id" },
     );

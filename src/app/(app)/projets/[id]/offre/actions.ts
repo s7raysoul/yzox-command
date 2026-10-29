@@ -18,7 +18,7 @@ export async function saveDraft(draftId: string, _prev: DraftActionState, formDa
   const { supabase } = await requireUser();
   const { data: draft } = await supabase
     .from("offer_drafts")
-    .select("project_id, content")
+    .select("project_id, content, sent_at, outcome")
     .eq("id", draftId)
     .maybeSingle();
   if (!draft) return { error: "Brouillon introuvable." };
@@ -38,25 +38,32 @@ export async function saveDraft(draftId: string, _prev: DraftActionState, formDa
       .map((q) => q.trim())
       .filter(Boolean);
   }
-  const status = String(formData.get("status") ?? "brouillon");
+  const formStatus = String(formData.get("status") ?? "brouillon");
+  const status = STATUSES.includes(formStatus) ? formStatus : "brouillon";
+  // Marqué « Envoyé » à la main (messagerie personnelle, dépôt sur simap) : le suivi commercial démarre aussi.
+  const now = new Date().toISOString();
+  const markedSent = !sending && status === "envoye" && !draft.sent_at;
 
   const { error } = await supabase
     .from("offer_drafts")
     .update({
       content: content as unknown as NonNullable<Json>,
-      status: STATUSES.includes(status) ? status : "brouillon",
+      status,
       recipient_email: recipient,
+      ...(markedSent ? { sent_at: now, ...(draft.outcome ? {} : { outcome: "en_attente", outcome_updated_at: now }) } : {}),
     })
     .eq("id", draftId);
   if (error) return { error: "Enregistrement impossible." };
   revalidatePath(`/projets/${draft.project_id}`);
   revalidatePath("/a-valider");
+  revalidatePath("/suivi");
   if (!sending) return { message: "Enregistré." };
 
   // Envoi, uniquement sur action explicite de l'utilisateur (bouton « Valider et envoyer »).
   const result = await sendSavedDraft(supabase, draftId);
   revalidatePath(`/projets/${draft.project_id}`);
   revalidatePath("/a-valider");
+  revalidatePath("/suivi");
   return result;
 }
 
@@ -65,6 +72,7 @@ export async function sendDraftFromList(draftId: string): Promise<DraftActionSta
   const { supabase } = await requireUser();
   const result = await sendSavedDraft(supabase, draftId);
   revalidatePath("/a-valider");
+  revalidatePath("/suivi");
   return result;
 }
 

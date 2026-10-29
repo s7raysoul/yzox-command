@@ -92,9 +92,10 @@ Prévu à l'origine :
 - L'utilisateur valide, puis le message part depuis la boîte de l'entreprise.
 
 ### Étape 6 — Suivi commercial
-- Statuts : nouveau → contacté → relancé → devis → gagné / perdu.
+- ✅ Statuts après l'envoi (29.10.2026) : en attente → réponse reçue → visite → devis envoyé → gagné / perdu, avec montant en CHF, note et prochaine action (page « Suivi », colonnes `outcome*` de `offer_drafts`). La première réponse et le premier devis restent datés même si l'affaire est perdue ensuite.
 - Relances proposées automatiquement (par exemple quand le permis est délivré).
-- Statistiques : taux de réponse par entreprise, par canton et par type de projet.
+- ✅ Statistiques (29.10.2026) : page « Statistiques » sur 30 jours, 90 jours ou 12 mois. Taux de réponse et de réussite et CHF gagnés par entreprise, par canton et par source, communes et architectes qui répondent le plus. Calcul en base (fonctions SQL), sans limite de lignes.
+- ✅ Tableau de bord : actions à faire aujourd'hui ou en retard, devis en cours.
 
 ## Ce qu'il faut de ta part
 

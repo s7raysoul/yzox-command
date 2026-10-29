@@ -1,14 +1,15 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
-import { formatDateTime } from "@/lib/format";
+import { formatDate, formatDateTime, todayZurich } from "@/lib/format";
 import { CFC_LABELS, SOURCES } from "@/lib/referentiels";
+import { formatChf } from "@/offers/outcomes";
 import { CollectButton } from "./collect-button";
 
 type Supabase = Awaited<ReturnType<typeof requireUser>>["supabase"];
 
 async function loadDashboard(supabase: Supabase) {
   const weekAgo = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString().slice(0, 10);
-  const [companies, projectsTotal, projectsWeek, runs, sourceCounts] = await Promise.all([
+  const [companies, projectsTotal, projectsWeek, runs, sourceCounts, followUp] = await Promise.all([
     supabase.from("companies").select("id, name, cfc_codes, is_active").order("name"),
     supabase.from("projects").select("id", { count: "exact", head: true }),
     supabase.from("projects").select("id", { count: "exact", head: true }).gte("published_on", weekAgo),
@@ -23,6 +24,7 @@ async function loadDashboard(supabase: Supabase) {
         return [s.code, count ?? 0] as const;
       }),
     ),
+    loadFollowUp(supabase),
   ]);
 
   // Projets pertinents des 7 derniers jours, par entreprise (comptés en base : pas de limite de lignes).
@@ -46,16 +48,45 @@ async function loadDashboard(supabase: Supabase) {
   for (const run of runs.data ?? []) {
     if (!lastRuns.has(run.source)) lastRuns.set(run.source, run);
   }
-  return { companies, projectsTotal, projectsWeek, lastRuns, matchCounts, totals };
+  return { companies, projectsTotal, projectsWeek, lastRuns, matchCounts, totals, followUp };
+}
+
+/** Suivi commercial : actions prévues aujourd'hui ou en retard, devis en attente de réponse. */
+async function loadFollowUp(supabase: Supabase) {
+  const today = todayZurich();
+  const [due, quotes] = await Promise.all([
+    supabase
+      .from("offer_drafts")
+      .select("id, project_id, company_id, next_action_on, projects(title, description), companies(name)", { count: "exact" })
+      .eq("status", "envoye")
+      .or("outcome.is.null,outcome.not.in.(gagne,perdu)")
+      .lte("next_action_on", today)
+      .order("next_action_on", { ascending: true })
+      .limit(5),
+    supabase
+      .from("offer_drafts")
+      .select("outcome_amount", { count: "exact" })
+      .eq("status", "envoye")
+      .eq("outcome", "devis")
+      .limit(1000),
+  ]);
+  return {
+    today,
+    due: due.data ?? [],
+    dueCount: due.count ?? 0,
+    quoteCount: quotes.count ?? 0,
+    quoteAmount: (quotes.data ?? []).reduce((sum, q) => sum + Number(q.outcome_amount ?? 0), 0),
+  };
 }
 
 export default async function DashboardPage() {
   const { supabase } = await requireUser();
-  const { companies, projectsTotal, projectsWeek, lastRuns, matchCounts, totals } = await loadDashboard(supabase);
+  const { companies, projectsTotal, projectsWeek, lastRuns, matchCounts, totals, followUp } = await loadDashboard(supabase);
 
   const activeCompanies = (companies.data ?? []).filter((c) => c.is_active);
 
   const weekTotal = projectsWeek.count ?? 0;
+  const moreDue = followUp.dueCount - followUp.due.length;
 
   return (
     <div className="space-y-8">
@@ -136,6 +167,55 @@ export default async function DashboardPage() {
               );
             })}
           </ul>
+        </Panel>
+      </section>
+
+      <section className="grid gap-6 lg:grid-cols-5">
+        <Panel title="Suivi : actions à faire" action={{ href: "/suivi", label: "Ouvrir le suivi" }} className="lg:col-span-3">
+          {followUp.dueCount === 0 ? (
+            <p className="py-3 text-sm text-muted">Aucune action prévue aujourd&apos;hui ni en retard.</p>
+          ) : (
+            <>
+              <ul className="divide-y divide-line">
+                {followUp.due.map((d) => {
+                  const late = d.next_action_on != null && d.next_action_on < followUp.today;
+                  return (
+                    <li key={d.id}>
+                      <Link
+                        href={`/projets/${d.project_id}/offre/${d.company_id}`}
+                        className="-mx-2 flex items-center justify-between gap-4 rounded-lg px-2 py-3 transition-colors hover:bg-surface-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate font-medium">{d.projects?.title ?? d.projects?.description ?? "Projet"}</p>
+                          <p className="mt-0.5 truncate text-sm text-muted">{d.companies?.name}</p>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <p className={`text-sm font-medium ${late ? "text-danger" : "text-fg-2"}`}>{late ? "En retard" : "Aujourd'hui"}</p>
+                          {late && <p className="text-[11px] text-muted">depuis le {formatDate(d.next_action_on)}</p>}
+                        </div>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+              {moreDue > 0 && (
+                <p className="pt-2 text-sm text-muted">
+                  Et {moreDue} autre{moreDue > 1 ? "s" : ""} dans le suivi.
+                </p>
+              )}
+            </>
+          )}
+        </Panel>
+
+        <Panel title="Devis en cours" action={{ href: "/statistiques", label: "Statistiques" }} className="lg:col-span-2">
+          <p className="mt-2 text-4xl font-semibold tracking-tight tabular-nums">{followUp.quoteCount.toLocaleString("fr-CH")}</p>
+          <p className="mt-1 text-sm text-muted">
+            {followUp.quoteCount === 0
+              ? "Aucun devis en attente de réponse."
+              : followUp.quoteAmount > 0
+                ? `${formatChf(followUp.quoteAmount)} au total, en attente de réponse.`
+                : "En attente de réponse (montants non renseignés)."}
+          </p>
         </Panel>
       </section>
     </div>

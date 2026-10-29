@@ -11,7 +11,7 @@ export async function sendSavedDraft(
 ): Promise<{ error?: string; message?: string }> {
   const { data: draft } = await supabase
     .from("offer_drafts")
-    .select("kind, content, recipient_email, company_id, projects(*), companies(*)")
+    .select("kind, content, recipient_email, company_id, outcome, projects(*), companies(*)")
     .eq("id", draftId)
     .maybeSingle();
   if (!draft?.projects || !draft.companies) return { error: "Brouillon introuvable." };
@@ -26,9 +26,16 @@ export async function sendSavedDraft(
     await supabase.from("offer_drafts").update({ send_error: message }).eq("id", draftId);
     return { error: `Envoi impossible : ${message}` };
   }
+  const now = new Date().toISOString();
   await supabase
     .from("offer_drafts")
-    .update({ status: "envoye", sent_at: new Date().toISOString(), send_error: null })
+    .update({
+      status: "envoye",
+      sent_at: now,
+      send_error: null,
+      // Le suivi commercial démarre « en attente » (sans écraser un suivi déjà saisi).
+      ...(draft.outcome ? {} : { outcome: "en_attente", outcome_updated_at: now }),
+    })
     .eq("id", draftId);
   return { message: `Envoyé à ${draft.recipient_email}.` };
 }

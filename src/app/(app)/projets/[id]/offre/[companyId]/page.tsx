@@ -66,7 +66,11 @@ export default async function OfferPage({ params }: { params: Promise<{ id: stri
           <section className="rounded-2xl border border-line bg-surface p-5 lg:col-span-2">
             {draft.sent_at && (
               <p className="mb-4 rounded-lg bg-success-soft px-3 py-2 text-sm text-success">
-                Envoyé le {formatDateTime(draft.sent_at)} à {draft.recipient_email}.
+                Envoyé le {formatDateTime(draft.sent_at)}
+                {draft.recipient_email && ` à ${draft.recipient_email}`}.{" "}
+                <Link href="/suivi" className="font-medium underline">
+                  Suivre la réponse
+                </Link>
               </p>
             )}
             <DraftEditor

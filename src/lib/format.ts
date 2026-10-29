@@ -21,3 +21,15 @@ export function formatDate(value: string | null | undefined) {
 export function formatDateTime(value: string | null | undefined) {
   return value ? dateTimeFormat.format(new Date(value)) : null;
 }
+
+const isoDayFormat = new Intl.DateTimeFormat("en-CA", {
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  timeZone: "Europe/Zurich",
+});
+
+/** Date du jour en Suisse (AAAA-MM-JJ), quel que soit le fuseau du serveur. */
+export function todayZurich(now = new Date()) {
+  return isoDayFormat.format(now);
+}

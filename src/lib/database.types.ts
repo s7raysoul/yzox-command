@@ -93,14 +93,14 @@ isOneToOne: true
                   ]
                 },"offer_drafts": {
                   Row: {
-                    "company_id": string,"content": NonNullable<Json>,"created_at": string,"created_by": string | null,"id": string,"input_tokens": number | null,"kind": string,"model": string | null,"output_tokens": number | null,"project_id": string,"recipient_email": string | null,"send_error": string | null,"sent_at": string | null,"status": string,"updated_at": string
+                    "company_id": string,"content": NonNullable<Json>,"created_at": string,"created_by": string | null,"id": string,"input_tokens": number | null,"kind": string,"model": string | null,"next_action_on": string | null,"outcome": string | null,"outcome_amount": number | null,"outcome_note": string | null,"outcome_updated_at": string | null,"output_tokens": number | null,"project_id": string,"quoted_at": string | null,"recipient_email": string | null,"replied_at": string | null,"send_error": string | null,"sent_at": string | null,"status": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "company_id": string,"content"?: NonNullable<Json>,"created_at"?: string,"created_by"?: string | null,"id"?: string,"input_tokens"?: number | null,"kind": string,"model"?: string | null,"output_tokens"?: number | null,"project_id": string,"recipient_email"?: string | null,"send_error"?: string | null,"sent_at"?: string | null,"status"?: string,"updated_at"?: string
+                    "company_id": string,"content"?: NonNullable<Json>,"created_at"?: string,"created_by"?: string | null,"id"?: string,"input_tokens"?: number | null,"kind": string,"model"?: string | null,"next_action_on"?: string | null,"outcome"?: string | null,"outcome_amount"?: number | null,"outcome_note"?: string | null,"outcome_updated_at"?: string | null,"output_tokens"?: number | null,"project_id": string,"quoted_at"?: string | null,"recipient_email"?: string | null,"replied_at"?: string | null,"send_error"?: string | null,"sent_at"?: string | null,"status"?: string,"updated_at"?: string
                   }
                   Update: {
-                    "company_id"?: string,"content"?: NonNullable<Json>,"created_at"?: string,"created_by"?: string | null,"id"?: string,"input_tokens"?: number | null,"kind"?: string,"model"?: string | null,"output_tokens"?: number | null,"project_id"?: string,"recipient_email"?: string | null,"send_error"?: string | null,"sent_at"?: string | null,"status"?: string,"updated_at"?: string
+                    "company_id"?: string,"content"?: NonNullable<Json>,"created_at"?: string,"created_by"?: string | null,"id"?: string,"input_tokens"?: number | null,"kind"?: string,"model"?: string | null,"next_action_on"?: string | null,"outcome"?: string | null,"outcome_amount"?: number | null,"outcome_note"?: string | null,"outcome_updated_at"?: string | null,"output_tokens"?: number | null,"project_id"?: string,"quoted_at"?: string | null,"recipient_email"?: string | null,"replied_at"?: string | null,"send_error"?: string | null,"sent_at"?: string | null,"status"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -235,7 +235,16 @@ isOneToOne: true
                 }
           }
           Functions: {
-            [_ in never]: never
+            "outcome_stats":
+{ Args: { "p_since": string }; Returns: {
+              "dimension": string,"key": string,"lost": number,"prepared": number,"quotes": number,"replies": number,"sent": number,"won": number,"won_amount": number
+            }[]
+                           },
+"outcome_top":
+{ Args: { "p_dimension": string,"p_limit": number,"p_since": string }; Returns: {
+              "key": string,"replies": number,"won": number,"won_amount": number
+            }[]
+                           }
           }
           Enums: {
             [_ in never]: never

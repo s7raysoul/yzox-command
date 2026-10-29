@@ -62,6 +62,14 @@ Pour l'analyse des projets, le modèle par défaut est `claude-opus-5-5`. Pour e
 - **Envoi** : chaque entreprise configure sa boîte Infomaniak (`mail.infomaniak.com`, port 465) dans sa fiche. Le mot de passe est chiffré avec `ENCRYPTION_KEY` (`.env.local`) et n'est jamais réaffiché. Un e-mail ne part qu'au clic sur « Valider et envoyer », avec une copie cachée à l'entreprise.
 - **Test local** : le serveur de messagerie de Supabase (Mailpit) reçoit les e-mails sur `127.0.0.1:56325` ; on les lit sur http://127.0.0.1:56324.
 
+## Suivi commercial et statistiques
+
+- **Suivi** (`/suivi`) : chaque envoi démarre « en attente ». On note ensuite à la main la suite donnée : réponse reçue, visite, devis envoyé, gagné ou perdu, avec un montant en CHF, une note et la date de la prochaine action. Un brouillon marqué « Envoyé » à la main (messagerie personnelle, dépôt sur simap) entre aussi dans le suivi.
+- **Tableau de bord** : les actions prévues aujourd'hui ou en retard, et les devis en cours avec leur montant total.
+- **Statistiques** (`/statistiques`, sur 30 jours, 90 jours ou 12 mois) : brouillons préparés, envois, réponses, devis, affaires gagnées et perdues, taux de réponse et de réussite, CHF gagnés, par entreprise, par canton et par source. On y trouve aussi les communes et les architectes qui répondent le plus.
+- Les chiffres sont calculés en base (fonctions `outcome_stats` et `outcome_top`, réservées aux utilisateurs connectés).
+- Régénérer un brouillon avec l'IA remet son suivi à zéro.
+
 ## Commandes utiles
 
 | Commande | Rôle |
