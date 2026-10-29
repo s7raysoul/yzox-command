@@ -51,6 +51,8 @@ Crée un dépôt **privé** vide sur GitHub, par exemple `yzox-command`, et donn
 | `JOB_SECRET` | à générer avec la même commande (une autre valeur) |
 | `APP_URL` | l'adresse du site, par ex. `https://yzox-command.netlify.app` |
 
+   Facultatives (les valeurs par défaut conviennent) : `OFFER_MODEL` (`claude-haiku-5-5`), `DOSSIER_MODEL` (`claude-opus-5-5`), `FOLLOWUP_MODEL` (`claude-haiku-5-5`), `FOLLOWUP_DAYS` (`10`), `ARCHITECT_FINDER_MODEL` (`claude-sonnet-5-5`), `ESTIMATE_MODEL` (`claude-haiku-5-5`).
+
    Commande pour générer une valeur aléatoire :
 
    ```bash
@@ -81,3 +83,20 @@ Crée un dépôt **privé** vide sur GitHub, par exemple `yzox-command`, et donn
 - **6h30 UTC** : e-mails des architectes qui manquent aux prises de contact à valider, cherchés sur le web (fonction `daily-architects`).
 - **6h45 UTC** : récapitulatif du matin envoyé à l'équipe, s'il est activé dans **Paramètres** et s'il y a quelque chose à signaler (fonction `daily-digest`).
 - Les boutons « Lancer la collecte », « Préparer les brouillons », « Préparer avec l'IA » et le dépôt de dossier lancent des **tâches de fond** (15 minutes au maximum), suivies dans la page.
+
+## Mettre à jour un site déjà en ligne
+
+Quand une mise à jour ajoute des migrations (dossier `supabase/migrations/`), applique-les à la base en ligne **avant** de déployer le code :
+
+```bash
+pnpm supabase migration list --linked   # migrations pas encore appliquées : colonne « Remote » vide
+pnpm supabase db push --linked
+```
+
+Mise à jour « fonctionnalités v2 » (29.10.2026) : 11 migrations, de `20261029100000_suivi_commercial.sql` à `20261029191000_acces_membres_equipe.sql`. Elles ajoutent les tables `follow_ups`, `architects`, `company_documents`, `app_settings`, `price_items`, `estimates`, `profiles`, `project_notes`, le dépôt privé `documents` et la nouvelle version de la vue `project_matches`. Les comptes déjà créés deviennent administrateurs ; les personnes invitées ensuite reçoivent le rôle choisi dans la page « Équipe ».
+
+Après le déploiement :
+- les nouvelles fonctions planifiées (`daily-followups`, `daily-architects`, `daily-digest`) apparaissent dans **Logs → Functions** de Netlify ;
+- dans chaque fiche entreprise, renseigne la **localité de base** et le **rayon** (sinon aucun projet n'est écarté) ;
+- dans **Paramètres**, active le récapitulatif du matin (destinataires et boîte d'envoi), puis envoie un récapitulatif de test ;
+- dans **Agenda**, copie le lien d'abonnement dans ton calendrier.

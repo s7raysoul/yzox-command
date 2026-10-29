@@ -1,6 +1,6 @@
 # Yzox Command
 
-Veille des mises à l'enquête et des appels d'offres en Suisse romande (VD, FR, VS, GE, NE) pour les entreprises du groupe.
+Veille des mises à l'enquête et des appels d'offres en Suisse romande (VD, FR, GE, NE ; le Valais est abandonné depuis le 28.10.2026) pour les entreprises du groupe.
 
 - Sources de données : [docs/sources.md](docs/sources.md)
 - Plan de construction : [docs/plan.md](docs/plan.md)
@@ -63,8 +63,10 @@ Pour l'analyse des projets, le modèle par défaut est `claude-opus-5-5`. Pour e
 
 ## Offres et envoi des e-mails
 
-- Sur la fiche d'un projet, « Préparer avec l'IA » rédige l'offre ou la prise de contact pour une entreprise (modèle `OFFER_MODEL`, par défaut `claude-opus-5-5`).
-- La page **À valider** regroupe les brouillons. Le bouton « Préparer les brouillons de la semaine » rédige ceux des projets très pertinents (6 par clic au maximum).
+- Sur la fiche d'un projet, « Préparer avec l'IA » rédige l'offre ou la prise de contact pour une entreprise (modèle `OFFER_MODEL`, par défaut `claude-haiku-5-5`).
+- **Brouillons automatiques** : chaque matin à 5h45 UTC (fonction `daily-drafts`, tâche `drafts`), un brouillon est préparé pour chaque projet vaudois pertinent ou très pertinent (score 2 ou 3) des 3 derniers jours, une tâche par entreprise (80 au plus par entreprise ; règles `AUTO_DRAFTS` de `src/offers/create.ts`). Le bouton « Préparer les brouillons de la semaine » de la page **À valider** applique les mêmes règles.
+- La page **À valider** regroupe les brouillons et les relances à relire.
+- **N° officiel du dossier** : la liste et la fiche des projets affichent le n° selon la source (n° CAMAC pour Vaud, FRIAC pour Fribourg, SATAC pour Neuchâtel, n° de dossier pour Genève, n° simap) ; il est transmis à l'IA pour être cité dans l'objet et le texte des e-mails.
 - **Envoi** : chaque entreprise configure sa boîte Infomaniak (`mail.infomaniak.com`, port 465) dans sa fiche. Le mot de passe est chiffré avec `ENCRYPTION_KEY` (`.env.local`) et n'est jamais réaffiché. Un e-mail ne part qu'au clic sur « Valider et envoyer », avec une copie cachée à l'entreprise.
 - **Test local** : le serveur de messagerie de Supabase (Mailpit) reçoit les e-mails sur `127.0.0.1:56325` ; on les lit sur http://127.0.0.1:56324.
 
@@ -129,6 +131,32 @@ Pour l'analyse des projets, le modèle par défaut est `claude-opus-5-5`. Pour e
 - **Chiffrage d'un appel d'offres** (section « Aide au chiffrage » de la page du projet) : on choisit l'entreprise et on dépose la série de prix (.xlsx ou CSV, 20 Mo au maximum ; les fichiers CAN/SIA 451 sont à exporter en Excel). La tâche de fond `estimate` lit les positions (n°, désignation, quantité, unité ; les lignes sans quantité servent de titres de chapitre), puis `claude-haiku-5-5` (`ESTIMATE_MODEL`) rapproche chaque position d'un article de la bibliothèque, par lots de 60. Le fichier est supprimé dès qu'il a été lu.
 - **Aucun prix inventé** : le modèle ne donne qu'un identifiant d'article ; le prix est repris de la bibliothèque, une unité différente (m2 contre m3) est refusée, et une position sans équivalent reste vide, surlignée, « à chiffrer ». Les prix unitaires se corrigent dans le tableau (totaux recalculés par le serveur) ; ce sont des indications à valider par l'entreprise avant toute offre.
 - « Télécharger en Excel » (`/api/estimations/<id>/xlsx`) : positions, prix, totaux (formules) et ligne TOTAL ; les positions sans prix gardent des cellules vides. Un chiffrage par projet et par entreprise (table `estimates`) : un nouveau dépôt remplace le précédent.
+
+## Tâches planifiées (Netlify)
+
+Fonctions planifiées de `netlify/functions/` : chacune ne fait que lancer une tâche de fond (`jobs-background`, 15 minutes au plus). Heures en UTC (heure suisse : +1 h en hiver, +2 h en été).
+
+| Heure (UTC) | Fonction | Tâche | Rôle |
+|---|---|---|---|
+| 5h00 | `daily` | `daily` → `collect` | Une collecte par source, suivie de l'analyse ; position des localités de base manquantes |
+| 5h45 | `daily-drafts` | `drafts` | Brouillons des projets vaudois pertinents (une tâche par entreprise) |
+| 6h15 | `daily-followups` | `followups` | Décisions CAMAC relues, relances à valider |
+| 6h30 | `daily-architects` | `architects` | Projets reliés aux architectes, e-mails manquants cherchés sur le web |
+| 6h45 | `daily-digest` | `digest` | Récapitulatif du matin à l'équipe (s'il est activé) |
+
+## Variables d'environnement
+
+Voir `.env.example`. En plus de Supabase (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`), `ANTHROPIC_API_KEY`, `ENCRYPTION_KEY`, et en production `APP_URL` et `JOB_SECRET` :
+
+| Variable | Défaut | Rôle |
+|---|---|---|
+| `ANALYSIS_MODEL` | `claude-opus-5-5` (`claude-haiku-5-5` conseillé) | Tri des projets |
+| `DOSSIER_MODEL` | `claude-opus-5-5` | Lecture des dossiers d'appel d'offres |
+| `OFFER_MODEL` | `claude-haiku-5-5` | Rédaction des offres et prises de contact |
+| `FOLLOWUP_MODEL` | `claude-haiku-5-5` | Rédaction des relances |
+| `FOLLOWUP_DAYS` | `10` | Jours sans réponse avant de proposer une relance |
+| `ARCHITECT_FINDER_MODEL` | `claude-sonnet-5-5` | Recherche web des e-mails des architectes |
+| `ESTIMATE_MODEL` | `claude-haiku-5-5` | Aide au chiffrage |
 
 ## Commandes utiles
 

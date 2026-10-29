@@ -1,6 +1,6 @@
 # Plan de construction — Yzox-Command
 
-Application web multi-entreprises. Des agents IA repèrent chaque jour les nouvelles mises à l'enquête et les nouveaux appels d'offres en **VD, FR, VS, GE et NE**. Ils les trient pour chaque entreprise et préparent les prises de contact. Les sources sont détaillées dans [sources.md](sources.md).
+Application web multi-entreprises. Des agents IA repèrent chaque jour les nouvelles mises à l'enquête et les nouveaux appels d'offres en **VD, FR, GE et NE** (Valais abandonné le 28.10.2026). Ils les trient pour chaque entreprise et préparent les prises de contact. Les sources sont détaillées dans [sources.md](sources.md).
 
 ## Principes
 
@@ -13,8 +13,13 @@ Application web multi-entreprises. Des agents IA repèrent chaque jour les nouve
 
 - **Next.js** (TypeScript) pour l'application web.
 - **Supabase** (Postgres) pour la base de données, les comptes utilisateurs et le stockage. On développe en local, puis on met en ligne.
-- **API Claude** : `claude-haiku-5-5` pour trier et extraire en volume, `claude-sonnet-5-5` pour rédiger les offres.
-- **Tâches planifiées** pour la collecte quotidienne.
+- **API Claude** : `claude-haiku-5-5` pour trier, rédiger les offres et les relances et rapprocher les séries de prix ; `claude-opus-5-5` pour lire les dossiers d'appel d'offres ; `claude-sonnet-5-5` avec la recherche web pour trouver l'e-mail des architectes. Chaque modèle se change par une variable (`ANALYSIS_MODEL`, `OFFER_MODEL`, `FOLLOWUP_MODEL`, `DOSSIER_MODEL`, `ARCHITECT_FINDER_MODEL`, `ESTIMATE_MODEL`).
+- **Tâches planifiées** (fonctions Netlify, heures UTC), qui lancent chacune une tâche de fond :
+  - 5h00 `daily` : collecte par source et analyse, position des localités de base manquantes ;
+  - 5h45 `daily-drafts` : brouillons des projets vaudois pertinents ;
+  - 6h15 `daily-followups` : décisions CAMAC et relances à valider ;
+  - 6h30 `daily-architects` : liens projet → architecte et recherche des e-mails manquants ;
+  - 6h45 `daily-digest` : récapitulatif du matin à l'équipe.
 - **Envoi** depuis la boîte mail de l'entreprise, pas depuis un outil de mailing de masse.
 
 ## Étapes
@@ -81,7 +86,9 @@ Prévu à l'origine :
   - appel d'offres : lettre d'accompagnement, organisation et méthodologie, présentation des références, pièces à joindre, questions à l'adjudicateur, points à vérifier ;
   - mise à l'enquête : e-mail et courrier à l'architecte, relance prévue.
 - **Brouillon modifiable**, avec un statut (brouillon, prêt, envoyé) et un export Word. L'e-mail s'ouvre dans la messagerie de l'utilisateur. Rien n'est envoyé automatiquement.
-- **Page « À valider »** : tous les brouillons à relire. Préparation en lot des projets très pertinents de la semaine (2 par entreprise, 6 par clic).
+- **Page « À valider »** : tous les brouillons à relire.
+- ✅ Brouillon automatique pour chaque opportunité vaudoise (28.10.2026) : chaque matin à 5h45 UTC (fonction `daily-drafts`), un brouillon pour chaque projet vaudois pertinent ou très pertinent des 3 derniers jours, une tâche par entreprise ; le bouton « Préparer les brouillons de la semaine » applique les mêmes règles (`AUTO_DRAFTS`).
+- ✅ N° officiel du dossier (29.10.2026) : n° CAMAC, FRIAC, SATAC ou simap affiché dans la liste et la fiche des projets, et cité par l'IA dans l'objet et le texte des e-mails.
 - **Envoi** : boîte Infomaniak de chaque entreprise (SMTP, mot de passe chiffré AES-256-GCM, table `company_mail_settings` sans accès navigateur). « Valider et envoyer » envoie depuis l'adresse de l'entreprise, avec une copie cachée. Le statut passe à « envoyé ».
 - **Reste manuel** : le dépôt de l'offre sur simap (engagement juridique). L'e-mail de l'architecte est cherché automatiquement depuis le 29.10.2026 (carnet des architectes, Étape 6), sauf pour Vaud et Genève où les sources ouvertes ne donnent pas l'architecte.
 - **Aucune invention** : l'IA ne crée pas de références ni de chiffres. Ce qui manque est marqué « [à compléter] ». Les prix restent à l'entreprise.
@@ -93,16 +100,16 @@ Prévu à l'origine :
 
 ### Étape 6 — Suivi commercial
 - ✅ Statuts après l'envoi (29.10.2026) : en attente → réponse reçue → visite → devis envoyé → gagné / perdu, avec montant en CHF, note et prochaine action (page « Suivi », colonnes `outcome*` de `offer_drafts`). La première réponse et le premier devis restent datés même si l'affaire est perdue ensuite.
-- ✅ Relances proposées automatiquement (29.10.2026) : chaque matin, relance des prises de contact restées sans réponse après `FOLLOWUP_DAYS` jours (10 par défaut), et relance « permis délivré » dès que la couche CAMAC indique la décision communale d'un projet vaudois déjà contacté. Relecture, « Écarter » ou « Valider et envoyer » dans la section « Relances » de la page « À valider » ; rien ne part sans clic.
+- ✅ Relances proposées automatiquement (29.10.2026) : chaque matin à 6h15 UTC (fonction `daily-followups`), relance des prises de contact restées sans réponse après `FOLLOWUP_DAYS` jours (10 par défaut), et relance « permis délivré » dès que la couche CAMAC indique la décision communale d'un projet vaudois déjà contacté. Relecture, « Écarter » ou « Valider et envoyer » dans la section « Relances » de la page « À valider » ; rien ne part sans clic.
 - ✅ Statistiques (29.10.2026) : page « Statistiques » sur 30 jours, 90 jours ou 12 mois. Taux de réponse et de réussite et CHF gagnés par entreprise, par canton et par source, communes et architectes qui répondent le plus. Calcul en base (fonctions SQL), sans limite de lignes.
 - ✅ Tableau de bord : actions à faire aujourd'hui ou en retard, devis en cours.
-- ✅ Carnet des architectes (29.10.2026) : page « Architectes », une fiche par bureau reliée aux projets FR et NE à chaque collecte, classée par projets pertinents des 90 derniers jours, avec l'historique des envois et des notes. L'e-mail professionnel est cherché par l'IA avec la recherche web (`claude-sonnet-5-5`, 30 bureaux par matin, une fois par 90 jours) sur le site du bureau ou un annuaire professionnel, vérifié sur la page source, puis reporté sur les prises de contact sans destinataire.
+- ✅ Carnet des architectes (29.10.2026) : page « Architectes », une fiche par bureau reliée aux projets FR et NE à chaque collecte, classée par projets pertinents des 90 derniers jours, avec l'historique des envois et des notes. L'e-mail professionnel est cherché par l'IA avec la recherche web (`claude-sonnet-5-5`, 30 bureaux chaque matin à 6h30 UTC avec la fonction `daily-architects`, une fois par 90 jours) sur le site du bureau ou un annuaire professionnel, vérifié sur la page source, puis reporté sur les prises de contact sans destinataire.
 - ✅ Dossier administratif avec alertes (29.10.2026) : attestations AVS, SUVA, impôts, LPP, CCT, RC, registre du commerce et poursuites déposées dans la fiche de chaque entreprise (dépôt privé `documents`, table `company_documents`), alerte sur le tableau de bord 30 jours avant l'échéance, pièces couvertes cochées par l'IA dans la liste des offres et signalées sur la page de l'offre. `expiringDocuments(client, jours)` sert aussi au récapitulatif du matin.
 - ✅ Agenda des échéances (29.10.2026) : page « Agenda » sur 60 jours (délais d'offre des appels d'offres pertinents, dates clés des dossiers avec les visites obligatoires, fins d'enquête des projets avec brouillon, actions du suivi, attestations à renouveler) et flux iCalendar `/api/agenda.ics` protégé par un jeton secret régénérable, pour s'abonner depuis Apple Calendrier ou Infomaniak Calendar.
 - ✅ Récapitulatif du matin (29.10.2026) : e-mail interne à l'équipe chaque matin à 6h45 UTC (fonction `daily-digest`) avec les nouveaux projets pertinents par entreprise depuis le dernier envoi, les brouillons et relances à valider, les échéances des 7 prochains jours, les documents à renouveler et les actions du suivi en retard. Réglages (activation, destinataires, boîte d'envoi d'une entreprise) et envoi de test dans la page « Paramètres » ; rien ne part s'il n'y a rien à signaler.
 - ✅ Rayon d'intervention et carte (29.10.2026) : la localité de base de chaque entreprise est située avec le service de recherche de geo.admin.ch (MN95) à l'enregistrement de la fiche, et chaque matin pour celles qui manquent. Le rapprochement (vue `project_matches`) écarte les projets plus loin que le rayon, à vol d'oiseau ; les projets sans coordonnées (simap) restent proposés. Les communes prioritaires passent en tête dans « Projets » (badge « Commune prioritaire ») et dans les brouillons automatiques. Page « Carte » (Leaflet, fond gris swisstopo) : projets récents filtrés par entreprise, type, canton et période, avec la base et le cercle du rayon.
 - ✅ Aide au chiffrage (29.10.2026) : bibliothèque de prix unitaires par entreprise (table `price_items`, import Excel ou CSV) et, sur chaque appel d'offres, rapprochement par l'IA des positions de la série de prix déposée avec cette bibliothèque (tâche `estimate`, table `estimates`). Les prix viennent toujours de la bibliothèque, jamais de l'IA ; les positions sans équivalent restent à chiffrer. Tableau modifiable et export Excel avec la ligne TOTAL.
-- ✅ Comptes de l'équipe (29.10.2026) : page « Équipe » avec invitation par e-mail (Supabase Auth), choix du mot de passe à l'arrivée, rôles administrateur / membre (table `profiles`) vérifiés côté serveur, retrait d'un membre. Brouillons attribués à un membre (filtre « Mes brouillons » dans « À valider ») et notes de l'équipe sur chaque projet (table `project_notes`). Le nom de l'utilisateur s'affiche dans le menu.
+- ✅ Comptes de l'équipe (29.10.2026) : page « Équipe » (`/equipe`, choix du mot de passe sur `/mot-de-passe`) avec invitation par e-mail (Supabase Auth), choix du mot de passe à l'arrivée, rôles administrateur / membre (table `profiles`) vérifiés côté serveur, retrait d'un membre. Brouillons attribués à un membre (filtre « Mes brouillons » dans « À valider ») et notes de l'équipe sur chaque projet (table `project_notes`). Le nom de l'utilisateur s'affiche dans le menu.
 
 ## Ce qu'il faut de ta part
 
