@@ -1,0 +1,65 @@
+// Nombres et unités des séries de prix (module sans dépendance : utilisable aussi côté navigateur).
+
+/**
+ * Lit un nombre écrit à la suisse : « 1'234.50 », « 1’234.50 », « 1 234,50 » (espaces insécables compris), « 1234,5 »,
+ * « CHF 12.– ». Vide → null ; illisible → NaN.
+ */
+export function parseSwissNumber(value: string | number | null | undefined): number | null {
+  if (typeof value === "number") return Number.isFinite(value) ? value : NaN;
+  let text = (value ?? "").trim();
+  if (!text) return null;
+  text = text
+    .replace(/^(chf|fr\.)\s*/i, "")
+    .replace(/\s*chf$/i, "")
+    .replace(/[\s'’]/g, "")
+    .replace(/[.,][-–—]$/, "")
+    .replace(/^[−–]/, "-");
+  // Avec virgule et point, le dernier des deux sépare les décimales.
+  const decimal = Math.max(text.lastIndexOf("."), text.lastIndexOf(","));
+  if (decimal >= 0) text = `${text.slice(0, decimal).replace(/[.,]/g, "")}.${text.slice(decimal + 1)}`;
+  return /^-?\d+(\.\d+)?$/.test(text) || /^-?\.\d+$/.test(text) ? Number(text) : NaN;
+}
+
+export function round2(value: number) {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+// Unités équivalentes : m2 = m² = qm, pce = p = pièce = st, m = ml = m1, fft = forfait = gl…
+const UNIT_ALIASES: [string, RegExp][] = [
+  ["m2", /^(m2|m²|qm|mq|m carre)$/],
+  ["m3", /^(m3|m³|cbm|mc|m cube)$/],
+  ["m", /^(m|ml|m1|m'|m’|lm|lfm|m lin|metre|metres|mètre|mètres)$/],
+  ["pce", /^(p|pc|pce|pces|pièce|pièces|piece|pieces|st|stk|stück|u|un|unite|unité|nb|nbre)$/],
+  ["h", /^(h|hr|heure|heures|std)$/],
+  ["fft", /^(fft|ft|forfait|gl|global|ens|ensemble|pauschal|psch)$/],
+  ["kg", /^(kg|kilo|kilos)$/],
+  ["t", /^(t|to|tonne|tonnes)$/],
+  ["l", /^(l|lt|litre|litres)$/],
+  ["j", /^(j|jour|jours|jr)$/],
+];
+
+/** Unité ramenée à une forme commune, ou null si elle est inconnue (on ne compare alors pas). */
+export function normalizeUnit(unit: string | null | undefined) {
+  const text = (unit ?? "").toLowerCase().replace(/\./g, "").replace(/\s+/g, " ").trim();
+  if (!text) return null;
+  return UNIT_ALIASES.find(([, re]) => re.test(text))?.[0] ?? null;
+}
+
+// Formatage fait à la main (et non avec Intl) : le serveur et les navigateurs n'ont pas les mêmes données de langue
+// pour fr-CH, ce qui ferait différer le rendu serveur et le rendu navigateur. Écriture suisse : 1'234.50.
+function swiss(value: number, decimals: number, keepZeros: boolean) {
+  const [int, dec = ""] = Math.abs(value).toFixed(decimals).split(".");
+  const fraction = keepZeros ? dec : dec.replace(/0+$/, "");
+  const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, "'");
+  return `${value < 0 && Number(`${int}.${dec || 0}`) !== 0 ? "-" : ""}${grouped}${fraction ? `.${fraction}` : ""}`;
+}
+
+/** Quantité avec au plus trois décimales : « 1'250 », « 45.5 ». */
+export function formatQuantity(value: number) {
+  return swiss(value, 3, false);
+}
+
+/** Montant à deux décimales, sans symbole : « 31'896.50 ». */
+export function formatAmount(value: number) {
+  return swiss(value, 2, true);
+}

@@ -1,15 +1,17 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { PRICE_BUCKET } from "@/estimates/library";
 import { requireUser } from "@/lib/auth";
 import { startJob, type JobType } from "@/jobs/run";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID_RE } from "@/lib/validation";
 
 export type JobStart = { jobId?: string; error?: string };
 export type JobStatus = { status: "queued" | "running" | "done" | "error"; message?: string; error?: string };
 
 // Tâches qui appellent l'IA : refusées sans clé API. La collecte et le récapitulatif s'en passent.
-const NEEDS_AI: JobType[] = ["dossier", "draft", "drafts", "followups", "architects"];
+const NEEDS_AI: JobType[] = ["dossier", "draft", "drafts", "followups", "architects", "estimate"];
 
 async function start(type: JobType, payload: Parameters<typeof startJob>[1]): Promise<JobStart> {
   const { user } = await requireUser();
@@ -56,6 +58,26 @@ export async function startDossier(projectId: string, paths: string[]) {
   // Les chemins doivent appartenir au dossier de ce projet dans le stockage.
   if (paths.length === 0 || paths.some((p) => !p.startsWith(`${projectId}/`))) return { error: "Fichiers invalides." };
   return start("dossier", { projectId, paths });
+}
+
+// Série de prix déjà déposée dans le stockage par le navigateur : <projet>/chiffrage/<uuid>/<nom du fichier>.
+export async function startEstimate(projectId: string, companyId: string, path: string) {
+  await requireUser();
+  const [folder, kind, unique, name, ...rest] = String(path ?? "").split("/");
+  const validPath =
+    UUID_RE.test(projectId) &&
+    folder === projectId &&
+    kind === "chiffrage" &&
+    UUID_RE.test(unique ?? "") &&
+    /^[\w.-]+$/.test(name ?? "") &&
+    name !== "." &&
+    name !== ".." &&
+    rest.length === 0;
+  if (!validPath) return { error: "Fichier invalide : déposez-le à nouveau." };
+  const result = UUID_RE.test(companyId) ? await start("estimate", { projectId, companyId, path }) : { error: "Entreprise introuvable." };
+  // Tâche refusée : le fichier déposé ne sera jamais lu, on le retire tout de suite.
+  if (result.error) await createAdminClient().storage.from(PRICE_BUCKET).remove([path]);
+  return result;
 }
 
 /** Message lisible pour le résultat d'une tâche terminée. */
@@ -144,6 +166,22 @@ function describe(type: string, result: Record<string, unknown> | null) {
     if (skipped === "désactivé") return "Récapitulatif désactivé.";
     if (skipped) return "Rien à signaler : aucun e-mail envoyé.";
     return `Récapitulatif${test ? " de test" : ""} envoyé à ${sent} destinataire${sent > 1 ? "s" : ""}.`;
+  }
+  if (type === "estimate") {
+    const { positions = 0, matched = 0, truncated, failedChunks = 0, skipped } = result as {
+      positions?: number;
+      matched?: number;
+      truncated?: boolean;
+      failedChunks?: number;
+      skipped?: string;
+    };
+    if (skipped) return skipped;
+    return [
+      `Chiffrage prêt : ${matched} position${matched > 1 ? "s" : ""} sur ${positions} retrouvée${matched > 1 ? "s" : ""} dans la bibliothèque${truncated ? " (fichier tronqué)" : ""}.`,
+      failedChunks > 0 ? "Une partie des positions n'a pas pu être traitée : relancez plus tard." : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
   }
   return "Terminé.";
 }

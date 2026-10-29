@@ -109,6 +109,13 @@ Pour l'analyse des projets, le modèle par défaut est `claude-opus-5-5`. Pour e
 - C'est le seul e-mail envoyé automatiquement, et uniquement à l'équipe. Rien ne part s'il est désactivé ou s'il n'y a rien à signaler. Un seul message pour tous les destinataires (ils se voient entre eux), avec une copie cachée dans la boîte d'envoi.
 - Réglages dans la ligne unique de `app_settings` (réservée au serveur), avec l'heure du dernier envoi (`digest_last_sent_at`) ; après une longue pause, le récapitulatif ne remonte pas plus loin que 7 jours. Les liens utilisent `APP_URL` (en local, http://localhost:3000).
 
+## Aide au chiffrage
+
+- **Bibliothèque de prix** (`/entreprises/<id>/prix`, lien « Bibliothèque de prix → » dans la fiche de l'entreprise) : prix unitaires de l'entreprise (CFC, désignation, unité, prix en CHF), ajoutés, modifiés ou supprimés sur place, ou importés depuis un fichier Excel (.xlsx) ou CSV (colonnes « CFC », « Désignation », « Unité », « Prix unitaire », ligne d'en-tête trouvée dans les 30 premières lignes). L'import ajoute les lignes (sans doublon) ou remplace toute la bibliothèque, et indique les lignes ignorées.
+- **Chiffrage d'un appel d'offres** (section « Aide au chiffrage » de la page du projet) : on choisit l'entreprise et on dépose la série de prix (.xlsx ou CSV, 20 Mo au maximum ; les fichiers CAN/SIA 451 sont à exporter en Excel). La tâche de fond `estimate` lit les positions (n°, désignation, quantité, unité ; les lignes sans quantité servent de titres de chapitre), puis `claude-haiku-5-5` (`ESTIMATE_MODEL`) rapproche chaque position d'un article de la bibliothèque, par lots de 60. Le fichier est supprimé dès qu'il a été lu.
+- **Aucun prix inventé** : le modèle ne donne qu'un identifiant d'article ; le prix est repris de la bibliothèque, une unité différente (m2 contre m3) est refusée, et une position sans équivalent reste vide, surlignée, « à chiffrer ». Les prix unitaires se corrigent dans le tableau (totaux recalculés par le serveur) ; ce sont des indications à valider par l'entreprise avant toute offre.
+- « Télécharger en Excel » (`/api/estimations/<id>/xlsx`) : positions, prix, totaux (formules) et ligne TOTAL ; les positions sans prix gardent des cellules vides. Un chiffrage par projet et par entreprise (table `estimates`) : un nouveau dépôt remplace le précédent.
+
 ## Commandes utiles
 
 | Commande | Rôle |

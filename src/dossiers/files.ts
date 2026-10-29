@@ -59,6 +59,28 @@ function expandZips(files: RawFile[], reports: FileReport[], depth = 0): RawFile
   return out;
 }
 
+/**
+ * Texte d'une cellule Excel : résultat des formules, texte enrichi, texte des liens, dates (AAAA-MM-JJ, avec l'heure
+ * si elle n'est pas minuit). Les cellules en erreur (#N/A…) donnent un texte vide.
+ */
+export function cellText(value: unknown): string {
+  if (value == null) return "";
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) return "";
+    // ExcelJS lit les dates sans fuseau, en UTC.
+    const iso = value.toISOString();
+    return iso.slice(11, 16) === "00:00" ? iso.slice(0, 10) : `${iso.slice(0, 10)} ${iso.slice(11, 16)}`;
+  }
+  if (typeof value !== "object") return String(value);
+  if ("result" in value) return cellText((value as { result: unknown }).result);
+  if ("richText" in value && Array.isArray((value as { richText: unknown }).richText)) {
+    return (value as { richText: { text?: unknown }[] }).richText.map((r) => cellText(r.text)).join("");
+  }
+  if ("text" in value) return cellText((value as { text: unknown }).text);
+  if ("error" in value || "formula" in value || "sharedFormula" in value) return "";
+  return String(value);
+}
+
 async function excelToText(data: Uint8Array) {
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(Buffer.from(data) as unknown as ArrayBuffer);
@@ -66,12 +88,7 @@ async function excelToText(data: Uint8Array) {
   workbook.eachSheet((sheet) => {
     parts.push(`## Feuille : ${sheet.name}`);
     sheet.eachRow((row) => {
-      const cells = (row.values as unknown[]).slice(1).map((v) => {
-        if (v == null) return "";
-        if (typeof v === "object" && "result" in (v as object)) return String((v as { result: unknown }).result ?? "");
-        if (typeof v === "object" && "text" in (v as object)) return String((v as { text: unknown }).text ?? "");
-        return String(v);
-      });
+      const cells = Array.from((row.values as unknown[]).slice(1), cellText);
       if (cells.some((c) => c.trim())) parts.push(cells.join("\t"));
     });
   });

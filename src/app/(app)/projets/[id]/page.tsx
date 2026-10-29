@@ -3,12 +3,15 @@ import { notFound } from "next/navigation";
 import type { Analysis } from "@/analysis/prompt";
 import type { FileReport } from "@/dossiers/files";
 import type { DossierExtraction } from "@/dossiers/schema";
+import type { EstimatePosition } from "@/estimates/positions";
 import { requireUser } from "@/lib/auth";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { officialReference, vaudFaoNumber } from "@/lib/references";
 import { CFC_LABELS, SOURCE_SHORT_LABELS } from "@/lib/referentiels";
 import { DossierFiche } from "./dossier-fiche";
 import { DossierUpload } from "./dossier-upload";
+import { EstimateTable, type EstimateRow } from "./estimate-table";
+import { EstimateUpload } from "./estimate-upload";
 import { GenerateButton } from "./offre/generate-button";
 
 const DRAFT_STATUS: Record<string, string> = { brouillon: "Brouillon", pret: "Prêt à envoyer", envoye: "Envoyé" };
@@ -40,16 +43,46 @@ function rawValue(raw: unknown, path: string): string | null {
   return null;
 }
 
-export default async function ProjectPage({ params }: { params: Promise<{ id: string }> }) {
+function clip(text: string | null, max: number) {
+  return text && text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+/** Positions du chiffrage pour le navigateur : textes raccourcis, champs utiles seulement. */
+function estimateRows(positions: EstimatePosition[]): EstimateRow[] {
+  return positions.map((p) => ({
+    row: p.row,
+    position: clip(p.position, 20),
+    designation: clip(p.designation, 300) ?? "",
+    context: clip(p.context, 120),
+    quantity: p.quantity,
+    unit: p.unit,
+    itemLabel: clip(p.item_label, 120),
+    unitPrice: p.unit_price,
+    total: p.total,
+    confidence: p.confidence,
+    note: clip(p.note, 160),
+    edited: p.edited === true,
+  }));
+}
+
+export default async function ProjectPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ chiffrage?: string }>;
+}) {
   const { id } = await params;
+  const { chiffrage } = await searchParams;
   const { supabase } = await requireUser();
 
-  const [{ data: project }, { data: matches }, { data: dossier }, { data: companies }, { data: drafts }] = await Promise.all([
+  const [{ data: project }, { data: matches }, { data: dossier }, { data: companies }, { data: drafts }, { data: estimates }] = await Promise.all([
     supabase.from("projects").select("*, project_analyses(*)").eq("id", id).maybeSingle(),
     supabase.from("project_matches").select("company_id, score, reason").eq("project_id", id).order("score", { ascending: false }),
     supabase.from("tender_dossiers").select("*").eq("project_id", id).maybeSingle(),
     supabase.from("companies").select("id, name, is_active").order("name"),
     supabase.from("offer_drafts").select("company_id, status, updated_at").eq("project_id", id),
+    supabase.from("estimates").select("id, company_id, updated_at").eq("project_id", id).order("updated_at", { ascending: false }),
   ]);
   if (!project) notFound();
 
@@ -67,6 +100,28 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
   const detail = (project.raw as Raw | null)?.detail;
   const isTender = project.kind === "appel_offres";
   const today = new Date().toISOString().slice(0, 10);
+
+  // Aide au chiffrage (appels d'offres) : entreprise choisie dans l'adresse, sinon celle du dernier chiffrage, sinon la plus concernée.
+  const estimateCompanyId = isTender
+    ? (offerCompanies.find((c) => c.id === chiffrage) ?? offerCompanies.find((c) => c.id === estimates?.[0]?.company_id) ?? offerCompanies[0])?.id
+    : undefined;
+  const [priceCounts, estimate] = estimateCompanyId
+    ? await Promise.all([
+        Promise.all(
+          offerCompanies.map(async (c) => {
+            const { count } = await supabase.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", c.id);
+            return count ?? 0;
+          }),
+        ),
+        supabase
+          .from("estimates")
+          .select("id, status, file_name, positions, total, truncated, error, updated_at")
+          .eq("project_id", project.id)
+          .eq("company_id", estimateCompanyId)
+          .maybeSingle()
+          .then(({ data }) => data),
+      ])
+    : [[], null];
 
   const reference = officialReference(project);
   const facts: [string, React.ReactNode][] = isTender
@@ -226,6 +281,53 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
               </ol>
               <DossierUpload projectId={project.id} />
             </>
+          )}
+        </section>
+      )}
+
+      {isTender && estimateCompanyId && (
+        <section id="chiffrage" className="min-w-0 scroll-mt-24 space-y-4 rounded-2xl border border-line bg-surface p-5">
+          <div>
+            <h2 className="font-semibold">Aide au chiffrage</h2>
+            <p className="mt-1 text-sm text-muted">
+              Déposez la série de prix de l&apos;appel d&apos;offres : l&apos;IA retrouve chaque position dans la bibliothèque de prix de
+              l&apos;entreprise. Elle n&apos;invente aucun prix : une position sans équivalent reste à chiffrer.
+            </p>
+          </div>
+          <EstimateUpload
+            projectId={project.id}
+            companies={offerCompanies.map((c, i) => ({ id: c.id, name: c.name, priceCount: priceCounts[i] ?? 0 }))}
+            selectedId={estimateCompanyId}
+          />
+          {estimate && (
+            <div className="space-y-3 border-t border-line pt-4">
+              {estimate.status === "done" && (
+                <p className="rounded-lg bg-warning-soft px-3 py-2 text-sm font-medium text-warning">
+                  Prix indicatifs tirés de votre bibliothèque : à valider par l&apos;entreprise avant toute offre.
+                </p>
+              )}
+              <p className="text-xs text-muted">
+                {estimate.file_name ? `${estimate.file_name} · ` : ""}
+                {estimate.status === "done" ? "chiffrage du" : "dépôt du"} {formatDateTime(estimate.updated_at)}
+                {estimate.truncated && " · fichier tronqué : une partie des positions n'a pas été rapprochée"}
+              </p>
+              {estimate.status === "processing" && (
+                <p className="rounded-lg bg-surface-2 px-3 py-2 text-sm text-muted">
+                  Rapprochement en cours. Rechargez la page dans un moment.
+                </p>
+              )}
+              {estimate.status === "error" && (
+                <p className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">Échec du chiffrage : {estimate.error}</p>
+              )}
+              {estimate.status === "done" && (
+                <EstimateTable
+                  estimateId={estimate.id}
+                  updatedAt={estimate.updated_at}
+                  total={estimate.total}
+                  rows={estimateRows((estimate.positions ?? []) as unknown as EstimatePosition[])}
+                />
+              )}
+            </div>
           )}
         </section>
       )}

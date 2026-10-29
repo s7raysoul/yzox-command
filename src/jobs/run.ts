@@ -5,14 +5,23 @@ import { runCollectors } from "@/collectors/run";
 import type { SourceCode } from "@/collectors/types";
 import { runDigest } from "@/digest/send";
 import { processDossier } from "@/dossiers/process";
+import { runEstimate } from "@/estimates/run";
 import { runFollowUps } from "@/followups/run";
 import type { Json } from "@/lib/database.types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { AUTO_DRAFTS, createDraft, prepareTopDrafts } from "@/offers/create";
 
-export type JobType = "collect" | "dossier" | "draft" | "drafts" | "daily" | "followups" | "architects" | "digest";
+export type JobType = "collect" | "dossier" | "draft" | "drafts" | "daily" | "followups" | "architects" | "digest" | "estimate";
 
-type Payload = { projectId?: string; companyId?: string; paths?: string[]; sources?: SourceCode[]; architectId?: string; test?: boolean };
+type Payload = {
+  projectId?: string;
+  companyId?: string;
+  paths?: string[];
+  path?: string;
+  sources?: SourceCode[];
+  architectId?: string;
+  test?: boolean;
+};
 
 /**
  * Crée une tâche de fond et la déclenche.
@@ -107,6 +116,14 @@ export async function executeJob(jobId: string) {
       case "digest":
         // Récapitulatif du matin : e-mail interne à l'équipe (le seul envoi automatique).
         result = await runDigest(supabase, { test: payload.test === true });
+        break;
+      case "estimate":
+        // Aide au chiffrage : série de prix rapprochée de la bibliothèque de prix de l'entreprise.
+        result = await runEstimate(
+          supabase,
+          { projectId: payload.projectId!, companyId: payload.companyId!, path: payload.path! },
+          job.created_by,
+        );
         break;
     }
     await supabase

@@ -143,6 +143,44 @@ isOneToOne: true
       referencedColumns: ["company_id"]
     }
                   ]
+                },"estimates": {
+                  Row: {
+                    "company_id": string,"created_at": string,"created_by": string | null,"error": string | null,"file_name": string | null,"id": string,"input_tokens": number | null,"model": string | null,"output_tokens": number | null,"positions": NonNullable<Json>,"project_id": string,"status": string,"total": number | null,"truncated": boolean,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_id": string,"created_at"?: string,"created_by"?: string | null,"error"?: string | null,"file_name"?: string | null,"id"?: string,"input_tokens"?: number | null,"model"?: string | null,"output_tokens"?: number | null,"positions"?: NonNullable<Json>,"project_id": string,"status"?: string,"total"?: number | null,"truncated"?: boolean,"updated_at"?: string
+                  }
+                  Update: {
+                    "company_id"?: string,"created_at"?: string,"created_by"?: string | null,"error"?: string | null,"file_name"?: string | null,"id"?: string,"input_tokens"?: number | null,"model"?: string | null,"output_tokens"?: number | null,"positions"?: NonNullable<Json>,"project_id"?: string,"status"?: string,"total"?: number | null,"truncated"?: boolean,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "estimates_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "estimates_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "project_matches"
+      referencedColumns: ["company_id"]
+    },{
+      foreignKeyName: "estimates_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "estimates_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "projects_to_analyze"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"follow_ups": {
                   Row: {
                     "body": string,"created_at": string,"draft_id": string,"id": string,"model": string | null,"reason": string,"recipient_email": string | null,"send_error": string | null,"sent_at": string | null,"status": string,"subject": string,"updated_at": string
@@ -213,6 +251,32 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "projects_to_analyze"
       referencedColumns: ["id"]
+    }
+                  ]
+                },"price_items": {
+                  Row: {
+                    "cfc": string | null,"company_id": string,"created_at": string,"designation": string,"id": string,"notes": string | null,"unit": string | null,"unit_price": number,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "cfc"?: string | null,"company_id": string,"created_at"?: string,"designation": string,"id"?: string,"notes"?: string | null,"unit"?: string | null,"unit_price": number,"updated_at"?: string
+                  }
+                  Update: {
+                    "cfc"?: string | null,"company_id"?: string,"created_at"?: string,"designation"?: string,"id"?: string,"notes"?: string | null,"unit"?: string | null,"unit_price"?: number,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "price_items_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "price_items_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "project_matches"
+      referencedColumns: ["company_id"]
     }
                   ]
                 },"project_analyses": {

@@ -1,0 +1,85 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { PRICE_BUCKET, checkPriceItem, importPriceFile } from "@/estimates/library";
+import { requireUser } from "@/lib/auth";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { UUID_RE } from "@/lib/validation";
+
+type ActionResult = { error?: string; message?: string } | null;
+
+function fields(formData: FormData) {
+  return {
+    cfc: String(formData.get("cfc") ?? ""),
+    designation: String(formData.get("designation") ?? ""),
+    unit: String(formData.get("unit") ?? ""),
+    unit_price: String(formData.get("unit_price") ?? ""),
+    notes: String(formData.get("notes") ?? ""),
+  };
+}
+
+export async function addPriceItem(companyId: string, _prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(companyId)) return { error: "Entreprise introuvable." };
+  const checked = checkPriceItem(fields(formData));
+  if ("error" in checked) return { error: checked.error };
+
+  const { error } = await supabase.from("price_items").insert({ ...checked.value, company_id: companyId });
+  if (error) return { error: "Enregistrement impossible." };
+  revalidatePath(`/entreprises/${companyId}/prix`);
+  revalidatePath(`/entreprises/${companyId}`);
+  return { message: "Prix ajouté." };
+}
+
+export async function savePriceItem(itemId: string, _prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(itemId)) return { error: "Prix introuvable." };
+  const checked = checkPriceItem(fields(formData));
+  if ("error" in checked) return { error: checked.error };
+
+  const { data, error } = await supabase.from("price_items").update(checked.value).eq("id", itemId).select("company_id").maybeSingle();
+  if (error || !data) return { error: "Enregistrement impossible." };
+  revalidatePath(`/entreprises/${data.company_id}/prix`);
+  return { message: "Enregistré." };
+}
+
+export async function deletePriceItem(itemId: string): Promise<{ error?: string; message?: string }> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(itemId)) return { error: "Prix introuvable." };
+  const { data, error } = await supabase.from("price_items").delete().eq("id", itemId).select("company_id").maybeSingle();
+  if (error || !data) return { error: "Suppression impossible." };
+  revalidatePath(`/entreprises/${data.company_id}/prix`);
+  revalidatePath(`/entreprises/${data.company_id}`);
+  return { message: "Prix supprimé." };
+}
+
+/**
+ * Importe une liste de prix Excel ou CSV déjà déposée par le navigateur dans le stockage
+ * (prix/<entreprise>/<uuid>/<nom du fichier>) : le fichier ne transite jamais par cette action.
+ */
+export async function importPriceItems(companyId: string, path: string, replace: boolean): Promise<{ error?: string; message?: string }> {
+  const { supabase } = await requireUser();
+  const [root, folder, unique, name, ...rest] = String(path ?? "").split("/");
+  const validPath =
+    UUID_RE.test(companyId) &&
+    root === "prix" &&
+    folder === companyId &&
+    UUID_RE.test(unique ?? "") &&
+    /^[\w.-]+$/.test(name ?? "") &&
+    name !== "." &&
+    name !== ".." &&
+    rest.length === 0;
+  if (!validPath) return { error: "Fichier invalide : déposez-le à nouveau." };
+
+  const admin = createAdminClient();
+  const { data: company } = await supabase.from("companies").select("id").eq("id", companyId).maybeSingle();
+  if (!company) {
+    await admin.storage.from(PRICE_BUCKET).remove([path]);
+    return { error: "Entreprise introuvable." };
+  }
+
+  const result = await importPriceFile(supabase, admin, { companyId, path, replace: replace === true });
+  revalidatePath(`/entreprises/${companyId}/prix`);
+  revalidatePath(`/entreprises/${companyId}`);
+  return result;
+}
