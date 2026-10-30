@@ -36,6 +36,9 @@
   /* Texte sur un fond plein accent, success ou danger. */
   --on-solid: #ffffff;
 
+  /* Hauteur de la barre d'onglets du téléphone, sans la zone de sécurité ni le filet. */
+  --tab-bar-height: 3.5rem;
+
   --overlay-shadow: 0 16px 40px -12px rgba(16, 24, 40, 0.25);
   --backdrop: rgba(23, 25, 28, 0.32);
   color-scheme: light;

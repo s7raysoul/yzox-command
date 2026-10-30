@@ -1,13 +1,15 @@
 "use client";
 
+import { MailCheck } from "lucide-react";
 import { startTransition, useActionState } from "react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/components/ui/cn";
+import { Field, FormMessage, inputClass } from "@/components/ui/field";
 import type { MailSettingsState } from "./mail-actions";
-
-const inputClass =
-  "mt-1 block w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-fg focus:border-accent focus:ring-2 focus:ring-accent/30 focus:outline-none";
 
 type Summary = { smtp_host: string; smtp_port: number; smtp_user: string; from_name: string | null; verified_at: string | null } | null;
 
+/** Boîte e-mail d'envoi (Infomaniak) : adresse, nom affiché, mot de passe et serveur, vérifiés à l'enregistrement. */
 export function MailSettingsForm({
   summary,
   defaultEmail,
@@ -29,26 +31,19 @@ export function MailSettingsForm({
         const formData = new FormData(e.currentTarget);
         startTransition(() => formAction(formData));
       }}
-      className="space-y-4"
+      className="space-y-5"
     >
-      <p className="text-sm text-muted">
-        {summary
-          ? summary.verified_at
-            ? `Envoi configuré depuis ${summary.smtp_user} — connexion vérifiée.`
-            : `Envoi configuré depuis ${summary.smtp_user} — connexion non vérifiée.`
-          : "Pas encore configuré. Les e-mails validés partiront de cette adresse, avec une copie dans votre boîte."}
-      </p>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="block">
-          <span className="text-sm font-medium text-fg-2">Adresse e-mail d&apos;envoi</span>
+      <div className="grid gap-5 sm:grid-cols-2">
+        <Field label="Adresse e-mail d'envoi">
           <input name="smtp_user" type="email" required defaultValue={summary?.smtp_user ?? defaultEmail ?? ""} className={inputClass} />
-        </label>
-        <label className="block">
-          <span className="text-sm font-medium text-fg-2">Nom affiché</span>
+        </Field>
+        <Field label="Nom affiché" hint="Nom que voit le destinataire.">
           <input name="from_name" defaultValue={summary?.from_name ?? defaultName} className={inputClass} />
-        </label>
-        <label className="block">
-          <span className="text-sm font-medium text-fg-2">Mot de passe de la boîte e-mail</span>
+        </Field>
+        <Field
+          label="Mot de passe de la boîte e-mail"
+          hint="Chiffré avant d'être enregistré, jamais réaffiché. Avec la double authentification Infomaniak, utilisez un mot de passe d'application."
+        >
           <input
             name="smtp_password"
             type="password"
@@ -56,32 +51,24 @@ export function MailSettingsForm({
             placeholder={summary ? "Laisser vide pour garder l'actuel" : ""}
             className={inputClass}
           />
-          <span className="mt-1 block text-xs text-muted">
-            Chiffré avant d&apos;être enregistré, jamais réaffiché. Avec la double authentification Infomaniak, utilisez un mot de passe d&apos;application.
-          </span>
-        </label>
-        <div className="grid grid-cols-[1fr_6rem] gap-3">
-          <label className="block">
-            <span className="text-sm font-medium text-fg-2">Serveur</span>
+        </Field>
+        <div className="grid grid-cols-[minmax(0,1fr)_6.5rem] gap-3">
+          <Field label="Serveur">
             <input name="smtp_host" defaultValue={summary?.smtp_host ?? "mail.infomaniak.com"} className={inputClass} />
-          </label>
-          <label className="block">
-            <span className="text-sm font-medium text-fg-2">Port</span>
-            <input name="smtp_port" type="number" defaultValue={summary?.smtp_port ?? 465} className={inputClass} />
-          </label>
+          </Field>
+          <Field label="Port">
+            <input name="smtp_port" type="number" defaultValue={summary?.smtp_port ?? 465} className={cn(inputClass, "tabular-nums")} />
+          </Field>
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="submit"
-          disabled={pending}
-          className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-60"
-        >
+        <Button type="submit" variant="primary" loading={pending} icon={<MailCheck aria-hidden />} className="max-sm:w-full">
           {pending ? "Vérification…" : "Enregistrer et vérifier"}
-        </button>
-        {state?.message && !pending && <span role="status" className="text-sm text-success">{state.message}</span>}
-        {state?.error && !pending && <span role="alert" className="text-sm text-danger">{state.error}</span>}
+        </Button>
+        <p className="text-small text-muted max-sm:hidden">Un essai de connexion est fait à chaque enregistrement.</p>
       </div>
+      {state?.message && !pending && <FormMessage tone="success">{state.message}</FormMessage>}
+      {state?.error && !pending && <FormMessage>{state.error}</FormMessage>}
     </form>
   );
 }

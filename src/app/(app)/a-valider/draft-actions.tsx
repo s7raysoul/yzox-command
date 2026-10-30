@@ -1,25 +1,36 @@
 "use client";
 
-import Link from "next/link";
-import { useTransition, useState } from "react";
+import { Send } from "lucide-react";
+import { useId, useState, useTransition } from "react";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { ignoreDraft, sendDraftFromList } from "../projets/[id]/offre/actions";
+import { ConfirmSendDialog, SendBlocked } from "./send-controls";
 
+/** Actions d'un brouillon de la liste : relire, écarter, valider et envoyer (indisponible tant qu'il manque le destinataire ou la boîte e-mail). */
 export function DraftActions({
   draftId,
   href,
   recipient,
   canSend,
+  companyHref,
 }: {
   draftId: string;
   href: string;
   recipient: string | null;
   /** L'envoi est configuré pour l'entreprise. */
   canSend: boolean;
+  /** Fiche de l'entreprise, où se configure l'envoi. */
+  companyHref?: string;
 }) {
   const [pending, startTransition] = useTransition();
+  const [running, setRunning] = useState<"ignore" | "send" | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
+  const reasonId = useId();
+  const sendable = Boolean(recipient) && canSend;
 
-  function run(action: () => Promise<{ error?: string; message?: string } | null>) {
+  function run(kind: "ignore" | "send", action: () => Promise<{ error?: string; message?: string } | null>) {
+    setRunning(kind);
     startTransition(async () => {
       const result = await action();
       if (result?.error) setMessage({ text: result.error, error: true });
@@ -27,33 +38,47 @@ export function DraftActions({
   }
 
   return (
-    <div className="flex shrink-0 flex-col items-end gap-1.5">
-      <div className="flex items-center gap-2">
-        <Link href={href} className="rounded-lg border border-line-strong px-3 py-1.5 text-sm font-medium hover:bg-surface-2">
+    <div className="flex min-w-0 shrink-0 flex-col gap-2 md:max-w-[22rem] md:items-end">
+      <div className="flex flex-wrap items-center gap-2">
+        <ButtonLink href={href} size="sm">
           Relire
-        </Link>
-        <button
-          type="button"
-          disabled={pending}
-          onClick={() => run(() => ignoreDraft(draftId))}
-          className="rounded-lg px-3 py-1.5 text-sm font-medium text-muted hover:bg-surface-2 hover:text-fg disabled:opacity-60"
-        >
+        </ButtonLink>
+        <Button variant="ghost" size="sm" disabled={pending} loading={pending && running === "ignore"} onClick={() => run("ignore", () => ignoreDraft(draftId))}>
           Écarter
-        </button>
-        {recipient && canSend && (
-          <button
-            type="button"
-            disabled={pending}
-            onClick={() => {
-              if (confirm(`Envoyer maintenant à ${recipient} ?`)) run(() => sendDraftFromList(draftId));
-            }}
-            className="rounded-lg bg-success px-3 py-1.5 text-sm font-medium text-on-solid hover:bg-success/90 disabled:opacity-60"
-          >
-            {pending ? "Envoi…" : "Valider et envoyer"}
-          </button>
-        )}
+        </Button>
+        <Button
+          variant="success"
+          size="sm"
+          icon={<Send aria-hidden />}
+          disabled={!sendable || pending}
+          loading={pending && running === "send"}
+          aria-describedby={sendable ? undefined : reasonId}
+          onClick={() => setConfirming(true)}
+        >
+          {pending && running === "send" ? "Envoi…" : "Valider et envoyer"}
+        </Button>
       </div>
-      {message && <p className={`text-xs ${message.error ? "text-danger" : "text-success"}`}>{message.text}</p>}
+      <SendBlocked
+        id={reasonId}
+        missingRecipient={!recipient}
+        missingMailbox={!canSend}
+        recipientHint="Destinataire manquant : ajoutez-le en relisant le brouillon."
+        companyHref={companyHref ?? null}
+      />
+      {message && (
+        <p role={message.error ? "alert" : "status"} className={`text-small ${message.error ? "text-danger" : "text-success"}`}>
+          {message.text}
+        </p>
+      )}
+      {recipient && (
+        <ConfirmSendDialog
+          open={confirming}
+          onClose={() => setConfirming(false)}
+          onConfirm={() => run("send", () => sendDraftFromList(draftId))}
+          title="Envoyer ce brouillon ?"
+          recipient={recipient}
+        />
+      )}
     </div>
   );
 }

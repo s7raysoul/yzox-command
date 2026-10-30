@@ -1,28 +1,44 @@
+import { FolderOpen, Send } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Badge, type BadgeTone } from "@/components/ui/badge";
+import { cn } from "@/components/ui/cn";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Meta, MetaItem } from "@/components/ui/meta";
+import { Panel, listClass } from "@/components/ui/panel";
+import { ScoreBadge } from "@/components/ui/score";
+import { Tag } from "@/components/ui/tag";
 import { requireUser } from "@/lib/auth";
-import { formatDate, formatDateTime } from "@/lib/format";
+import { formatDate, relativeDateTime } from "@/lib/format";
 import { UUID_RE } from "@/lib/validation";
-import { OUTCOMES } from "@/offers/outcomes";
+import { OUTCOMES, type OutcomeCode } from "@/offers/outcomes";
 import { PageHeader } from "../../page-header";
 import { ContactForm } from "./contact-form";
 import { FindButton } from "./find-button";
 import { NotesForm } from "./notes-form";
 
-const SCORE_LABELS: Record<number, { label: string; className: string }> = {
-  3: { label: "Très pertinent", className: "bg-success text-on-solid" },
-  2: { label: "Pertinent", className: "bg-success-soft text-success" },
-  1: { label: "Possible", className: "bg-surface-2 text-muted" },
+// Provenance de l'e-mail : d'où il vient, et à quel point s'y fier.
+const CONFIDENCE: Record<string, { label: string; tone: BadgeTone }> = {
+  haute: { label: "Site du bureau", tone: "success" },
+  moyenne: { label: "Annuaire professionnel", tone: "neutral" },
+  faible: { label: "Incertaine", tone: "warning" },
+  manuel: { label: "Saisi à la main", tone: "neutral" },
 };
 
-const CONFIDENCE_LABELS: Record<string, string> = {
-  haute: "site du bureau",
-  moyenne: "annuaire professionnel",
-  faible: "incertaine",
-  manuel: "saisi à la main",
+// Mêmes teintes que les pastilles de suivi (OUTCOMES).
+const OUTCOME_TONES: Record<OutcomeCode, BadgeTone> = {
+  en_attente: "neutral",
+  reponse: "accent",
+  visite: "accent",
+  devis: "warning",
+  gagne: "success",
+  perdu: "danger",
 };
 
 const PROJECT_LIMIT = 100;
+
+// Ligne de liste cliquable, empilée : statut, titre, informations.
+const linkRow = "flex min-w-0 flex-col gap-1.5 px-5 py-3.5 transition-colors hover:bg-surface-2 lg:px-6";
 
 export default async function ArchitectPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -57,167 +73,184 @@ export default async function ArchitectPage({ params }: { params: Promise<{ id: 
     if (m.project_id && m.score != null) bestScore.set(m.project_id, Math.max(bestScore.get(m.project_id) ?? 0, m.score));
   }
 
-  const counters: [string, number][] = [
-    ["Projets", architect.projects_total ?? 0],
-    ["Pertinents (90 j)", architect.relevant_90d ?? 0],
-    ["Envois", architect.drafts_sent ?? 0],
-    ["Réponses", architect.replies ?? 0],
-    ["Gagnés", architect.won ?? 0],
+  const counters: { label: string; value: number; tone?: string }[] = [
+    { label: "Projets", value: architect.projects_total ?? 0 },
+    { label: "Pertinents sur 90 jours", value: architect.relevant_90d ?? 0 },
+    { label: "Envois", value: architect.drafts_sent ?? 0 },
+    { label: "Réponses", value: architect.replies ?? 0 },
+    { label: "Gagnés", value: architect.won ?? 0, tone: architect.won ? "text-success" : undefined },
   ];
   const sourceUrl = architect.email_source_url?.startsWith("http") ? architect.email_source_url : null;
   const website = architect.website?.startsWith("http") ? architect.website : null;
+  const confidence = CONFIDENCE[architect.email_confidence ?? ""];
 
   return (
-    <div className="space-y-6">
-      <Link href="/architectes" className="text-sm font-medium text-accent hover:underline">
-        ← Tous les architectes
-      </Link>
+    <div className="space-y-8 lg:space-y-10">
+      <PageHeader
+        back={{ href: "/architectes", label: "Architectes" }}
+        title={<span className="break-words">{architect.name}</span>}
+        description={architect.address}
+      />
 
-      <PageHeader eyebrow="Architecte" title={<span className="break-words">{architect.name}</span>} description={architect.address} />
-
-      <dl className="grid grid-cols-3 gap-3 sm:grid-cols-5">
-        {counters.map(([label, value]) => (
-          <div key={label} className="min-w-0 rounded-2xl border border-line bg-surface px-4 py-3">
-            <dt className="truncate text-xs font-medium text-muted">{label}</dt>
-            <dd className="mt-1 text-xl font-semibold tabular-nums">{value}</dd>
-          </div>
-        ))}
-      </dl>
-
-      <div className="grid gap-6 lg:grid-cols-3">
-        <section className="min-w-0 space-y-4 rounded-2xl border border-line bg-surface p-5">
-          <h2 className="font-semibold">Coordonnées</h2>
-          <dl className="space-y-2 text-sm">
-            <div>
-              <dt className="text-muted">E-mail</dt>
-              <dd className="break-words">
-                {architect.email ? (
-                  <a href={`mailto:${architect.email}`} className="font-medium text-accent hover:underline">
-                    {architect.email}
-                  </a>
-                ) : (
-                  <span className="text-faint">inconnu</span>
-                )}
-              </dd>
-            </div>
-            {architect.email && (
+      {/* Téléphone : coordonnées d'abord. Ordinateur : projets et historique à gauche, coordonnées à droite. */}
+      <div className="grid items-start gap-6 lg:grid-cols-12 lg:gap-8">
+        <div className="min-w-0 space-y-6 lg:col-span-4 lg:col-start-9 lg:row-start-1 lg:space-y-8">
+          <Panel title="Coordonnées">
+            <dl className="space-y-3 text-[15px]">
               <div>
-                <dt className="text-muted">Provenance</dt>
-                <dd className="break-words text-fg-2">
-                  {CONFIDENCE_LABELS[architect.email_confidence ?? ""] ?? "—"}
-                  {sourceUrl && (
-                    <>
-                      {" · "}
-                      <a href={sourceUrl} target="_blank" rel="noreferrer" className="text-accent hover:underline">
-                        page source
-                      </a>
-                    </>
+                <dt className="text-small text-muted">E-mail</dt>
+                <dd className="mt-0.5 break-words">
+                  {architect.email ? (
+                    <a href={`mailto:${architect.email}`} className="font-medium text-accent hover:underline">
+                      {architect.email}
+                    </a>
+                  ) : (
+                    <span className="text-muted">Inconnu</span>
                   )}
                 </dd>
               </div>
-            )}
-            <div>
-              <dt className="text-muted">Site web</dt>
-              <dd className="break-words">
-                {website ? (
-                  <a href={website} target="_blank" rel="noreferrer" className="text-accent hover:underline">
-                    {website.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")}
-                  </a>
-                ) : (
-                  <span className="text-faint">—</span>
-                )}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-muted">Téléphone</dt>
-              <dd>
-                {architect.phone ? (
-                  <a href={`tel:${architect.phone.replace(/[^\d+]/g, "")}`} className="hover:text-accent hover:underline">
-                    {architect.phone}
-                  </a>
-                ) : (
-                  <span className="text-faint">—</span>
-                )}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-muted">Dernière recherche</dt>
-              <dd className="text-fg-2">{formatDateTime(architect.email_checked_at) ?? "jamais"}</dd>
-            </div>
-          </dl>
-          <FindButton architectId={architect.id} hasEmail={Boolean(architect.email)} />
-          <ContactForm architectId={architect.id} email={architect.email} website={architect.website} phone={architect.phone} />
-        </section>
-
-        <section className="min-w-0 space-y-3 rounded-2xl border border-line bg-surface p-5 lg:col-span-2">
-          <div>
-            <h2 className="font-semibold">Notes de l&apos;équipe</h2>
-            <p className="mt-1 text-sm text-muted">Restez factuels et professionnels : ces notes sont visibles par toute l&apos;équipe.</p>
-          </div>
-          <NotesForm architectId={architect.id} notes={architect.notes} />
-        </section>
-      </div>
-
-      <section className="min-w-0 rounded-2xl border border-line bg-surface">
-        <h2 className="border-b border-line px-5 py-3 font-semibold">
-          Projets{(architect.projects_total ?? 0) > PROJECT_LIMIT && <span className="font-normal text-muted"> · les {PROJECT_LIMIT} plus récents</span>}
-        </h2>
-        {projects && projects.length > 0 ? (
-          <ul className="divide-y divide-line">
-            {projects.map((p) => {
-              const score = SCORE_LABELS[bestScore.get(p.id) ?? 0];
-              return (
-                <li key={p.id} className="flex flex-col gap-1 px-5 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-                  <div className="min-w-0">
-                    <Link href={`/projets/${p.id}`} className="line-clamp-2 text-sm font-medium hover:text-accent hover:underline">
-                      {p.title ?? p.description ?? p.nature ?? "Projet sans titre"}
-                    </Link>
-                    <p className="truncate text-xs text-muted">
-                      {[p.commune, p.canton, formatDate(p.published_on)].filter(Boolean).join(" · ")}
-                    </p>
-                  </div>
-                  {score && <span className={`shrink-0 self-start rounded-full px-2 py-0.5 text-xs font-medium ${score.className}`}>{score.label}</span>}
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <p className="px-5 py-6 text-sm text-muted">Aucun projet relié.</p>
-        )}
-      </section>
-
-      <section className="min-w-0 rounded-2xl border border-line bg-surface">
-        <h2 className="border-b border-line px-5 py-3 font-semibold">Historique des contacts</h2>
-        {sent && sent.length > 0 ? (
-          <ul className="divide-y divide-line">
-            {sent.map((d) => {
-              const outcome = OUTCOMES.find((o) => o.code === (d.outcome ?? "en_attente"));
-              return (
-                <li key={d.id} className="flex flex-col gap-1 px-5 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-                  <div className="min-w-0">
-                    <Link
-                      href={`/projets/${d.project_id}/offre/${d.company_id}`}
-                      className="line-clamp-2 text-sm font-medium hover:text-accent hover:underline"
-                    >
-                      {d.projects.title ?? d.projects.description ?? "Projet"}
-                    </Link>
-                    <p className="truncate text-xs text-muted">
-                      {[d.companies?.name, d.kind === "offre" ? "Offre" : "Prise de contact", formatDate(d.sent_at), d.recipient_email]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </p>
-                  </div>
-                  {outcome && (
-                    <span className={`shrink-0 self-start rounded-full px-2 py-0.5 text-xs font-medium ${outcome.className}`}>{outcome.label}</span>
+              {architect.email && (
+                <div>
+                  <dt className="text-small text-muted">Provenance</dt>
+                  <dd className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                    {confidence ? <Badge tone={confidence.tone}>{confidence.label}</Badge> : <span className="text-muted">Inconnue</span>}
+                    {sourceUrl && (
+                      <a href={sourceUrl} target="_blank" rel="noreferrer" className="text-small font-medium text-accent hover:underline">
+                        Voir la page source
+                      </a>
+                    )}
+                  </dd>
+                </div>
+              )}
+              <div>
+                <dt className="text-small text-muted">Site web</dt>
+                <dd className="mt-0.5 break-words">
+                  {website ? (
+                    <a href={website} target="_blank" rel="noreferrer" className="text-accent hover:underline">
+                      {website.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")}
+                    </a>
+                  ) : (
+                    <span className="text-muted">Non renseigné</span>
                   )}
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <p className="px-5 py-6 text-sm text-muted">Aucun envoi à ce bureau pour le moment.</p>
-        )}
-      </section>
+                </dd>
+              </div>
+              <div>
+                <dt className="text-small text-muted">Téléphone</dt>
+                <dd className="mt-0.5 tabular-nums">
+                  {architect.phone ? (
+                    <a href={`tel:${architect.phone.replace(/[^\d+]/g, "")}`} className="text-fg hover:text-accent hover:underline">
+                      {architect.phone}
+                    </a>
+                  ) : (
+                    <span className="text-muted">Non renseigné</span>
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-small text-muted">Dernière recherche d&apos;e-mail</dt>
+                <dd className="mt-0.5 text-fg-2">
+                  {architect.email_checked_at ? capitalize(relativeDateTime(architect.email_checked_at)) : "Jamais"}
+                </dd>
+              </div>
+            </dl>
+            <div className="mt-5 flex flex-wrap items-start gap-2 border-t border-line pt-5">
+              <FindButton architectId={architect.id} hasEmail={Boolean(architect.email)} />
+              <ContactForm architectId={architect.id} email={architect.email} website={architect.website} phone={architect.phone} />
+            </div>
+          </Panel>
+
+          <Panel title="Activité">
+            <dl className="space-y-2.5 text-[15px]">
+              {counters.map((c) => (
+                <div key={c.label} className="flex items-baseline justify-between gap-4">
+                  <dt className="text-muted">{c.label}</dt>
+                  <dd className={cn("text-right font-medium tabular-nums", c.tone ?? (c.value === 0 ? "text-muted" : "text-fg"))}>
+                    {c.value.toLocaleString("fr-CH")}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </Panel>
+
+          <Panel title="Notes de l'équipe" description="Restez factuels et professionnels : ces notes sont visibles par toute l'équipe.">
+            <NotesForm architectId={architect.id} notes={architect.notes} />
+          </Panel>
+        </div>
+
+        <div className="min-w-0 space-y-6 lg:col-span-8 lg:col-start-1 lg:row-start-1 lg:space-y-8">
+          <Panel
+            title="Projets"
+            description={(architect.projects_total ?? 0) > PROJECT_LIMIT ? `Les ${PROJECT_LIMIT} plus récents.` : undefined}
+            flush
+          >
+            {projects && projects.length > 0 ? (
+              <ul className={listClass}>
+                {projects.map((p) => {
+                  const score = bestScore.get(p.id) ?? 0;
+                  return (
+                    <li key={p.id}>
+                      <Link href={`/projets/${p.id}`} className={linkRow}>
+                        <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                          {score > 0 && <ScoreBadge score={score} />}
+                          <Tag kind={p.kind} />
+                        </span>
+                        <span className="line-clamp-2 font-medium text-fg">{p.title ?? p.description ?? p.nature ?? "Projet sans titre"}</span>
+                        <Meta>
+                          <MetaItem kind="place">{[p.commune, p.canton].filter(Boolean).join(", ")}</MetaItem>
+                          <MetaItem kind="date">{p.published_on && `Publié le ${formatDate(p.published_on)}`}</MetaItem>
+                        </Meta>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <EmptyState icon={<FolderOpen aria-hidden />} title="Aucun projet relié">
+                Les avis qui citent ce bureau s&apos;ajoutent ici à chaque collecte.
+              </EmptyState>
+            )}
+          </Panel>
+
+          <Panel title="Historique des contacts" flush>
+            {sent && sent.length > 0 ? (
+              <ul className={listClass}>
+                {sent.map((d) => {
+                  const outcome = OUTCOMES.find((o) => o.code === (d.outcome ?? "en_attente"));
+                  return (
+                    <li key={d.id}>
+                      <Link
+                        href={`/projets/${d.project_id}/offre/${d.company_id}`}
+                        className={cn(linkRow, "sm:flex-row sm:items-start sm:justify-between sm:gap-4")}
+                      >
+                        <div className="min-w-0 space-y-1">
+                          <p className="line-clamp-2 font-medium text-fg">{d.projects.title ?? d.projects.description ?? "Projet"}</p>
+                          <Meta>
+                            <MetaItem kind="company">{d.companies?.name}</MetaItem>
+                            <MetaItem kind="date">{d.sent_at && `Envoyé le ${formatDate(d.sent_at)}`}</MetaItem>
+                            <MetaItem kind="email">{d.recipient_email}</MetaItem>
+                          </Meta>
+                        </div>
+                        <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
+                          <Tag>{d.kind === "offre" ? "Offre" : "Prise de contact"}</Tag>
+                          {outcome && <Badge tone={OUTCOME_TONES[outcome.code]}>{outcome.label}</Badge>}
+                        </div>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <EmptyState icon={<Send aria-hidden />} title="Aucun envoi à ce bureau">
+                Les prises de contact et offres envoyées pour ses projets apparaîtront ici.
+              </EmptyState>
+            )}
+          </Panel>
+        </div>
+      </div>
     </div>
   );
+}
+
+function capitalize(text: string) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }

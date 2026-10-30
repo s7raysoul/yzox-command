@@ -1,24 +1,30 @@
 "use client";
 
+import { BellRing } from "lucide-react";
+import type { ButtonSize, ButtonVariant } from "@/components/ui/button";
+import { JobButton } from "../job-button";
 import { startFollowUps } from "../jobs-actions";
-import { useJob } from "../use-job";
 
-export function FollowUpsButton() {
-  const { run, running, message, error } = useJob();
-
+/** Lance la préparation des relances (tâche de fond, résultat affiché sous le bouton). */
+export function FollowUpsButton({
+  variant = "secondary",
+  size = "sm",
+  align = "end",
+}: {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  align?: "start" | "end";
+}) {
   return (
-    <div className="flex flex-wrap items-center gap-3">
-      <button
-        type="button"
-        onClick={() => run(startFollowUps)}
-        disabled={running}
-        className="rounded-lg border border-line-strong bg-surface px-4 py-2 text-sm font-medium hover:bg-surface-2 disabled:opacity-60"
-      >
-        {running ? "Préparation des relances…" : "Préparer les relances"}
-      </button>
-      {running && <span className="text-sm text-muted">En arrière-plan : une à deux minutes.</span>}
-      {!running && message && <span role="status" className="text-sm text-success">{message}</span>}
-      {!running && error && <span role="alert" className="text-sm text-danger">{error}</span>}
-    </div>
+    <JobButton
+      start={startFollowUps}
+      label="Préparer les relances"
+      runningLabel="Préparation des relances…"
+      hint="En arrière-plan : une à deux minutes."
+      icon={<BellRing aria-hidden />}
+      variant={variant}
+      size={size}
+      align={align}
+    />
   );
 }

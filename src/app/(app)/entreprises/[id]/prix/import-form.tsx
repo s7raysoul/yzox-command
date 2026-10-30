@@ -1,6 +1,10 @@
 "use client";
 
+import { Upload } from "lucide-react";
 import { useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/components/ui/cn";
+import { Field, FormMessage, checkClass, fileClass } from "@/components/ui/field";
 import { storageName } from "@/lib/storage-name";
 import { createClient } from "@/lib/supabase/client";
 import { importPriceItems } from "./actions";
@@ -51,40 +55,24 @@ export function ImportForm({ companyId }: { companyId: string }) {
   }
 
   return (
-    <form ref={form} onSubmit={submit} className="space-y-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <input
-          name="file"
-          type="file"
-          required
-          accept=".xlsx,.csv"
-          className="block w-full min-w-0 text-sm text-fg-2 file:mr-3 file:rounded-lg file:border-0 file:bg-surface-2 file:px-3 file:py-2 file:text-sm file:font-medium file:text-fg hover:file:bg-bg sm:w-auto"
-        />
-        <label className="flex items-center gap-2 text-sm text-fg-2">
-          <input name="replace" type="checkbox" className="size-4 accent-accent" />
-          Remplacer la bibliothèque
-        </label>
-        <button
-          type="submit"
-          disabled={busy}
-          className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-60"
-        >
-          {busy ? "Import…" : "Importer"}
-        </button>
-      </div>
-      <p className="text-xs text-muted">
-        Sans « Remplacer », les lignes sont ajoutées à la bibliothèque (une ligne identique à un prix existant n&apos;est pas ajoutée deux fois).
-      </p>
-      {message && (
-        <p role="status" className="rounded-lg bg-success-soft px-3 py-2 text-sm text-success">
-          {message}
-        </p>
-      )}
-      {error && (
-        <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">
-          {error}
-        </p>
-      )}
+    <form ref={form} onSubmit={submit} className="max-w-2xl space-y-5">
+      <Field label="Fichier Excel ou CSV">
+        <input name="file" type="file" required accept=".xlsx,.csv" className={fileClass} />
+      </Field>
+      <label className="flex min-h-10 cursor-pointer items-start gap-3">
+        <input name="replace" type="checkbox" className={cn(checkClass, "mt-1")} />
+        <span>
+          <span className="block font-medium text-fg">Remplacer la bibliothèque</span>
+          <span className="block text-small text-muted">
+            Sans cette option, les lignes sont ajoutées à la bibliothèque (une ligne identique à un prix existant n&apos;est pas ajoutée deux fois).
+          </span>
+        </span>
+      </label>
+      <Button type="submit" variant="primary" loading={busy} icon={<Upload aria-hidden />}>
+        {busy ? "Import…" : "Importer"}
+      </Button>
+      {message && <FormMessage tone="success">{message}</FormMessage>}
+      {error && <FormMessage>{error}</FormMessage>}
     </form>
   );
 }

@@ -1,10 +1,11 @@
 "use client";
 
-import { startTransition, useActionState, useState, useTransition } from "react";
+import { ChevronUp, Send } from "lucide-react";
+import { startTransition, useActionState, useId, useRef, useState, useTransition } from "react";
+import { Button } from "@/components/ui/button";
+import { Field, FormMessage, inputClass, labelClass, textareaClass } from "@/components/ui/field";
 import { ignoreFollowUp, saveFollowUp, sendFollowUpAction, type FollowUpState } from "./followup-actions";
-
-const inputClass =
-  "mt-1 block w-full min-w-0 rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm leading-relaxed text-fg focus:border-accent focus:ring-2 focus:ring-accent/30 focus:outline-none";
+import { ConfirmSendDialog, SendBlocked } from "./send-controls";
 
 /** Une relance de la liste « À valider » : relecture sur place, écarter, ou valider et envoyer. */
 export function FollowUpItem({
@@ -14,6 +15,7 @@ export function FollowUpItem({
   body,
   signature,
   canSend,
+  companyHref,
   children,
 }: {
   followUpId: string;
@@ -24,54 +26,82 @@ export function FollowUpItem({
   signature: string;
   /** L'envoi est configuré pour l'entreprise. */
   canSend: boolean;
+  /** Fiche de l'entreprise, où se configure l'envoi. */
+  companyHref?: string;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [pending, startAction] = useTransition();
+  const [running, setRunning] = useState<"ignore" | "send" | null>(null);
   const [result, setResult] = useState<FollowUpState>(null);
   const [state, formAction, saving] = useActionState(saveFollowUp.bind(null, followUpId), null);
+  // Bouton du formulaire qui a lancé l'enregistrement (roue sur le bon bouton).
+  const [intent, setIntent] = useState<"save" | "send">("save");
+  const [recipientError, setRecipientError] = useState<string | null>(null);
+  // Envoi à confirmer : depuis la liste (sans formulaire) ou depuis l'éditeur (version relue).
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmTarget, setConfirmTarget] = useState<{ to: string; formData?: FormData }>({ to: "" });
+  const reasonId = useId();
+  const recipientInput = useRef<HTMLInputElement>(null);
+  const sendable = Boolean(recipient) && canSend;
 
-  function run(action: () => Promise<FollowUpState>) {
+  function askToSend(to: string, formData?: FormData) {
+    setConfirmTarget({ to, formData });
+    setConfirmOpen(true);
+  }
+
+  function run(kind: "ignore" | "send", action: () => Promise<FollowUpState>) {
+    setRunning(kind);
     startAction(async () => setResult(await action()));
   }
 
   return (
-    <li className="space-y-3 p-4">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">{children}</div>
-        <div className="flex shrink-0 flex-col items-end gap-1.5">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setOpen(!open)}
-              aria-expanded={open}
-              className="rounded-lg border border-line-strong px-3 py-1.5 text-sm font-medium hover:bg-surface-2"
-            >
+    <li className="px-5 py-4 lg:px-6">
+      <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between md:gap-6">
+        <div className="min-w-0 flex-1 space-y-1.5">{children}</div>
+        <div className="flex min-w-0 shrink-0 flex-col gap-2 md:max-w-[22rem] md:items-end">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" onClick={() => setOpen(!open)} aria-expanded={open} icon={open ? <ChevronUp aria-hidden /> : undefined}>
               {open ? "Fermer" : "Relire"}
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
               disabled={pending || saving}
-              onClick={() => run(() => ignoreFollowUp(followUpId))}
-              className="rounded-lg px-3 py-1.5 text-sm font-medium text-muted hover:bg-surface-2 hover:text-fg disabled:opacity-60"
+              loading={pending && running === "ignore"}
+              onClick={() => run("ignore", () => ignoreFollowUp(followUpId))}
             >
               Écarter
-            </button>
+            </Button>
             {/* Éditeur ouvert : l'envoi passe par le formulaire, pour envoyer la version relue. */}
-            {!open && recipient && canSend && (
-              <button
-                type="button"
-                disabled={pending}
-                onClick={() => {
-                  if (confirm(`Envoyer maintenant la relance à ${recipient} ?`)) run(() => sendFollowUpAction(followUpId));
-                }}
-                className="rounded-lg bg-success px-3 py-1.5 text-sm font-medium text-on-solid hover:bg-success/90 disabled:opacity-60"
+            {!open && (
+              <Button
+                variant="success"
+                size="sm"
+                icon={<Send aria-hidden />}
+                disabled={!sendable || pending}
+                loading={pending && running === "send"}
+                aria-describedby={sendable ? undefined : reasonId}
+                onClick={() => recipient && askToSend(recipient)}
               >
-                {pending ? "Envoi…" : "Valider et envoyer"}
-              </button>
+                {pending && running === "send" ? "Envoi…" : "Valider et envoyer"}
+              </Button>
             )}
           </div>
-          {result?.error && !pending && <p role="alert" className="text-xs text-danger">{result.error}</p>}
+          {!open && (
+            <SendBlocked
+              id={reasonId}
+              missingRecipient={!recipient}
+              missingMailbox={!canSend}
+              recipientHint="Destinataire manquant : ajoutez-le avec « Relire »."
+              companyHref={companyHref ?? null}
+            />
+          )}
+          {result?.error && !pending && (
+            <p role="alert" className="text-small text-danger">
+              {result.error}
+            </p>
+          )}
         </div>
       </div>
 
@@ -86,72 +116,76 @@ export function FollowUpItem({
             if (formData.get("intent") === "send") {
               const to = String(formData.get("recipient_email") ?? "").trim();
               if (!to) {
-                alert("Indiquez d'abord l'adresse du destinataire.");
+                setRecipientError("Indiquez d'abord l'adresse du destinataire.");
+                recipientInput.current?.focus();
                 return;
               }
-              if (!confirm(`Envoyer maintenant la relance à ${to} ?`)) return;
+              setRecipientError(null);
+              askToSend(to, formData);
+              return;
             }
+            setIntent("save");
             startTransition(() => formAction(formData));
           }}
-          className="space-y-3 border-t border-line pt-3"
+          className="mt-4 space-y-5 rounded-row border border-line bg-surface-2 p-4 sm:p-5"
         >
-          <label className="block">
-            <span className="text-sm font-medium text-fg-2">Destinataire</span>
-            <input name="recipient_email" type="email" defaultValue={recipient ?? ""} placeholder="adresse@exemple.ch" className={inputClass} />
-          </label>
-          <label className="block">
-            <span className="text-sm font-medium text-fg-2">Objet</span>
+          <Field label="Destinataire" error={recipientError}>
+            <input
+              ref={recipientInput}
+              name="recipient_email"
+              type="email"
+              defaultValue={recipient ?? ""}
+              placeholder="adresse@exemple.ch"
+              aria-invalid={recipientError ? true : undefined}
+              onChange={() => recipientError && setRecipientError(null)}
+              className={inputClass}
+            />
+          </Field>
+          <Field label="Objet">
             <input name="subject" maxLength={300} defaultValue={subject} className={inputClass} />
-          </label>
-          <label className="block">
-            <span className="text-sm font-medium text-fg-2">Relance</span>
-            <textarea name="body" rows={8} maxLength={10000} defaultValue={body} className={inputClass} />
-          </label>
+          </Field>
+          <Field label="Texte de la relance">
+            <textarea name="body" rows={8} maxLength={10000} defaultValue={body} className={textareaClass} />
+          </Field>
           <div>
-            <p className="text-sm font-medium text-fg-2">Signature ajoutée à l&apos;envoi</p>
-            <p className="mt-1 rounded-lg bg-surface-2 px-3 py-2 text-sm whitespace-pre-line break-words text-muted">
+            <p className={labelClass}>Signature ajoutée à l&apos;envoi</p>
+            <p className="mt-1.5 rounded-control border border-line bg-surface px-3 py-2.5 text-small whitespace-pre-line break-words text-muted">
               {signature || "Aucune signature : complétez la fiche de l'entreprise."}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="submit"
-              name="intent"
-              value="save"
-              disabled={saving}
-              className="rounded-lg border border-line-strong bg-surface px-4 py-2 text-sm font-medium hover:bg-surface-2 disabled:opacity-60"
-            >
-              {saving ? "En cours…" : "Enregistrer"}
-            </button>
+          {state?.message && !saving && <FormMessage tone="success">{state.message}</FormMessage>}
+          {state?.error && !saving && <FormMessage>{state.error}</FormMessage>}
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+            <Button type="submit" name="intent" value="save" disabled={saving} loading={saving && intent === "save"}>
+              {saving && intent === "save" ? "Enregistrement…" : "Enregistrer"}
+            </Button>
             {canSend && (
-              <button
-                type="submit"
-                name="intent"
-                value="send"
-                disabled={saving}
-                className="rounded-lg bg-success px-4 py-2 text-sm font-medium text-on-solid hover:bg-success/90 disabled:opacity-60"
-              >
-                Valider et envoyer
-              </button>
-            )}
-            {state?.message && !saving && (
-              <span role="status" className="text-sm text-success">
-                {state.message}
-              </span>
-            )}
-            {state?.error && !saving && (
-              <span role="alert" className="text-sm text-danger">
-                {state.error}
-              </span>
+              <Button type="submit" name="intent" value="send" variant="success" icon={<Send aria-hidden />} disabled={saving} loading={saving && intent === "send"}>
+                {saving && intent === "send" ? "Envoi…" : "Valider et envoyer"}
+              </Button>
             )}
           </div>
           {!canSend && (
-            <p className="text-xs text-muted">
+            <p className="text-small text-muted sm:text-right">
               Pour envoyer directement depuis l&apos;application, configurez l&apos;envoi des e-mails dans la fiche de l&apos;entreprise.
             </p>
           )}
         </form>
       )}
+
+      <ConfirmSendDialog
+        open={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        onConfirm={() => {
+          const { formData } = confirmTarget;
+          if (formData) {
+            setIntent("send");
+            startTransition(() => formAction(formData));
+          } else run("send", () => sendFollowUpAction(followUpId));
+        }}
+        title="Envoyer cette relance ?"
+        recipient={confirmTarget.to}
+      />
     </li>
   );
 }

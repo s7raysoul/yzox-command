@@ -1,11 +1,24 @@
+import { CalendarClock, FileWarning, History, Inbox, SquareKanban, Target, type LucideIcon } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { FormMessage } from "@/components/ui/field";
+import { Panel } from "@/components/ui/panel";
 import { getAppSettings } from "@/digest/settings";
 import { isAdmin, requireUser } from "@/lib/auth";
-import { formatDateTime } from "@/lib/format";
+import { relativeDateTime } from "@/lib/format";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { companiesWithMail } from "@/mail/send";
 import { PageHeader } from "../page-header";
 import { DigestForm } from "./digest-form";
 import { TestDigestButton } from "./test-digest-button";
+
+// Contenu du récapitulatif, dans l'ordre de l'e-mail.
+const DIGEST_CONTENTS: { icon: LucideIcon; text: string }[] = [
+  { icon: Target, text: "Les nouveaux projets pertinents de chaque entreprise" },
+  { icon: Inbox, text: "Les brouillons et relances à valider" },
+  { icon: CalendarClock, text: "Les échéances des 7 prochains jours" },
+  { icon: FileWarning, text: "Les documents à renouveler" },
+  { icon: SquareKanban, text: "Les actions du suivi à faire" },
+];
 
 export default async function SettingsPage() {
   const { supabase, user } = await requireUser();
@@ -20,45 +33,72 @@ export default async function SettingsPage() {
   const senderMissing = Boolean(settings.digest_sender_company_id) && !withMail.has(settings.digest_sender_company_id!);
 
   return (
-    <div className="space-y-6">
-      <PageHeader eyebrow="Réglages" title="Paramètres" description="Réglages communs à toute l'équipe." />
+    <div className="space-y-8 lg:space-y-10">
+      <PageHeader title="Paramètres" description="Réglages communs à toute l'équipe." />
 
-      <section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
-        <div>
-          <h2 className="font-semibold">Récapitulatif du matin</h2>
-          <p className="mt-1 text-sm text-muted">
-            Chaque matin à 7h45 (8h45 en été, heure suisse), un e-mail résume pour l&apos;équipe les nouveaux projets pertinents de chaque entreprise,
-            les brouillons et relances à valider, les échéances des 7 prochains jours, les documents à renouveler et les actions du suivi à faire. Rien
-            n&apos;est envoyé s&apos;il n&apos;y a rien à signaler.
-          </p>
+      <div className="grid items-start gap-6 xl:grid-cols-12 xl:gap-8">
+        <Panel
+          title="Récapitulatif du matin"
+          description="Un e-mail pour l'équipe chaque matin à 7 h 45 (8 h 45 en été, heure suisse)."
+          className="xl:col-span-7"
+        >
+          <div className="space-y-5">
+            {/* État enregistré : activé ou non, et dernier envoi. */}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              {settings.digest_enabled ? (
+                <Badge tone="success" dot>
+                  Activé
+                </Badge>
+              ) : (
+                <Badge dot>Désactivé</Badge>
+              )}
+              <p className="flex min-w-0 gap-1.5 text-small text-muted">
+                <History className="mt-px size-[15px] shrink-0 text-faint" aria-hidden />
+                <span className="min-w-0">
+                  {settings.digest_last_sent_at
+                    ? `Dernier récapitulatif envoyé ${relativeDateTime(settings.digest_last_sent_at)}.`
+                    : "Aucun récapitulatif quotidien envoyé pour l'instant."}
+                </span>
+              </p>
+            </div>
+            {senderMissing && (
+              <FormMessage>La boîte d&apos;envoi choisie n&apos;est plus configurée : choisissez-en une autre, sinon le récapitulatif ne part pas.</FormMessage>
+            )}
+            <DigestForm
+              enabled={settings.digest_enabled}
+              recipients={settings.digest_recipients}
+              senderId={senderMissing ? null : settings.digest_sender_company_id}
+              senders={senders}
+              readOnly={!canEdit}
+            />
+          </div>
+        </Panel>
+
+        <div className="space-y-6 xl:col-span-5">
+          <Panel title="Ce que contient l'e-mail" description="Rien n'est envoyé s'il n'y a rien à signaler.">
+            <ul className="space-y-3">
+              {DIGEST_CONTENTS.map(({ icon: Icon, text }) => (
+                <li key={text} className="flex gap-3 text-fg-2">
+                  <Icon className="mt-0.5 shrink-0 text-muted" aria-hidden />
+                  <span className="min-w-0">{text}</span>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+
+          {canEdit && (
+            <Panel title="Tester le récapitulatif" description="Pour voir l'e-mail tel que l'équipe le recevra.">
+              <div className="space-y-4">
+                <p className="text-small text-muted">
+                  Le test part tout de suite aux destinataires enregistrés, sur les dernières 24 heures, avec « [Test] » dans l&apos;objet.
+                  Enregistrez d&apos;abord vos changements.
+                </p>
+                <TestDigestButton />
+              </div>
+            </Panel>
+          )}
         </div>
-        <p className="rounded-lg bg-surface-2 px-3 py-2 text-sm text-fg-2">
-          E-mail interne à l&apos;équipe : il part de la boîte de l&apos;entreprise choisie, qui en garde une copie (copie cachée), et les destinataires voient
-          les adresses des autres.
-        </p>
-        {senderMissing && (
-          <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">
-            La boîte d&apos;envoi choisie n&apos;est plus configurée : choisissez-en une autre, sinon le récapitulatif ne part pas.
-          </p>
-        )}
-        <DigestForm
-          enabled={settings.digest_enabled}
-          recipients={settings.digest_recipients}
-          senderId={senderMissing ? null : settings.digest_sender_company_id}
-          senders={senders}
-          readOnly={!canEdit}
-        />
-        <div className="space-y-3 border-t border-line pt-4">
-          <p className="text-sm text-muted">
-            {settings.digest_last_sent_at
-              ? `Dernier récapitulatif : ${formatDateTime(settings.digest_last_sent_at)}.`
-              : "Aucun récapitulatif quotidien envoyé pour l'instant."}{" "}
-            {canEdit &&
-              "Le test part tout de suite aux destinataires enregistrés, sur les dernières 24 heures, avec « [Test] » dans l'objet."}
-          </p>
-          {canEdit && <TestDigestButton />}
-        </div>
-      </section>
+      </div>
     </div>
   );
 }

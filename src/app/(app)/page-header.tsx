@@ -4,7 +4,7 @@ import Link from "next/link";
 /**
  * En-tête commun des pages : lien de retour facultatif, titre, une phrase de description, actions.
  * Actions à droite sur ordinateur ; dessous et en pleine largeur au téléphone.
- * eyebrow : ancien surtitre, ignoré (à retirer des pages). children : ancien emplacement des actions.
+ * description : texte ou éléments en ligne, Meta compris (rendue dans un <div>). children : ancien emplacement des actions.
  */
 export function PageHeader({
   title,
@@ -13,8 +13,6 @@ export function PageHeader({
   back,
   children,
 }: {
-  /** @deprecated Ignoré : ne plus passer de surtitre. */
-  eyebrow?: string;
   title: React.ReactNode;
   description?: React.ReactNode;
   actions?: React.ReactNode;
@@ -23,8 +21,9 @@ export function PageHeader({
 }) {
   const buttons = actions ?? children;
   return (
-    <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between lg:gap-8">
-      <div className="min-w-0">
+    <header className="flex flex-col gap-4 lg:flex-row lg:flex-wrap lg:items-end lg:justify-between lg:gap-x-8">
+      {/* Titre long + plusieurs actions : les actions passent sous le titre plutôt que d'écraser la colonne du titre. */}
+      <div className="min-w-0 lg:flex-auto">
         {back && (
           <Link
             href={back.href}
@@ -35,7 +34,7 @@ export function PageHeader({
           </Link>
         )}
         <h1 className="font-display text-page-sm text-fg lg:text-page">{title}</h1>
-        {description && <p className="mt-1.5 max-w-[68ch] text-body text-muted">{description}</p>}
+        {description && <div className="mt-1.5 max-w-[68ch] text-body text-muted">{description}</div>}
       </div>
       {buttons && (
         <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center lg:shrink-0 lg:justify-end max-sm:[&>a]:w-full max-sm:[&>button]:w-full">

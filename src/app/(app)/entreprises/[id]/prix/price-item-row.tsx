@@ -1,46 +1,42 @@
 "use client";
 
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { startTransition, useActionState, useState, useTransition } from "react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/components/ui/cn";
+import { Field, inputClass } from "@/components/ui/field";
 import { formatAmount } from "@/estimates/numbers";
 import { deletePriceItem, savePriceItem } from "./actions";
 
 type ActionResult = { error?: string; message?: string } | null;
 type Item = { id: string; cfc: string | null; designation: string; unit: string | null; unit_price: number; notes: string | null };
 
-const inputClass =
-  "mt-1 block w-full min-w-0 rounded-lg border border-line-strong bg-surface px-2.5 py-1.5 text-sm text-fg focus:border-accent focus:ring-2 focus:ring-accent/30 focus:outline-none";
-
 /** Champs d'un prix unitaire, communs à l'ajout et à la modification. */
 function PriceFields({ item }: { item?: Item }) {
   return (
-    <div className="grid gap-3 sm:grid-cols-[7rem_minmax(0,1fr)_6rem_9rem]">
-      <label className="block min-w-0">
-        <span className="text-xs font-medium text-fg-2">CFC</span>
-        <input name="cfc" maxLength={30} defaultValue={item?.cfc ?? ""} placeholder="281.1" className={inputClass} />
-      </label>
-      <label className="block min-w-0">
-        <span className="text-xs font-medium text-fg-2">Désignation</span>
+    <div className="grid gap-4 sm:grid-cols-[7rem_minmax(0,1fr)_6rem_9rem]">
+      <Field label="CFC">
+        <input name="cfc" maxLength={30} defaultValue={item?.cfc ?? ""} placeholder="281.1" className={cn(inputClass, "tabular-nums")} />
+      </Field>
+      <Field label="Désignation">
         <input name="designation" required maxLength={500} defaultValue={item?.designation ?? ""} className={inputClass} />
-      </label>
-      <label className="block min-w-0">
-        <span className="text-xs font-medium text-fg-2">Unité</span>
+      </Field>
+      <Field label="Unité">
         <input name="unit" maxLength={20} defaultValue={item?.unit ?? ""} placeholder="m2" className={inputClass} />
-      </label>
-      <label className="block min-w-0">
-        <span className="text-xs font-medium text-fg-2">Prix unitaire CHF</span>
+      </Field>
+      <Field label="Prix unitaire CHF">
         <input
           name="unit_price"
           required
           inputMode="decimal"
           defaultValue={item ? String(item.unit_price) : ""}
           placeholder="45.50"
-          className={inputClass}
+          className={cn(inputClass, "text-right tabular-nums")}
         />
-      </label>
-      <label className="block min-w-0 sm:col-span-4">
-        <span className="text-xs font-medium text-fg-2">Notes (facultatif)</span>
+      </Field>
+      <Field label="Notes" optional className="sm:col-span-4">
         <input name="notes" maxLength={1000} defaultValue={item?.notes ?? ""} className={inputClass} />
-      </label>
+      </Field>
     </div>
   );
 }
@@ -49,20 +45,29 @@ function Feedback({ state, pending }: { state: ActionResult; pending: boolean })
   if (pending || !state) return null;
   if (state.error) {
     return (
-      <span role="alert" className="text-sm text-danger">
+      <span role="alert" className="text-small text-danger">
         {state.error}
       </span>
     );
   }
   return state.message ? (
-    <span role="status" className="text-sm text-success">
+    <span role="status" className="text-small text-success">
       {state.message}
     </span>
   ) : null;
 }
 
-/** Ajout d'un prix unitaire, replié par défaut. */
-export function AddPriceItemForm({ action }: { action: (state: ActionResult, formData: FormData) => Promise<ActionResult> }) {
+/**
+ * Barre d'outils de la liste (recherche passée en toolbar) et ajout d'un prix unitaire, replié par défaut :
+ * le formulaire s'ouvre sous la barre.
+ */
+export function AddPriceItemForm({
+  action,
+  toolbar,
+}: {
+  action: (state: ActionResult, formData: FormData) => Promise<ActionResult>;
+  toolbar?: React.ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   const [formKey, setFormKey] = useState(0);
   const [state, formAction, pending] = useActionState(async (prev: ActionResult, formData: FormData) => {
@@ -72,53 +77,50 @@ export function AddPriceItemForm({ action }: { action: (state: ActionResult, for
     return result;
   }, null);
 
-  if (!open) {
-    return (
-      <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
-        >
-          Ajouter un prix
-        </button>
-        <Feedback state={state} pending={pending} />
-      </div>
-    );
-  }
-
   return (
-    <form
-      key={formKey}
-      action={formAction}
-      onSubmit={(e) => {
-        e.preventDefault();
-        const formData = new FormData(e.currentTarget);
-        startTransition(() => formAction(formData));
-      }}
-      className="space-y-3 rounded-xl border border-line bg-surface-2 p-4"
-    >
-      <PriceFields />
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="submit"
-          disabled={pending}
-          className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-60"
-        >
-          {pending ? "Enregistrement…" : "Ajouter"}
-        </button>
-        <button
-          type="button"
-          onClick={() => setOpen(false)}
-          className="rounded-lg px-3 py-2 text-sm font-medium text-muted hover:bg-surface hover:text-fg"
-        >
-          Fermer
-        </button>
-        <Feedback state={state} pending={pending} />
+    <div className="space-y-4 px-5 pb-4 lg:px-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        {toolbar}
+        {!open && (
+          <div className="flex flex-wrap items-center gap-3 sm:flex-row-reverse">
+            <Button icon={<Plus aria-hidden />} onClick={() => setOpen(true)}>
+              Ajouter un prix
+            </Button>
+            <Feedback state={state} pending={pending} />
+          </div>
+        )}
       </div>
-    </form>
+
+      {open && (
+        <form
+          key={formKey}
+          action={formAction}
+          onSubmit={(e) => {
+            e.preventDefault();
+            const formData = new FormData(e.currentTarget);
+            startTransition(() => formAction(formData));
+          }}
+          className="space-y-4 rounded-row border border-line bg-surface-2 p-4 lg:p-5"
+        >
+          <h3 className="font-display text-section text-fg">Nouveau prix</h3>
+          <PriceFields />
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="submit" variant="primary" loading={pending}>
+              {pending ? "Enregistrement…" : "Ajouter"}
+            </Button>
+            <Button variant="ghost" onClick={() => setOpen(false)}>
+              Fermer
+            </Button>
+            <Feedback state={state} pending={pending} />
+          </div>
+        </form>
+      )}
+    </div>
   );
 }
+
+// Téléphone (< 768 px) : chaque ligne du tableau devient un bloc (désignation, puis CFC, unité et prix, puis actions).
+const cellClass = "px-3 py-3 max-md:p-0";
 
 /** Ligne de la bibliothèque : lecture, modification sur place et suppression. */
 export function PriceItemRow({ item }: { item: Item }) {
@@ -135,8 +137,8 @@ export function PriceItemRow({ item }: { item: Item }) {
 
   if (editing) {
     return (
-      <tr>
-        <td colSpan={5} className="py-3">
+      <tr className="max-md:block">
+        <td colSpan={5} className="px-5 py-3 max-md:block lg:px-6">
           <form
             action={formAction}
             onSubmit={(e) => {
@@ -144,24 +146,16 @@ export function PriceItemRow({ item }: { item: Item }) {
               const formData = new FormData(e.currentTarget);
               startTransition(() => formAction(formData));
             }}
-            className="space-y-3 rounded-xl border border-line bg-surface-2 p-3"
+            className="space-y-4 rounded-row border border-line bg-surface-2 p-4"
           >
             <PriceFields item={item} />
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="submit"
-                disabled={pending}
-                className="rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-60"
-              >
+              <Button type="submit" variant="primary" size="sm" loading={pending}>
                 {pending ? "Enregistrement…" : "Enregistrer"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setEditing(false)}
-                className="rounded-lg px-3 py-1.5 text-sm font-medium text-muted hover:bg-surface hover:text-fg"
-              >
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => setEditing(false)}>
                 Annuler
-              </button>
+              </Button>
               <Feedback state={state} pending={pending} />
             </div>
           </form>
@@ -171,41 +165,49 @@ export function PriceItemRow({ item }: { item: Item }) {
   }
 
   return (
-    <tr className="align-top">
-      <td className="py-2.5 pr-2 whitespace-nowrap text-fg-2">{item.cfc ?? <span className="text-faint">—</span>}</td>
-      <td className="max-w-md px-2 py-2.5">
-        <p className="line-clamp-2">{item.designation}</p>
-        {item.notes && <p className="line-clamp-1 text-xs text-muted">{item.notes}</p>}
+    <tr className="align-top max-md:grid max-md:grid-cols-[auto_minmax(0,1fr)_auto] max-md:gap-x-4 max-md:gap-y-1.5 max-md:px-5 max-md:py-3.5">
+      <td className={cn(cellClass, "pl-5 whitespace-nowrap text-fg-2 lg:pl-6")}>
+        <span className="text-small text-muted md:hidden">CFC </span>
+        {item.cfc ?? <span className="text-faint">—</span>}
       </td>
-      <td className="px-2 py-2.5 whitespace-nowrap text-fg-2">{item.unit ?? <span className="text-faint">—</span>}</td>
-      <td className="px-2 py-2.5 text-right whitespace-nowrap">{formatAmount(Number(item.unit_price))}</td>
-      <td className="py-2 pl-2 text-right whitespace-nowrap">
-        <button
-          type="button"
-          onClick={() => setEditing(true)}
-          aria-label={`Modifier « ${label} »`}
-          className="rounded-lg px-2.5 py-1 text-sm font-medium text-accent hover:bg-accent-soft"
-        >
-          Modifier
-        </button>
-        <button
-          type="button"
-          disabled={deleting}
-          onClick={() => {
-            if (!confirm(`Supprimer « ${item.designation.slice(0, 80)} » de la bibliothèque ?`)) return;
-            setDeleteError(null);
-            startDelete(async () => {
-              const result = await deletePriceItem(item.id);
-              if (result.error) setDeleteError(result.error);
-            });
-          }}
-          aria-label={`Supprimer « ${label} »`}
-          className="rounded-lg px-2.5 py-1 text-sm font-medium text-danger hover:bg-danger-soft disabled:opacity-60"
-        >
-          {deleting ? "Suppression…" : "Supprimer"}
-        </button>
+      <td className={cn(cellClass, "max-w-md max-md:order-first max-md:col-span-3 max-md:max-w-none")}>
+        <p className="line-clamp-2 text-fg">{item.designation}</p>
+        {item.notes && <p className="line-clamp-1 text-small text-muted">{item.notes}</p>}
+      </td>
+      <td className={cn(cellClass, "whitespace-nowrap text-fg-2")}>
+        <span className="text-small text-muted md:hidden">Unité </span>
+        {item.unit ?? <span className="text-faint">—</span>}
+      </td>
+      <td className={cn(cellClass, "text-right font-medium whitespace-nowrap text-fg")}>
+        {formatAmount(Number(item.unit_price))}
+        <span className="text-small font-normal text-muted md:hidden"> CHF</span>
+      </td>
+      <td className="py-2 pr-5 pl-3 text-right whitespace-nowrap max-md:col-span-3 max-md:p-0 lg:pr-6">
+        <div className="flex items-center justify-end gap-1 max-md:-ml-3 max-md:justify-start">
+          <Button variant="ghost" size="sm" icon={<Pencil aria-hidden />} onClick={() => setEditing(true)} aria-label={`Modifier « ${label} »`}>
+            Modifier
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={<Trash2 aria-hidden />}
+            disabled={deleting}
+            loading={deleting}
+            onClick={() => {
+              if (!confirm(`Supprimer « ${item.designation.slice(0, 80)} » de la bibliothèque ?`)) return;
+              setDeleteError(null);
+              startDelete(async () => {
+                const result = await deletePriceItem(item.id);
+                if (result.error) setDeleteError(result.error);
+              });
+            }}
+            aria-label={`Supprimer « ${label} »`}
+          >
+            {deleting ? "Suppression…" : "Supprimer"}
+          </Button>
+        </div>
         {deleteError && (
-          <p role="alert" className="text-xs text-danger">
+          <p role="alert" className="text-small whitespace-normal text-danger">
             {deleteError}
           </p>
         )}

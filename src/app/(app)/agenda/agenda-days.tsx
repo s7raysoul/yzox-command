@@ -1,6 +1,12 @@
+import { CalendarCheck2, CalendarClock, FileClock, FileWarning, type LucideIcon, MessageSquareText, Signpost, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { EVENT_TYPES, type AgendaEvent, type AgendaEventType } from "@/agenda/events";
 import { zurichTime } from "@/agenda/time";
+import { Badge, type BadgeTone } from "@/components/ui/badge";
+import { cn } from "@/components/ui/cn";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Meta, MetaItem } from "@/components/ui/meta";
+import { Panel, listClass } from "@/components/ui/panel";
 import { addDays } from "@/documents/status";
 
 const dayFormat = new Intl.DateTimeFormat("fr-CH", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Zurich" });
@@ -11,24 +17,73 @@ const dayYearFormat = new Intl.DateTimeFormat("fr-CH", {
   year: "numeric",
   timeZone: "Europe/Zurich",
 });
+const weekdayShort = new Intl.DateTimeFormat("fr-CH", { weekday: "short", timeZone: "Europe/Zurich" });
+const monthShort = new Intl.DateTimeFormat("fr-CH", { month: "short", timeZone: "Europe/Zurich" });
 
-function longDay(date: string, today: string) {
-  // Midi UTC : toujours le même jour à Zurich, été comme hiver.
-  const value = new Date(`${date}T12:00:00Z`);
-  return (date.slice(0, 4) === today.slice(0, 4) ? dayFormat : dayYearFormat).format(value);
+// Couleur de chaque type d'échéance, la même que EVENT_TYPES (pastilles du flux et de l'accueil).
+const TYPE_TONES: Record<AgendaEventType, BadgeTone> = {
+  delai_offre: "accent",
+  date_cle: "warning",
+  fin_enquete: "neutral",
+  action: "success",
+  document: "danger",
+};
+
+const TYPE_ICONS: Record<AgendaEventType, LucideIcon> = {
+  delai_offre: FileClock,
+  date_cle: CalendarClock,
+  fin_enquete: Signpost,
+  action: MessageSquareText,
+  document: FileWarning,
+};
+
+// Midi UTC : toujours le même jour à Zurich, été comme hiver.
+function noon(date: string) {
+  return new Date(`${date}T12:00:00Z`);
 }
 
-/** Échéances groupées par jour (« Aujourd'hui », « Demain », puis « jeudi 5 novembre »), avec le décompte par type. */
+function longDay(date: string, today: string) {
+  return (date.slice(0, 4) === today.slice(0, 4) ? dayFormat : dayYearFormat).format(noon(date));
+}
+
+/** « 11 h 00 » plutôt que « 11:00 », comme les échéances de l'accueil. */
+function timeLabel(iso: string) {
+  return zurichTime(iso).replace(":", " h ").replace(/^0/, "");
+}
+
+/** Titre sans le préfixe « Remise des offres — » ou « Fin d'enquête — », déjà dit par la pastille du type. */
+function eventTitle(event: AgendaEvent) {
+  if (event.type !== "delai_offre" && event.type !== "fin_enquete") return event.title;
+  const index = event.title.indexOf(" — ");
+  return index >= 0 ? event.title.slice(index + 3) : event.title;
+}
+
+/**
+ * Détail d'une échéance. Délais d'offre et fins d'enquête : entreprises et commune, séparées dans le détail
+ * (« Entreprises · Commune, VD ») ; autres types : le texte tel quel (note, « Attestation à renouveler »).
+ */
+function eventDetail(event: AgendaEvent): { place?: string; companies?: string; text?: string } {
+  if (!event.detail) return {};
+  if (event.type !== "delai_offre" && event.type !== "fin_enquete") return { text: event.detail };
+  const parts = event.detail.split(" · ").filter(Boolean);
+  // La commune finit par le canton (« Lausanne, VD ») ou n'est que le canton.
+  const placeIndex = parts.findIndex((part) => /(^|, )[A-Z]{2}$/.test(part));
+  return {
+    place: placeIndex >= 0 ? parts[placeIndex] : undefined,
+    companies: parts.filter((_, index) => index !== placeIndex).join(", ") || undefined,
+  };
+}
+
+/** Échéances groupées par jour : une colonne de date à gauche (aujourd'hui en jaune chantier), les échéances à droite. */
 export function AgendaDays({ events, today, days }: { events: AgendaEvent[]; today: string; days: number }) {
   if (events.length === 0) {
     return (
-      <div className="rounded-2xl border border-dashed border-line-strong bg-surface p-8 text-center">
-        <p className="font-medium text-fg-2">Aucune échéance dans les {days} prochains jours</p>
-        <p className="mt-1 text-sm text-muted">
-          Les délais apparaissent ici dès qu&apos;un appel d&apos;offres pertinent, un dossier lu par l&apos;IA, une enquête avec brouillon, une action du suivi ou
-          un document à renouveler tombe dans la période.
-        </p>
-      </div>
+      <Panel>
+        <EmptyState icon={<CalendarCheck2 aria-hidden />} title={`Aucune échéance dans les ${days} prochains jours`}>
+          Les délais apparaissent ici dès qu&apos;un appel d&apos;offres pertinent, un dossier lu par l&apos;IA, une enquête avec brouillon, une action du
+          suivi ou un document à renouveler tombe dans la période.
+        </EmptyState>
+      </Panel>
     );
   }
 
@@ -40,64 +95,133 @@ export function AgendaDays({ events, today, days }: { events: AgendaEvent[]; tod
   }
   const mandatory = events.filter((e) => e.mandatory).length;
   const tomorrow = addDays(today, 1);
+  // Aujourd'hui reste visible en tête, même sans échéance : il sert de repère.
+  const dayList: [string, AgendaEvent[]][] = byDay.has(today) ? [...byDay] : [[today, []], ...byDay];
 
   return (
-    <>
-      <div className="flex flex-wrap gap-2" aria-label="Échéances par type">
+    <div className="space-y-4">
+      <ul className="flex flex-wrap gap-2" aria-label="Échéances par type">
         {(Object.keys(EVENT_TYPES) as AgendaEventType[])
           .filter((type) => counts.has(type))
           .map((type) => (
-            <span key={type} className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${EVENT_TYPES[type].className}`}>
-              {EVENT_TYPES[type].label} · {counts.get(type)}
-            </span>
+            <li key={type}>
+              <Badge tone={TYPE_TONES[type]}>
+                {EVENT_TYPES[type].label} <span className="font-semibold">{counts.get(type)}</span>
+              </Badge>
+            </li>
           ))}
-        {mandatory > 0 && <span className="rounded-full bg-danger px-2.5 py-0.5 text-xs font-semibold text-on-solid">Obligatoire · {mandatory}</span>}
-      </div>
+        {mandatory > 0 && (
+          <li>
+            <MandatoryBadge>
+              {mandatory} {mandatory > 1 ? "obligatoires" : "obligatoire"}
+            </MandatoryBadge>
+          </li>
+        )}
+      </ul>
 
-      <div className="space-y-6">
-        {[...byDay].map(([date, items]) => {
-          const near = date === today ? "Aujourd'hui" : date === tomorrow ? "Demain" : null;
-          return (
-            <section key={date} aria-label={longDay(date, today)} className="min-w-0 space-y-2">
-              <h2 className="flex flex-wrap items-baseline gap-x-2 text-sm">
-                <span className={`font-semibold ${near ? "text-accent" : "text-fg first-letter:uppercase"}`}>{near ?? longDay(date, today)}</span>
-                {near && <span className="text-muted">{longDay(date, today)}</span>}
-              </h2>
-              <ul className="space-y-2">
-                {items.map((event) => (
-                  <EventRow key={event.uid} event={event} />
-                ))}
-              </ul>
-            </section>
-          );
-        })}
-      </div>
-    </>
+      <Panel flush>
+        <ul className={cn(listClass, "-mb-2")}>
+          {dayList.map(([date, items]) => {
+            const isToday = date === today;
+            const near = isToday ? "Aujourd'hui" : date === tomorrow ? "Demain" : null;
+            const value = noon(date);
+            const headingId = `jour-${date}`;
+            return (
+              <li key={date} className="flex min-w-0 gap-3 px-4 py-4 sm:gap-5 sm:px-5 lg:px-6">
+                {/* Colonne de date : jour de la semaine, numéro (jaune plein aujourd'hui), mois. */}
+                <div className="w-12 shrink-0 pt-0.5 text-center" aria-hidden>
+                  <span className={cn("block text-micro font-medium", isToday ? "text-fg" : "text-muted")}>{weekdayShort.format(value)}</span>
+                  <span
+                    className={cn(
+                      "mx-auto mt-0.5 grid size-10 place-items-center rounded-full font-display text-[19px] leading-none tabular-nums",
+                      isToday ? "bg-signal text-on-signal" : "text-fg",
+                    )}
+                  >
+                    {value.getUTCDate()}
+                  </span>
+                  <span className="mt-0.5 block text-micro text-muted">
+                    {monthShort.format(value)}
+                    {date.slice(0, 4) !== today.slice(0, 4) && <span className="block tabular-nums">{date.slice(0, 4)}</span>}
+                  </span>
+                </div>
+
+                <section aria-labelledby={headingId} className="min-w-0 flex-1">
+                  <h2 id={headingId} className={cn("pt-0.5 text-small font-semibold", isToday ? "text-fg" : near ? "text-fg-2" : "sr-only")}>
+                    {near && <span>{near}</span>}
+                    <span className="sr-only">
+                      {near ? ", " : ""}
+                      {longDay(date, today)}
+                    </span>
+                  </h2>
+                  {items.length === 0 ? (
+                    <p className="mt-1 text-small text-muted">Rien de prévu aujourd&apos;hui.</p>
+                  ) : (
+                    <ul className={cn("space-y-1", near && "mt-1")}>
+                      {items.map((event) => (
+                        <EventRow key={event.uid} event={event} />
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              </li>
+            );
+          })}
+        </ul>
+      </Panel>
+    </div>
+  );
+}
+
+/** Pastille rouge pleine « Obligatoire » (visite, séance), plus forte que la couleur d'un type. */
+function MandatoryBadge({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="inline-flex h-6 items-center gap-1 rounded-full bg-danger px-2.5 text-micro font-semibold whitespace-nowrap text-on-solid">
+      <TriangleAlert className="size-3.5" aria-hidden />
+      {children}
+    </span>
   );
 }
 
 function EventRow({ event }: { event: AgendaEvent }) {
   const type = EVENT_TYPES[event.type];
-  const chip = event.mandatory ? "bg-danger-soft text-danger" : type.className;
+  const Icon = TYPE_ICONS[event.type] ?? CalendarClock;
+  const detail = eventDetail(event);
   return (
-    <li className={`flex min-w-0 gap-3 rounded-2xl border bg-surface p-3 sm:p-4 ${event.mandatory ? "border-danger/50" : "border-line"}`}>
-      <p className="w-12 shrink-0 pt-0.5 text-sm font-medium tabular-nums text-fg-2">
-        {event.start ? zurichTime(event.start) : <span className="text-xs font-normal text-faint">Journée</span>}
-      </p>
-      <div className="min-w-0 flex-1 space-y-1">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${chip}`}>{type.label}</span>
-          {event.mandatory && <span className="rounded-full bg-danger px-2 py-0.5 text-xs font-semibold text-on-solid">Obligatoire</span>}
-        </div>
-        <Link href={event.href} className="line-clamp-2 break-words text-sm font-medium hover:text-accent hover:underline">
-          {event.title}
-        </Link>
-        {event.detail && (
-          <p title={event.detail} className="line-clamp-2 break-words text-xs text-muted">
-            {event.detail}
-          </p>
+    <li>
+      <Link
+        href={event.href}
+        className={cn(
+          "-mx-2 flex min-w-0 items-start gap-3 rounded-row px-2 py-2.5 transition-colors hover:bg-surface-2 sm:-mx-3 sm:px-3",
+          event.mandatory && "ring-1 ring-danger/40 ring-inset",
         )}
-      </div>
+      >
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="text-small font-semibold text-fg tabular-nums">{event.start ? timeLabel(event.start) : "Toute la journée"}</span>
+            <Badge tone={TYPE_TONES[event.type]}>
+              <span className="inline-flex items-center gap-1">
+                <Icon className="size-3.5" aria-hidden />
+                {type.label}
+              </span>
+            </Badge>
+            {event.mandatory && <MandatoryBadge>Obligatoire</MandatoryBadge>}
+          </span>
+          <span className="mt-1 line-clamp-2 font-medium break-words text-fg">{eventTitle(event)}</span>
+          {(detail.place || detail.companies) && (
+            <Meta className="mt-1">
+              <MetaItem kind="place">{detail.place}</MetaItem>
+              <MetaItem kind="company" title={detail.companies}>
+                {detail.companies}
+              </MetaItem>
+            </Meta>
+          )}
+          {detail.text && (
+            <span title={detail.text} className="mt-1 line-clamp-2 block text-small break-words text-muted">
+              {detail.text}
+            </span>
+          )}
+        </span>
+      </Link>
     </li>
   );
 }

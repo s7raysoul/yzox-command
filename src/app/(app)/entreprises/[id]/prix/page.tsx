@@ -1,5 +1,11 @@
+import { Receipt, Search, SearchX } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/components/ui/cn";
+import { EmptyState } from "@/components/ui/empty-state";
+import { inputClass } from "@/components/ui/field";
+import { Panel } from "@/components/ui/panel";
 import { requireUser } from "@/lib/auth";
 import { UUID_RE } from "@/lib/validation";
 import { PageHeader } from "../../../page-header";
@@ -49,72 +55,84 @@ export default async function PriceLibraryPage({
     if (!data || data.length < PAGE) break;
   }
 
+  const listHref = `/entreprises/${company.id}/prix`;
+
   return (
-    <div className="space-y-6">
-      <Link href={`/entreprises/${company.id}`} className="text-sm font-medium text-accent hover:underline">
-        ← Fiche de l&apos;entreprise
-      </Link>
+    <div className="space-y-8 lg:space-y-10">
       <PageHeader
-        eyebrow={company.name}
+        back={{ href: `/entreprises/${company.id}`, label: company.name }}
         title="Bibliothèque de prix"
-        description={
-          total
-            ? `${total} prix unitaire${total > 1 ? "s" : ""}${search ? " correspondant à la recherche" : ""} · utilisés par l'aide au chiffrage des appels d'offres`
-            : "Vos prix unitaires, utilisés par l'aide au chiffrage des appels d'offres."
-        }
+        description="Vos prix unitaires, utilisés par l'aide au chiffrage des appels d'offres."
       />
 
-      <section className="space-y-3 rounded-2xl border border-line bg-surface p-5">
-        <div>
-          <h2 className="font-semibold">Importer une liste de prix</h2>
-          <p className="mt-1 text-sm text-muted">
-            Fichier Excel (.xlsx) ou CSV avec les colonnes « CFC », « Désignation », « Unité » et « Prix unitaire » (la ligne d&apos;en-tête peut
-            être précédée d&apos;un titre). 5 Mo au maximum.
-          </p>
-        </div>
+      <Panel
+        title="Importer une liste de prix"
+        description="Fichier Excel (.xlsx) ou CSV avec les colonnes « CFC », « Désignation », « Unité » et « Prix unitaire » (la ligne d'en-tête peut être précédée d'un titre). 5 Mo au maximum."
+      >
         <ImportForm companyId={company.id} />
-      </section>
+      </Panel>
 
-      <section className="min-w-0 space-y-4 rounded-2xl border border-line bg-surface p-5">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <h2 className="font-semibold">Prix unitaires</h2>
-          <form role="search" className="flex w-full max-w-sm min-w-0 gap-2 sm:w-auto">
-            <input
-              name="q"
-              type="search"
-              defaultValue={search}
-              placeholder="Désignation ou CFC"
-              aria-label="Chercher un prix"
-              className="min-w-0 flex-1 rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-fg focus:border-accent focus:ring-2 focus:ring-accent/30 focus:outline-none"
-            />
-            <button type="submit" className="rounded-lg border border-line-strong bg-surface px-4 py-2 text-sm font-medium hover:bg-surface-2">
-              Chercher
-            </button>
-          </form>
-        </div>
-
-        <AddPriceItemForm action={addPriceItem.bind(null, company.id)} />
+      <Panel
+        title="Prix unitaires"
+        description={
+          total
+            ? `${total.toLocaleString("fr-CH")} prix${search ? ` pour « ${search} »` : ""}, triés par code CFC.`
+            : search
+              ? `Aucun prix pour « ${search} ».`
+              : "Ajoutez vos prix un par un ou importez votre liste."
+        }
+        flush
+      >
+        <AddPriceItemForm
+          action={addPriceItem.bind(null, company.id)}
+          toolbar={
+            <form role="search" className="flex w-full min-w-0 items-center gap-2 sm:max-w-md">
+              <div className="relative min-w-0 flex-1">
+                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-faint" aria-hidden />
+                <input
+                  name="q"
+                  type="search"
+                  defaultValue={search}
+                  placeholder="Désignation ou CFC"
+                  aria-label="Chercher un prix"
+                  className={cn(inputClass, "pl-9")}
+                />
+              </div>
+              <Button type="submit">Chercher</Button>
+              {search && (
+                <Link href={listHref} className="inline-flex h-10 shrink-0 items-center rounded-control px-2 text-small font-medium text-accent hover:underline">
+                  Effacer
+                </Link>
+              )}
+            </form>
+          }
+        />
 
         {items.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-line-strong p-6 text-center text-sm text-muted">
-            {search ? "Aucun prix ne correspond à la recherche." : "Aucun prix pour l'instant : importez votre liste ou ajoutez les prix un par un."}
-          </p>
+          <EmptyState
+            icon={search ? <SearchX aria-hidden /> : <Receipt aria-hidden />}
+            title={search ? "Aucun prix ne correspond à la recherche" : "Aucun prix pour l'instant"}
+            className="border-t border-line"
+          >
+            {search ? "Essayez un autre mot de la désignation ou un code CFC." : "Importez votre liste ci-dessus ou ajoutez les prix un par un."}
+          </EmptyState>
         ) : (
-          <div className="relative overflow-x-auto">
-            {/* relative : le libellé sr-only (positionné en absolu) reste dans la zone qui défile. */}
-            <table className="w-full min-w-[46rem] text-sm">
-              <thead>
-                <tr className="border-b border-line text-left text-xs whitespace-nowrap text-muted">
-                  <th className="py-2.5 pr-2 font-medium">CFC</th>
-                  <th className="px-2 py-2.5 font-medium">Désignation</th>
-                  <th className="px-2 py-2.5 font-medium">Unité</th>
-                  <th className="px-2 py-2.5 text-right font-medium">Prix unitaire CHF</th>
-                  <th className="py-2.5 pl-2 text-right font-medium">
+          <div className="relative overflow-x-auto border-t border-line">
+            {/* relative : le libellé sr-only (positionné en absolu) reste dans la zone qui défile.
+                Téléphone : tableau affiché en blocs (voir PriceItemRow), sans en-tête de colonnes. */}
+            <table className="w-full max-md:block md:min-w-[40rem]">
+              <thead className="max-md:hidden">
+                <tr className="border-b border-line text-left text-small whitespace-nowrap text-muted">
+                  <th className="py-2.5 pr-3 pl-5 font-medium lg:pl-6">CFC</th>
+                  <th className="px-3 py-2.5 font-medium">Désignation</th>
+                  <th className="px-3 py-2.5 font-medium">Unité</th>
+                  <th className="px-3 py-2.5 text-right font-medium">Prix unitaire CHF</th>
+                  <th className="py-2.5 pr-5 pl-3 text-right font-medium lg:pr-6">
                     <span className="sr-only">Actions</span>
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-line tabular-nums">
+              <tbody className="divide-y divide-line tabular-nums max-md:block">
                 {items.map((item) => (
                   <PriceItemRow key={item.id} item={item} />
                 ))}
@@ -123,9 +141,11 @@ export default async function PriceLibraryPage({
           </div>
         )}
         {total != null && total > items.length && (
-          <p className="text-xs text-muted">Les {items.length} premiers sur {total} : affinez la recherche.</p>
+          <p className="border-t border-line px-5 pt-3 pb-1 text-small text-muted lg:px-6">
+            Les {items.length.toLocaleString("fr-CH")} premiers sur {total.toLocaleString("fr-CH")} : affinez la recherche.
+          </p>
         )}
-      </section>
+      </Panel>
     </div>
   );
 }

@@ -1,13 +1,25 @@
+import { CircleAlert, ExternalLink, FolderOpen, Hourglass, Newspaper, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { zurichDate } from "@/agenda/time";
 import type { Analysis } from "@/analysis/prompt";
+import { Badge, type BadgeTone } from "@/components/ui/badge";
+import { ButtonLink, buttonClass } from "@/components/ui/button";
+import { cn } from "@/components/ui/cn";
+import { Deadline } from "@/components/ui/deadline";
+import { MetaItem } from "@/components/ui/meta";
+import { Panel, listClass } from "@/components/ui/panel";
+import { ScoreBadge, SCORE_LABELS } from "@/components/ui/score";
+import { Tag } from "@/components/ui/tag";
+import { daysBetween } from "@/documents/status";
 import type { FileReport } from "@/dossiers/files";
 import type { DossierExtraction } from "@/dossiers/schema";
 import type { EstimatePosition } from "@/estimates/positions";
 import { requireUser } from "@/lib/auth";
-import { formatDate, formatDateTime } from "@/lib/format";
+import { formatDate, formatDateTime, relativeDateTime, todayZurich } from "@/lib/format";
 import { officialReference, vaudFaoNumber } from "@/lib/references";
 import { CFC_LABELS, SOURCE_SHORT_LABELS } from "@/lib/referentiels";
+import { PageHeader } from "../../page-header";
 import { DossierFiche } from "./dossier-fiche";
 import { DossierUpload } from "./dossier-upload";
 import { EstimateTable, type EstimateRow } from "./estimate-table";
@@ -15,9 +27,18 @@ import { EstimateUpload } from "./estimate-upload";
 import { ProjectNotes } from "./notes";
 import { GenerateButton } from "./offre/generate-button";
 
-const DRAFT_STATUS: Record<string, string> = { brouillon: "Brouillon", pret: "Prêt à envoyer", envoye: "Envoyé" };
+const DRAFT_STATUS: Record<string, { label: string; tone: BadgeTone }> = {
+  brouillon: { label: "Brouillon", tone: "neutral" },
+  pret: { label: "Prêt à envoyer", tone: "signal" },
+  envoye: { label: "Envoyé", tone: "success" },
+};
 
-const SCORE_LABELS: Record<number, string> = { 3: "Très pertinent", 2: "Pertinent", 1: "Possible" };
+const CONFIDENCE_LABELS: Record<string, { label: string; tone: BadgeTone }> = {
+  haute: { label: "Confiance haute", tone: "success" },
+  moyenne: { label: "Confiance moyenne", tone: "neutral" },
+  faible: { label: "Confiance faible", tone: "neutral" },
+};
+
 const PROCESS_TYPES: Record<string, string> = {
   open: "Procédure ouverte",
   selective: "Procédure sélective",
@@ -25,6 +46,9 @@ const PROCESS_TYPES: Record<string, string> = {
   direct: "Gré à gré",
 };
 const YES_NO: Record<string, string> = { yes: "Oui", no: "Non" };
+
+// Une échéance proche (ou dépassée) reçoit aussi sa pastille d'urgence.
+const URGENT_DAYS = 7;
 
 type Raw = Record<string, unknown>;
 
@@ -95,6 +119,7 @@ export default async function ProjectPage({
 
   // Entreprises concernées d'abord (par pertinence), puis les autres entreprises actives.
   const matchScores = new Map((matches ?? []).map((m) => [m.company_id, m.score ?? 0]));
+  const matchReasons = new Map((matches ?? []).map((m) => [m.company_id, m.reason]));
   const draftByCompany = new Map((drafts ?? []).map((d) => [d.company_id, d]));
   const offerCompanies = (companies ?? [])
     .filter((c) => c.is_active)
@@ -107,6 +132,12 @@ export default async function ProjectPage({
   const detail = (project.raw as Raw | null)?.detail;
   const isTender = project.kind === "appel_offres";
   const today = new Date().toISOString().slice(0, 10);
+  const zurichToday = todayZurich();
+
+  // Pertinence pour des entreprises désactivées : absentes de la liste des offres, rappelées dessous.
+  const otherMatches = (matches ?? []).filter((m) => !offerCompanies.some((c) => c.id === m.company_id) && companyNames.has(m.company_id ?? ""));
+  // Bouton principal : l'entreprise la plus concernée qui n'a pas encore de brouillon.
+  const primaryCompanyId = offerCompanies.find((c) => !draftByCompany.has(c.id) && (matchScores.get(c.id) ?? 0) >= 2)?.id;
 
   // Aide au chiffrage (appels d'offres) : entreprise choisie dans l'adresse, sinon celle du dernier chiffrage, sinon la plus concernée.
   const estimateCompanyId = isTender
@@ -173,107 +204,190 @@ export default async function ProjectPage({
       ];
 
   return (
-    <div className="space-y-6">
-      <Link href="/projets" className="text-sm font-medium text-accent hover:underline">
-        ← Tous les projets
-      </Link>
-
-      <header className="space-y-2">
-        <p className="text-sm text-muted">
-          {[project.commune, project.canton, isTender ? "Appel d'offres" : "Mise à l'enquête", SOURCE_SHORT_LABELS[project.source]]
-            .filter(Boolean)
-            .join(" · ")}
-          {project.published_on && ` · publié le ${formatDate(project.published_on)}`}
-        </p>
-        <h1 className="text-2xl font-semibold tracking-tight">{heading}</h1>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-          {project.offer_deadline && (
-            <span className="font-medium">Offres jusqu&apos;au {formatDateTime(project.offer_deadline)}</span>
-          )}
-          {!project.offer_deadline && project.inquiry_end && <span>Fin d&apos;enquête le {formatDate(project.inquiry_end)}</span>}
-          {project.official_url && (
-            <a href={project.official_url} target="_blank" rel="noreferrer" className="font-medium text-accent hover:underline">
+    <div className="space-y-8 lg:space-y-10">
+      <PageHeader
+        back={{ href: "/projets", label: "Tous les projets" }}
+        title={heading}
+        description={
+          // Éléments en ligne seulement : la description de l'en-tête est un paragraphe.
+          <span className="flex flex-wrap items-center gap-x-4 gap-y-2 text-small">
+            <Tag kind={project.kind} />
+            <MetaItem kind="place">{[project.commune, project.canton].filter(Boolean).join(", ")}</MetaItem>
+            <MetaItem kind="reference">{reference && `${reference.label} ${reference.value}`}</MetaItem>
+            <MetaItem kind="date">{project.published_on && `Publié le ${formatDate(project.published_on)}`}</MetaItem>
+            <MetaItem icon={<Newspaper aria-hidden />} title="Source de la publication">
+              {SOURCE_SHORT_LABELS[project.source]}
+            </MetaItem>
+            <HeaderDeadline offerDeadline={project.offer_deadline} inquiryEnd={project.inquiry_end} today={zurichToday} />
+          </span>
+        }
+        actions={
+          project.official_url && (
+            <a href={project.official_url} target="_blank" rel="noreferrer" className={buttonClass({ variant: "secondary" })}>
+              <ExternalLink aria-hidden />
               Source officielle
+              <span className="sr-only">(nouvel onglet)</span>
             </a>
-          )}
-        </div>
-      </header>
+          )
+        }
+      />
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <section className="space-y-4 rounded-2xl border border-line bg-surface p-5 lg:col-span-2">
-          <h2 className="font-semibold">{isTender ? "Annonce publique" : "Avis d'enquête"}</h2>
-          {project.description && <p className="whitespace-pre-line text-sm leading-relaxed text-fg-2">{project.description}</p>}
-          <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[auto_1fr]">
-            {facts
-              .filter(([, value]) => value)
-              .map(([label, value]) => (
-                <div key={label} className="contents">
-                  <dt className="text-muted">{label}</dt>
-                  <dd className="text-fg">{value}</dd>
-                </div>
-              ))}
-          </dl>
-        </section>
-
-        <section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
-          <h2 className="font-semibold">Analyse IA</h2>
-          {analysis?.summary ? <p className="text-sm text-fg-2">{analysis.summary}</p> : <p className="text-sm text-muted">Pas encore analysé.</p>}
-          {trades.length > 0 && (
-            <ul className="space-y-1 text-sm">
-              {trades.map((t) => (
-                <li key={t.cfc}>
-                  <span className="font-medium">{CFC_LABELS[t.cfc] ?? `CFC ${t.cfc}`}</span>
-                  <span className="text-muted"> · {t.confidence} · {t.reason}</span>
-                </li>
-              ))}
+      {/* Deux colonnes dès 1280 px : en dessous, la colonne principale serait trop étroite à côté du menu. */}
+      <div className="grid items-start gap-6 xl:grid-cols-12 xl:gap-8">
+        <div className="min-w-0 space-y-6 xl:col-span-8 xl:space-y-8">
+          <Panel
+            id="offres"
+            title={isTender ? "Préparer une offre" : "Prendre contact"}
+            description={
+              isTender ? (
+                <>
+                  L&apos;IA prépare la lettre d&apos;accompagnement, l&apos;organisation du chantier, les références, les pièces à joindre et
+                  les questions à poser
+                  {dossier?.status === "done" ? (
+                    ", à partir de la fiche du dossier."
+                  ) : (
+                    <>
+                      . Pour un résultat plus précis,{" "}
+                      <a href="#dossier" className="font-medium text-accent hover:underline">
+                        déposez d&apos;abord le dossier
+                      </a>
+                      .
+                    </>
+                  )}
+                </>
+              ) : (
+                "L'IA rédige l'e-mail et le courrier à l'architecte ou au maître d'ouvrage pour proposer vos services."
+              )
+            }
+            flush
+          >
+            <ul className={listClass}>
+              {offerCompanies.map((c) => {
+                const draft = draftByCompany.get(c.id);
+                const score = matchScores.get(c.id);
+                const reason = matchReasons.get(c.id);
+                const status = draft ? (DRAFT_STATUS[draft.status] ?? { label: draft.status, tone: "neutral" as const }) : null;
+                return (
+                  <li key={c.id} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6 lg:px-6">
+                    <div className="min-w-0">
+                      <p className="font-medium text-fg">{c.name}</p>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-small">
+                        {score ? <ScoreBadge score={score} /> : <span className="text-muted">Pas identifiée comme concernée</span>}
+                        {score && reason ? <span className="min-w-0 text-muted">{reason}</span> : null}
+                      </div>
+                      {draft && status && (
+                        <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-muted">
+                          <Badge tone={status.tone}>{status.label}</Badge>
+                          <span title={formatDateTime(draft.updated_at) ?? undefined}>mis à jour {relativeDateTime(draft.updated_at, zurichToday)}</span>
+                        </p>
+                      )}
+                    </div>
+                    {draft ? (
+                      <ButtonLink href={`/projets/${project.id}/offre/${c.id}`} size="sm" icon={<FolderOpen aria-hidden />}>
+                        Ouvrir le brouillon
+                      </ButtonLink>
+                    ) : (
+                      <GenerateButton
+                        projectId={project.id}
+                        companyId={c.id}
+                        label="Préparer avec l'IA"
+                        size="sm"
+                        variant={c.id === primaryCompanyId ? "primary" : "secondary"}
+                        align="end"
+                      />
+                    )}
+                  </li>
+                );
+              })}
             </ul>
-          )}
-          {matches && matches.length > 0 && (
-            <div className="space-y-1 border-t border-line pt-3 text-sm">
-              <p className="font-medium">Pertinent pour</p>
-              {matches.map((m) => (
-                <p key={m.company_id}>
-                  {companyNames.get(m.company_id ?? "")}{" "}
-                  <span className="text-muted">· {SCORE_LABELS[m.score ?? 1]}</span>
-                </p>
-              ))}
+            {otherMatches.length > 0 && (
+              <p className="border-t border-line px-5 pt-3 pb-1 text-small text-muted lg:px-6">
+                Aussi pertinent pour des entreprises désactivées :{" "}
+                {otherMatches.map((m) => `${companyNames.get(m.company_id ?? "")} (${SCORE_LABELS[m.score ?? 1]?.toLowerCase()})`).join(", ")}.
+              </p>
+            )}
+          </Panel>
+
+          <Panel title={isTender ? "Annonce publique" : "Avis d'enquête"}>
+            <div className="space-y-5">
+              {project.description && <p className="max-w-[72ch] whitespace-pre-line text-fg-2">{project.description}</p>}
+              <dl className="grid gap-x-6 sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)] sm:gap-y-3">
+                {facts
+                  .filter(([, value]) => value)
+                  .map(([label, value]) => (
+                    <div key={label} className="contents">
+                      <dt className="text-small text-muted sm:text-body">{label}</dt>
+                      <dd className="mb-3 min-w-0 break-words text-fg tabular-nums sm:mb-0">{value}</dd>
+                    </div>
+                  ))}
+              </dl>
             </div>
-          )}
-        </section>
+          </Panel>
+        </div>
+
+        <aside className="min-w-0 xl:col-span-4">
+          <Panel title="Analyse IA">
+            <div className="space-y-5">
+              {analysis?.summary ? <p className="text-fg-2">{analysis.summary}</p> : <p className="text-muted">Pas encore analysé.</p>}
+              {trades.length > 0 && (
+                <div>
+                  <h3 className="text-small font-medium font-stretch-normal tracking-normal text-fg-2">Métiers concernés</h3>
+                  <ul className="mt-2 divide-y divide-line">
+                    {trades.map((t) => {
+                      const confidence = CONFIDENCE_LABELS[t.confidence] ?? { label: `Confiance ${t.confidence}`, tone: "neutral" as const };
+                      return (
+                        <li key={t.cfc} className="py-2.5 first:pt-0 last:pb-0">
+                          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                            <span className="font-medium text-fg">{CFC_LABELS[t.cfc] ?? `CFC ${t.cfc}`}</span>
+                            <Badge tone={confidence.tone}>{confidence.label}</Badge>
+                          </div>
+                          {t.reason && <p className="mt-0.5 text-small text-muted">{t.reason}</p>}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+            </div>
+          </Panel>
+        </aside>
       </div>
 
       {isTender && (
-        <section id="dossier" className="scroll-mt-24 space-y-4 rounded-2xl border border-line bg-surface p-5">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="font-semibold">Dossier d&apos;appel d&apos;offres</h2>
-            {dossier?.status === "done" && (
-              <p className="text-xs text-muted">Fiche établie par l&apos;IA le {formatDateTime(dossier.updated_at)} — à vérifier dans les documents pour les points décisifs.</p>
-            )}
-          </div>
-
+        <Panel
+          id="dossier"
+          title="Dossier d'appel d'offres"
+          description={
+            dossier?.status === "done"
+              ? `Fiche établie par l'IA le ${formatDateTime(dossier.updated_at)}. Vérifiez les points décisifs dans les documents.`
+              : "L'IA lit le dossier complet et en fait une fiche : dates, critères, pièces à fournir, points d'attention."
+          }
+        >
           {dossier?.status === "done" && dossier.extraction ? (
-            <>
+            <div className="space-y-6">
               <DossierFiche
                 fiche={dossier.extraction as unknown as DossierExtraction}
                 files={(dossier.files ?? []) as unknown as FileReport[]}
                 today={today}
               />
-              <div className="border-t border-line pt-4">
+              <div className="border-t border-line pt-5">
                 <DossierUpload projectId={project.id} replace />
               </div>
-            </>
+            </div>
           ) : (
-            <>
+            <div className="space-y-5">
               {dossier?.status === "processing" && (
-                <p className="rounded-lg bg-surface-2 px-3 py-2 text-sm text-muted">
+                <Notice icon={<Hourglass aria-hidden />}>
                   Lecture du dossier en cours depuis le {formatDateTime(dossier.updated_at)}. Rechargez la page dans un moment.
-                </p>
+                </Notice>
               )}
               {dossier?.status === "error" && (
-                <p className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">Échec de la lecture : {dossier.error}</p>
+                <Notice tone="danger" icon={<CircleAlert aria-hidden />}>
+                  Échec de la lecture : {dossier.error}
+                </Notice>
               )}
-              <ol className="list-decimal space-y-1 pl-5 text-sm text-muted">
-                <li>
+              <ol className="space-y-3">
+                <Step number={1}>
                   Ouvrez l&apos;appel d&apos;offres sur{" "}
                   {project.official_url ? (
                     <a href={project.official_url} target="_blank" rel="noreferrer" className="font-medium text-accent hover:underline">
@@ -283,101 +397,121 @@ export default async function ProjectPage({
                     "simap.ch"
                   )}
                   , connecté à votre compte, et téléchargez le dossier.
-                </li>
-                <li>Déposez le fichier ZIP (ou les PDF) ci-dessous : l&apos;IA lit tout et remplit la fiche.</li>
+                </Step>
+                <Step number={2}>Déposez le fichier ZIP (ou les PDF) ci-dessous : l&apos;IA lit tout et remplit la fiche.</Step>
               </ol>
               <DossierUpload projectId={project.id} />
-            </>
+            </div>
           )}
-        </section>
+        </Panel>
       )}
 
       {isTender && estimateCompanyId && (
-        <section id="chiffrage" className="min-w-0 scroll-mt-24 space-y-4 rounded-2xl border border-line bg-surface p-5">
-          <div>
-            <h2 className="font-semibold">Aide au chiffrage</h2>
-            <p className="mt-1 text-sm text-muted">
-              Déposez la série de prix de l&apos;appel d&apos;offres : l&apos;IA retrouve chaque position dans la bibliothèque de prix de
-              l&apos;entreprise. Elle n&apos;invente aucun prix : une position sans équivalent reste à chiffrer.
-            </p>
-          </div>
-          <EstimateUpload
-            projectId={project.id}
-            companies={offerCompanies.map((c, i) => ({ id: c.id, name: c.name, priceCount: priceCounts[i] ?? 0 }))}
-            selectedId={estimateCompanyId}
-          />
-          {estimate && (
-            <div className="space-y-3 border-t border-line pt-4">
-              {estimate.status === "done" && (
-                <p className="rounded-lg bg-warning-soft px-3 py-2 text-sm font-medium text-warning">
-                  Prix indicatifs tirés de votre bibliothèque : à valider par l&apos;entreprise avant toute offre.
-                </p>
-              )}
-              <p className="text-xs text-muted">
-                {estimate.file_name ? `${estimate.file_name} · ` : ""}
-                {estimate.status === "done" ? "chiffrage du" : "dépôt du"} {formatDateTime(estimate.updated_at)}
-                {estimate.truncated && " · fichier tronqué : une partie des positions n'a pas été rapprochée"}
-              </p>
-              {estimate.status === "processing" && (
-                <p className="rounded-lg bg-surface-2 px-3 py-2 text-sm text-muted">
-                  Rapprochement en cours. Rechargez la page dans un moment.
-                </p>
-              )}
-              {estimate.status === "error" && (
-                <p className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">Échec du chiffrage : {estimate.error}</p>
-              )}
-              {estimate.status === "done" && (
-                <EstimateTable
-                  estimateId={estimate.id}
-                  updatedAt={estimate.updated_at}
-                  total={estimate.total}
-                  rows={estimateRows((estimate.positions ?? []) as unknown as EstimatePosition[])}
-                />
-              )}
-            </div>
-          )}
-        </section>
-      )}
-
-      <section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
-        <div>
-          <h2 className="font-semibold">{isTender ? "Préparer une offre" : "Prendre contact"}</h2>
-          <p className="mt-1 text-sm text-muted">
-            {isTender
-              ? `L'IA prépare la lettre d'accompagnement, l'organisation du chantier, les références, les pièces à joindre et les questions à poser${dossier?.status === "done" ? ", à partir de la fiche du dossier" : " (déposez d'abord le dossier pour un résultat plus précis)"}.`
-              : "L'IA rédige l'e-mail et le courrier à l'architecte ou au maître d'ouvrage pour proposer vos services."}
-          </p>
-        </div>
-        <ul className="divide-y divide-line">
-          {offerCompanies.map((c) => {
-            const draft = draftByCompany.get(c.id);
-            const score = matchScores.get(c.id);
-            return (
-              <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                <div>
-                  <p className="font-medium">{c.name}</p>
-                  <p className="text-xs text-muted">
-                    {score ? SCORE_LABELS[score] : "Pas identifiée comme concernée"}
-                    {draft && ` · ${DRAFT_STATUS[draft.status] ?? draft.status} (${formatDateTime(draft.updated_at)})`}
-                  </p>
+        <Panel
+          id="chiffrage"
+          title="Aide au chiffrage"
+          description="Déposez la série de prix de l'appel d'offres : l'IA retrouve chaque position dans la bibliothèque de prix de l'entreprise. Elle n'invente aucun prix : une position sans équivalent reste à chiffrer."
+        >
+          <div className="space-y-6">
+            <EstimateUpload
+              projectId={project.id}
+              companies={offerCompanies.map((c, i) => ({ id: c.id, name: c.name, priceCount: priceCounts[i] ?? 0 }))}
+              selectedId={estimateCompanyId}
+            />
+            {estimate && (
+              <div className="space-y-4 border-t border-line pt-5">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-small text-muted">
+                  <MetaItem kind="reference">{estimate.file_name}</MetaItem>
+                  <MetaItem kind="date">
+                    {estimate.status === "done" ? "Chiffrage du" : "Dépôt du"} {formatDateTime(estimate.updated_at)}
+                  </MetaItem>
                 </div>
-                {draft ? (
-                  <Link
-                    href={`/projets/${project.id}/offre/${c.id}`}
-                    className="rounded-lg border border-line-strong px-3 py-1.5 text-sm font-medium hover:bg-surface-2"
-                  >
-                    Ouvrir le brouillon
-                  </Link>
-                ) : (
-                  <GenerateButton projectId={project.id} companyId={c.id} label="Préparer avec l'IA" />
+                {estimate.truncated && (
+                  <Notice tone="warning" icon={<TriangleAlert aria-hidden />}>
+                    Fichier tronqué : une partie des positions n&apos;a pas été rapprochée.
+                  </Notice>
                 )}
-              </li>
-            );
-          })}
-        </ul>
-      </section>
+                {estimate.status === "done" && (
+                  <Notice tone="warning" icon={<TriangleAlert aria-hidden />}>
+                    Prix indicatifs tirés de votre bibliothèque : à valider par l&apos;entreprise avant toute offre.
+                  </Notice>
+                )}
+                {estimate.status === "processing" && (
+                  <Notice icon={<Hourglass aria-hidden />}>Rapprochement en cours. Rechargez la page dans un moment.</Notice>
+                )}
+                {estimate.status === "error" && (
+                  <Notice tone="danger" icon={<CircleAlert aria-hidden />}>
+                    Échec du chiffrage : {estimate.error}
+                  </Notice>
+                )}
+                {estimate.status === "done" && (
+                  <EstimateTable
+                    estimateId={estimate.id}
+                    updatedAt={estimate.updated_at}
+                    total={estimate.total}
+                    rows={estimateRows((estimate.positions ?? []) as unknown as EstimatePosition[])}
+                  />
+                )}
+              </div>
+            )}
+          </div>
+        </Panel>
+      )}
 
       <ProjectNotes projectId={project.id} notes={notes ?? []} userId={user.id} />
     </div>
+  );
+}
+
+/**
+ * Échéance de l'en-tête : la date exacte, avec la pastille d'urgence quand elle est proche.
+ * Délai d'offre d'abord, sinon fin d'enquête ; une enquête close est dite simplement.
+ */
+function HeaderDeadline({ offerDeadline, inquiryEnd, today }: { offerDeadline: string | null; inquiryEnd: string | null; today: string }) {
+  if (offerDeadline) {
+    const urgent = daysBetween(today, zurichDate(offerDeadline)) <= URGENT_DAYS;
+    return (
+      <span className="inline-flex flex-wrap items-center gap-2">
+        <span className="font-medium text-fg-2 tabular-nums">Offres jusqu&apos;au {formatDateTime(offerDeadline)}</span>
+        {urgent && <Deadline date={offerDeadline} today={today} />}
+      </span>
+    );
+  }
+  if (!inquiryEnd) return null;
+  if (inquiryEnd < today) return <span className="tabular-nums">Enquête close le {formatDate(inquiryEnd)}</span>;
+  const urgent = daysBetween(today, inquiryEnd) <= URGENT_DAYS;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <span className="text-fg-2 tabular-nums">Fin d&apos;enquête le {formatDate(inquiryEnd)}</span>
+      {urgent && <Deadline date={inquiryEnd} today={today} />}
+    </span>
+  );
+}
+
+const NOTICE_TONES = {
+  neutral: "bg-surface-2 text-fg-2",
+  warning: "bg-warning-soft text-warning",
+  danger: "bg-danger-soft text-danger",
+} as const;
+
+/** Information d'état dans un panneau (lecture en cours, échec, avertissement). */
+function Notice({ tone = "neutral", icon, children }: { tone?: keyof typeof NOTICE_TONES; icon?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <p className={cn("flex items-start gap-2.5 rounded-control px-3 py-2.5 text-small [&_.lucide]:mt-px [&_.lucide]:size-4", NOTICE_TONES[tone])}>
+      {icon}
+      <span className="min-w-0">{children}</span>
+    </p>
+  );
+}
+
+/** Étape numérotée (mode d'emploi court). */
+function Step({ number, children }: { number: number; children: React.ReactNode }) {
+  return (
+    <li className="flex items-start gap-3 text-fg-2">
+      <span className="grid size-6 shrink-0 place-items-center rounded-full bg-surface-2 text-micro font-semibold text-fg-2 tabular-nums ring-1 ring-line ring-inset">
+        {number}
+      </span>
+      <span className="min-w-0 pt-px">{children}</span>
+    </li>
   );
 }

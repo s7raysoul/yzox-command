@@ -1,10 +1,10 @@
 "use client";
 
+import { Pencil } from "lucide-react";
 import { startTransition, useActionState, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Field, FormMessage, inputClass } from "@/components/ui/field";
 import { updateArchitect } from "../actions";
-
-const inputClass =
-  "mt-1 block w-full min-w-0 rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-fg focus:border-accent focus:ring-2 focus:ring-accent/30 focus:outline-none";
 
 /** Correction manuelle des coordonnées, repliée par défaut. */
 export function ContactForm({
@@ -23,12 +23,12 @@ export function ContactForm({
 
   if (!open) {
     return (
-      <div className="space-y-1">
-        <button type="button" onClick={() => setOpen(true)} className="text-sm font-medium text-accent hover:underline">
+      <div className="space-y-2">
+        <Button icon={<Pencil aria-hidden />} onClick={() => setOpen(true)}>
           Modifier les coordonnées
-        </button>
+        </Button>
         {state?.message && (
-          <p role="status" className="text-xs text-success">
+          <p role="status" className="text-small text-success">
             {state.message}
           </p>
         )}
@@ -45,46 +45,27 @@ export function ContactForm({
         const formData = new FormData(e.currentTarget);
         startTransition(() => formAction(formData));
       }}
-      className="space-y-3 border-t border-line pt-4"
+      className="w-full space-y-5 border-t border-line pt-5"
     >
-      <label className="block">
-        <span className="text-sm font-medium text-fg-2">E-mail professionnel</span>
+      <Field label="E-mail professionnel">
         <input name="email" type="email" defaultValue={email ?? ""} placeholder="info@bureau.ch" className={inputClass} />
-      </label>
-      <label className="block">
-        <span className="text-sm font-medium text-fg-2">Site web</span>
+      </Field>
+      <Field label="Site web">
         <input name="website" inputMode="url" defaultValue={website ?? ""} placeholder="https://www.bureau.ch" className={inputClass} />
-      </label>
-      <label className="block">
-        <span className="text-sm font-medium text-fg-2">Téléphone</span>
+      </Field>
+      <Field label="Téléphone">
         <input name="phone" type="tel" maxLength={40} defaultValue={phone ?? ""} className={inputClass} />
-      </label>
+      </Field>
+      {state?.message && !pending && <FormMessage tone="success">{state.message}</FormMessage>}
+      {state?.error && !pending && <FormMessage>{state.error}</FormMessage>}
       <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="submit"
-          disabled={pending}
-          className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-60"
-        >
+        <Button type="submit" variant="primary" loading={pending}>
           {pending ? "Enregistrement…" : "Enregistrer"}
-        </button>
-        <button
-          type="button"
-          onClick={() => setOpen(false)}
-          className="rounded-lg px-3 py-2 text-sm font-medium text-muted hover:bg-surface-2 hover:text-fg"
-        >
+        </Button>
+        <Button variant="ghost" onClick={() => setOpen(false)}>
           Fermer
-        </button>
+        </Button>
       </div>
-      {state?.message && !pending && (
-        <p role="status" className="text-sm text-success">
-          {state.message}
-        </p>
-      )}
-      {state?.error && !pending && (
-        <p role="alert" className="text-sm text-danger">
-          {state.error}
-        </p>
-      )}
     </form>
   );
 }

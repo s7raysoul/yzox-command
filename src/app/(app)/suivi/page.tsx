@@ -1,9 +1,18 @@
+import { Send } from "lucide-react";
 import Link from "next/link";
+import { ButtonLink } from "@/components/ui/button";
+import { cn } from "@/components/ui/cn";
+import { Deadline } from "@/components/ui/deadline";
+import { EmptyState } from "@/components/ui/empty-state";
+import { FilterTabs } from "@/components/ui/filter-tabs";
+import { Meta, MetaItem } from "@/components/ui/meta";
+import { Panel, listClass } from "@/components/ui/panel";
 import { requireUser } from "@/lib/auth";
 import { formatDate, todayZurich } from "@/lib/format";
 import { CLOSED_OUTCOMES, OUTCOMES, formatChf } from "@/offers/outcomes";
 import { PageHeader } from "../page-header";
 import { OutcomeForm } from "./outcome-form";
+import { STAGE_DOTS } from "./stages";
 
 const LIMIT = 500;
 
@@ -36,97 +45,114 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
   const columns = OUTCOMES.map((o) => ({ ...o, items: items.filter((d) => (d.outcome ?? "en_attente") === o.code) }));
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        eyebrow="Après l'envoi"
-        title="Suivi"
-        description="Notez la suite donnée à chaque envoi : réponse, visite, devis, affaire gagnée ou perdue. Les résultats se saisissent à la main."
-      />
-
-      <div className="space-y-2">
-        <nav className="flex flex-wrap gap-2" aria-label="Filtrer par entreprise">
-          <FilterChip href={filterHref()} active={!company}>
-            Toutes les entreprises
-          </FilterChip>
-          {companies?.map((c) => (
-            <FilterChip key={c.id} href={filterHref(c.id)} active={company?.id === c.id}>
-              {c.name}
-            </FilterChip>
-          ))}
-        </nav>
-        {/* Résumé par étape, et raccourci vers chaque colonne (empilées sur téléphone, défilantes sur grand écran). */}
-        <nav className="flex flex-wrap gap-2" aria-label="Aller à une étape">
-          {columns.map((c) => (
-            <a key={c.code} href={`#${c.code}`} className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${c.className}`}>
-              {c.label} · {c.items.length}
-            </a>
-          ))}
-        </nav>
+    <div className="space-y-8 lg:space-y-10">
+      <div className="space-y-5">
+        <PageHeader
+          title="Suivi"
+          description="Notez à la main la suite donnée à chaque envoi : réponse, visite, devis, affaire gagnée ou perdue."
+        />
+        {companies && companies.length > 0 && (
+          <FilterTabs
+            label="Filtrer par entreprise"
+            tabs={[
+              { href: filterHref(), label: "Toutes les entreprises", active: !company },
+              ...companies.map((c) => ({ href: filterHref(c.id), label: c.name, active: company?.id === c.id })),
+            ]}
+          />
+        )}
       </div>
 
       {items.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-line-strong bg-surface p-8 text-center">
-          <p className="font-medium text-fg-2">Aucun envoi à suivre</p>
-          <p className="mt-1 text-sm text-muted">
-            Les e-mails et offres envoyés depuis la page{" "}
-            <Link href="/a-valider" className="font-medium text-accent hover:underline">
-              À valider
-            </Link>{" "}
-            apparaissent ici.
-          </p>
-        </div>
+        <Panel>
+          <EmptyState
+            icon={<Send aria-hidden />}
+            title={company ? `Aucun envoi à suivre pour ${company.name}` : "Aucun envoi à suivre"}
+            action={
+              <ButtonLink href="/a-valider" size="sm">
+                Ouvrir « À valider »
+              </ButtonLink>
+            }
+          >
+            Les e-mails et offres envoyés depuis la page « À valider » apparaissent ici.
+          </EmptyState>
+        </Panel>
       ) : (
-        <>
-          {items.length === LIMIT && <p className="text-sm text-muted">Les {LIMIT} envois les plus récents.</p>}
-          {/* Colonnes empilées sur téléphone, côte à côte (défilement horizontal) sur grand écran. */}
+        <div className="space-y-4">
+          {/* Résumé par étape, et raccourci vers chaque colonne (empilées sur téléphone, défilantes sur grand écran). */}
+          <nav aria-label="Aller à une étape">
+            <ul className="flex flex-wrap gap-2">
+              {columns.map((c) => (
+                <li key={c.code}>
+                  <a
+                    href={`#${c.code}`}
+                    className="inline-flex h-10 items-center gap-2 rounded-control border border-line bg-surface px-3 text-small font-medium text-fg-2 transition-colors hover:border-line-strong hover:text-fg lg:h-8"
+                  >
+                    <span className={cn("size-2 shrink-0 rounded-full", STAGE_DOTS[c.code])} aria-hidden />
+                    {c.label}
+                    <span className="text-muted tabular-nums">{c.items.length}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+          {items.length === LIMIT && <p className="text-small text-muted">Les {LIMIT} envois les plus récents.</p>}
+
+          {/* Colonnes empilées sur téléphone, sur deux colonnes sur tablette, côte à côte (défilement horizontal) sur grand écran. */}
           <div className="grid gap-4 md:grid-cols-2 lg:flex lg:items-start lg:overflow-x-auto lg:pb-2">
             {columns.map((column) => (
               <section
                 key={column.code}
                 id={column.code}
-                aria-label={column.label}
-                className="min-w-0 scroll-mt-24 rounded-2xl border border-line bg-surface lg:w-64 lg:shrink-0"
+                aria-labelledby={`etape-${column.code}`}
+                className="min-w-0 scroll-mt-24 rounded-panel border border-line bg-surface lg:w-[18rem] lg:shrink-0"
               >
                 <header className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
-                  <span className={`truncate rounded-full px-2 py-0.5 text-xs font-medium ${column.className}`}>{column.label}</span>
-                  <span className="text-sm font-semibold tabular-nums text-fg-2">{column.items.length}</span>
+                  <h2 id={`etape-${column.code}`} className="flex min-w-0 items-center gap-2 font-display text-[15px] text-fg">
+                    <span className={cn("size-2 shrink-0 rounded-full", STAGE_DOTS[column.code])} aria-hidden />
+                    <span className="truncate">{column.label}</span>
+                  </h2>
+                  <span className="inline-grid h-6 min-w-6 place-items-center rounded-full bg-surface-2 px-2 text-micro font-semibold text-fg-2 tabular-nums">
+                    {column.items.length}
+                    <span className="sr-only"> {column.items.length > 1 ? "envois" : "envoi"}</span>
+                  </span>
                 </header>
                 {column.items.length === 0 ? (
-                  <p className="px-4 py-6 text-center text-sm text-faint">Aucun envoi</p>
+                  <p className="px-4 py-6 text-center text-small text-muted">Aucun envoi</p>
                 ) : (
-                  <ul className="space-y-3 p-3 lg:max-h-[70vh] lg:overflow-y-auto">
+                  <ul className={cn(listClass, "lg:max-h-[70vh] lg:overflow-y-auto")}>
                     {column.items.map((d) => {
                       const title = d.projects?.title ?? d.projects?.description ?? "Projet";
                       const open = !CLOSED_OUTCOMES.includes(d.outcome ?? "en_attente");
-                      const due = open && d.next_action_on != null && d.next_action_on <= today;
+                      const kind = d.kind === "offre" ? "Offre" : "Prise de contact";
                       return (
-                        <li key={d.id} className="min-w-0 space-y-2 rounded-xl border border-line bg-bg p-3">
-                          <div className="min-w-0 space-y-1">
-                            <Link
-                              href={`/projets/${d.project_id}/offre/${d.company_id}`}
-                              className="line-clamp-2 text-sm font-medium hover:text-accent hover:underline"
-                            >
-                              {title}
-                            </Link>
-                            <p className="truncate text-xs text-muted">
-                              {[d.companies?.name, d.projects?.commune, d.projects?.canton].filter(Boolean).join(" · ")}
-                            </p>
-                            <p className="truncate text-xs text-muted">
-                              {d.kind === "offre" ? "Offre" : "Prise de contact"}
-                              {d.sent_at && ` envoyée le ${formatDate(d.sent_at)}`}
-                              {d.recipient_email && ` à ${d.recipient_email}`}
-                            </p>
-                          </div>
-                          {d.outcome_amount != null && (
-                            <p className="text-sm font-semibold tabular-nums">{formatChf(d.outcome_amount)}</p>
-                          )}
-                          {d.next_action_on && (
-                            <p className={`text-xs ${due ? "font-medium text-danger" : "text-fg-2"}`}>
-                              Prochaine action le {formatDate(d.next_action_on)}
-                            </p>
+                        <li key={d.id} className="min-w-0 space-y-2 px-4 py-3.5">
+                          <Link
+                            href={`/projets/${d.project_id}/offre/${d.company_id}`}
+                            className="line-clamp-2 text-[15px] font-medium text-fg hover:text-accent hover:underline"
+                          >
+                            {title}
+                          </Link>
+                          <Meta>
+                            <MetaItem kind="company">{d.companies?.name}</MetaItem>
+                            <MetaItem kind="place">{[d.projects?.commune, d.projects?.canton].filter(Boolean).join(", ")}</MetaItem>
+                            <MetaItem kind="date">{d.sent_at ? `${kind} envoyée le ${formatDate(d.sent_at)}` : kind}</MetaItem>
+                            <MetaItem kind="email" title="Destinataire">
+                              {d.recipient_email}
+                            </MetaItem>
+                          </Meta>
+                          {(d.outcome_amount != null || d.next_action_on) && (
+                            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                              {d.outcome_amount != null && <p className="font-semibold text-fg tabular-nums">{formatChf(d.outcome_amount)}</p>}
+                              {d.next_action_on &&
+                                (open ? (
+                                  <Deadline date={d.next_action_on} label="Prochaine action" today={today} />
+                                ) : (
+                                  <p className="text-small text-muted tabular-nums">Prochaine action le {formatDate(d.next_action_on)}</p>
+                                ))}
+                            </div>
                           )}
                           {d.outcome_note && (
-                            <p title={d.outcome_note} className="line-clamp-3 whitespace-pre-line text-xs text-muted">
+                            <p title={d.outcome_note} className="line-clamp-3 text-small whitespace-pre-line text-muted">
                               {d.outcome_note}
                             </p>
                           )}
@@ -146,22 +172,8 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
               </section>
             ))}
           </div>
-        </>
+        </div>
       )}
     </div>
-  );
-}
-
-function FilterChip({ href, active, children }: { href: string; active: boolean; children: React.ReactNode }) {
-  return (
-    <Link
-      href={href}
-      aria-current={active ? "page" : undefined}
-      className={`rounded-full border px-3 py-1 text-sm ${
-        active ? "border-accent bg-accent text-white" : "border-line-strong bg-surface text-fg-2 hover:border-muted"
-      }`}
-    >
-      {children}
-    </Link>
   );
 }

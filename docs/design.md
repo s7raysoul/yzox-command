@@ -133,7 +133,7 @@ Score 3 « Très pertinent », 2 « Pertinent », 1 « Possible » : trois barre
 <Panel title="Coordonnées">…formulaire ou texte…</Panel>
 ```
 
-- Props : `title?`, `description?`, `action?`, `flush?`, `id?` (ancre, `scroll-mt-24` inclus), `className?`.
+- Props : `title?`, `description?` (rendue dans un `<div>` : `Meta` permis), `action?`, `flush?`, `id?` (ancre, `scroll-mt-24` inclus), `className?`.
 - `flush` : contenu collé aux bords, pour une liste de lignes. Sans `flush`, marges de 20/24 px.
 - `listClass` = filets entre lignes. `rowClass` = ligne cliquable pleine largeur (padding 20/24 px, survol `bg-surface-2`). Pour une ligne non cliquable : `<li className="px-5 py-3.5 lg:px-6">`.
 
@@ -158,7 +158,7 @@ Props : `icon?`, `title`, `children` (une phrase qui dit **quoi faire**), `actio
 ```
 
 - Liens (paramètres d'adresse), sans JavaScript. Onglets soulignés (filet bleu sous l'onglet actif), 40 px de haut. `count?` affiché dans une petite pastille après le libellé. `aria-current="page"` sur l'onglet actif.
-- Toujours sur une ligne : défile horizontalement à toutes les largeurs, avec un fondu sur le bord qui cache des onglets (`scroll-fade-x`, CSS seul). Dans un `Panel flush`, placer avec `className="px-2 lg:px-3"` : le filet du bas sépare les onglets de la liste. Remplace les rangées de `FilterChip`.
+- Toujours sur une ligne : défile horizontalement à toutes les largeurs, avec un fondu sur le bord qui cache des onglets (`scroll-fade-x`, CSS seul). L'onglet actif est ramené dans la vue à l'affichage (`tabs-scroller.tsx`, seul bout client). Dans un `Panel flush`, placer avec `className="px-2 lg:px-3"` : le filet du bas sépare les onglets de la liste. Remplace les rangées de `FilterChip`.
 - Plusieurs filtres : un `FilterTabs` par dimension, empilés avec `space-y-3`, ou un `<select>` (`selectClass`) dans une barre de filtres quand la liste est longue (cantons, entreprises nombreuses).
 
 ### Field, FormMessage, inputClass, selectClass, textareaClass, checkClass, labelClass — `field.tsx`
@@ -175,6 +175,8 @@ Props : `icon?`, `title`, `children` (une phrase qui dit **quoi faire**), `actio
 ```
 
 - `Field` : `label`, `hint?`, `error?`, `optional?` (ajoute « (facultatif) »), `className?`. Le libellé enveloppe le contrôle : pas besoin d'`id`.
+- `fileClass` : champ fichier natif (`<input type="file">`), bouton « Choisir un fichier » à l'allure d'un bouton secondaire.
+- `inputClass` et `selectClass` prennent toute la largeur (`w-full`). Pour un petit select en ligne (attribution, rôle), l'envelopper dans un conteneur de largeur fixe (`w-44`, `w-48`) ; au téléphone, pleine largeur.
 - Champs : 40 px, rayon 10, bordure `line-strong`, anneau de focus bleu 3 px. `aria-invalid` passe la bordure en rouge.
 - Formulaire : `space-y-5` entre champs, grille `grid gap-5 sm:grid-cols-2` pour les champs courts. Bouton d'envoi en bas, `primary`.
 
@@ -192,6 +194,8 @@ Props : `icon?`, `title`, `children` (une phrase qui dit **quoi faire**), `actio
 
 - `kind` : `place` (MapPin), `company` (Building2), `date` (CalendarClock), `reference` (FileText), `person` (User), `email` (Mail) ; ou `icon={<… />}` libre. `title?` pour l'info-bulle.
 - Un `MetaItem` vide (null, "", false) n'affiche rien : pas besoin de `filter(Boolean)`.
+- `wrap` : le texte passe à la ligne au lieu d'être coupé (phrase d'état : « Dernière connexion aujourd'hui à 8 h 12 »).
+- `Meta` est un `<div>` : il se place dans la `description` de `PageHeader` ou de `Panel` (rendues dans un `<div>`), jamais dans un `<p>`.
 - **Remplace toutes les chaînes « A · B · C ».**
 
 ### Tag, PROJECT_KIND_LABELS — `tag.tsx`
@@ -269,7 +273,7 @@ Props : `trigger`, `label` (nom accessible), `placement?` (`bottom-end` défaut,
 ## 6. Structure de l'application
 
 - **Ordinateur (≥ 1024 px)** : menu latéral clair de 248 px (`shell/sidebar.tsx`), groupes « Au quotidien », « Prospection », « Gestion », puis Paramètres et le menu du compte. Barre du haut avec la recherche (⌘K / Ctrl K).
-- **Téléphone (< 1024 px)** : barre du haut (marque, recherche, compte) et **barre d'onglets en bas** : Accueil, Projets, À valider, Suivi, Plus. « Plus » ouvre la feuille « Menu » : les autres pages en tuiles sur deux colonnes, sous les mêmes titres de groupe que la barre latérale (« Au quotidien », « Prospection », « Gestion »), puis Paramètres et le compte. Le contenu a déjà une marge basse : rien ne passe sous la barre.
+- **Téléphone (< 1024 px)** : barre du haut (marque, recherche, compte) et **barre d'onglets en bas** : Accueil, Projets, À valider, Suivi, Plus. « Plus » ouvre la feuille « Menu » : les autres pages en tuiles sur deux colonnes, sous les mêmes titres de groupe que la barre latérale (« Au quotidien », « Prospection », « Gestion »), puis Paramètres et le compte. Le contenu a déjà une marge basse : rien ne passe sous la barre. Un élément collé en bas (`sticky`) au téléphone se place au-dessus de la barre avec `bottom-[calc(var(--tab-bar-height)+1px+env(safe-area-inset-bottom))] lg:bottom-0` (`--tab-bar-height` défini dans `globals.css`).
 - **Palette de commandes** (`shell/command-palette.tsx`) : avant toute saisie, « Actions » (`QUICK_ACTIONS` de `nav.ts` : relire les brouillons, voir les relances, voir les nouvelles opportunités) puis « Aller à » (toutes les pages), sans rien de présélectionné ; les flèches choisissent. En tapant : pages filtrées et projets (titre, description, commune, n° de dossier), chaque projet sur deux lignes de titre avec commune, date de publication, n° de dossier et type. Sans résultat : « Ouvrir la liste des projets et ses filtres ». `usePalette().openPalette()` l'ouvre depuis un composant client.
 - Les pages du menu sont définies une seule fois dans `shell/nav.ts` (menu, onglets, feuille « Plus », palette). Ajouter une page = l'ajouter là.
 
@@ -288,8 +292,8 @@ Chaque page renvoie `<div className="space-y-8 lg:space-y-10">` (ou `space-y-6` 
 <PageHeader back={{ href: "/projets", label: "Projets" }} title={project.title} description={…} actions={…} />
 ```
 
-- `title`, `description?` (**une** phrase en `muted`), `actions?` (à droite sur ordinateur ; dessous et pleine largeur au téléphone), `back?` (`{ href, label }`, lien de retour avec chevron au-dessus du titre).
-- `eyebrow` est **ignoré** : supprimez-le des appels. `children` marche encore comme `actions`, mais passez à `actions`.
+- `title`, `description?` (**une** phrase en `muted`, ou des éléments en ligne : `Meta`, `Tag`, `Deadline`), `actions?` (à droite sur ordinateur ; dessous et pleine largeur au téléphone), `back?` (`{ href, label }`, lien de retour avec chevron au-dessus du titre).
+- Il n'y a plus de surtitre (`eyebrow` a été retiré). `children` marche encore comme `actions`, mais passez à `actions`.
 - Les longues explications quittent la description : une phrase dans l'en-tête, le reste dans un `Panel` repliable (`<details>`) ou l'état vide.
 
 ### Page liste (Projets, Architectes, À valider)
@@ -348,7 +352,7 @@ Dates relatives (`src/lib/format.ts`) : `relativeDay(jour)` → « Aujourd'hui �
 
 Ils datent l'interface ou font « modèle tout fait » :
 
-- surtitre au-dessus d'un titre (« Vue d'ensemble », « Brouillons »…) — supprimez `eyebrow` ;
+- surtitre au-dessus d'un titre (« Vue d'ensemble », « Brouillons »…) — un titre et une phrase suffisent ;
 - libellés en MAJUSCULES ou très espacés (`uppercase`, `tracking-wider`) ;
 - informations jointes par des points médians (« Lausanne · VD · CAMAC ») — utilisez `Meta` ;
 - « → » ou « ← » ajoutés au texte d'un lien ou d'un bouton — utilisez une icône lucide si besoin (`ChevronLeft` pour un retour) ;

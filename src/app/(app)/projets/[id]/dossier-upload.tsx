@@ -1,6 +1,10 @@
 "use client";
 
+import { FileUp, ScanText } from "lucide-react";
 import { useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/components/ui/cn";
+import { FormMessage } from "@/components/ui/field";
 import { storageName } from "@/lib/storage-name";
 import { createClient } from "@/lib/supabase/client";
 import { startDossier } from "../../jobs-actions";
@@ -45,6 +49,7 @@ export function DossierUpload({ projectId, replace = false }: { projectId: strin
 
   return (
     <div className="space-y-3">
+      {/* Toute la zone ouvre le choix des fichiers ; le bouton la rend accessible au clavier. */}
       <div
         onDragOver={(e) => {
           e.preventDefault();
@@ -57,49 +62,46 @@ export function DossierUpload({ projectId, replace = false }: { projectId: strin
           setFiles([...e.dataTransfer.files]);
         }}
         onClick={() => input.current?.click()}
-        className={`cursor-pointer rounded-xl border-2 border-dashed p-6 text-center transition-colors ${
-          dragging ? "border-accent bg-accent-soft" : "border-line-strong bg-surface-2 hover:border-muted"
-        }`}
+        className={cn(
+          "flex cursor-pointer flex-col items-center rounded-row border-2 border-dashed text-center transition-colors",
+          replace ? "gap-2 px-5 py-5 sm:flex-row sm:text-left" : "px-5 py-8",
+          dragging ? "border-accent bg-accent-soft" : "border-line-strong bg-surface-2 hover:border-faint",
+        )}
       >
-        <p className="font-medium text-fg-2">
-          {replace ? "Déposer un nouveau dossier" : "Déposez ici le dossier d'appel d'offres"}
-        </p>
-        <p className="mt-1 text-sm text-muted">
-          ZIP téléchargé sur simap, ou fichiers PDF, Word, Excel — 50 Mo au maximum. Cliquez pour choisir.
-        </p>
-        <input
-          ref={input}
-          type="file"
-          multiple
-          accept={ACCEPT}
-          className="hidden"
-          onChange={(e) => setFiles([...(e.target.files ?? [])])}
-        />
+        <span
+          className={cn(
+            "grid size-11 shrink-0 place-items-center rounded-full bg-surface text-muted ring-1 ring-line ring-inset [&_.lucide]:size-5",
+            !replace && "mb-3",
+          )}
+        >
+          <FileUp aria-hidden />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium text-fg">{replace ? "Déposer un nouveau dossier" : "Déposez ici le dossier d'appel d'offres"}</span>
+          <span className="mt-0.5 block text-small text-muted">
+            ZIP téléchargé sur simap, ou fichiers PDF, Word, Excel. 50 Mo au maximum.
+          </span>
+        </span>
+        <Button size="sm" className={cn(!replace && "mt-4")}>
+          Choisir les fichiers
+        </Button>
+        <input ref={input} type="file" multiple accept={ACCEPT} className="hidden" onChange={(e) => setFiles([...(e.target.files ?? [])])} />
       </div>
 
       {files.length > 0 && (
-        <div className="flex flex-wrap items-center gap-3">
-          <p className={`text-sm ${tooBig ? "text-danger" : "text-muted"}`}>
-            {files.length} fichier{files.length > 1 ? "s" : ""} · {(total / 1024 / 1024).toFixed(1)} Mo
-            {tooBig && " — trop volumineux"}
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+          <p className={cn("text-small tabular-nums", tooBig ? "text-danger" : "text-muted")}>
+            {files.length} fichier{files.length > 1 ? "s" : ""}, {(total / 1024 / 1024).toFixed(1)} Mo
+            {tooBig && ". Trop volumineux : 50 Mo au maximum."}
           </p>
-          <button
-            type="button"
-            onClick={submit}
-            disabled={busy || tooBig}
-            className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-60"
-          >
+          <Button variant="primary" icon={<ScanText aria-hidden />} loading={busy} disabled={tooBig} onClick={submit}>
             {uploading ? "Envoi des fichiers…" : running ? "Lecture du dossier par l'IA…" : "Analyser le dossier"}
-          </button>
-          {running && <span className="text-sm text-muted">En arrière-plan : de une à plusieurs minutes.</span>}
+          </Button>
+          {running && <span className="text-small text-muted">En arrière-plan : de une à plusieurs minutes.</span>}
         </div>
       )}
 
-      {(uploadError || error) && (
-        <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">
-          {uploadError ?? error}
-        </p>
-      )}
+      {(uploadError || error) && <FormMessage>{uploadError ?? error}</FormMessage>}
     </div>
   );
 }

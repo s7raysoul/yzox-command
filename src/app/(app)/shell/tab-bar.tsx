@@ -16,7 +16,7 @@ const MORE = ALL_PAGES.filter((p) => !TAB_HREFS.includes(p.href));
 // Feuille « Menu » : mêmes groupes que la barre latérale, sans les pages déjà dans les onglets ; Paramètres à part.
 const MORE_GROUPS = NAV_GROUPS.map((g) => ({ label: g.label, items: g.items.filter((p) => !TAB_HREFS.includes(p.href)) })).filter((g) => g.items.length > 0);
 
-const tabClass = "relative flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-micro font-medium transition-colors";
+const tabClass = "relative flex h-(--tab-bar-height) min-w-0 flex-1 flex-col items-center justify-center gap-1 text-micro font-medium transition-colors";
 const sheetRowClass = "flex h-12 w-full items-center gap-3 rounded-row px-3 text-left text-[15px] text-fg-2 hover:bg-surface-2 [&_.lucide]:text-muted";
 const tileClass =
   "flex h-14 min-w-0 items-center gap-3 rounded-row bg-surface-2 px-3 text-[15px] font-medium text-fg-2 transition-colors hover:text-fg [&_.lucide]:text-muted";

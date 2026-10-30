@@ -1,11 +1,13 @@
 "use client";
 
+import { PenLine } from "lucide-react";
 import { startTransition, useActionState, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/components/ui/cn";
+import { Field, FormMessage, inputClass, labelClass, textareaClass } from "@/components/ui/field";
 import { OUTCOMES, OUTCOMES_WITH_AMOUNT } from "@/offers/outcomes";
 import { updateOutcome } from "./actions";
-
-const inputClass =
-  "mt-1 block w-full min-w-0 rounded-lg border border-line-strong bg-surface px-2.5 py-1.5 text-sm text-fg focus:border-accent focus:ring-2 focus:ring-accent/30 focus:outline-none";
+import { STAGE_DOTS } from "./stages";
 
 /** Mise à jour du suivi d'un envoi, repliée par défaut pour garder les colonnes lisibles. */
 export function OutcomeForm({
@@ -30,14 +32,14 @@ export function OutcomeForm({
 
   if (!open) {
     return (
-      <button
-        type="button"
+      <Button
+        size="sm"
+        icon={<PenLine aria-hidden />}
         onClick={() => setOpen(true)}
         aria-label={`Mettre à jour le suivi : ${projectTitle.length > 80 ? `${projectTitle.slice(0, 79)}…` : projectTitle}`}
-        className="text-sm font-medium text-accent hover:underline"
       >
         Mettre à jour
-      </button>
+      </Button>
     );
   }
 
@@ -50,63 +52,57 @@ export function OutcomeForm({
         const formData = new FormData(e.currentTarget);
         startTransition(() => formAction(formData));
       }}
-      className="space-y-2.5 border-t border-line pt-3"
+      className="space-y-4 rounded-row border border-line bg-surface-2 p-3 sm:p-4"
     >
-      <label className="block">
-        <span className="text-xs font-medium text-fg-2">Résultat</span>
-        <select name="outcome" value={selected} onChange={(e) => setSelected(e.target.value)} className={inputClass}>
+      {/* Résultat : une touche par étape plutôt qu'une liste déroulante (plus simple au doigt). */}
+      <fieldset>
+        <legend className={labelClass}>Résultat</legend>
+        <div className="mt-1.5 grid grid-cols-2 gap-2">
           {OUTCOMES.map((o) => (
-            <option key={o.code} value={o.code}>
-              {o.label}
-            </option>
+            <label key={o.code} className="relative min-w-0">
+              <input
+                type="radio"
+                name="outcome"
+                value={o.code}
+                checked={selected === o.code}
+                onChange={(e) => setSelected(e.target.value)}
+                className="peer sr-only"
+              />
+              <span
+                className={cn(
+                  "flex min-h-10 cursor-pointer items-center gap-2 rounded-control border border-line-strong bg-surface px-2.5 py-1.5 text-small leading-tight font-medium text-fg-2 transition-colors",
+                  "hover:border-faint hover:text-fg",
+                  "peer-checked:border-accent peer-checked:bg-accent-soft peer-checked:text-fg",
+                  "peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent",
+                )}
+              >
+                <span className={cn("size-2 shrink-0 rounded-full", STAGE_DOTS[o.code])} aria-hidden />
+                {o.label}
+              </span>
+            </label>
           ))}
-        </select>
-      </label>
+        </div>
+      </fieldset>
       {/* Champ masqué mais toujours envoyé : le montant n'est pas perdu si l'on revient à « Visite ». */}
-      <label className={OUTCOMES_WITH_AMOUNT.includes(selected) ? "block" : "hidden"}>
-        <span className="text-xs font-medium text-fg-2">Montant (CHF)</span>
-        <input
-          name="outcome_amount"
-          inputMode="decimal"
-          defaultValue={amount ?? ""}
-          placeholder="12'500"
-          className={inputClass}
-        />
-      </label>
-      <label className="block">
-        <span className="text-xs font-medium text-fg-2">Prochaine action le</span>
+      <Field label="Montant (CHF)" className={OUTCOMES_WITH_AMOUNT.includes(selected) ? undefined : "hidden"}>
+        <input name="outcome_amount" inputMode="decimal" defaultValue={amount ?? ""} placeholder="12'500" className={cn(inputClass, "tabular-nums")} />
+      </Field>
+      <Field label="Prochaine action le">
         <input name="next_action_on" type="date" defaultValue={nextActionOn ?? ""} className={inputClass} />
-      </label>
-      <label className="block">
-        <span className="text-xs font-medium text-fg-2">Note</span>
-        <textarea name="outcome_note" rows={3} maxLength={2000} defaultValue={note ?? ""} className={inputClass} />
-      </label>
+      </Field>
+      <Field label="Note">
+        <textarea name="outcome_note" rows={3} maxLength={2000} defaultValue={note ?? ""} className={textareaClass} />
+      </Field>
+      {state?.message && !pending && <FormMessage tone="success">{state.message}</FormMessage>}
+      {state?.error && !pending && <FormMessage>{state.error}</FormMessage>}
       <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="submit"
-          disabled={pending}
-          className="rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-60"
-        >
+        <Button type="submit" variant="primary" loading={pending} className="max-sm:flex-1">
           {pending ? "Enregistrement…" : "Enregistrer"}
-        </button>
-        <button
-          type="button"
-          onClick={() => setOpen(false)}
-          className="rounded-lg px-2 py-1.5 text-sm font-medium text-muted hover:bg-surface-2 hover:text-fg"
-        >
+        </Button>
+        <Button variant="ghost" onClick={() => setOpen(false)}>
           Fermer
-        </button>
+        </Button>
       </div>
-      {state?.message && !pending && (
-        <p role="status" className="text-xs text-success">
-          {state.message}
-        </p>
-      )}
-      {state?.error && !pending && (
-        <p role="alert" className="text-xs text-danger">
-          {state.error}
-        </p>
-      )}
     </form>
   );
 }

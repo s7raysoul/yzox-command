@@ -7,7 +7,7 @@ export { cn } from "./cn";
 export { Deadline } from "./deadline";
 export { Dialog, Sheet } from "./dialog";
 export { EmptyState } from "./empty-state";
-export { Field, FormMessage, checkClass, inputClass, labelClass, selectClass, textareaClass } from "./field";
+export { Field, FormMessage, checkClass, fileClass, inputClass, labelClass, selectClass, textareaClass } from "./field";
 export { FilterTabs, type FilterTab } from "./filter-tabs";
 export { Menu, menuItemClass } from "./menu";
 export { Meta, MetaItem, type MetaKind } from "./meta";

@@ -18,6 +18,11 @@ export const selectClass = cn(
 /** Zone de texte sur plusieurs lignes. */
 export const textareaClass = cn(control, "min-h-24 px-3 py-2.5 leading-relaxed");
 
+/** Champ fichier natif : bouton « Choisir un fichier » à l'allure d'un bouton secondaire. */
+export const fileClass =
+  "block w-full min-w-0 text-small text-fg-2 file:mr-3 file:h-10 file:cursor-pointer file:rounded-control file:border file:border-line-strong " +
+  "file:bg-surface file:px-3 file:text-small file:font-medium file:text-fg hover:file:bg-surface-2 disabled:opacity-60";
+
 /** Case à cocher ou bouton radio. */
 export const checkClass = "size-4 shrink-0 accent-[var(--accent)]";
 

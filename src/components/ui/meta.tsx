@@ -20,14 +20,32 @@ export function Meta({ className, children }: { className?: string; children: Re
 /**
  * Une information : place (commune), company (entreprise), date, reference (n° de dossier), person, email ;
  * ou une icône libre avec icon. Rien n'est rendu si children est vide.
+ * wrap : le texte passe à la ligne au lieu d'être coupé (phrases d'état plus longues).
  */
-export function MetaItem({ kind, icon, title, className, children }: { kind?: MetaKind; icon?: React.ReactNode; title?: string; className?: string; children: React.ReactNode }) {
+export function MetaItem({
+  kind,
+  icon,
+  title,
+  wrap = false,
+  className,
+  children,
+}: {
+  kind?: MetaKind;
+  icon?: React.ReactNode;
+  title?: string;
+  wrap?: boolean;
+  className?: string;
+  children: React.ReactNode;
+}) {
   if (children == null || children === false || children === "") return null;
   const Icon = kind ? ICONS[kind] : null;
   return (
-    <span title={title} className={cn("inline-flex min-w-0 items-center gap-1.5", kind === "reference" || kind === "date" ? "tabular-nums" : "", className)}>
-      <span className="text-faint [&_.lucide]:size-[15px]">{Icon ? <Icon aria-hidden /> : icon}</span>
-      <span className="min-w-0 truncate">{children}</span>
+    <span
+      title={title}
+      className={cn("inline-flex min-w-0 gap-1.5", wrap ? "items-start" : "items-center", kind === "reference" || kind === "date" ? "tabular-nums" : "", className)}
+    >
+      <span className={cn("text-faint [&_.lucide]:size-[15px]", wrap && "flex h-[18px] shrink-0 items-center")}>{Icon ? <Icon aria-hidden /> : icon}</span>
+      <span className={cn("min-w-0", wrap ? "break-words" : "truncate")}>{children}</span>
     </span>
   );
 }

@@ -15,28 +15,35 @@ const KIND_LABELS: Record<string, string> = { enquete: "Mise à l'enquête", app
 
 /** Contenu de la bulle construit avec des nœuds DOM : les textes des sources ne sont jamais interprétés comme du HTML. */
 function popupContent([id, title, commune, canton, kind, , , score]: MapProject) {
-  const root = document.createElement("div");
+  const element = (tag: string, className: string, text?: string) => {
+    const node = document.createElement(tag);
+    node.className = className;
+    if (text != null) node.textContent = text;
+    return node;
+  };
+  const root = element("div", "map-popup");
 
-  const heading = document.createElement("p");
-  heading.className = "map-popup-title";
-  heading.textContent = title;
-
-  const place = document.createElement("p");
-  place.className = "map-popup-meta";
-  place.textContent = [commune, canton, KIND_LABELS[kind]].filter(Boolean).join(" · ");
-  root.append(heading, place);
-
+  // Score en barres, comme dans les listes (3 barres remplies pour « Très pertinent »).
   if (score != null && SCORE_LABELS[score]) {
-    const badge = document.createElement("p");
-    badge.className = "map-popup-score";
-    badge.textContent = SCORE_LABELS[score];
-    root.append(badge);
+    const row = element("p", "map-popup-score");
+    row.dataset.score = String(score);
+    const bars = element("span", "map-popup-bars");
+    bars.setAttribute("aria-hidden", "true");
+    for (let level = 1; level <= 3; level++) bars.append(element("span", level <= score ? "is-on" : ""));
+    row.append(bars, SCORE_LABELS[score]);
+    root.append(row);
   }
 
-  const link = document.createElement("a");
+  root.append(element("p", "map-popup-title", title));
+
+  const meta = element("div", "map-popup-meta");
+  const place = [commune, canton].filter(Boolean).join(", ");
+  if (place) meta.append(element("span", "map-popup-place", place));
+  if (KIND_LABELS[kind]) meta.append(element("span", "map-popup-tag", KIND_LABELS[kind]));
+  root.append(meta);
+
+  const link = element("a", "map-popup-link", "Ouvrir le projet") as HTMLAnchorElement;
   link.href = `/projets/${encodeURIComponent(id)}`;
-  link.className = "map-popup-link";
-  link.textContent = "Ouvrir le projet →";
   root.append(link);
   return root;
 }
@@ -50,7 +57,6 @@ export default function ProjectMap({ projects, base }: { projects: MapProject[];
     const styles = getComputedStyle(document.documentElement);
     const color = (name: string) => styles.getPropertyValue(name).trim();
     const accent = color("--accent");
-    const success = color("--success");
     const surface = color("--surface");
     const fg = color("--fg");
 
@@ -65,12 +71,14 @@ export default function ProjectMap({ projects, base }: { projects: MapProject[];
     const bounds = L.latLngBounds([]);
     for (const project of projects) {
       const [, , , , kind, lat, lon, score] = project;
+      // Bleu plan pour tous les points (on peut cliquer) : plein pour une mise à l'enquête, anneau pour un appel d'offres.
+      const tender = kind === "appel_offres";
       L.circleMarker([lat, lon], {
         radius: score === 3 ? 8 : 6,
-        color: surface,
-        weight: 1.5,
-        fillColor: kind === "appel_offres" ? accent : success,
-        fillOpacity: 0.85,
+        color: tender ? accent : surface,
+        weight: tender ? 2.5 : 1.5,
+        fillColor: tender ? surface : accent,
+        fillOpacity: tender ? 1 : 0.85,
       })
         .bindPopup(() => popupContent(project), { maxWidth: 260 })
         .addTo(map);
@@ -93,7 +101,7 @@ export default function ProjectMap({ projects, base }: { projects: MapProject[];
         bounds.extend(center);
       }
       const label = document.createElement("span");
-      label.textContent = `Base : ${base.label}${base.radiusKm ? ` · rayon ${base.radiusKm} km` : ""}`;
+      label.textContent = `Base : ${base.label}${base.radiusKm ? `, rayon de ${base.radiusKm} km` : ""}`;
       L.circleMarker(center, { radius: 7, color: surface, weight: 2, fillColor: fg, fillOpacity: 1 })
         .bindTooltip(label)
         .addTo(map);
@@ -117,7 +125,7 @@ export default function ProjectMap({ projects, base }: { projects: MapProject[];
       ref={container}
       role="region"
       aria-label="Carte des projets"
-      className="project-map isolate h-[55vh] min-h-[360px] w-full overflow-hidden rounded-2xl border border-line lg:h-[70vh] lg:min-h-[420px]"
+      className="project-map isolate h-[60vh] min-h-[360px] w-full overflow-hidden rounded-panel border border-line lg:h-[72vh] lg:min-h-[480px]"
     />
   );
 }

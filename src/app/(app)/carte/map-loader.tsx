@@ -6,7 +6,14 @@ import type { MapBase, MapProject } from "./types";
 // Leaflet a besoin du navigateur (window) : la carte n'est chargée que côté client, et seulement sur cette page.
 const ProjectMap = dynamic(() => import("./project-map"), {
   ssr: false,
-  loading: () => <div className="h-[55vh] min-h-[360px] animate-pulse rounded-2xl border border-line bg-surface-2 lg:h-[70vh] lg:min-h-[420px]" />,
+  loading: () => (
+    <div
+      role="status"
+      className="grid h-[60vh] min-h-[360px] place-items-center rounded-panel border border-line bg-surface-2 text-small text-muted lg:h-[72vh] lg:min-h-[480px]"
+    >
+      Chargement de la carte…
+    </div>
+  ),
 });
 
 export function MapLoader({ projects, base }: { projects: MapProject[]; base: MapBase | null }) {

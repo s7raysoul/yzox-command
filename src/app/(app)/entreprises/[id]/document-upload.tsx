@@ -1,13 +1,13 @@
 "use client";
 
+import { Plus, Upload } from "lucide-react";
 import { useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Field, FormMessage, fileClass, inputClass, selectClass, textareaClass } from "@/components/ui/field";
 import { DOC_TYPES } from "@/documents/types";
 import { storageName } from "@/lib/storage-name";
 import { createClient } from "@/lib/supabase/client";
 import { saveCompanyDocument } from "../document-actions";
-
-const inputClass =
-  "mt-1 block w-full min-w-0 rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-fg focus:border-accent focus:ring-2 focus:ring-accent/30 focus:outline-none";
 
 const ACCEPT = ".pdf,.jpg,.jpeg,.png,.webp,.heic,.heif";
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -72,15 +72,11 @@ export function DocumentUpload({ companyId }: { companyId: string }) {
   if (!open) {
     return (
       <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
-        >
+        <Button icon={<Plus aria-hidden />} onClick={() => setOpen(true)}>
           Ajouter un document
-        </button>
+        </Button>
         {message && (
-          <span role="status" className="text-sm text-success">
+          <span role="status" className="text-small text-success">
             {message}
           </span>
         )}
@@ -89,14 +85,19 @@ export function DocumentUpload({ companyId }: { companyId: string }) {
   }
 
   return (
-    <form ref={form} onSubmit={submit} className="space-y-4 rounded-xl border border-line bg-surface-2 p-4">
-      <p className="text-xs text-muted">
-        Uniquement les attestations de l&apos;entreprise (pas de fiches de salaire ni de données personnelles). PDF ou photo, 10 Mo au maximum.
-      </p>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="block min-w-0">
-          <span className="text-sm font-medium text-fg-2">Type de document</span>
-          <select name="doc_type" required defaultValue="" className={inputClass}>
+    <form ref={form} onSubmit={submit} className="space-y-5 rounded-row border border-line bg-surface-2 p-4 lg:p-5">
+      <div>
+        <h3 className="font-display text-section text-fg">Nouveau document</h3>
+        <p className="mt-0.5 text-small text-muted">
+          Uniquement les attestations de l&apos;entreprise (pas de fiches de salaire ni de données personnelles). PDF ou photo, 10 Mo au maximum.
+        </p>
+      </div>
+      <Field label="Fichier">
+        <input name="file" type="file" required accept={ACCEPT} className={fileClass} />
+      </Field>
+      <div className="grid gap-5 sm:grid-cols-2">
+        <Field label="Type de document">
+          <select name="doc_type" required defaultValue="" className={selectClass}>
             <option value="" disabled>
               Choisir…
             </option>
@@ -106,64 +107,40 @@ export function DocumentUpload({ companyId }: { companyId: string }) {
               </option>
             ))}
           </select>
-        </label>
-        <label className="block min-w-0">
-          <span className="text-sm font-medium text-fg-2">Libellé (facultatif)</span>
+        </Field>
+        <Field label="Libellé" optional>
           <input name="label" maxLength={200} placeholder="Ex. Attestation AVS 2026" className={inputClass} />
-        </label>
-        <label className="block min-w-0">
-          <span className="text-sm font-medium text-fg-2">Délivré le</span>
+        </Field>
+        <Field label="Délivré le">
           <input name="issued_on" type="date" className={inputClass} />
-        </label>
-        <label className="block min-w-0">
-          <span className="text-sm font-medium text-fg-2">Valable jusqu&apos;au</span>
+        </Field>
+        <Field label="Valable jusqu'au" hint="Vide si l'attestation n'a pas d'échéance.">
           <input name="expires_on" type="date" className={inputClass} />
-          <span className="mt-1 block text-xs text-muted">Vide si l&apos;attestation n&apos;a pas d&apos;échéance.</span>
-        </label>
+        </Field>
       </div>
-      <label className="block">
-        <span className="text-sm font-medium text-fg-2">Notes (facultatif)</span>
-        <textarea name="notes" rows={2} maxLength={2000} className={inputClass} />
-      </label>
-      <label className="block">
-        <span className="text-sm font-medium text-fg-2">Fichier</span>
-        <input
-          name="file"
-          type="file"
-          required
-          accept={ACCEPT}
-          className="mt-1 block w-full min-w-0 text-sm text-fg-2 file:mr-3 file:rounded-lg file:border-0 file:bg-surface file:px-3 file:py-2 file:text-sm file:font-medium file:text-fg hover:file:bg-bg"
-        />
-      </label>
+      <Field label="Notes" optional>
+        <textarea name="notes" rows={2} maxLength={2000} className={textareaClass} />
+      </Field>
+      {error && <FormMessage>{error}</FormMessage>}
       <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="submit"
-          disabled={busy}
-          className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-60"
-        >
+        <Button type="submit" variant="primary" loading={busy} icon={<Upload aria-hidden />}>
           {busy ? "Envoi…" : "Enregistrer le document"}
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          variant="ghost"
           onClick={() => {
             setOpen(false);
             setError(null);
           }}
-          className="rounded-lg px-3 py-2 text-sm font-medium text-muted hover:bg-surface hover:text-fg"
         >
           Fermer
-        </button>
+        </Button>
         {message && !busy && (
-          <span role="status" className="text-sm text-success">
+          <span role="status" className="text-small text-success">
             {message}
           </span>
         )}
       </div>
-      {error && (
-        <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">
-          {error}
-        </p>
-      )}
     </form>
   );
 }

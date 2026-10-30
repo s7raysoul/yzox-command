@@ -1,7 +1,11 @@
-import Link from "next/link";
+import { Calculator } from "lucide-react";
 import { notFound } from "next/navigation";
+import { Badge } from "@/components/ui/badge";
+import { ButtonLink } from "@/components/ui/button";
+import { Panel } from "@/components/ui/panel";
 import { requireUser } from "@/lib/auth";
 import { mailSettingsSummary } from "@/mail/send";
+import { PageHeader } from "../../page-header";
 import { deleteCompany, updateCompany } from "../actions";
 import { CompanyForm } from "../company-form";
 import { DeleteCompanyButton } from "../delete-button";
@@ -19,37 +23,87 @@ export default async function EditCompanyPage({ params }: { params: Promise<{ id
     mailSettingsSummary(company.id),
     supabase.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", company.id),
   ]);
+  const pricesHref = `/entreprises/${company.id}/prix`;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">{company.name}</h1>
-        <DeleteCompanyButton action={deleteCompany.bind(null, company.id)} name={company.name} />
-      </div>
+    <div className="space-y-8 lg:space-y-10">
+      <PageHeader
+        back={{ href: "/entreprises", label: "Entreprises" }}
+        title={company.name}
+        description={
+          company.is_active ? (
+            "Sa fiche sert à trier les projets et à rédiger ses offres."
+          ) : (
+            <>
+              <Badge className="mr-2">Inactive</Badge>
+              Cette entreprise ne reçoit pas de projets.
+            </>
+          )
+        }
+        actions={
+          <ButtonLink href={pricesHref} icon={<Calculator aria-hidden />}>
+            Bibliothèque de prix
+          </ButtonLink>
+        }
+      />
+
       <CompanyForm company={company} action={updateCompany.bind(null, company.id)} submitLabel="Enregistrer" />
+
       <DocumentsSection companyId={company.id} />
-      <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface p-5">
-        <div className="min-w-0">
-          <h2 className="font-semibold">Bibliothèque de prix</h2>
-          <p className="mt-1 text-sm text-muted">
-            {priceCount
-              ? `${priceCount} prix unitaire${priceCount > 1 ? "s" : ""}, utilisés par l'aide au chiffrage des appels d'offres.`
-              : "Aucun prix : importez votre liste pour que l'IA retrouve vos prix dans les séries de prix des appels d'offres."}
-          </p>
-        </div>
-        <Link href={`/entreprises/${company.id}/prix`} className="text-sm font-medium text-accent hover:underline">
-          Bibliothèque de prix →
-        </Link>
-      </section>
-      <section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
-        <h2 className="font-semibold">Envoi des e-mails (Infomaniak)</h2>
+
+      <Panel
+        title="Bibliothèque de prix"
+        description={
+          priceCount
+            ? `${priceCount.toLocaleString("fr-CH")} prix unitaire${priceCount > 1 ? "s" : ""}, utilisés par l'aide au chiffrage des appels d'offres.`
+            : "Aucun prix : importez votre liste pour que l'IA retrouve vos prix dans les séries de prix des appels d'offres."
+        }
+        action={
+          <ButtonLink href={pricesHref} size="sm" variant={priceCount ? "secondary" : "primary"}>
+            {priceCount ? "Ouvrir la bibliothèque" : "Importer des prix"}
+          </ButtonLink>
+        }
+        className="pb-5"
+      />
+
+      <Panel
+        id="envoi"
+        title="Envoi des e-mails"
+        description={
+          mailSummary
+            ? <>Les offres validées partent de <span className="break-all text-fg-2">{mailSummary.smtp_user}</span> (Infomaniak), avec une copie dans votre boîte.</>
+            : "Pas encore configuré. Les e-mails validés partiront de l'adresse Infomaniak ci-dessous, avec une copie dans votre boîte."
+        }
+        action={
+          mailSummary ? (
+            mailSummary.verified_at ? (
+              <Badge tone="success" dot>
+                Connexion vérifiée
+              </Badge>
+            ) : (
+              <Badge tone="warning" dot>
+                Connexion non vérifiée
+              </Badge>
+            )
+          ) : (
+            <Badge dot>Non configuré</Badge>
+          )
+        }
+      >
         <MailSettingsForm
           summary={mailSummary}
           defaultEmail={company.email}
           defaultName={company.legal_name ?? company.name}
           action={saveMailSettings.bind(null, company.id)}
         />
-      </section>
+      </Panel>
+
+      <Panel
+        title="Supprimer l'entreprise"
+        description="Sa fiche, ses offres, ses documents et ses prix sont effacés. Une confirmation vous est demandée."
+        action={<DeleteCompanyButton action={deleteCompany.bind(null, company.id)} name={company.name} />}
+        className="pb-5"
+      />
     </div>
   );
 }

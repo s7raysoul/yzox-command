@@ -1,6 +1,9 @@
 "use client";
 
+import { Trash2 } from "lucide-react";
 import { useActionState, useState, useTransition } from "react";
+import { Button } from "@/components/ui/button";
+import { textareaClass } from "@/components/ui/field";
 import { addProjectNote, deleteProjectNote, type NoteState } from "./note-actions";
 
 /** Ajout d'une note : le champ se vide après l'enregistrement et garde le texte en cas d'erreur. */
@@ -8,7 +11,7 @@ export function NoteForm({ projectId }: { projectId: string }) {
   const [state, formAction, pending] = useActionState<NoteState, FormData>(addProjectNote.bind(null, projectId), null);
 
   return (
-    <form action={formAction} className="space-y-2">
+    <form action={formAction} className="space-y-3">
       <textarea
         name="body"
         rows={3}
@@ -16,18 +19,19 @@ export function NoteForm({ projectId }: { projectId: string }) {
         maxLength={5000}
         defaultValue={state?.body}
         aria-label="Nouvelle note"
+        aria-invalid={state?.error && !pending ? true : undefined}
         placeholder="Appel à l'architecte, visite prévue, information utile pour l'équipe…"
-        className="block w-full min-w-0 rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm leading-relaxed text-fg focus:border-accent focus:ring-2 focus:ring-accent/30 focus:outline-none"
+        className={textareaClass}
       />
-      <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="submit"
-          disabled={pending}
-          className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-60"
-        >
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+        <Button type="submit" loading={pending}>
           {pending ? "Enregistrement…" : "Ajouter la note"}
-        </button>
-        {state?.error && !pending && <span role="alert" className="text-sm text-danger">{state.error}</span>}
+        </Button>
+        {state?.error && !pending && (
+          <span role="alert" className="text-small text-danger">
+            {state.error}
+          </span>
+        )}
       </div>
     </form>
   );
@@ -39,22 +43,24 @@ export function DeleteNoteButton({ noteId }: { noteId: string }) {
 
   return (
     <span className="inline-flex items-center gap-2">
-      <button
-        type="button"
-        disabled={pending}
+      {error && (
+        <span role="alert" className="text-small text-danger">
+          {error}
+        </span>
+      )}
+      <Button
+        variant="ghost"
+        size="sm"
+        icon={<Trash2 aria-hidden />}
+        loading={pending}
+        className="-my-1 -mr-2"
         onClick={() => {
           if (!confirm("Supprimer cette note ?")) return;
           startTransition(async () => setError((await deleteProjectNote(noteId))?.error ?? null));
         }}
-        className="text-xs font-medium text-muted hover:text-danger disabled:opacity-60"
       >
         {pending ? "Suppression…" : "Supprimer"}
-      </button>
-      {error && (
-        <span role="alert" className="text-xs text-danger">
-          {error}
-        </span>
-      )}
+      </Button>
     </span>
   );
 }

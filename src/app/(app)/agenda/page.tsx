@@ -24,9 +24,8 @@ export default async function AgendaPage() {
   const subscriptionUrl = token && base ? `${base}/api/agenda.ics?token=${encodeURIComponent(token)}` : null;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8 lg:space-y-10">
       <PageHeader
-        eyebrow="Échéances"
         title="Agenda"
         description={`Les ${DAYS} prochains jours : délais d'offre des appels d'offres pertinents, dates clés des dossiers, fins d'enquête, actions du suivi et documents à renouveler.`}
       />

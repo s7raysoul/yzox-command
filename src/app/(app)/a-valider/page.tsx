@@ -1,7 +1,17 @@
+import { BellRing, Inbox, Send, UserRound } from "lucide-react";
 import Link from "next/link";
+import { Badge, CountBadge, type BadgeTone } from "@/components/ui/badge";
+import { ButtonLink } from "@/components/ui/button";
+import { Deadline } from "@/components/ui/deadline";
+import { EmptyState } from "@/components/ui/empty-state";
+import { FormMessage } from "@/components/ui/field";
+import { FilterTabs } from "@/components/ui/filter-tabs";
+import { Meta, MetaItem } from "@/components/ui/meta";
+import { Panel, listClass, panelLinkClass, rowClass } from "@/components/ui/panel";
+import { Tag } from "@/components/ui/tag";
 import { FOLLOWUP_DAYS } from "@/followups/config";
 import { requireUser } from "@/lib/auth";
-import { formatDate, formatDateTime } from "@/lib/format";
+import { formatDate, relativeDateTime, todayZurich } from "@/lib/format";
 import { companiesWithMail } from "@/mail/send";
 import type { OfferContent } from "@/offers/draft";
 import { signatureBlock } from "@/offers/emails";
@@ -19,28 +29,18 @@ function daysSince(value: string | null | undefined) {
 }
 
 /** Motif de la relance, affiché en pastille. */
-function reasonBadge(reason: string, sentAt: string | null | undefined, decisionOn: string | null | undefined) {
+function reasonBadge(reason: string, sentAt: string | null | undefined, decisionOn: string | null | undefined): { label: string; tone: BadgeTone } {
   if (reason === "permis_delivre") {
     const label = decisionOn ? `Permis délivré le ${formatDate(decisionOn)}` : "Permis délivré";
-    return { label, className: "bg-success-soft text-success" };
+    return { label, tone: "success" };
   }
   const days = daysSince(sentAt);
   const label = days === null ? "Sans réponse" : `Sans réponse depuis ${days} jour${days > 1 ? "s" : ""}`;
-  return { label, className: "bg-warning-soft text-warning" };
+  return { label, tone: "warning" };
 }
 
-function FilterChip({ href, active, children }: { href: string; active: boolean; children: React.ReactNode }) {
-  return (
-    <Link
-      href={href}
-      aria-current={active ? "page" : undefined}
-      className={`rounded-full border px-3 py-1 text-sm ${
-        active ? "border-accent bg-accent text-white" : "border-line-strong bg-surface text-fg-2 hover:border-muted"
-      }`}
-    >
-      {children}
-    </Link>
-  );
+function place(commune: string | null | undefined, canton?: string | null) {
+  return [commune, canton].filter(Boolean).join(", ");
 }
 
 export default async function ToValidatePage({ searchParams }: { searchParams: Promise<{ mes?: string }> }) {
@@ -83,88 +83,116 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
     : { data: [] };
   const signatures = new Map((followUpCompanies ?? []).map((c) => [c.id, signatureBlock(c)]));
 
-  return (
-    <div className="space-y-6">
-      <PageHeader
-        eyebrow="Brouillons"
-        title="À valider"
-        description="Relisez chaque brouillon, complétez le destinataire puis « Valider et envoyer ». Rien ne part sans votre clic."
-      >
-        <div className="flex flex-wrap items-center gap-3">
-          <FollowUpsButton />
-          <PrepareButton />
-        </div>
-      </PageHeader>
-      <p className="rounded-xl border border-line bg-surface px-4 py-3 text-sm text-muted">
-        Chaque matin, un brouillon est préparé automatiquement pour chaque opportunité vaudoise pertinente, ainsi que les relances
-        des envois restés sans réponse et des permis délivrés. « Valider et envoyer » apparaît dès que le destinataire est connu et
-        que la boîte e-mail de l&apos;entreprise est configurée.
-      </p>
+  const today = todayZurich();
+  const drafts = pending ?? [];
+  const relances = followUps ?? [];
 
-      <div className="flex flex-wrap gap-2">
-        <FilterChip href="/a-valider" active={!mine}>
-          Tous
-        </FilterChip>
-        <FilterChip href="/a-valider?mes=1" active={mine}>
-          Mes brouillons{mineCount ? ` (${mineCount})` : ""}
-        </FilterChip>
+  return (
+    <div className="space-y-8 lg:space-y-10">
+      <div className="space-y-5">
+        <PageHeader title="À valider" description="Relisez chaque brouillon et chaque relance, puis envoyez : rien ne part sans votre clic." />
+        <FilterTabs
+          label="Filtrer les brouillons"
+          tabs={[
+            { href: "/a-valider", label: "Tous", active: !mine },
+            { href: "/a-valider?mes=1", label: "Mes brouillons", count: mineCount || null, active: mine },
+          ]}
+        />
       </div>
 
-      {pending && pending.length > 0 ? (
-        <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">
-          {pending.map((d) => {
-            const content = d.content as unknown as OfferContent;
-            const missing = content.missing_info?.length ?? 0;
-            const title = d.projects?.title ?? d.projects?.description ?? "Projet";
-            return (
-              <li key={d.id} className="flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0">
-                  <Link href={`/projets/${d.project_id}/offre/${d.company_id}`} className="line-clamp-2 font-medium hover:text-accent hover:underline">
-                    {title}
-                  </Link>
-                  <p className="text-sm text-muted">
-                    {[d.companies?.name, d.kind === "offre" ? "Offre" : "Prise de contact", d.projects?.commune, d.projects?.canton]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
-                  <p className="text-sm">
-                    {d.recipient_email ? (
-                      <span className="text-fg-2">À : {d.recipient_email}</span>
-                    ) : (
-                      <span className="text-warning">Destinataire à compléter</span>
-                    )}
-                    {missing > 0 && <span className="ml-3 text-warning">{missing} information{missing > 1 ? "s" : ""} à compléter</span>}
-                  </p>
-                  <div className="mt-1">
-                    <AssignSelect draftId={d.id} assignedTo={d.assigned_to} members={members} />
+      <Panel
+        title={
+          <span className="flex items-center gap-2">
+            Brouillons
+            <CountBadge value={drafts.length} label="à relire" />
+          </span>
+        }
+        description="Préparés chaque matin pour chaque opportunité vaudoise pertinente."
+        action={drafts.length > 0 || mine ? <PrepareButton /> : undefined}
+        flush
+      >
+        {drafts.length > 0 ? (
+          <ul className={listClass}>
+            {drafts.map((d) => {
+              const content = d.content as unknown as OfferContent;
+              const missing = content.missing_info?.length ?? 0;
+              const title = d.projects?.title ?? d.projects?.description ?? "Projet";
+              const href = `/projets/${d.project_id}/offre/${d.company_id}`;
+              return (
+                <li key={d.id} className="flex flex-col gap-3 px-5 py-4 md:flex-row md:items-start md:justify-between md:gap-6 lg:px-6">
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Tag>{d.kind === "offre" ? "Offre" : "Prise de contact"}</Tag>
+                      {missing > 0 && (
+                        <Badge tone="warning" dot>
+                          {missing} information{missing > 1 ? "s" : ""} à compléter
+                        </Badge>
+                      )}
+                    </div>
+                    <Link href={href} className="line-clamp-2 font-medium text-fg hover:text-accent hover:underline">
+                      {title}
+                    </Link>
+                    <Meta>
+                      <MetaItem kind="company">{d.companies?.name}</MetaItem>
+                      <MetaItem kind="place">{place(d.projects?.commune, d.projects?.canton)}</MetaItem>
+                      <MetaItem kind="email" title="Destinataire">
+                        {d.recipient_email}
+                      </MetaItem>
+                      {d.projects?.offer_deadline ? (
+                        <Deadline date={d.projects.offer_deadline} label="Délai d'offre" today={today} />
+                      ) : (
+                        <Deadline date={d.projects?.inquiry_end} label="Fin d'enquête" today={today} />
+                      )}
+                    </Meta>
+                    <div className="pt-1">
+                      <AssignSelect draftId={d.id} assignedTo={d.assigned_to} members={members} />
+                    </div>
                   </div>
-                </div>
-                <DraftActions
-                  draftId={d.id}
-                  href={`/projets/${d.project_id}/offre/${d.company_id}`}
-                  recipient={d.recipient_email}
-                  canSend={withMail.has(d.company_id)}
-                />
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <p className="rounded-2xl border border-dashed border-line-strong bg-surface p-8 text-center text-muted">
-          {mine
-            ? "Aucun brouillon à valider ne vous est attribué."
-            : "Rien à valider pour l'instant. Cliquez sur « Préparer les brouillons de la semaine »."}
-        </p>
-      )}
+                  <DraftActions
+                    draftId={d.id}
+                    href={href}
+                    recipient={d.recipient_email}
+                    canSend={withMail.has(d.company_id)}
+                    companyHref={`/entreprises/${d.company_id}#envoi`}
+                  />
+                </li>
+              );
+            })}
+          </ul>
+        ) : mine ? (
+          <EmptyState
+            icon={<UserRound aria-hidden />}
+            title="Aucun brouillon ne vous est attribué"
+            action={
+              <ButtonLink href="/a-valider" size="sm">
+                Voir tous les brouillons
+              </ButtonLink>
+            }
+          >
+            Les brouillons attribués à un membre de l&apos;équipe se trouvent dans « Tous ».
+          </EmptyState>
+        ) : (
+          <EmptyState icon={<Inbox aria-hidden />} title="Rien à valider pour l'instant" action={<PrepareButton variant="primary" size="md" align="start" />}>
+            Préparez les brouillons de la semaine pour les projets très pertinents.
+          </EmptyState>
+        )}
+      </Panel>
 
-      <section id="relances" className="scroll-mt-24 space-y-2">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="font-semibold">Relances</h2>
-          {followUps && followUps.length > 0 && <span className="text-sm text-muted">{followUps.length} à valider</span>}
-        </div>
-        {followUps && followUps.length > 0 ? (
-          <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">
-            {followUps.map((f) => {
+      <Panel
+        id="relances"
+        title={
+          <span className="flex items-center gap-2">
+            Relances
+            <CountBadge value={relances.length} label="à valider" />
+          </span>
+        }
+        description={`Envois sans réponse depuis ${FOLLOWUP_DAYS} jours et permis délivrés pour un projet vaudois, préparés chaque matin.`}
+        action={relances.length > 0 || mine ? <FollowUpsButton /> : undefined}
+        flush
+      >
+        {relances.length > 0 ? (
+          <ul className={listClass}>
+            {relances.map((f) => {
               const draft = f.offer_drafts;
               const badge = reasonBadge(f.reason, draft?.sent_at, draft?.projects?.decision_on);
               const title = draft?.projects?.title ?? draft?.projects?.description ?? "Projet";
@@ -177,66 +205,77 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
                   body={f.body}
                   signature={(draft && signatures.get(draft.company_id)) ?? ""}
                   canSend={!!draft && withMail.has(draft.company_id)}
+                  companyHref={draft ? `/entreprises/${draft.company_id}#envoi` : undefined}
                 >
-                  <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${badge.className}`}>{badge.label}</span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge tone={badge.tone} dot>
+                      {badge.label}
+                    </Badge>
+                  </div>
                   <Link
                     href={draft ? `/projets/${draft.project_id}/offre/${draft.company_id}` : "/a-valider"}
-                    className="mt-1 line-clamp-2 font-medium hover:text-accent hover:underline"
+                    className="line-clamp-2 font-medium text-fg hover:text-accent hover:underline"
                   >
                     {title}
                   </Link>
-                  <p className="text-sm text-muted">
-                    {[
-                      draft?.companies?.name,
-                      draft?.projects?.commune,
-                      draft?.sent_at && `premier e-mail le ${formatDate(draft.sent_at)}`,
-                      draft?.assigned_to && `attribué à ${displayName(draft.profiles?.full_name)}`,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
+                  <Meta>
+                    <MetaItem kind="company">{draft?.companies?.name}</MetaItem>
+                    <MetaItem kind="place">{draft?.projects?.commune}</MetaItem>
+                    <MetaItem kind="date">{draft?.sent_at && `Premier e-mail le ${formatDate(draft.sent_at)}`}</MetaItem>
+                    <MetaItem kind="person">{draft?.assigned_to && `Attribué à ${displayName(draft.profiles?.full_name)}`}</MetaItem>
+                    <MetaItem kind="email" title="Destinataire">
+                      {f.recipient_email}
+                    </MetaItem>
+                  </Meta>
+                  <p className="truncate text-small text-fg-2" title={f.subject}>
+                    <span className="text-muted">Objet :</span> {f.subject}
                   </p>
-                  <p className="truncate text-sm text-fg-2">Objet : {f.subject}</p>
-                  <p className="text-sm break-words">
-                    {f.recipient_email ? (
-                      <span className="text-fg-2">À : {f.recipient_email}</span>
-                    ) : (
-                      <span className="text-warning">Destinataire à compléter</span>
-                    )}
-                  </p>
-                  {f.send_error && <p className="text-xs text-danger">Dernier envoi échoué : {f.send_error}</p>}
+                  {f.send_error && <FormMessage>Le dernier envoi a échoué : {f.send_error}</FormMessage>}
                 </FollowUpItem>
               );
             })}
           </ul>
         ) : (
-          <p className="rounded-2xl border border-dashed border-line-strong bg-surface p-5 text-center text-sm text-muted">
-            {mine ? "Aucune relance sur vos brouillons. " : "Aucune relance à valider. "}Elles sont préparées chaque matin : envoi sans
-            réponse depuis {FOLLOWUP_DAYS} jours, ou permis délivré pour un projet vaudois.
-          </p>
+          <EmptyState
+            icon={<BellRing aria-hidden />}
+            title={mine ? "Aucune relance sur vos brouillons" : "Aucune relance à valider"}
+            action={mine ? undefined : <FollowUpsButton align="start" />}
+          >
+            Elles sont préparées chaque matin : envoi sans réponse depuis {FOLLOWUP_DAYS} jours, ou permis délivré pour un projet vaudois.
+          </EmptyState>
         )}
-      </section>
+      </Panel>
 
       {sent && sent.length > 0 && (
-        <section className="space-y-2">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="font-semibold">Envoyés récemment</h2>
-            <Link href="/suivi" className="text-sm font-medium text-accent hover:underline">
-              Suivre les réponses →
+        <Panel
+          title="Envoyés récemment"
+          flush
+          action={
+            <Link href="/suivi" className={panelLinkClass}>
+              Suivre les réponses
             </Link>
-          </div>
-          <ul className="divide-y divide-line rounded-2xl border border-line bg-surface text-sm">
+          }
+        >
+          <ul className={listClass}>
             {sent.map((d) => (
-              <li key={d.id} className="flex flex-wrap justify-between gap-2 px-4 py-3">
-                <Link href={`/projets/${d.project_id}/offre/${d.company_id}`} className="hover:underline">
-                  {d.projects?.title ?? d.projects?.description} — {d.companies?.name}
+              <li key={d.id}>
+                <Link href={`/projets/${d.project_id}/offre/${d.company_id}`} className={rowClass}>
+                  <Send className="shrink-0 text-faint max-sm:hidden" aria-hidden />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium text-fg">{d.projects?.title ?? d.projects?.description ?? "Projet"}</span>
+                    <Meta className="mt-0.5">
+                      <MetaItem kind="company">{d.companies?.name}</MetaItem>
+                      <MetaItem kind="email" title="Destinataire">
+                        {d.recipient_email}
+                      </MetaItem>
+                      <MetaItem kind="date">{d.sent_at && `Envoyé ${relativeDateTime(d.sent_at, today)}`}</MetaItem>
+                    </Meta>
+                  </span>
                 </Link>
-                <span className="text-muted">
-                  {d.recipient_email} · {formatDateTime(d.sent_at)}
-                </span>
               </li>
             ))}
           </ul>
-        </section>
+        </Panel>
       )}
     </div>
   );

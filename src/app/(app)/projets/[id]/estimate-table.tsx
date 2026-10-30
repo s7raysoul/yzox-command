@@ -1,6 +1,11 @@
 "use client";
 
+import { Download } from "lucide-react";
 import { startTransition, useActionState, useState } from "react";
+import { Badge, type BadgeTone } from "@/components/ui/badge";
+import { Button, buttonClass } from "@/components/ui/button";
+import { cn } from "@/components/ui/cn";
+import { FormMessage, checkClass } from "@/components/ui/field";
 import { formatAmount, formatQuantity } from "@/estimates/numbers";
 import type { Confidence } from "@/estimates/positions";
 import { updateEstimatePrices } from "./estimate-actions";
@@ -21,14 +26,16 @@ export type EstimateRow = {
   edited: boolean;
 };
 
-const CONFIDENCE: Record<Confidence, { label: string; className: string }> = {
-  haute: { label: "Haute", className: "bg-success-soft text-success" },
-  moyenne: { label: "Moyenne", className: "bg-accent-soft text-accent" },
-  faible: { label: "Faible", className: "bg-warning-soft text-warning" },
+const CONFIDENCE: Record<Confidence, { label: string; tone: BadgeTone }> = {
+  haute: { label: "Haute", tone: "success" },
+  moyenne: { label: "Moyenne", tone: "neutral" },
+  faible: { label: "Faible", tone: "warning" },
 };
 
-const inputClass =
-  "block w-28 rounded-lg border border-line-strong bg-surface px-2 py-1 text-right text-sm text-fg tabular-nums focus:border-accent focus:ring-2 focus:ring-accent/30 focus:outline-none";
+// Prix unitaire dans le tableau : 40 px au doigt, 32 px sur ordinateur ; 16 px au téléphone (pas de zoom iOS).
+const priceInputClass =
+  "ml-auto block h-10 w-28 rounded-[8px] border border-line-strong bg-surface px-2 text-right text-base text-fg tabular-nums transition-colors " +
+  "placeholder:text-faint hover:border-faint focus:border-accent focus:ring-[3px] focus:ring-accent/25 focus:outline-none lg:h-8 lg:text-small";
 
 /** Tableau du chiffrage : prix unitaires modifiables, totaux recalculés par le serveur à l'enregistrement. */
 export function EstimateTable({
@@ -56,49 +63,62 @@ export function EstimateTable({
         const formData = new FormData(e.currentTarget);
         startTransition(() => formAction(formData));
       }}
-      className="min-w-0 space-y-3"
+      className="min-w-0 space-y-4"
     >
-      <div className="grid gap-3 sm:grid-cols-3">
-        <div className="min-w-0 rounded-xl bg-surface-2 px-4 py-3">
-          <p className="text-xs text-muted">Retrouvées dans la bibliothèque</p>
-          <p className="text-lg font-semibold tabular-nums">
-            {matched} <span className="text-sm font-normal text-muted">sur {rows.length}</span>
-          </p>
+      <dl className="grid divide-y divide-line rounded-row border border-line sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+        <div className="min-w-0 px-4 py-3">
+          <dt className="text-small text-muted">Retrouvées dans la bibliothèque</dt>
+          <dd className="mt-0.5 font-display text-[22px] leading-8 text-fg tabular-nums">
+            {matched} <span className="font-sans text-small font-normal text-muted">sur {rows.length}</span>
+          </dd>
         </div>
-        <div className={`min-w-0 rounded-xl px-4 py-3 ${missing > 0 ? "bg-warning-soft" : "bg-surface-2"}`}>
-          <p className="text-xs text-muted">Positions sans prix</p>
-          <p className={`text-lg font-semibold tabular-nums ${missing > 0 ? "text-warning" : ""}`}>{missing}</p>
+        <div className={cn("min-w-0 px-4 py-3", missing > 0 && "bg-warning-soft")}>
+          <dt className="text-small text-muted">Positions sans prix</dt>
+          <dd className={cn("mt-0.5 font-display text-[22px] leading-8 tabular-nums", missing > 0 ? "text-warning" : "text-fg")}>{missing}</dd>
         </div>
-        <div className="min-w-0 rounded-xl bg-surface-2 px-4 py-3">
-          <p className="text-xs text-muted">Total des positions chiffrées</p>
-          <p className="text-lg font-semibold tabular-nums">CHF {formatAmount(total ?? 0)}</p>
+        <div className="min-w-0 px-4 py-3">
+          <dt className="text-small text-muted">Total des positions chiffrées</dt>
+          <dd className="mt-0.5 font-display text-[22px] leading-8 text-fg tabular-nums">CHF {formatAmount(total ?? 0)}</dd>
         </div>
-      </div>
+      </dl>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <label className="flex items-center gap-2 text-sm text-fg-2">
-          <input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} className="size-4 accent-accent" />
+        <label className="flex min-h-10 cursor-pointer items-center gap-2.5 text-fg-2">
+          <input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} className={checkClass} />
           Seulement les positions sans prix
         </label>
-        <a
-          href={`/api/estimations/${estimateId}/xlsx`}
-          className="rounded-lg border border-line-strong px-3 py-1.5 text-sm font-medium hover:bg-surface-2"
-        >
+        <a href={`/api/estimations/${estimateId}/xlsx`} className={buttonClass({ variant: "secondary", size: "sm" })}>
+          <Download aria-hidden />
           Télécharger en Excel
         </a>
       </div>
 
-      <div className="max-h-[70vh] overflow-auto rounded-xl border border-line">
-        <table className="w-full min-w-[56rem] text-sm">
-          <thead className="sticky top-0 z-10 bg-surface">
-            <tr className="border-b border-line text-left text-xs whitespace-nowrap text-muted">
-              <th className="py-2.5 pr-2 pl-3 font-medium">Pos.</th>
-              <th className="px-2 py-2.5 font-medium">Désignation</th>
-              <th className="px-2 py-2.5 text-right font-medium">Qté</th>
-              <th className="px-2 py-2.5 font-medium">Unité</th>
-              <th className="px-2 py-2.5 text-right font-medium">Prix unitaire CHF</th>
-              <th className="px-2 py-2.5 text-right font-medium">Total CHF</th>
-              <th className="py-2.5 pr-3 pl-2 font-medium">Confiance</th>
+      {/* Le tableau défile dans son cadre (horizontalement au téléphone), jamais la page. */}
+      <div className="max-h-[70vh] overflow-auto rounded-row border border-line">
+        <table className="w-full min-w-[56rem] text-small">
+          <thead className="sticky top-0 z-10 bg-surface-2">
+            <tr className="border-b border-line text-left whitespace-nowrap text-muted">
+              <th scope="col" className="py-2.5 pr-2 pl-4 font-medium">
+                Pos.
+              </th>
+              <th scope="col" className="px-2 py-2.5 font-medium">
+                Désignation
+              </th>
+              <th scope="col" className="px-2 py-2.5 text-right font-medium">
+                Qté
+              </th>
+              <th scope="col" className="px-2 py-2.5 font-medium">
+                Unité
+              </th>
+              <th scope="col" className="px-2 py-2.5 text-right font-medium">
+                Prix unitaire CHF
+              </th>
+              <th scope="col" className="px-2 py-2.5 text-right font-medium">
+                Total CHF
+              </th>
+              <th scope="col" className="py-2.5 pr-4 pl-2 font-medium">
+                Confiance
+              </th>
             </tr>
           </thead>
           {/* Clé = date d'enregistrement : les champs reprennent les valeurs du serveur après chaque enregistrement. */}
@@ -106,22 +126,22 @@ export function EstimateTable({
             {rows.map((r, i) => {
               const unpriced = r.unitPrice === null;
               return (
-                <tr key={i} className={`align-top ${unpriced ? "bg-warning-soft" : ""} ${onlyMissing && !unpriced ? "hidden" : ""}`}>
-                  <td className="py-2 pr-2 pl-3 whitespace-nowrap text-fg-2">{r.position ?? <span className="text-faint">l. {r.row}</span>}</td>
-                  <td className="max-w-md min-w-64 px-2 py-2">
-                    {r.context && <p className="line-clamp-1 text-xs text-muted">{r.context}</p>}
-                    <p className="line-clamp-3">{r.designation}</p>
+                <tr key={i} className={cn("align-top", unpriced && "bg-warning-soft", onlyMissing && !unpriced && "hidden")}>
+                  <td className="py-2.5 pr-2 pl-4 whitespace-nowrap text-fg-2">{r.position ?? <span className="text-muted">l. {r.row}</span>}</td>
+                  <td className="max-w-md min-w-64 px-2 py-2.5">
+                    {r.context && <p className="line-clamp-1 text-micro text-muted">{r.context}</p>}
+                    <p className="line-clamp-3 text-fg">{r.designation}</p>
                     {r.itemLabel && (
-                      <p className="mt-0.5 line-clamp-2 text-xs text-muted">
+                      <p className="mt-0.5 line-clamp-2 text-micro text-muted">
                         Bibliothèque : {r.itemLabel}
-                        {r.edited && " · prix modifié"}
+                        {r.edited && " (prix modifié)"}
                       </p>
                     )}
-                    {!r.itemLabel && r.edited && r.unitPrice !== null && <p className="mt-0.5 text-xs text-muted">Prix saisi à la main</p>}
-                    {r.note && <p className={`mt-0.5 line-clamp-2 text-xs ${unpriced ? "text-warning" : "text-muted"}`}>{r.note}</p>}
+                    {!r.itemLabel && r.edited && r.unitPrice !== null && <p className="mt-0.5 text-micro text-muted">Prix saisi à la main</p>}
+                    {r.note && <p className={cn("mt-0.5 line-clamp-2 text-micro", unpriced ? "text-warning" : "text-muted")}>{r.note}</p>}
                   </td>
-                  <td className="px-2 py-2 text-right whitespace-nowrap">{formatQuantity(r.quantity)}</td>
-                  <td className="px-2 py-2 whitespace-nowrap text-fg-2">{r.unit ?? "—"}</td>
+                  <td className="px-2 py-2.5 text-right whitespace-nowrap text-fg">{formatQuantity(r.quantity)}</td>
+                  <td className="px-2 py-2.5 whitespace-nowrap text-fg-2">{r.unit ?? "—"}</td>
                   <td className="px-2 py-1.5 text-right">
                     <input
                       name={`price_${i}`}
@@ -129,18 +149,14 @@ export function EstimateTable({
                       aria-label={`Prix unitaire, position ${r.position ?? `ligne ${r.row}`}`}
                       defaultValue={r.unitPrice ?? ""}
                       placeholder="à chiffrer"
-                      className={`${inputClass} ml-auto`}
+                      className={priceInputClass}
                     />
                   </td>
-                  <td className="px-2 py-2 text-right whitespace-nowrap">{r.total === null ? <span className="text-faint">—</span> : formatAmount(r.total)}</td>
-                  <td className="py-2 pr-3 pl-2 whitespace-nowrap">
-                    {r.confidence ? (
-                      <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${CONFIDENCE[r.confidence].className}`}>
-                        {CONFIDENCE[r.confidence].label}
-                      </span>
-                    ) : (
-                      <span className="text-faint">—</span>
-                    )}
+                  <td className="px-2 py-2.5 text-right whitespace-nowrap text-fg">
+                    {r.total === null ? <span className="text-faint">—</span> : formatAmount(r.total)}
+                  </td>
+                  <td className="py-2 pr-4 pl-2 whitespace-nowrap">
+                    {r.confidence ? <Badge tone={CONFIDENCE[r.confidence].tone}>{CONFIDENCE[r.confidence].label}</Badge> : <span className="text-faint">—</span>}
                   </td>
                 </tr>
               );
@@ -149,25 +165,17 @@ export function EstimateTable({
         </table>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="submit"
-          disabled={pending}
-          className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-60"
-        >
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+        <Button type="submit" variant="primary" loading={pending}>
           {pending ? "Enregistrement…" : "Enregistrer les prix"}
-        </button>
+        </Button>
         {state?.message && !pending && (
-          <span role="status" className="text-sm text-success">
+          <span role="status" className="text-small text-success">
             {state.message}
           </span>
         )}
-        {state?.error && !pending && (
-          <span role="alert" className="text-sm text-danger">
-            {state.error}
-          </span>
-        )}
       </div>
+      {state?.error && !pending && <FormMessage>{state.error}</FormMessage>}
     </form>
   );
 }

@@ -4,7 +4,7 @@
  */
 .project-map.leaflet-container {
   font: inherit;
-  font-size: 0.875rem;
+  font-size: 13px;
   background: var(--surface-2);
 }
 
@@ -13,47 +13,201 @@
   outline-offset: 2px;
 }
 
-.project-map .leaflet-popup-content-wrapper,
-.project-map .leaflet-popup-tip,
-.project-map .leaflet-tooltip {
+/* Zoom : boutons de 40 px au doigt, filet fin, rayon des contrôles. */
+.project-map .leaflet-bar,
+.project-map.leaflet-touch .leaflet-bar {
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background-clip: border-box;
+  box-shadow: none;
+}
+
+.project-map .leaflet-bar a,
+.project-map.leaflet-touch .leaflet-bar a {
+  width: 40px;
+  height: 40px;
+  border-radius: 0;
+  border-bottom-color: var(--line);
+  background-color: var(--surface);
+  color: var(--fg);
+  font-family: inherit;
+  font-size: 20px;
+  font-weight: 400;
+  line-height: 40px;
+}
+
+.project-map .leaflet-bar a:last-child {
+  border-bottom: none;
+}
+
+.project-map .leaflet-bar a:hover,
+.project-map .leaflet-bar a:focus {
+  background-color: var(--surface-2);
+}
+
+/* Le cadre coupe ce qui dépasse : anneau de focus dessiné à l'intérieur du bouton. */
+.project-map .leaflet-bar a:focus-visible {
+  outline-offset: -3px;
+}
+
+.project-map .leaflet-bar a.leaflet-disabled {
+  background-color: var(--surface-2);
+  color: var(--faint);
+}
+
+/* Bulle d'un projet : fenêtre flottante (rayon 16, ombre des éléments qui flottent). */
+.project-map .leaflet-popup-content-wrapper {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 0;
   background: var(--surface);
   color: var(--fg);
-  border-color: var(--line);
+  box-shadow: var(--overlay-shadow);
+}
+
+.project-map .leaflet-popup-tip {
+  background: var(--surface);
+  box-shadow: none;
 }
 
 .project-map .leaflet-popup-content {
-  margin: 12px 28px 12px 14px;
-  font-size: 0.875rem;
-  line-height: 1.4;
+  margin: 14px 16px 16px;
+  font-size: 13px;
+  line-height: 18px;
 }
 
 .project-map .leaflet-popup-content p {
-  margin: 0 0 0.25rem;
+  margin: 0;
 }
 
-.project-map .map-popup-title {
+/* Place pour la croix de fermeture à droite de la première ligne. */
+.project-map .map-popup > :first-child {
+  padding-right: 24px;
+}
+
+/* Sélecteur plus précis que « .leaflet-popup-content p » (marges remises à zéro). */
+.project-map .leaflet-popup-content .map-popup-score {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  color: var(--muted);
   font-weight: 500;
 }
 
-.project-map .map-popup-meta {
-  color: var(--muted);
+.project-map .map-popup-score[data-score="3"] {
+  color: var(--fg);
+  font-weight: 600;
 }
 
-.project-map .map-popup-score {
+.project-map .map-popup-score[data-score="2"] {
   color: var(--fg-2);
 }
 
-.project-map .leaflet-popup-content a,
-.project-map .leaflet-control-attribution a {
-  color: var(--accent);
+.project-map .map-popup-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 14px;
 }
 
-.project-map .map-popup-link {
+.project-map .map-popup-bars > span {
+  width: 4px;
+  border-radius: 1.5px;
+  background: var(--line-strong);
+}
+
+.project-map .map-popup-bars > span:nth-child(1) {
+  height: 6px;
+}
+.project-map .map-popup-bars > span:nth-child(2) {
+  height: 10px;
+}
+.project-map .map-popup-bars > span:nth-child(3) {
+  height: 14px;
+}
+
+.project-map .map-popup-bars > span.is-on {
+  background: var(--accent);
+}
+
+.project-map .map-popup-title {
+  color: var(--fg);
+  font-size: 15px;
   font-weight: 500;
+  line-height: 21px;
 }
 
-.project-map a.leaflet-popup-close-button {
+.project-map .map-popup-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 6px;
   color: var(--muted);
+}
+
+/* Étiquette de type, comme le composant Tag. */
+.project-map .map-popup-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  color: var(--fg-2);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* Bouton d'action principal de la bulle. */
+.project-map .leaflet-popup-content a.map-popup-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  margin-top: 12px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--on-solid);
+  font-size: 15px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.project-map .leaflet-popup-content a.map-popup-link:hover {
+  background: var(--accent-hover);
+}
+
+.project-map.leaflet-container a.leaflet-popup-close-button {
+  top: 8px;
+  right: 8px;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 32px;
+}
+
+.project-map.leaflet-container a.leaflet-popup-close-button:hover {
+  background: var(--surface-2);
+  color: var(--fg);
+}
+
+/* Infobulle de la localité de base. */
+.project-map .leaflet-tooltip {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 6px 10px;
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 13px;
+  box-shadow: var(--overlay-shadow);
 }
 
 .project-map .leaflet-tooltip-top::before {
@@ -69,30 +223,15 @@
   border-right-color: var(--surface);
 }
 
-.project-map .leaflet-bar,
-.project-map.leaflet-touch .leaflet-bar {
-  border-color: var(--line-strong);
-}
-
-.project-map .leaflet-bar a {
-  background-color: var(--surface);
-  border-bottom-color: var(--line);
-  color: var(--fg);
-}
-
-.project-map .leaflet-bar a:hover,
-.project-map .leaflet-bar a:focus {
-  background-color: var(--surface-2);
-}
-
-.project-map .leaflet-bar a.leaflet-disabled {
-  background-color: var(--surface-2);
-  color: var(--faint);
-}
-
 .project-map.leaflet-container .leaflet-control-attribution {
+  border-top-left-radius: 8px;
   background: color-mix(in srgb, var(--surface) 85%, transparent);
   color: var(--muted);
+  font-size: 12px;
+}
+
+.project-map .leaflet-control-attribution a {
+  color: var(--accent);
 }
 
 @media (prefers-color-scheme: dark) {

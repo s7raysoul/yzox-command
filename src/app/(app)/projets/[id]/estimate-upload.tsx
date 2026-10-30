@@ -1,8 +1,11 @@
 "use client";
 
+import { Calculator, Library } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Field, FormMessage, fileClass, selectClass } from "@/components/ui/field";
 import { storageName } from "@/lib/storage-name";
 import { createClient } from "@/lib/supabase/client";
 import { startEstimate } from "../../jobs-actions";
@@ -65,18 +68,17 @@ export function EstimateUpload({ projectId, companies, selectedId }: { projectId
     run(() => startEstimate(projectId, company.id, path));
   }
 
-  if (!company) return <p className="text-sm text-muted">Aucune entreprise active.</p>;
+  if (!company) return <p className="text-muted">Aucune entreprise active.</p>;
 
   return (
-    <div className="space-y-3">
-      <div className="grid gap-3 sm:grid-cols-[minmax(0,16rem)_minmax(0,1fr)] sm:items-end">
-        <label className="block min-w-0">
-          <span className="text-sm font-medium text-fg-2">Entreprise</span>
+    <div className="space-y-4">
+      <div className="grid gap-4 sm:grid-cols-[minmax(0,16rem)_minmax(0,1fr)] sm:items-end">
+        <Field label="Entreprise">
           <select
             value={company.id}
             disabled={busy}
             onChange={(e) => router.replace(`${pathname}?chiffrage=${e.target.value}`, { scroll: false })}
-            className="mt-1 block w-full min-w-0 rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-fg focus:border-accent focus:ring-2 focus:ring-accent/30 focus:outline-none"
+            className={selectClass}
           >
             {companies.map((c) => (
               <option key={c.id} value={c.id}>
@@ -85,47 +87,47 @@ export function EstimateUpload({ projectId, companies, selectedId }: { projectId
               </option>
             ))}
           </select>
-        </label>
+        </Field>
         {company.priceCount > 0 && (
-          <label className="block min-w-0">
-            <span className="text-sm font-medium text-fg-2">Série de prix de l&apos;appel d&apos;offres</span>
+          <Field label="Série de prix de l'appel d'offres">
             <input
               ref={input}
               type="file"
               accept=".xlsx,.csv"
               disabled={busy}
               onChange={(e) => choose(e.target.files?.[0] ?? null)}
-              className="mt-1 block w-full min-w-0 text-sm text-fg-2 file:mr-3 file:rounded-lg file:border-0 file:bg-surface-2 file:px-3 file:py-2 file:text-sm file:font-medium file:text-fg hover:file:bg-bg"
+              className={fileClass}
             />
-          </label>
+          </Field>
         )}
       </div>
 
       {company.priceCount === 0 ? (
-        <p className="rounded-lg bg-surface-2 px-3 py-2 text-sm text-muted">
-          Bibliothèque de prix vide pour {company.name}.{" "}
-          <Link href={`/entreprises/${company.id}/prix`} className="font-medium text-accent hover:underline">
-            Ajouter les prix de l&apos;entreprise →
+        <div className="flex flex-col gap-3 rounded-row bg-surface-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="flex items-start gap-2.5 text-fg-2">
+            <Library className="mt-0.5 text-muted" aria-hidden />
+            <span>Bibliothèque de prix vide pour {company.name}.</span>
+          </p>
+          <Link
+            href={`/entreprises/${company.id}/prix`}
+            className="inline-flex h-10 shrink-0 items-center text-small font-medium text-accent hover:underline lg:h-8"
+          >
+            Ajouter les prix de l&apos;entreprise
           </Link>
-        </p>
+        </div>
       ) : (
         <>
-          <p className="text-xs text-muted">
+          <p className="text-small text-muted">
             Excel (.xlsx) ou CSV, 20 Mo au maximum, avec les colonnes « Désignation » et « Quantité » (et si possible « Position » et « Unité »).
             Fichiers CAN/SIA 451 (.01S…) non pris en charge : exportez en Excel. Le fichier est supprimé dès qu&apos;il a été lu.
           </p>
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={submit}
-              disabled={!file || busy}
-              className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-60"
-            >
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+            <Button variant="primary" icon={<Calculator aria-hidden />} loading={busy} disabled={!file} onClick={submit}>
               {uploading ? "Envoi du fichier…" : running ? "Rapprochement par l'IA…" : "Chiffrer avec la bibliothèque"}
-            </button>
-            {running && <span className="text-sm text-muted">En arrière-plan : de quelques secondes à quelques minutes.</span>}
+            </Button>
+            {running && <span className="text-small text-muted">En arrière-plan : de quelques secondes à quelques minutes.</span>}
             {message && !running && (
-              <span role="status" className="text-sm text-success">
+              <span role="status" className="text-small text-success">
                 {message}
               </span>
             )}
@@ -133,11 +135,7 @@ export function EstimateUpload({ projectId, companies, selectedId }: { projectId
         </>
       )}
 
-      {(uploadError || error) && (
-        <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger">
-          {uploadError ?? error}
-        </p>
-      )}
+      {(uploadError || error) && <FormMessage>{uploadError ?? error}</FormMessage>}
     </div>
   );
 }

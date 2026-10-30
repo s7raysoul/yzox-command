@@ -1,7 +1,21 @@
+import { Building2, ChevronRight, Plus } from "lucide-react";
 import Link from "next/link";
+import { Avatar } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
+import { ButtonLink } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Meta, MetaItem } from "@/components/ui/meta";
+import { Panel, listClass } from "@/components/ui/panel";
+import { Tag } from "@/components/ui/tag";
 import { requireUser } from "@/lib/auth";
 import { CFC_LABELS } from "@/lib/referentiels";
 import { PageHeader } from "../page-header";
+
+// Métiers affichés par ligne ; le reste est résumé (« +3 »).
+const TRADES_SHOWN = 4;
+
+// Ligne cliquable alignée en haut (contenu sur plusieurs lignes).
+const companyRowClass = "flex min-w-0 items-start gap-4 px-5 py-4 transition-colors hover:bg-surface-2 lg:px-6";
 
 export default async function CompaniesPage() {
   const { supabase } = await requireUser();
@@ -11,50 +25,76 @@ export default async function CompaniesPage() {
     .order("name");
 
   return (
-    <div className="space-y-6">
-      <PageHeader eyebrow="Votre groupe" title="Entreprises" description="Métiers, zones et coordonnées utilisés pour trier les projets et rédiger les offres.">
-        <Link
-          href="/entreprises/nouvelle"
-          className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
-        >
-          Ajouter une entreprise
-        </Link>
-      </PageHeader>
+    <div className="space-y-8 lg:space-y-10">
+      <PageHeader
+        title="Entreprises"
+        description="Métiers, zones et coordonnées utilisés pour trier les projets et rédiger les offres."
+        actions={
+          <ButtonLink href="/entreprises/nouvelle" variant="primary" icon={<Plus aria-hidden />}>
+            Ajouter une entreprise
+          </ButtonLink>
+        }
+      />
 
-      {companies && companies.length > 0 ? (
-        <ul className="grid gap-4 md:grid-cols-2">
-          {companies.map((c) => (
-            <li key={c.id}>
-              <Link
-                href={`/entreprises/${c.id}`}
-                className="block h-full rounded-2xl border border-line bg-surface p-5 hover:border-accent"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <h2 className="font-semibold">{c.name}</h2>
-                  {!c.is_active && (
-                    <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs text-muted">Inactive</span>
-                  )}
-                </div>
-                {c.activity_description && (
-                  <p className="mt-1 line-clamp-2 text-sm text-muted">{c.activity_description}</p>
-                )}
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  {c.cfc_codes.map((code) => (
-                    <span key={code} className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent">
-                      {CFC_LABELS[code] ?? `CFC ${code}`}
-                    </span>
-                  ))}
-                </div>
-                <p className="mt-3 text-xs text-muted">{c.cantons.join(" · ")}</p>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="rounded-2xl border border-dashed border-line-strong bg-surface p-8 text-center text-muted">
-          Aucune entreprise pour l&apos;instant.
-        </p>
-      )}
+      <Panel flush className="pt-2">
+        {companies && companies.length > 0 ? (
+          <ul className={listClass}>
+            {companies.map((c) => {
+              const trades = c.cfc_codes.map((code) => CFC_LABELS[code] ?? `CFC ${code}`);
+              const more = trades.length - TRADES_SHOWN;
+              return (
+                <li key={c.id}>
+                  <Link href={`/entreprises/${c.id}`} className={companyRowClass}>
+                    <Avatar name={c.name} className="mt-0.5" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+                        <h2 className="min-w-0 truncate font-sans text-body font-medium text-fg">{c.name}</h2>
+                        {!c.is_active && <Badge>Inactive</Badge>}
+                      </div>
+                      {c.activity_description && <p className="mt-0.5 line-clamp-2 text-small text-muted">{c.activity_description}</p>}
+                      {trades.length > 0 && (
+                        <div className="mt-2.5 flex flex-wrap gap-1.5">
+                          {trades.slice(0, TRADES_SHOWN).map((trade) => (
+                            <Tag key={trade} className="max-w-full">
+                              <span className="truncate">{trade}</span>
+                            </Tag>
+                          ))}
+                          {more > 0 && (
+                            <span title={trades.slice(TRADES_SHOWN).join(", ")}>
+                              <Tag>
+                                +{more}
+                                <span className="sr-only"> autres métiers</span>
+                              </Tag>
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      <Meta className="mt-2.5">
+                        <MetaItem kind="place" title="Cantons">
+                          {c.cantons.join(", ")}
+                        </MetaItem>
+                      </Meta>
+                    </div>
+                    <ChevronRight className="mt-2.5 shrink-0 text-faint" aria-hidden />
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <EmptyState
+            icon={<Building2 aria-hidden />}
+            title="Aucune entreprise pour l'instant"
+            action={
+              <ButtonLink href="/entreprises/nouvelle" icon={<Plus aria-hidden />}>
+                Ajouter une entreprise
+              </ButtonLink>
+            }
+          >
+            Ajoutez les entreprises du groupe : leurs métiers et leurs cantons servent à trier les projets.
+          </EmptyState>
+        )}
+      </Panel>
     </div>
   );
 }

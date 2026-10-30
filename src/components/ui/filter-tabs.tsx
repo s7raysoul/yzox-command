@@ -1,16 +1,18 @@
 import Link from "next/link";
 import { cn } from "./cn";
+import { TabsScroller } from "./tabs-scroller";
 
 export type FilterTab = { href: string; label: React.ReactNode; count?: number | null; active: boolean };
 
 /**
  * Filtres en liens (onglets soulignés) : chaque onglet change un paramètre de l'adresse.
- * Toujours sur une ligne : défilement horizontal, avec un fondu sur le bord qui cache des onglets.
+ * Toujours sur une ligne : défilement horizontal, avec un fondu sur le bord qui cache des onglets ;
+ * l'onglet actif est ramené dans la vue à l'affichage.
  */
 export function FilterTabs({ tabs, label, className }: { tabs: FilterTab[]; label: string; className?: string }) {
   return (
     <nav aria-label={label} className={cn("min-w-0 border-b border-line", className)}>
-      <div className="scroll-fade-x -mb-px flex gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <TabsScroller className="scroll-fade-x -mb-px flex gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {tabs.map((tab, index) => (
           <Link
             key={index}
@@ -35,7 +37,7 @@ export function FilterTabs({ tabs, label, className }: { tabs: FilterTab[]; labe
             )}
           </Link>
         ))}
-      </div>
+      </TabsScroller>
     </nav>
   );
 }
