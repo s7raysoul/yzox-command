@@ -51,7 +51,7 @@ export function AccountMenu({ name, email, variant }: { name: string; email: str
   return (
     <Menu
       label="Mon compte"
-      placement="top-start"
+      placement="top-stretch"
       className="w-full"
       triggerClassName="flex h-12 w-full items-center gap-3 rounded-row px-2 text-left hover:bg-surface-2 aria-expanded:bg-surface-2"
       trigger={

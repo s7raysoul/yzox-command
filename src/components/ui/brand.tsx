@@ -1,12 +1,16 @@
 import Link from "next/link";
 import { cn } from "./cn";
 
-/** Marque « gabarit » : deux perches et la ligne du toit, comme les gabarits posés sur une parcelle mise à l'enquête. */
+/**
+ * Marque « gabarit » : les profils posés sur une parcelle mise à l'enquête. Deux perches de hauteurs différentes,
+ * chacune avec son bras incliné en tête, reliés par la ligne fine du toit (pas de débord).
+ */
 export function BrandMark({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" aria-hidden className={cn("size-6 shrink-0 text-accent", className)}>
-      <path d="M3 12.4 12 5l9 4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M6.5 10.2V21M17.5 7.9V21" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      <path d="M5 21V11.5M19 21V5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+      <path d="M5 11.5 9 9.64M19 5l-4 1.86" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+      <path d="M9 9.64 15 6.86" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
     </svg>
   );
 }

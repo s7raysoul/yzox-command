@@ -1,10 +1,10 @@
 import {
   BellRing,
   CalendarClock,
+  ChevronRight,
   CircleCheck,
-  FileText,
+  FileClock,
   FileWarning,
-  Gavel,
   Inbox,
   type LucideIcon,
   MessageSquareText,
@@ -12,11 +12,13 @@ import {
   SearchX,
   Signpost,
   SquareKanban,
+  Star,
 } from "lucide-react";
 import Link from "next/link";
+import { Fragment } from "react";
 import { buildAgendaEvents, EVENT_TYPES, type AgendaEvent, type AgendaEventType } from "@/agenda/events";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
-import { ButtonLink } from "@/components/ui/button";
+import { ButtonLink, buttonClass } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Deadline } from "@/components/ui/deadline";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -29,7 +31,7 @@ import { expiringDocuments } from "@/documents/expiring";
 import { addDays, statusLabel, type DocumentStatusKind } from "@/documents/status";
 import { docTypeShort } from "@/documents/types";
 import { getProfile, requireUser } from "@/lib/auth";
-import { formatDate, formatDateTime, todayZurich } from "@/lib/format";
+import { formatDate, relativeDateTime, relativeDay, todayZurich, zurichNowTime } from "@/lib/format";
 import { SOURCES } from "@/lib/referentiels";
 import { formatChf } from "@/offers/outcomes";
 import { displayName } from "@/team/rules";
@@ -43,6 +45,8 @@ const EVENTS_SHOWN = 5;
 const AGENDA_DAYS = 60;
 // Au-delà de 2 jours sans collecte réussie, la source est signalée comme ancienne.
 const STALE_MS = 48 * 3600 * 1000;
+// Heure suisse après laquelle la collecte du matin (5 h UTC) devrait être faite.
+const MORNING_DEADLINE = "08:00";
 // Lignes de correspondances lues pour la semaine (tri et dédoublonnage en mémoire).
 const MATCH_ROWS = 1000;
 
@@ -51,7 +55,7 @@ const longDay = new Intl.DateTimeFormat("fr-CH", { weekday: "long", day: "numeri
 const DOC_TONES: Record<DocumentStatusKind, BadgeTone> = { valide: "success", bientot: "warning", expire: "danger", sans_date: "neutral" };
 
 const EVENT_ICONS: Record<AgendaEventType, LucideIcon> = {
-  delai_offre: Gavel,
+  delai_offre: FileClock,
   date_cle: CalendarClock,
   fin_enquete: Signpost,
   action: MessageSquareText,
@@ -162,20 +166,26 @@ async function loadFollowUp(supabase: Supabase, today: string) {
   };
 }
 
-type MatchRow = { project_id: string; company_id: string; score: number | null; priority: boolean | null };
+type MatchRow = { project_id: string; company_id: string; score: number | null; priority: boolean | null; published_on: string | null };
 
-/** Projets distincts dans l'ordre des correspondances, avec le meilleur score et les entreprises concernées. */
+type Relevant = { score: number; priority: boolean; companyIds: string[]; publishedOn: string };
+
+/** Projets distincts avec le meilleur score et les entreprises concernées, du jour le plus récent au plus ancien puis du meilleur score au moins bon. */
 function groupMatches(rows: MatchRow[], companyId: string | null) {
-  const byProject = new Map<string, { score: number; priority: boolean; companyIds: string[] }>();
+  const byProject = new Map<string, Relevant>();
   for (const row of rows) {
     if (companyId && row.company_id !== companyId) continue;
-    const entry = byProject.get(row.project_id) ?? { score: 0, priority: false, companyIds: [] };
+    const entry = byProject.get(row.project_id) ?? { score: 0, priority: false, companyIds: [], publishedOn: row.published_on ?? "" };
     entry.score = Math.max(entry.score, row.score ?? 0);
     entry.priority ||= row.priority === true;
     entry.companyIds.push(row.company_id);
     byProject.set(row.project_id, entry);
   }
-  return byProject;
+  // Tri d'affichage seulement : les lignes chargées ne changent pas.
+  const sorted = [...byProject].sort(
+    ([, a], [, b]) => (a.publishedOn < b.publishedOn ? 1 : a.publishedOn > b.publishedOn ? -1 : 0) || b.score - a.score || Number(b.priority) - Number(a.priority),
+  );
+  return new Map(sorted);
 }
 
 async function loadOpportunities(supabase: Supabase, ids: string[]) {
@@ -204,129 +214,110 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const firstName = capitalize(displayName(profile?.full_name, user.email).split(" ")[0]);
   const truncated = data.matchRows.length >= MATCH_ROWS;
   const relevantCount = allRelevant.size;
-  const summary =
-    relevantCount === 0
-      ? `Aucun nouveau projet pertinent cette semaine, sur ${data.projectsWeek.toLocaleString("fr-CH")} publiés.`
-      : `${truncated ? "Plus de " : ""}${relevantCount.toLocaleString("fr-CH")} ${plural(relevantCount, "nouveau projet pertinent", "nouveaux projets pertinents")} cette semaine, sur ${data.projectsWeek.toLocaleString("fr-CH")} publiés.`;
+  const companyCount = company ? (data.matchCounts.get(company.id) ?? 0) : 0;
+  const opportunitiesSummary = company
+    ? `${companyCount.toLocaleString("fr-CH")} ${plural(companyCount, "projet pertinent", "projets pertinents")} pour ${company.name} ces 7 derniers jours.`
+    : `${truncated ? "Plus de " : ""}${relevantCount.toLocaleString("fr-CH")} ${plural(relevantCount, "projet pertinent", "projets pertinents")} sur ${data.projectsWeek.toLocaleString("fr-CH")} publiés ces 7 derniers jours.`;
 
-  const hasTasks = data.drafts > 0 || data.followUps > 0 || followUp.dueCount > 0 || followUp.quoteCount > 0 || documents.length > 0;
   const moreDue = followUp.dueCount - followUp.due.length;
   const shownDocuments = documents.slice(0, DOCUMENTS_SHOWN);
   const nextEvents = events?.slice(0, EVENTS_SHOWN) ?? [];
+  const tasks = buildTasks(data);
+
+  // Opportunités regroupées par jour de publication (déjà triées : jour, puis score).
+  const days: { day: string; items: typeof opportunities }[] = [];
+  for (const p of opportunities) {
+    const day = relevant.get(p.id)?.publishedOn || p.published_on || "";
+    const last = days[days.length - 1];
+    if (last && last.day === day) last.items.push(p);
+    else days.push({ day, items: [p] });
+  }
   const yesterday = addDays(today, -1);
 
   return (
     <div className="space-y-8 lg:space-y-10">
-      <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between lg:gap-8">
+      <header className="min-w-0">
         <div className="min-w-0">
           <h1 className="font-display text-page-sm text-fg lg:text-page">Bonjour {firstName}</h1>
           <p className="mt-1.5 text-body text-muted">
-            <span className="text-fg-2">{capitalize(longDay.format(new Date()))}.</span> {summary}
+            <span className="text-fg-2">{capitalize(longDay.format(new Date()))}.</span> {headline(data)}
           </p>
         </div>
-        <CollectButton />
       </header>
 
-      {/* Ordinateur : à gauche les tâches puis les opportunités, à droite les échéances ; téléphone : dans l'ordre du code. */}
-      <div className="grid items-start gap-6 lg:grid-cols-12 lg:grid-rows-[auto_1fr] lg:gap-8">
-        <Panel title="À faire" flush className="lg:col-span-7">
-          {hasTasks ? (
+      {/* Ordinateur : à gauche les tâches puis les sources, à droite les échéances, puis les opportunités en pleine largeur.
+          Téléphone : dans l'ordre du code (sources en dernier). */}
+      <div className="grid items-start gap-6 lg:grid-cols-12 lg:grid-rows-[auto_auto_auto] lg:gap-8">
+        <Panel title="À faire" flush className="lg:col-span-7 lg:row-start-1">
+          {tasks.length > 0 ? (
             <ul className={listClass}>
-              {data.drafts > 0 && (
-                <TaskRow
-                  icon={Inbox}
-                  title={`${data.drafts} ${plural(data.drafts, "brouillon à relire et envoyer", "brouillons à relire et envoyer")}`}
-                  detail="Rien ne part sans votre validation."
-                  action={{ href: "/a-valider", label: "Relire" }}
-                />
-              )}
-              {data.followUps > 0 && (
-                <TaskRow
-                  icon={BellRing}
-                  title={`${data.followUps} ${plural(data.followUps, "relance prête à envoyer", "relances prêtes à envoyer")}`}
-                  detail="Envois restés sans réponse et permis délivrés."
-                  action={{ href: "/a-valider#relances", label: "Voir les relances" }}
-                />
-              )}
-              {followUp.dueCount > 0 && (
-                <TaskRow
-                  icon={SquareKanban}
-                  title={`${followUp.dueCount} ${plural(followUp.dueCount, "action de suivi", "actions de suivi")} pour aujourd'hui ou en retard`}
-                  action={{ href: "/suivi", label: "Ouvrir le suivi" }}
-                >
-                  <ul className="space-y-1">
-                    {followUp.due.map((d) => {
-                      const late = d.next_action_on != null && d.next_action_on < today;
-                      return (
-                        <li key={d.id}>
-                          <SubRow href={`/projets/${d.project_id}/offre/${d.company_id}`}>
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate font-medium text-fg">{d.projects?.title ?? d.projects?.description ?? "Projet"}</span>
-                              <Meta className="mt-0.5">
-                                <MetaItem kind="company">{d.companies?.name}</MetaItem>
-                              </Meta>
-                            </span>
-                            {late ? (
-                              <Badge tone="danger" title={`Prévue le ${formatDate(d.next_action_on)}`}>
-                                En retard
-                              </Badge>
-                            ) : (
-                              <Badge tone="signal">Aujourd&apos;hui</Badge>
-                            )}
-                          </SubRow>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                  {moreDue > 0 && (
-                    <p className="mt-1 px-3 text-small text-muted">
-                      Et {moreDue} {plural(moreDue, "autre", "autres")} dans le suivi.
-                    </p>
+              {tasks.map((task, index) => (
+                <TaskRow key={task.key} task={task} primary={index === 0}>
+                  {task.key === "suivi" && (
+                    <>
+                      <ul className="space-y-0.5">
+                        {followUp.due.map((d) => {
+                          const late = d.next_action_on != null && d.next_action_on < today;
+                          return (
+                            <li key={d.id}>
+                              <SubRow href={`/projets/${d.project_id}/offre/${d.company_id}`}>
+                                <span className="min-w-0 flex-1">
+                                  <span className="block truncate font-medium text-fg">{d.projects?.title ?? d.projects?.description ?? "Projet"}</span>
+                                  <Meta className="mt-0.5">
+                                    <MetaItem kind="company">{d.companies?.name}</MetaItem>
+                                  </Meta>
+                                </span>
+                                {late ? (
+                                  <Badge tone="danger" title={`Prévue le ${formatDate(d.next_action_on)}`}>
+                                    En retard
+                                  </Badge>
+                                ) : (
+                                  <Badge tone="signal">Aujourd&apos;hui</Badge>
+                                )}
+                              </SubRow>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                      {moreDue > 0 && (
+                        <p className="mt-1 text-small text-muted">
+                          Et {moreDue} {plural(moreDue, "autre", "autres")} dans le suivi.
+                        </p>
+                      )}
+                    </>
+                  )}
+                  {task.key === "documents" && (
+                    <>
+                      <ul className="space-y-0.5">
+                        {shownDocuments.map((d) => (
+                          <li key={d.id}>
+                            <SubRow href={`/entreprises/${d.company_id}#documents`}>
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate font-medium text-fg">{d.label ?? docTypeShort(d.doc_type)}</span>
+                                <Meta className="mt-0.5">
+                                  <MetaItem kind="company">{d.company_name}</MetaItem>
+                                  <MetaItem kind="date">{formatDate(d.expires_on)}</MetaItem>
+                                </Meta>
+                              </span>
+                              <Badge tone={DOC_TONES[d.status.kind]}>{statusLabel(d.status)}</Badge>
+                            </SubRow>
+                          </li>
+                        ))}
+                      </ul>
+                      {documents.length > shownDocuments.length && (
+                        <p className="mt-1 text-small text-muted">
+                          Et {documents.length - shownDocuments.length} {plural(documents.length - shownDocuments.length, "autre", "autres")} dans les
+                          fiches des entreprises.
+                        </p>
+                      )}
+                    </>
                   )}
                 </TaskRow>
-              )}
-              {followUp.quoteCount > 0 && (
-                <TaskRow
-                  icon={Receipt}
-                  title={`${followUp.quoteCount} ${plural(followUp.quoteCount, "devis en attente de réponse", "devis en attente de réponse")}`}
-                  detail={followUp.quoteAmount > 0 ? `${formatChf(followUp.quoteAmount)} au total.` : "Montants non renseignés."}
-                  action={{ href: "/suivi#devis", label: "Voir les devis" }}
-                />
-              )}
-              {documents.length > 0 && (
-                <TaskRow
-                  icon={FileWarning}
-                  title={`${documents.length} ${plural(documents.length, "document à renouveler", "documents à renouveler")}`}
-                  detail="Attestations expirées ou qui expirent dans les 30 jours."
-                >
-                  <ul className="space-y-1">
-                    {shownDocuments.map((d) => (
-                      <li key={d.id}>
-                        <SubRow href={`/entreprises/${d.company_id}#documents`}>
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate font-medium text-fg">{d.label ?? docTypeShort(d.doc_type)}</span>
-                            <Meta className="mt-0.5">
-                              <MetaItem kind="company">{d.company_name}</MetaItem>
-                              <MetaItem kind="date">{formatDate(d.expires_on)}</MetaItem>
-                            </Meta>
-                          </span>
-                          <Badge tone={DOC_TONES[d.status.kind]}>{statusLabel(d.status)}</Badge>
-                        </SubRow>
-                      </li>
-                    ))}
-                  </ul>
-                  {documents.length > shownDocuments.length && (
-                    <p className="mt-1 px-3 text-small text-muted">
-                      Et {documents.length - shownDocuments.length} {plural(documents.length - shownDocuments.length, "autre", "autres")} dans les fiches
-                      des entreprises.
-                    </p>
-                  )}
-                </TaskRow>
-              )}
+              ))}
             </ul>
           ) : (
             <EmptyState icon={<CircleCheck aria-hidden />} title="Tout est à jour">
-              Aucun brouillon, relance ni action en attente. Lancez la collecte pour chercher de nouveaux projets.
+              Aucun brouillon, relance ni action en attente. Les nouveaux projets arrivent chaque matin.
             </EmptyState>
           )}
         </Panel>
@@ -334,7 +325,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         <Panel
           title="Prochaines échéances"
           flush
-          className="lg:col-span-5 lg:row-span-2"
+          className="lg:col-span-5 lg:col-start-8 lg:row-span-2 lg:row-start-1"
           action={
             <Link href="/agenda" className={panelLinkClass}>
               Voir l&apos;agenda
@@ -359,19 +350,19 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         <Panel
           id="opportunites"
           title="Nouvelles opportunités"
-          description="Projets pertinents publiés ces 7 derniers jours."
+          description={opportunitiesSummary}
           flush
-          className="lg:col-span-7 lg:row-start-2"
+          className="lg:col-span-12 lg:row-start-3"
           action={
             <Link href={company ? `/projets?entreprise=${company.id}` : "/projets"} className={panelLinkClass}>
-              Voir tous les projets
+              {company ? `Voir tous les projets de ${company.name}` : "Voir tous les projets"}
             </Link>
           }
         >
           {activeCompanies.length > 0 && (
             <FilterTabs
               label="Filtrer par entreprise"
-              className="px-5 pb-3 lg:px-6"
+              className="px-2 lg:px-3"
               tabs={[
                 { href: "/", label: "Toutes", count: relevantCount, active: !company },
                 ...activeCompanies.map((c) => ({
@@ -384,35 +375,26 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
             />
           )}
           {opportunities.length > 0 ? (
-            <ul className={cn(listClass, "border-t border-line")}>
-              {opportunities.map((p) => {
-                const match = relevant.get(p.id)!;
-                const analysis = (Array.isArray(p.project_analyses) ? p.project_analyses[0] : p.project_analyses) ?? null;
-                const heading = p.title ?? analysis?.summary ?? p.description ?? p.nature ?? "Projet sans titre";
-                const names = match.companyIds.map((id) => companyNames.get(id)).filter(Boolean);
-                const isNew = p.published_on != null && p.published_on >= yesterday;
-                return (
-                  <li key={p.id}>
-                    <Link href={`/projets/${p.id}`} className="flex min-w-0 flex-col gap-2 px-5 py-4 transition-colors hover:bg-surface-2 sm:flex-row sm:items-center sm:gap-6 lg:px-6">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                          <ScoreBadge score={match.score} />
-                          <Tag kind={p.kind} />
-                          {match.priority && <Badge tone="accent">Commune prioritaire</Badge>}
-                          {isNew && <Badge tone="signal">Nouveau</Badge>}
-                        </div>
-                        <p className="mt-1.5 line-clamp-2 font-medium text-fg">{heading}</p>
-                        <Meta className="mt-1.5">
-                          <MetaItem kind="place">{[p.commune, p.canton].filter(Boolean).join(", ")}</MetaItem>
-                          {!company && names.length > 0 && <MetaItem kind="company">{names.join(", ")}</MetaItem>}
-                          <MetaItem kind="date">{p.published_on ? `Publié le ${formatDate(p.published_on)}` : null}</MetaItem>
-                        </Meta>
-                      </div>
-                      {p.kind === "appel_offres" && p.offer_deadline && <Deadline date={p.offer_deadline} label="Offres" today={today} />}
-                    </Link>
+            <ul className="sm:grid sm:grid-cols-[auto_minmax(0,1fr)_auto]">
+              {days.map(({ day, items }) => (
+                <Fragment key={day}>
+                  <li className="border-b border-line bg-surface-2 px-5 py-2 sm:col-span-3 lg:px-6">
+                    <h3 className="flex items-center gap-2 font-sans text-small font-medium text-fg-2">
+                      {day ? relativeDay(day, today) : "Date inconnue"}
+                      {day >= yesterday && <Badge tone="signal">Nouveau</Badge>}
+                    </h3>
                   </li>
-                );
-              })}
+                  {items.map((p) => (
+                    <OpportunityRow
+                      key={p.id}
+                      project={p}
+                      match={relevant.get(p.id)!}
+                      companyLabel={company ? null : companiesLabel(relevant.get(p.id)!.companyIds, companyNames)}
+                      today={today}
+                    />
+                  ))}
+                </Fragment>
+              ))}
             </ul>
           ) : (
             <EmptyState
@@ -428,103 +410,170 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
             </EmptyState>
           )}
         </Panel>
-      </div>
 
-      <Panel
-        title="Sources"
-        description={`${data.projectsTotal.toLocaleString("fr-CH")} projets en base, ${activeCompanies.length} ${plural(activeCompanies.length, "entreprise active", "entreprises actives")}.`}
-      >
-        <ul className="grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-5">
-          {SOURCES.map((s) => {
-            const run = data.lastRuns.get(s.code);
-            const health = sourceHealth(s, run);
-            return (
-              <li key={s.code} className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className={cn("size-2 shrink-0 rounded-full", HEALTH[health.state].dot)} aria-hidden />
-                  <p className="truncate font-medium text-fg">{s.label}</p>
-                </div>
-                <div className="mt-0.5 space-y-0.5 pl-4 text-small">
-                  {s.short !== s.label && <p className="truncate text-muted">{s.short}</p>}
-                  <p className={HEALTH[health.state].text}>{health.label}</p>
-                  {run && health.state !== "off" && health.state !== "running" && (
-                    <p className="text-muted tabular-nums">{formatDateTime(run.finished_at ?? run.started_at)}</p>
-                  )}
-                  <p className="text-muted tabular-nums">
-                    {run && health.state !== "off" ? `${run.new_count ?? 0} ${plural(run.new_count ?? 0, "nouveau", "nouveaux")}, ` : ""}
-                    {(data.totals.get(s.code) ?? 0).toLocaleString("fr-CH")} en base
+        <Panel
+          id="sources"
+          title="Sources"
+          description={`${data.projectsTotal.toLocaleString("fr-CH")} projets au total, collectés chaque matin.`}
+          flush
+          className="lg:col-span-7 lg:row-start-2"
+          action={<CollectButton size="sm" />}
+        >
+          <ul className={listClass}>
+            {SOURCES.map((s) => {
+              const run = data.lastRuns.get(s.code);
+              const health = sourceHealth(s, run, today);
+              const total = (data.totals.get(s.code) ?? 0).toLocaleString("fr-CH");
+              const fresh = run?.new_count ?? 0;
+              const counts =
+                run && health.state !== "off" && health.state !== "running"
+                  ? `${fresh > 0 ? `${fresh} ${plural(fresh, "nouveau", "nouveaux")}` : "Aucun nouveau"}, ${total} au total`
+                  : `${total} au total`;
+              return (
+                <li key={s.code} className="min-w-0 px-5 py-3 lg:px-6">
+                  {/* Téléphone : chiffres sur leur propre ligne, pour ne pas couper le nom de la source. */}
+                  <div className="flex min-w-0 items-baseline justify-between gap-3">
+                    <p className="flex min-w-0 items-center gap-2">
+                      <span className={cn("size-2 shrink-0 self-center rounded-full", HEALTH[health.state].dot)} aria-hidden />
+                      <span className="truncate font-medium text-fg">{s.label}</span>
+                      {s.short !== s.label && <span className="truncate text-small text-muted">{s.short}</span>}
+                    </p>
+                    <p className="shrink-0 text-small text-muted tabular-nums max-sm:hidden">{counts}</p>
+                  </div>
+                  <p className="pl-4 text-small text-muted">
+                    <span className={HEALTH[health.state].text}>{health.label}</span>
+                    {health.when && `, ${health.when}`}
                   </p>
+                  <p className="pl-4 text-small text-muted tabular-nums sm:hidden">{counts}</p>
                   {health.state === "error" && run?.error && (
-                    <p title={run.error} className="line-clamp-2 text-danger">
+                    <p title={run.error} className="line-clamp-2 pl-4 text-small text-danger">
                       {run.error}
                     </p>
                   )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      </Panel>
+                </li>
+              );
+            })}
+          </ul>
+        </Panel>
+      </div>
     </div>
   );
 }
 
-type HealthState = "ok" | "old" | "error" | "running" | "idle" | "off";
+type Dashboard = Awaited<ReturnType<typeof loadDashboard>>;
 
-const HEALTH: Record<HealthState, { dot: string; text: string }> = {
-  ok: { dot: "bg-success", text: "text-success" },
-  old: { dot: "bg-warning", text: "text-warning" },
-  error: { dot: "bg-danger", text: "text-danger" },
-  running: { dot: "bg-accent", text: "text-accent" },
-  idle: { dot: "bg-faint", text: "text-muted" },
-  off: { dot: "bg-faint", text: "text-muted" },
-};
-
-function sourceHealth(
-  source: (typeof SOURCES)[number],
-  run: { status: string; finished_at: string | null; started_at: string } | undefined,
-): { state: HealthState; label: string } {
-  if (!source.authorized || !source.ready) return { state: "off", label: "Source désactivée" };
-  if (!run) return { state: "idle", label: "Jamais collectée" };
-  if (run.status === "running" || run.status === "queued") return { state: "running", label: "Collecte en cours…" };
-  if (run.status === "error") return { state: "error", label: "Dernière collecte en échec" };
-  const age = Date.now() - Date.parse(run.finished_at ?? run.started_at);
-  return age > STALE_MS ? { state: "old", label: "Pas de collecte depuis 2 jours" } : { state: "ok", label: "À jour" };
+/** Phrase d'accueil : ce qui attend l'utilisateur, avant les chiffres. */
+function headline({ drafts, followUps, followUp }: Dashboard) {
+  const parts = [
+    drafts > 0 ? `${drafts} ${plural(drafts, "brouillon", "brouillons")}` : null,
+    followUps > 0 ? `${followUps} ${plural(followUps, "relance", "relances")}` : null,
+  ].filter(Boolean);
+  if (parts.length > 0) return `${parts.join(" et ")} ${drafts + followUps > 1 ? "vous attendent" : "vous attend"}.`;
+  if (followUp.dueCount > 0)
+    return `${followUp.dueCount} ${plural(followUp.dueCount, "action de suivi prévue", "actions de suivi prévues")} pour aujourd'hui.`;
+  return "Rien n'attend votre validation.";
 }
 
-/** Ligne de la liste « À faire » : icône, phrase, détail, bouton ; éléments détaillés dessous (children). */
-function TaskRow({
-  icon: Icon,
-  title,
-  detail,
-  action,
-  children,
-}: {
-  icon: LucideIcon;
-  title: string;
-  detail?: string;
-  action?: { href: string; label: string };
-  children?: React.ReactNode;
-}) {
+type TaskTone = "signal" | "danger" | "warning" | "neutral";
+
+type Task = { key: string; icon: LucideIcon; tone: TaskTone; title: string; detail?: string; href: string; action: string };
+
+/** Lignes « À faire », dans l'ordre d'importance ; la première porte le bouton principal de la page. */
+function buildTasks({ drafts, followUps, followUp, documents, today }: Dashboard): Task[] {
+  const tasks: Task[] = [];
+  if (drafts > 0)
+    tasks.push({
+      key: "brouillons",
+      icon: Inbox,
+      tone: "signal",
+      title: `${drafts} ${plural(drafts, "brouillon à relire et envoyer", "brouillons à relire et envoyer")}`,
+      detail: "Rien ne part sans votre validation.",
+      href: "/a-valider",
+      action: "Relire les brouillons",
+    });
+  if (followUps > 0)
+    tasks.push({
+      key: "relances",
+      icon: BellRing,
+      tone: "signal",
+      title: `${followUps} ${plural(followUps, "relance prête à envoyer", "relances prêtes à envoyer")}`,
+      detail: "Envois restés sans réponse et permis délivrés.",
+      href: "/a-valider#relances",
+      action: "Voir les relances",
+    });
+  if (followUp.dueCount > 0) {
+    // La liste est triée de la plus ancienne à la plus récente : la première dit s'il y a du retard.
+    const late = followUp.due.some((d) => d.next_action_on != null && d.next_action_on < today);
+    tasks.push({
+      key: "suivi",
+      icon: SquareKanban,
+      tone: late ? "danger" : "signal",
+      title: `${followUp.dueCount} ${plural(followUp.dueCount, "action de suivi", "actions de suivi")} pour aujourd'hui${late ? " ou en retard" : ""}`,
+      href: "/suivi",
+      action: "Ouvrir le suivi",
+    });
+  }
+  if (followUp.quoteCount > 0)
+    tasks.push({
+      key: "devis",
+      icon: Receipt,
+      tone: "neutral",
+      title: `${followUp.quoteCount} devis en attente de réponse`,
+      detail: followUp.quoteAmount > 0 ? `${formatChf(followUp.quoteAmount)} au total.` : "Montants non renseignés.",
+      href: "/suivi#devis",
+      action: "Voir les devis",
+    });
+  if (documents.length > 0) {
+    const companies = new Set(documents.map((d) => d.company_id));
+    tasks.push({
+      key: "documents",
+      icon: FileWarning,
+      tone: documents.some((d) => d.status.kind === "expire") ? "danger" : "warning",
+      title: `${documents.length} ${plural(documents.length, "document à renouveler", "documents à renouveler")}`,
+      detail: "Attestations expirées ou qui expirent dans les 30 jours.",
+      href: companies.size === 1 ? `/entreprises/${documents[0].company_id}#documents` : "/entreprises",
+      action: "Voir les documents",
+    });
+  }
+  return tasks;
+}
+
+const TASK_TONES: Record<TaskTone, string> = {
+  signal: "bg-signal-soft text-on-signal dark:text-signal",
+  danger: "bg-danger-soft text-danger",
+  warning: "bg-warning-soft text-warning",
+  neutral: "bg-surface-2 text-fg-2",
+};
+
+/**
+ * Ligne « À faire » : toute la ligne est un lien (icône, phrase, détail). Sur ordinateur, un bouton à droite dit l'action ;
+ * au téléphone, un chevron. Éléments détaillés dessous (children), hors du lien.
+ */
+function TaskRow({ task, primary, children }: { task: Task; primary: boolean; children?: React.ReactNode }) {
+  const Icon = task.icon;
   return (
-    <li className="px-5 py-4 lg:px-6">
-      <div className="flex items-start gap-4">
-        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-signal-soft text-on-signal dark:text-signal">
+    <li>
+      <Link href={task.href} className="group flex min-h-14 items-center gap-4 px-5 py-3.5 transition-colors hover:bg-surface-2 lg:px-6">
+        <span className={cn("grid size-9 shrink-0 place-items-center rounded-full", TASK_TONES[task.tone])}>
           <Icon aria-hidden />
         </span>
-        <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0 pt-1.5 sm:pt-0">
-            <p className="font-medium text-fg">{title}</p>
-            {detail && <p className="text-small text-muted">{detail}</p>}
-          </div>
-          {action && (
-            <ButtonLink href={action.href} size="sm" className="self-start sm:self-center">
-              {action.label}
-            </ButtonLink>
-          )}
-        </div>
-      </div>
-      {children && <div className="mt-3 -mr-2 ml-10 sm:ml-[52px]">{children}</div>}
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium text-fg">{task.title}</span>
+          {task.detail && <span className="block text-small text-muted">{task.detail}</span>}
+        </span>
+        <span
+          aria-hidden
+          className={buttonClass({
+            variant: primary ? "primary" : "secondary",
+            size: "sm",
+            className: cn("max-sm:hidden", primary ? "group-hover:bg-accent-hover" : "group-hover:border-faint"),
+          })}
+        >
+          {task.action}
+        </span>
+        <ChevronRight className="text-faint sm:hidden" aria-hidden />
+      </Link>
+      {children && <div className="-mt-1 pr-3 pb-3 pl-[60px] lg:pl-[64px]">{children}</div>}
     </li>
   );
 }
@@ -537,27 +586,148 @@ function SubRow({ href, children }: { href: string; children: React.ReactNode })
   );
 }
 
-/** Titre sans le préfixe « Remise des offres — » ou « Fin d'enquête — », déjà dit par le type affiché dessous. */
+/** Entreprises d'une opportunité : un nom, ou « 3 entreprises » (liste complète en info-bulle). */
+function companiesLabel(ids: string[], names: Map<string, string>) {
+  const list = [...new Set(ids)].map((id) => names.get(id)).filter((name): name is string => Boolean(name));
+  if (list.length === 0) return null;
+  return { text: list.length === 1 ? list[0] : `${list.length} entreprises`, title: list.join(", ") };
+}
+
+type Opportunity = Awaited<ReturnType<typeof loadOpportunities>>[number];
+
+/** Ligne d'opportunité : score, titre, une ligne d'informations (commune, entreprise, délai d'offre), type à droite (sous-grille). */
+function OpportunityRow({
+  project: p,
+  match,
+  companyLabel,
+  today,
+}: {
+  project: Opportunity;
+  match: Relevant;
+  companyLabel: { text: string; title: string } | null;
+  today: string;
+}) {
+  const analysis = (Array.isArray(p.project_analyses) ? p.project_analyses[0] : p.project_analyses) ?? null;
+  const heading = p.title ?? analysis?.summary ?? p.description ?? p.nature ?? "Projet sans titre";
+  const deadline = p.kind === "appel_offres" && p.offer_deadline ? p.offer_deadline : null;
+  return (
+    <li className="border-b border-line last:border-b-0 sm:col-span-3 sm:grid sm:grid-cols-subgrid">
+      <Link
+        href={`/projets/${p.id}`}
+        className="flex min-w-0 flex-col gap-1.5 px-5 py-3.5 transition-colors hover:bg-surface-2 sm:col-span-3 sm:grid sm:grid-cols-subgrid sm:items-center sm:gap-x-6 lg:px-6"
+      >
+        <span className="flex items-center justify-between gap-3">
+          <ScoreBadge score={match.score} />
+          <Tag kind={p.kind} className="sm:hidden" />
+        </span>
+        <span className="min-w-0">
+          <span className="line-clamp-2 font-medium text-fg">{heading}</span>
+          <Meta className="mt-1">
+            <MetaItem kind="place">{[p.commune, p.canton].filter(Boolean).join(", ")}</MetaItem>
+            {companyLabel && (
+              <MetaItem kind="company" title={companyLabel.title}>
+                {companyLabel.text}
+              </MetaItem>
+            )}
+            {match.priority && (
+              <MetaItem icon={<Star className="text-accent" aria-hidden />} className="text-accent">
+                Commune prioritaire
+              </MetaItem>
+            )}
+            {deadline && <Deadline date={deadline} label="Délai d'offre" today={today} />}
+          </Meta>
+        </span>
+        <span className="flex justify-end max-sm:hidden">
+          <Tag kind={p.kind} />
+        </span>
+      </Link>
+    </li>
+  );
+}
+
+type HealthState = "ok" | "old" | "error" | "running" | "idle" | "off";
+
+const HEALTH: Record<HealthState, { dot: string; text: string }> = {
+  ok: { dot: "bg-success", text: "text-fg-2" },
+  old: { dot: "bg-warning", text: "text-warning" },
+  error: { dot: "bg-danger", text: "text-danger" },
+  running: { dot: "bg-accent", text: "text-accent" },
+  idle: { dot: "bg-faint", text: "text-muted" },
+  off: { dot: "bg-faint", text: "text-muted" },
+};
+
+/**
+ * État d'une source, en mots. La collecte tourne vers 6–7 h : après 8 h, une dernière collecte d'un jour précédent
+ * est signalée en orange (« Pas de collecte ce matin »).
+ */
+function sourceHealth(
+  source: (typeof SOURCES)[number],
+  run: { status: string; finished_at: string | null; started_at: string } | undefined,
+  today: string,
+): { state: HealthState; label: string; when?: string } {
+  if (!source.authorized || !source.ready) return { state: "off", label: "Source désactivée" };
+  if (!run) return { state: "idle", label: "Jamais collectée" };
+  if (run.status === "running" || run.status === "queued") return { state: "running", label: "Collecte en cours…" };
+  const at = run.finished_at ?? run.started_at;
+  const when = relativeDateTime(at, today);
+  if (run.status === "error") return { state: "error", label: "Échec de la collecte", when };
+  const age = Date.now() - Date.parse(at);
+  const missedThisMorning = todayZurich(new Date(at)) < today && zurichNowTime() >= MORNING_DEADLINE;
+  if (age > STALE_MS || missedThisMorning) return { state: "old", label: "Pas de collecte ce matin", when: `dernière ${when}` };
+  return { state: "ok", label: `Collecté ${when}` };
+}
+
+/** Titre sans le préfixe « Remise des offres — » ou « Fin d'enquête — », déjà dit par l'icône et la date. */
 function eventTitle(event: AgendaEvent) {
   if (event.type !== "delai_offre" && event.type !== "fin_enquete") return event.title;
   const index = event.title.indexOf(" — ");
   return index >= 0 ? event.title.slice(index + 3) : event.title;
 }
 
+/**
+ * Informations utiles d'une échéance. Délais d'offre et fins d'enquête : entreprises et commune, lues dans le détail
+ * (« Entreprises · Commune, VD ») ; autres types : leur nom (« Date clé », « Suivi »…).
+ */
+function eventMeta(event: AgendaEvent): { place?: string; companies?: { text: string; title: string }; label?: string } {
+  if (event.type !== "delai_offre" && event.type !== "fin_enquete") {
+    return { label: event.type === "document" ? (event.detail ?? EVENT_TYPES.document.label) : EVENT_TYPES[event.type].label };
+  }
+  const parts = (event.detail ?? "").split(" · ").filter(Boolean);
+  // La commune finit par le canton (« Lausanne, VD ») ou n'est que le canton.
+  const placeIndex = parts.findIndex((part) => /(^|, )[A-Z]{2}$/.test(part));
+  const place = placeIndex >= 0 ? parts[placeIndex] : undefined;
+  const names = parts.filter((_, index) => index !== placeIndex).flatMap((part) => part.split(", "));
+  return {
+    place,
+    companies: names.length > 0 ? { text: names.length === 1 ? names[0] : `${names.length} entreprises`, title: names.join(", ") } : undefined,
+    label: names.length === 0 && !place ? EVENT_TYPES[event.type].label : undefined,
+  };
+}
+
 function EventRow({ event, today }: { event: AgendaEvent; today: string }) {
-  const Icon = EVENT_ICONS[event.type] ?? FileText;
+  const Icon = EVENT_ICONS[event.type] ?? CalendarClock;
+  const meta = eventMeta(event);
   return (
     <li>
       <Link href={event.href} className="flex min-w-0 items-start gap-3 px-5 py-3.5 transition-colors hover:bg-surface-2 lg:px-6">
         <Icon className="mt-0.5 text-muted" aria-hidden />
         <span className="min-w-0 flex-1">
-          <span className="line-clamp-2 text-[15px] font-medium text-fg">{eventTitle(event)}</span>
-          <span className="mt-0.5 flex flex-wrap items-center gap-2 text-small text-muted">
-            {EVENT_TYPES[event.type].label}
+          <span className="line-clamp-2 text-[15px] font-medium text-fg">
+            <span className="sr-only">{EVENT_TYPES[event.type].label} : </span>
+            {eventTitle(event)}
+          </span>
+          <span className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-small text-muted">
+            <Deadline date={event.start ?? event.date} today={today} />
+            <MetaItem kind="place">{meta.place}</MetaItem>
+            {meta.companies && (
+              <MetaItem kind="company" title={meta.companies.title}>
+                {meta.companies.text}
+              </MetaItem>
+            )}
+            {meta.label && <span className="min-w-0 truncate">{meta.label}</span>}
             {event.mandatory && <Badge tone="danger">Obligatoire</Badge>}
           </span>
         </span>
-        <Deadline date={event.start ?? event.date} today={today} className="mt-0.5" />
       </Link>
     </li>
   );

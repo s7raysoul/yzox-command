@@ -1,12 +1,14 @@
 "use client";
 
-import { CornerDownLeft, FileText, LoaderCircle, Search } from "lucide-react";
+import { CornerDownLeft, FileText, LayoutList, LoaderCircle, Search } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Dialog } from "@/components/ui/dialog";
+import { Meta, MetaItem } from "@/components/ui/meta";
 import { Tag } from "@/components/ui/tag";
-import { ALL_PAGES, PASSWORD_ITEM, type NavItem } from "./nav";
+import { formatDate } from "@/lib/format";
+import { ALL_PAGES, PASSWORD_ITEM, QUICK_ACTIONS, type NavItem } from "./nav";
 import { searchProjects, type ProjectHit } from "./search-actions";
 
 const DEBOUNCE_MS = 200;
@@ -66,7 +68,14 @@ export function PaletteProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
-type Option = { id: string; href: string; kind: "page"; page: NavItem } | { id: string; href: string; kind: "project"; project: ProjectHit };
+type Option =
+  | { id: string; href: string; kind: "action" | "page"; page: NavItem }
+  | { id: string; href: string; kind: "project"; project: ProjectHit }
+  | { id: string; href: string; kind: "all-projects" };
+
+const ALL_PROJECTS_HREF = "/projets";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-/i;
 
 /** Texte comparable : minuscules, sans accents. */
 function fold(text: string) {
@@ -79,7 +88,8 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
   const [projects, setProjects] = useState<ProjectHit[]>([]);
   const [searching, setSearching] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [active, setActive] = useState(0);
+  // Rien de présélectionné avant la saisie : les flèches choisissent.
+  const [active, setActive] = useState(-1);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const request = useRef(0);
   const listId = useId();
@@ -87,21 +97,26 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
 
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  const pages = useMemo(() => {
+  const [actions, pages] = useMemo(() => {
     const q = fold(query.trim());
-    const all = [...ALL_PAGES, PASSWORD_ITEM];
-    return q ? all.filter((p) => fold(`${p.label} ${p.keywords ?? ""}`).includes(q)) : all;
+    const match = (p: NavItem) => !q || fold(`${p.label} ${p.keywords ?? ""}`).includes(q);
+    return [QUICK_ACTIONS.filter(match), [...ALL_PAGES, PASSWORD_ITEM].filter(match)];
   }, [query]);
 
+  const term = query.trim();
+  // Aucun projet trouvé : proposer la liste complète plutôt qu'une impasse.
+  const showAllProjects = term.length >= 2 && !searching && projects.length === 0;
   const options: Option[] = [
+    ...actions.map((page) => ({ id: `${baseId}-a-${page.href}`, href: page.href, kind: "action" as const, page })),
     ...pages.map((page) => ({ id: `${baseId}-p-${page.href}`, href: page.href, kind: "page" as const, page })),
     ...projects.map((project) => ({ id: `${baseId}-r-${project.id}`, href: `/projets/${project.id}`, kind: "project" as const, project })),
+    ...(showAllProjects ? [{ id: `${baseId}-all`, href: ALL_PROJECTS_HREF, kind: "all-projects" as const }] : []),
   ];
-  const current = Math.min(active, Math.max(options.length - 1, 0));
+  const current = active < 0 ? -1 : Math.min(active, options.length - 1);
 
   function onChange(value: string) {
     setQuery(value);
-    setActive(0);
+    setActive(value.trim() ? 0 : -1);
     clearTimeout(timer.current);
     const term = value.trim();
     const id = ++request.current;
@@ -141,7 +156,7 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
       move(current + 1);
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
-      move(current - 1);
+      move(current < 0 ? -1 : current - 1);
     } else if (event.key === "Enter") {
       const option = options[current];
       if (!option) return;
@@ -151,9 +166,24 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
     }
   }
 
-  const term = query.trim();
+  const actionOptions = options.filter((o) => o.kind === "action");
   const pageOptions = options.filter((o) => o.kind === "page");
   const projectOptions = options.filter((o) => o.kind === "project");
+  const allProjectsOption = options.find((o) => o.kind === "all-projects");
+
+  function pageRows(list: Option[]) {
+    return list.map((option) => {
+      if (option.kind !== "page" && option.kind !== "action") return null;
+      const Icon = option.page.icon;
+      const index = options.indexOf(option);
+      return (
+        <OptionRow key={option.id} option={option} selected={index === current} onHover={() => setActive(index)} onPick={onDone}>
+          <Icon className="text-muted" aria-hidden />
+          <span className="min-w-0 flex-1 truncate">{option.page.label}</span>
+        </OptionRow>
+      );
+    });
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -168,7 +198,7 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
           aria-autocomplete="list"
           aria-activedescendant={options[current]?.id}
           aria-label="Rechercher une page ou un projet"
-          placeholder="Rechercher un projet, une commune, un n° de dossier…"
+          placeholder="Projet, commune ou n° de dossier"
           autoComplete="off"
           spellCheck={false}
           value={query}
@@ -184,21 +214,8 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
       </div>
 
       <div id={listId} role="listbox" aria-label="Résultats" className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 lg:max-h-[min(60vh,520px)]">
-        {pageOptions.length > 0 && (
-          <Group label="Aller à">
-            {pageOptions.map((option) => {
-              if (option.kind !== "page") return null;
-              const Icon = option.page.icon;
-              const index = options.indexOf(option);
-              return (
-                <OptionRow key={option.id} option={option} selected={index === current} onHover={() => setActive(index)} onPick={onDone}>
-                  <Icon className="text-muted" aria-hidden />
-                  <span className="min-w-0 flex-1 truncate">{option.page.label}</span>
-                </OptionRow>
-              );
-            })}
-          </Group>
-        )}
+        {actionOptions.length > 0 && <Group label="Actions">{pageRows(actionOptions)}</Group>}
+        {pageOptions.length > 0 && <Group label="Aller à">{pageRows(pageOptions)}</Group>}
 
         {term.length >= 2 && (
           <Group label="Projets">
@@ -208,12 +225,18 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
               const p = option.project;
               return (
                 <OptionRow key={option.id} option={option} selected={index === current} onHover={() => setActive(index)} onPick={onDone}>
-                  <FileText className="text-muted" aria-hidden />
+                  <FileText className="mt-0.5 self-start text-muted" aria-hidden />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-fg">{p.title}</span>
-                    <span className="mt-0.5 block truncate text-small text-muted">{[p.commune, p.canton].filter(Boolean).join(", ")}</span>
+                    <span className="line-clamp-2 text-fg">{p.title}</span>
+                    <Meta className="mt-1 gap-x-3">
+                      <MetaItem kind="place">{[p.commune, p.canton].filter(Boolean).join(", ")}</MetaItem>
+                      <MetaItem kind="date">{formatDate(p.publishedOn)}</MetaItem>
+                      {/* Identifiants techniques (simap : UUID) masqués : seuls les n° de dossier parlent à l'utilisateur. */}
+                      <MetaItem kind="reference">{UUID.test(p.reference) ? null : p.reference}</MetaItem>
+                      <Tag kind={p.kind} className="h-5 px-1.5 sm:hidden" />
+                    </Meta>
                   </span>
-                  <Tag kind={p.kind} className="max-sm:hidden" />
+                  <Tag kind={p.kind} className="self-start max-sm:hidden" />
                 </OptionRow>
               );
             })}
@@ -222,10 +245,21 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
                 {searching ? "Recherche en cours…" : failed ? "La recherche n'a pas abouti. Réessayez dans un instant." : `Aucun projet ne correspond à « ${term} ».`}
               </p>
             )}
+            {allProjectsOption && (
+              <OptionRow
+                option={allProjectsOption}
+                selected={options.indexOf(allProjectsOption) === current}
+                onHover={() => setActive(options.indexOf(allProjectsOption))}
+                onPick={onDone}
+              >
+                <LayoutList className="text-muted" aria-hidden />
+                <span className="min-w-0 flex-1 truncate">Ouvrir la liste des projets et ses filtres</span>
+              </OptionRow>
+            )}
           </Group>
         )}
 
-        {pageOptions.length === 0 && term.length < 2 && <p className="px-3 py-3 text-small text-muted">Aucune page ne correspond.</p>}
+        {pageOptions.length === 0 && actionOptions.length === 0 && term.length < 2 && <p className="px-3 py-3 text-small text-muted">Aucune page ne correspond.</p>}
       </div>
 
       <div className="hidden items-center gap-4 border-t border-line px-5 py-2.5 text-micro text-muted lg:flex">
@@ -282,7 +316,7 @@ function OptionRow({
       tabIndex={-1}
       onMouseMove={onHover}
       onClick={onPick}
-      className={`flex min-h-11 items-center gap-3 rounded-[10px] px-3 py-2 text-[15px] ${selected ? "bg-accent-soft text-fg" : "text-fg-2"}`}
+      className={`flex min-h-11 items-center gap-3 rounded-[10px] px-3 py-2 text-[15px] ${selected ? "bg-accent-soft text-fg" : "text-fg-2 hover:bg-surface-2"}`}
     >
       {children}
     </Link>

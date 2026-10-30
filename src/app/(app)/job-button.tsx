@@ -35,8 +35,8 @@ export function JobButton({
   const note = running ? hint : (error ?? message);
 
   return (
-    <div className={cn("flex min-w-0 flex-col gap-2", align === "end" ? "lg:items-end" : "items-start", className)}>
-      <Button variant={variant} size={size} icon={icon} loading={running} onClick={() => run(start)} className="max-sm:w-full">
+    <div className={cn("flex min-w-0 flex-col gap-2", "items-start", align === "end" && "lg:items-end", className)}>
+      <Button variant={variant} size={size} icon={icon} loading={running} onClick={() => run(start)} className={cn(variant === "primary" && "max-sm:w-full")}>
         {running ? runningLabel : label}
       </Button>
       {note && (

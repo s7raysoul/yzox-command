@@ -22,7 +22,8 @@ export function Menu({
   trigger: React.ReactNode;
   /** Nom accessible du bouton déclencheur. */
   label: string;
-  placement?: "bottom-end" | "top-start";
+  /** top-stretch : au-dessus du bouton, à sa largeur exacte (menu du compte dans la barre latérale). */
+  placement?: "bottom-end" | "top-start" | "top-stretch";
   className?: string;
   triggerClassName?: string;
   children: React.ReactNode;
@@ -92,9 +93,14 @@ export function Menu({
             if ((event.target as HTMLElement).closest('[role="menuitem"]')) setTimeout(() => setOpen(false), 0);
           }}
           className={cn(
-            "absolute z-40 w-max min-w-56 rounded-panel border border-line bg-surface p-1.5 shadow-overlay",
+            "absolute z-40 rounded-panel border border-line bg-surface p-1.5 shadow-overlay",
             "motion-safe:animate-[menu-in_150ms_ease-out]",
-            placement === "bottom-end" ? "top-full right-0 mt-2 origin-top-right" : "bottom-full left-0 mb-2 origin-bottom-left",
+            // À la largeur du bouton (barre latérale étroite) : éléments en petit texte pour tenir sur une ligne.
+            placement === "top-stretch"
+              ? "inset-x-0 bottom-full mb-2 origin-bottom [&_[role=menuitem]]:gap-2.5 [&_[role=menuitem]]:text-small"
+              : "w-max min-w-56",
+            placement === "bottom-end" && "top-full right-0 mt-2 origin-top-right",
+            placement === "top-start" && "bottom-full left-0 mb-2 origin-bottom-left",
           )}
         >
           {children}

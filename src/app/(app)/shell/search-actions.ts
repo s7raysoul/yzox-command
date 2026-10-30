@@ -2,7 +2,7 @@
 
 import { requireUser } from "@/lib/auth";
 
-export type ProjectHit = { id: string; title: string; commune: string | null; canton: string; kind: string; reference: string };
+export type ProjectHit = { id: string; title: string; commune: string | null; canton: string; kind: string; reference: string; publishedOn: string | null };
 
 const LIMIT = 8;
 
@@ -19,7 +19,7 @@ export async function searchProjects(query: string): Promise<ProjectHit[]> {
 
   const { data, error } = await supabase
     .from("projects")
-    .select("id, title, description, nature, commune, canton, kind, source_ref")
+    .select("id, title, description, nature, commune, canton, kind, source_ref, published_on")
     .or(`title.ilike.%${term}%,description.ilike.%${term}%,commune.ilike.%${term}%,source_ref.ilike.%${term}%`)
     .order("published_on", { ascending: false, nullsFirst: false })
     .order("created_at", { ascending: false })
@@ -35,6 +35,7 @@ export async function searchProjects(query: string): Promise<ProjectHit[]> {
       canton: p.canton,
       kind: p.kind,
       reference: p.source_ref,
+      publishedOn: p.published_on,
     };
   });
 }

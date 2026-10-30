@@ -8,8 +8,13 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   return (
     <AuthCard
       title="Connexion"
-      description="Mises à l'enquête et appels d'offres en Suisse romande."
-      footer={<p className="text-small text-muted">Pas encore de compte ? Demandez une invitation à un administrateur.</p>}
+      description="Les chantiers à décrocher, chaque matin : mises à l'enquête et appels d'offres en Suisse romande."
+      footer={
+        <div className="space-y-1 text-small text-muted">
+          <p>Mot de passe oublié ? Adressez-vous à un administrateur de l&apos;équipe.</p>
+          <p>Pas encore de compte ? Demandez une invitation.</p>
+        </div>
+      }
     >
       {erreur === "lien" && (
         <FormMessage tone="warning" className="mb-5">

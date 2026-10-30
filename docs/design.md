@@ -14,7 +14,7 @@ Les jetons sont définis dans `src/app/globals.css` (variables CSS, mode sombre 
 |---|---|---|---|
 | `bg` | #F1F2EE | #0F1113 | Fond de page (« béton clair »). Déjà appliqué au `body`. |
 | `surface` | #FFFFFF | #171A1D | Panneaux, champs, menus. |
-| `surface-2` | #F6F7F4 | #1E2226 | Survol de ligne, fonds secondaires, piste des onglets. |
+| `surface-2` | #F6F7F4 | #1E2226 | Survol de ligne, fonds secondaires, titres de jour dans une liste. |
 | `line` | #E3E5DF | blanc 8 % | Filets (bordure de panneau, séparateurs de liste). |
 | `line-strong` | #CDD0C8 | blanc 14 % | Bordure des champs et des boutons secondaires. |
 | `fg` | #17191C | #ECEEF0 | Texte principal, titres. |
@@ -95,7 +95,9 @@ Bouton qui lance une tâche de fond de `jobs-actions.ts` et affiche le résultat
   hint="En arrière-plan : une à deux minutes." icon={<Sparkles aria-hidden />} align="end" />
 ```
 
-Props : `start`, `label`, `runningLabel`, `hint?`, `variant?` (défaut `primary`), `size?`, `icon?`, `align?` (`end` dans un en-tête de page), `className?`.
+Props : `start`, `label`, `runningLabel`, `hint?`, `variant?` (défaut `primary`), `size?`, `icon?`, `align?` (`end` dans un en-tête de page), `className?`. Seule la variante `primary` passe en pleine largeur, et seulement sous 640 px ; jamais sur tablette.
+
+`CollectButton` (`src/app/(app)/collect-button.tsx`) : « Lancer la collecte », **secondaire par défaut** (la collecte tourne déjà chaque matin). Props : `variant?`, `size?`, `align?`, `className?`. Sur l'accueil, il vit dans le panneau « Sources ».
 
 ### Badge, CountBadge, badgeClass — `badge.tsx`
 
@@ -117,7 +119,7 @@ Props : `start`, `label`, `runningLabel`, `hint?`, `variant?` (défaut `primary`
 <ScoreBadge score={2} showLabel={false} />    // barres seules (libellé lu par les lecteurs d'écran)
 ```
 
-Score 3 « Très pertinent », 2 « Pertinent », 1 « Possible » : trois barres verticales, remplies 3/2/1 en bleu. Remplace les pastilles vertes de score.
+Score 3 « Très pertinent », 2 « Pertinent », 1 « Possible » : trois barres verticales (4 px de large, 6/10/14 px de haut), remplies 3/2/1 en bleu. Le libellé donne son poids à la ligne : « Très pertinent » en `fg` semi-gras, « Pertinent » en `fg-2`, « Possible » en `muted`. Remplace les pastilles vertes de score.
 
 ### Panel, listClass, rowClass, panelLinkClass — `panel.tsx`
 
@@ -155,8 +157,8 @@ Props : `icon?`, `title`, `children` (une phrase qui dit **quoi faire**), `actio
 ]} />
 ```
 
-- Liens (paramètres d'adresse), sans JavaScript. `count?` affiché après le libellé. `aria-current="page"` sur l'onglet actif.
-- Défile horizontalement au téléphone, avec fondu à droite. Remplace les rangées de `FilterChip`.
+- Liens (paramètres d'adresse), sans JavaScript. Onglets soulignés (filet bleu sous l'onglet actif), 40 px de haut. `count?` affiché dans une petite pastille après le libellé. `aria-current="page"` sur l'onglet actif.
+- Toujours sur une ligne : défile horizontalement à toutes les largeurs, avec un fondu sur le bord qui cache des onglets (`scroll-fade-x`, CSS seul). Dans un `Panel flush`, placer avec `className="px-2 lg:px-3"` : le filet du bas sépare les onglets de la liste. Remplace les rangées de `FilterChip`.
 - Plusieurs filtres : un `FilterTabs` par dimension, empilés avec `space-y-3`, ou un `<select>` (`selectClass`) dans une barre de filtres quand la liste est longue (cantons, entreprises nombreuses).
 
 ### Field, FormMessage, inputClass, selectClass, textareaClass, checkClass, labelClass — `field.tsx`
@@ -204,12 +206,13 @@ Props : `icon?`, `title`, `children` (une phrase qui dit **quoi faire**), `actio
 ### Deadline — `deadline.tsx`
 
 ```tsx
-<Deadline date={p.offer_deadline} label="Offres" />     // « Offres J-3 » en jaune
+<Deadline date={p.offer_deadline} label="Délai d'offre" />   // « Délai d'offre J-3 »
 <Deadline date={p.inquiry_end} label="Fin d'enquête" />
 ```
 
 - `date` : jour `AAAA-MM-JJ` ou instant ISO (l'heure va dans l'info-bulle). `label?`, `today?` (jour suisse, sinon calculé), `className?`.
-- Passé : « Dépassé » en rouge. Aujourd'hui : « Aujourd'hui » en jaune. 1 à 7 jours : « J-3 » en jaune. Plus loin : la date courte (« 6 nov. »).
+- Gradation d'urgence : passé, « Dépassé » en rouge ; aujourd'hui et demain, « Aujourd'hui » / « Demain » en jaune plein avec une horloge et l'heure si elle est connue (« Aujourd'hui 11 h 00 ») ; 2 à 7 jours, « J-3 » en jaune doux ; plus loin, la date courte (« 6 nov. »).
+- Le libellé dit de quoi il s'agit (« Délai d'offre », « Fin d'enquête ») : jamais un mot seul comme « Offres ».
 
 ### Avatar, initials — `avatar.tsx`
 
@@ -253,11 +256,11 @@ const [open, setOpen] = useState(false);
 </Menu>
 ```
 
-Props : `trigger`, `label` (nom accessible), `placement?` (`bottom-end` défaut, `top-start`), `className?`, `triggerClassName?`. Flèches, Échap, clic extérieur gérés.
+Props : `trigger`, `label` (nom accessible), `placement?` (`bottom-end` défaut, `top-start`, `top-stretch` : au-dessus du bouton et à sa largeur exacte, pour le menu du compte dans la barre latérale), `className?`, `triggerClassName?`. Flèches, Échap, clic extérieur gérés.
 
 ### Brand, BrandMark — `brand.tsx`
 
-`<Brand />` (marque + « Yzox Command », lien vers l'accueil ; `href={null}` sans lien ; `size="lg"`). `<BrandMark />` : le gabarit seul.
+`<Brand />` (marque + « Yzox Command », lien vers l'accueil ; `href={null}` sans lien ; `size="lg"`). `<BrandMark />` : le gabarit seul, deux perches de hauteurs différentes avec leur bras incliné en tête, reliées par la ligne fine du toit, sans débord. Même dessin pour l'icône d'onglet (`src/app/icon.svg`), lisible à 16 px.
 
 ### Utilitaire `cn` — `cn.ts`
 
@@ -266,8 +269,8 @@ Props : `trigger`, `label` (nom accessible), `placement?` (`bottom-end` défaut,
 ## 6. Structure de l'application
 
 - **Ordinateur (≥ 1024 px)** : menu latéral clair de 248 px (`shell/sidebar.tsx`), groupes « Au quotidien », « Prospection », « Gestion », puis Paramètres et le menu du compte. Barre du haut avec la recherche (⌘K / Ctrl K).
-- **Téléphone (< 1024 px)** : barre du haut (marque, recherche, compte) et **barre d'onglets en bas** : Accueil, Projets, À valider, Suivi, Plus. « Plus » ouvre une feuille avec les autres pages et le compte. Le contenu a déjà une marge basse : rien ne passe sous la barre.
-- **Palette de commandes** (`shell/command-palette.tsx`) : pages et projets (titre, description, commune, n° de dossier). `usePalette().openPalette()` l'ouvre depuis un composant client.
+- **Téléphone (< 1024 px)** : barre du haut (marque, recherche, compte) et **barre d'onglets en bas** : Accueil, Projets, À valider, Suivi, Plus. « Plus » ouvre la feuille « Menu » : les autres pages en tuiles sur deux colonnes, sous les mêmes titres de groupe que la barre latérale (« Au quotidien », « Prospection », « Gestion »), puis Paramètres et le compte. Le contenu a déjà une marge basse : rien ne passe sous la barre.
+- **Palette de commandes** (`shell/command-palette.tsx`) : avant toute saisie, « Actions » (`QUICK_ACTIONS` de `nav.ts` : relire les brouillons, voir les relances, voir les nouvelles opportunités) puis « Aller à » (toutes les pages), sans rien de présélectionné ; les flèches choisissent. En tapant : pages filtrées et projets (titre, description, commune, n° de dossier), chaque projet sur deux lignes de titre avec commune, date de publication, n° de dossier et type. Sans résultat : « Ouvrir la liste des projets et ses filtres ». `usePalette().openPalette()` l'ouvre depuis un composant client.
 - Les pages du menu sont définies une seule fois dans `shell/nav.ts` (menu, onglets, feuille « Plus », palette). Ajouter une page = l'ajouter là.
 
 ## 7. Modèles de page
@@ -319,6 +322,19 @@ Toujours `EmptyState` : icône parlante, titre court (« Aucun projet pour ces c
 - Une dimension courte (≤ 6 valeurs) : `FilterTabs`.
 - Une dimension longue (cantons, entreprises nombreuses) : `<select className={selectClass}>` dans un `<form method="get">` avec un bouton « Filtrer », ou `FilterTabs` qui défile.
 - Option « afficher aussi… » : lien `text-small font-medium text-accent hover:underline` sous les filtres.
+
+### Accueil (`src/app/(app)/page.tsx`)
+
+L'écran du matin, **les tâches d'abord** :
+
+1. En-tête sans bouton : « Bonjour {prénom} », la date en mots, puis ce qui attend l'utilisateur (« 10 brouillons vous attendent. »). Les chiffres de la semaine vont dans « Nouvelles opportunités ».
+2. Ordinateur, première rangée : à gauche « À faire » puis « Sources » (7 colonnes), à droite « Prochaines échéances » (5 colonnes). Téléphone : À faire, Échéances, Opportunités, Sources.
+3. « À faire » : chaque ligne est un lien entier (icône teintée, phrase, détail). Sur ordinateur, un bouton à droite dit l'action ; **le premier est le bouton principal de la page** (« Relire les brouillons »), les autres sont secondaires. Au téléphone, un chevron à la place du bouton. Teinte de l'icône : jaune pour ce qui est à traiter (brouillons, relances, actions du jour), rouge pour le retard ou l'expiré, orange pour ce qui expire bientôt, gris pour l'information (devis).
+4. « Prochaines échéances » : titre sur toute la largeur, puis une ligne avec la `Deadline`, la commune et l'entreprise (ou « 3 entreprises », liste en info-bulle).
+5. « Nouvelles opportunités » en pleine largeur : onglets par entreprise avec le nombre de la semaine ; projets regroupés sous un titre de jour (« Aujourd'hui », « Hier », « Mercredi 28 octobre ») et triés par score dans le jour ; une ligne = score, titre, une ligne d'informations (commune, entreprise si « Toutes », commune prioritaire, délai d'offre), type à droite. Le lien « Voir tous les projets » garde l'entreprise choisie.
+6. « Sources » : une ligne par source, avec un point d'état et des mots (« Collecté aujourd'hui à 6 h 02 », « Pas de collecte ce matin, dernière hier à 15 h 10 » en orange après 8 h, « Échec de la collecte »), « Aucun nouveau, 141 au total ». Bouton « Lancer la collecte » (secondaire) dans l'en-tête du panneau.
+
+Dates relatives (`src/lib/format.ts`) : `relativeDay(jour)` → « Aujourd'hui », « Hier », « Mercredi 28 octobre » (titres de groupe) ; `relativeDateTime(instant)` → « aujourd'hui à 6 h 02 », « hier à 15 h 10 », « le 26 octobre à 15 h 10 ». Préférez-les aux dates brutes « 28.10.2026 15:10 » quand l'ancienneté compte.
 
 ## 8. Mouvement et accessibilité
 

@@ -1,4 +1,5 @@
 import {
+  BellRing,
   Building2,
   CalendarDays,
   ChartColumn,
@@ -9,6 +10,7 @@ import {
   LayoutList,
   Map as MapIcon,
   Settings,
+  Sparkles,
   SquareKanban,
   Users,
   type LucideIcon,
@@ -57,6 +59,13 @@ export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
 export const SETTINGS_ITEM: NavItem = { href: "/parametres", label: "Paramètres", icon: Settings, keywords: "réglages récapitulatif" };
 
 export const PASSWORD_ITEM: NavItem = { href: "/mot-de-passe", label: "Changer mon mot de passe", icon: KeyRound, keywords: "compte sécurité" };
+
+/** Raccourcis proposés par la palette avant toute saisie (tâches du quotidien). */
+export const QUICK_ACTIONS: NavItem[] = [
+  { href: "/a-valider", label: "Relire les brouillons", icon: Inbox, keywords: "valider envoyer e-mails" },
+  { href: "/a-valider#relances", label: "Voir les relances", icon: BellRing, keywords: "relancer sans réponse permis" },
+  { href: "/#opportunites", label: "Voir les nouvelles opportunités", icon: Sparkles, keywords: "projets pertinents semaine" },
+];
 
 export const ALL_PAGES: NavItem[] = [...NAV_GROUPS.flatMap((g) => g.items), SETTINGS_ITEM];
 

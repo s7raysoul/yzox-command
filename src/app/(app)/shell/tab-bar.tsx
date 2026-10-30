@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, Ellipsis } from "lucide-react";
+import { Ellipsis } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
@@ -9,13 +9,17 @@ import { CountBadge } from "@/components/ui/badge";
 import { cn } from "@/components/ui/cn";
 import { Sheet } from "@/components/ui/dialog";
 import { AccountActions } from "./account-menu";
-import { ALL_PAGES, TAB_HREFS, isActive } from "./nav";
+import { ALL_PAGES, NAV_GROUPS, SETTINGS_ITEM, TAB_HREFS, isActive, type NavItem } from "./nav";
 
 const TABS = TAB_HREFS.map((href) => ALL_PAGES.find((p) => p.href === href)!);
 const MORE = ALL_PAGES.filter((p) => !TAB_HREFS.includes(p.href));
+// Feuille « Menu » : mêmes groupes que la barre latérale, sans les pages déjà dans les onglets ; Paramètres à part.
+const MORE_GROUPS = NAV_GROUPS.map((g) => ({ label: g.label, items: g.items.filter((p) => !TAB_HREFS.includes(p.href)) })).filter((g) => g.items.length > 0);
 
 const tabClass = "relative flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-micro font-medium transition-colors";
 const sheetRowClass = "flex h-12 w-full items-center gap-3 rounded-row px-3 text-left text-[15px] text-fg-2 hover:bg-surface-2 [&_.lucide]:text-muted";
+const tileClass =
+  "flex h-14 min-w-0 items-center gap-3 rounded-row bg-surface-2 px-3 text-[15px] font-medium text-fg-2 transition-colors hover:text-fg [&_.lucide]:text-muted";
 
 /** Barre d'onglets fixée en bas (téléphone et tablette) et feuille « Plus » avec les autres pages et le compte. */
 export function TabBar({ toValidate, name, email }: { toValidate: number; name: string; email: string }) {
@@ -61,29 +65,26 @@ export function TabBar({ toValidate, name, email }: { toValidate: number; name: 
         </ul>
       </nav>
 
-      <Sheet open={moreOpen} onClose={close} title="Plus">
-        <div className="min-h-0 overflow-y-auto px-3 pt-2 pb-4">
-          <ul>
-            {MORE.map((page) => {
-              const active = isActive(pathname, page.href);
-              const Icon = page.icon;
-              return (
-                <li key={page.href}>
-                  <Link
-                    href={page.href}
-                    onClick={close}
-                    aria-current={active ? "page" : undefined}
-                    className={cn(sheetRowClass, active && "bg-accent-soft text-fg [&_.lucide]:text-accent")}
-                  >
-                    <Icon aria-hidden />
-                    <span className="flex-1">{page.label}</span>
-                    <ChevronRight className="size-4 text-faint" aria-hidden />
-                  </Link>
-                </li>
-              );
-            })}
+      <Sheet open={moreOpen} onClose={close} title="Menu">
+        <div className="min-h-0 overflow-y-auto px-4 pt-2 pb-4">
+          {MORE_GROUPS.map((group) => (
+            <section key={group.label} className="mt-4 first:mt-1">
+              <h3 className="px-1 pb-2 font-sans text-small font-medium text-muted">{group.label}</h3>
+              <ul className="grid grid-cols-2 gap-2">
+                {group.items.map((page) => (
+                  <li key={page.href} className="min-w-0">
+                    <SheetTile page={page} pathname={pathname} onNavigate={close} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+          <ul className="mt-4 grid grid-cols-2 gap-2">
+            <li className="min-w-0">
+              <SheetTile page={SETTINGS_ITEM} pathname={pathname} onNavigate={close} />
+            </li>
           </ul>
-          <div className="mt-3 border-t border-line pt-3">
+          <div className="mt-4 border-t border-line pt-3">
             <div className="flex items-center gap-3 px-3 pb-2">
               <Avatar name={name} />
               <div className="min-w-0">
@@ -96,5 +97,21 @@ export function TabBar({ toValidate, name, email }: { toValidate: number; name: 
         </div>
       </Sheet>
     </>
+  );
+}
+
+function SheetTile({ page, pathname, onNavigate }: { page: NavItem; pathname: string; onNavigate: () => void }) {
+  const active = isActive(pathname, page.href);
+  const Icon = page.icon;
+  return (
+    <Link
+      href={page.href}
+      onClick={onNavigate}
+      aria-current={active ? "page" : undefined}
+      className={cn(tileClass, active && "bg-accent-soft text-fg [&_.lucide]:text-accent")}
+    >
+      <Icon aria-hidden />
+      <span className="truncate">{page.label}</span>
+    </Link>
   );
 }
