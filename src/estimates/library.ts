@@ -38,7 +38,7 @@ export function checkPriceItem(input: {
   return { value: { cfc: cfc || null, designation, unit: unit || null, unit_price: price, notes: notes || null } };
 }
 
-/** Lignes d'une liste de prix (CFC, Désignation, Unité, Prix unitaire), avec les numéros des lignes ignorées. */
+/** Lignes d'une liste de prix (CFC, Désignation, Unité, Prix unitaire, Notes), avec les numéros des lignes ignorées. */
 export function parsePriceList(rows: Table) {
   const header = findHeader(rows, PRICE_LIST_COLUMNS);
   if ("error" in header) throw new Error(header.error);
@@ -56,6 +56,7 @@ export function parsePriceList(rows: Table) {
       designation: cell(row, "designation").slice(0, 500),
       unit: cell(row, "unit").slice(0, 20),
       unit_price: cell(row, "price"),
+      notes: cell(row, "notes").slice(0, 1000),
     });
     if ("error" in checked) {
       ignored.push(r + 1);

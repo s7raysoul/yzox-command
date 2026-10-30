@@ -67,7 +67,7 @@ export default async function PriceLibraryPage({
 
       <Panel
         title="Importer une liste de prix"
-        description="Fichier Excel (.xlsx) ou CSV avec les colonnes « CFC », « Désignation », « Unité » et « Prix unitaire » (la ligne d'en-tête peut être précédée d'un titre). 5 Mo au maximum."
+        description="Fichier Excel (.xlsx) ou CSV avec les colonnes « CFC », « Désignation », « Unité » et « Prix unitaire », plus « Notes » si vous le souhaitez (la ligne d'en-tête peut être précédée d'un titre). 5 Mo au maximum."
       >
         <ImportForm companyId={company.id} />
       </Panel>

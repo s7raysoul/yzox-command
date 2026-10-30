@@ -130,13 +130,14 @@ export type ColumnSpec = { key: string; label: string; pattern: RegExp; required
 export const DESIGNATION = /^(designation|libelle|description|texte|intitule|prestation|bezeichnung)\b/;
 export const UNIT = /^(unite|unite de mesure|unit|u|um|ue|einheit)$/;
 
-// Bibliothèque de prix : CFC, Désignation, Unité, Prix unitaire.
+// Bibliothèque de prix : CFC, Désignation, Unité, Prix unitaire, et Notes (facultative).
 export const PRICE_LIST_COLUMNS: ColumnSpec[] = [
   { key: "cfc", label: "CFC", pattern: /^(code |n |no )?(cfc|bkp)\b/ },
   { key: "designation", label: "Désignation", pattern: DESIGNATION, required: true },
   { key: "unit", label: "Unité", pattern: UNIT },
   // « Prix » seul convient, mais pas « Prix total » ni « Prix global ».
   { key: "price", label: "Prix unitaire", pattern: /^(prix unitaire|prix unit|p u|pu|tarif|einheitspreis|prix(?! (total|global)))\b/, required: true },
+  { key: "notes", label: "Notes", pattern: /^(notes?|remarques?|commentaires?|observations?|sources?|bemerkung(en)?)\b/ },
 ];
 
 export type HeaderMatch = { row: number; columns: Record<string, number> };
