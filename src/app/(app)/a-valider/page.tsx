@@ -157,7 +157,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
         </p>
       )}
 
-      <section className="space-y-2">
+      <section id="relances" className="scroll-mt-24 space-y-2">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="font-semibold">Relances</h2>
           {followUps && followUps.length > 0 && <span className="text-sm text-muted">{followUps.length} à valider</span>}

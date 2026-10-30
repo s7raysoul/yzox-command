@@ -1,23 +1,47 @@
-/** En-tête commun des pages : petit surtitre en couleur, titre, description et actions à droite. */
+import { ChevronLeft } from "lucide-react";
+import Link from "next/link";
+
+/**
+ * En-tête commun des pages : lien de retour facultatif, titre, une phrase de description, actions.
+ * Actions à droite sur ordinateur ; dessous et en pleine largeur au téléphone.
+ * eyebrow : ancien surtitre, ignoré (à retirer des pages). children : ancien emplacement des actions.
+ */
 export function PageHeader({
-  eyebrow,
   title,
   description,
+  actions,
+  back,
   children,
 }: {
-  eyebrow: string;
+  /** @deprecated Ignoré : ne plus passer de surtitre. */
+  eyebrow?: string;
   title: React.ReactNode;
   description?: React.ReactNode;
+  actions?: React.ReactNode;
+  back?: { href: string; label: string };
   children?: React.ReactNode;
 }) {
+  const buttons = actions ?? children;
   return (
-    <header className="flex flex-wrap items-end justify-between gap-4">
+    <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between lg:gap-8">
       <div className="min-w-0">
-        <p className="text-sm font-medium text-accent">{eyebrow}</p>
-        <h1 className="mt-1 text-3xl font-semibold tracking-tight">{title}</h1>
-        {description && <p className="mt-1 text-sm text-muted">{description}</p>}
+        {back && (
+          <Link
+            href={back.href}
+            className="-ml-1.5 mb-2 inline-flex h-10 items-center gap-1 rounded-control pr-2 pl-0.5 text-small font-medium text-muted transition-colors hover:text-fg lg:h-8"
+          >
+            <ChevronLeft aria-hidden />
+            {back.label}
+          </Link>
+        )}
+        <h1 className="font-display text-page-sm text-fg lg:text-page">{title}</h1>
+        {description && <p className="mt-1.5 max-w-[68ch] text-body text-muted">{description}</p>}
       </div>
-      {children}
+      {buttons && (
+        <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center lg:shrink-0 lg:justify-end max-sm:[&>a]:w-full max-sm:[&>button]:w-full">
+          {buttons}
+        </div>
+      )}
     </header>
   );
 }

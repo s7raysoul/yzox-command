@@ -1,16 +1,29 @@
-/** Cadre des pages hors menu (arrivée par invitation, mot de passe), dans le style de la page de connexion. */
-export function AuthCard({ title, description, children }: { title: string; description?: React.ReactNode; children: React.ReactNode }) {
+import { Brand } from "@/components/ui/brand";
+
+/** Cadre des pages hors menu (connexion, arrivée par invitation, mot de passe) : marque, titre, carte. */
+export function AuthCard({
+  title,
+  description,
+  footer,
+  children,
+}: {
+  title: string;
+  description?: React.ReactNode;
+  footer?: React.ReactNode;
+  children: React.ReactNode;
+}) {
   return (
-    <main className="flex flex-1 items-center justify-center px-4 py-12">
-      <div className="w-full max-w-sm min-w-0">
-        <div className="mb-8 flex flex-col items-center text-center">
-          <span className="grid size-12 place-items-center rounded-xl bg-gradient-to-br from-[#5b8cff] to-[#2a4fd6] text-lg font-bold text-white shadow-[0_0_40px_rgba(91,140,255,0.4)]">
-            Y
-          </span>
-          <h1 className="mt-5 text-2xl font-semibold tracking-tight text-fg">{title}</h1>
-          {description && <p className="mt-1.5 text-sm break-words text-muted">{description}</p>}
+    <main className="flex flex-1 flex-col items-center justify-center px-5 py-12">
+      <div className="w-full max-w-[400px] min-w-0">
+        <div className="mb-8 flex justify-center">
+          <Brand href={null} size="lg" />
         </div>
-        <div className="rounded-2xl border border-line bg-surface/80 p-6 shadow-xl shadow-black/5 backdrop-blur">{children}</div>
+        <div className="rounded-panel border border-line bg-surface p-6 sm:p-8">
+          <h1 className="font-display text-page-sm text-fg">{title}</h1>
+          {description && <p className="mt-1 text-body break-words text-muted">{description}</p>}
+          <div className="mt-6">{children}</div>
+        </div>
+        {footer && <div className="mt-6 text-center">{footer}</div>}
       </div>
     </main>
   );

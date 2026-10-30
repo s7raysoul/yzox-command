@@ -1,77 +1,84 @@
 @import "tailwindcss";
 
 /*
- * Palette Yzox Command : style premium, accent bleu.
- * Les couleurs sont des variables : le mode sombre suit automatiquement le réglage de l'appareil.
+ * « Chantier suisse » : précis, clair, accueillant. Voir docs/design.md.
+ * La couleur porte un sens : bleu = action, lien, sélection ; jaune = nouveau, à traiter, aujourd'hui ;
+ * vert = gagné, réussi ; orange = attention ; rouge = erreur, retard, suppression.
+ * Le mode sombre suit automatiquement le réglage de l'appareil.
  */
 :root {
-  --bg: #f5f7fb;
+  --bg: #f1f2ee;
   --surface: #ffffff;
-  --surface-2: #f0f3f8;
-  --line: #e3e8f0;
-  --line-strong: #cfd7e3;
-  --fg: #0e1626;
-  --fg-2: #334155;
-  --muted: #64748b;
-  --faint: #94a3b8;
+  --surface-2: #f6f7f4;
+  --line: #e3e5df;
+  --line-strong: #cdd0c8;
+  --fg: #17191c;
+  --fg-2: #3b3f45;
+  /* Légèrement plus foncé que #6B7078 : contraste AA sur le fond béton. */
+  --muted: #656a72;
+  --faint: #9a9fa6;
 
-  --accent: #2563eb;
-  --accent-hover: #1d4ed8;
-  --accent-soft: #e8efff;
+  --accent: #1f4fd8;
+  --accent-hover: #1a43b8;
+  --accent-soft: #e7edfc;
 
-  --success: #047857;
-  --success-soft: #e6f6ee;
-  --warning: #a35b06;
-  --warning-soft: #fdf4e3;
-  --danger: #b91c1c;
-  --danger-soft: #fdecec;
-  /* Texte sur un fond plein success ou danger (boutons d'envoi, pastilles « Obligatoire »). */
+  /* Jaune chantier : toujours avec un texte foncé, jamais comme couleur de texte. */
+  --signal: #ffce1f;
+  --signal-soft: #fff5cc;
+  --on-signal: #17191c;
+
+  --success: #137545;
+  --success-soft: #e3f3ea;
+  --warning: #a15c00;
+  --warning-soft: #fdf1dc;
+  --danger: #c2331f;
+  --danger-soft: #fce9e6;
+  /* Texte sur un fond plein accent, success ou danger. */
   --on-solid: #ffffff;
 
-  /* Menu latéral : sombre dans les deux modes, pour l'aspect premium. */
-  --sidebar: #0b1120;
-  --sidebar-line: rgba(255, 255, 255, 0.07);
-  --sidebar-fg: #e6ebf3;
-  --sidebar-muted: #8a94a6;
-
-  --glow: radial-gradient(1200px 500px at 70% -10%, rgba(37, 99, 235, 0.08), transparent 60%);
+  --overlay-shadow: 0 16px 40px -12px rgba(16, 24, 40, 0.25);
+  --backdrop: rgba(23, 25, 28, 0.32);
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #080c14;
-    --surface: #0f1522;
-    --surface-2: #161e2e;
-    --line: rgba(255, 255, 255, 0.07);
-    --line-strong: rgba(255, 255, 255, 0.13);
-    --fg: #e8edf5;
-    --fg-2: #c2cad6;
-    --muted: #8a94a6;
-    --faint: #5d6778;
+    --bg: #0f1113;
+    --surface: #171a1d;
+    --surface-2: #1e2226;
+    --line: rgba(255, 255, 255, 0.08);
+    --line-strong: rgba(255, 255, 255, 0.14);
+    --fg: #eceef0;
+    --fg-2: #c4c8cd;
+    --muted: #8d939a;
+    --faint: #5f656c;
 
-    --accent: #5b8cff;
-    --accent-hover: #7aa2ff;
-    --accent-soft: rgba(91, 140, 255, 0.13);
+    --accent: #7fa2ff;
+    --accent-hover: #9db8ff;
+    --accent-soft: rgba(127, 162, 255, 0.14);
 
-    --success: #4ade80;
-    --success-soft: rgba(74, 222, 128, 0.11);
-    --warning: #fbbf24;
-    --warning-soft: rgba(251, 191, 36, 0.11);
-    --danger: #f87171;
-    --danger-soft: rgba(248, 113, 113, 0.11);
-    /* Vert et rouge clairs en mode sombre : texte foncé pour rester lisible. */
-    --on-solid: #0b1120;
+    --signal: #ffd43b;
+    --signal-soft: rgba(255, 212, 59, 0.14);
+    --on-signal: #17191c;
 
-    --sidebar: #060a12;
-    --glow: radial-gradient(1200px 500px at 70% -10%, rgba(91, 140, 255, 0.12), transparent 60%);
+    --success: #4cc38a;
+    --success-soft: rgba(76, 195, 138, 0.12);
+    --warning: #f2b441;
+    --warning-soft: rgba(242, 180, 65, 0.12);
+    --danger: #ff7a66;
+    --danger-soft: rgba(255, 122, 102, 0.12);
+    /* Couleurs claires en mode sombre : texte foncé sur les fonds pleins. */
+    --on-solid: #111316;
+
+    --overlay-shadow: 0 16px 40px -12px rgba(0, 0, 0, 0.6);
+    --backdrop: rgba(0, 0, 0, 0.55);
     color-scheme: dark;
   }
 }
 
 @theme inline {
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
   --color-bg: var(--bg);
   --color-surface: var(--surface);
@@ -85,6 +92,9 @@
   --color-accent: var(--accent);
   --color-accent-hover: var(--accent-hover);
   --color-accent-soft: var(--accent-soft);
+  --color-signal: var(--signal);
+  --color-signal-soft: var(--signal-soft);
+  --color-on-signal: var(--on-signal);
   --color-success: var(--success);
   --color-success-soft: var(--success-soft);
   --color-warning: var(--warning);
@@ -92,25 +102,139 @@
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
   --color-on-solid: var(--on-solid);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-line: var(--sidebar-line);
-  --color-sidebar-fg: var(--sidebar-fg);
-  --color-sidebar-muted: var(--sidebar-muted);
+
+  /* Échelle typographique : text-page (titre), text-section, text-body, text-small, text-micro. */
+  --text-page: 30px;
+  --text-page--line-height: 36px;
+  --text-page-sm: 24px;
+  --text-page-sm--line-height: 30px;
+  --text-section: 17px;
+  --text-section--line-height: 24px;
+  --text-body: 15px;
+  --text-body--line-height: 1.55;
+  --text-small: 13px;
+  --text-small--line-height: 18px;
+  --text-micro: 12px;
+  --text-micro--line-height: 16px;
+
+  /* Rayons par niveau : contrôles, lignes et blocs, panneaux et fenêtres. */
+  --radius-control: 10px;
+  --radius-row: 12px;
+  --radius-panel: 16px;
+
+  /* Ombre réservée aux éléments qui flottent (menus, palette, feuilles). */
+  --shadow-overlay: var(--overlay-shadow);
 }
 
-body {
-  background: var(--glow), var(--bg);
-  background-attachment: fixed;
-  color: var(--fg);
+/* Titres : même famille, légèrement condensée, serrée. */
+@utility font-display {
+  font-stretch: 88%;
+  font-weight: 600;
+  letter-spacing: -0.015em;
 }
 
-/* Champs de formulaire lisibles dans les deux modes. */
-input,
-textarea,
-select {
-  color-scheme: inherit;
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-size: 15px;
+    line-height: 1.55;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-stretch: 88%;
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+  }
+
+  /* Champs de formulaire lisibles dans les deux modes. */
+  input,
+  textarea,
+  select {
+    color-scheme: inherit;
+  }
+
+  /* Anneau de focus visible partout (clavier). */
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--accent-soft);
+  }
+
+  /* Icônes lucide : 18 px, trait 1,75. Une classe size-* les agrandit ou les réduit. */
+  .lucide {
+    width: 18px;
+    height: 18px;
+    stroke-width: 1.75;
+    flex-shrink: 0;
+  }
+
+  /* Fenêtres (palette, menu « Plus ») : apparition courte, désactivée si l'appareil réduit les animations. */
+  dialog::backdrop {
+    background: var(--backdrop);
+  }
+
+  /* Page figée derrière une fenêtre ouverte. */
+  html:has(dialog[open]) {
+    overflow: hidden;
+  }
 }
 
-::selection {
-  background: var(--accent-soft);
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog[data-motion] {
+    transition:
+      opacity 150ms ease-out,
+      translate 150ms ease-out,
+      scale 150ms ease-out,
+      overlay 150ms allow-discrete,
+      display 150ms allow-discrete;
+  }
+  dialog[data-motion]::backdrop {
+    transition:
+      opacity 150ms ease-out,
+      overlay 150ms allow-discrete,
+      display 150ms allow-discrete;
+  }
+  dialog[data-motion]:not([open]),
+  dialog[data-motion]:not([open])::backdrop {
+    opacity: 0;
+  }
+  @starting-style {
+    dialog[data-motion][open],
+    dialog[data-motion][open]::backdrop {
+      opacity: 0;
+    }
+  }
+  dialog[data-motion="scale"]:not([open]) {
+    scale: 0.98;
+  }
+  @starting-style {
+    dialog[data-motion="scale"][open] {
+      scale: 0.98;
+    }
+  }
+  dialog[data-motion="slide"]:not([open]) {
+    translate: 0 16px;
+  }
+  @starting-style {
+    dialog[data-motion="slide"][open] {
+      translate: 0 16px;
+    }
+  }
 }

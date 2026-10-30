@@ -1,3 +1,4 @@
+import { ChevronLeft } from "lucide-react";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { AuthCard } from "../auth-card";
@@ -8,11 +9,17 @@ export default async function PasswordPage() {
   const { user } = await requireUser();
 
   return (
-    <AuthCard title="Choisissez votre mot de passe" description={`Compte ${user.email ?? ""}`}>
+    <AuthCard
+      title="Choisissez votre mot de passe"
+      description={`Compte ${user.email ?? ""}`}
+      footer={
+        <Link href="/" className="inline-flex h-10 items-center gap-1 rounded-control px-2 text-small font-medium text-muted hover:text-fg">
+          <ChevronLeft aria-hidden />
+          Retour à l&apos;accueil
+        </Link>
+      }
+    >
       <PasswordForm email={user.email ?? ""} />
-      <Link href="/" className="mt-4 block text-center text-sm font-medium text-muted hover:text-fg">
-        ← Retour au tableau de bord
-      </Link>
     </AuthCard>
   );
 }

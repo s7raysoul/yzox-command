@@ -1,43 +1,112 @@
+import {
+  BellRing,
+  CalendarClock,
+  CircleCheck,
+  FileText,
+  FileWarning,
+  Gavel,
+  Inbox,
+  type LucideIcon,
+  MessageSquareText,
+  Receipt,
+  SearchX,
+  Signpost,
+  SquareKanban,
+} from "lucide-react";
 import Link from "next/link";
+import { buildAgendaEvents, EVENT_TYPES, type AgendaEvent, type AgendaEventType } from "@/agenda/events";
+import { Badge, type BadgeTone } from "@/components/ui/badge";
+import { ButtonLink } from "@/components/ui/button";
+import { cn } from "@/components/ui/cn";
+import { Deadline } from "@/components/ui/deadline";
+import { EmptyState } from "@/components/ui/empty-state";
+import { FilterTabs } from "@/components/ui/filter-tabs";
+import { Meta, MetaItem } from "@/components/ui/meta";
+import { Panel, listClass, panelLinkClass } from "@/components/ui/panel";
+import { ScoreBadge } from "@/components/ui/score";
+import { Tag } from "@/components/ui/tag";
 import { expiringDocuments } from "@/documents/expiring";
-import { STATUS_BADGE, statusLabel } from "@/documents/status";
+import { addDays, statusLabel, type DocumentStatusKind } from "@/documents/status";
 import { docTypeShort } from "@/documents/types";
-import { requireUser } from "@/lib/auth";
+import { getProfile, requireUser } from "@/lib/auth";
 import { formatDate, formatDateTime, todayZurich } from "@/lib/format";
-import { CFC_LABELS, SOURCES } from "@/lib/referentiels";
+import { SOURCES } from "@/lib/referentiels";
 import { formatChf } from "@/offers/outcomes";
+import { displayName } from "@/team/rules";
 import { CollectButton } from "./collect-button";
 
 type Supabase = Awaited<ReturnType<typeof requireUser>>["supabase"];
 
 const DOCUMENTS_SHOWN = 8;
+const OPPORTUNITIES_SHOWN = 8;
+const EVENTS_SHOWN = 5;
+const AGENDA_DAYS = 60;
+// Au-delà de 2 jours sans collecte réussie, la source est signalée comme ancienne.
+const STALE_MS = 48 * 3600 * 1000;
+// Lignes de correspondances lues pour la semaine (tri et dédoublonnage en mémoire).
+const MATCH_ROWS = 1000;
+
+const longDay = new Intl.DateTimeFormat("fr-CH", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Zurich" });
+
+const DOC_TONES: Record<DocumentStatusKind, BadgeTone> = { valide: "success", bientot: "warning", expire: "danger", sans_date: "neutral" };
+
+const EVENT_ICONS: Record<AgendaEventType, LucideIcon> = {
+  delai_offre: Gavel,
+  date_cle: CalendarClock,
+  fin_enquete: Signpost,
+  action: MessageSquareText,
+  document: FileWarning,
+};
+
+function plural(count: number, one: string, many: string) {
+  return count > 1 ? many : one;
+}
+
+function capitalize(text: string) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
 
 async function loadDashboard(supabase: Supabase) {
+  const today = todayZurich();
   const weekAgo = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString().slice(0, 10);
-  const [companies, projectsTotal, projectsWeek, runs, sourceCounts, followUp, documents] = await Promise.all([
-    supabase.from("companies").select("id, name, cfc_codes, is_active").order("name"),
-    supabase.from("projects").select("id", { count: "exact", head: true }),
-    supabase.from("projects").select("id", { count: "exact", head: true }).gte("published_on", weekAgo),
-    supabase
-      .from("collector_runs")
-      .select("source, status, finished_at, started_at, new_count, error")
-      .order("started_at", { ascending: false })
-      .limit(60),
-    Promise.all(
-      SOURCES.map(async (s) => {
-        const { count } = await supabase.from("projects").select("id", { count: "exact", head: true }).eq("source", s.code);
-        return [s.code, count ?? 0] as const;
-      }),
-    ),
-    loadFollowUp(supabase),
-    // Attestations expirées ou qui expirent dans les 30 jours (une erreur de lecture ne bloque pas le tableau de bord).
-    expiringDocuments(supabase, 30).catch(() => []),
-  ]);
+  const [companies, projectsTotal, projectsWeek, runs, sourceCounts, followUp, documents, drafts, followUps, events, matches] =
+    await Promise.all([
+      supabase.from("companies").select("id, name, is_active").order("name"),
+      supabase.from("projects").select("id", { count: "exact", head: true }),
+      supabase.from("projects").select("id", { count: "exact", head: true }).gte("published_on", weekAgo),
+      supabase
+        .from("collector_runs")
+        .select("source, status, finished_at, started_at, new_count, error")
+        .order("started_at", { ascending: false })
+        .limit(60),
+      Promise.all(
+        SOURCES.map(async (s) => {
+          const { count } = await supabase.from("projects").select("id", { count: "exact", head: true }).eq("source", s.code);
+          return [s.code, count ?? 0] as const;
+        }),
+      ),
+      loadFollowUp(supabase, today),
+      // Attestations expirées ou qui expirent dans les 30 jours (une erreur de lecture ne bloque pas l'accueil).
+      expiringDocuments(supabase, 30).catch(() => []),
+      supabase.from("offer_drafts").select("id", { count: "exact", head: true }).in("status", ["brouillon", "pret"]),
+      supabase.from("follow_ups").select("id", { count: "exact", head: true }).eq("status", "a_valider"),
+      buildAgendaEvents(supabase, { from: today, to: addDays(today, AGENDA_DAYS) }).catch(() => null),
+      // Projets pertinents de la semaine, du plus récent au plus ancien (toutes entreprises).
+      supabase
+        .from("project_matches")
+        .select("project_id, company_id, score, priority, published_on")
+        .gte("score", 2)
+        .gte("published_on", weekAgo)
+        .order("published_on", { ascending: false })
+        .order("project_id")
+        .limit(MATCH_ROWS),
+    ]);
 
+  const activeCompanies = (companies.data ?? []).filter((c) => c.is_active);
   // Projets pertinents des 7 derniers jours, par entreprise (comptés en base : pas de limite de lignes).
   const matchCounts = new Map(
     await Promise.all(
-      (companies.data ?? []).map(async (c) => {
+      activeCompanies.map(async (c) => {
         const { count } = await supabase
           .from("project_matches")
           .select("project_id", { count: "exact", head: true })
@@ -48,19 +117,32 @@ async function loadDashboard(supabase: Supabase) {
       }),
     ),
   );
-  const totals = new Map<string, number>(sourceCounts);
 
   // Dernier passage par source (la liste est triée du plus récent au plus ancien).
   const lastRuns = new Map<string, NonNullable<typeof runs.data>[number]>();
   for (const run of runs.data ?? []) {
     if (!lastRuns.has(run.source)) lastRuns.set(run.source, run);
   }
-  return { companies, projectsTotal, projectsWeek, lastRuns, matchCounts, totals, followUp, documents };
+
+  return {
+    today,
+    activeCompanies,
+    projectsTotal: projectsTotal.count ?? 0,
+    projectsWeek: projectsWeek.count ?? 0,
+    lastRuns,
+    totals: new Map<string, number>(sourceCounts),
+    followUp,
+    documents,
+    drafts: drafts.count ?? 0,
+    followUps: followUps.count ?? 0,
+    events,
+    matchRows: matches.data ?? [],
+    matchCounts,
+  };
 }
 
 /** Suivi commercial : actions prévues aujourd'hui ou en retard, devis en attente de réponse. */
-async function loadFollowUp(supabase: Supabase) {
-  const today = todayZurich();
+async function loadFollowUp(supabase: Supabase, today: string) {
   const [due, quotes] = await Promise.all([
     supabase
       .from("offer_drafts")
@@ -70,15 +152,9 @@ async function loadFollowUp(supabase: Supabase) {
       .lte("next_action_on", today)
       .order("next_action_on", { ascending: true })
       .limit(5),
-    supabase
-      .from("offer_drafts")
-      .select("outcome_amount", { count: "exact" })
-      .eq("status", "envoye")
-      .eq("outcome", "devis")
-      .limit(1000),
+    supabase.from("offer_drafts").select("outcome_amount", { count: "exact" }).eq("status", "envoye").eq("outcome", "devis").limit(1000),
   ]);
   return {
-    today,
     due: due.data ?? [],
     dueCount: due.count ?? 0,
     quoteCount: quotes.count ?? 0,
@@ -86,218 +162,403 @@ async function loadFollowUp(supabase: Supabase) {
   };
 }
 
-export default async function DashboardPage() {
-  const { supabase } = await requireUser();
-  const { companies, projectsTotal, projectsWeek, lastRuns, matchCounts, totals, followUp, documents } = await loadDashboard(supabase);
+type MatchRow = { project_id: string; company_id: string; score: number | null; priority: boolean | null };
 
-  const activeCompanies = (companies.data ?? []).filter((c) => c.is_active);
+/** Projets distincts dans l'ordre des correspondances, avec le meilleur score et les entreprises concernées. */
+function groupMatches(rows: MatchRow[], companyId: string | null) {
+  const byProject = new Map<string, { score: number; priority: boolean; companyIds: string[] }>();
+  for (const row of rows) {
+    if (companyId && row.company_id !== companyId) continue;
+    const entry = byProject.get(row.project_id) ?? { score: 0, priority: false, companyIds: [] };
+    entry.score = Math.max(entry.score, row.score ?? 0);
+    entry.priority ||= row.priority === true;
+    entry.companyIds.push(row.company_id);
+    byProject.set(row.project_id, entry);
+  }
+  return byProject;
+}
 
-  const weekTotal = projectsWeek.count ?? 0;
+async function loadOpportunities(supabase: Supabase, ids: string[]) {
+  if (ids.length === 0) return [];
+  const { data } = await supabase
+    .from("projects")
+    .select("id, title, description, nature, commune, canton, kind, offer_deadline, published_on, project_analyses(summary)")
+    .in("id", ids);
+  const byId = new Map((data ?? []).map((p) => [p.id, p]));
+  return ids.map((id) => byId.get(id)).filter((p) => p != null);
+}
+
+export default async function HomePage({ searchParams }: { searchParams: Promise<{ entreprise?: string }> }) {
+  const { entreprise } = await searchParams;
+  const { supabase, user } = await requireUser();
+  const [data, profile] = await Promise.all([loadDashboard(supabase), getProfile(supabase, user.id)]);
+  const { today, activeCompanies, followUp, documents, events } = data;
+
+  const company = activeCompanies.find((c) => c.id === entreprise) ?? null;
+  const allRelevant = groupMatches(data.matchRows, null);
+  const relevant = company ? groupMatches(data.matchRows, company.id) : allRelevant;
+  const shownIds = [...relevant.keys()].slice(0, OPPORTUNITIES_SHOWN);
+  const opportunities = await loadOpportunities(supabase, shownIds);
+  const companyNames = new Map(activeCompanies.map((c) => [c.id, c.name]));
+
+  const firstName = capitalize(displayName(profile?.full_name, user.email).split(" ")[0]);
+  const truncated = data.matchRows.length >= MATCH_ROWS;
+  const relevantCount = allRelevant.size;
+  const summary =
+    relevantCount === 0
+      ? `Aucun nouveau projet pertinent cette semaine, sur ${data.projectsWeek.toLocaleString("fr-CH")} publiés.`
+      : `${truncated ? "Plus de " : ""}${relevantCount.toLocaleString("fr-CH")} ${plural(relevantCount, "nouveau projet pertinent", "nouveaux projets pertinents")} cette semaine, sur ${data.projectsWeek.toLocaleString("fr-CH")} publiés.`;
+
+  const hasTasks = data.drafts > 0 || data.followUps > 0 || followUp.dueCount > 0 || followUp.quoteCount > 0 || documents.length > 0;
   const moreDue = followUp.dueCount - followUp.due.length;
   const shownDocuments = documents.slice(0, DOCUMENTS_SHOWN);
+  const nextEvents = events?.slice(0, EVENTS_SHOWN) ?? [];
+  const yesterday = addDays(today, -1);
 
   return (
-    <div className="space-y-8">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-sm font-medium text-accent">Vue d&apos;ensemble</p>
-          <h1 className="mt-1 text-3xl font-semibold tracking-tight">Tableau de bord</h1>
-          <p className="mt-1 text-sm text-muted">Chantiers repérés en Suisse romande pour vos entreprises.</p>
+    <div className="space-y-8 lg:space-y-10">
+      <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between lg:gap-8">
+        <div className="min-w-0">
+          <h1 className="font-display text-page-sm text-fg lg:text-page">Bonjour {firstName}</h1>
+          <p className="mt-1.5 text-body text-muted">
+            <span className="text-fg-2">{capitalize(longDay.format(new Date()))}.</span> {summary}
+          </p>
         </div>
         <CollectButton />
       </header>
 
-      <section className="grid gap-4 sm:grid-cols-3">
-        <Stat label="Nouveaux projets" hint="7 derniers jours" value={weekTotal} href="/projets" highlight />
-        <Stat label="Projets en base" hint="Toutes sources" value={projectsTotal.count ?? 0} href="/projets" />
-        <Stat label="Entreprises actives" hint="Profils de ciblage" value={activeCompanies.length} href="/entreprises" />
-      </section>
-
-      {documents.length > 0 && (
-        <Panel title="Documents à renouveler">
-          <ul className="divide-y divide-line">
-            {shownDocuments.map((d) => (
-              <li key={d.id}>
-                <Link
-                  href={`/entreprises/${d.company_id}#documents`}
-                  className="-mx-2 flex items-center justify-between gap-4 rounded-lg px-2 py-3 transition-colors hover:bg-surface-2"
+      {/* Ordinateur : à gauche les tâches puis les opportunités, à droite les échéances ; téléphone : dans l'ordre du code. */}
+      <div className="grid items-start gap-6 lg:grid-cols-12 lg:grid-rows-[auto_1fr] lg:gap-8">
+        <Panel title="À faire" flush className="lg:col-span-7">
+          {hasTasks ? (
+            <ul className={listClass}>
+              {data.drafts > 0 && (
+                <TaskRow
+                  icon={Inbox}
+                  title={`${data.drafts} ${plural(data.drafts, "brouillon à relire et envoyer", "brouillons à relire et envoyer")}`}
+                  detail="Rien ne part sans votre validation."
+                  action={{ href: "/a-valider", label: "Relire" }}
+                />
+              )}
+              {data.followUps > 0 && (
+                <TaskRow
+                  icon={BellRing}
+                  title={`${data.followUps} ${plural(data.followUps, "relance prête à envoyer", "relances prêtes à envoyer")}`}
+                  detail="Envois restés sans réponse et permis délivrés."
+                  action={{ href: "/a-valider#relances", label: "Voir les relances" }}
+                />
+              )}
+              {followUp.dueCount > 0 && (
+                <TaskRow
+                  icon={SquareKanban}
+                  title={`${followUp.dueCount} ${plural(followUp.dueCount, "action de suivi", "actions de suivi")} pour aujourd'hui ou en retard`}
+                  action={{ href: "/suivi", label: "Ouvrir le suivi" }}
                 >
-                  <div className="min-w-0">
-                    <p className="truncate font-medium">{d.label ?? docTypeShort(d.doc_type)}</p>
-                    <p className="mt-0.5 truncate text-sm text-muted">{d.company_name}</p>
-                  </div>
-                  <div className="shrink-0 text-right">
-                    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_BADGE[d.status.kind]}`}>{statusLabel(d.status)}</span>
-                    <p className="mt-1 text-[11px] text-muted">{formatDate(d.expires_on)}</p>
-                  </div>
-                </Link>
-              </li>
-            ))}
-          </ul>
-          {documents.length > shownDocuments.length && (
-            <p className="pt-2 text-sm text-muted">
-              Et {documents.length - shownDocuments.length} autre{documents.length - shownDocuments.length > 1 ? "s" : ""} dans les fiches des entreprises.
-            </p>
+                  <ul className="space-y-1">
+                    {followUp.due.map((d) => {
+                      const late = d.next_action_on != null && d.next_action_on < today;
+                      return (
+                        <li key={d.id}>
+                          <SubRow href={`/projets/${d.project_id}/offre/${d.company_id}`}>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate font-medium text-fg">{d.projects?.title ?? d.projects?.description ?? "Projet"}</span>
+                              <Meta className="mt-0.5">
+                                <MetaItem kind="company">{d.companies?.name}</MetaItem>
+                              </Meta>
+                            </span>
+                            {late ? (
+                              <Badge tone="danger" title={`Prévue le ${formatDate(d.next_action_on)}`}>
+                                En retard
+                              </Badge>
+                            ) : (
+                              <Badge tone="signal">Aujourd&apos;hui</Badge>
+                            )}
+                          </SubRow>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {moreDue > 0 && (
+                    <p className="mt-1 px-3 text-small text-muted">
+                      Et {moreDue} {plural(moreDue, "autre", "autres")} dans le suivi.
+                    </p>
+                  )}
+                </TaskRow>
+              )}
+              {followUp.quoteCount > 0 && (
+                <TaskRow
+                  icon={Receipt}
+                  title={`${followUp.quoteCount} ${plural(followUp.quoteCount, "devis en attente de réponse", "devis en attente de réponse")}`}
+                  detail={followUp.quoteAmount > 0 ? `${formatChf(followUp.quoteAmount)} au total.` : "Montants non renseignés."}
+                  action={{ href: "/suivi#devis", label: "Voir les devis" }}
+                />
+              )}
+              {documents.length > 0 && (
+                <TaskRow
+                  icon={FileWarning}
+                  title={`${documents.length} ${plural(documents.length, "document à renouveler", "documents à renouveler")}`}
+                  detail="Attestations expirées ou qui expirent dans les 30 jours."
+                >
+                  <ul className="space-y-1">
+                    {shownDocuments.map((d) => (
+                      <li key={d.id}>
+                        <SubRow href={`/entreprises/${d.company_id}#documents`}>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-medium text-fg">{d.label ?? docTypeShort(d.doc_type)}</span>
+                            <Meta className="mt-0.5">
+                              <MetaItem kind="company">{d.company_name}</MetaItem>
+                              <MetaItem kind="date">{formatDate(d.expires_on)}</MetaItem>
+                            </Meta>
+                          </span>
+                          <Badge tone={DOC_TONES[d.status.kind]}>{statusLabel(d.status)}</Badge>
+                        </SubRow>
+                      </li>
+                    ))}
+                  </ul>
+                  {documents.length > shownDocuments.length && (
+                    <p className="mt-1 px-3 text-small text-muted">
+                      Et {documents.length - shownDocuments.length} {plural(documents.length - shownDocuments.length, "autre", "autres")} dans les fiches
+                      des entreprises.
+                    </p>
+                  )}
+                </TaskRow>
+              )}
+            </ul>
+          ) : (
+            <EmptyState icon={<CircleCheck aria-hidden />} title="Tout est à jour">
+              Aucun brouillon, relance ni action en attente. Lancez la collecte pour chercher de nouveaux projets.
+            </EmptyState>
           )}
         </Panel>
-      )}
 
-      <section className="grid gap-6 lg:grid-cols-5">
-        <Panel title="Projets pertinents par entreprise" action={{ href: "/entreprises", label: "Gérer" }} className="lg:col-span-3">
-          <ul className="divide-y divide-line">
-            {activeCompanies.map((c) => {
-              const count = matchCounts.get(c.id) ?? 0;
-              return (
-                <li key={c.id}>
-                  <Link
-                    href={`/projets?entreprise=${c.id}`}
-                    className="-mx-2 flex items-center justify-between gap-4 rounded-lg px-2 py-3 transition-colors hover:bg-surface-2"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate font-medium">{c.name}</p>
-                      <p className="mt-0.5 truncate text-sm text-muted">
-                        {c.cfc_codes.map((code) => CFC_LABELS[code] ?? `CFC ${code}`).join(" · ") || "Aucun métier défini"}
-                      </p>
-                    </div>
-                    <div className="shrink-0 text-right">
-                      <p className={`text-xl font-semibold tabular-nums ${count > 0 ? "text-fg" : "text-faint"}`}>{count}</p>
-                      <p className="text-[11px] text-muted">cette semaine</p>
-                    </div>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
+        <Panel
+          title="Prochaines échéances"
+          flush
+          className="lg:col-span-5 lg:row-span-2"
+          action={
+            <Link href="/agenda" className={panelLinkClass}>
+              Voir l&apos;agenda
+            </Link>
+          }
+        >
+          {events === null ? (
+            <p className="px-5 pb-3 text-small text-danger lg:px-6">Les échéances n&apos;ont pas pu être lues. Rechargez la page.</p>
+          ) : nextEvents.length === 0 ? (
+            <EmptyState icon={<CalendarClock aria-hidden />} title="Aucune échéance">
+              Rien de prévu dans les {AGENDA_DAYS} prochains jours.
+            </EmptyState>
+          ) : (
+            <ul className={listClass}>
+              {nextEvents.map((event) => (
+                <EventRow key={event.uid} event={event} today={today} />
+              ))}
+            </ul>
+          )}
         </Panel>
 
-        <Panel title="Sources de données" className="lg:col-span-2">
-          <ul className="divide-y divide-line">
-            {SOURCES.map((s) => {
-              const run = lastRuns.get(s.code);
-              const state = !s.authorized || !s.ready ? "off" : !run ? "idle" : run.status;
-              const dot = { success: "bg-success", error: "bg-danger", running: "bg-accent animate-pulse", queued: "bg-accent", idle: "bg-faint", off: "bg-faint" }[state] ?? "bg-faint";
-              return (
-                <li key={s.code} className="py-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <span className={`size-2 shrink-0 rounded-full ${dot}`} aria-hidden />
-                      <p className="truncate font-medium">{s.label}</p>
-                      <span className="truncate text-xs text-muted">{s.short}</span>
-                    </div>
-                    <p className="shrink-0 text-sm font-semibold tabular-nums">{(totals.get(s.code) ?? 0).toLocaleString("fr-CH")}</p>
-                  </div>
-                  <p className="mt-1 pl-[18px] text-xs text-muted">
-                    {state === "off"
-                      ? "Source désactivée"
-                      : state === "idle"
-                        ? "Jamais collectée"
-                        : state === "running" || state === "queued"
-                          ? "Collecte en cours…"
-                          : `${formatDateTime(run?.finished_at ?? run?.started_at)} · ${run?.new_count ?? 0} nouveau${(run?.new_count ?? 0) > 1 ? "x" : ""}`}
+        <Panel
+          id="opportunites"
+          title="Nouvelles opportunités"
+          description="Projets pertinents publiés ces 7 derniers jours."
+          flush
+          className="lg:col-span-7 lg:row-start-2"
+          action={
+            <Link href={company ? `/projets?entreprise=${company.id}` : "/projets"} className={panelLinkClass}>
+              Voir tous les projets
+            </Link>
+          }
+        >
+          {activeCompanies.length > 0 && (
+            <FilterTabs
+              label="Filtrer par entreprise"
+              className="px-5 pb-3 lg:px-6"
+              tabs={[
+                { href: "/", label: "Toutes", count: relevantCount, active: !company },
+                ...activeCompanies.map((c) => ({
+                  href: `/?entreprise=${c.id}`,
+                  label: c.name,
+                  count: data.matchCounts.get(c.id) ?? 0,
+                  active: company?.id === c.id,
+                })),
+              ]}
+            />
+          )}
+          {opportunities.length > 0 ? (
+            <ul className={cn(listClass, "border-t border-line")}>
+              {opportunities.map((p) => {
+                const match = relevant.get(p.id)!;
+                const analysis = (Array.isArray(p.project_analyses) ? p.project_analyses[0] : p.project_analyses) ?? null;
+                const heading = p.title ?? analysis?.summary ?? p.description ?? p.nature ?? "Projet sans titre";
+                const names = match.companyIds.map((id) => companyNames.get(id)).filter(Boolean);
+                const isNew = p.published_on != null && p.published_on >= yesterday;
+                return (
+                  <li key={p.id}>
+                    <Link href={`/projets/${p.id}`} className="flex min-w-0 flex-col gap-2 px-5 py-4 transition-colors hover:bg-surface-2 sm:flex-row sm:items-center sm:gap-6 lg:px-6">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                          <ScoreBadge score={match.score} />
+                          <Tag kind={p.kind} />
+                          {match.priority && <Badge tone="accent">Commune prioritaire</Badge>}
+                          {isNew && <Badge tone="signal">Nouveau</Badge>}
+                        </div>
+                        <p className="mt-1.5 line-clamp-2 font-medium text-fg">{heading}</p>
+                        <Meta className="mt-1.5">
+                          <MetaItem kind="place">{[p.commune, p.canton].filter(Boolean).join(", ")}</MetaItem>
+                          {!company && names.length > 0 && <MetaItem kind="company">{names.join(", ")}</MetaItem>}
+                          <MetaItem kind="date">{p.published_on ? `Publié le ${formatDate(p.published_on)}` : null}</MetaItem>
+                        </Meta>
+                      </div>
+                      {p.kind === "appel_offres" && p.offer_deadline && <Deadline date={p.offer_deadline} label="Offres" today={today} />}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <EmptyState
+              icon={<SearchX aria-hidden />}
+              title="Aucun projet pertinent cette semaine"
+              action={
+                <ButtonLink href={company ? `/entreprises/${company.id}` : "/entreprises"} size="sm">
+                  Vérifier les entreprises
+                </ButtonLink>
+              }
+            >
+              Lancez la collecte, ou vérifiez les métiers et les cantons {company ? "de l'entreprise" : "des entreprises"}.
+            </EmptyState>
+          )}
+        </Panel>
+      </div>
+
+      <Panel
+        title="Sources"
+        description={`${data.projectsTotal.toLocaleString("fr-CH")} projets en base, ${activeCompanies.length} ${plural(activeCompanies.length, "entreprise active", "entreprises actives")}.`}
+      >
+        <ul className="grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-5">
+          {SOURCES.map((s) => {
+            const run = data.lastRuns.get(s.code);
+            const health = sourceHealth(s, run);
+            return (
+              <li key={s.code} className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className={cn("size-2 shrink-0 rounded-full", HEALTH[health.state].dot)} aria-hidden />
+                  <p className="truncate font-medium text-fg">{s.label}</p>
+                </div>
+                <div className="mt-0.5 space-y-0.5 pl-4 text-small">
+                  {s.short !== s.label && <p className="truncate text-muted">{s.short}</p>}
+                  <p className={HEALTH[health.state].text}>{health.label}</p>
+                  {run && health.state !== "off" && health.state !== "running" && (
+                    <p className="text-muted tabular-nums">{formatDateTime(run.finished_at ?? run.started_at)}</p>
+                  )}
+                  <p className="text-muted tabular-nums">
+                    {run && health.state !== "off" ? `${run.new_count ?? 0} ${plural(run.new_count ?? 0, "nouveau", "nouveaux")}, ` : ""}
+                    {(data.totals.get(s.code) ?? 0).toLocaleString("fr-CH")} en base
                   </p>
-                  {state === "error" && run?.error && (
-                    <p title={run.error} className="mt-1 line-clamp-2 pl-[18px] text-xs text-danger">
+                  {health.state === "error" && run?.error && (
+                    <p title={run.error} className="line-clamp-2 text-danger">
                       {run.error}
                     </p>
                   )}
-                </li>
-              );
-            })}
-          </ul>
-        </Panel>
-      </section>
-
-      <section className="grid gap-6 lg:grid-cols-5">
-        <Panel title="Suivi : actions à faire" action={{ href: "/suivi", label: "Ouvrir le suivi" }} className="lg:col-span-3">
-          {followUp.dueCount === 0 ? (
-            <p className="py-3 text-sm text-muted">Aucune action prévue aujourd&apos;hui ni en retard.</p>
-          ) : (
-            <>
-              <ul className="divide-y divide-line">
-                {followUp.due.map((d) => {
-                  const late = d.next_action_on != null && d.next_action_on < followUp.today;
-                  return (
-                    <li key={d.id}>
-                      <Link
-                        href={`/projets/${d.project_id}/offre/${d.company_id}`}
-                        className="-mx-2 flex items-center justify-between gap-4 rounded-lg px-2 py-3 transition-colors hover:bg-surface-2"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate font-medium">{d.projects?.title ?? d.projects?.description ?? "Projet"}</p>
-                          <p className="mt-0.5 truncate text-sm text-muted">{d.companies?.name}</p>
-                        </div>
-                        <div className="shrink-0 text-right">
-                          <p className={`text-sm font-medium ${late ? "text-danger" : "text-fg-2"}`}>{late ? "En retard" : "Aujourd'hui"}</p>
-                          {late && <p className="text-[11px] text-muted">depuis le {formatDate(d.next_action_on)}</p>}
-                        </div>
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-              {moreDue > 0 && (
-                <p className="pt-2 text-sm text-muted">
-                  Et {moreDue} autre{moreDue > 1 ? "s" : ""} dans le suivi.
-                </p>
-              )}
-            </>
-          )}
-        </Panel>
-
-        <Panel title="Devis en cours" action={{ href: "/suivi#devis", label: "Voir les devis" }} className="lg:col-span-2">
-          <p className="mt-2 text-4xl font-semibold tracking-tight tabular-nums">{followUp.quoteCount.toLocaleString("fr-CH")}</p>
-          <p className="mt-1 text-sm text-muted">
-            {followUp.quoteCount === 0
-              ? "Aucun devis en attente de réponse."
-              : followUp.quoteAmount > 0
-                ? `${formatChf(followUp.quoteAmount)} au total, en attente de réponse.`
-                : "En attente de réponse (montants non renseignés)."}
-          </p>
-        </Panel>
-      </section>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </Panel>
     </div>
   );
 }
 
-function Stat({ label, hint, value, href, highlight }: { label: string; hint: string; value: number; href: string; highlight?: boolean }) {
+type HealthState = "ok" | "old" | "error" | "running" | "idle" | "off";
+
+const HEALTH: Record<HealthState, { dot: string; text: string }> = {
+  ok: { dot: "bg-success", text: "text-success" },
+  old: { dot: "bg-warning", text: "text-warning" },
+  error: { dot: "bg-danger", text: "text-danger" },
+  running: { dot: "bg-accent", text: "text-accent" },
+  idle: { dot: "bg-faint", text: "text-muted" },
+  off: { dot: "bg-faint", text: "text-muted" },
+};
+
+function sourceHealth(
+  source: (typeof SOURCES)[number],
+  run: { status: string; finished_at: string | null; started_at: string } | undefined,
+): { state: HealthState; label: string } {
+  if (!source.authorized || !source.ready) return { state: "off", label: "Source désactivée" };
+  if (!run) return { state: "idle", label: "Jamais collectée" };
+  if (run.status === "running" || run.status === "queued") return { state: "running", label: "Collecte en cours…" };
+  if (run.status === "error") return { state: "error", label: "Dernière collecte en échec" };
+  const age = Date.now() - Date.parse(run.finished_at ?? run.started_at);
+  return age > STALE_MS ? { state: "old", label: "Pas de collecte depuis 2 jours" } : { state: "ok", label: "À jour" };
+}
+
+/** Ligne de la liste « À faire » : icône, phrase, détail, bouton ; éléments détaillés dessous (children). */
+function TaskRow({
+  icon: Icon,
+  title,
+  detail,
+  action,
+  children,
+}: {
+  icon: LucideIcon;
+  title: string;
+  detail?: string;
+  action?: { href: string; label: string };
+  children?: React.ReactNode;
+}) {
   return (
-    <Link
-      href={href}
-      className={`group relative overflow-hidden rounded-2xl border p-5 transition-colors ${
-        highlight ? "border-accent/40 bg-accent-soft hover:border-accent" : "border-line bg-surface hover:border-line-strong"
-      }`}
-    >
-      <p className="text-xs font-medium uppercase tracking-wider text-muted">{label}</p>
-      <p className={`mt-2 text-4xl font-semibold tracking-tight tabular-nums ${highlight ? "text-accent" : ""}`}>
-        {value.toLocaleString("fr-CH")}
-      </p>
-      <p className="mt-1 text-xs text-muted">{hint}</p>
+    <li className="px-5 py-4 lg:px-6">
+      <div className="flex items-start gap-4">
+        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-signal-soft text-on-signal dark:text-signal">
+          <Icon aria-hidden />
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0 pt-1.5 sm:pt-0">
+            <p className="font-medium text-fg">{title}</p>
+            {detail && <p className="text-small text-muted">{detail}</p>}
+          </div>
+          {action && (
+            <ButtonLink href={action.href} size="sm" className="self-start sm:self-center">
+              {action.label}
+            </ButtonLink>
+          )}
+        </div>
+      </div>
+      {children && <div className="mt-3 -mr-2 ml-10 sm:ml-[52px]">{children}</div>}
+    </li>
+  );
+}
+
+function SubRow({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <Link href={href} className="-ml-3 flex min-w-0 items-center gap-3 rounded-row px-3 py-2 text-[15px] transition-colors hover:bg-surface-2">
+      {children}
     </Link>
   );
 }
 
-function Panel({
-  title,
-  action,
-  className = "",
-  children,
-}: {
-  title: string;
-  action?: { href: string; label: string };
-  className?: string;
-  children: React.ReactNode;
-}) {
+/** Titre sans le préfixe « Remise des offres — » ou « Fin d'enquête — », déjà dit par le type affiché dessous. */
+function eventTitle(event: AgendaEvent) {
+  if (event.type !== "delai_offre" && event.type !== "fin_enquete") return event.title;
+  const index = event.title.indexOf(" — ");
+  return index >= 0 ? event.title.slice(index + 3) : event.title;
+}
+
+function EventRow({ event, today }: { event: AgendaEvent; today: string }) {
+  const Icon = EVENT_ICONS[event.type] ?? FileText;
   return (
-    <div className={`min-w-0 rounded-2xl border border-line bg-surface p-5 ${className}`}>
-      <div className="mb-2 flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-fg-2">{title}</h2>
-        {action && (
-          <Link href={action.href} className="text-sm font-medium text-accent hover:underline">
-            {action.label}
-          </Link>
-        )}
-      </div>
-      {children}
-    </div>
+    <li>
+      <Link href={event.href} className="flex min-w-0 items-start gap-3 px-5 py-3.5 transition-colors hover:bg-surface-2 lg:px-6">
+        <Icon className="mt-0.5 text-muted" aria-hidden />
+        <span className="min-w-0 flex-1">
+          <span className="line-clamp-2 text-[15px] font-medium text-fg">{eventTitle(event)}</span>
+          <span className="mt-0.5 flex flex-wrap items-center gap-2 text-small text-muted">
+            {EVENT_TYPES[event.type].label}
+            {event.mandatory && <Badge tone="danger">Obligatoire</Badge>}
+          </span>
+        </span>
+        <Deadline date={event.start ?? event.date} today={today} className="mt-0.5" />
+      </Link>
+    </li>
   );
 }
