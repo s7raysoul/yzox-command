@@ -211,7 +211,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const opportunities = await loadOpportunities(supabase, shownIds);
   const companyNames = new Map(activeCompanies.map((c) => [c.id, c.name]));
 
-  const firstName = capitalize(displayName(profile?.full_name, user.email).split(" ")[0]);
+  // Nom complet du profil (« Fabrice Sousa »), sinon le début de l'e-mail.
+  const greetingName = capitalize(displayName(profile?.full_name, user.email));
   const truncated = data.matchRows.length >= MATCH_ROWS;
   const relevantCount = allRelevant.size;
   const companyCount = company ? (data.matchCounts.get(company.id) ?? 0) : 0;
@@ -238,7 +239,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     <div className="space-y-8 lg:space-y-10">
       <header className="min-w-0">
         <div className="min-w-0">
-          <h1 className="font-display text-page-sm text-fg lg:text-page">Bonjour {firstName}</h1>
+          <h1 className="font-display text-page-sm text-fg lg:text-page">Bonjour {greetingName}</h1>
           <p className="mt-1.5 text-body text-muted">
             <span className="text-fg-2">{capitalize(longDay.format(new Date()))}.</span> {headline(data)}
           </p>

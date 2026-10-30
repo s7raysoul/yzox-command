@@ -331,7 +331,7 @@ Toujours `EmptyState` : icône parlante, titre court (« Aucun projet pour ces c
 
 L'écran du matin, **les tâches d'abord** :
 
-1. En-tête sans bouton : « Bonjour {prénom} », la date en mots, puis ce qui attend l'utilisateur (« 10 brouillons vous attendent. »). Les chiffres de la semaine vont dans « Nouvelles opportunités ».
+1. En-tête sans bouton : « Bonjour {nom complet du profil} » (« Bonjour Fabrice Sousa »), la date en mots, puis ce qui attend l'utilisateur (« 10 brouillons vous attendent. »). Les chiffres de la semaine vont dans « Nouvelles opportunités ».
 2. Ordinateur, première rangée : à gauche « À faire » puis « Sources » (7 colonnes), à droite « Prochaines échéances » (5 colonnes). Téléphone : À faire, Échéances, Opportunités, Sources.
 3. « À faire » : chaque ligne est un lien entier (icône teintée, phrase, détail). Sur ordinateur, un bouton à droite dit l'action ; **le premier est le bouton principal de la page** (« Relire les brouillons »), les autres sont secondaires. Au téléphone, un chevron à la place du bouton. Teinte de l'icône : jaune pour ce qui est à traiter (brouillons, relances, actions du jour), rouge pour le retard ou l'expiré, orange pour ce qui expire bientôt, gris pour l'information (devis).
 4. « Prochaines échéances » : titre sur toute la largeur, puis une ligne avec la `Deadline`, la commune et l'entreprise (ou « 3 entreprises », liste en info-bulle).
