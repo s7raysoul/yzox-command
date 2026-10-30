@@ -110,7 +110,7 @@ export function EstimateUpload({ projectId, companies, selectedId }: { projectId
           </p>
           <Link
             href={`/entreprises/${company.id}/prix`}
-            className="inline-flex h-10 shrink-0 items-center text-small font-medium text-accent hover:underline lg:h-8"
+            className="inline-flex h-10 shrink-0 items-center text-small font-medium text-accent hover:underline pointer-fine:lg:h-8"
           >
             Ajouter les prix de l&apos;entreprise
           </Link>

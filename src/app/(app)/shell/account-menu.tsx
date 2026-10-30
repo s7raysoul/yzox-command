@@ -14,7 +14,7 @@ export function AccountActions({ itemClassName, role, onNavigate }: { itemClassN
         <KeyRound aria-hidden />
         Changer mon mot de passe
       </Link>
-      <form action={signOut}>
+      <form action={signOut} role={role ? "none" : undefined}>
         <button type="submit" role={role} className={itemClassName}>
           <LogOut aria-hidden />
           Se déconnecter
@@ -40,9 +40,8 @@ export function AccountMenu({ name, email, variant }: { name: string; email: str
         placement="bottom-end"
         triggerClassName="grid size-10 place-items-center rounded-full hover:bg-surface-2"
         trigger={<Avatar name={name} />}
+        header={header}
       >
-        {header}
-        <div className="my-1 border-t border-line" />
         <AccountActions role="menuitem" itemClassName={menuItemClass} />
       </Menu>
     );

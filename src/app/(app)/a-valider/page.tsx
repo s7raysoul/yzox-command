@@ -11,7 +11,7 @@ import { Panel, listClass, panelLinkClass, rowClass } from "@/components/ui/pane
 import { Tag } from "@/components/ui/tag";
 import { FOLLOWUP_DAYS } from "@/followups/config";
 import { requireUser } from "@/lib/auth";
-import { formatDate, relativeDateTime, todayZurich } from "@/lib/format";
+import { projectHeading, relativeDateTime, shortDate, todayZurich } from "@/lib/format";
 import { companiesWithMail } from "@/mail/send";
 import type { OfferContent } from "@/offers/draft";
 import { signatureBlock } from "@/offers/emails";
@@ -31,7 +31,7 @@ function daysSince(value: string | null | undefined) {
 /** Motif de la relance, affiché en pastille. */
 function reasonBadge(reason: string, sentAt: string | null | undefined, decisionOn: string | null | undefined): { label: string; tone: BadgeTone } {
   if (reason === "permis_delivre") {
-    const label = decisionOn ? `Permis délivré le ${formatDate(decisionOn)}` : "Permis délivré";
+    const label = decisionOn ? `Permis délivré le ${shortDate(decisionOn)}` : "Permis délivré";
     return { label, tone: "success" };
   }
   const days = daysSince(sentAt);
@@ -52,17 +52,17 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
   const pendingQuery = supabase
     .from("offer_drafts")
     .select(
-      "id, kind, status, recipient_email, content, updated_at, project_id, company_id, assigned_to, projects(title, description, commune, canton, offer_deadline, inquiry_end), companies(name)",
+      "id, kind, status, recipient_email, content, updated_at, project_id, company_id, assigned_to, projects(title, description, nature, commune, canton, offer_deadline, inquiry_end, project_analyses(summary)), companies(name)",
     )
     .in("status", ["brouillon", "pret"]);
   const sentQuery = supabase
     .from("offer_drafts")
-    .select("id, kind, recipient_email, sent_at, project_id, company_id, projects(title, description), companies(name)")
+    .select("id, kind, recipient_email, sent_at, project_id, company_id, projects(title, description, nature, project_analyses(summary)), companies(name)")
     .eq("status", "envoye");
   const followUpsQuery = supabase
     .from("follow_ups")
     .select(
-      "id, reason, subject, body, recipient_email, send_error, offer_drafts!inner(project_id, company_id, sent_at, assigned_to, profiles(full_name), projects(title, description, commune, decision_on), companies(name))",
+      "id, reason, subject, body, recipient_email, send_error, offer_drafts!inner(project_id, company_id, sent_at, assigned_to, profiles(full_name), projects(title, description, nature, commune, decision_on, project_analyses(summary)), companies(name))",
     )
     .eq("status", "a_valider");
   const [{ data: pending }, { data: sent }, { data: followUps }, { count: mineCount }, members] = await Promise.all([
@@ -107,7 +107,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
             <CountBadge value={drafts.length} label="à relire" />
           </span>
         }
-        description="Préparés chaque matin pour chaque opportunité vaudoise pertinente."
+        description="Préparés chaque matin pour les opportunités très pertinentes, ou à la demande."
         action={drafts.length > 0 || mine ? <PrepareButton /> : undefined}
         flush
       >
@@ -116,8 +116,9 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
             {drafts.map((d) => {
               const content = d.content as unknown as OfferContent;
               const missing = content.missing_info?.length ?? 0;
-              const title = d.projects?.title ?? d.projects?.description ?? "Projet";
-              const href = `/projets/${d.project_id}/offre/${d.company_id}`;
+              const title = projectHeading(d.projects, "Projet");
+              // depuis=a-valider : le lien de retour du brouillon ramène ici.
+              const href = `/projets/${d.project_id}/offre/${d.company_id}?depuis=a-valider`;
               return (
                 <li key={d.id} className="flex flex-col gap-3 px-5 py-4 md:flex-row md:items-start md:justify-between md:gap-6 lg:px-6">
                   <div className="min-w-0 flex-1 space-y-1.5">
@@ -139,9 +140,9 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
                         {d.recipient_email}
                       </MetaItem>
                       {d.projects?.offer_deadline ? (
-                        <Deadline date={d.projects.offer_deadline} label="Délai d'offre" today={today} />
+                        <Deadline date={d.projects.offer_deadline} label="Délai d'offre" today={today} showDate />
                       ) : (
-                        <Deadline date={d.projects?.inquiry_end} label="Fin d'enquête" today={today} />
+                        <Deadline date={d.projects?.inquiry_end} label="Fin d'enquête" today={today} showDate />
                       )}
                     </Meta>
                     <div className="pt-1">
@@ -186,7 +187,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
             <CountBadge value={relances.length} label="à valider" />
           </span>
         }
-        description={`Envois sans réponse depuis ${FOLLOWUP_DAYS} jours et permis délivrés pour un projet vaudois, préparés chaque matin.`}
+        description={`Envois sans réponse depuis ${FOLLOWUP_DAYS} jours et permis délivrés.`}
         action={relances.length > 0 || mine ? <FollowUpsButton /> : undefined}
         flush
       >
@@ -195,7 +196,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
             {relances.map((f) => {
               const draft = f.offer_drafts;
               const badge = reasonBadge(f.reason, draft?.sent_at, draft?.projects?.decision_on);
-              const title = draft?.projects?.title ?? draft?.projects?.description ?? "Projet";
+              const title = projectHeading(draft?.projects, "Projet");
               return (
                 <FollowUpItem
                   key={f.id}
@@ -213,7 +214,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
                     </Badge>
                   </div>
                   <Link
-                    href={draft ? `/projets/${draft.project_id}/offre/${draft.company_id}` : "/a-valider"}
+                    href={draft ? `/projets/${draft.project_id}/offre/${draft.company_id}?depuis=a-valider` : "/a-valider"}
                     className="line-clamp-2 font-medium text-fg hover:text-accent hover:underline"
                   >
                     {title}
@@ -221,7 +222,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
                   <Meta>
                     <MetaItem kind="company">{draft?.companies?.name}</MetaItem>
                     <MetaItem kind="place">{draft?.projects?.commune}</MetaItem>
-                    <MetaItem kind="date">{draft?.sent_at && `Premier e-mail le ${formatDate(draft.sent_at)}`}</MetaItem>
+                    <MetaItem kind="date">{draft?.sent_at && `Premier e-mail le ${shortDate(draft.sent_at, today)}`}</MetaItem>
                     <MetaItem kind="person">{draft?.assigned_to && `Attribué à ${displayName(draft.profiles?.full_name)}`}</MetaItem>
                     <MetaItem kind="email" title="Destinataire">
                       {f.recipient_email}
@@ -241,7 +242,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
             title={mine ? "Aucune relance sur vos brouillons" : "Aucune relance à valider"}
             action={mine ? undefined : <FollowUpsButton align="start" />}
           >
-            Elles sont préparées chaque matin : envoi sans réponse depuis {FOLLOWUP_DAYS} jours, ou permis délivré pour un projet vaudois.
+            Elles sont préparées chaque matin. Les permis délivrés ne sont suivis que pour les projets vaudois.
           </EmptyState>
         )}
       </Panel>
@@ -259,10 +260,10 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
           <ul className={listClass}>
             {sent.map((d) => (
               <li key={d.id}>
-                <Link href={`/projets/${d.project_id}/offre/${d.company_id}`} className={rowClass}>
+                <Link href={`/projets/${d.project_id}/offre/${d.company_id}?depuis=a-valider`} className={rowClass}>
                   <Send className="shrink-0 text-faint max-sm:hidden" aria-hidden />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium text-fg">{d.projects?.title ?? d.projects?.description ?? "Projet"}</span>
+                    <span className="block truncate font-medium text-fg">{projectHeading(d.projects, "Projet")}</span>
                     <Meta className="mt-0.5">
                       <MetaItem kind="company">{d.companies?.name}</MetaItem>
                       <MetaItem kind="email" title="Destinataire">

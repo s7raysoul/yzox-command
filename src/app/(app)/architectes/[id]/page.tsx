@@ -9,7 +9,7 @@ import { Panel, listClass } from "@/components/ui/panel";
 import { ScoreBadge } from "@/components/ui/score";
 import { Tag } from "@/components/ui/tag";
 import { requireUser } from "@/lib/auth";
-import { formatDate, relativeDateTime } from "@/lib/format";
+import { projectHeading, relativeDateTime, shortDate } from "@/lib/format";
 import { UUID_RE } from "@/lib/validation";
 import { OUTCOMES, type OutcomeCode } from "@/offers/outcomes";
 import { PageHeader } from "../../page-header";
@@ -49,14 +49,14 @@ export default async function ArchitectPage({ params }: { params: Promise<{ id: 
     supabase.from("architect_overview").select("*").eq("id", id).maybeSingle(),
     supabase
       .from("projects")
-      .select("id, title, description, nature, commune, canton, kind, published_on")
+      .select("id, title, description, nature, commune, canton, kind, published_on, project_analyses(summary)")
       .eq("architect_id", id)
       .order("published_on", { ascending: false, nullsFirst: false })
       .limit(PROJECT_LIMIT),
     // Historique des envois sur tous les projets du bureau.
     supabase
       .from("offer_drafts")
-      .select("id, kind, sent_at, recipient_email, outcome, project_id, company_id, companies(name), projects!inner(architect_id, title, description, commune)")
+      .select("id, kind, sent_at, recipient_email, outcome, project_id, company_id, companies(name), projects!inner(architect_id, title, description, nature, commune, project_analyses(summary))")
       .eq("projects.architect_id", id)
       .eq("status", "envoye")
       .order("sent_at", { ascending: false, nullsFirst: false })
@@ -194,10 +194,10 @@ export default async function ArchitectPage({ params }: { params: Promise<{ id: 
                           {score > 0 && <ScoreBadge score={score} />}
                           <Tag kind={p.kind} />
                         </span>
-                        <span className="line-clamp-2 font-medium text-fg">{p.title ?? p.description ?? p.nature ?? "Projet sans titre"}</span>
+                        <span className="line-clamp-2 font-medium text-fg">{projectHeading(p)}</span>
                         <Meta>
                           <MetaItem kind="place">{[p.commune, p.canton].filter(Boolean).join(", ")}</MetaItem>
-                          <MetaItem kind="date">{p.published_on && `Publié le ${formatDate(p.published_on)}`}</MetaItem>
+                          <MetaItem kind="date">{p.published_on && `Publié le ${shortDate(p.published_on)}`}</MetaItem>
                         </Meta>
                       </Link>
                     </li>
@@ -223,10 +223,10 @@ export default async function ArchitectPage({ params }: { params: Promise<{ id: 
                         className={cn(linkRow, "sm:flex-row sm:items-start sm:justify-between sm:gap-4")}
                       >
                         <div className="min-w-0 space-y-1">
-                          <p className="line-clamp-2 font-medium text-fg">{d.projects.title ?? d.projects.description ?? "Projet"}</p>
+                          <p className="line-clamp-2 font-medium text-fg">{projectHeading(d.projects, "Projet")}</p>
                           <Meta>
                             <MetaItem kind="company">{d.companies?.name}</MetaItem>
-                            <MetaItem kind="date">{d.sent_at && `Envoyé le ${formatDate(d.sent_at)}`}</MetaItem>
+                            <MetaItem kind="date">{d.sent_at && `Envoyé le ${shortDate(d.sent_at)}`}</MetaItem>
                             <MetaItem kind="email">{d.recipient_email}</MetaItem>
                           </Meta>
                         </div>

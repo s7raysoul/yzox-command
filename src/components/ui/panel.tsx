@@ -45,4 +45,4 @@ export const listClass = "divide-y divide-line";
 export const rowClass = "flex min-w-0 items-center gap-4 px-5 py-3.5 transition-colors hover:bg-surface-2 lg:px-6";
 
 /** Lien d'action d'en-tête de panneau (« Voir tout »). */
-export const panelLinkClass = "inline-flex h-10 items-center gap-1 rounded-control px-2 text-small font-medium text-accent hover:bg-accent-soft lg:h-8";
+export const panelLinkClass = "inline-flex h-10 items-center gap-1 rounded-control px-2 text-small font-medium text-accent hover:bg-accent-soft pointer-fine:lg:h-8";

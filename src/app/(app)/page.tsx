@@ -31,8 +31,8 @@ import { expiringDocuments } from "@/documents/expiring";
 import { addDays, statusLabel, type DocumentStatusKind } from "@/documents/status";
 import { docTypeShort } from "@/documents/types";
 import { getProfile, requireUser } from "@/lib/auth";
-import { formatDate, relativeDateTime, relativeDay, todayZurich, zurichNowTime } from "@/lib/format";
-import { SOURCES } from "@/lib/referentiels";
+import { projectHeading, relativeDateTime, relativeDay, shortDate, todayZurich, zurichNowTime } from "@/lib/format";
+import { CFC_LABELS, SOURCE_LABELS, SOURCES } from "@/lib/referentiels";
 import { formatChf } from "@/offers/outcomes";
 import { displayName } from "@/team/rules";
 import { CollectButton } from "./collect-button";
@@ -75,7 +75,7 @@ async function loadDashboard(supabase: Supabase) {
   const weekAgo = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString().slice(0, 10);
   const [companies, projectsTotal, projectsWeek, runs, sourceCounts, followUp, documents, drafts, followUps, events, matches] =
     await Promise.all([
-      supabase.from("companies").select("id, name, is_active").order("name"),
+      supabase.from("companies").select("id, name, cfc_codes, is_active").order("name"),
       supabase.from("projects").select("id", { count: "exact", head: true }),
       supabase.from("projects").select("id", { count: "exact", head: true }).gte("published_on", weekAgo),
       supabase
@@ -150,7 +150,7 @@ async function loadFollowUp(supabase: Supabase, today: string) {
   const [due, quotes] = await Promise.all([
     supabase
       .from("offer_drafts")
-      .select("id, project_id, company_id, next_action_on, projects(title, description), companies(name)", { count: "exact" })
+      .select("id, project_id, company_id, next_action_on, projects(title, description, nature, project_analyses(summary)), companies(name)", { count: "exact" })
       .eq("status", "envoye")
       .or("outcome.is.null,outcome.not.in.(gagne,perdu)")
       .lte("next_action_on", today)
@@ -245,10 +245,10 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         </div>
       </header>
 
-      {/* Ordinateur : à gauche les tâches puis les sources, à droite les échéances, puis les opportunités en pleine largeur.
-          Téléphone : dans l'ordre du code (sources en dernier). */}
-      <div className="grid items-start gap-6 lg:grid-cols-12 lg:grid-rows-[auto_auto_auto] lg:gap-8">
-        <Panel title="À faire" flush className="lg:col-span-7 lg:row-start-1">
+      {/* Ordinateur : les tâches à gauche, les échéances à droite, puis les opportunités et les sources en pleine largeur.
+          Téléphone : dans l'ordre du code. */}
+      <div className="grid items-start gap-6 lg:grid-cols-12 lg:gap-8">
+        <Panel title="À faire" flush className="lg:col-span-7">
           {tasks.length > 0 ? (
             <ul className={listClass}>
               {tasks.map((task, index) => (
@@ -262,13 +262,13 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
                             <li key={d.id}>
                               <SubRow href={`/projets/${d.project_id}/offre/${d.company_id}`}>
                                 <span className="min-w-0 flex-1">
-                                  <span className="block truncate font-medium text-fg">{d.projects?.title ?? d.projects?.description ?? "Projet"}</span>
+                                  <span className="block truncate font-medium text-fg">{projectHeading(d.projects, "Projet")}</span>
                                   <Meta className="mt-0.5">
                                     <MetaItem kind="company">{d.companies?.name}</MetaItem>
                                   </Meta>
                                 </span>
                                 {late ? (
-                                  <Badge tone="danger" title={`Prévue le ${formatDate(d.next_action_on)}`}>
+                                  <Badge tone="danger" title={`Prévue le ${shortDate(d.next_action_on, today)}`}>
                                     En retard
                                   </Badge>
                                 ) : (
@@ -296,7 +296,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
                                 <span className="block truncate font-medium text-fg">{d.label ?? docTypeShort(d.doc_type)}</span>
                                 <Meta className="mt-0.5">
                                   <MetaItem kind="company">{d.company_name}</MetaItem>
-                                  <MetaItem kind="date">{formatDate(d.expires_on)}</MetaItem>
+                                  <MetaItem kind="date">{shortDate(d.expires_on, today)}</MetaItem>
                                 </Meta>
                               </span>
                               <Badge tone={DOC_TONES[d.status.kind]}>{statusLabel(d.status)}</Badge>
@@ -325,7 +325,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         <Panel
           title="Prochaines échéances"
           flush
-          className="lg:col-span-5 lg:col-start-8 lg:row-span-2 lg:row-start-1"
+          className="lg:col-span-5"
           action={
             <Link href="/agenda" className={panelLinkClass}>
               Voir l&apos;agenda
@@ -350,9 +350,18 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         <Panel
           id="opportunites"
           title="Nouvelles opportunités"
-          description={opportunitiesSummary}
+          description={
+            <>
+              {opportunitiesSummary}{" "}
+              {!company && (
+                <Link href="/entreprises" className="text-accent hover:underline">
+                  {activeCompanies.length} {plural(activeCompanies.length, "entreprise active", "entreprises actives")}
+                </Link>
+              )}
+            </>
+          }
           flush
-          className="lg:col-span-12 lg:row-start-3"
+          className="lg:col-span-12"
           action={
             <Link href={company ? `/projets?entreprise=${company.id}` : "/projets"} className={panelLinkClass}>
               {company ? `Voir tous les projets de ${company.name}` : "Voir tous les projets"}
@@ -364,7 +373,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
               label="Filtrer par entreprise"
               className="px-2 lg:px-3"
               tabs={[
-                { href: "/", label: "Toutes", count: relevantCount, active: !company },
+                { href: "/", label: "Toutes les entreprises", count: relevantCount, active: !company },
                 ...activeCompanies.map((c) => ({
                   href: `/?entreprise=${c.id}`,
                   label: c.name,
@@ -373,6 +382,11 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
                 })),
               ]}
             />
+          )}
+          {company && (
+            <p className="border-b border-line px-5 py-2.5 text-small text-muted lg:px-6">
+              Métiers : {company.cfc_codes.map((code) => CFC_LABELS[code] ?? `CFC ${code}`).join(", ") || "aucun métier défini"}.
+            </p>
           )}
           {opportunities.length > 0 ? (
             <ul className="sm:grid sm:grid-cols-[auto_minmax(0,1fr)_auto]">
@@ -411,50 +425,11 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           )}
         </Panel>
 
-        <Panel
-          id="sources"
-          title="Sources"
-          description={`${data.projectsTotal.toLocaleString("fr-CH")} projets au total, collectés chaque matin.`}
-          flush
-          className="lg:col-span-7 lg:row-start-2"
-          action={<CollectButton size="sm" />}
-        >
-          <ul className={listClass}>
-            {SOURCES.map((s) => {
-              const run = data.lastRuns.get(s.code);
-              const health = sourceHealth(s, run, today);
-              const total = (data.totals.get(s.code) ?? 0).toLocaleString("fr-CH");
-              const fresh = run?.new_count ?? 0;
-              const counts =
-                run && health.state !== "off" && health.state !== "running"
-                  ? `${fresh > 0 ? `${fresh} ${plural(fresh, "nouveau", "nouveaux")}` : "Aucun nouveau"}, ${total} au total`
-                  : `${total} au total`;
-              return (
-                <li key={s.code} className="min-w-0 px-5 py-3 lg:px-6">
-                  {/* Téléphone : chiffres sur leur propre ligne, pour ne pas couper le nom de la source. */}
-                  <div className="flex min-w-0 items-baseline justify-between gap-3">
-                    <p className="flex min-w-0 items-center gap-2">
-                      <span className={cn("size-2 shrink-0 self-center rounded-full", HEALTH[health.state].dot)} aria-hidden />
-                      <span className="truncate font-medium text-fg">{s.label}</span>
-                      {s.short !== s.label && <span className="truncate text-small text-muted">{s.short}</span>}
-                    </p>
-                    <p className="shrink-0 text-small text-muted tabular-nums max-sm:hidden">{counts}</p>
-                  </div>
-                  <p className="pl-4 text-small text-muted">
-                    <span className={HEALTH[health.state].text}>{health.label}</span>
-                    {health.when && `, ${health.when}`}
-                  </p>
-                  <p className="pl-4 text-small text-muted tabular-nums sm:hidden">{counts}</p>
-                  {health.state === "error" && run?.error && (
-                    <p title={run.error} className="line-clamp-2 pl-4 text-small text-danger">
-                      {run.error}
-                    </p>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </Panel>
+        <SourcesPanel
+          sources={SOURCES.map((s) => ({ source: s, run: data.lastRuns.get(s.code), total: data.totals.get(s.code) ?? 0 }))}
+          projectsTotal={data.projectsTotal}
+          today={today}
+        />
       </div>
     </div>
   );
@@ -520,7 +495,7 @@ function buildTasks({ drafts, followUps, followUp, documents, today }: Dashboard
       tone: "neutral",
       title: `${followUp.quoteCount} devis en attente de réponse`,
       detail: followUp.quoteAmount > 0 ? `${formatChf(followUp.quoteAmount)} au total.` : "Montants non renseignés.",
-      href: "/suivi#devis",
+      href: "/suivi?etape=devis",
       action: "Voir les devis",
     });
   if (documents.length > 0) {
@@ -595,7 +570,7 @@ function companiesLabel(ids: string[], names: Map<string, string>) {
 
 type Opportunity = Awaited<ReturnType<typeof loadOpportunities>>[number];
 
-/** Ligne d'opportunité : score, titre, une ligne d'informations (commune, entreprise, délai d'offre), type à droite (sous-grille). */
+/** Ligne d'opportunité : score et type, titre, une ligne d'informations (commune, entreprise), délai d'offre à droite (sous-grille). */
 function OpportunityRow({
   project: p,
   match,
@@ -607,8 +582,7 @@ function OpportunityRow({
   companyLabel: { text: string; title: string } | null;
   today: string;
 }) {
-  const analysis = (Array.isArray(p.project_analyses) ? p.project_analyses[0] : p.project_analyses) ?? null;
-  const heading = p.title ?? analysis?.summary ?? p.description ?? p.nature ?? "Projet sans titre";
+  const heading = projectHeading(p);
   const deadline = p.kind === "appel_offres" && p.offer_deadline ? p.offer_deadline : null;
   return (
     <li className="border-b border-line last:border-b-0 sm:col-span-3 sm:grid sm:grid-cols-subgrid">
@@ -616,9 +590,10 @@ function OpportunityRow({
         href={`/projets/${p.id}`}
         className="flex min-w-0 flex-col gap-1.5 px-5 py-3.5 transition-colors hover:bg-surface-2 sm:col-span-3 sm:grid sm:grid-cols-subgrid sm:items-center sm:gap-x-6 lg:px-6"
       >
-        <span className="flex items-center justify-between gap-3">
+        {/* État à gauche (pertinence, type) ; à droite, le délai d'offre. */}
+        <span className="flex flex-wrap items-center gap-2 sm:flex-col sm:items-start sm:gap-1.5">
           <ScoreBadge score={match.score} />
-          <Tag kind={p.kind} className="sm:hidden" />
+          <Tag kind={p.kind} />
         </span>
         <span className="min-w-0">
           <span className="line-clamp-2 font-medium text-fg">{heading}</span>
@@ -634,11 +609,10 @@ function OpportunityRow({
                 Commune prioritaire
               </MetaItem>
             )}
-            {deadline && <Deadline date={deadline} label="Délai d'offre" today={today} />}
           </Meta>
         </span>
-        <span className="flex justify-end max-sm:hidden">
-          <Tag kind={p.kind} />
+        <span className={cn("flex sm:justify-end", !deadline && "max-sm:hidden")}>
+          {deadline && <Deadline date={deadline} label="Délai d'offre" today={today} showDate />}
         </span>
       </Link>
     </li>
@@ -664,17 +638,128 @@ function sourceHealth(
   source: (typeof SOURCES)[number],
   run: { status: string; finished_at: string | null; started_at: string } | undefined,
   today: string,
-): { state: HealthState; label: string; when?: string } {
+): { state: HealthState; label: string; when?: string; at?: string } {
   if (!source.authorized || !source.ready) return { state: "off", label: "Source désactivée" };
   if (!run) return { state: "idle", label: "Jamais collectée" };
   if (run.status === "running" || run.status === "queued") return { state: "running", label: "Collecte en cours…" };
   const at = run.finished_at ?? run.started_at;
   const when = relativeDateTime(at, today);
-  if (run.status === "error") return { state: "error", label: "Échec de la collecte", when };
+  if (run.status === "error") return { state: "error", label: "Échec de la collecte", when, at };
   const age = Date.now() - Date.parse(at);
   const missedThisMorning = todayZurich(new Date(at)) < today && zurichNowTime() >= MORNING_DEADLINE;
-  if (age > STALE_MS || missedThisMorning) return { state: "old", label: "Pas de collecte ce matin", when: `dernière ${when}` };
-  return { state: "ok", label: `Collecté ${when}` };
+  if (age > STALE_MS || missedThisMorning) return { state: "old", label: "Pas de collecte ce matin", when: `dernière ${when}`, at };
+  return { state: "ok", label: `Collecté ${when}`, at };
+}
+
+type SourceRun = { status: string; finished_at: string | null; started_at: string; new_count: number | null; error: string | null };
+type SourceLine = { source: (typeof SOURCES)[number]; run: SourceRun | undefined; total: number };
+
+/** Résumé d'un groupe de sources dans le même état (« Pas de collecte ce matin pour les 5 sources, dernière … »). */
+function groupSummary(state: HealthState, count: number, of: number, latest: string | undefined, today: string) {
+  const scope = count === of ? `les ${count} sources` : `${count} sources sur ${of}`;
+  const when = latest ? relativeDateTime(latest, today) : null;
+  switch (state) {
+    case "ok":
+      return `Collecte faite pour ${scope}${when ? `, la dernière ${when}` : ""}.`;
+    case "old":
+      return `Pas de collecte ce matin pour ${scope}${when ? `, dernière ${when}` : ""}.`;
+    case "error":
+      return `Échec de la collecte pour ${scope}${when ? `, ${when}` : ""}.`;
+    case "running":
+      return `Collecte en cours pour ${scope}…`;
+    case "idle":
+      return `Jamais collectées : ${scope}.`;
+    case "off":
+      return `Désactivées : ${scope}.`;
+  }
+}
+
+/**
+ * Sources : quand plusieurs sources sont dans le même état, une seule ligne le dit ; seules les sources différentes
+ * ont leur propre ligne. Le détail de chaque source reste dans « Voir le détail par source ».
+ */
+function SourcesPanel({ sources, projectsTotal, today }: { sources: SourceLine[]; projectsTotal: number; today: string }) {
+  const lines = sources.map((line) => ({ ...line, health: sourceHealth(line.source, line.run, today) }));
+  const groups = new Map<HealthState, typeof lines>();
+  for (const line of lines) groups.set(line.health.state, [...(groups.get(line.health.state) ?? []), line]);
+  const [mainState, main] = [...groups].sort(([, a], [, b]) => b.length - a.length)[0] ?? [];
+  const grouped = main && main.length > 1 ? main : [];
+  const others = lines.filter((line) => !grouped.includes(line));
+  const latest = grouped
+    .map((line) => line.health.at)
+    .filter((at): at is string => Boolean(at))
+    .sort()
+    .at(-1);
+
+  return (
+    <Panel
+      id="sources"
+      title="Sources"
+      description={`${projectsTotal.toLocaleString("fr-CH")} projets au total, collectés chaque matin.`}
+      flush
+      className="lg:col-span-12"
+      action={<CollectButton size="sm" />}
+    >
+      <ul className={listClass}>
+        {mainState && grouped.length > 0 && (
+          <li className="flex min-w-0 items-center gap-2 px-5 py-3 lg:px-6">
+            <span className={cn("size-2 shrink-0 rounded-full", HEALTH[mainState].dot)} aria-hidden />
+            <span className={cn("font-medium", mainState === "ok" ? "text-fg" : HEALTH[mainState].text)}>
+              {groupSummary(mainState, grouped.length, lines.length, latest, today)}
+            </span>
+          </li>
+        )}
+        {others.map((line) => (
+          <SourceRow key={line.source.code} line={line} />
+        ))}
+      </ul>
+      {grouped.length > 0 && (
+        <details className="group border-t border-line px-5 lg:px-6">
+          <summary className="flex h-11 cursor-pointer list-none items-center gap-1.5 text-small font-medium text-fg-2 hover:text-fg [&::-webkit-details-marker]:hidden">
+            <ChevronRight className="size-4 text-muted transition-transform group-open:rotate-90 motion-reduce:transition-none" aria-hidden />
+            Voir le détail par source
+          </summary>
+          <ul className={cn(listClass, "-mx-5 border-t border-line lg:-mx-6")}>
+            {lines.map((line) => (
+              <SourceRow key={line.source.code} line={line} />
+            ))}
+          </ul>
+        </details>
+      )}
+    </Panel>
+  );
+}
+
+function SourceRow({ line }: { line: SourceLine & { health: ReturnType<typeof sourceHealth> } }) {
+  const { source: s, run, health } = line;
+  const total = line.total.toLocaleString("fr-CH");
+  const fresh = run?.new_count ?? 0;
+  const counts =
+    run && health.state !== "off" && health.state !== "running"
+      ? `${fresh > 0 ? `${fresh} ${plural(fresh, "nouveau", "nouveaux")}` : "Aucun nouveau"}, ${total} au total`
+      : `${total} au total`;
+  return (
+    <li className="min-w-0 px-5 py-3 lg:px-6">
+      {/* Téléphone : chiffres sur leur propre ligne, pour ne pas couper le nom de la source. */}
+      <div className="flex min-w-0 items-baseline justify-between gap-3">
+        <p className="flex min-w-0 items-center gap-2">
+          <span className={cn("size-2 shrink-0 self-center rounded-full", HEALTH[health.state].dot)} aria-hidden />
+          <span className="truncate font-medium text-fg">{SOURCE_LABELS[s.code]}</span>
+        </p>
+        <p className="shrink-0 text-small text-muted tabular-nums max-sm:hidden">{counts}</p>
+      </div>
+      <p className="pl-4 text-small text-muted">
+        <span className={HEALTH[health.state].text}>{health.label}</span>
+        {health.when && `, ${health.when}`}
+      </p>
+      <p className="pl-4 text-small text-muted tabular-nums sm:hidden">{counts}</p>
+      {health.state === "error" && run?.error && (
+        <p title={run.error} className="line-clamp-2 pl-4 text-small text-danger">
+          {run.error}
+        </p>
+      )}
+    </li>
+  );
 }
 
 /** Titre sans le préfixe « Remise des offres — » ou « Fin d'enquête — », déjà dit par l'icône et la date. */

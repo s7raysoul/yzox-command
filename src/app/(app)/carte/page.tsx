@@ -6,10 +6,11 @@ import { FilterTabs } from "@/components/ui/filter-tabs";
 import { Panel } from "@/components/ui/panel";
 import { addDays } from "@/documents/status";
 import { requireUser } from "@/lib/auth";
-import { todayZurich } from "@/lib/format";
+import { projectHeading, todayZurich } from "@/lib/format";
 import { CANTON_CODES, CANTONS } from "@/lib/referentiels";
 import { lv95ToWgs84 } from "@/lib/swiss-coords";
 import { PageHeader } from "../page-header";
+import { MapFilters } from "./map-filters";
 import { MapLoader } from "./map-loader";
 import type { MapBase, MapProject } from "./types";
 
@@ -58,8 +59,7 @@ const round = (value: number) => Math.round(value * 1e5) / 1e5;
 
 function toMapProject(row: Row, score: number | null): MapProject | null {
   if (row.lat == null || row.lon == null) return null;
-  const analysis = Array.isArray(row.project_analyses) ? row.project_analyses[0] : row.project_analyses;
-  const title = (row.title ?? analysis?.summary ?? row.description ?? row.nature ?? "Projet sans titre").trim();
+  const title = projectHeading(row).trim();
   return [
     row.id,
     title.length > 120 ? `${title.slice(0, 119)}…` : title,
@@ -165,6 +165,16 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
       : null;
   const shown = projects.length;
   const plural = shown > 1 ? "s" : "";
+  const kindLabel = KINDS.find((k) => k.code === kind)?.label;
+  const cantonLabel = CANTONS.find((c) => c.code === canton)?.label;
+  const activeFilters = [company, kind, canton, days !== DEFAULT_PERIOD ? days : null].filter(Boolean).length;
+  // Téléphone : les filtres actifs en une phrase au-dessus de la carte.
+  const filterSentence = [
+    company?.name ?? "Toutes les entreprises",
+    kindLabel?.toLowerCase() ?? "tous les types",
+    cantonLabel ?? "tous les cantons",
+    `publiés depuis ${days} jours`,
+  ].join(", ");
 
   return (
     <div className="space-y-6 lg:space-y-8">
@@ -179,7 +189,21 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
           .join(" ")}
       />
 
-      <div className="space-y-3">
+      {/* Téléphone et tablette : un bouton « Filtres » et une phrase ; la carte reste sur le premier écran. */}
+      <div className="flex items-center gap-3 lg:hidden">
+        <MapFilters
+          values={{ entreprise: company?.id ?? "", type: kind ?? "", canton: canton ?? "", periode: String(days), tous: Boolean(filters.tous) }}
+          activeCount={activeFilters}
+          defaultPeriod={String(DEFAULT_PERIOD)}
+          companies={(companies ?? []).map((c) => ({ value: c.id, label: c.name }))}
+          kinds={KINDS.map((k) => ({ value: k.code, label: k.label }))}
+          cantons={CANTONS.map((c) => ({ value: c.code, label: c.label }))}
+          periods={PERIODS.map((p) => ({ value: String(p), label: `${p} jours` }))}
+        />
+        <p className="min-w-0 text-small text-muted">{filterSentence}.</p>
+      </div>
+
+      <div className="space-y-3 max-lg:hidden">
         <FilterTabs
           label="Filtrer par entreprise"
           tabs={[
@@ -187,8 +211,8 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
             ...(companies ?? []).map((c) => ({ href: filterHref(filters, { entreprise: c.id }), label: c.name, active: company?.id === c.id })),
           ]}
         />
-        {/* Ordinateur : type, canton et période sur une rangée ; téléphone : l'un sous l'autre, chacun défile. */}
-        <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:gap-x-10">
+        {/* Ordinateur : type, canton et période sur une rangée. */}
+        <div className="flex flex-row flex-wrap gap-x-10 gap-y-3">
           <FilterTabs
             label="Filtrer par type"
             tabs={[
@@ -203,26 +227,32 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
               ...CANTONS.map((c) => ({ href: filterHref(filters, { canton: c.code }), label: c.label, active: canton === c.code })),
             ]}
           />
-          <FilterTabs
-            label="Choisir la période"
-            tabs={PERIODS.map((p) => ({
-              href: filterHref(filters, { periode: p === DEFAULT_PERIOD ? undefined : String(p) }),
-              label: `${p} jours`,
-              active: p === days,
-            }))}
-          />
+          <div className="flex items-end gap-3">
+            <span className="pb-2.5 text-small text-muted" aria-hidden>
+              Publiés depuis
+            </span>
+            <FilterTabs
+              label="Publiés depuis"
+              tabs={PERIODS.map((p) => ({
+                href: filterHref(filters, { periode: p === DEFAULT_PERIOD ? undefined : String(p) }),
+                label: `${p} jours`,
+                active: p === days,
+              }))}
+            />
+          </div>
         </div>
-        {company && (
-          <p>
-            <Link
-              href={filterHref(filters, { tous: filters.tous ? undefined : "1" })}
-              className="inline-flex h-10 items-center text-small font-medium text-accent hover:underline lg:h-8"
-            >
-              {filters.tous ? "Masquer les projets seulement « possibles »" : "Afficher aussi les projets « possibles »"}
-            </Link>
-          </p>
-        )}
       </div>
+
+      {company && (
+        <p className="-mt-3 lg:-mt-5">
+          <Link
+            href={filterHref(filters, { tous: filters.tous ? undefined : "1" })}
+            className="inline-flex h-10 items-center text-small font-medium text-accent hover:underline pointer-fine:lg:h-8"
+          >
+            {filters.tous ? "Masquer les projets seulement « possibles »" : "Afficher aussi les projets « possibles »"}
+          </Link>
+        </p>
+      )}
 
       {company && !base && company.radius_km ? (
         <p className="flex items-start gap-2.5 rounded-row bg-warning-soft px-4 py-3 text-small text-warning">

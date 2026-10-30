@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays } from "@/documents/status";
 import { docTypeShort } from "@/documents/types";
 import type { Database } from "@/lib/database.types";
+import { projectHeading } from "@/lib/format";
 import { isIsoDay } from "@/lib/validation";
 import { parseTime, zurichDate, zurichToUtc } from "./time";
 
@@ -26,12 +27,12 @@ export type AgendaEvent = {
   href: string;
 };
 
-export const EVENT_TYPES: Record<AgendaEventType, { label: string; className: string }> = {
-  delai_offre: { label: "Délai d'offre", className: "bg-accent-soft text-accent" },
-  date_cle: { label: "Date clé", className: "bg-warning-soft text-warning" },
-  fin_enquete: { label: "Fin d'enquête", className: "bg-surface-2 text-fg-2" },
-  action: { label: "Suivi", className: "bg-success-soft text-success" },
-  document: { label: "Document", className: "bg-danger-soft text-danger" },
+export const EVENT_TYPES: Record<AgendaEventType, { label: string }> = {
+  delai_offre: { label: "Délai d'offre" },
+  date_cle: { label: "Date clé" },
+  fin_enquete: { label: "Fin d'enquête" },
+  action: { label: "Suivi" },
+  document: { label: "Document" },
 };
 
 const CHUNK = 100;
@@ -44,8 +45,9 @@ function clip(text: string, max: number) {
   return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
 }
 
-function projectTitle(p: { title: string | null; description: string | null } | null, fallback: string) {
-  return clip(p?.title ?? p?.description ?? fallback, 140);
+/** Titre du projet, le même que dans le reste de l'application (titre, sinon résumé de l'IA, sinon texte de l'avis). */
+function projectTitle(p: Parameters<typeof projectHeading>[0], fallback: string) {
+  return clip(projectHeading(p, fallback), 140);
 }
 
 function place(commune: string | null, canton: string | null) {
@@ -74,7 +76,7 @@ export async function buildAgendaEvents(client: Client, { from, to }: { from: st
     client.from("companies").select("id, name").eq("is_active", true),
     client
       .from("projects")
-      .select("id, title, description, commune, canton, offer_deadline")
+      .select("id, title, description, nature, commune, canton, offer_deadline, project_analyses(summary)")
       .eq("kind", "appel_offres")
       .gte("offer_deadline", fromUtc)
       .lt("offer_deadline", endUtc)
@@ -83,14 +85,14 @@ export async function buildAgendaEvents(client: Client, { from, to }: { from: st
     // Dossiers lus par l'IA pour les appels d'offres encore ouverts (ou sans délai connu).
     client
       .from("tender_dossiers")
-      .select("project_id, key_dates:extraction->key_dates, projects!inner(title, description, offer_deadline)")
+      .select("project_id, key_dates:extraction->key_dates, projects!inner(title, description, nature, offer_deadline, project_analyses(summary))")
       .eq("status", "done")
       .or(`offer_deadline.is.null,offer_deadline.gte."${fromUtc}"`, { referencedTable: "projects" })
       .limit(500),
     // Enquêtes pour lesquelles un brouillon existe (prise de contact préparée ou envoyée).
     client
       .from("offer_drafts")
-      .select("project_id, companies(name), projects!inner(title, description, commune, canton, kind, inquiry_end)")
+      .select("project_id, companies(name), projects!inner(title, description, nature, commune, canton, kind, inquiry_end, project_analyses(summary))")
       .neq("status", "ignore")
       .eq("projects.kind", "enquete")
       .gte("projects.inquiry_end", from)
@@ -98,7 +100,7 @@ export async function buildAgendaEvents(client: Client, { from, to }: { from: st
       .limit(1000),
     client
       .from("offer_drafts")
-      .select("id, project_id, company_id, next_action_on, outcome_note, projects(title, description), companies(name)")
+      .select("id, project_id, company_id, next_action_on, outcome_note, projects(title, description, nature, project_analyses(summary)), companies(name)")
       .eq("status", "envoye")
       .or("outcome.is.null,outcome.not.in.(gagne,perdu)")
       .gte("next_action_on", from)

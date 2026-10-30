@@ -9,8 +9,8 @@ export function SearchButton() {
   return (
     <JobButton
       start={startArchitects}
-      label="Chercher les e-mails manquants"
-      runningLabel="Recherche en cours…"
+      label="Trouver les e-mails sur le web"
+      runningLabel="Recherche sur le web…"
       hint="En arrière-plan : quelques minutes."
       icon={<MailSearch aria-hidden />}
       align="end"

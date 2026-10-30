@@ -21,8 +21,21 @@ const fullDateTime = new Intl.DateTimeFormat("fr-CH", {
  * Échéance, du plus urgent au plus lointain : « Dépassé » en rouge ; « Aujourd'hui » et « Demain » en jaune plein (avec l'heure si connue) ;
  * « J-2 » à « J-7 » en jaune doux ; plus loin, la date courte.
  * date : jour AAAA-MM-JJ ou instant ISO. label : préfixe facultatif (« Délai d'offre »).
+ * showDate : affiche aussi la date et l'heure exactes à côté de la puce (« J-3 12 nov. à 12 h »), pour les listes.
  */
-export function Deadline({ date, label, today = todayZurich(), className }: { date: string | null | undefined; label?: string; today?: string; className?: string }) {
+export function Deadline({
+  date,
+  label,
+  today = todayZurich(),
+  showDate = false,
+  className,
+}: {
+  date: string | null | undefined;
+  label?: string;
+  today?: string;
+  showDate?: boolean;
+  className?: string;
+}) {
   if (!date) return null;
   const hasTime = date.length > 10;
   const day = hasTime ? zurichDate(date) : date;
@@ -33,6 +46,11 @@ export function Deadline({ date, label, today = todayZurich(), className }: { da
   // Heure seulement quand elle compte (aujourd'hui, demain) et qu'elle n'est pas un minuit par défaut.
   const time = hasTime && days >= 0 && days <= 1 ? zurichTime(date) : null;
   const at = time && time !== "00:00" ? ` ${time.replace(":", " h ").replace(/^0/, "")}` : "";
+  const shortDate = (day.slice(0, 4) === today.slice(0, 4) ? shortDay : shortDayYear).format(value);
+  // Heure exacte (« 12 h », « 11 h 30 »), sauf minuit par défaut.
+  const clock = hasTime ? zurichTime(date) : null;
+  const hour = clock && clock !== "00:00" ? clock.replace(":", " h ").replace(/^0/, "").replace(/ h 00$/, " h") : null;
+  const exact = `${shortDate}${hour ? ` à ${hour}` : ""}`;
 
   let chip: React.ReactNode;
   if (days < 0) chip = <span className="rounded-full bg-danger-soft px-2 py-0.5 font-semibold text-danger">Dépassé</span>;
@@ -49,14 +67,17 @@ export function Deadline({ date, label, today = todayZurich(), className }: { da
     chip = (
       <span className="inline-flex items-center gap-1.5 text-fg-2">
         <CalendarClock className="size-[15px] text-faint" aria-hidden />
-        {(day.slice(0, 4) === today.slice(0, 4) ? shortDay : shortDayYear).format(value)}
+        {showDate ? exact : shortDate}
       </span>
     );
+  // Puces « Dépassé » et « J-n » : la date exacte à côté ; « Aujourd'hui » et « Demain » portent déjà l'heure.
+  const after = showDate && (days < 0 || (days >= 2 && days <= 7)) ? exact : null;
 
   return (
     <span title={title} className={cn("inline-flex shrink-0 items-center gap-1.5 text-small whitespace-nowrap tabular-nums", className)}>
       {label && <span className="text-muted">{label}</span>}
       {chip}
+      {after && <span className="text-fg-2">{after}</span>}
       <span className="sr-only">({full})</span>
     </span>
   );

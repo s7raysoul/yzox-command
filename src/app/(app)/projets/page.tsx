@@ -12,9 +12,9 @@ import { Panel, listClass, panelLinkClass } from "@/components/ui/panel";
 import { ScoreBadge } from "@/components/ui/score";
 import { Tag } from "@/components/ui/tag";
 import { requireUser } from "@/lib/auth";
-import { formatDate, todayZurich } from "@/lib/format";
+import { projectHeading, shortDate, todayZurich } from "@/lib/format";
 import { officialReference } from "@/lib/references";
-import { CANTONS, CFC_LABELS, SOURCE_SHORT_LABELS } from "@/lib/referentiels";
+import { CANTONS, CFC_LABELS, SOURCE_LABELS } from "@/lib/referentiels";
 import { PageHeader } from "../page-header";
 
 const KINDS = [
@@ -136,7 +136,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
             <Link
               href={filterHref(filters, { tous: filters.tous ? undefined : "1" })}
               scroll={false}
-              className="inline-flex h-10 items-center gap-1.5 rounded-control text-small font-medium text-accent hover:underline lg:h-8"
+              className="inline-flex h-10 items-center gap-1.5 rounded-control text-small font-medium text-accent hover:underline pointer-fine:lg:h-8"
             >
               {filters.tous ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
               {filters.tous ? "Masquer les projets seulement « possibles »" : "Afficher aussi les projets « possibles »"}
@@ -150,7 +150,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
               {projects.map((p) => {
                 const analysis = (Array.isArray(p.project_analyses) ? p.project_analyses[0] : p.project_analyses) ?? null;
                 const trades = ((analysis?.trades ?? []) as Analysis["trades"]).filter((t) => t.confidence !== "faible");
-                const heading = p.title ?? analysis?.summary ?? p.description ?? p.nature ?? "Projet sans titre";
+                const heading = projectHeading(p);
                 const detail = p.title ? analysis?.summary : analysis?.summary ? p.description : null;
                 const isTender = p.kind === "appel_offres";
                 const contact = isTender ? p.contracting_authority : p.architect;
@@ -191,7 +191,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                           )}
                           <MetaItem kind="reference">{reference && `${reference.label} ${reference.value}`}</MetaItem>
                           <MetaItem icon={<Newspaper aria-hidden />} title="Source de la publication">
-                            {SOURCE_SHORT_LABELS[p.source]}
+                            {SOURCE_LABELS[p.source]}
                           </MetaItem>
                         </Meta>
                         {trades.length > 0 && (
@@ -206,7 +206,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                         )}
                       </div>
                       <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 text-small sm:flex-col sm:items-end sm:gap-y-1.5">
-                        {p.published_on && <span className="text-muted tabular-nums">Publié le {formatDate(p.published_on)}</span>}
+                        {p.published_on && <span className="text-muted tabular-nums">Publié le {shortDate(p.published_on, today)}</span>}
                         <ProjectDeadline offerDeadline={p.offer_deadline} inquiryEnd={p.inquiry_end} today={today} />
                         {p.official_url && (
                           <a
@@ -261,8 +261,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
 
 /** Échéance d'un projet : délai d'offre (appel d'offres), sinon fin d'enquête ; une enquête close n'est pas une alerte. */
 function ProjectDeadline({ offerDeadline, inquiryEnd, today }: { offerDeadline: string | null; inquiryEnd: string | null; today: string }) {
-  if (offerDeadline) return <Deadline date={offerDeadline} label="Délai d'offre" today={today} />;
+  if (offerDeadline) return <Deadline date={offerDeadline} label="Délai d'offre" today={today} showDate />;
   if (!inquiryEnd) return null;
-  if (inquiryEnd < today) return <span className="text-muted tabular-nums">Enquête close le {formatDate(inquiryEnd)}</span>;
-  return <Deadline date={inquiryEnd} label="Fin d'enquête" today={today} />;
+  if (inquiryEnd < today) return <span className="text-muted tabular-nums">Enquête close le {shortDate(inquiryEnd, today)}</span>;
+  return <Deadline date={inquiryEnd} label="Fin d'enquête" today={today} showDate />;
 }

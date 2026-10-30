@@ -15,7 +15,7 @@ const VARIANTS: Record<ButtonVariant, string> = {
 
 // Hauteur 40 px au doigt ; la petite taille redescend à 32 px sur ordinateur.
 const SIZES: Record<ButtonSize, string> = {
-  sm: "h-10 px-3 text-small lg:h-8",
+  sm: "h-10 px-3 text-small pointer-fine:lg:h-8",
   md: "h-10 px-4 text-[15px]",
 };
 

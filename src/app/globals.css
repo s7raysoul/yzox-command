@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Souris ou trackpad (pas un écran tactile) : seules ces configurations ont des contrôles de 32 px. */
+@custom-variant pointer-fine (@media (pointer: fine));
+
 /*
  * « Chantier suisse » : précis, clair, accueillant. Voir docs/design.md.
  * La couleur porte un sens : bleu = action, lien, sélection ; jaune = nouveau, à traiter, aujourd'hui ;

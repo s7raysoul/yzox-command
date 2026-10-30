@@ -16,7 +16,7 @@ function SidebarLink({ item, pathname, badge }: { item: NavItem; pathname: strin
       href={item.href}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "flex h-9 items-center gap-3 rounded-[10px] px-3 text-[15px] transition-colors",
+        "flex h-10 items-center gap-3 rounded-[10px] px-3 text-[15px] transition-colors",
         active ? "bg-accent-soft font-medium text-fg" : "text-fg-2 hover:bg-surface-2 hover:text-fg",
       )}
     >

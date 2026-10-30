@@ -59,7 +59,7 @@ export default async function EditCompanyPage({ params }: { params: Promise<{ id
             : "Aucun prix : importez votre liste pour que l'IA retrouve vos prix dans les séries de prix des appels d'offres."
         }
         action={
-          <ButtonLink href={pricesHref} size="sm" variant={priceCount ? "secondary" : "primary"}>
+          <ButtonLink href={pricesHref} size="sm">
             {priceCount ? "Ouvrir la bibliothèque" : "Importer des prix"}
           </ButtonLink>
         }

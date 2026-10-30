@@ -87,6 +87,7 @@ export const SOURCES = [
   { code: "fr_fo", label: "Fribourg", short: "Feuille officielle", detail: "Feuille officielle", authorized: true, ready: true },
 ] as const;
 
-export const SOURCE_SHORT_LABELS: Record<string, string> = Object.fromEntries(
-  SOURCES.map((s) => [s.code, s.short]),
+/** Nom d'une source affiché partout, le canton d'abord : « Vaud (CAMAC) », « simap.ch ». */
+export const SOURCE_LABELS: Record<string, string> = Object.fromEntries(
+  SOURCES.map((s) => [s.code, s.short === s.label ? s.label : `${s.label} (${s.short})`]),
 );

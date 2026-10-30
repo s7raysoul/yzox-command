@@ -21,13 +21,13 @@ export function PageHeader({
 }) {
   const buttons = actions ?? children;
   return (
-    <header className="flex flex-col gap-4 lg:flex-row lg:flex-wrap lg:items-end lg:justify-between lg:gap-x-8">
-      {/* Titre long + plusieurs actions : les actions passent sous le titre plutôt que d'écraser la colonne du titre. */}
-      <div className="min-w-0 lg:flex-auto">
+    <header className="flex flex-col gap-4 lg:flex-row lg:flex-nowrap lg:items-start lg:justify-between lg:gap-x-8">
+      {/* Sur ordinateur, les actions restent toujours en haut à droite (empilées s'il y en a plusieurs), quelle que soit la longueur du titre. */}
+      <div className="min-w-0 lg:flex-1">
         {back && (
           <Link
             href={back.href}
-            className="-ml-1.5 mb-2 inline-flex h-10 items-center gap-1 rounded-control pr-2 pl-0.5 text-small font-medium text-muted transition-colors hover:text-fg lg:h-8"
+            className="-ml-1.5 mb-2 inline-flex h-10 items-center gap-1 rounded-control pr-2 pl-0.5 text-small font-medium text-muted transition-colors hover:text-fg pointer-fine:lg:h-8"
           >
             <ChevronLeft aria-hidden />
             {back.label}
@@ -37,7 +37,7 @@ export function PageHeader({
         {description && <div className="mt-1.5 max-w-[68ch] text-body text-muted">{description}</div>}
       </div>
       {buttons && (
-        <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center lg:shrink-0 lg:justify-end max-sm:[&>a]:w-full max-sm:[&>button]:w-full">
+        <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center lg:max-w-[50%] lg:shrink-0 lg:flex-col lg:flex-nowrap lg:items-end max-sm:[&>a]:w-full max-sm:[&>button]:w-full">
           {buttons}
         </div>
       )}

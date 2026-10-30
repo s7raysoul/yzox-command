@@ -20,7 +20,7 @@ const SPAN_ALL = "xl:col-span-7 xl:grid xl:grid-cols-subgrid";
 
 // optional : masqué au téléphone quand il vaut 0 (la plupart des bureaux n'ont encore reçu aucun envoi).
 const COUNTERS = [
-  { key: "relevant_90d", label: "Pertinents 90 j", title: "Projets pertinents ou très pertinents publiés ces 90 derniers jours", optional: false },
+  { key: "relevant_90d", label: "Pertinents (90 jours)", title: "Projets pertinents ou très pertinents publiés ces 90 derniers jours", optional: false },
   { key: "projects_total", label: "Projets", optional: false },
   { key: "drafts_sent", label: "Envois", optional: true },
   { key: "replies", label: "Réponses", optional: true },
@@ -87,11 +87,11 @@ export default async function ArchitectsPage({ searchParams }: { searchParams: P
               type="search"
               defaultValue={search}
               placeholder="Nom du bureau"
-              aria-label="Chercher un bureau"
+              aria-label="Rechercher un bureau par son nom"
               className={cn(inputClass, "pl-10")}
             />
           </div>
-          <Button type="submit">Chercher</Button>
+          <Button type="submit">Rechercher</Button>
           {search && (
             <ButtonLink href="/architectes" variant="ghost">
               Effacer

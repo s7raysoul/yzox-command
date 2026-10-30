@@ -43,7 +43,7 @@ export function SubscriptionCard({ url, canRegenerate }: { url: string | null; c
                 value={url}
                 aria-label="Lien d'abonnement"
                 onFocus={(e) => e.currentTarget.select()}
-                className="block h-10 w-full min-w-0 flex-1 rounded-control border border-line-strong bg-surface-2 px-3 font-mono text-base text-fg-2 focus:border-accent focus:ring-[3px] focus:ring-accent/25 focus:outline-none lg:text-small"
+                className="block h-10 w-full min-w-0 rounded-control sm:flex-1 border border-line-strong bg-surface-2 px-3 font-mono text-base text-fg-2 focus:border-accent focus:ring-[3px] focus:ring-accent/25 focus:outline-none lg:text-small"
               />
               <Button variant="primary" icon={copied === "copie" ? <Check aria-hidden /> : <Copy aria-hidden />} onClick={copy}>
                 {copied === "copie" ? "Copié" : "Copier le lien"}

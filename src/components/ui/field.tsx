@@ -2,7 +2,7 @@ import { cn } from "./cn";
 
 // Champs : 40 px de haut, rayon 10, texte 16 px au téléphone (pas de zoom iOS), 15 px sur ordinateur.
 const control =
-  "block w-full rounded-control border border-line-strong bg-surface text-base text-fg transition-colors placeholder:text-faint " +
+  "block w-full rounded-control border border-line-strong bg-surface text-base text-fg transition-colors placeholder:text-muted " +
   "hover:border-faint focus:border-accent focus:outline-none focus:ring-[3px] focus:ring-accent/25 focus-visible:outline-none " +
   "disabled:cursor-not-allowed disabled:opacity-60 aria-invalid:border-danger lg:text-[15px]";
 

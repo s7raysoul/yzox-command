@@ -8,7 +8,7 @@ import { Panel, listClass } from "@/components/ui/panel";
 import { Stat, StatGrid } from "@/components/ui/stat";
 import { requireUser } from "@/lib/auth";
 import type { Database } from "@/lib/database.types";
-import { CANTONS, SOURCE_SHORT_LABELS } from "@/lib/referentiels";
+import { CANTONS, SOURCE_LABELS } from "@/lib/referentiels";
 import { formatChf } from "@/offers/outcomes";
 import { PageHeader } from "../page-header";
 
@@ -127,7 +127,7 @@ export default async function StatisticsPage({ searchParams }: { searchParams: P
         <>
           <StatsTable title="Par entreprise" column="Entreprise" rows={byDimension("company", (id) => companyNames.get(id) ?? "Entreprise")} />
           <StatsTable title="Par canton" column="Canton" rows={byDimension("canton", (code) => CANTON_LABELS[code] ?? code)} />
-          <StatsTable title="Par source" column="Source" rows={byDimension("source", (code) => SOURCE_SHORT_LABELS[code] ?? code)} />
+          <StatsTable title="Par source" column="Source" rows={byDimension("source", (code) => SOURCE_LABELS[code] ?? code)} />
 
           <div className="grid items-start gap-6 lg:grid-cols-2 lg:gap-8">
             <TopList title="Communes qui répondent le plus" rows={communes ?? []} />

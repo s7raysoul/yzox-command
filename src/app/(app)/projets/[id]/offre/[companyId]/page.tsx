@@ -1,7 +1,6 @@
 import { CircleAlert, CircleCheck, FileDown, Mail, Sparkles, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { zurichDate } from "@/agenda/time";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { buttonClass } from "@/components/ui/button";
 import { Deadline } from "@/components/ui/deadline";
@@ -10,10 +9,10 @@ import { MetaItem } from "@/components/ui/meta";
 import { Panel } from "@/components/ui/panel";
 import { Tag } from "@/components/ui/tag";
 import { latestDocumentsByType, type LatestDocument } from "@/documents/expiring";
-import { daysBetween, isUsable } from "@/documents/status";
+import { isUsable } from "@/documents/status";
 import { docTypeShort, matchDocTypes } from "@/documents/types";
 import { requireUser } from "@/lib/auth";
-import { formatDate, formatDateTime, todayZurich } from "@/lib/format";
+import { projectHeading, relativeDateTime, shortDate, todayZurich } from "@/lib/format";
 import { mailSettingsSummary } from "@/mail/send";
 import { bidderInfo } from "@/offers/bidder";
 import type { OfferContent, OfferKind } from "@/offers/draft";
@@ -47,19 +46,25 @@ function documentCoverage(item: string, documents: Map<string, LatestDocument>) 
 
 function documentName(d: LatestDocument) {
   const name = docTypeShort(d.doc_type);
-  return d.expires_on ? `${name} (jusqu'au ${formatDate(d.expires_on)})` : name;
+  return d.expires_on ? `${name} (jusqu'au ${shortDate(d.expires_on)})` : name;
 }
 
 function mailto(to: string | null, subject: string, body: string) {
   return `mailto:${to ?? ""}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 
-export default async function OfferPage({ params }: { params: Promise<{ id: string; companyId: string }> }) {
-  const { id, companyId } = await params;
+export default async function OfferPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string; companyId: string }>;
+  searchParams: Promise<{ depuis?: string }>;
+}) {
+  const [{ id, companyId }, { depuis }] = await Promise.all([params, searchParams]);
   const { supabase } = await requireUser();
 
   const [{ data: project }, { data: company }, { data: draft }, members] = await Promise.all([
-    supabase.from("projects").select("*").eq("id", id).maybeSingle(),
+    supabase.from("projects").select("*, project_analyses(summary)").eq("id", id).maybeSingle(),
     supabase.from("companies").select("*").eq("id", companyId).maybeSingle(),
     supabase.from("offer_drafts").select("*").eq("project_id", id).eq("company_id", companyId).maybeSingle(),
     memberOptions(supabase),
@@ -67,7 +72,7 @@ export default async function OfferPage({ params }: { params: Promise<{ id: stri
   if (!project || !company) notFound();
 
   const kind: OfferKind = project.kind === "appel_offres" ? "offre" : "prise_de_contact";
-  const title = project.title ?? project.description ?? "Projet";
+  const title = projectHeading(project, "Projet");
   const content = draft ? (draft.content as unknown as OfferContent) : null;
   const info = bidderInfo(company);
   const mailSettings = await mailSettingsSummary(company.id);
@@ -78,25 +83,20 @@ export default async function OfferPage({ params }: { params: Promise<{ id: stri
   const coverage = checklist.map((d) => documentCoverage(d.item, companyDocuments));
   const coveredCount = coverage.filter((c) => c.covered).length;
   const today = todayZurich();
-  const deadlineUrgent = project.offer_deadline ? daysBetween(today, zurichDate(project.offer_deadline)) <= 7 : false;
   const hasChecks = Boolean(content && (content.internal_notes.length > 0 || checklist.length > 0 || kind === "offre"));
 
   return (
     <div className="space-y-8 lg:space-y-10">
       <PageHeader
-        back={{ href: `/projets/${project.id}`, label: "Retour au projet" }}
+        // Ouvert depuis « À valider » : le retour ramène à la file des brouillons.
+        back={depuis === "a-valider" ? { href: "/a-valider", label: "À valider" } : { href: `/projets/${project.id}`, label: "Projet" }}
         title={title}
         description={
           // Éléments en ligne seulement : la description de l'en-tête est un paragraphe.
           <span className="flex flex-wrap items-center gap-x-4 gap-y-2 text-small">
             <Tag>{kind === "offre" ? "Offre" : "Prise de contact"}</Tag>
             <MetaItem kind="company">{company.name}</MetaItem>
-            {project.offer_deadline && (
-              <span className="inline-flex flex-wrap items-center gap-2">
-                <span className="font-medium text-fg-2 tabular-nums">Offres jusqu&apos;au {formatDateTime(project.offer_deadline)}</span>
-                {deadlineUrgent && <Deadline date={project.offer_deadline} today={today} />}
-              </span>
-            )}
+            <Deadline date={project.offer_deadline} label="Délai d'offre" today={today} showDate />
           </span>
         }
         actions={
@@ -143,7 +143,7 @@ export default async function OfferPage({ params }: { params: Promise<{ id: stri
               <p className="mb-6 flex items-start gap-2.5 rounded-control bg-success-soft px-3 py-2.5 text-small text-success">
                 <CircleCheck className="mt-px size-4" aria-hidden />
                 <span className="min-w-0">
-                  Envoyé le {formatDateTime(draft.sent_at)}
+                  Envoyé {relativeDateTime(draft.sent_at, today)}
                   {draft.recipient_email && ` à ${draft.recipient_email}`}.{" "}
                   <Link href="/suivi" className="font-medium underline underline-offset-2">
                     Suivre la réponse
@@ -268,7 +268,7 @@ export default async function OfferPage({ params }: { params: Promise<{ id: stri
             )}
 
             <div className="space-y-3 px-1">
-              <p className="text-small text-muted">Brouillon rédigé le {formatDateTime(draft.created_at)}.</p>
+              <p className="text-small text-muted">Brouillon rédigé {relativeDateTime(draft.created_at, today)}.</p>
               <GenerateButton
                 projectId={project.id}
                 companyId={company.id}

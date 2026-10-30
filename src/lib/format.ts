@@ -68,3 +68,31 @@ export function relativeDateTime(iso: string, today = todayZurich()) {
 export function zurichNowTime(now = new Date()) {
   return zurichTimeFormat.format(now);
 }
+
+type AnalysisSummary = { summary: string | null } | { summary: string | null }[] | null | undefined;
+
+/** Résumé de l'analyse IA d'un projet (relation un-à-un, renvoyée en objet ou en tableau selon la requête). */
+export function analysisSummary(analyses: AnalysisSummary) {
+  return (Array.isArray(analyses) ? analyses[0] : analyses)?.summary ?? null;
+}
+
+/**
+ * Titre affiché d'un projet, le même partout : titre officiel, sinon résumé de l'analyse, sinon texte de l'avis.
+ * La plupart des mises à l'enquête n'ont pas de titre : le résumé est plus lisible que le texte officiel.
+ */
+export function projectHeading(
+  p: { title?: string | null; description?: string | null; nature?: string | null; project_analyses?: AnalysisSummary } | null | undefined,
+  fallback = "Projet sans titre",
+) {
+  return p?.title ?? analysisSummary(p?.project_analyses) ?? p?.description ?? p?.nature ?? fallback;
+}
+
+const shortDayFormat = new Intl.DateTimeFormat("fr-CH", { day: "numeric", month: "short", timeZone: "Europe/Zurich" });
+const shortDayYearFormat = new Intl.DateTimeFormat("fr-CH", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Zurich" });
+
+/** Date courte pour les listes : « 28 oct. », avec l'année si ce n'est pas l'année en cours (« 28 oct. 2025 »). */
+export function shortDate(value: string | null | undefined, today = todayZurich()) {
+  if (!value) return null;
+  const date = value.length === 10 ? new Date(`${value}T12:00:00Z`) : new Date(value);
+  return (todayZurich(date).slice(0, 4) === today.slice(0, 4) ? shortDayFormat : shortDayYearFormat).format(date);
+}

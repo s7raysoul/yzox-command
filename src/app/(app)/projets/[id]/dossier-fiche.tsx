@@ -198,7 +198,7 @@ export function DossierFiche({ fiche, files, today }: { fiche: DossierExtraction
       )}
 
       <details className="group text-small text-muted">
-        <summary className="inline-flex h-10 cursor-pointer list-none items-center gap-1.5 rounded-control font-medium text-fg-2 hover:text-fg lg:h-8 [&::-webkit-details-marker]:hidden">
+        <summary className="inline-flex h-10 cursor-pointer list-none items-center gap-1.5 rounded-control font-medium text-fg-2 hover:text-fg pointer-fine:lg:h-8 [&::-webkit-details-marker]:hidden">
           <ChevronDown className="size-4 transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden />
           {read} fichier{read > 1 ? "s" : ""} lu{read > 1 ? "s" : ""}
           {ignored.length > 0 && `, ${ignored.length} ignoré${ignored.length > 1 ? "s" : ""}`}

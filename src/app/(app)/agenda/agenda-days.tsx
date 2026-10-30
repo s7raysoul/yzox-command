@@ -2,7 +2,7 @@ import { CalendarCheck2, CalendarClock, FileClock, FileWarning, type LucideIcon,
 import Link from "next/link";
 import { EVENT_TYPES, type AgendaEvent, type AgendaEventType } from "@/agenda/events";
 import { zurichTime } from "@/agenda/time";
-import { Badge, type BadgeTone } from "@/components/ui/badge";
+import { Badge } from "@/components/ui/badge";
 import { cn } from "@/components/ui/cn";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Meta, MetaItem } from "@/components/ui/meta";
@@ -20,14 +20,26 @@ const dayYearFormat = new Intl.DateTimeFormat("fr-CH", {
 const weekdayShort = new Intl.DateTimeFormat("fr-CH", { weekday: "short", timeZone: "Europe/Zurich" });
 const monthShort = new Intl.DateTimeFormat("fr-CH", { month: "short", timeZone: "Europe/Zurich" });
 
-// Couleur de chaque type d'échéance, la même que EVENT_TYPES (pastilles du flux et de l'accueil).
-const TYPE_TONES: Record<AgendaEventType, BadgeTone> = {
-  delai_offre: "accent",
-  date_cle: "warning",
-  fin_enquete: "neutral",
-  action: "success",
-  document: "danger",
+// Nom de chaque type au singulier et au pluriel, pour la phrase de résumé.
+const TYPE_COUNTS: Record<AgendaEventType, [string, string]> = {
+  delai_offre: ["délai d'offre", "délais d'offre"],
+  date_cle: ["date clé", "dates clés"],
+  fin_enquete: ["fin d'enquête", "fins d'enquête"],
+  action: ["action de suivi", "actions de suivi"],
+  document: ["document à renouveler", "documents à renouveler"],
 };
+
+/** « 56 délais d'offre, 4 fins d'enquête et 2 actions de suivi, dont 1 obligatoire. » */
+function countSentence(counts: Map<AgendaEventType, number>, mandatory: number) {
+  const parts = (Object.keys(TYPE_COUNTS) as AgendaEventType[])
+    .filter((type) => counts.has(type))
+    .map((type) => {
+      const count = counts.get(type) ?? 0;
+      return `${count} ${TYPE_COUNTS[type][count > 1 ? 1 : 0]}`;
+    });
+  const list = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} et ${parts.at(-1)}` : (parts[0] ?? "");
+  return `${list}${mandatory > 0 ? `, dont ${mandatory} ${mandatory > 1 ? "obligatoires" : "obligatoire"}` : ""}.`;
+}
 
 const TYPE_ICONS: Record<AgendaEventType, LucideIcon> = {
   delai_offre: FileClock,
@@ -100,24 +112,7 @@ export function AgendaDays({ events, today, days }: { events: AgendaEvent[]; tod
 
   return (
     <div className="space-y-4">
-      <ul className="flex flex-wrap gap-2" aria-label="Échéances par type">
-        {(Object.keys(EVENT_TYPES) as AgendaEventType[])
-          .filter((type) => counts.has(type))
-          .map((type) => (
-            <li key={type}>
-              <Badge tone={TYPE_TONES[type]}>
-                {EVENT_TYPES[type].label} <span className="font-semibold">{counts.get(type)}</span>
-              </Badge>
-            </li>
-          ))}
-        {mandatory > 0 && (
-          <li>
-            <MandatoryBadge>
-              {mandatory} {mandatory > 1 ? "obligatoires" : "obligatoire"}
-            </MandatoryBadge>
-          </li>
-        )}
-      </ul>
+      <p className="text-small text-muted tabular-nums">{countSentence(counts, mandatory)}</p>
 
       <Panel flush>
         <ul className={cn(listClass, "-mb-2")}>
@@ -198,7 +193,8 @@ function EventRow({ event }: { event: AgendaEvent }) {
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="text-small font-semibold text-fg tabular-nums">{event.start ? timeLabel(event.start) : "Toute la journée"}</span>
-            <Badge tone={TYPE_TONES[event.type]}>
+            {/* Type en neutre avec son icône : l'urgence se dit par la couleur seulement (« Obligatoire », aujourd'hui). */}
+            <Badge>
               <span className="inline-flex items-center gap-1">
                 <Icon className="size-3.5" aria-hidden />
                 {type.label}

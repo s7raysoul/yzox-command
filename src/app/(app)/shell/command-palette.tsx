@@ -7,7 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useMemo, useR
 import { Dialog } from "@/components/ui/dialog";
 import { Meta, MetaItem } from "@/components/ui/meta";
 import { Tag } from "@/components/ui/tag";
-import { formatDate } from "@/lib/format";
+import { shortDate } from "@/lib/format";
 import { ALL_PAGES, PASSWORD_ITEM, QUICK_ACTIONS, type NavItem } from "./nav";
 import { searchProjects, type ProjectHit } from "./search-actions";
 
@@ -60,7 +60,7 @@ export function PaletteProvider({ children }: { children: React.ReactNode }) {
         onClose={() => setOpen(false)}
         title="Rechercher"
         hideTitle
-        className="max-lg:m-0 max-lg:h-dvh max-lg:max-h-none max-lg:w-full max-lg:max-w-none max-lg:rounded-none max-lg:border-0"
+        className="max-lg:m-0 max-lg:h-dvh max-lg:max-h-none max-lg:w-full max-lg:max-w-none max-lg:rounded-none max-lg:border-0 max-lg:pt-[env(safe-area-inset-top)] max-lg:pr-[env(safe-area-inset-right)] max-lg:pb-[env(safe-area-inset-bottom)] max-lg:pl-[env(safe-area-inset-left)]"
       >
         <PaletteBody key={session} onDone={() => setOpen(false)} />
       </Dialog>
@@ -74,8 +74,6 @@ type Option =
   | { id: string; href: string; kind: "all-projects" };
 
 const ALL_PROJECTS_HREF = "/projets";
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-/i;
 
 /** Texte comparable : minuscules, sans accents. */
 function fold(text: string) {
@@ -207,13 +205,13 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
           className="h-14 min-w-0 flex-1 bg-transparent text-base text-fg placeholder:text-muted focus:outline-none focus-visible:outline-none lg:text-[15px]"
         />
         {searching && <LoaderCircle className="animate-spin text-muted motion-reduce:animate-none" aria-hidden />}
-        <button type="button" onClick={onDone} className="-mr-2 h-10 shrink-0 rounded-control px-2 text-small font-medium text-accent hover:bg-accent-soft lg:hidden">
+        <button type="button" onClick={onDone} className="-mr-2 h-10 shrink-0 rounded-control px-2 text-small font-medium text-accent hover:bg-accent-soft">
           Fermer
         </button>
-        <kbd className="hidden rounded-[6px] border border-line-strong px-1.5 py-0.5 text-micro text-muted lg:inline">Échap</kbd>
       </div>
 
-      <div id={listId} role="listbox" aria-label="Résultats" className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 lg:max-h-[min(60vh,520px)]">
+      {/* tabIndex -1 : la liste défile mais ne prend pas le focus ; les flèches restent dans le champ. */}
+      <div id={listId} role="listbox" aria-label="Résultats" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 lg:max-h-[min(60vh,520px)]">
         {actionOptions.length > 0 && <Group label="Actions">{pageRows(actionOptions)}</Group>}
         {pageOptions.length > 0 && <Group label="Aller à">{pageRows(pageOptions)}</Group>}
 
@@ -230,13 +228,11 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
                     <span className="line-clamp-2 text-fg">{p.title}</span>
                     <Meta className="mt-1 gap-x-3">
                       <MetaItem kind="place">{[p.commune, p.canton].filter(Boolean).join(", ")}</MetaItem>
-                      <MetaItem kind="date">{formatDate(p.publishedOn)}</MetaItem>
-                      {/* Identifiants techniques (simap : UUID) masqués : seuls les n° de dossier parlent à l'utilisateur. */}
-                      <MetaItem kind="reference">{UUID.test(p.reference) ? null : p.reference}</MetaItem>
-                      <Tag kind={p.kind} className="h-5 px-1.5 sm:hidden" />
+                      <MetaItem kind="date">{p.publishedOn && `Publié le ${shortDate(p.publishedOn)}`}</MetaItem>
+                      <MetaItem kind="reference">{p.reference}</MetaItem>
+                      <Tag kind={p.kind} />
                     </Meta>
                   </span>
-                  <Tag kind={p.kind} className="self-start max-sm:hidden" />
                 </OptionRow>
               );
             })}
@@ -272,6 +268,9 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
             <CornerDownLeft className="size-3" aria-hidden />
           </Kbd>
           pour ouvrir
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <Kbd>Échap</Kbd> pour fermer
         </span>
       </div>
     </div>
@@ -316,7 +315,7 @@ function OptionRow({
       tabIndex={-1}
       onMouseMove={onHover}
       onClick={onPick}
-      className={`flex min-h-11 items-center gap-3 rounded-[10px] px-3 py-2 text-[15px] ${selected ? "bg-accent-soft text-fg" : "text-fg-2 hover:bg-surface-2"}`}
+      className={`flex min-h-11 items-center gap-3 rounded-[10px] px-3 py-2 text-[15px] ${selected ? "bg-accent-soft text-fg shadow-[inset_2px_0_0_var(--accent)] [&_.lucide]:text-accent" : "text-fg-2 hover:bg-surface-2"}`}
     >
       {children}
     </Link>

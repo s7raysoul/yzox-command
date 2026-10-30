@@ -17,6 +17,7 @@ export function Menu({
   placement = "bottom-end",
   className,
   triggerClassName,
+  header,
   children,
 }: {
   trigger: React.ReactNode;
@@ -26,6 +27,8 @@ export function Menu({
   placement?: "bottom-end" | "top-start" | "top-stretch";
   className?: string;
   triggerClassName?: string;
+  /** Contenu non interactif affiché au-dessus des éléments (hors du role="menu"), ex. nom et e-mail. */
+  header?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -84,10 +87,6 @@ export function Menu({
       </button>
       {open && (
         <div
-          ref={list}
-          id={menuId}
-          role="menu"
-          aria-label={label}
           // Un clic sur un élément ferme le menu, juste après : un bouton d'envoi garde son formulaire le temps de l'envoyer.
           onClick={(event) => {
             if ((event.target as HTMLElement).closest('[role="menuitem"]')) setTimeout(() => setOpen(false), 0);
@@ -103,7 +102,10 @@ export function Menu({
             placement === "top-start" && "bottom-full left-0 mb-2 origin-bottom-left",
           )}
         >
-          {children}
+          {header && <div className="mb-1 border-b border-line pb-1">{header}</div>}
+          <div ref={list} id={menuId} role="menu" aria-label={label}>
+            {children}
+          </div>
         </div>
       )}
     </div>
@@ -112,4 +114,4 @@ export function Menu({
 
 /** Classes d'un élément de menu (lien ou bouton avec role="menuitem"). */
 export const menuItemClass =
-  "flex h-10 w-full items-center gap-3 rounded-[10px] px-3 text-left whitespace-nowrap text-[15px] text-fg-2 outline-none hover:bg-surface-2 hover:text-fg focus-visible:bg-surface-2 focus-visible:text-fg focus-visible:outline-none [&_.lucide]:text-muted";
+  "flex h-10 w-full items-center gap-3 rounded-[10px] px-3 text-left whitespace-nowrap text-[15px] text-fg-2 hover:bg-surface-2 hover:text-fg focus-visible:bg-accent-soft focus-visible:text-fg focus-visible:outline-offset-[-2px] [&_.lucide]:text-muted focus-visible:[&_.lucide]:text-accent";

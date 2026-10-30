@@ -1,7 +1,6 @@
 import { CircleAlert, ExternalLink, FolderOpen, Hourglass, Newspaper, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { zurichDate } from "@/agenda/time";
 import type { Analysis } from "@/analysis/prompt";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { ButtonLink, buttonClass } from "@/components/ui/button";
@@ -11,14 +10,13 @@ import { MetaItem } from "@/components/ui/meta";
 import { Panel, listClass } from "@/components/ui/panel";
 import { ScoreBadge, SCORE_LABELS } from "@/components/ui/score";
 import { Tag } from "@/components/ui/tag";
-import { daysBetween } from "@/documents/status";
 import type { FileReport } from "@/dossiers/files";
 import type { DossierExtraction } from "@/dossiers/schema";
 import type { EstimatePosition } from "@/estimates/positions";
 import { requireUser } from "@/lib/auth";
-import { formatDate, formatDateTime, relativeDateTime, todayZurich } from "@/lib/format";
+import { formatDate, formatDateTime, projectHeading, relativeDateTime, shortDate, todayZurich } from "@/lib/format";
 import { officialReference, vaudFaoNumber } from "@/lib/references";
-import { CFC_LABELS, SOURCE_SHORT_LABELS } from "@/lib/referentiels";
+import { CFC_LABELS, SOURCE_LABELS } from "@/lib/referentiels";
 import { PageHeader } from "../../page-header";
 import { DossierFiche } from "./dossier-fiche";
 import { DossierUpload } from "./dossier-upload";
@@ -46,9 +44,6 @@ const PROCESS_TYPES: Record<string, string> = {
   direct: "Gré à gré",
 };
 const YES_NO: Record<string, string> = { yes: "Oui", no: "Non" };
-
-// Une échéance proche (ou dépassée) reçoit aussi sa pastille d'urgence.
-const URGENT_DAYS = 7;
 
 type Raw = Record<string, unknown>;
 
@@ -128,7 +123,7 @@ export default async function ProjectPage({
   const analysis = (Array.isArray(project.project_analyses) ? project.project_analyses[0] : project.project_analyses) ?? null;
   const trades = (analysis?.trades ?? []) as Analysis["trades"];
   const companyNames = new Map((companies ?? []).map((c) => [c.id, c.name]));
-  const heading = project.title ?? analysis?.summary ?? project.description ?? project.nature ?? "Projet sans titre";
+  const heading = projectHeading(project);
   const detail = (project.raw as Raw | null)?.detail;
   const isTender = project.kind === "appel_offres";
   const today = new Date().toISOString().slice(0, 10);
@@ -206,7 +201,7 @@ export default async function ProjectPage({
   return (
     <div className="space-y-8 lg:space-y-10">
       <PageHeader
-        back={{ href: "/projets", label: "Tous les projets" }}
+        back={{ href: "/projets", label: "Projets" }}
         title={heading}
         description={
           // Éléments en ligne seulement : la description de l'en-tête est un paragraphe.
@@ -214,9 +209,9 @@ export default async function ProjectPage({
             <Tag kind={project.kind} />
             <MetaItem kind="place">{[project.commune, project.canton].filter(Boolean).join(", ")}</MetaItem>
             <MetaItem kind="reference">{reference && `${reference.label} ${reference.value}`}</MetaItem>
-            <MetaItem kind="date">{project.published_on && `Publié le ${formatDate(project.published_on)}`}</MetaItem>
+            <MetaItem kind="date">{project.published_on && `Publié le ${shortDate(project.published_on, zurichToday)}`}</MetaItem>
             <MetaItem icon={<Newspaper aria-hidden />} title="Source de la publication">
-              {SOURCE_SHORT_LABELS[project.source]}
+              {SOURCE_LABELS[project.source]}
             </MetaItem>
             <HeaderDeadline offerDeadline={project.offer_deadline} inquiryEnd={project.inquiry_end} today={zurichToday} />
           </span>
@@ -359,7 +354,7 @@ export default async function ProjectPage({
           title="Dossier d'appel d'offres"
           description={
             dossier?.status === "done"
-              ? `Fiche établie par l'IA le ${formatDateTime(dossier.updated_at)}. Vérifiez les points décisifs dans les documents.`
+              ? `Fiche établie par l'IA ${relativeDateTime(dossier.updated_at, zurichToday)}. Vérifiez les points décisifs dans les documents.`
               : "L'IA lit le dossier complet et en fait une fiche : dates, critères, pièces à fournir, points d'attention."
           }
         >
@@ -378,7 +373,7 @@ export default async function ProjectPage({
             <div className="space-y-5">
               {dossier?.status === "processing" && (
                 <Notice icon={<Hourglass aria-hidden />}>
-                  Lecture du dossier en cours depuis le {formatDateTime(dossier.updated_at)}. Rechargez la page dans un moment.
+                  Lecture du dossier en cours, commencée {relativeDateTime(dossier.updated_at, zurichToday)}. Rechargez la page dans un moment.
                 </Notice>
               )}
               {dossier?.status === "error" && (
@@ -423,7 +418,7 @@ export default async function ProjectPage({
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-small text-muted">
                   <MetaItem kind="reference">{estimate.file_name}</MetaItem>
                   <MetaItem kind="date">
-                    {estimate.status === "done" ? "Chiffrage du" : "Dépôt du"} {formatDateTime(estimate.updated_at)}
+                    {estimate.status === "done" ? "Chiffré" : "Déposé"} {relativeDateTime(estimate.updated_at, zurichToday)}
                   </MetaItem>
                 </div>
                 {estimate.truncated && (
@@ -464,28 +459,14 @@ export default async function ProjectPage({
 }
 
 /**
- * Échéance de l'en-tête : la date exacte, avec la pastille d'urgence quand elle est proche.
- * Délai d'offre d'abord, sinon fin d'enquête ; une enquête close est dite simplement.
+ * Échéance de l'en-tête : pastille d'urgence et date exacte. Délai d'offre d'abord, sinon fin d'enquête ;
+ * une enquête close est dite simplement.
  */
 function HeaderDeadline({ offerDeadline, inquiryEnd, today }: { offerDeadline: string | null; inquiryEnd: string | null; today: string }) {
-  if (offerDeadline) {
-    const urgent = daysBetween(today, zurichDate(offerDeadline)) <= URGENT_DAYS;
-    return (
-      <span className="inline-flex flex-wrap items-center gap-2">
-        <span className="font-medium text-fg-2 tabular-nums">Offres jusqu&apos;au {formatDateTime(offerDeadline)}</span>
-        {urgent && <Deadline date={offerDeadline} today={today} />}
-      </span>
-    );
-  }
+  if (offerDeadline) return <Deadline date={offerDeadline} label="Délai d'offre" today={today} showDate />;
   if (!inquiryEnd) return null;
-  if (inquiryEnd < today) return <span className="tabular-nums">Enquête close le {formatDate(inquiryEnd)}</span>;
-  const urgent = daysBetween(today, inquiryEnd) <= URGENT_DAYS;
-  return (
-    <span className="inline-flex flex-wrap items-center gap-2">
-      <span className="text-fg-2 tabular-nums">Fin d&apos;enquête le {formatDate(inquiryEnd)}</span>
-      {urgent && <Deadline date={inquiryEnd} today={today} />}
-    </span>
-  );
+  if (inquiryEnd < today) return <span className="tabular-nums">Enquête close le {shortDate(inquiryEnd, today)}</span>;
+  return <Deadline date={inquiryEnd} label="Fin d'enquête" today={today} showDate />;
 }
 
 const NOTICE_TONES = {

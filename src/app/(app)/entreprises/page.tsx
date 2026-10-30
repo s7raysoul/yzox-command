@@ -1,6 +1,5 @@
 import { Building2, ChevronRight, Plus } from "lucide-react";
 import Link from "next/link";
-import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -45,7 +44,10 @@ export default async function CompaniesPage() {
               return (
                 <li key={c.id}>
                   <Link href={`/entreprises/${c.id}`} className={companyRowClass}>
-                    <Avatar name={c.name} className="mt-0.5" />
+                    {/* Pastille neutre d'entreprise (pas d'initiales : elles se confondent avec les membres de l'équipe). */}
+                    <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-[10px] bg-surface-2 text-muted">
+                      <Building2 aria-hidden />
+                    </span>
                     <div className="min-w-0 flex-1">
                       <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
                         <h2 className="min-w-0 truncate font-sans text-body font-medium text-fg">{c.name}</h2>

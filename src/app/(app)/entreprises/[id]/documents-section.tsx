@@ -7,7 +7,7 @@ import { Panel } from "@/components/ui/panel";
 import { documentStatus, statusLabel, type DocumentStatusKind } from "@/documents/status";
 import { DOC_TYPES, docTypeShort } from "@/documents/types";
 import { requireUser } from "@/lib/auth";
-import { formatDate, todayZurich } from "@/lib/format";
+import { shortDate, todayZurich } from "@/lib/format";
 import { DocumentRowActions } from "./document-row-actions";
 import { DocumentUpload } from "./document-upload";
 
@@ -69,15 +69,15 @@ export async function DocumentsSection({ companyId }: { companyId: string }) {
                         </MetaItem>
                         {d.issued_on && (
                           <MetaItem icon={<CalendarCheck2 aria-hidden />} className="tabular-nums">
-                            Délivré le {formatDate(d.issued_on)}
+                            Délivré le {shortDate(d.issued_on)}
                           </MetaItem>
                         )}
                         <MetaItem icon={<CalendarClock aria-hidden />} className="tabular-nums">
                           {!d.expires_on
                             ? "Sans échéance"
                             : d.status.kind === "expire"
-                              ? `Échu le ${formatDate(d.expires_on)}`
-                              : `Valable jusqu'au ${formatDate(d.expires_on)}`}
+                              ? `Échu le ${shortDate(d.expires_on)}`
+                              : `Valable jusqu'au ${shortDate(d.expires_on)}`}
                         </MetaItem>
                       </Meta>
                       {d.notes && <p className="mt-1.5 line-clamp-2 text-small text-fg-2">{d.notes}</p>}

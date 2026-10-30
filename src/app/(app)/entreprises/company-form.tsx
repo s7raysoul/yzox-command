@@ -58,7 +58,7 @@ export function CompanyForm({
             <legend className={legendClass}>{group.label}</legend>
             <div className="flex flex-wrap gap-2">
               {group.codes.map((cfc) => (
-                <label key={cfc.code} className={chipClass}>
+                <label key={cfc.code} className={cn(chipClass, "group")}>
                   <input
                     type="checkbox"
                     name="cfc_codes"
@@ -67,7 +67,7 @@ export function CompanyForm({
                     className={checkClass}
                   />
                   <span>
-                    <span className="mr-1.5 text-muted tabular-nums">{cfc.code}</span>
+                    <span className="mr-1.5 text-muted tabular-nums group-has-checked:text-fg-2">{cfc.code}</span>
                     {cfc.label}
                   </span>
                 </label>

@@ -35,7 +35,7 @@ const CONFIDENCE: Record<Confidence, { label: string; tone: BadgeTone }> = {
 // Prix unitaire dans le tableau : 40 px au doigt, 32 px sur ordinateur ; 16 px au téléphone (pas de zoom iOS).
 const priceInputClass =
   "ml-auto block h-10 w-28 rounded-[8px] border border-line-strong bg-surface px-2 text-right text-base text-fg tabular-nums transition-colors " +
-  "placeholder:text-faint hover:border-faint focus:border-accent focus:ring-[3px] focus:ring-accent/25 focus:outline-none lg:h-8 lg:text-small";
+  "placeholder:text-muted hover:border-faint focus:border-accent focus:ring-[3px] focus:ring-accent/25 focus:outline-none pointer-fine:lg:h-8 lg:text-small";
 
 /** Tableau du chiffrage : prix unitaires modifiables, totaux recalculés par le serveur à l'enregistrement. */
 export function EstimateTable({

@@ -37,9 +37,9 @@ export function AssignSelect({ draftId, assignedTo, members }: { draftId: string
               });
             }}
             // 40 px au doigt, 32 px sur ordinateur (comme les petits boutons).
-            className={cn(selectClass, "truncate lg:h-8")}
+            className={cn(selectClass, "truncate pointer-fine:lg:h-8")}
           >
-            <option value="">Personne</option>
+            <option value="">Non attribué</option>
             {members.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.name}

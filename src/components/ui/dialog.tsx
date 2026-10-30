@@ -22,6 +22,7 @@ type ModalProps = {
 function Modal({ open, onClose, title, hideTitle, description, className, children, motion, panelClassName }: ModalProps & { motion: "scale" | "slide"; panelClassName: string }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const descriptionId = useId();
   const onCloseRef = useRef(onClose);
 
   useEffect(() => {
@@ -44,6 +45,7 @@ function Modal({ open, onClose, title, hideTitle, description, className, childr
       ref={ref}
       data-motion={motion}
       aria-labelledby={titleId}
+      aria-describedby={description && !hideTitle ? descriptionId : undefined}
       aria-modal="true"
       onClose={() => onCloseRef.current()}
       onClick={(event) => {
@@ -63,7 +65,11 @@ function Modal({ open, onClose, title, hideTitle, description, className, childr
               <h2 id={titleId} className="font-display text-section">
                 {title}
               </h2>
-              {description && <p className="mt-0.5 text-small text-muted">{description}</p>}
+              {description && (
+                <p id={descriptionId} className="mt-0.5 text-small text-muted">
+                  {description}
+                </p>
+              )}
             </div>
             <button
               type="button"

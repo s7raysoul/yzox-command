@@ -28,10 +28,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <Sidebar toValidate={toValidate} name={name} email={email} />
         <div className="flex min-w-0 flex-1 flex-col">
           <TopBar name={name} email={email} />
-          {/* Marge du bas au téléphone : rien ne passe sous la barre d'onglets. */}
+          {/* Téléphone : rien ne passe sous la barre d'onglets ni sous l'encoche en paysage (zones de sécurité). */}
           <main
             id="contenu"
-            className="mx-auto w-full max-w-[1280px] min-w-0 flex-1 px-5 pt-6 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:px-10 lg:pt-8 lg:pb-16"
+            className="mx-auto w-full max-w-[1280px] min-w-0 flex-1 pt-6 pr-[max(1.25rem,env(safe-area-inset-right))] pb-[calc(6rem+env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] lg:px-10 lg:pt-8 lg:pb-16"
           >
             {children}
           </main>

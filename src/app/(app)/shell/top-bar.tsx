@@ -23,9 +23,9 @@ export function TopBar({ name, email }: { name: string; email: string }) {
   const shortcut = useShortcutLabel();
 
   return (
-    <header className="sticky top-0 z-30 border-b border-line bg-bg/85 backdrop-blur-md">
-      {/* Téléphone et tablette */}
-      <div className="flex h-14 items-center justify-between gap-3 pr-3 pl-5 lg:hidden">
+    <header className="sticky top-0 z-30 border-b border-line bg-bg/85 backdrop-blur-md max-lg:pt-[env(safe-area-inset-top)]">
+      {/* Téléphone et tablette ; en paysage, marges élargies hors de l'encoche (zones de sécurité). */}
+      <div className="flex h-14 items-center justify-between gap-3 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(1.25rem,env(safe-area-inset-left))] lg:hidden">
         <Brand />
         <div className="flex items-center gap-1">
           <button
