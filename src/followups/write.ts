@@ -25,6 +25,42 @@ Règles :
 - Relance « permis délivré » : félicite pour la délivrance du permis de construire (avec sa date si elle est fournie) et propose d'établir un devis ou de passer sur place dès maintenant.
 - subject : reprends exactement l'objet demandé.`;
 
+/** Appel commun au modèle : renseignements non vides en « libellé : valeur », réponse { subject, body } sans signature. */
+async function askModel(system: string, lines: [string, unknown][], subject: string) {
+  const prompt = lines
+    .filter(([, v]) => v !== null && v !== undefined && v !== "")
+    .map(([label, value]) => `${label} : ${value}`)
+    .join("\n");
+
+  // Repli côté serveur en cas de refus (non disponible pour Haiku).
+  const fallback = FOLLOWUP_MODEL.startsWith("claude-haiku")
+    ? {}
+    : { betas: ["server-side-fallback-2026-07-01" as const], fallbacks: "default" as const };
+
+  const message = await new Anthropic({ maxRetries: 3 }).beta.messages
+    .create({
+      model: FOLLOWUP_MODEL,
+      max_tokens: 4000,
+      system,
+      messages: [{ role: "user", content: prompt }],
+      output_config: { effort: "low", format: { type: "json_schema", schema: FOLLOW_UP_SCHEMA } },
+      ...fallback,
+    })
+    .catch((e: unknown) => {
+      throw e instanceof Anthropic.APIError ? new Error(`Erreur du service d'IA (${e.status ?? "réseau"}) : réessayez.`) : e;
+    });
+
+  if (message.stop_reason === "refusal") throw new Error("Relance refusée par le modèle.");
+  if (message.stop_reason === "max_tokens") throw new Error("Réponse coupée : relance trop longue.");
+  const block = message.content.find((b) => b.type === "text");
+  if (!block || block.type !== "text") throw new Error("Réponse vide du modèle.");
+  const result = JSON.parse(block.text) as { subject: string; body: string };
+  const body = result.body.trim();
+  if (!body) throw new Error("Relance vide.");
+
+  return { subject: result.subject.trim().slice(0, 300) || subject, body, model: message.model };
+}
+
 type Draft = { kind: string; content: unknown; sent_at: string | null };
 
 const REASONS: Record<FollowUpReason, string> = {
@@ -72,36 +108,36 @@ export async function writeFollowUp({
     ["Entreprise", company.legal_name ?? company.name],
     ["Activités de l'entreprise", company.activity_description],
   ];
-  const prompt = lines
-    .filter(([, v]) => v !== null && v !== undefined && v !== "")
-    .map(([label, value]) => `${label} : ${value}`)
-    .join("\n");
+  return askModel(SYSTEM_PROMPT, lines, subject);
+}
 
-  // Repli côté serveur en cas de refus (non disponible pour Haiku).
-  const fallback = FOLLOWUP_MODEL.startsWith("claude-haiku")
-    ? {}
-    : { betas: ["server-side-fallback-2026-07-01" as const], fallbacks: "default" as const };
+const QUOTE_SYSTEM_PROMPT = `Tu rédiges une relance par e-mail pour une entreprise de construction de Suisse romande, à la suite d'un devis envoyé à un client privé, resté sans réponse.
 
-  const message = await new Anthropic({ maxRetries: 3 }).beta.messages
-    .create({
-      model: FOLLOWUP_MODEL,
-      max_tokens: 4000,
-      system: SYSTEM_PROMPT,
-      messages: [{ role: "user", content: prompt }],
-      output_config: { effort: "low", format: { type: "json_schema", schema: FOLLOW_UP_SCHEMA } },
-      ...fallback,
-    })
-    .catch((e: unknown) => {
-      throw e instanceof Anthropic.APIError ? new Error(`Erreur du service d'IA (${e.status ?? "réseau"}) : réessayez.`) : e;
-    });
+Règles :
+- Français de Suisse romande, vouvoiement, ton cordial, poli et sobre, sans insistance ni formule creuse.
+- body : 4 à 6 lignes au total, formule d'appel et formule de politesse comprises, sans signature : elle est ajoutée automatiquement.
+- Formule d'appel : « Madame, Monsieur, », ou le nom du client quand il indique clairement la civilité (« M. Dupont » donne « Monsieur Dupont, ») ; ne devine jamais une civilité.
+- Rappelle le devis (sa date d'envoi et le chantier), demande simplement si le client a pu en prendre connaissance et propose de répondre à ses questions ou de l'adapter.
+- N'invente rien : ni fait sur le chantier, ni information sur l'entreprise, ni nom de personne. Aucun montant, prix, rabais ni délai.
+- N'indique ni téléphone ni adresse e-mail, et pas de texte entre crochets : les coordonnées figurent dans la signature.
+- subject : reprends exactement l'objet demandé.`;
 
-  if (message.stop_reason === "refusal") throw new Error("Relance refusée par le modèle.");
-  if (message.stop_reason === "max_tokens") throw new Error("Réponse coupée : relance trop longue.");
-  const block = message.content.find((b) => b.type === "text");
-  if (!block || block.type !== "text") throw new Error("Réponse vide du modèle.");
-  const result = JSON.parse(block.text) as { subject: string; body: string };
-  const body = result.body.trim();
-  if (!body) throw new Error("Relance vide.");
+type SentQuote = { title: string; client_name: string | null; sent_at: string | null; sent_subject: string | null };
 
-  return { subject: result.subject.trim().slice(0, 300) || subject, body, model: message.model };
+/** Rédige une relance courte (sans signature) pour un devis sur plans envoyé au client et resté sans réponse. */
+export async function writeQuoteFollowUp({ quote, company }: { quote: SentQuote; company: Tables<"companies"> }) {
+  const title = quote.title.slice(0, 120);
+  const subject = quote.sent_subject ? `Re : ${quote.sent_subject}` : `Relance — devis ${title}`;
+  return askModel(
+    QUOTE_SYSTEM_PROMPT,
+    [
+      ["Objet à utiliser", subject],
+      ["Devis envoyé le", formatDate(quote.sent_at)],
+      ["Chantier", title],
+      ["Client", quote.client_name],
+      ["Entreprise", company.legal_name ?? company.name],
+      ["Activités de l'entreprise", company.activity_description],
+    ],
+    subject,
+  );
 }

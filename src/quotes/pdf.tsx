@@ -4,7 +4,7 @@ import type { QuoteDocument } from "./document";
 import { VAT_RATE } from "./positions";
 
 // Devis en PDF (A4) : en-tête de l'entreprise avec son logo, client, chantier, postes, totaux et signataire.
-// N'importer que depuis la route de téléchargement : la tâche de fond n'a pas besoin du rendu PDF.
+// N'importer que depuis les routes de téléchargement et l'envoi au client (serveur) : la tâche de fond n'a pas besoin du rendu PDF.
 
 // Polices intégrées au PDF (Helvetica) : elles ne couvrent que le jeu WinAnsi. Les autres caractères sont remplacés.
 const WIN_ANSI_EXTRA = "€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ";

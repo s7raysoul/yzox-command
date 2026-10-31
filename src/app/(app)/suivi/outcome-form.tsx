@@ -5,22 +5,24 @@ import { startTransition, useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Field, FormMessage, inputClass, labelClass, textareaClass } from "@/components/ui/field";
-import { OUTCOMES, OUTCOMES_WITH_AMOUNT } from "@/offers/outcomes";
-import { updateOutcome } from "./actions";
+import { OUTCOMES, OUTCOMES_WITH_AMOUNT, type OutcomeState } from "@/offers/outcomes";
 import { STAGE_DOTS } from "./stages";
 
-/** Mise à jour du suivi d'un envoi, repliée par défaut pour garder les colonnes lisibles. */
+/**
+ * Mise à jour du suivi d'un envoi d'offre ou d'un devis sur plans, repliée par défaut pour garder les colonnes lisibles.
+ * action : Server Action déjà liée à l'envoi ou au devis (updateOutcome ou updateQuoteOutcome).
+ */
 export function OutcomeForm({
-  draftId,
-  projectTitle,
+  action,
+  title,
   outcome,
   amount,
   note,
   nextActionOn,
 }: {
-  draftId: string;
-  /** Titre du projet, pour distinguer les boutons « Mettre à jour » des lecteurs d'écran. */
-  projectTitle: string;
+  action: (prev: OutcomeState, formData: FormData) => Promise<OutcomeState>;
+  /** Titre du projet ou du devis, pour distinguer les boutons « Mettre à jour » des lecteurs d'écran. */
+  title: string;
   outcome: string;
   amount: number | null;
   note: string | null;
@@ -28,7 +30,7 @@ export function OutcomeForm({
 }) {
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState(outcome);
-  const [state, formAction, pending] = useActionState(updateOutcome.bind(null, draftId), null);
+  const [state, formAction, pending] = useActionState(action, null);
 
   if (!open) {
     return (
@@ -36,7 +38,7 @@ export function OutcomeForm({
         size="sm"
         icon={<PenLine aria-hidden />}
         onClick={() => setOpen(true)}
-        aria-label={`Mettre à jour le suivi : ${projectTitle.length > 80 ? `${projectTitle.slice(0, 79)}…` : projectTitle}`}
+        aria-label={`Mettre à jour le suivi : ${title.length > 80 ? `${title.slice(0, 79)}…` : title}`}
       >
         Mettre à jour
       </Button>

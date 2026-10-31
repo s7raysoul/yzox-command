@@ -18,8 +18,11 @@ const longDate = new Intl.DateTimeFormat("fr-CH", { day: "numeric", month: "long
 
 export type QuoteDocument = ReturnType<typeof quoteDocument>;
 
-/** Contenu du devis exporté ; la date est celle de la création du devis, la même dans le PDF et dans l'Excel. */
-export function quoteDocument(company: CompanyFields, quote: QuoteFields, logo: Logo | null) {
+/**
+ * Contenu du devis exporté. Date imprimée : `date` si elle est donnée (envoi au client), sinon la création du devis ;
+ * la même dans le PDF et dans l'Excel.
+ */
+export function quoteDocument(company: CompanyFields, quote: QuoteFields, logo: Logo | null, date?: string | Date) {
   const positions = (quote.positions ?? []) as unknown as QuotePosition[];
   const companyName = company.legal_name ?? company.name;
   return {
@@ -33,7 +36,7 @@ export function quoteDocument(company: CompanyFields, quote: QuoteFields, logo: 
     ].filter(Boolean),
     clientLines: [quote.client_name ?? "", ...(quote.client_address ?? "").split(/\r?\n/)].map((l) => l.trim()).filter(Boolean),
     title: quote.title,
-    place: `${company.base_locality ? `${company.base_locality}, le ` : "Le "}${longDate.format(new Date(quote.created_at))}`,
+    place: `${company.base_locality ? `${company.base_locality}, le ` : "Le "}${longDate.format(new Date(date ?? quote.created_at))}`,
     signatory: [company.signatory_name, company.signatory_role].filter(Boolean) as string[],
     positions,
     totals: quoteTotals(positions),

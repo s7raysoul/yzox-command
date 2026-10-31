@@ -6,8 +6,9 @@ import { parseSwissNumber } from "@/estimates/numbers";
 import { requireUser } from "@/lib/auth";
 import type { Json } from "@/lib/database.types";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { UUID_RE } from "@/lib/validation";
+import { UUID_RE, isEmail } from "@/lib/validation";
 import { MAX_QUOTE_POSITIONS, quoteLineTotal, quoteTotals, type QuotePosition } from "@/quotes/positions";
+import { markQuoteSent, sendQuote } from "@/quotes/send";
 import { isPlanFolder, removePlanFolder } from "@/quotes/storage";
 
 type ActionResult = { error?: string; message?: string } | null;
@@ -40,10 +41,13 @@ export async function saveQuote(quoteId: string, _prev: ActionResult, formData: 
   const title = String(formData.get("title") ?? "").trim();
   const clientName = String(formData.get("client_name") ?? "").trim();
   const clientAddress = String(formData.get("client_address") ?? "").trim();
+  const clientEmail = String(formData.get("client_email") ?? "").trim();
   if (!title) return { error: "Indiquez le chantier." };
   if (title.length > 200) return { error: "Le nom du chantier est trop long (200 caractères au maximum)." };
   if (clientName.length > 200) return { error: "Le nom du client est trop long (200 caractères au maximum)." };
   if (clientAddress.length > 500) return { error: "L'adresse du client est trop longue (500 caractères au maximum)." };
+  if (clientEmail.length > 320) return { error: "L'e-mail du client est trop long (320 caractères au maximum)." };
+  if (clientEmail && !isEmail(clientEmail)) return { error: "L'e-mail du client n'est pas valide." };
 
   let lines: unknown;
   try {
@@ -130,6 +134,7 @@ export async function saveQuote(quoteId: string, _prev: ActionResult, formData: 
       title,
       client_name: clientName || null,
       client_address: clientAddress || null,
+      client_email: clientEmail || null,
       positions: positions as unknown as NonNullable<Json>,
       total: quoteTotals(positions).net,
       version: version + 1,
@@ -144,6 +149,51 @@ export async function saveQuote(quoteId: string, _prev: ActionResult, formData: 
   revalidatePath(`/entreprises/${quote.company_id}/devis/${quoteId}`);
   revalidatePath(`/entreprises/${quote.company_id}/devis`);
   return { message: "Devis enregistré." };
+}
+
+/** Pages où un envoi apparaît : le devis, la liste des devis, le suivi commercial et l'accueil. */
+function revalidateSent(companyId: string, quoteId: string) {
+  revalidatePath(`/entreprises/${companyId}/devis/${quoteId}`);
+  revalidatePath(`/entreprises/${companyId}/devis`);
+  revalidatePath("/suivi");
+  revalidatePath("/");
+}
+
+/** Envoie le devis au client par e-mail, avec le PDF ; le clic sur « Envoyer le devis » de la fenêtre vaut confirmation. */
+export async function sendQuoteAction(
+  quoteId: string,
+  input: { to: string; subject: string; body: string; version: number },
+): Promise<{ error?: string; message?: string }> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
+  const version = Number(input?.version);
+  if (!Number.isInteger(version)) return { error: "Devis illisible : rechargez la page." };
+  const { data: quote } = await supabase.from("quotes").select("company_id").eq("id", quoteId).maybeSingle();
+  if (!quote) return { error: "Devis introuvable." };
+
+  const { written, ...result } = await sendQuote(supabase, quoteId, {
+    to: String(input.to ?? ""),
+    subject: String(input.subject ?? ""),
+    body: String(input.body ?? ""),
+    version,
+  });
+  // Envoi réussi, ou échec enregistré (affiché sur la page du devis). Rien n'est écrit pour un conflit ou une saisie refusée :
+  // la page n'est pas rafraîchie, et la fenêtre reste ouverte avec son message.
+  if (!result.error || written) revalidateSent(quote.company_id, quoteId);
+  return result;
+}
+
+/** Entreprise sans réglages d'envoi : le devis envoyé par un autre moyen entre dans le suivi. */
+export async function markQuoteSentAction(quoteId: string, version: number): Promise<{ error?: string; message?: string }> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
+  if (!Number.isInteger(version)) return { error: "Devis illisible : rechargez la page." };
+  const { data: quote } = await supabase.from("quotes").select("company_id").eq("id", quoteId).maybeSingle();
+  if (!quote) return { error: "Devis introuvable." };
+
+  const result = await markQuoteSent(supabase, quoteId, version);
+  if (!result.error) revalidateSent(quote.company_id, quoteId);
+  return result;
 }
 
 /** Supprime le devis, puis les plans encore dans le stockage (lecture en cours ou interrompue). */
@@ -161,5 +211,8 @@ export async function deleteQuote(quoteId: string): Promise<{ error?: string }> 
   }
 
   revalidatePath(`/entreprises/${quote.company_id}/devis`);
+  // Un devis envoyé disparaît aussi du suivi et de l'accueil.
+  revalidatePath("/suivi");
+  revalidatePath("/");
   redirect(`/entreprises/${quote.company_id}/devis`);
 }

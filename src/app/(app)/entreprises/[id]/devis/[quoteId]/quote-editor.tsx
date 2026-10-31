@@ -1,7 +1,9 @@
 "use client";
 
-import { Download, Plus, Trash2 } from "lucide-react";
-import { startTransition, useActionState, useEffect, useId, useState } from "react";
+import { CheckCheck, Download, Plus, Send, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { startTransition, useActionState, useEffect, useId, useState, useTransition } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonClass } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
@@ -9,7 +11,8 @@ import { Field, FormMessage, inputClass, textareaClass } from "@/components/ui/f
 import { Panel } from "@/components/ui/panel";
 import { formatAmount, parseSwissNumber } from "@/estimates/numbers";
 import { MAX_QUOTE_POSITIONS, VAT_RATE, quoteLineTotal, quoteTotals, type QuotePosition } from "@/quotes/positions";
-import { saveQuote } from "../actions";
+import { markQuoteSentAction, saveQuote } from "../actions";
+import { SendQuoteDialog } from "./send-quote-dialog";
 
 /** Poste envoyé au navigateur : ce que l'éditeur affiche, sans l'identifiant de l'article de la bibliothèque. */
 export type EditorPosition = Pick<
@@ -22,13 +25,30 @@ type ActionResult = { error?: string; message?: string } | null;
 /** Ligne de l'éditeur : textes tels que saisis ; origin = rang du poste enregistré, null pour une ligne ajoutée. */
 type Row = { key: string; origin: number | null; cfc: string; designation: string; quantity: string; unit: string; unitPrice: string };
 
+/**
+ * Envoi au client : boîte d'envoi de l'entreprise (null sans réglages : « Marquer comme envoyé »), e-mail proposé, et dernier
+ * envoi (version, destinataire, `emailed` = parti par e-mail depuis l'application).
+ */
+export type SendSetup = {
+  companyId: string;
+  from: string | null;
+  subject: string;
+  body: string;
+  sent: boolean;
+  sentVersion: number | null;
+  emailed: boolean;
+  lastTo: string | null;
+};
+
 type Props = {
   quoteId: string;
   version: number;
   title: string;
   clientName: string | null;
   clientAddress: string | null;
+  clientEmail: string | null;
   positions: EditorPosition[];
+  send: SendSetup;
 };
 
 const MAX_AMOUNT = 1_000_000_000;
@@ -97,7 +117,9 @@ function EditorForm({
   title: savedTitle,
   clientName,
   clientAddress,
+  clientEmail,
   positions,
+  send,
   state,
   formAction,
   pending,
@@ -110,11 +132,28 @@ function EditorForm({
   const [title, setTitle] = useState(savedTitle);
   const [client, setClient] = useState(clientName ?? "");
   const [address, setAddress] = useState(clientAddress ?? "");
+  const [email, setEmail] = useState(clientEmail ?? "");
+  // Un premier envoi enregistre l'e-mail du client sans changer la version : le champ le reprend s'il n'a pas été modifié.
+  const [shownEmail, setShownEmail] = useState(clientEmail);
+  if (clientEmail !== shownEmail) {
+    setShownEmail(clientEmail);
+    if (email === (shownEmail ?? "")) setEmail(clientEmail ?? "");
+  }
   const [focusKey, setFocusKey] = useState<string | null>(null);
+  const [sendOpen, setSendOpen] = useState(false);
+  const [sendResult, setSendResult] = useState<ActionResult>(null);
+  const [marking, startMarking] = useTransition();
+  const [sending, startSending] = useTransition();
+  const router = useRouter();
   const downloadHintId = useId();
 
   const payload = payloadOf(rows);
-  const dirty = payload !== initial.payload || title !== savedTitle || client !== (clientName ?? "") || address !== (clientAddress ?? "");
+  const dirty =
+    payload !== initial.payload ||
+    title !== savedTitle ||
+    client !== (clientName ?? "") ||
+    address !== (clientAddress ?? "") ||
+    email !== (clientEmail ?? "");
   const lines = rows.map(evaluate);
   const totals = quoteTotals(lines.map((l) => ({ total: l.total, unit_price: l.unitPrice })));
   const missing = lines.filter((l) => l.missing).length;
@@ -163,8 +202,32 @@ function EditorForm({
   }
 
   const downloadClass = buttonClass({ variant: "secondary", size: "sm", className: "max-sm:w-full" });
+  const missingWarning =
+    missing > 0
+      ? missing > 1
+        ? `${missing} postes n'ont pas de prix : ils figurent dans le devis sans montant.`
+        : "1 poste n'a pas de prix : il figure dans le devis sans montant."
+      : null;
+
+  // Marquage à la main : jamais sur un devis parti par e-mail, ni deux fois sur la même version.
+  const canMark = !send.emailed && !(send.sent && send.sentVersion === version);
+  const markLabel = send.sent ? "Marquer comme renvoyé" : "Marquer comme envoyé";
+
+  function markSent() {
+    const question = send.sent
+      ? "Marquer ce devis comme renvoyé au client ? La date d'envoi est mise à jour et les relances repartent de zéro."
+      : "Marquer ce devis comme envoyé au client ? Il passera dans le suivi.";
+    if (!confirm(question)) return;
+    setSendResult(null);
+    startMarking(async () => {
+      const result = await markQuoteSentAction(quoteId, version);
+      setSendResult(result);
+      if (!result.error) router.refresh();
+    });
+  }
 
   return (
+    <>
     <form
       action={formAction}
       onSubmit={(e) => {
@@ -197,19 +260,55 @@ function EditorForm({
               </a>
             );
           })}
+          {send.from && (
+            // Le PDF envoyé reprend le devis enregistré, comme les téléchargements.
+            <Button
+              size="sm"
+              icon={<Send aria-hidden />}
+              disabled={dirty || sending}
+              aria-describedby={dirty ? downloadHintId : undefined}
+              onClick={() => {
+                setSendResult(null);
+                setSendOpen(true);
+              }}
+              className="max-sm:w-full"
+            >
+              {send.sent ? "Renvoyer au client" : "Envoyer au client"}
+            </Button>
+          )}
         </div>
         {dirty && (
           <p id={downloadHintId} className="text-small text-muted">
-            Enregistrez vos modifications avant de télécharger le devis.
+            Enregistrez vos modifications avant de télécharger ou d&apos;envoyer le devis.
           </p>
         )}
-        {missing > 0 && (
-          <p className="text-small text-warning">
-            {missing > 1
-              ? `${missing} postes n'ont pas de prix : ils figurent dans le devis sans montant.`
-              : "1 poste n'a pas de prix : il figure dans le devis sans montant."}
-          </p>
+        {missingWarning && <p className="text-small text-warning">{missingWarning}</p>}
+        {!send.from && (
+          <div className="flex flex-col gap-3 rounded-row bg-surface-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-small text-fg-2">
+              Pour envoyer le devis depuis l&apos;application,{" "}
+              <Link href={`/entreprises/${send.companyId}#envoi`} className="font-medium text-accent hover:underline">
+                configurez l&apos;envoi des e-mails
+              </Link>{" "}
+              sur la fiche de l&apos;entreprise.
+            </p>
+            {canMark && (
+              <Button
+                size="sm"
+                icon={<CheckCheck aria-hidden />}
+                disabled={dirty}
+                aria-describedby={dirty ? downloadHintId : undefined}
+                loading={marking}
+                onClick={markSent}
+                className="max-sm:w-full"
+              >
+                {markLabel}
+              </Button>
+            )}
+          </div>
         )}
+        {sendResult?.error && !marking && <FormMessage>{sendResult.error}</FormMessage>}
+        {sendResult?.message && !marking && <FormMessage tone="success">{sendResult.message}</FormMessage>}
       </div>
 
       <Panel title="Chantier et client">
@@ -218,16 +317,30 @@ function EditorForm({
             <input name="title" required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} className={inputClass} />
           </Field>
           <div className="grid gap-5 sm:grid-cols-2 sm:items-start">
-            <Field label="Client" optional>
-              <input
-                name="client_name"
-                maxLength={200}
-                autoComplete="off"
-                value={client}
-                onChange={(e) => setClient(e.target.value)}
-                className={inputClass}
-              />
-            </Field>
+            {/* Nom et e-mail à gauche, adresse sur plusieurs lignes à droite. */}
+            <div className="space-y-5">
+              <Field label="Client" optional>
+                <input
+                  name="client_name"
+                  maxLength={200}
+                  autoComplete="off"
+                  value={client}
+                  onChange={(e) => setClient(e.target.value)}
+                  className={inputClass}
+                />
+              </Field>
+              <Field label="E-mail du client" optional>
+                <input
+                  name="client_email"
+                  type="email"
+                  maxLength={320}
+                  autoComplete="off"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className={inputClass}
+                />
+              </Field>
+            </div>
             <Field label="Adresse du client" optional>
               <textarea
                 name="client_address"
@@ -479,5 +592,25 @@ function EditorForm({
       </div>
       </fieldset>
     </form>
+    {send.from && (
+      <SendQuoteDialog
+        open={sendOpen}
+        onClose={() => setSendOpen(false)}
+        onSent={(message) => {
+          setSendOpen(false);
+          setSendResult({ message });
+          router.refresh();
+        }}
+        pending={sending}
+        startTransition={startSending}
+        quoteId={quoteId}
+        version={version}
+        from={send.from}
+        // Renvoi : l'adresse du dernier e-mail, peut-être corrigée dans la fenêtre au premier envoi.
+        draft={{ to: (send.emailed ? send.lastTo : null) ?? clientEmail ?? "", subject: send.subject, body: send.body }}
+        missingWarning={missingWarning}
+      />
+    )}
+    </>
   );
 }

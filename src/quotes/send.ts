@@ -1,0 +1,121 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { readQuoteDocument } from "@/app/api/devis/[quoteId]/load";
+import type { Database, TablesUpdate } from "@/lib/database.types";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { isEmail } from "@/lib/validation";
+import { mailSettingsSummary, sendCompanyEmail } from "@/mail/send";
+import { CLOSED_OUTCOMES } from "@/offers/outcomes";
+import { buildQuotePdf } from "./pdf";
+
+// Envoi d'un devis sur plans au client. Le devis est lu avec la session de l'utilisateur (RLS de l'équipe) ; l'envoi est
+// écrit avec la clé de service, car l'équipe n'a pas le droit de modifier les colonnes d'envoi.
+// Serveur seulement (rendu PDF) : ni composant client, ni tâche de fond.
+
+/** `written` : l'échec a quand même été enregistré sur le devis (erreur d'envoi), la page est à rafraîchir. */
+type Result = { error?: string; message?: string; written?: boolean };
+
+export const QUOTE_SEND_CONFLICT = "Le devis a été modifié entre-temps : rechargez la page avant de l'envoyer.";
+
+type SentQuote = {
+  id: string;
+  version: number;
+  total: number | null;
+  client_email: string | null;
+  sent_at: string | null;
+  outcome: string | null;
+  quoted_at: string | null;
+};
+
+/**
+ * Enregistre un envoi réussi : colonnes d'envoi, puis le suivi passe à « Devis envoyé » avec le total HT envoyé (sauf si le
+ * suivi est clos : gagné ou perdu). Un renvoi ouvre un nouveau cycle de relances : celles du devis sont supprimées.
+ */
+async function recordSent(quote: SentQuote, sent: { to: string | null; subject: string | null; messageId: string | null }, now: string) {
+  const admin = createAdminClient();
+  const amount = quote.total === null ? null : Number(quote.total);
+  const update: TablesUpdate<"quotes"> = {
+    sent_at: now,
+    sent_version: quote.version,
+    sent_to: sent.to,
+    sent_subject: sent.subject,
+    sent_message_id: sent.messageId,
+    send_error: null,
+  };
+  if (!quote.outcome || !CLOSED_OUTCOMES.includes(quote.outcome)) {
+    Object.assign(update, { outcome: "devis", outcome_amount: amount, quoted_at: quote.quoted_at ?? now, outcome_updated_at: now });
+  }
+  const { error } = await admin.from("quotes").update(update).eq("id", quote.id);
+  if (error) return error.message;
+  // Adresse saisie au premier envoi : elle devient l'e-mail du client, sans écraser une adresse enregistrée entre-temps.
+  if (!quote.client_email && sent.to) {
+    await admin.from("quotes").update({ client_email: sent.to }).eq("id", quote.id).is("client_email", null);
+  }
+  if (quote.sent_at) await admin.from("follow_ups").delete().eq("quote_id", quote.id);
+  return null;
+}
+
+/** Envoie le devis enregistré en PDF au client, depuis l'adresse de l'entreprise (copie cachée à cette adresse). */
+export async function sendQuote(
+  supabase: SupabaseClient<Database>,
+  quoteId: string,
+  input: { to: string; subject: string; body: string; version: number },
+): Promise<Result> {
+  const to = input.to.trim();
+  const subject = input.subject.trim();
+  const body = input.body.trim();
+  if (!isEmail(to)) return { error: "Indiquez une adresse de destinataire valide." };
+  if (!subject) return { error: "Indiquez l'objet de l'e-mail." };
+  if (subject.length > 200) return { error: "L'objet est trop long (200 caractères au maximum)." };
+  if (!body) return { error: "Écrivez le message." };
+  if (body.length > 10_000) return { error: "Le message est trop long (10 000 caractères au maximum)." };
+
+  // Le PDF envoyé porte la date d'envoi.
+  const now = new Date();
+  const loaded = await readQuoteDocument(supabase, quoteId, { date: now });
+  if ("error" in loaded) return { error: loaded.error };
+  const { quote, doc, fileName } = loaded;
+  // Le client doit recevoir la version relue à l'écran, pas une version enregistrée depuis par un autre membre.
+  if (quote.version !== input.version) return { error: QUOTE_SEND_CONFLICT };
+
+  let messageId: string;
+  try {
+    const pdf = await buildQuotePdf(doc);
+    messageId = await sendCompanyEmail(quote.company_id, {
+      to,
+      subject,
+      text: body,
+      attachments: [{ filename: fileName("pdf"), content: pdf, contentType: "application/pdf" }],
+    });
+  } catch (e) {
+    const message = (e as Error).message;
+    await createAdminClient().from("quotes").update({ send_error: message }).eq("id", quote.id);
+    return { error: `Envoi impossible : ${message}`, written: true };
+  }
+
+  const failed = await recordSent(quote, { to, subject, messageId }, now.toISOString());
+  if (failed) return { error: `Le devis est parti à ${to}, mais l'envoi n'a pas pu être enregistré : ${failed}` };
+  return { message: `Devis envoyé à ${to}.` };
+}
+
+/**
+ * Entreprise sans réglages d'envoi : le PDF est parti par un autre moyen, le devis entre dans le suivi comme s'il avait été envoyé.
+ * Refusé pour un devis envoyé par e-mail (la trace de l'envoi serait perdue) ou déjà marqué dans cette version.
+ */
+export async function markQuoteSent(supabase: SupabaseClient<Database>, quoteId: string, version: number): Promise<Result> {
+  const { data: quote } = await supabase
+    .from("quotes")
+    .select("id, company_id, status, version, total, client_email, sent_at, sent_version, sent_message_id, outcome, quoted_at")
+    .eq("id", quoteId)
+    .maybeSingle();
+  if (!quote || quote.status !== "done") return { error: "Devis introuvable." };
+  if (quote.version !== version) return { error: "Le devis a été modifié entre-temps : rechargez la page." };
+  if (quote.sent_message_id !== null) return { error: "Ce devis a été envoyé par e-mail depuis l'application : il ne peut pas être marqué à la main." };
+  if (quote.sent_at && quote.sent_version === quote.version) return { error: "Ce devis est déjà enregistré comme envoyé." };
+  if (await mailSettingsSummary(quote.company_id)) {
+    return { error: "L'envoi d'e-mails est configuré pour cette entreprise : envoyez le devis depuis l'application." };
+  }
+
+  const failed = await recordSent(quote, { to: quote.client_email, subject: null, messageId: null }, new Date().toISOString());
+  if (failed) return { error: `Enregistrement impossible : ${failed}` };
+  return { message: "Devis marqué comme envoyé." };
+}

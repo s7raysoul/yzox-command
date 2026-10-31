@@ -11,21 +11,29 @@ export async function sendFollowUp(
 ): Promise<{ error?: string; message?: string }> {
   const { data: followUp } = await supabase
     .from("follow_ups")
-    .select("status, subject, body, recipient_email, offer_drafts(status, company_id, companies(*))")
+    .select(
+      "status, subject, body, recipient_email, offer_drafts(status, companies(*)), quotes(sent_at, outcome, replied_at, companies(*))",
+    )
     .eq("id", followUpId)
     .maybeSingle();
+  // Une relance porte soit sur un envoi d'offre, soit sur un devis sur plans : elle part de la boîte de son entreprise.
   const draft = followUp?.offer_drafts;
-  if (!followUp || !draft?.companies) return { error: "Relance introuvable." };
+  const quote = followUp?.quotes;
+  const company = draft?.companies ?? quote?.companies;
+  if (!followUp || !company) return { error: "Relance introuvable." };
   if (followUp.status === "envoye") return { error: "Cette relance a déjà été envoyée." };
   if (followUp.status !== "a_valider") return { error: "Cette relance a été écartée." };
-  if (draft.status !== "envoye") return { error: "Le brouillon d'origine a été régénéré : relance caduque." };
+  if (draft && draft.status !== "envoye") return { error: "Le brouillon d'origine a été régénéré : relance caduque." };
+  if (quote && (!quote.sent_at || quote.outcome !== "devis" || quote.replied_at)) {
+    return { error: "Le devis n'attend plus de réponse du client : relance caduque." };
+  }
   if (!isEmail(followUp.recipient_email)) return { error: "Indiquez une adresse de destinataire valide." };
 
   try {
-    await sendCompanyEmail(draft.company_id, {
+    await sendCompanyEmail(company.id, {
       to: followUp.recipient_email,
       subject: followUp.subject,
-      text: `${followUp.body}\n\n${signatureBlock(draft.companies)}`,
+      text: `${followUp.body}\n\n${signatureBlock(company)}`,
     });
   } catch (e) {
     const message = (e as Error).message;

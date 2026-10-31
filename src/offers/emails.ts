@@ -2,7 +2,9 @@ import type { Tables } from "@/lib/database.types";
 import type { OfferContent, OfferKind } from "./draft";
 
 /** Bloc de signature texte, repris de la fiche entreprise. */
-export function signatureBlock(company: Tables<"companies">) {
+export function signatureBlock(
+  company: Pick<Tables<"companies">, "signature" | "signatory_name" | "signatory_role" | "legal_name" | "name" | "phone" | "website">,
+) {
   return (
     company.signature ??
     [company.signatory_name, company.signatory_role, company.legal_name ?? company.name, company.phone, company.website]

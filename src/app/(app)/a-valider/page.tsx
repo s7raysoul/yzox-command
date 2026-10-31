@@ -28,14 +28,20 @@ function daysSince(value: string | null | undefined) {
   return value ? Math.max(0, Math.floor((Date.now() - Date.parse(value)) / 86_400_000)) : null;
 }
 
-/** Motif de la relance, affiché en pastille. */
-function reasonBadge(reason: string, sentAt: string | null | undefined, decisionOn: string | null | undefined): { label: string; tone: BadgeTone } {
+/** Motif de la relance, affiché en pastille ; quote : relance d'un devis sur plans. */
+function reasonBadge(
+  reason: string,
+  sentAt: string | null | undefined,
+  decisionOn: string | null | undefined,
+  quote = false,
+): { label: string; tone: BadgeTone } {
   if (reason === "permis_delivre") {
     const label = decisionOn ? `Permis délivré le ${shortDate(decisionOn)}` : "Permis délivré";
     return { label, tone: "success" };
   }
   const days = daysSince(sentAt);
-  const label = days === null ? "Sans réponse" : `Sans réponse depuis ${days} jour${days > 1 ? "s" : ""}`;
+  const prefix = quote ? "Devis sans réponse" : "Sans réponse";
+  const label = days === null ? prefix : `${prefix} depuis ${days} jour${days > 1 ? "s" : ""}`;
   return { label, tone: "warning" };
 }
 
@@ -46,7 +52,8 @@ function place(commune: string | null | undefined, canton?: string | null) {
 export default async function ToValidatePage({ searchParams }: { searchParams: Promise<{ mes?: string }> }) {
   const { mes } = await searchParams;
   const { supabase, user } = await requireUser();
-  // « Mes brouillons » : ceux attribués à l'utilisateur, et les relances de ces brouillons.
+  // « Mes brouillons » : ceux attribués à l'utilisateur, les relances de ces brouillons et celles des devis qu'il a créés
+  // (un devis n'est attribué à personne : on retient celui qui l'a créé).
   const mine = mes === "1";
   const withMail = await companiesWithMail();
   const pendingQuery = supabase
@@ -62,13 +69,20 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
   const followUpsQuery = supabase
     .from("follow_ups")
     .select(
-      "id, reason, subject, body, recipient_email, send_error, offer_drafts!inner(project_id, company_id, sent_at, assigned_to, profiles(full_name), projects(title, description, nature, commune, decision_on, project_analyses(summary)), companies(name))",
+      "id, reason, quote_id, subject, body, recipient_email, send_error, offer_drafts(project_id, company_id, sent_at, assigned_to, profiles(full_name), projects(title, description, nature, commune, decision_on, project_analyses(summary)), companies(name)), quotes(company_id, title, client_name, sent_at, companies(name))",
     )
     .eq("status", "a_valider");
+  // Le filtre d'une jointure facultative ne vide que la jointure : on garde ensuite les relances dont l'une reste remplie.
+  const relancesQuery = mine
+    ? followUpsQuery
+        .eq("offer_drafts.assigned_to", user.id)
+        .eq("quotes.created_by", user.id)
+        .or("offer_drafts.not.is.null,quotes.not.is.null")
+    : followUpsQuery;
   const [{ data: pending }, { data: sent }, { data: followUps }, { count: mineCount }, members] = await Promise.all([
     (mine ? pendingQuery.eq("assigned_to", user.id) : pendingQuery).order("updated_at", { ascending: false }).limit(100),
     (mine ? sentQuery.eq("assigned_to", user.id) : sentQuery).order("sent_at", { ascending: false, nullsFirst: false }).limit(20),
-    (mine ? followUpsQuery.eq("offer_drafts.assigned_to", user.id) : followUpsQuery).order("created_at", { ascending: false }).limit(100),
+    relancesQuery.order("created_at", { ascending: false }).limit(100),
     supabase
       .from("offer_drafts")
       .select("id", { count: "exact", head: true })
@@ -77,7 +91,9 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
     memberOptions(supabase),
   ]);
   // Signature de chaque entreprise concernée, montrée à la relecture d'une relance.
-  const followUpCompanyIds = [...new Set((followUps ?? []).map((f) => f.offer_drafts.company_id))];
+  const followUpCompanyIds = [
+    ...new Set((followUps ?? []).flatMap((f) => f.offer_drafts?.company_id ?? f.quotes?.company_id ?? [])),
+  ];
   const { data: followUpCompanies } = followUpCompanyIds.length
     ? await supabase.from("companies").select("*").in("id", followUpCompanyIds)
     : { data: [] };
@@ -187,7 +203,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
             <CountBadge value={relances.length} label="à valider" />
           </span>
         }
-        description={`Envois sans réponse depuis ${FOLLOWUP_DAYS} jours et permis délivrés.`}
+        description={`Envois et devis sans réponse depuis ${FOLLOWUP_DAYS} jours, et permis délivrés.`}
         action={relances.length > 0 || mine ? <FollowUpsButton /> : undefined}
         flush
       >
@@ -195,8 +211,16 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
           <ul className={listClass}>
             {relances.map((f) => {
               const draft = f.offer_drafts;
-              const badge = reasonBadge(f.reason, draft?.sent_at, draft?.projects?.decision_on);
-              const title = projectHeading(draft?.projects, "Projet");
+              const quote = f.quotes;
+              const companyId = draft?.company_id ?? quote?.company_id;
+              const badge = reasonBadge(f.reason, draft?.sent_at ?? quote?.sent_at, draft?.projects?.decision_on, !!quote);
+              const title = quote ? quote.title : projectHeading(draft?.projects, "Projet");
+              const href = quote
+                ? `/entreprises/${quote.company_id}/devis/${f.quote_id}`
+                : draft
+                  ? `/projets/${draft.project_id}/offre/${draft.company_id}?depuis=a-valider`
+                  : "/a-valider";
+              const sentAt = draft?.sent_at ?? quote?.sent_at;
               return (
                 <FollowUpItem
                   key={f.id}
@@ -204,25 +228,25 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
                   recipient={f.recipient_email}
                   subject={f.subject}
                   body={f.body}
-                  signature={(draft && signatures.get(draft.company_id)) ?? ""}
-                  canSend={!!draft && withMail.has(draft.company_id)}
-                  companyHref={draft ? `/entreprises/${draft.company_id}#envoi` : undefined}
+                  signature={(companyId && signatures.get(companyId)) ?? ""}
+                  canSend={!!companyId && withMail.has(companyId)}
+                  companyHref={companyId ? `/entreprises/${companyId}#envoi` : undefined}
                 >
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge tone={badge.tone} dot>
                       {badge.label}
                     </Badge>
                   </div>
-                  <Link
-                    href={draft ? `/projets/${draft.project_id}/offre/${draft.company_id}?depuis=a-valider` : "/a-valider"}
-                    className="line-clamp-2 font-medium text-fg hover:text-accent hover:underline"
-                  >
+                  <Link href={href} className="line-clamp-2 font-medium text-fg hover:text-accent hover:underline">
                     {title}
                   </Link>
                   <Meta>
-                    <MetaItem kind="company">{draft?.companies?.name}</MetaItem>
+                    <MetaItem kind="company">{draft?.companies?.name ?? quote?.companies?.name}</MetaItem>
+                    <MetaItem kind="person">{quote?.client_name}</MetaItem>
                     <MetaItem kind="place">{draft?.projects?.commune}</MetaItem>
-                    <MetaItem kind="date">{draft?.sent_at && `Premier e-mail le ${shortDate(draft.sent_at, today)}`}</MetaItem>
+                    <MetaItem kind="date">
+                      {sentAt && `${quote ? "Devis envoyé" : "Premier e-mail"} le ${shortDate(sentAt, today)}`}
+                    </MetaItem>
                     <MetaItem kind="person">{draft?.assigned_to && `Attribué à ${displayName(draft.profiles?.full_name)}`}</MetaItem>
                     <MetaItem kind="email" title="Destinataire">
                       {f.recipient_email}
@@ -239,7 +263,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
         ) : (
           <EmptyState
             icon={<BellRing aria-hidden />}
-            title={mine ? "Aucune relance sur vos brouillons" : "Aucune relance à valider"}
+            title={mine ? "Aucune relance sur vos brouillons ni vos devis" : "Aucune relance à valider"}
             action={mine ? undefined : <FollowUpsButton align="start" />}
           >
             Elles sont préparées chaque matin. Les permis délivrés ne sont suivis que pour les projets vaudois.

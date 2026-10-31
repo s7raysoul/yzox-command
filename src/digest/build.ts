@@ -242,28 +242,54 @@ async function documentsSection(admin: Admin, link: Link) {
   };
 }
 
-/** (5) Actions du suivi prévues aujourd'hui ou en retard, sur les affaires encore ouvertes. */
+/** (5) Actions du suivi prévues aujourd'hui ou en retard, sur les affaires encore ouvertes (offres et devis sur plans). */
 async function actionsSection(admin: Admin, today: string, link: Link) {
-  const { data, count, error } = await admin
-    .from("offer_drafts")
-    .select("id, project_id, company_id, next_action_on, outcome_note, projects(title, description), companies(name)", { count: "exact" })
-    .eq("status", "envoye")
-    .lte("next_action_on", today)
-    .or("outcome.is.null,outcome.not.in.(gagne,perdu)")
-    .order("next_action_on")
-    .order("id")
-    .limit(MAX_ACTIONS);
-  fail("du suivi", error);
-  const total = count ?? 0;
+  const [offers, quotes] = await Promise.all([
+    admin
+      .from("offer_drafts")
+      .select("id, project_id, company_id, next_action_on, outcome_note, projects(title, description), companies(name)", { count: "exact" })
+      .eq("status", "envoye")
+      .lte("next_action_on", today)
+      .or("outcome.is.null,outcome.not.in.(gagne,perdu)")
+      .order("next_action_on")
+      .order("id")
+      .limit(MAX_ACTIONS),
+    admin
+      .from("quotes")
+      .select("id, company_id, title, client_name, next_action_on, outcome_note, companies(name)", { count: "exact" })
+      .not("sent_at", "is", null)
+      .lte("next_action_on", today)
+      .or("outcome.is.null,outcome.not.in.(gagne,perdu)")
+      .order("next_action_on")
+      .order("id")
+      .limit(MAX_ACTIONS),
+  ]);
+  fail("du suivi", offers.error);
+  fail("du suivi des devis", quotes.error);
+  const total = (offers.count ?? 0) + (quotes.count ?? 0);
   if (total === 0) return { count: 0, section: null };
-  const lines = (data ?? []).map((a) => {
-    const late = (a.next_action_on ?? today) < today;
-    return {
+  const rows = [
+    ...(offers.data ?? []).map((a) => ({
+      day: a.next_action_on ?? today,
       text: `${a.companies?.name ?? "Entreprise"} — ${clip(a.projects?.title ?? a.projects?.description ?? "Projet", 140)}`,
-      detail: [`Prévue le ${formatDate(a.next_action_on)}${late ? " (en retard)" : ""}`, a.outcome_note ? clip(a.outcome_note, 140) : ""]
-        .filter(Boolean)
-        .join(" · "),
-      href: link(`/projets/${a.project_id}/offre/${a.company_id}`),
+      note: a.outcome_note,
+      href: `/projets/${a.project_id}/offre/${a.company_id}`,
+    })),
+    ...(quotes.data ?? []).map((q) => ({
+      day: q.next_action_on ?? today,
+      text: `${q.companies?.name ?? "Entreprise"} — ${clip(q.title, 140)} (devis sur plans${q.client_name ? `, ${clip(q.client_name, 80)}` : ""})`,
+      note: q.outcome_note,
+      href: `/entreprises/${q.company_id}/devis/${q.id}`,
+    })),
+  ]
+    .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))
+    .slice(0, MAX_ACTIONS);
+  const lines = rows.map((a) => {
+    const late = a.day < today;
+    return {
+      text: a.text,
+      detail: [`Prévue le ${formatDate(a.day)}${late ? " (en retard)" : ""}`, a.note ? clip(a.note, 140) : ""].filter(Boolean).join(" · "),
+      href: link(a.href),
       urgent: late,
     };
   });

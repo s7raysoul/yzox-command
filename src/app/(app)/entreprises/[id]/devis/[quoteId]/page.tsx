@@ -1,13 +1,16 @@
-import { ChevronDown, CircleAlert, Hourglass, TriangleAlert } from "lucide-react";
+import { ChevronDown, CircleAlert, Hourglass, MailCheck, TriangleAlert } from "lucide-react";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Meta, MetaItem } from "@/components/ui/meta";
 import { Notice } from "@/components/ui/notice";
 import { Panel } from "@/components/ui/panel";
 import { requireUser } from "@/lib/auth";
-import { shortDate } from "@/lib/format";
+import { formatDate, shortDate } from "@/lib/format";
 import { UUID_RE } from "@/lib/validation";
+import { mailSettingsSummary } from "@/mail/send";
+import { quoteEmail } from "@/quotes/email";
 import { QUOTE_STALE_MS } from "@/quotes/limits";
-import type { QuotePosition } from "@/quotes/positions";
+import { quoteTotals, type QuotePosition } from "@/quotes/positions";
 import { PageHeader } from "../../../../page-header";
 import { AutoRefresh } from "./auto-refresh";
 import { DeleteQuoteButton } from "./delete-quote-button";
@@ -34,19 +37,28 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
   const [{ data: quote }, { data: company }] = await Promise.all([
     supabase
       .from("quotes")
-      .select("id, company_id, title, client_name, client_address, description, files, status, error, positions, remarks, version, created_at")
+      .select(
+        "id, company_id, title, client_name, client_address, client_email, description, files, status, error, positions, remarks, version, created_at, sent_at, sent_version, sent_to, sent_subject, sent_message_id, send_error",
+      )
       .eq("id", quoteId)
       .maybeSingle(),
-    supabase.from("companies").select("id, name").eq("id", id).maybeSingle(),
+    supabase
+      .from("companies")
+      .select("id, name, legal_name, signature, signatory_name, signatory_role, phone, website")
+      .eq("id", id)
+      .maybeSingle(),
   ]);
   // Le devis doit appartenir à l'entreprise de l'adresse.
   if (!quote || !company || quote.company_id !== company.id) notFound();
+  // Lu seulement après le contrôle d'accès ci-dessus (clé de service) : adresse d'envoi, sans le mot de passe.
+  const mail = quote.status === "done" ? await mailSettingsSummary(company.id) : null;
 
   const stale = quote.status === "processing" && isStale(quote.created_at);
   const failed = quote.status === "error" || stale;
   const files = (Array.isArray(quote.files) ? quote.files : []) as unknown as PlanReport[];
   // Seul ce que l'éditeur affiche part au navigateur.
-  const positions: EditorPosition[] = ((Array.isArray(quote.positions) ? quote.positions : []) as unknown as QuotePosition[]).map((p) => ({
+  const stored = (Array.isArray(quote.positions) ? quote.positions : []) as unknown as QuotePosition[];
+  const positions: EditorPosition[] = stored.map((p) => ({
     cfc: p.cfc,
     designation: p.designation,
     quantity: p.quantity,
@@ -57,6 +69,9 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
     source: p.source,
     note: p.note,
   }));
+  const proposed = quoteEmail(quote, company, quoteTotals(stored));
+  // Marqué comme envoyé à la main (entreprise sans réglages d'envoi) : ni objet ni e-mail enregistrés.
+  const markedOnly = quote.sent_subject === null && quote.sent_message_id === null;
 
   return (
     <div className="space-y-8 lg:space-y-10">
@@ -93,6 +108,33 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
 
       {quote.status === "done" && (
         <>
+          {(quote.sent_at || quote.send_error) && (
+            <div className="space-y-3">
+              {quote.send_error && (
+                <Notice tone="danger" icon={<CircleAlert aria-hidden />}>
+                  Le dernier envoi a échoué : {clause(quote.send_error)}.
+                </Notice>
+              )}
+              {quote.sent_at && (
+                <Notice icon={<MailCheck aria-hidden />}>
+                  {markedOnly || !quote.sent_to ? (
+                    <>Marqué comme envoyé le {formatDate(quote.sent_at)}.</>
+                  ) : (
+                    <>
+                      Envoyé le {formatDate(quote.sent_at)} à <span className="break-all">{quote.sent_to}</span>.
+                    </>
+                  )}{" "}
+                  {quote.sent_version !== null && quote.version > quote.sent_version && (
+                    <>Modifié depuis l&apos;envoi : renvoyez-le si le client doit avoir la dernière version. </>
+                  )}
+                  <Link href="/suivi" className="font-medium text-accent hover:underline">
+                    Voir le suivi
+                  </Link>
+                </Notice>
+              )}
+            </div>
+          )}
+
           <div className="space-y-3">
             <Notice tone="warning" icon={<TriangleAlert aria-hidden />}>
               Quantités lues sur les plans par l&apos;IA : vérifiez-les avant d&apos;envoyer le devis.
@@ -138,7 +180,18 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
             title={quote.title}
             clientName={quote.client_name}
             clientAddress={quote.client_address}
+            clientEmail={quote.client_email}
             positions={positions}
+            send={{
+              companyId: company.id,
+              from: mail?.smtp_user ?? null,
+              subject: proposed.subject,
+              body: proposed.body,
+              sent: quote.sent_at !== null,
+              sentVersion: quote.sent_version,
+              emailed: quote.sent_message_id !== null,
+              lastTo: quote.sent_to,
+            }}
           />
         </>
       )}
@@ -146,7 +199,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
       <Panel
         title="Supprimer le devis"
         description="Le devis et ses postes sont effacés. Une confirmation vous est demandée."
-        action={<DeleteQuoteButton quoteId={quote.id} title={quote.title} />}
+        action={<DeleteQuoteButton quoteId={quote.id} title={quote.title} sent={quote.sent_at !== null} />}
         className="pb-5"
       />
     </div>

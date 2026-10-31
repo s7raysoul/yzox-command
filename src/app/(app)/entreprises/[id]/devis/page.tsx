@@ -33,7 +33,7 @@ export default async function QuotesPage({ params }: { params: Promise<{ id: str
     // Les postes servent seulement à compter les prix manquants de chaque devis.
     supabase
       .from("quotes")
-      .select("id, title, client_name, status, total, positions, created_at", { count: "exact" })
+      .select("id, title, client_name, status, total, positions, created_at, sent_at", { count: "exact" })
       .eq("company_id", id)
       .order("created_at", { ascending: false })
       .limit(MAX_LISTED),
@@ -94,6 +94,7 @@ export default async function QuotesPage({ params }: { params: Promise<{ id: str
                     <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
                       <p className="line-clamp-2 min-w-0 font-medium text-fg">{q.title}</p>
                       {q.processing && <Badge dot>Lecture en cours</Badge>}
+                      {q.sent_at && <Badge tone="success">Envoyé</Badge>}
                       {q.failed && <Badge tone="danger">Échec</Badge>}
                       {q.missing > 0 && (
                         <Badge tone="warning">

@@ -9,14 +9,33 @@ import { Meta, MetaItem } from "@/components/ui/meta";
 import { Panel, listClass } from "@/components/ui/panel";
 import { requireUser } from "@/lib/auth";
 import { projectHeading, shortDate, todayZurich } from "@/lib/format";
-import { CLOSED_OUTCOMES, OUTCOMES, formatChf } from "@/offers/outcomes";
+import { CLOSED_OUTCOMES, OUTCOMES, formatChf, type OutcomeState } from "@/offers/outcomes";
 import { PageHeader } from "../page-header";
+import { updateOutcome, updateQuoteOutcome } from "./actions";
 import { OutcomeForm } from "./outcome-form";
 import { STAGE_DOTS } from "./stages";
 
 const LIMIT = 500;
 
 type Filters = { entreprise?: string; etape?: string };
+
+/** Carte du suivi : un envoi d'offre (ou de prise de contact) ou un devis sur plans envoyé au client. */
+type Card = {
+  key: string;
+  title: string;
+  href: string;
+  company?: string;
+  place?: string;
+  client?: string | null;
+  sentAt: string | null;
+  sentLabel: string;
+  recipient: string | null;
+  outcome: string;
+  amount: number | null;
+  note: string | null;
+  nextActionOn: string | null;
+  action: (prev: OutcomeState, formData: FormData) => Promise<OutcomeState>;
+};
 
 function filterHref(entreprise?: string, etape?: string) {
   const params = new URLSearchParams();
@@ -34,7 +53,7 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
   const { data: companies } = await supabase.from("companies").select("id, name").eq("is_active", true).order("name");
   const company = companies?.find((c) => c.id === filters.entreprise);
 
-  let query = supabase
+  let offersQuery = supabase
     .from("offer_drafts")
     .select(
       "id, kind, recipient_email, sent_at, outcome, outcome_amount, outcome_note, next_action_on, project_id, company_id, projects(title, description, nature, commune, canton, project_analyses(summary)), companies(name)",
@@ -42,11 +61,60 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
     .eq("status", "envoye")
     .order("sent_at", { ascending: false, nullsFirst: false })
     .limit(LIMIT);
-  if (company) query = query.eq("company_id", company.id);
-  const { data: sent } = await query;
-  const items = sent ?? [];
+  // Devis sur plans envoyés au client : même suivi que les offres (une entreprise inactive reste sous « Toutes les entreprises »).
+  let quotesQuery = supabase
+    .from("quotes")
+    .select("id, title, client_name, sent_at, sent_to, outcome, outcome_amount, outcome_note, next_action_on, company_id, companies(name)")
+    .not("sent_at", "is", null)
+    .order("sent_at", { ascending: false })
+    .limit(LIMIT);
+  if (company) {
+    offersQuery = offersQuery.eq("company_id", company.id);
+    quotesQuery = quotesQuery.eq("company_id", company.id);
+  }
+  const [{ data: sent }, { data: quotes }] = await Promise.all([offersQuery, quotesQuery]);
 
-  const allColumns = OUTCOMES.map((o) => ({ ...o, items: items.filter((d) => (d.outcome ?? "en_attente") === o.code) }));
+  const cards: Card[] = [
+    ...(sent ?? []).map((d) => {
+      const kind = d.kind === "offre" ? "Offre" : "Prise de contact";
+      return {
+        key: `offre-${d.id}`,
+        title: projectHeading(d.projects, "Projet"),
+        href: `/projets/${d.project_id}/offre/${d.company_id}`,
+        company: d.companies?.name,
+        place: [d.projects?.commune, d.projects?.canton].filter(Boolean).join(", "),
+        sentAt: d.sent_at,
+        sentLabel: d.sent_at ? `${kind} envoyée le ${shortDate(d.sent_at, today)}` : kind,
+        recipient: d.recipient_email,
+        outcome: d.outcome ?? "en_attente",
+        amount: d.outcome_amount,
+        note: d.outcome_note,
+        nextActionOn: d.next_action_on,
+        action: updateOutcome.bind(null, d.id),
+      };
+    }),
+    ...(quotes ?? []).map((q) => ({
+      key: `devis-${q.id}`,
+      title: q.title,
+      href: `/entreprises/${q.company_id}/devis/${q.id}`,
+      company: q.companies?.name,
+      client: q.client_name,
+      sentAt: q.sent_at,
+      sentLabel: q.sent_at ? `Devis sur plans envoyé le ${shortDate(q.sent_at, today)}` : "Devis sur plans",
+      recipient: q.sent_to,
+      outcome: q.outcome ?? "en_attente",
+      amount: q.outcome_amount,
+      note: q.outcome_note,
+      nextActionOn: q.next_action_on,
+      action: updateQuoteOutcome.bind(null, q.id),
+    })),
+  ];
+  // Offres et devis mêlés, du plus récent au plus ancien ; chaque lecture est limitée, la liste fusionnée aussi.
+  cards.sort((a, b) => (b.sentAt ? Date.parse(b.sentAt) : 0) - (a.sentAt ? Date.parse(a.sentAt) : 0));
+  const truncated = (sent?.length ?? 0) >= LIMIT || (quotes?.length ?? 0) >= LIMIT;
+  const items = cards.slice(0, LIMIT);
+
+  const allColumns = OUTCOMES.map((o) => ({ ...o, items: items.filter((d) => d.outcome === o.code) }));
   // ?etape= : une seule colonne affichée (filtre d'affichage, les envois chargés ne changent pas).
   const stage = allColumns.find((c) => c.code === filters.etape);
   const columns = stage ? [stage] : allColumns;
@@ -80,7 +148,7 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
               </ButtonLink>
             }
           >
-            Les e-mails et offres envoyés depuis la page « À valider » apparaissent ici.
+            Les e-mails et offres envoyés depuis la page « À valider » apparaissent ici, comme les devis sur plans envoyés au client.
           </EmptyState>
         </Panel>
       ) : (
@@ -103,7 +171,7 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
               })),
             ]}
           />
-          {items.length === LIMIT && <p className="text-small text-muted">Les {LIMIT} envois les plus récents.</p>}
+          {truncated && <p className="text-small text-muted">Les {LIMIT} envois les plus récents.</p>}
 
           {/* Colonnes empilées sur téléphone, sur deux colonnes sur tablette, côte à côte (défilement horizontal) sur grand écran. */}
           <div className="grid gap-4 md:grid-cols-2 lg:flex lg:items-start lg:overflow-x-auto lg:pb-2">
@@ -129,48 +197,46 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
                 ) : (
                   <ul className={cn(listClass, "lg:max-h-[70vh] lg:overflow-y-auto")}>
                     {column.items.map((d) => {
-                      const title = projectHeading(d.projects, "Projet");
-                      const open = !CLOSED_OUTCOMES.includes(d.outcome ?? "en_attente");
-                      const kind = d.kind === "offre" ? "Offre" : "Prise de contact";
+                      const open = !CLOSED_OUTCOMES.includes(d.outcome);
                       return (
-                        <li key={d.id} className="min-w-0 space-y-2 px-4 py-3.5">
-                          <Link
-                            href={`/projets/${d.project_id}/offre/${d.company_id}`}
-                            className="line-clamp-2 text-[15px] font-medium text-fg hover:text-accent hover:underline"
-                          >
-                            {title}
+                        <li key={d.key} className="min-w-0 space-y-2 px-4 py-3.5">
+                          <Link href={d.href} className="line-clamp-2 text-[15px] font-medium text-fg hover:text-accent hover:underline">
+                            {d.title}
                           </Link>
                           <Meta>
-                            <MetaItem kind="company">{d.companies?.name}</MetaItem>
-                            <MetaItem kind="place">{[d.projects?.commune, d.projects?.canton].filter(Boolean).join(", ")}</MetaItem>
-                            <MetaItem kind="date">{d.sent_at ? `${kind} envoyée le ${shortDate(d.sent_at, today)}` : kind}</MetaItem>
+                            <MetaItem kind="company">{d.company}</MetaItem>
+                            <MetaItem kind="place">{d.place}</MetaItem>
+                            <MetaItem kind="person" title="Client">
+                              {d.client}
+                            </MetaItem>
+                            <MetaItem kind="date">{d.sentLabel}</MetaItem>
                             <MetaItem kind="email" title="Destinataire">
-                              {d.recipient_email}
+                              {d.recipient}
                             </MetaItem>
                           </Meta>
-                          {(d.outcome_amount != null || d.next_action_on) && (
+                          {(d.amount != null || d.nextActionOn) && (
                             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                              {d.outcome_amount != null && <p className="font-semibold text-fg tabular-nums">{formatChf(d.outcome_amount)}</p>}
-                              {d.next_action_on &&
+                              {d.amount != null && <p className="font-semibold text-fg tabular-nums">{formatChf(d.amount)}</p>}
+                              {d.nextActionOn &&
                                 (open ? (
-                                  <Deadline date={d.next_action_on} label="Prochaine action" today={today} showDate />
+                                  <Deadline date={d.nextActionOn} label="Prochaine action" today={today} showDate />
                                 ) : (
-                                  <p className="text-small text-muted tabular-nums">Prochaine action le {shortDate(d.next_action_on, today)}</p>
+                                  <p className="text-small text-muted tabular-nums">Prochaine action le {shortDate(d.nextActionOn, today)}</p>
                                 ))}
                             </div>
                           )}
-                          {d.outcome_note && (
-                            <p title={d.outcome_note} className="line-clamp-3 text-small whitespace-pre-line text-muted">
-                              {d.outcome_note}
+                          {d.note && (
+                            <p title={d.note} className="line-clamp-3 text-small whitespace-pre-line text-muted">
+                              {d.note}
                             </p>
                           )}
                           <OutcomeForm
-                            draftId={d.id}
-                            projectTitle={title}
-                            outcome={d.outcome ?? "en_attente"}
-                            amount={d.outcome_amount}
-                            note={d.outcome_note}
-                            nextActionOn={d.next_action_on}
+                            action={d.action}
+                            title={d.title}
+                            outcome={d.outcome}
+                            amount={d.amount}
+                            note={d.note}
+                            nextActionOn={d.nextActionOn}
                           />
                         </li>
                       );

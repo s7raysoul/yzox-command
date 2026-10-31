@@ -11,6 +11,8 @@ type ModalProps = {
   title: string;
   hideTitle?: boolean;
   description?: React.ReactNode;
+  /** Action en cours (envoi) : ni Échap, ni le clic sur le fond, ni la croix ne ferment la fenêtre. */
+  locked?: boolean;
   className?: string;
   children: React.ReactNode;
 };
@@ -19,7 +21,7 @@ type ModalProps = {
  * Fenêtre modale native (<dialog> + showModal) : le reste de la page devient inerte (focus gardé dedans),
  * Échap ferme, clic sur le fond ferme. Le défilement de la page est bloqué tant qu'elle est ouverte (globals.css).
  */
-function Modal({ open, onClose, title, hideTitle, description, className, children, motion, panelClassName }: ModalProps & { motion: "scale" | "slide"; panelClassName: string }) {
+function Modal({ open, onClose, title, hideTitle, description, locked, className, children, motion, panelClassName }: ModalProps & { motion: "scale" | "slide"; panelClassName: string }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const descriptionId = useId();
@@ -47,10 +49,17 @@ function Modal({ open, onClose, title, hideTitle, description, className, childr
       aria-labelledby={titleId}
       aria-describedby={description && !hideTitle ? descriptionId : undefined}
       aria-modal="true"
-      onClose={() => onCloseRef.current()}
+      onCancel={(event) => {
+        if (locked) event.preventDefault();
+      }}
+      onClose={(event) => {
+        // Échap répété peut fermer sans « cancel » annulable (navigateur) : la fenêtre verrouillée est rouverte.
+        if (locked && open) return event.currentTarget.showModal();
+        onCloseRef.current();
+      }}
       onClick={(event) => {
         // Clic sur le fond (hors du contenu) : ferme.
-        if (event.target === event.currentTarget) event.currentTarget.close();
+        if (event.target === event.currentTarget && !locked) event.currentTarget.close();
       }}
       className={cn("overflow-hidden border-line bg-surface p-0 text-fg shadow-overlay", panelClassName, className)}
     >
@@ -74,7 +83,8 @@ function Modal({ open, onClose, title, hideTitle, description, className, childr
             <button
               type="button"
               onClick={() => ref.current?.close()}
-              className="-mr-2 grid size-10 shrink-0 place-items-center rounded-control text-muted hover:bg-surface-2 hover:text-fg"
+              disabled={locked}
+              className="-mr-2 grid size-10 shrink-0 place-items-center rounded-control text-muted hover:bg-surface-2 hover:text-fg disabled:pointer-events-none disabled:opacity-50"
             >
               <X aria-hidden />
               <span className="sr-only">Fermer</span>

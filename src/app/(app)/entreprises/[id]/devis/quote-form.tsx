@@ -9,6 +9,7 @@ import { DictationButton } from "@/components/ui/dictation-button";
 import { Field, FormMessage, inputClass, labelClass, textareaClass } from "@/components/ui/field";
 import { storageName } from "@/lib/storage-name";
 import { createClient } from "@/lib/supabase/client";
+import { isEmail } from "@/lib/validation";
 import { MAX_PLAN_BYTES, MAX_PLANS, MAX_PLANS_BYTES, PLAN_EXTENSIONS, planFolder } from "@/quotes/limits";
 import { startQuote } from "../../../jobs-actions";
 
@@ -102,10 +103,12 @@ export function QuoteForm({ companyId }: { companyId: string }) {
     const title = String(data.get("title") ?? "").trim();
     const clientName = String(data.get("client_name") ?? "").trim();
     const clientAddress = String(data.get("client_address") ?? "").trim();
+    const clientEmail = String(data.get("client_email") ?? "").trim();
     const description = String(data.get("description") ?? "").trim();
     setError(null);
 
     if (!title) return setError("Indiquez le chantier.");
+    if (clientEmail && !isEmail(clientEmail)) return setError("L'e-mail du client n'est pas valide.");
     if (!description) return setError("Décrivez les travaux à faire.");
     if (files.length === 0) return setError("Ajoutez au moins un plan.");
     if (files.length > MAX_PLANS) return setError(`${MAX_PLANS} plans au maximum.`);
@@ -129,7 +132,7 @@ export function QuoteForm({ companyId }: { companyId: string }) {
     }
 
     setStage({ kind: "create" });
-    const result = await startQuote(companyId, { title, clientName, clientAddress, description, folder });
+    const result = await startQuote(companyId, { title, clientName, clientAddress, clientEmail, description, folder });
     if (!result.quoteId) {
       setStage(null);
       return setError(result.error ?? "Création du devis impossible. Réessayez.");
@@ -143,9 +146,15 @@ export function QuoteForm({ companyId }: { companyId: string }) {
         <input name="title" required maxLength={200} disabled={busy} className={inputClass} />
       </Field>
       <div className="grid gap-5 sm:grid-cols-2 sm:items-start">
-        <Field label="Client" optional>
-          <input name="client_name" maxLength={200} autoComplete="off" disabled={busy} className={inputClass} />
-        </Field>
+        {/* Nom et e-mail à gauche, adresse sur plusieurs lignes à droite. */}
+        <div className="space-y-5">
+          <Field label="Client" optional>
+            <input name="client_name" maxLength={200} autoComplete="off" disabled={busy} className={inputClass} />
+          </Field>
+          <Field label="E-mail du client" optional>
+            <input name="client_email" type="email" maxLength={320} autoComplete="off" disabled={busy} className={inputClass} />
+          </Field>
+        </div>
         <Field label="Adresse du client" optional>
           <textarea name="client_address" rows={3} maxLength={500} autoComplete="off" disabled={busy} className={textareaClass} />
         </Field>

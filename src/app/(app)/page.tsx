@@ -150,9 +150,14 @@ async function loadDashboard(supabase: Supabase) {
   };
 }
 
-/** Suivi commercial : actions prévues aujourd'hui ou en retard, devis en attente de réponse. */
+const DUE_SHOWN = 5;
+
+/**
+ * Suivi commercial : actions prévues aujourd'hui ou en retard, devis en attente de réponse.
+ * Envois d'offres et devis sur plans envoyés au client, mêlés.
+ */
 async function loadFollowUp(supabase: Supabase, today: string) {
-  const [due, quotes] = await Promise.all([
+  const [due, dueQuotes, quotes, planQuotes] = await Promise.all([
     supabase
       .from("offer_drafts")
       .select("id, project_id, company_id, next_action_on, projects(title, description, nature, project_analyses(summary)), companies(name)", { count: "exact" })
@@ -160,14 +165,51 @@ async function loadFollowUp(supabase: Supabase, today: string) {
       .or("outcome.is.null,outcome.not.in.(gagne,perdu)")
       .lte("next_action_on", today)
       .order("next_action_on", { ascending: true })
-      .limit(5),
+      .limit(DUE_SHOWN),
+    supabase
+      .from("quotes")
+      .select("id, title, client_name, company_id, next_action_on, companies(name)", { count: "exact" })
+      .not("sent_at", "is", null)
+      .or("outcome.is.null,outcome.not.in.(gagne,perdu)")
+      .lte("next_action_on", today)
+      .order("next_action_on", { ascending: true })
+      .limit(DUE_SHOWN),
     supabase.from("offer_drafts").select("outcome_amount", { count: "exact" }).eq("status", "envoye").eq("outcome", "devis").limit(1000),
+    // Devis sur plans en attente de réponse : envoyés, à l'étape « devis », sans réponse notée.
+    supabase
+      .from("quotes")
+      .select("outcome_amount", { count: "exact" })
+      .not("sent_at", "is", null)
+      .eq("outcome", "devis")
+      .is("replied_at", null)
+      .limit(1000),
   ]);
+  const dueItems = [
+    ...(due.data ?? []).map((d) => ({
+      key: `offre-${d.id}`,
+      href: `/projets/${d.project_id}/offre/${d.company_id}`,
+      title: projectHeading(d.projects, "Projet"),
+      company: d.companies?.name,
+      client: null as string | null,
+      next_action_on: d.next_action_on,
+    })),
+    ...(dueQuotes.data ?? []).map((q) => ({
+      key: `devis-${q.id}`,
+      href: `/entreprises/${q.company_id}/devis/${q.id}`,
+      title: q.title,
+      company: q.companies?.name,
+      client: q.client_name,
+      next_action_on: q.next_action_on,
+    })),
+  ]
+    .sort((a, b) => (a.next_action_on ?? "").localeCompare(b.next_action_on ?? ""))
+    .slice(0, DUE_SHOWN);
+  const amounts = [...(quotes.data ?? []), ...(planQuotes.data ?? [])];
   return {
-    due: due.data ?? [],
-    dueCount: due.count ?? 0,
-    quoteCount: quotes.count ?? 0,
-    quoteAmount: (quotes.data ?? []).reduce((sum, q) => sum + Number(q.outcome_amount ?? 0), 0),
+    due: dueItems,
+    dueCount: (due.count ?? 0) + (dueQuotes.count ?? 0),
+    quoteCount: (quotes.count ?? 0) + (planQuotes.count ?? 0),
+    quoteAmount: amounts.reduce((sum, q) => sum + Number(q.outcome_amount ?? 0), 0),
   };
 }
 
@@ -287,12 +329,15 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
                         {followUp.due.map((d) => {
                           const late = d.next_action_on != null && d.next_action_on < today;
                           return (
-                            <li key={d.id}>
-                              <SubRow href={`/projets/${d.project_id}/offre/${d.company_id}`}>
+                            <li key={d.key}>
+                              <SubRow href={d.href}>
                                 <span className="min-w-0 flex-1">
-                                  <span className="block truncate font-medium text-fg">{projectHeading(d.projects, "Projet")}</span>
+                                  <span className="block truncate font-medium text-fg">{d.title}</span>
                                   <Meta className="mt-0.5">
-                                    <MetaItem kind="company">{d.companies?.name}</MetaItem>
+                                    <MetaItem kind="company">{d.company}</MetaItem>
+                                    <MetaItem kind="person" title="Client">
+                                      {d.client}
+                                    </MetaItem>
                                   </Meta>
                                 </span>
                                 {late ? (

@@ -2,14 +2,16 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { GRANTED_DECISIONS, refreshVaudDecisions } from "./camac";
 import { FOLLOWUP_DAYS, MAX_PER_RUN, type FollowUpReason } from "./config";
-import { writeFollowUp } from "./write";
+import { writeFollowUp, writeQuoteFollowUp } from "./write";
 
 type Admin = SupabaseClient<Database>;
 
 const CONCURRENCY = 3;
 
+type Candidate = { reason: FollowUpReason; draftId: string } | { reason: "sans_reponse"; quoteId: string };
+
 /** Envois qui appellent une relance pour ce motif, du plus récent au plus ancien (identifiants seulement). */
-async function candidateIds(admin: Admin, reason: FollowUpReason) {
+async function candidateIds(admin: Admin, reason: FollowUpReason): Promise<Candidate[]> {
   const since = new Date(Date.now() - FOLLOWUP_DAYS * 86_400_000).toISOString();
   const ids: string[] = [];
   for (let from = 0; ; from += 1000) {
@@ -43,14 +45,47 @@ async function candidateIds(admin: Admin, reason: FollowUpReason) {
       .eq("reason", reason)
       .in("draft_id", ids.slice(i, i + 200));
     if (error) throw new Error(error.message);
-    for (const f of data ?? []) done.add(f.draft_id);
+    for (const f of data ?? []) if (f.draft_id) done.add(f.draft_id);
   }
   return ids.filter((id) => !done.has(id)).map((draftId) => ({ reason, draftId }));
 }
 
+/** Devis sur plans envoyés par e-mail, toujours en attente de réponse depuis FOLLOWUP_DAYS jours, sans relance. */
+async function quoteCandidates(admin: Admin): Promise<Candidate[]> {
+  const since = new Date(Date.now() - FOLLOWUP_DAYS * 86_400_000).toISOString();
+  const ids: string[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await admin
+      .from("quotes")
+      .select("id")
+      .eq("outcome", "devis")
+      .lt("sent_at", since)
+      .is("replied_at", null)
+      .not("sent_to", "is", null)
+      .order("sent_at", { ascending: false })
+      .order("id")
+      .range(from, from + 999);
+    if (error) throw new Error(error.message);
+    ids.push(...(data ?? []).map((q) => q.id));
+    if (!data || data.length < 1000) break;
+  }
+
+  const done = new Set<string>();
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data, error } = await admin
+      .from("follow_ups")
+      .select("quote_id")
+      .eq("reason", "sans_reponse")
+      .in("quote_id", ids.slice(i, i + 200));
+    if (error) throw new Error(error.message);
+    for (const f of data ?? []) if (f.quote_id) done.add(f.quote_id);
+  }
+  return ids.filter((id) => !done.has(id)).map((quoteId) => ({ reason: "sans_reponse" as const, quoteId }));
+}
+
 /**
  * Tâche quotidienne « followups » : relit les décisions vaudoises, puis rédige les relances à valider
- * (envois sans réponse depuis FOLLOWUP_DAYS jours, permis délivrés). Rien n'est envoyé ici.
+ * (envois et devis sans réponse depuis FOLLOWUP_DAYS jours, permis délivrés). Rien n'est envoyé ici.
  */
 export async function runFollowUps(admin: Admin) {
   const deadline = Date.now() + 11 * 60_000;
@@ -59,16 +94,31 @@ export async function runFollowUps(admin: Admin) {
   const base = { checked: decisions.checked, granted: decisions.granted, unknown: decisions.unknown };
   if (!process.env.ANTHROPIC_API_KEY) return { skipped: "Clé API Anthropic manquante.", ...base, errors };
 
-  // Permis délivrés d'abord : c'est le moment le plus utile pour proposer un devis.
-  const todo = [...(await candidateIds(admin, "permis_delivre")), ...(await candidateIds(admin, "sans_reponse"))];
+  // Permis délivrés d'abord : c'est le moment le plus utile pour proposer un devis. Puis les devis chiffrés qui
+  // attendent une décision, avant les simples prises de contact.
+  const todo = [
+    ...(await candidateIds(admin, "permis_delivre")),
+    ...(await quoteCandidates(admin)),
+    ...(await candidateIds(admin, "sans_reponse")),
+  ];
   const batch = todo.slice(0, MAX_PER_RUN);
 
-  const { data: drafts, error } = await admin
-    .from("offer_drafts")
-    .select("id, kind, content, sent_at, recipient_email, projects(*), companies(*)")
-    .in("id", [...new Set(batch.map((c) => c.draftId))]);
+  const draftIds = [...new Set(batch.flatMap((c) => ("draftId" in c ? [c.draftId] : [])))];
+  const quoteIds = batch.flatMap((c) => ("quoteId" in c ? [c.quoteId] : []));
+  const [{ data: drafts, error }, { data: quotes, error: quotesError }] = await Promise.all([
+    admin
+      .from("offer_drafts")
+      .select("id, kind, content, sent_at, recipient_email, projects(*), companies(*)")
+      .in("id", draftIds),
+    admin
+      .from("quotes")
+      .select("id, title, client_name, sent_at, sent_to, sent_subject, companies(*)")
+      .in("id", quoteIds),
+  ]);
   if (error) throw new Error(error.message);
+  if (quotesError) throw new Error(quotesError.message);
   const byId = new Map((drafts ?? []).map((d) => [d.id, d]));
+  const quotesById = new Map((quotes ?? []).map((q) => [q.id, q]));
 
   let created = 0;
   let createdGranted = 0;
@@ -77,17 +127,29 @@ export async function runFollowUps(admin: Admin) {
   await Promise.all(
     Array.from({ length: CONCURRENCY }, async () => {
       while (queue.length > 0 && Date.now() < deadline) {
-        const { reason, draftId } = queue.shift()!;
+        const candidate = queue.shift()!;
+        const { reason } = candidate;
         attempted++;
-        const draft = byId.get(draftId);
-        if (!draft?.projects || !draft.companies) continue;
         try {
-          const text = await writeFollowUp({ reason, draft, project: draft.projects, company: draft.companies });
-          const { error: insertError } = await admin.from("follow_ups").upsert(
-            { draft_id: draftId, reason, ...text, recipient_email: draft.recipient_email },
-            { onConflict: "draft_id,reason", ignoreDuplicates: true },
-          );
-          if (insertError) throw new Error("Enregistrement de la relance impossible.");
+          if ("quoteId" in candidate) {
+            const quote = quotesById.get(candidate.quoteId);
+            if (!quote?.companies) continue;
+            const text = await writeQuoteFollowUp({ quote, company: quote.companies });
+            const { error: insertError } = await admin.from("follow_ups").upsert(
+              { quote_id: quote.id, reason, ...text, recipient_email: quote.sent_to },
+              { onConflict: "quote_id,reason", ignoreDuplicates: true },
+            );
+            if (insertError) throw new Error("Enregistrement de la relance impossible.");
+          } else {
+            const draft = byId.get(candidate.draftId);
+            if (!draft?.projects || !draft.companies) continue;
+            const text = await writeFollowUp({ reason, draft, project: draft.projects, company: draft.companies });
+            const { error: insertError } = await admin.from("follow_ups").upsert(
+              { draft_id: draft.id, reason, ...text, recipient_email: draft.recipient_email },
+              { onConflict: "draft_id,reason", ignoreDuplicates: true },
+            );
+            if (insertError) throw new Error("Enregistrement de la relance impossible.");
+          }
           created++;
           if (reason === "permis_delivre") createdGranted++;
         } catch (e) {

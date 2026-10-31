@@ -6,7 +6,7 @@ import { ADMIN_ONLY, isAdmin, requireUser } from "@/lib/auth";
 import { startJob, type JobType } from "@/jobs/run";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isPlanFolder, listPlans, removePlanFolder } from "@/quotes/storage";
-import { UUID_RE } from "@/lib/validation";
+import { UUID_RE, isEmail } from "@/lib/validation";
 
 export type JobStart = { jobId?: string; error?: string };
 export type JobStatus = { status: "queued" | "running" | "done" | "error"; message?: string; error?: string };
@@ -83,7 +83,14 @@ export async function startEstimate(projectId: string, companyId: string, path: 
   return result;
 }
 
-export type QuoteInput = { title: string; clientName: string; clientAddress: string; description: string; folder: string };
+export type QuoteInput = {
+  title: string;
+  clientName: string;
+  clientAddress: string;
+  clientEmail?: string;
+  description: string;
+  folder: string;
+};
 
 function checkQuoteInput(input: QuoteInput) {
   const title = String(input?.title ?? "").trim();
@@ -91,6 +98,9 @@ function checkQuoteInput(input: QuoteInput) {
   if (title.length > 200) return "Le nom du chantier est trop long (200 caractères au maximum).";
   if (String(input.clientName ?? "").trim().length > 200) return "Le nom du client est trop long (200 caractères au maximum).";
   if (String(input.clientAddress ?? "").trim().length > 500) return "L'adresse du client est trop longue (500 caractères au maximum).";
+  const clientEmail = String(input.clientEmail ?? "").trim();
+  if (clientEmail.length > 320) return "L'e-mail du client est trop long (320 caractères au maximum).";
+  if (clientEmail && !isEmail(clientEmail)) return "L'e-mail du client n'est pas valide.";
   const description = String(input.description ?? "").trim();
   if (!description) return "Décrivez les travaux à faire.";
   if (description.length > 10_000) return "La description des travaux est trop longue (10 000 caractères au maximum).";
@@ -128,6 +138,7 @@ export async function startQuote(companyId: string, input: QuoteInput): Promise<
         title: String(input.title).trim(),
         client_name: String(input.clientName ?? "").trim() || null,
         client_address: String(input.clientAddress ?? "").trim() || null,
+        client_email: String(input.clientEmail ?? "").trim() || null,
         description: String(input.description).trim(),
         plans_folder: folder,
         files: listed.plans.map((p) => ({ name: p.name, size: p.size })),

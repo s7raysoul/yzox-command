@@ -38,6 +38,21 @@ export function nextMilestones(
   };
 }
 
+// Devis sur plans : le devis part de chez nous, « Devis envoyé » ne veut donc pas dire que le client a répondu.
+const QUOTE_REPLIED: readonly string[] = ["reponse", "visite", "gagne"];
+
+/** Jalons du suivi d'un devis sur plans, comme nextMilestones mais sans compter l'étape « devis » comme une réponse. */
+export function nextQuoteMilestones(
+  current: { replied_at: string | null; quoted_at: string | null },
+  outcome: string,
+  now: string,
+) {
+  return {
+    replied_at: current.replied_at ?? (QUOTE_REPLIED.includes(outcome) ? now : null),
+    quoted_at: current.quoted_at ?? (QUOTED.includes(outcome) ? now : null),
+  };
+}
+
 /**
  * Montant saisi en CHF : « 12'500.50 », « 12 500,50 », « CHF 12500 » ou « 12'500.– ».
  * Vide : null. Illisible ou négatif : NaN.

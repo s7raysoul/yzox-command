@@ -21,6 +21,9 @@ type TopRow = Database["public"]["Functions"]["outcome_top"]["Returns"][number];
 
 const CANTON_LABELS: Record<string, string> = Object.fromEntries(CANTONS.map((c) => [c.code, c.label]));
 
+// Les devis sur plans envoyés au client sont comptés comme une source à part (code donné par outcome_stats).
+const STAT_SOURCE_LABELS: Record<string, string> = { ...SOURCE_LABELS, devis_plans: "Devis sur plans" };
+
 const percent = new Intl.NumberFormat("fr-CH", { style: "percent", maximumFractionDigits: 0 });
 
 /** Taux affiché « — » quand il n'y a rien à comparer. */
@@ -78,11 +81,18 @@ export default async function StatisticsPage({ searchParams }: { searchParams: P
       }),
       { prepared: 0, sent: 0, replies: 0, won: 0, lost: 0, won_amount: 0 },
     );
+  // Les devis sur plans n'ont pas de canton : le tableau par canton le signale quand ses totaux s'en trouvent réduits.
+  const cantonRows = byDimension("canton", (code) => CANTON_LABELS[code] ?? code);
+  const cantonTotals = cantonRows.reduce((acc, r) => ({ prepared: acc.prepared + r.prepared, sent: acc.sent + r.sent }), { prepared: 0, sent: 0 });
+  const cantonNote =
+    cantonTotals.prepared !== totals.prepared || cantonTotals.sent !== totals.sent
+      ? "Les devis sur plans ne figurent pas dans ce tableau : ils ne sont rattachés à aucun canton."
+      : undefined;
 
   return (
     <div className="space-y-8 lg:space-y-10">
       <div className="space-y-5">
-        <PageHeader title="Statistiques" description={`Brouillons préparés et envois des ${periodLabel}, avec la suite notée dans le suivi.`} />
+        <PageHeader title="Statistiques" description={`Brouillons préparés, envois et devis sur plans des ${periodLabel}, avec la suite notée dans le suivi.`} />
         <FilterTabs
           label="Choisir la période"
           tabs={PERIODS.map((p) => ({ href: periodHref(p), label: p === 365 ? "12 mois" : `${p} jours`, active: p === days }))}
@@ -92,7 +102,7 @@ export default async function StatisticsPage({ searchParams }: { searchParams: P
       {error && <FormMessage>Les statistiques n&apos;ont pas pu être lues. Rechargez la page dans un instant.</FormMessage>}
 
       <StatGrid>
-        <Stat label="Envois" value={totals.sent} hint={plural(totals.prepared, "brouillon préparé", "brouillons préparés")} />
+        <Stat label="Envois" value={totals.sent} hint={plural(totals.prepared, "préparé", "préparés")} />
         <Stat label="Taux de réponse" value={rate(totals.replies, totals.sent)} hint={plural(totals.replies, "réponse", "réponses")} />
         <Stat label="Affaires gagnées" value={totals.won} hint={plural(totals.lost, "perdue", "perdues")} />
         {/* Espace normal avant « CHF » : un grand montant passe à la ligne au lieu d'être coupé. */}
@@ -126,8 +136,8 @@ export default async function StatisticsPage({ searchParams }: { searchParams: P
       ) : (
         <>
           <StatsTable title="Par entreprise" column="Entreprise" rows={byDimension("company", (id) => companyNames.get(id) ?? "Entreprise")} />
-          <StatsTable title="Par canton" column="Canton" rows={byDimension("canton", (code) => CANTON_LABELS[code] ?? code)} />
-          <StatsTable title="Par source" column="Source" rows={byDimension("source", (code) => SOURCE_LABELS[code] ?? code)} />
+          <StatsTable title="Par canton" column="Canton" rows={cantonRows} note={cantonNote} />
+          <StatsTable title="Par source" column="Source" rows={byDimension("source", (code) => STAT_SOURCE_LABELS[code] ?? code)} />
 
           <div className="grid items-start gap-6 lg:grid-cols-2 lg:gap-8">
             <TopList title="Communes qui répondent le plus" rows={communes ?? []} />
@@ -138,6 +148,10 @@ export default async function StatisticsPage({ searchParams }: { searchParams: P
 
       <footer className="space-y-1 text-small text-muted">
         <p>Taux de réponse : envois avec une réponse, une visite, un devis ou une affaire gagnée, sur le total des envois.</p>
+        <p>
+          Devis sur plans : seuls les devis envoyés sont comptés ; le devis part de chez vous, seules une réponse, une visite ou une affaire
+          gagnée comptent comme réponse.
+        </p>
         <p>Taux de réussite : affaires gagnées sur les affaires conclues (gagnées et perdues).</p>
       </footer>
     </div>
@@ -147,7 +161,18 @@ export default async function StatisticsPage({ searchParams }: { searchParams: P
 const NUMBER_COLUMNS = ["Préparés", "Envoyés", "Réponses", "Devis", "Gagnés", "Perdus", "Taux de réponse", "Taux de réussite", "Montant gagné"];
 
 /** Tableau par dimension ; au téléphone, il défile dans son cadre et la première colonne reste visible. */
-function StatsTable({ title, column, rows }: { title: string; column: string; rows: (StatRow & { label: string })[] }) {
+function StatsTable({
+  title,
+  column,
+  rows,
+  note,
+}: {
+  title: string;
+  column: string;
+  rows: (StatRow & { label: string })[];
+  /** Précision affichée sous le tableau. */
+  note?: string;
+}) {
   return (
     <Panel title={title} flush>
       {rows.length === 0 ? (
@@ -192,6 +217,7 @@ function StatsTable({ title, column, rows }: { title: string; column: string; ro
           </table>
         </div>
       )}
+      {note && <p className="border-t border-line px-5 pt-3 pb-1 text-small text-muted lg:px-6">{note}</p>}
     </Panel>
   );
 }

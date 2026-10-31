@@ -72,7 +72,7 @@ export async function buildAgendaEvents(client: Client, { from, to }: { from: st
   const fromUtc = zurichToUtc(from, "00:00");
   const endUtc = zurichToUtc(addDays(to, 1), "00:00");
 
-  const [companies, tenders, dossiers, inquiries, actions, documents] = await Promise.all([
+  const [companies, tenders, dossiers, inquiries, actions, quoteActions, documents] = await Promise.all([
     client.from("companies").select("id, name").eq("is_active", true),
     client
       .from("projects")
@@ -107,6 +107,16 @@ export async function buildAgendaEvents(client: Client, { from, to }: { from: st
       .lte("next_action_on", to)
       .order("next_action_on")
       .limit(500),
+    // Même suivi pour les devis sur plans envoyés au client.
+    client
+      .from("quotes")
+      .select("id, company_id, title, client_name, next_action_on, outcome_note, companies(name)")
+      .not("sent_at", "is", null)
+      .or("outcome.is.null,outcome.not.in.(gagne,perdu)")
+      .gte("next_action_on", from)
+      .lte("next_action_on", to)
+      .order("next_action_on")
+      .limit(500),
     client
       .from("company_documents")
       .select("id, company_id, doc_type, label, expires_on, companies(name)")
@@ -120,6 +130,7 @@ export async function buildAgendaEvents(client: Client, { from, to }: { from: st
   fail("des dossiers", dossiers.error);
   fail("des enquêtes", inquiries.error);
   fail("du suivi", actions.error);
+  fail("du suivi des devis", quoteActions.error);
   fail("des documents", documents.error);
 
   const events: AgendaEvent[] = [];
@@ -222,6 +233,20 @@ export async function buildAgendaEvents(client: Client, { from, to }: { from: st
       mandatory: false,
       projectId: a.project_id,
       href: `/projets/${a.project_id}/offre/${a.company_id}`,
+    });
+  }
+
+  for (const q of quoteActions.data ?? []) {
+    if (!q.next_action_on) continue;
+    const label = q.client_name ? `Devis sur plans pour ${clip(q.client_name, 80)}` : "Devis sur plans";
+    events.push({
+      uid: `devis-${q.id}@${UID_DOMAIN}`,
+      type: "action",
+      date: q.next_action_on,
+      title: `Action : ${q.companies?.name ?? "Entreprise"} — ${clip(q.title, 140)}`,
+      detail: q.outcome_note ? `${label} : ${clip(q.outcome_note, 300)}` : label,
+      mandatory: false,
+      href: `/entreprises/${q.company_id}/devis/${q.id}`,
     });
   }
 

@@ -183,14 +183,14 @@ isOneToOne: false
                   ]
                 },"follow_ups": {
                   Row: {
-                    "body": string,"created_at": string,"draft_id": string,"id": string,"model": string | null,"reason": string,"recipient_email": string | null,"send_error": string | null,"sent_at": string | null,"status": string,"subject": string,"updated_at": string
+                    "body": string,"created_at": string,"draft_id": string | null,"id": string,"model": string | null,"quote_id": string | null,"reason": string,"recipient_email": string | null,"send_error": string | null,"sent_at": string | null,"status": string,"subject": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "body": string,"created_at"?: string,"draft_id": string,"id"?: string,"model"?: string | null,"reason": string,"recipient_email"?: string | null,"send_error"?: string | null,"sent_at"?: string | null,"status"?: string,"subject": string,"updated_at"?: string
+                    "body": string,"created_at"?: string,"draft_id"?: string | null,"id"?: string,"model"?: string | null,"quote_id"?: string | null,"reason": string,"recipient_email"?: string | null,"send_error"?: string | null,"sent_at"?: string | null,"status"?: string,"subject": string,"updated_at"?: string
                   }
                   Update: {
-                    "body"?: string,"created_at"?: string,"draft_id"?: string,"id"?: string,"model"?: string | null,"reason"?: string,"recipient_email"?: string | null,"send_error"?: string | null,"sent_at"?: string | null,"status"?: string,"subject"?: string,"updated_at"?: string
+                    "body"?: string,"created_at"?: string,"draft_id"?: string | null,"id"?: string,"model"?: string | null,"quote_id"?: string | null,"reason"?: string,"recipient_email"?: string | null,"send_error"?: string | null,"sent_at"?: string | null,"status"?: string,"subject"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -198,6 +198,12 @@ isOneToOne: false
       columns: ["draft_id"]
 isOneToOne: false
       referencedRelation: "offer_drafts"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "follow_ups_quote_id_fkey"
+      columns: ["quote_id"]
+isOneToOne: false
+      referencedRelation: "quotes"
       referencedColumns: ["id"]
     }
                   ]
@@ -385,14 +391,14 @@ isOneToOne: false
                   ]
                 },"quotes": {
                   Row: {
-                    "client_address": string | null,"client_name": string | null,"company_id": string,"created_at": string,"created_by": string | null,"description": string,"error": string | null,"files": NonNullable<Json>,"id": string,"input_tokens": number | null,"model": string | null,"output_tokens": number | null,"plans_folder": string | null,"positions": NonNullable<Json>,"remarks": string | null,"status": string,"title": string,"total": number | null,"updated_at": string,"version": number
+                    "client_address": string | null,"client_email": string | null,"client_name": string | null,"company_id": string,"created_at": string,"created_by": string | null,"description": string,"error": string | null,"files": NonNullable<Json>,"id": string,"input_tokens": number | null,"model": string | null,"next_action_on": string | null,"outcome": string | null,"outcome_amount": number | null,"outcome_note": string | null,"outcome_updated_at": string | null,"output_tokens": number | null,"plans_folder": string | null,"positions": NonNullable<Json>,"quoted_at": string | null,"remarks": string | null,"replied_at": string | null,"send_error": string | null,"sent_at": string | null,"sent_message_id": string | null,"sent_subject": string | null,"sent_to": string | null,"sent_version": number | null,"status": string,"title": string,"total": number | null,"updated_at": string,"version": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "client_address"?: string | null,"client_name"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"description": string,"error"?: string | null,"files"?: NonNullable<Json>,"id"?: string,"input_tokens"?: number | null,"model"?: string | null,"output_tokens"?: number | null,"plans_folder"?: string | null,"positions"?: NonNullable<Json>,"remarks"?: string | null,"status"?: string,"title": string,"total"?: number | null,"updated_at"?: string,"version"?: number
+                    "client_address"?: string | null,"client_email"?: string | null,"client_name"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"description": string,"error"?: string | null,"files"?: NonNullable<Json>,"id"?: string,"input_tokens"?: number | null,"model"?: string | null,"next_action_on"?: string | null,"outcome"?: string | null,"outcome_amount"?: number | null,"outcome_note"?: string | null,"outcome_updated_at"?: string | null,"output_tokens"?: number | null,"plans_folder"?: string | null,"positions"?: NonNullable<Json>,"quoted_at"?: string | null,"remarks"?: string | null,"replied_at"?: string | null,"send_error"?: string | null,"sent_at"?: string | null,"sent_message_id"?: string | null,"sent_subject"?: string | null,"sent_to"?: string | null,"sent_version"?: number | null,"status"?: string,"title": string,"total"?: number | null,"updated_at"?: string,"version"?: number
                   }
                   Update: {
-                    "client_address"?: string | null,"client_name"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"description"?: string,"error"?: string | null,"files"?: NonNullable<Json>,"id"?: string,"input_tokens"?: number | null,"model"?: string | null,"output_tokens"?: number | null,"plans_folder"?: string | null,"positions"?: NonNullable<Json>,"remarks"?: string | null,"status"?: string,"title"?: string,"total"?: number | null,"updated_at"?: string,"version"?: number
+                    "client_address"?: string | null,"client_email"?: string | null,"client_name"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"description"?: string,"error"?: string | null,"files"?: NonNullable<Json>,"id"?: string,"input_tokens"?: number | null,"model"?: string | null,"next_action_on"?: string | null,"outcome"?: string | null,"outcome_amount"?: number | null,"outcome_note"?: string | null,"outcome_updated_at"?: string | null,"output_tokens"?: number | null,"plans_folder"?: string | null,"positions"?: NonNullable<Json>,"quoted_at"?: string | null,"remarks"?: string | null,"replied_at"?: string | null,"send_error"?: string | null,"sent_at"?: string | null,"sent_message_id"?: string | null,"sent_subject"?: string | null,"sent_to"?: string | null,"sent_version"?: number | null,"status"?: string,"title"?: string,"total"?: number | null,"updated_at"?: string,"version"?: number
                   }
                   Relationships: [
                     {
