@@ -48,7 +48,8 @@ export async function verifyCompanyMail(companyId: string) {
 }
 
 /**
- * Envoie un e-mail depuis l'adresse de l'entreprise, avec une copie cachée à cette même adresse (trace de l'envoi).
+ * Envoie un e-mail depuis l'adresse de l'entreprise, avec une copie cachée à cette même adresse (trace de l'envoi),
+ * sauf s'il lui est adressé.
  * `html` (facultatif) ajoute une version mise en forme à côté du texte brut ; `attachments` joint des fichiers (devis PDF).
  * Renvoie le Message-ID attribué à l'e-mail.
  */
@@ -67,7 +68,8 @@ export async function sendCompanyEmail(
   const info = await transport.sendMail({
     from,
     to: message.to,
-    bcc: settings.smtp_user,
+    // Pas de copie cachée quand l'e-mail est adressé à la boîte elle-même (avis d'acceptation d'un devis) : il arriverait en double.
+    ...(message.to.trim().toLowerCase() === settings.smtp_user.trim().toLowerCase() ? {} : { bcc: settings.smtp_user }),
     subject: message.subject,
     text: message.text,
     ...(message.html ? { html: message.html } : {}),

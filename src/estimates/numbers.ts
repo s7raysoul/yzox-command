@@ -64,3 +64,32 @@ export function formatQuantity(value: number) {
 export function formatAmount(value: number) {
   return swiss(value, 2, true);
 }
+
+/**
+ * Variation de prix saisie comme « 2.5 », « +2,5 » ou « -1 % » : entre -50 et +100, deux décimales au plus
+ * (la fonction SQL index_price_items applique les mêmes limites).
+ */
+export function parsePercent(value: string): { value: number } | { error: string } {
+  const percent = parseSwissNumber(value.trim().replace(/\s*%$/, "").replace(/^\+\s*/, ""));
+  if (percent === null) return { error: "Indiquez la variation en pour cent." };
+  if (Number.isNaN(percent)) return { error: "Variation illisible : écrivez par exemple 2.5 ou -1." };
+  if (percent === 0) return { error: "Indiquez une variation différente de 0." };
+  if (percent < -50 || percent > 100) return { error: "La variation doit être comprise entre -50 % et +100 %." };
+  if (Math.abs(percent * 100 - Math.round(percent * 100)) > 1e-6) return { error: "Indiquez la variation avec deux décimales au plus." };
+  return { value: Math.round(percent * 100) / 100 };
+}
+
+/** Variation signée : « +2.5 % », « -1 % ». */
+export function formatPercent(percent: number) {
+  return `${percent > 0 ? "+" : ""}${formatQuantity(percent)} %`;
+}
+
+/**
+ * Prix après variation, arrondi comme dans index_price_items (aperçu avant de l'appliquer) : au centime, ou à la précision
+ * d'origine (4 décimales au plus) pour les petits prix comme 0.024 CHF/kg, qu'un arrondi plus grossier mettrait à 0.
+ */
+export function indexPrice(price: number, percent: number) {
+  const decimals = Math.min(4, Math.max(2, String(price).split(".")[1]?.length ?? 0));
+  const factor = 10 ** decimals;
+  return Math.max(0, Math.round(Number((price * (1 + percent / 100) * factor).toPrecision(12))) / factor);
+}

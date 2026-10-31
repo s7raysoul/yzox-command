@@ -5,6 +5,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { isEmail } from "@/lib/validation";
 import { mailSettingsSummary, sendCompanyEmail } from "@/mail/send";
 import { CLOSED_OUTCOMES } from "@/offers/outcomes";
+import { acceptUrl, newAcceptToken, storeSentPdf } from "./accept";
+import { ACCEPT_LINK_MARKER } from "./email";
 import { buildQuotePdf } from "./pdf";
 
 // Envoi d'un devis sur plans au client. Le devis est lu avec la session de l'utilisateur (RLS de l'équipe) ; l'envoi est
@@ -29,8 +31,14 @@ type SentQuote = {
 /**
  * Enregistre un envoi réussi : colonnes d'envoi, puis le suivi passe à « Devis envoyé » avec le total HT envoyé (sauf si le
  * suivi est clos : gagné ou perdu). Un renvoi ouvre un nouveau cycle de relances : celles du devis sont supprimées.
+ * Un envoi par e-mail enregistre l'empreinte de son jeton d'acceptation et la fin de validité imprimée sur le PDF : le
+ * lien d'un envoi précédent n'est plus valable.
  */
-async function recordSent(quote: SentQuote, sent: { to: string | null; subject: string | null; messageId: string | null }, now: string) {
+async function recordSent(
+  quote: SentQuote,
+  sent: { to: string | null; subject: string | null; messageId: string | null; accept?: { tokenHash: string; until: string } },
+  now: string,
+) {
   const admin = createAdminClient();
   const amount = quote.total === null ? null : Number(quote.total);
   const update: TablesUpdate<"quotes"> = {
@@ -40,6 +48,7 @@ async function recordSent(quote: SentQuote, sent: { to: string | null; subject: 
     sent_subject: sent.subject,
     sent_message_id: sent.messageId,
     send_error: null,
+    ...(sent.accept ? { accept_token_hash: sent.accept.tokenHash, accept_until: sent.accept.until } : {}),
   };
   if (!quote.outcome || !CLOSED_OUTCOMES.includes(quote.outcome)) {
     Object.assign(update, { outcome: "devis", outcome_amount: amount, quoted_at: quote.quoted_at ?? now, outcome_updated_at: now });
@@ -77,13 +86,18 @@ export async function sendQuote(
   // Le client doit recevoir la version relue à l'écran, pas une version enregistrée depuis par un autre membre.
   if (quote.version !== input.version) return { error: QUOTE_SEND_CONFLICT };
 
+  // Lien d'acceptation propre à cet envoi, à la place du repère du message proposé (l'utilisateur a pu le retirer).
+  const accept = newAcceptToken();
+  const text = body.replaceAll(ACCEPT_LINK_MARKER, await acceptUrl(accept.token));
+
   let messageId: string;
+  let pdf: Buffer;
   try {
-    const pdf = await buildQuotePdf(doc);
+    pdf = await buildQuotePdf(doc);
     messageId = await sendCompanyEmail(quote.company_id, {
       to,
       subject,
-      text: body,
+      text,
       attachments: [{ filename: fileName("pdf"), content: pdf, contentType: "application/pdf" }],
     });
   } catch (e) {
@@ -92,7 +106,8 @@ export async function sendQuote(
     return { error: `Envoi impossible : ${message}`, written: true };
   }
 
-  const failed = await recordSent(quote, { to, subject, messageId }, now.toISOString());
+  await storeSentPdf(quote.id, accept.hash, pdf, fileName("pdf"));
+  const failed = await recordSent(quote, { to, subject, messageId, accept: { tokenHash: accept.hash, until: doc.validUntilDay } }, now.toISOString());
   if (failed) return { error: `Le devis est parti à ${to}, mais l'envoi n'a pas pu être enregistré : ${failed}` };
   return { message: `Devis envoyé à ${to}.` };
 }

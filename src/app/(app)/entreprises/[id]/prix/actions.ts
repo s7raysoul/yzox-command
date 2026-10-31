@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { PRICE_BUCKET, checkPriceItem, importPriceFile } from "@/estimates/library";
+import { formatPercent, formatQuantity, parsePercent } from "@/estimates/numbers";
 import { requireUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID_RE } from "@/lib/validation";
@@ -82,4 +83,25 @@ export async function importPriceItems(companyId: string, path: string, replace:
   revalidatePath(`/entreprises/${companyId}/prix`);
   revalidatePath(`/entreprises/${companyId}`);
   return result;
+}
+
+/**
+ * Applique une variation en pour cent à toute la bibliothèque de l'entreprise (fonction SQL index_price_items, une
+ * seule requête soumise aux règles d'accès). Les devis déjà établis gardent leurs prix.
+ */
+export async function indexPriceItems(companyId: string, percentText: string): Promise<{ error?: string; message?: string }> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(companyId)) return { error: "Entreprise introuvable." };
+  const percent = parsePercent(String(percentText ?? ""));
+  if ("error" in percent) return { error: percent.error };
+
+  const { data: company } = await supabase.from("companies").select("id").eq("id", companyId).maybeSingle();
+  if (!company) return { error: "Entreprise introuvable." };
+
+  const { data: count, error } = await supabase.rpc("index_price_items", { p_company_id: companyId, p_percent: percent.value });
+  if (error || count == null) return { error: "Mise à jour impossible : réessayez." };
+  revalidatePath(`/entreprises/${companyId}/prix`);
+  revalidatePath(`/entreprises/${companyId}`);
+  if (count === 0) return { message: "Aucun prix à mettre à jour." };
+  return { message: `${formatQuantity(count)} prix mis à jour (${formatPercent(percent.value)}).` };
 }

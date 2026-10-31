@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, FormMessage, inputClass, textareaClass } from "@/components/ui/field";
 import { isEmail } from "@/lib/validation";
+import { ACCEPT_LINK_MARKER } from "@/quotes/email";
 import { sendQuoteAction } from "../actions";
 
 /** E-mail proposé à l'ouverture de la fenêtre : destinataire, objet et message, tous modifiables. */
@@ -112,6 +113,9 @@ function SendForm({
         </Field>
         <p className="text-small text-muted">
           Le devis PDF est joint. Une copie part dans votre boîte <span className="break-all">{from}</span>.
+          {body.includes(ACCEPT_LINK_MARKER) && (
+            <> « {ACCEPT_LINK_MARKER} » est remplacé par le lien personnel qui permet au client d&apos;accepter le devis en ligne.</>
+          )}
         </p>
         {missingWarning && <p className="text-small text-warning">{missingWarning}</p>}
       </fieldset>

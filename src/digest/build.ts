@@ -81,12 +81,14 @@ function linker(appUrl: string) {
 
 type Link = ReturnType<typeof linker>;
 
+type Match = { project_id: string; company_id: string; score: number; published_on: string | null };
+
 /**
- * (1) Projets analysés depuis `since` et pertinents (score 2 ou 3) pour une entreprise active, groupés par entreprise.
+ * Projets analysés depuis `since` et pertinents (score 2 ou 3) pour une entreprise active, groupés par entreprise.
  * Date de l'analyse et non de la collecte : un projet analysé en retard (panne de l'IA, collecte encore en cours)
- * figure dans le récapitulatif suivant au lieu de n'apparaître dans aucun.
+ * figure dans le récapitulatif suivant au lieu de n'apparaître dans aucun. Repris par les alertes du matin.
  */
-async function newProjectsSection(admin: Admin, since: Date, link: Link) {
+export async function newRelevantMatches(admin: Admin, since: Date) {
   const ids: string[] = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await admin
@@ -103,7 +105,6 @@ async function newProjectsSection(admin: Admin, since: Date, link: Link) {
   }
 
   // La vue ne garde que les entreprises actives.
-  type Match = { project_id: string; company_id: string; score: number; published_on: string | null };
   const byCompany = new Map<string, Match[]>();
   for (const part of chunks(ids, CHUNK)) {
     const { data, error } = await admin
@@ -119,6 +120,12 @@ async function newProjectsSection(admin: Admin, since: Date, link: Link) {
       byCompany.set(m.company_id, list);
     }
   }
+  return byCompany;
+}
+
+/** (1) Nouveaux projets pertinents, groupés par entreprise. */
+async function newProjectsSection(admin: Admin, since: Date, link: Link) {
+  const byCompany = await newRelevantMatches(admin, since);
   const relevant = new Set([...byCompany.values()].flat().map((m) => m.project_id));
   const title = `Nouveaux projets pertinents depuis le ${formatDateTime(since.toISOString())}`;
   if (relevant.size === 0) return { count: 0, section: { title, groups: [{ lines: [{ text: "Aucun nouveau projet pertinent." }] }] } };

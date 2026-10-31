@@ -53,6 +53,8 @@ Crée un dépôt **privé** vide sur GitHub, par exemple `yzox-command`, et donn
 
    Facultatives (les valeurs par défaut conviennent) : `OFFER_MODEL` (`claude-haiku-5-5`), `DOSSIER_MODEL` (`claude-opus-5-5`), `FOLLOWUP_MODEL` (`claude-haiku-5-5`), `FOLLOWUP_DAYS` (`10`), `ARCHITECT_FINDER_MODEL` (`claude-sonnet-5-5`), `ESTIMATE_MODEL` (`claude-haiku-5-5`), `QUOTE_MODEL` (`claude-opus-5-5`).
 
+   Facultatives, pour les **alertes** sur le téléphone (sans elles, le panneau « Alertes sur cet appareil » est masqué) : `NEXT_PUBLIC_VAPID_PUBLIC_KEY` et `VAPID_PRIVATE_KEY`, générées une seule fois sur le Mac avec `npx web-push generate-vapid-keys` (*Public Key* puis *Private Key* ; ne les change plus ensuite, sinon chacun doit réactiver ses alertes), et `VAPID_SUBJECT`, le contact donné aux services d'envoi (`mailto:` suivi d'une adresse de l'équipe ; par défaut l'adresse du site). La clé publique est lue à la construction : relance un déploiement après l'avoir ajoutée.
+
    Commande pour générer une valeur aléatoire :
 
    ```bash
@@ -77,7 +79,7 @@ Crée un dépôt **privé** vide sur GitHub, par exemple `yzox-command`, et donn
 
 ## Ensuite, chaque matin
 
-- **5h UTC** (6h en hiver, 7h en été) : une collecte par source, chacune suivie de l'analyse des nouveaux projets (fonction `daily`).
+- **5h UTC** (6h en hiver, 7h en été) : une collecte par source, chacune suivie de l'analyse des nouveaux projets (fonction `daily`) ; à la fin, une alerte sur les appareils abonnés s'il y a de nouveaux projets pertinents.
 - **45 minutes plus tard** : brouillons des projets très pertinents, prêts dans **À valider** (fonction `daily-drafts`).
 - **6h15 UTC** : relances des envois sans réponse et des permis délivrés (Vaud), à valider dans **À valider** (fonction `daily-followups`).
 - **6h30 UTC** : e-mails des architectes qui manquent aux prises de contact à valider, cherchés sur le web (fonction `daily-architects`).
@@ -100,6 +102,12 @@ Mise à jour « devis sur plans » (31.10.2026) : 1 migration, `20261031100000_d
 Mise à jour « numéro et conditions des devis » (31.10.2026) : 1 migration, `20261031140000_devis_numero_conditions.sql`. Elle ajoute le numéro des devis (`quotes.number`, « 2026-001 » par entreprise et par année, attribué par la base ; les devis existants sont numérotés dans l'ordre de création), la table `quote_counters` et les colonnes `companies.quote_validity_days` (30 jours) et `companies.quote_payment_terms` (« Payable à 30 jours net. »), à adapter sur la fiche de chaque entreprise.
 
 Mise à jour « devis pour plusieurs entreprises » (31.10.2026) : 1 migration, `20261031150000_devis_groupe.sql`. Elle ajoute la colonne `quotes.group_id`, qui relie les devis créés ensemble pour plusieurs entreprises (mêmes plans, mêmes travaux) ; les devis existants n'ont pas de groupe.
+
+Mise à jour « indexation des prix » (31.10.2026) : 1 migration, `20261031160000_indexation_prix.sql`. Elle ajoute la fonction `index_price_items`, qui applique une variation en pour cent à toute la bibliothèque de prix d'une entreprise (bouton « Appliquer » de la page « Bibliothèque de prix ») ; aucune donnée n'est modifiée par la migration.
+
+Mise à jour « application installable et alertes » (31.10.2026) : 1 migration, `20261031170000_alertes.sql`. Elle ajoute la table `push_subscriptions` (un abonnement aux alertes par appareil, chacun ne voit que les siens) et la colonne `jobs.alerted_at` (une seule alerte par collecte du matin). Pour activer les alertes, ajoute les variables `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` et `VAPID_SUBJECT` sur Netlify (voir l'étape 3), relance un déploiement, puis active les alertes dans **Paramètres** sur chaque téléphone (sur iPhone, depuis l'application ajoutée à l'écran d'accueil).
+
+Mise à jour « acceptation des devis en ligne » (31.10.2026) : 1 migration, `20261031180000_acceptation_devis.sql`. Elle ajoute les colonnes `quotes.accept_token_hash` (empreinte du jeton du lien d'acceptation envoyé au client), `quotes.accept_until` (fin de validité du devis envoyé), `quotes.accepted_at`, `quotes.accepted_name`, `quotes.accepted_version`, `quotes.accepted_title` et `quotes.accepted_gross`, écrites par le serveur seulement, et la table `quote_sent_pdfs` (PDF envoyé avec le lien, réservée au serveur) ; aucune donnée n'est modifiée. `APP_URL` doit être renseignée sur Netlify : sinon les liens d'acceptation des e-mails pointent vers l'adresse de la requête. Seuls les devis envoyés après la mise à jour contiennent un lien d'acceptation.
 
 Après le déploiement :
 - les nouvelles fonctions planifiées (`daily-followups`, `daily-architects`, `daily-digest`) apparaissent dans **Logs → Functions** de Netlify ;

@@ -12,6 +12,12 @@ const instrumentSans = Instrument_Sans({
 export const metadata: Metadata = {
   title: "Yzox Command",
   description: "Veille des mises à l'enquête et appels d'offres en Suisse romande",
+  // Ajoutée à l'écran d'accueil de l'iPhone : plein écran, nom court sous l'icône (apple-icon.png).
+  appleWebApp: {
+    capable: true,
+    title: "Yzox",
+    statusBarStyle: "default",
+  },
 };
 
 export const viewport: Viewport = {

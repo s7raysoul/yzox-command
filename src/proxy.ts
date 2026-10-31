@@ -2,11 +2,14 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 // Chemins accessibles sans session, comparés exactement : chacun vérifie lui-même son accès (jeton du flux .ics).
-const PUBLIC_PATHS = new Set(["/api/agenda.ics"]);
+// Le manifeste et le service worker des alertes ne contiennent rien de privé ; le navigateur les charge sans cookies
+// ou refuse une redirection.
+const PUBLIC_PATHS = new Set(["/api/agenda.ics", "/manifest.webmanifest", "/sw.js"]);
 
 // /auth/… : arrivée depuis un lien d'invitation, avant toute session (le jeton du lien fait office d'accès).
+// /devis/accepter/… : le client accepte un devis depuis le lien de l'e-mail, sans compte (le jeton du lien fait office d'accès).
 function isPublicPath(pathname: string) {
-  return PUBLIC_PATHS.has(pathname) || pathname.startsWith("/auth/");
+  return PUBLIC_PATHS.has(pathname) || pathname.startsWith("/auth/") || pathname.startsWith("/devis/accepter/");
 }
 
 // Rafraîchit la session Supabase à chaque requête et redirige les visiteurs non connectés.

@@ -7,8 +7,10 @@ import { isAdmin, requireUser } from "@/lib/auth";
 import { relativeDateTime } from "@/lib/format";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { companiesWithMail } from "@/mail/send";
+import { pushConfigured } from "@/push/send";
 import { PageHeader } from "../page-header";
 import { DigestForm } from "./digest-form";
+import { PushAlerts } from "./push-alerts";
 import { TestDigestButton } from "./test-digest-button";
 
 // Contenu du récapitulatif, dans l'ordre de l'e-mail.
@@ -22,19 +24,22 @@ const DIGEST_CONTENTS: { icon: LucideIcon; text: string }[] = [
 
 export default async function SettingsPage() {
   const { supabase, user } = await requireUser();
-  const [settings, withMail, { data: companies }, canEdit] = await Promise.all([
+  // Alertes masquées tant que les clés VAPID ne sont pas configurées.
+  const alerts = pushConfigured();
+  const [settings, withMail, { data: companies }, canEdit, { data: subscriptions }] = await Promise.all([
     // Réglages lus avec le client admin (table réservée au serveur).
     getAppSettings(createAdminClient()),
     companiesWithMail(),
     supabase.from("companies").select("id, name").order("name"),
     isAdmin(supabase, user.id),
+    alerts ? supabase.from("push_subscriptions").select("endpoint").eq("user_id", user.id) : Promise.resolve({ data: [] }),
   ]);
   const senders = (companies ?? []).filter((c) => withMail.has(c.id));
   const senderMissing = Boolean(settings.digest_sender_company_id) && !withMail.has(settings.digest_sender_company_id!);
 
   return (
     <div className="space-y-8 lg:space-y-10">
-      <PageHeader title="Paramètres" description="Réglages communs à toute l'équipe." />
+      <PageHeader title="Paramètres" description="Réglages de l'équipe et de cet appareil." />
 
       <div className="grid items-start gap-6 xl:grid-cols-12 xl:gap-8">
         <Panel
@@ -95,6 +100,18 @@ export default async function SettingsPage() {
                 </p>
                 <TestDigestButton />
               </div>
+            </Panel>
+          )}
+
+          {alerts && (
+            <Panel
+              title="Alertes sur cet appareil"
+              description="Une notification quand une collecte (chaque matin, ou lancée depuis l'accueil) trouve de nouveaux projets pertinents. À activer sur chaque téléphone ou ordinateur."
+            >
+              <PushAlerts
+                publicKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? ""}
+                knownEndpoints={(subscriptions ?? []).map((s) => s.endpoint)}
+              />
             </Panel>
           )}
         </div>

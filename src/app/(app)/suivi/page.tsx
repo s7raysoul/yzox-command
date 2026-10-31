@@ -1,4 +1,4 @@
-import { Send } from "lucide-react";
+import { CircleCheck, Send } from "lucide-react";
 import Link from "next/link";
 import { ButtonLink } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
@@ -30,6 +30,8 @@ type Card = {
   sentAt: string | null;
   sentLabel: string;
   recipient: string | null;
+  /** Devis accepté en ligne par le client : « Accepté en ligne par … le … ». */
+  accepted?: string | null;
   outcome: string;
   amount: number | null;
   note: string | null;
@@ -64,7 +66,7 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
   // Devis sur plans envoyés au client : même suivi que les offres (une entreprise inactive reste sous « Toutes les entreprises »).
   let quotesQuery = supabase
     .from("quotes")
-    .select("id, number, title, client_name, sent_at, sent_to, outcome, outcome_amount, outcome_note, next_action_on, company_id, companies(name)")
+    .select("id, number, title, client_name, sent_at, sent_to, accepted_at, accepted_name, outcome, outcome_amount, outcome_note, next_action_on, company_id, companies(name)")
     .not("sent_at", "is", null)
     .order("sent_at", { ascending: false })
     .limit(LIMIT);
@@ -102,6 +104,7 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
       sentAt: q.sent_at,
       sentLabel: q.sent_at ? `Devis n° ${q.number} envoyé le ${shortDate(q.sent_at, today)}` : `Devis n° ${q.number}`,
       recipient: q.sent_to,
+      accepted: q.accepted_at ? `Accepté en ligne par ${q.accepted_name} le ${shortDate(q.accepted_at, today)}` : null,
       outcome: q.outcome ?? "en_attente",
       amount: q.outcome_amount,
       note: q.outcome_note,
@@ -214,6 +217,12 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
                               {d.recipient}
                             </MetaItem>
                           </Meta>
+                          {d.accepted && (
+                            <p className="flex items-start gap-1.5 text-small break-words text-success">
+                              <CircleCheck className="mt-0.5 size-[15px] shrink-0" aria-hidden />
+                              <span className="min-w-0">{d.accepted}</span>
+                            </p>
+                          )}
                           {(d.amount != null || d.nextActionOn) && (
                             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                               {d.amount != null && <p className="font-semibold text-fg tabular-nums">{formatChf(d.amount)}</p>}

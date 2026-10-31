@@ -11,6 +11,7 @@ import { UUID_RE } from "@/lib/validation";
 import { PageHeader } from "../../../page-header";
 import { addPriceItem } from "./actions";
 import { ImportForm } from "./import-form";
+import { IndexForm } from "./index-form";
 import { AddPriceItemForm, PriceItemRow } from "./price-item-row";
 
 const PAGE = 1000;
@@ -55,6 +56,16 @@ export default async function PriceLibraryPage({
     if (!data || data.length < PAGE) break;
   }
 
+  // Toute la bibliothèque, sans la recherche : nombre de prix et premier prix pour l'aperçu de la mise à jour.
+  const { data: firstItems, count: libraryCount } = await supabase
+    .from("price_items")
+    .select("designation, unit_price", { count: "exact" })
+    .eq("company_id", company.id)
+    .order("cfc", { ascending: true, nullsFirst: false })
+    .order("designation")
+    .order("id")
+    .limit(1);
+
   const listHref = `/entreprises/${company.id}/prix`;
 
   return (
@@ -71,6 +82,15 @@ export default async function PriceLibraryPage({
       >
         <ImportForm companyId={company.id} />
       </Panel>
+
+      {libraryCount ? (
+        <Panel
+          title="Mettre à jour tous les prix"
+          description="Appliquez une variation en pour cent à toute la bibliothèque, par exemple une fois par an. Les devis déjà établis gardent leurs prix."
+        >
+          <IndexForm companyId={company.id} count={libraryCount} first={firstItems?.[0] ?? null} />
+        </Panel>
+      ) : null}
 
       <Panel
         title="Prix unitaires"

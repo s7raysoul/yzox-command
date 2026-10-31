@@ -1,4 +1,4 @@
-import { ChevronDown, CircleAlert, Hourglass, MailCheck, TriangleAlert } from "lucide-react";
+import { ChevronDown, CircleAlert, CircleCheck, Hourglass, MailCheck, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
@@ -56,7 +56,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
     supabase
       .from("quotes")
       .select(
-        "id, company_id, number, title, client_name, client_address, client_email, description, files, status, error, positions, remarks, version, created_at, sent_at, sent_version, sent_to, sent_subject, sent_message_id, send_error, group_id",
+        "id, company_id, number, title, client_name, client_address, client_email, description, files, status, error, positions, remarks, version, created_at, sent_at, sent_version, sent_to, sent_subject, sent_message_id, send_error, group_id, accepted_at, accepted_name, accepted_version",
       )
       .eq("id", quoteId)
       .maybeSingle(),
@@ -148,6 +148,12 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
               {quote.send_error && (
                 <Notice tone="danger" icon={<CircleAlert aria-hidden />}>
                   Le dernier envoi a échoué : {clause(quote.send_error)}.
+                </Notice>
+              )}
+              {quote.accepted_at && (
+                <Notice tone="success" icon={<CircleCheck aria-hidden />}>
+                  Accepté en ligne par <span className="break-words">{quote.accepted_name}</span> le {formatDate(quote.accepted_at)}.
+                  {quote.accepted_version !== quote.version && <> Modifié depuis l&apos;acceptation.</>}
                 </Notice>
               )}
               {quote.sent_at && (

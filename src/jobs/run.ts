@@ -11,6 +11,7 @@ import type { Json } from "@/lib/database.types";
 import { geocodeMissingCompanies } from "@/lib/geocode";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { AUTO_DRAFTS, createDraft, prepareTopDrafts } from "@/offers/create";
+import { alertMissedBatches, alertNewProjects } from "@/push/send";
 import { cleanupQuotes } from "@/quotes/cleanup";
 import { runQuote } from "@/quotes/run";
 
@@ -25,6 +26,8 @@ type Payload = {
   architectId?: string;
   quoteId?: string;
   test?: boolean;
+  /** Collecte lancée par une tâche « daily » : la dernière du lot envoie l'alerte des nouveaux projets. */
+  daily?: string;
 };
 
 /**
@@ -94,7 +97,9 @@ export async function executeJob(jobId: string) {
         // Règles automatiques (AUTO_DRAFTS) : une tâche par entreprise, en parallèle, pour rester sous les 15 minutes.
         if (!payload.companyId) {
           const { data: companies } = await supabase.from("companies").select("id").eq("is_active", true);
-          result = { started: await Promise.all((companies ?? []).map((c) => startJob("drafts", { companyId: c.id }, job.created_by))) };
+          // 45 minutes après la collecte du matin : son alerte, si une collecte arrêtée en route l'a retenue.
+          const alerts = await alertMissedBatches(supabase).catch((e) => console.error("Rattrapage des alertes impossible :", e));
+          result = { started: await Promise.all((companies ?? []).map((c) => startJob("drafts", { companyId: c.id }, job.created_by))), alerts };
           break;
         }
         result = await prepareTopDrafts(supabase, job.created_by, {
@@ -108,7 +113,7 @@ export async function executeJob(jobId: string) {
       }
       case "daily": {
         // Chaque matin : une tâche de collecte par source, pour rester sous les 15 minutes d'une tâche de fond.
-        const started = await Promise.all(ACTIVE_SOURCES.map((s) => startJob("collect", { sources: [s] }, null)));
+        const started = await Promise.all(ACTIVE_SOURCES.map((s) => startJob("collect", { sources: [s], daily: jobId }, null)));
         // Puis position des localités de base encore inconnues (rayon d'intervention), sans bloquer la collecte.
         const geocoded = await geocodeMissingCompanies(supabase).catch(() => null);
         // Devis sur plans : lectures interrompues passées en échec et plans abandonnés supprimés du stockage.
@@ -150,5 +155,12 @@ export async function executeJob(jobId: string) {
       .from("jobs")
       .update({ status: "error", error: (e as Error).message, finished_at: new Date().toISOString() })
       .eq("id", jobId);
+  }
+
+  // Après l'enregistrement du statut, pour que la dernière collecte du lot se sache la dernière. Une alerte qui échoue
+  // ne change rien au résultat de la collecte.
+  const daily = (job.payload as Payload).daily;
+  if (job.type === "collect" && daily) {
+    await alertNewProjects(supabase, daily).catch((e) => console.error("Alerte des nouveaux projets impossible :", e));
   }
 }

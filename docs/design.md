@@ -150,7 +150,7 @@ Props : `icon?`, `title`, `children` (une phrase qui dit **quoi faire**), `actio
 
 ### Notice — `notice.tsx`
 
-`<Notice tone="neutral|warning|danger" icon={…}>` : information d'état dans un panneau (lecture en cours, échec, avertissement), sur fond doux, icône à gauche. Pas un message de formulaire : pour ceux-là, `FormMessage`.
+`<Notice tone="neutral|success|warning|danger" icon={…}>` : information d'état dans un panneau (lecture en cours, réussite, échec, avertissement), sur fond doux, icône à gauche. Pas un message de formulaire : pour ceux-là, `FormMessage`.
 
 ### DictationButton — `dictation-button.tsx` (client)
 

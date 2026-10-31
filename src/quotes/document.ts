@@ -44,6 +44,7 @@ export function quoteDocument(company: CompanyFields, quote: QuoteFields, logo: 
   const positions = (quote.positions ?? []) as unknown as QuotePosition[];
   const companyName = company.legal_name ?? company.name;
   const printed = new Date(date ?? quote.created_at);
+  const validUntil = addDays(printed, company.quote_validity_days);
   return {
     logo,
     companyName,
@@ -57,7 +58,9 @@ export function quoteDocument(company: CompanyFields, quote: QuoteFields, logo: 
     clientLines: [quote.client_name ?? "", ...(quote.client_address ?? "").split(/\r?\n/)].map((l) => l.trim()).filter(Boolean),
     title: quote.title,
     place: `${company.base_locality ? `${company.base_locality}, le ` : "Le "}${longDate.format(printed)}`,
-    validUntil: `Valable jusqu'au ${longDate.format(addDays(printed, company.quote_validity_days))}`,
+    validUntil: `Valable jusqu'au ${longDate.format(validUntil)}`,
+    /** Même date en AAAA-MM-JJ : dernier jour où le lien d'acceptation d'un devis envoyé est valable. */
+    validUntilDay: zurichDay.format(validUntil),
     paymentTerms: company.quote_payment_terms?.trim() ? `Conditions de paiement : ${company.quote_payment_terms.trim()}` : null,
     signatory: [company.signatory_name, company.signatory_role].filter(Boolean) as string[],
     positions,
