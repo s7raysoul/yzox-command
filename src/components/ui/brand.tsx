@@ -1,25 +1,18 @@
+import Image from "next/image";
 import Link from "next/link";
+import logo from "./brand-logo.png";
 import { cn } from "./cn";
 
-/**
- * Marque « gabarit » : les profils posés sur une parcelle mise à l'enquête. Deux perches de hauteurs différentes,
- * chacune avec son bras incliné en tête, reliés par la ligne fine du toit (pas de débord).
- */
+/** Logo de l'application (carré arrondi aux coins transparents). Réservé à l'application : les devis portent le logo de l'entreprise. */
 export function BrandMark({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden className={cn("size-6 shrink-0 text-accent", className)}>
-      <path d="M5 21V11.5M19 21V5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-      <path d="M5 11.5 9 9.64M19 5l-4 1.86" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-      <path d="M9 9.64 15 6.86" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
-    </svg>
-  );
+  return <Image src={logo} alt="" aria-hidden className={cn("size-7 shrink-0", className)} />;
 }
 
 /** Marque et nom « Yzox Command » ; lien vers l'accueil sauf href={null}. */
 export function Brand({ href = "/", size = "md", className }: { href?: string | null; size?: "md" | "lg"; className?: string }) {
   const content = (
     <>
-      <BrandMark className={size === "lg" ? "size-9" : "size-6"} />
+      <BrandMark className={size === "lg" ? "size-12" : "size-7"} />
       <span className={cn("font-display tracking-tight text-fg", size === "lg" ? "text-[26px]" : "text-[17px]")}>
         Yzox <span className="font-medium text-muted">Command</span>
       </span>
