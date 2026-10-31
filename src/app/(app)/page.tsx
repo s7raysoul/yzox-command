@@ -1,9 +1,11 @@
 import {
   BellRing,
   CalendarClock,
+  ChevronDown,
   ChevronRight,
   CircleCheck,
   FileClock,
+  FilePlus2,
   FileWarning,
   Inbox,
   type LucideIcon,
@@ -23,6 +25,7 @@ import { cn } from "@/components/ui/cn";
 import { Deadline } from "@/components/ui/deadline";
 import { EmptyState } from "@/components/ui/empty-state";
 import { FilterTabs } from "@/components/ui/filter-tabs";
+import { Menu, menuItemClass } from "@/components/ui/menu";
 import { Meta, MetaItem } from "@/components/ui/meta";
 import { Panel, listClass, panelLinkClass } from "@/components/ui/panel";
 import { ScoreBadge } from "@/components/ui/score";
@@ -130,6 +133,8 @@ async function loadDashboard(supabase: Supabase) {
 
   return {
     today,
+    // Toutes les entreprises (actives ou non) : chacune peut établir un devis sur plans.
+    companies: companies.data ?? [],
     activeCompanies,
     projectsTotal: projectsTotal.count ?? 0,
     projectsWeek: projectsWeek.count ?? 0,
@@ -237,13 +242,35 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
 
   return (
     <div className="space-y-8 lg:space-y-10">
-      <header className="min-w-0">
+      <header className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <h1 className="font-display text-page-sm text-fg lg:text-page">Bonjour {greetingName}</h1>
           <p className="mt-1.5 text-body text-muted">
             <span className="text-fg-2">{capitalize(longDay.format(new Date()))}.</span> {headline(data)}
           </p>
         </div>
+        {data.companies.length > 0 && (
+          // Devis sur plans : on choisit l'entreprise, puis on arrive sur le formulaire du devis.
+          <Menu
+            label="Nouveau devis : choisir l'entreprise"
+            className="max-sm:w-full"
+            triggerClassName={buttonClass({ variant: "primary", className: "w-full" })}
+            trigger={
+              <>
+                <FilePlus2 aria-hidden />
+                Nouveau devis
+                <ChevronDown aria-hidden />
+              </>
+            }
+            header={<p className="px-3 py-1.5 text-small text-muted">Pour quelle entreprise ?</p>}
+          >
+            {data.companies.map((c) => (
+              <Link key={c.id} href={`/entreprises/${c.id}/devis`} role="menuitem" className={menuItemClass}>
+                {c.name}
+              </Link>
+            ))}
+          </Menu>
+        )}
       </header>
 
       {/* Ordinateur : les tâches à gauche, les échéances à droite, puis les opportunités et les sources en pleine largeur.
