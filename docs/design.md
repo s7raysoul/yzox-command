@@ -152,6 +152,10 @@ Props : `icon?`, `title`, `children` (une phrase qui dit **quoi faire**), `actio
 
 `<Notice tone="neutral|warning|danger" icon={…}>` : information d'état dans un panneau (lecture en cours, échec, avertissement), sur fond doux, icône à gauche. Pas un message de formulaire : pour ceux-là, `FormMessage`.
 
+### DictationButton — `dictation-button.tsx` (client)
+
+`<DictationButton onText={(text) => …} disabled={…} />` : bouton « Dicter » sous un champ de texte. La reconnaissance vocale du navigateur (Chrome, Edge, Safari ; pas Firefox) transmet le texte phrase par phrase, la phrase en cours s'affiche en gris, « Arrêter la dictée » coupe le micro. Navigateur sans dictée : une phrase propose le micro du clavier. Utilisé pour « Travaux à faire » du devis sur plans.
+
 ### FilterTabs — `filter-tabs.tsx`
 
 ```tsx

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
+import { DictationButton } from "@/components/ui/dictation-button";
 import { Field, FormMessage, inputClass, labelClass, textareaClass } from "@/components/ui/field";
 import { storageName } from "@/lib/storage-name";
 import { createClient } from "@/lib/supabase/client";
@@ -40,9 +41,17 @@ function formatSize(bytes: number) {
  * Nouveau devis : les plans vont directement dans le stockage (pas de limite de taille de requête), un à la fois,
  * puis le devis est créé et sa page porte l'attente de la lecture par l'IA.
  */
+/** Phrase dictée ajoutée à la fin du texte, avec une majuscule en début de phrase. */
+function appendDictation(current: string, text: string) {
+  const sentenceStart = !current.trim() || /[.!?:]\s*$/.test(current);
+  const phrase = sentenceStart ? text.charAt(0).toUpperCase() + text.slice(1) : text;
+  return current.trim() ? `${current.replace(/\s+$/, "")} ${phrase}`.slice(0, 10_000) : phrase.slice(0, 10_000);
+}
+
 export function QuoteForm({ companyId }: { companyId: string }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
+  const [description, setDescription] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [dragging, setDragging] = useState(false);
   const [stage, setStage] = useState<Stage>(null);
@@ -141,12 +150,24 @@ export function QuoteForm({ companyId }: { companyId: string }) {
           <textarea name="client_address" rows={3} maxLength={500} autoComplete="off" disabled={busy} className={textareaClass} />
         </Field>
       </div>
-      <Field
-        label="Travaux à faire"
-        hint="Seuls ces travaux sont chiffrés. Par exemple : démolition de la véranda, isolation de la toiture, nouvelle pergola."
-      >
-        <textarea name="description" required rows={4} maxLength={10_000} disabled={busy} className={textareaClass} />
-      </Field>
+      <div className="space-y-2">
+        <Field
+          label="Travaux à faire"
+          hint="Seuls ces travaux sont chiffrés. Écrivez-les ou dictez-les. Par exemple : démolition de la véranda, isolation de la toiture, nouvelle pergola."
+        >
+          <textarea
+            name="description"
+            required
+            rows={4}
+            maxLength={10_000}
+            disabled={busy}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            className={textareaClass}
+          />
+        </Field>
+        <DictationButton disabled={busy} onText={(text) => setDescription((current) => appendDictation(current, text))} />
+      </div>
 
       <div role="group" aria-labelledby={plansLabelId} className="space-y-3">
         <p id={plansLabelId} className={labelClass}>
