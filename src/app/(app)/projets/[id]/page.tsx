@@ -4,9 +4,9 @@ import { notFound } from "next/navigation";
 import type { Analysis } from "@/analysis/prompt";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { ButtonLink, buttonClass } from "@/components/ui/button";
-import { cn } from "@/components/ui/cn";
 import { Deadline } from "@/components/ui/deadline";
 import { MetaItem } from "@/components/ui/meta";
+import { Notice } from "@/components/ui/notice";
 import { Panel, listClass } from "@/components/ui/panel";
 import { ScoreBadge, SCORE_LABELS } from "@/components/ui/score";
 import { Tag } from "@/components/ui/tag";
@@ -467,22 +467,6 @@ function HeaderDeadline({ offerDeadline, inquiryEnd, today }: { offerDeadline: s
   if (!inquiryEnd) return null;
   if (inquiryEnd < today) return <span className="tabular-nums">Enquête close le {shortDate(inquiryEnd, today)}</span>;
   return <Deadline date={inquiryEnd} label="Fin d'enquête" today={today} showDate />;
-}
-
-const NOTICE_TONES = {
-  neutral: "bg-surface-2 text-fg-2",
-  warning: "bg-warning-soft text-warning",
-  danger: "bg-danger-soft text-danger",
-} as const;
-
-/** Information d'état dans un panneau (lecture en cours, échec, avertissement). */
-function Notice({ tone = "neutral", icon, children }: { tone?: keyof typeof NOTICE_TONES; icon?: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <p className={cn("flex items-start gap-2.5 rounded-control px-3 py-2.5 text-small [&_.lucide]:mt-px [&_.lucide]:size-4", NOTICE_TONES[tone])}>
-      {icon}
-      <span className="min-w-0">{children}</span>
-    </p>
-  );
 }
 
 /** Étape numérotée (mode d'emploi court). */

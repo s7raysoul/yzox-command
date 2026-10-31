@@ -19,7 +19,7 @@ export function DeleteCompanyButton({ action, name }: { action: () => Promise<vo
         open={open}
         onClose={() => setOpen(false)}
         title={`Supprimer « ${name} » ?`}
-        description="Ses offres, ses documents, ses prix et ses chiffrages sont aussi effacés. Cette action est définitive."
+        description="Ses offres, ses documents, ses prix, ses chiffrages, ses devis et son logo sont aussi effacés. Cette action est définitive."
       >
         <form action={action} className="flex flex-col-reverse gap-2 p-5 sm:flex-row sm:justify-end">
           <Button onClick={() => setOpen(false)}>Annuler</Button>

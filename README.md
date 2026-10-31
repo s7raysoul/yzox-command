@@ -132,6 +132,16 @@ Pour l'analyse des projets, le modèle par défaut est `claude-opus-5-5`. Pour e
 - **Aucun prix inventé** : le modèle ne donne qu'un identifiant d'article ; le prix est repris de la bibliothèque, une unité différente (m2 contre m3) est refusée, et une position sans équivalent reste vide, surlignée, « à chiffrer ». Les prix unitaires se corrigent dans le tableau (totaux recalculés par le serveur) ; ce sont des indications à valider par l'entreprise avant toute offre.
 - « Télécharger en Excel » (`/api/estimations/<id>/xlsx`) : positions, prix, totaux (formules) et ligne TOTAL ; les positions sans prix gardent des cellules vides. Un chiffrage par projet et par entreprise (table `estimates`) : un nouveau dépôt remplace le précédent.
 
+## Devis sur plans
+
+- **Créer un devis** (`/entreprises/<id>/devis`, bouton « Devis sur plans » de la fiche de l'entreprise) : chantier, client et adresse (facultatifs), travaux à faire, et les plans d'architecte (PDF, JPEG, PNG ou WebP ; 20 fichiers, 50 Mo par fichier, 100 Mo en tout). Les plans vont directement dans le dépôt privé `dossiers` (`plans/<entreprise>/<uuid>/…`), puis la tâche de fond `quote` les lit.
+- **Lecture des plans** : `claude-opus-5-5` (`QUOTE_MODEL`, effort élevé) reçoit les plans par la Files API d'Anthropic, la description des travaux et la bibliothèque de prix (sans les prix). Il établit les postes et leurs quantités à partir des surfaces et des cotes écrites sur les plans, en ne retenant que les travaux décrits et le métier de l'entreprise, et indique pour chaque poste d'où vient la quantité. Comptez une à quelques minutes et environ 0,35 USD pour une dizaine de plans A3.
+- **Aucun prix inventé** : comme pour le chiffrage, le modèle ne donne qu'un identifiant d'article, le prix est repris de la bibliothèque et une unité différente est refusée. Un poste sans article reste dans le devis, marqué « Prix manquant ». Une ligne hors du métier de l'entreprise est écartée et signalée dans les hypothèses de l'IA.
+- **Corriger** : désignations, quantités et prix se modifient dans le devis, des lignes s'ajoutent ou se suppriment ; les totaux (HT, TVA 8.1 % arrondie aux 5 centimes, TTC) sont recalculés par le serveur. Un numéro de version empêche d'écraser les modifications d'un autre membre.
+- **Télécharger** en PDF (`/api/devis/<id>/pdf`, @react-pdf/renderer) ou en Excel (`/api/devis/<id>/xlsx`, totaux en formules) : logo et coordonnées de l'entreprise, client, chantier, date, postes, totaux, signataire. La source des quantités et les hypothèses de l'IA restent dans l'application.
+- **Logo** : sur la fiche de l'entreprise (« Logo des devis »), PNG ou JPEG de 2 Mo au plus, dans le dépôt privé `logos`.
+- **Données** : les plans sont supprimés du stockage et de la Files API dès qu'ils ont été lus (même en cas d'échec) ; seuls le devis et les noms des plans sont conservés. Chaque matin, la tâche `daily` passe en échec les lectures interrompues (plus de 20 minutes) et supprime les plans abandonnés depuis plus de 2 heures.
+
 ## Tâches planifiées (Netlify)
 
 Fonctions planifiées de `netlify/functions/` : chacune ne fait que lancer une tâche de fond (`jobs-background`, 15 minutes au plus). Heures en UTC (heure suisse : +1 h en hiver, +2 h en été).
@@ -157,6 +167,7 @@ Voir `.env.example`. En plus de Supabase (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBL
 | `FOLLOWUP_DAYS` | `10` | Jours sans réponse avant de proposer une relance |
 | `ARCHITECT_FINDER_MODEL` | `claude-sonnet-5-5` | Recherche web des e-mails des architectes |
 | `ESTIMATE_MODEL` | `claude-haiku-5-5` | Aide au chiffrage |
+| `QUOTE_MODEL` | `claude-opus-5-5` | Devis sur plans (lecture des plans) |
 
 ## Commandes utiles
 

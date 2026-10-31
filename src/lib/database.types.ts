@@ -79,14 +79,14 @@ isOneToOne: false
                   ]
                 },"companies": {
                   Row: {
-                    "activity_description": string | null,"address": string | null,"base_east": number | null,"base_label": string | null,"base_locality": string | null,"base_north": number | null,"cantons": (string)[],"certifications": string | null,"cfc_codes": (string)[],"communes": (string)[],"contact_name": string | null,"created_at": string,"email": string | null,"employees_count": number | null,"founded_year": number | null,"id": string,"insurance_rc": string | null,"is_active": boolean,"legal_name": string | null,"letter_template": string | null,"name": string,"phone": string | null,"presentation": string | null,"project_sizes": (string)[],"radius_km": number | null,"reference_projects": string | null,"signatory_name": string | null,"signatory_role": string | null,"signature": string | null,"uid_number": string | null,"updated_at": string,"wants_public_tenders": boolean,"website": string | null
+                    "activity_description": string | null,"address": string | null,"base_east": number | null,"base_label": string | null,"base_locality": string | null,"base_north": number | null,"cantons": (string)[],"certifications": string | null,"cfc_codes": (string)[],"communes": (string)[],"contact_name": string | null,"created_at": string,"email": string | null,"employees_count": number | null,"founded_year": number | null,"id": string,"insurance_rc": string | null,"is_active": boolean,"legal_name": string | null,"letter_template": string | null,"logo_path": string | null,"name": string,"phone": string | null,"presentation": string | null,"project_sizes": (string)[],"radius_km": number | null,"reference_projects": string | null,"signatory_name": string | null,"signatory_role": string | null,"signature": string | null,"uid_number": string | null,"updated_at": string,"wants_public_tenders": boolean,"website": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "activity_description"?: string | null,"address"?: string | null,"base_east"?: number | null,"base_label"?: string | null,"base_locality"?: string | null,"base_north"?: number | null,"cantons"?: (string)[],"certifications"?: string | null,"cfc_codes"?: (string)[],"communes"?: (string)[],"contact_name"?: string | null,"created_at"?: string,"email"?: string | null,"employees_count"?: number | null,"founded_year"?: number | null,"id"?: string,"insurance_rc"?: string | null,"is_active"?: boolean,"legal_name"?: string | null,"letter_template"?: string | null,"name": string,"phone"?: string | null,"presentation"?: string | null,"project_sizes"?: (string)[],"radius_km"?: number | null,"reference_projects"?: string | null,"signatory_name"?: string | null,"signatory_role"?: string | null,"signature"?: string | null,"uid_number"?: string | null,"updated_at"?: string,"wants_public_tenders"?: boolean,"website"?: string | null
+                    "activity_description"?: string | null,"address"?: string | null,"base_east"?: number | null,"base_label"?: string | null,"base_locality"?: string | null,"base_north"?: number | null,"cantons"?: (string)[],"certifications"?: string | null,"cfc_codes"?: (string)[],"communes"?: (string)[],"contact_name"?: string | null,"created_at"?: string,"email"?: string | null,"employees_count"?: number | null,"founded_year"?: number | null,"id"?: string,"insurance_rc"?: string | null,"is_active"?: boolean,"legal_name"?: string | null,"letter_template"?: string | null,"logo_path"?: string | null,"name": string,"phone"?: string | null,"presentation"?: string | null,"project_sizes"?: (string)[],"radius_km"?: number | null,"reference_projects"?: string | null,"signatory_name"?: string | null,"signatory_role"?: string | null,"signature"?: string | null,"uid_number"?: string | null,"updated_at"?: string,"wants_public_tenders"?: boolean,"website"?: string | null
                   }
                   Update: {
-                    "activity_description"?: string | null,"address"?: string | null,"base_east"?: number | null,"base_label"?: string | null,"base_locality"?: string | null,"base_north"?: number | null,"cantons"?: (string)[],"certifications"?: string | null,"cfc_codes"?: (string)[],"communes"?: (string)[],"contact_name"?: string | null,"created_at"?: string,"email"?: string | null,"employees_count"?: number | null,"founded_year"?: number | null,"id"?: string,"insurance_rc"?: string | null,"is_active"?: boolean,"legal_name"?: string | null,"letter_template"?: string | null,"name"?: string,"phone"?: string | null,"presentation"?: string | null,"project_sizes"?: (string)[],"radius_km"?: number | null,"reference_projects"?: string | null,"signatory_name"?: string | null,"signatory_role"?: string | null,"signature"?: string | null,"uid_number"?: string | null,"updated_at"?: string,"wants_public_tenders"?: boolean,"website"?: string | null
+                    "activity_description"?: string | null,"address"?: string | null,"base_east"?: number | null,"base_label"?: string | null,"base_locality"?: string | null,"base_north"?: number | null,"cantons"?: (string)[],"certifications"?: string | null,"cfc_codes"?: (string)[],"communes"?: (string)[],"contact_name"?: string | null,"created_at"?: string,"email"?: string | null,"employees_count"?: number | null,"founded_year"?: number | null,"id"?: string,"insurance_rc"?: string | null,"is_active"?: boolean,"legal_name"?: string | null,"letter_template"?: string | null,"logo_path"?: string | null,"name"?: string,"phone"?: string | null,"presentation"?: string | null,"project_sizes"?: (string)[],"radius_km"?: number | null,"reference_projects"?: string | null,"signatory_name"?: string | null,"signatory_role"?: string | null,"signature"?: string | null,"uid_number"?: string | null,"updated_at"?: string,"wants_public_tenders"?: boolean,"website"?: string | null
                   }
                   Relationships: [
                     
@@ -381,6 +381,32 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "architects"
       referencedColumns: ["id"]
+    }
+                  ]
+                },"quotes": {
+                  Row: {
+                    "client_address": string | null,"client_name": string | null,"company_id": string,"created_at": string,"created_by": string | null,"description": string,"error": string | null,"files": NonNullable<Json>,"id": string,"input_tokens": number | null,"model": string | null,"output_tokens": number | null,"plans_folder": string | null,"positions": NonNullable<Json>,"remarks": string | null,"status": string,"title": string,"total": number | null,"updated_at": string,"version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "client_address"?: string | null,"client_name"?: string | null,"company_id": string,"created_at"?: string,"created_by"?: string | null,"description": string,"error"?: string | null,"files"?: NonNullable<Json>,"id"?: string,"input_tokens"?: number | null,"model"?: string | null,"output_tokens"?: number | null,"plans_folder"?: string | null,"positions"?: NonNullable<Json>,"remarks"?: string | null,"status"?: string,"title": string,"total"?: number | null,"updated_at"?: string,"version"?: number
+                  }
+                  Update: {
+                    "client_address"?: string | null,"client_name"?: string | null,"company_id"?: string,"created_at"?: string,"created_by"?: string | null,"description"?: string,"error"?: string | null,"files"?: NonNullable<Json>,"id"?: string,"input_tokens"?: number | null,"model"?: string | null,"output_tokens"?: number | null,"plans_folder"?: string | null,"positions"?: NonNullable<Json>,"remarks"?: string | null,"status"?: string,"title"?: string,"total"?: number | null,"updated_at"?: string,"version"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "quotes_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "quotes_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "project_matches"
+      referencedColumns: ["company_id"]
     }
                   ]
                 },"tender_dossiers": {

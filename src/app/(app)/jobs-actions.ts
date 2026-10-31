@@ -5,13 +5,14 @@ import { PRICE_BUCKET } from "@/estimates/library";
 import { ADMIN_ONLY, isAdmin, requireUser } from "@/lib/auth";
 import { startJob, type JobType } from "@/jobs/run";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { isPlanFolder, listPlans, removePlanFolder } from "@/quotes/storage";
 import { UUID_RE } from "@/lib/validation";
 
 export type JobStart = { jobId?: string; error?: string };
 export type JobStatus = { status: "queued" | "running" | "done" | "error"; message?: string; error?: string };
 
 // Tâches qui appellent l'IA : refusées sans clé API. La collecte et le récapitulatif s'en passent.
-const NEEDS_AI: JobType[] = ["dossier", "draft", "drafts", "followups", "architects", "estimate"];
+const NEEDS_AI: JobType[] = ["dossier", "draft", "drafts", "followups", "architects", "estimate", "quote"];
 
 async function start(type: JobType, payload: Parameters<typeof startJob>[1]): Promise<JobStart> {
   const { user } = await requireUser();
@@ -80,6 +81,75 @@ export async function startEstimate(projectId: string, companyId: string, path: 
   // Tâche refusée : le fichier déposé ne sera jamais lu, on le retire tout de suite.
   if (result.error) await createAdminClient().storage.from(PRICE_BUCKET).remove([path]);
   return result;
+}
+
+export type QuoteInput = { title: string; clientName: string; clientAddress: string; description: string; folder: string };
+
+function checkQuoteInput(input: QuoteInput) {
+  const title = String(input?.title ?? "").trim();
+  if (!title) return "Indiquez le chantier.";
+  if (title.length > 200) return "Le nom du chantier est trop long (200 caractères au maximum).";
+  if (String(input.clientName ?? "").trim().length > 200) return "Le nom du client est trop long (200 caractères au maximum).";
+  if (String(input.clientAddress ?? "").trim().length > 500) return "L'adresse du client est trop longue (500 caractères au maximum).";
+  const description = String(input.description ?? "").trim();
+  if (!description) return "Décrivez les travaux à faire.";
+  if (description.length > 10_000) return "La description des travaux est trop longue (10 000 caractères au maximum).";
+  return null;
+}
+
+/**
+ * Devis sur plans : les plans sont déjà dans le stockage (plans/<entreprise>/<uuid>/…). Enregistre le devis
+ * (« en cours »), puis lance la lecture des plans en tâche de fond. Tout refus supprime les plans déposés.
+ */
+export async function startQuote(companyId: string, input: QuoteInput): Promise<JobStart & { quoteId?: string }> {
+  const { supabase, user } = await requireUser();
+  const folder = String(input?.folder ?? "");
+  if (!isPlanFolder(companyId, folder)) return { error: "Plans invalides : déposez-les à nouveau." };
+  const admin = createAdminClient();
+  let started = false;
+
+  try {
+    const invalid = checkQuoteInput(input);
+    if (invalid) return { error: invalid };
+    const listed = await listPlans(admin, folder);
+    if ("error" in listed) return { error: listed.error };
+
+    const [{ data: company }, { count }] = await Promise.all([
+      supabase.from("companies").select("id").eq("id", companyId).maybeSingle(),
+      supabase.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", companyId),
+    ]);
+    if (!company) return { error: "Entreprise introuvable." };
+    if (!count) return { error: "Bibliothèque de prix vide : ajoutez d'abord les prix de l'entreprise." };
+
+    const { data: quote, error } = await supabase
+      .from("quotes")
+      .insert({
+        company_id: companyId,
+        title: String(input.title).trim(),
+        client_name: String(input.clientName ?? "").trim() || null,
+        client_address: String(input.clientAddress ?? "").trim() || null,
+        description: String(input.description).trim(),
+        plans_folder: folder,
+        files: listed.plans.map((p) => ({ name: p.name, size: p.size })),
+        created_by: user.id,
+      })
+      .select("id")
+      .single();
+    if (error || !quote) return { error: "Enregistrement du devis impossible." };
+
+    // Seul l'identifiant du devis va dans la tâche : les noms des plans restent dans le devis, effacé avec lui.
+    const result = await start("quote", { quoteId: quote.id });
+    if (result.error) {
+      await supabase.from("quotes").delete().eq("id", quote.id);
+      return result;
+    }
+    started = true;
+    revalidatePath(`/entreprises/${companyId}/devis`);
+    return { ...result, quoteId: quote.id };
+  } finally {
+    // Devis non lancé : les plans ne seront jamais lus, on les retire tout de suite.
+    if (!started) await removePlanFolder(admin, folder);
+  }
 }
 
 /** Message lisible pour le résultat d'une tâche terminée. */
@@ -184,6 +254,11 @@ function describe(type: string, result: Record<string, unknown> | null) {
     ]
       .filter(Boolean)
       .join(" ");
+  }
+  if (type === "quote") {
+    const { positions = 0, missing = 0, skipped } = result as { positions?: number; missing?: number; skipped?: string };
+    if (skipped) return skipped;
+    return `Devis prêt : ${positions} poste${positions > 1 ? "s" : ""}${missing > 0 ? `, dont ${missing} sans prix` : ""}.`;
   }
   return "Terminé.";
 }

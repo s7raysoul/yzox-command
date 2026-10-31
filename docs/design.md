@@ -1,6 +1,6 @@
 # Design de Yzox Command — « Chantier suisse »
 
-Précis, clair, accueillant. **Les tâches d'abord.** Des repères familiers (menu à gauche, onglets en bas au téléphone, recherche ⌘K), et une personnalité qui tient à quelques choix voulus : le jaune chantier, les titres légèrement condensés, la marque « gabarit », les barres de score. Pas de décoration.
+Précis, clair, accueillant. **Les tâches d'abord.** Des repères familiers (menu à gauche, onglets en bas au téléphone, recherche ⌘K), et une personnalité qui tient à quelques choix voulus : le jaune chantier, les titres légèrement condensés, le logo Yzox Command, les barres de score. Pas de décoration.
 
 Ce document est la règle à suivre pour toutes les pages. Les noms de classes et de props sont exacts : copiez-les.
 
@@ -148,6 +148,10 @@ Score 3 « Très pertinent », 2 « Pertinent », 1 « Possible » : trois barre
 
 Props : `icon?`, `title`, `children` (une phrase qui dit **quoi faire**), `action?`, `className?`. À mettre dans un `Panel` (ou seul, sur le fond de page).
 
+### Notice — `notice.tsx`
+
+`<Notice tone="neutral|warning|danger" icon={…}>` : information d'état dans un panneau (lecture en cours, échec, avertissement), sur fond doux, icône à gauche. Pas un message de formulaire : pour ceux-là, `FormMessage`.
+
 ### FilterTabs — `filter-tabs.tsx`
 
 ```tsx
@@ -264,7 +268,7 @@ Props : `trigger`, `label` (nom accessible), `placement?` (`bottom-end` défaut,
 
 ### Brand, BrandMark — `brand.tsx`
 
-`<Brand />` (marque + « Yzox Command », lien vers l'accueil ; `href={null}` sans lien ; `size="lg"`). `<BrandMark />` : le gabarit seul, deux perches de hauteurs différentes avec leur bras incliné en tête, reliées par la ligne fine du toit, sans débord. Même dessin pour l'icône d'onglet (`src/app/icon.svg`), lisible à 16 px.
+`<Brand />` (marque + « Yzox Command », lien vers l'accueil ; `href={null}` sans lien ; `size="lg"`). `<BrandMark />` : le logo de l'application (`src/components/ui/brand-logo.png`, carré sombre aux coins arrondis et transparents). Icônes d'onglet et d'écran d'accueil : `src/app/icon.png` et `src/app/apple-icon.png`. Logo réservé à l'application : les devis portent le logo de l'entreprise.
 
 ### Utilitaire `cn` — `cn.ts`
 

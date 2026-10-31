@@ -1,0 +1,127 @@
+import { FileText, Library } from "lucide-react";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Badge } from "@/components/ui/badge";
+import { cn } from "@/components/ui/cn";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Meta, MetaItem } from "@/components/ui/meta";
+import { Panel, listClass, rowClass } from "@/components/ui/panel";
+import { formatAmount } from "@/estimates/numbers";
+import { requireUser } from "@/lib/auth";
+import { shortDate } from "@/lib/format";
+import { UUID_RE } from "@/lib/validation";
+import { QUOTE_STALE_MS } from "@/quotes/limits";
+import type { QuotePosition } from "@/quotes/positions";
+import { PageHeader } from "../../../page-header";
+import { QuoteForm } from "./quote-form";
+
+const MAX_LISTED = 100;
+
+/** Lecture « en cours » depuis trop longtemps : la tâche de fond a été interrompue. */
+function isStale(createdAt: string) {
+  return Date.now() - Date.parse(createdAt) > QUOTE_STALE_MS;
+}
+
+export default async function QuotesPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!UUID_RE.test(id)) notFound();
+  const { supabase } = await requireUser();
+
+  const [{ data: company }, { count: priceCount }, { data: quotes, count: quoteCount }] = await Promise.all([
+    supabase.from("companies").select("id, name").eq("id", id).maybeSingle(),
+    supabase.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", id),
+    // Les postes servent seulement à compter les prix manquants de chaque devis.
+    supabase
+      .from("quotes")
+      .select("id, title, client_name, status, total, positions, created_at", { count: "exact" })
+      .eq("company_id", id)
+      .order("created_at", { ascending: false })
+      .limit(MAX_LISTED),
+  ]);
+  if (!company) notFound();
+
+  const rows = (quotes ?? []).map((q) => {
+    const positions = (Array.isArray(q.positions) ? q.positions : []) as unknown as Pick<QuotePosition, "unit_price">[];
+    const failed = q.status === "error" || (q.status === "processing" && isStale(q.created_at));
+    return {
+      ...q,
+      failed,
+      processing: q.status === "processing" && !failed,
+      missing: q.status === "done" ? positions.filter((p) => p.unit_price === null).length : 0,
+    };
+  });
+
+  return (
+    <div className="space-y-8 lg:space-y-10">
+      <PageHeader
+        back={{ href: `/entreprises/${company.id}`, label: company.name }}
+        title="Devis sur plans"
+        description="Déposez les plans d'un chantier et décrivez les travaux : l'IA mesure les quantités sur les plans et reprend vos prix unitaires."
+      />
+
+      <Panel title="Nouveau devis">
+        {priceCount ? (
+          <QuoteForm companyId={company.id} />
+        ) : (
+          <div className="flex flex-col gap-3 rounded-row bg-surface-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="flex items-start gap-2.5 text-fg-2">
+              <Library className="mt-0.5 shrink-0 text-muted" aria-hidden />
+              <span>Bibliothèque de prix vide pour {company.name} : l&apos;IA n&apos;aurait aucun prix à reprendre.</span>
+            </p>
+            <Link
+              href={`/entreprises/${company.id}/prix`}
+              className="inline-flex h-10 shrink-0 items-center text-small font-medium text-accent hover:underline pointer-fine:lg:h-8"
+            >
+              Ajouter les prix de l&apos;entreprise
+            </Link>
+          </div>
+        )}
+      </Panel>
+
+      <Panel title="Devis" flush>
+        {rows.length === 0 ? (
+          <EmptyState icon={<FileText aria-hidden />} title="Aucun devis pour l'instant" className="border-t border-line">
+            {priceCount
+              ? "Déposez les plans d'un chantier ci-dessus pour obtenir un premier devis."
+              : "Ajoutez d'abord les prix de l'entreprise : vous pourrez ensuite déposer des plans."}
+          </EmptyState>
+        ) : (
+          <ul className={cn(listClass, "border-t border-line")}>
+            {rows.map((q) => (
+              <li key={q.id}>
+                <Link href={`/entreprises/${company.id}/devis/${q.id}`} className={rowClass}>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+                      <p className="line-clamp-2 min-w-0 font-medium text-fg">{q.title}</p>
+                      {q.processing && <Badge dot>Lecture en cours</Badge>}
+                      {q.failed && <Badge tone="danger">Échec</Badge>}
+                      {q.missing > 0 && (
+                        <Badge tone="warning">
+                          {q.missing} prix manquant{q.missing > 1 ? "s" : ""}
+                        </Badge>
+                      )}
+                    </div>
+                    <Meta className="mt-1">
+                      <MetaItem kind="person">{q.client_name}</MetaItem>
+                      <MetaItem kind="date">Créé le {shortDate(q.created_at)}</MetaItem>
+                    </Meta>
+                  </div>
+                  {q.status === "done" && q.total !== null && (
+                    <span className="shrink-0 text-right font-medium whitespace-nowrap text-fg tabular-nums">
+                      <span className="sr-only">Total hors taxes </span>CHF {formatAmount(Number(q.total))}
+                    </span>
+                  )}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+        {quoteCount != null && quoteCount > rows.length && (
+          <p className="border-t border-line px-5 pt-3 pb-1 text-small text-muted lg:px-6">
+            Les {rows.length} devis les plus récents sur {quoteCount.toLocaleString("fr-CH")}.
+          </p>
+        )}
+      </Panel>
+    </div>
+  );
+}

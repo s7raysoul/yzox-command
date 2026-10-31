@@ -1,0 +1,483 @@
+"use client";
+
+import { Download, Plus, Trash2 } from "lucide-react";
+import { startTransition, useActionState, useEffect, useId, useState } from "react";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonClass } from "@/components/ui/button";
+import { cn } from "@/components/ui/cn";
+import { Field, FormMessage, inputClass, textareaClass } from "@/components/ui/field";
+import { Panel } from "@/components/ui/panel";
+import { formatAmount, parseSwissNumber } from "@/estimates/numbers";
+import { MAX_QUOTE_POSITIONS, VAT_RATE, quoteLineTotal, quoteTotals, type QuotePosition } from "@/quotes/positions";
+import { saveQuote } from "../actions";
+
+/** Poste envoyé au navigateur : ce que l'éditeur affiche, sans l'identifiant de l'article de la bibliothèque. */
+export type EditorPosition = Pick<
+  QuotePosition,
+  "cfc" | "designation" | "quantity" | "unit" | "item_label" | "unit_price" | "confidence" | "source" | "note"
+>;
+
+type ActionResult = { error?: string; message?: string } | null;
+
+/** Ligne de l'éditeur : textes tels que saisis ; origin = rang du poste enregistré, null pour une ligne ajoutée. */
+type Row = { key: string; origin: number | null; cfc: string; designation: string; quantity: string; unit: string; unitPrice: string };
+
+type Props = {
+  quoteId: string;
+  version: number;
+  title: string;
+  clientName: string | null;
+  clientAddress: string | null;
+  positions: EditorPosition[];
+};
+
+const MAX_AMOUNT = 1_000_000_000;
+const VAT_LABEL = `TVA ${(VAT_RATE * 100).toFixed(1)} %`;
+
+// Champs du tableau : 40 px au doigt, 32 px sur ordinateur ; 16 px au téléphone (pas de zoom iOS).
+const cellInputClass =
+  "block h-10 w-full min-w-0 rounded-[8px] border border-line-strong bg-surface px-2 text-base text-fg transition-colors " +
+  "placeholder:text-muted hover:border-faint focus:border-accent focus:ring-[3px] focus:ring-accent/25 focus:outline-none " +
+  "aria-invalid:border-danger pointer-fine:lg:h-8 lg:text-small";
+const numberInputClass = cn(cellInputClass, "text-right tabular-nums");
+// Téléphone (< 768 px) : chaque ligne du tableau devient un bloc, avec un libellé au-dessus de chaque champ.
+const cellClass = "px-2 py-2 max-md:p-0";
+const phoneLabelClass = "mb-1 block text-small text-muted md:hidden";
+
+function rowFromPosition(p: EditorPosition, index: number): Row {
+  return {
+    key: crypto.randomUUID(),
+    origin: index,
+    cfc: p.cfc ?? "",
+    designation: p.designation,
+    quantity: String(p.quantity),
+    unit: p.unit ?? "",
+    unitPrice: p.unit_price === null ? "" : String(p.unit_price),
+  };
+}
+
+/** Ce qui part au serveur (champ caché « positions ») ; sert aussi à repérer les modifications non enregistrées. */
+function payloadOf(rows: Row[]) {
+  return JSON.stringify(
+    rows.map((r) => ({ origin: r.origin, cfc: r.cfc, designation: r.designation, quantity: r.quantity, unit: r.unit, unit_price: r.unitPrice })),
+  );
+}
+
+/** Quantité et prix lus dans les champs, total de la ligne ; un prix vide est un prix manquant. */
+function evaluate(row: Row) {
+  const quantity = parseSwissNumber(row.quantity);
+  const price = parseSwissNumber(row.unitPrice);
+  const quantityValid = quantity !== null && Number.isFinite(quantity) && quantity > 0 && quantity <= MAX_AMOUNT;
+  const priceValid = price === null || (Number.isFinite(price) && price >= 0 && price <= MAX_AMOUNT);
+  const unitPrice = price !== null && priceValid ? price : null;
+  return {
+    quantityValid,
+    priceValid,
+    missing: price === null,
+    unitPrice,
+    total: quantityValid && unitPrice !== null ? quoteLineTotal(quantity, unitPrice) : null,
+  };
+}
+
+function shortLabel(text: string, fallback: string) {
+  const value = text.trim() || fallback;
+  return value.length > 60 ? `${value.slice(0, 59)}…` : value;
+}
+
+/** Éditeur d'un devis prêt : l'état de l'action survit au rechargement des lignes après chaque enregistrement. */
+export function QuoteEditor(props: Props) {
+  const [state, formAction, pending] = useActionState(saveQuote.bind(null, props.quoteId), null);
+  // Clé = version : après un enregistrement, les lignes reprennent les valeurs du serveur (message de réussite conservé).
+  return <EditorForm key={props.version} {...props} state={state} formAction={formAction} pending={pending} />;
+}
+
+function EditorForm({
+  quoteId,
+  version,
+  title: savedTitle,
+  clientName,
+  clientAddress,
+  positions,
+  state,
+  formAction,
+  pending,
+}: Props & { state: ActionResult; formAction: (formData: FormData) => void; pending: boolean }) {
+  const [initial] = useState(() => {
+    const rows = positions.map(rowFromPosition);
+    return { rows, payload: payloadOf(rows) };
+  });
+  const [rows, setRows] = useState(initial.rows);
+  const [title, setTitle] = useState(savedTitle);
+  const [client, setClient] = useState(clientName ?? "");
+  const [address, setAddress] = useState(clientAddress ?? "");
+  const [focusKey, setFocusKey] = useState<string | null>(null);
+  const downloadHintId = useId();
+
+  const payload = payloadOf(rows);
+  const dirty = payload !== initial.payload || title !== savedTitle || client !== (clientName ?? "") || address !== (clientAddress ?? "");
+  const lines = rows.map(evaluate);
+  const totals = quoteTotals(lines.map((l) => ({ total: l.total, unit_price: l.unitPrice })));
+  const missing = lines.filter((l) => l.missing).length;
+  // Après un enregistrement refusé, les champs obligatoires restés vides passent en rouge.
+  const showErrors = Boolean(state?.error) && !pending;
+
+  // Modifications non enregistrées : avertissement avant de quitter la page, par le navigateur (rechargement, fermeture)
+  // ou par un lien de l'application (navigation côté client, sans « beforeunload »).
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    const leave = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = (event.target as Element | null)?.closest?.("a[href]");
+      if (!link || link.getAttribute("target") === "_blank" || link.hasAttribute("download")) return;
+      if (!confirm("Vos modifications ne sont pas enregistrées. Quitter la page sans enregistrer ?")) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    window.addEventListener("beforeunload", warn);
+    document.addEventListener("click", leave, true);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      document.removeEventListener("click", leave, true);
+    };
+  }, [dirty]);
+
+  function update(key: string, patch: Partial<Row>) {
+    setRows((current) => current.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+  }
+
+  function addRow() {
+    const key = crypto.randomUUID();
+    setRows((current) => [...current, { key, origin: null, cfc: "", designation: "", quantity: "", unit: "", unitPrice: "" }]);
+    setFocusKey(key);
+  }
+
+  function removeRow(row: Row) {
+    const blank = row.origin === null && !row.cfc && !row.designation && !row.quantity && !row.unit && !row.unitPrice;
+    if (!blank && !confirm(`Supprimer le poste « ${shortLabel(row.designation, "sans désignation")} » ?`)) return;
+    setRows((current) => current.filter((r) => r.key !== row.key));
+  }
+
+  const downloadClass = buttonClass({ variant: "secondary", size: "sm", className: "max-sm:w-full" });
+
+  return (
+    <form
+      action={formAction}
+      onSubmit={(e) => {
+        e.preventDefault();
+        const formData = new FormData(e.currentTarget);
+        startTransition(() => formAction(formData));
+      }}
+      noValidate
+      className="space-y-6"
+    >
+      <input type="hidden" name="version" value={version} />
+      <input type="hidden" name="positions" value={payload} />
+      {/* Champs désactivés pendant l'enregistrement : une saisie faite entre-temps serait effacée par le rechargement. */}
+      <fieldset disabled={pending} className="contents">
+
+      <div className="space-y-2">
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+          {(["pdf", "xlsx"] as const).map((format) => {
+            const label = format === "pdf" ? "Télécharger en PDF" : "Télécharger en Excel";
+            // Le fichier reprend le devis enregistré : rien à télécharger tant que des modifications attendent.
+            return dirty ? (
+              <a key={format} role="link" aria-disabled="true" aria-describedby={downloadHintId} className={downloadClass}>
+                <Download aria-hidden />
+                {label}
+              </a>
+            ) : (
+              <a key={format} href={`/api/devis/${quoteId}/${format}`} className={downloadClass}>
+                <Download aria-hidden />
+                {label}
+              </a>
+            );
+          })}
+        </div>
+        {dirty && (
+          <p id={downloadHintId} className="text-small text-muted">
+            Enregistrez vos modifications avant de télécharger le devis.
+          </p>
+        )}
+        {missing > 0 && (
+          <p className="text-small text-warning">
+            {missing > 1
+              ? `${missing} postes n'ont pas de prix : ils figurent dans le devis sans montant.`
+              : "1 poste n'a pas de prix : il figure dans le devis sans montant."}
+          </p>
+        )}
+      </div>
+
+      <Panel title="Chantier et client">
+        <div className="space-y-5">
+          <Field label="Chantier">
+            <input name="title" required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} className={inputClass} />
+          </Field>
+          <div className="grid gap-5 sm:grid-cols-2 sm:items-start">
+            <Field label="Client" optional>
+              <input
+                name="client_name"
+                maxLength={200}
+                autoComplete="off"
+                value={client}
+                onChange={(e) => setClient(e.target.value)}
+                className={inputClass}
+              />
+            </Field>
+            <Field label="Adresse du client" optional>
+              <textarea
+                name="client_address"
+                rows={3}
+                maxLength={500}
+                autoComplete="off"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                className={textareaClass}
+              />
+            </Field>
+          </div>
+        </div>
+      </Panel>
+
+      <Panel title="Postes" flush>
+        <div className="px-5 pb-4 lg:px-6">
+          <dl className="grid divide-y divide-line rounded-row border border-line sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+            <div className="min-w-0 px-4 py-3">
+              <dt className="text-small text-muted">Postes</dt>
+              <dd className="mt-0.5 font-display text-[22px] leading-8 text-fg tabular-nums">{rows.length}</dd>
+            </div>
+            <div className={cn("min-w-0 px-4 py-3", missing > 0 && "bg-warning-soft")}>
+              <dt className="text-small text-muted">Prix manquants</dt>
+              <dd className={cn("mt-0.5 font-display text-[22px] leading-8 tabular-nums", missing > 0 ? "text-warning" : "text-fg")}>{missing}</dd>
+            </div>
+            <div className="min-w-0 px-4 py-3">
+              <dt className="text-small text-muted">Total HT</dt>
+              <dd className="mt-0.5 font-display text-[22px] leading-8 text-fg tabular-nums">CHF {formatAmount(totals.net)}</dd>
+            </div>
+          </dl>
+        </div>
+
+        {rows.length === 0 ? (
+          <p className="border-t border-line px-5 py-6 text-center text-muted lg:px-6">Aucun poste : ajoutez une ligne.</p>
+        ) : (
+          // Le tableau défile dans son cadre sur une tablette étroite, jamais la page ; au téléphone, il passe en blocs.
+          <div className="relative overflow-x-auto border-t border-line">
+            <table className="w-full text-small max-md:block md:min-w-[46rem]">
+              <thead className="max-md:hidden">
+                <tr className="border-b border-line text-left whitespace-nowrap text-muted">
+                  <th scope="col" className="w-20 py-2.5 pr-2 pl-5 font-medium lg:pl-6">
+                    CFC
+                  </th>
+                  <th scope="col" className="px-2 py-2.5 font-medium">
+                    Désignation
+                  </th>
+                  <th scope="col" className="w-24 px-2 py-2.5 text-right font-medium">
+                    Quantité
+                  </th>
+                  <th scope="col" className="w-20 px-2 py-2.5 font-medium">
+                    Unité
+                  </th>
+                  <th scope="col" className="w-32 px-2 py-2.5 text-right font-medium">
+                    Prix unitaire CHF
+                  </th>
+                  <th scope="col" className="w-28 px-2 py-2.5 text-right font-medium">
+                    Total CHF
+                  </th>
+                  <th scope="col" className="w-12 py-2.5 pr-5 pl-2 lg:pr-6">
+                    <span className="sr-only">Supprimer</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line tabular-nums max-md:block">
+                {rows.map((row, index) => {
+                  const line = lines[index];
+                  const info = row.origin === null ? null : positions[row.origin];
+                  // Poste lu sur les plans (avec une confiance) : CFC et unité figés. Poste ajouté à la main : modifiables.
+                  const locked = info !== null && info.confidence !== null;
+                  const label = shortLabel(row.designation, `ligne ${index + 1}`);
+                  return (
+                    <tr
+                      key={row.key}
+                      className={cn(
+                        "align-top max-md:grid max-md:grid-cols-2 max-md:gap-x-3 max-md:gap-y-3 max-md:px-5 max-md:py-4",
+                        line.missing && "bg-warning-soft",
+                      )}
+                    >
+                      <td className={cn(cellClass, "pl-5 lg:pl-6", locked && !row.cfc && "max-md:hidden", locked && "max-md:col-span-2")}>
+                        {locked ? (
+                          <span className="block whitespace-nowrap text-fg-2 md:py-2 pointer-fine:lg:py-1.5">
+                            <span className="text-muted md:hidden">CFC </span>
+                            {row.cfc || <span className="text-faint">—</span>}
+                          </span>
+                        ) : (
+                          <label className="block">
+                            <span className={phoneLabelClass}>CFC</span>
+                            <input
+                              maxLength={30}
+                              value={row.cfc}
+                              onChange={(e) => update(row.key, { cfc: e.target.value })}
+                              aria-label={`CFC, « ${label} »`}
+                              className={cn(cellInputClass, "tabular-nums")}
+                            />
+                          </label>
+                        )}
+                      </td>
+                      <td className={cn(cellClass, "min-w-56 max-md:col-span-2 max-md:min-w-0")}>
+                        <span className={phoneLabelClass} aria-hidden>
+                          Désignation
+                        </span>
+                        <input
+                          // Ligne ajoutée : le curseur va dans sa désignation (au montage seulement).
+                          autoFocus={row.key === focusKey}
+                          maxLength={500}
+                          value={row.designation}
+                          onChange={(e) => update(row.key, { designation: e.target.value })}
+                          aria-label={`Désignation, ligne ${index + 1}`}
+                          aria-invalid={(showErrors && !row.designation.trim()) || undefined}
+                          className={cellInputClass}
+                        />
+                        {(line.missing || info) && (
+                          <div className="mt-1.5 space-y-0.5 text-micro text-muted">
+                            {line.missing && (
+                              <Badge tone="warning" className="mb-1">
+                                Prix manquant
+                              </Badge>
+                            )}
+                            {info && (info.source || info.confidence === "faible") && (
+                              <p className="line-clamp-3">
+                                {info.source}
+                                {info.confidence === "faible" && (
+                                  <span className="text-warning">{info.source ? " (confiance faible)" : "Confiance faible"}</span>
+                                )}
+                              </p>
+                            )}
+                            {info?.item_label && <p className="line-clamp-2">Bibliothèque : {info.item_label}</p>}
+                            {info?.note && <p className={cn("line-clamp-3", line.missing && "text-warning")}>{info.note}</p>}
+                          </div>
+                        )}
+                      </td>
+                      <td className={cellClass}>
+                        <span className={phoneLabelClass} aria-hidden>
+                          Quantité
+                        </span>
+                        <input
+                          inputMode="decimal"
+                          value={row.quantity}
+                          onChange={(e) => update(row.key, { quantity: e.target.value })}
+                          aria-label={`Quantité, « ${label} »`}
+                          aria-invalid={(row.quantity.trim() !== "" && !line.quantityValid) || (showErrors && !row.quantity.trim()) || undefined}
+                          className={numberInputClass}
+                        />
+                      </td>
+                      <td className={cellClass}>
+                        <span className={phoneLabelClass} aria-hidden>
+                          Unité
+                        </span>
+                        {locked ? (
+                          <span className="block whitespace-nowrap text-fg-2 max-md:flex max-md:h-10 max-md:items-center md:py-2 pointer-fine:lg:py-1.5">
+                            {row.unit || <span className="text-faint">—</span>}
+                          </span>
+                        ) : (
+                          <input
+                            maxLength={20}
+                            value={row.unit}
+                            onChange={(e) => update(row.key, { unit: e.target.value })}
+                            aria-label={`Unité, « ${label} »`}
+                            className={cellInputClass}
+                          />
+                        )}
+                      </td>
+                      <td className={cellClass}>
+                        <span className={phoneLabelClass} aria-hidden>
+                          Prix unitaire CHF
+                        </span>
+                        <input
+                          inputMode="decimal"
+                          value={row.unitPrice}
+                          onChange={(e) => update(row.key, { unitPrice: e.target.value })}
+                          placeholder="Prix manquant"
+                          aria-label={`Prix unitaire en CHF, « ${label} »`}
+                          aria-invalid={!line.priceValid || undefined}
+                          className={numberInputClass}
+                        />
+                      </td>
+                      <td className={cellClass}>
+                        <span className={cn(phoneLabelClass, "text-right")} aria-hidden>
+                          Total CHF
+                        </span>
+                        <span className="block text-right whitespace-nowrap text-fg max-md:flex max-md:h-10 max-md:items-center max-md:justify-end md:py-2 pointer-fine:lg:py-1.5">
+                          {line.total === null ? <span className="text-faint">—</span> : formatAmount(line.total)}
+                        </span>
+                      </td>
+                      <td className="py-2 pr-5 pl-2 text-right max-md:col-span-2 max-md:p-0 lg:pr-6">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          icon={<Trash2 aria-hidden />}
+                          onClick={() => removeRow(row)}
+                          aria-label={`Supprimer le poste « ${label} »`}
+                          className="max-md:-ml-3 md:w-10 md:px-0 pointer-fine:lg:w-8"
+                        >
+                          <span className="md:hidden">Supprimer</span>
+                        </Button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <div className="flex flex-col gap-4 border-t border-line px-5 pt-4 pb-3 sm:flex-row sm:items-start sm:justify-between lg:px-6">
+          <Button icon={<Plus aria-hidden />} onClick={addRow} disabled={rows.length >= MAX_QUOTE_POSITIONS} className="sm:self-start">
+            Ajouter une ligne
+          </Button>
+          <div className="min-w-0 sm:w-72">
+            <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 gap-y-1 tabular-nums">
+              <dt className="text-muted">Total HT</dt>
+              <dd className="text-right text-fg">CHF {formatAmount(totals.net)}</dd>
+              <dt className="text-muted">{VAT_LABEL}</dt>
+              <dd className="text-right text-fg">CHF {formatAmount(totals.vat)}</dd>
+              <dt className="font-medium text-fg">Total TTC</dt>
+              <dd className="text-right font-semibold text-fg">CHF {formatAmount(totals.gross)}</dd>
+            </dl>
+            {missing > 0 && (
+              <p className="mt-2 text-small text-warning">
+                {missing > 1 ? `Total sans les ${missing} postes au prix manquant.` : "Total sans le poste au prix manquant."}
+              </p>
+            )}
+          </div>
+        </div>
+      </Panel>
+
+      {/* Barre d'enregistrement collée en bas de l'écran tant que l'éditeur défile (au-dessus de la barre d'onglets au téléphone). */}
+      <div className="sticky bottom-[calc(var(--tab-bar-height)+1px+env(safe-area-inset-bottom))] z-10 rounded-panel border border-line bg-surface px-5 py-3 lg:bottom-0 lg:px-6">
+        {state?.error && !pending && <FormMessage className="mb-3">{state.error}</FormMessage>}
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <div className="min-w-0">
+            <p className="font-medium text-fg tabular-nums">Total TTC CHF {formatAmount(totals.gross)}</p>
+            {dirty ? (
+              <p className="text-small text-warning">Modifications non enregistrées</p>
+            ) : (
+              state?.message &&
+              !pending && (
+                <p role="status" className="text-small text-success">
+                  {state.message}
+                </p>
+              )
+            )}
+          </div>
+          <Button type="submit" variant="primary" loading={pending}>
+            {pending ? "Enregistrement…" : "Enregistrer"}
+          </Button>
+        </div>
+      </div>
+      </fieldset>
+    </form>
+  );
+}

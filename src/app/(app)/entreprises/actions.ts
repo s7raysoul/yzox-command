@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth";
 import type { TablesInsert } from "@/lib/database.types";
 import { geocodeLocality } from "@/lib/geocode";
 import { CANTON_CODES, CFC_LABELS, PROJECT_SIZE_CODES } from "@/lib/referentiels";
+import { LOGO_BUCKET } from "@/quotes/limits";
 
 export type CompanyFormState = { error?: string };
 
@@ -119,9 +120,12 @@ export async function updateCompany(
 
 export async function deleteCompany(id: string) {
   const { supabase } = await requireUser();
-  // La suppression en cascade efface les fiches du dossier administratif, pas les fichiers : on les retire d'abord.
+  // La suppression en cascade efface les fiches du dossier administratif et le chemin du logo, pas les fichiers : on les
+  // retire d'abord.
   const { data: documents } = await supabase.from("company_documents").select("storage_path").eq("company_id", id).limit(1000);
   if (documents?.length) await supabase.storage.from("documents").remove(documents.map((d) => d.storage_path));
+  const { data: company } = await supabase.from("companies").select("logo_path").eq("id", id).maybeSingle();
+  if (company?.logo_path) await supabase.storage.from(LOGO_BUCKET).remove([company.logo_path]);
   await supabase.from("companies").delete().eq("id", id);
   revalidatePath("/", "layout");
   redirect("/entreprises");

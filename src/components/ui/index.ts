@@ -11,6 +11,7 @@ export { Field, FormMessage, checkClass, fileClass, inputClass, labelClass, sele
 export { FilterTabs, type FilterTab } from "./filter-tabs";
 export { Menu, menuItemClass } from "./menu";
 export { Meta, MetaItem, type MetaKind } from "./meta";
+export { Notice, type NoticeTone } from "./notice";
 export { Panel, listClass, panelLinkClass, rowClass } from "./panel";
 export { SCORE_LABELS, ScoreBadge, ScoreBars } from "./score";
 export { Stat, StatGrid } from "./stat";

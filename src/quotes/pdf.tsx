@@ -1,0 +1,165 @@
+import { Document, Font, Image, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
+import { formatAmount, formatQuantity } from "@/estimates/numbers";
+import type { QuoteDocument } from "./document";
+import { VAT_RATE } from "./positions";
+
+// Devis en PDF (A4) : en-tête de l'entreprise avec son logo, client, chantier, postes, totaux et signataire.
+// N'importer que depuis la route de téléchargement : la tâche de fond n'a pas besoin du rendu PDF.
+
+// Polices intégrées au PDF (Helvetica) : elles ne couvrent que le jeu WinAnsi. Les autres caractères sont remplacés.
+const WIN_ANSI_EXTRA = "€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ";
+const REPLACEMENTS: Record<string, string> = {
+  "≈": "~",
+  "≤": "<=",
+  "≥": ">=",
+  "→": "->",
+  "−": "-",
+  "⌀": "Ø",
+  "∅": "Ø",
+  "′": "'",
+  "″": '"',
+  "\t": " ",
+  "\u202f": " ",
+  "\u2009": " ",
+  "\u2011": "-",
+};
+
+function pdfText(text: string) {
+  return Array.from(text.normalize("NFC"), (ch) => {
+    const code = ch.codePointAt(0) ?? 0;
+    if ((code >= 0x20 && code <= 0x7e) || (code >= 0xa0 && code <= 0xff) || ch === "\n" || WIN_ANSI_EXTRA.includes(ch)) return ch;
+    return REPLACEMENTS[ch] ?? "?";
+  }).join("");
+}
+
+// Pas de coupure des mots : la césure par défaut suit les règles de l'anglais (« em-boîtement »).
+Font.registerHyphenationCallback((word) => [word]);
+
+const styles = StyleSheet.create({
+  // L'interligne est calculé avec la taille de police du même style (sinon 18 pt par défaut) : les deux vont ensemble,
+  // et jamais sur la page, où il empêche l'affichage du numéro de page.
+  page: { paddingTop: 40, paddingBottom: 56, paddingHorizontal: 44, fontFamily: "Helvetica", fontSize: 9, color: "#1f2328" },
+  header: { flexDirection: "row", justifyContent: "space-between", gap: 24 },
+  company: { flexGrow: 1, flexShrink: 1, flexBasis: 0 },
+  // Calé à gauche, au-dessus du nom de l'entreprise (centré par défaut dans sa boîte).
+  logo: { maxWidth: 170, maxHeight: 56, objectFit: "contain", objectPositionX: 0, marginBottom: 10 },
+  companyName: { fontFamily: "Helvetica-Bold", fontSize: 11, marginBottom: 2 },
+  line: { fontSize: 9, lineHeight: 1.35 },
+  muted: { fontSize: 9, lineHeight: 1.35, color: "#57606a" },
+  client: { width: 200, marginTop: 72 },
+  place: { marginTop: 28, textAlign: "right" },
+  title: { fontFamily: "Helvetica-Bold", fontSize: 16, marginTop: 18 },
+  subtitle: { fontSize: 10.5, marginTop: 4, marginBottom: 14 },
+  row: { flexDirection: "row", borderBottomWidth: 0.5, borderBottomColor: "#d0d7de", paddingVertical: 4 },
+  head: { flexDirection: "row", borderBottomWidth: 1, borderBottomColor: "#1f2328", paddingVertical: 4, fontFamily: "Helvetica-Bold" },
+  cfc: { width: 42, paddingRight: 4 },
+  // Largeur de départ nulle : la désignation prend la place restante et passe à la ligne au lieu de déborder.
+  designation: { flexGrow: 1, flexShrink: 1, flexBasis: 0, paddingRight: 6, fontSize: 9, lineHeight: 1.35 },
+  quantity: { width: 52, textAlign: "right", paddingRight: 4 },
+  unit: { width: 34, paddingLeft: 4 },
+  price: { width: 70, textAlign: "right" },
+  total: { width: 74, textAlign: "right" },
+  missing: { color: "#9a3412" },
+  totals: { marginTop: 10, marginLeft: "auto", width: 230 },
+  totalRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 2 },
+  grand: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 4, marginTop: 2, borderTopWidth: 1, borderTopColor: "#1f2328", fontFamily: "Helvetica-Bold", fontSize: 10.5 },
+  note: { marginTop: 6, textAlign: "right", color: "#9a3412" },
+  signature: { marginTop: 36, marginLeft: "auto", width: 230 },
+  footerLeft: { position: "absolute", bottom: 26, left: 44, fontSize: 7.5, color: "#57606a" },
+  // Toute la largeur, alignée à droite.
+  footerRight: { position: "absolute", bottom: 26, left: 44, right: 44, textAlign: "right", fontSize: 7.5, color: "#57606a" },
+});
+
+function QuotePdf({ doc }: { doc: QuoteDocument }) {
+  const { totals } = doc;
+  return (
+    <Document title={pdfText(`Devis - ${doc.title}`)} author={pdfText(doc.companyName)} creator={pdfText(doc.companyName)} producer={pdfText(doc.companyName)}>
+      <Page size="A4" style={styles.page}>
+        <View style={styles.header}>
+          <View style={styles.company}>
+            {/* eslint-disable-next-line jsx-a11y/alt-text -- image d'un PDF, pas d'une page web */}
+            {doc.logo && <Image src={{ data: doc.logo.data, format: doc.logo.format }} style={styles.logo} />}
+            <Text style={styles.companyName}>{pdfText(doc.companyName)}</Text>
+            {doc.companyLines.map((line, i) => (
+              <Text key={i} style={styles.muted}>
+                {pdfText(line)}
+              </Text>
+            ))}
+          </View>
+          {doc.clientLines.length > 0 && (
+            <View style={styles.client}>
+              {doc.clientLines.map((line, i) => (
+                <Text key={i} style={styles.line}>
+                  {pdfText(line)}
+                </Text>
+              ))}
+            </View>
+          )}
+        </View>
+
+        <Text style={styles.place}>{pdfText(doc.place)}</Text>
+        <Text style={styles.title}>Devis</Text>
+        <Text style={styles.subtitle}>Chantier : {pdfText(doc.title)}</Text>
+
+        <View style={styles.head}>
+          <Text style={styles.cfc}>CFC</Text>
+          <Text style={styles.designation}>Désignation</Text>
+          <Text style={styles.quantity}>Quantité</Text>
+          <Text style={styles.unit}>Unité</Text>
+          <Text style={styles.price}>Prix unitaire</Text>
+          <Text style={styles.total}>Total CHF</Text>
+        </View>
+        {doc.positions.map((p, i) => (
+          <View key={i} style={styles.row} wrap={false}>
+            <Text style={styles.cfc}>{pdfText(p.cfc ?? "")}</Text>
+            <Text style={styles.designation}>{pdfText(p.designation)}</Text>
+            <Text style={styles.quantity}>{formatQuantity(p.quantity)}</Text>
+            <Text style={styles.unit}>{pdfText(p.unit ?? "")}</Text>
+            {p.unit_price === null ? (
+              <Text style={[styles.price, styles.missing]}>Prix manquant</Text>
+            ) : (
+              <Text style={styles.price}>{formatAmount(p.unit_price)}</Text>
+            )}
+            <Text style={styles.total}>{p.total === null ? "" : formatAmount(p.total)}</Text>
+          </View>
+        ))}
+
+        <View style={styles.totals} wrap={false}>
+          <View style={styles.totalRow}>
+            <Text>Total hors TVA</Text>
+            <Text>{formatAmount(totals.net)}</Text>
+          </View>
+          <View style={styles.totalRow}>
+            <Text>TVA {(VAT_RATE * 100).toFixed(1)} %</Text>
+            <Text>{formatAmount(totals.vat)}</Text>
+          </View>
+          <View style={styles.grand}>
+            <Text>Total TVA comprise CHF</Text>
+            <Text>{formatAmount(totals.gross)}</Text>
+          </View>
+        </View>
+        {totals.missing > 0 && (
+          <Text style={styles.note}>
+            Total sans {totals.missing === 1 ? "le poste" : `les ${totals.missing} postes`} au prix manquant.
+          </Text>
+        )}
+
+        {doc.signatory.length > 0 && (
+          <View style={styles.signature} wrap={false}>
+            <Text>Pour {pdfText(doc.companyName)}</Text>
+            <Text style={{ marginTop: 28 }}>{pdfText(doc.signatory.join(", "))}</Text>
+          </View>
+        )}
+
+        <Text style={styles.footerLeft} fixed>
+          {pdfText(doc.companyName)}
+        </Text>
+        <Text style={styles.footerRight} fixed render={({ pageNumber, totalPages }) => `Page ${pageNumber} sur ${totalPages}`} />
+      </Page>
+    </Document>
+  );
+}
+
+export function buildQuotePdf(doc: QuoteDocument) {
+  return renderToBuffer(<QuotePdf doc={doc} />);
+}

@@ -20,8 +20,9 @@ export function parseSwissNumber(value: string | number | null | undefined): num
   return /^-?\d+(\.\d+)?$/.test(text) || /^-?\.\d+$/.test(text) ? Number(text) : NaN;
 }
 
+/** Arrondi au centime ; toPrecision efface l'erreur des flottants (0.69 × 45.5 = 31.394999… doit donner 31.40). */
 export function round2(value: number) {
-  return Math.round((value + Number.EPSILON) * 100) / 100;
+  return Math.round(Number((value * 100).toPrecision(15))) / 100;
 }
 
 // Unités équivalentes : m2 = m² = qm, pce = p = pièce = st, m = ml = m1, fft = forfait = gl…

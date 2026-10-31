@@ -1,0 +1,90 @@
+import ExcelJS from "exceljs";
+import { VAT_RATE } from "./positions";
+import type { QuoteDocument } from "./document";
+
+const HEADERS = ["CFC", "Désignation", "Quantité", "Unité", "Prix unitaire CHF", "Total CHF"];
+const AMOUNT = "#,##0.00";
+const MISSING_FILL: ExcelJS.Fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFEF3C7" } };
+
+/**
+ * Classeur Excel du devis : en-tête de l'entreprise, client, chantier, une ligne par poste, puis total HT, TVA et TTC.
+ * Les totaux sont des formules : un prix complété dans le classeur met tout à jour. Les postes sans prix sont en jaune.
+ */
+export async function buildQuoteXlsx(doc: QuoteDocument) {
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = doc.companyName;
+  const sheet = workbook.addWorksheet("Devis", { pageSetup: { paperSize: 9, orientation: "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+  sheet.columns = [{ width: 9 }, { width: 62 }, { width: 11 }, { width: 8 }, { width: 17 }, { width: 17 }];
+
+  // Logo en haut à gauche, sur des lignes laissées vides (hauteur 56 px, proportions gardées).
+  if (doc.logo) {
+    const image = workbook.addImage({
+      buffer: doc.logo.data as unknown as ExcelJS.Buffer,
+      extension: doc.logo.format === "png" ? "png" : "jpeg",
+    });
+    // Dans un cadre de 240 × 56 px, sans déformer un logo très large.
+    const scale = Math.min(240 / doc.logo.width, 56 / doc.logo.height);
+    const width = Math.round(doc.logo.width * scale);
+    const height = Math.round(doc.logo.height * scale);
+    sheet.addImage(image, { tl: { col: 0, row: 0 }, ext: { width, height } });
+    sheet.addRows([[], [], [], []]);
+  }
+
+  sheet.addRow([doc.companyName]).font = { bold: true, size: 12 };
+  for (const line of doc.companyLines) sheet.addRow([line]);
+  sheet.addRow([]);
+  for (const line of doc.clientLines) sheet.addRow(["", line]);
+  if (doc.clientLines.length > 0) sheet.addRow([]);
+  sheet.addRow(["", doc.place]);
+  sheet.addRow([]);
+  sheet.addRow([`Devis : ${doc.title}`]).font = { bold: true, size: 13 };
+  if (doc.totals.missing > 0) {
+    const legend = sheet.addRow([`Lignes en jaune : ${doc.totals.missing} poste${doc.totals.missing > 1 ? "s" : ""} à chiffrer, non compris dans le total.`]);
+    legend.font = { italic: true, color: { argb: "FF9A3412" } };
+  }
+  sheet.addRow([]);
+
+  const header = sheet.addRow(HEADERS);
+  header.font = { bold: true };
+  header.eachCell((cell) => {
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE5E7EB" } };
+    cell.border = { bottom: { style: "thin" } };
+  });
+  // À l'impression, les titres de colonnes se répètent sur chaque page (l'en-tête du devis, lui, défile).
+  sheet.pageSetup.printTitlesRow = `${header.number}:${header.number}`;
+
+  const first = header.number + 1;
+  for (const p of doc.positions) {
+    const row = sheet.addRow([p.cfc ?? "", p.designation, p.quantity, p.unit ?? "", p.unit_price, null]);
+    const r = row.number;
+    // « 12 » et non « 12. » pour une quantité entière.
+    row.getCell(3).numFmt = Number.isInteger(p.quantity) ? "#,##0" : "#,##0.###";
+    row.getCell(5).numFmt = AMOUNT;
+    // Arrondi au centime, comme dans l'application et le PDF : les totaux sont les mêmes partout.
+    row.getCell(6).value = { formula: `IF(E${r}="","",ROUND(C${r}*E${r},2))`, result: p.total ?? "" };
+    row.getCell(6).numFmt = AMOUNT;
+    row.getCell(2).alignment = { wrapText: true, vertical: "top" };
+    if (p.unit_price === null) row.eachCell({ includeEmpty: true }, (cell) => (cell.fill = MISSING_FILL));
+  }
+  const last = sheet.lastRow?.number ?? header.number;
+  const sum = last >= first ? `SUM(F${first}:F${last})` : "0";
+
+  const net = sheet.addRow(["", "Total hors TVA"]);
+  net.getCell(6).value = { formula: sum, result: doc.totals.net };
+  const vat = sheet.addRow(["", `TVA ${(VAT_RATE * 100).toFixed(1)} %`]);
+  // TVA arrondie aux 5 centimes, comme dans l'application.
+  vat.getCell(6).value = { formula: `ROUND(F${net.number}*${VAT_RATE}*20,0)/20`, result: doc.totals.vat };
+  const gross = sheet.addRow(["", "Total TVA comprise"]);
+  gross.getCell(6).value = { formula: `F${net.number}+F${vat.number}`, result: doc.totals.gross };
+  gross.font = { bold: true };
+  for (const row of [net, vat, gross]) row.getCell(6).numFmt = AMOUNT;
+  net.eachCell({ includeEmpty: true }, (cell) => (cell.border = { top: { style: "thin" } }));
+
+  if (doc.signatory.length > 0) {
+    sheet.addRow([]);
+    sheet.addRow(["", doc.companyName]);
+    for (const line of doc.signatory) sheet.addRow(["", line]);
+  }
+
+  return Buffer.from(await workbook.xlsx.writeBuffer());
+}

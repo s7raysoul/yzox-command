@@ -11,8 +11,10 @@ import type { Json } from "@/lib/database.types";
 import { geocodeMissingCompanies } from "@/lib/geocode";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { AUTO_DRAFTS, createDraft, prepareTopDrafts } from "@/offers/create";
+import { cleanupQuotes } from "@/quotes/cleanup";
+import { runQuote } from "@/quotes/run";
 
-export type JobType = "collect" | "dossier" | "draft" | "drafts" | "daily" | "followups" | "architects" | "digest" | "estimate";
+export type JobType = "collect" | "dossier" | "draft" | "drafts" | "daily" | "followups" | "architects" | "digest" | "estimate" | "quote";
 
 type Payload = {
   projectId?: string;
@@ -21,6 +23,7 @@ type Payload = {
   path?: string;
   sources?: SourceCode[];
   architectId?: string;
+  quoteId?: string;
   test?: boolean;
 };
 
@@ -108,7 +111,9 @@ export async function executeJob(jobId: string) {
         const started = await Promise.all(ACTIVE_SOURCES.map((s) => startJob("collect", { sources: [s] }, null)));
         // Puis position des localités de base encore inconnues (rayon d'intervention), sans bloquer la collecte.
         const geocoded = await geocodeMissingCompanies(supabase).catch(() => null);
-        result = { started, geocoded: geocoded?.updated ?? null };
+        // Devis sur plans : lectures interrompues passées en échec et plans abandonnés supprimés du stockage.
+        const quotes = await cleanupQuotes(supabase).catch(() => null);
+        result = { started, geocoded: geocoded?.updated ?? null, quotes };
         break;
       }
       case "followups":
@@ -130,6 +135,10 @@ export async function executeJob(jobId: string) {
           { projectId: payload.projectId!, companyId: payload.companyId!, path: payload.path! },
           job.created_by,
         );
+        break;
+      case "quote":
+        // Devis sur plans : postes et quantités lus sur les plans, prix repris de la bibliothèque de l'entreprise.
+        result = await runQuote(supabase, { quoteId: payload.quoteId! });
         break;
     }
     await supabase

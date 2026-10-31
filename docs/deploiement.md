@@ -51,7 +51,7 @@ Crée un dépôt **privé** vide sur GitHub, par exemple `yzox-command`, et donn
 | `JOB_SECRET` | à générer avec la même commande (une autre valeur) |
 | `APP_URL` | l'adresse du site, par ex. `https://yzox-command.netlify.app` |
 
-   Facultatives (les valeurs par défaut conviennent) : `OFFER_MODEL` (`claude-haiku-5-5`), `DOSSIER_MODEL` (`claude-opus-5-5`), `FOLLOWUP_MODEL` (`claude-haiku-5-5`), `FOLLOWUP_DAYS` (`10`), `ARCHITECT_FINDER_MODEL` (`claude-sonnet-5-5`), `ESTIMATE_MODEL` (`claude-haiku-5-5`).
+   Facultatives (les valeurs par défaut conviennent) : `OFFER_MODEL` (`claude-haiku-5-5`), `DOSSIER_MODEL` (`claude-opus-5-5`), `FOLLOWUP_MODEL` (`claude-haiku-5-5`), `FOLLOWUP_DAYS` (`10`), `ARCHITECT_FINDER_MODEL` (`claude-sonnet-5-5`), `ESTIMATE_MODEL` (`claude-haiku-5-5`), `QUOTE_MODEL` (`claude-opus-5-5`).
 
    Commande pour générer une valeur aléatoire :
 
@@ -94,6 +94,8 @@ pnpm supabase db push --linked
 ```
 
 Mise à jour « fonctionnalités v2 » (29.10.2026) : 11 migrations, de `20261029100000_suivi_commercial.sql` à `20261029191000_acces_membres_equipe.sql`. Elles ajoutent les tables `follow_ups`, `architects`, `company_documents`, `app_settings`, `price_items`, `estimates`, `profiles`, `project_notes`, le dépôt privé `documents` et la nouvelle version de la vue `project_matches`. Les comptes déjà créés deviennent administrateurs ; les personnes invitées ensuite reçoivent le rôle choisi dans la page « Équipe ».
+
+Mise à jour « devis sur plans » (31.10.2026) : 1 migration, `20261031100000_devis_plans.sql`. Elle ajoute la table `quotes`, la colonne `companies.logo_path`, le dépôt privé `logos` et le type de tâche `quote`. Les plans déposés pour un devis sont envoyés à Anthropic (Files API), puis supprimés dès leur lecture.
 
 Après le déploiement :
 - les nouvelles fonctions planifiées (`daily-followups`, `daily-architects`, `daily-digest`) apparaissent dans **Logs → Functions** de Netlify ;

@@ -62,7 +62,7 @@ export default async function PriceLibraryPage({
       <PageHeader
         back={{ href: `/entreprises/${company.id}`, label: company.name }}
         title="Bibliothèque de prix"
-        description="Vos prix unitaires, utilisés par l'aide au chiffrage des appels d'offres."
+        description="Vos prix unitaires, utilisés par l'aide au chiffrage et les devis sur plans."
       />
 
       <Panel

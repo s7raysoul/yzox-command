@@ -1,4 +1,4 @@
-import { Calculator } from "lucide-react";
+import { Calculator, FileText } from "lucide-react";
 import { notFound } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
@@ -12,6 +12,7 @@ import { DeleteCompanyButton } from "../delete-button";
 import { saveMailSettings } from "../mail-actions";
 import { MailSettingsForm } from "../mail-settings-form";
 import { DocumentsSection } from "./documents-section";
+import { LogoSection } from "./logo-section";
 
 export default async function EditCompanyPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -19,11 +20,21 @@ export default async function EditCompanyPage({ params }: { params: Promise<{ id
   const { data: company } = await supabase.from("companies").select("*").eq("id", id).maybeSingle();
 
   if (!company) notFound();
-  const [mailSummary, { count: priceCount }] = await Promise.all([
+  const [mailSummary, { count: priceCount }, quoteCount] = await Promise.all([
     mailSettingsSummary(company.id),
     supabase.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", company.id),
+    // Compte des devis facultatif : en cas d'échec, le panneau s'affiche sans nombre.
+    supabase
+      .from("quotes")
+      .select("id", { count: "exact", head: true })
+      .eq("company_id", company.id)
+      .then(
+        ({ count, error }) => (error ? null : count),
+        () => null,
+      ),
   ]);
   const pricesHref = `/entreprises/${company.id}/prix`;
+  const quotesHref = `/entreprises/${company.id}/devis`;
 
   return (
     <div className="space-y-8 lg:space-y-10">
@@ -41,9 +52,14 @@ export default async function EditCompanyPage({ params }: { params: Promise<{ id
           )
         }
         actions={
-          <ButtonLink href={pricesHref} icon={<Calculator aria-hidden />}>
-            Bibliothèque de prix
-          </ButtonLink>
+          <>
+            <ButtonLink href={pricesHref} icon={<Calculator aria-hidden />}>
+              Bibliothèque de prix
+            </ButtonLink>
+            <ButtonLink href={quotesHref} icon={<FileText aria-hidden />}>
+              Devis sur plans
+            </ButtonLink>
+          </>
         }
       />
 
@@ -51,20 +67,38 @@ export default async function EditCompanyPage({ params }: { params: Promise<{ id
 
       <DocumentsSection companyId={company.id} />
 
-      <Panel
-        title="Bibliothèque de prix"
-        description={
-          priceCount
-            ? `${priceCount.toLocaleString("fr-CH")} prix unitaire${priceCount > 1 ? "s" : ""}, utilisés par l'aide au chiffrage des appels d'offres.`
-            : "Aucun prix : importez votre liste pour que l'IA retrouve vos prix dans les séries de prix des appels d'offres."
-        }
-        action={
-          <ButtonLink href={pricesHref} size="sm">
-            {priceCount ? "Ouvrir la bibliothèque" : "Importer des prix"}
-          </ButtonLink>
-        }
-        className="pb-5"
-      />
+      <div className="grid gap-6 lg:grid-cols-2 lg:gap-8">
+        <Panel
+          title="Bibliothèque de prix"
+          description={
+            priceCount
+              ? `${priceCount.toLocaleString("fr-CH")} prix unitaire${priceCount > 1 ? "s" : ""}, utilisés par l'aide au chiffrage et les devis sur plans.`
+              : "Aucun prix : importez votre liste pour que l'IA retrouve vos prix dans les séries de prix des appels d'offres."
+          }
+          action={
+            <ButtonLink href={pricesHref} size="sm">
+              {priceCount ? "Ouvrir la bibliothèque" : "Importer des prix"}
+            </ButtonLink>
+          }
+          className="pb-5"
+        />
+        <Panel
+          title="Devis sur plans"
+          description={
+            quoteCount
+              ? `${quoteCount.toLocaleString("fr-CH")} devis établi${quoteCount > 1 ? "s" : ""} d'après des plans d'architecte.`
+              : "Déposez des plans d'architecte : l'IA établit le devis avec vos prix."
+          }
+          action={
+            <ButtonLink href={quotesHref} size="sm">
+              {quoteCount === 0 ? "Créer un devis" : "Ouvrir les devis"}
+            </ButtonLink>
+          }
+          className="pb-5"
+        />
+      </div>
+
+      <LogoSection companyId={company.id} companyName={company.name} />
 
       <Panel
         id="envoi"
@@ -100,7 +134,7 @@ export default async function EditCompanyPage({ params }: { params: Promise<{ id
 
       <Panel
         title="Supprimer l'entreprise"
-        description="Sa fiche, ses offres, ses documents et ses prix sont effacés. Une confirmation vous est demandée."
+        description="Sa fiche, ses offres, ses documents, ses prix, ses devis et son logo sont effacés. Une confirmation vous est demandée."
         action={<DeleteCompanyButton action={deleteCompany.bind(null, company.id)} name={company.name} />}
         className="pb-5"
       />
