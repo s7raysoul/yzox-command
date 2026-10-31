@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCheck, Download, Plus, Send, Trash2 } from "lucide-react";
+import { BookPlus, BookUp, CheckCheck, Copy, Download, Plus, Send, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { startTransition, useActionState, useEffect, useId, useState, useTransition } from "react";
@@ -11,14 +11,18 @@ import { Field, FormMessage, inputClass, textareaClass } from "@/components/ui/f
 import { Panel } from "@/components/ui/panel";
 import { formatAmount, parseSwissNumber } from "@/estimates/numbers";
 import { MAX_QUOTE_POSITIONS, VAT_RATE, quoteLineTotal, quoteTotals, type QuotePosition } from "@/quotes/positions";
-import { markQuoteSentAction, saveQuote } from "../actions";
+import { duplicateQuote, markQuoteSentAction, savePriceToLibrary, saveQuote } from "../actions";
 import { SendQuoteDialog } from "./send-quote-dialog";
 
-/** Poste envoyé au navigateur : ce que l'éditeur affiche, sans l'identifiant de l'article de la bibliothèque. */
+/**
+ * Poste envoyé au navigateur : ce que l'éditeur affiche, sans l'identifiant de l'article de la bibliothèque ;
+ * library_price = prix actuel de l'article rattaché (null : aucun article, ou article supprimé de la bibliothèque) ;
+ * edited = poste ajouté ou corrigé dans l'éditeur.
+ */
 export type EditorPosition = Pick<
   QuotePosition,
   "cfc" | "designation" | "quantity" | "unit" | "item_label" | "unit_price" | "confidence" | "source" | "note"
->;
+> & { edited: boolean; library_price: number | null };
 
 type ActionResult = { error?: string; message?: string } | null;
 
@@ -42,6 +46,7 @@ export type SendSetup = {
 
 type Props = {
   quoteId: string;
+  companyName: string;
   version: number;
   title: string;
   clientName: string | null;
@@ -104,15 +109,45 @@ function shortLabel(text: string, fallback: string) {
   return value.length > 60 ? `${value.slice(0, 59)}…` : value;
 }
 
-/** Éditeur d'un devis prêt : l'état de l'action survit au rechargement des lignes après chaque enregistrement. */
+/** Prix d'un poste repris dans la bibliothèque : résultat, poste en cours (rang enregistré), lancement après confirmation. */
+type LibraryControl = {
+  result: ActionResult;
+  pending: boolean;
+  index: number | null;
+  run: (index: number, question: string, libraryPrice: number | null) => void;
+  clear: () => void;
+};
+
+/** Éditeur d'un devis prêt : l'état des actions survit au rechargement des lignes après chaque enregistrement. */
 export function QuoteEditor(props: Props) {
   const [state, formAction, pending] = useActionState(saveQuote.bind(null, props.quoteId), null);
+  const [libraryResult, setLibraryResult] = useState<ActionResult>(null);
+  const [libraryIndex, setLibraryIndex] = useState<number | null>(null);
+  const [libraryPending, startLibrary] = useTransition();
+  const router = useRouter();
+  const library: LibraryControl = {
+    result: libraryResult,
+    pending: libraryPending,
+    index: libraryIndex,
+    run(index, question, libraryPrice) {
+      if (!confirm(question)) return;
+      setLibraryResult(null);
+      setLibraryIndex(index);
+      startLibrary(async () => {
+        const result = await savePriceToLibrary(props.quoteId, { index, version: props.version, libraryPrice });
+        setLibraryResult(result);
+        if (!result.error) router.refresh();
+      });
+    },
+    clear: () => setLibraryResult(null),
+  };
   // Clé = version : après un enregistrement, les lignes reprennent les valeurs du serveur (message de réussite conservé).
-  return <EditorForm key={props.version} {...props} state={state} formAction={formAction} pending={pending} />;
+  return <EditorForm key={props.version} {...props} state={state} formAction={formAction} pending={pending} library={library} />;
 }
 
 function EditorForm({
   quoteId,
+  companyName,
   version,
   title: savedTitle,
   clientName,
@@ -123,7 +158,8 @@ function EditorForm({
   state,
   formAction,
   pending,
-}: Props & { state: ActionResult; formAction: (formData: FormData) => void; pending: boolean }) {
+  library,
+}: Props & { state: ActionResult; formAction: (formData: FormData) => void; pending: boolean; library: LibraryControl }) {
   const [initial] = useState(() => {
     const rows = positions.map(rowFromPosition);
     return { rows, payload: payloadOf(rows) };
@@ -144,6 +180,8 @@ function EditorForm({
   const [sendResult, setSendResult] = useState<ActionResult>(null);
   const [marking, startMarking] = useTransition();
   const [sending, startSending] = useTransition();
+  const [duplicating, startDuplicating] = useTransition();
+  const [duplicateError, setDuplicateError] = useState<string | null>(null);
   const router = useRouter();
   const downloadHintId = useId();
 
@@ -226,6 +264,15 @@ function EditorForm({
     });
   }
 
+  // Réussite : l'action ouvre la copie ; seul un échec revient ici.
+  function duplicate() {
+    setDuplicateError(null);
+    startDuplicating(async () => {
+      const result = await duplicateQuote(quoteId);
+      if (result?.error) setDuplicateError(result.error);
+    });
+  }
+
   return (
     <>
     <form
@@ -233,6 +280,7 @@ function EditorForm({
       onSubmit={(e) => {
         e.preventDefault();
         const formData = new FormData(e.currentTarget);
+        library.clear();
         startTransition(() => formAction(formData));
       }}
       noValidate
@@ -276,12 +324,26 @@ function EditorForm({
               {send.sent ? "Renvoyer au client" : "Envoyer au client"}
             </Button>
           )}
+          {/* La copie reprend le devis enregistré, comme les téléchargements. */}
+          <Button
+            size="sm"
+            icon={<Copy aria-hidden />}
+            disabled={dirty}
+            aria-describedby={dirty ? downloadHintId : undefined}
+            loading={duplicating}
+            onClick={duplicate}
+            className="max-sm:w-full"
+          >
+            Dupliquer
+          </Button>
         </div>
         {dirty && (
           <p id={downloadHintId} className="text-small text-muted">
-            Enregistrez vos modifications avant de télécharger ou d&apos;envoyer le devis.
+            Enregistrez vos modifications avant de télécharger, d&apos;envoyer ou de dupliquer le devis, ou d&apos;ajouter un prix à la
+            bibliothèque.
           </p>
         )}
+        {duplicateError && !duplicating && <FormMessage>{duplicateError}</FormMessage>}
         {missingWarning && <p className="text-small text-warning">{missingWarning}</p>}
         {!send.from && (
           <div className="flex flex-col gap-3 rounded-row bg-surface-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
@@ -412,6 +474,14 @@ function EditorForm({
                   // Poste lu sur les plans (avec une confiance) : CFC et unité figés. Poste ajouté à la main : modifiables.
                   const locked = info !== null && info.confidence !== null;
                   const label = shortLabel(row.designation, `ligne ${index + 1}`);
+                  // Prix saisi ou corrigé dans le devis, absent de la bibliothèque ou différent de celui de l'article rattaché : il peut
+                  // l'enrichir. Un poste intact garde le prix lu à l'époque, qu'il ne faut pas remettre dans la bibliothèque.
+                  const toLibrary =
+                    row.origin !== null && info !== null && info.edited && info.unit_price !== null && info.library_price !== info.unit_price
+                      ? { origin: row.origin, saved: info.unit_price, current: info.library_price, item: info.item_label ? shortLabel(info.item_label, "") : null }
+                      : null;
+                  // Résultat affiché sous le bouton cliqué (le bouton disparaît quand la bibliothèque a repris le prix).
+                  const libraryResult = row.origin !== null && library.index === row.origin && !library.pending ? library.result : null;
                   return (
                     <tr
                       key={row.key}
@@ -471,6 +541,36 @@ function EditorForm({
                             {info?.item_label && <p className="line-clamp-2">Bibliothèque : {info.item_label}</p>}
                             {info?.note && <p className={cn("line-clamp-3", line.missing && "text-warning")}>{info.note}</p>}
                           </div>
+                        )}
+                        {toLibrary && (
+                          // Reprend le prix enregistré (relu par le serveur) : rien à reprendre tant que des modifications attendent.
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            icon={toLibrary.current === null ? <BookPlus aria-hidden /> : <BookUp aria-hidden />}
+                            disabled={dirty || library.pending}
+                            loading={library.pending && library.index === toLibrary.origin}
+                            aria-describedby={dirty ? downloadHintId : undefined}
+                            aria-label={`${toLibrary.current === null ? "Ajouter à la bibliothèque" : "Mettre à jour la bibliothèque"}, « ${label} »`}
+                            onClick={() =>
+                              library.run(
+                                toLibrary.origin,
+                                toLibrary.current === null
+                                  ? `Ajouter ce prix à la bibliothèque de ${companyName} ?`
+                                  : `Remplacer le prix de ${toLibrary.item ? `« ${toLibrary.item} »` : "l'article"} dans la bibliothèque (CHF ${formatAmount(toLibrary.current)}) par CHF ${formatAmount(toLibrary.saved)} ?`,
+                                toLibrary.current,
+                              )
+                            }
+                            className="mt-1 -ml-3"
+                          >
+                            {toLibrary.current === null ? "Ajouter à la bibliothèque" : "Mettre à jour la bibliothèque"}
+                          </Button>
+                        )}
+                        {libraryResult?.error && <FormMessage className="mt-1.5">{libraryResult.error}</FormMessage>}
+                        {libraryResult?.message && (
+                          <FormMessage tone="success" className="mt-1.5">
+                            {libraryResult.message}
+                          </FormMessage>
                         )}
                       </td>
                       <td className={cellClass}>

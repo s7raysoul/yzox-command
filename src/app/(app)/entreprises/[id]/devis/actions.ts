@@ -2,9 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { parseSwissNumber } from "@/estimates/numbers";
+import { checkPriceItem } from "@/estimates/library";
+import { formatAmount, normalizeUnit, parseSwissNumber } from "@/estimates/numbers";
 import { requireUser } from "@/lib/auth";
 import type { Json } from "@/lib/database.types";
+import { formatDate } from "@/lib/format";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID_RE, isEmail } from "@/lib/validation";
 import { MAX_QUOTE_POSITIONS, quoteLineTotal, quoteTotals, type QuotePosition } from "@/quotes/positions";
@@ -21,6 +23,11 @@ const UNREADABLE = "Postes illisibles : rechargez la page.";
 /** Désignation raccourcie pour un message d'erreur. */
 function short(text: string) {
   return text.length > 60 ? `${text.slice(0, 59)}…` : text;
+}
+
+/** Unité comparable : forme commune si elle est connue (m² = m2), sinon le texte en minuscules ; vide sans unité. */
+function unitKey(unit: string | null | undefined) {
+  return normalizeUnit(unit) ?? (unit ?? "").toLowerCase().replace(/\s+/g, " ").trim();
 }
 
 /**
@@ -111,13 +118,15 @@ export async function saveQuote(quoteId: string, _prev: ActionResult, formData: 
     const nextUnit = manual ? unit || null : before.unit;
     const changed =
       designation !== before.designation || quantity !== before.quantity || price !== before.unit_price || nextCfc !== before.cfc || nextUnit !== before.unit;
+    // Autre unité : l'article de la bibliothèque ne correspond plus au poste, son prix ne doit pas être remplacé par celui-ci.
+    const unlinked = unitKey(nextUnit) !== unitKey(before.unit);
     positions.push({
       cfc: nextCfc,
       designation,
       quantity,
       unit: nextUnit,
-      matched_item_id: before.matched_item_id,
-      item_label: before.item_label,
+      matched_item_id: unlinked ? null : before.matched_item_id,
+      item_label: unlinked ? null : before.item_label,
       unit_price: price,
       total: quoteLineTotal(quantity, price),
       confidence: before.confidence,
@@ -149,6 +158,118 @@ export async function saveQuote(quoteId: string, _prev: ActionResult, formData: 
   revalidatePath(`/entreprises/${quote.company_id}/devis/${quoteId}`);
   revalidatePath(`/entreprises/${quote.company_id}/devis`);
   return { message: "Devis enregistré." };
+}
+
+/** Notes d'un article : la trace de la dernière mise à jour depuis un devis remplace la précédente, dans la limite de 1000 caractères. */
+function priceNotes(notes: string | null, line: string) {
+  const kept = (notes ?? "")
+    .split("\n")
+    .filter((l) => !l.startsWith("Prix mis à jour depuis le devis n° "))
+    .join("\n")
+    .trim();
+  if (!kept) return line;
+  return `${kept.slice(0, 1000 - line.length - 1).trimEnd()}\n${line}`;
+}
+
+/**
+ * Reprend dans la bibliothèque de l'entreprise le prix d'un poste enregistré : nouvel article rattaché au poste, ou nouveau
+ * prix de l'article déjà rattaché. Le poste est relu ici (jamais les valeurs du navigateur) ; `libraryPrice` est le prix de la
+ * bibliothèque montré dans la confirmation, pour refuser si l'article a changé entre-temps.
+ */
+export async function savePriceToLibrary(
+  quoteId: string,
+  input: { index: number; version: number; libraryPrice: number | null },
+): Promise<{ error?: string; message?: string }> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
+  const index = Number(input?.index);
+  const version = Number(input?.version);
+  const shown = input?.libraryPrice === null ? null : Number(input?.libraryPrice);
+  if (!Number.isInteger(index) || index < 0 || !Number.isInteger(version) || (shown !== null && !Number.isFinite(shown))) {
+    return { error: UNREADABLE };
+  }
+
+  const { data: quote } = await supabase
+    .from("quotes")
+    .select("company_id, number, status, version, positions")
+    .eq("id", quoteId)
+    .maybeSingle();
+  if (!quote) return { error: "Devis introuvable." };
+  if (quote.status !== "done") return { error: "Le devis n'est pas prêt." };
+  // Le rang du poste renvoie à la version ouverte dans le navigateur.
+  if (quote.version !== version) return { error: "Le devis a été modifié entre-temps par un autre membre de l'équipe : rechargez la page." };
+  const stored = (Array.isArray(quote.positions) ? quote.positions : []) as unknown as QuotePosition[];
+  const position = stored[index];
+  if (!position) return { error: UNREADABLE };
+  if (position.unit_price === null) return { error: "Ce poste n'a pas de prix : indiquez-le, puis enregistrez le devis." };
+  // Seul un prix saisi ou corrigé dans le devis enrichit la bibliothèque : un poste intact y remettrait un prix dépassé.
+  if (!position.edited) return { error: "Ce poste n'a pas été corrigé : son prix n'est pas repris dans la bibliothèque." };
+  const checked = checkPriceItem({ cfc: position.cfc, designation: position.designation, unit: position.unit, unit_price: position.unit_price });
+  if ("error" in checked) return { error: checked.error };
+  const price = checked.value.unit_price;
+
+  // Article rattaché, s'il existe encore dans la bibliothèque de l'entreprise du devis (sinon : nouvel article).
+  const linkedId = position.matched_item_id && UUID_RE.test(position.matched_item_id) ? position.matched_item_id : null;
+  const { data: item } = linkedId
+    ? await supabase
+        .from("price_items")
+        .select("id, designation, unit, unit_price, notes")
+        .eq("id", linkedId)
+        .eq("company_id", quote.company_id)
+        .maybeSingle()
+    : { data: null };
+  // Le prix d'une autre unité fausserait l'article (repris ensuite par l'IA dans les prochains devis). Un poste lu par l'IA a
+  // été rapproché de l'article à la lecture, unité comprise, et son unité est figée : seul un poste ajouté à la main est revérifié.
+  if (item && position.confidence === null && unitKey(position.unit) !== unitKey(item.unit)) {
+    return {
+      error: `L'unité du poste (${position.unit ?? "aucune"}) n'est pas celle de l'article « ${short(item.designation)} » de la bibliothèque (${item.unit ?? "aucune"}) : son prix n'a pas été modifié.`,
+    };
+  }
+  const current = item ? Number(item.unit_price) : null;
+  if (current === price) return { message: "La bibliothèque a déjà ce prix." };
+  if (current !== shown) return { error: "La bibliothèque de prix a été modifiée entre-temps : rechargez la page." };
+
+  const paths = [`/entreprises/${quote.company_id}/devis/${quoteId}`, `/entreprises/${quote.company_id}/prix`, `/entreprises/${quote.company_id}`];
+
+  if (item) {
+    const notes = priceNotes(item.notes, `Prix mis à jour depuis le devis n° ${quote.number} le ${formatDate(new Date().toISOString())}.`);
+    // Mise à jour conditionnelle : rien n'est écrit si quelqu'un a changé ce prix depuis la lecture ci-dessus.
+    const { data: updated, error } = await supabase
+      .from("price_items")
+      .update({ unit_price: price, notes })
+      .eq("id", item.id)
+      .eq("unit_price", item.unit_price)
+      .select("id");
+    if (error) return { error: "Enregistrement impossible. Réessayez." };
+    if (!updated?.length) return { error: "La bibliothèque de prix a été modifiée entre-temps : rechargez la page." };
+    for (const path of paths) revalidatePath(path);
+    return { message: `Prix de la bibliothèque mis à jour : CHF ${formatAmount(price)}.` };
+  }
+
+  const { data: added, error: addError } = await supabase
+    .from("price_items")
+    .insert({ ...checked.value, notes: `Ajouté depuis le devis n° ${quote.number}.`, company_id: quote.company_id })
+    .select("id, designation")
+    .single();
+  if (addError || !added) return { error: "Enregistrement impossible. Réessayez." };
+
+  // Le poste est rattaché au nouvel article, si le devis n'a pas changé depuis la lecture. La version reste la même : rien de
+  // ce que voit le client ne change (un devis envoyé ne passe pas « modifié depuis l'envoi », ses fichiers gardent leur date).
+  const positions = stored.map((p, i) => (i === index ? { ...p, matched_item_id: added.id, item_label: added.designation.slice(0, 200) } : p));
+  const { data: saved, error } = await supabase
+    .from("quotes")
+    .update({ positions: positions as unknown as NonNullable<Json> })
+    .eq("id", quoteId)
+    .eq("status", "done")
+    .eq("version", version)
+    .select("id");
+  if (error || !saved?.length) {
+    // Poste non rattaché : l'article est retiré, pour ne pas le créer en double au prochain essai.
+    await supabase.from("price_items").delete().eq("id", added.id);
+    return { error: error ? "Enregistrement impossible. Réessayez." : "Le devis a été modifié entre-temps par un autre membre de l'équipe : rechargez la page." };
+  }
+  for (const path of paths) revalidatePath(path);
+  return { message: "Prix ajouté à la bibliothèque." };
 }
 
 /** Pages où un envoi apparaît : le devis, la liste des devis, le suivi commercial et l'accueil. */
@@ -194,6 +315,47 @@ export async function markQuoteSentAction(quoteId: string, version: number): Pro
   const result = await markQuoteSent(supabase, quoteId, version);
   if (!result.error) revalidateSent(quote.company_id, quoteId);
   return result;
+}
+
+/**
+ * Copie d'un devis prêt (variante) : même contenu, nouveau numéro attribué par la base, sans envoi ni suivi ni plans stockés.
+ * Le devis enregistré est copié tel quel, postes compris (article de la bibliothèque, source, note), puis on ouvre la copie.
+ */
+export async function duplicateQuote(quoteId: string): Promise<{ error?: string }> {
+  const { supabase, user } = await requireUser();
+  if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
+  const { data: quote } = await supabase
+    .from("quotes")
+    .select("company_id, status, title, client_name, client_address, client_email, description, files, positions, remarks, total")
+    .eq("id", quoteId)
+    .maybeSingle();
+  if (!quote) return { error: "Devis introuvable." };
+  if (quote.status !== "done") return { error: "Le devis n'est pas prêt." };
+
+  const suffix = " (copie)";
+  const { data: copy, error } = await supabase
+    .from("quotes")
+    .insert({
+      company_id: quote.company_id,
+      title: `${quote.title.slice(0, 200 - suffix.length).trimEnd()}${suffix}`,
+      client_name: quote.client_name,
+      client_address: quote.client_address,
+      client_email: quote.client_email,
+      description: quote.description,
+      // Noms et notes de lecture des plans, cités par la source des postes (les plans eux-mêmes ne sont pas conservés).
+      files: quote.files,
+      positions: quote.positions,
+      remarks: quote.remarks,
+      total: quote.total,
+      status: "done",
+      created_by: user.id,
+    })
+    .select("id")
+    .single();
+  if (error || !copy) return { error: "Duplication impossible. Réessayez." };
+
+  revalidatePath(`/entreprises/${quote.company_id}/devis`);
+  redirect(`/entreprises/${quote.company_id}/devis/${copy.id}`);
 }
 
 /** Supprime le devis, puis les plans encore dans le stockage (lecture en cours ou interrompue). */

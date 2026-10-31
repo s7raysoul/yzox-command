@@ -5,6 +5,7 @@ import { PRICE_BUCKET } from "@/estimates/library";
 import { ADMIN_ONLY, isAdmin, requireUser } from "@/lib/auth";
 import { startJob, type JobType } from "@/jobs/run";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { MAX_QUOTE_COMPANIES, planFolder } from "@/quotes/limits";
 import { isPlanFolder, listPlans, removePlanFolder } from "@/quotes/storage";
 import { UUID_RE, isEmail } from "@/lib/validation";
 
@@ -108,58 +109,103 @@ function checkQuoteInput(input: QuoteInput) {
 }
 
 /**
- * Devis sur plans : les plans sont déjà dans le stockage (plans/<entreprise>/<uuid>/…). Enregistre le devis
- * (« en cours »), puis lance la lecture des plans en tâche de fond. Tout refus supprime les plans déposés.
+ * Devis sur plans pour une ou plusieurs entreprises : les plans sont déjà dans le stockage, dans le dossier de la première
+ * (plans/<entreprise>/<uuid>/…). Une seule entreprise : son devis lit ce dossier. Plusieurs : chacune reçoit sa copie des
+ * plans et son devis « en cours » (reliés par group_id), puis les lectures partent et le dossier déposé est supprimé.
+ * Tout refus supprime les plans déposés, les copies et les devis déjà enregistrés.
  */
-export async function startQuote(companyId: string, input: QuoteInput): Promise<JobStart & { quoteId?: string }> {
+export async function startQuotes(companyIds: string[], input: QuoteInput): Promise<{ quoteIds?: string[]; error?: string }> {
   const { supabase, user } = await requireUser();
+  const ids = Array.isArray(companyIds) ? companyIds.map(String) : [];
   const folder = String(input?.folder ?? "");
-  if (!isPlanFolder(companyId, folder)) return { error: "Plans invalides : déposez-les à nouveau." };
+  // Chemin vérifié avant tout : un dossier qui n'est pas celui de la première entreprise n'est jamais supprimé.
+  if (ids.length === 0 || !isPlanFolder(ids[0], folder)) return { error: "Plans invalides : déposez-les à nouveau." };
   const admin = createAdminClient();
-  let started = false;
+  const single = ids.length === 1;
+  const copies: string[] = [];
+  const created: { quoteId: string; folder: string }[] = [];
+  // Devis gardés : lecture lancée, ou passés en échec quand une autre lecture du groupe était déjà partie.
+  const kept = new Set<string>();
 
   try {
+    if (ids.some((id) => !UUID_RE.test(id)) || new Set(ids).size !== ids.length) return { error: "Entreprise introuvable." };
+    if (ids.length > MAX_QUOTE_COMPANIES) return { error: `${MAX_QUOTE_COMPANIES} entreprises au maximum.` };
     const invalid = checkQuoteInput(input);
     if (invalid) return { error: invalid };
+    // Vérifiée avant les copies : sans clé, aucune lecture ne partirait.
+    if (!process.env.ANTHROPIC_API_KEY) return { error: "Clé API Anthropic manquante." };
     const listed = await listPlans(admin, folder);
     if ("error" in listed) return { error: listed.error };
 
-    const [{ data: company }, { count }] = await Promise.all([
-      supabase.from("companies").select("id").eq("id", companyId).maybeSingle(),
-      supabase.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", companyId),
+    const [{ data: companies }, counts] = await Promise.all([
+      supabase.from("companies").select("id, name").in("id", ids),
+      Promise.all(ids.map((id) => supabase.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", id))),
     ]);
-    if (!company) return { error: "Entreprise introuvable." };
-    if (!count) return { error: "Bibliothèque de prix vide : ajoutez d'abord les prix de l'entreprise." };
+    const names = new Map((companies ?? []).map((c) => [c.id, c.name]));
+    if (ids.some((id) => !names.has(id))) return { error: "Entreprise introuvable." };
+    const empty = ids.findIndex((_, i) => !counts[i].count);
+    if (empty >= 0) {
+      return {
+        error: single
+          ? "Bibliothèque de prix vide : ajoutez d'abord les prix de l'entreprise."
+          : `Bibliothèque de prix vide pour ${names.get(ids[empty])} : ajoutez d'abord ses prix ou décochez-la.`,
+      };
+    }
 
-    const { data: quote, error } = await supabase
-      .from("quotes")
-      .insert({
-        company_id: companyId,
-        title: String(input.title).trim(),
-        client_name: String(input.clientName ?? "").trim() || null,
-        client_address: String(input.clientAddress ?? "").trim() || null,
-        client_email: String(input.clientEmail ?? "").trim() || null,
-        description: String(input.description).trim(),
-        plans_folder: folder,
-        files: listed.plans.map((p) => ({ name: p.name, size: p.size })),
-        created_by: user.id,
-      })
-      .select("id")
-      .single();
-    if (error || !quote) return { error: "Enregistrement du devis impossible." };
+    const storage = admin.storage.from(PRICE_BUCKET);
+    const groupId = single ? null : crypto.randomUUID();
+    for (const companyId of ids) {
+      // Chaque lecture supprime son dossier dès qu'elle a fini : chaque entreprise lit donc sa propre copie.
+      let target = folder;
+      if (!single) {
+        target = planFolder(companyId, crypto.randomUUID());
+        copies.push(target);
+        const copied = await Promise.all(listed.plans.map((p) => storage.copy(p.path, `${target}/${p.name}`)));
+        if (copied.some((c) => c.error)) return { error: "Copie des plans impossible : réessayez." };
+      }
+      const { data: quote, error } = await supabase
+        .from("quotes")
+        .insert({
+          company_id: companyId,
+          title: String(input.title).trim(),
+          client_name: String(input.clientName ?? "").trim() || null,
+          client_address: String(input.clientAddress ?? "").trim() || null,
+          client_email: String(input.clientEmail ?? "").trim() || null,
+          description: String(input.description).trim(),
+          plans_folder: target,
+          files: listed.plans.map((p) => ({ name: p.name, size: p.size })),
+          group_id: groupId,
+          created_by: user.id,
+        })
+        .select("id")
+        .single();
+      if (error || !quote) return { error: "Enregistrement du devis impossible." };
+      created.push({ quoteId: quote.id, folder: target });
+    }
 
     // Seul l'identifiant du devis va dans la tâche : les noms des plans restent dans le devis, effacé avec lui.
-    const result = await start("quote", { quoteId: quote.id });
-    if (result.error) {
-      await supabase.from("quotes").delete().eq("id", quote.id);
-      return result;
+    for (const { quoteId, folder: target } of created) {
+      const result = await start("quote", { quoteId });
+      if (!result.error) {
+        kept.add(quoteId);
+        continue;
+      }
+      if (kept.size === 0) return result;
+      // Une lecture du groupe est déjà partie : ce devis reste, en échec, pour que l'équipe le voie parmi les devis liés.
+      await admin.from("quotes").update({ status: "error", error: result.error, plans_folder: null }).eq("id", quoteId);
+      await removePlanFolder(admin, target);
+      kept.add(quoteId);
     }
-    started = true;
-    revalidatePath(`/entreprises/${companyId}/devis`);
-    return { ...result, quoteId: quote.id };
+    for (const companyId of ids) revalidatePath(`/entreprises/${companyId}/devis`);
+    return { quoteIds: created.map((c) => c.quoteId) };
   } finally {
-    // Devis non lancé : les plans ne seront jamais lus, on les retire tout de suite.
-    if (!started) await removePlanFolder(admin, folder);
+    // Devis non lancés : supprimés avec leurs plans, qui ne seront jamais lus. Le dossier déposé n'est gardé que s'il est lu.
+    const dropped = created.filter((c) => !kept.has(c.quoteId)).map((c) => c.quoteId);
+    if (dropped.length > 0) await supabase.from("quotes").delete().in("id", dropped);
+    const live = new Set(created.filter((c) => kept.has(c.quoteId)).map((c) => c.folder));
+    for (const f of new Set([folder, ...copies])) {
+      if (!live.has(f)) await removePlanFolder(admin, f);
+    }
   }
 }
 

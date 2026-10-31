@@ -3,7 +3,8 @@ import { formatAmount, formatQuantity } from "@/estimates/numbers";
 import type { QuoteDocument } from "./document";
 import { VAT_RATE } from "./positions";
 
-// Devis en PDF (A4) : en-tête de l'entreprise avec son logo, client, chantier, postes, totaux et signataire.
+// Devis en PDF (A4) : en-tête de l'entreprise avec son logo, client, numéro, chantier et validité, postes, totaux,
+// conditions de paiement et signataire.
 // N'importer que depuis les routes de téléchargement et l'envoi au client (serveur) : la tâche de fond n'a pas besoin du rendu PDF.
 
 // Polices intégrées au PDF (Helvetica) : elles ne couvrent que le jeu WinAnsi. Les autres caractères sont remplacés.
@@ -49,7 +50,8 @@ const styles = StyleSheet.create({
   client: { width: 200, marginTop: 72 },
   place: { marginTop: 28, textAlign: "right" },
   title: { fontFamily: "Helvetica-Bold", fontSize: 16, marginTop: 18 },
-  subtitle: { fontSize: 10.5, marginTop: 4, marginBottom: 14 },
+  subtitle: { fontSize: 10.5, marginTop: 4 },
+  validity: { fontSize: 9, lineHeight: 1.35, color: "#57606a", marginTop: 2, marginBottom: 14 },
   row: { flexDirection: "row", borderBottomWidth: 0.5, borderBottomColor: "#d0d7de", paddingVertical: 4 },
   head: { flexDirection: "row", borderBottomWidth: 1, borderBottomColor: "#1f2328", paddingVertical: 4, fontFamily: "Helvetica-Bold" },
   cfc: { width: 42, paddingRight: 4 },
@@ -64,6 +66,7 @@ const styles = StyleSheet.create({
   totalRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 2 },
   grand: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 4, marginTop: 2, borderTopWidth: 1, borderTopColor: "#1f2328", fontFamily: "Helvetica-Bold", fontSize: 10.5 },
   note: { marginTop: 6, textAlign: "right", color: "#9a3412" },
+  terms: { marginTop: 16, fontSize: 9, lineHeight: 1.35 },
   signature: { marginTop: 36, marginLeft: "auto", width: 230 },
   footerLeft: { position: "absolute", bottom: 26, left: 44, fontSize: 7.5, color: "#57606a" },
   // Toute la largeur, alignée à droite.
@@ -73,7 +76,7 @@ const styles = StyleSheet.create({
 function QuotePdf({ doc }: { doc: QuoteDocument }) {
   const { totals } = doc;
   return (
-    <Document title={pdfText(`Devis - ${doc.title}`)} author={pdfText(doc.companyName)} creator={pdfText(doc.companyName)} producer={pdfText(doc.companyName)}>
+    <Document title={pdfText(`Devis ${doc.number} - ${doc.title}`)} author={pdfText(doc.companyName)} creator={pdfText(doc.companyName)} producer={pdfText(doc.companyName)}>
       <Page size="A4" style={styles.page}>
         <View style={styles.header}>
           <View style={styles.company}>
@@ -98,8 +101,9 @@ function QuotePdf({ doc }: { doc: QuoteDocument }) {
         </View>
 
         <Text style={styles.place}>{pdfText(doc.place)}</Text>
-        <Text style={styles.title}>Devis</Text>
+        <Text style={styles.title}>Devis n° {doc.number}</Text>
         <Text style={styles.subtitle}>Chantier : {pdfText(doc.title)}</Text>
+        <Text style={styles.validity}>{pdfText(doc.validUntil)}</Text>
 
         <View style={styles.head}>
           <Text style={styles.cfc}>CFC</Text>
@@ -143,6 +147,7 @@ function QuotePdf({ doc }: { doc: QuoteDocument }) {
             Total sans {totals.missing === 1 ? "le poste" : `les ${totals.missing} postes`} au prix manquant.
           </Text>
         )}
+        {doc.paymentTerms && <Text style={styles.terms}>{pdfText(doc.paymentTerms)}</Text>}
 
         {doc.signatory.length > 0 && (
           <View style={styles.signature} wrap={false}>

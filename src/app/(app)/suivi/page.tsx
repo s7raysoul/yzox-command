@@ -64,7 +64,7 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
   // Devis sur plans envoyés au client : même suivi que les offres (une entreprise inactive reste sous « Toutes les entreprises »).
   let quotesQuery = supabase
     .from("quotes")
-    .select("id, title, client_name, sent_at, sent_to, outcome, outcome_amount, outcome_note, next_action_on, company_id, companies(name)")
+    .select("id, number, title, client_name, sent_at, sent_to, outcome, outcome_amount, outcome_note, next_action_on, company_id, companies(name)")
     .not("sent_at", "is", null)
     .order("sent_at", { ascending: false })
     .limit(LIMIT);
@@ -100,7 +100,7 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
       company: q.companies?.name,
       client: q.client_name,
       sentAt: q.sent_at,
-      sentLabel: q.sent_at ? `Devis sur plans envoyé le ${shortDate(q.sent_at, today)}` : "Devis sur plans",
+      sentLabel: q.sent_at ? `Devis n° ${q.number} envoyé le ${shortDate(q.sent_at, today)}` : `Devis n° ${q.number}`,
       recipient: q.sent_to,
       outcome: q.outcome ?? "en_attente",
       amount: q.outcome_amount,

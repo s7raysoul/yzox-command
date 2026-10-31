@@ -38,6 +38,12 @@ function parseCompany(formData: FormData): TablesInsert<"companies"> | string {
     return "L'année de fondation n'est pas valide.";
   }
 
+  // Vide : 30 jours, comme à la création de la colonne.
+  const validity = optionalInteger(text(formData, "quote_validity_days")) ?? 30;
+  if (Number.isNaN(validity) || validity < 1 || validity > 365) return "La validité des devis doit être un nombre de jours entre 1 et 365.";
+  const paymentTerms = text(formData, "quote_payment_terms");
+  if (paymentTerms && paymentTerms.length > 500) return "Les conditions de paiement sont trop longues (500 caractères au maximum).";
+
   return {
     name,
     activity_description: text(formData, "activity_description"),
@@ -68,6 +74,8 @@ function parseCompany(formData: FormData): TablesInsert<"companies"> | string {
     insurance_rc: text(formData, "insurance_rc"),
     certifications: text(formData, "certifications"),
     presentation: text(formData, "presentation"),
+    quote_validity_days: validity,
+    quote_payment_terms: paymentTerms,
     is_active: formData.get("is_active") === "on",
   };
 }

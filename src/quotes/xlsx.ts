@@ -7,7 +7,8 @@ const AMOUNT = "#,##0.00";
 const MISSING_FILL: ExcelJS.Fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFEF3C7" } };
 
 /**
- * Classeur Excel du devis : en-tête de l'entreprise, client, chantier, une ligne par poste, puis total HT, TVA et TTC.
+ * Classeur Excel du devis : en-tête de l'entreprise, client, numéro, chantier et validité, une ligne par poste, puis total HT,
+ * TVA et TTC, et les conditions de paiement.
  * Les totaux sont des formules : un prix complété dans le classeur met tout à jour. Les postes sans prix sont en jaune.
  */
 export async function buildQuoteXlsx(doc: QuoteDocument) {
@@ -37,7 +38,9 @@ export async function buildQuoteXlsx(doc: QuoteDocument) {
   if (doc.clientLines.length > 0) sheet.addRow([]);
   sheet.addRow(["", doc.place]);
   sheet.addRow([]);
-  sheet.addRow([`Devis : ${doc.title}`]).font = { bold: true, size: 13 };
+  sheet.addRow([`Devis n° ${doc.number}`]).font = { bold: true, size: 13 };
+  sheet.addRow([`Chantier : ${doc.title}`]);
+  sheet.addRow([doc.validUntil]).font = { color: { argb: "FF57606A" } };
   if (doc.totals.missing > 0) {
     const legend = sheet.addRow([`Lignes en jaune : ${doc.totals.missing} poste${doc.totals.missing > 1 ? "s" : ""} à chiffrer, non compris dans le total.`]);
     legend.font = { italic: true, color: { argb: "FF9A3412" } };
@@ -79,6 +82,12 @@ export async function buildQuoteXlsx(doc: QuoteDocument) {
   gross.font = { bold: true };
   for (const row of [net, vat, gross]) row.getCell(6).numFmt = AMOUNT;
   net.eachCell({ includeEmpty: true }, (cell) => (cell.border = { top: { style: "thin" } }));
+
+  if (doc.paymentTerms) {
+    sheet.addRow([]);
+    // Dans la colonne de la désignation, la plus large : un texte long passe à la ligne au lieu de déborder.
+    sheet.addRow(["", doc.paymentTerms]).getCell(2).alignment = { wrapText: true, vertical: "top" };
+  }
 
   if (doc.signatory.length > 0) {
     sheet.addRow([]);

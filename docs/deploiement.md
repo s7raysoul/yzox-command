@@ -97,6 +97,10 @@ Mise à jour « fonctionnalités v2 » (29.10.2026) : 11 migrations, de `2026102
 
 Mise à jour « devis sur plans » (31.10.2026) : 1 migration, `20261031100000_devis_plans.sql`. Elle ajoute la table `quotes`, la colonne `companies.logo_path`, le dépôt privé `logos` et le type de tâche `quote`. Les plans déposés pour un devis sont envoyés à Anthropic (Files API), puis supprimés dès leur lecture.
 
+Mise à jour « numéro et conditions des devis » (31.10.2026) : 1 migration, `20261031140000_devis_numero_conditions.sql`. Elle ajoute le numéro des devis (`quotes.number`, « 2026-001 » par entreprise et par année, attribué par la base ; les devis existants sont numérotés dans l'ordre de création), la table `quote_counters` et les colonnes `companies.quote_validity_days` (30 jours) et `companies.quote_payment_terms` (« Payable à 30 jours net. »), à adapter sur la fiche de chaque entreprise.
+
+Mise à jour « devis pour plusieurs entreprises » (31.10.2026) : 1 migration, `20261031150000_devis_groupe.sql`. Elle ajoute la colonne `quotes.group_id`, qui relie les devis créés ensemble pour plusieurs entreprises (mêmes plans, mêmes travaux) ; les devis existants n'ont pas de groupe.
+
 Après le déploiement :
 - les nouvelles fonctions planifiées (`daily-followups`, `daily-architects`, `daily-digest`) apparaissent dans **Logs → Functions** de Netlify ;
 - dans chaque fiche entreprise, renseigne la **localité de base** et le **rayon** (sinon aucun projet n'est écarté) ;

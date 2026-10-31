@@ -6,12 +6,13 @@ import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { DictationButton } from "@/components/ui/dictation-button";
-import { Field, FormMessage, inputClass, labelClass, textareaClass } from "@/components/ui/field";
+import { Field, FormMessage, checkClass, inputClass, labelClass, textareaClass } from "@/components/ui/field";
 import { storageName } from "@/lib/storage-name";
 import { createClient } from "@/lib/supabase/client";
 import { isEmail } from "@/lib/validation";
-import { MAX_PLAN_BYTES, MAX_PLANS, MAX_PLANS_BYTES, PLAN_EXTENSIONS, planFolder } from "@/quotes/limits";
-import { startQuote } from "../../../jobs-actions";
+import type { QuoteCompanyChoice } from "@/quotes/companies";
+import { MAX_PLAN_BYTES, MAX_PLANS, MAX_PLANS_BYTES, MAX_QUOTE_COMPANIES, PLAN_EXTENSIONS, planFolder } from "@/quotes/limits";
+import { startQuotes } from "../../../jobs-actions";
 
 // Les plans arrivent parfois sans type (glisser-déposer depuis certains logiciels) : on le déduit de l'extension.
 const TYPES: Record<(typeof PLAN_EXTENSIONS)[number], string> = {
@@ -21,6 +22,10 @@ const TYPES: Record<(typeof PLAN_EXTENSIONS)[number], string> = {
   png: "image/png",
   webp: "image/webp",
 };
+
+// Cases des entreprises, à l'allure de celles de la fiche entreprise ; une entreprise sans prix reste visible mais grisée.
+const chipClass =
+  "inline-flex min-h-10 max-w-full cursor-pointer items-center gap-2.5 rounded-control border border-line-strong bg-surface px-3 py-2 text-left text-small text-fg-2 transition-colors select-none hover:border-faint hover:bg-surface-2 has-checked:border-accent has-checked:bg-accent-soft has-checked:text-fg has-disabled:cursor-not-allowed has-disabled:opacity-60 has-disabled:hover:border-line-strong has-disabled:hover:bg-surface";
 
 type Stage = { kind: "upload"; current: number } | { kind: "create" } | null;
 
@@ -38,10 +43,6 @@ function formatSize(bytes: number) {
   return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} ko` : `${(bytes / 1024 / 1024).toFixed(1)} Mo`;
 }
 
-/**
- * Nouveau devis : les plans vont directement dans le stockage (pas de limite de taille de requête), un à la fois,
- * puis le devis est créé et sa page porte l'attente de la lecture par l'IA.
- */
 /** Phrase dictée ajoutée à la fin du texte, avec une majuscule en début de phrase. */
 function appendDictation(current: string, text: string) {
   const sentenceStart = !current.trim() || /[.!?:]\s*$/.test(current);
@@ -49,15 +50,30 @@ function appendDictation(current: string, text: string) {
   return current.trim() ? `${current.replace(/\s+$/, "")} ${phrase}`.slice(0, 10_000) : phrase.slice(0, 10_000);
 }
 
-export function QuoteForm({ companyId }: { companyId: string }) {
+/**
+ * Nouveau devis : les plans vont directement dans le stockage (pas de limite de taille de requête), un à la fois,
+ * puis un devis est créé par entreprise cochée et la page du premier porte l'attente de la lecture par l'IA.
+ * companyId : entreprise de la page, cochée d'avance et placée en tête (absente sur la page « Nouveau devis » de l'accueil).
+ */
+export function QuoteForm({ companies, companyId }: { companies: QuoteCompanyChoice[]; companyId?: string }) {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [description, setDescription] = useState("");
+  const [checked, setChecked] = useState<string[]>(companyId ? [companyId] : []);
   const [files, setFiles] = useState<File[]>([]);
   const [dragging, setDragging] = useState(false);
   const [stage, setStage] = useState<Stage>(null);
   const [error, setError] = useState<string | null>(null);
   const plansLabelId = useId();
+  const companiesLabelId = useId();
+
+  // L'entreprise de la page d'abord (on ouvre son devis à la fin), puis les autres dans l'ordre de la liste.
+  const selected = companies
+    .filter((c) => checked.includes(c.id))
+    .map((c) => c.id)
+    .sort((a, b) => Number(b === companyId) - Number(a === companyId));
+  // Seule entreprise de l'équipe, sur sa propre page : rien à choisir.
+  const showCompanies = !companyId || companies.length > 1;
 
   const total = files.reduce((sum, f) => sum + f.size, 0);
   const tooBig = total > MAX_PLANS_BYTES;
@@ -107,6 +123,8 @@ export function QuoteForm({ companyId }: { companyId: string }) {
     const description = String(data.get("description") ?? "").trim();
     setError(null);
 
+    if (selected.length === 0) return setError("Cochez au moins une entreprise.");
+    if (selected.length > MAX_QUOTE_COMPANIES) return setError(`${MAX_QUOTE_COMPANIES} entreprises au maximum.`);
     if (!title) return setError("Indiquez le chantier.");
     if (clientEmail && !isEmail(clientEmail)) return setError("L'e-mail du client n'est pas valide.");
     if (!description) return setError("Décrivez les travaux à faire.");
@@ -114,9 +132,10 @@ export function QuoteForm({ companyId }: { companyId: string }) {
     if (files.length > MAX_PLANS) return setError(`${MAX_PLANS} plans au maximum.`);
     if (tooBig) return setError("Les plans dépassent 100 Mo en tout.");
 
-    // Un fichier à la fois : la progression reste lisible et un échec s'arrête au plan concerné.
+    // Un fichier à la fois : la progression reste lisible et un échec s'arrête au plan concerné. Les plans sont déposés
+    // une seule fois, dans le dossier de la première entreprise ; le serveur les copie pour les autres.
     const storage = createClient().storage.from("dossiers");
-    const folder = planFolder(companyId, crypto.randomUUID());
+    const folder = planFolder(selected[0], crypto.randomUUID());
     for (const [index, file] of files.entries()) {
       setStage({ kind: "upload", current: index + 1 });
       const extension = extensionOf(file.name);
@@ -132,16 +151,51 @@ export function QuoteForm({ companyId }: { companyId: string }) {
     }
 
     setStage({ kind: "create" });
-    const result = await startQuote(companyId, { title, clientName, clientAddress, clientEmail, description, folder });
-    if (!result.quoteId) {
+    // Panne réseau ou du serveur : message affiché au lieu d'un formulaire bloqué sur « Création… ».
+    const result = await startQuotes(selected, { title, clientName, clientAddress, clientEmail, description, folder }).catch(() => ({
+      quoteIds: undefined,
+      error: "Création du devis impossible : vérifiez votre connexion, puis réessayez.",
+    }));
+    if (!result.quoteIds?.length) {
       setStage(null);
       return setError(result.error ?? "Création du devis impossible. Réessayez.");
     }
-    router.push(`/entreprises/${companyId}/devis/${result.quoteId}`);
+    // Plusieurs devis : la page du premier liste les autres (« Devis liés »).
+    router.push(`/entreprises/${selected[0]}/devis/${result.quoteIds[0]}`);
   }
 
   return (
     <form onSubmit={submit} noValidate className="space-y-5">
+      {showCompanies && (
+        <div role="group" aria-labelledby={companiesLabelId} aria-describedby={`${companiesLabelId}-hint`}>
+          <p id={companiesLabelId} className={labelClass}>
+            Entreprises
+          </p>
+          <div className="mt-1.5 flex flex-wrap gap-2">
+            {companies.map((c) => (
+              <label key={c.id} className={chipClass}>
+                <input
+                  type="checkbox"
+                  checked={checked.includes(c.id)}
+                  disabled={busy || !c.priced}
+                  onChange={(e) => {
+                    setError(null);
+                    setChecked((current) => (e.target.checked ? [...current, c.id] : current.filter((id) => id !== c.id)));
+                  }}
+                  className={checkClass}
+                />
+                <span className="min-w-0 break-words">
+                  {c.name}
+                  {!c.priced && <span className="text-muted">, aucun prix</span>}
+                </span>
+              </label>
+            ))}
+          </div>
+          <p id={`${companiesLabelId}-hint`} className="mt-1.5 text-small text-muted">
+            Un devis par entreprise cochée, avec les mêmes plans et les mêmes travaux : chacune ne chiffre que ce qui relève de son métier.
+          </p>
+        </div>
+      )}
       <Field label="Chantier" hint="Figure en titre du devis. Par exemple : Rénovation de la villa, 1410 Thierrens.">
         <input name="title" required maxLength={200} disabled={busy} className={inputClass} />
       </Field>
@@ -269,8 +323,12 @@ export function QuoteForm({ companyId }: { companyId: string }) {
           {stage?.kind === "upload"
             ? `Envoi des plans (${stage.current} sur ${files.length})…`
             : stage?.kind === "create"
-              ? "Création du devis…"
-              : "Créer le devis"}
+              ? selected.length > 1
+                ? "Création des devis…"
+                : "Création du devis…"
+              : selected.length > 1
+                ? `Créer les ${selected.length} devis`
+                : "Créer le devis"}
         </Button>
         {busy && <p className="text-small text-muted">Restez sur cette page pendant l&apos;envoi des plans.</p>}
       </div>

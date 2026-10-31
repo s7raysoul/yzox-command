@@ -1,9 +1,12 @@
 import { ChevronDown, CircleAlert, Hourglass, MailCheck, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Badge } from "@/components/ui/badge";
+import { cn } from "@/components/ui/cn";
 import { Meta, MetaItem } from "@/components/ui/meta";
 import { Notice } from "@/components/ui/notice";
-import { Panel } from "@/components/ui/panel";
+import { Panel, listClass, rowClass } from "@/components/ui/panel";
+import { formatAmount } from "@/estimates/numbers";
 import { requireUser } from "@/lib/auth";
 import { formatDate, shortDate } from "@/lib/format";
 import { UUID_RE } from "@/lib/validation";
@@ -29,6 +32,21 @@ function clause(text: string) {
   return /^\p{Lu}\p{Ll}/u.test(trimmed) ? trimmed.charAt(0).toLowerCase() + trimmed.slice(1) : trimmed;
 }
 
+/** Prix actuel des articles rattachés aux postes (un article supprimé de la bibliothèque n'y figure plus), par lots d'identifiants. */
+async function libraryPricesOf(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], companyId: string, positions: QuotePosition[]) {
+  const ids = [...new Set(positions.flatMap((p) => (p.matched_item_id && UUID_RE.test(p.matched_item_id) ? [p.matched_item_id] : [])))];
+  const prices = new Map<string, number>();
+  for (let from = 0; from < ids.length; from += 100) {
+    const { data } = await supabase
+      .from("price_items")
+      .select("id, unit_price")
+      .eq("company_id", companyId)
+      .in("id", ids.slice(from, from + 100));
+    for (const item of data ?? []) prices.set(item.id, Number(item.unit_price));
+  }
+  return prices;
+}
+
 export default async function QuotePage({ params }: { params: Promise<{ id: string; quoteId: string }> }) {
   const { id, quoteId } = await params;
   if (!UUID_RE.test(id) || !UUID_RE.test(quoteId)) notFound();
@@ -38,7 +56,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
     supabase
       .from("quotes")
       .select(
-        "id, company_id, title, client_name, client_address, client_email, description, files, status, error, positions, remarks, version, created_at, sent_at, sent_version, sent_to, sent_subject, sent_message_id, send_error",
+        "id, company_id, number, title, client_name, client_address, client_email, description, files, status, error, positions, remarks, version, created_at, sent_at, sent_version, sent_to, sent_subject, sent_message_id, send_error, group_id",
       )
       .eq("id", quoteId)
       .maybeSingle(),
@@ -50,14 +68,28 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
   ]);
   // Le devis doit appartenir à l'entreprise de l'adresse.
   if (!quote || !company || quote.company_id !== company.id) notFound();
+  const stored = (Array.isArray(quote.positions) ? quote.positions : []) as unknown as QuotePosition[];
   // Lu seulement après le contrôle d'accès ci-dessus (clé de service) : adresse d'envoi, sans le mot de passe.
-  const mail = quote.status === "done" ? await mailSettingsSummary(company.id) : null;
+  // Devis créés en même temps pour d'autres entreprises (mêmes plans, mêmes travaux).
+  const [mail, { data: linkedRows }, libraryPrices] = await Promise.all([
+    quote.status === "done" ? mailSettingsSummary(company.id) : null,
+    quote.group_id
+      ? supabase
+          .from("quotes")
+          .select("id, company_id, number, status, total, created_at, sent_at, companies(name)")
+          .eq("group_id", quote.group_id)
+          .neq("id", quote.id)
+      : { data: null },
+    quote.status === "done" ? libraryPricesOf(supabase, company.id, stored) : new Map<string, number>(),
+  ]);
+  const linked = (linkedRows ?? [])
+    .map((q) => ({ ...q, name: q.companies?.name ?? "", failed: q.status === "error" || (q.status === "processing" && isStale(q.created_at)) }))
+    .sort((a, b) => a.name.localeCompare(b.name, "fr-CH"));
 
   const stale = quote.status === "processing" && isStale(quote.created_at);
   const failed = quote.status === "error" || stale;
   const files = (Array.isArray(quote.files) ? quote.files : []) as unknown as PlanReport[];
   // Seul ce que l'éditeur affiche part au navigateur.
-  const stored = (Array.isArray(quote.positions) ? quote.positions : []) as unknown as QuotePosition[];
   const positions: EditorPosition[] = stored.map((p) => ({
     cfc: p.cfc,
     designation: p.designation,
@@ -68,6 +100,8 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
     confidence: p.confidence,
     source: p.source,
     note: p.note,
+    edited: p.edited === true,
+    library_price: p.matched_item_id ? (libraryPrices.get(p.matched_item_id) ?? null) : null,
   }));
   const proposed = quoteEmail(quote, company, quoteTotals(stored));
   // Marqué comme envoyé à la main (entreprise sans réglages d'envoi) : ni objet ni e-mail enregistrés.
@@ -80,6 +114,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
         title={quote.title}
         description={
           <Meta>
+            <MetaItem kind="reference">Devis n° {quote.number}</MetaItem>
             <MetaItem kind="person">{quote.client_name}</MetaItem>
             <MetaItem kind="date">Créé le {shortDate(quote.created_at)}</MetaItem>
           </Meta>
@@ -176,6 +211,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
 
           <QuoteEditor
             quoteId={quote.id}
+            companyName={company.name}
             version={quote.version}
             title={quote.title}
             clientName={quote.client_name}
@@ -194,6 +230,35 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
             }}
           />
         </>
+      )}
+
+      {linked.length > 0 && (
+        <Panel title="Devis liés" description="Créés en même temps pour d'autres entreprises, avec les mêmes plans et les mêmes travaux." flush>
+          <ul className={cn(listClass, "border-t border-line")}>
+            {linked.map((q) => (
+              <li key={q.id}>
+                <Link href={`/entreprises/${q.company_id}/devis/${q.id}`} className={rowClass}>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+                      <p className="min-w-0 font-medium break-words text-fg">{q.name}</p>
+                      {q.status === "processing" && !q.failed && <Badge dot>Lecture en cours</Badge>}
+                      {q.failed && <Badge tone="danger">Échec</Badge>}
+                      {q.sent_at && <Badge tone="success">Envoyé</Badge>}
+                    </div>
+                    <Meta className="mt-1">
+                      <MetaItem kind="reference">N° {q.number}</MetaItem>
+                    </Meta>
+                  </div>
+                  {q.status === "done" && q.total !== null && (
+                    <span className="shrink-0 text-right font-medium whitespace-nowrap text-fg tabular-nums">
+                      <span className="sr-only">Total hors taxes </span>CHF {formatAmount(Number(q.total))}
+                    </span>
+                  )}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Panel>
       )}
 
       <Panel

@@ -10,6 +10,7 @@ import { formatAmount } from "@/estimates/numbers";
 import { requireUser } from "@/lib/auth";
 import { shortDate } from "@/lib/format";
 import { UUID_RE } from "@/lib/validation";
+import { quoteCompanies } from "@/quotes/companies";
 import { QUOTE_STALE_MS } from "@/quotes/limits";
 import type { QuotePosition } from "@/quotes/positions";
 import { PageHeader } from "../../../page-header";
@@ -27,16 +28,18 @@ export default async function QuotesPage({ params }: { params: Promise<{ id: str
   if (!UUID_RE.test(id)) notFound();
   const { supabase } = await requireUser();
 
-  const [{ data: company }, { count: priceCount }, { data: quotes, count: quoteCount }] = await Promise.all([
+  const [{ data: company }, { count: priceCount }, { data: quotes, count: quoteCount }, choices] = await Promise.all([
     supabase.from("companies").select("id, name").eq("id", id).maybeSingle(),
     supabase.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", id),
     // Les postes servent seulement à compter les prix manquants de chaque devis.
     supabase
       .from("quotes")
-      .select("id, title, client_name, status, total, positions, created_at, sent_at", { count: "exact" })
+      .select("id, number, title, client_name, status, total, positions, created_at, sent_at", { count: "exact" })
       .eq("company_id", id)
       .order("created_at", { ascending: false })
       .limit(MAX_LISTED),
+    // Les autres entreprises de l'équipe : le même devis peut être préparé pour plusieurs à la fois.
+    quoteCompanies(supabase),
   ]);
   if (!company) notFound();
 
@@ -61,7 +64,7 @@ export default async function QuotesPage({ params }: { params: Promise<{ id: str
 
       <Panel title="Nouveau devis">
         {priceCount ? (
-          <QuoteForm companyId={company.id} />
+          <QuoteForm companies={choices} companyId={company.id} />
         ) : (
           <div className="flex flex-col gap-3 rounded-row bg-surface-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
             <p className="flex items-start gap-2.5 text-fg-2">
@@ -103,6 +106,7 @@ export default async function QuotesPage({ params }: { params: Promise<{ id: str
                       )}
                     </div>
                     <Meta className="mt-1">
+                      <MetaItem kind="reference">N° {q.number}</MetaItem>
                       <MetaItem kind="person">{q.client_name}</MetaItem>
                       <MetaItem kind="date">Créé le {shortDate(q.created_at)}</MetaItem>
                     </Meta>

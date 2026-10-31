@@ -151,7 +151,7 @@ export function CompanyForm({
         </div>
       </FormSection>
 
-      <FormSection title="Renseignements administratifs" description="Repris dans les offres et les dossiers d'appel d'offres.">
+      <FormSection title="Renseignements administratifs" description="Repris dans les offres, les devis et les dossiers d'appel d'offres.">
         <div className="grid gap-5 sm:grid-cols-2">
           <Field label="Raison sociale complète" hint="Ex. « MS Charpente et Couverture Sàrl ».">
             <input name="legal_name" defaultValue={company?.legal_name ?? ""} className={inputClass} />
@@ -190,6 +190,25 @@ export function CompanyForm({
               inputMode="numeric"
               defaultValue={company?.founded_year ?? ""}
               className={cn(inputClass, "tabular-nums")}
+            />
+          </Field>
+          <Field label="Validité des devis (jours)" hint="Date limite imprimée sur chaque devis, comptée depuis sa date.">
+            <input
+              name="quote_validity_days"
+              type="number"
+              min={1}
+              max={365}
+              inputMode="numeric"
+              defaultValue={company?.quote_validity_days ?? 30}
+              className={cn(inputClass, "tabular-nums")}
+            />
+          </Field>
+          <Field label="Conditions de paiement des devis" hint="Imprimées sous les totaux. Laissez vide pour n'en mettre aucune.">
+            <input
+              name="quote_payment_terms"
+              maxLength={500}
+              defaultValue={company ? (company.quote_payment_terms ?? "") : "Payable à 30 jours net."}
+              className={inputClass}
             />
           </Field>
         </div>

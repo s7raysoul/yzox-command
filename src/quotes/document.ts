@@ -7,27 +7,47 @@ import { quoteTotals, type QuotePosition } from "./positions";
 
 type CompanyFields = Pick<
   Tables<"companies">,
-  "name" | "legal_name" | "address" | "phone" | "email" | "website" | "uid_number" | "base_locality" | "signatory_name" | "signatory_role"
+  | "name"
+  | "legal_name"
+  | "address"
+  | "phone"
+  | "email"
+  | "website"
+  | "uid_number"
+  | "base_locality"
+  | "signatory_name"
+  | "signatory_role"
+  | "quote_validity_days"
+  | "quote_payment_terms"
 >;
-type QuoteFields = Pick<Tables<"quotes">, "title" | "client_name" | "client_address" | "positions" | "created_at">;
+type QuoteFields = Pick<Tables<"quotes">, "number" | "title" | "client_name" | "client_address" | "positions" | "created_at">;
 
 export const QUOTE_COMPANY_COLUMNS =
-  "name, legal_name, address, phone, email, website, uid_number, base_locality, signatory_name, signatory_role, logo_path";
+  "name, legal_name, address, phone, email, website, uid_number, base_locality, signatory_name, signatory_role, quote_validity_days, quote_payment_terms, logo_path";
 
 const longDate = new Intl.DateTimeFormat("fr-CH", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Zurich" });
+const zurichDay = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Europe/Zurich" });
+
+/** Jour (heure suisse) `days` jours après `date`, à midi UTC : le même jour une fois formaté à Zurich, changement d'heure compris. */
+function addDays(date: Date, days: number) {
+  const [year, month, day] = zurichDay.format(date).split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days, 12));
+}
 
 export type QuoteDocument = ReturnType<typeof quoteDocument>;
 
 /**
  * Contenu du devis exporté. Date imprimée : `date` si elle est donnée (envoi au client), sinon la création du devis ;
- * la même dans le PDF et dans l'Excel.
+ * la même dans le PDF et dans l'Excel. La validité court à partir de cette date.
  */
 export function quoteDocument(company: CompanyFields, quote: QuoteFields, logo: Logo | null, date?: string | Date) {
   const positions = (quote.positions ?? []) as unknown as QuotePosition[];
   const companyName = company.legal_name ?? company.name;
+  const printed = new Date(date ?? quote.created_at);
   return {
     logo,
     companyName,
+    number: quote.number,
     companyLines: [
       ...(company.address ?? "").split(/\r?\n|,\s*(?=\d{4}\b)/).map((l) => l.trim()),
       [company.phone && `Tél. ${company.phone}`, company.email].filter(Boolean).join("   "),
@@ -36,14 +56,16 @@ export function quoteDocument(company: CompanyFields, quote: QuoteFields, logo: 
     ].filter(Boolean),
     clientLines: [quote.client_name ?? "", ...(quote.client_address ?? "").split(/\r?\n/)].map((l) => l.trim()).filter(Boolean),
     title: quote.title,
-    place: `${company.base_locality ? `${company.base_locality}, le ` : "Le "}${longDate.format(new Date(date ?? quote.created_at))}`,
+    place: `${company.base_locality ? `${company.base_locality}, le ` : "Le "}${longDate.format(printed)}`,
+    validUntil: `Valable jusqu'au ${longDate.format(addDays(printed, company.quote_validity_days))}`,
+    paymentTerms: company.quote_payment_terms?.trim() ? `Conditions de paiement : ${company.quote_payment_terms.trim()}` : null,
     signatory: [company.signatory_name, company.signatory_role].filter(Boolean) as string[],
     positions,
     totals: quoteTotals(positions),
   };
 }
 
-/** Nom du fichier téléchargé : « Devis - Entreprise - Chantier.ext », sans caractères interdits. */
-export function quoteFileName(companyName: string, title: string, extension: "pdf" | "xlsx") {
-  return `Devis - ${companyName} - ${title.slice(0, 60)}.${extension}`.replace(/[\\/:*?"<>|\r\n]/g, "-");
+/** Nom du fichier téléchargé : « Devis 2026-001 - Entreprise - Chantier.ext », sans caractères interdits. */
+export function quoteFileName(number: string, companyName: string, title: string, extension: "pdf" | "xlsx") {
+  return `Devis ${number} - ${companyName} - ${title.slice(0, 60)}.${extension}`.replace(/[\\/:*?"<>|\r\n]/g, "-");
 }

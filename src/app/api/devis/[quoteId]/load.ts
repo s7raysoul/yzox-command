@@ -15,7 +15,7 @@ export async function readQuoteDocument(supabase: SupabaseClient<Database>, quot
   const { data: quote } = await supabase
     .from("quotes")
     .select(
-      `id, company_id, status, version, title, client_name, client_address, client_email, positions, total, created_at, sent_at, sent_version, sent_message_id, outcome, quoted_at, companies(${QUOTE_COMPANY_COLUMNS}, signature)`,
+      `id, company_id, status, version, number, title, client_name, client_address, client_email, positions, total, created_at, sent_at, sent_version, sent_message_id, outcome, quoted_at, companies(${QUOTE_COMPANY_COLUMNS}, signature)`,
     )
     .eq("id", quoteId)
     .maybeSingle();
@@ -26,7 +26,7 @@ export async function readQuoteDocument(supabase: SupabaseClient<Database>, quot
   // Un devis marqué à la main ou modifié depuis l'envoi n'a pas de date d'envoi connue pour ce contenu.
   const sentDate = quote.sent_message_id !== null && quote.sent_version === quote.version ? quote.sent_at : null;
   const doc = quoteDocument(company, quote, logo, options.date ?? sentDate ?? undefined);
-  return { doc, fileName: (extension: "pdf" | "xlsx") => quoteFileName(doc.companyName, doc.title, extension), quote, company };
+  return { doc, fileName: (extension: "pdf" | "xlsx") => quoteFileName(doc.number, doc.companyName, doc.title, extension), quote, company };
 }
 
 /**

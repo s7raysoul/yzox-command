@@ -292,7 +292,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           </p>
         </div>
         {data.companies.length > 0 && (
-          // Devis sur plans : on choisit l'entreprise, puis on arrive sur le formulaire du devis.
+          // Devis sur plans : on choisit l'entreprise (ou plusieurs), puis on arrive sur le formulaire du devis.
           <Menu
             label="Nouveau devis : choisir l'entreprise"
             className="max-sm:w-full"
@@ -311,6 +311,15 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
                 {c.name}
               </Link>
             ))}
+            {/* Mêmes plans et mêmes travaux, un devis par entreprise cochée : seulement s'il y a de quoi en cocher plusieurs. */}
+            {data.companies.length > 1 && (
+              <>
+                <div role="separator" className="my-1 border-t border-line" />
+                <Link href="/devis/nouveau" role="menuitem" className={menuItemClass}>
+                  Plusieurs entreprises…
+                </Link>
+              </>
+            )}
           </Menu>
         )}
       </header>
