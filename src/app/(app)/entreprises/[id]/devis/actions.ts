@@ -326,7 +326,7 @@ export async function duplicateQuote(quoteId: string): Promise<{ error?: string 
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
   const { data: quote } = await supabase
     .from("quotes")
-    .select("company_id, status, title, client_name, client_address, client_email, description, files, positions, remarks, total")
+    .select("company_id, status, title, client_name, client_address, client_email, description, files, positions, remarks, total, project_id")
     .eq("id", quoteId)
     .maybeSingle();
   if (!quote) return { error: "Devis introuvable." };
@@ -347,6 +347,8 @@ export async function duplicateQuote(quoteId: string): Promise<{ error?: string 
       positions: quote.positions,
       remarks: quote.remarks,
       total: quote.total,
+      // La variante reste reliée au projet d'origine, s'il y en a un.
+      project_id: quote.project_id,
       status: "done",
       created_by: user.id,
     })
@@ -355,6 +357,7 @@ export async function duplicateQuote(quoteId: string): Promise<{ error?: string 
   if (error || !copy) return { error: "Duplication impossible. Réessayez." };
 
   revalidatePath(`/entreprises/${quote.company_id}/devis`);
+  if (quote.project_id) revalidatePath(`/projets/${quote.project_id}`);
   redirect(`/entreprises/${quote.company_id}/devis/${copy.id}`);
 }
 
@@ -362,7 +365,7 @@ export async function duplicateQuote(quoteId: string): Promise<{ error?: string 
 export async function deleteQuote(quoteId: string): Promise<{ error?: string }> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
-  const { data: quote } = await supabase.from("quotes").select("company_id, plans_folder").eq("id", quoteId).maybeSingle();
+  const { data: quote } = await supabase.from("quotes").select("company_id, plans_folder, project_id").eq("id", quoteId).maybeSingle();
   if (!quote) return { error: "Devis introuvable." };
 
   const { error } = await supabase.from("quotes").delete().eq("id", quoteId);
@@ -373,8 +376,9 @@ export async function deleteQuote(quoteId: string): Promise<{ error?: string }> 
   }
 
   revalidatePath(`/entreprises/${quote.company_id}/devis`);
-  // Un devis envoyé disparaît aussi du suivi et de l'accueil.
+  // Un devis envoyé disparaît aussi du suivi et de l'accueil, et de la fiche de son projet.
   revalidatePath("/suivi");
   revalidatePath("/");
+  if (quote.project_id) revalidatePath(`/projets/${quote.project_id}`);
   redirect(`/entreprises/${quote.company_id}/devis`);
 }

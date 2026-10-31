@@ -109,6 +109,10 @@ Mise à jour « application installable et alertes » (31.10.2026) : 1 migration
 
 Mise à jour « acceptation des devis en ligne » (31.10.2026) : 1 migration, `20261031180000_acceptation_devis.sql`. Elle ajoute les colonnes `quotes.accept_token_hash` (empreinte du jeton du lien d'acceptation envoyé au client), `quotes.accept_until` (fin de validité du devis envoyé), `quotes.accepted_at`, `quotes.accepted_name`, `quotes.accepted_version`, `quotes.accepted_title` et `quotes.accepted_gross`, écrites par le serveur seulement, et la table `quote_sent_pdfs` (PDF envoyé avec le lien, réservée au serveur) ; aucune donnée n'est modifiée. `APP_URL` doit être renseignée sur Netlify : sinon les liens d'acceptation des e-mails pointent vers l'adresse de la requête. Seuls les devis envoyés après la mise à jour contiennent un lien d'acceptation.
 
+Mise à jour « devis depuis un projet » (01.11.2026) : 1 migration, `20261101100000_devis_projet.sql`. Elle ajoute la colonne `quotes.project_id` (projet trouvé d'où le devis a été ouvert, fixé à la création ; un projet supprimé laisse ses devis, détachés) ; les devis existants ne sont reliés à aucun projet. Le plan publié par le SITN (Neuchâtel) est récupéré pendant la création du devis : le site doit pouvoir joindre `https://sitn.ne.ch` (aucun réglage).
+
+Mise à jour « plans du dossier d'appel d'offres » (01.11.2026) : 1 migration, `20261101110000_plans_dossier.sql`. Elle ajoute la table `project_plan_files` (plans gardés des dossiers d'appel d'offres déposés, lisible par l'équipe, écrite par le serveur seulement) ; aucune donnée n'est modifiée. Seuls les dossiers déposés après la mise à jour gardent leurs plans (dans le dépôt `dossiers`, sous `dossier-plans/`) ; la tâche `daily` les supprime après 120 jours.
+
 Après le déploiement :
 - les nouvelles fonctions planifiées (`daily-followups`, `daily-architects`, `daily-digest`) apparaissent dans **Logs → Functions** de Netlify ;
 - dans chaque fiche entreprise, renseigne la **localité de base** et le **rayon** (sinon aucun projet n'est écarté) ;

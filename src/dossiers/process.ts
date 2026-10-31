@@ -1,20 +1,43 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { Json } from "@/lib/database.types";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { UUID_RE } from "@/lib/validation";
 import { DOSSIER_MODEL, extractDossier } from "./extract";
 import { prepareDocuments } from "./files";
+import { keepDossierPlans } from "./plans";
 
 export const DOSSIER_BUCKET = "dossiers";
+export const MAX_DOSSIER_FILES = 100;
 
 /**
- * Lit un dossier déposé dans le stockage, établit la fiche avec l'IA, puis supprime les fichiers :
- * seuls la fiche et la liste des fichiers lus sont conservés.
+ * Fichier déposé par le navigateur pour ce projet : <projet>/<uuid>/<nom>. Tout autre chemin (plans gardés sous
+ * dossier-plans/, dossier d'un autre projet) n'est jamais lu ni supprimé par le serveur.
+ */
+export function isDossierUpload(projectId: string, path: string) {
+  const [folder, unique, name, ...rest] = String(path ?? "").split("/");
+  return (
+    UUID_RE.test(projectId) &&
+    folder === projectId &&
+    UUID_RE.test(unique ?? "") &&
+    /^[\w.-]+$/.test(name ?? "") &&
+    name !== "." &&
+    name !== ".." &&
+    rest.length === 0
+  );
+}
+
+/**
+ * Lit un dossier déposé dans le stockage, établit la fiche avec l'IA, puis supprime les fichiers : seuls la fiche, la liste
+ * des fichiers lus et une copie des PDF et images (plans pour les devis, gardés 120 jours) sont conservés.
  */
 export async function processDossier(projectId: string, paths: string[], userId: string | null) {
   const supabase = createAdminClient();
   const storage = supabase.storage.from(DOSSIER_BUCKET);
+  // Contrôle refait ici : la suppression finale utilise la clé de service.
+  const removable = paths.filter((p) => isDossierUpload(projectId, p));
 
   try {
+    if (removable.length !== paths.length) throw new Error("Fichiers invalides.");
     const { data: project } = await supabase
       .from("projects")
       .select("title, description, canton, commune")
@@ -29,7 +52,9 @@ export async function processDossier(projectId: string, paths: string[], userId:
         return { name: path.split("/").pop()!, data: new Uint8Array(await data.arrayBuffer()) };
       }),
     );
-    const { documents, reports } = await prepareDocuments(uploads);
+    const { documents, reports, plans } = await prepareDocuments(uploads);
+    // Copiés avant la suppression des fichiers déposés, même si le dossier se révèle illisible pour l'IA.
+    await keepDossierPlans(supabase, projectId, plans).catch((e) => console.error("Plans du dossier non gardés :", e));
     const base = { project_id: projectId, files: reports as unknown as NonNullable<Json>, model: DOSSIER_MODEL, uploaded_by: userId };
 
     if (documents.length === 0) {
@@ -69,6 +94,6 @@ export async function processDossier(projectId: string, paths: string[], userId:
       throw new Error(message);
     }
   } finally {
-    await storage.remove(paths);
+    if (removable.length > 0) await storage.remove(removable);
   }
 }

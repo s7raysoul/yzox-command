@@ -1,6 +1,7 @@
 import ExcelJS from "exceljs";
 import { unzipSync } from "fflate";
 import mammoth from "mammoth";
+import { PLAN_EXTENSIONS } from "@/quotes/limits";
 
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 const MAX_UNZIPPED_BYTES = 150 * 1024 * 1024; // garde-fou contre les archives piégées
@@ -14,6 +15,9 @@ export type DossierDocument =
   | { name: string; kind: "text"; text: string };
 
 type RawFile = { name: string; data: Uint8Array };
+
+/** PDF ou image du dossier, gardé pour les devis sur plans ; son compte rendu reçoit la suite donnée. */
+export type DossierPlanFile = RawFile & { report: FileReport };
 
 function extension(name: string) {
   return name.toLowerCase().split(".").pop() ?? "";
@@ -99,14 +103,19 @@ function truncate(text: string) {
   return text.length > MAX_TEXT_CHARS ? `${text.slice(0, MAX_TEXT_CHARS)}\n[… texte tronqué]` : text;
 }
 
-/** Transforme les fichiers déposés en documents lisibles par l'IA, avec un compte rendu par fichier. */
+/**
+ * Transforme les fichiers déposés en documents lisibles par l'IA, avec un compte rendu par fichier, et met de côté les
+ * PDF et images (ZIP dépliés) pour les devis sur plans.
+ */
 export async function prepareDocuments(uploads: RawFile[]) {
   const reports: FileReport[] = [];
   const documents: DossierDocument[] = [];
+  const plans: DossierPlanFile[] = [];
 
   for (const file of expandZips(uploads, reports)) {
     const size = file.data.length;
     const ext = extension(file.name);
+    let report: FileReport = { name: file.name, size, used: true };
     try {
       if (ext === "pdf") {
         documents.push({ name: file.name, kind: "pdf", data: Buffer.from(file.data) });
@@ -118,13 +127,13 @@ export async function prepareDocuments(uploads: RawFile[]) {
       } else if (["txt", "csv", "md"].includes(ext)) {
         documents.push({ name: file.name, kind: "text", text: truncate(new TextDecoder().decode(file.data)) });
       } else {
-        reports.push({ name: file.name, size, used: false, note: "Format non lu (plans, images, anciens formats Office…)" });
-        continue;
+        report = { name: file.name, size, used: false, note: "Format non lu (plans, images, anciens formats Office…)" };
       }
-      reports.push({ name: file.name, size, used: true });
     } catch (e) {
-      reports.push({ name: file.name, size, used: false, note: `Illisible : ${(e as Error).message}` });
+      report = { name: file.name, size, used: false, note: `Illisible : ${(e as Error).message}` };
     }
+    reports.push(report);
+    if ((PLAN_EXTENSIONS as readonly string[]).includes(ext)) plans.push({ ...file, report });
   }
-  return { documents, reports };
+  return { documents, reports, plans };
 }

@@ -1,4 +1,4 @@
-import { ChevronDown, CircleAlert, CircleCheck, Hourglass, MailCheck, TriangleAlert } from "lucide-react";
+import { ChevronDown, CircleAlert, CircleCheck, Hourglass, LayoutList, MailCheck, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
@@ -8,11 +8,11 @@ import { Notice } from "@/components/ui/notice";
 import { Panel, listClass, rowClass } from "@/components/ui/panel";
 import { formatAmount } from "@/estimates/numbers";
 import { requireUser } from "@/lib/auth";
-import { formatDate, shortDate } from "@/lib/format";
+import { formatDate, projectHeading, shortDate } from "@/lib/format";
 import { UUID_RE } from "@/lib/validation";
 import { mailSettingsSummary } from "@/mail/send";
 import { quoteEmail } from "@/quotes/email";
-import { QUOTE_STALE_MS } from "@/quotes/limits";
+import { QUOTE_STALE_MS, SITN_PLAN_NAME } from "@/quotes/limits";
 import { quoteTotals, type QuotePosition } from "@/quotes/positions";
 import { PageHeader } from "../../../../page-header";
 import { AutoRefresh } from "./auto-refresh";
@@ -56,7 +56,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
     supabase
       .from("quotes")
       .select(
-        "id, company_id, number, title, client_name, client_address, client_email, description, files, status, error, positions, remarks, version, created_at, sent_at, sent_version, sent_to, sent_subject, sent_message_id, send_error, group_id, accepted_at, accepted_name, accepted_version",
+        "id, company_id, number, title, client_name, client_address, client_email, description, files, status, error, positions, remarks, version, created_at, sent_at, sent_version, sent_to, sent_subject, sent_message_id, send_error, group_id, accepted_at, accepted_name, accepted_version, projects(id, title, description, nature, project_analyses(summary))",
       )
       .eq("id", quoteId)
       .maybeSingle(),
@@ -117,6 +117,17 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
             <MetaItem kind="reference">Devis n° {quote.number}</MetaItem>
             <MetaItem kind="person">{quote.client_name}</MetaItem>
             <MetaItem kind="date">Créé le {shortDate(quote.created_at)}</MetaItem>
+            {/* Devis ouvert depuis la fiche d'un projet trouvé : retour vers le projet. */}
+            <MetaItem icon={<LayoutList aria-hidden />} wrap>
+              {quote.projects && (
+                <>
+                  Projet :{" "}
+                  <Link href={`/projets/${quote.projects.id}`} className="font-medium text-accent hover:underline">
+                    {projectHeading(quote.projects)}
+                  </Link>
+                </>
+              )}
+            </MetaItem>
           </Meta>
         }
       />
@@ -203,6 +214,8 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
                       {files.map((f, i) => (
                         <li key={i} className="break-words">
                           {f.name}
+                          {/* Plan récupéré auprès du SITN : la source est citée, comme l'exige son fair use. */}
+                          {f.name === SITN_PLAN_NAME && <span className="text-muted">, © SITN</span>}
                           {f.note && <span className="text-muted"> ({clause(f.note)})</span>}
                         </li>
                       ))}

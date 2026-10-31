@@ -3,9 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { PRICE_BUCKET } from "@/estimates/library";
 import { ADMIN_ONLY, isAdmin, requireUser } from "@/lib/auth";
+import { copyDossierPlans } from "@/dossiers/plans";
+import { MAX_DOSSIER_FILES, isDossierUpload } from "@/dossiers/process";
 import { startJob, type JobType } from "@/jobs/run";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { MAX_QUOTE_COMPANIES, planFolder } from "@/quotes/limits";
+import { SITN_PLAN_UNAVAILABLE, hasPublishedPlan, storePublishedPlan } from "@/quotes/sitn-plan";
 import { isPlanFolder, listPlans, removePlanFolder } from "@/quotes/storage";
 import { UUID_RE, isEmail } from "@/lib/validation";
 
@@ -59,9 +62,17 @@ export async function startDigestTest() {
 }
 
 export async function startDossier(projectId: string, paths: string[]) {
-  // Les chemins doivent appartenir au dossier de ce projet dans le stockage.
-  if (paths.length === 0 || paths.some((p) => !p.startsWith(`${projectId}/`))) return { error: "Fichiers invalides." };
-  return start("dossier", { projectId, paths });
+  const { supabase } = await requireUser();
+  // Les chemins doivent être des fichiers déposés dans le dossier de ce projet : le serveur les supprime avec la clé de service.
+  const list = Array.isArray(paths) ? paths.map(String) : [];
+  if (!UUID_RE.test(projectId)) return { error: "Projet introuvable." };
+  if (list.length === 0 || list.length > MAX_DOSSIER_FILES || list.some((p) => !isDossierUpload(projectId, p))) {
+    return { error: "Fichiers invalides." };
+  }
+  // Projet relu avec les droits de l'utilisateur : un compte hors de l'équipe ne peut pas remplacer les plans gardés.
+  const { data: project } = await supabase.from("projects").select("id").eq("id", projectId).maybeSingle();
+  if (!project) return { error: "Projet introuvable." };
+  return start("dossier", { projectId, paths: list });
 }
 
 // Série de prix déjà déposée dans le stockage par le navigateur : <projet>/chiffrage/<uuid>/<nom du fichier>.
@@ -91,6 +102,12 @@ export type QuoteInput = {
   clientEmail?: string;
   description: string;
   folder: string;
+  // Projet trouvé d'où le devis a été ouvert (« Devis sur plans » de la fiche projet) : enregistré une fois pour toutes.
+  projectId?: string;
+  // Projet de Neuchâtel avec un plan publié par le SITN : le serveur le récupère et le joint aux plans déposés (facultatifs).
+  publishedPlan?: boolean;
+  // Plans gardés du dossier d'appel d'offres de ce projet (project_plan_files) : le serveur les copie avec les plans déposés.
+  dossierPlans?: string[];
 };
 
 function checkQuoteInput(input: QuoteInput) {
@@ -112,9 +129,15 @@ function checkQuoteInput(input: QuoteInput) {
  * Devis sur plans pour une ou plusieurs entreprises : les plans sont déjà dans le stockage, dans le dossier de la première
  * (plans/<entreprise>/<uuid>/…). Une seule entreprise : son devis lit ce dossier. Plusieurs : chacune reçoit sa copie des
  * plans et son devis « en cours » (reliés par group_id), puis les lectures partent et le dossier déposé est supprimé.
- * Tout refus supprime les plans déposés, les copies et les devis déjà enregistrés.
+ * Avec publishedPlan, le plan publié par le SITN est d'abord ajouté au dossier déposé, qui peut alors être vide ; de même
+ * pour les plans du dossier d'appel d'offres cochés (dossierPlans), copiés depuis le stockage.
+ * Tout refus supprime les plans déposés, les copies et les devis déjà enregistrés. publishedPlanUnavailable : le refus vient du
+ * plan publié, que le formulaire cesse alors de demander.
  */
-export async function startQuotes(companyIds: string[], input: QuoteInput): Promise<{ quoteIds?: string[]; error?: string }> {
+export async function startQuotes(
+  companyIds: string[],
+  input: QuoteInput,
+): Promise<{ quoteIds?: string[]; error?: string; publishedPlanUnavailable?: boolean }> {
   const { supabase, user } = await requireUser();
   const ids = Array.isArray(companyIds) ? companyIds.map(String) : [];
   const folder = String(input?.folder ?? "");
@@ -134,8 +157,22 @@ export async function startQuotes(companyIds: string[], input: QuoteInput): Prom
     if (invalid) return { error: invalid };
     // Vérifiée avant les copies : sans clé, aucune lecture ne partirait.
     if (!process.env.ANTHROPIC_API_KEY) return { error: "Clé API Anthropic manquante." };
-    const listed = await listPlans(admin, folder);
-    if ("error" in listed) return { error: listed.error };
+    // Projet relu avec le client de l'utilisateur : un identifiant inconnu ou illisible pour lui n'est jamais enregistré.
+    const projectId = input.projectId ? String(input.projectId) : null;
+    let sitnRef: string | null = null;
+    if (projectId) {
+      const { data: project } = UUID_RE.test(projectId)
+        ? await supabase.from("projects").select("id, source, source_ref, raw, inquiry_end").eq("id", projectId).maybeSingle()
+        : { data: null };
+      if (!project) return { error: "Projet introuvable : rouvrez le devis depuis la fiche du projet." };
+      if (input.publishedPlan === true) {
+        // Enquête close ou sans plan : refusé avant toute requête au SITN.
+        if (!hasPublishedPlan(project)) return { error: SITN_PLAN_UNAVAILABLE, publishedPlanUnavailable: true };
+        sitnRef = project.source_ref;
+      }
+    }
+    const dossierPlans = Array.isArray(input.dossierPlans) ? input.dossierPlans.map(String) : [];
+    if (dossierPlans.length > 0 && !projectId) return { error: "Plans du dossier invalides : rechargez la page." };
 
     const [{ data: companies }, counts] = await Promise.all([
       supabase.from("companies").select("id, name").in("id", ids),
@@ -151,6 +188,18 @@ export async function startQuotes(companyIds: string[], input: QuoteInput): Prom
           : `Bibliothèque de prix vide pour ${names.get(ids[empty])} : ajoutez d'abord ses prix ou décochez-la.`,
       };
     }
+
+    // Récupéré après tous les contrôles : une seule requête au SITN par devis, et seulement s'il peut partir.
+    if (sitnRef) {
+      const fetched = await storePublishedPlan(admin, folder, sitnRef);
+      if (fetched.error) return { error: fetched.error, publishedPlanUnavailable: fetched.unavailable };
+    }
+    if (projectId && dossierPlans.length > 0) {
+      const copied = await copyDossierPlans(supabase, admin, projectId, dossierPlans, folder);
+      if (copied.error) return { error: copied.error };
+    }
+    const listed = await listPlans(admin, folder);
+    if ("error" in listed) return { error: listed.error };
 
     const storage = admin.storage.from(PRICE_BUCKET);
     const groupId = single ? null : crypto.randomUUID();
@@ -175,6 +224,7 @@ export async function startQuotes(companyIds: string[], input: QuoteInput): Prom
           plans_folder: target,
           files: listed.plans.map((p) => ({ name: p.name, size: p.size })),
           group_id: groupId,
+          project_id: projectId,
           created_by: user.id,
         })
         .select("id")
@@ -197,6 +247,7 @@ export async function startQuotes(companyIds: string[], input: QuoteInput): Prom
       kept.add(quoteId);
     }
     for (const companyId of ids) revalidatePath(`/entreprises/${companyId}/devis`);
+    if (projectId) revalidatePath(`/projets/${projectId}`);
     return { quoteIds: created.map((c) => c.quoteId) };
   } finally {
     // Devis non lancés : supprimés avec leurs plans, qui ne seront jamais lus. Le dossier déposé n'est gardé que s'il est lu.

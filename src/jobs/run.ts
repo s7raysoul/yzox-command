@@ -4,6 +4,7 @@ import { ACTIVE_SOURCES } from "@/collectors";
 import { runCollectors } from "@/collectors/run";
 import type { SourceCode } from "@/collectors/types";
 import { runDigest } from "@/digest/send";
+import { cleanupDossierPlans } from "@/dossiers/plans";
 import { processDossier } from "@/dossiers/process";
 import { runEstimate } from "@/estimates/run";
 import { runFollowUps } from "@/followups/run";
@@ -118,7 +119,9 @@ export async function executeJob(jobId: string) {
         const geocoded = await geocodeMissingCompanies(supabase).catch(() => null);
         // Devis sur plans : lectures interrompues passées en échec et plans abandonnés supprimés du stockage.
         const quotes = await cleanupQuotes(supabase).catch(() => null);
-        result = { started, geocoded: geocoded?.updated ?? null, quotes };
+        // Plans gardés des dossiers d'appel d'offres : supprimés après 120 jours, ou dès que leur projet n'existe plus.
+        const dossierPlans = await cleanupDossierPlans(supabase).catch(() => null);
+        result = { started, geocoded: geocoded?.updated ?? null, quotes, dossierPlans };
         break;
       }
       case "followups":

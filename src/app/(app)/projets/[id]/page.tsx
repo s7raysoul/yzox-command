@@ -1,13 +1,14 @@
-import { CircleAlert, ExternalLink, FolderOpen, Hourglass, Newspaper, TriangleAlert } from "lucide-react";
+import { CircleAlert, ExternalLink, FilePlus2, FolderOpen, Hourglass, Newspaper, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Analysis } from "@/analysis/prompt";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { ButtonLink, buttonClass } from "@/components/ui/button";
+import { cn } from "@/components/ui/cn";
 import { Deadline } from "@/components/ui/deadline";
-import { MetaItem } from "@/components/ui/meta";
+import { Meta, MetaItem } from "@/components/ui/meta";
 import { Notice } from "@/components/ui/notice";
-import { Panel, listClass } from "@/components/ui/panel";
+import { Panel, listClass, rowClass } from "@/components/ui/panel";
 import { ScoreBadge, SCORE_LABELS } from "@/components/ui/score";
 import { Tag } from "@/components/ui/tag";
 import type { FileReport } from "@/dossiers/files";
@@ -17,6 +18,7 @@ import { requireUser } from "@/lib/auth";
 import { formatDate, formatDateTime, projectHeading, relativeDateTime, shortDate, todayZurich } from "@/lib/format";
 import { officialReference, vaudFaoNumber } from "@/lib/references";
 import { CFC_LABELS, SOURCE_LABELS } from "@/lib/referentiels";
+import { QUOTE_STALE_MS } from "@/quotes/limits";
 import { PageHeader } from "../../page-header";
 import { DossierFiche } from "./dossier-fiche";
 import { DossierUpload } from "./dossier-upload";
@@ -44,6 +46,16 @@ const PROCESS_TYPES: Record<string, string> = {
   direct: "Gré à gré",
 };
 const YES_NO: Record<string, string> = { yes: "Oui", no: "Non" };
+
+/** Statut d'un devis sur plans dans la liste de la fiche : une lecture « en cours » depuis trop longtemps a été interrompue. */
+function quoteStatus(q: { status: string; created_at: string; sent_at: string | null; accepted_at: string | null }) {
+  const stale = q.status === "processing" && Date.now() - Date.parse(q.created_at) > QUOTE_STALE_MS;
+  if (q.status === "error" || stale) return { label: "Échec", tone: "danger" as const };
+  if (q.status === "processing") return { label: "Lecture en cours", tone: "neutral" as const, dot: true };
+  if (q.accepted_at) return { label: "Accepté", tone: "success" as const };
+  if (q.sent_at) return { label: "Envoyé", tone: "success" as const };
+  return { label: "Prêt", tone: "neutral" as const };
+}
 
 type Raw = Record<string, unknown>;
 
@@ -96,7 +108,7 @@ export default async function ProjectPage({
   const { chiffrage } = await searchParams;
   const { supabase, user } = await requireUser();
 
-  const [{ data: project }, { data: matches }, { data: dossier }, { data: companies }, { data: drafts }, { data: estimates }, { data: notes }] = await Promise.all([
+  const [{ data: project }, { data: matches }, { data: dossier }, { data: companies }, { data: drafts }, { data: estimates }, { data: notes }, { data: quotes }] = await Promise.all([
     supabase.from("projects").select("*, project_analyses(*)").eq("id", id).maybeSingle(),
     supabase.from("project_matches").select("company_id, score, reason").eq("project_id", id).order("score", { ascending: false }),
     supabase.from("tender_dossiers").select("*").eq("project_id", id).maybeSingle(),
@@ -109,6 +121,13 @@ export default async function ProjectPage({
       .eq("project_id", id)
       .order("created_at", { ascending: false })
       .limit(100),
+    // Devis sur plans ouverts depuis cette fiche (bouton « Devis sur plans »), copies comprises.
+    supabase
+      .from("quotes")
+      .select("id, company_id, number, title, status, created_at, sent_at, accepted_at, companies(name)")
+      .eq("project_id", id)
+      .order("created_at", { ascending: false })
+      .limit(50),
   ]);
   if (!project) notFound();
 
@@ -217,13 +236,18 @@ export default async function ProjectPage({
           </span>
         }
         actions={
-          project.official_url && (
-            <a href={project.official_url} target="_blank" rel="noreferrer" className={buttonClass({ variant: "secondary" })}>
-              <ExternalLink aria-hidden />
-              Source officielle
-              <span className="sr-only">(nouvel onglet)</span>
-            </a>
-          )
+          <>
+            <ButtonLink href={`/devis/nouveau?projet=${project.id}`} icon={<FilePlus2 aria-hidden />}>
+              Devis sur plans
+            </ButtonLink>
+            {project.official_url && (
+              <a href={project.official_url} target="_blank" rel="noreferrer" className={buttonClass({ variant: "secondary" })}>
+                <ExternalLink aria-hidden />
+                Source officielle
+                <span className="sr-only">(nouvel onglet)</span>
+              </a>
+            )}
+          </>
         }
       />
 
@@ -302,6 +326,34 @@ export default async function ProjectPage({
               </p>
             )}
           </Panel>
+
+          {quotes && quotes.length > 0 && (
+            <Panel title="Devis sur plans" description="Devis établis depuis ce projet." flush>
+              <ul className={cn(listClass, "border-t border-line")}>
+                {quotes.map((q) => {
+                  const status = quoteStatus(q);
+                  return (
+                    <li key={q.id}>
+                      <Link href={`/entreprises/${q.company_id}/devis/${q.id}`} className={rowClass}>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+                            <p className="min-w-0 font-medium break-words text-fg">{q.companies?.name ?? companyNames.get(q.company_id)}</p>
+                            <Badge tone={status.tone} dot={status.dot}>
+                              {status.label}
+                            </Badge>
+                          </div>
+                          <Meta className="mt-1">
+                            <MetaItem kind="reference">N° {q.number}</MetaItem>
+                            <MetaItem kind="date">Créé le {shortDate(q.created_at, zurichToday)}</MetaItem>
+                          </Meta>
+                        </div>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </Panel>
+          )}
 
           <Panel title={isTender ? "Annonce publique" : "Avis d'enquête"}>
             <div className="space-y-5">

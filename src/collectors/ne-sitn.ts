@@ -4,8 +4,8 @@ import { fetchBytes, fetchText, sleep } from "./http";
 import type { Collector } from "./types";
 
 // WFS public du SITN (fair use : 20 requêtes/min, mention « © SITN »).
-// Un seul appel par passage : toutes les enquêtes en cours (~150).
-const WFS_URL =
+// Un seul appel par passage : toutes les enquêtes en cours (~150). Le plan publié d'un devis relit la même couche (src/quotes/sitn-plan.ts).
+export const SITN_WFS_URL =
   "https://sitn.ne.ch/services/wms?MAP=services&SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature" +
   "&TYPENAMES=at034_autorisation_construire_pendant&COUNT=1000";
 
@@ -14,7 +14,7 @@ const WFS_URL =
 const PDF_DELAY_MS = 3500;
 const MAX_PDF_PER_RUN = 60;
 
-type Feature = {
+export type SitnFeature = {
   cadastre?: string;
   instance_id?: string | number;
   demande_permis?: string;
@@ -24,6 +24,7 @@ type Feature = {
   debut_enquete?: string;
   fin_enquete?: string;
   lien_avis?: string; // ancre HTML
+  lien_plan?: string; // ancre HTML vers le plan (doctype=plan), ou « PLAN pas disponible »
   geom?: { Point?: { pos?: string } };
 };
 
@@ -74,39 +75,42 @@ export function parseAvis(text: string) {
   };
 }
 
+/** Enquêtes d'une réponse du WFS. */
+export function parseFeatures(xml: string): SitnFeature[] {
+  const doc = parser.parse(xml);
+  const members: Record<string, SitnFeature>[] = doc.FeatureCollection?.member ?? [];
+  return members.map((m) => m.at034_autorisation_construire_pendant).filter((f): f is SitnFeature => Boolean(f?.instance_id));
+}
+
 export const neSitn: Collector = {
   source: "ne_sitn",
 
   async collect({ log }) {
-    const doc = parser.parse(await fetchText(WFS_URL));
-    const members: Record<string, Feature>[] = doc.FeatureCollection?.member ?? [];
-    log(`${members.length} enquêtes en cours`);
+    const features = parseFeatures(await fetchText(SITN_WFS_URL));
+    log(`${features.length} enquêtes en cours`);
 
-    return members
-      .map((m) => m.at034_autorisation_construire_pendant)
-      .filter((f): f is Feature => Boolean(f?.instance_id))
-      .map((f) => {
-        const [east, north] = (f.geom?.Point?.pos ?? "").split(" ").map(Number);
-        const avisUrl = f.lien_avis?.match(/href="([^"]+)"/)?.[1]?.replace(/&amp;/g, "&") ?? null;
-        const address = f.situation?.split(";").slice(1).join(";").trim() || null;
-        return {
-          source: "ne_sitn" as const,
-          source_ref: String(f.instance_id),
-          kind: "enquete",
-          canton: "NE",
-          commune: f.cadastre ?? null,
-          address,
-          nature: [f.demande_permis, f.type_construction].filter(Boolean).join(" — ") || null,
-          description: f.description_ouvrage ?? null,
-          lv95_east: Number.isFinite(east) ? east : null,
-          lv95_north: Number.isFinite(north) ? north : null,
-          published_on: f.debut_enquete ?? null,
-          inquiry_start: f.debut_enquete ?? null,
-          inquiry_end: f.fin_enquete ?? null,
-          official_url: avisUrl,
-          raw: f,
-        };
-      });
+    return features.map((f) => {
+      const [east, north] = (f.geom?.Point?.pos ?? "").split(" ").map(Number);
+      const avisUrl = f.lien_avis?.match(/href="([^"]+)"/)?.[1]?.replace(/&amp;/g, "&") ?? null;
+      const address = f.situation?.split(";").slice(1).join(";").trim() || null;
+      return {
+        source: "ne_sitn" as const,
+        source_ref: String(f.instance_id),
+        kind: "enquete",
+        canton: "NE",
+        commune: f.cadastre ?? null,
+        address,
+        nature: [f.demande_permis, f.type_construction].filter(Boolean).join(" — ") || null,
+        description: f.description_ouvrage ?? null,
+        lv95_east: Number.isFinite(east) ? east : null,
+        lv95_north: Number.isFinite(north) ? north : null,
+        published_on: f.debut_enquete ?? null,
+        inquiry_start: f.debut_enquete ?? null,
+        inquiry_end: f.fin_enquete ?? null,
+        official_url: avisUrl,
+        raw: f,
+      };
+    });
   },
 
   // applicant à null = avis jamais lu. Après lecture, une rubrique vide est enregistrée comme "" pour ne pas relire le PDF.

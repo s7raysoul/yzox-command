@@ -10,8 +10,10 @@ import { createClient } from "@/lib/supabase/client";
 import { startDossier } from "../../jobs-actions";
 import { useJob } from "../../use-job";
 
-const ACCEPT = ".pdf,.zip,.docx,.xlsx,.txt,.csv";
+const ACCEPT = ".pdf,.zip,.docx,.xlsx,.txt,.csv,.jpg,.jpeg,.png,.webp";
 const MAX_BYTES = 50 * 1024 * 1024;
+// Même limite que MAX_DOSSIER_FILES côté serveur (src/dossiers/process.ts), qui refuse au-delà.
+const MAX_FILES = 100;
 
 export function DossierUpload({ projectId, replace = false }: { projectId: string; replace?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
@@ -22,7 +24,7 @@ export function DossierUpload({ projectId, replace = false }: { projectId: strin
   const { run, running, error } = useJob(() => setFiles([]));
 
   const total = files.reduce((sum, f) => sum + f.size, 0);
-  const tooBig = total > MAX_BYTES;
+  const tooBig = total > MAX_BYTES || files.length > MAX_FILES;
   const busy = uploading || running;
 
   async function submit() {
@@ -87,12 +89,13 @@ export function DossierUpload({ projectId, replace = false }: { projectId: strin
         </Button>
         <input ref={input} type="file" multiple accept={ACCEPT} className="hidden" onChange={(e) => setFiles([...(e.target.files ?? [])])} />
       </div>
+      <p className="text-small text-muted">Les plans du dossier (PDF et images) sont gardés 120 jours pour vos devis sur plans.</p>
 
       {files.length > 0 && (
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
           <p className={cn("text-small tabular-nums", tooBig ? "text-danger" : "text-muted")}>
             {files.length} fichier{files.length > 1 ? "s" : ""}, {(total / 1024 / 1024).toFixed(1)} Mo
-            {tooBig && ". Trop volumineux : 50 Mo au maximum."}
+            {tooBig && (files.length > MAX_FILES ? `. Trop de fichiers : ${MAX_FILES} au maximum.` : ". Trop volumineux : 50 Mo au maximum.")}
           </p>
           <Button variant="primary" icon={<ScanText aria-hidden />} loading={busy} disabled={tooBig} onClick={submit}>
             {uploading ? "Envoi des fichiers…" : running ? "Lecture du dossier par l'IA…" : "Analyser le dossier"}
