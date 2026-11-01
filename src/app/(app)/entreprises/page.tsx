@@ -1,14 +1,19 @@
 import { Building2, ChevronRight, Plus } from "lucide-react";
 import Link from "next/link";
+import { materialFor } from "@/brand/material";
+import { markLetters } from "@/brand/mark";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Meta, MetaItem } from "@/components/ui/meta";
 import { Panel, listClass } from "@/components/ui/panel";
+import { Sceau } from "@/components/ui/sceau";
 import { Tag } from "@/components/ui/tag";
 import { requireUser } from "@/lib/auth";
 import { CFC_LABELS } from "@/lib/referentiels";
+import { companiesWithMail } from "@/mail/send";
 import { PageHeader } from "../page-header";
+import { VitrineBadge, vitrineChecklist } from "./[id]/vitrine-section";
 
 // Métiers affichés par ligne ; le reste est résumé (« +3 »).
 const TRADES_SHOWN = 4;
@@ -18,10 +23,15 @@ const companyRowClass = "flex min-w-0 items-start gap-4 px-5 py-4 transition-col
 
 export default async function CompaniesPage() {
   const { supabase } = await requireUser();
-  const { data: companies } = await supabase
-    .from("companies")
-    .select("id, name, activity_description, cfc_codes, cantons, is_active")
-    .order("name");
+  const [{ data: companies }, { data: signatures }, withMail] = await Promise.all([
+    supabase
+      .from("companies")
+      .select("id, name, activity_description, cfc_codes, cantons, is_active, mark_letters, signatory_name, phone, email, uid_number, logo_path")
+      .order("name"),
+    supabase.from("company_signatures").select("company_id, signer_name"),
+    companiesWithMail(),
+  ]);
+  const signers = new Map((signatures ?? []).map((s) => [s.company_id, s.signer_name]));
 
   return (
     <div className="space-y-8 lg:space-y-10">
@@ -29,7 +39,7 @@ export default async function CompaniesPage() {
         title="Entreprises"
         description="Métiers, zones et coordonnées utilisés pour trier les projets et rédiger les offres."
         actions={
-          <ButtonLink href="/entreprises/nouvelle" variant="primary" icon={<Plus aria-hidden />}>
+          <ButtonLink href="/entreprises/nouvelle" icon={<Plus aria-hidden />}>
             Ajouter une entreprise
           </ButtonLink>
         }
@@ -44,13 +54,12 @@ export default async function CompaniesPage() {
               return (
                 <li key={c.id}>
                   <Link href={`/entreprises/${c.id}`} className={companyRowClass}>
-                    {/* Pastille neutre d'entreprise (pas d'initiales : elles se confondent avec les membres de l'équipe). */}
-                    <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-[10px] bg-surface-2 text-muted">
-                      <Building2 aria-hidden />
-                    </span>
+                    {/* Sceau carré de l'entreprise, à côté de son nom (jamais rond : il ne se confond pas avec un membre de l'équipe). */}
+                    <Sceau letters={markLetters(c.name, c.mark_letters)} material={materialFor(c.cfc_codes)} size={40} className="mt-0.5" />
                     <div className="min-w-0 flex-1">
                       <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
                         <h2 className="min-w-0 truncate font-sans text-body font-medium text-fg">{c.name}</h2>
+                        <VitrineBadge checklist={vitrineChecklist(c, { signer: signers.get(c.id) ?? null, mail: withMail.has(c.id) })} />
                         {!c.is_active && <Badge>Inactive</Badge>}
                       </div>
                       {c.activity_description && <p className="mt-0.5 line-clamp-2 text-small text-muted">{c.activity_description}</p>}

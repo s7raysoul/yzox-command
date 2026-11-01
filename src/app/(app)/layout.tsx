@@ -1,28 +1,29 @@
 import { getProfile, requireUser } from "@/lib/auth";
 import { displayName } from "@/team/rules";
+import { getDayCounts } from "@/today/request";
+import { AppBadge } from "./shell/app-badge";
 import { PaletteProvider } from "./shell/command-palette";
 import type { NavCounts } from "./shell/nav";
 import { Sidebar } from "./shell/sidebar";
 import { TabBar } from "./shell/tab-bar";
 import { TopBar } from "./shell/top-bar";
 
+/** Décomptes du jour (day_counts, un aller-retour) ; en cas d'échec, les pastilles disparaissent sans bloquer la page. */
+async function dayCounts() {
+  try {
+    const counts = await getDayCounts();
+    return { nav: { toTriage: counts.toTriage, toValidate: counts.toValidate } satisfies NavCounts, gestures: counts.gestures };
+  } catch (e) {
+    console.error("Décomptes du jour impossibles :", e);
+    return { nav: { toTriage: 0, toValidate: 0 } satisfies NavCounts, gestures: 0 };
+  }
+}
+
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { supabase, user } = await requireUser();
-  // Le décompte de la file du jour reste rapide (environ 50 ms sur 1'500 projets, mesuré à la création de la vue) :
-  // il est fait ici, à chaque page, pour que la pastille du Tri suive les décisions.
-  const [{ count: drafts }, { count: followUps }, { count: contacts }, { count: toTriage }, profile] = await Promise.all([
-    // Seuls les brouillons qui ont un destinataire peuvent partir d'un clic : les autres attendent leur e-mail.
-    supabase
-      .from("offer_drafts")
-      .select("id", { count: "exact", head: true })
-      .in("status", ["brouillon", "pret"])
-      .not("recipient_email", "is", null),
-    supabase.from("follow_ups").select("id", { count: "exact", head: true }).eq("status", "a_valider"),
-    supabase.from("project_contacts").select("id", { count: "exact", head: true }).in("status", ["pret", "a_imprimer"]),
-    supabase.from("triage_candidates").select("project_id", { count: "exact", head: true }).eq("due_today", true),
-    getProfile(supabase, user.id),
-  ]);
-  const counts: NavCounts = { toValidate: (drafts ?? 0) + (followUps ?? 0) + (contacts ?? 0), toTriage: toTriage ?? 0 };
+  // Les décomptes sont faits ici, à chaque page, pour que les pastilles suivent les décisions ; la page qui les lit aussi
+  // (accueil, Tri) partage le même calcul (cache de React).
+  const [counts, profile] = await Promise.all([dayCounts(), getProfile(supabase, user.id)]);
   const name = displayName(profile?.full_name, user.email);
   const email = user.email ?? "";
 
@@ -35,7 +36,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         Aller au contenu
       </a>
       <div className="flex min-h-dvh">
-        <Sidebar counts={counts} name={name} email={email} />
+        <Sidebar counts={counts.nav} name={name} email={email} />
         <div className="flex min-w-0 flex-1 flex-col">
           <TopBar name={name} email={email} />
           {/* Téléphone : rien ne passe sous la barre d'onglets ni sous l'encoche en paysage (zones de sécurité). */}
@@ -47,7 +48,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </main>
         </div>
       </div>
-      <TabBar counts={counts} name={name} email={email} />
+      <TabBar counts={counts.nav} name={name} email={email} />
+      <AppBadge count={counts.gestures} />
     </PaletteProvider>
   );
 }

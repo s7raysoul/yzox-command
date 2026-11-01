@@ -4,7 +4,8 @@ import { Deadline } from "@/components/ui/deadline";
 import { Meta, MetaItem } from "@/components/ui/meta";
 import { Panel, listClass } from "@/components/ui/panel";
 import { requireUser } from "@/lib/auth";
-import { todayZurich } from "@/lib/format";
+import { shortDate, todayZurich } from "@/lib/format";
+import { getDayCounts } from "@/today/request";
 import { Deck } from "./deck";
 import { longDay } from "./labels";
 import { loadTriage, type KeptTender } from "./load";
@@ -37,8 +38,17 @@ function KeptTenders({ tenders, today }: { tenders: KeptTender[]; today: string 
 export default async function TriPage({ searchParams }: { searchParams: Promise<{ reserve?: string }> }) {
   const { reserve } = await searchParams;
   const { supabase } = await requireUser();
-  const data = await loadTriage(supabase, { reserve: reserve === "1" });
+  // Décomptes du jour partagés avec la mise en page : le mètre et la pastille du Tri disent la même chose. S'ils échouent,
+  // le tri reste possible (comme les pastilles à zéro de la mise en page) : le mètre s'en tient alors au lot affiché.
+  const [data, counts] = await Promise.all([
+    loadTriage(supabase, { reserve: reserve === "1" }),
+    getDayCounts().catch((e: unknown) => {
+      console.error("Décomptes du Tri impossibles :", e);
+      return null;
+    }),
+  ]);
   const { lastSuccessAt } = data.collection;
+  const lastDay = lastSuccessAt ? todayZurich(new Date(lastSuccessAt)) : null;
 
   return (
     <Deck
@@ -47,13 +57,16 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
       cards={data.cards}
       reserve={data.reserve}
       today={data.today}
-      dueCount={data.dueCount}
-      reserveCount={data.reserveCount}
+      decidedCount={counts?.triage_decided_today ?? data.decisionsToday.segments.length}
+      dueCount={counts?.triage_due ?? data.cards.filter((c) => c.dueToday).length}
+      reserveCount={counts?.triage_reserve ?? 0}
       decisionsToday={data.decisionsToday}
+      // La chose « Tri » mise à part : ce qui reste à faire ailleurs dans la journée.
+      otherCount={counts ? counts.gestures - (counts.toTriage > 0 ? 1 : 0) : 0}
       readyCount={data.ready.filter((c) => c.status === "pret" || c.status === "a_imprimer").length}
       trayCount={data.ready.length}
       stale={data.collection.stale}
-      lastCollection={lastSuccessAt ? longDay(todayZurich(new Date(lastSuccessAt)), data.today) : null}
+      lastCollection={lastDay ? { long: longDay(lastDay, data.today), short: shortDate(lastDay, data.today) ?? lastDay } : null}
       aside={
         <>
           <ReadyTray contacts={data.ready} />

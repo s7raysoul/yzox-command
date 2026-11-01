@@ -1,9 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { fetchJson, sleep, stripHtml } from "@/collectors/http";
+import { fetchJson, sleep, stripHtml, USER_AGENT } from "@/collectors/http";
 import type { Database } from "./database.types";
-import { isInSwitzerland } from "./swiss-coords";
+import { isInSwitzerland, lv95ToWgs84 } from "./swiss-coords";
 
-// Service de recherche de geo.admin.ch (swisstopo) : communes et localités postales, coordonnées en MN95.
+// Service de recherche de geo.admin.ch (swisstopo) : communes, localités postales et adresses, coordonnées en MN95.
 const SEARCH_URL = "https://api3.geo.admin.ch/rest/services/api/SearchServer";
 
 type SearchResponse = { results?: { attrs?: { label?: string; x?: number; y?: number } }[] };
@@ -33,6 +33,47 @@ export async function geocodeLocality(text: string, { timeoutMs = 8000 } = {}): 
     return { east, north, label: stripHtml(attrs.label ?? "").slice(0, 120) || query };
   } finally {
     clearTimeout(timer);
+  }
+}
+
+export type GeocodedAddress = { lat: number; lon: number; label: string };
+
+/**
+ * Adresse postale (« Chemin des Vignes 4, 2022 Bevaix ») → position WGS84 du bâtiment, par le registre des adresses de
+ * geo.admin.ch. Le service classe les adresses proches avant l'adresse exacte quand elle n'existe pas (« Chemin des
+ * Vignes-Perdues 4 ») : on garde le premier résultat qu'accept approuve, pas le premier tout court. Une seule tentative,
+ * coupée au délai : null si rien ne convient, hors de Suisse ou si le service ne répond pas.
+ */
+export async function geocodeAddress(
+  text: string,
+  { timeoutMs = 5000, accept = () => true }: { timeoutMs?: number; accept?: (label: string) => boolean } = {},
+): Promise<GeocodedAddress | null> {
+  const query = text.trim().slice(0, 200);
+  if (!query) return null;
+  const params = new URLSearchParams({ searchText: query, type: "locations", origins: "address", sr: "2056", limit: "10" });
+  try {
+    const res = await fetch(`${SEARCH_URL}?${params}`, {
+      headers: { "User-Agent": USER_AGENT },
+      signal: AbortSignal.timeout(timeoutMs),
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as SearchResponse;
+    for (const { attrs } of data.results ?? []) {
+      // Comme pour les localités : x est la coordonnée nord et y la coordonnée est.
+      const position = attrs ? lv95ToWgs84(Number(attrs.y), Number(attrs.x)) : null;
+      if (!position) continue;
+      // « Chemin des Vignes 4 <b>2022 Bevaix</b> » : une virgule avant le NPA, comme dans les adresses des projets.
+      const label = stripHtml(attrs?.label ?? "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .replace(/(?<!,) (\d{4}) (?=\D+$)/, ", $1 ")
+        .slice(0, 200);
+      if (label && accept(label)) return { ...position, label };
+    }
+    return null;
+  } catch {
+    return null;
   }
 }
 

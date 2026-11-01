@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Copies du dépôt créées par les worktrees de Claude Code : elles ne font pas partie du projet.
+    ".claude/**",
   ]),
 ]);
 

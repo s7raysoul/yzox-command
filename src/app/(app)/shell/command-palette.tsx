@@ -191,7 +191,8 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
           data-autofocus
           type="text"
           role="combobox"
-          aria-expanded="true"
+          // La liste est affichée tant que la palette est ouverte : « déplié » seulement si elle propose quelque chose.
+          aria-expanded={options.length > 0}
           aria-controls={listId}
           aria-autocomplete="list"
           aria-activedescendant={options[current]?.id}

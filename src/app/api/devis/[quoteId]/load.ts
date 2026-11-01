@@ -5,13 +5,20 @@ import { createClient } from "@/lib/supabase/server";
 import { UUID_RE } from "@/lib/validation";
 import { QUOTE_COMPANY_COLUMNS, quoteDocument, quoteFileName } from "@/quotes/document";
 import { loadLogo } from "@/quotes/logo";
+import { loadCompanyPresign, type Presign } from "@/quotes/presign";
 
 /**
  * Devis prêt (lecture des plans terminée), lu avec le client donné (RLS de l'équipe) et mis en forme pour l'export.
  * Date imprimée : `date` (envoi en cours), sinon celle du dernier envoi par e-mail si cette version est celle envoyée,
  * sinon la création du devis.
+ * Signature d'avance : celle donnée, aucune par défaut, ou « auto » pour celle de l'entreprise aujourd'hui (export interne,
+ * envoi signé), datée de `date` s'il y en a une ; elle est renvoyée avec le document pour être figée avec l'envoi.
  */
-export async function readQuoteDocument(supabase: SupabaseClient<Database>, quoteId: string, options: { date?: Date } = {}) {
+export async function readQuoteDocument(
+  supabase: SupabaseClient<Database>,
+  quoteId: string,
+  options: { date?: Date; presign?: Presign | null | "auto" } = {},
+) {
   const { data: quote } = await supabase
     .from("quotes")
     .select(
@@ -22,17 +29,23 @@ export async function readQuoteDocument(supabase: SupabaseClient<Database>, quot
   if (!quote?.companies || quote.status !== "done") return { error: "Devis introuvable." } as const;
 
   const company = quote.companies;
-  const logo = await loadLogo(supabase, company.logo_path);
+  const [logo, active] = await Promise.all([
+    loadLogo(supabase, company.logo_path),
+    options.presign === "auto" ? loadCompanyPresign(supabase, quote.company_id) : (options.presign ?? null),
+  ]);
+  const presign = active && options.date ? { ...active, at: options.date.toISOString() } : active;
   // Un devis marqué à la main ou modifié depuis l'envoi n'a pas de date d'envoi connue pour ce contenu.
   const sentDate = quote.sent_message_id !== null && quote.sent_version === quote.version ? quote.sent_at : null;
-  const doc = quoteDocument(company, quote, logo, options.date ?? sentDate ?? undefined);
-  return { doc, fileName: (extension: "pdf" | "xlsx") => quoteFileName(doc.number, doc.companyName, doc.title, extension), quote, company };
+  const doc = quoteDocument(company, quote, logo, options.date ?? sentDate ?? undefined, presign);
+  return { doc, fileName: (extension: "pdf" | "xlsx") => quoteFileName(doc.number, doc.companyName, doc.title, extension), quote, company, presign };
 }
 
 /**
  * Devis prêt à exporter, lu avec la session de l'utilisateur (RLS de l'équipe) ; sinon la réponse d'erreur à renvoyer.
+ * Le PDF porte la signature d'avance active de l'entreprise, comme un envoi signé fait maintenant ; le tableur n'en a pas l'usage.
+ * `date` : date imprimée d'un envoi fait maintenant (PDF de l'aperçu « Voir comme le client »).
  */
-export async function loadQuoteDocument(quoteId: string) {
+export async function loadQuoteDocument(quoteId: string, { presign = "auto", date }: { presign?: "auto" | null; date?: Date } = {}) {
   const supabase = await createClient();
   const {
     data: { user },
@@ -40,7 +53,7 @@ export async function loadQuoteDocument(quoteId: string) {
   if (!user) return { response: NextResponse.json({ error: "Session expirée : reconnectez-vous." }, { status: 401 }) };
   if (!UUID_RE.test(quoteId)) return { response: NextResponse.json({ error: "Devis introuvable." }, { status: 404 }) };
 
-  const loaded = await readQuoteDocument(supabase, quoteId);
+  const loaded = await readQuoteDocument(supabase, quoteId, { presign, date });
   if ("error" in loaded) return { response: NextResponse.json({ error: loaded.error }, { status: 404 }) };
   return { doc: loaded.doc, fileName: loaded.fileName };
 }

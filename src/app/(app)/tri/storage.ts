@@ -34,7 +34,7 @@ const GUIDE_KEY = "yzox:tri-guide";
 // Choix gardé en mémoire quand le stockage refuse l'écriture (le guide ne revient pas avant le prochain chargement).
 let guideDismissed = false;
 
-/** Guide de première visite : affiché tant que « Compris » n'a pas été touché dans ce navigateur. Masqué au rendu serveur. */
+/** Guide de première visite : affiché jusqu'à « Compris » ou à la première décision dans ce navigateur. Masqué au rendu serveur. */
 export function useFirstVisitGuide(): [boolean, () => void] {
   const visible = useSyncExternalStore(
     subscribe,

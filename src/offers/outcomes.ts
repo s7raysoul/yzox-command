@@ -1,3 +1,5 @@
+import { formatAmount } from "@/estimates/numbers";
+
 /** Suite donnée à un envoi, dans l'ordre du parcours commercial (saisie à la main sur la page « Suivi »). */
 export const OUTCOMES = [
   { code: "en_attente", label: "En attente", className: "bg-surface-2 text-muted" },
@@ -71,9 +73,10 @@ export function parseChf(value: string | null | undefined): number | null {
   return /^\d+(\.\d+)?$/.test(text) ? Number(text) : NaN;
 }
 
-const chf = new Intl.NumberFormat("fr-CH", { style: "currency", currency: "CHF", maximumFractionDigits: 0 });
-const chfCents = new Intl.NumberFormat("fr-CH", { style: "currency", currency: "CHF", minimumFractionDigits: 2 });
-
-export function formatChf(value: number) {
-  return Number.isInteger(value) ? chf.format(value) : chfCents.format(value);
+/**
+ * Seul formateur des montants : « CHF 17'915.50 », ou « CHF 17'916 » arrondi au franc (round) ; un montant entier s'écrit
+ * sans centimes (« CHF 20'000 »). Même écriture suisse au serveur et au navigateur (formatAmount, sans Intl).
+ */
+export function formatChf(value: number, { round = false }: { round?: boolean } = {}) {
+  return `CHF ${formatAmount(round ? Math.round(value) : value).replace(/\.00$/, "")}`;
 }

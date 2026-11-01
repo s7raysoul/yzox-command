@@ -9,12 +9,14 @@ import type { Database, Tables } from "@/lib/database.types";
 import { analysisSummary, projectHeading, todayZurich } from "@/lib/format";
 import { officialReference, vaudFaoNumber } from "@/lib/references";
 import { companiesWithMail } from "@/mail/send";
+import type { TriDecision } from "@/today/types";
 import { TRI_BATCH } from "@/triage/config";
 import { compareTriage, triagePriority, triageSignals } from "@/triage/priority";
 import { recipientPhrase, shortCompanyName, type Channel } from "./labels";
 
-// Données de l'écran /tri : la file classée (les 20 premières cartes seulement sont lues en détail), les compteurs du jour,
-// le plateau « Prêts à partir » et les appels d'offres gardés. loadReadyContacts sert aussi à « À valider ».
+// Données de l'écran /tri : la file classée (les 20 premières cartes seulement sont lues en détail), les décisions du jour,
+// le plateau « Prêts à partir » et les appels d'offres gardés. Les décomptes viennent de day_counts (comme la pastille).
+// loadReadyContacts sert aussi à « À valider ».
 
 type Client = SupabaseClient<Database>;
 
@@ -98,14 +100,14 @@ export type ReadyContact = {
 
 export type KeptTender = { projectId: string; heading: string; commune: string | null; deadline: string | null };
 
+/** Décisions prises aujourd'hui par l'équipe : dans l'ordre pour le mètre du Tri, et comptées par sorte pour le bilan du lot. */
+export type TriageDecisions = { segments: TriDecision[]; garder: number; ecarter: number; plus_tard: number };
+
 export type TriageData = {
   today: string;
   reserve: boolean;
   cards: TriageCard[];
-  /** Chantiers du jour (due_today) et de la réserve, dans toute la file. */
-  dueCount: number;
-  reserveCount: number;
-  decisionsToday: { garder: number; ecarter: number; plus_tard: number };
+  decisionsToday: TriageDecisions;
   ready: ReadyContact[];
   tenders: KeptTender[];
   collection: { stale: boolean; lastSuccessAt: string | null };
@@ -337,20 +339,19 @@ async function loadKeptTenders(supabase: Client): Promise<KeptTender[]> {
     .sort((a, b) => (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999"));
 }
 
-/** Décisions prises aujourd'hui (depuis minuit à Zurich), par toute l'équipe. */
-async function loadDecisionsToday(supabase: Client, today: string) {
-  const since = zurichToUtc(today, "00:00");
-  const [garder, ecarter, plusTard] = await Promise.all(
-    ["garder", "ecarter", "plus_tard"].map(async (decision) => {
-      const { count } = await supabase
-        .from("project_triage")
-        .select("project_id", { count: "exact", head: true })
-        .eq("decision", decision)
-        .gte("decided_at", since);
-      return count ?? 0;
-    }),
-  );
-  return { garder, ecarter, plus_tard: plusTard };
+const DECISIONS: readonly TriDecision[] = ["garder", "ecarter", "plus_tard"];
+
+/** Décisions prises aujourd'hui (depuis minuit à Zurich), par toute l'équipe, en une requête triée par heure de décision. */
+async function loadDecisionsToday(supabase: Client, today: string): Promise<TriageDecisions> {
+  const { data } = await supabase
+    .from("project_triage")
+    .select("decision")
+    .gte("decided_at", zurichToUtc(today, "00:00"))
+    .order("decided_at")
+    .limit(PAGE);
+  const segments = (data ?? []).map((d) => d.decision as TriDecision).filter((d) => DECISIONS.includes(d));
+  const count = (decision: TriDecision) => segments.filter((d) => d === decision).length;
+  return { segments, garder: count("garder"), ecarter: count("ecarter"), plus_tard: count("plus_tard") };
 }
 
 /** Tout l'écran /tri. reserve : toute la file (« Continuer avec la réserve »), pas seulement les chantiers du jour. */
@@ -358,11 +359,8 @@ export async function loadTriage(supabase: Client, { reserve }: { reserve: boole
   const now = new Date();
   const today = todayZurich(now);
   const mail = await companiesWithMail();
-  const [rows, reserveHead, decisionsToday, ready, tenders, health] = await Promise.all([
+  const [rows, decisionsToday, ready, tenders, health] = await Promise.all([
     readCandidates(supabase, !reserve),
-    reserve
-      ? Promise.resolve(null)
-      : supabase.from("triage_candidates").select("project_id", { count: "exact", head: true }).eq("due_today", false),
     loadDecisionsToday(supabase, today),
     loadReadyContacts(supabase, mail),
     loadKeptTenders(supabase),
@@ -379,14 +377,10 @@ export async function loadTriage(supabase: Client, { reserve }: { reserve: boole
     );
   const cards = await buildCards(supabase, ranked.slice(0, TRI_BATCH), mail, today);
 
-  const dueCount = reserve ? rows.filter((r) => r.due_today === true).length : rows.length;
-  const reserveCount = reserve ? rows.length - dueCount : (reserveHead?.count ?? 0);
   return {
     today,
     reserve,
     cards,
-    dueCount,
-    reserveCount,
     decisionsToday,
     ready,
     tenders,

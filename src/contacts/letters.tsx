@@ -1,6 +1,9 @@
 import { Document, Font, Image, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
 import type { Tables } from "@/lib/database.types";
+import { ADDRESS_WINDOW, mm } from "@/lib/envelope";
 import type { Logo } from "@/quotes/logo";
+
+export { ADDRESS_WINDOW } from "@/lib/envelope";
 
 // Lettres du courrier à poster (A4), une par message commun : en-tête de l'entreprise qui signe, adresse du destinataire
 // placée pour une enveloppe C5/6 à fenêtre à droite, lieu et date, texte de la lettre (« Objet » en gras) et signature.
@@ -33,11 +36,6 @@ function pdfText(text: string) {
 
 // Pas de coupure des mots : la césure par défaut suit les règles de l'anglais.
 Font.registerHyphenationCallback((word) => [word]);
-
-const mm = (value: number) => (value * 72) / 25.4;
-
-/** Fenêtre d'une enveloppe C5/6 à fenêtre à droite, en mm depuis le bord gauche et le haut de la feuille. */
-export const ADDRESS_WINDOW = { left: 118, top: 52, width: 85, height: 35 } as const;
 
 const MARGIN = { top: 15, left: 22, right: 18, bottom: 20 };
 // Le texte commence sous la fenêtre, à la même hauteur sur toutes les lettres.

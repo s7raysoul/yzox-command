@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, Check, CheckCheck, Clock, Inbox, Info, TriangleAlert, Undo2, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, CheckCheck, ChevronDown, Clock, Inbox, Info, TriangleAlert, Undo2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
@@ -10,11 +10,14 @@ import { cn } from "@/components/ui/cn";
 import { Deadline } from "@/components/ui/deadline";
 import { EmptyState } from "@/components/ui/empty-state";
 import { MetaItem } from "@/components/ui/meta";
+import { Metre } from "@/components/ui/metre";
 import { Notice } from "@/components/ui/notice";
 import { Panel, listClass, rowClass } from "@/components/ui/panel";
+import { triProgress, triProgressSentence } from "@/today/rules";
+import type { TriDecision } from "@/today/types";
 import { discardProject, keepProject, snoozeProject, undoDecision, type TriageReason, type TriageResult, type TriageUndo } from "./actions";
 import { count, joinFr, longDay, lowerFirst, ofName, whyText } from "./labels";
-import type { TriageCard } from "./load";
+import type { TriageCard, TriageDecisions } from "./load";
 import { REASON_OPTIONS, ReasonSheet } from "./reason-sheet";
 import { SnoozeSheet, type SnoozeChoice } from "./snooze-sheet";
 import { useFirstVisitGuide, useOncePerSession } from "./storage";
@@ -62,20 +65,27 @@ type Drag = {
 
 type SheetState = { kind: "reason" | "snooze"; card: TriageCard } | null;
 
+/** Avis replié dans « À lire » : version courte pour le résumé, Notice complète une fois déplié. */
+type Avis = { key: string; warning: boolean; short: string; notice: React.ReactNode };
+
 export type DeckProps = {
   cards: TriageCard[];
   reserve: boolean;
   today: string;
+  /** Décomptes du jour (day_counts, comme la pastille) : décisions prises, chantiers du jour encore à trier, réserve. */
+  decidedCount: number;
   dueCount: number;
   reserveCount: number;
-  decisionsToday: { garder: number; ecarter: number; plus_tard: number };
+  decisionsToday: TriageDecisions;
+  /** Choses à faire ailleurs dans la journée (le tri mis à part). */
+  otherCount: number;
   /** Messages communs prêts à partir (prêts ou dans le courrier). */
   readyCount: number;
   /** Tous les messages du plateau (en préparation compris). */
   trayCount: number;
   stale: boolean;
-  /** Jour de la dernière collecte réussie, en mots (« 28 octobre »). */
-  lastCollection: string | null;
+  /** Jour de la dernière collecte réussie, en mots (« 28 octobre ») et court (« 28 oct. »). */
+  lastCollection: { long: string; short: string } | null;
   /** Plateau « Prêts à partir » et appels d'offres retenus, rendus par le serveur. */
   aside: React.ReactNode;
 };
@@ -110,17 +120,35 @@ function Kbd({ children }: { children: React.ReactNode }) {
   );
 }
 
-function restSentence(reserve: boolean, restToday: number, restAll: number, reserveCount: number) {
-  if (reserve) return restAll > 0 ? `Encore ${restAll} dans la file.` : "Plus rien dans la file.";
-  if (restToday > 0) return reserveCount > 0 ? `Encore ${restToday} aujourd'hui, ${reserveCount} en réserve.` : `Encore ${restToday} aujourd'hui.`;
-  return reserveCount > 0 ? `Rien d'autre aujourd'hui, ${reserveCount} en réserve.` : "Rien d'autre aujourd'hui.";
+/**
+ * Décisions de cette page que le serveur ne compte pas encore (leur carte est toujours dans sa liste), dans l'ordre où elles
+ * ont été prises : elles s'ajoutent au mètre ; une annulation retire la sienne.
+ */
+function pendingDecisions(decided: ReadonlyMap<string, TriDecision>, stillListed: TriageCard[]) {
+  const listed = new Set(stillListed.map((c) => c.projectId));
+  return Array.from(decided).flatMap(([id, decision]) => (listed.has(id) ? [decision] : []));
 }
 
-export function Deck({ cards, reserve, today, dueCount, reserveCount, decisionsToday, readyCount, trayCount, stale, lastCollection, aside }: DeckProps) {
+export function Deck({
+  cards,
+  reserve,
+  today,
+  decidedCount,
+  dueCount,
+  reserveCount,
+  decisionsToday,
+  otherCount,
+  readyCount,
+  trayCount,
+  stale,
+  lastCollection,
+  aside,
+}: DeckProps) {
   const router = useRouter();
   const hintId = useId();
   const [batch, setBatch] = useState(cards);
-  const [decided, setDecided] = useState<ReadonlySet<string>>(() => new Set());
+  // Décisions prises sur cette page, dans l'ordre (l'ordre d'insertion de la Map est celui des segments du mètre).
+  const [decided, setDecided] = useState<ReadonlyMap<string, TriDecision>>(() => new Map());
   const [promoted, setPromoted] = useState<string | null>(null);
   const [unchecked, setUnchecked] = useState<Record<string, string[]>>({});
   const [sheet, setSheet] = useState<SheetState>(null);
@@ -128,7 +156,6 @@ export function Deck({ cards, reserve, today, dueCount, reserveCount, decisionsT
   const seq = useRef(0);
   const undoWanted = useRef<number | null>(null);
   const focusNext = useRef(false);
-  const decidedOnce = useRef(false);
   const cardRef = useRef<HTMLElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -149,14 +176,17 @@ export function Deck({ cards, reserve, today, dueCount, reserveCount, decisionsT
   const dueNow = Math.max(0, dueCount - stillListed.filter((c) => c.dueToday).length);
   const restToday = Math.max(0, dueNow - open.filter((c) => c.dueToday).length);
   const restAll = Math.max(0, dueCount + reserveCount - stillListed.length - open.length);
-  const rest = restSentence(reserve, restToday, restAll, reserveCount);
-  const intro = current
-    ? `Chantier ${position} sur ${batch.length}${reserve ? ", réserve comprise" : ""}. ${rest}`
-    : batch.length > 0
-      ? rest
-      : !reserve && reserveCount > 0
-        ? `${count(reserveCount, "chantier", "chantiers")} en réserve.`
-        : null;
+  const pending = pendingDecisions(decided, stillListed);
+  const progress = triProgress({
+    decided: decidedCount + pending.length,
+    due: dueNow,
+    segments: [...decisionsToday.segments, ...pending],
+    closingSoon: 0,
+    missed: 0,
+    reserve: reserveCount,
+    today,
+  });
+  const progressLine = triProgressSentence(progress);
 
   const checkedIds = (card: TriageCard) => card.companies.filter((c) => !c.sent && !(unchecked[card.projectId] ?? []).includes(c.id)).map((c) => c.id);
   const currentChecked = new Set(current ? checkedIds(current) : []);
@@ -173,16 +203,51 @@ export function Deck({ cards, reserve, today, dueCount, reserveCount, decisionsT
       return { ...prev, [card.projectId]: list.includes(companyId) ? list.filter((id) => id !== companyId) : [...list, companyId] };
     });
 
-  // Après chaque décision : nombre de chantiers du jour sur l'icône de l'application (navigateurs qui le permettent).
-  useEffect(() => {
-    if (!decidedOnce.current) return;
-    const nav = navigator as Navigator & { setAppBadge?: (count?: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
-    try {
-      void (dueNow > 0 ? nav.setAppBadge?.(dueNow) : nav.clearAppBadge?.())?.catch(() => {});
-    } catch {
-      // Pastille non prise en charge : rien à faire.
-    }
-  }, [dueNow]);
+  // Avis de l'écran, repliés sur une ligne « À lire » pour laisser la carte en haut de l'écran.
+  const avis: Avis[] = [];
+  if (stale) {
+    avis.push({
+      key: "collecte",
+      warning: true,
+      short: lastCollection ? `collecte ancienne (${lastCollection.short})` : "aucune collecte réussie",
+      notice: (
+        <Notice tone="warning" icon={<TriangleAlert aria-hidden />}>
+          {lastCollection ? `Dernière collecte le ${lastCollection.long}` : "Aucune collecte réussie pour l'instant"} : des chantiers récents manquent
+          peut-être.
+        </Notice>
+      ),
+    });
+  }
+  if (mailNoticeWanted && mailNoticeAllowed && lead) {
+    avis.push({
+      key: "envoi",
+      warning: false,
+      short: "envoi depuis l'application non configuré",
+      notice: (
+        <Notice icon={<Info aria-hidden />}>
+          Vos e-mails s&apos;ouvriront dans votre messagerie : l&apos;envoi depuis l&apos;application n&apos;est pas configuré.{" "}
+          <Link href={`/entreprises/${lead.id}`} className="font-medium text-accent hover:underline">
+            Configurer l&apos;envoi
+          </Link>
+        </Notice>
+      ),
+    });
+  }
+  if (messageCard && lead && lead.missing.length > 0) {
+    avis.push({
+      key: "fiche",
+      warning: true,
+      short: `fiche ${ofName(lead.shortName)} incomplète`,
+      notice: (
+        <Notice tone="warning" icon={<TriangleAlert aria-hidden />}>
+          Il manque {joinFr(lead.missing)} {ofName(lead.name)} : vos messages contiendront « [à compléter] ».{" "}
+          <Link href={`/entreprises/${lead.id}`} className="font-medium underline">
+            Compléter la fiche
+          </Link>
+        </Notice>
+      ),
+    });
+  }
 
   // Le focus suit la carte courante après une décision, une annulation ou « À suivre » (ou la fin du tri).
   const currentId = current?.projectId ?? null;
@@ -217,7 +282,7 @@ export function Deck({ cards, reserve, today, dueCount, reserveCount, decisionsT
       return;
     }
     setDecided((prev) => {
-      const next = new Set(prev);
+      const next = new Map(prev);
       next.delete(card.projectId);
       return next;
     });
@@ -229,12 +294,13 @@ export function Deck({ cards, reserve, today, dueCount, reserveCount, decisionsT
   }
 
   /** Décision appliquée tout de suite (carte suivante), puis confirmée ; en cas d'échec, la carte revient en tête. */
-  function decide(card: TriageCard, optimistic: string, run: () => Promise<TriageResult>) {
+  function decide(card: TriageCard, decision: TriDecision, optimistic: string, run: () => Promise<TriageResult>) {
     const token = ++seq.current;
     const id = card.projectId;
-    decidedOnce.current = true;
+    // Un premier geste montre le guide compris : il se retire, et la barre « Annuler » ne cache pas le titre de la carte suivante.
+    if (guideVisible) dismissGuide();
     focusNext.current = true;
-    setDecided((prev) => new Set(prev).add(id));
+    setDecided((prev) => new Map(prev).set(id, decision));
     setPromoted((p) => (p === id ? null : p));
     setToast({ token, text: optimistic, tone: "info", pending: true, card, undo: null });
     void run()
@@ -242,7 +308,7 @@ export function Deck({ cards, reserve, today, dueCount, reserveCount, decisionsT
       .then((result) => {
         if (result.error) {
           setDecided((prev) => {
-            const next = new Set(prev);
+            const next = new Map(prev);
             next.delete(id);
             return next;
           });
@@ -266,22 +332,23 @@ export function Deck({ cards, reserve, today, dueCount, reserveCount, decisionsT
   function keep(card: TriageCard): boolean {
     const ids = checkedIds(card);
     // Double appui, ou bouton touché pendant la sortie d'un glissement : une seule décision part.
+    // eslint-disable-next-line react-hooks/purity -- keep n'est appelé que par un geste (clic, touche, glissement), jamais au rendu
     const now = performance.now();
     if (ids.length === 0 || leaving.current || now - lastKeepAt.current < KEEP_GAP_MS) return false;
     lastKeepAt.current = now;
     const text = card.kind === "appel_offres" ? "Gardé : l'offre est à préparer." : "Gardé : préparation du message.";
-    decide(card, text, () => keepProject(card.projectId, ids));
+    decide(card, "garder", text, () => keepProject(card.projectId, ids));
     return true;
   }
 
   function discard(card: TriageCard, reason: TriageReason, note: string | null) {
     const label = REASON_OPTIONS.find((option) => option.value === reason)?.label;
-    decide(card, label ? `Écarté : ${lowerFirst(label)}.` : "Écarté.", () => discardProject(card.projectId, reason, note));
+    decide(card, "ecarter", label ? `Écarté : ${lowerFirst(label)}.` : "Écarté.", () => discardProject(card.projectId, reason, note));
   }
 
   function snooze(card: TriageCard, choice: SnoozeChoice) {
     const text = choice.permit ? "Reporté au permis délivré." : `Reporté au ${longDay(choice.until ?? today, today)}.`;
-    decide(card, text, () => snoozeProject(card.projectId, choice));
+    decide(card, "plus_tard", text, () => snoozeProject(card.projectId, choice));
   }
 
   function openSheet(kind: "reason" | "snooze", card: TriageCard) {
@@ -429,79 +496,99 @@ export function Deck({ cards, reserve, today, dueCount, reserveCount, decisionsT
     }
   }
 
+  const tally = (decision: TriDecision) => decisionsToday[decision] + pending.filter((d) => d === decision).length;
   const decisions = [
-    decisionsToday.garder > 0 && count(decisionsToday.garder, "gardé", "gardés"),
-    decisionsToday.ecarter > 0 && count(decisionsToday.ecarter, "écarté", "écartés"),
-    decisionsToday.plus_tard > 0 && `${decisionsToday.plus_tard} plus tard`,
+    tally("garder") > 0 && count(tally("garder"), "gardé", "gardés"),
+    tally("ecarter") > 0 && count(tally("ecarter"), "écarté", "écartés"),
+    tally("plus_tard") > 0 && `${tally("plus_tard")} plus tard`,
   ].filter((part): part is string => Boolean(part));
+  const finished = progress.target > 0 && progress.remaining === 0;
+  // Fin du lot : les messages du plateau d'abord, sinon la suite de la journée ; continuer le tri passe alors en second.
+  const leadAction =
+    trayCount > 0 ? (
+      <a href="#prets" className={buttonClass({ variant: "primary" })}>
+        Voir {trayCount > 1 ? `les ${trayCount} messages` : "le message"}
+      </a>
+    ) : otherCount > 0 ? (
+      <ButtonLink href="/" variant="primary">
+        Voir la suite de la journée
+      </ButtonLink>
+    ) : null;
   const continueLabel = reserve ? restAll : restToday;
   const continueAction =
     continueLabel > 0 ? (
-      <Button variant={trayCount > 0 ? "secondary" : "primary"} onClick={continueBatch}>
+      <Button variant={leadAction ? "secondary" : "primary"} onClick={continueBatch}>
         Continuer ({continueLabel})
       </Button>
     ) : !reserve && reserveCount > 0 ? (
-      <ButtonLink href="/tri?reserve=1" variant={trayCount > 0 ? "secondary" : "primary"}>
+      <ButtonLink href="/tri?reserve=1" variant={leadAction ? "secondary" : "primary"}>
         Continuer avec la réserve ({reserveCount})
       </ButtonLink>
     ) : null;
   const next = stack.slice(1, 1 + NEXT_SHOWN);
+  const guideShown = guideVisible && batch.length > 0;
+  const notes = avis.length > 0 || guideShown;
 
   return (
     <div className="space-y-6 lg:space-y-8">
-      <div className="space-y-4">
-        <header>
-          <div className="flex items-start justify-between gap-3">
-            <h1 className="font-display text-page-sm text-fg lg:text-page">Tri des chantiers</h1>
-            {readyCount > 0 && (
-              <a href="#prets" className="-my-1 inline-flex h-10 shrink-0 items-center rounded-full">
-                <span className={badgeClass("signal")}>{count(readyCount, "prêt", "prêts")} à partir</span>
-              </a>
-            )}
+      <header>
+        <div className="flex items-start justify-between gap-3">
+          <h1 className="font-display text-page-sm text-fg lg:text-page">Tri des chantiers</h1>
+          {readyCount > 0 && (
+            <a href="#prets" className="-my-1 inline-flex h-10 shrink-0 items-center rounded-full">
+              <span className={badgeClass("signal")}>{count(readyCount, "prêt", "prêts")} à partir</span>
+            </a>
+          )}
+        </div>
+        {progressLine && (
+          <div className="mt-3">
+            <Metre target={progress.target} segments={progress.segments} current={Boolean(current)} />
+            <p className="mt-1 text-muted tabular-nums">{progressLine}</p>
           </div>
-          {intro && <p className="mt-1.5 text-muted tabular-nums">{intro}</p>}
-        </header>
-
-        {stale && (
-          <Notice tone="warning" icon={<TriangleAlert aria-hidden />}>
-            {lastCollection ? `Dernière collecte le ${lastCollection}` : "Aucune collecte réussie pour l'instant"} : des chantiers récents manquent
-            peut-être.
-          </Notice>
         )}
-        {mailNoticeWanted && mailNoticeAllowed && lead && (
-          <Notice icon={<Info aria-hidden />}>
-            Vos e-mails s&apos;ouvriront dans votre messagerie : l&apos;envoi depuis l&apos;application n&apos;est pas configuré.{" "}
-            <Link href={`/entreprises/${lead.id}`} className="font-medium text-accent hover:underline">
-              Configurer l&apos;envoi
-            </Link>
-          </Notice>
-        )}
-        {messageCard && lead && lead.missing.length > 0 && (
-          <Notice tone="warning" icon={<TriangleAlert aria-hidden />}>
-            Il manque {joinFr(lead.missing)} {ofName(lead.name)} : vos messages contiendront « [à compléter] ».{" "}
-            <Link href={`/entreprises/${lead.id}`} className="font-medium underline">
-              Compléter la fiche
-            </Link>
-          </Notice>
-        )}
-        {guideVisible && batch.length > 0 && (
-          <section aria-label="Comment trier" className="flex flex-col items-center gap-4 rounded-panel border border-line bg-surface p-5 sm:flex-row lg:p-6">
-            <TriIllustration name="guide" />
-            <div className="min-w-0 flex-1 space-y-3 text-center sm:text-left">
-              {/* Le glissement n'existe qu'au doigt et au stylet : à la souris, le guide n'en parle pas. */}
-              <p className="text-fg-2">
-                Trois gestes : « On y va »<span className="pointer-fine:hidden"> (ou glissez à droite)</span>, « Écarter »
-                <span className="pointer-fine:hidden"> (ou glissez à gauche)</span>, « Plus tard ». Rien ne part sans votre confirmation.
-              </p>
-              <Button onClick={dismissGuide}>Compris</Button>
-            </div>
-          </section>
-        )}
-      </div>
+      </header>
 
       {/* Téléphone : sans boîte de grille, la barre collée dépend de toute la page du tri et reste au-dessus des onglets même quand la carte commence bas (guide, avis). */}
-      <div className="grid gap-8 max-lg:contents lg:grid-cols-12 lg:items-start">
-        <div className="max-lg:contents lg:col-span-7">
+      <div className={cn("grid gap-8 max-lg:contents lg:grid-cols-12 lg:items-start", notes && "lg:grid-rows-[auto_1fr]")}>
+        {/* Avis et guide : au-dessus de la carte au téléphone ; sur ordinateur, en tête de la colonne de droite, pour que le
+            résumé de la carte reste au-dessus de la barre collée en bas de l'écran. */}
+        {notes && (
+          <div className="space-y-4 max-lg:mb-6 lg:col-span-5 lg:col-start-8 lg:row-start-1">
+            {avis.length > 0 && (
+              <details className="group rounded-row border border-line bg-surface">
+                <summary className="flex h-[42px] cursor-pointer list-none items-center gap-2 px-3 text-small [&::-webkit-details-marker]:hidden">
+                  {avis.some((a) => a.warning) ? (
+                    <TriangleAlert className="size-4 shrink-0 text-warning" aria-hidden />
+                  ) : (
+                    <Info className="size-4 shrink-0 text-muted" aria-hidden />
+                  )}
+                  <span className="min-w-0 flex-1 truncate text-fg-2">
+                    <span className="font-medium text-fg">À lire :</span> {avis.map((a) => a.short).join(", ")}
+                  </span>
+                  <ChevronDown className="size-4 shrink-0 text-muted group-open:rotate-180" aria-hidden />
+                </summary>
+                <div className="space-y-2 px-2 pb-2">
+                  {avis.map((a) => (
+                    <div key={a.key}>{a.notice}</div>
+                  ))}
+                </div>
+              </details>
+            )}
+            {guideShown && (
+              <section aria-label="Comment trier" className="flex items-center gap-3">
+                {/* Le glissement n'existe qu'au doigt et au stylet : à la souris, le guide n'en parle pas. */}
+                <p className="min-w-0 flex-1 text-small text-fg-2">
+                  Trois gestes : On y va<span className="pointer-fine:hidden"> (ou glissez à droite)</span>, Écarter
+                  <span className="pointer-fine:hidden"> (ou glissez à gauche)</span>, Plus tard. Rien ne part sans votre confirmation.
+                </p>
+                <Button variant="ghost" size="sm" className="shrink-0" onClick={dismissGuide}>
+                  Compris
+                </Button>
+              </section>
+            )}
+          </div>
+        )}
+        <div className={cn("max-lg:contents lg:col-span-7 lg:col-start-1 lg:row-start-1", notes && "lg:row-span-2")}>
           {current ? (
             <section
               key={current.projectId}
@@ -545,16 +632,12 @@ export function Deck({ cards, reserve, today, dueCount, reserveCount, decisionsT
                 />
               </div>
               <EmptyState
-                title="Tri terminé"
+                title={finished ? (progress.target > 1 ? `Les ${progress.target} du jour sont triés` : "Le chantier du jour est trié") : "Tri terminé"}
                 className="pt-4"
                 action={
-                  trayCount > 0 || continueAction ? (
+                  leadAction || continueAction ? (
                     <>
-                      {trayCount > 0 && (
-                        <a href="#prets" className={buttonClass({ variant: "primary" })}>
-                          Voir {trayCount > 1 ? `les ${trayCount} messages` : "le message"}
-                        </a>
-                      )}
+                      {leadAction}
                       {continueAction}
                     </>
                   ) : undefined
@@ -583,22 +666,37 @@ export function Deck({ cards, reserve, today, dueCount, reserveCount, decisionsT
                 }
               >
                 Les nouveaux chantiers pertinents arrivent après la collecte du matin.
-                {stale && ` ${lastCollection ? `Dernière collecte le ${lastCollection}` : "Aucune collecte réussie pour l'instant"}. Lancez-la depuis l'accueil.`}
+                {stale && (
+                  <>
+                    {` ${lastCollection ? `Dernière collecte le ${lastCollection.long}` : "Aucune collecte réussie pour l'instant"}. `}
+                    <Link href="/parametres#collecte" className="font-medium text-accent hover:underline">
+                      Lancez-la depuis les Paramètres
+                    </Link>
+                    .
+                  </>
+                )}
               </EmptyState>
             </div>
           )}
 
-          {/* Téléphone : barre collée au-dessus des onglets ; ordinateur : au bas de la carte, collée au bas de l'écran quand la carte dépasse. */}
-          <div className="sticky bottom-[calc(var(--tab-bar-height)+1px+env(safe-area-inset-bottom))] z-20 -mx-5 flex flex-col lg:bottom-0 lg:mx-0 lg:bg-bg lg:pb-4">
+          {/* Téléphone : barre collée au-dessus des onglets ; ordinateur : au bas de la carte, collée au bas de l'écran quand la carte dépasse.
+              Sur ordinateur, la barre « Annuler » passe dessous et pousse la barre d'actions vers le haut : elle reste basse (40 px, marge
+              du bas réduite) pour laisser au moins 16 px sous la première ligne du titre de la carte à 1280 × 800. */}
+          <div
+            className={cn(
+              "sticky bottom-[calc(var(--tab-bar-height)+1px+env(safe-area-inset-bottom))] z-20 -mx-5 flex flex-col lg:bottom-0 lg:mx-0 lg:bg-bg",
+              toast ? "lg:pb-2" : "lg:pb-4",
+            )}
+          >
             <div aria-live="polite" className="lg:order-last">
               {toast && (
                 <div
                   className={cn(
-                    "flex min-h-12 items-center gap-3 border-t border-line bg-surface-2 px-5 py-1.5 lg:mt-3 lg:rounded-control lg:border lg:pr-2",
+                    "flex min-h-12 items-center gap-3 border-t border-line bg-surface-2 px-5 py-1.5 lg:mt-2 lg:min-h-10 lg:rounded-control lg:border lg:py-0 lg:pr-2",
                     !current && "max-lg:border-b",
                   )}
                 >
-                  <p className={cn("min-w-0 flex-1 text-small", toast.tone === "error" ? "text-danger" : "text-fg-2")}>{toast.text}</p>
+                  <p className={cn("min-w-0 flex-1 text-small lg:py-1.5", toast.tone === "error" ? "text-danger" : "text-fg-2")}>{toast.text}</p>
                   {canUndo && (
                     <Button variant="ghost" size="sm" icon={<Undo2 aria-hidden />} aria-keyshortcuts="Z" onClick={undoLast}>
                       Annuler
@@ -656,7 +754,7 @@ export function Deck({ cards, reserve, today, dueCount, reserveCount, decisionsT
           </div>
         </div>
 
-        <div className="min-w-0 space-y-8 max-lg:mt-8 lg:col-span-5">
+        <div className={cn("min-w-0 space-y-8 max-lg:mt-8 lg:col-span-5 lg:col-start-8", notes ? "lg:row-start-2" : "lg:row-start-1")}>
           {next.length > 0 && (
             <Panel title="À suivre" flush className="max-lg:hidden">
               <ul className={listClass}>

@@ -6,11 +6,12 @@ import { projectHeading } from "@/lib/format";
 import { isIsoDay } from "@/lib/validation";
 import { parseTime, zurichDate, zurichToUtc } from "./time";
 
-// Échéances de l'agenda : délais d'offre, dates clés des dossiers, fins d'enquête, actions du suivi, documents à renouveler.
+// Échéances de l'agenda : délais d'offre, dates clés des dossiers, fins d'enquête, actions du suivi, documents à renouveler,
+// débuts des travaux des affaires gagnées.
 
 type Client = SupabaseClient<Database>;
 
-export type AgendaEventType = "delai_offre" | "date_cle" | "fin_enquete" | "action" | "document";
+export type AgendaEventType = "delai_offre" | "date_cle" | "fin_enquete" | "action" | "document" | "chantier";
 
 export type AgendaEvent = {
   /** Identifiant stable d'un passage à l'autre (calendriers abonnés). */
@@ -33,6 +34,7 @@ export const EVENT_TYPES: Record<AgendaEventType, { label: string }> = {
   fin_enquete: { label: "Fin d'enquête" },
   action: { label: "Suivi" },
   document: { label: "Document" },
+  chantier: { label: "Début des travaux" },
 };
 
 const CHUNK = 100;
@@ -72,7 +74,7 @@ export async function buildAgendaEvents(client: Client, { from, to }: { from: st
   const fromUtc = zurichToUtc(from, "00:00");
   const endUtc = zurichToUtc(addDays(to, 1), "00:00");
 
-  const [companies, tenders, dossiers, inquiries, keptInquiries, actions, quoteActions, documents] = await Promise.all([
+  const [companies, tenders, dossiers, inquiries, keptInquiries, actions, quoteActions, documents, quoteStarts, draftStarts] = await Promise.all([
     client.from("companies").select("id, name").eq("is_active", true),
     client
       .from("projects")
@@ -135,6 +137,26 @@ export async function buildAgendaEvents(client: Client, { from, to }: { from: st
       .lte("expires_on", to)
       .order("expires_on")
       .limit(500),
+    // Débuts des travaux fixés sur « Chantier signé » : devis sur plans et envois d'offre gagnés. Une affaire qui n'est plus
+    // gagnée garde sa date, mais sort de l'agenda tant qu'elle ne repasse pas à « Gagné ».
+    client
+      .from("quotes")
+      .select("id, title, accepted_title, client_name, works_start_on, companies(name)")
+      .eq("outcome", "gagne")
+      .gte("works_start_on", from)
+      .lte("works_start_on", to)
+      .order("works_start_on")
+      .limit(500),
+    client
+      .from("offer_drafts")
+      .select("id, project_id, works_start_on, projects(title, description, nature, project_analyses(summary)), companies(name)")
+      .eq("status", "envoye")
+      .eq("group_member", false)
+      .eq("outcome", "gagne")
+      .gte("works_start_on", from)
+      .lte("works_start_on", to)
+      .order("works_start_on")
+      .limit(500),
   ]);
   fail("des entreprises", companies.error);
   fail("des appels d'offres", tenders.error);
@@ -144,6 +166,7 @@ export async function buildAgendaEvents(client: Client, { from, to }: { from: st
   fail("du suivi", actions.error);
   fail("du suivi des devis", quoteActions.error);
   fail("des documents", documents.error);
+  fail("des débuts de travaux", quoteStarts.error ?? draftStarts.error);
 
   const events: AgendaEvent[] = [];
   const companyNames = new Map((companies.data ?? []).map((c) => [c.id, c.name]));
@@ -307,6 +330,33 @@ export async function buildAgendaEvents(client: Client, { from, to }: { from: st
       detail: "Attestation à renouveler",
       mandatory: false,
       href: `/entreprises/${d.company_id}#documents`,
+    });
+  }
+
+  // (f) Débuts des travaux : l'identifiant reste le même quand la date change (l'événement est déplacé, pas dupliqué).
+  for (const q of quoteStarts.data ?? []) {
+    if (!q.works_start_on) continue;
+    events.push({
+      uid: `chantier-devis-${q.id}@${UID_DOMAIN}`,
+      type: "chantier",
+      date: q.works_start_on,
+      title: `Début des travaux — ${clip(q.client_name?.trim() || q.accepted_title || q.title, 140)}`,
+      detail: q.companies?.name ?? undefined,
+      mandatory: false,
+      href: `/gagne/devis/${q.id}`,
+    });
+  }
+  for (const d of draftStarts.data ?? []) {
+    if (!d.works_start_on) continue;
+    events.push({
+      uid: `chantier-envoi-${d.id}@${UID_DOMAIN}`,
+      type: "chantier",
+      date: d.works_start_on,
+      title: `Début des travaux — ${projectTitle(d.projects, "Projet")}`,
+      detail: d.companies?.name ?? undefined,
+      mandatory: false,
+      projectId: d.project_id,
+      href: `/gagne/envoi/${d.id}`,
     });
   }
 

@@ -203,8 +203,9 @@ async function toValidateSection(admin: Admin, link: Link) {
 /** (3) Délais d'offre, dates clés et fins d'enquête des 7 prochains jours (agenda), dates obligatoires d'abord. */
 async function deadlinesSection(admin: Admin, today: string, now: Date, link: Link) {
   const events = (await buildAgendaEvents(admin, { from: today, to: addDays(today, DEADLINE_DAYS) })).filter(
-    // Actions et documents ont leur propre rubrique ; une heure déjà passée aujourd'hui n'est plus une échéance.
-    (e) => e.type !== "action" && e.type !== "document" && !(e.start && new Date(e.start) < now),
+    // Actions et documents ont leur propre rubrique, un début de travaux n'est pas une échéance (récapitulatif inchangé en v3.2) ;
+    // une heure déjà passée aujourd'hui n'est plus une échéance.
+    (e) => e.type !== "action" && e.type !== "document" && e.type !== "chantier" && !(e.start && new Date(e.start) < now),
   );
   if (events.length === 0) return { count: 0, section: null };
   const picked = new Set([...events.filter((e) => e.mandatory), ...events.filter((e) => !e.mandatory)].slice(0, MAX_DEADLINES));

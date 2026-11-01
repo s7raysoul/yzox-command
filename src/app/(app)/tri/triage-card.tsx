@@ -42,7 +42,8 @@ export function TriageCardView({
 
   return (
     <>
-      <SiteThumb lat={card.lat} lon={card.lon} label={card.commune} className="h-42 lg:h-60" />
+      {/* Hauteur mesurée : avec les avis et le guide, le titre de la carte reste au-dessus de la barre collée (390 × 844, 1280 × 800). */}
+      <SiteThumb lat={card.lat} lon={card.lon} label={card.commune} className="h-36 lg:h-52" />
 
       {/* Cartouche, comme au bas d'un plan : commune et dossier, puis la cote de la fenêtre sur toute la largeur. */}
       <div className="border-y border-line">

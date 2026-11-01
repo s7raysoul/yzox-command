@@ -1,4 +1,4 @@
-import { CalendarCheck2, CalendarClock, FileClock, FileWarning, type LucideIcon, MessageSquareText, Signpost, TriangleAlert } from "lucide-react";
+import { CalendarCheck2, CalendarClock, FileClock, FileWarning, HardHat, type LucideIcon, MessageSquareText, Signpost, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { EVENT_TYPES, type AgendaEvent, type AgendaEventType } from "@/agenda/events";
 import { zurichTime } from "@/agenda/time";
@@ -27,6 +27,7 @@ const TYPE_COUNTS: Record<AgendaEventType, [string, string]> = {
   fin_enquete: ["fin d'enquête", "fins d'enquête"],
   action: ["action de suivi", "actions de suivi"],
   document: ["document à renouveler", "documents à renouveler"],
+  chantier: ["début de travaux", "débuts de travaux"],
 };
 
 /** « 56 délais d'offre, 4 fins d'enquête et 2 actions de suivi, dont 1 obligatoire. » */
@@ -47,6 +48,7 @@ const TYPE_ICONS: Record<AgendaEventType, LucideIcon> = {
   fin_enquete: Signpost,
   action: MessageSquareText,
   document: FileWarning,
+  chantier: HardHat,
 };
 
 // Midi UTC : toujours le même jour à Zurich, été comme hiver.
@@ -63,9 +65,9 @@ function timeLabel(iso: string) {
   return zurichTime(iso).replace(":", " h ").replace(/^0/, "");
 }
 
-/** Titre sans le préfixe « Remise des offres — » ou « Fin d'enquête — », déjà dit par la pastille du type. */
+/** Titre sans le préfixe « Remise des offres — », « Fin d'enquête — » ou « Début des travaux — », déjà dit par la pastille du type. */
 function eventTitle(event: AgendaEvent) {
-  if (event.type !== "delai_offre" && event.type !== "fin_enquete") return event.title;
+  if (event.type !== "delai_offre" && event.type !== "fin_enquete" && event.type !== "chantier") return event.title;
   const index = event.title.indexOf(" — ");
   return index >= 0 ? event.title.slice(index + 3) : event.title;
 }

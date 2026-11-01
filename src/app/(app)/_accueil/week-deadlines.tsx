@@ -1,0 +1,170 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { CalendarClock, ChevronDown, FileClock, FileWarning, HardHat, type LucideIcon, MessageSquareText, Signpost } from "lucide-react";
+import Link from "next/link";
+import { buildAgendaEvents, EVENT_TYPES, type AgendaEvent, type AgendaEventType } from "@/agenda/events";
+import { Badge } from "@/components/ui/badge";
+import { Deadline } from "@/components/ui/deadline";
+import { EmptyState } from "@/components/ui/empty-state";
+import { MetaItem } from "@/components/ui/meta";
+import { Panel, listClass, panelLinkClass } from "@/components/ui/panel";
+import { addDays } from "@/documents/status";
+import type { Database } from "@/lib/database.types";
+
+const EVENTS_SHOWN = 5;
+const WEEK_DAYS = 7;
+
+// Un type d'échéance ajouté plus tard prend l'icône par défaut, sans casser l'accueil.
+const EVENT_ICONS: Partial<Record<AgendaEventType, LucideIcon>> = {
+  delai_offre: FileClock,
+  date_cle: CalendarClock,
+  fin_enquete: Signpost,
+  action: MessageSquareText,
+  document: FileWarning,
+  chantier: HardHat,
+};
+
+// Types dont le titre commence par leur nom (« Fin d'enquête — … »), déjà dit par l'icône et la date.
+const PREFIXED = new Set<AgendaEventType>(["delai_offre", "fin_enquete", "chantier"]);
+
+function eventTitle(event: AgendaEvent) {
+  if (!PREFIXED.has(event.type)) return event.title;
+  const index = event.title.indexOf(" — ");
+  return index >= 0 ? event.title.slice(index + 3) : event.title;
+}
+
+/**
+ * Informations utiles d'une échéance. Délais d'offre et fins d'enquête : entreprises et commune, lues dans le détail
+ * (« Entreprises · Commune, VD ») ; début des travaux : son nom et l'entreprise ; autres types : leur nom (« Date clé »…).
+ */
+function eventMeta(event: AgendaEvent): { place?: string; companies?: { text: string; title: string }; label?: string } {
+  if (event.type === "chantier") {
+    return { label: EVENT_TYPES.chantier.label, companies: event.detail ? { text: event.detail, title: event.detail } : undefined };
+  }
+  if (event.type !== "delai_offre" && event.type !== "fin_enquete") {
+    return { label: event.type === "document" ? (event.detail ?? EVENT_TYPES.document.label) : EVENT_TYPES[event.type].label };
+  }
+  const parts = (event.detail ?? "").split(" · ").filter(Boolean);
+  // La commune finit par le canton (« Lausanne, VD ») ou n'est que le canton.
+  const placeIndex = parts.findIndex((part) => /(^|, )[A-Z]{2}$/.test(part));
+  const place = placeIndex >= 0 ? parts[placeIndex] : undefined;
+  const names = parts.filter((_, index) => index !== placeIndex).flatMap((part) => part.split(", "));
+  return {
+    place,
+    companies: names.length > 0 ? { text: names.length === 1 ? names[0] : `${names.length} entreprises`, title: names.join(", ") } : undefined,
+    label: names.length === 0 && !place ? EVENT_TYPES[event.type].label : undefined,
+  };
+}
+
+function EventRow({ event, today }: { event: AgendaEvent; today: string }) {
+  const Icon = EVENT_ICONS[event.type] ?? CalendarClock;
+  const meta = eventMeta(event);
+  return (
+    <li>
+      <Link href={event.href} className="flex min-w-0 items-start gap-3 px-5 py-3.5 transition-colors hover:bg-surface-2 lg:px-6">
+        <Icon className="mt-0.5 text-muted" aria-hidden />
+        <span className="min-w-0 flex-1">
+          <span className="line-clamp-2 text-[15px] font-medium text-fg">
+            <span className="sr-only">{EVENT_TYPES[event.type].label} : </span>
+            {eventTitle(event)}
+          </span>
+          <span className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-small text-muted">
+            <Deadline date={event.start ?? event.date} today={today} />
+            <MetaItem kind="place">{meta.place}</MetaItem>
+            {meta.companies && (
+              <MetaItem kind="company" title={meta.companies.title}>
+                {meta.companies.text}
+              </MetaItem>
+            )}
+            {meta.label && <span className="min-w-0 truncate">{meta.label}</span>}
+            {event.mandatory && <Badge tone="danger">Obligatoire</Badge>}
+          </span>
+        </span>
+      </Link>
+    </li>
+  );
+}
+
+const agendaLink = (
+  <Link href="/agenda" className={panelLinkClass}>
+    Voir l&apos;agenda
+  </Link>
+);
+
+/**
+ * Échéances des 7 prochains jours (null si la lecture échoue). La page la lance avant le plan du jour, pour que les deux
+ * lectures se fassent en même temps au lieu de se suivre.
+ */
+export function loadWeekEvents(supabase: SupabaseClient<Database>, today: string): Promise<AgendaEvent[] | null> {
+  return buildAgendaEvents(supabase, { from: today, to: addDays(today, WEEK_DAYS) }).catch((error: unknown) => {
+    console.error("Accueil : échéances de la semaine", error);
+    return null;
+  });
+}
+
+/**
+ * « Cette semaine » : les 5 prochaines échéances des 7 jours (agenda). Ordinateur : un panneau ; téléphone : replié sous
+ * « Cette semaine (k) », pour que les choses à faire restent devant.
+ */
+export async function WeekDeadlines({ events: pending, today }: { events: Promise<AgendaEvent[] | null>; today: string }) {
+  const events = await pending;
+  const shown = events?.slice(0, EVENTS_SHOWN) ?? [];
+  const more = (events?.length ?? 0) - shown.length;
+
+  const body = () =>
+    events === null ? (
+      <p className="px-5 pb-3 text-small text-danger lg:px-6">Les échéances n&apos;ont pas pu être lues. Rechargez la page.</p>
+    ) : shown.length === 0 ? (
+      <EmptyState icon={<CalendarClock aria-hidden />} title="Aucune échéance">
+        Rien de prévu dans les {WEEK_DAYS} prochains jours.
+      </EmptyState>
+    ) : (
+      <>
+        <ul className={listClass}>
+          {shown.map((event) => (
+            <EventRow key={event.uid} event={event} today={today} />
+          ))}
+        </ul>
+        {more > 0 && (
+          <p className="border-t border-line px-5 pt-2.5 pb-1 text-small text-muted lg:px-6">
+            Et {more} {more > 1 ? "autres" : "autre"} dans l&apos;agenda.
+          </p>
+        )}
+      </>
+    );
+
+  return (
+    <>
+      <details className="group min-w-0 rounded-panel border border-line bg-surface lg:hidden">
+        <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-5 [&::-webkit-details-marker]:hidden">
+          <h2 className="font-display text-section text-fg">Cette semaine{events ? ` (${events.length})` : ""}</h2>
+          <ChevronDown className="shrink-0 text-muted group-open:rotate-180" aria-hidden />
+        </summary>
+        <div className="border-t border-line pb-2">
+          {body()}
+          <div className="px-3 pt-1">{agendaLink}</div>
+        </div>
+      </details>
+      <Panel title="Cette semaine" flush className="max-lg:hidden" action={agendaLink}>
+        {body()}
+      </Panel>
+    </>
+  );
+}
+
+/** Squelette de « Cette semaine » pendant la lecture de l'agenda : cinq lignes statiques, sans animation. */
+export function WeekDeadlinesSkeleton() {
+  return (
+    <>
+      <div className="flex min-h-14 items-center rounded-panel border border-line bg-surface px-5 lg:hidden">
+        <h2 className="font-display text-section text-fg">Cette semaine</h2>
+      </div>
+      <Panel title="Cette semaine" flush className="max-lg:hidden">
+        <ul aria-hidden className="space-y-3 px-5 pt-1 pb-3 lg:px-6">
+          {Array.from({ length: EVENTS_SHOWN }, (_, index) => (
+            <li key={index} className="h-11 rounded-row bg-surface-2" />
+          ))}
+        </ul>
+      </Panel>
+    </>
+  );
+}

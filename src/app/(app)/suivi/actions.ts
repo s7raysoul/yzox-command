@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { UUID_RE, isIsoDay } from "@/lib/validation";
 import { OUTCOME_CODES, nextMilestones, nextQuoteMilestones, parseChf, type OutcomeState } from "@/offers/outcomes";
@@ -25,7 +26,7 @@ function readOutcomeForm(formData: FormData): { error: string } | { fields: Outc
 /**
  * Enregistre la suite donnée à un envoi : résultat, montant, note et prochaine action. Pour un message commun, les lignes
  * des autres entreprises suivent le même résultat (comptes par entreprise justes) ; montant et prochaine action restent
- * sur la ligne de l'entreprise signataire, la seule affichée dans le suivi.
+ * sur la ligne de l'entreprise signataire, la seule affichée dans le suivi. Le passage à « Gagné » ouvre « Affaire gagnée ».
  */
 export async function updateOutcome(draftId: string, _prev: OutcomeState, formData: FormData): Promise<OutcomeState> {
   const { supabase } = await requireUser();
@@ -36,7 +37,7 @@ export async function updateOutcome(draftId: string, _prev: OutcomeState, formDa
 
   const { data: draft } = await supabase
     .from("offer_drafts")
-    .select("status, replied_at, quoted_at, contact_id, group_member")
+    .select("status, outcome, replied_at, quoted_at, contact_id, group_member")
     .eq("id", draftId)
     .maybeSingle();
   if (!draft) return { error: "Envoi introuvable." };
@@ -45,15 +46,17 @@ export async function updateOutcome(draftId: string, _prev: OutcomeState, formDa
 
   const now = new Date().toISOString();
   const milestones = nextMilestones(draft, form.fields.outcome, now);
+  // outcome_updated_at sert de date du gain (mois gagné, « Noté gagné le ») : une note réenregistrée sur un gain ne la déplace pas.
+  const stamp = draft.outcome === "gagne" && form.fields.outcome === "gagne" ? {} : { outcome_updated_at: now };
   const { error } = await supabase
     .from("offer_drafts")
-    .update({ ...form.fields, outcome_updated_at: now, ...milestones })
+    .update({ ...form.fields, ...stamp, ...milestones })
     .eq("id", draftId);
   if (error) return { error: "Enregistrement impossible." };
   const members = draft.contact_id
     ? await supabase
         .from("offer_drafts")
-        .update({ outcome: form.fields.outcome, outcome_note: form.fields.outcome_note, outcome_updated_at: now, ...milestones })
+        .update({ outcome: form.fields.outcome, outcome_note: form.fields.outcome_note, ...stamp, ...milestones })
         .eq("contact_id", draft.contact_id)
         .eq("group_member", true)
         .eq("status", "envoye")
@@ -62,10 +65,12 @@ export async function updateOutcome(draftId: string, _prev: OutcomeState, formDa
   revalidatePath("/statistiques");
   revalidatePath("/");
   if (members?.error) return { error: "Enregistré pour l'entreprise signataire, mais pas pour les autres entreprises du message commun." };
+  // Hors de tout try : redirect lève une exception que Next transforme en navigation.
+  if (form.fields.outcome === "gagne" && draft.outcome !== "gagne") redirect(`/gagne/envoi/${draftId}`);
   return { message: "Enregistré." };
 }
 
-/** Même suivi pour un devis sur plans envoyé au client (colonnes de suivi modifiables par l'équipe). */
+/** Même suivi pour un devis sur plans envoyé au client (colonnes de suivi modifiables par l'équipe) ; « Gagné » ouvre « Affaire gagnée ». */
 export async function updateQuoteOutcome(quoteId: string, _prev: OutcomeState, formData: FormData): Promise<OutcomeState> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
@@ -75,21 +80,24 @@ export async function updateQuoteOutcome(quoteId: string, _prev: OutcomeState, f
 
   const { data: quote } = await supabase
     .from("quotes")
-    .select("company_id, sent_at, replied_at, quoted_at")
+    .select("company_id, outcome, sent_at, replied_at, quoted_at")
     .eq("id", quoteId)
     .maybeSingle();
   if (!quote) return { error: "Devis introuvable." };
   if (!quote.sent_at) return { error: "Seuls les devis envoyés au client peuvent être suivis." };
 
   const now = new Date().toISOString();
+  // Même règle que pour les envois : la date du gain noté à la main reste celle du passage à « Gagné ».
+  const stamp = quote.outcome === "gagne" && form.fields.outcome === "gagne" ? {} : { outcome_updated_at: now };
   const { error } = await supabase
     .from("quotes")
-    .update({ ...form.fields, outcome_updated_at: now, ...nextQuoteMilestones(quote, form.fields.outcome, now) })
+    .update({ ...form.fields, ...stamp, ...nextQuoteMilestones(quote, form.fields.outcome, now) })
     .eq("id", quoteId);
   if (error) return { error: "Enregistrement impossible." };
   revalidatePath("/suivi");
   revalidatePath("/statistiques");
   revalidatePath("/");
   revalidatePath(`/entreprises/${quote.company_id}/devis/${quoteId}`);
+  if (form.fields.outcome === "gagne" && quote.outcome !== "gagne") redirect(`/gagne/devis/${quoteId}`);
   return { message: "Enregistré." };
 }

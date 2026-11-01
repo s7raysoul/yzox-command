@@ -1,7 +1,8 @@
-import { ChevronDown, CircleAlert, CircleCheck, Hourglass, LayoutList, MailCheck, TriangleAlert } from "lucide-react";
+import { ChevronDown, CircleAlert, CircleCheck, Eye, Hourglass, LayoutList, MailCheck, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
+import { ButtonLink } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Meta, MetaItem } from "@/components/ui/meta";
 import { Notice } from "@/components/ui/notice";
@@ -15,11 +16,14 @@ import { readChosenOptions } from "@/quotes/accept";
 import { quoteEmail } from "@/quotes/email";
 import { QUOTE_STALE_MS, SITN_PLAN_NAME } from "@/quotes/limits";
 import { quoteTotals, readPositions, type QuotePosition } from "@/quotes/positions";
+import { signerMatches } from "@/quotes/presign";
+import { pickQuoteSite } from "@/quotes/site";
 import { PageHeader } from "../../../../page-header";
 import { AutoRefresh } from "./auto-refresh";
 import { ClientActivity, type ClientActivityData } from "./client-activity";
 import { DeleteQuoteButton } from "./delete-quote-button";
 import { QuoteEditor, type EditorPosition } from "./quote-editor";
+import type { QuoteSiteRowData } from "./site-row";
 
 type PlanReport = { name: string; size?: number; note?: string };
 
@@ -58,7 +62,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
     supabase
       .from("quotes")
       .select(
-        "id, company_id, number, title, client_name, client_address, client_email, description, files, status, error, positions, remarks, version, created_at, sent_at, sent_version, sent_to, sent_subject, sent_message_id, send_error, group_id, accepted_at, accepted_name, accepted_version, accepted_gross, view_count, first_viewed_at, last_viewed_at, pdf_download_count, pdf_downloaded_at, views_tracked_since, projects(id, title, description, nature, project_analyses(summary))",
+        "id, company_id, number, title, client_name, client_address, client_email, client_phone, site_lat, site_lon, site_label, show_site, description, files, status, error, positions, remarks, version, created_at, sent_at, sent_version, sent_to, sent_subject, sent_message_id, send_error, group_id, accepted_at, accepted_name, accepted_version, accepted_gross, outcome, outcome_updated_at, view_count, first_viewed_at, last_viewed_at, pdf_download_count, pdf_downloaded_at, views_tracked_since, projects(id, title, description, nature, lat, lon, address, commune, canton, project_analyses(summary))",
       )
       .eq("id", quoteId)
       .maybeSingle(),
@@ -75,7 +79,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
   // Devis créés en même temps pour d'autres entreprises (mêmes plans, mêmes travaux).
   // Envoyé par e-mail avec le lien de l'espace client : consultations, questions et preuve d'acceptation.
   const emailed = quote.status === "done" && quote.sent_message_id !== null;
-  const [mail, { data: linkedRows }, libraryPrices, { data: messages }, { data: acceptance }] = await Promise.all([
+  const [mail, { data: linkedRows }, libraryPrices, { data: messages }, { data: acceptance }, { data: signature }] = await Promise.all([
     quote.status === "done" ? mailSettingsSummary(company.id) : null,
     quote.group_id
       ? supabase
@@ -102,7 +106,15 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
           .eq("quote_version", quote.accepted_version)
           .maybeSingle()
       : { data: null },
+    // Signature d'avance proposée à l'envoi : sans l'image, seulement de quoi savoir si elle est active.
+    quote.status === "done"
+      ? supabase.from("company_signatures").select("signer_name, presign_quotes").eq("company_id", company.id).maybeSingle()
+      : { data: null },
   ]);
+  const presignName =
+    signature?.presign_quotes && company.signatory_name && signerMatches(signature.signer_name, company.signatory_name)
+      ? company.signatory_name.replace(/\s+/g, " ").trim()
+      : null;
   const activity: ClientActivityData | null = emailed
     ? {
         sentAt: quote.sent_at,
@@ -147,6 +159,16 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
   const proposed = quoteEmail(quote, company, { ...quoteTotals(stored), options: stored.filter((p) => p.option).length });
   // Marqué comme envoyé à la main (entreprise sans réglages d'envoi) : ni objet ni e-mail enregistrés.
   const markedOnly = quote.sent_subject === null && quote.sent_message_id === null;
+  // « Gagné » noté dans le suivi sans signature en ligne : l'écran « Affaire gagnée » reste joignable depuis la fiche.
+  const wonByHand = quote.outcome === "gagne" && quote.accepted_at === null;
+  // Lieu des travaux : celui que verra le client (projet lié, sinon adresse localisée), ou l'adresse localisée qu'il ne voit pas.
+  const shown = pickQuoteSite({ project: quote.projects, quote });
+  const site: QuoteSiteRowData =
+    shown?.source === "projet"
+      ? { kind: "projet", lat: shown.lat, lon: shown.lon, label: shown.label }
+      : quote.site_lat !== null && quote.site_lon !== null
+        ? { kind: "adresse", lat: quote.site_lat, lon: quote.site_lon, label: quote.site_label ?? "", show: quote.show_site }
+        : { kind: "aucun", hasAddress: Boolean(quote.client_address?.trim()) };
 
   return (
     <div className="space-y-8 lg:space-y-10">
@@ -170,6 +192,13 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
               )}
             </MetaItem>
           </Meta>
+        }
+        actions={
+          quote.status === "done" && (
+            <ButtonLink href={`/apercu/devis/${quote.id}`} icon={<Eye aria-hidden />}>
+              Voir comme le client
+            </ButtonLink>
+          )
         }
       />
 
@@ -195,7 +224,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
 
       {quote.status === "done" && (
         <>
-          {(quote.sent_at || quote.send_error) && (
+          {(quote.sent_at || quote.send_error || wonByHand) && (
             <div className="space-y-3">
               {quote.send_error && (
                 <Notice tone="danger" icon={<CircleAlert aria-hidden />}>
@@ -213,7 +242,18 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
                     </>
                   )}
                   .
-                  {quote.accepted_version !== quote.version && <> Modifié depuis l&apos;acceptation.</>}
+                  {quote.accepted_version !== quote.version && <> Modifié depuis l&apos;acceptation.</>}{" "}
+                  <Link href={`/gagne/devis/${quote.id}`} className="font-medium text-accent hover:underline">
+                    Voir le chantier signé
+                  </Link>
+                </Notice>
+              )}
+              {wonByHand && (
+                <Notice tone="success" icon={<CircleCheck aria-hidden />}>
+                  Noté gagné dans le suivi{quote.outcome_updated_at && <> le {formatDate(quote.outcome_updated_at)}</>}.{" "}
+                  <Link href={`/gagne/devis/${quote.id}`} className="font-medium text-accent hover:underline">
+                    Voir l&apos;affaire gagnée
+                  </Link>
                 </Notice>
               )}
               {quote.sent_at && (
@@ -287,6 +327,8 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
             clientName={quote.client_name}
             clientAddress={quote.client_address}
             clientEmail={quote.client_email}
+            clientPhone={quote.client_phone}
+            site={site}
             positions={positions}
             send={{
               companyId: company.id,
@@ -297,6 +339,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
               sentVersion: quote.sent_version,
               emailed: quote.sent_message_id !== null,
               lastTo: quote.sent_to,
+              presignName,
             }}
           />
         </>

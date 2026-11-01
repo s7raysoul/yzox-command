@@ -42,7 +42,7 @@ export function CompanyForm({
       }}
       className="min-w-0 divide-y divide-line rounded-panel border border-line bg-surface"
     >
-      <FormSection title="Identité" description="Le nom de l'entreprise (obligatoire) et ce qu'elle fait.">
+      <FormSection id="identite" title="Identité" description="Le nom de l'entreprise (obligatoire) et ce qu'elle fait.">
         <Field label="Nom de l'entreprise">
           <input name="name" required defaultValue={company?.name} className={inputClass} />
         </Field>
@@ -52,7 +52,7 @@ export function CompanyForm({
         <CheckRow name="is_active" defaultChecked={company?.is_active ?? true} label="Entreprise active" hint="Elle reçoit des projets." />
       </FormSection>
 
-      <FormSection title="Métiers" description="Cochez les travaux que l'entreprise réalise (codes CFC). Les projets sont triés selon ces métiers.">
+      <FormSection id="metiers" title="Métiers" description="Cochez les travaux que l'entreprise réalise (codes CFC). Les projets sont triés selon ces métiers.">
         {CFC_GROUPS.map((group) => (
           <fieldset key={group.label} className="min-w-0">
             <legend className={legendClass}>{group.label}</legend>
@@ -77,7 +77,7 @@ export function CompanyForm({
         ))}
       </FormSection>
 
-      <FormSection title="Zone d'intervention" description="Les cantons couverts (au moins un), le rayon autour de la localité de base et les communes à privilégier.">
+      <FormSection id="zone" title="Zone d'intervention" description="Les cantons couverts (au moins un), le rayon autour de la localité de base et les communes à privilégier.">
         <fieldset className="min-w-0">
           <legend className={legendClass}>Cantons</legend>
           <div className="flex flex-wrap gap-2">
@@ -114,7 +114,7 @@ export function CompanyForm({
         </details>
       </FormSection>
 
-      <FormSection title="Chantiers visés" description="La taille des chantiers qui intéressent l'entreprise et les marchés publics.">
+      <FormSection id="chantiers" title="Chantiers visés" description="La taille des chantiers qui intéressent l'entreprise et les marchés publics.">
         <fieldset className="min-w-0">
           <legend className={legendClass}>Taille des chantiers</legend>
           <div className="flex flex-wrap gap-2">
@@ -134,7 +134,7 @@ export function CompanyForm({
         />
       </FormSection>
 
-      <FormSection title="Coordonnées" description="Comment joindre l'entreprise.">
+      <FormSection id="coordonnees" title="Coordonnées" description="Comment joindre l'entreprise.">
         <div className="grid gap-5 sm:grid-cols-2">
           <Field label="E-mail">
             <input name="email" type="email" defaultValue={company?.email ?? ""} className={inputClass} />
@@ -151,7 +151,7 @@ export function CompanyForm({
         </div>
       </FormSection>
 
-      <FormSection title="Renseignements administratifs" description="Repris dans les offres, les devis et les dossiers d'appel d'offres.">
+      <FormSection id="administratif" title="Renseignements administratifs" description="Repris dans les offres, les devis et les dossiers d'appel d'offres.">
         <div className="grid gap-5 sm:grid-cols-2">
           <Field label="Raison sociale complète" hint="Ex. « MS Charpente et Couverture Sàrl ».">
             <input name="legal_name" defaultValue={company?.legal_name ?? ""} className={inputClass} />
@@ -220,7 +220,7 @@ export function CompanyForm({
         </Field>
       </FormSection>
 
-      <FormSection title="Lettres d'offre" description="Ce que l'IA reprend pour rédiger chaque offre.">
+      <FormSection id="lettres" title="Lettres d'offre" description="Ce que l'IA reprend pour rédiger chaque offre.">
         <Field label="Références" hint="Chantiers réalisés à citer dans les offres.">
           <textarea name="reference_projects" rows={3} defaultValue={company?.reference_projects ?? ""} className={textareaClass} />
         </Field>
@@ -252,10 +252,10 @@ export function CompanyForm({
   );
 }
 
-/** Section du formulaire : titre et aide à gauche sur grand écran, champs à droite. */
-function FormSection({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
+/** Section du formulaire : titre et aide à gauche sur grand écran, champs à droite ; `id` sert d'ancre (vitrine client). */
+function FormSection({ id, title, description, children }: { id: string; title: string; description?: string; children: React.ReactNode }) {
   return (
-    <section className="grid gap-x-10 gap-y-5 px-5 py-6 lg:px-6 lg:py-8 xl:grid-cols-[15rem_minmax(0,1fr)]">
+    <section id={id} className="grid scroll-mt-24 gap-x-10 gap-y-5 px-5 py-6 lg:px-6 lg:py-8 xl:grid-cols-[15rem_minmax(0,1fr)]">
       <div className="min-w-0">
         <h2 className="font-display text-section text-fg">{title}</h2>
         {description && <p className="mt-1 max-w-[60ch] text-small text-muted">{description}</p>}

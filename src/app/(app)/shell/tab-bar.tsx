@@ -9,7 +9,8 @@ import { CountBadge } from "@/components/ui/badge";
 import { cn } from "@/components/ui/cn";
 import { Sheet } from "@/components/ui/dialog";
 import { AccountActions } from "./account-menu";
-import { ALL_PAGES, BADGE_LABELS, NAV_GROUPS, SETTINGS_ITEM, TAB_HREFS, isActive, type NavCounts, type NavItem } from "./nav";
+import { PendingBar, PendingIcon } from "./link-pending";
+import { ALL_PAGES, BADGE_LABELS, NAV_GROUPS, NEW_QUOTE_ITEM, SETTINGS_ITEM, TAB_HREFS, isActive, type NavCounts, type NavItem } from "./nav";
 
 const TABS = TAB_HREFS.map((href) => ALL_PAGES.find((p) => p.href === href)!);
 const MORE = ALL_PAGES.filter((p) => !TAB_HREFS.includes(p.href));
@@ -41,10 +42,13 @@ export function TabBar({ counts, name, email }: { counts: NavCounts; name: strin
               <li key={tab.href} className="flex min-w-0 flex-1">
                 <Link href={tab.href} aria-current={active ? "page" : undefined} className={cn(tabClass, active ? "text-accent" : "text-muted")}>
                   <span className="relative">
-                    <Icon className="size-[22px]" aria-hidden />
+                    <PendingIcon>
+                      <Icon className="size-[22px]" aria-hidden />
+                    </PendingIcon>
                     {tab.badge && <CountBadge value={counts[tab.badge]} label={BADGE_LABELS[tab.badge]} className="absolute -top-1.5 left-3.5" />}
                   </span>
                   <span className={cn("max-w-full truncate", active && "text-fg")}>{tab.label}</span>
+                  <PendingBar className="inset-x-4 bottom-0" />
                 </Link>
               </li>
             );
@@ -66,8 +70,12 @@ export function TabBar({ counts, name, email }: { counts: NavCounts; name: strin
 
       <Sheet open={moreOpen} onClose={close} title="Menu">
         <div className="min-h-0 overflow-y-auto px-4 pt-2 pb-4">
+          {/* Le devis sur plans se lance d'ici au téléphone (l'accueil le propose seulement sur ordinateur). */}
+          <div className="mt-1">
+            <SheetTile page={NEW_QUOTE_ITEM} pathname={pathname} onNavigate={close} />
+          </div>
           {MORE_GROUPS.map((group) => (
-            <section key={group.label} className="mt-4 first:mt-1">
+            <section key={group.label} className="mt-4">
               <h3 className="px-1 pb-2 font-sans text-small font-medium text-muted">{group.label}</h3>
               <ul className="grid grid-cols-2 gap-2">
                 {group.items.map((page) => (

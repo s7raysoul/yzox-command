@@ -1,10 +1,11 @@
 import { Document, Font, Image, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
 import { formatAmount, formatQuantity } from "@/estimates/numbers";
 import type { QuoteDocument } from "./document";
+import { CLIENT_BLOCK, PAGE_PADDING_TOP, PAGE_PADDING_X } from "./pdf-layout";
 import { VAT_RATE } from "./positions";
 
 // Devis en PDF (A4) : en-tête de l'entreprise avec son logo, client, numéro, chantier et validité, postes, totaux,
-// conditions de paiement et signataire.
+// conditions de paiement et signataire (avec sa signature d'avance si le devis est signé à l'envoi).
 // N'importer que depuis les routes de téléchargement et l'envoi au client (serveur) : la tâche de fond n'a pas besoin du rendu PDF.
 
 // Polices intégrées au PDF (Helvetica) : elles ne couvrent que le jeu WinAnsi. Les autres caractères sont remplacés.
@@ -39,7 +40,7 @@ Font.registerHyphenationCallback((word) => [word]);
 const styles = StyleSheet.create({
   // L'interligne est calculé avec la taille de police du même style (sinon 18 pt par défaut) : les deux vont ensemble,
   // et jamais sur la page, où il empêche l'affichage du numéro de page.
-  page: { paddingTop: 40, paddingBottom: 56, paddingHorizontal: 44, fontFamily: "Helvetica", fontSize: 9, color: "#1f2328" },
+  page: { paddingTop: PAGE_PADDING_TOP, paddingBottom: 56, paddingHorizontal: PAGE_PADDING_X, fontFamily: "Helvetica", fontSize: 9, color: "#1f2328" },
   header: { flexDirection: "row", justifyContent: "space-between", gap: 24 },
   company: { flexGrow: 1, flexShrink: 1, flexBasis: 0 },
   // Calé à gauche, au-dessus du nom de l'entreprise (centré par défaut dans sa boîte).
@@ -47,7 +48,8 @@ const styles = StyleSheet.create({
   companyName: { fontFamily: "Helvetica-Bold", fontSize: 11, marginBottom: 2 },
   line: { fontSize: 9, lineHeight: 1.35 },
   muted: { fontSize: 9, lineHeight: 1.35, color: "#57606a" },
-  client: { width: 200, marginTop: 72 },
+  // Adresse dans la fenêtre d'une enveloppe C5/6 (pdf-layout.ts) : jamais rétrécie par le nom de l'entreprise à gauche.
+  client: { width: CLIENT_BLOCK.width, marginTop: CLIENT_BLOCK.marginTop, minHeight: CLIENT_BLOCK.minHeight, flexShrink: 0 },
   place: { marginTop: 28, textAlign: "right" },
   title: { fontFamily: "Helvetica-Bold", fontSize: 16, marginTop: 18 },
   subtitle: { fontSize: 10.5, marginTop: 4 },
@@ -72,6 +74,8 @@ const styles = StyleSheet.create({
   optionsTotal: { marginLeft: "auto", width: 230, marginTop: 4 },
   terms: { marginTop: 16, fontSize: 9, lineHeight: 1.35 },
   signature: { marginTop: 36, marginLeft: "auto", width: 230 },
+  // Calée à gauche sous « Pour {entreprise} », comme le logo au-dessus du nom.
+  presign: { maxWidth: 180, maxHeight: 40, objectFit: "contain", objectPositionX: 0, marginTop: 6, marginBottom: 4 },
   footerLeft: { position: "absolute", bottom: 26, left: 44, fontSize: 7.5, color: "#57606a" },
   // Toute la largeur, alignée à droite.
   footerRight: { position: "absolute", bottom: 26, left: 44, right: 44, textAlign: "right", fontSize: 7.5, color: "#57606a" },
@@ -181,7 +185,15 @@ function QuotePdf({ doc }: { doc: QuoteDocument }) {
         {doc.signatory.length > 0 && (
           <View style={styles.signature} wrap={false}>
             <Text>Pour {pdfText(doc.companyName)}</Text>
-            <Text style={{ marginTop: 28 }}>{pdfText(doc.signatory.join(", "))}</Text>
+            {doc.presign ? (
+              <>
+                {/* eslint-disable-next-line jsx-a11y/alt-text -- image d'un PDF, pas d'une page web */}
+                <Image src={{ data: doc.presign.png, format: "png" }} style={styles.presign} />
+                <Text>{pdfText(doc.signatory.join(", "))}</Text>
+              </>
+            ) : (
+              <Text style={{ marginTop: 28 }}>{pdfText(doc.signatory.join(", "))}</Text>
+            )}
           </View>
         )}
 

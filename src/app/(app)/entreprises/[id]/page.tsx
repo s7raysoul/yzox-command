@@ -1,10 +1,15 @@
 import { Calculator, FileText } from "lucide-react";
 import { notFound } from "next/navigation";
+import { materialFor } from "@/brand/material";
+import { markLetters } from "@/brand/mark";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
-import { requireUser } from "@/lib/auth";
+import { isAdmin, requireUser } from "@/lib/auth";
+import { UUID_RE } from "@/lib/validation";
 import { mailSettingsSummary } from "@/mail/send";
+import { LOGO_BUCKET } from "@/quotes/limits";
+import { pngDataUrl, signerMatches } from "@/quotes/presign";
 import { PageHeader } from "../../page-header";
 import { deleteCompany, updateCompany } from "../actions";
 import { CompanyForm } from "../company-form";
@@ -13,14 +18,16 @@ import { saveMailSettings } from "../mail-actions";
 import { MailSettingsForm } from "../mail-settings-form";
 import { DocumentsSection } from "./documents-section";
 import { LogoSection } from "./logo-section";
+import { VitrineSection, vitrineChecklist } from "./vitrine-section";
 
 export default async function EditCompanyPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { supabase } = await requireUser();
+  if (!UUID_RE.test(id)) notFound();
+  const { supabase, user } = await requireUser();
   const { data: company } = await supabase.from("companies").select("*").eq("id", id).maybeSingle();
 
   if (!company) notFound();
-  const [mailSummary, { count: priceCount }, quoteCount] = await Promise.all([
+  const [mailSummary, { count: priceCount }, quoteCount, { data: signature }, { data: otherCompanies }, admin, logoUrl] = await Promise.all([
     mailSettingsSummary(company.id),
     supabase.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", company.id),
     // Compte des devis facultatif : en cas d'échec, le panneau s'affiche sans nombre.
@@ -32,9 +39,22 @@ export default async function EditCompanyPage({ params }: { params: Promise<{ id
         ({ count, error }) => (error ? null : count),
         () => null,
       ),
+    supabase.from("company_signatures").select("png, signer_name, presign_quotes").eq("company_id", company.id).maybeSingle(),
+    // Entreprises du même signataire : la signature tracée ici peut leur servir aussi.
+    supabase.from("companies").select("id, name, signatory_name").neq("id", company.id).order("name"),
+    isAdmin(supabase, user.id),
+    // Aperçu du logo (lien signé valable une heure), pour la vitrine et le panneau du logo.
+    company.logo_path
+      ? supabase.storage
+          .from(LOGO_BUCKET)
+          .createSignedUrl(company.logo_path, 3600)
+          .then(({ data }) => data?.signedUrl ?? null)
+      : null,
   ]);
   const pricesHref = `/entreprises/${company.id}/prix`;
   const quotesHref = `/entreprises/${company.id}/devis`;
+  const signatory = company.signatory_name?.replace(/\s+/g, " ").trim() || null;
+  const defaultLetters = markLetters(company.name);
 
   return (
     <div className="space-y-8 lg:space-y-10">
@@ -61,6 +81,34 @@ export default async function EditCompanyPage({ params }: { params: Promise<{ id
             </ButtonLink>
           </>
         }
+      />
+
+      <VitrineSection
+        companyId={company.id}
+        name={company.name}
+        displayName={company.legal_name ?? company.name}
+        letters={markLetters(company.name, company.mark_letters)}
+        savedLetters={company.mark_letters}
+        defaultLetters={defaultLetters}
+        material={materialFor(company.cfc_codes)}
+        brandColor={company.brand_color}
+        logoUrl={logoUrl}
+        checklist={vitrineChecklist(company, { signer: signature?.signer_name ?? null, mail: mailSummary !== null })}
+        signature={{
+          companyId: company.id,
+          signatory,
+          canEdit: admin,
+          signature: signature
+            ? {
+                // bytea renvoyé par l'API en hexadécimal (« \x8950… »).
+                src: pngDataUrl(Buffer.from(signature.png.replace(/^\\x/, ""), "hex")),
+                signer: signature.signer_name,
+                presignQuotes: signature.presign_quotes,
+                matches: signerMatches(signature.signer_name, signatory),
+              }
+            : null,
+          others: signatory ? (otherCompanies ?? []).filter((c) => signerMatches(signatory, c.signatory_name)).map(({ id, name }) => ({ id, name })) : [],
+        }}
       />
 
       <CompanyForm company={company} action={updateCompany.bind(null, company.id)} submitLabel="Enregistrer" />
@@ -98,7 +146,7 @@ export default async function EditCompanyPage({ params }: { params: Promise<{ id
         />
       </div>
 
-      <LogoSection companyId={company.id} companyName={company.name} />
+      <LogoSection companyId={company.id} companyName={company.name} hasLogo={Boolean(company.logo_path)} previewUrl={logoUrl} />
 
       <Panel
         id="envoi"

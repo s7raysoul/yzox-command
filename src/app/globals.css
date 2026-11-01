@@ -82,6 +82,30 @@
   }
 }
 
+/*
+ * Espace client du devis (et son aperçu) : l'accent devient l'encre de l'entreprise, sa couleur de marque sinon une encre
+ * neutre, jamais le bleu de l'application. En mode sombre, l'encre claire, même avec une couleur de marque : une teinte
+ * foncée choisie pour un texte blanc n'y serait plus lisible. Les liens en accent y sont soulignés.
+ */
+.vitrine {
+  --accent: var(--vitrine-brand, #17191c);
+  --accent-hover: color-mix(in srgb, var(--vitrine-brand, #17191c) 86%, #000);
+  --accent-soft: color-mix(in srgb, var(--vitrine-brand, #17191c) 8%, #fff);
+  --on-solid: #fff;
+}
+@media (prefers-color-scheme: dark) {
+  .vitrine {
+    --accent: #eceef0;
+    --accent-hover: #fff;
+    --accent-soft: rgba(255, 255, 255, 0.08);
+    --on-solid: #111316;
+  }
+}
+.vitrine :where(a.text-accent) {
+  text-decoration-line: underline;
+  text-underline-offset: 3px;
+}
+
 @theme inline {
   --font-sans: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;

@@ -1,22 +1,28 @@
 import { CalendarClock, Check, ChevronRight, CircleCheck, Download, Globe, Mail, MailCheck, MapPin, MessageCircleQuestion, Phone, RotateCcw } from "lucide-react";
+import { MATERIAL_PATTERNS, type Material } from "@/brand/material";
 import { Badge } from "@/components/ui/badge";
 import { buttonClass } from "@/components/ui/button";
 import { initials } from "@/components/ui/avatar";
 import { cn } from "@/components/ui/cn";
+import { Meta, MetaItem } from "@/components/ui/meta";
 import { Panel, panelLinkClass } from "@/components/ui/panel";
+import { Sceau } from "@/components/ui/sceau";
+import { SiteThumb } from "@/components/ui/site-thumb";
 import { formatAmount, formatQuantity, round2 } from "@/estimates/numbers";
 import { CFC_LABELS } from "@/lib/referentiels";
 import { ambianceSrc } from "@/quotes/ambiance";
-import type { AcceptCompany, AcceptPosition, AcceptView } from "@/quotes/accept";
+import type { AcceptCompany, AcceptPosition, OpenAcceptView } from "@/quotes/accept";
 import { VAT_RATE } from "@/quotes/positions";
+import type { QuoteSite } from "@/quotes/site";
 import { AutoHideBar } from "./action-bar";
 import { AmbianceImage } from "./ambiance-image";
 import { AcceptLabel, LiveGross, MobileTotal } from "./options";
 import { ScrollIntoViewOnHash } from "./scroll-into-view";
 
-// Blocs de l'espace client du devis (page publique). Composants serveur : seule la photo d'ambiance est un composant client.
+// Blocs de l'espace client du devis (page publique et aperçu de l'équipe). Composants serveur : seule la photo
+// d'ambiance est un composant client.
 
-export type OpenView = Exclude<AcceptView, { state: "invalid" }>;
+export type OpenView = OpenAcceptView;
 
 /** Largeur et marges de la page : 20 px au téléphone, 40 px sur ordinateur. */
 export const containerClass = "mx-auto w-full max-w-[1120px] px-5 lg:px-10";
@@ -24,9 +30,13 @@ export const containerClass = "mx-auto w-full max-w-[1120px] px-5 lg:px-10";
 const longDay = new Intl.DateTimeFormat("fr-CH", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 const longInstant = new Intl.DateTimeFormat("fr-CH", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Zurich" });
 
-/** Date en mots pour le client : « 15 décembre 2026 » (jour AAAA-MM-JJ ou instant ISO). */
+/** Date en mots pour le client : « 1er novembre 2026 », « 15 décembre 2026 » (jour AAAA-MM-JJ ou instant ISO). */
 export function longDate(value: string) {
-  return value.length === 10 ? longDay.format(new Date(`${value}T12:00:00Z`)) : longInstant.format(new Date(value));
+  const format = value.length === 10 ? longDay : longInstant;
+  return format
+    .formatToParts(value.length === 10 ? new Date(`${value}T12:00:00Z`) : new Date(value))
+    .map((part) => (part.type === "day" && part.value === "1" ? "1er" : part.value))
+    .join("");
 }
 
 function telHref(phone: string) {
@@ -58,14 +68,6 @@ function cfcGroup(cfc: string): { code: string; label: string | null } {
   return best ? { code: best, label: CFC_LABELS[best] } : { code: cfc.split(".")[0], label: null };
 }
 
-/** Dégradé « papier de plan » sous la photo : il reste seul si la photo manque. */
-const HERO_FALLBACK: React.CSSProperties = {
-  backgroundColor: "#16233d",
-  backgroundImage:
-    "linear-gradient(rgba(255,255,255,0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.06) 1px, transparent 1px), linear-gradient(160deg, #27406b 0%, #16233d 55%, #0f1113 100%)",
-  backgroundSize: "28px 28px, 28px 28px, auto",
-};
-
 /** Logo de l'entreprise en data URL (logo privé, transmis dans la page). */
 function logoSrc(company: AcceptCompany) {
   const logo = company.logo;
@@ -73,38 +75,83 @@ function logoSrc(company: AcceptCompany) {
 }
 
 /**
- * En-tête visuel : photo du métier de l'entreprise (texte blanc sur un voile sombre, lisible dans les deux modes),
- * logo et nom de l'entreprise, titre de la page. Le bas reste libre pour le cartouche qui le chevauche. Plus bas au
- * téléphone : le total TTC du cartouche reste au-dessus de la barre d'actions dès le premier écran.
+ * En-tête de l'entreprise : son logo sur une plaque blanche (vu comme sur le devis imprimé, dans les deux modes), sinon
+ * son sceau, et son nom. Sur ordinateur, le numéro du devis à droite. Jamais le nom de l'application.
  */
-export function Hero({ company, title, subtitle }: { company: AcceptCompany; title: string; subtitle?: React.ReactNode }) {
+export function EnTete({ company, number }: { company: AcceptCompany; number?: string | null }) {
   const logo = logoSrc(company);
   return (
-    <header className="relative isolate overflow-hidden" style={HERO_FALLBACK}>
-      <AmbianceImage src={ambianceSrc(company.ambiance)} />
-      <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/40 to-black/15" />
-      {/* Second voile en haut : le nom de l'entreprise reste lisible sur un ciel ou un plafond clair. */}
-      <div aria-hidden className="absolute inset-x-0 top-0 h-44 bg-gradient-to-b from-black/70 via-black/25 to-transparent lg:h-56" />
-      <div className={cn(containerClass, "relative lg:grid lg:grid-cols-12 lg:gap-10")}>
-        <div className="flex min-h-[240px] flex-col justify-between gap-6 pt-5 pb-16 sm:min-h-[300px] sm:gap-8 lg:col-span-8 lg:min-h-[420px] lg:pt-8 lg:pb-14">
-          {/* Place réservée à la mention « Image d'illustration » en haut à droite dès 640 px ; au téléphone, elle passe en bas. */}
-          <div className="flex min-w-0 items-center gap-3 sm:pr-28">
-            {logo && (
-              // Fond blanc dans les deux modes : le logo est vu comme sur le devis imprimé.
-              <span className="inline-flex shrink-0 rounded-row bg-white p-2">
-                {/* eslint-disable-next-line @next/next/no-img-element -- logo privé, transmis dans la page */}
-                <img src={logo} alt="" className="block h-auto max-h-10 w-auto max-w-[88px] object-contain sm:max-w-[120px]" />
-              </span>
-            )}
-            <p className="min-w-0 font-display text-section break-words text-white">{company.name}</p>
-          </div>
-          <div className="min-w-0">
-            <h1 className="font-display text-[28px] leading-[32px] break-words text-white lg:text-[42px] lg:leading-[46px]">{title}</h1>
-            {subtitle && <div className="mt-2 text-body text-white/85">{subtitle}</div>}
-          </div>
+    <header className="border-b border-line bg-surface">
+      <div className={cn(containerClass, "flex min-h-16 items-center justify-between gap-4 py-2")}>
+        <div className="flex min-w-0 items-center gap-3">
+          {logo ? (
+            <span className="inline-flex shrink-0 rounded-row bg-white p-1.5">
+              {/* eslint-disable-next-line @next/next/no-img-element -- logo privé, transmis dans la page */}
+              <img src={logo} alt="" className="block h-auto max-h-9 w-auto max-w-[96px] object-contain sm:max-w-[132px]" />
+            </span>
+          ) : (
+            <Sceau letters={company.mark} material={company.material} size={40} />
+          )}
+          <p className="min-w-0 font-display text-section break-words text-fg">{company.name}</p>
         </div>
+        {number && <p className="hidden shrink-0 text-small text-muted tabular-nums lg:block">Devis n° {number}</p>}
       </div>
     </header>
+  );
+}
+
+/** Titre de la page et, dessous, à qui le devis s'adresse. */
+export function TitleBlock({ title, subtitle }: { title: string; subtitle?: string | null }) {
+  return (
+    <div className="pb-4 lg:pb-8">
+      <h1 className="font-display text-[28px] leading-[32px] break-words text-fg lg:text-[42px] lg:leading-[46px]">{title}</h1>
+      {subtitle && <p className="mt-0.5 text-body break-words text-muted lg:mt-1.5">{subtitle}</p>}
+    </div>
+  );
+}
+
+// Hachure de la matière en masque, comme Matiere : elle prend la couleur du texte du bloc.
+function hatchMask(material: Material): React.CSSProperties | null {
+  if (material === "generique") return null;
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8' viewBox='0 0 8 8'>${MATERIAL_PATTERNS[material]}</svg>`;
+  const mask = `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+  return { maskImage: mask, WebkitMaskImage: mask, maskSize: "8px 8px", WebkitMaskSize: "8px 8px", maskRepeat: "repeat", WebkitMaskRepeat: "repeat" };
+}
+
+/** Pleine largeur au téléphone ; dans la colonne de 8 sur ordinateur, avec un filet. */
+const COVER_FRAME = "relative -mx-5 h-[220px] overflow-hidden bg-surface-2 sm:h-[280px] lg:mx-0 lg:h-[360px] lg:rounded-panel lg:border lg:border-line";
+
+/**
+ * Couverture du devis, sans voile, dégradé ni texte posé sur l'image : la vraie vue aérienne du lieu des travaux s'il est
+ * connu ; sinon la photo d'ambiance du métier (mentionnée comme illustration), posée sur une bande hachurée de la matière
+ * avec le sceau, qui reste seule pendant le chargement ou si la photo manque.
+ */
+export function Couverture({ company, site }: { company: AcceptCompany; site: QuoteSite | null }) {
+  if (site) {
+    return (
+      <figure className="min-w-0">
+        <SiteThumb lat={site.lat} lon={site.lon} label={site.label} zoom={18} className={COVER_FRAME} />
+        {site.label && (
+          <figcaption className="mt-1 lg:mt-2">
+            <Meta>
+              <MetaItem kind="place" wrap>
+                Lieu des travaux : {site.label}
+              </MetaItem>
+            </Meta>
+          </figcaption>
+        )}
+      </figure>
+    );
+  }
+  const hatch = hatchMask(company.material);
+  return (
+    <div className={COVER_FRAME}>
+      <div className="absolute inset-0 grid place-items-center">
+        {hatch && <span aria-hidden className="absolute inset-0 bg-current text-line-strong" style={hatch} />}
+        <Sceau letters={company.mark} material={company.material} size={96} className="relative" />
+      </div>
+      <AmbianceImage src={ambianceSrc(company.ambiance)} />
+    </div>
   );
 }
 
@@ -113,24 +160,28 @@ function ValidityLine({ daysLeft }: { daysLeft: number }) {
   return <span className={cn("block text-small", daysLeft <= 7 ? "font-medium text-warning" : "text-muted")}>{text}</span>;
 }
 
+// Cases du cartouche, plus serrées au téléphone : le total TTC reste au-dessus de la barre d'actions dès le premier écran.
+const CELL = "px-4 py-3 lg:px-5 lg:py-3.5";
+
 /**
  * Cartouche du devis, comme celui d'un plan : numéro, date, validité et total TTC dans des cases à filets.
- * Au téléphone il chevauche l'en-tête ; sur ordinateur il ouvre la colonne latérale collée.
+ * Au téléphone il suit la couverture ; sur ordinateur il ouvre la colonne latérale collée.
  */
-export function Cartouche({ view, token }: { view: OpenView; token: string }) {
+export function Cartouche({ view, pdfHref }: { view: OpenView; pdfHref: string | null }) {
   const missing = view.detail?.totals.missing ?? 0;
   return (
     <section aria-label="Résumé du devis" className="overflow-hidden rounded-panel border border-line-strong bg-surface">
-      <dl className="grid grid-cols-2">
-        <div className="min-w-0 border-r border-line px-5 py-3.5">
+      {/* Case de la date plus large que celle du numéro : « 1er novembre 2026 » tient sur une ligne. */}
+      <dl className="grid grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+        <div className={cn(CELL, "min-w-0 border-r border-line")}>
           <dt className="text-small text-muted">Devis n°</dt>
           <dd className="mt-0.5 font-medium break-words text-fg tabular-nums">{view.number}</dd>
         </div>
-        <div className="min-w-0 px-5 py-3.5">
+        <div className={cn(CELL, "min-w-0")}>
           <dt className="text-small text-muted">Établi le</dt>
           <dd className="mt-0.5 font-medium text-fg tabular-nums">{view.sentAt ? longDate(view.sentAt) : "–"}</dd>
         </div>
-        <div className="col-span-2 border-t border-line px-5 py-3.5">
+        <div className={cn(CELL, "col-span-2 border-t border-line")}>
           {view.state === "accepted" && view.acceptedAt ? (
             <>
               <dt className="text-small text-muted">Accepté le</dt>
@@ -142,8 +193,9 @@ export function Cartouche({ view, token }: { view: OpenView; token: string }) {
           ) : view.validUntil ? (
             <>
               <dt className="text-small text-muted">Valable jusqu&apos;au</dt>
-              <dd className="mt-0.5 font-medium text-fg tabular-nums">
-                {longDate(view.validUntil)}
+              {/* Jours restants à droite de la date (dessous si la place manque) : une ligne de moins au téléphone. */}
+              <dd className="mt-0.5 flex flex-wrap items-baseline justify-between gap-x-3 font-medium text-fg tabular-nums">
+                <span>{longDate(view.validUntil)}</span>
                 {view.state === "expired" ? (
                   <span className="block text-small font-medium text-danger">Délai de validité dépassé</span>
                 ) : (
@@ -153,7 +205,7 @@ export function Cartouche({ view, token }: { view: OpenView; token: string }) {
             </>
           ) : null}
         </div>
-        <div className="col-span-2 border-t border-line bg-surface-2 px-5 pt-3.5 pb-4">
+        <div className="col-span-2 border-t border-line bg-surface-2 px-4 pt-3 pb-3.5 lg:px-5 lg:pt-3.5 lg:pb-4">
           <dt className="text-small text-muted">Total TTC</dt>
           {/* Devis ouvert avec des options : le total suit les options cochées par le client. */}
           <LiveGross fallback={view.gross} />
@@ -169,8 +221,8 @@ export function Cartouche({ view, token }: { view: OpenView; token: string }) {
           )}
         </div>
       </dl>
-      {view.pdf && (
-        <a href={`/devis/accepter/${token}/pdf`} className="flex min-h-12 items-center gap-2 border-t border-line px-5 text-small font-medium text-accent hover:bg-surface-2">
+      {view.pdf && pdfHref && (
+        <a href={pdfHref} className="flex min-h-12 items-center gap-2 border-t border-line px-4 text-small font-medium text-accent hover:bg-surface-2 lg:px-5">
           <Download aria-hidden className="size-4" />
           Télécharger le devis (PDF)
         </a>
@@ -307,7 +359,7 @@ export function ContactSection({ company, number, title = "Votre interlocuteur" 
  * Remerciement après la signature, avec les prochaines étapes : seulement ce qui est vrai (confirmation envoyée ou non,
  * PDF disponible ou non). Ancre « merci » : la page rechargée après la signature s'y ouvre.
  */
-export function ThankYouSection({ view, token }: { view: OpenView; token: string }) {
+export function ThankYouSection({ view, pdfHref }: { view: OpenView; pdfHref: string | null }) {
   const { company } = view;
   const steps: { icon: React.ReactNode; title: string; text: React.ReactNode }[] = [
     {
@@ -368,8 +420,8 @@ export function ThankYouSection({ view, token }: { view: OpenView; token: string
           </li>
         ))}
       </ol>
-      {view.pdf && (
-        <a href={`/devis/accepter/${token}/pdf`} className={buttonClass({ className: "mt-6 w-full sm:w-auto" })}>
+      {view.pdf && pdfHref && (
+        <a href={pdfHref} className={buttonClass({ className: "mt-6 w-full sm:w-auto" })}>
           <Download aria-hidden />
           Télécharger le devis accepté (PDF)
         </a>
@@ -416,9 +468,9 @@ function PositionRow({ position }: { position: AcceptPosition }) {
 }
 
 /** « Détail des travaux » : groupes CFC dépliables, sous-totaux, totaux et conditions de paiement. */
-export function DetailSection({ view, token }: { view: OpenView; token: string }) {
-  const pdfLink = view.pdf && (
-    <a href={`/devis/accepter/${token}/pdf`} className={panelLinkClass}>
+export function DetailSection({ view, pdfHref }: { view: OpenView; pdfHref: string | null }) {
+  const pdfLink = view.pdf && pdfHref && (
+    <a href={pdfHref} className={panelLinkClass}>
       <Download aria-hidden className="size-4" />
       PDF
     </a>

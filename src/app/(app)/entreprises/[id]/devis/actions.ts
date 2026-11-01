@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { checkPriceItem } from "@/estimates/library";
 import { formatAmount, normalizeUnit, parseSwissNumber } from "@/estimates/numbers";
 import { requireUser } from "@/lib/auth";
@@ -11,6 +12,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID_RE, isEmail } from "@/lib/validation";
 import { MAX_QUOTE_OPTIONS, MAX_QUOTE_POSITIONS, quoteLineTotal, quoteTotals, readPositions, type QuotePosition } from "@/quotes/positions";
 import { markQuoteSent, sendQuote } from "@/quotes/send";
+import { resolveQuoteSite } from "@/quotes/site";
 import { isPlanFolder, removePlanFolder } from "@/quotes/storage";
 
 type ActionResult = { error?: string; message?: string } | null;
@@ -25,6 +27,12 @@ function short(text: string) {
   return text.length > 60 ? `${text.slice(0, 59)}…` : text;
 }
 
+/** Adresse comparable : le navigateur envoie les retours à la ligne en CRLF, une adresse copiée peut les avoir en LF. */
+function sameAddress(a: string | null, b: string | null) {
+  const flat = (value: string | null) => (value ?? "").replace(/\r\n?/g, "\n").trim();
+  return flat(a) === flat(b);
+}
+
 /** Unité comparable : forme commune si elle est connue (m² = m2), sinon le texte en minuscules ; vide sans unité. */
 function unitKey(unit: string | null | undefined) {
   return normalizeUnit(unit) ?? (unit ?? "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -32,13 +40,19 @@ function unitKey(unit: string | null | undefined) {
 
 /**
  * Enregistre le devis corrigé dans l'éditeur. Les lignes lues par l'IA gardent ce que le navigateur ne peut pas changer
- * (CFC, unité, article de la bibliothèque, source, note) ; les totaux sont recalculés ici.
+ * (CFC, unité, article de la bibliothèque, source, note) ; les totaux sont recalculés ici. Une nouvelle adresse du client
+ * est localisée tout de suite pour la vue aérienne (5 s au plus, sans faire échouer l'enregistrement). Le téléphone du
+ * client, interne à l'équipe, s'enregistre seul sans nouvelle version quand rien d'autre ne change.
  */
 export async function saveQuote(quoteId: string, _prev: ActionResult, formData: FormData): Promise<ActionResult> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
 
-  const { data: quote } = await supabase.from("quotes").select("company_id, status, version, positions").eq("id", quoteId).maybeSingle();
+  const { data: quote } = await supabase
+    .from("quotes")
+    .select("company_id, status, version, positions, title, client_name, client_email, client_address")
+    .eq("id", quoteId)
+    .maybeSingle();
   if (!quote) return { error: "Devis introuvable." };
   if (quote.status !== "done") return { error: "Le devis n'est pas prêt." };
   // Les lignes renvoient aux postes de la version ouverte dans le navigateur : une autre version les aurait décalés.
@@ -49,12 +63,15 @@ export async function saveQuote(quoteId: string, _prev: ActionResult, formData: 
   const clientName = String(formData.get("client_name") ?? "").trim();
   const clientAddress = String(formData.get("client_address") ?? "").trim();
   const clientEmail = String(formData.get("client_email") ?? "").trim();
+  const clientPhone = String(formData.get("client_phone") ?? "").replace(/\s+/g, " ").trim();
   if (!title) return { error: "Indiquez le chantier." };
   if (title.length > 200) return { error: "Le nom du chantier est trop long (200 caractères au maximum)." };
   if (clientName.length > 200) return { error: "Le nom du client est trop long (200 caractères au maximum)." };
   if (clientAddress.length > 500) return { error: "L'adresse du client est trop longue (500 caractères au maximum)." };
   if (clientEmail.length > 320) return { error: "L'e-mail du client est trop long (320 caractères au maximum)." };
   if (clientEmail && !isEmail(clientEmail)) return { error: "L'e-mail du client n'est pas valide." };
+  // Même bornes que la contrainte SQL, avec au moins un chiffre : le numéro sert au bouton « Appeler » de l'accueil.
+  if (clientPhone && (clientPhone.length < 3 || clientPhone.length > 40 || !/\d/.test(clientPhone))) return { error: "Numéro de téléphone non valable." };
 
   let lines: unknown;
   try {
@@ -68,6 +85,8 @@ export async function saveQuote(quoteId: string, _prev: ActionResult, formData: 
   const stored = (Array.isArray(quote.positions) ? quote.positions : []) as unknown as QuotePosition[];
   const used = new Set<number>();
   const positions: QuotePosition[] = [];
+  // Contenu vu par le client (PDF, page du lien) : ligne ajoutée, retirée, déplacée ou modifiée, ou en-tête changé.
+  let content = lines.length !== stored.length;
   for (const [index, raw] of lines.entries()) {
     if (!raw || typeof raw !== "object") return { error: UNREADABLE };
     const line = raw as Record<string, unknown>;
@@ -95,6 +114,7 @@ export async function saveQuote(quoteId: string, _prev: ActionResult, formData: 
     }
 
     if (line.origin === null || line.origin === undefined) {
+      content = true;
       positions.push({
         cfc: cfc || null,
         designation,
@@ -124,6 +144,7 @@ export async function saveQuote(quoteId: string, _prev: ActionResult, formData: 
     const nextUnit = manual ? unit || null : before.unit;
     const changed =
       designation !== before.designation || quantity !== before.quantity || price !== before.unit_price || nextCfc !== before.cfc || nextUnit !== before.unit;
+    if (changed || origin !== index || option !== Boolean(before.option)) content = true;
     // Autre unité : l'article de la bibliothèque ne correspond plus au poste, son prix ne doit pas être remplacé par celui-ci.
     const unlinked = unitKey(nextUnit) !== unitKey(before.unit);
     positions.push({
@@ -143,29 +164,67 @@ export async function saveQuote(quoteId: string, _prev: ActionResult, formData: 
     });
   }
   if (positions.filter((p) => p.option).length > MAX_QUOTE_OPTIONS) return { error: `${MAX_QUOTE_OPTIONS} options au maximum par devis.` };
+  content ||=
+    title !== quote.title ||
+    (clientName || null) !== quote.client_name ||
+    (clientEmail || null) !== quote.client_email ||
+    !sameAddress(clientAddress, quote.client_address);
 
-  // Mise à jour conditionnelle : rien n'est écrit si quelqu'un a enregistré une autre version entre-temps.
+  // Mise à jour conditionnelle : rien n'est écrit si quelqu'un a enregistré une autre version entre-temps. Le téléphone seul
+  // (ni sur le PDF ni sur la page du client) garde la version : le lien envoyé et l'acceptation restent valables.
   const { data: saved, error } = await supabase
     .from("quotes")
-    .update({
-      title,
-      client_name: clientName || null,
-      client_address: clientAddress || null,
-      client_email: clientEmail || null,
-      positions: positions as unknown as NonNullable<Json>,
-      total: quoteTotals(positions).net,
-      version: version + 1,
-    })
+    .update(
+      content
+        ? {
+            title,
+            client_name: clientName || null,
+            client_address: clientAddress || null,
+            client_email: clientEmail || null,
+            client_phone: clientPhone || null,
+            positions: positions as unknown as NonNullable<Json>,
+            total: quoteTotals(positions).net,
+            version: version + 1,
+          }
+        : { client_phone: clientPhone || null },
+    )
     .eq("id", quoteId)
     .eq("status", "done")
     .eq("version", version)
     .select("id");
   if (error) return { error: "Enregistrement impossible. Réessayez." };
   if (!saved?.length) return { error: CONFLICT };
+  // Clé de service : seule elle écrit la position. Une adresse vidée efface l'ancienne position.
+  if (!sameAddress(clientAddress, quote.client_address)) await resolveQuoteSite(createAdminClient(), quoteId, { force: true, timeoutMs: 5000 });
 
   revalidatePath(`/entreprises/${quote.company_id}/devis/${quoteId}`);
   revalidatePath(`/entreprises/${quote.company_id}/devis`);
   return { message: "Devis enregistré." };
+}
+
+/** Localise à nouveau l'adresse enregistrée du client (bouton de la ligne « Lieu des travaux »). */
+export async function locateQuoteSite(quoteId: string): Promise<{ error?: string; message?: string }> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
+  const { data: quote } = await supabase.from("quotes").select("company_id, client_address").eq("id", quoteId).maybeSingle();
+  if (!quote) return { error: "Devis introuvable." };
+  if (!quote.client_address?.trim()) return { error: "Indiquez l'adresse du client, puis enregistrez le devis." };
+
+  const site = await resolveQuoteSite(createAdminClient(), quoteId, { force: true });
+  revalidatePath(`/entreprises/${quote.company_id}/devis/${quoteId}`);
+  return site ? { message: "Lieu des travaux localisé." } : { error: "Adresse introuvable : vérifiez le NPA et la localité." };
+}
+
+/** Montre ou retire la vue aérienne de l'adresse du client sur sa page (la position du projet lié, elle, est toujours montrée). */
+export async function setShowSite(quoteId: string, show: boolean): Promise<{ error?: string; message?: string }> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(quoteId) || typeof show !== "boolean") return { error: "Devis introuvable." };
+  const { data: saved, error } = await supabase.from("quotes").update({ show_site: show }).eq("id", quoteId).select("company_id");
+  if (error) return { error: "Enregistrement impossible. Réessayez." };
+  if (!saved?.length) return { error: "Devis introuvable." };
+
+  revalidatePath(`/entreprises/${saved[0].company_id}/devis/${quoteId}`);
+  return { message: show ? "Votre client verra la vue aérienne." : "Votre client ne verra plus la vue aérienne." };
 }
 
 /** Notes d'un article : la trace de la dernière mise à jour depuis un devis remplace la précédente, dans la limite de 1000 caractères. */
@@ -288,10 +347,13 @@ function revalidateSent(companyId: string, quoteId: string) {
   revalidatePath("/");
 }
 
-/** Envoie le devis au client par e-mail, avec le PDF ; le clic sur « Envoyer le devis » de la fenêtre vaut confirmation. */
+/**
+ * Envoie le devis au client par e-mail, avec le PDF ; le clic sur « Envoyer le devis » de la fenêtre vaut confirmation.
+ * `presign` : case « Signer d'avance ce devis » cochée.
+ */
 export async function sendQuoteAction(
   quoteId: string,
-  input: { to: string; subject: string; body: string; version: number },
+  input: { to: string; subject: string; body: string; version: number; presign: boolean },
 ): Promise<{ error?: string; message?: string }> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
@@ -305,6 +367,7 @@ export async function sendQuoteAction(
     subject: String(input.subject ?? ""),
     body: String(input.body ?? ""),
     version,
+    presign: input.presign === true,
   });
   // Envoi réussi, ou échec enregistré (affiché sur la page du devis). Rien n'est écrit pour un conflit ou une saisie refusée :
   // la page n'est pas rafraîchie, et la fenêtre reste ouverte avec son message.
@@ -335,7 +398,9 @@ export async function duplicateQuote(quoteId: string): Promise<{ error?: string 
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
   const { data: quote } = await supabase
     .from("quotes")
-    .select("company_id, status, title, client_name, client_address, client_email, description, files, positions, remarks, project_id")
+    .select(
+      "company_id, status, title, client_name, client_address, client_email, client_phone, description, files, positions, remarks, project_id, show_site, site_lat, site_lon, site_label, site_located_at",
+    )
     .eq("id", quoteId)
     .maybeSingle();
   if (!quote) return { error: "Devis introuvable." };
@@ -351,6 +416,7 @@ export async function duplicateQuote(quoteId: string): Promise<{ error?: string 
       client_name: quote.client_name,
       client_address: quote.client_address,
       client_email: quote.client_email,
+      client_phone: quote.client_phone,
       description: quote.description,
       // Noms et notes de lecture des plans, cités par la source des postes (les plans eux-mêmes ne sont pas conservés).
       files: quote.files,
@@ -359,12 +425,21 @@ export async function duplicateQuote(quoteId: string): Promise<{ error?: string 
       total: quoteTotals(positions).net,
       // La variante reste reliée au projet d'origine, s'il y en a un.
       project_id: quote.project_id,
+      // Même client : la vue aérienne de son adresse reste montrée ou retirée comme sur l'original.
+      show_site: quote.show_site,
       status: "done",
       created_by: user.id,
     })
     .select("id")
     .single();
   if (error || !copy) return { error: "Duplication impossible. Réessayez." };
+
+  // Même adresse : la copie reprend le lieu déjà localisé (clé de service, seule à écrire site_*), sinon il est cherché après
+  // la réponse. L'aperçu et la fiche de la copie montrent ainsi le lieu que verra le client avant l'envoi.
+  const admin = createAdminClient();
+  const { site_lat, site_lon, site_label, site_located_at } = quote;
+  const located = site_located_at && !(await admin.from("quotes").update({ site_lat, site_lon, site_label, site_located_at }).eq("id", copy.id)).error;
+  if (!located && quote.client_address) after(() => resolveQuoteSite(admin, copy.id));
 
   revalidatePath(`/entreprises/${quote.company_id}/devis`);
   if (quote.project_id) revalidatePath(`/projets/${quote.project_id}`);

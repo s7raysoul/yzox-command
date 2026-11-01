@@ -11,6 +11,7 @@ import { pushConfigured } from "@/push/send";
 import { PageHeader } from "../page-header";
 import { DigestForm } from "./digest-form";
 import { PushAlerts } from "./push-alerts";
+import { SourcesPanel } from "./sources-panel";
 import { TestDigestButton } from "./test-digest-button";
 
 // Contenu du récapitulatif, dans l'ordre de l'e-mail.
@@ -39,7 +40,7 @@ export default async function SettingsPage() {
 
   return (
     <div className="space-y-8 lg:space-y-10">
-      <PageHeader title="Paramètres" description="Réglages de l'équipe et de cet appareil." />
+      <PageHeader title="Paramètres" description="Réglages de l'équipe, de la collecte et de cet appareil." />
 
       <div className="grid items-start gap-6 xl:grid-cols-12 xl:gap-8">
         <Panel
@@ -106,7 +107,7 @@ export default async function SettingsPage() {
           {alerts && (
             <Panel
               title="Alertes sur cet appareil"
-              description="Une alerte annonce les chantiers à trier quand une collecte (chaque matin, ou lancée depuis l'accueil) trouve de nouveaux projets pertinents, avec leur nombre sur l'icône de l'application selon l'appareil. D'autres signalent l'activité des clients sur les devis envoyés : consultation, question ou demande de nouvelle version, acceptation. À activer sur chaque téléphone ou ordinateur."
+              description="Une alerte annonce la première chose à faire quand une collecte (chaque matin, ou lancée depuis le panneau « Collecte ») trouve de nouveaux projets pertinents, avec le nombre de choses à faire sur l'icône de l'application selon l'appareil. D'autres signalent l'activité des clients sur les devis envoyés : consultation, question ou demande de nouvelle version, acceptation. À activer sur chaque téléphone ou ordinateur."
             >
               <PushAlerts
                 publicKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? ""}
@@ -115,6 +116,9 @@ export default async function SettingsPage() {
             </Panel>
           )}
         </div>
+
+        {/* Ancien panneau « Sources » de l'accueil : état de chaque source et collecte à la demande. */}
+        <SourcesPanel className="xl:col-span-12" />
       </div>
     </div>
   );

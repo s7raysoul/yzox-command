@@ -1,5 +1,15 @@
 // Alertes de Yzox Command : affiche la notification reçue, pose la pastille de l'icône et ouvre sa page au clic.
 // Pas de cache, pas de mode hors connexion.
+
+// Une nouvelle version prend la main tout de suite, y compris sur les pages déjà ouvertes (navigation au clic d'une alerte).
+self.addEventListener("install", () => {
+  self.skipWaiting();
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
 self.addEventListener("push", (event) => {
   let data = {};
   try {
@@ -7,7 +17,7 @@ self.addEventListener("push", (event) => {
   } catch {
     data = { body: event.data ? event.data.text() : "" };
   }
-  // Pastille de l'icône (nombre de chantiers à trier) : ignorée par les navigateurs qui ne la gèrent pas.
+  // Pastille de l'icône (nombre de choses à faire) : ignorée par les navigateurs qui ne la gèrent pas.
   let badge = Promise.resolve();
   try {
     if (typeof data.badge === "number" && self.navigator.setAppBadge) badge = self.navigator.setAppBadge(data.badge).catch(() => {});
@@ -19,6 +29,8 @@ self.addEventListener("push", (event) => {
       self.registration.showNotification(data.title || "Yzox Command", {
         body: data.body || "",
         icon: "/icon-192.png",
+        // Petite icône de la barre d'état (Android) : la cote, en blanc sur fond transparent.
+        badge: "/badge-72.png",
         tag: data.tag,
         data: { url: data.url || "/" },
       }),
@@ -27,9 +39,29 @@ self.addEventListener("push", (event) => {
   );
 });
 
+/** Ouvre la page de l'alerte dans une fenêtre déjà ouverte de l'application, sinon dans une nouvelle. */
+async function openAlert(href) {
+  const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  const client = windows.find((c) => new URL(c.url).origin === self.location.origin);
+  if (!client) return self.clients.openWindow(href);
+  try {
+    await client.focus();
+  } catch {
+    // Mise au premier plan refusée : la page change quand même.
+  }
+  try {
+    // Seule une fenêtre contrôlée par ce service worker peut être dirigée d'ici.
+    await client.navigate(href);
+  } catch {
+    // Fenêtre non contrôlée : la page navigue elle-même (AppBadge écoute ce message).
+    client.postMessage({ type: "naviguer", url: href });
+  }
+}
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   // Uniquement une page de l'application : une adresse d'un autre site est remplacée par l'accueil.
   const url = new URL(event.notification.data?.url || "/", self.location.origin);
-  event.waitUntil(self.clients.openWindow(url.origin === self.location.origin ? url.href : "/"));
+  const href = url.origin === self.location.origin ? url.href : new URL("/", self.location.origin).href;
+  event.waitUntil(openAlert(href));
 });

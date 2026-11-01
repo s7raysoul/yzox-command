@@ -13,6 +13,7 @@ import { formatAmount, parseSwissNumber, round2 } from "@/estimates/numbers";
 import { MAX_QUOTE_POSITIONS, VAT_RATE, quoteLineTotal, quoteTotals, type QuotePosition } from "@/quotes/positions";
 import { duplicateQuote, markQuoteSentAction, savePriceToLibrary, saveQuote } from "../actions";
 import { SendQuoteDialog } from "./send-quote-dialog";
+import { SiteRow, type QuoteSiteRowData } from "./site-row";
 
 /**
  * Poste envoyé au navigateur : ce que l'éditeur affiche, sans l'identifiant de l'article de la bibliothèque ;
@@ -33,8 +34,9 @@ type ActionResult = { error?: string; message?: string } | null;
 type Row = { key: string; origin: number | null; cfc: string; designation: string; quantity: string; unit: string; unitPrice: string; option: boolean };
 
 /**
- * Envoi au client : boîte d'envoi de l'entreprise (null sans réglages : « Marquer comme envoyé »), e-mail proposé, et dernier
- * envoi (version, destinataire, `emailed` = parti par e-mail depuis l'application).
+ * Envoi au client : boîte d'envoi de l'entreprise (null sans réglages : « Marquer comme envoyé »), e-mail proposé, dernier
+ * envoi (version, destinataire, `emailed` = parti par e-mail depuis l'application) et signataire dont la signature peut
+ * partir d'avance (null sans signature active).
  */
 export type SendSetup = {
   companyId: string;
@@ -45,6 +47,7 @@ export type SendSetup = {
   sentVersion: number | null;
   emailed: boolean;
   lastTo: string | null;
+  presignName: string | null;
 };
 
 type Props = {
@@ -55,6 +58,8 @@ type Props = {
   clientName: string | null;
   clientAddress: string | null;
   clientEmail: string | null;
+  clientPhone: string | null;
+  site: QuoteSiteRowData;
   positions: EditorPosition[];
   send: SendSetup;
 };
@@ -165,6 +170,8 @@ function EditorForm({
   clientName,
   clientAddress,
   clientEmail,
+  clientPhone,
+  site,
   positions,
   send,
   state,
@@ -181,6 +188,7 @@ function EditorForm({
   const [client, setClient] = useState(clientName ?? "");
   const [address, setAddress] = useState(clientAddress ?? "");
   const [email, setEmail] = useState(clientEmail ?? "");
+  const [phone, setPhone] = useState(clientPhone ?? "");
   // Un premier envoi enregistre l'e-mail du client sans changer la version : le champ le reprend s'il n'a pas été modifié.
   const [shownEmail, setShownEmail] = useState(clientEmail);
   if (clientEmail !== shownEmail) {
@@ -203,7 +211,9 @@ function EditorForm({
     title !== savedTitle ||
     client !== (clientName ?? "") ||
     address !== (clientAddress ?? "") ||
-    email !== (clientEmail ?? "");
+    email !== (clientEmail ?? "") ||
+    // Espaces resserrés comme au serveur : le téléphone seul s'enregistre sans nouvelle version, donc sans remonter le formulaire.
+    phone.replace(/\s+/g, " ").trim() !== (clientPhone ?? "");
   const lines = rows.map(evaluate);
   // Total du devis de base : les options n'y entrent pas, le client les ajoute en ligne.
   const totals = quoteTotals(lines.map((l, i) => ({ total: l.total, unit_price: l.unitPrice, option: rows[i].option })));
@@ -394,7 +404,7 @@ function EditorForm({
             <input name="title" required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} className={inputClass} />
           </Field>
           <div className="grid gap-5 sm:grid-cols-2 sm:items-start">
-            {/* Nom et e-mail à gauche, adresse sur plusieurs lignes à droite. */}
+            {/* Nom, e-mail et téléphone à gauche, adresse sur plusieurs lignes à droite. */}
             <div className="space-y-5">
               <Field label="Client" optional>
                 <input
@@ -417,6 +427,17 @@ function EditorForm({
                   className={inputClass}
                 />
               </Field>
+              <Field label="Téléphone du client" optional>
+                <input
+                  name="client_phone"
+                  type="tel"
+                  maxLength={40}
+                  autoComplete="off"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  className={inputClass}
+                />
+              </Field>
             </div>
             <Field label="Adresse du client" optional>
               <textarea
@@ -430,6 +451,7 @@ function EditorForm({
               />
             </Field>
           </div>
+          <SiteRow quoteId={quoteId} site={site} addressChanged={address !== (clientAddress ?? "")} />
         </div>
       </Panel>
 
@@ -769,6 +791,7 @@ function EditorForm({
         // Renvoi : l'adresse du dernier e-mail, peut-être corrigée dans la fenêtre au premier envoi.
         draft={{ to: (send.emailed ? send.lastTo : null) ?? clientEmail ?? "", subject: send.subject, body: send.body }}
         missingWarning={missingWarning}
+        presignName={send.presignName}
       />
     )}
     </>

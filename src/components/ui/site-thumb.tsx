@@ -3,7 +3,6 @@ import { cn } from "./cn";
 
 // Orthophoto SWISSIMAGE de swisstopo en projection web (WMTS, comme le fond de /carte) : utilisation libre avec la mention « © swisstopo ».
 const TILES = "https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857";
-const ZOOM = 17;
 const TILE = 256;
 const COLUMNS = 5;
 const ROWS = 3;
@@ -20,17 +19,20 @@ const CROSSHAIR = "M-11 0H-4M4 0H11M0-11V-4M0 4V11";
 /**
  * Vue aérienne autour du chantier : grille de 5 × 3 tuiles de 256 px, le chantier au centre du cadre, sous une croix de visée.
  * Image réelle : ni voile ni filtre, même en mode sombre. La hauteur se donne par className (au plus 512 px).
+ * zoom : 17 (Tri, environ 0,8 m par pixel), 18 pour la parcelle d'un chantier signé ou d'un devis (deux fois plus près).
  * Sans coordonnées (appels d'offres simap) : plaque neutre avec la commune.
  */
 export function SiteThumb({
   lat,
   lon,
   label,
+  zoom = 17,
   className,
 }: {
   lat: number | null | undefined;
   lon: number | null | undefined;
   label: string | null | undefined;
+  zoom?: 17 | 18;
   className?: string;
 }) {
   if (lat == null || lon == null || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 85) {
@@ -42,7 +44,7 @@ export function SiteThumb({
     );
   }
 
-  const { x, y } = mercatorPixel(lat, lon, ZOOM);
+  const { x, y } = mercatorPixel(lat, lon, zoom);
   const tileX = Math.floor(x / TILE);
   const tileY = Math.floor(y / TILE);
   // Position du chantier dans la grille, dont la tuile du milieu est la sienne ; arrondie pour garder les tuiles nettes.
@@ -56,12 +58,14 @@ export function SiteThumb({
       aria-label={label ? `Vue aérienne autour du chantier, ${label}` : "Vue aérienne autour du chantier"}
       className={cn("@container relative overflow-hidden bg-surface-2 select-none", className)}
     >
-      <div className="absolute" style={{ left: `calc(50% - ${gridX}px)`, top: `calc(50% - ${gridY}px)`, width: COLUMNS * TILE, height: ROWS * TILE }}>
+      {/* Cadre posé sur un demi-pixel : les bords lissés de deux tuiles voisines s'additionnent (plus-lighter, dans un groupe isolé)
+          au lieu de laisser passer le fond en un trait sombre entre les rangées. */}
+      <div className="absolute isolate" style={{ left: `calc(50% - ${gridX}px)`, top: `calc(50% - ${gridY}px)`, width: COLUMNS * TILE, height: ROWS * TILE }}>
         {tiles.map(({ column, row }) => (
           // eslint-disable-next-line @next/next/no-img-element -- tuiles WMTS assemblées à la main, sans optimisation possible
           <img
             key={`${column}-${row}`}
-            src={`${TILES}/${ZOOM}/${tileX + column - Math.floor(COLUMNS / 2)}/${tileY + row - Math.floor(ROWS / 2)}.jpeg`}
+            src={`${TILES}/${zoom}/${tileX + column - Math.floor(COLUMNS / 2)}/${tileY + row - Math.floor(ROWS / 2)}.jpeg`}
             alt=""
             width={TILE}
             height={TILE}
@@ -69,7 +73,7 @@ export function SiteThumb({
             decoding="async"
             draggable={false}
             // Colonnes extérieures inutiles sous 512 px de large (téléphone) : masquées, donc jamais chargées. Texte transparent : pas d'icône d'image cassée.
-            className={cn("absolute size-64 max-w-none text-transparent", (column === 0 || column === COLUMNS - 1) && "@max-[512px]:hidden")}
+            className={cn("absolute size-64 max-w-none text-transparent mix-blend-plus-lighter", (column === 0 || column === COLUMNS - 1) && "@max-[512px]:hidden")}
             style={{ left: column * TILE, top: row * TILE }}
           />
         ))}

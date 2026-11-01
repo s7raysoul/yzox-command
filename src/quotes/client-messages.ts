@@ -1,5 +1,5 @@
 import { revalidatePath } from "next/cache";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, todayZurich } from "@/lib/format";
 import { siteUrl } from "@/lib/site-url";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isEmail } from "@/lib/validation";
@@ -10,7 +10,8 @@ import { MESSAGE_MAX, PHONE_MAX } from "./client-space-rules";
 
 // Messages du client depuis l'espace du devis (page publique) : une question, ou une demande de nouvelle version quand le
 // lien ne vaut plus. Enregistrés avec la clé de service à partir du jeton seulement ; la base refuse plus de 5 messages
-// par devis et par heure. L'entreprise est prévenue par e-mail et l'équipe par une alerte. Serveur seulement.
+// par devis et par heure. L'entreprise est prévenue par e-mail et l'équipe par une alerte ; le devis passe en tête du
+// plan du jour. Serveur seulement.
 
 export type ClientMessageKind = "question" | "nouvelle_version";
 type Result = { error?: string; message?: string };
@@ -72,14 +73,37 @@ export async function sendClientMessage(token: string, kind: ClientMessageKind, 
   }
   if (error || !saved) return { error: "Votre message n'a pas pu être envoyé : réessayez dans un instant." };
 
-  await Promise.all([notifyCompany(quote, kind, body, phone, saved.created_at), alertTeamOf(quote, kind, body)]);
+  await Promise.all([notifyCompany(quote, kind, body, phone, saved.created_at), alertTeamOf(quote, kind, body), markClientReplied(quote)]);
   revalidatePath(`/entreprises/${quote.company_id}/devis/${quote.id}`);
   revalidatePath("/suivi");
   revalidatePath("/");
+  // Pastilles et plan du jour de toutes les pages, relances retirées de « À valider ».
+  revalidatePath("/", "layout");
+  revalidatePath("/a-valider");
 
   const name = companyName(quote);
   if (kind === "nouvelle_version") return { message: `Votre demande a été transmise à ${name}, qui reviendra vers vous avec une nouvelle version du devis.` };
   return { message: phone ? `Votre question a été transmise à ${name}, qui vous rappellera au ${phone}.` : `Votre question a été transmise à ${name}, qui vous répondra au plus vite.` };
+}
+
+/**
+ * Le client a répondu : réponse datée (la première seulement), prochaine action ramenée à aujourd'hui au plus tard, et
+ * relance « sans réponse » encore à valider retirée. Un échec est seulement journalisé : le message est déjà enregistré.
+ */
+async function markClientReplied(quote: TokenQuote) {
+  try {
+    const admin = createAdminClient();
+    const today = todayZurich();
+    const results = await Promise.all([
+      admin.from("quotes").update({ replied_at: new Date().toISOString() }).eq("id", quote.id).is("replied_at", null),
+      admin.from("quotes").update({ next_action_on: today }).eq("id", quote.id).or(`next_action_on.is.null,next_action_on.gt.${today}`),
+      admin.from("follow_ups").delete().eq("quote_id", quote.id).eq("status", "a_valider").eq("reason", "sans_reponse"),
+    ]);
+    const failed = results.find((r) => r.error);
+    if (failed?.error) throw new Error(failed.error.message);
+  } catch (e) {
+    console.error(`Message du client sur le devis ${quote.id} : suivi non mis à jour`, (e as Error).message);
+  }
 }
 
 function subjectOf(quote: TokenQuote, kind: ClientMessageKind) {

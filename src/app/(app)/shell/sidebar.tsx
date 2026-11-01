@@ -6,6 +6,7 @@ import { CountBadge } from "@/components/ui/badge";
 import { Brand } from "@/components/ui/brand";
 import { cn } from "@/components/ui/cn";
 import { AccountMenu } from "./account-menu";
+import { PendingBar, PendingIcon } from "./link-pending";
 import { BADGE_LABELS, NAV_GROUPS, SETTINGS_ITEM, isActive, type NavCounts, type NavItem } from "./nav";
 
 function SidebarLink({ item, pathname, counts }: { item: NavItem; pathname: string; counts?: NavCounts }) {
@@ -16,13 +17,16 @@ function SidebarLink({ item, pathname, counts }: { item: NavItem; pathname: stri
       href={item.href}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "flex h-10 items-center gap-3 rounded-[10px] px-3 text-[15px] transition-colors",
+        "relative flex h-10 items-center gap-3 rounded-[10px] px-3 text-[15px] transition-colors",
         active ? "bg-accent-soft font-medium text-fg" : "text-fg-2 hover:bg-surface-2 hover:text-fg",
       )}
     >
-      <Icon className={active ? "text-accent" : "text-muted"} aria-hidden />
+      <PendingIcon>
+        <Icon className={active ? "text-accent" : "text-muted"} aria-hidden />
+      </PendingIcon>
       <span className="min-w-0 flex-1 truncate">{item.label}</span>
       {item.badge && counts && <CountBadge value={counts[item.badge]} label={BADGE_LABELS[item.badge]} />}
+      <PendingBar className="inset-x-3 bottom-0" />
     </Link>
   );
 }

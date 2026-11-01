@@ -1,0 +1,83 @@
+"use server";
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { revalidatePath } from "next/cache";
+import { addDays } from "@/documents/status";
+import { requireUser } from "@/lib/auth";
+import type { Database } from "@/lib/database.types";
+import { todayZurich } from "@/lib/format";
+import { UUID_RE, isIsoDay } from "@/lib/validation";
+
+type ActionResult = { error?: string; message?: string };
+
+// Après une réponse au client, le suivi du devis reprend une semaine plus tard, comme après une relance envoyée.
+const AFTER_REPLY_DAYS = 7;
+
+/** Tous les messages encore ouverts du devis passent à « traités » : la question quitte le plan du jour. */
+async function handleMessages(supabase: SupabaseClient<Database>, userId: string, quoteId: string) {
+  const { error } = await supabase
+    .from("quote_messages")
+    .update({ handled_at: new Date().toISOString(), handled_by: userId })
+    .eq("quote_id", quoteId)
+    .is("handled_at", null);
+  return !error;
+}
+
+/** « Marquer comme répondu » : le patron a répondu au client par téléphone ou par e-mail, hors de l'application. */
+export async function markClientMessagesHandled(quoteId: string): Promise<ActionResult> {
+  const { supabase, user } = await requireUser();
+  if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
+  if (!(await handleMessages(supabase, user.id, quoteId))) return { error: "Enregistrement impossible." };
+  // Le message du client avait ramené la prochaine action à aujourd'hui : sans ce report, « Relancez » prendrait la place
+  // de la question. Une date déjà plus lointaine et un devis gagné ou perdu ne bougent pas.
+  const today = todayZurich();
+  const { error } = await supabase
+    .from("quotes")
+    .update({ next_action_on: addDays(today, AFTER_REPLY_DAYS) })
+    .eq("id", quoteId)
+    .lte("next_action_on", today)
+    .or("outcome.is.null,outcome.not.in.(gagne,perdu)");
+  if (error) console.error(`Devis ${quoteId} : prochaine action non reportée après la réponse au client`, error.message);
+  revalidatePath("/", "layout");
+  return { message: "Noté." };
+}
+
+/**
+ * Date de début des travaux d'un devis ou d'un envoi gagné : elle entre dans l'agenda (et le flux .ics) ; le client n'est
+ * pas prévenu. handleMessages : la question ouverte du client est réglée en même temps.
+ */
+export async function setWorksStart(
+  kind: "devis" | "envoi",
+  id: string,
+  day: string,
+  { handleMessages: handle = false }: { handleMessages?: boolean } = {},
+): Promise<ActionResult> {
+  const { supabase, user } = await requireUser();
+  if ((kind !== "devis" && kind !== "envoi") || !UUID_RE.test(id)) return { error: "Affaire introuvable." };
+  const today = todayZurich();
+  if (!isIsoDay(day) || day < addDays(today, -30) || day > addDays(today, 730)) {
+    return { error: "Choisissez une date entre le mois dernier et dans deux ans." };
+  }
+
+  const { data, error } =
+    kind === "devis"
+      ? await supabase.from("quotes").update({ works_start_on: day }).eq("id", id).select("id")
+      : // Envoi : seule la ligne de l'entreprise signataire, gagnée, porte le suivi.
+        await supabase
+          .from("offer_drafts")
+          .update({ works_start_on: day })
+          .eq("id", id)
+          .eq("status", "envoye")
+          .eq("group_member", false)
+          .eq("outcome", "gagne")
+          .select("id");
+  if (error) return { error: "Enregistrement impossible." };
+  if (!data?.length) return { error: kind === "devis" ? "Devis introuvable." : "Envoi gagné introuvable." };
+
+  const handled = handle && kind === "devis" ? await handleMessages(supabase, user.id, id) : true;
+  revalidatePath("/", "layout");
+  revalidatePath("/agenda");
+  revalidatePath(`/gagne/${kind}/${id}`);
+  if (!handled) return { error: "Date enregistrée, mais la question du client n'a pas pu être marquée comme réglée." };
+  return { message: "Date enregistrée." };
+}

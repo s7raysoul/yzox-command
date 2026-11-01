@@ -1,6 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
+import { brandColorError, markLetters, normalizeHex } from "@/brand/mark";
+import { materialFor, type Material } from "@/brand/material";
 import { formatAmount } from "@/estimates/numbers";
+import type { Database } from "@/lib/database.types";
 import { formatDate, formatDateTime, todayZurich } from "@/lib/format";
 import { siteUrl } from "@/lib/site-url";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -13,7 +17,9 @@ import { ambianceFor, type Ambiance } from "./ambiance";
 import { ACCEPTED_NAME_MAX, ACCEPTED_NAME_MIN, acceptConsent } from "./client-space-rules";
 import { loadLogo, type Logo } from "./logo";
 import { parseChosenOptions, quoteOptions, quoteTotals, readPositions, type QuotePosition } from "./positions";
+import { pngDataUrl, readSentPresign } from "./presign";
 import { parseSignature, proofHash, sha256Hex } from "./signature";
+import { pickQuoteSite, type QuoteSite } from "./site";
 
 // Acceptation d'un devis en ligne par le client, depuis le lien personnel de l'e-mail d'envoi. Le lien porte un jeton
 // aléatoire dont seule l'empreinte est enregistrée ; il ne vaut que pour la version envoyée, jusqu'à la fin de sa validité,
@@ -46,15 +52,29 @@ export async function acceptUrl(token: string) {
  * ensuite. Un échec n'annule pas l'envoi déjà parti : la page n'offre alors simplement pas le téléchargement.
  */
 export async function storeSentPdf(quoteId: string, tokenHash: string, pdf: Buffer, fileName: string) {
-  const { error } = await createAdminClient()
-    .from("quote_sent_pdfs")
-    .upsert({ quote_id: quoteId, accept_token_hash: tokenHash, file_name: fileName.slice(0, 300), pdf: `\\x${pdf.toString("hex")}`, created_at: new Date().toISOString() });
+  // Une ligne par devis : la signature figée d'un envoi précédent est effacée ici, `storeSentPresign` pose ensuite la nouvelle.
+  const { error } = await createAdminClient().from("quote_sent_pdfs").upsert({
+    quote_id: quoteId,
+    accept_token_hash: tokenHash,
+    file_name: fileName.slice(0, 300),
+    pdf: `\\x${pdf.toString("hex")}`,
+    created_at: new Date().toISOString(),
+    presign_png: null,
+    presign_name: null,
+    presign_role: null,
+    presign_at: null,
+  });
   if (error) console.error(`Devis ${quoteId} : PDF envoyé non enregistré`, error.message);
 }
 
-// Champs de la fiche de l'entreprise affichés au client : coordonnées et présentation, rien d'interne.
+// Champs de la fiche de l'entreprise affichés au client : coordonnées, présentation, sceau et couleur, rien d'interne.
+// Partagés avec l'aperçu « Voir comme le client », qui les lit avec la session de l'équipe.
+export const ACCEPT_COMPANY_COLUMNS =
+  "name, legal_name, logo_path, cfc_codes, phone, email, website, address, signatory_name, signatory_role, contact_name, presentation, reference_projects, certifications, insurance_rc, founded_year, employees_count, uid_number, quote_payment_terms, signature, mark_letters, brand_color";
+
+// Lieu des travaux : le projet lié (jamais recopié sur le devis), sinon l'adresse du client localisée.
 const QUOTE_COLUMNS =
-  "id, company_id, status, number, title, version, sent_at, sent_version, sent_message_id, positions, outcome, replied_at, quoted_at, accept_until, accepted_at, accepted_name, accepted_version, accepted_title, accepted_gross, client_name, client_address, sent_to, companies(name, legal_name, logo_path, cfc_codes, phone, email, website, address, signatory_name, signatory_role, contact_name, presentation, reference_projects, certifications, insurance_rc, founded_year, employees_count, uid_number, quote_payment_terms, signature)";
+  `id, company_id, status, number, title, version, sent_at, sent_version, sent_message_id, positions, outcome, replied_at, quoted_at, accept_until, accepted_at, accepted_name, accepted_version, accepted_title, accepted_gross, client_name, client_address, sent_to, project_id, site_lat, site_lon, site_label, show_site, projects(lat, lon, address, commune, canton), companies(${ACCEPT_COMPANY_COLUMNS})` as const;
 
 /** Lendemain du dernier jour de validité (AAAA-MM-JJ), pour « n'est plus valable depuis le … ». */
 function dayAfter(day: string) {
@@ -112,6 +132,12 @@ export function usableQuote(quote: TokenQuote) {
 export type AcceptCompany = {
   name: string;
   logo: Logo | null;
+  /** Lettres du sceau (choisies, sinon calculées d'après le nom). */
+  mark: string;
+  /** Matière du métier, pour la hachure du sceau et de la bande de repli. */
+  material: Material;
+  /** Couleur des boutons de l'espace client (« #RRGGBB » lisible sous un texte blanc) ; null : encre neutre. */
+  brandColor: string | null;
   ambiance: Ambiance;
   phone: string | null;
   email: string | null;
@@ -191,20 +217,42 @@ export type AcceptView =
       /** PDF téléchargeable : celui envoyé avec ce lien, s'il a été gardé. */
       pdf: boolean;
       /** Postes et totaux de la version envoyée ; null si le devis accepté a été modifié depuis (le PDF fait foi). */
-      detail: { positions: AcceptPosition[]; totals: ReturnType<typeof quoteTotals> } | null;
+      detail: AcceptDetail | null;
       paymentTerms: string | null;
+      /** Lieu des travaux pour la vue aérienne ; null : photo d'ambiance du métier. */
+      site: QuoteSite | null;
+      /** Signature d'avance du signataire de l'entreprise, figée à l'envoi (image en data URL) ; null sans elle. */
+      presign: AcceptPresign | null;
     };
+
+/** Vue d'un devis lisible (ouvert, accepté ou échu), commune à la page du client et à l'aperçu de l'équipe. */
+export type OpenAcceptView = Exclude<AcceptView, { state: "invalid" }>;
+
+export type AcceptDetail = { positions: AcceptPosition[]; totals: ReturnType<typeof quoteTotals> };
+
+export type AcceptPresign = { src: string; name: string; role: string | null; at: string };
 
 function filled(value: string | null | undefined) {
   const text = value?.trim();
   return text ? text : null;
 }
 
-async function companyCard(admin: ReturnType<typeof createAdminClient>, company: TokenQuote["companies"]): Promise<AcceptCompany> {
+/** Champs de l'entreprise lus par ACCEPT_COMPANY_COLUMNS. */
+export type AcceptCompanyRow = TokenQuote["companies"];
+
+/**
+ * Entreprise montrée au client, lue avec la clé de service (page publique) ou la session de l'équipe (aperçu). Une couleur
+ * trop claire pour un texte blanc est ignorée : l'encre neutre la remplace.
+ */
+export async function companyCard(client: SupabaseClient<Database>, company: AcceptCompanyRow): Promise<AcceptCompany> {
   const signatory = filled(company.signatory_name);
+  const brand = normalizeHex(company.brand_color);
   return {
     name: company.legal_name ?? company.name,
-    logo: await loadLogo(admin, company.logo_path),
+    logo: await loadLogo(client, company.logo_path),
+    mark: markLetters(company.name, company.mark_letters),
+    material: materialFor(company.cfc_codes),
+    brandColor: brand && !brandColorError(brand) ? brand : null,
     ambiance: ambianceFor(company.cfc_codes ?? []),
     phone: filled(company.phone),
     email: filled(company.email),
@@ -242,9 +290,11 @@ export async function acceptView(token: string): Promise<AcceptView> {
   if (!found) return { state: "invalid", company: await companyCard(admin, quote.companies), number: quote.number };
   const { accepted, expired } = found;
   const positions = readPositions(quote.positions);
-  const [company, { count }, { data: proof }] = await Promise.all([
+  const tokenHash = hashAcceptToken(token);
+  const [company, { count }, presign, { data: proof }] = await Promise.all([
     companyCard(admin, quote.companies),
-    admin.from("quote_sent_pdfs").select("quote_id", { count: "exact", head: true }).eq("quote_id", quote.id).eq("accept_token_hash", hashAcceptToken(token)),
+    admin.from("quote_sent_pdfs").select("quote_id", { count: "exact", head: true }).eq("quote_id", quote.id).eq("accept_token_hash", tokenHash),
+    readSentPresign(admin, quote.id, tokenHash),
     accepted && quote.accepted_version !== null
       ? admin
           .from("quote_acceptances")
@@ -271,21 +321,26 @@ export async function acceptView(token: string): Promise<AcceptView> {
     chosenOptions: accepted ? readChosenOptions(proof?.chosen_options) : [],
     confirmationSent: Boolean(proof?.confirmation_sent_at),
     pdf: Boolean(count),
-    detail: showDetail
-      ? {
-          positions: positions.map((p) => ({
-            cfc: p.cfc,
-            designation: p.designation,
-            quantity: p.quantity,
-            unit: p.unit,
-            unit_price: p.unit_price,
-            total: p.total,
-            option: p.option === true,
-          })),
-          totals: quoteTotals(positions),
-        }
-      : null,
+    detail: showDetail ? acceptDetail(positions) : null,
     paymentTerms: filled(quote.companies.quote_payment_terms),
+    site: pickQuoteSite({ project: quote.projects, quote }),
+    presign: presign ? { src: pngDataUrl(presign.png), name: presign.name, role: presign.role, at: presign.at } : null,
+  };
+}
+
+/** Postes montrés au client et totaux de la version donnée. */
+export function acceptDetail(positions: QuotePosition[]): AcceptDetail {
+  return {
+    positions: positions.map((p) => ({
+      cfc: p.cfc,
+      designation: p.designation,
+      quantity: p.quantity,
+      unit: p.unit,
+      unit_price: p.unit_price,
+      total: p.total,
+      option: p.option === true,
+    })),
+    totals: quoteTotals(positions),
   };
 }
 
@@ -398,7 +453,8 @@ export async function acceptQuote(token: string, input: AcceptInput): Promise<{ 
     alertTeam(admin, {
       title: `Devis n° ${quote.number} accepté par ${name}`.slice(0, 120),
       body: `${quote.title}, CHF ${formatAmount(gross)} TTC${options.length > 0 ? `, ${options.length === 1 ? "1 option" : `${options.length} options`}` : ""}`.slice(0, 200),
-      url: `/entreprises/${quote.company_id}/devis/${quote.id}`,
+      // L'alerte ouvre « Chantier signé » : la suite (date de début des travaux) s'y fixe.
+      url: `/gagne/devis/${quote.id}`,
       tag: `devis-${quote.id}`,
     }),
   ]);

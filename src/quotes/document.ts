@@ -1,6 +1,7 @@
 import type { Tables } from "@/lib/database.types";
 import type { Logo } from "./logo";
 import { optionsNet, quoteTotals, readPositions } from "./positions";
+import type { Presign } from "./presign";
 
 // Données communes aux deux exports du devis (PDF et Excel). Les renseignements de l'entreprise viennent toujours de
 // sa fiche ; les explications de l'IA (source des quantités, confiance, remarques) restent dans l'application. Les postes
@@ -26,7 +27,9 @@ type QuoteFields = Pick<Tables<"quotes">, "number" | "title" | "client_name" | "
 export const QUOTE_COMPANY_COLUMNS =
   "name, legal_name, address, phone, email, website, uid_number, base_locality, signatory_name, signatory_role, quote_validity_days, quote_payment_terms, logo_path";
 
-const longDate = new Intl.DateTimeFormat("fr-CH", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Zurich" });
+const longDateFormat = new Intl.DateTimeFormat("fr-CH", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Zurich" });
+// « 1er juin 2026 », comme sur la page du client.
+const longDate = { format: (date: Date) => longDateFormat.format(date).replace(/^1 /, "1er ") };
 const zurichDay = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Europe/Zurich" });
 
 /** Jour (heure suisse) `days` jours après `date`, à midi UTC : le même jour une fois formaté à Zurich, changement d'heure compris. */
@@ -39,9 +42,10 @@ export type QuoteDocument = ReturnType<typeof quoteDocument>;
 
 /**
  * Contenu du devis exporté. Date imprimée : `date` si elle est donnée (envoi au client), sinon la création du devis ;
- * la même dans le PDF et dans l'Excel. La validité court à partir de cette date.
+ * la même dans le PDF et dans l'Excel. La validité court à partir de cette date. `presign` : signature d'avance du
+ * signataire, imprimée dans le PDF seulement.
  */
-export function quoteDocument(company: CompanyFields, quote: QuoteFields, logo: Logo | null, date?: string | Date) {
+export function quoteDocument(company: CompanyFields, quote: QuoteFields, logo: Logo | null, date?: string | Date, presign: Presign | null = null) {
   const all = readPositions(quote.positions);
   const positions = all.filter((p) => !p.option);
   const options = all.filter((p) => p.option);
@@ -66,6 +70,8 @@ export function quoteDocument(company: CompanyFields, quote: QuoteFields, logo: 
     validUntilDay: zurichDay.format(validUntil),
     paymentTerms: company.quote_payment_terms?.trim() ? `Conditions de paiement : ${company.quote_payment_terms.trim()}` : null,
     signatory: [company.signatory_name, company.signatory_role].filter(Boolean) as string[],
+    /** Signature d'avance (image), entre « Pour {entreprise} » et le nom du signataire ; null : le blanc pour signer à la main. */
+    presign,
     positions,
     totals: quoteTotals(all),
     /** Postes proposés en option, chiffrés, hors du total ; le client les choisit en acceptant le devis en ligne. */

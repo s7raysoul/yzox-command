@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { PRICE_BUCKET } from "@/estimates/library";
 import { ADMIN_ONLY, isAdmin, requireUser } from "@/lib/auth";
 import { copyDossierPlans } from "@/dossiers/plans";
@@ -8,6 +9,7 @@ import { MAX_DOSSIER_FILES, isDossierUpload } from "@/dossiers/process";
 import { startJob, type JobType } from "@/jobs/run";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { MAX_QUOTE_COMPANIES, planFolder } from "@/quotes/limits";
+import { resolveQuoteSite } from "@/quotes/site";
 import { SITN_PLAN_UNAVAILABLE, hasPublishedPlan, storePublishedPlan } from "@/quotes/sitn-plan";
 import { isPlanFolder, listPlans, removePlanFolder } from "@/quotes/storage";
 import { UUID_RE, isEmail } from "@/lib/validation";
@@ -252,6 +254,8 @@ export async function startQuotes(
       await removePlanFolder(admin, target);
       kept.add(quoteId);
     }
+    // Adresse localisée dès la création, après la réponse : l'aperçu et la fiche montrent le lieu que verra le client avant l'envoi.
+    if (String(input.clientAddress ?? "").trim()) after(() => Promise.all(created.map((c) => resolveQuoteSite(admin, c.quoteId))));
     for (const companyId of ids) revalidatePath(`/entreprises/${companyId}/devis`);
     if (projectId) revalidatePath(`/projets/${projectId}`);
     return { quoteIds: created.map((c) => c.quoteId) };

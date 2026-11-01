@@ -1,0 +1,182 @@
+import { ChevronRight } from "lucide-react";
+import { STALE_MS, collectionHealth } from "@/collectors/health";
+import { cn } from "@/components/ui/cn";
+import { Panel, listClass } from "@/components/ui/panel";
+import { requireUser } from "@/lib/auth";
+import { relativeDateTime, todayZurich, zurichNowTime } from "@/lib/format";
+import { SOURCE_LABELS, SOURCES } from "@/lib/referentiels";
+import { CollectButton } from "../collect-button";
+
+type Supabase = Awaited<ReturnType<typeof requireUser>>["supabase"];
+
+// Heure suisse après laquelle la collecte du matin (5 h UTC) devrait être faite.
+const MORNING_DEADLINE = "08:00";
+
+function plural(count: number, one: string, many: string) {
+  return count > 1 ? many : one;
+}
+
+/** Dernier passage de chaque source, nombre de projets par source et au total. */
+async function loadSources(supabase: Supabase) {
+  const [projectsTotal, collection, sourceCounts] = await Promise.all([
+    supabase.from("projects").select("id", { count: "exact", head: true }),
+    collectionHealth(supabase),
+    Promise.all(
+      SOURCES.map(async (s) => {
+        const { count } = await supabase.from("projects").select("id", { count: "exact", head: true }).eq("source", s.code);
+        return [s.code, count ?? 0] as const;
+      }),
+    ),
+  ]);
+  return { projectsTotal: projectsTotal.count ?? 0, lastRuns: collection.lastRuns, totals: new Map<string, number>(sourceCounts) };
+}
+
+type HealthState = "ok" | "old" | "error" | "running" | "idle" | "off";
+
+const HEALTH: Record<HealthState, { dot: string; text: string }> = {
+  ok: { dot: "bg-success", text: "text-fg-2" },
+  old: { dot: "bg-warning", text: "text-warning" },
+  error: { dot: "bg-danger", text: "text-danger" },
+  running: { dot: "bg-accent", text: "text-accent" },
+  idle: { dot: "bg-faint", text: "text-muted" },
+  off: { dot: "bg-faint", text: "text-muted" },
+};
+
+/**
+ * État d'une source, en mots. La collecte tourne vers 6–7 h : après 8 h, une dernière collecte d'un jour précédent
+ * est signalée en orange (« Pas de collecte ce matin »).
+ */
+function sourceHealth(
+  source: (typeof SOURCES)[number],
+  run: { status: string; finished_at: string | null; started_at: string } | undefined,
+  today: string,
+): { state: HealthState; label: string; when?: string; at?: string } {
+  if (!source.authorized || !source.ready) return { state: "off", label: "Source désactivée" };
+  if (!run) return { state: "idle", label: "Jamais collectée" };
+  if (run.status === "running" || run.status === "queued") return { state: "running", label: "Collecte en cours…" };
+  const at = run.finished_at ?? run.started_at;
+  const when = relativeDateTime(at, today);
+  if (run.status === "error") return { state: "error", label: "Échec de la collecte", when, at };
+  const age = Date.now() - Date.parse(at);
+  const missedThisMorning = todayZurich(new Date(at)) < today && zurichNowTime() >= MORNING_DEADLINE;
+  if (age > STALE_MS || missedThisMorning) return { state: "old", label: "Pas de collecte ce matin", when: `dernière ${when}`, at };
+  return { state: "ok", label: `Collecté ${when}`, at };
+}
+
+type SourceRun = { status: string; finished_at: string | null; started_at: string; new_count: number | null; error: string | null };
+type SourceLine = { source: (typeof SOURCES)[number]; run: SourceRun | undefined; total: number };
+
+/** Résumé d'un groupe de sources dans le même état (« Pas de collecte ce matin pour les 5 sources, dernière … »). */
+function groupSummary(state: HealthState, count: number, of: number, latest: string | undefined, today: string) {
+  const scope = count === of ? `les ${count} sources` : `${count} sources sur ${of}`;
+  const when = latest ? relativeDateTime(latest, today) : null;
+  switch (state) {
+    case "ok":
+      return `Collecte faite pour ${scope}${when ? `, la dernière ${when}` : ""}.`;
+    case "old":
+      return `Pas de collecte ce matin pour ${scope}${when ? `, dernière ${when}` : ""}.`;
+    case "error":
+      return `Échec de la collecte pour ${scope}${when ? `, ${when}` : ""}.`;
+    case "running":
+      return `Collecte en cours pour ${scope}…`;
+    case "idle":
+      return `Jamais collectées : ${scope}.`;
+    case "off":
+      return `Désactivées : ${scope}.`;
+  }
+}
+
+/**
+ * Collecte (ancien panneau « Sources » de l'accueil) : quand plusieurs sources sont dans le même état, une seule ligne le
+ * dit ; seules les sources différentes ont leur propre ligne. Le détail de chaque source reste dans « Voir le détail par
+ * source ». « Lancer la collecte » est dans l'en-tête du panneau.
+ */
+export async function SourcesPanel({ className }: { className?: string }) {
+  const { supabase } = await requireUser();
+  const today = todayZurich();
+  const { projectsTotal, lastRuns, totals } = await loadSources(supabase);
+  const lines = SOURCES.map((s) => {
+    const line: SourceLine = { source: s, run: lastRuns.get(s.code), total: totals.get(s.code) ?? 0 };
+    return { ...line, health: sourceHealth(line.source, line.run, today) };
+  });
+  const groups = new Map<HealthState, typeof lines>();
+  for (const line of lines) groups.set(line.health.state, [...(groups.get(line.health.state) ?? []), line]);
+  const [mainState, main] = [...groups].sort(([, a], [, b]) => b.length - a.length)[0] ?? [];
+  const grouped = main && main.length > 1 ? main : [];
+  const others = lines.filter((line) => !grouped.includes(line));
+  const latest = grouped
+    .map((line) => line.health.at)
+    .filter((at): at is string => Boolean(at))
+    .sort()
+    .at(-1);
+
+  return (
+    <Panel
+      id="collecte"
+      title="Collecte"
+      description={`${projectsTotal.toLocaleString("fr-CH")} projets au total, collectés chaque matin.`}
+      flush
+      className={className}
+      action={<CollectButton size="sm" />}
+    >
+      <ul className={listClass}>
+        {mainState && grouped.length > 0 && (
+          <li className="flex min-w-0 items-center gap-2 px-5 py-3 lg:px-6">
+            <span className={cn("size-2 shrink-0 rounded-full", HEALTH[mainState].dot)} aria-hidden />
+            <span className={cn("font-medium", mainState === "ok" ? "text-fg" : HEALTH[mainState].text)}>
+              {groupSummary(mainState, grouped.length, lines.length, latest, today)}
+            </span>
+          </li>
+        )}
+        {others.map((line) => (
+          <SourceRow key={line.source.code} line={line} />
+        ))}
+      </ul>
+      {grouped.length > 0 && (
+        <details className="group border-t border-line px-5 lg:px-6">
+          <summary className="flex h-11 cursor-pointer list-none items-center gap-1.5 text-small font-medium text-fg-2 hover:text-fg [&::-webkit-details-marker]:hidden">
+            <ChevronRight className="size-4 text-muted transition-transform group-open:rotate-90 motion-reduce:transition-none" aria-hidden />
+            Voir le détail par source
+          </summary>
+          <ul className={cn(listClass, "-mx-5 border-t border-line lg:-mx-6")}>
+            {lines.map((line) => (
+              <SourceRow key={line.source.code} line={line} />
+            ))}
+          </ul>
+        </details>
+      )}
+    </Panel>
+  );
+}
+
+function SourceRow({ line }: { line: SourceLine & { health: ReturnType<typeof sourceHealth> } }) {
+  const { source: s, run, health } = line;
+  const total = line.total.toLocaleString("fr-CH");
+  const fresh = run?.new_count ?? 0;
+  const counts =
+    run && health.state !== "off" && health.state !== "running"
+      ? `${fresh > 0 ? `${fresh} ${plural(fresh, "nouveau", "nouveaux")}` : "Aucun nouveau"}, ${total} au total`
+      : `${total} au total`;
+  return (
+    <li className="min-w-0 px-5 py-3 lg:px-6">
+      {/* Téléphone : chiffres sur leur propre ligne, pour ne pas couper le nom de la source. */}
+      <div className="flex min-w-0 items-baseline justify-between gap-3">
+        <p className="flex min-w-0 items-center gap-2">
+          <span className={cn("size-2 shrink-0 self-center rounded-full", HEALTH[health.state].dot)} aria-hidden />
+          <span className="truncate font-medium text-fg">{SOURCE_LABELS[s.code]}</span>
+        </p>
+        <p className="shrink-0 text-small text-muted tabular-nums max-sm:hidden">{counts}</p>
+      </div>
+      <p className="pl-4 text-small text-muted">
+        <span className={HEALTH[health.state].text}>{health.label}</span>
+        {health.when && `, ${health.when}`}
+      </p>
+      <p className="pl-4 text-small text-muted tabular-nums sm:hidden">{counts}</p>
+      {health.state === "error" && run?.error && (
+        <p title={run.error} className="line-clamp-2 pl-4 text-small text-danger">
+          {run.error}
+        </p>
+      )}
+    </li>
+  );
+}

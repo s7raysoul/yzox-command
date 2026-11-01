@@ -11,7 +11,9 @@ import { acceptUrl, newAcceptToken, storeSentPdf } from "./accept";
 import { ACCEPT_LINK_MARKER } from "./email";
 import { quoteEmailHtml } from "./email-html";
 import { buildQuotePdf } from "./pdf";
+import { storeSentPresign } from "./presign";
 import { storeAcceptToken } from "./signals";
+import { resolveQuoteSite } from "./site";
 
 // Envoi d'un devis sur plans au client. Le devis est lu avec la session de l'utilisateur (RLS de l'équipe) ; l'envoi est
 // écrit avec la clé de service, car l'équipe n'a pas le droit de modifier les colonnes d'envoi.
@@ -97,11 +99,15 @@ async function recordSent(
   return null;
 }
 
-/** Envoie le devis enregistré en PDF au client, depuis l'adresse de l'entreprise (copie cachée à cette adresse). */
+/**
+ * Envoie le devis enregistré en PDF au client, depuis l'adresse de l'entreprise (copie cachée à cette adresse).
+ * `presign` : le devis part signé d'avance (signature active de l'entreprise, sinon sans), et la signature est figée avec
+ * le PDF envoyé pour la page du client.
+ */
 export async function sendQuote(
   supabase: SupabaseClient<Database>,
   quoteId: string,
-  input: { to: string; subject: string; body: string; version: number },
+  input: { to: string; subject: string; body: string; version: number; presign?: boolean },
 ): Promise<Result> {
   const to = input.to.trim();
   const subject = input.subject.trim();
@@ -112,11 +118,11 @@ export async function sendQuote(
   if (!body) return { error: "Écrivez le message." };
   if (body.length > 10_000) return { error: "Le message est trop long (10 000 caractères au maximum)." };
 
-  // Le PDF envoyé porte la date d'envoi.
+  // Le PDF envoyé porte la date d'envoi, et la signature d'avance celle-ci comme date de signature.
   const now = new Date();
-  const loaded = await readQuoteDocument(supabase, quoteId, { date: now });
+  const loaded = await readQuoteDocument(supabase, quoteId, { date: now, presign: input.presign ? "auto" : null });
   if ("error" in loaded) return { error: loaded.error };
-  const { quote, doc, fileName } = loaded;
+  const { quote, doc, fileName, presign } = loaded;
   // Le client doit recevoir la version relue à l'écran, pas une version enregistrée depuis par un autre membre.
   if (quote.version !== input.version) return { error: QUOTE_SEND_CONFLICT };
 
@@ -152,8 +158,15 @@ export async function sendQuote(
     return { error: `Envoi impossible : ${message}`, written: true };
   }
 
+  const admin = createAdminClient();
   await Promise.all([storeSentPdf(quote.id, accept.hash, pdf, fileName("pdf")), storeAcceptToken(quote.id, accept.token, accept.hash)]);
-  const failed = await recordSent(quote, { to, subject, messageId, accept: { tokenHash: accept.hash, until: doc.validUntilDay } }, now.toISOString());
+  // Sur la ligne du PDF envoyé (une par devis), une fois écrite ; même sans signature, pour effacer celle d'un envoi précédent.
+  // Signature figée et lieu des travaux ne font jamais échouer l'envoi : il est déjà parti.
+  await storeSentPresign(admin, quote.id, accept.hash, presign);
+  const [failed] = await Promise.all([
+    recordSent(quote, { to, subject, messageId, accept: { tokenHash: accept.hash, until: doc.validUntilDay } }, now.toISOString()),
+    resolveQuoteSite(admin, quote.id),
+  ]);
   if (failed) return { error: `Le devis est parti à ${to}, mais l'envoi n'a pas pu être enregistré : ${failed}` };
   return { message: `Devis envoyé à ${to}.` };
 }
@@ -178,5 +191,7 @@ export async function markQuoteSent(supabase: SupabaseClient<Database>, quoteId:
 
   const failed = await recordSent(quote, { to: quote.client_email, subject: null, messageId: null }, new Date().toISOString());
   if (failed) return { error: `Enregistrement impossible : ${failed}` };
+  // Lieu des travaux pour la fiche et le chantier signé ; sans effet s'il est déjà connu, sans jamais faire échouer.
+  await resolveQuoteSite(createAdminClient(), quote.id);
   return { message: "Devis marqué comme envoyé." };
 }

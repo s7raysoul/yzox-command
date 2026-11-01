@@ -68,9 +68,21 @@ function exportPng(strokes: Point[][], width: number, height: number) {
 /**
  * Zone de signature au doigt, à la souris ou au stylet. La signature est transmise au formulaire dans un champ caché
  * (`name`), en PNG ; vide tant que le tracé est trop court. Les traits sont gardés : un changement de taille de l'écran
- * (rotation du téléphone) les redessine.
+ * (rotation du téléphone) les redessine. `describedBy` remplace l'aide destinée au client (vitrine de l'entreprise).
  */
-export function SignaturePad({ name, disabled = false, invalid = false, onInkChange }: { name: string; disabled?: boolean; invalid?: boolean; onInkChange?: (hasInk: boolean) => void }) {
+export function SignaturePad({
+  name,
+  disabled = false,
+  invalid = false,
+  onInkChange,
+  describedBy,
+}: {
+  name: string;
+  disabled?: boolean;
+  invalid?: boolean;
+  onInkChange?: (hasInk: boolean) => void;
+  describedBy?: string;
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const strokes = useRef<Point[][]>([]);
   const current = useRef<Point[] | null>(null);
@@ -170,7 +182,7 @@ export function SignaturePad({ name, disabled = false, invalid = false, onInkCha
           ref={canvasRef}
           role="img"
           aria-labelledby={`${name}-label`}
-          aria-describedby={`${name}-hint`}
+          aria-describedby={describedBy ?? `${name}-hint`}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerEnd}
@@ -184,9 +196,11 @@ export function SignaturePad({ name, disabled = false, invalid = false, onInkCha
           {empty && <span className="text-small">Signez ici avec le doigt ou la souris</span>}
         </div>
       </div>
-      <p id={`${name}-hint`} className="mt-1.5 text-small text-muted">
-        Votre signature est jointe à l&apos;acceptation, avec la date et l&apos;heure.
-      </p>
+      {!describedBy && (
+        <p id={`${name}-hint`} className="mt-1.5 text-small text-muted">
+          Votre signature est jointe à l&apos;acceptation, avec la date et l&apos;heure.
+        </p>
+      )}
       <input type="hidden" name={name} value={value} />
     </div>
   );

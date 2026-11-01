@@ -4,13 +4,13 @@ import {
   CalendarDays,
   ChartColumn,
   DraftingCompass,
+  FilePlus2,
   House,
   Inbox,
   KeyRound,
   LayoutList,
   Map as MapIcon,
   Settings,
-  Sparkles,
   SquareKanban,
   SquareStack,
   Users,
@@ -19,7 +19,7 @@ import {
 
 // Pages du menu : barre latérale, barre d'onglets du téléphone, menu « Plus » et palette de commandes.
 
-/** Compteurs affichés en pastille dans le menu et les onglets (calculés par la mise en page). */
+/** Compteurs affichés en pastille dans le menu et les onglets (day_counts, lus par la mise en page) : reste des 20 du Tri, À valider. */
 export type NavBadge = "toValidate" | "toTriage";
 export type NavCounts = Record<NavBadge, number>;
 
@@ -69,12 +69,15 @@ export const SETTINGS_ITEM: NavItem = { href: "/parametres", label: "Paramètres
 
 export const PASSWORD_ITEM: NavItem = { href: "/mot-de-passe", label: "Changer mon mot de passe", icon: KeyRound, keywords: "compte sécurité" };
 
+/** Devis sur plans : tuile en tête de la feuille « Plus » et raccourci de la palette (pas une page du menu). */
+export const NEW_QUOTE_ITEM: NavItem = { href: "/devis/nouveau", label: "Nouveau devis", icon: FilePlus2, keywords: "devis plans chiffrage" };
+
 /** Raccourcis proposés par la palette avant toute saisie (tâches du quotidien). */
 export const QUICK_ACTIONS: NavItem[] = [
   { href: "/tri", label: "Trier les chantiers", icon: SquareStack, keywords: "tri garder écarter plus tard chantiers du jour" },
+  NEW_QUOTE_ITEM,
   { href: "/a-valider", label: "Relire les brouillons", icon: Inbox, keywords: "valider envoyer e-mails" },
   { href: "/a-valider#relances", label: "Voir les relances", icon: BellRing, keywords: "relancer sans réponse permis" },
-  { href: "/#opportunites", label: "Voir les nouvelles opportunités", icon: Sparkles, keywords: "projets pertinents semaine" },
 ];
 
 export const ALL_PAGES: NavItem[] = [...NAV_GROUPS.flatMap((g) => g.items), SETTINGS_ITEM];

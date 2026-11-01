@@ -242,9 +242,17 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                 ) : undefined
               }
             >
-              {company
-                ? "Les projets apparaissent ici une fois analysés par l'IA. Vérifiez aussi les métiers et les cantons de l'entreprise."
-                : "Modifiez les filtres, ou lancez une collecte depuis l'accueil."}
+              {company ? (
+                "Les projets apparaissent ici une fois analysés par l'IA. Vérifiez aussi les métiers et les cantons de l'entreprise."
+              ) : (
+                <>
+                  Modifiez les filtres, ou lancez une collecte depuis les{" "}
+                  <Link href="/parametres#collecte" className="font-medium text-accent hover:underline">
+                    Paramètres
+                  </Link>
+                  .
+                </>
+              )}
             </EmptyState>
           )}
         </Panel>
