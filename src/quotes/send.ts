@@ -125,7 +125,15 @@ export async function sendQuote(
   const url = await acceptUrl(accept.token);
   const text = body.replaceAll(ACCEPT_LINK_MARKER, url);
   // Même message en HTML : le repère devient un encadré avec le montant, la validité et le bouton du lien.
-  const html = quoteEmailHtml(body, { url, number: doc.number, title: doc.title, gross: doc.totals.gross, validUntil: doc.validUntil, companyName: doc.companyName });
+  const html = quoteEmailHtml(body, {
+    url,
+    number: doc.number,
+    title: doc.title,
+    gross: doc.totals.gross,
+    validUntil: doc.validUntil,
+    companyName: doc.companyName,
+    options: doc.options.length,
+  });
 
   let messageId: string;
   let pdf: Buffer;

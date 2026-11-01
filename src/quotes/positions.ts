@@ -24,7 +24,12 @@ export type QuotePosition = {
   note: string | null;
   /** Poste corrigé ou ajouté à la main. */
   edited?: boolean;
+  /** Poste proposé en option : hors du total du devis, le client le choisit en acceptant en ligne. Toujours chiffré. */
+  option?: boolean;
 };
+
+/** Au plus 30 options par devis : au-delà, la page du client devient un catalogue. */
+export const MAX_QUOTE_OPTIONS = 30;
 
 /** Total de la ligne : quantité × prix unitaire, arrondi au centime ; vide sans prix. Seule règle d'arrondi des lignes. */
 export function quoteLineTotal(quantity: number, unitPrice: number | null) {
@@ -45,9 +50,46 @@ export function round05(value: number) {
   return Math.round(Number((value * 20).toPrecision(15))) / 20;
 }
 
-/** Totaux du devis : hors taxes (postes chiffrés seulement), TVA 8.1 % arrondie aux 5 centimes, TTC. */
-export function quoteTotals(positions: Pick<QuotePosition, "total" | "unit_price">[]) {
-  const net = round2(positions.reduce((sum, p) => sum + (p.total ?? 0), 0));
+/**
+ * Totaux du devis : hors taxes (postes chiffrés seulement), TVA 8.1 % arrondie aux 5 centimes, TTC. Les options n'y entrent
+ * que si le client les a choisies (`chosen` : rangs des postes dans le devis) ; sans choix, c'est le total du devis de base.
+ */
+export function quoteTotals(positions: Pick<QuotePosition, "total" | "unit_price" | "option">[], chosen: ReadonlySet<number> = new Set()) {
+  const counted = positions.filter((p, i) => !p.option || chosen.has(i));
+  const net = round2(counted.reduce((sum, p) => sum + (p.total ?? 0), 0));
   const vat = round05(net * VAT_RATE);
-  return { net, vat, gross: round2(net + vat), missing: positions.filter((p) => p.unit_price === null).length };
+  return { net, vat, gross: round2(net + vat), missing: counted.filter((p) => p.unit_price === null).length };
+}
+
+/** Options du devis avec leur rang (celui que le client renvoie en les choisissant). */
+export function quoteOptions<T extends Pick<QuotePosition, "option">>(positions: T[]) {
+  return positions.flatMap((p, index) => (p.option ? [{ ...p, index }] : []));
+}
+
+/** Somme hors TVA des options proposées. */
+export function optionsNet(positions: Pick<QuotePosition, "total" | "option">[]) {
+  return round2(positions.reduce((sum, p) => sum + (p.option ? (p.total ?? 0) : 0), 0));
+}
+
+/**
+ * Options cochées par le client, relues depuis la page publique : seulement des rangs entiers qui désignent une option du
+ * devis, sans doublon ; null si la liste est illisible (le choix n'est pas deviné).
+ */
+export function parseChosenOptions(value: unknown, positions: Pick<QuotePosition, "option">[]): Set<number> | null {
+  if (value === undefined || value === null || value === "") return new Set();
+  let list: unknown = value;
+  if (typeof value === "string") {
+    try {
+      list = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  if (!Array.isArray(list) || list.length > MAX_QUOTE_OPTIONS) return null;
+  const chosen = new Set<number>();
+  for (const index of list) {
+    if (typeof index !== "number" || !Number.isInteger(index) || !positions[index]?.option || chosen.has(index)) return null;
+    chosen.add(index);
+  }
+  return chosen;
 }

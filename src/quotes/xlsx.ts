@@ -77,11 +77,37 @@ export async function buildQuoteXlsx(doc: QuoteDocument) {
   const vat = sheet.addRow(["", `TVA ${(VAT_RATE * 100).toFixed(1)} %`]);
   // TVA arrondie aux 5 centimes, comme dans l'application.
   vat.getCell(6).value = { formula: `ROUND(F${net.number}*${VAT_RATE}*20,0)/20`, result: doc.totals.vat };
-  const gross = sheet.addRow(["", "Total TVA comprise"]);
+  const gross = sheet.addRow(["", doc.options.length > 0 ? "Total sans option, TVA comprise" : "Total TVA comprise"]);
   gross.getCell(6).value = { formula: `F${net.number}+F${vat.number}`, result: doc.totals.gross };
   gross.font = { bold: true };
   for (const row of [net, vat, gross]) row.getCell(6).numFmt = AMOUNT;
   net.eachCell({ includeEmpty: true }, (cell) => (cell.border = { top: { style: "thin" } }));
+
+  // Options : bloc à part, hors du total ; le client les choisit en acceptant le devis en ligne.
+  if (doc.options.length > 0) {
+    sheet.addRow([]);
+    sheet.addRow(["", "Options proposées"]).font = { bold: true };
+    sheet.addRow(["", "Non comprises dans le total ci-dessus : le client choisit celles qu'il veut en acceptant le devis."]).font = {
+      italic: true,
+      color: { argb: "FF57606A" },
+    };
+    const firstOption = (sheet.lastRow?.number ?? 0) + 1;
+    for (const p of doc.options) {
+      const row = sheet.addRow([p.cfc ?? "", `Option : ${p.designation}`, p.quantity, p.unit ?? "", p.unit_price, null]);
+      const r = row.number;
+      row.getCell(3).numFmt = Number.isInteger(p.quantity) ? "#,##0" : "#,##0.###";
+      row.getCell(5).numFmt = AMOUNT;
+      row.getCell(6).value = { formula: `IF(E${r}="","",ROUND(C${r}*E${r},2))`, result: p.total ?? "" };
+      row.getCell(6).numFmt = AMOUNT;
+      row.getCell(2).alignment = { wrapText: true, vertical: "top" };
+    }
+    const lastOption = sheet.lastRow?.number ?? firstOption;
+    const optionsTotal = sheet.addRow(["", "Total des options hors TVA"]);
+    optionsTotal.getCell(6).value = { formula: `SUM(F${firstOption}:F${lastOption})`, result: doc.optionsNet };
+    optionsTotal.getCell(6).numFmt = AMOUNT;
+    optionsTotal.font = { bold: true };
+    optionsTotal.eachCell({ includeEmpty: true }, (cell) => (cell.border = { top: { style: "thin" } }));
+  }
 
   if (doc.paymentTerms) {
     sheet.addRow([]);

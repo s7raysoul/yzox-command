@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { round2 } from "@/estimates/numbers";
 import { quoteDocument } from "@/quotes/document";
-import { quoteLineTotal, quoteTotals, readPositions, round05, type QuotePosition } from "@/quotes/positions";
+import { optionsNet, parseChosenOptions, quoteLineTotal, quoteOptions, quoteTotals, readPositions, round05, type QuotePosition } from "@/quotes/positions";
 
 function position(quantity: number, unitPrice: number | null, total: number | null): QuotePosition {
   return {
@@ -78,4 +78,63 @@ test("PDF et Excel : mêmes lignes et mêmes totaux que la page du devis", () =>
     page,
   );
   assert.deepEqual(doc.totals, quoteTotals(page.map((total, i) => ({ total, unit_price: STORED_2026_002[i].unit_price }))));
+});
+
+// Devis à la carte : deux postes de base et deux options (radiateurs 450.–, traitement anti-mousse 812.50).
+const WITH_OPTIONS = readPositions([
+  position(10, 100, null),
+  { ...position(1, 450, null), option: true },
+  position(2, 50.25, null),
+  { ...position(25, 32.5, null), option: true },
+]);
+
+test("options : hors du total du devis de base, ajoutées seulement si le client les coche", () => {
+  assert.deepEqual(quoteTotals(WITH_OPTIONS), { net: 1100.5, vat: 89.15, gross: 1189.65, missing: 0 });
+  assert.deepEqual(quoteTotals(WITH_OPTIONS, new Set([1])), { net: 1550.5, vat: 125.6, gross: 1676.1, missing: 0 });
+  // Un rang qui n'est pas une option ne change rien : un poste de base est toujours compté une fois.
+  assert.deepEqual(quoteTotals(WITH_OPTIONS, new Set([0, 2])), quoteTotals(WITH_OPTIONS));
+  assert.equal(quoteTotals(WITH_OPTIONS, new Set([1, 3])).net, 2363);
+  assert.equal(optionsNet(WITH_OPTIONS), 1262.5);
+  assert.deepEqual(
+    quoteOptions(WITH_OPTIONS).map((o) => o.index),
+    [1, 3],
+  );
+});
+
+test("options cochées : seulement des rangs d'options, sans doublon ; liste illisible refusée", () => {
+  assert.deepEqual([...parseChosenOptions("[3,1]", WITH_OPTIONS)!], [3, 1]);
+  assert.deepEqual([...parseChosenOptions("", WITH_OPTIONS)!], []);
+  assert.deepEqual([...parseChosenOptions("[]", WITH_OPTIONS)!], []);
+  assert.equal(parseChosenOptions("[0]", WITH_OPTIONS), null);
+  assert.equal(parseChosenOptions("[1,1]", WITH_OPTIONS), null);
+  assert.equal(parseChosenOptions("[9]", WITH_OPTIONS), null);
+  assert.equal(parseChosenOptions("[1.5]", WITH_OPTIONS), null);
+  assert.equal(parseChosenOptions('["1"]', WITH_OPTIONS), null);
+  assert.equal(parseChosenOptions("{", WITH_OPTIONS), null);
+});
+
+test("PDF et Excel : les options forment un bloc à part, hors des totaux", () => {
+  const company = {
+    name: "Entreprise",
+    legal_name: null,
+    address: null,
+    phone: null,
+    email: null,
+    website: null,
+    uid_number: null,
+    base_locality: null,
+    signatory_name: null,
+    signatory_role: null,
+    quote_validity_days: 30,
+    quote_payment_terms: null,
+  };
+  const quote = { number: "2026-010", title: "Chauffage", client_name: null, client_address: null, positions: WITH_OPTIONS, created_at: "2026-11-01T09:00:00Z" };
+  const doc = quoteDocument(company, quote, null);
+  assert.equal(doc.positions.length, 2);
+  assert.deepEqual(
+    doc.options.map((o) => o.total),
+    [450, 812.5],
+  );
+  assert.deepEqual(doc.totals, quoteTotals(WITH_OPTIONS));
+  assert.equal(doc.optionsNet, 1262.5);
 });

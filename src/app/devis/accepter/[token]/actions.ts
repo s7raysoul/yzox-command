@@ -20,6 +20,7 @@ export async function acceptQuoteAction(token: string, _prev: AcceptState, formD
     name: String(formData.get("name") ?? ""),
     agreed: formData.get("agree") === "on",
     signature: String(formData.get("signature") ?? ""),
+    options: String(formData.get("options") ?? ""),
     ip: clientIp(h),
     userAgent: h.get("user-agent")?.slice(0, 500) || null,
   });

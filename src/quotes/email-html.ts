@@ -6,7 +6,8 @@ import { ACCEPT_LINK_MARKER } from "./email";
 // du lien un encadré avec le montant, la validité et un vrai bouton. Mise en page en tableaux et styles en ligne : seule
 // forme que les messageries affichent partout. La version texte reste envoyée à côté.
 
-type Card = { url: string; number: string; title: string; gross: number; validUntil: string };
+/** options : nombre d'options proposées au choix du client (le montant est alors celui sans option). */
+type Card = { url: string; number: string; title: string; gross: number; validUntil: string; options?: number };
 
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 const ACCENT = "#1f4fd8";
@@ -16,18 +17,23 @@ function paragraph(text: string) {
   return `<p style="margin:0 0 16px">${lines.join("<br>")}</p>`;
 }
 
-function card({ url, number, title, gross, validUntil }: Card) {
+function card({ url, number, title, gross, validUntil, options = 0 }: Card) {
   const href = escapeHtml(url);
+  const optionsLine =
+    options > 0
+      ? `<p style="margin:4px 0 0;color:${ACCENT};font-size:13px;font-weight:600">+ ${options === 1 ? "1 option" : `${options} options`} à choisir en ligne</p>`
+      : "";
   return [
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 20px;border:1px solid #dfe3ec;border-radius:10px;background:#f6f8fc">',
     '<tr><td style="padding:20px 20px 22px">',
     `<p style="margin:0;color:#5b6474;font-size:13px">Devis n° ${escapeHtml(number)}</p>`,
     `<p style="margin:2px 0 0;color:#1f2937;font-size:15px;font-weight:600">${escapeHtml(title)}</p>`,
-    `<p style="margin:12px 0 0;color:#111827;font-size:24px;font-weight:700;line-height:1.2">CHF ${escapeHtml(formatAmount(gross))} <span style="font-size:14px;font-weight:600;color:#5b6474">TTC</span></p>`,
+    `<p style="margin:12px 0 0;color:#111827;font-size:24px;font-weight:700;line-height:1.2">CHF ${escapeHtml(formatAmount(gross))} <span style="font-size:14px;font-weight:600;color:#5b6474">${options > 0 ? "TTC sans option" : "TTC"}</span></p>`,
+    optionsLine,
     `<p style="margin:4px 0 18px;color:#5b6474;font-size:13px">${escapeHtml(validUntil)}</p>`,
     '<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>',
     `<td bgcolor="${ACCENT}" style="border-radius:8px">`,
-    `<a href="${href}" target="_blank" style="display:inline-block;padding:13px 22px;font-family:${FONT};font-size:15px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:8px">Consulter et accepter le devis</a>`,
+    `<a href="${href}" target="_blank" style="display:inline-block;padding:13px 22px;font-family:${FONT};font-size:15px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:8px">${options > 0 ? "Choisir les options et accepter" : "Consulter et accepter le devis"}</a>`,
     "</td></tr></table>",
     `<p style="margin:14px 0 0;color:#5b6474;font-size:12px;line-height:1.5">Si le bouton ne s'ouvre pas, copiez ce lien dans votre navigateur :<br><a href="${href}" style="color:${ACCENT};word-break:break-all">${href}</a></p>`,
     "</td></tr></table>",

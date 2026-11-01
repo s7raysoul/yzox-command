@@ -1,4 +1,4 @@
-import { CalendarClock, ChevronRight, CircleCheck, Download, Globe, Mail, MailCheck, MapPin, MessageCircleQuestion, Phone, RotateCcw } from "lucide-react";
+import { CalendarClock, Check, ChevronRight, CircleCheck, Download, Globe, Mail, MailCheck, MapPin, MessageCircleQuestion, Phone, RotateCcw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { buttonClass } from "@/components/ui/button";
 import { initials } from "@/components/ui/avatar";
@@ -11,6 +11,7 @@ import type { AcceptCompany, AcceptPosition, AcceptView } from "@/quotes/accept"
 import { VAT_RATE } from "@/quotes/positions";
 import { AutoHideBar } from "./action-bar";
 import { AmbianceImage } from "./ambiance-image";
+import { AcceptLabel, LiveGross, MobileTotal } from "./options";
 import { ScrollIntoViewOnHash } from "./scroll-into-view";
 
 // Blocs de l'espace client du devis (page publique). Composants serveur : seule la photo d'ambiance est un composant client.
@@ -154,10 +155,13 @@ export function Cartouche({ view, token }: { view: OpenView; token: string }) {
         </div>
         <div className="col-span-2 border-t border-line bg-surface-2 px-5 pt-3.5 pb-4">
           <dt className="text-small text-muted">Total TTC</dt>
-          <dd className="mt-1 flex items-baseline gap-2 font-display text-fg tabular-nums">
-            <span className="text-section text-muted">CHF</span>
-            <span className="text-[34px] leading-[38px] break-all">{formatAmount(view.gross)}</span>
-          </dd>
+          {/* Devis ouvert avec des options : le total suit les options cochées par le client. */}
+          <LiveGross fallback={view.gross} />
+          {view.chosenOptions.length > 0 && (
+            <dd className="mt-1 text-small text-success">
+              Avec {view.chosenOptions.length === 1 ? "1 option retenue" : `${view.chosenOptions.length} options retenues`}
+            </dd>
+          )}
           {missing > 0 && (
             <dd className="mt-1 text-small text-warning">
               Sans {missing === 1 ? "le poste" : `les ${missing} postes`} au prix à confirmer
@@ -193,7 +197,7 @@ export function SideActions({ view }: { view: OpenView }) {
       {view.state === "open" ? (
         <>
           <a href="#accepter" className={buttonClass({ variant: "primary", className: "h-12 w-full text-body" })}>
-            Accepter le devis
+            <AcceptLabel />
           </a>
           <a href="#question" className={buttonClass({ className: "w-full" })}>
             <MessageCircleQuestion aria-hidden />
@@ -219,6 +223,7 @@ export function MobileActionBar({ view }: { view: OpenView }) {
       targetId={view.state === "open" ? "accepter" : "nouvelle-version"}
       className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface/90 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur max-lg:[html:has(&)]:scroll-pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:hidden"
     >
+      {view.state === "open" && <MobileTotal />}
       {view.state === "open" ? (
         <div className="mx-auto grid max-w-[560px] grid-cols-2 gap-2">
           <a href="#question" className={buttonClass({ className: "h-11 w-full px-3" })}>
@@ -310,7 +315,9 @@ export function ThankYouSection({ view, token }: { view: OpenView; token: string
       title: "Devis signé et transmis",
       text: (
         <>
-          Devis signé{view.acceptedName ? ` par ${view.acceptedName}` : ""}
+          Devis signé
+          {view.chosenOptions.length > 0 && `, avec ${view.chosenOptions.length === 1 ? "1 option" : `${view.chosenOptions.length} options`},`}
+          {view.acceptedName ? ` par ${view.acceptedName}` : ""}
           {view.acceptedAt ? ` le ${longDate(view.acceptedAt)}` : ""} ; {company.name} est prévenue.
         </>
       ),
@@ -423,7 +430,10 @@ export function DetailSection({ view, token }: { view: OpenView; token: string }
       </Panel>
     );
   }
-  const { positions, totals } = view.detail;
+  const { totals } = view.detail;
+  // Les options ont leur propre bloc : le détail et ses totaux sont ceux du devis de base.
+  const positions = view.detail.positions.filter((p) => !p.option);
+  const hasOptions = positions.length < view.detail.positions.length;
   const groups = groupPositions(positions);
   // Peu de postes : tout est déplié ; sinon le client ouvre les groupes qui l'intéressent.
   const openAll = groups.length === 1 || positions.length <= 8;
@@ -475,7 +485,7 @@ export function DetailSection({ view, token }: { view: OpenView; token: string }
           <dd className="tabular-nums">{formatAmount(totals.vat)}</dd>
         </div>
         <div className="flex items-baseline justify-between gap-4 border-t border-line pt-2.5">
-          <dt className="font-display text-section text-fg">Total TTC</dt>
+          <dt className="font-display text-section text-fg">{hasOptions ? "Total TTC sans option" : "Total TTC"}</dt>
           <dd className="font-display text-section whitespace-nowrap text-fg tabular-nums">CHF {formatAmount(totals.gross)}</dd>
         </div>
       </dl>
@@ -490,6 +500,37 @@ export function DetailSection({ view, token }: { view: OpenView; token: string }
           {view.paymentTerms}
         </p>
       )}
+    </Panel>
+  );
+}
+
+/** Options cochées par le client en signant (devis accepté) : ce qu'il a ajouté au devis de base. */
+export function ChosenOptionsSection({ view }: { view: OpenView }) {
+  if (view.chosenOptions.length === 0) return null;
+  return (
+    <Panel id="options" title="Options retenues" description="Choisies au moment de signer, en plus du devis de base. Montants en CHF hors TVA." flush>
+      <ul className="divide-y divide-line border-t border-line">
+        {view.chosenOptions.map((o) => (
+          <li key={o.index} className="flex items-start gap-3 px-5 py-3 lg:px-6">
+            <span aria-hidden className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-success text-on-solid [&_.lucide]:size-3 [&_.lucide]:stroke-[3]">
+              <Check />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block break-words text-fg">{o.designation}</span>
+              <span className="block text-small text-muted tabular-nums">
+                {formatQuantity(o.quantity)}
+                {o.unit ? ` ${o.unit}` : ""}
+                {o.unit_price !== null && ` × CHF ${formatAmount(o.unit_price)}`}
+              </span>
+            </span>
+            <span className="shrink-0 font-medium whitespace-nowrap text-fg tabular-nums">{o.total !== null ? `+ ${formatAmount(o.total)}` : ""}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="flex items-baseline justify-between gap-4 border-t border-line px-5 py-3.5 lg:px-6">
+        <span className="font-display text-section text-fg">Total accepté TTC</span>
+        <span className="font-display text-section whitespace-nowrap text-fg tabular-nums">CHF {formatAmount(view.gross)}</span>
+      </div>
     </Panel>
   );
 }

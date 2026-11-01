@@ -9,7 +9,7 @@ import type { Json } from "@/lib/database.types";
 import { formatDate } from "@/lib/format";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID_RE, isEmail } from "@/lib/validation";
-import { MAX_QUOTE_POSITIONS, quoteLineTotal, quoteTotals, readPositions, type QuotePosition } from "@/quotes/positions";
+import { MAX_QUOTE_OPTIONS, MAX_QUOTE_POSITIONS, quoteLineTotal, quoteTotals, readPositions, type QuotePosition } from "@/quotes/positions";
 import { markQuoteSent, sendQuote } from "@/quotes/send";
 import { isPlanFolder, removePlanFolder } from "@/quotes/storage";
 
@@ -88,6 +88,11 @@ export async function saveQuote(quoteId: string, _prev: ActionResult, formData: 
     if (price !== null && (!Number.isFinite(price) || price < 0 || price > MAX_AMOUNT)) {
       return { error: `Prix invalide pour « ${short(designation)} » : indiquez un montant en CHF, par exemple 45.50.` };
     }
+    // Option : proposée au choix du client sur la page du lien, hors du total ; il doit savoir ce qu'elle coûte.
+    const option = line.option === true;
+    if (option && price === null) {
+      return { error: `L'option « ${short(designation)} » n'a pas de prix : une option proposée au client est toujours chiffrée.` };
+    }
 
     if (line.origin === null || line.origin === undefined) {
       positions.push({
@@ -103,6 +108,7 @@ export async function saveQuote(quoteId: string, _prev: ActionResult, formData: 
         source: null,
         note: null,
         edited: true,
+        ...(option ? { option: true } : {}),
       });
       continue;
     }
@@ -133,8 +139,10 @@ export async function saveQuote(quoteId: string, _prev: ActionResult, formData: 
       source: before.source,
       note: before.note,
       edited: Boolean(before.edited) || changed,
+      ...(option ? { option: true } : {}),
     });
   }
+  if (positions.filter((p) => p.option).length > MAX_QUOTE_OPTIONS) return { error: `${MAX_QUOTE_OPTIONS} options au maximum par devis.` };
 
   // Mise à jour conditionnelle : rien n'est écrit si quelqu'un a enregistré une autre version entre-temps.
   const { data: saved, error } = await supabase

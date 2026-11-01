@@ -11,6 +11,7 @@ import { requireUser } from "@/lib/auth";
 import { formatDate, projectHeading, shortDate } from "@/lib/format";
 import { UUID_RE } from "@/lib/validation";
 import { mailSettingsSummary } from "@/mail/send";
+import { readChosenOptions } from "@/quotes/accept";
 import { quoteEmail } from "@/quotes/email";
 import { QUOTE_STALE_MS, SITN_PLAN_NAME } from "@/quotes/limits";
 import { quoteTotals, readPositions, type QuotePosition } from "@/quotes/positions";
@@ -57,7 +58,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
     supabase
       .from("quotes")
       .select(
-        "id, company_id, number, title, client_name, client_address, client_email, description, files, status, error, positions, remarks, version, created_at, sent_at, sent_version, sent_to, sent_subject, sent_message_id, send_error, group_id, accepted_at, accepted_name, accepted_version, view_count, first_viewed_at, last_viewed_at, pdf_download_count, pdf_downloaded_at, views_tracked_since, projects(id, title, description, nature, project_analyses(summary))",
+        "id, company_id, number, title, client_name, client_address, client_email, description, files, status, error, positions, remarks, version, created_at, sent_at, sent_version, sent_to, sent_subject, sent_message_id, send_error, group_id, accepted_at, accepted_name, accepted_version, accepted_gross, view_count, first_viewed_at, last_viewed_at, pdf_download_count, pdf_downloaded_at, views_tracked_since, projects(id, title, description, nature, project_analyses(summary))",
       )
       .eq("id", quoteId)
       .maybeSingle(),
@@ -96,7 +97,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
     emailed && quote.accepted_version !== null
       ? supabase
           .from("quote_acceptances")
-          .select("accepted_at, accepted_name, consent_text, quote_version, signature_png, pdf_sha256, ip_hash, user_agent_hash, confirmation_sent_at")
+          .select("accepted_at, accepted_name, consent_text, quote_version, signature_png, pdf_sha256, ip_hash, user_agent_hash, confirmation_sent_at, chosen_options")
           .eq("quote_id", quote.id)
           .eq("quote_version", quote.accepted_version)
           .maybeSingle()
@@ -113,7 +114,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
         pdfDownloadedAt: quote.pdf_downloaded_at,
         viewsTracked: quote.views_tracked_since !== null,
         messages: messages ?? [],
-        acceptance: acceptance ?? null,
+        acceptance: acceptance ? { ...acceptance, chosen_options: readChosenOptions(acceptance.chosen_options) } : null,
       }
     : null;
   const linked = (linkedRows ?? [])
@@ -140,9 +141,10 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
     source: p.source,
     note: p.note,
     edited: p.edited === true,
+    option: p.option === true,
     library_price: p.matched_item_id ? (libraryPrices.get(p.matched_item_id) ?? null) : null,
   }));
-  const proposed = quoteEmail(quote, company, quoteTotals(stored));
+  const proposed = quoteEmail(quote, company, { ...quoteTotals(stored), options: stored.filter((p) => p.option).length });
   // Marqué comme envoyé à la main (entreprise sans réglages d'envoi) : ni objet ni e-mail enregistrés.
   const markedOnly = quote.sent_subject === null && quote.sent_message_id === null;
 
@@ -202,7 +204,15 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
               )}
               {quote.accepted_at && (
                 <Notice tone="success" icon={<CircleCheck aria-hidden />}>
-                  Accepté en ligne par <span className="break-words">{quote.accepted_name}</span> le {formatDate(quote.accepted_at)}.
+                  Accepté en ligne par <span className="break-words">{quote.accepted_name}</span> le {formatDate(quote.accepted_at)}
+                  {quote.accepted_gross !== null && <>, CHF {formatAmount(Number(quote.accepted_gross))} TTC</>}
+                  {activity?.acceptance && activity.acceptance.chosen_options.length > 0 && (
+                    <>
+                      {" "}
+                      avec {activity.acceptance.chosen_options.length > 1 ? `${activity.acceptance.chosen_options.length} options` : "1 option"}
+                    </>
+                  )}
+                  .
                   {quote.accepted_version !== quote.version && <> Modifié depuis l&apos;acceptation.</>}
                 </Notice>
               )}

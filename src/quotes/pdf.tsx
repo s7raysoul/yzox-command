@@ -66,6 +66,10 @@ const styles = StyleSheet.create({
   totalRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 2 },
   grand: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 4, marginTop: 2, borderTopWidth: 1, borderTopColor: "#1f2328", fontFamily: "Helvetica-Bold", fontSize: 10.5 },
   note: { marginTop: 6, textAlign: "right", color: "#9a3412" },
+  options: { marginTop: 22 },
+  optionsHead: { marginBottom: 6 },
+  optionsTitle: { fontFamily: "Helvetica-Bold", fontSize: 11, marginBottom: 2 },
+  optionsTotal: { marginLeft: "auto", width: 230, marginTop: 4 },
   terms: { marginTop: 16, fontSize: 9, lineHeight: 1.35 },
   signature: { marginTop: 36, marginLeft: "auto", width: 230 },
   footerLeft: { position: "absolute", bottom: 26, left: 44, fontSize: 7.5, color: "#57606a" },
@@ -138,7 +142,7 @@ function QuotePdf({ doc }: { doc: QuoteDocument }) {
             <Text>{formatAmount(totals.vat)}</Text>
           </View>
           <View style={styles.grand}>
-            <Text>Total TVA comprise CHF</Text>
+            <Text>{doc.options.length > 0 ? "Total sans option, TVA comprise CHF" : "Total TVA comprise CHF"}</Text>
             <Text>{formatAmount(totals.gross)}</Text>
           </View>
         </View>
@@ -146,6 +150,31 @@ function QuotePdf({ doc }: { doc: QuoteDocument }) {
           <Text style={styles.note}>
             Total sans {totals.missing === 1 ? "le poste" : `les ${totals.missing} postes`} au prix manquant.
           </Text>
+        )}
+        {doc.options.length > 0 && (
+          <View style={styles.options}>
+            <View style={styles.optionsHead} wrap={false} minPresenceAhead={40}>
+              <Text style={styles.optionsTitle}>Options proposées</Text>
+              <Text style={styles.muted}>
+                Non comprises dans le total ci-dessus. Choisissez celles qui vous intéressent en acceptant le devis : le total
+                s&apos;ajuste.
+              </Text>
+            </View>
+            {doc.options.map((p, i) => (
+              <View key={i} style={styles.row} wrap={false}>
+                <Text style={styles.cfc}>{pdfText(p.cfc ?? "")}</Text>
+                <Text style={styles.designation}>Option : {pdfText(p.designation)}</Text>
+                <Text style={styles.quantity}>{formatQuantity(p.quantity)}</Text>
+                <Text style={styles.unit}>{pdfText(p.unit ?? "")}</Text>
+                <Text style={styles.price}>{p.unit_price === null ? "" : formatAmount(p.unit_price)}</Text>
+                <Text style={styles.total}>{p.total === null ? "" : formatAmount(p.total)}</Text>
+              </View>
+            ))}
+            <View style={[styles.totalRow, styles.optionsTotal]} wrap={false}>
+              <Text>Total des options hors TVA</Text>
+              <Text>{formatAmount(doc.optionsNet)}</Text>
+            </View>
+          </View>
         )}
         {doc.paymentTerms && <Text style={styles.terms}>{pdfText(doc.paymentTerms)}</Text>}
 

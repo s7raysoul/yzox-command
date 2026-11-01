@@ -7,8 +7,9 @@ import { Button } from "@/components/ui/button";
 import { Field, FormMessage, checkClass, inputClass } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { cn } from "@/components/ui/cn";
-import { ACCEPT_CONSENT, ACCEPTED_NAME_MAX, ACCEPTED_NAME_MIN } from "@/quotes/client-space-rules";
+import { ACCEPTED_NAME_MAX, ACCEPTED_NAME_MIN, acceptConsent } from "@/quotes/client-space-rules";
 import { acceptQuoteAction, type AcceptState } from "./actions";
+import { SignedSelection, useChosenCount } from "./options";
 import { SignaturePad } from "./signature-pad";
 
 /**
@@ -23,6 +24,8 @@ export function AcceptForm({ token }: { token: string }) {
   // Champs contrôlés : React vide le formulaire après chaque envoi, ils restent remplis après un refus.
   const [name, setName] = useState("");
   const [agreed, setAgreed] = useState(false);
+  // Le texte de la case dit si des options font partie de ce qui est signé (le serveur garde le même).
+  const consent = acceptConsent(useChosenCount());
 
   useEffect(() => {
     if (!state?.message) return;
@@ -50,6 +53,7 @@ export function AcceptForm({ token }: { token: string }) {
       }}
       className="space-y-5"
     >
+      <SignedSelection />
       <Field label="Nom et prénom">
         <input
           name="name"
@@ -80,7 +84,7 @@ export function AcceptForm({ token }: { token: string }) {
       </div>
       <label className="flex items-start gap-2.5 text-body text-fg">
         <input type="checkbox" name="agree" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} required className={cn(checkClass, "mt-1")} />
-        {ACCEPT_CONSENT}
+        {consent}
       </label>
       {state?.error && <FormMessage>{state.error}</FormMessage>}
       <Button type="submit" variant="primary" icon={<PenLine aria-hidden />} loading={pending} className="h-12 w-full text-body">

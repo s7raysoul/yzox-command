@@ -1,7 +1,9 @@
 import { MessageSquareText, PenLine, Phone } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Panel } from "@/components/ui/panel";
+import { formatAmount } from "@/estimates/numbers";
 import { formatDateTime, relativeDateTime, todayZurich } from "@/lib/format";
+import type { ChosenOption } from "@/quotes/accept";
 
 /** Signaux et messages du client sur le devis envoyé (écrits par le serveur depuis l'espace client du lien). */
 export type ClientActivityData = {
@@ -25,6 +27,8 @@ export type ClientActivityData = {
     ip_hash: string | null;
     user_agent_hash: string | null;
     confirmation_sent_at: string | null;
+    /** Options cochées par le client en signant. */
+    chosen_options: ChosenOption[];
   } | null;
 };
 
@@ -84,6 +88,21 @@ export function ClientActivity({ data }: { data: ClientActivityData }) {
                   {acceptance.accepted_name}, le {formatDateTime(acceptance.accepted_at)}
                 </dd>
               </div>
+              {acceptance.chosen_options.length > 0 && (
+                <div>
+                  <dt className="text-muted">Options choisies par le client</dt>
+                  <dd>
+                    <ul className="mt-0.5 space-y-0.5">
+                      {acceptance.chosen_options.map((o) => (
+                        <li key={o.index} className="flex justify-between gap-4 text-fg">
+                          <span className="min-w-0 break-words">{o.designation}</span>
+                          {o.total !== null && <span className="whitespace-nowrap tabular-nums">CHF {formatAmount(o.total)} HT</span>}
+                        </li>
+                      ))}
+                    </ul>
+                  </dd>
+                </div>
+              )}
               <div>
                 <dt className="text-muted">Case cochée</dt>
                 <dd className="break-words text-fg">« {acceptance.consent_text} »</dd>

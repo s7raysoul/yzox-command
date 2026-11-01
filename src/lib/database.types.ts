@@ -563,14 +563,14 @@ isOneToOne: true
                   ]
                 },"quote_acceptances": {
                   Row: {
-                    "accept_token_hash": string,"accepted_at": string,"accepted_name": string,"confirmation_sent_at": string | null,"consent_text": string,"id": string,"ip_hash": string | null,"pdf_sha256": string | null,"quote_id": string,"quote_version": number,"signature_png": string,"user_agent_hash": string | null
+                    "accept_token_hash": string,"accepted_at": string,"accepted_name": string,"chosen_options": NonNullable<Json>,"confirmation_sent_at": string | null,"consent_text": string,"id": string,"ip_hash": string | null,"pdf_sha256": string | null,"quote_id": string,"quote_version": number,"signature_png": string,"user_agent_hash": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "accept_token_hash": string,"accepted_at"?: string,"accepted_name": string,"confirmation_sent_at"?: string | null,"consent_text": string,"id"?: string,"ip_hash"?: string | null,"pdf_sha256"?: string | null,"quote_id": string,"quote_version": number,"signature_png": string,"user_agent_hash"?: string | null
+                    "accept_token_hash": string,"accepted_at"?: string,"accepted_name": string,"chosen_options"?: NonNullable<Json>,"confirmation_sent_at"?: string | null,"consent_text": string,"id"?: string,"ip_hash"?: string | null,"pdf_sha256"?: string | null,"quote_id": string,"quote_version": number,"signature_png": string,"user_agent_hash"?: string | null
                   }
                   Update: {
-                    "accept_token_hash"?: string,"accepted_at"?: string,"accepted_name"?: string,"confirmation_sent_at"?: string | null,"consent_text"?: string,"id"?: string,"ip_hash"?: string | null,"pdf_sha256"?: string | null,"quote_id"?: string,"quote_version"?: number,"signature_png"?: string,"user_agent_hash"?: string | null
+                    "accept_token_hash"?: string,"accepted_at"?: string,"accepted_name"?: string,"chosen_options"?: NonNullable<Json>,"confirmation_sent_at"?: string | null,"consent_text"?: string,"id"?: string,"ip_hash"?: string | null,"pdf_sha256"?: string | null,"quote_id"?: string,"quote_version"?: number,"signature_png"?: string,"user_agent_hash"?: string | null
                   }
                   Relationships: [
                     {
@@ -806,7 +806,7 @@ isOneToOne: true
           }
           Functions: {
             "accept_quote_signed":
-{ Args: { "p_accepted_at": string,"p_consent_text": string,"p_gross": number,"p_ip_hash"?: string,"p_name": string,"p_pdf_sha256"?: string,"p_quote_id": string,"p_quoted_at"?: string,"p_replied_at"?: string,"p_signature_png": string,"p_title": string,"p_token_hash": string,"p_user_agent_hash"?: string,"p_version": number }; Returns: string
+{ Args: { "p_accepted_at": string,"p_chosen_options"?: Json,"p_consent_text": string,"p_gross": number,"p_ip_hash"?: string,"p_name": string,"p_net": number,"p_pdf_sha256"?: string,"p_quote_id": string,"p_quoted_at"?: string,"p_replied_at"?: string,"p_signature_png": string,"p_title": string,"p_token_hash": string,"p_user_agent_hash"?: string,"p_version": number }; Returns: string
                            },
 "commune_key":
 { Args: { "value": string }; Returns: string

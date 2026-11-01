@@ -3,6 +3,14 @@
 /** Texte exact de la case d'accord : affiché au client et conservé tel quel dans la preuve d'acceptation. */
 export const ACCEPT_CONSENT = "J'accepte ce devis et ses conditions";
 
+/** Même case quand le client a coché des options : elles font partie de ce qu'il signe. */
+export const ACCEPT_CONSENT_WITH_OPTIONS = "J'accepte ce devis avec les options choisies, et ses conditions";
+
+/** Texte de la case selon le nombre d'options cochées. */
+export function acceptConsent(optionsChosen: number) {
+  return optionsChosen > 0 ? ACCEPT_CONSENT_WITH_OPTIONS : ACCEPT_CONSENT;
+}
+
 export const ACCEPTED_NAME_MIN = 2;
 export const ACCEPTED_NAME_MAX = 120;
 

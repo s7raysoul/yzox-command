@@ -6,8 +6,10 @@ import { cn } from "@/components/ui/cn";
 import { ACCEPT_LINK_INVALID, acceptView, expiredMessage, type AcceptCompany } from "@/quotes/accept";
 import { AcceptForm } from "./accept-form";
 import { NewVersionRequest, QuestionForm } from "./message-forms";
+import { OptionsPanel, OptionsProvider } from "./options";
 import {
   Cartouche,
+  ChosenOptionsSection,
   CompanySection,
   ContactSection,
   DetailSection,
@@ -42,49 +44,60 @@ export default async function QuoteClientPage({ params }: { params: Promise<{ to
 function ClientSpace({ view, token }: { view: OpenView; token: string }) {
   const { company } = view;
   const client = [view.clientName, view.clientAddress?.split(/\r?\n/)[0]?.trim()].filter(Boolean);
+  // Barre du téléphone plus haute quand elle porte aussi le total (devis ouvert avec des options).
+  const hasOptions = view.state === "open" && Boolean(view.detail?.positions.some((p) => p.option));
   return (
-    <main className={cn("flex-1", view.state === "accepted" ? "pb-16" : "pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-16")}>
-      <Hero
-        company={company}
-        title={view.title}
-        subtitle={client.length > 0 && <p className="break-words">Devis pour {client.join(", ")}</p>}
-      />
-      <div className={containerClass}>
-        <div className="grid gap-8 lg:grid-cols-12 lg:gap-10">
-          {/* Premier dans l'ordre de lecture : au téléphone le résumé chevauche l'en-tête, sur ordinateur il est collé à droite. */}
-          <aside className="relative z-10 -mt-10 self-start lg:sticky lg:top-6 lg:col-span-4 lg:col-start-9 lg:row-start-1 lg:-mt-48">
-            <Cartouche view={view} token={token} />
-            <SideActions view={view} />
-          </aside>
-          <div className="min-w-0 space-y-6 lg:col-span-8 lg:row-start-1 lg:space-y-8 lg:pt-10">
-            {view.state === "accepted" && <ThankYouSection view={view} token={token} />}
-            {view.state === "expired" && view.validUntil && (
-              <Notice tone="warning" icon={<TriangleAlert aria-hidden />}>
-                {expiredMessage(view.validUntil)}
-              </Notice>
-            )}
-            {/* Ce que le client paie avant tout le reste ; la question vient après le détail et l'interlocuteur. */}
-            <DetailSection view={view} token={token} />
-            <ContactSection company={company} number={view.number} />
-            <Panel id="question" title="Poser une question" description={`Votre message arrive directement à ${company.name}.`}>
-              <QuestionForm token={token} />
-            </Panel>
-            <CompanySection company={company} />
-            {view.state === "open" && (
-              <Panel id="accepter" title="Accepter le devis" description={`Signez avec le doigt ou la souris : ${company.name} est prévenue aussitôt.`}>
-                <AcceptForm token={token} />
+    <main
+      className={cn(
+        "flex-1",
+        view.state === "accepted" ? "pb-16" : hasOptions ? "pb-[calc(8rem+env(safe-area-inset-bottom))] lg:pb-16" : "pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-16",
+      )}
+    >
+      <OptionsProvider positions={view.detail?.positions ?? []} token={token} editable={view.state === "open"}>
+        <Hero
+          company={company}
+          title={view.title}
+          subtitle={client.length > 0 && <p className="break-words">Devis pour {client.join(", ")}</p>}
+        />
+        <div className={containerClass}>
+          <div className="grid gap-8 lg:grid-cols-12 lg:gap-10">
+            {/* Premier dans l'ordre de lecture : au téléphone le résumé chevauche l'en-tête, sur ordinateur il est collé à droite. */}
+            <aside className="relative z-10 -mt-10 self-start lg:sticky lg:top-6 lg:col-span-4 lg:col-start-9 lg:row-start-1 lg:-mt-48">
+              <Cartouche view={view} token={token} />
+              <SideActions view={view} />
+            </aside>
+            <div className="min-w-0 space-y-6 lg:col-span-8 lg:row-start-1 lg:space-y-8 lg:pt-10">
+              {view.state === "accepted" && <ThankYouSection view={view} token={token} />}
+              {view.state === "expired" && view.validUntil && (
+                <Notice tone="warning" icon={<TriangleAlert aria-hidden />}>
+                  {expiredMessage(view.validUntil)}
+                </Notice>
+              )}
+              {/* Ce que le client paie avant tout le reste ; la question vient après le détail et l'interlocuteur. */}
+              <DetailSection view={view} token={token} />
+              {/* Juste après le détail : le client compose son devis avant de lire la suite et de signer. */}
+              {view.state === "accepted" ? <ChosenOptionsSection view={view} /> : <OptionsPanel />}
+              <ContactSection company={company} number={view.number} />
+              <Panel id="question" title="Poser une question" description={`Votre message arrive directement à ${company.name}.`}>
+                <QuestionForm token={token} />
               </Panel>
-            )}
-            {view.state === "expired" && (
-              <Panel id="nouvelle-version" title="Ce devis n'est plus valable" description="Les prix et les délais sont à reconfirmer.">
-                <p className="text-body text-fg-2">Demandez une nouvelle version à {company.name} : votre demande lui parvient aussitôt.</p>
-                <NewVersionRequest token={token} className="mt-3" />
-              </Panel>
-            )}
+              <CompanySection company={company} />
+              {view.state === "open" && (
+                <Panel id="accepter" title="Accepter le devis" description={`Signez avec le doigt ou la souris : ${company.name} est prévenue aussitôt.`}>
+                  <AcceptForm token={token} />
+                </Panel>
+              )}
+              {view.state === "expired" && (
+                <Panel id="nouvelle-version" title="Ce devis n'est plus valable" description="Les prix et les délais sont à reconfirmer.">
+                  <p className="text-body text-fg-2">Demandez une nouvelle version à {company.name} : votre demande lui parvient aussitôt.</p>
+                  <NewVersionRequest token={token} className="mt-3" />
+                </Panel>
+              )}
+            </div>
           </div>
         </div>
-      </div>
-      <MobileActionBar view={view} />
+        <MobileActionBar view={view} />
+      </OptionsProvider>
       <ViewBeacon token={token} />
     </main>
   );

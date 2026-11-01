@@ -1,15 +1,15 @@
 "use client";
 
-import { BookPlus, BookUp, CheckCheck, Copy, Download, Plus, Send, Trash2 } from "lucide-react";
+import { BookPlus, BookUp, CheckCheck, Copy, Download, Plus, Send, Sparkles, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { startTransition, useActionState, useEffect, useId, useState, useTransition } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonClass } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
-import { Field, FormMessage, inputClass, textareaClass } from "@/components/ui/field";
+import { Field, FormMessage, checkClass, inputClass, textareaClass } from "@/components/ui/field";
 import { Panel } from "@/components/ui/panel";
-import { formatAmount, parseSwissNumber } from "@/estimates/numbers";
+import { formatAmount, parseSwissNumber, round2 } from "@/estimates/numbers";
 import { MAX_QUOTE_POSITIONS, VAT_RATE, quoteLineTotal, quoteTotals, type QuotePosition } from "@/quotes/positions";
 import { duplicateQuote, markQuoteSentAction, savePriceToLibrary, saveQuote } from "../actions";
 import { SendQuoteDialog } from "./send-quote-dialog";
@@ -22,12 +22,15 @@ import { SendQuoteDialog } from "./send-quote-dialog";
 export type EditorPosition = Pick<
   QuotePosition,
   "cfc" | "designation" | "quantity" | "unit" | "item_label" | "unit_price" | "confidence" | "source" | "note"
-> & { edited: boolean; library_price: number | null };
+> & { edited: boolean; option: boolean; library_price: number | null };
 
 type ActionResult = { error?: string; message?: string } | null;
 
-/** Ligne de l'éditeur : textes tels que saisis ; origin = rang du poste enregistré, null pour une ligne ajoutée. */
-type Row = { key: string; origin: number | null; cfc: string; designation: string; quantity: string; unit: string; unitPrice: string };
+/**
+ * Ligne de l'éditeur : textes tels que saisis ; origin = rang du poste enregistré, null pour une ligne ajoutée ;
+ * option = proposée au choix du client, hors du total.
+ */
+type Row = { key: string; origin: number | null; cfc: string; designation: string; quantity: string; unit: string; unitPrice: string; option: boolean };
 
 /**
  * Envoi au client : boîte d'envoi de l'entreprise (null sans réglages : « Marquer comme envoyé »), e-mail proposé, et dernier
@@ -78,13 +81,22 @@ function rowFromPosition(p: EditorPosition, index: number): Row {
     quantity: String(p.quantity),
     unit: p.unit ?? "",
     unitPrice: p.unit_price === null ? "" : String(p.unit_price),
+    option: p.option,
   };
 }
 
 /** Ce qui part au serveur (champ caché « positions ») ; sert aussi à repérer les modifications non enregistrées. */
 function payloadOf(rows: Row[]) {
   return JSON.stringify(
-    rows.map((r) => ({ origin: r.origin, cfc: r.cfc, designation: r.designation, quantity: r.quantity, unit: r.unit, unit_price: r.unitPrice })),
+    rows.map((r) => ({
+      origin: r.origin,
+      cfc: r.cfc,
+      designation: r.designation,
+      quantity: r.quantity,
+      unit: r.unit,
+      unit_price: r.unitPrice,
+      option: r.option,
+    })),
   );
 }
 
@@ -193,8 +205,11 @@ function EditorForm({
     address !== (clientAddress ?? "") ||
     email !== (clientEmail ?? "");
   const lines = rows.map(evaluate);
-  const totals = quoteTotals(lines.map((l) => ({ total: l.total, unit_price: l.unitPrice })));
-  const missing = lines.filter((l) => l.missing).length;
+  // Total du devis de base : les options n'y entrent pas, le client les ajoute en ligne.
+  const totals = quoteTotals(lines.map((l, i) => ({ total: l.total, unit_price: l.unitPrice, option: rows[i].option })));
+  const missing = lines.filter((l, i) => l.missing && !rows[i].option).length;
+  const optionCount = rows.filter((r) => r.option).length;
+  const optionsTotal = round2(lines.reduce((sum, l, i) => sum + (rows[i].option ? (l.total ?? 0) : 0), 0));
   // Après un enregistrement refusé, les champs obligatoires restés vides passent en rouge.
   const showErrors = Boolean(state?.error) && !pending;
 
@@ -229,7 +244,7 @@ function EditorForm({
 
   function addRow() {
     const key = crypto.randomUUID();
-    setRows((current) => [...current, { key, origin: null, cfc: "", designation: "", quantity: "", unit: "", unitPrice: "" }]);
+    setRows((current) => [...current, { key, origin: null, cfc: "", designation: "", quantity: "", unit: "", unitPrice: "", option: false }]);
     setFocusKey(key);
   }
 
@@ -418,7 +433,11 @@ function EditorForm({
         </div>
       </Panel>
 
-      <Panel title="Postes" flush>
+      <Panel
+        title="Postes"
+        description="Cochez « En option » sur un poste pour le proposer au choix du client : il l'ajoute en ligne avant de signer et voit le total se mettre à jour."
+        flush
+      >
         <div className="px-5 pb-4 lg:px-6">
           <dl className="grid divide-y divide-line rounded-row border border-line sm:grid-cols-3 sm:divide-x sm:divide-y-0">
             <div className="min-w-0 px-4 py-3">
@@ -430,8 +449,13 @@ function EditorForm({
               <dd className={cn("mt-0.5 font-display text-[22px] leading-8 tabular-nums", missing > 0 ? "text-warning" : "text-fg")}>{missing}</dd>
             </div>
             <div className="min-w-0 px-4 py-3">
-              <dt className="text-small text-muted">Total HT</dt>
+              <dt className="text-small text-muted">{optionCount > 0 ? "Total HT sans option" : "Total HT"}</dt>
               <dd className="mt-0.5 font-display text-[22px] leading-8 text-fg tabular-nums">CHF {formatAmount(totals.net)}</dd>
+              {optionCount > 0 && (
+                <dd className="text-small text-accent tabular-nums">
+                  + {optionCount > 1 ? `${optionCount} options` : "1 option"} : CHF {formatAmount(optionsTotal)}
+                </dd>
+              )}
             </div>
           </dl>
         </div>
@@ -487,7 +511,7 @@ function EditorForm({
                       key={row.key}
                       className={cn(
                         "align-top max-md:grid max-md:grid-cols-2 max-md:gap-x-3 max-md:gap-y-3 max-md:px-5 max-md:py-4",
-                        line.missing && "bg-warning-soft",
+                        line.missing ? "bg-warning-soft" : row.option && "bg-accent-soft/50",
                       )}
                     >
                       <td className={cn(cellClass, "pl-5 lg:pl-6", locked && !row.cfc && "max-md:hidden", locked && "max-md:col-span-2")}>
@@ -523,9 +547,27 @@ function EditorForm({
                           aria-invalid={(showErrors && !row.designation.trim()) || undefined}
                           className={cellInputClass}
                         />
-                        {(line.missing || info) && (
+                        <label className="mt-1.5 flex w-fit cursor-pointer items-center gap-2 text-small text-fg-2">
+                          <input
+                            type="checkbox"
+                            checked={row.option}
+                            onChange={(e) => update(row.key, { option: e.target.checked })}
+                            aria-label={`En option, au choix du client : « ${label} »`}
+                            className={checkClass}
+                          />
+                          <span aria-hidden>En option</span>
+                          {row.option && (
+                            <Badge tone="accent" className="max-sm:hidden">
+                              Au choix du client
+                            </Badge>
+                          )}
+                        </label>
+                        {row.option && line.missing && (
+                          <p className="mt-1 text-small text-danger">Indiquez son prix : une option est toujours chiffrée.</p>
+                        )}
+                        {((line.missing && !row.option) || info) && (
                           <div className="mt-1.5 space-y-0.5 text-micro text-muted">
-                            {line.missing && (
+                            {line.missing && !row.option && (
                               <Badge tone="warning" className="mb-1">
                                 Prix manquant
                               </Badge>
@@ -622,8 +664,13 @@ function EditorForm({
                         <span className={cn(phoneLabelClass, "text-right")} aria-hidden>
                           Total CHF
                         </span>
-                        <span className="block text-right whitespace-nowrap text-fg max-md:flex max-md:h-10 max-md:items-center max-md:justify-end md:py-2 pointer-fine:lg:py-1.5">
-                          {line.total === null ? <span className="text-faint">—</span> : formatAmount(line.total)}
+                        <span
+                          className={cn(
+                            "block text-right whitespace-nowrap max-md:flex max-md:h-10 max-md:items-center max-md:justify-end md:py-2 pointer-fine:lg:py-1.5",
+                            row.option ? "text-accent" : "text-fg",
+                          )}
+                        >
+                          {line.total === null ? <span className="text-faint">—</span> : `${row.option ? "+ " : ""}${formatAmount(line.total)}`}
                         </span>
                       </td>
                       <td className="py-2 pr-5 pl-2 text-right max-md:col-span-2 max-md:p-0 lg:pr-6">
@@ -650,14 +697,20 @@ function EditorForm({
           <Button icon={<Plus aria-hidden />} onClick={addRow} disabled={rows.length >= MAX_QUOTE_POSITIONS} className="sm:self-start">
             Ajouter une ligne
           </Button>
-          <div className="min-w-0 sm:w-72">
+          <div className="min-w-0 sm:w-80">
             <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-6 gap-y-1 tabular-nums">
               <dt className="text-muted">Total HT</dt>
               <dd className="text-right text-fg">CHF {formatAmount(totals.net)}</dd>
               <dt className="text-muted">{VAT_LABEL}</dt>
               <dd className="text-right text-fg">CHF {formatAmount(totals.vat)}</dd>
-              <dt className="font-medium text-fg">Total TTC</dt>
+              <dt className="font-medium text-fg">{optionCount > 0 ? "Total TTC sans option" : "Total TTC"}</dt>
               <dd className="text-right font-semibold text-fg">CHF {formatAmount(totals.gross)}</dd>
+              {optionCount > 0 && (
+                <>
+                  <dt className="mt-1 text-accent">{optionCount > 1 ? `${optionCount} options proposées` : "1 option proposée"}</dt>
+                  <dd className="mt-1 text-right text-accent">+ CHF {formatAmount(optionsTotal)} HT</dd>
+                </>
+              )}
             </dl>
             {missing > 0 && (
               <p className="mt-2 text-small text-warning">
@@ -673,7 +726,14 @@ function EditorForm({
         {state?.error && !pending && <FormMessage className="mb-3">{state.error}</FormMessage>}
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <div className="min-w-0">
-            <p className="font-medium text-fg tabular-nums">Total TTC CHF {formatAmount(totals.gross)}</p>
+            <p className="font-medium text-fg tabular-nums">
+              Total TTC CHF {formatAmount(totals.gross)}
+              {optionCount > 0 && (
+                <span className="ml-2 inline-flex items-center gap-1 text-small font-normal text-accent">
+                  <Sparkles aria-hidden className="size-3.5" />+ {optionCount > 1 ? `${optionCount} options au choix` : "1 option au choix"}
+                </span>
+              )}
+            </p>
             {dirty ? (
               <p className="text-small text-warning">Modifications non enregistrées</p>
             ) : (

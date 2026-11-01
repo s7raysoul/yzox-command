@@ -12,12 +12,22 @@ type Company = Parameters<typeof signatureBlock>[0];
  */
 export const ACCEPT_LINK_MARKER = "[lien d'acceptation]";
 
-/** Objet et message par défaut, signés comme les autres e-mails de l'entreprise ; montant TTC du devis enregistré, lien d'acceptation. */
-export function quoteEmail(quote: Pick<Tables<"quotes">, "number" | "title">, company: Company, totals: { gross: number }) {
+/**
+ * Objet et message par défaut, signés comme les autres e-mails de l'entreprise ; montant TTC du devis enregistré (sans
+ * option), lien d'acceptation, et les options à choisir en ligne s'il y en a.
+ */
+export function quoteEmail(quote: Pick<Tables<"quotes">, "number" | "title">, company: Company, totals: { gross: number; options?: number }) {
+  const options = totals.options ?? 0;
+  const optionsLine =
+    options > 0
+      ? `Nous vous proposons aussi ${options === 1 ? "une option" : `${options} options`} : vous pouvez ${options === 1 ? "l'ajouter" : "choisir celles qui vous intéressent"} en ligne, le total se met à jour avant votre signature.\n\n`
+      : "";
   return {
     subject: `Devis n° ${quote.number} – ${quote.title}`.slice(0, 200),
     body:
-      `Bonjour,\n\nVeuillez trouver ci-joint notre devis n° ${quote.number} pour ${quote.title}, d'un montant de CHF ${formatAmount(totals.gross)} TTC.\n\n` +
+      `Bonjour,\n\nVeuillez trouver ci-joint notre devis n° ${quote.number} pour ${quote.title}, d'un montant de CHF ${formatAmount(totals.gross)} TTC` +
+      `${options > 0 ? " sans option" : ""}.\n\n` +
+      optionsLine +
       `Pour consulter et accepter ce devis en ligne : ${ACCEPT_LINK_MARKER}\n\n` +
       `Nous restons à votre disposition pour tout renseignement.\n\nMeilleures salutations\n\n${signatureBlock(company)}`,
   };

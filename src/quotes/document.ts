@@ -1,9 +1,10 @@
 import type { Tables } from "@/lib/database.types";
 import type { Logo } from "./logo";
-import { quoteTotals, readPositions } from "./positions";
+import { optionsNet, quoteTotals, readPositions } from "./positions";
 
 // Données communes aux deux exports du devis (PDF et Excel). Les renseignements de l'entreprise viennent toujours de
-// sa fiche ; les explications de l'IA (source des quantités, confiance, remarques) restent dans l'application.
+// sa fiche ; les explications de l'IA (source des quantités, confiance, remarques) restent dans l'application. Les postes
+// en option forment un bloc à part, après les totaux : ils n'y entrent pas.
 
 type CompanyFields = Pick<
   Tables<"companies">,
@@ -41,7 +42,9 @@ export type QuoteDocument = ReturnType<typeof quoteDocument>;
  * la même dans le PDF et dans l'Excel. La validité court à partir de cette date.
  */
 export function quoteDocument(company: CompanyFields, quote: QuoteFields, logo: Logo | null, date?: string | Date) {
-  const positions = readPositions(quote.positions);
+  const all = readPositions(quote.positions);
+  const positions = all.filter((p) => !p.option);
+  const options = all.filter((p) => p.option);
   const companyName = company.legal_name ?? company.name;
   const printed = new Date(date ?? quote.created_at);
   const validUntil = addDays(printed, company.quote_validity_days);
@@ -64,7 +67,10 @@ export function quoteDocument(company: CompanyFields, quote: QuoteFields, logo: 
     paymentTerms: company.quote_payment_terms?.trim() ? `Conditions de paiement : ${company.quote_payment_terms.trim()}` : null,
     signatory: [company.signatory_name, company.signatory_role].filter(Boolean) as string[],
     positions,
-    totals: quoteTotals(positions),
+    totals: quoteTotals(all),
+    /** Postes proposés en option, chiffrés, hors du total ; le client les choisit en acceptant le devis en ligne. */
+    options,
+    optionsNet: optionsNet(all),
   };
 }
 

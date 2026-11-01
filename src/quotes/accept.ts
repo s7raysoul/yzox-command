@@ -10,9 +10,9 @@ import { signatureBlock } from "@/offers/emails";
 import { nextQuoteMilestones } from "@/offers/outcomes";
 import { alertTeam } from "@/push/send";
 import { ambianceFor, type Ambiance } from "./ambiance";
-import { ACCEPT_CONSENT, ACCEPTED_NAME_MAX, ACCEPTED_NAME_MIN } from "./client-space-rules";
+import { ACCEPTED_NAME_MAX, ACCEPTED_NAME_MIN, acceptConsent } from "./client-space-rules";
 import { loadLogo, type Logo } from "./logo";
-import { quoteTotals, readPositions, type QuotePosition } from "./positions";
+import { parseChosenOptions, quoteOptions, quoteTotals, readPositions, type QuotePosition } from "./positions";
 import { parseSignature, proofHash, sha256Hex } from "./signature";
 
 // Acceptation d'un devis en ligne par le client, depuis le lien personnel de l'e-mail d'envoi. Le lien porte un jeton
@@ -130,7 +130,36 @@ export type AcceptCompany = {
 };
 
 /** Poste montré au client : jamais la source des quantités, la confiance ni les remarques de l'IA. */
-export type AcceptPosition = Pick<QuotePosition, "cfc" | "designation" | "quantity" | "unit" | "unit_price" | "total">;
+export type AcceptPosition = Pick<QuotePosition, "cfc" | "designation" | "quantity" | "unit" | "unit_price" | "total" | "option">;
+
+/** Option cochée par le client en signant, telle qu'elle lui était présentée (gardée dans la preuve). */
+export type ChosenOption = { index: number; designation: string; quantity: number; unit: string | null; unit_price: number | null; total: number | null };
+
+/** Options de la preuve d'acceptation (colonne jsonb), relues sans faire confiance à leur forme. */
+export function readChosenOptions(value: unknown): ChosenOption[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((o) =>
+    o && typeof o === "object" && typeof o.designation === "string"
+      ? [
+          {
+            index: Number(o.index),
+            designation: o.designation,
+            quantity: Number(o.quantity),
+            unit: typeof o.unit === "string" ? o.unit : null,
+            unit_price: typeof o.unit_price === "number" ? o.unit_price : null,
+            total: typeof o.total === "number" ? o.total : null,
+          },
+        ]
+      : [],
+  );
+}
+
+/** « avec 2 options : Peinture des radiateurs (CHF 450.00 HT), … » pour les e-mails et l'alerte ; vide sans option. */
+export function chosenOptionsSentence(options: ChosenOption[]) {
+  if (options.length === 0) return "";
+  const list = options.map((o) => `${o.designation}${o.total !== null ? ` (CHF ${formatAmount(o.total)} HT)` : ""}`).join(", ");
+  return options.length === 1 ? `avec l'option ${list}` : `avec ${options.length} options : ${list}`;
+}
 
 export type AcceptView =
   | {
@@ -155,6 +184,8 @@ export type AcceptView =
       daysLeft: number | null;
       acceptedAt: string | null;
       acceptedName: string | null;
+      /** Options cochées par le client en signant (devis accepté) ; vide sinon. */
+      chosenOptions: ChosenOption[];
       /** E-mail de confirmation (avec le PDF accepté) parti au client après sa signature. */
       confirmationSent: boolean;
       /** PDF téléchargeable : celui envoyé avec ce lien, s'il a été gardé. */
@@ -215,7 +246,12 @@ export async function acceptView(token: string): Promise<AcceptView> {
     companyCard(admin, quote.companies),
     admin.from("quote_sent_pdfs").select("quote_id", { count: "exact", head: true }).eq("quote_id", quote.id).eq("accept_token_hash", hashAcceptToken(token)),
     accepted && quote.accepted_version !== null
-      ? admin.from("quote_acceptances").select("confirmation_sent_at").eq("quote_id", quote.id).eq("quote_version", quote.accepted_version).maybeSingle()
+      ? admin
+          .from("quote_acceptances")
+          .select("confirmation_sent_at, chosen_options")
+          .eq("quote_id", quote.id)
+          .eq("quote_version", quote.accepted_version)
+          .maybeSingle()
       : Promise.resolve({ data: null }),
   ]);
   const showDetail = !accepted || quote.accepted_version === quote.version;
@@ -232,11 +268,20 @@ export async function acceptView(token: string): Promise<AcceptView> {
     daysLeft: accepted || !quote.accept_until ? null : daysUntil(quote.accept_until),
     acceptedAt: accepted ? quote.accepted_at : null,
     acceptedName: accepted ? quote.accepted_name : null,
+    chosenOptions: accepted ? readChosenOptions(proof?.chosen_options) : [],
     confirmationSent: Boolean(proof?.confirmation_sent_at),
     pdf: Boolean(count),
     detail: showDetail
       ? {
-          positions: positions.map((p) => ({ cfc: p.cfc, designation: p.designation, quantity: p.quantity, unit: p.unit, unit_price: p.unit_price, total: p.total })),
+          positions: positions.map((p) => ({
+            cfc: p.cfc,
+            designation: p.designation,
+            quantity: p.quantity,
+            unit: p.unit,
+            unit_price: p.unit_price,
+            total: p.total,
+            option: p.option === true,
+          })),
           totals: quoteTotals(positions),
         }
       : null,
@@ -268,8 +313,11 @@ function cleanName(value: string) {
   return name;
 }
 
-/** Ce que le client envoie en signant, plus l'adresse IP et le navigateur lus par le serveur (hachés dans la preuve). */
-export type AcceptInput = { name: string; agreed: boolean; signature: string; ip: string | null; userAgent: string | null };
+/**
+ * Ce que le client envoie en signant (avec les rangs des options cochées, en JSON), plus l'adresse IP et le navigateur lus
+ * par le serveur (hachés dans la preuve).
+ */
+export type AcceptInput = { name: string; agreed: boolean; signature: string; options: string; ip: string | null; userAgent: string | null };
 
 /** Refus d'un devis déjà accepté, échu, ou d'un lien qui ne vaut plus, relu après un échec d'écriture. */
 async function acceptRefusal(token: string) {
@@ -294,17 +342,25 @@ export async function acceptQuote(token: string, input: AcceptInput): Promise<{ 
   if (found.accepted) return { error: `Ce devis a déjà été accepté le ${formatDate(quote.accepted_at)}.` };
   if (found.expired && quote.accept_until) return { error: expiredMessage(quote.accept_until) };
 
+  const positions = readPositions(quote.positions);
+  // Rangs relus sur la version envoyée, la seule que le lien permet d'accepter (revérifiée à l'écriture).
+  const chosen = parseChosenOptions(input.options, positions);
+  if (!chosen) return { error: "Les options choisies n'ont pas pu être lues : rechargez la page et cochez-les à nouveau." };
+  const consent = acceptConsent(chosen.size);
+
   const name = cleanName(input.name);
   if (!name) return { error: `Indiquez votre nom et votre prénom (de ${ACCEPTED_NAME_MIN} à ${ACCEPTED_NAME_MAX} caractères).` };
-  if (!input.agreed) return { error: `Cochez la case « ${ACCEPT_CONSENT} ».` };
+  if (!input.agreed) return { error: `Cochez la case « ${consent} ».` };
   const signature = parseSignature(input.signature);
   if ("error" in signature) return { error: signature.error };
 
   const admin = createAdminClient();
   const now = new Date().toISOString();
   const tokenHash = hashAcceptToken(token);
-  const positions = readPositions(quote.positions);
-  const gross = quoteTotals(positions).gross;
+  const { net, gross } = quoteTotals(positions, chosen);
+  const options: ChosenOption[] = quoteOptions(positions)
+    .filter((o) => chosen.has(o.index))
+    .map((o) => ({ index: o.index, designation: o.designation, quantity: o.quantity, unit: o.unit, unit_price: o.unit_price, total: o.total }));
   const pdf = await storedPdf(quote.id, tokenHash);
   const milestones = nextQuoteMilestones(quote, "gagne", now);
 
@@ -316,9 +372,11 @@ export async function acceptQuote(token: string, input: AcceptInput): Promise<{ 
     p_name: name,
     p_title: quote.title,
     p_gross: gross,
+    p_net: net,
+    p_chosen_options: options,
     p_replied_at: milestones.replied_at ?? undefined,
     p_quoted_at: milestones.quoted_at ?? undefined,
-    p_consent_text: ACCEPT_CONSENT,
+    p_consent_text: consent,
     p_signature_png: `\\x${signature.png.toString("hex")}`,
     p_pdf_sha256: pdf ? sha256Hex(pdf.pdf) : undefined,
     p_ip_hash: input.ip ? proofHash(input.ip) : undefined,
@@ -333,13 +391,13 @@ export async function acceptQuote(token: string, input: AcceptInput): Promise<{ 
   }
 
   await admin.from("follow_ups").delete().eq("quote_id", quote.id).eq("status", "a_valider");
-  const accepted = { ...quote, gross, name, acceptedAt: now };
+  const accepted = { ...quote, gross, name, acceptedAt: now, options };
   const [confirmed] = await Promise.all([
     confirmToClient(accepted, company, pdf),
     notifyCompany(accepted),
     alertTeam(admin, {
       title: `Devis n° ${quote.number} accepté par ${name}`.slice(0, 120),
-      body: `${quote.title}, CHF ${formatAmount(gross)} TTC`.slice(0, 200),
+      body: `${quote.title}, CHF ${formatAmount(gross)} TTC${options.length > 0 ? `, ${options.length === 1 ? "1 option" : `${options.length} options`}` : ""}`.slice(0, 200),
       url: `/entreprises/${quote.company_id}/devis/${quote.id}`,
       tag: `devis-${quote.id}`,
     }),
@@ -354,7 +412,22 @@ export async function acceptQuote(token: string, input: AcceptInput): Promise<{ 
   return { message: `Merci, votre acceptation a été transmise à ${companyName}.` };
 }
 
-type AcceptedQuote = { id: string; company_id: string; number: string; title: string; sent_to: string | null; gross: number; name: string; acceptedAt: string };
+type AcceptedQuote = {
+  id: string;
+  company_id: string;
+  number: string;
+  title: string;
+  sent_to: string | null;
+  gross: number;
+  name: string;
+  acceptedAt: string;
+  options: ChosenOption[];
+};
+
+/** Phrase des options pour un e-mail : « , avec l'option … » ; rien sans option. */
+function optionsClause(options: ChosenOption[]) {
+  return options.length > 0 ? `, ${chosenOptionsSentence(options)}` : "";
+}
 
 /** Lien vers la page du devis dans l'application, pour les e-mails et alertes de l'équipe. */
 async function quoteAppLink(quote: { id: string; company_id: string }) {
@@ -370,8 +443,8 @@ async function notifyCompany(quote: AcceptedQuote) {
       to: mail.smtp_user,
       subject: `Devis n° ${quote.number} accepté par ${quote.name}`.slice(0, 200),
       text:
-        `Bonjour,\n\nLe devis n° ${quote.number} pour ${quote.title} (CHF ${formatAmount(quote.gross)} TTC) a été accepté et signé en ligne ` +
-        `par ${quote.name} le ${formatDateTime(quote.acceptedAt)}.\n\nLe suivi du devis est passé à « Gagné ». La signature et la preuve ` +
+        `Bonjour,\n\nLe devis n° ${quote.number} pour ${quote.title} (CHF ${formatAmount(quote.gross)} TTC${optionsClause(quote.options)}) a été accepté ` +
+        `et signé en ligne par ${quote.name} le ${formatDateTime(quote.acceptedAt)}.\n\nLe suivi du devis est passé à « Gagné ». La signature et la preuve ` +
         `de l'acceptation figurent sur la page du devis.\n\nVoir le devis : ${await quoteAppLink(quote)}`,
     });
   } catch (e) {
@@ -393,7 +466,7 @@ async function confirmToClient(quote: AcceptedQuote, company: TokenQuote["compan
       subject: `Confirmation : devis n° ${quote.number} accepté`.slice(0, 200),
       text:
         `Bonjour,\n\nNous avons bien reçu votre acceptation du devis n° ${quote.number} pour ${quote.title} ` +
-        `(CHF ${formatAmount(quote.gross)} TTC), signée en ligne par ${quote.name} le ${formatDateTime(quote.acceptedAt)}.\n\n` +
+        `(CHF ${formatAmount(quote.gross)} TTC${optionsClause(quote.options)}), signée en ligne par ${quote.name} le ${formatDateTime(quote.acceptedAt)}.\n\n` +
         `Prochaine étape : ${companyName} vous contactera pour planifier les travaux.\n\n` +
         (pdf ? "Vous trouverez ci-joint le devis accepté.\n\n" : "") +
         `Merci de votre confiance.\n\nMeilleures salutations\n\n${signatureBlock(company)}`,
