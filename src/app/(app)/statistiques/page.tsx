@@ -67,9 +67,10 @@ export default async function StatisticsPage({ searchParams }: { searchParams: P
       .map((r) => ({ ...r, label: label(r.key) }))
       .sort((a, b) => a.label.localeCompare(b.label, "fr"));
 
-  // Chaque brouillon appartient à une seule entreprise : la somme par entreprise donne le total.
+  // Chaque envoi a une seule source (devis sur plans compris) et un message commun n'y compte qu'une fois : la somme par
+  // source donne le total (par entreprise, chaque entreprise d'un message commun est comptée).
   const totals = rows
-    .filter((r) => r.dimension === "company")
+    .filter((r) => r.dimension === "source")
     .reduce(
       (acc, r) => ({
         prepared: acc.prepared + r.prepared,

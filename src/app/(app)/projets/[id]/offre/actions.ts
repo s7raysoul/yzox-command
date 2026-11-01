@@ -1,11 +1,14 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { addDays } from "@/documents/status";
+import { FOLLOWUP_DAYS } from "@/followups/config";
 import { requireUser } from "@/lib/auth";
 import type { Json } from "@/lib/database.types";
+import { todayZurich } from "@/lib/format";
 import { isEmail } from "@/lib/validation";
 import type { OfferContent } from "@/offers/draft";
-import { sendSavedDraft } from "@/offers/send";
+import { commonMessageBlocker, sendSavedDraft } from "@/offers/send";
 
 export type DraftActionState = { error?: string; message?: string } | null;
 
@@ -17,7 +20,7 @@ export async function saveDraft(draftId: string, _prev: DraftActionState, formDa
   const { supabase } = await requireUser();
   const { data: draft } = await supabase
     .from("offer_drafts")
-    .select("project_id, content, sent_at, outcome")
+    .select("project_id, company_id, content, sent_at, outcome, next_action_on")
     .eq("id", draftId)
     .maybeSingle();
   if (!draft) return { error: "Brouillon introuvable." };
@@ -39,9 +42,15 @@ export async function saveDraft(draftId: string, _prev: DraftActionState, formDa
   }
   const formStatus = String(formData.get("status") ?? "brouillon");
   const status = STATUSES.includes(formStatus) ? formStatus : "brouillon";
-  // Marqué « Envoyé » à la main (messagerie personnelle, dépôt sur simap) : le suivi commercial démarre aussi.
+  // Marqué « Envoyé » à la main (messagerie personnelle, dépôt sur simap) : le suivi commercial démarre aussi, avec sa
+  // prochaine action comme pour un envoi depuis l'application.
   const now = new Date().toISOString();
   const markedSent = !sending && status === "envoye" && !draft.sent_at;
+  if (markedSent) {
+    const blocker = await commonMessageBlocker(supabase, draft.project_id, draft.company_id);
+    if (blocker) return { error: blocker };
+  }
+  const nextAction = draft.next_action_on ? {} : { next_action_on: addDays(todayZurich(), FOLLOWUP_DAYS) };
 
   const { error } = await supabase
     .from("offer_drafts")
@@ -49,7 +58,7 @@ export async function saveDraft(draftId: string, _prev: DraftActionState, formDa
       content: content as unknown as NonNullable<Json>,
       status,
       recipient_email: recipient,
-      ...(markedSent ? { sent_at: now, ...(draft.outcome ? {} : { outcome: "en_attente", outcome_updated_at: now }) } : {}),
+      ...(markedSent ? { sent_at: now, ...(draft.outcome ? {} : { outcome: "en_attente", outcome_updated_at: now }), ...nextAction } : {}),
     })
     .eq("id", draftId);
   if (error) return { error: "Enregistrement impossible." };

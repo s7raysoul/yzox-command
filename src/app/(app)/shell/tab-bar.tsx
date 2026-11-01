@@ -9,7 +9,7 @@ import { CountBadge } from "@/components/ui/badge";
 import { cn } from "@/components/ui/cn";
 import { Sheet } from "@/components/ui/dialog";
 import { AccountActions } from "./account-menu";
-import { ALL_PAGES, NAV_GROUPS, SETTINGS_ITEM, TAB_HREFS, isActive, type NavItem } from "./nav";
+import { ALL_PAGES, BADGE_LABELS, NAV_GROUPS, SETTINGS_ITEM, TAB_HREFS, isActive, type NavCounts, type NavItem } from "./nav";
 
 const TABS = TAB_HREFS.map((href) => ALL_PAGES.find((p) => p.href === href)!);
 const MORE = ALL_PAGES.filter((p) => !TAB_HREFS.includes(p.href));
@@ -21,7 +21,7 @@ const sheetRowClass = "flex h-12 w-full items-center gap-3 rounded-row px-3 text
 const tileClass = "flex h-14 min-w-0 items-center gap-3 rounded-row px-3 text-[15px] font-medium transition-colors";
 
 /** Barre d'onglets fixée en bas (téléphone et tablette) et feuille « Plus » avec les autres pages et le compte. */
-export function TabBar({ toValidate, name, email }: { toValidate: number; name: string; email: string }) {
+export function TabBar({ counts, name, email }: { counts: NavCounts; name: string; email: string }) {
   const pathname = usePathname();
   const [moreOpen, setMoreOpen] = useState(false);
   const moreActive = MORE.some((p) => isActive(pathname, p.href));
@@ -42,7 +42,7 @@ export function TabBar({ toValidate, name, email }: { toValidate: number; name: 
                 <Link href={tab.href} aria-current={active ? "page" : undefined} className={cn(tabClass, active ? "text-accent" : "text-muted")}>
                   <span className="relative">
                     <Icon className="size-[22px]" aria-hidden />
-                    {tab.badge && <CountBadge value={toValidate} label="à valider" className="absolute -top-1.5 left-3.5" />}
+                    {tab.badge && <CountBadge value={counts[tab.badge]} label={BADGE_LABELS[tab.badge]} className="absolute -top-1.5 left-3.5" />}
                   </span>
                   <span className={cn("max-w-full truncate", active && "text-fg")}>{tab.label}</span>
                 </Link>

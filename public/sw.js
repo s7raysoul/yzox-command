@@ -1,4 +1,5 @@
-// Alertes de Yzox Command : affiche la notification reçue et ouvre sa page au clic. Pas de cache, pas de mode hors connexion.
+// Alertes de Yzox Command : affiche la notification reçue, pose la pastille de l'icône et ouvre sa page au clic.
+// Pas de cache, pas de mode hors connexion.
 self.addEventListener("push", (event) => {
   let data = {};
   try {
@@ -6,13 +7,23 @@ self.addEventListener("push", (event) => {
   } catch {
     data = { body: event.data ? event.data.text() : "" };
   }
+  // Pastille de l'icône (nombre de chantiers à trier) : ignorée par les navigateurs qui ne la gèrent pas.
+  let badge = Promise.resolve();
+  try {
+    if (typeof data.badge === "number" && self.navigator.setAppBadge) badge = self.navigator.setAppBadge(data.badge).catch(() => {});
+  } catch {
+    // Pastille refusée : la notification s'affiche quand même.
+  }
   event.waitUntil(
-    self.registration.showNotification(data.title || "Yzox Command", {
-      body: data.body || "",
-      icon: "/icon-192.png",
-      tag: data.tag,
-      data: { url: data.url || "/" },
-    }),
+    Promise.all([
+      self.registration.showNotification(data.title || "Yzox Command", {
+        body: data.body || "",
+        icon: "/icon-192.png",
+        tag: data.tag,
+        data: { url: data.url || "/" },
+      }),
+      badge,
+    ]),
   );
 });
 

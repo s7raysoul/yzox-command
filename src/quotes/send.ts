@@ -1,6 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readQuoteDocument } from "@/app/api/devis/[quoteId]/load";
+import { addDays } from "@/documents/status";
 import type { Database, TablesUpdate } from "@/lib/database.types";
+import { todayZurich } from "@/lib/format";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isEmail } from "@/lib/validation";
 import { mailSettingsSummary, sendCompanyEmail } from "@/mail/send";
@@ -30,12 +32,27 @@ type SentQuote = {
   quoted_at: string | null;
 };
 
+/** Jours avant la prochaine action d'un devis envoyé sans fin de validité connue. */
+const QUOTE_NEXT_ACTION_DAYS = 5;
+
+/**
+ * Prochaine action après l'envoi d'un devis : deux jours avant la fin de validité, pour relancer pendant qu'il peut encore
+ * être accepté (jamais avant demain) ; sans validité connue, dans QUOTE_NEXT_ACTION_DAYS jours.
+ */
+function quoteNextAction(today: string, acceptUntil: string | null) {
+  if (!acceptUntil) return addDays(today, QUOTE_NEXT_ACTION_DAYS);
+  const tomorrow = addDays(today, 1);
+  const before = addDays(acceptUntil, -2);
+  return before > tomorrow ? before : tomorrow;
+}
+
 /**
  * Enregistre un envoi réussi : colonnes d'envoi, puis le suivi passe à « Devis envoyé » avec le total HT envoyé (sauf si le
  * suivi est clos : gagné ou perdu). Un renvoi ouvre un nouveau cycle de relances : celles du devis sont supprimées.
  * Un envoi par e-mail enregistre l'empreinte de son jeton d'acceptation et la fin de validité imprimée sur le PDF : le
  * lien d'un envoi précédent n'est plus valable, mais son empreinte reste dans l'historique des envois (la page de ce lien
  * garde l'entreprise et « Demander une nouvelle version »). Il marque aussi le début du suivi des consultations.
+ * Un suivi ouvert reçoit sa prochaine action (quoteNextAction) s'il n'en a pas déjà une.
  */
 async function recordSent(
   quote: SentQuote,
@@ -53,11 +70,17 @@ async function recordSent(
     send_error: null,
     ...(sent.accept ? { accept_token_hash: sent.accept.tokenHash, accept_until: sent.accept.until } : {}),
   };
-  if (!quote.outcome || !CLOSED_OUTCOMES.includes(quote.outcome)) {
+  const ongoing = !quote.outcome || !CLOSED_OUTCOMES.includes(quote.outcome);
+  if (ongoing) {
     Object.assign(update, { outcome: "devis", outcome_amount: amount, quoted_at: quote.quoted_at ?? now, outcome_updated_at: now });
   }
   const { error } = await admin.from("quotes").update(update).eq("id", quote.id);
   if (error) return error.message;
+  // Sans écraser une date déjà prévue : la condition est dans la requête, le devis lu pour l'envoi ne porte pas cette colonne.
+  if (ongoing) {
+    const nextAction = quoteNextAction(todayZurich(new Date(now)), sent.accept?.until ?? null);
+    await admin.from("quotes").update({ next_action_on: nextAction }).eq("id", quote.id).is("next_action_on", null);
+  }
   // Adresse saisie au premier envoi : elle devient l'e-mail du client, sans écraser une adresse enregistrée entre-temps.
   if (!quote.client_email && sent.to) {
     await admin.from("quotes").update({ client_email: sent.to }).eq("id", quote.id).is("client_email", null);

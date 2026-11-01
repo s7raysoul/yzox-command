@@ -179,6 +179,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "projects_to_analyze"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "estimates_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "triage_candidates"
+      referencedColumns: ["project_id"]
     }
                   ]
                 },"follow_ups": {
@@ -223,14 +229,14 @@ isOneToOne: false
                   ]
                 },"offer_drafts": {
                   Row: {
-                    "assigned_to": string | null,"company_id": string,"content": NonNullable<Json>,"created_at": string,"created_by": string | null,"id": string,"input_tokens": number | null,"kind": string,"model": string | null,"next_action_on": string | null,"outcome": string | null,"outcome_amount": number | null,"outcome_note": string | null,"outcome_updated_at": string | null,"output_tokens": number | null,"project_id": string,"quoted_at": string | null,"recipient_email": string | null,"replied_at": string | null,"send_error": string | null,"sent_at": string | null,"status": string,"updated_at": string
+                    "assigned_to": string | null,"company_id": string,"contact_id": string | null,"content": NonNullable<Json>,"created_at": string,"created_by": string | null,"group_member": boolean,"id": string,"input_tokens": number | null,"kind": string,"model": string | null,"next_action_on": string | null,"outcome": string | null,"outcome_amount": number | null,"outcome_note": string | null,"outcome_updated_at": string | null,"output_tokens": number | null,"project_id": string,"quoted_at": string | null,"recipient_email": string | null,"replied_at": string | null,"send_error": string | null,"sent_at": string | null,"status": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "assigned_to"?: string | null,"company_id": string,"content"?: NonNullable<Json>,"created_at"?: string,"created_by"?: string | null,"id"?: string,"input_tokens"?: number | null,"kind": string,"model"?: string | null,"next_action_on"?: string | null,"outcome"?: string | null,"outcome_amount"?: number | null,"outcome_note"?: string | null,"outcome_updated_at"?: string | null,"output_tokens"?: number | null,"project_id": string,"quoted_at"?: string | null,"recipient_email"?: string | null,"replied_at"?: string | null,"send_error"?: string | null,"sent_at"?: string | null,"status"?: string,"updated_at"?: string
+                    "assigned_to"?: string | null,"company_id": string,"contact_id"?: string | null,"content"?: NonNullable<Json>,"created_at"?: string,"created_by"?: string | null,"group_member"?: boolean,"id"?: string,"input_tokens"?: number | null,"kind": string,"model"?: string | null,"next_action_on"?: string | null,"outcome"?: string | null,"outcome_amount"?: number | null,"outcome_note"?: string | null,"outcome_updated_at"?: string | null,"output_tokens"?: number | null,"project_id": string,"quoted_at"?: string | null,"recipient_email"?: string | null,"replied_at"?: string | null,"send_error"?: string | null,"sent_at"?: string | null,"status"?: string,"updated_at"?: string
                   }
                   Update: {
-                    "assigned_to"?: string | null,"company_id"?: string,"content"?: NonNullable<Json>,"created_at"?: string,"created_by"?: string | null,"id"?: string,"input_tokens"?: number | null,"kind"?: string,"model"?: string | null,"next_action_on"?: string | null,"outcome"?: string | null,"outcome_amount"?: number | null,"outcome_note"?: string | null,"outcome_updated_at"?: string | null,"output_tokens"?: number | null,"project_id"?: string,"quoted_at"?: string | null,"recipient_email"?: string | null,"replied_at"?: string | null,"send_error"?: string | null,"sent_at"?: string | null,"status"?: string,"updated_at"?: string
+                    "assigned_to"?: string | null,"company_id"?: string,"contact_id"?: string | null,"content"?: NonNullable<Json>,"created_at"?: string,"created_by"?: string | null,"group_member"?: boolean,"id"?: string,"input_tokens"?: number | null,"kind"?: string,"model"?: string | null,"next_action_on"?: string | null,"outcome"?: string | null,"outcome_amount"?: number | null,"outcome_note"?: string | null,"outcome_updated_at"?: string | null,"output_tokens"?: number | null,"project_id"?: string,"quoted_at"?: string | null,"recipient_email"?: string | null,"replied_at"?: string | null,"send_error"?: string | null,"sent_at"?: string | null,"status"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -252,6 +258,12 @@ isOneToOne: false
       referencedRelation: "project_matches"
       referencedColumns: ["company_id"]
     },{
+      foreignKeyName: "offer_drafts_contact_id_fkey"
+      columns: ["contact_id"]
+isOneToOne: false
+      referencedRelation: "project_contacts"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "offer_drafts_project_id_fkey"
       columns: ["project_id"]
 isOneToOne: false
@@ -263,6 +275,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "projects_to_analyze"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "offer_drafts_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "triage_candidates"
+      referencedColumns: ["project_id"]
     }
                   ]
                 },"price_items": {
@@ -329,6 +347,56 @@ isOneToOne: true
 isOneToOne: true
       referencedRelation: "projects_to_analyze"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "project_analyses_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: true
+      referencedRelation: "triage_candidates"
+      referencedColumns: ["project_id"]
+    }
+                  ]
+                },"project_contacts": {
+                  Row: {
+                    "channel": string | null,"company_ids": (string)[],"content": NonNullable<Json>,"created_at": string,"created_by": string | null,"error": string | null,"id": string,"input_tokens": number | null,"lead_company_id": string,"model": string | null,"output_tokens": number | null,"project_id": string,"recipient_address": string | null,"recipient_email": string | null,"recipient_kind": string | null,"recipient_name": string | null,"recipient_phone": string | null,"recipient_source": string | null,"sent_at": string | null,"sent_via": string | null,"status": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "channel"?: string | null,"company_ids": (string)[],"content"?: NonNullable<Json>,"created_at"?: string,"created_by"?: string | null,"error"?: string | null,"id"?: string,"input_tokens"?: number | null,"lead_company_id": string,"model"?: string | null,"output_tokens"?: number | null,"project_id": string,"recipient_address"?: string | null,"recipient_email"?: string | null,"recipient_kind"?: string | null,"recipient_name"?: string | null,"recipient_phone"?: string | null,"recipient_source"?: string | null,"sent_at"?: string | null,"sent_via"?: string | null,"status"?: string,"updated_at"?: string
+                  }
+                  Update: {
+                    "channel"?: string | null,"company_ids"?: (string)[],"content"?: NonNullable<Json>,"created_at"?: string,"created_by"?: string | null,"error"?: string | null,"id"?: string,"input_tokens"?: number | null,"lead_company_id"?: string,"model"?: string | null,"output_tokens"?: number | null,"project_id"?: string,"recipient_address"?: string | null,"recipient_email"?: string | null,"recipient_kind"?: string | null,"recipient_name"?: string | null,"recipient_phone"?: string | null,"recipient_source"?: string | null,"sent_at"?: string | null,"sent_via"?: string | null,"status"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "project_contacts_lead_company_id_fkey"
+      columns: ["lead_company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "project_contacts_lead_company_id_fkey"
+      columns: ["lead_company_id"]
+isOneToOne: false
+      referencedRelation: "project_matches"
+      referencedColumns: ["company_id"]
+    },{
+      foreignKeyName: "project_contacts_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: true
+      referencedRelation: "projects"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "project_contacts_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: true
+      referencedRelation: "projects_to_analyze"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "project_contacts_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: true
+      referencedRelation: "triage_candidates"
+      referencedColumns: ["project_id"]
     }
                   ]
                 },"project_notes": {
@@ -361,6 +429,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "projects_to_analyze"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "project_notes_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "triage_candidates"
+      referencedColumns: ["project_id"]
     }
                   ]
                 },"project_plan_files": {
@@ -387,6 +461,44 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "projects_to_analyze"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "project_plan_files_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "triage_candidates"
+      referencedColumns: ["project_id"]
+    }
+                  ]
+                },"project_triage": {
+                  Row: {
+                    "company_ids": (string)[],"decided_at": string,"decided_by": string | null,"decision": string,"note": string | null,"project_id": string,"reason": string | null,"snooze_until": string | null,"snooze_until_permit": boolean,"undo": Json | null,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_ids"?: (string)[],"decided_at"?: string,"decided_by"?: string | null,"decision": string,"note"?: string | null,"project_id": string,"reason"?: string | null,"snooze_until"?: string | null,"snooze_until_permit"?: boolean,"undo"?: Json | null,"updated_at"?: string
+                  }
+                  Update: {
+                    "company_ids"?: (string)[],"decided_at"?: string,"decided_by"?: string | null,"decision"?: string,"note"?: string | null,"project_id"?: string,"reason"?: string | null,"snooze_until"?: string | null,"snooze_until_permit"?: boolean,"undo"?: Json | null,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "project_triage_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: true
+      referencedRelation: "projects"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "project_triage_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: true
+      referencedRelation: "projects_to_analyze"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "project_triage_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: true
+      referencedRelation: "triage_candidates"
+      referencedColumns: ["project_id"]
     }
                   ]
                 },"projects": {
@@ -591,6 +703,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "projects_to_analyze"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "quotes_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "triage_candidates"
+      referencedColumns: ["project_id"]
     }
                   ]
                 },"tender_dossiers": {
@@ -617,6 +735,12 @@ isOneToOne: true
 isOneToOne: true
       referencedRelation: "projects_to_analyze"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "tender_dossiers_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: true
+      referencedRelation: "triage_candidates"
+      referencedColumns: ["project_id"]
     }
                   ]
                 }
@@ -648,6 +772,12 @@ isOneToOne: true
 isOneToOne: true
       referencedRelation: "projects_to_analyze"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "project_analyses_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: true
+      referencedRelation: "triage_candidates"
+      referencedColumns: ["project_id"]
     }
                   ]
                 },"projects_to_analyze": {
@@ -662,6 +792,14 @@ isOneToOne: true
                            "address"?: string | null,"applicant"?: string | null,"architect"?: string | null,"architect_contact"?: string | null,"canton"?: string | null,"commune"?: string | null,"contact_email"?: string | null,"contracting_authority"?: string | null,"created_at"?: string | null,"description"?: string | null,"id"?: string | null,"inquiry_end"?: string | null,"inquiry_start"?: string | null,"kind"?: string | null,"lv95_east"?: number | null,"lv95_north"?: number | null,"nature"?: string | null,"offer_deadline"?: string | null,"official_url"?: string | null,"owner"?: string | null,"parcel"?: string | null,"published_on"?: string | null,"raw"?: Json | null,"source"?: string | null,"source_ref"?: string | null,"title"?: string | null,"updated_at"?: string | null
                          }
                         Relationships: [
+                    
+                  ]
+                },"triage_candidates": {
+                  Row: {
+                    "architect_last_sent_at": string | null,"architect_relevant_90d": number | null,"architect_replies": number | null,"best_score": number | null,"canton": string,"commune": string | null,"companies_count": number | null,"company_ids": (string)[] | null,"created_at": string,"decision": string | null,"due_today": boolean | null,"has_applicant_address": boolean | null,"has_architect_address": boolean | null,"has_architect_name": boolean | null,"has_email": boolean | null,"has_phone": boolean | null,"inquiry_end": string | null,"kind": string,"offer_deadline": string | null,"project_id": string,"published_on": string | null,"size": string | null,"snooze_until": string | null,"snooze_until_permit": boolean | null,"source": string,"window_end": string | null,"work_type": string | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
                     
                   ]
                 }

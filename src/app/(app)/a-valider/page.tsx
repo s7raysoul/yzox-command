@@ -19,6 +19,8 @@ import { memberOptions } from "@/team/members";
 import { displayName } from "@/team/rules";
 import { AssignSelect } from "../assign-select";
 import { PageHeader } from "../page-header";
+import { loadReadyContacts } from "../tri/load";
+import { ReadyTray } from "../tri/ready-tray";
 import { DraftActions } from "./draft-actions";
 import { FollowUpItem } from "./followup-item";
 import { FollowUpsButton } from "./followups-button";
@@ -65,7 +67,9 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
   const sentQuery = supabase
     .from("offer_drafts")
     .select("id, kind, recipient_email, sent_at, project_id, company_id, projects(title, description, nature, project_analyses(summary)), companies(name)")
-    .eq("status", "envoye");
+    .eq("status", "envoye")
+    // Message commun : une seule ligne, celle de l'entreprise signataire, qui porte le destinataire.
+    .eq("group_member", false);
   const followUpsQuery = supabase
     .from("follow_ups")
     .select(
@@ -79,7 +83,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
         .eq("quotes.created_by", user.id)
         .or("offer_drafts.not.is.null,quotes.not.is.null")
     : followUpsQuery;
-  const [{ data: pending }, { data: sent }, { data: followUps }, { count: mineCount }, members] = await Promise.all([
+  const [{ data: pending }, { data: sent }, { data: followUps }, { count: mineCount }, members, contacts] = await Promise.all([
     (mine ? pendingQuery.eq("assigned_to", user.id) : pendingQuery).order("updated_at", { ascending: false }).limit(100),
     (mine ? sentQuery.eq("assigned_to", user.id) : sentQuery).order("sent_at", { ascending: false, nullsFirst: false }).limit(20),
     relancesQuery.order("created_at", { ascending: false }).limit(100),
@@ -89,6 +93,8 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
       .in("status", ["brouillon", "pret"])
       .eq("assigned_to", user.id),
     memberOptions(supabase),
+    // Messages communs du tri à faire partir (e-mail, courrier ou appel), pour toute l'équipe.
+    loadReadyContacts(supabase, withMail),
   ]);
   // Signature de chaque entreprise concernée, montrée à la relecture d'une relance.
   const followUpCompanyIds = [
@@ -115,6 +121,9 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
           ]}
         />
       </div>
+
+      {/* Rien n'est affiché sans message commun ; le plateau gère lui-même le retour de la messagerie ou de l'appel. */}
+      <ReadyTray contacts={contacts} variant="panel" title="Messages communs" id="messages-communs" />
 
       <Panel
         title={

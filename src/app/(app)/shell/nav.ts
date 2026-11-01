@@ -12,11 +12,19 @@ import {
   Settings,
   Sparkles,
   SquareKanban,
+  SquareStack,
   Users,
   type LucideIcon,
 } from "lucide-react";
 
 // Pages du menu : barre latérale, barre d'onglets du téléphone, menu « Plus » et palette de commandes.
+
+/** Compteurs affichés en pastille dans le menu et les onglets (calculés par la mise en page). */
+export type NavBadge = "toValidate" | "toTriage";
+export type NavCounts = Record<NavBadge, number>;
+
+/** Texte lu après le nombre de la pastille (« 12 à trier »). */
+export const BADGE_LABELS: Record<NavBadge, string> = { toValidate: "à valider", toTriage: "à trier" };
 
 export type NavItem = {
   href: string;
@@ -24,8 +32,8 @@ export type NavItem = {
   icon: LucideIcon;
   /** Mots supplémentaires pour la palette (« tableau de bord » retrouve l'accueil). */
   keywords?: string;
-  /** Affiche le nombre d'éléments à valider. */
-  badge?: boolean;
+  /** Compteur affiché en pastille à côté du libellé. */
+  badge?: NavBadge;
 };
 
 export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
@@ -33,7 +41,8 @@ export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     label: "Au quotidien",
     items: [
       { href: "/", label: "Accueil", icon: House, keywords: "tableau de bord vue d'ensemble" },
-      { href: "/a-valider", label: "À valider", icon: Inbox, badge: true, keywords: "brouillons relances e-mails envoyer" },
+      { href: "/tri", label: "Tri", icon: SquareStack, badge: "toTriage", keywords: "trier garder écarter chantiers du jour cartes" },
+      { href: "/a-valider", label: "À valider", icon: Inbox, badge: "toValidate", keywords: "brouillons relances e-mails envoyer messages communs" },
       { href: "/suivi", label: "Suivi", icon: SquareKanban, keywords: "devis affaires gagnées perdues" },
       { href: "/agenda", label: "Agenda", icon: CalendarDays, keywords: "échéances délais calendrier" },
     ],
@@ -62,6 +71,7 @@ export const PASSWORD_ITEM: NavItem = { href: "/mot-de-passe", label: "Changer m
 
 /** Raccourcis proposés par la palette avant toute saisie (tâches du quotidien). */
 export const QUICK_ACTIONS: NavItem[] = [
+  { href: "/tri", label: "Trier les chantiers", icon: SquareStack, keywords: "tri garder écarter plus tard chantiers du jour" },
   { href: "/a-valider", label: "Relire les brouillons", icon: Inbox, keywords: "valider envoyer e-mails" },
   { href: "/a-valider#relances", label: "Voir les relances", icon: BellRing, keywords: "relancer sans réponse permis" },
   { href: "/#opportunites", label: "Voir les nouvelles opportunités", icon: Sparkles, keywords: "projets pertinents semaine" },
@@ -69,8 +79,8 @@ export const QUICK_ACTIONS: NavItem[] = [
 
 export const ALL_PAGES: NavItem[] = [...NAV_GROUPS.flatMap((g) => g.items), SETTINGS_ITEM];
 
-/** Onglets du bas sur téléphone (le cinquième, « Plus », ouvre les autres pages). */
-export const TAB_HREFS = ["/", "/projets", "/a-valider", "/suivi"];
+/** Onglets du bas sur téléphone (le cinquième, « Plus », ouvre les autres pages, dont Projets). */
+export const TAB_HREFS = ["/", "/tri", "/a-valider", "/suivi"];
 
 export function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);

@@ -22,30 +22,46 @@ function readOutcomeForm(formData: FormData): { error: string } | { fields: Outc
   return { fields: { outcome, outcome_amount: amount, outcome_note: note || null, next_action_on: nextAction || null } };
 }
 
-/** Enregistre la suite donnée à un envoi : résultat, montant, note et prochaine action. */
+/**
+ * Enregistre la suite donnée à un envoi : résultat, montant, note et prochaine action. Pour un message commun, les lignes
+ * des autres entreprises suivent le même résultat (comptes par entreprise justes) ; montant et prochaine action restent
+ * sur la ligne de l'entreprise signataire, la seule affichée dans le suivi.
+ */
 export async function updateOutcome(draftId: string, _prev: OutcomeState, formData: FormData): Promise<OutcomeState> {
   const { supabase } = await requireUser();
+  if (!UUID_RE.test(draftId)) return { error: "Envoi introuvable." };
 
   const form = readOutcomeForm(formData);
   if ("error" in form) return { error: form.error };
 
   const { data: draft } = await supabase
     .from("offer_drafts")
-    .select("status, replied_at, quoted_at")
+    .select("status, replied_at, quoted_at, contact_id, group_member")
     .eq("id", draftId)
     .maybeSingle();
   if (!draft) return { error: "Envoi introuvable." };
   if (draft.status !== "envoye") return { error: "Seuls les envois peuvent être suivis." };
+  if (draft.group_member) return { error: "Suivez ce message commun sur la carte de l'entreprise qui l'a signé." };
 
   const now = new Date().toISOString();
+  const milestones = nextMilestones(draft, form.fields.outcome, now);
   const { error } = await supabase
     .from("offer_drafts")
-    .update({ ...form.fields, outcome_updated_at: now, ...nextMilestones(draft, form.fields.outcome, now) })
+    .update({ ...form.fields, outcome_updated_at: now, ...milestones })
     .eq("id", draftId);
   if (error) return { error: "Enregistrement impossible." };
+  const members = draft.contact_id
+    ? await supabase
+        .from("offer_drafts")
+        .update({ outcome: form.fields.outcome, outcome_note: form.fields.outcome_note, outcome_updated_at: now, ...milestones })
+        .eq("contact_id", draft.contact_id)
+        .eq("group_member", true)
+        .eq("status", "envoye")
+    : null;
   revalidatePath("/suivi");
   revalidatePath("/statistiques");
   revalidatePath("/");
+  if (members?.error) return { error: "Enregistré pour l'entreprise signataire, mais pas pour les autres entreprises du message commun." };
   return { message: "Enregistré." };
 }
 

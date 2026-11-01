@@ -226,6 +226,57 @@ Props : `icon?`, `title`, `children` (une phrase qui dit **quoi faire**), `actio
 - Gradation d'urgence : passé, « Dépassé » en rouge ; aujourd'hui et demain, « Aujourd'hui » / « Demain » en jaune plein avec une horloge et l'heure si elle est connue (« Aujourd'hui 11 h 00 ») ; 2 à 7 jours, « J-3 » en jaune doux ; plus loin, la date courte (« 6 nov. »).
 - Le libellé dit de quoi il s'agit (« Délai d'offre », « Fin d'enquête ») : jamais un mot seul comme « Offres ».
 
+### Cote — `cote.tsx`
+
+```tsx
+<Cote start={p.published_on} end={p.inquiry_end} endLabel="Fin d'enquête" today={today} />
+<Cote start={p.published_on} end={windowEnd} endTime={p.offer_deadline} endLabel="Délai d'offre" today={today} />
+<Cote start={p.published_on} end={null} endLabel="Fin d'enquête" startLabel="Déposé le" today={today} />   // Genève
+```
+
+La fenêtre d'un chantier dessinée comme une cote de plan, en CSS seul : ligne de 1 px `fg-2`, traits d'extrémité obliques de 10 px, et un rond jaune de 10 px (`bg-signal ring-2 ring-surface`) pour aujourd'hui, placé en proportion entre le début et la fin. Dessous, « Publié le 24 oct. » à gauche et `<Deadline>` à droite.
+
+- `start` et `end` : jours `AAAA-MM-JJ` (ou instants ISO). `endTime?` : l'instant exact du délai, passé à `Deadline` (« Aujourd'hui 11 h 00 »). `today` : jour suisse, obligatoire (le calcul est fait au rendu, sans horloge cachée). `startLabel?` : « Déposé le » pour Genève (défaut « Publié le »). `className?`.
+- Sans fin connue : la ligne finit en tirets, sans trait d'extrémité à droite, avec « Fin d'enquête non publiée » en `muted` (autre libellé : « Délai d'offre : date non publiée »). Le repère est alors au milieu : rien à mesurer.
+- Fin dépassée : repère collé à droite, ligne en `danger`.
+- Lecteurs d'écran : le dessin est masqué et une phrase complète est lue (« Publié le 24 octobre, fin d'enquête le 27 novembre, dans 25 jours. »).
+- Les deux libellés passent l'un sous l'autre sous 360 px, ou dès qu'ils ne tiennent plus sur une ligne. Composant sans état : utilisable dans une page serveur comme dans un composant client.
+
+### SiteThumb — `site-thumb.tsx`
+
+```tsx
+<SiteThumb lat={p.lat} lon={p.lon} label={p.commune} className="h-42 lg:h-60" />
+```
+
+Vue aérienne SWISSIMAGE de swisstopo autour du chantier (WMTS en projection web, `wmts.geo.admin.ch`, comme le fond de la Carte), zoom 17 (environ 0,8 m par pixel en Suisse romande). Le point est calculé en pixels globaux Web Mercator et centré dans le cadre ; une grille de 5 × 3 tuiles de 256 px le couvre jusqu'à 1024 × 512 px.
+
+- **Exception d'image** : c'est une photo réelle, sans voile, dégradé ni filtre, même en mode sombre. Croix de visée au centre (trait `fg` de 2 px, liseré `surface`) et pastille « © swisstopo » en bas à droite, obligatoire.
+- La hauteur se donne par `className` (168 px au téléphone, 240 px sur ordinateur sur la carte du Tri ; au plus 512 px). Sous 512 px de large (requête de conteneur), les deux colonnes extérieures sont masquées et ne sont jamais chargées (`loading="lazy"`).
+- `label` : la commune, lue dans « Vue aérienne autour du chantier, Murten » (`role="img"`).
+- Sans coordonnées (appels d'offres simap) : plaque `surface-2` avec l'icône `MapPinOff` et la commune, ou « Lieu non publié ».
+- Aucune politique de sécurité (CSP) ne limite les images : rien à configurer. Une tuile absente laisse le fond `surface-2`, sans icône d'image cassée.
+
+### Matiere, materialFor, MATERIAL_LABELS — `matiere.tsx`
+
+```tsx
+<Matiere kind={materialFor(company.cfc_codes)} />   // 16 px, à côté du nom de l'entreprise
+<Matiere kind="carreau" size={20} />
+```
+
+Pastille ronde à hachure de plan qui distingue les entreprises d'un coup d'œil (puces du Tri, message commun). Bordure `line-strong`, hachure en `fg-2` par `mask-image` (motif SVG de 8 × 8 px) : lisible à 16 px dans les deux modes.
+
+| `kind` | Métier (codes CFC, comme l'image d'ambiance du devis) | `MATERIAL_LABELS` | Motif |
+|---|---|---|---|
+| `bois` | charpente (214, 224) | Bois | hachure à 45° |
+| `conduite` | sanitaire, chauffage (24, 25) | Conduites | tubes en coupe |
+| `panneau` | menuiserie (258, 273) | Panneau | panneau à fil (veines ondulées) |
+| `carreau` | carrelage (281, 282) | Carreau | quadrillage |
+| `enduit` | peinture, plâtrerie (227, 271, 285) | Enduit | pointillé |
+| `generique` | autre | Générique | plein léger, sans hachure |
+
+- `size` : 16 (défaut) ou 20. `aria-hidden` : le nom de l'entreprise est toujours écrit à côté ; la pastille n'est jamais seule.
+- Décorative et neutre : jamais de couleur de métier, la couleur reste réservée au sens (§1).
+
 ### Avatar, initials — `avatar.tsx`
 
 `<Avatar name={displayName(profile.full_name, email)} size="sm" />` : initiales sur fond `accent-soft`. `size` : `sm` (28 px) ou `md` (32 px).
@@ -281,9 +332,10 @@ Props : `trigger`, `label` (nom accessible), `placement?` (`bottom-end` défaut,
 ## 6. Structure de l'application
 
 - **Ordinateur (≥ 1024 px)** : menu latéral clair de 248 px (`shell/sidebar.tsx`), groupes « Au quotidien », « Prospection », « Gestion », puis Paramètres et le menu du compte. Barre du haut avec la recherche (⌘K / Ctrl K).
-- **Téléphone (< 1024 px)** : barre du haut (marque, recherche, compte) et **barre d'onglets en bas** : Accueil, Projets, À valider, Suivi, Plus. « Plus » ouvre la feuille « Menu » : les autres pages en tuiles sur deux colonnes, sous les mêmes titres de groupe que la barre latérale (« Au quotidien », « Prospection », « Gestion »), puis Paramètres et le compte. Le contenu a déjà une marge basse : rien ne passe sous la barre. Un élément collé en bas (`sticky`) au téléphone se place au-dessus de la barre avec `bottom-[calc(var(--tab-bar-height)+1px+env(safe-area-inset-bottom))] lg:bottom-0` (`--tab-bar-height` défini dans `globals.css`).
-- **Palette de commandes** (`shell/command-palette.tsx`) : avant toute saisie, « Actions » (`QUICK_ACTIONS` de `nav.ts` : relire les brouillons, voir les relances, voir les nouvelles opportunités) puis « Aller à » (toutes les pages), sans rien de présélectionné ; les flèches choisissent. En tapant : pages filtrées et projets (titre, description, commune, n° de dossier), chaque projet sur deux lignes de titre avec commune, date de publication, n° de dossier et type. Sans résultat : « Ouvrir la liste des projets et ses filtres ». `usePalette().openPalette()` l'ouvre depuis un composant client.
-- Les pages du menu sont définies une seule fois dans `shell/nav.ts` (menu, onglets, feuille « Plus », palette). Ajouter une page = l'ajouter là.
+- **Téléphone (< 1024 px)** : barre du haut (marque, recherche, compte) et **barre d'onglets en bas** : Accueil, Tri, À valider, Suivi, Plus. « Plus » ouvre la feuille « Menu » : les autres pages (Projets en tête de « Prospection ») en tuiles sur deux colonnes, sous les mêmes titres de groupe que la barre latérale (« Au quotidien », « Prospection », « Gestion »), puis Paramètres et le compte. Le contenu a déjà une marge basse : rien ne passe sous la barre. Un élément collé en bas (`sticky`) au téléphone se place au-dessus de la barre avec `bottom-[calc(var(--tab-bar-height)+1px+env(safe-area-inset-bottom))] lg:bottom-0` (`--tab-bar-height` défini dans `globals.css`).
+- **Pastilles du menu** (`CountBadge`, jaune) : `badge: "toTriage"` sur « Tri » (chantiers du jour de la vue `triage_candidates`) et `badge: "toValidate"` sur « À valider » (brouillons qui ont un destinataire, relances à valider, messages communs prêts ou à poster). Les deux nombres sont comptés dans `src/app/(app)/layout.tsx` (`counts`, passé à `Sidebar` et `TabBar`) : environ 50 ms pour la file du jour, mesuré à la création de la vue. Si ce décompte devenait lent (plus de 150 ms), il ne se ferait plus que sur `/tri` et sur l'accueil, et le menu n'afficherait qu'un point sans nombre.
+- **Palette de commandes** (`shell/command-palette.tsx`) : avant toute saisie, « Actions » (`QUICK_ACTIONS` de `nav.ts` : trier les chantiers, relire les brouillons, voir les relances, voir les nouvelles opportunités) puis « Aller à » (toutes les pages), sans rien de présélectionné ; les flèches choisissent. En tapant : pages filtrées et projets (titre, description, commune, n° de dossier), chaque projet sur deux lignes de titre avec commune, date de publication, n° de dossier et type. Sans résultat : « Ouvrir la liste des projets et ses filtres ». `usePalette().openPalette()` l'ouvre depuis un composant client.
+- Les pages du menu sont définies une seule fois dans `shell/nav.ts` (menu, onglets `TAB_HREFS`, feuille « Plus », palette). Ajouter une page = l'ajouter là ; une page qui quitte les onglets passe d'elle-même dans « Plus ».
 
 ## 7. Modèles de page
 
@@ -339,9 +391,12 @@ Toujours `EmptyState` : icône parlante, titre court (« Aucun projet pour ces c
 
 L'écran du matin, **les tâches d'abord** :
 
-1. En-tête sans bouton : « Bonjour {nom complet du profil} » (« Bonjour Fabrice Sousa »), la date en mots, puis ce qui attend l'utilisateur (« 10 brouillons vous attendent. »). Les chiffres de la semaine vont dans « Nouvelles opportunités ».
+1. En-tête : « Bonjour {nom complet du profil} » (« Bonjour Fabrice Sousa »), la date en mots, puis ce qui attend l'utilisateur. Le matin, d'abord le tri : « 176 chantiers à trier, dont 12 qui ferment cette semaine. 2 messages prêts à partir. » ; sans chantier à trier, « 10 brouillons vous attendent. ». Les chiffres de la semaine vont dans « Nouvelles opportunités ». À droite, un seul bouton, **secondaire** : « Nouveau devis » (menu des entreprises), pour laisser le bouton principal à la première tâche.
 2. Ordinateur, première rangée : à gauche « À faire » puis « Sources » (7 colonnes), à droite « Prochaines échéances » (5 colonnes). Téléphone : À faire, Échéances, Opportunités, Sources.
-3. « À faire » : chaque ligne est un lien entier (icône teintée, phrase, détail). Sur ordinateur, un bouton à droite dit l'action ; **le premier est le bouton principal de la page** (« Relire les brouillons »), les autres sont secondaires. Au téléphone, un chevron à la place du bouton. Teinte de l'icône : jaune pour ce qui est à traiter (brouillons, relances, actions du jour), rouge pour le retard ou l'expiré, orange pour ce qui expire bientôt, gris pour l'information (devis).
+3. « À faire » : chaque ligne est un lien entier (icône teintée, phrase, détail). Sur ordinateur, un bouton à droite dit l'action ; **le premier est le bouton principal de la page**, les autres sont secondaires. Au téléphone, un chevron à la place du bouton. Teinte de l'icône : jaune pour ce qui est à traiter (tri, messages, brouillons, relances, actions du jour), rouge pour le retard ou l'expiré, orange pour ce qui expire bientôt, gris pour l'information (devis). Dans l'ordre :
+   - **le Tri**, première tâche dès qu'un chantier attend (icône `SquareStack`) : « 176 chantiers à trier », détail « 12 ferment cette semaine, 58 joignables tout de suite. » (destinataire connu : e-mail, téléphone ou adresse complète), suivi de « Pas de collecte depuis le 28 oct. » si la collecte est ancienne ; bouton principal « Trier les chantiers » ;
+   - « 2 messages prêts à partir » (messages communs prêts ou à poster), « E-mail, courrier ou appel : un geste chacun. », vers `/tri#prets` ;
+   - les brouillons (« Dont 5 sans destinataire. » dans le détail), les relances, les actions du suivi, les devis en attente, les documents à renouveler.
 4. « Prochaines échéances » : titre sur toute la largeur, puis une ligne avec la `Deadline`, la commune et l'entreprise (ou « 3 entreprises », liste en info-bulle).
 5. « Nouvelles opportunités » en pleine largeur : onglets par entreprise avec le nombre de la semaine ; projets regroupés sous un titre de jour (« Aujourd'hui », « Hier », « Mercredi 28 octobre ») et triés par score dans le jour ; une ligne = score, titre, une ligne d'informations (commune, entreprise si « Toutes », commune prioritaire, délai d'offre), type à droite. Le lien « Voir tous les projets » garde l'entreprise choisie.
 6. « Sources » : une ligne par source, avec un point d'état et des mots (« Collecté aujourd'hui à 6 h 02 », « Pas de collecte ce matin, dernière hier à 15 h 10 » en orange après 8 h, « Échec de la collecte »), « Aucun nouveau, 141 au total ». Bouton « Lancer la collecte » (secondaire) dans l'en-tête du panneau.
@@ -379,3 +434,54 @@ Ils datent l'interface ou font « modèle tout fait » :
 - Actions d'en-tête dessous et en pleine largeur (fait par `PageHeader`). Dans une ligne de liste, les boutons passent sous le texte : `flex flex-col gap-3 sm:flex-row sm:items-center`.
 - Tableaux larges : `overflow-x-auto` sur le conteneur du tableau seulement, ou passage en liste de lignes sous `sm`.
 - Champs à 16 px (`inputClass` le fait), cibles ≥ 40 px, rien de fixe en bas qui masque le contenu.
+
+## 11. Tri des chantiers (`/tri`)
+
+L'écran du matin : les chantiers pertinents du jour, **une carte à la fois**, classés par fenêtre qui se ferme, joignabilité et ampleur (`src/triage/priority.ts`). Pour chacun, une décision : « On y va », « Écarter » ou « Plus tard ».
+
+### Mise en page
+
+- En-tête : h1 « Tri des chantiers » (`font-display text-page-sm`), dessous en `muted` « Chantier 3 sur 20. Encore 48 aujourd'hui, 112 en réserve. », et à droite, s'il y a des messages prêts, la pastille-lien « 2 prêts à partir » (`Badge tone="signal"`, vers `#prets`). Avis possibles dessous (`Notice`) : collecte ancienne, envoi non configuré, profil du signataire incomplet, guide de première visite.
+- Téléphone : la carte, puis le plateau « Prêts à partir » et « Appels d'offres retenus ». Ordinateur : grille `lg:grid-cols-12 lg:gap-8`, carte en `col-span-7`, colonne de droite en `col-span-5` (« À suivre » : les 8 cartes suivantes en lignes, puis les deux mêmes panneaux).
+
+### Anatomie de la carte (`tri/triage-card.tsx`)
+
+`rounded-panel border border-line-strong bg-surface overflow-hidden`, sans ombre. De haut en bas :
+
+1. **Vue aérienne** `SiteThumb`, pleine largeur : 168 px au téléphone, 240 px sur ordinateur (plaque neutre sans coordonnées).
+2. **Cartouche**, comme au bas d'un plan : deux colonnes « Commune » et « Dossier » séparées par des filets `border-line` (libellé `text-small text-muted`, valeur `font-medium tabular-nums`), puis la `Cote` de la fenêtre sur toute la largeur (« Déposé le » et tirets pour Genève).
+3. **Corps** (`p-5 space-y-4`) : `Tag` et `ScoreBadge`, le résumé de l'IA en titre (`font-display text-section line-clamp-3`, repli sur `projectHeading`), `Meta` avec l'adresse et la parcelle.
+4. « Pourquoi en tête : Ferme dans 3 jours, architecte joignable par courrier. » (`text-small text-fg-2`) : les deux raisons les plus fortes du classement.
+5. « Entreprises concernées » : puces-boutons de 40 px qui passent à la ligne (`Matiere`, nom court, `ScoreBars`, `aria-pressed`) ; cochée `border-accent bg-accent-soft text-accent`, décochée `border-line-strong text-muted`. Toutes cochées par défaut.
+6. « Joindre » : icône du canal et phrase (« Courrier à Peter Blatter Architektur AG, Murten », « E-mail à info@bureau.ch », « Contact à trouver : l'avis vaudois ne nomme pas l'architecte. »), puis les pastilles « Plan publié : devis possible » (`accent`), « Bureau contacté le 12 oct. » (`warning`), « Brouillon déjà prêt pour FS Chauffage ».
+7. Lien « Voir la fiche du projet » (`text-small font-medium text-accent`).
+
+La carte courante est une `section` annoncée « Chantier 3 sur 20 : {résumé} » ; le focus y revient après chaque décision.
+
+### Trois boutons, toujours ; le glissement n'est qu'un raccourci
+
+- « Écarter » (secondaire, `X`), « Plus tard » (secondaire, `Clock`), « On y va » (principal, `Check` ; « On répond » pour un appel d'offres). Sans entreprise cochée, « On y va » est désactivé avec « Choisissez au moins une entreprise. ».
+- Téléphone : barre collée au-dessus des onglets (`bottom-[calc(var(--tab-bar-height)+1px+env(safe-area-inset-bottom))]`, `grid grid-cols-[1fr_1fr_1.3fr] gap-2`, boutons de 48 px). Ordinateur : au bas de la carte, collée au bas de l'écran (`lg:bottom-0`, fond `bg`) tant que la fin de la carte n'est pas visible, avec les raccourcis en `<kbd>` (`text-micro`, filet) et `aria-keyshortcuts` sur les boutons.
+- Le glissement de la carte (droite : On y va ; gauche : Écarter, qui ouvre les motifs) et le clavier (→ ou G, ← ou E, P, Z pour annuler, Entrée pour la fiche) ne font que **doubler** les boutons : aucune décision n'existe seulement au geste. Le clavier est ignoré dans un champ ou quand une feuille est ouverte.
+- Chaque décision s'applique tout de suite (carte suivante) et s'annule pendant 6 s (barre « Annuler », `aria-live="polite"`, ou Z). Sans réseau, la carte revient avec « Pas de réseau : la décision n'a pas été enregistrée. ».
+- « On y va » fait rédiger un message commun : **rien ne part sans un second toucher explicite** dans le plateau « Prêts à partir » (e-mail, courrier ou appel).
+- Feuilles `Sheet` : motifs (`tri/reason-sheet.tsx`) et report (`tri/snooze-sheet.tsx`), options pleine largeur de 48 px. La fiche projet les reprend dans sa ligne « Décision ».
+
+### Exception de mouvement
+
+Seule exception au §8 : **la carte suit le doigt**. Pointer Events, au toucher et au stylet seulement (à la souris, la carte reste sélectionnable et le guide ne parle pas de glisser), `touch-action: pan-y` (le défilement vertical reste libre), `translateX(dx)` et `rotate(dx/24 deg)`, étiquette au bord (« On y va » en `bg-accent text-on-solid`, « Écarter » en `bg-surface-2 text-fg-2`). La carte part au-delà de 35 % de la largeur, ou sur un lancer de plus de 0,5 px/ms et d'au moins 64 px ; sortie en 150 ms, sinon retour au centre. Avec `motion-reduce`, la carte ne bouge pas (seule l'étiquette paraît) et le changement de carte est instantané. Aucune autre animation sur cet écran.
+
+### Exception d'image
+
+La vue aérienne swisstopo est la **seule image réelle** de l'application : sans voile, dégradé ni filtre, même en mode sombre, avec la mention « © swisstopo ». Jamais de photo de chantier générée ni d'image d'illustration sur une carte : une fausse image entamerait la confiance.
+
+### Illustrations au trait
+
+Trois dessins monochromes (`public/tri/guide.svg`, `termine.svg`, `vide.svg`), affichés par `mask-image` sur un bloc `bg-muted` de 160 × 120 px (`tri/tri-illustration.tsx`) : ils suivent le mode sombre et n'ajoutent aucune couleur. **Réservés** au guide de première visite et aux états vides (« Tri terminé », « Rien à trier pour l'instant ») ; si l'image ne charge pas, une icône lucide la remplace. Nulle part ailleurs.
+
+### Ailleurs dans l'application
+
+- **Pastille** : le nombre de chantiers du jour sur « Tri » (menu, onglet) et sur l'icône de l'application (`navigator.setAppBadge`, posé par le tri et par l'alerte du matin ; rien ne casse sans lui).
+- **Accueil** : la ligne du Tri est la première tâche et porte le bouton principal (§7).
+- **À valider** : panneau « Messages communs » en tête (`ReadyTray variant="panel"`), seulement s'il y en a, ou le temps de confirmer le dernier envoi (« Envoyé. Prochaine action le … »).
+- **Fiche projet** : ligne « Décision » en tête du panneau « Prendre contact » (« Pas encore trié », « Gardé le 2 nov. », « Écarté : trop petit », « Plus tard : au permis délivré »), boutons secondaires « Garder », « Écarter », « Plus tard », ou « Annuler la décision » ; « On répond » et « Écarter » pour un appel d'offres. Dès que deux entreprises pertinentes n'ont pas encore écrit pour ce chantier, une ligne « Message commun » porte le bouton principal du panneau (« Préparer un message commun » ou « Ouvrir le message commun ») ; sur un projet écarté ou reporté, « Préparer un message commun » disparaît et aucun bouton n'est principal tant que la décision n'est pas annulée ; les entreprises sans score passent sous « Autres entreprises (n) ».

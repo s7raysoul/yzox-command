@@ -1,10 +1,15 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { addDays } from "@/documents/status";
 import type { Database } from "@/lib/database.types";
+import { todayZurich } from "@/lib/format";
 import { isEmail } from "@/lib/validation";
 import { sendCompanyEmail } from "@/mail/send";
 import { signatureBlock } from "@/offers/emails";
 import { fillAcceptLink } from "@/quotes/email";
 import { followUpAcceptUrl } from "@/quotes/signals";
+
+/** Jours entre une relance envoyée et la prochaine action de son envoi ou de son devis. */
+const AFTER_FOLLOWUP_DAYS = 7;
 
 /** Envoie une relance telle qu'elle est enregistrée, depuis l'adresse de l'entreprise, puis la marque comme envoyée. */
 export async function sendFollowUp(
@@ -14,7 +19,7 @@ export async function sendFollowUp(
   const { data: followUp } = await supabase
     .from("follow_ups")
     .select(
-      "status, subject, body, recipient_email, quote_id, offer_drafts(status, companies(*)), quotes(sent_at, outcome, replied_at, companies(*))",
+      "status, subject, body, recipient_email, draft_id, quote_id, offer_drafts(status, companies(*)), quotes(sent_at, outcome, replied_at, companies(*))",
     )
     .eq("id", followUpId)
     .maybeSingle();
@@ -48,5 +53,9 @@ export async function sendFollowUp(
     .from("follow_ups")
     .update({ status: "envoye", sent_at: new Date().toISOString(), send_error: null })
     .eq("id", followUpId);
+  // La relance partie, le suivi reprend une semaine plus tard (colonne de suivi modifiable par l'équipe, devis compris).
+  const next_action_on = addDays(todayZurich(), AFTER_FOLLOWUP_DAYS);
+  if (followUp.draft_id) await supabase.from("offer_drafts").update({ next_action_on }).eq("id", followUp.draft_id);
+  else if (followUp.quote_id) await supabase.from("quotes").update({ next_action_on }).eq("id", followUp.quote_id);
   return { message: `Relance envoyée à ${followUp.recipient_email}.` };
 }

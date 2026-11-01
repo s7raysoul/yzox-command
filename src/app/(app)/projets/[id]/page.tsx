@@ -1,4 +1,4 @@
-import { CircleAlert, ExternalLink, FilePlus2, FolderOpen, Hourglass, Newspaper, TriangleAlert } from "lucide-react";
+import { ChevronRight, CircleAlert, ExternalLink, FilePlus2, FolderOpen, Hourglass, MessagesSquare, Newspaper, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Analysis } from "@/analysis/prompt";
@@ -20,17 +20,21 @@ import { officialReference, vaudFaoNumber } from "@/lib/references";
 import { CFC_LABELS, SOURCE_LABELS } from "@/lib/referentiels";
 import { QUOTE_STALE_MS } from "@/quotes/limits";
 import { PageHeader } from "../../page-header";
+import { contactStatusBadge, joinFr, shortCompanyName } from "../../tri/labels";
 import { DossierFiche } from "./dossier-fiche";
 import { DossierUpload } from "./dossier-upload";
 import { EstimateTable, type EstimateRow } from "./estimate-table";
 import { EstimateUpload } from "./estimate-upload";
 import { ProjectNotes } from "./notes";
 import { GenerateButton } from "./offre/generate-button";
+import { CommonMessageButton, TriageDecisionRow } from "./triage-decision";
 
 const DRAFT_STATUS: Record<string, { label: string; tone: BadgeTone }> = {
   brouillon: { label: "Brouillon", tone: "neutral" },
   pret: { label: "Prêt à envoyer", tone: "signal" },
   envoye: { label: "Envoyé", tone: "success" },
+  // Brouillon mis de côté : écarté à la main, ou avec son projet au tri.
+  ignore: { label: "Écarté", tone: "neutral" },
 };
 
 const CONFIDENCE_LABELS: Record<string, { label: string; tone: BadgeTone }> = {
@@ -46,6 +50,9 @@ const PROCESS_TYPES: Record<string, string> = {
   direct: "Gré à gré",
 };
 const YES_NO: Record<string, string> = { yes: "Oui", no: "Non" };
+
+// Un message commun réunit 5 entreprises au plus (comme le tri).
+const MAX_MESSAGE_COMPANIES = 5;
 
 /** Statut d'un devis sur plans dans la liste de la fiche : une lecture « en cours » depuis trop longtemps a été interrompue. */
 function quoteStatus(q: { status: string; created_at: string; sent_at: string | null; accepted_at: string | null }) {
@@ -108,12 +115,23 @@ export default async function ProjectPage({
   const { chiffrage } = await searchParams;
   const { supabase, user } = await requireUser();
 
-  const [{ data: project }, { data: matches }, { data: dossier }, { data: companies }, { data: drafts }, { data: estimates }, { data: notes }, { data: quotes }] = await Promise.all([
+  const [
+    { data: project },
+    { data: matches },
+    { data: dossier },
+    { data: companies },
+    { data: drafts },
+    { data: estimates },
+    { data: notes },
+    { data: quotes },
+    { data: triage },
+    { data: contact },
+  ] = await Promise.all([
     supabase.from("projects").select("*, project_analyses(*)").eq("id", id).maybeSingle(),
     supabase.from("project_matches").select("company_id, score, reason").eq("project_id", id).order("score", { ascending: false }),
     supabase.from("tender_dossiers").select("*").eq("project_id", id).maybeSingle(),
     supabase.from("companies").select("id, name, is_active").order("name"),
-    supabase.from("offer_drafts").select("company_id, status, updated_at").eq("project_id", id),
+    supabase.from("offer_drafts").select("company_id, status, updated_at, contact_id").eq("project_id", id),
     supabase.from("estimates").select("id, company_id, updated_at").eq("project_id", id).order("updated_at", { ascending: false }),
     supabase
       .from("project_notes")
@@ -128,6 +146,9 @@ export default async function ProjectPage({
       .eq("project_id", id)
       .order("created_at", { ascending: false })
       .limit(50),
+    // Décision du tri (partagée par l'équipe) et message commun du chantier.
+    supabase.from("project_triage").select("decision, reason, note, snooze_until, snooze_until_permit, decided_at").eq("project_id", id).maybeSingle(),
+    supabase.from("project_contacts").select("id, status, sent_at, company_ids").eq("project_id", id).maybeSingle(),
   ]);
   if (!project) notFound();
 
@@ -150,8 +171,29 @@ export default async function ProjectPage({
 
   // Pertinence pour des entreprises désactivées : absentes de la liste des offres, rappelées dessous.
   const otherMatches = (matches ?? []).filter((m) => !offerCompanies.some((c) => c.id === m.company_id) && companyNames.has(m.company_id ?? ""));
-  // Bouton principal : l'entreprise la plus concernée qui n'a pas encore de brouillon.
-  const primaryCompanyId = offerCompanies.find((c) => !draftByCompany.has(c.id) && (matchScores.get(c.id) ?? 0) >= 2)?.id;
+
+  // Entreprises gardées avec le projet (« Garder », « Préparer un message commun ») : les pertinentes, dans l'ordre du tri
+  // (score, puis nom) ; sans entreprise pertinente, celles qui sont seulement concernées.
+  const byRelevance = (min: number, unsentOnly = false) =>
+    offerCompanies
+      .filter((c) => (matchScores.get(c.id) ?? 0) >= min && !(unsentOnly && draftByCompany.get(c.id)?.status === "envoye"))
+      .sort((a, b) => (matchScores.get(b.id) ?? 0) - (matchScores.get(a.id) ?? 0) || a.name.localeCompare(b.name, "fr"))
+      .slice(0, MAX_MESSAGE_COMPANIES);
+  const relevantCompanies = byRelevance(2);
+  const keepCompanies = relevantCompanies.length > 0 ? relevantCompanies : byRelevance(1);
+  // Le message commun ne reprend pas une entreprise qui a déjà écrit pour ce chantier (« On y va » l'écarte aussi).
+  const messageCompanies = byRelevance(2, true);
+  // Message commun : proposé dès que deux entreprises pertinentes n'ont pas encore écrit, ou rappelé s'il existe déjà (enquêtes seulement).
+  const activeContact = contact && contact.status !== "ignore" ? contact : null;
+  // Projet écarté ou reporté : rien à préparer tant que la décision n'est pas annulée (ligne « Décision »).
+  const setAside = triage?.decision === "ecarter" || triage?.decision === "plus_tard";
+  const commonMessage = !isTender && (activeContact !== null || (messageCompanies.length >= 2 && !setAside));
+  // Bouton principal : le message commun s'il est proposé, sinon l'entreprise la plus concernée sans brouillon.
+  const primaryCompanyId =
+    commonMessage || setAside ? undefined : offerCompanies.find((c) => !draftByCompany.has(c.id) && (matchScores.get(c.id) ?? 0) >= 2)?.id;
+  // Enquêtes : les entreprises sans score (et sans brouillon) passent sous « Autres entreprises ».
+  const listedCompanies = isTender ? offerCompanies : offerCompanies.filter((c) => (matchScores.get(c.id) ?? 0) > 0 || draftByCompany.has(c.id));
+  const hiddenCompanies = offerCompanies.filter((c) => !listedCompanies.includes(c));
 
   // Aide au chiffrage (appels d'offres) : entreprise choisie dans l'adresse, sinon celle du dernier chiffrage, sinon la plus concernée.
   const estimateCompanyId = isTender
@@ -281,44 +323,70 @@ export default async function ProjectPage({
             flush
           >
             <ul className={listClass}>
-              {offerCompanies.map((c) => {
-                const draft = draftByCompany.get(c.id);
-                const score = matchScores.get(c.id);
-                const reason = matchReasons.get(c.id);
-                const status = draft ? (DRAFT_STATUS[draft.status] ?? { label: draft.status, tone: "neutral" as const }) : null;
-                return (
-                  <li key={c.id} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6 lg:px-6">
-                    <div className="min-w-0">
-                      <p className="font-medium text-fg">{c.name}</p>
-                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-small">
-                        {score ? <ScoreBadge score={score} /> : <span className="text-muted">Pas identifiée comme concernée</span>}
-                        {score && reason ? <span className="min-w-0 text-muted">{reason}</span> : null}
-                      </div>
-                      {draft && status && (
-                        <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-muted">
-                          <Badge tone={status.tone}>{status.label}</Badge>
-                          <span title={formatDateTime(draft.updated_at) ?? undefined}>mis à jour {relativeDateTime(draft.updated_at, zurichToday)}</span>
-                        </p>
-                      )}
-                    </div>
-                    {draft ? (
-                      <ButtonLink href={`/projets/${project.id}/offre/${c.id}`} size="sm" icon={<FolderOpen aria-hidden />}>
-                        Ouvrir le brouillon
-                      </ButtonLink>
-                    ) : (
-                      <GenerateButton
-                        projectId={project.id}
-                        companyId={c.id}
-                        label="Préparer avec l'IA"
-                        size="sm"
-                        variant={c.id === primaryCompanyId ? "primary" : "secondary"}
-                        align="end"
-                      />
-                    )}
-                  </li>
-                );
-              })}
+              <TriageDecisionRow
+                projectId={project.id}
+                decision={
+                  triage
+                    ? {
+                        decision: triage.decision,
+                        reason: triage.reason,
+                        note: triage.note,
+                        snoozeUntil: triage.snooze_until,
+                        snoozePermit: triage.snooze_until_permit,
+                        decidedAt: triage.decided_at,
+                      }
+                    : null
+                }
+                companyIds={keepCompanies.map((c) => c.id)}
+                tender={isTender}
+                permit={project.source === "vd_camac" && !isTender}
+                inquiryEnd={isTender ? null : project.inquiry_end}
+                today={zurichToday}
+              />
+              {commonMessage && (
+                <CommonMessageRow
+                  projectId={project.id}
+                  contact={activeContact}
+                  companies={activeContact ? activeContact.company_ids.flatMap((companyId) => companyNames.get(companyId) ?? []) : messageCompanies.map((c) => c.name)}
+                  companyIds={messageCompanies.map((c) => c.id)}
+                  today={zurichToday}
+                />
+              )}
+              {listedCompanies.map((c) => (
+                <CompanyRow
+                  key={c.id}
+                  projectId={project.id}
+                  company={c}
+                  score={matchScores.get(c.id)}
+                  reason={matchReasons.get(c.id)}
+                  draft={draftByCompany.get(c.id)}
+                  primary={c.id === primaryCompanyId}
+                  today={zurichToday}
+                />
+              ))}
             </ul>
+            {hiddenCompanies.length > 0 && (
+              <details className="group border-t border-line">
+                <summary className="flex min-h-12 cursor-pointer list-none items-center gap-1.5 px-5 text-small font-medium text-fg-2 hover:text-fg lg:px-6 [&::-webkit-details-marker]:hidden">
+                  <ChevronRight className="size-4 text-muted transition-transform group-open:rotate-90 motion-reduce:transition-none" aria-hidden />
+                  Autres entreprises ({hiddenCompanies.length})
+                </summary>
+                <ul className={cn(listClass, "border-t border-line")}>
+                  {hiddenCompanies.map((c) => (
+                    <CompanyRow
+                      key={c.id}
+                      projectId={project.id}
+                      company={c}
+                      score={matchScores.get(c.id)}
+                      reason={matchReasons.get(c.id)}
+                      draft={draftByCompany.get(c.id)}
+                      primary={false}
+                      today={zurichToday}
+                    />
+                  ))}
+                </ul>
+              </details>
+            )}
             {otherMatches.length > 0 && (
               <p className="border-t border-line px-5 pt-3 pb-1 text-small text-muted lg:px-6">
                 Aussi pertinent pour des entreprises désactivées :{" "}
@@ -507,6 +575,106 @@ export default async function ProjectPage({
 
       <ProjectNotes projectId={project.id} notes={notes ?? []} userId={user.id} />
     </div>
+  );
+}
+
+type DraftSummary = { status: string; updated_at: string; contact_id: string | null };
+
+/** Ligne d'une entreprise : pertinence, brouillon éventuel, et « Ouvrir le brouillon » ou « Préparer avec l'IA ». */
+function CompanyRow({
+  projectId,
+  company,
+  score,
+  reason,
+  draft,
+  primary,
+  today,
+}: {
+  projectId: string;
+  company: { id: string; name: string };
+  score: number | null | undefined;
+  reason: string | null | undefined;
+  draft: DraftSummary | undefined;
+  primary: boolean;
+  today: string;
+}) {
+  // Un envoi groupé (message commun) est dit comme tel sur chaque entreprise du message.
+  const status = !draft
+    ? null
+    : draft.status === "envoye" && draft.contact_id
+      ? { label: "Envoyé (message commun)", tone: "success" as const }
+      : (DRAFT_STATUS[draft.status] ?? { label: draft.status, tone: "neutral" as const });
+  return (
+    <li className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6 lg:px-6">
+      <div className="min-w-0">
+        <p className="font-medium text-fg">{company.name}</p>
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-small">
+          {score ? <ScoreBadge score={score} /> : <span className="text-muted">Pas identifiée comme concernée</span>}
+          {score && reason ? <span className="min-w-0 text-muted">{reason}</span> : null}
+        </div>
+        {draft && status && (
+          <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-muted">
+            <Badge tone={status.tone}>{status.label}</Badge>
+            <span title={formatDateTime(draft.updated_at) ?? undefined}>mis à jour {relativeDateTime(draft.updated_at, today)}</span>
+          </p>
+        )}
+      </div>
+      {draft ? (
+        <ButtonLink href={`/projets/${projectId}/offre/${company.id}`} size="sm" icon={<FolderOpen aria-hidden />}>
+          Ouvrir le brouillon
+        </ButtonLink>
+      ) : (
+        <GenerateButton projectId={projectId} companyId={company.id} label="Préparer avec l'IA" size="sm" variant={primary ? "primary" : "secondary"} align="end" />
+      )}
+    </li>
+  );
+}
+
+/**
+ * Ligne « Message commun » : un seul message au nom des entreprises pertinentes, préparé d'un clic (le projet est gardé),
+ * ou ouvert s'il existe déjà, avec son état.
+ */
+function CommonMessageRow({
+  projectId,
+  contact,
+  companies,
+  companyIds,
+  today,
+}: {
+  projectId: string;
+  contact: { status: string; sent_at: string | null } | null;
+  companies: string[];
+  companyIds: string[];
+  today: string;
+}) {
+  const badge = contact ? contactStatusBadge(contact.status, contact.sent_at, today) : null;
+  return (
+    <li className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6 lg:px-6">
+      <div className="min-w-0">
+        <p className="font-medium text-fg">Message commun</p>
+        <p className="mt-1 text-small text-muted">
+          {/* Noms courts : « FS Chauffage et Sanitaire » brouillerait l'énumération. */}
+          {companies.length > 0 ? `Un seul message au nom de ${joinFr(companies.map(shortCompanyName))}.` : "Un seul message pour les entreprises concernées."}
+        </p>
+        {badge && (
+          <Badge tone={badge.tone} dot={badge.dot} className="mt-2">
+            {badge.label}
+          </Badge>
+        )}
+      </div>
+      {contact ? (
+        <ButtonLink
+          href={`/projets/${projectId}/contact`}
+          variant={contact.status === "envoye" ? "secondary" : "primary"}
+          size="sm"
+          icon={<MessagesSquare aria-hidden />}
+        >
+          Ouvrir le message commun
+        </ButtonLink>
+      ) : (
+        <CommonMessageButton projectId={projectId} companyIds={companyIds} />
+      )}
+    </li>
   );
 }
 

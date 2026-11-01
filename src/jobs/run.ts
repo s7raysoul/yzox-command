@@ -3,6 +3,7 @@ import { runArchitectsJob } from "@/architects/job";
 import { ACTIVE_SOURCES } from "@/collectors";
 import { runCollectors } from "@/collectors/run";
 import type { SourceCode } from "@/collectors/types";
+import { runContactJob } from "@/contacts/job";
 import { runDigest } from "@/digest/send";
 import { cleanupDossierPlans } from "@/dossiers/plans";
 import { processDossier } from "@/dossiers/process";
@@ -16,7 +17,7 @@ import { alertMissedBatches, alertNewProjects } from "@/push/send";
 import { cleanupQuotes } from "@/quotes/cleanup";
 import { runQuote } from "@/quotes/run";
 
-export type JobType = "collect" | "dossier" | "draft" | "drafts" | "daily" | "followups" | "architects" | "digest" | "estimate" | "quote";
+export type JobType = "collect" | "dossier" | "draft" | "drafts" | "daily" | "followups" | "architects" | "digest" | "estimate" | "quote" | "contact";
 
 type Payload = {
   projectId?: string;
@@ -147,6 +148,10 @@ export async function executeJob(jobId: string) {
       case "quote":
         // Devis sur plans : postes et quantités lus sur les plans, prix repris de la bibliothèque de l'entreprise.
         result = await runQuote(supabase, { quoteId: payload.quoteId! });
+        break;
+      case "contact":
+        // Tri des chantiers : message commun d'un projet gardé, rédigé (ou repris d'un brouillon). Rien n'est envoyé.
+        result = await runContactJob(supabase, payload.projectId!);
         break;
     }
     await supabase

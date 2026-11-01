@@ -49,8 +49,11 @@ export function camacNumbers(refs: string[]) {
   return refs.filter((ref) => /^\d+$/.test(ref));
 }
 
-/** Projets vaudois qui ont reçu au moins un envoi. */
-async function sentVaudProjectIds(admin: Admin) {
+/**
+ * Projets vaudois dont la décision est attendue : ceux qui ont reçu au moins un envoi, et ceux reportés au tri « quand le
+ * permis sera délivré » (ils reviennent dans la file du Tri dès que la décision tombe).
+ */
+async function watchedVaudProjectIds(admin: Admin) {
   const ids = new Set<string>();
   for (let from = 0; ; from += 1000) {
     const { data, error } = await admin
@@ -64,16 +67,29 @@ async function sentVaudProjectIds(admin: Admin) {
     for (const row of data ?? []) ids.add(row.project_id);
     if (!data || data.length < 1000) break;
   }
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await admin
+      .from("project_triage")
+      .select("project_id, projects!inner(source)")
+      .eq("decision", "plus_tard")
+      .eq("snooze_until_permit", true)
+      .eq("projects.source", "vd_camac")
+      .order("project_id")
+      .range(from, from + 999);
+    if (error) throw new Error(error.message);
+    for (const row of data ?? []) ids.add(row.project_id);
+    if (!data || data.length < 1000) break;
+  }
   return [...ids];
 }
 
 /**
- * Relit dans la couche CAMAC la décision des projets vaudois qui ont reçu un envoi et dont la décision n'est pas encore connue.
- * Écrit sur les projets : passe obligatoirement par la clé de service (projets en lecture seule pour l'équipe).
+ * Relit dans la couche CAMAC la décision des projets vaudois suivis (envoi ou report au permis) dont la décision n'est pas
+ * encore connue. Écrit sur les projets : passe obligatoirement par la clé de service (projets en lecture seule pour l'équipe).
  */
 export async function refreshVaudDecisions(admin: Admin, deadline: number) {
   const cutoff = Date.now() - RECHECK_MS;
-  const projectIds = await sentVaudProjectIds(admin);
+  const projectIds = await watchedVaudProjectIds(admin);
   const todo: { id: string; source_ref: string }[] = [];
   for (let i = 0; i < projectIds.length; i += 200) {
     const { data, error } = await admin

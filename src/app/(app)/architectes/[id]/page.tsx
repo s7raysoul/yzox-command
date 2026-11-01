@@ -59,6 +59,8 @@ export default async function ArchitectPage({ params }: { params: Promise<{ id: 
       .select("id, kind, sent_at, recipient_email, outcome, project_id, company_id, companies(name), projects!inner(architect_id, title, description, nature, commune, project_analyses(summary))")
       .eq("projects.architect_id", id)
       .eq("status", "envoye")
+      // Message commun compté une fois, comme le compteur « Envois » de architect_overview.
+      .eq("group_member", false)
       .order("sent_at", { ascending: false, nullsFirst: false })
       .limit(100),
   ]);

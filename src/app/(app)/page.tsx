@@ -13,13 +13,16 @@ import {
   MessageSquareText,
   Receipt,
   SearchX,
+  Send,
   Signpost,
   SquareKanban,
+  SquareStack,
   Star,
 } from "lucide-react";
 import Link from "next/link";
 import { Fragment } from "react";
 import { buildAgendaEvents, EVENT_TYPES, type AgendaEvent, type AgendaEventType } from "@/agenda/events";
+import { collectionHealth, STALE_MS } from "@/collectors/health";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { ButtonLink, buttonClass } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
@@ -38,6 +41,7 @@ import { getProfile, requireUser } from "@/lib/auth";
 import { projectHeading, relativeDateTime, relativeDay, shortDate, todayZurich, zurichNowTime } from "@/lib/format";
 import { CFC_LABELS, SOURCE_LABELS, SOURCES } from "@/lib/referentiels";
 import { formatChf } from "@/offers/outcomes";
+import { triageCounts, type TriageCounts } from "@/push/send";
 import { displayName } from "@/team/rules";
 import { CollectButton } from "./collect-button";
 
@@ -47,8 +51,6 @@ const DOCUMENTS_SHOWN = 8;
 const OPPORTUNITIES_SHOWN = 8;
 const EVENTS_SHOWN = 5;
 const AGENDA_DAYS = 60;
-// Au-delà de 2 jours sans collecte réussie, la source est signalée comme ancienne.
-const STALE_MS = 48 * 3600 * 1000;
 // Heure suisse après laquelle la collecte du matin (5 h UTC) devrait être faite.
 const MORNING_DEADLINE = "08:00";
 // Lignes de correspondances lues pour la semaine (tri et dédoublonnage en mémoire).
@@ -77,16 +79,26 @@ function capitalize(text: string) {
 async function loadDashboard(supabase: Supabase) {
   const today = todayZurich();
   const weekAgo = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString().slice(0, 10);
-  const [companies, projectsTotal, projectsWeek, runs, sourceCounts, followUp, documents, drafts, followUps, events, matches] =
-    await Promise.all([
+  const [
+    companies,
+    projectsTotal,
+    projectsWeek,
+    collection,
+    sourceCounts,
+    followUp,
+    documents,
+    drafts,
+    followUps,
+    events,
+    matches,
+    triage,
+    readyMessages,
+    draftsWithoutRecipient,
+  ] = await Promise.all([
       supabase.from("companies").select("id, name, cfc_codes, is_active").order("name"),
       supabase.from("projects").select("id", { count: "exact", head: true }),
       supabase.from("projects").select("id", { count: "exact", head: true }).gte("published_on", weekAgo),
-      supabase
-        .from("collector_runs")
-        .select("source, status, finished_at, started_at, new_count, error")
-        .order("started_at", { ascending: false })
-        .limit(60),
+      collectionHealth(supabase),
       Promise.all(
         SOURCES.map(async (s) => {
           const { count } = await supabase.from("projects").select("id", { count: "exact", head: true }).eq("source", s.code);
@@ -108,6 +120,11 @@ async function loadDashboard(supabase: Supabase) {
         .order("published_on", { ascending: false })
         .order("project_id")
         .limit(MATCH_ROWS),
+      // File du tri du jour (une erreur de lecture ne bloque pas l'accueil : la ligne du Tri disparaît).
+      triageCounts(supabase, today).catch((): TriageCounts => ({ toTriage: 0, closingSoon: 0, reachable: 0 })),
+      // Messages communs rédigés, à envoyer, poster ou appeler.
+      supabase.from("project_contacts").select("id", { count: "exact", head: true }).in("status", ["pret", "a_imprimer"]),
+      supabase.from("offer_drafts").select("id", { count: "exact", head: true }).in("status", ["brouillon", "pret"]).is("recipient_email", null),
     ]);
 
   const activeCompanies = (companies.data ?? []).filter((c) => c.is_active);
@@ -126,12 +143,6 @@ async function loadDashboard(supabase: Supabase) {
     ),
   );
 
-  // Dernier passage par source (la liste est triée du plus récent au plus ancien).
-  const lastRuns = new Map<string, NonNullable<typeof runs.data>[number]>();
-  for (const run of runs.data ?? []) {
-    if (!lastRuns.has(run.source)) lastRuns.set(run.source, run);
-  }
-
   return {
     today,
     // Toutes les entreprises (actives ou non) : chacune peut établir un devis sur plans.
@@ -139,12 +150,17 @@ async function loadDashboard(supabase: Supabase) {
     activeCompanies,
     projectsTotal: projectsTotal.count ?? 0,
     projectsWeek: projectsWeek.count ?? 0,
-    lastRuns,
+    // Dernier passage par source, et état d'ensemble de la collecte (dernière réussite, ancienne ou non).
+    lastRuns: collection.lastRuns,
+    collection,
     totals: new Map<string, number>(sourceCounts),
     followUp,
     documents,
     drafts: drafts.count ?? 0,
+    draftsWithoutRecipient: draftsWithoutRecipient.count ?? 0,
     followUps: followUps.count ?? 0,
+    triage,
+    readyMessages: readyMessages.count ?? 0,
     events,
     matchRows: matches.data ?? [],
     matchCounts,
@@ -178,7 +194,8 @@ async function loadFollowUp(supabase: Supabase, today: string) {
       .lte("next_action_on", today)
       .order("next_action_on", { ascending: true })
       .limit(DUE_SHOWN),
-    supabase.from("offer_drafts").select("outcome_amount", { count: "exact" }).eq("status", "envoye").eq("outcome", "devis").limit(1000),
+    // Un message commun compte une fois : les lignes membres recopient l'étape « devis » de la ligne signataire.
+    supabase.from("offer_drafts").select("outcome_amount", { count: "exact" }).eq("status", "envoye").eq("group_member", false).eq("outcome", "devis").limit(1000),
     // Devis sur plans en attente de réponse : envoyés, à l'étape « devis », sans réponse notée.
     supabase
       .from("quotes")
@@ -320,7 +337,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           <Menu
             label="Nouveau devis : choisir l'entreprise"
             className="max-sm:w-full"
-            triggerClassName={buttonClass({ variant: "primary", className: "w-full" })}
+            // Secondaire : le bouton principal de la page est celui de la première tâche (le Tri, le matin).
+            triggerClassName={buttonClass({ variant: "secondary", className: "w-full" })}
             trigger={
               <>
                 <FilePlus2 aria-hidden />
@@ -575,8 +593,14 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
 
 type Dashboard = Awaited<ReturnType<typeof loadDashboard>>;
 
-/** Phrase d'accueil : ce qui attend l'utilisateur, avant les chiffres. */
-function headline({ drafts, followUps, followUp }: Dashboard) {
+/** Phrase d'accueil : ce qui attend l'utilisateur, avant les chiffres. Le matin, d'abord les chantiers à trier. */
+function headline({ drafts, followUps, followUp, triage, readyMessages }: Dashboard) {
+  if (triage.toTriage > 0) {
+    const { toTriage: n, closingSoon: x } = triage;
+    const closing = x === 0 ? "" : x === n ? `, qui ${plural(x, "ferme", "ferment tous")} cette semaine` : `, dont ${x} qui ${plural(x, "ferme", "ferment")} cette semaine`;
+    const ready = readyMessages > 0 ? ` ${readyMessages} ${plural(readyMessages, "message prêt à partir", "messages prêts à partir")}.` : "";
+    return `${n} ${plural(n, "chantier à trier", "chantiers à trier")}${closing}.${ready}`;
+  }
   const parts = [
     drafts > 0 ? `${drafts} ${plural(drafts, "brouillon", "brouillons")}` : null,
     followUps > 0 ? `${followUps} ${plural(followUps, "relance", "relances")}` : null,
@@ -591,16 +615,56 @@ type TaskTone = "signal" | "danger" | "warning" | "neutral";
 
 type Task = { key: string; icon: LucideIcon; tone: TaskTone; title: string; detail?: string; href: string; action: string };
 
+/** « 3 ferment cette semaine, 5 joignables tout de suite. » ; un seul chantier : « Il ferme cette semaine. » */
+function triageDetail({ toTriage, closingSoon, reachable }: TriageCounts) {
+  const parts =
+    toTriage === 1
+      ? [closingSoon > 0 && "il ferme cette semaine", reachable > 0 && "il est joignable tout de suite"]
+      : [
+          closingSoon > 0 && `${closingSoon} ${plural(closingSoon, "ferme", "ferment")} cette semaine`,
+          reachable > 0 && `${reachable} ${plural(reachable, "joignable", "joignables")} tout de suite`,
+        ];
+  const said = parts.filter(Boolean).join(toTriage === 1 ? " et " : ", ");
+  return said ? `${capitalize(said)}.` : "Un geste par chantier : on y va, écarter ou plus tard.";
+}
+
 /** Lignes « À faire », dans l'ordre d'importance ; la première porte le bouton principal de la page. */
-function buildTasks({ drafts, followUps, followUp, documents, today }: Dashboard): Task[] {
+function buildTasks({ drafts, draftsWithoutRecipient, followUps, followUp, documents, today, triage, readyMessages, collection }: Dashboard): Task[] {
   const tasks: Task[] = [];
+  if (triage.toTriage > 0) {
+    const stale = !collection.stale
+      ? null
+      : collection.lastSuccessAt
+        ? // « 28 oct. » finit déjà la phrase.
+          `Pas de collecte depuis le ${shortDate(collection.lastSuccessAt, today)}`.replace(/([^.])$/, "$1.")
+        : "Aucune collecte réussie pour l'instant.";
+    tasks.push({
+      key: "tri",
+      icon: SquareStack,
+      tone: "signal",
+      title: `${triage.toTriage} ${plural(triage.toTriage, "chantier à trier", "chantiers à trier")}`,
+      detail: [triageDetail(triage), stale].filter(Boolean).join(" "),
+      href: "/tri",
+      action: "Trier les chantiers",
+    });
+  }
+  if (readyMessages > 0)
+    tasks.push({
+      key: "prets",
+      icon: Send,
+      tone: "signal",
+      title: `${readyMessages} ${plural(readyMessages, "message prêt à partir", "messages prêts à partir")}`,
+      detail: "E-mail, courrier ou appel : un geste chacun.",
+      href: "/tri#prets",
+      action: "Voir les messages",
+    });
   if (drafts > 0)
     tasks.push({
       key: "brouillons",
       icon: Inbox,
       tone: "signal",
       title: `${drafts} ${plural(drafts, "brouillon à relire et envoyer", "brouillons à relire et envoyer")}`,
-      detail: "Rien ne part sans votre validation.",
+      detail: `Rien ne part sans votre validation.${draftsWithoutRecipient > 0 ? ` Dont ${draftsWithoutRecipient} sans destinataire.` : ""}`,
       href: "/a-valider",
       action: "Relire les brouillons",
     });

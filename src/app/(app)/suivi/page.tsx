@@ -1,3 +1,4 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { CircleCheck, Eye, EyeOff, Send } from "lucide-react";
 import Link from "next/link";
 import { ButtonLink } from "@/components/ui/button";
@@ -8,6 +9,7 @@ import { FilterTabs } from "@/components/ui/filter-tabs";
 import { Meta, MetaItem } from "@/components/ui/meta";
 import { Panel, listClass } from "@/components/ui/panel";
 import { requireUser } from "@/lib/auth";
+import type { Database } from "@/lib/database.types";
 import { projectHeading, relativeDateTime, shortDate, todayZurich } from "@/lib/format";
 import { CLOSED_OUTCOMES, OUTCOMES, formatChf, type OutcomeState } from "@/offers/outcomes";
 import { PageHeader } from "../page-header";
@@ -16,6 +18,56 @@ import { OutcomeForm } from "./outcome-form";
 import { STAGE_DOTS } from "./stages";
 
 const LIMIT = 500;
+
+// Envoi d'offre ou de prise de contact ; un message commun (contact_id) porte ses entreprises et son canal.
+const OFFER_COLUMNS =
+  "id, kind, recipient_email, sent_at, outcome, outcome_amount, outcome_note, next_action_on, project_id, company_id, projects(title, description, nature, commune, canton, project_analyses(summary)), companies(name), project_contacts(lead_company_id, company_ids, sent_via)";
+
+/**
+ * Messages communs envoyés au nom de cette entreprise par une autre, qui les a signés : leur carte (celle de la signataire)
+ * figure aussi sous le filtre de cette entreprise.
+ */
+async function joinedMessages(supabase: SupabaseClient<Database>, companyId: string) {
+  const { data: contacts } = await supabase
+    .from("project_contacts")
+    .select("id")
+    .eq("status", "envoye")
+    .contains("company_ids", [companyId])
+    .neq("lead_company_id", companyId)
+    .order("sent_at", { ascending: false })
+    .limit(LIMIT);
+  const ids = (contacts ?? []).map((c) => c.id);
+  const chunks = await Promise.all(
+    Array.from({ length: Math.ceil(ids.length / 200) }, (_, i) =>
+      supabase
+        .from("offer_drafts")
+        .select(OFFER_COLUMNS)
+        .eq("status", "envoye")
+        .eq("group_member", false)
+        .in("contact_id", ids.slice(i * 200, i * 200 + 200)),
+    ),
+  );
+  return chunks.flatMap((c) => c.data ?? []);
+}
+
+/** Entreprises d'un message commun, la signataire d'abord : « FS Chauffage, FS Plâtrerie ». */
+function groupNames(contact: { lead_company_id: string; company_ids: string[] }, names: Map<string, string>) {
+  const others = contact.company_ids
+    .filter((id) => id !== contact.lead_company_id)
+    .flatMap((id) => names.get(id) ?? [])
+    .sort((a, b) => a.localeCompare(b, "fr"));
+  const lead = names.get(contact.lead_company_id);
+  return [...(lead ? [lead] : []), ...others].join(", ");
+}
+
+/** Date d'envoi selon le canal : un message commun peut être parti par courrier ou par téléphone. */
+function sentLabel(kind: string, sentVia: string | null | undefined, sentAt: string | null, today: string) {
+  if (!sentAt) return kind;
+  const day = shortDate(sentAt, today);
+  if (sentVia === "courrier") return `Lettre postée le ${day}`;
+  if (sentVia === "telephone") return `Appel le ${day}`;
+  return `${kind} envoyée le ${day}`;
+}
 
 // Avant 3 jours, un devis pas encore ouvert n'est pas un signal : le client n'a peut-être pas encore lu ses e-mails.
 const UNOPENED_AFTER_MS = 3 * 86_400_000;
@@ -51,6 +103,8 @@ type Card = {
   title: string;
   href: string;
   company?: string;
+  /** Message commun : « Message commun : FS Chauffage, FS Plâtrerie », affiché en entier (passe à la ligne). */
+  group?: boolean;
   place?: string;
   client?: string | null;
   sentAt: string | null;
@@ -80,15 +134,18 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
   const { supabase } = await requireUser();
   const today = todayZurich();
 
-  const { data: companies } = await supabase.from("companies").select("id, name").eq("is_active", true).order("name");
-  const company = companies?.find((c) => c.id === filters.entreprise);
+  // Toutes les entreprises pour nommer celles d'un message commun ; seules les actives servent de filtre.
+  const { data: allCompanies } = await supabase.from("companies").select("id, name, is_active").order("name");
+  const companies = (allCompanies ?? []).filter((c) => c.is_active);
+  const companyNames = new Map((allCompanies ?? []).map((c) => [c.id, c.name]));
+  const company = companies.find((c) => c.id === filters.entreprise);
 
   let offersQuery = supabase
     .from("offer_drafts")
-    .select(
-      "id, kind, recipient_email, sent_at, outcome, outcome_amount, outcome_note, next_action_on, project_id, company_id, projects(title, description, nature, commune, canton, project_analyses(summary)), companies(name)",
-    )
+    .select(OFFER_COLUMNS)
     .eq("status", "envoye")
+    // Message commun : une seule carte, celle de l'entreprise signataire (les autres lignes suivent son résultat).
+    .eq("group_member", false)
     .order("sent_at", { ascending: false, nullsFirst: false })
     .limit(LIMIT);
   // Devis sur plans envoyés au client : même suivi que les offres (une entreprise inactive reste sous « Toutes les entreprises »).
@@ -104,19 +161,26 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
     offersQuery = offersQuery.eq("company_id", company.id);
     quotesQuery = quotesQuery.eq("company_id", company.id);
   }
-  const [{ data: sent }, { data: quotes }] = await Promise.all([offersQuery, quotesQuery]);
+  const [{ data: sent }, { data: quotes }, joined] = await Promise.all([
+    offersQuery,
+    quotesQuery,
+    company ? joinedMessages(supabase, company.id) : [],
+  ]);
+  const offers = [...new Map([...(sent ?? []), ...joined].map((d) => [d.id, d])).values()];
 
   const cards: Card[] = [
-    ...(sent ?? []).map((d) => {
+    ...offers.map((d) => {
       const kind = d.kind === "offre" ? "Offre" : "Prise de contact";
+      const group = d.project_contacts && d.project_contacts.company_ids.length > 1 ? d.project_contacts : null;
       return {
         key: `offre-${d.id}`,
         title: projectHeading(d.projects, "Projet"),
         href: `/projets/${d.project_id}/offre/${d.company_id}`,
-        company: d.companies?.name,
+        company: group ? `Message commun : ${groupNames(group, companyNames)}` : d.companies?.name,
+        group: !!group,
         place: [d.projects?.commune, d.projects?.canton].filter(Boolean).join(", "),
         sentAt: d.sent_at,
-        sentLabel: d.sent_at ? `${kind} envoyée le ${shortDate(d.sent_at, today)}` : kind,
+        sentLabel: sentLabel(kind, d.project_contacts?.sent_via, d.sent_at, today),
         recipient: d.recipient_email,
         outcome: d.outcome ?? "en_attente",
         amount: d.outcome_amount,
@@ -145,7 +209,7 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
   ];
   // Offres et devis mêlés, du plus récent au plus ancien ; chaque lecture est limitée, la liste fusionnée aussi.
   cards.sort((a, b) => (b.sentAt ? Date.parse(b.sentAt) : 0) - (a.sentAt ? Date.parse(a.sentAt) : 0));
-  const truncated = (sent?.length ?? 0) >= LIMIT || (quotes?.length ?? 0) >= LIMIT;
+  const truncated = (sent?.length ?? 0) >= LIMIT || (quotes?.length ?? 0) >= LIMIT || cards.length > LIMIT;
   const items = cards.slice(0, LIMIT);
 
   const allColumns = OUTCOMES.map((o) => ({ ...o, items: items.filter((d) => d.outcome === o.code) }));
@@ -160,7 +224,7 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
           title="Suivi"
           description="Notez à la main la suite donnée à chaque envoi : réponse, visite, devis, affaire gagnée ou perdue."
         />
-        {companies && companies.length > 0 && (
+        {companies.length > 0 && (
           <FilterTabs
             label="Filtrer par entreprise"
             tabs={[
@@ -238,7 +302,9 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
                             {d.title}
                           </Link>
                           <Meta>
-                            <MetaItem kind="company">{d.company}</MetaItem>
+                            <MetaItem kind="company" wrap={d.group}>
+                              {d.company}
+                            </MetaItem>
                             <MetaItem kind="place">{d.place}</MetaItem>
                             <MetaItem kind="person" title="Client">
                               {d.client}

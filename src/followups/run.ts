@@ -21,6 +21,8 @@ async function candidateIds(admin: Admin, reason: FollowUpReason): Promise<Candi
       .from("offer_drafts")
       .select("id, projects!inner(source, decision)")
       .eq("status", "envoye")
+      // Message commun : seule la ligne de l'entreprise signataire est relancée ; un courrier ou un appel n'a pas d'e-mail.
+      .eq("group_member", false)
       .not("recipient_email", "is", null);
     query =
       reason === "sans_reponse"

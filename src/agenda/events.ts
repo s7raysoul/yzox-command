@@ -72,7 +72,7 @@ export async function buildAgendaEvents(client: Client, { from, to }: { from: st
   const fromUtc = zurichToUtc(from, "00:00");
   const endUtc = zurichToUtc(addDays(to, 1), "00:00");
 
-  const [companies, tenders, dossiers, inquiries, actions, quoteActions, documents] = await Promise.all([
+  const [companies, tenders, dossiers, inquiries, keptInquiries, actions, quoteActions, documents] = await Promise.all([
     client.from("companies").select("id, name").eq("is_active", true),
     client
       .from("projects")
@@ -98,10 +98,21 @@ export async function buildAgendaEvents(client: Client, { from, to }: { from: st
       .gte("projects.inquiry_end", from)
       .lte("projects.inquiry_end", to)
       .limit(1000),
+    // Enquêtes gardées au tri, même sans brouillon (message commun en préparation ou à envoyer).
+    client
+      .from("project_triage")
+      .select("project_id, company_ids, projects!inner(title, description, nature, commune, canton, kind, inquiry_end, project_analyses(summary))")
+      .eq("decision", "garder")
+      .eq("projects.kind", "enquete")
+      .gte("projects.inquiry_end", from)
+      .lte("projects.inquiry_end", to)
+      .limit(1000),
     client
       .from("offer_drafts")
       .select("id, project_id, company_id, next_action_on, outcome_note, projects(title, description, nature, project_analyses(summary)), companies(name)")
       .eq("status", "envoye")
+      // Message commun : la prochaine action est sur la ligne de l'entreprise signataire.
+      .eq("group_member", false)
       .or("outcome.is.null,outcome.not.in.(gagne,perdu)")
       .gte("next_action_on", from)
       .lte("next_action_on", to)
@@ -129,6 +140,7 @@ export async function buildAgendaEvents(client: Client, { from, to }: { from: st
   fail("des appels d'offres", tenders.error);
   fail("des dossiers", dossiers.error);
   fail("des enquêtes", inquiries.error);
+  fail("des enquêtes gardées", keptInquiries.error);
   fail("du suivi", actions.error);
   fail("du suivi des devis", quoteActions.error);
   fail("des documents", documents.error);
@@ -136,7 +148,7 @@ export async function buildAgendaEvents(client: Client, { from, to }: { from: st
   const events: AgendaEvent[] = [];
   const companyNames = new Map((companies.data ?? []).map((c) => [c.id, c.name]));
 
-  // (a) Délais d'offre des appels d'offres pertinents (score 2 ou 3) pour une entreprise active.
+  // (a) Délais d'offre des appels d'offres pertinents (score 2 ou 3) pour une entreprise active, sauf ceux écartés au tri.
   const tenderRows = tenders.data ?? [];
   const matched = new Map<string, Set<string>>();
   for (const ids of chunks(tenderRows.map((t) => t.id), CHUNK)) {
@@ -149,10 +161,18 @@ export async function buildAgendaEvents(client: Client, { from, to }: { from: st
       matched.set(m.project_id, set);
     }
   }
+  // Appels d'offres écartés au tri : ni leur délai, ni les dates clés de leur dossier.
+  const discarded = new Set<string>();
+  const tenderIds = [...new Set([...tenderRows.map((t) => t.id), ...(dossiers.data ?? []).map((d) => d.project_id)])];
+  for (const ids of chunks(tenderIds, CHUNK)) {
+    const { data, error } = await client.from("project_triage").select("project_id").eq("decision", "ecarter").in("project_id", ids);
+    fail("du tri", error);
+    for (const t of data ?? []) discarded.add(t.project_id);
+  }
   const deadlineDays = new Map<string, string>();
   for (const t of tenderRows) {
     const companyIds = matched.get(t.id);
-    if (!companyIds || !t.offer_deadline) continue;
+    if (!companyIds || !t.offer_deadline || discarded.has(t.id)) continue;
     const names = [...companyIds]
       .map((id) => companyNames.get(id))
       .filter((name): name is string => Boolean(name))
@@ -173,6 +193,7 @@ export async function buildAgendaEvents(client: Client, { from, to }: { from: st
 
   // (b) Dates clés des fiches de dossier (visite, questions, ouverture des offres…).
   for (const d of dossiers.data ?? []) {
+    if (discarded.has(d.project_id)) continue;
     const keyDates = Array.isArray(d.key_dates) ? (d.key_dates as unknown as KeyDate[]) : [];
     keyDates.forEach((k, index) => {
       const date = typeof k?.date === "string" ? k.date.trim() : "";
@@ -196,12 +217,20 @@ export async function buildAgendaEvents(client: Client, { from, to }: { from: st
     });
   }
 
-  // (c) Fins d'enquête publique, une par projet (plusieurs entreprises peuvent avoir un brouillon).
+  // (c) Fins d'enquête publique, une par projet (plusieurs entreprises peuvent avoir un brouillon), projets gardés au tri compris.
   type InquiryRow = NonNullable<typeof inquiries.data>[number];
   const inquiryByProject = new Map<string, { project: InquiryRow["projects"]; names: Set<string> }>();
   for (const row of inquiries.data ?? []) {
     const entry = inquiryByProject.get(row.project_id) ?? { project: row.projects, names: new Set<string>() };
     if (row.companies?.name) entry.names.add(row.companies.name);
+    inquiryByProject.set(row.project_id, entry);
+  }
+  for (const row of keptInquiries.data ?? []) {
+    const entry = inquiryByProject.get(row.project_id) ?? { project: row.projects, names: new Set<string>() };
+    for (const id of row.company_ids) {
+      const name = companyNames.get(id);
+      if (name) entry.names.add(name);
+    }
     inquiryByProject.set(row.project_id, entry);
   }
   for (const [projectId, { project, names }] of inquiryByProject) {

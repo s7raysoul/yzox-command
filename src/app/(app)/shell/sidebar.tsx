@@ -6,9 +6,9 @@ import { CountBadge } from "@/components/ui/badge";
 import { Brand } from "@/components/ui/brand";
 import { cn } from "@/components/ui/cn";
 import { AccountMenu } from "./account-menu";
-import { NAV_GROUPS, SETTINGS_ITEM, isActive, type NavItem } from "./nav";
+import { BADGE_LABELS, NAV_GROUPS, SETTINGS_ITEM, isActive, type NavCounts, type NavItem } from "./nav";
 
-function SidebarLink({ item, pathname, badge }: { item: NavItem; pathname: string; badge: number }) {
+function SidebarLink({ item, pathname, counts }: { item: NavItem; pathname: string; counts?: NavCounts }) {
   const active = isActive(pathname, item.href);
   const Icon = item.icon;
   return (
@@ -22,13 +22,13 @@ function SidebarLink({ item, pathname, badge }: { item: NavItem; pathname: strin
     >
       <Icon className={active ? "text-accent" : "text-muted"} aria-hidden />
       <span className="min-w-0 flex-1 truncate">{item.label}</span>
-      {item.badge && <CountBadge value={badge} label="à valider" />}
+      {item.badge && counts && <CountBadge value={counts[item.badge]} label={BADGE_LABELS[item.badge]} />}
     </Link>
   );
 }
 
 /** Menu latéral (ordinateur, 1024 px et plus). */
-export function Sidebar({ toValidate, name, email }: { toValidate: number; name: string; email: string }) {
+export function Sidebar({ counts, name, email }: { counts: NavCounts; name: string; email: string }) {
   const pathname = usePathname();
   return (
     <aside className="sticky top-0 hidden h-dvh w-[248px] shrink-0 flex-col border-r border-line bg-surface lg:flex">
@@ -42,7 +42,7 @@ export function Sidebar({ toValidate, name, email }: { toValidate: number; name:
             <ul className="space-y-0.5">
               {group.items.map((item) => (
                 <li key={item.href}>
-                  <SidebarLink item={item} pathname={pathname} badge={toValidate} />
+                  <SidebarLink item={item} pathname={pathname} counts={counts} />
                 </li>
               ))}
             </ul>
@@ -50,7 +50,7 @@ export function Sidebar({ toValidate, name, email }: { toValidate: number; name:
         ))}
       </nav>
       <div className="shrink-0 space-y-1 border-t border-line p-3">
-        <SidebarLink item={SETTINGS_ITEM} pathname={pathname} badge={0} />
+        <SidebarLink item={SETTINGS_ITEM} pathname={pathname} />
         <AccountMenu name={name} email={email} variant="sidebar" />
       </div>
     </aside>

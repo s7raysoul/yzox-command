@@ -17,5 +17,10 @@ export default function manifest(): MetadataRoute.Manifest {
       { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
       { src: "/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
+    // Appui long sur l'icône de l'application : les deux gestes du matin.
+    shortcuts: [
+      { name: "Trier les chantiers", short_name: "Tri", url: "/tri", icons: [{ src: "/icon-192.png", sizes: "192x192" }] },
+      { name: "À valider", url: "/a-valider", icons: [{ src: "/icon-192.png", sizes: "192x192" }] },
+    ],
   };
 }

@@ -16,7 +16,7 @@ export type JobStart = { jobId?: string; error?: string };
 export type JobStatus = { status: "queued" | "running" | "done" | "error"; message?: string; error?: string };
 
 // Tâches qui appellent l'IA : refusées sans clé API. La collecte et le récapitulatif s'en passent.
-const NEEDS_AI: JobType[] = ["dossier", "draft", "drafts", "followups", "architects", "estimate", "quote"];
+const NEEDS_AI: JobType[] = ["dossier", "draft", "drafts", "followups", "architects", "estimate", "quote", "contact"];
 
 async function start(type: JobType, payload: Parameters<typeof startJob>[1]): Promise<JobStart> {
   const { user } = await requireUser();
@@ -39,6 +39,12 @@ export async function startDraftsBatch() {
 
 export async function startDraft(projectId: string, companyId: string) {
   return start("draft", { projectId, companyId });
+}
+
+// Message commun d'un projet gardé au tri (« Régénérer le message », « Réessayer ») : rédigé en arrière-plan, jamais envoyé.
+export async function startContact(projectId: string) {
+  if (!UUID_RE.test(projectId)) return { error: "Projet introuvable." };
+  return start("contact", { projectId });
 }
 
 export async function startFollowUps() {
@@ -362,6 +368,10 @@ function describe(type: string, result: Record<string, unknown> | null) {
     ]
       .filter(Boolean)
       .join(" ");
+  }
+  if (type === "contact") {
+    const { skipped } = result as { skipped?: string };
+    return skipped ?? "Message commun prêt.";
   }
   if (type === "quote") {
     const { positions = 0, missing = 0, skipped } = result as { positions?: number; missing?: number; skipped?: string };

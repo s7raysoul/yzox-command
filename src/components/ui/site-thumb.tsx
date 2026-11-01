@@ -1,0 +1,84 @@
+import { MapPinOff } from "lucide-react";
+import { cn } from "./cn";
+
+// Orthophoto SWISSIMAGE de swisstopo en projection web (WMTS, comme le fond de /carte) : utilisation libre avec la mention « © swisstopo ».
+const TILES = "https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857";
+const ZOOM = 17;
+const TILE = 256;
+const COLUMNS = 5;
+const ROWS = 3;
+
+/** Position en pixels globaux Web Mercator (EPSG:3857) : le monde mesure 256 × 2^zoom pixels de côté. */
+function mercatorPixel(lat: number, lon: number, zoom: number) {
+  const world = TILE * 2 ** zoom;
+  const sin = Math.sin((lat * Math.PI) / 180);
+  return { x: ((lon + 180) / 360) * world, y: (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * world };
+}
+
+const CROSSHAIR = "M-11 0H-4M4 0H11M0-11V-4M0 4V11";
+
+/**
+ * Vue aérienne autour du chantier : grille de 5 × 3 tuiles de 256 px, le chantier au centre du cadre, sous une croix de visée.
+ * Image réelle : ni voile ni filtre, même en mode sombre. La hauteur se donne par className (au plus 512 px).
+ * Sans coordonnées (appels d'offres simap) : plaque neutre avec la commune.
+ */
+export function SiteThumb({
+  lat,
+  lon,
+  label,
+  className,
+}: {
+  lat: number | null | undefined;
+  lon: number | null | undefined;
+  label: string | null | undefined;
+  className?: string;
+}) {
+  if (lat == null || lon == null || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 85) {
+    return (
+      <div className={cn("flex flex-col items-center justify-center gap-1.5 bg-surface-2 px-4 text-center text-small text-muted", className)}>
+        <MapPinOff className="size-5" aria-hidden />
+        <span>{label || "Lieu non publié"}</span>
+      </div>
+    );
+  }
+
+  const { x, y } = mercatorPixel(lat, lon, ZOOM);
+  const tileX = Math.floor(x / TILE);
+  const tileY = Math.floor(y / TILE);
+  // Position du chantier dans la grille, dont la tuile du milieu est la sienne ; arrondie pour garder les tuiles nettes.
+  const gridX = Math.round(Math.floor(COLUMNS / 2) * TILE + x - tileX * TILE);
+  const gridY = Math.round(Math.floor(ROWS / 2) * TILE + y - tileY * TILE);
+  const tiles = Array.from({ length: COLUMNS * ROWS }, (_, index) => ({ column: index % COLUMNS, row: Math.floor(index / COLUMNS) }));
+
+  return (
+    <div
+      role="img"
+      aria-label={label ? `Vue aérienne autour du chantier, ${label}` : "Vue aérienne autour du chantier"}
+      className={cn("@container relative overflow-hidden bg-surface-2 select-none", className)}
+    >
+      <div className="absolute" style={{ left: `calc(50% - ${gridX}px)`, top: `calc(50% - ${gridY}px)`, width: COLUMNS * TILE, height: ROWS * TILE }}>
+        {tiles.map(({ column, row }) => (
+          // eslint-disable-next-line @next/next/no-img-element -- tuiles WMTS assemblées à la main, sans optimisation possible
+          <img
+            key={`${column}-${row}`}
+            src={`${TILES}/${ZOOM}/${tileX + column - Math.floor(COLUMNS / 2)}/${tileY + row - Math.floor(ROWS / 2)}.jpeg`}
+            alt=""
+            width={TILE}
+            height={TILE}
+            loading="lazy"
+            decoding="async"
+            draggable={false}
+            // Colonnes extérieures inutiles sous 512 px de large (téléphone) : masquées, donc jamais chargées. Texte transparent : pas d'icône d'image cassée.
+            className={cn("absolute size-64 max-w-none text-transparent", (column === 0 || column === COLUMNS - 1) && "@max-[512px]:hidden")}
+            style={{ left: column * TILE, top: row * TILE }}
+          />
+        ))}
+      </div>
+      <svg viewBox="-14 -14 28 28" fill="none" strokeLinecap="square" className="absolute top-1/2 left-1/2 size-7 -translate-x-1/2 -translate-y-1/2" aria-hidden>
+        <path d={CROSSHAIR} strokeWidth={4} className="stroke-surface" />
+        <path d={CROSSHAIR} strokeWidth={2} className="stroke-fg" />
+      </svg>
+      <span className="absolute right-1.5 bottom-1.5 rounded-full bg-surface px-1.5 text-micro text-muted">© swisstopo</span>
+    </div>
+  );
+}

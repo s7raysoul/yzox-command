@@ -106,7 +106,7 @@ export default async function SettingsPage() {
           {alerts && (
             <Panel
               title="Alertes sur cet appareil"
-              description="Une notification quand une collecte (chaque matin, ou lancée depuis l'accueil) trouve de nouveaux projets pertinents. À activer sur chaque téléphone ou ordinateur."
+              description="Une alerte annonce les chantiers à trier quand une collecte (chaque matin, ou lancée depuis l'accueil) trouve de nouveaux projets pertinents, avec leur nombre sur l'icône de l'application selon l'appareil. D'autres signalent l'activité des clients sur les devis envoyés : consultation, question ou demande de nouvelle version, acceptation. À activer sur chaque téléphone ou ordinateur."
             >
               <PushAlerts
                 publicKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? ""}

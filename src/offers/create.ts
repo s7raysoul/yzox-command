@@ -83,6 +83,9 @@ export async function createDraft(
         outcome_updated_at: null,
         replied_at: null,
         quoted_at: null,
+        // Un brouillon régénéré redevient un envoi individuel, détaché d'un message commun.
+        contact_id: null,
+        group_member: false,
       },
       // Brouillon créé entre-temps (rédaction manuelle en parallèle) : la préparation automatique n'y touche pas.
       { onConflict: "project_id,company_id", ignoreDuplicates: onlyNew },
@@ -115,7 +118,8 @@ type PrepareOptions = {
 };
 
 /**
- * Prépare les brouillons des projets pertinents récents qui n'en ont pas encore, pour remplir la page « À valider ».
+ * Prépare les brouillons des projets pertinents récents qui n'en ont pas encore, pour remplir la page « À valider » ;
+ * jamais pour un projet écarté ou reporté au tri, ni pour un projet déjà confié à un message commun.
  */
 export async function prepareTopDrafts(
   supabase: SupabaseClient<Database>,
@@ -145,16 +149,20 @@ export async function prepareTopDrafts(
     const ids = [...new Set((matches ?? []).flatMap((m) => (m.project_id ? [m.project_id] : [])))];
 
     // Brouillons existants des seuls projets candidats : une lecture de tous les brouillons de l'entreprise
-    // serait tronquée à 1000 lignes et ferait régénérer des brouillons déjà envoyés.
+    // serait tronquée à 1000 lignes et ferait régénérer des brouillons déjà envoyés. Même lecture pour le tri (écartés,
+    // reportés) et les messages communs actifs (tout statut sauf « ignore »).
     const done = new Set<string>();
     for (let i = 0; i < ids.length; i += CHUNK) {
-      const { data: drafts, error } = await supabase
-        .from("offer_drafts")
-        .select("project_id")
-        .eq("company_id", company.id)
-        .in("project_id", ids.slice(i, i + CHUNK));
-      if (error) throw new Error(`Lecture des brouillons impossible : ${error.message}`);
-      for (const d of drafts ?? []) done.add(d.project_id);
+      const chunk = ids.slice(i, i + CHUNK);
+      const [drafts, triage, contacts] = await Promise.all([
+        supabase.from("offer_drafts").select("project_id").eq("company_id", company.id).in("project_id", chunk),
+        supabase.from("project_triage").select("project_id").in("decision", ["ecarter", "plus_tard"]).in("project_id", chunk),
+        supabase.from("project_contacts").select("project_id").neq("status", "ignore").in("project_id", chunk),
+      ]);
+      if (drafts.error) throw new Error(`Lecture des brouillons impossible : ${drafts.error.message}`);
+      if (triage.error) throw new Error(`Lecture du tri impossible : ${triage.error.message}`);
+      if (contacts.error) throw new Error(`Lecture des messages communs impossible : ${contacts.error.message}`);
+      for (const d of [...(drafts.data ?? []), ...(triage.data ?? []), ...(contacts.data ?? [])]) done.add(d.project_id);
     }
     for (const projectId of ids.filter((id) => !done.has(id)).slice(0, perCompany)) {
       todo.push({ projectId, companyId: company.id });
