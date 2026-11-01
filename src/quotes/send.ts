@@ -7,7 +7,9 @@ import { mailSettingsSummary, sendCompanyEmail } from "@/mail/send";
 import { CLOSED_OUTCOMES } from "@/offers/outcomes";
 import { acceptUrl, newAcceptToken, storeSentPdf } from "./accept";
 import { ACCEPT_LINK_MARKER } from "./email";
+import { quoteEmailHtml } from "./email-html";
 import { buildQuotePdf } from "./pdf";
+import { storeAcceptToken } from "./signals";
 
 // Envoi d'un devis sur plans au client. Le devis est lu avec la session de l'utilisateur (RLS de l'équipe) ; l'envoi est
 // écrit avec la clé de service, car l'équipe n'a pas le droit de modifier les colonnes d'envoi.
@@ -32,7 +34,8 @@ type SentQuote = {
  * Enregistre un envoi réussi : colonnes d'envoi, puis le suivi passe à « Devis envoyé » avec le total HT envoyé (sauf si le
  * suivi est clos : gagné ou perdu). Un renvoi ouvre un nouveau cycle de relances : celles du devis sont supprimées.
  * Un envoi par e-mail enregistre l'empreinte de son jeton d'acceptation et la fin de validité imprimée sur le PDF : le
- * lien d'un envoi précédent n'est plus valable.
+ * lien d'un envoi précédent n'est plus valable, mais son empreinte reste dans l'historique des envois (la page de ce lien
+ * garde l'entreprise et « Demander une nouvelle version »). Il marque aussi le début du suivi des consultations.
  */
 async function recordSent(
   quote: SentQuote,
@@ -58,6 +61,14 @@ async function recordSent(
   // Adresse saisie au premier envoi : elle devient l'e-mail du client, sans écraser une adresse enregistrée entre-temps.
   if (!quote.client_email && sent.to) {
     await admin.from("quotes").update({ client_email: sent.to }).eq("id", quote.id).is("client_email", null);
+  }
+  if (sent.accept) {
+    const [{ error: history }] = await Promise.all([
+      admin.from("quote_sent_tokens").insert({ accept_token_hash: sent.accept.tokenHash, quote_id: quote.id, created_at: now }),
+      // Premier envoi suivi : avant lui, un devis à zéro consultation a pu être ouvert sans être compté.
+      admin.from("quotes").update({ views_tracked_since: now }).eq("id", quote.id).is("views_tracked_since", null),
+    ]);
+    if (history) console.error(`Devis ${quote.id} : jeton de l'envoi non gardé dans l'historique`, history.message);
   }
   if (quote.sent_at) await admin.from("follow_ups").delete().eq("quote_id", quote.id);
   return null;
@@ -88,7 +99,10 @@ export async function sendQuote(
 
   // Lien d'acceptation propre à cet envoi, à la place du repère du message proposé (l'utilisateur a pu le retirer).
   const accept = newAcceptToken();
-  const text = body.replaceAll(ACCEPT_LINK_MARKER, await acceptUrl(accept.token));
+  const url = await acceptUrl(accept.token);
+  const text = body.replaceAll(ACCEPT_LINK_MARKER, url);
+  // Même message en HTML : le repère devient un encadré avec le montant, la validité et le bouton du lien.
+  const html = quoteEmailHtml(body, { url, number: doc.number, title: doc.title, gross: doc.totals.gross, validUntil: doc.validUntil, companyName: doc.companyName });
 
   let messageId: string;
   let pdf: Buffer;
@@ -98,6 +112,7 @@ export async function sendQuote(
       to,
       subject,
       text,
+      html,
       attachments: [{ filename: fileName("pdf"), content: pdf, contentType: "application/pdf" }],
     });
   } catch (e) {
@@ -106,7 +121,7 @@ export async function sendQuote(
     return { error: `Envoi impossible : ${message}`, written: true };
   }
 
-  await storeSentPdf(quote.id, accept.hash, pdf, fileName("pdf"));
+  await Promise.all([storeSentPdf(quote.id, accept.hash, pdf, fileName("pdf")), storeAcceptToken(quote.id, accept.token, accept.hash)]);
   const failed = await recordSent(quote, { to, subject, messageId, accept: { tokenHash: accept.hash, until: doc.validUntilDay } }, now.toISOString());
   if (failed) return { error: `Le devis est parti à ${to}, mais l'envoi n'a pas pu être enregistré : ${failed}` };
   return { message: `Devis envoyé à ${to}.` };

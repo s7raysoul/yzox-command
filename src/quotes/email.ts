@@ -18,7 +18,30 @@ export function quoteEmail(quote: Pick<Tables<"quotes">, "number" | "title">, co
     subject: `Devis n° ${quote.number} – ${quote.title}`.slice(0, 200),
     body:
       `Bonjour,\n\nVeuillez trouver ci-joint notre devis n° ${quote.number} pour ${quote.title}, d'un montant de CHF ${formatAmount(totals.gross)} TTC.\n\n` +
-      `Pour accepter ce devis en ligne : ${ACCEPT_LINK_MARKER}\n\n` +
+      `Pour consulter et accepter ce devis en ligne : ${ACCEPT_LINK_MARKER}\n\n` +
       `Nous restons à votre disposition pour tout renseignement.\n\nMeilleures salutations\n\n${signatureBlock(company)}`,
   };
+}
+
+/** Ligne du lien dans une relance de devis : remplacée à l'envoi par le lien, s'il permet encore d'accepter le devis. */
+export const FOLLOW_UP_LINK_LINE = `Pour consulter et accepter le devis en ligne : ${ACCEPT_LINK_MARKER}`;
+
+/** Ajoute la ligne du lien à une relance rédigée, avant sa dernière ligne (formule de politesse). */
+export function withAcceptLinkLine(body: string) {
+  const lines = body.trim().split("\n");
+  const last = lines.length - 1;
+  if (last < 1) return `${body.trim()}\n\n${FOLLOW_UP_LINK_LINE}`;
+  return [...lines.slice(0, last), "", FOLLOW_UP_LINK_LINE, "", lines[last]].join("\n").replace(/\n{3,}/g, "\n\n");
+}
+
+/** Texte envoyé : le repère devient le lien ; sans lien valable, les lignes qui le contiennent sont retirées. */
+export function fillAcceptLink(text: string, url: string | null) {
+  if (!text.includes(ACCEPT_LINK_MARKER)) return text;
+  if (url) return text.replaceAll(ACCEPT_LINK_MARKER, url);
+  return text
+    .split("\n")
+    .filter((line) => !line.includes(ACCEPT_LINK_MARKER))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }

@@ -16,6 +16,7 @@ import { QUOTE_STALE_MS, SITN_PLAN_NAME } from "@/quotes/limits";
 import { quoteTotals, type QuotePosition } from "@/quotes/positions";
 import { PageHeader } from "../../../../page-header";
 import { AutoRefresh } from "./auto-refresh";
+import { ClientActivity, type ClientActivityData } from "./client-activity";
 import { DeleteQuoteButton } from "./delete-quote-button";
 import { QuoteEditor, type EditorPosition } from "./quote-editor";
 
@@ -56,7 +57,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
     supabase
       .from("quotes")
       .select(
-        "id, company_id, number, title, client_name, client_address, client_email, description, files, status, error, positions, remarks, version, created_at, sent_at, sent_version, sent_to, sent_subject, sent_message_id, send_error, group_id, accepted_at, accepted_name, accepted_version, projects(id, title, description, nature, project_analyses(summary))",
+        "id, company_id, number, title, client_name, client_address, client_email, description, files, status, error, positions, remarks, version, created_at, sent_at, sent_version, sent_to, sent_subject, sent_message_id, send_error, group_id, accepted_at, accepted_name, accepted_version, view_count, first_viewed_at, last_viewed_at, pdf_download_count, pdf_downloaded_at, views_tracked_since, projects(id, title, description, nature, project_analyses(summary))",
       )
       .eq("id", quoteId)
       .maybeSingle(),
@@ -71,7 +72,9 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
   const stored = (Array.isArray(quote.positions) ? quote.positions : []) as unknown as QuotePosition[];
   // Lu seulement après le contrôle d'accès ci-dessus (clé de service) : adresse d'envoi, sans le mot de passe.
   // Devis créés en même temps pour d'autres entreprises (mêmes plans, mêmes travaux).
-  const [mail, { data: linkedRows }, libraryPrices] = await Promise.all([
+  // Envoyé par e-mail avec le lien de l'espace client : consultations, questions et preuve d'acceptation.
+  const emailed = quote.status === "done" && quote.sent_message_id !== null;
+  const [mail, { data: linkedRows }, libraryPrices, { data: messages }, { data: acceptance }] = await Promise.all([
     quote.status === "done" ? mailSettingsSummary(company.id) : null,
     quote.group_id
       ? supabase
@@ -81,7 +84,38 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
           .neq("id", quote.id)
       : { data: null },
     quote.status === "done" ? libraryPricesOf(supabase, company.id, stored) : new Map<string, number>(),
+    emailed
+      ? supabase
+          .from("quote_messages")
+          .select("id, kind, body, phone, created_at, quote_version")
+          .eq("quote_id", quote.id)
+          .order("created_at", { ascending: false })
+          .limit(50)
+      : { data: null },
+    // Preuve de l'acceptation en cours seulement (la version acceptée) : rien pour un devis qui n'est pas accepté.
+    emailed && quote.accepted_version !== null
+      ? supabase
+          .from("quote_acceptances")
+          .select("accepted_at, accepted_name, consent_text, quote_version, signature_png, pdf_sha256, ip_hash, user_agent_hash, confirmation_sent_at")
+          .eq("quote_id", quote.id)
+          .eq("quote_version", quote.accepted_version)
+          .maybeSingle()
+      : { data: null },
   ]);
+  const activity: ClientActivityData | null = emailed
+    ? {
+        sentAt: quote.sent_at,
+        sentTo: quote.sent_to,
+        viewCount: quote.view_count,
+        firstViewedAt: quote.first_viewed_at,
+        lastViewedAt: quote.last_viewed_at,
+        pdfDownloadCount: quote.pdf_download_count,
+        pdfDownloadedAt: quote.pdf_downloaded_at,
+        viewsTracked: quote.views_tracked_since !== null,
+        messages: messages ?? [],
+        acceptance: acceptance ?? null,
+      }
+    : null;
   const linked = (linkedRows ?? [])
     .map((q) => ({ ...q, name: q.companies?.name ?? "", failed: q.status === "error" || (q.status === "processing" && isStale(q.created_at)) }))
     .sort((a, b) => a.name.localeCompare(b.name, "fr-CH"));
@@ -186,6 +220,8 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
               )}
             </div>
           )}
+
+          {activity && <ClientActivity data={activity} />}
 
           <div className="space-y-3">
             <Notice tone="warning" icon={<TriangleAlert aria-hidden />}>

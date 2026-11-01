@@ -4,6 +4,7 @@ import { ChevronUp, Send } from "lucide-react";
 import { startTransition, useActionState, useId, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, FormMessage, inputClass, labelClass, textareaClass } from "@/components/ui/field";
+import { ACCEPT_LINK_MARKER } from "@/quotes/email";
 import { ignoreFollowUp, saveFollowUp, sendFollowUpAction, type FollowUpState } from "./followup-actions";
 import { ConfirmSendDialog, SendBlocked } from "./send-controls";
 
@@ -144,7 +145,14 @@ export function FollowUpItem({
           <Field label="Objet">
             <input name="subject" maxLength={300} defaultValue={subject} className={inputClass} />
           </Field>
-          <Field label="Texte de la relance">
+          <Field
+            label="Texte de la relance"
+            hint={
+              body.includes(ACCEPT_LINK_MARKER)
+                ? `« ${ACCEPT_LINK_MARKER} » est remplacé à l'envoi par le lien du devis en ligne, s'il permet encore de l'accepter ; sinon la ligne est retirée.`
+                : undefined
+            }
+          >
             <textarea name="body" rows={8} maxLength={10000} defaultValue={body} className={textareaClass} />
           </Field>
           <div>

@@ -50,7 +50,8 @@ export async function verifyCompanyMail(companyId: string) {
 /**
  * Envoie un e-mail depuis l'adresse de l'entreprise, avec une copie cachée à cette même adresse (trace de l'envoi),
  * sauf s'il lui est adressé.
- * `html` (facultatif) ajoute une version mise en forme à côté du texte brut ; `attachments` joint des fichiers (devis PDF).
+ * `html` (facultatif) ajoute une version mise en forme à côté du texte brut ; `attachments` joint des fichiers (devis PDF) ;
+ * `replyTo` : adresse de réponse (question d'un client transmise à l'entreprise : « Répondre » écrit au client).
  * Renvoie le Message-ID attribué à l'e-mail.
  */
 export async function sendCompanyEmail(
@@ -60,6 +61,7 @@ export async function sendCompanyEmail(
     subject: string;
     text: string;
     html?: string;
+    replyTo?: string;
     attachments?: { filename: string; content: Buffer; contentType?: string }[];
   },
 ) {
@@ -73,6 +75,7 @@ export async function sendCompanyEmail(
     subject: message.subject,
     text: message.text,
     ...(message.html ? { html: message.html } : {}),
+    ...(message.replyTo ? { replyTo: message.replyTo } : {}),
     ...(message.attachments?.length ? { attachments: message.attachments } : {}),
   });
   return info.messageId;

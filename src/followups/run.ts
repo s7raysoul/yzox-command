@@ -1,7 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
+import { withAcceptLinkLine } from "@/quotes/email";
+import { canRemindAcceptLink } from "@/quotes/follow-up-link";
 import { GRANTED_DECISIONS, refreshVaudDecisions } from "./camac";
-import { FOLLOWUP_DAYS, MAX_PER_RUN, type FollowUpReason } from "./config";
+import { FOLLOWUP_DAYS, FOLLOWUP_VIEWED_DAYS, MAX_PER_RUN, type FollowUpReason } from "./config";
 import { writeFollowUp, writeQuoteFollowUp } from "./write";
 
 type Admin = SupabaseClient<Database>;
@@ -50,23 +52,31 @@ async function candidateIds(admin: Admin, reason: FollowUpReason): Promise<Candi
   return ids.filter((id) => !done.has(id)).map((draftId) => ({ reason, draftId }));
 }
 
-/** Devis sur plans envoyés par e-mail, toujours en attente de réponse depuis FOLLOWUP_DAYS jours, sans relance. */
+/**
+ * Devis sur plans envoyés par e-mail, toujours en attente de réponse depuis FOLLOWUP_DAYS jours, sans relance ; depuis
+ * FOLLOWUP_VIEWED_DAYS jours seulement si le client l'a consulté en ligne depuis l'envoi sans l'accepter.
+ */
 async function quoteCandidates(admin: Admin): Promise<Candidate[]> {
-  const since = new Date(Date.now() - FOLLOWUP_DAYS * 86_400_000).toISOString();
+  const now = Date.now();
+  const since = now - FOLLOWUP_DAYS * 86_400_000;
+  const viewedSince = new Date(now - FOLLOWUP_VIEWED_DAYS * 86_400_000).toISOString();
   const ids: string[] = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await admin
       .from("quotes")
-      .select("id")
+      .select("id, sent_at, last_viewed_at")
       .eq("outcome", "devis")
-      .lt("sent_at", since)
+      .lt("sent_at", viewedSince)
       .is("replied_at", null)
       .not("sent_to", "is", null)
       .order("sent_at", { ascending: false })
       .order("id")
       .range(from, from + 999);
     if (error) throw new Error(error.message);
-    ids.push(...(data ?? []).map((q) => q.id));
+    for (const q of data ?? []) {
+      const sentAt = Date.parse(q.sent_at!);
+      if (sentAt < since || (q.last_viewed_at !== null && Date.parse(q.last_viewed_at) >= sentAt)) ids.push(q.id);
+    }
     if (!data || data.length < 1000) break;
   }
 
@@ -85,7 +95,8 @@ async function quoteCandidates(admin: Admin): Promise<Candidate[]> {
 
 /**
  * Tâche quotidienne « followups » : relit les décisions vaudoises, puis rédige les relances à valider
- * (envois et devis sans réponse depuis FOLLOWUP_DAYS jours, permis délivrés). Rien n'est envoyé ici.
+ * (envois et devis sans réponse depuis FOLLOWUP_DAYS jours, devis consultés depuis FOLLOWUP_VIEWED_DAYS jours, permis
+ * délivrés). Rien n'est envoyé ici.
  */
 export async function runFollowUps(admin: Admin) {
   const deadline = Date.now() + 11 * 60_000;
@@ -135,8 +146,10 @@ export async function runFollowUps(admin: Admin) {
             const quote = quotesById.get(candidate.quoteId);
             if (!quote?.companies) continue;
             const text = await writeQuoteFollowUp({ quote, company: quote.companies });
+            // Lien du devis en ligne remis au client, tant qu'il permet de l'accepter (revérifié à l'envoi).
+            const body = (await canRemindAcceptLink(admin, quote.id)) ? withAcceptLinkLine(text.body) : text.body;
             const { error: insertError } = await admin.from("follow_ups").upsert(
-              { quote_id: quote.id, reason, ...text, recipient_email: quote.sent_to },
+              { quote_id: quote.id, reason, ...text, body, recipient_email: quote.sent_to },
               { onConflict: "quote_id,reason", ignoreDuplicates: true },
             );
             if (insertError) throw new Error("Enregistrement de la relance impossible.");

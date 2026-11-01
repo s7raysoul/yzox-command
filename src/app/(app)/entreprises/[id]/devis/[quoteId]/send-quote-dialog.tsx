@@ -114,7 +114,11 @@ function SendForm({
         <p className="text-small text-muted">
           Le devis PDF est joint. Une copie part dans votre boîte <span className="break-all">{from}</span>.
           {body.includes(ACCEPT_LINK_MARKER) && (
-            <> « {ACCEPT_LINK_MARKER} » est remplacé par le lien personnel qui permet au client d&apos;accepter le devis en ligne.</>
+            <>
+              {" "}
+              « {ACCEPT_LINK_MARKER} » est remplacé par le lien personnel qui permet au client de consulter et d&apos;accepter le devis en ligne : un
+              bouton avec le montant et la validité dans l&apos;e-mail mis en forme.
+            </>
           )}
         </p>
         {missingWarning && <p className="text-small text-warning">{missingWarning}</p>}

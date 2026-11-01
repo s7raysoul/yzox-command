@@ -1,0 +1,99 @@
+import { decryptSecret, encryptSecret } from "@/lib/crypto";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
+import { alertTeam } from "@/push/send";
+import { acceptUrl, quoteByToken, usableQuote } from "./accept";
+
+// Signaux d'intérêt du client sur un devis envoyé (consultations de l'espace client, téléchargements du PDF) et jeton du
+// lien gardé chiffré pour les relances. Écrits avec la clé de service à partir du jeton seulement. Serveur seulement.
+
+/** Après 3 secondes de page visible, au plus une consultation comptée par navigateur toutes les 30 minutes. */
+export const VIEW_INTERVAL_SECONDS = 30 * 60;
+
+// Robots et aperçus de liens (messageries, réseaux sociaux, antivirus des boîtes mail) : jamais comptés.
+const BOT_RE = /bot|crawl|spider|slurp|preview|headless|lighthouse|facebookexternalhit|whatsapp|telegram|skype|slack|discord|linkedin|curl|wget|python|java\//i;
+
+function isBot(userAgent: string | null) {
+  return !userAgent || BOT_RE.test(userAgent);
+}
+
+/**
+ * La visite vient-elle du client ? Ni robot, ni membre de l'équipe connecté : la copie cachée de l'envoi arrive dans la
+ * boîte de l'entreprise avec le même lien, qu'un membre peut ouvrir.
+ */
+export async function isClientVisit(userAgent: string | null) {
+  if (isBot(userAgent)) return false;
+  const { data } = await (await createClient()).auth.getClaims();
+  return !data?.claims;
+}
+
+/**
+ * Compte une consultation de la page ou un téléchargement du PDF pour ce jeton (devis encore accessible par le lien).
+ * À la première consultation, puis au plus une fois par jour, l'équipe reçoit une alerte, sauf pour un devis déjà accepté.
+ * Un échec est seulement journalisé : le client ne doit rien remarquer.
+ */
+export async function recordQuoteSignal(token: string, kind: "page" | "pdf") {
+  try {
+    const quote = await quoteByToken(token);
+    const found = quote ? usableQuote(quote) : null;
+    if (!found) return;
+    const admin = createAdminClient();
+    const { data, error } = await admin
+      .rpc("record_quote_signal", { p_quote_id: found.quote.id, p_kind: kind, p_alertable: !found.accepted })
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!data?.alert) return;
+    const client = found.quote.client_name?.trim() || "Le client";
+    await alertTeam(admin, {
+      title: `${client} consulte le devis n° ${found.quote.number}`.slice(0, 120),
+      body: (data.views > 1 ? `${found.quote.title}, consulté ${data.views} fois` : `${found.quote.title}, première consultation`).slice(0, 200),
+      url: `/entreprises/${found.quote.company_id}/devis/${found.quote.id}`,
+      tag: `devis-vue-${found.quote.id}`,
+    });
+  } catch (e) {
+    console.error(`Signal « ${kind} » d'un devis non enregistré`, e);
+  }
+}
+
+/**
+ * Garde le jeton de l'envoi chiffré (ENCRYPTION_KEY) : les relances du devis remettent le lien au client. Un échec
+ * n'annule pas l'envoi déjà parti : les relances partent alors sans le lien.
+ */
+export async function storeAcceptToken(quoteId: string, token: string, tokenHash: string) {
+  try {
+    const { error } = await createAdminClient()
+      .from("quote_accept_tokens")
+      .upsert({ quote_id: quoteId, accept_token_hash: tokenHash, token_encrypted: encryptSecret(token), created_at: new Date().toISOString() });
+    if (error) throw new Error(error.message);
+  } catch (e) {
+    console.error(`Devis ${quoteId} : jeton du lien non gardé pour les relances`, e);
+  }
+}
+
+/**
+ * Jeton du dernier envoi, à remettre dans une relance : seulement s'il permet encore d'accepter le devis (même version,
+ * ni accepté, ni échu, ni classé « Perdu ») ; sinon null.
+ */
+export async function followUpToken(quoteId: string) {
+  try {
+    const admin = createAdminClient();
+    const [{ data: stored }, { data: quote }] = await Promise.all([
+      admin.from("quote_accept_tokens").select("accept_token_hash, token_encrypted").eq("quote_id", quoteId).maybeSingle(),
+      admin.from("quotes").select("accept_token_hash").eq("id", quoteId).maybeSingle(),
+    ]);
+    if (!stored || !quote || stored.accept_token_hash !== quote.accept_token_hash) return null;
+    const token = decryptSecret(stored.token_encrypted);
+    const current = await quoteByToken(token);
+    const found = current ? usableQuote(current) : null;
+    return found && !found.accepted && !found.expired ? token : null;
+  } catch (e) {
+    console.error(`Devis ${quoteId} : lien du devis non relu pour la relance`, e);
+    return null;
+  }
+}
+
+/** Lien de l'espace client à remettre dans une relance (voir followUpToken), sinon null. */
+export async function followUpAcceptUrl(quoteId: string) {
+  const token = await followUpToken(quoteId);
+  return token ? acceptUrl(token) : null;
+}

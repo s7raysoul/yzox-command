@@ -56,6 +56,32 @@ export async function sendPush(admin: Admin, targets: PushTarget[], message: Pus
   return { sent, failed, removed: expired.length };
 }
 
+/** Abonnements des comptes qui font encore partie de l'équipe (ceux qui ont un profil). */
+async function teamTargets(admin: Admin): Promise<PushTarget[]> {
+  const [{ data: subscriptions, error: subError }, { data: profiles, error: profileError }] = await Promise.all([
+    admin.from("push_subscriptions").select("id, endpoint, p256dh, auth, user_id"),
+    admin.from("profiles").select("id"),
+  ]);
+  if (subError || profileError) throw new Error((subError ?? profileError)!.message);
+  const team = new Set((profiles ?? []).map((p) => p.id));
+  return (subscriptions ?? []).filter((s) => team.has(s.user_id));
+}
+
+/**
+ * Alerte à toute l'équipe (devis accepté, question d'un client…). Sans clés VAPID, rien n'est envoyé ; un échec est
+ * seulement journalisé : l'alerte accompagne une action du client qui ne doit jamais échouer à cause d'elle.
+ */
+export async function alertTeam(admin: Admin, message: PushMessage) {
+  if (!pushConfigured()) return null;
+  try {
+    const targets = await teamTargets(admin);
+    return targets.length ? await sendPush(admin, targets, message) : null;
+  } catch (e) {
+    console.error(`Alerte « ${message.title} » non envoyée`, e);
+    return null;
+  }
+}
+
 // Une tâche de fond est arrêtée par l'hébergeur à 15 minutes sans changer de statut : une collecte lancée depuis plus
 // longtemps et toujours « en cours » est perdue, elle ne retient plus l'alerte de son lot.
 const COLLECT_LOST_MS = 16 * 60_000;
@@ -92,15 +118,7 @@ export async function alertNewProjects(admin: Admin, dailyJobId: string) {
   const n = new Set([...matches.values()].flat().map((m) => m.project_id)).size;
   if (n === 0) return { count: 0 };
 
-  // Seulement les comptes qui font encore partie de l'équipe (ceux qui ont un profil).
-  const [{ data: subscriptions, error: subError }, { data: profiles, error: profileError }] = await Promise.all([
-    admin.from("push_subscriptions").select("id, endpoint, p256dh, auth, user_id"),
-    admin.from("profiles").select("id"),
-  ]);
-  if (subError || profileError) throw new Error((subError ?? profileError)!.message);
-  const team = new Set((profiles ?? []).map((p) => p.id));
-  const targets = (subscriptions ?? []).filter((s) => team.has(s.user_id));
-
+  const targets = await teamTargets(admin);
   const title = n > 1 ? `${n} nouveaux projets pertinents` : "1 nouveau projet pertinent";
   const result = await sendPush(admin, targets, { title, body: `${n > 1 ? "Trouvés" : "Trouvé"} par la dernière collecte.`, url: "/", tag: "nouveaux-projets" });
   return { count: n, ...result };

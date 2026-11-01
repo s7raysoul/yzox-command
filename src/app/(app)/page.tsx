@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronRight,
   CircleCheck,
+  Eye,
   FileClock,
   FilePlus2,
   FileWarning,
@@ -151,13 +152,16 @@ async function loadDashboard(supabase: Supabase) {
 }
 
 const DUE_SHOWN = 5;
+const HOT_SHOWN = 5;
 
 /**
  * Suivi commercial : actions prévues aujourd'hui ou en retard, devis en attente de réponse.
- * Envois d'offres et devis sur plans envoyés au client, mêlés.
+ * Envois d'offres et devis sur plans envoyés au client, mêlés. Devis « chauds » : en attente, consultés en ligne par le
+ * client ces 7 derniers jours.
  */
 async function loadFollowUp(supabase: Supabase, today: string) {
-  const [due, dueQuotes, quotes, planQuotes] = await Promise.all([
+  const hotSince = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const [due, dueQuotes, quotes, planQuotes, hot] = await Promise.all([
     supabase
       .from("offer_drafts")
       .select("id, project_id, company_id, next_action_on, projects(title, description, nature, project_analyses(summary)), companies(name)", { count: "exact" })
@@ -183,6 +187,16 @@ async function loadFollowUp(supabase: Supabase, today: string) {
       .eq("outcome", "devis")
       .is("replied_at", null)
       .limit(1000),
+    supabase
+      .from("quotes")
+      .select("id, title, client_name, company_id, view_count, last_viewed_at, companies(name)", { count: "exact" })
+      .not("sent_at", "is", null)
+      .eq("outcome", "devis")
+      .is("replied_at", null)
+      .is("accepted_at", null)
+      .gte("last_viewed_at", hotSince)
+      .order("last_viewed_at", { ascending: false })
+      .limit(HOT_SHOWN),
   ]);
   const dueItems = [
     ...(due.data ?? []).map((d) => ({
@@ -209,6 +223,16 @@ async function loadFollowUp(supabase: Supabase, today: string) {
     due: dueItems,
     dueCount: (due.count ?? 0) + (dueQuotes.count ?? 0),
     quoteCount: (quotes.count ?? 0) + (planQuotes.count ?? 0),
+    hot: (hot.data ?? []).map((q) => ({
+      key: `devis-${q.id}`,
+      href: `/entreprises/${q.company_id}/devis/${q.id}`,
+      title: q.title,
+      company: q.companies?.name,
+      client: q.client_name,
+      viewCount: q.view_count,
+      lastViewedAt: q.last_viewed_at!,
+    })),
+    hotCount: hot.count ?? 0,
     quoteAmount: amounts.reduce((sum, q) => sum + Number(q.outcome_amount ?? 0), 0),
   };
 }
@@ -364,6 +388,38 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
                       {moreDue > 0 && (
                         <p className="mt-1 text-small text-muted">
                           Et {moreDue} {plural(moreDue, "autre", "autres")} dans le suivi.
+                        </p>
+                      )}
+                    </>
+                  )}
+                  {task.key === "devis" && followUp.hot.length > 0 && (
+                    <>
+                      <ul className="space-y-0.5">
+                        {followUp.hot.map((q) => (
+                          <li key={q.key}>
+                            <SubRow href={q.href}>
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate font-medium text-fg">{q.title}</span>
+                                <Meta className="mt-0.5">
+                                  <MetaItem kind="company">{q.company}</MetaItem>
+                                  <MetaItem kind="person" title="Client">
+                                    {q.client}
+                                  </MetaItem>
+                                  <MetaItem icon={<Eye aria-hidden />} title="Consultations du devis en ligne" wrap>
+                                    {q.viewCount > 1 ? `${q.viewCount} fois, la dernière ` : ""}
+                                    {relativeDateTime(q.lastViewedAt, today)}
+                                  </MetaItem>
+                                </Meta>
+                              </span>
+                              <Badge tone="signal">Consulté</Badge>
+                            </SubRow>
+                          </li>
+                        ))}
+                      </ul>
+                      {followUp.hotCount > followUp.hot.length && (
+                        <p className="mt-1 text-small text-muted">
+                          Et {followUp.hotCount - followUp.hot.length}{" "}
+                          {plural(followUp.hotCount - followUp.hot.length, "autre consulté", "autres consultés")} ces 7 derniers jours.
                         </p>
                       )}
                     </>
@@ -574,9 +630,17 @@ function buildTasks({ drafts, followUps, followUp, documents, today }: Dashboard
     tasks.push({
       key: "devis",
       icon: Receipt,
-      tone: "neutral",
+      // Des devis consultés cette semaine : le client hésite, c'est le moment de l'appeler.
+      tone: followUp.hotCount > 0 ? "signal" : "neutral",
       title: `${followUp.quoteCount} devis en attente de réponse`,
-      detail: followUp.quoteAmount > 0 ? `${formatChf(followUp.quoteAmount)} au total.` : "Montants non renseignés.",
+      detail: [
+        followUp.quoteAmount > 0 ? `${formatChf(followUp.quoteAmount)} au total.` : "Montants non renseignés.",
+        followUp.hotCount > 0
+          ? `${followUp.hotCount} ${plural(followUp.hotCount, "consulté", "consultés")} par le client ces 7 derniers jours.`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(" "),
       href: "/suivi?etape=devis",
       action: "Voir les devis",
     });

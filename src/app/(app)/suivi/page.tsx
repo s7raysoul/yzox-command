@@ -1,4 +1,4 @@
-import { CircleCheck, Send } from "lucide-react";
+import { CircleCheck, Eye, EyeOff, Send } from "lucide-react";
 import Link from "next/link";
 import { ButtonLink } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
@@ -8,7 +8,7 @@ import { FilterTabs } from "@/components/ui/filter-tabs";
 import { Meta, MetaItem } from "@/components/ui/meta";
 import { Panel, listClass } from "@/components/ui/panel";
 import { requireUser } from "@/lib/auth";
-import { projectHeading, shortDate, todayZurich } from "@/lib/format";
+import { projectHeading, relativeDateTime, shortDate, todayZurich } from "@/lib/format";
 import { CLOSED_OUTCOMES, OUTCOMES, formatChf, type OutcomeState } from "@/offers/outcomes";
 import { PageHeader } from "../page-header";
 import { updateOutcome, updateQuoteOutcome } from "./actions";
@@ -16,6 +16,32 @@ import { OutcomeForm } from "./outcome-form";
 import { STAGE_DOTS } from "./stages";
 
 const LIMIT = 500;
+
+// Avant 3 jours, un devis pas encore ouvert n'est pas un signal : le client n'a peut-être pas encore lu ses e-mails.
+const UNOPENED_AFTER_MS = 3 * 86_400_000;
+
+type QuoteViews = {
+  sent_at: string | null;
+  sent_message_id: string | null;
+  accepted_at: string | null;
+  outcome: string | null;
+  view_count: number;
+  last_viewed_at: string | null;
+  views_tracked_since: string | null;
+};
+
+/**
+ * Consultations du lien d'un devis encore en attente ; rien pour un devis sans lien, accepté ou clos. « Jamais ouvert »
+ * seulement pour un envoi suivi : avant la mise en service du suivi, une consultation n'était pas comptée.
+ */
+function quoteViews(q: QuoteViews, today: string): Card["views"] {
+  if (!q.sent_at || q.sent_message_id === null || q.accepted_at || (q.outcome && CLOSED_OUTCOMES.includes(q.outcome))) return null;
+  if (q.view_count > 0) {
+    const times = q.view_count > 1 ? `${q.view_count} fois` : "1 fois";
+    return { text: q.last_viewed_at ? `Consulté ${times}, la dernière ${relativeDateTime(q.last_viewed_at, today)}` : `Consulté ${times}`, seen: true };
+  }
+  return q.views_tracked_since && Date.now() - Date.parse(q.sent_at) > UNOPENED_AFTER_MS ? { text: "Jamais ouvert", seen: false } : null;
+}
 
 type Filters = { entreprise?: string; etape?: string };
 
@@ -32,6 +58,8 @@ type Card = {
   recipient: string | null;
   /** Devis accepté en ligne par le client : « Accepté en ligne par … le … ». */
   accepted?: string | null;
+  /** Devis envoyé avec son lien, en attente : « Consulté N fois, la dernière … », ou « Jamais ouvert » 3 jours après l'envoi. */
+  views?: { text: string; seen: boolean } | null;
   outcome: string;
   amount: number | null;
   note: string | null;
@@ -66,7 +94,9 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
   // Devis sur plans envoyés au client : même suivi que les offres (une entreprise inactive reste sous « Toutes les entreprises »).
   let quotesQuery = supabase
     .from("quotes")
-    .select("id, number, title, client_name, sent_at, sent_to, accepted_at, accepted_name, outcome, outcome_amount, outcome_note, next_action_on, company_id, companies(name)")
+    .select(
+      "id, number, title, client_name, sent_at, sent_to, sent_message_id, view_count, last_viewed_at, views_tracked_since, accepted_at, accepted_name, outcome, outcome_amount, outcome_note, next_action_on, company_id, companies(name)",
+    )
     .not("sent_at", "is", null)
     .order("sent_at", { ascending: false })
     .limit(LIMIT);
@@ -105,6 +135,7 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
       sentLabel: q.sent_at ? `Devis n° ${q.number} envoyé le ${shortDate(q.sent_at, today)}` : `Devis n° ${q.number}`,
       recipient: q.sent_to,
       accepted: q.accepted_at ? `Accepté en ligne par ${q.accepted_name} le ${shortDate(q.accepted_at, today)}` : null,
+      views: quoteViews(q, today),
       outcome: q.outcome ?? "en_attente",
       amount: q.outcome_amount,
       note: q.outcome_note,
@@ -221,6 +252,16 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
                             <p className="flex items-start gap-1.5 text-small break-words text-success">
                               <CircleCheck className="mt-0.5 size-[15px] shrink-0" aria-hidden />
                               <span className="min-w-0">{d.accepted}</span>
+                            </p>
+                          )}
+                          {d.views && (
+                            <p className={cn("flex items-start gap-1.5 text-small", d.views.seen ? "font-medium text-fg-2" : "text-muted")}>
+                              {d.views.seen ? (
+                                <Eye className="mt-0.5 size-[15px] shrink-0 text-accent" aria-hidden />
+                              ) : (
+                                <EyeOff className="mt-0.5 size-[15px] shrink-0" aria-hidden />
+                              )}
+                              <span className="min-w-0">{d.views.text}</span>
                             </p>
                           )}
                           {(d.amount != null || d.nextActionOn) && (

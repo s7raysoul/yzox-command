@@ -8,8 +8,9 @@ const PUBLIC_PATHS = new Set(["/api/agenda.ics", "/manifest.webmanifest", "/sw.j
 
 // /auth/… : arrivée depuis un lien d'invitation, avant toute session (le jeton du lien fait office d'accès).
 // /devis/accepter/… : le client accepte un devis depuis le lien de l'e-mail, sans compte (le jeton du lien fait office d'accès).
+// /ambiance/… : photos d'illustration de cette page publique (déjà exclues par l'extension, gardées si le format change).
 function isPublicPath(pathname: string) {
-  return PUBLIC_PATHS.has(pathname) || pathname.startsWith("/auth/") || pathname.startsWith("/devis/accepter/");
+  return PUBLIC_PATHS.has(pathname) || pathname.startsWith("/auth/") || pathname.startsWith("/devis/accepter/") || pathname.startsWith("/ambiance/");
 }
 
 // Rafraîchit la session Supabase à chaque requête et redirige les visiteurs non connectés.

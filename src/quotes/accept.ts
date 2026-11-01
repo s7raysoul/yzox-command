@@ -4,10 +4,16 @@ import { formatAmount } from "@/estimates/numbers";
 import { formatDate, formatDateTime, todayZurich } from "@/lib/format";
 import { siteUrl } from "@/lib/site-url";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { isEmail } from "@/lib/validation";
 import { mailSettingsSummary, sendCompanyEmail } from "@/mail/send";
+import { signatureBlock } from "@/offers/emails";
 import { nextQuoteMilestones } from "@/offers/outcomes";
+import { alertTeam } from "@/push/send";
+import { ambianceFor, type Ambiance } from "./ambiance";
+import { ACCEPT_CONSENT, ACCEPTED_NAME_MAX, ACCEPTED_NAME_MIN } from "./client-space-rules";
 import { loadLogo, type Logo } from "./logo";
 import { quoteTotals, type QuotePosition } from "./positions";
+import { parseSignature, proofHash, sha256Hex } from "./signature";
 
 // Acceptation d'un devis en ligne par le client, depuis le lien personnel de l'e-mail d'envoi. Le lien porte un jeton
 // aléatoire dont seule l'empreinte est enregistrée ; il ne vaut que pour la version envoyée, jusqu'à la fin de sa validité,
@@ -19,9 +25,6 @@ export const ACCEPT_LINK_INVALID = "Ce lien n'est plus valable : contactez l'ent
 
 // 32 octets en base64url, sans remplissage.
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
-
-export const ACCEPTED_NAME_MIN = 2;
-export const ACCEPTED_NAME_MAX = 120;
 
 export function hashAcceptToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
@@ -49,8 +52,9 @@ export async function storeSentPdf(quoteId: string, tokenHash: string, pdf: Buff
   if (error) console.error(`Devis ${quoteId} : PDF envoyé non enregistré`, error.message);
 }
 
+// Champs de la fiche de l'entreprise affichés au client : coordonnées et présentation, rien d'interne.
 const QUOTE_COLUMNS =
-  "id, company_id, status, number, title, version, sent_version, sent_message_id, positions, outcome, replied_at, quoted_at, accept_until, accepted_at, accepted_name, accepted_version, accepted_title, accepted_gross, companies(name, legal_name, logo_path)";
+  "id, company_id, status, number, title, version, sent_at, sent_version, sent_message_id, positions, outcome, replied_at, quoted_at, accept_until, accepted_at, accepted_name, accepted_version, accepted_title, accepted_gross, client_name, client_address, sent_to, companies(name, legal_name, logo_path, cfc_codes, phone, email, website, address, signatory_name, signatory_role, contact_name, presentation, reference_projects, certifications, insurance_rc, founded_year, employees_count, uid_number, quote_payment_terms, signature)";
 
 /** Lendemain du dernier jour de validité (AAAA-MM-JJ), pour « n'est plus valable depuis le … ». */
 function dayAfter(day: string) {
@@ -62,9 +66,41 @@ function dayAfter(day: string) {
  * `expired` : la date de validité imprimée sur le devis est passée, il ne peut plus être accepté.
  */
 async function readByToken(token: string) {
+  const quote = await quoteByToken(token);
+  return quote ? usableQuote(quote) : null;
+}
+
+/** Devis qui porte ce jeton, quel que soit son état (la page d'un lien périmé garde les coordonnées de l'entreprise). */
+export async function quoteByToken(token: string) {
   if (!TOKEN_RE.test(token)) return null;
   const { data: quote } = await createAdminClient().from("quotes").select(QUOTE_COLUMNS).eq("accept_token_hash", hashAcceptToken(token)).maybeSingle();
-  if (!quote?.companies || quote.status !== "done" || quote.sent_message_id === null || quote.sent_version === null) return null;
+  return quote?.companies ? quote : null;
+}
+
+/**
+ * Devis dont ce jeton vient d'un envoi remplacé depuis par un nouvel envoi (devis modifié et renvoyé, ou renvoyé à une autre
+ * adresse) : il ne sert plus qu'à montrer l'entreprise et à demander une nouvelle version, jamais à accepter ni télécharger.
+ */
+export async function replacedQuoteByToken(token: string) {
+  if (!TOKEN_RE.test(token)) return null;
+  const admin = createAdminClient();
+  const hash = hashAcceptToken(token);
+  const { data: sent } = await admin.from("quote_sent_tokens").select("quote_id").eq("accept_token_hash", hash).maybeSingle();
+  if (!sent) return null;
+  // Jeton du dernier envoi : ce n'est pas un lien remplacé (quoteByToken le lit).
+  const { data: quote } = await admin
+    .from("quotes")
+    .select(QUOTE_COLUMNS)
+    .eq("id", sent.quote_id)
+    .or(`accept_token_hash.is.null,accept_token_hash.neq.${hash}`)
+    .maybeSingle();
+  return quote?.companies ? quote : null;
+}
+
+export type TokenQuote = NonNullable<Awaited<ReturnType<typeof quoteByToken>>>;
+
+export function usableQuote(quote: TokenQuote) {
+  if (!quote.companies || quote.status !== "done" || quote.sent_message_id === null || quote.sent_version === null) return null;
   // Devis accepté dans la version envoyée, même s'il a été modifié depuis : le client retrouve son acceptation.
   const accepted = quote.accepted_at !== null && quote.accepted_version === quote.sent_version;
   if (!accepted && (quote.version !== quote.sent_version || quote.outcome === "perdu" || !quote.accept_until)) return null;
@@ -72,59 +108,150 @@ async function readByToken(token: string) {
   return { quote, company: quote.companies, accepted, expired };
 }
 
+/** Entreprise telle que le client la voit : seulement les champs remplis de sa fiche. */
+export type AcceptCompany = {
+  name: string;
+  logo: Logo | null;
+  ambiance: Ambiance;
+  phone: string | null;
+  email: string | null;
+  website: string | null;
+  address: string | null;
+  /** Signataire des devis, à défaut la personne de contact de la fiche. */
+  contactName: string | null;
+  contactRole: string | null;
+  presentation: string | null;
+  references: string | null;
+  certifications: string | null;
+  insurance: string | null;
+  foundedYear: number | null;
+  employees: number | null;
+  uid: string | null;
+};
+
+/** Poste montré au client : jamais la source des quantités, la confiance ni les remarques de l'IA. */
+export type AcceptPosition = Pick<QuotePosition, "cfc" | "designation" | "quantity" | "unit" | "unit_price" | "total">;
+
 export type AcceptView =
-  | { state: "invalid" }
+  | {
+      state: "invalid";
+      /** Entreprise du devis quand le jeton est connu (devis modifié ou renvoyé depuis l'envoi, ou classé « Perdu ») ; null sinon. */
+      company: AcceptCompany | null;
+      number: string | null;
+    }
   | {
       state: "open" | "accepted" | "expired";
-      companyName: string;
-      logo: Logo | null;
+      company: AcceptCompany;
       number: string;
       title: string;
+      clientName: string | null;
+      clientAddress: string | null;
+      /** Date d'envoi, imprimée sur le PDF. */
+      sentAt: string | null;
       gross: number;
       /** Dernier jour de validité (AAAA-MM-JJ), sauf pour un devis accepté. */
       validUntil: string | null;
+      /** Jours restants jusqu'au dernier jour de validité compris (0 : dernier jour) ; null pour un devis accepté. */
+      daysLeft: number | null;
       acceptedAt: string | null;
+      acceptedName: string | null;
+      /** E-mail de confirmation (avec le PDF accepté) parti au client après sa signature. */
+      confirmationSent: boolean;
       /** PDF téléchargeable : celui envoyé avec ce lien, s'il a été gardé. */
       pdf: boolean;
+      /** Postes et totaux de la version envoyée ; null si le devis accepté a été modifié depuis (le PDF fait foi). */
+      detail: { positions: AcceptPosition[]; totals: ReturnType<typeof quoteTotals> } | null;
+      paymentTerms: string | null;
     };
+
+function filled(value: string | null | undefined) {
+  const text = value?.trim();
+  return text ? text : null;
+}
+
+async function companyCard(admin: ReturnType<typeof createAdminClient>, company: TokenQuote["companies"]): Promise<AcceptCompany> {
+  const signatory = filled(company.signatory_name);
+  return {
+    name: company.legal_name ?? company.name,
+    logo: await loadLogo(admin, company.logo_path),
+    ambiance: ambianceFor(company.cfc_codes ?? []),
+    phone: filled(company.phone),
+    email: filled(company.email),
+    website: filled(company.website),
+    address: filled(company.address),
+    contactName: signatory ?? filled(company.contact_name),
+    contactRole: signatory ? filled(company.signatory_role) : null,
+    presentation: filled(company.presentation),
+    references: filled(company.reference_projects),
+    certifications: filled(company.certifications),
+    insurance: filled(company.insurance_rc),
+    foundedYear: company.founded_year,
+    employees: company.employees_count,
+    uid: filled(company.uid_number),
+  };
+}
+
+/** Nombre de jours entre aujourd'hui (heure suisse) et `day` (AAAA-MM-JJ). */
+function daysUntil(day: string) {
+  return Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${todayZurich()}T00:00:00Z`)) / 86_400_000);
+}
 
 /**
  * Ce que la page publique affiche pour ce jeton. Un devis accepté montre le titre et le total acceptés, pas ceux d'une
- * version modifiée depuis.
+ * version modifiée depuis. Un lien qui ne vaut plus garde l'entreprise du devis, pour que le client puisse la joindre.
  */
 export async function acceptView(token: string): Promise<AcceptView> {
-  const found = await readByToken(token);
-  if (!found) return { state: "invalid" };
-  const { quote, company, accepted, expired } = found;
+  const quote = await quoteByToken(token);
   const admin = createAdminClient();
+  if (!quote) {
+    const replaced = await replacedQuoteByToken(token);
+    return { state: "invalid", company: replaced ? await companyCard(admin, replaced.companies) : null, number: replaced?.number ?? null };
+  }
+  const found = usableQuote(quote);
+  if (!found) return { state: "invalid", company: await companyCard(admin, quote.companies), number: quote.number };
+  const { accepted, expired } = found;
   const positions = (Array.isArray(quote.positions) ? quote.positions : []) as unknown as QuotePosition[];
-  const [logo, { count }] = await Promise.all([
-    loadLogo(admin, company.logo_path),
+  const [company, { count }, { data: proof }] = await Promise.all([
+    companyCard(admin, quote.companies),
     admin.from("quote_sent_pdfs").select("quote_id", { count: "exact", head: true }).eq("quote_id", quote.id).eq("accept_token_hash", hashAcceptToken(token)),
+    accepted && quote.accepted_version !== null
+      ? admin.from("quote_acceptances").select("confirmation_sent_at").eq("quote_id", quote.id).eq("quote_version", quote.accepted_version).maybeSingle()
+      : Promise.resolve({ data: null }),
   ]);
+  const showDetail = !accepted || quote.accepted_version === quote.version;
   return {
     state: accepted ? "accepted" : expired ? "expired" : "open",
-    companyName: company.legal_name ?? company.name,
-    logo,
+    company,
     number: quote.number,
     title: accepted ? (quote.accepted_title ?? quote.title) : quote.title,
+    clientName: filled(quote.client_name),
+    clientAddress: filled(quote.client_address),
+    sentAt: quote.sent_at,
     gross: accepted && quote.accepted_gross !== null ? Number(quote.accepted_gross) : quoteTotals(positions).gross,
     validUntil: accepted ? null : quote.accept_until,
+    daysLeft: accepted || !quote.accept_until ? null : daysUntil(quote.accept_until),
     acceptedAt: accepted ? quote.accepted_at : null,
+    acceptedName: accepted ? quote.accepted_name : null,
+    confirmationSent: Boolean(proof?.confirmation_sent_at),
     pdf: Boolean(count),
+    detail: showDetail
+      ? {
+          positions: positions.map((p) => ({ cfc: p.cfc, designation: p.designation, quantity: p.quantity, unit: p.unit, unit_price: p.unit_price, total: p.total })),
+          totals: quoteTotals(positions),
+        }
+      : null,
+    paymentTerms: filled(quote.companies.quote_payment_terms),
   };
 }
 
 /** PDF envoyé avec ce jeton (devis encore accessible par le lien), sinon null. */
 export async function sentPdf(token: string) {
   const found = await readByToken(token);
-  if (!found) return null;
-  const { data } = await createAdminClient()
-    .from("quote_sent_pdfs")
-    .select("file_name, pdf")
-    .eq("quote_id", found.quote.id)
-    .eq("accept_token_hash", hashAcceptToken(token))
-    .maybeSingle();
+  return found ? storedPdf(found.quote.id, hashAcceptToken(token)) : null;
+}
+
+async function storedPdf(quoteId: string, tokenHash: string) {
+  const { data } = await createAdminClient().from("quote_sent_pdfs").select("file_name, pdf").eq("quote_id", quoteId).eq("accept_token_hash", tokenHash).maybeSingle();
   // bytea renvoyé en hexadécimal : « \x2550… ».
   return data ? { fileName: data.file_name, pdf: Buffer.from(data.pdf.slice(2), "hex") } : null;
 }
@@ -141,12 +268,25 @@ function cleanName(value: string) {
   return name;
 }
 
+/** Ce que le client envoie en signant, plus l'adresse IP et le navigateur lus par le serveur (hachés dans la preuve). */
+export type AcceptInput = { name: string; agreed: boolean; signature: string; ip: string | null; userAgent: string | null };
+
+/** Refus d'un devis déjà accepté, échu, ou d'un lien qui ne vaut plus, relu après un échec d'écriture. */
+async function acceptRefusal(token: string) {
+  const again = await readByToken(token);
+  if (again?.accepted) return { error: `Ce devis a déjà été accepté le ${formatDate(again.quote.accepted_at)}.` };
+  if (again?.expired && again.quote.accept_until) return { error: expiredMessage(again.quote.accept_until) };
+  return { error: ACCEPT_LINK_INVALID };
+}
+
 /**
- * Enregistre l'acceptation du client : le jeton et la version sont revérifiés au moment de l'écriture (mise à jour
- * conditionnelle), le suivi passe à « Gagné » et les relances à valider du devis sont supprimées. L'entreprise est
- * ensuite prévenue par e-mail ; un échec d'envoi ne remet pas l'acceptation en cause.
+ * Enregistre l'acceptation signée du client. La preuve (signature, empreinte du PDF envoyé, texte de la case, IP et
+ * navigateur hachés) et le devis sont écrits ensemble par une fonction de la base, en une seule transaction : le jeton, la
+ * version, la validité et le suivi y sont revérifiés, et sans écriture sur le devis aucune preuve n'est gardée. Le suivi
+ * passe à « Gagné » et les relances à valider du devis sont supprimées. Ensuite : e-mail à l'entreprise, confirmation au
+ * client avec le PDF accepté et alerte à l'équipe ; un échec d'envoi ne remet pas l'acceptation en cause.
  */
-export async function acceptQuote(token: string, input: { name: string; agreed: boolean }): Promise<{ error?: string; message?: string }> {
+export async function acceptQuote(token: string, input: AcceptInput): Promise<{ error?: string; message?: string }> {
   const found = await readByToken(token);
   if (!found) return { error: ACCEPT_LINK_INVALID };
   const { quote, company } = found;
@@ -156,43 +296,55 @@ export async function acceptQuote(token: string, input: { name: string; agreed: 
 
   const name = cleanName(input.name);
   if (!name) return { error: `Indiquez votre nom et votre prénom (de ${ACCEPTED_NAME_MIN} à ${ACCEPTED_NAME_MAX} caractères).` };
-  if (!input.agreed) return { error: "Cochez la case « J'accepte ce devis et ses conditions »." };
+  if (!input.agreed) return { error: `Cochez la case « ${ACCEPT_CONSENT} ».` };
+  const signature = parseSignature(input.signature);
+  if ("error" in signature) return { error: signature.error };
 
   const admin = createAdminClient();
   const now = new Date().toISOString();
+  const tokenHash = hashAcceptToken(token);
   const positions = (Array.isArray(quote.positions) ? quote.positions : []) as unknown as QuotePosition[];
-  const { data: updated, error } = await admin
-    .from("quotes")
-    .update({
-      accepted_at: now,
-      accepted_name: name,
-      accepted_version: quote.version,
-      accepted_title: quote.title,
-      accepted_gross: quoteTotals(positions).gross,
-      outcome: "gagne",
-      outcome_updated_at: now,
-      ...nextQuoteMilestones(quote, "gagne", now),
-    })
-    .eq("id", quote.id)
-    .eq("accept_token_hash", hashAcceptToken(token))
-    .eq("version", quote.version)
-    .eq("sent_version", quote.version)
-    .or(`accepted_version.is.null,accepted_version.neq.${quote.version}`)
-    // Validité et suivi revérifiés à l'écriture (deux filtres « or » : PostgREST les combine par « et »).
-    .gte("accept_until", todayZurich())
-    .or("outcome.is.null,outcome.neq.perdu")
-    .select("id");
-  if (error) return { error: "L'acceptation n'a pas pu être enregistrée : réessayez dans un instant." };
-  if (!updated?.length) {
-    // Modifié, renvoyé, classé « Perdu », échu ou accepté entre l'affichage de la page et le clic.
-    const again = await readByToken(token);
-    if (again?.accepted) return { error: `Ce devis a déjà été accepté le ${formatDate(again.quote.accepted_at)}.` };
-    if (again?.expired && again.quote.accept_until) return { error: expiredMessage(again.quote.accept_until) };
-    return { error: ACCEPT_LINK_INVALID };
+  const gross = quoteTotals(positions).gross;
+  const pdf = await storedPdf(quote.id, tokenHash);
+  const milestones = nextQuoteMilestones(quote, "gagne", now);
+
+  const { data: proofId, error } = await admin.rpc("accept_quote_signed", {
+    p_quote_id: quote.id,
+    p_version: quote.version,
+    p_token_hash: tokenHash,
+    p_accepted_at: now,
+    p_name: name,
+    p_title: quote.title,
+    p_gross: gross,
+    p_replied_at: milestones.replied_at ?? undefined,
+    p_quoted_at: milestones.quoted_at ?? undefined,
+    p_consent_text: ACCEPT_CONSENT,
+    p_signature_png: `\\x${signature.png.toString("hex")}`,
+    p_pdf_sha256: pdf ? sha256Hex(pdf.pdf) : undefined,
+    p_ip_hash: input.ip ? proofHash(input.ip) : undefined,
+    p_user_agent_hash: input.userAgent ? proofHash(input.userAgent) : undefined,
+  });
+  // Déjà une preuve pour cette version (acceptation simultanée depuis un autre appareil), ou devis modifié, renvoyé, classé
+  // « Perdu », échu ou accepté entre l'affichage de la page et le clic : rien n'a été écrit.
+  if (error?.code === "23505" || (!error && !proofId)) return acceptRefusal(token);
+  if (error || !proofId) {
+    console.error(`Acceptation du devis ${quote.id} non enregistrée`, error?.message);
+    return { error: "L'acceptation n'a pas pu être enregistrée : réessayez dans un instant." };
   }
 
   await admin.from("follow_ups").delete().eq("quote_id", quote.id).eq("status", "a_valider");
-  await notifyCompany(quote, name, now);
+  const accepted = { ...quote, gross, name, acceptedAt: now };
+  const [confirmed] = await Promise.all([
+    confirmToClient(accepted, company, pdf),
+    notifyCompany(accepted),
+    alertTeam(admin, {
+      title: `Devis n° ${quote.number} accepté par ${name}`.slice(0, 120),
+      body: `${quote.title}, CHF ${formatAmount(gross)} TTC`.slice(0, 200),
+      url: `/entreprises/${quote.company_id}/devis/${quote.id}`,
+      tag: `devis-${quote.id}`,
+    }),
+  ]);
+  if (confirmed) await admin.from("quote_acceptances").update({ confirmation_sent_at: new Date().toISOString() }).eq("id", proofId);
 
   revalidatePath("/suivi");
   revalidatePath("/statistiques");
@@ -202,21 +354,54 @@ export async function acceptQuote(token: string, input: { name: string; agreed: 
   return { message: `Merci, votre acceptation a été transmise à ${companyName}.` };
 }
 
+type AcceptedQuote = { id: string; company_id: string; number: string; title: string; sent_to: string | null; gross: number; name: string; acceptedAt: string };
+
+/** Lien vers la page du devis dans l'application, pour les e-mails et alertes de l'équipe. */
+async function quoteAppLink(quote: { id: string; company_id: string }) {
+  return `${(await siteUrl()) || "http://localhost:3000"}/entreprises/${quote.company_id}/devis/${quote.id}`;
+}
+
 /** E-mail à la boîte d'envoi de l'entreprise ; sans réglages d'envoi, l'acceptation se voit seulement dans l'application. */
-async function notifyCompany(quote: { id: string; company_id: string; number: string; title: string; positions: unknown }, name: string, acceptedAt: string) {
+async function notifyCompany(quote: AcceptedQuote) {
   try {
     const mail = await mailSettingsSummary(quote.company_id);
     if (!mail) return;
-    const gross = quoteTotals((Array.isArray(quote.positions) ? quote.positions : []) as QuotePosition[]).gross;
-    const link = `${(await siteUrl()) || "http://localhost:3000"}/entreprises/${quote.company_id}/devis/${quote.id}`;
     await sendCompanyEmail(quote.company_id, {
       to: mail.smtp_user,
-      subject: `Devis n° ${quote.number} accepté par ${name}`.slice(0, 200),
+      subject: `Devis n° ${quote.number} accepté par ${quote.name}`.slice(0, 200),
       text:
-        `Bonjour,\n\nLe devis n° ${quote.number} pour ${quote.title} (CHF ${formatAmount(gross)} TTC) a été accepté en ligne par ${name} ` +
-        `le ${formatDateTime(acceptedAt)}.\n\nLe suivi du devis est passé à « Gagné ».\n\nVoir le devis : ${link}`,
+        `Bonjour,\n\nLe devis n° ${quote.number} pour ${quote.title} (CHF ${formatAmount(quote.gross)} TTC) a été accepté et signé en ligne ` +
+        `par ${quote.name} le ${formatDateTime(quote.acceptedAt)}.\n\nLe suivi du devis est passé à « Gagné ». La signature et la preuve ` +
+        `de l'acceptation figurent sur la page du devis.\n\nVoir le devis : ${await quoteAppLink(quote)}`,
     });
   } catch (e) {
     console.error(`Acceptation du devis ${quote.id} : e-mail à l'entreprise impossible`, e);
+  }
+}
+
+/**
+ * Confirmation au client, à l'adresse où le devis a été envoyé, depuis la boîte de l'entreprise : prochaine étape et
+ * PDF accepté (celui envoyé avec le lien) en pièce jointe. Renvoie true si l'e-mail est parti.
+ */
+async function confirmToClient(quote: AcceptedQuote, company: TokenQuote["companies"], pdf: { fileName: string; pdf: Buffer } | null) {
+  if (!isEmail(quote.sent_to)) return false;
+  try {
+    if (!(await mailSettingsSummary(quote.company_id))) return false;
+    const companyName = company.legal_name ?? company.name;
+    await sendCompanyEmail(quote.company_id, {
+      to: quote.sent_to,
+      subject: `Confirmation : devis n° ${quote.number} accepté`.slice(0, 200),
+      text:
+        `Bonjour,\n\nNous avons bien reçu votre acceptation du devis n° ${quote.number} pour ${quote.title} ` +
+        `(CHF ${formatAmount(quote.gross)} TTC), signée en ligne par ${quote.name} le ${formatDateTime(quote.acceptedAt)}.\n\n` +
+        `Prochaine étape : ${companyName} vous contactera pour planifier les travaux.\n\n` +
+        (pdf ? "Vous trouverez ci-joint le devis accepté.\n\n" : "") +
+        `Merci de votre confiance.\n\nMeilleures salutations\n\n${signatureBlock(company)}`,
+      attachments: pdf ? [{ filename: pdf.fileName, content: pdf.pdf, contentType: "application/pdf" }] : undefined,
+    });
+    return true;
+  } catch (e) {
+    console.error(`Acceptation du devis ${quote.id} : confirmation au client impossible`, e);
+    return false;
   }
 }

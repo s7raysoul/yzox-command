@@ -1,16 +1,34 @@
 "use client";
 
-import { CircleCheck } from "lucide-react";
-import { useActionState } from "react";
+import { CircleCheck, PenLine } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useActionState, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, FormMessage, checkClass, inputClass } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { cn } from "@/components/ui/cn";
+import { ACCEPT_CONSENT, ACCEPTED_NAME_MAX, ACCEPTED_NAME_MIN } from "@/quotes/client-space-rules";
 import { acceptQuoteAction, type AcceptState } from "./actions";
+import { SignaturePad } from "./signature-pad";
 
-/** Nom du client et case d'accord ; une fois l'acceptation enregistrée, le formulaire laisse place au remerciement. */
+/**
+ * Nom et prénom, signature au doigt et case d'accord. Une fois l'acceptation enregistrée, la page est rechargée depuis
+ * le serveur : elle s'ouvre sur le remerciement et les prochaines étapes (ancre « merci »).
+ */
 export function AcceptForm({ token }: { token: string }) {
+  const router = useRouter();
   const [state, formAction, pending] = useActionState<AcceptState, FormData>(acceptQuoteAction.bind(null, token), null);
+  const [hasInk, setHasInk] = useState(false);
+  const [missingSignature, setMissingSignature] = useState(false);
+  // Champs contrôlés : React vide le formulaire après chaque envoi, ils restent remplis après un refus.
+  const [name, setName] = useState("");
+  const [agreed, setAgreed] = useState(false);
+
+  useEffect(() => {
+    if (!state?.message) return;
+    window.history.replaceState(null, "", "#merci");
+    router.refresh();
+  }, [state, router]);
 
   if (state?.message) {
     return (
@@ -21,17 +39,52 @@ export function AcceptForm({ token }: { token: string }) {
   }
 
   return (
-    <form action={formAction} className="space-y-5">
+    <form
+      action={formAction}
+      onSubmit={(e) => {
+        // Sans signature, le formulaire n'est pas envoyé : le cadre est signalé tout de suite.
+        if (!hasInk) {
+          e.preventDefault();
+          setMissingSignature(true);
+        }
+      }}
+      className="space-y-5"
+    >
       <Field label="Nom et prénom">
-        <input name="name" required minLength={2} maxLength={120} autoComplete="name" className={inputClass} />
+        <input
+          name="name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          required
+          minLength={ACCEPTED_NAME_MIN}
+          maxLength={ACCEPTED_NAME_MAX}
+          autoComplete="name"
+          className={inputClass}
+        />
       </Field>
+      <div>
+        <SignaturePad
+          name="signature"
+          disabled={pending}
+          invalid={missingSignature && !hasInk}
+          onInkChange={(ink) => {
+            setHasInk(ink);
+            if (ink) setMissingSignature(false);
+          }}
+        />
+        {missingSignature && !hasInk && (
+          <p role="alert" className="mt-1.5 text-small text-danger">
+            Signez dans le cadre avant d&apos;accepter.
+          </p>
+        )}
+      </div>
       <label className="flex items-start gap-2.5 text-body text-fg">
-        <input type="checkbox" name="agree" required className={cn(checkClass, "mt-1")} />
-        J&apos;accepte ce devis et ses conditions
+        <input type="checkbox" name="agree" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} required className={cn(checkClass, "mt-1")} />
+        {ACCEPT_CONSENT}
       </label>
       {state?.error && <FormMessage>{state.error}</FormMessage>}
-      <Button type="submit" variant="primary" loading={pending} className="w-full">
-        {pending ? "Enregistrement…" : "Accepter le devis"}
+      <Button type="submit" variant="primary" icon={<PenLine aria-hidden />} loading={pending} className="h-12 w-full text-body">
+        {pending ? "Enregistrement…" : "Signer et accepter"}
       </Button>
     </form>
   );

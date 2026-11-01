@@ -3,6 +3,8 @@ import type { Database } from "@/lib/database.types";
 import { isEmail } from "@/lib/validation";
 import { sendCompanyEmail } from "@/mail/send";
 import { signatureBlock } from "@/offers/emails";
+import { fillAcceptLink } from "@/quotes/email";
+import { followUpAcceptUrl } from "@/quotes/signals";
 
 /** Envoie une relance telle qu'elle est enregistrée, depuis l'adresse de l'entreprise, puis la marque comme envoyée. */
 export async function sendFollowUp(
@@ -12,7 +14,7 @@ export async function sendFollowUp(
   const { data: followUp } = await supabase
     .from("follow_ups")
     .select(
-      "status, subject, body, recipient_email, offer_drafts(status, companies(*)), quotes(sent_at, outcome, replied_at, companies(*))",
+      "status, subject, body, recipient_email, quote_id, offer_drafts(status, companies(*)), quotes(sent_at, outcome, replied_at, companies(*))",
     )
     .eq("id", followUpId)
     .maybeSingle();
@@ -29,11 +31,13 @@ export async function sendFollowUp(
   }
   if (!isEmail(followUp.recipient_email)) return { error: "Indiquez une adresse de destinataire valide." };
 
+  // Relance d'un devis : le repère devient le lien de l'espace client, ou disparaît si ce lien ne permet plus d'accepter.
+  const body = followUp.quote_id ? fillAcceptLink(followUp.body, await followUpAcceptUrl(followUp.quote_id)) : followUp.body;
   try {
     await sendCompanyEmail(company.id, {
       to: followUp.recipient_email,
       subject: followUp.subject,
-      text: `${followUp.body}\n\n${signatureBlock(company)}`,
+      text: `${body}\n\n${signatureBlock(company)}`,
     });
   } catch (e) {
     const message = (e as Error).message;
