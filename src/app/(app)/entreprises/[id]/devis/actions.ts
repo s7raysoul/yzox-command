@@ -9,7 +9,7 @@ import type { Json } from "@/lib/database.types";
 import { formatDate } from "@/lib/format";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID_RE, isEmail } from "@/lib/validation";
-import { MAX_QUOTE_POSITIONS, quoteLineTotal, quoteTotals, type QuotePosition } from "@/quotes/positions";
+import { MAX_QUOTE_POSITIONS, quoteLineTotal, quoteTotals, readPositions, type QuotePosition } from "@/quotes/positions";
 import { markQuoteSent, sendQuote } from "@/quotes/send";
 import { isPlanFolder, removePlanFolder } from "@/quotes/storage";
 
@@ -319,20 +319,22 @@ export async function markQuoteSentAction(quoteId: string, version: number): Pro
 
 /**
  * Copie d'un devis prêt (variante) : même contenu, nouveau numéro attribué par la base, sans envoi ni suivi ni plans stockés.
- * Le devis enregistré est copié tel quel, postes compris (article de la bibliothèque, source, note), puis on ouvre la copie.
+ * Le devis enregistré est copié tel quel, postes compris (article de la bibliothèque, source, note), totaux recalculés avec
+ * la règle d'arrondi actuelle, puis on ouvre la copie.
  */
 export async function duplicateQuote(quoteId: string): Promise<{ error?: string }> {
   const { supabase, user } = await requireUser();
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
   const { data: quote } = await supabase
     .from("quotes")
-    .select("company_id, status, title, client_name, client_address, client_email, description, files, positions, remarks, total, project_id")
+    .select("company_id, status, title, client_name, client_address, client_email, description, files, positions, remarks, project_id")
     .eq("id", quoteId)
     .maybeSingle();
   if (!quote) return { error: "Devis introuvable." };
   if (quote.status !== "done") return { error: "Le devis n'est pas prêt." };
 
   const suffix = " (copie)";
+  const positions = readPositions(quote.positions);
   const { data: copy, error } = await supabase
     .from("quotes")
     .insert({
@@ -344,9 +346,9 @@ export async function duplicateQuote(quoteId: string): Promise<{ error?: string 
       description: quote.description,
       // Noms et notes de lecture des plans, cités par la source des postes (les plans eux-mêmes ne sont pas conservés).
       files: quote.files,
-      positions: quote.positions,
+      positions: positions as unknown as NonNullable<Json>,
       remarks: quote.remarks,
-      total: quote.total,
+      total: quoteTotals(positions).net,
       // La variante reste reliée au projet d'origine, s'il y en a un.
       project_id: quote.project_id,
       status: "done",

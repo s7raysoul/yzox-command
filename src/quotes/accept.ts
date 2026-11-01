@@ -12,7 +12,7 @@ import { alertTeam } from "@/push/send";
 import { ambianceFor, type Ambiance } from "./ambiance";
 import { ACCEPT_CONSENT, ACCEPTED_NAME_MAX, ACCEPTED_NAME_MIN } from "./client-space-rules";
 import { loadLogo, type Logo } from "./logo";
-import { quoteTotals, type QuotePosition } from "./positions";
+import { quoteTotals, readPositions, type QuotePosition } from "./positions";
 import { parseSignature, proofHash, sha256Hex } from "./signature";
 
 // Acceptation d'un devis en ligne par le client, depuis le lien personnel de l'e-mail d'envoi. Le lien porte un jeton
@@ -210,7 +210,7 @@ export async function acceptView(token: string): Promise<AcceptView> {
   const found = usableQuote(quote);
   if (!found) return { state: "invalid", company: await companyCard(admin, quote.companies), number: quote.number };
   const { accepted, expired } = found;
-  const positions = (Array.isArray(quote.positions) ? quote.positions : []) as unknown as QuotePosition[];
+  const positions = readPositions(quote.positions);
   const [company, { count }, { data: proof }] = await Promise.all([
     companyCard(admin, quote.companies),
     admin.from("quote_sent_pdfs").select("quote_id", { count: "exact", head: true }).eq("quote_id", quote.id).eq("accept_token_hash", hashAcceptToken(token)),
@@ -303,7 +303,7 @@ export async function acceptQuote(token: string, input: AcceptInput): Promise<{ 
   const admin = createAdminClient();
   const now = new Date().toISOString();
   const tokenHash = hashAcceptToken(token);
-  const positions = (Array.isArray(quote.positions) ? quote.positions : []) as unknown as QuotePosition[];
+  const positions = readPositions(quote.positions);
   const gross = quoteTotals(positions).gross;
   const pdf = await storedPdf(quote.id, tokenHash);
   const milestones = nextQuoteMilestones(quote, "gagne", now);

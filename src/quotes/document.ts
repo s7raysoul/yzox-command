@@ -1,6 +1,6 @@
 import type { Tables } from "@/lib/database.types";
 import type { Logo } from "./logo";
-import { quoteTotals, type QuotePosition } from "./positions";
+import { quoteTotals, readPositions } from "./positions";
 
 // Données communes aux deux exports du devis (PDF et Excel). Les renseignements de l'entreprise viennent toujours de
 // sa fiche ; les explications de l'IA (source des quantités, confiance, remarques) restent dans l'application.
@@ -41,7 +41,7 @@ export type QuoteDocument = ReturnType<typeof quoteDocument>;
  * la même dans le PDF et dans l'Excel. La validité court à partir de cette date.
  */
 export function quoteDocument(company: CompanyFields, quote: QuoteFields, logo: Logo | null, date?: string | Date) {
-  const positions = (quote.positions ?? []) as unknown as QuotePosition[];
+  const positions = readPositions(quote.positions);
   const companyName = company.legal_name ?? company.name;
   const printed = new Date(date ?? quote.created_at);
   const validUntil = addDays(printed, company.quote_validity_days);
