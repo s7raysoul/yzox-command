@@ -271,8 +271,9 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
           />
           {truncated && <p className="text-small text-muted">Les {LIMIT} envois les plus récents.</p>}
 
-          {/* Colonnes empilées sur téléphone, sur deux colonnes sur tablette, côte à côte (défilement horizontal) sur grand écran. */}
-          <div className="grid gap-4 md:grid-cols-2 lg:flex lg:items-start lg:overflow-x-auto lg:pb-2">
+          {/* Colonnes empilées sur téléphone, sur deux colonnes sur tablette, côte à côte (défilement horizontal) sur grand écran.
+              relative : les textes sr-only (en absolu) des colonnes hors de vue restent dans la zone qui défile, sans élargir la page. */}
+          <div className="relative grid gap-4 md:grid-cols-2 lg:flex lg:items-start lg:overflow-x-auto lg:pb-2">
             {columns.map((column) => (
               <section
                 key={column.code}

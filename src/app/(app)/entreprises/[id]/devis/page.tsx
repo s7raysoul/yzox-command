@@ -12,7 +12,7 @@ import { shortDate } from "@/lib/format";
 import { UUID_RE } from "@/lib/validation";
 import { quoteCompanies } from "@/quotes/companies";
 import { QUOTE_STALE_MS } from "@/quotes/limits";
-import type { QuotePosition } from "@/quotes/positions";
+import { quoteTotals, readPositions } from "@/quotes/positions";
 import { PageHeader } from "../../../page-header";
 import { QuoteForm } from "./quote-form";
 
@@ -31,10 +31,10 @@ export default async function QuotesPage({ params }: { params: Promise<{ id: str
   const [{ data: company }, { count: priceCount }, { data: quotes, count: quoteCount }, choices] = await Promise.all([
     supabase.from("companies").select("id, name").eq("id", id).maybeSingle(),
     supabase.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", id),
-    // Les postes servent seulement à compter les prix manquants de chaque devis.
+    // Les postes donnent le total (même règle d'arrondi que la page du devis et le PDF) et les prix manquants.
     supabase
       .from("quotes")
-      .select("id, number, title, client_name, status, total, positions, created_at, sent_at", { count: "exact" })
+      .select("id, number, title, client_name, status, positions, created_at, sent_at, accepted_at", { count: "exact" })
       .eq("company_id", id)
       .order("created_at", { ascending: false })
       .limit(MAX_LISTED),
@@ -44,13 +44,14 @@ export default async function QuotesPage({ params }: { params: Promise<{ id: str
   if (!company) notFound();
 
   const rows = (quotes ?? []).map((q) => {
-    const positions = (Array.isArray(q.positions) ? q.positions : []) as unknown as Pick<QuotePosition, "unit_price">[];
+    const totals = q.status === "done" ? quoteTotals(readPositions(q.positions)) : null;
     const failed = q.status === "error" || (q.status === "processing" && isStale(q.created_at));
     return {
       ...q,
       failed,
       processing: q.status === "processing" && !failed,
-      missing: q.status === "done" ? positions.filter((p) => p.unit_price === null).length : 0,
+      total: totals?.net ?? null,
+      missing: totals?.missing ?? 0,
     };
   });
 
@@ -97,7 +98,7 @@ export default async function QuotesPage({ params }: { params: Promise<{ id: str
                     <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
                       <p className="line-clamp-2 min-w-0 font-medium text-fg">{q.title}</p>
                       {q.processing && <Badge dot>Lecture en cours</Badge>}
-                      {q.sent_at && <Badge tone="success">Envoyé</Badge>}
+                      {q.accepted_at ? <Badge tone="success">Accepté</Badge> : q.sent_at && <Badge tone="success">Envoyé</Badge>}
                       {q.failed && <Badge tone="danger">Échec</Badge>}
                       {q.missing > 0 && (
                         <Badge tone="warning">
@@ -111,9 +112,9 @@ export default async function QuotesPage({ params }: { params: Promise<{ id: str
                       <MetaItem kind="date">Créé le {shortDate(q.created_at)}</MetaItem>
                     </Meta>
                   </div>
-                  {q.status === "done" && q.total !== null && (
+                  {q.total !== null && (
                     <span className="shrink-0 text-right font-medium whitespace-nowrap text-fg tabular-nums">
-                      <span className="sr-only">Total hors taxes </span>CHF {formatAmount(Number(q.total))}
+                      <span className="sr-only">Total hors taxes </span>CHF {formatAmount(q.total)}
                     </span>
                   )}
                 </Link>

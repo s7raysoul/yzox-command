@@ -13,7 +13,7 @@ import { UUID_RE } from "@/lib/validation";
 import { mailSettingsSummary } from "@/mail/send";
 import { quoteEmail } from "@/quotes/email";
 import { QUOTE_STALE_MS, SITN_PLAN_NAME } from "@/quotes/limits";
-import { quoteTotals, type QuotePosition } from "@/quotes/positions";
+import { quoteTotals, readPositions, type QuotePosition } from "@/quotes/positions";
 import { PageHeader } from "../../../../page-header";
 import { AutoRefresh } from "./auto-refresh";
 import { ClientActivity, type ClientActivityData } from "./client-activity";
@@ -69,7 +69,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
   ]);
   // Le devis doit appartenir à l'entreprise de l'adresse.
   if (!quote || !company || quote.company_id !== company.id) notFound();
-  const stored = (Array.isArray(quote.positions) ? quote.positions : []) as unknown as QuotePosition[];
+  const stored = readPositions(quote.positions);
   // Lu seulement après le contrôle d'accès ci-dessus (clé de service) : adresse d'envoi, sans le mot de passe.
   // Devis créés en même temps pour d'autres entreprises (mêmes plans, mêmes travaux).
   // Envoyé par e-mail avec le lien de l'espace client : consultations, questions et preuve d'acceptation.
@@ -79,7 +79,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
     quote.group_id
       ? supabase
           .from("quotes")
-          .select("id, company_id, number, status, total, created_at, sent_at, companies(name)")
+          .select("id, company_id, number, status, positions, created_at, sent_at, accepted_at, companies(name)")
           .eq("group_id", quote.group_id)
           .neq("id", quote.id)
       : { data: null },
@@ -117,7 +117,12 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
       }
     : null;
   const linked = (linkedRows ?? [])
-    .map((q) => ({ ...q, name: q.companies?.name ?? "", failed: q.status === "error" || (q.status === "processing" && isStale(q.created_at)) }))
+    .map((q) => ({
+      ...q,
+      name: q.companies?.name ?? "",
+      failed: q.status === "error" || (q.status === "processing" && isStale(q.created_at)),
+      total: q.status === "done" ? quoteTotals(readPositions(q.positions)).net : null,
+    }))
     .sort((a, b) => a.name.localeCompare(b.name, "fr-CH"));
 
   const stale = quote.status === "processing" && isStale(quote.created_at);
@@ -298,15 +303,15 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
                       <p className="min-w-0 font-medium break-words text-fg">{q.name}</p>
                       {q.status === "processing" && !q.failed && <Badge dot>Lecture en cours</Badge>}
                       {q.failed && <Badge tone="danger">Échec</Badge>}
-                      {q.sent_at && <Badge tone="success">Envoyé</Badge>}
+                      {q.accepted_at ? <Badge tone="success">Accepté</Badge> : q.sent_at && <Badge tone="success">Envoyé</Badge>}
                     </div>
                     <Meta className="mt-1">
                       <MetaItem kind="reference">N° {q.number}</MetaItem>
                     </Meta>
                   </div>
-                  {q.status === "done" && q.total !== null && (
+                  {q.total !== null && (
                     <span className="shrink-0 text-right font-medium whitespace-nowrap text-fg tabular-nums">
-                      <span className="sr-only">Total hors taxes </span>CHF {formatAmount(Number(q.total))}
+                      <span className="sr-only">Total hors taxes </span>CHF {formatAmount(q.total)}
                     </span>
                   )}
                 </Link>

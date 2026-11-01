@@ -26,9 +26,18 @@ export type QuotePosition = {
   edited?: boolean;
 };
 
-/** Total de la ligne : quantité × prix unitaire, arrondi au centime ; vide sans prix. */
+/** Total de la ligne : quantité × prix unitaire, arrondi au centime ; vide sans prix. Seule règle d'arrondi des lignes. */
 export function quoteLineTotal(quantity: number, unitPrice: number | null) {
   return unitPrice === null ? null : round2(quantity * unitPrice);
+}
+
+/**
+ * Postes enregistrés (quotes.positions), chaque total recalculé par quoteLineTotal : la page, le PDF, l'Excel et la page du
+ * client affichent les mêmes montants, même pour un poste enregistré avec un autre arrondi (1283.34 pour 25.9 × 49.55).
+ */
+export function readPositions(value: unknown): QuotePosition[] {
+  const positions = (Array.isArray(value) ? value : []) as QuotePosition[];
+  return positions.map((p) => ({ ...p, total: quoteLineTotal(p.quantity, p.unit_price) }));
 }
 
 /** Arrondi aux 5 centimes, comme sur les factures suisses. */
