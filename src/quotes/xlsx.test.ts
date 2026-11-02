@@ -1,0 +1,71 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import ExcelJS from "exceljs";
+import { displayPositions } from "./amounts";
+import { quoteDocument } from "./document";
+import type { QuotePosition } from "./positions";
+import { buildQuoteXlsx } from "./xlsx";
+
+function position(designation: string, quantity: number, unitPrice: number, total: number): QuotePosition {
+  return { cfc: "224.0", designation, quantity, unit: "m2", matched_item_id: null, item_label: null, unit_price: unitPrice, total, confidence: null, source: null, note: null };
+}
+
+// MS 2026-002 de la base locale : « Façon de rives » enregistré 1283.34 (ancien arrondi), recalculé 1283.35 ; accepté en
+// version 0 à 18'980.25 HT et 20'517.65 TTC.
+const POSITIONS = [
+  position("Couverture en tuiles plates à emboîtement", 236, 48, 11328),
+  position("Lattage et contre-lattage", 236, 23.05, 5439.8),
+  position("Faîtage", 18.2, 51.05, 929.11),
+  position("Façon de rives", 25.9, 49.55, 1283.34),
+];
+
+const COMPANY = {
+  name: "[Essai] Couverture SA",
+  legal_name: null,
+  address: null,
+  phone: null,
+  email: null,
+  website: null,
+  uid_number: null,
+  base_locality: null,
+  signatory_name: null,
+  signatory_role: null,
+  quote_validity_days: 30,
+  quote_payment_terms: null,
+};
+
+const QUOTE = { number: "2026-002", title: "[Essai] Toiture", client_name: null, client_address: null, positions: POSITIONS, created_at: "2026-10-31T18:00:00Z" };
+
+/** Colonne « Total CHF » de chaque ligne, par désignation (colonne B). */
+async function totalsByLabel(buffer: Buffer) {
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(buffer as unknown as ExcelJS.Buffer);
+  const cells = new Map<string, ExcelJS.CellValue>();
+  workbook.getWorksheet("Devis")!.eachRow((row) => {
+    const label = row.getCell(2).value;
+    if (typeof label === "string") cells.set(label, row.getCell(6).value);
+  });
+  return cells;
+}
+
+test("Excel d'une version acceptée : les montants signés en valeurs, sans formule qui les recalcule", async () => {
+  const printed = quoteDocument(COMPANY, QUOTE, null);
+  const accepted = { version: 0, accepted_at: "2026-11-01T00:15:01Z", accepted_version: 0, accepted_net: 18980.25, accepted_gross: 20517.65, outcome_amount: 18980.25, total: 18980.25, positions: POSITIONS };
+  const doc = { ...printed, positions: displayPositions(accepted), totals: { net: 18980.25, vat: 1537.4, gross: 20517.65, missing: 0 }, frozen: true };
+  const cells = await totalsByLabel(await buildQuoteXlsx(doc));
+  assert.equal(cells.get("Façon de rives"), 1283.34);
+  assert.equal(cells.get("Total hors TVA"), 18980.25);
+  assert.equal(cells.get("TVA 8.1 %"), 1537.4);
+  assert.equal(cells.get("Total TVA comprise"), 20517.65);
+});
+
+test("Excel d'un devis non accepté : des formules, un prix complété met tout à jour", async () => {
+  const doc = quoteDocument(COMPANY, QUOTE, null);
+  assert.equal(doc.frozen, false);
+  const cells = await totalsByLabel(await buildQuoteXlsx(doc));
+  const line = cells.get("Façon de rives") as ExcelJS.CellFormulaValue;
+  assert.match(line.formula, /^IF\(E\d+="","",ROUND\(C\d+\*E\d+,2\)\)$/);
+  // Le résultat en cache est le recalcul de la ligne (règle d'arrondi unique), le même que la formule.
+  assert.equal(line.result, 1283.35);
+  assert.match((cells.get("Total hors TVA") as ExcelJS.CellFormulaValue).formula, /^SUM\(F\d+:F\d+\)$/);
+});

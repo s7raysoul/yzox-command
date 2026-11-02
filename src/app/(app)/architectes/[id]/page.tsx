@@ -1,6 +1,9 @@
 import { FolderOpen, Send } from "lucide-react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { cache } from "react";
+import { getCompanyMarks } from "@/brand/company-marks";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { cn } from "@/components/ui/cn";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -8,8 +11,10 @@ import { Meta, MetaItem } from "@/components/ui/meta";
 import { Panel, listClass } from "@/components/ui/panel";
 import { ScoreBadge } from "@/components/ui/score";
 import { Tag } from "@/components/ui/tag";
+import { formatCount } from "@/estimates/numbers";
 import { requireUser } from "@/lib/auth";
-import { projectHeading, relativeDateTime, shortDate } from "@/lib/format";
+import { relativeDateTime, shortDate } from "@/lib/format";
+import { displayHeading } from "@/lib/sentence-case";
 import { UUID_RE } from "@/lib/validation";
 import { OUTCOMES, type OutcomeCode } from "@/offers/outcomes";
 import { PageHeader } from "../../page-header";
@@ -40,13 +45,26 @@ const PROJECT_LIMIT = 100;
 // Ligne de liste cliquable, empilée : statut, titre, informations.
 const linkRow = "flex min-w-0 flex-col gap-1.5 px-5 py-3.5 transition-colors hover:bg-surface-2 lg:px-6";
 
+/** Le bureau, lu une fois pour le titre de l'onglet et la page (cache de React). */
+const loadArchitect = cache(async (id: string) => {
+  if (!UUID_RE.test(id)) return null;
+  const { supabase } = await requireUser();
+  const { data } = await supabase.from("architect_overview").select("*").eq("id", id).maybeSingle();
+  return data;
+});
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const architect = await loadArchitect((await params).id);
+  return { title: architect?.name ?? "Page introuvable" };
+}
+
 export default async function ArchitectPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!UUID_RE.test(id)) notFound();
   const { supabase } = await requireUser();
 
-  const [{ data: architect }, { data: projects }, { data: sent }] = await Promise.all([
-    supabase.from("architect_overview").select("*").eq("id", id).maybeSingle(),
+  const [architect, { data: projects }, { data: sent }, marks] = await Promise.all([
+    loadArchitect(id),
     supabase
       .from("projects")
       .select("id, title, description, nature, commune, canton, kind, published_on, project_analyses(summary)")
@@ -63,6 +81,7 @@ export default async function ArchitectPage({ params }: { params: Promise<{ id: 
       .eq("group_member", false)
       .order("sent_at", { ascending: false, nullsFirst: false })
       .limit(100),
+    getCompanyMarks(),
   ]);
   if (!architect) notFound();
 
@@ -167,7 +186,7 @@ export default async function ArchitectPage({ params }: { params: Promise<{ id: 
                 <div key={c.label} className="flex items-baseline justify-between gap-4">
                   <dt className="text-muted">{c.label}</dt>
                   <dd className={cn("text-right font-medium tabular-nums", c.tone ?? (c.value === 0 ? "text-muted" : "text-fg"))}>
-                    {c.value.toLocaleString("fr-CH")}
+                    {formatCount(c.value)}
                   </dd>
                 </div>
               ))}
@@ -196,7 +215,7 @@ export default async function ArchitectPage({ params }: { params: Promise<{ id: 
                           {score > 0 && <ScoreBadge score={score} />}
                           <Tag kind={p.kind} />
                         </span>
-                        <span className="line-clamp-2 font-medium text-fg">{projectHeading(p)}</span>
+                        <span className="line-clamp-2 font-medium text-fg">{displayHeading(p)}</span>
                         <Meta>
                           <MetaItem kind="place">{[p.commune, p.canton].filter(Boolean).join(", ")}</MetaItem>
                           <MetaItem kind="date">{p.published_on && `Publié le ${shortDate(p.published_on)}`}</MetaItem>
@@ -218,6 +237,7 @@ export default async function ArchitectPage({ params }: { params: Promise<{ id: 
               <ul className={listClass}>
                 {sent.map((d) => {
                   const outcome = OUTCOMES.find((o) => o.code === (d.outcome ?? "en_attente"));
+                  const mark = marks.get(d.company_id);
                   return (
                     <li key={d.id}>
                       <Link
@@ -225,9 +245,9 @@ export default async function ArchitectPage({ params }: { params: Promise<{ id: 
                         className={cn(linkRow, "sm:flex-row sm:items-start sm:justify-between sm:gap-4")}
                       >
                         <div className="min-w-0 space-y-1">
-                          <p className="line-clamp-2 font-medium text-fg">{projectHeading(d.projects, "Projet")}</p>
+                          <p className="line-clamp-2 font-medium text-fg">{displayHeading(d.projects, { fallback: "Projet" })}</p>
                           <Meta>
-                            <MetaItem kind="company">{d.companies?.name}</MetaItem>
+                            <MetaItem kind="company" marks={mark ? [mark] : undefined}>{mark?.short ?? d.companies?.name}</MetaItem>
                             <MetaItem kind="date">{d.sent_at && `Envoyé le ${shortDate(d.sent_at)}`}</MetaItem>
                             <MetaItem kind="email">{d.recipient_email}</MetaItem>
                           </Meta>

@@ -1,12 +1,17 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { zurichDate, zurichToUtc } from "@/agenda/time";
+import { companyMarksFrom } from "@/brand/company-marks-from";
 import { materialFor } from "@/brand/material";
 import { collectionHealth } from "@/collectors/health";
 import { expiringDocuments } from "@/documents/expiring";
 import type { Database, Json } from "@/lib/database.types";
+import { round2 } from "@/estimates/numbers";
 import { projectHeading, todayZurich } from "@/lib/format";
+import { displayPositions, isAcceptedVersion, wonNet } from "@/quotes/amounts";
+import { coupeLayers, hasCoupe } from "@/quotes/coupe";
+import { parseChosenOptions } from "@/quotes/positions";
 import { pickQuoteSite } from "@/quotes/site";
-import { buildGestures, gestureCount, triProgress, type PlanDocument, type PlanReady } from "./rules";
+import { buildGestures, gestureCount, triProgress, type PlanDocument, type PlanKept, type PlanReady } from "./rules";
 import { DAY_COUNT_KEYS, type DayCountKey, type DayCounts, type DayPlan, type LastWin, type Stakes, type TriDecision } from "./types";
 
 // Calcul du plan du jour, sans Next ni React : la mise en page et l'accueil (client de l'utilisateur, sous RLS) et l'alerte
@@ -38,7 +43,17 @@ function readStakes(data: Json | null, today: string): Stakes {
     const value = record(row[key] ?? null);
     return { amount: Number(value.amount ?? 0) || 0, count: Number(value.count ?? 0) || 0 };
   };
-  return { toSign: part("to_sign"), readWeek: part("read_week"), wonMonth: { ...part("won_month"), month: monthFormat.format(new Date(`${today}T12:00:00Z`)) } };
+  // Le devis quand la case n'en compte qu'un (lien direct vers sa feuille du Suivi).
+  const quoteId = (key: string) => {
+    const value = record(row[key] ?? null).quote_id;
+    return typeof value === "string" ? value : null;
+  };
+  return {
+    toSign: { ...part("to_sign"), quoteId: quoteId("to_sign") },
+    readWeek: { ...part("read_week"), quoteId: quoteId("read_week") },
+    wonMonth: { ...part("won_month"), month: monthFormat.format(new Date(`${today}T12:00:00Z`)) },
+    handed: { count: part("handed").count, quoteId: quoteId("handed") },
+  };
 }
 
 function triFromCounts(counts: Record<DayCountKey, number>, today: string, segments: TriDecision[]) {
@@ -55,7 +70,7 @@ function triFromCounts(counts: Record<DayCountKey, number>, today: string, segme
 
 /**
  * Décomptes du jour en un aller-retour (fonction SQL day_counts), plus les pastilles : reste des 20 du Tri, « À valider »
- * (brouillons avec destinataire, relances, messages prêts) et le nombre de choses à faire.
+ * (brouillons qui peuvent partir, relances, messages prêts) et le nombre de choses à faire.
  */
 export async function computeDayCounts(client: Client, now = new Date()): Promise<DayCounts> {
   const today = todayZurich(now);
@@ -66,7 +81,7 @@ export async function computeDayCounts(client: Client, now = new Date()): Promis
   return {
     ...counts,
     toTriage: tri.remaining,
-    toValidate: counts.drafts_with_recipient + counts.followups_to_validate + counts.ready_contacts,
+    toValidate: counts.drafts_sendable + counts.followups_to_validate + counts.ready_contacts,
     gestures: gestureCount(counts, tri),
   };
 }
@@ -92,6 +107,40 @@ async function quotesById(client: Client, ids: string[]) {
   const { data, error } = await client.from("quotes").select(QUOTE_COLUMNS).in("id", ids);
   fail("des devis", error);
   return data ?? [];
+}
+
+/** Devis prêts à envoyer, avec leurs postes (postes sans prix). */
+async function readyQuotesById(client: Client, ids: string[]) {
+  if (ids.length === 0) return [];
+  const { data, error } = await client.from("quotes").select(`${QUOTE_COLUMNS}, positions`).in("id", ids);
+  fail("des devis prêts", error);
+  return data ?? [];
+}
+
+/** Offres gardées au Tri : la décision, le projet (titre, délai) et ses brouillons encore ouverts. */
+async function keptById(client: Client, projectIds: string[]): Promise<PlanKept[]> {
+  if (projectIds.length === 0) return [];
+  const [decisions, drafts] = await Promise.all([
+    client
+      .from("project_triage")
+      .select("project_id, company_ids, decided_at, projects(title, description, nature, commune, offer_deadline, project_analyses(summary))")
+      .in("project_id", projectIds),
+    client.from("offer_drafts").select("id, project_id, company_id, status").in("project_id", projectIds).in("status", ["brouillon", "pret"]),
+  ]);
+  fail("des offres gardées", decisions.error ?? drafts.error);
+  return (decisions.data ?? []).flatMap((t) =>
+    t.projects
+      ? [
+          {
+            project_id: t.project_id,
+            company_ids: t.company_ids,
+            decided_at: t.decided_at,
+            project: t.projects,
+            drafts: (drafts.data ?? []).filter((d) => d.project_id === t.project_id),
+          },
+        ]
+      : [],
+  );
 }
 
 async function envoisById(client: Client, ids: string[]) {
@@ -138,7 +187,7 @@ async function lastWin(client: Client, now: Date): Promise<LastWin | null> {
     const query = client
       .from("quotes")
       .select(
-        "id, title, accepted_title, client_name, outcome_amount, total, accepted_gross, accepted_at, outcome_updated_at, site_lat, site_lon, site_label, show_site, projects(lat, lon, address, commune, canton), companies(name, cfc_codes)",
+        "id, title, accepted_title, client_name, outcome_amount, total, accepted_gross, accepted_net, accepted_at, accepted_version, version, sent_version, positions, outcome_updated_at, site_lat, site_lon, site_label, show_site, projects(lat, lon, address, commune, canton), companies(name, cfc_codes), quote_acceptances(quote_version, chosen_options)",
       )
       .eq("outcome", "gagne");
     return (
@@ -167,6 +216,18 @@ async function lastWin(client: Client, now: Date): Promise<LastWin | null> {
   for (const q of [...(signed.data ?? []), ...(noted.data ?? [])]) {
     const site = pickQuoteSite({ project: q.projects, quote: q });
     const online = Boolean(q.accepted_at) && q.accepted_gross != null;
+    const material = materialFor(q.companies?.cfc_codes);
+    // Sans lieu : la coupe du devis, à partir de 2 couches comptées, seulement si elle dessine le HT gagné (même règle que
+    // Chantier signé) : la version signée et ses options choisies, ou des postes dont la somme vaut le HT noté.
+    let coupe: LastWin["coupe"] = null;
+    if (!site && (!q.accepted_at || isAcceptedVersion(q))) {
+      const proof = q.accepted_at ? q.quote_acceptances.find((a) => a.quote_version === q.accepted_version) : undefined;
+      const chosen = (proof && parseChosenOptions(proof.chosen_options, Array.isArray(q.positions) ? (q.positions as { option?: boolean }[]) : [])) || new Set<number>();
+      const layers = coupeLayers({ positions: displayPositions(q, chosen), chosen, fallbackMaterial: material, maxLayers: 4 });
+      const sum = round2(layers.reduce((total, layer) => total + (layer.state === "compte" ? (layer.amount ?? 0) : 0), 0));
+      const net = wonNet(q);
+      coupe = hasCoupe(layers) && (q.accepted_at || (net != null && round2(net) === sum)) ? layers : null;
+    }
     wins.push({
       kind: "devis",
       id: q.id,
@@ -174,10 +235,11 @@ async function lastWin(client: Client, now: Date): Promise<LastWin | null> {
       client: q.client_name?.trim() || null,
       amount: online ? { value: q.accepted_gross!, tax: "TTC" } : { value: q.outcome_amount ?? q.total ?? 0, tax: "HT" },
       at: q.accepted_at ?? q.outcome_updated_at!,
-      company: { name: q.companies?.name ?? "Entreprise", material: materialFor(q.companies?.cfc_codes) },
+      company: { name: q.companies?.name ?? "Entreprise", material },
       lat: site?.lat ?? null,
       lon: site?.lon ?? null,
       place: site?.label || null,
+      coupe,
     });
   }
   for (const d of envois.data ?? []) {
@@ -193,40 +255,68 @@ async function lastWin(client: Client, now: Date): Promise<LastWin | null> {
       lat: p?.lat ?? null,
       lon: p?.lon ?? null,
       place: [p?.commune?.trim(), p?.canton].filter(Boolean).join(", ") || null,
+      coupe: null,
     });
   }
   return wins.sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0] ?? null;
 }
 
 /**
- * Plan du jour complet : choses à faire classées, enjeux, progression du Tri, dernier chantier gagné, état de la collecte.
- * counts : décomptes déjà demandés dans la même requête (mise en page), pour ne pas relancer day_counts.
+ * Toutes les entreprises (actives ou non), par nom, avec ce que le plan du jour en lit : choses à faire, mise en route, sceaux.
+ * L'accueil passe la même lecture au calendrier de la semaine (src/today/request.ts) : une seule lecture de la table.
  */
-export async function computeDayPlan(client: Client, now = new Date(), counts?: Promise<DayCounts>): Promise<DayPlan> {
+export async function readPlanCompanies(client: Client) {
+  const { data, error } = await client
+    .from("companies")
+    .select("id, name, cfc_codes, is_active, signatory_name, phone, email, mark_letters")
+    .order("name");
+  fail("des entreprises", error);
+  return data ?? [];
+}
+
+export type PlanCompanyRow = Awaited<ReturnType<typeof readPlanCompanies>>[number];
+
+/**
+ * Plan du jour complet : choses à faire classées, enjeux, progression du Tri, dernier chantier gagné, état de la collecte.
+ * counts : décomptes déjà demandés dans la même requête (mise en page), pour ne pas relancer day_counts ; companies : la
+ * lecture des entreprises déjà lancée (readPlanCompanies), partagée avec « Cette semaine ».
+ */
+export async function computeDayPlan(
+  client: Client,
+  now = new Date(),
+  counts?: Promise<DayCounts>,
+  companies?: Promise<PlanCompanyRow[]>,
+): Promise<DayPlan> {
   const today = todayZurich(now);
 
   // Vague 1 : décomptes, choses à faire une par une, enjeux, entreprises, décisions du tri d'aujourd'hui, collecte.
-  const [dayCounts, gestures, stakes, companies, decisions, health] = await Promise.all([
+  const [dayCounts, gestures, stakes, companyRows, decisions, health] = await Promise.all([
     counts ?? computeDayCounts(client, now),
     client.rpc("day_gestures", { p_today: today }),
     client.rpc("day_stakes", { p_today: today }),
-    client.from("companies").select("id, name, cfc_codes, is_active, signatory_name, phone, email").order("name"),
+    companies ?? readPlanCompanies(client),
     client.from("project_triage").select("decision").gte("decided_at", zurichToUtc(today, "00:00")).order("decided_at").limit(20),
     collectionHealth(client, now.getTime()),
   ]);
   fail("des choses à faire", gestures.error);
   fail("des enjeux", stakes.error);
-  fail("des entreprises", companies.error);
   fail("du tri", decisions.error);
 
-  const rows = gestures.data ?? [];
+  // company_id est nul pour une offre gardée sans entreprise (le type généré l'annonce toujours présent).
+  const rows = (gestures.data ?? []).map((r) => ({ ...r, company_id: (r.company_id as string | null) ?? null }));
   const idsOf = (ref: string, kind?: string) => rows.filter((r) => r.ref === ref && (!kind || r.kind === kind)).map((r) => r.id);
+  const readyIds = new Set(idsOf("devis", "devis_pret"));
 
   // Vague 2 : le détail de ce qui est à faire, seulement ce qui sert.
-  const [messages, quotes, envois, ready, documents, win] = await Promise.all([
+  const [messages, quotes, readyQuotes, envois, kept, ready, documents, win] = await Promise.all([
     openMessages(client, idsOf("devis", "client")),
-    quotesById(client, idsOf("devis")),
+    quotesById(
+      client,
+      idsOf("devis").filter((id) => !readyIds.has(id)),
+    ),
+    readyQuotesById(client, [...readyIds]),
     envoisById(client, idsOf("envoi")),
+    keptById(client, idsOf("projet", "offre_gardee")),
     dayCounts.ready_contacts > 0 ? readyMessages(client) : [],
     dayCounts.documents_expiring > 0 ? expiring(client, today) : [],
     lastWin(client, now),
@@ -234,16 +324,28 @@ export async function computeDayPlan(client: Client, now = new Date(), counts?: 
 
   const segments = (decisions.data ?? []).map((d) => d.decision as TriDecision);
   const tri = triFromCounts(dayCounts, today, segments);
-  const companyRows = companies.data ?? [];
 
   return {
     today,
-    gestures: buildGestures({ today, counts: dayCounts, rows, companies: companyRows, quotes, envois, messages, ready, documents, tri }),
+    gestures: buildGestures({
+      today,
+      counts: dayCounts,
+      rows,
+      companies: companyRows,
+      quotes: [...quotes, ...readyQuotes],
+      envois,
+      kept,
+      messages,
+      ready,
+      documents,
+      tri,
+    }),
     counts: dayCounts,
     stakes: readStakes(stakes.data, today),
     tri,
     lastWin: win,
     companiesCount: companyRows.length,
+    marks: companyMarksFrom(companyRows),
     collection: { stale: health.stale, lastSuccessAt: health.lastSuccessAt },
   };
 }

@@ -1,41 +1,63 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { CountBadge } from "@/components/ui/badge";
 import { Brand } from "@/components/ui/brand";
 import { cn } from "@/components/ui/cn";
+import { originHref } from "@/lib/origins";
 import { AccountMenu } from "./account-menu";
 import { PendingBar, PendingIcon } from "./link-pending";
 import { BADGE_LABELS, NAV_GROUPS, SETTINGS_ITEM, isActive, type NavCounts, type NavItem } from "./nav";
 
-function SidebarLink({ item, pathname, counts }: { item: NavItem; pathname: string; counts?: NavCounts }) {
-  const active = isActive(pathname, item.href);
+/**
+ * Page d'origine (`?depuis=`, src/lib/origins.ts) : sur une fiche ouverte depuis le Tri, l'élément « Tri » du menu est allumé,
+ * sans aria-current (qui reste à la page affichée). null sans origine connue.
+ */
+export function useOriginHref(): string | null {
+  return originHref(useSearchParams().get("depuis"))?.href ?? null;
+}
+
+/** Élément du menu allumé : l'origine si la page en a une, sinon celui de la page affichée. */
+export function isLit(pathname: string, href: string, origin: string | null) {
+  return origin ? href === origin : isActive(pathname, href);
+}
+
+/** Texte lu sur l'élément allumé parce qu'il est la page d'origine, et non la page affichée. */
+export const ORIGIN_SR_TEXT = " (page d'origine)";
+
+function SidebarLink({ item, pathname, origin, counts }: { item: NavItem; pathname: string; origin: string | null; counts?: NavCounts }) {
+  const current = isActive(pathname, item.href);
+  const lit = isLit(pathname, item.href, origin);
   const Icon = item.icon;
   return (
     <Link
       href={item.href}
-      aria-current={active ? "page" : undefined}
+      aria-current={current ? "page" : undefined}
       className={cn(
-        "relative flex h-10 items-center gap-3 rounded-[10px] px-3 text-[15px] transition-colors",
-        active ? "bg-accent-soft font-medium text-fg" : "text-fg-2 hover:bg-surface-2 hover:text-fg",
+        "relative flex h-(--control-h) items-center gap-3 rounded-control border px-3 text-[15px] transition-colors",
+        lit ? "border-line-strong bg-surface font-medium text-fg" : "border-transparent text-fg-2 hover:bg-surface/70 hover:text-fg",
       )}
     >
       <PendingIcon>
-        <Icon className={active ? "text-accent" : "text-muted"} aria-hidden />
+        <Icon className={lit ? "text-fg" : "text-muted"} aria-hidden />
       </PendingIcon>
-      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+      <span className="min-w-0 flex-1 truncate">
+        {item.label}
+        {lit && !current && <span className="sr-only">{ORIGIN_SR_TEXT}</span>}
+      </span>
       {item.badge && counts && <CountBadge value={counts[item.badge]} label={BADGE_LABELS[item.badge]} />}
       <PendingBar className="inset-x-3 bottom-0" />
     </Link>
   );
 }
 
-/** Menu latéral (ordinateur, 1024 px et plus). */
+/** Menu latéral (ordinateur, 1024 px et plus), sur le béton de la page ; l'élément allumé est une feuille blanche à filet. */
 export function Sidebar({ counts, name, email }: { counts: NavCounts; name: string; email: string }) {
   const pathname = usePathname();
+  const origin = useOriginHref();
   return (
-    <aside className="sticky top-0 hidden h-dvh w-[248px] shrink-0 flex-col border-r border-line bg-surface lg:flex">
+    <aside className="sticky top-0 hidden h-dvh w-[248px] shrink-0 flex-col border-r border-line bg-bg lg:flex">
       <div className="flex h-16 shrink-0 items-center px-5">
         <Brand />
       </div>
@@ -46,7 +68,7 @@ export function Sidebar({ counts, name, email }: { counts: NavCounts; name: stri
             <ul className="space-y-0.5">
               {group.items.map((item) => (
                 <li key={item.href}>
-                  <SidebarLink item={item} pathname={pathname} counts={counts} />
+                  <SidebarLink item={item} pathname={pathname} origin={origin} counts={counts} />
                 </li>
               ))}
             </ul>
@@ -54,7 +76,7 @@ export function Sidebar({ counts, name, email }: { counts: NavCounts; name: stri
         ))}
       </nav>
       <div className="shrink-0 space-y-1 border-t border-line p-3">
-        <SidebarLink item={SETTINGS_ITEM} pathname={pathname} />
+        <SidebarLink item={SETTINGS_ITEM} pathname={pathname} origin={origin} />
         <AccountMenu name={name} email={email} variant="sidebar" />
       </div>
     </aside>

@@ -1,5 +1,7 @@
 import { MessagesSquare } from "lucide-react";
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -8,7 +10,9 @@ import { Meta, MetaItem } from "@/components/ui/meta";
 import { Panel } from "@/components/ui/panel";
 import { readContactContent } from "@/contacts/content";
 import { requireUser } from "@/lib/auth";
-import { projectHeading, todayZurich } from "@/lib/format";
+import { todayZurich } from "@/lib/format";
+import { originHref } from "@/lib/origins";
+import { displayHeading } from "@/lib/sentence-case";
 import { UUID_RE } from "@/lib/validation";
 import { companiesWithMail } from "@/mail/send";
 import { signatureBlock } from "@/offers/emails";
@@ -16,18 +20,51 @@ import { PageHeader } from "../../../page-header";
 import { contactStatusBadge, shortCompanyName } from "../../../tri/labels";
 import { ContactEditor, type EditorCompany } from "./contact-editor";
 
-export default async function ContactPage({ params }: { params: Promise<{ id: string }> }) {
+/** Le projet, lu une fois pour le titre de l'onglet et la page (cache de React, une lecture par requête). */
+const readProject = cache(async (id: string) => {
+  const { supabase } = await requireUser();
+  const { data } = await supabase
+    .from("projects")
+    .select("id, title, description, nature, commune, architect, architect_id, project_analyses(summary)")
+    .eq("id", id)
+    .maybeSingle();
+  return data;
+});
+
+// Le titre de (app)/not-found.tsx n'est pas appliqué par Next : un projet inconnu donne lui-même « Page introuvable ».
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
+  if (!UUID_RE.test(id) || !(await readProject(id))) return { title: "Page introuvable" };
+  return { title: "Message commun" };
+}
+
+/** Retour vers la fiche du lieu, avec l'origine qu'elle avait (« Tri », la liste de Projets…), comme le retour de la fiche. */
+function projectBack(id: string, depuis: unknown, liste: unknown) {
+  const origin = typeof depuis === "string" ? originHref(depuis) : null;
+  if (!origin) return `/projets/${id}`;
+  const query = new URLSearchParams({ depuis: origin.origin });
+  if (origin.origin === "projets" && typeof liste === "string" && liste) query.set("liste", liste);
+  return `/projets/${id}?${query.toString()}`;
+}
+
+export default async function ContactPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ depuis?: string | string[]; liste?: string | string[] }>;
+}) {
+  const [{ id }, { depuis, liste }] = await Promise.all([params, searchParams]);
   if (!UUID_RE.test(id)) notFound();
   const { supabase } = await requireUser();
-  const [{ data: project }, { data: contact }, { data: matches }] = await Promise.all([
-    supabase.from("projects").select("id, title, description, nature, commune, architect, architect_id, project_analyses(summary)").eq("id", id).maybeSingle(),
+  const [project, { data: contact }, { data: matches }] = await Promise.all([
+    readProject(id),
     supabase.from("project_contacts").select("*").eq("project_id", id).maybeSingle(),
     supabase.from("project_matches").select("company_id, score").eq("project_id", id),
   ]);
   if (!project) notFound();
-  const heading = projectHeading(project, "Chantier");
-  const back = { href: `/projets/${id}`, label: "Projet" };
+  const heading = displayHeading(project, { fallback: "Chantier" });
+  const back = { href: projectBack(id, depuis, liste), label: "Projet" };
 
   if (!contact) {
     return (

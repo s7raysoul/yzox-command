@@ -1,11 +1,10 @@
 import { zurichDate, zurichTime } from "@/agenda/time";
 import { daysBetween } from "@/documents/status";
+import { clockLabel, shortDate } from "@/lib/format";
 import { cn } from "./cn";
 import { Deadline } from "./deadline";
 
 // Jours AAAA-MM-JJ lus à midi UTC : le jour affiché ne bouge pas avec le fuseau du serveur.
-const shortDay = new Intl.DateTimeFormat("fr-CH", { day: "numeric", month: "short", timeZone: "UTC" });
-const shortDayYear = new Intl.DateTimeFormat("fr-CH", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const longDay = new Intl.DateTimeFormat("fr-CH", { day: "numeric", month: "long", timeZone: "UTC" });
 const longDayYear = new Intl.DateTimeFormat("fr-CH", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
@@ -15,8 +14,8 @@ function dayOf(value: string) {
 }
 
 function formatDay(day: string, today: string, long: boolean) {
+  if (!long) return shortDate(day, today);
   const sameYear = day.slice(0, 4) === today.slice(0, 4);
-  if (!long) return (sameYear ? shortDay : shortDayYear).format(new Date(`${day}T12:00:00Z`));
   // Phrase lue à voix haute : « le 1er octobre », pas « le 1 octobre ».
   return (sameYear ? longDay : longDayYear).format(new Date(`${day}T12:00:00Z`)).replace(/^1 /, "1er ");
 }
@@ -36,6 +35,9 @@ const upperFirst = (text: string) => text.charAt(0).toUpperCase() + text.slice(1
  * d'offre (end, jour ; endTime, instant exact s'il est connu), avec un repère jaune « aujourd'hui ».
  * Sans fin connue (Genève), la ligne finit en tirets ; une fin dépassée passe la ligne en rouge.
  * startLabel : « Déposé le » pour Genève (défaut « Publié le »).
+ * size="sm" : la ligne seule (11 px, repère de 8 px), en line-strong, sans les libellés dessous (la phrase lue reste) : colonne
+ * vertébrale des lignes de Projets et des lettres d'À valider, où trente traits sombres domineraient la liste. L'appelant ne
+ * la pose pas sans fin connue ni pour une fenêtre close.
  */
 export function Cote({
   start,
@@ -44,6 +46,7 @@ export function Cote({
   today,
   endTime,
   startLabel = "Publié le",
+  size = "md",
   className,
 }: {
   start: string | null;
@@ -52,6 +55,7 @@ export function Cote({
   today: string;
   endTime?: string | null;
   startLabel?: string;
+  size?: "md" | "sm";
   className?: string;
 }) {
   const startDay = start ? dayOf(start) : null;
@@ -70,7 +74,7 @@ export function Cote({
 
   // Heure exacte du délai (« 11 h », « 11 h 30 »), sauf minuit par défaut.
   const clock = endTime && endTime.length > 10 ? zurichTime(endTime) : null;
-  const hour = clock && clock !== "00:00" ? clock.replace(":", " h ").replace(/^0/, "").replace(/ h 00$/, " h") : null;
+  const hour = clock && clock !== "00:00" ? clockLabel(clock) : null;
 
   const missingEnd = endLabel === "Fin d'enquête" ? "Fin d'enquête non publiée" : `${endLabel} : date non publiée`;
   const spoken = [
@@ -82,38 +86,45 @@ export function Cote({
     .filter(Boolean)
     .join(", ");
 
-  const line = overdue ? "bg-danger" : "bg-fg-2";
+  const small = size === "sm";
+  const line = overdue ? "bg-danger" : small ? "bg-line-strong" : "bg-fg-2";
+  const dashed = small ? "border-line-strong" : "border-fg-2";
 
   return (
     <div className={cn("min-w-0", className)}>
       <div aria-hidden>
         {/* Hauteur impaire : la ligne de 1 px tombe sur un pixel entier. */}
-        <div className="relative mx-2 h-[15px]">
+        <div className={cn("relative mx-2", small ? "h-[11px]" : "h-[15px]")}>
           {endDay ? (
             <span className={cn("absolute inset-x-0 top-1/2 h-px -translate-y-1/2", line)} />
           ) : (
             <>
-              <span className="absolute left-0 top-1/2 h-px -translate-y-1/2 bg-fg-2" style={{ width: left }} />
-              <span className="absolute right-0 top-1/2 -translate-y-1/2 border-t border-dashed border-fg-2" style={{ left }} />
+              <span className={cn("absolute left-0 top-1/2 h-px -translate-y-1/2", line)} style={{ width: left }} />
+              <span className={cn("absolute right-0 top-1/2 -translate-y-1/2 border-t border-dashed", dashed)} style={{ left }} />
             </>
           )}
           {/* Traits d'extrémité obliques de la cote ; aucun à droite quand la fin n'est pas connue. */}
           <span className={cn("absolute left-0 top-1/2 h-2.5 w-px -translate-x-1/2 -translate-y-1/2 rotate-45", line)} />
           {endDay && <span className={cn("absolute right-0 top-1/2 h-2.5 w-px translate-x-1/2 -translate-y-1/2 rotate-45", line)} />}
-          <span className="absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-signal ring-2 ring-surface" style={{ left }} />
+          <span
+            className={cn("absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-signal ring-2 ring-surface", small ? "size-2" : "size-2.5")}
+            style={{ left }}
+          />
         </div>
-        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-small max-[359px]:flex-col max-[359px]:items-start">
-          {startDay && (
-            <span className="text-muted tabular-nums">
-              {startLabel} {formatDay(startDay, today, false)}
-            </span>
-          )}
-          {endDay ? (
-            <Deadline date={endTime ?? end} label={endLabel} today={today} className="ml-auto max-[359px]:ml-0" />
-          ) : (
-            <span className="ml-auto text-muted max-[359px]:ml-0">{missingEnd}</span>
-          )}
-        </div>
+        {!small && (
+          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-small max-[359px]:flex-col max-[359px]:items-start">
+            {startDay && (
+              <span className="text-muted tabular-nums">
+                {startLabel} {formatDay(startDay, today, false)}
+              </span>
+            )}
+            {endDay ? (
+              <Deadline date={endTime ?? end} label={endLabel} today={today} className="ml-auto max-[359px]:ml-0" />
+            ) : (
+              <span className="ml-auto text-muted max-[359px]:ml-0">{missingEnd}</span>
+            )}
+          </div>
+        )}
       </div>
       <span className="sr-only">{upperFirst(spoken)}.</span>
     </div>

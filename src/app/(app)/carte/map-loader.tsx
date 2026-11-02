@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import type { MapBase, MapProject } from "./types";
+import type { MapBase, MapData, MapFocus } from "./types";
 
 // Leaflet a besoin du navigateur (window) : la carte n'est chargée que côté client, et seulement sur cette page.
 const ProjectMap = dynamic(() => import("./project-map"), {
@@ -16,6 +16,6 @@ const ProjectMap = dynamic(() => import("./project-map"), {
   ),
 });
 
-export function MapLoader({ projects, base }: { projects: MapProject[]; base: MapBase | null }) {
-  return <ProjectMap projects={projects} base={base} />;
+export function MapLoader(props: { data: MapData; base: MapBase | null; focus: MapFocus | null; today: string; days: number }) {
+  return <ProjectMap {...props} />;
 }

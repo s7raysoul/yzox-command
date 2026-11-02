@@ -1,22 +1,22 @@
 import { Deadline } from "@/components/ui/deadline";
 import { Metre } from "@/components/ui/metre";
-import { formatChf } from "@/offers/outcomes";
+import { Montant } from "@/components/ui/montant";
 import { triProgressSentence } from "@/today/rules";
 import type { Geste } from "@/today/types";
 import { GesteIcon } from "./geste-icon";
-import { GesteButton, GesteCompanies } from "./geste-row";
-import { HandledButton } from "./handled-button";
+import { GesteButton, GesteCompanies, type CompanyMarks } from "./geste-row";
+import { DismissButton, HandledButton } from "./handled-button";
 
 /**
  * « Maintenant » : la chose à faire la plus importante, sans libellé visible (son titre est le h2 de la section). Elle porte
  * le seul bouton principal de la page, en 48 px, visible sans défiler au téléphone.
  */
-export function NowCard({ geste, today }: { geste: Geste; today: string }) {
+export function NowCard({ geste, today, marks }: { geste: Geste; today: string; marks: CompanyMarks }) {
   return (
     <section aria-label="Maintenant" className="min-w-0 space-y-4 rounded-panel border border-line-strong bg-surface p-5 lg:p-6">
       <div className="flex min-w-0 items-center gap-3">
         <GesteIcon kind={geste.kind} tone={geste.tone} />
-        <GesteCompanies companies={geste.companies} className="flex-1" />
+        <GesteCompanies companies={geste.companies} marks={marks} className="flex-1" />
         {geste.due && <Deadline date={geste.due.date} label={geste.due.label} today={today} className="ml-auto" />}
       </div>
 
@@ -28,8 +28,8 @@ export function NowCard({ geste, today }: { geste: Geste; today: string }) {
       </div>
 
       {geste.amount && (
-        <p className="text-[28px] leading-8 font-semibold text-fg tabular-nums">
-          {formatChf(geste.amount.value)} <span className="text-small font-medium text-muted">{geste.amount.tax}</span>
+        <p className="text-fg">
+          <Montant value={geste.amount.value} tax={geste.amount.tax} size="xl" />
         </p>
       )}
 
@@ -44,6 +44,7 @@ export function NowCard({ geste, today }: { geste: Geste; today: string }) {
         <GesteButton action={geste.primary} variant="primary" className="h-12 w-full text-body sm:w-auto" />
         {geste.secondary && <GesteButton action={geste.secondary} variant="secondary" className="w-full sm:w-auto" />}
         {geste.handleQuoteId && <HandledButton quoteId={geste.handleQuoteId} gesteKey={geste.key} className="w-full sm:w-auto" />}
+        {geste.dismissQuoteId && <DismissButton quoteId={geste.dismissQuoteId} gesteKey={geste.key} size="sm" className="w-full sm:w-auto" />}
       </div>
     </section>
   );

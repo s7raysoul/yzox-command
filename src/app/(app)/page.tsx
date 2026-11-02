@@ -1,24 +1,29 @@
 import { Building2, Plus, TriangleAlert } from "lucide-react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Notice } from "@/components/ui/notice";
 import { Panel } from "@/components/ui/panel";
+import { Revele } from "@/components/ui/revele";
 import { Stakes } from "@/components/ui/stakes";
 import { getProfile, requireUser } from "@/lib/auth";
 import { shortDate, todayZurich } from "@/lib/format";
 import { displayName } from "@/team/rules";
-import { getDayPlan } from "@/today/request";
+import { getDayPlan, getPlanCompanies } from "@/today/request";
 import { longWeekday } from "@/today/rules";
 import type { DayPlan } from "@/today/types";
 import { DayDone } from "./_accueil/day-done";
-import { Ensuite } from "./_accueil/geste-row";
+import { Ensuite, type CompanyMarks } from "./_accueil/geste-row";
 import { HandledFocus } from "./_accueil/handled-button";
 import { LastWinCard } from "./_accueil/last-win-card";
 import { NewQuoteMenu } from "./_accueil/new-quote-menu";
 import { NowCard } from "./_accueil/now-card";
 import { WeekDeadlines, WeekDeadlinesSkeleton, loadWeekEvents } from "./_accueil/week-deadlines";
+
+// Le modèle « %s — Yzox » de la mise en page ne s'applique pas à la page de son propre segment : titre entier.
+export const metadata: Metadata = { title: { absolute: "Accueil — Yzox" } };
 
 function capitalize(text: string) {
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -35,7 +40,7 @@ function planSentence(count: number) {
 function staleCollection({ lastSuccessAt }: DayPlan["collection"], today: string) {
   if (!lastSuccessAt) return "Collecte en retard : aucune collecte réussie pour l'instant.";
   // « 28 oct. » finit déjà la phrase ; « 28 mai » non.
-  const day = (shortDate(lastSuccessAt, today) ?? "").replace(/^1 /, "1er ").replace(/([^.])$/, "$1.");
+  const day = (shortDate(lastSuccessAt, today) ?? "").replace(/([^.])$/, "$1.");
   return `Collecte en retard : dernière le ${day}`;
 }
 
@@ -46,19 +51,24 @@ function staleCollection({ lastSuccessAt }: DayPlan["collection"], today: string
  */
 export default async function HomePage() {
   const { supabase, user } = await requireUser();
-  // Lancée tout de suite, attendue sous Suspense : l'agenda se lit pendant le plan du jour, pas après.
+  // Lancée tout de suite, attendue sous Suspense : l'agenda se lit pendant le plan du jour, pas après, avec les entreprises
+  // que le plan lit de son côté (même lecture, partagée par le cache de la requête).
   const weekToday = todayZurich();
-  const weekEvents = loadWeekEvents(supabase, weekToday);
-  const [plan, profile, companies] = await Promise.all([
+  const weekEvents = loadWeekEvents(supabase, weekToday, getPlanCompanies());
+  const [plan, profile] = await Promise.all([
     // Un échec du calcul ne fait pas tomber la page : l'en-tête reste, avec un avis.
     getDayPlan().catch((error: unknown) => {
       console.error("Accueil : plan du jour", error);
       return null;
     }),
     getProfile(supabase, user.id),
-    // Toutes les entreprises (actives ou non) : chacune peut établir un devis sur plans.
-    supabase.from("companies").select("id, name").order("name"),
   ]);
+  // Toutes les entreprises (actives ou non), par nom : chacune peut établir un devis sur plans. Le plan les a déjà lues (une
+  // seule lecture par accueil) ; elles ne sont relues que s'il a échoué.
+  const marks: CompanyMarks = plan?.marks ?? new Map();
+  const companies = plan
+    ? [...plan.marks.values()].map(({ id, name }) => ({ id, name }))
+    : ((await supabase.from("companies").select("id, name").order("name")).data ?? []);
 
   const today = plan?.today ?? weekToday;
   // Nom complet du profil (« Fabrice Sousa »), sinon le début de l'e-mail.
@@ -66,72 +76,74 @@ export default async function HomePage() {
   const [now, ...next] = plan?.gestures ?? [];
 
   return (
-    <div className="space-y-8 lg:space-y-10">
-      <header className="flex min-w-0 items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h1 className="font-display text-page-sm text-fg lg:text-page">Bonjour {greetingName}</h1>
-          <p className="mt-1.5 text-body text-muted">
-            <span className="text-fg-2">{capitalize(longWeekday(today, today))}.</span>
-            {plan && ` ${planSentence(plan.gestures.length)}`}
-          </p>
-          {plan?.collection.stale && (
-            <p className="mt-1.5 flex items-start gap-1.5 text-small text-warning">
-              <TriangleAlert className="mt-px size-4 shrink-0" aria-hidden />
-              <span className="min-w-0">
-                {staleCollection(plan.collection, today)}{" "}
-                <Link href="/parametres#collecte" className="font-medium text-accent hover:underline">
-                  Voir les sources
-                </Link>
-              </span>
+    <Revele>
+      <div className="space-y-8 lg:space-y-10">
+        <header className="flex min-w-0 items-start justify-between gap-4">
+          <div className="min-w-0">
+            <h1 className="font-display text-page-m text-fg lg:text-page">Bonjour {greetingName}</h1>
+            <p className="mt-1.5 text-body text-muted">
+              <span className="text-fg-2">{capitalize(longWeekday(today, today))}.</span>
+              {plan && ` ${planSentence(plan.gestures.length)}`}
             </p>
-          )}
-        </div>
-        <NewQuoteMenu companies={companies.data ?? []} className="shrink-0 max-lg:hidden" />
-      </header>
-
-      {plan === null ? (
-        <Notice tone="warning" icon={<TriangleAlert aria-hidden />}>
-          Le plan du jour n&apos;a pas pu être calculé. Rechargez la page dans un instant.
-        </Notice>
-      ) : (
-        <HandledFocus nowTitle={now?.title ?? null} keys={plan.gestures.map((g) => g.key)}>
-          {/* En jeu est rendu deux fois : en rangées dans la colonne de gauche au téléphone, en colonne à droite sur ordinateur. */}
-          <div className="grid items-start gap-6 lg:grid-cols-12 lg:gap-8">
-            <div className="flex min-w-0 flex-col gap-6 lg:col-span-7 lg:gap-8">
-              {plan.companiesCount === 0 ? (
-                <Panel>
-                  <EmptyState
-                    icon={<Building2 aria-hidden />}
-                    title="Ajoutez vos entreprises"
-                    action={
-                      <ButtonLink href="/entreprises/nouvelle" variant="primary" icon={<Plus aria-hidden />}>
-                        Ajouter une entreprise
-                      </ButtonLink>
-                    }
-                  >
-                    Leurs métiers et leurs cantons servent à trier les chantiers.
-                  </EmptyState>
-                </Panel>
-              ) : now ? (
-                // Clé de la chose à faire : la suivante repart d'une carte neuve, sans l'état « Marquer comme répondu » de la précédente.
-                <NowCard key={now.key} geste={now} today={today} />
-              ) : (
-                <DayDone counts={plan.counts} />
-              )}
-              <Stakes stakes={plan.stakes} className="lg:hidden" />
-              {plan.companiesCount > 0 && <Ensuite gestures={next} today={today} />}
-            </div>
-
-            <div className="flex min-w-0 flex-col gap-6 lg:col-span-5 lg:gap-8">
-              <Stakes stakes={plan.stakes} layout="column" className="max-lg:hidden" />
-              {plan.lastWin && <LastWinCard win={plan.lastWin} today={today} />}
-              <Suspense fallback={<WeekDeadlinesSkeleton />}>
-                <WeekDeadlines events={weekEvents} today={weekToday} />
-              </Suspense>
-            </div>
+            {plan?.collection.stale && (
+              <p className="mt-1.5 flex items-start gap-1.5 text-small text-warning">
+                <TriangleAlert className="mt-px size-4 shrink-0" aria-hidden />
+                <span className="min-w-0">
+                  {staleCollection(plan.collection, today)}{" "}
+                  <Link href="/parametres#collecte" className="font-medium text-accent hover:underline">
+                    Voir les sources
+                  </Link>
+                </span>
+              </p>
+            )}
           </div>
-        </HandledFocus>
-      )}
-    </div>
+          <NewQuoteMenu companies={companies} className="shrink-0 max-lg:hidden" />
+        </header>
+
+        {plan === null ? (
+          <Notice tone="warning" icon={<TriangleAlert aria-hidden />}>
+            Le plan du jour n&apos;a pas pu être calculé. Rechargez la page dans un instant.
+          </Notice>
+        ) : (
+          <HandledFocus nowTitle={now?.title ?? null} keys={plan.gestures.map((g) => g.key)}>
+            {/* En jeu est rendu deux fois : en rangées dans la colonne de gauche au téléphone, en colonne à droite sur ordinateur. */}
+            <div className="grid items-start gap-6 lg:grid-cols-12 lg:gap-8">
+              <div className="flex min-w-0 flex-col gap-6 lg:col-span-7 lg:gap-8">
+                {plan.companiesCount === 0 ? (
+                  <Panel>
+                    <EmptyState
+                      icon={<Building2 aria-hidden />}
+                      title="Ajoutez vos entreprises"
+                      action={
+                        <ButtonLink href="/entreprises/nouvelle" variant="primary" icon={<Plus aria-hidden />}>
+                          Ajouter une entreprise
+                        </ButtonLink>
+                      }
+                    >
+                      Leurs métiers et leurs cantons servent à trier les chantiers.
+                    </EmptyState>
+                  </Panel>
+                ) : now ? (
+                  // Clé de la chose à faire : la suivante repart d'une carte neuve, sans l'état « Marquer comme répondu » de la précédente.
+                  <NowCard key={now.key} geste={now} today={today} marks={marks} />
+                ) : (
+                  <DayDone counts={plan.counts} />
+                )}
+                <Stakes stakes={plan.stakes} className="lg:hidden" />
+                {plan.companiesCount > 0 && <Ensuite gestures={next} today={today} marks={marks} />}
+              </div>
+
+              <div className="flex min-w-0 flex-col gap-6 lg:col-span-5 lg:gap-8">
+                <Stakes stakes={plan.stakes} layout="column" className="max-lg:hidden" />
+                {plan.lastWin && <LastWinCard win={plan.lastWin} today={today} marks={marks} />}
+                <Suspense fallback={<WeekDeadlinesSkeleton />}>
+                  <WeekDeadlines events={weekEvents} today={weekToday} marks={marks} />
+                </Suspense>
+              </div>
+            </div>
+          </HandledFocus>
+        )}
+      </div>
+    </Revele>
   );
 }

@@ -29,7 +29,7 @@ const TYPES: Record<(typeof PLAN_EXTENSIONS)[number], string> = {
 
 // Cases des entreprises, à l'allure de celles de la fiche entreprise ; une entreprise sans prix reste visible mais grisée.
 const chipClass =
-  "inline-flex min-h-10 max-w-full cursor-pointer items-center gap-2.5 rounded-control border border-line-strong bg-surface px-3 py-2 text-left text-small text-fg-2 transition-colors select-none hover:border-faint hover:bg-surface-2 has-checked:border-accent has-checked:bg-accent-soft has-checked:text-fg has-disabled:cursor-not-allowed has-disabled:opacity-60 has-disabled:hover:border-line-strong has-disabled:hover:bg-surface";
+  "inline-flex min-h-(--control-h) max-w-full cursor-pointer items-center gap-2.5 rounded-control border border-line-strong bg-surface px-3 py-2 text-left text-small text-fg-2 transition-colors select-none hover:border-faint hover:bg-surface-2 has-checked:border-accent has-checked:bg-accent-soft has-checked:text-fg has-disabled:cursor-not-allowed has-disabled:opacity-60 has-disabled:hover:border-line-strong has-disabled:hover:bg-surface";
 
 type Stage = { kind: "upload"; current: number } | { kind: "create" } | null;
 

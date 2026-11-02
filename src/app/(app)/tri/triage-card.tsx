@@ -8,10 +8,16 @@ import { Meta, MetaItem } from "@/components/ui/meta";
 import { SCORE_LABELS, ScoreBadge, ScoreBars } from "@/components/ui/score";
 import { SiteThumb } from "@/components/ui/site-thumb";
 import { Tag } from "@/components/ui/tag";
+import { displayHeading } from "@/lib/sentence-case";
 import { joinFr, whyText } from "./labels";
 import type { TriageCard } from "./load";
 
 const REACH_ICONS = { email: Mail, telephone: Phone, courrier: Mailbox } as const;
+
+/** Titre affiché d'une carte : celui choisi au chargement (résumé de l'IA d'abord), en casse de phrase s'il crie (simap). */
+export function cardHeading(card: Pick<TriageCard, "heading" | "commune">) {
+  return displayHeading({ title: card.heading, description: null, nature: null, commune: card.commune });
+}
 
 /** Phrase terminée par un point, sans en doubler un (« Ferme le 14 nov. »). */
 function sentence(text: string) {
@@ -77,7 +83,7 @@ export function TriageCardView({
             <Tag kind={card.kind} />
             <ScoreBadge score={card.bestScore} />
           </div>
-          <h2 className="line-clamp-3 font-display text-section text-fg">{card.heading}</h2>
+          <h2 className="line-clamp-3 font-display text-section text-fg">{cardHeading(card)}</h2>
           {(card.address || parcel) && (
             <Meta>
               <MetaItem kind="place" wrap>
@@ -107,7 +113,7 @@ export function TriageCardView({
                     title={company.name}
                     onClick={() => onToggle(company.id)}
                     className={cn(
-                      "inline-flex h-10 max-w-full items-center gap-1.5 rounded-full border px-2.5 text-small font-medium transition-colors disabled:opacity-50",
+                      "inline-flex h-(--control-h) max-w-full items-center gap-1.5 rounded-full border px-2.5 text-small font-medium transition-colors disabled:opacity-50",
                       on ? "border-accent bg-accent-soft text-accent" : "border-line-strong text-muted hover:border-faint hover:text-fg-2",
                     )}
                   >
@@ -142,7 +148,7 @@ export function TriageCardView({
           )}
         </div>
 
-        <Link href={`/projets/${card.projectId}`} className="-my-2 inline-flex min-h-10 items-center text-small font-medium text-accent hover:underline">
+        <Link href={`/projets/${card.projectId}?depuis=tri`} className="-my-2 inline-flex min-h-(--control-h) items-center text-small font-medium text-accent hover:underline">
           Voir la fiche du projet
         </Link>
       </div>

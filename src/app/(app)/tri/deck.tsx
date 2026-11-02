@@ -22,7 +22,7 @@ import { REASON_OPTIONS, ReasonSheet } from "./reason-sheet";
 import { SnoozeSheet, type SnoozeChoice } from "./snooze-sheet";
 import { useFirstVisitGuide, useOncePerSession } from "./storage";
 import { TriIllustration } from "./tri-illustration";
-import { TriageCardView } from "./triage-card";
+import { TriageCardView, cardHeading } from "./triage-card";
 
 // Paquet de cartes du tri : un lot de 20 chantiers figé à l'ouverture (un rafraîchissement du serveur ne fait ni sauter ni
 // revenir de carte), décisions appliquées tout de suite à l'écran puis confirmées par le serveur, annulables 6 secondes.
@@ -94,6 +94,15 @@ function prefersReducedMotion() {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
+/** Vibration de 8 ms à chaque décision, sans réglage ; absente (iPhone) ou refusée par le navigateur : rien ne se passe. */
+function buzz() {
+  try {
+    navigator.vibrate?.(8);
+  } catch {
+    // Vibration refusée par le navigateur : la décision reste prise.
+  }
+}
+
 /** Position de la carte pendant le geste ; seule l'étiquette apparaît quand l'appareil réduit les animations. */
 function paintSwipe(el: HTMLElement, dx: number, width: number, reduced: boolean) {
   const progress = width > 0 ? Math.min(1, Math.abs(dx) / (width * SWIPE_RATIO)) : 0;
@@ -153,6 +162,8 @@ export function Deck({
   const [unchecked, setUnchecked] = useState<Record<string, string[]>>({});
   const [sheet, setSheet] = useState<SheetState>(null);
   const [toast, setToast] = useState<Toast | null>(null);
+  // Case du mètre remplie par la dernière décision de cette page : elle se remplit d'un cran ; une annulation l'efface.
+  const [cran, setCran] = useState<number | null>(null);
   const seq = useRef(0);
   const undoWanted = useRef<number | null>(null);
   const focusNext = useRef(false);
@@ -286,6 +297,7 @@ export function Deck({
       next.delete(card.projectId);
       return next;
     });
+    setCran(null);
     // Une carte d'un lot déjà terminé revient en tête du nouveau.
     setBatch((prev) => (prev.some((c) => c.projectId === card.projectId) ? prev : [card, ...prev]));
     setPromoted(card.projectId);
@@ -300,6 +312,9 @@ export function Deck({
     // Un premier geste montre le guide compris : il se retire, et la barre « Annuler » ne cache pas le titre de la carte suivante.
     if (guideVisible) dismissGuide();
     focusNext.current = true;
+    // La décision s'ajoute au bout des segments du mètre (décisions du jour, puis celles de cette page) : sa case prend le cran.
+    setCran(decisionsToday.segments.length + pending.length);
+    buzz();
     setDecided((prev) => new Map(prev).set(id, decision));
     setPromoted((p) => (p === id ? null : p));
     setToast({ token, text: optimistic, tone: "info", pending: true, card, undo: null });
@@ -312,6 +327,7 @@ export function Deck({
             next.delete(id);
             return next;
           });
+          setCran(null);
           setPromoted(id);
           focusNext.current = true;
           setToast({ token, text: result.error, tone: "error", pending: false, card: null, undo: null });
@@ -403,7 +419,7 @@ export function Deck({
       openSheet("snooze", current);
     } else if (key === "Enter" && (target === document.body || target === cardRef.current)) {
       event.preventDefault();
-      router.push(`/projets/${current.projectId}`);
+      router.push(`/projets/${current.projectId}?depuis=tri`);
     }
   });
 
@@ -533,16 +549,18 @@ export function Deck({
     <div className="space-y-6 lg:space-y-8">
       <header>
         <div className="flex items-start justify-between gap-3">
+          {/* 24/30 au téléphone : en 28/36, avec l'avis et le guide au doigt, il ne restait que 13,5 px sous le titre de la carte (390 × 844). */}
           <h1 className="font-display text-page-sm text-fg lg:text-page">Tri des chantiers</h1>
+          {/* Au doigt, 44 px de cible ; la marge négative plus grande garde la rangée du titre à 32 px (critère de hauteur). */}
           {readyCount > 0 && (
-            <a href="#prets" className="-my-1 inline-flex h-10 shrink-0 items-center rounded-full">
+            <a href="#prets" className="-my-1 inline-flex h-10 shrink-0 items-center rounded-full pointer-coarse:-my-1.5 pointer-coarse:h-11">
               <span className={badgeClass("signal")}>{count(readyCount, "prêt", "prêts")} à partir</span>
             </a>
           )}
         </div>
         {progressLine && (
           <div className="mt-3">
-            <Metre target={progress.target} segments={progress.segments} current={Boolean(current)} />
+            <Metre target={progress.target} segments={progress.segments} current={Boolean(current)} cranIndex={cran ?? undefined} />
             <p className="mt-1 text-muted tabular-nums">{progressLine}</p>
           </div>
         )}
@@ -556,7 +574,7 @@ export function Deck({
           <div className="space-y-4 max-lg:mb-6 lg:col-span-5 lg:col-start-8 lg:row-start-1">
             {avis.length > 0 && (
               <details className="group rounded-row border border-line bg-surface">
-                <summary className="flex h-[42px] cursor-pointer list-none items-center gap-2 px-3 text-small [&::-webkit-details-marker]:hidden">
+                <summary className="flex h-[42px] cursor-pointer pointer-coarse:h-11 list-none items-center gap-2 px-3 text-small [&::-webkit-details-marker]:hidden">
                   {avis.some((a) => a.warning) ? (
                     <TriangleAlert className="size-4 shrink-0 text-warning" aria-hidden />
                   ) : (
@@ -594,7 +612,7 @@ export function Deck({
               key={current.projectId}
               ref={cardRef}
               tabIndex={-1}
-              aria-label={`Chantier ${position} sur ${batch.length} : ${current.heading}`}
+              aria-label={`Chantier ${position} sur ${batch.length} : ${cardHeading(current)}`}
               onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}
               onPointerUp={onPointerUp}
@@ -763,7 +781,7 @@ export function Deck({
                     {/* Colonne étroite : le résumé a toute la largeur, l'échéance passe à droite de la commune. */}
                     <button type="button" onClick={() => bringForward(card.projectId)} className={cn(rowClass, "w-full text-left")}>
                       <span className="block min-w-0 flex-1 space-y-1">
-                        <span className="block truncate font-medium text-fg">{card.heading}</span>
+                        <span className="block truncate font-medium text-fg">{cardHeading(card)}</span>
                         <span className="flex min-w-0 items-center justify-between gap-3 text-small text-muted">
                           <MetaItem kind="place">{[card.commune, card.canton].filter(Boolean).join(", ")}</MetaItem>
                           <Deadline

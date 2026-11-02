@@ -6,6 +6,7 @@ import { fillDraftRecipients } from "@/architects/recipients";
 import { PLACEHOLDER_ERROR, hasPlaceholder, readContactContent, type ContactContent } from "@/contacts/content";
 import { RECIPIENT_SOURCES, postalLines } from "@/contacts/resolve";
 import { CALL_RESPONSES, callFollowUp, sendContact, type CallResponse } from "@/contacts/send";
+import { formatCount } from "@/estimates/numbers";
 import { requireUser } from "@/lib/auth";
 import type { Database, Json } from "@/lib/database.types";
 import { todayZurich } from "@/lib/format";
@@ -153,7 +154,7 @@ export async function saveContact(contactId: string, _prev: ContactActionState, 
   for (const [key, max, label] of TEXTS) {
     const value = field(formData, key);
     if (value === null) continue;
-    if (value.length > max) return { error: `${label} est trop long (${max.toLocaleString("fr-CH")} caractères au maximum).` };
+    if (value.length > max) return { error: `${label} est trop long (${formatCount(max)} caractères au maximum).` };
     content[key] = value;
   }
   // Plus aucun « [à compléter] » : la liste des informations manquantes n'a plus lieu d'être.

@@ -1,6 +1,6 @@
 import { Avatar } from "@/components/ui/avatar";
 import { Panel } from "@/components/ui/panel";
-import { formatDateTime, relativeDateTime } from "@/lib/format";
+import { longDateTime, relativeDateTime } from "@/lib/format";
 import { displayName } from "@/team/rules";
 import { DeleteNoteButton, NoteForm } from "./note-form";
 
@@ -29,7 +29,7 @@ export function ProjectNotes({ projectId, notes, userId }: { projectId: string; 
                     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                       <p className="text-small">
                         <span className="font-medium text-fg">{author}</span>{" "}
-                        <time dateTime={n.created_at} title={formatDateTime(n.created_at) ?? undefined} className="text-muted">
+                        <time dateTime={n.created_at} title={longDateTime(n.created_at) ?? undefined} className="text-muted">
                           {relativeDateTime(n.created_at)}
                         </time>
                       </p>

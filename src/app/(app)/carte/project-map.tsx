@@ -3,24 +3,45 @@
 import "leaflet/dist/leaflet.css";
 import "./project-map.css";
 import L from "leaflet";
-import { useEffect, useRef } from "react";
-import type { MapBase, MapProject } from "./types";
+import { useEffect, useRef, useState } from "react";
+import { formatCount } from "@/estimates/numbers";
+import { shortDate } from "@/lib/format";
+import { CANTONS } from "@/lib/referentiels";
+import { communePlace, fromTuple, pointTone, spreadMarks, type AreaMark, type MapPoint } from "@/map/territory";
+import type { MapBase, MapData, MapFocus } from "./types";
 
 // Carte nationale grise de swisstopo (WMTS, projection web) : utilisation libre avec la mention « © swisstopo ».
 const TILES = "https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-grau/default/current/3857/{z}/{x}/{y}.jpeg";
 const DEFAULT_CENTER: L.LatLngTuple = [46.6, 6.9];
 
+// Paliers de zoom : marques par canton sous 10, par commune à 10 et 11, points dès 12.
+const COMMUNE_ZOOM = 10;
+const POINT_ZOOM = 12;
+// Zoom où mène une marque touchée : le canton au zoom des communes, la commune au zoom 13 (ses points).
+const CANTON_TARGET = COMMUNE_ZOOM;
+const COMMUNE_TARGET = 13;
+const FOCUS_ZOOM = 15;
+const MARK_SIZE = 28;
+// 32 px entre deux marques, plus 1 px : Leaflet pose chaque marque au pixel entier, ce qui peut rapprocher deux centres.
+const MARK_SPACING = 33;
+
 const SCORE_LABELS: Record<number, string> = { 3: "Très pertinent", 2: "Pertinent", 1: "Possible" };
 const KIND_LABELS: Record<string, string> = { enquete: "Mise à l'enquête", appel_offres: "Appel d'offres" };
+const CANTON_NAMES: Record<string, string> = Object.fromEntries(CANTONS.map((c) => [c.code, c.label]));
+// Ordre de dessin : les points jaunes par-dessus les autres.
+const TONE_ORDER = { faint: 0, ink: 1, signal: 2 } as const;
+
+type Level = "cantons" | "communes" | "points";
+
+function element(tag: string, className: string, text?: string) {
+  const node = document.createElement(tag);
+  node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+}
 
 /** Contenu de la bulle construit avec des nœuds DOM : les textes des sources ne sont jamais interprétés comme du HTML. */
-function popupContent([id, title, commune, canton, kind, , , score]: MapProject) {
-  const element = (tag: string, className: string, text?: string) => {
-    const node = document.createElement(tag);
-    node.className = className;
-    if (text != null) node.textContent = text;
-    return node;
-  };
+function popupContent({ id, heading, commune, canton, kind, score, windowEnd }: MapPoint, today: string) {
   const root = element("div", "map-popup");
 
   // Score en barres, comme dans les listes (3 barres remplies pour « Très pertinent »).
@@ -34,68 +55,168 @@ function popupContent([id, title, commune, canton, kind, , , score]: MapProject)
     root.append(row);
   }
 
-  root.append(element("p", "map-popup-title", title));
+  root.append(element("p", "map-popup-title", heading));
 
   const meta = element("div", "map-popup-meta");
-  const place = [commune, canton].filter(Boolean).join(", ");
+  const place = commune ? communePlace(commune, canton) : canton;
   if (place) meta.append(element("span", "map-popup-place", place));
   if (KIND_LABELS[kind]) meta.append(element("span", "map-popup-tag", KIND_LABELS[kind]));
   root.append(meta);
 
+  if (windowEnd && windowEnd >= today) {
+    const label = kind === "appel_offres" ? "Délai d'offre" : "Fin d'enquête";
+    root.append(element("p", "map-popup-date", `${label} : ${shortDate(windowEnd, today)}`));
+  }
+
   const link = element("a", "map-popup-link", "Ouvrir le projet") as HTMLAnchorElement;
-  link.href = `/projets/${encodeURIComponent(id)}`;
+  link.href = `/projets/${encodeURIComponent(id)}?depuis=carte`;
   root.append(link);
   return root;
 }
 
-export default function ProjectMap({ projects, base }: { projects: MapProject[]; base: MapBase | null }) {
+/**
+ * Marque d'un canton (« VD 243 ») ou d'une commune (« 27 ») : fond surface, filet d'encre ; point jaune si un pertinent ferme
+ * d'ici 7 jours, fond jaune s'il ferme aujourd'hui. Le texte lu nomme le lieu et le nombre (le chiffre affiché est caché).
+ */
+function markIcon(mark: AreaMark, level: "cantons" | "communes") {
+  const canton = level === "cantons";
+  const relevant = formatCount(mark.relevant);
+  const text = canton ? `${mark.label} ${relevant}` : relevant;
+  const root = element("span", "map-mark-inner");
+  const count = element("span", "map-mark-count", text);
+  count.setAttribute("aria-hidden", "true");
+  root.append(count);
+  if (mark.closingSoon && !mark.closingToday) {
+    const dot = element("span", "map-mark-dot");
+    dot.setAttribute("aria-hidden", "true");
+    root.append(dot);
+  }
+  const place = canton ? (CANTON_NAMES[mark.label] ?? mark.label) : communePlace(mark.label, mark.key.split(":")[0]);
+  const one = mark.relevant === 1;
+  const when = mark.closingToday ? "aujourd'hui" : "d'ici 7 jours";
+  const urgency = mark.closingToday || mark.closingSoon ? (one ? `, qui ferme ${when}` : `, dont au moins un qui ferme ${when}`) : "";
+  root.append(element("span", "sr-only", `${place} : ${relevant} projet${mark.relevant > 1 ? "s" : ""} pertinent${mark.relevant > 1 ? "s" : ""}${urgency}`));
+  // Largeur d'un canton selon son texte (chiffres de cote condensés) ; une commune est un rond de 28 px.
+  const width = canton ? 22 + text.length * 7 : MARK_SIZE;
+  return L.divIcon({
+    html: root,
+    className: ["map-mark", canton ? "map-mark--canton" : "map-mark--commune", mark.closingToday ? "map-mark--today" : ""].filter(Boolean).join(" "),
+    iconSize: [width, MARK_SIZE],
+    iconAnchor: [width / 2, MARK_SIZE / 2],
+  });
+}
+
+export default function ProjectMap({
+  data,
+  base,
+  focus,
+  today,
+  days,
+}: {
+  data: MapData;
+  base: MapBase | null;
+  focus: MapFocus | null;
+  today: string;
+  days: number;
+}) {
   const container = useRef<HTMLDivElement>(null);
+  const [level, setLevel] = useState<Level>("cantons");
 
   useEffect(() => {
     if (!container.current) return;
     // Couleurs du thème (clair ou sombre) lues dans les variables CSS.
     const styles = getComputedStyle(document.documentElement);
     const color = (name: string) => styles.getPropertyValue(name).trim();
-    const accent = color("--accent");
+    const tones = { signal: color("--signal"), ink: color("--ink"), faint: color("--faint") };
     const surface = color("--surface");
     const fg = color("--fg");
+    const ink = tones.ink;
 
-    // Canevas plutôt que SVG : plusieurs milliers de points restent fluides.
-    const map = L.map(container.current, { preferCanvas: true, minZoom: 7, maxZoom: 18 });
+    // Canevas plutôt que SVG : plusieurs milliers de points restent fluides ; tolérance de 6 px pour les toucher au doigt. Un
+    // seul canevas pour tous les tracés (points, cercles), celui de la carte.
+    const map = L.map(container.current, { renderer: L.canvas({ padding: 0.5, tolerance: 6 }), minZoom: 7, maxZoom: 18 });
     map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noreferrer">Leaflet</a>');
     L.tileLayer(TILES, {
       maxZoom: 18,
       attribution: '© <a href="https://www.swisstopo.admin.ch" target="_blank" rel="noreferrer">swisstopo</a>',
     }).addTo(map);
 
+    // Points teintés par urgence : jaune (pertinent qui ferme d'ici 7 jours, filet fg), encre (pertinent), gris (possible ou
+    // non classé), en opacité pleine avec un filet surface ; anneau pour un appel d'offres, plein pour une enquête.
+    const points = data.points.map(fromTuple);
+    const pointLayer = L.layerGroup();
     const bounds = L.latLngBounds([]);
-    for (const project of projects) {
-      const [, , , , kind, lat, lon, score] = project;
-      // Bleu plan pour tous les points (on peut cliquer) : plein pour une mise à l'enquête, anneau pour un appel d'offres.
-      const tender = kind === "appel_offres";
-      L.circleMarker([lat, lon], {
-        radius: score === 3 ? 8 : 6,
-        color: tender ? accent : surface,
-        weight: tender ? 2.5 : 1.5,
-        fillColor: tender ? surface : accent,
-        fillOpacity: tender ? 1 : 0.85,
+    const toned = points.map((p) => ({ p, tone: pointTone(p, today) })).sort((a, b) => TONE_ORDER[a.tone] - TONE_ORDER[b.tone]);
+    for (const { p, tone } of toned) {
+      const tender = p.kind === "appel_offres";
+      const fill = tones[tone];
+      L.circleMarker([p.lat, p.lon], {
+        radius: 4,
+        color: tender ? fill : tone === "signal" ? fg : surface,
+        weight: tender ? 2 : 1,
+        opacity: 1,
+        fillColor: tender ? surface : fill,
+        fillOpacity: 1,
       })
-        .bindPopup(() => popupContent(project), { maxWidth: 260 })
-        .addTo(map);
-      bounds.extend([lat, lon]);
+        .bindPopup(() => popupContent(p, today), { maxWidth: 260 })
+        .addTo(pointLayer);
+      bounds.extend([p.lat, p.lon]);
     }
+
+    // Marques de cantons ou de communes, recalculées à chaque zoom (dédoublonnées à 32 px aux zooms 10 et 11).
+    const markLayer = L.layerGroup().addTo(map);
+    // Marque activée au clavier : elle disparaît au nouveau zoom, et le focus tomberait sur la page. Il va à la marque posée
+    // la plus proche de l'endroit visé (la commune la plus chargée du canton), sinon à la carte (points, sans marque).
+    let refocus: L.LatLng | null = null;
+    function restoreFocus() {
+      const target = refocus;
+      refocus = null;
+      if (!target) return;
+      const view = map.getBounds();
+      const nearest = (markLayer.getLayers() as L.Marker[])
+        .filter((m) => view.contains(m.getLatLng()))
+        .sort((a, b) => a.getLatLng().distanceTo(target) - b.getLatLng().distanceTo(target))[0];
+      (nearest?.getElement() ?? map.getContainer()).focus({ preventScroll: true });
+    }
+    function renderMarks() {
+      const zoom = map.getZoom();
+      markLayer.clearLayers();
+      if (zoom >= POINT_ZOOM) {
+        if (!map.hasLayer(pointLayer)) pointLayer.addTo(map);
+        setLevel("points");
+        restoreFocus();
+        return;
+      }
+      map.removeLayer(pointLayer);
+      const next: Level = zoom < COMMUNE_ZOOM ? "cantons" : "communes";
+      const marks =
+        next === "cantons" ? data.cantons : spreadMarks(data.communes, (lat, lon) => map.project([lat, lon], zoom), MARK_SPACING);
+      for (const mark of marks) {
+        const target = next === "cantons" ? CANTON_TARGET : COMMUNE_TARGET;
+        const go = () => map.setView([mark.lat, mark.lon], target);
+        L.marker([mark.lat, mark.lon], { icon: markIcon(mark, next), keyboard: true, riseOnHover: true })
+          .on("click", go)
+          .on("keydown", (event) => {
+            const key = (event as L.LeafletKeyboardEvent).originalEvent.key;
+            if (key === "Enter" || key === " ") {
+              (event as L.LeafletKeyboardEvent).originalEvent.preventDefault();
+              // Sans changement de zoom, la marque reste en place avec son focus : rien à rendre.
+              if (map.getZoom() !== target) refocus = L.latLng(mark.lat, mark.lon);
+              go();
+            }
+          })
+          .addTo(markLayer);
+      }
+      setLevel(next);
+      restoreFocus();
+    }
+    // zoomend est aussi émis par la première mise en place de la vue (fitBounds ou setView ci-dessous).
+    map.on("zoomend", renderMarks);
 
     if (base) {
       const center = L.latLng(base.lat, base.lon);
       if (base.radiusKm) {
-        L.circle(center, {
-          radius: base.radiusKm * 1000,
-          color: accent,
-          weight: 2,
-          fillColor: accent,
-          fillOpacity: 0.05,
-          interactive: false,
-        }).addTo(map);
+        L.circle(center, { radius: base.radiusKm * 1000, color: ink, weight: 1.5, dashArray: "6 4", fill: false, interactive: false }).addTo(map);
         bounds.extend(center.toBounds(base.radiusKm * 2000));
       } else {
         bounds.extend(center);
@@ -107,7 +228,13 @@ export default function ProjectMap({ projects, base }: { projects: MapProject[];
         .addTo(map);
     }
 
-    if (bounds.isValid()) map.fitBounds(bounds, { padding: [24, 24], maxZoom: 13 });
+    if (focus) {
+      // Autour d'un projet : cercle de 1 km au filet d'encre, sans remplissage, et un anneau autour du projet lui-même.
+      const center = L.latLng(focus.lat, focus.lon);
+      L.circle(center, { radius: 1000, color: ink, weight: 1.5, fill: false, interactive: false }).addTo(map);
+      L.circleMarker(center, { radius: 9, color: ink, weight: 1.5, fill: false, interactive: false }).addTo(map);
+      map.setView(center, FOCUS_ZOOM);
+    } else if (bounds.isValid()) map.fitBounds(bounds, { padding: [24, 24], maxZoom: 13 });
     else map.setView(DEFAULT_CENTER, 9);
 
     // Le cadre change de taille (rotation du téléphone, fenêtre) : Leaflet doit recalculer ses tuiles.
@@ -118,14 +245,75 @@ export default function ProjectMap({ projects, base }: { projects: MapProject[];
       observer.disconnect();
       map.remove();
     };
-  }, [projects, base]);
+  }, [data, base, focus, today]);
 
   return (
-    <div
-      ref={container}
-      role="region"
-      aria-label="Carte des projets"
-      className="project-map isolate h-[60vh] min-h-[360px] w-full overflow-hidden rounded-panel border border-line lg:h-[72vh] lg:min-h-[480px]"
-    />
+    <div className="space-y-3">
+      <div
+        ref={container}
+        role="region"
+        aria-label="Carte des projets"
+        className="project-map isolate h-[60vh] min-h-[360px] w-full overflow-hidden rounded-panel border border-line lg:h-[72vh] lg:min-h-[480px]"
+      />
+      <MapLegend level={level} days={days} base={base} />
+    </div>
+  );
+}
+
+/** Légende sous la carte : les points dès le zoom 12, sinon la lecture des marques ; la période et la position expliquent
+ *  l'écart avec la case « Ferment d'ici 7 jours » de Projets. */
+function MapLegend({ level, days, base }: { level: Level; days: number; base: MapBase | null }) {
+  const item = "inline-flex items-center gap-2";
+  return (
+    <div className="space-y-2 text-small text-muted">
+      <p>Projets publiés depuis {days} jours, avec position.</p>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+        {level === "points" ? (
+          <>
+            <span className={item}>
+              <span className="size-2.5 rounded-full bg-signal ring-1 ring-fg" aria-hidden />
+              Ferme d&apos;ici 7 jours
+            </span>
+            <span className={item}>
+              <span className="size-2.5 rounded-full bg-ink ring-1 ring-surface" aria-hidden />
+              Pertinent
+            </span>
+            <span className={item}>
+              <span className="size-2.5 rounded-full bg-faint ring-1 ring-surface" aria-hidden />
+              Possible
+            </span>
+            <span className={item}>
+              <span className="size-2.5 rounded-full border-2 border-ink bg-surface" aria-hidden />
+              Appel d&apos;offres
+            </span>
+          </>
+        ) : (
+          <>
+            <span className={item}>
+              <span className="grid size-5 place-items-center rounded-full border-[1.5px] border-ink bg-surface font-cote text-[11px] leading-none text-fg" aria-hidden>
+                3
+              </span>
+              Canton ou commune{" "}: nombre de projets pertinents
+            </span>
+            <span className={item}>
+              <span className="size-2 rounded-full bg-signal ring-1 ring-ink" aria-hidden />
+              Point jaune{" "}: ferme d&apos;ici 7 jours
+            </span>
+            <span className={item}>
+              <span className="size-4 rounded-full border-[1.5px] border-ink bg-signal" aria-hidden />
+              Fond jaune{" "}: ferme aujourd&apos;hui
+            </span>
+          </>
+        )}
+        {base && (
+          <span className="inline-flex min-w-0 items-center gap-2">
+            <span className="size-3 shrink-0 rounded-full border-2 border-surface bg-fg ring-1 ring-line-strong" aria-hidden />
+            <span className="min-w-0">
+              Base : <span className="text-fg-2">{base.label}</span>, {base.radiusKm ? `rayon de ${base.radiusKm} km à vol d'oiseau` : "sans rayon"}
+            </span>
+          </span>
+        )}
+      </div>
+    </div>
   );
 }

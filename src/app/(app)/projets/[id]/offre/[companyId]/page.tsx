@@ -1,6 +1,9 @@
 import { CircleAlert, CircleCheck, FileDown, Mail, Sparkles, TriangleAlert } from "lucide-react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { cache } from "react";
+import { getCompanyMarks } from "@/brand/company-marks";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { buttonClass } from "@/components/ui/button";
 import { Deadline } from "@/components/ui/deadline";
@@ -11,14 +14,19 @@ import { Tag } from "@/components/ui/tag";
 import { latestDocumentsByType, type LatestDocument } from "@/documents/expiring";
 import { isUsable } from "@/documents/status";
 import { docTypeShort, matchDocTypes } from "@/documents/types";
+import { contactMailto } from "@/contacts/content";
 import { requireUser } from "@/lib/auth";
-import { projectHeading, relativeDateTime, shortDate, todayZurich } from "@/lib/format";
+import { relativeDateTime, shortDate, todayZurich } from "@/lib/format";
+import { originHref } from "@/lib/origins";
+import { displayHeading } from "@/lib/sentence-case";
+import { UUID_RE } from "@/lib/validation";
 import { mailSettingsSummary } from "@/mail/send";
 import { bidderInfo } from "@/offers/bidder";
 import type { OfferContent, OfferKind } from "@/offers/draft";
 import { outgoingEmail } from "@/offers/emails";
 import { memberOptions } from "@/team/members";
 import { AssignSelect } from "../../../../assign-select";
+import { ofName, shortCompanyName } from "../../../../tri/labels";
 import { PageHeader } from "../../../../page-header";
 import { saveDraft } from "../actions";
 import { GenerateButton } from "../generate-button";
@@ -49,8 +57,56 @@ function documentName(d: LatestDocument) {
   return d.expires_on ? `${name} (jusqu'au ${shortDate(d.expires_on)})` : name;
 }
 
-function mailto(to: string | null, subject: string, body: string) {
-  return `mailto:${to ?? ""}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+/** Contenu d'un brouillon, champs absents remplacés par du vide (brouillon écrit hors de l'IA, données d'essai). */
+function readOfferContent(json: unknown): OfferContent {
+  const c = (json && typeof json === "object" && !Array.isArray(json) ? json : {}) as Partial<Record<keyof OfferContent, unknown>>;
+  const text = (value: unknown) => (typeof value === "string" ? value : "");
+  const list = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []);
+  return {
+    email_subject: text(c.email_subject),
+    email_body: text(c.email_body),
+    cover_letter: text(c.cover_letter),
+    approach: text(c.approach),
+    references_intro: text(c.references_intro),
+    documents_checklist: Array.isArray(c.documents_checklist) ? (c.documents_checklist as OfferContent["documents_checklist"]) : [],
+    questions: list(c.questions),
+    follow_up: text(c.follow_up),
+    internal_notes: list(c.internal_notes),
+    missing_info: list(c.missing_info),
+  };
+}
+
+/** Projet et entreprise du brouillon, lus une fois par requête (page et titre de l'onglet) ; null si l'un manque. */
+const readOffer = cache(async (id: string, companyId: string) => {
+  if (!UUID_RE.test(id) || !UUID_RE.test(companyId)) return null;
+  const { supabase } = await requireUser();
+  const [{ data: project }, { data: company }] = await Promise.all([
+    supabase.from("projects").select("*, project_analyses(summary)").eq("id", id).maybeSingle(),
+    supabase.from("companies").select("*").eq("id", companyId).maybeSingle(),
+  ]);
+  return project && company ? { project, company } : null;
+});
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string; companyId: string }> }): Promise<Metadata> {
+  const { id, companyId } = await params;
+  const offer = await readOffer(id, companyId);
+  if (!offer) return { title: "Page introuvable" };
+  const name = ofName(shortCompanyName(offer.company.name));
+  return { title: offer.project.kind === "appel_offres" ? `Offre ${name}` : `Prise de contact ${name}` };
+}
+
+/**
+ * Retour : vers À valider ou l'accueil quand le brouillon y a été ouvert ; sinon vers la fiche du projet (« Projet »), avec
+ * l'origine que la fiche avait elle-même (Tri, Carte, Projets avec sa liste, Suivi), pour que son retour y mène encore.
+ */
+function backLink(projectId: string, depuis: string | null, liste: string | null) {
+  const origin = originHref(depuis, liste);
+  if (origin && (origin.origin === "a-valider" || origin.origin === "accueil")) return { href: origin.href, label: origin.label };
+  const query = new URLSearchParams();
+  if (origin) query.set("depuis", origin.origin);
+  if (origin?.origin === "projets" && liste) query.set("liste", liste);
+  const search = query.toString();
+  return { href: `/projets/${projectId}${search ? `?${search}` : ""}`, label: "Projet" };
 }
 
 export default async function OfferPage({
@@ -58,22 +114,26 @@ export default async function OfferPage({
   searchParams,
 }: {
   params: Promise<{ id: string; companyId: string }>;
-  searchParams: Promise<{ depuis?: string }>;
+  searchParams: Promise<{ depuis?: string; liste?: string }>;
 }) {
-  const [{ id, companyId }, { depuis }] = await Promise.all([params, searchParams]);
+  const [{ id, companyId }, { depuis, liste }] = await Promise.all([params, searchParams]);
   const { supabase } = await requireUser();
 
-  const [{ data: project }, { data: company }, { data: draft }, members] = await Promise.all([
-    supabase.from("projects").select("*, project_analyses(summary)").eq("id", id).maybeSingle(),
-    supabase.from("companies").select("*").eq("id", companyId).maybeSingle(),
-    supabase.from("offer_drafts").select("*").eq("project_id", id).eq("company_id", companyId).maybeSingle(),
+  const [offer, { data: draft }, members, marks] = await Promise.all([
+    readOffer(id, companyId),
+    UUID_RE.test(id) && UUID_RE.test(companyId)
+      ? supabase.from("offer_drafts").select("*").eq("project_id", id).eq("company_id", companyId).maybeSingle()
+      : { data: null },
     memberOptions(supabase),
+    getCompanyMarks(),
   ]);
-  if (!project || !company) notFound();
+  if (!offer) notFound();
+  const { project, company } = offer;
 
   const kind: OfferKind = project.kind === "appel_offres" ? "offre" : "prise_de_contact";
-  const title = projectHeading(project, "Projet");
-  const content = draft ? (draft.content as unknown as OfferContent) : null;
+  const title = displayHeading(project, { fallback: "Projet" });
+  const mark = marks.get(company.id);
+  const content = draft ? readOfferContent(draft.content) : null;
   const info = bidderInfo(company);
   const mailSettings = await mailSettingsSummary(company.id);
   const email = content ? outgoingEmail(kind, content, project, company) : null;
@@ -88,14 +148,15 @@ export default async function OfferPage({
   return (
     <div className="space-y-8 lg:space-y-10">
       <PageHeader
-        // Ouvert depuis « À valider » : le retour ramène à la file des brouillons.
-        back={depuis === "a-valider" ? { href: "/a-valider", label: "À valider" } : { href: `/projets/${project.id}`, label: "Projet" }}
+        back={backLink(project.id, depuis ?? null, liste ?? null)}
         title={title}
         description={
           // Éléments en ligne seulement : la description de l'en-tête est un paragraphe.
           <span className="flex flex-wrap items-center gap-x-4 gap-y-2 text-small">
             <Tag>{kind === "offre" ? "Offre" : "Prise de contact"}</Tag>
-            <MetaItem kind="company">{company.name}</MetaItem>
+            <MetaItem kind="company" marks={mark ? [{ letters: mark.letters, material: mark.material }] : undefined}>
+              {company.name}
+            </MetaItem>
             <Deadline date={project.offer_deadline} label="Délai d'offre" today={today} showDate />
           </span>
         }
@@ -107,7 +168,7 @@ export default async function OfferPage({
                 Télécharger en Word
               </a>
               {email && (
-                <a href={mailto(recipient, email.subject, email.text)} className={buttonClass({ variant: "secondary" })}>
+                <a href={contactMailto(recipient, email.subject, email.text).href} className={buttonClass({ variant: "secondary" })}>
                   <Mail aria-hidden />
                   {kind === "offre" ? "Questions dans ma messagerie" : "Ouvrir l'e-mail dans ma messagerie"}
                 </a>
@@ -136,7 +197,11 @@ export default async function OfferPage({
         <div className="grid items-start gap-6 xl:grid-cols-12 xl:gap-8">
           <Panel
             title="Brouillon"
-            description="Enregistrez vos modifications avant d'exporter. Rien ne part sans votre clic sur « Valider et envoyer »."
+            description={
+              mailSettings
+                ? "Enregistrez vos modifications avant d'exporter. Rien ne part sans votre clic sur « Valider et envoyer »."
+                : "Rien ne part sans votre geste : depuis l'application quand l'envoi est réglé, sinon depuis votre messagerie (À valider)."
+            }
             className="xl:col-span-8"
           >
             {draft.sent_at && (

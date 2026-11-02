@@ -84,7 +84,7 @@ function Modal({ open, onClose, title, hideTitle, description, locked, className
               type="button"
               onClick={() => ref.current?.close()}
               disabled={locked}
-              className="-mr-2 grid size-10 shrink-0 place-items-center rounded-control text-muted hover:bg-surface-2 hover:text-fg disabled:pointer-events-none disabled:opacity-50"
+              className="-mr-2 grid size-(--control-h) shrink-0 place-items-center rounded-control text-muted hover:bg-surface-2 hover:text-fg disabled:pointer-events-none disabled:opacity-50"
             >
               <X aria-hidden />
               <span className="sr-only">Fermer</span>

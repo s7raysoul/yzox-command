@@ -6,7 +6,7 @@ import { ScoreBars } from "@/components/ui/score";
 import { Tag } from "@/components/ui/tag";
 import type { DossierExtraction } from "@/dossiers/schema";
 import type { FileReport } from "@/dossiers/files";
-import { formatDate } from "@/lib/format";
+import { longDate } from "@/lib/format";
 import { CFC_LABELS } from "@/lib/referentiels";
 
 // Adéquation de l'entreprise, lue comme un score : forte = 3 barres, moyenne = 2, faible = 1.
@@ -15,6 +15,14 @@ const FIT = {
   moyenne: { label: "Moyenne", bars: 2 },
   faible: { label: "Faible", bars: 1 },
 } as const;
+
+/** Heure lue dans le dossier (« 11:00 », « 09:30 ») écrite comme partout à l'écran : « 11 h », « 9 h 30 » ; autre forme gardée. */
+function clockTime(time: string) {
+  const match = /^(\d{1,2})[:.h](\d{2})$/.exec(time.trim());
+  if (!match) return time;
+  const minutes = match[2] === "00" ? "" : ` ${match[2]}`;
+  return `${Number(match[1])} h${minutes}`;
+}
 
 /** Liste bordée à filets (dates clés, critères). */
 const boxedList = "divide-y divide-line rounded-row border border-line";
@@ -53,8 +61,8 @@ export function DossierFiche({ fiche, files, today }: { fiche: DossierExtraction
                     {d.note && <span className="block text-small text-muted">{d.note}</span>}
                   </span>
                   <span className={cn("text-small tabular-nums", past ? "text-muted" : "font-medium text-fg-2")}>
-                    {d.date ? formatDate(d.date) : "Date non précisée"}
-                    {d.time && ` à ${d.time}`}
+                    {d.date ? (/^\d{4}-\d{2}-\d{2}$/.test(d.date) ? longDate(d.date) : d.date) : "Date non précisée"}
+                    {d.time && ` à ${clockTime(d.time)}`}
                     {past && <span className="sr-only"> (passée)</span>}
                   </span>
                 </li>

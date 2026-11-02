@@ -1,0 +1,224 @@
+{
+  "results": [
+    {
+      "type": "Feature",
+      "featureId": "280130025_0",
+      "bbox": [
+        2534110.0,
+        1156410.0,
+        2534110.0,
+        1156410.0
+      ],
+      "layerBodId": "ch.bfs.gebaeude_wohnungs_register",
+      "layerName": "RegBL: statut du bâtiment",
+      "id": "280130025_0",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          2534110.0,
+          1156410.0
+        ]
+      },
+      "properties": {
+        "egid": "280130025",
+        "ggdename": "Crissier",
+        "ggdenr": 5583,
+        "gexpdat": "30.10.2026",
+        "gdekt": "VD",
+        "egrid": "CH251136785770",
+        "lgbkr": 0,
+        "lparz": "954",
+        "lparzsx": null,
+        "ltyp": null,
+        "gebnr": "B1019",
+        "gbez": "",
+        "gkode": 2534111.041,
+        "gkodn": 1156410.236,
+        "gksce": 901,
+        "gstat": 1004,
+        "gkat": 1060,
+        "gklas": 1274,
+        "gbauj": null,
+        "gbaum": null,
+        "gbaup": null,
+        "gabbj": null,
+        "garea": 8,
+        "gvol": null,
+        "gvolnorm": null,
+        "gvolsce": null,
+        "gastw": null,
+        "ganzwhg": null,
+        "gazzi": null,
+        "gschutzr": null,
+        "gebf": null,
+        "gwaerzh1": null,
+        "genh1": null,
+        "gwaersceh1": null,
+        "gwaerdath1": "-",
+        "gwaerzh2": null,
+        "genh2": null,
+        "gwaersceh2": null,
+        "gwaerdath2": "-",
+        "gwaerzw1": 7600,
+        "genw1": 7500,
+        "gwaerscew1": 869,
+        "gwaerdatw1": "13.04.2022",
+        "gwaerzw2": 7600,
+        "genw2": 7500,
+        "gwaerscew2": 869,
+        "gwaerdatw2": "13.04.2022",
+        "edid": "0",
+        "egaid": 103272974,
+        "esid": 10044851,
+        "dkode": 2534110.0,
+        "dkodn": 1156410.0,
+        "dexpdat": "30.10.2026",
+        "ewid": null,
+        "wstwk": null,
+        "wmehrg": null,
+        "wstat": null,
+        "wexpdat": null,
+        "wbauj": null,
+        "wabbj": null,
+        "warea": null,
+        "wazim": null,
+        "wkche": null
+      }
+    },
+    {
+      "type": "Feature",
+      "featureId": "780878_0",
+      "bbox": [
+        2534092.3,
+        1156431.4,
+        2534092.3,
+        1156431.4
+      ],
+      "layerBodId": "ch.bfs.gebaeude_wohnungs_register",
+      "layerName": "RegBL: statut du bâtiment",
+      "id": "780878_0",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          2534092.3,
+          1156431.4
+        ]
+      },
+      "properties": {
+        "egid": "780878",
+        "ggdename": "Crissier",
+        "ggdenr": 5583,
+        "gexpdat": "30.10.2026",
+        "gdekt": "VD",
+        "egrid": "CH207857113657",
+        "lgbkr": 0,
+        "lparz": "952",
+        "lparzsx": null,
+        "ltyp": null,
+        "gebnr": "58",
+        "gbez": "",
+        "gkode": 2534097.086,
+        "gkodn": 1156432.527,
+        "gksce": 901,
+        "gstat": 1004,
+        "gkat": 1030,
+        "gklas": 1122,
+        "gbauj": 1871,
+        "gbaum": null,
+        "gbaup": 8011,
+        "gabbj": null,
+        "garea": 237,
+        "gvol": 1748,
+        "gvolnorm": 962,
+        "gvolsce": 869,
+        "gastw": 2,
+        "ganzwhg": 4,
+        "gazzi": null,
+        "gschutzr": null,
+        "gebf": null,
+        "gwaerzh1": 7432,
+        "genh1": 7530,
+        "gwaersceh1": 864,
+        "gwaerdath1": "15.05.2025",
+        "gwaerzh2": 7400,
+        "genh2": 7500,
+        "gwaersceh2": 864,
+        "gwaerdath2": "15.05.2025",
+        "gwaerzw1": 7632,
+        "genw1": 7530,
+        "gwaerscew1": 864,
+        "gwaerdatw1": "15.05.2025",
+        "gwaerzw2": 7600,
+        "genw2": 7500,
+        "gwaerscew2": 864,
+        "gwaerdatw2": "15.05.2025",
+        "edid": "0",
+        "egaid": 100551564,
+        "esid": 10044851,
+        "dkode": 2534092.309,
+        "dkodn": 1156431.379,
+        "dexpdat": "30.10.2026",
+        "ewid": [
+          "1",
+          "2",
+          "3",
+          "4"
+        ],
+        "wstwk": [
+          3100,
+          3101,
+          3101,
+          3100
+        ],
+        "wmehrg": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "wstat": [
+          3004,
+          3004,
+          3004,
+          3004
+        ],
+        "wexpdat": [
+          "2026-10-30T00:00:00",
+          "2026-10-30T00:00:00",
+          "2026-10-30T00:00:00",
+          "2026-10-30T00:00:00"
+        ],
+        "wbauj": [
+          1999,
+          1999,
+          1999,
+          1999
+        ],
+        "wabbj": [
+          null,
+          null,
+          null,
+          null
+        ],
+        "warea": [
+          50,
+          55,
+          140,
+          55
+        ],
+        "wazim": [
+          2,
+          2,
+          5,
+          3
+        ],
+        "wkche": [
+          1,
+          1,
+          1,
+          1
+        ]
+      }
+    }
+  ]
+}

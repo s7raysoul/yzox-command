@@ -1,7 +1,9 @@
+import { zurichDate } from "@/agenda/time";
 import { joinFr, ofName, shortCompanyName } from "@/app/(app)/tri/labels";
 import { materialFor } from "@/brand/material";
 import { addDays, daysBetween } from "@/documents/status";
 import { relativeDateTime } from "@/lib/format";
+import { displayHeading } from "@/lib/sentence-case";
 import { GESTE_ORDER, type DayCountKey, type Geste, type GesteAction, type GesteKind, type TriDecision, type TriProgress } from "./types";
 
 // Règles du plan du jour, sans accès à la base : progression du tri, textes de chaque chose à faire, classement, décompte.
@@ -11,6 +13,7 @@ import { GESTE_ORDER, type DayCountKey, type Geste, type GesteAction, type Geste
 export const TRI_BATCH = 20;
 
 const TITLE_MAX = 70;
+const OFFRE_PREFIX = "Préparez l'offre : ";
 
 const weekdayFormat = new Intl.DateTimeFormat("fr-CH", { weekday: "long", timeZone: "UTC" });
 const dayMonthFormat = new Intl.DateTimeFormat("fr-CH", { day: "numeric", month: "long", timeZone: "UTC" });
@@ -80,15 +83,30 @@ export function triProgress({
 // ---------------------------------------------------------------------------------------------------------------------
 // Classement et décompte
 
-/** Rang de la sorte, puis retard, montant HT décroissant, événement le plus récent, et la clé pour un ordre stable. */
+/** Échéance en millisecondes (jour AAAA-MM-JJ ou instant) ; sans échéance, après toutes les autres. */
+function dueTime(g: Geste) {
+  if (!g.due) return Number.POSITIVE_INFINITY;
+  const time = Date.parse(g.due.date.length === 10 ? `${g.due.date}T00:00:00Z` : g.due.date);
+  return Number.isFinite(time) ? time : Number.POSITIVE_INFINITY;
+}
+
+/**
+ * Rang de la sorte, puis retard, montant HT décroissant, échéance la plus proche, événement le plus récent, et la clé pour
+ * un ordre stable.
+ */
 export function orderGestures(list: Geste[]): Geste[] {
   const rank = (g: Geste) => GESTE_ORDER.indexOf(g.kind);
   const time = (g: Geste) => (g.eventAt ? Date.parse(g.eventAt) || 0 : 0);
+  const due = (a: Geste, b: Geste) => {
+    const [x, y] = [dueTime(a), dueTime(b)];
+    return x === y ? 0 : x < y ? -1 : 1;
+  };
   return [...list].sort(
     (a, b) =>
       rank(a) - rank(b) ||
       Number(b.late) - Number(a.late) ||
       b.sortAmount - a.sortAmount ||
+      due(a, b) ||
       time(b) - time(a) ||
       (a.key < b.key ? -1 : a.key > b.key ? 1 : 0),
   );
@@ -100,13 +118,20 @@ export function orderGestures(list: Geste[]): Geste[] {
  */
 export function gestureCount(counts: Record<DayCountKey, number>, tri: Pick<TriProgress, "remaining">) {
   const individual =
-    counts.g_client + counts.g_signe + counts.g_relu + counts.g_suivi + counts.g_sans_suite + counts.g_part_non_envoyee;
+    counts.g_client +
+    counts.g_signe +
+    counts.g_relu +
+    counts.g_suivi +
+    counts.g_sans_suite +
+    counts.g_part_non_envoyee +
+    counts.g_devis_pret +
+    counts.g_offre_gardee;
   const grouped = [
     counts.ready_contacts > 0,
     counts.companies_incomplete > 0,
     tri.remaining > 0,
     counts.followups_to_validate > 0,
-    counts.drafts_with_recipient > 0,
+    counts.drafts_sendable > 0,
     counts.documents_expiring > 0,
   ].filter(Boolean).length;
   return individual + grouped;
@@ -146,12 +171,12 @@ export function startChoices(today: string): { date: string; label: string }[] {
 // ---------------------------------------------------------------------------------------------------------------------
 // Lignes lues en base (le minimum pour écrire chaque chose à faire)
 
-/** Ligne de la fonction SQL day_gestures. */
+/** Ligne de la fonction SQL day_gestures ; company_id nul possible pour une offre gardée sans entreprise (ref « projet »). */
 export type GestureRow = {
   kind: string;
   ref: string;
   id: string;
-  company_id: string;
+  company_id: string | null;
   project_id: string | null;
   amount_ht: number | null;
   amount_ttc: number | null;
@@ -179,10 +204,31 @@ export type PlanQuote = {
   company_id: string;
   accepted_at: string | null;
   view_count: number;
+  /** Postes enregistrés, lus seulement pour un devis prêt (postes sans prix). */
+  positions?: unknown;
 };
 
 /** Envoi d'offre : title est le titre du projet (projectHeading). */
 export type PlanEnvoi = { id: string; project_id: string; company_id: string; title: string };
+
+/**
+ * Appel d'offres gardé au Tri dont l'offre n'est pas partie : la décision (entreprises, date), le projet (titre et délai) et
+ * ses brouillons encore ouverts (brouillon ou prêt).
+ */
+export type PlanKept = {
+  project_id: string;
+  company_ids: string[];
+  decided_at: string;
+  project: {
+    title: string | null;
+    description: string | null;
+    nature: string | null;
+    commune: string | null;
+    offer_deadline: string | null;
+    project_analyses?: { summary: string | null } | { summary: string | null }[] | null;
+  };
+  drafts: { id: string; company_id: string; status: string }[];
+};
 
 export type PlanMessage = { quote_id: string; kind: string; body: string | null; phone: string | null; created_at: string };
 
@@ -193,9 +239,9 @@ export type PlanDocument = { company_id: string; expired: boolean };
 
 type Context = { today: string; companies: Map<string, PlanCompany> };
 
-function companyRefs(ids: string[], ctx: Context): Geste["companies"] {
+function companyRefs(ids: (string | null)[], ctx: Context): Geste["companies"] {
   return ids.flatMap((id) => {
-    const c = ctx.companies.get(id);
+    const c = id ? ctx.companies.get(id) : undefined;
     return c ? [{ id: c.id, name: c.name, material: materialFor(c.cfc_codes) }] : [];
   });
 }
@@ -242,6 +288,7 @@ function base(key: string, kind: Geste["kind"]): Omit<Geste, "title" | "shortLab
     companies: [],
     secondary: null,
     handleQuoteId: null,
+    dismissQuoteId: null,
     tone: "neutral",
   };
 }
@@ -270,6 +317,8 @@ const UNIT_LABELS = {
   suiviEnvoi: ["une action de suivi prévue", "actions de suivi prévues"],
   sansSuite: ["un devis sans suite", "devis sans suite"],
   part: ["une part de devis groupé à envoyer", "parts de devis groupé à envoyer"],
+  devisPret: ["un devis prêt à envoyer", "devis prêts à envoyer"],
+  offreGardee: ["une offre à préparer", "offres à préparer"],
 } as const;
 
 /** Question du client (ou demande de nouvelle version) encore ouverte sur un devis : une seule chose par devis. */
@@ -398,7 +447,7 @@ export function suiviGeste(row: GestureRow, target: { quote?: PlanQuote; envoi?:
   };
 }
 
-/** Devis envoyé à l'étape « devis », sans prochaine action prévue : il risque d'être oublié. */
+/** Devis envoyé à l'étape « devis », sans prochaine action prévue : il risque d'être oublié. La feuille du Suivi s'ouvre. */
 export function sansSuiteGeste(row: GestureRow, quote: PlanQuote, ctx: Context): Geste {
   const when = relativeDateTime(row.event_at ?? new Date().toISOString(), ctx.today);
   const noEmail = !quote.client_email?.trim() && !quote.sent_to?.trim();
@@ -411,8 +460,64 @@ export function sansSuiteGeste(row: GestureRow, quote: PlanQuote, ctx: Context):
     sortAmount: row.amount_ht ?? 0,
     eventAt: row.event_at,
     companies: companyRefs([quote.company_id], ctx),
-    primary: { label: "Ouvrir le devis", href: quoteHref(quote) },
+    primary: { label: "Ouvrir le suivi", href: `/suivi?devis=${quote.id}` },
+    secondary: { label: "Ouvrir le devis", href: quoteHref(quote) },
     tone: "warning",
+  };
+}
+
+/** Postes sans prix d'un devis (« À chiffrer ») : ils restent hors du total. */
+function unpricedCount(positions: unknown) {
+  return (Array.isArray(positions) ? positions : []).filter((p) => p && typeof p === "object" && (p as { unit_price?: unknown }).unit_price == null).length;
+}
+
+/**
+ * Devis prêt (lu par l'IA ou saisi), jamais envoyé : « Envoyez le devis de Jean-Pierre Kuntzer ». « Ne pas l'envoyer » le
+ * retire (une variante « (copie) » ou un devis abandonné resteraient sinon 60 jours au plan du jour).
+ */
+export function devisPretGeste(row: GestureRow, quote: PlanQuote, ctx: Context): Geste {
+  const missing = unpricedCount(quote.positions);
+  const priceNote = missing > 0 ? ` ${missing} ${plural(missing, "poste sans prix", "postes sans prix")}.` : "";
+  return {
+    ...base(`devis_pret:devis:${quote.id}`, "devis_pret"),
+    title: clip(`Envoyez le devis de ${clientLabel(quote)}`, TITLE_MAX),
+    shortLabel: UNIT_LABELS.devisPret[0],
+    detail: `Devis n° ${quote.number} prêt, pas encore envoyé.${priceNote}`,
+    amount: ht(row.amount_ht),
+    sortAmount: row.amount_ht ?? 0,
+    eventAt: row.event_at,
+    companies: companyRefs([quote.company_id], ctx),
+    primary: { label: "Ouvrir le devis", href: quoteHref(quote) },
+    dismissQuoteId: quote.id,
+    tone: missing > 0 ? "warning" : "neutral",
+  };
+}
+
+/**
+ * Appel d'offres gardé au Tri dont l'offre n'est pas partie : « Préparez l'offre : … ». Avec un brouillon commencé (son
+ * entreprise est celle de la ligne), « Ouvrir le brouillon ». Jaune le jour du délai, orange de demain à J-7, jamais rouge
+ * avant que le délai soit passé (la puce « Demain » est en jaune doux).
+ */
+export function offreGardeeGeste(row: GestureRow, kept: PlanKept, ctx: Context): Geste {
+  const deadline = kept.project.offer_deadline;
+  const days = deadline ? daysBetween(ctx.today, zurichDate(deadline)) : null;
+  const started = row.company_id ? kept.drafts.find((d) => d.company_id === row.company_id) : undefined;
+  const decided = relativeDateTime(kept.decided_at, ctx.today);
+  const href = `/projets/${kept.project_id}`;
+  return {
+    ...base(`offre_gardee:projet:${kept.project_id}`, "offre_gardee"),
+    // Titre du chantier à 60 caractères au plus (§ 6.1.2), et le tout à TITLE_MAX comme les autres choses à faire : la
+    // coupe se fait une seule fois, entre deux mots.
+    title: `${OFFRE_PREFIX}${displayHeading(kept.project, { max: Math.min(60, TITLE_MAX - OFFRE_PREFIX.length) })}`,
+    shortLabel: UNIT_LABELS.offreGardee[0],
+    detail: started ? `Gardé au tri ${decided}. Brouillon commencé, à compléter.` : `Gardé au tri ${decided}.`,
+    due: deadline ? { date: deadline, label: "Délai d'offre" } : row.due_on ? { date: row.due_on, label: "Délai d'offre" } : null,
+    eventAt: row.event_at,
+    companies: companyRefs(kept.company_ids, ctx),
+    primary: started
+      ? { label: "Ouvrir le brouillon", href: `${href}/offre/${started.company_id}?depuis=accueil` }
+      : { label: "Préparer l'offre", href: `${href}?depuis=accueil#offres` },
+    tone: days === 0 ? "signal" : days != null && days >= 1 && days <= 7 ? "warning" : "neutral",
   };
 }
 
@@ -551,7 +656,7 @@ export function relancesGeste(count: number): Geste | null {
   };
 }
 
-/** Brouillons dont le destinataire est connu : ils partent d'un geste. */
+/** Brouillons qui peuvent partir (day_counts.drafts_sendable, la seule définition, draft_readiness) : ils partent d'un geste. */
 export function brouillonsGeste(count: number): Geste | null {
   if (count <= 0) return null;
   return {
@@ -592,6 +697,8 @@ export type PlanInput = {
   companies: PlanCompany[];
   quotes: PlanQuote[];
   envois: PlanEnvoi[];
+  /** Offres gardées au Tri (lignes « offre_gardee »). */
+  kept?: PlanKept[];
   messages: PlanMessage[];
   ready: PlanReady[];
   documents: PlanDocument[];
@@ -603,9 +710,15 @@ export function buildGestures(input: PlanInput): Geste[] {
   const ctx: Context = { today: input.today, companies: new Map(input.companies.map((c) => [c.id, c])) };
   const quotes = new Map(input.quotes.map((q) => [q.id, q]));
   const envois = new Map(input.envois.map((e) => [e.id, e]));
+  const kept = new Map((input.kept ?? []).map((k) => [k.project_id, k]));
   const list: (Geste | null)[] = [];
 
   for (const row of input.rows) {
+    if (row.ref === "projet") {
+      const decision = kept.get(row.id);
+      if (row.kind === "offre_gardee" && decision) list.push(offreGardeeGeste(row, decision, ctx));
+      continue;
+    }
     const quote = row.ref === "devis" ? quotes.get(row.id) : undefined;
     const envoi = row.ref === "envoi" ? envois.get(row.id) : undefined;
     if (!quote && !envoi) continue;
@@ -628,6 +741,9 @@ export function buildGestures(input: PlanInput): Geste[] {
       case "part_non_envoyee":
         if (quote) list.push(partNonEnvoyeeGeste(row, quote, ctx));
         break;
+      case "devis_pret":
+        if (quote) list.push(devisPretGeste(row, quote, ctx));
+        break;
     }
   }
 
@@ -636,7 +752,7 @@ export function buildGestures(input: PlanInput): Geste[] {
     miseEnRouteGeste(input.companies, ctx),
     triGeste(input.tri),
     relancesGeste(input.counts.followups_to_validate),
-    brouillonsGeste(input.counts.drafts_with_recipient),
+    brouillonsGeste(input.counts.drafts_sendable),
     documentsGeste(input.documents, ctx),
   );
   return orderGestures(list.filter((g): g is Geste => g != null));
@@ -652,6 +768,8 @@ const MIXED_LABELS: Partial<Record<GesteKind, string>> = {
   suivi: UNIT_LABELS.suiviEnvoi[1],
   sans_suite: UNIT_LABELS.sansSuite[1],
   part_non_envoyee: UNIT_LABELS.part[1],
+  devis_pret: UNIT_LABELS.devisPret[1],
+  offre_gardee: UNIT_LABELS.offreGardee[1],
 };
 
 /**

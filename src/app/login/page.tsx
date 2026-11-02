@@ -1,6 +1,9 @@
+import type { Metadata } from "next";
 import { FormMessage } from "@/components/ui/field";
 import { AuthCard } from "../auth-card";
 import { LoginForm } from "./login-form";
+
+export const metadata: Metadata = { title: { absolute: "Connexion — Yzox" } };
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ erreur?: string }> }) {
   const { erreur } = await searchParams;

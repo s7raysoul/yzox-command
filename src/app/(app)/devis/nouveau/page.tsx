@@ -1,4 +1,5 @@
 import { CircleAlert, FileInput, Library } from "lucide-react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Notice } from "@/components/ui/notice";
 import { Panel } from "@/components/ui/panel";
@@ -11,6 +12,8 @@ import { PREFILL_MIN_SCORE, quotePrefill } from "@/quotes/prefill";
 import { hasPublishedPlan } from "@/quotes/sitn-plan";
 import { QuoteForm } from "../../entreprises/[id]/devis/quote-form";
 import { PageHeader } from "../../page-header";
+
+export const metadata: Metadata = { title: "Nouveau devis" };
 
 /**
  * Devis sur plans pour plusieurs entreprises à la fois. Depuis l'accueil : aucune entreprise cochée au départ. Depuis la fiche

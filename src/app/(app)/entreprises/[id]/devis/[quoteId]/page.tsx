@@ -1,28 +1,42 @@
-import { ChevronDown, CircleAlert, CircleCheck, Eye, Hourglass, LayoutList, MailCheck, TriangleAlert } from "lucide-react";
+import { ChevronDown, CircleAlert, CircleCheck, Eye, HandHelping, Hourglass, LayoutList, Link2, MailCheck, TriangleAlert } from "lucide-react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { cache } from "react";
+import { shortCompanyName } from "@/app/(app)/tri/labels";
+import { materialFor } from "@/brand/material";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
+import { Coupe } from "@/components/ui/coupe";
 import { Meta, MetaItem } from "@/components/ui/meta";
+import { Montant } from "@/components/ui/montant";
 import { Notice } from "@/components/ui/notice";
+import { CartoucheCells, type CartoucheCell } from "@/components/ui/page-cartouche";
 import { Panel, listClass, rowClass } from "@/components/ui/panel";
 import { formatAmount } from "@/estimates/numbers";
 import { requireUser } from "@/lib/auth";
-import { formatDate, projectHeading, shortDate } from "@/lib/format";
+import { longDate, shortDate, todayZurich } from "@/lib/format";
+import { displayHeading } from "@/lib/sentence-case";
 import { UUID_RE } from "@/lib/validation";
 import { mailSettingsSummary } from "@/mail/send";
-import { readChosenOptions } from "@/quotes/accept";
+import { quoteDetail, readChosenOptions } from "@/quotes/accept";
+import { displayPositions, isAcceptedVersion, isSignedOnline, quoteAmounts } from "@/quotes/amounts";
+import { hasClientLink, isToSign, sentLabel } from "@/quotes/channel";
+import { coupeGeometry, coupeLayers, hasCoupe } from "@/quotes/coupe";
 import { quoteEmail } from "@/quotes/email";
 import { QUOTE_STALE_MS, SITN_PLAN_NAME } from "@/quotes/limits";
-import { quoteTotals, readPositions, type QuotePosition } from "@/quotes/positions";
+import { readPositions, type QuotePosition } from "@/quotes/positions";
 import { signerMatches } from "@/quotes/presign";
+import { linkSendLock } from "@/quotes/send";
 import { pickQuoteSite } from "@/quotes/site";
+import { clientLabel } from "@/today/rules";
 import { PageHeader } from "../../../../page-header";
 import { AutoRefresh } from "./auto-refresh";
 import { ClientActivity, type ClientActivityData } from "./client-activity";
 import { DeleteQuoteButton } from "./delete-quote-button";
 import { QuoteEditor, type EditorPosition } from "./quote-editor";
+import { CopyShareLink } from "./send-quote-dialog";
 import type { QuoteSiteRowData } from "./site-row";
 
 type PlanReport = { name: string; size?: number; note?: string };
@@ -53,43 +67,68 @@ async function libraryPricesOf(supabase: Awaited<ReturnType<typeof requireUser>>
   return prices;
 }
 
-export default async function QuotePage({ params }: { params: Promise<{ id: string; quoteId: string }> }) {
-  const { id, quoteId } = await params;
-  if (!UUID_RE.test(id) || !UUID_RE.test(quoteId)) notFound();
+// Une seule lecture du devis et de son entreprise par requête, pour le titre de l'onglet et pour la page.
+const readQuote = cache(async (id: string, quoteId: string) => {
+  if (!UUID_RE.test(id) || !UUID_RE.test(quoteId)) return null;
   const { supabase } = await requireUser();
-
   const [{ data: quote }, { data: company }] = await Promise.all([
     supabase
       .from("quotes")
       .select(
-        "id, company_id, number, title, client_name, client_address, client_email, client_phone, site_lat, site_lon, site_label, show_site, description, files, status, error, positions, remarks, version, created_at, sent_at, sent_version, sent_to, sent_subject, sent_message_id, send_error, group_id, accepted_at, accepted_name, accepted_version, accepted_gross, outcome, outcome_updated_at, view_count, first_viewed_at, last_viewed_at, pdf_download_count, pdf_downloaded_at, views_tracked_since, projects(id, title, description, nature, lat, lon, address, commune, canton, project_analyses(summary))",
+        "id, company_id, number, title, client_name, client_address, client_email, client_phone, site_lat, site_lon, site_label, show_site, description, files, status, error, positions, total, remarks, version, created_at, sent_at, sent_version, sent_to, sent_channel, send_error, group_id, accept_token_hash, accept_until, accepted_at, accepted_name, accepted_version, accepted_net, accepted_gross, outcome, outcome_amount, outcome_updated_at, view_count, first_viewed_at, last_viewed_at, pdf_download_count, pdf_downloaded_at, views_tracked_since, projects(id, title, description, nature, lat, lon, address, commune, canton, project_analyses(summary))",
       )
       .eq("id", quoteId)
       .maybeSingle(),
     supabase
       .from("companies")
-      .select("id, name, legal_name, signature, signatory_name, signatory_role, phone, website")
+      .select("id, name, legal_name, cfc_codes, signature, signatory_name, signatory_role, phone, website")
       .eq("id", id)
       .maybeSingle(),
   ]);
   // Le devis doit appartenir à l'entreprise de l'adresse.
-  if (!quote || !company || quote.company_id !== company.id) notFound();
+  return quote && company && quote.company_id === company.id ? { quote, company } : null;
+});
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string; quoteId: string }> }): Promise<Metadata> {
+  const { id, quoteId } = await params;
+  const read = await readQuote(id, quoteId);
+  return { title: read ? `Devis n° ${read.quote.number}, ${shortCompanyName(read.company.name)}` : "Page introuvable" };
+}
+
+/**
+ * Case « État » du cartouche : acceptation de la version envoyée, signature en attente avec sa fin de validité (isToSign,
+ * comme l'accueil et le Suivi : une version modifiée depuis l'envoi n'est plus « à signer »), envoi, ou rien encore.
+ */
+function stateLabel(quote: Parameters<typeof isToSign>[0], today: string) {
+  if (isSignedOnline(quote)) return `Accepté le ${shortDate(quote.accepted_at, today)}`;
+  if (isToSign(quote, today)) return `À signer jusqu'au ${shortDate(quote.accept_until, today)}`;
+  return sentLabel(quote, today) ?? "Pas encore envoyé";
+}
+
+export default async function QuotePage({ params }: { params: Promise<{ id: string; quoteId: string }> }) {
+  const { id, quoteId } = await params;
+  const read = await readQuote(id, quoteId);
+  if (!read) notFound();
+  const { quote, company } = read;
+  const { supabase } = await requireUser();
   const stored = readPositions(quote.positions);
   // Lu seulement après le contrôle d'accès ci-dessus (clé de service) : adresse d'envoi, sans le mot de passe.
   // Devis créés en même temps pour d'autres entreprises (mêmes plans, mêmes travaux).
-  // Envoyé par e-mail avec le lien de l'espace client : consultations, questions et preuve d'acceptation.
-  const emailed = quote.status === "done" && quote.sent_message_id !== null;
+  // Envoyé par e-mail ou par un lien de l'espace client : consultations, questions et preuve d'acceptation.
+  const clientLink = quote.status === "done" && hasClientLink(quote);
   const [mail, { data: linkedRows }, libraryPrices, { data: messages }, { data: acceptance }, { data: signature }] = await Promise.all([
     quote.status === "done" ? mailSettingsSummary(company.id) : null,
     quote.group_id
       ? supabase
           .from("quotes")
-          .select("id, company_id, number, status, positions, created_at, sent_at, accepted_at, companies(name)")
+          .select(
+            "id, company_id, number, status, positions, total, version, created_at, sent_at, accepted_at, accepted_version, accepted_net, accepted_gross, outcome_amount, companies(name)",
+          )
           .eq("group_id", quote.group_id)
           .neq("id", quote.id)
       : { data: null },
     quote.status === "done" ? libraryPricesOf(supabase, company.id, stored) : new Map<string, number>(),
-    emailed
+    clientLink
       ? supabase
           .from("quote_messages")
           .select("id, kind, body, phone, created_at, quote_version")
@@ -97,8 +136,9 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
           .order("created_at", { ascending: false })
           .limit(50)
       : { data: null },
-    // Preuve de l'acceptation en cours seulement (la version acceptée) : rien pour un devis qui n'est pas accepté.
-    emailed && quote.accepted_version !== null
+    // Preuve de l'acceptation en cours seulement (la version acceptée) : rien pour un devis qui n'est pas accepté. Ses
+    // options choisies désignent les lignes qui font le HT accepté.
+    quote.status === "done" && quote.accepted_version !== null
       ? supabase
           .from("quote_acceptances")
           .select("accepted_at, accepted_name, consent_text, quote_version, signature_png, pdf_sha256, ip_hash, user_agent_hash, confirmation_sent_at, chosen_options")
@@ -115,8 +155,9 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
     signature?.presign_quotes && company.signatory_name && signerMatches(signature.signer_name, company.signatory_name)
       ? company.signatory_name.replace(/\s+/g, " ").trim()
       : null;
-  const activity: ClientActivityData | null = emailed
+  const activity: ClientActivityData | null = clientLink
     ? {
+        channel: quote.sent_channel,
         sentAt: quote.sent_at,
         sentTo: quote.sent_to,
         viewCount: quote.view_count,
@@ -134,9 +175,58 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
       ...q,
       name: q.companies?.name ?? "",
       failed: q.status === "error" || (q.status === "processing" && isStale(q.created_at)),
-      total: q.status === "done" ? quoteTotals(readPositions(q.positions)).net : null,
+      // Un devis accepté garde ses montants acceptés, comme sur sa fiche.
+      total: q.status === "done" ? quoteAmounts(q).net : null,
     }))
     .sort((a, b) => a.name.localeCompare(b.name, "fr-CH"));
+
+  // Montants et lignes à l'écran : ceux de l'acceptation pour la version acceptée (jamais un recalcul à un centime près).
+  const today = todayZurich();
+  const chosen = new Set(isAcceptedVersion(quote) ? readChosenOptions(acceptance?.chosen_options).map((o) => o.index) : []);
+  const amounts = quoteAmounts(quote, chosen);
+  const detail = quoteDetail(quote, chosen);
+  const displayed = displayPositions(quote, chosen);
+  const optionCount = stored.filter((p) => p.option).length;
+  const cells: CartoucheCell[] = [
+    { label: "Devis n°", value: quote.number, kind: "objet" },
+    {
+      label: "Client",
+      value: quote.client_name?.trim() ? clientLabel(quote) : quote.accepted_name?.trim() || "Non renseigné",
+      kind: "objet",
+    },
+    { label: "État", value: stateLabel(quote, today), kind: "objet" },
+    {
+      label: "Total",
+      value: <Montant value={amounts.net} tax="HT" size="cartouche" />,
+      sub: (
+        <>
+          <Montant value={amounts.gross} tax="TTC" size="s" className="font-normal" />
+          {amounts.source === "accepte" && chosen.size > 0
+            ? `, avec ${chosen.size > 1 ? `${chosen.size} options` : "1 option"}`
+            : amounts.source === "devis" && optionCount > 0 && ", sans option"}
+        </>
+      ),
+    },
+  ];
+  // La coupe : une couche par groupe CFC (ou par poste), à partir de 2 couches comptées ; une géométrie par hauteur d'écran.
+  const layers = coupeLayers({ positions: displayed, chosen, fallbackMaterial: materialFor(company.cfc_codes), maxLayers: 6 });
+  const coupe = hasCoupe(layers)
+    ? ([200, 320] as const).map((height) =>
+        coupeGeometry(layers, { height, title: `Devis n° ${quote.number}`, total: amounts.source === "accepte" ? amounts.net : undefined }),
+      )
+    : null;
+  // Éditeur : les totaux du devis de base (ses blocs disent « sans option »), et le TTC accepté pour la barre collée.
+  const acceptedEditor =
+    amounts.source === "accepte"
+      ? {
+          lineTotals: displayed.map((p) => p.total),
+          net: detail.totals.net,
+          vat: detail.totals.vat,
+          gross: detail.totals.gross,
+          acceptedGross: amounts.gross,
+          chosen: chosen.size,
+        }
+      : null;
 
   const stale = quote.status === "processing" && isStale(quote.created_at);
   const failed = quote.status === "error" || stale;
@@ -156,9 +246,8 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
     option: p.option === true,
     library_price: p.matched_item_id ? (libraryPrices.get(p.matched_item_id) ?? null) : null,
   }));
-  const proposed = quoteEmail(quote, company, { ...quoteTotals(stored), options: stored.filter((p) => p.option).length });
-  // Marqué comme envoyé à la main (entreprise sans réglages d'envoi) : ni objet ni e-mail enregistrés.
-  const markedOnly = quote.sent_subject === null && quote.sent_message_id === null;
+  const proposed = quoteEmail(quote, company, { ...detail.totals, options: optionCount });
+  const SentIcon = quote.sent_channel === "lien" ? Link2 : quote.sent_channel === "main_propre" ? HandHelping : MailCheck;
   // « Gagné » noté dans le suivi sans signature en ligne : l'écran « Affaire gagnée » reste joignable depuis la fiche.
   const wonByHand = quote.outcome === "gagne" && quote.accepted_at === null;
   // Lieu des travaux : celui que verra le client (projet lié, sinon adresse localisée), ou l'adresse localisée qu'il ne voit pas.
@@ -186,7 +275,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
                 <>
                   Projet :{" "}
                   <Link href={`/projets/${quote.projects.id}`} className="font-medium text-accent hover:underline">
-                    {projectHeading(quote.projects)}
+                    {displayHeading(quote.projects)}
                   </Link>
                 </>
               )}
@@ -201,6 +290,29 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
           )
         }
       />
+
+      {quote.status === "done" && (
+        <div className="grid gap-4 xl:grid-cols-12 xl:items-start">
+          {/* Cartouche et coupe côte à côte dès 1280 px seulement : plus étroite, la coupe n'a plus la place de ses cotes et de
+              leurs libellés. Le total en chiffres de cote (« CHF 18'980.25 HT », 156 px) déborde d'une case de quatre colonnes
+              sous 1280 px et d'une demi-largeur à 375 px : deux colonnes jusque-là, et au téléphone, l'état et le total sur
+              toute la largeur (l'état « Lien de signature partagé le 1er nov. » ne tient pas non plus dans une demi-case). */}
+          <CartoucheCells
+            cells={cells}
+            label="Le devis en bref"
+            className={cn(
+              "max-sm:[&>:nth-child(n+3)]:col-span-2 sm:max-xl:grid-cols-2",
+              coupe ? "xl:col-span-6 xl:grid-cols-2" : "xl:col-span-12",
+            )}
+          />
+          {coupe && (
+            <div className="rounded-panel border border-line bg-surface p-4 lg:p-5 xl:col-span-6">
+              <Coupe geometry={coupe[0]} variant="planche" className="lg:hidden" />
+              <Coupe geometry={coupe[1]} variant="planche" className="max-lg:hidden" />
+            </div>
+          )}
+        </div>
+      )}
 
       {quote.status === "processing" && !stale && (
         <>
@@ -233,7 +345,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
               )}
               {quote.accepted_at && (
                 <Notice tone="success" icon={<CircleCheck aria-hidden />}>
-                  Accepté en ligne par <span className="break-words">{quote.accepted_name}</span> le {formatDate(quote.accepted_at)}
+                  Accepté en ligne par <span className="break-words">{quote.accepted_name}</span> le {longDate(quote.accepted_at)}
                   {quote.accepted_gross !== null && <>, CHF {formatAmount(Number(quote.accepted_gross))} TTC</>}
                   {activity?.acceptance && activity.acceptance.chosen_options.length > 0 && (
                     <>
@@ -250,20 +362,28 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
               )}
               {wonByHand && (
                 <Notice tone="success" icon={<CircleCheck aria-hidden />}>
-                  Noté gagné dans le suivi{quote.outcome_updated_at && <> le {formatDate(quote.outcome_updated_at)}</>}.{" "}
+                  Noté gagné dans le suivi{quote.outcome_updated_at && <> le {longDate(quote.outcome_updated_at)}</>}.{" "}
                   <Link href={`/gagne/devis/${quote.id}`} className="font-medium text-accent hover:underline">
                     Voir l&apos;affaire gagnée
                   </Link>
                 </Notice>
               )}
               {quote.sent_at && (
-                <Notice icon={<MailCheck aria-hidden />}>
-                  {markedOnly || !quote.sent_to ? (
-                    <>Marqué comme envoyé le {formatDate(quote.sent_at)}.</>
-                  ) : (
+                <Notice icon={<SentIcon aria-hidden />}>
+                  {quote.sent_channel === "lien" ? (
                     <>
-                      Envoyé le {formatDate(quote.sent_at)} à <span className="break-all">{quote.sent_to}</span>.
+                      Lien de signature partagé le {longDate(quote.sent_at)}.{" "}
+                      {/* Signé par ce lien : il montre l'acceptation au client, il n'y a plus rien à partager. */}
+                      {!isSignedOnline(quote) && <CopyShareLink quoteId={quote.id} />}
                     </>
+                  ) : quote.sent_channel === "main_propre" ? (
+                    <>Remis en main propre le {longDate(quote.sent_at)}.</>
+                  ) : quote.sent_to ? (
+                    <>
+                      Envoyé le {longDate(quote.sent_at)} à <span className="break-all">{quote.sent_to}</span>.
+                    </>
+                  ) : (
+                    <>Envoyé le {longDate(quote.sent_at)}.</>
                   )}{" "}
                   {quote.sent_version !== null && quote.version > quote.sent_version && (
                     <>Modifié depuis l&apos;envoi : renvoyez-le si le client doit avoir la dernière version. </>
@@ -323,6 +443,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
             quoteId={quote.id}
             companyName={company.name}
             version={quote.version}
+            accepted={acceptedEditor}
             title={quote.title}
             clientName={quote.client_name}
             clientAddress={quote.client_address}
@@ -337,9 +458,12 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
               body: proposed.body,
               sent: quote.sent_at !== null,
               sentVersion: quote.sent_version,
-              emailed: quote.sent_message_id !== null,
+              emailed: quote.sent_channel === "email",
               lastTo: quote.sent_to,
               presignName,
+              number: quote.number,
+              pdfCompanyName: company.legal_name ?? company.name,
+              lock: linkSendLock(quote),
             }}
           />
         </>
@@ -362,11 +486,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
                       <MetaItem kind="reference">N° {q.number}</MetaItem>
                     </Meta>
                   </div>
-                  {q.total !== null && (
-                    <span className="shrink-0 text-right font-medium whitespace-nowrap text-fg tabular-nums">
-                      <span className="sr-only">Total hors taxes </span>CHF {formatAmount(q.total)}
-                    </span>
-                  )}
+                  {q.total !== null && <Montant value={q.total} tax="HT" className="shrink-0 text-right text-fg" />}
                 </Link>
               </li>
             ))}

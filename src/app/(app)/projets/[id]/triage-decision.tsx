@@ -91,7 +91,7 @@ function Feedback({ feedback }: { feedback: FeedbackState }) {
 }
 
 /**
- * Ligne « Décision » du panneau « Prendre contact » (ou « Préparer une offre ») : l'état du tri et ses boutons, ou
+ * Ligne « Décision » du panneau « Pour vos entreprises » : l'état du tri et ses boutons, ou
  * « Annuler la décision ». companyIds : entreprises gardées avec le projet (vide : pas de bouton « Garder »).
  * permit : report au permis délivré possible (Vaud). tender : appel d'offres (« On répond », sans report).
  */
@@ -182,15 +182,18 @@ export function TriageDecisionRow({
 }
 
 /**
- * « Préparer un message commun » : garde le projet pour ces entreprises (rédaction en arrière-plan), puis ouvre le message.
- * Sans message créé (entreprises qui ont toutes déjà écrit pour ce chantier), la réponse reste affichée.
+ * « Préparer un message commun » : garde le projet pour ces entreprises (rédaction en arrière-plan), puis ouvre le message
+ * (href : sa page, avec l'origine de la fiche). Sans message créé (entreprises qui ont toutes déjà écrit pour ce chantier),
+ * la réponse reste affichée.
  */
-export function CommonMessageButton({ projectId, companyIds }: { projectId: string; companyIds: string[] }) {
+export function CommonMessageButton({ projectId, companyIds, href }: { projectId: string; companyIds: string[]; href: string }) {
   const router = useRouter();
   const { pending, feedback, run } = useTriageAction();
   const [opened, setOpened] = useState(false);
   return (
-    <div className="flex min-w-0 flex-col items-start gap-1.5 sm:shrink-0 sm:items-end sm:text-right">
+    // Bouton d'en-tête de panneau, dont le conteneur ne passe pas à la ligne : le retour se replie dans la place du panneau au
+    // téléphone (la page et le panneau ôtent 2 × 41 px), 18rem au plus ailleurs.
+    <div className="flex max-w-[min(18rem,calc(100vw-5.5rem))] min-w-0 flex-col items-start gap-1.5 sm:shrink-0 sm:items-end sm:text-right">
       <Button
         variant="primary"
         size="sm"
@@ -201,7 +204,7 @@ export function CommonMessageButton({ projectId, companyIds }: { projectId: stri
             () => keepProject(projectId, companyIds),
             (result) => {
               setOpened(Boolean(result.contact));
-              if (result.contact) router.push(`/projets/${projectId}/contact`);
+              if (result.contact) router.push(href);
             },
           )
         }

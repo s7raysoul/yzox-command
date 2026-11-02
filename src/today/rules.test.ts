@@ -6,9 +6,11 @@ import {
   buildGestures,
   clientGeste,
   consultationLabel,
+  devisPretGeste,
   documentsGeste,
   gestureCount,
   miseEnRouteGeste,
+  offreGardeeGeste,
   orderGestures,
   readyGeste,
   relancesGeste,
@@ -23,6 +25,7 @@ import {
   triProgressSentence,
   type GestureRow,
   type PlanCompany,
+  type PlanKept,
   type PlanQuote,
 } from "./rules";
 import { DAY_COUNT_KEYS, type DayCountKey, type Geste } from "./types";
@@ -93,6 +96,7 @@ function geste(kind: Geste["kind"], key: string, fields: Partial<Geste> = {}): G
     primary: { label: "Ouvrir", href: "/" },
     secondary: null,
     handleQuoteId: null,
+    dismissQuoteId: null,
     tone: "neutral",
     ...fields,
   };
@@ -190,7 +194,7 @@ test("classement : dans un même rang, le retard d'abord, puis le montant décro
   );
 });
 
-test("décompte des choses à faire : une par devis ou envoi, une par chose groupée", () => {
+test("décompte des choses à faire : une par devis, envoi ou offre gardée, une par chose groupée", () => {
   const c = counts({
     g_client: 1,
     g_signe: 2,
@@ -198,15 +202,43 @@ test("décompte des choses à faire : une par devis ou envoi, une par chose grou
     g_suivi: 3,
     g_sans_suite: 1,
     g_part_non_envoyee: 1,
+    g_devis_pret: 2,
+    g_offre_gardee: 1,
     ready_contacts: 4,
     companies_incomplete: 5,
     followups_to_validate: 0,
-    drafts_with_recipient: 5,
+    drafts_sendable: 4,
+    drafts_blocked: 6,
     documents_expiring: 2,
   });
-  assert.equal(gestureCount(c, { remaining: 20 }), 8 + 5);
-  assert.equal(gestureCount(c, { remaining: 0 }), 8 + 4);
+  assert.equal(gestureCount(c, { remaining: 20 }), 11 + 5);
+  assert.equal(gestureCount(c, { remaining: 0 }), 11 + 4);
+  // Des brouillons bloqués seulement : aucune chose « brouillons ».
+  assert.equal(gestureCount(counts({ drafts_blocked: 6 }), { remaining: 0 }), 0);
+  assert.equal(gestureCount(counts({ drafts_sendable: 1 }), { remaining: 0 }), 1);
   assert.equal(gestureCount(counts(), { remaining: 0 }), 0);
+});
+
+test("classement : dans un même rang et à montant égal, l'échéance la plus proche d'abord", () => {
+  const ordered = orderGestures([
+    geste("offre_gardee", "offre_gardee:projet:sans", { eventAt: "2026-10-31T08:00:00Z" }),
+    geste("offre_gardee", "offre_gardee:projet:loin", { due: { date: "2026-11-20T10:00:00Z", label: "Délai d'offre" }, eventAt: "2026-11-01T08:00:00Z" }),
+    geste("offre_gardee", "offre_gardee:projet:proche", { due: { date: "2026-11-03T10:00:00Z", label: "Délai d'offre" }, eventAt: "2026-10-01T08:00:00Z" }),
+    geste("offre_gardee", "offre_gardee:projet:jour", { due: { date: "2026-11-02", label: "Délai d'offre" } }),
+  ]);
+  assert.deepEqual(
+    ordered.map((g) => g.key),
+    ["offre_gardee:projet:jour", "offre_gardee:projet:proche", "offre_gardee:projet:loin", "offre_gardee:projet:sans"],
+  );
+  // Le montant passe avant l'échéance.
+  const byAmount = orderGestures([
+    geste("suivi", "suivi:devis:proche", { sortAmount: 10, due: { date: "2026-11-02", label: "Prochaine action" } }),
+    geste("suivi", "suivi:devis:gros", { sortAmount: 5_000, due: { date: "2026-11-09", label: "Prochaine action" } }),
+  ]);
+  assert.deepEqual(
+    byAmount.map((g) => g.key),
+    ["suivi:devis:gros", "suivi:devis:proche"],
+  );
 });
 
 test("début des travaux : lundis proposés depuis un dimanche et depuis un lundi", () => {
@@ -234,7 +266,7 @@ test("textes : question du client, une ou plusieurs, avec Appeler, Écrire ou Ou
   const message = { quote_id: "q1", kind: "question", body: "Bonjour, est-il possible de commencer en mars ?", phone: null, created_at: "2026-11-01T00:14:57Z" };
   const one = clientGeste(r, q, [message], ctx());
   assert.equal(one.title, "Répondez à votre client");
-  assert.equal(one.detail, "« Bonjour, est-il possible de commencer en mars ? » Question sur le devis n° 2026-002, aujourd'hui à 1 h 14.");
+  assert.equal(one.detail, "« Bonjour, est-il possible de commencer en mars ? » Question sur le devis n° 2026-002, aujourd'hui à\u00a01\u00a0h\u00a014.");
   assert.equal(one.shortLabel, "une question de client");
   assert.deepEqual(one.primary, { label: "Écrire", href: "mailto:client@exemple.ch?subject=Votre%20devis%20n%C2%B0%202026-002", kind: "mailto" });
   assert.equal(one.secondary?.label, "Ouvrir le devis");
@@ -243,7 +275,7 @@ test("textes : question du client, une ou plusieurs, avec Appeler, Écrire ou Ou
 
   const two = clientGeste(r, { ...q, client_name: "Mme Favre" }, [message, { ...message, phone: "079 123 45 67", created_at: "2026-10-31T15:10:00Z" }], ctx());
   assert.equal(two.title, "Répondez à Mme Favre");
-  assert.equal(two.detail, "2 messages sur le devis n° 2026-002, le dernier aujourd'hui à 1 h 14.");
+  assert.equal(two.detail, "2 messages sur le devis n° 2026-002, le dernier aujourd'hui à\u00a01\u00a0h\u00a014.");
   assert.deepEqual(two.primary, { label: "Appeler", href: "tel:0791234567", kind: "tel" });
 
   const silent = clientGeste(r, quote("q1", MS, "2026-002"), [message], ctx());
@@ -252,7 +284,7 @@ test("textes : question du client, une ou plusieurs, avec Appeler, Écrire ou Ou
 
   const renew = clientGeste(r, q, [{ ...message, kind: "nouvelle_version", body: null }], ctx());
   assert.equal(renew.title, "Préparez une nouvelle version pour votre client");
-  assert.equal(renew.detail, "Le lien du devis n° 2026-002 n'était plus valable, aujourd'hui à 1 h 14.");
+  assert.equal(renew.detail, "Le lien du devis n° 2026-002 n'était plus valable, aujourd'hui à\u00a01\u00a0h\u00a014.");
   assert.equal(renew.primary.label, "Ouvrir le devis");
 });
 
@@ -263,7 +295,7 @@ test("textes : devis signé en ligne, noté gagné, envoi gagné", () => {
     ctx(),
   );
   assert.equal(online.title, "Fixez le début des travaux avec votre client");
-  assert.equal(online.detail, "Devis n° 2026-003 signé hier à 20 h 25.");
+  assert.equal(online.detail, "Devis n° 2026-003 signé hier à\u00a020\u00a0h\u00a025.");
   assert.deepEqual(online.amount, { value: 17199.64, tax: "TTC" });
   assert.equal(online.sortAmount, 15910.84);
   assert.deepEqual(online.primary, { label: "Fixer le début", href: "/gagne/devis/q3" });
@@ -275,7 +307,7 @@ test("textes : devis signé en ligne, noté gagné, envoi gagné", () => {
     ctx(),
   );
   assert.equal(noted.title, "Fixez le début des travaux avec Client Exemple");
-  assert.equal(noted.detail, "Devis n° 2026-001 noté gagné hier à 19 h 01.");
+  assert.equal(noted.detail, "Devis n° 2026-001 noté gagné hier à\u00a019\u00a0h\u00a001.");
   assert.deepEqual(noted.amount, { value: 210232.98, tax: "HT" });
 
   const envoi = signeGeste(
@@ -284,7 +316,7 @@ test("textes : devis signé en ligne, noté gagné, envoi gagné", () => {
     ctx(),
   );
   assert.equal(envoi.title, "Fixez le début des travaux : Villa à Thierrens");
-  assert.equal(envoi.detail, "Affaire notée gagnée le 20 octobre à 10 h 00.");
+  assert.equal(envoi.detail, "Affaire notée gagnée le 20 octobre à\u00a010\u00a0h.");
   assert.equal(envoi.primary.href, "/gagne/envoi/e1");
 });
 
@@ -292,13 +324,13 @@ test("textes : devis relu, 1re et 3e consultation, Rappelez ou Relancez", () => 
   const r = row("relu", "q4", MS, { amount_ht: 5000, event_at: "2026-11-01T08:30:00Z", due_on: "2026-11-05" });
   const first = reluGeste(r, quote("q4", MS, "2026-004", { view_count: 1, client_phone: "021 555 00 00" }), ctx());
   assert.equal(first.title, "Rappelez votre client");
-  assert.equal(first.detail, "Votre devis n° 2026-004 a été relu aujourd'hui à 9 h 30 (1re consultation).");
+  assert.equal(first.detail, "Votre devis n° 2026-004 a été relu aujourd'hui à\u00a09\u00a0h\u00a030 (1re consultation).");
   assert.equal(first.primary.kind, "tel");
   assert.deepEqual(first.due, { date: "2026-11-05", label: "Prochaine action" });
   assert.equal(first.late, false);
   const third = reluGeste(r, quote("q4", MS, "2026-004", { view_count: 3, client_name: "M. Rochat" }), ctx());
   assert.equal(third.title, "Relancez M. Rochat");
-  assert.equal(third.detail, "Votre devis n° 2026-004 a été relu aujourd'hui à 9 h 30 (3e consultation).");
+  assert.equal(third.detail, "Votre devis n° 2026-004 a été relu aujourd'hui à\u00a09\u00a0h\u00a030 (3e consultation).");
   assert.equal(consultationLabel(1), "1re consultation");
   assert.equal(consultationLabel(3), "3e consultation");
 });
@@ -320,12 +352,15 @@ test("textes : suivi d'un devis en retard et d'un envoi", () => {
   assert.equal(envoi.late, false);
 });
 
-test("textes : sans suite, avec ou sans e-mail du client", () => {
+test("textes : sans suite, avec ou sans e-mail du client, la feuille du Suivi d'abord", () => {
   const r = row("sans_suite", "q6", FS_PLATRE, { amount_ht: 17915.5, event_at: "2026-10-31T18:00:02Z" });
-  assert.equal(sansSuiteGeste(r, quote("q6", FS_PLATRE, "2026-001"), ctx()).detail, "Envoyé hier à 19 h 00, sans prochaine action ni e-mail du client.");
+  const geste = sansSuiteGeste(r, quote("q6", FS_PLATRE, "2026-001"), ctx());
+  assert.equal(geste.detail, "Envoyé hier à\u00a019\u00a0h, sans prochaine action ni e-mail du client.");
+  assert.deepEqual(geste.primary, { label: "Ouvrir le suivi", href: "/suivi?devis=q6" });
+  assert.deepEqual(geste.secondary, { label: "Ouvrir le devis", href: `/entreprises/${FS_PLATRE}/devis/q6` });
   assert.equal(
     sansSuiteGeste(r, quote("q6", FS_PLATRE, "2026-001", { sent_to: "a@b.ch" }), ctx()).detail,
-    "Envoyé hier à 19 h 00, sans prochaine action.",
+    "Envoyé hier à\u00a019\u00a0h, sans prochaine action.",
   );
 });
 
@@ -376,18 +411,114 @@ test("textes : messages prêts, relances, brouillons et documents au singulier e
   assert.equal(expired.tone, "danger");
 });
 
+const APS = "43b4f305-ae08-484f-b27f-cfa132c132b6";
+
+/** Poste de devis : prix et total, ou sans prix (« À chiffrer »). */
+function poste(designation: string, unitPrice: number | null, total: number | null) {
+  return { cfc: "281.6", designation, quantity: 1, unit: "m2", unit_price: unitPrice, total };
+}
+
+test("textes : devis prêt, avec ou sans postes sans prix, « Ne pas l'envoyer »", () => {
+  const r = row("devis_pret", "q7", APS, { amount_ht: 136.8, event_at: "2026-10-31T22:57:15Z" });
+  const aps = quote("q7", APS, "2026-001", {
+    client_name: "Jean-Pierre Kuntzer - ",
+    positions: [poste("Carrelage extérieur de balcon", null, null), poste("Plinthe carrelée", 17.1, 136.8)],
+  });
+  const one = devisPretGeste(r, aps, ctx());
+  assert.equal(one.kind, "devis_pret");
+  assert.equal(one.title, "Envoyez le devis de Jean-Pierre Kuntzer");
+  assert.equal(one.detail, "Devis n° 2026-001 prêt, pas encore envoyé. 1 poste sans prix.");
+  assert.deepEqual(one.amount, { value: 136.8, tax: "HT" });
+  assert.deepEqual(one.primary, { label: "Ouvrir le devis", href: `/entreprises/${APS}/devis/q7` });
+  assert.equal(one.dismissQuoteId, "q7");
+  assert.equal(one.handleQuoteId, null);
+  assert.equal(one.tone, "warning");
+  assert.equal(one.shortLabel, "un devis prêt à envoyer");
+  assert.equal(one.eventAt, "2026-10-31T22:57:15Z");
+
+  const three = devisPretGeste(r, { ...aps, positions: [poste("a", null, null), poste("b", null, null), poste("c", null, null)] }, ctx());
+  assert.equal(three.detail, "Devis n° 2026-001 prêt, pas encore envoyé. 3 postes sans prix.");
+  const priced = devisPretGeste({ ...r, amount_ht: 0 }, { ...aps, client_name: null, positions: [poste("b", 17.1, 136.8)] }, ctx());
+  assert.equal(priced.title, "Envoyez le devis de votre client");
+  assert.equal(priced.detail, "Devis n° 2026-001 prêt, pas encore envoyé.");
+  assert.equal(priced.amount, null);
+  assert.equal(priced.tone, "neutral");
+  // Autres choses à faire : jamais « Ne pas l'envoyer ».
+  assert.equal(sansSuiteGeste(r, aps, ctx()).dismissQuoteId, null);
+});
+
+function kept(fields: Partial<PlanKept> = {}, project: Partial<PlanKept["project"]> = {}): PlanKept {
+  return {
+    project_id: "p9",
+    company_ids: [MS, FS_PLATRE],
+    decided_at: "2026-10-31T09:15:00Z",
+    project: {
+      title: "RETROFIT DES CELLULES 6.4 kV DE JOULE PAR DE NOUVELLES CELLULES 24 KV SANS SF6",
+      description: null,
+      nature: null,
+      commune: "Lausanne",
+      offer_deadline: "2026-11-04T10:00:00Z",
+      project_analyses: null,
+      ...project,
+    },
+    drafts: [],
+    ...fields,
+  };
+}
+
+test("textes : offre gardée, titre en casse de phrase, délai, brouillon commencé", () => {
+  const r: GestureRow = { ...row("offre_gardee", "p9", MS, { event_at: "2026-11-04T10:00:00Z", due_on: "2026-11-04" }), ref: "projet", project_id: "p9" };
+  const geste = offreGardeeGeste(r, kept(), ctx());
+  assert.equal(geste.kind, "offre_gardee");
+  assert.equal(geste.key, "offre_gardee:projet:p9");
+  assert.equal(geste.title, "Préparez l'offre : Retrofit des cellules 6.4 kV de joule par de…");
+  // Titre de 60 caractères : coupé une seule fois, entre deux mots, le tout à 70 caractères au plus comme les autres titres.
+  const sixty = offreGardeeGeste(r, kept({}, { title: "Transformation et agrandissement d'une villa familiale, Nyon" }), ctx()).title;
+  assert.equal(sixty, "Préparez l'offre : Transformation et agrandissement d'une villa…");
+  assert.ok(sixty.length <= 70);
+  assert.equal(geste.detail, "Gardé au tri hier à\u00a010\u00a0h\u00a015.");
+  assert.deepEqual(geste.due, { date: "2026-11-04T10:00:00Z", label: "Délai d'offre" });
+  assert.deepEqual(geste.primary, { label: "Préparer l'offre", href: "/projets/p9?depuis=accueil#offres" });
+  assert.deepEqual(geste.companies.map((c) => c.id), [MS, FS_PLATRE]);
+  assert.equal(geste.amount, null);
+  assert.equal(geste.dismissQuoteId, null);
+  assert.equal(geste.shortLabel, "une offre à préparer");
+  assert.equal(geste.tone, "warning");
+
+  // Brouillon commencé par l'entreprise de la ligne : on l'ouvre.
+  const started = offreGardeeGeste({ ...r, company_id: FS_PLATRE }, kept({ drafts: [{ id: "d1", company_id: FS_PLATRE, status: "brouillon" }] }), ctx());
+  assert.equal(started.detail, "Gardé au tri hier à\u00a010\u00a0h\u00a015. Brouillon commencé, à compléter.");
+  assert.deepEqual(started.primary, { label: "Ouvrir le brouillon", href: `/projets/p9/offre/${FS_PLATRE}?depuis=accueil` });
+
+  // Décision sans entreprise : company_id nul, pas de sceau.
+  const none = offreGardeeGeste({ ...r, company_id: null }, kept({ company_ids: [] }), ctx());
+  assert.deepEqual(none.companies, []);
+  assert.equal(none.primary.label, "Préparer l'offre");
+
+  // Ton : jaune le jour même, orange de demain à J-7, neutre au-delà ou sans délai, jamais rouge.
+  const tone = (deadline: string | null) => offreGardeeGeste(r, kept({}, { offer_deadline: deadline }), ctx()).tone;
+  assert.equal(tone("2026-11-01T16:00:00Z"), "signal");
+  assert.equal(tone("2026-11-02T09:30:00Z"), "warning");
+  assert.equal(tone("2026-11-08T10:00:00Z"), "warning");
+  assert.equal(tone("2026-11-09T10:00:00Z"), "neutral");
+  assert.equal(tone(null), "neutral");
+  assert.equal(offreGardeeGeste({ ...r, due_on: null }, kept({}, { offer_deadline: null }), ctx()).due, null);
+});
+
 test("base locale : les choses à faire du 1er novembre, dans l'ordre", () => {
   const dayCounts = counts({
     triage_due: 176,
     triage_reserve: 749,
     triage_closing_2d: 61,
-    drafts_with_recipient: 5,
+    drafts_sendable: 4,
+    drafts_blocked: 6,
     companies_active: 5,
     companies_incomplete: 5,
     g_client: 1,
     g_signe: 2,
     g_sans_suite: 1,
     g_part_non_envoyee: 1,
+    g_devis_pret: 1,
   });
   const triToday = triProgress({ decided: 0, due: 176, segments: [], closingSoon: 61, missed: 0, reserve: 749, today: TODAY });
   const gestures = buildGestures({
@@ -401,6 +532,7 @@ test("base locale : les choses à faire du 1er novembre, dans l'ordre", () => {
       row("part_non_envoyee", "360cecf3-4a10-4e0f-b49b-d0835aed6353", FS_PLATRE, { amount_ht: 2800.2, event_at: "2026-10-31T19:25:08.521Z" }),
       row("signe", "14e66ea5-974d-44f8-a027-8c1aebf18d0c", MS, { amount_ht: 15910.84, amount_ttc: 17199.64, event_at: "2026-10-31T19:25:37.782Z" }),
       row("client", "894a09f7-37cb-48f7-9d29-1ca62e320def", MS, { amount_ht: 18980.25, event_at: "2026-11-01T00:14:57.795Z" }),
+      row("devis_pret", "d309f335-5334-4ee7-9348-c0f2efebfdc7", APS, { amount_ht: 136.8, event_at: "2026-10-31T22:57:15.838Z" }),
     ],
     quotes: [
       quote("dc4b07c1-0267-4574-ac8b-9ce8dff88ddb", FS_PLATRE, "2026-001"),
@@ -408,6 +540,10 @@ test("base locale : les choses à faire du 1er novembre, dans l'ordre", () => {
       quote("360cecf3-4a10-4e0f-b49b-d0835aed6353", FS_PLATRE, "2026-002"),
       quote("14e66ea5-974d-44f8-a027-8c1aebf18d0c", MS, "2026-003", { sent_to: "client-test@exemple.local", accepted_at: "2026-10-31T19:25:37.782Z" }),
       quote("894a09f7-37cb-48f7-9d29-1ca62e320def", MS, "2026-002", { sent_to: "client-test@exemple.local", accepted_at: "2026-11-01T00:15:01.153Z", view_count: 1 }),
+      quote("d309f335-5334-4ee7-9348-c0f2efebfdc7", APS, "2026-001", {
+        client_name: "Jean-Pierre Kuntzer -",
+        positions: [poste("Carrelage extérieur de balcon", null, null), poste("Plinthe carrelée", 17.1, 136.8)],
+      }),
     ],
     envois: [],
     messages: [
@@ -431,15 +567,19 @@ test("base locale : les choses à faire du 1er novembre, dans l'ordre", () => {
       "Fixez le début des travaux avec votre client",
       "Complétez les fiches de 5 entreprises",
       "Triez les 20 chantiers du jour",
-      "Relisez 5 brouillons prêts à partir",
+      "Relisez 4 brouillons prêts à partir",
+      "Envoyez le devis de Jean-Pierre Kuntzer",
       "Donnez une suite au devis de votre client",
       "Envoyez la part FS Plâtrerie du devis groupé",
     ],
   );
   assert.deepEqual(gestures[1].amount, { value: 210232.98, tax: "HT" });
   assert.deepEqual(gestures[2].amount, { value: 17199.64, tax: "TTC" });
-  assert.deepEqual(gestures[6].amount, { value: 17915.5, tax: "HT" });
-  assert.deepEqual(gestures[7].amount, { value: 2800.2, tax: "HT" });
+  assert.deepEqual(gestures[6].amount, { value: 136.8, tax: "HT" });
+  assert.equal(gestures[6].dismissQuoteId, "d309f335-5334-4ee7-9348-c0f2efebfdc7");
+  assert.deepEqual(gestures[7].amount, { value: 17915.5, tax: "HT" });
+  assert.equal(gestures[7].primary.href, "/suivi?devis=dc4b07c1-0267-4574-ac8b-9ce8dff88ddb");
+  assert.deepEqual(gestures[8].amount, { value: 2800.2, tax: "HT" });
   assert.equal(gestures[4].detail, "Les plus urgents d'abord : 61 ferment d'ici mardi.");
   // Même nombre que l'icône de l'application.
   assert.equal(gestureCount(dayCounts, triToday), gestures.length);

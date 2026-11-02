@@ -1,17 +1,21 @@
 import { ChevronRight, Mail, Phone } from "lucide-react";
 import Link from "next/link";
+import type { CompanyMark } from "@/brand/company-marks-from";
+import { markLetters } from "@/brand/mark";
 import { ButtonLink, buttonClass, type ButtonSize, type ButtonVariant } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Deadline } from "@/components/ui/deadline";
-import { Matiere } from "@/components/ui/matiere";
 import { Meta, MetaItem } from "@/components/ui/meta";
 import { Metre } from "@/components/ui/metre";
+import { Montant } from "@/components/ui/montant";
 import { Panel, listClass } from "@/components/ui/panel";
-import { formatChf } from "@/offers/outcomes";
 import type { Geste, GesteAction } from "@/today/types";
 import { shortCompanyName } from "../tri/labels";
 import { GesteIcon } from "./geste-icon";
-import { HandledButton } from "./handled-button";
+import { DismissButton, HandledButton } from "./handled-button";
+
+/** Sceaux des entreprises du plan (lettres avec voisines), lus avec le plan : aucune lecture de plus. */
+export type CompanyMarks = ReadonlyMap<string, CompanyMark>;
 
 // Choses à faire visibles sous « Ensuite » ; les suivantes sont repliées.
 const SHOWN = 6;
@@ -46,16 +50,19 @@ export function GesteButton({
   );
 }
 
-/** Entreprises concernées : la matière (hachure) et le nom court de chacune. */
-export function GesteCompanies({ companies, className }: { companies: Geste["companies"]; className?: string }) {
+/** Entreprises concernées : le sceau (lettres avec voisines, « FSC ») et le nom court de chacune. */
+export function GesteCompanies({ companies, marks, className }: { companies: Geste["companies"]; marks: CompanyMarks; className?: string }) {
   if (companies.length === 0) return null;
   return (
     <Meta className={className}>
-      {companies.map((c) => (
-        <MetaItem key={c.id} icon={<Matiere kind={c.material} />} title={c.name}>
-          {shortCompanyName(c.name)}
-        </MetaItem>
-      ))}
+      {companies.map((c) => {
+        const seal = { letters: marks.get(c.id)?.letters ?? markLetters(c.name), material: c.material };
+        return (
+          <MetaItem key={c.id} kind="company" marks={[seal]} title={c.name}>
+            {shortCompanyName(c.name)}
+          </MetaItem>
+        );
+      })}
     </Meta>
   );
 }
@@ -69,7 +76,7 @@ function pageHref(geste: Geste) {
  * Ligne de « Ensuite » : rond teinté, titre (le lien), détail, entreprises ; à droite le montant et l'échéance. Les boutons
  * restent visibles sous le texte, en secondaire : le seul bouton principal de la page est celui de « Maintenant ».
  */
-export function GesteRow({ geste, today }: { geste: Geste; today: string }) {
+export function GesteRow({ geste, today, marks }: { geste: Geste; today: string; marks: CompanyMarks }) {
   const href = pageHref(geste);
   return (
     <li className="flex min-w-0 gap-3 px-5 py-4 lg:px-6">
@@ -88,14 +95,14 @@ export function GesteRow({ geste, today }: { geste: Geste; today: string }) {
               )}
             </p>
             {geste.detail && <p className="text-small text-muted">{geste.detail}</p>}
-            <GesteCompanies companies={geste.companies} />
+            <GesteCompanies companies={geste.companies} marks={marks} />
             {geste.tri && <Metre target={geste.tri.target} segments={geste.tri.segments} size="sm" className="max-w-80 pt-1.5" />}
           </div>
           {(geste.amount || geste.due) && (
             <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 @sm:flex-col @sm:items-end">
               {geste.amount && (
-                <p className="font-medium text-fg tabular-nums">
-                  {formatChf(geste.amount.value)} <span className="text-small text-muted">{geste.amount.tax}</span>
+                <p className="text-fg">
+                  <Montant value={geste.amount.value} tax={geste.amount.tax} size="m" />
                 </p>
               )}
               {geste.due && <Deadline date={geste.due.date} label={geste.due.label} today={today} />}
@@ -105,6 +112,7 @@ export function GesteRow({ geste, today }: { geste: Geste; today: string }) {
         <div className="flex flex-wrap gap-2">
           <GesteButton action={geste.primary} variant="secondary" size="sm" />
           {geste.handleQuoteId && <HandledButton quoteId={geste.handleQuoteId} gesteKey={geste.key} size="sm" />}
+          {geste.dismissQuoteId && <DismissButton quoteId={geste.dismissQuoteId} gesteKey={geste.key} size="sm" />}
         </div>
       </div>
     </li>
@@ -112,7 +120,7 @@ export function GesteRow({ geste, today }: { geste: Geste; today: string }) {
 }
 
 /** « Ensuite » : les choses à faire après « Maintenant », six visibles, les autres dans un repli sans JavaScript. */
-export function Ensuite({ gestures, today }: { gestures: Geste[]; today: string }) {
+export function Ensuite({ gestures, today, marks }: { gestures: Geste[]; today: string; marks: CompanyMarks }) {
   if (gestures.length === 0) return null;
   const shown = gestures.slice(0, SHOWN);
   const folded = gestures.slice(SHOWN);
@@ -120,7 +128,7 @@ export function Ensuite({ gestures, today }: { gestures: Geste[]; today: string 
     <Panel title="Ensuite" flush>
       <ul className={listClass}>
         {shown.map((geste) => (
-          <GesteRow key={geste.key} geste={geste} today={today} />
+          <GesteRow key={geste.key} geste={geste} today={today} marks={marks} />
         ))}
       </ul>
       {folded.length > 0 && (
@@ -131,7 +139,7 @@ export function Ensuite({ gestures, today }: { gestures: Geste[]; today: string 
           </summary>
           <ul className={cn(listClass, "border-t border-line")}>
             {folded.map((geste) => (
-              <GesteRow key={geste.key} geste={geste} today={today} />
+              <GesteRow key={geste.key} geste={geste} today={today} marks={marks} />
             ))}
           </ul>
         </details>

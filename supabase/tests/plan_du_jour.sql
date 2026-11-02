@@ -1,4 +1,4 @@
--- Essais du plan du jour (migration 20261103100000) sur la base locale, sans rien y laisser : tout tourne dans une
+-- Essais du plan du jour (migrations 20261103100000 et 20261104100000) sur la base locale, sans rien y laisser : tout tourne dans une
 -- transaction annulée, avec des données factices à identifiants fixes (titres « [Essai] »). La base contient des données
 -- réelles : chaque décompte est comparé à sa valeur d'avant les données factices.
 --
@@ -80,37 +80,44 @@ values
 -- Devis (entreprise factice), un par règle de day_gestures et quelques cas qui ne doivent rien donner.
 insert into public.quotes (
   id, company_id, title, description, status, sent_at, outcome, outcome_amount, total, accepted_at, accepted_gross,
-  outcome_updated_at, next_action_on, last_viewed_at, view_count, group_id, project_id, accept_until, works_start_on
+  outcome_updated_at, next_action_on, last_viewed_at, view_count, group_id, project_id, accept_until, works_start_on,
+  sent_channel, accept_token_hash, sent_version
 )
 select v.id::uuid, 'e5a10000-0000-4000-8000-000000000001', '[Essai] ' || v.label, 'Essai', v.status, v.sent_at, v.outcome,
   v.outcome_amount, v.total, v.accepted_at, v.accepted_gross, v.outcome_updated_at, v.next_action_on, v.last_viewed_at,
-  v.view_count, v.group_id::uuid, v.project_id::uuid, v.accept_until, v.works_start_on
+  v.view_count, v.group_id::uuid, v.project_id::uuid, v.accept_until, v.works_start_on,
+  -- Devis à l'étape « devis » envoyés par e-mail avec un lien de signature (jeton factice distinct), dans leur version
+  -- actuelle (0) et valables 10 jours : signables en ligne. Les autres devis envoyés reçoivent leur canal du déclencheur
+  -- (sans identifiant de message ni jeton : main_propre).
+  case when v.signable then 'email' end,
+  case when v.signable then encode(sha256(convert_to(v.id, 'UTF8')), 'hex') end,
+  case when v.signable then 0 end
 from t_ctx c,
   lateral (values
     -- Question ouverte sur un devis signé : « client » l'emporte sur « signe ».
-    ('e5a10000-0000-4000-8000-000000000101', 'client', 'done', now() - interval '5 days', 'gagne', 1000::numeric, 1000::numeric, c.m0 + interval '1 minute', 1080::numeric, c.m0 + interval '1 minute', null::date, null::timestamptz, 1, null, null, null::date, null::date),
-    ('e5a10000-0000-4000-8000-000000000102', 'signé en ligne', 'done', now() - interval '6 days', 'gagne', 2000, 2000, c.m0 + interval '2 minutes', 2160, c.m0 + interval '2 minutes', null, null, 1, null, null, null, null),
-    ('e5a10000-0000-4000-8000-000000000103', 'signé il y a 61 jours', 'done', now() - interval '70 days', 'gagne', 900, 900, null, null, now() - interval '61 days', null, null, 0, null, null, null, null),
-    ('e5a10000-0000-4000-8000-000000000104', 'gagné, début fixé', 'done', now() - interval '6 days', 'gagne', 500, 500, null, null, c.m0 + interval '3 minutes', null, null, 0, null, null, null, c.today + 30),
-    ('e5a10000-0000-4000-8000-000000000105', 'relu', 'done', now() - interval '3 days', 'devis', null, 3000, null, null, now() - interval '3 days', c.today + 3, now() - interval '2 hours', 2, null, null, null, null),
-    ('e5a10000-0000-4000-8000-000000000106', 'suivi échu', 'done', now() - interval '10 days', 'en_attente', 4000, 4100, null, null, now() - interval '10 days', c.today - 1, null, 0, null, null, null, null),
-    ('e5a10000-0000-4000-8000-000000000107', 'sans suite', 'done', now() - interval '5 days', 'devis', null, 5000, null, null, now() - interval '5 days', null, null, 0, null, null, null, null),
-    ('e5a10000-0000-4000-8000-000000000108', 'groupe envoyé', 'done', now() - interval '4 days', 'devis', null, 700, null, null, now() - interval '4 days', c.today + 10, null, 0, 'e5a10000-0000-4000-8000-0000000001f0', null, null, null),
-    ('e5a10000-0000-4000-8000-000000000109', 'part non envoyée', 'done', null, null, null, 600, null, null, null, null, null, 0, 'e5a10000-0000-4000-8000-0000000001f0', null, null, null),
-    ('e5a10000-0000-4000-8000-00000000010a', 'part perdue', 'done', null, 'perdu', null, 650, null, null, now() - interval '1 day', null, null, 0, 'e5a10000-0000-4000-8000-0000000001f0', null, null, null),
+    ('e5a10000-0000-4000-8000-000000000101', 'client', 'done', now() - interval '5 days', 'gagne', 1000::numeric, 1000::numeric, c.m0 + interval '1 minute', 1080::numeric, c.m0 + interval '1 minute', null::date, null::timestamptz, 1, null, null, null::date, null::date, false::boolean),
+    ('e5a10000-0000-4000-8000-000000000102', 'signé en ligne', 'done', now() - interval '6 days', 'gagne', 2000, 2000, c.m0 + interval '2 minutes', 2160, c.m0 + interval '2 minutes', null, null, 1, null, null, null, null, false),
+    ('e5a10000-0000-4000-8000-000000000103', 'signé il y a 61 jours', 'done', now() - interval '70 days', 'gagne', 900, 900, null, null, now() - interval '61 days', null, null, 0, null, null, null, null, false),
+    ('e5a10000-0000-4000-8000-000000000104', 'gagné, début fixé', 'done', now() - interval '6 days', 'gagne', 500, 500, null, null, c.m0 + interval '3 minutes', null, null, 0, null, null, null, c.today + 30, false),
+    ('e5a10000-0000-4000-8000-000000000105', 'relu', 'done', now() - interval '3 days', 'devis', null, 3000, null, null, now() - interval '3 days', c.today + 3, now() - interval '2 hours', 2, null, null, c.today + 10, null, true),
+    ('e5a10000-0000-4000-8000-000000000106', 'suivi échu', 'done', now() - interval '10 days', 'en_attente', 4000, 4100, null, null, now() - interval '10 days', c.today - 1, null, 0, null, null, null, null, false),
+    ('e5a10000-0000-4000-8000-000000000107', 'sans suite', 'done', now() - interval '5 days', 'devis', null, 5000, null, null, now() - interval '5 days', null, null, 0, null, null, c.today + 10, null, true),
+    ('e5a10000-0000-4000-8000-000000000108', 'groupe envoyé', 'done', now() - interval '4 days', 'devis', null, 700, null, null, now() - interval '4 days', c.today + 10, null, 0, 'e5a10000-0000-4000-8000-0000000001f0', null, c.today + 10, null, true),
+    ('e5a10000-0000-4000-8000-000000000109', 'part non envoyée', 'done', null, null, null, 600, null, null, null, null, null, 0, 'e5a10000-0000-4000-8000-0000000001f0', null, null, null, false),
+    ('e5a10000-0000-4000-8000-00000000010a', 'part perdue', 'done', null, 'perdu', null, 650, null, null, now() - interval '1 day', null, null, 0, 'e5a10000-0000-4000-8000-0000000001f0', null, null, null, false),
     -- Part envoyée puis perdue : elle ne compte pas dans l'envoi du groupe (la part non envoyée garde celui d'il y a 4 jours).
-    ('e5a10000-0000-4000-8000-000000000111', 'part envoyée puis perdue', 'done', now() - interval '1 day', 'perdu', null, 750, null, null, now() - interval '1 hour', null, null, 0, 'e5a10000-0000-4000-8000-0000000001f0', null, null, null),
+    ('e5a10000-0000-4000-8000-000000000111', 'part envoyée puis perdue', 'done', now() - interval '1 day', 'perdu', null, 750, null, null, now() - interval '1 hour', null, null, 0, 'e5a10000-0000-4000-8000-0000000001f0', null, null, null, false),
     -- Groupe refusé : la seule part envoyée est perdue, la part jamais envoyée (sans résultat possible) n'est plus signalée.
-    ('e5a10000-0000-4000-8000-000000000112', 'groupe refusé', 'done', now() - interval '3 days', 'perdu', null, 900, null, null, now() - interval '1 day', null, null, 0, 'e5a10000-0000-4000-8000-0000000001f1', null, null, null),
-    ('e5a10000-0000-4000-8000-000000000113', 'part d''un groupe refusé', 'done', null, null, null, 550, null, null, null, null, null, 0, 'e5a10000-0000-4000-8000-0000000001f1', null, null, null),
-    ('e5a10000-0000-4000-8000-00000000010b', 'en cours de chiffrage', 'processing', null, null, null, null, null, null, null, null, null, 0, null, null, null, null),
-    ('e5a10000-0000-4000-8000-00000000010c', 'suivi du projet partagé', 'done', now() - interval '8 days', 'devis', null, 8000, null, null, now() - interval '8 days', c.today, null, 0, null, 'e5a10000-0000-4000-8000-000000000011', null, null),
-    ('e5a10000-0000-4000-8000-00000000010d', 'envoyé aujourd''hui', 'done', now(), null, null, 100, null, null, null, null, null, 0, null, null, null, null),
-    ('e5a10000-0000-4000-8000-00000000010e', 'échu', 'done', now() - interval '40 days', 'devis', null, 1200, null, null, now() - interval '40 days', c.today + 5, null, 0, null, null, c.today - 1, null),
-    ('e5a10000-0000-4000-8000-00000000010f', 'gagné sur un projet', 'done', now() - interval '9 days', 'gagne', 3333, 3333, null, null, c.m0 + interval '5 minutes', null, null, 0, null, 'e5a10000-0000-4000-8000-000000000015', null, c.today + 60),
+    ('e5a10000-0000-4000-8000-000000000112', 'groupe refusé', 'done', now() - interval '3 days', 'perdu', null, 900, null, null, now() - interval '1 day', null, null, 0, 'e5a10000-0000-4000-8000-0000000001f1', null, null, null, false),
+    ('e5a10000-0000-4000-8000-000000000113', 'part d''un groupe refusé', 'done', null, null, null, 550, null, null, null, null, null, 0, 'e5a10000-0000-4000-8000-0000000001f1', null, null, null, false),
+    ('e5a10000-0000-4000-8000-00000000010b', 'en cours de chiffrage', 'processing', null, null, null, null, null, null, null, null, null, 0, null, null, null, null, false),
+    ('e5a10000-0000-4000-8000-00000000010c', 'suivi du projet partagé', 'done', now() - interval '8 days', 'devis', null, 8000, null, null, now() - interval '8 days', c.today, null, 0, null, 'e5a10000-0000-4000-8000-000000000011', c.today + 10, null, true),
+    ('e5a10000-0000-4000-8000-00000000010d', 'envoyé aujourd''hui', 'done', now(), null, null, 100, null, null, null, null, null, 0, null, null, null, null, false),
+    ('e5a10000-0000-4000-8000-00000000010e', 'échu', 'done', now() - interval '40 days', 'devis', null, 1200, null, null, now() - interval '40 days', c.today + 5, null, 0, null, null, c.today - 1, null, false),
+    ('e5a10000-0000-4000-8000-00000000010f', 'gagné sur un projet', 'done', now() - interval '9 days', 'gagne', 3333, 3333, null, null, c.m0 + interval '5 minutes', null, null, 0, null, 'e5a10000-0000-4000-8000-000000000015', null, c.today + 60, false),
     -- Noté gagné à la main (aucune signature en ligne) : montant HT seulement.
-    ('e5a10000-0000-4000-8000-000000000110', 'gagné à la main', 'done', now() - interval '12 days', 'gagne', 1500, 1600, null, null, c.m0 + interval '7 minutes', null, null, 0, null, null, null, null)
-  ) as v (id, label, status, sent_at, outcome, outcome_amount, total, accepted_at, accepted_gross, outcome_updated_at, next_action_on, last_viewed_at, view_count, group_id, project_id, accept_until, works_start_on);
+    ('e5a10000-0000-4000-8000-000000000110', 'gagné à la main', 'done', now() - interval '12 days', 'gagne', 1500, 1600, null, null, c.m0 + interval '7 minutes', null, null, 0, null, null, null, null, false)
+  ) as v (id, label, status, sent_at, outcome, outcome_amount, total, accepted_at, accepted_gross, outcome_updated_at, next_action_on, last_viewed_at, view_count, group_id, project_id, accept_until, works_start_on, signable);
 
 insert into public.quote_messages (id, quote_id, kind, body, quote_version, created_at, handled_at)
 values
@@ -119,9 +126,12 @@ values
   ('e5a10000-0000-4000-8000-000000000303', 'e5a10000-0000-4000-8000-000000000107', 'question', '[Essai] Déjà répondu', 0, now() - interval '1 day', now());
 
 -- Envois d'offre et brouillons.
-insert into public.offer_drafts (id, project_id, company_id, kind, status, outcome, outcome_amount, outcome_updated_at, next_action_on, group_member, recipient_email, works_start_on, sent_at)
+insert into public.offer_drafts (id, project_id, company_id, kind, status, outcome, outcome_amount, outcome_updated_at, next_action_on, group_member, recipient_email, works_start_on, sent_at, content)
 select v.id::uuid, v.project_id::uuid, v.company_id::uuid, 'prise_de_contact', v.status, v.outcome, v.amount, v.updated_at, v.next_action_on, v.member, v.recipient, v.works_start_on,
-  case when v.status = 'envoye' then now() - interval '20 days' end
+  case when v.status = 'envoye' then now() - interval '20 days' end,
+  -- Le brouillon au destinataire connu a un objet et un texte complets : il peut partir (draft_readiness). Les autres
+  -- gardent le contenu vide par défaut.
+  case when v.recipient is not null then '{"email_subject": "[Essai] Objet", "email_body": "[Essai] Texte"}'::jsonb else '{}'::jsonb end
 from t_ctx c,
   lateral (values
     -- Même projet qu'un devis en suivi : l'envoi cède la place (et n'est pas compté deux fois « à signer »).
@@ -214,9 +224,10 @@ declare
   after jsonb := public.day_counts(today);
   expected jsonb := '{
     "triage_due": 1, "triage_reserve": 1, "triage_closing_2d": 1, "triage_reachable": 1, "triage_decided_today": 1,
-    "triage_missed_yesterday": 1, "ready_contacts": 2, "letters_to_post": 1, "drafts_with_recipient": 1,
+    "triage_missed_yesterday": 1, "ready_contacts": 2, "letters_to_post": 1, "drafts_sendable": 1, "drafts_blocked": 1,
     "followups_to_validate": 1, "companies_active": 2, "companies_incomplete": 1, "documents_expiring": 2,
     "g_client": 1, "g_signe": 3, "g_relu": 1, "g_suivi": 3, "g_sans_suite": 1, "g_part_non_envoyee": 1,
+    "g_devis_pret": 0, "g_offre_gardee": 0,
     "done_contacts_sent": 1, "done_quotes_sent": 1, "done_followups_sent": 1
   }';
   key text;
@@ -261,7 +272,9 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------------------------------------------------
--- day_stakes : un projet n'est compté qu'une fois (devis plutôt qu'envoi), un devis échu n'est plus à signer.
+-- day_stakes : seuls les devis signables en ligne sont « à signer » (canal e-mail ou lien, jeton, encore valables) ; un
+-- envoi d'offre à l'étape « devis » n'y est plus compté ; un devis échu non plus ; un devis remis en main propre qui attend
+-- compte dans « handed ».
 
 do $$
 declare
@@ -269,8 +282,9 @@ declare
   before jsonb := (select stakes from t_before);
   after jsonb := public.day_stakes(today);
   part text;
+  -- to_sign : 105 (3'000), 107 (5'000), 108 (700) et 10c (8'000) ; ni l'envoi 204 (7'000), ni le devis échu 10e.
   expected jsonb := '{
-    "to_sign": {"amount": 23700, "count": 5},
+    "to_sign": {"amount": 16700, "count": 4},
     "read_week": {"amount": 3000, "count": 1},
     "won_month": {"amount": 14333, "count": 6}
   }';
@@ -281,6 +295,15 @@ begin
     assert (after -> part ->> 'amount')::numeric - (before -> part ->> 'amount')::numeric = (expected -> part ->> 'amount')::numeric,
       format('day_stakes.%s : CHF %s de plus', part, (after -> part ->> 'amount')::numeric - (before -> part ->> 'amount')::numeric);
   end loop;
+  -- 10e : inséré envoyé sans canal (main_propre par le déclencheur), à l'étape « devis ».
+  assert (after -> 'handed' ->> 'count')::int - (before -> 'handed' ->> 'count')::int = 1,
+    format('day_stakes.handed : %s de plus', (after -> 'handed' ->> 'count')::int - (before -> 'handed' ->> 'count')::int);
+  assert (select sent_channel from public.quotes where id = 'e5a10000-0000-4000-8000-00000000010e') = 'main_propre', '10e : remis en main propre';
+  -- quote_id : seulement quand la case ne compte qu'un devis.
+  assert (after -> 'to_sign' -> 'quote_id') = 'null'::jsonb, 'to_sign compte plusieurs devis : pas de quote_id';
+  -- is not distinct from : avec un vrai devis déjà relu cette semaine, les deux côtés sont nuls (et null = null n'est pas vrai).
+  assert (after -> 'read_week' ->> 'quote_id') is not distinct from case when (before -> 'read_week' ->> 'count')::int = 0 then 'e5a10000-0000-4000-8000-000000000105' end,
+    'read_week : quote_id du seul devis relu';
 end;
 $$;
 

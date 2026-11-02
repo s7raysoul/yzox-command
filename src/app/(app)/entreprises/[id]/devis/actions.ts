@@ -11,7 +11,8 @@ import { formatDate } from "@/lib/format";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID_RE, isEmail } from "@/lib/validation";
 import { MAX_QUOTE_OPTIONS, MAX_QUOTE_POSITIONS, quoteLineTotal, quoteTotals, readPositions, type QuotePosition } from "@/quotes/positions";
-import { markQuoteSent, sendQuote } from "@/quotes/send";
+import { markQuoteSent, sendQuote, shareQuote } from "@/quotes/send";
+import { followUpAcceptUrl } from "@/quotes/signals";
 import { resolveQuoteSite } from "@/quotes/site";
 import { isPlanFolder, removePlanFolder } from "@/quotes/storage";
 
@@ -375,7 +376,46 @@ export async function sendQuoteAction(
   return result;
 }
 
-/** Entreprise sans réglages d'envoi : le devis envoyé par un autre moyen entre dans le suivi. */
+/**
+ * Envoi par un lien : le patron partage lui-même le lien de signature (WhatsApp, SMS) ; renvoie le lien. Un nouveau jeton
+ * remplace celui d'un envoi précédent : refusé avec `linkExists` quand un lien est encore valable, sauf après la
+ * confirmation de la fenêtre (`replace`). `presign` : case « Signer d'avance ce devis » cochée.
+ */
+export async function shareQuoteAction(
+  quoteId: string,
+  input: { version: number; presign: boolean; replace?: boolean },
+): Promise<{ error?: string; message?: string; url?: string; linkExists?: boolean }> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
+  const version = Number(input?.version);
+  if (!Number.isInteger(version)) return { error: "Devis illisible : rechargez la page." };
+  const { data: quote } = await supabase.from("quotes").select("company_id").eq("id", quoteId).maybeSingle();
+  if (!quote) return { error: "Devis introuvable." };
+
+  const result = await shareQuote(supabase, quoteId, { version, presign: input.presign === true, replace: input.replace === true });
+  if (!result.error) revalidateSent(quote.company_id, quoteId);
+  return { error: result.error, message: result.message, url: result.url, linkExists: result.linkExists };
+}
+
+/**
+ * Lien de signature encore valable pour la version actuelle (celui de l'e-mail ou du partage précédent, relu sans rien
+ * écrire) ; null s'il n'y en a pas. Le devis est d'abord lu par la session : seule l'équipe obtient le lien.
+ * `accepted` : le client a signé la version envoyée ; son lien montre son acceptation (followUpAcceptUrl ne le rend pas).
+ */
+export async function quoteShareLink(quoteId: string): Promise<{ url: string | null; accepted?: boolean }> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(quoteId)) return { url: null };
+  const { data: quote } = await supabase
+    .from("quotes")
+    .select("id, accepted_at, accepted_version, sent_version")
+    .eq("id", quoteId)
+    .maybeSingle();
+  if (!quote) return { url: null };
+  if (quote.accepted_at && quote.accepted_version !== null && quote.accepted_version === quote.sent_version) return { url: null, accepted: true };
+  return { url: await followUpAcceptUrl(quote.id) };
+}
+
+/** Entreprise sans réglages d'envoi : le devis remis en main propre (papier ou PDF) entre dans le suivi, sans lien. */
 export async function markQuoteSentAction(quoteId: string, version: number): Promise<{ error?: string; message?: string }> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };

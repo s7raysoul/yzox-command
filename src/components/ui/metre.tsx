@@ -11,19 +11,23 @@ const MAX_SEGMENTS = 20;
 
 /**
  * Mètre du Tri : une case par chantier du lot du jour (20 au plus), remplie selon la décision prise ; la suivante à décider
- * en jaune chantier (current), le reste vide. Graduations tous les 5 en grande taille. Aucune animation.
+ * en jaune chantier (current), le reste vide. Graduations tous les 5 en grande taille.
+ * cranIndex : la case qui vient d'être remplie se remplit d'un cran (120 ms, une fois, à son apparition) ; sans lui, rien ne
+ * bouge (accueil).
  */
 export function Metre({
   target,
   segments,
   current = true,
   size = "lg",
+  cranIndex,
   className,
 }: {
   target: number;
   segments: TriDecision[];
   current?: boolean;
   size?: "lg" | "sm";
+  cranIndex?: number;
   className?: string;
 }) {
   const count = Math.min(Math.max(0, Math.floor(target)), MAX_SEGMENTS);
@@ -45,7 +49,8 @@ export function Metre({
           const decision = segments[index];
           return (
             <span
-              key={index}
+              // La case du cran change de clé quand elle se remplit : l'animation part à son apparition, une seule fois.
+              key={decision && index === cranIndex ? `${index}-${decision}` : index}
               className={cn(
                 "min-w-0 flex-1 rounded-[2px]",
                 size === "lg" ? "h-3" : "h-1.5",
@@ -54,6 +59,7 @@ export function Metre({
                   : current && index === done
                     ? "bg-signal"
                     : "border border-line bg-surface-2",
+                decision && index === cranIndex && "animate-cran",
               )}
             />
           );

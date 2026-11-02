@@ -4,10 +4,12 @@ import { docTypeShort } from "@/documents/types";
 import type { Database } from "@/lib/database.types";
 import { projectHeading } from "@/lib/format";
 import { isIsoDay } from "@/lib/validation";
+import { lotOwnership, procurementLots } from "./lots";
 import { parseTime, zurichDate, zurichToUtc } from "./time";
 
 // Échéances de l'agenda : délais d'offre, dates clés des dossiers, fins d'enquête, actions du suivi, documents à renouveler,
-// débuts des travaux des affaires gagnées.
+// débuts des travaux des affaires gagnées. Chaque échéance porte ses entreprises (sceaux) et, pour un délai d'offre, ses
+// lots CFC officiels.
 
 type Client = SupabaseClient<Database>;
 
@@ -26,6 +28,10 @@ export type AgendaEvent = {
   mandatory: boolean;
   projectId?: string;
   href: string;
+  /** Entreprises concernées (sceaux de la ligne), de la plus pertinente à la moins pertinente. */
+  companyIds?: string[];
+  /** Appel d'offres dont le marché porte ses lots CFC officiels : votre métier (et l'entreprise), ou celui d'un autre. */
+  lot?: { codes: { code: string; label: string }[]; own: boolean; ownCode: string | null; ownCompanyId: string | null };
 };
 
 export const EVENT_TYPES: Record<AgendaEventType, { label: string }> = {
@@ -66,19 +72,34 @@ function fail(what: string, error: { message: string } | null) {
   if (error) throw new Error(`Lecture ${what} impossible : ${error.message}`);
 }
 
+/** Entreprises lues par l'agenda : noms et métiers des actives (sceaux, lots CFC). */
+export type AgendaCompany = { id: string; name: string; cfc_codes: string[]; is_active: boolean };
+
+async function readActiveCompanies(client: Client): Promise<AgendaCompany[]> {
+  const { data, error } = await client.from("companies").select("id, name, cfc_codes, is_active").eq("is_active", true);
+  fail("des entreprises", error);
+  return data ?? [];
+}
+
 /**
  * Échéances entre deux jours suisses inclus (AAAA-MM-JJ), triées par jour, puis heure (heures précises d'abord), puis titre.
  * Le client de l'utilisateur (page Agenda) ou le client admin (flux .ics) : chaque requête est bornée par la période.
+ * companies : entreprises déjà lues par l'appelant (l'accueil passe celles du plan du jour, actives ou non), au lieu de les
+ * relire.
  */
-export async function buildAgendaEvents(client: Client, { from, to }: { from: string; to: string }): Promise<AgendaEvent[]> {
+export async function buildAgendaEvents(
+  client: Client,
+  { from, to }: { from: string; to: string },
+  { companies: knownCompanies }: { companies?: Promise<readonly AgendaCompany[]> } = {},
+): Promise<AgendaEvent[]> {
   const fromUtc = zurichToUtc(from, "00:00");
   const endUtc = zurichToUtc(addDays(to, 1), "00:00");
 
   const [companies, tenders, dossiers, inquiries, keptInquiries, actions, quoteActions, documents, quoteStarts, draftStarts] = await Promise.all([
-    client.from("companies").select("id, name").eq("is_active", true),
+    knownCompanies ?? readActiveCompanies(client),
     client
       .from("projects")
-      .select("id, title, description, nature, commune, canton, offer_deadline, project_analyses(summary)")
+      .select("id, title, description, nature, commune, canton, offer_deadline, bkp:raw->detail->procurement->bkpCodes, project_analyses(summary)")
       .eq("kind", "appel_offres")
       .gte("offer_deadline", fromUtc)
       .lt("offer_deadline", endUtc)
@@ -94,7 +115,7 @@ export async function buildAgendaEvents(client: Client, { from, to }: { from: st
     // Enquêtes pour lesquelles un brouillon existe (prise de contact préparée ou envoyée).
     client
       .from("offer_drafts")
-      .select("project_id, companies(name), projects!inner(title, description, nature, commune, canton, kind, inquiry_end, project_analyses(summary))")
+      .select("project_id, company_id, companies(name), projects!inner(title, description, nature, commune, canton, kind, inquiry_end, project_analyses(summary))")
       .neq("status", "ignore")
       .eq("projects.kind", "enquete")
       .gte("projects.inquiry_end", from)
@@ -141,7 +162,7 @@ export async function buildAgendaEvents(client: Client, { from, to }: { from: st
     // gagnée garde sa date, mais sort de l'agenda tant qu'elle ne repasse pas à « Gagné ».
     client
       .from("quotes")
-      .select("id, title, accepted_title, client_name, works_start_on, companies(name)")
+      .select("id, company_id, title, accepted_title, client_name, works_start_on, companies(name)")
       .eq("outcome", "gagne")
       .gte("works_start_on", from)
       .lte("works_start_on", to)
@@ -149,7 +170,7 @@ export async function buildAgendaEvents(client: Client, { from, to }: { from: st
       .limit(500),
     client
       .from("offer_drafts")
-      .select("id, project_id, works_start_on, projects(title, description, nature, project_analyses(summary)), companies(name)")
+      .select("id, project_id, company_id, works_start_on, projects(title, description, nature, project_analyses(summary)), companies(name)")
       .eq("status", "envoye")
       .eq("group_member", false)
       .eq("outcome", "gagne")
@@ -158,7 +179,6 @@ export async function buildAgendaEvents(client: Client, { from, to }: { from: st
       .order("works_start_on")
       .limit(500),
   ]);
-  fail("des entreprises", companies.error);
   fail("des appels d'offres", tenders.error);
   fail("des dossiers", dossiers.error);
   fail("des enquêtes", inquiries.error);
@@ -169,19 +189,22 @@ export async function buildAgendaEvents(client: Client, { from, to }: { from: st
   fail("des débuts de travaux", quoteStarts.error ?? draftStarts.error);
 
   const events: AgendaEvent[] = [];
-  const companyNames = new Map((companies.data ?? []).map((c) => [c.id, c.name]));
+  // Entreprises actives seulement, comme la lecture de l'agenda (celles de l'accueil comprennent les inactives).
+  const active = companies.filter((c) => c.is_active);
+  const companyNames = new Map(active.map((c) => [c.id, c.name]));
+  const companyCfc = new Map(active.map((c) => [c.id, c.cfc_codes]));
 
   // (a) Délais d'offre des appels d'offres pertinents (score 2 ou 3) pour une entreprise active, sauf ceux écartés au tri.
   const tenderRows = tenders.data ?? [];
-  const matched = new Map<string, Set<string>>();
+  const matched = new Map<string, Map<string, number>>();
   for (const ids of chunks(tenderRows.map((t) => t.id), CHUNK)) {
-    const { data, error } = await client.from("project_matches").select("project_id, company_id").in("project_id", ids).gte("score", 2);
+    const { data, error } = await client.from("project_matches").select("project_id, company_id, score").in("project_id", ids).gte("score", 2);
     fail("des correspondances", error);
     for (const m of data ?? []) {
       if (!m.project_id || !m.company_id) continue;
-      const set = matched.get(m.project_id) ?? new Set<string>();
-      set.add(m.company_id);
-      matched.set(m.project_id, set);
+      const scores = matched.get(m.project_id) ?? new Map<string, number>();
+      scores.set(m.company_id, m.score ?? 0);
+      matched.set(m.project_id, scores);
     }
   }
   // Appels d'offres écartés au tri : ni leur délai, ni les dates clés de leur dossier.
@@ -194,12 +217,17 @@ export async function buildAgendaEvents(client: Client, { from, to }: { from: st
   }
   const deadlineDays = new Map<string, string>();
   for (const t of tenderRows) {
-    const companyIds = matched.get(t.id);
-    if (!companyIds || !t.offer_deadline || discarded.has(t.id)) continue;
-    const names = [...companyIds]
-      .map((id) => companyNames.get(id))
-      .filter((name): name is string => Boolean(name))
-      .sort((a, b) => a.localeCompare(b, "fr"));
+    const scores = matched.get(t.id);
+    if (!scores || !t.offer_deadline || discarded.has(t.id)) continue;
+    // Entreprises concernées actives, la plus pertinente d'abord (puis par nom).
+    const companyIds = [...scores.keys()]
+      .filter((id) => companyNames.has(id))
+      .sort((a, b) => scores.get(b)! - scores.get(a)! || companyNames.get(a)!.localeCompare(companyNames.get(b)!, "fr"));
+    const names = companyIds.map((id) => companyNames.get(id)!).sort((a, b) => a.localeCompare(b, "fr"));
+    const codes = procurementLots(t.bkp);
+    const lot = codes.length
+      ? { codes, ...lotOwnership(codes, companyIds.map((id) => ({ id, cfc: companyCfc.get(id) ?? [] }))) }
+      : undefined;
     deadlineDays.set(t.id, zurichDate(t.offer_deadline));
     events.push({
       uid: `offre-${t.id}@${UID_DOMAIN}`,
@@ -211,6 +239,8 @@ export async function buildAgendaEvents(client: Client, { from, to }: { from: st
       mandatory: false,
       projectId: t.id,
       href: `/projets/${t.id}`,
+      companyIds,
+      lot,
     });
   }
 
@@ -242,21 +272,25 @@ export async function buildAgendaEvents(client: Client, { from, to }: { from: st
 
   // (c) Fins d'enquête publique, une par projet (plusieurs entreprises peuvent avoir un brouillon), projets gardés au tri compris.
   type InquiryRow = NonNullable<typeof inquiries.data>[number];
-  const inquiryByProject = new Map<string, { project: InquiryRow["projects"]; names: Set<string> }>();
+  const inquiryByProject = new Map<string, { project: InquiryRow["projects"]; names: Set<string>; ids: Set<string> }>();
   for (const row of inquiries.data ?? []) {
-    const entry = inquiryByProject.get(row.project_id) ?? { project: row.projects, names: new Set<string>() };
+    const entry = inquiryByProject.get(row.project_id) ?? { project: row.projects, names: new Set<string>(), ids: new Set<string>() };
     if (row.companies?.name) entry.names.add(row.companies.name);
+    entry.ids.add(row.company_id);
     inquiryByProject.set(row.project_id, entry);
   }
   for (const row of keptInquiries.data ?? []) {
-    const entry = inquiryByProject.get(row.project_id) ?? { project: row.projects, names: new Set<string>() };
+    const entry = inquiryByProject.get(row.project_id) ?? { project: row.projects, names: new Set<string>(), ids: new Set<string>() };
     for (const id of row.company_ids) {
       const name = companyNames.get(id);
-      if (name) entry.names.add(name);
+      if (name) {
+        entry.names.add(name);
+        entry.ids.add(id);
+      }
     }
     inquiryByProject.set(row.project_id, entry);
   }
-  for (const [projectId, { project, names }] of inquiryByProject) {
+  for (const [projectId, { project, names, ids }] of inquiryByProject) {
     if (!project?.inquiry_end) continue;
     events.push({
       uid: `enquete-${projectId}@${UID_DOMAIN}`,
@@ -270,6 +304,7 @@ export async function buildAgendaEvents(client: Client, { from, to }: { from: st
       mandatory: false,
       projectId,
       href: `/projets/${projectId}`,
+      companyIds: [...ids],
     });
   }
 
@@ -285,6 +320,7 @@ export async function buildAgendaEvents(client: Client, { from, to }: { from: st
       mandatory: false,
       projectId: a.project_id,
       href: `/projets/${a.project_id}/offre/${a.company_id}`,
+      companyIds: [a.company_id],
     });
   }
 
@@ -299,6 +335,7 @@ export async function buildAgendaEvents(client: Client, { from, to }: { from: st
       detail: q.outcome_note ? `${label} : ${clip(q.outcome_note, 300)}` : label,
       mandatory: false,
       href: `/entreprises/${q.company_id}/devis/${q.id}`,
+      companyIds: [q.company_id],
     });
   }
 
@@ -330,6 +367,7 @@ export async function buildAgendaEvents(client: Client, { from, to }: { from: st
       detail: "Attestation à renouveler",
       mandatory: false,
       href: `/entreprises/${d.company_id}#documents`,
+      companyIds: [d.company_id],
     });
   }
 
@@ -344,6 +382,7 @@ export async function buildAgendaEvents(client: Client, { from, to }: { from: st
       detail: q.companies?.name ?? undefined,
       mandatory: false,
       href: `/gagne/devis/${q.id}`,
+      companyIds: [q.company_id],
     });
   }
   for (const d of draftStarts.data ?? []) {
@@ -357,6 +396,7 @@ export async function buildAgendaEvents(client: Client, { from, to }: { from: st
       mandatory: false,
       projectId: d.project_id,
       href: `/gagne/envoi/${d.id}`,
+      companyIds: [d.company_id],
     });
   }
 

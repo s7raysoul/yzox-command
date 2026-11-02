@@ -1,15 +1,22 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { sendFollowUp } from "@/followups/send";
+import { recordFollowUpSent, sendFollowUp } from "@/followups/send";
 import { requireUser } from "@/lib/auth";
-import { isEmail } from "@/lib/validation";
+import { UUID_RE, isEmail } from "@/lib/validation";
 
 export type FollowUpState = { error?: string; message?: string } | null;
+
+/** À valider, et la pastille « À valider » de toutes les pages (« / » en mise en page). */
+function revalidateFollowUps() {
+  revalidatePath("/a-valider");
+  revalidatePath("/", "layout");
+}
 
 /** Enregistre la relance relue ; avec intent=send, l'envoie ensuite depuis l'adresse de l'entreprise. */
 export async function saveFollowUp(followUpId: string, _prev: FollowUpState, formData: FormData): Promise<FollowUpState> {
   const { supabase } = await requireUser();
+  if (!UUID_RE.test(followUpId)) return { error: "Relance introuvable." };
   const recipient = String(formData.get("recipient_email") ?? "").trim() || null;
   if (recipient && !isEmail(recipient)) return { error: "L'adresse du destinataire n'est pas valide." };
   const subject = String(formData.get("subject") ?? "").trim();
@@ -27,31 +34,43 @@ export async function saveFollowUp(followUpId: string, _prev: FollowUpState, for
     .update({ subject, body, recipient_email: recipient })
     .eq("id", followUpId);
   if (error) return { error: "Enregistrement impossible." };
-  revalidatePath("/a-valider");
+  revalidateFollowUps();
   if (formData.get("intent") !== "send") return { message: "Enregistré." };
 
   // Envoi, uniquement sur action explicite de l'utilisateur (bouton « Valider et envoyer »).
   const result = await sendFollowUp(supabase, followUpId);
-  revalidatePath("/a-valider");
+  revalidateFollowUps();
   return result;
 }
 
 /** Écarte une relance : elle quitte la liste sans être envoyée. */
 export async function ignoreFollowUp(followUpId: string): Promise<FollowUpState> {
   const { supabase } = await requireUser();
+  if (!UUID_RE.test(followUpId)) return { error: "Relance introuvable." };
   const { error } = await supabase
     .from("follow_ups")
     .update({ status: "ignore" })
     .eq("id", followUpId)
     .eq("status", "a_valider");
-  revalidatePath("/a-valider");
+  revalidateFollowUps();
   return error ? { error: "Impossible d'écarter cette relance." } : { message: "Écartée." };
 }
 
 /** « Valider et envoyer » directement depuis la liste, sans ouvrir la relance. */
 export async function sendFollowUpAction(followUpId: string): Promise<FollowUpState> {
   const { supabase } = await requireUser();
+  if (!UUID_RE.test(followUpId)) return { error: "Relance introuvable." };
   const result = await sendFollowUp(supabase, followUpId);
-  revalidatePath("/a-valider");
+  revalidateFollowUps();
+  return result;
+}
+
+/** « Oui, il est parti » (retour de la messagerie) : la relance est notée envoyée, et le suivi reprend une semaine plus tard. */
+export async function markFollowUpSent(followUpId: string): Promise<FollowUpState> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(followUpId)) return { error: "Relance introuvable." };
+  const result = await recordFollowUpSent(supabase, followUpId);
+  revalidateFollowUps();
+  revalidatePath("/suivi");
   return result;
 }

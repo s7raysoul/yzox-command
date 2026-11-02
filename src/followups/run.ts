@@ -125,7 +125,7 @@ export async function runFollowUps(admin: Admin) {
       .in("id", draftIds),
     admin
       .from("quotes")
-      .select("id, title, client_name, sent_at, sent_to, sent_subject, companies(*)")
+      .select("id, title, client_name, sent_at, sent_channel, sent_to, sent_subject, companies(*)")
       .in("id", quoteIds),
   ]);
   if (error) throw new Error(error.message);

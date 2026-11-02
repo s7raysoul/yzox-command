@@ -1,41 +1,45 @@
-import { ChevronRight, CircleAlert, ExternalLink, FilePlus2, FolderOpen, Hourglass, MessagesSquare, Newspaper, TriangleAlert } from "lucide-react";
+import { ChevronRight, CircleAlert, ExternalLink, FilePlus2, Hourglass, Newspaper, TriangleAlert } from "lucide-react";
+import type { Metadata } from "next";
+import { headers } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import type { Analysis } from "@/analysis/prompt";
+import { companyMarksFrom } from "@/brand/company-marks";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
-import { ButtonLink, buttonClass } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
-import { Deadline } from "@/components/ui/deadline";
+import { Cote } from "@/components/ui/cote";
 import { Meta, MetaItem } from "@/components/ui/meta";
 import { Notice } from "@/components/ui/notice";
+import { PageCartouche } from "@/components/ui/page-cartouche";
 import { Panel, listClass, rowClass } from "@/components/ui/panel";
-import { ScoreBadge, SCORE_LABELS } from "@/components/ui/score";
+import { SCORE_LABELS } from "@/components/ui/score";
 import { Tag } from "@/components/ui/tag";
 import type { FileReport } from "@/dossiers/files";
 import type { DossierExtraction } from "@/dossiers/schema";
 import type { EstimatePosition } from "@/estimates/positions";
 import { requireUser } from "@/lib/auth";
-import { formatDate, formatDateTime, projectHeading, relativeDateTime, shortDate, todayZurich } from "@/lib/format";
+import { longDateTime, relativeDateTime, shortDate, todayZurich } from "@/lib/format";
+import { originHref } from "@/lib/origins";
 import { officialReference, vaudFaoNumber } from "@/lib/references";
 import { CFC_LABELS, SOURCE_LABELS } from "@/lib/referentiels";
+import { displayHeading } from "@/lib/sentence-case";
+import { UUID_RE } from "@/lib/validation";
+import { buildingSummary } from "@/places/regbl-codes";
+import { placeIsStale, readPlace, schedulePlaceRefresh } from "@/places/store";
 import { QUOTE_STALE_MS } from "@/quotes/limits";
-import { PageHeader } from "../../page-header";
-import { contactStatusBadge, joinFr, shortCompanyName } from "../../tri/labels";
+import { shortCompanyName } from "../../tri/labels";
 import { DossierFiche } from "./dossier-fiche";
 import { DossierUpload } from "./dossier-upload";
 import { EstimateTable, type EstimateRow } from "./estimate-table";
 import { EstimateUpload } from "./estimate-upload";
+import { LieuAutour, readNearby } from "./lieu-autour";
+import { LieuBatiment } from "./lieu-batiment";
+import { LieuEntete } from "./lieu-entete";
+import { LieuEntreprises, type LieuCompany } from "./lieu-entreprises";
+import { LieuRefresh } from "./lieu-refresh";
 import { ProjectNotes } from "./notes";
-import { GenerateButton } from "./offre/generate-button";
-import { CommonMessageButton, TriageDecisionRow } from "./triage-decision";
-
-const DRAFT_STATUS: Record<string, { label: string; tone: BadgeTone }> = {
-  brouillon: { label: "Brouillon", tone: "neutral" },
-  pret: { label: "Prêt à envoyer", tone: "signal" },
-  envoye: { label: "Envoyé", tone: "success" },
-  // Brouillon mis de côté : écarté à la main, ou avec son projet au tri.
-  ignore: { label: "Écarté", tone: "neutral" },
-};
 
 const CONFIDENCE_LABELS: Record<string, { label: string; tone: BadgeTone }> = {
   haute: { label: "Confiance haute", tone: "success" },
@@ -53,6 +57,9 @@ const YES_NO: Record<string, string> = { yes: "Oui", no: "Non" };
 
 // Un message commun réunit 5 entreprises au plus (comme le tri).
 const MAX_MESSAGE_COMPANIES = 5;
+
+// Titre long : plus de trois lignes en 28/36 au téléphone (environ 26 caractères par ligne à 375 px).
+const LONG_HEADING = 80;
 
 /** Statut d'un devis sur plans dans la liste de la fiche : une lecture « en cours » depuis trop longtemps a été interrompue. */
 function quoteStatus(q: { status: string; created_at: string; sent_at: string | null; accepted_at: string | null }) {
@@ -104,19 +111,55 @@ function estimateRows(positions: EstimatePosition[]): EstimateRow[] {
   }));
 }
 
+/** Le projet, lu une fois pour la page et son titre d'onglet (cache de React). */
+const loadProject = cache(async (id: string) => {
+  const { supabase } = await requireUser();
+  const { data } = await supabase.from("projects").select("*, project_analyses(*)").eq("id", id).maybeSingle();
+  return data;
+});
+
+/**
+ * Préchargement par le navigateur (Sec-Purpose ou Purpose « prefetch ») : rien n'est lu pour une page que personne ne regarde
+ * encore. Le préchargement d'un lien par le routeur de Next ne rend jamais cette page (il s'arrête au squelette de
+ * (app)/loading.tsx), et Next 16 cache son en-tête Next-Router-Prefetch à headers().
+ */
+function isPrefetch(requestHeaders: Headers) {
+  return /prefetch/i.test(requestHeaders.get("sec-purpose") ?? requestHeaders.get("purpose") ?? "");
+}
+
+/** « CAMAC 230457 », « FRIAC 2026-1-1234 » ; un n° de dossier genevois seul, comme le cartouche de la carte du Tri. */
+function cartoucheReference(reference: { label: string; value: string } | null) {
+  if (!reference) return null;
+  return reference.label === "N° de dossier" ? reference.value : `${reference.label.replace(/^N°\s*/, "")} ${reference.value}`;
+}
+
+/** Valeur absente d'une case « objet » : en gris, comme le cartouche de la carte du Tri. */
+function missing(text: string) {
+  return <span className="text-muted">{text}</span>;
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  const project = UUID_RE.test(id) ? await loadProject(id) : null;
+  if (!project) return { title: "Page introuvable" };
+  return { title: [displayHeading(project, { max: 60 }), project.commune?.trim()].filter(Boolean).join(", ") };
+}
+
 export default async function ProjectPage({
   params,
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ chiffrage?: string }>;
+  searchParams: Promise<{ chiffrage?: string | string[]; depuis?: string | string[]; liste?: string | string[] }>;
 }) {
-  const { id } = await params;
-  const { chiffrage } = await searchParams;
+  const [{ id }, query] = await Promise.all([params, searchParams]);
+  if (!UUID_RE.test(id)) notFound();
+  const chiffrage = typeof query.chiffrage === "string" ? query.chiffrage : undefined;
   const { supabase, user } = await requireUser();
+  const zurichToday = todayZurich();
 
   const [
-    { data: project },
+    project,
     { data: matches },
     { data: dossier },
     { data: companies },
@@ -126,11 +169,13 @@ export default async function ProjectPage({
     { data: quotes },
     { data: triage },
     { data: contact },
+    place,
+    { data: nearbyRow },
   ] = await Promise.all([
-    supabase.from("projects").select("*, project_analyses(*)").eq("id", id).maybeSingle(),
+    loadProject(id),
     supabase.from("project_matches").select("company_id, score, reason").eq("project_id", id).order("score", { ascending: false }),
     supabase.from("tender_dossiers").select("*").eq("project_id", id).maybeSingle(),
-    supabase.from("companies").select("id, name, is_active").order("name"),
+    supabase.from("companies").select("id, name, is_active, mark_letters, cfc_codes").order("name"),
     supabase.from("offer_drafts").select("company_id, status, updated_at, contact_id").eq("project_id", id),
     supabase.from("estimates").select("id, company_id, updated_at").eq("project_id", id).order("updated_at", { ascending: false }),
     supabase
@@ -149,8 +194,38 @@ export default async function ProjectPage({
     // Décision du tri (partagée par l'équipe) et message commun du chantier.
     supabase.from("project_triage").select("decision, reason, note, snooze_until, snooze_until_permit, decided_at").eq("project_id", id).maybeSingle(),
     supabase.from("project_contacts").select("id, status, sent_at, company_ids").eq("project_id", id).maybeSingle(),
+    // Faits publics du lieu (cache, jamais un service extérieur) et dossiers voisins (base locale).
+    readPlace(supabase, id),
+    supabase.rpc("place_nearby", { p_project: id, p_today: zurichToday }),
   ]);
   if (!project) notFound();
+
+  // Origine de la fiche (`?depuis=`, et la liste de Projets restituée) : le retour y mène, les pages ouvertes d'ici la gardent.
+  const origin = originHref(typeof query.depuis === "string" ? query.depuis : null, typeof query.liste === "string" ? query.liste : null);
+  const back = origin ? { href: origin.href, label: origin.label } : { href: "/projets", label: "Projets" };
+  const originQuery = origin ? new URLSearchParams({ depuis: origin.origin }) : null;
+  if (originQuery && origin?.origin === "projets" && origin.href.includes("?")) originQuery.set("liste", origin.href.slice(origin.href.indexOf("?") + 1));
+  const contactHref = `/projets/${id}/contact${originQuery ? `?${originQuery}` : ""}`;
+  // Un brouillon ouvert depuis l'accueil ou À valider y revient lui-même ; ouvert d'ici, il revient à cette fiche.
+  const draftQuery = originQuery && origin?.origin !== "accueil" && origin?.origin !== "a-valider" ? `?${originQuery}` : "";
+
+  // Lieu : coordonnées publiées en Suisse (lat et lon ne sont calculées que là), sinon ni image, ni lecture, ni voisins.
+  const geo = project.lat != null && project.lon != null ? { lat: project.lat, lon: project.lon } : null;
+  const point = geo && project.lv95_east != null && project.lv95_north != null ? { east: project.lv95_east, north: project.lv95_north } : null;
+  // Cache lu à d'autres coordonnées (collecte corrigée) : ses faits ne sont pas ceux de ce point, il est relu. Lecture en
+  // « erreur » : rien n'est montré, même ce que l'autre service a donné (échec silencieux, relue au plus tôt le lendemain).
+  const placeFacts =
+    place && point && place.status !== "erreur" && Math.abs(place.point.east - point.east) <= 0.05 && Math.abs(place.point.north - point.north) <= 0.05
+      ? place
+      : null;
+  // Lecture après la réponse (after), jamais pendant le rendu ; une par rendu, aucune pour un préchargement.
+  const stale = point !== null && placeIsStale(place, point);
+  const prefetch = stale && isPrefetch(await headers());
+  const scheduled = point !== null && stale && !prefetch && schedulePlaceRefresh(id, point, { prefetch });
+  // Cache à relire : les deux cadres restent réservés, aussi quand la lecture d'un rendu précédent est encore en cours (le
+  // nouveau rendu de 3 s la trouve alors dans l'ensemble en mémoire, et rien n'est replanifié).
+  const placePending = stale && !prefetch && !placeFacts?.parcel;
+  const nearby = point ? readNearby(nearbyRow) : null;
 
   // Entreprises concernées d'abord (par pertinence), puis les autres entreprises actives.
   const matchScores = new Map((matches ?? []).map((m) => [m.company_id, m.score ?? 0]));
@@ -159,15 +234,14 @@ export default async function ProjectPage({
   const offerCompanies = (companies ?? [])
     .filter((c) => c.is_active)
     .sort((a, b) => (matchScores.get(b.id) ?? 0) - (matchScores.get(a.id) ?? 0));
+  const marks = companyMarksFrom(companies ?? []);
 
   const analysis = (Array.isArray(project.project_analyses) ? project.project_analyses[0] : project.project_analyses) ?? null;
   const trades = (analysis?.trades ?? []) as Analysis["trades"];
   const companyNames = new Map((companies ?? []).map((c) => [c.id, c.name]));
-  const heading = projectHeading(project);
+  const commune = project.commune?.trim() || null;
   const detail = (project.raw as Raw | null)?.detail;
   const isTender = project.kind === "appel_offres";
-  const today = new Date().toISOString().slice(0, 10);
-  const zurichToday = todayZurich();
 
   // Pertinence pour des entreprises désactivées : absentes de la liste des offres, rappelées dessous.
   const otherMatches = (matches ?? []).filter((m) => !offerCompanies.some((c) => c.id === m.company_id) && companyNames.has(m.company_id ?? ""));
@@ -191,34 +265,62 @@ export default async function ProjectPage({
   // Bouton principal : le message commun s'il est proposé, sinon l'entreprise la plus concernée sans brouillon.
   const primaryCompanyId =
     commonMessage || setAside ? undefined : offerCompanies.find((c) => !draftByCompany.has(c.id) && (matchScores.get(c.id) ?? 0) >= 2)?.id;
-  // Enquêtes : les entreprises sans score (et sans brouillon) passent sous « Autres entreprises ».
-  const listedCompanies = isTender ? offerCompanies : offerCompanies.filter((c) => (matchScores.get(c.id) ?? 0) > 0 || draftByCompany.has(c.id));
-  const hiddenCompanies = offerCompanies.filter((c) => !listedCompanies.includes(c));
+  // Entreprises concernées (pertinence ou brouillon) ; les autres passent sous « Autres entreprises ».
+  const isListed = (c: { id: string }) => (matchScores.get(c.id) ?? 0) > 0 || draftByCompany.has(c.id);
+  const toLine = (c: { id: string; name: string }): LieuCompany => {
+    const mark = marks.get(c.id);
+    return {
+      id: c.id,
+      name: c.name,
+      short: mark?.short ?? shortCompanyName(c.name),
+      letters: mark?.letters ?? "?",
+      material: mark?.material ?? "generique",
+      score: matchScores.get(c.id) ?? null,
+      reason: matchReasons.get(c.id) ?? null,
+      draft: draftByCompany.get(c.id) ?? null,
+      draftHref: `/projets/${id}/offre/${c.id}${draftQuery}`,
+    };
+  };
+  const listedCompanies = offerCompanies.filter(isListed).map(toLine);
+  const hiddenCompanies = offerCompanies.filter((c) => !isListed(c)).map(toLine);
+  const primaryCompany = offerCompanies.find((c) => c.id === primaryCompanyId);
 
   // Aide au chiffrage (appels d'offres) : entreprise choisie dans l'adresse, sinon celle du dernier chiffrage, sinon la plus concernée.
   const estimateCompanyId = isTender
     ? (offerCompanies.find((c) => c.id === chiffrage) ?? offerCompanies.find((c) => c.id === estimates?.[0]?.company_id) ?? offerCompanies[0])?.id
     : undefined;
-  const [priceCounts, estimate] = estimateCompanyId
-    ? await Promise.all([
-        Promise.all(
-          offerCompanies.map(async (c) => {
-            const { count } = await supabase.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", c.id);
-            return count ?? 0;
-          }),
-        ),
-        supabase
-          .from("estimates")
-          .select("id, status, file_name, positions, total, truncated, error, updated_at")
-          .eq("project_id", project.id)
-          .eq("company_id", estimateCompanyId)
-          .maybeSingle()
-          .then(({ data }) => data),
-      ])
-    : [[], null];
+  const sameSpotIds = nearby?.sameSpot.map((s) => s.id) ?? [];
+  const [[priceCounts, estimate], sameSpot] = await Promise.all([
+    estimateCompanyId
+      ? Promise.all([
+          Promise.all(
+            offerCompanies.map(async (c) => {
+              const { count } = await supabase.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", c.id);
+              return count ?? 0;
+            }),
+          ),
+          supabase
+            .from("estimates")
+            .select("id, status, file_name, positions, total, truncated, error, updated_at")
+            .eq("project_id", project.id)
+            .eq("company_id", estimateCompanyId)
+            .maybeSingle()
+            .then(({ data }) => data),
+        ])
+      : Promise.resolve([[] as number[], null] as const),
+    // Titres des dossiers déjà déposés au même point (« Autour, ce mois-ci »).
+    sameSpotIds.length > 0
+      ? supabase
+          .from("projects")
+          .select("id, title, description, nature, commune, project_analyses(summary)")
+          .in("id", sameSpotIds)
+          .then(({ data }) => data ?? [])
+      : Promise.resolve([]),
+  ]);
+  const sameSpotHeadings = new Map(sameSpot.map((p) => [p.id, displayHeading(p)]));
 
   const reference = officialReference(project);
-  const facts: [string, React.ReactNode][] = isTender
+  const noticeFacts: [string, React.ReactNode][] = isTender
     ? [
         [reference?.label ?? "N° simap", reference?.value ?? null],
         ["Adjudicateur", project.contracting_authority],
@@ -227,7 +329,7 @@ export default async function ProjectPage({
         ["E-mail", project.contact_email],
         ["Procédure", PROCESS_TYPES[rawValue(detail, "procurement.processType") ?? ""] ?? null],
         ["Code CPV", project.nature],
-        ["Délai de remise des offres", formatDateTime(project.offer_deadline)],
+        ["Délai de remise des offres", longDateTime(project.offer_deadline)],
         ["Sous-traitance", YES_NO[rawValue(detail, "terms.subContractorAllowed") ?? ""] ?? null],
         ["Remarque sous-traitance", rawValue(detail, "terms.subContractorNote")],
         ["Consortium", YES_NO[rawValue(detail, "terms.consortiumAllowed") ?? ""] ?? null],
@@ -239,7 +341,7 @@ export default async function ProjectPage({
     : [
         [reference?.label ?? "N° de dossier", reference?.value ?? null],
         ["N° FAO (dossier communal)", project.source === "vd_camac" ? vaudFaoNumber(project.raw) : null],
-        ["Commune", project.commune],
+        ["Commune", commune],
         ["Adresse", project.address],
         ["Parcelle", project.parcel],
         ["Nature", project.nature],
@@ -256,144 +358,118 @@ export default async function ProjectPage({
           ),
         ],
         ["Adresse de l'architecte", project.architect_contact],
-        ["Enquête publique", project.inquiry_start ? `du ${formatDate(project.inquiry_start)} au ${formatDate(project.inquiry_end) ?? "?"}` : null],
+        [
+          "Enquête publique",
+          project.inquiry_start ? `du ${shortDate(project.inquiry_start, zurichToday)} au ${shortDate(project.inquiry_end, zurichToday) ?? "?"}` : null,
+        ],
       ];
+
+  const parcelNumber = placeFacts?.parcel?.number ?? project.parcel?.trim().replace(/^parcelle\s+/i, "") ?? null;
+  const summary = placeFacts?.building ? buildingSummary(placeFacts.building) : null;
+  const cartoucheRef = cartoucheReference(reference);
+  const heading = displayHeading(project);
 
   return (
     <div className="space-y-8 lg:space-y-10">
-      <PageHeader
-        back={{ href: "/projets", label: "Projets" }}
-        title={heading}
-        description={
-          // Éléments en ligne seulement : la description de l'en-tête est un paragraphe.
-          <span className="flex flex-wrap items-center gap-x-4 gap-y-2 text-small">
+      <PageCartouche
+        back={back}
+        media={
+          point && geo ? (
+            <LieuEntete geo={geo} point={point} commune={commune} parcel={placeFacts?.parcel ?? null} pending={placePending} layout="desktop" />
+          ) : undefined
+        }
+        title={
+          // Titre entier ; au téléphone, un titre long passe en 24/30, pour que « Pour vos entreprises » reste dans le premier écran.
+          <span className={cn("block", heading.length > LONG_HEADING && "max-lg:text-page-sm")}>{heading}</span>
+        }
+        meta={
+          <Meta>
             <Tag kind={project.kind} />
-            <MetaItem kind="place">{[project.commune, project.canton].filter(Boolean).join(", ")}</MetaItem>
-            <MetaItem kind="reference">{reference && `${reference.label} ${reference.value}`}</MetaItem>
-            <MetaItem kind="date">{project.published_on && `Publié le ${shortDate(project.published_on, zurichToday)}`}</MetaItem>
             <MetaItem icon={<Newspaper aria-hidden />} title="Source de la publication">
               {SOURCE_LABELS[project.source]}
             </MetaItem>
-            <HeaderDeadline offerDeadline={project.offer_deadline} inquiryEnd={project.inquiry_end} today={zurichToday} />
-          </span>
-        }
-        actions={
-          <>
-            <ButtonLink href={`/devis/nouveau?projet=${project.id}`} icon={<FilePlus2 aria-hidden />}>
-              Devis sur plans
-            </ButtonLink>
             {project.official_url && (
-              <a href={project.official_url} target="_blank" rel="noreferrer" className={buttonClass({ variant: "secondary" })}>
+              <a
+                href={project.official_url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex min-h-(--control-h) items-center gap-1.5 font-medium text-accent hover:underline pointer-fine:min-h-0 [&_.lucide]:size-[15px]"
+              >
                 <ExternalLink aria-hidden />
                 Source officielle
                 <span className="sr-only">(nouvel onglet)</span>
               </a>
             )}
+          </Meta>
+        }
+        actions={
+          <ButtonLink href={`/devis/nouveau?projet=${project.id}`} icon={<FilePlus2 aria-hidden />}>
+            Devis sur plans
+          </ButtonLink>
+        }
+        cells={[
+          { label: "Commune", kind: "objet", value: [commune, project.canton].filter(Boolean).join(", ") || missing("Non publiée") },
+          { label: "Dossier", kind: "objet", value: cartoucheRef ?? missing("Non publié") },
+          { label: "Parcelle", kind: "objet", value: parcelNumber || missing("Non publiée") },
+        ]}
+        below={
+          <>
+            <Cote
+              start={project.published_on}
+              end={isTender ? project.offer_deadline : project.inquiry_end}
+              endTime={isTender ? project.offer_deadline : null}
+              endLabel={isTender ? "Délai d'offre" : "Fin d'enquête"}
+              startLabel={project.canton === "GE" ? "Déposé le" : undefined}
+              today={zurichToday}
+            />
+            {/* Au téléphone, « Le bâtiment » passe sous toute la colonne principale : sa version courte arrive ici, avant les entreprises. */}
+            {summary && <p className="text-small text-fg-2 xl:hidden">{summary}</p>}
           </>
         }
+        label="Le lieu en bref"
       />
+      {scheduled && <LieuRefresh />}
 
       {/* Deux colonnes dès 1280 px : en dessous, la colonne principale serait trop étroite à côté du menu. */}
       <div className="grid items-start gap-6 xl:grid-cols-12 xl:gap-8">
         <div className="min-w-0 space-y-6 xl:col-span-8 xl:space-y-8">
-          <Panel
-            id="offres"
-            title={isTender ? "Préparer une offre" : "Prendre contact"}
-            description={
-              isTender ? (
-                <>
-                  L&apos;IA prépare la lettre d&apos;accompagnement, l&apos;organisation du chantier, les références, les pièces à joindre et
-                  les questions à poser
-                  {dossier?.status === "done" ? (
-                    ", à partir de la fiche du dossier."
-                  ) : (
-                    <>
-                      . Pour un résultat plus précis,{" "}
-                      <a href="#dossier" className="font-medium text-accent hover:underline">
-                        déposez d&apos;abord le dossier
-                      </a>
-                      .
-                    </>
-                  )}
-                </>
-              ) : (
-                "L'IA rédige l'e-mail et le courrier à l'architecte ou au maître d'ouvrage pour proposer vos services."
-              )
+          <LieuEntreprises
+            projectId={project.id}
+            tender={isTender}
+            dossierDone={dossier?.status === "done"}
+            decision={
+              triage
+                ? {
+                    decision: triage.decision,
+                    reason: triage.reason,
+                    note: triage.note,
+                    snoozeUntil: triage.snooze_until,
+                    snoozePermit: triage.snooze_until_permit,
+                    decidedAt: triage.decided_at,
+                  }
+                : null
             }
-            flush
-          >
-            <ul className={listClass}>
-              <TriageDecisionRow
-                projectId={project.id}
-                decision={
-                  triage
-                    ? {
-                        decision: triage.decision,
-                        reason: triage.reason,
-                        note: triage.note,
-                        snoozeUntil: triage.snooze_until,
-                        snoozePermit: triage.snooze_until_permit,
-                        decidedAt: triage.decided_at,
-                      }
-                    : null
-                }
-                companyIds={keepCompanies.map((c) => c.id)}
-                tender={isTender}
-                permit={project.source === "vd_camac" && !isTender}
-                inquiryEnd={isTender ? null : project.inquiry_end}
-                today={zurichToday}
-              />
-              {commonMessage && (
-                <CommonMessageRow
-                  projectId={project.id}
-                  contact={activeContact}
-                  companies={activeContact ? activeContact.company_ids.flatMap((companyId) => companyNames.get(companyId) ?? []) : messageCompanies.map((c) => c.name)}
-                  companyIds={messageCompanies.map((c) => c.id)}
-                  today={zurichToday}
-                />
-              )}
-              {listedCompanies.map((c) => (
-                <CompanyRow
-                  key={c.id}
-                  projectId={project.id}
-                  company={c}
-                  score={matchScores.get(c.id)}
-                  reason={matchReasons.get(c.id)}
-                  draft={draftByCompany.get(c.id)}
-                  primary={c.id === primaryCompanyId}
-                  today={zurichToday}
-                />
-              ))}
-            </ul>
-            {hiddenCompanies.length > 0 && (
-              <details className="group border-t border-line">
-                <summary className="flex min-h-12 cursor-pointer list-none items-center gap-1.5 px-5 text-small font-medium text-fg-2 hover:text-fg lg:px-6 [&::-webkit-details-marker]:hidden">
-                  <ChevronRight className="size-4 text-muted transition-transform group-open:rotate-90 motion-reduce:transition-none" aria-hidden />
-                  Autres entreprises ({hiddenCompanies.length})
-                </summary>
-                <ul className={cn(listClass, "border-t border-line")}>
-                  {hiddenCompanies.map((c) => (
-                    <CompanyRow
-                      key={c.id}
-                      projectId={project.id}
-                      company={c}
-                      score={matchScores.get(c.id)}
-                      reason={matchReasons.get(c.id)}
-                      draft={draftByCompany.get(c.id)}
-                      primary={false}
-                      today={zurichToday}
-                    />
-                  ))}
-                </ul>
-              </details>
-            )}
-            {otherMatches.length > 0 && (
-              <p className="border-t border-line px-5 pt-3 pb-1 text-small text-muted lg:px-6">
-                Aussi pertinent pour des entreprises désactivées :{" "}
-                {otherMatches.map((m) => `${companyNames.get(m.company_id ?? "")} (${SCORE_LABELS[m.score ?? 1]?.toLowerCase()})`).join(", ")}.
-              </p>
-            )}
-          </Panel>
+            keepCompanyIds={keepCompanies.map((c) => c.id)}
+            permit={project.source === "vd_camac" && !isTender}
+            inquiryEnd={isTender ? null : project.inquiry_end}
+            today={zurichToday}
+            common={commonMessage ? { contact: activeContact, companyIds: messageCompanies.map((c) => c.id), href: contactHref } : null}
+            primary={primaryCompany ? toLine(primaryCompany) : null}
+            listed={listedCompanies}
+            hidden={hiddenCompanies}
+            disabledNote={
+              otherMatches.length > 0
+                ? `Aussi pertinent pour des entreprises désactivées : ${otherMatches
+                    .map((m) => `${companyNames.get(m.company_id ?? "")} (${SCORE_LABELS[m.score ?? 1]?.toLowerCase()})`)
+                    .join(", ")}.`
+                : null
+            }
+          />
+
+          {/* Au téléphone, les images viennent après l'action de la fiche ; dès 1024 px, elles sont dans l'en-tête. */}
+          {point && geo && (
+            <LieuEntete geo={geo} point={point} commune={commune} parcel={placeFacts?.parcel ?? null} pending={placePending} layout="phone" />
+          )}
 
           {quotes && quotes.length > 0 && (
             <Panel title="Devis sur plans" description="Devis établis depuis ce projet." flush>
@@ -427,7 +503,7 @@ export default async function ProjectPage({
             <div className="space-y-5">
               {project.description && <p className="max-w-[72ch] whitespace-pre-line text-fg-2">{project.description}</p>}
               <dl className="grid gap-x-6 sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)] sm:gap-y-3">
-                {facts
+                {noticeFacts
                   .filter(([, value]) => value)
                   .map(([label, value]) => (
                     <div key={label} className="contents">
@@ -440,13 +516,18 @@ export default async function ProjectPage({
           </Panel>
         </div>
 
-        <aside className="min-w-0 xl:col-span-4">
+        <aside className="min-w-0 space-y-6 xl:col-span-4 xl:space-y-8">
+          <LieuBatiment place={placeFacts} />
+          {nearby && <LieuAutour projectId={project.id} nearby={nearby} headings={sameSpotHeadings} today={zurichToday} />}
           <Panel title="Analyse IA">
-            <div className="space-y-5">
+            <div className="space-y-4">
               {analysis?.summary ? <p className="text-fg-2">{analysis.summary}</p> : <p className="text-muted">Pas encore analysé.</p>}
               {trades.length > 0 && (
-                <div>
-                  <h3 className="text-small font-medium font-stretch-normal tracking-normal text-fg-2">Métiers concernés</h3>
+                <details className="group">
+                  <summary className="inline-flex min-h-(--control-h) cursor-pointer list-none items-center gap-1.5 text-small font-medium text-fg-2 hover:text-fg pointer-fine:min-h-8 [&::-webkit-details-marker]:hidden">
+                    <ChevronRight className="size-4 text-muted transition-transform group-open:rotate-90 motion-reduce:transition-none" aria-hidden />
+                    Tous les métiers lus par l&apos;IA ({trades.length})
+                  </summary>
                   <ul className="mt-2 divide-y divide-line">
                     {trades.map((t) => {
                       const confidence = CONFIDENCE_LABELS[t.confidence] ?? { label: `Confiance ${t.confidence}`, tone: "neutral" as const };
@@ -461,7 +542,7 @@ export default async function ProjectPage({
                       );
                     })}
                   </ul>
-                </div>
+                </details>
               )}
             </div>
           </Panel>
@@ -483,7 +564,7 @@ export default async function ProjectPage({
               <DossierFiche
                 fiche={dossier.extraction as unknown as DossierExtraction}
                 files={(dossier.files ?? []) as unknown as FileReport[]}
-                today={today}
+                today={zurichToday}
               />
               <div className="border-t border-line pt-5">
                 <DossierUpload projectId={project.id} replace />
@@ -576,117 +657,6 @@ export default async function ProjectPage({
       <ProjectNotes projectId={project.id} notes={notes ?? []} userId={user.id} />
     </div>
   );
-}
-
-type DraftSummary = { status: string; updated_at: string; contact_id: string | null };
-
-/** Ligne d'une entreprise : pertinence, brouillon éventuel, et « Ouvrir le brouillon » ou « Préparer avec l'IA ». */
-function CompanyRow({
-  projectId,
-  company,
-  score,
-  reason,
-  draft,
-  primary,
-  today,
-}: {
-  projectId: string;
-  company: { id: string; name: string };
-  score: number | null | undefined;
-  reason: string | null | undefined;
-  draft: DraftSummary | undefined;
-  primary: boolean;
-  today: string;
-}) {
-  // Un envoi groupé (message commun) est dit comme tel sur chaque entreprise du message.
-  const status = !draft
-    ? null
-    : draft.status === "envoye" && draft.contact_id
-      ? { label: "Envoyé (message commun)", tone: "success" as const }
-      : (DRAFT_STATUS[draft.status] ?? { label: draft.status, tone: "neutral" as const });
-  return (
-    <li className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6 lg:px-6">
-      <div className="min-w-0">
-        <p className="font-medium text-fg">{company.name}</p>
-        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-small">
-          {score ? <ScoreBadge score={score} /> : <span className="text-muted">Pas identifiée comme concernée</span>}
-          {score && reason ? <span className="min-w-0 text-muted">{reason}</span> : null}
-        </div>
-        {draft && status && (
-          <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-muted">
-            <Badge tone={status.tone}>{status.label}</Badge>
-            <span title={formatDateTime(draft.updated_at) ?? undefined}>mis à jour {relativeDateTime(draft.updated_at, today)}</span>
-          </p>
-        )}
-      </div>
-      {draft ? (
-        <ButtonLink href={`/projets/${projectId}/offre/${company.id}`} size="sm" icon={<FolderOpen aria-hidden />}>
-          Ouvrir le brouillon
-        </ButtonLink>
-      ) : (
-        <GenerateButton projectId={projectId} companyId={company.id} label="Préparer avec l'IA" size="sm" variant={primary ? "primary" : "secondary"} align="end" />
-      )}
-    </li>
-  );
-}
-
-/**
- * Ligne « Message commun » : un seul message au nom des entreprises pertinentes, préparé d'un clic (le projet est gardé),
- * ou ouvert s'il existe déjà, avec son état.
- */
-function CommonMessageRow({
-  projectId,
-  contact,
-  companies,
-  companyIds,
-  today,
-}: {
-  projectId: string;
-  contact: { status: string; sent_at: string | null } | null;
-  companies: string[];
-  companyIds: string[];
-  today: string;
-}) {
-  const badge = contact ? contactStatusBadge(contact.status, contact.sent_at, today) : null;
-  return (
-    <li className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6 lg:px-6">
-      <div className="min-w-0">
-        <p className="font-medium text-fg">Message commun</p>
-        <p className="mt-1 text-small text-muted">
-          {/* Noms courts : « FS Chauffage et Sanitaire » brouillerait l'énumération. */}
-          {companies.length > 0 ? `Un seul message au nom de ${joinFr(companies.map(shortCompanyName))}.` : "Un seul message pour les entreprises concernées."}
-        </p>
-        {badge && (
-          <Badge tone={badge.tone} dot={badge.dot} className="mt-2">
-            {badge.label}
-          </Badge>
-        )}
-      </div>
-      {contact ? (
-        <ButtonLink
-          href={`/projets/${projectId}/contact`}
-          variant={contact.status === "envoye" ? "secondary" : "primary"}
-          size="sm"
-          icon={<MessagesSquare aria-hidden />}
-        >
-          Ouvrir le message commun
-        </ButtonLink>
-      ) : (
-        <CommonMessageButton projectId={projectId} companyIds={companyIds} />
-      )}
-    </li>
-  );
-}
-
-/**
- * Échéance de l'en-tête : pastille d'urgence et date exacte. Délai d'offre d'abord, sinon fin d'enquête ;
- * une enquête close est dite simplement.
- */
-function HeaderDeadline({ offerDeadline, inquiryEnd, today }: { offerDeadline: string | null; inquiryEnd: string | null; today: string }) {
-  if (offerDeadline) return <Deadline date={offerDeadline} label="Délai d'offre" today={today} showDate />;
-  if (!inquiryEnd) return null;
-  if (inquiryEnd < today) return <span className="tabular-nums">Enquête close le {shortDate(inquiryEnd, today)}</span>;
-  return <Deadline date={inquiryEnd} label="Fin d'enquête" today={today} showDate />;
 }
 
 /** Étape numérotée (mode d'emploi court). */

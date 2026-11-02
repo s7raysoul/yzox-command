@@ -88,7 +88,7 @@ export function VitrineMarkForm({
               aria-label="Choisir la couleur dans le nuancier"
               value={(color ?? DEFAULT_INK).toLowerCase()}
               onChange={(e) => setHex(e.target.value.toUpperCase())}
-              className="h-10 w-12 shrink-0 cursor-pointer rounded-control border border-line-strong bg-surface p-1 [&::-moz-color-swatch]:rounded-[6px] [&::-moz-color-swatch]:border-0 [&::-webkit-color-swatch]:rounded-[6px] [&::-webkit-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0"
+              className="h-(--control-h) w-12 shrink-0 cursor-pointer rounded-control border border-line-strong bg-surface p-1 [&::-moz-color-swatch]:rounded-[6px] [&::-moz-color-swatch]:border-0 [&::-webkit-color-swatch]:rounded-[6px] [&::-webkit-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0"
             />
             <input
               id={colorId}

@@ -1,13 +1,28 @@
-import { CalendarCheck2, CalendarClock, FileClock, FileWarning, HardHat, type LucideIcon, MessageSquareText, Signpost, TriangleAlert } from "lucide-react";
+import {
+  CalendarCheck2,
+  CalendarClock,
+  ChevronRight,
+  FileClock,
+  FileWarning,
+  HardHat,
+  type LucideIcon,
+  MessageSquareText,
+  Signpost,
+  TriangleAlert,
+} from "lucide-react";
 import Link from "next/link";
 import { EVENT_TYPES, type AgendaEvent, type AgendaEventType } from "@/agenda/events";
 import { zurichTime } from "@/agenda/time";
+import type { CompanyMark } from "@/brand/company-marks-from";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/components/ui/cn";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Meta, MetaItem } from "@/components/ui/meta";
 import { Panel, listClass } from "@/components/ui/panel";
+import { Sceau } from "@/components/ui/sceau";
 import { addDays } from "@/documents/status";
+import { clockLabel } from "@/lib/format";
+import { displayHeading } from "@/lib/sentence-case";
 
 const dayFormat = new Intl.DateTimeFormat("fr-CH", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Zurich" });
 const dayYearFormat = new Intl.DateTimeFormat("fr-CH", {
@@ -30,13 +45,20 @@ const TYPE_COUNTS: Record<AgendaEventType, [string, string]> = {
   chantier: ["début de travaux", "débuts de travaux"],
 };
 
-/** « 56 délais d'offre, 4 fins d'enquête et 2 actions de suivi, dont 1 obligatoire. » */
-function countSentence(counts: Map<AgendaEventType, number>, mandatory: number) {
+/**
+ * « 55 délais d'offre (dont 16 lots d'un autre métier, repliés), 4 fins d'enquête et 2 actions de suivi, dont 1 obligatoire. »
+ * Les lots d'un autre métier sont dits entre parenthèses : sans elles, « repliés » se lirait avec le type suivant.
+ */
+function countSentence(counts: Map<AgendaEventType, number>, mandatory: number, otherLots: number) {
   const parts = (Object.keys(TYPE_COUNTS) as AgendaEventType[])
     .filter((type) => counts.has(type))
     .map((type) => {
       const count = counts.get(type) ?? 0;
-      return `${count} ${TYPE_COUNTS[type][count > 1 ? 1 : 0]}`;
+      const folded =
+        type === "delai_offre" && otherLots > 0
+          ? ` (dont ${otherLots} ${otherLots > 1 ? "lots d'un autre métier, repliés" : "lot d'un autre métier, replié"})`
+          : "";
+      return `${count} ${TYPE_COUNTS[type][count > 1 ? 1 : 0]}${folded}`;
     });
   const list = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} et ${parts.at(-1)}` : (parts[0] ?? "");
   return `${list}${mandatory > 0 ? `, dont ${mandatory} ${mandatory > 1 ? "obligatoires" : "obligatoire"}` : ""}.`;
@@ -56,20 +78,33 @@ function noon(date: string) {
   return new Date(`${date}T12:00:00Z`);
 }
 
+/** « samedi 1er novembre » : le premier du mois comme on le dit. */
 function longDay(date: string, today: string) {
-  return (date.slice(0, 4) === today.slice(0, 4) ? dayFormat : dayYearFormat).format(noon(date));
+  return (date.slice(0, 4) === today.slice(0, 4) ? dayFormat : dayYearFormat).format(noon(date)).replace(/(^|\s)1(?= \D)/, "$11er");
 }
 
-/** « 11 h 00 » plutôt que « 11:00 », comme les échéances de l'accueil. */
+/** « 11 h », « 11 h 30 » plutôt que « 11:00 », comme les échéances de l'accueil (clockLabel). */
 function timeLabel(iso: string) {
-  return zurichTime(iso).replace(":", " h ").replace(/^0/, "");
+  return clockLabel(zurichTime(iso));
 }
 
-/** Titre sans le préfixe « Remise des offres — », « Fin d'enquête — » ou « Début des travaux — », déjà dit par la pastille du type. */
-function eventTitle(event: AgendaEvent) {
-  if (event.type !== "delai_offre" && event.type !== "fin_enquete" && event.type !== "chantier") return event.title;
+/**
+ * Titre sans le préfixe « Remise des offres — », « Fin d'enquête — » ou « Début des travaux — », déjà dit par l'icône ou la
+ * pastille du type. Le titre d'un projet (après « — ») passe par displayHeading : un titre crié par simap est remis en casse de
+ * phrase, la commune gardée ; le reste (« Action : MS Charpente — »…) ne change pas.
+ */
+function eventTitle(event: AgendaEvent, commune: string | null) {
   const index = event.title.indexOf(" — ");
-  return index >= 0 ? event.title.slice(index + 3) : event.title;
+  if (index < 0) return event.title;
+  const prefix = event.type === "delai_offre" || event.type === "fin_enquete" || event.type === "chantier" ? "" : event.title.slice(0, index + 3);
+  const rest = event.title.slice(index + 3);
+  const heading = event.projectId ? displayHeading({ title: rest, description: null, nature: null, commune }) : rest;
+  return `${prefix}${heading}`;
+}
+
+/** Délai d'offre d'un lot qui n'est pas le métier des entreprises concernées : replié sous « Autres lots ». */
+function isOtherLot(event: AgendaEvent) {
+  return event.type === "delai_offre" && event.lot != null && !event.lot.own;
 }
 
 /**
@@ -88,8 +123,11 @@ function eventDetail(event: AgendaEvent): { place?: string; companies?: string; 
   };
 }
 
-/** Échéances groupées par jour : une colonne de date à gauche (aujourd'hui en jaune chantier), les échéances à droite. */
-export function AgendaDays({ events, today, days }: { events: AgendaEvent[]; today: string; days: number }) {
+/**
+ * Échéances groupées par jour : une colonne de date à gauche (aujourd'hui en jaune chantier), les échéances à droite ; les
+ * délais d'offre d'un lot d'un autre métier repliés en fin de journée. marks : sceaux des entreprises (getCompanyMarks).
+ */
+export function AgendaDays({ events, today, days, marks }: { events: AgendaEvent[]; today: string; days: number; marks: Map<string, CompanyMark> }) {
   if (events.length === 0) {
     return (
       <Panel>
@@ -108,13 +146,14 @@ export function AgendaDays({ events, today, days }: { events: AgendaEvent[]; tod
     counts.set(event.type, (counts.get(event.type) ?? 0) + 1);
   }
   const mandatory = events.filter((e) => e.mandatory).length;
+  const otherLots = events.filter(isOtherLot).length;
   const tomorrow = addDays(today, 1);
   // Aujourd'hui reste visible en tête, même sans échéance : il sert de repère.
   const dayList: [string, AgendaEvent[]][] = byDay.has(today) ? [...byDay] : [[today, []], ...byDay];
 
   return (
     <div className="space-y-4">
-      <p className="text-small text-muted tabular-nums">{countSentence(counts, mandatory)}</p>
+      <p className="text-small text-muted tabular-nums">{countSentence(counts, mandatory, otherLots)}</p>
 
       <Panel flush>
         <ul className={cn(listClass, "-mb-2")}>
@@ -153,11 +192,7 @@ export function AgendaDays({ events, today, days }: { events: AgendaEvent[]; tod
                   {items.length === 0 ? (
                     <p className="mt-1 text-small text-muted">Rien de prévu aujourd&apos;hui.</p>
                   ) : (
-                    <ul className={cn("space-y-1", near && "mt-1")}>
-                      {items.map((event) => (
-                        <EventRow key={event.uid} event={event} />
-                      ))}
-                    </ul>
+                    <DayEvents items={items} marks={marks} spaced={Boolean(near)} />
                   )}
                 </section>
               </li>
@@ -165,6 +200,36 @@ export function AgendaDays({ events, today, days }: { events: AgendaEvent[]; tod
           })}
         </ul>
       </Panel>
+    </div>
+  );
+}
+
+/** Échéances d'un jour, puis les lots d'un autre métier repliés sous « Autres lots ({k}) ». */
+function DayEvents({ items, marks, spaced }: { items: AgendaEvent[]; marks: Map<string, CompanyMark>; spaced: boolean }) {
+  const main = items.filter((event) => !isOtherLot(event));
+  const others = items.filter(isOtherLot);
+  return (
+    <div className={cn(spaced && "mt-1")}>
+      {main.length > 0 && (
+        <ul className="space-y-1">
+          {main.map((event) => (
+            <EventRow key={event.uid} event={event} marks={marks} />
+          ))}
+        </ul>
+      )}
+      {others.length > 0 && (
+        <details className="group">
+          <summary className="-mx-2 inline-flex min-h-(--control-h) cursor-pointer list-none items-center gap-1.5 rounded-row px-2 text-small font-medium text-fg-2 hover:text-fg sm:-mx-3 sm:px-3 pointer-fine:min-h-9 [&::-webkit-details-marker]:hidden">
+            <ChevronRight className="size-4 text-muted transition-transform group-open:rotate-90 motion-reduce:transition-none" aria-hidden />
+            Autres lots ({others.length})
+          </summary>
+          <ul className="space-y-1">
+            {others.map((event) => (
+              <EventRow key={event.uid} event={event} marks={marks} />
+            ))}
+          </ul>
+        </details>
+      )}
     </div>
   );
 }
@@ -179,10 +244,15 @@ function MandatoryBadge({ children }: { children: React.ReactNode }) {
   );
 }
 
-function EventRow({ event }: { event: AgendaEvent }) {
+function EventRow({ event, marks }: { event: AgendaEvent; marks: Map<string, CompanyMark> }) {
   const type = EVENT_TYPES[event.type];
   const Icon = TYPE_ICONS[event.type] ?? CalendarClock;
   const detail = eventDetail(event);
+  const commune = detail.place?.replace(/(^|, )[A-Z]{2}$/, "").trim() || null;
+  const tender = event.type === "delai_offre";
+  // Sceaux dans l'ordre des entreprises de l'échéance (la plus pertinente d'abord), noms écrits à côté.
+  const companyMarks = (event.companyIds ?? []).flatMap((id) => marks.get(id) ?? []);
+  const companies = companyMarks.length > 0 ? companyMarks.map((m) => m.name).join(", ") : detail.companies;
   return (
     <li>
       <Link
@@ -194,22 +264,34 @@ function EventRow({ event }: { event: AgendaEvent }) {
       >
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="text-small font-semibold text-fg tabular-nums">{event.start ? timeLabel(event.start) : "Toute la journée"}</span>
-            {/* Type en neutre avec son icône : l'urgence se dit par la couleur seulement (« Obligatoire », aujourd'hui). */}
-            <Badge>
-              <span className="inline-flex items-center gap-1">
-                <Icon className="size-3.5" aria-hidden />
-                {type.label}
+            {tender ? (
+              // Délai d'offre : une icône et l'heure, au lieu d'une pastille répétée sur chaque ligne.
+              <span className="inline-flex items-center gap-1.5 text-small font-semibold text-fg tabular-nums">
+                <FileClock className="size-4 text-muted" aria-hidden />
+                <span className="sr-only">{type.label}, </span>
+                {event.start ? timeLabel(event.start) : "Toute la journée"}
               </span>
-            </Badge>
+            ) : (
+              <>
+                <span className="text-small font-semibold text-fg tabular-nums">{event.start ? timeLabel(event.start) : "Toute la journée"}</span>
+                {/* Type en neutre avec son icône : l'urgence se dit par la couleur seulement (« Obligatoire », aujourd'hui). */}
+                <Badge>
+                  <span className="inline-flex items-center gap-1">
+                    <Icon className="size-3.5" aria-hidden />
+                    {type.label}
+                  </span>
+                </Badge>
+              </>
+            )}
             {event.mandatory && <MandatoryBadge>Obligatoire</MandatoryBadge>}
           </span>
-          <span className="mt-1 line-clamp-2 font-medium break-words text-fg">{eventTitle(event)}</span>
-          {(detail.place || detail.companies) && (
+          <span className="mt-1 line-clamp-2 font-medium break-words text-fg">{eventTitle(event, commune)}</span>
+          {tender && event.lot && <LotLine lot={event.lot} marks={marks} />}
+          {(detail.place || companies) && (
             <Meta className="mt-1">
               <MetaItem kind="place">{detail.place}</MetaItem>
-              <MetaItem kind="company" title={detail.companies}>
-                {detail.companies}
+              <MetaItem kind="company" marks={companyMarks} title={companies}>
+                {companies}
               </MetaItem>
             </Meta>
           )}
@@ -221,5 +303,37 @@ function EventRow({ event }: { event: AgendaEvent }) {
         </span>
       </Link>
     </li>
+  );
+}
+
+/**
+ * Lot CFC officiel du marché : « Lot CFC 242 : votre métier, FS Chauffage » (avec le sceau de l'entreprise dont c'est le
+ * métier), ou « Lot d'un autre métier : CFC 23 Installations électriques » (premier code et son libellé). Espace insécable
+ * avant « : ».
+ */
+function LotLine({ lot, marks }: { lot: NonNullable<AgendaEvent["lot"]>; marks: Map<string, CompanyMark> }) {
+  if (lot.own) {
+    const mark = lot.ownCompanyId ? marks.get(lot.ownCompanyId) : undefined;
+    return (
+      <span className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-small text-fg-2">
+        <span>
+          Lot CFC {lot.ownCode}
+          {"\u00a0"}: votre métier{mark ? "," : ""}
+        </span>
+        {mark && (
+          <span className="inline-flex min-w-0 items-center gap-1.5">
+            <Sceau letters={mark.letters} material={mark.material} size={24} />
+            <span className="truncate">{mark.short}</span>
+          </span>
+        )}
+      </span>
+    );
+  }
+  const lead = lot.codes[0];
+  return (
+    <span className="mt-1 block truncate text-small text-muted">
+      Lot d&apos;un autre métier{"\u00a0"}: CFC {lead.code}
+      {lead.label ? ` ${lead.label}` : ""}
+    </span>
   );
 }

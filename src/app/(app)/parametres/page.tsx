@@ -1,4 +1,5 @@
 import { CalendarClock, FileWarning, History, Inbox, SquareKanban, Target, type LucideIcon } from "lucide-react";
+import type { Metadata } from "next";
 import { Badge } from "@/components/ui/badge";
 import { FormMessage } from "@/components/ui/field";
 import { Panel } from "@/components/ui/panel";
@@ -13,6 +14,8 @@ import { DigestForm } from "./digest-form";
 import { PushAlerts } from "./push-alerts";
 import { SourcesPanel } from "./sources-panel";
 import { TestDigestButton } from "./test-digest-button";
+
+export const metadata: Metadata = { title: "Paramètres" };
 
 // Contenu du récapitulatif, dans l'ordre de l'e-mail.
 const DIGEST_CONTENTS: { icon: LucideIcon; text: string }[] = [

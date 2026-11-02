@@ -1,7 +1,6 @@
 "use client";
 
-import { BookPlus, BookUp, CheckCheck, Copy, Download, Plus, Send, Sparkles, Trash2 } from "lucide-react";
-import Link from "next/link";
+import { BookPlus, BookUp, Copy, Download, Plus, Send, Sparkles, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { startTransition, useActionState, useEffect, useId, useState, useTransition } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -11,7 +10,7 @@ import { Field, FormMessage, checkClass, inputClass, textareaClass } from "@/com
 import { Panel } from "@/components/ui/panel";
 import { formatAmount, parseSwissNumber, round2 } from "@/estimates/numbers";
 import { MAX_QUOTE_POSITIONS, VAT_RATE, quoteLineTotal, quoteTotals, type QuotePosition } from "@/quotes/positions";
-import { duplicateQuote, markQuoteSentAction, savePriceToLibrary, saveQuote } from "../actions";
+import { duplicateQuote, savePriceToLibrary, saveQuote } from "../actions";
 import { SendQuoteDialog } from "./send-quote-dialog";
 import { SiteRow, type QuoteSiteRowData } from "./site-row";
 
@@ -34,9 +33,10 @@ type ActionResult = { error?: string; message?: string } | null;
 type Row = { key: string; origin: number | null; cfc: string; designation: string; quantity: string; unit: string; unitPrice: string; option: boolean };
 
 /**
- * Envoi au client : boîte d'envoi de l'entreprise (null sans réglages : « Marquer comme envoyé »), e-mail proposé, dernier
- * envoi (version, destinataire, `emailed` = parti par e-mail depuis l'application) et signataire dont la signature peut
- * partir d'avance (null sans signature active).
+ * Envoi au client : boîte d'envoi de l'entreprise (null sans réglages : par un lien ou remis en main propre), e-mail
+ * proposé, dernier envoi (version, destinataire, `emailed` = parti par e-mail depuis l'application), signataire dont la
+ * signature peut partir d'avance (null sans signature active), n° du devis et nom de l'entreprise tel qu'au PDF (partage),
+ * `lock` : raison qui empêche un envoi avec un nouveau lien, par e-mail ou par un lien (version acceptée, devis perdu).
  */
 export type SendSetup = {
   companyId: string;
@@ -48,12 +48,23 @@ export type SendSetup = {
   emailed: boolean;
   lastTo: string | null;
   presignName: string | null;
+  number: string;
+  pdfCompanyName: string;
+  lock: string | null;
 };
+
+/**
+ * Montants de la version acceptée (null sinon) : totaux de ligne et totaux du devis de base tels que le client les a signés,
+ * plus le TTC accepté (options choisies comprises) et le nombre d'options choisies, pour la barre collée. Affichés tant
+ * qu'aucun poste n'est modifié dans le formulaire ; ensuite, le calcul en direct reprend.
+ */
+export type AcceptedAmounts = { lineTotals: (number | null)[]; net: number; vat: number; gross: number; acceptedGross: number; chosen: number };
 
 type Props = {
   quoteId: string;
   companyName: string;
   version: number;
+  accepted: AcceptedAmounts | null;
   title: string;
   clientName: string | null;
   clientAddress: string | null;
@@ -67,9 +78,9 @@ type Props = {
 const MAX_AMOUNT = 1_000_000_000;
 const VAT_LABEL = `TVA ${(VAT_RATE * 100).toFixed(1)} %`;
 
-// Champs du tableau : 40 px au doigt, 32 px sur ordinateur ; 16 px au téléphone (pas de zoom iOS).
+// Champs du tableau : 44 px au doigt, 40 px à la souris, 32 px dès 1024 px à la souris ; 16 px au téléphone (pas de zoom iOS).
 const cellInputClass =
-  "block h-10 w-full min-w-0 rounded-[8px] border border-line-strong bg-surface px-2 text-base text-fg transition-colors " +
+  "block h-(--control-h) w-full min-w-0 rounded-[8px] border border-line-strong bg-surface px-2 text-base text-fg transition-colors " +
   "placeholder:text-muted hover:border-faint focus:border-accent focus:ring-[3px] focus:ring-accent/25 focus:outline-none " +
   "aria-invalid:border-danger pointer-fine:lg:h-8 lg:text-small";
 const numberInputClass = cn(cellInputClass, "text-right tabular-nums");
@@ -166,6 +177,7 @@ function EditorForm({
   quoteId,
   companyName,
   version,
+  accepted,
   title: savedTitle,
   clientName,
   clientAddress,
@@ -198,7 +210,6 @@ function EditorForm({
   const [focusKey, setFocusKey] = useState<string | null>(null);
   const [sendOpen, setSendOpen] = useState(false);
   const [sendResult, setSendResult] = useState<ActionResult>(null);
-  const [marking, startMarking] = useTransition();
   const [sending, startSending] = useTransition();
   const [duplicating, startDuplicating] = useTransition();
   const [duplicateError, setDuplicateError] = useState<string | null>(null);
@@ -214,12 +225,21 @@ function EditorForm({
     email !== (clientEmail ?? "") ||
     // Espaces resserrés comme au serveur : le téléphone seul s'enregistre sans nouvelle version, donc sans remonter le formulaire.
     phone.replace(/\s+/g, " ").trim() !== (clientPhone ?? "");
-  const lines = rows.map(evaluate);
+  // Version acceptée, postes intacts : les totaux de ligne et du devis sont ceux que le client a signés (jamais un recalcul à
+  // un centime près) ; dès qu'un poste change, le calcul en direct reprend (l'enregistrement créera une nouvelle version).
+  const frozen = accepted !== null && payload === initial.payload ? accepted : null;
+  const lines = rows.map((row) => {
+    const line = evaluate(row);
+    return frozen && row.origin !== null ? { ...line, total: frozen.lineTotals[row.origin] ?? line.total } : line;
+  });
   // Total du devis de base : les options n'y entrent pas, le client les ajoute en ligne.
-  const totals = quoteTotals(lines.map((l, i) => ({ total: l.total, unit_price: l.unitPrice, option: rows[i].option })));
+  const live = quoteTotals(lines.map((l, i) => ({ total: l.total, unit_price: l.unitPrice, option: rows[i].option })));
+  const totals = frozen ? { ...live, net: frozen.net, vat: frozen.vat, gross: frozen.gross } : live;
   const missing = lines.filter((l, i) => l.missing && !rows[i].option).length;
   const optionCount = rows.filter((r) => r.option).length;
   const optionsTotal = round2(lines.reduce((sum, l, i) => sum + (rows[i].option ? (l.total ?? 0) : 0), 0));
+  // Barre collée d'une version acceptée avec des options choisies : le TTC signé, comme le cartouche et l'avis d'acceptation.
+  const chosenCount = frozen?.chosen ?? 0;
   // Après un enregistrement refusé, les champs obligatoires restés vides passent en rouge.
   const showErrors = Boolean(state?.error) && !pending;
 
@@ -272,22 +292,8 @@ function EditorForm({
         : "1 poste n'a pas de prix : il figure dans le devis sans montant."
       : null;
 
-  // Marquage à la main : jamais sur un devis parti par e-mail, ni deux fois sur la même version.
-  const canMark = !send.emailed && !(send.sent && send.sentVersion === version);
-  const markLabel = send.sent ? "Marquer comme renvoyé" : "Marquer comme envoyé";
-
-  function markSent() {
-    const question = send.sent
-      ? "Marquer ce devis comme renvoyé au client ? La date d'envoi est mise à jour et les relances repartent de zéro."
-      : "Marquer ce devis comme envoyé au client ? Il passera dans le suivi.";
-    if (!confirm(question)) return;
-    setSendResult(null);
-    startMarking(async () => {
-      const result = await markQuoteSentAction(quoteId, version);
-      setSendResult(result);
-      if (!result.error) router.refresh();
-    });
-  }
+  // Remis en main propre : jamais pour un devis parti par e-mail, ni deux fois pour la même version (refus de markQuoteSent).
+  const canHand = !send.emailed && !(send.sent && send.sentVersion === version);
 
   // Réussite : l'action ouvre la copie ; seul un échec revient ici.
   function duplicate() {
@@ -333,22 +339,21 @@ function EditorForm({
               </a>
             );
           })}
-          {send.from && (
-            // Le PDF envoyé reprend le devis enregistré, comme les téléchargements.
-            <Button
-              size="sm"
-              icon={<Send aria-hidden />}
-              disabled={dirty || sending}
-              aria-describedby={dirty ? downloadHintId : undefined}
-              onClick={() => {
-                setSendResult(null);
-                setSendOpen(true);
-              }}
-              className="max-sm:w-full"
-            >
-              {send.sent ? "Renvoyer au client" : "Envoyer au client"}
-            </Button>
-          )}
+          {/* Toujours offert : par e-mail si l'envoi est réglé, sinon par un lien ou remis en main propre. Le PDF envoyé reprend
+              le devis enregistré, comme les téléchargements. */}
+          <Button
+            size="sm"
+            icon={<Send aria-hidden />}
+            disabled={dirty || sending}
+            aria-describedby={dirty ? downloadHintId : undefined}
+            onClick={() => {
+              setSendResult(null);
+              setSendOpen(true);
+            }}
+            className="max-sm:w-full"
+          >
+            {send.sent ? "Renvoyer au client" : "Envoyer au client"}
+          </Button>
           {/* La copie reprend le devis enregistré, comme les téléchargements. */}
           <Button
             size="sm"
@@ -370,32 +375,8 @@ function EditorForm({
         )}
         {duplicateError && !duplicating && <FormMessage>{duplicateError}</FormMessage>}
         {missingWarning && <p className="text-small text-warning">{missingWarning}</p>}
-        {!send.from && (
-          <div className="flex flex-col gap-3 rounded-row bg-surface-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-small text-fg-2">
-              Pour envoyer le devis depuis l&apos;application,{" "}
-              <Link href={`/entreprises/${send.companyId}#envoi`} className="font-medium text-accent hover:underline">
-                configurez l&apos;envoi des e-mails
-              </Link>{" "}
-              sur la fiche de l&apos;entreprise.
-            </p>
-            {canMark && (
-              <Button
-                size="sm"
-                icon={<CheckCheck aria-hidden />}
-                disabled={dirty}
-                aria-describedby={dirty ? downloadHintId : undefined}
-                loading={marking}
-                onClick={markSent}
-                className="max-sm:w-full"
-              >
-                {markLabel}
-              </Button>
-            )}
-          </div>
-        )}
-        {sendResult?.error && !marking && <FormMessage>{sendResult.error}</FormMessage>}
-        {sendResult?.message && !marking && <FormMessage tone="success">{sendResult.message}</FormMessage>}
+        {sendResult?.error && !sending && <FormMessage>{sendResult.error}</FormMessage>}
+        {sendResult?.message && !sending && <FormMessage tone="success">{sendResult.message}</FormMessage>}
       </div>
 
       <Panel title="Chantier et client">
@@ -569,7 +550,7 @@ function EditorForm({
                           aria-invalid={(showErrors && !row.designation.trim()) || undefined}
                           className={cellInputClass}
                         />
-                        <label className="mt-1.5 flex w-fit cursor-pointer items-center gap-2 text-small text-fg-2">
+                        <label className="mt-0.5 flex min-h-11 w-fit cursor-pointer items-center gap-2 pr-2 text-small text-fg-2 pointer-fine:mt-1.5 pointer-fine:min-h-0">
                           <input
                             type="checkbox"
                             checked={row.option}
@@ -655,7 +636,7 @@ function EditorForm({
                           Unité
                         </span>
                         {locked ? (
-                          <span className="block whitespace-nowrap text-fg-2 max-md:flex max-md:h-10 max-md:items-center md:py-2 pointer-fine:lg:py-1.5">
+                          <span className="block whitespace-nowrap text-fg-2 max-md:flex max-md:h-(--control-h) max-md:items-center md:py-2 pointer-fine:lg:py-1.5">
                             {row.unit || <span className="text-faint">—</span>}
                           </span>
                         ) : (
@@ -688,7 +669,7 @@ function EditorForm({
                         </span>
                         <span
                           className={cn(
-                            "block text-right whitespace-nowrap max-md:flex max-md:h-10 max-md:items-center max-md:justify-end md:py-2 pointer-fine:lg:py-1.5",
+                            "block text-right whitespace-nowrap max-md:flex max-md:h-(--control-h) max-md:items-center max-md:justify-end md:py-2 pointer-fine:lg:py-1.5",
                             row.option ? "text-accent" : "text-fg",
                           )}
                         >
@@ -749,11 +730,18 @@ function EditorForm({
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <div className="min-w-0">
             <p className="font-medium text-fg tabular-nums">
-              Total TTC CHF {formatAmount(totals.gross)}
-              {optionCount > 0 && (
+              Total TTC CHF {formatAmount(frozen && chosenCount > 0 ? frozen.acceptedGross : totals.gross)}
+              {chosenCount > 0 ? (
                 <span className="ml-2 inline-flex items-center gap-1 text-small font-normal text-accent">
-                  <Sparkles aria-hidden className="size-3.5" />+ {optionCount > 1 ? `${optionCount} options au choix` : "1 option au choix"}
+                  <Sparkles aria-hidden className="size-3.5" />
+                  {chosenCount > 1 ? `avec ${chosenCount} options` : "avec 1 option"}
                 </span>
+              ) : (
+                optionCount > 0 && (
+                  <span className="ml-2 inline-flex items-center gap-1 text-small font-normal text-accent">
+                    <Sparkles aria-hidden className="size-3.5" />+ {optionCount > 1 ? `${optionCount} options au choix` : "1 option au choix"}
+                  </span>
+                )
               )}
             </p>
             {dirty ? (
@@ -774,26 +762,29 @@ function EditorForm({
       </div>
       </fieldset>
     </form>
-    {send.from && (
-      <SendQuoteDialog
-        open={sendOpen}
-        onClose={() => setSendOpen(false)}
-        onSent={(message) => {
-          setSendOpen(false);
-          setSendResult({ message });
-          router.refresh();
-        }}
-        pending={sending}
-        startTransition={startSending}
-        quoteId={quoteId}
-        version={version}
-        from={send.from}
-        // Renvoi : l'adresse du dernier e-mail, peut-être corrigée dans la fenêtre au premier envoi.
-        draft={{ to: (send.emailed ? send.lastTo : null) ?? clientEmail ?? "", subject: send.subject, body: send.body }}
-        missingWarning={missingWarning}
-        presignName={send.presignName}
-      />
-    )}
+    <SendQuoteDialog
+      open={sendOpen}
+      onClose={() => setSendOpen(false)}
+      onSent={(message) => {
+        setSendOpen(false);
+        setSendResult({ message });
+        router.refresh();
+      }}
+      onShared={() => router.refresh()}
+      pending={sending}
+      startTransition={startSending}
+      quoteId={quoteId}
+      version={version}
+      companyId={send.companyId}
+      from={send.from}
+      // Renvoi : l'adresse du dernier e-mail, peut-être corrigée dans la fenêtre au premier envoi.
+      draft={{ to: (send.emailed ? send.lastTo : null) ?? clientEmail ?? "", subject: send.subject, body: send.body }}
+      missingWarning={missingWarning}
+      presignName={send.presignName}
+      lock={send.lock}
+      share={{ number: send.number, companyName: send.pdfCompanyName, sent: send.sent }}
+      hand={canHand ? null : send.emailed ? "Ce devis est parti par e-mail : il ne peut pas être noté comme remis en main propre." : "Cette version du devis est déjà enregistrée comme envoyée."}
+    />
     </>
   );
 }

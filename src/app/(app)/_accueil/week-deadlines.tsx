@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CalendarClock, ChevronDown, FileClock, FileWarning, HardHat, type LucideIcon, MessageSquareText, Signpost } from "lucide-react";
 import Link from "next/link";
-import { buildAgendaEvents, EVENT_TYPES, type AgendaEvent, type AgendaEventType } from "@/agenda/events";
+import { buildAgendaEvents, EVENT_TYPES, type AgendaCompany, type AgendaEvent, type AgendaEventType } from "@/agenda/events";
 import { Badge } from "@/components/ui/badge";
 import { Deadline } from "@/components/ui/deadline";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -9,6 +9,8 @@ import { MetaItem } from "@/components/ui/meta";
 import { Panel, listClass, panelLinkClass } from "@/components/ui/panel";
 import { addDays } from "@/documents/status";
 import type { Database } from "@/lib/database.types";
+import { sentenceCase } from "@/lib/sentence-case";
+import type { CompanyMarks } from "./geste-row";
 
 const EVENTS_SHOWN = 5;
 const WEEK_DAYS = 7;
@@ -26,10 +28,13 @@ const EVENT_ICONS: Partial<Record<AgendaEventType, LucideIcon>> = {
 // Types dont le titre commence par leur nom (« Fin d'enquête — … »), déjà dit par l'icône et la date.
 const PREFIXED = new Set<AgendaEventType>(["delai_offre", "fin_enquete", "chantier"]);
 
-function eventTitle(event: AgendaEvent) {
+/** Titre sans le nom du type ; un titre en capitales (avis simap) passe en casse de phrase, la commune gardée telle quelle. */
+function eventTitle(event: AgendaEvent, place: string | undefined) {
   if (!PREFIXED.has(event.type)) return event.title;
   const index = event.title.indexOf(" — ");
-  return index >= 0 ? event.title.slice(index + 3) : event.title;
+  const title = index >= 0 ? event.title.slice(index + 3) : event.title;
+  const commune = place?.replace(/(^|, )[A-Z]{2}$/, "").trim();
+  return sentenceCase(title, { keep: commune ? [commune] : [] });
 }
 
 /**
@@ -55,9 +60,14 @@ function eventMeta(event: AgendaEvent): { place?: string; companies?: { text: st
   };
 }
 
-function EventRow({ event, today }: { event: AgendaEvent; today: string }) {
+function EventRow({ event, today, marks }: { event: AgendaEvent; today: string; marks: CompanyMarks }) {
   const Icon = EVENT_ICONS[event.type] ?? CalendarClock;
   const meta = eventMeta(event);
+  // Sceaux des entreprises concernées (la plus pertinente d'abord), tirés du plan du jour : aucune lecture de plus.
+  const seals = (event.companyIds ?? []).flatMap((id) => {
+    const mark = marks.get(id);
+    return mark ? [{ letters: mark.letters, material: mark.material }] : [];
+  });
   return (
     <li>
       <Link href={event.href} className="flex min-w-0 items-start gap-3 px-5 py-3.5 transition-colors hover:bg-surface-2 lg:px-6">
@@ -65,13 +75,13 @@ function EventRow({ event, today }: { event: AgendaEvent; today: string }) {
         <span className="min-w-0 flex-1">
           <span className="line-clamp-2 text-[15px] font-medium text-fg">
             <span className="sr-only">{EVENT_TYPES[event.type].label} : </span>
-            {eventTitle(event)}
+            {eventTitle(event, meta.place)}
           </span>
           <span className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-small text-muted">
             <Deadline date={event.start ?? event.date} today={today} />
             <MetaItem kind="place">{meta.place}</MetaItem>
             {meta.companies && (
-              <MetaItem kind="company" title={meta.companies.title}>
+              <MetaItem kind="company" marks={seals} title={meta.companies.title}>
                 {meta.companies.text}
               </MetaItem>
             )}
@@ -92,10 +102,15 @@ const agendaLink = (
 
 /**
  * Échéances des 7 prochains jours (null si la lecture échoue). La page la lance avant le plan du jour, pour que les deux
- * lectures se fassent en même temps au lieu de se suivre.
+ * lectures se fassent en même temps au lieu de se suivre ; companies : les entreprises lues par le plan du jour (une seule
+ * lecture de la table par accueil).
  */
-export function loadWeekEvents(supabase: SupabaseClient<Database>, today: string): Promise<AgendaEvent[] | null> {
-  return buildAgendaEvents(supabase, { from: today, to: addDays(today, WEEK_DAYS) }).catch((error: unknown) => {
+export function loadWeekEvents(
+  supabase: SupabaseClient<Database>,
+  today: string,
+  companies: Promise<readonly AgendaCompany[]>,
+): Promise<AgendaEvent[] | null> {
+  return buildAgendaEvents(supabase, { from: today, to: addDays(today, WEEK_DAYS) }, { companies }).catch((error: unknown) => {
     console.error("Accueil : échéances de la semaine", error);
     return null;
   });
@@ -105,7 +120,15 @@ export function loadWeekEvents(supabase: SupabaseClient<Database>, today: string
  * « Cette semaine » : les 5 prochaines échéances des 7 jours (agenda). Ordinateur : un panneau ; téléphone : replié sous
  * « Cette semaine (k) », pour que les choses à faire restent devant.
  */
-export async function WeekDeadlines({ events: pending, today }: { events: Promise<AgendaEvent[] | null>; today: string }) {
+export async function WeekDeadlines({
+  events: pending,
+  today,
+  marks,
+}: {
+  events: Promise<AgendaEvent[] | null>;
+  today: string;
+  marks: CompanyMarks;
+}) {
   const events = await pending;
   const shown = events?.slice(0, EVENTS_SHOWN) ?? [];
   const more = (events?.length ?? 0) - shown.length;
@@ -121,7 +144,7 @@ export async function WeekDeadlines({ events: pending, today }: { events: Promis
       <>
         <ul className={listClass}>
           {shown.map((event) => (
-            <EventRow key={event.uid} event={event} today={today} />
+            <EventRow key={event.uid} event={event} today={today} marks={marks} />
           ))}
         </ul>
         {more > 0 && (

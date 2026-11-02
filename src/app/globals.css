@@ -5,7 +5,7 @@
 
 /*
  * « Chantier suisse » : précis, clair, accueillant. Voir docs/design.md.
- * La couleur porte un sens : bleu = action, lien, sélection ; jaune = nouveau, à traiter, aujourd'hui ;
+ * La couleur porte un sens : encre = action principale ; bleu = lien, focus, sélection ; jaune = nouveau, à traiter, aujourd'hui ;
  * vert = gagné, réussi ; orange = attention ; rouge = erreur, retard, suppression.
  * Le mode sombre suit automatiquement le réglage de l'appareil.
  */
@@ -38,6 +38,27 @@
   --danger-soft: #fce9e6;
   /* Texte sur un fond plein accent, success ou danger. */
   --on-solid: #ffffff;
+
+  /* Encre : bouton principal dans les deux modes ; le bleu plan reste aux liens, au focus et à la sélection. */
+  --ink: #17191c;
+  --ink-hover: #2a2d32;
+  --on-ink: #ffffff;
+  /* Bande de la connexion au téléphone : encre fixe, la même dans les deux modes (en sombre, --ink devient clair). */
+  --bande-connexion: #17191c;
+
+  /* Hauteurs des commandes : 40 px à la souris ; au doigt, 44 px et 48 px pour le bouton principal. */
+  --control-h: 2.5rem;
+  --control-h-primary: 2.5rem;
+  /* Titres de panneau. */
+  --panel-title-size: 19px;
+  --panel-title-leading: 26px;
+  /* Hachure du sceau sous 48 px (petits sceaux de l'application). */
+  --sceau-hachure: 0.55;
+
+  /* Mouvement : un seul easing, deux durées. */
+  --ease-outil: cubic-bezier(0.2, 0, 0, 1);
+  --duree-cran: 120ms;
+  --duree-zoom: 240ms;
 
   /* Hauteur de la barre d'onglets du téléphone, sans la zone de sécurité ni le filet. */
   --tab-bar-height: 3.5rem;
@@ -76,22 +97,42 @@
     /* Couleurs claires en mode sombre : texte foncé sur les fonds pleins. */
     --on-solid: #111316;
 
+    --ink: #eceef0;
+    --ink-hover: #ffffff;
+    --on-ink: #111316;
+
     --overlay-shadow: 0 16px 40px -12px rgba(0, 0, 0, 0.6);
     --backdrop: rgba(0, 0, 0, 0.55);
     color-scheme: dark;
   }
 }
 
+@media (pointer: coarse) {
+  :root {
+    --control-h: 2.75rem;
+    --control-h-primary: 3rem;
+  }
+}
+
 /*
- * Espace client du devis (et son aperçu) : l'accent devient l'encre de l'entreprise, sa couleur de marque sinon une encre
- * neutre, jamais le bleu de l'application. En mode sombre, l'encre claire, même avec une couleur de marque : une teinte
- * foncée choisie pour un texte blanc n'y serait plus lisible. Les liens en accent y sont soulignés.
+ * Espace client du devis (et son aperçu) : l'accent et l'encre deviennent celles de l'entreprise, sa couleur de marque sinon
+ * une encre neutre, jamais le bleu de l'application. En mode sombre, l'encre claire, même avec une couleur de marque : une
+ * teinte foncée choisie pour un texte blanc n'y serait plus lisible. Les liens en accent y sont soulignés. Rien d'autre ne
+ * change de taille : hauteurs des commandes, titres de panneau et hachure du sceau restent ceux de la page du client.
  */
 .vitrine {
   --accent: var(--vitrine-brand, #17191c);
   --accent-hover: color-mix(in srgb, var(--vitrine-brand, #17191c) 86%, #000);
   --accent-soft: color-mix(in srgb, var(--vitrine-brand, #17191c) 8%, #fff);
   --on-solid: #fff;
+  --ink: var(--vitrine-brand, #17191c);
+  --ink-hover: color-mix(in srgb, var(--vitrine-brand, #17191c) 86%, #000);
+  --on-ink: #fff;
+  --control-h: 2.5rem;
+  --control-h-primary: 2.5rem;
+  --panel-title-size: 17px;
+  --panel-title-leading: 24px;
+  --sceau-hachure: 0.35;
 }
 @media (prefers-color-scheme: dark) {
   .vitrine {
@@ -99,6 +140,9 @@
     --accent-hover: #fff;
     --accent-soft: rgba(255, 255, 255, 0.08);
     --on-solid: #111316;
+    --ink: #eceef0;
+    --ink-hover: #fff;
+    --on-ink: #111316;
   }
 }
 .vitrine :where(a.text-accent) {
@@ -132,12 +176,21 @@
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
   --color-on-solid: var(--on-solid);
+  --color-ink: var(--ink);
+  --color-ink-hover: var(--ink-hover);
+  --color-on-ink: var(--on-ink);
+  --color-bande-connexion: var(--bande-connexion);
 
-  /* Échelle typographique : text-page (titre), text-section, text-body, text-small, text-micro. */
+  /* Échelle typographique : text-page (titre), text-panel, text-section, text-body, text-small, text-micro.
+     text-page-m : h1 de l'application au téléphone ; text-page-sm : titres des pages du client, inchangés. */
   --text-page: 30px;
   --text-page--line-height: 36px;
+  --text-page-m: 28px;
+  --text-page-m--line-height: 36px;
   --text-page-sm: 24px;
   --text-page-sm--line-height: 30px;
+  --text-panel: var(--panel-title-size);
+  --text-panel--line-height: var(--panel-title-leading);
   --text-section: 17px;
   --text-section--line-height: 24px;
   --text-body: 15px;
@@ -161,6 +214,15 @@
   font-stretch: 88%;
   font-weight: 600;
   letter-spacing: -0.015em;
+}
+
+/* Chiffres de cote : valeurs de 20 px et plus seulement (cartouches, coupe, mur, grands montants). L'axe de largeur 75 à 100
+   d'Instrument Sans est déjà chargé : aucune police de plus. */
+@utility font-cote {
+  font-stretch: 75%;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
 }
 
 /* Fondu des bords d'une rangée qui défile (onglets) : n'apparaît que du côté où il reste du contenu caché.
@@ -194,6 +256,15 @@
   mask-image: linear-gradient(to right, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
   animation: scroll-fade linear both;
   animation-timeline: scroll(self inline);
+}
+
+/* Flèche des listes déroulantes (selectClass). Une image ne lit pas les variables (et Turbopack écarte une url() posée dans une
+   variable) : son trait reprend la valeur de --muted de chaque mode, #656a72 en clair et #8d939a en sombre. */
+@utility select-chevron {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23656a72' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  @media (prefers-color-scheme: dark) {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%238d939a' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  }
 }
 
 @layer base {
@@ -299,5 +370,83 @@
     dialog[data-motion="slide"][open] {
       translate: 0 16px;
     }
+  }
+}
+
+/* Révélation d'une page qui a un squelette propre (guide Next « Suspense reveals ») : le squelette sort et le contenu entre
+   en même temps, en opacité seule, 120 ms chacun, sans délai : rien n'attend un ornement (outil ouvert vingt fois par matin). */
+::view-transition-old(.squelette) {
+  animation: var(--duree-cran) var(--ease-outil) both fondu-sortie;
+}
+::view-transition-new(.revele) {
+  animation: var(--duree-cran) var(--ease-outil) both fondu-entree;
+}
+/* Les clics pendant une transition passent à la page. */
+::view-transition {
+  pointer-events: none;
+}
+/* Rien d'autre ne bouge : le reste de la page change d'un coup (sans le fondu de 250 ms du navigateur), et la barre
+   d'onglets reste fixe au-dessus du contenu qui entre (guide Next « Anchoring the header », view-transitions.md). */
+::view-transition-old(root),
+::view-transition-old(barre-onglets) {
+  display: none;
+}
+::view-transition-new(root),
+::view-transition-new(barre-onglets),
+::view-transition-group(barre-onglets) {
+  animation: none;
+}
+::view-transition-group(barre-onglets) {
+  z-index: 100;
+}
+@keyframes fondu-sortie {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes fondu-entree {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Case du Mètre qui se remplit d'un cran (Tri). */
+@keyframes cran {
+  from {
+    transform: scaleX(0);
+  }
+}
+@utility animate-cran {
+  animation: cran var(--duree-cran) steps(3, end) both;
+  transform-origin: left;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+/* Point jaune qui glisse sur le trait de cote pendant l'attente d'un lien du menu ; immobile au milieu sans animation. */
+@keyframes point-cote {
+  from {
+    left: 0;
+  }
+  to {
+    left: calc(100% - 6px);
+  }
+}
+@utility animate-point-cote {
+  animation: point-cote calc(var(--duree-zoom) * 4) var(--ease-outil) infinite alternate;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+    left: calc(50% - 3px);
+  }
+}
+
+/* Réduction des animations : toute transition de vue est instantanée. */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(*),
+  ::view-transition-new(*),
+  ::view-transition-group(*) {
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
   }
 }

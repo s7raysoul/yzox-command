@@ -1,9 +1,11 @@
 import { ChevronLeft } from "lucide-react";
 import Link from "next/link";
+import { headerActionsClass, headerTitleClass } from "@/components/ui/page-cartouche";
 
 /**
- * En-tête commun des pages : lien de retour facultatif, titre, une phrase de description, actions.
- * Actions à droite sur ordinateur ; dessous et en pleine largeur au téléphone.
+ * En-tête commun des pages sans cartouche : lien de retour facultatif, titre, une phrase de description, actions.
+ * Actions sur une seule rangée, à droite dès 1024 px (sous le titre quand il n'a plus la place) ; au téléphone, deux colonnes
+ * (une action seule prend toute la largeur).
  * description : texte ou éléments en ligne, Meta compris (rendue dans un <div>). children : ancien emplacement des actions.
  */
 export function PageHeader({
@@ -21,26 +23,22 @@ export function PageHeader({
 }) {
   const buttons = actions ?? children;
   return (
-    <header className="flex flex-col gap-4 lg:flex-row lg:flex-nowrap lg:items-start lg:justify-between lg:gap-x-8">
-      {/* Sur ordinateur, les actions restent toujours en haut à droite (empilées s'il y en a plusieurs), quelle que soit la longueur du titre. */}
-      <div className="min-w-0 lg:flex-1">
+    <header className="flex flex-col gap-4 lg:flex-row lg:flex-wrap lg:items-start lg:justify-between lg:gap-x-8">
+      {/* Sur ordinateur, les actions restent à droite, sur une rangée : à côté du titre s'il garde 28rem, sinon dessous. */}
+      <div className={headerTitleClass}>
         {back && (
           <Link
             href={back.href}
-            className="-ml-1.5 mb-2 inline-flex h-10 items-center gap-1 rounded-control pr-2 pl-0.5 text-small font-medium text-muted transition-colors hover:text-fg pointer-fine:lg:h-8"
+            className="-ml-1.5 mb-2 inline-flex h-(--control-h) items-center gap-1 rounded-control pr-2 pl-0.5 text-small font-medium text-muted transition-colors hover:text-fg pointer-fine:lg:h-8"
           >
             <ChevronLeft aria-hidden />
             {back.label}
           </Link>
         )}
-        <h1 className="font-display text-page-sm text-fg lg:text-page">{title}</h1>
+        <h1 className="font-display text-page-m text-fg lg:text-page">{title}</h1>
         {description && <div className="mt-1.5 max-w-[68ch] text-body text-muted">{description}</div>}
       </div>
-      {buttons && (
-        <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center lg:max-w-[50%] lg:shrink-0 lg:flex-col lg:flex-nowrap lg:items-end max-sm:[&>a]:w-full max-sm:[&>button]:w-full">
-          {buttons}
-        </div>
-      )}
+      {buttons && <div className={headerActionsClass}>{buttons}</div>}
     </header>
   );
 }

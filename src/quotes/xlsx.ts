@@ -10,8 +10,15 @@ const MISSING_FILL: ExcelJS.Fill = { type: "pattern", pattern: "solid", fgColor:
  * Classeur Excel du devis : en-tête de l'entreprise, client, numéro, chantier et validité, une ligne par poste, puis total HT,
  * TVA et TTC, et les conditions de paiement.
  * Les totaux sont des formules : un prix complété dans le classeur met tout à jour. Les postes sans prix sont en jaune.
+ * Version acceptée (`doc.frozen`) : les montants signés par le client, en valeurs. Une formule recalculerait les lignes
+ * enregistrées avec l'ancien arrondi (MS 2026-002 : 1283.35 au lieu de 1283.34), et le total changerait selon que le logiciel
+ * qui ouvre le fichier recalcule (Excel, Numbers) ou non (Aperçu).
  */
 export async function buildQuoteXlsx(doc: QuoteDocument) {
+  // Valeur d'un montant : la formule et son résultat, ou le montant seul pour une version acceptée.
+  const amount = (formula: string, result: number | null): ExcelJS.CellValue =>
+    doc.frozen ? result : { formula, result: result ?? "" };
+
   const workbook = new ExcelJS.Workbook();
   workbook.creator = doc.companyName;
   const sheet = workbook.addWorksheet("Devis", { pageSetup: { paperSize: 9, orientation: "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
@@ -64,7 +71,7 @@ export async function buildQuoteXlsx(doc: QuoteDocument) {
     row.getCell(3).numFmt = Number.isInteger(p.quantity) ? "#,##0" : "#,##0.###";
     row.getCell(5).numFmt = AMOUNT;
     // Arrondi au centime, comme dans l'application et le PDF : les totaux sont les mêmes partout.
-    row.getCell(6).value = { formula: `IF(E${r}="","",ROUND(C${r}*E${r},2))`, result: p.total ?? "" };
+    row.getCell(6).value = amount(`IF(E${r}="","",ROUND(C${r}*E${r},2))`, p.total);
     row.getCell(6).numFmt = AMOUNT;
     row.getCell(2).alignment = { wrapText: true, vertical: "top" };
     if (p.unit_price === null) row.eachCell({ includeEmpty: true }, (cell) => (cell.fill = MISSING_FILL));
@@ -73,12 +80,12 @@ export async function buildQuoteXlsx(doc: QuoteDocument) {
   const sum = last >= first ? `SUM(F${first}:F${last})` : "0";
 
   const net = sheet.addRow(["", "Total hors TVA"]);
-  net.getCell(6).value = { formula: sum, result: doc.totals.net };
+  net.getCell(6).value = amount(sum, doc.totals.net);
   const vat = sheet.addRow(["", `TVA ${(VAT_RATE * 100).toFixed(1)} %`]);
   // TVA arrondie aux 5 centimes, comme dans l'application.
-  vat.getCell(6).value = { formula: `ROUND(F${net.number}*${VAT_RATE}*20,0)/20`, result: doc.totals.vat };
+  vat.getCell(6).value = amount(`ROUND(F${net.number}*${VAT_RATE}*20,0)/20`, doc.totals.vat);
   const gross = sheet.addRow(["", doc.options.length > 0 ? "Total sans option, TVA comprise" : "Total TVA comprise"]);
-  gross.getCell(6).value = { formula: `F${net.number}+F${vat.number}`, result: doc.totals.gross };
+  gross.getCell(6).value = amount(`F${net.number}+F${vat.number}`, doc.totals.gross);
   gross.font = { bold: true };
   for (const row of [net, vat, gross]) row.getCell(6).numFmt = AMOUNT;
   net.eachCell({ includeEmpty: true }, (cell) => (cell.border = { top: { style: "thin" } }));
@@ -97,13 +104,13 @@ export async function buildQuoteXlsx(doc: QuoteDocument) {
       const r = row.number;
       row.getCell(3).numFmt = Number.isInteger(p.quantity) ? "#,##0" : "#,##0.###";
       row.getCell(5).numFmt = AMOUNT;
-      row.getCell(6).value = { formula: `IF(E${r}="","",ROUND(C${r}*E${r},2))`, result: p.total ?? "" };
+      row.getCell(6).value = amount(`IF(E${r}="","",ROUND(C${r}*E${r},2))`, p.total);
       row.getCell(6).numFmt = AMOUNT;
       row.getCell(2).alignment = { wrapText: true, vertical: "top" };
     }
     const lastOption = sheet.lastRow?.number ?? firstOption;
     const optionsTotal = sheet.addRow(["", "Total des options hors TVA"]);
-    optionsTotal.getCell(6).value = { formula: `SUM(F${firstOption}:F${lastOption})`, result: doc.optionsNet };
+    optionsTotal.getCell(6).value = amount(`SUM(F${firstOption}:F${lastOption})`, doc.optionsNet);
     optionsTotal.getCell(6).numFmt = AMOUNT;
     optionsTotal.font = { bold: true };
     optionsTotal.eachCell({ includeEmpty: true }, (cell) => (cell.border = { top: { style: "thin" } }));

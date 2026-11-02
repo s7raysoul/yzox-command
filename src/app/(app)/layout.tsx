@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { getProfile, requireUser } from "@/lib/auth";
 import { displayName } from "@/team/rules";
 import { getDayCounts } from "@/today/request";
@@ -7,6 +8,10 @@ import type { NavCounts } from "./shell/nav";
 import { Sidebar } from "./shell/sidebar";
 import { TabBar } from "./shell/tab-bar";
 import { TopBar } from "./shell/top-bar";
+
+// Un titre d'onglet par page (« Tri des chantiers — Yzox ») ; l'accueil, du même segment que cette mise en page, pose le sien
+// en entier (le modèle ne s'applique qu'aux segments enfants).
+export const metadata: Metadata = { title: { template: "%s — Yzox", default: "Yzox" } };
 
 /** Décomptes du jour (day_counts, un aller-retour) ; en cas d'échec, les pastilles disparaissent sans bloquer la page. */
 async function dayCounts() {
@@ -31,7 +36,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <PaletteProvider>
       <a
         href="#contenu"
-        className="sr-only z-50 rounded-control bg-accent px-4 py-2 font-medium text-on-solid focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+        className="sr-only z-50 rounded-control bg-ink px-4 py-2 font-medium text-on-ink focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
       >
         Aller au contenu
       </a>

@@ -1,16 +1,17 @@
 "use client";
 
-import { Check } from "lucide-react";
+import { Check, X } from "lucide-react";
 import { createContext, useContext, useEffect, useState, useTransition } from "react";
 import { Button, type ButtonSize } from "@/components/ui/button";
-import { markClientMessagesHandled } from "@/today/actions";
+import { dismissReadyQuote, markClientMessagesHandled } from "@/today/actions";
 
-// Clé de la chose à faire réglée par « Marquer comme répondu », transmise au plan affiché.
+// Clé de la chose à faire réglée par « Marquer comme répondu » ou « Ne pas l'envoyer », transmise au plan affiché.
 const HandledContext = createContext<(key: string) => void>(() => {});
 
 /**
- * Plan affiché : titre de « Maintenant » et clés des choses à faire. Après « Marquer comme répondu », dès que la liste
- * rechargée ne contient plus la chose réglée, le focus va au titre de « Maintenant » et la zone polie annonce la suivante.
+ * Plan affiché : titre de « Maintenant » et clés des choses à faire. Après « Marquer comme répondu » ou « Ne pas l'envoyer »,
+ * dès que la liste rechargée ne contient plus la chose réglée, le focus va au titre de « Maintenant » et la zone polie
+ * annonce la suivante.
  */
 export function HandledFocus({ nowTitle, keys, children }: { nowTitle: string | null; keys: string[]; children: React.ReactNode }) {
   const [handled, setHandled] = useState<string | null>(null);
@@ -36,8 +37,17 @@ export function HandledFocus({ nowTitle, keys, children }: { nowTitle: string | 
   );
 }
 
-/** « Marquer comme répondu » : le patron a répondu au client hors de l'application (téléphone, e-mail) ; rien n'est envoyé. */
-export function HandledButton({ quoteId, gesteKey, size, className }: { quoteId: string; gesteKey: string; size?: ButtonSize; className?: string }) {
+type GesteDoneProps = { gesteKey: string; size?: ButtonSize; className?: string };
+
+/** Geste qui règle une chose à faire sans quitter l'accueil : l'action, puis le bouton reste occupé jusqu'au plan rechargé. */
+function GesteDoneButton({
+  run,
+  icon,
+  label,
+  gesteKey,
+  size,
+  className,
+}: GesteDoneProps & { run: () => Promise<{ error?: string }>; icon: React.ReactNode; label: string }) {
   const notifyHandled = useContext(HandledContext);
   const [pending, startTransition] = useTransition();
   const [done, setDone] = useState(false);
@@ -47,7 +57,7 @@ export function HandledButton({ quoteId, gesteKey, size, className }: { quoteId:
     setError(null);
     startTransition(async () => {
       try {
-        const result = await markClientMessagesHandled(quoteId);
+        const result = await run();
         if (result.error) setError(result.error);
         else {
           // Le bouton reste occupé jusqu'au plan rechargé, où cette chose à faire a disparu.
@@ -62,8 +72,8 @@ export function HandledButton({ quoteId, gesteKey, size, className }: { quoteId:
 
   return (
     <>
-      <Button variant="ghost" size={size} icon={<Check aria-hidden />} loading={pending || done} onClick={handle} className={className}>
-        Marquer comme répondu
+      <Button variant="ghost" size={size} icon={icon} loading={pending || done} onClick={handle} className={className}>
+        {label}
       </Button>
       {error && (
         <p role="alert" className="basis-full text-small text-danger">
@@ -72,4 +82,17 @@ export function HandledButton({ quoteId, gesteKey, size, className }: { quoteId:
       )}
     </>
   );
+}
+
+/** « Marquer comme répondu » : le patron a répondu au client hors de l'application (téléphone, e-mail) ; rien n'est envoyé. */
+export function HandledButton({ quoteId, ...props }: GesteDoneProps & { quoteId: string }) {
+  return <GesteDoneButton {...props} run={() => markClientMessagesHandled(quoteId)} icon={<Check aria-hidden />} label="Marquer comme répondu" />;
+}
+
+/**
+ * « Ne pas l'envoyer » (devis prêt jamais envoyé : variante, devis abandonné) : le devis est classé perdu et quitte le plan
+ * du jour ; envoyé plus tard, il rouvre son suivi.
+ */
+export function DismissButton({ quoteId, ...props }: GesteDoneProps & { quoteId: string }) {
+  return <GesteDoneButton {...props} run={() => dismissReadyQuote(quoteId)} icon={<X aria-hidden />} label="Ne pas l'envoyer" />;
 }

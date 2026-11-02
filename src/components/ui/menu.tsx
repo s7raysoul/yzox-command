@@ -112,6 +112,6 @@ export function Menu({
   );
 }
 
-/** Classes d'un élément de menu (lien ou bouton avec role="menuitem"). */
+/** Classes d'un élément de menu (lien ou bouton avec role="menuitem") : 40 px à la souris, 44 px au doigt. */
 export const menuItemClass =
-  "flex h-10 w-full items-center gap-3 rounded-[10px] px-3 text-left whitespace-nowrap text-[15px] text-fg-2 hover:bg-surface-2 hover:text-fg focus-visible:bg-accent-soft focus-visible:text-fg focus-visible:outline-offset-[-2px] [&_.lucide]:text-muted focus-visible:[&_.lucide]:text-accent";
+  "flex h-(--control-h) w-full items-center gap-3 rounded-[10px] px-3 text-left whitespace-nowrap text-[15px] text-fg-2 hover:bg-surface-2 hover:text-fg focus-visible:bg-accent-soft focus-visible:text-fg focus-visible:outline-offset-[-2px] [&_.lucide]:text-muted focus-visible:[&_.lucide]:text-accent";

@@ -122,7 +122,7 @@ Règles :
 - N'indique ni téléphone ni adresse e-mail, et pas de texte entre crochets : les coordonnées figurent dans la signature.
 - subject : reprends exactement l'objet demandé.`;
 
-type SentQuote = { title: string; client_name: string | null; sent_at: string | null; sent_subject: string | null };
+type SentQuote = { title: string; client_name: string | null; sent_at: string | null; sent_channel: string | null; sent_subject: string | null };
 
 /** Rédige une relance courte (sans signature) pour un devis sur plans envoyé au client et resté sans réponse. */
 export async function writeQuoteFollowUp({ quote, company }: { quote: SentQuote; company: Tables<"companies"> }) {
@@ -132,7 +132,8 @@ export async function writeQuoteFollowUp({ quote, company }: { quote: SentQuote;
     QUOTE_SYSTEM_PROMPT,
     [
       ["Objet à utiliser", subject],
-      ["Devis envoyé le", formatDate(quote.sent_at)],
+      // Devis remis en main propre : la relance ne parle pas d'un envoi.
+      [quote.sent_channel === "main_propre" ? "Devis remis en main propre le" : "Devis envoyé le", formatDate(quote.sent_at)],
       ["Chantier", title],
       ["Client", quote.client_name],
       ["Entreprise", company.legal_name ?? company.name],

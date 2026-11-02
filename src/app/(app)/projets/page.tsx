@@ -1,276 +1,359 @@
-import { Eye, EyeOff, ExternalLink, Newspaper, SearchX, Star } from "lucide-react";
+import { Search, SearchX } from "lucide-react";
+import type { Metadata } from "next";
+import Form from "next/form";
 import Link from "next/link";
-import type { Analysis } from "@/analysis/prompt";
-import { Badge, badgeClass } from "@/components/ui/badge";
-import { ButtonLink } from "@/components/ui/button";
+import { companyMarksFrom } from "@/brand/company-marks-from";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
-import { Deadline } from "@/components/ui/deadline";
 import { EmptyState } from "@/components/ui/empty-state";
+import { inputClass } from "@/components/ui/field";
 import { FilterTabs } from "@/components/ui/filter-tabs";
-import { Meta, MetaItem } from "@/components/ui/meta";
-import { Panel, listClass, panelLinkClass } from "@/components/ui/panel";
-import { ScoreBadge } from "@/components/ui/score";
-import { Tag } from "@/components/ui/tag";
+import { PageCartouche, type CartoucheCell } from "@/components/ui/page-cartouche";
+import { Panel, listClass } from "@/components/ui/panel";
+import { formatCount } from "@/estimates/numbers";
 import { requireUser } from "@/lib/auth";
-import { projectHeading, shortDate, todayZurich } from "@/lib/format";
-import { officialReference } from "@/lib/references";
-import { CANTONS, CFC_LABELS, SOURCE_LABELS } from "@/lib/referentiels";
-import { PageHeader } from "../page-header";
+import { analysisSummary, todayZurich } from "@/lib/format";
+import { projectLinkFromList } from "@/lib/origins";
+import { CANTON_CODES, CANTONS } from "@/lib/referentiels";
+import { displayHeading } from "@/lib/sentence-case";
+import { UUID_RE } from "@/lib/validation";
+import { communeKey } from "@/map/territory";
+import { MoreRowsFocus, ProjectFilters } from "./project-filters";
+import { ProjectRows, type ConcernedCompany, type ProjectRowItem } from "./project-rows";
+
+export const metadata: Metadata = { title: "Projets" };
+
+const VIEWS = [
+  { code: "pertinents", label: "Pertinents" },
+  { code: "ferment", label: "Ferment d'ici 7 jours" },
+  { code: "nouveaux", label: "Collectés aujourd'hui" },
+  { code: "tous", label: "Tous" },
+] as const;
+type View = (typeof VIEWS)[number]["code"];
+const DEFAULT_VIEW: View = "pertinents";
 
 const KINDS = [
   { code: "enquete", label: "Mises à l'enquête" },
   { code: "appel_offres", label: "Appels d'offres" },
 ] as const;
 
-const PROJECT_FIELDS =
-  "id, source, source_ref, simap_number:raw->search->>projectNumber, kind, canton, commune, title, nature, description, architect, contracting_authority, published_on, inquiry_end, offer_deadline, official_url, project_analyses(summary, trades, is_relevant_work, error)";
+// Même bornes que src/lib/origins.ts (retour de la fiche vers la liste) et que project_overview (300 lignes au plus).
+const PAGE = 30;
+const MAX_ROWS = 300;
+const MAX_TEXT = 80;
+// Identifiants par requête : 100 UUID tiennent largement dans l'adresse d'une requête PostgREST.
+const CHUNK = 100;
 
-type Filters = { canton?: string; type?: string; entreprise?: string; tous?: string };
-type Match = { score: number; reason: string | null; priority: boolean };
+const PROJECT_FIELDS = "id, kind, canton, commune, title, nature, description, published_on, inquiry_end, offer_deadline, project_analyses(summary)";
 
-function filterHref(current: Filters, change: Filters) {
+type SearchParams = Record<string, string | string[] | undefined>;
+/** État de la liste lu dans l'adresse, valeurs contrôlées (§ 3.11 : la fonction reçoit des valeurs sûres). */
+type ListState = { vue?: View; entreprise?: string; type?: string; canton?: string; commune?: string; q?: string; n?: number };
+type Overview = {
+  counts: Record<View, number>;
+  total: number;
+  items: { id: string; best_score: number | null; window_end: string | null }[];
+};
+
+function first(value: string | string[] | undefined) {
+  return (Array.isArray(value) ? value[0] : value)?.trim() || undefined;
+}
+
+/** n : 30, 60, 90… jusqu'à 300 ; toute autre valeur revient à 30 (comme cleanListQuery de src/lib/origins.ts). */
+function pageSize(value: string | undefined) {
+  const n = value && /^\d{1,3}$/.test(value) ? Number(value) : NaN;
+  return n >= PAGE && n <= MAX_ROWS && n % PAGE === 0 ? n : PAGE;
+}
+
+/** Adresse de la liste : les filtres gardés, la vue par défaut et 30 lignes omises (une adresse courte se partage mieux). */
+function listQuery(state: ListState) {
   const params = new URLSearchParams();
-  const next = { ...current, ...change };
-  for (const key of ["entreprise", "tous", "type", "canton"] as const) {
-    if (next[key]) params.set(key, next[key]);
+  if (state.vue && state.vue !== DEFAULT_VIEW) params.set("vue", state.vue);
+  for (const key of ["entreprise", "type", "canton", "commune", "q"] as const) {
+    const value = state[key];
+    if (value) params.set(key, value);
   }
-  const query = params.toString();
+  if (state.n && state.n > PAGE) params.set("n", String(state.n));
+  return params;
+}
+
+/** Lien vers la liste avec un changement ; un nouveau filtre repart des 30 premières lignes. */
+function listHref(state: ListState, change: Partial<ListState>) {
+  const query = listQuery({ ...state, n: undefined, ...change }).toString();
   return query ? `/projets?${query}` : "/projets";
 }
 
-/** Phrase d'en-tête : nombre de projets, et pour une entreprise, le niveau de pertinence affiché. */
-function summary(count: number | null, company: { name: string } | undefined, withPossible: boolean, hasPriority: boolean) {
-  if (count == null || count === 0) return undefined;
-  const adjective = (many: boolean) =>
-    withPossible ? (many ? "pertinents ou possibles" : "pertinent ou possible") : many ? "pertinents" : "pertinent";
-  const scope = (many: boolean) => (company ? ` ${adjective(many)} pour ${company.name}` : "");
-  if (count > 100) {
-    return `Les 100 ${hasPriority ? "premiers" : "plus récents"} sur ${count.toLocaleString("fr-CH")} projets${scope(true)}${
-      hasPriority ? ", communes prioritaires d'abord" : ""
-    }.`;
-  }
-  const order = company ? (hasPriority ? ", communes prioritaires d'abord" : "") : count > 1 ? ", du plus récent au plus ancien" : "";
-  return `${count} projet${count > 1 ? "s" : ""}${scope(count > 1)}${order}.`;
+function chunks<T>(items: T[], size: number) {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
 }
 
-export default async function ProjectsPage({ searchParams }: { searchParams: Promise<Filters> }) {
-  const filters = await searchParams;
+export default async function ProjectsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const params = await searchParams;
   const { supabase } = await requireUser();
+  const today = todayZurich();
 
-  const { data: companies } = await supabase.from("companies").select("id, name").eq("is_active", true).order("name");
-  const company = companies?.find((c) => c.id === filters.entreprise);
+  const rawView = first(params.vue);
+  const view: View = VIEWS.some((v) => v.code === rawView) ? (rawView as View) : DEFAULT_VIEW;
+  const rawCompany = first(params.entreprise);
+  const companyId = rawCompany && UUID_RE.test(rawCompany) ? rawCompany.toLowerCase() : undefined;
+  const rawCanton = first(params.canton);
+  const canton = rawCanton && CANTON_CODES.includes(rawCanton) ? rawCanton : undefined;
+  const rawKind = first(params.type);
+  const kind = KINDS.some((k) => k.code === rawKind) ? rawKind : undefined;
+  const commune = first(params.commune)?.slice(0, MAX_TEXT);
+  const q = first(params.q)?.slice(0, MAX_TEXT);
+  const n = pageSize(first(params.n));
 
-  // Avec une entreprise choisie : on part des correspondances calculées en base (rayon appliqué),
-  // communes prioritaires d'abord puis par date.
-  const matches = new Map<string, Match>();
-  let count: number | null = null;
-  let projectQuery = supabase.from("projects").select(PROJECT_FIELDS, { count: company ? undefined : "exact" });
+  const overviewArgs = { p_today: today, p_view: view, p_canton: canton, p_kind: kind, p_commune: commune, p_q: q, p_limit: n };
+  // L'entreprise n'est passée que si elle est dans la liste lue : lue en même temps que la liste, et la liste relue sans elle
+  // si l'identifiant est inconnu (ignoré, comme en v3.2, au lieu d'une page vide).
+  const [companiesResult, overviewWithCompany] = await Promise.all([
+    supabase.from("companies").select("id, name, mark_letters, cfc_codes, communes, is_active").order("name"),
+    supabase.rpc("project_overview", { ...overviewArgs, p_company: companyId }),
+  ]);
+  if (companiesResult.error) throw new Error(`Lecture des entreprises impossible : ${companiesResult.error.message}`);
+  const allCompanies = companiesResult.data ?? [];
+  const companies = allCompanies.filter((c) => c.is_active);
+  const company = companyId ? companies.find((c) => c.id === companyId) : undefined;
+  const overviewResult = companyId && !company ? await supabase.rpc("project_overview", overviewArgs) : overviewWithCompany;
+  if (overviewResult.error) throw new Error(`Lecture des projets impossible : ${overviewResult.error.message}`);
+  const overview = overviewResult.data as unknown as Overview;
 
-  if (company) {
-    let matchQuery = supabase
-      .from("project_matches")
-      .select("project_id, score, reason, priority", { count: "exact" })
-      .eq("company_id", company.id)
-      .gte("score", filters.tous ? 1 : 2)
-      .order("priority", { ascending: false })
-      .order("published_on", { ascending: false, nullsFirst: false })
-      .limit(100);
-    if (filters.canton) matchQuery = matchQuery.eq("canton", filters.canton);
-    if (filters.type) matchQuery = matchQuery.eq("kind", filters.type);
-    const { data, count: matchCount } = await matchQuery;
-    for (const m of data ?? []) {
-      if (m.project_id && m.score != null) {
-        matches.set(m.project_id, { score: m.score, reason: m.reason, priority: m.priority === true });
-      }
-    }
-    count = matchCount;
-    projectQuery = projectQuery.in("id", [...matches.keys()]);
-  } else {
-    if (filters.canton) projectQuery = projectQuery.eq("canton", filters.canton);
-    if (filters.type) projectQuery = projectQuery.eq("kind", filters.type);
+  const ids = overview.items.map((item) => item.id);
+  const [projectResults, matchResults] = await Promise.all([
+    Promise.all(chunks(ids, CHUNK).map((chunk) => supabase.from("projects").select(PROJECT_FIELDS).in("id", chunk))),
+    Promise.all(
+      chunks(ids, CHUNK).map((chunk) => supabase.from("project_matches").select("project_id, company_id, score").in("project_id", chunk).gte("score", 1)),
+    ),
+  ]);
+  const failed = [...projectResults, ...matchResults].find((r) => r.error)?.error;
+  if (failed) throw new Error(`Lecture des projets impossible : ${failed.message}`);
+
+  // Sceaux de toutes les entreprises (une inactive compte comme voisine), sans relire la table.
+  const marks = companyMarksFrom(allCompanies);
+  const rowsById = new Map(projectResults.flatMap((r) => r.data ?? []).map((p) => [p.id, p]));
+  const concerned = new Map<string, ConcernedCompany[]>();
+  for (const m of matchResults.flatMap((r) => r.data ?? [])) {
+    const mark = m.project_id && m.company_id ? marks.get(m.company_id) : undefined;
+    if (!mark || m.score == null) continue;
+    const entry = { id: mark.id, short: mark.short, letters: mark.letters, material: mark.material, score: m.score };
+    concerned.set(m.project_id!, [...(concerned.get(m.project_id!) ?? []), entry]);
   }
 
-  const { data: rows, count: projectCount } = await projectQuery
-    .order("published_on", { ascending: false, nullsFirst: false })
-    .order("created_at", { ascending: false })
-    .limit(100);
-  count ??= projectCount;
-  // Tri stable : les communes prioritaires restent en tête, chaque groupe gardant l'ordre par date.
-  const projects = rows && company
-    ? [...rows].sort((a, b) => Number(matches.get(b.id)?.priority ?? false) - Number(matches.get(a.id)?.priority ?? false))
-    : rows;
-  const hasPriority = [...matches.values()].some((m) => m.priority);
-  const today = todayZurich();
-  const filtered = Boolean(company || filters.type || filters.canton);
+  const state: ListState = { vue: view, entreprise: company?.id, type: kind, canton, commune, q, n };
+  const fromList = listQuery(state);
+  const items = overview.items.flatMap((item) => {
+    const project = rowsById.get(item.id);
+    return project ? [{ project, windowEnd: item.window_end }] : [];
+  });
+  // Une ligne ne reçoit que ce qu'elle affiche : titre et résumé calculés ici, sans le texte de l'avis.
+  const rows: ProjectRowItem[] = items.map(({ project: p, windowEnd }, index) => ({
+    id: p.id,
+    rank: index + 1,
+    href: projectLinkFromList(p.id, fromList),
+    heading: displayHeading(p),
+    summary: p.title ? analysisSummary(p.project_analyses) : null,
+    kind: p.kind,
+    canton: p.canton,
+    place: [p.commune?.trim(), p.canton].filter(Boolean).join(", "),
+    published_on: p.published_on,
+    inquiry_end: p.inquiry_end,
+    offer_deadline: p.offer_deadline,
+    window_end: windowEnd,
+    companies: concerned.get(p.id) ?? [],
+  }));
+  const cells: CartoucheCell[] = VIEWS.map((v) => ({
+    label: v.label,
+    value: formatCount(overview.counts[v.code] ?? 0),
+    // La case active rend la liste sans vue (« Pertinents ») ; les autres filtres restent.
+    href: listHref(state, { vue: v.code === view ? undefined : v.code }),
+    active: v.code === view,
+  }));
+  const kindLabel = KINDS.find((k) => k.code === kind)?.label;
+  const cantonLabel = CANTONS.find((c) => c.code === canton)?.label;
+  const viewLabel = VIEWS.find((v) => v.code === view)!.label;
+  // Téléphone : les filtres actifs en une phrase à côté du bouton « Filtres ».
+  const filterSentence = [viewLabel, company?.name ?? "toutes les entreprises", kindLabel?.toLowerCase() ?? "tous les types", cantonLabel ?? "tous les cantons"].join(
+    ", ",
+  );
+  const activeFilters = [company, kind, canton].filter(Boolean).length;
+  // Graphie de la commune telle qu'enregistrée (« Lancy » pour ?commune=lancy), sinon telle que saisie.
+  const communeLabel = commune
+    ? (items.map((i) => i.project.commune?.trim()).find((name) => name && communeKey(name) === communeKey(commune)) ?? commune)
+    : null;
+  const shown = rows.length;
+  const more = Math.min(PAGE, overview.total - n);
 
   return (
-    <div className="space-y-8 lg:space-y-10">
-      <PageHeader title="Projets" description={summary(count, company, Boolean(filters.tous), hasPriority)} />
+    <div className="space-y-6 lg:space-y-8">
+      <PageCartouche
+        title="Projets"
+        label="Projets en chiffres"
+        cells={cells}
+        below={
+          company && company.communes.length > 0 ? (
+            <p className="text-small text-muted">Communes prioritaires de {marks.get(company.id)?.short ?? company.name} d&apos;abord.</p>
+          ) : undefined
+        }
+      />
 
-      <div className="space-y-6">
-        <div className="space-y-3">
+      <div className="space-y-3">
+        <Form action="/projets" role="search" className="flex min-w-0 gap-2">
+          {/* La recherche garde la vue et les filtres posés, et repart des 30 premières lignes. */}
+          {[...listQuery({ ...state, q: undefined, n: undefined })].map(([key, value]) => (
+            <input key={key} type="hidden" name={key} value={value} />
+          ))}
+          <label htmlFor="projets-recherche" className="sr-only">
+            Rechercher un projet, une commune, un n° de dossier
+          </label>
+          <input
+            key={q ?? ""}
+            id="projets-recherche"
+            type="search"
+            name="q"
+            defaultValue={q ?? ""}
+            maxLength={MAX_TEXT}
+            // Texte d'invite court : il tient en entier à 375 px, à côté de la loupe ; le libellé complet reste lu.
+            placeholder="Projet, commune, n° de dossier"
+            autoComplete="off"
+            className={cn(inputClass, "min-w-0 flex-1")}
+          />
+          <Button type="submit" icon={<Search aria-hidden />} className="max-sm:px-3">
+            <span className="max-sm:sr-only">Rechercher</span>
+          </Button>
+        </Form>
+
+        {communeLabel && (
+          <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-small">
+            <span className="inline-flex h-7 min-w-0 items-center rounded-full bg-surface-2 px-3 text-fg-2">
+              <span className="truncate">
+                Commune{" "}: <span className="font-medium text-fg">{communeLabel}</span>
+              </span>
+            </span>
+            <Link
+              href={listHref(state, { commune: undefined })}
+              className="inline-flex h-(--control-h) items-center rounded-control px-1 font-medium text-accent hover:underline pointer-fine:h-8"
+            >
+              Retirer<span className="sr-only"> le filtre de commune</span>
+            </Link>
+          </p>
+        )}
+
+        {/* Téléphone et tablette : un bouton « Filtres » et une phrase ; la liste reste près du haut. */}
+        <div className="flex min-w-0 items-center gap-3 lg:hidden">
+          <ProjectFilters
+            values={{ entreprise: company?.id ?? "", type: kind ?? "", canton: canton ?? "" }}
+            kept={[...listQuery({ vue: state.vue, commune, q })]}
+            activeCount={activeFilters}
+            companies={companies.map((c) => ({ value: c.id, label: c.name }))}
+            kinds={KINDS.map((k) => ({ value: k.code, label: k.label }))}
+            cantons={CANTONS.map((c) => ({ value: c.code, label: c.label }))}
+          />
+          <p className="min-w-0 text-small text-muted">{filterSentence}.</p>
+        </div>
+
+        <div className="space-y-3 max-lg:hidden">
           <FilterTabs
             label="Filtrer par entreprise"
             tabs={[
-              { href: filterHref(filters, { entreprise: undefined, tous: undefined }), label: "Toutes les entreprises", active: !company },
-              ...(companies ?? []).map((c) => ({ href: filterHref(filters, { entreprise: c.id }), label: c.name, active: company?.id === c.id })),
+              { href: listHref(state, { entreprise: undefined }), label: "Toutes les entreprises", active: !company },
+              ...companies.map((c) => ({ href: listHref(state, { entreprise: c.id }), label: c.name, active: company?.id === c.id })),
             ]}
           />
           <div className="grid gap-3 xl:grid-cols-2 xl:gap-8">
             <FilterTabs
               label="Filtrer par type"
               tabs={[
-                { href: filterHref(filters, { type: undefined }), label: "Tous les types", active: !filters.type },
-                ...KINDS.map((k) => ({ href: filterHref(filters, { type: k.code }), label: k.label, active: filters.type === k.code })),
+                { href: listHref(state, { type: undefined }), label: "Tous les types", active: !kind },
+                ...KINDS.map((k) => ({ href: listHref(state, { type: k.code }), label: k.label, active: kind === k.code })),
               ]}
             />
             <FilterTabs
               label="Filtrer par canton"
               tabs={[
-                { href: filterHref(filters, { canton: undefined }), label: "Tous les cantons", active: !filters.canton },
-                ...CANTONS.map((c) => ({ href: filterHref(filters, { canton: c.code }), label: c.label, active: filters.canton === c.code })),
+                { href: listHref(state, { canton: undefined }), label: "Tous les cantons", active: !canton },
+                ...CANTONS.map((c) => ({ href: listHref(state, { canton: c.code }), label: c.label, active: canton === c.code })),
               ]}
             />
           </div>
-          {company && (
-            <Link
-              href={filterHref(filters, { tous: filters.tous ? undefined : "1" })}
-              scroll={false}
-              className="inline-flex h-10 items-center gap-1.5 rounded-control text-small font-medium text-accent hover:underline pointer-fine:lg:h-8"
-            >
-              {filters.tous ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
-              {filters.tous ? "Masquer les projets seulement « possibles »" : "Afficher aussi les projets « possibles »"}
-            </Link>
-          )}
         </div>
-
-        <Panel flush>
-          {projects && projects.length > 0 ? (
-            <ul className={listClass}>
-              {projects.map((p) => {
-                const analysis = (Array.isArray(p.project_analyses) ? p.project_analyses[0] : p.project_analyses) ?? null;
-                const trades = ((analysis?.trades ?? []) as Analysis["trades"]).filter((t) => t.confidence !== "faible");
-                const heading = projectHeading(p);
-                const detail = p.title ? analysis?.summary : analysis?.summary ? p.description : null;
-                const isTender = p.kind === "appel_offres";
-                const contact = isTender ? p.contracting_authority : p.architect;
-                const contactLabel = isTender ? "Adjudicateur" : "Architecte";
-                const reference = officialReference(p);
-                const match = matches.get(p.id);
-
-                return (
-                  // Toute la ligne ouvre le projet (lien du titre étendu) ; la source officielle reste un lien à part.
-                  // Panneau sans en-tête : au survol, la première ligne suit l'arrondi du cadre.
-                  <li key={p.id} className="relative px-5 py-4 transition-colors first:rounded-t-[15px] hover:bg-surface-2 lg:px-6">
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-6">
-                      <div className="min-w-0 flex-1 space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                          {match && <ScoreBadge score={match.score} />}
-                          <Tag kind={p.kind} />
-                          {match?.priority && (
-                            <span className={badgeClass("accent")}>
-                              <Star className="size-3.5" aria-hidden />
-                              Commune prioritaire
-                            </span>
-                          )}
-                          {analysis?.is_relevant_work === false && <Badge>Hors corps de métier</Badge>}
-                          {match?.reason && <span className="min-w-0 text-small text-muted">{match.reason}</span>}
-                        </div>
-                        <h2 className="text-body font-medium font-stretch-normal tracking-normal text-fg">
-                          <Link href={`/projets/${p.id}`} className="line-clamp-2 after:absolute after:inset-0 hover:text-accent">
-                            {heading}
-                          </Link>
-                        </h2>
-                        {detail && <p className="line-clamp-2 text-small text-muted">{detail}</p>}
-                        <Meta className="pt-0.5">
-                          <MetaItem kind="place">{[p.commune, p.canton].filter(Boolean).join(", ")}</MetaItem>
-                          {contact && (
-                            <MetaItem kind="person" title={`${contactLabel} : ${contact}`}>
-                              {contactLabel} <span className="text-fg-2">{contact}</span>
-                            </MetaItem>
-                          )}
-                          <MetaItem kind="reference">{reference && `${reference.label} ${reference.value}`}</MetaItem>
-                          <MetaItem icon={<Newspaper aria-hidden />} title="Source de la publication">
-                            {SOURCE_LABELS[p.source]}
-                          </MetaItem>
-                        </Meta>
-                        {trades.length > 0 && (
-                          // Au-dessus du lien étendu : l'info-bulle de chaque métier reste lisible.
-                          <ul className="relative flex w-fit max-w-full flex-wrap gap-1.5 pt-1" aria-label="Métiers proposés par l'IA">
-                            {trades.map((t) => (
-                              <li key={t.cfc} title={t.reason}>
-                                <Tag>{CFC_LABELS[t.cfc] ?? `CFC ${t.cfc}`}</Tag>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-                      <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 text-small sm:flex-col sm:items-end sm:gap-y-1.5">
-                        {p.published_on && <span className="text-muted tabular-nums">Publié le {shortDate(p.published_on, today)}</span>}
-                        <ProjectDeadline offerDeadline={p.offer_deadline} inquiryEnd={p.inquiry_end} today={today} />
-                        {p.official_url && (
-                          <a
-                            href={p.official_url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className={cn(panelLinkClass, "relative -mx-2")}
-                          >
-                            Source officielle
-                            <ExternalLink className="size-3.5" aria-hidden />
-                            <span className="sr-only">(nouvel onglet)</span>
-                          </a>
-                        )}
-                      </div>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <EmptyState
-              icon={<SearchX aria-hidden />}
-              title="Aucun projet pour ces critères"
-              action={
-                company ? (
-                  <ButtonLink href={`/entreprises/${company.id}`} size="sm">
-                    Vérifier {company.name}
-                  </ButtonLink>
-                ) : filtered ? (
-                  <ButtonLink href="/projets" size="sm">
-                    Effacer les filtres
-                  </ButtonLink>
-                ) : undefined
-              }
-            >
-              {company ? (
-                "Les projets apparaissent ici une fois analysés par l'IA. Vérifiez aussi les métiers et les cantons de l'entreprise."
-              ) : (
-                <>
-                  Modifiez les filtres, ou lancez une collecte depuis les{" "}
-                  <Link href="/parametres#collecte" className="font-medium text-accent hover:underline">
-                    Paramètres
-                  </Link>
-                  .
-                </>
-              )}
-            </EmptyState>
-          )}
-        </Panel>
       </div>
+
+      <Panel flush>
+        {shown > 0 ? (
+          <>
+            <ul className={listClass}>
+              <ProjectRows rows={rows} today={today} />
+            </ul>
+            <MoreRowsFocus n={n} />
+            {overview.total > n && (
+              <div className="flex flex-col items-center gap-3 border-t border-line px-5 pt-4 pb-2 sm:flex-row sm:justify-between lg:px-6">
+                <p className="text-small text-muted tabular-nums">
+                  {formatCount(shown)} sur {formatCount(overview.total)}
+                </p>
+                {n < MAX_ROWS ? (
+                  // Pas de défilement : la ligne suivante prend la place du bouton, et reçoit le focus (MoreRowsFocus).
+                  <ButtonLink href={`${listHref(state, { n: n + PAGE })}#projet-${n + 1}`} scroll={false} className="max-sm:w-full">
+                    Afficher {more} de plus
+                  </ButtonLink>
+                ) : (
+                  <p className="text-small text-muted">Affinez la recherche pour voir les autres projets.</p>
+                )}
+              </div>
+            )}
+          </>
+        ) : view === "nouveaux" && !q && !commune && !company && !kind && !canton ? (
+          <EmptyState
+            icon={<SearchX aria-hidden />}
+            title="Rien de collecté aujourd'hui."
+            action={
+              <ButtonLink href={listHref(state, { vue: undefined })} size="sm">
+                Voir les projets pertinents
+              </ButtonLink>
+            }
+          />
+        ) : (
+          <EmptyState
+            icon={<SearchX aria-hidden />}
+            title="Aucun projet pour ces critères"
+            action={
+              q ? (
+                <ButtonLink href={listHref(state, { q: undefined })} size="sm">
+                  Effacer la recherche
+                </ButtonLink>
+              ) : company ? (
+                <ButtonLink href={`/entreprises/${company.id}`} size="sm">
+                  Vérifier {company.name}
+                </ButtonLink>
+              ) : kind || canton || commune ? (
+                <ButtonLink href={listHref({ vue: view }, {})} size="sm">
+                  Effacer les filtres
+                </ButtonLink>
+              ) : undefined
+            }
+          >
+            {company ? (
+              "Les projets apparaissent ici une fois analysés par l'IA. Vérifiez aussi les métiers et les cantons de l'entreprise."
+            ) : (
+              <>
+                Modifiez les filtres, ou lancez une collecte depuis les{" "}
+                <Link href="/parametres#collecte" className="font-medium text-accent hover:underline">
+                  Paramètres
+                </Link>
+                .
+              </>
+            )}
+          </EmptyState>
+        )}
+      </Panel>
 
       <footer className="space-y-1 text-small text-muted">
         <p>Sources : simap.ch — Ceci n&apos;est pas une publication officielle ; les données de simap.ch font foi.</p>
         <p>Vaud : données CAMAC, État de Vaud. Genève : Données SITG. Communes : geo.admin.ch (swisstopo).</p>
-        <p>Résumés et métiers proposés par l&apos;IA : à vérifier sur la source officielle.</p>
+        <p>Résumés et pertinence proposés par l&apos;IA : à vérifier sur la source officielle.</p>
       </footer>
     </div>
   );
-}
-
-/** Échéance d'un projet : délai d'offre (appel d'offres), sinon fin d'enquête ; une enquête close n'est pas une alerte. */
-function ProjectDeadline({ offerDeadline, inquiryEnd, today }: { offerDeadline: string | null; inquiryEnd: string | null; today: string }) {
-  if (offerDeadline) return <Deadline date={offerDeadline} label="Délai d'offre" today={today} showDate />;
-  if (!inquiryEnd) return null;
-  if (inquiryEnd < today) return <span className="text-muted tabular-nums">Enquête close le {shortDate(inquiryEnd, today)}</span>;
-  return <Deadline date={inquiryEnd} label="Fin d'enquête" today={today} showDate />;
 }

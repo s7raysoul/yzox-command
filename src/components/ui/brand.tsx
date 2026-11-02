@@ -8,13 +8,27 @@ export function BrandMark({ className }: { className?: string }) {
   return <Image src={logo} alt="" aria-hidden className={cn("size-7 shrink-0", className)} />;
 }
 
-/** Marque et nom « Yzox Command » ; lien vers l'accueil sauf href={null}. */
-export function Brand({ href = "/", size = "md", className }: { href?: string | null; size?: "md" | "lg"; className?: string }) {
+/**
+ * Marque et nom « Yzox Command » ; lien vers l'accueil sauf href={null}. tone="on-ink" : nom en blanc, « Command » à 70 %,
+ * pour la bande d'encre fixe de la connexion (bg-bande-connexion, foncée dans les deux modes).
+ */
+export function Brand({
+  href = "/",
+  size = "md",
+  tone = "default",
+  className,
+}: {
+  href?: string | null;
+  size?: "md" | "lg";
+  tone?: "default" | "on-ink";
+  className?: string;
+}) {
+  const onInk = tone === "on-ink";
   const content = (
     <>
       <BrandMark className={size === "lg" ? "size-12" : "size-7"} />
-      <span className={cn("font-display tracking-tight text-fg", size === "lg" ? "text-[26px]" : "text-[17px]")}>
-        Yzox <span className="font-medium text-muted">Command</span>
+      <span className={cn("font-display tracking-tight", onInk ? "text-white" : "text-fg", size === "lg" ? "text-[26px]" : "text-[17px]")}>
+        Yzox <span className={cn("font-medium", onInk ? "text-white/70" : "text-muted")}>Command</span>
       </span>
     </>
   );

@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { UUID_RE, isIsoDay } from "@/lib/validation";
 import { OUTCOME_CODES, nextMilestones, nextQuoteMilestones, parseChf, type OutcomeState } from "@/offers/outcomes";
+import { isSignedOnline } from "@/quotes/amounts";
 
 type OutcomeFields = { outcome: string; outcome_amount: number | null; outcome_note: string | null; next_action_on: string | null };
 
@@ -70,7 +71,12 @@ export async function updateOutcome(draftId: string, _prev: OutcomeState, formDa
   return { message: "Enregistré." };
 }
 
-/** Même suivi pour un devis sur plans envoyé au client (colonnes de suivi modifiables par l'équipe) ; « Gagné » ouvre « Affaire gagnée ». */
+/**
+ * Même suivi pour un devis sur plans envoyé au client (colonnes de suivi modifiables par l'équipe) ; « Gagné » ouvre « Affaire
+ * gagnée ». Devis signé en ligne (signature de la dernière version envoyée) : le montant reçu est ignoré, outcome_amount reste
+ * le HT signé (Suivi, mur, accueil et outcome_stats donnent ainsi le même montant). Rouvert puis renvoyé dans une nouvelle
+ * version, il attend une nouvelle signature : son montant se change de nouveau.
+ */
 export async function updateQuoteOutcome(quoteId: string, _prev: OutcomeState, formData: FormData): Promise<OutcomeState> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
@@ -80,18 +86,20 @@ export async function updateQuoteOutcome(quoteId: string, _prev: OutcomeState, f
 
   const { data: quote } = await supabase
     .from("quotes")
-    .select("company_id, outcome, sent_at, replied_at, quoted_at")
+    .select("company_id, outcome, sent_at, sent_version, replied_at, quoted_at, accepted_at, accepted_version")
     .eq("id", quoteId)
     .maybeSingle();
   if (!quote) return { error: "Devis introuvable." };
   if (!quote.sent_at) return { error: "Seuls les devis envoyés au client peuvent être suivis." };
 
+  const fields: Partial<OutcomeFields> = { ...form.fields };
+  if (isSignedOnline(quote)) delete fields.outcome_amount;
   const now = new Date().toISOString();
   // Même règle que pour les envois : la date du gain noté à la main reste celle du passage à « Gagné ».
   const stamp = quote.outcome === "gagne" && form.fields.outcome === "gagne" ? {} : { outcome_updated_at: now };
   const { error } = await supabase
     .from("quotes")
-    .update({ ...form.fields, ...stamp, ...nextQuoteMilestones(quote, form.fields.outcome, now) })
+    .update({ ...fields, ...stamp, ...nextQuoteMilestones(quote, form.fields.outcome, now) })
     .eq("id", quoteId);
   if (error) return { error: "Enregistrement impossible." };
   revalidatePath("/suivi");

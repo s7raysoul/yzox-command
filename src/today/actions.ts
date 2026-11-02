@@ -81,3 +81,26 @@ export async function setWorksStart(
   if (!handled) return { error: "Date enregistrée, mais la question du client n'a pas pu être marquée comme réglée." };
   return { message: "Date enregistrée." };
 }
+
+/**
+ * « Ne pas l'envoyer » (chose à faire « Envoyez le devis de … ») : un devis prêt jamais envoyé, ni gagné ni perdu, est
+ * classé perdu et quitte le plan du jour. Il n'entre ni dans le Suivi ni dans les statistiques (envoyés seulement) ; envoyé
+ * plus tard, il rouvre son suivi.
+ */
+export async function dismissReadyQuote(quoteId: string): Promise<ActionResult> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
+  const { data, error } = await supabase
+    .from("quotes")
+    .update({ outcome: "perdu", outcome_updated_at: new Date().toISOString() })
+    .eq("id", quoteId)
+    .eq("status", "done")
+    .is("sent_at", null)
+    .or("outcome.is.null,outcome.not.in.(gagne,perdu)")
+    .select("id");
+  if (error) return { error: "Enregistrement impossible." };
+  if (!data?.length) return { error: "Ce devis a déjà été envoyé ou classé." };
+  // La mise en page compte aussi les choses à faire (pastille de l'icône de l'application).
+  revalidatePath("/", "layout");
+  return { message: "Noté : ce devis ne sera pas proposé à l'envoi." };
+}

@@ -2,7 +2,7 @@
 
 import { Calculator, Library } from "lucide-react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, FormMessage, fileClass, selectClass } from "@/components/ui/field";
@@ -26,6 +26,7 @@ type Company = { id: string; name: string; priceCount: number };
 export function EstimateUpload({ projectId, companies, selectedId }: { projectId: string; companies: Company[]; selectedId: string }) {
   const router = useRouter();
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -77,7 +78,12 @@ export function EstimateUpload({ projectId, companies, selectedId }: { projectId
           <select
             value={company.id}
             disabled={busy}
-            onChange={(e) => router.replace(`${pathname}?chiffrage=${e.target.value}`, { scroll: false })}
+            onChange={(e) => {
+              // Garde l'origine de la fiche (depuis, liste) : le retour et l'onglet d'origine ne changent pas.
+              const query = new URLSearchParams(searchParams);
+              query.set("chiffrage", e.target.value);
+              router.replace(`${pathname}?${query}`, { scroll: false });
+            }}
             className={selectClass}
           >
             {companies.map((c) => (

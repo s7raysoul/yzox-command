@@ -1,4 +1,6 @@
+import type { CompanyMark } from "@/brand/company-marks-from";
 import type { Material } from "@/brand/material";
+import type { CoupeLayer } from "@/quotes/coupe";
 
 // Plan du jour : les choses à faire classées par l'argent et l'échéance (accueil, pastilles, alerte du matin). Types partagés.
 
@@ -10,9 +12,11 @@ export type GesteKind =
   | "mise_en_route"
   | "tri"
   | "prets"
+  | "offre_gardee"
   | "suivi"
   | "relances"
   | "brouillons"
+  | "devis_pret"
   | "sans_suite"
   | "part_non_envoyee"
   | "documents";
@@ -26,9 +30,11 @@ export const GESTE_ORDER: GesteKind[] = [
   "mise_en_route",
   "tri",
   "prets",
+  "offre_gardee",
   "suivi",
   "relances",
   "brouillons",
+  "devis_pret",
   "sans_suite",
   "part_non_envoyee",
   "documents",
@@ -60,6 +66,8 @@ export type Geste = {
   secondary: GesteAction | null;
   /** Affiche « Marquer comme répondu ». */
   handleQuoteId: string | null;
+  /** Affiche « Ne pas l'envoyer » (devis prêt jamais envoyé). */
+  dismissQuoteId: string | null;
   tone: "signal" | "success" | "warning" | "danger" | "neutral";
   tri?: TriProgress;
 };
@@ -89,7 +97,8 @@ export const DAY_COUNT_KEYS = [
   "triage_missed_yesterday",
   "ready_contacts",
   "letters_to_post",
-  "drafts_with_recipient",
+  "drafts_sendable",
+  "drafts_blocked",
   "followups_to_validate",
   "companies_active",
   "companies_incomplete",
@@ -100,6 +109,8 @@ export const DAY_COUNT_KEYS = [
   "g_suivi",
   "g_sans_suite",
   "g_part_non_envoyee",
+  "g_devis_pret",
+  "g_offre_gardee",
   "done_contacts_sent",
   "done_quotes_sent",
   "done_followups_sent",
@@ -110,11 +121,15 @@ export type DayCountKey = (typeof DAY_COUNT_KEYS)[number];
 /** Décomptes de day_counts, plus les pastilles : reste des 20 du Tri, « À valider », choses à faire (icône de l'application). */
 export type DayCounts = Record<DayCountKey, number> & { toTriage: number; toValidate: number; gestures: number };
 
+/** quoteId : le devis quand la case n'en compte qu'un (lien direct vers sa feuille du Suivi), sinon null. */
 export type Stakes = {
-  toSign: { amount: number; count: number };
-  readWeek: { amount: number; count: number };
+  /** Devis que le client peut signer en ligne (envoyés par e-mail ou par un lien, encore valables). */
+  toSign: { amount: number; count: number; quoteId: string | null };
+  readWeek: { amount: number; count: number; quoteId: string | null };
   /** month : le mois en cours, en minuscules (« novembre »). */
   wonMonth: { amount: number; count: number; month: string };
+  /** Devis remis en main propre qui attendent une réponse (sans lien : pas « à signer »). */
+  handed: { count: number; quoteId: string | null };
 };
 
 export type LastWin = {
@@ -128,6 +143,8 @@ export type LastWin = {
   lat: number | null;
   lon: number | null;
   place: string | null;
+  /** Couches de la coupe d'un devis sans lieu (au moins 2 comptées), sinon null (envoi, devis d'une seule couche). */
+  coupe: CoupeLayer[] | null;
 };
 
 export type DayPlan = {
@@ -138,5 +155,7 @@ export type DayPlan = {
   tri: TriProgress;
   lastWin: LastWin | null;
   companiesCount: number;
+  /** Sceaux de toutes les entreprises (lettres avec voisines), tirés de la lecture des entreprises du plan. */
+  marks: Map<string, CompanyMark>;
   collection: { stale: boolean; lastSuccessAt: string | null };
 };

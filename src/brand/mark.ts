@@ -1,4 +1,4 @@
-// Sceau et couleur de l'entreprise sur l'espace client et le PDF : module pur (serveur, navigateur et tests).
+// Sceau et couleur de l'entreprise (application, espace client, PDF) : module pur (serveur, navigateur et tests).
 
 /** Lettres permises dans le sceau (même règle que la contrainte SQL de companies.mark_letters). */
 export const MARK_LETTERS_RE = /^[A-Z0-9ÀÂÄÇÉÈÊËÎÏÔÖÙÛÜ]{1,4}$/;
@@ -15,27 +15,65 @@ export function cleanMarkLetters(value: string | null | undefined) {
   return MARK_LETTERS_RE.test(letters) ? letters : null;
 }
 
+/** Mots significatifs du nom, « L'Atelier » et « d'Art » comptés par le mot qui suit l'élision. */
+function significantWords(name: string) {
+  return name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => word.replace(/^[ld]['’]/i, ""))
+    .filter((word) => word && !SKIPPED.has(word.toLowerCase()));
+}
+
+function initialOf(word: string) {
+  return /[\p{L}\p{N}]/u.exec(word)?.[0].toUpperCase();
+}
+
+/** Lettres calculées d'après le nom, et le nombre de mots significatifs qu'elles ont pris (pour la règle des voisines). */
+function computedLetters(name: string): { letters: string; used: number } {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words[0] && UPPER_WORD_RE.test(words[0]) && !SKIPPED.has(words[0].toLowerCase())) return { letters: words[0], used: 1 };
+
+  const initials = significantWords(name)
+    .map(initialOf)
+    .filter((letter): letter is string => Boolean(letter))
+    .slice(0, 2);
+  if (initials.length) return { letters: initials.join(""), used: initials.length };
+  return { letters: /[\p{L}\p{N}]/u.exec(name)?.[0].toUpperCase() ?? "?", used: 0 };
+}
+
 /**
  * Lettres du sceau : celles choisies par l'entreprise, sinon le premier mot s'il est déjà en capitales (« MS Charpente et
  * Couverture » : MS), sinon les initiales des deux premiers mots significatifs (« L'Atelier du Bois Sàrl » : AB).
- * Toujours de 1 à 4 caractères.
+ * Voisines (les autres entreprises) : si les lettres calculées sont celles d'une voisine (calculées ou choisies), l'initiale
+ * du premier mot significatif qui suit est ajoutée (« FS Chauffage et Sanitaire » : FSC ; « FS Plâtrerie et Peinture » :
+ * FSP), 4 caractères au plus ; si la collision demeure, les lettres restent ainsi (le patron peut les choisir). Des lettres
+ * choisies ne changent jamais. Toujours de 1 à 4 caractères.
  */
-export function markLetters(name: string, override?: string | null): string {
+export function markLetters(name: string, override?: string | null, neighbors?: readonly { name: string; override?: string | null }[]): string {
   const chosen = cleanMarkLetters(override);
   if (chosen) return chosen;
 
-  const words = name.trim().split(/\s+/).filter(Boolean);
-  if (words[0] && UPPER_WORD_RE.test(words[0]) && !SKIPPED.has(words[0].toLowerCase())) return words[0];
+  const { letters, used } = computedLetters(name);
+  const clash = neighbors?.some((n) => (cleanMarkLetters(n.override) ?? computedLetters(n.name).letters) === letters);
+  if (!clash || letters.length >= 4) return letters;
+  const next = significantWords(name).slice(used).map(initialOf).find(Boolean);
+  const extended = next ? `${letters}${next}` : letters;
+  return MARK_LETTERS_RE.test(extended) ? extended : letters;
+}
 
-  const initials = words
-    // « L'Atelier » et « d'Art » comptent par le mot qui suit l'élision.
-    .map((word) => word.replace(/^[ld]['’]/i, ""))
-    .filter((word) => word && !SKIPPED.has(word.toLowerCase()))
-    .map((word) => /[\p{L}\p{N}]/u.exec(word)?.[0].toUpperCase())
-    .filter((letter): letter is string => Boolean(letter))
-    .slice(0, 2)
-    .join("");
-  return initials || (/[\p{L}\p{N}]/u.exec(name)?.[0].toUpperCase() ?? "?");
+/** Lettres de toutes les entreprises d'un coup, voisines comprises : Map id → lettres. */
+export function markLettersFor(companies: readonly { id: string; name: string; mark_letters: string | null }[]): Map<string, string> {
+  return new Map(
+    companies.map((company) => [
+      company.id,
+      markLetters(
+        company.name,
+        company.mark_letters,
+        companies.filter((other) => other.id !== company.id).map((other) => ({ name: other.name, override: other.mark_letters })),
+      ),
+    ]),
+  );
 }
 
 /** Couleur saisie (« 1d6b64 », « #1D6B64 », « #abc ») en « #RRGGBB » majuscules, sinon null. */

@@ -1,6 +1,8 @@
 import { KeyRound, ShieldCheck, User, UserPlus } from "lucide-react";
+import type { Metadata } from "next";
 import { ButtonLink } from "@/components/ui/button";
 import { Panel, listClass } from "@/components/ui/panel";
+import { formatCount } from "@/estimates/numbers";
 import { requireUser } from "@/lib/auth";
 import { relativeDateTime, todayZurich } from "@/lib/format";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -9,6 +11,8 @@ import { ROLES } from "@/team/rules";
 import { PageHeader } from "../page-header";
 import { InviteForm } from "./invite-form";
 import { MemberRow, type MemberView } from "./member-row";
+
+export const metadata: Metadata = { title: "Équipe" };
 
 /**
  * État du compte, mis en forme ici (fuseau suisse) plutôt que dans le navigateur. Les dates de connexion ne sont
@@ -22,7 +26,7 @@ function memberStatus(m: TeamMember, withDates: boolean, today: string): Pick<Me
 }
 
 function plural(count: number, one: string, many: string) {
-  return `${count} ${count > 1 ? many : one}`;
+  return `${formatCount(count)} ${count > 1 ? many : one}`;
 }
 
 export default async function TeamPage() {

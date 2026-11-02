@@ -77,6 +77,8 @@ export function quoteDocument(company: CompanyFields, quote: QuoteFields, logo: 
     /** Postes proposés en option, chiffrés, hors du total ; le client les choisit en acceptant le devis en ligne. */
     options,
     optionsNet: optionsNet(all),
+    /** Version acceptée (montants de l'acceptation, readQuoteDocument) : l'Excel les écrit en valeurs, sans formules. */
+    frozen: false as boolean,
   };
 }
 

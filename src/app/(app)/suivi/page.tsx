@@ -1,30 +1,49 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { CircleCheck, Eye, EyeOff, Send } from "lucide-react";
+import { ChevronRight, CircleCheck, Eye, EyeOff, Send } from "lucide-react";
+import type { Metadata } from "next";
 import Link from "next/link";
+import { companyMarksFrom, type CompanyMark } from "@/brand/company-marks";
+import type { Material } from "@/brand/material";
 import { ButtonLink } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Deadline } from "@/components/ui/deadline";
 import { EmptyState } from "@/components/ui/empty-state";
 import { FilterTabs } from "@/components/ui/filter-tabs";
 import { Meta, MetaItem } from "@/components/ui/meta";
+import { Montant } from "@/components/ui/montant";
+import { PageCartouche, type CartoucheCell } from "@/components/ui/page-cartouche";
 import { Panel, listClass } from "@/components/ui/panel";
+import { Revele } from "@/components/ui/revele";
+import { TO_SIGN_EMPTY, handedLine } from "@/components/ui/stakes";
+import { round2, formatCount } from "@/estimates/numbers";
 import { requireUser } from "@/lib/auth";
 import type { Database } from "@/lib/database.types";
-import { projectHeading, relativeDateTime, shortDate, todayZurich } from "@/lib/format";
-import { CLOSED_OUTCOMES, OUTCOMES, formatChf, type OutcomeState } from "@/offers/outcomes";
-import { PageHeader } from "../page-header";
+import { relativeDateTime, shortDate, todayZurich } from "@/lib/format";
+import { displayHeading } from "@/lib/sentence-case";
+import { UUID_RE } from "@/lib/validation";
+import { CLOSED_OUTCOMES, type OutcomeState } from "@/offers/outcomes";
+import { emptyStagesSentence, groupHeading, groupPipeline, lacksNextAction, type PipelineItem } from "@/offers/pipeline";
+import { isSignedOnline, wonNet } from "@/quotes/amounts";
+import { hasClientLink, isToSign, sentLabel } from "@/quotes/channel";
+import { clientLabel } from "@/today/rules";
 import { updateOutcome, updateQuoteOutcome } from "./actions";
-import { OutcomeForm } from "./outcome-form";
+import { OutcomeSheetProvider, UpdateButton, type SheetItem } from "./outcome-sheet";
 import { STAGE_DOTS } from "./stages";
+
+export const metadata: Metadata = { title: "Suivi" };
 
 const LIMIT = 500;
 
 // Envoi d'offre ou de prise de contact ; un message commun (contact_id) porte ses entreprises et son canal.
 const OFFER_COLUMNS =
-  "id, kind, recipient_email, sent_at, outcome, outcome_amount, outcome_note, next_action_on, project_id, company_id, projects(title, description, nature, commune, canton, project_analyses(summary)), companies(name), project_contacts(lead_company_id, company_ids, sent_via)";
+  "id, kind, sent_at, outcome, outcome_amount, outcome_note, outcome_updated_at, next_action_on, project_id, company_id, projects(title, description, nature, commune, canton, project_analyses(summary)), project_contacts(lead_company_id, company_ids, sent_via)";
+
+// Devis sur plans envoyé au client : canal, jeton, versions et validité (« À signer »), montants acceptés, date du gain.
+const QUOTE_COLUMNS =
+  "id, number, title, client_name, version, sent_version, sent_at, sent_channel, accept_token_hash, accept_until, view_count, last_viewed_at, views_tracked_since, accepted_at, accepted_version, accepted_name, accepted_net, outcome, outcome_amount, outcome_note, outcome_updated_at, next_action_on, total, company_id, project_id, projects(commune, canton)";
 
 /**
- * Messages communs envoyés au nom de cette entreprise par une autre, qui les a signés : leur carte (celle de la signataire)
+ * Messages communs envoyés au nom de cette entreprise par une autre, qui les a signés : leur ligne (celle de la signataire)
  * figure aussi sous le filtre de cette entreprise.
  */
 async function joinedMessages(supabase: SupabaseClient<Database>, companyId: string) {
@@ -50,18 +69,18 @@ async function joinedMessages(supabase: SupabaseClient<Database>, companyId: str
   return chunks.flatMap((c) => c.data ?? []);
 }
 
-/** Entreprises d'un message commun, la signataire d'abord : « FS Chauffage, FS Plâtrerie ». */
-function groupNames(contact: { lead_company_id: string; company_ids: string[] }, names: Map<string, string>) {
+/** Entreprises d'un message commun, la signataire d'abord, les autres par nom court. */
+function groupMembers(contact: { lead_company_id: string; company_ids: string[] }, marks: Map<string, CompanyMark>) {
   const others = contact.company_ids
     .filter((id) => id !== contact.lead_company_id)
-    .flatMap((id) => names.get(id) ?? [])
-    .sort((a, b) => a.localeCompare(b, "fr"));
-  const lead = names.get(contact.lead_company_id);
-  return [...(lead ? [lead] : []), ...others].join(", ");
+    .flatMap((id) => marks.get(id) ?? [])
+    .sort((a, b) => a.short.localeCompare(b.short, "fr"));
+  const lead = marks.get(contact.lead_company_id);
+  return [...(lead ? [lead] : []), ...others];
 }
 
-/** Date d'envoi selon le canal : un message commun peut être parti par courrier ou par téléphone. */
-function sentLabel(kind: string, sentVia: string | null | undefined, sentAt: string | null, today: string) {
+/** Date d'envoi d'une offre selon le canal : un message commun peut être parti par courrier ou par téléphone. */
+function offerSentLabel(kind: string, sentVia: string | null | undefined, sentAt: string | null, today: string) {
   if (!sentAt) return kind;
   const day = shortDate(sentAt, today);
   if (sentVia === "courrier") return `Lettre postée le ${day}`;
@@ -71,11 +90,15 @@ function sentLabel(kind: string, sentVia: string | null | undefined, sentAt: str
 
 // Avant 3 jours, un devis pas encore ouvert n'est pas un signal : le client n'a peut-être pas encore lu ses e-mails.
 const UNOPENED_AFTER_MS = 3 * 86_400_000;
+// « Relus cette semaine » : comme day_stakes.read_week, consultés depuis 7 jours.
+const READ_WEEK_MS = 7 * 86_400_000;
 
 type QuoteViews = {
   sent_at: string | null;
-  sent_message_id: string | null;
+  sent_channel: string | null;
+  sent_version: number | null;
   accepted_at: string | null;
+  accepted_version: number | null;
   outcome: string | null;
   view_count: number;
   last_viewed_at: string | null;
@@ -83,80 +106,284 @@ type QuoteViews = {
 };
 
 /**
- * Consultations du lien d'un devis encore en attente ; rien pour un devis sans lien, accepté ou clos. « Jamais ouvert »
- * seulement pour un envoi suivi : avant la mise en service du suivi, une consultation n'était pas comptée.
+ * Consultations du lien d'un devis encore en attente ; rien pour un devis sans lien (remis en main propre), accepté ou clos.
+ * « Jamais ouvert » seulement pour un envoi suivi : avant la mise en service du suivi, une consultation n'était pas comptée.
  */
-function quoteViews(q: QuoteViews, today: string): Card["views"] {
-  if (!q.sent_at || q.sent_message_id === null || q.accepted_at || (q.outcome && CLOSED_OUTCOMES.includes(q.outcome))) return null;
+function quoteViews(q: QuoteViews, today: string): Row["views"] {
+  if (!hasClientLink(q) || isSignedOnline(q) || (q.outcome && CLOSED_OUTCOMES.includes(q.outcome))) return null;
   if (q.view_count > 0) {
     const times = q.view_count > 1 ? `${q.view_count} fois` : "1 fois";
     return { text: q.last_viewed_at ? `Consulté ${times}, la dernière ${relativeDateTime(q.last_viewed_at, today)}` : `Consulté ${times}`, seen: true };
   }
-  return q.views_tracked_since && Date.now() - Date.parse(q.sent_at) > UNOPENED_AFTER_MS ? { text: "Jamais ouvert", seen: false } : null;
+  return q.views_tracked_since && q.sent_at && Date.now() - Date.parse(q.sent_at) > UNOPENED_AFTER_MS ? { text: "Jamais ouvert", seen: false } : null;
 }
 
-type Filters = { entreprise?: string; etape?: string };
+function viewedThisWeek(lastViewedAt: string | null) {
+  return lastViewedAt != null && Date.now() - Date.parse(lastViewedAt) <= READ_WEEK_MS;
+}
 
-/** Carte du suivi : un envoi d'offre (ou de prise de contact) ou un devis sur plans envoyé au client. */
-type Card = {
-  key: string;
+/** Instant du mois en cours, à l'heure de Zurich (comme day_stakes). */
+function inMonth(iso: string | null, today: string) {
+  return iso != null && todayZurich(new Date(iso)).slice(0, 7) === today.slice(0, 7);
+}
+
+const monthFormat = new Intl.DateTimeFormat("fr-CH", { month: "long", timeZone: "UTC" });
+
+/** Ligne du suivi : un envoi d'offre (ou de prise de contact) ou un devis sur plans envoyé au client. */
+type Row = PipelineItem & {
   title: string;
   href: string;
-  company?: string;
+  /** Sceaux : celui de l'entreprise, ou ceux d'un message commun (la signataire d'abord). */
+  marks: { letters: string; material: Material }[];
+  company: string | null;
+  companyTitle: string | undefined;
   /** Message commun : « Message commun : FS Chauffage, FS Plâtrerie », affiché en entier (passe à la ligne). */
-  group?: boolean;
-  place?: string;
-  client?: string | null;
+  group: boolean;
+  number: string | null;
+  client: string | null;
+  place: string | null;
   sentAt: string | null;
-  sentLabel: string;
-  recipient: string | null;
-  /** Devis accepté en ligne par le client : « Accepté en ligne par … le … ». */
-  accepted?: string | null;
+  sentLabel: string | null;
   /** Devis envoyé avec son lien, en attente : « Consulté N fois, la dernière … », ou « Jamais ouvert » 3 jours après l'envoi. */
-  views?: { text: string; seen: boolean } | null;
-  outcome: string;
-  amount: number | null;
+  views: { text: string; seen: boolean } | null;
+  /** Devis accepté en ligne par le client : « Accepté en ligne par … le … ». */
+  accepted: string | null;
   note: string | null;
-  nextActionOn: string | null;
+  /** Devis signé en ligne : HT signé (accepted_net), que la feuille montre sans champ. */
+  signedNet: number | null;
+  projectId: string | null;
+  /** Date du gain : signature en ligne, sinon passage noté à « Gagné ». */
+  wonAt: string | null;
+  /** Mêmes règles que day_stakes : signable en ligne maintenant, relu depuis 7 jours, remis en main propre en attente. */
+  toSign: boolean;
+  readWeek: boolean;
+  handed: boolean;
   action: (prev: OutcomeState, formData: FormData) => Promise<OutcomeState>;
 };
 
-function filterHref(entreprise?: string, etape?: string) {
+const VIEWS = ["a-signer", "relus", "sans-action", "gagne-mois"] as const;
+type View = (typeof VIEWS)[number];
+
+const EMPTY_VIEWS: Record<View, string> = {
+  "a-signer": "Aucun devis signable en ligne.",
+  relus: "Aucun devis relu cette semaine.",
+  "sans-action": "Toutes vos affaires ont une prochaine action.",
+  "gagne-mois": "Rien encore ce mois-ci.",
+};
+
+type Filters = { entreprise?: string; vue?: string; etape?: string; devis?: string; envoi?: string };
+
+function suiviHref({ entreprise, vue, etape }: { entreprise?: string; vue?: string | null; etape?: string | null }) {
   const params = new URLSearchParams();
   if (entreprise) params.set("entreprise", entreprise);
+  if (vue) params.set("vue", vue);
   if (etape) params.set("etape", etape);
   const query = params.toString();
   return query ? `/suivi?${query}` : "/suivi";
+}
+
+function total(rows: Row[]) {
+  return round2(rows.reduce((sum, row) => sum + (row.amount ?? 0), 0));
+}
+
+/** Texte d'une case « nombre » qui n'a pas de nombre (« Aucun devis signable en ligne ») : texte courant, pas chiffres de cote. */
+function CellText({ children }: { children: React.ReactNode }) {
+  return <span className="block text-body font-medium tracking-normal text-muted [font-stretch:100%]">{children}</span>;
+}
+
+/**
+ * Ligne d'une affaire : titre (le seul lien d'ouverture), entreprise, client et commune ; le montant et la prochaine action à
+ * droite quand la ligne est large, sous le titre au téléphone ; l'envoi, les consultations, l'acceptation et la note dessous.
+ */
+function SuiviRow({ row, today }: { row: Row; today: string }) {
+  const open = !CLOSED_OUTCOMES.includes(row.outcome);
+  const sheet: SheetItem = {
+    key: row.key,
+    title: row.title,
+    outcome: row.outcome,
+    amount: row.amount,
+    signedNet: row.signedNet,
+    note: row.note,
+    nextActionOn: row.nextActionOn,
+  };
+  return (
+    <li id={row.key} className="@container min-w-0 scroll-mt-24 px-5 py-4 lg:px-6">
+      <div className="flex min-w-0 flex-col gap-2 @lg:flex-row @lg:items-start @lg:justify-between @lg:gap-6">
+        <div className="min-w-0 space-y-1.5">
+          <p className="line-clamp-2 font-medium text-fg">
+            <Link href={row.href} className="hover:text-accent hover:underline">
+              {row.title}
+            </Link>
+          </p>
+          <Meta>
+            <MetaItem kind="company" marks={row.marks} title={row.companyTitle} wrap={row.group}>
+              {row.company}
+            </MetaItem>
+            <MetaItem kind="reference" title={row.number ? `Devis n° ${row.number}` : undefined}>
+              {row.number && `n° ${row.number}`}
+            </MetaItem>
+            <MetaItem kind="person" title="Client">
+              {row.client}
+            </MetaItem>
+            <MetaItem kind="place">{row.place}</MetaItem>
+          </Meta>
+        </div>
+        {(row.amount != null || row.nextActionOn) && (
+          <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 @lg:flex-col @lg:items-end">
+            <Montant value={row.amount} tax="HT" className="text-fg" />
+            {row.nextActionOn &&
+              (open ? (
+                <Deadline date={row.nextActionOn} label="Prochaine action" today={today} showDate />
+              ) : (
+                <span className="text-small text-muted tabular-nums">Prochaine action le {shortDate(row.nextActionOn, today)}</span>
+              ))}
+          </div>
+        )}
+      </div>
+      <div className="mt-2 space-y-1">
+        <Meta>
+          <MetaItem kind="date">{row.sentLabel}</MetaItem>
+          {row.views && (
+            <MetaItem
+              icon={row.views.seen ? <Eye className="text-fg-2" aria-hidden /> : <EyeOff aria-hidden />}
+              className={row.views.seen ? "font-medium text-fg-2" : undefined}
+            >
+              {row.views.text}
+            </MetaItem>
+          )}
+        </Meta>
+        {row.accepted && (
+          <p className="flex items-start gap-1.5 text-small break-words text-success">
+            <CircleCheck className="mt-0.5 size-[15px] shrink-0" aria-hidden />
+            <span className="min-w-0">{row.accepted}</span>
+          </p>
+        )}
+        {row.note && (
+          <p title={row.note} className="line-clamp-3 text-small whitespace-pre-line text-muted">
+            {row.note}
+          </p>
+        )}
+      </div>
+      <div className="mt-3">
+        <UpdateButton item={sheet} action={row.action} />
+      </div>
+    </li>
+  );
+}
+
+/** Étape en cours (« Devis envoyé »…) : en-tête avec le total exact du groupe et son décompte, puis ses lignes. */
+function StageGroup({ code, rows, today }: { code: string; rows: Row[]; today: string }) {
+  const heading = groupHeading(code, rows);
+  return (
+    <Panel
+      id={`etape-${code}`}
+      flush
+      title={
+        <span className="flex items-center gap-2">
+          <span className={cn("size-2 shrink-0 rounded-full", STAGE_DOTS[code])} aria-hidden />
+          {heading.label}
+        </span>
+      }
+      action={
+        <span className="flex flex-wrap items-baseline justify-end gap-x-2">
+          {/* Aucun montant noté dans le groupe : pas de « CHF 0 HT », qui se lirait comme des affaires à zéro franc. */}
+          {rows.some((row) => row.amount != null) && <Montant value={heading.amount} tax="HT" size="l" className="text-fg" />}
+          <span className="text-small text-muted">{heading.count}</span>
+        </span>
+      }
+    >
+      <ul className={listClass}>
+        {rows.map((row) => (
+          <SuiviRow key={row.key} row={row} today={today} />
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
+/**
+ * Affaires closes (« Gagné », « Perdu ») : repliées, le décompte et le total exact sur la ligne du repli. Sans affaire, une
+ * simple ligne (« Perdu : aucune affaire ») : un repli qui ne montrerait rien n'a pas lieu d'être.
+ */
+function ClosedGroup({
+  code,
+  label,
+  rows,
+  unit,
+  empty,
+  open,
+  today,
+}: {
+  code: "gagne" | "perdu";
+  label: string;
+  rows: Row[];
+  unit: [string, string];
+  empty: string;
+  open: boolean;
+  today: string;
+}) {
+  const dot = <span className={cn("size-2 shrink-0 rounded-full", STAGE_DOTS[code])} aria-hidden />;
+  if (rows.length === 0) {
+    return (
+      <p id={`etape-${code}`} className="flex min-h-14 items-center gap-2 rounded-panel border border-line bg-surface px-5 py-3 lg:px-6">
+        {dot}
+        <span className="min-w-0">
+          <span className="font-display text-panel text-fg">{label}</span>
+          <span className="text-small text-muted">{"\u00a0"}: {empty}</span>
+        </span>
+      </p>
+    );
+  }
+  const amount = total(rows);
+  return (
+    <details id={`etape-${code}`} open={open} className="group scroll-mt-24 rounded-panel border border-line bg-surface">
+      <summary className="flex min-h-14 cursor-pointer list-none flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-panel px-5 py-3 focus-visible:outline-offset-[-2px] lg:px-6 [&::-webkit-details-marker]:hidden">
+        <span className="flex min-w-0 items-center gap-2">
+          <ChevronRight className="size-4 shrink-0 text-muted group-open:rotate-90" aria-hidden />
+          {dot}
+          <span className="font-display text-panel text-fg">{label}</span>
+          <span className="sr-only">{"\u00a0"}: </span>
+        </span>
+        <span className="flex flex-wrap items-baseline gap-x-2">
+          {amount > 0 && <Montant value={amount} tax="HT" size="l" className="text-fg" />}
+          <span className="text-small text-muted">
+            {formatCount(rows.length)} {unit[rows.length > 1 ? 1 : 0]}
+          </span>
+        </span>
+      </summary>
+      <ul className={cn(listClass, "border-t border-line")}>
+        {rows.map((row) => (
+          <SuiviRow key={row.key} row={row} today={today} />
+        ))}
+      </ul>
+    </details>
+  );
 }
 
 export default async function FollowUpPage({ searchParams }: { searchParams: Promise<Filters> }) {
   const filters = await searchParams;
   const { supabase } = await requireUser();
   const today = todayZurich();
+  const month = monthFormat.format(new Date(`${today}T12:00:00Z`));
 
-  // Toutes les entreprises pour nommer celles d'un message commun ; seules les actives servent de filtre.
-  const { data: allCompanies } = await supabase.from("companies").select("id, name, is_active").order("name");
+  // Toutes les entreprises : sceaux et noms d'un message commun (une inactive compte comme voisine) ; seules les actives filtrent.
+  const { data: allCompanies } = await supabase.from("companies").select("id, name, is_active, mark_letters, cfc_codes").order("name");
+  const marks = companyMarksFrom(allCompanies ?? []);
   const companies = (allCompanies ?? []).filter((c) => c.is_active);
-  const companyNames = new Map((allCompanies ?? []).map((c) => [c.id, c.name]));
   const company = companies.find((c) => c.id === filters.entreprise);
+  const view = VIEWS.find((code) => code === filters.vue) ?? null;
+  const etape = filters.etape === "gagne" || filters.etape === "perdu" ? filters.etape : null;
 
   let offersQuery = supabase
     .from("offer_drafts")
     .select(OFFER_COLUMNS)
     .eq("status", "envoye")
-    // Message commun : une seule carte, celle de l'entreprise signataire (les autres lignes suivent son résultat).
+    // Message commun : une seule ligne, celle de l'entreprise signataire (les autres lignes suivent son résultat).
     .eq("group_member", false)
     .order("sent_at", { ascending: false, nullsFirst: false })
     .limit(LIMIT);
   // Devis sur plans envoyés au client : même suivi que les offres (une entreprise inactive reste sous « Toutes les entreprises »).
-  let quotesQuery = supabase
-    .from("quotes")
-    .select(
-      "id, number, title, client_name, sent_at, sent_to, sent_message_id, view_count, last_viewed_at, views_tracked_since, accepted_at, accepted_name, outcome, outcome_amount, outcome_note, next_action_on, company_id, companies(name)",
-    )
-    .not("sent_at", "is", null)
-    .order("sent_at", { ascending: false })
-    .limit(LIMIT);
+  let quotesQuery = supabase.from("quotes").select(QUOTE_COLUMNS).not("sent_at", "is", null).order("sent_at", { ascending: false }).limit(LIMIT);
   if (company) {
     offersQuery = offersQuery.eq("company_id", company.id);
     quotesQuery = quotesQuery.eq("company_id", company.id);
@@ -168,203 +395,231 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
   ]);
   const offers = [...new Map([...(sent ?? []), ...joined].map((d) => [d.id, d])).values()];
 
-  const cards: Card[] = [
-    ...offers.map((d) => {
+  const rows: Row[] = [
+    ...offers.map((d): Row => {
       const kind = d.kind === "offre" ? "Offre" : "Prise de contact";
-      const group = d.project_contacts && d.project_contacts.company_ids.length > 1 ? d.project_contacts : null;
+      const contact = d.project_contacts && d.project_contacts.company_ids.length > 1 ? d.project_contacts : null;
+      const members = contact ? groupMembers(contact, marks) : [marks.get(d.company_id)].flatMap((m) => m ?? []);
+      const names = members.map((m) => m.short).join(", ");
       return {
-        key: `offre-${d.id}`,
-        title: projectHeading(d.projects, "Projet"),
-        href: `/projets/${d.project_id}/offre/${d.company_id}`,
-        company: group ? `Message commun : ${groupNames(group, companyNames)}` : d.companies?.name,
-        group: !!group,
-        place: [d.projects?.commune, d.projects?.canton].filter(Boolean).join(", "),
+        key: `envoi-${d.id}`,
+        kind: "envoi",
+        title: d.projects ? displayHeading(d.projects, { fallback: "Projet" }) : "Projet",
+        href: `/projets/${d.project_id}/offre/${d.company_id}?depuis=suivi`,
+        marks: members.map((m) => ({ letters: m.letters, material: m.material })),
+        company: contact ? `Message commun : ${names}` : names || null,
+        companyTitle: members.map((m) => m.name).join(", ") || undefined,
+        group: !!contact,
+        number: null,
+        client: null,
+        place: d.projects?.commune?.trim() || null,
         sentAt: d.sent_at,
-        sentLabel: sentLabel(kind, d.project_contacts?.sent_via, d.sent_at, today),
-        recipient: d.recipient_email,
+        sentLabel: offerSentLabel(kind, d.project_contacts?.sent_via, d.sent_at, today),
+        views: null,
+        accepted: null,
         outcome: d.outcome ?? "en_attente",
         amount: d.outcome_amount,
         note: d.outcome_note,
         nextActionOn: d.next_action_on,
+        signedNet: null,
+        projectId: d.project_id,
+        wonAt: d.outcome === "gagne" ? d.outcome_updated_at : null,
+        toSign: false,
+        readWeek: false,
+        handed: false,
         action: updateOutcome.bind(null, d.id),
       };
     }),
-    ...(quotes ?? []).map((q) => ({
-      key: `devis-${q.id}`,
-      title: q.title,
-      href: `/entreprises/${q.company_id}/devis/${q.id}`,
-      company: q.companies?.name,
-      client: q.client_name,
-      sentAt: q.sent_at,
-      sentLabel: q.sent_at ? `Devis n° ${q.number} envoyé le ${shortDate(q.sent_at, today)}` : `Devis n° ${q.number}`,
-      recipient: q.sent_to,
-      accepted: q.accepted_at ? `Accepté en ligne par ${q.accepted_name} le ${shortDate(q.accepted_at, today)}` : null,
-      views: quoteViews(q, today),
-      outcome: q.outcome ?? "en_attente",
-      amount: q.outcome_amount,
-      note: q.outcome_note,
-      nextActionOn: q.next_action_on,
-      action: updateQuoteOutcome.bind(null, q.id),
-    })),
+    ...(quotes ?? []).map((q): Row => {
+      const mark = marks.get(q.company_id);
+      const toSign = isToSign(q, today);
+      return {
+        key: `devis-${q.id}`,
+        kind: "devis",
+        title: q.title,
+        href: `/entreprises/${q.company_id}/devis/${q.id}`,
+        marks: mark ? [{ letters: mark.letters, material: mark.material }] : [],
+        company: mark?.short ?? null,
+        companyTitle: mark?.name,
+        group: false,
+        number: q.number || null,
+        // « Jean-Pierre Kuntzer » et non « Jean-Pierre Kuntzer - » ; rien si le client n'est pas nommé.
+        client: q.client_name && /[^\s-]/.test(q.client_name) ? clientLabel(q) : null,
+        place: q.projects?.commune?.trim() || null,
+        sentAt: q.sent_at,
+        sentLabel: sentLabel(q, today),
+        views: quoteViews(q, today),
+        // Signature d'une version précédente (devis rouvert puis renvoyé) : le devis attend une nouvelle signature.
+        accepted: isSignedOnline(q)
+          ? `Accepté en ligne${q.accepted_name ? ` par ${q.accepted_name}` : ""} le ${shortDate(q.accepted_at, today)}`
+          : null,
+        outcome: q.outcome ?? "en_attente",
+        // HT de l'affaire : signé en ligne, sinon noté dans le suivi, sinon le total du devis.
+        amount: wonNet(q),
+        note: q.outcome_note,
+        nextActionOn: q.next_action_on,
+        signedNet: isSignedOnline(q) ? wonNet(q) : null,
+        projectId: q.project_id,
+        wonAt: q.outcome === "gagne" ? (q.accepted_at ?? q.outcome_updated_at) : null,
+        toSign,
+        readWeek: toSign && viewedThisWeek(q.last_viewed_at),
+        handed: q.sent_channel === "main_propre" && q.outcome === "devis" && !isSignedOnline(q),
+        action: updateQuoteOutcome.bind(null, q.id),
+      };
+    }),
   ];
   // Offres et devis mêlés, du plus récent au plus ancien ; chaque lecture est limitée, la liste fusionnée aussi.
-  cards.sort((a, b) => (b.sentAt ? Date.parse(b.sentAt) : 0) - (a.sentAt ? Date.parse(a.sentAt) : 0));
-  const truncated = (sent?.length ?? 0) >= LIMIT || (quotes?.length ?? 0) >= LIMIT || cards.length > LIMIT;
-  const items = cards.slice(0, LIMIT);
+  rows.sort((a, b) => (b.sentAt ? Date.parse(b.sentAt) : 0) - (a.sentAt ? Date.parse(a.sentAt) : 0));
+  const truncated = (sent?.length ?? 0) >= LIMIT || (quotes?.length ?? 0) >= LIMIT || rows.length > LIMIT;
+  const items = rows.slice(0, LIMIT);
 
-  const allColumns = OUTCOMES.map((o) => ({ ...o, items: items.filter((d) => d.outcome === o.code) }));
-  // ?etape= : une seule colonne affichée (filtre d'affichage, les envois chargés ne changent pas).
-  const stage = allColumns.find((c) => c.code === filters.etape);
-  const columns = stage ? [stage] : allColumns;
+  // Gagné ce mois (day_stakes) : un devis à sa signature, sinon au résultat noté ; un envoi, sauf si un devis gagné du même
+  // projet compte déjà ce mois.
+  const wonQuoteProjects = new Set(items.flatMap((r) => (r.kind === "devis" && inMonth(r.wonAt, today) && r.projectId ? [r.projectId] : [])));
+  const wonThisMonth = (r: Row) => inMonth(r.wonAt, today) && (r.kind === "devis" || !r.projectId || !wonQuoteProjects.has(r.projectId));
+  const filtersByView: Record<View, (r: Row) => boolean> = {
+    "a-signer": (r) => r.toSign,
+    relus: (r) => r.readWeek,
+    "sans-action": lacksNextAction,
+    "gagne-mois": wonThisMonth,
+  };
+
+  const toSign = items.filter((r) => r.toSign);
+  const handed = items.filter((r) => r.handed);
+  const lacking = items.filter(lacksNextAction);
+  const wonMonth = items.filter(wonThisMonth);
+
+  // Cases du cartouche : filtres ?vue= (la case active rend tout ; une case à 0 n'est pas un lien).
+  const base = { entreprise: company?.id };
+  const caseHref = (code: View, count: number) => (count > 0 ? suiviHref(view === code ? base : { ...base, vue: code }) : undefined);
+  const cells: CartoucheCell[] = [
+    {
+      label: "À signer",
+      value: toSign.length > 0 ? <Montant value={total(toSign)} tax="HT" size="cartouche" round /> : <CellText>{TO_SIGN_EMPTY}</CellText>,
+      // Comme Stakes : sans devis signable, les devis remis en main propre qui attendent sont dits, en lien vers leur ligne.
+      sub:
+        toSign.length > 0 ? (
+          `${formatCount(toSign.length)} devis`
+        ) : handed.length > 0 ? (
+          <Link href={`${suiviHref(base)}#${handed.length === 1 ? handed[0].key : "etape-devis"}`} className="text-accent hover:underline">
+            {handedLine(handed.length)}
+          </Link>
+        ) : null,
+      href: caseHref("a-signer", toSign.length),
+      active: view === "a-signer",
+    },
+    {
+      label: "Sans prochaine action",
+      value: formatCount(lacking.length),
+      sub: lacking.length > 1 ? "affaires" : "affaire",
+      href: caseHref("sans-action", lacking.length),
+      active: view === "sans-action",
+    },
+    {
+      label: `Gagné en ${month}`,
+      value: wonMonth.length > 0 ? <Montant value={total(wonMonth)} tax="HT" size="cartouche" round /> : <CellText>Rien encore ce mois-ci</CellText>,
+      sub: wonMonth.length > 0 ? `${formatCount(wonMonth.length)} ${wonMonth.length > 1 ? "chantiers" : "chantier"}` : null,
+      href: caseHref("gagne-mois", wonMonth.length),
+      active: view === "gagne-mois",
+    },
+  ];
+  const viewLabels: Record<View, string> = {
+    "a-signer": "À signer",
+    relus: "Relus cette semaine",
+    "sans-action": "Sans prochaine action",
+    "gagne-mois": `Gagné en ${month}`,
+  };
+
+  const shown = view ? items.filter(filtersByView[view]) : items;
+  const { groups, won, lost } = groupPipeline(shown);
+  const emptySentence = view ? null : emptyStagesSentence(groups.filter((g) => g.items.length === 0).map((g) => g.code));
+
+  // Lien direct (?devis=<id>, ?envoi=<id>) : seulement une affaire de la liste affichée ; une affaire close ouvre son repli.
+  const wanted =
+    typeof filters.devis === "string" && UUID_RE.test(filters.devis)
+      ? `devis-${filters.devis.toLowerCase()}`
+      : typeof filters.envoi === "string" && UUID_RE.test(filters.envoi)
+        ? `envoi-${filters.envoi.toLowerCase()}`
+        : null;
+  const openKey = wanted && shown.some((r) => r.key === wanted) ? wanted : null;
 
   return (
-    <div className="space-y-8 lg:space-y-10">
-      <div className="space-y-5">
-        <PageHeader
-          title="Suivi"
-          description="Notez à la main la suite donnée à chaque envoi : réponse, visite, devis, affaire gagnée ou perdue."
-        />
-        {companies.length > 0 && (
-          <FilterTabs
-            label="Filtrer par entreprise"
-            tabs={[
-              { href: filterHref(undefined, stage?.code), label: "Toutes les entreprises", active: !company },
-              ...companies.map((c) => ({ href: filterHref(c.id, stage?.code), label: c.name, active: company?.id === c.id })),
-            ]}
+    <Revele>
+      <div className="space-y-6 lg:space-y-8">
+        <div className="space-y-5">
+          <PageCartouche
+            title="Suivi"
+            label="Le suivi en chiffres"
+            cells={cells}
+            view={view ? { label: viewLabels[view], clearHref: suiviHref(base) } : undefined}
+            help="Notez à la main la suite donnée à chaque envoi et à chaque devis : réponse, visite, devis, affaire gagnée ou perdue."
           />
+          {companies.length > 0 && (
+            <FilterTabs
+              label="Filtrer par entreprise"
+              tabs={[
+                { href: suiviHref({ vue: view, etape }), label: "Toutes les entreprises", active: !company },
+                ...companies.map((c) => ({ href: suiviHref({ entreprise: c.id, vue: view, etape }), label: c.name, active: company?.id === c.id })),
+              ]}
+            />
+          )}
+        </div>
+
+        {items.length === 0 ? (
+          <Panel>
+            <EmptyState
+              icon={<Send aria-hidden />}
+              title={company ? `Aucun envoi à suivre pour ${company.name}` : "Aucun envoi à suivre"}
+              action={
+                <ButtonLink href="/a-valider" size="sm">
+                  Ouvrir « À valider »
+                </ButtonLink>
+              }
+            >
+              Les e-mails et offres envoyés depuis la page « À valider » apparaissent ici, comme les devis sur plans envoyés au client.
+            </EmptyState>
+          </Panel>
+        ) : (
+          <OutcomeSheetProvider today={today} openKey={openKey}>
+            <div className="space-y-4">
+              {truncated && <p className="text-small text-muted">Les {LIMIT} envois les plus récents.</p>}
+              {view && shown.length === 0 && (
+                <Panel>
+                  <p className="text-center text-small text-muted">{EMPTY_VIEWS[view]}</p>
+                </Panel>
+              )}
+              {groups
+                .filter((group) => group.items.length > 0)
+                .map((group) => (
+                  <StageGroup key={group.code} code={group.code} rows={group.items} today={today} />
+                ))}
+              {emptySentence && <p className="text-small text-muted">{emptySentence}</p>}
+              {(!view || (view === "gagne-mois" && won.length > 0)) && (
+                <ClosedGroup
+                  code="gagne"
+                  label={view === "gagne-mois" ? viewLabels["gagne-mois"] : "Gagné"}
+                  rows={won}
+                  unit={["chantier", "chantiers"]}
+                  empty="aucun chantier"
+                  open={etape === "gagne" || view === "gagne-mois" || won.some((r) => r.key === openKey)}
+                  today={today}
+                />
+              )}
+              {!view && (
+                <ClosedGroup
+                  code="perdu"
+                  label="Perdu"
+                  rows={lost}
+                  unit={["affaire", "affaires"]}
+                  empty="aucune affaire"
+                  open={etape === "perdu" || lost.some((r) => r.key === openKey)}
+                  today={today}
+                />
+              )}
+            </div>
+          </OutcomeSheetProvider>
         )}
       </div>
-
-      {items.length === 0 ? (
-        <Panel>
-          <EmptyState
-            icon={<Send aria-hidden />}
-            title={company ? `Aucun envoi à suivre pour ${company.name}` : "Aucun envoi à suivre"}
-            action={
-              <ButtonLink href="/a-valider" size="sm">
-                Ouvrir « À valider »
-              </ButtonLink>
-            }
-          >
-            Les e-mails et offres envoyés depuis la page « À valider » apparaissent ici, comme les devis sur plans envoyés au client.
-          </EmptyState>
-        </Panel>
-      ) : (
-        <div className="space-y-4">
-          {/* Filtre par étape, avec le nombre d'envois de chaque étape. */}
-          <FilterTabs
-            label="Filtrer par étape"
-            tabs={[
-              { href: filterHref(company?.id), label: "Toutes les étapes", count: items.length, active: !stage },
-              ...allColumns.map((c) => ({
-                href: filterHref(company?.id, c.code),
-                label: (
-                  <>
-                    <span className={cn("size-2 shrink-0 rounded-full", STAGE_DOTS[c.code])} aria-hidden />
-                    {c.label}
-                  </>
-                ),
-                count: c.items.length,
-                active: stage?.code === c.code,
-              })),
-            ]}
-          />
-          {truncated && <p className="text-small text-muted">Les {LIMIT} envois les plus récents.</p>}
-
-          {/* Colonnes empilées sur téléphone, sur deux colonnes sur tablette, côte à côte (défilement horizontal) sur grand écran.
-              relative : les textes sr-only (en absolu) des colonnes hors de vue restent dans la zone qui défile, sans élargir la page. */}
-          <div className="relative grid gap-4 md:grid-cols-2 lg:flex lg:items-start lg:overflow-x-auto lg:pb-2">
-            {columns.map((column) => (
-              <section
-                key={column.code}
-                id={column.code}
-                aria-labelledby={`etape-${column.code}`}
-                className={cn("min-w-0 scroll-mt-24 rounded-panel border border-line bg-surface", stage ? "md:col-span-2 lg:flex-1" : "lg:w-[18rem] lg:shrink-0")}
-              >
-                <header className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
-                  <h2 id={`etape-${column.code}`} className="flex min-w-0 items-center gap-2 font-display text-[15px] text-fg">
-                    <span className={cn("size-2 shrink-0 rounded-full", STAGE_DOTS[column.code])} aria-hidden />
-                    <span className="truncate">{column.label}</span>
-                  </h2>
-                  <span className="inline-grid h-6 min-w-6 place-items-center rounded-full bg-surface-2 px-2 text-micro font-semibold text-fg-2 tabular-nums">
-                    {column.items.length}
-                    <span className="sr-only"> {column.items.length > 1 ? "envois" : "envoi"}</span>
-                  </span>
-                </header>
-                {column.items.length === 0 ? (
-                  <p className="px-4 py-6 text-center text-small text-muted">Aucun envoi</p>
-                ) : (
-                  <ul className={cn(listClass, "lg:max-h-[70vh] lg:overflow-y-auto")}>
-                    {column.items.map((d) => {
-                      const open = !CLOSED_OUTCOMES.includes(d.outcome);
-                      return (
-                        <li key={d.key} className="min-w-0 space-y-2 px-4 py-3.5">
-                          <Link href={d.href} className="line-clamp-2 text-[15px] font-medium text-fg hover:text-accent hover:underline">
-                            {d.title}
-                          </Link>
-                          <Meta>
-                            <MetaItem kind="company" wrap={d.group}>
-                              {d.company}
-                            </MetaItem>
-                            <MetaItem kind="place">{d.place}</MetaItem>
-                            <MetaItem kind="person" title="Client">
-                              {d.client}
-                            </MetaItem>
-                            <MetaItem kind="date">{d.sentLabel}</MetaItem>
-                            <MetaItem kind="email" title="Destinataire">
-                              {d.recipient}
-                            </MetaItem>
-                          </Meta>
-                          {d.accepted && (
-                            <p className="flex items-start gap-1.5 text-small break-words text-success">
-                              <CircleCheck className="mt-0.5 size-[15px] shrink-0" aria-hidden />
-                              <span className="min-w-0">{d.accepted}</span>
-                            </p>
-                          )}
-                          {d.views && (
-                            <p className={cn("flex items-start gap-1.5 text-small", d.views.seen ? "font-medium text-fg-2" : "text-muted")}>
-                              {d.views.seen ? (
-                                <Eye className="mt-0.5 size-[15px] shrink-0 text-accent" aria-hidden />
-                              ) : (
-                                <EyeOff className="mt-0.5 size-[15px] shrink-0" aria-hidden />
-                              )}
-                              <span className="min-w-0">{d.views.text}</span>
-                            </p>
-                          )}
-                          {(d.amount != null || d.nextActionOn) && (
-                            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                              {d.amount != null && <p className="font-semibold text-fg tabular-nums">{formatChf(d.amount)}</p>}
-                              {d.nextActionOn &&
-                                (open ? (
-                                  <Deadline date={d.nextActionOn} label="Prochaine action" today={today} showDate />
-                                ) : (
-                                  <p className="text-small text-muted tabular-nums">Prochaine action le {shortDate(d.nextActionOn, today)}</p>
-                                ))}
-                            </div>
-                          )}
-                          {d.note && (
-                            <p title={d.note} className="line-clamp-3 text-small whitespace-pre-line text-muted">
-                              {d.note}
-                            </p>
-                          )}
-                          <OutcomeForm
-                            action={d.action}
-                            title={d.title}
-                            outcome={d.outcome}
-                            amount={d.amount}
-                            note={d.note}
-                            nextActionOn={d.nextActionOn}
-                          />
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </section>
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
+    </Revele>
   );
 }

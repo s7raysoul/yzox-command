@@ -1,7 +1,10 @@
+import type { Metadata } from "next";
 import { requireUser } from "@/lib/auth";
 import { PageHeader } from "../../page-header";
 import { createCompany } from "../actions";
 import { CompanyForm } from "../company-form";
+
+export const metadata: Metadata = { title: "Nouvelle entreprise" };
 
 export default async function NewCompanyPage() {
   await requireUser();

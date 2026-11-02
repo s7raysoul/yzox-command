@@ -45,10 +45,14 @@ export function vitrineChecklist(company: VitrineCompany, extra: { signer: strin
   };
 }
 
+/** Points faits sur les 7 : même compte pour la pastille de la liste et la case « Vitrine » de la fiche. */
+export function vitrineProgress(checklist: VitrineChecklist): { done: number; total: number } {
+  return { done: VITRINE_ITEMS.filter((item) => checklist[item.key]).length, total: VITRINE_ITEMS.length };
+}
+
 /** Pastille de la liste des entreprises : « Vitrine 3 sur 7 » (orange sous 5), « Vitrine complète » à 7. */
 export function VitrineBadge({ checklist }: { checklist: VitrineChecklist }) {
-  const done = Object.values(checklist).filter(Boolean).length;
-  const total = VITRINE_ITEMS.length;
+  const { done, total } = vitrineProgress(checklist);
   if (done === total) return <Badge tone="success">Vitrine complète</Badge>;
   return (
     <Badge tone={done < 5 ? "warning" : "neutral"}>
@@ -63,6 +67,7 @@ export function VitrineSection({
   name,
   displayName,
   letters,
+  appLetters,
   savedLetters,
   defaultLetters,
   material,
@@ -75,8 +80,12 @@ export function VitrineSection({
   name: string;
   /** Nom vu par le client (raison sociale, sinon nom). */
   displayName: string;
-  /** Lettres du sceau affiché ; savedLetters : celles choisies (null : calculées, defaultLetters). */
+  /**
+   * Lettres du sceau vu par le client (companyCard, sans les voisines : « FS ») ; appLetters : celles de l'application, avec
+   * les voisines (« FSP ») ; savedLetters : celles choisies (null : calculées, defaultLetters).
+   */
   letters: string;
+  appLetters: string;
   savedLetters: string | null;
   defaultLetters: string;
   material: Material;
@@ -110,7 +119,7 @@ export function VitrineSection({
                 <li key={item.key}>
                   <a
                     href={item.href}
-                    className="-mx-2 flex min-h-10 items-start gap-3 rounded-control px-2 py-2 transition-colors hover:bg-surface-2"
+                    className="-mx-2 flex min-h-(--control-h) items-start gap-3 rounded-control px-2 py-2 transition-colors hover:bg-surface-2"
                   >
                     {done ? (
                       <CircleCheck className="mt-px shrink-0 text-success" aria-hidden />
@@ -132,9 +141,17 @@ export function VitrineSection({
         </div>
 
         <section className="space-y-4 border-t border-line pt-6" aria-labelledby="vitrine-sceau">
-          <h3 id="vitrine-sceau" className="font-display text-body font-semibold text-fg">
-            Sceau et couleur
-          </h3>
+          <div>
+            <h3 id="vitrine-sceau" className="font-display text-body font-semibold text-fg">
+              Sceau et couleur
+            </h3>
+            {/* Lettres calculées : l'application distingue les voisines (« FSP »), la page du client garde les siennes (« FS »). */}
+            {letters !== appLetters && (
+              <p className="mt-1 text-small text-muted">
+                Sur la page du client, le sceau porte « {letters} » tant que les lettres ne sont pas choisies ici.
+              </p>
+            )}
+          </div>
           <VitrineMarkForm
             action={saveCompanyMark.bind(null, companyId)}
             letters={savedLetters}

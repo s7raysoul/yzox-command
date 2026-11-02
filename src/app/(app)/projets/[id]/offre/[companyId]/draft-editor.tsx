@@ -1,8 +1,9 @@
 "use client";
 
 import { Send } from "lucide-react";
-import { startTransition, useActionState, useState } from "react";
+import { startTransition, useActionState, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/components/ui/cn";
 import { Field, FormMessage, inputClass, labelClass, selectClass, textareaClass } from "@/components/ui/field";
 import type { OfferContent, OfferKind } from "@/offers/draft";
 import type { DraftActionState } from "../actions";
@@ -38,6 +39,15 @@ export function DraftEditor({
   const sendLabel = isOffer ? "Valider et envoyer les questions" : "Valider et envoyer l'e-mail";
   const canSend = Boolean(sendFrom) && (isOffer ? content.questions.length > 0 : true);
 
+  // Arrivée par un lien « Il manque » d'À valider (#destinataire, #texte) : le focus va au champ à compléter.
+  useEffect(() => {
+    const hash = window.location.hash;
+    if (hash !== "#destinataire" && hash !== "#texte") return;
+    const target = document.getElementById(hash.slice(1));
+    const field = target?.matches("input, textarea") ? target : target?.querySelector<HTMLElement>("input, textarea");
+    field?.focus({ preventScroll: true });
+  }, []);
+
   return (
     <form
       action={formAction}
@@ -47,7 +57,8 @@ export function DraftEditor({
         const form = e.currentTarget;
         const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
         const formData = new FormData(form, submitter);
-        if (formData.get("intent") === "send") {
+        const sending = formData.get("intent") === "send" || formData.get("intent") === "resend";
+        if (sending) {
           const to = String(formData.get("recipient_email") ?? "").trim();
           if (!to) {
             alert("Indiquez d'abord l'adresse du destinataire.");
@@ -55,7 +66,7 @@ export function DraftEditor({
           }
           if (!confirm(`Envoyer maintenant à ${to}, depuis ${sendFrom} ?`)) return;
         }
-        setIntent(formData.get("intent") === "send" ? "send" : "save");
+        setIntent(sending ? "send" : "save");
         startTransition(() => formAction(formData));
       }}
       className="space-y-5"
@@ -64,18 +75,28 @@ export function DraftEditor({
         label={isOffer ? "Destinataire des questions (adjudicateur)" : "Destinataire (architecte ou maître d'ouvrage)"}
         hint={sendFrom ? `Envoi depuis ${sendFrom}.` : undefined}
       >
-        <input name="recipient_email" type="email" defaultValue={recipient ?? ""} placeholder="adresse@exemple.ch" className={inputClass} />
+        <input
+          id="destinataire"
+          name="recipient_email"
+          type="email"
+          defaultValue={recipient ?? ""}
+          placeholder="adresse@exemple.ch"
+          className={cn(inputClass, "scroll-mt-24")}
+        />
       </Field>
 
-      <Field label="Objet">
-        <input name="email_subject" defaultValue={content.email_subject} className={inputClass} />
-      </Field>
-
-      {!isOffer && (
-        <Field label="E-mail à l'architecte ou au maître d'ouvrage">
-          <textarea name="email_body" rows={9} defaultValue={content.email_body} className={textareaClass} />
+      {/* Texte qui partirait (prise de contact : objet et e-mail ; offre : les questions, plus bas). */}
+      <div id={isOffer ? undefined : "texte"} className="scroll-mt-24 space-y-5">
+        <Field label="Objet">
+          <input name="email_subject" defaultValue={content.email_subject} className={inputClass} />
         </Field>
-      )}
+
+        {!isOffer && (
+          <Field label="E-mail à l'architecte ou au maître d'ouvrage">
+            <textarea name="email_body" rows={9} defaultValue={content.email_body} className={textareaClass} />
+          </Field>
+        )}
+      </div>
 
       <Field label={isOffer ? "Lettre d'accompagnement de l'offre" : "Courrier postal"}>
         <textarea name="cover_letter" rows={16} defaultValue={content.cover_letter} className={textareaClass} />
@@ -89,9 +110,11 @@ export function DraftEditor({
           <Field label="Présentation des références">
             <textarea name="references_intro" rows={5} defaultValue={content.references_intro} className={textareaClass} />
           </Field>
-          <Field label="Questions à poser à l'adjudicateur" hint="Une question par ligne.">
-            <textarea name="questions" rows={5} defaultValue={content.questions.join("\n")} className={textareaClass} />
-          </Field>
+          <div id="texte" className="scroll-mt-24">
+            <Field label="Questions à poser à l'adjudicateur" hint="Une question par ligne.">
+              <textarea name="questions" rows={5} defaultValue={content.questions.join("\n")} className={textareaClass} />
+            </Field>
+          </div>
         </>
       )}
 
@@ -121,7 +144,8 @@ export function DraftEditor({
           <Button
             type="submit"
             name="intent"
-            value="send"
+            // « Renvoyer » seulement pour un brouillon déjà parti quand la page a été ouverte : un ancien onglet ne renvoie pas.
+            value={sentAt ? "resend" : "send"}
             variant="success"
             icon={<Send aria-hidden />}
             loading={pending && intent === "send"}

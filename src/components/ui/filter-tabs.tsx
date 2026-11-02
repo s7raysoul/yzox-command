@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { formatCount } from "@/estimates/numbers";
 import { cn } from "./cn";
 import { TabsScroller } from "./tabs-scroller";
 
@@ -7,7 +8,7 @@ export type FilterTab = { href: string; label: React.ReactNode; count?: number |
 /**
  * Filtres en liens (onglets soulignés) : chaque onglet change un paramètre de l'adresse.
  * Toujours sur une ligne : défilement horizontal, avec un fondu sur le bord qui cache des onglets ;
- * l'onglet actif est ramené dans la vue à l'affichage.
+ * l'onglet actif est ramené dans la vue à l'affichage. Actif à l'encre, comme la barre d'onglets et la case active d'un cartouche.
  */
 export function FilterTabs({ tabs, label, className }: { tabs: FilterTab[]; label: string; className?: string }) {
   return (
@@ -20,8 +21,8 @@ export function FilterTabs({ tabs, label, className }: { tabs: FilterTab[]; labe
             scroll={false}
             aria-current={tab.active ? "page" : undefined}
             className={cn(
-              "relative inline-flex h-10 shrink-0 items-center gap-2 rounded-t-[8px] border-b-2 px-3 focus-visible:outline-offset-[-2px] text-small font-medium whitespace-nowrap transition-colors",
-              tab.active ? "border-accent text-fg" : "border-transparent text-muted hover:border-line-strong hover:text-fg",
+              "relative inline-flex h-(--control-h) shrink-0 items-center gap-2 rounded-t-[8px] border-b-2 px-3 focus-visible:outline-offset-[-2px] text-small font-medium whitespace-nowrap transition-colors",
+              tab.active ? "border-ink text-fg" : "border-transparent text-muted hover:border-line-strong hover:text-fg",
             )}
           >
             {tab.label}
@@ -29,10 +30,10 @@ export function FilterTabs({ tabs, label, className }: { tabs: FilterTab[]; labe
               <span
                 className={cn(
                   "inline-grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-micro tabular-nums",
-                  tab.active ? "bg-accent-soft text-accent" : "bg-surface-2 text-muted",
+                  tab.active ? "bg-surface-2 text-fg" : "bg-surface-2 text-muted",
                 )}
               >
-                {tab.count.toLocaleString("fr-CH")}
+                {formatCount(tab.count)}
               </span>
             )}
           </Link>

@@ -1,15 +1,18 @@
 "use client";
 
-import { CornerDownLeft, FileText, LayoutList, LoaderCircle, Search } from "lucide-react";
+import { CornerDownLeft, FileText, LayoutList, LoaderCircle, MapPin, Search } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Dialog } from "@/components/ui/dialog";
 import { Meta, MetaItem } from "@/components/ui/meta";
+import { Sceau } from "@/components/ui/sceau";
 import { Tag } from "@/components/ui/tag";
+import { formatCount } from "@/estimates/numbers";
 import { shortDate } from "@/lib/format";
+import { communePlace } from "@/map/territory";
 import { ALL_PAGES, PASSWORD_ITEM, QUICK_ACTIONS, type NavItem } from "./nav";
-import { searchProjects, type ProjectHit } from "./search-actions";
+import { searchEverything, type CommuneHit, type ProjectHit, type QuoteHit, type SearchResults } from "./search-actions";
 
 const DEBOUNCE_MS = 200;
 
@@ -70,10 +73,31 @@ export function PaletteProvider({ children }: { children: React.ReactNode }) {
 
 type Option =
   | { id: string; href: string; kind: "action" | "page"; page: NavItem }
+  | { id: string; href: string; kind: "commune"; commune: CommuneHit }
+  | { id: string; href: string; kind: "quote"; quote: QuoteHit }
   | { id: string; href: string; kind: "project"; project: ProjectHit }
   | { id: string; href: string; kind: "all-projects" };
 
-const ALL_PROJECTS_HREF = "/projets";
+// Au-delà de 8 projets trouvés, la liste complète prend le relais (« Voir tous les projets »).
+const PROJECT_LIMIT = 8;
+const NO_RESULTS: SearchResults = { projects: [], communes: [], quotes: [] };
+
+/** Liste de Projets sur la même recherche, vue « Tous » : les mêmes projets que la palette, et les suivants. */
+function allProjectsHref(term: string) {
+  return `/projets?${new URLSearchParams({ q: term, vue: "tous" }).toString()}`;
+}
+
+/** « Lancy, GE : 36 chantiers, dont 27 pertinents » (espace insécable avant « : ») ; « Carouge (GE) » s'écrit « Carouge, GE ». */
+function communeLine(c: CommuneHit) {
+  const plural = (count: number, word: string) => `${formatCount(count)} ${word}${count > 1 ? "s" : ""}`;
+  return `${communePlace(c.commune, c.canton)}\u00a0: ${plural(c.projects, "chantier")}${c.relevant > 0 ? `, dont ${plural(c.relevant, "pertinent")}` : ""}`;
+}
+
+/** Liste de Projets d'une commune, avec son canton : deux communes du même nom (Cressier NE et FR) ne s'y mêlent pas, et la
+ *  liste compte ce que la ligne annonce. */
+function communeHref(c: CommuneHit) {
+  return `/projets?${new URLSearchParams({ commune: c.commune, canton: c.canton, vue: "tous" }).toString()}`;
+}
 
 /** Texte comparable : minuscules, sans accents. */
 function fold(text: string) {
@@ -83,7 +107,7 @@ function fold(text: string) {
 function PaletteBody({ onDone }: { onDone: () => void }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
-  const [projects, setProjects] = useState<ProjectHit[]>([]);
+  const [results, setResults] = useState<SearchResults>(NO_RESULTS);
   const [searching, setSearching] = useState(false);
   const [failed, setFailed] = useState(false);
   // Rien de présélectionné avant la saisie : les flèches choisissent.
@@ -102,13 +126,21 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
   }, [query]);
 
   const term = query.trim();
-  // Aucun projet trouvé : proposer la liste complète plutôt qu'une impasse.
-  const showAllProjects = term.length >= 2 && !searching && projects.length === 0;
+  const { projects, communes, quotes } = results;
+  // Aucun projet trouvé, ou 8 (il y en a peut-être d'autres) : la liste de Projets sur la même recherche.
+  const showAllProjects = term.length >= 2 && !searching && !failed && (projects.length === 0 || projects.length >= PROJECT_LIMIT);
   const options: Option[] = [
     ...actions.map((page) => ({ id: `${baseId}-a-${page.href}`, href: page.href, kind: "action" as const, page })),
     ...pages.map((page) => ({ id: `${baseId}-p-${page.href}`, href: page.href, kind: "page" as const, page })),
+    ...communes.map((commune) => ({
+      id: `${baseId}-c-${commune.canton}-${commune.commune}`,
+      href: communeHref(commune),
+      kind: "commune" as const,
+      commune,
+    })),
+    ...quotes.map((quote) => ({ id: `${baseId}-d-${quote.id}`, href: `/entreprises/${quote.companyId}/devis/${quote.id}`, kind: "quote" as const, quote })),
     ...projects.map((project) => ({ id: `${baseId}-r-${project.id}`, href: `/projets/${project.id}`, kind: "project" as const, project })),
-    ...(showAllProjects ? [{ id: `${baseId}-all`, href: ALL_PROJECTS_HREF, kind: "all-projects" as const }] : []),
+    ...(showAllProjects ? [{ id: `${baseId}-all`, href: allProjectsHref(term), kind: "all-projects" as const }] : []),
   ];
   const current = active < 0 ? -1 : Math.min(active, options.length - 1);
 
@@ -119,7 +151,7 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
     const term = value.trim();
     const id = ++request.current;
     if (term.length < 2) {
-      setProjects([]);
+      setResults(NO_RESULTS);
       setSearching(false);
       setFailed(false);
       return;
@@ -127,13 +159,13 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
     setSearching(true);
     timer.current = setTimeout(async () => {
       try {
-        const hits = await searchProjects(term);
+        const hits = await searchEverything(term);
         if (id !== request.current) return;
-        setProjects(hits);
+        setResults(hits);
         setFailed(false);
       } catch {
         if (id !== request.current) return;
-        setProjects([]);
+        setResults(NO_RESULTS);
         setFailed(true);
       } finally {
         if (id === request.current) setSearching(false);
@@ -166,6 +198,8 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
 
   const actionOptions = options.filter((o) => o.kind === "action");
   const pageOptions = options.filter((o) => o.kind === "page");
+  const communeOptions = options.filter((o) => o.kind === "commune");
+  const quoteOptions = options.filter((o) => o.kind === "quote");
   const projectOptions = options.filter((o) => o.kind === "project");
   const allProjectsOption = options.find((o) => o.kind === "all-projects");
 
@@ -196,8 +230,8 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
           aria-controls={listId}
           aria-autocomplete="list"
           aria-activedescendant={options[current]?.id}
-          aria-label="Rechercher une page ou un projet"
-          placeholder="Projet, commune ou n° de dossier"
+          aria-label="Rechercher une page, un projet, une commune ou un devis"
+          placeholder="Projet, commune, n° de dossier ou de devis"
           autoComplete="off"
           spellCheck={false}
           value={query}
@@ -206,7 +240,7 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
           className="h-14 min-w-0 flex-1 bg-transparent text-base text-fg placeholder:text-muted focus:outline-none focus-visible:outline-none lg:text-[15px]"
         />
         {searching && <LoaderCircle className="animate-spin text-muted motion-reduce:animate-none" aria-hidden />}
-        <button type="button" onClick={onDone} className="-mr-2 h-10 shrink-0 rounded-control px-2 text-small font-medium text-accent hover:bg-accent-soft">
+        <button type="button" onClick={onDone} className="-mr-2 h-(--control-h) shrink-0 rounded-control px-2 text-small font-medium text-accent hover:bg-accent-soft">
           Fermer
         </button>
       </div>
@@ -215,6 +249,42 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
       <div id={listId} role="listbox" aria-label="Résultats" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 lg:max-h-[min(60vh,520px)]">
         {actionOptions.length > 0 && <Group label="Actions">{pageRows(actionOptions)}</Group>}
         {pageOptions.length > 0 && <Group label="Aller à">{pageRows(pageOptions)}</Group>}
+
+        {communeOptions.length > 0 && (
+          <Group label="Communes">
+            {communeOptions.map((option) => {
+              if (option.kind !== "commune") return null;
+              const index = options.indexOf(option);
+              return (
+                <OptionRow key={option.id} option={option} selected={index === current} onHover={() => setActive(index)} onPick={onDone}>
+                  <MapPin className="text-muted" aria-hidden />
+                  <span className="min-w-0 flex-1 text-fg">{communeLine(option.commune)}</span>
+                </OptionRow>
+              );
+            })}
+          </Group>
+        )}
+
+        {quoteOptions.length > 0 && (
+          <Group label="Devis">
+            {quoteOptions.map((option) => {
+              if (option.kind !== "quote") return null;
+              const index = options.indexOf(option);
+              const q = option.quote;
+              return (
+                <OptionRow key={option.id} option={option} selected={index === current} onHover={() => setActive(index)} onPick={onDone}>
+                  <Sceau letters={q.letters} material={q.material} size={20} className="mt-0.5 self-start" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-fg">
+                      Devis n° {q.number}, {q.company}
+                    </span>
+                    {q.title && <span className="block truncate text-small text-muted">{q.title}</span>}
+                  </span>
+                </OptionRow>
+              );
+            })}
+          </Group>
+        )}
 
         {term.length >= 2 && (
           <Group label="Projets">
@@ -228,7 +298,7 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
                   <span className="min-w-0 flex-1">
                     <span className="line-clamp-2 text-fg">{p.title}</span>
                     <Meta className="mt-1 gap-x-3">
-                      <MetaItem kind="place">{[p.commune, p.canton].filter(Boolean).join(", ")}</MetaItem>
+                      <MetaItem kind="place">{p.commune ? communePlace(p.commune, p.canton) : p.canton}</MetaItem>
                       <MetaItem kind="date">{p.publishedOn && `Publié le ${shortDate(p.publishedOn)}`}</MetaItem>
                       <MetaItem kind="reference">{p.reference}</MetaItem>
                       <Tag kind={p.kind} />
@@ -250,7 +320,7 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
                 onPick={onDone}
               >
                 <LayoutList className="text-muted" aria-hidden />
-                <span className="min-w-0 flex-1 truncate">Ouvrir la liste des projets et ses filtres</span>
+                <span className="min-w-0 flex-1 truncate">Voir tous les projets</span>
               </OptionRow>
             )}
           </Group>

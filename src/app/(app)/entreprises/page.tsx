@@ -1,7 +1,8 @@
 import { Building2, ChevronRight, Plus } from "lucide-react";
+import type { Metadata } from "next";
 import Link from "next/link";
+import { markLettersFor } from "@/brand/mark";
 import { materialFor } from "@/brand/material";
-import { markLetters } from "@/brand/mark";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -14,6 +15,8 @@ import { CFC_LABELS } from "@/lib/referentiels";
 import { companiesWithMail } from "@/mail/send";
 import { PageHeader } from "../page-header";
 import { VitrineBadge, vitrineChecklist } from "./[id]/vitrine-section";
+
+export const metadata: Metadata = { title: "Entreprises" };
 
 // Métiers affichés par ligne ; le reste est résumé (« +3 »).
 const TRADES_SHOWN = 4;
@@ -32,6 +35,8 @@ export default async function CompaniesPage() {
     companiesWithMail(),
   ]);
   const signers = new Map((signatures ?? []).map((s) => [s.company_id, s.signer_name]));
+  // Lettres avec voisines (« FSC », « FSP ») : les mêmes sceaux que dans le reste de l'application.
+  const letters = markLettersFor(companies ?? []);
 
   return (
     <div className="space-y-8 lg:space-y-10">
@@ -55,7 +60,7 @@ export default async function CompaniesPage() {
                 <li key={c.id}>
                   <Link href={`/entreprises/${c.id}`} className={companyRowClass}>
                     {/* Sceau carré de l'entreprise, à côté de son nom (jamais rond : il ne se confond pas avec un membre de l'équipe). */}
-                    <Sceau letters={markLetters(c.name, c.mark_letters)} material={materialFor(c.cfc_codes)} size={40} className="mt-0.5" />
+                    <Sceau letters={letters.get(c.id) ?? "?"} material={materialFor(c.cfc_codes)} size={40} className="mt-0.5" />
                     <div className="min-w-0 flex-1">
                       <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
                         <h2 className="min-w-0 truncate font-sans text-body font-medium text-fg">{c.name}</h2>

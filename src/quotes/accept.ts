@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
 import { brandColorError, markLetters, normalizeHex } from "@/brand/mark";
 import { materialFor, type Material } from "@/brand/material";
-import { formatAmount } from "@/estimates/numbers";
+import { formatAmount, round2 } from "@/estimates/numbers";
 import type { Database } from "@/lib/database.types";
 import { formatDate, formatDateTime, todayZurich } from "@/lib/format";
 import { siteUrl } from "@/lib/site-url";
@@ -14,6 +14,8 @@ import { signatureBlock } from "@/offers/emails";
 import { nextQuoteMilestones } from "@/offers/outcomes";
 import { alertTeam } from "@/push/send";
 import { ambianceFor, type Ambiance } from "./ambiance";
+import { displayPositions, quoteAmounts } from "./amounts";
+import { hasClientLink } from "./channel";
 import { ACCEPTED_NAME_MAX, ACCEPTED_NAME_MIN, acceptConsent } from "./client-space-rules";
 import { loadLogo, type Logo } from "./logo";
 import { parseChosenOptions, quoteOptions, quoteTotals, readPositions, type QuotePosition } from "./positions";
@@ -21,7 +23,8 @@ import { pngDataUrl, readSentPresign } from "./presign";
 import { parseSignature, proofHash, sha256Hex } from "./signature";
 import { pickQuoteSite, type QuoteSite } from "./site";
 
-// Acceptation d'un devis en ligne par le client, depuis le lien personnel de l'e-mail d'envoi. Le lien porte un jeton
+// Acceptation d'un devis en ligne par le client, depuis le lien personnel de l'e-mail d'envoi ou du lien de signature partagé
+// par le patron (WhatsApp, SMS). Le lien porte un jeton
 // aléatoire dont seule l'empreinte est enregistrée ; il ne vaut que pour la version envoyée, jusqu'à la fin de sa validité,
 // et plus du tout si l'équipe a classé le devis « Perdu ». Pages publiques : tout est lu et écrit avec la clé de service,
 // à partir de l'empreinte du jeton seulement (aucun autre devis n'est accessible). Serveur seulement.
@@ -74,7 +77,7 @@ export const ACCEPT_COMPANY_COLUMNS =
 
 // Lieu des travaux : le projet lié (jamais recopié sur le devis), sinon l'adresse du client localisée.
 const QUOTE_COLUMNS =
-  `id, company_id, status, number, title, version, sent_at, sent_version, sent_message_id, positions, outcome, replied_at, quoted_at, accept_until, accepted_at, accepted_name, accepted_version, accepted_title, accepted_gross, client_name, client_address, sent_to, project_id, site_lat, site_lon, site_label, show_site, projects(lat, lon, address, commune, canton), companies(${ACCEPT_COMPANY_COLUMNS})` as const;
+  `id, company_id, status, number, title, version, sent_at, sent_version, sent_channel, positions, total, outcome, outcome_amount, replied_at, quoted_at, accept_until, accepted_at, accepted_name, accepted_version, accepted_title, accepted_net, accepted_gross, client_name, client_address, sent_to, project_id, site_lat, site_lon, site_label, show_site, projects(lat, lon, address, commune, canton), companies(${ACCEPT_COMPANY_COLUMNS})` as const;
 
 /** Lendemain du dernier jour de validité (AAAA-MM-JJ), pour « n'est plus valable depuis le … ». */
 function dayAfter(day: string) {
@@ -82,7 +85,8 @@ function dayAfter(day: string) {
 }
 
 /**
- * Devis désigné par le jeton, s'il est encore valable (envoyé par e-mail, non modifié depuis l'envoi, pas classé « Perdu ») ;
+ * Devis désigné par le jeton, s'il est encore valable (envoyé par e-mail ou par un lien, non modifié depuis l'envoi, pas
+ * classé « Perdu ») ;
  * `expired` : la date de validité imprimée sur le devis est passée, il ne peut plus être accepté.
  */
 async function readByToken(token: string) {
@@ -120,7 +124,8 @@ export async function replacedQuoteByToken(token: string) {
 export type TokenQuote = NonNullable<Awaited<ReturnType<typeof quoteByToken>>>;
 
 export function usableQuote(quote: TokenQuote) {
-  if (!quote.companies || quote.status !== "done" || quote.sent_message_id === null || quote.sent_version === null) return null;
+  // Remis en main propre depuis (nouvelle version notée sans lien) : l'ancien lien n'ouvre plus le devis.
+  if (!quote.companies || quote.status !== "done" || !hasClientLink(quote) || quote.sent_version === null) return null;
   // Devis accepté dans la version envoyée, même s'il a été modifié depuis : le client retrouve son acceptation.
   const accepted = quote.accepted_at !== null && quote.accepted_version === quote.sent_version;
   if (!accepted && (quote.version !== quote.sent_version || quote.outcome === "perdu" || !quote.accept_until)) return null;
@@ -305,6 +310,7 @@ export async function acceptView(token: string): Promise<AcceptView> {
       : Promise.resolve({ data: null }),
   ]);
   const showDetail = !accepted || quote.accepted_version === quote.version;
+  const chosenOptions = accepted ? readChosenOptions(proof?.chosen_options) : [];
   return {
     state: accepted ? "accepted" : expired ? "expired" : "open",
     company,
@@ -318,14 +324,28 @@ export async function acceptView(token: string): Promise<AcceptView> {
     daysLeft: accepted || !quote.accept_until ? null : daysUntil(quote.accept_until),
     acceptedAt: accepted ? quote.accepted_at : null,
     acceptedName: accepted ? quote.accepted_name : null,
-    chosenOptions: accepted ? readChosenOptions(proof?.chosen_options) : [],
+    chosenOptions,
     confirmationSent: Boolean(proof?.confirmation_sent_at),
     pdf: Boolean(count),
-    detail: showDetail ? acceptDetail(positions) : null,
+    detail: showDetail ? quoteDetail(quote, new Set(chosenOptions.map((o) => o.index))) : null,
     paymentTerms: filled(quote.companies.quote_payment_terms),
     site: pickQuoteSite({ project: quote.projects, quote }),
     presign: presign ? { src: pngDataUrl(presign.png), name: presign.name, role: presign.role, at: presign.at } : null,
   };
+}
+
+/**
+ * Postes et totaux de la version courante tels que le client les voit : pour la version acceptée, les lignes qui font le HT
+ * accepté (displayPositions), jamais un recalcul qui diffère d'un centime ; sinon le calcul de la version. Les totaux sont
+ * ceux du devis de base (les options choisies ont leur bloc) : sans option choisie, exactement le HT et le TTC acceptés.
+ */
+export function quoteDetail(quote: Parameters<typeof displayPositions>[0], chosen: ReadonlySet<number> = new Set()): AcceptDetail {
+  const detail = acceptDetail(displayPositions(quote, chosen));
+  const amounts = quoteAmounts(quote, chosen);
+  if (amounts.source === "accepte" && chosen.size === 0) {
+    detail.totals = { ...detail.totals, net: amounts.net, vat: round2(amounts.gross - amounts.net), gross: amounts.gross };
+  }
+  return detail;
 }
 
 /** Postes montrés au client et totaux de la version donnée. */

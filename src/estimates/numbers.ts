@@ -65,6 +65,11 @@ export function formatAmount(value: number) {
   return swiss(value, 2, true);
 }
 
+/** Décompte : « 1'061 », « 36 ». Remplace toLocaleString("fr-CH") à l'écran (serveur et navigateur écrivent pareil). */
+export function formatCount(value: number) {
+  return swiss(value, 0, false);
+}
+
 /**
  * Variation de prix saisie comme « 2.5 », « +2,5 » ou « -1 % » : entre -50 et +100, deux décimales au plus
  * (la fonction SQL index_price_items applique les mêmes limites).

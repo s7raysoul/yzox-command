@@ -1,11 +1,15 @@
 import { Receipt, Search, SearchX } from "lucide-react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { cache } from "react";
+import { shortCompanyName } from "@/app/(app)/tri/labels";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { EmptyState } from "@/components/ui/empty-state";
 import { inputClass } from "@/components/ui/field";
 import { Panel } from "@/components/ui/panel";
+import { formatCount } from "@/estimates/numbers";
 import { requireUser } from "@/lib/auth";
 import { UUID_RE } from "@/lib/validation";
 import { PageHeader } from "../../../page-header";
@@ -17,6 +21,19 @@ import { AddPriceItemForm, PriceItemRow } from "./price-item-row";
 const PAGE = 1000;
 const MAX_ITEMS = 10_000;
 
+/** L'entreprise, lue une fois pour le titre de l'onglet et la page (cache de React). */
+const loadCompany = cache(async (id: string) => {
+  if (!UUID_RE.test(id)) return null;
+  const { supabase } = await requireUser();
+  const { data } = await supabase.from("companies").select("id, name").eq("id", id).maybeSingle();
+  return data;
+});
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const company = await loadCompany((await params).id);
+  return { title: company ? `Prix de ${shortCompanyName(company.name)}` : "Page introuvable" };
+}
+
 export default async function PriceLibraryPage({
   params,
   searchParams,
@@ -27,11 +44,9 @@ export default async function PriceLibraryPage({
   const { id } = await params;
   const { q } = await searchParams;
   const search = (q ?? "").trim().slice(0, 100);
-  if (!UUID_RE.test(id)) notFound();
-  const { supabase } = await requireUser();
-
-  const { data: company } = await supabase.from("companies").select("id, name").eq("id", id).maybeSingle();
+  const company = await loadCompany(id);
   if (!company) notFound();
+  const { supabase } = await requireUser();
 
   // Toute la bibliothèque, par pages de 1000 lignes (limite du serveur).
   const items: { id: string; cfc: string | null; designation: string; unit: string | null; unit_price: number; notes: string | null }[] = [];
@@ -96,7 +111,7 @@ export default async function PriceLibraryPage({
         title="Prix unitaires"
         description={
           total
-            ? `${total.toLocaleString("fr-CH")} prix${search ? ` pour « ${search} »` : ""}, triés par code CFC.`
+            ? `${formatCount(total)} prix${search ? ` pour « ${search} »` : ""}, triés par code CFC.`
             : search
               ? `Aucun prix pour « ${search} ».`
               : "Ajoutez vos prix un par un ou importez votre liste."
@@ -162,7 +177,7 @@ export default async function PriceLibraryPage({
         )}
         {total != null && total > items.length && (
           <p className="border-t border-line px-5 pt-3 pb-1 text-small text-muted lg:px-6">
-            Les {items.length.toLocaleString("fr-CH")} premiers sur {total.toLocaleString("fr-CH")} : affinez la recherche.
+            Les {formatCount(items.length)} premiers sur {formatCount(total)} : affinez la recherche.
           </p>
         )}
       </Panel>

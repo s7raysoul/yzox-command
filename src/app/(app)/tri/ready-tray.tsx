@@ -7,6 +7,7 @@ import { Button, ButtonLink, buttonClass } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Matiere } from "@/components/ui/matiere";
 import { Panel, listClass } from "@/components/ui/panel";
+import { displayHeading } from "@/lib/sentence-case";
 import { ConfirmSendDialog } from "../a-valider/send-controls";
 import { addToMail, regenerateContact, sendContactNow } from "../projets/[id]/contact/actions";
 import { count } from "./labels";
@@ -26,6 +27,11 @@ async function copy(text: string) {
   } catch {
     return false;
   }
+}
+
+/** Titre affiché d'un message commun : en casse de phrase s'il crie, comme la carte du tri (ReadyContact n'a pas la commune). */
+function rowHeading(contact: ReadyContact) {
+  return displayHeading({ title: contact.heading, description: null, nature: null, commune: null });
 }
 
 function Companies({ contact }: { contact: ReadyContact }) {
@@ -76,7 +82,7 @@ function ContactRow({
   }
 
   const outbound = (kind: "mail" | "call") =>
-    rememberOutbound({ contactId: contact.id, kind, recipient: contact.recipientName ?? contact.recipientEmail ?? contact.recipientPhone ?? "", project: contact.heading });
+    rememberOutbound({ contactId: contact.id, kind, recipient: contact.recipientName ?? contact.recipientEmail ?? contact.recipientPhone ?? "", project: rowHeading(contact) });
 
   let state: React.ReactNode = null;
   let actions: React.ReactNode = null;
@@ -120,7 +126,7 @@ function ContactRow({
       </p>
     );
     actions = (
-      <Link href="/tri/courrier" className="inline-flex min-h-10 items-center text-small font-medium text-accent hover:underline">
+      <Link href="/tri/courrier" className="inline-flex min-h-(--control-h) items-center text-small font-medium text-accent hover:underline">
         Voir le courrier ({mailCount})
       </Link>
     );
@@ -213,7 +219,7 @@ function ContactRow({
     <li className="space-y-2.5 px-5 py-4 lg:px-6">
       <div className="min-w-0 space-y-1">
         <Link href={editHref} className="line-clamp-2 font-medium text-fg hover:text-accent hover:underline">
-          {contact.heading}
+          {rowHeading(contact)}
         </Link>
         <div className="flex min-w-0 flex-col gap-1 text-small text-muted">
           <Companies contact={contact} />
@@ -226,7 +232,7 @@ function ContactRow({
       {state}
       {contact.channel === "telephone" && contact.callScript && contact.status === "pret" && contact.placeholders === 0 && (
         <details className="group text-small">
-          <summary className="inline-flex min-h-10 cursor-pointer list-none items-center gap-1 font-medium text-accent [&::-webkit-details-marker]:hidden">
+          <summary className="inline-flex min-h-(--control-h) cursor-pointer list-none items-center gap-1 font-medium text-accent [&::-webkit-details-marker]:hidden">
             Script d&apos;appel
             <ChevronDown className="size-4 transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden />
           </summary>
@@ -251,7 +257,7 @@ function UnknownRow({ contact }: { contact: ReadyContact }) {
     <li className="space-y-2.5 px-5 py-4 lg:px-6">
       <div className="min-w-0 space-y-1">
         <Link href={`/projets/${contact.projectId}/contact`} className="line-clamp-2 font-medium text-fg hover:text-accent hover:underline">
-          {contact.heading}
+          {rowHeading(contact)}
         </Link>
         <div className="text-small text-muted">
           <Companies contact={contact} />
@@ -291,21 +297,41 @@ function UnknownRow({ contact }: { contact: ReadyContact }) {
   );
 }
 
+/** Plateau vide du Tri : sa phrase, ou les brouillons qui peuvent partir (draft_readiness, comme la pastille « À valider »). */
+function EmptyTray({ sendableDrafts }: { sendableDrafts: number }) {
+  if (sendableDrafts <= 0) {
+    return <p className="px-5 pt-1 pb-3 text-small text-muted lg:px-6">Rien à envoyer pour l&apos;instant : « On y va » prépare un message commun.</p>;
+  }
+  return (
+    <div className="px-5 pb-2 lg:px-6">
+      <p className="text-small text-muted">
+        Aucun message commun prêt.{" "}
+        {sendableDrafts > 1 ? `${sendableDrafts} brouillons peuvent partir.` : "1 brouillon peut partir."}
+      </p>
+      <Link href="/a-valider" className="inline-flex min-h-(--control-h) items-center text-small font-medium text-accent hover:underline">
+        Ouvrir À valider
+      </Link>
+    </div>
+  );
+}
+
 /**
  * Plateau « Prêts à partir » : un message commun par ligne, envoyé d'un geste (e-mail, courrier ou appel). Rafraîchi toutes
  * les 4 secondes tant qu'un message est en préparation. variant="panel" (À valider) : rien n'est affiché s'il est vide, sauf la
- * confirmation du dernier envoi.
+ * confirmation du dernier envoi. sendableDrafts (Tri seulement) : brouillons qui peuvent partir, annoncés quand le plateau est vide.
  */
 export function ReadyTray({
   contacts,
   variant = "tri",
   title = "Prêts à partir",
   id = "prets",
+  sendableDrafts = 0,
 }: {
   contacts: ReadyContact[];
   variant?: "tri" | "panel";
   title?: string;
   id?: string;
+  sendableDrafts?: number;
 }) {
   const [sent, setSent] = useState<string | null>(null);
   const preparing = contacts.filter((c) => c.status === "preparation").map((c) => c.id);
@@ -325,9 +351,7 @@ export function ReadyTray({
         {sent && <p className="pb-3 text-small text-success">{sent}</p>}
       </div>
       {contacts.length === 0 ? (
-        variant === "tri" && (
-          <p className="px-5 pt-1 pb-3 text-small text-muted lg:px-6">Rien à envoyer pour l&apos;instant : « On y va » prépare un message commun.</p>
-        )
+        variant === "tri" && <EmptyTray sendableDrafts={sendableDrafts} />
       ) : (
         <ul className={listClass}>
           {rows.map((contact) => (

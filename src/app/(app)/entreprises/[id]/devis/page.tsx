@@ -1,18 +1,23 @@
 import { FileText, Library } from "lucide-react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { cache } from "react";
+import { shortCompanyName } from "@/app/(app)/tri/labels";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/components/ui/cn";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Meta, MetaItem } from "@/components/ui/meta";
+import { Montant } from "@/components/ui/montant";
 import { Panel, listClass, rowClass } from "@/components/ui/panel";
-import { formatAmount } from "@/estimates/numbers";
+import { formatCount } from "@/estimates/numbers";
 import { requireUser } from "@/lib/auth";
 import { shortDate } from "@/lib/format";
 import { UUID_RE } from "@/lib/validation";
+import { displayPositions, quoteAmounts } from "@/quotes/amounts";
 import { quoteCompanies } from "@/quotes/companies";
 import { QUOTE_STALE_MS } from "@/quotes/limits";
-import { quoteTotals, readPositions } from "@/quotes/positions";
+import { quoteTotals } from "@/quotes/positions";
 import { PageHeader } from "../../../page-header";
 import { QuoteForm } from "./quote-form";
 
@@ -23,18 +28,35 @@ function isStale(createdAt: string) {
   return Date.now() - Date.parse(createdAt) > QUOTE_STALE_MS;
 }
 
+// Une seule lecture de l'entreprise par requête, pour le titre de l'onglet et pour la page.
+const loadCompany = cache(async (id: string) => {
+  if (!UUID_RE.test(id)) return null;
+  const { supabase } = await requireUser();
+  const { data } = await supabase.from("companies").select("id, name").eq("id", id).maybeSingle();
+  return data;
+});
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const company = await loadCompany((await params).id);
+  return { title: company ? `Devis de ${shortCompanyName(company.name)}` : "Page introuvable" };
+}
+
 export default async function QuotesPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!UUID_RE.test(id)) notFound();
   const { supabase } = await requireUser();
 
-  const [{ data: company }, { count: priceCount }, { data: quotes, count: quoteCount }, choices] = await Promise.all([
-    supabase.from("companies").select("id, name").eq("id", id).maybeSingle(),
+  const [company, { count: priceCount }, { data: quotes, count: quoteCount }, choices] = await Promise.all([
+    loadCompany(id),
     supabase.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", id),
-    // Les postes donnent le total (même règle d'arrondi que la page du devis et le PDF) et les prix manquants.
+    // Les postes donnent le total (même règle d'arrondi que la page du devis et le PDF) et les prix manquants ; un devis
+    // accepté garde ses montants acceptés.
     supabase
       .from("quotes")
-      .select("id, number, title, client_name, status, positions, created_at, sent_at, accepted_at", { count: "exact" })
+      .select(
+        "id, number, title, client_name, status, positions, total, version, created_at, sent_at, accepted_at, accepted_version, accepted_net, accepted_gross, outcome_amount",
+        { count: "exact" },
+      )
       .eq("company_id", id)
       .order("created_at", { ascending: false })
       .limit(MAX_LISTED),
@@ -44,14 +66,14 @@ export default async function QuotesPage({ params }: { params: Promise<{ id: str
   if (!company) notFound();
 
   const rows = (quotes ?? []).map((q) => {
-    const totals = q.status === "done" ? quoteTotals(readPositions(q.positions)) : null;
+    const done = q.status === "done";
     const failed = q.status === "error" || (q.status === "processing" && isStale(q.created_at));
     return {
       ...q,
       failed,
       processing: q.status === "processing" && !failed,
-      total: totals?.net ?? null,
-      missing: totals?.missing ?? 0,
+      total: done ? quoteAmounts(q).net : null,
+      missing: done ? quoteTotals(displayPositions(q)).missing : 0,
     };
   });
 
@@ -112,11 +134,7 @@ export default async function QuotesPage({ params }: { params: Promise<{ id: str
                       <MetaItem kind="date">Créé le {shortDate(q.created_at)}</MetaItem>
                     </Meta>
                   </div>
-                  {q.total !== null && (
-                    <span className="shrink-0 text-right font-medium whitespace-nowrap text-fg tabular-nums">
-                      <span className="sr-only">Total hors taxes </span>CHF {formatAmount(q.total)}
-                    </span>
-                  )}
+                  {q.total !== null && <Montant value={q.total} tax="HT" className="shrink-0 text-right text-fg" />}
                 </Link>
               </li>
             ))}
@@ -124,7 +142,7 @@ export default async function QuotesPage({ params }: { params: Promise<{ id: str
         )}
         {quoteCount != null && quoteCount > rows.length && (
           <p className="border-t border-line px-5 pt-3 pb-1 text-small text-muted lg:px-6">
-            Les {rows.length} devis les plus récents sur {quoteCount.toLocaleString("fr-CH")}.
+            Les {rows.length} devis les plus récents sur {formatCount(quoteCount)}.
           </p>
         )}
       </Panel>

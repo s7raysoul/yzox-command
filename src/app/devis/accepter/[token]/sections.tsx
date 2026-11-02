@@ -9,9 +9,9 @@ import { Panel, panelLinkClass } from "@/components/ui/panel";
 import { Sceau } from "@/components/ui/sceau";
 import { SiteThumb } from "@/components/ui/site-thumb";
 import { formatAmount, formatQuantity, round2 } from "@/estimates/numbers";
-import { CFC_LABELS } from "@/lib/referentiels";
 import { ambianceSrc } from "@/quotes/ambiance";
 import type { AcceptCompany, AcceptPosition, OpenAcceptView } from "@/quotes/accept";
+import { cfcGroup } from "@/quotes/cfc-group";
 import { VAT_RATE } from "@/quotes/positions";
 import type { QuoteSite } from "@/quotes/site";
 import { AutoHideBar } from "./action-bar";
@@ -54,18 +54,6 @@ function websiteLabel(website: string) {
 function mailtoHref(email: string, subject: string, body?: string) {
   const params = [`subject=${encodeURIComponent(subject)}`, body ? `body=${encodeURIComponent(body)}` : null].filter(Boolean).join("&");
   return `mailto:${email}?${params}`;
-}
-
-/**
- * Groupe CFC d'un poste : le code connu le plus précis dont il dépend (« 214.1 » et « 214.6 » : 214 Charpente ;
- * « 281.6 » : Carrelage (sols)), sinon son code principal sans les décimales.
- */
-function cfcGroup(cfc: string): { code: string; label: string | null } {
-  let best: string | null = null;
-  for (const code of Object.keys(CFC_LABELS)) {
-    if ((cfc === code || cfc.startsWith(`${code}.`) || (cfc.startsWith(code) && !code.includes("."))) && (!best || code.length > best.length)) best = code;
-  }
-  return best ? { code: best, label: CFC_LABELS[best] } : { code: cfc.split(".")[0], label: null };
 }
 
 /** Logo de l'entreprise en data URL (logo privé, transmis dans la page). */

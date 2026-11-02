@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   brouillonsGeste,
   clientGeste,
+  devisPretGeste,
   miseEnRouteGeste,
   relancesGeste,
   signeGeste,
@@ -65,7 +66,8 @@ const quote = (id: string, number: string, client: string | null): PlanQuote => 
 });
 
 const tri = triGeste(triProgress({ decided: 0, due: 20, segments: [], closingSoon: 0, missed: 0, reserve: 0, today: TODAY }))!;
-const brouillons = brouillonsGeste(5)!;
+// Base locale : 4 brouillons peuvent partir (draft_readiness).
+const brouillons = brouillonsGeste(4)!;
 const relances = relancesGeste(3)!;
 
 const alert = (gestures: Geste[], total = gestures.length) => planAlert({ gestures, counts: counts(total) });
@@ -76,7 +78,7 @@ test("alerte du matin : rien à faire, pas d'alerte", () => {
 
 test("alerte du matin : une seule chose à faire, son détail en phrase, ouverte sur l'accueil", () => {
   assert.deepEqual(alert([brouillons]), {
-    title: "Relisez 5 brouillons prêts à partir",
+    title: "Relisez 4 brouillons prêts à partir",
     body: "Destinataire connu : un geste chacun.",
     url: "/",
     tag: "plan",
@@ -86,9 +88,9 @@ test("alerte du matin : une seule chose à faire, son détail en phrase, ouverte
 
 test("alerte du matin : deux et trois choses à faire, puis jamais plus de deux après le titre", () => {
   assert.equal(alert([tri, brouillons])?.title, "Triez les 20 chantiers du jour");
-  assert.equal(alert([tri, brouillons])?.body, "Puis : 5 brouillons à relire.");
-  assert.equal(alert([tri, brouillons, relances])?.body, "Puis : 5 brouillons à relire et 3 relances à valider.");
-  assert.equal(alert([tri, brouillons, relances, miseEnRouteGeste(companies, ctx)!])?.body, "Puis : 5 brouillons à relire et 3 relances à valider.");
+  assert.equal(alert([tri, brouillons])?.body, "Puis : 4 brouillons à relire.");
+  assert.equal(alert([tri, brouillons, relances])?.body, "Puis : 4 brouillons à relire et 3 relances à valider.");
+  assert.equal(alert([tri, brouillons, relances, miseEnRouteGeste(companies, ctx)!])?.body, "Puis : 4 brouillons à relire et 3 relances à valider.");
 });
 
 test("alerte du matin : comme la base locale, les deux devis signés n'en font qu'un ; pastille = choses à faire", () => {
@@ -100,14 +102,17 @@ test("alerte du matin : comme la base locale, les deux devis signés n'en font q
   );
   const signeA = signeGeste(row("signe", "q-2", 210232.98, "2026-10-30T10:00:00Z"), { quote: quote("q-2", "MS 2026-001", "Client Exemple") }, ctx);
   const signeB = signeGeste(row("signe", "q-3", 15960, "2026-10-29T10:00:00Z"), { quote: quote("q-3", "MS 2026-003", null) }, ctx);
-  const message = alert([question, signeA, signeB, miseEnRouteGeste(companies, ctx)!, tri, brouillons], 8);
+  const devisPret = devisPretGeste(row("devis_pret", "q-5", 136.8, "2026-10-31T22:57:15Z"), quote("q-5", "APS 2026-001", "Jean-Pierre Kuntzer -"), ctx);
+  const message = alert([question, signeA, signeB, miseEnRouteGeste(companies, ctx)!, tri, brouillons, devisPret], 9);
   assert.deepEqual(message, {
     title: "Répondez à votre client",
     body: "Puis : 2 devis signés à planifier et 5 fiches d'entreprise à compléter.",
     url: "/",
     tag: "plan",
-    badge: 8,
+    badge: 9,
   });
+  // Un devis prêt seul après le titre : son libellé court.
+  assert.equal(alert([tri, devisPret])?.body, "Puis : un devis prêt à envoyer.");
 });
 
 test("alerte du matin : titre coupé à 60 caractères avec « … »", () => {

@@ -31,7 +31,7 @@ export function TopBar({ name, email }: { name: string; email: string }) {
           <button
             type="button"
             onClick={openPalette}
-            className="grid size-10 place-items-center rounded-full text-fg-2 hover:bg-surface-2"
+            className="grid size-(--control-h) place-items-center rounded-full text-fg-2 hover:bg-surface-2"
             aria-label="Rechercher"
           >
             <Search className="size-5" aria-hidden />

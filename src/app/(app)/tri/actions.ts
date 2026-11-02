@@ -7,7 +7,7 @@ import { addDays } from "@/documents/status";
 import { startJob } from "@/jobs/run";
 import { requireUser } from "@/lib/auth";
 import type { Database, Json, Tables } from "@/lib/database.types";
-import { todayZurich, zurichNowTime } from "@/lib/format";
+import { clockLabel, todayZurich, zurichNowTime } from "@/lib/format";
 import { UUID_RE, isIsoDay } from "@/lib/validation";
 
 // Décisions du tri des chantiers, partagées par l'équipe (la dernière écriture gagne) : garder, écarter, reporter, et
@@ -121,8 +121,7 @@ async function concurrentNotice(supabase: Client, row: Tables<"project_triage"> 
   if (Date.now() - Date.parse(row.decided_at) > CONCURRENT_MS) return null;
   const { data: profile } = await supabase.from("profiles").select("full_name").eq("id", row.decided_by).maybeSingle();
   const firstName = profile?.full_name?.trim().split(/\s+/)[0];
-  const time = zurichNowTime(new Date(row.decided_at)).replace(":", " h ").replace(/^0/, "");
-  return `Déjà trié par ${firstName || "un autre membre"} à ${time}.`;
+  return `Déjà trié par ${firstName || "un autre membre"} à\u00a0${clockLabel(zurichNowTime(new Date(row.decided_at)))}.`;
 }
 
 /** Entreprises proposées sur la carte (pertinentes ou très pertinentes) : gardées avec un écartement ou un report. */

@@ -2,6 +2,7 @@ import { ChevronRight } from "lucide-react";
 import { STALE_MS, collectionHealth } from "@/collectors/health";
 import { cn } from "@/components/ui/cn";
 import { Panel, listClass } from "@/components/ui/panel";
+import { formatCount } from "@/estimates/numbers";
 import { requireUser } from "@/lib/auth";
 import { relativeDateTime, todayZurich, zurichNowTime } from "@/lib/format";
 import { SOURCE_LABELS, SOURCES } from "@/lib/referentiels";
@@ -114,7 +115,7 @@ export async function SourcesPanel({ className }: { className?: string }) {
     <Panel
       id="collecte"
       title="Collecte"
-      description={`${projectsTotal.toLocaleString("fr-CH")} projets au total, collectés chaque matin.`}
+      description={`${formatCount(projectsTotal)} projets au total, collectés chaque matin.`}
       flush
       className={className}
       action={<CollectButton size="sm" />}
@@ -151,7 +152,7 @@ export async function SourcesPanel({ className }: { className?: string }) {
 
 function SourceRow({ line }: { line: SourceLine & { health: ReturnType<typeof sourceHealth> } }) {
   const { source: s, run, health } = line;
-  const total = line.total.toLocaleString("fr-CH");
+  const total = formatCount(line.total);
   const fresh = run?.new_count ?? 0;
   const counts =
     run && health.state !== "off" && health.state !== "running"

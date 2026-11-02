@@ -19,7 +19,8 @@ const CROSSHAIR = "M-11 0H-4M4 0H11M0-11V-4M0 4V11";
 /**
  * Vue aérienne autour du chantier : grille de 5 × 3 tuiles de 256 px, le chantier au centre du cadre, sous une croix de visée.
  * Image réelle : ni voile ni filtre, même en mode sombre. La hauteur se donne par className (au plus 512 px).
- * zoom : 17 (Tri, environ 0,8 m par pixel), 18 pour la parcelle d'un chantier signé ou d'un devis (deux fois plus près).
+ * zoom : 17 (Tri, environ 0,8 m par pixel), 18 pour la parcelle d'un chantier signé ou d'un devis (deux fois plus près) ;
+ * sur la fiche du lieu, 17 ou 16 quand la parcelle ne tient pas dans le cadre au zoom 18 (parcelZoom).
  * Sans coordonnées (appels d'offres simap) : plaque neutre avec la commune.
  */
 export function SiteThumb({
@@ -32,7 +33,7 @@ export function SiteThumb({
   lat: number | null | undefined;
   lon: number | null | undefined;
   label: string | null | undefined;
-  zoom?: 17 | 18;
+  zoom?: 16 | 17 | 18;
   className?: string;
 }) {
   if (lat == null || lon == null || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 85) {

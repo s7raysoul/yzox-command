@@ -2,11 +2,13 @@ import { MessageSquareText, PenLine, Phone } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Panel } from "@/components/ui/panel";
 import { formatAmount } from "@/estimates/numbers";
-import { formatDateTime, relativeDateTime, todayZurich } from "@/lib/format";
+import { longDateTime, relativeDateTime, todayZurich } from "@/lib/format";
 import type { ChosenOption } from "@/quotes/accept";
 
 /** Signaux et messages du client sur le devis envoyé (écrits par le serveur depuis l'espace client du lien). */
 export type ClientActivityData = {
+  /** Canal du dernier envoi : « lien » (lien de signature partagé par le patron) ou « email ». */
+  channel: string | null;
   sentAt: string | null;
   sentTo: string | null;
   viewCount: number;
@@ -14,7 +16,7 @@ export type ClientActivityData = {
   lastViewedAt: string | null;
   pdfDownloadCount: number;
   pdfDownloadedAt: string | null;
-  /** Envoyé par e-mail depuis la mise en service du suivi : sinon, zéro consultation ne veut pas dire « jamais ouvert ». */
+  /** Envoyé (e-mail ou lien) depuis la mise en service du suivi : sinon, zéro consultation ne veut pas dire « jamais ouvert ». */
   viewsTracked: boolean;
   messages: { id: string; kind: string; body: string | null; phone: string | null; created_at: string; quote_version: number }[];
   acceptance: {
@@ -55,9 +57,10 @@ export function ClientActivity({ data }: { data: ClientActivityData }) {
   const today = todayZurich();
   const { acceptance, messages } = data;
   return (
-    <Panel title="Activité du client" description="Consultations du lien envoyé, questions et acceptation, comptées depuis le premier envoi.">
+    <Panel title="Activité du client" description="Consultations du lien envoyé ou partagé, questions et acceptation, comptées depuis le premier envoi.">
       <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Fact label="Envoyé" hint={data.sentTo && <span className="break-all">à {data.sentTo}</span>}>
+        {/* Lien partagé par le patron : l'adresse du client sert aux relances, le devis n'y est pas parti. */}
+        <Fact label={data.channel === "lien" ? "Lien partagé" : "Envoyé"} hint={data.channel !== "lien" && data.sentTo && <span className="break-all">à {data.sentTo}</span>}>
           {data.sentAt ? relativeDateTime(data.sentAt, today) : "Pas encore envoyé"}
         </Fact>
         <Fact label="Consultations" hint={data.firstViewedAt && `Première ${relativeDateTime(data.firstViewedAt, today)}`}>
@@ -85,7 +88,7 @@ export function ClientActivity({ data }: { data: ClientActivityData }) {
               <div>
                 <dt className="text-muted">Signé par</dt>
                 <dd className="font-medium break-words text-fg">
-                  {acceptance.accepted_name}, le {formatDateTime(acceptance.accepted_at)}
+                  {acceptance.accepted_name}, le {longDateTime(acceptance.accepted_at)}
                 </dd>
               </div>
               {acceptance.chosen_options.length > 0 && (
@@ -126,7 +129,7 @@ export function ClientActivity({ data }: { data: ClientActivityData }) {
                 <dd className="text-fg-2">
                   {acceptance.confirmation_sent_at
                     ? // Le PDF n'est joint que s'il avait été gardé à l'envoi, comme son empreinte dans la preuve.
-                      `Envoyée le ${formatDateTime(acceptance.confirmation_sent_at)}${acceptance.pdf_sha256 ? ", avec le PDF accepté" : ""}`
+                      `Envoyée le ${longDateTime(acceptance.confirmation_sent_at)}${acceptance.pdf_sha256 ? ", avec le PDF accepté" : ""}`
                     : "Pas envoyée (adresse ou réglages d'envoi manquants)"}
                 </dd>
               </div>

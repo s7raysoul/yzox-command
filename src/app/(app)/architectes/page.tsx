@@ -1,4 +1,5 @@
 import { Globe, Search, SearchX, Users } from "lucide-react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { localityOf, searchKey } from "@/architects/normalize";
 import { Badge } from "@/components/ui/badge";
@@ -8,9 +9,12 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { inputClass } from "@/components/ui/field";
 import { Meta, MetaItem } from "@/components/ui/meta";
 import { Panel, listClass } from "@/components/ui/panel";
+import { formatCount } from "@/estimates/numbers";
 import { requireUser } from "@/lib/auth";
 import { PageHeader } from "../page-header";
 import { SearchButton } from "./search-button";
+
+export const metadata: Metadata = { title: "Architectes" };
 
 const LIMIT = 200;
 
@@ -71,8 +75,8 @@ export default async function ArchitectsPage({ searchParams }: { searchParams: P
         description={
           count != null && count > 0
             ? search
-              ? `${count} résultat${count > 1 ? "s" : ""} pour « ${search} ».`
-              : `${count} bureau${count > 1 ? "x" : ""}, dont ${withEmail ?? 0} avec e-mail, classés par projets pertinents des 90 derniers jours.`
+              ? `${formatCount(count)} résultat${count > 1 ? "s" : ""} pour « ${search} ».`
+              : `${formatCount(count)} bureau${count > 1 ? "x" : ""}, dont ${formatCount(withEmail ?? 0)} avec e-mail, classés par projets pertinents des 90 derniers jours.`
             : undefined
         }
         actions={<SearchButton />}
@@ -122,7 +126,7 @@ export default async function ArchitectsPage({ searchParams }: { searchParams: P
             <>
               {count != null && count > LIMIT && (
                 <p className="border-b border-line px-5 py-3 text-small text-muted lg:px-6">
-                  Les {LIMIT} premiers bureaux sur {count.toLocaleString("fr-CH")}. Cherchez un nom pour trouver les autres.
+                  Les {LIMIT} premiers bureaux sur {formatCount(count)}. Cherchez un nom pour trouver les autres.
                 </p>
               )}
               <div className={COLUMNS}>
@@ -180,7 +184,7 @@ export default async function ArchitectsPage({ searchParams }: { searchParams: P
                                 <dt className="text-muted xl:sr-only" title={"title" in c ? c.title : undefined}>
                                   {c.label}
                                 </dt>
-                                <dd className={cn("tabular-nums", counterTone(c.key, value))}>{value.toLocaleString("fr-CH")}</dd>
+                                <dd className={cn("tabular-nums", counterTone(c.key, value))}>{formatCount(value)}</dd>
                               </div>
                             );
                           })}

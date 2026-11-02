@@ -38,7 +38,7 @@ export function AccountMenu({ name, email, variant }: { name: string; email: str
       <Menu
         label="Mon compte"
         placement="bottom-end"
-        triggerClassName="grid size-10 place-items-center rounded-full hover:bg-surface-2"
+        triggerClassName="grid size-(--control-h) place-items-center rounded-full hover:bg-surface-2"
         trigger={<Avatar name={name} />}
         header={header}
       >
