@@ -8,6 +8,9 @@ const nextConfig: NextConfig = {
   experimental: {
     // Le proxy (session) met en mémoire le corps des requêtes : il doit accepter les dossiers d'appel d'offres (50 Mo max).
     proxyClientMaxBodySize: "60mb",
+    // Pas de cache Turbopack entre deux builds : restauré par Netlify, il a rendu la feuille de style d'une version
+    // précédente (le chargeur @tailwindcss/turbopack ne l'invalidait pas quand globals.css changeait).
+    turbopackFileSystemCacheForBuild: false,
   },
   turbopack: {
     rules: {
