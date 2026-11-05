@@ -4,7 +4,7 @@ import { newRelevantMatches } from "@/digest/build";
 import type { Database } from "@/lib/database.types";
 import { computeDayPlan } from "@/today/plan";
 import { alertLabels } from "@/today/rules";
-import type { DayPlan } from "@/today/types";
+import type { DayPlan, Geste } from "@/today/types";
 
 // Alertes (Web Push) : envoi côté serveur avec le client admin. Sans clés VAPID, rien n'est envoyé ni affiché.
 
@@ -99,6 +99,16 @@ function clip(text: string, max: number) {
 }
 
 /**
+ * Détail d'une chose à faire seule dans l'alerte. À l'écran, le sigle du devis est écrit devant le détail, qui ne le répète
+ * pas (« Signé hier. ») : l'alerte le remet (« Devis MS 2026-001. Signé hier. »).
+ */
+function seulDetail(geste: Pick<Geste, "detail" | "devisRef">) {
+  const { detail, devisRef } = geste;
+  if (!detail) return "";
+  return !devisRef || detail.includes(devisRef) ? detail : `Devis ${devisRef}. ${detail}`;
+}
+
+/**
  * Alerte du matin : la chose à faire « Maintenant » en titre, les deux suivantes dans la phrase (regroupées par sorte),
  * ouverte sur l'accueil, avec le nombre de choses à faire sur l'icône de l'application (sans envoi). null : rien à faire.
  */
@@ -106,7 +116,7 @@ export function planAlert(plan: Pick<DayPlan, "gestures" | "counts">): PushMessa
   const [first] = plan.gestures;
   if (!first) return null;
   const next = alertLabels(plan.gestures);
-  const body = next.length > 0 ? `Puis : ${next.join(" et ")}.` : (first.detail ?? "");
+  const body = next.length > 0 ? `Puis : ${next.join(" et ")}.` : seulDetail(first);
   return { title: clip(first.title, ALERT_TITLE_MAX), body, url: "/", tag: "plan", badge: plan.counts.gestures };
 }
 

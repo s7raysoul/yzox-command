@@ -11,7 +11,7 @@ import { Panel } from "@/components/ui/panel";
 import { readContactContent } from "@/contacts/content";
 import { requireUser } from "@/lib/auth";
 import { todayZurich } from "@/lib/format";
-import { originHref } from "@/lib/origins";
+import { originHref, originParam } from "@/lib/origins";
 import { displayHeading } from "@/lib/sentence-case";
 import { UUID_RE } from "@/lib/validation";
 import { companiesWithMail } from "@/mail/send";
@@ -40,9 +40,10 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 /** Retour vers la fiche du lieu, avec l'origine qu'elle avait (« Tri », la liste de Projets…), comme le retour de la fiche. */
 function projectBack(id: string, depuis: unknown, liste: unknown) {
-  const origin = typeof depuis === "string" ? originHref(depuis) : null;
+  const value = typeof depuis === "string" ? depuis : null;
+  const origin = originHref(value);
   if (!origin) return `/projets/${id}`;
-  const query = new URLSearchParams({ depuis: origin.origin });
+  const query = new URLSearchParams({ depuis: originParam(value) ?? origin.origin });
   if (origin.origin === "projets" && typeof liste === "string" && liste) query.set("liste", liste);
   return `/projets/${id}?${query.toString()}`;
 }
@@ -80,7 +81,7 @@ export default async function ContactPage({
               </ButtonLink>
             }
           >
-            Touchez « On y va » sur sa carte dans le tri : le message est préparé au nom des entreprises cochées.
+            Touchez « Garder » sur sa carte dans le tri : le message est préparé au nom des entreprises cochées.
           </EmptyState>
         </Panel>
       </div>

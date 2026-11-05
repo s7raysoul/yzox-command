@@ -16,6 +16,7 @@ export type GesteKind =
   | "suivi"
   | "relances"
   | "brouillons"
+  | "questions"
   | "devis_pret"
   | "sans_suite"
   | "part_non_envoyee"
@@ -34,6 +35,7 @@ export const GESTE_ORDER: GesteKind[] = [
   "suivi",
   "relances",
   "brouillons",
+  "questions",
   "devis_pret",
   "sans_suite",
   "part_non_envoyee",
@@ -49,16 +51,19 @@ export type Geste = {
   kind: GesteKind;
   /** Impératif, 70 caractères au plus. */
   title: string;
-  /** Pour l'alerte : « 20 chantiers à trier », « 2 lettres à poster ». */
+  /** Pour l'alerte : « 22 décisions de tri », « 2 lettres à poster ». */
   shortLabel: string;
   /** Une phrase. */
   detail: string | null;
-  /** Montant affiché. */
+  /** Montant affiché : toujours le HT dans l'application interne (décision 7g). */
   amount: { value: number; tax: "HT" | "TTC" } | null;
   /** Montant HT, pour le classement. */
   sortAmount: number;
-  /** Passé à <Deadline>. */
-  due: { date: string; label: string } | null;
+  /**
+   * Passé à <Deadline>. kind : « action » pour une prochaine action du suivi (passée, « En retard »), « fenetre » pour une fin
+   * d'enquête ou un délai d'offre ; passe : libellé du passé de la fenêtre (« Enquête close », « Délai d'offre passé »).
+   */
+  due: { date: string; label: string; kind: "fenetre" | "action"; passe?: string } | null;
   late: boolean;
   eventAt: string | null;
   companies: { id: string; name: string; material: Material }[];
@@ -68,12 +73,21 @@ export type Geste = {
   handleQuoteId: string | null;
   /** Affiche « Ne pas l'envoyer » (devis prêt jamais envoyé). */
   dismissQuoteId: string | null;
-  tone: "signal" | "success" | "warning" | "danger" | "neutral";
+  /**
+   * Ton de la ligne (bande de « Ensuite », tonBande) : jour (aujourd'hui ou en retard), trous, bientot (de 1 à 7 jours),
+   * verifier, gagne, sorti, neutre. Le rouge n'est que pour le jour et les trous (décision 3).
+   */
+  tone: "jour" | "trous" | "bientot" | "verifier" | "gagne" | "sorti" | "neutre";
+  /** Sigle et n° du devis (« MS 2026-002 », sigleDevis) pour une chose à faire sur un devis, sinon null. */
+  devisRef: string | null;
+  /** Fiche du devis (avec ?depuis=accueil) quand devisRef est écrit : le sigle de « Maintenant » y mène. */
+  devisHref: string | null;
   tri?: TriProgress;
 };
 
 export type TriDecision = "garder" | "ecarter" | "plus_tard";
 
+/** Lot de cartes du Tri (décisions prises carte par carte) ; liasses : liasses à viser non vides, comptées à part. */
 export type TriProgress = {
   target: number;
   done: number;
@@ -85,9 +99,10 @@ export type TriProgress = {
   closingDay: string;
   missedYesterday: number;
   reserve: number;
+  liasses: number;
 };
 
-/** Clés renvoyées par la fonction SQL day_counts, toutes entières. */
+/** Clés renvoyées par la fonction SQL day_counts, toutes entières : les 25 de v3.3 (leur sens est gardé), puis les 17 de v3.4. */
 export const DAY_COUNT_KEYS = [
   "triage_due",
   "triage_reserve",
@@ -114,11 +129,31 @@ export const DAY_COUNT_KEYS = [
   "done_contacts_sent",
   "done_quotes_sent",
   "done_followups_sent",
+  "triage_en_liasse",
+  "triage_liasses",
+  "triage_liasse_autre_metier",
+  "triage_liasse_installateur",
+  "triage_liasse_sans_contact",
+  "triage_decided_cards_today",
+  "triage_closing_today",
+  "drafts_letters_ready",
+  "drafts_questions_ready",
+  "drafts_holes",
+  "drafts_with_holes",
+  "profile_holes",
+  "profile_holes_drafts",
+  "companies_sheet_incomplete",
+  "contacts_ready_clean",
+  "contacts_holes",
+  "contacts_with_holes",
 ] as const;
 
 export type DayCountKey = (typeof DAY_COUNT_KEYS)[number];
 
-/** Décomptes de day_counts, plus les pastilles : reste des 20 du Tri, « À valider », choses à faire (icône de l'application). */
+/**
+ * Décomptes de day_counts, plus les pastilles : décisions du Tri (triageAViser : liasses à viser et cartes du lot de 20),
+ * « À valider » (lettres prêtes, questions prêtes, relances, messages communs sans trou), choses à faire (icône).
+ */
 export type DayCounts = Record<DayCountKey, number> & { toTriage: number; toValidate: number; gestures: number };
 
 /** quoteId : le devis quand la case n'en compte qu'un (lien direct vers sa feuille du Suivi), sinon null. */
@@ -137,7 +172,10 @@ export type LastWin = {
   id: string;
   title: string;
   client: string | null;
+  /** HT (décision 7g) : accepté pour un devis signé en ligne, sinon noté dans le suivi. */
   amount: { value: number; tax: "HT" | "TTC" };
+  /** Devis signé en ligne (« Signé le … ») ; sinon noté gagné. */
+  signed: boolean;
   at: string;
   company: { name: string; material: Material };
   lat: number | null;

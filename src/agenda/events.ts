@@ -30,6 +30,8 @@ export type AgendaEvent = {
   href: string;
   /** Entreprises concernées (sceaux de la ligne), de la plus pertinente à la moins pertinente. */
   companyIds?: string[];
+  /** Échéance d'un devis sur plans (relance, début des travaux) : son numéro, pour le sigle « MS 2026-002 » de la page Agenda. */
+  quoteNumber?: string;
   /** Appel d'offres dont le marché porte ses lots CFC officiels : votre métier (et l'entreprise), ou celui d'un autre. */
   lot?: { codes: { code: string; label: string }[]; own: boolean; ownCode: string | null; ownCompanyId: string | null };
 };
@@ -144,7 +146,7 @@ export async function buildAgendaEvents(
     // Même suivi pour les devis sur plans envoyés au client.
     client
       .from("quotes")
-      .select("id, company_id, title, client_name, next_action_on, outcome_note, companies(name)")
+      .select("id, company_id, number, title, client_name, next_action_on, outcome_note, companies(name)")
       .not("sent_at", "is", null)
       .or("outcome.is.null,outcome.not.in.(gagne,perdu)")
       .gte("next_action_on", from)
@@ -162,7 +164,7 @@ export async function buildAgendaEvents(
     // gagnée garde sa date, mais sort de l'agenda tant qu'elle ne repasse pas à « Gagné ».
     client
       .from("quotes")
-      .select("id, company_id, title, accepted_title, client_name, works_start_on, companies(name)")
+      .select("id, company_id, number, title, accepted_title, client_name, works_start_on, companies(name)")
       .eq("outcome", "gagne")
       .gte("works_start_on", from)
       .lte("works_start_on", to)
@@ -234,7 +236,7 @@ export async function buildAgendaEvents(
       type: "delai_offre",
       date: zurichDate(t.offer_deadline),
       start: new Date(t.offer_deadline).toISOString(),
-      title: `Remise des offres — ${projectTitle(t, "Appel d'offres")}`,
+      title: `Délai d'offre — ${projectTitle(t, "Appel d'offres")}`,
       detail: [names.join(", "), place(t.commune, t.canton)].filter(Boolean).join(" · ") || undefined,
       mandatory: false,
       projectId: t.id,
@@ -336,6 +338,7 @@ export async function buildAgendaEvents(
       mandatory: false,
       href: `/entreprises/${q.company_id}/devis/${q.id}`,
       companyIds: [q.company_id],
+      quoteNumber: q.number,
     });
   }
 
@@ -383,6 +386,7 @@ export async function buildAgendaEvents(
       mandatory: false,
       href: `/gagne/devis/${q.id}`,
       companyIds: [q.company_id],
+      quoteNumber: q.number,
     });
   }
   for (const d of draftStarts.data ?? []) {

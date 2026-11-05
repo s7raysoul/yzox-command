@@ -9,16 +9,20 @@ import { requireUser } from "@/lib/auth";
 import type { Database, Json, Tables } from "@/lib/database.types";
 import { clockLabel, todayZurich, zurichNowTime } from "@/lib/format";
 import { UUID_RE, isIsoDay } from "@/lib/validation";
+import { messageAnnulation, messageVisa } from "@/triage/liasses";
 
-// Décisions du tri des chantiers, partagées par l'équipe (la dernière écriture gagne) : garder, écarter, reporter, et
+// Décisions du tri des chantiers, partagées par l'équipe (la dernière écriture gagne) : garder, écarter, plus tard, et
 // annuler la dernière décision. Chaque décision rend de quoi l'annuler (undo), à renvoyer tel quel à undoDecision ; le
-// même undo est enregistré avec la décision pour « Annuler la décision » depuis la fiche du projet.
+// même undo est enregistré avec la décision pour « Annuler la décision » depuis la fiche du projet. Les visas de liasse
+// (decideLiasse) écrivent la même forme de décision, en une fois, avec leur visa (liasse).
 
 export type TriageReason = "trop_petit" | "trop_loin" | "pas_notre_metier" | "deja_attribue" | "carnet_plein" | "delai_trop_court" | "autre";
 
+// liasse et liasse_regle : visa groupé de la décision, nuls pour une décision prise carte par carte. Ils voyagent avec la
+// décision d'avant : « Annuler » après un retri rend au chantier son visa (sa date de repli, son absence du Mètre).
 type TriageDecision = Pick<
   Tables<"project_triage">,
-  "decision" | "company_ids" | "reason" | "note" | "snooze_until" | "snooze_until_permit" | "decided_by" | "decided_at"
+  "decision" | "company_ids" | "reason" | "note" | "snooze_until" | "snooze_until_permit" | "decided_by" | "decided_at" | "liasse" | "liasse_regle"
 >;
 
 /** Ce qu'une décision a changé, sans l'annulation de la décision d'avant. */
@@ -69,6 +73,12 @@ const REASON_LABELS: Record<TriageReason, string> = {
   autre: "autre motif",
 };
 const DECISIONS = ["garder", "ecarter", "plus_tard"];
+// Règles des liasses qui ont une réponse proposée (decide_liasse), et cette réponse ; installateur n'en a pas. Jamais de
+// « Garder » en liasse.
+const DECISION_DU_VISA: Record<string, string> = { autre_metier: "ecarter", sans_contact: "plus_tard" };
+const LIASSES_A_VISER = Object.keys(DECISION_DU_VISA);
+// Même borne que decide_liasse.
+const MAX_LIASSE = 300;
 const MAX_COMPANIES = 5;
 const MAX_NOTE = 500;
 const MAX_SNOOZE_DAYS = 180;
@@ -80,8 +90,9 @@ const OPEN_CONTACT = ["preparation", "pret", "a_imprimer", "erreur"];
 const UNSENT_CONTACT = ["preparation", "pret", "erreur"];
 const RETRIED = "Ce chantier a été retrié entre-temps : rien n'a été annulé.";
 
+// /projets : le registre (onglets d'état, visas du jour) suit chaque décision et chaque annulation.
 function revalidateTriage(projectId: string) {
-  for (const path of ["/tri", "/", "/a-valider", "/agenda", `/projets/${projectId}`]) revalidatePath(path);
+  for (const path of ["/tri", "/", "/projets", "/a-valider", "/agenda", `/projets/${projectId}`]) revalidatePath(path);
 }
 
 const dayMonth = new Intl.DateTimeFormat("fr-CH", { day: "numeric", month: "long", timeZone: "UTC" });
@@ -111,7 +122,10 @@ async function readDecision(supabase: Client, projectId: string) {
 function decisionOf(row: TriageDecision | null): TriageDecision | null {
   if (!row) return null;
   const { decision, company_ids, reason, note, snooze_until, snooze_until_permit, decided_by, decided_at } = row;
-  return { decision, company_ids, reason, note, snooze_until, snooze_until_permit, decided_by, decided_at };
+  // Une annulation enregistrée avant les visas (v3.3) n'a ni liasse ni liasse_regle : décision prise carte par carte.
+  const liasse = row.liasse ?? null;
+  const liasse_regle = row.liasse_regle ?? null;
+  return { decision, company_ids, reason, note, snooze_until, snooze_until_permit, decided_by, decided_at, liasse, liasse_regle };
 }
 
 /** « Déjà trié par Paul à 7 h 12. » quand un autre membre a décidé de ce projet il y a moins de 10 minutes. */
@@ -145,7 +159,15 @@ function validDecision(value: unknown): value is TriageDecision {
     typeof d.snooze_until_permit === "boolean" &&
     (d.decided_by === null || (typeof d.decided_by === "string" && UUID_RE.test(d.decided_by))) &&
     typeof d.decided_at === "string" &&
-    !Number.isNaN(Date.parse(d.decided_at))
+    !Number.isNaN(Date.parse(d.decided_at)) &&
+    // Visa et règle vont ensemble (contrainte project_triage_liasse_complete), avec la réponse de la règle ; absents d'une
+    // annulation de v3.3.
+    ((d.liasse == null && d.liasse_regle == null) ||
+      (typeof d.liasse === "string" &&
+        UUID_RE.test(d.liasse) &&
+        typeof d.liasse_regle === "string" &&
+        Object.hasOwn(DECISION_DU_VISA, d.liasse_regle) &&
+        DECISION_DU_VISA[d.liasse_regle] === d.decision))
   );
 }
 
@@ -215,7 +237,8 @@ async function writeDecision(
   const { error } = await supabase
     .from("project_triage")
     .upsert(
-      { project_id: projectId, ...fields, decided_by: userId, decided_at: writtenAt, undo: undo as unknown as Json },
+      // Une décision prise carte par carte sort le chantier de son visa.
+      { project_id: projectId, ...fields, decided_by: userId, decided_at: writtenAt, undo: undo as unknown as Json, liasse: null, liasse_regle: null },
       { onConflict: "project_id" },
     );
   return error ? null : undo;
@@ -479,7 +502,7 @@ export async function snoozeProject(projectId: string, { until, permit }: { unti
   if (undo.shelvedContact) await saveUndo(supabase, undo);
 
   revalidateTriage(projectId);
-  return { undo, message: notice ?? (day ? `Reporté au ${longDay(day, today)}.` : "Reporté au permis délivré.") };
+  return { undo, message: notice ?? (day ? `Plus tard\u00a0: le ${longDay(day, today)}.` : "Plus tard\u00a0: au permis délivré.") };
 }
 
 /**
@@ -495,9 +518,25 @@ async function replayUndo(supabase: Client, undo: TriageUndo): Promise<{ error?:
   if (!steps) return { error: "Annulation impossible." };
   const { drafts, createdContactId, shelvedContact: shelved } = steps;
 
+  // La décision d'avant (visa compris) et son annulation sont celles que le serveur a enregistrées avec la décision
+  // (writeDecision, saveUndo) : celles du navigateur ne servent qu'à la désigner. Un visa ne s'écrit donc que tel que
+  // decide_liasse l'a écrit. Sans annulation enregistrée à writtenAt, la décision rendue sort de tout visa.
+  const { data: ligne, error: readError } = await supabase
+    .from("project_triage")
+    .select("undo")
+    .eq("project_id", projectId)
+    .eq("decided_at", steps.writtenAt)
+    .maybeSingle();
+  if (readError) return { error: "Annulation impossible : réessayez." };
+  const saved = ligne ? readUndoSteps(ligne.undo, projectId) : null;
+  const fromServer = saved && Date.parse(saved.writtenAt) === Date.parse(steps.writtenAt) ? saved : null;
+  const previous = fromServer ? fromServer.previous : steps.previous && { ...steps.previous, liasse: null, liasse_regle: null };
+  const savedPreviousUndo = fromServer ? (ligne!.undo as { previousUndo?: unknown } | null)?.previousUndo : null;
+
   const restored = await restoreDecision(supabase, {
     ...steps,
-    previousUndo: previousUndoOf(undo.previousUndo, projectId, steps.previous),
+    previous,
+    previousUndo: previousUndoOf(savedPreviousUndo, projectId, previous),
   });
   if (!restored.ok) return { error: "Annulation impossible : réessayez." };
   if (!restored.changed) {
@@ -570,4 +609,52 @@ export async function undoSavedDecision(projectId: string): Promise<{ error?: st
   }
   revalidateTriage(projectId);
   return { message: "Décision annulée." };
+}
+
+// Pages qui comptent les chantiers du Tri : la pile et ses liasses, la pastille, le registre de Projets, les choses à faire.
+function revalidateLiasses() {
+  for (const path of ["/tri", "/", "/projets", "/a-valider", "/agenda"]) revalidatePath(path);
+}
+
+/**
+ * Visa d'une liasse (« Écarter les 2 », « Plus tard pour les 76 ») : une écriture atomique (decide_liasse) des chantiers
+ * donnés qui sont encore dans cette liasse ; ceux décidés ou sortis de la liasse entre-temps sont laissés tels quels et
+ * comptés dans le message. liasse : le visa, à passer à undoLiasse ; absent si rien n'a été visé.
+ */
+export async function decideLiasse(
+  regle: "autre_metier" | "sans_contact",
+  projectIds: string[],
+): Promise<{ error?: string; message?: string; liasse?: string; n?: number }> {
+  const { supabase } = await requireUser();
+  if (typeof regle !== "string" || !LIASSES_A_VISER.includes(regle)) return { error: "Cette liasse n'a pas de réponse proposée." };
+  const ids = Array.isArray(projectIds) ? projectIds.map((id) => String(id).toLowerCase()) : [];
+  if (ids.length === 0 || ids.length > MAX_LIASSE || ids.some((id) => !UUID_RE.test(id)) || new Set(ids).size !== ids.length) {
+    return { error: "Liasse introuvable." };
+  }
+
+  const { data, error } = await supabase.rpc("decide_liasse", { p_regle: regle, p_project_ids: ids, p_today: todayZurich() });
+  if (error || !data || typeof data !== "object" || Array.isArray(data)) return { error: "Enregistrement impossible : réessayez." };
+  const result = data as { liasse?: unknown; n?: unknown; ignores?: unknown };
+  const n = Number(result.n) || 0;
+  const liasse = typeof result.liasse === "string" ? result.liasse : undefined;
+
+  revalidateLiasses();
+  return { message: messageVisa(regle, n, Number(result.ignores) || 0), liasse, n };
+}
+
+/**
+ * « Annuler » d'un visa (barre du Tri, registre de Projets) : undo_liasse retire les décisions du visa encore intactes ;
+ * celles retriées ou annulées un par un depuis restent, et le message les compte. Le visa reste, marqué annulé.
+ */
+export async function undoLiasse(liasse: string): Promise<{ error?: string; message?: string; n?: number }> {
+  const { supabase } = await requireUser();
+  if (typeof liasse !== "string" || !UUID_RE.test(liasse)) return { error: "Liasse introuvable." };
+
+  const { data, error } = await supabase.rpc("undo_liasse", { p_liasse: liasse });
+  if (error) return { error: error.code === "P0002" ? "Liasse introuvable." : "Annulation impossible : réessayez." };
+  const result = (data ?? {}) as { n?: unknown; deja?: unknown };
+  const n = Number(result.n) || 0;
+
+  revalidateLiasses();
+  return { message: messageAnnulation(n, Number(result.deja) || 0), n };
 }

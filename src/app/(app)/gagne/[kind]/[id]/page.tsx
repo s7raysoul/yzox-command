@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { FileText, Phone, Route } from "lucide-react";
+import { ChevronLeft, FileText, Phone, Route } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { zurichDate } from "@/agenda/time";
@@ -20,6 +21,7 @@ import { round2 } from "@/estimates/numbers";
 import { requireUser } from "@/lib/auth";
 import type { Database } from "@/lib/database.types";
 import { longDate, longDateTime, projectHeading, todayZurich } from "@/lib/format";
+import { keepOrigin, originHref } from "@/lib/origins";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID_RE } from "@/lib/validation";
 import { formatChf } from "@/offers/outcomes";
@@ -44,6 +46,10 @@ const ENVOI_COLUMNS =
 
 type WinCompany = { id: string; name: string; cfc_codes: string[] | null; signatory_name: string | null; signatory_role: string | null };
 
+// Lien de retour dessiné comme celui de PageHeader (page-cartouche.tsx, classe non exportée).
+const backClass =
+  "-ml-1.5 inline-flex h-(--control-h) items-center gap-1 rounded-control pr-2 pl-0.5 text-small font-medium text-muted transition-colors hover:text-fg pointer-fine:lg:h-8";
+
 /** Affaire gagnée, devis ou envoi d'offre, prête à afficher. */
 type Win = {
   kind: "devis" | "envoi";
@@ -56,7 +62,7 @@ type Win = {
   reference: { label: string; value: string };
   /** Signature du client, ou résultat noté. */
   at: string | null;
-  /** TTC accepté en ligne. */
+  /** TTC accepté en ligne (seconde ligne, sous le HT). */
   gross: number | null;
   /** HT accepté en ligne (figé à la signature), sinon noté dans le suivi, sinon le total du devis. */
   net: number | null;
@@ -262,6 +268,7 @@ function Fact({ label, children, className }: { label: string; children: React.R
 }
 
 type Params = { params: Promise<{ kind: string; id: string }> };
+type PageProps = Params & { searchParams: Promise<{ depuis?: string | string[] }> };
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { kind, id } = await params;
@@ -273,8 +280,8 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   return { title: win.online ? "Chantier signé" : "Affaire gagnée" };
 }
 
-export default async function WonPage({ params }: Params) {
-  const { kind, id } = await params;
+export default async function WonPage({ params, searchParams }: PageProps) {
+  const [{ kind, id }, query] = await Promise.all([params, searchParams]);
   const loaded = await loadWin(kind, id);
   if (!loaded) notFound();
   // Résultat changé depuis (agenda, ancienne alerte) : la fiche plutôt qu'un écran qui dirait l'affaire gagnée.
@@ -295,8 +302,11 @@ export default async function WonPage({ params }: Params) {
   const mark = marks.get(win.company.id);
   const seal = { letters: mark?.letters ?? markLetters(win.company.name), material: mark?.material ?? materialFor(win.company.cfc_codes) };
 
+  // Retour vers la page d'origine (`?depuis=`, Statistiques ou accueil), sinon l'accueil ; « Voir le devis » la garde.
+  const depuis = typeof query.depuis === "string" ? query.depuis : null;
+  const back = originHref(depuis) ?? { href: "/", label: "Accueil" };
+
   const startLabel = win.startOn ? longWeekday(win.startOn, today) : null;
-  const main = win.gross ?? win.net;
   const options = win.options > 1 ? `, avec ${win.options} options` : win.options === 1 ? ", avec 1 option" : "";
   const presignBlock: SignatureBlock | null = presign
     ? { src: pngDataUrl(presign.png), caption: [presign.name, presign.role].filter(Boolean).join(", ") }
@@ -312,8 +322,16 @@ export default async function WonPage({ params }: Params) {
     <Revele>
       {/* Ordinateur : la colonne de droite couvre deux rangées ; la première suit l'image, la seconde prend le reste. */}
       <div className="lg:grid lg:grid-cols-12 lg:grid-rows-[auto_1fr] lg:items-start lg:gap-8">
-        {/* Vue aérienne de la parcelle, sinon la coupe du devis ou le sceau : pleine largeur au téléphone, sous la barre du haut. */}
-        <div className="-mx-5 -mt-6 lg:col-span-7 lg:mx-0 lg:mt-0">
+        {/* Téléphone : le retour en tête de la page, comme PageHeader (8 px dessous), avant l'image ; à l'ordinateur, il est
+            au-dessus du titre, dans la colonne de droite. */}
+        <div className="mb-2 lg:hidden">
+          <Link href={back.href} className={backClass}>
+            <ChevronLeft aria-hidden />
+            {back.label}
+          </Link>
+        </div>
+        {/* Vue aérienne de la parcelle, sinon la coupe du devis ou le sceau : pleine largeur au téléphone, sous le retour. */}
+        <div className="-mx-5 lg:col-span-7 lg:mx-0">
           {win.site ? (
             <SiteThumb
               lat={win.site.lat}
@@ -347,6 +365,13 @@ export default async function WonPage({ params }: Params) {
 
         <div className="mt-5 min-w-0 space-y-5 lg:col-span-5 lg:row-span-2 lg:mt-0">
           <header>
+            {/* Ordinateur : le retour au-dessus du titre (l'image garde le haut de la colonne de gauche). */}
+            <div className="mb-2 max-lg:hidden">
+              <Link href={back.href} className={backClass}>
+                <ChevronLeft aria-hidden />
+                {back.label}
+              </Link>
+            </div>
             <h1 className="font-display text-page-m text-fg lg:text-page">{win.online ? "Chantier signé" : "Affaire gagnée"}</h1>
             <p className="mt-1 break-words text-fg-2">{win.title}</p>
           </header>
@@ -367,15 +392,16 @@ export default async function WonPage({ params }: Params) {
             </Fact>
           </dl>
 
-          {main != null && main > 0 ? (
+          {win.net != null && win.net > 0 ? (
             <div>
-              {/* Signé en ligne : le TTC accepté, et dessous le HT accepté (figé à la signature) ; sinon le HT noté. */}
+              {/* HT en grand, comme partout dans l'application : signé en ligne, le HT accepté (figé à la signature) et dessous
+                  le TTC accepté ; sinon le HT noté. */}
               <p className="text-fg">
-                <Montant value={main} tax={win.gross != null ? "TTC" : "HT"} size="xxl" />
+                <Montant value={win.net} tax="HT" size="xxl" />
               </p>
-              {win.gross != null && win.net != null && (
+              {win.gross != null && win.gross > 0 && (
                 <p className="mt-1 text-fg-2">
-                  <Montant value={win.net} tax="HT" />
+                  <Montant value={win.gross} tax="TTC" />
                   {options}.
                 </p>
               )}
@@ -429,7 +455,7 @@ export default async function WonPage({ params }: Params) {
                 Itinéraire
               </a>
             )}
-            <ButtonLink href={win.href} icon={<FileText aria-hidden />}>
+            <ButtonLink href={keepOrigin(win.href, depuis)} icon={<FileText aria-hidden />}>
               {win.kind === "devis" ? "Voir le devis" : "Voir l'envoi"}
             </ButtonLink>
           </WorksStart>

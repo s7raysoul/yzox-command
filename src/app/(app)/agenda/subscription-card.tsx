@@ -1,10 +1,11 @@
 "use client";
 
-import { CalendarPlus, Check, ChevronDown, Copy, RotateCcw, ShieldAlert } from "lucide-react";
+import { CalendarPlus, Check, ChevronDown, Copy, RotateCcw } from "lucide-react";
 import { useActionState, useRef, useState } from "react";
 import { Button, buttonClass } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { FormMessage } from "@/components/ui/field";
+import { Notice } from "@/components/ui/notice";
 import { Panel } from "@/components/ui/panel";
 import { regenerateCalendarLink } from "./actions";
 
@@ -61,10 +62,8 @@ export function SubscriptionCard({ url, canRegenerate }: { url: string | null; c
           <FormMessage>Le lien d&apos;abonnement est indisponible pour le moment. Rechargez la page.</FormMessage>
         )}
 
-        <p className="flex items-start gap-2 rounded-control bg-warning-soft px-3 py-2.5 text-small text-warning">
-          <ShieldAlert className="mt-px size-4" aria-hidden />
-          <span>Toute personne qui a ce lien voit les échéances : ne le partagez pas en dehors de l&apos;équipe.</span>
-        </p>
+        {/* Point d'attention (cadre tireté et triangle du kit), pas une erreur. */}
+        <Notice tone="warning">Toute personne qui a ce lien voit les échéances : ne le partagez pas en dehors de l&apos;équipe.</Notice>
 
         <details className="group rounded-row border border-line">
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-row px-4 py-2 text-[15px] font-medium text-fg hover:bg-surface-2 [&::-webkit-details-marker]:hidden">

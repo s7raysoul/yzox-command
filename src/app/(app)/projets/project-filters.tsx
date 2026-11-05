@@ -13,8 +13,8 @@ export type ProjectFilterValues = { entreprise: string; type: string; canton: st
 
 /**
  * Filtres de Projets au téléphone et sur tablette (sur le modèle de la Carte) : un bouton « Filtres » (nombre de filtres
- * actifs) ouvre une feuille avec trois listes. La vue, la commune et la recherche (kept) sont gardées ; la liste repart des
- * 30 premières lignes. Les valeurs vides ne sont pas mises dans l'adresse.
+ * actifs) ouvre une feuille avec trois listes. La vue, l'état du registre, la commune et la recherche (kept) sont gardés ; la
+ * liste repart des 30 premières lignes. Les valeurs vides ne sont pas mises dans l'adresse.
  */
 export function ProjectFilters({
   values,
@@ -38,14 +38,16 @@ export function ProjectFilters({
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const params = new URLSearchParams();
-    // Même ordre que l'adresse écrite par la page : vue, filtres, commune, recherche.
-    const vue = kept.find(([key]) => key === "vue");
-    if (vue) params.set(...vue);
+    // Même ordre que l'adresse écrite par la page : vue, état, filtres, commune, recherche.
+    for (const head of ["vue", "etat"]) {
+      const pair = kept.find(([key]) => key === head);
+      if (pair) params.set(...pair);
+    }
     for (const key of ["entreprise", "type", "canton"] as const) {
       const value = String(data.get(key) ?? "");
       if (value) params.set(key, value);
     }
-    for (const [key, value] of kept) if (key !== "vue") params.set(key, value);
+    for (const [key, value] of kept) if (key !== "vue" && key !== "etat") params.set(key, value);
     const query = params.toString();
     setOpen(false);
     router.push(query ? `/projets?${query}` : "/projets", { scroll: false });
@@ -106,13 +108,14 @@ export function ProjectFilters({
 
 /**
  * Après « Afficher 30 de plus » (lien `?n=60#projet-31`, sans défilement), le focus va au titre de la première ligne nouvelle,
- * sans faire bouger la page : elle a pris la place du bouton. Rien au retour d'une fiche (adresse sans `#projet-`).
+ * sans faire bouger la page : elle a pris la place du bouton. Rien au retour d'une fiche (adresse sans `#projet-`). La ligne
+ * peut être dans le panneau d'un visa du jour (registre) : son premier lien est son titre.
  */
 export function MoreRowsFocus({ n }: { n: number }) {
   useEffect(() => {
     const match = /^#projet-(\d+)$/.exec(window.location.hash);
     if (!match) return;
-    document.querySelector<HTMLElement>(`#projet-${match[1]} h2 a`)?.focus({ preventScroll: true });
+    document.querySelector<HTMLElement>(`#projet-${match[1]} a`)?.focus({ preventScroll: true });
   }, [n]);
   return null;
 }

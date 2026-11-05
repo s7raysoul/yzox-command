@@ -6,6 +6,7 @@ import { useState, useTransition } from "react";
 import { Button, ButtonLink, buttonClass } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Matiere } from "@/components/ui/matiere";
+import { Notice } from "@/components/ui/notice";
 import { Panel, listClass } from "@/components/ui/panel";
 import { displayHeading } from "@/lib/sentence-case";
 import { ConfirmSendDialog } from "../a-valider/send-controls";
@@ -131,12 +132,8 @@ function ContactRow({
       </Link>
     );
   } else if (contact.placeholders > 0) {
-    state = (
-      <p className="flex items-start gap-2 text-small text-warning">
-        <CircleAlert className="mt-px size-4 shrink-0" aria-hidden />
-        {count(contact.placeholders, "information", "informations")} à compléter avant l&apos;envoi
-      </p>
-    );
+    // « À vérifier » passe par la forme (cadre tireté et triangle de la Notice), jamais par la seule couleur.
+    state = <Notice tone="warning">À vérifier : {count(contact.placeholders, "information", "informations")} à compléter avant l&apos;envoi.</Notice>;
     actions = (
       <ButtonLink href={editHref} size="sm">
         Compléter le message
@@ -151,7 +148,7 @@ function ContactRow({
   } else if (contact.channel === "email" && contact.canSend) {
     actions = (
       <>
-        <Button variant="success" size="sm" icon={<Send aria-hidden />} loading={pending} onClick={() => setConfirming(true)}>
+        <Button variant="primary" size="sm" icon={<Send aria-hidden />} loading={pending} onClick={() => setConfirming(true)}>
           Envoyer l&apos;e-mail
         </Button>
         {relire}
@@ -174,7 +171,7 @@ function ContactRow({
   } else if (contact.channel === "email" && contact.mailto) {
     actions = (
       <>
-        <a href={contact.mailto} onClick={() => outbound("mail")} className={buttonClass({ variant: "success", size: "sm" })}>
+        <a href={contact.mailto} onClick={() => outbound("mail")} className={buttonClass({ variant: "primary", size: "sm" })}>
           <Mail aria-hidden />
           Ouvrir dans ma messagerie
         </a>
@@ -195,7 +192,7 @@ function ContactRow({
   } else if (contact.channel === "courrier") {
     actions = (
       <>
-        <Button variant="success" size="sm" icon={<Mailbox aria-hidden />} loading={pending} onClick={() => run(() => addToMail(contact.id))}>
+        <Button variant="primary" size="sm" icon={<Mailbox aria-hidden />} loading={pending} onClick={() => run(() => addToMail(contact.id))}>
           Ajouter au courrier
         </Button>
         {relire}
@@ -204,7 +201,7 @@ function ContactRow({
   } else if (contact.channel === "telephone" && contact.recipientPhone) {
     actions = (
       <>
-        <a href={`tel:${contact.recipientPhone.replace(/[^\d+]/g, "")}`} onClick={() => outbound("call")} className={buttonClass({ variant: "success", size: "sm" })}>
+        <a href={`tel:${contact.recipientPhone.replace(/[^\d+]/g, "")}`} onClick={() => outbound("call")} className={buttonClass({ variant: "primary", size: "sm" })}>
           <Phone aria-hidden />
           Appeler
         </a>
@@ -232,7 +229,7 @@ function ContactRow({
       {state}
       {contact.channel === "telephone" && contact.callScript && contact.status === "pret" && contact.placeholders === 0 && (
         <details className="group text-small">
-          <summary className="inline-flex min-h-(--control-h) cursor-pointer list-none items-center gap-1 font-medium text-accent [&::-webkit-details-marker]:hidden">
+          <summary className="inline-flex min-h-(--control-h) cursor-pointer list-none items-center gap-1 font-medium text-fg-2 hover:text-fg [&::-webkit-details-marker]:hidden">
             Script d&apos;appel
             <ChevronDown className="size-4 transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden />
           </summary>
@@ -297,19 +294,24 @@ function UnknownRow({ contact }: { contact: ReadyContact }) {
   );
 }
 
-/** Plateau vide du Tri : sa phrase, ou les brouillons qui peuvent partir (draft_readiness, comme la pastille « À valider »). */
-function EmptyTray({ sendableDrafts }: { sendableDrafts: number }) {
-  if (sendableDrafts <= 0) {
-    return <p className="px-5 pt-1 pb-3 text-small text-muted lg:px-6">Rien à envoyer pour l&apos;instant : « On y va » prépare un message commun.</p>;
+/** Lettres et questions qui peuvent partir (day_counts : drafts_letters_ready, drafts_questions_ready, comme « À valider »). */
+export type ReadyDrafts = { lettres: number; questions: number };
+
+/** Plateau vide du Tri : sa phrase, ou les lettres prêtes, sinon les questions prêtes, avec le lien vers leur vue d'« À valider ». */
+function EmptyTray({ brouillons }: { brouillons: ReadyDrafts }) {
+  const { lettres, questions } = brouillons;
+  if (lettres <= 0 && questions <= 0) {
+    return <p className="px-5 pt-1 pb-3 text-small text-muted lg:px-6">Rien à envoyer pour l&apos;instant : « Garder » prépare un message commun.</p>;
   }
+  const [text, vue] =
+    lettres > 0
+      ? [`${count(lettres, "lettre prête", "lettres prêtes")} à partir.`, "lettres"]
+      : [`Les questions de ${count(questions, "offre", "offres")} peuvent partir.`, "questions"];
   return (
     <div className="px-5 pb-2 lg:px-6">
-      <p className="text-small text-muted">
-        Aucun message commun prêt.{" "}
-        {sendableDrafts > 1 ? `${sendableDrafts} brouillons peuvent partir.` : "1 brouillon peut partir."}
-      </p>
-      <Link href="/a-valider" className="inline-flex min-h-(--control-h) items-center text-small font-medium text-accent hover:underline">
-        Ouvrir À valider
+      <p className="text-small text-muted">{text}</p>
+      <Link href={`/a-valider?vue=${vue}`} className="inline-flex min-h-11 items-center text-small font-medium text-accent hover:underline">
+        Voir dans À valider
       </Link>
     </div>
   );
@@ -318,20 +320,21 @@ function EmptyTray({ sendableDrafts }: { sendableDrafts: number }) {
 /**
  * Plateau « Prêts à partir » : un message commun par ligne, envoyé d'un geste (e-mail, courrier ou appel). Rafraîchi toutes
  * les 4 secondes tant qu'un message est en préparation. variant="panel" (À valider) : rien n'est affiché s'il est vide, sauf la
- * confirmation du dernier envoi. sendableDrafts (Tri seulement) : brouillons qui peuvent partir, annoncés quand le plateau est vide.
+ * confirmation du dernier envoi. brouillons (Tri seulement) : lettres et questions qui peuvent partir, annoncées quand le
+ * plateau est vide.
  */
 export function ReadyTray({
   contacts,
   variant = "tri",
   title = "Prêts à partir",
   id = "prets",
-  sendableDrafts = 0,
+  brouillons = { lettres: 0, questions: 0 },
 }: {
   contacts: ReadyContact[];
   variant?: "tri" | "panel";
   title?: string;
   id?: string;
-  sendableDrafts?: number;
+  brouillons?: ReadyDrafts;
 }) {
   const [sent, setSent] = useState<string | null>(null);
   const preparing = contacts.filter((c) => c.status === "preparation").map((c) => c.id);
@@ -351,7 +354,7 @@ export function ReadyTray({
         {sent && <p className="pb-3 text-small text-success">{sent}</p>}
       </div>
       {contacts.length === 0 ? (
-        variant === "tri" && <EmptyTray sendableDrafts={sendableDrafts} />
+        variant === "tri" && <EmptyTray brouillons={brouillons} />
       ) : (
         <ul className={listClass}>
           {rows.map((contact) => (

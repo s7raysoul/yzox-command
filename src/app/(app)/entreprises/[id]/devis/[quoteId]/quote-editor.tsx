@@ -1,12 +1,14 @@
 "use client";
 
-import { BookPlus, BookUp, Copy, Download, Plus, Send, Sparkles, Trash2 } from "lucide-react";
+import { BookPlus, BookUp, Copy, Download, Plus, Send, Sparkles, Trash2, TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { startTransition, useActionState, useEffect, useId, useState, useTransition } from "react";
 import { Badge } from "@/components/ui/badge";
+import { Bande } from "@/components/ui/bande";
 import { Button, buttonClass } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Field, FormMessage, checkClass, inputClass, textareaClass } from "@/components/ui/field";
+import { Notice } from "@/components/ui/notice";
 import { Panel } from "@/components/ui/panel";
 import { formatAmount, parseSwissNumber, round2 } from "@/estimates/numbers";
 import { MAX_QUOTE_POSITIONS, VAT_RATE, quoteLineTotal, quoteTotals, type QuotePosition } from "@/quotes/positions";
@@ -374,7 +376,7 @@ function EditorForm({
           </p>
         )}
         {duplicateError && !duplicating && <FormMessage>{duplicateError}</FormMessage>}
-        {missingWarning && <p className="text-small text-warning">{missingWarning}</p>}
+        {missingWarning && <Notice tone="warning">{missingWarning}</Notice>}
         {sendResult?.error && !sending && <FormMessage>{sendResult.error}</FormMessage>}
         {sendResult?.message && !sending && <FormMessage tone="success">{sendResult.message}</FormMessage>}
       </div>
@@ -447,9 +449,13 @@ function EditorForm({
               <dt className="text-small text-muted">Postes</dt>
               <dd className="mt-0.5 font-display text-[22px] leading-8 text-fg tabular-nums">{rows.length}</dd>
             </div>
-            <div className={cn("min-w-0 px-4 py-3", missing > 0 && "bg-warning-soft")}>
+            <div className="min-w-0 px-4 py-3">
               <dt className="text-small text-muted">Prix manquants</dt>
-              <dd className={cn("mt-0.5 font-display text-[22px] leading-8 tabular-nums", missing > 0 ? "text-warning" : "text-fg")}>{missing}</dd>
+              {/* Postes à chiffrer : le triangle « à vérifier », comme sur leurs lignes. */}
+              <dd className="mt-0.5 flex items-center gap-1.5 font-display text-[22px] leading-8 text-fg tabular-nums">
+                {missing > 0 && <TriangleAlert className="size-5 text-accent" aria-hidden />}
+                {missing}
+              </dd>
             </div>
             <div className="min-w-0 px-4 py-3">
               <dt className="text-small text-muted">{optionCount > 0 ? "Total HT sans option" : "Total HT"}</dt>
@@ -510,14 +516,18 @@ function EditorForm({
                   // Résultat affiché sous le bouton cliqué (le bouton disparaît quand la bibliothèque a repris le prix).
                   const libraryResult = row.origin !== null && library.index === row.origin && !library.pending ? library.result : null;
                   return (
+                    // Poste sans prix « à vérifier » : bande tiretée au bord de la ligne et triangle dans la case du prix (il se
+                    // distingue ainsi d'une option et de l'en-tête). La bande est dans la première cellule à partir de 768 px (une
+                    // ligne de tableau positionnée n'est pas lue partout), dans le bloc de la ligne au téléphone.
                     <tr
                       key={row.key}
                       className={cn(
-                        "align-top max-md:grid max-md:grid-cols-2 max-md:gap-x-3 max-md:gap-y-3 max-md:px-5 max-md:py-4",
-                        line.missing ? "bg-warning-soft" : row.option && "bg-accent-soft/50",
+                        "align-top max-md:relative max-md:grid max-md:grid-cols-2 max-md:gap-x-3 max-md:gap-y-3 max-md:px-5 max-md:py-4",
+                        row.option && "bg-accent-soft/50",
                       )}
                     >
-                      <td className={cn(cellClass, "pl-5 lg:pl-6", locked && !row.cfc && "max-md:hidden", locked && "max-md:col-span-2")}>
+                      <td className={cn(cellClass, "pl-5 md:relative lg:pl-6", locked && !row.cfc && "max-md:hidden", locked && "max-md:col-span-2")}>
+                        {line.missing && <Bande ton="verifier" className="max-md:hidden" />}
                         {locked ? (
                           <span className="block whitespace-nowrap text-fg-2 md:py-2 pointer-fine:lg:py-1.5">
                             <span className="text-muted md:hidden">CFC </span>
@@ -537,6 +547,7 @@ function EditorForm({
                         )}
                       </td>
                       <td className={cn(cellClass, "min-w-56 max-md:col-span-2 max-md:min-w-0")}>
+                        {line.missing && <Bande ton="verifier" className="md:hidden" />}
                         <span className={phoneLabelClass} aria-hidden>
                           Désignation
                         </span>
@@ -579,12 +590,19 @@ function EditorForm({
                               <p className="line-clamp-3">
                                 {info.source}
                                 {info.confidence === "faible" && (
-                                  <span className="text-warning">{info.source ? " (confiance faible)" : "Confiance faible"}</span>
+                                  <>
+                                    {info.source ? " " : ""}
+                                    {/* Triangle et mots d'un bloc : le triangle ne finit jamais seul une ligne. */}
+                                    <span className="whitespace-nowrap text-fg-2">
+                                      <TriangleAlert className="inline size-3 align-[-2px] text-accent" aria-hidden />
+                                      {info.source ? " (confiance faible)" : " Confiance faible"}
+                                    </span>
+                                  </>
                                 )}
                               </p>
                             )}
                             {info?.item_label && <p className="line-clamp-2">Bibliothèque : {info.item_label}</p>}
-                            {info?.note && <p className={cn("line-clamp-3", line.missing && "text-warning")}>{info.note}</p>}
+                            {info?.note && <p className={cn("line-clamp-3", line.missing && "text-fg-2")}>{info.note}</p>}
                           </div>
                         )}
                         {toLibrary && (
@@ -653,15 +671,21 @@ function EditorForm({
                         <span className={phoneLabelClass} aria-hidden>
                           Prix unitaire CHF
                         </span>
-                        <input
-                          inputMode="decimal"
-                          value={row.unitPrice}
-                          onChange={(e) => update(row.key, { unitPrice: e.target.value })}
-                          placeholder="Prix manquant"
-                          aria-label={`Prix unitaire en CHF, « ${label} »`}
-                          aria-invalid={!line.priceValid || undefined}
-                          className={numberInputClass}
-                        />
+                        <span className="relative block">
+                          {line.missing && (
+                            <TriangleAlert className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-accent" aria-hidden />
+                          )}
+                          {/* Mot court : le triangle prend 28 px dans une case de 128 px, et « Prix manquant » (88 px à 13 px) y serait coupé. */}
+                          <input
+                            inputMode="decimal"
+                            value={row.unitPrice}
+                            onChange={(e) => update(row.key, { unitPrice: e.target.value })}
+                            placeholder="À chiffrer"
+                            aria-label={`Prix unitaire en CHF, « ${label} »`}
+                            aria-invalid={!line.priceValid || undefined}
+                            className={cn(numberInputClass, line.missing && "pl-7")}
+                          />
+                        </span>
                       </td>
                       <td className={cellClass}>
                         <span className={cn(phoneLabelClass, "text-right")} aria-hidden>
@@ -716,9 +740,9 @@ function EditorForm({
               )}
             </dl>
             {missing > 0 && (
-              <p className="mt-2 text-small text-warning">
+              <Notice tone="warning" className="mt-2">
                 {missing > 1 ? `Total sans les ${missing} postes au prix manquant.` : "Total sans le poste au prix manquant."}
-              </p>
+              </Notice>
             )}
           </div>
         </div>
@@ -745,7 +769,10 @@ function EditorForm({
               )}
             </p>
             {dirty ? (
-              <p className="text-small text-warning">Modifications non enregistrées</p>
+              // Pastille « à vérifier » plutôt qu'une Notice : la barre collée ne grandit que de 4 px quand on tape.
+              <Badge tone="warning" className="mt-1">
+                Modifications non enregistrées
+              </Badge>
             ) : (
               state?.message &&
               !pending && (

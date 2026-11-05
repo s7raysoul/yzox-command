@@ -1,5 +1,5 @@
 import { Link2Off } from "lucide-react";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { cache } from "react";
 import { shortCompanyName } from "@/app/(app)/tri/labels";
 import { Panel } from "@/components/ui/panel";
@@ -15,6 +15,14 @@ import { ContactSection, EnTete, TitleBlock, containerClass } from "./sections";
 
 // Une seule lecture du devis par requête, pour le titre de l'onglet et pour la page.
 const readView = cache(acceptView);
+
+// Barre du navigateur aux couleurs v3.3 de la page du client, quel que soit le réglage d'Affichage de l'équipe.
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f1f2ee" },
+    { media: "(prefers-color-scheme: dark)", color: "#0f1113" },
+  ],
+};
 
 export async function generateMetadata({ params }: { params: Promise<{ token: string }> }): Promise<Metadata> {
   const { token } = await params;

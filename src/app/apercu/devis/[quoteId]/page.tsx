@@ -1,5 +1,5 @@
 import { ChevronLeft, Eye } from "lucide-react";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { ButtonLink } from "@/components/ui/button";
@@ -25,6 +25,14 @@ const readPreview = cache(async (quoteId: string) => {
   if (readable) await resolveQuoteSite(createAdminClient(), quoteId);
   return previewView(supabase, quoteId);
 });
+
+// Barre du navigateur aux couleurs v3.3 de la page du client, quel que soit le réglage d'Affichage de l'équipe.
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f1f2ee" },
+    { media: "(prefers-color-scheme: dark)", color: "#0f1113" },
+  ],
+};
 
 export async function generateMetadata({ params }: { params: Promise<{ quoteId: string }> }): Promise<Metadata> {
   const { quoteId } = await params;

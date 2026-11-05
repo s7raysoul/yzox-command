@@ -1,17 +1,21 @@
 import type { TriDecision } from "@/today/types";
 import { cn } from "./cn";
 
+// Gardé à l'encre (fait), écarté biffé (sorti du dossier), plus tard en tirets d'encre.
 const SEGMENT_CLASSES: Record<TriDecision, string> = {
-  garder: "bg-accent",
-  ecarter: "bg-line-strong",
-  plus_tard: "border border-dashed border-line-strong",
+  garder: "bg-ink",
+  ecarter: "biffure",
+  plus_tard: "border border-dashed border-ink bg-surface",
 };
 
 const MAX_SEGMENTS = 20;
 
 /**
  * Mètre du Tri : une case par chantier du lot du jour (20 au plus), remplie selon la décision prise ; la suivante à décider
- * en jaune chantier (current), le reste vide. Graduations tous les 5 en grande taille.
+ * cerclée d'encre (current, comme la case en cours d'Avancement : le rouge n'est pas « en cours »), le reste vide. La case en
+ * cours dépasse les autres de 2 px en haut et en bas : en Soleil et au contraste accru, line-strong vaut l'encre et seul le
+ * contour ne la distinguerait plus ; ses marges négatives gardent la hauteur de la rangée.
+ * Graduations tous les 5 en grande taille, à l'ordinateur seulement.
  * cranIndex : la case qui vient d'être remplie se remplit d'un cran (120 ms, une fois, à son apparition) ; sans lui, rien ne
  * bouge (accueil).
  */
@@ -47,18 +51,19 @@ export function Metre({
       >
         {Array.from({ length: count }, (_, index) => {
           const decision = segments[index];
+          const enCours = !decision && current && index === done;
           return (
             <span
               // La case du cran change de clé quand elle se remplit : l'animation part à son apparition, une seule fois.
               key={decision && index === cranIndex ? `${index}-${decision}` : index}
               className={cn(
                 "min-w-0 flex-1 rounded-[2px]",
-                size === "lg" ? "h-3" : "h-1.5",
+                enCours ? (size === "lg" ? "-my-0.5 h-4" : "-my-0.5 h-2.5") : size === "lg" ? "h-3" : "h-1.5",
                 decision
                   ? SEGMENT_CLASSES[decision]
-                  : current && index === done
-                    ? "bg-signal"
-                    : "border border-line bg-surface-2",
+                  : enCours
+                    ? "bg-surface ring-2 ring-inset ring-ink"
+                    : "border border-line-strong bg-surface",
                 decision && index === cranIndex && "animate-cran",
               )}
             />
@@ -66,7 +71,7 @@ export function Metre({
         })}
       </div>
       {size === "lg" && marks.length > 0 && (
-        <div className="relative mt-1 h-4" aria-hidden>
+        <div className="relative mt-1 h-4 max-lg:hidden" aria-hidden>
           {marks.map((mark) => (
             <span
               key={mark}

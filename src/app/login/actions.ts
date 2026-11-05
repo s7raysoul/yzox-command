@@ -23,6 +23,7 @@ export async function signIn(_prev: LoginState, formData: FormData): Promise<Log
 
 export async function signOut() {
   const supabase = await createClient();
-  await supabase.auth.signOut();
+  // Cet appareil seulement : se déconnecter au bureau ne déconnecte ni le téléphone ni les autres sessions du compte.
+  await supabase.auth.signOut({ scope: "local" });
   redirect("/login");
 }

@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react";
 import { Brand } from "@/components/ui/brand";
 import { AccountMenu } from "./account-menu";
 import { usePalette } from "./command-palette";
+import { SoleilButton } from "./soleil-button";
 
 const noop = () => () => {};
 
@@ -17,7 +18,7 @@ function useShortcutLabel() {
   );
 }
 
-/** Barre du haut : recherche (ordinateur) ; marque, recherche et compte (téléphone). */
+/** Barre du haut : recherche et Soleil (ordinateur) ; marque, Soleil, recherche et compte (téléphone). */
 export function TopBar({ name, email }: { name: string; email: string }) {
   const { openPalette } = usePalette();
   const shortcut = useShortcutLabel();
@@ -26,8 +27,10 @@ export function TopBar({ name, email }: { name: string; email: string }) {
     <header className="sticky top-0 z-30 border-b border-line bg-bg/85 backdrop-blur-md max-lg:pt-[env(safe-area-inset-top)]">
       {/* Téléphone et tablette ; en paysage, marges élargies hors de l'encoche (zones de sécurité). */}
       <div className="flex h-14 items-center justify-between gap-3 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(1.25rem,env(safe-area-inset-left))] lg:hidden">
-        <Brand />
+        {/* Lien de la marque à 44 px de haut au doigt, comme les autres cibles de la barre. */}
+        <Brand className="inline-flex min-h-11 items-center" />
         <div className="flex items-center gap-1">
+          <SoleilButton />
           <button
             type="button"
             onClick={openPalette}
@@ -40,18 +43,21 @@ export function TopBar({ name, email }: { name: string; email: string }) {
         </div>
       </div>
 
-      {/* Ordinateur */}
+      {/* Ordinateur : le champ de recherche a le bord des champs (2 px en Soleil) ; son raccourci, un simple filet. */}
       <div className="mx-auto hidden h-16 w-full max-w-[1280px] items-center px-10 lg:flex">
         <button
           type="button"
           onClick={openPalette}
           aria-keyshortcuts="Meta+K Control+K"
-          className="flex h-10 w-full max-w-[460px] items-center gap-3 rounded-control border border-line bg-surface px-3 text-left text-[15px] text-muted transition-colors hover:border-line-strong"
+          className="flex h-10 w-full max-w-[460px] items-center gap-3 rounded-control border-[length:var(--trait-champ)] border-line-strong bg-surface px-3 text-left text-[15px] text-muted transition-colors hover:border-faint"
         >
           <Search aria-hidden />
           <span className="min-w-0 flex-1 truncate">Rechercher un projet, une commune, un n° de dossier…</span>
-          <kbd className="rounded-[6px] border border-line-strong px-1.5 py-0.5 font-sans text-micro text-muted">{shortcut}</kbd>
+          <kbd className="rounded-[6px] border border-line px-1.5 py-0.5 font-sans text-micro text-muted">{shortcut}</kbd>
         </button>
+        <div className="ml-auto">
+          <SoleilButton />
+        </div>
       </div>
     </header>
   );

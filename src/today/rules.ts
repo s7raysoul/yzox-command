@@ -1,16 +1,22 @@
-import { zurichDate } from "@/agenda/time";
-import { joinFr, ofName, shortCompanyName } from "@/app/(app)/tri/labels";
+import { ofName, shortCompanyName } from "@/app/(app)/tri/labels";
 import { materialFor } from "@/brand/material";
+import { manquesFiche, manquesTexte } from "@/companies/fiche";
+import type { BandeTon } from "@/components/ui/bande";
 import { addDays, daysBetween } from "@/documents/status";
-import { relativeDateTime } from "@/lib/format";
+import { readContactContent, sentTexts } from "@/contacts/content";
+import type { Json } from "@/lib/database.types";
+import { relativeDateTime, shortDate, todayZurich } from "@/lib/format";
 import { displayHeading } from "@/lib/sentence-case";
+import { echeance } from "@/lib/temps";
+import { PLACEHOLDER_RE } from "@/offers/holes";
+import { phraseFeuille } from "@/offers/readiness";
+import { sigleDevis } from "@/quotes/sigle";
+import { TRI_BATCH } from "@/triage/config";
+import { triageAViser } from "@/triage/liasses";
 import { GESTE_ORDER, type DayCountKey, type Geste, type GesteAction, type GesteKind, type TriDecision, type TriProgress } from "./types";
 
 // Règles du plan du jour, sans accès à la base : progression du tri, textes de chaque chose à faire, classement, décompte.
 // Lues par l'accueil, la mise en page (pastilles), l'alerte du matin et les tests.
-
-/** Taille du lot du Tri : le patron trie au plus 20 chantiers par jour, le reste attend en réserve. */
-export const TRI_BATCH = 20;
 
 const TITLE_MAX = 70;
 const OFFRE_PREFIX = "Préparez l'offre : ";
@@ -43,8 +49,9 @@ export function longWeekday(day: string, today: string) {
 // Tri
 
 /**
- * Progression du Tri du jour : les 20 premiers chantiers (décidés aujourd'hui ou encore dans la file) forment le lot ;
- * une décision de plus compte en « extra », jamais au-delà de 20 dans la pastille.
+ * Progression du Tri du jour : les 20 premières cartes (décidées aujourd'hui ou encore dans la pile) forment le lot ;
+ * une décision de plus compte en « extra », jamais au-delà de 20 dans la pastille. Les liasses sont comptées à part
+ * (triFromCounts, src/today/plan.ts) : ici, liasses vaut 0.
  */
 export function triProgress({
   decided,
@@ -77,6 +84,7 @@ export function triProgress({
     closingDay: weekdayFormat.format(noon(addDays(today, 2))).toLowerCase(),
     missedYesterday: missed,
     reserve,
+    liasses: 0,
   };
 }
 
@@ -114,9 +122,9 @@ export function orderGestures(list: Geste[]): Geste[] {
 
 /**
  * Nombre de choses à faire (icône de l'application, alerte) : une par devis ou envoi signalé, plus une par chose groupée
- * (messages prêts, fiches à compléter, tri, relances, brouillons, documents).
+ * (messages prêts sans trou, feuille des entreprises, tri, relances, lettres prêtes, questions prêtes, documents).
  */
-export function gestureCount(counts: Record<DayCountKey, number>, tri: Pick<TriProgress, "remaining">) {
+export function gestureCount(counts: Record<DayCountKey, number>) {
   const individual =
     counts.g_client +
     counts.g_signe +
@@ -127,11 +135,12 @@ export function gestureCount(counts: Record<DayCountKey, number>, tri: Pick<TriP
     counts.g_devis_pret +
     counts.g_offre_gardee;
   const grouped = [
-    counts.ready_contacts > 0,
-    counts.companies_incomplete > 0,
-    tri.remaining > 0,
+    counts.contacts_ready_clean > 0,
+    counts.companies_sheet_incomplete > 0,
+    triageAViser(counts).total > 0,
     counts.followups_to_validate > 0,
-    counts.drafts_sendable > 0,
+    counts.drafts_letters_ready > 0,
+    counts.drafts_questions_ready > 0,
     counts.documents_expiring > 0,
   ].filter(Boolean).length;
   return individual + grouped;
@@ -192,6 +201,7 @@ export type PlanCompany = {
   signatory_name: string | null;
   phone: string | null;
   email: string | null;
+  base_locality: string | null;
 };
 
 export type PlanQuote = {
@@ -237,7 +247,8 @@ export type PlanReady = { status: string; window: { date: string; label: "Fin d'
 
 export type PlanDocument = { company_id: string; expired: boolean };
 
-type Context = { today: string; companies: Map<string, PlanCompany> };
+/** letters : lettres du sceau de chaque entreprise (companyMarksFrom), pour le sigle des devis. */
+type Context = { today: string; companies: Map<string, PlanCompany>; letters: ReadonlyMap<string, string> };
 
 function companyRefs(ids: (string | null)[], ctx: Context): Geste["companies"] {
   return ids.flatMap((id) => {
@@ -246,8 +257,35 @@ function companyRefs(ids: (string | null)[], ctx: Context): Geste["companies"] {
   });
 }
 
+// Liens de l'accueil vers une fiche qui sait revenir (décision 7b) : le retour mène à l'accueil.
 function quoteHref(quote: { id: string; company_id: string }) {
-  return `/entreprises/${quote.company_id}/devis/${quote.id}`;
+  return `/entreprises/${quote.company_id}/devis/${quote.id}?depuis=accueil`;
+}
+
+/** « MS 2026-002 » (sigle du sceau de l'entreprise) ; sans sceau connu, « n° 2026-002 ». */
+function devisRef(quote: Pick<PlanQuote, "company_id" | "number">, ctx: Context) {
+  const letters = ctx.letters.get(quote.company_id);
+  return letters ? sigleDevis(letters, quote.number) : `n° ${quote.number}`;
+}
+
+const PASSE = { "Délai d'offre": "Délai d'offre passé", "Fin d'enquête": "Enquête close" } as const;
+
+/** Échéance d'une fenêtre (délai d'offre, fin d'enquête), avec son libellé du passé (lexique du cahier, § 1.4). */
+function fenetre(date: string, label: keyof typeof PASSE): NonNullable<Geste["due"]> {
+  return { date, label, kind: "fenetre", passe: PASSE[label] };
+}
+
+/** Ton d'une échéance : rouge le jour même (ou en retard, pour une action), encre fine de 1 à 7 jours, rien au-delà. */
+function toneOf(date: string | null | undefined, today: string, { retard = false } = {}): Geste["tone"] {
+  const e = echeance(date, today);
+  if (e === "jour" || (retard && e === "passe")) return "jour";
+  return e === "semaine" ? "bientot" : "neutre";
+}
+
+/** Jour d'un instant, sans l'heure : « aujourd'hui », « hier », « le 30 oct. » (détail court sous le sigle du devis). */
+function jourDe(iso: string, today: string) {
+  const days = daysBetween(today, todayZurich(new Date(iso)));
+  return days === 0 ? "aujourd'hui" : days === -1 ? "hier" : `le ${shortDate(iso, today)}`;
 }
 
 /**
@@ -289,7 +327,9 @@ function base(key: string, kind: Geste["kind"]): Omit<Geste, "title" | "shortLab
     secondary: null,
     handleQuoteId: null,
     dismissQuoteId: null,
-    tone: "neutral",
+    tone: "neutre",
+    devisRef: null,
+    devisHref: null,
   };
 }
 
@@ -304,7 +344,7 @@ export function consultationLabel(count: number) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Une fonction par sorte de chose à faire (textes du cahier des charges, § 5.1.3)
+// Une fonction par sorte de chose à faire (textes des cahiers des charges, v3.2 § 5.1.3 et v3.4 § 11.2)
 
 /** Libellés courts (alerte du matin) des choses à faire une par une : le singulier, et le pluriel pour les regrouper. */
 const UNIT_LABELS = {
@@ -328,6 +368,8 @@ export function clientGeste(row: GestureRow, quote: PlanQuote, messages: PlanMes
   const client = clientLabel(quote);
   const questions = open.filter((m) => m.kind === "question");
   const when = relativeDateTime(last?.created_at ?? row.event_at ?? new Date().toISOString(), ctx.today);
+  const ref = devisRef(quote, ctx);
+  // Une question n'est ni un jour ni un trou : pas de rouge (décision 3) ; sa place en tête du classement suffit.
   const common = {
     ...base(`client:devis:${quote.id}`, "client"),
     amount: ht(row.amount_ht),
@@ -335,22 +377,23 @@ export function clientGeste(row: GestureRow, quote: PlanQuote, messages: PlanMes
     eventAt: row.event_at ?? last?.created_at ?? null,
     companies: companyRefs([quote.company_id], ctx),
     handleQuoteId: quote.id,
-    tone: "signal" as const,
+    devisRef: ref,
+    devisHref: quoteHref(quote),
   };
   if (questions.length === 0) {
     return {
       ...common,
       title: clip(`Préparez une nouvelle version pour ${client}`, TITLE_MAX),
       shortLabel: UNIT_LABELS.version[0],
-      detail: `Le lien du devis n° ${quote.number} n'était plus valable, ${when}.`,
+      detail: `Le lien du devis ${ref} n'était plus valable, ${when}.`,
       primary: { label: "Ouvrir le devis", href: quoteHref(quote) },
     };
   }
   const phone = open.find((m) => m.phone?.trim())?.phone ?? null;
   const detail =
     open.length === 1
-      ? `« ${clip(questions[0].body ?? "", 90)} » Question sur le devis n° ${quote.number}, ${when}.`
-      : `${open.length} messages sur le devis n° ${quote.number}, le dernier ${when}.`;
+      ? `« ${clip(questions[0].body ?? "", 90)} » Question sur le devis ${ref}, ${when}.`
+      : `${open.length} messages sur le devis ${ref}, le dernier ${when}.`;
   return {
     ...common,
     title: clip(`Répondez à ${client}`, TITLE_MAX),
@@ -360,15 +403,17 @@ export function clientGeste(row: GestureRow, quote: PlanQuote, messages: PlanMes
   };
 }
 
-/** Devis signé en ligne, noté gagné, ou envoi gagné, sans date de début des travaux. */
+/** Devis signé en ligne, noté gagné, ou envoi gagné, sans date de début des travaux. Toujours le HT (décision 7g). */
 export function signeGeste(row: GestureRow, target: { quote?: PlanQuote; envoi?: PlanEnvoi }, ctx: Context): Geste {
-  const when = relativeDateTime(row.event_at ?? new Date().toISOString(), ctx.today);
+  const at = row.event_at ?? new Date().toISOString();
+  const when = relativeDateTime(at, ctx.today);
   const common = {
     ...base(`signe:${row.ref}:${row.id}`, "signe"),
+    amount: ht(row.amount_ht),
     sortAmount: row.amount_ht ?? 0,
     eventAt: row.event_at,
     companies: companyRefs([row.company_id], ctx),
-    tone: "success" as const,
+    tone: "gagne" as const,
   };
   if (target.envoi) {
     return {
@@ -376,41 +421,49 @@ export function signeGeste(row: GestureRow, target: { quote?: PlanQuote; envoi?:
       title: clip(`Fixez le début des travaux : ${target.envoi.title}`, TITLE_MAX),
       shortLabel: UNIT_LABELS.signeEnvoi[0],
       detail: `Affaire notée gagnée ${when}.`,
-      amount: ht(row.amount_ht),
-      primary: { label: "Fixer le début", href: `/gagne/envoi/${row.id}` },
+      primary: { label: "Fixer le début", href: `/gagne/envoi/${row.id}?depuis=accueil` },
     };
   }
   const quote = target.quote!;
-  const online = Boolean(quote.accepted_at);
+  const ref = devisRef(quote, ctx);
   return {
     ...common,
     title: clip(`Fixez le début des travaux avec ${clientLabel(quote)}`, TITLE_MAX),
     shortLabel: UNIT_LABELS.signeDevis[0],
-    detail: online ? `Devis n° ${quote.number} signé ${when}.` : `Devis n° ${quote.number} noté gagné ${when}.`,
-    amount: online && row.amount_ttc != null ? { value: row.amount_ttc, tax: "TTC" } : ht(row.amount_ht),
-    primary: { label: "Fixer le début", href: `/gagne/devis/${row.id}` },
+    // Le sigle est écrit devant le détail (« MS 2026-001 Gagné hier. ») : la phrase ne le répète pas et commence par le mot
+    // qui distingue la ligne (signé en ligne ou noté gagné), seul à tenir à côté d'un montant à six chiffres à 375 px.
+    // « le 30 oct. » finit déjà la phrase.
+    detail: `${quote.accepted_at ? "Signé" : "Gagné"} ${jourDe(at, ctx.today)}`.replace(/([^.])$/, "$1."),
+    primary: { label: "Fixer le début", href: `/gagne/devis/${row.id}?depuis=accueil` },
+    devisRef: ref,
+    devisHref: quoteHref(quote),
   };
 }
 
+/** Prochaine action du suivi, à faire par le patron : passée, elle est « En retard » (jamais une fenêtre sortie). */
 function nextAction(row: GestureRow, today: string): Pick<Geste, "due" | "late"> {
-  return row.due_on ? { due: { date: row.due_on, label: "Prochaine action" }, late: row.due_on < today } : { due: null, late: false };
+  return row.due_on
+    ? { due: { date: row.due_on, label: "Prochaine action", kind: "action" }, late: row.due_on < today }
+    : { due: null, late: false };
 }
 
 /** Devis relu par le client ces 48 dernières heures, sans réponse : le bon moment pour l'appeler. */
 export function reluGeste(row: GestureRow, quote: PlanQuote, ctx: Context): Geste {
   const client = clientLabel(quote);
   const when = relativeDateTime(row.event_at ?? new Date().toISOString(), ctx.today);
+  const ref = devisRef(quote, ctx);
   return {
     ...base(`relu:devis:${quote.id}`, "relu"),
     ...nextAction(row, ctx.today),
     title: clip(quote.client_phone?.trim() ? `Rappelez ${client}` : `Relancez ${client}`, TITLE_MAX),
     shortLabel: UNIT_LABELS.relu[0],
-    detail: `Votre devis n° ${quote.number} a été relu ${when} (${consultationLabel(quote.view_count)}).`,
+    detail: `Relu ${when} (${consultationLabel(quote.view_count)}).`,
     amount: ht(row.amount_ht),
     sortAmount: row.amount_ht ?? 0,
     eventAt: row.event_at,
     companies: companyRefs([quote.company_id], ctx),
-    tone: "signal",
+    devisRef: ref,
+    devisHref: quoteHref(quote),
     ...contactActions(quote),
   };
 }
@@ -425,7 +478,7 @@ export function suiviGeste(row: GestureRow, target: { quote?: PlanQuote; envoi?:
     sortAmount: row.amount_ht ?? 0,
     eventAt: row.event_at,
     companies: companyRefs([row.company_id], ctx),
-    tone: timing.late ? ("warning" as const) : ("neutral" as const),
+    tone: toneOf(row.due_on, ctx.today, { retard: true }),
   };
   if (target.envoi) {
     const company = ctx.companies.get(target.envoi.company_id)?.name ?? "l'entreprise";
@@ -434,15 +487,18 @@ export function suiviGeste(row: GestureRow, target: { quote?: PlanQuote; envoi?:
       title: clip(`Faites le point : ${clip(target.envoi.title, 60)}`, TITLE_MAX),
       shortLabel: UNIT_LABELS.suiviEnvoi[0],
       detail: `Action prévue pour ${company}.`,
-      primary: { label: "Ouvrir le suivi", href: `/projets/${target.envoi.project_id}/offre/${target.envoi.company_id}` },
+      primary: { label: "Ouvrir le suivi", href: `/projets/${target.envoi.project_id}/offre/${target.envoi.company_id}?depuis=accueil` },
     };
   }
   const quote = target.quote!;
+  const ref = devisRef(quote, ctx);
   return {
     ...common,
     title: clip(`Relancez ${clientLabel(quote)}`, TITLE_MAX),
     shortLabel: UNIT_LABELS.suiviDevis[0],
-    detail: `Action prévue pour le devis n° ${quote.number}.`,
+    detail: `Action prévue pour le devis ${ref}.`,
+    devisRef: ref,
+    devisHref: quoteHref(quote),
     ...contactActions(quote),
   };
 }
@@ -462,7 +518,9 @@ export function sansSuiteGeste(row: GestureRow, quote: PlanQuote, ctx: Context):
     companies: companyRefs([quote.company_id], ctx),
     primary: { label: "Ouvrir le suivi", href: `/suivi?devis=${quote.id}` },
     secondary: { label: "Ouvrir le devis", href: quoteHref(quote) },
-    tone: "warning",
+    tone: "verifier",
+    devisRef: devisRef(quote, ctx),
+    devisHref: quoteHref(quote),
   };
 }
 
@@ -477,30 +535,35 @@ function unpricedCount(positions: unknown) {
  */
 export function devisPretGeste(row: GestureRow, quote: PlanQuote, ctx: Context): Geste {
   const missing = unpricedCount(quote.positions);
-  const priceNote = missing > 0 ? ` ${missing} ${plural(missing, "poste sans prix", "postes sans prix")}.` : "";
+  const ref = devisRef(quote, ctx);
   return {
     ...base(`devis_pret:devis:${quote.id}`, "devis_pret"),
     title: clip(`Envoyez le devis de ${clientLabel(quote)}`, TITLE_MAX),
     shortLabel: UNIT_LABELS.devisPret[0],
-    detail: `Devis n° ${quote.number} prêt, pas encore envoyé.${priceNote}`,
+    // La raison de la bande « à vérifier » d'abord (« À chiffrer », le mot de l'éditeur de devis) : c'est elle qui reste
+    // visible quand la ligne se coupe à côté du sigle et du montant.
+    detail:
+      missing > 0
+        ? `À chiffrer : ${missing} ${plural(missing, "poste", "postes")}. Prêt, pas encore envoyé.`
+        : "Prêt, pas encore envoyé.",
     amount: ht(row.amount_ht),
     sortAmount: row.amount_ht ?? 0,
     eventAt: row.event_at,
     companies: companyRefs([quote.company_id], ctx),
     primary: { label: "Ouvrir le devis", href: quoteHref(quote) },
     dismissQuoteId: quote.id,
-    tone: missing > 0 ? "warning" : "neutral",
+    tone: missing > 0 ? "verifier" : "neutre",
+    devisRef: ref,
+    devisHref: quoteHref(quote),
   };
 }
 
 /**
  * Appel d'offres gardé au Tri dont l'offre n'est pas partie : « Préparez l'offre : … ». Avec un brouillon commencé (son
- * entreprise est celle de la ligne), « Ouvrir le brouillon ». Jaune le jour du délai, orange de demain à J-7, jamais rouge
- * avant que le délai soit passé (la puce « Demain » est en jaune doux).
+ * entreprise est celle de la ligne), « Ouvrir le brouillon ». Rouge le jour du délai, encre de demain à J-7, rien au-delà.
  */
 export function offreGardeeGeste(row: GestureRow, kept: PlanKept, ctx: Context): Geste {
   const deadline = kept.project.offer_deadline;
-  const days = deadline ? daysBetween(ctx.today, zurichDate(deadline)) : null;
   const started = row.company_id ? kept.drafts.find((d) => d.company_id === row.company_id) : undefined;
   const decided = relativeDateTime(kept.decided_at, ctx.today);
   const href = `/projets/${kept.project_id}`;
@@ -511,13 +574,13 @@ export function offreGardeeGeste(row: GestureRow, kept: PlanKept, ctx: Context):
     title: `${OFFRE_PREFIX}${displayHeading(kept.project, { max: Math.min(60, TITLE_MAX - OFFRE_PREFIX.length) })}`,
     shortLabel: UNIT_LABELS.offreGardee[0],
     detail: started ? `Gardé au tri ${decided}. Brouillon commencé, à compléter.` : `Gardé au tri ${decided}.`,
-    due: deadline ? { date: deadline, label: "Délai d'offre" } : row.due_on ? { date: row.due_on, label: "Délai d'offre" } : null,
+    due: deadline ? fenetre(deadline, "Délai d'offre") : row.due_on ? fenetre(row.due_on, "Délai d'offre") : null,
     eventAt: row.event_at,
     companies: companyRefs(kept.company_ids, ctx),
     primary: started
       ? { label: "Ouvrir le brouillon", href: `${href}/offre/${started.company_id}?depuis=accueil` }
       : { label: "Préparer l'offre", href: `${href}?depuis=accueil#offres` },
-    tone: days === 0 ? "signal" : days != null && days >= 1 && days <= 7 ? "warning" : "neutral",
+    tone: toneOf(deadline ?? row.due_on, ctx.today),
   };
 }
 
@@ -535,47 +598,54 @@ export function partNonEnvoyeeGeste(row: GestureRow, quote: PlanQuote, ctx: Cont
     eventAt: row.event_at,
     companies: companyRefs([quote.company_id], ctx),
     primary: { label: "Ouvrir le devis", href: quoteHref(quote) },
-    tone: "warning",
+    tone: "verifier",
+    devisRef: devisRef(quote, ctx),
+    devisHref: quoteHref(quote),
   };
 }
 
-const MISSING_LABELS = [
-  ["signatory_name", "le signataire"],
-  ["phone", "le téléphone"],
-  ["email", "l'e-mail"],
-] as const;
+// Tous les manques possibles, dans l'ordre de la feuille (manquesFiche d'une fiche vide) : l'ordre n'est écrit qu'une fois.
+const TOUS_LES_MANQUES = manquesFiche({ signatory_name: null, phone: null, email: null, base_locality: null });
 
-/** Fiches d'entreprises actives sans signataire, téléphone ou e-mail : les messages ne pourraient pas partir. */
-export function miseEnRouteGeste(companies: PlanCompany[], ctx: Context): Geste | null {
-  const incomplete = companies.filter((c) => c.is_active && MISSING_LABELS.some(([field]) => !c[field]?.trim()));
+/**
+ * Feuille des entreprises (sorte mise_en_route) : entreprises actives auxquelles manque l'un des 4 champs de la feuille
+ * (manquesFiche, la seule règle ; leur nombre est day_counts.companies_sheet_incomplete). Rouge (trous) quand des lettres
+ * attendent ces champs (profile_holes), sinon sans ton.
+ */
+export function feuilleGeste(
+  companies: PlanCompany[],
+  counts: Pick<Record<DayCountKey, number>, "profile_holes" | "profile_holes_drafts">,
+  ctx: Context,
+): Geste | null {
+  const incomplete = companies.filter((c) => c.is_active).flatMap((c) => {
+    const manques = manquesFiche(c);
+    return manques.length > 0 ? [{ company: c, manques }] : [];
+  });
   if (incomplete.length === 0) return null;
-  const missing = MISSING_LABELS.filter(([field]) => incomplete.some((c) => !c[field]?.trim())).map(([, label]) => label);
-  const one = incomplete.length === 1 ? incomplete[0] : null;
+  const one = incomplete.length === 1 ? incomplete[0].company : null;
+  const manques = TOUS_LES_MANQUES.filter((m) => incomplete.some((i) => i.manques.includes(m)));
+  const holes = counts.profile_holes;
   return {
     ...base("mise_en_route", "mise_en_route"),
-    title: clip(one ? `Complétez la fiche ${ofName(one.name)}` : `Complétez les fiches de ${incomplete.length} entreprises`, TITLE_MAX),
-    shortLabel: one ? "une fiche d'entreprise à compléter" : `${incomplete.length} fiches d'entreprise à compléter`,
-    detail: `Il manque ${joinFr(missing)} : vos messages contiendraient « [à compléter] » et ne pourraient pas partir.`,
+    title: clip(one ? `Remplissez la fiche ${ofName(one.name)}` : `Remplissez la feuille des ${incomplete.length} entreprises`, TITLE_MAX),
+    shortLabel: "la feuille des entreprises à remplir",
+    detail: holes > 0 ? phraseFeuille(holes, counts.profile_holes_drafts) : `Il manque ${manquesTexte(manques)} : vos lettres auraient des trous.`,
     companies: companyRefs(
-      incomplete.map((c) => c.id),
+      incomplete.map((i) => i.company.id),
       ctx,
     ),
-    primary: one ? { label: "Compléter la fiche", href: `/entreprises/${one.id}#vitrine` } : { label: "Compléter les fiches", href: "/entreprises" },
-    tone: "warning",
+    primary: {
+      label: "Remplir la feuille",
+      href: one ? `/entreprises/feuille?entreprise=${one.id}&depuis=accueil` : "/entreprises/feuille?depuis=accueil",
+    },
+    tone: holes > 0 ? "trous" : "neutre",
   };
 }
 
-/** Phrase du Tri : « Les plus urgents d'abord : 3 ferment d'ici mardi. Hier, 2 chantiers pertinents ont fermé sans décision. » */
-export function triDetail(tri: TriProgress) {
-  const parts = [];
-  if (tri.closingSoon > 0) {
-    parts.push(`Les plus urgents d'abord : ${tri.closingSoon} ${plural(tri.closingSoon, "ferme", "ferment")} d'ici ${tri.closingDay}.`);
-  }
-  if (tri.missedYesterday > 0) {
-    const m = tri.missedYesterday;
-    parts.push(`Hier, ${m} ${plural(m, "chantier pertinent a fermé", "chantiers pertinents ont fermé")} sans décision.`);
-  }
-  return parts.join(" ") || null;
+/** Détail de la ligne du Tri : « 39 ont fermé hier sans décision. », « 1 a fermé hier sans décision. » ; sinon rien. */
+export function triDetail(tri: Pick<TriProgress, "missedYesterday">) {
+  const m = tri.missedYesterday;
+  return m > 0 ? `${m} ${plural(m, "a fermé", "ont fermé")} hier sans décision.` : null;
 }
 
 /**
@@ -589,43 +659,69 @@ export function triProgressSentence({ target, done, remaining, extra }: Pick<Tri
   return extra > 0 ? `${finished} Et ${extra} de plus.` : finished;
 }
 
-/** Les chantiers du jour qui restent à trier (rien si le lot est fini ou vide). */
-export function triGeste(tri: TriProgress): Geste | null {
-  if (tri.remaining <= 0) return null;
+/** Décomptes du Tri lus par sa ligne : triageAViser (le seul calcul du compteur) et le ton du jour. */
+export type TriCounts = Pick<
+  Record<DayCountKey, number>,
+  "triage_due" | "triage_en_liasse" | "triage_liasses" | "triage_decided_cards_today" | "triage_closing_today"
+>;
+
+/**
+ * Décisions du Tri qui restent (triageAViser : liasses à viser, plus les cartes du lot de 20) : « Tri : 22 décisions, dont
+ * 2 liasses » ; « Tri : 2 liasses à viser » quand il ne reste plus de carte. Rien quand tout est décidé. Rouge si un
+ * chantier du jour ferme aujourd'hui, sinon encre fine.
+ */
+export function triGeste(tri: TriProgress, counts: TriCounts): Geste | null {
+  const { total, liasses, cartes } = triageAViser(counts);
+  if (total <= 0) return null;
+  // Plus aucune carte : les liasses sont tout le Tri, « dont » annoncerait une partie.
   const title =
-    tri.remaining === 1
-      ? "Triez le dernier chantier du jour"
-      : tri.done === 0
-        ? `Triez les ${tri.remaining} chantiers du jour`
-        : `Encore ${tri.remaining} chantiers à trier aujourd'hui`;
+    cartes === 0
+      ? `Tri : ${liasses} ${plural(liasses, "liasse à viser", "liasses à viser")}`
+      : `Tri : ${total} ${plural(total, "décision", "décisions")}${liasses > 0 ? `, dont ${liasses} ${plural(liasses, "liasse", "liasses")}` : ""}`;
   return {
     ...base("tri", "tri"),
     title,
-    shortLabel: `${tri.remaining} ${plural(tri.remaining, "chantier à trier", "chantiers à trier")}`,
+    shortLabel: `${total} ${plural(total, "décision de tri", "décisions de tri")}`,
     detail: triDetail(tri),
-    primary: { label: tri.done > 0 ? "Reprendre le tri" : "Trier les chantiers", href: "/tri" },
-    tone: "signal",
+    primary: { label: "Ouvrir le Tri", href: "/tri" },
+    tone: counts.triage_closing_today > 0 ? "jour" : "bientot",
     tri,
   };
 }
 
-/** Jour de fermeture en mots : « aujourd'hui », « demain », « jeudi » dans la semaine, sinon « le 12 novembre ». */
-function closingWords(date: string, today: string) {
-  const days = daysBetween(today, date);
-  if (days === 0) return "aujourd'hui";
-  if (days === 1) return "demain";
-  if (days > 1 && days < 7) return weekdayFormat.format(noon(date));
-  return `le ${dayMonthFormat.format(noon(date)).replace(/^1 /, "1er ")}`;
+/**
+ * Message commun sans « [à compléter] » dans les textes que son canal envoie (sentTexts : courrier → lettre ; téléphone →
+ * script ; sinon objet et e-mail) : même règle que day_counts.contacts_ready_clean, pour que l'échéance et l'urgence de
+ * readyGeste ne se lisent que sur les messages qui peuvent partir.
+ */
+export function messageSansTrou(channel: string | null, content: Json | null) {
+  const via = channel === "courrier" || channel === "telephone" ? channel : "app";
+  // Sans le drapeau g : test() ne garde pas de position d'un texte à l'autre.
+  const re = new RegExp(PLACEHOLDER_RE.source, PLACEHOLDER_RE.flags.replace("g", ""));
+  return !sentTexts(via, readContactContent(content)).some((texte) => re.test(texte));
+}
+
+/** Fenêtre la plus proche, dans les mots du lexique : « fin d'enquête demain », « délai d'offre dans 3 jours », « … le 12 nov. ». */
+function fenetreWords(window: NonNullable<PlanReady["window"]>, today: string) {
+  const days = daysBetween(today, window.date);
+  const when = days === 0 ? "aujourd'hui" : days === 1 ? "demain" : days <= 7 ? `dans ${days} jours` : `le ${shortDate(window.date, today)}`;
+  return `${window.label.charAt(0).toLowerCase()}${window.label.slice(1)} ${when}`;
 }
 
 /**
- * Messages communs prêts à partir (e-mail, courrier, appel). Urgent quand la fenêtre la plus proche ferme aujourd'hui ou
- * demain : il passe alors juste après les questions des clients.
+ * Messages communs prêts à partir sans trou dans les textes de leur canal (contacts_ready_clean) : e-mail, courrier, appel.
+ * ready : ces mêmes messages seulement (messageSansTrou), pour la fenêtre la plus proche. Urgent quand la fenêtre la plus
+ * proche ferme aujourd'hui ou demain : il passe alors juste après les questions des clients. Quand tous les messages prêts
+ * attendent au courrier, le bouton mène au courrier à poster (décision 7d).
  */
-export function readyGeste(ready: PlanReady[], counts: Pick<Record<DayCountKey, number>, "ready_contacts" | "letters_to_post">, ctx: Context): Geste | null {
-  const k = counts.ready_contacts;
+export function readyGeste(
+  ready: PlanReady[],
+  counts: Pick<Record<DayCountKey, number>, "ready_contacts" | "letters_to_post" | "contacts_ready_clean" | "contacts_with_holes">,
+  ctx: Context,
+): Geste | null {
+  const k = counts.contacts_ready_clean;
   if (k <= 0) return null;
-  const letters = counts.letters_to_post === k;
+  const letters = counts.letters_to_post === counts.ready_contacts;
   const nearest = ready
     .map((r) => r.window)
     .filter((w): w is NonNullable<PlanReady["window"]> => w != null && w.date >= ctx.today)
@@ -633,14 +729,20 @@ export function readyGeste(ready: PlanReady[], counts: Pick<Record<DayCountKey, 
   const urgent = nearest != null && nearest.date <= addDays(ctx.today, 1);
   const what = letters ? `${k} ${plural(k, "lettre", "lettres")}` : `${k} ${plural(k, "message commun", "messages communs")}`;
   const action = letters ? `Postez ${what}` : `Faites partir ${what}`;
+  const holed = counts.contacts_with_holes;
+  // « 20 nov. » finit déjà la phrase.
+  const first = nearest && `Le premier : ${fenetreWords(nearest, ctx.today)}`.replace(/([^.])$/, "$1.");
+  const detail = [first, holed > 0 && `${holed} à compléter avant l'envoi.`]
+    .filter(Boolean)
+    .join(" ");
   return {
     ...base(urgent ? "urgent" : "prets", urgent ? "urgent" : "prets"),
     title: urgent && letters ? `${action} avant demain` : action,
     shortLabel: letters ? `${what} à poster` : `${what} à envoyer`,
-    detail: nearest ? `Le premier ferme ${closingWords(nearest.date, ctx.today)} (${nearest.label.toLowerCase()}).` : null,
-    due: nearest ? { date: nearest.date, label: nearest.label } : null,
-    primary: { label: "Ouvrir les messages", href: "/tri#prets" },
-    tone: urgent ? (nearest.date === ctx.today ? "danger" : "warning") : "signal",
+    detail: detail || null,
+    due: nearest ? fenetre(nearest.date, nearest.label) : null,
+    primary: letters ? { label: "Ouvrir le courrier", href: "/tri/courrier" } : { label: "Ouvrir les messages", href: "/tri#prets" },
+    tone: toneOf(nearest?.date, ctx.today),
   };
 }
 
@@ -656,15 +758,32 @@ export function relancesGeste(count: number): Geste | null {
   };
 }
 
-/** Brouillons qui peuvent partir (day_counts.drafts_sendable, la seule définition, draft_readiness) : ils partent d'un geste. */
+/**
+ * Lettres prêtes (day_counts.drafts_letters_ready, draft_readiness.letter_ready : zéro trou, Word compris). Une offre
+ * n'exige pas de destinataire (le Word n'en a pas) : le détail ne le promet pas.
+ */
 export function brouillonsGeste(count: number): Geste | null {
   if (count <= 0) return null;
+  const lettres = `${count} ${plural(count, "lettre prête", "lettres prêtes")}`;
   return {
     ...base("brouillons", "brouillons"),
-    title: count > 1 ? `Relisez ${count} brouillons prêts à partir` : "Relisez 1 brouillon prêt à partir",
-    shortLabel: `${count} ${plural(count, "brouillon à relire", "brouillons à relire")}`,
-    detail: count > 1 ? "Destinataire connu : un geste chacun." : "Destinataire connu : un geste suffit.",
-    primary: { label: "Relire", href: "/a-valider" },
+    title: `Relisez ${lettres} à partir`,
+    shortLabel: lettres,
+    detail: "Aucun trou.",
+    primary: { label: "Relire", href: "/a-valider?vue=lettres" },
+  };
+}
+
+/** Offres dont seules les questions à l'adjudicateur sont prêtes (day_counts.drafts_questions_ready). */
+export function questionsGeste(count: number): Geste | null {
+  if (count <= 0) return null;
+  const offres = `${count} ${plural(count, "offre", "offres")}`;
+  return {
+    ...base("questions", "questions"),
+    title: `Envoyez les questions de ${offres}`,
+    shortLabel: `${offres} aux questions prêtes`,
+    detail: "Les questions ont leur propre délai sur simap.",
+    primary: { label: "Voir les questions", href: "/a-valider?vue=questions" },
   };
 }
 
@@ -683,8 +802,53 @@ export function documentsGeste(documents: PlanDocument[], ctx: Context): Geste |
       companyIds.length === 1
         ? { label: "Voir les documents", href: `/entreprises/${companyIds[0]}#documents` }
         : { label: "Voir les documents", href: "/entreprises" },
-    tone: documents.some((d) => d.expired) ? "danger" : "warning",
+    // Un document expiré est sorti du dossier (jaune biffé) ; un document qui expire bientôt, l'encre fine.
+    tone: documents.some((d) => d.expired) ? "sorti" : "bientot",
   };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Affichage : bande de « Ensuite », nature de « Maintenant »
+
+const BANDES: Record<Geste["tone"], BandeTon> = {
+  jour: "plein",
+  trous: "plein",
+  bientot: "fin",
+  verifier: "verifier",
+  gagne: "gagne",
+  sorti: "sorti",
+  neutre: "aucune",
+};
+
+/** Bande de la ligne : rouge plein (aujourd'hui, trous), encre fine (de 1 à 7 jours), tireté, vert, jaune biffé, ou rien. */
+export function tonBande(tone: Geste["tone"]): BandeTon {
+  return BANDES[tone];
+}
+
+const NATURES: Record<GesteKind, string> = {
+  client: "Question d'un client",
+  urgent: "Messages à faire partir",
+  signe: "Chantier signé",
+  relu: "Devis relu",
+  // La page qu'ouvre « Remplir la feuille » : la feuille demande des renseignements, pas des pièces (sorte documents).
+  mise_en_route: "Feuille des entreprises",
+  tri: "Tri du jour",
+  prets: "Messages à faire partir",
+  offre_gardee: "Offre à préparer",
+  suivi: "Relance prévue",
+  relances: "Relances",
+  brouillons: "Lettres prêtes",
+  questions: "Questions prêtes",
+  devis_pret: "Devis prêt",
+  sans_suite: "Devis sans suite",
+  part_non_envoyee: "Devis groupé",
+  documents: "Documents",
+};
+
+/** Nature de la chose à faire, à côté de « Maintenant » : « Question d'un client », « Tri du jour »… */
+export function natureDe(geste: Pick<Geste, "kind" | "shortLabel">): string {
+  if (geste.kind === "client" && geste.shortLabel === UNIT_LABELS.version[0]) return "Demande de nouvelle version";
+  return NATURES[geste.kind];
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -695,6 +859,8 @@ export type PlanInput = {
   counts: Record<DayCountKey, number>;
   rows: GestureRow[];
   companies: PlanCompany[];
+  /** Lettres du sceau de chaque entreprise (companyMarksFrom), pour le sigle des devis. */
+  letters: ReadonlyMap<string, string>;
   quotes: PlanQuote[];
   envois: PlanEnvoi[];
   /** Offres gardées au Tri (lignes « offre_gardee »). */
@@ -707,7 +873,7 @@ export type PlanInput = {
 
 /** Toutes les choses à faire du jour, classées (la première est « Maintenant »). */
 export function buildGestures(input: PlanInput): Geste[] {
-  const ctx: Context = { today: input.today, companies: new Map(input.companies.map((c) => [c.id, c])) };
+  const ctx: Context = { today: input.today, companies: new Map(input.companies.map((c) => [c.id, c])), letters: input.letters };
   const quotes = new Map(input.quotes.map((q) => [q.id, q]));
   const envois = new Map(input.envois.map((e) => [e.id, e]));
   const kept = new Map((input.kept ?? []).map((k) => [k.project_id, k]));
@@ -749,10 +915,11 @@ export function buildGestures(input: PlanInput): Geste[] {
 
   list.push(
     readyGeste(input.ready, input.counts, ctx),
-    miseEnRouteGeste(input.companies, ctx),
-    triGeste(input.tri),
+    feuilleGeste(input.companies, input.counts, ctx),
+    triGeste(input.tri, input.counts),
     relancesGeste(input.counts.followups_to_validate),
-    brouillonsGeste(input.counts.drafts_sendable),
+    brouillonsGeste(input.counts.drafts_letters_ready),
+    questionsGeste(input.counts.drafts_questions_ready),
     documentsGeste(input.documents, ctx),
   );
   return orderGestures(list.filter((g): g is Geste => g != null));

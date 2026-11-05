@@ -1,12 +1,13 @@
 "use client";
 
-import { Copy, HandHelping, Link2, Mail, Send, Share2 } from "lucide-react";
+import { Copy, HandHelping, Link2, Mail, Send, Share2, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, useTransition, type TransitionStartFunction } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { cn } from "@/components/ui/cn";
 import { Field, FormMessage, checkClass, inputClass, labelClass, textareaClass } from "@/components/ui/field";
+import { Notice } from "@/components/ui/notice";
 import { isEmail } from "@/lib/validation";
 import { ACCEPT_LINK_MARKER } from "@/quotes/email";
 import { markQuoteSentAction, quoteShareLink, sendQuoteAction, shareQuoteAction } from "../actions";
@@ -190,7 +191,7 @@ function Layout({ head, error, pending, missingWarning, footer, children }: WayP
         <div className="space-y-5">
           {head}
           {children}
-          {missingWarning && <p className="text-small text-warning">{missingWarning}</p>}
+          {missingWarning && <Notice tone="warning">{missingWarning}</Notice>}
         </div>
       </div>
       <div className="space-y-3 p-5">
@@ -242,7 +243,7 @@ function EmailWay(
           <Button onClick={onClose} disabled={pending}>
             Annuler
           </Button>
-          <Button type="submit" form={formId} variant="success" icon={<Send aria-hidden />} loading={pending}>
+          <Button type="submit" form={formId} variant="primary" icon={<Send aria-hidden />} loading={pending}>
             {pending ? "Envoi…" : "Envoyer le devis"}
           </Button>
         </>
@@ -390,14 +391,17 @@ function LinkWay(props: WayProps) {
 
   // Remplacement d'un lien : celui affiché, ou celui que le serveur a trouvé sans que la fenêtre puisse le relire.
   const confirmation = (
-    <div ref={confirmBox} className="space-y-2 rounded-control bg-warning-soft px-3 py-2.5">
-      <p className="text-small text-warning">
-        {url ? "L'ancien lien ne permettra plus de signer." : "Un lien a déjà été partagé : l'ancien lien ne permettra plus de signer."}
+    <div ref={confirmBox} className="a-verifier space-y-2 rounded-control px-3 py-2.5">
+      <p className="flex items-start gap-2.5 text-small text-fg-2">
+        <TriangleAlert className="mt-px size-4 text-accent" aria-hidden />
+        <span className="min-w-0">
+          {url ? "L'ancien lien ne permettra plus de signer." : "Un lien a déjà été partagé : l'ancien lien ne permettra plus de signer."}
+        </span>
       </p>
       {/* Le nouveau PDF figé part signé d'avance seulement si la case, visible ici aussi, reste cochée. */}
       {props.presignBox}
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="success" loading={pending} onClick={() => create(true)}>
+        <Button size="sm" variant="primary" loading={pending} onClick={() => create(true)}>
           Confirmer
         </Button>
         <Button size="sm" variant="ghost" disabled={pending} onClick={() => setConfirming(false)}>
@@ -417,7 +421,7 @@ function LinkWay(props: WayProps) {
     footer = (
       <>
         {close}
-        <Button variant="success" icon={<Link2 aria-hidden />} loading={pending} onClick={() => create(false)}>
+        <Button variant="primary" icon={<Link2 aria-hidden />} loading={pending} onClick={() => create(false)}>
           {pending ? "Création…" : "Créer le lien de signature"}
         </Button>
       </>
@@ -450,13 +454,14 @@ function LinkWay(props: WayProps) {
             />
           </label>
           <div>
+            {/* Un seul principal dans la fenêtre : pendant la confirmation d'un nouveau lien, c'est « Confirmer ». */}
             <div className="flex flex-col gap-2 sm:flex-row">
               {canShare && (
-                <Button variant="primary" icon={<Share2 aria-hidden />} onClick={shareLink}>
+                <Button variant={confirming ? "secondary" : "primary"} icon={<Share2 aria-hidden />} onClick={shareLink}>
                   Partager
                 </Button>
               )}
-              <Button variant={canShare ? "secondary" : "primary"} icon={<Copy aria-hidden />} onClick={copy}>
+              <Button variant={canShare || confirming ? "secondary" : "primary"} icon={<Copy aria-hidden />} onClick={copy}>
                 Copier le lien
               </Button>
             </div>
@@ -503,7 +508,7 @@ function HandWay(props: WayProps) {
             Annuler
           </Button>
           {!hand && (
-            <Button variant="success" icon={<HandHelping aria-hidden />} loading={pending} onClick={mark}>
+            <Button variant="primary" icon={<HandHelping aria-hidden />} loading={pending} onClick={mark}>
               Noter comme remis en main propre
             </Button>
           )}

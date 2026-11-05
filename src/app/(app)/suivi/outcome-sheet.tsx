@@ -11,7 +11,6 @@ import { formatAmount } from "@/estimates/numbers";
 import { shortDate } from "@/lib/format";
 import { OUTCOMES, OUTCOMES_WITH_AMOUNT, formatChf, parseChf, type OutcomeState } from "@/offers/outcomes";
 import { nextActionChips } from "@/offers/pipeline";
-import { STAGE_DOTS } from "./stages";
 
 /** Ce que la feuille montre d'une affaire (lu par la page, sérialisable). */
 export type SheetItem = {
@@ -270,7 +269,6 @@ function OutcomeForm({
                   onChange={(event) => setOutcome(event.target.value)}
                   className="sr-only"
                 />
-                <span className={cn("size-2 shrink-0 rounded-full", STAGE_DOTS[o.code])} aria-hidden />
                 <span className="min-w-0 flex-1 leading-tight">{o.label}</span>
                 <span aria-hidden className="size-4 shrink-0 rounded-full border-[1.5px] border-line-strong group-has-checked:border-[5px] group-has-checked:border-accent" />
               </label>

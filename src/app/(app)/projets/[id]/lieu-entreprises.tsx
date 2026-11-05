@@ -9,11 +9,12 @@ import { ScoreBadge } from "@/components/ui/score";
 import { longDateTime, relativeDateTime } from "@/lib/format";
 import { contactStatusBadge } from "../../tri/labels";
 import { CompanyActions, DraftJobsProvider, PrepareDraftButton } from "./company-actions";
-import { CommonMessageButton, TriageDecisionRow, type ProjectDecision } from "./triage-decision";
+import { CommonMessageButton, TriageDecisionRow } from "./triage-decision";
 
 const DRAFT_STATUS: Record<string, { label: string; tone: BadgeTone }> = {
   brouillon: { label: "Brouillon", tone: "neutral" },
-  pret: { label: "Prêt à envoyer", tone: "signal" },
+  // Un état prêt n'est ni un jour, ni un trou : pastille neutre.
+  pret: { label: "Prêt à envoyer", tone: "neutral" },
   envoye: { label: "Envoyé", tone: "success" },
   // Brouillon mis de côté : écarté à la main, ou avec son projet au tri.
   ignore: { label: "Écarté", tone: "neutral" },
@@ -69,34 +70,27 @@ function CompanyRow({ projectId, company, today }: { projectId: string; company:
 }
 
 /**
- * « Pour vos entreprises » (ancre #offres) : la décision du tri en tête, puis les entreprises concernées (pertinence ou
- * brouillon), les autres repliées. Un seul bouton principal, dans l'en-tête : le message commun quand il est proposé (enquêtes),
+ * « Pour vos entreprises » (ancre #offres) : la décision du tri en tête (état lu dans TriageDecisionProvider, que la page pose
+ * autour de la colonne principale), puis les entreprises concernées (pertinence ou brouillon), les autres repliées. Un seul bouton principal, dans l'en-tête : le message commun quand il est proposé (enquêtes),
  * sinon le brouillon de l'entreprise la plus concernée qui n'en a pas encore ; ce bouton et le menu de la même entreprise
- * partagent sa rédaction en cours (DraftJobsProvider).
+ * partagent sa rédaction en cours (DraftJobsProvider). Le message commun garde aussi le chantier : tant que « Garder » est
+ * dans la barre du pouce, il passe en secondaire.
  */
 export function LieuEntreprises({
   projectId,
   tender,
   dossierDone,
-  decision,
-  keepCompanyIds,
-  permit,
-  inquiryEnd,
   today,
   common,
   primary,
   listed,
   hidden,
   disabledNote,
+  garderEnBarre,
 }: {
   projectId: string;
   tender: boolean;
   dossierDone: boolean;
-  decision: ProjectDecision | null;
-  /** Entreprises gardées avec le projet (« Garder », « On répond »). */
-  keepCompanyIds: string[];
-  permit: boolean;
-  inquiryEnd: string | null;
   today: string;
   /** Message commun proposé (contact nul) ou existant, et l'adresse de sa page. */
   common: { contact: { status: string; sent_at: string | null } | null; companyIds: string[]; href: string } | null;
@@ -106,6 +100,8 @@ export function LieuEntreprises({
   hidden: LieuCompany[];
   /** « Aussi pertinent pour des entreprises désactivées : … ». */
   disabledNote: string | null;
+  /** Chantier non décidé avec « Garder » dans la barre du pouce : le message commun n'y est pas un second principal. */
+  garderEnBarre: boolean;
 }) {
   const badge = common?.contact ? contactStatusBadge(common.contact.status, common.contact.sent_at, today) : null;
   // Le conteneur d'action du panneau ne passe pas à la ligne : le bouton seul y va, l'état du message sous la description.
@@ -113,7 +109,7 @@ export function LieuEntreprises({
     common.contact ? (
       <ButtonLink
         href={common.href}
-        variant={common.contact.status === "envoye" ? "secondary" : "primary"}
+        variant={common.contact.status === "envoye" || garderEnBarre ? "secondary" : "primary"}
         size="sm"
         icon={<MessagesSquare aria-hidden />}
       >
@@ -168,15 +164,7 @@ export function LieuEntreprises({
         flush
       >
         <ul className={listClass}>
-          <TriageDecisionRow
-            projectId={projectId}
-            decision={decision}
-            companyIds={keepCompanyIds}
-            tender={tender}
-            permit={permit}
-            inquiryEnd={inquiryEnd}
-            today={today}
-          />
+          <TriageDecisionRow />
           {listed.map((c) => (
             <CompanyRow key={c.id} projectId={projectId} company={c} today={today} />
           ))}

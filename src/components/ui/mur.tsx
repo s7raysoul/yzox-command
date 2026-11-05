@@ -3,7 +3,7 @@ import { gapSentence, isWallGap, rowSentence, type WallGap, type WallRow, type W
 import { cn } from "./cn";
 import { Montant } from "./montant";
 
-// Hachures en masque (comme Matiere) : la pierre prend la couleur fg-2, en clair comme en sombre.
+// Hachures en masque (comme Matiere) : la pierre prend le vert du gagné (success), en clair comme dans la nuit.
 const MASKS = Object.fromEntries(
   Object.entries(MATERIAL_PATTERNS).map(([material, shape]) => {
     const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8' viewBox='0 0 8 8'>${shape}</svg>`;
@@ -20,7 +20,7 @@ export function materialMask(material: Exclude<Material, "generique">): React.CS
 // Libellé du mois à gauche, total à droite : mêmes colonnes pour toutes les rangées, les largeurs se comparent.
 const ROW_GRID = "col-span-3 grid grid-cols-subgrid items-center";
 
-/** Une pierre : hachure de la matière de l'entreprise ; signé en ligne, contour plein d'encre ; noté à la main, tireté. */
+/** Une pierre : hachure verte de la matière de l'entreprise ; signé en ligne, contour plein d'encre ; noté à la main, tireté. */
 function Stone({ stone, highlight }: { stone: WallStone; highlight?: boolean }) {
   return (
     <span
@@ -32,9 +32,9 @@ function Stone({ stone, highlight }: { stone: WallStone; highlight?: boolean }) 
       style={{ flexGrow: stone.amount, flexBasis: 0 }}
     >
       {stone.material === "generique" ? (
-        <span className="absolute inset-0 bg-fg-2 opacity-20" />
+        <span className="absolute inset-0 bg-success opacity-20" />
       ) : (
-        <span className="absolute inset-0 bg-fg-2" style={MASKS[stone.material]} />
+        <span className="absolute inset-0 bg-success" style={MASKS[stone.material]} />
       )}
     </span>
   );
@@ -55,10 +55,11 @@ function Gap({ gap }: { gap: WallGap }) {
   return (
     <div role="img" aria-label={gapSentence(gap)} className={ROW_GRID}>
       <span className="text-small text-muted">{gap.label}</span>
-      {/* Un filet de 2 px par mois vide, au pas de 4 px : neuf mois font 36 px, pas un échafaudage vide. */}
+      {/* Un filet de 2 px par mois vide, au pas de 4 px : neuf mois font 36 px, pas un échafaudage vide. En line, jamais
+          line-strong, qui devient l'encre en Soleil : l'absence y serait plus lourde que les gains. */}
       <span className="flex flex-col gap-0.5 py-px">
         {gap.months.map((month) => (
-          <span key={month} className="block h-0.5 bg-line-strong" />
+          <span key={month} className="block h-0.5 bg-line" />
         ))}
       </span>
       <span className="text-right text-small text-muted">Rien</span>

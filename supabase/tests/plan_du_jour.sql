@@ -228,7 +228,12 @@ declare
     "followups_to_validate": 1, "companies_active": 2, "companies_incomplete": 1, "documents_expiring": 2,
     "g_client": 1, "g_signe": 3, "g_relu": 1, "g_suivi": 3, "g_sans_suite": 1, "g_part_non_envoyee": 1,
     "g_devis_pret": 0, "g_offre_gardee": 0,
-    "done_contacts_sent": 1, "done_quotes_sent": 1, "done_followups_sent": 1
+    "done_contacts_sent": 1, "done_quotes_sent": 1, "done_followups_sent": 1,
+    "triage_en_liasse": 0, "triage_liasses": 0, "triage_liasse_autre_metier": 0, "triage_liasse_installateur": 0,
+    "triage_liasse_sans_contact": 0, "triage_decided_cards_today": 1, "triage_closing_today": 0,
+    "drafts_letters_ready": 1, "drafts_questions_ready": 0, "drafts_holes": 0, "drafts_with_holes": 0,
+    "profile_holes": 0, "profile_holes_drafts": 0, "companies_sheet_incomplete": 2,
+    "contacts_ready_clean": 2, "contacts_holes": 0, "contacts_with_holes": 0
   }';
   key text;
 begin

@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/triage/priority.test.ts src/contacts/resolve.test.ts src/contacts/next-action.test.ts src/push/send.test.ts src/quotes/positions.test.ts src/today/rules.test.ts src/brand/mark.test.ts src/quotes/site.test.ts src/quotes/presign.test.ts src/quotes/pdf-layout.test.ts src/offers/outcomes.test.ts src/lib/format.test.ts src/lib/sentence-case.test.ts src/lib/origins.test.ts src/components/ui/button.test.ts src/quotes/amounts.test.ts src/quotes/channel.test.ts src/quotes/coupe.test.ts src/offers/readiness.test.ts src/offers/pipeline.test.ts src/stats/wall.test.ts src/places/regbl-codes.test.ts src/places/facts.test.ts src/places/parcel.test.ts src/places/store.test.ts src/agenda/lots.test.ts src/map/territory.test.ts src/quotes/xlsx.test.ts",
+    "test": "tsx --test \"src/**/*.test.ts\"",
     "user:create": "node --env-file=.env.local scripts/create-user.mjs",
     "db:types": "supabase gen types typescript --local > src/lib/database.types.ts",
     "collect": "tsx --env-file=.env.local scripts/collect.ts",

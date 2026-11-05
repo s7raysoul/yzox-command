@@ -1,8 +1,9 @@
 "use client";
 
-import { Download } from "lucide-react";
+import { Download, TriangleAlert } from "lucide-react";
 import { startTransition, useActionState, useState } from "react";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
+import { Bande } from "@/components/ui/bande";
 import { Button, buttonClass } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { FormMessage, checkClass } from "@/components/ui/field";
@@ -26,8 +27,9 @@ export type EstimateRow = {
   edited: boolean;
 };
 
+// Confiance de la lecture du prix : « Haute » est une lecture, pas un fait passé (pas de vert ni de coche) ; « Faible » est à vérifier.
 const CONFIDENCE: Record<Confidence, { label: string; tone: BadgeTone }> = {
-  haute: { label: "Haute", tone: "success" },
+  haute: { label: "Haute", tone: "neutral" },
   moyenne: { label: "Moyenne", tone: "neutral" },
   faible: { label: "Faible", tone: "warning" },
 };
@@ -72,9 +74,13 @@ export function EstimateTable({
             {matched} <span className="font-sans text-small font-normal text-muted">sur {rows.length}</span>
           </dd>
         </div>
-        <div className={cn("min-w-0 px-4 py-3", missing > 0 && "bg-warning-soft")}>
+        <div className="min-w-0 px-4 py-3">
           <dt className="text-small text-muted">Positions sans prix</dt>
-          <dd className={cn("mt-0.5 font-display text-[22px] leading-8 tabular-nums", missing > 0 ? "text-warning" : "text-fg")}>{missing}</dd>
+          {/* Positions à chiffrer : le triangle « à vérifier », comme sur leurs lignes. */}
+          <dd className="mt-0.5 flex items-center gap-1.5 font-display text-[22px] leading-8 text-fg tabular-nums">
+            {missing > 0 && <TriangleAlert className="size-5 text-accent" aria-hidden />}
+            {missing}
+          </dd>
         </div>
         <div className="min-w-0 px-4 py-3">
           <dt className="text-small text-muted">Total des positions chiffrées</dt>
@@ -126,8 +132,21 @@ export function EstimateTable({
             {rows.map((r, i) => {
               const unpriced = r.unitPrice === null;
               return (
-                <tr key={i} className={cn("align-top", unpriced && "bg-warning-soft", onlyMissing && !unpriced && "hidden")}>
-                  <td className="py-2.5 pr-2 pl-4 whitespace-nowrap text-fg-2">{r.position ?? <span className="text-muted">l. {r.row}</span>}</td>
+                <tr key={i} className={cn("align-top", onlyMissing && !unpriced && "hidden")}>
+                  {/* Ligne sans prix « à vérifier » : bande tiretée au bord et triangle (la bande est dans la cellule : une ligne de
+                      tableau positionnée n'est pas lue partout). */}
+                  <td className="relative py-2.5 pr-2 pl-4 whitespace-nowrap text-fg-2">
+                    {unpriced && <Bande ton="verifier" />}
+                    <span className="inline-flex items-center gap-1.5">
+                      {unpriced && (
+                        <>
+                          <TriangleAlert className="size-3.5 shrink-0 text-accent" aria-hidden />
+                          <span className="sr-only">Sans prix, </span>
+                        </>
+                      )}
+                      {r.position ?? <span className="text-muted">l. {r.row}</span>}
+                    </span>
+                  </td>
                   <td className="max-w-md min-w-64 px-2 py-2.5">
                     {r.context && <p className="line-clamp-1 text-micro text-muted">{r.context}</p>}
                     <p className="line-clamp-3 text-fg">{r.designation}</p>
@@ -138,7 +157,7 @@ export function EstimateTable({
                       </p>
                     )}
                     {!r.itemLabel && r.edited && r.unitPrice !== null && <p className="mt-0.5 text-micro text-muted">Prix saisi à la main</p>}
-                    {r.note && <p className={cn("mt-0.5 line-clamp-2 text-micro", unpriced ? "text-warning" : "text-muted")}>{r.note}</p>}
+                    {r.note && <p className={cn("mt-0.5 line-clamp-2 text-micro", unpriced ? "text-fg-2" : "text-muted")}>{r.note}</p>}
                   </td>
                   <td className="px-2 py-2.5 text-right whitespace-nowrap text-fg">{formatQuantity(r.quantity)}</td>
                   <td className="px-2 py-2.5 whitespace-nowrap text-fg-2">{r.unit ?? "—"}</td>

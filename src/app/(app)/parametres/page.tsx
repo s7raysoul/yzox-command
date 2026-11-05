@@ -10,6 +10,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { companiesWithMail } from "@/mail/send";
 import { pushConfigured } from "@/push/send";
 import { PageHeader } from "../page-header";
+import { AffichageChoix } from "../shell/affichage-choix";
 import { DigestForm } from "./digest-form";
 import { PushAlerts } from "./push-alerts";
 import { SourcesPanel } from "./sources-panel";
@@ -46,6 +47,17 @@ export default async function SettingsPage() {
       <PageHeader title="Paramètres" description="Réglages de l'équipe, de la collecte et de cet appareil." />
 
       <div className="grid items-start gap-6 xl:grid-cols-12 xl:gap-8">
+        {/* Réglage de cet appareil (cookies), le même que dans la feuille « Plus » ; le titre du panneau remplace celui du groupe. */}
+        <Panel
+          title="Affichage"
+          description={"Réglage de cet appareil\u00a0: il ne change rien sur les autres téléphones et ordinateurs de l'équipe."}
+          className="xl:col-span-12"
+        >
+          <div className="[&_h3]:sr-only">
+            <AffichageChoix />
+          </div>
+        </Panel>
+
         <Panel
           title="Récapitulatif du matin"
           description="Un e-mail pour l'équipe chaque matin à 7 h 45 (8 h 45 en été, heure suisse)."

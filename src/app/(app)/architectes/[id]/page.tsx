@@ -14,6 +14,7 @@ import { Tag } from "@/components/ui/tag";
 import { formatCount } from "@/estimates/numbers";
 import { requireUser } from "@/lib/auth";
 import { relativeDateTime, shortDate } from "@/lib/format";
+import { withOrigin } from "@/lib/origins";
 import { displayHeading } from "@/lib/sentence-case";
 import { UUID_RE } from "@/lib/validation";
 import { OUTCOMES, type OutcomeCode } from "@/offers/outcomes";
@@ -22,22 +23,23 @@ import { ContactForm } from "./contact-form";
 import { FindButton } from "./find-button";
 import { NotesForm } from "./notes-form";
 
-// Provenance de l'e-mail : d'où il vient, et à quel point s'y fier.
+// Provenance de l'e-mail : d'où il vient, et à quel point s'y fier ; même sûre, elle reste neutre (le vert dit le passé).
 const CONFIDENCE: Record<string, { label: string; tone: BadgeTone }> = {
-  haute: { label: "Site du bureau", tone: "success" },
+  haute: { label: "Site du bureau", tone: "neutral" },
   moyenne: { label: "Annuaire professionnel", tone: "neutral" },
   faible: { label: "Incertaine", tone: "warning" },
   manuel: { label: "Saisi à la main", tone: "neutral" },
 };
 
-// Mêmes teintes que les pastilles de suivi (OUTCOMES).
+// Mêmes teintes que les pastilles de suivi (OUTCOMES) : un devis envoyé n'est pas « à vérifier », un perdu est sorti du
+// dossier, pas une erreur.
 const OUTCOME_TONES: Record<OutcomeCode, BadgeTone> = {
   en_attente: "neutral",
   reponse: "accent",
   visite: "accent",
-  devis: "warning",
+  devis: "neutral",
   gagne: "success",
-  perdu: "danger",
+  perdu: "sorti",
 };
 
 const PROJECT_LIMIT = 100;
@@ -210,7 +212,8 @@ export default async function ArchitectPage({ params }: { params: Promise<{ id: 
                   const score = bestScore.get(p.id) ?? 0;
                   return (
                     <li key={p.id}>
-                      <Link href={`/projets/${p.id}`} className={linkRow}>
+                      {/* Le retour de la fiche du projet mène à cet architecte, pas à la liste. */}
+                      <Link href={withOrigin(`/projets/${p.id}`, "architecte", id)} className={linkRow}>
                         <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                           {score > 0 && <ScoreBadge score={score} />}
                           <Tag kind={p.kind} />
@@ -241,7 +244,7 @@ export default async function ArchitectPage({ params }: { params: Promise<{ id: 
                   return (
                     <li key={d.id}>
                       <Link
-                        href={`/projets/${d.project_id}/offre/${d.company_id}`}
+                        href={withOrigin(`/projets/${d.project_id}/offre/${d.company_id}`, "architecte", id)}
                         className={cn(linkRow, "sm:flex-row sm:items-start sm:justify-between sm:gap-4")}
                       >
                         <div className="min-w-0 space-y-1">

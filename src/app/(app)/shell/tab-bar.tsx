@@ -10,13 +10,15 @@ import { ButtonLink } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Sheet } from "@/components/ui/dialog";
 import { AccountActions } from "./account-menu";
+import { AffichageChoix } from "./affichage-choix";
 import { PendingBar, PendingIcon } from "./link-pending";
-import { ALL_PAGES, BADGE_LABELS, NAV_GROUPS, NEW_QUOTE_ITEM, SETTINGS_ITEM, TAB_HREFS, isActive, type NavCounts, type NavItem } from "./nav";
+import { ALL_PAGES, badgeLabel, NAV_GROUPS, NEW_QUOTE_ITEM, SETTINGS_ITEM, TAB_HREFS, isActive, type NavCounts, type NavItem } from "./nav";
 import { ORIGIN_SR_TEXT, isLit, useOriginHref } from "./sidebar";
 
 const TABS = TAB_HREFS.map((href) => ALL_PAGES.find((p) => p.href === href)!);
 const MORE = ALL_PAGES.filter((p) => !TAB_HREFS.includes(p.href));
-// Feuille « Menu » : mêmes groupes que la barre latérale, sans les pages déjà dans les onglets ; Paramètres à part.
+// Feuille « Menu » : mêmes groupes que la barre latérale, sans les pages déjà dans les onglets ; Paramètres à part. Un groupe
+// d'un seul élément n'a pas de titre (« Au quotidien » n'y garde qu'« Agenda ») : un titre au-dessus d'une ligne ne range rien.
 const MORE_GROUPS = NAV_GROUPS.map((g) => ({ label: g.label, items: g.items.filter((p) => !TAB_HREFS.includes(p.href)) })).filter((g) => g.items.length > 0);
 
 // Onglet allumé à l'encre, avec un trait de 2 px au-dessus (actif = encre, comme la barre latérale et les onglets de filtre).
@@ -56,7 +58,7 @@ export function TabBar({ counts, name, email }: { counts: NavCounts; name: strin
                     <PendingIcon>
                       <Icon className="size-[22px]" aria-hidden />
                     </PendingIcon>
-                    {tab.badge && <CountBadge value={counts[tab.badge]} label={BADGE_LABELS[tab.badge]} className="absolute -top-1.5 left-3.5" />}
+                    {tab.badge && <CountBadge value={counts[tab.badge]} label={badgeLabel(tab.badge, counts[tab.badge])} className="absolute -top-1.5 left-3.5" />}
                   </span>
                   <span className="max-w-full truncate">
                     {tab.label}
@@ -102,7 +104,7 @@ export function TabBar({ counts, name, email }: { counts: NavCounts; name: strin
           </div>
           {MORE_GROUPS.map((group) => (
             <section key={group.label} className="mt-4">
-              <h3 className="px-3 pb-1 font-sans text-small font-medium text-muted">{group.label}</h3>
+              {group.items.length > 1 && <h3 className="px-3 pb-1 font-sans text-small font-medium text-muted">{group.label}</h3>}
               <ul>
                 {group.items.map((page) => (
                   <li key={page.href}>
@@ -112,6 +114,10 @@ export function TabBar({ counts, name, email }: { counts: NavCounts; name: strin
               </ul>
             </section>
           ))}
+          {/* Réglage de cet appareil, entre les pages et Paramètres : il change à l'appui, la feuille reste ouverte. */}
+          <section className="mt-4">
+            <AffichageChoix />
+          </section>
           <div className="mt-4 border-t border-line pt-2">
             <SheetRow page={SETTINGS_ITEM} pathname={pathname} origin={origin} onNavigate={close} />
             <div className="flex items-center gap-3 px-3 pt-3 pb-2">
@@ -158,7 +164,7 @@ function SheetRow({
         {page.label}
         {lit && !current && <span className="sr-only">{ORIGIN_SR_TEXT}</span>}
       </span>
-      {page.badge && counts && <CountBadge value={counts[page.badge]} label={BADGE_LABELS[page.badge]} />}
+      {page.badge && counts && <CountBadge value={counts[page.badge]} label={badgeLabel(page.badge, counts[page.badge])} />}
     </Link>
   );
 }

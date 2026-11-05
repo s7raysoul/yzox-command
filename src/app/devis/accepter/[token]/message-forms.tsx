@@ -4,8 +4,8 @@ import { CircleCheck, RotateCcw, Send } from "lucide-react";
 import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { DictationButton } from "@/components/ui/dictation-button";
-import { Field, FormMessage, inputClass, textareaClass } from "@/components/ui/field";
-import { Notice } from "@/components/ui/notice";
+import { Field, inputClass, textareaClass } from "@/components/ui/field";
+import { FormMessage, Notice } from "./vitrine-kit";
 import { MESSAGE_MAX, PHONE_MAX } from "@/quotes/client-space-rules";
 import { askQuestionAction, requestNewVersionAction, type MessageState } from "./actions";
 

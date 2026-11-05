@@ -1,0 +1,204 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import type { OfferContent } from "./draft";
+import { CHAMP_LABELS, CHAMPS_SORTANTS, PLACEHOLDER_RE, lireTrou, nomDuTrou, remplirTrou, valeurDeFiche, type TrouChamp } from "./holes";
+
+// Contenu factice du § 3.13, point 5 (supabase/tests/mise_en_couleur.sql), mot pour mot.
+const EXEMPLE_SQL: OfferContent = {
+  email_subject: "Objet [à compléter]",
+  email_body:
+    "Vous pouvez nous joindre au [à compléter] ou par e-mail à [à compléter]. Nous sommes basés à [à compléter].\n\nAvec nos salutations distinguées,\n[à compléter : interlocuteur, téléphone, e-mail]",
+  cover_letter: "[à compléter : effectif engagé] et [À COMPLÉTER : téléphone]",
+  approach: "Méthode [à compléter]",
+  references_intro: "",
+  documents_checklist: [{ item: "Attestation [à compléter]", status: "a_preparer", note: "[à compléter]" }],
+  questions: ["Délai ? [à compléter]"],
+  follow_up: "",
+  internal_notes: ["Vérifier [à compléter]"],
+  missing_info: [],
+};
+
+// Le même, avec des références, une seconde pièce et une seconde question : les 7 champs et les indices.
+const EXEMPLE: OfferContent = {
+  ...EXEMPLE_SQL,
+  references_intro: "Références : [à compléter]",
+  documents_checklist: [...EXEMPLE_SQL.documents_checklist, { item: "Extrait du registre [à compléter : date]", status: "a_verifier", note: "" }],
+  questions: [...EXEMPLE_SQL.questions, "Variantes admises ?"],
+};
+
+/** Jetons des textes qui sortent, dans l'ordre de content_holes (champ, indice, rang). */
+function jetonsSortants(content: OfferContent, kind: "offre" | "prise_de_contact") {
+  const textes = (champ: TrouChamp): [number | null, string][] =>
+    champ === "documents_checklist"
+      ? content.documents_checklist.map((d, i) => [i, d.item])
+      : champ === "questions"
+        ? content.questions.map((q, i) => [i, q])
+        : [[null, content[champ]]];
+  return CHAMPS_SORTANTS[kind].flatMap((champ) =>
+    textes(champ).flatMap(([indice, texte]) => [...texte.matchAll(PLACEHOLDER_RE)].map((m, i) => ({ champ, indice, rang: i + 1, jeton: m[0] }))),
+  );
+}
+
+test("motif : les jetons de l'exemple, dans l'ordre de content_holes (prise de contact : 7, offre : 5)", () => {
+  assert.deepEqual(
+    jetonsSortants(EXEMPLE_SQL, "prise_de_contact").map((t) => [t.champ, t.indice, t.rang, t.jeton]),
+    [
+      ["email_subject", null, 1, "[à compléter]"],
+      ["email_body", null, 1, "[à compléter]"],
+      ["email_body", null, 2, "[à compléter]"],
+      ["email_body", null, 3, "[à compléter]"],
+      ["email_body", null, 4, "[à compléter : interlocuteur, téléphone, e-mail]"],
+      ["cover_letter", null, 1, "[à compléter : effectif engagé]"],
+      ["cover_letter", null, 2, "[À COMPLÉTER : téléphone]"],
+    ],
+  );
+  // Ni les notes internes, ni la note d'une pièce, ni l'objet ou l'e-mail d'une offre.
+  assert.deepEqual(
+    jetonsSortants(EXEMPLE_SQL, "offre").map((t) => [t.champ, t.indice, t.rang]),
+    [
+      ["cover_letter", null, 1],
+      ["cover_letter", null, 2],
+      ["approach", null, 1],
+      ["documents_checklist", 0, 1],
+      ["questions", 0, 1],
+    ],
+  );
+  assert.deepEqual(
+    jetonsSortants(EXEMPLE, "offre").map((t) => [t.champ, t.indice]),
+    [
+      ["cover_letter", null],
+      ["cover_letter", null],
+      ["approach", null],
+      ["references_intro", null],
+      ["documents_checklist", 0],
+      ["documents_checklist", 1],
+      ["questions", 0],
+    ],
+  );
+  // Sans crochet fermant, le jeton s'arrête en fin de ligne ; « [à  compléter] » (deux espaces) compte aussi.
+  assert.deepEqual([..."A [a completer suite\nB [à  compléter]".matchAll(PLACEHOLDER_RE)].map((m) => m[0]), ["[a completer suite", "[à  compléter]"]);
+});
+
+test("motif et champs : les mêmes que la migration (content_holes, content_texts)", () => {
+  const sql = readFileSync(join(process.cwd(), "supabase/migrations/20261105100000_mise_en_couleur.sql"), "utf8");
+  // Le motif écrit dans regexp_count de content_holes.
+  assert.ok(sql.includes(`regexp_count(t.texte, '${PLACEHOLDER_RE.source}', 1, 'i')`), "motif de content_holes");
+  assert.equal(PLACEHOLDER_RE.flags, "gi");
+  const corps = sql.slice(sql.indexOf("create function public.content_texts"), sql.indexOf("create function public.content_holes"));
+  const tableau = (re: RegExp) => [...(corps.match(re)?.[1].matchAll(/'([a-z_]+)'/g) ?? [])].map((m) => m[1]);
+  const offre = tableau(/p_kind = 'offre' then array\[([^\]]+)\]/);
+  const contact = tableau(/else array\[([^\]]+)\] end/);
+  // Les deux listes de tableaux suivent l'ordre de lecture (ord_champ 6 puis 7) ; offre seulement.
+  assert.deepEqual([...offre, "documents_checklist", "questions"], CHAMPS_SORTANTS.offre);
+  assert.deepEqual(contact, CHAMPS_SORTANTS.prise_de_contact);
+  assert.ok(corps.includes("select 6, 'documents_checklist'") && corps.includes("select 7, 'questions'"));
+  assert.equal(Object.keys(CHAMP_LABELS).length, 7);
+});
+
+test("remplir : chacun des 7 champs, le reste du contenu identique", () => {
+  const cas: [TrouChamp, number | null, number, string][] = [
+    ["email_subject", null, 1, "[à compléter]"],
+    ["email_body", null, 3, "[à compléter]"],
+    ["cover_letter", null, 2, "[À COMPLÉTER : téléphone]"],
+    ["approach", null, 1, "[à compléter]"],
+    ["references_intro", null, 1, "[à compléter]"],
+    ["documents_checklist", 1, 1, "[à compléter : date]"],
+    ["questions", 0, 1, "[à compléter]"],
+  ];
+  for (const [champ, indice, rang, jeton] of cas) {
+    const rempli = remplirTrou(EXEMPLE, { champ, indice, rang, jeton }, "  Réponse  ");
+    assert.ok(rempli, champ);
+    const { [champ]: change, ...reste } = rempli;
+    const { [champ]: avant, ...resteAvant } = EXEMPLE;
+    assert.deepEqual(reste, resteAvant, `reste du contenu, ${champ}`);
+    assert.notDeepEqual(change, avant);
+  }
+  assert.equal(remplirTrou(EXEMPLE, { champ: "email_body", indice: null, rang: 3, jeton: "[à compléter]" }, "Moudon")?.email_body.split("\n")[0],
+    "Vous pouvez nous joindre au [à compléter] ou par e-mail à [à compléter]. Nous sommes basés à Moudon.");
+  const piece = remplirTrou(EXEMPLE, { champ: "documents_checklist", indice: 1, rang: 1, jeton: "[à compléter : date]" }, "2026");
+  assert.deepEqual(piece?.documents_checklist, [EXEMPLE.documents_checklist[0], { item: "Extrait du registre 2026", status: "a_verifier", note: "" }]);
+  assert.deepEqual(remplirTrou(EXEMPLE, { champ: "questions", indice: 0, rang: 1, jeton: "[à compléter]" }, "avant mars")?.questions, [
+    "Délai ? avant mars",
+    "Variantes admises ?",
+  ]);
+  // La lettre (champ sans indice) : le second jeton seul.
+  assert.equal(
+    remplirTrou(EXEMPLE, { champ: "cover_letter", indice: null, rang: 2, jeton: "[À COMPLÉTER : téléphone]" }, "021 000 00 00")?.cover_letter,
+    "[à compléter : effectif engagé] et 021 000 00 00",
+  );
+  // L'objet de l'exemple ne bouge pas quand on remplit l'e-mail, et le contenu reçu n'est jamais modifié.
+  assert.equal(EXEMPLE.email_subject, "Objet [à compléter]");
+});
+
+test("remplir : deux jetons identiques, rang 2 seulement", () => {
+  const rempli = remplirTrou(EXEMPLE, { champ: "email_body", indice: null, rang: 2, jeton: "[à compléter]" }, "info@exemple.local");
+  assert.equal(
+    rempli?.email_body.split("\n")[0],
+    "Vous pouvez nous joindre au [à compléter] ou par e-mail à info@exemple.local. Nous sommes basés à [à compléter].",
+  );
+});
+
+test("remplir : refus (jeton absent ou changé, valeur vide, valeur avec un jeton, texte inexistant)", () => {
+  const trou = { champ: "email_body" as const, indice: null, rang: 1, jeton: "[à compléter]" };
+  assert.equal(remplirTrou(EXEMPLE, { ...trou, rang: 5 }, "x"), null);
+  assert.equal(remplirTrou(EXEMPLE, { ...trou, rang: 4 }, "x"), null, "le 4e jeton n'est pas « [à compléter] »");
+  assert.equal(remplirTrou({ ...EXEMPLE, email_body: "Tout est écrit." }, trou, "x"), null);
+  assert.equal(remplirTrou(EXEMPLE, trou, ""), null);
+  assert.equal(remplirTrou(EXEMPLE, trou, "   "), null);
+  assert.equal(remplirTrou(EXEMPLE, trou, "voir [à compléter : plus tard]"), null);
+  assert.equal(remplirTrou(EXEMPLE, trou, "voir [A completer]"), null);
+  assert.equal(remplirTrou(EXEMPLE, { champ: "questions", indice: 7, rang: 1, jeton: "[à compléter]" }, "x"), null);
+  assert.equal(remplirTrou(EXEMPLE, { champ: "questions", indice: null, rang: 1, jeton: "[à compléter]" }, "x"), null);
+  assert.equal(remplirTrou(EXEMPLE, { champ: "approach", indice: 0, rang: 1, jeton: "[à compléter]" }, "x"), null);
+});
+
+test("retirer : la signature et le saut de ligne qui la précède disparaissent, rien d'autre", () => {
+  const trou = { champ: "email_body" as const, indice: null, rang: 4, jeton: "[à compléter : interlocuteur, téléphone, e-mail]" };
+  const retire = remplirTrou(EXEMPLE, trou, "", { retirer: true });
+  assert.equal(
+    retire?.email_body,
+    "Vous pouvez nous joindre au [à compléter] ou par e-mail à [à compléter]. Nous sommes basés à [à compléter].\n\nAvec nos salutations distinguées,",
+  );
+  assert.deepEqual({ ...retire!, email_body: "" }, { ...EXEMPLE, email_body: "" });
+  // Retirer ne demande pas de valeur, mais refuse toujours un jeton.
+  assert.equal(remplirTrou(EXEMPLE, trou, "[à compléter]", { retirer: true }), null);
+  // Au milieu d'une ligne, les blancs d'avant partent, la suite reste.
+  assert.equal(
+    remplirTrou({ ...EXEMPLE, email_body: "Cordialement,\n[à compléter]\nMS Charpente" }, { ...trou, rang: 1, jeton: "[à compléter]" }, "", { retirer: true })?.email_body,
+    "Cordialement,\nMS Charpente",
+  );
+});
+
+test("relire une ligne de draft_holes : champs connus, libellé vide en null", () => {
+  const ligne = { champ: "cover_letter", indice: null, rang: 2, ordre: 7, jeton: "[à compléter]", libelle: null, contexte: "Nous sommes basés à ", champ_fiche: "localite" };
+  assert.deepEqual(lireTrou({ ...ligne, draft_id: "d" }), { ...ligne });
+  assert.equal(lireTrou({ ...ligne, libelle: "  " })?.libelle, null);
+  assert.equal(lireTrou({ ...ligne, indice: 0, champ: "questions" })?.indice, 0);
+  assert.equal(lireTrou({ ...ligne, champ: "internal_notes" }), null);
+  assert.equal(lireTrou({ ...ligne, champ_fiche: "adresse" }), null);
+  assert.equal(lireTrou({ ...ligne, rang: 0 }), null);
+  assert.equal(lireTrou({ ...ligne, indice: -1 }), null);
+  assert.equal(lireTrou(null), null);
+});
+
+test("nom du trou : le libellé, coupé à 60 caractères, sinon le nom du champ", () => {
+  assert.equal(nomDuTrou({ champ: "approach", libelle: "effectif engagé" }), "effectif engagé");
+  assert.equal(nomDuTrou({ champ: "approach", libelle: null }), "organisation et méthodologie");
+  assert.equal(nomDuTrou({ champ: "documents_checklist", libelle: " " }), "pièce à joindre");
+  const long = `${"présentation de l'entreprise, ".repeat(15)}fin`;
+  const nom = nomDuTrou({ champ: "cover_letter", libelle: long });
+  assert.ok(nom.length <= 60, `${nom.length} caractères`);
+  assert.ok(nom.endsWith("…") && long.startsWith(nom.slice(0, -1)));
+});
+
+test("valeur de la fiche : le champ du trou, jamais la signature", () => {
+  const fiche = { signatory_name: "Marc Favre", phone: " 021 000 00 00 ", email: "info@exemple.local", base_locality: null };
+  assert.equal(valeurDeFiche({ champ_fiche: "telephone" }, fiche), "021 000 00 00");
+  assert.equal(valeurDeFiche({ champ_fiche: "email" }, fiche), "info@exemple.local");
+  assert.equal(valeurDeFiche({ champ_fiche: "signataire" }, fiche), "Marc Favre");
+  assert.equal(valeurDeFiche({ champ_fiche: "localite" }, fiche), null);
+  assert.equal(valeurDeFiche({ champ_fiche: "signature" }, fiche), null);
+  assert.equal(valeurDeFiche({ champ_fiche: null }, fiche), null);
+});

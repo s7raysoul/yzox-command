@@ -2,7 +2,7 @@
 // concernées (module pur) : « Lot CFC 242 : votre métier » ou « Lot d'un autre métier ».
 
 /** Codes d'un texte (« 271/283.2 » : 271 et 283.2), réduits à leurs chiffres ; un code de moins de 2 chiffres est ignoré. */
-function digitCodes(code: string): { text: string; digits: string }[] {
+export function digitCodes(code: string): { text: string; digits: string }[] {
   return code
     .split(/[^0-9.]+/)
     .map((part) => part.replace(/^\.+|\.+$/g, ""))

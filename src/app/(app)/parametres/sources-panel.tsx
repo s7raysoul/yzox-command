@@ -1,4 +1,4 @@
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, TriangleAlert } from "lucide-react";
 import { STALE_MS, collectionHealth } from "@/collectors/health";
 import { cn } from "@/components/ui/cn";
 import { Panel, listClass } from "@/components/ui/panel";
@@ -34,18 +34,37 @@ async function loadSources(supabase: Supabase) {
 
 type HealthState = "ok" | "old" | "error" | "running" | "idle" | "off";
 
-const HEALTH: Record<HealthState, { dot: string; text: string }> = {
-  ok: { dot: "bg-success", text: "text-fg-2" },
-  old: { dot: "bg-warning", text: "text-warning" },
-  error: { dot: "bg-danger", text: "text-danger" },
-  running: { dot: "bg-accent", text: "text-accent" },
-  idle: { dot: "bg-faint", text: "text-muted" },
-  off: { dot: "bg-faint", text: "text-muted" },
+// Texte de l'état ; son glyphe est dans HealthGlyph.
+const HEALTH: Record<HealthState, { text: string }> = {
+  ok: { text: "text-fg-2" },
+  old: { text: "text-fg-2" },
+  error: { text: "text-danger" },
+  running: { text: "text-accent" },
+  idle: { text: "text-muted" },
+  off: { text: "text-muted" },
 };
 
 /**
+ * Glyphe de l'état, dans une case de 12 px : point (collectée, en cours, rien), triangle « à vérifier » (pas de collecte ce
+ * matin) ou carré barré de rouge de l'erreur. La forme porte le sens, pas la couleur seule.
+ */
+function HealthGlyph({ state, className }: { state: HealthState; className?: string }) {
+  return (
+    <span className={cn("flex size-3 shrink-0 items-center justify-center", className)} aria-hidden>
+      {state === "old" ? (
+        <TriangleAlert className="size-3 text-accent" />
+      ) : state === "error" ? (
+        <span className="size-2.5 rounded-[2px] barrage" />
+      ) : (
+        <span className={cn("size-2 rounded-full", state === "ok" ? "bg-success" : state === "running" ? "bg-accent" : "bg-faint")} />
+      )}
+    </span>
+  );
+}
+
+/**
  * État d'une source, en mots. La collecte tourne vers 6–7 h : après 8 h, une dernière collecte d'un jour précédent
- * est signalée en orange (« Pas de collecte ce matin »).
+ * est signalée « à vérifier » (« Pas de collecte ce matin », triangle).
  */
 function sourceHealth(
   source: (typeof SOURCES)[number],
@@ -123,7 +142,7 @@ export async function SourcesPanel({ className }: { className?: string }) {
       <ul className={listClass}>
         {mainState && grouped.length > 0 && (
           <li className="flex min-w-0 items-center gap-2 px-5 py-3 lg:px-6">
-            <span className={cn("size-2 shrink-0 rounded-full", HEALTH[mainState].dot)} aria-hidden />
+            <HealthGlyph state={mainState} />
             <span className={cn("font-medium", mainState === "ok" ? "text-fg" : HEALTH[mainState].text)}>
               {groupSummary(mainState, grouped.length, lines.length, latest, today)}
             </span>
@@ -163,18 +182,18 @@ function SourceRow({ line }: { line: SourceLine & { health: ReturnType<typeof so
       {/* Téléphone : chiffres sur leur propre ligne, pour ne pas couper le nom de la source. */}
       <div className="flex min-w-0 items-baseline justify-between gap-3">
         <p className="flex min-w-0 items-center gap-2">
-          <span className={cn("size-2 shrink-0 self-center rounded-full", HEALTH[health.state].dot)} aria-hidden />
+          <HealthGlyph state={health.state} className="self-center" />
           <span className="truncate font-medium text-fg">{SOURCE_LABELS[s.code]}</span>
         </p>
         <p className="shrink-0 text-small text-muted tabular-nums max-sm:hidden">{counts}</p>
       </div>
-      <p className="pl-4 text-small text-muted">
+      <p className="pl-5 text-small text-muted">
         <span className={HEALTH[health.state].text}>{health.label}</span>
         {health.when && `, ${health.when}`}
       </p>
-      <p className="pl-4 text-small text-muted tabular-nums sm:hidden">{counts}</p>
+      <p className="pl-5 text-small text-muted tabular-nums sm:hidden">{counts}</p>
       {health.state === "error" && run?.error && (
-        <p title={run.error} className="line-clamp-2 pl-4 text-small text-danger">
+        <p title={run.error} className="line-clamp-2 pl-5 text-small text-danger">
           {run.error}
         </p>
       )}

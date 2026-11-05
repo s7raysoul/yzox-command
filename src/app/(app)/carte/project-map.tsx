@@ -3,11 +3,12 @@
 import "leaflet/dist/leaflet.css";
 import "./project-map.css";
 import L from "leaflet";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { formatCount } from "@/estimates/numbers";
 import { shortDate } from "@/lib/format";
 import { CANTONS } from "@/lib/referentiels";
 import { communePlace, fromTuple, pointTone, spreadMarks, type AreaMark, type MapPoint } from "@/map/territory";
+import { useAffichage } from "../shell/coque";
 import type { MapBase, MapData, MapFocus } from "./types";
 
 // Carte nationale grise de swisstopo (WMTS, projection web) : utilisation libre avec la mention « © swisstopo ».
@@ -28,7 +29,7 @@ const MARK_SPACING = 33;
 const SCORE_LABELS: Record<number, string> = { 3: "Très pertinent", 2: "Pertinent", 1: "Possible" };
 const KIND_LABELS: Record<string, string> = { enquete: "Mise à l'enquête", appel_offres: "Appel d'offres" };
 const CANTON_NAMES: Record<string, string> = Object.fromEntries(CANTONS.map((c) => [c.code, c.label]));
-// Ordre de dessin : les points jaunes par-dessus les autres.
+// Ordre de dessin : les points qui ferment d'ici 7 jours par-dessus les autres.
 const TONE_ORDER = { faint: 0, ink: 1, signal: 2 } as const;
 
 type Level = "cantons" | "communes" | "points";
@@ -75,8 +76,9 @@ function popupContent({ id, heading, commune, canton, kind, score, windowEnd }: 
 }
 
 /**
- * Marque d'un canton (« VD 243 ») ou d'une commune (« 27 ») : fond surface, filet d'encre ; point jaune si un pertinent ferme
- * d'ici 7 jours, fond jaune s'il ferme aujourd'hui. Le texte lu nomme le lieu et le nombre (le chiffre affiché est caché).
+ * Marque d'un canton (« VD 243 ») ou d'une commune (« 27 ») : fond surface, filet d'encre ; point d'encre cerclé si un
+ * pertinent ferme d'ici 7 jours, fond rouge s'il ferme aujourd'hui. Le texte lu nomme le lieu et le nombre (le chiffre
+ * affiché est caché).
  */
 function markIcon(mark: AreaMark, level: "cantons" | "communes") {
   const canton = level === "cantons";
@@ -107,9 +109,9 @@ function markIcon(mark: AreaMark, level: "cantons" | "communes") {
 }
 
 export default function ProjectMap({
-  data,
-  base,
-  focus,
+  data: dataRecue,
+  base: baseRecue,
+  focus: focusRecu,
   today,
   days,
 }: {
@@ -119,18 +121,42 @@ export default function ProjectMap({
   today: string;
   days: number;
 }) {
+  // Après un changement d'Affichage, refresh() rend les mêmes données dans de nouveaux objets : la carte (fond compris) ne se
+  // reconstruit que si leur contenu change, pas une seconde fois après le dessin optimiste.
+  const signature = useMemo(() => JSON.stringify([dataRecue, baseRecue, focusRecu]), [dataRecue, baseRecue, focusRecu]);
+  const [selection, setSelection] = useState({ signature, data: dataRecue, base: baseRecue, focus: focusRecu });
+  if (selection.signature !== signature) setSelection({ signature, data: dataRecue, base: baseRecue, focus: focusRecu });
+  const { data, base, focus } = selection;
   const container = useRef<HTMLDivElement>(null);
   const [level, setLevel] = useState<Level>("cantons");
+  // Les tracés du canevas ont leurs couleurs écrites au dessin : la carte se redessine quand le thème change, par Affichage
+  // (état optimiste de la coque) ou par l'appareil (nuit, contraste accru), sans rechargement de la page.
+  const { affichage, soleil } = useAffichage();
+  const [themeKey, setThemeKey] = useState(0);
+  useEffect(() => {
+    const queries = ["(prefers-color-scheme: dark)", "(prefers-contrast: more)"].map((q) => window.matchMedia(q));
+    const reread = () => setThemeKey((k) => k + 1);
+    for (const q of queries) q.addEventListener("change", reread);
+    return () => {
+      for (const q of queries) q.removeEventListener("change", reread);
+    };
+  }, []);
+  // Cadrage gardé d'un dessin à l'autre tant que la sélection est la même (changement de thème, puis rendu serveur qui le
+  // suit) ; une autre sélection repart du cadrage par défaut.
+  const savedView = useRef<{ key: string; center: L.LatLng; zoom: number } | null>(null);
+  const counts = [data.points.length, data.communes.length, data.cantons.length];
+  const viewKey = [...counts, base?.lat, base?.lon, base?.radiusKm, focus?.lat, focus?.lon, today].join(":");
 
   useEffect(() => {
     if (!container.current) return;
-    // Couleurs du thème (clair ou sombre) lues dans les variables CSS.
+    // Couleurs du thème lues dans les variables CSS (tirage, nuit ou Soleil, selon la coque).
     const styles = getComputedStyle(document.documentElement);
     const color = (name: string) => styles.getPropertyValue(name).trim();
-    const tones = { signal: color("--signal"), ink: color("--ink"), faint: color("--faint") };
+    const ink = color("--ink");
+    // Un pertinent qui ferme d'ici 7 jours (ton « signal ») est dessiné à l'encre, plus grand : le rouge est réservé au jour.
+    const tones = { signal: ink, ink, faint: color("--faint") };
     const surface = color("--surface");
     const fg = color("--fg");
-    const ink = tones.ink;
 
     // Canevas plutôt que SVG : plusieurs milliers de points restent fluides ; tolérance de 6 px pour les toucher au doigt. Un
     // seul canevas pour tous les tracés (points, cercles), celui de la carte.
@@ -141,19 +167,21 @@ export default function ProjectMap({
       attribution: '© <a href="https://www.swisstopo.admin.ch" target="_blank" rel="noreferrer">swisstopo</a>',
     }).addTo(map);
 
-    // Points teintés par urgence : jaune (pertinent qui ferme d'ici 7 jours, filet fg), encre (pertinent), gris (possible ou
-    // non classé), en opacité pleine avec un filet surface ; anneau pour un appel d'offres, plein pour une enquête.
+    // Points teintés par urgence : encre de rayon 5 au filet surface de 2 px (pertinent qui ferme d'ici 7 jours), encre
+    // (pertinent), gris (possible ou non classé), en opacité pleine avec un filet surface ; anneau pour un appel d'offres,
+    // plein pour une enquête.
     const points = data.points.map(fromTuple);
     const pointLayer = L.layerGroup();
     const bounds = L.latLngBounds([]);
     const toned = points.map((p) => ({ p, tone: pointTone(p, today) })).sort((a, b) => TONE_ORDER[a.tone] - TONE_ORDER[b.tone]);
     for (const { p, tone } of toned) {
       const tender = p.kind === "appel_offres";
+      const soon = tone === "signal";
       const fill = tones[tone];
       L.circleMarker([p.lat, p.lon], {
-        radius: 4,
-        color: tender ? fill : tone === "signal" ? fg : surface,
-        weight: tender ? 2 : 1,
+        radius: soon ? 5 : 4,
+        color: tender ? fill : surface,
+        weight: tender || soon ? 2 : 1,
         opacity: 1,
         fillColor: tender ? surface : fill,
         fillOpacity: 1,
@@ -233,9 +261,16 @@ export default function ProjectMap({
       const center = L.latLng(focus.lat, focus.lon);
       L.circle(center, { radius: 1000, color: ink, weight: 1.5, fill: false, interactive: false }).addTo(map);
       L.circleMarker(center, { radius: 9, color: ink, weight: 1.5, fill: false, interactive: false }).addTo(map);
-      map.setView(center, FOCUS_ZOOM);
-    } else if (bounds.isValid()) map.fitBounds(bounds, { padding: [24, 24], maxZoom: 13 });
+    }
+
+    const kept = savedView.current?.key === viewKey ? savedView.current : null;
+    if (kept) map.setView(kept.center, kept.zoom, { animate: false });
+    else if (focus) map.setView([focus.lat, focus.lon], FOCUS_ZOOM);
+    else if (bounds.isValid()) map.fitBounds(bounds, { padding: [24, 24], maxZoom: 13 });
     else map.setView(DEFAULT_CENTER, 9);
+    map.on("moveend", () => {
+      savedView.current = { key: viewKey, center: map.getCenter(), zoom: map.getZoom() };
+    });
 
     // Le cadre change de taille (rotation du téléphone, fenêtre) : Leaflet doit recalculer ses tuiles.
     const observer = new ResizeObserver(() => map.invalidateSize());
@@ -245,7 +280,7 @@ export default function ProjectMap({
       observer.disconnect();
       map.remove();
     };
-  }, [data, base, focus, today]);
+  }, [data, base, focus, today, viewKey, affichage, soleil, themeKey]);
 
   return (
     <div className="space-y-3">
@@ -271,7 +306,8 @@ function MapLegend({ level, days, base }: { level: Level; days: number; base: Ma
         {level === "points" ? (
           <>
             <span className={item}>
-              <span className="size-2.5 rounded-full bg-signal ring-1 ring-fg" aria-hidden />
+              {/* Le point de la carte (encre, filet surface de 2 px), bordé d'un trait : le filet blanc ne se voit pas sur le papier. */}
+              <span className="size-3 rounded-full border-2 border-surface bg-ink ring-1 ring-line-strong" aria-hidden />
               Ferme d&apos;ici 7 jours
             </span>
             <span className={item}>
@@ -296,12 +332,13 @@ function MapLegend({ level, days, base }: { level: Level; days: number; base: Ma
               Canton ou commune{" "}: nombre de projets pertinents
             </span>
             <span className={item}>
-              <span className="size-2 rounded-full bg-signal ring-1 ring-ink" aria-hidden />
-              Point jaune{" "}: ferme d&apos;ici 7 jours
+              <span className="size-2.5 rounded-full bg-ink ring-1 ring-surface" aria-hidden />
+              Point d&apos;encre{" "}: ferme d&apos;ici 7 jours
             </span>
             <span className={item}>
-              <span className="size-4 rounded-full border-[1.5px] border-ink bg-signal" aria-hidden />
-              Fond jaune{" "}: ferme aujourd&apos;hui
+              {/* Fond rouge de la marque du jour (project-map.css, comme .map-mark--today). */}
+              <span className="map-legende-jour size-4 rounded-full" aria-hidden />
+              Fond rouge{" "}: ferme aujourd&apos;hui
             </span>
           </>
         )}

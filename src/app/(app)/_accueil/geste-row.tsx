@@ -1,18 +1,13 @@
-import { ChevronRight, Mail, Phone } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import type { CompanyMark } from "@/brand/company-marks-from";
-import { markLetters } from "@/brand/mark";
-import { ButtonLink, buttonClass, type ButtonSize, type ButtonVariant } from "@/components/ui/button";
+import { Bande } from "@/components/ui/bande";
 import { cn } from "@/components/ui/cn";
 import { Deadline } from "@/components/ui/deadline";
-import { Meta, MetaItem } from "@/components/ui/meta";
-import { Metre } from "@/components/ui/metre";
 import { Montant } from "@/components/ui/montant";
-import { Panel, listClass } from "@/components/ui/panel";
-import type { Geste, GesteAction } from "@/today/types";
-import { shortCompanyName } from "../tri/labels";
-import { GesteIcon } from "./geste-icon";
-import { DismissButton, HandledButton } from "./handled-button";
+import { listClass } from "@/components/ui/panel";
+import { tonBande } from "@/today/rules";
+import type { Geste } from "@/today/types";
 
 /** Sceaux des entreprises du plan (lettres avec voisines), lus avec le plan : aucune lecture de plus. */
 export type CompanyMarks = ReadonlyMap<string, CompanyMark>;
@@ -20,115 +15,84 @@ export type CompanyMarks = ReadonlyMap<string, CompanyMark>;
 // Choses à faire visibles sous « Ensuite » ; les suivantes sont repliées.
 const SHOWN = 6;
 
-/**
- * Bouton d'une chose à faire : lien de l'application, ou lien tel: et mailto: qui ouvrent le téléphone et la messagerie
- * du patron (rien ne part de l'application).
- */
-export function GesteButton({
-  action,
-  variant,
-  size,
-  className,
-}: {
-  action: GesteAction;
-  variant: ButtonVariant;
-  size?: ButtonSize;
-  className?: string;
-}) {
-  if (action.kind === "tel" || action.kind === "mailto") {
-    return (
-      <a href={action.href} className={buttonClass({ variant, size, className })}>
-        {action.kind === "tel" ? <Phone aria-hidden /> : <Mail aria-hidden />}
-        {action.label}
-      </a>
-    );
-  }
-  return (
-    <ButtonLink href={action.href} variant={variant} size={size} className={className}>
-      {action.label}
-    </ButtonLink>
-  );
-}
-
-/** Entreprises concernées : le sceau (lettres avec voisines, « FSC ») et le nom court de chacune. */
-export function GesteCompanies({ companies, marks, className }: { companies: Geste["companies"]; marks: CompanyMarks; className?: string }) {
-  if (companies.length === 0) return null;
-  return (
-    <Meta className={className}>
-      {companies.map((c) => {
-        const seal = { letters: marks.get(c.id)?.letters ?? markLetters(c.name), material: c.material };
-        return (
-          <MetaItem key={c.id} kind="company" marks={[seal]} title={c.name}>
-            {shortCompanyName(c.name)}
-          </MetaItem>
-        );
-      })}
-    </Meta>
-  );
-}
-
-/** Page de la chose à faire pour le titre de la ligne : le premier bouton qui reste dans l'application. */
+/** Page de la chose à faire : le premier bouton qui reste dans l'application (sinon, la ligne n'est pas un lien). */
 function pageHref(geste: Geste) {
   return [geste.primary, geste.secondary].find((action) => action && (action.kind ?? "link") === "link")?.href ?? null;
 }
 
 /**
- * Ligne de « Ensuite » : rond teinté, titre (le lien), détail, entreprises ; à droite le montant et l'échéance. Les boutons
- * restent visibles sous le texte, en secondaire : le seul bouton principal de la page est celui de « Maintenant ».
+ * Détail sous le titre quand le sigle du devis est écrit en tête : la phrase ne le répète pas (« Question sur le devis,
+ * hier… »).
  */
-export function GesteRow({ geste, today, marks }: { geste: Geste; today: string; marks: CompanyMarks }) {
+function detailSansRef(detail: string | null, ref: string | null) {
+  return detail && ref ? detail.replace(` ${ref}`, "") : detail;
+}
+
+/**
+ * Ligne de « Ensuite » : une seule cible (toute la ligne mène à la page de la chose à faire), la bande de son ton au bord
+ * gauche, le titre (deux lignes au plus), puis le sigle du devis et le détail sur une ligne, avec l'échéance à droite.
+ * Le montant (à l'encre) se range à droite de la dernière ligne du titre, ou dessous s'il n'y tient pas : à côté du sigle
+ * (88 px) et d'un montant à six chiffres (136 px), le détail n'avait que 53 à 68 px au téléphone et la date se coupait.
+ * Ni bouton ni rond : le seul bouton principal de la page est celui de « Maintenant ».
+ */
+export function GesteRow({ geste, today }: { geste: Geste; today: string }) {
   const href = pageHref(geste);
+  const detail = detailSansRef(geste.detail, geste.devisRef);
+  const due = !geste.amount && geste.due;
+  const content = (
+    <>
+      {geste.amount ? (
+        // Flottant après le texte : il prend la fin de la dernière ligne du titre s'il y a la place, sinon une ligne à lui.
+        // Sans line-clamp (un titre rogné cacherait le montant) : TITLE_MAX tient le titre à 70 caractères.
+        <span className="flow-root leading-[21px] font-medium text-fg">
+          {geste.title}{" "}
+          <Montant value={geste.amount.value} tax={geste.amount.tax} size="m" className="float-right ml-3 leading-[21px] text-fg" />
+        </span>
+      ) : (
+        <span className="line-clamp-2 leading-[21px] font-medium text-fg">{geste.title}</span>
+      )}
+      {(geste.devisRef || detail || due) && (
+        <span className="mt-0.5 flex min-w-0 items-baseline gap-3">
+          <span className="line-clamp-1 min-w-0 flex-1 text-small text-muted">
+            {geste.devisRef && <span className="font-medium text-fg-2">{geste.devisRef}</span>}
+            {geste.devisRef && detail ? " " : null}
+            {detail}
+          </span>
+          {due && <Deadline date={due.date} label={due.label} kind={due.kind} passe={due.passe} today={today} />}
+        </span>
+      )}
+    </>
+  );
+  const box = "flex min-h-16 min-w-0 flex-col justify-center px-5 py-2.5 lg:px-6";
   return (
-    <li className="flex min-w-0 gap-3 px-5 py-4 lg:px-6">
-      <GesteIcon kind={geste.kind} tone={geste.tone} size={36} />
-      {/* Montant à droite selon la largeur de la ligne, pas de l'écran : à 1024 px, la colonne de gauche ne laisse que 295 px au texte. */}
-      <div className="@container flex min-w-0 flex-1 flex-col gap-3">
-        <div className="flex min-w-0 flex-col gap-2 @sm:flex-row @sm:items-start @sm:justify-between @sm:gap-4">
-          <div className="min-w-0 space-y-1">
-            <p className="line-clamp-2 font-medium text-fg">
-              {href ? (
-                <Link href={href} className="hover:underline">
-                  {geste.title}
-                </Link>
-              ) : (
-                geste.title
-              )}
-            </p>
-            {geste.detail && <p className="text-small text-muted">{geste.detail}</p>}
-            <GesteCompanies companies={geste.companies} marks={marks} />
-            {geste.tri && <Metre target={geste.tri.target} segments={geste.tri.segments} size="sm" className="max-w-80 pt-1.5" />}
-          </div>
-          {(geste.amount || geste.due) && (
-            <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 @sm:flex-col @sm:items-end">
-              {geste.amount && (
-                <p className="text-fg">
-                  <Montant value={geste.amount.value} tax={geste.amount.tax} size="m" />
-                </p>
-              )}
-              {geste.due && <Deadline date={geste.due.date} label={geste.due.label} today={today} />}
-            </div>
-          )}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <GesteButton action={geste.primary} variant="secondary" size="sm" />
-          {geste.handleQuoteId && <HandledButton quoteId={geste.handleQuoteId} gesteKey={geste.key} size="sm" />}
-          {geste.dismissQuoteId && <DismissButton quoteId={geste.dismissQuoteId} gesteKey={geste.key} size="sm" />}
-        </div>
-      </div>
+    <li data-geste={geste.kind} className="relative">
+      <Bande ton={tonBande(geste.tone)} />
+      {href ? (
+        <Link href={href} className={cn(box, "transition-colors hover:bg-surface-2 focus-visible:outline-offset-[-2px]")}>
+          {content}
+        </Link>
+      ) : (
+        <div className={box}>{content}</div>
+      )}
     </li>
   );
 }
 
 /** « Ensuite » : les choses à faire après « Maintenant », six visibles, les autres dans un repli sans JavaScript. */
-export function Ensuite({ gestures, today, marks }: { gestures: Geste[]; today: string; marks: CompanyMarks }) {
+export function Ensuite({ gestures, today }: { gestures: Geste[]; today: string }) {
   if (gestures.length === 0) return null;
   const shown = gestures.slice(0, SHOWN);
   const folded = gestures.slice(SHOWN);
   return (
-    <Panel title="Ensuite" flush>
+    // Le panneau de Panel flush, avec un en-tête plus serré au téléphone (une ligne de plus au-dessus de la barre du pouce) ;
+    // overflow-hidden : les bandes des lignes extrêmes suivent l'arrondi du panneau.
+    <section aria-labelledby="ensuite-titre" className="min-w-0 overflow-hidden rounded-panel border border-line bg-surface pb-2">
+      <h2 id="ensuite-titre" className="px-5 pt-4 pb-2 font-display text-panel text-fg lg:px-6 lg:pt-5 lg:pb-3">
+        Ensuite
+      </h2>
       <ul className={listClass}>
         {shown.map((geste) => (
-          <GesteRow key={geste.key} geste={geste} today={today} marks={marks} />
+          <GesteRow key={geste.key} geste={geste} today={today} />
         ))}
       </ul>
       {folded.length > 0 && (
@@ -139,11 +103,11 @@ export function Ensuite({ gestures, today, marks }: { gestures: Geste[]; today: 
           </summary>
           <ul className={cn(listClass, "border-t border-line")}>
             {folded.map((geste) => (
-              <GesteRow key={geste.key} geste={geste} today={today} marks={marks} />
+              <GesteRow key={geste.key} geste={geste} today={today} />
             ))}
           </ul>
         </details>
       )}
-    </Panel>
+    </section>
   );
 }

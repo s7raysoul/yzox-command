@@ -9,6 +9,7 @@ import {
   Inbox,
   KeyRound,
   LayoutList,
+  Mailbox,
   Map as MapIcon,
   Settings,
   SquareKanban,
@@ -23,8 +24,14 @@ import {
 export type NavBadge = "toValidate" | "toTriage";
 export type NavCounts = Record<NavBadge, number>;
 
-/** Texte lu après le nombre de la pastille (« 12 à trier »). */
-export const BADGE_LABELS: Record<NavBadge, string> = { toValidate: "à valider", toTriage: "à trier" };
+/** Texte lu après le nombre de la pastille (« 22 décisions de tri ») : « à trier » est le nom d'un état du registre de Projets. */
+export const BADGE_LABELS: Record<NavBadge, string> = { toValidate: "à valider", toTriage: "décisions de tri" };
+
+/** Texte lu après le nombre, accordé : « 1 décision de tri », « 22 décisions de tri » ; « à valider » ne varie pas. */
+export function badgeLabel(badge: NavBadge, n: number): string {
+  if (badge === "toTriage" && n < 2) return "décision de tri";
+  return BADGE_LABELS[badge];
+}
 
 export type NavItem = {
   href: string;
@@ -78,6 +85,7 @@ export const QUICK_ACTIONS: NavItem[] = [
   NEW_QUOTE_ITEM,
   { href: "/a-valider", label: "Relire les brouillons", icon: Inbox, keywords: "valider envoyer e-mails" },
   { href: "/a-valider#relances", label: "Voir les relances", icon: BellRing, keywords: "relancer sans réponse permis" },
+  { href: "/tri/courrier", label: "Courrier à poster", icon: Mailbox, keywords: "lettres poster imprimer courrier enveloppes" },
 ];
 
 export const ALL_PAGES: NavItem[] = [...NAV_GROUPS.flatMap((g) => g.items), SETTINGS_ITEM];

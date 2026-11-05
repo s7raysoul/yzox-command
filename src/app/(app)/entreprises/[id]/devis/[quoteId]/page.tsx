@@ -17,6 +17,7 @@ import { Panel, listClass, rowClass } from "@/components/ui/panel";
 import { formatAmount } from "@/estimates/numbers";
 import { requireUser } from "@/lib/auth";
 import { longDate, shortDate, todayZurich } from "@/lib/format";
+import { keepOrigin, originHref } from "@/lib/origins";
 import { displayHeading } from "@/lib/sentence-case";
 import { UUID_RE } from "@/lib/validation";
 import { mailSettingsSummary } from "@/mail/send";
@@ -105,8 +106,14 @@ function stateLabel(quote: Parameters<typeof isToSign>[0], today: string) {
   return sentLabel(quote, today) ?? "Pas encore envoyé";
 }
 
-export default async function QuotePage({ params }: { params: Promise<{ id: string; quoteId: string }> }) {
-  const { id, quoteId } = await params;
+export default async function QuotePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string; quoteId: string }>;
+  searchParams: Promise<{ depuis?: string | string[] }>;
+}) {
+  const [{ id, quoteId }, query] = await Promise.all([params, searchParams]);
   const read = await readQuote(id, quoteId);
   if (!read) notFound();
   const { quote, company } = read;
@@ -228,6 +235,11 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
         }
       : null;
 
+  // Origine de la fiche (`?depuis=`, Suivi ou accueil) : le retour y mène, et le projet et le chantier signé ouverts d'ici la
+  // gardent ; sans origine, la liste des devis de l'entreprise.
+  const depuis = typeof query.depuis === "string" ? query.depuis : null;
+  const back = originHref(depuis) ?? { href: `/entreprises/${company.id}/devis`, label: "Devis sur plans" };
+
   const stale = quote.status === "processing" && isStale(quote.created_at);
   const failed = quote.status === "error" || stale;
   const files = (Array.isArray(quote.files) ? quote.files : []) as unknown as PlanReport[];
@@ -262,7 +274,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
   return (
     <div className="space-y-8 lg:space-y-10">
       <PageHeader
-        back={{ href: `/entreprises/${company.id}/devis`, label: "Devis sur plans" }}
+        back={back}
         title={quote.title}
         description={
           <Meta>
@@ -274,7 +286,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
               {quote.projects && (
                 <>
                   Projet :{" "}
-                  <Link href={`/projets/${quote.projects.id}`} className="font-medium text-accent hover:underline">
+                  <Link href={keepOrigin(`/projets/${quote.projects.id}`, depuis)} className="font-medium text-accent hover:underline">
                     {displayHeading(quote.projects)}
                   </Link>
                 </>
@@ -355,7 +367,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
                   )}
                   .
                   {quote.accepted_version !== quote.version && <> Modifié depuis l&apos;acceptation.</>}{" "}
-                  <Link href={`/gagne/devis/${quote.id}`} className="font-medium text-accent hover:underline">
+                  <Link href={keepOrigin(`/gagne/devis/${quote.id}`, depuis)} className="font-medium text-accent hover:underline">
                     Voir le chantier signé
                   </Link>
                 </Notice>
@@ -363,7 +375,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
               {wonByHand && (
                 <Notice tone="success" icon={<CircleCheck aria-hidden />}>
                   Noté gagné dans le suivi{quote.outcome_updated_at && <> le {longDate(quote.outcome_updated_at)}</>}.{" "}
-                  <Link href={`/gagne/devis/${quote.id}`} className="font-medium text-accent hover:underline">
+                  <Link href={keepOrigin(`/gagne/devis/${quote.id}`, depuis)} className="font-medium text-accent hover:underline">
                     Voir l&apos;affaire gagnée
                   </Link>
                 </Notice>

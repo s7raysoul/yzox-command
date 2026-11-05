@@ -1,10 +1,11 @@
 import { SqueletteSortie } from "@/components/ui/revele";
 
-/** Ligne d'affaire du squelette : titre, informations, bouton. */
+/** Ligne d'affaire du squelette : titre, rangée de cases de l'avancement, informations, bouton. */
 function RowSkeleton() {
   return (
     <div className="space-y-2.5 px-5 py-4 lg:px-6">
       <div className="h-5 w-3/4 max-w-[28rem] rounded-row bg-surface-2" />
+      <div className="h-2 w-[148px] rounded-[2px] bg-surface-2" />
       <div className="h-4 w-1/2 max-w-[18rem] rounded-row bg-surface-2" />
       <div className="h-8 w-32 rounded-row bg-surface-2" />
     </div>

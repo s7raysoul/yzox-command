@@ -37,17 +37,38 @@ function plural(count: number, one: string, many: string) {
   return `${count} ${count > 1 ? many : one}`;
 }
 
+/**
+ * Fait de la fenêtre dans le lexique du Tri, sans l'heure (jour AAAA-MM-JJ, jour à Zurich) : « Fin d'enquête aujourd'hui »,
+ * « Fin d'enquête demain », « Fin d'enquête dans 3 jours », « Fin d'enquête le 26 nov. », « Enquête close le 30 oct. » ;
+ * « Délai d'offre … » pour un appel d'offres, « Délai d'offre passé le 30 oct. » après la date ; null sans date.
+ * Le même texte dit le bandeau de la carte, la ligne « Suivante » et la raison « Pourquoi en tête ».
+ */
+export function phraseFenetre(kind: TriageSignals["kind"], day: string | null, today: string): string | null {
+  if (!day) return null;
+  const days = daysBetween(today, day);
+  const tender = kind === "appel_offres";
+  const lead = tender ? "Délai d'offre" : "Fin d'enquête";
+  if (days < 0) return `${tender ? "Délai d'offre passé" : "Enquête close"} le ${shortDate(day, today)}`;
+  if (days === 0) return `${lead} aujourd'hui`;
+  if (days === 1) return `${lead} demain`;
+  if (days <= 7) return `${lead} dans ${days} jours`;
+  return `${lead} le ${shortDate(day, today)}`;
+}
+
+/** Une raison de fenêtre (le bandeau de la carte la dit déjà) : toutes commencent par l'un de ces deux mots. */
+function isFenetre(reason: string) {
+  return /^(Fin d'enquête|Délai d'offre) /.test(reason);
+}
+
 /** Phrase et points de la fenêtre (fin d'enquête ou délai de l'appel d'offres), par rapport au jour à Zurich. */
 function windowContribution(s: TriageSignals, today: string): [number, string] | null {
   if (!s.windowEnd) return null;
   const days = daysBetween(today, s.windowEnd);
   if (days < 0 || days > 14) return null;
-  const tender = s.kind === "appel_offres";
-  if (days === 0) return [30, tender ? "Offres à rendre aujourd'hui" : "Ferme aujourd'hui"];
-  if (days === 1) return [30, tender ? "Offres à rendre demain" : "Ferme demain"];
-  const lead = tender ? "Offres à rendre" : "Ferme";
-  if (days <= 7) return [days <= 3 ? 30 : 20, `${lead} dans ${days} jours`];
-  return [10, `${lead} le ${shortDate(s.windowEnd, today)}`];
+  const phrase = phraseFenetre(s.kind, s.windowEnd, today)!;
+  if (days <= 1) return [30, phrase];
+  if (days <= 7) return [days <= 3 ? 30 : 20, phrase];
+  return [10, phrase];
 }
 
 /** Repéré depuis moins de 72 heures : les chantiers frais d'abord. */
@@ -104,6 +125,17 @@ export function triagePriority(s: TriageSignals, now: Date): TriagePriority {
     }
   }
   return { points, reasons, contacted };
+}
+
+/**
+ * Raisons du classement en une phrase : « Fin d'enquête demain, architecte joignable par courrier ». sansFenetre (carte du
+ * Tri) : sans la raison de fenêtre, que le bandeau dit déjà ; chaîne vide s'il ne reste aucune raison.
+ */
+export function whyText(reasons: readonly string[], { sansFenetre = false }: { sansFenetre?: boolean } = {}) {
+  return reasons
+    .filter((reason) => !(sansFenetre && isFenetre(reason)))
+    .map((reason, index) => (index === 0 ? reason : reason.charAt(0).toLowerCase() + reason.slice(1)))
+    .join(", ");
 }
 
 /** Points décroissants, puis la fenêtre la plus proche (sans fin connue en dernier), le plus récent, puis l'identifiant. */

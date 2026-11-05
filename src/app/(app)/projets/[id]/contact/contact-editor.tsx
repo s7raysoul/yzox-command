@@ -503,9 +503,10 @@ export function ContactEditor({
                 <button ref={sendRef} type="submit" name="intent" value="send" hidden tabIndex={-1} aria-hidden />
               </div>
               {blocking > 0 && (
-                <p id={blockedId} className="text-small text-warning">
-                  {PLACEHOLDER_ERROR}
-                </p>
+                // « À vérifier » : cadre tireté et triangle de la Notice ; l'identifiant décrit les boutons d'envoi bloqués.
+                <div id={blockedId}>
+                  <Notice tone="warning">{PLACEHOLDER_ERROR}</Notice>
+                </div>
               )}
               {blocking === 0 && mailto && !mailto.full && !leadCompany?.canSend && (
                 <p id={tooLongId} className="text-small text-muted">

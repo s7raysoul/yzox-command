@@ -7,7 +7,7 @@ import { Sheet } from "@/components/ui/dialog";
 import { Field, inputClass } from "@/components/ui/field";
 import { addDays } from "@/documents/status";
 import { shortDate } from "@/lib/format";
-import { sheetOptionClass } from "./reason-sheet";
+import { sheetChoiceClass } from "./reason-sheet";
 
 export type SnoozeChoice = { until?: string; permit?: boolean };
 
@@ -15,8 +15,8 @@ export type SnoozeChoice = { until?: string; permit?: boolean };
 const MAX_SNOOZE_DAYS = 180;
 
 /**
- * Feuille « Revoir ce chantier quand ? » : dans 3 jours, dans une semaine, à la fin de l'enquête, au permis délivré (Vaud),
- * ou à une date choisie. Ne décide rien elle-même : onChoose reçoit le report.
+ * Feuille « Plus tard » : dans 3 jours, dans une semaine, à la fin de l'enquête, au permis délivré (Vaud), ou à une date
+ * choisie. Ne décide rien elle-même : onChoose reçoit la date de retour.
  * inquiryEnd : fin d'enquête (proposée si elle est à venir). permit : le report au permis est possible (Vaud).
  */
 export function SnoozeSheet({
@@ -61,7 +61,7 @@ export function SnoozeSheet({
   const validDay = day >= tomorrow && day <= last;
 
   return (
-    <Sheet open={open} onClose={close} title="Revoir ce chantier quand ?">
+    <Sheet open={open} onClose={close} title="Plus tard">
       <div className="min-h-0 overflow-y-auto px-5 pt-4 pb-5">
         {picking ? (
           <form
@@ -85,14 +85,14 @@ export function SnoozeSheet({
               />
             </Field>
             <Button type="submit" variant="primary" className="h-12 w-full" disabled={!validDay}>
-              Reporter
+              Choisir cette date
             </Button>
           </form>
         ) : (
           <ul className="space-y-2">
             {options.map((option) => (
               <li key={option.label}>
-                <button type="button" className={sheetOptionClass} onClick={() => choose({ until: option.day })}>
+                <button type="button" className={sheetChoiceClass} onClick={() => choose({ until: option.day })}>
                   {option.label}
                   {!("hideDate" in option) && <span className="text-small font-normal text-muted tabular-nums">{shortDate(option.day, today)}</span>}
                 </button>
@@ -100,7 +100,7 @@ export function SnoozeSheet({
             ))}
             {permit && (
               <li>
-                <button type="button" className={sheetOptionClass} onClick={() => choose({ permit: true })}>
+                <button type="button" className={sheetChoiceClass} onClick={() => choose({ permit: true })}>
                   <span className="min-w-0">
                     <span className="block">Quand le permis sera délivré</span>
                     <span className="mt-0.5 block text-small font-normal text-muted">
@@ -111,7 +111,7 @@ export function SnoozeSheet({
               </li>
             )}
             <li>
-              <button type="button" className={sheetOptionClass} onClick={() => setPicking(true)}>
+              <button type="button" className={sheetChoiceClass} onClick={() => setPicking(true)}>
                 Choisir une date
                 <ChevronRight className="size-4 text-muted" aria-hidden />
               </button>

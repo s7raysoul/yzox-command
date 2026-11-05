@@ -1,6 +1,6 @@
 import { TriangleAlert } from "lucide-react";
 import { cn } from "@/components/ui/cn";
-import { Notice } from "@/components/ui/notice";
+import { Notice } from "./vitrine-kit";
 import { Panel } from "@/components/ui/panel";
 import { expiredMessage, type AcceptCompany, type OpenAcceptView } from "@/quotes/accept";
 import { AcceptForm } from "./accept-form";

@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Dialog } from "@/components/ui/dialog";
 import { Meta, MetaItem } from "@/components/ui/meta";
-import { Sceau } from "@/components/ui/sceau";
 import { Tag } from "@/components/ui/tag";
 import { formatCount } from "@/estimates/numbers";
 import { shortDate } from "@/lib/format";
@@ -240,7 +239,7 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
           className="h-14 min-w-0 flex-1 bg-transparent text-base text-fg placeholder:text-muted focus:outline-none focus-visible:outline-none lg:text-[15px]"
         />
         {searching && <LoaderCircle className="animate-spin text-muted motion-reduce:animate-none" aria-hidden />}
-        <button type="button" onClick={onDone} className="-mr-2 h-(--control-h) shrink-0 rounded-control px-2 text-small font-medium text-accent hover:bg-accent-soft">
+        <button type="button" onClick={onDone} className="-mr-2 h-(--control-h) shrink-0 rounded-control px-2 text-small font-medium text-fg-2 hover:bg-surface-2">
           Fermer
         </button>
       </div>
@@ -273,12 +272,11 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
               const q = option.quote;
               return (
                 <OptionRow key={option.id} option={option} selected={index === current} onHover={() => setActive(index)} onPick={onDone}>
-                  <Sceau letters={q.letters} material={q.material} size={20} className="mt-0.5 self-start" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-fg">
-                      Devis n° {q.number}, {q.company}
-                    </span>
-                    {q.title && <span className="block truncate text-small text-muted">{q.title}</span>}
+                  {/* Le sigle dit l'entreprise : pas de sceau à côté (« [MS] MS 2026-002 » la répéterait). */}
+                  <FileText className="text-muted" aria-hidden />
+                  <span className="min-w-0 flex-1 truncate" title={`Devis n° ${q.number}, ${q.company}`}>
+                    <span className="font-medium text-fg tabular-nums">{q.sigle}</span>
+                    {q.title && <span className="text-fg-2"> {q.title}</span>}
                   </span>
                 </OptionRow>
               );

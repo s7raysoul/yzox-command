@@ -1,10 +1,11 @@
 "use client";
 
-import { Check, ChevronDown, MapPin, TriangleAlert } from "lucide-react";
+import { Check, ChevronDown, MapPin } from "lucide-react";
 import { startTransition, useActionState } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Field, FormMessage, checkClass, inputClass, textareaClass } from "@/components/ui/field";
+import { Notice } from "@/components/ui/notice";
 import type { Tables } from "@/lib/database.types";
 import { CANTONS, CFC_GROUPS, PROJECT_SIZES } from "@/lib/referentiels";
 import type { CompanyFormState } from "./actions";
@@ -102,7 +103,7 @@ export function CompanyForm({
           <textarea name="communes" rows={2} defaultValue={company?.communes.join(", ") ?? ""} className={textareaClass} />
         </Field>
         <details className="group">
-          <summary className="inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 rounded-control text-small font-medium text-accent hover:underline [&::-webkit-details-marker]:hidden">
+          <summary className="inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 rounded-control text-small font-medium text-fg-2 hover:text-fg [&::-webkit-details-marker]:hidden">
             Comment la zone filtre les projets
             <ChevronDown className="size-4 transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden />
           </summary>
@@ -296,11 +297,7 @@ function BasePosition({ company }: { company?: Company }) {
   );
 }
 
+/** Position à vérifier : cadre tireté et triangle du kit. */
 function Warning({ children }: { children: React.ReactNode }) {
-  return (
-    <p className="flex items-start gap-2 rounded-control bg-warning-soft px-3 py-2.5 text-small text-warning">
-      <TriangleAlert className="mt-px size-4 shrink-0" aria-hidden />
-      <span>{children}</span>
-    </p>
-  );
+  return <Notice tone="warning">{children}</Notice>;
 }

@@ -1,7 +1,9 @@
 import { BellRing, Inbox, Send, UserRound } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { lotOwnership } from "@/agenda/lots";
 import { companyMarksFrom } from "@/brand/company-marks-from";
+import { manquesFiche, manquesTexte, trousDeFiche } from "@/companies/fiche";
 import { Badge, CountBadge, type BadgeTone } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -19,12 +21,13 @@ import { displayHeading } from "@/lib/sentence-case";
 import { companiesWithMail } from "@/mail/send";
 import type { OfferContent, OfferKind } from "@/offers/draft";
 import { outgoingEmail, signatureBlock } from "@/offers/emails";
-import { feuVert, missingLine, primaryBlocker, type DraftBlocker, type ReadinessRow } from "@/offers/readiness";
+import { FEUILLE_HREF, feuVert, ficheHref, missingLine, phraseFeuille, phraseWord, trousHref, trousLabel, type ReadinessRow } from "@/offers/readiness";
 import { sentLabel } from "@/quotes/channel";
 import { fillAcceptLink } from "@/quotes/email";
 import { followUpAcceptUrl } from "@/quotes/signals";
 import { memberOptions } from "@/team/members";
 import { displayName } from "@/team/rules";
+import { getDayCounts } from "@/today/request";
 import { loadReadyContacts } from "../tri/load";
 import { ReadyTray } from "../tri/ready-tray";
 import { DraftReturnCheck } from "./draft-return-check";
@@ -36,16 +39,12 @@ import { PrepareButton } from "./prepare-button";
 
 export const metadata: Metadata = { title: "À valider" };
 
-const VIEWS = { partir: "Peuvent partir", bloques: "Bloqués", relances: "Relances" } as const;
+const VIEWS = { lettres: "Lettres prêtes", questions: "Questions prêtes", trous: "Trous à remplir", relances: "Relances" } as const;
 type View = keyof typeof VIEWS;
+// Vues de v3.3, encore dans les liens de l'alerte et du récapitulatif.
+const OLD_VIEWS: Record<string, View> = { partir: "lettres", bloques: "trous" };
 
-/** Groupes de « Bloqués », dans cet ordre : la cause principale de chaque brouillon (primaryBlocker). */
-const BLOCKED_GROUPS: { cause: DraftBlocker["cause"]; title: string; sub: [string, string] }[] = [
-  { cause: "destinataire", title: "Destinataire à trouver", sub: ["sans destinataire", "sans destinataire"] },
-  { cause: "texte", title: "Texte à compléter", sub: ["texte à compléter", "textes à compléter"] },
-  { cause: "message_commun", title: "Un message commun part déjà", sub: ["déjà couvert par un message commun", "déjà couverts par un message commun"] },
-  { cause: "fenetre", title: "Fenêtre fermée", sub: ["fenêtre fermée", "fenêtres fermées"] },
-];
+const NBSP = "\u00a0";
 
 // Adresse postale (un numéro postal) de l'architecte : celle de l'avis, ou celle du bureau si l'avis n'en donne aucune
 // (même règle que triage_candidates.has_architect_address au Tri).
@@ -78,36 +77,12 @@ function place(commune: string | null | undefined, canton?: string | null) {
 
 /** « 4 brouillons », espace insécable : le nombre ne reste pas seul en fin de ligne d'une sous-ligne de case. */
 function count(value: number, one: string, many: string) {
-  return `${value}\u00a0${value > 1 ? many : one}`;
+  return `${value}${NBSP}${value > 1 ? many : one}`;
 }
 
-/** Manques de la fiche d'une entreprise qui mettent des « [à compléter] » dans les textes (même règle que feuVert). */
-function profileGaps(company: Pick<Tables<"companies">, "signatory_name" | "phone" | "email"> | undefined) {
-  const gaps: ("signataire" | "téléphone" | "e-mail")[] = [];
-  if (!company) return gaps;
-  if (!company.signatory_name?.trim()) gaps.push("signataire");
-  if (!company.phone?.trim()) gaps.push("téléphone");
-  if (!company.email?.trim()) gaps.push("e-mail");
-  return gaps;
-}
-
-/** Section de la pile de lettres (« Peuvent partir », « Bloqués ») : un titre, une action facultative, puis les groupes. */
-function LetterSection({ id, title, action, children }: { id: string; title: string; action?: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <section aria-labelledby={`${id}-titre`} className="min-w-0 scroll-mt-24 space-y-4" id={id}>
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <h2 id={`${id}-titre`} className="font-display text-panel text-fg">
-          {title}
-        </h2>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function GroupTitle({ children }: { children: React.ReactNode }) {
-  return <h3 className="font-medium text-fg-2">{children}</h3>;
+/** Rang d'une lettre dans son entreprise : lettres prêtes, puis questions prêtes, puis les autres. */
+function rangEtat(row: ReadinessRow) {
+  return row.letter_ready ? 0 : row.questions_ready ? 1 : 2;
 }
 
 /** Phrase d'une vue filtrée vide, ou d'une section sans rien dedans. */
@@ -115,9 +90,21 @@ function Nothing({ children }: { children: React.ReactNode }) {
   return <p className="rounded-panel border border-line bg-surface px-5 py-4 text-muted lg:px-6">{children}</p>;
 }
 
+// Lien en fin de phrase d'un en-tête d'entreprise : souligné (une pièce), 44 px au doigt ; les marges négatives rendent à la
+// ligne sa hauteur de texte (20 px) : la cible déborde sur l'interligne au lieu de l'ouvrir.
+const groupLinkClass =
+  "-my-3 inline-flex min-h-11 items-center font-medium text-accent underline underline-offset-[3px] hover:text-accent-hover pointer-fine:my-0 pointer-fine:min-h-0";
+
+const EMPTY_VIEW: Record<Exclude<View, "relances">, string> = {
+  lettres: "Aucune lettre n'est prête pour l'instant.",
+  questions: "Aucune offre n'a ses questions prêtes pour l'instant.",
+  trous: "Aucun trou à remplir.",
+};
+
 export default async function ToValidatePage({ searchParams }: { searchParams: Promise<{ mes?: string; vue?: string }> }) {
   const { mes, vue: rawVue } = await searchParams;
-  const view: View | null = rawVue && Object.hasOwn(VIEWS, rawVue) ? (rawVue as View) : null;
+  const asked = rawVue && Object.hasOwn(OLD_VIEWS, rawVue) ? OLD_VIEWS[rawVue] : rawVue;
+  const view: View | null = asked && Object.hasOwn(VIEWS, asked) ? (asked as View) : null;
   const { supabase, user } = await requireUser();
   // « Mes brouillons » : ceux attribués à l'utilisateur, les relances de ces brouillons et celles des devis qu'il a créés
   // (un devis n'est attribué à personne : on retient celui qui l'a créé).
@@ -127,7 +114,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
   const pendingQuery = supabase
     .from("offer_drafts")
     .select(
-      "id, kind, recipient_email, content, updated_at, project_id, company_id, assigned_to, projects(title, description, nature, commune, canton, kind, offer_deadline, inquiry_end, published_on, contracting_authority, architect, architect_contact, architects(address), project_analyses(summary))",
+      "id, kind, recipient_email, content, updated_at, project_id, company_id, assigned_to, projects(title, description, nature, commune, canton, kind, offer_deadline, inquiry_end, published_on, contracting_authority, architect, architect_contact, lots_cfc, architects(address), project_analyses(summary))",
     )
     .in("status", ["brouillon", "pret"]);
   const sentQuery = supabase
@@ -152,6 +139,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
     : followUpsQuery;
   const [
     { data: readiness, error: readinessError },
+    { data: holeRows },
     { data: pending },
     { data: sent },
     { data: followUps, count: followUpCount },
@@ -161,8 +149,10 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
     contacts,
     withMail,
   ] = await Promise.all([
-    // La seule définition de « peut partir » (pastille, accueil, Tri) : les causes de chaque brouillon ouvert.
+    // La seule définition des états d'une lettre (pastille, accueil, Tri) : lettre prête, questions prêtes, trous, causes.
     supabase.rpc("draft_readiness", { p_today: today }),
+    // Trous de chaque brouillon ouvert : les trous de fiche de chaque entreprise.
+    supabase.rpc("draft_holes"),
     (mine ? pendingQuery.eq("assigned_to", user.id) : pendingQuery).order("updated_at", { ascending: false }).limit(300),
     (mine ? sentQuery.eq("assigned_to", user.id) : sentQuery).order("sent_at", { ascending: false, nullsFirst: false }).limit(20),
     relancesQuery.order("created_at", { ascending: false }).limit(100),
@@ -189,8 +179,12 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
   };
   const rows = new Map((readiness ?? []).map((r) => [r.draft_id, r as ReadinessRow]));
 
+  // Trous de fiche de chaque entreprise, dans les lettres qui peuvent encore partir et dont le champ est encore vide sur la
+  // fiche : leur somme est day_counts.profile_holes.
+  const ficheHoles = trousDeFiche(holeRows ?? [], rows, companyById);
+
   // Une lettre par brouillon ouvert lu par draft_readiness (un brouillon changé entre les deux lectures attend le rendu suivant).
-  const letters = (pending ?? []).flatMap((d): { letter: Letter; row: ReadinessRow; heading: string }[] => {
+  const letters = (pending ?? []).flatMap((d): { letter: Letter; row: ReadinessRow; word: string | null; heading: string; end: string | null }[] => {
     const row = rows.get(d.id);
     const project = d.projects;
     const company = companyById.get(d.company_id);
@@ -200,31 +194,61 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
     const offer = project.kind === "appel_offres";
     const title = displayHeading(project, { fallback: "Projet" });
     const href = `/projets/${d.project_id}/offre/${d.company_id}?depuis=a-valider`;
-    const first = primaryBlocker(row);
     const end = offer ? project.offer_deadline : project.inquiry_end;
     const endLabel = offer ? "Délai d'offre" : "Fin d'enquête";
     // Cote et échéance seulement pour une fenêtre encore ouverte dont la fin est connue.
     const open = Boolean(end) && !row.window_closed_on;
-    const line = missingLine(row, { projectId: d.project_id, companyId: d.company_id, companyShort: mark.short, profileGaps: profileGaps(company) });
+    const content = d.content as unknown as OfferContent;
+    // Une lettre qui ne peut plus partir (fenêtre fermée, message commun) : ni trous, ni enveloppe, ni courrier ; les
+    // remplir ne la ferait pas partir (ses trous ne comptent nulle part).
+    const vivante = !row.window_closed_on && !row.common_message;
+    // L'enveloppe d'une lettre vivante sans adresse dit déjà « Destinataire à trouver » : la ligne « Il manque » ne le répète pas.
+    const line = missingLine(row, { projectId: d.project_id, companyId: d.company_id, enveloppe: vivante && !d.recipient_email?.trim() });
 
-    let gesture: LetterGesture = { type: "none" };
-    if (row.sendable && withMail.has(d.company_id)) gesture = { type: "send" };
-    else if (row.sendable) {
-      const content = d.content as unknown as OfferContent;
-      // outgoingEmail ne lit du projet que son titre et sa description (objet et texte des questions d'une offre).
+    // Questions de l'offre ou e-mail de la prise de contact, tels qu'ils partiraient : envoi réglé, sinon la messagerie.
+    // outgoingEmail ne lit du projet que son titre et sa description.
+    const sendGesture = (labels: { send: string; mailto: string }): LetterGesture => {
+      if (withMail.has(d.company_id)) return { type: "send", label: labels.send };
       const email =
         kind === "offre" && !Array.isArray(content.questions)
           ? null
           : outgoingEmail(kind as OfferKind, content, { title: project.title, description: project.description } as Tables<"projects">, company);
-      if (email) {
-        const link = contactMailto(d.recipient_email, email.subject, email.text);
-        gesture = { type: "mailto", href: link.href, copyText: link.full ? null : email.text };
-      } else gesture = { type: "complete", label: "Compléter le texte", href: `${href}#texte` };
-    } else if (first?.cause === "texte" && line) {
-      gesture = { type: "complete", label: line.href.startsWith("/entreprises/") ? "Compléter la fiche" : "Compléter le texte", href: line.href };
-    }
+      if (!email) return { type: "link", label: "Compléter le texte", href: `${href}#texte` };
+      const link = contactMailto(d.recipient_email, email.subject, email.text);
+      return { type: "mailto", label: labels.mailto, href: link.href, copyText: link.full ? null : email.text };
+    };
+
+    // Un seul geste principal : la fenêtre fermée ou le message commun d'abord (remplir ne ferait rien partir), puis les
+    // trous, puis l'envoi, puis ce qui débloque.
+    let principal: Letter["principal"];
+    let secondary: LetterGesture | null = null;
+    if (row.window_closed_on) principal = { type: "link", label: "Ouvrir le brouillon", href };
+    else if (row.common_message) principal = { type: "link", label: "Voir le message", href: `/projets/${d.project_id}/contact?depuis=a-valider` };
+    else if (row.holes > 0) {
+      principal = { type: "link", label: "Remplir les trous", href: trousHref(row), icon: "trous" };
+      if (row.questions_ready) secondary = sendGesture({ send: "Envoyer les questions", mailto: "Envoyer les questions" });
+    } else if (row.sendable) {
+      principal = sendGesture(
+        kind === "offre"
+          ? { send: "Valider et envoyer les questions", mailto: "Ouvrir dans ma messagerie" }
+          : { send: "Valider et envoyer", mailto: "Ouvrir dans ma messagerie" },
+      );
+    } else if (row.missing_recipient && (kind === "prise_de_contact" || !row.letter_ready)) principal = { type: "recipient" };
+    else if (kind === "offre" && row.fiche_manques > 0) principal = { type: "link", label: "Compléter la fiche", href: ficheHref(d.company_id), icon: "fiche" };
+    else if (kind === "offre" && row.letter_ready) principal = { type: "link", label: "Télécharger l'offre (Word)", href: `/api/offres/${d.id}/docx`, download: true };
+    else principal = { type: "link", label: "Compléter le texte", href: `${href}#texte` };
+
+    // « À vérifier » : un lot CFC officiel de l'appel d'offres hors des codes de l'entreprise (même lecture que l'Agenda).
+    const lots = offer ? (project.lots_cfc ?? []) : [];
+    const verifier =
+      lots.length > 0 &&
+      company.cfc_codes.length > 0 &&
+      !lotOwnership(lots.map((code) => ({ code, label: "" })), [{ id: company.id, cfc: company.cfc_codes }]).own
+        ? `À vérifier${NBSP}: lot${lots.length > 1 ? "s" : ""} CFC ${lots.join(", ")}, hors de vos codes (${company.cfc_codes.join(", ")}).`
+        : null;
 
     const postal = POSTAL_RE.test(project.architect_contact?.trim() || project.architects?.address || "");
+    const questions = row.questions_ready && Array.isArray(content.questions) ? content.questions.filter((q) => typeof q === "string" && q.trim()).length : null;
     const letter: Letter = {
       id: d.id,
       kind,
@@ -234,43 +258,55 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
       place: place(project.commune, project.canton),
       window: open && end ? { start: project.published_on, end, endTime: offer ? end : null, label: endLabel } : null,
       deadline: open && end ? { date: end, label: endLabel } : null,
+      windowEnd: end,
       recipient: {
         name: (offer ? project.contracting_authority : project.architect)?.trim() || null,
         email: d.recipient_email?.trim() || null,
       },
-      missing:
-        line && first
-          ? {
-              text: line.text,
-              href: first.cause === "fenetre" ? null : line.href,
-              kind: first.cause === "fenetre" ? "fenetre" : first.cause === "message_commun" ? "message_commun" : "lien",
-            }
-          : null,
-      byPost:
-        kind === "prise_de_contact" && first?.cause === "destinataire" && postal ? `/projets/${d.project_id}?depuis=a-valider#offres` : null,
-      gesture,
-      closed: first?.cause === "fenetre",
+      holes: vivante ? row.holes : 0,
+      questions,
+      ready: row.letter_ready,
+      verifier,
+      missing: line
+        ? {
+            text: line.text,
+            href: row.window_closed_on || row.common_message ? null : line.href,
+            kind: row.window_closed_on ? "fenetre" : row.common_message ? "message_commun" : "lien",
+          }
+        : null,
+      byPost: vivante && kind === "prise_de_contact" && row.missing_recipient && postal ? `/projets/${d.project_id}?depuis=a-valider#offres` : null,
+      principal,
+      secondary,
+      vivante,
       assignedTo: d.assigned_to,
     };
-    return [{ letter, row, heading: displayHeading(project, { max: 60, fallback: "Projet" }) }];
+    // Renseignements vides du Word : ils ne dépendent que de la fiche, la ligne est écrite une fois par entreprise.
+    const word = kind === "offre" && vivante && row.fiche_manques > 0 ? phraseWord(row.fiche_manques, mark.short) : null;
+    return [{ letter, row, word, heading: displayHeading(project, { max: 60, fallback: "Projet" }), end }];
   });
-  const ready = letters.filter((l) => l.row.sendable);
-  const blocked = letters.filter((l) => !l.row.sendable);
-  const groups = BLOCKED_GROUPS.map((group) => ({
-    ...group,
-    items: blocked.filter((l) => primaryBlocker(l.row)?.cause === group.cause),
-  })).filter((group) => group.items.length > 0);
-  const feuVertItems = feuVert(
-    letters.map((l) => ({ ...l.row, title: l.heading })),
-    companies,
-    withMail,
-  );
 
-  // Messages communs prêts (ou au courrier) : comptés comme day_counts.ready_contacts, la pastille du menu.
-  const readyContacts = contacts.filter((c) => c.status === "pret" || c.status === "a_imprimer").length;
+  const canLeave = (row: ReadinessRow) => !row.window_closed_on && !row.common_message;
+  const inView = (row: ReadinessRow) =>
+    view === "lettres"
+      ? row.letter_ready
+      : view === "questions"
+        ? row.questions_ready && !row.letter_ready
+        : view === "trous"
+          ? row.holes > 0 && canLeave(row)
+          : view === null;
+  const shown = letters.filter((l) => inView(l.row));
+  // Lettres groupées par entreprise (entreprises par nom) ; dans chacune, prêtes, puis questions prêtes, puis les autres,
+  // l'échéance la plus proche d'abord.
+  const groups = companies
+    .map((company) => ({
+      company,
+      items: shown
+        .filter((l) => l.row.company_id === company.id)
+        .sort((a, b) => rangEtat(a.row) - rangEtat(b.row) || (a.end ?? "9999").localeCompare(b.end ?? "9999")),
+    }))
+    .filter((g) => g.items.length > 0);
   const relances = followUps ?? [];
   const relanceCount = followUpCount ?? relances.length;
-  const canGo = ready.length + readyContacts;
 
   // Relances qui partiront depuis la messagerie (envoi non réglé) : texte complet, lien de signature encore valable compris.
   const relanceMailto = new Map(
@@ -292,114 +328,37 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
   );
 
   const base = mine ? "/a-valider?mes=1" : "/a-valider";
-  const viewHref = (key: View, hash = "") => (view === key ? base : `${base}${mine ? "&" : "?"}vue=${key}${hash}`);
-  const blockedCauses = BLOCKED_GROUPS.map((g) => ({ g, n: groups.find((x) => x.cause === g.cause)?.items.length ?? 0 }))
-    .filter((x) => x.n > 0)
-    .sort((a, b) => b.n - a.n)
-    .slice(0, 2)
-    .map(({ g, n }) => `${n}\u00a0${n > 1 ? g.sub[1] : g.sub[0]}`);
-  const cells: CartoucheCell[] = [
-    {
-      label: "Peuvent partir",
-      value: canGo,
-      sub:
-        [ready.length > 0 ? count(ready.length, "brouillon", "brouillons") : null, readyContacts > 0 ? count(readyContacts, "message commun", "messages communs") : null]
-          .filter(Boolean)
-          .join(", ") || "Aucun brouillon",
-      href: viewHref("partir"),
-      active: view === "partir",
-    },
-    {
-      label: "Bloqués",
-      value: blocked.length,
-      sub: blockedCauses.length > 0 ? blockedCauses.join(", ") : "Aucun brouillon",
-      href: viewHref("bloques"),
-      active: view === "bloques",
-    },
-    {
-      label: "Relances",
-      value: relanceCount,
-      sub: relanceCount > 0 ? "à valider" : "Aucune à valider",
-      href: viewHref("relances", "#relances"),
-      active: view === "relances",
-    },
-  ];
   const mineLink = mine
     ? { href: view ? `/a-valider?vue=${view}` : "/a-valider", label: "Tous les brouillons" }
     : { href: `/a-valider?mes=1${view ? `&vue=${view}` : ""}`, label: mineCount ? `Mes brouillons (${mineCount})` : "Mes brouillons" };
 
   const show = (key: View) => view === null || view === key;
   const nothingOpen = letters.length === 0 && contacts.length === 0;
-
-  const partir = (
-    <LetterSection id="peuvent-partir" title="Peuvent partir">
-      {/* Rien n'est affiché sans message commun ; le plateau gère lui-même le retour de la messagerie ou de l'appel. Le titre
-          compte ce que le plateau montre : un message en préparation ou en échec y figure aussi, sans compter dans la case. */}
-      <ReadyTray contacts={contacts} variant="panel" title={`Messages communs (${contacts.length})`} id="messages-communs" />
-      {ready.length > 0 ? (
-        <div className="space-y-3">
-          <GroupTitle>Brouillons ({ready.length})</GroupTitle>
-          <ul className="space-y-3">
-            {ready.map(({ letter }) => (
-              <LetterCard key={letter.id} letter={letter} members={members} today={today} />
-            ))}
-          </ul>
-        </div>
-      ) : (
-        contacts.length === 0 && <Nothing>Aucun brouillon ne peut partir pour l&apos;instant.</Nothing>
-      )}
-    </LetterSection>
-  );
-
-  const bloques = (
-    <LetterSection id="bloques" title="Bloqués" action={blocked.length > 0 ? <FeuVert items={feuVertItems} blocked={blocked.length} /> : undefined}>
-      {groups.length > 0 ? (
-        groups.map((group) => (
-          <div key={group.cause} className="space-y-3">
-            <GroupTitle>
-              {group.title} ({group.items.length})
-            </GroupTitle>
-            <ul className="space-y-3">
-              {group.items.map(({ letter }) => (
-                <LetterCard key={letter.id} letter={letter} members={members} today={today} />
-              ))}
-            </ul>
-          </div>
-        ))
-      ) : (
-        <Nothing>Aucun brouillon bloqué.</Nothing>
-      )}
-    </LetterSection>
-  );
+  // Messages communs : tous sans vue ; ceux sans trou dans « Lettres prêtes », ceux qui en ont dans « Trous à remplir ».
+  const trayContacts =
+    view === "lettres"
+      ? contacts.filter((c) => c.placeholders === 0)
+      : view === "trous"
+        ? contacts.filter((c) => (c.status === "pret" || c.status === "a_imprimer") && c.placeholders > 0)
+        : view === null
+          ? contacts
+          : [];
 
   return (
     <Revele>
       <div className="space-y-8 lg:space-y-10">
-        <PageCartouche
-          title="À valider"
-          label="À valider en chiffres"
-          columns="3"
-          actionsInline
-          // Au téléphone, le message de la tâche passe à la ligne sous le bouton au lieu d'élargir la rangée du titre.
-          actions={
-            <div className="max-sm:w-min">
-              <PrepareButton />
-            </div>
-          }
-          meta={
-            <Link
-              href={mineLink.href}
-              className="inline-flex min-h-(--control-h) items-center text-small font-medium text-accent hover:underline pointer-fine:min-h-0"
-            >
-              {mineLink.label}
-            </Link>
-          }
-          help="Les brouillons sont préparés chaque matin pour les projets très pertinents. Rien ne part sans votre geste : un envoi depuis l'application, ou depuis votre messagerie."
-          cells={cells}
-          view={view ? { label: VIEWS[view], clearHref: base } : undefined}
+        {/* En-tête : les nombres de day_counts. Il les attend seul : les lettres se préparent pendant ce temps (la mise en page
+            attend déjà day_counts, le premier octet ne prend pas en plus le rendu des lettres). */}
+        <EnTeteAValider
+          view={view}
+          base={base}
+          mine={mine}
+          mineLink={mineLink}
+          rows={letters.map((l) => ({ ...l.row, title: l.heading }))}
+          companies={companies}
+          withMail={withMail}
+          relanceCount={relanceCount}
         />
-
-        <DraftReturnCheck className="-mt-4 lg:-mt-6" />
 
         {view === null && nothingOpen ? (
           <Panel>
@@ -422,10 +381,56 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
             )}
           </Panel>
         ) : (
-          <>
-            {show("partir") && (view === "partir" || ready.length > 0 || contacts.length > 0 || blocked.length > 0) && partir}
-            {show("bloques") && (view === "bloques" || blocked.length > 0) && bloques}
-          </>
+          view !== "relances" && (
+            <>
+              {/* Rien n'est affiché sans message commun ; le plateau gère lui-même le retour de la messagerie ou de l'appel. Le
+                  titre compte ce que le plateau montre : un message en préparation ou en échec y figure aussi. */}
+              <ReadyTray contacts={trayContacts} variant="panel" title={`Messages communs (${trayContacts.length})`} id="messages-communs" />
+
+              {groups.length > 0 ? (
+                <section aria-label="Lettres par entreprise" id="lettres" className="min-w-0 scroll-mt-24 space-y-6">
+                  {groups.map(({ company, items }) => {
+                    const manques = manquesFiche(company);
+                    const n = ficheHoles.get(company.id)?.trous ?? 0;
+                    const word = items.find((l) => l.word)?.word;
+                    return (
+                      <div key={company.id} className="min-w-0 space-y-3">
+                        <div>
+                          <h2 className="font-display text-panel text-fg">{company.name}</h2>
+                          {/* La feuille (4 champs), puis le Word de ses offres, chacun sa phrase et son lien : la feuille ne
+                              couvre que 4 des 11 renseignements du soumissionnaire. */}
+                          {manques.length > 0 && (
+                            <p className="text-small text-fg-2">
+                              Il manque {manquesTexte(manques)}
+                              {n > 0 ? `${NBSP}: ${count(n, "trou", "trous")} de fiche dans ses lettres.` : "."}{" "}
+                              <Link href={`/entreprises/feuille?entreprise=${company.id}&depuis=a-valider`} className={groupLinkClass}>
+                                Remplir
+                              </Link>
+                            </p>
+                          )}
+                          {word && (
+                            <p className="text-small text-fg-2">
+                              {word}{" "}
+                              <Link href={ficheHref(company.id)} className={groupLinkClass}>
+                                Compléter la fiche
+                              </Link>
+                            </p>
+                          )}
+                        </div>
+                        <ul className="space-y-3">
+                          {items.map(({ letter }) => (
+                            <LetterCard key={letter.id} letter={letter} members={members} today={today} />
+                          ))}
+                        </ul>
+                      </div>
+                    );
+                  })}
+                </section>
+              ) : (
+                view !== null && trayContacts.length === 0 && <Nothing>{EMPTY_VIEW[view]}</Nothing>
+              )}
+            </>
+          )
         )}
 
         {show("relances") && (
@@ -552,3 +557,133 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
   );
 }
 
+/**
+ * En-tête d'À valider : cartouche (les nombres de day_counts, ceux de la pastille et de l'accueil ; avec « Mes brouillons »,
+ * ceux de vos brouillons, les messages communs restant ceux de l'équipe), « Feu vert » et le bloc de la feuille des
+ * entreprises. Seul à attendre day_counts (partagé avec la mise en page par le cache de React).
+ */
+async function EnTeteAValider({
+  view,
+  base,
+  mine,
+  mineLink,
+  rows,
+  companies,
+  withMail,
+  relanceCount,
+}: {
+  view: View | null;
+  base: string;
+  mine: boolean;
+  mineLink: { href: string; label: string };
+  /** Lignes de draft_readiness des lettres affichées (vos brouillons avec « Mes brouillons »), avec le titre court du chantier. */
+  rows: (ReadinessRow & { title: string })[];
+  companies: Tables<"companies">[];
+  withMail: ReadonlySet<string>;
+  relanceCount: number;
+}) {
+  const counts = await getDayCounts();
+  const canLeave = (row: ReadinessRow) => !row.window_closed_on && !row.common_message;
+  const waiting = rows.filter((r) => !r.letter_ready).length;
+  const feuVertItems = feuVert(rows, companies, withMail, { trous: counts.profile_holes, lettres: counts.profile_holes_drafts });
+  const draftsLettres = mine ? rows.filter((r) => r.letter_ready).length : counts.drafts_letters_ready;
+  const draftsQuestions = mine ? rows.filter((r) => r.questions_ready && !r.letter_ready).length : counts.drafts_questions_ready;
+  const draftsHoles = mine ? rows.filter(canLeave).reduce((sum, r) => sum + r.holes, 0) : counts.drafts_holes;
+  const draftsWithHoles = mine ? rows.filter((r) => canLeave(r) && r.holes > 0).length : counts.drafts_with_holes;
+  const lettresPretes = draftsLettres + counts.contacts_ready_clean;
+  const trous = draftsHoles + counts.contacts_holes;
+  const lettresTrouees = draftsWithHoles + counts.contacts_with_holes;
+  const actives = counts.companies_active;
+  const viewHref = (key: View, hash = "") => (view === key ? base : `${base}${mine ? "&" : "?"}vue=${key}${hash}`);
+  const cells: CartoucheCell[] = [
+    {
+      label: "Lettres prêtes",
+      value: lettresPretes,
+      sub:
+        [
+          draftsLettres > 0 ? count(draftsLettres, "brouillon", "brouillons") : null,
+          counts.contacts_ready_clean > 0 ? count(counts.contacts_ready_clean, "message commun", "messages communs") : null,
+        ]
+          .filter(Boolean)
+          .join(", ") || "Aucune lettre",
+      href: viewHref("lettres"),
+      active: view === "lettres",
+    },
+    {
+      label: "Questions prêtes",
+      value: draftsQuestions,
+      sub: draftsQuestions > 0 ? "à l'adjudicateur" : "Aucune offre",
+      href: viewHref("questions"),
+      active: view === "questions",
+    },
+    {
+      // Des trous : le rouge est permis (décision 3). Une lettre qui ne peut plus partir n'y compte pas.
+      label: "Trous à remplir",
+      value: trous > 0 ? <span className="text-signal">{trous}</span> : 0,
+      sub: trous > 0 ? `dans ${count(lettresTrouees, "lettre", "lettres")}` : "Aucun trou",
+      href: viewHref("trous"),
+      active: view === "trous",
+    },
+    {
+      label: "Relances",
+      value: relanceCount,
+      sub: relanceCount > 0 ? "à valider" : "Aucune à valider",
+      href: viewHref("relances", "#relances"),
+      active: view === "relances",
+    },
+  ];
+
+  return (
+    <>
+      <PageCartouche
+        title="À valider"
+        label="À valider en chiffres"
+        actionsInline
+        // Au téléphone, le message de la tâche passe à la ligne sous le bouton au lieu d'élargir la rangée du titre.
+        actions={
+          <div className="max-sm:w-min">
+            <PrepareButton />
+          </div>
+        }
+        meta={
+          <>
+            <Link
+              href={mineLink.href}
+              className="inline-flex min-h-(--control-h) items-center text-small font-medium text-accent hover:underline pointer-fine:min-h-0"
+            >
+              {mineLink.label}
+            </Link>
+            {waiting > 0 && view !== "relances" && <FeuVert items={feuVertItems} waiting={waiting} />}
+          </>
+        }
+        help="Les brouillons sont préparés chaque matin pour les projets très pertinents. Une lettre n'est prête qu'à zéro trou, Word compris. Rien ne part sans votre geste : un envoi depuis l'application, ou depuis votre messagerie."
+        cells={cells}
+        view={view ? { label: VIEWS[view], clearHref: base } : undefined}
+      />
+
+      <DraftReturnCheck className="-mt-4 lg:-mt-6" />
+
+      {/* Feuille des entreprises : 4 renseignements qui remplissent les trous de fiche de toutes les lettres ; elle porte
+          une décision (cadre fort) et le seul bouton principal de sa zone. */}
+      {counts.companies_sheet_incomplete > 0 && view !== "relances" && (
+        <section aria-labelledby="feuille-titre" className="rounded-panel border border-line-strong bg-surface p-5">
+          <div className="flex items-start justify-between gap-3">
+            <h2 id="feuille-titre" className="font-display text-panel text-fg">
+              {actives > 1 ? `Feuille des ${actives} entreprises` : "Feuille de l'entreprise"}
+            </h2>
+            {counts.profile_holes > 0 && (
+              <Badge tone="signal" className="mt-0.5 shrink-0">
+                {trousLabel(counts.profile_holes)}
+              </Badge>
+            )}
+          </div>
+          <p className="mt-0.5 text-small text-muted">Signataire, téléphone, e-mail, localité.</p>
+          <p className="mt-2 text-fg-2">{phraseFeuille(counts.profile_holes, counts.profile_holes_drafts)}</p>
+          <ButtonLink href={FEUILLE_HREF} variant="primary" className="mt-4 max-sm:w-full">
+            Remplir la feuille
+          </ButtonLink>
+        </section>
+      )}
+    </>
+  );
+}

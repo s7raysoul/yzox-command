@@ -1,4 +1,4 @@
-import { Building2, Plus, TriangleAlert } from "lucide-react";
+import { Building2, Plus } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -14,9 +14,10 @@ import { displayName } from "@/team/rules";
 import { getDayPlan, getPlanCompanies } from "@/today/request";
 import { longWeekday } from "@/today/rules";
 import type { DayPlan } from "@/today/types";
+import { CollecteAVerifier } from "./_accueil/collecte-sheet";
 import { DayDone } from "./_accueil/day-done";
 import { Ensuite, type CompanyMarks } from "./_accueil/geste-row";
-import { HandledFocus } from "./_accueil/handled-button";
+import { BarreMaintenant, HandledFocus } from "./_accueil/handled-button";
 import { LastWinCard } from "./_accueil/last-win-card";
 import { NewQuoteMenu } from "./_accueil/new-quote-menu";
 import { NowCard } from "./_accueil/now-card";
@@ -29,11 +30,18 @@ function capitalize(text: string) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** Ce qui attend l'utilisateur, après la date : le nombre de choses à faire de la liste affichée. */
+/** Ce qui attend l'utilisateur, après la date (ordinateur) : le nombre de choses à faire de la liste affichée. */
 function planSentence(count: number) {
   if (count === 0) return "Rien ne vous attend pour l'instant.";
   if (count === 1) return "Une chose à faire aujourd'hui.";
   return `${count} choses à faire aujourd'hui, la plus importante en premier.`;
+}
+
+/** Titre du téléphone, après la date : « 9 choses à faire. », « Une chose à faire. », « Rien ne vous attend. ». */
+function countSentence(count: number) {
+  if (count === 0) return "Rien ne vous attend.";
+  if (count === 1) return "Une chose à faire.";
+  return `${count} choses à faire.`;
 }
 
 /** « Collecte en retard : dernière le 28 oct. » ; sans aucune collecte réussie, on le dit. */
@@ -45,9 +53,9 @@ function staleCollection({ lastSuccessAt }: DayPlan["collection"], today: string
 }
 
 /**
- * Accueil : le plan du jour, une file d'actions classée par l'argent et l'échéance. Téléphone : en-tête, Maintenant, En jeu,
- * Ensuite, Dernier chantier gagné, Cette semaine. Ordinateur : Maintenant et Ensuite à gauche (7 colonnes), En jeu, Dernier
- * chantier gagné et Cette semaine à droite (5 colonnes).
+ * Accueil : le plan du jour, une file d'actions classée par l'argent et l'échéance. Téléphone : en-tête, Maintenant, Ensuite,
+ * En jeu, Dernier chantier gagné, Cette semaine, et les boutons de Maintenant dans la barre du pouce. Ordinateur : Maintenant
+ * et Ensuite à gauche (7 colonnes), En jeu, Dernier chantier gagné et Cette semaine à droite (5 colonnes), sans barre.
  */
 export default async function HomePage() {
   const { supabase, user } = await requireUser();
@@ -74,41 +82,48 @@ export default async function HomePage() {
   // Nom complet du profil (« Fabrice Sousa »), sinon le début de l'e-mail.
   const greetingName = capitalize(displayName(profile?.full_name, user.email));
   const [now, ...next] = plan?.gestures ?? [];
+  const day = capitalize(longWeekday(today, today));
+  const stale = plan?.collection.stale ? staleCollection(plan.collection, today) : null;
 
   return (
     <Revele>
-      <div className="space-y-8 lg:space-y-10">
+      <div className="space-y-4 lg:space-y-10">
         <header className="flex min-w-0 items-start justify-between gap-4">
-          <div className="min-w-0">
-            <h1 className="font-display text-page-m text-fg lg:text-page">Bonjour {greetingName}</h1>
-            <p className="mt-1.5 text-body text-muted">
-              <span className="text-fg-2">{capitalize(longWeekday(today, today))}.</span>
+          <div className="min-w-0 flex-1">
+            {/* Un seul h1 : au téléphone la date et le nombre de choses à faire, à l'ordinateur « Bonjour » puis la date. */}
+            <div className="flex min-w-0 items-start justify-between gap-3">
+              <h1 className="font-display text-fg max-lg:text-[22px] max-lg:leading-7 lg:text-page">
+                <span className="lg:hidden">
+                  {day}.{plan && ` ${countSentence(plan.gestures.length)}`}
+                </span>
+                <span className="max-lg:hidden">Bonjour {greetingName}</span>
+              </h1>
+              {stale && <CollecteAVerifier text={stale} className="lg:hidden" />}
+            </div>
+            <p className="mt-1.5 text-body text-muted max-lg:hidden">
+              <span className="text-fg-2">{day}.</span>
               {plan && ` ${planSentence(plan.gestures.length)}`}
             </p>
-            {plan?.collection.stale && (
-              <p className="mt-1.5 flex items-start gap-1.5 text-small text-warning">
-                <TriangleAlert className="mt-px size-4 shrink-0" aria-hidden />
-                <span className="min-w-0">
-                  {staleCollection(plan.collection, today)}{" "}
-                  <Link href="/parametres#collecte" className="font-medium text-accent hover:underline">
-                    Voir les sources
-                  </Link>
-                </span>
-              </p>
+            {stale && (
+              <Notice tone="warning" className="mt-3 max-lg:hidden">
+                {stale}{" "}
+                <Link href="/parametres#collecte" className="font-medium text-accent">
+                  Voir les sources
+                </Link>
+              </Notice>
             )}
           </div>
           <NewQuoteMenu companies={companies} className="shrink-0 max-lg:hidden" />
         </header>
 
         {plan === null ? (
-          <Notice tone="warning" icon={<TriangleAlert aria-hidden />}>
-            Le plan du jour n&apos;a pas pu être calculé. Rechargez la page dans un instant.
-          </Notice>
+          <Notice tone="danger">Le plan du jour n&apos;a pas pu être calculé. Rechargez la page dans un instant.</Notice>
         ) : (
           <HandledFocus nowTitle={now?.title ?? null} keys={plan.gestures.map((g) => g.key)}>
             {/* En jeu est rendu deux fois : en rangées dans la colonne de gauche au téléphone, en colonne à droite sur ordinateur. */}
             <div className="grid items-start gap-6 lg:grid-cols-12 lg:gap-8">
-              <div className="flex min-w-0 flex-col gap-6 lg:col-span-7 lg:gap-8">
+              {/* Au téléphone, 16 px entre Maintenant et Ensuite : les choses à faire tiennent au-dessus de la barre du pouce. */}
+              <div className="flex min-w-0 flex-col gap-4 lg:col-span-7 lg:gap-8">
                 {plan.companiesCount === 0 ? (
                   <Panel>
                     <EmptyState
@@ -125,12 +140,12 @@ export default async function HomePage() {
                   </Panel>
                 ) : now ? (
                   // Clé de la chose à faire : la suivante repart d'une carte neuve, sans l'état « Marquer comme répondu » de la précédente.
-                  <NowCard key={now.key} geste={now} today={today} marks={marks} />
+                  <NowCard key={now.key} geste={now} today={today} />
                 ) : (
                   <DayDone counts={plan.counts} />
                 )}
+                {plan.companiesCount > 0 && <Ensuite gestures={next} today={today} />}
                 <Stakes stakes={plan.stakes} className="lg:hidden" />
-                {plan.companiesCount > 0 && <Ensuite gestures={next} today={today} marks={marks} />}
               </div>
 
               <div className="flex min-w-0 flex-col gap-6 lg:col-span-5 lg:gap-8">
@@ -141,6 +156,8 @@ export default async function HomePage() {
                 </Suspense>
               </div>
             </div>
+            {/* Barre du pouce en dernier enfant de la page, au téléphone seulement : les boutons de « Maintenant ». */}
+            {plan.companiesCount > 0 && now && <BarreMaintenant key={now.key} geste={now} />}
           </HandledFocus>
         )}
       </div>

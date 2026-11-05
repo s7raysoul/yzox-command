@@ -1,9 +1,10 @@
-import { MapPinOff, TriangleAlert } from "lucide-react";
+import { MapPinOff } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { FilterTabs } from "@/components/ui/filter-tabs";
+import { Notice } from "@/components/ui/notice";
 import { Panel } from "@/components/ui/panel";
 import { addDays } from "@/documents/status";
 import { formatCount } from "@/estimates/numbers";
@@ -235,15 +236,12 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
       )}
 
       {company && !base && company.radius_km ? (
-        <p className="flex items-start gap-2.5 rounded-row bg-warning-soft px-4 py-3 text-small text-warning">
-          <TriangleAlert className="mt-px size-4" aria-hidden />
-          <span>
-            Rayon de {company.radius_km} km non appliqué : la localité de base est absente ou introuvable.{" "}
-            <Link href={`/entreprises/${company.id}`} className="font-medium underline">
-              Compléter la fiche
-            </Link>
-          </span>
-        </p>
+        <Notice tone="warning">
+          Rayon de {company.radius_km} km non appliqué{" "}: la localité de base est absente ou introuvable.{" "}
+          <Link href={`/entreprises/${company.id}`} className="font-medium underline">
+            Compléter la fiche
+          </Link>
+        </Notice>
       ) : null}
 
       {aroundId && !focus && (

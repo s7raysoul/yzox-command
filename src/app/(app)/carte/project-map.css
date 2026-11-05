@@ -1,5 +1,5 @@
 /*
- * Carte des projets (Leaflet) : bulles et contrôles aux couleurs de l'application, en mode clair comme en sombre.
+ * Carte des projets (Leaflet) : bulles et contrôles aux couleurs de l'application, dans le tirage comme dans la nuit.
  * Ces règles hors couche Tailwind passent après leaflet.css ; le préfixe .project-map les rend prioritaires.
  */
 .project-map.leaflet-container {
@@ -231,7 +231,8 @@
 
 /*
  * Marques de cantons et de communes (L.divIcon) : taille fixe, fond surface, filet d'encre de 1,5 px, nombre de pertinents
- * en chiffres de cote. Le jaune n'est qu'un point (ferme d'ici 7 jours) ; le fond jaune plein est réservé à « aujourd'hui ».
+ * en chiffres de cote. Un point d'encre cerclé dit « ferme d'ici 7 jours » ; le fond rouge, le jour, est réservé à
+ * « aujourd'hui ».
  */
 .project-map .map-mark {
   display: grid;
@@ -289,13 +290,19 @@
 
 .project-map .map-mark-dot {
   position: absolute;
-  top: -4px;
-  right: -4px;
-  width: 8px;
-  height: 8px;
+  top: -5px;
+  right: -5px;
+  width: 10px;
+  height: 10px;
   border-radius: 999px;
+  background: var(--ink);
+  box-shadow: 0 0 0 1px var(--surface);
+}
+
+/* Pastille de la légende (sous la carte, hors de .project-map) : la marque du jour en petit, fond rouge et filet d'encre. */
+.map-legende-jour {
+  border: 1.5px solid var(--ink);
   background: var(--signal);
-  box-shadow: 0 0 0 1px var(--ink);
 }
 
 .project-map.leaflet-container .leaflet-control-attribution {
@@ -305,8 +312,11 @@
   font-size: 12px;
 }
 
+/* Liens des sources : soulignés comme toute pièce de la coque ((0,2,1) l'emporte sur le text-decoration: none de Leaflet). */
 .project-map .leaflet-control-attribution a {
   color: var(--accent);
+  text-decoration-line: underline;
+  text-underline-offset: 2px;
 }
 
 /*
@@ -317,9 +327,21 @@
   opacity: 0.55;
 }
 
+/*
+ * Fond de carte gris inversé (clair sur sombre) dans la nuit : celle de l'appareil (sauf « Clair » choisi dans Affichage) et
+ * celle choisie ; Soleil le rend entier. Les points, dessinés au-dessus, gardent leurs couleurs. Même spécificité partout,
+ * comme la vue aérienne de globals.css : l'ordre décide. Le contraste accru ne vise que le clair : rien à ajouter.
+ */
 @media (prefers-color-scheme: dark) {
-  /* Fond de carte gris inversé (clair sur sombre) ; les points, dessinés au-dessus, gardent leurs couleurs. */
-  .project-map .leaflet-tile-pane {
+  :root:not(:has(.coque[data-theme="clair"], .vitrine)) .project-map .leaflet-tile-pane {
     filter: invert(1) brightness(0.85) contrast(0.9);
   }
+}
+
+:root:has(.coque[data-theme="sombre"]) .project-map .leaflet-tile-pane {
+  filter: invert(1) brightness(0.85) contrast(0.9);
+}
+
+:root:has(.coque[data-soleil]) .project-map .leaflet-tile-pane {
+  filter: none;
 }

@@ -5,17 +5,22 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { CountBadge } from "@/components/ui/badge";
 import { Brand } from "@/components/ui/brand";
 import { cn } from "@/components/ui/cn";
-import { originHref } from "@/lib/origins";
+import { ORIGINS, originHref } from "@/lib/origins";
 import { AccountMenu } from "./account-menu";
 import { PendingBar, PendingIcon } from "./link-pending";
-import { BADGE_LABELS, NAV_GROUPS, SETTINGS_ITEM, isActive, type NavCounts, type NavItem } from "./nav";
+import { ALL_PAGES, badgeLabel, NAV_GROUPS, SETTINGS_ITEM, isActive, type NavCounts, type NavItem } from "./nav";
 
 /**
  * Page d'origine (`?depuis=`, src/lib/origins.ts) : sur une fiche ouverte depuis le Tri, l'élément « Tri » du menu est allumé,
- * sans aria-current (qui reste à la page affichée). null sans origine connue.
+ * sans aria-current (qui reste à la page affichée). Adresse du menu de l'origine, et non celle du retour : une fiche ouverte
+ * depuis un architecte allume « Architectes ». null sans origine connue, et sur une page du menu, qui n'a pas de retour :
+ * l'Agenda ouvert depuis l'accueil allume « Agenda », pas « Accueil ».
  */
 export function useOriginHref(): string | null {
-  return originHref(useSearchParams().get("depuis"))?.href ?? null;
+  const pathname = usePathname();
+  const origin = originHref(useSearchParams().get("depuis"))?.origin;
+  if (!origin || ALL_PAGES.some((page) => page.href === pathname)) return null;
+  return ORIGINS[origin].href;
 }
 
 /** Élément du menu allumé : l'origine si la page en a une, sinon celui de la page affichée. */
@@ -36,7 +41,10 @@ function SidebarLink({ item, pathname, origin, counts }: { item: NavItem; pathna
       aria-current={current ? "page" : undefined}
       className={cn(
         "relative flex h-(--control-h) items-center gap-3 rounded-control border px-3 text-[15px] transition-colors",
-        lit ? "border-line-strong bg-surface font-medium text-fg" : "border-transparent text-fg-2 hover:bg-surface/70 hover:text-fg",
+        // Allumé : feuille blanche à filet et trait d'encre à gauche (actif = encre), jamais le cadre fort d'un bouton secondaire.
+        lit
+          ? "border-line bg-surface font-medium text-fg shadow-[inset_2px_0_0_var(--ink)]"
+          : "border-transparent text-fg-2 hover:bg-surface/70 hover:text-fg",
       )}
     >
       <PendingIcon>
@@ -46,13 +54,16 @@ function SidebarLink({ item, pathname, origin, counts }: { item: NavItem; pathna
         {item.label}
         {lit && !current && <span className="sr-only">{ORIGIN_SR_TEXT}</span>}
       </span>
-      {item.badge && counts && <CountBadge value={counts[item.badge]} label={BADGE_LABELS[item.badge]} />}
+      {item.badge && counts && <CountBadge value={counts[item.badge]} label={badgeLabel(item.badge, counts[item.badge])} />}
       <PendingBar className="inset-x-3 bottom-0" />
     </Link>
   );
 }
 
-/** Menu latéral (ordinateur, 1024 px et plus), sur le béton de la page ; l'élément allumé est une feuille blanche à filet. */
+/**
+ * Menu latéral (ordinateur, 1024 px et plus), sur le papier de la page ; l'élément allumé est une feuille blanche à filet et
+ * trait d'encre.
+ */
 export function Sidebar({ counts, name, email }: { counts: NavCounts; name: string; email: string }) {
   const pathname = usePathname();
   const origin = useOriginHref();

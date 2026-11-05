@@ -52,7 +52,8 @@ export function contactStatusBadge(status: string, sentAt: string | null, today:
     case "preparation":
       return { label: "En préparation", tone: "neutral", dot: true };
     case "pret":
-      return { label: "Prêt", tone: "signal" };
+      // Un état prêt n'est ni un jour, ni un trou : pastille neutre (le rouge est réservé aux compteurs, au jour, aux trous).
+      return { label: "Prêt", tone: "neutral" };
     case "a_imprimer":
       return { label: "Dans le courrier", tone: "accent" };
     case "envoye":
@@ -87,9 +88,4 @@ export function joinFr(items: string[]) {
 /** « de FS Chauffage », « d'APS Concept Carrelage ». */
 export function ofName(name: string) {
   return /^[aeiouyàâéèêîïôû]/i.test(name) ? `d'${name}` : `de ${name}`;
-}
-
-/** « Ferme dans 3 jours, architecte joignable par courrier » : les deux raisons du classement en une phrase. */
-export function whyText(reasons: string[]) {
-  return reasons.map((reason, index) => (index === 0 ? reason : lowerFirst(reason))).join(", ");
 }

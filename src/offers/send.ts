@@ -24,18 +24,27 @@ export async function commonMessageBlocker(supabase: SupabaseClient<Database>, p
   return data.length > 0 ? "Un message commun est prévu pour ce chantier : envoyez-le depuis le Tri ou À valider." : null;
 }
 
+/** « il reste 2 trous à remplir dans la lettre. » */
+function holesText(holes: number) {
+  return `il reste ${holes} trou${holes > 1 ? "s" : ""} à remplir dans la lettre.`;
+}
+
 /** Fin de phrase de « Ce brouillon ne peut plus partir : … » pour la première cause de draft_readiness. */
-function blockerText(blocker: DraftBlocker, kind: string) {
+function blockerText(blocker: DraftBlocker, row: ReadinessRow) {
+  const kind = row.kind;
   switch (blocker.cause) {
     case "fenetre": {
+      // Lexique de l'échelle du temps ; « 30 oct. » finit déjà par un point.
       const day = shortDate(blocker.closedOn) ?? blocker.closedOn;
-      return `la fenêtre a fermé le ${day}${day.endsWith(".") ? "" : "."}`;
+      return `${kind === "offre" ? "délai d'offre passé" : "enquête close"} le ${day}${day.endsWith(".") ? "" : "."}`;
     }
     case "message_commun":
       return "un message commun part déjà pour ce chantier.";
     case "destinataire":
       return "il manque le destinataire.";
     case "texte":
+      // Prise de contact : sa lettre (e-mail et courrier) ne part qu'à zéro trou ; une offre n'envoie que ses questions.
+      if (kind === "prise_de_contact" && row.holes > 0) return holesText(row.holes);
       if (blocker.placeholders > 0) {
         return `il reste ${blocker.placeholders} passage${blocker.placeholders > 1 ? "s" : ""} à compléter dans le texte.`;
       }
@@ -54,7 +63,10 @@ export async function draftSendBlocker(supabase: SupabaseClient<Database>, draft
   const row = data?.[0] as ReadinessRow | undefined;
   if (row) {
     const first = draftBlockers(row)[0];
-    return first ? `Ce brouillon ne peut plus partir : ${blockerText(first, row.kind)}` : null;
+    if (first) return `Ce brouillon ne peut plus partir : ${blockerText(first, row)}`;
+    // Prise de contact à l'e-mail complet dont le courrier garde un trou : sendable est faux sans cause d'envoi.
+    if (!row.sendable) return `Ce brouillon ne peut plus partir : ${row.holes > 0 ? holesText(row.holes) : "il n'est pas prêt."}`;
+    return null;
   }
   // Aucune ligne : le brouillon n'est plus ouvert (draft_readiness ne lit que « brouillon » et « prêt »).
   const { data: draft } = await supabase.from("offer_drafts").select("status").eq("id", draftId).maybeSingle();

@@ -12,14 +12,15 @@ import { PageCartouche, type CartoucheCell } from "@/components/ui/page-cartouch
 import { Panel, listClass } from "@/components/ui/panel";
 import { formatCount } from "@/estimates/numbers";
 import { requireUser } from "@/lib/auth";
-import { analysisSummary, todayZurich } from "@/lib/format";
+import { analysisSummary, clockLabel, todayZurich, zurichNowTime } from "@/lib/format";
 import { projectLinkFromList } from "@/lib/origins";
 import { CANTON_CODES, CANTONS } from "@/lib/referentiels";
 import { displayHeading } from "@/lib/sentence-case";
 import { UUID_RE } from "@/lib/validation";
 import { communeKey } from "@/map/territory";
 import { MoreRowsFocus, ProjectFilters } from "./project-filters";
-import { ProjectRows, type ConcernedCompany, type ProjectRowItem } from "./project-rows";
+import { ProjectRows, type ConcernedCompany, type Etat, type ProjectRowItem } from "./project-rows";
+import { Registre, type VisaDuJour } from "./registre";
 
 export const metadata: Metadata = { title: "Projets" };
 
@@ -37,6 +38,18 @@ const KINDS = [
   { code: "appel_offres", label: "Appels d'offres" },
 ] as const;
 
+// Registre (?etat=) : les 5 états de project_overview, dans l'ordre fixe des pastilles. « Dans la file » et non « À trier » :
+// la pastille du Tri compte des décisions (22), le registre la file entière (885).
+const ETATS: readonly { code: Etat; label: string; vide: string }[] = [
+  { code: "a_trier", label: "Dans la file", vide: "Aucun chantier dans la file." },
+  { code: "fermes_sans_decision", label: "Fermés sans décision", vide: "Aucun chantier fermé sans décision ces 7 derniers jours." },
+  { code: "ecartes", label: "Écartés", vide: "Aucun chantier écarté." },
+  { code: "plus_tard", label: "Plus tard", vide: "Aucun chantier pour plus tard." },
+  { code: "gardes", label: "Gardés", vide: "Aucun chantier gardé." },
+];
+// Onglets où les visas du jour de cette règle s'affichent en tête de liste.
+const VISA_REGLE: Partial<Record<Etat, "autre_metier" | "sans_contact">> = { ecartes: "autre_metier", plus_tard: "sans_contact" };
+
 // Même bornes que src/lib/origins.ts (retour de la fiche vers la liste) et que project_overview (300 lignes au plus).
 const PAGE = 30;
 const MAX_ROWS = 300;
@@ -48,11 +61,24 @@ const PROJECT_FIELDS = "id, kind, canton, commune, title, nature, description, p
 
 type SearchParams = Record<string, string | string[] | undefined>;
 /** État de la liste lu dans l'adresse, valeurs contrôlées (§ 3.11 : la fonction reçoit des valeurs sûres). */
-type ListState = { vue?: View; entreprise?: string; type?: string; canton?: string; commune?: string; q?: string; n?: number };
+type ListState = { vue?: View; etat?: Etat; entreprise?: string; type?: string; canton?: string; commune?: string; q?: string; n?: number };
 type Overview = {
   counts: Record<View, number>;
+  counts_etat: Record<Etat, number> | null;
+  visas_du_jour: { liasse: string; regle: string; n: number; restants: number; decided_at: string; decided_by: string | null }[];
   total: number;
-  items: { id: string; best_score: number | null; window_end: string | null }[];
+  items: {
+    id: string;
+    best_score: number | null;
+    window_end: string | null;
+    decision: string | null;
+    reason: string | null;
+    snooze_until: string | null;
+    snooze_until_permit: boolean | null;
+    decided_at: string | null;
+    liasse: string | null;
+    liasse_regle: string | null;
+  }[];
 };
 
 function first(value: string | string[] | undefined) {
@@ -69,6 +95,7 @@ function pageSize(value: string | undefined) {
 function listQuery(state: ListState) {
   const params = new URLSearchParams();
   if (state.vue && state.vue !== DEFAULT_VIEW) params.set("vue", state.vue);
+  if (state.etat) params.set("etat", state.etat);
   for (const key of ["entreprise", "type", "canton", "commune", "q"] as const) {
     const value = state[key];
     if (value) params.set(key, value);
@@ -105,8 +132,21 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const commune = first(params.commune)?.slice(0, MAX_TEXT);
   const q = first(params.q)?.slice(0, MAX_TEXT);
   const n = pageSize(first(params.n));
+  const rawEtat = first(params.etat);
+  const etat = ETATS.find((e) => e.code === rawEtat)?.code;
 
-  const overviewArgs = { p_today: today, p_view: view, p_canton: canton, p_kind: kind, p_commune: commune, p_q: q, p_limit: n };
+  // p_registre : les pastilles d'état et les visas du jour sont lus à chaque affichage de la liste (la palette ⌘K ne les lit pas).
+  const overviewArgs = {
+    p_today: today,
+    p_view: view,
+    p_canton: canton,
+    p_kind: kind,
+    p_commune: commune,
+    p_q: q,
+    p_limit: n,
+    p_etat: etat,
+    p_registre: true,
+  };
   // L'entreprise n'est passée que si elle est dans la liste lue : lue en même temps que la liste, et la liste relue sans elle
   // si l'identifiant est inconnu (ignoré, comme en v3.2, au lieu d'une page vide).
   const [companiesResult, overviewWithCompany] = await Promise.all([
@@ -142,14 +182,14 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
     concerned.set(m.project_id!, [...(concerned.get(m.project_id!) ?? []), entry]);
   }
 
-  const state: ListState = { vue: view, entreprise: company?.id, type: kind, canton, commune, q, n };
+  const state: ListState = { vue: view, etat, entreprise: company?.id, type: kind, canton, commune, q, n };
   const fromList = listQuery(state);
   const items = overview.items.flatMap((item) => {
     const project = rowsById.get(item.id);
-    return project ? [{ project, windowEnd: item.window_end }] : [];
+    return project ? [{ project, windowEnd: item.window_end, item }] : [];
   });
   // Une ligne ne reçoit que ce qu'elle affiche : titre et résumé calculés ici, sans le texte de l'avis.
-  const rows: ProjectRowItem[] = items.map(({ project: p, windowEnd }, index) => ({
+  const rows: ProjectRowItem[] = items.map(({ project: p, windowEnd, item }, index) => ({
     id: p.id,
     rank: index + 1,
     href: projectLinkFromList(p.id, fromList),
@@ -163,7 +203,44 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
     offer_deadline: p.offer_deadline,
     window_end: windowEnd,
     companies: concerned.get(p.id) ?? [],
+    decision: item.decision
+      ? {
+          decision: item.decision,
+          reason: item.reason,
+          snoozeUntil: item.snooze_until,
+          snoozePermit: item.snooze_until_permit === true,
+          decidedAt: item.decided_at,
+          liasse: item.liasse,
+          liasseRegle: item.liasse_regle,
+        }
+      : null,
   }));
+
+  // Visas du jour de la règle de l'onglet, avec leurs chantiers de la liste courante ; les autres lignes suivent. Un visa qui
+  // ne couvre plus aucun chantier (tous retriés ou annulés un par un) n'a plus rien à annuler : pas de panneau. Il reste en
+  // base, et reparaît si « Annuler » d'un retri lui rend un chantier.
+  const visaRegle = etat ? VISA_REGLE[etat] : undefined;
+  const visasDuJour = visaRegle ? (overview.visas_du_jour ?? []).filter((v) => v.regle === visaRegle && v.restants > 0) : [];
+  const deciders = [...new Set(visasDuJour.flatMap((v) => (v.decided_by ? [v.decided_by] : [])))];
+  const { data: profiles } = deciders.length ? await supabase.from("profiles").select("id, full_name").in("id", deciders) : { data: [] };
+  const nameById = new Map((profiles ?? []).map((pr) => [pr.id, pr.full_name?.trim() || null]));
+  const visaIds = new Set(visasDuJour.map((v) => v.liasse));
+  const visas: VisaDuJour[] = visasDuJour.map((v) => ({
+    liasse: v.liasse,
+    regle: visaRegle!,
+    n: v.n,
+    restants: v.restants,
+    heure: clockLabel(zurichNowTime(new Date(v.decided_at))),
+    par: v.decided_by ? (nameById.get(v.decided_by) ?? null) : null,
+    lignes: rows.filter((r) => r.decision?.liasse === v.liasse),
+  }));
+  const listRows = rows.filter((r) => !(r.decision?.liasse && visaIds.has(r.decision.liasse)));
+  const countsEtat = overview.counts_etat;
+  const etatInfo = ETATS.find((e) => e.code === etat);
+  // Combinaison vide : l'état choisi et d'autres filtres (vue, entreprise, type, canton, commune, recherche), comptés pour le texte.
+  const otherFilters = [view !== DEFAULT_VIEW, company, kind, canton, commune, q].filter(Boolean).length;
+  // Toutes les lignes affichées sont dans les panneaux des visas, sans « Afficher 30 de plus » : pas de panneau vide.
+  const listPanel = rows.length === 0 || listRows.length > 0 || overview.total > n;
   const cells: CartoucheCell[] = VIEWS.map((v) => ({
     label: v.label,
     value: formatCount(overview.counts[v.code] ?? 0),
@@ -200,6 +277,27 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
       />
 
       <div className="space-y-3">
+        {countsEtat && (
+          <div className="space-y-2">
+            {/* Pastilles à la ligne (jamais de défilement) : « Fermés sans décision » se voit sans défiler au téléphone. */}
+            <nav aria-label="Filtrer par état" className="flex flex-wrap gap-1.5">
+              <EtatPastille href={listHref(state, { etat: undefined })} label="Tous" active={!etat} />
+              {ETATS.map((e) => (
+                <EtatPastille
+                  key={e.code}
+                  href={listHref(state, { etat: e.code })}
+                  label={e.label}
+                  count={countsEtat[e.code] ?? 0}
+                  active={e.code === etat}
+                />
+              ))}
+            </nav>
+            {etat === "fermes_sans_decision" && (
+              <p className="text-small text-muted">Chantiers pertinents dont la fenêtre a fermé ces 7 derniers jours sans aucune décision.</p>
+            )}
+          </div>
+        )}
+
         <Form action="/projets" role="search" className="flex min-w-0 gap-2">
           {/* La recherche garde la vue et les filtres posés, et repart des 30 premières lignes. */}
           {[...listQuery({ ...state, q: undefined, n: undefined })].map(([key, value]) => (
@@ -245,7 +343,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         <div className="flex min-w-0 items-center gap-3 lg:hidden">
           <ProjectFilters
             values={{ entreprise: company?.id ?? "", type: kind ?? "", canton: canton ?? "" }}
-            kept={[...listQuery({ vue: state.vue, commune, q })]}
+            kept={[...listQuery({ vue: state.vue, etat, commune, q })]}
             activeCount={activeFilters}
             companies={companies.map((c) => ({ value: c.id, label: c.name }))}
             kinds={KINDS.map((k) => ({ value: k.code, label: k.label }))}
@@ -281,73 +379,98 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         </div>
       </div>
 
-      <Panel flush>
-        {shown > 0 ? (
-          <>
-            <ul className={listClass}>
-              <ProjectRows rows={rows} today={today} />
-            </ul>
-            <MoreRowsFocus n={n} />
-            {overview.total > n && (
-              <div className="flex flex-col items-center gap-3 border-t border-line px-5 pt-4 pb-2 sm:flex-row sm:justify-between lg:px-6">
-                <p className="text-small text-muted tabular-nums">
-                  {formatCount(shown)} sur {formatCount(overview.total)}
-                </p>
-                {n < MAX_ROWS ? (
-                  // Pas de défilement : la ligne suivante prend la place du bouton, et reçoit le focus (MoreRowsFocus).
-                  <ButtonLink href={`${listHref(state, { n: n + PAGE })}#projet-${n + 1}`} scroll={false} className="max-sm:w-full">
-                    Afficher {more} de plus
+      {visaRegle && <Registre key={etat} visas={visas} today={today} />}
+      <MoreRowsFocus n={n} />
+
+      {/* overflow-hidden : la bande des lignes extrêmes suit l'arrondi du panneau. */}
+      {listPanel && (
+        <Panel flush className="overflow-hidden">
+          {shown > 0 ? (
+            <>
+              {listRows.length > 0 && (
+                <ul className={listClass}>
+                  <ProjectRows rows={listRows} today={today} etat={etat ?? null} />
+                </ul>
+              )}
+              {overview.total > n && (
+                <div className="flex flex-col items-center gap-3 border-t border-line px-5 pt-4 pb-2 sm:flex-row sm:justify-between lg:px-6">
+                  <p className="text-small text-muted tabular-nums">
+                    {formatCount(shown)} sur {formatCount(overview.total)}
+                  </p>
+                  {n < MAX_ROWS ? (
+                    // Pas de défilement : la ligne suivante prend la place du bouton, et reçoit le focus (MoreRowsFocus).
+                    <ButtonLink href={`${listHref(state, { n: n + PAGE })}#projet-${n + 1}`} scroll={false} className="max-sm:w-full">
+                      Afficher {more} de plus
+                    </ButtonLink>
+                  ) : (
+                    <p className="text-small text-muted">Affinez la recherche pour voir les autres projets.</p>
+                  )}
+                </div>
+              )}
+            </>
+          ) : etatInfo ? (
+            <EmptyState
+              icon={<SearchX aria-hidden />}
+              title={etatInfo.vide}
+              action={
+                otherFilters > 0 ? (
+                  <ButtonLink href={listHref(state, { etat: undefined })} size="sm">
+                    Voir tous les états
                   </ButtonLink>
-                ) : (
-                  <p className="text-small text-muted">Affinez la recherche pour voir les autres projets.</p>
-                )}
-              </div>
-            )}
-          </>
-        ) : view === "nouveaux" && !q && !commune && !company && !kind && !canton ? (
-          <EmptyState
-            icon={<SearchX aria-hidden />}
-            title="Rien de collecté aujourd'hui."
-            action={
-              <ButtonLink href={listHref(state, { vue: undefined })} size="sm">
-                Voir les projets pertinents
-              </ButtonLink>
-            }
-          />
-        ) : (
-          <EmptyState
-            icon={<SearchX aria-hidden />}
-            title="Aucun projet pour ces critères"
-            action={
-              q ? (
-                <ButtonLink href={listHref(state, { q: undefined })} size="sm">
-                  Effacer la recherche
+                ) : undefined
+              }
+            >
+              {otherFilters === 1
+                ? "Aucun chantier pour ces deux filtres."
+                : otherFilters > 1
+                  ? "Aucun chantier pour cette combinaison de filtres."
+                  : undefined}
+            </EmptyState>
+          ) : view === "nouveaux" && !q && !commune && !company && !kind && !canton ? (
+            <EmptyState
+              icon={<SearchX aria-hidden />}
+              title="Rien de collecté aujourd'hui."
+              action={
+                <ButtonLink href={listHref(state, { vue: undefined })} size="sm">
+                  Voir les projets pertinents
                 </ButtonLink>
-              ) : company ? (
-                <ButtonLink href={`/entreprises/${company.id}`} size="sm">
-                  Vérifier {company.name}
-                </ButtonLink>
-              ) : kind || canton || commune ? (
-                <ButtonLink href={listHref({ vue: view }, {})} size="sm">
-                  Effacer les filtres
-                </ButtonLink>
-              ) : undefined
-            }
-          >
-            {company ? (
-              "Les projets apparaissent ici une fois analysés par l'IA. Vérifiez aussi les métiers et les cantons de l'entreprise."
-            ) : (
-              <>
-                Modifiez les filtres, ou lancez une collecte depuis les{" "}
-                <Link href="/parametres#collecte" className="font-medium text-accent hover:underline">
-                  Paramètres
-                </Link>
-                .
-              </>
-            )}
-          </EmptyState>
-        )}
-      </Panel>
+              }
+            />
+          ) : (
+            <EmptyState
+              icon={<SearchX aria-hidden />}
+              title="Aucun projet pour ces critères"
+              action={
+                q ? (
+                  <ButtonLink href={listHref(state, { q: undefined })} size="sm">
+                    Effacer la recherche
+                  </ButtonLink>
+                ) : company ? (
+                  <ButtonLink href={`/entreprises/${company.id}`} size="sm">
+                    Vérifier {company.name}
+                  </ButtonLink>
+                ) : kind || canton || commune ? (
+                  <ButtonLink href={listHref({ vue: view, etat }, {})} size="sm">
+                    Effacer les filtres
+                  </ButtonLink>
+                ) : undefined
+              }
+            >
+              {company ? (
+                "Les projets apparaissent ici une fois analysés par l'IA. Vérifiez aussi les métiers et les cantons de l'entreprise."
+              ) : (
+                <>
+                  Modifiez les filtres, ou lancez une collecte depuis les{" "}
+                  <Link href="/parametres#collecte" className="font-medium text-accent hover:underline">
+                    Paramètres
+                  </Link>
+                  .
+                </>
+              )}
+            </EmptyState>
+          )}
+        </Panel>
+      )}
 
       <footer className="space-y-1 text-small text-muted">
         <p>Sources : simap.ch — Ceci n&apos;est pas une publication officielle ; les données de simap.ch font foi.</p>
@@ -355,5 +478,28 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         <p>Résumés et pertinence proposés par l&apos;IA : à vérifier sur la source officielle.</p>
       </footer>
     </div>
+  );
+}
+
+/**
+ * Pastille d'état du registre (lien, cible de 44 px) : le nombre après une espace insécable ; à 0, elle reste visible en
+ * discret. La pastille active porte le lavis de sélection et un contour d'encre ; « Tous » retire le filtre d'état.
+ */
+function EtatPastille({ href, label, count, active }: { href: string; label: string; count?: number; active: boolean }) {
+  return (
+    <Link
+      href={href}
+      scroll={false}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "inline-flex min-h-11 items-center rounded-full px-2.5 text-small font-medium font-stretch-[88%] whitespace-nowrap transition-colors",
+        active
+          ? "border-[length:var(--trait-champ)] border-ink bg-accent-soft text-fg"
+          : cn("border border-line-strong bg-surface hover:bg-surface-2", count === 0 ? "text-muted" : "text-fg-2"),
+      )}
+    >
+      {label}
+      {count != null && <span className="tabular-nums">{"\u00a0"}{formatCount(count)}</span>}
+    </Link>
   );
 }

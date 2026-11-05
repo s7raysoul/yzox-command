@@ -1,9 +1,7 @@
 "use client";
 
-import { TrafficCone } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/dialog";
 import type { FeuVertItem } from "@/offers/readiness";
 
@@ -11,15 +9,16 @@ const linkClass =
   "flex min-h-11 min-w-0 items-center text-small font-medium text-accent hover:underline pointer-fine:min-h-8";
 
 /**
- * « Débloquer » (en-tête de « Bloqués ») et la feuille « Feu vert » : les réglages et les gestes qui débloquent le plus de
- * brouillons, le plus utile d'abord (feuVert). Un lien vers une lettre de la page ferme la feuille et y fait défiler.
+ * « Débloquer » (ligne de « Mes brouillons ») et la feuille « Feu vert » : les gestes qui rendent le plus de lettres prêtes, le plus
+ * utile d'abord (feuVert), dont « Remplir la feuille ». Un lien vers une lettre de la page ferme la feuille et y fait défiler.
+ * waiting : lettres qui ne sont pas encore prêtes.
  */
-export function FeuVert({ items, blocked }: { items: FeuVertItem[]; blocked: number }) {
+export function FeuVert({ items, waiting }: { items: FeuVertItem[]; waiting: number }) {
   const [open, setOpen] = useState(false);
   const description =
-    blocked > 1
-      ? `${blocked} brouillons bloqués. Voici ce qui les débloque, le plus utile d'abord.`
-      : "1 brouillon bloqué. Voici ce qui le débloque, le plus utile d'abord.";
+    waiting > 1
+      ? `${waiting} lettres ne sont pas encore prêtes. Voici ce qui les débloque, le plus utile d'abord.`
+      : "1 lettre n'est pas encore prête. Voici ce qui la débloque, le plus utile d'abord.";
 
   function goTo(event: React.MouseEvent<HTMLAnchorElement>, hash: string) {
     event.preventDefault();
@@ -36,9 +35,14 @@ export function FeuVert({ items, blocked }: { items: FeuVertItem[]; blocked: num
 
   return (
     <>
-      <Button size="sm" icon={<TrafficCone aria-hidden />} onClick={() => setOpen(true)}>
+      {/* Sur la ligne de « Mes brouillons » : un lien de texte, 44 px au doigt, sans icône (la ligne tient à 390 px). */}
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="inline-flex min-h-(--control-h) items-center text-small font-medium text-fg-2 hover:text-fg pointer-fine:min-h-0"
+      >
         Débloquer
-      </Button>
+      </button>
       <Sheet open={open} onClose={() => setOpen(false)} title="Feu vert" description={description}>
         <ul className="min-h-0 divide-y divide-line overflow-y-auto px-5 pb-4">
           {items.map((item) => (

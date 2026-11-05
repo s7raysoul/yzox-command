@@ -17,6 +17,7 @@ import { formatCount } from "@/estimates/numbers";
 import { requireUser } from "@/lib/auth";
 import type { Database } from "@/lib/database.types";
 import { formatRate, shortDate, todayZurich } from "@/lib/format";
+import { withOrigin } from "@/lib/origins";
 import { CANTONS, SOURCE_LABELS } from "@/lib/referentiels";
 import { displayHeading } from "@/lib/sentence-case";
 import { buildWall, companyLine, type WallWin } from "@/stats/wall";
@@ -283,7 +284,7 @@ function WinList({ wins, marks, year, today }: { wins: WallWin[]; marks: Map<str
           return (
             <li key={`${win.kind}:${win.id}`}>
               <Link
-                href={`/gagne/${win.kind}/${win.id}`}
+                href={withOrigin(`/gagne/${win.kind}/${win.id}`, "statistiques")}
                 className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-x-3 px-5 py-3.5 transition-colors hover:bg-surface-2 sm:grid-cols-[1.5rem_minmax(0,1fr)_auto] lg:px-6"
               >
                 {mark ? <Sceau letters={mark.letters} material={mark.material} size={24} className="mt-px" /> : <span />}
@@ -355,16 +356,17 @@ function ByCompany({
                 {past && line.count === 0 ? `Rien en ${year}` : companyLine(line.count, line.amount)}
               </span>
               {line.amount > 0 && max > 0 && (
-                // À 12 px de haut, la hachure se lit encore ; filet line-strong, hachure à 55 %.
+                // Hachure verte de la matière (le gagné est vert), même masque que les pierres du mur ; à 12 px de haut, elle se lit
+                // encore ; filet line-strong.
                 <span
                   aria-hidden
                   className="relative col-start-2 row-start-3 mt-1 block h-3 min-w-1.5 overflow-hidden rounded-[2px] border border-line-strong sm:col-start-3 sm:row-start-1 sm:mt-0"
                   style={{ width: `${(line.amount / max) * 100}%` }}
                 >
                   {material === "generique" ? (
-                    <span className="absolute inset-0 bg-fg-2 opacity-20" />
+                    <span className="absolute inset-0 bg-success opacity-20" />
                   ) : (
-                    <span className="absolute inset-0 bg-fg-2 opacity-55" style={materialMask(material)} />
+                    <span className="absolute inset-0 bg-success" style={materialMask(material)} />
                   )}
                 </span>
               )}
@@ -425,7 +427,7 @@ function StatsTable({
                   <td className="px-3 py-3 text-right text-fg-2">{formatCount(r.replies)}</td>
                   <td className="px-3 py-3 text-right text-fg-2">{formatCount(r.quotes)}</td>
                   <td className={cn("px-3 py-3 text-right", r.won > 0 ? "font-medium text-success" : "text-fg-2")}>{formatCount(r.won)}</td>
-                  <td className={cn("px-3 py-3 text-right", r.lost > 0 ? "text-danger" : "text-fg-2")}>{formatCount(r.lost)}</td>
+                  <td className="px-3 py-3 text-right text-fg-2">{formatCount(r.lost)}</td>
                   <td className="px-3 py-3 text-right whitespace-nowrap text-fg-2">{formatRate(r.replies, r.sent)}</td>
                   <td className="px-3 py-3 text-right whitespace-nowrap text-fg-2">{formatRate(r.won, r.won + r.lost)}</td>
                   <td className="py-3 pr-5 pl-3 text-right text-fg lg:pr-6">

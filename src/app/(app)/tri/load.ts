@@ -1,6 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { zurichToUtc } from "@/agenda/time";
+import { companyMarksFrom, type CompanyMark } from "@/brand/company-marks-from";
 import { collectionHealth } from "@/collectors/health";
+import { manquesFiche, type ManqueFiche } from "@/companies/fiche";
 import { materialFor, type Material } from "@/components/ui/matiere";
 import { contactEmail, contactMailto, placeholderCount, readContactContent, sentTexts } from "@/contacts/content";
 import { resolveRecipient } from "@/contacts/resolve";
@@ -11,12 +13,14 @@ import { officialReference, vaudFaoNumber } from "@/lib/references";
 import { companiesWithMail } from "@/mail/send";
 import type { TriDecision } from "@/today/types";
 import { TRI_BATCH } from "@/triage/config";
+import { nomPublie } from "@/triage/liasses";
 import { compareTriage, triagePriority, triageSignals } from "@/triage/priority";
+import type { TriageReason } from "./actions";
 import { recipientPhrase, shortCompanyName, type Channel } from "./labels";
 
-// Données de l'écran /tri : la file classée (les 20 premières cartes seulement sont lues en détail), les décisions du jour,
-// le plateau « Prêts à partir » et les appels d'offres gardés. Les décomptes viennent de day_counts (comme la pastille).
-// loadReadyContacts sert aussi à « À valider ».
+// Données de l'écran /tri : la file classée (les 20 premières cartes seulement sont lues en détail), ses liasses, les décisions
+// du jour, le plateau « Prêts à partir » et les appels d'offres gardés. Les décomptes viennent de day_counts (comme la
+// pastille). loadReadyContacts sert aussi à « À valider ».
 
 type Client = SupabaseClient<Database>;
 
@@ -30,6 +34,8 @@ export type TriageCompany = {
   id: string;
   name: string;
   shortName: string;
+  /** Lettres du sceau, avec voisines (« FSC », « FSP ») : le libellé de l'interrupteur. */
+  letters: string;
   material: Material;
   score: number;
   /** Un envoi existe déjà pour ce projet : la puce est décochée et inactive. */
@@ -38,8 +44,8 @@ export type TriageCompany = {
   draft: boolean;
   /** L'envoi d'e-mails est configuré pour cette entreprise. */
   canSend: boolean;
-  /** Ce qui manque au profil pour signer (« le signataire », « le téléphone », « l'e-mail »). */
-  missing: string[];
+  /** Champs vides de la feuille des entreprises (manquesFiche) : les messages auraient des trous. */
+  missing: ManqueFiche[];
 };
 
 export type TriageCard = {
@@ -69,6 +75,8 @@ export type TriageCard = {
   reach: string;
   /** Neuchâtel publie les plans : un devis est possible avant même le contact. */
   planPublished: boolean;
+  /** Auteur publié qui est peut-être l'installateur (liasse « Installateur déjà nommé ») : la carte le signale « À vérifier ». */
+  installateur: string | null;
 };
 
 export type ReadyContact = {
@@ -103,36 +111,45 @@ export type KeptTender = { projectId: string; heading: string; commune: string |
 /** Décisions prises aujourd'hui par l'équipe : dans l'ordre pour le mètre du Tri, et comptées par sorte pour le bilan du lot. */
 export type TriageDecisions = { segments: TriDecision[]; garder: number; ecarter: number; plus_tard: number };
 
+/** Ligne de la file avec sa liasse (vue triage_classee). */
+export type TriageClasseeRow = Database["public"]["Views"]["triage_classee"]["Row"];
+
+/** Motif d'écartement qui peut se reprendre d'un appui (« Comme la précédente »). */
+export type DernierMotif = Exclude<TriageReason, "autre">;
+
 export type TriageData = {
   today: string;
   reserve: boolean;
   cards: TriageCard[];
+  /** Chantiers du jour classés dans une liasse, installateurs compris (grouperLiasses les range). */
+  liasses: TriageClasseeRow[];
+  /** Sceaux de toutes les entreprises (lettres avec voisines), pour les lignes d'une liasse ouverte. */
+  sceaux: CompanyMark[];
+  /** Décomptes de la file lue, pour le cas où day_counts échoue : chantiers du jour, dont ceux des liasses à viser. */
+  file: { due: number; enLiasse: number; liasses: number };
   decisionsToday: TriageDecisions;
+  /** Motif de la dernière décision « Écarter » prise carte par carte aujourd'hui par l'équipe (« autre » : aucun). */
+  dernierMotif: DernierMotif | null;
   ready: ReadyContact[];
   tenders: KeptTender[];
   collection: { stale: boolean; lastSuccessAt: string | null };
 };
 
-type CandidateRow = Database["public"]["Views"]["triage_candidates"]["Row"];
+// Liasses qui ont une réponse proposée (un visa) : leurs chantiers sortent de la pile. Les installateurs y restent.
+const A_VISER = new Set(["autre_metier", "sans_contact"]);
+const MOTIFS: readonly DernierMotif[] = ["trop_petit", "trop_loin", "pas_notre_metier", "deja_attribue", "carnet_plein", "delai_trop_court"];
 
-/** File complète (ou celle du jour), par pages de 1000. */
+/** File complète (ou celle du jour) avec la liasse de chaque chantier, par pages de 1000. */
 async function readCandidates(supabase: Client, dueOnly: boolean) {
-  const rows: CandidateRow[] = [];
+  const rows: TriageClasseeRow[] = [];
   for (let from = 0; ; from += PAGE) {
-    let query = supabase.from("triage_candidates").select("*").order("project_id").range(from, from + PAGE - 1);
+    let query = supabase.from("triage_classee").select("*").order("project_id").range(from, from + PAGE - 1);
     if (dueOnly) query = query.eq("due_today", true);
     const { data, error } = await query;
     if (error) throw new Error(`Lecture de la file impossible : ${error.message}`);
     rows.push(...(data ?? []));
     if ((data ?? []).length < PAGE) return rows;
   }
-}
-
-/** Ce qui manque au profil d'une entreprise pour signer un message sans « [à compléter] ». */
-function missingProfile(c: Pick<Tables<"companies">, "signatory_name" | "phone" | "email">) {
-  return [!c.signatory_name?.trim() && "le signataire", !c.phone?.trim() && "le téléphone", !c.email?.trim() && "l'e-mail"].filter(
-    (m): m is string => Boolean(m),
-  );
 }
 
 function cartoucheReference(p: Pick<Tables<"projects">, "source" | "source_ref" | "raw">) {
@@ -142,11 +159,23 @@ function cartoucheReference(p: Pick<Tables<"projects">, "source" | "source_ref" 
   return ref.label === "N° de dossier" ? ref.value : `${ref.label.replace(/^N°\s*/, "")} ${ref.value}`;
 }
 
+type CardCompany = Pick<
+  Tables<"companies">,
+  "id" | "name" | "mark_letters" | "cfc_codes" | "is_active" | "signatory_name" | "phone" | "email" | "base_locality"
+>;
+
 /** Les 20 premières cartes, lues en détail : projet, analyse, entreprises, architecte, brouillons, destinataire. */
-async function buildCards(supabase: Client, top: { row: CandidateRow; reasons: string[]; contacted: string | null }[], mail: Set<string>, today: string) {
+async function buildCards(
+  supabase: Client,
+  top: { row: TriageClasseeRow; reasons: string[]; contacted: string | null }[],
+  companies: CardCompany[],
+  marks: Map<string, CompanyMark>,
+  mail: Set<string>,
+  today: string,
+) {
   const ids = top.map((t) => t.row.project_id);
   if (ids.length === 0) return [];
-  const [{ data: projects }, { data: matches }, { data: companies }, { data: drafts }] = await Promise.all([
+  const [{ data: projects }, { data: matches }, { data: drafts }] = await Promise.all([
     supabase
       .from("projects")
       .select(
@@ -154,7 +183,6 @@ async function buildCards(supabase: Client, top: { row: CandidateRow; reasons: s
       )
       .in("id", ids),
     supabase.from("project_matches").select("project_id, company_id, score").in("project_id", ids).gte("score", 2),
-    supabase.from("companies").select("id, name, cfc_codes, is_active, signatory_name, phone, email"),
     supabase.from("offer_drafts").select("project_id, company_id, status").in("project_id", ids).in("status", ["brouillon", "pret", "envoye"]),
   ]);
   const architectIds = [...new Set((projects ?? []).flatMap((p) => (p.architect_id ? [p.architect_id] : [])))];
@@ -163,7 +191,7 @@ async function buildCards(supabase: Client, top: { row: CandidateRow; reasons: s
     : { data: [] };
 
   const projectById = new Map((projects ?? []).map((p) => [p.id, p]));
-  const companyById = new Map((companies ?? []).map((c) => [c.id, c]));
+  const companyById = new Map(companies.map((c) => [c.id, c]));
   const architectById = new Map((architects ?? []).map((a) => [a.id, a]));
 
   return top.flatMap(({ row, reasons, contacted }) => {
@@ -182,12 +210,13 @@ async function buildCards(supabase: Client, top: { row: CandidateRow; reasons: s
             id: c.id,
             name: c.name,
             shortName: shortCompanyName(c.name),
+            letters: marks.get(c.id)?.letters ?? "?",
             material: materialFor(c.cfc_codes),
             score: m.score ?? 0,
             sent: own.some((d) => d.status === "envoye"),
             draft: own.some((d) => d.status === "brouillon" || d.status === "pret"),
             canSend: mail.has(c.id),
-            missing: missingProfile(c),
+            missing: manquesFiche(c),
           },
         ];
       })
@@ -237,6 +266,8 @@ async function buildCards(supabase: Client, top: { row: CandidateRow; reasons: s
         channel,
         reach,
         planPublished: p.source === "ne_sitn" && kind === "enquete" && windowEnd !== null && windowEnd >= today,
+        // Le nom seul (sans l'adresse ni le reste de l'avis neuchâtelois) : il entre dans la phrase de l'avis.
+        installateur: row.liasse_regle === "installateur" ? nomPublie(row.architect ?? p.architect) : null,
       } satisfies TriageCard,
     ];
   });
@@ -341,47 +372,76 @@ async function loadKeptTenders(supabase: Client): Promise<KeptTender[]> {
 
 const DECISIONS: readonly TriDecision[] = ["garder", "ecarter", "plus_tard"];
 
-/** Décisions prises aujourd'hui (depuis minuit à Zurich), par toute l'équipe, en une requête triée par heure de décision. */
-async function loadDecisionsToday(supabase: Client, today: string): Promise<TriageDecisions> {
+/**
+ * Décisions prises aujourd'hui (depuis minuit à Zurich) carte par carte, par toute l'équipe, en une requête triée par heure de
+ * décision : un visa de liasse ne compte pas dans le Mètre. Le motif du dernier écartement sert à « Comme la précédente ».
+ */
+async function loadDecisionsToday(supabase: Client, today: string): Promise<{ decisions: TriageDecisions; dernierMotif: DernierMotif | null }> {
   const { data } = await supabase
     .from("project_triage")
-    .select("decision")
+    .select("decision, reason")
+    .is("liasse", null)
     .gte("decided_at", zurichToUtc(today, "00:00"))
     .order("decided_at")
     .limit(PAGE);
-  const segments = (data ?? []).map((d) => d.decision as TriDecision).filter((d) => DECISIONS.includes(d));
+  const rows = (data ?? []).filter((d) => DECISIONS.includes(d.decision as TriDecision));
+  const segments = rows.map((d) => d.decision as TriDecision);
   const count = (decision: TriDecision) => segments.filter((d) => d === decision).length;
-  return { segments, garder: count("garder"), ecarter: count("ecarter"), plus_tard: count("plus_tard") };
+  const last = rows.findLast((d) => d.decision === "ecarter")?.reason;
+  return {
+    decisions: { segments, garder: count("garder"), ecarter: count("ecarter"), plus_tard: count("plus_tard") },
+    dernierMotif: MOTIFS.find((m) => m === last) ?? null,
+  };
 }
 
-/** Tout l'écran /tri. reserve : toute la file (« Continuer avec la réserve »), pas seulement les chantiers du jour. */
-export async function loadTriage(supabase: Client, { reserve }: { reserve: boolean }): Promise<TriageData> {
+/**
+ * Tout l'écran /tri. reserve : toute la file (« Continuer avec la réserve »), pas seulement les chantiers du jour.
+ * cartes (?carte=) : ces chantiers en tête, dans l'ordre, même s'ils sont dans une liasse ; un identifiant hors de la file
+ * lue (inconnu, décidé entre-temps, pas du jour) est ignoré. Le lot reste de 20 cartes.
+ */
+export async function loadTriage(supabase: Client, { reserve, cartes = [] }: { reserve: boolean; cartes?: readonly string[] }): Promise<TriageData> {
   const now = new Date();
   const today = todayZurich(now);
   const mail = await companiesWithMail();
-  const [rows, decisionsToday, ready, tenders, health] = await Promise.all([
+  const [rows, { decisions: decisionsToday, dernierMotif }, ready, tenders, health, { data: companies }] = await Promise.all([
     readCandidates(supabase, !reserve),
     loadDecisionsToday(supabase, today),
     loadReadyContacts(supabase, mail),
     loadKeptTenders(supabase),
     collectionHealth(supabase, now.getTime()),
+    supabase.from("companies").select("id, name, mark_letters, cfc_codes, is_active, signatory_name, phone, email, base_locality").order("name"),
   ]);
+  // Lettres avec voisines : une entreprise inactive compte comme voisine (« FSC » et « FSP »), comme partout ailleurs.
+  const marks = companyMarksFrom(companies ?? []);
 
-  const ranked = rows
-    .map((row) => ({ row, ...triagePriority(triageSignals(row), now) }))
-    .sort((a, b) =>
-      compareTriage(
-        { projectId: a.row.project_id, points: a.points, windowEnd: a.row.window_end, createdAt: a.row.created_at },
-        { projectId: b.row.project_id, points: b.points, windowEnd: b.row.window_end, createdAt: b.row.created_at },
-      ),
-    );
-  const cards = await buildCards(supabase, ranked.slice(0, TRI_BATCH), mail, today);
+  const head = new Set(cartes);
+  const byId = new Map(rows.map((row) => [row.project_id, row]));
+  // Les chantiers d'une liasse à viser sortent de la pile (ils se décident d'un visa), sauf ceux mis en tête par ?carte=.
+  const pile = rows.filter((row) => !head.has(row.project_id) && !A_VISER.has(row.liasse_regle ?? ""));
+  const rank = (row: TriageClasseeRow) => ({ row, ...triagePriority(triageSignals(row), now) });
+  const ranked = pile.map(rank).sort((a, b) =>
+    compareTriage(
+      { projectId: a.row.project_id, points: a.points, windowEnd: a.row.window_end, createdAt: a.row.created_at },
+      { projectId: b.row.project_id, points: b.points, windowEnd: b.row.window_end, createdAt: b.row.created_at },
+    ),
+  );
+  const first = cartes.flatMap((id) => {
+    const row = byId.get(id);
+    return row ? [rank(row)] : [];
+  });
+  const cards = await buildCards(supabase, [...first, ...ranked].slice(0, TRI_BATCH), companies ?? [], marks, mail, today);
 
+  const due = rows.filter((row) => row.due_today === true);
+  const enLiasse = due.filter((row) => A_VISER.has(row.liasse_regle ?? ""));
   return {
     today,
     reserve,
     cards,
+    liasses: rows.filter((row) => row.liasse_regle !== null),
+    sceaux: [...marks.values()],
+    file: { due: due.length, enLiasse: enLiasse.length, liasses: new Set(enLiasse.map((row) => row.liasse_regle)).size },
     decisionsToday,
+    dernierMotif,
     ready,
     tenders,
     collection: { stale: health.stale, lastSuccessAt: health.lastSuccessAt },

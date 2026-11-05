@@ -23,9 +23,11 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   // Barre d'onglets du téléphone : le contenu peut aller sous la zone de sécurité (env(safe-area-inset-bottom)).
   viewportFit: "cover",
+  // Pages sans coque (connexion, mot de passe, introuvable) : le papier du tirage et de la nuit. La coque pose la sienne selon
+  // le réglage d'Affichage ((app)/layout.tsx), l'espace client garde celle de v3.3.
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f1f2ee" },
-    { media: "(prefers-color-scheme: dark)", color: "#0f1113" },
+    { media: "(prefers-color-scheme: light)", color: "#fafafc" },
+    { media: "(prefers-color-scheme: dark)", color: "#0e0f13" },
   ],
 };
 

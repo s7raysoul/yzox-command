@@ -16,11 +16,9 @@ import type { CompanyMarks } from "./geste-row";
 /**
  * « Dernier chantier gagné » (14 derniers jours) : la vraie vue aérienne de la parcelle si elle est connue ; sinon la coupe
  * du devis (au moins 2 couches comptées), décorative dans le lien ; sinon le dessin au trait. Toute la carte mène à
- * « Chantier signé ». Un montant à zéro (envoi gagné sans montant noté) n'est pas affiché.
+ * « Chantier signé ». Le montant est le HT (décision 7g) ; à zéro (envoi gagné sans montant noté), il n'est pas affiché.
  */
 export function LastWinCard({ win, today, marks }: { win: LastWin; today: string; marks: CompanyMarks }) {
-  // Montant TTC : seul un devis signé en ligne en a un ; les autres gains sont notés à la main dans le suivi.
-  const signed = win.kind === "devis" && win.amount.tax === "TTC";
   const day = shortDate(win.at, today) ?? "";
   const located = win.lat != null && win.lon != null;
   // Le plan ne garde que le nom de l'entreprise : son sceau est retrouvé parmi ceux du plan.
@@ -28,7 +26,7 @@ export function LastWinCard({ win, today, marks }: { win: LastWin; today: string
 
   return (
     <Panel title="Dernier chantier gagné" flush>
-      <Link href={`/gagne/${win.kind}/${win.id}`} className="@container mx-2 mb-1 block rounded-row p-3 transition-colors hover:bg-surface-2 lg:mx-3">
+      <Link href={`/gagne/${win.kind}/${win.id}?depuis=accueil`} className="@container mx-2 mb-1 block rounded-row p-3 transition-colors hover:bg-surface-2 lg:mx-3">
         {located ? (
           <SiteThumb lat={win.lat} lon={win.lon} label={win.place} zoom={18} className="h-[120px] rounded-row lg:h-40" />
         ) : win.coupe ? (
@@ -64,7 +62,7 @@ export function LastWinCard({ win, today, marks }: { win: LastWin; today: string
                 <Montant value={win.amount.value} tax={win.amount.tax} size="m" />
               </p>
             )}
-            <p className="text-small text-muted tabular-nums">{signed ? `Signé le ${day}` : `Noté gagné le ${day}`}</p>
+            <p className="text-small text-muted tabular-nums">{win.signed ? `Signé le ${day}` : `Noté gagné le ${day}`}</p>
           </div>
         </div>
       </Link>

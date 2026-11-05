@@ -30,10 +30,16 @@ function inDays(days: number) {
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 const upperFirst = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
+// Libellé du passé de la pastille (lexique de l'échelle du temps) : « Enquête close le 30 oct. », « Délai d'offre passé le … ».
+const PASSE: Record<string, string> = { "Fin d'enquête": "Enquête close", "Délai d'offre": "Délai d'offre passé" };
+
 /**
- * Ligne de cote de la fenêtre d'un chantier, comme sur un plan : de la publication (start) à la fin d'enquête ou au délai
- * d'offre (end, jour ; endTime, instant exact s'il est connu), avec un repère jaune « aujourd'hui ».
- * Sans fin connue (Genève), la ligne finit en tirets ; une fin dépassée passe la ligne en rouge.
+ * Ligne de cote de la fenêtre d'un chantier, dans la grammaire des plans de Neuchâtel (RELConstr art. 46 al. 3) : de la
+ * publication (start) à la fin d'enquête ou au délai d'offre (end, jour ; endTime, instant exact s'il est connu). La part
+ * écoulée est en tirets, le reste en trait continu, avec un repère « aujourd'hui » : point d'encre cerclé de surface, rouge
+ * cerclé d'encre le seul jour de l'échéance (le rouge est le jour, pas chaque ligne).
+ * Sans fin connue (Genève), la suite est en pointillé, sans trait d'extrémité ; une fin dépassée passe toute la ligne en
+ * tirets, et le repère devient un carré jaune biffé (sorti).
  * startLabel : « Déposé le » pour Genève (défaut « Publié le »).
  * size="sm" : la ligne seule (11 px, repère de 8 px), en line-strong, sans les libellés dessous (la phrase lue reste) : colonne
  * vertébrale des lignes de Projets et des lettres d'À valider, où trente traits sombres domineraient la liste. L'appelant ne
@@ -87,29 +93,35 @@ export function Cote({
     .join(", ");
 
   const small = size === "sm";
-  const line = overdue ? "bg-danger" : small ? "bg-line-strong" : "bg-fg-2";
-  const dashed = small ? "border-line-strong" : "border-fg-2";
+  // Traits en line-strong pour la petite cote (listes), à l'encre secondaire pour la grande.
+  const tick = small ? "bg-line-strong" : "bg-fg-2";
+  const stroke = small ? "border-line-strong" : "border-fg-2";
+  const segment = cn("absolute top-1/2 h-0 -translate-y-1/2 border-t", stroke);
 
   return (
     <div className={cn("min-w-0", className)}>
       <div aria-hidden>
         {/* Hauteur impaire : la ligne de 1 px tombe sur un pixel entier. */}
         <div className={cn("relative mx-2", small ? "h-[11px]" : "h-[15px]")}>
-          {endDay ? (
-            <span className={cn("absolute inset-x-0 top-1/2 h-px -translate-y-1/2", line)} />
-          ) : (
-            <>
-              <span className={cn("absolute left-0 top-1/2 h-px -translate-y-1/2", line)} style={{ width: left }} />
-              <span className={cn("absolute right-0 top-1/2 -translate-y-1/2 border-t border-dashed", dashed)} style={{ left }} />
-            </>
-          )}
+          {/* Écoulé en tirets jusqu'au repère ; la suite en trait continu, ou en pointillé quand la fin n'est pas connue. */}
+          <span className={cn(segment, "left-0 border-dashed")} style={{ width: left }} />
+          {ratio < 1 && <span className={cn(segment, "right-0", endDay ? "border-solid" : "border-dotted")} style={{ left }} />}
           {/* Traits d'extrémité obliques de la cote ; aucun à droite quand la fin n'est pas connue. */}
-          <span className={cn("absolute left-0 top-1/2 h-2.5 w-px -translate-x-1/2 -translate-y-1/2 rotate-45", line)} />
-          {endDay && <span className={cn("absolute right-0 top-1/2 h-2.5 w-px translate-x-1/2 -translate-y-1/2 rotate-45", line)} />}
-          <span
-            className={cn("absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-signal ring-2 ring-surface", small ? "size-2" : "size-2.5")}
-            style={{ left }}
-          />
+          <span className={cn("absolute left-0 top-1/2 h-2.5 w-px -translate-x-1/2 -translate-y-1/2 rotate-45", tick)} />
+          {endDay && <span className={cn("absolute right-0 top-1/2 h-2.5 w-px translate-x-1/2 -translate-y-1/2 rotate-45", tick)} />}
+          {overdue ? (
+            <span className="absolute top-1/2 size-2 -translate-x-1/2 -translate-y-1/2 rounded-[2px] biffure" style={{ left }} />
+          ) : (
+            <span
+              className={cn(
+                "absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2",
+                // Le filet de surface détache le point du trait, même quand le trait est à l'encre (Soleil, contraste accru).
+                days === 0 ? "bg-signal ring-ink" : "bg-ink ring-surface",
+                small ? "size-2" : "size-2.5",
+              )}
+              style={{ left }}
+            />
+          )}
         </div>
         {!small && (
           <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-small max-[359px]:flex-col max-[359px]:items-start">
@@ -119,7 +131,7 @@ export function Cote({
               </span>
             )}
             {endDay ? (
-              <Deadline date={endTime ?? end} label={endLabel} today={today} className="ml-auto max-[359px]:ml-0" />
+              <Deadline date={endTime ?? end} label={endLabel} passe={PASSE[endLabel]} today={today} className="ml-auto max-[359px]:ml-0" />
             ) : (
               <span className="ml-auto text-muted max-[359px]:ml-0">{missingEnd}</span>
             )}

@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { companyMarksFrom, type CompanyMark } from "@/brand/company-marks";
 import type { Material } from "@/brand/material";
+import { Avancement } from "@/components/ui/avancement";
 import { ButtonLink } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Deadline } from "@/components/ui/deadline";
@@ -25,10 +26,11 @@ import { CLOSED_OUTCOMES, type OutcomeState } from "@/offers/outcomes";
 import { emptyStagesSentence, groupHeading, groupPipeline, lacksNextAction, type PipelineItem } from "@/offers/pipeline";
 import { isSignedOnline, wonNet } from "@/quotes/amounts";
 import { hasClientLink, isToSign, sentLabel } from "@/quotes/channel";
+import { sigleDevis } from "@/quotes/sigle";
 import { clientLabel } from "@/today/rules";
 import { updateOutcome, updateQuoteOutcome } from "./actions";
 import { OutcomeSheetProvider, UpdateButton, type SheetItem } from "./outcome-sheet";
-import { STAGE_DOTS } from "./stages";
+import { avancementDe } from "./stages";
 
 export const metadata: Metadata = { title: "Suivi" };
 
@@ -192,11 +194,14 @@ function CellText({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * Ligne d'une affaire : titre (le seul lien d'ouverture), entreprise, client et commune ; le montant et la prochaine action à
- * droite quand la ligne est large, sous le titre au téléphone ; l'envoi, les consultations, l'acceptation et la note dessous.
+ * Ligne d'une affaire : titre (le seul lien d'ouverture), son avancement en cases, entreprise (ou sigle du devis), client et
+ * commune ; le montant et la prochaine action à droite quand la ligne est large, sous le titre au téléphone ; l'envoi, les
+ * consultations, l'acceptation et la note dessous.
  */
 function SuiviRow({ row, today }: { row: Row; today: string }) {
   const open = !CLOSED_OUTCOMES.includes(row.outcome);
+  // Devis : « FSP 2026-001 » nomme déjà l'entreprise par ses lettres ; ni sceau ni nom à côté (« [FSP] FSP 2026-001 »).
+  const sigle = row.number ? sigleDevis(row.marks[0]?.letters ?? "", row.number) : null;
   const sheet: SheetItem = {
     key: row.key,
     title: row.title,
@@ -215,12 +220,15 @@ function SuiviRow({ row, today }: { row: Row; today: string }) {
               {row.title}
             </Link>
           </p>
+          <Avancement {...avancementDe(row.outcome, row.kind)} />
           <Meta>
-            <MetaItem kind="company" marks={row.marks} title={row.companyTitle} wrap={row.group}>
-              {row.company}
-            </MetaItem>
-            <MetaItem kind="reference" title={row.number ? `Devis n° ${row.number}` : undefined}>
-              {row.number && `n° ${row.number}`}
+            {!sigle && (
+              <MetaItem kind="company" marks={row.marks} title={row.companyTitle} wrap={row.group}>
+                {row.company}
+              </MetaItem>
+            )}
+            <MetaItem kind="reference" title={row.number ? `Devis n° ${row.number}${row.companyTitle ? `, ${row.companyTitle}` : ""}` : undefined}>
+              {sigle}
             </MetaItem>
             <MetaItem kind="person" title="Client">
               {row.client}
@@ -233,7 +241,7 @@ function SuiviRow({ row, today }: { row: Row; today: string }) {
             <Montant value={row.amount} tax="HT" className="text-fg" />
             {row.nextActionOn &&
               (open ? (
-                <Deadline date={row.nextActionOn} label="Prochaine action" today={today} showDate />
+                <Deadline date={row.nextActionOn} label="Prochaine action" kind="action" today={today} showDate />
               ) : (
                 <span className="text-small text-muted tabular-nums">Prochaine action le {shortDate(row.nextActionOn, today)}</span>
               ))}
@@ -278,12 +286,7 @@ function StageGroup({ code, rows, today }: { code: string; rows: Row[]; today: s
     <Panel
       id={`etape-${code}`}
       flush
-      title={
-        <span className="flex items-center gap-2">
-          <span className={cn("size-2 shrink-0 rounded-full", STAGE_DOTS[code])} aria-hidden />
-          {heading.label}
-        </span>
-      }
+      title={heading.label}
       action={
         <span className="flex flex-wrap items-baseline justify-end gap-x-2">
           {/* Aucun montant noté dans le groupe : pas de « CHF 0 HT », qui se lirait comme des affaires à zéro franc. */}
@@ -322,11 +325,9 @@ function ClosedGroup({
   open: boolean;
   today: string;
 }) {
-  const dot = <span className={cn("size-2 shrink-0 rounded-full", STAGE_DOTS[code])} aria-hidden />;
   if (rows.length === 0) {
     return (
       <p id={`etape-${code}`} className="flex min-h-14 items-center gap-2 rounded-panel border border-line bg-surface px-5 py-3 lg:px-6">
-        {dot}
         <span className="min-w-0">
           <span className="font-display text-panel text-fg">{label}</span>
           <span className="text-small text-muted">{"\u00a0"}: {empty}</span>
@@ -340,7 +341,6 @@ function ClosedGroup({
       <summary className="flex min-h-14 cursor-pointer list-none flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-panel px-5 py-3 focus-visible:outline-offset-[-2px] lg:px-6 [&::-webkit-details-marker]:hidden">
         <span className="flex min-w-0 items-center gap-2">
           <ChevronRight className="size-4 shrink-0 text-muted group-open:rotate-90" aria-hidden />
-          {dot}
           <span className="font-display text-panel text-fg">{label}</span>
           <span className="sr-only">{"\u00a0"}: </span>
         </span>
@@ -437,7 +437,7 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
         key: `devis-${q.id}`,
         kind: "devis",
         title: q.title,
-        href: `/entreprises/${q.company_id}/devis/${q.id}`,
+        href: `/entreprises/${q.company_id}/devis/${q.id}?depuis=suivi`,
         marks: mark ? [{ letters: mark.letters, material: mark.material }] : [],
         company: mark?.short ?? null,
         companyTitle: mark?.name,

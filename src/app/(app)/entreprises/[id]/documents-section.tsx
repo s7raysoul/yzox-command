@@ -11,7 +11,8 @@ import { shortDate, todayZurich } from "@/lib/format";
 import { DocumentRowActions } from "./document-row-actions";
 import { DocumentUpload } from "./document-upload";
 
-const STATUS_TONES: Record<DocumentStatusKind, BadgeTone> = { valide: "success", bientot: "warning", expire: "danger", sans_date: "neutral" };
+// Expiré : le document sort du dossier (jaune biffé), ce n'est pas une erreur à corriger.
+const STATUS_TONES: Record<DocumentStatusKind, BadgeTone> = { valide: "success", bientot: "warning", expire: "sorti", sans_date: "neutral" };
 
 /** Dossier administratif d'une entreprise : attestations classées par type, avec leur échéance. */
 export async function DocumentsSection({ companyId }: { companyId: string }) {

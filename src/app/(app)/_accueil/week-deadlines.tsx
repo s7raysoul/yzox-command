@@ -2,13 +2,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { CalendarClock, ChevronDown, FileClock, FileWarning, HardHat, type LucideIcon, MessageSquareText, Signpost } from "lucide-react";
 import Link from "next/link";
 import { buildAgendaEvents, EVENT_TYPES, type AgendaCompany, type AgendaEvent, type AgendaEventType } from "@/agenda/events";
-import { Badge } from "@/components/ui/badge";
 import { Deadline } from "@/components/ui/deadline";
 import { EmptyState } from "@/components/ui/empty-state";
 import { MetaItem } from "@/components/ui/meta";
 import { Panel, listClass, panelLinkClass } from "@/components/ui/panel";
 import { addDays } from "@/documents/status";
 import type { Database } from "@/lib/database.types";
+import { withOrigin } from "@/lib/origins";
 import { sentenceCase } from "@/lib/sentence-case";
 import type { CompanyMarks } from "./geste-row";
 
@@ -27,6 +27,14 @@ const EVENT_ICONS: Partial<Record<AgendaEventType, LucideIcon>> = {
 
 // Types dont le titre commence par leur nom (« Fin d'enquête — … »), déjà dit par l'icône et la date.
 const PREFIXED = new Set<AgendaEventType>(["delai_offre", "fin_enquete", "chantier"]);
+
+// Libellé du passé d'une fenêtre (lexique du cahier v3.4, § 1.4).
+const PASSE: Partial<Record<AgendaEventType, string>> = { delai_offre: "Délai d'offre passé", fin_enquete: "Enquête close" };
+
+/** Délai d'offre d'un lot d'un autre métier (même règle que l'Agenda, lotOwnership) : hors des 5 lignes, compté à part. */
+function autreMetier(event: AgendaEvent) {
+  return event.type === "delai_offre" && event.lot != null && !event.lot.own;
+}
 
 /** Titre sans le nom du type ; un titre en capitales (avis simap) passe en casse de phrase, la commune gardée telle quelle. */
 function eventTitle(event: AgendaEvent, place: string | undefined) {
@@ -70,7 +78,7 @@ function EventRow({ event, today, marks }: { event: AgendaEvent; today: string; 
   });
   return (
     <li>
-      <Link href={event.href} className="flex min-w-0 items-start gap-3 px-5 py-3.5 transition-colors hover:bg-surface-2 lg:px-6">
+      <Link href={withOrigin(event.href, "accueil")} className="flex min-w-0 items-start gap-3 px-5 py-3.5 transition-colors hover:bg-surface-2 lg:px-6">
         <Icon className="mt-0.5 text-muted" aria-hidden />
         <span className="min-w-0 flex-1">
           <span className="line-clamp-2 text-[15px] font-medium text-fg">
@@ -78,7 +86,12 @@ function EventRow({ event, today, marks }: { event: AgendaEvent; today: string; 
             {eventTitle(event, meta.place)}
           </span>
           <span className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-small text-muted">
-            <Deadline date={event.start ?? event.date} today={today} />
+            <Deadline
+              date={event.start ?? event.date}
+              kind={event.type === "action" ? "action" : "fenetre"}
+              passe={PASSE[event.type]}
+              today={today}
+            />
             <MetaItem kind="place">{meta.place}</MetaItem>
             {meta.companies && (
               <MetaItem kind="company" marks={seals} title={meta.companies.title}>
@@ -86,7 +99,10 @@ function EventRow({ event, today, marks }: { event: AgendaEvent; today: string; 
               </MetaItem>
             )}
             {meta.label && <span className="min-w-0 truncate">{meta.label}</span>}
-            {event.mandatory && <Badge tone="danger">Obligatoire</Badge>}
+            {/* Contour d'encre : une visite obligatoire n'est ni un jour ni une erreur (décision 3). */}
+            {event.mandatory && (
+              <span className="inline-flex h-6 items-center rounded-full px-2.5 text-micro font-semibold text-fg ring-1 ring-inset ring-ink">Obligatoire</span>
+            )}
           </span>
         </span>
       </Link>
@@ -96,7 +112,7 @@ function EventRow({ event, today, marks }: { event: AgendaEvent; today: string; 
 
 const agendaLink = (
   <Link href="/agenda" className={panelLinkClass}>
-    Voir l&apos;agenda
+    Voir l&apos;Agenda
   </Link>
 );
 
@@ -117,7 +133,8 @@ export function loadWeekEvents(
 }
 
 /**
- * « Cette semaine » : les 5 prochaines échéances des 7 jours (agenda). Ordinateur : un panneau ; téléphone : replié sous
+ * « Cette semaine » : les 5 prochaines échéances des 7 jours (agenda), sans les délais d'offre d'un autre métier (dits en une
+ * ligne à la fin, comme les « Autres lots » de l'Agenda). Ordinateur : un panneau ; téléphone : replié sous
  * « Cette semaine (k) », pour que les choses à faire restent devant.
  */
 export async function WeekDeadlines({
@@ -129,27 +146,45 @@ export async function WeekDeadlines({
   today: string;
   marks: CompanyMarks;
 }) {
-  const events = await pending;
+  const all = await pending;
+  const events = all?.filter((event) => !autreMetier(event)) ?? null;
+  const others = (all?.length ?? 0) - (events?.length ?? 0);
   const shown = events?.slice(0, EVENTS_SHOWN) ?? [];
   const more = (events?.length ?? 0) - shown.length;
 
   const body = () =>
     events === null ? (
       <p className="px-5 pb-3 text-small text-danger lg:px-6">Les échéances n&apos;ont pas pu être lues. Rechargez la page.</p>
-    ) : shown.length === 0 ? (
-      <EmptyState icon={<CalendarClock aria-hidden />} title="Aucune échéance">
-        Rien de prévu dans les {WEEK_DAYS} prochains jours.
-      </EmptyState>
     ) : (
       <>
-        <ul className={listClass}>
-          {shown.map((event) => (
-            <EventRow key={event.uid} event={event} today={today} marks={marks} />
-          ))}
-        </ul>
+        {shown.length === 0 ? (
+          // Avec des délais d'un autre métier, la phrase qui suit les compte : l'état vide ne dit pas « rien de prévu ».
+          others > 0 ? (
+            <EmptyState icon={<CalendarClock aria-hidden />} title="Aucune échéance de votre métier" />
+          ) : (
+            <EmptyState icon={<CalendarClock aria-hidden />} title="Aucune échéance">
+              Rien de prévu dans les {WEEK_DAYS} prochains jours.
+            </EmptyState>
+          )
+        ) : (
+          <ul className={listClass}>
+            {shown.map((event) => (
+              <EventRow key={event.uid} event={event} today={today} marks={marks} />
+            ))}
+          </ul>
+        )}
         {more > 0 && (
           <p className="border-t border-line px-5 pt-2.5 pb-1 text-small text-muted lg:px-6">
-            Et {more} {more > 1 ? "autres" : "autre"} dans l&apos;agenda.
+            Et {more} {more > 1 ? "autres" : "autre"} dans l&apos;Agenda.
+          </p>
+        )}
+        {others > 0 && (
+          <p className="border-t border-line px-5 pt-2.5 pb-1 text-small text-muted lg:px-6">
+            Et {others} {others > 1 ? "délais" : "délai"} d&apos;offre d&apos;un autre métier, dans{" "}
+            <Link href="/agenda?depuis=accueil" className="font-medium text-accent">
+              l&apos;Agenda
+            </Link>
+            .
           </p>
         )}
       </>

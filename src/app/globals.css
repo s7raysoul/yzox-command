@@ -4,47 +4,45 @@
 @custom-variant pointer-fine (@media (pointer: fine));
 
 /*
- * « Chantier suisse » : précis, clair, accueillant. Voir docs/design.md.
- * La couleur porte un sens : encre = action principale ; bleu = lien, focus, sélection ; jaune = nouveau, à traiter, aujourd'hui ;
- * vert = gagné, réussi ; orange = attention ; rouge = erreur, retard, suppression.
- * Le mode sombre suit automatiquement le réglage de l'appareil.
+ * « Mise en couleur » (v3.4) : une feuille claire structurée par des filets, que l'on met en couleur. Voir docs/design.md.
+ * Cinq couleurs à un seul sens, chacune doublée d'une forme : encre = fait (et bouton principal) ; accent souligné = pièce
+ * (lien, focus, sélection) et cadre tireté « à vérifier » ; rouge = aujourd'hui, compteur, trou, erreur ; jaune biffé = sorti
+ * du dossier ; vert et coche = passé (gagné, signé, parti). La nuit est neutre ; Soleil renforce le clair pour lire dehors.
+ * Le thème suit l'appareil, sauf réglage « Clair » ou « Sombre » de la coque (data-theme) ; l'espace client reste en v3.3.
  */
+
+/* 1. Le tirage : défaut de toutes les pages. */
 :root {
-  --bg: #f1f2ee;
+  --bg: #fafafc;
   --surface: #ffffff;
-  --surface-2: #f6f7f4;
-  --line: #e3e5df;
-  --line-strong: #cdd0c8;
-  --fg: #17191c;
-  --fg-2: #3b3f45;
-  /* Légèrement plus foncé que #6B7078 : contraste AA sur le fond béton. */
-  --muted: #656a72;
-  --faint: #9a9fa6;
-
-  --accent: #1f4fd8;
-  --accent-hover: #1a43b8;
-  --accent-soft: #e7edfc;
-
-  /* Jaune chantier : toujours avec un texte foncé, jamais comme couleur de texte. */
-  --signal: #ffce1f;
-  --signal-soft: #fff5cc;
-  --on-signal: #17191c;
-
-  --success: #137545;
-  --success-soft: #e3f3ea;
-  --warning: #a15c00;
-  --warning-soft: #fdf1dc;
-  --danger: #c2331f;
-  --danger-soft: #fce9e6;
-  /* Texte sur un fond plein accent, success ou danger. */
+  --surface-2: #f0f1fd;
+  --line: #d2d4e7;
+  --line-strong: #8a8fb7;
+  --fg: #141638;
+  --fg-2: #363864;
+  --muted: #565a82;
+  --faint: #8386a8;
+  --accent: #48449c;
+  --accent-hover: #393289;
+  --accent-soft: #eaebfe;
+  --signal: #c31214;
+  --signal-soft: #ffd4d1;
+  --on-signal: #ffffff;
+  --sorti: #fdd625;
+  --on-sorti: #141638;
+  --success: #0b6e37;
+  --success-soft: #dcf1e2;
+  --warning: #363864;
+  --warning-soft: #f0f1fd;
+  --danger: #c31214;
+  --danger-soft: #ffd4d1;
   --on-solid: #ffffff;
-
-  /* Encre : bouton principal dans les deux modes ; le bleu plan reste aux liens, au focus et à la sélection. */
-  --ink: #17191c;
-  --ink-hover: #2a2d32;
+  --ink: #141638;
+  --ink-hover: #292a57;
   --on-ink: #ffffff;
-  /* Bande de la connexion au téléphone : encre fixe, la même dans les deux modes (en sombre, --ink devient clair). */
-  --bande-connexion: #17191c;
+  --bande-connexion: #141638;
+  --overlay-shadow: 0 16px 40px -12px rgba(20, 22, 56, 0.28);
+  --backdrop: rgba(20, 22, 56, 0.34);
 
   /* Hauteurs des commandes : 40 px à la souris ; au doigt, 44 px et 48 px pour le bouton principal. */
   --control-h: 2.5rem;
@@ -62,55 +60,261 @@
 
   /* Hauteur de la barre d'onglets du téléphone, sans la zone de sécurité ni le filet. */
   --tab-bar-height: 3.5rem;
-
-  --overlay-shadow: 0 16px 40px -12px rgba(16, 24, 40, 0.25);
-  --backdrop: rgba(23, 25, 28, 0.32);
+  /* Petit texte (text-small) : 13 px, 14 px au doigt dans la coque. */
+  --taille-petite: 13px;
+  --interligne-petite: 18px;
+  /* Bord des champs, du bouton secondaire et du bouton danger : 2 px en Soleil. */
+  --trait-champ: 1px;
+  /* Barre du pouce : boutons secondaires et principal ; place réservée sous elle quand elle est fixe (bloc 8). */
+  --barre-pouce-h: 3rem;
+  --barre-pouce-principal-h: 3rem;
+  --barre-pouce-reserve: 0px;
   color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
+/* 2. Au doigt. */
+@media (pointer: coarse) {
   :root {
-    --bg: #0f1113;
-    --surface: #171a1d;
-    --surface-2: #1e2226;
-    --line: rgba(255, 255, 255, 0.08);
-    --line-strong: rgba(255, 255, 255, 0.14);
-    --fg: #eceef0;
-    --fg-2: #c4c8cd;
-    --muted: #8d939a;
-    --faint: #5f656c;
+    --control-h: 2.75rem;
+    --control-h-primary: 3rem;
+  }
+  /* Petit texte à 14 px et barre du pouce à 64 px : dans la coque seulement (jamais dans l'espace client). */
+  :root:has(.coque) {
+    --taille-petite: 14px;
+    --interligne-petite: 20px;
+    --barre-pouce-h: 4rem;
+    --barre-pouce-principal-h: 4rem;
+  }
+}
 
-    --accent: #7fa2ff;
-    --accent-hover: #9db8ff;
-    --accent-soft: rgba(127, 162, 255, 0.14);
-
-    --signal: #ffd43b;
-    --signal-soft: rgba(255, 212, 59, 0.14);
-    --on-signal: #17191c;
-
-    --success: #4cc38a;
-    --success-soft: rgba(76, 195, 138, 0.12);
-    --warning: #f2b441;
-    --warning-soft: rgba(242, 180, 65, 0.12);
-    --danger: #ff7a66;
-    --danger-soft: rgba(255, 122, 102, 0.12);
-    /* Couleurs claires en mode sombre : texte foncé sur les fonds pleins. */
-    --on-solid: #111316;
-
-    --ink: #eceef0;
-    --ink-hover: #ffffff;
-    --on-ink: #111316;
-
+/* 3. La nuit de l'appareil : pages sans coque (connexion) et coque réglée « Comme l'appareil ». Jamais l'espace client. */
+@media (prefers-color-scheme: dark) {
+  :root:not(:has(.coque[data-theme="clair"], .vitrine)) {
+    --bg: #0e0f13;
+    --surface: #25272f;
+    --surface-2: #2f323b;
+    --line: #3e414d;
+    --line-strong: #767a8c;
+    --fg: #eceef8;
+    --fg-2: #c9cce0;
+    --muted: #a7abc6;
+    --faint: #80859f;
+    --accent: #b3b6fd;
+    --accent-hover: #c9ccff;
+    --accent-soft: #363a66;
+    --signal: #ff6f64;
+    --signal-soft: #4a2229;
+    --on-signal: #0e1017;
+    --sorti: #c9aa36;
+    --on-sorti: #0e1017;
+    --success: #7bdba3;
+    --success-soft: #1b3727;
+    --warning: #c9cce0;
+    --warning-soft: #2f323b;
+    --danger: #ff6f64;
+    --danger-soft: #4a2229;
+    --on-solid: #0e1017;
+    --ink: #c5c9ee;
+    --ink-hover: #d9dcf5;
+    --on-ink: #0e1017;
+    --bande-connexion: #141638;
     --overlay-shadow: 0 16px 40px -12px rgba(0, 0, 0, 0.6);
     --backdrop: rgba(0, 0, 0, 0.55);
     color-scheme: dark;
   }
 }
 
+/* 4. La nuit choisie dans Affichage. */
+:root:has(.coque[data-theme="sombre"]) {
+  --bg: #0e0f13;
+  --surface: #25272f;
+  --surface-2: #2f323b;
+  --line: #3e414d;
+  --line-strong: #767a8c;
+  --fg: #eceef8;
+  --fg-2: #c9cce0;
+  --muted: #a7abc6;
+  --faint: #80859f;
+  --accent: #b3b6fd;
+  --accent-hover: #c9ccff;
+  --accent-soft: #363a66;
+  --signal: #ff6f64;
+  --signal-soft: #4a2229;
+  --on-signal: #0e1017;
+  --sorti: #c9aa36;
+  --on-sorti: #0e1017;
+  --success: #7bdba3;
+  --success-soft: #1b3727;
+  --warning: #c9cce0;
+  --warning-soft: #2f323b;
+  --danger: #ff6f64;
+  --danger-soft: #4a2229;
+  --on-solid: #0e1017;
+  --ink: #c5c9ee;
+  --ink-hover: #d9dcf5;
+  --on-ink: #0e1017;
+  --bande-connexion: #141638;
+  --overlay-shadow: 0 16px 40px -12px rgba(0, 0, 0, 0.6);
+  --backdrop: rgba(0, 0, 0, 0.55);
+  color-scheme: dark;
+}
+
+/* 5. Soleil (bouton de la barre du haut) : le clair forcé, renforcé (fond blanc, filets et textes plus sombres, champs à
+   2 px). Couleurs et trait seulement : les tailles sont au bloc 6. Après les blocs 3 et 4 : Soleil l'emporte sur la nuit. */
+:root:has(.coque[data-soleil]) {
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f0f1fd;
+  --line: #8a8fb7;
+  --line-strong: #141638;
+  --fg: #141638;
+  --fg-2: #363864;
+  --muted: #363864;
+  --faint: #565a82;
+  --accent: #48449c;
+  --accent-hover: #393289;
+  --accent-soft: #eaebfe;
+  --signal: #c31214;
+  --signal-soft: #ffd4d1;
+  --on-signal: #ffffff;
+  --sorti: #fdd625;
+  --on-sorti: #141638;
+  --success: #0b6e37;
+  --success-soft: #dcf1e2;
+  --warning: #363864;
+  --warning-soft: #f0f1fd;
+  --danger: #c31214;
+  --danger-soft: #ffd4d1;
+  --on-solid: #ffffff;
+  --ink: #141638;
+  --ink-hover: #292a57;
+  --on-ink: #ffffff;
+  --bande-connexion: #141638;
+  --overlay-shadow: 0 16px 40px -12px rgba(20, 22, 56, 0.28);
+  --backdrop: rgba(20, 22, 56, 0.34);
+  --trait-champ: 2px;
+  color-scheme: light;
+}
+
+/* 6. Soleil au doigt : les tailles de la barre du pouce et de la barre d'onglets. */
 @media (pointer: coarse) {
-  :root {
-    --control-h: 2.75rem;
-    --control-h-primary: 3rem;
+  :root:has(.coque[data-soleil]) {
+    --barre-pouce-h: 4rem;
+    --barre-pouce-principal-h: 5.5rem;
+    --tab-bar-height: 4rem;
+  }
+}
+
+/* 7. Contraste accru de l'appareil (« Augmenter le contraste » sur iPhone) : les couleurs de Soleil quand le thème effectif
+   est clair (« Clair », ou « Comme l'appareil » sur un appareil clair). Le choix « Sombre » et la nuit de l'appareil gardent
+   la nuit. Jamais les tailles : le bouton Soleil reste libre. */
+@media (prefers-contrast: more) {
+  :root:has(.coque[data-theme="clair"]) {
+    --bg: #ffffff;
+    --surface: #ffffff;
+    --surface-2: #f0f1fd;
+    --line: #8a8fb7;
+    --line-strong: #141638;
+    --fg: #141638;
+    --fg-2: #363864;
+    --muted: #363864;
+    --faint: #565a82;
+    --accent: #48449c;
+    --accent-hover: #393289;
+    --accent-soft: #eaebfe;
+    --signal: #c31214;
+    --signal-soft: #ffd4d1;
+    --on-signal: #ffffff;
+    --sorti: #fdd625;
+    --on-sorti: #141638;
+    --success: #0b6e37;
+    --success-soft: #dcf1e2;
+    --warning: #363864;
+    --warning-soft: #f0f1fd;
+    --danger: #c31214;
+    --danger-soft: #ffd4d1;
+    --on-solid: #ffffff;
+    --ink: #141638;
+    --ink-hover: #292a57;
+    --on-ink: #ffffff;
+    --bande-connexion: #141638;
+    --overlay-shadow: 0 16px 40px -12px rgba(20, 22, 56, 0.28);
+    --backdrop: rgba(20, 22, 56, 0.34);
+    --trait-champ: 2px;
+    color-scheme: light;
+  }
+}
+@media (prefers-contrast: more) and (prefers-color-scheme: light) {
+  :root:has(.coque[data-theme="appareil"]) {
+    --bg: #ffffff;
+    --surface: #ffffff;
+    --surface-2: #f0f1fd;
+    --line: #8a8fb7;
+    --line-strong: #141638;
+    --fg: #141638;
+    --fg-2: #363864;
+    --muted: #363864;
+    --faint: #565a82;
+    --accent: #48449c;
+    --accent-hover: #393289;
+    --accent-soft: #eaebfe;
+    --signal: #c31214;
+    --signal-soft: #ffd4d1;
+    --on-signal: #ffffff;
+    --sorti: #fdd625;
+    --on-sorti: #141638;
+    --success: #0b6e37;
+    --success-soft: #dcf1e2;
+    --warning: #363864;
+    --warning-soft: #f0f1fd;
+    --danger: #c31214;
+    --danger-soft: #ffd4d1;
+    --on-solid: #ffffff;
+    --ink: #141638;
+    --ink-hover: #292a57;
+    --on-ink: #ffffff;
+    --bande-connexion: #141638;
+    --overlay-shadow: 0 16px 40px -12px rgba(20, 22, 56, 0.28);
+    --backdrop: rgba(20, 22, 56, 0.34);
+    --trait-champ: 2px;
+    color-scheme: light;
+  }
+}
+
+/* 8. Place de la barre du pouce fixe, sous 1024 px : lue par le padding bas de main. */
+@media (width < 64rem) {
+  :root:has([data-barre-pouce="page"]) {
+    --barre-pouce-reserve: calc(var(--barre-pouce-principal-h) + 1rem + 1px);
+  }
+}
+
+/* v3.4 : l'espace client et l'aperçu gardent les valeurs v3.3, en clair comme en sombre, quel que soit le réglage
+   d'Affichage de l'équipe. :root:has() fige aussi le fond, la couleur du body et getComputedStyle(documentElement).
+   Ces pages n'ont jamais de .coque. Spécificité (0,3,0), comme les blocs de la coque, et placé après eux. */
+:root:has(.vitrine):not(:has(.coque)) {
+  --bg: #f1f2ee; --surface: #ffffff; --surface-2: #f6f7f4; --line: #e3e5df; --line-strong: #cdd0c8;
+  --fg: #17191c; --fg-2: #3b3f45; --muted: #656a72; --faint: #9a9fa6;
+  --accent: #1f4fd8; --accent-hover: #1a43b8; --accent-soft: #e7edfc;
+  --signal: #ffce1f; --signal-soft: #fff5cc; --on-signal: #17191c;
+  --success: #137545; --success-soft: #e3f3ea; --warning: #a15c00; --warning-soft: #fdf1dc;
+  --danger: #c2331f; --danger-soft: #fce9e6; --on-solid: #ffffff;
+  --ink: #17191c; --ink-hover: #2a2d32; --on-ink: #ffffff; --bande-connexion: #17191c;
+  --overlay-shadow: 0 16px 40px -12px rgba(16, 24, 40, 0.25); --backdrop: rgba(23, 25, 28, 0.32);
+  --taille-petite: 13px; --interligne-petite: 18px; --trait-champ: 1px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:has(.vitrine):not(:has(.coque)) {
+    --bg: #0f1113; --surface: #171a1d; --surface-2: #1e2226;
+    --line: rgba(255, 255, 255, 0.08); --line-strong: rgba(255, 255, 255, 0.14);
+    --fg: #eceef0; --fg-2: #c4c8cd; --muted: #8d939a; --faint: #5f656c;
+    --accent: #7fa2ff; --accent-hover: #9db8ff; --accent-soft: rgba(127, 162, 255, 0.14);
+    --signal: #ffd43b; --signal-soft: rgba(255, 212, 59, 0.14); --on-signal: #17191c;
+    --success: #4cc38a; --success-soft: rgba(76, 195, 138, 0.12); --warning: #f2b441; --warning-soft: rgba(242, 180, 65, 0.12);
+    --danger: #ff7a66; --danger-soft: rgba(255, 122, 102, 0.12); --on-solid: #111316;
+    --ink: #eceef0; --ink-hover: #ffffff; --on-ink: #111316;
+    --overlay-shadow: 0 16px 40px -12px rgba(0, 0, 0, 0.6); --backdrop: rgba(0, 0, 0, 0.55);
+    color-scheme: dark;
   }
 }
 
@@ -169,6 +373,8 @@
   --color-signal: var(--signal);
   --color-signal-soft: var(--signal-soft);
   --color-on-signal: var(--on-signal);
+  --color-sorti: var(--sorti);
+  --color-on-sorti: var(--on-sorti);
   --color-success: var(--success);
   --color-success-soft: var(--success-soft);
   --color-warning: var(--warning);
@@ -195,8 +401,9 @@
   --text-section--line-height: 24px;
   --text-body: 15px;
   --text-body--line-height: 1.55;
-  --text-small: 13px;
-  --text-small--line-height: 18px;
+  /* 13 px, 14 px au doigt dans la coque (bloc 2) : la règle .text-small lit la variable. */
+  --text-small: var(--taille-petite);
+  --text-small--line-height: var(--interligne-petite);
   --text-micro: 12px;
   --text-micro--line-height: 16px;
 
@@ -259,12 +466,79 @@
 }
 
 /* Flèche des listes déroulantes (selectClass). Une image ne lit pas les variables (et Turbopack écarte une url() posée dans une
-   variable) : son trait reprend la valeur de --muted de chaque mode, #656a72 en clair et #8d939a en sombre. */
+   variable) : son trait reprend la valeur de --muted du tirage, #565a82 ; la nuit et Soleil ont leurs règles plus bas. */
 @utility select-chevron {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23656a72' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
-  @media (prefers-color-scheme: dark) {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%238d939a' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23565a82' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+}
+
+/* Jaune biffé (« sorti du dossier ») : aplat sorti, liseré d'encre de 1 px, traits d'encre à 45° tous les 4 px.
+   Toujours à côté d'un mot, jamais sous un texte, jamais combiné à ring-* (même box-shadow). */
+@utility biffure {
+  background-color: var(--sorti);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'%3E%3Cpath d='M-1 1l2-2M0 4l4-4M3 5l2-2' stroke='%23141638' stroke-opacity='.55' stroke-width='1'/%3E%3C/svg%3E");
+  background-size: 4px 4px;
+  box-shadow: inset 0 0 0 1px var(--on-sorti);
+}
+
+/* Barrage (OSR art. 80) : bandes rouges et blanches à 45°. Le rouge est le fond (var(--danger)), les bandes blanches sont
+   dans l'image : le glyphe suit la nuit sans règle de plus. Trois diagonales x − y = −8, 0, 8 : les tuiles se raccordent.
+   Glyphe des erreurs seulement. */
+@utility barrage {
+  background-color: var(--danger);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Cpath d='M-2 6l4 4M0 0l8 8M6-2l4 4' stroke='%23ffffff' stroke-width='2.83'/%3E%3C/svg%3E");
+  background-size: 8px 8px;
+  box-shadow: inset 0 0 0 1px var(--danger);
+}
+
+/* « À vérifier » hors du kit : cadre tireté héliographique et lavis, pour une ligne ou une case qui n'est pas une Notice
+   (éditeur de devis, tableau d'estimation…). Toujours avec le triangle TriangleAlert en text-accent et un mot. */
+@utility a-verifier {
+  border: 1px dashed var(--accent);
+  background-color: var(--warning-soft);
+}
+
+/* Liens de pièces : toujours soulignés dans la coque (dans l'espace client, la règle .vitrine existe déjà). */
+:where(.coque) a.text-accent {
+  text-decoration-line: underline;
+  text-underline-offset: 3px;
+}
+
+/* Flèche des listes déroulantes dans la nuit (trait #a7abc6, --muted de la nuit) et en Soleil (#363864) : même ordre que les
+   blocs de jetons (nuit de l'appareil, nuit choisie, Soleil, contraste accru), même spécificité (0,4,0). */
+@media (prefers-color-scheme: dark) {
+  :root:not(:has(.coque[data-theme="clair"], .vitrine)) .select-chevron {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23a7abc6' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
   }
+}
+:root:has(.coque[data-theme="sombre"]) .select-chevron {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23a7abc6' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+}
+:root:has(.coque[data-soleil]) .select-chevron {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23363864' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+}
+@media (prefers-contrast: more) {
+  :root:has(.coque[data-theme="clair"]) .select-chevron {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23363864' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  }
+}
+@media (prefers-contrast: more) and (prefers-color-scheme: light) {
+  :root:has(.coque[data-theme="appareil"]) .select-chevron {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23363864' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  }
+}
+
+/* Vue aérienne atténuée dans la nuit, dans la coque seulement (jamais dans l'espace client) ; Soleil la rend entière.
+   Même spécificité (0,4,1) partout : l'ordre décide. Le contraste accru ne vise que le clair : rien à ajouter. */
+@media (prefers-color-scheme: dark) {
+  :root:not(:has(.coque[data-theme="clair"], .vitrine)) .site-thumb img {
+    filter: brightness(0.85);
+  }
+}
+:root:has(.coque[data-theme="sombre"]) .site-thumb img {
+  filter: brightness(0.85);
+}
+:root:has(.coque[data-soleil]) .site-thumb img {
+  filter: none;
 }
 
 @layer base {
@@ -424,7 +698,7 @@
   }
 }
 
-/* Point jaune qui glisse sur le trait de cote pendant l'attente d'un lien du menu ; immobile au milieu sans animation. */
+/* Point qui glisse sur le trait de cote pendant l'attente d'un lien du menu ; immobile au milieu sans animation. */
 @keyframes point-cote {
   from {
     left: 0;

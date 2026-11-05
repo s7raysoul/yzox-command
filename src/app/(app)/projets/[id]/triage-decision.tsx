@@ -2,10 +2,11 @@
 
 import { Check, Clock, MessagesSquare, Undo2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { createContext, useContext, useState, useTransition } from "react";
+import { BarrePouce, BarrePouceMessage, barrePouceClass } from "@/components/ui/barre-pouce";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
-import { shortDate } from "@/lib/format";
+import { decisionPastille } from "@/triage/liasses";
 import {
   discardProject,
   keepProject,
@@ -16,11 +17,12 @@ import {
   type TriageResult,
   type TriageUndo,
 } from "../../tri/actions";
-import { lowerFirst } from "../../tri/labels";
-import { REASON_OPTIONS, ReasonSheet } from "../../tri/reason-sheet";
+import { ReasonSheet, SANS_ICONE_ETROIT, reasonLabel } from "../../tri/reason-sheet";
 import { SnoozeSheet, type SnoozeChoice } from "../../tri/snooze-sheet";
 
-// Décision du tri sur la fiche d'un projet : les mêmes actions et les mêmes feuilles que l'écran /tri.
+// Décision du tri sur la fiche d'un projet : les mêmes actions et les mêmes feuilles que l'écran /tri. Le fournisseur enveloppe
+// la colonne principale de la fiche : la ligne « Décision » du panneau dit l'état, la barre du pouce (dernier enfant de la
+// colonne) porte les trois boutons tant que le chantier n'est pas décidé.
 
 const NETWORK_ERROR = "Pas de réseau : la décision n'a pas été enregistrée.";
 
@@ -35,16 +37,11 @@ export type ProjectDecision = {
 
 type Result = Pick<TriageResult, "error" | "message" | "undo" | "contact">;
 
-/** « Pas encore trié », « Gardé le 2 nov. », « Écarté : trop petit », « Plus tard : au permis délivré ». */
+/** « Pas encore trié », sinon la pastille du registre (decisionPastille) : « Gardé le 2 nov. », « Écarté : trop petit »,
+ *  « Plus tard : au permis, au plus tard le 1er janv. ». */
 function decisionLabel(d: ProjectDecision | null, today: string) {
   if (!d) return "Pas encore trié";
-  if (d.decision === "garder") return `Gardé le ${shortDate(d.decidedAt, today)}`;
-  if (d.decision === "ecarter") {
-    const label = REASON_OPTIONS.find((option) => option.value === d.reason)?.label;
-    return `Écarté : ${label ? lowerFirst(label) : "autre motif"}`;
-  }
-  if (d.snoozePermit) return "Plus tard : au permis délivré";
-  return d.snoozeUntil ? `Plus tard : le ${shortDate(d.snoozeUntil, today)}` : "Plus tard";
+  return decisionPastille(d, today, reasonLabel(d.reason as TriageReason));
 }
 
 type FeedbackState = { text: string; error: boolean; quiet?: boolean } | null;
@@ -90,12 +87,32 @@ function Feedback({ feedback }: { feedback: FeedbackState }) {
   );
 }
 
+type TriageDecisionContextValue = {
+  decision: ProjectDecision | null;
+  today: string;
+  /** Entreprises gardées avec le projet (vide : pas de bouton « Garder »). */
+  companyIds: string[];
+  tender: boolean;
+  pending: boolean;
+  feedback: FeedbackState;
+  keep: () => void;
+  openSheet: (kind: "reason" | "snooze") => void;
+  cancel: () => void;
+};
+
+const TriageDecisionContext = createContext<TriageDecisionContextValue | null>(null);
+
+function useTriageDecision() {
+  const value = useContext(TriageDecisionContext);
+  if (!value) throw new Error("TriageDecisionRow et BarreDecision vont dans un TriageDecisionProvider.");
+  return value;
+}
+
 /**
- * Ligne « Décision » du panneau « Pour vos entreprises » : l'état du tri et ses boutons, ou
- * « Annuler la décision ». companyIds : entreprises gardées avec le projet (vide : pas de bouton « Garder »).
- * permit : report au permis délivré possible (Vaud). tender : appel d'offres (« On répond », sans report).
+ * État de la décision du tri pour la fiche : l'action en cours, son retour, l'annulation en mémoire et les feuilles de motif
+ * et de report. permit : report au permis délivré possible (Vaud). tender : appel d'offres (sans report).
  */
-export function TriageDecisionRow({
+export function TriageDecisionProvider({
   projectId,
   decision,
   companyIds,
@@ -103,6 +120,7 @@ export function TriageDecisionRow({
   permit,
   inquiryEnd,
   today,
+  children,
 }: {
   projectId: string;
   decision: ProjectDecision | null;
@@ -111,6 +129,7 @@ export function TriageDecisionRow({
   permit: boolean;
   inquiryEnd: string | null;
   today: string;
+  children: React.ReactNode;
 }) {
   const { pending, feedback, run } = useTriageAction();
   const [sheet, setSheet] = useState<"reason" | "snooze" | null>(null);
@@ -125,38 +144,21 @@ export function TriageDecisionRow({
     run(() => (local ? undoDecision(local) : undoSavedDecision(projectId)), () => setUndo(null), true);
   }
 
-  return (
-    <li className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6 lg:px-6">
-      <div className="min-w-0">
-        <p className="font-medium text-fg">Décision</p>
-        <p className="mt-1 text-small text-fg-2">{decisionLabel(decision, today)}</p>
-        {decision?.decision === "ecarter" && decision.note && <p className="mt-0.5 line-clamp-2 text-small text-muted">« {decision.note} »</p>}
-        <Feedback feedback={feedback} />
-      </div>
-      <div className="flex flex-wrap gap-2 sm:shrink-0 sm:justify-end">
-        {decision ? (
-          <Button size="sm" icon={<Undo2 aria-hidden />} loading={pending} onClick={cancel}>
-            Annuler la décision
-          </Button>
-        ) : (
-          <>
-            {companyIds.length > 0 && (
-              <Button size="sm" icon={<Check aria-hidden />} loading={pending} onClick={() => run(() => keepProject(projectId, companyIds), remember)}>
-                {tender ? "On répond" : "Garder"}
-              </Button>
-            )}
-            <Button size="sm" icon={<X aria-hidden />} disabled={pending} onClick={() => setSheet("reason")}>
-              Écarter
-            </Button>
-            {!tender && (
-              <Button size="sm" icon={<Clock aria-hidden />} disabled={pending} onClick={() => setSheet("snooze")}>
-                Plus tard
-              </Button>
-            )}
-          </>
-        )}
-      </div>
+  const value: TriageDecisionContextValue = {
+    decision,
+    today,
+    companyIds,
+    tender,
+    pending,
+    feedback,
+    keep: () => run(() => keepProject(projectId, companyIds), remember),
+    openSheet: setSheet,
+    cancel,
+  };
 
+  return (
+    <TriageDecisionContext.Provider value={value}>
+      {/* Feuilles d'abord : la barre du pouce reste le dernier enfant de la colonne (space-y n'y pose aucune marge). */}
       <ReasonSheet
         open={sheet === "reason"}
         tender={tender}
@@ -177,7 +179,63 @@ export function TriageDecisionRow({
           run(() => snoozeProject(projectId, choice), remember, true);
         }}
       />
+      {children}
+    </TriageDecisionContext.Provider>
+  );
+}
+
+/**
+ * Ligne « Décision » du panneau « Pour vos entreprises » : l'état du tri, la note d'un écartement et, une fois décidé,
+ * « Annuler la décision ». Les boutons d'une décision à prendre sont dans la barre du pouce (BarreDecision).
+ */
+export function TriageDecisionRow() {
+  const { decision, today, pending, feedback, cancel } = useTriageDecision();
+  return (
+    <li className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6 lg:px-6">
+      <div className="min-w-0">
+        <p className="font-medium text-fg">Décision</p>
+        <p className="mt-1 text-small text-fg-2">{decisionLabel(decision, today)}</p>
+        {decision?.decision === "ecarter" && decision.note && <p className="mt-0.5 line-clamp-2 text-small text-muted">« {decision.note} »</p>}
+        {/* Sans décision, le retour passe dans le message de la barre du pouce, sauf le retour discret d'une annulation
+            (« Décision annulée. »), que la barre n'affiche pas : il reste lu ici. */}
+        {(decision || feedback?.quiet) && <Feedback feedback={feedback} />}
+      </div>
+      {decision && (
+        <div className="flex flex-wrap gap-2 sm:shrink-0 sm:justify-end">
+          <Button size="sm" icon={<Undo2 aria-hidden />} loading={pending} onClick={cancel}>
+            Annuler la décision
+          </Button>
+        </div>
+      )}
     </li>
+  );
+}
+
+/**
+ * Barre du pouce de la fiche, tant que le chantier n'est pas décidé : « Écarter », « Plus tard » (pas pour un appel d'offres)
+ * et « Garder » (principal, absent sans entreprise à garder). Au téléphone, fixe au-dessus des onglets ; à l'ordinateur,
+ * collée au bas de l'écran. Le retour d'une action et les erreurs passent dans son message.
+ */
+export function BarreDecision() {
+  const { decision, companyIds, tender, pending, feedback, keep, openSheet } = useTriageDecision();
+  if (decision) return null;
+  const message = feedback && !feedback.quiet ? <BarrePouceMessage tone={feedback.error ? "erreur" : "info"}>{feedback.text}</BarrePouceMessage> : undefined;
+  return (
+    <BarrePouce place="page" message={message}>
+      <Button className={cn(barrePouceClass("secondaire"), SANS_ICONE_ETROIT)} icon={<X aria-hidden />} disabled={pending} onClick={() => openSheet("reason")}>
+        <span className="truncate">Écarter</span>
+      </Button>
+      {!tender && (
+        <Button className={cn(barrePouceClass("secondaire"), SANS_ICONE_ETROIT)} icon={<Clock aria-hidden />} disabled={pending} onClick={() => openSheet("snooze")}>
+          <span className="truncate">Plus tard</span>
+        </Button>
+      )}
+      {companyIds.length > 0 && (
+        <Button variant="primary" className={barrePouceClass("principal")} icon={<Check aria-hidden />} loading={pending} onClick={keep}>
+          <span className="truncate">Garder</span>
+        </Button>
+      )}
+    </BarrePouce>
   );
 }
 
@@ -190,12 +248,16 @@ export function CommonMessageButton({ projectId, companyIds, href }: { projectId
   const router = useRouter();
   const { pending, feedback, run } = useTriageAction();
   const [opened, setOpened] = useState(false);
+  // Tant que la barre du pouce porte « Garder », le message commun n'est pas un second principal pour la même décision
+  // (hors fournisseur, il reste le principal du panneau).
+  const triage = useContext(TriageDecisionContext);
+  const garderEnBarre = triage !== null && triage.decision === null && triage.companyIds.length > 0;
   return (
     // Bouton d'en-tête de panneau, dont le conteneur ne passe pas à la ligne : le retour se replie dans la place du panneau au
     // téléphone (la page et le panneau ôtent 2 × 41 px), 18rem au plus ailleurs.
     <div className="flex max-w-[min(18rem,calc(100vw-5.5rem))] min-w-0 flex-col items-start gap-1.5 sm:shrink-0 sm:items-end sm:text-right">
       <Button
-        variant="primary"
+        variant={garderEnBarre ? "secondary" : "primary"}
         size="sm"
         icon={<MessagesSquare aria-hidden />}
         loading={pending}

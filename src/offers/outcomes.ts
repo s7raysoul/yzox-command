@@ -1,13 +1,16 @@
 import { formatAmount } from "@/estimates/numbers";
 
-/** Suite donnée à un envoi, dans l'ordre du parcours commercial (saisie à la main sur la page « Suivi »). */
+/**
+ * Suite donnée à un envoi, dans l'ordre du parcours commercial (saisie à la main sur la page « Suivi »). Un devis envoyé n'est
+ * ni une alerte ni « à vérifier » : neutre ; une affaire perdue sort du dossier : jaune biffé (toujours cerclé d'encre).
+ */
 export const OUTCOMES = [
   { code: "en_attente", label: "En attente", className: "bg-surface-2 text-muted" },
   { code: "reponse", label: "Réponse reçue", className: "bg-accent-soft text-accent" },
   { code: "visite", label: "Visite", className: "bg-accent-soft text-accent" },
-  { code: "devis", label: "Devis envoyé", className: "bg-warning-soft text-warning" },
+  { code: "devis", label: "Devis envoyé", className: "bg-surface-2 text-fg-2" },
   { code: "gagne", label: "Gagné", className: "bg-success-soft text-success" },
-  { code: "perdu", label: "Perdu", className: "bg-danger-soft text-danger" },
+  { code: "perdu", label: "Perdu", className: "bg-sorti text-on-sorti ring-1 ring-inset ring-on-sorti" },
 ] as const;
 
 export type OutcomeCode = (typeof OUTCOMES)[number]["code"];

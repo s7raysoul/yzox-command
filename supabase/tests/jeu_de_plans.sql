@@ -258,12 +258,16 @@ do $$
 declare
   today date := (select today from t_ctx);
   counts jsonb := public.day_counts(today);
+  -- Les 25 clés de v3.3 et les 17 de la v3.4 (20261105100000_mise_en_couleur).
   keys text[] := array[
-    'companies_active', 'companies_incomplete', 'documents_expiring', 'done_contacts_sent', 'done_followups_sent',
-    'done_quotes_sent', 'drafts_blocked', 'drafts_sendable', 'followups_to_validate', 'g_client', 'g_devis_pret',
-    'g_offre_gardee', 'g_part_non_envoyee', 'g_relu', 'g_sans_suite', 'g_signe', 'g_suivi', 'letters_to_post',
-    'ready_contacts', 'triage_closing_2d', 'triage_decided_today', 'triage_due', 'triage_missed_yesterday',
-    'triage_reachable', 'triage_reserve'
+    'companies_active', 'companies_incomplete', 'companies_sheet_incomplete', 'contacts_holes', 'contacts_ready_clean',
+    'contacts_with_holes', 'documents_expiring', 'done_contacts_sent', 'done_followups_sent', 'done_quotes_sent', 'drafts_blocked',
+    'drafts_holes', 'drafts_letters_ready', 'drafts_questions_ready', 'drafts_sendable', 'drafts_with_holes', 'followups_to_validate',
+    'g_client', 'g_devis_pret', 'g_offre_gardee', 'g_part_non_envoyee', 'g_relu', 'g_sans_suite', 'g_signe', 'g_suivi',
+    'letters_to_post', 'profile_holes', 'profile_holes_drafts', 'ready_contacts', 'triage_closing_2d', 'triage_closing_today',
+    'triage_decided_cards_today', 'triage_decided_today', 'triage_due', 'triage_en_liasse', 'triage_liasse_autre_metier',
+    'triage_liasse_installateur', 'triage_liasse_sans_contact', 'triage_liasses', 'triage_missed_yesterday', 'triage_reachable',
+    'triage_reserve'
   ];
 begin
   assert (select array_agg(k order by k) from jsonb_object_keys(counts) k) = keys,
@@ -701,7 +705,10 @@ begin
   assert (select jsonb_agg(i ->> 'id') from jsonb_array_elements(got -> 'items') i) = '[
     "e5a20000-0000-4000-8000-000000000d04", "e5a20000-0000-4000-8000-000000000d02", "e5a20000-0000-4000-8000-000000000d01", "e5a20000-0000-4000-8000-000000000d05"
   ]'::jsonb, format('ordre : %s', got -> 'items');
-  assert got -> 'items' -> 0 = jsonb_build_object('id', 'e5a20000-0000-4000-8000-000000000d04', 'best_score', 3, 'window_end', today + 20), 'ligne';
+  -- Depuis la v3.4, chaque ligne porte aussi la décision du Tri et son visa (nuls pour un projet non trié).
+  assert got -> 'items' -> 0 = jsonb_build_object('id', 'e5a20000-0000-4000-8000-000000000d04', 'best_score', 3, 'window_end', today + 20,
+    'decision', null, 'reason', null, 'note', null, 'snooze_until', null, 'snooze_until_permit', null, 'decided_at', null,
+    'decided_by', null, 'liasse', null, 'liasse_regle', null), 'ligne';
   -- Ferment d'ici 7 jours : la fin la plus proche d'abord.
   got := public.project_overview(today, 'ferment', company);
   assert (select jsonb_agg(i ->> 'id') from jsonb_array_elements(got -> 'items') i) = '["e5a20000-0000-4000-8000-000000000d05", "e5a20000-0000-4000-8000-000000000d01"]'::jsonb,

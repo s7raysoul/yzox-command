@@ -217,6 +217,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "triage_candidates"
       referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "estimates_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "triage_classee"
+      referencedColumns: ["project_id"]
     }
                   ]
                 },"follow_ups": {
@@ -313,6 +319,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "triage_candidates"
       referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "offer_drafts_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "triage_classee"
+      referencedColumns: ["project_id"]
     }
                   ]
                 },"price_items": {
@@ -385,6 +397,12 @@ isOneToOne: true
 isOneToOne: true
       referencedRelation: "triage_candidates"
       referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "project_analyses_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: true
+      referencedRelation: "triage_classee"
+      referencedColumns: ["project_id"]
     }
                   ]
                 },"project_contacts": {
@@ -429,6 +447,12 @@ isOneToOne: true
 isOneToOne: true
       referencedRelation: "triage_candidates"
       referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "project_contacts_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: true
+      referencedRelation: "triage_classee"
+      referencedColumns: ["project_id"]
     }
                   ]
                 },"project_notes": {
@@ -467,6 +491,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "triage_candidates"
       referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "project_notes_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "triage_classee"
+      referencedColumns: ["project_id"]
     }
                   ]
                 },"project_places": {
@@ -498,6 +528,12 @@ isOneToOne: true
       columns: ["project_id"]
 isOneToOne: true
       referencedRelation: "triage_candidates"
+      referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "project_places_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: true
+      referencedRelation: "triage_classee"
       referencedColumns: ["project_id"]
     }
                   ]
@@ -531,21 +567,33 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "triage_candidates"
       referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "project_plan_files_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "triage_classee"
+      referencedColumns: ["project_id"]
     }
                   ]
                 },"project_triage": {
                   Row: {
-                    "company_ids": (string)[],"decided_at": string,"decided_by": string | null,"decision": string,"note": string | null,"project_id": string,"reason": string | null,"snooze_until": string | null,"snooze_until_permit": boolean,"undo": Json | null,"updated_at": string
+                    "company_ids": (string)[],"decided_at": string,"decided_by": string | null,"decision": string,"liasse": string | null,"liasse_regle": string | null,"note": string | null,"project_id": string,"reason": string | null,"snooze_until": string | null,"snooze_until_permit": boolean,"undo": Json | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "company_ids"?: (string)[],"decided_at"?: string,"decided_by"?: string | null,"decision": string,"note"?: string | null,"project_id": string,"reason"?: string | null,"snooze_until"?: string | null,"snooze_until_permit"?: boolean,"undo"?: Json | null,"updated_at"?: string
+                    "company_ids"?: (string)[],"decided_at"?: string,"decided_by"?: string | null,"decision": string,"liasse"?: string | null,"liasse_regle"?: string | null,"note"?: string | null,"project_id": string,"reason"?: string | null,"snooze_until"?: string | null,"snooze_until_permit"?: boolean,"undo"?: Json | null,"updated_at"?: string
                   }
                   Update: {
-                    "company_ids"?: (string)[],"decided_at"?: string,"decided_by"?: string | null,"decision"?: string,"note"?: string | null,"project_id"?: string,"reason"?: string | null,"snooze_until"?: string | null,"snooze_until_permit"?: boolean,"undo"?: Json | null,"updated_at"?: string
+                    "company_ids"?: (string)[],"decided_at"?: string,"decided_by"?: string | null,"decision"?: string,"liasse"?: string | null,"liasse_regle"?: string | null,"note"?: string | null,"project_id"?: string,"reason"?: string | null,"snooze_until"?: string | null,"snooze_until_permit"?: boolean,"undo"?: Json | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
+      foreignKeyName: "project_triage_liasse_fkey"
+      columns: ["liasse"]
+isOneToOne: false
+      referencedRelation: "triage_visas"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "project_triage_project_id_fkey"
       columns: ["project_id"]
 isOneToOne: true
@@ -563,18 +611,24 @@ isOneToOne: true
 isOneToOne: true
       referencedRelation: "triage_candidates"
       referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "project_triage_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: true
+      referencedRelation: "triage_classee"
+      referencedColumns: ["project_id"]
     }
                   ]
                 },"projects": {
                   Row: {
-                    "address": string | null,"applicant": string | null,"architect": string | null,"architect_contact": string | null,"architect_id": string | null,"canton": string,"commune": string | null,"contact_email": string | null,"contracting_authority": string | null,"created_at": string,"decision": string | null,"decision_checked_at": string | null,"decision_on": string | null,"description": string | null,"id": string,"inquiry_end": string | null,"inquiry_start": string | null,"kind": string,"lat": number | null,"lon": number | null,"lv95_east": number | null,"lv95_north": number | null,"nature": string | null,"offer_deadline": string | null,"official_url": string | null,"owner": string | null,"parcel": string | null,"published_on": string | null,"raw": Json | null,"source": string,"source_ref": string,"title": string | null,"updated_at": string
+                    "address": string | null,"applicant": string | null,"architect": string | null,"architect_contact": string | null,"architect_id": string | null,"canton": string,"commune": string | null,"contact_email": string | null,"contracting_authority": string | null,"created_at": string,"decision": string | null,"decision_checked_at": string | null,"decision_on": string | null,"description": string | null,"id": string,"inquiry_end": string | null,"inquiry_start": string | null,"kind": string,"lat": number | null,"lon": number | null,"lots_cfc": (string)[] | null,"lv95_east": number | null,"lv95_north": number | null,"nature": string | null,"offer_deadline": string | null,"official_url": string | null,"owner": string | null,"parcel": string | null,"published_on": string | null,"raw": Json | null,"source": string,"source_ref": string,"title": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "address"?: string | null,"applicant"?: string | null,"architect"?: string | null,"architect_contact"?: string | null,"architect_id"?: string | null,"canton": string,"commune"?: string | null,"contact_email"?: string | null,"contracting_authority"?: string | null,"created_at"?: string,"decision"?: string | null,"decision_checked_at"?: string | null,"decision_on"?: string | null,"description"?: string | null,"id"?: string,"inquiry_end"?: string | null,"inquiry_start"?: string | null,"kind": string,"lat"?: never,"lon"?: never,"lv95_east"?: number | null,"lv95_north"?: number | null,"nature"?: string | null,"offer_deadline"?: string | null,"official_url"?: string | null,"owner"?: string | null,"parcel"?: string | null,"published_on"?: string | null,"raw"?: Json | null,"source": string,"source_ref": string,"title"?: string | null,"updated_at"?: string
+                    "address"?: string | null,"applicant"?: string | null,"architect"?: string | null,"architect_contact"?: string | null,"architect_id"?: string | null,"canton": string,"commune"?: string | null,"contact_email"?: string | null,"contracting_authority"?: string | null,"created_at"?: string,"decision"?: string | null,"decision_checked_at"?: string | null,"decision_on"?: string | null,"description"?: string | null,"id"?: string,"inquiry_end"?: string | null,"inquiry_start"?: string | null,"kind": string,"lat"?: never,"lon"?: never,"lots_cfc"?: never,"lv95_east"?: number | null,"lv95_north"?: number | null,"nature"?: string | null,"offer_deadline"?: string | null,"official_url"?: string | null,"owner"?: string | null,"parcel"?: string | null,"published_on"?: string | null,"raw"?: Json | null,"source": string,"source_ref": string,"title"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "address"?: string | null,"applicant"?: string | null,"architect"?: string | null,"architect_contact"?: string | null,"architect_id"?: string | null,"canton"?: string,"commune"?: string | null,"contact_email"?: string | null,"contracting_authority"?: string | null,"created_at"?: string,"decision"?: string | null,"decision_checked_at"?: string | null,"decision_on"?: string | null,"description"?: string | null,"id"?: string,"inquiry_end"?: string | null,"inquiry_start"?: string | null,"kind"?: string,"lat"?: never,"lon"?: never,"lv95_east"?: number | null,"lv95_north"?: number | null,"nature"?: string | null,"offer_deadline"?: string | null,"official_url"?: string | null,"owner"?: string | null,"parcel"?: string | null,"published_on"?: string | null,"raw"?: Json | null,"source"?: string,"source_ref"?: string,"title"?: string | null,"updated_at"?: string
+                    "address"?: string | null,"applicant"?: string | null,"architect"?: string | null,"architect_contact"?: string | null,"architect_id"?: string | null,"canton"?: string,"commune"?: string | null,"contact_email"?: string | null,"contracting_authority"?: string | null,"created_at"?: string,"decision"?: string | null,"decision_checked_at"?: string | null,"decision_on"?: string | null,"description"?: string | null,"id"?: string,"inquiry_end"?: string | null,"inquiry_start"?: string | null,"kind"?: string,"lat"?: never,"lon"?: never,"lots_cfc"?: never,"lv95_east"?: number | null,"lv95_north"?: number | null,"nature"?: string | null,"offer_deadline"?: string | null,"official_url"?: string | null,"owner"?: string | null,"parcel"?: string | null,"published_on"?: string | null,"raw"?: Json | null,"source"?: string,"source_ref"?: string,"title"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -779,6 +833,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "triage_candidates"
       referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "quotes_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "triage_classee"
+      referencedColumns: ["project_id"]
     }
                   ]
                 },"tender_dossiers": {
@@ -811,7 +871,27 @@ isOneToOne: true
 isOneToOne: true
       referencedRelation: "triage_candidates"
       referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "tender_dossiers_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: true
+      referencedRelation: "triage_classee"
+      referencedColumns: ["project_id"]
     }
+                  ]
+                },"triage_visas": {
+                  Row: {
+                    "annule_at": string | null,"decided_at": string,"decided_by": string | null,"id": string,"n": number,"regle": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "annule_at"?: string | null,"decided_at"?: string,"decided_by"?: string | null,"id"?: string,"n": number,"regle": string
+                  }
+                  Update: {
+                    "annule_at"?: string | null,"decided_at"?: string,"decided_by"?: string | null,"id"?: string,"n"?: number,"regle"?: string
+                  }
+                  Relationships: [
+                    
                   ]
                 }
           }
@@ -848,6 +928,12 @@ isOneToOne: true
 isOneToOne: true
       referencedRelation: "triage_candidates"
       referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "project_analyses_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: true
+      referencedRelation: "triage_classee"
+      referencedColumns: ["project_id"]
     }
                   ]
                 },"projects_to_analyze": {
@@ -872,6 +958,14 @@ isOneToOne: true
                   Relationships: [
                     
                   ]
+                },"triage_classee": {
+                  Row: {
+                    "architect": string | null,"architect_last_sent_at": string | null,"architect_relevant_90d": number | null,"architect_replies": number | null,"best_score": number | null,"canton": string,"commune": string | null,"companies_count": number | null,"company_ids": (string)[] | null,"created_at": string,"decision": string | null,"due_today": boolean | null,"has_applicant_address": boolean | null,"has_architect_address": boolean | null,"has_architect_name": boolean | null,"has_email": boolean | null,"has_phone": boolean | null,"inquiry_end": string | null,"kind": string,"liasse_regle": string | null,"lots_cfc": (string)[] | null,"offer_deadline": string | null,"project_id": string,"published_on": string | null,"size": string | null,"snooze_until": string | null,"snooze_until_permit": boolean | null,"source": string,"window_end": string | null,"work_type": string | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
                 }
           }
           Functions: {
@@ -880,6 +974,16 @@ isOneToOne: true
                            },
 "commune_key":
 { Args: { "value": string }; Returns: string
+                           },
+"content_holes":
+{ Args: { "p_content": Json,"p_kind": string }; Returns: {
+              "champ": string,"champ_fiche": string,"contexte": string,"indice": number,"jeton": string,"libelle": string,"ordre": number,"rang": number
+            }[]
+                           },
+"content_texts":
+{ Args: { "p_content": Json,"p_kind": string }; Returns: {
+              "champ": string,"indice": number,"ord_champ": number,"texte": string
+            }[]
                            },
 "day_counts":
 { Args: { "p_today": string }; Returns: Json
@@ -892,9 +996,17 @@ isOneToOne: true
 "day_stakes":
 { Args: { "p_today": string }; Returns: Json
                            },
+"decide_liasse":
+{ Args: { "p_project_ids": (string)[],"p_regle": string,"p_today": string }; Returns: Json
+                           },
+"draft_holes":
+{ Args: { "p_draft"?: string }; Returns: {
+              "champ": string,"champ_fiche": string,"company_id": string,"contexte": string,"draft_id": string,"indice": number,"jeton": string,"libelle": string,"ordre": number,"project_id": string,"rang": number
+            }[]
+                           },
 "draft_readiness":
 { Args: { "p_draft"?: string,"p_today": string }; Returns: {
-              "common_message": boolean,"company_id": string,"draft_id": string,"empty_text": boolean,"kind": string,"missing_recipient": boolean,"placeholders": number,"project_id": string,"sendable": boolean,"window_closed_on": string
+              "common_message": boolean,"company_id": string,"draft_id": string,"empty_text": boolean,"fiche_manques": number,"holes": number,"kind": string,"letter_ready": boolean,"missing_recipient": boolean,"placeholders": number,"project_id": string,"questions_ready": boolean,"sendable": boolean,"window_closed_on": string
             }[]
                            },
 "index_price_items":
@@ -905,6 +1017,9 @@ isOneToOne: true
                            },
 "is_team_member":
 { Args: Record<PropertyKey, never>; Returns: boolean
+                           },
+"lots_cfc_of":
+{ Args: { "p_raw": Json }; Returns: (string)[]
                            },
 "lv95_to_lat":
 { Args: { "e": number,"n": number }; Returns: number
@@ -931,7 +1046,7 @@ isOneToOne: true
 { Args: { "p_project": string,"p_today": string }; Returns: Json
                            },
 "project_overview":
-{ Args: { "p_canton"?: string,"p_commune"?: string,"p_company"?: string,"p_kind"?: string,"p_limit"?: number,"p_q"?: string,"p_today": string,"p_view"?: string }; Returns: Json
+{ Args: { "p_canton"?: string,"p_commune"?: string,"p_company"?: string,"p_etat"?: string,"p_kind"?: string,"p_limit"?: number,"p_q"?: string,"p_registre"?: boolean,"p_today": string,"p_view"?: string }; Returns: Json
                            },
 "record_quote_signal":
 { Args: { "p_alertable": boolean,"p_kind": string,"p_quote_id": string }; Returns: {
@@ -945,6 +1060,9 @@ isOneToOne: true
                            },
 "triage_missed":
 { Args: { "p_from": string,"p_to": string }; Returns: number
+                           },
+"undo_liasse":
+{ Args: { "p_liasse": string }; Returns: Json
                            },
 "won_wall":
 { Args: { "p_year": number }; Returns: {

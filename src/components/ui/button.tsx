@@ -2,16 +2,17 @@ import Link from "next/link";
 import { LoaderCircle } from "lucide-react";
 import { cn } from "./cn";
 
-export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "success";
+export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 export type ButtonSize = "sm" | "md" | "lg";
 
-// Bouton principal à l'encre dans les deux modes (dans l'espace client, l'encre de l'entreprise) ; le bleu plan reste aux liens.
+// Bouton principal à l'encre dans les deux modes (dans l'espace client, l'encre de l'entreprise) ; l'accent reste aux liens.
+// Le bord du secondaire et du danger suit --trait-champ (2 px en Soleil, 1 px figé dans l'espace client). « Supprimer » n'est
+// ni une erreur ni « à vous » : contour d'encre, l'icône de l'appelant dit le geste. Le vert est le passé, jamais un bouton.
 const VARIANTS: Record<ButtonVariant, string> = {
   primary: "bg-ink text-on-ink hover:bg-ink-hover",
-  secondary: "border border-line-strong bg-surface text-fg hover:border-faint hover:bg-surface-2",
+  secondary: "border-[length:var(--trait-champ)] border-line-strong bg-surface text-fg hover:border-faint hover:bg-surface-2",
   ghost: "text-fg-2 hover:bg-surface-2 hover:text-fg",
-  danger: "bg-danger text-on-solid hover:bg-danger/90",
-  success: "bg-success text-on-solid hover:bg-success/90",
+  danger: "border-[length:var(--trait-champ)] border-fg bg-surface text-fg hover:bg-surface-2",
 };
 
 // Hauteurs (jetons de globals.css) : 40 px à la souris ; au doigt, 44 px et 48 px pour le bouton principal moyen. La petite
@@ -49,7 +50,7 @@ type ButtonOwnProps = {
   loading?: boolean;
 };
 
-/** Bouton : primary (action principale, une par zone, à l'encre), secondary, ghost, danger, success ; tailles sm, md, lg (48 px). */
+/** Bouton : primary (action principale, une par zone, à l'encre), secondary, ghost, danger (contour d'encre) ; tailles sm, md, lg (48 px). */
 export function Button({
   variant,
   size,

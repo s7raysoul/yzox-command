@@ -21,7 +21,7 @@ import type { DossierExtraction } from "@/dossiers/schema";
 import type { EstimatePosition } from "@/estimates/positions";
 import { requireUser } from "@/lib/auth";
 import { longDateTime, relativeDateTime, shortDate, todayZurich } from "@/lib/format";
-import { originHref } from "@/lib/origins";
+import { originHref, originParam } from "@/lib/origins";
 import { officialReference, vaudFaoNumber } from "@/lib/references";
 import { CFC_LABELS, SOURCE_LABELS } from "@/lib/referentiels";
 import { displayHeading } from "@/lib/sentence-case";
@@ -40,9 +40,11 @@ import { LieuEntete } from "./lieu-entete";
 import { LieuEntreprises, type LieuCompany } from "./lieu-entreprises";
 import { LieuRefresh } from "./lieu-refresh";
 import { ProjectNotes } from "./notes";
+import { BarreDecision, TriageDecisionProvider } from "./triage-decision";
 
+// Une confiance est une lecture de l'IA, pas un fait passé : jamais le vert et la coche d'« Envoyé ».
 const CONFIDENCE_LABELS: Record<string, { label: string; tone: BadgeTone }> = {
-  haute: { label: "Confiance haute", tone: "success" },
+  haute: { label: "Confiance haute", tone: "neutral" },
   moyenne: { label: "Confiance moyenne", tone: "neutral" },
   faible: { label: "Confiance faible", tone: "neutral" },
 };
@@ -201,9 +203,11 @@ export default async function ProjectPage({
   if (!project) notFound();
 
   // Origine de la fiche (`?depuis=`, et la liste de Projets restituée) : le retour y mène, les pages ouvertes d'ici la gardent.
-  const origin = originHref(typeof query.depuis === "string" ? query.depuis : null, typeof query.liste === "string" ? query.liste : null);
+  const depuis = typeof query.depuis === "string" ? query.depuis : null;
+  const origin = originHref(depuis, typeof query.liste === "string" ? query.liste : null);
   const back = origin ? { href: origin.href, label: origin.label } : { href: "/projets", label: "Projets" };
-  const originQuery = origin ? new URLSearchParams({ depuis: origin.origin }) : null;
+  // originParam garde l'identifiant (architecte:<uuid>) : la page suivante revient à la même fiche d'architecte.
+  const originQuery = origin ? new URLSearchParams({ depuis: originParam(depuis) ?? origin.origin }) : null;
   if (originQuery && origin?.origin === "projets" && origin.href.includes("?")) originQuery.set("liste", origin.href.slice(origin.href.indexOf("?") + 1));
   const contactHref = `/projets/${id}/contact${originQuery ? `?${originQuery}` : ""}`;
   // Un brouillon ouvert depuis l'accueil ou À valider y revient lui-même ; ouvert d'ici, il revient à cette fiche.
@@ -255,7 +259,7 @@ export default async function ProjectPage({
       .slice(0, MAX_MESSAGE_COMPANIES);
   const relevantCompanies = byRelevance(2);
   const keepCompanies = relevantCompanies.length > 0 ? relevantCompanies : byRelevance(1);
-  // Le message commun ne reprend pas une entreprise qui a déjà écrit pour ce chantier (« On y va » l'écarte aussi).
+  // Le message commun ne reprend pas une entreprise qui a déjà écrit pour ce chantier (« Garder » l'écarte aussi).
   const messageCompanies = byRelevance(2, true);
   // Message commun : proposé dès que deux entreprises pertinentes n'ont pas encore écrit, ou rappelé s'il existe déjà (enquêtes seulement).
   const activeContact = contact && contact.status !== "ignore" ? contact : null;
@@ -403,7 +407,8 @@ export default async function ProjectPage({
           </Meta>
         }
         actions={
-          <ButtonLink href={`/devis/nouveau?projet=${project.id}`} icon={<FilePlus2 aria-hidden />}>
+          // Ancre #plans : « Plan publié » de la carte du Tri (Neuchâtel) mène ici, au devis sur les plans publiés.
+          <ButtonLink id="plans" href={`/devis/nouveau?projet=${project.id}`} icon={<FilePlus2 aria-hidden />} className="scroll-mt-24">
             Devis sur plans
           </ButtonLink>
         }
@@ -419,10 +424,10 @@ export default async function ProjectPage({
               end={isTender ? project.offer_deadline : project.inquiry_end}
               endTime={isTender ? project.offer_deadline : null}
               endLabel={isTender ? "Délai d'offre" : "Fin d'enquête"}
-              startLabel={project.canton === "GE" ? "Déposé le" : undefined}
+              startLabel={project.canton === "GE" && !isTender ? "Déposé le" : undefined}
               today={zurichToday}
             />
-            {/* Au téléphone, « Le bâtiment » passe sous toute la colonne principale : sa version courte arrive ici, avant les entreprises. */}
+            {/* Au téléphone, « Ce qui existe sur la parcelle » passe sous toute la colonne principale : sa version courte arrive ici, avant les entreprises. */}
             {summary && <p className="text-small text-fg-2 xl:hidden">{summary}</p>}
           </>
         }
@@ -433,10 +438,9 @@ export default async function ProjectPage({
       {/* Deux colonnes dès 1280 px : en dessous, la colonne principale serait trop étroite à côté du menu. */}
       <div className="grid items-start gap-6 xl:grid-cols-12 xl:gap-8">
         <div className="min-w-0 space-y-6 xl:col-span-8 xl:space-y-8">
-          <LieuEntreprises
+          {/* Décision du tri : la ligne « Décision » du panneau et la barre du pouce, dernier enfant de cette colonne, partagent son état. */}
+          <TriageDecisionProvider
             projectId={project.id}
-            tender={isTender}
-            dossierDone={dossier?.status === "done"}
             decision={
               triage
                 ? {
@@ -449,71 +453,81 @@ export default async function ProjectPage({
                   }
                 : null
             }
-            keepCompanyIds={keepCompanies.map((c) => c.id)}
+            companyIds={keepCompanies.map((c) => c.id)}
+            tender={isTender}
             permit={project.source === "vd_camac" && !isTender}
             inquiryEnd={isTender ? null : project.inquiry_end}
             today={zurichToday}
-            common={commonMessage ? { contact: activeContact, companyIds: messageCompanies.map((c) => c.id), href: contactHref } : null}
-            primary={primaryCompany ? toLine(primaryCompany) : null}
-            listed={listedCompanies}
-            hidden={hiddenCompanies}
-            disabledNote={
-              otherMatches.length > 0
-                ? `Aussi pertinent pour des entreprises désactivées : ${otherMatches
-                    .map((m) => `${companyNames.get(m.company_id ?? "")} (${SCORE_LABELS[m.score ?? 1]?.toLowerCase()})`)
-                    .join(", ")}.`
-                : null
-            }
-          />
+          >
+            <LieuEntreprises
+              projectId={project.id}
+              tender={isTender}
+              dossierDone={dossier?.status === "done"}
+              today={zurichToday}
+              common={commonMessage ? { contact: activeContact, companyIds: messageCompanies.map((c) => c.id), href: contactHref } : null}
+              primary={primaryCompany ? toLine(primaryCompany) : null}
+              listed={listedCompanies}
+              hidden={hiddenCompanies}
+              garderEnBarre={!triage && keepCompanies.length > 0}
+              disabledNote={
+                otherMatches.length > 0
+                  ? `Aussi pertinent pour des entreprises désactivées : ${otherMatches
+                      .map((m) => `${companyNames.get(m.company_id ?? "")} (${SCORE_LABELS[m.score ?? 1]?.toLowerCase()})`)
+                      .join(", ")}.`
+                  : null
+              }
+            />
 
-          {/* Au téléphone, les images viennent après l'action de la fiche ; dès 1024 px, elles sont dans l'en-tête. */}
-          {point && geo && (
-            <LieuEntete geo={geo} point={point} commune={commune} parcel={placeFacts?.parcel ?? null} pending={placePending} layout="phone" />
-          )}
+            {/* Au téléphone, les images viennent après l'action de la fiche ; dès 1024 px, elles sont dans l'en-tête. */}
+            {point && geo && (
+              <LieuEntete geo={geo} point={point} commune={commune} parcel={placeFacts?.parcel ?? null} pending={placePending} layout="phone" />
+            )}
 
-          {quotes && quotes.length > 0 && (
-            <Panel title="Devis sur plans" description="Devis établis depuis ce projet." flush>
-              <ul className={cn(listClass, "border-t border-line")}>
-                {quotes.map((q) => {
-                  const status = quoteStatus(q);
-                  return (
-                    <li key={q.id}>
-                      <Link href={`/entreprises/${q.company_id}/devis/${q.id}`} className={rowClass}>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
-                            <p className="min-w-0 font-medium break-words text-fg">{q.companies?.name ?? companyNames.get(q.company_id)}</p>
-                            <Badge tone={status.tone} dot={status.dot}>
-                              {status.label}
-                            </Badge>
+            {quotes && quotes.length > 0 && (
+              <Panel title="Devis sur plans" description="Devis établis depuis ce projet." flush>
+                <ul className={cn(listClass, "border-t border-line")}>
+                  {quotes.map((q) => {
+                    const status = quoteStatus(q);
+                    return (
+                      <li key={q.id}>
+                        <Link href={`/entreprises/${q.company_id}/devis/${q.id}`} className={rowClass}>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+                              <p className="min-w-0 font-medium break-words text-fg">{q.companies?.name ?? companyNames.get(q.company_id)}</p>
+                              <Badge tone={status.tone} dot={status.dot}>
+                                {status.label}
+                              </Badge>
+                            </div>
+                            <Meta className="mt-1">
+                              <MetaItem kind="reference">N° {q.number}</MetaItem>
+                              <MetaItem kind="date">Créé le {shortDate(q.created_at, zurichToday)}</MetaItem>
+                            </Meta>
                           </div>
-                          <Meta className="mt-1">
-                            <MetaItem kind="reference">N° {q.number}</MetaItem>
-                            <MetaItem kind="date">Créé le {shortDate(q.created_at, zurichToday)}</MetaItem>
-                          </Meta>
-                        </div>
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            </Panel>
-          )}
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </Panel>
+            )}
 
-          <Panel title={isTender ? "Annonce publique" : "Avis d'enquête"}>
-            <div className="space-y-5">
-              {project.description && <p className="max-w-[72ch] whitespace-pre-line text-fg-2">{project.description}</p>}
-              <dl className="grid gap-x-6 sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)] sm:gap-y-3">
-                {noticeFacts
-                  .filter(([, value]) => value)
-                  .map(([label, value]) => (
-                    <div key={label} className="contents">
-                      <dt className="text-small text-muted sm:text-body">{label}</dt>
-                      <dd className="mb-3 min-w-0 break-words text-fg tabular-nums sm:mb-0">{value}</dd>
-                    </div>
-                  ))}
-              </dl>
-            </div>
-          </Panel>
+            <Panel title={isTender ? "Annonce publique" : "Avis d'enquête"}>
+              <div className="space-y-5">
+                {project.description && <p className="max-w-[72ch] whitespace-pre-line text-fg-2">{project.description}</p>}
+                <dl className="grid gap-x-6 sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)] sm:gap-y-3">
+                  {noticeFacts
+                    .filter(([, value]) => value)
+                    .map(([label, value]) => (
+                      <div key={label} className="contents">
+                        <dt className="text-small text-muted sm:text-body">{label}</dt>
+                        <dd className="mb-3 min-w-0 break-words text-fg tabular-nums sm:mb-0">{value}</dd>
+                      </div>
+                    ))}
+                </dl>
+              </div>
+            </Panel>
+            <BarreDecision />
+          </TriageDecisionProvider>
         </div>
 
         <aside className="min-w-0 space-y-6 xl:col-span-4 xl:space-y-8">

@@ -107,7 +107,7 @@ export function FollowUpItem({
     );
   } else if (canSend) {
     strong = (
-      <Button variant="success" size="sm" icon={<Send aria-hidden />} loading={pending && running === "send"} onClick={() => askToSend(recipient)}>
+      <Button variant="primary" size="sm" icon={<Send aria-hidden />} loading={pending && running === "send"} onClick={() => askToSend(recipient)}>
         {pending && running === "send" ? "Envoi…" : "Valider et envoyer"}
       </Button>
     );
@@ -118,7 +118,7 @@ export function FollowUpItem({
         <a
           href={mailto.href}
           onClick={() => rememberDraftOutbound({ kind: "relance", id: followUpId, recipient, project })}
-          className={buttonClass({ variant: "success", size: "sm" })}
+          className={buttonClass({ variant: "primary", size: "sm" })}
         >
           <Mail aria-hidden />
           Ouvrir dans ma messagerie
@@ -229,7 +229,7 @@ export function FollowUpItem({
               {saving && intent === "save" ? "Enregistrement…" : "Enregistrer"}
             </Button>
             {canSend && (
-              <Button type="submit" name="intent" value="send" variant="success" icon={<Send aria-hidden />} loading={saving && intent === "send"}>
+              <Button type="submit" name="intent" value="send" variant="primary" icon={<Send aria-hidden />} loading={saving && intent === "send"}>
                 {saving && intent === "send" ? "Envoi…" : "Valider et envoyer"}
               </Button>
             )}

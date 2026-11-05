@@ -1,11 +1,11 @@
-import { CircleAlert, CircleCheck, FileDown, Mail, Sparkles, TriangleAlert } from "lucide-react";
+import { CircleCheck, FileDown, Mail, PenLine, Sparkles, TriangleAlert } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { getCompanyMarks } from "@/brand/company-marks";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
-import { buttonClass } from "@/components/ui/button";
+import { ButtonLink, buttonClass } from "@/components/ui/button";
 import { Deadline } from "@/components/ui/deadline";
 import { EmptyState } from "@/components/ui/empty-state";
 import { MetaItem } from "@/components/ui/meta";
@@ -17,13 +17,15 @@ import { docTypeShort, matchDocTypes } from "@/documents/types";
 import { contactMailto } from "@/contacts/content";
 import { requireUser } from "@/lib/auth";
 import { relativeDateTime, shortDate, todayZurich } from "@/lib/format";
-import { originHref } from "@/lib/origins";
+import { originHref, originParam } from "@/lib/origins";
 import { displayHeading } from "@/lib/sentence-case";
 import { UUID_RE } from "@/lib/validation";
 import { mailSettingsSummary } from "@/mail/send";
 import { bidderInfo } from "@/offers/bidder";
 import type { OfferContent, OfferKind } from "@/offers/draft";
-import { outgoingEmail } from "@/offers/emails";
+import { outgoingEmail, signatureBlock } from "@/offers/emails";
+import { lireTrou, type Trou } from "@/offers/holes";
+import { ficheHref, phraseWord } from "@/offers/readiness";
 import { memberOptions } from "@/team/members";
 import { AssignSelect } from "../../../../assign-select";
 import { ofName, shortCompanyName } from "../../../../tri/labels";
@@ -31,11 +33,14 @@ import { PageHeader } from "../../../../page-header";
 import { saveDraft } from "../actions";
 import { GenerateButton } from "../generate-button";
 import { DraftEditor } from "./draft-editor";
+import { TrousEditeur, type TrousFinal } from "./trous";
 
+// « À vérifier » : l'IA doute que la pièce soit exigée (draft.ts) ; le doute se lit au tireté et au triangle, comme partout.
+// « Dans la fiche » reste neutre : le vert dit le passé (gagné, signé, parti).
 const CHECKLIST_STATUS: Record<string, { label: string; tone: BadgeTone }> = {
-  dans_le_profil: { label: "Dans la fiche", tone: "success" },
-  a_preparer: { label: "À préparer", tone: "signal" },
-  a_verifier: { label: "À vérifier", tone: "neutral" },
+  dans_le_profil: { label: "Dans la fiche", tone: "neutral" },
+  a_preparer: { label: "À préparer", tone: "neutral" },
+  a_verifier: { label: "À vérifier", tone: "warning" },
 };
 
 /** Pièces demandées couvertes par le dossier administratif de l'entreprise (correspondance par mots-clés : indication). */
@@ -103,7 +108,7 @@ function backLink(projectId: string, depuis: string | null, liste: string | null
   const origin = originHref(depuis, liste);
   if (origin && (origin.origin === "a-valider" || origin.origin === "accueil")) return { href: origin.href, label: origin.label };
   const query = new URLSearchParams();
-  if (origin) query.set("depuis", origin.origin);
+  if (origin) query.set("depuis", originParam(depuis) ?? origin.origin);
   if (origin?.origin === "projets" && liste) query.set("liste", liste);
   const search = query.toString();
   return { href: `/projets/${projectId}${search ? `?${search}` : ""}`, label: "Projet" };
@@ -114,9 +119,10 @@ export default async function OfferPage({
   searchParams,
 }: {
   params: Promise<{ id: string; companyId: string }>;
-  searchParams: Promise<{ depuis?: string; liste?: string }>;
+  searchParams: Promise<{ depuis?: string; liste?: string; trous?: string }>;
 }) {
-  const [{ id, companyId }, { depuis, liste }] = await Promise.all([params, searchParams]);
+  const [{ id, companyId }, { depuis, liste, trous: trousParam }] = await Promise.all([params, searchParams]);
+  const modeTrous = trousParam === "1";
   const { supabase } = await requireUser();
 
   const [offer, { data: draft }, members, marks] = await Promise.all([
@@ -145,6 +151,57 @@ export default async function OfferPage({
   const today = todayZurich();
   const hasChecks = Boolean(content && (content.internal_notes.length > 0 || checklist.length > 0 || kind === "offre"));
 
+  // Trous des textes qui sortent (draft_holes, brouillon ouvert seulement) : la liste du mode « trou par trou », sinon leur
+  // nombre pour « Remplir les trous (8) ». Une lettre qui ne peut plus partir (fenêtre fermée, message commun) n'a aucun trou
+  // à remplir : les remplir ne la ferait pas partir (comme À valider).
+  const open = draft?.status === "brouillon" || draft?.status === "pret";
+  const [holesRead, readinessRead] = await Promise.all([
+    draft && open && modeTrous ? supabase.rpc("draft_holes", { p_draft: draft.id }) : null,
+    draft && open ? supabase.rpc("draft_readiness", { p_today: today, p_draft: draft.id }) : null,
+  ]);
+  const trous = (holesRead?.data ?? []).flatMap((row): Trou[] => {
+    const trou = lireTrou(row);
+    return trou ? [trou] : [];
+  });
+  const readiness = readinessRead?.data?.[0];
+  const vivante = Boolean(readiness && !readiness.window_closed_on && !readiness.common_message);
+  const holeCount = vivante && readiness ? readiness.holes : 0;
+  // Adresse de cette page, avec ou sans le mode « trou par trou » ; depuis et liste gardés pour le retour.
+  const pageHref = (withHoles: boolean) => {
+    const query = new URLSearchParams();
+    if (withHoles) query.set("trous", "1");
+    if (depuis) query.set("depuis", depuis);
+    if (liste) query.set("liste", liste);
+    const search = query.toString();
+    return `/projets/${project.id}/offre/${company.id}${search ? `?${search}` : ""}`;
+  };
+  const feuilleOrigin = depuis === "a-valider" || depuis === "accueil" || depuis === "tri" ? `&depuis=${depuis}` : "";
+  // Renseignements vides du Word d'une offre : à 0 trou, la lettre n'est pas prête pour autant (ils restent « [à compléter] »).
+  const word =
+    kind === "offre" && readiness && readiness.fiche_manques > 0
+      ? {
+          text: phraseWord(readiness.fiche_manques, mark?.short ?? shortCompanyName(company.name)),
+          href: depuis === "a-valider" ? ficheHref(company.id) : `/entreprises/${company.id}#administratif`,
+        }
+      : null;
+  // Geste final du mode « trou par trou », à 0 trou : rien ne part sans lui.
+  const final: TrousFinal | null = !draft
+    ? null
+    : kind === "prise_de_contact" && recipient && email
+      ? { kind: "mailto", label: "Ouvrir dans la messagerie", href: contactMailto(recipient, email.subject, email.text).href }
+      : kind === "offre"
+        ? { kind: "word", label: "Télécharger l'offre (Word)", href: `/api/offres/${draft.id}/docx` }
+        : { kind: "lien", label: "Retour à À valider", href: "/a-valider" };
+  // Signature de la fiche en une ligne, que l'e-mail et la lettre ajoutent déjà ; null sans signataire ni signature.
+  const signatureLine =
+    company.signatory_name?.trim() || company.signature?.trim()
+      ? signatureBlock(company)
+          .split("\n")
+          .map((line) => line.trim())
+          .filter(Boolean)
+          .join(", ")
+      : null;
+
   return (
     <div className="space-y-8 lg:space-y-10">
       <PageHeader
@@ -157,7 +214,7 @@ export default async function OfferPage({
             <MetaItem kind="company" marks={mark ? [{ letters: mark.letters, material: mark.material }] : undefined}>
               {company.name}
             </MetaItem>
-            <Deadline date={project.offer_deadline} label="Délai d'offre" today={today} showDate />
+            <Deadline date={project.offer_deadline} label="Délai d'offre" passe="Délai d'offre passé" today={today} showDate />
           </span>
         }
         actions={
@@ -203,6 +260,13 @@ export default async function OfferPage({
                 : "Rien ne part sans votre geste : depuis l'application quand l'envoi est réglé, sinon depuis votre messagerie (À valider)."
             }
             className="xl:col-span-8"
+            action={
+              !modeTrous && holeCount > 0 ? (
+                <ButtonLink href={pageHref(true)} size="sm" icon={<PenLine aria-hidden />}>
+                  Remplir les trous ({holeCount})
+                </ButtonLink>
+              ) : undefined
+            }
           >
             {draft.sent_at && (
               <p className="mb-6 flex items-start gap-2.5 rounded-control bg-success-soft px-3 py-2.5 text-small text-success">
@@ -216,15 +280,37 @@ export default async function OfferPage({
                 </span>
               </p>
             )}
-            <DraftEditor
-              kind={kind}
-              content={content}
-              status={draft.status}
-              recipient={recipient}
-              sendFrom={mailSettings?.smtp_user ?? null}
-              sentAt={draft.sent_at}
-              action={saveDraft.bind(null, draft.id)}
-            />
+            {/* Trou par trou : un brouillon ouvert qui peut encore partir ; sinon l'éditeur complet, qui dit son état. */}
+            {modeTrous && final && open && vivante ? (
+              <TrousEditeur
+                key={draft.id}
+                draftId={draft.id}
+                trous={trous}
+                content={content}
+                company={{
+                  short: mark?.short ?? shortCompanyName(company.name),
+                  signatory_name: company.signatory_name,
+                  phone: company.phone,
+                  email: company.email,
+                  base_locality: company.base_locality,
+                }}
+                signature={signatureLine}
+                final={final}
+                word={word}
+                quitHref={pageHref(false)}
+                feuilleHref={`/entreprises/feuille?entreprise=${company.id}${feuilleOrigin}`}
+              />
+            ) : (
+              <DraftEditor
+                kind={kind}
+                content={content}
+                status={draft.status}
+                recipient={recipient}
+                sendFrom={mailSettings?.smtp_user ?? null}
+                sentAt={draft.sent_at}
+                action={saveDraft.bind(null, draft.id)}
+              />
+            )}
           </Panel>
 
           <aside className="min-w-0 space-y-6 xl:col-span-4">
@@ -238,21 +324,21 @@ export default async function OfferPage({
             </Panel>
 
             {content.missing_info.length > 0 && (
-              <section className="rounded-panel bg-warning-soft p-5 lg:p-6">
-                <h2 className="flex items-center gap-2 font-display text-section text-warning">
-                  <TriangleAlert aria-hidden />
+              <section className="rounded-panel a-verifier p-5 lg:p-6">
+                <h2 className="flex items-center gap-2 font-display text-section text-fg">
+                  <TriangleAlert className="text-accent" aria-hidden />
                   À compléter
                 </h2>
-                <ul className="mt-3 list-disc space-y-1.5 pl-5 text-fg-2 marker:text-warning">
+                <ul className="mt-3 list-disc space-y-1.5 pl-5 text-fg-2 marker:text-faint">
                   {content.missing_info.map((m, i) => (
                     <li key={i}>{m}</li>
                   ))}
                 </ul>
                 <Link
                   href={`/entreprises/${company.id}`}
-                  className="mt-3 inline-flex min-h-10 items-center text-small font-medium text-accent underline underline-offset-2 lg:min-h-8"
+                  className="mt-3 inline-flex min-h-11 items-center text-small font-medium text-accent underline underline-offset-2 pointer-fine:min-h-8"
                 >
-                  Compléter la fiche de {company.name}
+                  Compléter la fiche {ofName(company.name)}
                 </Link>
               </section>
             )}
@@ -293,9 +379,11 @@ export default async function OfferPage({
                                   </span>
                                 </p>
                               )}
+                              {/* Document expiré : sorti du dossier (jaune biffé, comme dans le dossier de l'entreprise), pas une
+                                  erreur ; le jaune n'est jamais un texte, il est dans le carré. */}
                               {coverage[i].expired.length > 0 && (
-                                <p className="mt-1 flex items-start gap-1.5 text-danger">
-                                  <CircleAlert className="mt-px size-4" aria-hidden />
+                                <p className="mt-1 flex items-start gap-1.5 text-fg-2">
+                                  <span aria-hidden className="biffure mt-[calc((var(--interligne-petite)-10px)/2)] size-2.5 shrink-0 rounded-[2px]" />
                                   <span className="min-w-0">
                                     {coverage[i].expired.length > 1 ? "Documents expirés" : "Document expiré"} :{" "}
                                     {coverage[i].expired.map((e) => docTypeShort(e.doc_type)).join(", ")}
@@ -322,7 +410,9 @@ export default async function OfferPage({
                         {info.map(([label, value]) => (
                           <div key={label} className="flex justify-between gap-3">
                             <dt className="text-muted">{label}</dt>
-                            <dd className={value ? "min-w-0 text-right break-words text-fg" : "text-right text-warning"}>{value ?? "à compléter"}</dd>
+                            <dd className={value ? "min-w-0 text-right break-words text-fg" : "text-right"}>
+                              {value ?? <Badge tone="warning">À compléter</Badge>}
+                            </dd>
                           </div>
                         ))}
                       </dl>

@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleAlert, Send } from "lucide-react";
+import { Send, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -33,7 +33,7 @@ export function ConfirmSendDialog({
       <div className="flex flex-col-reverse gap-2 p-5 sm:flex-row sm:justify-end">
         <Button onClick={onClose}>Annuler</Button>
         <Button
-          variant="success"
+          variant="primary"
           icon={<Send aria-hidden />}
           onClick={() => {
             onConfirm();
@@ -69,13 +69,13 @@ export function SendBlocked({
     <ul id={id} className="space-y-1 text-small text-muted">
       {missingRecipient && (
         <li className="flex items-start gap-1.5 md:justify-end">
-          <CircleAlert className="mt-px size-4 text-warning" aria-hidden />
+          <TriangleAlert className="mt-px size-4 shrink-0 text-accent" aria-hidden />
           <span>{recipientHint}</span>
         </li>
       )}
       {missingMailbox && (
         <li className="flex items-start gap-1.5 md:justify-end">
-          <CircleAlert className="mt-px size-4 text-warning" aria-hidden />
+          <TriangleAlert className="mt-px size-4 shrink-0 text-accent" aria-hidden />
           <span>
             Envoi non configuré pour l&apos;entreprise.
             {companyHref && (

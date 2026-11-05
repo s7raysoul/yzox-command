@@ -36,9 +36,10 @@ export function statusLabel({ kind, days }: DocumentStatus) {
   return `Expire dans ${days} jours`;
 }
 
+// À renouveler bientôt : cadre tireté « à vérifier » ; expiré : sorti du dossier, jaune biffé cerclé d'encre (pas une erreur).
 export const STATUS_BADGE: Record<DocumentStatusKind, string> = {
   valide: "bg-success-soft text-success",
-  bientot: "bg-warning-soft text-warning",
-  expire: "bg-danger-soft text-danger",
+  bientot: "a-verifier text-fg-2",
+  expire: "bg-sorti text-on-sorti ring-1 ring-inset ring-on-sorti",
   sans_date: "bg-surface-2 text-muted",
 };

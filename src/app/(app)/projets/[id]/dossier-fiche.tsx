@@ -1,5 +1,4 @@
 import { Check, ChevronDown, Minus, Phone, TriangleAlert } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { cn } from "@/components/ui/cn";
 import { Meta, MetaItem } from "@/components/ui/meta";
 import { ScoreBars } from "@/components/ui/score";
@@ -53,10 +52,11 @@ export function DossierFiche({ fiche, files, today }: { fiche: DossierExtraction
                 <li key={i} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 py-3">
                   <span className="min-w-0">
                     <span className={cn("font-medium", past ? "text-muted" : "text-fg")}>{d.label}</span>
+                    {/* « Obligatoire » au contour d'encre, comme dans l'Agenda : ni un jour ni une erreur. */}
                     {d.mandatory && (
-                      <Badge tone="danger" className="ml-2 align-middle">
+                      <span className="ml-2 inline-flex h-6 items-center rounded-full px-2.5 align-middle text-micro font-semibold whitespace-nowrap text-fg ring-1 ring-ink ring-inset">
                         Obligatoire
-                      </Badge>
+                      </span>
                     )}
                     {d.note && <span className="block text-small text-muted">{d.note}</span>}
                   </span>
@@ -130,12 +130,13 @@ export function DossierFiche({ fiche, files, today }: { fiche: DossierExtraction
       )}
 
       {fiche.attention_points.length > 0 && (
-        <section className="rounded-row bg-warning-soft p-4 sm:p-5">
-          <h3 className="flex items-center gap-2 text-body font-semibold font-stretch-normal tracking-normal text-warning">
-            <TriangleAlert aria-hidden />
+        // Points d'attention « à vérifier » : cadre tireté, lavis et triangle (le sens ne passe pas par la couleur seule).
+        <section className="a-verifier rounded-row p-4 sm:p-5">
+          <h3 className="flex items-center gap-2 text-body font-semibold font-stretch-normal tracking-normal text-fg">
+            <TriangleAlert className="text-accent" aria-hidden />
             Points d&apos;attention
           </h3>
-          <List items={fiche.attention_points} className="mt-2 text-fg-2 marker:text-warning" />
+          <List items={fiche.attention_points} className="mt-2 text-fg-2 marker:text-accent" />
         </section>
       )}
 

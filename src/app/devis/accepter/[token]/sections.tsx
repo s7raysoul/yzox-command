@@ -1,6 +1,6 @@
 import { CalendarClock, Check, ChevronRight, CircleCheck, Download, Globe, Mail, MailCheck, MapPin, MessageCircleQuestion, Phone, RotateCcw } from "lucide-react";
 import { MATERIAL_PATTERNS, type Material } from "@/brand/material";
-import { Badge } from "@/components/ui/badge";
+import { Badge } from "./vitrine-kit";
 import { buttonClass } from "@/components/ui/button";
 import { initials } from "@/components/ui/avatar";
 import { cn } from "@/components/ui/cn";

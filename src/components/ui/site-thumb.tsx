@@ -18,7 +18,8 @@ const CROSSHAIR = "M-11 0H-4M4 0H11M0-11V-4M0 4V11";
 
 /**
  * Vue aérienne autour du chantier : grille de 5 × 3 tuiles de 256 px, le chantier au centre du cadre, sous une croix de visée.
- * Image réelle : ni voile ni filtre, même en mode sombre. La hauteur se donne par className (au plus 512 px).
+ * Image réelle, sans voile ; dans la nuit de la coque, atténuée par globals.css (.site-thumb img), entière en Soleil et dans
+ * l'espace client. La hauteur se donne par className (au plus 512 px).
  * zoom : 17 (Tri, environ 0,8 m par pixel), 18 pour la parcelle d'un chantier signé ou d'un devis (deux fois plus près) ;
  * sur la fiche du lieu, 17 ou 16 quand la parcelle ne tient pas dans le cadre au zoom 18 (parcelZoom).
  * Sans coordonnées (appels d'offres simap) : plaque neutre avec la commune.
@@ -38,7 +39,7 @@ export function SiteThumb({
 }) {
   if (lat == null || lon == null || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 85) {
     return (
-      <div className={cn("flex flex-col items-center justify-center gap-1.5 bg-surface-2 px-4 text-center text-small text-muted", className)}>
+      <div className={cn("site-thumb flex flex-col items-center justify-center gap-1.5 bg-surface-2 px-4 text-center text-small text-muted", className)}>
         <MapPinOff className="size-5" aria-hidden />
         <span>{label || "Lieu non publié"}</span>
       </div>
@@ -57,7 +58,7 @@ export function SiteThumb({
     <div
       role="img"
       aria-label={label ? `Vue aérienne autour du chantier, ${label}` : "Vue aérienne autour du chantier"}
-      className={cn("@container relative overflow-hidden bg-surface-2 select-none", className)}
+      className={cn("site-thumb @container relative overflow-hidden bg-surface-2 select-none", className)}
     >
       {/* Cadre posé sur un demi-pixel : les bords lissés de deux tuiles voisines s'additionnent (plus-lighter, dans un groupe isolé)
           au lieu de laisser passer le fond en un trait sombre entre les rangées. */}

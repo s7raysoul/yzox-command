@@ -146,7 +146,7 @@ export function DraftEditor({
             name="intent"
             // « Renvoyer » seulement pour un brouillon déjà parti quand la page a été ouverte : un ancien onglet ne renvoie pas.
             value={sentAt ? "resend" : "send"}
-            variant="success"
+            variant="primary"
             icon={<Send aria-hidden />}
             loading={pending && intent === "send"}
             disabled={pending}
