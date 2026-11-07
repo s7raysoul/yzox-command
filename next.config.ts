@@ -1,5 +1,17 @@
 import type { NextConfig } from "next";
 
+// En-têtes de sécurité de toutes les réponses (pages, API, manifeste, service worker, fichiers de public/).
+// - Aucune page ne peut être encadrée par un autre site (clickjacking) : X-Frame-Options pour les anciens
+//   navigateurs, frame-ancestors pour les autres. L'application n'encadre aucune de ses propres pages.
+// - La CSP ne contient volontairement que frame-ancestors : script-src, img-src, etc. restent ouverts tant qu'une
+//   politique complète n'a pas été essayée sur la page client du devis (vue aérienne geo.admin.ch, signature, PDF).
+const securityHeaders = [
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+];
+
 // Cache Components désactivé : application interne où chaque page dépend de
 // l'utilisateur connecté, le rendu dynamique classique suffit.
 const nextConfig: NextConfig = {
@@ -19,6 +31,17 @@ const nextConfig: NextConfig = {
   // pas) : sur l'adresse des devis d'une entreprise, /_next/image?url=/icon.png ne doit pas servir l'icône de l'outil.
   images: {
     localPatterns: [{ pathname: "/ambiance/**", search: "" }],
+  },
+  // Pas d'en-tête « x-powered-by: Next.js ».
+  poweredByHeader: false,
+  // Les en-têtes valent pour toutes les adresses, y compris celle des devis d'un client : ils ne montrent rien de l'outil.
+  // La page du devis d'un client porte son jeton dans l'adresse : elle ne donne aucun référent aux sites où elle mène
+  // (la dernière règle qui correspond l'emporte pour une même clé).
+  async headers() {
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      { source: "/devis/accepter/:path*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
+    ];
   },
   experimental: {
     // Le proxy (session) met en mémoire le corps des requêtes : il doit accepter les dossiers d'appel d'offres (50 Mo max).
