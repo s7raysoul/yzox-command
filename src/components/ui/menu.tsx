@@ -3,13 +3,16 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { cn } from "./cn";
 
+// Éléments du menu : actions (menuitem) et choix d'une valeur (menuitemradio, « Je travaille pour »).
+const ITEM_SELECTOR = '[role="menuitem"], [role="menuitemradio"]';
+
 function menuItems(list: HTMLElement | null) {
-  return [...(list?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+  return [...(list?.querySelectorAll<HTMLElement>(ITEM_SELECTOR) ?? [])];
 }
 
 /**
- * Menu déroulant accessible : bouton déclencheur (trigger), éléments role="menuitem" (liens ou boutons dans children).
- * Flèches haut/bas pour naviguer, Échap ferme et rend le focus, clic à l'extérieur ferme.
+ * Menu déroulant accessible : bouton déclencheur (trigger), éléments role="menuitem" ou "menuitemradio" (liens ou boutons dans children).
+ * Flèches haut/bas pour naviguer, Échap ou un élément activé ferment et rendent le focus au bouton, clic à l'extérieur ferme.
  */
 export function Menu({
   trigger,
@@ -66,6 +69,9 @@ export function Menu({
     } else if (event.key === "End") {
       event.preventDefault();
       all[all.length - 1]?.focus();
+    } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      // Sans effet dans un menu vertical, mais elles ne doivent pas atteindre les raccourcis de la page (cartes du Tri).
+      event.preventDefault();
     } else if (event.key === "Tab") {
       setOpen(false);
     }
@@ -87,9 +93,14 @@ export function Menu({
       </button>
       {open && (
         <div
-          // Un clic sur un élément ferme le menu, juste après : un bouton d'envoi garde son formulaire le temps de l'envoyer.
+          // Un clic sur un élément ferme le menu, juste après : un bouton d'envoi garde son formulaire le temps de l'envoyer. Le
+          // focus revient au bouton, comme avec Échap : l'élément activé disparaît avec le menu.
           onClick={(event) => {
-            if ((event.target as HTMLElement).closest('[role="menuitem"]')) setTimeout(() => setOpen(false), 0);
+            if (!(event.target as HTMLElement).closest(ITEM_SELECTOR)) return;
+            setTimeout(() => {
+              setOpen(false);
+              button.current?.focus();
+            }, 0);
           }}
           className={cn(
             "absolute z-40 rounded-panel border border-line bg-surface p-1.5 shadow-overlay",

@@ -120,6 +120,11 @@ export function ficheHref(companyId: string) {
 
 export const FEUILLE_HREF = "/entreprises/feuille?depuis=a-valider";
 
+/** Feuille ouverte depuis À valider ; companyId : la feuille de cette seule entreprise, qui compte ses propres trous. */
+export function feuilleHref(companyId?: string | null) {
+  return companyId ? `/entreprises/feuille?entreprise=${companyId}&depuis=a-valider` : FEUILLE_HREF;
+}
+
 function emptyWords(kind: ReadinessRow["kind"]) {
   return kind === "offre" ? "la lettre d'accompagnement" : "le texte de l'e-mail";
 }
@@ -201,14 +206,15 @@ function draftLabel(row: FeuVertRow, companies: Map<string, FeuVertCompany>) {
 /**
  * Gestes qui rendent le plus de lettres prêtes : tri par unblocked, puis par touched, décroissants ; l'information sur
  * l'envoi direct (rien ne bloque : les brouillons partent par la messagerie) toujours en dernier. fiche : trous de fiche et
- * lettres concernées (day_counts.profile_holes et profile_holes_drafts), dits par « Remplir la feuille ». Une ligne peut
- * porter le titre court du chantier (title), repris dans les liens.
+ * lettres concernées (day_counts.profile_holes et profile_holes_drafts), dits par « Remplir la feuille » ; fiche.entreprise :
+ * l'entreprise du choix, dont ces nombres sont les trous, et la ligne mène à sa seule feuille (qui dit les mêmes). Une ligne
+ * peut porter le titre court du chantier (title), repris dans les liens.
  */
 export function feuVert(
   rows: FeuVertRow[],
   companies: FeuVertCompany[],
   withMail: ReadonlySet<string>,
-  fiche?: { trous: number; lettres: number },
+  fiche?: { trous: number; lettres: number; entreprise?: { id: string; short: string } | null },
 ): FeuVertItem[] {
   const byId = new Map(companies.map((c) => [c.id, c]));
   const waiting = rows.filter((r) => !r.letter_ready);
@@ -225,14 +231,16 @@ export function feuVert(
   if (sheetGaps.length > 0) {
     const order: ManqueFiche[] = ["signataire", "telephone", "email", "localite"];
     const gaps = order.filter((m) => sheetGaps.includes(m));
+    // Avec une entreprise, la feuille entière compterait les trous de toutes : celle de l'entreprise garde le même nombre.
+    const seule = fiche?.entreprise ?? null;
     items.push({
       key: "feuille",
-      title: "Remplir la feuille des entreprises",
+      title: seule ? `Remplir la feuille ${ofName(seule.short)}` : "Remplir la feuille des entreprises",
       detail: fiche && fiche.trous > 0 ? phraseFeuille(fiche.trous, fiche.lettres) : `Il manque ${manquesTexte(gaps)}${NBSP}: vos lettres auraient des trous.`,
       touched: fiche?.lettres ?? 0,
       // La feuille préremplit les trous de fiche, elle ne les remplit pas : aucune lettre n'est prête de ce seul geste.
       unblocked: 0,
-      links: [{ label: "Remplir la feuille", href: FEUILLE_HREF }],
+      links: [{ label: "Remplir la feuille", href: feuilleHref(seule?.id) }],
     });
   }
 

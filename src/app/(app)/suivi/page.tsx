@@ -4,14 +4,16 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { companyMarksFrom, type CompanyMark } from "@/brand/company-marks";
 import type { Material } from "@/brand/material";
+import { LIEN_TOUTES, entrepriseAffichee, entrepriseDuLien } from "@/companies/choix";
+import { getChoix, getEntreprisesActives } from "@/companies/choix-serveur";
 import { Avancement } from "@/components/ui/avancement";
 import { ButtonLink } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Deadline } from "@/components/ui/deadline";
 import { EmptyState } from "@/components/ui/empty-state";
-import { FilterTabs } from "@/components/ui/filter-tabs";
 import { Meta, MetaItem } from "@/components/ui/meta";
 import { Montant } from "@/components/ui/montant";
+import { Notice } from "@/components/ui/notice";
 import { PageCartouche, type CartoucheCell } from "@/components/ui/page-cartouche";
 import { Panel, listClass } from "@/components/ui/panel";
 import { Revele } from "@/components/ui/revele";
@@ -28,6 +30,8 @@ import { isSignedOnline, wonNet } from "@/quotes/amounts";
 import { hasClientLink, isToSign, sentLabel } from "@/quotes/channel";
 import { sigleDevis } from "@/quotes/sigle";
 import { clientLabel } from "@/today/rules";
+import { EntrepriseLien, LienToutes } from "../shell/entreprise-choix";
+import { ofName } from "../tri/labels";
 import { updateOutcome, updateQuoteOutcome } from "./actions";
 import { OutcomeSheetProvider, UpdateButton, type SheetItem } from "./outcome-sheet";
 import { avancementDe } from "./stages";
@@ -173,11 +177,12 @@ const EMPTY_VIEWS: Record<View, string> = {
   "gagne-mois": "Rien encore ce mois-ci.",
 };
 
-type Filters = { entreprise?: string; vue?: string; etape?: string; devis?: string; envoi?: string };
+type Filters = { entreprise?: string | string[]; vue?: string; etape?: string; devis?: string; envoi?: string };
 
-function suiviHref({ entreprise, vue, etape }: { entreprise?: string; vue?: string | null; etape?: string | null }) {
+/** Adresse du Suivi ; lien : l'entreprise de l'adresse (« toutes » ou une active), gardée ; sans lien, le choix de l'appareil. */
+function suiviHref({ lien, vue, etape }: { lien?: string; vue?: string | null; etape?: string | null }) {
   const params = new URLSearchParams();
-  if (entreprise) params.set("entreprise", entreprise);
+  if (lien) params.set("entreprise", lien);
   if (vue) params.set("vue", vue);
   if (etape) params.set("etape", etape);
   const query = params.toString();
@@ -366,13 +371,22 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
   const today = todayZurich();
   const month = monthFormat.format(new Date(`${today}T12:00:00Z`));
 
-  // Toutes les entreprises : sceaux et noms d'un message commun (une inactive compte comme voisine) ; seules les actives filtrent.
-  const { data: allCompanies } = await supabase.from("companies").select("id, name, is_active, mark_letters, cfc_codes").order("name");
+  // Toutes les entreprises : sceaux et noms d'un message commun ou d'une affaire d'une entreprise inactive (une inactive
+  // compte comme voisine). Entreprise montrée : celle du lien (?entreprise=), sinon celle de l'appareil.
+  const [{ data: allCompanies }, actives, choix] = await Promise.all([
+    supabase.from("companies").select("id, name, is_active, mark_letters, cfc_codes").order("name"),
+    getEntreprisesActives(),
+    getChoix(),
+  ]);
   const marks = companyMarksFrom(allCompanies ?? []);
-  const companies = (allCompanies ?? []).filter((c) => c.is_active);
-  const company = companies.find((c) => c.id === filters.entreprise);
+  const lien = entrepriseDuLien(filters.entreprise, actives);
+  const entrepriseId = entrepriseAffichee(lien, choix?.id ?? null);
+  const company = entrepriseId ? actives.find((c) => c.id === entrepriseId) : undefined;
   const view = VIEWS.find((code) => code === filters.vue) ?? null;
   const etape = filters.etape === "gagne" || filters.etape === "perdu" ? filters.etape : null;
+  // Lien direct (?devis=<id>, ?envoi=<id>) : l'affaire voulue, ouverte si elle est dans la liste affichée.
+  const wantedDevis = typeof filters.devis === "string" && UUID_RE.test(filters.devis) ? filters.devis.toLowerCase() : null;
+  const wantedEnvoi = !wantedDevis && typeof filters.envoi === "string" && UUID_RE.test(filters.envoi) ? filters.envoi.toLowerCase() : null;
 
   let offersQuery = supabase
     .from("offer_drafts")
@@ -388,10 +402,31 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
     offersQuery = offersQuery.eq("company_id", company.id);
     quotesQuery = quotesQuery.eq("company_id", company.id);
   }
-  const [{ data: sent }, { data: quotes }, joined] = await Promise.all([
+  // Avec une entreprise, l'affaire d'un lien direct est lue en même temps que la liste : si elle est d'une autre entreprise,
+  // la page le dit au lieu de ne rien ouvrir.
+  const [{ data: sent }, { data: quotes }, joined, wantedAffaire] = await Promise.all([
     offersQuery,
     quotesQuery,
     company ? joinedMessages(supabase, company.id) : [],
+    !company
+      ? null
+      : wantedDevis
+        ? supabase
+            .from("quotes")
+            .select("company_id")
+            .eq("id", wantedDevis)
+            .not("sent_at", "is", null)
+            .maybeSingle()
+            .then(({ data }) => (data ? { companyId: data.company_id, companyIds: [data.company_id] } : null))
+        : wantedEnvoi
+          ? supabase
+              .from("offer_drafts")
+              .select("company_id, project_contacts(company_ids)")
+              .eq("id", wantedEnvoi)
+              .eq("status", "envoye")
+              .maybeSingle()
+              .then(({ data }) => (data ? { companyId: data.company_id, companyIds: data.project_contacts?.company_ids ?? [data.company_id] } : null))
+          : null,
   ]);
   const offers = [...new Map([...(sent ?? []), ...joined].map((d) => [d.id, d])).values()];
 
@@ -490,7 +525,7 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
   const wonMonth = items.filter(wonThisMonth);
 
   // Cases du cartouche : filtres ?vue= (la case active rend tout ; une case à 0 n'est pas un lien).
-  const base = { entreprise: company?.id };
+  const base = { lien: lien ?? undefined };
   const caseHref = (code: View, count: number) => (count > 0 ? suiviHref(view === code ? base : { ...base, vue: code }) : undefined);
   const cells: CartoucheCell[] = [
     {
@@ -534,36 +569,41 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
   const { groups, won, lost } = groupPipeline(shown);
   const emptySentence = view ? null : emptyStagesSentence(groups.filter((g) => g.items.length === 0).map((g) => g.code));
 
-  // Lien direct (?devis=<id>, ?envoi=<id>) : seulement une affaire de la liste affichée ; une affaire close ouvre son repli.
-  const wanted =
-    typeof filters.devis === "string" && UUID_RE.test(filters.devis)
-      ? `devis-${filters.devis.toLowerCase()}`
-      : typeof filters.envoi === "string" && UUID_RE.test(filters.envoi)
-        ? `envoi-${filters.envoi.toLowerCase()}`
-        : null;
+  // Lien direct : seulement une affaire de la liste affichée ; une affaire close ouvre son repli.
+  const wanted = wantedDevis ? `devis-${wantedDevis}` : wantedEnvoi ? `envoi-${wantedEnvoi}` : null;
   const openKey = wanted && shown.some((r) => r.key === wanted) ? wanted : null;
+  // Affaire d'une autre entreprise (règles « devis » et « envoi » : ni la sienne, ni un message commun qui la compte).
+  const ailleurs =
+    company && wantedAffaire && !items.some((r) => r.key === wanted) && !wantedAffaire.companyIds.includes(company.id)
+      ? (marks.get(wantedAffaire.companyId)?.short ?? null)
+      : null;
+  const sansLien = suiviHref({ vue: view, etape });
 
   return (
     <Revele>
       <div className="space-y-6 lg:space-y-8">
-        <div className="space-y-5">
-          <PageCartouche
-            title="Suivi"
-            label="Le suivi en chiffres"
-            cells={cells}
-            view={view ? { label: viewLabels[view], clearHref: suiviHref(base) } : undefined}
-            help="Notez à la main la suite donnée à chaque envoi et à chaque devis : réponse, visite, devis, affaire gagnée ou perdue."
-          />
-          {companies.length > 0 && (
-            <FilterTabs
-              label="Filtrer par entreprise"
-              tabs={[
-                { href: suiviHref({ vue: view, etape }), label: "Toutes les entreprises", active: !company },
-                ...companies.map((c) => ({ href: suiviHref({ entreprise: c.id, vue: view, etape }), label: c.name, active: company?.id === c.id })),
-              ]}
-            />
-          )}
-        </div>
+        <PageCartouche
+          title="Suivi"
+          label="Le suivi en chiffres"
+          cells={cells}
+          view={view ? { label: viewLabels[view], clearHref: suiviHref(base) } : undefined}
+          help="Notez à la main la suite donnée à chaque envoi et à chaque devis : réponse, visite, devis, affaire gagnée ou perdue."
+          below={
+            lien || (company && ailleurs) ? (
+              <>
+                {lien && <EntrepriseLien lien={lien} sansLien={sansLien} />}
+                {company && ailleurs && (
+                  <div className="space-y-2">
+                    <Notice>
+                      Cette affaire est celle {ofName(ailleurs)}{"\u00a0"}: elle n&apos;est pas dans la liste {ofName(company.short)}.
+                    </Notice>
+                    <LienToutes />
+                  </div>
+                )}
+              </>
+            ) : undefined
+          }
+        />
 
         {items.length === 0 ? (
           <Panel>
@@ -571,12 +611,21 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
               icon={<Send aria-hidden />}
               title={company ? `Aucun envoi à suivre pour ${company.name}` : "Aucun envoi à suivre"}
               action={
-                <ButtonLink href="/a-valider" size="sm">
-                  Ouvrir « À valider »
-                </ButtonLink>
+                <>
+                  <ButtonLink href="/a-valider" size="sm">
+                    Ouvrir « À valider »
+                  </ButtonLink>
+                  {company && (
+                    // Même liste pour toutes les entreprises, par le lien : le choix de l'appareil ne change pas.
+                    <ButtonLink href={suiviHref({ lien: LIEN_TOUTES, vue: view, etape })} size="sm" variant="ghost">
+                      Voir toutes les entreprises
+                    </ButtonLink>
+                  )}
+                </>
               }
             >
               Les e-mails et offres envoyés depuis la page « À valider » apparaissent ici, comme les devis sur plans envoyés au client.
+              {company && ` Dans la liste ${ofName(company.short)}.`}
             </EmptyState>
           </Panel>
         ) : (

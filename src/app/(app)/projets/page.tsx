@@ -2,7 +2,8 @@ import { Search, SearchX } from "lucide-react";
 import type { Metadata } from "next";
 import Form from "next/form";
 import Link from "next/link";
-import { companyMarksFrom } from "@/brand/company-marks-from";
+import { LIEN_TOUTES, entrepriseAffichee, entrepriseDuLien } from "@/companies/choix";
+import { getChoix, getEntrepriseAppareil, getEntreprisesActives } from "@/companies/choix-serveur";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -18,6 +19,8 @@ import { CANTON_CODES, CANTONS } from "@/lib/referentiels";
 import { displayHeading } from "@/lib/sentence-case";
 import { UUID_RE } from "@/lib/validation";
 import { communeKey } from "@/map/territory";
+import { EntrepriseLien } from "../shell/entreprise-choix";
+import { ofName } from "../tri/labels";
 import { MoreRowsFocus, ProjectFilters } from "./project-filters";
 import { ProjectRows, type ConcernedCompany, type Etat, type ProjectRowItem } from "./project-rows";
 import { Registre, type VisaDuJour } from "./registre";
@@ -60,12 +63,17 @@ const CHUNK = 100;
 const PROJECT_FIELDS = "id, kind, canton, commune, title, nature, description, published_on, inquiry_end, offer_deadline, project_analyses(summary)";
 
 type SearchParams = Record<string, string | string[] | undefined>;
-/** État de la liste lu dans l'adresse, valeurs contrôlées (§ 3.11 : la fonction reçoit des valeurs sûres). */
-type ListState = { vue?: View; etat?: Etat; entreprise?: string; type?: string; canton?: string; commune?: string; q?: string; n?: number };
+/**
+ * État de la liste lu dans l'adresse, valeurs contrôlées (§ 3.11 : la fonction reçoit des valeurs sûres). lien : l'entreprise
+ * de l'adresse (« toutes » ou l'identifiant d'une active), gardée dans les liens de la liste ; sans lien, le choix de
+ * l'appareil donne l'entreprise et aucun lien ne l'écrit.
+ */
+type ListState = { vue?: View; etat?: Etat; lien?: string; type?: string; canton?: string; commune?: string; q?: string; n?: number };
 type Overview = {
   counts: Record<View, number>;
   counts_etat: Record<Etat, number> | null;
-  visas_du_jour: { liasse: string; regle: string; n: number; restants: number; decided_at: string; decided_by: string | null }[];
+  /** concernes : chantiers encore sous le visa qui concernent l'entreprise montrée ; null sans entreprise. */
+  visas_du_jour: { liasse: string; regle: string; n: number; restants: number; concernes: number | null; decided_at: string; decided_by: string | null }[];
   total: number;
   items: {
     id: string;
@@ -96,7 +104,8 @@ function listQuery(state: ListState) {
   const params = new URLSearchParams();
   if (state.vue && state.vue !== DEFAULT_VIEW) params.set("vue", state.vue);
   if (state.etat) params.set("etat", state.etat);
-  for (const key of ["entreprise", "type", "canton", "commune", "q"] as const) {
+  if (state.lien) params.set("entreprise", state.lien);
+  for (const key of ["type", "canton", "commune", "q"] as const) {
     const value = state[key];
     if (value) params.set(key, value);
   }
@@ -123,8 +132,6 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
 
   const rawView = first(params.vue);
   const view: View = VIEWS.some((v) => v.code === rawView) ? (rawView as View) : DEFAULT_VIEW;
-  const rawCompany = first(params.entreprise);
-  const companyId = rawCompany && UUID_RE.test(rawCompany) ? rawCompany.toLowerCase() : undefined;
   const rawCanton = first(params.canton);
   const canton = rawCanton && CANTON_CODES.includes(rawCanton) ? rawCanton : undefined;
   const rawKind = first(params.type);
@@ -147,17 +154,24 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
     p_etat: etat,
     p_registre: true,
   };
-  // L'entreprise n'est passée que si elle est dans la liste lue : lue en même temps que la liste, et la liste relue sans elle
-  // si l'identifiant est inconnu (ignoré, comme en v3.2, au lieu d'une page vide).
-  const [companiesResult, overviewWithCompany] = await Promise.all([
-    supabase.from("companies").select("id, name, mark_letters, cfc_codes, communes, is_active").order("name"),
-    supabase.rpc("project_overview", { ...overviewArgs, p_company: companyId }),
+  // Entreprise montrée : celle du lien (?entreprise=), sinon celle de l'appareil. La liste part sur le lien et le cookie bruts,
+  // en même temps que la lecture des entreprises qui les valide, puis se relit avec l'entreprise validée si elles diffèrent
+  // (lien ou cookie d'une entreprise inconnue ou inactive, rare) : aucune lecture en série de plus dans le cas courant.
+  const rawLink = Array.isArray(params.entreprise) ? params.entreprise[0] : params.entreprise;
+  const guessLink = rawLink === LIEN_TOUTES ? LIEN_TOUTES : rawLink && UUID_RE.test(rawLink) ? rawLink.toLowerCase() : null;
+  const guess = entrepriseAffichee(guessLink, await getEntrepriseAppareil());
+  const [overviewGuess, actives, choix, communesResult] = await Promise.all([
+    supabase.rpc("project_overview", { ...overviewArgs, p_company: guess ?? undefined }),
+    getEntreprisesActives(),
+    getChoix(),
+    // Communes prioritaires (« … d'abord » sous le cartouche) : seule colonne que le choix ne lit pas.
+    supabase.from("companies").select("id, communes").eq("is_active", true),
   ]);
-  if (companiesResult.error) throw new Error(`Lecture des entreprises impossible : ${companiesResult.error.message}`);
-  const allCompanies = companiesResult.data ?? [];
-  const companies = allCompanies.filter((c) => c.is_active);
-  const company = companyId ? companies.find((c) => c.id === companyId) : undefined;
-  const overviewResult = companyId && !company ? await supabase.rpc("project_overview", overviewArgs) : overviewWithCompany;
+  const lien = entrepriseDuLien(params.entreprise, actives);
+  const entrepriseId = entrepriseAffichee(lien, choix?.id ?? null);
+  const company = entrepriseId ? actives.find((c) => c.id === entrepriseId) : undefined;
+  const overviewResult =
+    entrepriseId === guess ? overviewGuess : await supabase.rpc("project_overview", { ...overviewArgs, p_company: entrepriseId ?? undefined });
   if (overviewResult.error) throw new Error(`Lecture des projets impossible : ${overviewResult.error.message}`);
   const overview = overviewResult.data as unknown as Overview;
 
@@ -171,8 +185,9 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const failed = [...projectResults, ...matchResults].find((r) => r.error)?.error;
   if (failed) throw new Error(`Lecture des projets impossible : ${failed.message}`);
 
-  // Sceaux de toutes les entreprises (une inactive compte comme voisine), sans relire la table.
-  const marks = companyMarksFrom(allCompanies);
+  // Sceaux des entreprises actives, seules connues de project_matches (lettres calculées avec les inactives pour voisines).
+  const marks = new Map(actives.map((c) => [c.id, c]));
+  const communes = company ? ((communesResult.data ?? []).find((c) => c.id === company.id)?.communes ?? []) : [];
   const rowsById = new Map(projectResults.flatMap((r) => r.data ?? []).map((p) => [p.id, p]));
   const concerned = new Map<string, ConcernedCompany[]>();
   for (const m of matchResults.flatMap((r) => r.data ?? [])) {
@@ -182,7 +197,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
     concerned.set(m.project_id!, [...(concerned.get(m.project_id!) ?? []), entry]);
   }
 
-  const state: ListState = { vue: view, etat, entreprise: company?.id, type: kind, canton, commune, q, n };
+  const state: ListState = { vue: view, etat, lien: lien ?? undefined, type: kind, canton, commune, q, n };
   const fromList = listQuery(state);
   const items = overview.items.flatMap((item) => {
     const project = rowsById.get(item.id);
@@ -220,25 +235,36 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   // ne couvre plus aucun chantier (tous retriés ou annulés un par un) n'a plus rien à annuler : pas de panneau. Il reste en
   // base, et reparaît si « Annuler » d'un retri lui rend un chantier.
   const visaRegle = etat ? VISA_REGLE[etat] : undefined;
-  const visasDuJour = visaRegle ? (overview.visas_du_jour ?? []).filter((v) => v.regle === visaRegle && v.restants > 0) : [];
+  // Avec une entreprise, un visa dont aucun chantier restant ne la concerne n'a pas de panneau non plus : « Annuler la liasse »
+  // sous « 0 de ses N chantiers » annulerait ceux des autres sans qu'on les voie.
+  const visasDuJour = visaRegle
+    ? (overview.visas_du_jour ?? []).filter((v) => v.regle === visaRegle && v.restants > 0 && v.concernes !== 0)
+    : [];
   const deciders = [...new Set(visasDuJour.flatMap((v) => (v.decided_by ? [v.decided_by] : [])))];
   const { data: profiles } = deciders.length ? await supabase.from("profiles").select("id, full_name").in("id", deciders) : { data: [] };
   const nameById = new Map((profiles ?? []).map((pr) => [pr.id, pr.full_name?.trim() || null]));
   const visaIds = new Set(visasDuJour.map((v) => v.liasse));
+  // Avec une entreprise, le panneau d'un visa ne prend que ses chantiers à score de 2 ou plus pour elle, ceux que compte sa
+  // phrase (concernes) : ses « possibles » de la vue « Tous » restent dans la liste ordinaire, sous leur pastille de décision.
+  const pertinents = new Set(overview.items.flatMap((item) => ((item.best_score ?? 0) >= 2 ? [item.id] : [])));
+  const visaDe = (r: ProjectRowItem) =>
+    r.decision?.liasse && visaIds.has(r.decision.liasse) && (!company || pertinents.has(r.id)) ? r.decision.liasse : null;
   const visas: VisaDuJour[] = visasDuJour.map((v) => ({
     liasse: v.liasse,
     regle: visaRegle!,
     n: v.n,
     restants: v.restants,
+    concernes: v.concernes ?? null,
     heure: clockLabel(zurichNowTime(new Date(v.decided_at))),
     par: v.decided_by ? (nameById.get(v.decided_by) ?? null) : null,
-    lignes: rows.filter((r) => r.decision?.liasse === v.liasse),
+    lignes: rows.filter((r) => visaDe(r) === v.liasse),
   }));
-  const listRows = rows.filter((r) => !(r.decision?.liasse && visaIds.has(r.decision.liasse)));
+  const listRows = rows.filter((r) => visaDe(r) === null);
   const countsEtat = overview.counts_etat;
   const etatInfo = ETATS.find((e) => e.code === etat);
-  // Combinaison vide : l'état choisi et d'autres filtres (vue, entreprise, type, canton, commune, recherche), comptés pour le texte.
-  const otherFilters = [view !== DEFAULT_VIEW, company, kind, canton, commune, q].filter(Boolean).length;
+  // Combinaison vide : l'état choisi et d'autres filtres (vue, type, canton, commune, recherche), comptés pour le texte ;
+  // l'entreprise n'est plus un filtre de la page (choix de l'appareil ou lien), elle se dit à part.
+  const otherFilters = [view !== DEFAULT_VIEW, kind, canton, commune, q].filter(Boolean).length;
   // Toutes les lignes affichées sont dans les panneaux des visas, sans « Afficher 30 de plus » : pas de panneau vide.
   const listPanel = rows.length === 0 || listRows.length > 0 || overview.total > n;
   const cells: CartoucheCell[] = VIEWS.map((v) => ({
@@ -255,13 +281,24 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const filterSentence = [viewLabel, company?.name ?? "toutes les entreprises", kindLabel?.toLowerCase() ?? "tous les types", cantonLabel ?? "tous les cantons"].join(
     ", ",
   );
-  const activeFilters = [company, kind, canton].filter(Boolean).length;
+  const activeFilters = [kind, canton].filter(Boolean).length;
   // Graphie de la commune telle qu'enregistrée (« Lancy » pour ?commune=lancy), sinon telle que saisie.
   const communeLabel = commune
     ? (items.map((i) => i.project.commune?.trim()).find((name) => name && communeKey(name) === communeKey(commune)) ?? commune)
     : null;
   const shown = rows.length;
   const more = Math.min(PAGE, overview.total - n);
+  // Entreprise montrée : les états vides le disent et mènent à la même liste pour toutes les entreprises (lien, sans changer
+  // le choix de l'appareil) ; l'aide sur les métiers et les cantons ne vaut que pour une entreprise venue d'un lien.
+  const dansLaListe = company ? `Dans la liste ${ofName(company.short)}.` : null;
+  const fromLink = company != null && lien === company.id;
+  const toutesHref = listHref(state, { lien: LIEN_TOUTES });
+  const voirToutes = company ? (
+    <ButtonLink href={toutesHref} size="sm" variant="ghost">
+      Voir toutes les entreprises
+    </ButtonLink>
+  ) : null;
+  const sansLienQuery = listQuery({ ...state, lien: undefined }).toString();
 
   return (
     <div className="space-y-6 lg:space-y-8">
@@ -270,8 +307,11 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         label="Projets en chiffres"
         cells={cells}
         below={
-          company && company.communes.length > 0 ? (
-            <p className="text-small text-muted">Communes prioritaires de {marks.get(company.id)?.short ?? company.name} d&apos;abord.</p>
+          lien || (company && communes.length > 0) ? (
+            <>
+              {lien && <EntrepriseLien lien={lien} sansLien={sansLienQuery ? `/projets?${sansLienQuery}` : "/projets"} />}
+              {company && communes.length > 0 && <p className="text-small text-muted">Communes prioritaires de {company.short} d&apos;abord.</p>}
+            </>
           ) : undefined
         }
       />
@@ -342,24 +382,16 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         {/* Téléphone et tablette : un bouton « Filtres » et une phrase ; la liste reste près du haut. */}
         <div className="flex min-w-0 items-center gap-3 lg:hidden">
           <ProjectFilters
-            values={{ entreprise: company?.id ?? "", type: kind ?? "", canton: canton ?? "" }}
-            kept={[...listQuery({ vue: state.vue, etat, commune, q })]}
+            values={{ type: kind ?? "", canton: canton ?? "" }}
+            kept={[...listQuery({ vue: state.vue, etat, lien: state.lien, commune, q })]}
             activeCount={activeFilters}
-            companies={companies.map((c) => ({ value: c.id, label: c.name }))}
             kinds={KINDS.map((k) => ({ value: k.code, label: k.label }))}
             cantons={CANTONS.map((c) => ({ value: c.code, label: c.label }))}
           />
           <p className="min-w-0 text-small text-muted">{filterSentence}.</p>
         </div>
 
-        <div className="space-y-3 max-lg:hidden">
-          <FilterTabs
-            label="Filtrer par entreprise"
-            tabs={[
-              { href: listHref(state, { entreprise: undefined }), label: "Toutes les entreprises", active: !company },
-              ...companies.map((c) => ({ href: listHref(state, { entreprise: c.id }), label: c.name, active: company?.id === c.id })),
-            ]}
-          />
+        <div className="max-lg:hidden">
           <div className="grid gap-3 xl:grid-cols-2 xl:gap-8">
             <FilterTabs
               label="Filtrer par type"
@@ -379,7 +411,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         </div>
       </div>
 
-      {visaRegle && <Registre key={etat} visas={visas} today={today} />}
+      {visaRegle && <Registre key={etat} visas={visas} today={today} entreprise={company?.short ?? null} />}
       <MoreRowsFocus n={n} />
 
       {/* overflow-hidden : la bande des lignes extrêmes suit l'arrondi du panneau. */}
@@ -407,57 +439,91 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                   )}
                 </div>
               )}
+              {q && company && (
+                // La recherche de la page cherche dans la liste montrée ; la palette ⌘K, elle, cherche partout.
+                <p className="flex flex-wrap items-center gap-x-2 border-t border-line px-5 py-1 text-small text-muted lg:px-6">
+                  Recherche dans la liste {ofName(company.short)}.
+                  <Link
+                    href={toutesHref}
+                    className="inline-flex h-(--control-h) items-center font-medium text-accent hover:underline pointer-fine:h-8"
+                  >
+                    Chercher dans toutes les entreprises
+                  </Link>
+                </p>
+              )}
             </>
           ) : etatInfo ? (
             <EmptyState
               icon={<SearchX aria-hidden />}
               title={etatInfo.vide}
               action={
-                otherFilters > 0 ? (
-                  <ButtonLink href={listHref(state, { etat: undefined })} size="sm">
-                    Voir tous les états
-                  </ButtonLink>
+                otherFilters > 0 || voirToutes ? (
+                  <>
+                    {otherFilters > 0 && (
+                      <ButtonLink href={listHref(state, { etat: undefined })} size="sm">
+                        Voir tous les états
+                      </ButtonLink>
+                    )}
+                    {voirToutes}
+                  </>
                 ) : undefined
               }
             >
-              {otherFilters === 1
-                ? "Aucun chantier pour ces deux filtres."
-                : otherFilters > 1
-                  ? "Aucun chantier pour cette combinaison de filtres."
-                  : undefined}
+              {[
+                otherFilters === 1
+                  ? "Aucun chantier pour ces deux filtres."
+                  : otherFilters > 1
+                    ? "Aucun chantier pour cette combinaison de filtres."
+                    : null,
+                dansLaListe,
+              ]
+                .filter(Boolean)
+                .join(" ") || undefined}
             </EmptyState>
-          ) : view === "nouveaux" && !q && !commune && !company && !kind && !canton ? (
+          ) : view === "nouveaux" && !q && !commune && !kind && !canton ? (
             <EmptyState
               icon={<SearchX aria-hidden />}
               title="Rien de collecté aujourd'hui."
               action={
-                <ButtonLink href={listHref(state, { vue: undefined })} size="sm">
-                  Voir les projets pertinents
-                </ButtonLink>
+                <>
+                  <ButtonLink href={listHref(state, { vue: undefined })} size="sm">
+                    Voir les projets pertinents
+                  </ButtonLink>
+                  {voirToutes}
+                </>
               }
-            />
+            >
+              {dansLaListe ?? undefined}
+            </EmptyState>
           ) : (
             <EmptyState
               icon={<SearchX aria-hidden />}
               title="Aucun projet pour ces critères"
               action={
-                q ? (
-                  <ButtonLink href={listHref(state, { q: undefined })} size="sm">
-                    Effacer la recherche
-                  </ButtonLink>
-                ) : company ? (
-                  <ButtonLink href={`/entreprises/${company.id}`} size="sm">
-                    Vérifier {company.name}
-                  </ButtonLink>
-                ) : kind || canton || commune ? (
-                  <ButtonLink href={listHref({ vue: view, etat }, {})} size="sm">
-                    Effacer les filtres
-                  </ButtonLink>
+                q || fromLink || kind || canton || commune || voirToutes ? (
+                  <>
+                    {q ? (
+                      <ButtonLink href={listHref(state, { q: undefined })} size="sm">
+                        Effacer la recherche
+                      </ButtonLink>
+                    ) : fromLink ? (
+                      <ButtonLink href={`/entreprises/${company.id}`} size="sm">
+                        Vérifier {company.name}
+                      </ButtonLink>
+                    ) : kind || canton || commune ? (
+                      <ButtonLink href={listHref({ vue: view, etat, lien: state.lien }, {})} size="sm">
+                        Effacer les filtres
+                      </ButtonLink>
+                    ) : null}
+                    {voirToutes}
+                  </>
                 ) : undefined
               }
             >
-              {company ? (
-                "Les projets apparaissent ici une fois analysés par l'IA. Vérifiez aussi les métiers et les cantons de l'entreprise."
+              {fromLink ? (
+                `Les projets apparaissent ici une fois analysés par l'IA. Vérifiez aussi les métiers et les cantons de l'entreprise. ${dansLaListe}`
+              ) : dansLaListe ? (
+                dansLaListe
               ) : (
                 <>
                   Modifiez les filtres, ou lancez une collecte depuis les{" "}

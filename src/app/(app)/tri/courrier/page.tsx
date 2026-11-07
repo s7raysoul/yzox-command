@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Meta, MetaItem } from "@/components/ui/meta";
 import { Panel, listClass } from "@/components/ui/panel";
 import { Revele } from "@/components/ui/revele";
+import { getChoix, getEntrepriseAppareil } from "@/companies/choix-serveur";
 import { requireUser } from "@/lib/auth";
 import { displayHeading } from "@/lib/sentence-case";
 import { PageHeader } from "../../page-header";
@@ -19,18 +20,21 @@ const MAX_LETTERS = 100;
 export const metadata: Metadata = { title: "Courrier à poster" };
 
 export default async function CourrierPage() {
-  const { supabase } = await requireUser();
-  const [{ data }, marks] = await Promise.all([
-    supabase
+  const [{ supabase }, appareil] = await Promise.all([requireUser(), getEntrepriseAppareil()]);
+  // Avec une entreprise choisie, ses lettres seulement (celles des messages communs qui la comptent) : « Imprimer » ne
+  // reçoit qu'elles. La lecture part sur le cookie ; un cookie périmé (rare) la fait relire pour toutes les entreprises.
+  const lire = (entreprise: string | null) => {
+    let query = supabase
       .from("project_contacts")
       .select(
         "id, project_id, recipient_name, recipient_address, lead_company_id, companies(name), projects(title, description, nature, commune, project_analyses(summary))",
       )
-      .eq("status", "a_imprimer")
-      .order("updated_at", { ascending: true })
-      .limit(MAX_LETTERS),
-    getCompanyMarks(),
-  ]);
+      .eq("status", "a_imprimer");
+    if (entreprise) query = query.contains("company_ids", [entreprise]);
+    return query.order("updated_at", { ascending: true }).limit(MAX_LETTERS);
+  };
+  const [{ data: lues }, marks, choix] = await Promise.all([lire(appareil), getCompanyMarks(), getChoix()]);
+  const { data } = (choix?.id ?? null) === appareil ? { data: lues } : await lire(choix?.id ?? null);
   const letters = data ?? [];
   const n = letters.length;
 
@@ -80,7 +84,7 @@ export default async function CourrierPage() {
           ) : (
             <EmptyState
               icon={<Mailbox aria-hidden />}
-              title="Aucune lettre à poster"
+              title={choix ? `Aucune lettre à poster pour ${choix.short}` : "Aucune lettre à poster"}
               action={
                 <ButtonLink href="/tri#prets" variant="primary">
                   Voir les messages prêts

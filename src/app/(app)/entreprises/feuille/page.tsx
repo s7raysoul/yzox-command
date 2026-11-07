@@ -24,7 +24,8 @@ const RETOURS = new Set(["a-valider", "accueil", "tri"]);
  * Feuille des entreprises : signataire, téléphone, e-mail et localité de base des entreprises actives, sur une page (5 × 4
  * champs ne tiennent pas dans une feuille au téléphone). `?entreprise=<uuid>` : une seule entreprise active ; `#entreprise-<id>`
  * fait défiler jusqu'à elle. Rien d'autre de la fiche ne change. La phrase d'en-tête dit les trous que ces réponses
- * rempliront : ceux de toutes les entreprises (day_counts), ou ceux de l'entreprise seule (même règle, par entreprise).
+ * rempliront : ceux de toutes les entreprises (day_counts, quel que soit le choix de l'appareil : la feuille les montre
+ * toutes), ou ceux de l'entreprise seule (même règle, par entreprise).
  */
 export default async function CompanySheetPage({ searchParams }: { searchParams: Promise<{ entreprise?: string; depuis?: string }> }) {
   const { entreprise, depuis } = await searchParams;
@@ -58,6 +59,8 @@ export default async function CompanySheetPage({ searchParams }: { searchParams:
     };
   });
   const origin = depuis && RETOURS.has(depuis) ? originHref(depuis) : null;
+  // Feuille entière : les trous de toutes les entreprises, même avec une entreprise choisie sur l'appareil.
+  const feuille = counts.toutes ?? counts;
   const propres = one
     ? (trousDeFiche(
         holesRead?.data ?? [],
@@ -71,7 +74,7 @@ export default async function CompanySheetPage({ searchParams }: { searchParams:
       <PageHeader
         back={origin ? { href: origin.href, label: origin.label } : { href: "/entreprises", label: "Entreprises" }}
         title={one ? `Feuille ${ofName(marks.get(one.id)?.short ?? one.name)}` : "Feuille des entreprises"}
-        description={propres ? phraseFeuille(propres.trous, propres.lettres) : phraseFeuille(counts.profile_holes, counts.profile_holes_drafts)}
+        description={propres ? phraseFeuille(propres.trous, propres.lettres) : phraseFeuille(feuille.profile_holes, feuille.profile_holes_drafts)}
       />
       {shown.length > 0 ? (
         // key : une autre entreprise (ou toutes) repart des valeurs enregistrées.

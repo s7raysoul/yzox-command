@@ -5,6 +5,7 @@ import { Deadline } from "@/components/ui/deadline";
 import { Meta, MetaItem } from "@/components/ui/meta";
 import { Panel, listClass } from "@/components/ui/panel";
 import { Revele } from "@/components/ui/revele";
+import { getChoix, getEntrepriseAppareil } from "@/companies/choix-serveur";
 import { requireUser } from "@/lib/auth";
 import { shortDate, todayZurich } from "@/lib/format";
 import { displayHeading } from "@/lib/sentence-case";
@@ -55,16 +56,21 @@ function readCartes(value: string | string[] | undefined) {
 export default async function TriPage({ searchParams }: { searchParams: Promise<{ reserve?: string; carte?: string | string[] }> }) {
   const { reserve, carte } = await searchParams;
   const cartes = readCartes(carte);
-  const { supabase } = await requireUser();
+  const [{ supabase }, appareil] = await Promise.all([requireUser(), getEntrepriseAppareil()]);
   // Décomptes du jour partagés avec la mise en page : le mètre et la pastille du Tri disent la même chose. S'ils échouent,
   // le tri reste possible (comme les pastilles à zéro de la mise en page) : le mètre s'en tient alors au lot affiché.
-  const [data, counts] = await Promise.all([
-    loadTriage(supabase, { reserve: reserve === "1", cartes }),
+  // La file part sur l'entreprise du cookie, sans attendre la lecture des entreprises (getChoix) ; un cookie périmé (rare,
+  // effacé dès la première page) la fait relire pour toutes les entreprises.
+  const [lue, counts, choix] = await Promise.all([
+    loadTriage(supabase, { reserve: reserve === "1", cartes, entreprise: appareil }),
     getDayCounts().catch((e: unknown) => {
       console.error("Décomptes du Tri impossibles :", e);
       return null;
     }),
+    getChoix(),
   ]);
+  const entreprise = choix?.id ?? null;
+  const data = entreprise === appareil ? lue : await loadTriage(supabase, { reserve: reserve === "1", cartes, entreprise });
   const { lastSuccessAt } = data.collection;
   const lastDay = lastSuccessAt ? todayZurich(new Date(lastSuccessAt)) : null;
   // Le même calcul que la pastille de l'onglet, la barre latérale, l'accueil et l'alerte (triageAViser) ; sans décomptes, celui
@@ -80,8 +86,9 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
   return (
     <Revele>
       <Deck
-        // Passer à la réserve (ou en revenir) ouvre un nouveau lot de cartes ; ?carte= le renouvelle sans tout remonter.
-        key={data.reserve ? "reserve" : "jour"}
+        // Passer à la réserve (ou en revenir) ouvre un nouveau lot de cartes, comme un autre choix d'entreprise : le lot est
+        // un état local que refresh() ne remet pas à zéro. ?carte= le renouvelle sans tout remonter.
+        key={`${data.reserve ? "reserve" : "jour"}-${choix?.id ?? "toutes"}`}
         cards={data.cards}
         cartes={cartes}
         reserve={data.reserve}
@@ -102,6 +109,9 @@ export default async function TriPage({ searchParams }: { searchParams: Promise<
         trayCount={data.ready.length}
         stale={data.collection.stale}
         lastCollection={lastDay ? { long: longDay(lastDay, data.today), short: shortDate(lastDay, data.today) ?? lastDay } : null}
+        entreprise={choix ? { id: choix.id, short: choix.short } : null}
+        // Exact : chaque chantier du jour de l'entreprise est aussi un chantier du jour de toutes.
+        ailleursDuJour={choix && counts?.toutes ? Math.max(0, counts.toutes.triage_due - counts.triage_due) : null}
         aside={
           <>
             {/* Plateau vide : il renvoie aux lettres ou aux questions qui peuvent partir (mêmes décomptes qu'« À valider »). */}

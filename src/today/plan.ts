@@ -11,12 +11,23 @@ import { displayPositions, isAcceptedVersion, wonNet } from "@/quotes/amounts";
 import { coupeLayers, hasCoupe } from "@/quotes/coupe";
 import { parseChosenOptions } from "@/quotes/positions";
 import { pickQuoteSite } from "@/quotes/site";
+import { TRI_BATCH } from "@/triage/config";
 import { triageAViser } from "@/triage/liasses";
-import { buildGestures, gestureCount, messageSansTrou, triProgress, type PlanDocument, type PlanKept, type PlanReady } from "./rules";
-import { DAY_COUNT_KEYS, type DayCountKey, type DayCounts, type DayPlan, type LastWin, type Stakes, type TriDecision, type TriProgress } from "./types";
+import { ailleursDe, buildGestures, gestureCount, messageSansTrou, triProgress, type PlanDocument, type PlanKept, type PlanReady } from "./rules";
+import {
+  DAY_COUNT_KEYS,
+  type DayCountKey,
+  type DayCounts,
+  type DayCountsBase,
+  type DayPlan,
+  type LastWin,
+  type Stakes,
+  type TriDecision,
+  type TriProgress,
+} from "./types";
 
-// Calcul du plan du jour, sans Next ni React : la mise en page et l'accueil (client de l'utilisateur, sous RLS) et l'alerte
-// du matin (client admin). Deux vagues de requêtes au plus.
+// Calcul du plan du jour, sans Next ni React : la mise en page et l'accueil (client de l'utilisateur, sous RLS, pour le choix
+// d'entreprise de l'appareil) et l'alerte du matin (client admin, toutes les entreprises). Deux vagues de requêtes au plus.
 
 type Client = SupabaseClient<Database>;
 
@@ -74,21 +85,31 @@ function triFromCounts(counts: Record<DayCountKey, number>, today: string, segme
   return { ...progress, liasses: counts.triage_liasses };
 }
 
-/**
- * Décomptes du jour en un aller-retour (fonction SQL day_counts), plus les pastilles : décisions du Tri (triageAViser, le
- * seul calcul du compteur), « À valider » (lettres prêtes, questions prêtes, relances, messages communs sans trou) et le
- * nombre de choses à faire.
- */
-export async function computeDayCounts(client: Client, now = new Date()): Promise<DayCounts> {
-  const today = todayZurich(now);
-  const { data, error } = await client.rpc("day_counts", { p_today: today });
-  fail("des décomptes", error);
-  const counts = readCounts(data);
+/** Pastilles d'une portée : décisions du Tri, « À valider » et choses à faire, par les mêmes fonctions pour chaque portée. */
+function withBadges(counts: Record<DayCountKey, number>): DayCountsBase {
   return {
     ...counts,
     toTriage: triageAViser(counts).total,
     toValidate: counts.drafts_letters_ready + counts.drafts_questions_ready + counts.followups_to_validate + counts.contacts_ready_clean,
     gestures: gestureCount(counts),
+  };
+}
+
+/**
+ * Décomptes du jour en un aller-retour (fonction SQL day_counts), plus les pastilles : décisions du Tri (triageAViser, le
+ * seul calcul du compteur), « À valider » (lettres prêtes, questions prêtes, relances, messages communs sans trou) et le
+ * nombre de choses à faire. entreprise : la portée d'une seule entreprise ; la réponse porte alors aussi « toutes » (les
+ * décomptes de toutes les entreprises, calculés dans le même passage), lu par le même lecteur.
+ */
+export async function computeDayCounts(client: Client, now = new Date(), entreprise: string | null = null): Promise<DayCounts> {
+  const today = todayZurich(now);
+  const { data, error } = await client.rpc("day_counts", { p_today: today, p_company: entreprise ?? undefined });
+  fail("des décomptes", error);
+  const toutes = record(data).toutes;
+  return {
+    ...withBadges(readCounts(data)),
+    entreprise,
+    toutes: entreprise && toutes !== undefined ? withBadges(readCounts(toutes)) : null,
   };
 }
 
@@ -164,12 +185,13 @@ async function envoisById(client: Client, ids: string[]) {
  * day_counts.contacts_ready_clean), avec la fin de la fenêtre de leur chantier (délai d'offre ou fin d'enquête) : un message
  * troué, qui ne partira pas, ne rend pas la ligne urgente.
  */
-async function readyMessages(client: Client): Promise<PlanReady[]> {
-  const { data, error } = await client
+async function readyMessages(client: Client, entreprise: string | null): Promise<PlanReady[]> {
+  const query = client
     .from("project_contacts")
     .select("status, channel, content, projects(kind, inquiry_end, offer_deadline)")
-    .in("status", ["pret", "a_imprimer"])
-    .limit(200);
+    .in("status", ["pret", "a_imprimer"]);
+  // Avec une entreprise : les messages communs écrits en son nom (règle « concerne », comme contacts_ready_clean).
+  const { data, error } = await (entreprise ? query.contains("company_ids", [entreprise]) : query).limit(200);
   fail("des messages prêts", error);
   return (data ?? []).filter((c) => messageSansTrou(c.channel, c.content)).map((c) => {
     const p = c.projects;
@@ -183,14 +205,45 @@ async function readyMessages(client: Client): Promise<PlanReady[]> {
   });
 }
 
-async function expiring(client: Client, today: string): Promise<PlanDocument[]> {
+async function expiring(client: Client, today: string, entreprise: string | null): Promise<PlanDocument[]> {
   // Une erreur de lecture des documents ne bloque pas le plan : la ligne « Renouvelez » disparaît.
   const documents = await expiringDocuments(client, 30).catch(() => []);
-  return documents.map((d) => ({ company_id: d.company_id, expired: d.expires_on < today }));
+  return documents
+    .filter((d) => !entreprise || d.company_id === entreprise)
+    .map((d) => ({ company_id: d.company_id, expired: d.expires_on < today }));
 }
 
-/** Dernière affaire gagnée depuis 14 jours (devis signé ou noté gagné, envoi d'offre gagné), la plus récente des trois. */
-async function lastWin(client: Client, now: Date): Promise<LastWin | null> {
+// Lectures .in() : 100 identifiants au plus par adresse (au-delà de 220, la passerelle répond « 414 URI too long »).
+const IN_CHUNK = 100;
+
+/**
+ * Chantiers de projectIds qui concernent l'entreprise (project_matches, score de 2 ou plus : la règle de day_counts), par
+ * paquets de 100 lancés ensemble.
+ */
+async function chantiersDe(client: Client, entreprise: string, projectIds: string[]): Promise<Set<string>> {
+  const ids = [...new Set(projectIds)];
+  const parts = await Promise.all(
+    Array.from({ length: Math.ceil(ids.length / IN_CHUNK) }, (_, i) =>
+      client
+        .from("project_matches")
+        .select("project_id")
+        .eq("company_id", entreprise)
+        .gte("score", 2)
+        .in("project_id", ids.slice(i * IN_CHUNK, (i + 1) * IN_CHUNK)),
+    ),
+  );
+  for (const part of parts) fail("des chantiers de l'entreprise", part.error);
+  return new Set(parts.flatMap((part) => (part.data ?? []).map((m) => m.project_id)));
+}
+
+// Envois gagnés lus avec une entreprise : les plus récents, dont on garde le premier qui la concerne.
+const WON_ENVOIS_READ = 20;
+
+/**
+ * Dernière affaire gagnée depuis 14 jours (devis signé ou noté gagné, envoi d'offre gagné), la plus récente des trois.
+ * entreprise : ses devis, et les envois qui la concernent (le sien, ou celui d'un message commun écrit en son nom).
+ */
+async function lastWin(client: Client, now: Date, entreprise: string | null): Promise<LastWin | null> {
   const since = new Date(now.getTime() - LAST_WIN_DAYS * 86_400_000).toISOString();
   // Comme day_stakes : un devis signé compte à sa signature, pas au dernier changement de résultat noté dans le Suivi.
   const wonQuotes = (signed: boolean) => {
@@ -200,10 +253,11 @@ async function lastWin(client: Client, now: Date): Promise<LastWin | null> {
         "id, title, accepted_title, client_name, outcome_amount, total, accepted_gross, accepted_net, accepted_at, accepted_version, version, sent_version, positions, outcome_updated_at, site_lat, site_lon, site_label, show_site, projects(lat, lon, address, commune, canton), companies(name, cfc_codes), quote_acceptances(quote_version, chosen_options)",
       )
       .eq("outcome", "gagne");
+    const scoped = entreprise ? query.eq("company_id", entreprise) : query;
     return (
       signed
-        ? query.gte("accepted_at", since).order("accepted_at", { ascending: false })
-        : query.is("accepted_at", null).gte("outcome_updated_at", since).order("outcome_updated_at", { ascending: false })
+        ? scoped.gte("accepted_at", since).order("accepted_at", { ascending: false })
+        : scoped.is("accepted_at", null).gte("outcome_updated_at", since).order("outcome_updated_at", { ascending: false })
     ).limit(1);
   };
   const [signed, noted, envois] = await Promise.all([
@@ -211,16 +265,20 @@ async function lastWin(client: Client, now: Date): Promise<LastWin | null> {
     wonQuotes(false),
     client
       .from("offer_drafts")
-      .select("id, outcome_amount, outcome_updated_at, projects(title, description, nature, lat, lon, commune, canton, project_analyses(summary)), companies(name, cfc_codes)")
+      .select(
+        "id, company_id, outcome_amount, outcome_updated_at, projects(title, description, nature, lat, lon, commune, canton, project_analyses(summary)), companies(name, cfc_codes), project_contacts(company_ids)",
+      )
       .eq("status", "envoye")
       .eq("group_member", false)
       .eq("outcome", "gagne")
       .gte("outcome_updated_at", since)
       .order("outcome_updated_at", { ascending: false })
-      .limit(1),
+      .limit(entreprise ? WON_ENVOIS_READ : 1),
   ]);
   fail("des devis gagnés", signed.error ?? noted.error);
   fail("des envois gagnés", envois.error);
+  // Règle « envoi » de day_stakes : les entreprises du message commun qu'il porte, sinon la sienne.
+  const envoi = (envois.data ?? []).find((d) => !entreprise || (d.project_contacts?.company_ids ?? [d.company_id]).includes(entreprise));
 
   const wins: LastWin[] = [];
   for (const q of [...(signed.data ?? []), ...(noted.data ?? [])]) {
@@ -253,7 +311,7 @@ async function lastWin(client: Client, now: Date): Promise<LastWin | null> {
       coupe,
     });
   }
-  for (const d of envois.data ?? []) {
+  for (const d of envoi ? [envoi] : []) {
     const p = d.projects;
     wins.push({
       kind: "envoi",
@@ -291,24 +349,34 @@ export type PlanCompanyRow = Awaited<ReturnType<typeof readPlanCompanies>>[numbe
 /**
  * Plan du jour complet : choses à faire classées, enjeux, progression du Tri, dernier chantier gagné, état de la collecte.
  * counts : décomptes déjà demandés dans la même requête (mise en page), pour ne pas relancer day_counts ; companies : la
- * lecture des entreprises déjà lancée (readPlanCompanies), partagée avec « Cette semaine ».
+ * lecture des entreprises déjà lancée (readPlanCompanies), partagée avec « Cette semaine ». entreprise : le choix de
+ * l'appareil (null : toutes, comme l'alerte du matin) ; counts doit être de la même portée. Deux vagues dans les deux cas.
  */
 export async function computeDayPlan(
   client: Client,
   now = new Date(),
   counts?: Promise<DayCounts>,
   companies?: Promise<PlanCompanyRow[]>,
+  entreprise: string | null = null,
 ): Promise<DayPlan> {
   const today = todayZurich(now);
+  const p_company = entreprise ?? undefined;
 
   // Vague 1 : décomptes, choses à faire une par une, enjeux, entreprises, décisions du tri d'aujourd'hui prises carte par
-  // carte (le Mètre : un visa de liasse n'y entre pas), collecte.
+  // carte (le Mètre : un visa de liasse n'y entre pas), collecte. Avec une entreprise, toutes les décisions du jour (avec
+  // leur chantier) : seules celles de ses chantiers forment son Mètre, retenues après la vague 2.
   const [dayCounts, gestures, stakes, companyRows, decisions, health] = await Promise.all([
-    counts ?? computeDayCounts(client, now),
-    client.rpc("day_gestures", { p_today: today }),
-    client.rpc("day_stakes", { p_today: today }),
+    counts ?? computeDayCounts(client, now, entreprise),
+    client.rpc("day_gestures", { p_today: today, p_company }),
+    client.rpc("day_stakes", { p_today: today, p_company }),
     companies ?? readPlanCompanies(client),
-    client.from("project_triage").select("decision").gte("decided_at", zurichToUtc(today, "00:00")).is("liasse", null).order("decided_at").limit(20),
+    client
+      .from("project_triage")
+      .select("decision, project_id")
+      .gte("decided_at", zurichToUtc(today, "00:00"))
+      .is("liasse", null)
+      .order("decided_at")
+      .limit(entreprise ? 1000 : TRI_BATCH),
     collectionHealth(client, now.getTime()),
   ]);
   fail("des choses à faire", gestures.error);
@@ -320,8 +388,11 @@ export async function computeDayPlan(
   const idsOf = (ref: string, kind?: string) => rows.filter((r) => r.ref === ref && (!kind || r.kind === kind)).map((r) => r.id);
   const readyIds = new Set(idsOf("devis", "devis_pret"));
 
-  // Vague 2 : le détail de ce qui est à faire, seulement ce qui sert.
-  const [messages, quotes, readyQuotes, envois, kept, ready, documents, win] = await Promise.all([
+  const decided = decisions.data ?? [];
+
+  // Vague 2 : le détail de ce qui est à faire, seulement ce qui sert ; avec une entreprise, les chantiers décidés qui la
+  // concernent (le Mètre ne sert qu'après cette vague).
+  const [messages, quotes, readyQuotes, envois, kept, ready, documents, win, siens] = await Promise.all([
     openMessages(client, idsOf("devis", "client")),
     quotesById(
       client,
@@ -330,12 +401,16 @@ export async function computeDayPlan(
     readyQuotesById(client, [...readyIds]),
     envoisById(client, idsOf("envoi")),
     keptById(client, idsOf("projet", "offre_gardee")),
-    dayCounts.contacts_ready_clean > 0 ? readyMessages(client) : [],
-    dayCounts.documents_expiring > 0 ? expiring(client, today) : [],
-    lastWin(client, now),
+    dayCounts.contacts_ready_clean > 0 ? readyMessages(client, entreprise) : [],
+    dayCounts.documents_expiring > 0 ? expiring(client, today, entreprise) : [],
+    lastWin(client, now, entreprise),
+    entreprise && decided.length > 0 ? chantiersDe(client, entreprise, decided.map((d) => d.project_id)) : null,
   ]);
 
-  const segments = (decisions.data ?? []).map((d) => d.decision as TriDecision);
+  // Mètre : les 20 premières décisions carte par carte du jour (de ses chantiers, avec une entreprise).
+  const segments = (siens ? decided.filter((d) => siens.has(d.project_id)) : decided)
+    .slice(0, TRI_BATCH)
+    .map((d) => d.decision as TriDecision);
   const tri = triFromCounts(dayCounts, today, segments);
   const marks = companyMarksFrom(companyRows);
 
@@ -354,13 +429,17 @@ export async function computeDayPlan(
       ready,
       documents,
       tri,
+      entreprise,
     }),
     counts: dayCounts,
     stakes: readStakes(stakes.data, today),
     tri,
     lastWin: win,
+    // Toutes les entreprises, quel que soit le choix : « Ajoutez vos entreprises » ne dépend pas du filtre.
     companiesCount: companyRows.length,
     marks,
     collection: { stale: health.stale, lastSuccessAt: health.lastSuccessAt },
+    entreprise,
+    ailleurs: dayCounts.toutes ? ailleursDe(dayCounts.toutes, dayCounts) : null,
   };
 }

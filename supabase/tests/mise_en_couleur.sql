@@ -785,7 +785,7 @@ declare
   f text;
 begin
   foreach f in array array['public.lots_cfc_of(jsonb)', 'public.content_texts(jsonb, text)', 'public.content_holes(jsonb, text)',
-    'public.draft_holes(uuid)', 'public.draft_readiness(date, uuid)', 'public.day_counts(date)', 'public.decide_liasse(text, uuid[], date)',
+    'public.draft_holes(uuid)', 'public.draft_readiness(date, uuid)', 'public.day_counts(date, uuid)', 'public.decide_liasse(text, uuid[], date)',
     'public.undo_liasse(uuid)', 'public.project_overview(date, text, uuid, text, text, text, text, integer, text, boolean)'] loop
     assert not has_function_privilege('anon', f, 'execute'), format('anon ne doit pas exécuter %s', f);
     assert has_function_privilege('authenticated', f, 'execute'), format('authenticated exécute %s', f);

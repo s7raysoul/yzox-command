@@ -8,12 +8,13 @@ import type { Json } from "@/lib/database.types";
 import { relativeDateTime, shortDate, todayZurich } from "@/lib/format";
 import { displayHeading } from "@/lib/sentence-case";
 import { echeance } from "@/lib/temps";
+import { formatCount } from "@/estimates/numbers";
 import { PLACEHOLDER_RE } from "@/offers/holes";
 import { phraseFeuille } from "@/offers/readiness";
 import { sigleDevis } from "@/quotes/sigle";
 import { TRI_BATCH } from "@/triage/config";
 import { triageAViser } from "@/triage/liasses";
-import { GESTE_ORDER, type DayCountKey, type Geste, type GesteAction, type GesteKind, type TriDecision, type TriProgress } from "./types";
+import { DAY_COUNT_KEYS, GESTE_ORDER, type DayCountKey, type Geste, type GesteAction, type GesteKind, type TriDecision, type TriProgress } from "./types";
 
 // Règles du plan du jour, sans accès à la base : progression du tri, textes de chaque chose à faire, classement, décompte.
 // Lues par l'accueil, la mise en page (pastilles), l'alerte du matin et les tests.
@@ -144,6 +145,84 @@ export function gestureCount(counts: Record<DayCountKey, number>) {
     counts.documents_expiring > 0,
   ].filter(Boolean).length;
   return individual + grouped;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Ailleurs : ce que le choix d'une entreprise cache
+
+/**
+ * Ce qui attend les autres entreprises : toutes − entreprise, clé par clé (exact : la portée est une partie de toutes, cahier
+ * v3.5 § 2.4), avec les règles de gestureCount. Jamais gestureCount(toutes) − gestureCount(x) : les choses groupées y
+ * cacheraient celles des autres, et triageAViser n'étant pas croissant, la différence pourrait devenir négative.
+ */
+export function ailleursDe(toutes: Record<DayCountKey, number>, x: Record<DayCountKey, number>): { choses: number; clients: number } {
+  const d = Object.fromEntries(DAY_COUNT_KEYS.map((k) => [k, Math.max(0, toutes[k] - x[k])])) as Record<DayCountKey, number>;
+  const individuels = d.g_client + d.g_signe + d.g_relu + d.g_suivi + d.g_sans_suite + d.g_part_non_envoyee + d.g_devis_pret + d.g_offre_gardee;
+  const groupes =
+    [
+      d.contacts_ready_clean,
+      d.companies_sheet_incomplete,
+      d.followups_to_validate,
+      d.drafts_letters_ready,
+      d.drafts_questions_ready,
+      d.documents_expiring,
+    ].filter((n) => n > 0).length +
+    // Le Tri ne compte ailleurs que si la liste de toutes en a un geste (lot de 20 pas fini) et qu'un chantier du jour n'est pas de x.
+    (triageAViser(toutes).total > 0 && d.triage_due > 0 ? 1 : 0);
+  return { choses: individuels + groupes, clients: d.g_client };
+}
+
+const NB = " ";
+const AFFICHER_TOUTES = "Afficher toutes les entreprises";
+
+/**
+ * Rangée « Ailleurs » de l'accueil : texte court (téléphone et petit ordinateur), texte long (dès 1280 px et info-bulle), et
+ * ce que le lecteur d'écran lit avant et après le texte affiché (le nom lu contient ainsi le texte visible, court ou long).
+ * nom : nom court de l'entreprise choisie. On n'y écrit jamais « rien ne vous attend » : les échéances d'ailleurs sont dans
+ * « Cette semaine ».
+ */
+export function ailleursTextes(
+  nom: string,
+  { choses, clients }: { choses: number; clients: number },
+): { court: string; long: string; luAvant: string; luApres: string } {
+  const textes = (court: string, phrase: string) => ({
+    court,
+    long: `Pour ${nom}. ${phrase}`,
+    luAvant: `Vous travaillez pour ${nom}.`,
+    luApres: AFFICHER_TOUTES,
+  });
+  if (choses <= 0) return textes("Ailleurs, rien à faire pour l'instant", "Ailleurs, rien à faire pour l'instant.");
+  const n = `${formatCount(choses)} ${plural(choses, "chose", "choses")}`;
+  if (clients <= 0) return textes(`Ailleurs${NB}: ${n} à faire`, `Ailleurs${NB}: ${n} à faire pour d'autres entreprises.`);
+  const k = formatCount(clients);
+  return textes(
+    `Ailleurs${NB}: ${n}, dont ${k} ${plural(clients, "client", "clients")}`,
+    `Ailleurs${NB}: ${n} à faire pour d'autres entreprises, dont ${k} ${plural(clients, "client qui attend", "clients qui attendent")} une réponse.`,
+  );
+}
+
+/** Titre de « Journée bouclée » : « Journée bouclée », ou « Journée bouclée pour MS Charpente » (nom court du choix). */
+export function journeeBoucleeTitre(nom: string | null): string {
+  return nom ? `Journée bouclée pour ${nom}` : "Journée bouclée";
+}
+
+/**
+ * Ligne « Ailleurs » des échéances : « Cette semaine » de l'accueil (semaine) et la description de l'Agenda (jours60) ; null
+ * si n = 0. aujourdhui : celles du jour, dites à part (rouge : le mot « aujourd'hui », la seule part rouge de la ligne).
+ */
+export function ailleursEcheances(
+  n: number,
+  aujourdhui: number,
+  periode: "semaine" | "jours60",
+): { avant: string; rouge: string | null; apres: string } | null {
+  if (n <= 0) return null;
+  const echeances = `${formatCount(n)} ${plural(n, "échéance", "échéances")}`;
+  const phrase =
+    periode === "semaine"
+      ? `Ailleurs${NB}: ${echeances} cette semaine pour d'autres entreprises`
+      : `Ailleurs${NB}: ${echeances} pour d'autres entreprises dans ces 60 jours`;
+  if (aujourdhui <= 0) return { avant: `${phrase}.`, rouge: null, apres: "" };
+  return { avant: `${phrase}, dont ${formatCount(aujourdhui)} `, rouge: "aujourd'hui", apres: "." };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -869,6 +948,8 @@ export type PlanInput = {
   ready: PlanReady[];
   documents: PlanDocument[];
   tri: TriProgress;
+  /** Entreprise du choix de l'appareil (null : toutes) ; les décomptes et les lignes sont déjà ceux de sa portée. */
+  entreprise: string | null;
 };
 
 /** Toutes les choses à faire du jour, classées (la première est « Maintenant »). */
@@ -915,7 +996,8 @@ export function buildGestures(input: PlanInput): Geste[] {
 
   list.push(
     readyGeste(input.ready, input.counts, ctx),
-    feuilleGeste(input.companies, input.counts, ctx),
+    // Avec une entreprise, la feuille ne regarde qu'elle (« Remplissez la fiche de MS Charpente et Couverture »).
+    feuilleGeste(input.entreprise ? input.companies.filter((c) => c.id === input.entreprise) : input.companies, input.counts, ctx),
     triGeste(input.tri, input.counts),
     relancesGeste(input.counts.followups_to_validate),
     brouillonsGeste(input.counts.drafts_letters_ready),

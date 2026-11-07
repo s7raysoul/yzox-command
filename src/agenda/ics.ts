@@ -46,7 +46,8 @@ function dayStamp(day: string) {
   return day.replace(/-/g, "");
 }
 
-export function buildIcs(events: AgendaEvent[], { now = new Date(), appUrl }: { now?: Date; appUrl: string }) {
+/** nom : nom court de l'entreprise d'un lien filtré (« MS Charpente »), ajouté au nom du calendrier ; sans lui, celui de toutes. */
+export function buildIcs(events: AgendaEvent[], { now = new Date(), appUrl, nom }: { now?: Date; appUrl: string; nom?: string }) {
   const base = appUrl.replace(/\/+$/, "");
   const stamp = utcStamp(now.toISOString());
   const lines = [
@@ -55,7 +56,8 @@ export function buildIcs(events: AgendaEvent[], { now = new Date(), appUrl }: { 
     "PRODID:-//Yzox Command//Agenda//FR",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
-    "X-WR-CALNAME:Yzox Command",
+    // Échappé comme tout texte : « Yzox Command\, MS Charpente » (RFC 5545).
+    `X-WR-CALNAME:${nom ? escapeText(`Yzox Command, ${nom}`) : "Yzox Command"}`,
     "X-WR-CALDESC:Échéances des appels d'offres\\, enquêtes\\, suivis et documents",
     "X-WR-TIMEZONE:Europe/Zurich",
     // Indication aux calendriers abonnés : relire le flux toutes les heures.

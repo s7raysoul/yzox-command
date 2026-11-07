@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { lotOwnership, procurementLots } from "./lots";
+import { autreMetier, lotOwnership, procurementLots } from "./lots";
 
 const FS_CHAUFFAGE = { id: "fs-chauffage", cfc: ["24"] };
 const MS = { id: "ms", cfc: ["214"] };
@@ -25,6 +25,14 @@ test("lots : la première entreprise concernée (score décroissant) dont un cod
   assert.equal(lotOwnership(lot("23", "214", "281"), [FS_CHAUFFAGE, APS, MS]).ownCompanyId, "aps");
   assert.equal(lotOwnership(lot("23", "214", "281"), [MS, APS]).ownCompanyId, "ms");
   assert.equal(lotOwnership(lot("23", "214", "281"), [MS, APS]).ownCode, "214");
+});
+
+test("lots : un délai d'offre d'un autre métier est replié, pas une échéance sans lots officiels", () => {
+  assert.equal(autreMetier({ type: "delai_offre", lot: { ...lot("23"), ...lotOwnership(lot("23"), [MS]) } }), true);
+  assert.equal(autreMetier({ type: "delai_offre", lot: { ...lot("214"), ...lotOwnership(lot("214"), [MS]) } }), false);
+  assert.equal(autreMetier({ type: "delai_offre" }), false, "sans lots officiels : une ligne");
+  assert.equal(autreMetier({ type: "delai_offre", lot: null }), false);
+  assert.equal(autreMetier({ type: "fin_enquete", lot: { own: false } }), false, "seul un délai d'offre se replie");
 });
 
 test("lots : codes officiels lus dans la réponse de simap, libellé français", () => {

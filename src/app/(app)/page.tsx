@@ -8,12 +8,14 @@ import { Notice } from "@/components/ui/notice";
 import { Panel } from "@/components/ui/panel";
 import { Revele } from "@/components/ui/revele";
 import { Stakes } from "@/components/ui/stakes";
+import { getChoix } from "@/companies/choix-serveur";
 import { getProfile, requireUser } from "@/lib/auth";
 import { shortDate, todayZurich } from "@/lib/format";
 import { displayName } from "@/team/rules";
 import { getDayPlan, getPlanCompanies } from "@/today/request";
-import { longWeekday } from "@/today/rules";
+import { ailleursTextes, longWeekday } from "@/today/rules";
 import type { DayPlan } from "@/today/types";
+import { AilleursRangee } from "./_accueil/ailleurs-rangee";
 import { CollecteAVerifier } from "./_accueil/collecte-sheet";
 import { DayDone } from "./_accueil/day-done";
 import { Ensuite, type CompanyMarks } from "./_accueil/geste-row";
@@ -56,14 +58,19 @@ function staleCollection({ lastSuccessAt }: DayPlan["collection"], today: string
  * Accueil : le plan du jour, une file d'actions classée par l'argent et l'échéance. Téléphone : en-tête, Maintenant, Ensuite,
  * En jeu, Dernier chantier gagné, Cette semaine, et les boutons de Maintenant dans la barre du pouce. Ordinateur : Maintenant
  * et Ensuite à gauche (7 colonnes), En jeu, Dernier chantier gagné et Cette semaine à droite (5 colonnes), sans barre.
+ * Avec une entreprise choisie sur l'appareil, tout est pour elle, et la rangée « Ailleurs » de l'en-tête dit ce qui attend
+ * les autres, à un appui de « Toutes les entreprises ».
  */
 export default async function HomePage() {
   const { supabase, user } = await requireUser();
   // Lancée tout de suite, attendue sous Suspense : l'agenda se lit pendant le plan du jour, pas après, avec les entreprises
-  // que le plan lit de son côté (même lecture, partagée par le cache de la requête).
+  // que le plan lit de son côté (même lecture, partagée par le cache de la requête). Sans filtre : « Cette semaine » filtre
+  // elle-même les échéances lues, pour ne pas attendre le choix de l'appareil.
   const weekToday = todayZurich();
   const weekEvents = loadWeekEvents(supabase, weekToday, getPlanCompanies());
-  const [plan, profile] = await Promise.all([
+  const [choix, plan, profile] = await Promise.all([
+    // Choix de l'appareil : déjà lu par la mise en page (cache de la requête).
+    getChoix(),
     // Un échec du calcul ne fait pas tomber la page : l'en-tête reste, avec un avis.
     getDayPlan().catch((error: unknown) => {
       console.error("Accueil : plan du jour", error);
@@ -84,6 +91,8 @@ export default async function HomePage() {
   const [now, ...next] = plan?.gestures ?? [];
   const day = capitalize(longWeekday(today, today));
   const stale = plan?.collection.stale ? staleCollection(plan.collection, today) : null;
+  // Rangée « Ailleurs » : seulement pour le plan d'une entreprise (pas de rangée si le plan du jour a échoué).
+  const ailleurs = choix && plan?.ailleurs && plan.entreprise === choix.id ? ailleursTextes(choix.short, plan.ailleurs) : null;
 
   return (
     <Revele>
@@ -104,6 +113,8 @@ export default async function HomePage() {
               <span className="text-fg-2">{day}.</span>
               {plan && ` ${planSentence(plan.gestures.length)}`}
             </p>
+            {/* Sous le titre au téléphone (la phrase de la date y est masquée), sous la phrase de la date à l'ordinateur. */}
+            {ailleurs && choix && <AilleursRangee textes={ailleurs} sceau={{ letters: choix.letters, material: choix.material }} />}
             {stale && (
               <Notice tone="warning" className="mt-3 max-lg:hidden">
                 {stale}{" "}
@@ -113,7 +124,7 @@ export default async function HomePage() {
               </Notice>
             )}
           </div>
-          <NewQuoteMenu companies={companies} className="shrink-0 max-lg:hidden" />
+          <NewQuoteMenu companies={companies} premiere={choix?.id ?? null} className="shrink-0 max-lg:hidden" />
         </header>
 
         {plan === null ? (
@@ -142,7 +153,7 @@ export default async function HomePage() {
                   // Clé de la chose à faire : la suivante repart d'une carte neuve, sans l'état « Marquer comme répondu » de la précédente.
                   <NowCard key={now.key} geste={now} today={today} />
                 ) : (
-                  <DayDone counts={plan.counts} />
+                  <DayDone counts={plan.counts} nom={plan.entreprise ? (choix?.short ?? null) : null} />
                 )}
                 {plan.companiesCount > 0 && <Ensuite gestures={next} today={today} />}
                 <Stakes stakes={plan.stakes} className="lg:hidden" />
@@ -152,7 +163,12 @@ export default async function HomePage() {
                 <Stakes stakes={plan.stakes} layout="column" className="max-lg:hidden" />
                 {plan.lastWin && <LastWinCard win={plan.lastWin} today={today} marks={marks} />}
                 <Suspense fallback={<WeekDeadlinesSkeleton />}>
-                  <WeekDeadlines events={weekEvents} today={weekToday} marks={marks} />
+                  <WeekDeadlines
+                    events={weekEvents}
+                    today={weekToday}
+                    marks={marks}
+                    entreprise={choix ? { id: choix.id, cfcCodes: choix.cfcCodes } : null}
+                  />
                 </Suspense>
               </div>
             </div>

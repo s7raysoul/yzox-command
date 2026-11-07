@@ -9,25 +9,24 @@ import { Field, selectClass } from "@/components/ui/field";
 
 type Option = { value: string; label: string };
 
-export type ProjectFilterValues = { entreprise: string; type: string; canton: string };
+export type ProjectFilterValues = { type: string; canton: string };
 
 /**
  * Filtres de Projets au téléphone et sur tablette (sur le modèle de la Carte) : un bouton « Filtres » (nombre de filtres
- * actifs) ouvre une feuille avec trois listes. La vue, l'état du registre, la commune et la recherche (kept) sont gardés ; la
- * liste repart des 30 premières lignes. Les valeurs vides ne sont pas mises dans l'adresse.
+ * actifs) ouvre une feuille avec deux listes ; l'entreprise se choisit dans la barre du haut (« Je travaille pour »). La vue,
+ * l'état du registre, l'entreprise d'un lien, la commune et la recherche (kept) sont gardés ; la liste repart des 30
+ * premières lignes. Les valeurs vides ne sont pas mises dans l'adresse.
  */
 export function ProjectFilters({
   values,
   kept,
   activeCount,
-  companies,
   kinds,
   cantons,
 }: {
   values: ProjectFilterValues;
   kept: [string, string][];
   activeCount: number;
-  companies: Option[];
   kinds: Option[];
   cantons: Option[];
 }) {
@@ -38,16 +37,17 @@ export function ProjectFilters({
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const params = new URLSearchParams();
-    // Même ordre que l'adresse écrite par la page : vue, état, filtres, commune, recherche.
-    for (const head of ["vue", "etat"]) {
+    // Même ordre que l'adresse écrite par la page : vue, état, entreprise du lien, filtres, commune, recherche.
+    const heads = ["vue", "etat", "entreprise"];
+    for (const head of heads) {
       const pair = kept.find(([key]) => key === head);
       if (pair) params.set(...pair);
     }
-    for (const key of ["entreprise", "type", "canton"] as const) {
+    for (const key of ["type", "canton"] as const) {
       const value = String(data.get(key) ?? "");
       if (value) params.set(key, value);
     }
-    for (const [key, value] of kept) if (key !== "vue" && key !== "etat") params.set(key, value);
+    for (const [key, value] of kept) if (!heads.includes(key)) params.set(key, value);
     const query = params.toString();
     setOpen(false);
     router.push(query ? `/projets?${query}` : "/projets", { scroll: false });
@@ -66,17 +66,7 @@ export function ProjectFilters({
       </Button>
       <Sheet open={open} onClose={() => setOpen(false)} title="Filtres des projets">
         {/* Clé : les listes reprennent les filtres de l'adresse après chaque navigation. */}
-        <form key={`${values.entreprise}-${values.type}-${values.canton}`} onSubmit={apply} className="min-h-0 space-y-4 overflow-y-auto px-5 pt-3 pb-5">
-          <Field label="Entreprise">
-            <select name="entreprise" defaultValue={values.entreprise} className={selectClass}>
-              <option value="">Toutes les entreprises</option>
-              {companies.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </Field>
+        <form key={`${values.type}-${values.canton}`} onSubmit={apply} className="min-h-0 space-y-4 overflow-y-auto px-5 pt-3 pb-5">
           <Field label="Type">
             <select name="type" defaultValue={values.type} className={selectClass}>
               <option value="">Tous les types</option>

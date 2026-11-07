@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
+import { getChoix, getCookiePerime, getEntreprisesActives } from "@/companies/choix-serveur";
 import { getProfile, requireUser } from "@/lib/auth";
 import { displayName } from "@/team/rules";
 import { getDayCounts } from "@/today/request";
@@ -7,6 +8,7 @@ import { COOKIE_AFFICHAGE, COOKIE_SOLEIL, lireAffichage, lireSoleil, themeColorD
 import { AppBadge } from "./shell/app-badge";
 import { PaletteProvider } from "./shell/command-palette";
 import { Coque } from "./shell/coque";
+import { EntrepriseErreur, EntrepriseProvider } from "./shell/entreprise-choix";
 import type { NavCounts } from "./shell/nav";
 import { Sidebar } from "./shell/sidebar";
 import { TabBar } from "./shell/tab-bar";
@@ -28,52 +30,70 @@ export async function generateViewport(): Promise<Viewport> {
   return { themeColor: themeColorDe(affichage, soleil) };
 }
 
-/** Décomptes du jour (day_counts, un aller-retour) ; en cas d'échec, les pastilles disparaissent sans bloquer la page. */
+/**
+ * Décomptes du jour (day_counts, un aller-retour) ; en cas d'échec, les pastilles disparaissent sans bloquer la page. Les
+ * pastilles suivent le choix de l'appareil (elles mènent à la page filtrée) ; l'icône compte toutes les entreprises, comme
+ * l'alerte du matin qui la pose aussi.
+ */
 async function dayCounts() {
   try {
     const counts = await getDayCounts();
-    return { nav: { toTriage: counts.toTriage, toValidate: counts.toValidate } satisfies NavCounts, gestures: counts.gestures };
+    return {
+      nav: { toTriage: counts.toTriage, toValidate: counts.toValidate } satisfies NavCounts,
+      badge: counts.toutes?.gestures ?? counts.gestures,
+    };
   } catch (e) {
     console.error("Décomptes du jour impossibles :", e);
-    return { nav: { toTriage: 0, toValidate: 0 } satisfies NavCounts, gestures: 0 };
+    return { nav: { toTriage: 0, toValidate: 0 } satisfies NavCounts, badge: 0 };
   }
 }
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const [{ supabase, user }, affichage] = await Promise.all([requireUser(), reglage()]);
   // Les décomptes sont faits ici, à chaque page, pour que les pastilles suivent les décisions ; la page qui les lit aussi
-  // (accueil, Tri) partage le même calcul (cache de React).
-  const [counts, profile] = await Promise.all([dayCounts(), getProfile(supabase, user.id)]);
+  // (accueil, Tri) partage le même calcul (cache de React). Les entreprises du choix se lisent pendant day_counts, qui part
+  // sur le cookie brut : aucune lecture de plus en série.
+  const [counts, profile, entreprises, choix, perime] = await Promise.all([
+    dayCounts(),
+    getProfile(supabase, user.id),
+    getEntreprisesActives(),
+    getChoix(),
+    getCookiePerime(),
+  ]);
   const name = displayName(profile?.full_name, user.email);
   const email = user.email ?? "";
 
   // La coque porte le thème (data-theme, data-soleil) rendu dès le serveur : aucun éclair au chargement.
   return (
     <Coque affichage={affichage.affichage} soleil={affichage.soleil}>
-      <PaletteProvider>
-        <a
-          href="#contenu"
-          className="sr-only z-50 rounded-control bg-ink px-4 py-2 font-medium text-on-ink focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
-        >
-          Aller au contenu
-        </a>
-        <div className="flex min-h-dvh">
-          <Sidebar counts={counts.nav} name={name} email={email} />
-          <div className="flex min-w-0 flex-1 flex-col">
-            <TopBar name={name} email={email} />
-            {/* Téléphone : rien ne passe sous la barre d'onglets, sous la barre du pouce fixe d'une page (--barre-pouce-reserve)
-              ni sous l'encoche en paysage (zones de sécurité). */}
-            <main
-              id="contenu"
-              className="mx-auto w-full max-w-[1280px] min-w-0 flex-1 pt-6 pr-[max(1.25rem,env(safe-area-inset-right))] pb-[calc(6rem+var(--barre-pouce-reserve)+env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] lg:px-10 lg:pt-8 lg:pb-16"
-            >
-              {children}
-            </main>
+      <EntrepriseProvider entreprises={entreprises} choix={choix?.id ?? null} perime={perime}>
+        <PaletteProvider>
+          <a
+            href="#contenu"
+            className="sr-only z-50 rounded-control bg-ink px-4 py-2 font-medium text-on-ink focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+          >
+            Aller au contenu
+          </a>
+          <div className="flex min-h-dvh">
+            <Sidebar counts={counts.nav} name={name} email={email} />
+            <div className="flex min-w-0 flex-1 flex-col">
+              <TopBar name={name} email={email} />
+              {/* Téléphone : rien ne passe sous la barre d'onglets, sous la barre du pouce fixe d'une page (--barre-pouce-reserve)
+                ni sous l'encoche en paysage (zones de sécurité). Pendant un changement d'entreprise, le contenu pâlit jusqu'à
+                l'arrivée de la page redessinée ; le sceau de la barre du haut, lui, change dès l'appui. */}
+              <main
+                id="contenu"
+                className="mx-auto w-full max-w-[1280px] min-w-0 flex-1 pt-6 pr-[max(1.25rem,env(safe-area-inset-right))] pb-[calc(6rem+var(--barre-pouce-reserve)+env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] transition-opacity in-data-[entreprise-en-cours]:opacity-60 motion-reduce:transition-none lg:px-10 lg:pt-8 lg:pb-16"
+              >
+                <EntrepriseErreur />
+                {children}
+              </main>
+            </div>
           </div>
-        </div>
-        <TabBar counts={counts.nav} name={name} email={email} />
-        <AppBadge count={counts.gestures} />
-      </PaletteProvider>
+          <TabBar counts={counts.nav} name={name} email={email} />
+          <AppBadge count={counts.badge} />
+        </PaletteProvider>
+      </EntrepriseProvider>
     </Coque>
   );
 }

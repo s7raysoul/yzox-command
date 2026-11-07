@@ -9,7 +9,8 @@ import { parseTime, zurichDate, zurichToUtc } from "./time";
 
 // Échéances de l'agenda : délais d'offre, dates clés des dossiers, fins d'enquête, actions du suivi, documents à renouveler,
 // débuts des travaux des affaires gagnées. Chaque échéance porte ses entreprises (sceaux) et, pour un délai d'offre, ses
-// lots CFC officiels.
+// lots CFC officiels ; celles que les sceaux ne disent pas (date clé, message commun) sont dans un champ réservé au filtre
+// du choix d'entreprise (pourEntreprises).
 
 type Client = SupabaseClient<Database>;
 
@@ -30,6 +31,12 @@ export type AgendaEvent = {
   href: string;
   /** Entreprises concernées (sceaux de la ligne), de la plus pertinente à la moins pertinente. */
   companyIds?: string[];
+  /**
+   * Réservé au filtre du choix d'entreprise (filtrerEvenements), jamais affiché : entreprises actives à score 2 ou 3 du
+   * chantier d'une date clé ([] si aucune) ; entreprises du message commun d'une action ou d'un début des travaux d'envoi.
+   * Absent : companyIds sert.
+   */
+  pourEntreprises?: string[];
   /** Échéance d'un devis sur plans (relance, début des travaux) : son numéro, pour le sigle « MS 2026-002 » de la page Agenda. */
   quoteNumber?: string;
   /** Appel d'offres dont le marché porte ses lots CFC officiels : votre métier (et l'entreprise), ou celui d'un autre. */
@@ -134,7 +141,9 @@ export async function buildAgendaEvents(
       .limit(1000),
     client
       .from("offer_drafts")
-      .select("id, project_id, company_id, next_action_on, outcome_note, projects(title, description, nature, project_analyses(summary)), companies(name)")
+      .select(
+        "id, project_id, company_id, next_action_on, outcome_note, projects(title, description, nature, project_analyses(summary)), companies(name), project_contacts(company_ids)",
+      )
       .eq("status", "envoye")
       // Message commun : la prochaine action est sur la ligne de l'entreprise signataire.
       .eq("group_member", false)
@@ -172,7 +181,7 @@ export async function buildAgendaEvents(
       .limit(500),
     client
       .from("offer_drafts")
-      .select("id, project_id, company_id, works_start_on, projects(title, description, nature, project_analyses(summary)), companies(name)")
+      .select("id, project_id, company_id, works_start_on, projects(title, description, nature, project_analyses(summary)), companies(name), project_contacts(company_ids)")
       .eq("status", "envoye")
       .eq("group_member", false)
       .eq("outcome", "gagne")
@@ -196,11 +205,26 @@ export async function buildAgendaEvents(
   const companyNames = new Map(active.map((c) => [c.id, c.name]));
   const companyCfc = new Map(active.map((c) => [c.id, c.cfc_codes]));
 
-  // (a) Délais d'offre des appels d'offres pertinents (score 2 ou 3) pour une entreprise active, sauf ceux écartés au tri.
+  // Correspondances (score 2 ou 3) des appels d'offres et des projets des dossiers, appels d'offres écartés au tri et
+  // attestations plus récentes : une seule vague de lectures, par paquets de 100 lancés ensemble (aucune ne dépend d'une autre).
   const tenderRows = tenders.data ?? [];
+  const docRows = documents.data ?? [];
+  const tenderIds = [...new Set([...tenderRows.map((t) => t.id), ...(dossiers.data ?? []).map((d) => d.project_id)])];
+  const idChunks = chunks(tenderIds, CHUNK);
+  const [matchReads, discardReads, newerDocs] = await Promise.all([
+    Promise.all(idChunks.map((ids) => client.from("project_matches").select("project_id, company_id, score").in("project_id", ids).gte("score", 2))),
+    Promise.all(idChunks.map((ids) => client.from("project_triage").select("project_id").eq("decision", "ecarter").in("project_id", ids))),
+    docRows.length > 0
+      ? client
+          .from("company_documents")
+          .select("company_id, doc_type, expires_on")
+          .in("company_id", [...new Set(docRows.map((d) => d.company_id))])
+          .gt("expires_on", docRows[0].expires_on!)
+          .limit(1000)
+      : null,
+  ]);
   const matched = new Map<string, Map<string, number>>();
-  for (const ids of chunks(tenderRows.map((t) => t.id), CHUNK)) {
-    const { data, error } = await client.from("project_matches").select("project_id, company_id, score").in("project_id", ids).gte("score", 2);
+  for (const { data, error } of matchReads) {
     fail("des correspondances", error);
     for (const m of data ?? []) {
       if (!m.project_id || !m.company_id) continue;
@@ -211,20 +235,24 @@ export async function buildAgendaEvents(
   }
   // Appels d'offres écartés au tri : ni leur délai, ni les dates clés de leur dossier.
   const discarded = new Set<string>();
-  const tenderIds = [...new Set([...tenderRows.map((t) => t.id), ...(dossiers.data ?? []).map((d) => d.project_id)])];
-  for (const ids of chunks(tenderIds, CHUNK)) {
-    const { data, error } = await client.from("project_triage").select("project_id").eq("decision", "ecarter").in("project_id", ids);
+  for (const { data, error } of discardReads) {
     fail("du tri", error);
     for (const t of data ?? []) discarded.add(t.project_id);
   }
-  const deadlineDays = new Map<string, string>();
-  for (const t of tenderRows) {
-    const scores = matched.get(t.id);
-    if (!scores || !t.offer_deadline || discarded.has(t.id)) continue;
-    // Entreprises concernées actives, la plus pertinente d'abord (puis par nom).
-    const companyIds = [...scores.keys()]
+  /** Entreprises actives à score 2 ou 3 d'un chantier, la plus pertinente d'abord (puis par nom). */
+  const concernees = (projectId: string) => {
+    const scores = matched.get(projectId);
+    if (!scores) return [];
+    return [...scores.keys()]
       .filter((id) => companyNames.has(id))
       .sort((a, b) => scores.get(b)! - scores.get(a)! || companyNames.get(a)!.localeCompare(companyNames.get(b)!, "fr"));
+  };
+
+  // (a) Délais d'offre des appels d'offres pertinents (score 2 ou 3) pour une entreprise active, sauf ceux écartés au tri.
+  const deadlineDays = new Map<string, string>();
+  for (const t of tenderRows) {
+    if (!matched.has(t.id) || !t.offer_deadline || discarded.has(t.id)) continue;
+    const companyIds = concernees(t.id);
     const names = companyIds.map((id) => companyNames.get(id)!).sort((a, b) => a.localeCompare(b, "fr"));
     const codes = procurementLots(t.bkp);
     const lot = codes.length
@@ -268,6 +296,8 @@ export async function buildAgendaEvents(
         mandatory: k.mandatory === true,
         projectId: d.project_id,
         href: `/projets/${d.project_id}#dossier`,
+        // Ni sceau ni nom sur la ligne (inchangée) : les entreprises du chantier ne servent qu'au filtre.
+        pourEntreprises: concernees(d.project_id),
       });
     });
   }
@@ -323,6 +353,8 @@ export async function buildAgendaEvents(
       projectId: a.project_id,
       href: `/projets/${a.project_id}/offre/${a.company_id}`,
       companyIds: [a.company_id],
+      // Message commun : l'action vaut pour toutes ses entreprises (règle « envoi »), la ligne garde le sceau du signataire.
+      ...(a.project_contacts && { pourEntreprises: a.project_contacts.company_ids }),
     });
   }
 
@@ -343,17 +375,10 @@ export async function buildAgendaEvents(
   }
 
   // (e) Attestations qui arrivent à échéance, sauf celles déjà remplacées par une plus récente du même type.
-  const docRows = documents.data ?? [];
   const latest = new Map<string, string>();
-  if (docRows.length > 0) {
-    const { data: newer, error } = await client
-      .from("company_documents")
-      .select("company_id, doc_type, expires_on")
-      .in("company_id", [...new Set(docRows.map((d) => d.company_id))])
-      .gt("expires_on", docRows[0].expires_on!)
-      .limit(1000);
-    fail("des documents", error);
-    for (const d of newer ?? []) {
+  if (newerDocs) {
+    fail("des documents", newerDocs.error);
+    for (const d of newerDocs.data ?? []) {
       const key = `${d.company_id}|${d.doc_type}`;
       if (d.expires_on && d.expires_on > (latest.get(key) ?? "")) latest.set(key, d.expires_on);
     }
@@ -401,6 +426,8 @@ export async function buildAgendaEvents(
       projectId: d.project_id,
       href: `/gagne/envoi/${d.id}`,
       companyIds: [d.company_id],
+      // Envoi d'un message commun : gagné pour toutes ses entreprises, comme au Suivi (règle « envoi »).
+      ...(d.project_contacts && { pourEntreprises: d.project_contacts.company_ids }),
     });
   }
 

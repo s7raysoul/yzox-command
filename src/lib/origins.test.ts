@@ -100,6 +100,21 @@ test("liste de Projets restituée, clés connues seulement, valeurs bornées", (
   assert.equal(originHref("tri", "vue=tous")?.href, "/tri");
 });
 
+test("liste de Projets : l'entreprise du lien gardée, en UUID ou « toutes », sinon retirée", () => {
+  const MS = "c51ac66c-0f8a-44ec-8bf7-7813f5e5d631";
+  // Encodée comme la pose projectLinkFromList : liste=entreprise%3Dtoutes.
+  const toutes = new URL("/projets/x?depuis=projets&liste=entreprise%3Dtoutes", "https://yzox.local").searchParams;
+  assert.equal(originHref(toutes.get("depuis"), toutes.get("liste"))?.href, "/projets?entreprise=toutes");
+  assert.equal(originHref("projets", "vue=tous&entreprise=toutes&q=pompe")?.href, "/projets?vue=tous&entreprise=toutes&q=pompe");
+  assert.equal(originHref("projets", `entreprise=${MS}&vue=tous`)?.href, `/projets?entreprise=${MS}&vue=tous`);
+  assert.equal(originHref("projets", `entreprise=${MS}-abîmé&vue=tous`)?.href, "/projets?vue=tous");
+  assert.equal(originHref("projets", "entreprise=Toutes")?.href, "/projets");
+  assert.equal(
+    projectLinkFromList("abc", new URLSearchParams("entreprise=toutes&vue=tous")),
+    "/projets/abc?depuis=projets&liste=entreprise%3Dtoutes%26vue%3Dtous",
+  );
+});
+
 test("lien d'une ligne de Projets vers la fiche, avec la liste à restituer", () => {
   const link = projectLinkFromList("652d474a-8fcb-4d47-ba48-d4ef72f960ee", new URLSearchParams("vue=tous&q=pompe&n=60&pirate=1"));
   assert.equal(link, "/projets/652d474a-8fcb-4d47-ba48-d4ef72f960ee?depuis=projets&liste=vue%3Dtous%26q%3Dpompe%26n%3D60");

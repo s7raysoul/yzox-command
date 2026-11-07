@@ -7,23 +7,43 @@ import { Dialog } from "@/components/ui/dialog";
 import { FormMessage } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { Panel } from "@/components/ui/panel";
+import { ofName } from "../tri/labels";
 import { regenerateCalendarLink } from "./actions";
 
-/** Lien d'abonnement au flux .ics : copie, ouverture dans Calendrier, consignes et régénération. */
-export function SubscriptionCard({ url, canRegenerate }: { url: string | null; canRegenerate: boolean }) {
+const NBSP = "\u00a0";
+
+/**
+ * Lien d'abonnement au flux .ics : copie, ouverture dans Calendrier, consignes et régénération. Le lien proposé d'abord est
+ * toujours celui de toutes les entreprises (un abonnement pris en mode filtré ne perd pas les autres pour toujours) ;
+ * entreprise : le choix de l'appareil, dont le lien filtré (`&entreprise=`) se copie en second.
+ */
+export function SubscriptionCard({
+  url,
+  canRegenerate,
+  entreprise,
+}: {
+  url: string | null;
+  canRegenerate: boolean;
+  entreprise: { id: string; short: string } | null;
+}) {
   const [state, formAction, pending] = useActionState(regenerateCalendarLink, null);
-  const [copied, setCopied] = useState<"copie" | "selection" | null>(null);
+  const [copied, setCopied] = useState<"copie" | "copie-entreprise" | "selection" | null>(null);
+  // Lien filtré à copier à la main (presse-papiers refusé) : montré dans son propre champ, le premier restant celui de toutes.
+  const [manuel, setManuel] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const urlEntreprise = url && entreprise ? `${url}&entreprise=${encodeURIComponent(entreprise.id)}` : null;
 
-  async function copy() {
-    if (!url) return;
+  async function copy(which: "toutes" | "entreprise") {
+    const value = which === "toutes" ? url : urlEntreprise;
+    if (!value) return;
     try {
-      await navigator.clipboard.writeText(url);
-      setCopied("copie");
+      await navigator.clipboard.writeText(value);
+      setCopied(which === "toutes" ? "copie" : "copie-entreprise");
     } catch {
       // Presse-papiers refusé (page non sécurisée) : on sélectionne le lien pour une copie à la main.
-      input.current?.select();
+      if (which === "toutes") input.current?.select();
+      else setManuel(true);
       setCopied("selection");
     }
     setTimeout(() => setCopied(null), 2500);
@@ -46,7 +66,7 @@ export function SubscriptionCard({ url, canRegenerate }: { url: string | null; c
                 onFocus={(e) => e.currentTarget.select()}
                 className="block h-(--control-h) w-full min-w-0 rounded-control sm:flex-1 border border-line-strong bg-surface-2 px-3 font-mono text-base text-fg-2 focus:border-accent focus:ring-[3px] focus:ring-accent/25 focus:outline-none lg:text-small"
               />
-              <Button variant="primary" icon={copied === "copie" ? <Check aria-hidden /> : <Copy aria-hidden />} onClick={copy}>
+              <Button variant="primary" icon={copied === "copie" ? <Check aria-hidden /> : <Copy aria-hidden />} onClick={() => copy("toutes")}>
                 {copied === "copie" ? "Copié" : "Copier le lien"}
               </Button>
               <a href={url.replace(/^https?:\/\//, "webcal://")} className={buttonClass({ variant: "secondary" })}>
@@ -54,8 +74,40 @@ export function SubscriptionCard({ url, canRegenerate }: { url: string | null; c
                 Ouvrir dans Calendrier
               </a>
             </div>
+            {entreprise && urlEntreprise && (
+              <div className="space-y-2">
+                <p className="flex flex-wrap items-center gap-x-1 text-small text-fg-2">
+                  <span>
+                    Seulement {entreprise.short}
+                    {NBSP}:
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    icon={copied === "copie-entreprise" ? <Check aria-hidden /> : <Copy aria-hidden />}
+                    onClick={() => copy("entreprise")}
+                  >
+                    {copied === "copie-entreprise" ? "Copié" : "Copier ce lien"}
+                  </Button>
+                </p>
+                {manuel && (
+                  <input
+                    readOnly
+                    autoFocus
+                    value={urlEntreprise}
+                    aria-label={`Lien d'abonnement ${ofName(entreprise.short)}`}
+                    onFocus={(e) => e.currentTarget.select()}
+                    className="block h-(--control-h) w-full min-w-0 rounded-control border border-line-strong bg-surface-2 px-3 font-mono text-base text-fg-2 focus:border-accent focus:ring-[3px] focus:ring-accent/25 focus:outline-none lg:text-small"
+                  />
+                )}
+              </div>
+            )}
             <p role="status" className="text-small text-muted">
-              {copied === "selection" ? "Lien sélectionné : copiez-le avec ⌘C ou Ctrl+C." : copied === "copie" ? <span className="sr-only">Lien copié.</span> : null}
+              {copied === "selection" ? (
+                "Lien sélectionné : copiez-le avec ⌘C ou Ctrl+C."
+              ) : copied === "copie" || copied === "copie-entreprise" ? (
+                <span className="sr-only">Lien copié.</span>
+              ) : null}
             </p>
           </div>
         ) : (

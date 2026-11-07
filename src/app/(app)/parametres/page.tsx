@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { Badge } from "@/components/ui/badge";
 import { FormMessage } from "@/components/ui/field";
 import { Panel } from "@/components/ui/panel";
+import { getEntreprisesActives } from "@/companies/choix-serveur";
 import { getAppSettings } from "@/digest/settings";
 import { isAdmin, requireUser } from "@/lib/auth";
 import { relativeDateTime } from "@/lib/format";
@@ -11,6 +12,7 @@ import { companiesWithMail } from "@/mail/send";
 import { pushConfigured } from "@/push/send";
 import { PageHeader } from "../page-header";
 import { AffichageChoix } from "../shell/affichage-choix";
+import { EntrepriseChoixListe } from "../shell/entreprise-choix";
 import { DigestForm } from "./digest-form";
 import { PushAlerts } from "./push-alerts";
 import { SourcesPanel } from "./sources-panel";
@@ -31,13 +33,15 @@ export default async function SettingsPage() {
   const { supabase, user } = await requireUser();
   // Alertes masquées tant que les clés VAPID ne sont pas configurées.
   const alerts = pushConfigured();
-  const [settings, withMail, { data: companies }, canEdit, { data: subscriptions }] = await Promise.all([
+  const [settings, withMail, { data: companies }, canEdit, { data: subscriptions }, actives] = await Promise.all([
     // Réglages lus avec le client admin (table réservée au serveur).
     getAppSettings(createAdminClient()),
     companiesWithMail(),
     supabase.from("companies").select("id, name").order("name"),
     isAdmin(supabase, user.id),
     alerts ? supabase.from("push_subscriptions").select("endpoint").eq("user_id", user.id) : Promise.resolve({ data: [] }),
+    // Déjà lues par la mise en page (cache de la requête) : rien à choisir sous 2 entreprises actives, pas de panneau.
+    getEntreprisesActives(),
   ]);
   const senders = (companies ?? []).filter((c) => withMail.has(c.id));
   const senderMissing = Boolean(settings.digest_sender_company_id) && !withMail.has(settings.digest_sender_company_id!);
@@ -47,7 +51,18 @@ export default async function SettingsPage() {
       <PageHeader title="Paramètres" description="Réglages de l'équipe, de la collecte et de cet appareil." />
 
       <div className="grid items-start gap-6 xl:grid-cols-12 xl:gap-8">
-        {/* Réglage de cet appareil (cookies), le même que dans la feuille « Plus » ; le titre du panneau remplace celui du groupe. */}
+        {/* Réglages de cet appareil (cookies), les mêmes que dans la feuille « Plus » ; le titre du panneau remplace celui du groupe. */}
+        {actives.length >= 2 && (
+          <Panel
+            title="Je travaille pour"
+            description={"Réglage de cet appareil\u00a0: il ne change rien sur les autres téléphones et ordinateurs de l'équipe."}
+            className="xl:col-span-12"
+          >
+            <div className="[&_h3]:sr-only">
+              <EntrepriseChoixListe />
+            </div>
+          </Panel>
+        )}
         <Panel
           title="Affichage"
           description={"Réglage de cet appareil\u00a0: il ne change rien sur les autres téléphones et ordinateurs de l'équipe."}
@@ -122,7 +137,7 @@ export default async function SettingsPage() {
           {alerts && (
             <Panel
               title="Alertes sur cet appareil"
-              description="Une alerte annonce la première chose à faire quand une collecte (chaque matin, ou lancée depuis le panneau « Collecte ») trouve de nouveaux projets pertinents, avec le nombre de choses à faire sur l'icône de l'application selon l'appareil. D'autres signalent l'activité des clients sur les devis envoyés : consultation, question ou demande de nouvelle version, acceptation. À activer sur chaque téléphone ou ordinateur."
+              description="Une alerte annonce la première chose à faire quand une collecte (chaque matin, ou lancée depuis le panneau « Collecte ») trouve de nouveaux projets pertinents, avec le nombre de choses à faire sur l'icône de l'application selon l'appareil. D'autres signalent l'activité des clients sur les devis envoyés : consultation, question ou demande de nouvelle version, acceptation. À activer sur chaque téléphone ou ordinateur. L'alerte du matin compte toutes les entreprises, quel que soit le choix de l'appareil."
             >
               <PushAlerts
                 publicKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? ""}

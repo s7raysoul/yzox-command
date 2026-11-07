@@ -5,6 +5,10 @@ import {
   LIASSE_REGLES,
   LIASSE_REPONSE,
   aViser,
+  ailleursChantiers,
+  apresFenetre,
+  avisEcarter,
+  avisPlusTard,
   dateRepli,
   decisionPastille,
   grouperLiasses,
@@ -13,6 +17,9 @@ import {
   messageAnnulation,
   messageVisa,
   nomPublie,
+  phraseVisaPartage,
+  pourEntreprises,
+  sceauxLigne,
   texteLiasse,
   triageAViser,
   type LiasseRegle,
@@ -323,6 +330,12 @@ test("lexique : aucun texte ne dit « Reporter », « après l'enquête » ni «
   for (const n of [0, 1, 2]) {
     for (const k of [0, 1, 3]) textes.push(messageVisa("autre_metier", n, k), messageVisa("sans_contact", n, k), messageAnnulation(n, k));
   }
+  // Tri filtré (v3.5) : avis, phrase du visa, ligne « Ailleurs ».
+  for (const autres of [["FS Chauffage"], ["FS Chauffage", "FS Plâtrerie", "Uniform", "APS Concept Carrelage"]]) {
+    textes.push(avisEcarter(autres) ?? "", avisPlusTard(autres) ?? "");
+  }
+  textes.push(phraseVisaPartage(), ailleursChantiers(1) ?? "", ailleursChantiers(401) ?? "");
+  for (const sorte of ["enquete", "offre"] as const) textes.push(apresFenetre("2026-11-13", { date: "2026-11-09", sorte }, "2026-11-06") ?? "");
   for (const t of textes) {
     assert.doesNotMatch(t, /report/i, t);
     assert.doesNotMatch(t, /après l'enquête/, t);
@@ -351,4 +364,123 @@ test("decisionPastille : la pastille d'une décision, la même dans le registre 
     assert.doesNotMatch(t, /report/i, t);
     assert.doesNotMatch(t, /après l'enquête/, t);
   }
+});
+
+test("triageAViser : valeurs du 6 novembre, Tri filtré sur MS et sur APS", () => {
+  // day_counts(today, X) du 6 nov. : le lot de 20 est plein pour MS (22 comme toutes), APS n'a que 19 cartes (21).
+  const ms = triageAViser({ triage_due: 184, triage_en_liasse: 95, triage_liasses: 2, triage_decided_cards_today: 0 });
+  assert.equal(ms.total, 22);
+  assert.equal(ms.pile, 89);
+  const aps = triageAViser({ triage_due: 58, triage_en_liasse: 39, triage_liasses: 2, triage_decided_cards_today: 0 });
+  assert.equal(aps.total, 21);
+  assert.equal(aps.pile, 19);
+  assert.equal(aps.cartes, 19);
+});
+
+test("avisEcarter et avisPlusTard : la décision vaut pour toutes, une, deux ou trois autres entreprises", () => {
+  assert.equal(avisEcarter([]), null);
+  assert.equal(avisPlusTard([]), null);
+  assert.equal(
+    avisEcarter(["FS Chauffage"]),
+    "La décision vaut pour toutes\u00a0: FS Chauffage ne verra plus ce chantier dans son Tri, et ses éventuels brouillons dessus seront mis de côté.",
+  );
+  assert.equal(
+    avisEcarter(["FS Chauffage", "FS Plâtrerie"]),
+    "La décision vaut pour toutes\u00a0: FS Chauffage et FS Plâtrerie ne verront plus ce chantier dans leur Tri, et leurs éventuels brouillons dessus seront mis de côté.",
+  );
+  assert.equal(
+    avisEcarter(["FS Chauffage", "FS Plâtrerie", "Uniform"]),
+    "La décision vaut pour toutes\u00a0: FS Chauffage, FS Plâtrerie et Uniform ne verront plus ce chantier dans leur Tri, et leurs éventuels brouillons dessus seront mis de côté.",
+  );
+  assert.equal(
+    avisPlusTard(["FS Chauffage"]),
+    "La décision vaut pour toutes\u00a0: FS Chauffage ne verra plus ce chantier dans son Tri avant la date choisie.",
+  );
+  assert.equal(
+    avisPlusTard(["FS Chauffage", "FS Plâtrerie"]),
+    "La décision vaut pour toutes\u00a0: FS Chauffage et FS Plâtrerie ne verront plus ce chantier dans leur Tri avant la date choisie.",
+  );
+  assert.equal(
+    avisPlusTard(["FS Chauffage", "FS Plâtrerie", "Uniform"]),
+    "La décision vaut pour toutes\u00a0: FS Chauffage, FS Plâtrerie et Uniform ne verront plus ce chantier dans leur Tri avant la date choisie.",
+  );
+  // Le tableau reçu n'est pas modifié (joinFr reçoit une copie).
+  const autres = Object.freeze(["Uniform", "APS Concept Carrelage"]);
+  assert.match(avisEcarter(autres) ?? "", /Uniform et APS Concept Carrelage ne verront plus/);
+  // Espace insécable avant « : », jamais l'espace ordinaire.
+  for (const t of [avisEcarter(["Uniform"]), avisPlusTard(["Uniform", "MS Charpente"])]) assert.doesNotMatch(t ?? "", / :/);
+});
+
+test("phraseVisaPartage : mot pour mot", () => {
+  assert.equal(phraseVisaPartage(), "La décision vaut pour toutes les entreprises de ces chantiers.");
+});
+
+test("pourEntreprises : le motif ou la date d'abord, le nombre à la fin ; « Gardé » garde le nombre en tête", () => {
+  assert.equal(pourEntreprises("Écarté : pas notre métier.", 5), "Écarté : pas notre métier, pour 5 entreprises.");
+  assert.equal(pourEntreprises("Écarté\u00a0: trop loin.", 4), "Écarté\u00a0: trop loin, pour 4 entreprises.");
+  assert.equal(
+    pourEntreprises("Écarté : entreprise ou installateur déjà choisi.", 5),
+    "Écarté : entreprise ou installateur déjà choisi, pour 5 entreprises.",
+  );
+  // « Autre » : pas de motif, le nombre suit le mot.
+  assert.equal(pourEntreprises("Écarté.", 5), "Écarté pour 5 entreprises.");
+  assert.equal(pourEntreprises("Plus tard : le 13 novembre.", 4), "Plus tard : le 13 novembre, pour 4 entreprises.");
+  assert.equal(pourEntreprises("Plus tard\u00a0: le 1er janvier 2027.", 3), "Plus tard\u00a0: le 1er janvier 2027, pour 3 entreprises.");
+  assert.equal(pourEntreprises("Plus tard\u00a0: au permis délivré.", 2), "Plus tard\u00a0: au permis délivré, pour 2 entreprises.");
+  // « Gardé » n'a pas de motif à couper : tel quel, le nombre en tête (§ 8.3).
+  assert.equal(pourEntreprises("Gardé : préparation du message.", 5), "Gardé pour 5 entreprises : préparation du message.");
+  assert.equal(pourEntreprises("Gardé : l'offre est à préparer.", 2), "Gardé pour 2 entreprises : l'offre est à préparer.");
+  assert.equal(pourEntreprises("Gardé\u00a0: le message commun existe déjà.", 3), "Gardé pour 3 entreprises\u00a0: le message commun existe déjà.");
+  // Une seule entreprise : texte de v3.4.
+  assert.equal(pourEntreprises("Écarté : pas notre métier.", 1), "Écarté : pas notre métier.");
+  assert.equal(pourEntreprises("Plus tard : le 13 novembre.", 1), "Plus tard : le 13 novembre.");
+  assert.equal(pourEntreprises("Gardé : préparation du message.", 0), "Gardé : préparation du message.");
+  // Avis de décision concurrente, erreur : inchangés.
+  assert.equal(pourEntreprises("Déjà trié par Fabrice à\u00a08 h 12.", 5), "Déjà trié par Fabrice à\u00a08 h 12.");
+  assert.equal(pourEntreprises("Pas de réseau : la décision n'a pas été enregistrée.", 5), "Pas de réseau : la décision n'a pas été enregistrée.");
+});
+
+test("apresFenetre : une date après la fenêtre encore ouverte ne fait revenir le chantier dans aucun Tri", () => {
+  const today = "2026-11-06";
+  const enquete = { date: "2026-11-09", sorte: "enquete" } as const;
+  assert.equal(apresFenetre("2026-11-13", enquete, today), "Après la fin d'enquête du 9 nov.\u00a0: il ne reviendra dans aucun Tri, le vôtre compris.");
+  assert.equal(
+    apresFenetre("2026-11-13", { date: "2026-11-09", sorte: "offre" }, today),
+    "Après le délai d'offre du 9 nov.\u00a0: il ne reviendra dans aucun Tri, le vôtre compris.",
+  );
+  // Fenêtre qui ferme aujourd'hui : demain est déjà trop tard (triage_candidates : inquiry_end >= aujourd'hui).
+  assert.match(apresFenetre("2026-11-07", { date: today, sorte: "enquete" }, today) ?? "", /^Après la fin d'enquête du 6 nov\./);
+  // Le dernier jour de la fenêtre le fait encore revenir ; avant aussi.
+  assert.equal(apresFenetre("2026-11-09", enquete, today), null);
+  assert.equal(apresFenetre("2026-11-08", enquete, today), null);
+  // Fenêtre déjà close (permis délivré, retour d'une liasse) ou inconnue : rien, comme en v3.4.
+  assert.equal(apresFenetre("2026-11-13", { date: "2026-11-02", sorte: "enquete" }, today), null);
+  assert.equal(apresFenetre("2026-11-13", null, today), null);
+  // Ni promesse de retour ni « à temps ».
+  const t = apresFenetre("2026-11-13", enquete, today) ?? "";
+  assert.doesNotMatch(t, /reverront|à temps/);
+  assert.doesNotMatch(t, / :/);
+});
+
+test("sceauxLigne : l'entreprise choisie en tête, 3 sceaux puis « +n »", () => {
+  const [ms, fsc, fsp, uni, aps] = ["ms", "fsc", "fsp", "uni", "aps"];
+  // Toutes les entreprises : l'ordre de la vue (score décroissant), les suivantes en « +n ».
+  assert.deepEqual(sceauxLigne([uni, fsp, fsc, ms, aps], null), { montrees: [uni, fsp, fsc], autres: [ms, aps] });
+  assert.deepEqual(sceauxLigne([fsc, ms], null), { montrees: [fsc, ms], autres: [] });
+  // Tri filtré sur MS : son sceau d'abord, l'ordre de la vue ensuite (Bex, VD : U, FSP, FSC, puis MS au score 2).
+  assert.deepEqual(sceauxLigne([uni, fsp, fsc, ms, aps], ms), { montrees: [ms, uni, fsp], autres: [fsc, aps] });
+  assert.deepEqual(sceauxLigne([fsc, ms], ms), { montrees: [ms, fsc], autres: [] });
+  // Entreprise absente de la ligne (sans sceau) : l'ordre de la vue.
+  assert.deepEqual(sceauxLigne([fsc, fsp], ms), { montrees: [fsc, fsp], autres: [] });
+  assert.deepEqual(sceauxLigne([], ms), { montrees: [], autres: [] });
+  // Le tableau reçu n'est pas modifié.
+  const ids = Object.freeze([uni, fsp, fsc, ms]);
+  sceauxLigne(ids, ms);
+  assert.deepEqual(ids, [uni, fsp, fsc, ms]);
+});
+
+test("ailleursChantiers : chantiers du jour des autres entreprises, singulier et pluriel", () => {
+  assert.equal(ailleursChantiers(0), null);
+  assert.equal(ailleursChantiers(1), "Ailleurs\u00a0: 1 chantier du jour pour d'autres entreprises.");
+  assert.equal(ailleursChantiers(401), "Ailleurs\u00a0: 401 chantiers du jour pour d'autres entreprises.");
 });

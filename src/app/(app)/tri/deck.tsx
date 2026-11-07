@@ -18,8 +18,9 @@ import { Panel, listClass, rowClass } from "@/components/ui/panel";
 import { manquesTexte } from "@/companies/fiche";
 import { triProgress } from "@/today/rules";
 import type { TriDecision } from "@/today/types";
-import type { Liasse } from "@/triage/liasses";
+import { ailleursChantiers, pourEntreprises, type Liasse } from "@/triage/liasses";
 import { whyText } from "@/triage/priority";
+import { LienToutes } from "../shell/entreprise-choix";
 import { discardProject, keepProject, snoozeProject, undoDecision, undoLiasse, type TriageReason, type TriageResult, type TriageUndo } from "./actions";
 import { count, joinFr, longDay, ofName } from "./labels";
 import { LiassesEntree, type LiasseSceau } from "./liasses-sheet";
@@ -112,6 +113,10 @@ export type DeckProps = {
   lastCollection: { long: string; short: string } | null;
   /** Plateau « Prêts à partir » et appels d'offres gardés, rendus par le serveur. */
   aside: React.ReactNode;
+  /** Entreprise choisie sur cet appareil (Tri filtré), nom court ; null : toutes les entreprises. */
+  entreprise: { id: string; short: string } | null;
+  /** Chantiers du jour des autres entreprises (triage_due de toutes moins celui de l'entreprise) ; null sans entreprise. */
+  ailleursDuJour: number | null;
 };
 
 function prefersReducedMotion() {
@@ -176,6 +181,11 @@ function Suivante({ card, today, onClick }: { card: TriageCard; today: string; o
   );
 }
 
+/** Signataire probable : meilleur score, puis ordre alphabétique (comme keepProject), quel que soit l'ordre des interrupteurs. */
+function signataire<T extends { score: number; name: string }>(companies: readonly T[]): T | null {
+  return [...companies].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name, "fr"))[0] ?? null;
+}
+
 /**
  * Décisions de cette page que le serveur ne compte pas encore (leur carte est toujours dans sa liste), dans l'ordre où elles
  * ont été prises : elles s'ajoutent au mètre ; une annulation retire la sienne.
@@ -205,6 +215,8 @@ export function Deck({
   stale,
   lastCollection,
   aside,
+  entreprise,
+  ailleursDuJour,
 }: DeckProps) {
   const router = useRouter();
   const hintId = useId();
@@ -214,6 +226,8 @@ export function Deck({
   const [promoted, setPromoted] = useState<string | null>(null);
   const [unchecked, setUnchecked] = useState<Record<string, string[]>>({});
   const [sheet, setSheet] = useState<SheetState>(null);
+  // Carte de la dernière feuille ouverte : son avis reste affiché pendant la sortie de la feuille (150 ms), sans saut.
+  const [carteFeuille, setCarteFeuille] = useState<TriageCard | null>(null);
   const [avisOpen, setAvisOpen] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   const [dernier, setDernier] = useState(dernierMotif);
@@ -267,7 +281,8 @@ export function Deck({
 
   const checkedIds = (card: TriageCard) => card.companies.filter((c) => !c.sent && !(unchecked[card.projectId] ?? []).includes(c.id)).map((c) => c.id);
   const currentChecked = new Set(current ? checkedIds(current) : []);
-  const lead = current ? (current.companies.find((c) => currentChecked.has(c.id)) ?? current.companies[0] ?? null) : null;
+  // L'entreprise choisie passe en tête des interrupteurs (Tri filtré) sans devenir pour autant celle qui signe.
+  const lead = current ? (signataire(current.companies.filter((c) => currentChecked.has(c.id))) ?? signataire(current.companies)) : null;
   const messageCard = current?.kind === "enquete";
   const mailNoticeWanted = Boolean(messageCard && current?.channel === "email" && lead && !lead.canSend);
   const mailNoticeAllowed = useOncePerSession("yzox:tri-envoi", mailNoticeWanted);
@@ -399,10 +414,16 @@ export function Deck({
     setToast({ token: ++seq.current, text: message, tone: "info", pending: false, card: null, undo: null, liasse });
   }
 
-  /** Décision appliquée tout de suite (carte suivante), puis confirmée ; en cas d'échec, la carte revient en tête. */
-  function decide(card: TriageCard, decision: TriDecision, optimistic: string, run: () => Promise<TriageResult>) {
+  /**
+   * Décision appliquée tout de suite (carte suivante), puis confirmée ; en cas d'échec, la carte revient en tête. n :
+   * entreprises que la décision engage ; Tri filtré, n de 2 ou plus : le message le dit (« Écarté : trop loin, pour 5
+   * entreprises. »), celui du serveur aussi, sauf un avis de décision concurrente, rendu tel quel.
+   */
+  function decide(card: TriageCard, decision: TriDecision, texte: string, n: number, run: () => Promise<TriageResult>) {
     const token = ++seq.current;
     const id = card.projectId;
+    const dire = (t: string) => (entreprise ? pourEntreprises(t, n) : t);
+    const optimistic = dire(texte);
     // Un premier geste montre le guide compris : il se retire.
     if (guideVisible) dismissGuide();
     focusNext.current = true;
@@ -434,7 +455,7 @@ export function Deck({
           if (undo) void runUndo(card, undo);
           return;
         }
-        setToast((cur) => (cur?.token === token ? { ...cur, text: result.message ?? optimistic, pending: false, undo } : cur));
+        setToast((cur) => (cur?.token === token ? { ...cur, text: dire(result.message ?? texte), pending: false, undo } : cur));
       });
   }
 
@@ -447,7 +468,7 @@ export function Deck({
     if (ids.length === 0 || leaving.current || now - lastKeepAt.current < KEEP_GAP_MS) return false;
     lastKeepAt.current = now;
     const text = card.kind === "appel_offres" ? "Gardé : l'offre est à préparer." : "Gardé : préparation du message.";
-    decide(card, "garder", text, () => keepProject(card.projectId, ids));
+    decide(card, "garder", text, ids.length, () => keepProject(card.projectId, ids));
     return true;
   }
 
@@ -455,17 +476,26 @@ export function Deck({
     const label = reasonLabel(reason);
     // « Comme la précédente » reprend ce motif à la carte suivante ; « Autre » n'est pas repris.
     setDernier(reason === "autre" ? null : reason);
-    decide(card, "ecarter", reason !== "autre" && label ? `Écarté : ${label}.` : "Écarté.", () => discardProject(card.projectId, reason, note));
+    // Écarter et Plus tard décident le chantier pour toutes ses entreprises (tri/actions.ts, company_ids).
+    decide(card, "ecarter", reason !== "autre" && label ? `Écarté : ${label}.` : "Écarté.", card.companies.length, () =>
+      discardProject(card.projectId, reason, note),
+    );
   }
 
   function snooze(card: TriageCard, choice: SnoozeChoice) {
     const text = choice.permit ? "Plus tard : au permis délivré." : `Plus tard : le ${longDay(choice.until ?? today, today)}.`;
-    decide(card, "plus_tard", text, () => snoozeProject(card.projectId, choice));
+    decide(card, "plus_tard", text, card.companies.length, () => snoozeProject(card.projectId, choice));
   }
 
   function openSheet(kind: "reason" | "snooze", card: TriageCard) {
-    if (!leaving.current) setSheet({ kind, card });
+    if (leaving.current) return;
+    setSheet({ kind, card });
+    setCarteFeuille(card);
   }
+
+  // Tri filtré : les autres entreprises d'une carte partagée, que « Écarter » et « Plus tard » décident aussi ; sinon null.
+  const autresFeuille = entreprise && carteFeuille ? carteFeuille.companies.filter((c) => c.id !== entreprise.id).map((c) => c.shortName) : [];
+  const partage = autresFeuille.length > 0 ? { autres: autresFeuille } : null;
 
   const canUndo = Boolean(toast && toast.tone === "info" && (toast.liasse || (toast.card && (toast.undo || toast.pending))));
 
@@ -508,6 +538,8 @@ export function Deck({
     if (event.defaultPrevented || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
     const target = event.target instanceof HTMLElement ? event.target : null;
     if (target?.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])")) return;
+    // Un menu ouvert (« Je travaille pour », compte) garde ses touches : une flèche n'y décide jamais la carte dessous.
+    if (target?.closest('[role="menu"]')) return;
     if (sheet || document.querySelector("dialog[open]")) return;
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
     if (key === "z") {
@@ -654,6 +686,10 @@ export function Deck({
     ) : null;
   const later = stack.slice(1, 1 + NEXT_SHOWN);
   const guideShown = guideVisible && batch.length > 0;
+  // Tri filtré : ce que le filtre cache des chantiers du jour, sous l'état vide et la fin du lot, à un appui de « Toutes ».
+  const ailleurs = entreprise && ailleursDuJour ? ailleursChantiers(ailleursDuJour) : null;
+  const ailleursPhrase = ailleurs && <span className="mt-2 block text-small">{ailleurs}</span>;
+  const versToutes = ailleurs && <LienToutes />;
 
   // Message de la barre, une ligne : le retour d'une décision ou d'un visa (avec « Annuler »), sinon l'aide de « Garder ».
   const hintShown = Boolean(current && noneChecked && !toast);
@@ -724,6 +760,7 @@ export function Deck({
             aViser={liasseCounts.aViser}
             onResultat={onLiasse}
             sceaux={sceaux}
+            entreprise={entreprise}
           />
         </div>
       </header>
@@ -778,22 +815,29 @@ export function Deck({
                     title={finished ? (progress.target > 1 ? `Les ${progress.target} du jour sont triés` : "Le chantier du jour est trié") : "Tri terminé"}
                     className="pt-4"
                     action={
-                      leadAction || continueAction ? (
+                      leadAction || continueAction || versToutes ? (
                         <>
                           {leadAction}
                           {continueAction}
+                          {versToutes}
                         </>
                       ) : undefined
                     }
                   >
                     {decisions.length > 0 ? `Aujourd'hui : ${decisions.join(", ")}.` : "Aucune décision aujourd'hui."}
+                    {ailleursPhrase}
                   </EmptyState>
                 ) : (
                   <EmptyState
-                    title="Rien à trier pour l'instant"
+                    title={entreprise ? `Rien à trier pour ${entreprise.short}` : "Rien à trier pour l'instant"}
                     className="pt-4"
                     action={
-                      !reserve && reserveCount > 0 ? <ButtonLink href="/tri?reserve=1">Continuer avec la réserve ({reserveCount})</ButtonLink> : undefined
+                      (!reserve && reserveCount > 0) || versToutes ? (
+                        <>
+                          {!reserve && reserveCount > 0 && <ButtonLink href="/tri?reserve=1">Continuer avec la réserve ({reserveCount})</ButtonLink>}
+                          {versToutes}
+                        </>
+                      ) : undefined
                     }
                   >
                     {enLiasse > 0
@@ -810,6 +854,7 @@ export function Deck({
                         .
                       </>
                     )}
+                    {ailleursPhrase}
                   </EmptyState>
                 )}
               </div>
@@ -907,9 +952,16 @@ export function Deck({
         open={sheet?.kind === "reason"}
         tender={sheet?.card.kind === "appel_offres"}
         dernier={dernier}
+        partage={partage}
         onClose={() => {
           setSheet(null);
           settle(cardRef.current);
+        }}
+        // « Le laisser aux autres entreprises » : rien n'est écrit, la carte passe en fin de lot comme « Suivante ».
+        onLaisser={() => {
+          setSheet(null);
+          settle(cardRef.current);
+          skip();
         }}
         onChoose={(reason, note) => {
           const card = sheet?.card;
@@ -922,6 +974,10 @@ export function Deck({
         today={today}
         inquiryEnd={sheet?.card.kind === "enquete" ? sheet.card.windowEnd : null}
         permit={sheet?.card.source === "vd_camac" && sheet.card.kind === "enquete"}
+        partage={partage}
+        finFenetre={
+          carteFeuille?.windowEnd ? { date: carteFeuille.windowEnd, sorte: carteFeuille.kind === "appel_offres" ? "offre" : "enquete" } : null
+        }
         onClose={() => setSheet(null)}
         onChoose={(choice) => {
           const card = sheet?.card;

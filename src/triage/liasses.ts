@@ -1,3 +1,4 @@
+import { joinFr } from "@/app/(app)/tri/labels";
 import { addDays } from "@/documents/status";
 import { formatCount } from "@/estimates/numbers";
 import type { Database } from "@/lib/database.types";
@@ -125,6 +126,16 @@ export function grouperLiasses(rows: TriageClasseeRow[], exclure?: ReadonlySet<s
     .sort((a, b) => Number(aViser(b.regle)) - Number(aViser(a.regle)) || b.n - a.n || rang(a.regle) - rang(b.regle));
 }
 
+/**
+ * Entreprises d'une ligne de liasse ouverte, dans l'ordre des sceaux : l'entreprise choisie d'abord (Tri filtré), sinon
+ * l'ordre de la vue (score décroissant) ; les max premières en sceaux, les suivantes dites « +n », comme les lignes de
+ * Projets. Sans elle en tête, une ligne de 4 entreprises ou plus pouvait cacher le sceau de celle pour qui l'on trie.
+ */
+export function sceauxLigne(companyIds: readonly string[], entreprise: string | null, max = 3): { montrees: string[]; autres: string[] } {
+  const ordre = entreprise && companyIds.includes(entreprise) ? [entreprise, ...companyIds.filter((id) => id !== entreprise)] : [...companyIds];
+  return { montrees: ordre.slice(0, max), autres: ordre.slice(max) };
+}
+
 /** « 1 chantier », « 76 chantiers ». */
 function chantiers(n: number) {
   return `${formatCount(n)} chantier${n > 1 ? "s" : ""}`;
@@ -236,6 +247,79 @@ export function triageAViser(
   const done = Math.min(c.triage_decided_cards_today, target);
   const cartes = target - done;
   return { liasses: c.triage_liasses, pile, target, done, cartes, total: c.triage_liasses + cartes };
+}
+
+// Tri filtré sur une entreprise : une décision vaut pour le chantier, donc pour toutes ses entreprises (project_triage, une
+// ligne par projet). Ces textes le disent avant le geste et dans son message de retour. Espace insécable avant « : ».
+
+/** Sujet et fin de phrase des avis : « FS Chauffage ne verra plus … son Tri », « FS Chauffage et Uniform ne verront plus … leur Tri ». */
+function quiNeVerrontPlus(autres: readonly string[]) {
+  const seule = autres.length === 1;
+  return `${joinFr([...autres])} ${seule ? "ne verra" : "ne verront"} plus ce chantier dans ${seule ? "son" : "leur"} Tri`;
+}
+
+/**
+ * Avis de la feuille de motif d'une carte partagée : « La décision vaut pour toutes : FS Chauffage et FS Plâtrerie ne verront
+ * plus ce chantier dans leur Tri, et leurs éventuels brouillons dessus seront mis de côté. » ; autres : noms courts des autres
+ * entreprises concernées ; [] : null (la carte n'est qu'à l'entreprise choisie).
+ */
+export function avisEcarter(autres: readonly string[]): string | null {
+  if (autres.length === 0) return null;
+  const leurs = autres.length === 1 ? "ses" : "leurs";
+  return `La décision vaut pour toutes : ${quiNeVerrontPlus(autres)}, et ${leurs} éventuels brouillons dessus seront mis de côté.`;
+}
+
+/**
+ * Avis de la feuille « Plus tard » d'une carte partagée : « La décision vaut pour toutes : FS Chauffage et FS Plâtrerie ne
+ * verront plus ce chantier dans leur Tri avant la date choisie. » ; « avant » et non « jusqu'à » : une date après la fin de
+ * la fenêtre ne le fait revenir dans le Tri de personne (apresFenetre). [] : null.
+ */
+export function avisPlusTard(autres: readonly string[]): string | null {
+  if (autres.length === 0) return null;
+  return `La décision vaut pour toutes\u00a0: ${quiNeVerrontPlus(autres)} avant la date choisie.`;
+}
+
+/** Fin de la fenêtre d'une carte (AAAA-MM-JJ) : fin d'enquête, ou jour du délai d'offre d'un appel d'offres. */
+export type FinFenetre = { date: string; sorte: "enquete" | "offre" };
+
+/**
+ * Sous-ligne d'une date de « Plus tard » qui tombe après la fenêtre encore ouverte d'une carte : « Après la fin d'enquête du
+ * 9 nov. : il ne reviendra dans aucun Tri, le vôtre compris. » (« Après le délai d'offre du … » pour un appel d'offres).
+ * triage_candidates ne rend un « Plus tard » échu que fenêtre ouverte, permis délivré (report au permis) ou visa « sans
+ * personne à joindre » : une date choisie après la fenêtre le sort du Tri de toutes ses entreprises. Date au plus tard le
+ * dernier jour de la fenêtre : null ; fenêtre déjà close (permis délivré, retour d'une liasse) : null, comme en v3.4, plutôt
+ * que la même phrase sous chaque date.
+ */
+export function apresFenetre(day: string, fin: FinFenetre | null, today: string): string | null {
+  if (!fin || fin.date < today || day <= fin.date) return null;
+  const quoi = fin.sorte === "offre" ? "le délai d'offre" : "la fin d'enquête";
+  return `Après ${quoi} du ${shortDate(fin.date, today)}\u00a0: il ne reviendra dans aucun Tri, le vôtre compris.`;
+}
+
+/** Phrase d'une liasse ouverte à viser, Tri filtré : le visa ne porte que les chantiers de l'entreprise, mais pour toutes. */
+export function phraseVisaPartage(): string {
+  return "La décision vaut pour toutes les entreprises de ces chantiers.";
+}
+
+/**
+ * Message de retour d'une décision partagée, une ligne coupée à côté d'« Annuler » : le motif ou la date d'abord, le nombre
+ * à la fin, pour que la coupure ne tombe jamais sur ce qui a été décidé. « Écarté : pas notre métier. » devient « Écarté :
+ * pas notre métier, pour 5 entreprises. », « Plus tard : le 13 novembre. » devient « Plus tard : le 13 novembre, pour 5
+ * entreprises. », « Écarté. » devient « Écarté pour 5 entreprises. » ; « Gardé » n'a pas de motif à couper : « Gardé pour 5
+ * entreprises : préparation du message. ». L'espace avant « : » est gardé tel quel. n < 2, ou un autre texte (avis de
+ * décision concurrente, erreur) : inchangé.
+ */
+export function pourEntreprises(texte: string, n: number): string {
+  if (n < 2) return texte;
+  const pour = `pour ${formatCount(n)} entreprises`;
+  if (/^(Écarté|Plus tard)\s*:.*\.$/.test(texte)) return `${texte.slice(0, -1)}, ${pour}.`;
+  return texte.replace(/^(Écarté|Plus tard|Gardé)(?=\s*[:.])/, `$1 ${pour}`);
+}
+
+/** État vide et fin de lot du Tri filtré : « Ailleurs : 401 chantiers du jour pour d'autres entreprises. » ; 0 : null. */
+export function ailleursChantiers(n: number): string | null {
+  if (n <= 0) return null;
+  return `Ailleurs : ${chantiers(n)} du jour pour d'autres entreprises.`;
 }
 
 /** Report « sans personne à joindre » : fin d'enquête (sinon aujourd'hui) + 60 jours, AAAA-MM-JJ (comme decide_liasse). */

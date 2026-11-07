@@ -24,7 +24,7 @@ const MS = "c51ac66c-0f8a-44ec-8bf7-7813f5e5d631";
 const zero = Object.fromEntries(DAY_COUNT_KEYS.map((key) => [key, 0])) as Record<(typeof DAY_COUNT_KEYS)[number], number>;
 
 function counts(gestures: number): DayCounts {
-  return { ...zero, toTriage: 0, toValidate: 0, gestures };
+  return { ...zero, toTriage: 0, toValidate: 0, gestures, entreprise: null, toutes: null };
 }
 
 const company = (id: string, name: string, complete = true): PlanCompany => ({

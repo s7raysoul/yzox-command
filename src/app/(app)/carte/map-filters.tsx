@@ -9,17 +9,18 @@ import { Field, selectClass } from "@/components/ui/field";
 
 type Option = { value: string; label: string };
 
-export type MapFilterValues = { entreprise: string; type: string; canton: string; periode: string; tous: boolean };
+/** lien : l'entreprise de l'adresse (« toutes » ou une active), gardée ; tous : « possibles » affichés (avec une entreprise). */
+export type MapFilterValues = { lien: string; type: string; canton: string; periode: string; tous: boolean };
 
 /**
  * Filtres de la carte au téléphone et sur tablette : un bouton « Filtres » (nombre de filtres actifs) ouvre une feuille
- * avec quatre listes. Les valeurs vides et la période par défaut ne sont pas mises dans l'adresse.
+ * avec trois listes ; l'entreprise se choisit dans la barre du haut (« Je travaille pour »). Les valeurs vides et la période
+ * par défaut ne sont pas mises dans l'adresse.
  */
 export function MapFilters({
   values,
   activeCount,
   defaultPeriod,
-  companies,
   kinds,
   cantons,
   periods,
@@ -27,7 +28,6 @@ export function MapFilters({
   values: MapFilterValues;
   activeCount: number;
   defaultPeriod: string;
-  companies: Option[];
   kinds: Option[];
   cantons: Option[];
   periods: Option[];
@@ -39,10 +39,9 @@ export function MapFilters({
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const params = new URLSearchParams();
-    const entreprise = String(data.get("entreprise") ?? "");
-    if (entreprise) params.set("entreprise", entreprise);
-    // « Possibles » : réglage propre à une entreprise, gardé seulement si elle reste choisie.
-    if (entreprise && values.tous) params.set("tous", "1");
+    if (values.lien) params.set("entreprise", values.lien);
+    // « Possibles » : réglage propre à l'entreprise montrée, gardé tel quel (l'entreprise ne change pas ici).
+    if (values.tous) params.set("tous", "1");
     for (const key of ["type", "canton"] as const) {
       const value = String(data.get(key) ?? "");
       if (value) params.set(key, value);
@@ -67,17 +66,7 @@ export function MapFilters({
       </Button>
       <Sheet open={open} onClose={() => setOpen(false)} title="Filtres de la carte">
         {/* Clé : les listes reprennent les filtres de l'adresse après chaque navigation. */}
-        <form key={`${values.entreprise}-${values.type}-${values.canton}-${values.periode}`} onSubmit={apply} className="min-h-0 space-y-4 overflow-y-auto px-5 pt-3 pb-5">
-          <Field label="Entreprise">
-            <select name="entreprise" defaultValue={values.entreprise} className={selectClass}>
-              <option value="">Toutes les entreprises</option>
-              {companies.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </Field>
+        <form key={`${values.type}-${values.canton}-${values.periode}`} onSubmit={apply} className="min-h-0 space-y-4 overflow-y-auto px-5 pt-3 pb-5">
           <Field label="Type">
             <select name="type" defaultValue={values.type} className={selectClass}>
               <option value="">Tous les types</option>

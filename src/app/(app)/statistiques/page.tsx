@@ -2,6 +2,7 @@ import { ChartNoAxesColumn, ChevronDown, MessageSquareText } from "lucide-react"
 import type { Metadata } from "next";
 import Link from "next/link";
 import { companyMarksFrom, type CompanyMark } from "@/brand/company-marks-from";
+import { getChoix } from "@/companies/choix-serveur";
 import { ButtonLink } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -104,10 +105,12 @@ export default async function StatisticsPage({ searchParams }: { searchParams: P
   const year = asked >= FIRST_YEAR && asked <= currentYear ? asked : currentYear;
   const years = Array.from({ length: Math.max(1, currentYear - FIRST_YEAR + 1) }, (_, i) => currentYear - i);
 
-  const [[{ data: stats, error }, { data: communes }, { data: architects }], walls, { data: companies }] = await Promise.all([
+  const [[{ data: stats, error }, { data: communes }, { data: architects }], walls, { data: companies }, choix] = await Promise.all([
     loadStats(supabase, days),
     loadWalls(supabase, years),
     supabase.from("companies").select("id, name, mark_letters, cfc_codes, is_active").order("name"),
+    // Le choix de l'appareil ne filtre pas cette page : elle compare les entreprises, et le dit quand une est choisie.
+    getChoix(),
   ]);
   const marks = companyMarksFrom(companies ?? []);
   const materials = new Map([...marks].map(([id, mark]) => [id, mark.material]));
@@ -151,7 +154,19 @@ export default async function StatisticsPage({ searchParams }: { searchParams: P
 
   return (
     <div className="space-y-8 lg:space-y-10">
-      <PageHeader title="Statistiques" description="Ce qui est gagné cette année, puis le chemin de l'envoi à la signature." />
+      <PageHeader
+        title="Statistiques"
+        description={
+          choix ? (
+            <>
+              Ce qui est gagné cette année, puis le chemin de l&apos;envoi à la signature.
+              <span className="mt-1 block text-small">Cette page compare les entreprises{"\u00a0"}: elle les montre toujours toutes.</span>
+            </>
+          ) : (
+            "Ce qui est gagné cette année, puis le chemin de l'envoi à la signature."
+          )
+        }
+      />
 
       <Panel
         title={`Le mur de ${year}`}

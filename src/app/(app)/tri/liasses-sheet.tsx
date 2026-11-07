@@ -11,10 +11,11 @@ import { cn } from "@/components/ui/cn";
 import { Deadline } from "@/components/ui/deadline";
 import { Sheet } from "@/components/ui/dialog";
 import { Sceau } from "@/components/ui/sceau";
+import { Tag } from "@/components/ui/tag";
 import { formatCount } from "@/estimates/numbers";
 import { MONTHS } from "@/lib/format";
 import { UUID_RE } from "@/lib/validation";
-import { aViser, ligneLiasses, texteLiasse, type Liasse, type LiasseLigne, type LiasseRegle } from "@/triage/liasses";
+import { aViser, ligneLiasses, phraseVisaPartage, sceauxLigne, texteLiasse, type Liasse, type LiasseLigne, type LiasseRegle } from "@/triage/liasses";
 import { decideLiasse } from "./actions";
 
 // Ligne des liasses du Tri, feuille des liasses et liasse ouverte. Ouvrir n'est pas décider : seul le bouton de la liasse
@@ -38,6 +39,11 @@ export type LiassesEntreeProps = {
   onResultat: (r: { message: string; liasse: string | null }) => void;
   /** Facultatif : sceaux des entreprises, pour les lignes d'une liasse ouverte (sans eux, les lignes n'en montrent pas). */
   sceaux?: LiasseSceau[];
+  /**
+   * Facultatif : entreprise choisie (Tri filtré). Les liasses ne portent alors que ses chantiers ; dans la liasse ouverte, son
+   * sceau passe en tête de chaque ligne, et le visa dit qu'il vaut pour toutes leurs entreprises.
+   */
+  entreprise?: { id: string } | null;
 };
 
 const WEEKDAYS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
@@ -72,7 +78,7 @@ function detailDe(ligne: LiasseLigne) {
   return null;
 }
 
-export function LiassesEntree({ liasses, today, due, pile, aViser: compte, onResultat, sceaux }: LiassesEntreeProps) {
+export function LiassesEntree({ liasses, today, due, pile, aViser: compte, onResultat, sceaux, entreprise = null }: LiassesEntreeProps) {
   const router = useRouter();
   const params = useSearchParams();
   const [feuille, setFeuille] = useState(false);
@@ -223,6 +229,7 @@ export function LiassesEntree({ liasses, today, due, pile, aViser: compte, onRes
           erreur={erreur}
           pending={pending}
           sceaux={sceauParId}
+          entreprise={entreprise?.id ?? null}
           onClose={() => {
             if (pending) return;
             setOuverte(null);
@@ -250,6 +257,7 @@ function LiasseOuverte({
   erreur,
   pending,
   sceaux,
+  entreprise,
   onClose,
   onBasculer,
   onViser,
@@ -263,6 +271,8 @@ function LiasseOuverte({
   erreur: string | null;
   pending: boolean;
   sceaux: ReadonlyMap<string, LiasseSceau>;
+  /** Tri filtré : identifiant de l'entreprise choisie ; le visa ne porte que ses chantiers, mais vaut pour toutes leurs entreprises. */
+  entreprise: string | null;
   onClose: () => void;
   onBasculer: (projectId: string) => void;
   onViser: () => void;
@@ -277,11 +287,18 @@ function LiasseOuverte({
   return (
     <Sheet open onClose={onClose} locked={pending} title={textes.titreFeuille} description={textes.aide}>
       <div className="min-h-0 overflow-y-auto px-5 pt-3">
+        {visable && entreprise !== null && <p className="pb-2 text-small text-fg-2">{phraseVisaPartage()}</p>}
         <ul className="divide-y divide-line">
           {liasse.lignes.map((l) => {
             const retire = retires.has(l.projectId);
             const detail = detailDe(l);
-            const marques = l.companyIds.flatMap((id) => (sceaux.has(id) ? [sceaux.get(id)!] : [])).slice(0, SHOWN_SCEAUX);
+            const { montrees, autres } = sceauxLigne(
+              l.companyIds.filter((id) => sceaux.has(id)),
+              entreprise,
+              SHOWN_SCEAUX,
+            );
+            const marques = montrees.map((id) => sceaux.get(id)!);
+            const autresNoms = autres.map((id) => sceaux.get(id)!.short);
             const lieu = [l.commune?.trim(), l.canton].filter(Boolean).join(", ");
             // Nom lu des boutons : le lieu et le détail (« Retirer Marly, FR, lot 23 ») ; deux chantiers d'une commune se distinguent.
             const nom = detail ? `${lieu}, ${detail}` : lieu;
@@ -310,6 +327,16 @@ function LiasseOuverte({
                             {marques.map((m) => (
                               <Sceau key={m.id} letters={m.letters} material={m.material} size={20} label={m.short} />
                             ))}
+                            {autresNoms.length > 0 && (
+                              <span title={autresNoms.join(", ")}>
+                                <Tag>
+                                  <span aria-hidden>+{autresNoms.length}</span>
+                                  <span className="sr-only">
+                                    et {autresNoms.length} autre{autresNoms.length > 1 ? "s" : ""}{"\u00a0"}: {autresNoms.join(", ")}
+                                  </span>
+                                </Tag>
+                              </span>
+                            )}
                           </span>
                         )}
                       </div>

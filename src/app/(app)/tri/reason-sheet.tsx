@@ -1,10 +1,12 @@
 "use client";
 
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Info } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/dialog";
 import { Field, textareaClass } from "@/components/ui/field";
+import { Notice } from "@/components/ui/notice";
+import { avisEcarter } from "@/triage/liasses";
 import type { TriageReason } from "./actions";
 
 export const REASON_OPTIONS: { value: Exclude<TriageReason, "autre">; label: string; tenderOnly?: boolean }[] = [
@@ -41,6 +43,9 @@ export function reasonLabel(reason: TriageReason) {
  * Ne décide rien elle-même : onChoose reçoit le motif (le tri l'applique tout de suite, la fiche projet aussi).
  * tender : appel d'offres (« Délai trop court » proposé). dernier : motif du dernier écartement du jour, proposé en tête
  * (« Comme la précédente : trop loin »), sauf « Délai trop court » sur une enquête.
+ * partage (Tri filtré, carte qui concerne aussi d'autres entreprises) : l'avis « la décision vaut pour toutes » en tête,
+ * « Le laisser aux autres entreprises » en premier (onLaisser : rien n'est écrit) et « Aucune de ces entreprises n'a ce
+ * métier » pour « Pas notre métier ». Sans partage (fiche du lieu, « Toutes les entreprises »), la feuille de v3.4.
  */
 export function ReasonSheet({
   open,
@@ -48,12 +53,17 @@ export function ReasonSheet({
   onChoose,
   tender,
   dernier = null,
+  partage = null,
+  onLaisser,
 }: {
   open: boolean;
   onClose: () => void;
   onChoose: (reason: TriageReason, note: string | null) => void;
   tender: boolean;
   dernier?: Exclude<TriageReason, "autre"> | null;
+  /** Noms courts des autres entreprises concernées par la carte. */
+  partage?: { autres: readonly string[] } | null;
+  onLaisser?: () => void;
 }) {
   const [other, setOther] = useState(false);
   const [note, setNote] = useState("");
@@ -70,12 +80,24 @@ export function ReasonSheet({
     onChoose(reason, text);
   }
 
+  function laisser() {
+    setOther(false);
+    setNote("");
+    onLaisser?.();
+  }
+
   const options = REASON_OPTIONS.filter((option) => tender || !option.tenderOnly);
   const previous = dernier && options.some((option) => option.value === dernier) ? reasonLabel(dernier) : null;
+  const avis = partage ? avisEcarter(partage.autres) : null;
 
   return (
     <Sheet open={open} onClose={close} title="Pourquoi écarter ce chantier ?" description="Votre réponse sert à mieux cibler les prochains.">
       <div className="min-h-0 overflow-y-auto px-5 pt-4 pb-5">
+        {avis && (
+          <Notice icon={<Info aria-hidden />} className="mb-3 text-fg">
+            {avis}
+          </Notice>
+        )}
         {other ? (
           <form
             className="space-y-4"
@@ -101,6 +123,18 @@ export function ReasonSheet({
           </form>
         ) : (
           <ul className="space-y-2">
+            {avis && onLaisser && (
+              <li>
+                <button type="button" className={sheetChoiceClass} onClick={laisser}>
+                  <span className="min-w-0">
+                    <span className="block">Le laisser aux autres entreprises</span>
+                    <span className="mt-0.5 block text-small font-normal text-muted">
+                      Rien n&apos;est enregistré&nbsp;: il reste dans le Tri de chacune, le vôtre compris.
+                    </span>
+                  </span>
+                </button>
+              </li>
+            )}
             {dernier && previous && (
               <li>
                 <button type="button" className={sheetChoiceClass} onClick={() => choose(dernier, null)}>
@@ -111,7 +145,8 @@ export function ReasonSheet({
             {options.map((option) => (
               <li key={option.value}>
                 <button type="button" className={sheetChoiceClass} onClick={() => choose(option.value, null)}>
-                  {option.label}
+                  {/* Carte partagée : le motif vaut pour toutes ses entreprises (valeur et libellé du registre inchangés). */}
+                  {avis && option.value === "pas_notre_metier" ? "Aucune de ces entreprises n'a ce métier" : option.label}
                 </button>
               </li>
             ))}

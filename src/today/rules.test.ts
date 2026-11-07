@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  ailleursDe,
+  ailleursEcheances,
+  ailleursTextes,
   alertLabels,
   brouillonsGeste,
   buildGestures,
@@ -10,6 +13,7 @@ import {
   documentsGeste,
   feuilleGeste,
   gestureCount,
+  journeeBoucleeTitre,
   natureDe,
   offreGardeeGeste,
   orderGestures,
@@ -752,6 +756,7 @@ test("base locale : les choses à faire avec les nombres du 2 novembre, dans l'o
     ],
     ready: [],
     documents: [],
+    entreprise: null,
   });
 
   assert.deepEqual(
@@ -829,4 +834,246 @@ test("alerte du matin : les choses d'une même sorte sont regroupées, au plurie
   assert.deepEqual(alertLabels([tri20]), []);
   assert.deepEqual(alertLabels([]), []);
   assert.deepEqual(alertLabels([tri20, brouillons, question, signeDevis], 1, 3), ["5 lettres prêtes", "une question de client", "un devis signé à planifier"]);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Ailleurs (v3.5 « Pour quelle entreprise »)
+
+// Décomptes de la base locale le 6 nov. à 20 h 29 (day_counts(t, X) et sa clé « toutes ») : seules les clés non nulles.
+const TOUTES_6_NOV = counts({
+  triage_due: 585,
+  triage_reserve: 670,
+  triage_closing_2d: 84,
+  triage_reachable: 204,
+  triage_missed_yesterday: 29,
+  triage_en_liasse: 335,
+  triage_liasses: 2,
+  triage_liasse_autre_metier: 14,
+  triage_liasse_installateur: 19,
+  triage_liasse_sans_contact: 321,
+  triage_closing_today: 40,
+  drafts_sendable: 4,
+  drafts_blocked: 6,
+  drafts_questions_ready: 4,
+  drafts_holes: 53,
+  drafts_with_holes: 9,
+  profile_holes: 11,
+  profile_holes_drafts: 4,
+  companies_active: 5,
+  companies_incomplete: 5,
+  companies_sheet_incomplete: 5,
+  g_devis_pret: 1,
+});
+const ENTREPRISES_6_NOV = {
+  MS: counts({
+    triage_due: 184,
+    triage_reserve: 155,
+    triage_closing_2d: 33,
+    triage_reachable: 76,
+    triage_missed_yesterday: 12,
+    triage_en_liasse: 95,
+    triage_liasses: 2,
+    triage_liasse_autre_metier: 5,
+    triage_liasse_installateur: 2,
+    triage_liasse_sans_contact: 90,
+    triage_closing_today: 14,
+    drafts_sendable: 1,
+    drafts_blocked: 2,
+    drafts_questions_ready: 1,
+    drafts_holes: 17,
+    drafts_with_holes: 3,
+    profile_holes: 6,
+    profile_holes_drafts: 2,
+    companies_active: 1,
+    companies_incomplete: 1,
+    companies_sheet_incomplete: 1,
+  }),
+  FSC: counts({
+    triage_due: 431,
+    triage_reserve: 447,
+    triage_closing_2d: 67,
+    triage_reachable: 160,
+    triage_missed_yesterday: 20,
+    triage_en_liasse: 243,
+    triage_liasses: 2,
+    triage_liasse_autre_metier: 6,
+    triage_liasse_installateur: 17,
+    triage_liasse_sans_contact: 237,
+    triage_closing_today: 31,
+    drafts_sendable: 1,
+    drafts_blocked: 1,
+    drafts_questions_ready: 1,
+    drafts_holes: 8,
+    drafts_with_holes: 1,
+    companies_active: 1,
+    companies_incomplete: 1,
+    companies_sheet_incomplete: 1,
+  }),
+  FSP: counts({
+    triage_due: 312,
+    triage_reserve: 480,
+    triage_closing_2d: 40,
+    triage_reachable: 82,
+    triage_missed_yesterday: 14,
+    triage_en_liasse: 216,
+    triage_liasses: 2,
+    triage_liasse_autre_metier: 7,
+    triage_liasse_sans_contact: 209,
+    triage_closing_today: 15,
+    drafts_blocked: 3,
+    drafts_holes: 14,
+    drafts_with_holes: 3,
+    profile_holes: 5,
+    profile_holes_drafts: 2,
+    companies_active: 1,
+    companies_incomplete: 1,
+    companies_sheet_incomplete: 1,
+  }),
+  Uniform: counts({
+    triage_due: 134,
+    triage_reserve: 174,
+    triage_closing_2d: 21,
+    triage_reachable: 40,
+    triage_missed_yesterday: 8,
+    triage_en_liasse: 86,
+    triage_liasses: 2,
+    triage_liasse_autre_metier: 4,
+    triage_liasse_sans_contact: 82,
+    triage_closing_today: 7,
+    drafts_sendable: 2,
+    drafts_questions_ready: 2,
+    drafts_holes: 14,
+    drafts_with_holes: 2,
+    companies_active: 1,
+    companies_incomplete: 1,
+    companies_sheet_incomplete: 1,
+  }),
+  APS: counts({
+    triage_due: 58,
+    triage_reserve: 65,
+    triage_closing_2d: 13,
+    triage_reachable: 13,
+    triage_missed_yesterday: 2,
+    triage_en_liasse: 39,
+    triage_liasses: 2,
+    triage_liasse_autre_metier: 7,
+    triage_liasse_sans_contact: 32,
+    triage_closing_today: 4,
+    companies_active: 1,
+    companies_incomplete: 1,
+    companies_sheet_incomplete: 1,
+    g_devis_pret: 1,
+  }),
+};
+
+test("ailleurs : clé par clé, les nombres du 6 novembre (4 pour MS, FSC, FSP et Uniform, 3 pour APS)", () => {
+  const choses = Object.fromEntries(Object.entries(ENTREPRISES_6_NOV).map(([nom, x]) => [nom, ailleursDe(TOUTES_6_NOV, x).choses]));
+  assert.deepEqual(choses, { MS: 4, FSC: 4, FSP: 4, Uniform: 4, APS: 3 });
+  // La différence des nombres de choses à faire (1 pour MS) cachait les questions prêtes, les feuilles et le Tri des autres.
+  assert.equal(gestureCount(TOUTES_6_NOV) - gestureCount(ENTREPRISES_6_NOV.MS), 1);
+  for (const x of Object.values(ENTREPRISES_6_NOV)) assert.equal(ailleursDe(TOUTES_6_NOV, x).clients, 0);
+});
+
+test("ailleurs : lot de 20 terminé en « Toutes » : jamais négatif, et pas de Tri ailleurs", () => {
+  // Toutes : 100 chantiers du jour, 20 cartes décidées (lot fini) ; X : 50 chantiers, 2 décisions sur les siens.
+  const toutes = counts({ triage_due: 100, triage_decided_cards_today: 20 });
+  const x = counts({ triage_due: 50, triage_decided_cards_today: 2 });
+  assert.ok(gestureCount(x) > gestureCount(toutes));
+  assert.deepEqual(ailleursDe(toutes, x), { choses: 0, clients: 0 });
+});
+
+test("ailleurs : questions prêtes, relances et clients des autres entreprises ; rien quand X est toutes", () => {
+  // Une chose groupée de X ne cache pas celle des autres.
+  assert.equal(ailleursDe(counts({ drafts_questions_ready: 4 }), counts({ drafts_questions_ready: 1 })).choses, 1);
+  assert.ok(ailleursDe(counts({ followups_to_validate: 5 }), counts({ followups_to_validate: 1 })).choses >= 1);
+  // Les clients qui attendent ailleurs sont comptés à part, et dans les choses.
+  assert.deepEqual(ailleursDe(counts({ g_client: 3, g_signe: 1 }), counts({ g_client: 1 })), { choses: 3, clients: 2 });
+  // X = toutes : rien ailleurs.
+  assert.deepEqual(ailleursDe(TOUTES_6_NOV, TOUTES_6_NOV), { choses: 0, clients: 0 });
+});
+
+test("ailleurs : textes de la rangée de l'accueil (court, long, lus avant et après), espaces insécables avant « : »", () => {
+  const X = "MS Charpente";
+  // Le lecteur d'écran lit le texte affiché, court ou long, entre ces deux phrases : le nom lu contient toujours le texte vu.
+  const LU = { luAvant: "Vous travaillez pour MS Charpente.", luApres: "Afficher toutes les entreprises" };
+  assert.deepEqual(ailleursTextes(X, { choses: 0, clients: 0 }), {
+    court: "Ailleurs, rien à faire pour l'instant",
+    long: "Pour MS Charpente. Ailleurs, rien à faire pour l'instant.",
+    ...LU,
+  });
+  assert.deepEqual(ailleursTextes(X, { choses: 1, clients: 0 }), {
+    court: `Ailleurs${NB}: 1 chose à faire`,
+    long: `Pour MS Charpente. Ailleurs${NB}: 1 chose à faire pour d'autres entreprises.`,
+    ...LU,
+  });
+  // Le 6 nov., pour MS.
+  assert.deepEqual(ailleursTextes(X, { choses: 4, clients: 0 }), {
+    court: `Ailleurs${NB}: 4 choses à faire`,
+    long: `Pour MS Charpente. Ailleurs${NB}: 4 choses à faire pour d'autres entreprises.`,
+    ...LU,
+  });
+  assert.deepEqual(ailleursTextes(X, { choses: 3, clients: 1 }), {
+    court: `Ailleurs${NB}: 3 choses, dont 1 client`,
+    long: `Pour MS Charpente. Ailleurs${NB}: 3 choses à faire pour d'autres entreprises, dont 1 client qui attend une réponse.`,
+    ...LU,
+  });
+  assert.equal(ailleursTextes(X, { choses: 1, clients: 1 }).court, `Ailleurs${NB}: 1 chose, dont 1 client`);
+  assert.deepEqual(ailleursTextes(X, { choses: 5, clients: 2 }), {
+    court: `Ailleurs${NB}: 5 choses, dont 2 clients`,
+    long: `Pour MS Charpente. Ailleurs${NB}: 5 choses à faire pour d'autres entreprises, dont 2 clients qui attendent une réponse.`,
+    ...LU,
+  });
+  // Jamais « rien ne vous attend » à propos d'ailleurs.
+  for (const n of [0, 1, 4]) assert.equal(Object.values(ailleursTextes(X, { choses: n, clients: 0 })).some((t) => t.includes("rien ne vous attend")), false);
+});
+
+test("ailleurs : ligne des échéances de « Cette semaine » et de l'Agenda, « aujourd'hui » à part", () => {
+  assert.equal(ailleursEcheances(0, 0, "semaine"), null);
+  assert.deepEqual(ailleursEcheances(1, 0, "semaine"), { avant: `Ailleurs${NB}: 1 échéance cette semaine pour d'autres entreprises.`, rouge: null, apres: "" });
+  assert.deepEqual(ailleursEcheances(5, 2, "semaine"), {
+    avant: `Ailleurs${NB}: 5 échéances cette semaine pour d'autres entreprises, dont 2 `,
+    rouge: "aujourd'hui",
+    apres: ".",
+  });
+  // Agenda (cahier v3.5, § 10.3) : la phrase suit « Les 60 prochains jours pour MS Charpente : … ».
+  assert.deepEqual(ailleursEcheances(5, 2, "jours60"), {
+    avant: `Ailleurs${NB}: 5 échéances pour d'autres entreprises dans ces 60 jours, dont 2 `,
+    rouge: "aujourd'hui",
+    apres: ".",
+  });
+  assert.deepEqual(ailleursEcheances(1, 0, "jours60"), { avant: `Ailleurs${NB}: 1 échéance pour d'autres entreprises dans ces 60 jours.`, rouge: null, apres: "" });
+});
+
+test("journée bouclée : le titre nomme l'entreprise choisie", () => {
+  assert.equal(journeeBoucleeTitre(null), "Journée bouclée");
+  assert.equal(journeeBoucleeTitre("MS Charpente"), "Journée bouclée pour MS Charpente");
+});
+
+test("feuille des entreprises : avec une entreprise choisie, la ligne ne nomme qu'elle ; sans, les 5", () => {
+  const input = (entreprise: string | null) => ({
+    today: TODAY,
+    counts: counts({ companies_sheet_incomplete: entreprise ? 1 : 5, profile_holes: entreprise ? 6 : 11, profile_holes_drafts: entreprise ? 2 : 4 }),
+    tri: tri(0, 0),
+    companies: COMPANIES,
+    letters: LETTERS,
+    rows: [],
+    quotes: [],
+    envois: [],
+    messages: [],
+    ready: [],
+    documents: [],
+    entreprise,
+  });
+  const feuille = (entreprise: string | null) => buildGestures(input(entreprise)).find((g) => g.kind === "mise_en_route")!;
+  const ms = feuille(MS);
+  assert.equal(ms.title, "Remplissez la fiche de MS Charpente et Couverture");
+  assert.deepEqual(ms.primary, { label: "Remplir la feuille", href: `/entreprises/feuille?entreprise=${MS}&depuis=accueil` });
+  assert.deepEqual(
+    ms.companies.map((c) => c.id),
+    [MS],
+  );
+  assert.equal(ms.detail, "Vos réponses rempliront 6 trous dans 2 lettres.");
+  const toutes = feuille(null);
+  assert.equal(toutes.title, "Remplissez la feuille des 5 entreprises");
+  assert.equal(toutes.companies.length, 5);
 });

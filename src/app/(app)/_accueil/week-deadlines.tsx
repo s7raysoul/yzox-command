@@ -1,7 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { CalendarClock, ChevronDown, FileClock, FileWarning, HardHat, type LucideIcon, MessageSquareText, Signpost } from "lucide-react";
 import Link from "next/link";
+import { echeancesSemaine } from "@/agenda/ailleurs";
 import { buildAgendaEvents, EVENT_TYPES, type AgendaCompany, type AgendaEvent, type AgendaEventType } from "@/agenda/events";
+import { cn } from "@/components/ui/cn";
 import { Deadline } from "@/components/ui/deadline";
 import { EmptyState } from "@/components/ui/empty-state";
 import { MetaItem } from "@/components/ui/meta";
@@ -10,6 +12,7 @@ import { addDays } from "@/documents/status";
 import type { Database } from "@/lib/database.types";
 import { withOrigin } from "@/lib/origins";
 import { sentenceCase } from "@/lib/sentence-case";
+import { ailleursEcheances } from "@/today/rules";
 import type { CompanyMarks } from "./geste-row";
 
 const EVENTS_SHOWN = 5;
@@ -30,11 +33,6 @@ const PREFIXED = new Set<AgendaEventType>(["delai_offre", "fin_enquete", "chanti
 
 // Libellé du passé d'une fenêtre (lexique du cahier v3.4, § 1.4).
 const PASSE: Partial<Record<AgendaEventType, string>> = { delai_offre: "Délai d'offre passé", fin_enquete: "Enquête close" };
-
-/** Délai d'offre d'un lot d'un autre métier (même règle que l'Agenda, lotOwnership) : hors des 5 lignes, compté à part. */
-function autreMetier(event: AgendaEvent) {
-  return event.type === "delai_offre" && event.lot != null && !event.lot.own;
-}
 
 /** Titre sans le nom du type ; un titre en capitales (avis simap) passe en casse de phrase, la commune gardée telle quelle. */
 function eventTitle(event: AgendaEvent, place: string | undefined) {
@@ -135,24 +133,51 @@ export function loadWeekEvents(
 /**
  * « Cette semaine » : les 5 prochaines échéances des 7 jours (agenda), sans les délais d'offre d'un autre métier (dits en une
  * ligne à la fin, comme les « Autres lots » de l'Agenda). Ordinateur : un panneau ; téléphone : replié sous
- * « Cette semaine (k) », pour que les choses à faire restent devant.
+ * « Cette semaine (k) », pour que les choses à faire restent devant. entreprise : le choix de l'appareil ; les échéances lues
+ * pour toutes les entreprises sont filtrées ici (echeancesSemaine, le lot jugé pour elle seule, comme l'Agenda), et celles
+ * d'ailleurs sont comptées dans une dernière ligne, « aujourd'hui » à part, sous le résumé au téléphone s'il y en a :
+ * rien n'est caché.
  */
 export async function WeekDeadlines({
   events: pending,
   today,
   marks,
+  entreprise,
 }: {
   events: Promise<AgendaEvent[] | null>;
   today: string;
   marks: CompanyMarks;
+  entreprise: { id: string; cfcCodes: readonly string[] } | null;
 }) {
-  const all = await pending;
-  const events = all?.filter((event) => !autreMetier(event)) ?? null;
-  const others = (all?.length ?? 0) - (events?.length ?? 0);
+  const read = await pending;
+  // Règle commune à l'Agenda (src/agenda/ailleurs.ts) : « Ailleurs » compte les lignes de « Toutes » qui ne sont pas des
+  // lignes ici, dont un délai gardé pour l'entreprise mais d'un autre métier pour elle, alors retiré de « others ».
+  const semaine = read && echeancesSemaine(read, entreprise);
+  const events = semaine?.lignes ?? null;
+  const others = semaine?.autreMetier ?? 0;
   const shown = events?.slice(0, EVENTS_SHOWN) ?? [];
   const more = (events?.length ?? 0) - shown.length;
+  const ailleurs = semaine?.ailleurs ?? [];
+  const ailleursLigne = ailleursEcheances(
+    ailleurs.length,
+    ailleurs.filter((event) => event.date === today).length,
+    "semaine",
+  );
+  // Au téléphone, une échéance du jour d'ailleurs ne reste pas dans le volet fermé : sa ligne passe sous le résumé.
+  const ailleursHorsVolet = ailleursLigne?.rouge != null;
 
-  const body = () =>
+  const ailleursParagraphe = (className: string) =>
+    ailleursLigne && (
+      <p className={cn("border-t border-line px-5 text-small text-muted lg:px-6", className)}>
+        {ailleursLigne.avant}
+        {/* Une échéance du jour reste rouge et dite en mot, même ailleurs (règle du cadre, pas du filtre). */}
+        {ailleursLigne.rouge && <span className="font-medium text-danger">{ailleursLigne.rouge}</span>}
+        {ailleursLigne.apres}
+      </p>
+    );
+
+  // telephone : le corps du volet, sans la ligne d'ailleurs quand elle passe sous le résumé.
+  const body = (telephone: boolean) =>
     events === null ? (
       <p className="px-5 pb-3 text-small text-danger lg:px-6">Les échéances n&apos;ont pas pu être lues. Rechargez la page.</p>
     ) : (
@@ -187,23 +212,36 @@ export async function WeekDeadlines({
             .
           </p>
         )}
+        {!(telephone && ailleursHorsVolet) && ailleursParagraphe("pt-2.5 pb-1")}
       </>
     );
 
+  const volet = (className: string) => (
+    <details className={cn("group min-w-0", className)}>
+      <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-5 [&::-webkit-details-marker]:hidden">
+        <h2 className="font-display text-section text-fg">Cette semaine{events ? ` (${events.length})` : ""}</h2>
+        <ChevronDown className="shrink-0 text-muted group-open:rotate-180" aria-hidden />
+      </summary>
+      <div className="border-t border-line pb-2">
+        {body(true)}
+        <div className="px-3 pt-1">{agendaLink}</div>
+      </div>
+    </details>
+  );
+
   return (
     <>
-      <details className="group min-w-0 rounded-panel border border-line bg-surface lg:hidden">
-        <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-5 [&::-webkit-details-marker]:hidden">
-          <h2 className="font-display text-section text-fg">Cette semaine{events ? ` (${events.length})` : ""}</h2>
-          <ChevronDown className="shrink-0 text-muted group-open:rotate-180" aria-hidden />
-        </summary>
-        <div className="border-t border-line pb-2">
-          {body()}
-          <div className="px-3 pt-1">{agendaLink}</div>
+      {ailleursHorsVolet ? (
+        // Le volet et la ligne d'ailleurs dans un même cadre : « aujourd'hui » se lit sans ouvrir le volet.
+        <div className="min-w-0 rounded-panel border border-line bg-surface lg:hidden">
+          {volet("")}
+          {ailleursParagraphe("py-2.5")}
         </div>
-      </details>
+      ) : (
+        volet("rounded-panel border border-line bg-surface lg:hidden")
+      )}
       <Panel title="Cette semaine" flush className="max-lg:hidden" action={agendaLink}>
-        {body()}
+        {body(false)}
       </Panel>
     </>
   );

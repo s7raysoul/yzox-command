@@ -1,5 +1,6 @@
 import { CheckCheck } from "lucide-react";
 import { LineIllustration } from "@/components/ui/line-illustration";
+import { journeeBoucleeTitre } from "@/today/rules";
 import type { DayCounts } from "@/today/types";
 
 function count(n: number, one: string, many: string) {
@@ -17,8 +18,11 @@ export function dayDoneSummary(counts: Pick<DayCounts, "triage_decided_today" | 
   return parts.length > 0 ? `Aujourd'hui : ${parts.join(", ")}.` : "Rien ne vous attend pour l'instant.";
 }
 
-/** « Journée bouclée » : à la place de « Maintenant » quand plus rien n'attend ; ce qui a été fait aujourd'hui, en mots. */
-export function DayDone({ counts }: { counts: DayCounts }) {
+/**
+ * « Journée bouclée » : à la place de « Maintenant » quand plus rien n'attend ; ce qui a été fait aujourd'hui, en mots (les
+ * décomptes de la portée du choix). nom : nom court de l'entreprise choisie (« Journée bouclée pour MS Charpente »), sinon null.
+ */
+export function DayDone({ counts, nom }: { counts: DayCounts; nom: string | null }) {
   return (
     <section
       aria-labelledby="maintenant-titre"
@@ -33,7 +37,7 @@ export function DayDone({ counts }: { counts: DayCounts }) {
         }
       />
       <h2 id="maintenant-titre" tabIndex={-1} className="mt-4 font-display text-[22px] leading-[26px] text-fg lg:text-[26px] lg:leading-[30px]">
-        Journée bouclée
+        {journeeBoucleeTitre(nom)}
       </h2>
       <p className="mt-1.5 max-w-md text-body text-fg-2">{dayDoneSummary(counts)}</p>
       <p className="mt-1 max-w-md text-body text-muted">Les nouveaux chantiers arrivent demain matin, après la collecte.</p>

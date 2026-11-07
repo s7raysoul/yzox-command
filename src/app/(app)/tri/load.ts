@@ -20,7 +20,8 @@ import { recipientPhrase, shortCompanyName, type Channel } from "./labels";
 
 // Données de l'écran /tri : la file classée (les 20 premières cartes seulement sont lues en détail), ses liasses, les décisions
 // du jour, le plateau « Prêts à partir » et les appels d'offres gardés. Les décomptes viennent de day_counts (comme la
-// pastille). loadReadyContacts sert aussi à « À valider ».
+// pastille). loadReadyContacts sert aussi à « À valider ». Avec une entreprise choisie, chaque lecture ne garde que ce qui la
+// concerne (règle « concerne » : chantier à score 2 ou plus, message commun ou décision « Garder » qui la comptent).
 
 type Client = SupabaseClient<Database>;
 
@@ -29,6 +30,8 @@ const PAGE = 1000;
 const OPEN_STATUSES = ["preparation", "pret", "a_imprimer", "erreur"] as const;
 const READY_SHOWN = 100;
 const TENDERS_SHOWN = 30;
+// Identifiants par lecture .in() : au-delà d'environ 200, l'adresse est refusée (« 414 URI too long »).
+const CHUNK = 100;
 
 export type TriageCompany = {
   id: string;
@@ -139,17 +142,38 @@ export type TriageData = {
 const A_VISER = new Set(["autre_metier", "sans_contact"]);
 const MOTIFS: readonly DernierMotif[] = ["trop_petit", "trop_loin", "pas_notre_metier", "deja_attribue", "carnet_plein", "delai_trop_court"];
 
-/** File complète (ou celle du jour) avec la liasse de chaque chantier, par pages de 1000. */
-async function readCandidates(supabase: Client, dueOnly: boolean) {
+/** File complète (ou celle du jour) avec la liasse de chaque chantier, par pages de 1000 ; entreprise : ses chantiers seulement. */
+async function readCandidates(supabase: Client, dueOnly: boolean, entreprise: string | null) {
   const rows: TriageClasseeRow[] = [];
   for (let from = 0; ; from += PAGE) {
     let query = supabase.from("triage_classee").select("*").order("project_id").range(from, from + PAGE - 1);
     if (dueOnly) query = query.eq("due_today", true);
+    if (entreprise) query = query.contains("company_ids", [entreprise]);
     const { data, error } = await query;
     if (error) throw new Error(`Lecture de la file impossible : ${error.message}`);
     rows.push(...(data ?? []));
     if ((data ?? []).length < PAGE) return rows;
   }
+}
+
+function chunks<T>(items: readonly T[]): T[][] {
+  const parts: T[][] = [];
+  for (let i = 0; i < items.length; i += CHUNK) parts.push(items.slice(i, i + CHUNK));
+  return parts;
+}
+
+/**
+ * Chantiers de ids où l'entreprise a au moins ce score (2 : ils la concernent ; 3 : « Très pertinent » pour elle), par
+ * paquets de 100 lancés ensemble. Une lecture manquée ne compte rien : jamais un « Très pertinent » qui ne serait pas vrai.
+ */
+async function chantiersAuScore(supabase: Client, entreprise: string, ids: readonly string[], score: 2 | 3) {
+  const parts = await Promise.all(
+    chunks([...new Set(ids)]).map((part) => {
+      const query = supabase.from("project_matches").select("project_id").eq("company_id", entreprise).in("project_id", part);
+      return score === 3 ? query.eq("score", 3) : query.gte("score", 2);
+    }),
+  );
+  return new Set(parts.flatMap(({ data }) => (data ?? []).flatMap((m) => (m.project_id ? [m.project_id] : []))));
 }
 
 function cartoucheReference(p: Pick<Tables<"projects">, "source" | "source_ref" | "raw">) {
@@ -172,6 +196,7 @@ async function buildCards(
   marks: Map<string, CompanyMark>,
   mail: Set<string>,
   today: string,
+  entreprise: string | null,
 ) {
   const ids = top.map((t) => t.row.project_id);
   if (ids.length === 0) return [];
@@ -220,8 +245,9 @@ async function buildCards(
           },
         ];
       })
-      // Le signataire probable d'abord : meilleur score, puis ordre alphabétique (comme keepProject).
-      .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name, "fr"));
+      // L'entreprise choisie d'abord (Tri filtré), puis le signataire probable : meilleur score, puis ordre alphabétique (comme
+      // keepProject). Toutes restent cochées : un message commun au nom de plusieurs est l'avantage du groupe.
+      .sort((a, b) => Number(b.id === entreprise) - Number(a.id === entreprise) || b.score - a.score || a.name.localeCompare(b.name, "fr"));
 
     let channel: Channel | null = null;
     let reach: string;
@@ -273,17 +299,20 @@ async function buildCards(
   });
 }
 
-/** Messages communs à faire partir (plateau « Prêts à partir », et « Messages communs » dans À valider). */
-export async function loadReadyContacts(supabase: Client, mail?: Set<string>): Promise<ReadyContact[]> {
+/**
+ * Messages communs à faire partir (plateau « Prêts à partir », et « Messages communs » dans À valider). entreprise : seulement
+ * ceux qui la comptent parmi leurs entreprises (règle « message commun »).
+ */
+export async function loadReadyContacts(supabase: Client, mail?: Set<string>, entreprise?: string | null): Promise<ReadyContact[]> {
+  let query = supabase
+    .from("project_contacts")
+    .select(
+      "id, project_id, status, channel, recipient_name, recipient_email, recipient_phone, recipient_address, content, error, lead_company_id, company_ids, projects(title, description, nature, source, source_ref, raw, official_url, project_analyses(summary))",
+    )
+    .in("status", [...OPEN_STATUSES]);
+  if (entreprise) query = query.contains("company_ids", [entreprise]);
   const [{ data: contacts }, { data: companies }, withMail] = await Promise.all([
-    supabase
-      .from("project_contacts")
-      .select(
-        "id, project_id, status, channel, recipient_name, recipient_email, recipient_phone, recipient_address, content, error, lead_company_id, company_ids, projects(title, description, nature, source, source_ref, raw, official_url, project_analyses(summary))",
-      )
-      .in("status", [...OPEN_STATUSES])
-      .order("created_at", { ascending: false })
-      .limit(READY_SHOWN),
+    query.order("created_at", { ascending: false }).limit(READY_SHOWN),
     supabase.from("companies").select("id, name, cfc_codes, signature, signatory_name, signatory_role, legal_name, phone, website"),
     mail ? Promise.resolve(mail) : companiesWithMail(),
   ]);
@@ -347,15 +376,15 @@ export async function loadReadyContacts(supabase: Client, mail?: Set<string>): P
   });
 }
 
-/** Appels d'offres gardés au tri dont l'offre n'est pas encore partie (délai pas encore passé). */
-async function loadKeptTenders(supabase: Client): Promise<KeptTender[]> {
-  const { data } = await supabase
+/** Appels d'offres gardés au tri dont l'offre n'est pas encore partie (délai pas encore passé) ; entreprise : gardés pour elle. */
+async function loadKeptTenders(supabase: Client, entreprise: string | null): Promise<KeptTender[]> {
+  let query = supabase
     .from("project_triage")
     .select("project_id, decided_at, projects!inner(kind, title, description, nature, commune, offer_deadline, project_analyses(summary))")
     .eq("decision", "garder")
-    .eq("projects.kind", "appel_offres")
-    .order("decided_at", { ascending: false })
-    .limit(TENDERS_SHOWN);
+    .eq("projects.kind", "appel_offres");
+  if (entreprise) query = query.contains("company_ids", [entreprise]);
+  const { data } = await query.order("decided_at", { ascending: false }).limit(TENDERS_SHOWN);
   const rows = (data ?? []).filter((t) => !t.projects.offer_deadline || Date.parse(t.projects.offer_deadline) > Date.now());
   if (rows.length === 0) return [];
   const { data: sent } = await supabase
@@ -375,17 +404,25 @@ const DECISIONS: readonly TriDecision[] = ["garder", "ecarter", "plus_tard"];
 /**
  * Décisions prises aujourd'hui (depuis minuit à Zurich) carte par carte, par toute l'équipe, en une requête triée par heure de
  * décision : un visa de liasse ne compte pas dans le Mètre. Le motif du dernier écartement sert à « Comme la précédente ».
+ * entreprise : le Mètre ne compte que les décisions dont le chantier la concerne (day_counts compte de même) ; le dernier
+ * motif reste celui de toute l'équipe, une commodité et non un nombre.
  */
-async function loadDecisionsToday(supabase: Client, today: string): Promise<{ decisions: TriageDecisions; dernierMotif: DernierMotif | null }> {
+async function loadDecisionsToday(
+  supabase: Client,
+  today: string,
+  entreprise: string | null,
+): Promise<{ decisions: TriageDecisions; dernierMotif: DernierMotif | null }> {
   const { data } = await supabase
     .from("project_triage")
-    .select("decision, reason")
+    .select("decision, reason, project_id")
     .is("liasse", null)
     .gte("decided_at", zurichToUtc(today, "00:00"))
     .order("decided_at")
     .limit(PAGE);
   const rows = (data ?? []).filter((d) => DECISIONS.includes(d.decision as TriDecision));
-  const segments = rows.map((d) => d.decision as TriDecision);
+  // Lue après les décisions, pendant la lecture plus longue de la file : aucune attente de plus pour la page.
+  const siens = entreprise ? await chantiersAuScore(supabase, entreprise, rows.map((d) => d.project_id), 2) : null;
+  const segments = rows.filter((d) => !siens || siens.has(d.project_id)).map((d) => d.decision as TriDecision);
   const count = (decision: TriDecision) => segments.filter((d) => d === decision).length;
   const last = rows.findLast((d) => d.decision === "ecarter")?.reason;
   return {
@@ -397,28 +434,45 @@ async function loadDecisionsToday(supabase: Client, today: string): Promise<{ de
 /**
  * Tout l'écran /tri. reserve : toute la file (« Continuer avec la réserve »), pas seulement les chantiers du jour.
  * cartes (?carte=) : ces chantiers en tête, dans l'ordre, même s'ils sont dans une liasse ; un identifiant hors de la file
- * lue (inconnu, décidé entre-temps, pas du jour) est ignoré. Le lot reste de 20 cartes.
+ * lue (inconnu, décidé entre-temps, pas du jour, pas de l'entreprise) est ignoré. Le lot reste de 20 cartes.
+ * entreprise : la file, les liasses, le Mètre, le plateau et les appels d'offres gardés de cette entreprise ; l'ordre du lot
+ * et « Pourquoi en tête » suivent son score à elle, et elle passe en premier dans « Garder pour ».
  */
-export async function loadTriage(supabase: Client, { reserve, cartes = [] }: { reserve: boolean; cartes?: readonly string[] }): Promise<TriageData> {
+export async function loadTriage(
+  supabase: Client,
+  { reserve, cartes = [], entreprise = null }: { reserve: boolean; cartes?: readonly string[]; entreprise?: string | null },
+): Promise<TriageData> {
   const now = new Date();
   const today = todayZurich(now);
   const mail = await companiesWithMail();
-  const [rows, { decisions: decisionsToday, dernierMotif }, ready, tenders, health, { data: companies }] = await Promise.all([
-    readCandidates(supabase, !reserve),
-    loadDecisionsToday(supabase, today),
-    loadReadyContacts(supabase, mail),
-    loadKeptTenders(supabase),
+  const head = new Set(cartes);
+  const [{ rows, tres }, { decisions: decisionsToday, dernierMotif }, ready, tenders, health, { data: companies }] = await Promise.all([
+    // Tri filtré : le score 3 de l'entreprise se lit sur les chantiers qui peuvent devenir des cartes, une fois la file
+    // connue ; seule lecture en série de plus (les autres lectures de ce Promise.all sont plus courtes que la file).
+    readCandidates(supabase, !reserve, entreprise).then(async (rows) => {
+      if (!entreprise) return { rows, tres: null };
+      const cartesPossibles = rows.filter((row) => head.has(row.project_id) || !A_VISER.has(row.liasse_regle ?? "")).map((row) => row.project_id);
+      return { rows, tres: await chantiersAuScore(supabase, entreprise, cartesPossibles, 3) };
+    }),
+    loadDecisionsToday(supabase, today, entreprise),
+    loadReadyContacts(supabase, mail, entreprise),
+    loadKeptTenders(supabase, entreprise),
     collectionHealth(supabase, now.getTime()),
     supabase.from("companies").select("id, name, mark_letters, cfc_codes, is_active, signatory_name, phone, email, base_locality").order("name"),
   ]);
   // Lettres avec voisines : une entreprise inactive compte comme voisine (« FSC » et « FSP »), comme partout ailleurs.
   const marks = companyMarksFrom(companies ?? []);
 
-  const head = new Set(cartes);
   const byId = new Map(rows.map((row) => [row.project_id, row]));
   // Les chantiers d'une liasse à viser sortent de la pile (ils se décident d'un visa), sauf ceux mis en tête par ?carte=.
   const pile = rows.filter((row) => !head.has(row.project_id) && !A_VISER.has(row.liasse_regle ?? ""));
-  const rank = (row: TriageClasseeRow) => ({ row, ...triagePriority(triageSignals(row), now) });
+  // Tri filtré : le score de l'entreprise (2 ou 3, la ligne est dans sa file) remplace le meilleur score de toutes, pour le
+  // rang, « Très pertinent » et la carte ; le bonus « n de vos entreprises » reste.
+  const scored = (row: TriageClasseeRow) => (tres ? { ...row, best_score: tres.has(row.project_id) ? 3 : 2 } : row);
+  const rank = (candidate: TriageClasseeRow) => {
+    const row = scored(candidate);
+    return { row, ...triagePriority(triageSignals(row), now) };
+  };
   const ranked = pile.map(rank).sort((a, b) =>
     compareTriage(
       { projectId: a.row.project_id, points: a.points, windowEnd: a.row.window_end, createdAt: a.row.created_at },
@@ -429,7 +483,7 @@ export async function loadTriage(supabase: Client, { reserve, cartes = [] }: { r
     const row = byId.get(id);
     return row ? [rank(row)] : [];
   });
-  const cards = await buildCards(supabase, [...first, ...ranked].slice(0, TRI_BATCH), companies ?? [], marks, mail, today);
+  const cards = await buildCards(supabase, [...first, ...ranked].slice(0, TRI_BATCH), companies ?? [], marks, mail, today, entreprise);
 
   const due = rows.filter((row) => row.due_today === true);
   const enLiasse = due.filter((row) => A_VISER.has(row.liasse_regle ?? ""));

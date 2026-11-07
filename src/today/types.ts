@@ -151,10 +151,17 @@ export const DAY_COUNT_KEYS = [
 export type DayCountKey = (typeof DAY_COUNT_KEYS)[number];
 
 /**
- * Décomptes de day_counts, plus les pastilles : décisions du Tri (triageAViser : liasses à viser et cartes du lot de 20),
- * « À valider » (lettres prêtes, questions prêtes, relances, messages communs sans trou), choses à faire (icône).
+ * Décomptes d'une portée : les 42 clés de day_counts, plus les pastilles : décisions du Tri (triageAViser : liasses à viser
+ * et cartes du lot de 20), « À valider » (lettres prêtes, questions prêtes, relances, messages communs sans trou), choses à
+ * faire (icône).
  */
-export type DayCounts = Record<DayCountKey, number> & { toTriage: number; toValidate: number; gestures: number };
+export type DayCountsBase = Record<DayCountKey, number> & { toTriage: number; toValidate: number; gestures: number };
+
+/**
+ * Décomptes du jour : ceux du choix de l'appareil (entreprise, null : toutes) ; toutes : ceux de toutes les entreprises
+ * quand une entreprise est choisie (null sinon, la portée est déjà toutes).
+ */
+export type DayCounts = DayCountsBase & { entreprise: string | null; toutes: DayCountsBase | null };
 
 /** quoteId : le devis quand la case n'en compte qu'un (lien direct vers sa feuille du Suivi), sinon null. */
 export type Stakes = {
@@ -196,4 +203,8 @@ export type DayPlan = {
   /** Sceaux de toutes les entreprises (lettres avec voisines), tirés de la lecture des entreprises du plan. */
   marks: Map<string, CompanyMark>;
   collection: { stale: boolean; lastSuccessAt: string | null };
+  /** Entreprise du plan, null : toutes. */
+  entreprise: string | null;
+  /** Ce qui attend les autres entreprises (ailleursDe, clé par clé) ; null sans entreprise. */
+  ailleurs: { choses: number; clients: number } | null;
 };

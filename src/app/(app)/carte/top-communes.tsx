@@ -6,11 +6,12 @@ import { communePlace, type AreaMark } from "@/map/territory";
 // Hachure à 45°, fg-2 à 35 % : la barre se lit comme une matière posée, pas comme une jauge colorée.
 const HATCH = "repeating-linear-gradient(-45deg, color-mix(in srgb, var(--fg-2) 35%, transparent) 0 1px, transparent 1px 4px)";
 
-/** Liste de Projets d'une commune : son canton (deux communes du même nom ne se mêlent pas), l'entreprise et le type de la
- *  carte, pour que la liste compte les mêmes pertinents que la ligne. */
-function communeHref(mark: AreaMark, filters: { entreprise?: string; type?: string }) {
+/** Liste de Projets d'une commune : son canton (deux communes du même nom ne se mêlent pas) et le type de la carte, pour que
+ *  la liste compte les mêmes pertinents que la ligne. L'entreprise est celle de l'appareil, sauf lien de la carte (lien :
+ *  son entreprise, ou « toutes » autour d'un chantier). */
+function communeHref(mark: AreaMark, filters: { lien?: string; type?: string }) {
   const params = new URLSearchParams({ vue: "pertinents" });
-  if (filters.entreprise) params.set("entreprise", filters.entreprise);
+  if (filters.lien) params.set("entreprise", filters.lien);
   if (filters.type) params.set("type", filters.type);
   params.set("canton", mark.key.split(":")[0]);
   params.set("commune", mark.label);
@@ -29,7 +30,7 @@ export function TopCommunes({
 }: {
   communes: AreaMark[];
   days: number;
-  filters: { entreprise?: string; type?: string };
+  filters: { lien?: string; type?: string };
   className?: string;
 }) {
   if (communes.length === 0) return null;

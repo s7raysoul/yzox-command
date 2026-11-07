@@ -1,3 +1,4 @@
+import { LIEN_TOUTES } from "@/companies/choix";
 import { CANTON_CODES } from "./referentiels";
 import { UUID_RE } from "./validation";
 
@@ -35,8 +36,8 @@ const MAX_ROWS = 300;
 
 /**
  * Requête de la liste de Projets réduite aux clés connues, valeurs bornées comme la page : vue, type et état du registre
- * connus, entreprise en UUID, canton de la liste, commune et recherche coupées à 80 caractères, n multiple de 30 jusqu'à 300
- * (sinon 30).
+ * connus, entreprise en UUID ou « toutes » (le lien de la liste : le retour rend la même portée), canton de la liste,
+ * commune et recherche coupées à 80 caractères, n multiple de 30 jusqu'à 300 (sinon 30).
  */
 function cleanListQuery(query: URLSearchParams) {
   const clean = new URLSearchParams();
@@ -46,7 +47,7 @@ function cleanListQuery(query: URLSearchParams) {
     if (!value) continue;
     if (key === "vue" && VIEWS.has(value)) clean.set(key, value);
     else if (key === "etat" && ETATS.has(value)) clean.set(key, value);
-    else if (key === "entreprise" && UUID_RE.test(value)) clean.set(key, value);
+    else if (key === "entreprise" && (UUID_RE.test(value) || value === LIEN_TOUTES)) clean.set(key, value);
     else if (key === "canton" && CANTON_CODES.includes(value)) clean.set(key, value);
     else if (key === "type" && KINDS.has(value)) clean.set(key, value);
     else if (key === "commune" || key === "q") clean.set(key, value.slice(0, MAX_TEXT));

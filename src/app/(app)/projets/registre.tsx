@@ -22,17 +22,32 @@ export type VisaDuJour = {
   n: number;
   /** Chantiers encore sous ce visa (ni retriés, ni annulés un par un). */
   restants: number;
+  /** Ceux d'entre eux qui concernent l'entreprise montrée (project_overview, visas_du_jour[].concernes) ; null : toutes. */
+  concernes: number | null;
   /** « 7 h 42 ». */
   heure: string;
   /** Nom de qui a visé ; null : inconnu. */
   par: string | null;
-  /** Ses chantiers dans la liste courante. */
+  /** Ses chantiers dans la liste courante ; avec une entreprise, seulement ceux à score de 2 ou plus (ceux de concernes). */
   lignes: ProjectRowItem[];
 };
 
 type Retour = { text: string; error: boolean } | null;
 
-export function Registre({ visas, today }: { visas: VisaDuJour[]; today: string }) {
+/**
+ * Portée d'un visa dans une liste filtrée : le visa vaut pour toutes les entreprises, son annulation aussi ; la phrase dit
+ * combien de ses chantiers sont ceux de l'entreprise montrée (nom court).
+ */
+function porteeVisa(visa: VisaDuJour, entreprise: string) {
+  const concernes = visa.concernes ?? 0;
+  const part =
+    visa.restants === 1
+      ? `son seul chantier concerne ${entreprise}`
+      : `${formatCount(concernes)} de ses ${formatCount(visa.restants)} chantiers ${concernes > 1 ? "concernent" : "concerne"} ${entreprise}`;
+  return `Visa pour toutes les entreprises\u00a0: ${part}. « Annuler la liasse » ${visa.restants === 1 ? "le rend" : "les rend tous"} au Tri.`;
+}
+
+export function Registre({ visas, today, entreprise = null }: { visas: VisaDuJour[]; today: string; entreprise?: string | null }) {
   const router = useRouter();
   const [retour, setRetour] = useState<Retour>(null);
   const [pending, startTransition] = useTransition();
@@ -78,6 +93,7 @@ export function Registre({ visas, today }: { visas: VisaDuJour[]; today: string 
                       <span className="font-normal text-fg-2">, dont {visa.restants > 0 ? formatCount(visa.restants) : "aucun"} encore sous ce visa</span>
                     )}
                   </h2>
+                  {entreprise && visa.concernes != null && <p className="text-small text-fg-2">{porteeVisa(visa, entreprise)}</p>}
                   <p className="text-small text-muted">
                     Visé par {visa.par ?? "un membre de l'équipe"} à&nbsp;{visa.heure}
                   </p>
@@ -126,7 +142,8 @@ export function Registre({ visas, today }: { visas: VisaDuJour[]; today: string 
                   })}
                 </ul>
               )}
-              {visa.lignes.length > 0 && visa.restants > visa.lignes.length && (
+              {/* Liste d'une entreprise : le panneau ne prend que ses chantiers du visa (concernes), les seuls qui peuvent manquer ici. */}
+              {visa.lignes.length > 0 && (visa.concernes ?? visa.restants) > visa.lignes.length && (
                 <p className="border-t border-line px-5 py-3 text-small text-muted lg:px-6">Les autres chantiers de ce visa sont plus bas dans la liste.</p>
               )}
             </section>

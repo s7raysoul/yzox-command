@@ -11,6 +11,7 @@ import { cn } from "@/components/ui/cn";
 import { Sheet } from "@/components/ui/dialog";
 import { AccountActions } from "./account-menu";
 import { AffichageChoix } from "./affichage-choix";
+import { EntrepriseChoixListe, useEntreprise } from "./entreprise-choix";
 import { PendingBar, PendingIcon } from "./link-pending";
 import { ALL_PAGES, badgeLabel, NAV_GROUPS, NEW_QUOTE_ITEM, SETTINGS_ITEM, TAB_HREFS, isActive, type NavCounts, type NavItem } from "./nav";
 import { ORIGIN_SR_TEXT, isLit, useOriginHref } from "./sidebar";
@@ -33,6 +34,7 @@ export function TabBar({ counts, name, email }: { counts: NavCounts; name: strin
   const pathname = usePathname();
   const origin = useOriginHref();
   const [moreOpen, setMoreOpen] = useState(false);
+  const { entreprises } = useEntreprise();
   // « Plus » mène aux autres pages et au devis sur plans : il est l'onglet de ces pages.
   const moreCurrent = MORE.some((p) => isActive(pathname, p.href)) || isActive(pathname, NEW_QUOTE_ITEM.href);
   const moreLit = origin ? MORE.some((p) => p.href === origin) : moreCurrent;
@@ -114,7 +116,14 @@ export function TabBar({ counts, name, email }: { counts: NavCounts; name: strin
               </ul>
             </section>
           ))}
-          {/* Réglage de cet appareil, entre les pages et Paramètres : il change à l'appui, la feuille reste ouverte. */}
+          {/* Réglages de cet appareil, entre les pages et Paramètres : ils changent à l'appui, la feuille reste ouverte. Le choix
+              d'entreprise n'y est qu'un second accès (le premier : le bouton de la barre du haut), sous le bas de l'écran ; il
+              s'annonce dans la feuille (le reste de la page est inerte), et la clé le remonte à chaque ouverture. */}
+          {entreprises.length >= 2 && (
+            <section className="mt-4">
+              <EntrepriseChoixListe key={moreOpen ? "ouverte" : "fermee"} feuille />
+            </section>
+          )}
           <section className="mt-4">
             <AffichageChoix />
           </section>

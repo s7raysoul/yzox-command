@@ -1,16 +1,18 @@
 "use client";
 
-import { CornerDownLeft, FileText, LayoutList, LoaderCircle, MapPin, Search } from "lucide-react";
+import { CornerDownLeft, FileText, LayoutList, ListFilter, LoaderCircle, MapPin, Search } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Dialog } from "@/components/ui/dialog";
 import { Meta, MetaItem } from "@/components/ui/meta";
 import { Tag } from "@/components/ui/tag";
+import { LIEN_TOUTES, gesteTrouve } from "@/companies/choix";
 import { formatCount } from "@/estimates/numbers";
 import { shortDate } from "@/lib/format";
 import { communePlace } from "@/map/territory";
-import { ALL_PAGES, PASSWORD_ITEM, QUICK_ACTIONS, type NavItem } from "./nav";
+import { useEntreprise } from "./entreprise-choix";
+import { ALL_PAGES, ENTREPRISE_KEYWORDS, PASSWORD_ITEM, QUICK_ACTIONS, type NavItem } from "./nav";
 import { searchEverything, type CommuneHit, type ProjectHit, type QuoteHit, type SearchResults } from "./search-actions";
 
 const DEBOUNCE_MS = 200;
@@ -75,15 +77,18 @@ type Option =
   | { id: string; href: string; kind: "commune"; commune: CommuneHit }
   | { id: string; href: string; kind: "quote"; quote: QuoteHit }
   | { id: string; href: string; kind: "project"; project: ProjectHit }
-  | { id: string; href: string; kind: "all-projects" };
+  | { id: string; href: string; kind: "all-projects" }
+  // Geste du choix d'entreprise de l'appareil (pas un lien) : entrepriseId null, « toutes les entreprises ».
+  | { id: string; kind: "entreprise"; entrepriseId: string | null; label: string };
 
 // Au-delà de 8 projets trouvés, la liste complète prend le relais (« Voir tous les projets »).
 const PROJECT_LIMIT = 8;
 const NO_RESULTS: SearchResults = { projects: [], communes: [], quotes: [] };
 
-/** Liste de Projets sur la même recherche, vue « Tous » : les mêmes projets que la palette, et les suivants. */
-function allProjectsHref(term: string) {
-  return `/projets?${new URLSearchParams({ q: term, vue: "tous" }).toString()}`;
+/** Liste de Projets sur la même recherche, vue « Tous » : les mêmes projets que la palette, et les suivants. La recherche est
+ *  globale : avec une entreprise choisie, le lien montre toutes les entreprises (entreprise=toutes), comme la palette. */
+function allProjectsHref(term: string, toutes: boolean) {
+  return `/projets?${new URLSearchParams({ q: term, vue: "tous", ...(toutes && { entreprise: LIEN_TOUTES }) }).toString()}`;
 }
 
 /** « Lancy, GE : 36 chantiers, dont 27 pertinents » (espace insécable avant « : ») ; « Carouge (GE) » s'écrit « Carouge, GE ». */
@@ -93,9 +98,9 @@ function communeLine(c: CommuneHit) {
 }
 
 /** Liste de Projets d'une commune, avec son canton : deux communes du même nom (Cressier NE et FR) ne s'y mêlent pas, et la
- *  liste compte ce que la ligne annonce. */
-function communeHref(c: CommuneHit) {
-  return `/projets?${new URLSearchParams({ commune: c.commune, canton: c.canton, vue: "tous" }).toString()}`;
+ *  liste compte ce que la ligne annonce (toutes les entreprises, comme la recherche). */
+function communeHref(c: CommuneHit, toutes: boolean) {
+  return `/projets?${new URLSearchParams({ commune: c.commune, canton: c.canton, vue: "tous", ...(toutes && { entreprise: LIEN_TOUTES }) }).toString()}`;
 }
 
 /** Texte comparable : minuscules, sans accents. */
@@ -105,12 +110,13 @@ function fold(text: string) {
 
 function PaletteBody({ onDone }: { onDone: () => void }) {
   const router = useRouter();
+  const { entreprises, choix, choisir } = useEntreprise();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResults>(NO_RESULTS);
   const [searching, setSearching] = useState(false);
   const [failed, setFailed] = useState(false);
-  // Rien de présélectionné avant la saisie : les flèches choisissent.
-  const [active, setActive] = useState(-1);
+  // Rien de présélectionné avant la saisie : les flèches choisissent. Après une saisie, « premier » : la première ligne.
+  const [active, setActive] = useState<number | "premier">(-1);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const request = useRef(0);
   const listId = useId();
@@ -124,6 +130,19 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
     return [QUICK_ACTIONS.filter(match), [...ALL_PAGES, PASSWORD_ITEM].filter(match)];
   }, [query]);
 
+  // « Travailler pour … » : seulement avec une saisie qui les trouve par le début d'un mot (libellé, mots du choix) ou les
+  // lettres du sceau ; une recherche ordinaire (« charpente ») les montre en dernier, sans les choisir d'office.
+  const choixEntreprise = useMemo(() => {
+    if (!query.trim() || entreprises.length < 2) return [];
+    const gestes = [
+      ...entreprises
+        .filter((c) => c.id !== choix?.id)
+        .map((c) => ({ entrepriseId: c.id as string | null, label: `Travailler pour ${c.name}`, lettres: c.letters as string | undefined })),
+      ...(choix ? [{ entrepriseId: null, label: "Travailler pour toutes les entreprises", lettres: undefined }] : []),
+    ];
+    return gestes.filter((g) => gesteTrouve(query, { libelle: g.label, lettres: g.lettres }, ENTREPRISE_KEYWORDS));
+  }, [query, entreprises, choix]);
+
   const term = query.trim();
   const { projects, communes, quotes } = results;
   // Aucun projet trouvé, ou 8 (il y en a peut-être d'autres) : la liste de Projets sur la même recherche.
@@ -133,19 +152,24 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
     ...pages.map((page) => ({ id: `${baseId}-p-${page.href}`, href: page.href, kind: "page" as const, page })),
     ...communes.map((commune) => ({
       id: `${baseId}-c-${commune.canton}-${commune.commune}`,
-      href: communeHref(commune),
+      href: communeHref(commune, Boolean(choix)),
       kind: "commune" as const,
       commune,
     })),
     ...quotes.map((quote) => ({ id: `${baseId}-d-${quote.id}`, href: `/entreprises/${quote.companyId}/devis/${quote.id}`, kind: "quote" as const, quote })),
     ...projects.map((project) => ({ id: `${baseId}-r-${project.id}`, href: `/projets/${project.id}`, kind: "project" as const, project })),
-    ...(showAllProjects ? [{ id: `${baseId}-all`, href: allProjectsHref(term), kind: "all-projects" as const }] : []),
+    ...(showAllProjects ? [{ id: `${baseId}-all`, href: allProjectsHref(term, Boolean(choix)), kind: "all-projects" as const }] : []),
+    // En dernier, après les résultats : changer le filtre de tout l'appareil n'est jamais l'effet d'Entrée sur une recherche.
+    ...choixEntreprise.map(({ entrepriseId, label }) => ({ id: `${baseId}-e-${entrepriseId ?? "toutes"}`, kind: "entreprise" as const, entrepriseId, label })),
   ];
-  const current = active < 0 ? -1 : Math.min(active, options.length - 1);
+  // Les gestes « Travailler pour … » occupent la fin de la liste : ni la première ligne d'office, ni la dernière quand la liste
+  // raccourcit ; seules une flèche ou la souris les choisissent.
+  const fin = options.length - choixEntreprise.length;
+  const current = active === "premier" ? Math.min(0, fin - 1) : active >= options.length ? fin - 1 : active;
 
   function onChange(value: string) {
     setQuery(value);
-    setActive(value.trim() ? 0 : -1);
+    setActive(value.trim() ? "premier" : -1);
     clearTimeout(timer.current);
     const term = value.trim();
     const id = ++request.current;
@@ -191,11 +215,13 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
       if (!option) return;
       event.preventDefault();
       onDone();
-      router.push(option.href);
+      if (option.kind === "entreprise") choisir(option.entrepriseId);
+      else router.push(option.href);
     }
   }
 
   const actionOptions = options.filter((o) => o.kind === "action");
+  const entrepriseOptions = options.filter((o) => o.kind === "entreprise");
   const pageOptions = options.filter((o) => o.kind === "page");
   const communeOptions = options.filter((o) => o.kind === "commune");
   const quoteOptions = options.filter((o) => o.kind === "quote");
@@ -324,7 +350,34 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
           </Group>
         )}
 
-        {pageOptions.length === 0 && actionOptions.length === 0 && term.length < 2 && <p className="px-3 py-3 text-small text-muted">Aucune page ne correspond.</p>}
+        {/* En dernier, comme dans l'ordre des flèches : le choix d'entreprise de l'appareil, que la saisie a aussi trouvé. */}
+        {entrepriseOptions.length > 0 && (
+          <Group label="Je travaille pour">
+            {entrepriseOptions.map((option) => {
+              if (option.kind !== "entreprise") return null;
+              const index = options.indexOf(option);
+              return (
+                <ChoixRow
+                  key={option.id}
+                  id={option.id}
+                  selected={index === current}
+                  onHover={() => setActive(index)}
+                  onPick={() => {
+                    onDone();
+                    choisir(option.entrepriseId);
+                  }}
+                >
+                  <ListFilter className="text-muted" aria-hidden />
+                  <span className="min-w-0 flex-1 truncate">{option.label}</span>
+                </ChoixRow>
+              );
+            })}
+          </Group>
+        )}
+
+        {pageOptions.length === 0 && actionOptions.length === 0 && entrepriseOptions.length === 0 && term.length < 2 && (
+          <p className="px-3 py-3 text-small text-muted">Aucune page ne correspond.</p>
+        )}
       </div>
 
       <div className="hidden items-center gap-4 border-t border-line px-5 py-2.5 text-micro text-muted lg:flex">
@@ -362,6 +415,11 @@ function Group({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
+/** Ligne de la liste : choisie, en accent avec un filet à gauche. */
+function optionClass(selected: boolean) {
+  return `flex min-h-11 items-center gap-3 rounded-[10px] px-3 py-2 text-[15px] ${selected ? "bg-accent-soft text-fg shadow-[inset_2px_0_0_var(--accent)] [&_.lucide]:text-accent" : "text-fg-2 hover:bg-surface-2"}`;
+}
+
 function OptionRow({
   option,
   selected,
@@ -369,7 +427,7 @@ function OptionRow({
   onPick,
   children,
 }: {
-  option: Option;
+  option: Exclude<Option, { kind: "entreprise" }>;
   selected: boolean;
   onHover: () => void;
   onPick: () => void;
@@ -384,9 +442,39 @@ function OptionRow({
       tabIndex={-1}
       onMouseMove={onHover}
       onClick={onPick}
-      className={`flex min-h-11 items-center gap-3 rounded-[10px] px-3 py-2 text-[15px] ${selected ? "bg-accent-soft text-fg shadow-[inset_2px_0_0_var(--accent)] [&_.lucide]:text-accent" : "text-fg-2 hover:bg-surface-2"}`}
+      className={optionClass(selected)}
     >
       {children}
     </Link>
+  );
+}
+
+/** Ligne d'un geste qui n'ouvre pas de page (choix d'entreprise) : un bouton, même dessin que les liens. */
+function ChoixRow({
+  id,
+  selected,
+  onHover,
+  onPick,
+  children,
+}: {
+  id: string;
+  selected: boolean;
+  onHover: () => void;
+  onPick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      id={id}
+      role="option"
+      aria-selected={selected}
+      tabIndex={-1}
+      onMouseMove={onHover}
+      onClick={onPick}
+      className={`w-full text-left ${optionClass(selected)}`}
+    >
+      {children}
+    </button>
   );
 }

@@ -30,6 +30,11 @@ export function lotOwnership(
   return { own: false, ownCode: null, ownCompanyId: null };
 }
 
+/** Délai d'offre d'un lot d'un autre métier (lotOwnership) : replié, hors des lignes de « Cette semaine » et de l'Agenda. */
+export function autreMetier(event: { type: string; lot?: { own: boolean } | null }): boolean {
+  return event.type === "delai_offre" && event.lot != null && !event.lot.own;
+}
+
 /** Codes CFC officiels d'un marché, lus dans la réponse de simap ([{ code, label: { fr, de… } }]) ; libellé français. */
 export function procurementLots(value: unknown): { code: string; label: string }[] {
   if (!Array.isArray(value)) return [];

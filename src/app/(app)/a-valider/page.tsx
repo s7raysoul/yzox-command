@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { lotOwnership } from "@/agenda/lots";
 import { companyMarksFrom } from "@/brand/company-marks-from";
+import { getChoix, getEntrepriseAppareil } from "@/companies/choix-serveur";
 import { manquesFiche, manquesTexte, trousDeFiche } from "@/companies/fiche";
 import { Badge, CountBadge, type BadgeTone } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
@@ -13,6 +14,7 @@ import { PageCartouche, type CartoucheCell } from "@/components/ui/page-cartouch
 import { Panel, listClass, panelLinkClass, rowClass } from "@/components/ui/panel";
 import { Revele } from "@/components/ui/revele";
 import { contactMailto } from "@/contacts/content";
+import { formatCount } from "@/estimates/numbers";
 import { FOLLOWUP_DAYS } from "@/followups/config";
 import { requireUser } from "@/lib/auth";
 import type { Tables } from "@/lib/database.types";
@@ -21,13 +23,16 @@ import { displayHeading } from "@/lib/sentence-case";
 import { companiesWithMail } from "@/mail/send";
 import type { OfferContent, OfferKind } from "@/offers/draft";
 import { outgoingEmail, signatureBlock } from "@/offers/emails";
-import { FEUILLE_HREF, feuVert, ficheHref, missingLine, phraseFeuille, phraseWord, trousHref, trousLabel, type ReadinessRow } from "@/offers/readiness";
+import { feuVert, feuilleHref, ficheHref, missingLine, phraseFeuille, phraseWord, trousHref, trousLabel, type ReadinessRow } from "@/offers/readiness";
 import { sentLabel } from "@/quotes/channel";
 import { fillAcceptLink } from "@/quotes/email";
 import { followUpAcceptUrl } from "@/quotes/signals";
 import { memberOptions } from "@/team/members";
 import { displayName } from "@/team/rules";
 import { getDayCounts } from "@/today/request";
+import type { DayCountKey } from "@/today/types";
+import { LienToutes } from "../shell/entreprise-choix";
+import { ofName } from "../tri/labels";
 import { loadReadyContacts } from "../tri/load";
 import { ReadyTray } from "../tri/ready-tray";
 import { DraftReturnCheck } from "./draft-return-check";
@@ -95,6 +100,17 @@ function Nothing({ children }: { children: React.ReactNode }) {
 const groupLinkClass =
   "-my-3 inline-flex min-h-11 items-center font-medium text-accent underline underline-offset-[3px] hover:text-accent-hover pointer-fine:my-0 pointer-fine:min-h-0";
 
+// Clés de day_counts qui font la pastille « À valider » : leur différence entre toutes et l'entreprise est la ligne
+// « Ailleurs » (exacte, objet par objet : chaque objet de l'entreprise est aussi un objet de toutes).
+const PASTILLE: DayCountKey[] = ["drafts_letters_ready", "drafts_questions_ready", "followups_to_validate", "contacts_ready_clean"];
+
+// Lectures filtrées avec une entreprise : les plus récentes, dont on garde celles qui la concernent (règles « relance » et
+// « envoi » : le message commun d'un envoi compte pour toutes ses entreprises).
+const RELANCES_LUES = 300;
+const ENVOYES_LUS = 100;
+const RELANCES = 100;
+const ENVOYES = 20;
+
 const EMPTY_VIEW: Record<Exclude<View, "relances">, string> = {
   lettres: "Aucune lettre n'est prête pour l'instant.",
   questions: "Aucune offre n'a ses questions prêtes pour l'instant.",
@@ -105,28 +121,45 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
   const { mes, vue: rawVue } = await searchParams;
   const asked = rawVue && Object.hasOwn(OLD_VIEWS, rawVue) ? OLD_VIEWS[rawVue] : rawVue;
   const view: View | null = asked && Object.hasOwn(VIEWS, asked) ? (asked as View) : null;
-  const { supabase, user } = await requireUser();
+  // Le cookie brut (sans lecture de la base) suffit pour lancer les lectures filtrées en même temps que le choix validé ;
+  // elles sont refaites sans entreprise si les deux diffèrent (cookie périmé, rare) : aucune vague de lectures de plus.
+  const [{ supabase, user }, appareil] = await Promise.all([requireUser(), getEntrepriseAppareil()]);
   // « Mes brouillons » : ceux attribués à l'utilisateur, les relances de ces brouillons et celles des devis qu'il a créés
   // (un devis n'est attribué à personne : on retient celui qui l'a créé).
   const mine = mes === "1";
   const today = todayZurich();
   const withMailPromise = companiesWithMail();
-  const pendingQuery = supabase
-    .from("offer_drafts")
-    .select(
-      "id, kind, recipient_email, content, updated_at, project_id, company_id, assigned_to, projects(title, description, nature, commune, canton, kind, offer_deadline, inquiry_end, published_on, contracting_authority, architect, architect_contact, lots_cfc, architects(address), project_analyses(summary))",
-    )
-    .in("status", ["brouillon", "pret"]);
+  // Brouillons ouverts, « Mes brouillons (n) » et messages communs : de l'entreprise choisie seulement.
+  const parEntreprise = (e: string | null) => {
+    const pendingQuery = supabase
+      .from("offer_drafts")
+      .select(
+        "id, kind, recipient_email, content, updated_at, project_id, company_id, assigned_to, projects(title, description, nature, commune, canton, kind, offer_deadline, inquiry_end, published_on, contracting_authority, architect, architect_contact, lots_cfc, architects(address), project_analyses(summary))",
+      )
+      .in("status", ["brouillon", "pret"]);
+    const scoped = e ? pendingQuery.eq("company_id", e) : pendingQuery;
+    const mineQuery = supabase
+      .from("offer_drafts")
+      .select("id", { count: "exact", head: true })
+      .in("status", ["brouillon", "pret"])
+      .eq("assigned_to", user.id);
+    return Promise.all([
+      (mine ? scoped.eq("assigned_to", user.id) : scoped).order("updated_at", { ascending: false }).limit(300),
+      e ? mineQuery.eq("company_id", e) : mineQuery,
+      // Messages communs du tri à faire partir (e-mail, courrier ou appel), pour toute l'équipe.
+      withMailPromise.then((mail) => loadReadyContacts(supabase, mail, e)),
+    ]);
+  };
   const sentQuery = supabase
     .from("offer_drafts")
-    .select("id, kind, recipient_email, sent_at, project_id, company_id, projects(title, description, nature, commune, project_analyses(summary))")
+    .select("id, kind, recipient_email, sent_at, project_id, company_id, projects(title, description, nature, commune, project_analyses(summary)), project_contacts(company_ids)")
     .eq("status", "envoye")
     // Message commun : une seule ligne, celle de l'entreprise signataire, qui porte le destinataire.
     .eq("group_member", false);
   const followUpsQuery = supabase
     .from("follow_ups")
     .select(
-      "id, reason, quote_id, subject, body, recipient_email, send_error, offer_drafts(project_id, company_id, sent_at, assigned_to, profiles(full_name), projects(title, description, nature, commune, decision_on, project_analyses(summary))), quotes(company_id, title, client_name, sent_at, sent_channel)",
+      "id, reason, quote_id, subject, body, recipient_email, send_error, offer_drafts(project_id, company_id, sent_at, assigned_to, profiles(full_name), projects(title, description, nature, commune, decision_on, project_analyses(summary)), project_contacts(company_ids)), quotes(company_id, title, client_name, sent_at, sent_channel)",
       { count: "exact" },
     )
     .eq("status", "a_valider");
@@ -140,39 +173,50 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
   const [
     { data: readiness, error: readinessError },
     { data: holeRows },
-    { data: pending },
-    { data: sent },
-    { data: followUps, count: followUpCount },
-    { count: mineCount },
+    lusSurAppareil,
+    { data: sentRows },
+    { data: followUpRows, count: followUpCount },
     { data: companyRows },
     members,
-    contacts,
     withMail,
+    choix,
   ] = await Promise.all([
     // La seule définition des états d'une lettre (pastille, accueil, Tri) : lettre prête, questions prêtes, trous, causes.
     supabase.rpc("draft_readiness", { p_today: today }),
     // Trous de chaque brouillon ouvert : les trous de fiche de chaque entreprise.
     supabase.rpc("draft_holes"),
-    (mine ? pendingQuery.eq("assigned_to", user.id) : pendingQuery).order("updated_at", { ascending: false }).limit(300),
-    (mine ? sentQuery.eq("assigned_to", user.id) : sentQuery).order("sent_at", { ascending: false, nullsFirst: false }).limit(20),
-    relancesQuery.order("created_at", { ascending: false }).limit(100),
-    supabase
-      .from("offer_drafts")
-      .select("id", { count: "exact", head: true })
-      .in("status", ["brouillon", "pret"])
-      .eq("assigned_to", user.id),
-    // Toutes les entreprises : sceaux (lettres avec voisines), signature du texte qui partirait, manques de la fiche.
+    parEntreprise(appareil),
+    (mine ? sentQuery.eq("assigned_to", user.id) : sentQuery).order("sent_at", { ascending: false, nullsFirst: false }).limit(appareil ? ENVOYES_LUS : ENVOYES),
+    relancesQuery.order("created_at", { ascending: false }).limit(appareil ? RELANCES_LUES : RELANCES),
+    // Entreprises, actives ou non : sceaux (lettres avec voisines), signature du texte qui partirait, manques de la fiche.
     supabase.from("companies").select("*").order("name"),
     memberOptions(supabase),
-    // Messages communs du tri à faire partir (e-mail, courrier ou appel), pour toute l'équipe.
-    withMailPromise.then((mail) => loadReadyContacts(supabase, mail)),
     withMailPromise,
+    // Choix validé de l'appareil (déjà lu par la mise en page) : une entreprise active, sinon toutes.
+    getChoix(),
   ]);
+  const entreprise = choix?.id ?? null;
+  const [{ data: pending }, { count: mineCount }, contacts] = entreprise === appareil ? lusSurAppareil : await parEntreprise(entreprise);
+  // Relance d'un envoi : son entreprise ou celles de son message commun ; d'un devis : l'entreprise du devis.
+  const followUps = entreprise
+    ? (followUpRows ?? []).filter((f) =>
+        f.quotes
+          ? f.quotes.company_id === entreprise
+          : f.offer_drafts != null && (f.offer_drafts.company_id === entreprise || (f.offer_drafts.project_contacts?.company_ids.includes(entreprise) ?? false)),
+      )
+    : (followUpRows ?? []).slice(0, RELANCES);
+  const sent = (
+    entreprise
+      ? (sentRows ?? []).filter((d) => d.company_id === entreprise || (d.project_contacts?.company_ids.includes(entreprise) ?? false))
+      : (sentRows ?? [])
+  ).slice(0, ENVOYES);
   if (readinessError) throw new Error(`À valider : lecture des brouillons impossible : ${readinessError.message}`);
 
   const companies = companyRows ?? [];
   const companyById = new Map(companies.map((c) => [c.id, c]));
   const marks = companyMarksFrom(companies);
+  // Entreprises des groupes de lettres et du « Feu vert » : celle du choix seulement.
+  const shownCompanies = entreprise ? companies.filter((c) => c.id === entreprise) : companies;
   const markOf = (id: string | null | undefined) => {
     const mark = id ? marks.get(id) : undefined;
     return mark ? [{ letters: mark.letters, material: mark.material }] : undefined;
@@ -297,7 +341,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
   const shown = letters.filter((l) => inView(l.row));
   // Lettres groupées par entreprise (entreprises par nom) ; dans chacune, prêtes, puis questions prêtes, puis les autres,
   // l'échéance la plus proche d'abord.
-  const groups = companies
+  const groups = shownCompanies
     .map((company) => ({
       company,
       items: shown
@@ -305,8 +349,13 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
         .sort((a, b) => rangEtat(a.row) - rangEtat(b.row) || (a.end ?? "9999").localeCompare(b.end ?? "9999")),
     }))
     .filter((g) => g.items.length > 0);
-  const relances = followUps ?? [];
-  const relanceCount = followUpCount ?? relances.length;
+  const relances = followUps;
+  // Avec une entreprise, le nombre de day_counts (celui de la pastille), sauf pour « Mes brouillons » : la liste filtrée.
+  const relanceCount = !entreprise
+    ? (followUpCount ?? relances.length)
+    : mine
+      ? relances.length
+      : (await getDayCounts()).followups_to_validate;
 
   // Relances qui partiront depuis la messagerie (envoi non réglé) : texte complet, lien de signature encore valable compris.
   const relanceMailto = new Map(
@@ -355,7 +404,8 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
           mine={mine}
           mineLink={mineLink}
           rows={letters.map((l) => ({ ...l.row, title: l.heading }))}
-          companies={companies}
+          companies={shownCompanies}
+          entreprise={choix && { id: choix.id, short: choix.short }}
           withMail={withMail}
           relanceCount={relanceCount}
         />
@@ -375,7 +425,11 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
                 Les brouillons attribués à un membre de l&apos;équipe se trouvent dans « Tous les brouillons ».
               </EmptyState>
             ) : (
-              <EmptyState icon={<Inbox aria-hidden />} title="Rien à valider pour l'instant">
+              <EmptyState
+                icon={<Inbox aria-hidden />}
+                title={choix ? `Rien à valider pour ${choix.short}` : "Rien à valider pour l'instant"}
+                action={choix ? <LienToutes /> : undefined}
+              >
                 « Préparer les brouillons » rédige ceux de la semaine pour les projets très pertinents.
               </EmptyState>
             )}
@@ -403,7 +457,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
                             <p className="text-small text-fg-2">
                               Il manque {manquesTexte(manques)}
                               {n > 0 ? `${NBSP}: ${count(n, "trou", "trous")} de fiche dans ses lettres.` : "."}{" "}
-                              <Link href={`/entreprises/feuille?entreprise=${company.id}&depuis=a-valider`} className={groupLinkClass}>
+                              <Link href={feuilleHref(company.id)} className={groupLinkClass}>
                                 Remplir
                               </Link>
                             </p>
@@ -517,7 +571,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
           </Panel>
         )}
 
-        {view === null && sent && sent.length > 0 && (
+        {view === null && sent.length > 0 && (
           <Panel
             title="Envoyés récemment"
             flush
@@ -569,6 +623,7 @@ async function EnTeteAValider({
   mineLink,
   rows,
   companies,
+  entreprise,
   withMail,
   relanceCount,
 }: {
@@ -579,13 +634,16 @@ async function EnTeteAValider({
   /** Lignes de draft_readiness des lettres affichées (vos brouillons avec « Mes brouillons »), avec le titre court du chantier. */
   rows: (ReadinessRow & { title: string })[];
   companies: Tables<"companies">[];
+  /** Entreprise du choix de l'appareil (nom court), null : toutes. */
+  entreprise: { id: string; short: string } | null;
   withMail: ReadonlySet<string>;
   relanceCount: number;
 }) {
   const counts = await getDayCounts();
   const canLeave = (row: ReadinessRow) => !row.window_closed_on && !row.common_message;
   const waiting = rows.filter((r) => !r.letter_ready).length;
-  const feuVertItems = feuVert(rows, companies, withMail, { trous: counts.profile_holes, lettres: counts.profile_holes_drafts });
+  // Avec une entreprise, ses trous de fiche et sa seule feuille, comme le bloc de la feuille plus bas.
+  const feuVertItems = feuVert(rows, companies, withMail, { trous: counts.profile_holes, lettres: counts.profile_holes_drafts, entreprise });
   const draftsLettres = mine ? rows.filter((r) => r.letter_ready).length : counts.drafts_letters_ready;
   const draftsQuestions = mine ? rows.filter((r) => r.questions_ready && !r.letter_ready).length : counts.drafts_questions_ready;
   const draftsHoles = mine ? rows.filter(canLeave).reduce((sum, r) => sum + r.holes, 0) : counts.drafts_holes;
@@ -594,6 +652,8 @@ async function EnTeteAValider({
   const trous = draftsHoles + counts.contacts_holes;
   const lettresTrouees = draftsWithHoles + counts.contacts_with_holes;
   const actives = counts.companies_active;
+  // Ce que le choix cache : à valider pour d'autres entreprises, clé par clé de la pastille.
+  const ailleurs = entreprise && counts.toutes ? PASTILLE.reduce((sum, k) => sum + Math.max(0, counts.toutes![k] - counts[k]), 0) : 0;
   const viewHref = (key: View, hash = "") => (view === key ? base : `${base}${mine ? "&" : "?"}vue=${key}${hash}`);
   const cells: CartoucheCell[] = [
     {
@@ -661,6 +721,12 @@ async function EnTeteAValider({
         view={view ? { label: VIEWS[view], clearHref: base } : undefined}
       />
 
+      {ailleurs > 0 && (
+        <p className="-mt-4 text-small text-muted lg:-mt-6">
+          Ailleurs{NBSP}: {formatCount(ailleurs)} à valider pour d&apos;autres entreprises.
+        </p>
+      )}
+
       <DraftReturnCheck className="-mt-4 lg:-mt-6" />
 
       {/* Feuille des entreprises : 4 renseignements qui remplissent les trous de fiche de toutes les lettres ; elle porte
@@ -669,7 +735,7 @@ async function EnTeteAValider({
         <section aria-labelledby="feuille-titre" className="rounded-panel border border-line-strong bg-surface p-5">
           <div className="flex items-start justify-between gap-3">
             <h2 id="feuille-titre" className="font-display text-panel text-fg">
-              {actives > 1 ? `Feuille des ${actives} entreprises` : "Feuille de l'entreprise"}
+              {entreprise ? `Feuille ${ofName(entreprise.short)}` : actives > 1 ? `Feuille des ${actives} entreprises` : "Feuille de l'entreprise"}
             </h2>
             {counts.profile_holes > 0 && (
               <Badge tone="signal" className="mt-0.5 shrink-0">
@@ -679,7 +745,11 @@ async function EnTeteAValider({
           </div>
           <p className="mt-0.5 text-small text-muted">Signataire, téléphone, e-mail, localité.</p>
           <p className="mt-2 text-fg-2">{phraseFeuille(counts.profile_holes, counts.profile_holes_drafts)}</p>
-          <ButtonLink href={FEUILLE_HREF} variant="primary" className="mt-4 max-sm:w-full">
+          <ButtonLink
+            href={feuilleHref(entreprise?.id)}
+            variant="primary"
+            className="mt-4 max-sm:w-full"
+          >
             Remplir la feuille
           </ButtonLink>
         </section>

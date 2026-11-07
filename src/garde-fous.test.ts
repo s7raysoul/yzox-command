@@ -152,3 +152,121 @@ test("§ 14.2 n° 7 : le rouge plein seulement dans les fichiers permis (§ 14.1
     .filter((path) => !ROUGE_PERMIS.some((re) => re.test(path)));
   assert.deepEqual(found, []);
 });
+
+// v3.5 « Pour quelle entreprise » (§ 12.2 du cahier) : le choix de l'entreprise est un cookie de l'appareil, lu à un seul
+// endroit ; les listes ne l'écrivent jamais dans leurs liens ; les décomptes du jour le reçoivent ; l'icône compte toutes les
+// entreprises et « Ailleurs » se calcule clé par clé. Mêmes conventions que plus haut : rien ne se trouve soi-même.
+
+/** Texte d'un appel, de son nom à sa parenthèse fermante : les arguments peuvent tenir sur plusieurs lignes. */
+function appel(source: string, start: number): string {
+  let depth = 0;
+  for (let i = source.indexOf("(", start); i >= 0 && i < source.length; i++) {
+    if (source[i] === "(") depth++;
+    else if (source[i] === ")" && --depth === 0) return source.slice(start, i + 1);
+  }
+  return source.slice(start);
+}
+
+test("v3.5 n° 1 : le nom du cookie du choix n'est écrit que dans src/companies/choix.ts", { skip }, () => {
+  // choix.test.ts compare la constante à une chaîne assemblée : la seule chaîne écrite est celle de la constante.
+  assert.deepEqual(
+    grep(files(["src"]), /["']yzox-entrepris[e]["']/).map((line) => line.split(":")[0]),
+    ["src/companies/choix.ts"],
+  );
+});
+
+test("v3.5 n° 2 : le cookie du choix n'est lu que par src/companies/choix-serveur.ts", { skip }, () => {
+  const sources = files(["src"], tsOrTsx);
+  const nom = /\bCOOKIE_ENTREPRIS[E]\b/;
+  // Le nom circule entre le module pur, le module serveur, l'action et le test du module pur (§ 12.1 n° 2), nulle part ailleurs.
+  assert.deepEqual(
+    sources.filter((path) => nom.test(read(path))).sort(),
+    ["src/app/(app)/shell/entreprise-actions.ts", "src/companies/choix-serveur.ts", "src/companies/choix.test.ts", "src/companies/choix.ts"],
+  );
+  const importeCookies = /import\s*\{[^}]*\bcookies\b[^}]*\}\s*from\s*["']next\/headers["']/;
+  assert.deepEqual(
+    sources.filter((path) => importeCookies.test(read(path)) && nom.test(read(path))).sort(),
+    ["src/app/(app)/shell/entreprise-actions.ts", "src/companies/choix-serveur.ts"],
+  );
+  // L'action pose et efface le cookie, elle ne le lit jamais : la seule lecture est celle de choix-serveur.ts.
+  assert.deepEqual(grep(["src/app/(app)/shell/entreprise-actions.ts"], /\.get(All)?\(/), []);
+});
+
+test("v3.5 n° 3 : Projets, Carte et Suivi n'ont plus d'onglets d'entreprise et n'ajoutent jamais entreprise=", { skip }, () => {
+  assert.deepEqual(grep(files(["src/app"]), /label="Filtrer par entrepris[e]"/), []);
+  // Le lien d'origine se garde par la valeur lue de l'adresse (lien) ; « Voir toutes les entreprises » écrit LIEN_TOUTES.
+  const listes = [
+    "src/app/(app)/projets/page.tsx",
+    "src/app/(app)/projets/project-filters.tsx",
+    "src/app/(app)/carte/page.tsx",
+    "src/app/(app)/carte/map-filters.tsx",
+    "src/app/(app)/carte/top-communes.tsx",
+    "src/app/(app)/suivi/page.tsx",
+  ];
+  assert.deepEqual(
+    grep(listes, /set\("entrepris[e]", entreprise\)|entrepris[e]: company\?\.id|entrepris[e]: c\.id|entrepris[e]=\$\{/),
+    [],
+  );
+});
+
+test("v3.5 n° 4 : les fonctions du plan du jour sont appelées avec p_company", { skip }, () => {
+  const rpc = /rpc\("day_(count[s]|gesture[s]|stake[s])"/;
+  assert.deepEqual(
+    grep(files(["src"]), rpc).map((line) => line.split(":")[0]),
+    ["src/today/plan.ts", "src/today/plan.ts", "src/today/plan.ts"],
+  );
+  // Sans p_company, l'accueil et les pastilles compteraient toutes les entreprises sous le sceau de l'une d'elles.
+  const plan = read("src/today/plan.ts");
+  const sans = [...plan.matchAll(new RegExp(rpc.source, "g"))].map((m) => appel(plan, m.index)).filter((call) => !call.includes("p_company"));
+  assert.deepEqual(sans, []);
+});
+
+test("v3.5 n° 5 : l'icône de l'application compte toutes les entreprises", { skip }, () => {
+  const layout = read("src/app/(app)/layout.tsx");
+  const toutes = "toutes?.gestures ?? ";
+  // L'alerte du matin part pour l'équipe, sans cookie : le badge que la coque repose doit dire le même nombre qu'elle.
+  assert.ok(layout.includes(toutes), `layout.tsx doit passer à AppBadge ${toutes}…`);
+  const badges = layout.match(/<AppBadge\b[^>]*\/>/g) ?? [];
+  assert.equal(badges.length, 1);
+  if (!badges[0].includes(toutes)) {
+    // Le badge lit un champ des décomptes de la mise en page : ce champ n'est rempli que par l'expression de toutes (ou 0).
+    const champ = /count=\{\w+\.(\w+)\}/.exec(badges[0])?.[1] ?? "";
+    const remplit = layout.split("\n").filter((line) => champ && new RegExp(`\\b${champ}:\\s`).test(line));
+    assert.ok(remplit.some((line) => line.includes(toutes)), `${badges[0]} doit lire un champ rempli par ${toutes}…`);
+    assert.deepEqual(remplit.filter((line) => !line.includes(toutes) && !new RegExp(`\\b${champ}:\\s*0\\b`).test(line)), []);
+  }
+  // Aucun autre emploi : seuls restent le zéro d'un échec des décomptes et le badge lui-même.
+  assert.deepEqual(
+    layout.split("\n").filter((line) => /\bgesture[s]\b/.test(line) && !line.includes(toutes) && !/\bgestures: 0\b/.test(line) && !/<AppBadge\b/.test(line)),
+    [],
+  );
+});
+
+test("v3.5 n° 6 : aucune couleur d'entreprise", { skip }, () => {
+  // Une entreprise se distingue par son sceau et sa matière ; le filtre actif se dit à l'encre, jamais par une teinte.
+  const choix = ["src/app/(app)/shell/entreprise-choix.tsx", "src/companies/choix.ts", "src/companies/choix-serveur.ts"];
+  assert.deepEqual(
+    grep(choix, /brand_colo[r]|brandColo[r]|--maiso[n]|--vitrine-bran[d]|vitrineStyl[e]|#[0-9a-fA-F]{6}\b|\b(rgb|hsl|oklch)a?\(|\bcolo[r]:|backgroundColo[r]|borderColo[r]/),
+    [],
+  );
+});
+
+test("v3.5 n° 7 : « Ailleurs » se calcule clé par clé", { skip }, () => {
+  const plan = read("src/today/plan.ts");
+  // La différence des nombres de choses à faire cache des groupes entiers et peut devenir négative (§ 7.2 du cahier).
+  assert.doesNotMatch(plan, /toutes\??\.gesture[s]\s*[-−]|gestureCoun[t]\([^)]*\)\s*[-−]/);
+  assert.match(plan, /\bailleursDe\(/);
+});
+
+test("v3.5 n° 8 : la clé du lot du Tri contient le choix", { skip }, () => {
+  const page = read("src/app/(app)/tri/page.tsx");
+  // Le lot est un état local du Deck, que refresh() ne remet pas à zéro : sans le choix dans la clé, un nouveau choix
+  // laisserait les cartes de l'ancien sous le Mètre du nouveau.
+  const decks = [...page.matchAll(/<Deck\b(?:(?!<[A-Za-z/])[\s\S])*?\bkey=(\{`[^`]*`\}|\{[^\n]*?\}(?=\s)|"[^"]*")/g)];
+  assert.equal(decks.length, (page.match(/<Deck\b/g) ?? []).length, "chaque <Deck> doit avoir une key");
+  for (const [, cle] of decks) {
+    const nom = /^\{(\w+)\}$/.exec(cle)?.[1];
+    const valeur = nom ? (new RegExp(`\\b(?:const|let)\\s+${nom}\\s*=([^;]*)`).exec(page)?.[1] ?? "") : cle;
+    assert.match(valeur, /\bchoi[x]\b/, `la key du Deck (${cle}) doit contenir le choix`);
+  }
+});

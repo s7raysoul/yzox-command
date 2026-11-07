@@ -29,25 +29,36 @@ function GroupSkeleton({ rows }: { rows: number }) {
   );
 }
 
+// Hauteurs des cases du cartouche de la page : py-3, libellé et sous-ligne d'une ligne de petit texte, valeur de 30 px ; au
+// téléphone, « Gagné en … » seule sur sa rangée, avec « Rien encore ce mois-ci » (texte courant, 15 px × 1,55) et sans
+// sous-ligne. Une rangée qui porte un montant gagné est plus haute : le seul écart possible, au téléphone.
+const CASE = "h-[calc(54px+2*var(--interligne-petite))]";
+const CASE_SEULE = "max-sm:col-span-2 max-sm:h-[calc(24px+var(--interligne-petite)+23.25px)]";
+
 /**
- * Squelette du Suivi, affiché dès le toucher de l'onglet : titre, cartouche, filtre par entreprise, puis la liste groupée (un
- * titre, deux lignes, un titre, une ligne). Blocs statiques, sans pulsation (design § 8) ; il sort en fondu quand la page entre.
+ * Squelette du Suivi, affiché dès le toucher de l'onglet : titre et « Comment ça marche », cartouche, puis la liste groupée
+ * (un titre, deux lignes, un titre, une ligne), aux hauteurs de la page : le premier groupe ne saute pas. Blocs statiques,
+ * sans pulsation (design § 8) ; il sort en fondu quand la page entre.
  */
 export default function Loading() {
   return (
     <SqueletteSortie>
       <div role="status" aria-busy="true" className="space-y-6 lg:space-y-8">
         <span className="sr-only">Chargement…</span>
-        <div className="space-y-5">
-          <div className="space-y-4">
+        <div className="space-y-4">
+          <div>
             <div className="h-9 w-32 max-w-full rounded-row bg-surface-2" />
-            <div className="grid grid-cols-2 gap-px overflow-hidden rounded-panel border border-line-strong bg-line sm:grid-cols-3">
-              {Array.from({ length: 3 }, (_, index) => (
-                <div key={index} className="h-[5.5rem] bg-surface max-sm:last:col-span-2" />
-              ))}
+            {/* « Comment ça marche » : cible de 44 px au doigt, une ligne de petit texte à la souris. */}
+            <div className="mt-1.5 flex h-(--control-h) items-center pointer-fine:h-(--interligne-petite)">
+              <div className="h-3.5 w-36 rounded-row bg-surface-2" />
             </div>
           </div>
-          <div className="h-10 w-80 max-w-full rounded-row bg-surface-2" />
+          <div className="grid grid-cols-2 gap-px overflow-hidden rounded-panel border border-line-strong bg-line sm:grid-cols-3">
+            <div className={`${CASE} bg-surface`} />
+            <div className={`${CASE} bg-surface`} />
+            {/* Dès 640 px, la rangée est celle des deux autres cases (étirée). */}
+            <div className={`${CASE_SEULE} bg-surface`} />
+          </div>
         </div>
         <div className="space-y-4">
           <GroupSkeleton rows={2} />

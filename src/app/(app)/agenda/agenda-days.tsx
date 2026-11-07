@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { EVENT_TYPES, type AgendaEvent, type AgendaEventType } from "@/agenda/events";
+import { autreMetier } from "@/agenda/lots";
 import { zurichTime } from "@/agenda/time";
 import type { CompanyMark } from "@/brand/company-marks-from";
 import { Badge } from "@/components/ui/badge";
@@ -111,11 +112,6 @@ function eventTitle(event: AgendaEvent, commune: string | null, sigle: string | 
   return `${prefix}${heading}`;
 }
 
-/** Délai d'offre d'un lot qui n'est pas le métier des entreprises concernées : replié sous « Autres lots ». */
-function isOtherLot(event: AgendaEvent) {
-  return event.type === "delai_offre" && event.lot != null && !event.lot.own;
-}
-
 /**
  * Détail d'une échéance. Délais d'offre et fins d'enquête : entreprises et commune, séparées dans le détail
  * (« Entreprises · Commune, VD ») ; début des travaux : l'entreprise (écrite une fois, avec son sceau) ; autres types : le
@@ -158,7 +154,7 @@ export function AgendaDays({ events, today, days, marks }: { events: AgendaEvent
     counts.set(event.type, (counts.get(event.type) ?? 0) + 1);
   }
   const mandatory = events.filter((e) => e.mandatory).length;
-  const otherLots = events.filter(isOtherLot).length;
+  const otherLots = events.filter(autreMetier).length;
   const tomorrow = addDays(today, 1);
   // Aujourd'hui reste visible en tête, même sans échéance : il sert de repère.
   const dayList: [string, AgendaEvent[]][] = byDay.has(today) ? [...byDay] : [[today, []], ...byDay];
@@ -218,8 +214,8 @@ export function AgendaDays({ events, today, days, marks }: { events: AgendaEvent
 
 /** Échéances d'un jour, puis les lots d'un autre métier repliés sous « Autres lots ({k}) ». */
 function DayEvents({ items, marks, today, spaced }: { items: AgendaEvent[]; marks: Map<string, CompanyMark>; today: string; spaced: boolean }) {
-  const main = items.filter((event) => !isOtherLot(event));
-  const others = items.filter(isOtherLot);
+  const main = items.filter((event) => !autreMetier(event));
+  const others = items.filter(autreMetier);
   return (
     <div className={cn(spaced && "mt-1")}>
       {main.length > 0 && (

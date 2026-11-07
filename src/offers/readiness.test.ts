@@ -4,6 +4,7 @@ import {
   draftBlockers,
   etatLettre,
   feuVert,
+  feuilleHref,
   lettreBlockers,
   missingLine,
   phraseFeuille,
@@ -256,6 +257,33 @@ test("Feu vert : les 10 brouillons de la base, le plus utile d'abord, l'envoi di
     feuVert(BASE, COMPANIES, new Set()).find((i) => i.key === "feuille")?.detail,
     "Il manque le signataire, le téléphone, l'e-mail et la localité de base : vos lettres auraient des trous.",
   );
+});
+
+test("Feu vert d'une entreprise choisie : sa feuille, ses trous (6 dans 2 lettres pour MS), le même nombre que la feuille", () => {
+  const ms = BASE.filter((r) => r.company_id === MS);
+  const msCompanies = COMPANIES.filter((c) => c.id === MS);
+  const feuille = feuVert(ms, msCompanies, new Set(), { trous: 6, lettres: 2, entreprise: { id: MS, short: "MS Charpente" } }).find((i) => i.key === "feuille");
+  assert.equal(feuille?.title, "Remplir la feuille de MS Charpente");
+  assert.equal(feuille?.detail, "Vos réponses rempliront 6 trous dans 2 lettres.");
+  assert.equal(feuille?.touched, 2);
+  assert.deepEqual(feuille?.links, [{ label: "Remplir la feuille", href: `/entreprises/feuille?entreprise=${MS}&depuis=a-valider` }]);
+  assert.equal(feuilleHref(MS), `/entreprises/feuille?entreprise=${MS}&depuis=a-valider`);
+  // Élision du nom, comme le bloc « Feuille d'Uniform ».
+  const uniform = feuVert(
+    BASE.filter((r) => r.company_id === UNIFORM),
+    COMPANIES.filter((c) => c.id === UNIFORM),
+    new Set(),
+    { trous: 0, lettres: 0, entreprise: { id: UNIFORM, short: "Uniform" } },
+  ).find((i) => i.key === "feuille");
+  assert.equal(uniform?.title, "Remplir la feuille d'Uniform");
+  assert.equal(uniform?.links[0].href, `/entreprises/feuille?entreprise=${UNIFORM}&depuis=a-valider`);
+  // Sans entreprise (null ou absente) : la feuille entière, comme en v3.4.
+  for (const entreprise of [null, undefined]) {
+    const toutes = feuVert(BASE, COMPANIES, new Set(), { trous: 11, lettres: 4, entreprise }).find((i) => i.key === "feuille");
+    assert.equal(toutes?.title, "Remplir la feuille des entreprises");
+    assert.deepEqual(toutes?.links, [{ label: "Remplir la feuille", href: "/entreprises/feuille?depuis=a-valider" }]);
+  }
+  assert.equal(feuilleHref(null), "/entreprises/feuille?depuis=a-valider");
 });
 
 test("Feu vert : titres repris, fiches complètes, envoi réglé, tri par lettres qui seront prêtes", () => {

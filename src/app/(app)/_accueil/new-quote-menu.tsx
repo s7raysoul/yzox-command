@@ -5,10 +5,20 @@ import { Menu, menuItemClass } from "@/components/ui/menu";
 
 /**
  * « Nouveau devis » (devis sur plans) : on choisit l'entreprise, ou plusieurs, puis on arrive sur le formulaire du devis.
- * Bouton secondaire : le bouton principal de la page est celui de « Maintenant ».
+ * Bouton secondaire : le bouton principal de la page est celui de « Maintenant ». premiere : l'entreprise choisie sur cet
+ * appareil, en tête du menu (les autres suivent par nom) ; « Plusieurs entreprises… » ne coche toujours rien d'office.
  */
-export function NewQuoteMenu({ companies, className }: { companies: { id: string; name: string }[]; className?: string }) {
-  if (companies.length === 0) return null;
+export function NewQuoteMenu({
+  companies: byName,
+  premiere = null,
+  className,
+}: {
+  companies: { id: string; name: string }[];
+  premiere?: string | null;
+  className?: string;
+}) {
+  if (byName.length === 0) return null;
+  const companies = premiere ? [...byName.filter((c) => c.id === premiere), ...byName.filter((c) => c.id !== premiere)] : byName;
   return (
     <Menu
       label="Nouveau devis : choisir l'entreprise"

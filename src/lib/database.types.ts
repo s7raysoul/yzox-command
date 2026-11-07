@@ -986,15 +986,15 @@ isOneToOne: true
             }[]
                            },
 "day_counts":
-{ Args: { "p_today": string }; Returns: Json
+{ Args: { "p_company"?: string,"p_today": string }; Returns: Json
                            },
 "day_gestures":
-{ Args: { "p_today": string }; Returns: {
-              "amount_ht": number,"amount_ttc": number,"company_id": string,"due_on": string,"event_at": string,"id": string,"kind": string,"project_id": string,"ref": string
+{ Args: { "p_company"?: string,"p_today": string }; Returns: {
+              "amount_ht": number,"amount_ttc": number,"company_id": string,"company_ids": (string)[],"due_on": string,"event_at": string,"id": string,"kind": string,"project_id": string,"ref": string
             }[]
                            },
 "day_stakes":
-{ Args: { "p_today": string }; Returns: Json
+{ Args: { "p_company"?: string,"p_today": string }; Returns: Json
                            },
 "decide_liasse":
 { Args: { "p_project_ids": (string)[],"p_regle": string,"p_today": string }; Returns: Json
@@ -1059,7 +1059,7 @@ isOneToOne: true
             }[]
                            },
 "triage_missed":
-{ Args: { "p_from": string,"p_to": string }; Returns: number
+{ Args: { "p_company"?: string,"p_from": string,"p_to": string }; Returns: number
                            },
 "undo_liasse":
 { Args: { "p_liasse": string }; Returns: Json

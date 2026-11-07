@@ -88,6 +88,9 @@ export const QUICK_ACTIONS: NavItem[] = [
   { href: "/tri/courrier", label: "Courrier à poster", icon: Mailbox, keywords: "lettres poster imprimer courrier enveloppes" },
 ];
 
+/** Mots qui trouvent dans la palette les gestes « Travailler pour … » (choix d'entreprise de l'appareil), avec leur nom. */
+export const ENTREPRISE_KEYWORDS = "je travaille pour entreprise choisir filtrer";
+
 export const ALL_PAGES: NavItem[] = [...NAV_GROUPS.flatMap((g) => g.items), SETTINGS_ITEM];
 
 /** Onglets du bas sur téléphone (le cinquième, « Plus », ouvre les autres pages, dont Projets). */
