@@ -79,6 +79,7 @@ export function LignesSuivies({
   vide,
   nonConfirmes = [],
   fiches = {},
+  tenir = true,
 }: {
   etape: Etape;
   jour: string;
@@ -90,8 +91,15 @@ export function LignesSuivies({
   nonConfirmes?: readonly string[];
   /** Adresse de la fiche de chaque entreprise (bannière des coordonnées). */
   fiches?: Record<string, string>;
+  /**
+   * Les lignes décidées dans Nouveau y restent tenues le temps de leur message : ici, elles ne s'affichent pas une seconde
+   * fois, tant que Nouveau est à l'écran (colonnes de l'ordinateur). Sans Nouveau à l'écran (une seule étape au téléphone),
+   * false : elles s'affichent et comptent ici tout de suite.
+   */
+  tenir?: boolean;
 }) {
-  const { noms, tenues } = useDecisions();
+  const { noms, tenues: toutesTenues } = useDecisions();
+  const tenues = tenir ? toutesTenues : new Set<string>();
   const [montrees, setMontrees] = useState(PAQUET);
   // Une ligne décidée ailleurs (tenue à sa place dans Nouveau tant que son message est là) n'apparaît pas une seconde fois ici.
   const visibles = lignes.filter((l) => !tenues.has(l.cle));
@@ -194,9 +202,24 @@ export function NombreEtape({ nombre, cles }: { nombre: number; cles: readonly s
 }
 
 /** Le sélecteur des étapes, avec les mêmes nombres ajustés que les colonnes. */
-export function RailChantiers({ nombres, cles, choisie, liens, className }: { nombres: number[]; cles: string[][]; choisie?: number; liens: string[]; className?: string }) {
+export function RailChantiers({
+  nombres,
+  cles,
+  choisie,
+  liens,
+  tenir = true,
+  className,
+}: {
+  nombres: number[];
+  cles: string[][];
+  choisie?: number;
+  liens: string[];
+  /** false quand la liste montrée n'est pas Nouveau : aucune ligne n'y est tenue, les nombres sont ceux de la lecture. */
+  tenir?: boolean;
+  className?: string;
+}) {
   const { tenues } = useDecisions();
-  const ajustes = nombres.map((n, i) => n - cles[i].filter((c) => tenues.has(c)).length);
+  const ajustes = nombres.map((n, i) => n - (tenir ? cles[i].filter((c) => tenues.has(c)).length : 0));
   return <RailEtapes nombres={ajustes} choisie={choisie} lien={(i) => liens[i]} className={className} />;
 }
 

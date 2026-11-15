@@ -111,7 +111,8 @@ export function heureDelaiOffre(l: Pick<LigneChantier, "delaiOffreHeure">) {
   if (l.delaiOffreHeure?.startsWith("24:00")) return "avant minuit";
   const m = /^(\d{2}):(\d{2})/.exec(l.delaiOffreHeure ?? "");
   if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return null;
-  return `${Number(m[1])} h ${m[2]}`;
+  // « 12 h », jamais « 12 h 00 » : la même écriture partout (lignes, page, phrases).
+  return m[2] === "00" ? `${Number(m[1])} h` : `${Number(m[1])} h ${m[2]}`;
 }
 
 /** « Demain à 12 h 00 », « Après-demain avant minuit », « Demain » ; null si le jour est illisible. */

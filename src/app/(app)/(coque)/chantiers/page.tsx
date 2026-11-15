@@ -187,6 +187,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
               cles={ETAPES.map((e) => (autre ? [] : lignesDe(page, e.code).map((l) => l.cle)))}
               choisie={autre ? undefined : indexEtape}
               liens={ETAPES.map((e) => lienListe({ etape: e.code }, lien))}
+              tenir={!autre && etape === "nouveau"}
               className="mx-2"
             />
           </Carte>
@@ -312,7 +313,8 @@ function ListeEtape({ etape, jour, page, groupes, nonConfirmes }: { etape: Etape
   if (c.etapes[etape] === 0) return <Vide etape={etape} page={page} />;
   return (
     <Carte titre={TITRES[etape]} compteur={c.etapes[etape]} className="[&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
-      <LignesSuivies etape={etape} jour={jour} lignes={lignes} nonConfirmes={nonConfirmes} />
+      {/* Une seule étape à l'écran, sans Nouveau : une ligne qu'on vient de décider s'y montre tout de suite. */}
+      <LignesSuivies etape={etape} jour={jour} lignes={lignes} nonConfirmes={nonConfirmes} tenir={false} />
       <Coupee page={page} />
       {etape === "devis" && <LienCarte href={NOUVEAU_DEVIS.href}>{NOUVEAU_DEVIS.labelLong}</LienCarte>}
     </Carte>

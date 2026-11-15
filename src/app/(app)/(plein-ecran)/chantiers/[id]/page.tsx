@@ -46,7 +46,7 @@ import { LieuRefresh } from "@/app/(app)/(coque)/projets/[id]/lieu-refresh";
 import { BarreChantier, PreparerPour, RemettreATrier } from "./barre";
 import { lireFiche, lireProjet, type Fiche } from "./lectures";
 import { Notes } from "./notes";
-import { envoiNonConfirme } from "@/offers/texte-envoi";
+import { envoiNonConfirme, TEXTE_NON_CONFIRME } from "@/offers/texte-envoi";
 import { EnvoiNonConfirme } from "@/app/(app)/(coque)/projets/[id]/offre/envoi-non-confirme";
 import { OuvrirAncre } from "./ancre";
 import { lireReprises } from "@/app/(app)/_decisions/reprise-lecture";
@@ -222,6 +222,8 @@ export default async function ChantierPage({ params, searchParams }: Params) {
     contacte: envoye,
   };
   const prog = ligne ? progression(ligne, decision, faits) : null;
+  // Contacté pour la base, mais le seul envoi n'a jamais été confirmé : la phrase le dit, au lieu de « Lettre envoyée ».
+  const enSuspens = ligne?.etape === "contacte" && !envoye && fiche.brouillons.some((d) => envoiNonConfirme(d));
   const delai = ligne ? delaiEnClair(ligne, jour) : null;
   const choisie = choix ? (court.get(choix.id) ?? null) : null;
 
@@ -241,7 +243,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
       <div className="px-5 pt-2.5">
         <h1 className="text-titre [overflow-wrap:anywhere]">{titre}</h1>
         {ligne ? (
-          <p className="mt-1.5 text-[18px] leading-[1.4] font-medium text-encre text-pretty">{insecable(phraseEtat(ligne, jour, nomsLigne, decision, (r) => RAISONS_ECART[r] ?? null))}.</p>
+          <p className="mt-1.5 text-[18px] leading-[1.4] font-medium text-encre text-pretty">{insecable(enSuspens ? TEXTE_NON_CONFIRME : phraseEtat(ligne, jour, nomsLigne, decision, (r) => RAISONS_ECART[r] ?? null))}.</p>
         ) : (
           <p className="mt-1.5 text-courant text-encre-2">
             {lu === undefined ? "L'état de ce chantier n'a pas pu être lu : rechargez la page dans un instant." : "Ce chantier n'est sur aucune liste pour l'instant."}

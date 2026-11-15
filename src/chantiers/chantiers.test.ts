@@ -108,7 +108,7 @@ test("gardé : prêt, ce qui manque, ou ce qui reste à faire, en clair ; le dé
   assert.equal(etatGarde(ligne({ etape: "garde", lettre: { id: "d", sorte: "prise_de_contact", manques: { ...MANQUES, destinataire: true } } }), JOUR).texte, "Il manque à qui écrire");
   assert.equal(etatGarde(ligne({ etape: "garde", lettre: { id: "d", sorte: "offre", manques: { ...MANQUES, fiche: 2 } } }), JOUR).texte, "Il manque vos coordonnées");
   const offre = ligne({ etape: "garde", sorte: "appel_offres", blocage: "lettre_a_preparer", delaiOffreJour: "2026-11-20", delaiOffreHeure: "12:00" });
-  assert.equal(etatGarde(offre, JOUR).texte, "Offre à préparer, à rendre le 20 novembre à 12 h 00");
+  assert.equal(etatGarde(offre, JOUR).texte, "Offre à préparer, à rendre le 20 novembre à 12 h");
   assert.equal(etatGarde(offre, JOUR, false).texte, "Offre à préparer");
   assert.equal(etatGarde({ ...offre, delaiOffreJour: "2026-11-16" }, JOUR).ton, "presse");
   assert.equal(etatGarde(ligne({ etape: "garde", blocage: "en_redaction" }), JOUR).texte, "Lettre en rédaction");
@@ -134,7 +134,7 @@ test("contacté : ce qui est parti et quand, la relance ; devis : son état", ()
 
 test("page d'un chantier : la phrase d'état, son titre court et sa progression", () => {
   const ao = ligne({ sorte: "appel_offres", delaiOffreJour: "2026-11-16", delaiOffreHeure: "12:00" }, ["offres_a_decider", "nouveau"]);
-  assert.equal(phraseEtat(ao, JOUR, "Chauffage"), "Appel d'offres, ferme demain à 12 h 00, pas encore décidé");
+  assert.equal(phraseEtat(ao, JOUR, "Chauffage"), "Appel d'offres, ferme demain à 12 h, pas encore décidé");
   assert.equal(phraseEtat(ligne({ finEnquete: "2026-11-20" }), JOUR, ""), "Mise à l'enquête, fin de l'enquête le 20 novembre, pas encore trié");
   assert.equal(phraseEtat(ligne({ etape: "garde", aRelire: true }), JOUR, "Charpente"), "Gardé pour Charpente, lettre prête à relire");
   assert.equal(phraseEtat(ligne({ etape: null, horsRail: "ecarte" }), JOUR, "", { decision: "ecarter", raison: "trop_loin", jusqua: null, permis: false }, () => "Trop loin"), "Écarté : trop loin");
@@ -329,4 +329,11 @@ test("écritures propres : commune sans canton recopié, adresse sans commune r�
   assert.equal(nomLigne({ ...devis, commune: null }), "[Essai] Client");
   assert.equal(texteSigneVide([devis]), "Le plus proche : le devis de [Essai] Lieu, [Essai] Client.");
   assert.equal(texteSigneVide([]), "Un devis accepté fait passer son chantier à Signé.", "sans devis : le texte vide de Signé");
+});
+
+test("contacté : pour un appel d'offres, ce qui est parti, ce sont les questions (jamais « Lettre envoyée »)", () => {
+  const ao = ligne({ etape: "contacte", sorte: "appel_offres", envoiPar: "app", entreLe: "2026-11-15T08:00:00Z" });
+  assert.match(etatContacte(ao, JOUR).parti, /^Questions envoyées par e-mail/);
+  assert.match(etatContacte({ ...ao, envoiPar: null }, JOUR).parti, /^Questions envoyées/);
+  assert.match(etatContacte({ ...ao, sorte: "enquete" }, JOUR).parti, /^Lettre envoyée par e-mail/);
 });

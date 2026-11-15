@@ -412,8 +412,12 @@ export function manquesCourt(m: { destinataire: boolean; fiche: number; texte: n
   return parties.length > 0 ? `Manque : ${parties.join(", ")}` : null;
 }
 
-/** Comment c'est parti (lettre) : « postée », « envoyée par e-mail », « faite par téléphone ». */
-function commentParti(envoiPar: string | null) {
+/**
+ * Comment c'est parti : « Lettre postée », « Lettre envoyée par e-mail », « Appel passé » ; pour un appel d'offres, ce qui part
+ * est la liste des questions à l'adjudicateur (« Questions envoyées par e-mail »).
+ */
+function commentParti(envoiPar: string | null, offre = false) {
+  if (offre && envoiPar !== "telephone") return envoiPar === "courrier" ? "Questions postées" : envoiPar ? "Questions envoyées par e-mail" : "Questions envoyées";
   switch (envoiPar) {
     case "courrier":
       return "Lettre postée";
@@ -435,7 +439,7 @@ function commentParti(envoiPar: string | null) {
 export function etatContacte(l: LigneChantier, aujourdhui: string): { parti: string; relance: { texte: string; ton: Ton } | null } {
   const quand = quandCourt(jourZurich(l.entreLe), aujourdhui);
   const a = l.architecte?.trim();
-  const parti = [commentParti(l.envoiPar), quand, a ? `à ${a}` : null].filter(Boolean).join(" ");
+  const parti = [commentParti(l.envoiPar, l.sorte === "appel_offres"), quand, a ? `à ${a}` : null].filter(Boolean).join(" ");
   if (l.sousEtat === "reponse") return { parti, relance: { texte: "A répondu", ton: "pret" } };
   if (l.sousEtat === "visite") return { parti, relance: { texte: "Visite prévue", ton: "pret" } };
   if (l.relanceAFaire || l.blocage === "relance_due") return { parti, relance: { texte: "Relance à faire", ton: "presse" } };

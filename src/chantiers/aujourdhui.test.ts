@@ -105,9 +105,9 @@ test("délai d'offre : le jour et l'heure de la base, jamais l'horodatage lu com
   assert.equal(jourDelaiOffre({ delaiOffreJour: "2026-11-18" }), "2026-11-18");
   assert.equal(jourDelaiOffre({ delaiOffreJour: "2026-11-18T11:00:00+00:00" }), null);
   assert.equal(jourDelaiOffre({ delaiOffreJour: null }), null);
-  assert.equal(heureDelaiOffre({ delaiOffreHeure: "12:00" }), "12 h 00");
+  assert.equal(heureDelaiOffre({ delaiOffreHeure: "12:00" }), "12 h");
   assert.equal(heureDelaiOffre({ delaiOffreHeure: "09:05" }), "9 h 05");
-  assert.equal(heureDelaiOffre({ delaiOffreHeure: "00:00" }), "0 h 00");
+  assert.equal(heureDelaiOffre({ delaiOffreHeure: "00:00" }), "0 h");
   // Une offre due à minuit pile : le jour d'avant et « 24:00 » (base) : « avant minuit ».
   assert.equal(heureDelaiOffre({ delaiOffreHeure: "24:00" }), "avant minuit");
   assert.equal(quandDelaiOffre({ delaiOffreJour: "2026-11-16", delaiOffreHeure: "24:00" }, JOUR), "Demain avant minuit");
