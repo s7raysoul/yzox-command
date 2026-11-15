@@ -1,9 +1,12 @@
 "use client";
 
 import { RotateCcw } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
-import { aRendre, delaiTresCourt, etatContacte, etatDevis, etatGarde, lienChantier, nomLigne, type AutreListe } from "@/chantiers/chantiers";
-import { montantProvisoire, titreAffiche } from "@/chantiers/aujourdhui";
+import { actionGarde, aRendre, bannieresGarde, echeanceLigne, etatContacte, etatDevis, lienChantier, nomLigne, type AutreListe } from "@/chantiers/chantiers";
+import { deNom } from "@/chantiers/aujourdhui";
+import { TEXTE_NON_CONFIRME } from "@/offers/texte-envoi";
+import { montantProvisoire, nomClient, titreAffiche } from "@/chantiers/aujourdhui";
 import { appartient, type Etape, type LigneChantier } from "@/chantiers/rail";
 import { formatChf } from "@/offers/outcomes";
 import { Bouton } from "@/kit/bouton";
@@ -28,7 +31,7 @@ function texteSuite(reste: number) {
 }
 
 /** Ce que dit la ligne d'un chantier suivi, selon son étape. noms : les noms courts de ses entreprises. */
-export function proprietesSuivi(l: LigneChantier, etape: Etape, jour: string, noms: string, depuis: string, court = false): LigneSuiviProps {
+export function proprietesSuivi(l: LigneChantier, etape: Etape, jour: string, noms: string, depuis: string, nonConfirme = false): LigneSuiviProps {
   const commun = {
     lieu: nomLigne(l),
     canton: l.sorte === "devis_plans" ? null : l.canton,
@@ -37,21 +40,22 @@ export function proprietesSuivi(l: LigneChantier, etape: Etape, jour: string, no
     href: lienChantier(l, depuis),
   };
   switch (etape) {
-    case "garde": {
-      const offre = l.sorte === "appel_offres";
-      const delai = offre ? delaiTresCourt(l, jour) : null;
-      const etat = etatGarde(l, jour, !delai, court);
-      return { ...commun, droite: delai ? { texte: delai, presse: etat.ton === "presse" } : null, etat };
-    }
+    case "garde":
+      // L'échéance qui range la ligne (la base trie sur elle), puis l'action à faire en ton neutre (G1, G3).
+      return { ...commun, echeance: echeanceLigne(l, jour), etat: actionGarde(l, jour) };
     case "contacte": {
       const c = etatContacte(l, jour);
+      // Une offre réservée dont l'envoi n'a jamais été confirmé : on le dit, plutôt que « Lettre envoyée ».
+      if (nonConfirme) return { ...commun, etat: { texte: TEXTE_NON_CONFIRME, ton: "presse" } };
       return { ...commun, objet: c.parti, etat: c.relance };
     }
     case "devis":
     case "signe": {
       const montant = l.devis?.ht != null ? montantProvisoire(formatChf(l.devis.ht), appartient(l, "devis_a_completer")) : null;
       const etat = etatDevis(l, jour);
-      return { ...commun, objet: [titreAffiche(l), l.sorte === "devis_plans" ? l.commune : null].filter(Boolean).join(", ") || null, droite: montant ? { texte: montant.replace(" pour l'instant", "") } : null, etat };
+      // Le lieu, puis le client : une seule forme partout (accueil, liste, colonnes, page).
+      const client = nomClient(l.client);
+      return { ...commun, objet: [client, titreAffiche(l)].filter(Boolean).join(", ") || null, droite: montant ? { texte: montant.replace(" pour l'instant", "") } : null, etat };
     }
     default:
       return commun;
@@ -71,13 +75,19 @@ export function LignesSuivies({
   lignes,
   surTuile = false,
   vide,
+  nonConfirmes = [],
+  fiches = {},
 }: {
   etape: Etape;
   jour: string;
   lignes: LigneChantier[];
   surTuile?: boolean;
-  /** Ce que la colonne dit quand toutes ses lignes sont décidées ailleurs et tenues à leur place (texte d'état vide). */
+  /** Ce que la colonne dit quand elle n'a aucune ligne (texte d'état vide). */
   vide?: { titre: string; texte?: string };
+  /** Chantiers dont une offre attend la confirmation de son envoi (Contacté). */
+  nonConfirmes?: readonly string[];
+  /** Adresse de la fiche de chaque entreprise (bannière des coordonnées). */
+  fiches?: Record<string, string>;
 }) {
   const { noms, tenues } = useDecisions();
   const [montrees, setMontrees] = useState(PAQUET);
@@ -85,17 +95,35 @@ export function LignesSuivies({
   const visibles = lignes.filter((l) => !tenues.has(l.cle));
   const reste = Math.max(0, visibles.length - montrees);
   if (visibles.length === 0 && vide) {
+    // Toutes ses lignes viennent d'être décidées dans Nouveau (tenues à leur place le temps du message) : jamais « aucun ».
+    const tenu = lignes.length > 0;
     return (
       <p className="px-1.5 py-1.5 text-second leading-[1.45] text-encre-2">
-        <b className="mb-1 block text-[15px] text-encre">{vide.titre}</b>
-        {vide.texte}
+        <b className="mb-1 block text-[15px] text-encre">{tenu ? "Arrive dans un instant" : vide.titre}</b>
+        {tenu ? "Le chantier que vous venez de décider se range ici dès que son message se ferme." : vide.texte}
       </p>
     );
   }
+  const bannieres = etape === "garde" ? bannieresGarde(visibles) : [];
   return (
     <>
+      {/* Une seule bannière par cause commune, en tête (G1) : les lignes disent ensuite l'action, sans répéter la cause. */}
+      {bannieres.map((b) => (
+        <div key={b.companyId} className={surTuile ? "rounded-tuile bg-action-douce px-3 py-2.5" : "bg-action-douce/60 px-[18px] py-3"}>
+          <p className="text-second font-semibold text-encre">
+            {`Complétez une fois les coordonnées ${noms([b.companyId]) ? deNom(noms([b.companyId])) : "de l'entreprise"} : ${b.n === 1 ? "1 lettre" : `${b.n} lettres`} ${b.debloque ? (b.n === 1 ? "se débloque" : "se débloquent") : b.n === 1 ? "en a besoin" : "en ont besoin"}.`}
+          </p>
+          <Link href={fiches[b.companyId] ?? `/entreprises/${b.companyId}#administratif`} className="inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
+            Compléter la fiche
+          </Link>
+        </div>
+      ))}
       {visibles.slice(0, montrees).map((l) => (
-        <LigneSuivi key={l.cle} {...proprietesSuivi(l, etape, jour, noms(l.entreprises), `chantiers:${etape}`, surTuile)} surTuile={surTuile} />
+        <LigneSuivi
+          key={l.cle}
+          {...proprietesSuivi(l, etape, jour, noms(l.entreprises), `chantiers:${etape}`, Boolean(l.projectId && nonConfirmes.includes(l.projectId)))}
+          surTuile={surTuile}
+        />
       ))}
       {reste > 0 && (
         <BoutonCarte onClick={() => setMontrees((n) => n + PAQUET)} className={surTuile ? "min-h-12 justify-start px-1.5 text-[15px]" : undefined}>

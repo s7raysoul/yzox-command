@@ -7,6 +7,9 @@ import { sendCompanyEmail } from "@/mail/send";
 import type { OfferContent, OfferKind } from "./draft";
 import { outgoingEmail } from "./emails";
 import { draftBlockers, type DraftBlocker, type ReadinessRow } from "./readiness";
+import { ENVOI_EN_COURS, envoiNonConfirme } from "./texte-envoi";
+
+export { ENVOI_EN_COURS, envoiNonConfirme, TEXTE_NON_CONFIRME } from "./texte-envoi";
 
 /**
  * Refus d'un envoi individuel quand un message commun encore à envoyer (en préparation, prêt, au courrier ou en échec)
@@ -83,7 +86,7 @@ async function recordSent(
   supabase: SupabaseClient<Database>,
   draftId: string,
   draft: { outcome: string | null; next_action_on: string | null },
-  onlyOpen: boolean,
+  onlyOpen: boolean | "non_confirme",
 ) {
   const now = new Date().toISOString();
   const nextActionOn = draft.next_action_on ?? addDays(todayZurich(), FOLLOWUP_DAYS);
@@ -97,7 +100,9 @@ async function recordSent(
       ...(draft.next_action_on ? {} : { next_action_on: nextActionOn }),
     })
     .eq("id", draftId);
-  const { data, error } = await (onlyOpen ? update.in("status", ["brouillon", "pret"]) : update).select("id");
+  // onlyOpen : un brouillon encore ouvert ; "non_confirme" : une offre réservée dont l'envoi n'a jamais été confirmé.
+  const filtre = onlyOpen === "non_confirme" ? update.eq("status", "envoye").eq("send_error", ENVOI_EN_COURS) : onlyOpen ? update.in("status", ["brouillon", "pret"]) : update;
+  const { data, error } = await filtre.select("id");
   return error || !data?.length ? null : nextActionOn;
 }
 
@@ -121,7 +126,7 @@ export async function sendSavedDraft(
 ): Promise<{ error?: string; message?: string }> {
   const { data: draft } = await supabase
     .from("offer_drafts")
-    .select("kind, status, content, recipient_email, project_id, company_id, outcome, next_action_on, projects(*), companies(*)")
+    .select("kind, status, sent_at, send_error, content, recipient_email, project_id, company_id, outcome, next_action_on, projects(*), companies(*)")
     .eq("id", draftId)
     .maybeSingle();
   if (!draft?.projects || !draft.companies) return { error: "Brouillon introuvable." };
@@ -134,30 +139,47 @@ export async function sendSavedDraft(
   if (!email) return { error: "Aucune question à envoyer." };
 
   const reserveLe = new Date().toISOString();
-  // L'état d'avant, gardé à part : c'est lui que l'échec de l'envoi remet.
-  const statutAvant = draft.status;
-  if (!renvoi) {
-    const { data: reserve, error: reserveError } = await supabase
-      .from("offer_drafts")
-      .update({ status: "envoye", sent_at: reserveLe, send_error: null })
-      .eq("id", draftId)
-      .in("status", ["brouillon", "pret"])
-      .is("sent_at", null)
-      .select("id");
+  // L'état lu au départ, gardé à part : la réservation ne prend que si l'offre l'a encore (statut ET date d'envoi, nulle ou
+  // non : une offre déjà partie puis remise en « Prêt » à la main garde sa date et peut repartir), et c'est lui que l'échec
+  // remet.
+  const avant = { status: draft.status, sent_at: draft.sent_at, send_error: draft.send_error };
+  const memeDate = <T extends { is: (c: "sent_at", v: null) => T; eq: (c: "sent_at", v: string) => T }>(q: T) =>
+    avant.sent_at === null ? q.is("sent_at", null) : q.eq("sent_at", avant.sent_at);
+  {
+    const reservation = renvoi
+      ? // Renvoi d'une offre déjà partie : elle reste « envoyée » ; seule la marque dit que l'e-mail n'est pas encore confirmé.
+        memeDate(supabase.from("offer_drafts").update({ send_error: ENVOI_EN_COURS }).eq("id", draftId).eq("status", "envoye"))
+      : memeDate(
+          supabase
+            .from("offer_drafts")
+            .update({ status: "envoye", sent_at: reserveLe, send_error: ENVOI_EN_COURS })
+            .eq("id", draftId)
+            .in("status", ["brouillon", "pret"]),
+        );
+    const { data: reserve, error: reserveError } = await reservation.select("id");
     if (reserveError) return { error: "Enregistrement impossible : réessayez. Rien n'est parti." };
     if (!reserve?.length) {
-      const { data: actuel } = await supabase.from("offer_drafts").select("status").eq("id", draftId).maybeSingle();
+      const { data: actuel } = await supabase.from("offer_drafts").select("status, send_error").eq("id", draftId).maybeSingle();
       if (!actuel) return { error: "Ce brouillon a été retiré entre-temps : rien n'est parti." };
-      return actuel.status === "envoye" ? { error: "Ce brouillon est déjà parti." } : { error: "Le brouillon a changé entre-temps : rechargez la page. Rien n'est parti." };
+      if (actuel.status === "envoye" && !renvoi) return { error: envoiNonConfirme(actuel) ? "Un envoi de cette offre est déjà en cours : rien n'est reparti." : "Ce brouillon est déjà parti." };
+      return { error: "Le brouillon a changé entre-temps : rechargez la page. Rien n'est parti." };
     }
   }
   try {
     await envoyer(draft.company_id, { to: draft.recipient_email, ...email });
   } catch (e) {
     const message = (e as Error).message;
-    // Rien n'est parti : la réservation est relâchée (seulement la nôtre, reconnue à sa date), l'erreur reste sur le brouillon.
-    if (renvoi) await supabase.from("offer_drafts").update({ send_error: message }).eq("id", draftId);
-    else await supabase.from("offer_drafts").update({ status: statutAvant, sent_at: null, send_error: message }).eq("id", draftId).eq("sent_at", reserveLe);
+    // Rien n'est parti : la réservation est relâchée (seulement la nôtre, reconnue à sa marque et à sa date), l'erreur reste.
+    const relache = renvoi
+      ? supabase.from("offer_drafts").update({ send_error: message }).eq("id", draftId).eq("send_error", ENVOI_EN_COURS)
+      : supabase.from("offer_drafts").update({ status: avant.status, sent_at: avant.sent_at, send_error: message }).eq("id", draftId).eq("sent_at", reserveLe);
+    const { data: relachee, error: relacheError } = await relache.select("id");
+    if (relacheError || !relachee?.length) {
+      console.error("Envoi d'une offre : échec, réservation non relâchée", { draftId, code: relacheError?.code ?? null });
+      return {
+        error: `Envoi impossible : ${message}. L'offre n'a pas pu être remise en l'état : elle peut s'afficher « Envoi non confirmé ». Vérifiez-la avant de renvoyer.`,
+      };
+    }
     return { error: `Envoi impossible : ${message}` };
   }
   const noteLe = await recordSent(supabase, draftId, draft, false);
@@ -166,6 +188,18 @@ export async function sendSavedDraft(
     return { error: `L'e-mail est parti à ${draft.recipient_email}, mais l'envoi n'a pas pu être noté : l'offre a peut-être été retirée entre-temps. Vérifiez ce chantier.` };
   }
   return { message: `Envoyé à ${draft.recipient_email}.` };
+}
+
+/**
+ * « Oui, il est parti » pour une offre dont l'envoi n'a jamais été confirmé (la copie est dans la boîte de l'entreprise) :
+ * l'envoi est noté (la marque s'efface, le suivi démarre), seulement si l'offre porte encore la marque.
+ */
+export async function confirmerEnvoi(supabase: SupabaseClient<Database>, draftId: string): Promise<{ error?: string; message?: string }> {
+  const { data: draft } = await supabase.from("offer_drafts").select("outcome, next_action_on").eq("id", draftId).maybeSingle();
+  if (!draft) return { error: "Offre introuvable." };
+  const noteLe = await recordSent(supabase, draftId, draft, "non_confirme");
+  if (!noteLe) return { error: "Cette offre n'attend plus de confirmation : rechargez la page." };
+  return { message: "Envoi noté." };
 }
 
 /**

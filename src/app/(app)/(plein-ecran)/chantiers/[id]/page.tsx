@@ -2,10 +2,11 @@ import { Building2, CalendarClock, ExternalLink, FilePlus2, FileText, Hammer, Ma
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { jourMois, majuscule, titreAffiche } from "@/chantiers/aujourdhui";
+import { jourMois, majuscule, manquesEnClair, titreAffiche } from "@/chantiers/aujourdhui";
 import {
   actionSuivante,
   delaiEnClair,
+  etatDevis,
   lienListe,
   lireAutreListe,
   lireEtape,
@@ -42,6 +43,8 @@ import { LieuRefresh } from "@/app/(app)/(coque)/projets/[id]/lieu-refresh";
 import { BarreChantier, PreparerPour, RemettreATrier } from "./barre";
 import { lireFiche, lireProjet, type Fiche } from "./lectures";
 import { Notes } from "./notes";
+import { envoiNonConfirme } from "@/offers/texte-envoi";
+import { EnvoiNonConfirme } from "@/app/(app)/(coque)/projets/[id]/offre/envoi-non-confirme";
 import { OuvrirAncre } from "./ancre";
 import { lireReprises } from "@/app/(app)/_decisions/reprise-lecture";
 import { repriseDe, type Reprise } from "@/app/(app)/_decisions/reprise";
@@ -100,21 +103,32 @@ function rawValue(raw: unknown, path: string): string | null {
   return null;
 }
 
-const STATUTS_LETTRE: Record<string, string> = {
-  brouillon: "Brouillon à finir",
-  pret: "Prête à envoyer",
-  envoye: "Envoyée",
-  ignore: "Mise de côté",
-};
-
-const STATUTS_MESSAGE: Record<string, string> = {
-  preparation: "En rédaction",
-  pret: "Prêt à relire",
-  a_imprimer: "Imprimé, à poster",
-  erreur: "La rédaction a échoué",
-  envoye: "Parti",
-  ignore: "Mis de côté",
-};
+/**
+ * L'état d'une lettre ou d'une offre, dit sans jamais contredire ce qui lui manque (G2) : « Prête » seulement pour la lettre
+ * dont la base dit qu'il ne lui manque rien (celle de la ligne) ; « marquée prête » pour une autre (on ne sait pas ce qui lui
+ * manque) ; jamais de nombre (l'écran de la lettre compte autrement que la base : aucun nombre plutôt que deux différents).
+ */
+function etatLettre(status: string, manque: string | null, connue: boolean): string {
+  if (manque) return manque.replace(/^Il manque /, "À compléter : il manque ");
+  switch (status) {
+    case "preparation":
+      return "En rédaction";
+    case "brouillon":
+      return "En préparation";
+    case "pret":
+      return connue ? "Prête à relire" : "Marquée prête";
+    case "a_imprimer":
+      return "Imprimée, à poster";
+    case "erreur":
+      return "La rédaction a échoué";
+    case "envoye":
+      return "Partie";
+    case "ignore":
+      return "Mise de côté";
+    default:
+      return status;
+  }
+}
 
 export default async function ChantierPage({ params, searchParams }: Params) {
   const [{ id }, recherche] = await Promise.all([params, searchParams]);
@@ -198,7 +212,8 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   // « Gardé : fait » seulement sur des faits sûrs : la décision « garder », un envoi, ou un message commun. Un brouillon ne
   // suffit pas : created_by ne distingue pas un brouillon fait à la main d'une rédaction lancée en lot par un membre, et sa date
   // de modification bouge à chaque écriture automatique (adresse, prochaine action, lien vidé, mise de côté, régénération).
-  const envoye = fiche.brouillons.some((d) => d.status === "envoye" || d.sent_at !== null) || fiche.message?.status === "envoye";
+  // Une offre réservée dont l'envoi n'a jamais été confirmé ne compte pas comme partie.
+  const envoye = fiche.brouillons.some((d) => (d.status === "envoye" || d.sent_at !== null) && !envoiNonConfirme(d)) || fiche.message?.status === "envoye";
   const faits = {
     garde: fiche.decision?.decision === "garder" || envoye || Boolean(fiche.message),
     contacte: envoye,
@@ -438,13 +453,14 @@ function PourVosEntreprises({
     <>
       {message && (
         <div data-ligne className="border-b border-filet px-[18px] py-3">
-          <p className="text-courant font-semibold">{`Message commun${message.company_ids?.length ? ` : ${message.company_ids.map((c) => noms.get(c)).filter(Boolean).join(", ")}` : ""}`}</p>
+          {/* « Lettre » (pas « message commun ») : le mot du patron ; une seule lettre, signée pour ces entreprises. */}
+          <p className="text-courant font-semibold">{`Lettre${message.company_ids?.length ? ` pour ${message.company_ids.map((c) => noms.get(c)).filter(Boolean).join(", ")}` : ""}`}</p>
           <p className="text-second text-encre-2">
-            {STATUTS_MESSAGE[message.status] ?? message.status}
+            {etatLettre(message.status, ligne?.lettre?.id === message.id ? manquesEnClair(ligne.lettre.manques) : null, ligne?.lettre?.id === message.id)}
             {message.sent_at ? `, le ${shortDate(message.sent_at, jour)}` : ""}
           </p>
           <Link href={lienMessage} className="mt-1 inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
-            Ouvrir le message commun
+            Ouvrir la lettre
           </Link>
         </div>
       )}
@@ -455,7 +471,12 @@ function PourVosEntreprises({
         const e = ligne?.entreprisesChantier.find((x) => x.id === cid);
         const pertinence = m?.score ? PERTINENCES[m.score === 3 ? "tres_pertinent" : m.score === 2 ? "pertinent" : "possible"] : null;
         const pourquoi = e?.nonCochee && e.nonCochee !== "peu_pertinente" ? NON_COCHEES[e.nonCochee] : null;
-        const statut = d ? (d.status === "envoye" && d.contact_id ? "Envoyée avec le message commun" : (STATUTS_LETTRE[d.status] ?? d.status)) : null;
+        const connue = Boolean(d && ligne?.lettre?.id === d.id);
+        const statut = d
+          ? d.status === "envoye" && d.contact_id
+            ? "Partie avec la lettre commune"
+            : etatLettre(d.status, connue ? manquesEnClair(ligne!.lettre!.manques) : null, connue)
+          : null;
         return (
           <div key={cid} data-ligne className="border-b border-filet px-[18px] py-3 last:border-b-0">
             <div className="flex items-baseline justify-between gap-3">
@@ -467,9 +488,15 @@ function PourVosEntreprises({
             {fiche.devis
               .filter((q) => q.company_id === cid)
               .map((q) => (
-                <p key={q.id} className="mt-1 text-second font-bold text-action-texte">{`Devis n° ${q.number} : ${STATUT_DEVIS(q).toLowerCase()}`}</p>
+                // Le devis de la ligne dit ce que dit la base (« 1 prix à compléter ») ; un autre, seulement s'il est parti.
+                <p key={q.id} className="mt-1 text-second font-bold text-action-texte">{`Devis n° ${q.number} : ${(ligne?.quoteId === q.id && ligne ? etatDevis(ligne, jour).texte : STATUT_DEVIS(q)).toLowerCase()}`}</p>
               ))}
-            {statut && <p className="mt-1 text-second font-bold text-action-texte">{`${offre ? "Offre" : "Lettre"} : ${statut.toLowerCase()}, mise à jour ${relativeDateTime(d!.updated_at, jour)}`}</p>}
+            {d && envoiNonConfirme(d) ? (
+              <div className="mt-2">
+                <EnvoiNonConfirme draftId={d.id} nom={noms.get(cid) ?? "L'offre"} />
+              </div>
+            ) : null}
+            {statut && !(d && envoiNonConfirme(d)) && <p className="mt-1 text-second font-bold text-action-texte">{`${offre ? "Offre" : "Lettre"} : ${statut.toLowerCase()}, mise à jour ${relativeDateTime(d!.updated_at, jour)}`}</p>}
             <div className="mt-1">
               {d && d.status !== "ignore" ? (
                 <Link href={lienOffre(cid)} className="inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
@@ -496,8 +523,9 @@ function PourVosEntreprises({
   );
 }
 
+// Hors de la ligne, on ne sait pas s'il manque des prix : « Pas envoyé », jamais « prêt ».
 const STATUT_DEVIS = (q: { status: string; sent_at: string | null; accepted_at: string | null }) =>
-  q.status === "error" ? "Échec de la lecture" : q.status === "processing" ? "Lecture des plans en cours" : q.accepted_at ? "Accepté" : q.sent_at ? "Envoyé" : "Prêt, pas envoyé";
+  q.status === "error" ? "Échec de la lecture" : q.status === "processing" ? "Lecture des plans en cours" : q.accepted_at ? "Accepté" : q.sent_at ? "Envoyé" : "Pas envoyé";
 
 /** Les devis sur plans établis depuis ce chantier, et en faire un nouveau. */
 function Devis({ fiche, noms, jour, projectId }: { fiche: Fiche; noms: Map<string, string>; jour: string; projectId: string }) {

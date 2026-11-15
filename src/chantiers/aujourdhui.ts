@@ -180,7 +180,7 @@ export function motBlocage(l: Pick<LigneChantier, "blocage" | "prixManquants">):
       return "Il manque à qui écrire";
     case "infos_manquantes":
     case "texte_vide":
-      return "Il manque une information";
+      return "Il manque des informations";
     case "fiche_incomplete":
       return "Il manque vos coordonnées";
     case "prix_manquant":
@@ -524,7 +524,9 @@ export function manquesEnClair(m: Manques | null | undefined) {
   const parties: string[] = [];
   if (m.destinataire) parties.push("à qui écrire");
   if (m.fiche > 0) parties.push("vos coordonnées");
-  if (m.texte > 0) parties.push(m.texte === 1 ? "1 information dans le texte" : `${m.texte} informations dans le texte`);
+  // Jamais de nombre : la base compte les « [à compléter] » du texte, l'écran de la lettre liste autre chose (ce que l'IA n'a
+  // pas trouvé). Aucun nombre plutôt que deux différents pour la même lettre (G2, lot 3).
+  if (m.texte > 0) parties.push("des informations dans le texte");
   if (parties.length === 0) return null;
   return `Il manque ${listeNoms(parties)}`;
 }

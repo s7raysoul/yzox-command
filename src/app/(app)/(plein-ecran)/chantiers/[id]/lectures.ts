@@ -31,7 +31,7 @@ export async function lireFiche(id: string) {
     supabase.from("project_matches").select("company_id, score, reason").eq("project_id", id).order("score", { ascending: false }),
     // Les entreprises : la lecture déjà faite pour le choix de l'appareil (une seule par requête), inactives comprises.
     getLectureEntreprises(),
-    supabase.from("offer_drafts").select("id, company_id, status, created_at, updated_at, sent_at, contact_id, recipient_email").eq("project_id", id),
+    supabase.from("offer_drafts").select("id, company_id, kind, status, created_at, updated_at, sent_at, send_error, contact_id, recipient_email").eq("project_id", id),
     supabase
       .from("quotes")
       .select("id, company_id, number, title, status, created_at, sent_at, accepted_at")

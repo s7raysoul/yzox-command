@@ -32,7 +32,13 @@ async function transportFor(companyId: string) {
     port: data.smtp_port,
     secure: data.smtp_port === 465,
     auth: { user: data.smtp_user, pass: decryptSecret(data.password_encrypted) },
+    // Chaque attente est bornée sous la limite d'exécution d'une fonction de Netlify (60 s pour une fonction synchrone dans la
+    // documentation actuelle ; 10 s autrefois, 26 s sur demande) : connexion 15 s, accueil du serveur 10 s, silence pendant
+    // l'échange 20 s. Sans ces bornes (30 s et 10 min par défaut chez nodemailer), une fonction coupée laisserait l'envoi en
+    // suspens. Rien ne change à ce qui part.
     connectionTimeout: 15_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 20_000,
   });
   return { transport, settings: data };
 }
@@ -66,8 +72,17 @@ export async function sendCompanyEmail(
   },
 ) {
   const { transport, settings } = await transportFor(companyId);
+  const info = await transport.sendMail(contenuEnvoi(settings, message));
+  return info.messageId;
+}
+
+/** Ce qui part, exactement : expéditeur, destinataire, copie cachée, objet, texte (et le reste s'il y en a). Testé à part. */
+export function contenuEnvoi(
+  settings: { smtp_user: string; from_name: string | null },
+  message: { to: string; subject: string; text: string; html?: string; replyTo?: string; attachments?: { filename: string; content: Buffer; contentType?: string }[] },
+) {
   const from = settings.from_name ? `"${settings.from_name.replace(/"/g, "")}" <${settings.smtp_user}>` : settings.smtp_user;
-  const info = await transport.sendMail({
+  return {
     from,
     to: message.to,
     // Pas de copie cachée quand l'e-mail est adressé à la boîte elle-même (avis d'acceptation d'un devis) : il arriverait en double.
@@ -77,6 +92,5 @@ export async function sendCompanyEmail(
     ...(message.html ? { html: message.html } : {}),
     ...(message.replyTo ? { replyTo: message.replyTo } : {}),
     ...(message.attachments?.length ? { attachments: message.attachments } : {}),
-  });
-  return info.messageId;
+  };
 }

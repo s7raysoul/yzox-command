@@ -205,6 +205,99 @@ export function ecartsEtapes(page: { suite: boolean; lignes: readonly LigneChant
 
 // ——— Ce que dit une ligne ———
 
+const JOURS_COURTS = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
+
+/** « demain », « après-demain », sinon « mar. 17 nov. » ; null si le jour est illisible. */
+export function jourCourt(jour: string | null | undefined, aujourdhui: string) {
+  const ecart = ecartJours(aujourdhui, jour);
+  if (ecart === null || !jour) return null;
+  if (ecart >= 0 && ecart <= 2) return jourRelatif(jour, aujourdhui);
+  const d = new Date(`${jour}T12:00:00Z`);
+  return `${JOURS_COURTS[d.getUTCDay()]} ${d.getUTCDate()} ${MOIS_COURTS[d.getUTCMonth()]}`;
+}
+
+/**
+ * La prochaine échéance réelle d'une ligne, celle qui la range dans la liste (la base trie sur elle) : « Questions d'ici mar.
+ * 17 nov. », « Offre à rendre le mar. 8 déc. à 12 h », « Fin d'enquête le mer. 25 nov. », « Relancer le … ». presse : d'ici
+ * après-demain (ou passée). null sans échéance lisible (ces lignes viennent à la fin).
+ */
+export function echeanceLigne(l: Pick<LigneChantier, "echeance" | "delaiOffreJour" | "delaiOffreHeure">, aujourdhui: string): { texte: string; presse: boolean } | null {
+  const e = l.echeance;
+  if (!e) return null;
+  const ecart = ecartJours(aujourdhui, e.jour);
+  const quand = jourCourt(e.jour, aujourdhui);
+  if (ecart === null || !quand) return null;
+  const presse = ecart <= 2;
+  const relatif = ecart >= 0 && ecart <= 2;
+  const le = relatif ? quand : `le ${quand}`;
+  switch (e.type) {
+    case "questions":
+      return { texte: `Questions d'ici ${quand}`, presse };
+    case "offre": {
+      const h = heureDelaiOffre(l);
+      return { texte: `Offre à rendre ${le}${h ? (h === "avant minuit" ? " avant minuit" : ` à ${h.replace(/ 00$/, "")}`) : ""}`, presse };
+    }
+    case "fin_enquete":
+      return { texte: `Fin d'enquête ${le}`, presse };
+    case "relance":
+      return { texte: `Relancer ${le}`, presse };
+    default:
+      return null;
+  }
+}
+
+/**
+ * Gardé : l'action à faire, en ton neutre (« Lettre à compléter », « Trouver à qui écrire », « Offre à préparer ») ; « prêt »
+ * en vert quand il n'y a plus qu'à relire ; l'orange seulement quand l'échéance de la ligne presse (d'ici après-demain) ou que
+ * le délai est passé. La cause commune (« vos coordonnées ») est dite une fois, en tête de liste (bannieresGarde).
+ */
+export function actionGarde(l: LigneChantier, aujourdhui: string): { texte: string; ton: Ton } {
+  const offre = l.sorte === "appel_offres";
+  const quoi = offre ? "Offre" : "Lettre";
+  const presse = echeanceLigne(l, aujourdhui)?.presse ?? false;
+  const neutre = (texte: string): { texte: string; ton: Ton } => ({ texte, ton: presse ? "presse" : "neutre" });
+  if (l.blocage === "delai_passe") return { texte: "Délai passé", ton: "presse" };
+  if (l.sousEtat === "a_poster") return { texte: "Lettre imprimée, à poster", ton: "pret" };
+  if (l.aRelire) return { texte: `${quoi} prête à relire`, ton: "pret" };
+  const m = l.lettre?.manques;
+  if (m?.destinataire) return neutre("Trouver à qui écrire");
+  if (m && (m.fiche > 0 || m.texte > 0)) return neutre(`${quoi} à compléter`);
+  switch (l.blocage) {
+    case "en_redaction":
+      return neutre(`${quoi} en rédaction`);
+    case "erreur_redaction":
+      return neutre("La rédaction a échoué : à relancer");
+    case "sans_destinataire":
+      return neutre("Trouver à qui écrire");
+    case "fiche_incomplete":
+    case "infos_manquantes":
+    case "texte_vide":
+      return neutre(`${quoi} à compléter`);
+    default:
+      break;
+  }
+  if (l.questionsAEnvoyer) return { texte: "Questions prêtes à poser", ton: "pret" };
+  return neutre(`${quoi} à préparer`);
+}
+
+/**
+ * Les causes communes des gardés, dites une fois en tête de liste : une entreprise dont les coordonnées manquent à plusieurs
+ * lettres (« Complétez une fois les coordonnées de Menuiserie : 2 lettres se débloquent »). debloque : c'est tout ce qui leur
+ * manque (sinon elles « en ont besoin »). Dans l'ordre des lignes.
+ */
+export function bannieresGarde(lignes: readonly LigneChantier[]): { companyId: string; n: number; debloque: boolean }[] {
+  const parEntreprise = new Map<string, { n: number; debloque: boolean }>();
+  for (const l of lignes) {
+    const m = l.lettre?.manques;
+    const c = l.entreprises[0];
+    if (!m || m.fiche <= 0 || !c) continue;
+    const seule = !m.destinataire && m.texte === 0;
+    const b = parEntreprise.get(c) ?? { n: 0, debloque: true };
+    parEntreprise.set(c, { n: b.n + 1, debloque: b.debloque && seule });
+  }
+  return [...parEntreprise].map(([companyId, b]) => ({ companyId, ...b }));
+}
+
 export type Ton = "pret" | "presse" | "bloque" | "neutre";
 
 /** « vendredi 20 novembre » dit court : « aujourd'hui », « demain », « après-demain », sinon « le 20 novembre ». */
@@ -342,10 +435,10 @@ export function etatDevis(l: LigneChantier, aujourdhui: string): { texte: string
   }
 }
 
-/** Le nom d'une ligne : la commune, sinon le client (devis), sinon le titre. */
+/** Le nom d'une ligne : la commune, sinon le client, sinon le titre. */
 export function nomLigne(l: Pick<LigneChantier, "commune" | "client" | "titre" | "sorte">) {
-  if (l.sorte === "devis_plans") return nomClient(l.client) ?? l.commune ?? l.titre ?? "Devis";
-  return l.commune ?? nomClient(l.client) ?? l.titre ?? "Chantier";
+  // Le lieu d'abord, partout (devis compris) ; le client vient ensuite, sur la ligne grise.
+  return l.commune ?? nomClient(l.client) ?? l.titre ?? (l.sorte === "devis_plans" ? "Devis" : "Chantier");
 }
 
 /** Adresse de la page d'un chantier ; une ligne de devis sans chantier ouvre son devis. */
@@ -465,22 +558,14 @@ export function titreEtat(l: Pick<LigneChantier, "etape" | "horsRail">, noms: st
   return l.horsRail ? HORS_RAIL[l.horsRail] : "Chantier";
 }
 
-/** Le délai qui compte, en pastille sous le titre : « Offre à rendre demain à 12 h 00 », « Fin d'enquête demain ». */
+/**
+ * Le délai qui compte, en pastille sous le titre quand il presse : la prochaine échéance réelle de la ligne (« Questions d'ici
+ * demain », « Offre à rendre demain à 12 h », « Fin d'enquête demain »), la même que sur la ligne de la liste.
+ */
 export function delaiEnClair(l: LigneChantier, aujourdhui: string): { texte: string; presse: boolean } | null {
-  if (l.sorte === "appel_offres" && jourDelaiOffre(l)) {
-    const quand = quandCourt(jourDelaiOffre(l), aujourdhui);
-    const ecart = ecartJours(aujourdhui, jourDelaiOffre(l)) ?? 99;
-    if (!quand || ecart < 0) return null;
-    const h = heureDelaiOffre(l);
-    return { texte: majuscule(`offre à rendre ${quand}${h ? (h === "avant minuit" ? " avant minuit" : ` à ${h}`) : ""}`), presse: ecart <= 2 };
-  }
-  if (l.sorte === "enquete" && l.finEnquete) {
-    const ecart = ecartJours(aujourdhui, l.finEnquete);
-    if (ecart === null || ecart < 0) return null;
-    const quand = quandCourt(l.finEnquete, aujourdhui);
-    return quand ? { texte: `Fin d'enquête ${quand}`, presse: ecart <= 2 } : null;
-  }
-  return null;
+  const e = echeanceLigne(l, aujourdhui);
+  if (!e || (ecartJours(aujourdhui, l.echeance?.jour) ?? -1) < 0) return null;
+  return e;
 }
 
 

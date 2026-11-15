@@ -9,7 +9,7 @@ import { todayZurich } from "@/lib/format";
 import { UUID_RE, isEmail } from "@/lib/validation";
 import type { OfferContent } from "@/offers/draft";
 import { CHAMP_LABELS, PLACEHOLDER_RE, remplirTrou, type TrouChamp } from "@/offers/holes";
-import { commonMessageBlocker, draftSendBlocker, recordDraftSent, sendSavedDraft } from "@/offers/send";
+import { commonMessageBlocker, confirmerEnvoi, draftSendBlocker, envoiNonConfirme, recordDraftSent, sendSavedDraft } from "@/offers/send";
 
 export type DraftActionState = { error?: string; message?: string } | null;
 
@@ -205,4 +205,31 @@ function revalidateDraft(projectId?: string) {
   revalidatePath("/a-valider");
   revalidatePath("/suivi");
   revalidatePath("/", "layout");
+}
+
+/** Une offre dont l'envoi n'a jamais été confirmé (marque « Envoi en cours » restée) : son chantier, ou null sinon. */
+async function nonConfirmee(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], draftId: string) {
+  if (!UUID_RE.test(draftId)) return null;
+  const { data } = await supabase.from("offer_drafts").select("project_id, status, send_error").eq("id", draftId).maybeSingle();
+  return data && envoiNonConfirme(data) ? data.project_id : null;
+}
+
+/** « Renvoyer » une offre dont l'envoi n'a pas été confirmé : l'e-mail repart tel qu'il est enregistré. */
+export async function renvoyerOffreNonConfirmee(draftId: string): Promise<DraftActionState> {
+  const { supabase } = await requireUser();
+  const projectId = await nonConfirmee(supabase, draftId);
+  if (!projectId) return { error: "Cette offre n'attend plus de confirmation : rechargez la page." };
+  const result = await sendSavedDraft(supabase, draftId, { resend: true });
+  revalidateDraft(projectId);
+  return result;
+}
+
+/** « Oui, il est parti » (la copie est dans la boîte) : l'envoi est noté, la marque s'efface. */
+export async function confirmerOffreEnvoyee(draftId: string): Promise<DraftActionState> {
+  const { supabase } = await requireUser();
+  const projectId = await nonConfirmee(supabase, draftId);
+  if (!projectId) return { error: "Cette offre n'attend plus de confirmation : rechargez la page." };
+  const result = await confirmerEnvoi(supabase, draftId);
+  revalidateDraft(projectId);
+  return result;
 }

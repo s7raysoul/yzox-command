@@ -34,6 +34,8 @@ export type LigneSuiviProps = {
   /** À droite de la première ligne : un délai (« Ven. 12 h ») ou un montant (« CHF 136.80 »). */
   droite?: { texte: string; presse?: boolean } | null;
   objet?: React.ReactNode;
+  /** La prochaine échéance, sous le lieu (« Questions d'ici mar. 17 nov. ») : elle dit pourquoi la ligne est à cette place. */
+  echeance?: { texte: string; presse?: boolean } | null;
   etat?: { texte: string; ton: TonEtat } | null;
   entreprises?: React.ReactNode;
   href?: string | null;
@@ -46,7 +48,7 @@ export type LigneSuiviProps = {
   className?: string;
 };
 
-export function LigneSuivi({ lieu, canton, droite, objet, etat, entreprises, href, action, erreur, surTuile = false, className }: LigneSuiviProps) {
+export function LigneSuivi({ lieu, canton, droite, objet, echeance, etat, entreprises, href, action, erreur, surTuile = false, className }: LigneSuiviProps) {
   const id = useId();
   const titre = (
     <>
@@ -94,6 +96,7 @@ export function LigneSuivi({ lieu, canton, droite, objet, etat, entreprises, hre
       <div id={`${id}-d`}>
         {/* Sur une tuile étroite (colonne de l'ordinateur), le délai ou le montant passe sous le lieu : le lieu garde la largeur. */}
         {droite && surTuile && <p className={cn("text-second font-bold", droite.presse ? "text-presse" : "text-encre")}>{droite.texte}</p>}
+        {echeance && <p className={cn("text-second font-bold", echeance.presse ? "text-presse" : "text-encre")}>{echeance.texte}</p>}
         {objet && <p className="mt-0.5 line-clamp-2 text-second text-encre-2">{objet}</p>}
         {etat && (
           <p className={cn("mt-1 flex items-start gap-2 text-second font-bold", TONS[etat.ton])}>
