@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { lireCollecteDuMatin } from "@/jobs/collecte-du-matin";
 import type { Database } from "@/lib/database.types";
 import { companiesWithMail, sendCompanyEmail } from "@/mail/send";
 import { buildDigest } from "./build";
@@ -20,7 +21,8 @@ function appUrl() {
 }
 
 /**
- * Tâche « digest ». Chaque matin : rien si le récapitulatif est désactivé ou s'il n'y a rien à signaler.
+ * Tâche « digest ». Chaque matin : rien si le récapitulatif est désactivé ou s'il n'y a rien à signaler. Collecte du matin
+ * arrêtée : il le dit au lieu d'annoncer « aucun nouveau projet », et ne part pas s'il n'a aucun rappel à donner.
  * Envoi de test (`test`) : toujours envoyé, sur les dernières 24 heures, sans changer la date du dernier envoi.
  */
 export async function runDigest(admin: Admin, { test = false }: { test?: boolean } = {}) {
@@ -40,8 +42,10 @@ export async function runDigest(admin: Admin, { test = false }: { test?: boolean
   const since = new Date(
     test || last === null ? startedAt.getTime() - DAY_MS : Math.max(last, startedAt.getTime() - MAX_LOOKBACK_MS),
   );
-  const digest = await buildDigest(admin, { since, appUrl: appUrl(), now: startedAt });
-  if (digest.isEmpty && !test) return { skipped: "rien à signaler", counts: digest.counts };
+  // Un réglage illisible compte comme « active » : le récapitulatif reste celui d'une collecte faite.
+  const collecteArretee = !(await lireCollecteDuMatin(admin)).active;
+  const digest = await buildDigest(admin, { since, appUrl: appUrl(), now: startedAt, collecteArretee });
+  if (digest.isEmpty && !test) return { skipped: "rien à signaler", counts: digest.counts, ...(collecteArretee ? { collecteArretee } : {}) };
 
   await sendCompanyEmail(sender, {
     to: recipients.join(", "),
@@ -55,5 +59,5 @@ export async function runDigest(admin: Admin, { test = false }: { test?: boolean
     const { error } = await admin.from("app_settings").update({ digest_last_sent_at: startedAt.toISOString() }).eq("id", true);
     if (error) throw new Error(`Récapitulatif envoyé, mais la date d'envoi n'a pas été enregistrée : ${error.message}`);
   }
-  return { sent: recipients.length, test, counts: digest.counts };
+  return { sent: recipients.length, test, counts: digest.counts, ...(collecteArretee ? { collecteArretee } : {}) };
 }
