@@ -2,6 +2,24 @@
 
 Application web multi-entreprises. Des agents IA repèrent chaque jour les nouvelles mises à l'enquête et les nouveaux appels d'offres en **VD, FR, GE et NE** (Valais abandonné le 28.10.2026). Ils les trient pour chaque entreprise et préparent les prises de contact. Les sources sont détaillées dans [sources.md](sources.md).
 
+## Pour finir le projet
+
+Liste de référence de l'orchestrateur (voir `CLAUDE.md`), tenue à jour à chaque lot. ✅ fait · ⏳ en cours · 🔒 attend le patron · ○ à faire.
+
+1. 🔒 **En-têtes de sécurité** : prêts sur la branche `claude/blissful-wozniak-a4d9ee` (aucune page ne peut être encadrée par un autre site, en-tête `x-powered-by` retiré). Attendent le « mets en ligne ».
+2. ○ **Refonte de l'interface (v4.0)** : le patron trouve l'application « très peu user friendly et pas très jolie » (15.11.2026).
+   1. L'`ergonome` parcourt toute l'application et classe les frictions.
+   2. Le `designer-ui` propose une direction (palette, typographie, deux écrans clés), montrée au patron. 🔒 Son accord avant la suite.
+   3. Refonte écran par écran, en commençant par ce que le patron ouvre chaque jour : accueil, Tri, À valider, Projets, devis.
+   4. L'`ergonome` refait le parcours et mesure le gain ; `docs/design.md` est réécrit pour la nouvelle direction.
+   5. Intouchables : logo, icône, manifest, pages client (`.vitrine`), PDF, e-mails, exports.
+3. 🔒 **FAO VD, reprise automatique des avis** : Impactmédias l'autorise (réponse reçue le 15.11.2026). La liste publique de faovd.ch donne le n° CAMAC, qui relie chaque avis aux projets vaudois ; le propriétaire et l'auteur des plans sont réservés aux abonnés (connexion par e-mail et mot de passe, sans CAPTCHA). Attend les identifiants de l'abonnement, que le patron saisit lui-même (`.env.local`, puis Netlify). Ensuite : lire un avis complet, collecteur, rattachement aux projets `vd_camac`, carnet des architectes et brouillons vaudois avec le vrai destinataire.
+4. 🔒 **Copies des autorisations** dans `docs/autorisations/` : l'e-mail d'InfoCamac et la réponse d'Impactmédias.
+5. 🔒 **Genève, noms des requérants et des mandataires** : accès structuré à demander à l'Office des autorisations de construire (OAC). La FAO genevoise reste exclue (CAPTCHA).
+6. 🔒 **Documents simap** : téléchargement manuel tant que simap n'a pas donné d'accès officiel.
+7. ○ **Relecture des permis vaudois** : la mesure prévue après la v3.4 (`docs/deploiement.md`) est sans objet tant qu'aucune liasse n'est visée (15.11.2026 : 0 visa, tâche `followups` à 3 s au plus). À refaire après les premiers visas.
+8. ○ **Cases restantes du plan** : vérifier dans l'application les points de l'Étape 4 non cochés ci-dessous (liste par entreprise, filtres), les cocher ou les reprendre.
+
 ## Principes
 
 - **Validation humaine avant tout envoi.** L'IA propose, l'utilisateur valide en un clic.
