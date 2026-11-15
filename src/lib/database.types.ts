@@ -980,7 +980,7 @@ isOneToOne: true
                            },
 "chantiers_rail":
 { Args: { "p_companies"?: (string)[] }; Returns: {
-              "a_relire": boolean,"a_rendre": boolean,"architecte": string,"blocage": string,"canton": string,"cle": string,"client": string,"commune": string,"company_ids": (string)[],"devis_a_completer": boolean,"devis_a_envoyer": boolean,"echeance_at": string,"echeance_on": string,"echeance_type": string,"en_attente_infos": boolean,"entre_le": string,"etape": string,"hors_rail": string,"inquiry_end": string,"liasse_regle": string,"listes": (string)[],"offer_deadline": string,"prix_manquants": number,"project_id": string,"questions_a_envoyer": boolean,"questions_on": string,"quote_id": string,"rang": number,"relance_a_faire": boolean,"relance_on": string,"sent_via": string,"sorte": string,"sous_etat": string,"titre": string,"tri": string,"trous": number
+              "a_relire": boolean,"a_rendre": boolean,"architecte": string,"blocage": string,"canton": string,"cle": string,"client": string,"commune": string,"company_ids": (string)[],"delai_offre_heure": string,"delai_offre_jour": string,"devis_a_completer": boolean,"devis_a_envoyer": boolean,"devis_ht": number,"devis_numero": string,"devis_prix_manquants": number,"devis_statut": string,"devis_ttc": number,"echeance_at": string,"echeance_on": string,"echeance_type": string,"en_attente_infos": boolean,"entre_le": string,"etape": string,"hors_rail": string,"inquiry_end": string,"lettre_id": string,"lettre_sorte": string,"liasse_regle": string,"listes": (string)[],"manque_destinataire": boolean,"manque_fiche": number,"manque_texte": number,"offer_deadline": string,"offre_gardee": boolean,"prix_manquants": number,"prochain_delai": string,"project_id": string,"questions_a_envoyer": boolean,"questions_on": string,"quote_id": string,"rang": number,"relance_a_faire": boolean,"relance_on": string,"sent_via": string,"sorte": string,"sous_etat": string,"taille": string,"titre": string,"tri": string,"trous": number
             }[]
                            },
 "cle_texte":
@@ -1038,7 +1038,13 @@ isOneToOne: true
 "localite_adresse":
 { Args: { "p_adresse": string }; Returns: string
                            },
+"logements_du_texte":
+{ Args: { "p_texte": string }; Returns: number
+                           },
 "lots_cfc_of":
+{ Args: { "p_raw": Json }; Returns: (string)[]
+                           },
+"lots_en_clair":
 { Args: { "p_raw": Json }; Returns: (string)[]
                            },
 "lv95_to_lat":
@@ -1088,6 +1094,9 @@ isOneToOne: true
 { Args: { "p_limit"?: number,"p_term": string }; Returns: {
               "canton": string,"commune": string,"projects": number,"relevant": number
             }[]
+                           },
+"titre_court":
+{ Args: { "p_commune": string,"p_resume": string }; Returns: string
                            },
 "triage_missed":
 { Args: { "p_company"?: string,"p_from": string,"p_to": string }; Returns: number

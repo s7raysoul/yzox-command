@@ -66,6 +66,7 @@ const CHIFFRES = {
   devis_a_envoyer: 0,
   devis_a_completer: 1,
   relances: 0,
+  offres_gardees_a_rendre: 0,
   en_bloc: 0,
   groupes: 0,
   groupes_detail: [],
