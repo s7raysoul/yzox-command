@@ -15,6 +15,7 @@ export function Panneau({
   titre,
   intro,
   verrouille = false,
+  pied,
   className,
   children,
 }: {
@@ -25,6 +26,8 @@ export function Panneau({
   intro?: React.ReactNode;
   /** Action en cours : ni Échap, ni le voile, ni la croix ne ferment. */
   verrouille?: boolean;
+  /** Bas du panneau, toujours visible (le bouton qui confirme une longue liste) : il ne défile pas avec le contenu. */
+  pied?: React.ReactNode;
   className?: string;
   children: React.ReactNode;
 }) {
@@ -113,9 +116,19 @@ export function Panneau({
             </p>
           )}
         </div>
-        <div className="min-h-0 overflow-y-auto pt-4 pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(1.5rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] lg:px-5 lg:pb-6">
+        <div
+          className={cn(
+            "min-h-0 overflow-y-auto pt-4 pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] lg:px-5",
+            pied ? "pb-3" : "pb-[calc(1.5rem+env(safe-area-inset-bottom))] lg:pb-6",
+          )}
+        >
           {children}
         </div>
+        {pied && (
+          <div className="shrink-0 border-t border-filet bg-panneau pt-3 pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(1rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] lg:px-5 lg:pb-5">
+            {pied}
+          </div>
+        )}
       </div>
     </dialog>
   );

@@ -2,26 +2,29 @@ import { CalendarCheck, ChevronRight, Clock, CloudOff, FileText, FileWarning, Ho
 import Link from "next/link";
 import {
   dIci,
+  delaiCourt,
   ecartJours,
   ETAPE_VIDE,
-  heureDelaiOffre,
   jourDelaiOffre,
   jourLong,
   jourMois,
   jourRelatif,
+  jourZurich,
   lienLettre,
-  lotsEnClair,
   majuscule,
   manquesEnClair,
+  montantProvisoire,
   motBlocage,
-  motsDuRappel,
   nomClient,
+  prixACompleter,
+  rappelEnClair,
+  texteCollecte,
   titreAffiche,
   type Phrase,
 } from "@/chantiers/aujourdhui";
 import { formatChf } from "@/offers/outcomes";
 import { appartient, ETAPES, type ChiffresDuJour, type Etape, type LigneChantier } from "@/chantiers/rail";
-import { Carte, LienCarte } from "@/kit/carte";
+import { Carte } from "@/kit/carte";
 import { RailEtapes } from "@/kit/etapes";
 import { Ligne } from "@/kit/ligne";
 import { Pastille } from "@/kit/pastille";
@@ -31,16 +34,18 @@ import type { Geste } from "@/today/types";
 // Morceaux de l'écran Aujourd'hui rendus au serveur. Deux sources, jamais mêlées :
 // - le rail (chantiers_page, une lecture) : chaque nombre vient de chiffres, chaque liste des lignes de la même lecture, rangées
 //   par rangerAujourdhui (src/chantiers/aujourdhui.ts) ;
-// - le plan du jour (computeDayPlan, src/today) : les clients qui ont écrit et « Aussi à faire » (fiche, documents, devis
-//   signés, relus, sans suite, part non envoyée), qui n'ont pas d'équivalent dans le rail. Ses nombres ne s'ajoutent jamais à
-//   ceux du rail.
+// - les rappels de l'ancien calcul (computeRappels, src/today/plan.ts) : « Aussi à faire » (coordonnées, documents, devis
+//   signés, relus, sans suite, part non envoyée), qui n'ont pas d'équivalent dans le rail. Ils ne s'ajoutent jamais au rail.
 
 /** Noms courts des entreprises d'une ligne (« Chauffage et Charpente »). */
 export type Noms = (ids: readonly string[]) => string;
 
 // ——— La phrase du matin ———
 
-export function PhraseDuMatin({ jour, phrases, collecte }: { jour: string; phrases: Phrase[]; collecte: { derniere: string | null } | null }) {
+/** La collecte : sa dernière réussite (plus d'un jour : on le dit), ou « inconnue » quand sa lecture a échoué. */
+export type EtatCollecte = { derniere: string | null } | { inconnue: true } | null;
+
+export function PhraseDuMatin({ jour, phrases, collecte }: { jour: string; phrases: Phrase[]; collecte: EtatCollecte }) {
   const principales = phrases.filter((p) => !p.secondaire);
   const suite = phrases.filter((p) => p.secondaire);
   const morceaux = (p: Phrase, fort: string) =>
@@ -60,7 +65,7 @@ export function PhraseDuMatin({ jour, phrases, collecte }: { jour: string; phras
   return (
     <header className="px-1 lg:px-0">
       <p className="text-courant font-medium text-encre-2">{majuscule(jourLong(jour) ?? "")}</p>
-      {/* Les données ont plus d'un jour : on le dit tout de suite, sous la date. */}
+      {/* Les données ont plus d'un jour (ou on ne sait pas) : on le dit tout de suite, en clair, sous la date. */}
       {collecte && (
         <Link
           href="/parametres#collecte"
@@ -68,10 +73,10 @@ export function PhraseDuMatin({ jour, phrases, collecte }: { jour: string; phras
         >
           <CloudOff aria-hidden className="size-5 shrink-0 stroke-2" />
           <span className="min-w-0 flex-1">
-            {collecte.derniere && jourMois(collecte.derniere) ? `Dernière collecte le ${jourMois(collecte.derniere)}` : "Aucune collecte n'a encore réussi"}
+            {"inconnue" in collecte ? "On ne sait pas si la collecte est à jour : sa lecture a échoué" : texteCollecte(collecte.derniere, jour)}
           </span>
           <ChevronRight aria-hidden className="size-5 shrink-0 stroke-2" />
-          <span className="sr-only"> : pas de nouveaux chantiers depuis, voir les sources</span>
+          <span className="sr-only"> : voir les sources</span>
         </Link>
       )}
       {/* Le titre de la page. Les décisions sont annoncées par le message de retour, pas par une relecture de toute la phrase. */}
@@ -115,29 +120,18 @@ export function CarteARendre({ jour, nombre, lignes, noms, className }: { jour: 
   if (nombre === 0) return null;
   return (
     <Carte ton="presse" titre={titreParJour("À rendre", lignes, jour)} compteur={nombre} className={className}>
-      {lignes.map((l) => {
-        const quand = jourRelatif(jourDelaiOffre(l), jour);
-        const h = heureDelaiOffre(l);
-        const lots = lotsEnClair(l.lots);
-        return (
-          <Ligne
-            key={l.cle}
-            pastille={<Clock />}
-            titre={l.commune ?? titreAffiche(l) ?? "Appel d'offres"}
-            sousTitre={
-              <>
-                {titreAffiche(l) && <span className="line-clamp-2">{titreAffiche(l)}</span>}
-                {lots && <span className="block">{lots}</span>}
-              </>
-            }
-            sousTitreEntier
-            detail={noms(l.entreprises) || undefined}
-            chiffre={h ? majuscule(h) : quand ? majuscule(quand) : undefined}
-            sousChiffre={h && quand ? quand : undefined}
-            href={l.projectId ? `/projets/${l.projectId}` : undefined}
-          />
-        );
-      })}
+      {lignes.map((l) => (
+        <Ligne
+          key={l.cle}
+          pastille={<Clock />}
+          titre={l.commune ? `${l.commune}${l.canton ? `, ${l.canton}` : ""}` : (titreAffiche(l) ?? "Appel d'offres")}
+          sousTitre={titreAffiche(l) ?? undefined}
+          sousTitreLong
+          detail={noms(l.entreprises) || undefined}
+          chiffre={delaiCourt(l, jour) ?? undefined}
+          href={l.projectId ? `/projets/${l.projectId}` : undefined}
+        />
+      ))}
     </Carte>
   );
 }
@@ -181,7 +175,8 @@ export function clientsAFaire(lignes: readonly LigneChantier[], jour: string, no
     const m = l.messageClient;
     if (!m) return [];
     const client = nomClient(l.client);
-    const depuis = jourMois(m.depuis.slice(0, 10));
+    const jourDepuis = jourZurich(m.depuis);
+    const depuis = jourMois(jourDepuis);
     const entreprise = l.entreprises[0];
     return [
       {
@@ -189,7 +184,7 @@ export function clientsAFaire(lignes: readonly LigneChantier[], jour: string, no
         icone: "client" as const,
         titre: client ? `Répondez à ${client}` : "Répondez à votre client",
         etat: m.nombre > 1 ? `${m.nombre} messages sans réponse` : "Vous a écrit",
-        sousTitre: [depuis && ecartJours(jour, m.depuis.slice(0, 10)) !== 0 ? `depuis le ${depuis}` : null, titreAffiche(l), noms(l.entreprises)].filter(Boolean).join(", "),
+        sousTitre: [depuis && ecartJours(jour, jourDepuis) !== 0 ? `depuis le ${depuis}` : null, titreAffiche(l), noms(l.entreprises)].filter(Boolean).join(", "),
         presse: true,
         href: entreprise ? `/entreprises/${entreprise}/devis/${m.devisId}` : l.projectId ? `/projets/${l.projectId}` : "/suivi",
       },
@@ -206,16 +201,15 @@ export function aFaire(vue: { devis: LigneChantier[]; questions: LigneChantier[]
   const detail = (l: LigneChantier) => [titreAffiche(l), noms(l.entreprises)].filter(Boolean).join(", ");
   for (const l of vue.devis) {
     const client = nomClient(l.client);
+    const aCompleter = appartient(l, "devis_a_completer");
     liste.push({
       cle: `devis:${l.cle}`,
       icone: "devis",
       titre: client ? `Devis ${client}` : `Devis ${l.commune ?? ""}`.trim(),
-      etat: appartient(l, "devis_a_completer")
-        ? (motBlocage({ blocage: "prix_manquant", prixManquants: l.devis?.prixManquants ?? l.prixManquants }) ?? "Attend un prix")
-        : "Pas envoyé",
+      etat: aCompleter ? prixACompleter(Math.max(1, l.devis?.prixManquants ?? l.prixManquants)) : "Pas envoyé",
       sousTitre: detail(l),
-      // Le hors taxe, comme partout dans l'application interne (décision 7g) ; le TTC reste sur la fiche du devis.
-      montant: l.devis?.ht != null ? formatChf(l.devis.ht) : undefined,
+      // « 1 prix à compléter · CHF 136.80 HT pour l'instant » : le hors taxe (décision 7g), dit provisoire tant qu'un prix manque.
+      montant: l.devis?.ht != null ? montantProvisoire(formatChf(l.devis.ht), aCompleter) : undefined,
       presse: true,
       href: lienDevis(l),
       devis: l,
@@ -270,7 +264,7 @@ export function titreBloquees(n: number) {
 }
 
 /** Raccourcis de l'ordinateur, sous la phrase, avec le même titre que la carte du téléphone. */
-export function Raccourcis({ items, prets, enAttente, manques }: { items: AFaire[]; prets: number; enAttente: number; manques: string | null }) {
+export function Raccourcis({ items, prets, enAttente, manques }: { items: AFaire[]; prets: number; enAttente: number; manques: string }) {
   // Place réservée en tête pour « Faire le tour » (lot 6) : rien tant que le tour n'existe pas.
   const clients = items.filter((a) => a.icone === "client");
   const rail = items.filter((a) => a.icone !== "client").slice(0, 3);
@@ -281,10 +275,10 @@ export function Raccourcis({ items, prets, enAttente, manques }: { items: AFaire
       <h2 className="mb-2 text-titre-carte font-bold">À relire et envoyer</h2>
       <div className="flex flex-wrap gap-2.5">
         {[...clients, ...rail].map((a) => (
-          <Raccourci key={a.cle} href={a.href} icone={ICONES_A_FAIRE[a.icone]} titre={a.titre} detail={a.etat} className="max-w-[300px]" />
+          <Raccourci key={a.cle} href={a.href} icone={ICONES_A_FAIRE[a.icone]} titre={a.titre} detail={a.montant ? `${a.etat} · ${a.montant}` : a.etat} className="max-w-[300px]" />
         ))}
         {autres > 0 && <Raccourci href="/a-valider" icone={Mail} titre={autres === 1 ? "Voir l'autre" : `Voir les ${autres} autres`} />}
-        {enAttente > 0 && <Raccourci href="/a-valider" icone={Hourglass} titre={titreBloquees(enAttente)} detail={`Il manque ${manques ?? "à qui écrire ou une information"}`} className="max-w-[300px]" />}
+        {enAttente > 0 && <Raccourci href="/a-valider" icone={Hourglass} titre={titreBloquees(enAttente)} detail={`Il manque ${manques}.`} className="max-w-[300px]" />}
       </div>
     </section>
   );
@@ -307,8 +301,11 @@ const AUSSI: Partial<Record<Geste["kind"], LucideIcon>> = {
  * relu par le client, devis sans suite, part manquante d'un devis groupé, fiche à remplir, documents à renouveler). erreur :
  * le plan du jour n'a pas pu être lu (on le dit, on ne fait pas croire qu'il n'y a rien).
  */
-export function AussiAFaire({ gestes, erreur }: { gestes: readonly Geste[]; erreur: boolean }) {
-  const lignes = gestes.filter((g) => AUSSI[g.kind]).map((g) => ({ g, ...motsDuRappel(g.kind, g.title, g.detail) }));
+export function AussiAFaire({ gestes, erreur, sansCoordonnees }: { gestes: readonly Geste[]; erreur: boolean; sansCoordonnees: boolean }) {
+  // « Complétez les coordonnées » fait doublon avec la ligne des lettres bloquées qui le disent déjà (même endroit) : pas ici.
+  const lignes = gestes
+    .filter((g) => AUSSI[g.kind] && !(sansCoordonnees && g.kind === "mise_en_route"))
+    .map((g) => ({ g, ...rappelEnClair(g.kind, g.title, g.detail, g.companies.map((c) => c.name)) }));
   if (!erreur && lignes.length === 0) return null;
   // Un seul rappel sans urgence (coordonnées à compléter, devis sans suite) : replié en une ligne.
   if (!erreur && lignes.length === 1 && (lignes[0].g.kind === "mise_en_route" || lignes[0].g.kind === "sans_suite")) {
@@ -338,25 +335,14 @@ export function AussiAFaire({ gestes, erreur }: { gestes: readonly Geste[]; erre
 
 // ——— Vos chantiers ———
 
-/** Où mène chaque étape, en attendant l'écran Chantiers (lot 3). */
-export const LIEN_ETAPE: Record<Etape, string> = {
-  nouveau: "/tri",
-  garde: "/projets?etat=gardes",
-  contacte: "/suivi",
-  devis: "/suivi",
-  signe: "/suivi",
-};
-
 export function VosChantiers({ chiffres, detail }: { chiffres: ChiffresDuJour; detail: string | null }) {
   const nombres = ETAPES.map((e) => chiffres.etapes[e.code]);
-  // Une seule phrase, celle qui sert : l'écart entre « Nouveau » et « À trier » s'il y en a un, sinon ce qui remplira la
-  // prochaine étape vide (les étapes vides montrent leur icône, sans « 0 »).
-  const vide = ETAPES.find((e) => e.code !== "nouveau" && chiffres.etapes[e.code] === 0) ?? ETAPES.find((e) => chiffres.etapes[e.code] === 0);
-  const phrase = detail ?? (vide ? ETAPE_VIDE[vide.code] : null);
+  // Les étapes ne sont pas des liens tant que la liste des chantiers par étape n'existe pas (lot suivant) : les anciens écrans
+  // qu'elles ouvraient se contredisaient. Une seule phrase, seulement quand elle apprend quelque chose (« Nouveau 74 : … »).
   return (
     <Carte titre="Vos chantiers">
-      <RailEtapes nombres={nombres} lien={(i) => LIEN_ETAPE[ETAPES[i].code]} className="mx-3 mt-1" />
-      {phrase && <p className={`px-[18px] pt-2 pb-2 text-courant ${detail ? "text-encre" : "text-encre-2"}`}>{phrase}</p>}
+      <RailEtapes nombres={nombres} className="mx-3 mt-1" />
+      {detail && <p className="px-[18px] pt-1 pb-2 text-second text-encre-2">{detail}</p>}
     </Carte>
   );
 }
@@ -377,14 +363,14 @@ function TuileEtape({ l, noms }: { l: LigneChantier; noms: Noms }) {
           {noms(l.entreprises) && <span className="mt-0.5 block font-semibold text-encre">{noms(l.entreprises)}</span>}
         </>
       }
-      pastille={blocage ? <Pastille ton="presse" className="whitespace-normal!">{blocage}</Pastille> : undefined}
+      pastille={blocage ? <Pastille ton="presse" className="whitespace-normal! text-left">{blocage}</Pastille> : undefined}
       href={devis ? lienDevis(l) : l.lettre ? (lienLettre(l) ?? undefined) : l.projectId ? `/projets/${l.projectId}` : undefined}
     />
   );
 }
 
 /** Contenu d'une colonne Gardés à Signés : quatre tuiles au plus, puis « Voir les N autres ». */
-export function ContenuEtape({ etape, nombre, lignes, noms, apres }: { etape: Etape; nombre: number; lignes: LigneChantier[]; noms: Noms; apres?: React.ReactNode }) {
+export function ContenuEtape({ nombre, lignes, noms, apres }: { nombre: number; lignes: LigneChantier[]; noms: Noms; apres?: React.ReactNode }) {
   if (nombre === 0 && !apres) return null;
   const montres = lignes.slice(0, 4);
   const autres = Math.max(0, nombre - montres.length);
@@ -393,11 +379,8 @@ export function ContenuEtape({ etape, nombre, lignes, noms, apres }: { etape: Et
       {montres.map((l) => (
         <TuileEtape key={l.cle} l={l} noms={noms} />
       ))}
-      {autres > 0 && (
-        <LienCarte href={LIEN_ETAPE[etape]} className="min-h-12 justify-start px-1.5 text-[15px]">
-          {autres === 1 ? "Voir l'autre" : `Voir les ${autres} autres`}
-        </LienCarte>
-      )}
+      {/* Pas de lien tant que la liste des chantiers par étape n'existe pas (lot suivant). */}
+      {autres > 0 && <p className="px-1.5 py-2 text-second font-semibold text-encre-2">{autres === 1 ? "Et 1 autre" : `Et ${autres} autres`}</p>}
       {apres}
     </>
   );

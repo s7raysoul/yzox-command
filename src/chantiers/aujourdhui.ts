@@ -123,8 +123,8 @@ export function quandDelaiOffre(l: Pick<LigneChantier, "delaiOffreJour" | "delai
 }
 
 // ——— Nombres et mots ———
+// Les nombres s'écrivent en chiffres partout (phrase et cartes) : le patron lit le même nombre au même endroit.
 
-const NOMBRES = ["zéro", "un", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix"];
 
 export function majuscule(texte: string) {
   return texte.charAt(0).toUpperCase() + texte.slice(1);
@@ -136,15 +136,14 @@ export function listeNoms(noms: readonly string[]) {
   return `${noms.slice(0, -1).join(", ")} et ${noms[noms.length - 1]}`;
 }
 
-/** Nombre dans la phrase : en toutes lettres jusqu'à dix (« trois », « une »), en chiffres au-delà. */
-export function nombreEnLettres(n: number, feminin = false) {
-  if (n > 10 || n < 0 || !Number.isInteger(n)) return String(n);
-  return n === 1 && feminin ? "une" : NOMBRES[n];
+/** Nombre dans la phrase : en chiffres, comme dans les cartes (« 5 appels d'offres », « 1 après-demain »). */
+export function nombreEnLettres(n: number, ...[]: [feminin?: boolean]) {
+  return String(n);
 }
 
-/** Nombre en début de phrase : « Trois », « Une », « 68 ». */
-export function nombreDebut(n: number, feminin = false) {
-  return majuscule(nombreEnLettres(n, feminin));
+/** Nombre en début de phrase : en chiffres aussi (« 68 nouveaux chantiers », « 1 offre »). */
+export function nombreDebut(n: number, ...[]: [feminin?: boolean]) {
+  return String(n);
 }
 
 /** Lettres, offres, ou les deux, d'après les lignes ; la base compte n chantiers. */
@@ -185,10 +184,20 @@ export function motBlocage(l: Pick<LigneChantier, "blocage" | "prixManquants">):
     case "fiche_incomplete":
       return "Il manque vos coordonnées";
     case "prix_manquant":
-      return l.prixManquants > 1 ? `Attend ${l.prixManquants} prix` : "Attend un prix";
+      return prixACompleter(Math.max(1, l.prixManquants));
     default:
       return BLOCAGES[l.blocage];
   }
+}
+
+/** « 1 prix à compléter », « 3 prix à compléter » : les mêmes mots partout (phrase, lignes, tuiles). */
+export function prixACompleter(n: number) {
+  return `${n} prix à compléter`;
+}
+
+/** Le montant d'un devis qui attend encore un prix : « CHF 136.80 HT pour l'instant ». */
+export function montantProvisoire(montant: string, aCompleter: boolean) {
+  return aCompleter ? `${montant} HT pour l'instant` : `${montant} HT`;
 }
 
 /** Les groupes à mettre de côté, avec les mots de l'écran. */
@@ -205,7 +214,7 @@ export type Morceau = { texte: string; fort?: boolean; nom?: boolean; entreprise
  * Une phrase courte, en morceaux. secondaire : ce qui suit l'essentiel (questions, lettres bloquées, devis, relances), dit plus
  * petit sous les phrases principales (appels d'offres, offres, clients, à trier, à relire).
  */
-export type Phrase = Morceau[] & { secondaire?: boolean };
+export type Phrase = Morceau[] & { secondaire?: boolean; urgente?: boolean };
 
 function secondaire(morceaux: Morceau[]): Phrase {
   return Object.assign(morceaux, { secondaire: true as const });
@@ -300,7 +309,7 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
       clients.n === 1 && clients.nom
         ? [{ texte: clients.nom, fort: true, nom: true }, { texte: " vous a écrit et attend votre réponse." }]
         : clients.n === 1
-          ? [{ texte: "Un client", fort: true }, { texte: " vous a écrit et attend votre réponse." }]
+          ? [{ texte: "1 client", fort: true }, { texte: " vous a écrit et attend votre réponse." }]
           : [{ texte: `${nombreDebut(clients.n)} clients`, fort: true }, { texte: " attendent votre réponse." }],
     );
   }
@@ -321,9 +330,11 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
   if (c.questionsAEnvoyer > 0) {
     const n = c.questionsAEnvoyer;
     const quand = dIci(c.questionsProchainDelai, d.jour);
-    const qui = n === 1 ? (d.communeQuestions ? `Les questions pour l'offre de ${d.communeQuestions}` : "Les questions d'une offre") : `Les questions de ${nombreEnLettres(n, true)} offres`;
+    const qui = n === 1 ? (d.communeQuestions ? `Les questions pour l'offre de ${d.communeQuestions}` : "Les questions d'une offre") : `Les questions de ${n} offres`;
     const suite = !quand ? " sont prêtes à poser." : n === 1 ? ` sont à poser ${quand}.` : ` sont à poser, les premières ${quand}.`;
-    phrases.push(secondaire([{ texte: qui }, { texte: suite }]));
+    const phrase = secondaire([{ texte: qui }, { texte: suite }]);
+    phrase.urgente = (ecartJours(d.jour, c.questionsProchainDelai) ?? 99) <= 2;
+    phrases.push(phrase);
   }
 
   if (c.enAttenteInfos > 0) {
@@ -344,7 +355,7 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
           ? [{ texte: `${nombreDebut(n)} devis`, fort: true }, { texte: " attendent d'être envoyés." }]
           : client
             ? [{ texte: "Le devis de " }, { texte: client, fort: true, nom: true }, { texte: " attend d'être envoyé." }]
-            : [{ texte: "Un devis", fort: true }, { texte: " attend d'être envoyé." }],
+            : [{ texte: "1 devis", fort: true }, { texte: " attend d'être envoyé." }],
       ),
     );
   }
@@ -353,14 +364,14 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
     const n = c.devisACompleter;
     const seul = n === 1 ? d.devisACompleter : null;
     const client = nomClient(seul?.client);
-    const prix = seul && seul.prix > 1 ? `${nombreEnLettres(seul.prix)} prix` : "un prix";
+    const prix = prixACompleter(Math.max(1, seul?.prix ?? 1));
     phrases.push(
       secondaire(
         n > 1
-          ? [{ texte: `${nombreDebut(n)} devis`, fort: true }, { texte: " attendent des prix." }]
+          ? [{ texte: `${nombreDebut(n)} devis`, fort: true }, { texte: " ont des prix à compléter." }]
           : client
-            ? [{ texte: "Le devis de " }, { texte: client, fort: true, nom: true }, { texte: ` attend ${prix}.` }]
-            : [{ texte: "Un devis", fort: true }, { texte: ` attend ${prix}.` }],
+            ? [{ texte: "Le devis de " }, { texte: client, fort: true, nom: true }, { texte: ` a ${prix}.` }]
+            : [{ texte: "1 devis", fort: true }, { texte: ` a ${prix}.` }],
       ),
     );
   }
@@ -370,12 +381,12 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
     phrases.push(secondaire([{ texte: `${nombreDebut(n, true)} relance${n > 1 ? "s" : ""} ${n > 1 ? "sont" : "est"} à faire.` }]));
   }
 
-  // Quand il y a l'essentiel, la suite tient en une phrase courte (« Aussi : … ») : les cartes juste dessous disent le détail.
+  // Quand il y a l'essentiel, la suite n'est pas répétée (les cartes juste dessous la disent), sauf ce qui presse vraiment et ne
+  // se voit pas dans le premier écran : des questions dont le délai tombe d'ici après-demain.
   const principales = phrases.filter((p) => !p.secondaire);
   if (principales.length > 0 && principales.length < phrases.length) {
-    const morceaux = morceauxAussi(c, d);
-    phrases.splice(0, phrases.length, ...principales);
-    if (morceaux.length > 0) phrases.push(secondaire([{ texte: "Aussi : " }, ...morceaux, { texte: "." }]));
+    const urgentes = phrases.filter((p) => p.secondaire && p.urgente);
+    phrases.splice(0, phrases.length, ...principales, ...urgentes);
   }
 
   let resultat: Phrase[];
@@ -400,17 +411,6 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
     resultat[0] = Object.assign([{ texte: `${d.entreprise} : `, entreprise: true }, debut, ...reste], { secondaire: resultat[0].secondaire });
   }
   return resultat;
-}
-
-/** « des questions à poser, neuf lettres et offres bloquées, un devis qui attend un prix » : la suite, en morceaux courts. */
-function morceauxAussi(c: ChiffresDuJour, d: DonneesPhrase): Morceau[] {
-  const parties: Morceau[] = [];
-  if (c.questionsAEnvoyer > 0) parties.push({ texte: c.questionsAEnvoyer === 1 ? "des questions à poser" : `des questions à poser pour ${nombreEnLettres(c.questionsAEnvoyer, true)} offres` });
-  if (c.enAttenteInfos > 0) parties.push({ texte: `${lettresEtOffres(c.enAttenteInfos, d.enAttente)} ${c.enAttenteInfos > 1 ? "bloquées" : "bloquée"}` });
-  if (c.devisAEnvoyer > 0) parties.push({ texte: c.devisAEnvoyer === 1 ? "un devis à envoyer" : `${nombreEnLettres(c.devisAEnvoyer)} devis à envoyer`, fort: true });
-  if (c.devisACompleter > 0) parties.push({ texte: c.devisACompleter === 1 ? "un devis qui attend un prix" : `${nombreEnLettres(c.devisACompleter)} devis qui attendent des prix`, fort: true });
-  if (c.relances > 0) parties.push({ texte: `${nombreEnLettres(c.relances, true)} relance${c.relances > 1 ? "s" : ""} à faire` });
-  return parties.flatMap((m, i) => (i === 0 ? [m] : [{ texte: ", " }, m]));
 }
 
 /** La phrase en texte suivi (lecteurs d'écran, tests). */
@@ -544,40 +544,59 @@ export function entreprisesCochees(l: Pick<LigneChantier, "entreprisesChantier">
 
 /**
  * Ce qui manque à un ensemble de lettres bloquées (lettre.manques de chaque ligne), sans « il manque » : « à qui écrire, vos
- * coordonnées ou des informations dans le texte ». null si aucune ligne ne le dit.
+ * coordonnées ou des informations ». null si aucune ligne ne le dit.
  */
 export function manquesDesBloquees(lignes: readonly Pick<LigneChantier, "lettre">[]) {
   const sortes: string[] = [];
   if (lignes.some((l) => l.lettre?.manques.destinataire)) sortes.push("à qui écrire");
   if (lignes.some((l) => (l.lettre?.manques.fiche ?? 0) > 0)) sortes.push("vos coordonnées");
-  if (lignes.some((l) => (l.lettre?.manques.texte ?? 0) > 0)) sortes.push("des informations dans le texte");
+  if (lignes.some((l) => (l.lettre?.manques.texte ?? 0) > 0)) sortes.push("des informations");
   if (sortes.length === 0) return null;
   if (sortes.length === 1) return sortes[0];
   return `${sortes.slice(0, -1).join(", ")} ou ${sortes[sortes.length - 1]}`;
 }
 
+/** « de Chauffage », « d'Uniform », « d'APS Concept Carrelage » : la préposition, élidée devant une voyelle ou un h muet. */
+export function deNom(nom: string) {
+  return /^[aeiouyhàâäéèêëîïôöùûüAEIOUYHÀÂÄÉÈÊËÎÏÔÖÙÛÜ]/u.test(nom.trim()) ? `d'${nom.trim()}` : `de ${nom.trim()}`;
+}
+
 /**
- * Les rappels repris de l'ancien calcul (plan du jour) dits avec les mots de l'écran : plus de « feuille », de « trous » ni de
- * « liasse ». titre et detail tels que computeDayPlan les écrit.
+ * Les rappels de l'ancien calcul (plan du jour), dits par l'écran à partir de leur sorte : le libellé est écrit ici, jamais
+ * repris de l'ancienne phrase (qui parlait de « feuille » et de « trous »). Les sortes sans mot ancien gardent leur phrase.
+ * entreprises : noms des entreprises que le rappel concerne.
  */
-export function motsDuRappel(sorte: string, titre: string, detail: string | null): { titre: string; detail: string | null } {
-  let t = titre;
+export function rappelEnClair(sorte: string, titre: string, detail: string | null, entreprises: readonly string[]): { titre: string; detail: string | null } {
   if (sorte === "mise_en_route") {
-    t = /^Remplissez la fiche (?:de |d'|du |des )?(.+)$/u.test(titre) && !/feuille/u.test(titre)
-      ? titre.replace(/^Remplissez la fiche (?:de |d'|du |des )?/u, "Complétez les coordonnées de ")
-      : "Complétez les coordonnées de vos entreprises";
+    return {
+      titre: entreprises.length === 1 ? `Complétez les coordonnées ${deNom(entreprises[0])}` : "Complétez les coordonnées de vos entreprises",
+      detail: "Elles servent dans vos lettres et vos offres.",
+    };
   }
-  const propre = (texte: string) =>
-    texte
-      .replace(/rempliront (\d+) trous/gu, "compléteront $1 informations manquantes")
-      .replace(/remplira 1 trou/gu, "complétera 1 information manquante")
-      .replace(/(\d+)\s+trous\b/gu, "$1 informations manquantes")
-      .replace(/\b1\s+trou\b/gu, "1 information manquante")
-      .replace(/\bdes trous\b/gu, "des informations manquantes")
-      .replace(/\btrous?\b/gu, "informations manquantes")
-      .replace(/\bla feuille des entreprises\b/gu, "les coordonnées de vos entreprises")
-      .replace(/\bfeuilles?\b/gu, "coordonnées")
-      .replace(/\bliasses?\b/gu, "groupe")
-      .replace(/\btirages?\b/gu, "lecture");
-  return { titre: propre(t), detail: detail ? propre(detail) : null };
+  return { titre, detail };
+}
+
+/** « Demain 12 h », « Après-demain 16 h 30 », « Demain avant minuit » : le délai d'une offre, court, comme la maquette. */
+export function delaiCourt(l: Pick<LigneChantier, "delaiOffreJour" | "delaiOffreHeure">, aujourdhui: string) {
+  const quand = jourRelatif(jourDelaiOffre(l), aujourdhui);
+  if (!quand) return null;
+  if (l.delaiOffreHeure?.startsWith("24:00")) return `${majuscule(quand)} avant minuit`;
+  const m = /^(\d{2}):(\d{2})/.exec(l.delaiOffreHeure ?? "");
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return majuscule(quand);
+  return `${majuscule(quand)} ${Number(m[1])} h${m[2] === "00" ? "" : ` ${m[2]}`}`;
+}
+
+/** « Pas de nouveaux chantiers depuis 9 jours (dernière collecte le 6 novembre) ». */
+export function texteCollecte(derniere: string | null, aujourdhui: string) {
+  if (!derniere || !jourMois(derniere)) return "Aucune collecte n'a encore réussi : pas de nouveaux chantiers.";
+  const jours = ecartJours(derniere, aujourdhui) ?? 0;
+  const depuis = jours <= 1 ? "depuis hier" : `depuis ${jours} jours`;
+  return `Pas de nouveaux chantiers ${depuis} (dernière collecte le ${jourMois(derniere)})`;
+}
+
+/** « Chauffage et Plâtrerie » ; au-delà de deux : « Menuiserie + 4 autres », l'entreprise choisie à l'écran en premier. */
+export function listeCourte(noms: readonly string[], premier?: string | null) {
+  const ordre = premier && noms.includes(premier) ? [premier, ...noms.filter((n) => n !== premier)] : [...noms];
+  if (ordre.length <= 2) return listeNoms(ordre);
+  return `${ordre[0]} + ${ordre.length - 1} autres`;
 }

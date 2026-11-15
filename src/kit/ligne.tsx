@@ -41,7 +41,7 @@ type Actions = {
  * Après ✕ ou ✓ au clavier, le rond touché disparaît : le focus va sur « Annuler » du message de retour (qui attend tant qu'il a
  * le focus), sinon sur la ligne suivante, sinon sur la précédente. Au doigt ou à la souris, rien ne bouge (le message part seul).
  */
-function deciderPuisGarderLeFocus(event: React.MouseEvent<HTMLButtonElement>, action: () => void) {
+export function deciderPuisGarderLeFocus(event: React.MouseEvent<HTMLButtonElement>, action: () => void) {
   const clavier = event.currentTarget.matches(":focus-visible") || event.detail === 0;
   const ligne = event.currentTarget.closest("[data-ligne]");
   action();

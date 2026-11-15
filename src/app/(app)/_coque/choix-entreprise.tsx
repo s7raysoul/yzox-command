@@ -26,8 +26,14 @@ export function ChoixEntreprise({ forme = "defile", className }: { forme?: "defi
     // Téléphone : la pastille choisie est ramenée au milieu de la rangée qui défile, sans faire bouger la page (calcul sur les
     // boîtes à l'écran : juste quel que soit le parent positionné).
     const conteneur = rangee.current;
-    const pastille = conteneur?.querySelector<HTMLElement>('[aria-pressed="true"]');
-    if (forme !== "defile" || !conteneur || !pastille || conteneur.scrollWidth <= conteneur.clientWidth) return;
+    if (forme !== "defile" || !conteneur) return;
+    // Retour à « Toutes » : la rangée des entreprises revient au début.
+    if (choisie === null) {
+      conteneur.scrollLeft = 0;
+      return;
+    }
+    const pastille = conteneur.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!pastille || conteneur.scrollWidth <= conteneur.clientWidth) return;
     const c = conteneur.getBoundingClientRect();
     const p = pastille.getBoundingClientRect();
     conteneur.scrollLeft += p.left - c.left - (c.width - p.width) / 2;
@@ -72,7 +78,7 @@ export function ChoixEntreprise({ forme = "defile", className }: { forme?: "defi
         ref={rangee}
         // La rangée garde 6 px autour des pastilles pour l'anneau de focus (3 px + 2 px d'écart) ; elle va jusqu'au bord droit de
         // l'écran, avec un fondu qui montre la suite.
-        className="-my-1.5 -mr-4 flex min-w-0 flex-1 gap-2 overflow-x-auto py-1.5 pr-4 pl-1.5 [mask-image:linear-gradient(to_right,transparent,black_6px,black_calc(100%-28px),transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="-my-1.5 -mr-4 flex min-w-0 flex-1 gap-2 overflow-x-auto py-1.5 pr-4 pl-3 [mask-image:linear-gradient(to_right,transparent,black_20px,black_calc(100%-28px),transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {autres.map(pastille)}
       </div>

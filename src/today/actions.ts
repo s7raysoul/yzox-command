@@ -85,12 +85,12 @@ export async function setWorksStart(
 /**
  * « Ne pas l'envoyer » (devis prêt jamais envoyé) : le devis est classé perdu et ne revient plus parmi les choses à faire. Il
  * n'entre ni dans le Suivi ni dans les statistiques (envoyés seulement) ; envoyé plus tard, il rouvre son suivi. avant : son
- * résultat d'avant, à rendre à undoDismissReadyQuote pour « Annuler ».
+ * résultat et sa date d'avant, à rendre à undoDismissReadyQuote pour « Annuler ».
  */
-export async function dismissReadyQuote(quoteId: string): Promise<ActionResult & { avant?: string | null }> {
+export async function dismissReadyQuote(quoteId: string): Promise<ActionResult & { avant?: { outcome: string | null; date: string | null } }> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
-  const { data: lu } = await supabase.from("quotes").select("outcome").eq("id", quoteId).maybeSingle();
+  const { data: lu } = await supabase.from("quotes").select("outcome, outcome_updated_at").eq("id", quoteId).maybeSingle();
   if (!lu) return { error: "Devis introuvable." };
   const { data, error } = await supabase
     .from("quotes")
@@ -104,18 +104,22 @@ export async function dismissReadyQuote(quoteId: string): Promise<ActionResult &
   if (!data?.length) return { error: "Ce devis a déjà été envoyé ou classé." };
   // La mise en page compte aussi les choses à faire (pastille de l'icône de l'application).
   revalidatePath("/", "layout");
-  return { message: "Noté : ce devis ne sera pas proposé à l'envoi.", avant: lu.outcome };
+  return { message: "Noté : ce devis ne sera pas proposé à l'envoi.", avant: { outcome: lu.outcome, date: lu.outcome_updated_at } };
 }
 
-/** « Annuler » de « Ne pas l'envoyer » : le devis reprend son résultat d'avant, s'il est toujours classé perdu et jamais envoyé. */
-export async function undoDismissReadyQuote(quoteId: string, avant: string | null): Promise<ActionResult> {
+/**
+ * « Annuler » de « Ne pas l'envoyer » : le devis reprend son résultat et sa date d'avant (pas l'heure de l'annulation), s'il est
+ * toujours classé perdu et jamais envoyé.
+ */
+export async function undoDismissReadyQuote(quoteId: string, avant: string | null, date: string | null): Promise<ActionResult> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
   const resultats = ["en_attente", "reponse", "visite", "devis"];
   if (avant !== null && !resultats.includes(avant)) return { error: "Annulation impossible." };
+  if (date !== null && Number.isNaN(Date.parse(date))) return { error: "Annulation impossible." };
   const { data, error } = await supabase
     .from("quotes")
-    .update({ outcome: avant as "en_attente" | "reponse" | "visite" | "devis" | null, outcome_updated_at: new Date().toISOString() })
+    .update({ outcome: avant, outcome_updated_at: date })
     .eq("id", quoteId)
     .eq("outcome", "perdu")
     .is("sent_at", null)

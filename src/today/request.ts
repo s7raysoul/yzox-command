@@ -1,7 +1,7 @@
 import { cache } from "react";
 import { getChoix, getEntrepriseAppareil } from "@/companies/choix-serveur";
 import { requireUser } from "@/lib/auth";
-import { computeDayCounts, computeDayPlan, readPlanCompanies } from "./plan";
+import { computeDayCounts, computeRappels, readPlanCompanies } from "./plan";
 import type { DayCounts } from "./types";
 
 // Décomptes et plan du jour de la requête en cours (pastilles de la mise en page, anciens écrans, et la partie « Aussi à faire »
@@ -23,11 +23,9 @@ export const getDayCounts = cache(async (): Promise<DayCounts> => {
 /** Entreprises du plan du jour, lues une fois par requête. */
 export const getPlanCompanies = cache(async () => readPlanCompanies((await requireUser()).supabase));
 
-/** Plan du jour du choix de l'appareil, avec les décomptes déjà lancés par la mise en page (une seule lecture). */
-export const getDayPlan = cache(async () => {
+/** Rappels de « Aussi à faire » (écran Aujourd'hui) du choix de l'appareil, avec les décomptes déjà lancés par la mise en page. */
+export const getRappels = cache(async () => {
   const { supabase } = await requireUser();
-  const counts = getDayCounts();
-  const companies = getPlanCompanies();
   const choix = await getChoix();
-  return computeDayPlan(supabase, new Date(), counts, companies, choix?.id ?? null);
+  return computeRappels(supabase, new Date(), getDayCounts(), getPlanCompanies(), choix?.id ?? null);
 });

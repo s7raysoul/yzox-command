@@ -1,4 +1,4 @@
-import { Check, FileText, Hand, Inbox, Send, X, type LucideIcon } from "lucide-react";
+import { Check, FileText, Handshake, Inbox, Send, X, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { cn } from "./cn";
 
@@ -15,7 +15,7 @@ export const ETAPES: readonly Etape[] = [
   { cle: "garde", libelle: "Gardé", pluriel: "Gardés", icone: Check },
   { cle: "contacte", libelle: "Contacté", pluriel: "Contactés", icone: Send },
   { cle: "devis", libelle: "Devis", pluriel: "Devis", icone: FileText },
-  { cle: "signe", libelle: "Signé", pluriel: "Signés", icone: Hand },
+  { cle: "signe", libelle: "Signé", pluriel: "Signés", icone: Handshake },
 ];
 
 type RailProps = {

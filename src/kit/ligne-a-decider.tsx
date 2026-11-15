@@ -1,0 +1,120 @@
+import { Check, History, X } from "lucide-react";
+import Link from "next/link";
+import { useId } from "react";
+import { BoutonRond } from "./bouton";
+import { cn } from "./cn";
+import { deciderPuisGarderLeFocus } from "./ligne";
+import { Pastille } from "./pastille";
+
+// Ligne à décider v4 (appels d'offres qui ferment, chantiers à trier) : le texte garde toute la largeur de la carte, les ronds
+// ✕ ✓ ne la lui volent pas.
+//   1re ligne : le lieu (« Bex, VD ») à gauche, le délai en gras à droite (« Demain 12 h »), jamais coupé ;
+//   2e        : ce qui se fait, sur deux lignes entières ;
+//   3e        : pour quelles entreprises, à gauche, et les ronds ✕ ✓ à droite (ou l'état de la décision, et « Changer »).
+// Toute la ligne s'ouvre au toucher (lien étendu sur le lieu) ; les ronds restent des boutons à part, au-dessus.
+
+export type LigneADeciderProps = {
+  lieu: string;
+  /** « VD » : écrit après le lieu, en gris. */
+  canton?: string | null;
+  /** Le délai, à droite de la première ligne (« Demain 12 h ») ; presse : en orangé. */
+  delai?: { texte: string; presse?: boolean } | null;
+  /** Ce qui se fait (deux lignes au plus). */
+  objet?: React.ReactNode;
+  /** Pour quelles entreprises (« Chauffage et Plâtrerie », « Menuiserie + 4 autres »). */
+  entreprises?: React.ReactNode;
+  href?: string;
+  ecarter: { label: string; onClick: () => void };
+  garder: { label: string; onClick: () => void };
+  /** Décision prise : les ronds laissent la place à l'état ; la ligne reste en place. */
+  decision?: "garde" | "ecarte" | "plus_tard" | null;
+  /** Une écriture est en cours sur cette ligne : ni ✕ ni ✓ (aucune seconde décision ne part). */
+  enCours?: boolean;
+  /** À côté de l'état : un geste qui précise la décision (« Changer »). */
+  apresDecision?: React.ReactNode;
+  /** Erreur de cette ligne (la décision n'a pas pu s'écrire), dite sur la ligne même, sans effacer le message d'une autre. */
+  erreur?: string | null;
+  /** Ligne posée sur une tuile grise : le rond ✕ passe en blanc. */
+  surTuile?: boolean;
+  className?: string;
+};
+
+export function LigneADecider({
+  lieu,
+  canton,
+  delai,
+  objet,
+  entreprises,
+  href,
+  ecarter,
+  garder,
+  decision = null,
+  enCours = false,
+  apresDecision,
+  erreur,
+  surTuile = false,
+  className,
+}: LigneADeciderProps) {
+  const id = useId();
+  const titre = (
+    <>
+      {lieu}
+      {canton && <span className="font-normal text-encre-2">{`, ${canton}`}</span>}
+    </>
+  );
+  return (
+    <div
+      data-ligne
+      className={cn(
+        "relative px-[18px] py-3 transition-opacity motion-reduce:transition-none",
+        (decision === "ecarte" || decision === "plus_tard") && "opacity-60",
+        href && "hover:bg-carte-2/60 has-[[data-ouvre]:focus-visible]:outline-3 has-[[data-ouvre]:focus-visible]:-outline-offset-3 has-[[data-ouvre]:focus-visible]:outline-focus group-data-[ton=presse]/carte:hover:bg-presse-filet/40",
+        className,
+      )}
+    >
+      <div className="flex items-baseline justify-between gap-3">
+        {href ? (
+          <Link
+            href={href}
+            data-ouvre
+            aria-describedby={`${id}-d`}
+            className="min-w-0 text-courant leading-[1.3] font-semibold [overflow-wrap:anywhere] after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
+          >
+            {titre}
+          </Link>
+        ) : (
+          <span className="min-w-0 text-courant leading-[1.3] font-semibold [overflow-wrap:anywhere]">{titre}</span>
+        )}
+        {delai && (
+          <span className={cn("shrink-0 text-right text-courant font-bold whitespace-nowrap", delai.presse ? "text-presse" : "text-encre")}>{delai.texte}</span>
+        )}
+      </div>
+      <div id={`${id}-d`}>
+        {objet && <p className="mt-0.5 line-clamp-2 text-second text-encre-2">{objet}</p>}
+      </div>
+      <div className="mt-1.5 flex min-h-12 items-center justify-between gap-3">
+        <span className="min-w-0 text-second font-semibold text-encre [overflow-wrap:anywhere]">{entreprises}</span>
+        <span className="relative z-10 flex shrink-0 items-center gap-2">
+          {decision ? (
+            <>
+              <Pastille ton={decision === "garde" ? "action" : "neutre"} icone={decision === "garde" ? Check : decision === "plus_tard" ? History : X}>
+                {decision === "garde" ? "Gardé" : decision === "plus_tard" ? "Plus tard" : "Écarté"}
+              </Pastille>
+              {apresDecision}
+            </>
+          ) : enCours ? null : (
+            <>
+              <BoutonRond icone={X} label={ecarter.label} variante={surTuile ? "blanc" : "doux"} onClick={(e) => deciderPuisGarderLeFocus(e, ecarter.onClick)} className="[&_svg]:stroke-[2.6]" />
+              <BoutonRond icone={Check} label={garder.label} variante="principal" onClick={(e) => deciderPuisGarderLeFocus(e, garder.onClick)} className="[&_svg]:stroke-[2.6]" />
+            </>
+          )}
+        </span>
+      </div>
+      {erreur && (
+        <p role="alert" className="relative z-10 mt-1 text-second font-semibold text-erreur">
+          {erreur}
+        </p>
+      )}
+    </div>
+  );
+}

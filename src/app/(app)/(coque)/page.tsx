@@ -8,6 +8,7 @@ import {
   listeNoms,
   phraseDuMatin,
   manquesDesBloquees,
+  montantProvisoire,
   rangerAujourdhui,
 } from "@/chantiers/aujourdhui";
 import { lirePage, LIGNES_MAX, type PageChantiers } from "@/chantiers/lecture";
@@ -21,7 +22,9 @@ import { Carte, LienCarte } from "@/kit/carte";
 import { ColonnesEtapes } from "@/kit/colonnes-etapes";
 import { EtatVide } from "@/kit/etat-vide";
 import { Lueur } from "@/kit/lueur";
-import { getDayPlan } from "@/today/request";
+import { getRappels } from "@/today/request";
+import { appartient } from "@/chantiers/rail";
+import { formatChf } from "@/offers/outcomes";
 import type { Geste } from "@/today/types";
 import { CarteADecider, CarteARelire, CarteATrier, ColonneNouveaux, LectureImpossible, TuileDevis, type Groupe } from "./_aujourdhui/a-trier";
 import {
@@ -30,12 +33,12 @@ import {
   CarteARendre,
   clientsAFaire,
   ContenuEtape,
-  LIEN_ETAPE,
   PhraseDuMatin,
   pretsDesChiffres,
   Raccourcis,
   VIDE_COLONNE,
   VosChantiers,
+  type EtatCollecte,
   type Noms,
 } from "./_aujourdhui/cartes";
 import { Decisions, type EntrepriseCourte } from "./_aujourdhui/decisions";
@@ -103,14 +106,14 @@ export default async function AujourdhuiPage() {
     );
   }
 
-  const [rail, sante, plan] = await Promise.all([
+  const [rail, sante, rappels] = await Promise.all([
     lireRail(supabase, choix ? [choix.id] : null).catch((error: unknown) => {
       console.error("Aujourd'hui : lecture des chantiers", error);
       return null;
     }),
     collectionHealth(supabase).catch(() => null),
-    getDayPlan().catch((error: unknown) => {
-      console.error("Aujourd'hui : plan du jour", error);
+    getRappels().catch((error: unknown) => {
+      console.error("Aujourd'hui : rappels", error);
       return null;
     }),
   ]);
@@ -135,31 +138,34 @@ export default async function AujourdhuiPage() {
   const noms: Noms = (ids) => listeNoms(ids.flatMap((id) => (court.has(id) ? [court.get(id)!] : [])));
   const entrepriseChoisie = choix ? (court.get(choix.id) ?? null) : null;
 
-  // Plan du jour (autre source) : seulement « Aussi à faire » (documents, coordonnées, suites à donner), que le rail ne porte
-  // pas. Les clients qui attendent une réponse viennent du rail (liste messages_clients), jamais du plan : pas de doublon.
-  const gestes: Geste[] = (plan?.gestures ?? []).filter((g) => g.kind !== "client");
+  // Rappels de l'ancien calcul (autre source) : seulement « Aussi à faire » (documents, coordonnées, suites à donner), que le
+  // rail ne porte pas. Les clients qui attendent une réponse viennent du rail (liste messages_clients) : pas de doublon.
+  const gestes: Geste[] = rappels ?? [];
   const clients = clientsAFaire(vue.clients, jour, noms);
 
   const phrases = phraseDuMatin(
     donneesPhrase(jour, c, vue, { entreprise: entrepriseChoisie }),
   );
   const items = aFaire(vue, jour, noms);
-  const manques = manquesDesBloquees(vue.enAttente);
+  const manquesLu = manquesDesBloquees(vue.enAttente);
+  const manques = manquesLu ?? "à qui écrire ou une information";
   const prets = pretsDesChiffres(c);
   const detail = detailNouveau(c);
   // Seuls les vrais groupes se mettent de côté en bloc (ceux que decide_liasse vise) ; ce sont ceux des lignes « en_bloc ».
   const groupes: Groupe[] = c.groupes.flatMap((g) => (g.groupe === "autre_metier" || g.groupe === "sans_contact" ? [{ groupe: g.groupe, n: g.n }] : []));
-  const horsMetier = c.horsRail.hors_metier;
-  // Huit lignes à trier : trois montrées au téléphone, quatre sur ordinateur, et de quoi combler quand une ligne décidée part.
+  // Huit lignes à trier : trois montrées (téléphone et ordinateur), et de quoi combler quand une ligne décidée part.
   const aTrier = vue.aTrier.slice(0, 8);
   const aRendre = c.offresGardeesARendre;
 
-  // Collecte en retard : la dernière réussie date d'avant hier (plus d'un jour).
+  // Collecte en retard : la dernière réussie date d'avant hier (plus d'un jour) ; lecture manquée : on dit qu'on ne sait pas.
   const derniere = sante?.lastSuccessAt ? todayZurich(new Date(sante.lastSuccessAt)) : null;
-  const collecte = sante !== null && (derniere === null || derniere < ajouterJours(jour, -1)) ? { derniere } : null;
+  const collecte: EtatCollecte =
+    sante === null ? { inconnue: true } : derniere === null || derniere < ajouterJours(jour, -1) ? { derniere } : null;
+  // « Complétez les coordonnées » ne se répète pas quand les lettres bloquées le disent déjà.
+  const sansCoordonnees = c.enAttenteInfos > 0 && Boolean(manquesLu?.includes("vos coordonnées"));
 
   const etape = (code: "garde" | "contacte" | "signe") =>
-    c.etapes[code] > 0 ? <ContenuEtape etape={code} nombre={c.etapes[code]} lignes={vue.parEtape[code]} noms={noms} /> : undefined;
+    c.etapes[code] > 0 ? <ContenuEtape nombre={c.etapes[code]} lignes={vue.parEtape[code]} noms={noms} /> : undefined;
   const devisMontres = vue.parEtape.devis.slice(0, 4);
   const devisAutres = Math.max(0, c.etapes.devis - devisMontres.length);
   const lienDevis = (l: (typeof devisMontres)[number]) =>
@@ -191,9 +197,9 @@ export default async function AujourdhuiPage() {
             <CarteARelire clients={clients} items={items} prets={prets} enAttente={c.enAttenteInfos} manques={manques} />
           </div>
           <div className="flex min-w-0 flex-col gap-3.5 lg:gap-5">
-            <CarteATrier jour={jour} aTrier={c.aTrier} lignes={aTrier} groupes={groupes} horsMetier={horsMetier} entrepriseChoisie={entrepriseChoisie} />
+            <CarteATrier jour={jour} aTrier={c.aTrier} lignes={aTrier} groupes={groupes} />
             <VosChantiers chiffres={c} detail={detail} />
-            <AussiAFaire gestes={gestes} erreur={plan === null} />
+            <AussiAFaire gestes={gestes} erreur={rappels === null} sansCoordonnees={sansCoordonnees} />
           </div>
         </div>
 
@@ -204,8 +210,8 @@ export default async function AujourdhuiPage() {
             {
               nombre: c.etapes.nouveau,
               contenu:
-                c.etapes.nouveau > 0 || groupes.length > 0 || horsMetier > 0 ? (
-                  <ColonneNouveaux jour={jour} aTrier={c.aTrier} detail={detailNouveau(c, false)} lignes={aTrier} groupes={groupes} horsMetier={horsMetier} />
+                c.etapes.nouveau > 0 || groupes.length > 0 ? (
+                  <ColonneNouveaux jour={jour} aTrier={c.aTrier} detail={detailNouveau(c, false)} lignes={aTrier} groupes={groupes} />
                 ) : undefined,
               vide: VIDE_COLONNE.nouveau,
             },
@@ -216,13 +222,16 @@ export default async function AujourdhuiPage() {
               contenu: c.etapes.devis > 0 && (
                 <>
                   {devisMontres.map((l) => (
-                    <TuileDevis key={l.cle} l={l} href={lienDevis(l)} qui={noms(l.entreprises)} />
+                    <TuileDevis
+                      key={l.cle}
+                      l={l}
+                      href={lienDevis(l)}
+                      qui={noms(l.entreprises)}
+                      montant={l.devis?.ht != null ? montantProvisoire(formatChf(l.devis.ht), appartient(l, "devis_a_completer")) : null}
+                    />
                   ))}
-                  {devisAutres > 0 && (
-                    <LienCarte href={LIEN_ETAPE.devis} className="min-h-12 justify-start px-1.5 text-[15px]">
-                      {devisAutres === 1 ? "Voir l'autre" : `Voir les ${devisAutres} autres`}
-                    </LienCarte>
-                  )}
+                  {/* Pas de lien tant que la liste des chantiers par étape n'existe pas (lot suivant). */}
+                  {devisAutres > 0 && <p className="px-1.5 py-2 text-second font-semibold text-encre-2">{devisAutres === 1 ? "Et 1 autre" : `Et ${devisAutres} autres`}</p>}
                   <LienCarte href={NOUVEAU_DEVIS.href} className="min-h-12 justify-start px-1.5 text-[15px]">
                     Nouveau devis sur plans
                   </LienCarte>
@@ -234,7 +243,7 @@ export default async function AujourdhuiPage() {
           ]}
         />
         <div className="hidden xl:block xl:max-w-[720px]">
-          <AussiAFaire gestes={gestes} erreur={plan === null} />
+          <AussiAFaire gestes={gestes} erreur={rappels === null} sansCoordonnees={sansCoordonnees} />
         </div>
       </div>
     </Decisions>
