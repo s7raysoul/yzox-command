@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ETAPES, GROUPES, HORS_RAIL, LISTES, appartient, libelleBlocage, lireChiffres, lireLigne, type LigneBrute } from "./rail";
+import { ETAPES, GROUPES, HORS_RAIL, LISTES, appartient, decidableEnBloc, libelleBlocage, lireChiffres, lireLigne, type LigneBrute } from "./rail";
 
 const BRUTE: LigneBrute = {
   cle: "p:00000000-0000-4000-8000-000000000001",
@@ -59,7 +59,7 @@ const CHIFFRES = {
     { groupe: "sans_contact", n: 80, prochaine_echeance: "2026-11-15" },
   ],
   etapes: { nouveau: 72, garde: 9, contacte: 0, devis: 1, signe: 0 },
-  hors_rail: { perdu: 0, delai_passe: 1, mis_de_cote: 0, ecarte: 0, plus_tard: 0, en_bloc: 82, clos: 175, reserve: 815 },
+  hors_rail: { perdu: 0, delai_passe: 1, mis_de_cote: 0, ecarte: 0, plus_tard: 0, en_bloc: 82, hors_metier: 0, clos: 175, reserve: 815 },
 };
 
 test("les cinq étapes, dans l'ordre du rail", () => {
@@ -142,4 +142,14 @@ test("libelleBlocage : le nombre d'informations ou de prix manquants", () => {
   assert.equal(libelleBlocage({ blocage: "prix_manquant", aCompleter: 0, prixManquants: 1 }), "Prix manquant (1)");
   assert.equal(libelleBlocage({ blocage: "sans_destinataire", aCompleter: 2, prixManquants: 0 }), "Destinataire à trouver");
   assert.equal(libelleBlocage({ blocage: null, aCompleter: 0, prixManquants: 0 }), null);
+});
+
+test("décision en bloc : seulement les groupes du Tri, jamais un lot d'une autre entreprise", () => {
+  const groupe = lireLigne({ ...BRUTE, etape: null, hors_rail: "en_bloc", rang: 0, blocage: null, liasse_regle: "autre_metier", listes: ["en_bloc"] });
+  const autre = lireLigne({ ...BRUTE, etape: null, hors_rail: "hors_metier", rang: 0, blocage: null, sous_etat: "hors_metier", listes: ["hors_metier"] });
+  assert.equal(decidableEnBloc(groupe), true);
+  assert.equal(decidableEnBloc(autre), false);
+  assert.equal(decidableEnBloc(lireLigne(BRUTE)), false);
+  assert.equal(HORS_RAIL.hors_metier, "Lot d'une autre entreprise");
+  assert.throws(() => lireChiffres({ ...CHIFFRES, hors_rail: { ...CHIFFRES.hors_rail, hors_metier: undefined } }), /hors_metier manquant/);
 });

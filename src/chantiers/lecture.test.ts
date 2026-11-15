@@ -70,7 +70,7 @@ const CHIFFRES = {
   groupes: 0,
   groupes_detail: [],
   etapes: { nouveau: 0, garde: 0, contacte: 0, devis: 1, signe: 0 },
-  hors_rail: { perdu: 0, delai_passe: 0, mis_de_cote: 0, ecarte: 0, plus_tard: 0, en_bloc: 0, clos: 0, reserve: 0 },
+  hors_rail: { perdu: 0, delai_passe: 0, mis_de_cote: 0, ecarte: 0, plus_tard: 0, en_bloc: 0, hors_metier: 0, clos: 0, reserve: 0 },
 };
 
 test("lirePage : une lecture donne les nombres et les lignes de la liste", async () => {
