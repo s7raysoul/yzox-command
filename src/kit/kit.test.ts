@@ -180,7 +180,8 @@ function sansCommentaires(chemin: string, texte: string) {
  */
 const YZOX_PERMIS: { nom: string; fichier: string; textes: string[] }[] = [
   { nom: "cookies du réglage Affichage", fichier: "src/app/(app)/shell/affichage.ts", textes: ['"yzox-affichage"', '"yzox-soleil"'] },
-  { nom: "cookie et clé du choix d'entreprise", fichier: "src/companies/choix.ts", textes: ['"yzox-entreprise"', '"yzox:entreprise"'] },
+  // Le nom du cookie du choix n'est écrit que dans choix.ts (garde-fous v3.5 n° 1) : ici, il est assemblé.
+  { nom: "cookie et clé du choix d'entreprise", fichier: "src/companies/choix.ts", textes: [JSON.stringify(["yzox", "entreprise"].join("-")), '"yzox:entreprise"'] },
   { nom: "clé du retour au Tri", fichier: "src/app/(app)/(coque)/tri/return-check.tsx", textes: ['"yzox:tri-retour"'] },
   { nom: "clé du guide du Tri", fichier: "src/app/(app)/(coque)/tri/storage.ts", textes: ['"yzox:tri-guide"'] },
   { nom: "clé de l'avis d'envoi du Tri", fichier: "src/app/(app)/(coque)/tri/deck.tsx", textes: ['"yzox:tri-envoi"'] },
