@@ -8,20 +8,20 @@ import { COOKIE_ENTREPRISE, lireEntreprise } from "./choix";
 // Choix d'entreprise de cet appareil, côté serveur : le seul endroit où le cookie se lit (l'action ne fait que le poser ou
 // l'effacer). Tout est mis en cache pour la requête : la mise en page, la page et les décomptes partagent une seule lecture.
 
-/** Entreprise du choix : son sceau (lettres avec voisines, matière), son nom court et ses codes CFC. */
-export type EntrepriseChoix = CompanyMark & { cfcCodes: string[] };
+/** Entreprise du choix : son sceau (lettres avec voisines, matière), son nom court (celui de la fiche, lu par nomCourt) et ses codes CFC. */
+export type EntrepriseChoix = CompanyMark & { cfcCodes: string[]; short_name: string | null };
 
 /** Entreprises lues et réussite de la lecture : un échec ne doit pas passer pour « aucune entreprise active » (cookie gardé). */
 const lireEntreprises = cache(async (): Promise<{ actives: EntrepriseChoix[]; lu: boolean }> => {
   const { supabase } = await requireUser();
-  const { data, error } = await supabase.from("companies").select("id, name, mark_letters, cfc_codes, is_active").order("name");
+  const { data, error } = await supabase.from("companies").select("id, name, short_name, mark_letters, cfc_codes, is_active").order("name");
   if (error || !data) {
     console.error("Choix d'entreprise : lecture des entreprises impossible", error?.message);
     return { actives: [], lu: false };
   }
   // Les inactives comptent comme voisines pour les lettres du sceau (« FSC », « FSP »), comme partout ailleurs.
   const marks = companyMarksFrom(data);
-  const actives = data.filter((c) => c.is_active).map((c) => ({ ...marks.get(c.id)!, cfcCodes: c.cfc_codes }));
+  const actives = data.filter((c) => c.is_active).map((c) => ({ ...marks.get(c.id)!, cfcCodes: c.cfc_codes, short_name: c.short_name }));
   return { actives, lu: true };
 });
 

@@ -1,0 +1,145 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { ETAPES, GROUPES, HORS_RAIL, LISTES, appartient, libelleBlocage, lireChiffres, lireLigne, type LigneBrute } from "./rail";
+
+const BRUTE: LigneBrute = {
+  cle: "p:00000000-0000-4000-8000-000000000001",
+  project_id: "00000000-0000-4000-8000-000000000001",
+  quote_id: null,
+  etape: "garde",
+  hors_rail: null,
+  rang: 2,
+  sous_etat: "a_completer",
+  blocage: "infos_manquantes",
+  company_ids: ["00000000-0000-4000-8000-0000000000e1"],
+  sorte: "enquete",
+  canton: "VD",
+  commune: "[Essai] Commune",
+  titre: "[Essai] Construction d'une villa",
+  architecte: "[Essai] Bureau",
+  client: null,
+  echeance_type: "fin_enquete",
+  echeance_on: "2026-11-26",
+  echeance_at: null,
+  inquiry_end: "2026-11-26",
+  offer_deadline: null,
+  questions_on: null,
+  relance_on: null,
+  sent_via: null,
+  entre_le: "2026-11-10T08:00:00+00:00",
+  trous: 3,
+  prix_manquants: 0,
+  liasse_regle: null,
+  tri: null,
+  a_rendre: false,
+  a_relire: false,
+  questions_a_envoyer: false,
+  en_attente_infos: true,
+  devis_a_envoyer: false,
+  devis_a_completer: false,
+  relance_a_faire: false,
+  listes: ["en_attente_infos", "garde"],
+};
+
+const CHIFFRES = {
+  offres_a_rendre: 4,
+  offres_a_decider: 4,
+  a_trier: 68,
+  a_relire: 0,
+  questions_a_envoyer: 1,
+  questions_prochain_delai: "2026-11-17",
+  en_attente_infos: 9,
+  devis_a_envoyer: 0,
+  devis_a_completer: 1,
+  relances: 0,
+  en_bloc: 82,
+  groupes: 2,
+  groupes_detail: [
+    { groupe: "autre_metier", n: 2, prochaine_echeance: "2026-11-16" },
+    { groupe: "sans_contact", n: 80, prochaine_echeance: "2026-11-15" },
+  ],
+  etapes: { nouveau: 72, garde: 9, contacte: 0, devis: 1, signe: 0 },
+  hors_rail: { perdu: 0, delai_passe: 1, mis_de_cote: 0, ecarte: 0, plus_tard: 0, en_bloc: 82, clos: 175, reserve: 815 },
+};
+
+test("les cinq étapes, dans l'ordre du rail", () => {
+  assert.deepEqual(ETAPES.map((e) => e.libelle), ["Nouveau", "Gardé", "Contacté", "Devis", "Signé"]);
+  assert.deepEqual(ETAPES.map((e) => e.rang), [1, 2, 3, 4, 5]);
+});
+
+test("libellés visibles : aucun ancien mot (liasse, trou, visa, réserve)", () => {
+  const visibles = [...Object.values(HORS_RAIL), ...Object.values(GROUPES), ...ETAPES.flatMap((e) => [e.libelle, e.pluriel])];
+  for (const l of visibles) assert.doesNotMatch(l, /liasse|trou|visa|réserve|du jour/i, l);
+  assert.equal(HORS_RAIL.reserve, "Délai encore loin");
+});
+
+test("lireLigne : noms en français, nuls gardés, échéance groupée, listes", () => {
+  const l = lireLigne(BRUTE);
+  assert.equal(l.etape, "garde");
+  assert.equal(l.horsRail, null);
+  assert.equal(l.blocage, "infos_manquantes");
+  assert.deepEqual(l.echeance, { type: "fin_enquete", jour: "2026-11-26", instant: null });
+  assert.equal(l.enAttenteInfos, true);
+  assert.equal(l.aCompleter, 3);
+  assert.deepEqual(l.listes, ["en_attente_infos", "garde"]);
+  assert.ok(appartient(l, "garde") && appartient(l, "en_attente_infos") && !appartient(l, "a_relire"));
+});
+
+test("lireLigne : hors du rail, sans échéance ni entreprise", () => {
+  const l = lireLigne({
+    ...BRUTE, etape: null, hors_rail: "en_bloc", rang: 0, blocage: null, echeance_type: null, echeance_on: null, company_ids: null,
+    liasse_regle: "sans_contact", listes: ["en_bloc"],
+  });
+  assert.equal(l.horsRail, "en_bloc");
+  assert.equal(l.groupe, "sans_contact");
+  assert.equal(l.echeance, null);
+  assert.deepEqual(l.entreprises, []);
+});
+
+test("lireLigne : un code inconnu ou une ligne sans état lève une erreur", () => {
+  assert.throws(() => lireLigne({ ...BRUTE, etape: "termine" }), /étape inconnu/);
+  assert.throws(() => lireLigne({ ...BRUTE, blocage: "autre" }), /blocage inconnu/);
+  assert.throws(() => lireLigne({ ...BRUTE, tri: "en_bloc" }), /tri inconnu/);
+  assert.throws(() => lireLigne({ ...BRUTE, listes: ["inconnue"] }), /liste inconnu/);
+  assert.throws(() => lireLigne({ ...BRUTE, etape: null }), /étape ou un état/);
+  assert.throws(() => lireLigne({ ...BRUTE, hors_rail: "perdu" }), /étape ou un état/);
+  assert.throws(() => lireLigne({ ...BRUTE, etape: null, hors_rail: "toString" }), /hors du rail inconnu/);
+});
+
+test("lireChiffres : toutes les clés, en entiers, groupes et délai de questions", () => {
+  const c = lireChiffres(CHIFFRES);
+  assert.equal(c.aTrier, 68);
+  assert.equal(c.etapes.nouveau, c.offresADecider + c.aTrier, "Nouveau = offres + à trier");
+  assert.equal(c.enBloc, c.horsRail.en_bloc);
+  assert.deepEqual(c.groupes[0], { groupe: "autre_metier", n: 2, prochaineEcheance: "2026-11-16" });
+  assert.equal(c.questionsProchainDelai, "2026-11-17");
+  assert.equal(lireChiffres({ ...CHIFFRES, questions_prochain_delai: null }).questionsProchainDelai, null);
+});
+
+test("lireChiffres : une clé absente ou abîmée lève une erreur", () => {
+  const sans: Record<string, unknown> = { ...CHIFFRES };
+  delete sans.a_trier;
+  assert.throws(() => lireChiffres(sans), /a_trier manquant/);
+  assert.throws(() => lireChiffres({ ...CHIFFRES, relances: -1 }), /relances manquant/);
+  assert.throws(() => lireChiffres({ ...CHIFFRES, etapes: { ...CHIFFRES.etapes, signe: "0" } }), /etapes.signe manquant/);
+  assert.throws(() => lireChiffres({ ...CHIFFRES, hors_rail: { ...CHIFFRES.hors_rail, delai_passe: undefined } }), /delai_passe manquant/);
+  assert.throws(() => lireChiffres({ ...CHIFFRES, groupes_detail: undefined }), /groupes_detail manquant/);
+  assert.throws(() => lireChiffres({ ...CHIFFRES, questions_prochain_delai: "demain" }), /abîmé/);
+  assert.throws(() => lireChiffres(null), /manquant/);
+});
+
+test("les listes : une par nombre, chaque étape et chaque état hors du rail", () => {
+  for (const k of ["offres_a_rendre", "offres_a_decider", "a_trier", "a_relire", "questions_a_envoyer", "en_attente_infos", "devis_a_envoyer", "devis_a_completer", "relances"]) {
+    assert.ok((LISTES as readonly string[]).includes(k), k);
+    assert.ok(k in CHIFFRES, `nombre de ${k}`);
+  }
+  for (const e of ETAPES) assert.ok((LISTES as readonly string[]).includes(e.code));
+  for (const h of Object.keys(HORS_RAIL)) assert.ok((LISTES as readonly string[]).includes(h));
+});
+
+test("libelleBlocage : le nombre d'informations ou de prix manquants", () => {
+  assert.equal(libelleBlocage({ blocage: "infos_manquantes", aCompleter: 3, prixManquants: 0 }), "Informations manquantes (3)");
+  assert.equal(libelleBlocage({ blocage: "prix_manquant", aCompleter: 0, prixManquants: 1 }), "Prix manquant (1)");
+  assert.equal(libelleBlocage({ blocage: "sans_destinataire", aCompleter: 2, prixManquants: 0 }), "Destinataire à trouver");
+  assert.equal(libelleBlocage({ blocage: null, aCompleter: 0, prixManquants: 0 }), null);
+});

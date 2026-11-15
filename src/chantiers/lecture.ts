@@ -1,0 +1,162 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/lib/database.types";
+import { lireChiffres, lireLigne, type ChiffresDuJour, type LigneBrute, type LigneChantier, type Liste } from "./rail";
+
+// Lectures du rail des chantiers, des nombres du jour et de la recherche générale (fonctions SQL de la migration
+// 20261115100000_rail_des_chantiers.sql). Les pages de la v4.0 lisent par ici : elles n'écrivent pas de SQL. Chaque lecture
+// est faite avec le client de l'utilisateur (règles d'accès de l'équipe).
+
+type Client = SupabaseClient<Database>;
+
+/** Choix d'entreprises : null ou vide pour toutes. */
+export type ChoixEntreprises = readonly string[] | null | undefined;
+
+/** Lignes par page : 300 par défaut, 500 au plus (la base refuse au-delà). */
+export const LIGNES_PAR_PAGE = 300;
+export const LIGNES_MAX = 500;
+
+function companies(entreprises: ChoixEntreprises) {
+  return entreprises && entreprises.length > 0 ? [...entreprises] : undefined;
+}
+
+export type PageChantiers = {
+  /** Jour de Zurich du calcul (AAAA-MM-JJ), lu par la base : c'est lui que l'écran affiche. */
+  jour: string;
+  chiffres: ChiffresDuJour;
+  /** La liste lue ; null : le rail (les cinq étapes, qui portent tous les à-faire). */
+  liste: Liste | null;
+  /** Lignes de la liste, toutes pages comprises. */
+  total: number;
+  /** Position de la première ligne de cette page (0 pour la première page). */
+  apres: number;
+  lignes: LigneChantier[];
+  /** Il reste des lignes après cette page. */
+  suite: boolean;
+};
+
+/**
+ * Une page en une lecture : tous les nombres du jour et les lignes d'une liste, calculés sur le même instant, pour le jour de
+ * Zurich que la base lit elle-même (renvoyé dans `jour`). Sans liste : le rail (Nouveau à Signé), dans l'ordre des échéances.
+ * Une réponse incomplète (moins de lignes que la page n'en annonce) lève une erreur au lieu d'afficher une liste coupée.
+ *
+ * Pagination par position : entre deux pages, une ligne peut avoir changé de place (une décision prise entre-temps, minuit
+ * passé) ; l'écran qui ajoute la page suivante dédoublonne par `cle`.
+ */
+export async function lirePage(
+  client: Client,
+  {
+    entreprises,
+    liste = null,
+    limite = LIGNES_PAR_PAGE,
+    apres = 0,
+  }: { entreprises?: ChoixEntreprises; liste?: Liste | null; limite?: number; apres?: number } = {},
+): Promise<PageChantiers> {
+  const parPage = Math.min(Math.max(0, Math.floor(limite)), LIGNES_MAX);
+  const depart = Math.max(0, Math.floor(apres));
+  const { data, error } = await client.rpc("chantiers_page", {
+    p_companies: companies(entreprises),
+    p_liste: liste ?? undefined,
+    p_limite: parPage,
+    p_apres: depart,
+  });
+  if (error) throw new Error(`Lecture des chantiers impossible : ${error.message}`);
+  const page = (data ?? {}) as { jour?: unknown; chiffres?: unknown; total?: unknown; lignes?: unknown; suite?: unknown };
+  if (
+    typeof page.jour !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(page.jour) ||
+    typeof page.total !== "number" ||
+    !Array.isArray(page.lignes) ||
+    typeof page.suite !== "boolean"
+  ) {
+    throw new Error("Lecture des chantiers impossible : réponse incomplète.");
+  }
+  const attendues = Math.max(0, Math.min(parPage, page.total - depart));
+  if (page.lignes.length !== attendues || page.suite !== page.total > depart + parPage) {
+    throw new Error(`Lecture des chantiers coupée : ${page.lignes.length} lignes reçues sur ${attendues} annoncées.`);
+  }
+  return {
+    jour: page.jour,
+    chiffres: lireChiffres(page.chiffres),
+    liste,
+    total: page.total,
+    apres: depart,
+    lignes: (page.lignes as LigneBrute[]).map(lireLigne),
+    suite: page.suite,
+  };
+}
+
+/** Les nombres du jour seuls (pastilles), pour un choix d'entreprises. */
+export async function lireChiffresDuJour(
+  client: Client,
+  { entreprises }: { entreprises?: ChoixEntreprises } = {},
+): Promise<ChiffresDuJour> {
+  const { data, error } = await client.rpc("chantiers_chiffres", { p_companies: companies(entreprises) });
+  if (error) throw new Error(`Lecture des nombres du jour impossible : ${error.message}`);
+  return lireChiffres(data);
+}
+
+/** Familles de la recherche générale, dans l'ordre où elle les rend. */
+export const FAMILLES = ["chantier", "architecte", "client", "lettre", "devis"] as const;
+
+export type Famille = (typeof FAMILLES)[number];
+
+export type ResultatRecherche = {
+  famille: Famille;
+  /** Le projet, l'architecte, le dernier devis du client, le brouillon ou le message commun, le devis. */
+  id: string;
+  projectId: string | null;
+  titre: string;
+  /** Pour un client : sa localité (jamais sa rue) et son nombre de devis. */
+  detail: string | null;
+  /** enquete ou appel_offres (chantier), offre, prise_de_contact ou message_commun (lettre), statut du devis. */
+  sorte: string | null;
+  canton: string | null;
+  quand: string | null;
+  entreprises: string[];
+};
+
+type ResultatBrut = {
+  famille: string;
+  id: string;
+  project_id: string | null;
+  titre: string | null;
+  detail: string | null;
+  sorte: string | null;
+  canton: string | null;
+  quand: string | null;
+  company_ids: string[] | null;
+};
+
+/** Longueur lue par la recherche : la base ne lit que les 100 premiers caractères. */
+export const RECHERCHE_MAX = 100;
+
+/** Texte assez long pour chercher : 2 caractères au moins, hors espaces (la base applique la même règle). */
+export function rechercheValable(texte: string) {
+  return texte.slice(0, RECHERCHE_MAX).trim().replace(/\s+/g, " ").length >= 2;
+}
+
+/**
+ * Recherche générale : chaque mot doit être présent, dans n'importe quel ordre ; au plus `limite` résultats par famille
+ * (1 à 20), rangés par famille. Un texte trop court ne fait pas d'aller-retour et rend des familles vides.
+ */
+export async function chercher(client: Client, texte: string, limite = 5): Promise<Record<Famille, ResultatRecherche[]>> {
+  const groupes = Object.fromEntries(FAMILLES.map((f) => [f, [] as ResultatRecherche[]])) as Record<Famille, ResultatRecherche[]>;
+  if (!rechercheValable(texte)) return groupes;
+  const { data, error } = await client.rpc("recherche_generale", { p_q: texte.slice(0, RECHERCHE_MAX), p_limite: limite });
+  if (error) throw new Error(`Recherche impossible : ${error.message}`);
+  for (const row of (data ?? []) as unknown as ResultatBrut[]) {
+    if (!(FAMILLES as readonly string[]).includes(row.famille)) continue;
+    groupes[row.famille as Famille].push({
+      famille: row.famille as Famille,
+      id: row.id,
+      projectId: row.project_id,
+      titre: row.titre ?? "",
+      detail: row.detail,
+      sorte: row.sorte,
+      canton: row.canton,
+      quand: row.quand,
+      entreprises: row.company_ids ?? [],
+    });
+  }
+  return groupes;
+}
