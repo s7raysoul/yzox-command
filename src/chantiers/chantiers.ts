@@ -64,7 +64,7 @@ export const AUTRES_LISTES: readonly {
   },
   {
     code: "reserve",
-    titre: "Délai encore loin",
+    titre: "Pas encore à trier",
     explication: "Pas encore à trier : ils arriveront dans Nouveau quand leur délai approchera. Vous pouvez déjà les ouvrir.",
     vide: "Aucun chantier en attente.",
     reprendre: false,
@@ -72,7 +72,7 @@ export const AUTRES_LISTES: readonly {
   },
   {
     code: "delai_passe",
-    titre: "Délai passé",
+    titre: "Délai manqué",
     explication: "Gardés, mais le délai est passé avant l'envoi.",
     vide: "Aucun délai passé.",
     reprendre: false,
@@ -256,7 +256,7 @@ export function actionGarde(l: LigneChantier, aujourdhui: string): { texte: stri
   const quoi = offre ? "Offre" : "Lettre";
   const presse = echeanceLigne(l, aujourdhui)?.presse ?? false;
   const neutre = (texte: string): { texte: string; ton: Ton } => ({ texte, ton: presse ? "presse" : "neutre" });
-  if (l.blocage === "delai_passe") return { texte: "Délai passé", ton: "presse" };
+  if (l.blocage === "delai_passe") return { texte: "Délai manqué", ton: "presse" };
   if (l.sousEtat === "a_poster") return { texte: "Lettre imprimée, à poster", ton: "pret" };
   if (l.aRelire) return { texte: `${quoi} prête à relire`, ton: "pret" };
   const m = l.lettre?.manques;
@@ -342,7 +342,7 @@ export function etatGarde(l: LigneChantier, aujourdhui: string, avecDelai = true
   const rendre = offre && avecDelai ? aRendre(l, aujourdhui) : null;
   const ecart = offre ? ecartJours(aujourdhui, jourDelaiOffre(l)) : null;
   const pressant = ecart !== null && ecart <= 2;
-  if (l.blocage === "delai_passe") return { texte: "Délai passé", ton: "bloque" };
+  if (l.blocage === "delai_passe") return { texte: "Délai manqué", ton: "bloque" };
   if (l.aRelire) return { texte: offre ? `Offre prête${rendre ? `, ${rendre}` : ""}` : "Lettre prête à relire", ton: "pret" };
   // Lettre imprimée pour la poste : elle attend d'être postée (« C'est posté »), quoi que dise son destinataire.
   if (l.sousEtat === "a_poster") return { texte: "Lettre imprimée, à poster", ton: "pret" };
@@ -506,7 +506,7 @@ export function phraseEtat(l: LigneChantier, aujourdhui: string, noms: string, d
     case "reserve":
       return `${sorteEnClair(l)}, pas encore à trier : le délai est encore loin`;
     case "delai_passe":
-      return "Délai passé : rien n'est parti à temps";
+      return "Délai manqué : rien n'est parti à temps";
     case "clos":
       return offre ? "Appel d'offres fermé sans décision" : "Enquête terminée sans décision";
     case "perdu":
@@ -538,7 +538,7 @@ export function progression(
     case "ecarte":
       return { etape: 0, arret: "Écarté", sautees: [] };
     case "delai_passe":
-      return { etape: 1, arret: "Délai passé", sautees: [] };
+      return { etape: 1, arret: "Délai manqué", sautees: [] };
     case "perdu":
       return { etape: 3, arret: "Perdu", sautees: sautees(3) };
     case "clos":

@@ -44,7 +44,13 @@ export function BarreChantier({ ligne, action, aReprendre }: { ligne: LigneChant
   const lieu = ligne.commune ?? "ce chantier";
   // « Changer » : seulement juste après un « Garder » écrit (sa pile d'annulations est connue), comme sur la ligne d'Aujourd'hui.
   const changerPossible = etat?.decision === "garde" && etat.pile.length > 0 && !etat.enCours;
-  const rondChanger = changerPossible ? [{ icone: ArrowLeftRight, label: "Changer", onClick: () => changer(ligne.cle) }] : [];
+  // Un gardé garde toujours un accès en bas (M2) : « Changer » juste après le geste, puis « Remettre à trier » (même après
+  // un rechargement, quand la pile d'annulation n'est plus connue).
+  const rondRemettre =
+    ligne.etape === "garde" && aReprendre && !changerPossible
+      ? [{ icone: RotateCcw, label: "Remettre à trier", onClick: () => reprendre(ligne, aReprendre) }]
+      : [];
+  const rondChanger = changerPossible ? [{ icone: ArrowLeftRight, label: "Changer", onClick: () => changer(ligne.cle) }] : rondRemettre;
 
   if (!action) return changerPossible ? <BarreActions className={COLONNE} secondaires={rondChanger} principal={avecErreur(<span />)} /> : null;
 
@@ -74,7 +80,13 @@ export function BarreChantier({ ligne, action, aReprendre }: { ligne: LigneChant
         principal={avecErreur(
           // Deux noms au plus sur le bouton, sinon leur nombre (elles sont toutes dans « Le chantier ») ; le nom lu les dit toutes.
           <Bouton large icone={Check} aria-label={ids.length > 0 ? `Garder pour ${noms(ids)}` : "Garder"} onClick={() => garder(ligne, 0, "page")}>
-            {ids.length === 0 ? "Garder" : ids.length <= 2 ? `Garder pour ${noms(ids)}` : `Garder pour ${ids.length} entreprises`}
+            {/* « Garder », puis pour qui en plus petit : deux lignes au plus, jamais trois. */}
+            <span className="flex flex-col items-center leading-tight">
+              <span>Garder</span>
+              {ids.length > 0 && (
+                <span className="text-second font-semibold">{ids.length <= 2 ? `pour ${noms(ids)}` : `pour ${ids.length} entreprises`}</span>
+              )}
+            </span>
           </Bouton>
         )}
       />

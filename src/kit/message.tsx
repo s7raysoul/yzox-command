@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "./cn";
@@ -24,15 +25,22 @@ import { cn } from "./cn";
 export function MessageRetour({
   texte,
   onAnnuler,
+  voir,
   className,
   ...props
-}: { texte: string; onAnnuler?: () => void; className?: string } & Omit<React.HTMLAttributes<HTMLDivElement>, "className">) {
+}: { texte: string; onAnnuler?: () => void; voir?: string; className?: string } & Omit<React.HTMLAttributes<HTMLDivElement>, "className">) {
   return (
     <div
       className={cn("flex min-h-14 items-center justify-between gap-2 rounded-tuile bg-encre py-1 pr-2 pl-[18px] text-courant font-semibold text-fond shadow-flottante", className)}
       {...props}
     >
       <span className="min-w-0 py-2">{texte}</span>
+      {/* « Voir » : où est passé ce dont parle le message (un chantier gardé, rangé dans une autre liste). */}
+      {voir && (
+        <Link href={voir} className="flex min-h-12 shrink-0 items-center rounded-full px-3 font-extrabold text-message-lien outline-fond hover:bg-fond/10">
+          Voir
+        </Link>
+      )}
       {onAnnuler && (
         <button type="button" onClick={onAnnuler} className="min-h-12 shrink-0 rounded-full px-3.5 font-extrabold text-message-lien outline-fond hover:bg-fond/10">
           Annuler
@@ -52,6 +60,8 @@ type Options = {
    */
   onFin?: () => void;
   duree?: number;
+  /** Adresse de « Voir », à côté d'« Annuler » : là où se trouve maintenant ce dont parle le message. */
+  voir?: string;
   /** Le message suit les changements de page (redirection, tour guidé) et reste le temps prévu (règle 4). */
   suivre?: boolean;
 };
@@ -196,6 +206,7 @@ export function ZoneMessages() {
           key={message.id}
           texte={message.texte}
           onAnnuler={message.annuler ? () => void annuler(message) : undefined}
+          voir={message.voir}
           onPointerEnter={() => pause(true)}
           onPointerLeave={() => pause(false)}
           onFocus={() => pause(true)}

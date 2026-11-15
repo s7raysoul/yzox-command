@@ -109,7 +109,7 @@ test("ce que la décision défaite emporte, dit avant le geste ; sans raison, no
   // Un écarté : sa raison est toujours dite ; un gardé sans brouillon ni note : direct.
   const ecarte = bilanReprise(base({ decision: { decided_at: AFFICHE, decision: "ecarter", reason: "trop_petit", note: null } }), null);
   assert.ok(ecarte.ok);
-  assert.equal(ecarte.ok && texteConfirmation(repriseDe(ecarte)), "La raison « Trop petit » sera effacée. Le chantier revient à trier, sauf si son délai est passé.");
+  assert.equal(ecarte.ok && texteConfirmation(repriseDe(ecarte)), "La raison « Trop petit » sera effacée. On oublie la décision : le chantier revient à trier, sauf si son délai est passé.");
   const garde = bilanReprise(base(), null);
   assert.equal(garde.ok && texteConfirmation(repriseDe(garde)), null);
   const avecLettre = bilanReprise(base({ brouillons: [brouillon("l1", "prise_de_contact")] }), null);
@@ -119,7 +119,7 @@ test("ce que la décision défaite emporte, dit avant le geste ; sans raison, no
 test("après la remise : l'écran dit la liste relue, jamais « Nouveau » d'office", () => {
   assert.equal(texteApresReprise("Bex", { liste: "nouveau", relu: true }), "Bex : de nouveau à trier, dans Nouveau");
   assert.match(texteApresReprise("Bex", { liste: "clos", relu: true }), /^Délai passé : Bex est rangé dans Chantiers › Fermés sans décision/);
-  assert.match(texteApresReprise("Bex", { liste: "reserve", relu: true }), /Délai encore loin/);
+  assert.match(texteApresReprise("Bex", { liste: "reserve", relu: true }), /Pas encore à trier/);
   assert.match(texteApresReprise("Bex", { liste: null, relu: true }), /plus sur aucune liste/);
   assert.match(texteApresReprise("Bex", { liste: null, relu: false }), /la page se relit/);
 });

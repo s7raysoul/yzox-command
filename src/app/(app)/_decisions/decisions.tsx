@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClock, Check, FileX, History, Layers, RotateCcw, X } from "lucide-react";
+import { CalendarClock, Check, FileX, History, Layers, RotateCcw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 import type { Material } from "@/brand/material";
@@ -294,6 +294,8 @@ export function Decisions({
       entreprises: string[];
       texte: string;
       ecrire: () => Promise<Resultat>;
+      /** « Voir » dans le message : là où le chantier se trouve maintenant. */
+      voir?: string;
       motsAttendus: string[];
       /** « Garder Onex » : pour dire l'erreur sur la ligne. */
       geste: string;
@@ -328,7 +330,7 @@ export function Decisions({
         }
         return annulerLigne({ ligne, liste, index }, [{ undo: r.undo, entreprises: r.entreprises ?? args.entreprises }], jeton);
       };
-      montrer(texte, { annuler, onFin: fin });
+      montrer(texte, { annuler, onFin: fin, voir: args.voir });
       void promesse.then((r) => {
         if (annule) return;
         if (r.error || !r.undo) {
@@ -352,7 +354,7 @@ export function Decisions({
         const avis = avisDe(r.message, args.motsAttendus);
         if (avis) {
           ignorerFin = true;
-          montrer(avis, { annuler, onFin: fin });
+          montrer(avis, { annuler, onFin: fin, voir: args.voir });
           // L'avis est le message de ce même geste.
           affiche = true;
         }
@@ -365,14 +367,15 @@ export function Decisions({
     (ligne: LigneChantier, index: number, liste: ListeDecidable, ids: string[]) => {
       if (!ligne.projectId) return;
       const projectId = ligne.projectId;
-      const offre = ligne.sorte === "appel_offres" ? " : l'offre est à préparer" : "";
       decider({
         ligne,
         liste,
         index,
         decision: "garde",
         entreprises: ids,
-        texte: `${nomDe(ligne)} gardé pour ${noms(ids)}${offre}`,
+        texte: texteGarde(ligne, noms(ids)),
+        // Sur une liste, « Voir » mène au chantier (rangé dans Gardé) ; sur sa propre page, inutile.
+        voir: liste === "page" ? undefined : `/chantiers/${projectId}`,
         ecrire: () => garderChantier(projectId, ids),
         motsAttendus: ["Gardé"],
         geste: `Garder ${nomDe(ligne)}`,
@@ -538,7 +541,6 @@ export function Decisions({
           })()
     ).catch((): Resultat => ({ error: RESEAU, reseau: true }));
     let annule = false;
-    const offre = ligne.sorte === "appel_offres" ? " : l'offre est à préparer" : "";
     const annuler = async () => {
       annule = true;
       const r = await promesse;
@@ -550,7 +552,7 @@ export function Decisions({
       }
       return annulerLigne(place, avant.pile, jeton);
     };
-    montrer(`${nomDe(ligne)} gardé pour ${noms(coches)}${offre}`, { annuler, onFin: () => retirerSi(cle, jeton) });
+    montrer(texteGarde(ligne, noms(coches)), { annuler, onFin: () => retirerSi(cle, jeton), voir: liste === "page" ? undefined : `/chantiers/${projectId}` });
     void promesse.then((r) => {
       if (annule) return;
       if (!r.error && r.undo) {
@@ -740,16 +742,18 @@ export function Decisions({
           </>
         }
       >
-        <div className="flex flex-col gap-1">
-          {RAISONS.filter((r) => !r.offreSeulement || l?.sorte === "appel_offres").map((r) => (
-            <Option key={r.value} icone={X} titre={r.label} onClick={() => ecarterPour(r.value)} />
-          ))}
-        </div>
+        {/* Reporter d'abord (la ligne n'a que ✕ et ✓, comme la maquette) : le choix le plus doux est le premier vu. */}
         {plusTardPossibleIci && (
-          <Bouton variante="secondaire" large icone={History} className="mt-4" onClick={() => setAEcarter((a) => (a ? { ...a, vue: "plus_tard" } : a))}>
+          <Bouton variante="secondaire" large icone={History} className="mb-3" onClick={() => setAEcarter((a) => (a ? { ...a, vue: "plus_tard" } : a))}>
             Plutôt le revoir plus tard
           </Bouton>
         )}
+        <p className="px-1.5 pb-1 text-second font-semibold text-encre-2">Ou l&apos;écarter, pour cette raison :</p>
+        <div className="flex flex-col gap-1">
+          {RAISONS.filter((r) => !r.offreSeulement || l?.sorte === "appel_offres").map((r) => (
+            <Option key={r.value} titre={r.label} onClick={() => ecarterPour(r.value)} />
+          ))}
+        </div>
       </Panneau>
 
       <Panneau
@@ -863,6 +867,9 @@ export function Decisions({
           }}
         >
           {aReprendre && texteSuppression(aReprendre.reprise) ? "Supprimer et remettre à trier" : "Remettre à trier"}
+        </Bouton>
+        <Bouton large variante="discret" className="mt-2" onClick={() => setAReprendre(null)}>
+          {aReprendre?.ligne.etape === "garde" ? "Non, le garder" : "Non, ne rien changer"}
         </Bouton>
       </Panneau>
 
@@ -1025,4 +1032,13 @@ function datesPlusTard(l: LigneChantier, jour: string): { titre: string; until: 
     ...(finEnquete ? [{ titre: "À la fin de l'enquête", until: finEnquete }] : []),
     ...(!finEnquete && !permis ? [{ titre: "Dans un mois", until: ajouterJours(jour, 30) }] : []),
   ].filter((d) => avantFermeture(d.until) && d.until >= demain);
+}
+
+/**
+ * Le message d'un « Garder », avec ce qui se passe ensuite (M3) : un appel d'offres attend son offre ; une mise à l'enquête
+ * lance la rédaction de la lettre à l'architecte (keepProject crée la lettre et la fait rédiger).
+ */
+function texteGarde(ligne: LigneChantier, noms: string) {
+  const suite = ligne.sorte === "appel_offres" ? "L'offre est à préparer." : "La lettre à l'architecte se prépare.";
+  return `${nomDe(ligne)} gardé${noms ? ` pour ${noms}` : ""}. ${suite}`;
 }

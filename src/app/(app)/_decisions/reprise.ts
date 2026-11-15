@@ -183,7 +183,9 @@ export function texteSuppression(r: Pick<Reprise, "lettres" | "offres" | "lettre
 export function texteConfirmation(r: Pick<Reprise, "lettres" | "offres" | "lettresDeCote" | "offresDeCote" | "effaces">): string | null {
   const suppression = texteSuppression(r);
   if (!suppression && !r.effaces) return null;
-  return [suppression ? `${suppression}, définitivement.` : null, r.effaces, "Le chantier revient à trier, sauf si son délai est passé."].filter(Boolean).join(" ");
+  return [suppression ? `${suppression}, définitivement.` : null, r.effaces, "On oublie la décision : le chantier revient à trier, sauf si son délai est passé."]
+    .filter(Boolean)
+    .join(" ");
 }
 
 /**
@@ -234,7 +236,7 @@ export function texteApresReprise(nom: string, apres: { liste: string | null; re
     case "nouveau":
       return `${nom} : de nouveau à trier, dans Nouveau`;
     case "reserve":
-      return `${nom} : remis à trier ; il arrivera dans Nouveau quand son délai approchera (Chantiers › Délai encore loin)`;
+      return `${nom} : remis à trier ; il arrivera dans Nouveau quand son délai approchera (Chantiers › Pas encore à trier)`;
     case "en_bloc":
       return `${nom} : remis à trier, avec les chantiers à mettre de côté (Chantiers › Nouveau)`;
     case "hors_metier":
@@ -242,7 +244,7 @@ export function texteApresReprise(nom: string, apres: { liste: string | null; re
     case "clos":
       return `Délai passé : ${nom} est rangé dans Chantiers › Fermés sans décision`;
     case "delai_passe":
-      return `Délai passé : ${nom} est rangé dans Chantiers › Délai passé`;
+      return `Délai manqué : ${nom} est rangé dans Chantiers › Délai manqué`;
     case null:
       return `${nom} : la décision est défaite ; il n'est plus sur aucune liste`;
     default:

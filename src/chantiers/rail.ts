@@ -24,14 +24,14 @@ export type Etape = (typeof ETAPES)[number]["code"];
  */
 export const HORS_RAIL = {
   perdu: "Perdu",
-  delai_passe: "Délai passé",
+  delai_passe: "Délai manqué",
   mis_de_cote: "Mis de côté",
   ecarte: "Écarté",
   plus_tard: "Plus tard",
   en_bloc: "À mettre de côté",
   hors_metier: "Lot d'une autre entreprise",
   clos: "Fermé sans décision",
-  reserve: "Délai encore loin",
+  reserve: "Pas encore à trier",
 } as const;
 
 export type HorsRail = keyof typeof HORS_RAIL;

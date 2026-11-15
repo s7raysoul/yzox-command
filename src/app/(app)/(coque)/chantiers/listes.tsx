@@ -1,9 +1,9 @@
 "use client";
 
-import { RotateCcw } from "lucide-react";
+import { ChevronRight, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { actionGarde, aRendre, bannieresGarde, echeanceLigne, etatContacte, etatDevis, lienChantier, nomLigne, type AutreListe } from "@/chantiers/chantiers";
+import { actionGarde, aRendre, bannieresGarde, echeanceLigne, etatContacte, etatDevis, lienChantier, nomLigne, RAISONS_ECART, type AutreListe } from "@/chantiers/chantiers";
 import { deNom } from "@/chantiers/aujourdhui";
 import { TEXTE_NON_CONFIRME } from "@/offers/texte-envoi";
 import { montantProvisoire, nomClient, titreAffiche } from "@/chantiers/aujourdhui";
@@ -11,6 +11,7 @@ import { appartient, type Etape, type LigneChantier } from "@/chantiers/rail";
 import { formatChf } from "@/offers/outcomes";
 import { Bouton } from "@/kit/bouton";
 import { BoutonCarte, Carte } from "@/kit/carte";
+import { OptionLien, Panneau } from "@/kit/panneau";
 import { LigneSuivi, type LigneSuiviProps } from "@/kit/ligne-suivi";
 import { RailEtapes } from "@/kit/etapes";
 import { useDecisions, type Groupe } from "../../_decisions/decisions";
@@ -247,15 +248,20 @@ export function LignesAutres({
   jour: string;
   lignes: LigneChantier[];
   reprises: Record<string, Reprise>;
-  decisions: Record<string, string>;
+  decisions: Record<string, { decision: string; raison: string | null }>;
 }) {
   const { noms, reprendre, reprise, erreurDe } = useDecisions();
   return lignes.map((l) => {
     const aReprendre = l.projectId ? reprises[l.projectId] : undefined;
     const rendre = l.sorte === "appel_offres" ? aRendre(l, jour) : null;
-    const decision = l.projectId ? decisions[l.projectId] : undefined;
+    const lue = l.projectId ? decisions[l.projectId] : undefined;
+    const decision = lue?.decision;
+    // Écartés : la raison, comme la liste le promet (M4).
+    const raison = lue?.raison ? RAISONS_ECART[lue.raison] : null;
     const etat =
-      liste === "mis_de_cote" && decision
+      liste === "ecarte" && decision === "ecarter"
+        ? { texte: raison ? `Écarté : ${raison.toLowerCase()}` : "Écarté", ton: "neutre" as const }
+        : liste === "mis_de_cote" && decision
         ? decision === "ecarter"
           ? { texte: "Écarté avec d'autres : pas notre métier", ton: "neutre" as const }
           : { texte: "Reviendra à trier plus tard", ton: "neutre" as const }
@@ -282,4 +288,45 @@ export function LignesAutres({
       />
     );
   });
+}
+
+/**
+ * Les listes hors des étapes, au téléphone : une ligne « Autres listes › » qui ouvre un panneau (toutes les listes, avec leur
+ * nombre), et « Délai manqué » en évidence s'il compte (un gardé dont le délai a filé ne doit pas rester caché).
+ */
+export function AutresListesTelephone({
+  autres,
+  choisie,
+}: {
+  autres: { code: AutreListe; titre: string; nombre: number; href: string }[];
+  choisie: AutreListe | null;
+}) {
+  const [ouvert, setOuvert] = useState(false);
+  const prise = autres.find((l) => l.code === choisie);
+  const manque = autres.find((l) => l.code === "delai_passe" && l.nombre > 0 && l.code !== choisie);
+  return (
+    <div className="flex flex-col gap-2 lg:hidden">
+      <button
+        type="button"
+        onClick={() => setOuvert(true)}
+        className="flex min-h-12 w-full items-center gap-2 rounded-full px-4 text-left text-[15px] font-semibold text-encre shadow-[inset_0_0_0_1.5px_var(--filet-fort)] hover:bg-carte"
+      >
+        <span className="min-w-0 flex-1">{prise ? `Autres listes : ${prise.titre} (${prise.nombre})` : "Autres listes"}</span>
+        <ChevronRight aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
+      </button>
+      {manque && (
+        <Link href={manque.href} className="flex min-h-12 items-center gap-2 rounded-full bg-presse-fond px-4 text-[15px] font-bold text-presse">
+          {`${manque.titre} : ${manque.nombre}`}
+          <ChevronRight aria-hidden className="ml-auto size-5 shrink-0 stroke-2" />
+        </Link>
+      )}
+      <Panneau ouvert={ouvert} onFermer={() => setOuvert(false)} titre="Autres listes" intro="Ce qui n'est pas dans les cinq étapes : reporté, mis de côté, écarté, fermé…">
+        <div className="flex flex-col gap-1">
+          {autres.map((l) => (
+            <OptionLien key={l.code} titre={`${l.titre} (${l.nombre})`} href={l.href} onClick={() => setOuvert(false)} aria-current={l.code === choisie ? "page" : undefined} />
+          ))}
+        </div>
+      </Panneau>
+    </div>
+  );
 }

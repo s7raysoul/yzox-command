@@ -138,7 +138,8 @@ const OPTION =
   "flex min-h-15 w-full items-center gap-3.5 rounded-champ px-1.5 py-2 text-left text-[17px] font-semibold text-encre transition-colors hover:bg-carte-2 disabled:cursor-not-allowed disabled:opacity-45";
 
 type OptionCommun = {
-  icone: LucideIcon;
+  /** Rond gris à icône devant le choix ; sans icône, le choix seul (une liste de raisons). */
+  icone?: LucideIcon;
   titre: string;
   /** Ce qui se passe ensuite, en une ligne grise. */
   detail?: string;
@@ -147,9 +148,11 @@ type OptionCommun = {
 function OptionContenu({ icone: Icone, titre, detail }: OptionCommun) {
   return (
     <>
-      <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-carte-2">
-        <Icone className="size-5 stroke-2" />
-      </span>
+      {Icone && (
+        <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-carte-2">
+          <Icone className="size-5 stroke-2" />
+        </span>
+      )}
       <span className="min-w-0">
         {titre}
         {detail && <span className="mt-0.5 block text-second font-medium text-encre-2">{detail}</span>}
@@ -188,7 +191,7 @@ export function OptionCase({
   onBasculer,
   className,
   ...props
-}: OptionCommun & { coche: boolean; onBasculer: () => void } & Omit<React.ComponentProps<"button">, "children" | "onClick" | "role">) {
+}: OptionCommun & { icone: LucideIcon; coche: boolean; onBasculer: () => void } & Omit<React.ComponentProps<"button">, "children" | "onClick" | "role">) {
   return (
     <button type="button" role="checkbox" aria-checked={coche} onClick={onBasculer} className={cn(OPTION, className)} {...props}>
       <span

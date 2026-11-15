@@ -34,7 +34,7 @@ import { LectureImpossible } from "../_aujourdhui/a-trier";
 import { NOUVEAU_DEVIS } from "../../_coque/navigation";
 import { bilanReprise, repriseDe, type Reprise } from "../../_decisions/reprise";
 import { lireLignesReprise } from "../../_decisions/reprise-lecture";
-import { ColonneNouveau, LignesAutres, LignesSuivies, ListeNouveau, NombreEtape, RailChantiers } from "./listes";
+import { AutresListesTelephone, ColonneNouveau, LignesAutres, LignesSuivies, ListeNouveau, NombreEtape, RailChantiers } from "./listes";
 
 export const metadata: Metadata = { title: "Chantiers" };
 
@@ -123,7 +123,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   // Listes qui portent une décision : ce qu'un « Remettre à trier » ferait, chantier par chantier (proposé seulement si possible),
   // et la décision enregistrée (« Mis de côté » en contient d'écartés et de reportés).
   const reprises: Record<string, Reprise> = {};
-  const decisions: Record<string, string> = {};
+  const decisions: Record<string, { decision: string; raison: string | null }> = {};
   // Contacté : les chantiers dont une offre attend encore la confirmation de son envoi (marque « Envoi en cours » restée).
   const contactes = autre ? [] : rangerChantiers(page).parEtape.contacte.flatMap((l) => (l.projectId ? [l.projectId] : []));
   const nonConfirmes =
@@ -148,7 +148,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
     for (const [id, lue] of lues ?? []) {
       const bilan = bilanReprise(lue.lignes, null);
       if (bilan.ok) reprises[id] = repriseDe(bilan);
-      if (lue.lignes.decision) decisions[id] = lue.lignes.decision.decision;
+      if (lue.lignes.decision) decisions[id] = { decision: lue.lignes.decision.decision, raison: lue.lignes.decision.reason ?? null };
     }
   }
   const entreprises: EntrepriseCourte[] = actives.map((e) => ({ id: e.id, court: nomCourt({ name: e.name, short_name: e.short_name }), material: e.material }));
@@ -210,10 +210,15 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
 /** Les listes hors des étapes, en pastilles sous le rail : on y retrouve ce qui a été reporté, mis de côté ou écarté. */
 function AutresListes({ autres, choisie, entreprise }: { autres: ReturnType<typeof autresProposees>; choisie: AutreListe | null; entreprise: string | null }) {
   return (
-    // Une seule rangée discrète, qui défile à l'horizontale au téléphone (comme les pastilles d'entreprise) : la liste de
-    // l'étape reste dans le premier écran. Sur ordinateur, elle passe à la ligne.
-    <nav aria-label="Autres listes" className="-mx-4 lg:mx-0">
-      <ul className="flex items-center gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] lg:flex-wrap lg:overflow-visible lg:px-0 [&::-webkit-scrollbar]:hidden">
+    // Au téléphone : une seule ligne « Autres listes › » qui ouvre un panneau (et « Délai manqué » bien visible s'il compte).
+    // Sur ordinateur : toutes les listes en pastilles, sur une ou deux lignes.
+    <>
+    <AutresListesTelephone
+      autres={autres.map((l) => ({ code: l.code, titre: l.titre, nombre: l.nombre, href: lienListe({ liste: l.code }, entreprise) }))}
+      choisie={choisie}
+    />
+    <nav aria-label="Autres listes" className="hidden lg:block">
+      <ul className="flex flex-wrap items-center gap-2">
         <li aria-hidden className="shrink-0 pr-0.5 text-second font-semibold text-encre-2">
           Aussi
         </li>
@@ -237,6 +242,7 @@ function AutresListes({ autres, choisie, entreprise }: { autres: ReturnType<type
         })}
       </ul>
     </nav>
+    </>
   );
 }
 
@@ -413,7 +419,7 @@ function ListeAutre({
   n: number;
   entreprise: string | null;
   reprises: Record<string, Reprise>;
-  decisions: Record<string, string>;
+  decisions: Record<string, { decision: string; raison: string | null }>;
   repriseIllisible: boolean;
 }) {
   const def = AUTRES_LISTES.find((l) => l.code === liste)!;
