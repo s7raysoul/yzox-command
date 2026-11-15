@@ -532,9 +532,9 @@ export function manquesEnClair(m: Manques | null | undefined) {
 /** L'adresse qui ouvre directement la lettre ou l'offre de la ligne (message commun, ou brouillon de l'entreprise). */
 export function lienLettre(l: Pick<LigneChantier, "projectId" | "lettre" | "entreprises">) {
   if (!l.projectId) return null;
-  if (!l.lettre) return `/projets/${l.projectId}`;
+  if (!l.lettre) return `/chantiers/${l.projectId}?depuis=accueil`;
   if (l.lettre.sorte === "message_commun") return `/projets/${l.projectId}/contact`;
-  return l.entreprises[0] ? `/projets/${l.projectId}/offre/${l.entreprises[0]}` : `/projets/${l.projectId}`;
+  return l.entreprises[0] ? `/projets/${l.projectId}/offre/${l.entreprises[0]}` : `/chantiers/${l.projectId}?depuis=accueil`;
 }
 
 /** Entreprises que « Garder » coche d'office : celles que la base coche (cochee), et elle seule en décide. */

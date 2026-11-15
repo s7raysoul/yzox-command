@@ -5,7 +5,7 @@ import { lirePage, LIGNES_MAX } from "@/chantiers/lecture";
 import { getChoix } from "@/companies/choix-serveur";
 import { requireUser } from "@/lib/auth";
 import { UUID_RE } from "@/lib/validation";
-import { keepProject, type TriageResult } from "../tri/actions";
+import { keepProject, type TriageResult } from "../(coque)/tri/actions";
 
 // Écran Aujourd'hui : ce qui lui manque pour décider, à côté des décisions du Tri (tri/actions.ts : keepProject, discardProject,
 // snoozeProject, undoDecision, decideLiasse, undoLiasse), appelées telles quelles.

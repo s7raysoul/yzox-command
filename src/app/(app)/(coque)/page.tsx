@@ -11,7 +11,7 @@ import {
   montantProvisoire,
   rangerAujourdhui,
 } from "@/chantiers/aujourdhui";
-import { lirePage, LIGNES_MAX, type PageChantiers } from "@/chantiers/lecture";
+import { lireRail } from "@/chantiers/lecture";
 import { collectionHealth } from "@/collectors/health";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
@@ -41,33 +41,11 @@ import {
   type EtatCollecte,
   type Noms,
 } from "./_aujourdhui/cartes";
-import { Decisions, type EntrepriseCourte } from "./_aujourdhui/decisions";
+import { Decisions, type EntrepriseCourte } from "../_decisions/decisions";
 import { NOUVEAU_DEVIS } from "../_coque/navigation";
 
 // Le modèle « %s — nom de l'application » de la mise en page ne s'applique pas à la page de son propre segment : titre entier.
 export const metadata: Metadata = { title: { absolute: `Aujourd'hui — ${NOM_APPLICATION}` } };
-
-/** Le rail en une lecture (liste nulle : les cinq étapes, qui portent tous les à-faire), 500 lignes par page. */
-async function lireRail(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], entreprises: string[] | null): Promise<PageChantiers> {
-  const page = await lirePage(supabase, { entreprises, limite: LIGNES_MAX });
-  if (!page.suite) return page;
-  // Plus de 500 chantiers sur le rail (rare) : les pages suivantes complètent les listes, dédoublonnées par clé. Les nombres
-  // restent ceux de la première lecture ; une ligne qui aurait bougé entre-temps est au pire montrée à sa place d'avant.
-  const lignes = [...page.lignes];
-  const vues = new Set(lignes.map((l) => l.cle));
-  let apres = page.lignes.length;
-  for (let tour = 0; tour < 4 && apres < page.total; tour++) {
-    const suite = await lirePage(supabase, { entreprises, limite: LIGNES_MAX, apres });
-    for (const l of suite.lignes) {
-      if (vues.has(l.cle)) continue;
-      vues.add(l.cle);
-      lignes.push(l);
-    }
-    apres += suite.lignes.length;
-    if (!suite.suite) return { ...page, lignes, suite: false };
-  }
-  return { ...page, lignes };
-}
 
 /**
  * Aujourd'hui (maquette D). Téléphone, de haut en bas : la date (et la collecte si elle a plus d'un jour), la phrase du matin,
@@ -165,11 +143,11 @@ export default async function AujourdhuiPage() {
   const sansCoordonnees = c.enAttenteInfos > 0 && Boolean(manquesLu?.includes("vos coordonnées"));
 
   const etape = (code: "garde" | "contacte" | "signe") =>
-    c.etapes[code] > 0 ? <ContenuEtape nombre={c.etapes[code]} lignes={vue.parEtape[code]} noms={noms} /> : undefined;
+    c.etapes[code] > 0 ? <ContenuEtape etape={code} nombre={c.etapes[code]} lignes={vue.parEtape[code]} noms={noms} /> : undefined;
   const devisMontres = vue.parEtape.devis.slice(0, 4);
   const devisAutres = Math.max(0, c.etapes.devis - devisMontres.length);
   const lienDevis = (l: (typeof devisMontres)[number]) =>
-    l.quoteId && l.entreprises[0] ? `/entreprises/${l.entreprises[0]}/devis/${l.quoteId}` : l.projectId ? `/projets/${l.projectId}` : "/suivi";
+    l.quoteId && l.entreprises[0] ? `/entreprises/${l.entreprises[0]}/devis/${l.quoteId}` : l.projectId ? `/chantiers/${l.projectId}?depuis=accueil` : "/suivi";
 
   return (
     <Decisions jour={jour} entreprises={entreprises} entrepriseChoisie={entrepriseChoisie}>
@@ -230,8 +208,11 @@ export default async function AujourdhuiPage() {
                       montant={l.devis?.ht != null ? montantProvisoire(formatChf(l.devis.ht), appartient(l, "devis_a_completer")) : null}
                     />
                   ))}
-                  {/* Pas de lien tant que la liste des chantiers par étape n'existe pas (lot suivant). */}
-                  {devisAutres > 0 && <p className="px-1.5 py-2 text-second font-semibold text-encre-2">{devisAutres === 1 ? "Et 1 autre" : `Et ${devisAutres} autres`}</p>}
+                  {devisAutres > 0 && (
+                    <LienCarte href="/chantiers?etape=devis" className="min-h-12 justify-start px-1.5 text-[15px]">
+                      {devisAutres === 1 ? "Et 1 autre" : `Et ${devisAutres} autres`}
+                    </LienCarte>
+                  )}
                   <LienCarte href={NOUVEAU_DEVIS.href} className="min-h-12 justify-start px-1.5 text-[15px]">
                     Nouveau devis sur plans
                   </LienCarte>

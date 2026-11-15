@@ -15,7 +15,21 @@ export type Colonne = {
   vide?: { titre: string; texte?: string };
 };
 
-export function ColonnesEtapes({ colonnes, className }: { colonnes: readonly [Colonne, Colonne, Colonne, Colonne, Colonne]; className?: string }) {
+/**
+ * defile : chaque colonne a la hauteur de l'écran et défile seule, son titre reste en haut (la page Chantiers, où une colonne
+ * peut compter des dizaines de chantiers). choisie : la colonne de l'étape demandée par l'adresse (liseré).
+ */
+export function ColonnesEtapes({
+  colonnes,
+  defile = false,
+  choisie,
+  className,
+}: {
+  colonnes: readonly [Colonne, Colonne, Colonne, Colonne, Colonne];
+  defile?: boolean;
+  choisie?: number;
+  className?: string;
+}) {
   return (
     // Région focalisable : au clavier, les flèches font défiler le tableau quand il dépasse.
     <div role="region" aria-label="Chantiers par étape" tabIndex={0} className={cn("-mx-1 overflow-x-auto px-1 pb-2", className)}>
@@ -24,8 +38,17 @@ export function ColonnesEtapes({ colonnes, className }: { colonnes: readonly [Co
         const colonne = colonnes[i];
         const Icone = etape.icone;
         return (
-          <section key={etape.cle} aria-label={etape.pluriel} className="flex min-w-0 flex-col gap-2 rounded-carte bg-carte px-3 py-3.5 shadow-carte">
-            <h3 className="flex items-center gap-2 px-1.5 pt-0.5 pb-1 text-courant font-bold">
+          <section
+            key={etape.cle}
+            aria-label={etape.pluriel}
+            aria-current={choisie === i ? "true" : undefined}
+            className={cn(
+              "flex min-w-0 flex-col gap-2 rounded-carte bg-carte px-3 py-3.5 shadow-carte",
+              defile && "max-h-[calc(100dvh-15rem)] min-h-[280px] overflow-y-auto overscroll-contain pt-0",
+              choisie === i && "shadow-[inset_0_0_0_2px_var(--encre),var(--shadow-carte)]",
+            )}
+          >
+            <h3 className={cn("flex items-center gap-2 px-1.5 pt-0.5 pb-1 text-courant font-bold", defile && "sticky top-0 z-10 -mx-3 bg-carte px-[18px] pt-3.5")}>
               <Icone aria-hidden className="size-[18px] shrink-0 stroke-2 text-encre-2" />
               <span className="min-w-0 truncate">{etape.pluriel}</span>
               {colonne.nombre ? <span className="ml-auto font-bold text-encre-2">{colonne.nombre}</span> : null}

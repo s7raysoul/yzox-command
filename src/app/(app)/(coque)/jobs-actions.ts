@@ -258,6 +258,7 @@ export async function startQuotes(
     if (String(input.clientAddress ?? "").trim()) after(() => Promise.all(created.map((c) => resolveQuoteSite(admin, c.quoteId))));
     for (const companyId of ids) revalidatePath(`/entreprises/${companyId}/devis`);
     if (projectId) revalidatePath(`/projets/${projectId}`);
+    if (projectId) revalidatePath(`/chantiers/${projectId}`);
     return { quoteIds: created.map((c) => c.quoteId) };
   } finally {
     // Devis non lancés : supprimés avec leurs plans, qui ne seront jamais lus. Le dossier déposé n'est gardé que s'il est lu.

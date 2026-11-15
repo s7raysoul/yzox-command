@@ -92,7 +92,7 @@ const RETRIED = "Ce chantier a été retrié entre-temps : rien n'a été annul�
 
 // /projets : le registre (onglets d'état, visas du jour) suit chaque décision et chaque annulation.
 function revalidateTriage(projectId: string) {
-  for (const path of ["/tri", "/", "/projets", "/a-valider", "/agenda", `/projets/${projectId}`]) revalidatePath(path);
+  for (const path of ["/tri", "/", "/projets", "/a-valider", "/agenda", `/projets/${projectId}`, "/chantiers", `/chantiers/${projectId}`]) revalidatePath(path);
 }
 
 const dayMonth = new Intl.DateTimeFormat("fr-CH", { day: "numeric", month: "long", timeZone: "UTC" });
@@ -613,7 +613,7 @@ export async function undoSavedDecision(projectId: string): Promise<{ error?: st
 
 // Pages qui comptent les chantiers du Tri : la pile et ses liasses, la pastille, le registre de Projets, les choses à faire.
 function revalidateLiasses() {
-  for (const path of ["/tri", "/", "/projets", "/a-valider", "/agenda"]) revalidatePath(path);
+  for (const path of ["/tri", "/", "/projets", "/a-valider", "/agenda", "/chantiers"]) revalidatePath(path);
 }
 
 /**

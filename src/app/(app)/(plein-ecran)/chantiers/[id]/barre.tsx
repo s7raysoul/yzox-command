@@ -1,0 +1,197 @@
+"use client";
+
+import { ArrowLeftRight, Check, FileText, History, Mail, Mailbox, Repeat, RotateCcw, Sparkles, X } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import type { ActionSuivante } from "@/chantiers/chantiers";
+import type { LigneChantier } from "@/chantiers/rail";
+import { BarreActions } from "@/kit/barre-actions";
+import { Bouton, BoutonLien } from "@/kit/bouton";
+import { useMessage } from "@/kit/message";
+import { Panneau } from "@/kit/panneau";
+import { useDecisions } from "@/app/(app)/_decisions/decisions";
+import { markLettersPosted } from "@/app/(app)/(coque)/projets/[id]/contact/actions";
+import { startDraft } from "@/app/(app)/(coque)/jobs-actions";
+import { useJob } from "@/app/(app)/(coque)/use-job";
+
+// Barre d'actions de la page d'un chantier (maquette D) : un seul bouton principal, en bas, qui fait l'étape suivante, et au
+// plus deux ronds à côté (« Écarter », « Plus tard », ou « Changer » après un « Garder »). Les décisions passent par le module
+// commun (useDecisions) : mêmes gestes, mêmes messages, même « Annuler » qu'Aujourd'hui et que la liste.
+
+const ICONES = { lettre: Mail, offre: FileText, relance: Repeat, devis: FileText } as const;
+
+/** Sur un écran large, la barre suit la colonne de la page (760 px), au lieu de traverser tout l'écran. */
+const COLONNE = "min-[760px]:right-[calc(50%-380px)] min-[760px]:left-[calc(50%-380px)] min-[760px]:px-4!";
+
+export function BarreChantier({ ligne, action }: { ligne: LigneChantier; action: ActionSuivante }) {
+  const { garder, ecarter, plusTard, plusTardPossible, changer, etatDe, cochees, noms, nomsLigne, reprendre, reprise } = useDecisions();
+  const etat = etatDe(ligne.cle);
+  const lieu = ligne.commune ?? "ce chantier";
+  // « Changer » : seulement juste après un « Garder » écrit (sa pile d'annulations est connue), comme sur la ligne d'Aujourd'hui.
+  const changerPossible = etat?.decision === "garde" && etat.pile.length > 0 && !etat.enCours;
+  const rondChanger = changerPossible ? [{ icone: ArrowLeftRight, label: "Changer", onClick: () => changer(ligne.cle) }] : [];
+
+  if (!action) return changerPossible ? <BarreActions className={COLONNE} secondaires={rondChanger} principal={<span />} /> : null;
+
+  if (action.sorte === "decider") {
+    // La décision vient d'être prise (son message est là) : l'état, et « Changer » pour un « Garder ».
+    if (etat) {
+      const mot = etat.decision === "garde" ? `Gardé${etat.entreprises.length ? ` pour ${nomsLigne(etat.entreprises)}` : ""}` : etat.decision === "plus_tard" ? "Mis à plus tard" : "Écarté";
+      return (
+        <BarreActions className={COLONNE}
+          secondaires={rondChanger}
+          principal={
+            <Bouton large variante="secondaire" enCours={etat.enCours} icone={etat.decision === "garde" ? Check : etat.decision === "plus_tard" ? History : X} aria-live="polite">
+              {etat.enCours ? "Enregistrement…" : mot}
+            </Bouton>
+          }
+        />
+      );
+    }
+    const ids = cochees(ligne);
+    const secondaires = [
+      { icone: X, label: "Écarter", onClick: () => ecarter(ligne, 0, "page") },
+      ...(plusTardPossible(ligne) ? [{ icone: History, label: "Plus tard", onClick: () => plusTard(ligne, 0, "page") }] : []),
+    ];
+    return (
+      <BarreActions className={COLONNE}
+        secondaires={secondaires}
+        principal={
+          // Deux noms au plus sur le bouton (« Menuiserie + 4 autres ») ; le nom lu les dit tous.
+          <Bouton large icone={Check} aria-label={ids.length > 0 ? `Garder pour ${noms(ids)}` : "Garder"} onClick={() => garder(ligne, 0, "page")}>
+            {ids.length > 0 ? `Garder pour ${nomsLigne(ids)}` : "Garder"}
+          </Bouton>
+        }
+      />
+    );
+  }
+
+  if (action.sorte === "reprendre") {
+    const r = reprise(ligne.cle);
+    return (
+      <BarreActions className={COLONNE}
+        principal={
+          <Bouton large variante={r === "faite" ? "secondaire" : "principal"} icone={r === "faite" ? Check : RotateCcw} enCours={r === "en_cours"} disabled={r === "faite"} onClick={() => reprendre(ligne, "autre")}>
+            {r === "faite" ? "De nouveau à trier" : "Remettre à trier"}
+          </Bouton>
+        }
+      />
+    );
+  }
+
+  if (action.sorte === "preparer") return <BarrePreparer projectId={ligne.projectId ?? ""} action={action} lieu={lieu} secondaires={rondChanger} />;
+  if (action.sorte === "poste") return <BarrePoste contactId={action.contactId} lieu={lieu} secondaires={rondChanger} />;
+
+  const Icone = ICONES[action.icone];
+  return (
+    <BarreActions className={COLONNE}
+      secondaires={rondChanger}
+      principal={
+        <BoutonLien large href={action.href} icone={Icone}>
+          {action.libelle}
+        </BoutonLien>
+      }
+    />
+  );
+}
+
+type Rond = { icone: typeof X; label: string; onClick: () => void };
+
+/** « Préparer l'offre » ou « Préparer la lettre » : la rédaction par l'IA part en tâche de fond, puis la lettre s'ouvre. */
+function BarrePreparer({ projectId, action, lieu, secondaires }: { projectId: string; action: Extract<ActionSuivante, { sorte: "preparer" }>; lieu: string; secondaires: Rond[] }) {
+  const router = useRouter();
+  const { run, running, error } = useJob(() => router.push(action.href));
+  return (
+    <>
+      {error && (
+        <p role="alert" className="mx-4 mb-2 text-second font-semibold text-erreur">
+          {error}
+        </p>
+      )}
+      <BarreActions className={COLONNE}
+        secondaires={secondaires}
+        principal={
+          <Bouton large icone={Sparkles} enCours={running} aria-label={`${action.libelle} pour ${lieu}`} onClick={() => run(() => startDraft(projectId, action.companyId))}>
+            {running ? "Rédaction par l'IA… environ une minute" : action.libelle}
+          </Bouton>
+        }
+      />
+    </>
+  );
+}
+
+/** « C'est posté » : une lettre imprimée est partie à la poste. On le demande une fois, puis le chantier passe à Contacté. */
+function BarrePoste({ contactId, lieu, secondaires }: { contactId: string; lieu: string; secondaires: Rond[] }) {
+  const montrer = useMessage();
+  const router = useRouter();
+  const [ouvert, setOuvert] = useState(false);
+  const [enCours, setEnCours] = useState(false);
+  async function confirmer() {
+    setEnCours(true);
+    const r = await markLettersPosted([contactId]).catch(() => ({ error: "La réponse n'est pas arrivée : la page se relit." }) as { error?: string });
+    setEnCours(false);
+    setOuvert(false);
+    const erreur = r?.error ?? null;
+    montrer(erreur ? `${lieu} : ${erreur}` : `${lieu} : lettre postée, le chantier passe à Contacté`);
+    router.refresh();
+  }
+  return (
+    <>
+      <BarreActions className={COLONNE}
+        secondaires={secondaires}
+        principal={
+          <Bouton large icone={Mailbox} onClick={() => setOuvert(true)}>
+            C&apos;est posté
+          </Bouton>
+        }
+      />
+      <Panneau
+        ouvert={ouvert}
+        onFermer={() => setOuvert(false)}
+        verrouille={enCours}
+        titre="La lettre est-elle partie à la poste ?"
+        intro="Le chantier passe à Contacté, et la date de relance se pose d'elle-même."
+      >
+        <Bouton large icone={Check} enCours={enCours} onClick={() => void confirmer()}>
+          Oui, c&apos;est posté
+        </Bouton>
+      </Panneau>
+    </>
+  );
+}
+
+/** « Remettre à trier » d'un chantier gardé, à part (une confirmation : sa lettre en préparation est mise de côté). */
+export function RemettreATrier({ ligne }: { ligne: LigneChantier }) {
+  const { reprendre, reprise, erreurDe } = useDecisions();
+  const r: "en_cours" | "faite" | null = reprise(ligne.cle);
+  return (
+    <div className="flex flex-col gap-1">
+      <Bouton variante="secondaire" taille="compacte" icone={RotateCcw} enCours={r === "en_cours"} disabled={r === "faite"} onClick={() => reprendre(ligne, "garde")} className="self-start">
+        {r === "faite" ? "De nouveau à trier" : "Remettre à trier"}
+      </Bouton>
+      {erreurDe(ligne.cle) && (
+        <p role="alert" className="text-second font-semibold text-erreur">
+          {erreurDe(ligne.cle)}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** « Préparer avec l'IA » la lettre ou l'offre d'une entreprise qui n'en a pas encore (rédaction en tâche de fond, puis ouverture). */
+export function PreparerPour({ projectId, companyId, nom, href, offre }: { projectId: string; companyId: string; nom: string; href: string; offre: boolean }) {
+  const router = useRouter();
+  const { run, running, error } = useJob(() => router.push(href));
+  return (
+    <div className="flex flex-col gap-1">
+      <Bouton variante="secondaire" taille="compacte" icone={Sparkles} enCours={running} aria-label={`Préparer ${offre ? "l'offre" : "la lettre"} de ${nom}`} onClick={() => run(() => startDraft(projectId, companyId))} className="self-start">
+        {running ? "Rédaction… environ une minute" : offre ? "Préparer l'offre" : "Préparer la lettre"}
+      </Bouton>
+      {error && (
+        <p role="alert" className="text-second font-semibold text-erreur">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}

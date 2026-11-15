@@ -1,0 +1,618 @@
+import { Building2, CalendarClock, ExternalLink, FilePlus2, FileText, Hammer, Mail, MapPin, Phone, Send, Users } from "lucide-react";
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { jourMois, majuscule, titreAffiche } from "@/chantiers/aujourdhui";
+import {
+  actionSuivante,
+  delaiEnClair,
+  lienListe,
+  lireAutreListe,
+  lireEtape,
+  phraseEtat,
+  progression,
+  RAISONS_ECART,
+  titreEtat,
+  type DecisionLue,
+} from "@/chantiers/chantiers";
+import { lireChantier } from "@/chantiers/lecture";
+import { NON_COCHEES, PERTINENCES, type LigneChantier } from "@/chantiers/rail";
+import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
+import { nomCourt } from "@/companies/nom-court";
+import { formatCount } from "@/estimates/numbers";
+import { longDateTime, relativeDateTime, shortDate } from "@/lib/format";
+import { originHref } from "@/lib/origins";
+import { officialReference, vaudFaoNumber } from "@/lib/references";
+import { CFC_LABELS, SOURCE_LABELS } from "@/lib/referentiels";
+import { displayHeading } from "@/lib/sentence-case";
+import { requireUser } from "@/lib/auth";
+import { UUID_RE } from "@/lib/validation";
+import { buildingSummary } from "@/places/regbl-codes";
+import { displayName } from "@/team/rules";
+import { rondClass } from "@/kit/bouton";
+import { Carte, LienCarte } from "@/kit/carte";
+import { cn } from "@/kit/cn";
+import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
+import { ProgressionChantier } from "@/kit/etapes";
+import { PastilleEntreprise, Pastille } from "@/kit/pastille";
+import { Repli } from "@/kit/repli";
+import { Decisions, type EntrepriseCourte } from "@/app/(app)/_decisions/decisions";
+import { LieuEntete } from "@/app/(app)/(coque)/projets/[id]/lieu-entete";
+import { LieuRefresh } from "@/app/(app)/(coque)/projets/[id]/lieu-refresh";
+import { BarreChantier, PreparerPour, RemettreATrier } from "./barre";
+import { lireFiche, lireProjet, type Fiche } from "./lectures";
+import { Notes } from "./notes";
+
+// Page d'un chantier (lot 3, maquette D) : en haut, une phrase qui dit l'état en clair et la progression par étapes ; puis ce
+// qui se fait, où, pour quelles entreprises, quand ça ferme ; qui contacter ; la lettre ou l'offre de chaque entreprise ; les
+// devis ; et, repliés, le projet, le lieu, les notes et les détails de l'avis. Un seul bouton principal, en bas, qui fait
+// l'étape suivante (barre.tsx), par le module commun des décisions.
+//
+// Deux sources : la ligne du chantier dans le rail (lireChantier : étape, état, ce qui bloque, entreprises cochées, délai), qui
+// dit la même chose que la liste et qu'Aujourd'hui ; et les lectures de l'ancienne fiche (lectures.ts) pour ce que le rail ne
+// rend pas encore (brouillons par entreprise, devis, notes, décision enregistrée, lieu).
+
+type Params = { params: Promise<{ id: string }>; searchParams: Promise<{ depuis?: string | string[] }> };
+
+export async function generateMetadata({ params }: Params): Promise<Metadata> {
+  const { id } = await params;
+  const projet = UUID_RE.test(id) ? await lireProjet(id) : null;
+  if (!projet) return { title: "Page introuvable" };
+  return { title: projet.commune?.trim() ? `Chantier à ${projet.commune.trim()}` : displayHeading(projet, { max: 50 }) };
+}
+
+/** D'où l'on vient : Aujourd'hui, une liste de Chantiers (« chantiers:garde »), un autre écran ; sinon la liste de son étape. */
+function retourDe(depuis: string | null, ligne: LigneChantier | null): { href: string; label: string } {
+  if (depuis === "accueil") return { href: "/", label: "Aujourd'hui" };
+  if (depuis?.startsWith("chantiers")) {
+    const cible = depuis.slice("chantiers:".length);
+    const etape = lireEtape(cible);
+    const autre = lireAutreListe(cible);
+    return { href: etape ? lienListe({ etape }) : autre ? lienListe({ liste: autre }) : "/chantiers", label: "Chantiers" };
+  }
+  const origine = originHref(depuis);
+  if (origine && origine.origin !== "projets") return { href: origine.href, label: origine.label };
+  if (ligne?.etape) return { href: lienListe({ etape: ligne.etape }), label: "Chantiers" };
+  const autre = lireAutreListe(ligne?.horsRail);
+  return { href: autre ? lienListe({ liste: autre }) : "/chantiers", label: "Chantiers" };
+}
+
+type Raw = Record<string, unknown>;
+
+/** Un champ de l'annonce simap (textes pris en français), comme l'ancienne fiche. */
+function rawValue(raw: unknown, path: string): string | null {
+  let value: unknown = raw;
+  for (const key of path.split(".")) {
+    if (value == null || typeof value !== "object") return null;
+    value = (value as Raw)[key];
+  }
+  if (value && typeof value === "object" && "fr" in (value as Raw)) {
+    const m = value as Record<string, string | null>;
+    value = m.fr ?? m.de ?? m.it ?? m.en;
+  }
+  if (typeof value === "string") return value.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() || null;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return null;
+}
+
+const STATUTS_LETTRE: Record<string, string> = {
+  brouillon: "Brouillon à finir",
+  pret: "Prête à envoyer",
+  envoye: "Envoyée",
+  ignore: "Mise de côté",
+};
+
+const STATUTS_MESSAGE: Record<string, string> = {
+  preparation: "En rédaction",
+  pret: "Prêt à relire",
+  a_imprimer: "Imprimé, à poster",
+  erreur: "La rédaction a échoué",
+  envoye: "Parti",
+  ignore: "Mis de côté",
+};
+
+export default async function ChantierPage({ params, searchParams }: Params) {
+  const [{ id }, recherche] = await Promise.all([params, searchParams]);
+  if (!UUID_RE.test(id)) notFound();
+  const depuis = (Array.isArray(recherche.depuis) ? recherche.depuis[0] : recherche.depuis) ?? null;
+  const [choix, lecture] = await Promise.all([getChoix(), getLectureEntreprises()]);
+  const { supabase } = await requireUser();
+  const [lu, fiche] = await Promise.all([
+    lireChantier(supabase, id, choix ? [choix.id] : null).catch((error: unknown) => {
+      console.error("Chantier : lecture du rail", error);
+      return undefined;
+    }),
+    lireFiche(id),
+  ]);
+  if (!fiche) notFound();
+
+  const ligne = lu?.ligne ?? null;
+  const jour = lu?.jour ?? fiche.jour;
+  const { projet } = fiche;
+  const entreprises: EntrepriseCourte[] = lecture.actives.map((e) => ({ id: e.id, court: nomCourt({ name: e.name, short_name: e.short_name }), material: e.material }));
+  const court = new Map(fiche.entreprises.map((e) => [e.id, nomCourt({ name: e.name, short_name: e.short_name })]));
+  const noms = (ids: readonly string[]) => ids.flatMap((i) => (court.has(i) ? [court.get(i)!] : []));
+  const listeNoms = (ids: readonly string[]) => {
+    const n = noms(ids);
+    return n.length <= 1 ? (n[0] ?? "") : `${n.slice(0, -1).join(", ")} et ${n[n.length - 1]}`;
+  };
+  const retour = retourDe(depuis, ligne);
+  const offre = projet.kind === "appel_offres";
+  const decision: DecisionLue = fiche.decision
+    ? { decision: fiche.decision.decision, raison: fiche.decision.reason, jusqua: fiche.decision.snooze_until, permis: fiche.decision.snooze_until_permit }
+    : null;
+
+  // Les adresses des anciens écrans gardés (lettre, offre, message commun) : leur retour ramène ici (retour=chantier).
+  const suite = new URLSearchParams({ retour: "chantier", ...(depuis ? { depuis } : {}) }).toString();
+  const message = fiche.message && fiche.message.status !== "ignore" ? fiche.message : null;
+  const brouillonDe = new Map(fiche.brouillons.map((d) => [d.company_id, d]));
+  const lienOffre = (companyId: string) => `/projets/${id}/offre/${companyId}?${suite}`;
+  const lienMessage = `/projets/${id}/contact?${suite}`;
+  const lettreHref = ligne
+    ? ligne.lettre?.sorte === "message_commun" || (!ligne.lettre && message)
+      ? lienMessage
+      : (ligne.entreprises[0] ?? fiche.brouillons.find((d) => d.status !== "ignore")?.company_id)
+        ? lienOffre((ligne.entreprises[0] ?? fiche.brouillons.find((d) => d.status !== "ignore")?.company_id)!)
+        : null
+    : null;
+  const devisLigne = ligne?.quoteId ? fiche.devis.find((q) => q.id === ligne.quoteId) : null;
+  const devisHref = ligne?.quoteId ? `/entreprises/${devisLigne?.company_id ?? ligne.entreprises[0]}/devis/${ligne.quoteId}` : null;
+  const aPreparer = ligne?.etape === "garde" && !ligne.lettre && !message ? ligne.entreprises.find((c) => !brouillonDe.has(c) || brouillonDe.get(c)!.status === "ignore") : undefined;
+  const action = ligne
+    ? actionSuivante(ligne, {
+        lettre: lettreHref,
+        devis: devisHref,
+        aPoster: message?.status === "a_imprimer" ? message.id : null,
+        preparer: aPreparer ? { companyId: aPreparer, href: lienOffre(aPreparer) } : null,
+      })
+    : null;
+
+  const nomsLigne = ligne ? listeNoms(ligne.entreprises) : "";
+  const titre = projet.commune?.trim() || (ligne ? titreAffiche(ligne) : null) || displayHeading(projet, { fallback: "Chantier" });
+  const prog = ligne ? progression(ligne, decision) : null;
+  const delai = ligne ? delaiEnClair(ligne, jour) : null;
+  const choisie = choix ? (court.get(choix.id) ?? null) : null;
+
+  return (
+    <Decisions jour={jour} entreprises={entreprises} entrepriseChoisie={choisie} idEntrepriseChoisie={choix?.id ?? null}>
+      <EnTeteSousPage
+        retour={retour}
+        titre={ligne ? titreEtat(ligne, nomsLigne) : "Chantier"}
+        action={
+          projet.official_url ? (
+            <a href={projet.official_url} target="_blank" rel="noreferrer" aria-label="Ouvrir l'avis officiel (nouvel onglet)" title="Ouvrir l'avis officiel" className={rondClass({ variante: "flottant" })}>
+              <ExternalLink aria-hidden />
+            </a>
+          ) : undefined
+        }
+      />
+      <div className="px-5 pt-2.5">
+        <h1 className="text-titre [overflow-wrap:anywhere]">{titre}</h1>
+        {ligne ? (
+          <p className="mt-1.5 text-[18px] leading-[1.4] font-medium text-encre text-pretty">{phraseEtat(ligne, jour, nomsLigne, decision, (r) => RAISONS_ECART[r] ?? null)}.</p>
+        ) : (
+          <p className="mt-1.5 text-courant text-encre-2">
+            {lu === undefined ? "L'état de ce chantier n'a pas pu être lu : rechargez la page dans un instant." : "Ce chantier n'est sur aucune liste pour l'instant."}
+          </p>
+        )}
+        {lu?.horsChoix && choisie && <p className="mt-1.5 text-second text-encre-2">{`Ce chantier ne concerne pas ${choisie} : il est montré pour toutes vos entreprises.`}</p>}
+        {/* Le délai en pastille seulement quand il presse (deux jours au plus) ; sinon il est dit dans « Le chantier ». */}
+        {delai?.presse && (
+          <Pastille ton="presse" icone={CalendarClock} className="mt-3 whitespace-normal py-1.5 text-left">
+            {delai.texte}
+          </Pastille>
+        )}
+      </div>
+      {prog && <ProgressionChantier etape={prog.etape} arret={prog.arret} className="mt-2" />}
+
+      <div className="flex flex-col gap-3.5 px-3 pt-5">
+        <LeChantier ligne={ligne} fiche={fiche} noms={court} offre={offre} />
+        <QuiContacter fiche={fiche} offre={offre} />
+        <PourVosEntreprises
+          ligne={ligne}
+          fiche={fiche}
+          noms={court}
+          offre={offre}
+          lienOffre={lienOffre}
+          lienMessage={lienMessage}
+          ouvert={Boolean(ligne && ligne.etape && ligne.etape !== "nouveau")}
+          jour={jour}
+        />
+        <Devis fiche={fiche} noms={court} jour={jour} projectId={id} />
+        <LeProjet fiche={fiche} ouvert={!ligne || ligne.etape === "nouveau" || ligne.horsRail === "reserve"} />
+        <LeLieu fiche={fiche} projectId={id} />
+        <Repli id="notes" titre="Notes de l'équipe" apercu={fiche.notes.length || undefined}>
+          <Notes
+            projectId={id}
+            userId={fiche.userId}
+            notes={fiche.notes.map((n) => ({
+              id: n.id,
+              body: n.body,
+              created_at: n.created_at,
+              author_id: n.author_id,
+              auteur: n.author_id ? displayName(n.profiles?.full_name) : "Ancien membre",
+              quand: relativeDateTime(n.created_at, jour) ?? "",
+            }))}
+          />
+        </Repli>
+        <DetailsAvis fiche={fiche} offre={offre} jour={jour} projectId={id} />
+        {fiche.decision && ligne && <Decision fiche={fiche} ligne={ligne} jour={jour} />}
+      </div>
+
+      {fiche.lieu.planifie && <LieuRefresh />}
+      {ligne && <BarreChantier ligne={ligne} action={action} />}
+    </Decisions>
+  );
+}
+
+/** Une ligne d'information : une icône grise, puis le texte. */
+function Info({ icone: Icone, children, className }: { icone: typeof MapPin; children: React.ReactNode; className?: string }) {
+  return (
+    <div className={cn("flex items-start gap-3.5 px-[18px] py-2.5", className)}>
+      <Icone aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-encre-2" />
+      <div className="min-w-0 flex-1 text-courant text-encre [overflow-wrap:anywhere]">{children}</div>
+    </div>
+  );
+}
+
+/** Ce qui se fait, où, pour quelles entreprises, quand ça ferme : dans cet ordre, en mots courts. */
+function LeChantier({ ligne, fiche, noms, offre }: { ligne: LigneChantier | null; fiche: Fiche; noms: Map<string, string>; offre: boolean }) {
+  const { projet } = fiche;
+  const fait = (ligne && titreAffiche(ligne)) || displayHeading(projet, { fallback: "Chantier" });
+  const lots = ligne?.lots ?? [];
+  const ou = [projet.address?.trim(), [projet.commune?.trim(), projet.canton].filter(Boolean).join(", ")].filter(Boolean).join(", ");
+  const concernees = (ligne?.entreprisesChantier ?? []).filter((e) => e.active && noms.has(e.id));
+  const pour = new Set(ligne?.entreprises ?? []);
+  const quand = offre
+    ? projet.offer_deadline
+      ? `Offre à rendre au plus tard le ${longDateTime(projet.offer_deadline)}`
+      : null
+    : projet.inquiry_end
+      ? `Enquête publique jusqu'au ${jourMois(projet.inquiry_end) ?? projet.inquiry_end}`
+      : null;
+  return (
+    <Carte titre="Le chantier">
+      <Info icone={Hammer}>
+        <p className="text-[17px] leading-snug font-semibold">{majuscule(fait)}</p>
+        {lots.length > 0 && (
+          <ul className="mt-1 text-second text-encre-2">
+            {lots.map((l) => (
+              <li key={l}>{`Lot ${l}`}</li>
+            ))}
+          </ul>
+        )}
+        {ligne?.logements ? <p className="mt-0.5 text-second text-encre-2">{`${ligne.logements} logement${ligne.logements > 1 ? "s" : ""}`}</p> : null}
+      </Info>
+      {ou && <Info icone={MapPin}>{ou}</Info>}
+      {concernees.length > 0 && (
+        <Info icone={Users}>
+          <span className="sr-only">Pour : </span>
+          <span className="flex flex-wrap gap-2">
+            {concernees.map((e) => (
+              <PastilleEntreprise key={e.id} nom={noms.get(e.id)!} enAvant={pour.has(e.id) || e.cochee} />
+            ))}
+          </span>
+        </Info>
+      )}
+      {quand && (
+        <Info icone={CalendarClock}>
+          {quand}
+          {ligne?.questions && <span className="block text-second text-encre-2">{`Questions à poser d'ici le ${jourMois(ligne.questions)}`}</span>}
+        </Info>
+      )}
+    </Carte>
+  );
+}
+
+/** « Qui contacter » : l'architecte ou le pouvoir adjudicateur, et ce qu'on a pour le joindre. */
+function QuiContacter({ fiche, offre }: { fiche: Fiche; offre: boolean }) {
+  const { projet, architecte, message } = fiche;
+  const detail = (projet.raw as Raw | null)?.detail;
+  const nom = offre ? projet.contracting_authority : (message?.recipient_name ?? architecte?.name ?? projet.architect);
+  const email = offre ? projet.contact_email : (message?.recipient_email ?? architecte?.email ?? projet.contact_email);
+  const tel = offre ? rawValue(detail, "project-info.procOfficeAddress.phone") : (message?.recipient_phone ?? architecte?.phone ?? null);
+  const adresse = offre
+    ? [rawValue(detail, "project-info.procOfficeAddress.street"), rawValue(detail, "project-info.procOfficeAddress.city")].filter(Boolean).join(", ") || null
+    : (message?.recipient_address ?? architecte?.address ?? projet.architect_contact);
+  return (
+    <Carte titre="Qui contacter">
+      {!nom && !email && !adresse ? (
+        <p className="px-[18px] pb-3 text-courant text-encre-2">
+          {offre ? "L'annonce ne donne pas le pouvoir adjudicateur." : "Personne à joindre pour l'instant : l'avis ne donne ni architecte ni adresse."}
+        </p>
+      ) : (
+        <>
+          {nom && (
+            <Info icone={Building2}>
+              <p className="font-semibold">{nom}</p>
+              <p className="text-second text-encre-2">{offre ? "Pouvoir adjudicateur" : "Architecte ou auteur des plans"}</p>
+              {!offre && projet.architect_id && (
+                <Link href={`/architectes/${projet.architect_id}`} className="mt-1 inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
+                  Voir sa fiche
+                </Link>
+              )}
+            </Info>
+          )}
+          {email && (
+            <Info icone={Mail}>
+              <a href={`mailto:${email}`} className="font-semibold text-action-texte hover:underline">
+                {email}
+              </a>
+            </Info>
+          )}
+          {tel && (
+            <Info icone={Phone}>
+              <a href={`tel:${tel.replace(/\s+/g, "")}`} className="font-semibold text-action-texte hover:underline">
+                {tel}
+              </a>
+            </Info>
+          )}
+          {adresse && (
+            <Info icone={Send}>
+              <p>{adresse}</p>
+              {!email && <p className="text-second text-encre-2">Par la poste, pas d&apos;e-mail connu</p>}
+            </Info>
+          )}
+        </>
+      )}
+    </Carte>
+  );
+}
+
+/** La lettre ou l'offre de chaque entreprise concernée : sa pertinence, où elle en est, l'ouvrir ou la préparer. */
+function PourVosEntreprises({
+  ligne,
+  fiche,
+  noms,
+  offre,
+  lienOffre,
+  lienMessage,
+  ouvert,
+  jour,
+}: {
+  ligne: LigneChantier | null;
+  fiche: Fiche;
+  noms: Map<string, string>;
+  offre: boolean;
+  lienOffre: (id: string) => string;
+  lienMessage: string;
+  ouvert: boolean;
+  jour: string;
+}) {
+  const score = new Map(fiche.matches.map((m) => [m.company_id, m]));
+  const actives = new Set(fiche.entreprises.filter((e) => e.is_active).map((e) => e.id));
+  const brouillon = new Map(fiche.brouillons.map((d) => [d.company_id, d]));
+  // Concernées : pertinentes (analyse) ou avec un brouillon, actives ; les plus pertinentes d'abord.
+  const ids = [...new Set([...fiche.matches.map((m) => m.company_id), ...fiche.brouillons.map((d) => d.company_id)])]
+    .filter((cid): cid is string => Boolean(cid) && actives.has(cid!))
+    .sort((a, b) => (score.get(b)?.score ?? 0) - (score.get(a)?.score ?? 0));
+  const desactivees = fiche.matches.filter((m) => m.company_id && !actives.has(m.company_id) && fiche.entreprises.some((e) => e.id === m.company_id));
+  const message = fiche.message && fiche.message.status !== "ignore" ? fiche.message : null;
+  const ferme = ligne?.horsRail === "clos" || ligne?.horsRail === "delai_passe" || ligne?.horsRail === "perdu";
+  const titre = offre ? "Les offres" : "Les lettres";
+  const contenu = (
+    <>
+      {message && (
+        <div data-ligne className="border-b border-filet px-[18px] py-3">
+          <p className="text-courant font-semibold">{`Message commun${message.company_ids?.length ? ` : ${message.company_ids.map((c) => noms.get(c)).filter(Boolean).join(", ")}` : ""}`}</p>
+          <p className="text-second text-encre-2">
+            {STATUTS_MESSAGE[message.status] ?? message.status}
+            {message.sent_at ? `, le ${shortDate(message.sent_at, jour)}` : ""}
+          </p>
+          <Link href={lienMessage} className="mt-1 inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
+            Ouvrir le message commun
+          </Link>
+        </div>
+      )}
+      {ids.length === 0 && <p className="px-[18px] pb-3 text-courant text-encre-2">Aucune de vos entreprises n&apos;est identifiée comme concernée.</p>}
+      {ids.map((cid) => {
+        const m = score.get(cid);
+        const d = brouillon.get(cid);
+        const e = ligne?.entreprisesChantier.find((x) => x.id === cid);
+        const pertinence = m?.score ? PERTINENCES[m.score === 3 ? "tres_pertinent" : m.score === 2 ? "pertinent" : "possible"] : null;
+        const pourquoi = e?.nonCochee && e.nonCochee !== "peu_pertinente" ? NON_COCHEES[e.nonCochee] : null;
+        const statut = d ? (d.status === "envoye" && d.contact_id ? "Envoyée avec le message commun" : (STATUTS_LETTRE[d.status] ?? d.status)) : null;
+        return (
+          <div key={cid} data-ligne className="border-b border-filet px-[18px] py-3 last:border-b-0">
+            <div className="flex items-baseline justify-between gap-3">
+              <p className="text-courant font-semibold">{noms.get(cid)}</p>
+              {pertinence && <span className="shrink-0 text-second font-semibold text-encre-2">{pertinence}</span>}
+            </div>
+            {pourquoi && <p className="text-second font-semibold text-presse">{pourquoi}</p>}
+            {m?.reason && <p className="mt-0.5 line-clamp-3 text-second text-encre-2">{m.reason}</p>}
+            {statut && <p className="mt-1 text-second font-bold text-action-texte">{`${offre ? "Offre" : "Lettre"} : ${statut.toLowerCase()}, mise à jour ${relativeDateTime(d!.updated_at, jour)}`}</p>}
+            <div className="mt-1">
+              {d && d.status !== "ignore" ? (
+                <Link href={lienOffre(cid)} className="inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
+                  {offre ? "Ouvrir l'offre" : "Ouvrir la lettre"}
+                </Link>
+              ) : !ferme && !d && !(message && !offre) ? (
+                <PreparerPour projectId={fiche.projet.id} companyId={cid} nom={noms.get(cid) ?? ""} href={lienOffre(cid)} offre={offre} />
+              ) : null}
+            </div>
+          </div>
+        );
+      })}
+      {desactivees.length > 0 && (
+        <p className="px-[18px] pt-2 pb-1 text-second text-encre-2">
+          {`Aussi pertinent pour des entreprises désactivées : ${desactivees.map((m) => fiche.entreprises.find((e) => e.id === m.company_id)?.name).join(", ")}.`}
+        </p>
+      )}
+    </>
+  );
+  return (
+    <Repli id="offres" titre={titre} apercu={ids.length > 0 ? `${ids.length} entreprise${ids.length > 1 ? "s" : ""}` : undefined} ouvert={ouvert}>
+      {contenu}
+    </Repli>
+  );
+}
+
+const STATUT_DEVIS = (q: { status: string; sent_at: string | null; accepted_at: string | null }) =>
+  q.status === "error" ? "Échec de la lecture" : q.status === "processing" ? "Lecture des plans en cours" : q.accepted_at ? "Accepté" : q.sent_at ? "Envoyé" : "Prêt, pas envoyé";
+
+/** Les devis sur plans établis depuis ce chantier, et en faire un nouveau. */
+function Devis({ fiche, noms, jour, projectId }: { fiche: Fiche; noms: Map<string, string>; jour: string; projectId: string }) {
+  return (
+    <Carte titre="Devis sur plans" compteur={fiche.devis.length || undefined} id="plans" className="scroll-mt-20">
+      {fiche.devis.map((q) => (
+        <Link
+          key={q.id}
+          href={`/entreprises/${q.company_id}/devis/${q.id}`}
+          className="flex min-h-14 items-center gap-3.5 px-[18px] py-2.5 hover:bg-carte-2/60"
+        >
+          <FileText aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-courant font-semibold">{`${noms.get(q.company_id) ?? "Devis"}, n° ${q.number}`}</span>
+            <span className="block text-second text-encre-2">{`${STATUT_DEVIS(q)}, créé le ${shortDate(q.created_at, jour)}`}</span>
+          </span>
+        </Link>
+      ))}
+      {fiche.devis.length === 0 && <p className="px-[18px] pb-1 text-courant text-encre-2">Un devis se fait à partir des plans publiés ou reçus.</p>}
+      <LienCarte href={`/devis/nouveau?projet=${projectId}`} className="justify-start gap-2">
+        <FilePlus2 aria-hidden className="size-5 stroke-2" />
+        Nouveau devis sur plans
+      </LienCarte>
+    </Carte>
+  );
+}
+
+/** Le projet lu par l'IA : son résumé, puis les métiers qu'elle a reconnus. */
+function LeProjet({ fiche, ouvert }: { fiche: Fiche; ouvert: boolean }) {
+  const a = fiche.analyse;
+  return (
+    <Repli titre="Le projet" apercu={a?.resume ? undefined : "Pas encore lu"} ouvert={ouvert && Boolean(a?.resume)}>
+      <div className="px-[18px] pb-2">
+        {a?.resume ? <p className="text-[17px] leading-[1.5] text-encre">{a.resume}</p> : <p className="text-courant text-encre-2">L&apos;IA n&apos;a pas encore lu ce chantier.</p>}
+        {a && a.metiers.length > 0 && (
+          <>
+            <p className="mt-3 text-second font-semibold text-encre-2">Métiers reconnus par l&apos;IA</p>
+            <ul className="mt-1 flex flex-col gap-1.5">
+              {a.metiers.map((t) => (
+                <li key={t.cfc} className="text-second text-encre">
+                  <b className="font-semibold">{CFC_LABELS[t.cfc] ?? `Métier ${t.cfc}`}</b>
+                  {t.reason ? <span className="text-encre-2">{` : ${t.reason}`}</span> : null}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+    </Repli>
+  );
+}
+
+/** Le lieu : la vue aérienne et la parcelle, ce qui existe déjà, ce qui se dépose autour, la carte. */
+function LeLieu({ fiche, projectId }: { fiche: Fiche; projectId: string }) {
+  const { geo, point, faits, enLecture, voisins } = fiche.lieu;
+  if (!geo || !point) return null;
+  const commune = fiche.projet.commune?.trim() || null;
+  const batiment = faits?.building ? buildingSummary(faits.building) : null;
+  return (
+    <Repli titre="Le lieu" apercu={faits?.parcel ? `Parcelle ${faits.parcel.number}` : undefined}>
+      <div className="flex flex-col gap-3 px-[18px] pb-2">
+        <LieuEntete geo={geo} point={point} commune={commune} parcel={faits?.parcel ?? null} pending={enLecture} layout="phone" />
+        <LieuEntete geo={geo} point={point} commune={commune} parcel={faits?.parcel ?? null} pending={enLecture} layout="desktop" />
+        {batiment && <p className="text-courant text-encre">{`Sur la parcelle aujourd'hui : ${batiment.charAt(0).toLowerCase()}${batiment.slice(1)}`}</p>}
+        {voisins && (
+          <p className="text-courant text-encre">
+            {voisins.within === 0
+              ? "Aucun autre dossier publié à moins de 1 km ces 30 derniers jours."
+              : `${formatCount(voisins.within)} dossier${voisins.within > 1 ? "s" : ""} publié${voisins.within > 1 ? "s" : ""} à moins de 1 km ces 30 derniers jours${voisins.relevant > 0 ? `, dont ${formatCount(voisins.relevant)} pour vos entreprises` : ""}.`}
+          </p>
+        )}
+        <Link href={`/carte?autour=${projectId}`} className="inline-flex min-h-12 items-center self-start text-courant font-bold text-action-texte hover:underline">
+          Voir sur la carte
+        </Link>
+      </div>
+    </Repli>
+  );
+}
+
+/** Détails de l'avis officiel : son titre, son numéro, la parcelle, les dates, la source, et l'ancienne fiche complète. */
+function DetailsAvis({ fiche, offre, jour, projectId }: { fiche: Fiche; offre: boolean; jour: string; projectId: string }) {
+  const { projet } = fiche;
+  const detail = (projet.raw as Raw | null)?.detail;
+  const reference = officialReference(projet);
+  const faits: [string, string | null][] = offre
+    ? [
+        [reference?.label ?? "N° simap", reference?.value ?? null],
+        ["Code CPV", projet.nature],
+        ["Délai de remise des offres", longDateTime(projet.offer_deadline)],
+        ["Sous-traitance", { yes: "Oui", no: "Non" }[rawValue(detail, "terms.subContractorAllowed") ?? ""] ?? null],
+        ["Variantes", { yes: "Oui", no: "Non" }[rawValue(detail, "procurement.variants") ?? ""] ?? null],
+        ["Remise de l'offre", rawValue(detail, "project-info.offerSpecificNote")],
+      ]
+    : [
+        [reference?.label ?? "N° de dossier", reference?.value ?? null],
+        ["N° de dossier communal", projet.source === "vd_camac" ? vaudFaoNumber(projet.raw) : null],
+        ["Parcelle", projet.parcel],
+        ["Nature des travaux", projet.nature],
+        ["Requérant", projet.applicant],
+        ["Propriétaire", projet.owner],
+        ["Enquête publique", projet.inquiry_start ? `du ${shortDate(projet.inquiry_start, jour)} au ${shortDate(projet.inquiry_end, jour) ?? "?"}` : null],
+      ];
+  return (
+    <Repli id="avis" titre="Détails de l'avis" apercu={SOURCE_LABELS[projet.source]}>
+      <div className="px-[18px] pb-2">
+        <p className="text-second font-semibold text-encre-2">Titre officiel</p>
+        <p className="text-courant text-encre">{displayHeading(projet, { fallback: "Sans titre" })}</p>
+        {projet.description && <p className="mt-2 max-w-[68ch] text-second whitespace-pre-line text-encre-2">{projet.description}</p>}
+        <dl className="mt-3 flex flex-col gap-2">
+          {faits
+            .filter(([, v]) => v)
+            .map(([label, valeur]) => (
+              <div key={label}>
+                <dt className="text-second font-semibold text-encre-2">{label}</dt>
+                <dd className="text-courant text-encre [overflow-wrap:anywhere]">{valeur}</dd>
+              </div>
+            ))}
+          {projet.published_on && (
+            <div>
+              <dt className="text-second font-semibold text-encre-2">Publié</dt>
+              <dd className="text-courant text-encre">{`le ${shortDate(projet.published_on, jour)}`}</dd>
+            </div>
+          )}
+        </dl>
+        <div className="mt-2 flex flex-col">
+          {projet.official_url && (
+            <a href={projet.official_url} target="_blank" rel="noreferrer" className="inline-flex min-h-12 items-center gap-2 text-courant font-bold text-action-texte hover:underline">
+              <ExternalLink aria-hidden className="size-5 stroke-2" />
+              Avis officiel ({SOURCE_LABELS[projet.source]})<span className="sr-only"> (nouvel onglet)</span>
+            </a>
+          )}
+          {/* Ce qui n'existe encore que sur l'ancienne fiche (dossier d'appel d'offres, aide au chiffrage) : un lien clair. */}
+          {offre && (
+            <Link href={`/projets/${projectId}?fiche=complete#dossier`} className="inline-flex min-h-12 items-center gap-2 text-courant font-bold text-action-texte hover:underline">
+              <FileText aria-hidden className="size-5 stroke-2" />
+              {fiche.dossier?.status === "done" ? "Fiche du dossier d'appel d'offres et aide au chiffrage" : "Déposer le dossier d'appel d'offres, aide au chiffrage"}
+            </Link>
+          )}
+        </div>
+      </div>
+    </Repli>
+  );
+}
+
+/** La décision enregistrée (qui la défait : « Remettre à trier » ; un chantier écarté ou reporté le fait par la barre). */
+function Decision({ fiche, ligne, jour }: { fiche: Fiche; ligne: LigneChantier; jour: string }) {
+  const d = fiche.decision!;
+  const quand = d.decided_at ? shortDate(d.decided_at, jour) : null;
+  const texte =
+    d.decision === "garder"
+      ? `Gardé${quand ? ` le ${quand}` : ""}`
+      : d.decision === "ecarter"
+        ? `Écarté${quand ? ` le ${quand}` : ""}${d.reason && RAISONS_ECART[d.reason] ? ` : ${RAISONS_ECART[d.reason].toLowerCase()}` : ""}`
+        : d.snooze_until_permit
+          ? "Mis à plus tard : revient quand le permis est délivré"
+          : `Mis à plus tard${d.snooze_until ? ` : revient le ${shortDate(d.snooze_until, jour)}` : ""}`;
+  return (
+    <Carte titre="Décision">
+      <div className="flex flex-col gap-2 px-[18px] pb-3">
+        <p className="text-courant text-encre">{texte}</p>
+        {d.note && <p className="text-second text-encre-2">{`« ${d.note} »`}</p>}
+        {d.decision === "garder" && ligne.etape === "garde" && <RemettreATrier ligne={ligne} />}
+      </div>
+    </Carte>
+  );
+}
+

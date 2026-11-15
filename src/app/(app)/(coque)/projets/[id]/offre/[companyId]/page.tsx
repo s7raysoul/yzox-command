@@ -104,14 +104,16 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
  * Retour : vers À valider ou l'accueil quand le brouillon y a été ouvert ; sinon vers la fiche du projet (« Projet »), avec
  * l'origine que la fiche avait elle-même (Tri, Carte, Projets avec sa liste, Suivi), pour que son retour y mène encore.
  */
-function backLink(projectId: string, depuis: string | null, liste: string | null) {
+function backLink(projectId: string, depuis: string | null, liste: string | null, retour: string | null) {
+  // Ouvert depuis la page d'un chantier (lot 3) : le retour y ramène, avec l'origine qu'elle avait (Aujourd'hui, Chantiers).
+  if (retour === "chantier") return { href: `/chantiers/${projectId}${depuis ? `?depuis=${encodeURIComponent(depuis)}` : ""}`, label: "Chantier" };
   const origin = originHref(depuis, liste);
   if (origin && (origin.origin === "a-valider" || origin.origin === "accueil")) return { href: origin.href, label: origin.label };
   const query = new URLSearchParams();
   if (origin) query.set("depuis", originParam(depuis) ?? origin.origin);
   if (origin?.origin === "projets" && liste) query.set("liste", liste);
   const search = query.toString();
-  return { href: `/projets/${projectId}${search ? `?${search}` : ""}`, label: "Projet" };
+  return { href: `/chantiers/${projectId}${search ? `?${search}` : ""}`, label: "Chantier" };
 }
 
 export default async function OfferPage({
@@ -119,9 +121,9 @@ export default async function OfferPage({
   searchParams,
 }: {
   params: Promise<{ id: string; companyId: string }>;
-  searchParams: Promise<{ depuis?: string; liste?: string; trous?: string }>;
+  searchParams: Promise<{ depuis?: string; liste?: string; trous?: string; retour?: string }>;
 }) {
-  const [{ id, companyId }, { depuis, liste, trous: trousParam }] = await Promise.all([params, searchParams]);
+  const [{ id, companyId }, { depuis, liste, trous: trousParam, retour }] = await Promise.all([params, searchParams]);
   const modeTrous = trousParam === "1";
   const { supabase } = await requireUser();
 
@@ -172,6 +174,7 @@ export default async function OfferPage({
     if (withHoles) query.set("trous", "1");
     if (depuis) query.set("depuis", depuis);
     if (liste) query.set("liste", liste);
+    if (retour === "chantier") query.set("retour", retour);
     const search = query.toString();
     return `/projets/${project.id}/offre/${company.id}${search ? `?${search}` : ""}`;
   };
@@ -205,7 +208,7 @@ export default async function OfferPage({
   return (
     <div className="space-y-8 lg:space-y-10">
       <PageHeader
-        back={backLink(project.id, depuis ?? null, liste ?? null)}
+        back={backLink(project.id, depuis ?? null, liste ?? null, retour ?? null)}
         title={title}
         description={
           // Éléments en ligne seulement : la description de l'en-tête est un paragraphe.

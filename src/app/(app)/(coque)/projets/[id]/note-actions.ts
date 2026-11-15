@@ -19,6 +19,7 @@ export async function addProjectNote(projectId: string, _prev: NoteState, formDa
   const { error } = await supabase.from("project_notes").insert({ project_id: projectId, author_id: user.id, body });
   if (error) return { error: "La note n'a pas pu être enregistrée.", body };
   revalidatePath(`/projets/${projectId}`);
+  revalidatePath(`/chantiers/${projectId}`);
   return { message: "Note ajoutée." };
 }
 
@@ -29,5 +30,6 @@ export async function deleteProjectNote(noteId: string): Promise<NoteState> {
   const { data, error } = await supabase.from("project_notes").delete().eq("id", noteId).eq("author_id", user.id).select("project_id");
   if (error || !data?.length) return { error: "Note introuvable, ou écrite par un autre membre." };
   revalidatePath(`/projets/${data[0].project_id}`);
+  revalidatePath(`/chantiers/${data[0].project_id}`);
   return { message: "Note supprimée." };
 }

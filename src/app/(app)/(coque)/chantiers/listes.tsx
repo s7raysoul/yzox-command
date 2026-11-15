@@ -1,0 +1,182 @@
+"use client";
+
+import { RotateCcw } from "lucide-react";
+import { useState } from "react";
+import { aRendre, delaiTresCourt, etatContacte, etatDevis, etatGarde, lienChantier, nomLigne, type AutreListe } from "@/chantiers/chantiers";
+import { montantProvisoire, titreAffiche } from "@/chantiers/aujourdhui";
+import { appartient, type Etape, type LigneChantier } from "@/chantiers/rail";
+import { formatChf } from "@/offers/outcomes";
+import { Bouton } from "@/kit/bouton";
+import { BoutonCarte, Carte } from "@/kit/carte";
+import { LigneSuivi, type LigneSuiviProps } from "@/kit/ligne-suivi";
+import { useDecisions, type Groupe } from "../../_decisions/decisions";
+import { LigneEnBloc, LignesADecider } from "../_aujourdhui/a-trier";
+
+// Listes de la page Chantiers (lot 3), rendues dans le fournisseur des décisions : Nouveau (les mêmes lignes et les mêmes
+// gestes qu'Aujourd'hui), Gardé à Signé (une ligne qui dit ce qui est prêt ou ce qui bloque), et les listes hors des étapes
+// (avec « Remettre à trier »). Les lignes viennent toutes de la même lecture que les nombres (page.tsx) ; « Voir la suite »
+// montre les lignes déjà lues, par paquets, sans rien recompter.
+
+/** Lignes montrées d'un coup, puis à chaque « Voir la suite ». */
+export const PAQUET = 20;
+
+/** « Voir la suite (48 de plus) » : le nombre qui reste, jamais un nombre inventé. */
+function texteSuite(reste: number) {
+  return reste === 1 ? "Voir le dernier" : `Voir la suite (${reste} de plus)`;
+}
+
+/** Ce que dit la ligne d'un chantier suivi, selon son étape. noms : les noms courts de ses entreprises. */
+export function proprietesSuivi(l: LigneChantier, etape: Etape, jour: string, noms: string, depuis: string): LigneSuiviProps {
+  const commun = {
+    lieu: nomLigne(l),
+    canton: l.sorte === "devis_plans" ? null : l.canton,
+    objet: titreAffiche(l),
+    entreprises: noms || null,
+    href: lienChantier(l, depuis),
+  };
+  switch (etape) {
+    case "garde": {
+      const offre = l.sorte === "appel_offres";
+      const delai = offre ? delaiTresCourt(l, jour) : null;
+      const etat = etatGarde(l, jour, !delai);
+      return { ...commun, droite: delai ? { texte: delai, presse: etat.ton === "presse" } : null, etat };
+    }
+    case "contacte": {
+      const c = etatContacte(l, jour);
+      return { ...commun, objet: c.parti, etat: c.relance };
+    }
+    case "devis":
+    case "signe": {
+      const montant = l.devis?.ht != null ? montantProvisoire(formatChf(l.devis.ht), appartient(l, "devis_a_completer")) : null;
+      const etat = etatDevis(l, jour);
+      return { ...commun, objet: [titreAffiche(l), l.sorte === "devis_plans" ? l.commune : null].filter(Boolean).join(", ") || null, droite: montant ? { texte: montant.replace(" pour l'instant", "") } : null, etat };
+    }
+    default:
+      return commun;
+  }
+}
+
+/** Chantiers à trier pas encore montrés : ceux de la lecture, moins les lignes décidées restées en place et celles montrées. */
+function resteATrier(aTrier: readonly LigneChantier[], vues: readonly { ligne: LigneChantier; enPlace: unknown }[]) {
+  const posees = new Set(vues.filter((v) => v.enPlace).map((v) => v.ligne.cle));
+  return Math.max(0, aTrier.filter((l) => !posees.has(l.cle)).length - vues.filter((v) => !v.enPlace).length);
+}
+
+/** Lignes d'une étape suivie (Gardé à Signé), par paquets de 20. */
+export function LignesSuivies({ etape, jour, lignes, surTuile = false }: { etape: Etape; jour: string; lignes: LigneChantier[]; surTuile?: boolean }) {
+  const { noms } = useDecisions();
+  const [montrees, setMontrees] = useState(PAQUET);
+  const reste = Math.max(0, lignes.length - montrees);
+  return (
+    <>
+      {lignes.slice(0, montrees).map((l) => (
+        <LigneSuivi key={l.cle} {...proprietesSuivi(l, etape, jour, noms(l.entreprises), `chantiers:${etape}`)} surTuile={surTuile} />
+      ))}
+      {reste > 0 && (
+        <BoutonCarte onClick={() => setMontrees((n) => n + PAQUET)} className={surTuile ? "min-h-12 justify-start px-1.5 text-[15px]" : undefined}>
+          {texteSuite(reste)}
+        </BoutonCarte>
+      )}
+    </>
+  );
+}
+
+/**
+ * Nouveau, au téléphone : les appels d'offres à décider (tous), puis les chantiers à trier (par paquets de 20), avec les gestes
+ * d'Aujourd'hui, puis la ligne des chantiers à mettre de côté en bloc. Les nombres des cartes sont ceux de la lecture.
+ */
+export function ListeNouveau({
+  jour,
+  aDecider,
+  aTrier,
+  nombreADecider,
+  nombreATrier,
+  groupes,
+}: {
+  jour: string;
+  aDecider: LigneChantier[];
+  aTrier: LigneChantier[];
+  nombreADecider: number;
+  nombreATrier: number;
+  groupes: Groupe[];
+}) {
+  const { affichees } = useDecisions();
+  const [montrees, setMontrees] = useState(PAQUET);
+  const vues = affichees(aTrier, montrees, "trier");
+  const reste = resteATrier(aTrier, vues);
+  return (
+    <>
+      {(nombreADecider > 0 || aDecider.length > 0) && (
+        <Carte ton="presse" titre="Appels d'offres à décider" compteur={nombreADecider}>
+          <LignesADecider jour={jour} lignes={aDecider} max="toutes" liste="decider" avecDelai depuis="chantiers:nouveau" />
+        </Carte>
+      )}
+      {(nombreATrier > 0 || vues.length > 0 || groupes.length > 0) && (
+        <Carte titre="À trier" compteur={nombreATrier}>
+          <LignesADecider jour={jour} lignes={aTrier} max={montrees} liste="trier" avecDelai={false} depuis="chantiers:nouveau" />
+          {reste > 0 && <BoutonCarte onClick={() => setMontrees((n) => n + PAQUET)}>{texteSuite(reste)}</BoutonCarte>}
+          {nombreATrier === 0 && vues.length === 0 && <p className="px-[18px] pt-1 pb-2 text-courant text-encre-2">Tout est trié un par un.</p>}
+          <LigneEnBloc groupes={groupes} />
+        </Carte>
+      )}
+    </>
+  );
+}
+
+/** Colonne Nouveau de l'ordinateur : les mêmes listes, sur des tuiles. */
+export function ColonneNouveau({ jour, aDecider, aTrier, groupes }: { jour: string; aDecider: LigneChantier[]; aTrier: LigneChantier[]; groupes: Groupe[] }) {
+  const { affichees } = useDecisions();
+  const [montrees, setMontrees] = useState(PAQUET);
+  const vues = affichees(aTrier, montrees, "trier");
+  const reste = resteATrier(aTrier, vues);
+  return (
+    <>
+      {aDecider.length > 0 && (
+        <>
+          <p className="px-1.5 pt-1 text-second font-bold text-presse">Appels d&apos;offres à décider</p>
+          <LignesADecider jour={jour} lignes={aDecider} max="toutes" liste="decider" avecDelai surTuile depuis="chantiers:nouveau" />
+        </>
+      )}
+      {aTrier.length > 0 && aDecider.length > 0 && <p className="px-1.5 pt-2 text-second font-bold text-encre-2">À trier</p>}
+      <LignesADecider jour={jour} lignes={aTrier} max={montrees} liste="trier" avecDelai={false} surTuile depuis="chantiers:nouveau" />
+      {reste > 0 && (
+        <BoutonCarte onClick={() => setMontrees((n) => n + PAQUET)} className="min-h-12 justify-start px-1.5 text-[15px]">
+          {texteSuite(reste)}
+        </BoutonCarte>
+      )}
+      <LigneEnBloc groupes={groupes} surTuile />
+    </>
+  );
+}
+
+/**
+ * Une liste hors des étapes : chaque chantier s'ouvre ; dans les listes qui portent une décision (plus tard, mis de côté,
+ * écartés), « Remettre à trier » sous la ligne. Les lignes sont celles de la lecture de cette liste (page.tsx), la suite se lit
+ * par l'adresse (?n=).
+ */
+export function LignesAutres({ liste, jour, lignes, reprendre }: { liste: AutreListe; jour: string; lignes: LigneChantier[]; reprendre: boolean }) {
+  const { noms, reprendre: remettre, reprise, erreurDe } = useDecisions();
+  return lignes.map((l) => {
+    const etat = reprise(l.cle);
+    const rendre = l.sorte === "appel_offres" ? aRendre(l, jour) : null;
+    return (
+      <LigneSuivi
+        key={l.cle}
+        lieu={nomLigne(l)}
+        canton={l.sorte === "devis_plans" ? null : l.canton}
+        objet={titreAffiche(l)}
+        etat={etat === "faite" ? { texte: "De nouveau à trier", ton: "pret" } : liste === "reserve" && rendre ? { texte: `Offre ${rendre}`, ton: "neutre" } : null}
+        entreprises={noms(l.entreprises) || null}
+        href={lienChantier(l, `chantiers:${liste}`)}
+        erreur={erreurDe(l.cle)}
+        action={
+          reprendre && l.projectId && etat !== "faite" ? (
+            <Bouton variante="secondaire" taille="compacte" icone={RotateCcw} enCours={etat === "en_cours"} onClick={() => remettre(l, "autre")} aria-label={`Remettre ${nomLigne(l)} à trier`}>
+              Remettre à trier
+            </Bouton>
+          ) : undefined
+        }
+      />
+    );
+  });
+}

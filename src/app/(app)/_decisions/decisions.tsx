@@ -1,12 +1,11 @@
 "use client";
 
-import { CalendarClock, Check, FileX, History, Layers, X } from "lucide-react";
+import { CalendarClock, Check, FileX, History, Layers, RotateCcw, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 import type { Material } from "@/brand/material";
 import {
   ajouterJours,
-  entreprisesCochees,
   jourDelaiOffre,
   jourLong,
   listeCourte,
@@ -22,13 +21,26 @@ import { iconeDuMetier } from "@/kit/icone-entreprise";
 import { useMessage, usePauseMessage } from "@/kit/message";
 import { Option, OptionCase, Panneau } from "@/kit/panneau";
 import { dismissReadyQuote, undoDismissReadyQuote } from "@/today/actions";
-import { discardProject, decideLiasse, snoozeProject, undoDecision, undoLiasse, type TriageReason, type TriageResult, type TriageUndo } from "../tri/actions";
+import {
+  discardProject,
+  decideLiasse,
+  snoozeProject,
+  undoDecision,
+  undoLiasse,
+  undoSavedDecision,
+  type TriageReason,
+  type TriageResult,
+  type TriageUndo,
+} from "../(coque)/tri/actions";
 import { garderChantier, lireGroupe, type ChantierDuGroupe } from "./actions";
 import { annulerPile, etatApresEchec, pileApresChangement, planChangement, type Pas } from "./changer";
 import { placerLignes } from "./places";
+import { avisPortee, entreprisesDuGeste } from "./regle";
 
-// Décisions de l'écran Aujourd'hui, partagées par les cartes du téléphone et les colonnes de l'ordinateur (les deux sont rendues,
-// une seule est visible) : un seul état, un seul jeu de panneaux.
+// Module commun des décisions (lot 3) : les gestes d'Aujourd'hui (cartes du téléphone et colonnes de l'ordinateur, rendues
+// toutes deux, une seule visible), de la liste des chantiers par étape (/chantiers) et de la page d'un chantier
+// (/chantiers/[id]) passent par ce seul fournisseur : un seul état, un seul jeu de panneaux, une seule règle (regle.ts : pour
+// qui vaut une décision). Un écran ne copie jamais ces gestes : il pose <Decisions> et appelle useDecisions().
 //
 // Règles du kit (src/kit/message.tsx) : la décision s'écrit en base au moment du geste, par les actions du Tri ; « Annuler »
 // la défait par une action serveur (undoDecision, undoLiasse, undoDismissReadyQuote) ; onFin ne sert qu'à retirer la ligne
@@ -42,11 +54,14 @@ import { placerLignes } from "./places";
 export type EntrepriseCourte = { id: string; court: string; material: Material };
 /** Un groupe à mettre de côté en bloc (chiffres.groupes) : ceux que decide_liasse vise. */
 export type Groupe = { groupe: "autre_metier" | "sans_contact"; n: number };
-/** Les listes à décider de l'écran : leurs places sont comptées à part. */
-export type ListeDecidable = "trier" | "decider";
+/**
+ * Les listes à décider de l'écran : leurs places sont comptées à part. « page » : la page d'un chantier (une seule ligne) ;
+ * « autres » : une liste hors des étapes (plus tard, délai encore loin…).
+ */
+export type ListeDecidable = "trier" | "decider" | "page" | "autres";
 
 type Decision = "garde" | "ecarte" | "plus_tard";
-type EnPlace = {
+export type EnPlace = {
   ligne: LigneChantier;
   liste: ListeDecidable;
   decision: Decision;
@@ -69,7 +84,20 @@ type Contexte = {
   affichees: (lignes: readonly LigneChantier[], max: number | "toutes", liste: ListeDecidable) => { ligne: LigneChantier; enPlace: EnPlace | null }[];
   garder: (ligne: LigneChantier, index: number, liste: ListeDecidable) => void;
   ecarter: (ligne: LigneChantier, index: number, liste: ListeDecidable) => void;
+  /** « Plus tard » directement (la page d'un chantier l'offre à côté d'« Écarter ») ; sans date possible, rien ne s'ouvre. */
+  plusTard: (ligne: LigneChantier, index: number, liste: ListeDecidable) => void;
+  /** Un « Plus tard » est-il possible pour cette ligne (une date avant la fermeture, ou le permis à Vaud) ? */
+  plusTardPossible: (ligne: LigneChantier) => boolean;
   changer: (cle: string) => void;
+  /** La décision prise sur cette ligne pendant que son message est là (écriture en cours, entreprises, « Changer »). */
+  etatDe: (cle: string) => EnPlace | null;
+  /**
+   * « Remettre à trier » un chantier décidé (plus tard, mis de côté, écarté, gardé) : la décision enregistrée est défaite
+   * (undoSavedDecision). Un chantier gardé demande confirmation (sa lettre en préparation est mise de côté).
+   */
+  reprendre: (ligne: LigneChantier, decision: "garde" | "autre") => void;
+  /** Un « Remettre à trier » est en cours, ou fait, pour cette ligne. */
+  reprise: (cle: string) => "en_cours" | "faite" | null;
   mettreDeCote: (groupes: readonly Groupe[]) => void;
   /** « Ne pas l'envoyer » d'un devis prêt jamais envoyé (panneau, puis « Annuler »). */
   nePasEnvoyer: (ligne: LigneChantier) => void;
@@ -130,12 +158,15 @@ export function Decisions({
   jour,
   entreprises,
   entrepriseChoisie,
+  idEntrepriseChoisie = null,
   children,
 }: {
   jour: string;
   entreprises: EntrepriseCourte[];
   /** Nom court de l'entreprise choisie ; null pour toutes. */
   entrepriseChoisie: string | null;
+  /** Identifiant de l'entreprise choisie (la règle de regle.ts le lit). */
+  idEntrepriseChoisie?: string | null;
   children: React.ReactNode;
 }) {
   const montrer = useMessage();
@@ -160,6 +191,8 @@ export function Decisions({
   const [choixGroupes, setChoixGroupes] = useState<readonly Groupe[] | null>(null);
   const [devis, setDevis] = useState<LigneChantier | null>(null);
   const [enCours, setEnCours] = useState(false);
+  const [reprises, setReprises] = useState<Map<string, "en_cours" | "faite">>(new Map());
+  const [aReprendre, setAReprendre] = useState<LigneChantier | null>(null);
   const derniersAppuis = useRef(new Map<string, number>());
   const jetons = useRef(0);
 
@@ -167,7 +200,8 @@ export function Decisions({
   const nomsDe = useCallback((ids: readonly string[]) => ids.flatMap((id) => (parId.has(id) ? [parId.get(id)!.court] : [])), [parId]);
   const noms = useCallback((ids: readonly string[]) => listeNoms(nomsDe(ids)), [nomsDe]);
   const nomsLigne = useCallback((ids: readonly string[]) => listeCourte(nomsDe(ids), entrepriseChoisie), [nomsDe, entrepriseChoisie]);
-  const cochees = useCallback((ligne: LigneChantier) => entreprisesCochees(ligne).filter((id) => parId.has(id)), [parId]);
+  const connues = useMemo(() => new Set(parId.keys()), [parId]);
+  const cochees = useCallback((ligne: LigneChantier) => entreprisesDuGeste(ligne, connues, idEntrepriseChoisie), [connues, idEntrepriseChoisie]);
 
   const poser = useCallback((valeur: EnPlace) => setEnPlace((m) => new Map(m).set(valeur.ligne.cle, valeur)), []);
   /** Met à jour la ligne seulement si elle porte encore cette décision. */
@@ -351,6 +385,50 @@ export function Decisions({
       setAEcarter({ ligne, index, liste, vue: "raisons" });
     },
     [enPlace],
+  );
+
+  const plusTardPossible = useCallback((ligne: LigneChantier) => datesPlusTard(ligne, jour).length > 0 || permisVaud(ligne), [jour]);
+
+  const plusTardDirect = useCallback<Contexte["plusTard"]>(
+    (ligne, index, liste) => {
+      if (enPlace.has(ligne.cle) || !plusTardPossible(ligne)) return;
+      setAEcarter({ ligne, index, liste, vue: "plus_tard" });
+    },
+    [enPlace, plusTardPossible],
+  );
+
+  /** Remet à trier : la décision enregistrée est défaite ; le message le dit, la page se relit (la ligne change de liste). */
+  const remettre = useCallback(
+    async (ligne: LigneChantier) => {
+      if (!ligne.projectId) return;
+      const cle = ligne.cle;
+      if (reprises.get(cle) === "en_cours") return;
+      setReprises((m) => new Map(m).set(cle, "en_cours"));
+      direErreur(cle, null);
+      const r = await undoSavedDecision(ligne.projectId).catch(() => ({ error: RESEAU }) as { error?: string; message?: string });
+      if (r.error) {
+        setReprises((m) => {
+          const suite = new Map(m);
+          suite.delete(cle);
+          return suite;
+        });
+        direErreur(cle, `${nomDe(ligne)} n'a pas pu être remis à trier : ${r.error}`);
+        router.refresh();
+        return;
+      }
+      setReprises((m) => new Map(m).set(cle, "faite"));
+      montrer(`${nomDe(ligne)} : de nouveau à trier`);
+      router.refresh();
+    },
+    [direErreur, montrer, reprises, router],
+  );
+
+  const reprendre = useCallback<Contexte["reprendre"]>(
+    (ligne, decision) => {
+      if (decision === "garde") return setAReprendre(ligne);
+      void remettre(ligne);
+    },
+    [remettre],
   );
 
   const changer = useCallback<Contexte["changer"]>(
@@ -587,7 +665,12 @@ export function Decisions({
       affichees,
       garder,
       ecarter,
+      plusTard: plusTardDirect,
+      plusTardPossible,
       changer,
+      etatDe: (cle) => enPlace.get(cle) ?? null,
+      reprendre,
+      reprise: (cle) => reprises.get(cle) ?? null,
       mettreDeCote,
       nePasEnvoyer: (ligne) => setDevis(ligne),
       noms,
@@ -595,26 +678,14 @@ export function Decisions({
       cochees,
       erreurDe: (cle) => erreurs.get(cle) ?? null,
     }),
-    [affichees, garder, ecarter, changer, mettreDeCote, noms, nomsLigne, cochees, erreurs],
+    [affichees, garder, ecarter, plusTardDirect, plusTardPossible, changer, enPlace, reprendre, reprises, mettreDeCote, noms, nomsLigne, cochees, erreurs],
   );
 
   const l = aEcarter?.ligne;
-  const demain = ajouterJours(jour, 1);
-  const dans180 = ajouterJours(jour, 180);
-  // Un appel d'offres ne revient jamais après sa fermeture : aucune date de retour au-delà du jour du délai d'offre.
-  const fermeture = l?.sorte === "appel_offres" ? jourDelaiOffre(l) : null;
-  const avantFermeture = (until: string) => !fermeture || until <= fermeture;
-  const permis = l?.canton === "VD" && l.sorte === "enquete";
-  const finEnquete = l?.finEnquete && l.finEnquete >= demain && l.finEnquete <= dans180 ? l.finEnquete : null;
-  const dansUneSemaine = ajouterJours(jour, 7);
-  const dansUnMois = ajouterJours(jour, 30);
-  const datesPlusTard = [
-    { titre: "Dans une semaine", until: dansUneSemaine },
-    ...(finEnquete ? [{ titre: "À la fin de l'enquête", until: finEnquete }] : []),
-    ...(!finEnquete && !permis ? [{ titre: "Dans un mois", until: dansUnMois }] : []),
-  ].filter((d) => avantFermeture(d.until) && d.until >= demain);
-  const plusTardPossible = datesPlusTard.length > 0 || permis;
-  const avisPartage = entrepriseChoisie ? " La décision vaut pour toutes les entreprises du groupe." : "";
+  const permis = l ? permisVaud(l) : false;
+  const dates = l ? datesPlusTard(l, jour) : [];
+  const plusTardPossibleIci = dates.length > 0 || permis;
+  const avisPartage = avisPortee(entrepriseChoisie);
   const pourQui = l ? cochees(l) : [];
   const enTete = l ? [pourQui.length > 0 ? `Pour ${noms(pourQui)}` : null, titreAffiche(l)].filter(Boolean).join(", ") : "";
 
@@ -638,7 +709,7 @@ export function Decisions({
             <Option key={r.value} icone={X} titre={r.label} onClick={() => ecarterPour(r.value)} />
           ))}
         </div>
-        {plusTardPossible && (
+        {plusTardPossibleIci && (
           <Bouton variante="secondaire" large icone={History} className="mt-4" onClick={() => setAEcarter((a) => (a ? { ...a, vue: "plus_tard" } : a))}>
             Plutôt le revoir plus tard
           </Bouton>
@@ -652,7 +723,7 @@ export function Decisions({
         intro={`Il revient dans « À trier » ce jour-là.${avisPartage}`}
       >
         <div className="flex flex-col gap-1">
-          {datesPlusTard.map((d) => (
+          {dates.map((d) => (
             <Option
               key={d.titre}
               icone={CalendarClock}
@@ -734,6 +805,26 @@ export function Decisions({
         }
         onConfirmer={() => void confirmerGroupe()}
       />
+
+      <Panneau
+        ouvert={Boolean(aReprendre)}
+        onFermer={() => setAReprendre(null)}
+        titre={aReprendre ? `Remettre ${nomDe(aReprendre)} à trier ?` : "Remettre à trier ?"}
+        intro={`La décision « Gardé » est défaite : la lettre ou l'offre en préparation est mise de côté, et le chantier revient dans Nouveau.${avisPartage}`}
+      >
+        <Bouton
+          large
+          variante="secondaire"
+          icone={RotateCcw}
+          onClick={() => {
+            const ligne = aReprendre;
+            setAReprendre(null);
+            if (ligne) void remettre(ligne);
+          }}
+        >
+          Remettre à trier
+        </Bouton>
+      </Panneau>
 
       <Panneau
         ouvert={Boolean(devis)}
@@ -869,4 +960,28 @@ function PanneauGroupe({
       )}
     </Panneau>
   );
+}
+
+/** Un chantier vaudois mis à l'enquête : « Quand le permis est délivré » est possible (decide_liasse et snoozeProject). */
+function permisVaud(l: Pick<LigneChantier, "canton" | "sorte">) {
+  return l.canton === "VD" && l.sorte === "enquete";
+}
+
+/**
+ * Les dates de « Plus tard » d'une ligne : dans une semaine, à la fin de l'enquête (si elle tombe dans les six mois), sinon
+ * dans un mois (hors Vaud) ; jamais après la fermeture d'un appel d'offres, jamais avant demain.
+ */
+function datesPlusTard(l: LigneChantier, jour: string): { titre: string; until: string }[] {
+  const demain = ajouterJours(jour, 1);
+  const dans180 = ajouterJours(jour, 180);
+  // Un appel d'offres ne revient jamais après sa fermeture : aucune date de retour au-delà du jour du délai d'offre.
+  const fermeture = l.sorte === "appel_offres" ? jourDelaiOffre(l) : null;
+  const avantFermeture = (until: string) => !fermeture || until <= fermeture;
+  const permis = permisVaud(l);
+  const finEnquete = l.finEnquete && l.finEnquete >= demain && l.finEnquete <= dans180 ? l.finEnquete : null;
+  return [
+    { titre: "Dans une semaine", until: ajouterJours(jour, 7) },
+    ...(finEnquete ? [{ titre: "À la fin de l'enquête", until: finEnquete }] : []),
+    ...(!finEnquete && !permis ? [{ titre: "Dans un mois", until: ajouterJours(jour, 30) }] : []),
+  ].filter((d) => avantFermeture(d.until) && d.until >= demain);
 }

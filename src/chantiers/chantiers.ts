@@ -1,0 +1,456 @@
+import {
+  ecartJours,
+  heureDelaiOffre,
+  jourDelaiOffre,
+  jourMois,
+  jourRelatif,
+  jourZurich,
+  majuscule,
+  manquesEnClair,
+  motBlocage,
+  nomClient,
+  prixACompleter,
+} from "./aujourdhui";
+import { ETAPES, HORS_RAIL, type Etape, type HorsRail, type LigneChantier } from "./rail";
+
+// Liste des chantiers par étape et page d'un chantier (module pur, lot 3) : ce que chaque ligne et chaque page disent, en
+// clair, à partir de ce que la base a mis dans la ligne (étape, état hors du rail, sous-état, blocage, lettre, devis). Rien
+// n'est recompté ici : chaque nombre vient de chiffres, chaque liste des lignes de la même lecture. Aucun mot maison.
+
+// ——— Les listes ———
+
+/** Une étape du rail, par son code ; null si le texte n'en est pas une. */
+export function lireEtape(valeur: unknown): Etape | null {
+  return typeof valeur === "string" && ETAPES.some((e) => e.code === valeur) ? (valeur as Etape) : null;
+}
+
+/**
+ * Les listes hors des étapes, dans l'ordre où l'écran les propose, avec leur nom au pluriel, ce qu'elles contiennent (phrase
+ * sous le titre) et ce qu'elles disent vides. reprendre : on peut remettre un de leurs chantiers à trier (il porte une
+ * décision : plus tard, mis de côté, écarté). toujours : la liste est proposée même vide (les textes d'Aujourd'hui y
+ * renvoient : « Les retrouver : Chantiers › Plus tard »).
+ */
+export const AUTRES_LISTES: readonly {
+  code: Exclude<HorsRail, "en_bloc">;
+  titre: string;
+  explication: string;
+  vide: string;
+  reprendre: boolean;
+  toujours: boolean;
+}[] = [
+  {
+    code: "plus_tard",
+    titre: "Plus tard",
+    explication: "Reportés : chacun revient à trier le jour choisi.",
+    vide: "Rien n'est reporté. « Plus tard », au moment de trier, range un chantier ici.",
+    reprendre: true,
+    toujours: true,
+  },
+  {
+    code: "mis_de_cote",
+    titre: "Mis de côté",
+    explication: "Mis de côté d'un coup, avec d'autres. Ils reviennent à trier plus tard.",
+    vide: "Rien n'est mis de côté. « Mettre de côté », sous les chantiers à trier, range ici ceux qui ne demandent pas de décision un par un.",
+    reprendre: true,
+    toujours: true,
+  },
+  {
+    code: "ecarte",
+    titre: "Écartés",
+    explication: "Écartés au moment de trier, avec leur raison.",
+    vide: "Aucun chantier écarté.",
+    reprendre: true,
+    toujours: true,
+  },
+  {
+    code: "reserve",
+    titre: "Délai encore loin",
+    explication: "Pas encore à trier : ils arriveront dans Nouveau quand leur délai approchera. Vous pouvez déjà les ouvrir.",
+    vide: "Aucun chantier en attente.",
+    reprendre: false,
+    toujours: false,
+  },
+  {
+    code: "delai_passe",
+    titre: "Délai passé",
+    explication: "Gardés, mais le délai est passé avant l'envoi.",
+    vide: "Aucun délai passé.",
+    reprendre: false,
+    toujours: false,
+  },
+  {
+    code: "clos",
+    titre: "Fermés sans décision",
+    explication: "L'enquête ou l'appel d'offres s'est terminé avant qu'on décide.",
+    vide: "Aucun chantier fermé sans décision.",
+    reprendre: false,
+    toujours: false,
+  },
+  {
+    code: "perdu",
+    titre: "Perdus",
+    explication: "Devis ou offres qui n'ont pas été retenus.",
+    vide: "Aucun chantier perdu.",
+    reprendre: false,
+    toujours: false,
+  },
+  {
+    code: "hors_metier",
+    titre: "Lot d'une autre entreprise",
+    explication: "Appels d'offres dont aucun lot n'est du métier de l'entreprise choisie.",
+    vide: "Aucun.",
+    reprendre: false,
+    toujours: false,
+  },
+];
+
+export type AutreListe = (typeof AUTRES_LISTES)[number]["code"];
+
+/** Une liste hors des étapes, par son code (et les anciennes adresses de la liste des projets) ; null sinon. */
+export function lireAutreListe(valeur: unknown): AutreListe | null {
+  return typeof valeur === "string" && AUTRES_LISTES.some((l) => l.code === valeur) ? (valeur as AutreListe) : null;
+}
+
+/** Anciens filtres de la liste des projets (`?etat=`), menés à la liste qui fait ce travail aujourd'hui. */
+export function depuisAncienFiltre(etat: unknown): { etape: Etape } | { liste: AutreListe } | null {
+  switch (etat) {
+    case "a_trier":
+      return { etape: "nouveau" };
+    case "gardes":
+      return { etape: "garde" };
+    case "plus_tard":
+      return { liste: "plus_tard" };
+    case "ecartes":
+      return { liste: "ecarte" };
+    case "fermes_sans_decision":
+      return { liste: "clos" };
+    default:
+      return null;
+  }
+}
+
+/** Les listes proposées sous le rail : toujours les trois qui portent une décision, les autres seulement quand elles comptent. */
+export function autresProposees(horsRail: Record<HorsRail, number>, choisie: AutreListe | null) {
+  return AUTRES_LISTES.filter((l) => l.toujours || horsRail[l.code] > 0 || l.code === choisie).map((l) => ({ ...l, nombre: horsRail[l.code] }));
+}
+
+/** Adresse d'une étape ou d'une liste. */
+export function lienListe(cible: { etape: Etape } | { liste: AutreListe }) {
+  return "etape" in cible ? `/chantiers?etape=${cible.etape}` : `/chantiers?liste=${cible.liste}`;
+}
+
+/** Une étape vide : ce qui la remplira, sans reproche, et le geste qui y mène. */
+export const VIDE_ETAPE: Record<Etape, { titre: string; texte: string }> = {
+  nouveau: { titre: "Tout est trié", texte: "Les nouveaux chantiers arrivent avec chaque collecte." },
+  garde: { titre: "Aucun chantier gardé", texte: "Gardez un chantier à trier pour le suivre ici." },
+  contacte: { titre: "Rien n'est encore parti", texte: "Une lettre envoyée attend ici sa réponse." },
+  devis: { titre: "Aucun devis en cours", texte: "Un devis sur plans fait passer son chantier à Devis." },
+  signe: { titre: "Pas encore de chantier signé", texte: "Un devis accepté fait passer son chantier à Signé." },
+};
+
+// ——— Ce que dit une ligne ———
+
+export type Ton = "pret" | "presse" | "bloque" | "neutre";
+
+/** « vendredi 20 novembre » dit court : « aujourd'hui », « demain », « après-demain », sinon « le 20 novembre ». */
+export function quandCourt(jour: string | null | undefined, aujourdhui: string) {
+  const ecart = ecartJours(aujourdhui, jour);
+  if (ecart === null) return null;
+  if (ecart >= 0 && ecart <= 2) return jourRelatif(jour, aujourdhui);
+  const m = jourMois(jour);
+  return m ? `le ${m}` : null;
+}
+
+const MOIS_COURTS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+
+/** Le délai d'une offre, très court, pour la droite d'une ligne : « Demain 12 h », « 8 déc. 12 h », « 2 déc. 23 h 59 ». */
+export function delaiTresCourt(l: Pick<LigneChantier, "delaiOffreJour" | "delaiOffreHeure">, aujourdhui: string) {
+  const jour = jourDelaiOffre(l);
+  const ecart = ecartJours(aujourdhui, jour);
+  if (!jour || ecart === null) return null;
+  const quand = ecart >= 0 && ecart <= 2 ? majuscule(jourRelatif(jour, aujourdhui) ?? "") : `${Number(jour.slice(8, 10))} ${MOIS_COURTS[Number(jour.slice(5, 7)) - 1]}`;
+  if (l.delaiOffreHeure?.startsWith("24:00")) return `${quand} minuit`;
+  const m = /^(\d{2}):(\d{2})/.exec(l.delaiOffreHeure ?? "");
+  if (!m) return quand;
+  return `${quand} ${Number(m[1])} h${m[2] === "00" ? "" : ` ${m[2]}`}`;
+}
+
+/** « à rendre demain à 12 h 00 », « à rendre le 20 novembre avant minuit » ; null sans délai lisible. */
+export function aRendre(l: Pick<LigneChantier, "delaiOffreJour" | "delaiOffreHeure">, aujourdhui: string) {
+  const quand = quandCourt(jourDelaiOffre(l), aujourdhui);
+  if (!quand) return null;
+  const h = heureDelaiOffre(l);
+  return `à rendre ${quand}${h ? (h === "avant minuit" ? " avant minuit" : ` à ${h}`) : ""}`;
+}
+
+/**
+ * Ce qui est prêt ou ce qui bloque un chantier gardé, en clair : « Lettre prête », « Il manque à qui écrire », « Il manque vos
+ * coordonnées », « Offre à préparer, à rendre vendredi », « Délai passé », « Lettre en rédaction ». Le blocage vient de la
+ * base (une ligne n'en porte qu'un) ; ce qui manque à la lettre, de la base aussi (lettre.manques).
+ */
+export function etatGarde(l: LigneChantier, aujourdhui: string, avecDelai = true): { texte: string; ton: Ton } {
+  const offre = l.sorte === "appel_offres";
+  // Le délai est dit à côté (liste : à droite ; page : sa ligne « quand ça ferme ») : on ne le répète pas.
+  const rendre = offre && avecDelai ? aRendre(l, aujourdhui) : null;
+  const ecart = offre ? ecartJours(aujourdhui, jourDelaiOffre(l)) : null;
+  const pressant = ecart !== null && ecart <= 2;
+  if (l.blocage === "delai_passe") return { texte: "Délai passé", ton: "bloque" };
+  if (l.aRelire) return { texte: offre ? `Offre prête${rendre ? `, ${rendre}` : ""}` : "Lettre prête à relire", ton: "pret" };
+  const manque = manquesEnClair(l.lettre?.manques);
+  if (manque) return { texte: rendre ? `${manque}, ${rendre}` : manque, ton: pressant ? "presse" : "bloque" };
+  switch (l.blocage) {
+    case "en_redaction":
+      return { texte: offre ? "Offre en rédaction" : "Lettre en rédaction", ton: "neutre" };
+    case "erreur_redaction":
+      return { texte: "La rédaction a échoué : à relancer", ton: "bloque" };
+    case "lettre_a_preparer":
+      return { texte: offre ? `Offre à préparer${rendre ? `, ${rendre}` : ""}` : "Lettre à préparer", ton: pressant ? "presse" : "neutre" };
+    case null:
+      break;
+    default: {
+      const mot = motBlocage(l);
+      if (mot) return { texte: rendre ? `${mot}, ${rendre}` : mot, ton: pressant ? "presse" : "bloque" };
+    }
+  }
+  if (l.questionsAEnvoyer) return { texte: "Questions prêtes à poser", ton: "pret" };
+  return { texte: offre ? `Offre à préparer${rendre ? `, ${rendre}` : ""}` : "Lettre à préparer", ton: pressant ? "presse" : "neutre" };
+}
+
+/** Comment c'est parti (lettre) : « postée », « envoyée par e-mail », « faite par téléphone ». */
+function commentParti(envoiPar: string | null) {
+  switch (envoiPar) {
+    case "courrier":
+      return "Lettre postée";
+    case "telephone":
+      return "Appel passé";
+    case "app":
+    case "messagerie":
+    case "email":
+      return "Lettre envoyée par e-mail";
+    default:
+      return "Lettre envoyée";
+  }
+}
+
+/**
+ * Un chantier contacté : ce qui est parti et quand (« Lettre postée le 12 novembre à P18 architecture »), et la relance
+ * (« Relance à faire » en couleur, sinon « Relancer le 1er décembre »).
+ */
+export function etatContacte(l: LigneChantier, aujourdhui: string): { parti: string; relance: { texte: string; ton: Ton } | null } {
+  const quand = quandCourt(jourZurich(l.entreLe), aujourdhui);
+  const a = l.architecte?.trim();
+  const parti = [commentParti(l.envoiPar), quand, a ? `à ${a}` : null].filter(Boolean).join(" ");
+  if (l.sousEtat === "reponse") return { parti, relance: { texte: "A répondu", ton: "pret" } };
+  if (l.sousEtat === "visite") return { parti, relance: { texte: "Visite prévue", ton: "pret" } };
+  if (l.relanceAFaire || l.blocage === "relance_due") return { parti, relance: { texte: "Relance à faire", ton: "presse" } };
+  const r = quandCourt(l.relance, aujourdhui);
+  if (r) return { parti, relance: { texte: `Relancer ${r}`, ton: "neutre" } };
+  return { parti, relance: l.blocage === "relance_a_dater" ? { texte: "Pas de date de relance", ton: "bloque" } : null };
+}
+
+/** Un devis : son état en clair (« Pas envoyé », « 1 prix à compléter », « Envoyé le 12 novembre », « Lu par le client »). */
+export function etatDevis(l: LigneChantier, aujourdhui: string): { texte: string; ton: Ton } {
+  const d = l.devis;
+  const statut = d?.statut ?? (l.sousEtat as string | null);
+  const quand = quandCourt(jourZurich(l.entreLe), aujourdhui);
+  switch (statut) {
+    case "lecture":
+      return { texte: "Lecture des plans en cours", ton: "neutre" };
+    case "erreur_lecture":
+      return { texte: "La lecture des plans a échoué", ton: "bloque" };
+    case "a_completer":
+      return { texte: prixACompleter(Math.max(1, d?.prixManquants ?? l.prixManquants)), ton: "presse" };
+    case "pret":
+      return { texte: "Prêt, pas envoyé", ton: "presse" };
+    case "envoye":
+      return { texte: quand ? `Envoyé ${quand}` : "Envoyé", ton: "neutre" };
+    case "lu":
+      return { texte: "Lu par le client", ton: "pret" };
+    case "signe":
+      return { texte: quand ? `Signé ${quand}` : "Signé", ton: "pret" };
+    case "perdu":
+      return { texte: "Pas retenu", ton: "neutre" };
+    default:
+      return { texte: motBlocage(l) ?? "Devis en cours", ton: "neutre" };
+  }
+}
+
+/** Le nom d'une ligne : la commune, sinon le client (devis), sinon le titre. */
+export function nomLigne(l: Pick<LigneChantier, "commune" | "client" | "titre" | "sorte">) {
+  if (l.sorte === "devis_plans") return nomClient(l.client) ?? l.commune ?? l.titre ?? "Devis";
+  return l.commune ?? nomClient(l.client) ?? l.titre ?? "Chantier";
+}
+
+/** Adresse de la page d'un chantier ; une ligne de devis sans chantier ouvre son devis. */
+export function lienChantier(l: Pick<LigneChantier, "projectId" | "quoteId" | "entreprises">, depuis?: string | null) {
+  if (l.projectId) return `/chantiers/${l.projectId}${depuis ? `?depuis=${depuis}` : ""}`;
+  if (l.quoteId && l.entreprises[0]) return `/entreprises/${l.entreprises[0]}/devis/${l.quoteId}`;
+  return null;
+}
+
+// ——— La page d'un chantier ———
+
+/** Sorte d'un chantier dite au début de la phrase d'état. */
+function sorteEnClair(l: Pick<LigneChantier, "sorte">) {
+  return l.sorte === "appel_offres" ? "Appel d'offres" : l.sorte === "devis_plans" ? "Devis sur plans" : "Mise à l'enquête";
+}
+
+/** Ce qu'on sait de la décision enregistrée (project_triage), pour la phrase d'un chantier hors des étapes. */
+export type DecisionLue = { decision: string; raison: string | null; jusqua: string | null; permis: boolean } | null;
+
+/**
+ * La phrase qui dit l'état du chantier, en haut de sa page : « Appel d'offres, ferme demain à 12 h 00, pas encore décidé »,
+ * « Gardé pour Charpente, lettre prête à relire », « Lettre postée le 12 novembre, relance à faire », « Écarté : trop loin ».
+ * noms : les noms courts des entreprises de la ligne.
+ */
+export function phraseEtat(l: LigneChantier, aujourdhui: string, noms: string, decision: DecisionLue = null, raison: (code: string) => string | null = () => null): string {
+  const offre = l.sorte === "appel_offres";
+  if (l.etape === "nouveau") {
+    if (offre) {
+      const quand = quandCourt(jourDelaiOffre(l), aujourdhui);
+      const h = heureDelaiOffre(l);
+      const ferme = quand ? `ferme ${quand}${h ? (h === "avant minuit" ? " avant minuit" : ` à ${h}`) : ""}` : null;
+      return [sorteEnClair(l), ferme, "pas encore décidé"].filter(Boolean).join(", ");
+    }
+    const fin = quandCourt(l.finEnquete, aujourdhui);
+    return [sorteEnClair(l), fin ? `fin de l'enquête ${fin}` : null, "pas encore trié"].filter(Boolean).join(", ");
+  }
+  if (l.etape === "garde") {
+    const etat = etatGarde(l, aujourdhui, false).texte;
+    return `Gardé${noms ? ` pour ${noms}` : ""}, ${etat.charAt(0).toLowerCase()}${etat.slice(1)}`;
+  }
+  if (l.etape === "contacte") {
+    const c = etatContacte(l, aujourdhui);
+    return c.relance ? `${c.parti}, ${c.relance.texte.charAt(0).toLowerCase()}${c.relance.texte.slice(1)}` : c.parti;
+  }
+  if (l.etape === "devis") return `Devis${l.devis ? ` ${l.devis.numero}` : ""} : ${etatDevis(l, aujourdhui).texte.toLowerCase()}`;
+  if (l.etape === "signe") return `Signé${noms ? ` par ${noms}` : ""}`;
+  switch (l.horsRail) {
+    case "plus_tard": {
+      const quand = decision?.jusqua ? quandCourt(decision.jusqua, aujourdhui) : null;
+      return decision?.permis ? "Mis à plus tard : revient à trier quand le permis est délivré" : quand ? `Mis à plus tard : revient à trier ${quand}` : "Mis à plus tard";
+    }
+    case "mis_de_cote":
+      return "Mis de côté avec d'autres chantiers : il reviendra à trier plus tard";
+    case "ecarte": {
+      const r = decision?.raison ? raison(decision.raison) : null;
+      return r ? `Écarté : ${r.toLowerCase()}` : "Écarté";
+    }
+    case "reserve":
+      return `${sorteEnClair(l)}, pas encore à trier : le délai est encore loin`;
+    case "delai_passe":
+      return "Délai passé : rien n'est parti à temps";
+    case "clos":
+      return offre ? "Appel d'offres fermé sans décision" : "Enquête terminée sans décision";
+    case "perdu":
+      return "Pas retenu";
+    case "en_bloc":
+      return `${sorteEnClair(l)}, à mettre de côté avec d'autres`;
+    case "hors_metier":
+      return "Appel d'offres : aucun lot du métier de l'entreprise choisie";
+    default:
+      return sorteEnClair(l);
+  }
+}
+
+/** Étape atteinte pour la progression (0 à 4) et son arrêt éventuel (« Écarté », « Délai passé », « Perdu »). */
+export function progression(l: Pick<LigneChantier, "etape" | "horsRail">, decision: DecisionLue = null): { etape: number; arret?: string } {
+  const rang = ETAPES.findIndex((e) => e.code === l.etape);
+  if (rang >= 0) return { etape: rang };
+  switch (l.horsRail) {
+    case "ecarte":
+      return { etape: 0, arret: "Écarté" };
+    case "delai_passe":
+      return { etape: 1, arret: "Délai passé" };
+    case "perdu":
+      return { etape: 3, arret: "Perdu" };
+    case "clos":
+      return { etape: 0, arret: "Fermé" };
+    case "plus_tard":
+    case "mis_de_cote":
+      return { etape: 0, arret: decision?.decision === "ecarter" ? "Écarté" : "Plus tard" };
+    default:
+      return { etape: 0 };
+  }
+}
+
+/** Le titre court de l'en-tête d'une page de chantier : « Nouveau », « Gardé, Charpente », « Mis de côté ». */
+export function titreEtat(l: Pick<LigneChantier, "etape" | "horsRail">, noms: string) {
+  const etape = ETAPES.find((e) => e.code === l.etape);
+  if (etape) return etape.code !== "nouveau" && noms ? `${etape.libelle}, ${noms}` : etape.libelle;
+  return l.horsRail ? HORS_RAIL[l.horsRail] : "Chantier";
+}
+
+/** Le délai qui compte, en pastille sous le titre : « Ferme demain à 12 h 00 », « Fin d'enquête demain, lundi 16 novembre ». */
+export function delaiEnClair(l: LigneChantier, aujourdhui: string): { texte: string; presse: boolean } | null {
+  if (l.sorte === "appel_offres" && jourDelaiOffre(l)) {
+    const quand = quandCourt(jourDelaiOffre(l), aujourdhui);
+    const ecart = ecartJours(aujourdhui, jourDelaiOffre(l)) ?? 99;
+    if (!quand || ecart < 0) return null;
+    const h = heureDelaiOffre(l);
+    return { texte: majuscule(`offre à rendre ${quand}${h ? (h === "avant minuit" ? " avant minuit" : ` à ${h}`) : ""}`), presse: ecart <= 2 };
+  }
+  if (l.sorte === "enquete" && l.finEnquete) {
+    const ecart = ecartJours(aujourdhui, l.finEnquete);
+    if (ecart === null || ecart < 0) return null;
+    const quand = quandCourt(l.finEnquete, aujourdhui);
+    return quand ? { texte: `Fin d'enquête ${quand}`, presse: ecart <= 2 } : null;
+  }
+  return null;
+}
+
+
+/** Les raisons d'un écartement, avec les mots de l'écran (mêmes valeurs que le panneau « Écarter ? »). */
+export const RAISONS_ECART: Record<string, string> = {
+  trop_petit: "Trop petit",
+  trop_loin: "Trop loin",
+  pas_notre_metier: "Pas notre métier",
+  deja_attribue: "Déjà attribué",
+  carnet_plein: "Carnet plein",
+  delai_trop_court: "Délai trop court",
+};
+
+/** Le geste principal de la page d'un chantier, en bas : celui qui fait l'étape suivante, avec les mots d'Aujourd'hui. */
+export type ActionSuivante =
+  | { sorte: "decider" }
+  | { sorte: "ouvrir"; libelle: string; href: string; icone: "lettre" | "offre" | "relance" | "devis" }
+  | { sorte: "preparer"; libelle: string; companyId: string; href: string }
+  | { sorte: "poste"; contactId: string }
+  | { sorte: "reprendre" }
+  | null;
+
+/**
+ * Le geste principal, d'après la ligne : Nouveau (ou pas encore décidé) : garder ou écarter ; gardé : relire, compléter ou
+ * préparer la lettre ou l'offre, ou « C'est posté » ; contacté : préparer la relance ou ouvrir le suivi ; devis et signé :
+ * ouvrir le devis ; mis à plus tard, de côté ou écarté : le remettre à trier ; délai passé, fermé, perdu : rien.
+ * lettre : l'adresse de la lettre ou de l'offre à ouvrir ; preparer : l'entreprise dont on prépare la lettre (et son adresse).
+ */
+export function actionSuivante(
+  l: LigneChantier,
+  o: { lettre: string | null; devis: string | null; aPoster: string | null; preparer: { companyId: string; href: string } | null },
+): ActionSuivante {
+  const offre = l.sorte === "appel_offres";
+  if (l.etape === "nouveau") return { sorte: "decider" };
+  if (l.horsRail === "reserve" || l.horsRail === "hors_metier" || l.horsRail === "en_bloc") return { sorte: "decider" };
+  if (l.horsRail === "plus_tard" || l.horsRail === "mis_de_cote" || l.horsRail === "ecarte") return { sorte: "reprendre" };
+  if (l.etape === "garde") {
+    if (l.sousEtat === "a_poster" && o.aPoster) return { sorte: "poste", contactId: o.aPoster };
+    const icone = offre ? "offre" : "lettre";
+    if (l.aRelire && o.lettre) return { sorte: "ouvrir", libelle: offre ? "Relire l'offre" : "Relire la lettre", href: o.lettre, icone };
+    if (l.lettre && o.lettre) {
+      const enCours = l.blocage === "en_redaction" || l.blocage === "erreur_redaction";
+      return { sorte: "ouvrir", libelle: enCours ? (offre ? "Ouvrir l'offre" : "Ouvrir la lettre") : offre ? "Compléter l'offre" : "Compléter la lettre", href: o.lettre, icone };
+    }
+    if (o.preparer) return { sorte: "preparer", libelle: offre ? "Préparer l'offre" : "Préparer la lettre", ...o.preparer };
+    if (o.lettre) return { sorte: "ouvrir", libelle: offre ? "Ouvrir l'offre" : "Ouvrir la lettre", href: o.lettre, icone };
+    return null;
+  }
+  if (l.etape === "contacte") {
+    if (!o.lettre) return null;
+    return l.relanceAFaire || l.blocage === "relance_due"
+      ? { sorte: "ouvrir", libelle: "Préparer la relance", href: o.lettre, icone: "relance" }
+      : { sorte: "ouvrir", libelle: "Ouvrir le suivi", href: o.lettre, icone: "lettre" };
+  }
+  if ((l.etape === "devis" || l.etape === "signe") && o.devis) return { sorte: "ouvrir", libelle: "Ouvrir le devis", href: o.devis, icone: "devis" };
+  return null;
+}

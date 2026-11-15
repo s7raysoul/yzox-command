@@ -1,0 +1,340 @@
+import { Building2, FilePlus2, Plus } from "lucide-react";
+import type { Metadata } from "next";
+import Link from "next/link";
+import { rangerAujourdhui } from "@/chantiers/aujourdhui";
+import {
+  AUTRES_LISTES,
+  autresProposees,
+  depuisAncienFiltre,
+  lienListe,
+  lireAutreListe,
+  lireEtape,
+  VIDE_ETAPE,
+  type AutreListe,
+} from "@/chantiers/chantiers";
+import { lireJusqua, lireRail, type PageChantiers } from "@/chantiers/lecture";
+import { ETAPES, type Etape, type LigneChantier } from "@/chantiers/rail";
+import { entrepriseAffichee, entrepriseDuLien } from "@/companies/choix";
+import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
+import { nomCourt } from "@/companies/nom-court";
+import { requireUser } from "@/lib/auth";
+import { BoutonLien } from "@/kit/bouton";
+import { Carte, LienCarte } from "@/kit/carte";
+import { ColonnesEtapes } from "@/kit/colonnes-etapes";
+import { cn } from "@/kit/cn";
+import { ETAPES as ETAPES_KIT, RailEtapes } from "@/kit/etapes";
+import { EtatVide } from "@/kit/etat-vide";
+import { Decisions, type EntrepriseCourte, type Groupe } from "../../_decisions/decisions";
+import { LectureImpossible } from "../_aujourdhui/a-trier";
+import { NOUVEAU_DEVIS } from "../../_coque/navigation";
+import { ColonneNouveau, LignesAutres, LignesSuivies, ListeNouveau } from "./listes";
+
+export const metadata: Metadata = { title: "Chantiers" };
+
+/** Lignes lues d'abord dans une liste hors des étapes, puis à chaque « Voir la suite » (?n=). */
+const PAR_PAGE = 50;
+const N_MAX = 2500;
+
+type Recherche = { etape?: string | string[]; liste?: string | string[]; etat?: string | string[]; n?: string | string[]; entreprise?: string | string[] };
+
+const un = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+
+/** Combien de lignes lire dans une liste hors des étapes : un multiple de 50, de 50 à 2 500. */
+function nombreDemande(valeur: string | undefined) {
+  const n = /^\d{1,4}$/.test(valeur ?? "") ? Number(valeur) : PAR_PAGE;
+  return Math.min(N_MAX, Math.max(PAR_PAGE, Math.ceil(n / PAR_PAGE) * PAR_PAGE));
+}
+
+/**
+ * Chantiers (maquette D) : le rail des cinq étapes sert de sélecteur (?etape=, Nouveau par défaut), la liste de l'étape choisie
+ * dessous, et les listes hors des étapes juste sous le rail (?liste=plus_tard…). Ordinateur large : les cinq étapes en
+ * colonnes qui défilent chacune, avec les mêmes lignes.
+ *
+ * Une seule lecture par page, qui donne à la fois les nombres et les lignes : le rail entier (lireRail, comme Aujourd'hui, donc
+ * les mêmes lignes dans le même ordre) pour les étapes ; la liste demandée (lireJusqua, ?n= lignes) pour une liste hors des
+ * étapes. Le nombre d'une étape est chiffres.etapes[étape], et sa liste les lignes du rail à cette étape : la base compte
+ * exactement ces lignes-là. Avec une entreprise choisie en haut, la lecture ne vise qu'elle : nombres et listes la suivent.
+ */
+export default async function ChantiersPage({ searchParams }: { searchParams: Promise<Recherche> }) {
+  const recherche = await searchParams;
+  const { supabase } = await requireUser();
+  const [choix, lecture] = await Promise.all([getChoix(), getLectureEntreprises()]);
+
+  if (!lecture.lu) {
+    return <LectureImpossible titre="Les entreprises n'ont pas pu être lues" texte="Rien n'est perdu : vérifiez la connexion, puis réessayez." />;
+  }
+  const actives = lecture.actives;
+  if (actives.length === 0) {
+    return (
+      <Carte className="lg:max-w-[640px]">
+        <EtatVide
+          icone={Building2}
+          titre="Ajoutez vos entreprises"
+          action={
+            <BoutonLien href="/entreprises/nouvelle" icone={Plus}>
+              Ajouter une entreprise
+            </BoutonLien>
+          }
+        >
+          Leurs métiers et leurs cantons servent à trier les chantiers.
+        </EtatVide>
+      </Carte>
+    );
+  }
+
+  // Les anciens liens de la liste des projets (?etat=gardes…) mènent à la liste qui fait ce travail ; ?entreprise= (lien d'un
+  // récapitulatif) montre cette entreprise-là, ou toutes, sans changer le choix de l'appareil.
+  const ancien = depuisAncienFiltre(un(recherche.etat));
+  const autre: AutreListe | null = lireAutreListe(un(recherche.liste)) ?? (ancien && "liste" in ancien ? ancien.liste : null);
+  const etape: Etape = lireEtape(un(recherche.etape)) ?? (ancien && "etape" in ancien ? ancien.etape : "nouveau");
+  const idChoisi = entrepriseAffichee(entrepriseDuLien(recherche.entreprise, actives), choix?.id ?? null);
+  const entreprisesLues = idChoisi ? [idChoisi] : null;
+  const n = nombreDemande(un(recherche.n));
+
+  const page: PageChantiers | null = await (autre ? lireJusqua(supabase, { entreprises: entreprisesLues, liste: autre, nombre: n }) : lireRail(supabase, entreprisesLues)).catch(
+    (error: unknown) => {
+      console.error("Chantiers : lecture", error);
+      return null;
+    },
+  );
+  if (!page) {
+    return (
+      <LectureImpossible
+        titre="Les chantiers n'ont pas pu être lus"
+        texte="La liste ne peut pas s'afficher tant que la lecture n'a pas réussi. Rien n'est perdu : réessayez dans un instant."
+      />
+    );
+  }
+
+  const { jour, chiffres: c } = page;
+  const entreprises: EntrepriseCourte[] = actives.map((e) => ({ id: e.id, court: nomCourt({ name: e.name, short_name: e.short_name }), material: e.material }));
+  const nomChoisi = idChoisi ? (entreprises.find((e) => e.id === idChoisi)?.court ?? null) : null;
+  const nombres = ETAPES.map((e) => c.etapes[e.code]);
+  const indexEtape = ETAPES.findIndex((e) => e.code === etape);
+  const autres = autresProposees(c.horsRail, autre);
+  const groupes: Groupe[] = c.groupes.flatMap((g) => (g.groupe === "autre_metier" || g.groupe === "sans_contact" ? [{ groupe: g.groupe, n: g.n }] : []));
+
+  return (
+    <Decisions jour={jour} entreprises={entreprises} entrepriseChoisie={nomChoisi} idEntrepriseChoisie={idChoisi}>
+      <div className="flex flex-col gap-3.5 lg:gap-5">
+        <header className="px-1 lg:px-0">
+          <h1 className="text-titre">Chantiers</h1>
+          {/* On sait toujours pour qui on regarde : l'entreprise choisie en haut, ou toutes. */}
+          <p className="mt-0.5 text-courant text-encre-2">
+            {nomChoisi ? (
+              <>
+                Ceux de <b className="font-bold text-encre">{nomChoisi}</b>
+              </>
+            ) : (
+              "Toutes vos entreprises"
+            )}
+          </p>
+        </header>
+
+        {/* Le sélecteur : au téléphone et sur ordinateur moyen, toujours ; sur ordinateur large, seulement hors des étapes (les
+            colonnes portent déjà les nombres). */}
+        <div className={cn("flex flex-col gap-3 lg:max-w-[760px]", !autre && "xl:hidden")}>
+          <Carte as="div" className="py-1">
+            <RailEtapes nombres={nombres} choisie={autre ? undefined : indexEtape} lien={(i) => `/chantiers?etape=${ETAPES[i].code}`} className="mx-2" />
+          </Carte>
+        </div>
+        <AutresListes autres={autres} choisie={autre} />
+
+        {autre ? (
+          <ListeAutre liste={autre} jour={jour} page={page} nombre={c.horsRail[autre]} n={n} />
+        ) : (
+          <>
+            <div className="flex flex-col gap-3.5 lg:max-w-[760px] lg:gap-5 xl:hidden">
+              <ListeEtape etape={etape} jour={jour} page={page} groupes={groupes} />
+            </div>
+            <Tableau jour={jour} page={page} groupes={groupes} choisie={lireEtape(un(recherche.etape)) ? indexEtape : undefined} />
+          </>
+        )}
+      </div>
+    </Decisions>
+  );
+}
+
+/** Les listes hors des étapes, en pastilles sous le rail : on y retrouve ce qui a été reporté, mis de côté ou écarté. */
+function AutresListes({ autres, choisie }: { autres: ReturnType<typeof autresProposees>; choisie: AutreListe | null }) {
+  return (
+    // Une seule rangée discrète, qui défile à l'horizontale au téléphone (comme les pastilles d'entreprise) : la liste de
+    // l'étape reste dans le premier écran. Sur ordinateur, elle passe à la ligne.
+    <nav aria-label="Autres listes" className="-mx-4 lg:mx-0">
+      <ul className="flex items-center gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] lg:flex-wrap lg:overflow-visible lg:px-0 [&::-webkit-scrollbar]:hidden">
+        <li aria-hidden className="shrink-0 pr-0.5 text-second font-semibold text-encre-2">
+          Aussi
+        </li>
+        {autres.map((l) => {
+          const prise = choisie === l.code;
+          return (
+            <li key={l.code} className="shrink-0">
+              <Link
+                href={lienListe({ liste: l.code })}
+                aria-current={prise ? "page" : undefined}
+                className={cn(
+                  "inline-flex min-h-12 items-center gap-1.5 rounded-full px-3.5 text-[15px] font-semibold whitespace-nowrap",
+                  prise ? "bg-encre text-fond" : "text-encre shadow-[inset_0_0_0_1.5px_var(--filet-fort)] hover:bg-carte",
+                )}
+              >
+                {l.titre}
+                <span className={cn("font-bold", prise ? "text-fond" : "text-encre-2")}>{l.nombre}</span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}
+
+/** Les lignes du rail à une étape, dans l'ordre de la lecture (le même qu'Aujourd'hui). */
+function lignesDe(page: PageChantiers, etape: Etape): LigneChantier[] {
+  return rangerAujourdhui(page).parEtape[etape];
+}
+
+/** Lecture coupée (plus de 2 500 chantiers sur le rail) : on dit qu'il en reste, on ne fait pas croire que la liste est entière. */
+function Coupee({ page }: { page: PageChantiers }) {
+  if (!page.suite) return null;
+  return <p className="px-[18px] py-2 text-second text-encre-2">La liste est très longue : seuls les premiers chantiers sont montrés ici.</p>;
+}
+
+/** Ce que l'étape vide propose de faire, sans reproche. */
+function ActionVide({ etape, page }: { etape: Etape; page: PageChantiers }) {
+  const c = page.chiffres;
+  if (etape === "nouveau" && c.etapes.garde > 0) return <BoutonLien variante="secondaire" href="/chantiers?etape=garde">Voir les chantiers gardés</BoutonLien>;
+  if (etape === "garde" && c.etapes.nouveau > 0) return <BoutonLien variante="secondaire" href="/chantiers?etape=nouveau">Trier les nouveaux</BoutonLien>;
+  if (etape === "contacte" && c.etapes.garde > 0) return <BoutonLien variante="secondaire" href="/chantiers?etape=garde">Voir les chantiers gardés</BoutonLien>;
+  if (etape === "devis") {
+    return (
+      <BoutonLien variante="secondaire" href={NOUVEAU_DEVIS.href} icone={FilePlus2}>
+        {NOUVEAU_DEVIS.labelLong}
+      </BoutonLien>
+    );
+  }
+  if (etape === "signe" && c.etapes.devis > 0) return <BoutonLien variante="secondaire" href="/chantiers?etape=devis">Voir les devis en cours</BoutonLien>;
+  return null;
+}
+
+/** Le texte d'une étape vide ; Signé dit quel devis est le plus proche de l'être. */
+function texteVide(etape: Etape, page: PageChantiers) {
+  if (etape === "signe") {
+    const proche = lignesDe(page, "devis")[0];
+    const qui = proche?.client?.replace(/[\s,;:\-–—]+$/u, "").trim() || proche?.commune;
+    if (proche && qui) return `Le plus proche : le devis ${qui}.`;
+  }
+  return VIDE_ETAPE[etape].texte;
+}
+
+const TITRES: Record<Exclude<Etape, "nouveau">, string> = {
+  garde: "Gardés",
+  contacte: "Attendent une réponse",
+  devis: "Devis en cours",
+  signe: "Signés",
+};
+
+/** La liste d'une étape, au téléphone et sur ordinateur moyen. */
+function ListeEtape({ etape, jour, page, groupes }: { etape: Etape; jour: string; page: PageChantiers; groupes: Groupe[] }) {
+  const c = page.chiffres;
+  const lignes = lignesDe(page, etape);
+  if (etape === "nouveau") {
+    const aDecider = lignes.filter((l) => l.listes.includes("offres_a_decider"));
+    const aTrier = lignes.filter((l) => l.listes.includes("a_trier"));
+    if (c.etapes.nouveau === 0 && groupes.length === 0) return <Vide etape={etape} page={page} />;
+    return (
+      <>
+        <ListeNouveau jour={jour} aDecider={aDecider} aTrier={aTrier} nombreADecider={c.offresADecider} nombreATrier={c.aTrier} groupes={groupes} />
+        <Coupee page={page} />
+      </>
+    );
+  }
+  if (c.etapes[etape] === 0) return <Vide etape={etape} page={page} />;
+  return (
+    <Carte titre={TITRES[etape]} compteur={c.etapes[etape]} className="[&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
+      <LignesSuivies etape={etape} jour={jour} lignes={lignes} />
+      <Coupee page={page} />
+      {etape === "devis" && <LienCarte href={NOUVEAU_DEVIS.href}>{NOUVEAU_DEVIS.labelLong}</LienCarte>}
+    </Carte>
+  );
+}
+
+function Vide({ etape, page }: { etape: Etape; page: PageChantiers }) {
+  const Icone = ETAPES_ICONES[etape];
+  return (
+    <Carte>
+      <EtatVide icone={Icone} titre={VIDE_ETAPE[etape].titre} action={<ActionVide etape={etape} page={page} />}>
+        {texteVide(etape, page)}
+      </EtatVide>
+    </Carte>
+  );
+}
+
+const ETAPES_ICONES = Object.fromEntries(ETAPES_KIT.map((e) => [e.cle, e.icone])) as Record<Etape, (typeof ETAPES_KIT)[number]["icone"]>;
+
+/** Ordinateur large : les cinq étapes en colonnes qui défilent chacune ; les mêmes lignes et les mêmes nombres. */
+function Tableau({ jour, page, groupes, choisie }: { jour: string; page: PageChantiers; groupes: Groupe[]; choisie?: number }) {
+  const c = page.chiffres;
+  const nouveau = lignesDe(page, "nouveau");
+  const colonne = (etape: Exclude<Etape, "nouveau">) => ({
+    nombre: c.etapes[etape],
+    contenu: c.etapes[etape] > 0 ? <LignesSuivies etape={etape} jour={jour} lignes={lignesDe(page, etape)} surTuile /> : undefined,
+    vide: { titre: VIDE_ETAPE[etape].titre, texte: texteVide(etape, page) },
+  });
+  return (
+    <ColonnesEtapes
+      className="hidden xl:block"
+      defile
+      choisie={choisie}
+      colonnes={[
+        {
+          nombre: c.etapes.nouveau,
+          contenu:
+            c.etapes.nouveau > 0 || groupes.length > 0 ? (
+              <ColonneNouveau
+                jour={jour}
+                aDecider={nouveau.filter((l) => l.listes.includes("offres_a_decider"))}
+                aTrier={nouveau.filter((l) => l.listes.includes("a_trier"))}
+                groupes={groupes}
+              />
+            ) : undefined,
+          vide: VIDE_ETAPE.nouveau,
+        },
+        colonne("garde"),
+        colonne("contacte"),
+        {
+          ...colonne("devis"),
+          contenu: (
+            <>
+              {colonne("devis").contenu}
+              <LienCarte href={NOUVEAU_DEVIS.href} className="min-h-12 justify-start px-1.5 text-[15px]">
+                {NOUVEAU_DEVIS.labelLong}
+              </LienCarte>
+            </>
+          ),
+        },
+        colonne("signe"),
+      ]}
+    />
+  );
+}
+
+/** Une liste hors des étapes : ce qu'elle contient, ses chantiers (lus par 50), « Voir la suite » par l'adresse. */
+function ListeAutre({ liste, jour, page, nombre, n }: { liste: AutreListe; jour: string; page: PageChantiers; nombre: number; n: number }) {
+  const def = AUTRES_LISTES.find((l) => l.code === liste)!;
+  const reste = Math.max(0, page.total - page.lignes.length);
+  return (
+    <Carte titre={def.titre} compteur={nombre} className="lg:max-w-[760px] [&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
+      <p className="px-[18px] pb-2 text-second text-encre-2">{def.explication}</p>
+      {page.lignes.length === 0 ? (
+        <p className="px-[18px] pt-1 pb-3 text-courant text-encre-2">{def.vide}</p>
+      ) : (
+        <LignesAutres liste={liste} jour={jour} lignes={page.lignes} reprendre={def.reprendre} />
+      )}
+      {reste > 0 && (
+        <LienCarte href={`/chantiers?liste=${liste}&n=${Math.min(N_MAX, n + PAR_PAGE)}`} scroll={false}>
+          {reste === 1 ? "Voir le dernier" : `Voir la suite (${reste} de plus)`}
+        </LienCarte>
+      )}
+    </Carte>
+  );
+}

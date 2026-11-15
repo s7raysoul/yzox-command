@@ -201,6 +201,7 @@ export async function fillHole(
 /** Pages qui listent ou comptent les brouillons ; « / » en mise en page : la pastille « À valider » de toutes les pages. */
 function revalidateDraft(projectId?: string) {
   if (projectId) revalidatePath(`/projets/${projectId}`);
+  if (projectId) revalidatePath(`/chantiers/${projectId}`);
   revalidatePath("/a-valider");
   revalidatePath("/suivi");
   revalidatePath("/", "layout");

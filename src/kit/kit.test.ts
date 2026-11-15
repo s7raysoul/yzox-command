@@ -26,6 +26,12 @@ const sources = (dir: string) => walk(dir).filter((p) => /\.tsx?$/.test(p) && !p
 const KIT = sources("kit");
 // Écran Aujourd'hui (lot 2) : construit avec les pièces v4, mêmes règles que la coque (sa page garde son titre d'onglet).
 const AUJOURDHUI = [...sources("app/(app)/(coque)/_aujourdhui"), "app/(app)/(coque)/page.tsx"];
+// Lot 3 : le module commun des décisions, la liste des chantiers par étape et la page d'un chantier, mêmes règles.
+const CHANTIERS = [
+  ...sources("app/(app)/_decisions"),
+  ...sources("app/(app)/(coque)/chantiers"),
+  ...sources("app/(app)/(plein-ecran)/chantiers"),
+];
 const COQUE = [...sources("app/(app)/_coque"), ...sources("app/(app)/(coque)/chercher"), "app/(app)/(coque)/layout.tsx", "app/(app)/(plein-ecran)/layout.tsx", "brand/marque.tsx"];
 
 test("nomCourt : le nom court s'il existe, sinon le métier trouvé dans le nom, sinon le nom", () => {
@@ -45,7 +51,7 @@ test("le kit v4 ne dépend jamais du kit v3 (le lot « ménage » supprimera src
 
 test("kit et coque v4 : ni couleur en dur, ni variante dark:, ni texte sous 14 px", () => {
   const found: string[] = [];
-  for (const p of [...KIT, ...COQUE, ...AUJOURDHUI]) {
+  for (const p of [...KIT, ...COQUE, ...AUJOURDHUI, ...CHANTIERS]) {
     const code = read(p);
     if (/#[0-9a-fA-F]{6}\b|\b(rgb|hsl)a?\(/.test(code)) found.push(`${p} : couleur en dur`);
     if (/(^|[^A-Za-z0-9_-])dar[k]:/.test(code)) found.push(`${p} : dark:`);
@@ -248,7 +254,7 @@ test("panneau : le focus d'ouverture va sur « Fermer », jamais sur un choix qu
   const code = readFileSync(join(SRC, "kit/panneau.tsx"), "utf8");
   assert.match(code, /querySelector<HTMLElement>\("\[data-autofocus\]"\) \?\? dialog\.querySelector<HTMLElement>\("\[data-fermer\]"\)/);
   assert.match(code, /data-fermer/);
-  assert.doesNotMatch(readFileSync(join(SRC, "app/(app)/(coque)/_aujourdhui/decisions.tsx"), "utf8"), /data-autofocus/);
+  assert.doesNotMatch(readFileSync(join(SRC, "app/(app)/_decisions/decisions.tsx"), "utf8"), /data-autofocus/);
 });
 
 test("panneau : une option à cocher est lue comme une case, cochée ou non", () => {
