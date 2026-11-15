@@ -258,6 +258,7 @@ export async function startQuotes(
     if (String(input.clientAddress ?? "").trim()) after(() => Promise.all(created.map((c) => resolveQuoteSite(admin, c.quoteId))));
     for (const companyId of ids) revalidatePath(`/entreprises/${companyId}/devis`);
     if (projectId) revalidatePath(`/projets/${projectId}`);
+    if (projectId) revalidatePath(`/chantiers/${projectId}`);
     return { quoteIds: created.map((c) => c.quoteId) };
   } finally {
     // Devis non lancés : supprimés avec leurs plans, qui ne seront jamais lus. Le dossier déposé n'est gardé que s'il est lu.
@@ -287,6 +288,8 @@ function describe(type: string, result: Record<string, unknown> | null) {
       .join(" ");
   }
   if (type === "daily") {
+    // Collecte du matin arrêtée (tâche planifiée seulement : un bouton collecte toujours).
+    if (typeof result.skipped === "string") return result.skipped;
     const started = ((result.started ?? []) as string[]).length;
     return `Collecte lancée pour ${started} sources en parallèle : les résultats apparaissent dans quelques minutes.`;
   }

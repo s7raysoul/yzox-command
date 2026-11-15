@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
+import { sansEnvoiEnSuspens } from "@/offers/texte-envoi";
 import { withAcceptLinkLine } from "@/quotes/email";
 import { canRemindAcceptLink } from "@/quotes/follow-up-link";
 import { GRANTED_DECISIONS, refreshVaudDecisions } from "./camac";
@@ -19,7 +20,7 @@ async function candidateIds(admin: Admin, reason: FollowUpReason): Promise<Candi
   for (let from = 0; ; from += 1000) {
     let query = admin
       .from("offer_drafts")
-      .select("id, projects!inner(source, decision)")
+      .select("id, send_error, projects!inner(source, decision)")
       .eq("status", "envoye")
       // Message commun : seule la ligne de l'entreprise signataire est relancée ; un courrier ou un appel n'a pas d'e-mail.
       .eq("group_member", false)
@@ -36,7 +37,8 @@ async function candidateIds(admin: Admin, reason: FollowUpReason): Promise<Candi
       .order("id")
       .range(from, from + 999);
     if (error) throw new Error(error.message);
-    ids.push(...(data ?? []).map((d) => d.id));
+    // Une offre réservée dont l'envoi n'a jamais été confirmé (src/offers/texte-envoi.ts) n'est pas relancée.
+    ids.push(...sansEnvoiEnSuspens(data ?? []).map((d) => d.id));
     if (!data || data.length < 1000) break;
   }
 

@@ -849,7 +849,7 @@ export function Deck({
                       <>
                         {` ${lastCollection ? `Dernière collecte le ${lastCollection.long}` : "Aucune collecte réussie pour l'instant"}. `}
                         <Link href="/parametres#collecte" className="font-medium text-accent">
-                          Lancez-la depuis les Paramètres
+                          Lancez-la depuis les Réglages
                         </Link>
                         .
                       </>

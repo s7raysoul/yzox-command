@@ -5,6 +5,30 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   // Indicateur « N » de développement masqué : il recouvrait le menu du compte (les erreurs restent affichées).
   devIndicators: false,
+  // Lot 3 de la v4 : la liste des chantiers par étape et la page d'un chantier remplacent l'ancienne liste et l'ancienne fiche.
+  // Les anciennes adresses (e-mails, notifications, calendrier, anciens écrans) mènent aux nouvelles, requête comprise ; le
+  // fragment (#dossier) suit dans le navigateur. Restent sur l'ancien écran, tant qu'ils n'existent que là : la recherche dans
+  // la liste (?q=, ?commune=, ouverte depuis Chercher) et la fiche complète (?fiche=complete : dossier d'appel d'offres et aide
+  // au chiffrage, ouverts depuis la nouvelle page). Les sous-pages (/contact, /offre/…) ne bougent pas.
+  async redirects() {
+    return [
+      {
+        source: "/projets",
+        destination: "/chantiers",
+        permanent: false,
+        missing: [
+          { type: "query", key: "q" },
+          { type: "query", key: "commune" },
+        ],
+      },
+      {
+        source: "/projets/:id",
+        destination: "/chantiers/:id",
+        permanent: false,
+        missing: [{ type: "query", key: "fiche" }],
+      },
+    ];
+  },
   experimental: {
     // Le proxy (session) met en mémoire le corps des requêtes : il doit accepter les dossiers d'appel d'offres (50 Mo max).
     proxyClientMaxBodySize: "60mb",

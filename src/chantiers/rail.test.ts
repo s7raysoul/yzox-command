@@ -73,7 +73,7 @@ test("les cinq étapes, dans l'ordre du rail", () => {
 test("libellés visibles : aucun ancien mot (liasse, trou, visa, réserve)", () => {
   const visibles = [...Object.values(HORS_RAIL), ...Object.values(GROUPES), ...ETAPES.flatMap((e) => [e.libelle, e.pluriel])];
   for (const l of visibles) assert.doesNotMatch(l, /liasse|trou|visa|réserve|du jour/i, l);
-  assert.equal(HORS_RAIL.reserve, "Délai encore loin");
+  assert.equal(HORS_RAIL.reserve, "Pas encore à trier");
 });
 
 test("lireLigne : noms en français, nuls gardés, échéance groupée, listes", () => {

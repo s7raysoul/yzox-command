@@ -1,0 +1,466 @@
+import { Building2, FilePlus2, Plus } from "lucide-react";
+import type { Metadata } from "next";
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import {
+  AUTRES_LISTES,
+  autresProposees,
+  adresseDepuisAncienFiltre,
+  ecartsEtapes,
+  partagerNouveau,
+  rangerChantiers,
+  texteSigneVide,
+  lienListe,
+  lireAutreListe,
+  lireEtape,
+  VIDE_ETAPE,
+  type AutreListe,
+} from "@/chantiers/chantiers";
+import { lireJusqua, lireRail, type PageChantiers } from "@/chantiers/lecture";
+import { ETAPES, type Etape, type LigneChantier } from "@/chantiers/rail";
+import { entrepriseAffichee, entrepriseDuLien } from "@/companies/choix";
+import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
+import { nomCourt } from "@/companies/nom-court";
+import { requireUser } from "@/lib/auth";
+import { BoutonLien } from "@/kit/bouton";
+import { Carte, LienCarte } from "@/kit/carte";
+import { ColonnesEtapes } from "@/kit/colonnes-etapes";
+import { cn } from "@/kit/cn";
+import { ETAPES as ETAPES_KIT } from "@/kit/etapes";
+import { lireEnvoisEnSuspens, type EtatsEnvoi } from "@/chantiers/envois-suspens";
+import { lireEntreprisesDesLettres } from "@/chantiers/lettres-entreprises";
+import { EtatVide } from "@/kit/etat-vide";
+import { Decisions, type EntrepriseCourte, type Groupe } from "../../_decisions/decisions";
+import { LectureImpossible } from "../_aujourdhui/a-trier";
+import { NOUVEAU_DEVIS } from "../../_coque/navigation";
+import { bilanReprise, repriseDe, type Reprise } from "../../_decisions/reprise";
+import { lireLignesReprise } from "../../_decisions/reprise-lecture";
+import { AutresListesTelephone, ColonneNouveau, LignesAutres, LignesSuivies, ListeNouveau, NombreEtape, RailChantiers } from "./listes";
+
+export const metadata: Metadata = { title: "Chantiers" };
+
+/** Lignes lues d'abord dans une liste hors des étapes, puis à chaque « Voir la suite » (?n=). */
+const PAR_PAGE = 50;
+const N_MAX = 2500;
+
+type Recherche = { etape?: string | string[]; liste?: string | string[]; etat?: string | string[]; n?: string | string[]; entreprise?: string | string[] };
+
+const un = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+
+/** Combien de lignes lire dans une liste hors des étapes : un multiple de 50, de 50 à 2 500. */
+function nombreDemande(valeur: string | undefined) {
+  const n = /^\d{1,4}$/.test(valeur ?? "") ? Number(valeur) : PAR_PAGE;
+  return Math.min(N_MAX, Math.max(PAR_PAGE, Math.ceil(n / PAR_PAGE) * PAR_PAGE));
+}
+
+/**
+ * Chantiers (maquette D) : le rail des cinq étapes sert de sélecteur (?etape=, Nouveau par défaut), la liste de l'étape choisie
+ * dessous, et les listes hors des étapes juste sous le rail (?liste=plus_tard…). Ordinateur large : les cinq étapes en
+ * colonnes qui défilent chacune, avec les mêmes lignes.
+ *
+ * Une seule lecture par page, qui donne à la fois les nombres et les lignes : le rail entier (lireRail, comme Aujourd'hui, donc
+ * les mêmes lignes dans le même ordre) pour les étapes ; la liste demandée (lireJusqua, ?n= lignes) pour une liste hors des
+ * étapes. Le nombre d'une étape est chiffres.etapes[étape], et sa liste les lignes du rail à cette étape : la base compte
+ * exactement ces lignes-là. Avec une entreprise choisie en haut, la lecture ne vise qu'elle : nombres et listes la suivent.
+ */
+export default async function ChantiersPage({ searchParams }: { searchParams: Promise<Recherche> }) {
+  const recherche = await searchParams;
+  const { supabase } = await requireUser();
+  const [choix, lecture] = await Promise.all([getChoix(), getLectureEntreprises()]);
+
+  if (!lecture.lu) {
+    return <LectureImpossible titre="Les entreprises n'ont pas pu être lues" texte="Rien n'est perdu : vérifiez la connexion, puis réessayez." />;
+  }
+  const actives = lecture.actives;
+  if (actives.length === 0) {
+    return (
+      <Carte className="lg:max-w-[640px]">
+        <EtatVide
+          icone={Building2}
+          titre="Ajoutez vos entreprises"
+          action={
+            <BoutonLien href="/entreprises/nouvelle" icone={Plus}>
+              Ajouter une entreprise
+            </BoutonLien>
+          }
+        >
+          Leurs métiers et leurs cantons servent à trier les chantiers.
+        </EtatVide>
+      </Carte>
+    );
+  }
+
+  // ?entreprise= (lien d'un récapitulatif) montre cette entreprise-là, ou toutes, sans changer le choix de l'appareil ; il est
+  // gardé dans chaque lien de la page. Les anciens liens de la liste des projets (?etat=gardes…) sont menés à l'adresse de la
+  // liste qui fait ce travail.
+  const lien = entrepriseDuLien(recherche.entreprise, actives);
+  const ancienne = adresseDepuisAncienFiltre({ etat: un(recherche.etat), etape: un(recherche.etape), liste: un(recherche.liste) }, lien);
+  if (ancienne) redirect(ancienne);
+  const autre: AutreListe | null = lireAutreListe(un(recherche.liste));
+  const etapeDemandee = lireEtape(un(recherche.etape));
+  const etape: Etape = etapeDemandee ?? "nouveau";
+  const idChoisi = entrepriseAffichee(lien, choix?.id ?? null);
+  const entreprisesLues = idChoisi ? [idChoisi] : null;
+  const n = nombreDemande(un(recherche.n));
+
+  const page: PageChantiers | null = await (autre ? lireJusqua(supabase, { entreprises: entreprisesLues, liste: autre, nombre: n }) : lireRail(supabase, entreprisesLues)).catch(
+    (error: unknown) => {
+      console.error("Chantiers : lecture", error);
+      return null;
+    },
+  );
+  if (!page) {
+    return (
+      <LectureImpossible
+        titre="Les chantiers n'ont pas pu être lus"
+        texte="La liste ne peut pas s'afficher tant que la lecture n'a pas réussi. Rien n'est perdu : réessayez dans un instant."
+      />
+    );
+  }
+
+  const { jour, chiffres: c } = page;
+  // La promesse de l'écran : le nombre d'une étape est le nombre de ses lignes. Un écart (base et écran désaccordés) se signale.
+  if (!autre) for (const e of ecartsEtapes(page)) console.error(`Chantiers : l'étape ${e.etape} annonce ${e.nombre} chantiers et en montre ${e.lignes}`);
+  // Listes qui portent une décision : ce qu'un « Remettre à trier » ferait, chantier par chantier (proposé seulement si possible),
+  // et la décision enregistrée (« Mis de côté » en contient d'écartés et de reportés).
+  const reprises: Record<string, Reprise> = {};
+  const decisions: Record<string, { decision: string; raison: string | null }> = {};
+  // Les offres réservées mais pas confirmées : pour la liste Contacté (entreprise montrée) et pour « Changer » (chantiers dont
+  // une entreprise a « déjà écrit » pour la base).
+  const contactes = autre ? [] : rangerChantiers(page).parEtape.contacte.flatMap((l) => (l.projectId ? [l.projectId] : []));
+  const dejaEcrit = page.lignes.flatMap((l) => (l.projectId && l.entreprisesChantier.some((e) => e.nonCochee === "deja_envoye") ? [l.projectId] : []));
+  const aLire = [...new Set([...contactes, ...dejaEcrit])];
+  const suspens = aLire.length > 0 ? await lireEnvoisEnSuspens(supabase, aLire, idChoisi) : { parChantier: {}, parEntreprise: {} };
+  const envois = suspens.parChantier;
+  // Gardé : l'entreprise de la lettre de chaque ligne, pour que la bannière des coordonnées nomme la bonne fiche (B4).
+  const entreprisesDesLettres = autre ? {} : await lireEntreprisesDesLettres(supabase, rangerChantiers(page).parEtape.garde);
+  const lecturesReprise = { lu: true };
+  const avecReprise = Boolean(autre && AUTRES_LISTES.find((l) => l.code === autre)?.reprendre);
+  if (avecReprise) {
+    // Lu par tranches de 100 (reprise-lecture.ts) : une liste de plusieurs centaines de chantiers passe. Un échec se dit à
+    // l'écran (les boutons « Remettre à trier » ne disparaissent pas en silence) et dans les journaux.
+    const lues = await lireLignesReprise(
+      supabase,
+      page.lignes.flatMap((l) => (l.projectId ? [l.projectId] : [])),
+    ).catch((error: unknown) => {
+      console.error("Chantiers : lecture des remises à trier", error);
+      return null;
+    });
+    lecturesReprise.lu = lues !== null;
+    for (const [id, lue] of lues ?? []) {
+      const bilan = bilanReprise(lue.lignes, null);
+      if (bilan.ok) reprises[id] = repriseDe(bilan);
+      if (lue.lignes.decision) decisions[id] = { decision: lue.lignes.decision.decision, raison: lue.lignes.decision.reason ?? null };
+    }
+  }
+  const entreprises: EntrepriseCourte[] = actives.map((e) => ({ id: e.id, court: nomCourt({ name: e.name, short_name: e.short_name }), material: e.material }));
+  const nomChoisi = idChoisi ? (entreprises.find((e) => e.id === idChoisi)?.court ?? null) : null;
+  const nombres = ETAPES.map((e) => c.etapes[e.code]);
+  const indexEtape = ETAPES.findIndex((e) => e.code === etape);
+  const autres = autresProposees(c.horsRail, autre);
+  const groupes: Groupe[] = c.groupes.flatMap((g) => (g.groupe === "autre_metier" || g.groupe === "sans_contact" ? [{ groupe: g.groupe, n: g.n }] : []));
+
+  return (
+    // Une autre entreprise affichée : un état neuf (aucune ligne décidée d'avant ne reste tenue ni ne compte).
+    <Decisions key={idChoisi ?? "toutes"} jour={jour} entreprises={entreprises} entrepriseChoisie={nomChoisi} idEntrepriseChoisie={idChoisi} envoisEnSuspens={suspens.parEntreprise}>
+      <div className="flex flex-col gap-3.5 lg:gap-5">
+        <header className="px-1 lg:px-0">
+          <h1 className="text-titre">Chantiers</h1>
+          {/* On sait toujours pour qui on regarde : l'entreprise choisie en haut, ou toutes. */}
+          <p className="mt-0.5 text-courant text-encre-2">
+            {nomChoisi ? (
+              // « Pour » et le nom complet de l'entreprise (« Pour FS Chauffage Sàrl »), jamais « Ceux de Chauffage ».
+              <>
+                {"Pour "}
+                <b className="font-bold text-encre">{actives.find((e) => e.id === idChoisi)?.name ?? nomChoisi}</b>
+              </>
+            ) : (
+              "Toutes vos entreprises"
+            )}
+          </p>
+        </header>
+
+        {/* Le sélecteur : au téléphone et sur ordinateur moyen, toujours ; sur ordinateur large, seulement hors des étapes (les
+            colonnes portent déjà les nombres). */}
+        <div className={cn("flex flex-col gap-3 lg:max-w-[760px]", !autre && "xl:hidden")}>
+          <Carte as="div" className="py-1">
+            <RailChantiers
+              nombres={nombres}
+              cles={ETAPES.map((e) => (autre ? [] : lignesDe(page, e.code).map((l) => l.cle)))}
+              choisie={autre ? undefined : indexEtape}
+              liens={ETAPES.map((e) => lienListe({ etape: e.code }, lien))}
+              tenir={!autre && etape === "nouveau"}
+              className="mx-2"
+            />
+          </Carte>
+        </div>
+        {/* « Délai manqué » en évidence seulement sur Nouveau et Gardé, là où un chantier peut laisser filer son délai. */}
+        <AutresListes autres={autres} choisie={autre} entreprise={lien} montrerManque={!autre && (etape === "nouveau" || etape === "garde")} />
+
+        {autre ? (
+          <ListeAutre liste={autre} jour={jour} page={page} nombre={c.horsRail[autre]} n={n} entreprise={lien} reprises={reprises} decisions={decisions} repriseIllisible={!lecturesReprise.lu} />
+        ) : (
+          <>
+            <div className="flex flex-col gap-3.5 lg:max-w-[760px] lg:gap-5 xl:hidden">
+              <ListeEtape etape={etape} jour={jour} page={page} groupes={groupes} envois={envois} entreprisesDesLettres={entreprisesDesLettres} />
+            </div>
+            <Tableau jour={jour} page={page} groupes={groupes} choisie={etapeDemandee ? indexEtape : undefined} envois={envois} entreprisesDesLettres={entreprisesDesLettres} />
+          </>
+        )}
+      </div>
+    </Decisions>
+  );
+}
+
+/** Les listes hors des étapes, en pastilles sous le rail : on y retrouve ce qui a été reporté, mis de côté ou écarté. */
+function AutresListes({
+  autres,
+  choisie,
+  entreprise,
+  montrerManque,
+}: {
+  autres: ReturnType<typeof autresProposees>;
+  choisie: AutreListe | null;
+  entreprise: string | null;
+  montrerManque: boolean;
+}) {
+  return (
+    // Au téléphone : une seule ligne « Autres listes › » qui ouvre un panneau (et « Délai manqué » bien visible s'il compte).
+    // Sur ordinateur : toutes les listes en pastilles, sur une ou deux lignes.
+    <>
+    <AutresListesTelephone
+      autres={autres.map((l) => ({ code: l.code, titre: l.titre, nombre: l.nombre, href: lienListe({ liste: l.code }, entreprise) }))}
+      choisie={choisie}
+      montrerManque={montrerManque}
+    />
+    <nav aria-label="Autres listes" className="hidden lg:block">
+      <ul className="flex flex-wrap items-center gap-2">
+        {/* Le même nom qu'au téléphone. */}
+        <li aria-hidden className="shrink-0 pr-0.5 text-second font-semibold text-encre-2">
+          Autres listes
+        </li>
+        {autres.map((l) => {
+          const prise = choisie === l.code;
+          return (
+            <li key={l.code} className="shrink-0">
+              <Link
+                href={lienListe({ liste: l.code }, entreprise)}
+                aria-current={prise ? "page" : undefined}
+                className={cn(
+                  "inline-flex min-h-12 items-center gap-1.5 rounded-full px-3.5 text-[15px] font-semibold whitespace-nowrap",
+                  prise ? "bg-encre text-fond" : "text-encre shadow-[inset_0_0_0_1.5px_var(--filet-fort)] hover:bg-carte",
+                )}
+              >
+                {l.titre}
+                <span className={cn("font-bold", prise ? "text-fond" : "text-encre-2")}>{l.nombre}</span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+    </>
+  );
+}
+
+/** Les lignes du rail à une étape, dans l'ordre de la lecture (le même qu'Aujourd'hui) : celles comptées par chiffres.etapes. */
+function lignesDe(page: PageChantiers, etape: Etape): LigneChantier[] {
+  return rangerChantiers(page).parEtape[etape];
+}
+
+/** Lecture coupée (plus de 2 500 chantiers sur le rail) : on dit qu'il en reste, on ne fait pas croire que la liste est entière. */
+function Coupee({ page }: { page: PageChantiers }) {
+  if (!page.suite) return null;
+  return <p className="px-[18px] py-2 text-second text-encre-2">La liste est très longue : seuls les premiers chantiers sont montrés ici.</p>;
+}
+
+/** Ce que l'étape vide propose de faire, sans reproche. */
+function ActionVide({ etape, page }: { etape: Etape; page: PageChantiers }) {
+  const c = page.chiffres;
+  if (etape === "nouveau" && c.etapes.garde > 0) return <BoutonLien variante="secondaire" href="/chantiers?etape=garde">Voir les chantiers gardés</BoutonLien>;
+  if (etape === "garde" && c.etapes.nouveau > 0) return <BoutonLien variante="secondaire" href="/chantiers?etape=nouveau">Trier les nouveaux</BoutonLien>;
+  if (etape === "contacte" && c.etapes.garde > 0) return <BoutonLien variante="secondaire" href="/chantiers?etape=garde">Voir les chantiers gardés</BoutonLien>;
+  if (etape === "devis") {
+    return (
+      <BoutonLien variante="secondaire" href={NOUVEAU_DEVIS.href} icone={FilePlus2}>
+        {NOUVEAU_DEVIS.labelLong}
+      </BoutonLien>
+    );
+  }
+  if (etape === "signe" && c.etapes.devis > 0) return <BoutonLien variante="secondaire" href="/chantiers?etape=devis">Voir les devis en cours</BoutonLien>;
+  return null;
+}
+
+/** Le texte d'une étape vide ; Signé dit quel devis est le plus proche de l'être. */
+function texteVide(etape: Etape, page: PageChantiers) {
+  if (etape === "signe") return texteSigneVide(lignesDe(page, "devis"));
+  return VIDE_ETAPE[etape].texte;
+}
+
+const TITRES: Record<Exclude<Etape, "nouveau">, string> = {
+  garde: "Gardés",
+  contacte: "Attendent une réponse",
+  devis: "Devis en cours",
+  signe: "Signés",
+};
+
+/** La liste d'une étape, au téléphone et sur ordinateur moyen. */
+function ListeEtape({ etape, jour, page, groupes, envois, entreprisesDesLettres }: { etape: Etape; jour: string; page: PageChantiers; groupes: Groupe[]; envois: EtatsEnvoi; entreprisesDesLettres: Record<string, string> }) {
+  const c = page.chiffres;
+  const lignes = lignesDe(page, etape);
+  if (etape === "nouveau") {
+    const { aDecider, aTrier } = partagerNouveau(lignes);
+    return (
+      <>
+        <ListeNouveau
+          jour={jour}
+          aDecider={aDecider}
+          aTrier={aTrier}
+          nombreADecider={c.offresADecider}
+          nombreATrier={c.aTrier}
+          groupes={groupes}
+          vide={<Vide etape={etape} page={page} />}
+        />
+        <Coupee page={page} />
+      </>
+    );
+  }
+  if (c.etapes[etape] === 0) return <Vide etape={etape} page={page} />;
+  return (
+    <Carte titre={TITRES[etape]} compteur={c.etapes[etape]} className="[&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
+      {/* Une seule étape à l'écran, sans Nouveau : une ligne qu'on vient de décider s'y montre tout de suite. */}
+      <LignesSuivies etape={etape} jour={jour} lignes={lignes} envois={envois} entreprisesDesLettres={entreprisesDesLettres} tenir={false} />
+      <Coupee page={page} />
+      {etape === "devis" && <LienCarte href={NOUVEAU_DEVIS.href}>{NOUVEAU_DEVIS.labelLong}</LienCarte>}
+    </Carte>
+  );
+}
+
+function Vide({ etape, page }: { etape: Etape; page: PageChantiers }) {
+  const Icone = ETAPES_ICONES[etape];
+  return (
+    <Carte>
+      <EtatVide icone={Icone} titre={VIDE_ETAPE[etape].titre} action={<ActionVide etape={etape} page={page} />}>
+        {texteVide(etape, page)}
+      </EtatVide>
+    </Carte>
+  );
+}
+
+const ETAPES_ICONES = Object.fromEntries(ETAPES_KIT.map((e) => [e.cle, e.icone])) as Record<Etape, (typeof ETAPES_KIT)[number]["icone"]>;
+
+/** Ordinateur large : les cinq étapes en colonnes qui défilent chacune ; les mêmes lignes et les mêmes nombres. */
+function Tableau({ jour, page, groupes, choisie, envois, entreprisesDesLettres }: { jour: string; page: PageChantiers; groupes: Groupe[]; choisie?: number; envois: EtatsEnvoi; entreprisesDesLettres: Record<string, string> }) {
+  const c = page.chiffres;
+  const nouveau = lignesDe(page, "nouveau");
+  const colonne = (etape: Exclude<Etape, "nouveau">) => ({
+    nombre: <NombreEtape nombre={c.etapes[etape]} cles={lignesDe(page, etape).map((l) => l.cle)} />,
+    contenu:
+      c.etapes[etape] > 0 ? (
+        <LignesSuivies
+          etape={etape}
+          jour={jour}
+          lignes={lignesDe(page, etape)}
+          surTuile
+          envois={envois}
+          entreprisesDesLettres={entreprisesDesLettres}
+          vide={{ titre: VIDE_ETAPE[etape].titre, texte: texteVide(etape, page) }}
+        />
+      ) : undefined,
+    vide: { titre: VIDE_ETAPE[etape].titre, texte: texteVide(etape, page) },
+  });
+  return (
+    <>
+      {page.suite && (
+        <p className="hidden px-1 text-courant text-encre-2 xl:block">
+          Le rail compte plus de 2 500 chantiers : seuls les premiers sont montrés dans les colonnes. Choisissez une entreprise en haut pour raccourcir la liste.
+        </p>
+      )}
+      <ColonnesEtapes
+      className="hidden xl:block"
+      defile
+      egales
+      choisie={choisie}
+      colonnes={[
+        {
+          nombre: <NombreEtape nombre={c.etapes.nouveau} cles={nouveau.map((l) => l.cle)} />,
+          contenu:
+            c.etapes.nouveau > 0 || groupes.length > 0 ? (
+              <ColonneNouveau
+                jour={jour}
+                aDecider={partagerNouveau(nouveau).aDecider}
+                aTrier={partagerNouveau(nouveau).aTrier}
+                groupes={groupes}
+              />
+            ) : undefined,
+          vide: VIDE_ETAPE.nouveau,
+        },
+        colonne("garde"),
+        colonne("contacte"),
+        {
+          ...colonne("devis"),
+          contenu: (
+            <>
+              {colonne("devis").contenu}
+              <LienCarte href={NOUVEAU_DEVIS.href} className="min-h-12 justify-start px-1.5 text-[15px]">
+                {NOUVEAU_DEVIS.labelLong}
+              </LienCarte>
+            </>
+          ),
+        },
+        colonne("signe"),
+      ]}
+    />
+    </>
+  );
+}
+
+/** Une liste hors des étapes : ce qu'elle contient, ses chantiers (lus par 50), « Voir la suite » par l'adresse. */
+function ListeAutre({
+  liste,
+  jour,
+  page,
+  nombre,
+  n,
+  entreprise,
+  reprises,
+  decisions,
+  repriseIllisible,
+}: {
+  liste: AutreListe;
+  jour: string;
+  page: PageChantiers;
+  nombre: number;
+  n: number;
+  entreprise: string | null;
+  reprises: Record<string, Reprise>;
+  decisions: Record<string, { decision: string; raison: string | null }>;
+  repriseIllisible: boolean;
+}) {
+  const def = AUTRES_LISTES.find((l) => l.code === liste)!;
+  const reste = Math.max(0, page.total - page.lignes.length);
+  return (
+    <Carte titre={def.titre} compteur={nombre} className="lg:max-w-[760px] [&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
+      <p className="px-[18px] pb-2 text-second text-encre-2">{def.explication}</p>
+      {repriseIllisible && (
+        <p className="px-[18px] pb-2 text-courant font-semibold text-erreur">
+          Ce qu&apos;on peut remettre à trier n&apos;a pas pu être lu : les boutons « Remettre à trier » manquent. Rechargez la page dans un instant.
+        </p>
+      )}
+      {page.lignes.length === 0 ? (
+        <p className="px-[18px] pt-1 pb-3 text-courant text-encre-2">{def.vide}</p>
+      ) : (
+        <LignesAutres liste={liste} jour={jour} lignes={page.lignes} reprises={reprises} decisions={decisions} />
+      )}
+      {reste > 0 &&
+        (n < N_MAX ? (
+          <LienCarte href={lienListe({ liste }, entreprise, Math.min(N_MAX, n + PAR_PAGE))} scroll={false}>
+            {reste === 1 ? "Voir le dernier" : `Voir la suite (${reste} de plus)`}
+          </LienCarte>
+        ) : (
+          // Au-delà de 2 500 lignes, la page n'en lit pas plus : on le dit, sans faire croire que la liste est entière.
+          <p className="px-[18px] py-3 text-courant text-encre-2">{`La liste s'arrête ici : ${N_MAX} chantiers montrés sur ${page.total}. Choisissez une entreprise en haut pour la raccourcir.`}</p>
+        ))}
+    </Carte>
+  );
+}

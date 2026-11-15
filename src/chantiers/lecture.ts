@@ -160,3 +160,93 @@ export async function chercher(client: Client, texte: string, limite = 5): Promi
   }
   return groupes;
 }
+
+// ——— Lectures complètes (lot 3 : Aujourd'hui, la liste des chantiers, la page d'un chantier) ———
+
+/** Pages de 500 lues au plus par une lecture complète (2 500 lignes) : au-delà, la liste dit qu'il en reste. */
+const PAGES_MAX = 5;
+
+/**
+ * Une liste lue jusqu'à `nombre` lignes (le rail sans liste, ou une liste), par pages de 500 au plus : la première lecture donne
+ * les nombres, les suivantes complètent les lignes, dédoublonnées par clé (une ligne qui a bougé entre deux pages est au pire
+ * montrée à sa place d'avant). `suite` : il reste des lignes au-delà de celles rendues.
+ */
+export async function lireJusqua(
+  client: Client,
+  { entreprises, liste = null, nombre }: { entreprises?: ChoixEntreprises; liste?: Liste | null; nombre: number },
+): Promise<PageChantiers> {
+  const voulu = Math.max(0, Math.min(Math.floor(nombre), LIGNES_MAX * PAGES_MAX));
+  const page = await lirePage(client, { entreprises, liste, limite: Math.min(voulu, LIGNES_MAX) });
+  if (!page.suite || voulu <= LIGNES_MAX) return page;
+  const lignes = [...page.lignes];
+  const vues = new Set(lignes.map((l) => l.cle));
+  let apres = page.lignes.length;
+  let suite: boolean = page.suite;
+  while (suite && apres < voulu) {
+    const p = await lirePage(client, { entreprises, liste, limite: Math.min(LIGNES_MAX, voulu - apres), apres });
+    for (const l of p.lignes) {
+      if (vues.has(l.cle)) continue;
+      vues.add(l.cle);
+      lignes.push(l);
+    }
+    apres += p.lignes.length;
+    suite = p.suite;
+    if (p.lignes.length === 0) break;
+  }
+  return { ...page, lignes, suite };
+}
+
+/** Le rail entier (les cinq étapes, qui portent tous les à-faire) : Aujourd'hui et la liste des chantiers le lisent ainsi. */
+export function lireRail(client: Client, entreprises: ChoixEntreprises): Promise<PageChantiers> {
+  return lireJusqua(client, { entreprises, nombre: LIGNES_MAX * PAGES_MAX });
+}
+
+/** Ligne d'un chantier, lue dans sa liste par chantiers_page (avec ce qu'elle seule rend : titre court, lots, entreprises). */
+export type ChantierLu = {
+  /** Jour de Zurich de la lecture. */
+  jour: string;
+  ligne: LigneChantier;
+  /** La liste où la ligne a été trouvée : son étape, sinon son état hors du rail. */
+  liste: Liste;
+  /** La ligne n'a pas été trouvée pour le choix d'entreprises demandé : elle vient de la lecture de toutes les entreprises. */
+  horsChoix: boolean;
+};
+
+/**
+ * La ligne d'un chantier (« p:<projet> ») : chantiers_rail dit dans quelle liste il est (une seule lecture, filtrée sur le
+ * projet), puis chantiers_page lit cette liste jusqu'à la ligne (titre court, lots, entreprises concernées ne sont calculés
+ * que là). Avec une entreprise choisie que le chantier ne concerne pas, la lecture se refait pour toutes les entreprises.
+ * null : le chantier n'est sur aucune liste (projet inconnu, ou sorti des listes).
+ *
+ * À remplacer par une lecture directe quand chantiers_page saura viser un projet (demande faite à la base).
+ */
+export async function lireChantier(client: Client, projectId: string, entreprises: ChoixEntreprises): Promise<ChantierLu | null> {
+  const cle = `p:${projectId}`;
+  const pour = async (choix: ChoixEntreprises): Promise<Omit<ChantierLu, "horsChoix"> | null> => {
+    const { data, error } = await client.rpc("chantiers_rail", { p_companies: companies(choix) }).eq("project_id", projectId).limit(1);
+    if (error) throw new Error(`Lecture du chantier impossible : ${error.message}`);
+    const brute = (data ?? [])[0] as unknown as LigneBrute | undefined;
+    if (!brute) return null;
+    const liste = (brute.etape ?? brute.hors_rail) as Liste | null;
+    if (!liste) return null;
+    let apres = 0;
+    for (let tour = 0; tour < PAGES_MAX; tour++) {
+      const page = await lirePage(client, { entreprises: choix, liste, limite: LIGNES_MAX, apres });
+      const ligne = page.lignes.find((l) => l.cle === cle);
+      if (ligne) return { jour: page.jour, ligne, liste };
+      if (!page.suite) break;
+      apres += page.lignes.length;
+    }
+    // Pas trouvée dans sa liste (elle a bougé entre les deux lectures) : la ligne du rail, sans ce que seule la page rend.
+    return { jour: await jourDeLaBase(client, choix), ligne: lireLigne(brute), liste };
+  };
+  const choisie = await pour(entreprises);
+  if (choisie) return { ...choisie, horsChoix: false };
+  if (!entreprises || entreprises.length === 0) return null;
+  const toutes = await pour(null);
+  return toutes ? { ...toutes, horsChoix: true } : null;
+}
+
+async function jourDeLaBase(client: Client, entreprises: ChoixEntreprises) {
+  return (await lirePage(client, { entreprises, liste: "signe", limite: 0 })).jour;
+}

@@ -21,7 +21,7 @@ export default function CoqueLayout({ children }: { children: React.ReactNode })
               la page redessinée ; les pastilles, elles, changent dès l'appui. */}
             <main
               id="contenu"
-              className="w-full min-w-0 flex-1 pt-4 pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(var(--onglets-reserve)+1.5rem+var(--bas-reserve)+var(--zone-bas))] pl-[max(1rem,env(safe-area-inset-left))] transition-opacity in-data-[entreprise-en-cours]:opacity-60 motion-reduce:transition-none lg:px-7 lg:pt-6 lg:pb-[calc(4rem+var(--bas-reserve))]"
+              className="w-full min-w-0 flex-1 pt-4 pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(var(--onglets-reserve)+1.5rem+var(--bas-reserve)+var(--zone-bas)+var(--message-reserve,0px))] pl-[max(1rem,env(safe-area-inset-left))] transition-opacity in-data-[entreprise-en-cours]:opacity-60 motion-reduce:transition-none lg:px-7 lg:pt-6 lg:pb-[calc(4rem+var(--bas-reserve))]"
             >
               <EntrepriseErreur />
               {children}

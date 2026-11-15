@@ -1,0 +1,147 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createDraft, REFUS_EN_COURS, REFUS_NON_CONFIRME } from "./create";
+import { ENVOI_EN_COURS } from "./texte-envoi";
+
+// createDraft (« Régénérer avec l'IA ») avec un faux client et une fausse rédaction : aucun appel au service d'IA. Une offre
+// marquée « Envoi en cours » ne se régénère pas, et un envoi parti pendant la rédaction n'est jamais écrasé (relecture 7, A1).
+
+type Ligne = Record<string, unknown>;
+type Tables = Record<string, Ligne[]>;
+
+let avantInsertionGlobal: (() => void) | undefined;
+
+function fauxClient(tables: Tables, avantInsertion?: () => void) {
+  avantInsertionGlobal = avantInsertion;
+  const client = {
+    from(table: string) {
+      const filtres: ((l: Ligne) => boolean)[] = [];
+      let mode: "lire" | "modifier" | "supprimer" | "inserer" = "lire";
+      let valeurs: Ligne = {};
+      const lignes = () => (tables[table] ??= []);
+      const b = {
+        select: () => b,
+        order: () => b,
+        limit: () => b,
+        or: () => b,
+        eq: (c: string, v: unknown) => (filtres.push((l) => l[c] === v), b),
+        is: (c: string, v: unknown) => (filtres.push((l) => (l[c] ?? null) === v), b),
+        update: (v: Ligne) => ((mode = "modifier"), (valeurs = v), b),
+        delete: () => ((mode = "supprimer"), b),
+        upsert: (v: Ligne) => ((mode = "inserer"), (valeurs = v), b),
+        maybeSingle: () => {
+          const l = lignes().find((x) => filtres.every((f) => f(x)));
+          return Promise.resolve({ data: l ? { ...l } : null, error: null });
+        },
+        then(resoudre: (r: { data: Ligne[]; error: null }) => unknown) {
+          const vises = lignes().filter((l) => filtres.every((f) => f(l)));
+          if (mode === "modifier") for (const l of vises) Object.assign(l, valeurs);
+          if (mode === "supprimer") tables[table] = lignes().filter((l) => !vises.includes(l));
+          if (mode === "inserer") {
+            // upsert ignoreDuplicates sur (project_id, company_id) : rien n'est écrit si la ligne existe déjà.
+            avantInsertionGlobal?.();
+            if (lignes().some((l) => l.project_id === valeurs.project_id && l.company_id === valeurs.company_id)) return Promise.resolve({ data: [], error: null }).then(resoudre);
+            const nouvelle = { id: "nouveau", ...valeurs };
+            lignes().push(nouvelle);
+            return Promise.resolve({ data: [{ ...nouvelle }], error: null }).then(resoudre);
+          }
+          return Promise.resolve({ data: vises.map((l) => ({ ...l })), error: null }).then(resoudre);
+        },
+      };
+      return b;
+    },
+  };
+  return client as never;
+}
+
+const P = "p1";
+const C = "c1";
+function base(offre: Ligne): Tables {
+  return {
+    offer_drafts: [{ id: "d1", project_id: P, company_id: C, status: "envoye", sent_at: "2026-11-01T09:00:00.000Z", send_error: null, content: { questions: ["[Essai] Ancienne"] }, ...offre }],
+    projects: [{ id: P, kind: "appel_offres", title: "[Essai] Salle", contact_email: "essai@example.invalid", architects: null }],
+    companies: [{ id: C, name: "[Essai] Entreprise" }],
+    follow_ups: [{ id: "f1", draft_id: "d1" }],
+  };
+}
+const redaction = (pendant?: () => void) => {
+  let appels = 0;
+  return {
+    get appels() {
+      return appels;
+    },
+    rediger: (async () => {
+      appels += 1;
+      pendant?.();
+      return { content: { questions: ["[Essai] Nouvelle"] }, model: "essai", usage: { input: 0, output: 0 } };
+    }) as never,
+  };
+};
+
+test("régénérer une offre marquée (envoi en cours ou non confirmé) : refusé avant toute rédaction, rien ne change (A1)", async () => {
+  const tables = base({ send_error: ENVOI_EN_COURS });
+  const r = redaction();
+  assert.deepEqual(await createDraft(fauxClient(tables), P, C, null, { replaceSent: true, rediger: r.rediger }), { error: REFUS_NON_CONFIRME });
+  assert.equal(r.appels, 0, "aucune rédaction");
+  assert.deepEqual([tables.offer_drafts[0].status, tables.offer_drafts[0].send_error], ["envoye", ENVOI_EN_COURS]);
+  assert.equal(tables.follow_ups.length, 1);
+});
+
+test("régénérer : un envoi parti pendant la rédaction (marque posée) n'est jamais écrasé (A1)", async () => {
+  const tables = base({ status: "pret", sent_at: null });
+  const r = redaction(() => Object.assign(tables.offer_drafts[0], { status: "envoye", sent_at: new Date().toISOString(), send_error: ENVOI_EN_COURS }));
+  const res = await createDraft(fauxClient(tables), P, C, null, { replaceSent: true, rediger: r.rediger });
+  assert.match(res.error ?? "", /a changé pendant la rédaction/);
+  assert.deepEqual(tables.offer_drafts[0].content, { questions: ["[Essai] Ancienne"] }, "le texte parti reste");
+  assert.equal(tables.offer_drafts[0].send_error, ENVOI_EN_COURS);
+});
+
+test("régénérer une offre ordinaire déjà partie : remplacée, ses relances supprimées", async () => {
+  const tables = base({});
+  const r = redaction();
+  assert.deepEqual(await createDraft(fauxClient(tables), P, C, null, { replaceSent: true, rediger: r.rediger }), {});
+  assert.deepEqual([tables.offer_drafts[0].status, tables.offer_drafts[0].sent_at, tables.offer_drafts[0].content], ["brouillon", null, { questions: ["[Essai] Nouvelle"] }]);
+  assert.equal(tables.follow_ups.length, 0);
+});
+
+// Tour 8.
+
+test("régénérer pendant les cinq premières minutes d'un envoi : « attendez la fin de l'envoi », pas les gestes du bandeau (point 5)", async () => {
+  const tables = base({ sent_at: new Date().toISOString(), send_error: ENVOI_EN_COURS });
+  const r = redaction();
+  assert.deepEqual(await createDraft(fauxClient(tables), P, C, null, { replaceSent: true, rediger: r.rediger }), { error: REFUS_EN_COURS });
+  assert.equal(r.appels, 0);
+});
+
+test("aucune offre au départ, une autre créée pendant la rédaction : jamais écrasée, « un brouillon a été créé entre-temps » (point 7)", async () => {
+  const tables = base({});
+  tables.offer_drafts = [];
+  const autre = { id: "d2", project_id: P, company_id: C, status: "envoye", sent_at: "2026-11-15T09:00:00.000Z", send_error: null, content: { questions: ["[Essai] Autre"] } };
+  const r = redaction();
+  const res = await createDraft(fauxClient(tables, () => tables.offer_drafts.push(autre)), P, C, null, { rediger: r.rediger });
+  assert.match(res.error ?? "", /^Un brouillon a été créé entre-temps/);
+  assert.deepEqual(tables.offer_drafts, [autre], "la sienne reste telle quelle");
+  // Préparation automatique : la même course se dit « passée », sans erreur.
+  tables.offer_drafts = [];
+  assert.deepEqual(await createDraft(fauxClient(tables, () => tables.offer_drafts.push({ ...autre })), P, C, null, { onlyNew: true, rediger: r.rediger }), { skipped: true });
+  // Sans course : créée.
+  tables.offer_drafts = [];
+  assert.deepEqual(await createDraft(fauxClient(tables), P, C, null, { rediger: r.rediger }), {});
+  assert.equal(tables.offer_drafts.length, 1);
+});
+
+// Chaque filtre du remplacement (statut, date d'envoi, marque) protège seul : retirer l'un des trois casse l'un de ces tests.
+for (const [quoi, change] of [
+  ["seul le statut change (remise « Prêt » ailleurs)", { status: "pret" }],
+  ["seule la date d'envoi change (envoi noté ailleurs, même statut)", { sent_at: "2026-11-15T09:30:00.000Z" }],
+  ["seule l'erreur d'envoi change (envoi échoué ailleurs)", { send_error: "boîte pleine" }],
+] as const) {
+  test(`régénérer : ${quoi} pendant la rédaction, rien n'est remplacé (point 8)`, async () => {
+    const tables = base({});
+    const r = redaction(() => Object.assign(tables.offer_drafts[0], change));
+    const res = await createDraft(fauxClient(tables), P, C, null, { replaceSent: true, rediger: r.rediger });
+    assert.match(res.error ?? "", /a changé pendant la rédaction/);
+    assert.deepEqual(tables.offer_drafts[0].content, { questions: ["[Essai] Ancienne"] });
+    assert.equal(tables.follow_ups.length, 1, "les relances restent");
+  });
+}

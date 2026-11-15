@@ -2,6 +2,7 @@ import { analyzePending } from "@/analysis/analyze";
 import { runArchitectsJob } from "@/architects/job";
 import { ACTIVE_SOURCES } from "@/collectors";
 import { runCollectors } from "@/collectors/run";
+import { decisionDuMatin, lireCollecteDuMatin, obeitALInterrupteur, type DecisionDuMatin } from "@/jobs/collecte-du-matin";
 import type { SourceCode } from "@/collectors/types";
 import { runContactJob } from "@/contacts/job";
 import { runDigest } from "@/digest/send";
@@ -30,6 +31,11 @@ type Payload = {
   test?: boolean;
   /** Collecte lancée par une tâche « daily » : la dernière du lot envoie l'alerte des nouveaux projets. */
   daily?: string;
+  /**
+   * Tâche lancée par une fonction planifiée du matin (netlify/functions) et non par un bouton : « daily » et « architects »
+   * obéissent alors à l'interrupteur de la collecte du matin (Réglages) ; « followups » rattrape les alertes du matin.
+   */
+  matin?: boolean;
 };
 
 /**
@@ -66,9 +72,22 @@ export async function startJob(type: JobType, payload: Payload, userId: string |
   return job.id;
 }
 
-/** Exécute une tâche et enregistre son résultat (ou son erreur). */
-export async function executeJob(jobId: string) {
-  const supabase = createAdminClient();
+/** Ce que le résultat d'une tâche du matin dit de l'interrupteur : arrêtée (skipped), ou réglage illisible (reglage). */
+function traceDuMatin(decision: DecisionDuMatin) {
+  if (!decision.part) return { skipped: decision.skipped };
+  return decision.reglage ? { reglage: decision.reglage } : {};
+}
+
+/**
+ * Exécute une tâche et enregistre son résultat (ou son erreur). `deps` : le client et le lanceur des tâches suivantes,
+ * remplacés seulement par les tests.
+ */
+export async function executeJob(
+  jobId: string,
+  deps: { supabase?: ReturnType<typeof createAdminClient>; startJob?: typeof startJob } = {},
+) {
+  const supabase = deps.supabase ?? createAdminClient();
+  const lancer = deps.startJob ?? startJob;
   const { data: job } = await supabase.from("jobs").select("*").eq("id", jobId).maybeSingle();
   if (!job || job.status !== "queued") return;
   await supabase.from("jobs").update({ status: "running", started_at: new Date().toISOString() }).eq("id", jobId);
@@ -97,11 +116,11 @@ export async function executeJob(jobId: string) {
       }
       case "drafts": {
         // Règles automatiques (AUTO_DRAFTS) : une tâche par entreprise, en parallèle, pour rester sous les 15 minutes.
+        // Plus jamais d'office (décision du patron du 15.11.2026 : « seulement quand je garde un chantier ») : seul le bouton
+        // « Préparer les brouillons » de « À valider » lance encore cette tâche.
         if (!payload.companyId) {
           const { data: companies } = await supabase.from("companies").select("id").eq("is_active", true);
-          // 45 minutes après la collecte du matin : son alerte, si une collecte arrêtée en route l'a retenue.
-          const alerts = await alertMissedBatches(supabase).catch((e) => console.error("Rattrapage des alertes impossible :", e));
-          result = { started: await Promise.all((companies ?? []).map((c) => startJob("drafts", { companyId: c.id }, job.created_by))), alerts };
+          result = { started: await Promise.all((companies ?? []).map((c) => lancer("drafts", { companyId: c.id }, job.created_by))) };
           break;
         }
         result = await prepareTopDrafts(supabase, job.created_by, {
@@ -114,25 +133,63 @@ export async function executeJob(jobId: string) {
         break;
       }
       case "daily": {
-        // Chaque matin : une tâche de collecte par source, pour rester sous les 15 minutes d'une tâche de fond.
-        const started = await Promise.all(ACTIVE_SOURCES.map((s) => startJob("collect", { sources: [s], daily: jobId }, null)));
-        // Puis position des localités de base encore inconnues (rayon d'intervention), sans bloquer la collecte.
+        // Le matin (fonction planifiée), l'interrupteur des Réglages décide ; « Lancer la collecte » collecte toujours. Un
+        // réglage illisible ne l'arrête pas : la collecte part, et le résultat le dit.
+        const decision = decisionDuMatin(job, obeitALInterrupteur(job) ? await lireCollecteDuMatin(supabase) : null);
+        let started: string[] = [];
+        let alerte: string | null = null;
+        if (!decision.part) {
+          // Lot sans collecte : il n'annonce jamais d'alerte (le rattrapage des alertes ne le reprend pas). Si la marque n'a pas
+          // pu être posée, le résultat le dit : une collecte à la demande pourrait voir partir l'alerte une seconde fois.
+          const { error: alerteError } = await supabase.from("jobs").update({ alerted_at: new Date().toISOString() }).eq("id", jobId);
+          if (alerteError) {
+            console.error("Lot du matin arrêté : marque « sans alerte » non posée :", alerteError.message);
+            alerte = `Marque « sans alerte » non posée : ${alerteError.message}`;
+          }
+        } else {
+          // Une tâche de collecte par source, pour rester sous les 15 minutes d'une tâche de fond.
+          started = await Promise.all(ACTIVE_SOURCES.map((s) => lancer("collect", { sources: [s], daily: jobId }, null)));
+        }
+        // Le ménage continue même collecte arrêtée : localités de base, devis interrompus, plans gardés trop longtemps.
+        // Position des localités de base encore inconnues (rayon d'intervention), sans bloquer la collecte.
         const geocoded = await geocodeMissingCompanies(supabase).catch(() => null);
         // Devis sur plans : lectures interrompues passées en échec et plans abandonnés supprimés du stockage.
         const quotes = await cleanupQuotes(supabase).catch(() => null);
         // Plans gardés des dossiers d'appel d'offres : supprimés après 120 jours, ou dès que leur projet n'existe plus.
         const dossierPlans = await cleanupDossierPlans(supabase).catch(() => null);
-        result = { started, geocoded: geocoded?.updated ?? null, quotes, dossierPlans };
+        result = {
+          ...traceDuMatin(decision),
+          ...(alerte ? { alerte } : {}),
+          started,
+          geocoded: geocoded?.updated ?? null,
+          quotes,
+          dossierPlans,
+        };
         break;
       }
-      case "followups":
-        // Relances à valider : envois sans réponse et permis délivrés (Vaud). Rien n'est envoyé.
-        result = await runFollowUps(supabase);
+      case "followups": {
+        // Relances à valider : envois sans réponse et permis délivrés (Vaud). Rien n'est envoyé. Elles continuent même
+        // collecte du matin arrêtée.
+        // Le matin, 75 minutes après la collecte : son alerte, si une collecte arrêtée en route l'a retenue (repris de
+        // l'ancienne tâche planifiée des brouillons).
+        const alerts = payload.matin
+          ? await alertMissedBatches(supabase).catch((e) => console.error("Rattrapage des alertes impossible :", e))
+          : undefined;
+        const followUps = await runFollowUps(supabase);
+        result = alerts === undefined ? followUps : { ...followUps, alerts };
         break;
-      case "architects":
-        // Carnet des architectes : liens projet → bureau et recherche des e-mails manquants. Rien n'est envoyé.
-        result = await runArchitectsJob(supabase, payload);
+      }
+      case "architects": {
+        // Carnet des architectes : liens projet → bureau et recherche des e-mails manquants. Rien n'est envoyé. Le matin, il
+        // s'arrête avec la collecte ; les boutons « Chercher » restent possibles.
+        const decision = decisionDuMatin(job, obeitALInterrupteur(job) ? await lireCollecteDuMatin(supabase) : null);
+        if (!decision.part) {
+          result = traceDuMatin(decision);
+          break;
+        }
+        result = { ...(await runArchitectsJob(supabase, payload)), ...traceDuMatin(decision) };
         break;
+      }
       case "digest":
         // Récapitulatif du matin : e-mail interne à l'équipe (le seul envoi automatique).
         result = await runDigest(supabase, { test: payload.test === true });

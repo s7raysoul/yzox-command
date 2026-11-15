@@ -39,7 +39,7 @@ export function entrepriseAffichee(lien: "toutes" | string | null, appareil: str
 }
 
 /** Pages où ?entreprise= est un lien de liste (§ 2.9) : seul endroit où choisir() le retire de l'adresse. */
-export const LISTES_A_LIEN: readonly string[] = ["/projets", "/carte", "/suivi"];
+export const LISTES_A_LIEN: readonly string[] = ["/chantiers", "/projets", "/carte", "/suivi"];
 
 /**
  * Adresse de la page après un choix, ou null quand elle ne change pas. Sur une liste à lien, ?entreprise= s'en va, même sans

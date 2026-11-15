@@ -105,9 +105,9 @@ test("délai d'offre : le jour et l'heure de la base, jamais l'horodatage lu com
   assert.equal(jourDelaiOffre({ delaiOffreJour: "2026-11-18" }), "2026-11-18");
   assert.equal(jourDelaiOffre({ delaiOffreJour: "2026-11-18T11:00:00+00:00" }), null);
   assert.equal(jourDelaiOffre({ delaiOffreJour: null }), null);
-  assert.equal(heureDelaiOffre({ delaiOffreHeure: "12:00" }), "12 h 00");
+  assert.equal(heureDelaiOffre({ delaiOffreHeure: "12:00" }), "12 h");
   assert.equal(heureDelaiOffre({ delaiOffreHeure: "09:05" }), "9 h 05");
-  assert.equal(heureDelaiOffre({ delaiOffreHeure: "00:00" }), "0 h 00");
+  assert.equal(heureDelaiOffre({ delaiOffreHeure: "00:00" }), "0 h");
   // Une offre due à minuit pile : le jour d'avant et « 24:00 » (base) : « avant minuit ».
   assert.equal(heureDelaiOffre({ delaiOffreHeure: "24:00" }), "avant minuit");
   assert.equal(quandDelaiOffre({ delaiOffreJour: "2026-11-16", delaiOffreHeure: "24:00" }, JOUR), "Demain avant minuit");
@@ -246,7 +246,7 @@ test("phrase du matin : aucun mot maison", () => {
 
 test("mots des blocages : les mêmes partout", () => {
   assert.equal(motBlocage({ blocage: "sans_destinataire", prixManquants: 0 }), "Il manque à qui écrire");
-  assert.equal(motBlocage({ blocage: "infos_manquantes", prixManquants: 0 }), "Il manque une information");
+  assert.equal(motBlocage({ blocage: "infos_manquantes", prixManquants: 0 }), "Il manque des informations");
   assert.equal(motBlocage({ blocage: "fiche_incomplete", prixManquants: 0 }), "Il manque vos coordonnées");
   assert.equal(motBlocage({ blocage: "prix_manquant", prixManquants: 1 }), "1 prix à compléter");
   assert.equal(motBlocage({ blocage: "prix_manquant", prixManquants: 3 }), "3 prix à compléter");
@@ -373,14 +373,14 @@ test("ligne : titre court s'il existe, lots en clair, ce qui manque dit en clair
   assert.equal(lotsEnClair(["248 Automatismes du bâtiment"]), "Lot 248 Automatismes du bâtiment");
   assert.equal(lotsEnClair(["281.6 Carrelages", "282.4 Revêtements"]), "Lots 281.6 Carrelages et 1 autre");
   assert.equal(lotsEnClair([]), null);
-  assert.equal(manquesEnClair({ destinataire: true, fiche: 0, texte: 3 }), "Il manque à qui écrire et 3 informations dans le texte");
-  assert.equal(manquesEnClair({ destinataire: false, fiche: 11, texte: 6 }), "Il manque vos coordonnées et 6 informations dans le texte");
-  assert.equal(manquesEnClair({ destinataire: false, fiche: 0, texte: 1 }), "Il manque 1 information dans le texte");
+  assert.equal(manquesEnClair({ destinataire: true, fiche: 0, texte: 3 }), "Il manque à qui écrire et des informations dans le texte");
+  assert.equal(manquesEnClair({ destinataire: false, fiche: 11, texte: 6 }), "Il manque vos coordonnées et des informations dans le texte");
+  assert.equal(manquesEnClair({ destinataire: false, fiche: 0, texte: 1 }), "Il manque des informations dans le texte");
   assert.equal(manquesEnClair({ destinataire: false, fiche: 0, texte: 0 }), null);
   const lettre = (sorte: "offre" | "prise_de_contact" | "message_commun") => ({ id: "x", sorte, manques: { destinataire: false, fiche: 0, texte: 0 } });
   assert.equal(lienLettre({ projectId: "p1", lettre: lettre("message_commun"), entreprises: [CHAUFFAGE] }), "/projets/p1/contact");
   assert.equal(lienLettre({ projectId: "p1", lettre: lettre("offre"), entreprises: [CHAUFFAGE] }), `/projets/p1/offre/${CHAUFFAGE}`);
-  assert.equal(lienLettre({ projectId: "p1", lettre: null, entreprises: [] }), "/projets/p1");
+  assert.equal(lienLettre({ projectId: "p1", lettre: null, entreprises: [] }), "/chantiers/p1?depuis=accueil");
 });
 
 test("lettres bloquées : ce qui leur manque, dit en clair", () => {
@@ -405,8 +405,10 @@ test("rappels de l'ancien calcul : libellés écrits par l'écran, élision just
 });
 
 test("délai court, collecte en retard, liste courte des entreprises", () => {
-  assert.equal(delaiCourt({ delaiOffreJour: "2026-11-16", delaiOffreHeure: "12:00" }, JOUR), "Demain 12 h");
-  assert.equal(delaiCourt({ delaiOffreJour: "2026-11-17", delaiOffreHeure: "16:30" }, JOUR), "Après-demain 16 h 30");
+  assert.equal(delaiCourt({ delaiOffreJour: "2026-11-16", delaiOffreHeure: "12:00" }, JOUR), "Demain 12\u00a0h");
+  assert.equal(delaiCourt({ delaiOffreJour: "2026-11-17", delaiOffreHeure: "16:30" }, JOUR), "Après-demain 16\u00a0h\u00a030");
+  // Au-delà : la forme courte, l'heure entière (C1).
+  assert.equal(delaiCourt({ delaiOffreJour: "2026-11-28", delaiOffreHeure: "20:57" }, JOUR), "Sam. 28\u00a0nov. 20\u00a0h\u00a057");
   assert.equal(delaiCourt({ delaiOffreJour: "2026-11-16", delaiOffreHeure: "24:00" }, JOUR), "Demain avant minuit");
   assert.equal(delaiCourt({ delaiOffreJour: "abîmé", delaiOffreHeure: "12:00" }, JOUR), null);
   assert.equal(texteCollecte("2026-11-06", JOUR), "Pas de nouveaux chantiers depuis 9 jours (dernière collecte le 6 novembre)");
@@ -422,4 +424,14 @@ test("clients qui attendent une réponse : le nombre de la base, le nom quand il
   const d = donneesPhrase(JOUR, { ...ZERO, messagesClients: 1 }, vue);
   assert.deepEqual(d.clients, { n: 1, nom: "[Essai] Marie Exemple" });
   assert.equal(texteDe(phraseDuMatin(d)), "[Essai] Marie Exemple vous a écrit et attend votre réponse.");
+});
+
+test("préposition devant un nom court : élidée devant une voyelle ou un h, même après un crochet", async () => {
+  const { prepositionDe } = await import("./aujourdhui");
+  assert.equal(prepositionDe("Essai"), "d'");
+  assert.equal(prepositionDe("[Essai] A"), "d'");
+  assert.equal(prepositionDe("Uniform"), "d'");
+  assert.equal(prepositionDe("Habitat"), "d'");
+  assert.equal(prepositionDe("Menuiserie"), "de ");
+  assert.equal(deNom("Uniform"), "d'Uniform");
 });

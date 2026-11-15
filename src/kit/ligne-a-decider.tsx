@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useId } from "react";
 import { BoutonRond } from "./bouton";
 import { cn } from "./cn";
-import { deciderPuisGarderLeFocus } from "./ligne";
+import { deciderPuisGarderLeFocus, LieuEtCanton } from "./ligne";
 import { Pastille } from "./pastille";
 
 // Ligne à décider v4 (appels d'offres qui ferment, chantiers à trier) : le texte garde toute la largeur de la carte, les ronds
@@ -56,12 +56,7 @@ export function LigneADecider({
   className,
 }: LigneADeciderProps) {
   const id = useId();
-  const titre = (
-    <>
-      {lieu}
-      {canton && <span className="font-normal text-encre-2">{`, ${canton}`}</span>}
-    </>
-  );
+  const titre = <LieuEtCanton lieu={lieu} canton={canton} />;
   return (
     <div
       data-ligne
@@ -72,28 +67,32 @@ export function LigneADecider({
         className,
       )}
     >
-      <div className="flex items-baseline justify-between gap-3">
+      {/* Le lieu d'abord et en entier : il ne rétrécit jamais sous sa largeur ; s'il ne tient pas à côté du délai, le délai passe
+          dessous, à droite (jamais un lieu réduit à rien par une date longue). */}
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         {href ? (
           <Link
             href={href}
             data-ouvre
             aria-describedby={`${id}-d`}
-            className="min-w-0 text-courant leading-[1.3] font-semibold [overflow-wrap:anywhere] after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
+            className="max-w-full shrink-0 text-courant leading-[1.3] font-semibold after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
           >
             {titre}
           </Link>
         ) : (
-          <span className="min-w-0 text-courant leading-[1.3] font-semibold [overflow-wrap:anywhere]">{titre}</span>
+          <span className="max-w-full shrink-0 text-courant leading-[1.3] font-semibold">{titre}</span>
         )}
         {delai && (
-          <span className={cn("shrink-0 text-right text-courant font-bold whitespace-nowrap", delai.presse ? "text-presse" : "text-encre")}>{delai.texte}</span>
+          <span className={cn("ml-auto max-w-full shrink-0 text-right text-courant font-bold", delai.presse ? "text-presse" : "text-encre")}>{delai.texte}</span>
         )}
       </div>
       <div id={`${id}-d`}>
         {objet && <p className="mt-0.5 line-clamp-2 text-second text-encre-2">{objet}</p>}
       </div>
-      <div className="mt-1.5 flex min-h-12 items-center justify-between gap-3">
-        <span className="min-w-0 text-second font-semibold text-encre [overflow-wrap:anywhere]">{entreprises}</span>
+      {/* Une fois décidée, les entreprises gardent une largeur lisible : faute de place (colonne étroite, « Gardé » et
+          « Changer »), l'état passe à la ligne au lieu d'écraser le nom en lettres empilées. */}
+      <div className={cn("mt-1.5 flex min-h-12 items-center justify-between gap-x-3 gap-y-1", decision && "flex-wrap")}>
+        <span className={cn("text-second font-semibold text-encre", decision ? "min-w-[9rem] flex-1 [overflow-wrap:break-word]" : "min-w-0 [overflow-wrap:break-word]")}>{entreprises}</span>
         <span className="relative z-10 flex shrink-0 items-center gap-2">
           {decision ? (
             <>
@@ -111,7 +110,8 @@ export function LigneADecider({
         </span>
       </div>
       {erreur && (
-        <p role="alert" className="relative z-10 mt-1 text-second font-semibold text-erreur">
+        // Pas d'annonce ici : le message de retour (zone polie) dit déjà l'erreur, une seule fois.
+        <p className="relative z-10 mt-1 text-second font-semibold text-erreur">
           {erreur}
         </p>
       )}

@@ -111,7 +111,8 @@ export function heureDelaiOffre(l: Pick<LigneChantier, "delaiOffreHeure">) {
   if (l.delaiOffreHeure?.startsWith("24:00")) return "avant minuit";
   const m = /^(\d{2}):(\d{2})/.exec(l.delaiOffreHeure ?? "");
   if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return null;
-  return `${Number(m[1])} h ${m[2]}`;
+  // « 12 h », jamais « 12 h 00 » : la même écriture partout (lignes, page, phrases).
+  return m[2] === "00" ? `${Number(m[1])} h` : `${Number(m[1])} h ${m[2]}`;
 }
 
 /** « Demain à 12 h 00 », « Après-demain avant minuit », « Demain » ; null si le jour est illisible. */
@@ -180,7 +181,7 @@ export function motBlocage(l: Pick<LigneChantier, "blocage" | "prixManquants">):
       return "Il manque à qui écrire";
     case "infos_manquantes":
     case "texte_vide":
-      return "Il manque une information";
+      return "Il manque des informations";
     case "fiche_incomplete":
       return "Il manque vos coordonnées";
     case "prix_manquant":
@@ -518,13 +519,15 @@ export function lotsEnClair(lots: readonly string[]) {
   return `Lots ${lots[0]} et ${autres === 1 ? "1 autre" : `${autres} autres`}`;
 }
 
-/** Ce qui manque à une lettre ou une offre, dit en clair : « Il manque à qui écrire et 3 informations dans le texte ». */
+/** Ce qui manque à une lettre ou une offre, dit en clair : « Il manque à qui écrire et des informations dans le texte » (sans nombre : la page et la lettre ne comptent pas pareil). */
 export function manquesEnClair(m: Manques | null | undefined) {
   if (!m) return null;
   const parties: string[] = [];
   if (m.destinataire) parties.push("à qui écrire");
   if (m.fiche > 0) parties.push("vos coordonnées");
-  if (m.texte > 0) parties.push(m.texte === 1 ? "1 information dans le texte" : `${m.texte} informations dans le texte`);
+  // Jamais de nombre : la base compte les « [à compléter] » du texte, l'écran de la lettre liste autre chose (ce que l'IA n'a
+  // pas trouvé). Aucun nombre plutôt que deux différents pour la même lettre (G2, lot 3).
+  if (m.texte > 0) parties.push("des informations dans le texte");
   if (parties.length === 0) return null;
   return `Il manque ${listeNoms(parties)}`;
 }
@@ -532,9 +535,9 @@ export function manquesEnClair(m: Manques | null | undefined) {
 /** L'adresse qui ouvre directement la lettre ou l'offre de la ligne (message commun, ou brouillon de l'entreprise). */
 export function lienLettre(l: Pick<LigneChantier, "projectId" | "lettre" | "entreprises">) {
   if (!l.projectId) return null;
-  if (!l.lettre) return `/projets/${l.projectId}`;
+  if (!l.lettre) return `/chantiers/${l.projectId}?depuis=accueil`;
   if (l.lettre.sorte === "message_commun") return `/projets/${l.projectId}/contact`;
-  return l.entreprises[0] ? `/projets/${l.projectId}/offre/${l.entreprises[0]}` : `/projets/${l.projectId}`;
+  return l.entreprises[0] ? `/projets/${l.projectId}/offre/${l.entreprises[0]}` : `/chantiers/${l.projectId}?depuis=accueil`;
 }
 
 /** Entreprises que « Garder » coche d'office : celles que la base coche (cochee), et elle seule en décide. */
@@ -556,9 +559,34 @@ export function manquesDesBloquees(lignes: readonly Pick<LigneChantier, "lettre"
   return `${sortes.slice(0, -1).join(", ")} ou ${sortes[sortes.length - 1]}`;
 }
 
+/**
+ * La phrase sous « 9 lettres et offres bloquées », reliée à la bannière des Gardés (même lecture, même compte) : « Dont 5
+ * offres qui attendent vos coordonnées ; il manque aussi à qui écrire ou des informations. » Sans coordonnées en cause :
+ * « Il manque à qui écrire ou des informations. »
+ */
+export function detailBloquees(lignes: readonly Pick<LigneChantier, "lettre" | "sorte">[]) {
+  const coordonnees = lignes.filter((l) => (l.lettre?.manques.fiche ?? 0) > 0);
+  if (coordonnees.length === 0) return `Il manque ${manquesDesBloquees(lignes) ?? "à qui écrire ou une information"}.`;
+  const n = coordonnees.length;
+  const offres = coordonnees.filter((l) => l.lettre?.sorte === "offre").length;
+  const quoi = offres === n ? `offre${n > 1 ? "s" : ""}` : offres === 0 ? `lettre${n > 1 ? "s" : ""}` : "lettres et offres";
+  const autres = [lignes.some((l) => l.lettre?.manques.destinataire) ? "à qui écrire" : null, lignes.some((l) => (l.lettre?.manques.texte ?? 0) > 0) ? "des informations" : null].filter(Boolean);
+  const dont = `Dont ${n} ${quoi} qui ${n > 1 ? "attendent" : "attend"} vos coordonnées`;
+  return autres.length > 0 ? `${dont} ; il manque aussi ${autres.join(" ou ")}.` : `${dont}.`;
+}
+
 /** « de Chauffage », « d'Uniform », « d'APS Concept Carrelage » : la préposition, élidée devant une voyelle ou un h muet. */
 export function deNom(nom: string) {
-  return /^[aeiouyhàâäéèêëîïôöùûüAEIOUYHÀÂÄÉÈÊËÎÏÔÖÙÛÜ]/u.test(nom.trim()) ? `d'${nom.trim()}` : `de ${nom.trim()}`;
+  return `${prepositionDe(nom)}${nom.trim()}`;
+}
+
+/**
+ * « d' » devant une voyelle ou un h (« d'Uniform », « d'Essai »), sinon « de » : la préposition seule, pour la poser devant un
+ * nom mis en gras. La première lettre compte, pas un crochet ni un guillemet de tête (« [Essai] »).
+ */
+export function prepositionDe(nom: string) {
+  const premiere = nom.trim().replace(/^[^\p{L}]+/u, "");
+  return /^[aeiouyhàâäéèêëîïôöùûüAEIOUYHÀÂÄÉÈÊËÎÏÔÖÙÛÜ]/u.test(premiere) ? "d'" : "de ";
 }
 
 /**
@@ -578,13 +606,22 @@ export function rappelEnClair(sorte: string, titre: string, detail: string | nul
 
 /** « Demain 12 h », « Après-demain 16 h 30 », « Demain avant minuit » : le délai d'une offre, court, comme la maquette. */
 export function delaiCourt(l: Pick<LigneChantier, "delaiOffreJour" | "delaiOffreHeure">, aujourdhui: string) {
-  const quand = jourRelatif(jourDelaiOffre(l), aujourdhui);
-  if (!quand) return null;
-  if (l.delaiOffreHeure?.startsWith("24:00")) return `${majuscule(quand)} avant minuit`;
+  const jour = jourDelaiOffre(l);
+  const relatif = jourRelatif(jour, aujourdhui);
+  if (!relatif || !jour) return null;
+  // Au-delà d'après-demain, la forme courte (« Sam. 28 nov. ») : elle tient à côté du lieu, même dans une colonne étroite (C1).
+  const ecart = ecartJours(aujourdhui, jour);
+  const d = new Date(`${jour}T12:00:00Z`);
+  const quand = ecart !== null && ecart >= 0 && ecart <= 2 ? majuscule(relatif) : majuscule(`${JOURS_ABREGES[d.getUTCDay()]} ${d.getUTCDate()}\u00a0${MOIS_ABREGES[d.getUTCMonth()]}`);
+  if (l.delaiOffreHeure?.startsWith("24:00")) return `${quand} avant minuit`;
   const m = /^(\d{2}):(\d{2})/.exec(l.delaiOffreHeure ?? "");
-  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return majuscule(quand);
-  return `${majuscule(quand)} ${Number(m[1])} h${m[2] === "00" ? "" : ` ${m[2]}`}`;
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return quand;
+  // L'heure ne se coupe jamais (« 20 h 57 » reste entier : espaces insécables).
+  return `${quand} ${Number(m[1])}\u00a0h${m[2] === "00" ? "" : `\u00a0${m[2]}`}`;
 }
+
+const JOURS_ABREGES = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
+const MOIS_ABREGES = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
 
 /** « Pas de nouveaux chantiers depuis 9 jours (dernière collecte le 6 novembre) ». */
 export function texteCollecte(derniere: string | null, aujourdhui: string) {

@@ -1,4 +1,4 @@
-import { Check, FileText, Handshake, Inbox, Send, X, type LucideIcon } from "lucide-react";
+import { Check, FileText, Handshake, Inbox, Minus, Send, X, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { cn } from "./cn";
 
@@ -99,6 +99,11 @@ type ProgressionProps = {
    * libellé et une croix ; la suite est pâlie.
    */
   arret?: string;
+  /**
+   * Étapes franchies qui n'ont pas eu lieu (un devis fait sans que le chantier ait été gardé ni contacté) : un rond gris avec un
+   * trait, le libellé pâli, lu « sautée ». Jamais coché.
+   */
+  sautees?: readonly number[];
   /** Fond sur lequel la progression est posée : le liseré des ronds le reprend. */
   sur?: "fond" | "carte";
   className?: string;
@@ -107,7 +112,7 @@ type ProgressionProps = {
 const borne = (n: number, min: number, max: number) => Math.min(max, Math.max(min, Math.round(Number.isFinite(n) ? n : min)));
 
 /** Avancement d'un chantier sur les cinq étapes : en cours, signé (tout coché) ou arrêté en route. */
-export function ProgressionChantier({ etape: brute, depuis: depuisBrut = 0, libelleDepart, arret, sur = "fond", className }: ProgressionProps) {
+export function ProgressionChantier({ etape: brute, depuis: depuisBrut = 0, libelleDepart, arret, sautees = [], sur = "fond", className }: ProgressionProps) {
   const etape = borne(brute, 0, 4);
   const depuis = borne(depuisBrut, 0, etape);
   const signe = etape === 4 && !arret;
@@ -118,11 +123,12 @@ export function ProgressionChantier({ etape: brute, depuis: depuisBrut = 0, libe
       <span
         aria-hidden
         className={cn("absolute top-[35px] h-[3px] rounded-full", arret ? "bg-encre-3" : "bg-action")}
-        style={{ left: `calc(38px + ${quart(depuis)})`, width: quart(etape - depuis) }}
+        // Le trait vert s'arrête avant la première étape sautée : il ne relie que ce qui a eu lieu.
+        style={{ left: `calc(38px + ${quart(depuis)})`, width: quart(Math.min(etape, ...sautees.filter((i) => i > depuis).map((i) => i - 1)) - depuis) }}
       />
       <ol aria-label={arret ? `Avancement du chantier, arrêté : ${arret}` : signe ? "Avancement du chantier, signé" : "Avancement du chantier"} className="relative flex justify-between">
         {ETAPES.map((e, index) => {
-          const saute = index < depuis;
+          const saute = index < depuis || (sautees.includes(index) && index < etape);
           const arreteIci = Boolean(arret) && index === etape;
           const fait = !saute && (index < etape || (signe && index === etape));
           const enCours = !signe && !arret && index === etape;
@@ -135,7 +141,8 @@ export function ProgressionChantier({ etape: brute, depuis: depuisBrut = 0, libe
               className={cn(
                 "flex w-[62px] flex-col items-center gap-2 text-center text-second font-semibold",
                 enCours || arreteIci || (signe && index === 4) ? "font-bold text-encre" : "text-encre-2",
-                (saute || (arret && apres)) && "opacity-45",
+                // Avant le départ du suivi : pâli. Une étape sautée garde un libellé lisible (son rond porte le trait).
+                (index < depuis || (arret && apres)) && "opacity-45",
               )}
             >
               <span
@@ -146,12 +153,16 @@ export function ProgressionChantier({ etape: brute, depuis: depuisBrut = 0, libe
                   arreteIci ? "bg-encre-2 text-fond" : fait ? (arret ? "bg-encre-3 text-fond" : "bg-action text-sur-action") : enCours ? "bg-encre" : "bg-carte-2",
                 )}
               >
-                {arreteIci ? <X /> : fait && <Check />}
+                {arreteIci ? <X /> : fait ? <Check /> : saute && index >= depuis && <Minus className="text-encre-2" />}
                 {enCours && <span className="size-2.5 rounded-full bg-fond" />}
               </span>
-              {libelle}
+              <span>
+                {libelle}
+                {/* Une étape sautée le dit en mots, pas seulement par un trait. */}
+                {saute && index >= depuis && <span className="block font-medium">pas fait</span>}
+              </span>
               <span className="sr-only">
-                {saute ? " : sans objet" : arreteIci ? " : arrêté ici" : fait ? " : fait" : enCours ? " : en cours" : arret ? " : non atteint" : " : à venir"}
+                {saute ? (index >= depuis ? " : sautée, pas faite" : " : sans objet") : arreteIci ? " : arrêté ici" : fait ? " : fait" : enCours ? " : en cours" : arret ? " : non atteint" : " : à venir"}
               </span>
             </li>
           );

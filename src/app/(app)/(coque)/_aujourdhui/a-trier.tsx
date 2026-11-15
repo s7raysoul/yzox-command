@@ -3,7 +3,8 @@
 import { FileX, Hourglass, Layers, RotateCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Fragment, useState, useTransition } from "react";
-import { delaiCourt, ecartJours, jourMois, jourRelatif, lotsEnClair, motBlocage, MOTS_GROUPE, nomClient, titreAffiche } from "@/chantiers/aujourdhui";
+import { delaiCourt, ecartJours, jourMois, jourRelatif, lotsEnClair, motBlocage, MOTS_GROUPE, titreAffiche } from "@/chantiers/aujourdhui";
+import { lignesDevis, nomDevis } from "@/chantiers/chantiers";
 import type { LigneChantier } from "@/chantiers/rail";
 import { Bouton } from "@/kit/bouton";
 import { BoutonCarte, Carte, LienCarte } from "@/kit/carte";
@@ -12,12 +13,12 @@ import { Ligne } from "@/kit/ligne";
 import { LigneADecider } from "@/kit/ligne-a-decider";
 import { SousTitreGroupe, Tuile } from "@/kit/tuile";
 import { ICONES_A_FAIRE, titreBloquees, type AFaire } from "./cartes";
-import { useDecisions, type Groupe, type ListeDecidable } from "./decisions";
+import { useDecisions, type Groupe, type ListeDecidable } from "../../_decisions/decisions";
 
 // Parties de l'écran Aujourd'hui qui décident (✕ ✓, mise de côté, « Ne pas l'envoyer ») : les cartes du téléphone et les
 // colonnes de l'ordinateur. Les nombres viennent de chantiers_page (chiffres) ; les lignes, de la même lecture.
 
-export type { Groupe } from "./decisions";
+export type { Groupe } from "../../_decisions/decisions";
 
 /** Trois lignes à décider montrées, partout (téléphone et ordinateur) : « Voir les N autres » compte la même chose. */
 export const LIGNES_MONTREES = 3;
@@ -70,13 +71,14 @@ function Changer({ cle, lieu }: { cle: string; lieu: string }) {
  * Lignes à décider (✕ ✓), au téléphone comme sur ordinateur : le lieu et le délai, ce qui se fait sur deux lignes entières, les
  * entreprises (deux au plus, sinon « Menuiserie + 4 autres ») et les ronds à droite. Les lignes décidées restent à leur place.
  */
-function LignesADecider({
+export function LignesADecider({
   jour,
   lignes,
   max,
   liste,
   avecDelai,
   surTuile = false,
+  depuis = "accueil",
 }: {
   jour: string;
   lignes: LigneChantier[];
@@ -86,6 +88,8 @@ function LignesADecider({
   avecDelai: boolean;
   /** Ordinateur : chaque ligne sur une tuile grise, sans titres de groupe. */
   surTuile?: boolean;
+  /** D'où l'on ouvre la page du chantier (son retour y mène) : « accueil », ou la liste « chantiers:nouveau ». */
+  depuis?: string;
 }) {
   const { affichees, garder, ecarter, nomsLigne, cochees, erreurDe } = useDecisions();
   const vues = affichees(lignes, max, liste);
@@ -95,16 +99,19 @@ function LignesADecider({
     const titreGroupe = ech && ech.texte !== echeances[index - 1]?.texte ? ech : null;
     const qui = enPlace?.decision === "garde" ? nomsLigne(enPlace.entreprises) : nomsLigne(cochees(ligne));
     const lieu = ligne.commune ?? titreAffiche(ligne) ?? "Chantier";
-    const delai = avecDelai ? delaiCourt(ligne, jour) : null;
-    const objet = avecDelai ? ligne.titreCourt?.trim() || lotsEnClair(ligne.lots) || ligne.titre : titreAffiche(ligne);
+    // Un appel d'offres reste reconnaissable dans « À trier » aussi (M8) : son délai à droite, « Appel d'offres » devant l'objet.
+    const ao = ligne.sorte === "appel_offres";
+    const delai = avecDelai || ao ? delaiCourt(ligne, jour) : null;
+    const objetBrut = avecDelai || ao ? ligne.titreCourt?.trim() || lotsEnClair(ligne.lots) || ligne.titre : titreAffiche(ligne);
+    const objet = ao && !avecDelai ? `Appel d'offres : ${objetBrut ?? ""}` : objetBrut;
     const corps = (
       <LigneADecider
         lieu={lieu}
         canton={ligne.canton}
-        delai={delai ? { texte: delai, presse: true } : null}
+        delai={delai ? { texte: delai, presse: avecDelai } : null}
         objet={objet}
         entreprises={enPlace?.decision === "garde" ? (qui ? `Pour ${qui}` : null) : qui || null}
-        href={ligne.projectId ? `/projets/${ligne.projectId}` : undefined}
+        href={ligne.projectId ? `/chantiers/${ligne.projectId}?depuis=${depuis}` : undefined}
         ecarter={{ label: `Écarter ${lieu}`, onClick: () => ecarter(ligne, index, liste) }}
         garder={{ label: `Garder ${lieu}${qui ? ` pour ${qui}` : ""}`, onClick: () => garder(ligne, index, liste) }}
         decision={enPlace?.decision ?? null}
@@ -138,7 +145,7 @@ export function CarteADecider({ jour, nombre, lignes, className }: { jour: strin
   // Lignes cachées quand la carte est repliée : toutes moins celles montrées repliée (une ligne décidée y tient sa place).
   const caches = Math.max(0, toutes.length - affichees(lignes, LIGNES_MONTREES, "decider").length);
   return (
-    <Carte ton="presse" titre="Appels d'offres à décider" compteur={nombre} className={className}>
+    <Carte ton="presse" titre="Appels d'offres qui ferment bientôt" compteur={nombre} className={className}>
       <LignesADecider jour={jour} lignes={lignes} max={deplie ? "toutes" : LIGNES_MONTREES} liste="decider" avecDelai />
       {caches > 0 && (
         <BoutonCarte aria-expanded={deplie} onClick={() => setDeplie((d) => !d)} className="text-presse">
@@ -150,7 +157,7 @@ export function CarteADecider({ jour, nombre, lignes, className }: { jour: strin
 }
 
 /** La ligne des chantiers à mettre de côté, avec son bouton dessous (le texte se lit en entier). */
-function LigneEnBloc({ groupes, surTuile = false }: { groupes: Groupe[]; surTuile?: boolean }) {
+export function LigneEnBloc({ groupes, surTuile = false }: { groupes: Groupe[]; surTuile?: boolean }) {
   const { mettreDeCote } = useDecisions();
   const bloc = texteEnBloc(groupes);
   if (groupes.length === 0) return null;
@@ -182,7 +189,7 @@ export function CarteATrier({ jour, aTrier, lignes, groupes }: { jour: string; a
   return (
     <Carte titre="À trier" compteur={aTrier}>
       <LignesADecider jour={jour} lignes={lignes} max={LIGNES_MONTREES} liste="trier" avecDelai={false} />
-      {reste > 0 && <LienCarte href="/tri">{reste === 1 ? "Voir l'autre" : `Voir les ${reste} autres`}</LienCarte>}
+      {reste > 0 && <LienCarte href="/chantiers?etape=nouveau">{reste === 1 ? "Voir l'autre" : `Voir les ${reste} autres`}</LienCarte>}
       {aTrier === 0 && vues.length === 0 && <p className="px-[18px] pt-1 pb-2 text-courant text-encre-2">Tout est trié un par un.</p>}
       <LigneEnBloc groupes={groupes} />
     </Carte>
@@ -201,7 +208,7 @@ export function ColonneNouveaux({ jour, aTrier, detail, lignes, groupes }: { jou
       {detail && <p className="px-1.5 pb-1 text-second text-encre-2">{detail}</p>}
       <LignesADecider jour={jour} lignes={lignes} max={LIGNES_MONTREES} liste="trier" avecDelai={false} surTuile />
       {reste > 0 && (
-        <LienCarte href="/tri" className="min-h-12 justify-start px-1.5 text-[15px]">
+        <LienCarte href="/chantiers?etape=nouveau" className="min-h-12 justify-start px-1.5 text-[15px]">
           {reste === 1 ? "Voir l'autre" : `Voir les ${reste} autres`}
         </LienCarte>
       )}
@@ -277,7 +284,7 @@ export function CarteARelire({
           pastille={<Hourglass />}
           titre={titreBloquees(enAttente)}
           titreSurDeuxLignes
-          sousTitre={`Il manque ${manques}.`}
+          sousTitre={manques}
           sousTitreEntier
           fleche
           href="/a-valider"
@@ -291,13 +298,12 @@ export function CarteARelire({
 /** Tuile d'un devis dans la colonne Devis de l'ordinateur, avec « Ne pas l'envoyer » quand il est prêt et jamais envoyé. */
 export function TuileDevis({ l, href, qui, montant }: { l: LigneChantier; href: string; qui: string; montant: string | null }) {
   const { nePasEnvoyer } = useDecisions();
-  const client = nomClient(l.client);
   const blocage = motBlocage({ blocage: l.blocage, prixManquants: l.devis?.prixManquants ?? l.prixManquants });
   const pret = l.listes.includes("devis_a_envoyer") || l.listes.includes("devis_a_completer");
   return (
     <div className="rounded-tuile bg-carte-2">
       <Tuile
-        titre={client ?? l.commune ?? l.titre ?? "Devis"}
+        titre={nomDevis(l).lieu}
         sousTitre={
           <>
             {/* Le même texte que la carte du téléphone : « 1 prix à compléter · CHF 136.80 HT pour l'instant ». */}
@@ -308,6 +314,11 @@ export function TuileDevis({ l, href, qui, montant }: { l: LigneChantier; href: 
                 {montant && <Montant texte={montant} />}
               </span>
             )}
+            {lignesDevis(l).map((t) => (
+              <span key={t} className="block font-semibold text-encre">
+                {t}
+              </span>
+            ))}
             {titreAffiche(l) && <span className="line-clamp-2">{titreAffiche(l)}</span>}
             {qui && <span className="mt-0.5 block font-semibold text-encre">{qui}</span>}
           </>

@@ -8,24 +8,59 @@ import { ETAPES } from "./etapes";
 // px d'écran avec le menu), le tableau défile à l'horizontale plutôt que de couper un rond.
 
 export type Colonne = {
-  nombre?: number | null;
+  /** Le nombre de l'étape : un nombre, ou un élément qui le calcule (rien quand il vaut zéro). */
+  nombre?: React.ReactNode;
   /** Les tuiles de la colonne, et au besoin un lien « Voir les 14 autres » (LienColonne). */
   contenu?: React.ReactNode;
   /** Quand la colonne est vide : une phrase en gras et ce qui arrivera ici. */
   vide?: { titre: string; texte?: string };
 };
 
-export function ColonnesEtapes({ colonnes, className }: { colonnes: readonly [Colonne, Colonne, Colonne, Colonne, Colonne]; className?: string }) {
+/**
+ * defile : chaque colonne a la hauteur de l'écran et défile seule, son titre reste en haut (la page Chantiers, où une colonne
+ * peut compter des dizaines de chantiers). choisie : la colonne de l'étape demandée par l'adresse (liseré).
+ */
+export function ColonnesEtapes({
+  colonnes,
+  defile = false,
+  egales = false,
+  choisie,
+  className,
+}: {
+  colonnes: readonly [Colonne, Colonne, Colonne, Colonne, Colonne];
+  defile?: boolean;
+  /** Colonnes de largeurs proches (150 px au moins ; Nouveau et Gardés un peu plus larges ; sans défiler dès 1280 px d'écran) : la page Chantiers, où chaque étape peut être pleine. */
+  egales?: boolean;
+  choisie?: number;
+  className?: string;
+}) {
   return (
     // Région focalisable : au clavier, les flèches font défiler le tableau quand il dépasse.
     <div role="region" aria-label="Chantiers par étape" tabIndex={0} className={cn("-mx-1 overflow-x-auto px-1 pb-2", className)}>
-    <div className="grid min-h-0 grid-cols-[minmax(252px,1.55fr)_minmax(180px,1.15fr)_minmax(150px,.75fr)_minmax(170px,1fr)_minmax(150px,.75fr)] gap-3.5">
+    <div
+      className={cn(
+        "grid min-h-0 gap-3.5",
+        egales
+          ? // Largeurs proches ; Nouveau (ses ronds ✕ ✓) et Gardés (ce qui manque à la lettre, deux lignes au plus) un peu plus larges.
+            "grid-cols-[minmax(246px,1.4fr)_minmax(230px,1.2fr)_repeat(3,minmax(150px,1fr))]"
+          : "grid-cols-[minmax(252px,1.55fr)_minmax(180px,1.15fr)_minmax(150px,.75fr)_minmax(170px,1fr)_minmax(150px,.75fr)]",
+      )}
+    >
       {ETAPES.map((etape, i) => {
         const colonne = colonnes[i];
         const Icone = etape.icone;
         return (
-          <section key={etape.cle} aria-label={etape.pluriel} className="flex min-w-0 flex-col gap-2 rounded-carte bg-carte px-3 py-3.5 shadow-carte">
-            <h3 className="flex items-center gap-2 px-1.5 pt-0.5 pb-1 text-courant font-bold">
+          <section
+            key={etape.cle}
+            aria-label={etape.pluriel}
+            aria-current={choisie === i ? "true" : undefined}
+            className={cn(
+              "flex min-w-0 flex-col gap-2 rounded-carte bg-carte px-3 py-3.5 shadow-carte",
+              defile && "max-h-[calc(100dvh-15rem)] min-h-[280px] overflow-y-auto overscroll-contain pt-0",
+              choisie === i && "shadow-[inset_0_0_0_2px_var(--encre),var(--shadow-carte)]",
+            )}
+          >
+            <h3 className={cn("flex items-center gap-2 px-1.5 pt-0.5 pb-1 text-courant font-bold", defile && "sticky top-0 z-20 -mx-3 bg-carte px-[18px] pt-3.5")}>
               <Icone aria-hidden className="size-[18px] shrink-0 stroke-2 text-encre-2" />
               <span className="min-w-0 truncate">{etape.pluriel}</span>
               {colonne.nombre ? <span className="ml-auto font-bold text-encre-2">{colonne.nombre}</span> : null}

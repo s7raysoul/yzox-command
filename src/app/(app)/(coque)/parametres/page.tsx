@@ -5,6 +5,7 @@ import { FormMessage } from "@/components/ui/field";
 import { Panel } from "@/components/ui/panel";
 import { getEntreprisesActives } from "@/companies/choix-serveur";
 import { getAppSettings } from "@/digest/settings";
+import { lireCollecteDuMatin } from "@/jobs/collecte-du-matin";
 import { getProfile, isAdmin, requireUser } from "@/lib/auth";
 import { relativeDateTime } from "@/lib/format";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -14,9 +15,9 @@ import { displayName } from "@/team/rules";
 import { PageHeader } from "../page-header";
 import { AffichageChoix } from "@/app/(app)/shell/affichage-choix";
 import { EntrepriseChoixListe } from "@/app/(app)/shell/entreprise-choix";
+import { ChaqueMatin } from "./chaque-matin";
 import { DigestForm } from "./digest-form";
 import { MonCompte } from "./mon-compte";
-import { PushAlerts } from "./push-alerts";
 import { SourcesPanel } from "./sources-panel";
 import { TestDigestButton } from "./test-digest-button";
 
@@ -35,9 +36,10 @@ export default async function SettingsPage() {
   const { supabase, user } = await requireUser();
   // Alertes masquées tant que les clés VAPID ne sont pas configurées.
   const alerts = pushConfigured();
-  const [settings, withMail, { data: companies }, canEdit, { data: subscriptions }, actives, profile] = await Promise.all([
+  const admin = createAdminClient();
+  const [settings, withMail, { data: companies }, canEdit, { data: subscriptions }, actives, profile, collecte] = await Promise.all([
     // Réglages lus avec le client admin (table réservée au serveur).
-    getAppSettings(createAdminClient()),
+    getAppSettings(admin),
     companiesWithMail(),
     supabase.from("companies").select("id, name").order("name"),
     isAdmin(supabase, user.id),
@@ -45,7 +47,13 @@ export default async function SettingsPage() {
     // Déjà lues par la mise en page (cache de la requête) : rien à choisir sous 2 entreprises actives, pas de panneau.
     getEntreprisesActives(),
     getProfile(supabase, user.id),
+    lireCollecteDuMatin(admin),
   ]);
+  // « Arrêtée le … par … » : le nom de la personne qui l'a arrêtée (compte supprimé : la date seule).
+  const { data: auteur } =
+    !collecte.active && collecte.changeePar
+      ? await supabase.from("profiles").select("full_name").eq("id", collecte.changeePar).maybeSingle()
+      : { data: null };
   const senders = (companies ?? []).filter((c) => withMail.has(c.id));
   const senderMissing = Boolean(settings.digest_sender_company_id) && !withMail.has(settings.digest_sender_company_id!);
 
@@ -54,6 +62,18 @@ export default async function SettingsPage() {
       <PageHeader title="Réglages" description="Réglages de l'équipe, de la collecte et de cet appareil." />
 
       <div className="grid items-start gap-6 xl:grid-cols-12 xl:gap-8">
+        {/* En premier : la collecte de chaque matin et les alertes de cet appareil, ce qu'on vient le plus souvent régler. */}
+        <ChaqueMatin
+          reglage={collecte}
+          auteur={auteur ? displayName(auteur.full_name) : null}
+          peutChanger={canEdit}
+          alertes={
+            alerts
+              ? { publicKey: process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? "", knownEndpoints: (subscriptions ?? []).map((s) => s.endpoint) }
+              : null
+          }
+          className="scroll-mt-24 xl:col-span-12 xl:max-w-[760px]"
+        />
         <div className="xl:col-span-12">
           <MonCompte nom={displayName(profile?.full_name, user.email)} email={user.email ?? ""} />
         </div>
@@ -139,22 +159,10 @@ export default async function SettingsPage() {
               </div>
             </Panel>
           )}
-
-          {alerts && (
-            <Panel
-              title="Alertes sur cet appareil"
-              description="Une alerte annonce la première chose à faire quand une collecte (chaque matin, ou lancée depuis le panneau « Collecte ») trouve de nouveaux projets pertinents, avec le nombre de choses à faire sur l'icône de l'application selon l'appareil. D'autres signalent l'activité des clients sur les devis envoyés : consultation, question ou demande de nouvelle version, acceptation. À activer sur chaque téléphone ou ordinateur. L'alerte du matin compte toutes les entreprises, quel que soit le choix de l'appareil."
-            >
-              <PushAlerts
-                publicKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? ""}
-                knownEndpoints={(subscriptions ?? []).map((s) => s.endpoint)}
-              />
-            </Panel>
-          )}
         </div>
 
         {/* Ancien panneau « Sources » de l'accueil : état de chaque source et collecte à la demande. */}
-        <SourcesPanel className="xl:col-span-12" />
+        <SourcesPanel className="xl:col-span-12" arretee={!collecte.active} />
       </div>
     </div>
   );

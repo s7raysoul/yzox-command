@@ -23,8 +23,9 @@ import {
   type Phrase,
 } from "@/chantiers/aujourdhui";
 import { formatChf } from "@/offers/outcomes";
+import { nomDevis } from "@/chantiers/chantiers";
 import { appartient, ETAPES, type ChiffresDuJour, type Etape, type LigneChantier } from "@/chantiers/rail";
-import { Carte } from "@/kit/carte";
+import { Carte, LienCarte } from "@/kit/carte";
 import { RailEtapes } from "@/kit/etapes";
 import { Ligne } from "@/kit/ligne";
 import { Pastille } from "@/kit/pastille";
@@ -146,7 +147,7 @@ export function CarteARendre({ jour, nombre, lignes, noms, className }: { jour: 
           sousTitreLong
           detail={noms(l.entreprises) || undefined}
           chiffre={delaiCourt(l, jour) ?? undefined}
-          href={l.projectId ? `/projets/${l.projectId}` : undefined}
+          href={l.projectId ? `/chantiers/${l.projectId}?depuis=accueil` : undefined}
         />
       ))}
     </Carte>
@@ -175,7 +176,7 @@ export type AFaire = {
 
 function lienDevis(l: LigneChantier) {
   if (l.quoteId && l.entreprises[0]) return `/entreprises/${l.entreprises[0]}/devis/${l.quoteId}`;
-  return l.projectId ? `/projets/${l.projectId}` : "/suivi";
+  return l.projectId ? `/chantiers/${l.projectId}?depuis=accueil` : "/suivi";
 }
 
 /** Lien d'une chose à faire du plan du jour : sa fiche quand elle en a une, sinon son geste (appel, e-mail, page). */
@@ -203,7 +204,7 @@ export function clientsAFaire(lignes: readonly LigneChantier[], jour: string, no
         etat: m.nombre > 1 ? `${m.nombre} messages sans réponse` : "Vous a écrit",
         sousTitre: [depuis && ecartJours(jour, jourDepuis) !== 0 ? `depuis le ${depuis}` : null, titreAffiche(l), noms(l.entreprises)].filter(Boolean).join(", "),
         presse: true,
-        href: entreprise ? `/entreprises/${entreprise}/devis/${m.devisId}` : l.projectId ? `/projets/${l.projectId}` : "/suivi",
+        href: entreprise ? `/entreprises/${entreprise}/devis/${m.devisId}` : l.projectId ? `/chantiers/${l.projectId}?depuis=accueil` : "/suivi",
       },
     ];
   });
@@ -217,14 +218,14 @@ export function aFaire(vue: { devis: LigneChantier[]; questions: LigneChantier[]
   const liste: AFaire[] = [];
   const detail = (l: LigneChantier) => [titreAffiche(l), noms(l.entreprises)].filter(Boolean).join(", ");
   for (const l of vue.devis) {
-    const client = nomClient(l.client);
     const aCompleter = appartient(l, "devis_a_completer");
     liste.push({
       cle: `devis:${l.cle}`,
       icone: "devis",
-      titre: client ? `Devis ${client}` : `Devis ${l.commune ?? ""}`.trim(),
+      // Le lieu, puis « devis n° … », puis le client (nomDevis : une seule forme partout).
+      titre: nomDevis(l).lieu,
       etat: aCompleter ? prixACompleter(Math.max(1, l.devis?.prixManquants ?? l.prixManquants)) : "Pas envoyé",
-      sousTitre: detail(l),
+      sousTitre: [majuscule(nomDevis(l).suite), detail(l)].filter(Boolean).join(", "),
       // « 1 prix à compléter · CHF 136.80 HT pour l'instant » : le hors taxe (décision 7g), dit provisoire tant qu'un prix manque.
       montant: l.devis?.ht != null ? montantProvisoire(formatChf(l.devis.ht), aCompleter) : undefined,
       presse: true,
@@ -264,7 +265,7 @@ export function aFaire(vue: { devis: LigneChantier[]; questions: LigneChantier[]
       etat: "Relance à faire",
       sousTitre: detail(l),
       presse: false,
-      href: l.quoteId ? lienDevis(l) : l.projectId ? `/projets/${l.projectId}` : "/suivi",
+      href: l.quoteId ? lienDevis(l) : l.projectId ? `/chantiers/${l.projectId}?depuis=accueil` : "/suivi",
     });
   }
   return liste;
@@ -295,7 +296,7 @@ export function Raccourcis({ items, prets, enAttente, manques }: { items: AFaire
           <Raccourci key={a.cle} href={a.href} icone={ICONES_A_FAIRE[a.icone]} titre={a.titre} detail={a.montant ? `${a.etat} · ${a.montant}` : a.etat} className="max-w-[300px]" />
         ))}
         {autres > 0 && <Raccourci href="/a-valider" icone={Mail} titre={autres === 1 ? "Voir l'autre" : `Voir les ${autres} autres`} />}
-        {enAttente > 0 && <Raccourci href="/a-valider" icone={Hourglass} titre={titreBloquees(enAttente)} detail={`Il manque ${manques}.`} className="max-w-[300px]" />}
+        {enAttente > 0 && <Raccourci href="/a-valider" icone={Hourglass} titre={titreBloquees(enAttente)} detail={manques} className="max-w-[300px]" />}
       </div>
     </section>
   );
@@ -354,11 +355,11 @@ export function AussiAFaire({ gestes, erreur, sansCoordonnees }: { gestes: reado
 
 export function VosChantiers({ chiffres, detail }: { chiffres: ChiffresDuJour; detail: string | null }) {
   const nombres = ETAPES.map((e) => chiffres.etapes[e.code]);
-  // Les étapes ne sont pas des liens tant que la liste des chantiers par étape n'existe pas (lot suivant) : les anciens écrans
-  // qu'elles ouvraient se contredisaient. Une seule phrase, seulement quand elle apprend quelque chose (« Nouveau 74 : … »).
+  // Chaque étape mène à sa liste (/chantiers?etape=…), qui compte la même chose. Une seule phrase, seulement quand elle apprend
+  // quelque chose (« Nouveau 74 : … »).
   return (
     <Carte titre="Vos chantiers">
-      <RailEtapes nombres={nombres} className="mx-3 mt-1" />
+      <RailEtapes nombres={nombres} lien={(i) => `/chantiers?etape=${ETAPES[i].code}`} className="mx-3 mt-1" />
       {detail && <p className="px-[18px] pt-1 pb-2 text-second text-encre-2">{detail}</p>}
     </Carte>
   );
@@ -381,13 +382,13 @@ function TuileEtape({ l, noms }: { l: LigneChantier; noms: Noms }) {
         </>
       }
       pastille={blocage ? <Pastille ton="presse" className="whitespace-normal! text-left">{blocage}</Pastille> : undefined}
-      href={devis ? lienDevis(l) : l.lettre ? (lienLettre(l) ?? undefined) : l.projectId ? `/projets/${l.projectId}` : undefined}
+      href={devis ? lienDevis(l) : l.projectId ? `/chantiers/${l.projectId}?depuis=accueil` : undefined}
     />
   );
 }
 
 /** Contenu d'une colonne Gardés à Signés : quatre tuiles au plus, puis « Voir les N autres ». */
-export function ContenuEtape({ nombre, lignes, noms, apres }: { nombre: number; lignes: LigneChantier[]; noms: Noms; apres?: React.ReactNode }) {
+export function ContenuEtape({ etape, nombre, lignes, noms, apres }: { etape: Etape; nombre: number; lignes: LigneChantier[]; noms: Noms; apres?: React.ReactNode }) {
   if (nombre === 0 && !apres) return null;
   const montres = lignes.slice(0, 4);
   const autres = Math.max(0, nombre - montres.length);
@@ -396,8 +397,11 @@ export function ContenuEtape({ nombre, lignes, noms, apres }: { nombre: number; 
       {montres.map((l) => (
         <TuileEtape key={l.cle} l={l} noms={noms} />
       ))}
-      {/* Pas de lien tant que la liste des chantiers par étape n'existe pas (lot suivant). */}
-      {autres > 0 && <p className="px-1.5 py-2 text-second font-semibold text-encre-2">{autres === 1 ? "Et 1 autre" : `Et ${autres} autres`}</p>}
+      {autres > 0 && (
+        <LienCarte href={`/chantiers?etape=${etape}`} className="min-h-12 justify-start px-1.5 text-[15px]">
+          {autres === 1 ? "Et 1 autre" : `Et ${autres} autres`}
+        </LienCarte>
+      )}
       {apres}
     </>
   );

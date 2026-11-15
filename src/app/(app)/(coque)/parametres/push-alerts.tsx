@@ -2,10 +2,9 @@
 
 import { Bell, BellOff, Send } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { FormMessage } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
+import { Bouton } from "@/kit/bouton";
 import { deletePushSubscription, savePushSubscription, sendTestAlert } from "./alert-actions";
 
 type Status = "loading" | "unsupported" | "denied" | "off" | "on";
@@ -135,14 +134,23 @@ export function PushAlerts({ publicKey, knownEndpoints }: { publicKey: string; k
   }
 
   return (
-    <div className="space-y-4">
-      {status === "loading" && <p className="text-small text-muted">Vérification de cet appareil…</p>}
-      {status === "on" && (
-        <Badge tone="success" dot>
-          Activées sur cet appareil
-        </Badge>
-      )}
-      {status === "off" && <Badge dot>Désactivées sur cet appareil</Badge>}
+    <div className="space-y-3">
+      {/* L'état de cet appareil, en clair (lu par le lecteur d'écran quand il change). */}
+      <p role="status" className="flex min-h-6 items-center gap-2 text-courant font-semibold text-encre">
+        {status === "loading" && <span className="text-encre-2">Vérification de cet appareil…</span>}
+        {status === "on" && (
+          <>
+            <Bell aria-hidden className="size-5 shrink-0 stroke-2 text-action-texte" />
+            Alertes actives sur cet appareil
+          </>
+        )}
+        {(status === "off" || status === "denied" || status === "unsupported") && (
+          <>
+            <BellOff aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
+            Alertes pas activées sur cet appareil
+          </>
+        )}
+      </p>
       {status === "denied" && (
         <Notice tone="warning">
           Les alertes sont bloquées pour ce site : autorisez les notifications dans les réglages du navigateur, puis rechargez la page.
@@ -156,18 +164,18 @@ export function PushAlerts({ publicKey, knownEndpoints }: { publicKey: string; k
       )}
 
       {status === "off" && (
-        <Button variant="primary" icon={<Bell aria-hidden />} loading={pending === "on"} onClick={activate}>
+        <Bouton icone={Bell} enCours={pending === "on"} onClick={activate}>
           {pending === "on" ? "Activation…" : "Activer les alertes"}
-        </Button>
+        </Bouton>
       )}
       {status === "on" && (
         <div className="flex flex-wrap gap-2">
-          <Button icon={<Send aria-hidden />} loading={pending === "test"} disabled={pending !== null} onClick={test}>
+          <Bouton variante="secondaire" taille="compacte" icone={Send} enCours={pending === "test"} disabled={pending !== null && pending !== "test"} onClick={test}>
             {pending === "test" ? "Envoi…" : "Envoyer une alerte de test"}
-          </Button>
-          <Button variant="ghost" icon={<BellOff aria-hidden />} loading={pending === "off"} disabled={pending !== null} onClick={deactivate}>
+          </Bouton>
+          <Bouton variante="discret" taille="compacte" icone={BellOff} enCours={pending === "off"} disabled={pending !== null && pending !== "off"} onClick={deactivate}>
             Désactiver
-          </Button>
+          </Bouton>
         </div>
       )}
 

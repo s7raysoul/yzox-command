@@ -28,6 +28,8 @@ import { lireTrou, type Trou } from "@/offers/holes";
 import { ficheHref, phraseWord } from "@/offers/readiness";
 import { memberOptions } from "@/team/members";
 import { AssignSelect } from "../../../../assign-select";
+import { ENVOI_EN_COURS, etatEnvoi, TEXTE_EN_COURS } from "@/offers/texte-envoi";
+import { EnvoiNonConfirme } from "../envoi-non-confirme";
 import { ofName, shortCompanyName } from "@/app/(app)/tri/labels";
 import { PageHeader } from "../../../../page-header";
 import { saveDraft } from "../actions";
@@ -104,14 +106,16 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
  * Retour : vers À valider ou l'accueil quand le brouillon y a été ouvert ; sinon vers la fiche du projet (« Projet »), avec
  * l'origine que la fiche avait elle-même (Tri, Carte, Projets avec sa liste, Suivi), pour que son retour y mène encore.
  */
-function backLink(projectId: string, depuis: string | null, liste: string | null) {
+function backLink(projectId: string, depuis: string | null, liste: string | null, retour: string | null) {
+  // Ouvert depuis la page d'un chantier (lot 3) : le retour y ramène, avec l'origine qu'elle avait (Aujourd'hui, Chantiers).
+  if (retour === "chantier") return { href: `/chantiers/${projectId}${depuis ? `?depuis=${encodeURIComponent(depuis)}` : ""}`, label: "Chantier" };
   const origin = originHref(depuis, liste);
   if (origin && (origin.origin === "a-valider" || origin.origin === "accueil")) return { href: origin.href, label: origin.label };
   const query = new URLSearchParams();
   if (origin) query.set("depuis", originParam(depuis) ?? origin.origin);
   if (origin?.origin === "projets" && liste) query.set("liste", liste);
   const search = query.toString();
-  return { href: `/projets/${projectId}${search ? `?${search}` : ""}`, label: "Projet" };
+  return { href: `/chantiers/${projectId}${search ? `?${search}` : ""}`, label: "Chantier" };
 }
 
 export default async function OfferPage({
@@ -119,9 +123,9 @@ export default async function OfferPage({
   searchParams,
 }: {
   params: Promise<{ id: string; companyId: string }>;
-  searchParams: Promise<{ depuis?: string; liste?: string; trous?: string }>;
+  searchParams: Promise<{ depuis?: string; liste?: string; trous?: string; retour?: string }>;
 }) {
-  const [{ id, companyId }, { depuis, liste, trous: trousParam }] = await Promise.all([params, searchParams]);
+  const [{ id, companyId }, { depuis, liste, trous: trousParam, retour }] = await Promise.all([params, searchParams]);
   const modeTrous = trousParam === "1";
   const { supabase } = await requireUser();
 
@@ -172,6 +176,7 @@ export default async function OfferPage({
     if (withHoles) query.set("trous", "1");
     if (depuis) query.set("depuis", depuis);
     if (liste) query.set("liste", liste);
+    if (retour === "chantier") query.set("retour", retour);
     const search = query.toString();
     return `/projets/${project.id}/offre/${company.id}${search ? `?${search}` : ""}`;
   };
@@ -205,7 +210,7 @@ export default async function OfferPage({
   return (
     <div className="space-y-8 lg:space-y-10">
       <PageHeader
-        back={backLink(project.id, depuis ?? null, liste ?? null)}
+        back={backLink(project.id, depuis ?? null, liste ?? null, retour ?? null)}
         title={title}
         description={
           // Éléments en ligne seulement : la description de l'en-tête est un paragraphe.
@@ -224,7 +229,8 @@ export default async function OfferPage({
                 <FileDown aria-hidden />
                 Télécharger en Word
               </a>
-              {email && (
+              {/* Pas de « messagerie » pendant un envoi en cours ou non confirmé : ce serait un second envoi. */}
+              {email && draft.send_error !== ENVOI_EN_COURS && (
                 <a href={contactMailto(recipient, email.subject, email.text).href} className={buttonClass({ variant: "secondary" })}>
                   <Mail aria-hidden />
                   {kind === "offre" ? "Questions dans ma messagerie" : "Ouvrir l'e-mail dans ma messagerie"}
@@ -234,6 +240,9 @@ export default async function OfferPage({
           ) : undefined
         }
       />
+      {/* Offre réservée pour l'envoi, pas encore confirmée : « Envoi en cours… », puis après cinq minutes « Envoi non confirmé »
+          avec les deux gestes qui tranchent. */}
+      {draft && etatEnvoi(draft) && <EnvoiNonConfirme draftId={draft.id} nom={company.name} etat={etatEnvoi(draft)!} destinataire={draft.recipient_email} reserveLe={draft.sent_at} />}
 
       {!draft || !content ? (
         <Panel>
@@ -253,11 +262,15 @@ export default async function OfferPage({
         // Deux colonnes dès 1280 px : en dessous, l'éditeur prend toute la largeur et les informations passent dessous.
         <div className="grid items-start gap-6 xl:grid-cols-12 xl:gap-8">
           <Panel
-            title="Brouillon"
+            // Les mots de texte-envoi.ts : « Envoi en cours… », « Envoi non confirmé ».
+            title={draft.send_error === ENVOI_EN_COURS ? (etatEnvoi({ ...draft, status: "envoye" }) === "en_cours" ? TEXTE_EN_COURS : "Envoi non confirmé") : "Brouillon"}
             description={
-              mailSettings
-                ? "Enregistrez vos modifications avant d'exporter. Rien ne part sans votre clic sur « Valider et envoyer »."
-                : "Rien ne part sans votre geste : depuis l'application quand l'envoi est réglé, sinon depuis votre messagerie (À valider)."
+              // Pendant un envoi en suspens, des mots vrais pour cet état : le texte est figé, seuls les gestes du haut tranchent.
+              draft.send_error === ENVOI_EN_COURS
+                ? "C'est le texte qui est en train de partir, ou qui est peut-être parti : il ne se modifie pas tant que l'envoi n'est pas confirmé."
+                : mailSettings
+                  ? "Enregistrez vos modifications avant d'exporter. Rien ne part sans votre clic sur « Valider et envoyer »."
+                  : "Rien ne part sans votre geste : depuis l'application quand l'envoi est réglé, sinon depuis votre messagerie (À valider)."
             }
             className="xl:col-span-8"
             action={
@@ -268,7 +281,8 @@ export default async function OfferPage({
               ) : undefined
             }
           >
-            {draft.sent_at && (
+            {/* « Envoyé … » seulement pour un envoi confirmé : pendant un envoi en cours ou non confirmé, le bandeau le dit. */}
+            {draft.sent_at && !etatEnvoi(draft) && (
               <p className="mb-6 flex items-start gap-2.5 rounded-control bg-success-soft px-3 py-2.5 text-small text-success">
                 <CircleCheck className="mt-px size-4" aria-hidden />
                 <span className="min-w-0">
@@ -281,7 +295,7 @@ export default async function OfferPage({
               </p>
             )}
             {/* Trou par trou : un brouillon ouvert qui peut encore partir ; sinon l'éditeur complet, qui dit son état. */}
-            {modeTrous && final && open && vivante ? (
+            {modeTrous && final && open && vivante && draft.send_error !== ENVOI_EN_COURS ? (
               <TrousEditeur
                 key={draft.id}
                 draftId={draft.id}
@@ -308,6 +322,7 @@ export default async function OfferPage({
                 recipient={recipient}
                 sendFrom={mailSettings?.smtp_user ?? null}
                 sentAt={draft.sent_at}
+                marquee={draft.send_error === ENVOI_EN_COURS}
                 action={saveDraft.bind(null, draft.id)}
               />
             )}
@@ -424,18 +439,21 @@ export default async function OfferPage({
 
             <div className="space-y-3 px-1">
               <p className="text-small text-muted">Brouillon rédigé {relativeDateTime(draft.created_at, today)}.</p>
-              <GenerateButton
-                projectId={project.id}
-                companyId={company.id}
-                label="Régénérer avec l'IA"
-                variant="secondary"
-                size="sm"
-                confirmMessage={
-                  draft.status === "envoye"
-                    ? "Ce message a déjà été envoyé. Le remplacer par un nouveau brouillon efface aussi son suivi et ses relances. Continuer ?"
-                    : "Remplacer le brouillon actuel (et vos modifications) par une nouvelle version ?"
-                }
-              />
+              {/* Pas de régénération pendant un envoi en cours ou non confirmé : le texte doit rester celui qui est (peut-être) parti. */}
+              {draft.send_error === ENVOI_EN_COURS ? null : (
+                <GenerateButton
+                  projectId={project.id}
+                  companyId={company.id}
+                  label="Régénérer avec l'IA"
+                  variant="secondary"
+                  size="sm"
+                  confirmMessage={
+                    draft.status === "envoye"
+                      ? "Ce message a déjà été envoyé. Le remplacer par un nouveau brouillon efface aussi son suivi et ses relances. Continuer ?"
+                      : "Remplacer le brouillon actuel (et vos modifications) par une nouvelle version ?"
+                  }
+                />
+              )}
             </div>
           </aside>
         </div>

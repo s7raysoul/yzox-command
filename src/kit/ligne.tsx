@@ -1,6 +1,6 @@
 import { Check, ChevronRight, History, X, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { useId } from "react";
+import { Fragment, useId } from "react";
 import { BoutonRond } from "./bouton";
 import { cn } from "./cn";
 import { Pastille } from "./pastille";
@@ -55,6 +55,38 @@ export function deciderPuisGarderLeFocus(event: React.MouseEvent<HTMLButtonEleme
     const cible = (voisine(suivante) ?? voisine(ligne.previousElementSibling))?.querySelector<HTMLElement>("[data-ouvre], button");
     cible?.focus();
   }, 50);
+}
+
+/**
+ * Le lieu d'une ligne et son canton (« Corcelles - Cormondrèche, NE »). Un nom de lieu ne se coupe jamais en son milieu
+ * (« Payer-ne ») : chaque mot passe à la ligne entier, et un mot plus large que la colonne se tronque avec « … » (son nom
+ * entier reste lu et dans l'infobulle) ; un nom composé peut passer à la ligne à ses traits d'union. La virgule reste collée au
+ * dernier mot ; faute de place, le canton passe dessous.
+ */
+export function LieuEtCanton({ lieu, canton }: { lieu: string; canton?: string | null }) {
+  const mots = lieu.split(/\s+/).filter(Boolean);
+  return (
+    <span title={canton ? `${lieu}, ${canton}` : lieu}>
+      {mots.map((mot, i) => (
+        <Fragment key={i}>
+          {i > 0 && " "}
+          {/* Un nom composé (« Chavannes-près-Renens ») peut passer à la ligne à ses propres traits d'union, jamais au milieu d'une
+              syllabe ; un mot simple trop large se tronque avec « … ». */}
+          <span className={cn("inline-block max-w-full align-top", mot.includes("-") ? "[overflow-wrap:normal]" : "truncate")}>
+            {mot}
+            {i === mots.length - 1 && canton && <span className="font-normal text-encre-2">,</span>}
+          </span>
+        </Fragment>
+      ))}
+      {/* Le canton, après la virgule collée au nom : faute de place, il passe dessous (« Carouge, » puis « GE »), jamais coupé. */}
+      {canton && (
+        <>
+          {" "}
+          <span className="inline-block font-normal whitespace-nowrap text-encre-2">{canton}</span>
+        </>
+      )}
+    </span>
+  );
 }
 
 export type LigneProps = {

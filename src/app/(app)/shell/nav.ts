@@ -32,9 +32,10 @@ export type NavItem = {
 
 export const ALL_PAGES: NavItem[] = [
   { href: "/", label: "Aujourd'hui", icon: Sun, keywords: "accueil tableau de bord vue d'ensemble" },
-  { href: "/projets", label: "Chantiers", icon: Layers2, keywords: "projets mises à l'enquête appels d'offres opportunités" },
+  { href: "/chantiers", label: "Chantiers", icon: Layers2, keywords: "projets mises à l'enquête appels d'offres opportunités gardés contactés devis signés" },
   { href: "/chercher", label: "Chercher", icon: Search, keywords: "outils recherche" },
-  { href: "/tri", label: "Tri des chantiers", icon: ListChecks, keywords: "trier garder écarter chantiers du jour cartes" },
+  { href: "/chantiers?etape=nouveau", label: "Nouveaux chantiers à trier", icon: ListChecks, keywords: "tri trier garder écarter chantiers du jour" },
+  { href: "/chantiers?liste=plus_tard", label: "Chantiers mis à plus tard", icon: ListChecks, keywords: "plus tard reportés mis de côté écartés retrouver" },
   { href: "/a-valider", label: "À valider", icon: Inbox, keywords: "brouillons relances e-mails envoyer messages lettres" },
   { href: "/suivi", label: "Suivi des devis", icon: SquareKanban, keywords: "suivi devis affaires gagnées perdues" },
   { href: "/agenda", label: "Délais", icon: CalendarDays, keywords: "agenda échéances calendrier fins d'enquête" },
@@ -53,7 +54,7 @@ export const NEW_QUOTE_ITEM: NavItem = { href: "/devis/nouveau", label: "Nouveau
 
 /** Raccourcis proposés par la palette avant toute saisie (tâches du quotidien). */
 export const QUICK_ACTIONS: NavItem[] = [
-  { href: "/tri", label: "Trier les chantiers", icon: ListChecks, keywords: "tri garder écarter plus tard chantiers du jour" },
+  { href: "/chantiers?etape=nouveau", label: "Trier les chantiers", icon: ListChecks, keywords: "tri garder écarter plus tard chantiers du jour" },
   NEW_QUOTE_ITEM,
   { href: "/a-valider", label: "Relire les brouillons", icon: Inbox, keywords: "valider envoyer e-mails" },
   { href: "/a-valider#relances", label: "Voir les relances", icon: BellRing, keywords: "relancer sans réponse permis" },

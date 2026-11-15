@@ -2,7 +2,7 @@
 
 import { CornerDownLeft, FileText, LayoutList, ListFilter, LoaderCircle, MapPin, Search } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Dialog } from "@/components/ui/dialog";
 import { Meta, MetaItem } from "@/components/ui/meta";
@@ -26,6 +26,10 @@ export function usePalette() {
   return useContext(PaletteContext);
 }
 
+/** Dernier texte cherché, et marque posée par « Retour à la recherche » (kit/rond-retour.tsx) : par onglet (sessionStorage). */
+const CLE_TEXTE = "recherche:texte";
+export const CLE_RETOUR = "recherche:retour";
+
 /** Palette de commandes partagée par toute la zone connectée ; s'ouvre aussi avec ⌘K / Ctrl+K. */
 export function PaletteProvider({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -34,11 +38,33 @@ export function PaletteProvider({ children }: { children: React.ReactNode }) {
   // Élément qui avait le focus à l'ouverture : il le retrouve à la fermeture (Échap, voile, choix).
   const ouvreur = useRef<Element | null>(null);
 
-  const openPalette = useCallback(() => {
+  // Texte de départ de la recherche : vide, sauf au retour d'un résultat (« Retour à la recherche » d'un chantier).
+  const [depart, setDepart] = useState("");
+  const openPalette = useCallback((texte = "") => {
     ouvreur.current = document.activeElement;
+    setDepart(texte);
     setSession((value) => value + 1);
     setOpen(true);
   }, []);
+
+  // Retour d'un chantier ouvert depuis un résultat (kit/rond-retour.tsx pose la marque) : la recherche se rouvre avec le même
+  // texte, et ses résultats. Lu à chaque changement de page ; stockage bloqué : rien ne se rouvre.
+  const pathname = usePathname();
+  useEffect(() => {
+    let texte: string | null = null;
+    try {
+      if (sessionStorage.getItem(CLE_RETOUR) === "1") {
+        sessionStorage.removeItem(CLE_RETOUR);
+        texte = sessionStorage.getItem(CLE_TEXTE) ?? "";
+      }
+    } catch {
+      texte = null;
+    }
+    if (texte === null) return;
+    // Après le rendu de la page retrouvée (jamais pendant l'effet lui-même).
+    const t = setTimeout(() => openPalette(texte), 0);
+    return () => clearTimeout(t);
+  }, [pathname, openPalette]);
 
   /**
    * Après la fermeture, si le focus est tombé sur <body> (ouverture par ⌘K, ou ouvreur disparu), il revient à l'ouvreur, sinon
@@ -73,7 +99,7 @@ export function PaletteProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [openPalette, fermer]);
 
-  const api = useMemo(() => ({ openPalette }), [openPalette]);
+  const api = useMemo(() => ({ openPalette: () => openPalette() }), [openPalette]);
 
   return (
     <PaletteContext.Provider value={api}>
@@ -85,7 +111,7 @@ export function PaletteProvider({ children }: { children: React.ReactNode }) {
         hideTitle
         className="max-lg:m-0 max-lg:h-dvh max-lg:max-h-none max-lg:w-full max-lg:max-w-none max-lg:rounded-none max-lg:border-0 max-lg:pt-[env(safe-area-inset-top)] max-lg:pr-[env(safe-area-inset-right)] max-lg:pb-[env(safe-area-inset-bottom)] max-lg:pl-[env(safe-area-inset-left)]"
       >
-        <PaletteBody key={session} onDone={fermer} />
+        <PaletteBody key={session} onDone={fermer} depart={depart} />
       </Dialog>
     </PaletteContext.Provider>
   );
@@ -127,7 +153,7 @@ function fold(text: string) {
   return text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 }
 
-function PaletteBody({ onDone }: { onDone: () => void }) {
+function PaletteBody({ onDone, depart = "" }: { onDone: () => void; depart?: string }) {
   const router = useRouter();
   const { entreprises, choix, choisir } = useEntreprise();
   const [query, setQuery] = useState("");
@@ -142,6 +168,12 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
   const baseId = useId();
 
   useEffect(() => () => clearTimeout(timer.current), []);
+  // Rouverte au retour d'un résultat : la même recherche repart.
+  useEffect(() => {
+    if (depart) onChange(depart);
+    // Une seule fois, à l'ouverture.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const [actions, pages] = useMemo(() => {
     const q = fold(query.trim());
@@ -176,7 +208,7 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
       commune,
     })),
     ...quotes.map((quote) => ({ id: `${baseId}-d-${quote.id}`, href: `/entreprises/${quote.companyId}/devis/${quote.id}`, kind: "quote" as const, quote })),
-    ...projects.map((project) => ({ id: `${baseId}-r-${project.id}`, href: `/projets/${project.id}`, kind: "project" as const, project })),
+    ...projects.map((project) => ({ id: `${baseId}-r-${project.id}`, href: `/chantiers/${project.id}?depuis=recherche`, kind: "project" as const, project })),
     ...(showAllProjects ? [{ id: `${baseId}-all`, href: allProjectsHref(term, Boolean(choix)), kind: "all-projects" as const }] : []),
     // En dernier, après les résultats : changer le filtre de tout l'appareil n'est jamais l'effet d'Entrée sur une recherche.
     ...choixEntreprise.map(({ entrepriseId, label }) => ({ id: `${baseId}-e-${entrepriseId ?? "toutes"}`, kind: "entreprise" as const, entrepriseId, label })),
@@ -188,6 +220,11 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
 
   function onChange(value: string) {
     setQuery(value);
+    try {
+      sessionStorage.setItem(CLE_TEXTE, value);
+    } catch {
+      // Sans stockage, le retour d'un résultat ne rouvre pas la recherche.
+    }
     setActive(value.trim() ? "premier" : -1);
     clearTimeout(timer.current);
     const term = value.trim();

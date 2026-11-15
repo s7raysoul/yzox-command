@@ -7,7 +7,7 @@ import {
   Settings,
   UserRound,
   SquareKanban,
-  ListChecks,
+  Mailbox,
   Store,
   Users,
   type LucideIcon,
@@ -25,7 +25,8 @@ export const metadata: Metadata = { title: "Chercher" };
 type Outil = { href: string; titre: string; detail: string; icone: LucideIcon };
 
 const CHAQUE_JOUR: Outil[] = [
-  { href: "/tri", titre: "Tri des chantiers", detail: "Garder ou écarter les nouveaux", icone: ListChecks },
+  // Le courrier à poster n'existe encore que sur l'ancien écran du Tri (la nouvelle page de la lettre viendra au lot suivant).
+  { href: "/tri/courrier", titre: "Courrier à poster", detail: "Lettres imprimées à poster", icone: Mailbox },
   { href: "/a-valider", titre: "À valider", detail: "Lettres et relances à relire avant l'envoi", icone: Inbox },
   { href: "/suivi", titre: "Suivi des devis", detail: "Devis envoyés, réponses, chantiers signés", icone: SquareKanban },
   { href: "/agenda", titre: "Délais", detail: "Délais d'offre et fins d'enquête", icone: CalendarDays },

@@ -27,14 +27,28 @@ async function transportFor(companyId: string) {
     .eq("company_id", companyId)
     .maybeSingle();
   if (!data) throw new Error("L'envoi d'e-mails n'est pas configuré pour cette entreprise.");
-  const transport = nodemailer.createTransport({
+  const transport = nodemailer.createTransport(reglagesTransport(data, decryptSecret(data.password_encrypted)));
+  return { transport, settings: data };
+}
+
+/**
+ * Les réglages du transport, les mêmes qu'avant le lot 3 (testés à part, pour qu'ils ne changent pas sans le vouloir) : seule
+ * la connexion est bornée (15 s). Ni délai d'accueil ni délai de silence (socketTimeout) : ce dernier se déclencherait aussi
+ * pendant que le serveur d'envoi analyse le message reçu, avant son « 250 OK » (la norme conseille dix minutes à cet
+ * endroit) ; un serveur lent donnerait « Envoi impossible » pour un e-mail parti, et un second envoi au premier essai suivant.
+ * Ce fichier sert à tous les envois (lettres, offres, devis, relances, récapitulatif).
+ */
+export function reglagesTransport(
+  data: { smtp_host: string; smtp_port: number; smtp_user: string },
+  pass: string,
+) {
+  return {
     host: data.smtp_host,
     port: data.smtp_port,
     secure: data.smtp_port === 465,
-    auth: { user: data.smtp_user, pass: decryptSecret(data.password_encrypted) },
+    auth: { user: data.smtp_user, pass },
     connectionTimeout: 15_000,
-  });
-  return { transport, settings: data };
+  };
 }
 
 /** Vérifie la connexion et l'identifiant auprès du serveur d'envoi. */
@@ -66,8 +80,17 @@ export async function sendCompanyEmail(
   },
 ) {
   const { transport, settings } = await transportFor(companyId);
+  const info = await transport.sendMail(contenuEnvoi(settings, message));
+  return info.messageId;
+}
+
+/** Ce qui part, exactement : expéditeur, destinataire, copie cachée, objet, texte (et le reste s'il y en a). Testé à part. */
+export function contenuEnvoi(
+  settings: { smtp_user: string; from_name: string | null },
+  message: { to: string; subject: string; text: string; html?: string; replyTo?: string; attachments?: { filename: string; content: Buffer; contentType?: string }[] },
+) {
   const from = settings.from_name ? `"${settings.from_name.replace(/"/g, "")}" <${settings.smtp_user}>` : settings.smtp_user;
-  const info = await transport.sendMail({
+  return {
     from,
     to: message.to,
     // Pas de copie cachée quand l'e-mail est adressé à la boîte elle-même (avis d'acceptation d'un devis) : il arriverait en double.
@@ -77,6 +100,5 @@ export async function sendCompanyEmail(
     ...(message.html ? { html: message.html } : {}),
     ...(message.replyTo ? { replyTo: message.replyTo } : {}),
     ...(message.attachments?.length ? { attachments: message.attachments } : {}),
-  });
-  return info.messageId;
+  };
 }

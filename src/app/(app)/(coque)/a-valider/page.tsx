@@ -41,6 +41,7 @@ import { FollowUpItem } from "./followup-item";
 import { FollowUpsButton } from "./followups-button";
 import { LetterCard, type Letter, type LetterGesture } from "./letter-card";
 import { PrepareButton } from "./prepare-button";
+import { ENVOI_EN_COURS, etatEnvoi, texteEnvoi } from "@/offers/texte-envoi";
 
 export const metadata: Metadata = { title: "À valider" };
 
@@ -150,12 +151,17 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
       withMailPromise.then((mail) => loadReadyContacts(supabase, mail, e)),
     ]);
   };
-  const sentQuery = supabase
-    .from("offer_drafts")
-    .select("id, kind, recipient_email, sent_at, project_id, company_id, projects(title, description, nature, commune, project_analyses(summary)), project_contacts(company_ids)")
-    .eq("status", "envoye")
-    // Message commun : une seule ligne, celle de l'entreprise signataire, qui porte le destinataire.
-    .eq("group_member", false);
+  const envoisQuery = () =>
+    supabase
+      .from("offer_drafts")
+      .select("id, kind, status, recipient_email, sent_at, send_error, project_id, company_id, projects(title, description, nature, commune, project_analyses(summary)), project_contacts(company_ids)")
+      .eq("status", "envoye")
+      // Message commun : une seule ligne, celle de l'entreprise signataire, qui porte le destinataire.
+      .eq("group_member", false);
+  const sentQuery = envoisQuery();
+  // Les envois en cours ou non confirmés, lus à part : un envoi non confirmé ancien reste visible, quels que soient les
+  // derniers envois.
+  const suspensQuery = envoisQuery().eq("send_error", ENVOI_EN_COURS);
   const followUpsQuery = supabase
     .from("follow_ups")
     .select(
@@ -175,6 +181,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
     { data: holeRows },
     lusSurAppareil,
     { data: sentRows },
+    { data: suspensRows },
     { data: followUpRows, count: followUpCount },
     { data: companyRows },
     members,
@@ -187,6 +194,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
     supabase.rpc("draft_holes"),
     parEntreprise(appareil),
     (mine ? sentQuery.eq("assigned_to", user.id) : sentQuery).order("sent_at", { ascending: false, nullsFirst: false }).limit(appareil ? ENVOYES_LUS : ENVOYES),
+    (mine ? suspensQuery.eq("assigned_to", user.id) : suspensQuery).order("sent_at", { ascending: true }).limit(200),
     relancesQuery.order("created_at", { ascending: false }).limit(appareil ? RELANCES_LUES : RELANCES),
     // Entreprises, actives ou non : sceaux (lettres avec voisines), signature du texte qui partirait, manques de la fiche.
     supabase.from("companies").select("*").order("name"),
@@ -205,11 +213,11 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
           : f.offer_drafts != null && (f.offer_drafts.company_id === entreprise || (f.offer_drafts.project_contacts?.company_ids.includes(entreprise) ?? false)),
       )
     : (followUpRows ?? []).slice(0, RELANCES);
-  const sent = (
-    entreprise
-      ? (sentRows ?? []).filter((d) => d.company_id === entreprise || (d.project_contacts?.company_ids.includes(entreprise) ?? false))
-      : (sentRows ?? [])
-  ).slice(0, ENVOYES);
+  const pourEntreprise = <T extends { company_id: string; project_contacts: { company_ids: string[] } | null }>(lignes: T[]) =>
+    entreprise ? lignes.filter((d) => d.company_id === entreprise || (d.project_contacts?.company_ids.includes(entreprise) ?? false)) : lignes;
+  // « Envoyés récemment » : les envois confirmés seulement ; les envois en suspens ont leur liste (suspensRows, sans limite des 20).
+  const sent = pourEntreprise((sentRows ?? []).filter((d) => !etatEnvoi(d))).slice(0, ENVOYES);
+  const enSuspens = pourEntreprise(suspensRows ?? []);
   if (readinessError) throw new Error(`À valider : lecture des brouillons impossible : ${readinessError.message}`);
 
   const companies = companyRows ?? [];
@@ -571,41 +579,53 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
           </Panel>
         )}
 
-        {view === null && sent.length > 0 && (
-          <Panel
-            title="Envoyés récemment"
-            flush
-            action={
-              <Link href="/suivi" className={panelLinkClass}>
-                Suivre les réponses
-              </Link>
-            }
-          >
-            <ul className={listClass}>
-              {sent.map((d) => (
-                <li key={d.id}>
-                  <Link href={`/projets/${d.project_id}/offre/${d.company_id}?depuis=a-valider`} className={rowClass}>
-                    <Send className="shrink-0 text-faint max-sm:hidden" aria-hidden />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium text-fg">
-                        {d.projects ? displayHeading(d.projects, { fallback: "Projet" }) : "Projet"}
-                      </span>
-                      <Meta className="mt-0.5">
-                        <MetaItem kind="company" marks={markOf(d.company_id)}>
-                          {companyById.get(d.company_id)?.name}
-                        </MetaItem>
-                        <MetaItem kind="email" title="Destinataire">
-                          {d.recipient_email}
-                        </MetaItem>
-                        <MetaItem kind="date">{d.sent_at && `Envoyé ${relativeDateTime(d.sent_at, today)}`}</MetaItem>
-                      </Meta>
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </Panel>
-        )}
+        {/* Les offres réservées pour l'envoi mais pas confirmées ne sont pas « envoyées » : elles ont leur propre liste, au-dessus. */}
+        {view === null &&
+          [
+            { titre: "Envois en cours ou non confirmés", lignes: enSuspens, suivre: false },
+            { titre: "Envoyés récemment", lignes: sent, suivre: true },
+          ].map(
+            (liste) =>
+              liste.lignes.length > 0 && (
+                <Panel
+                  key={liste.titre}
+                  title={liste.titre}
+                  flush
+                  action={
+                    liste.suivre ? (
+                      <Link href="/suivi" className={panelLinkClass}>
+                        Suivre les réponses
+                      </Link>
+                    ) : undefined
+                  }
+                >
+                  <ul className={listClass}>
+                    {liste.lignes.map((d) => (
+                      <li key={d.id}>
+                        <Link href={`/projets/${d.project_id}/offre/${d.company_id}?depuis=a-valider`} className={rowClass}>
+                          <Send className="shrink-0 text-faint max-sm:hidden" aria-hidden />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-medium text-fg">
+                              {d.projects ? displayHeading(d.projects, { fallback: "Projet" }) : "Projet"}
+                            </span>
+                            <Meta className="mt-0.5">
+                              <MetaItem kind="company" marks={markOf(d.company_id)}>
+                                {companyById.get(d.company_id)?.name}
+                              </MetaItem>
+                              <MetaItem kind="email" title="Destinataire">
+                                {d.recipient_email}
+                              </MetaItem>
+                              {/* Les mots de texte-envoi.ts pour un envoi en suspens ; « Envoyé » seulement pour un envoi confirmé. */}
+                              <MetaItem kind="date">{texteEnvoi(etatEnvoi(d)) ?? (d.sent_at && `Envoyé ${relativeDateTime(d.sent_at, today)}`)}</MetaItem>
+                            </Meta>
+                          </span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </Panel>
+              ),
+          )}
       </div>
     </Revele>
   );

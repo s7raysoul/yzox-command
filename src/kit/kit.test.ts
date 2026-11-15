@@ -26,6 +26,12 @@ const sources = (dir: string) => walk(dir).filter((p) => /\.tsx?$/.test(p) && !p
 const KIT = sources("kit");
 // Écran Aujourd'hui (lot 2) : construit avec les pièces v4, mêmes règles que la coque (sa page garde son titre d'onglet).
 const AUJOURDHUI = [...sources("app/(app)/(coque)/_aujourdhui"), "app/(app)/(coque)/page.tsx"];
+// Lot 3 : le module commun des décisions, la liste des chantiers par étape et la page d'un chantier, mêmes règles.
+const CHANTIERS = [
+  ...sources("app/(app)/_decisions"),
+  ...sources("app/(app)/(coque)/chantiers"),
+  ...sources("app/(app)/(plein-ecran)/chantiers"),
+];
 const COQUE = [...sources("app/(app)/_coque"), ...sources("app/(app)/(coque)/chercher"), "app/(app)/(coque)/layout.tsx", "app/(app)/(plein-ecran)/layout.tsx", "brand/marque.tsx"];
 
 test("nomCourt : le nom court s'il existe, sinon le métier trouvé dans le nom, sinon le nom", () => {
@@ -45,7 +51,7 @@ test("le kit v4 ne dépend jamais du kit v3 (le lot « ménage » supprimera src
 
 test("kit et coque v4 : ni couleur en dur, ni variante dark:, ni texte sous 14 px", () => {
   const found: string[] = [];
-  for (const p of [...KIT, ...COQUE, ...AUJOURDHUI]) {
+  for (const p of [...KIT, ...COQUE, ...AUJOURDHUI, ...CHANTIERS]) {
     const code = read(p);
     if (/#[0-9a-fA-F]{6}\b|\b(rgb|hsl)a?\(/.test(code)) found.push(`${p} : couleur en dur`);
     if (/(^|[^A-Za-z0-9_-])dar[k]:/.test(code)) found.push(`${p} : dark:`);
@@ -248,7 +254,7 @@ test("panneau : le focus d'ouverture va sur « Fermer », jamais sur un choix qu
   const code = readFileSync(join(SRC, "kit/panneau.tsx"), "utf8");
   assert.match(code, /querySelector<HTMLElement>\("\[data-autofocus\]"\) \?\? dialog\.querySelector<HTMLElement>\("\[data-fermer\]"\)/);
   assert.match(code, /data-fermer/);
-  assert.doesNotMatch(readFileSync(join(SRC, "app/(app)/(coque)/_aujourdhui/decisions.tsx"), "utf8"), /data-autofocus/);
+  assert.doesNotMatch(readFileSync(join(SRC, "app/(app)/_decisions/decisions.tsx"), "utf8"), /data-autofocus/);
 });
 
 test("panneau : une option à cocher est lue comme une case, cochée ou non", () => {
@@ -263,7 +269,7 @@ test("avancement : signé = tout fait, arrêté = croix et libellé à l'étape 
   assert.equal((signe.match(/ : fait/g) ?? []).length, 5);
   assert.doesNotMatch(signe, /en cours/);
   const perdu = renderToStaticMarkup(createElement(ProgressionChantier, { etape: 2, arret: "Perdu" }));
-  assert.match(perdu, /Perdu<span class="sr-only"> : arrêté ici/);
+  assert.match(perdu, /Perdu<\/span><span class="sr-only"> : arrêté ici/);
   assert.equal((perdu.match(/ : non atteint/g) ?? []).length, 2);
   const hors = renderToStaticMarkup(createElement(ProgressionChantier, { etape: 9, depuis: 12 }));
   assert.doesNotMatch(hors, /width:calc\(\(100% - 76px\) \* -/);
@@ -317,11 +323,16 @@ test("ligne à décider : le délai entier à droite du lieu, l'objet sur deux l
     garder: { label: "Garder Bex pour Plâtrerie", onClick: () => {} },
   };
   const html = renderToStaticMarkup(createElement(LigneADecider, props));
-  assert.match(html, /whitespace-nowrap[^"]*">Demain 12 h/);
+  // Le délai ne rétrécit pas, et passe sous le lieu faute de place (C1) : le lieu ne rétrécit jamais non plus.
+  assert.match(html, /ml-auto[^"]*shrink-0[^"]*">Demain 12 h/);
+  assert.match(html, /data-ouvre[^>]*class="max-w-full shrink-0/);
   assert.match(html, /line-clamp-2[^"]*">Démolition et construction/);
   // Les ronds sont sur la ligne des entreprises, après l'objet : ils ne prennent pas la largeur du texte.
   assert.ok(html.indexOf("Démolition") < html.indexOf('aria-label="Garder Bex pour Plâtrerie"'));
   const enCours = renderToStaticMarkup(createElement(LigneADecider, { ...props, enCours: true }));
   assert.doesNotMatch(enCours, /aria-label="(Garder|Écarter) Bex/);
-  assert.match(renderToStaticMarkup(createElement(LigneADecider, { ...props, erreur: "Garder Bex n'a pas pu s'enregistrer" })), /role="alert"/);
+  // L'erreur est écrite sur la ligne, sans seconde annonce : le message de retour (zone polie) la lit déjà, une seule fois.
+  const enErreur = renderToStaticMarkup(createElement(LigneADecider, { ...props, erreur: "Garder Bex n'a pas pu s'enregistrer" }));
+  assert.match(enErreur, /Garder Bex n&#x27;a pas pu s&#x27;enregistrer/);
+  assert.doesNotMatch(enErreur, /role="alert"/);
 });

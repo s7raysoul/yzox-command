@@ -43,7 +43,7 @@ async function readContact(supabase: Client, contactId: string) {
 }
 
 function revalidateContact(projectId: string, sent = false) {
-  for (const path of [`/projets/${projectId}/contact`, `/projets/${projectId}`, "/tri", "/tri/courrier", "/a-valider", "/"]) {
+  for (const path of [`/projets/${projectId}/contact`, `/projets/${projectId}`, `/chantiers/${projectId}`, "/chantiers", "/tri", "/tri/courrier", "/a-valider", "/"]) {
     revalidatePath(path);
   }
   if (sent) for (const path of ["/suivi", "/agenda", "/statistiques"]) revalidatePath(path);
@@ -295,10 +295,11 @@ export async function markLettersPosted(ids: string[]): Promise<ContactActionSta
     if (result.error) errors.push(result.error);
     else posted++;
     revalidatePath(`/projets/${letter.project_id}`);
+    revalidatePath(`/chantiers/${letter.project_id}`);
     revalidatePath(`/projets/${letter.project_id}/contact`);
   }
   const skipped = list.length - (letters ?? []).length;
-  for (const path of ["/tri", "/tri/courrier", "/a-valider", "/", "/suivi", "/agenda", "/statistiques"]) revalidatePath(path);
+  for (const path of ["/tri", "/tri/courrier", "/a-valider", "/", "/chantiers", "/suivi", "/agenda", "/statistiques"]) revalidatePath(path);
 
   const s = posted > 1 ? "s" : "";
   const message = posted > 0 ? `${posted} lettre${s} marquée${s} comme postée${s} : le suivi démarre aujourd'hui.` : undefined;

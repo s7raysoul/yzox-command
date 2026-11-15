@@ -39,13 +39,15 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 }
 
 /** Retour vers la fiche du lieu, avec l'origine qu'elle avait (« Tri », la liste de Projets…), comme le retour de la fiche. */
-function projectBack(id: string, depuis: unknown, liste: unknown) {
+function projectBack(id: string, depuis: unknown, liste: unknown, retour: unknown) {
   const value = typeof depuis === "string" ? depuis : null;
+  // Ouvert depuis la page d'un chantier (lot 3) : le retour y ramène, avec l'origine qu'elle avait (Aujourd'hui, Chantiers).
+  if (retour === "chantier") return `/chantiers/${id}${value ? `?depuis=${encodeURIComponent(value)}` : ""}`;
   const origin = originHref(value);
-  if (!origin) return `/projets/${id}`;
+  if (!origin) return `/chantiers/${id}`;
   const query = new URLSearchParams({ depuis: originParam(value) ?? origin.origin });
   if (origin.origin === "projets" && typeof liste === "string" && liste) query.set("liste", liste);
-  return `/projets/${id}?${query.toString()}`;
+  return `/chantiers/${id}?${query.toString()}`;
 }
 
 export default async function ContactPage({
@@ -53,9 +55,9 @@ export default async function ContactPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ depuis?: string | string[]; liste?: string | string[] }>;
+  searchParams: Promise<{ depuis?: string | string[]; liste?: string | string[]; retour?: string | string[] }>;
 }) {
-  const [{ id }, { depuis, liste }] = await Promise.all([params, searchParams]);
+  const [{ id }, { depuis, liste, retour }] = await Promise.all([params, searchParams]);
   if (!UUID_RE.test(id)) notFound();
   const { supabase } = await requireUser();
   const [project, { data: contact }, { data: matches }] = await Promise.all([
@@ -65,7 +67,7 @@ export default async function ContactPage({
   ]);
   if (!project) notFound();
   const heading = displayHeading(project, { fallback: "Chantier" });
-  const back = { href: projectBack(id, depuis, liste), label: "Projet" };
+  const back = { href: projectBack(id, depuis, liste, retour), label: "Chantier" };
 
   if (!contact) {
     return (

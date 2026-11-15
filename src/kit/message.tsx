@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "./cn";
@@ -24,15 +25,22 @@ import { cn } from "./cn";
 export function MessageRetour({
   texte,
   onAnnuler,
+  voir,
   className,
   ...props
-}: { texte: string; onAnnuler?: () => void; className?: string } & Omit<React.HTMLAttributes<HTMLDivElement>, "className">) {
+}: { texte: string; onAnnuler?: () => void; voir?: string; className?: string } & Omit<React.HTMLAttributes<HTMLDivElement>, "className">) {
   return (
     <div
       className={cn("flex min-h-14 items-center justify-between gap-2 rounded-tuile bg-encre py-1 pr-2 pl-[18px] text-courant font-semibold text-fond shadow-flottante", className)}
       {...props}
     >
       <span className="min-w-0 py-2">{texte}</span>
+      {/* « Voir » : où est passé ce dont parle le message (un chantier gardé, rangé dans une autre liste). */}
+      {voir && (
+        <Link href={voir} className="flex min-h-12 shrink-0 items-center rounded-full px-3 font-extrabold text-message-lien outline-fond hover:bg-fond/10">
+          Voir
+        </Link>
+      )}
       {onAnnuler && (
         <button type="button" onClick={onAnnuler} className="min-h-12 shrink-0 rounded-full px-3.5 font-extrabold text-message-lien outline-fond hover:bg-fond/10">
           Annuler
@@ -52,13 +60,18 @@ type Options = {
    */
   onFin?: () => void;
   duree?: number;
+  /** Adresse de « Voir », à côté d'« Annuler » : là où se trouve maintenant ce dont parle le message. */
+  voir?: string;
   /** Le message suit les changements de page (redirection, tour guidé) et reste le temps prévu (règle 4). */
   suivre?: boolean;
 };
 type Message = { id: number; texte: string; page: string } & Options;
 type Montrer = (texte: string, options?: Options) => void;
 
-type Contexte = { message: Message | null; montrer: Montrer; retirer: (fin: boolean) => void; pause: (oui: boolean) => void };
+/** Pourquoi un message est en pause : « survol » (pointeur ou clavier, plafonné à PAUSE_MAX), « panneau » (sans plafond). */
+export type CausePause = "survol" | "panneau";
+
+type Contexte = { message: Message | null; montrer: Montrer; retirer: (fin: boolean) => void; pause: (oui: boolean, cause?: CausePause) => void };
 const Contexte = createContext<Contexte | null>(null);
 
 /** Montre un message de retour ; à appeler sous MessagesProvider (posé par (app)/layout.tsx). */
@@ -72,13 +85,16 @@ export function useMessage(): Montrer {
  * Met le message affiché en pause (true) ou le relance (false) : un panneau qui travaille sur la décision du message (« Changer »)
  * l'empêche de finir, et donc de retirer la ligne, tant qu'il est ouvert. Sans message, rien.
  */
-export function usePauseMessage(): (oui: boolean) => void {
+export function usePauseMessage(): (oui: boolean, cause?: CausePause) => void {
   const contexte = useContext(Contexte);
   if (!contexte) throw new Error("usePauseMessage() doit être appelé sous <MessagesProvider>.");
   return contexte.pause;
 }
 
-/** Un message à la fois : le suivant remplace le précédent. 3,6 s par défaut, 6 s avec « Annuler », sans compter les pauses. */
+/** Un message à la fois : le suivant remplace le précédent. 3,6 s par défaut, 8 s avec « Annuler », sans compter les pauses. */
+/** Durée maximale d'une pause au survol ou au clavier (relecture 7, B7). */
+export const PAUSE_MAX = 10_000;
+
 export function MessagesProvider({ children }: { children: React.ReactNode }) {
   const [message, setMessage] = useState<Message | null>(null);
   const courant = useRef<Message | null>(null);
@@ -86,6 +102,10 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
   const reste = useRef(0);
   const depart = useRef(0);
   const enPause = useRef(false);
+  /** Ce qui tient le message en pause : le pointeur ou le clavier sur lui (« survol »), un panneau ouvert qui en dépend. */
+  const causes = useRef(new Set<CausePause>());
+  /** La pause (pointeur ou clavier sur le message) dure 10 s au plus : un message ne reste jamais figé sous un pointeur oublié. */
+  const plafond = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suivant = useRef(0);
   const pathname = usePathname();
 
@@ -97,6 +117,8 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
   /** Retire le message affiché ; fin : il part sans annulation (son onFin est appelé). */
   const retirer = useCallback((fin: boolean) => {
     arreter();
+    causes.current.clear();
+    enPause.current = false;
     const parti = courant.current;
     courant.current = null;
     setMessage(null);
@@ -120,23 +142,44 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
       courant.current = nouveau;
       setMessage(nouveau);
       avant?.onFin?.();
-      reste.current = options?.duree ?? (options?.annuler ? 6000 : 3600);
+      // 8 s avec « Annuler » : le temps de le lire et de l'atteindre au téléphone (ergonome, B2).
+      reste.current = options?.duree ?? (options?.annuler ? 8000 : 3600);
       enPause.current = false;
+      causes.current.clear();
       lancer();
     },
     [lancer],
   );
 
   const pause = useCallback(
-    (oui: boolean) => {
-      if (!courant.current || oui === enPause.current) return;
-      enPause.current = oui;
-      if (oui) {
+    (oui: boolean, cause: CausePause = "survol") => {
+      if (!courant.current) return;
+      const avant = causes.current.size > 0;
+      if (oui) causes.current.add(cause);
+      else causes.current.delete(cause);
+      const apres = causes.current.size > 0;
+      enPause.current = apres;
+      if (plafond.current) clearTimeout(plafond.current);
+      plafond.current = null;
+      if (apres && !avant) {
         arreter();
         reste.current = Math.max(1200, reste.current - (Date.now() - depart.current));
-      } else lancer();
+      } else if (!apres && avant) lancer();
+      // Plafond de PAUSE_MAX seulement pour une pause due au pointeur ou au clavier : passé ce temps, le message s'en va (sans
+      // annulation, sa décision tient) et la carte décidée rejoint sa colonne. Tant qu'un panneau qui en dépend est ouvert
+      // (« Changer »), le message et son « Annuler » restent, sans plafond.
+      if (apres && !causes.current.has("panneau")) {
+        const enPauseDe = courant.current;
+        plafond.current = setTimeout(() => {
+          plafond.current = null;
+          if (courant.current !== enPauseDe || causes.current.has("panneau")) return;
+          causes.current.clear();
+          enPause.current = false;
+          retirer(true);
+        }, PAUSE_MAX);
+      }
     },
-    [lancer],
+    [lancer, retirer],
   );
 
   // Changement de page : le message part, sans annulation possible (ZoneMessages ne montre que le message de la page
@@ -152,7 +195,13 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
     return () => clearTimeout(efface);
   }, [pathname]);
 
-  useEffect(() => arreter, []);
+  useEffect(
+    () => () => {
+      arreter();
+      if (plafond.current) clearTimeout(plafond.current);
+    },
+    [],
+  );
 
   const affiche = message && (message.suivre || message.page === pathname) ? message : null;
   const valeur = useMemo(() => ({ message: affiche, montrer, retirer, pause }), [affiche, montrer, retirer, pause]);
@@ -168,6 +217,39 @@ export function ZoneMessages() {
   const contexte = useContext(Contexte);
   if (!contexte) throw new Error("<ZoneMessages> doit être sous <MessagesProvider>.");
   const { message, montrer, retirer, pause } = contexte;
+  const zone = useRef<HTMLDivElement>(null);
+
+  // Tant qu'un message est affiché, sa hauteur est réservée en bas de la page (--message-reserve, lue par le padding de main et
+  // le défilement) : on peut toujours faire remonter la dernière ligne et ses boutons ✕ ✓ au-dessus du message (B2).
+  useEffect(() => {
+    const racine = document.documentElement;
+    const el = zone.current?.firstElementChild as HTMLElement | null | undefined;
+    if (!message || !el) {
+      racine.style.removeProperty("--message-reserve");
+      return;
+    }
+    const mesurer = () => racine.style.setProperty("--message-reserve", `${Math.ceil(el.getBoundingClientRect().height) + 16}px`);
+    mesurer();
+    // Au téléphone, une ligne de liste que le message vient couvrir (ses ✕ ✓) remonte juste au-dessus de lui. Mesuré une fois
+    // l'entrée du message finie (250 ms), puis encore après la réponse du serveur, qui redessine la liste et peut la décaler.
+    const remonter = () => {
+      if (!window.matchMedia("(width < 64rem)").matches) return;
+      const m = el.getBoundingClientRect();
+      const couvertes = [...document.querySelectorAll("main [data-ligne]")].map((l) => l.getBoundingClientRect()).filter((r) => r.bottom > m.top && r.top < m.bottom);
+      if (couvertes.length === 0) return;
+      const bas = Math.max(...couvertes.map((r) => r.bottom));
+      const reduit = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      window.scrollBy({ top: bas - m.top + 8, behavior: reduit ? "auto" : "smooth" });
+    };
+    const minuteurs = [setTimeout(remonter, 300), setTimeout(remonter, 1500)];
+    const observateur = new ResizeObserver(mesurer);
+    observateur.observe(el);
+    return () => {
+      for (const m of minuteurs) clearTimeout(m);
+      observateur.disconnect();
+      racine.style.removeProperty("--message-reserve");
+    };
+  }, [message]);
 
   async function annuler(m: Message) {
     retirer(false);
@@ -187,6 +269,7 @@ export function ZoneMessages() {
 
   return (
     <div
+      ref={zone}
       role="status"
       aria-live="polite"
       className="pointer-events-none fixed right-4 bottom-[calc(var(--onglets-reserve)+var(--bas-reserve)+var(--zone-bas)+16px)] left-[calc(var(--menu-largeur)+16px)] z-40 flex justify-center lg:left-[calc(var(--menu-largeur)+28px)] lg:justify-start"
@@ -196,6 +279,7 @@ export function ZoneMessages() {
           key={message.id}
           texte={message.texte}
           onAnnuler={message.annuler ? () => void annuler(message) : undefined}
+          voir={message.voir}
           onPointerEnter={() => pause(true)}
           onPointerLeave={() => pause(false)}
           onFocus={() => pause(true)}

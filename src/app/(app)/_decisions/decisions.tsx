@@ -1,12 +1,11 @@
 "use client";
 
-import { CalendarClock, Check, FileX, History, Layers, X } from "lucide-react";
+import { CalendarClock, Check, FileX, History, Layers, RotateCcw } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
+import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Material } from "@/brand/material";
 import {
   ajouterJours,
-  entreprisesCochees,
   jourDelaiOffre,
   jourLong,
   listeCourte,
@@ -16,19 +15,34 @@ import {
   nomClient,
   titreAffiche,
 } from "@/chantiers/aujourdhui";
-import { NON_COCHEES, PERTINENCES, type LigneChantier } from "@/chantiers/rail";
+import type { LigneChantier } from "@/chantiers/rail";
 import { Bouton } from "@/kit/bouton";
 import { iconeDuMetier } from "@/kit/icone-entreprise";
 import { useMessage, usePauseMessage } from "@/kit/message";
 import { Option, OptionCase, Panneau } from "@/kit/panneau";
 import { dismissReadyQuote, undoDismissReadyQuote } from "@/today/actions";
-import { discardProject, decideLiasse, snoozeProject, undoDecision, undoLiasse, type TriageReason, type TriageResult, type TriageUndo } from "../tri/actions";
-import { garderChantier, lireGroupe, type ChantierDuGroupe } from "./actions";
+import {
+  discardProject,
+  decideLiasse,
+  snoozeProject,
+  undoDecision,
+  undoLiasse,
+  type TriageReason,
+  type TriageResult,
+  type TriageUndo,
+} from "../(coque)/tri/actions";
+import { garderChantier, lireGroupe, remettreATrier, type ChantierDuGroupe } from "./actions";
 import { annulerPile, etatApresEchec, pileApresChangement, planChangement, type Pas } from "./changer";
 import { placerLignes } from "./places";
+import { avisPortee, entreprisesDuGeste } from "./regle";
+import { texteSuiteGarde, type SuiteGarde } from "./suite-garde";
+import { texteApresReprise, texteConfirmation, texteSuppression, type Reprise } from "./reprise";
+import { raisonDe } from "./raison";
 
-// Décisions de l'écran Aujourd'hui, partagées par les cartes du téléphone et les colonnes de l'ordinateur (les deux sont rendues,
-// une seule est visible) : un seul état, un seul jeu de panneaux.
+// Module commun des décisions (lot 3) : les gestes d'Aujourd'hui (cartes du téléphone et colonnes de l'ordinateur, rendues
+// toutes deux, une seule visible), de la liste des chantiers par étape (/chantiers) et de la page d'un chantier
+// (/chantiers/[id]) passent par ce seul fournisseur : un seul état, un seul jeu de panneaux, et regle.ts pour ce que l'écran
+// suppose de la portée d'une décision (la base et les actions du Tri la supposent aussi). Un écran ne copie jamais ces gestes : il pose <Decisions> et appelle useDecisions().
 //
 // Règles du kit (src/kit/message.tsx) : la décision s'écrit en base au moment du geste, par les actions du Tri ; « Annuler »
 // la défait par une action serveur (undoDecision, undoLiasse, undoDismissReadyQuote) ; onFin ne sert qu'à retirer la ligne
@@ -42,11 +56,14 @@ import { placerLignes } from "./places";
 export type EntrepriseCourte = { id: string; court: string; material: Material };
 /** Un groupe à mettre de côté en bloc (chiffres.groupes) : ceux que decide_liasse vise. */
 export type Groupe = { groupe: "autre_metier" | "sans_contact"; n: number };
-/** Les listes à décider de l'écran : leurs places sont comptées à part. */
-export type ListeDecidable = "trier" | "decider";
+/**
+ * Les listes à décider de l'écran : leurs places sont comptées à part. « page » : la page d'un chantier (une seule ligne) ;
+ * « autres » : une liste hors des étapes (plus tard, délai encore loin…).
+ */
+export type ListeDecidable = "trier" | "decider" | "page" | "autres";
 
 type Decision = "garde" | "ecarte" | "plus_tard";
-type EnPlace = {
+export type EnPlace = {
   ligne: LigneChantier;
   liste: ListeDecidable;
   decision: Decision;
@@ -62,14 +79,33 @@ type EnPlace = {
   epinglee?: boolean;
   aRetirer?: boolean;
 };
-type Resultat = TriageResult & { entreprises?: string[]; reseau?: boolean };
+type Resultat = TriageResult & { entreprises?: string[]; reseau?: boolean; suite?: SuiteGarde | null };
 
 type Contexte = {
   /** Lignes à montrer : celles de la lecture, avec les lignes décidées restées à leur place (elles comptent dans le plafond). */
   affichees: (lignes: readonly LigneChantier[], max: number | "toutes", liste: ListeDecidable) => { ligne: LigneChantier; enPlace: EnPlace | null }[];
   garder: (ligne: LigneChantier, index: number, liste: ListeDecidable) => void;
   ecarter: (ligne: LigneChantier, index: number, liste: ListeDecidable) => void;
+  /** « Plus tard » directement (la page d'un chantier l'offre à côté d'« Écarter ») ; sans date possible, rien ne s'ouvre. */
+  plusTard: (ligne: LigneChantier, index: number, liste: ListeDecidable) => void;
+  /** Un « Plus tard » est-il possible pour cette ligne (une date avant la fermeture, ou le permis à Vaud) ? */
+  plusTardPossible: (ligne: LigneChantier) => boolean;
   changer: (cle: string) => void;
+  /**
+   * Les lignes décidées tenues à leur place (dans la liste où on les a décidées) tant que leur message est là : elles ne
+   * comptent plus dans le nombre de leur liste, et n'apparaissent pas ailleurs (relue, la ligne a déjà changé d'étape).
+   */
+  tenues: ReadonlySet<string>;
+  /** La décision prise sur cette ligne pendant que son message est là (écriture en cours, entreprises, « Changer »). */
+  etatDe: (cle: string) => EnPlace | null;
+  /**
+   * « Remettre à trier » un chantier décidé (gardé, écarté, plus tard, mis de côté) : la décision que l'écran montre
+   * (reprise.decidedAt) est défaite par remettreATrier, et ses lettres et offres jamais envoyées sont supprimées ; s'il y en a,
+   * un panneau dit d'abord lesquelles. L'écran ne propose le geste que si le serveur l'a jugé possible (reprise.ts).
+   */
+  reprendre: (ligne: LigneChantier, reprise: Reprise) => void;
+  /** Un « Remettre à trier » est en cours pour cette ligne. */
+  reprise: (cle: string) => "en_cours" | null;
   mettreDeCote: (groupes: readonly Groupe[]) => void;
   /** « Ne pas l'envoyer » d'un devis prêt jamais envoyé (panneau, puis « Annuler »). */
   nePasEnvoyer: (ligne: LigneChantier) => void;
@@ -130,12 +166,21 @@ export function Decisions({
   jour,
   entreprises,
   entrepriseChoisie,
+  idEntrepriseChoisie = null,
+  envoisEnSuspens = {},
   children,
 }: {
   jour: string;
   entreprises: EntrepriseCourte[];
   /** Nom court de l'entreprise choisie ; null pour toutes. */
   entrepriseChoisie: string | null;
+  /** Identifiant de l'entreprise choisie (la règle de regle.ts le lit). */
+  idEntrepriseChoisie?: string | null;
+  /**
+   * Les offres réservées pour l'envoi mais pas confirmées (« chantier:entreprise » → en cours, non confirmé) : « Changer » le
+   * dit avec les mots de texte-envoi.ts, jamais « Déjà contacté par elle ».
+   */
+  envoisEnSuspens?: Readonly<Record<string, "en_cours" | "non_confirme">>;
   children: React.ReactNode;
 }) {
   const montrer = useMessage();
@@ -160,6 +205,11 @@ export function Decisions({
   const [choixGroupes, setChoixGroupes] = useState<readonly Groupe[] | null>(null);
   const [devis, setDevis] = useState<LigneChantier | null>(null);
   const [enCours, setEnCours] = useState(false);
+  const [reprises, setReprises] = useState<Set<string>>(new Set());
+  // Annonce discrète, pour les lecteurs d'écran, d'une erreur qui n'a pas pris la place du message affiché (M7).
+  const [annonce, setAnnonce] = useState<{ n: number; texte: string } | null>(null);
+  const annoncer = useCallback((texte: string) => setAnnonce((a) => ({ n: (a?.n ?? 0) + 1, texte })), []);
+  const [aReprendre, setAReprendre] = useState<{ ligne: LigneChantier; reprise: Reprise } | null>(null);
   const derniersAppuis = useRef(new Map<string, number>());
   const jetons = useRef(0);
 
@@ -167,7 +217,8 @@ export function Decisions({
   const nomsDe = useCallback((ids: readonly string[]) => ids.flatMap((id) => (parId.has(id) ? [parId.get(id)!.court] : [])), [parId]);
   const noms = useCallback((ids: readonly string[]) => listeNoms(nomsDe(ids)), [nomsDe]);
   const nomsLigne = useCallback((ids: readonly string[]) => listeCourte(nomsDe(ids), entrepriseChoisie), [nomsDe, entrepriseChoisie]);
-  const cochees = useCallback((ligne: LigneChantier) => entreprisesCochees(ligne).filter((id) => parId.has(id)), [parId]);
+  const connues = useMemo(() => new Set(parId.keys()), [parId]);
+  const cochees = useCallback((ligne: LigneChantier) => entreprisesDuGeste(ligne, connues, idEntrepriseChoisie), [connues, idEntrepriseChoisie]);
 
   const poser = useCallback((valeur: EnPlace) => setEnPlace((m) => new Map(m).set(valeur.ligne.cle, valeur)), []);
   /** Met à jour la ligne seulement si elle porte encore cette décision. */
@@ -251,9 +302,13 @@ export function Decisions({
       entreprises: string[];
       texte: string;
       ecrire: () => Promise<Resultat>;
+      /** « Voir » dans le message : là où le chantier se trouve maintenant. */
+      voir?: string;
       motsAttendus: string[];
       /** « Garder Onex » : pour dire l'erreur sur la ligne. */
       geste: string;
+      /** Le message juste une fois la réponse arrivée (ce qui s'est vraiment passé) ; null : le premier reste. */
+      texteApres?: (r: Resultat) => string | null;
     }) => {
       const { ligne, liste, index, decision, texte } = args;
       const cle = ligne.cle;
@@ -264,7 +319,10 @@ export function Decisions({
       let annule = false;
       // Le message de cette décision remplacé par un mot plus juste (avis du serveur) : sa fin ne retire pas la ligne.
       let ignorerFin = false;
+      // Le message de ce geste est-il encore celui affiché ? Un autre geste a pu en montrer un entre-temps (avec son « Annuler »).
+      let affiche = true;
       const fin = () => {
+        affiche = false;
         if (ignorerFin) {
           ignorerFin = false;
           return;
@@ -282,40 +340,57 @@ export function Decisions({
         }
         return annulerLigne({ ligne, liste, index }, [{ undo: r.undo, entreprises: r.entreprises ?? args.entreprises }], jeton);
       };
-      montrer(texte, { annuler, onFin: fin });
+      montrer(texte, { annuler, onFin: fin, voir: args.voir });
       void promesse.then((r) => {
         if (annule) return;
         if (r.error || !r.undo) {
           retirerSi(cle, jeton);
           const erreur = r.error ?? "Enregistrement impossible : réessayez.";
-          direErreur(cle, r.reseau ? erreur : `${args.geste} n'a pas pu s'enregistrer : ${erreur}`);
+          const texteErreur = r.reseau ? erreur : `${args.geste} n'a pas pu s'enregistrer : ${erreur}`;
+          direErreur(cle, texteErreur);
+          // Le message de réussite de ce geste (« … gardé pour … », avec « Annuler ») cède la place à l'erreur ; jamais celui d'un
+          // autre geste montré depuis (son « Annuler » resterait perdu) : l'erreur est alors dite sur la ligne seulement.
+          if (affiche) {
+            ignorerFin = true;
+            montrer(texteErreur);
+          } else {
+            // Le message d'un autre geste reste (avec son « Annuler ») : l'erreur est écrite sur la ligne, et lue une fois ici.
+            annoncer(texteErreur);
+          }
           if (r.reseau) router.refresh();
           return;
         }
         majSi(cle, jeton, { pile: [{ undo: r.undo, entreprises: r.entreprises ?? args.entreprises }], enCours: false, entreprises: r.entreprises ?? args.entreprises });
         const avis = avisDe(r.message, args.motsAttendus);
-        if (avis) {
+        const apres = args.texteApres?.(r) ?? null;
+        // L'avis du serveur, sinon la suite réelle du geste ; seulement si ce message est encore celui de ce geste.
+        const juste = avis ?? (apres && apres !== texte && affiche ? apres : null);
+        if (juste) {
           ignorerFin = true;
-          montrer(avis, { annuler, onFin: fin });
+          montrer(juste, { annuler, onFin: fin, voir: args.voir });
+          // L'avis est le message de ce même geste.
+          affiche = true;
         }
       });
     },
-    [annulerLigne, direErreur, majSi, montrer, poser, retirerSi, router],
+    [annoncer, annulerLigne, direErreur, majSi, montrer, poser, retirerSi, router],
   );
 
   const garderPour = useCallback(
     (ligne: LigneChantier, index: number, liste: ListeDecidable, ids: string[]) => {
       if (!ligne.projectId) return;
       const projectId = ligne.projectId;
-      const offre = ligne.sorte === "appel_offres" ? " : l'offre est à préparer" : "";
       decider({
         ligne,
         liste,
         index,
         decision: "garde",
         entreprises: ids,
-        texte: `${nomDe(ligne)} gardé pour ${noms(ids)}${offre}`,
+        texte: texteGarde(ligne, noms(ids)),
+        // Sur une liste, « Voir » mène au chantier (rangé dans Gardé) ; sur sa propre page, inutile.
+        voir: liste === "page" ? undefined : `/chantiers/${projectId}`,
         ecrire: () => garderChantier(projectId, ids),
+        texteApres: (r) => texteGarde(ligne, noms(r.entreprises ?? ids), r.suite),
         motsAttendus: ["Gardé"],
         geste: `Garder ${nomDe(ligne)}`,
       });
@@ -353,23 +428,80 @@ export function Decisions({
     [enPlace],
   );
 
+  const plusTardPossible = useCallback((ligne: LigneChantier) => datesPlusTard(ligne, jour).length > 0 || permisVaud(ligne), [jour]);
+
+  const plusTardDirect = useCallback<Contexte["plusTard"]>(
+    (ligne, index, liste) => {
+      if (enPlace.has(ligne.cle) || !plusTardPossible(ligne)) return;
+      setAEcarter({ ligne, index, liste, vue: "plus_tard" });
+    },
+    [enPlace, plusTardPossible],
+  );
+
+  /**
+   * Remet à trier : la décision montrée est défaite (tout ou rien, côté serveur). Le message dit où le chantier se trouve
+   * maintenant, relu sur le serveur (Nouveau, Délai encore loin, Fermés sans décision…) ; un échec est dit sur la ligne et
+   * dans le message, et la page se relit. Rien n'est gardé en mémoire après coup : l'écran montre ce que la base dit.
+   */
+  const remettre = useCallback(
+    async (ligne: LigneChantier, reprise: Reprise) => {
+      if (!ligne.projectId) return;
+      const cle = ligne.cle;
+      if (reprises.has(cle)) return;
+      setReprises((m) => new Set(m).add(cle));
+      direErreur(cle, null);
+      const projectId = ligne.projectId;
+      // L'annonce : exactement ce que l'écran a montré (la décision, les lettres et offres comptées dans le panneau).
+      const annonce = { decidedAt: reprise.decidedAt, brouillons: reprise.brouillons, messages: reprise.messages };
+      const r = await remettreATrier(projectId, annonce, idEntrepriseChoisie).catch(() => ({ error: RESEAU }) as const);
+      setReprises((m) => {
+        const suite = new Set(m);
+        suite.delete(cle);
+        return suite;
+      });
+      if ("error" in r) {
+        const texte = `${nomDe(ligne)} n'a pas été remis à trier : ${r.error}`;
+        direErreur(cle, texte);
+        montrer(texte);
+      } else {
+        montrer(texteApresReprise(nomDe(ligne), r));
+      }
+      router.refresh();
+    },
+    [direErreur, idEntrepriseChoisie, montrer, reprises, router],
+  );
+
+  const reprendre = useCallback<Contexte["reprendre"]>(
+    (ligne, reprise) => {
+      // Une confirmation dès que le geste supprime ou efface quelque chose (lettre, offre, raison, note, date de report).
+      if (texteConfirmation(reprise)) return setAReprendre({ ligne, reprise });
+      void remettre(ligne, reprise);
+    },
+    [remettre],
+  );
+
   const changer = useCallback<Contexte["changer"]>(
     (cle) => {
       const p = enPlace.get(cle);
       if (!p || p.enCours || p.pile.length === 0) return;
-      // Figé dès l'ouverture : la décision en place (sa pile, ses entreprises). La ligne est épinglée et le message en pause :
-      // ni l'une ni l'autre ne partent tant que le panneau est ouvert.
+      // Figé dès l'ouverture : la décision en place (sa pile, ses entreprises). La ligne est épinglée et le message en pause
+      // « panneau » : ni l'une ni l'autre ne partent tant que le panneau est ouvert (sans le plafond de 10 s, qui ne vaut que
+      // pour le pointeur et le clavier).
       setAChanger({ mode: "changer", ligne: p.ligne, index: p.index, liste: p.liste, coches: p.entreprises, avant: { entreprises: p.entreprises, pile: p.pile, jeton: p.jeton } });
       majSi(cle, p.jeton, { epinglee: true });
-      pauseMessage(true);
+      pauseMessage(true, "panneau");
     },
     [enPlace, majSi, pauseMessage],
   );
 
+  // Le composant disparaît panneau « Changer » ouvert (changement de page, d'entreprise) : la pause « panneau » est relâchée,
+  // pour que le message ne reste jamais bloqué.
+  useEffect(() => () => pauseMessage(false, "panneau"), [pauseMessage]);
+
   /** Le panneau « Changer » se ferme : la ligne n'est plus épinglée (elle part si son message a fini), le message repart. */
   const lacherChangement = useCallback(
     (ch: NonNullable<typeof aChanger>, confirme: boolean) => {
-      pauseMessage(false);
+      pauseMessage(false, "panneau");
       if (!ch.avant) return;
       const { jeton } = ch.avant;
       const cle = ch.ligne.cle;
@@ -428,7 +560,6 @@ export function Decisions({
           })()
     ).catch((): Resultat => ({ error: RESEAU, reseau: true }));
     let annule = false;
-    const offre = ligne.sorte === "appel_offres" ? " : l'offre est à préparer" : "";
     const annuler = async () => {
       annule = true;
       const r = await promesse;
@@ -440,11 +571,32 @@ export function Decisions({
       }
       return annulerLigne(place, avant.pile, jeton);
     };
-    montrer(`${nomDe(ligne)} gardé pour ${noms(coches)}${offre}`, { annuler, onFin: () => retirerSi(cle, jeton) });
+    // Le message de ce changement est-il encore affiché ? Sa suite réelle (B5) ne remplace jamais le message d'un autre geste.
+    let affiche = true;
+    let remplace = false;
+    const texteAvant = texteGarde(ligne, noms(coches));
+    const options = {
+      annuler,
+      onFin: () => {
+        if (remplace) {
+          remplace = false;
+          return;
+        }
+        affiche = false;
+        retirerSi(cle, jeton);
+      },
+      voir: liste === "page" ? undefined : `/chantiers/${projectId}`,
+    };
+    montrer(texteAvant, options);
     void promesse.then((r) => {
       if (annule) return;
       if (!r.error && r.undo) {
         majSi(cle, jeton, { pile: pileApresChangement(avant.pile, plan, r.undo, coches), enCours: false });
+        const apres = texteGarde(ligne, noms(coches), r.suite);
+        if (affiche && apres !== texteAvant) {
+          remplace = true;
+          montrer(apres, options);
+        }
         return;
       }
       const erreur = r.error ?? "Enregistrement impossible : réessayez.";
@@ -503,7 +655,7 @@ export function Decisions({
 
   const ouvrirGroupe = useCallback((g: Groupe["groupe"], n: number) => {
     setGroupe({ groupe: g, n, lu: null, aPart: new Set(), erreur: null });
-    void lireGroupe(g)
+    void lireGroupe(g, idEntrepriseChoisie)
       .catch(() => ({ error: "Lecture impossible. Vérifiez la connexion et réessayez." }) as const)
       .then((r) => {
         setGroupe((avant) => {
@@ -513,7 +665,7 @@ export function Decisions({
           return { ...avant, lu: { total: ok.total, chantiers: ok.chantiers } };
         });
       });
-  }, []);
+  }, [idEntrepriseChoisie]);
 
   const mettreDeCote = useCallback<Contexte["mettreDeCote"]>(
     (groupes) => {
@@ -587,7 +739,13 @@ export function Decisions({
       affichees,
       garder,
       ecarter,
+      plusTard: plusTardDirect,
+      plusTardPossible,
       changer,
+      etatDe: (cle) => enPlace.get(cle) ?? null,
+      tenues: new Set(enPlace.keys()),
+      reprendre,
+      reprise: (cle) => (reprises.has(cle) ? "en_cours" : null),
       mettreDeCote,
       nePasEnvoyer: (ligne) => setDevis(ligne),
       noms,
@@ -595,32 +753,26 @@ export function Decisions({
       cochees,
       erreurDe: (cle) => erreurs.get(cle) ?? null,
     }),
-    [affichees, garder, ecarter, changer, mettreDeCote, noms, nomsLigne, cochees, erreurs],
+    [affichees, garder, ecarter, plusTardDirect, plusTardPossible, changer, enPlace, reprendre, reprises, mettreDeCote, noms, nomsLigne, cochees, erreurs],
   );
 
   const l = aEcarter?.ligne;
-  const demain = ajouterJours(jour, 1);
-  const dans180 = ajouterJours(jour, 180);
-  // Un appel d'offres ne revient jamais après sa fermeture : aucune date de retour au-delà du jour du délai d'offre.
-  const fermeture = l?.sorte === "appel_offres" ? jourDelaiOffre(l) : null;
-  const avantFermeture = (until: string) => !fermeture || until <= fermeture;
-  const permis = l?.canton === "VD" && l.sorte === "enquete";
-  const finEnquete = l?.finEnquete && l.finEnquete >= demain && l.finEnquete <= dans180 ? l.finEnquete : null;
-  const dansUneSemaine = ajouterJours(jour, 7);
-  const dansUnMois = ajouterJours(jour, 30);
-  const datesPlusTard = [
-    { titre: "Dans une semaine", until: dansUneSemaine },
-    ...(finEnquete ? [{ titre: "À la fin de l'enquête", until: finEnquete }] : []),
-    ...(!finEnquete && !permis ? [{ titre: "Dans un mois", until: dansUnMois }] : []),
-  ].filter((d) => avantFermeture(d.until) && d.until >= demain);
-  const plusTardPossible = datesPlusTard.length > 0 || permis;
-  const avisPartage = entrepriseChoisie ? " La décision vaut pour toutes les entreprises du groupe." : "";
+  const permis = l ? permisVaud(l) : false;
+  const dates = l ? datesPlusTard(l, jour) : [];
+  const plusTardPossibleIci = dates.length > 0 || permis;
+  const avisPartage = avisPortee(entrepriseChoisie);
   const pourQui = l ? cochees(l) : [];
-  const enTete = l ? [pourQui.length > 0 ? `Pour ${noms(pourQui)}` : null, titreAffiche(l)].filter(Boolean).join(", ") : "";
+  // « Pour Menuiserie, Plâtrerie et Charpente » : chaque nom reste entier, la ligne passe à la ligne entre les noms (C4) ; le
+  // titre du chantier suit, sur deux lignes au plus.
+  const nomsPour = pourQui.map((id) => noms([id])).filter(Boolean);
+  const titreEcarte = l ? titreAffiche(l) : null;
 
   return (
     <Contexte value={valeur}>
       {children}
+      <p role="status" aria-live="polite" className="sr-only">
+        {annonce ? <span key={annonce.n}>{annonce.texte}</span> : null}
+      </p>
 
       <Panneau
         ouvert={Boolean(aEcarter && aEcarter.vue === "raisons")}
@@ -628,21 +780,36 @@ export function Decisions({
         titre={l ? `Écarter ${nomDe(l)} ?` : "Écarter ?"}
         intro={
           <>
-            {enTete && <span className="block truncate font-semibold text-encre">{enTete}</span>}
+            {/* Une seule phrase vraie : sans filtre, pour qui est le chantier ; avec une entreprise choisie, que l'écarter vaut
+                pour toutes les entreprises du groupe (la décision n'est pas propre à celle qu'on regarde). */}
+            {!entrepriseChoisie && nomsPour.length > 0 && (
+              <span className="block font-semibold text-encre">
+                {"Pour "}
+                {nomsPour.map((nom, i) => (
+                  <Fragment key={nom}>
+                    {i > 0 && (i === nomsPour.length - 1 ? " et " : ", ")}
+                    <span className="whitespace-nowrap">{nom}</span>
+                  </Fragment>
+                ))}
+              </span>
+            )}
+            {titreEcarte && <span className="line-clamp-2 block font-semibold text-encre">{titreEcarte}</span>}
             <span className="block">{`La raison aide à mieux trier les prochains.${avisPartage}`}</span>
           </>
         }
       >
-        <div className="flex flex-col gap-1">
-          {RAISONS.filter((r) => !r.offreSeulement || l?.sorte === "appel_offres").map((r) => (
-            <Option key={r.value} icone={X} titre={r.label} onClick={() => ecarterPour(r.value)} />
-          ))}
-        </div>
-        {plusTardPossible && (
-          <Bouton variante="secondaire" large icone={History} className="mt-4" onClick={() => setAEcarter((a) => (a ? { ...a, vue: "plus_tard" } : a))}>
+        {/* Reporter d'abord (la ligne n'a que ✕ et ✓, comme la maquette) : le choix le plus doux est le premier vu. */}
+        {plusTardPossibleIci && (
+          <Bouton variante="secondaire" large icone={History} className="mb-3" onClick={() => setAEcarter((a) => (a ? { ...a, vue: "plus_tard" } : a))}>
             Plutôt le revoir plus tard
           </Bouton>
         )}
+        <p className="px-1.5 pb-1 text-second font-semibold text-encre-2">{plusTardPossibleIci ? "Ou l'écarter, pour cette raison :" : "Pourquoi l'écarter ?"}</p>
+        <div className="flex flex-col gap-1">
+          {RAISONS.filter((r) => !r.offreSeulement || l?.sorte === "appel_offres").map((r) => (
+            <Option key={r.value} titre={r.label} onClick={() => ecarterPour(r.value)} />
+          ))}
+        </div>
       </Panneau>
 
       <Panneau
@@ -652,7 +819,7 @@ export function Decisions({
         intro={`Il revient dans « À trier » ce jour-là.${avisPartage}`}
       >
         <div className="flex flex-col gap-1">
-          {datesPlusTard.map((d) => (
+          {dates.map((d) => (
             <Option
               key={d.titre}
               icone={CalendarClock}
@@ -677,7 +844,7 @@ export function Decisions({
         <div className="flex flex-col gap-1">
           {entreprises.map((e) => {
             const coche = Boolean(aChanger?.coches.includes(e.id));
-            const raison = raisonDe(aChanger?.ligne, e.id);
+            const raison = raisonDe(aChanger?.ligne, e.id, envoisEnSuspens);
             return (
               <OptionCase
                 key={e.id}
@@ -736,6 +903,33 @@ export function Decisions({
       />
 
       <Panneau
+        ouvert={Boolean(aReprendre)}
+        onFermer={() => setAReprendre(null)}
+        titre={aReprendre ? `Remettre ${nomDe(aReprendre.ligne)} à trier ?` : "Remettre à trier ?"}
+        intro={
+          aReprendre
+            ? `${texteConfirmation(aReprendre.reprise) ?? ""}${avisPartage}`
+            : undefined
+        }
+      >
+        <Bouton
+          large
+          variante="secondaire"
+          icone={RotateCcw}
+          onClick={() => {
+            const a = aReprendre;
+            setAReprendre(null);
+            if (a) void remettre(a.ligne, a.reprise);
+          }}
+        >
+          {aReprendre && texteSuppression(aReprendre.reprise) ? "Supprimer et remettre à trier" : "Remettre à trier"}
+        </Bouton>
+        <Bouton large variante="discret" className="mt-2" onClick={() => setAReprendre(null)}>
+          {aReprendre?.ligne.etape === "garde" ? "Non, le garder" : "Non, ne rien changer"}
+        </Bouton>
+      </Panneau>
+
+      <Panneau
         ouvert={Boolean(devis)}
         onFermer={() => setDevis(null)}
         verrouille={enCours}
@@ -748,17 +942,6 @@ export function Decisions({
       </Panneau>
     </Contexte>
   );
-}
-
-/**
- * Ce que « Changer » dit d'une entreprise (chantiers_page) : pourquoi elle n'est pas cochée d'office (« Lot d'une autre
- * entreprise », « Déjà contacté par elle »), sinon sa pertinence (« Très pertinent »). bloquee : elle a déjà écrit.
- */
-function raisonDe(ligne: LigneChantier | undefined, id: string): { texte: string | undefined; bloquee: boolean } {
-  const e = ligne?.entreprisesChantier.find((x) => x.id === id);
-  if (!e) return { texte: undefined, bloquee: false };
-  if (e.nonCochee && e.nonCochee !== "peu_pertinente") return { texte: NON_COCHEES[e.nonCochee], bloquee: e.nonCochee === "deja_envoye" };
-  return { texte: e.pertinence ? PERTINENCES[e.pertinence] : undefined, bloquee: false };
 }
 
 /** Ce qui arrivera aux chantiers mis de côté, vrai selon le canton (decide_liasse : le permis ne se suit que pour Vaud). */
@@ -789,7 +972,8 @@ function PanneauGroupe({
   const vises = chantiers.filter((c) => !etat?.aPart.has(c.projectId)).length;
   const mots = etat ? MOTS_GROUPE[etat.groupe] : null;
   const titre = etat ? `${n} chantier${n > 1 ? "s" : ""}, ${mots!.court}` : "";
-  const ou = etat?.groupe === "autre_metier" ? "Chantiers › Écartés" : "Chantiers › Plus tard";
+  // Une mise de côté en bloc range ses chantiers dans « Mis de côté » (rail : état mis_de_cote), quel que soit le groupe.
+  const ou = "Chantiers › Mis de côté";
   const bouton =
     !etat || vises === 0
       ? "Cochez au moins un chantier"
@@ -869,4 +1053,39 @@ function PanneauGroupe({
       )}
     </Panneau>
   );
+}
+
+/** Un chantier vaudois mis à l'enquête : « Quand le permis est délivré » est possible (decide_liasse et snoozeProject). */
+function permisVaud(l: Pick<LigneChantier, "canton" | "sorte">) {
+  return l.canton === "VD" && l.sorte === "enquete";
+}
+
+/**
+ * Les dates de « Plus tard » d'une ligne : dans une semaine, à la fin de l'enquête (si elle tombe dans les six mois), sinon
+ * dans un mois (hors Vaud) ; jamais après la fermeture d'un appel d'offres, jamais avant demain.
+ */
+function datesPlusTard(l: LigneChantier, jour: string): { titre: string; until: string }[] {
+  const demain = ajouterJours(jour, 1);
+  const dans180 = ajouterJours(jour, 180);
+  // Un appel d'offres ne revient jamais après sa fermeture : aucune date de retour au-delà du jour du délai d'offre.
+  const fermeture = l.sorte === "appel_offres" ? jourDelaiOffre(l) : null;
+  const avantFermeture = (until: string) => !fermeture || until <= fermeture;
+  const permis = permisVaud(l);
+  const finEnquete = l.finEnquete && l.finEnquete >= demain && l.finEnquete <= dans180 ? l.finEnquete : null;
+  return [
+    { titre: "Dans une semaine", until: ajouterJours(jour, 7) },
+    ...(finEnquete ? [{ titre: "À la fin de l'enquête", until: finEnquete }] : []),
+    ...(!finEnquete && !permis ? [{ titre: "Dans un mois", until: ajouterJours(jour, 30) }] : []),
+  ].filter((d) => avantFermeture(d.until) && d.until >= demain);
+}
+
+/**
+ * Le message d'un « Garder », avec ce qui se passe ensuite (M3) : un appel d'offres attend son offre ; une mise à l'enquête
+ * lance la rédaction de la lettre à l'architecte (keepProject crée la lettre et la fait rédiger).
+ */
+function texteGarde(ligne: LigneChantier, noms: string, suite?: SuiteGarde | null) {
+  // Avant la réponse du serveur, seul l'appel d'offres a une suite sûre (« L'offre est à préparer ») ; pour une mise à
+  // l'enquête, la suite (lettre qui se prépare, déjà là, déjà écrite, rédaction en échec…) se dit quand la réponse arrive.
+  const apres = texteSuiteGarde(suite ?? (ligne.sorte === "appel_offres" ? "offre" : null));
+  return `${nomDe(ligne)} gardé${noms ? ` pour ${noms}` : ""}.${apres ? ` ${apres}` : ""}`;
 }

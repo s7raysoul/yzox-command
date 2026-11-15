@@ -7,15 +7,18 @@ import {
   donneesPhrase,
   listeNoms,
   phraseDuMatin,
+  detailBloquees,
   manquesDesBloquees,
   montantProvisoire,
   rangerAujourdhui,
 } from "@/chantiers/aujourdhui";
-import { lirePage, LIGNES_MAX, type PageChantiers } from "@/chantiers/lecture";
+import { lireRail } from "@/chantiers/lecture";
 import { collectionHealth } from "@/collectors/health";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
+import { lireCollecteDuMatin } from "@/jobs/collecte-du-matin";
 import { requireUser } from "@/lib/auth";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { todayZurich } from "@/lib/format";
 import { BoutonLien } from "@/kit/bouton";
 import { Carte, LienCarte } from "@/kit/carte";
@@ -24,6 +27,7 @@ import { EtatVide } from "@/kit/etat-vide";
 import { Lueur } from "@/kit/lueur";
 import { getRappels } from "@/today/request";
 import { appartient } from "@/chantiers/rail";
+import { texteSigneVide } from "@/chantiers/chantiers";
 import { formatChf } from "@/offers/outcomes";
 import type { Geste } from "@/today/types";
 import { CarteADecider, CarteARelire, CarteATrier, ColonneNouveaux, LectureImpossible, TuileDevis, type Groupe } from "./_aujourdhui/a-trier";
@@ -41,33 +45,12 @@ import {
   type EtatCollecte,
   type Noms,
 } from "./_aujourdhui/cartes";
-import { Decisions, type EntrepriseCourte } from "./_aujourdhui/decisions";
+import { CollecteArretee } from "./_aujourdhui/collecte-arretee";
+import { Decisions, type EntrepriseCourte } from "../_decisions/decisions";
 import { NOUVEAU_DEVIS } from "../_coque/navigation";
 
 // Le modèle « %s — nom de l'application » de la mise en page ne s'applique pas à la page de son propre segment : titre entier.
 export const metadata: Metadata = { title: { absolute: `Aujourd'hui — ${NOM_APPLICATION}` } };
-
-/** Le rail en une lecture (liste nulle : les cinq étapes, qui portent tous les à-faire), 500 lignes par page. */
-async function lireRail(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], entreprises: string[] | null): Promise<PageChantiers> {
-  const page = await lirePage(supabase, { entreprises, limite: LIGNES_MAX });
-  if (!page.suite) return page;
-  // Plus de 500 chantiers sur le rail (rare) : les pages suivantes complètent les listes, dédoublonnées par clé. Les nombres
-  // restent ceux de la première lecture ; une ligne qui aurait bougé entre-temps est au pire montrée à sa place d'avant.
-  const lignes = [...page.lignes];
-  const vues = new Set(lignes.map((l) => l.cle));
-  let apres = page.lignes.length;
-  for (let tour = 0; tour < 4 && apres < page.total; tour++) {
-    const suite = await lirePage(supabase, { entreprises, limite: LIGNES_MAX, apres });
-    for (const l of suite.lignes) {
-      if (vues.has(l.cle)) continue;
-      vues.add(l.cle);
-      lignes.push(l);
-    }
-    apres += suite.lignes.length;
-    if (!suite.suite) return { ...page, lignes, suite: false };
-  }
-  return { ...page, lignes };
-}
 
 /**
  * Aujourd'hui (maquette D). Téléphone, de haut en bas : la date (et la collecte si elle a plus d'un jour), la phrase du matin,
@@ -106,7 +89,7 @@ export default async function AujourdhuiPage() {
     );
   }
 
-  const [rail, sante, rappels] = await Promise.all([
+  const [rail, sante, rappels, reglage] = await Promise.all([
     lireRail(supabase, choix ? [choix.id] : null).catch((error: unknown) => {
       console.error("Aujourd'hui : lecture des chantiers", error);
       return null;
@@ -116,7 +99,10 @@ export default async function AujourdhuiPage() {
       console.error("Aujourd'hui : rappels", error);
       return null;
     }),
+    // Réglage lu avec le client admin (table réservée au serveur) ; illisible, il compte comme « en marche ».
+    lireCollecteDuMatin(createAdminClient()),
   ]);
+  const collecteArretee = !reglage.active;
 
   if (!rail) {
     return (
@@ -148,7 +134,9 @@ export default async function AujourdhuiPage() {
   );
   const items = aFaire(vue, jour, noms);
   const manquesLu = manquesDesBloquees(vue.enAttente);
-  const manques = manquesLu ?? "à qui écrire ou une information";
+  // Sous « 9 lettres et offres bloquées » : la phrase qui la relie à la bannière des Gardés (« Dont 5 offres qui attendent vos
+  // coordonnées… »), B3.
+  const manques = detailBloquees(vue.enAttente);
   const prets = pretsDesChiffres(c);
   const detail = detailNouveau(c);
   // Seuls les vrais groupes se mettent de côté en bloc (ceux que decide_liasse vise) ; ce sont ceux des lignes « en_bloc ».
@@ -159,22 +147,29 @@ export default async function AujourdhuiPage() {
 
   // Collecte en retard : la dernière réussie date d'avant hier (plus d'un jour) ; lecture manquée : on dit qu'on ne sait pas.
   const derniere = sante?.lastSuccessAt ? todayZurich(new Date(sante.lastSuccessAt)) : null;
+  // Collecte du matin arrêtée : son retard est attendu, la ligne « La collecte automatique est arrêtée » le dit déjà.
   const collecte: EtatCollecte =
-    sante === null ? { inconnue: true } : derniere === null || derniere < ajouterJours(jour, -1) ? { derniere } : null;
+    sante === null
+      ? { inconnue: true }
+      : !collecteArretee && (derniere === null || derniere < ajouterJours(jour, -1))
+        ? { derniere }
+        : null;
   // « Complétez les coordonnées » ne se répète pas quand les lettres bloquées le disent déjà.
   const sansCoordonnees = c.enAttenteInfos > 0 && Boolean(manquesLu?.includes("vos coordonnées"));
 
   const etape = (code: "garde" | "contacte" | "signe") =>
-    c.etapes[code] > 0 ? <ContenuEtape nombre={c.etapes[code]} lignes={vue.parEtape[code]} noms={noms} /> : undefined;
+    c.etapes[code] > 0 ? <ContenuEtape etape={code} nombre={c.etapes[code]} lignes={vue.parEtape[code]} noms={noms} /> : undefined;
   const devisMontres = vue.parEtape.devis.slice(0, 4);
   const devisAutres = Math.max(0, c.etapes.devis - devisMontres.length);
   const lienDevis = (l: (typeof devisMontres)[number]) =>
-    l.quoteId && l.entreprises[0] ? `/entreprises/${l.entreprises[0]}/devis/${l.quoteId}` : l.projectId ? `/projets/${l.projectId}` : "/suivi";
+    l.quoteId && l.entreprises[0] ? `/entreprises/${l.entreprises[0]}/devis/${l.quoteId}` : l.projectId ? `/chantiers/${l.projectId}?depuis=accueil` : "/suivi";
 
   return (
-    <Decisions jour={jour} entreprises={entreprises} entrepriseChoisie={entrepriseChoisie}>
+    // L'entreprise affichée va au module des décisions : la mise de côté en bloc lit la même liste que celle comptée ici.
+    <Decisions key={choix?.id ?? "toutes"} jour={jour} entreprises={entreprises} entrepriseChoisie={entrepriseChoisie} idEntrepriseChoisie={choix?.id ?? null}>
       <Lueur />
       <div className="flex flex-col gap-3.5 lg:gap-6">
+        {collecteArretee && <CollecteArretee />}
         <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_minmax(380px,460px)] xl:items-start xl:gap-8">
           <div>
             <PhraseDuMatin jour={jour} phrases={phrases} collecte={collecte} />
@@ -230,8 +225,11 @@ export default async function AujourdhuiPage() {
                       montant={l.devis?.ht != null ? montantProvisoire(formatChf(l.devis.ht), appartient(l, "devis_a_completer")) : null}
                     />
                   ))}
-                  {/* Pas de lien tant que la liste des chantiers par étape n'existe pas (lot suivant). */}
-                  {devisAutres > 0 && <p className="px-1.5 py-2 text-second font-semibold text-encre-2">{devisAutres === 1 ? "Et 1 autre" : `Et ${devisAutres} autres`}</p>}
+                  {devisAutres > 0 && (
+                    <LienCarte href="/chantiers?etape=devis" className="min-h-12 justify-start px-1.5 text-[15px]">
+                      {devisAutres === 1 ? "Et 1 autre" : `Et ${devisAutres} autres`}
+                    </LienCarte>
+                  )}
                   <LienCarte href={NOUVEAU_DEVIS.href} className="min-h-12 justify-start px-1.5 text-[15px]">
                     Nouveau devis sur plans
                   </LienCarte>
@@ -239,7 +237,7 @@ export default async function AujourdhuiPage() {
               ),
               vide: VIDE_COLONNE.devis,
             },
-            { nombre: c.etapes.signe, contenu: etape("signe"), vide: VIDE_COLONNE.signe },
+            { nombre: c.etapes.signe, contenu: etape("signe"), vide: { titre: VIDE_COLONNE.signe.titre, texte: texteSigneVide(vue.parEtape.devis) } },
           ]}
         />
         <div className="hidden xl:block xl:max-w-[720px]">

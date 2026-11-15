@@ -2,7 +2,7 @@ import { Building2, CalendarDays, ChartColumn, Layers2, Map as MapIcon, Search, 
 
 // Navigation de la coque v4 (maquette D) : trois onglets au téléphone (Aujourd'hui, Chantiers, Chercher) ; sur ordinateur, les
 // mêmes trois puis les outils (Délais, Architectes, Carte, Statistiques, Réglages). Tant que les écrans v4 ne sont pas
-// construits, chaque entrée mène à l'ancien écran qui fait ce travail (Aujourd'hui : l'ancien accueil ; Chantiers : Projets).
+// construits, chaque entrée mène à l'ancien écran qui fait ce travail. Chantiers mène à la liste par étape (lot 3).
 
 export type EntreeNav = {
   href: string;
@@ -20,10 +20,10 @@ const OUTILS = ["/agenda", "/architectes", "/carte", "/statistiques", "/entrepri
 export const ONGLETS: readonly EntreeNav[] = [
   { href: "/", label: "Aujourd'hui", icone: Sun },
   {
-    href: "/projets",
+    href: "/chantiers",
     label: "Chantiers",
     icone: Layers2,
-    aussi: ["/tri", "/a-valider", "/suivi", "/gagne", "/devis"],
+    aussi: ["/projets", "/tri", "/a-valider", "/suivi", "/gagne", "/devis"],
     motifs: [/^\/entreprises\/[^/]+\/devis(\/|$)/],
   },
   { href: "/chercher", label: "Chercher", icone: Search, aussi: OUTILS },

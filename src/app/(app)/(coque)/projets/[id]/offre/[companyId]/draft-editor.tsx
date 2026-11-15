@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Field, FormMessage, inputClass, labelClass, selectClass, textareaClass } from "@/components/ui/field";
 import type { OfferContent, OfferKind } from "@/offers/draft";
+import { suivreEtatLu, type EtatLu } from "@/offers/etat-lu";
 import type { DraftActionState } from "../actions";
 
 const STATUS_OPTIONS = [
@@ -21,6 +22,7 @@ export function DraftEditor({
   recipient,
   sendFrom,
   sentAt,
+  marquee = false,
   action,
 }: {
   kind: OfferKind;
@@ -30,9 +32,19 @@ export function DraftEditor({
   /** Adresse d'envoi configurée pour l'entreprise, ou null si l'envoi n'est pas configuré. */
   sendFrom: string | null;
   sentAt: string | null;
+  /** L'offre porte la marque d'envoi (en cours ou non confirmé) : le texte reste lisible, sans statut ni bouton. */
+  marquee?: boolean;
   action: (state: DraftActionState, formData: FormData) => Promise<DraftActionState>;
 }) {
-  const [state, formAction, pending] = useActionState(action, null);
+  // L'état lu à l'ouverture (statut, date d'envoi), figé : un rafraîchissement de la page (une autre action, « Responsable »,
+  // un refus) ne le remplace jamais, sinon un ancien onglet passerait la garde et remettrait « Prêt » une offre partie. Seule
+  // une écriture de cet onglet le renouvelle, avec l'état que renvoie le serveur (suivreEtatLu).
+  const [lu, setLu] = useState<EtatLu>(() => ({ statut: status, envoyeLe: sentAt }));
+  const [state, formAction, pending] = useActionState(async (precedent: DraftActionState, formData: FormData) => {
+    const resultat = await action(precedent, formData);
+    setLu((courant) => suivreEtatLu(courant, resultat));
+    return resultat;
+  }, null);
   // Bouton cliqué, pour afficher la roue sur le bon bouton pendant l'action.
   const [intent, setIntent] = useState<"save" | "send">("save");
   const isOffer = kind === "offre";
@@ -71,11 +83,14 @@ export function DraftEditor({
       }}
       className="space-y-5"
     >
+      {/* L'état lu à l'ouverture : un ancien onglet ne remet jamais « Prêt » une offre partie depuis (src/offers/brouillon.ts). */}
+      <input type="hidden" name="statut_lu" value={lu.statut} />
+      <input type="hidden" name="envoye_le" value={lu.envoyeLe ?? ""} />
       <Field
         label={isOffer ? "Destinataire des questions (adjudicateur)" : "Destinataire (architecte ou maître d'ouvrage)"}
         hint={sendFrom ? `Envoi depuis ${sendFrom}.` : undefined}
       >
-        <input
+        <input readOnly={marquee}
           id="destinataire"
           name="recipient_email"
           type="email"
@@ -88,31 +103,31 @@ export function DraftEditor({
       {/* Texte qui partirait (prise de contact : objet et e-mail ; offre : les questions, plus bas). */}
       <div id={isOffer ? undefined : "texte"} className="scroll-mt-24 space-y-5">
         <Field label="Objet">
-          <input name="email_subject" defaultValue={content.email_subject} className={inputClass} />
+          <input readOnly={marquee} name="email_subject" defaultValue={content.email_subject} className={inputClass} />
         </Field>
 
         {!isOffer && (
           <Field label="E-mail à l'architecte ou au maître d'ouvrage">
-            <textarea name="email_body" rows={9} defaultValue={content.email_body} className={textareaClass} />
+            <textarea readOnly={marquee} name="email_body" rows={9} defaultValue={content.email_body} className={textareaClass} />
           </Field>
         )}
       </div>
 
       <Field label={isOffer ? "Lettre d'accompagnement de l'offre" : "Courrier postal"}>
-        <textarea name="cover_letter" rows={16} defaultValue={content.cover_letter} className={textareaClass} />
+        <textarea readOnly={marquee} name="cover_letter" rows={16} defaultValue={content.cover_letter} className={textareaClass} />
       </Field>
 
       {isOffer && (
         <>
           <Field label="Organisation et méthodologie">
-            <textarea name="approach" rows={8} defaultValue={content.approach} className={textareaClass} />
+            <textarea readOnly={marquee} name="approach" rows={8} defaultValue={content.approach} className={textareaClass} />
           </Field>
           <Field label="Présentation des références">
-            <textarea name="references_intro" rows={5} defaultValue={content.references_intro} className={textareaClass} />
+            <textarea readOnly={marquee} name="references_intro" rows={5} defaultValue={content.references_intro} className={textareaClass} />
           </Field>
           <div id="texte" className="scroll-mt-24">
             <Field label="Questions à poser à l'adjudicateur" hint="Une question par ligne.">
-              <textarea name="questions" rows={5} defaultValue={content.questions.join("\n")} className={textareaClass} />
+              <textarea readOnly={marquee} name="questions" rows={5} defaultValue={content.questions.join("\n")} className={textareaClass} />
             </Field>
           </div>
         </>
@@ -120,10 +135,17 @@ export function DraftEditor({
 
       {!isOffer && (
         <Field label="Relance prévue">
-          <textarea name="follow_up" rows={2} defaultValue={content.follow_up} className={textareaClass} />
+          <textarea readOnly={marquee} name="follow_up" rows={2} defaultValue={content.follow_up} className={textareaClass} />
         </Field>
       )}
 
+      {marquee ? (
+        // Seuls les deux gestes du bandeau, plus haut, tranchent un envoi en suspens : ni statut, ni enregistrement, ni envoi ici
+        // (le serveur refuse aussi toute écriture).
+        <p className="border-t border-line pt-5 text-small text-muted">
+          Tant que l&apos;envoi n&apos;est pas confirmé, cette offre ne se modifie pas : répondez d&apos;abord plus haut.
+        </p>
+      ) : (
       <div className="flex flex-col gap-3 border-t border-line pt-5 sm:flex-row sm:flex-wrap sm:items-center">
         <label className="flex items-center gap-2.5">
           <span className={labelClass}>Statut</span>
@@ -160,6 +182,7 @@ export function DraftEditor({
           </span>
         )}
       </div>
+      )}
       {state?.error && <FormMessage>{state.error}</FormMessage>}
       {!sendFrom && (
         <p className="text-small text-muted">

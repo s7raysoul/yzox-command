@@ -272,12 +272,19 @@ export default function ProjectMap({
       savedView.current = { key: viewKey, center: map.getCenter(), zoom: map.getZoom() };
     });
 
-    // Le cadre change de taille (rotation du téléphone, fenêtre) : Leaflet doit recalculer ses tuiles.
-    const observer = new ResizeObserver(() => map.invalidateSize());
+    // Le cadre change de taille (rotation du téléphone, fenêtre) : Leaflet doit recalculer ses tuiles. Jamais après le démontage :
+    // un recalcul (ou une animation de cadrage encore en cours) sur une carte retirée lève « _leaflet_pos » de undefined.
+    let montee = true;
+    const observer = new ResizeObserver(() => {
+      if (montee) map.invalidateSize({ animate: false });
+    });
     observer.observe(container.current);
 
     return () => {
+      montee = false;
       observer.disconnect();
+      map.stop();
+      map.off();
       map.remove();
     };
   }, [data, base, focus, today, viewKey, affichage, soleil, themeKey]);
