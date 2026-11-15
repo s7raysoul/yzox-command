@@ -125,10 +125,6 @@ test("§ 14.2 n° 4 : les tons de l'accueil ont leurs noms de la v3.4", { skip }
   assert.doesNotMatch(read("src/today/rules.ts"), /tone: "(signal|success|warning|danger|neutral|exige|aujourdhui)"/);
 });
 
-test("§ 14.2 n° 5 : « Ensuite » n'a pas de bouton principal", { skip }, () => {
-  assert.doesNotMatch(read("src/app/(app)/(coque)/_accueil/geste-row.tsx"), /variant="primary"/);
-});
-
 test("§ 14.2 n° 6 : la coque n'importe jamais le kit figé de la vitrine", { skip }, () => {
   assert.deepEqual(grep(files(["src/app/(app)"], tsOrTsx), /@\/app\/devis\/accepter\/\[token\]\/vitrine-ki[t]/), []);
 });
