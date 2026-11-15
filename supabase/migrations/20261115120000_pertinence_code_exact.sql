@@ -2,7 +2,9 @@
 -- seulement si l'IA a noté un code de sa fiche ou un sous-code (fiche « 24 », IA « 24.1 »). Une fiche plus précise que ce
 -- que l'IA a noté ne suffit plus (fiche « 225.4 Revêtements coupe-feu », IA « 225 Étanchéité » : la plâtrerie ne fait pas
 -- l'étanchéité des toitures ; fiche « 281.6 Carrelage », IA « 281 Chapes et autres sols » : le carrelage n'a pas besoin
--- de voir les chapes). L'IA connaît le code précis (il est dans sa liste) : quand elle note le code parent, elle l'a écarté.
+-- de voir les chapes). Quand l'IA connaît le code précis (281.6, 282.4… sont dans sa liste) et note le code parent, elle
+-- l'a écarté. Attention : 225.4 et 283 ne sont entrés dans sa liste qu'avec la v4.0 ; les analyses faites avant ne
+-- peuvent pas les porter, donc ces deux codes ne rapprochent que les chantiers analysés depuis.
 --
 -- Seule la condition de rapprochement de la vue change (même colonnes, même ordre, mêmes droits) : la règle n'est écrite
 -- nulle part ailleurs. Tout ce qui lit project_matches suit (Tri, rail, Projets, Carte, agenda, récapitulatif, brouillons

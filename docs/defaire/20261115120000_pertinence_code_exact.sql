@@ -2,8 +2,9 @@
 -- 20261029170000_rayon_carte (rapprochement dans les deux sens : une fiche plus précise que l'IA suffit à nouveau), puis la
 -- migration est retirée de supabase_migrations.schema_migrations.
 --
--- Si une migration plus récente qui redéfinit project_matches (20261115130000, proposée : lots officiels) a été appliquée,
--- la défaire d'abord : lancé alors qu'elle est en place, ce script s'arrête sur une erreur claire, sans rien changer.
+-- Ordre pour défaire la v4.0 : 20261115140000, puis celle-ci, puis 20261115110000, puis 20261115100000. Aucune migration
+-- plus récente ne redéfinit project_matches aujourd'hui ; celle qui le fera un jour portera un numéro postérieur à
+-- 20261115140000 et devra ajouter ici son propre garde-fou (« défaites-la d'abord »).
 --
 -- Comment : en ligne, le fichier entier dans SQL Editor de Supabase, en une seule exécution ; ou par psql, arrêté à la
 -- première erreur :
@@ -16,14 +17,6 @@
 -- pertinents à la lecture suivante).
 
 begin;
-
-do $$
-begin
-  if exists (select 1 from supabase_migrations.schema_migrations where version = '20261115130000') then
-    raise exception 'Défaites d''abord la migration 20261115130000 (lots officiels), puis relancez ce script.';
-  end if;
-end;
-$$;
 
 -- project_matches de la migration 20261029170000_rayon_carte, à l'identique.
 create or replace view public.project_matches with (security_invoker = true) as

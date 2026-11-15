@@ -1,5 +1,5 @@
--- Défaire la migration 20261115140000_nom_court_fs_carrelage (v4.0) : elle n'a fait que poser un nom court vide
--- (« Carrelage » pour la fiche « FS Carrelage ») ; ce nom court est laissé tel quel (c'est la valeur décidée par le patron,
+-- Défaire la migration 20261115140000_nom_court_fs_carrelage (v4.0) : elle n'a fait que poser un nom court là où il
+-- était vide (« Carrelage » pour la fiche « FS Carrelage ») ; ce nom court est laissé tel quel (c'est la valeur décidée par le patron,
 -- et le script de 20261115100000 retire la colonne entière s'il faut aller plus loin). Seule la ligne de la migration est
 -- retirée de supabase_migrations.schema_migrations. Sans effet s'il est passé une seconde fois.
 --
