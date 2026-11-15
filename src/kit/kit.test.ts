@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 import { Plus } from "lucide-react";
 import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import ts from "typescript";
+import { NOM_APPLICATION } from "@/brand/nom";
 import { nomCourt } from "@/companies/nom-court";
 import { Bouton, BoutonRond } from "./bouton";
 import { Carte } from "./carte";
@@ -129,14 +131,104 @@ test("la marque vient d'un seul endroit : nom écrit une fois (src/brand/nom.ts)
   assert.doesNotMatch(read("brand/marque.tsx"), /next\/image|\.png/);
 });
 
-test("Erigo partout : plus aucun « Yzox » visible (les identifiants techniques en minuscules restent, voir le rapport du lot 9)", () => {
-  const app = fileURLToPath(new URL("../..", import.meta.url));
-  // Texte hors commentaires : « Yzox » avec majuscule est un nom affiché ; « yzox » en minuscules, une clé ou un cookie.
-  const visible = (texte: string) => texte.split("\n").filter((l) => !/^\s*(\/\/|\/?\*)/.test(l)).join("\n");
-  const fichiers = [...walk(".").filter((p) => /\.tsx?$/.test(p) && !/\.test\.tsx?$/.test(p))];
-  const trouves = fichiers.filter((p) => /Yzox/.test(visible(read(p))));
-  if (/Yzox/.test(visible(readFileSync(join(app, "public/sw.js"), "utf8")))) trouves.push("public/sw.js");
+// ——— Le nom de l'application dans tout le code (src/, public/, netlify/functions/) ———
+
+const APP = fileURLToPath(new URL("../..", import.meta.url));
+const TEXTES = /\.(tsx?|mts|cts|m?js|cjs|css|json|html|svg|webmanifest)$/;
+const parcourir = (dir: string): string[] =>
+  readdirSync(join(APP, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? parcourir(join(dir, e.name)) : [join(dir, e.name)]));
+/** Fichiers de texte de l'application, tests exclus (ils vérifient justement les identifiants). Chemins depuis la racine. */
+const FICHIERS_TEXTE = ["src", "public", "netlify/functions"]
+  .flatMap(parcourir)
+  .filter((p) => TEXTES.test(p) && !/\.test\.tsx?$/.test(p));
+
+/**
+ * Le texte d'un fichier sans ses commentaires. Code (TS, TSX, JS) : lu par l'analyseur lexical de TypeScript, qui distingue
+ * un commentaire d'une chaîne (« https:// » dans une chaîne reste), suit les gabarits `…${…}…` et les expressions régulières.
+ * CSS : sans les blocs « /* … *\/ ». HTML et SVG : sans « <!-- … --> ». JSON : tel quel.
+ */
+function sansCommentaires(chemin: string, texte: string) {
+  if (/\.css$/.test(chemin)) return texte.replace(/\/\*[\s\S]*?\*\//g, "");
+  if (/\.(html|svg)$/.test(chemin)) return texte.replace(/<!--[\s\S]*?-->/g, "");
+  if (/\.(json|webmanifest)$/.test(chemin)) return texte;
+  const K = ts.SyntaxKind;
+  const sc = ts.createScanner(ts.ScriptTarget.Latest, false, /\.tsx$/.test(chemin) ? ts.LanguageVariant.JSX : ts.LanguageVariant.Standard, texte);
+  const avantDivision = new Set([K.Identifier, K.NumericLiteral, K.StringLiteral, K.CloseParenToken, K.CloseBracketToken, K.ThisKeyword, K.NoSubstitutionTemplateLiteral, K.TemplateTail]);
+  const pile: ("gabarit" | "accolade")[] = [];
+  const morceaux: string[] = [];
+  let dernier: ts.SyntaxKind = K.Unknown;
+  for (let k = sc.scan(); k !== K.EndOfFileToken; k = sc.scan()) {
+    if (k === K.SingleLineCommentTrivia || k === K.MultiLineCommentTrivia) continue;
+    if ((k === K.SlashToken || k === K.SlashEqualsToken) && !avantDivision.has(dernier)) k = sc.reScanSlashToken();
+    if (k === K.TemplateHead) pile.push("gabarit");
+    else if (k === K.OpenBraceToken) pile.push("accolade");
+    else if (k === K.CloseBraceToken) {
+      if (pile.at(-1) === "gabarit") {
+        k = sc.reScanTemplateToken(false);
+        if (k === K.TemplateTail) pile.pop();
+      } else pile.pop();
+    }
+    morceaux.push(sc.getTokenText());
+    if (k !== K.WhitespaceTrivia && k !== K.NewLineTrivia) dernier = k;
+  }
+  return morceaux.join("");
+}
+
+/**
+ * « yzox » permis, et seulement là : des identifiants techniques dont dépendent des données existantes. Les renommer
+ * déconnecterait, ferait perdre un réglage ou doublerait les événements des calendriers abonnés (lot 9, Erigo).
+ */
+const YZOX_PERMIS: { nom: string; fichier: string; textes: string[] }[] = [
+  { nom: "cookies du réglage Affichage", fichier: "src/app/(app)/shell/affichage.ts", textes: ['"yzox-affichage"', '"yzox-soleil"'] },
+  { nom: "cookie et clé du choix d'entreprise", fichier: "src/companies/choix.ts", textes: ['"yzox-entreprise"', '"yzox:entreprise"'] },
+  { nom: "clé du retour au Tri", fichier: "src/app/(app)/(coque)/tri/return-check.tsx", textes: ['"yzox:tri-retour"'] },
+  { nom: "clé du guide du Tri", fichier: "src/app/(app)/(coque)/tri/storage.ts", textes: ['"yzox:tri-guide"'] },
+  { nom: "clé de l'avis d'envoi du Tri", fichier: "src/app/(app)/(coque)/tri/deck.tsx", textes: ['"yzox:tri-envoi"'] },
+  { nom: "clé du retour à À valider", fichier: "src/app/(app)/(coque)/a-valider/draft-return-check.tsx", textes: ['"yzox:brouillon-retour"'] },
+  { nom: "clé du brouillon de la feuille d'entreprise", fichier: "src/app/(app)/(coque)/entreprises/feuille/feuille-form.tsx", textes: ['"yzox:feuille-brouillon"'] },
+  { nom: "domaine des identifiants d'événements du calendrier", fichier: "src/agenda/events.ts", textes: ['"yzox-command"'] },
+];
+
+/**
+ * « Erigo » écrit en dur, permis provisoirement. À RETIRER QUAND L'ÉCRAN AUJOURD'HUI EST INTÉGRÉ : son titre d'onglet
+ * (« Aujourd'hui — Erigo ») passera par NOM_APPLICATION. Le test échoue dès que l'exception ne sert plus, pour qu'on la retire.
+ */
+const ERIGO_EN_DUR_PROVISOIRE = ["src/app/(app)/(coque)/page.tsx"];
+
+test("plus aucun « Yzox » dans le code, quelle que soit la casse, hors identifiants techniques nommés", () => {
+  const trouves = FICHIERS_TEXTE.filter((p) => {
+    let code = sansCommentaires(p, readFileSync(join(APP, p), "utf8"));
+    for (const permis of YZOX_PERMIS.filter((x) => x.fichier === p)) for (const t of permis.textes) code = code.split(t).join("");
+    return /yzox/i.test(code);
+  });
   assert.deepEqual(trouves, []);
+  // Chaque identifiant permis existe encore là où on le dit (sinon l'exception est à retirer).
+  for (const permis of YZOX_PERMIS) for (const t of permis.textes) assert.ok(readFileSync(join(APP, permis.fichier), "utf8").includes(t), `${permis.nom} : ${t}`);
+});
+
+test("« Erigo » n'est écrit en dur que dans src/brand/nom.ts et public/sw.js (hors commentaires et tests)", () => {
+  const ecrit = (p: string) => /erigo/i.test(sansCommentaires(p, readFileSync(join(APP, p), "utf8")));
+  const trouves = FICHIERS_TEXTE.filter((p) => p !== "src/brand/nom.ts" && p !== "public/sw.js" && !ERIGO_EN_DUR_PROVISOIRE.includes(p) && ecrit(p));
+  assert.deepEqual(trouves, []);
+  for (const p of ERIGO_EN_DUR_PROVISOIRE) assert.ok(ecrit(p), `${p} n'écrit plus le nom en dur : retirer l'exception`);
+});
+
+test("public/sw.js recopie le nom de NOM_APPLICATION (titre par défaut des alertes)", () => {
+  assert.ok(readFileSync(join(APP, "public/sw.js"), "utf8").includes(`data.title || ${JSON.stringify(NOM_APPLICATION)}`));
+});
+
+test("lecture sans commentaires : un commentaire est retiré, une chaîne ou un gabarit reste", () => {
+  const code = sansCommentaires(
+    "x.tsx",
+    'const a = "https://a.ch"; // Yzox\n/* fin */ const b = "YZOX";\nconst c = `${a}/x // pas un commentaire`;\nconst r = /\\/\\//; const d = "yzox Command";\n/*\n Yzox sans étoile\n*/',
+  );
+  assert.match(code, /https:\/\/a\.ch/);
+  assert.match(code, /"YZOX"/);
+  assert.match(code, /pas un commentaire/);
+  assert.match(code, /"yzox Command"/);
+  assert.doesNotMatch(code, /\/\/ Yzox|fin|sans étoile/);
+  assert.equal(sansCommentaires("x.css", "/* Yzox */ a{color:red}"), " a{color:red}");
+  assert.equal(sansCommentaires("x.html", "<!-- Yzox --><p>Erigo</p>"), "<p>Erigo</p>");
 });
 
 test("espace client : ni pièce v4 ni Figtree (Figtree est chargée par la coque, jamais par la mise en page racine)", () => {

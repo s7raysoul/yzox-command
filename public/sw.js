@@ -26,7 +26,8 @@ self.addEventListener("push", (event) => {
   }
   event.waitUntil(
     Promise.all([
-      // Le nom vient de NOM_APPLICATION (src/brand/marque.tsx) : ce fichier statique ne peut pas l'importer.
+      // Le nom vient de NOM_APPLICATION (src/brand/nom.ts) : ce fichier statique ne peut pas l'importer, il le recopie
+      // (src/kit/kit.test.ts vérifie que la copie suit).
       self.registration.showNotification(data.title || "Erigo", {
         body: data.body || "",
         icon: "/icon-192.png",

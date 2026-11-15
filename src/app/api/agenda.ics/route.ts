@@ -3,6 +3,7 @@ import { buildAgendaEvents } from "@/agenda/events";
 import { buildIcs } from "@/agenda/ics";
 import { readCalendarToken, tokenMatches } from "@/agenda/token";
 import { companyMarksFrom } from "@/brand/company-marks-from";
+import { NOM_APPLICATION } from "@/brand/nom";
 import { filtrerEvenements, lireEntreprise } from "@/companies/choix";
 import { addDays } from "@/documents/status";
 import { todayZurich } from "@/lib/format";
@@ -65,7 +66,7 @@ export async function GET(request: NextRequest) {
   return new Response(body, {
     headers: {
       "Content-Type": "text/calendar; charset=utf-8",
-      "Content-Disposition": 'inline; filename="erigo.ics"',
+      "Content-Disposition": `inline; filename="${NOM_APPLICATION.toLowerCase()}.ics"`,
       "Cache-Control": "private, max-age=900",
     },
   });
