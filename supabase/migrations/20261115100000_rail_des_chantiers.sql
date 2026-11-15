@@ -96,17 +96,21 @@ alter table public.project_analyses
 -- ---------------------------------------------------------------------------------------------------------------------
 -- Date lue sans erreur, et le réglage du rail
 
--- Jour AAAA-MM-JJ en tête d'un texte, ou nul s'il n'existe pas (« 2026-02-30 », « 2026-13-01 », texte libre) : les dates des
--- fiches de dossier sont écrites par l'IA sans vérification, une date impossible ne doit pas faire tomber le rail.
+-- Jour AAAA-MM-JJ en tête d'un texte, ou nul s'il n'existe pas (« 2026-02-30 », « 2026-13-01 », texte libre) ou s'il tombe
+-- hors des années plausibles (de l'année passée à dans trois ans, heure de Zurich) : les dates des fiches de dossier sont
+-- écrites par l'IA sans vérification, une date impossible ou absurde ne doit ni faire tomber le rail ni s'afficher.
+-- Stable (et non immuable) : les bornes suivent l'année en cours.
 create function public.jour_ou_nul(p_texte text)
 returns date
 language sql
-immutable
+stable
 parallel safe
 set search_path = ''
 as $$
   select case
-    when p_texte ~ '^[1-9][0-9]{3}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])'
+    when p_texte ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])'
+      and left(p_texte, 4)::int between extract(year from now() at time zone 'Europe/Zurich')::int - 1
+                                     and extract(year from now() at time zone 'Europe/Zurich')::int + 3
       and substr(p_texte, 9, 2)::int
         <= extract(day from ((left(p_texte, 7) || '-01')::date + interval '1 month' - interval '1 day'))::int
     then left(p_texte, 10)::date
@@ -132,8 +136,8 @@ $$;
 -- Une ligne par chantier suivi, pour un choix d'entreprises (p_companies ; nul : toutes). Un chantier est un projet, ou un
 -- devis sur plans sans projet (un groupe de devis établis ensemble compte pour un chantier).
 --
--- Un seul « maintenant » : now(), lu à l'heure de Zurich. p_today doit être le jour de Zurich (la file du Tri, triage_classee,
--- se calcule sur now()) ; un jour nul ou différent est refusé plutôt que de rendre un résultat faux.
+-- Un seul « maintenant » : now(), lu à l'heure de Zurich, comme la file du Tri (triage_classee). Aucun jour n'est passé par
+-- l'appelant : une page commencée à 23 h 59 et lue après minuit prend simplement le nouveau jour, que chantiers_page renvoie.
 --
 -- Chaque objet donne une étape à une paire (chantier, entreprise) ; le chantier prend l'étape la plus avancée parmi les
 -- entreprises choisies. Ainsi un chantier contacté pour Chauffage et chiffré par Carrelage est « Contacté » pour
@@ -143,16 +147,18 @@ $$;
 --                  pertinentes (score 2 ou plus) ;
 --   Gardé (2)    : gardé au Tri (entreprises cochées), ou un brouillon ouvert (brouillon, prêt) de l'entreprise, ou un message
 --                  commun pas encore parti (préparation, prêt, à poster, erreur) : rien n'est encore parti. Délai passé :
---                  il reste Gardé (« délai passé ») rail_jours_delai_passe() jours, puis sort du rail ;
---   Contacté (3) : un brouillon est parti, ou un message commun dont l'entreprise n'a pas (encore) de ligne d'envoi ; en
---                  attente, réponse ou visite notée ;
+--                  il reste Gardé (« délai passé ») rail_jours_delai_passe() jours, puis sort du rail (une enquête sans
+--                  fin connue se ferme 45 jours après sa publication, comme dans triage_candidates) ;
+--   Contacté (3) : un brouillon est parti, ou un message commun quand l'entreprise n'a aucune ligne d'envoi sur ce
+--                  chantier ; en attente, réponse ou visite notée ;
 --   Devis (4)    : un devis sur plans ni signé ni perdu (en lecture, à compléter, prêt, envoyé, lu), ou un envoi dont le
 --                  suivi dit « Devis » ;
 --   Signé (5)    : devis gagné ou signé en ligne (version envoyée), ou envoi gagné.
 -- Hors du rail (quand aucune entreprise choisie n'a d'étape), par priorité : perdu (tout ce qui est parti est perdu),
 -- delai_passe (gardé, délai passé depuis plus de rail_jours_delai_passe() jours), mis_de_cote (décision prise en bloc),
 -- ecarte (écarté au Tri), plus_tard (reporté, pas encore revenu), en_bloc (dans la file du jour, dans un groupe à mettre de
--- côté en bloc : « lot d'un autre métier » ou « sans personne à joindre », même si son délai est proche), clos (pertinent,
+-- côté en bloc : « lot d'un autre métier » ou « sans personne à joindre », même si son délai est proche ; un appel d'offres
+-- dont aucun lot officiel n'est du métier d'une entreprise est, pour elle, dans « lot d'un autre métier »), clos (pertinent,
 -- délai fermé ces 7 derniers jours ou ce matin, sans décision ni envoi), reserve (dans la file du Tri, délai encore loin :
 -- à plus de 7 jours, arrivé il y a plus de 48 heures), puis ecarte (brouillon ou message écarté, seul).
 --
@@ -181,9 +187,9 @@ $$;
 -- ignorés, et ses envois et devis ne portent ni blocage ni drapeau d'à-faire.
 --
 -- Fonction plutôt que vue : le résultat dépend du jour et du choix d'entreprises, et l'étape se calcule après ce choix.
--- plpgsql pour refuser un jour faux avant de lire ; security invoker : chaque table est lue avec les règles d'accès de
+-- plpgsql (le jour et le réglage lus une fois) ; security invoker : chaque table est lue avec les règles d'accès de
 -- l'appelant. Lue par l'API sans filtre, la réponse est coupée à 1 000 lignes (max_rows) : l'application lit chantiers_page.
-create function public.chantiers_rail(p_today date, p_companies uuid[] default null)
+create function public.chantiers_rail(p_companies uuid[] default null)
 returns table (
   cle text,
   project_id uuid,
@@ -232,13 +238,6 @@ declare
   v_jour date := (now() at time zone 'Europe/Zurich')::date;
   v_delai integer := public.rail_jours_delai_passe();
 begin
-  if p_today is null then
-    raise exception 'chantiers_rail : le jour (p_today) est obligatoire' using errcode = '22004';
-  end if;
-  if p_today <> v_jour then
-    raise exception 'chantiers_rail : le jour demandé (%) n''est pas le jour de Zurich (%)', p_today, v_jour using errcode = '22023';
-  end if;
-
   return query
   with
   actives as materialized (
@@ -246,18 +245,24 @@ begin
   ),
   -- File du Tri avec ses groupes, lue une fois.
   file as materialized (
-    select c.project_id, c.due_today, c.company_ids, c.liasse_regle, c.decision, c.snooze_until, c.created_at,
-      coalesce(c.due_today and c.liasse_regle in ('autre_metier', 'sans_contact'), false) as en_bloc
+    select c.project_id, c.due_today, c.company_ids, c.liasse_regle, c.decision, c.snooze_until, c.created_at, c.lots_cfc,
+      coalesce(c.due_today and c.liasse_regle in ('autre_metier', 'sans_contact'), false) as en_bloc,
+      -- Appel d'offres du jour, non décidé, sans brouillon commencé, dont tous les lots officiels sont du bâtiment (groupe 2) :
+      -- ses lots se vérifient entreprise par entreprise (mêmes conditions que la liasse « autre métier » de triage_classee).
+      coalesce(c.due_today, false) and c.decision is null and c.kind = 'appel_offres' and cardinality(c.lots_cfc) > 0
+        and not exists (select 1 from unnest(c.lots_cfc) as l(code) where left(l.code, 1) <> '2')
+        and not exists (select 1 from public.offer_drafts od where od.project_id = c.project_id and od.status in ('brouillon', 'pret'))
+        as lots_a_verifier
     from public.triage_classee c
   ),
   -- Délai fermé ces 7 derniers jours : un appel d'offres dès son heure limite passée (ce matin compris), une enquête le
-  -- lendemain de sa fin.
+  -- lendemain de sa fin (sans fin connue : 45 jours après la publication, comme triage_candidates).
   fermes as materialized (
     select p.id
     from public.projects p
     where (p.kind = 'appel_offres' and p.offer_deadline <= now()
-           and (p.offer_deadline at time zone 'Europe/Zurich')::date >= p_today - 7)
-       or (p.kind = 'enquete' and p.inquiry_end between p_today - 7 and p_today - 1)
+           and (p.offer_deadline at time zone 'Europe/Zurich')::date >= v_jour - 7)
+       or (p.kind = 'enquete' and coalesce(p.inquiry_end, p.published_on + 45) between v_jour - 7 and v_jour - 1)
   ),
   -- Décisions hors de la file : leur chantier n'a pas de paire « Nouveau ».
   decisions as materialized (
@@ -278,15 +283,15 @@ begin
     select f.draft_id, f.quote_id from public.follow_ups f where f.status = 'a_valider'
   ),
   readiness as materialized (
-    select * from public.draft_readiness(p_today)
+    select * from public.draft_readiness(v_jour)
   ),
   -- Tours de questions des appels d'offres suivis : simap (raw.detail.dates.qnas[].date) et fiche du dossier lu par l'IA
   -- (key_dates dont le libellé parle de questions). prochain : le premier à partir d'aujourd'hui ; passees : des dates sont
   -- connues et toutes sont passées.
   questions as materialized (
     select p.id as project_id,
-      min(x.jour) filter (where x.jour >= p_today) as prochain,
-      count(x.jour) > 0 and count(x.jour) filter (where x.jour >= p_today) = 0 as passees
+      min(x.jour) filter (where x.jour >= v_jour) as prochain,
+      count(x.jour) > 0 and count(x.jour) filter (where x.jour >= v_jour) = 0 as passees
     from public.projects p
     cross join lateral (
       select public.jour_ou_nul(e.value ->> 'date') as jour
@@ -306,13 +311,15 @@ begin
   -- Toutes les paires (chantier, entreprise). rang : 1 à 5 sur le rail, 0 hors du rail. hors_ordre : priorité d'un état
   -- hors du rail (le plus petit l'emporte). poids : à rang égal sur le rail, la ligne qui décrit le mieux le chantier.
   paires as (
-    -- File du Tri : Nouveau (du jour, à décider un par un), groupe à mettre de côté, ou délai encore loin.
+    -- File du Tri : Nouveau (du jour, à décider un par un), groupe à mettre de côté, ou délai encore loin. Un appel d'offres
+    -- dont aucun lot officiel ne correspond aux métiers de l'entreprise va, pour elle seule, dans le groupe « lot d'un autre
+    -- métier » : « à rendre » ne lui montre que des offres de son métier. sous_etat d'une ligne en bloc : son groupe.
     select
       f.project_id, null::uuid as quote_id, x.cid as company_id,
-      case when f.due_today and not f.en_bloc then 1 else 0 end as rang,
-      case when not coalesce(f.due_today, false) then 'reserve' when f.en_bloc then 'en_bloc' end as hors,
-      case when f.en_bloc then 5 else 7 end as hors_ordre, 1 as poids,
-      case when f.decision = 'plus_tard' then 'revenu' else 'propose' end as sous_etat,
+      case when f.due_today and not b.bloc then 1 else 0 end as rang,
+      case when not coalesce(f.due_today, false) then 'reserve' when b.bloc then 'en_bloc' end as hors,
+      case when b.bloc then 5 else 7 end as hors_ordre, 1 as poids,
+      case when b.bloc then b.groupe when f.decision = 'plus_tard' then 'revenu' else 'propose' end as sous_etat,
       null::text as blocage,
       case when f.decision = 'plus_tard' and f.snooze_until is not null
         then greatest(f.created_at, f.snooze_until::timestamp at time zone 'Europe/Zurich') else f.created_at end as entre_le,
@@ -320,6 +327,21 @@ begin
       false as relire, false as questions, false as attente, false as a_envoyer, false as a_completer, false as relance
     from file f
     cross join lateral unnest(f.company_ids) as x(cid)
+    cross join lateral (
+      select
+        f.en_bloc or (f.lots_a_verifier and not m.du_metier) as bloc,
+        case when f.en_bloc then f.liasse_regle else 'autre_metier' end as groupe
+      from (
+        select exists (
+          select 1
+          from public.companies co
+          cross join unnest(f.lots_cfc) as lot(code)
+          cross join unnest(co.cfc_codes) as metier(code)
+          cross join lateral (select replace(lot.code, '.', '') as l, regexp_replace(metier.code, '\D', '', 'g') as m) as d
+          where co.id = x.cid and length(d.m) >= 2 and (d.l like d.m || '%' or d.m like d.l || '%')
+        ) as du_metier
+      ) m
+    ) b
 
     union all
     -- Décisions du Tri hors de la file : gardé (entreprises cochées, sinon les pertinentes), écarté, reporté, mis de côté.
@@ -351,7 +373,7 @@ begin
     -- Brouillons ouverts, hors message commun (le message commun décrit alors le chantier).
     select
       r.project_id, null, r.company_id, 2, null, 0, 2,
-      case when r.letter_ready then 'pret' when r.questions_ready then 'questions_pretes' else 'a_completer' end,
+      case when r.letter_ready then 'pret' when r.questions_ready and not coalesce(q.passees, false) then 'questions_pretes' else 'a_completer' end,
       case
         when r.window_closed_on is not null then 'delai_passe'
         when r.kind = 'prise_de_contact' and r.missing_recipient then 'sans_destinataire'
@@ -371,8 +393,9 @@ begin
     where not r.common_message
 
     union all
-    -- Messages communs : pas encore partis (Gardé), partis (Contacté, seulement pour une entreprise qui n'a pas de ligne
-    -- d'envoi rattachée : sinon c'est la ligne d'envoi et son suivi qui disent l'étape, perdu compris), écartés.
+    -- Messages communs : pas encore partis (Gardé), partis (Contacté, seulement pour une entreprise qui n'a aucune ligne
+    -- d'envoi sur ce chantier, rattachée au message ou envoyée seule avant lui, que l'envoi du message n'écrase pas : sinon
+    -- c'est cette ligne et son suivi qui disent l'étape, perdu compris), écartés.
     select
       pc.project_id, null, x.cid,
       case when pc.status = 'envoye' then 3 when pc.status = 'ignore' then 0 else 2 end,
@@ -420,7 +443,8 @@ begin
          where t.texte is not null) as trous
     ) m
     where not (pc.status = 'envoye'
-      and exists (select 1 from public.offer_drafts od where od.contact_id = pc.id and od.company_id = x.cid))
+      and exists (select 1 from public.offer_drafts od
+                  where od.project_id = pc.project_id and od.company_id = x.cid and od.status = 'envoye'))
 
     union all
     -- Envois (brouillon seul ou ligne d'un message commun) : le suivi dit l'étape. La relance d'un message commun est sur
@@ -467,7 +491,7 @@ begin
       select
         r0.relance_on,
         (d.outcome is null or d.outcome not in ('gagne', 'perdu'))
-          and (r0.relance_on <= p_today
+          and (r0.relance_on <= v_jour
             or exists (select 1 from a_valider v where v.draft_id = d.id or v.draft_id = lead.id)) as relance
     ) s
     where d.status = 'envoye'
@@ -534,7 +558,7 @@ begin
         g0.prix_manquants,
         q.status = 'done' and q.sent_at is null and not g0.signe and q.outcome is distinct from 'perdu' as ouvert_non_envoye,
         not g0.signe and q.sent_at is not null and q.outcome is distinct from 'perdu'
-          and (q.next_action_on <= p_today or exists (select 1 from a_valider v where v.quote_id = q.id)) as relance
+          and (q.next_action_on <= v_jour or exists (select 1 from a_valider v where v.quote_id = q.id)) as relance
     ) g
 
     union all
@@ -577,7 +601,7 @@ begin
     window
       w as (partition by c.cle),
       o as (partition by c.cle
-            order by c.rang desc, case when c.rang = 0 then c.hors_ordre end, c.poids desc, c.hors_ordre,
+            order by c.rang desc, c.actif desc, case when c.rang = 0 then c.hors_ordre end, c.poids desc, c.hors_ordre,
               c.relire desc, c.entre_le, c.company_id)
   ),
   marquees as (
@@ -626,10 +650,14 @@ begin
       f.liasse_regle as f_liasse_regle,
       qu.prochain as p_questions_on,
       case when p.kind = 'appel_offres' then (p.offer_deadline at time zone 'Europe/Zurich')::date else p.inquiry_end end as fenetre,
-      -- Délai fermé : heure limite d'offre passée, fin d'enquête avant aujourd'hui.
+      -- Fin suivie (fermeture et « délai passé ») : la fenêtre, ou pour une enquête sans fin connue 45 jours après la
+      -- publication (comme triage_candidates), à défaut après l'arrivée. Jamais affichée comme une fin d'enquête.
+      case when p.kind = 'appel_offres' then (p.offer_deadline at time zone 'Europe/Zurich')::date
+        else coalesce(p.inquiry_end, p.published_on + 45, (p.created_at at time zone 'Europe/Zurich')::date + 45) end as fin_suivie,
+      -- Délai fermé : heure limite d'offre passée, fin (suivie) d'enquête avant aujourd'hui.
       coalesce(case
         when p.kind = 'appel_offres' then p.offer_deadline <= now()
-        when p.kind = 'enquete' then p.inquiry_end < p_today
+        when p.kind = 'enquete' then coalesce(p.inquiry_end, p.published_on + 45, (p.created_at at time zone 'Europe/Zurich')::date + 45) < v_jour
       end, false) as ferme
     from chantiers ch
     left join public.projects p on p.id = ch.project_id
@@ -644,7 +672,7 @@ begin
   finales as (
     select
       d.*,
-      d.rang = 2 and d.ferme and p_today - d.fenetre > v_delai as expire
+      d.rang = 2 and d.ferme and v_jour - d.fin_suivie > v_delai as expire
     from details d
   ),
   sorties as (
@@ -662,14 +690,15 @@ begin
       end as r_blocage,
       f.company_ids, coalesce(f.p_kind, 'devis_plans') as r_sorte, f.p_canton, f.p_commune, f.p_titre, f.p_architecte, f.q_client,
       f.p_inquiry_end, f.p_offer_deadline, f.p_questions_on, f.relance_on, f.sent_via, f.entre_le, f.trous, f.prix_manquants,
-      f.f_liasse_regle, f.fenetre, f.q_accept_until, f.q_works_start_on,
+      case when f.rang = 0 and f.hors = 'en_bloc' and not f.expire then f.sous_etat else f.f_liasse_regle end as f_liasse_regle,
+      f.fenetre, f.q_accept_until, f.q_works_start_on,
       case when f.rang = 1 and not f.expire then
         case
-          when f.p_kind = 'appel_offres' and f.p_offer_deadline > now() and f.fenetre between p_today and p_today + 2 then 'offre_urgente'
+          when f.p_kind = 'appel_offres' and f.p_offer_deadline > now() and f.fenetre between v_jour and v_jour + 2 then 'offre_urgente'
           else 'un_par_un'
         end
       end as r_tri,
-      not f.expire and f.rang in (1, 2) and f.p_kind = 'appel_offres' and f.p_offer_deadline > now() and f.fenetre <= p_today + 2 as r_rendre,
+      not f.expire and f.rang in (1, 2) and f.p_kind = 'appel_offres' and f.p_offer_deadline > now() and f.fenetre <= v_jour + 2 as r_rendre,
       f.a_relire and not f.expire as r_relire,
       f.questions_a_envoyer and not f.expire as r_questions,
       f.en_attente_infos and not f.expire as r_attente,
@@ -737,8 +766,8 @@ begin
       union all select 'offre', s.fenetre, s.p_offer_deadline, 2 where s.r_rang in (0, 1, 2) and s.r_sorte = 'appel_offres' and s.fenetre is not null
       union all select 'fin_enquete', s.fenetre, null, 2 where s.r_rang in (0, 1, 2) and s.r_sorte = 'enquete' and s.fenetre is not null
       union all select 'relance', s.relance_on, null, 3 where s.r_rang in (3, 4) and s.relance_on is not null
-      union all select 'validite', s.q_accept_until, null, 4 where s.r_rang = 4 and s.q_accept_until >= p_today
-      union all select 'fin_enquete', s.fenetre, null, 5 where s.r_rang = 3 and s.r_sorte = 'enquete' and s.fenetre >= p_today
+      union all select 'validite', s.q_accept_until, null, 4 where s.r_rang = 4 and s.q_accept_until >= v_jour
+      union all select 'fin_enquete', s.fenetre, null, 5 where s.r_rang = 3 and s.r_sorte = 'enquete' and s.fenetre >= v_jour
       union all select 'debut_travaux', s.q_works_start_on, null, 6 where s.r_rang = 5 and s.q_works_start_on is not null
     ) x
     order by x.o
@@ -754,13 +783,14 @@ $$;
 -- une clé de chantiers_rail.listes (nombre du jour, étape ou état hors du rail) ; nulle : le rail (les cinq étapes, qui
 -- portent tous les à-faire). Lignes dans l'ordre des échéances (la plus proche d'abord, à l'heure près, sans échéance
 -- ensuite), puis les plus récentes ; p_limite lignes (0 à 500) à partir de p_apres. total : lignes de la liste ; suite : il en
--- reste après cette page. Une réponse jsonb : pas de coupure silencieuse à 1 000 lignes (max_rows de l'API).
+-- reste après cette page. Une réponse jsonb : pas de coupure silencieuse à 1 000 lignes (max_rows de l'API). jour : le jour
+-- de Zurich du calcul (celui que l'écran affiche). Pagination par position : entre deux pages, une ligne peut changer de
+-- place ; l'écran dédoublonne par cle.
 --
 -- Les nombres : chaque clé de chantiers_rail.listes compte les lignes qui la portent (0 si aucune) ; groupes et
 -- groupes_detail décrivent les groupes à mettre de côté en bloc (nombre de chantiers et délai le plus proche) ;
 -- questions_prochain_delai : le délai de questions le plus proche des offres dont les questions peuvent partir.
 create function public.chantiers_page(
-  p_today date,
   p_companies uuid[] default null,
   p_liste text default null,
   p_limite integer default 300,
@@ -778,6 +808,7 @@ declare
     'devis_a_envoyer', 'devis_a_completer', 'relances',
     'nouveau', 'garde', 'contacte', 'devis', 'signe',
     'perdu', 'delai_passe', 'mis_de_cote', 'ecarte', 'plus_tard', 'en_bloc', 'clos', 'reserve'];
+  v_jour date := (now() at time zone 'Europe/Zurich')::date;
   v_resultat jsonb;
 begin
   if p_liste is not null and not (p_liste = any (v_cles)) then
@@ -792,7 +823,7 @@ begin
 
   with
   r as materialized (
-    select * from public.chantiers_rail(p_today, p_companies)
+    select * from public.chantiers_rail(p_companies)
   ),
   comptes as (
     select k, (select count(*) from r where k = any (r.listes)) as n from unnest(v_cles) k
@@ -816,12 +847,13 @@ begin
       'groupes_detail', coalesce((
         select jsonb_agg(jsonb_build_object('groupe', g.liasse_regle, 'n', g.n, 'prochaine_echeance', g.prochaine) order by g.liasse_regle)
         from (
-          select r.liasse_regle, count(*) as n, min(r.echeance_on) filter (where r.echeance_on >= p_today) as prochaine
+          select r.liasse_regle, count(*) as n, min(r.echeance_on) filter (where r.echeance_on >= v_jour) as prochaine
           from r where r.hors_rail = 'en_bloc' group by r.liasse_regle
         ) g
       ), '[]'::jsonb),
       'questions_prochain_delai', (select min(r.questions_on) from r where r.questions_a_envoyer)
     ),
+    'jour', v_jour,
     'liste', p_liste,
     'total', (select count(*) from choix),
     'apres', p_apres,
@@ -838,14 +870,14 @@ end;
 $$;
 
 -- Les nombres seuls : ceux de chantiers_page (même lecture du rail, même définition), sans lignes.
-create function public.chantiers_chiffres(p_today date, p_companies uuid[] default null)
+create function public.chantiers_chiffres(p_companies uuid[] default null)
 returns jsonb
 language sql
 stable
 security invoker
 set search_path = ''
 as $$
-  select public.chantiers_page(p_today, p_companies, null, 0, 0) -> 'chiffres';
+  select public.chantiers_page(p_companies, null, 0, 0) -> 'chiffres';
 $$;
 
 -- ---------------------------------------------------------------------------------------------------------------------
@@ -853,9 +885,9 @@ $$;
 
 -- Pour un texte saisi (100 premiers caractères, 2 au moins, sans accents ni majuscules), chaque mot (10 au plus) doit être
 -- présent, dans n'importe quel ordre ; au plus p_limite résultats par famille (1 à 20), dans cet ordre : chantier (titre
--- affiché, résumé, commune, adresse, n° de dossier), architecte (nom, adresse, e-mail), client (nom, e-mail ou adresse du
--- client d'un devis ; un résultat par client : même nom et même e-mail, ou même adresse à défaut d'e-mail ; seule la
--- localité est rendue, jamais l'adresse), lettre (brouillon seul ou message commun non écarté : destinataire, objet,
+-- affiché, résumé, commune, adresse, n° de dossier), architecte (nom, adresse, e-mail), client (nom et localité du client
+-- d'un devis, jamais sa rue ; un résultat par client : même nom et même e-mail, ou même adresse à défaut d'e-mail ; seule
+-- la localité est rendue), lettre (brouillon seul ou message commun non écarté : destinataire, objet,
 -- chantier), devis (numéro, client, titre). id : le projet, l'architecte, le dernier devis du client, le brouillon ou le
 -- message commun, le devis. « % » et « _ » saisis ne sont jamais des jokers.
 create function public.recherche_generale(p_q text, p_limite integer default 5)
@@ -929,8 +961,9 @@ as $$
         bool_or(public.cle_texte(q.client_name) like t.debut) as au_debut
       from public.quotes q
       cross join t
+      -- Nom et localité seulement : chercher une rue ne doit pas trouver le client qui y habite.
       cross join lateral (select coalesce(public.cle_texte(
-        q.client_name || ' ' || coalesce(q.client_email, '') || ' ' || coalesce(q.client_address, '')), '') as texte) s
+        q.client_name || ' ' || coalesce(substring(q.client_address from '[1-9][0-9]{3}\s+([^,\n]+?)\s*$'), '')), '') as texte) s
       where nullif(btrim(q.client_name), '') is not null
         and (select bool_and(s.texte like m) from unnest(t.motifs) m)
       -- Deux homonymes ne sont pas fusionnés : même nom ET même e-mail, ou même adresse sans e-mail ; sans l'un ni l'autre,
@@ -1003,14 +1036,14 @@ $$;
 revoke execute on function public.cle_texte(text) from public, anon;
 revoke execute on function public.jour_ou_nul(text) from public, anon;
 revoke execute on function public.rail_jours_delai_passe() from public, anon;
-revoke execute on function public.chantiers_rail(date, uuid[]) from public, anon;
-revoke execute on function public.chantiers_page(date, uuid[], text, integer, integer) from public, anon;
-revoke execute on function public.chantiers_chiffres(date, uuid[]) from public, anon;
+revoke execute on function public.chantiers_rail(uuid[]) from public, anon;
+revoke execute on function public.chantiers_page(uuid[], text, integer, integer) from public, anon;
+revoke execute on function public.chantiers_chiffres(uuid[]) from public, anon;
 revoke execute on function public.recherche_generale(text, integer) from public, anon;
 grant execute on function public.cle_texte(text) to authenticated, service_role;
 grant execute on function public.jour_ou_nul(text) to authenticated, service_role;
 grant execute on function public.rail_jours_delai_passe() to authenticated, service_role;
-grant execute on function public.chantiers_rail(date, uuid[]) to authenticated, service_role;
-grant execute on function public.chantiers_page(date, uuid[], text, integer, integer) to authenticated, service_role;
-grant execute on function public.chantiers_chiffres(date, uuid[]) to authenticated, service_role;
+grant execute on function public.chantiers_rail(uuid[]) to authenticated, service_role;
+grant execute on function public.chantiers_page(uuid[], text, integer, integer) to authenticated, service_role;
+grant execute on function public.chantiers_chiffres(uuid[]) to authenticated, service_role;
 grant execute on function public.recherche_generale(text, integer) to authenticated, service_role;

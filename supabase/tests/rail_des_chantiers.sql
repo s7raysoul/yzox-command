@@ -22,8 +22,8 @@ do $$
 declare
   f text;
 begin
-  foreach f in array array['public.chantiers_rail(date, uuid[])', 'public.chantiers_page(date, uuid[], text, integer, integer)',
-    'public.chantiers_chiffres(date, uuid[])', 'public.recherche_generale(text, integer)', 'public.cle_texte(text)',
+  foreach f in array array['public.chantiers_rail(uuid[])', 'public.chantiers_page(uuid[], text, integer, integer)',
+    'public.chantiers_chiffres(uuid[])', 'public.recherche_generale(text, integer)', 'public.cle_texte(text)',
     'public.jour_ou_nul(text)', 'public.rail_jours_delai_passe()'] loop
     assert to_regprocedure(f) is not null, format('%s existe', f);
     assert not has_function_privilege('anon', f, 'execute'), format('anon ne doit pas exécuter %s', f);
@@ -35,16 +35,21 @@ begin
       format('%s : security invoker, search_path vide', f);
   end loop;
   assert (select bool_and(provolatile = 'i') from pg_proc where oid in ('public.cle_texte(text)'::regprocedure,
-    'public.jour_ou_nul(text)'::regprocedure, 'public.rail_jours_delai_passe()'::regprocedure)), 'fonctions simples immuables';
-  assert (select bool_and(provolatile = 's') from pg_proc where oid in ('public.chantiers_rail(date, uuid[])'::regprocedure,
-    'public.chantiers_page(date, uuid[], text, integer, integer)'::regprocedure, 'public.chantiers_chiffres(date, uuid[])'::regprocedure,
+    'public.rail_jours_delai_passe()'::regprocedure)), 'fonctions simples immuables';
+  -- jour_ou_nul suit l'année en cours : stable.
+  assert (select provolatile = 's' from pg_proc where oid = 'public.jour_ou_nul(text)'::regprocedure), 'jour_ou_nul stable';
+  -- Aucune fonction ne prend plus de jour : la base lit le sien.
+  assert to_regprocedure('public.chantiers_rail(date, uuid[])') is null and to_regprocedure('public.chantiers_page(date, uuid[], text, integer, integer)') is null
+    and to_regprocedure('public.chantiers_chiffres(date, uuid[])') is null, 'plus de paramètre de jour';
+  assert (select bool_and(provolatile = 's') from pg_proc where oid in ('public.chantiers_rail(uuid[])'::regprocedure,
+    'public.chantiers_page(uuid[], text, integer, integer)'::regprocedure, 'public.chantiers_chiffres(uuid[])'::regprocedure,
     'public.recherche_generale(text, integer)'::regprocedure)), 'lectures stables';
   -- Une seule signature par nom (appel nommé de PostgREST sans ambiguïté).
   assert (select count(*) from pg_proc where pronamespace = 'public'::regnamespace
           and proname in ('chantiers_rail', 'chantiers_page', 'chantiers_chiffres', 'recherche_generale', 'cle_texte', 'jour_ou_nul',
             'rail_jours_delai_passe')) = 7, 'une signature par fonction';
-  assert pg_get_function_arguments('public.chantiers_page(date, uuid[], text, integer, integer)'::regprocedure)
-    = 'p_today date, p_companies uuid[] DEFAULT NULL::uuid[], p_liste text DEFAULT NULL::text, p_limite integer DEFAULT 300, p_apres integer DEFAULT 0',
+  assert pg_get_function_arguments('public.chantiers_page(uuid[], text, integer, integer)'::regprocedure)
+    = 'p_companies uuid[] DEFAULT NULL::uuid[], p_liste text DEFAULT NULL::text, p_limite integer DEFAULT 300, p_apres integer DEFAULT 0',
     'chantiers_page : arguments';
   assert pg_get_function_arguments('public.recherche_generale(text, integer)'::regprocedure)
     = 'p_q text, p_limite integer DEFAULT 5', 'recherche_generale : arguments';
@@ -75,6 +80,12 @@ begin
   assert public.jour_ou_nul('2026-11-17') = date '2026-11-17', 'jour_ou_nul : jour';
   assert public.jour_ou_nul('2026-11-17T10:00:00+01:00') = date '2026-11-17', 'jour_ou_nul : instant';
   assert public.jour_ou_nul('2028-02-29') = date '2028-02-29', 'jour_ou_nul : 29 février bissextile';
+  -- Années plausibles seulement : de l'année passée à dans trois ans.
+  assert public.jour_ou_nul((extract(year from now())::int - 1)::text || '-06-01') is not null
+    and public.jour_ou_nul((extract(year from now())::int + 3)::text || '-06-01') is not null, 'jour_ou_nul : années bornes';
+  assert public.jour_ou_nul('1000-01-01') is null and public.jour_ou_nul('9999-12-31') is null
+    and public.jour_ou_nul((extract(year from now())::int - 2)::text || '-06-01') is null
+    and public.jour_ou_nul((extract(year from now())::int + 4)::text || '-06-01') is null, 'jour_ou_nul : années absurdes';
   assert public.jour_ou_nul('2026-02-29') is null and public.jour_ou_nul('2026-02-30') is null and public.jour_ou_nul('2026-04-31') is null,
     'jour_ou_nul : jour qui n''existe pas';
   assert public.jour_ou_nul('2026-13-01') is null and public.jour_ou_nul('0000-01-01') is null and public.jour_ou_nul('fin novembre') is null
@@ -83,28 +94,19 @@ begin
 end;
 $$;
 
--- Le jour : obligatoire, et celui de Zurich.
+-- Le jour : celui de Zurich, lu par la base et renvoyé dans la page. Une liste inconnue ou une page trop longue sont refusées.
 do $$
 declare
   t date := (select today from t_ctx);
 begin
+  assert (public.chantiers_page(null, null, 0) ->> 'jour')::date = t, 'la page renvoie le jour de Zurich';
   begin
-    perform public.chantiers_rail(null);
-    assert false, 'jour nul refusé';
-  exception when null_value_not_allowed then null;
-  end;
-  begin
-    perform public.chantiers_rail(t + 1);
-    assert false, 'autre jour refusé';
-  exception when invalid_parameter_value then null;
-  end;
-  begin
-    perform public.chantiers_page(t, null, 'liste_inconnue');
+    perform public.chantiers_page(null, 'liste_inconnue');
     assert false, 'liste inconnue refusée';
   exception when invalid_parameter_value then null;
   end;
   begin
-    perform public.chantiers_page(t, null, null, 501);
+    perform public.chantiers_page(null, null, 501);
     assert false, 'plus de 500 lignes refusé';
   exception when invalid_parameter_value then null;
   end;
@@ -114,21 +116,22 @@ $$;
 -- =====================================================================================================================
 -- 2. Cohérence : chaque nombre est le nombre de lignes de sa liste, et chaque liste suit sa règle
 
-create or replace function pg_temp.verifier_coherence(p_today date, p_sel uuid[])
+create or replace function pg_temp.verifier_coherence(p_sel uuid[])
 returns void
 language plpgsql
 as $$
 declare
-  page jsonb := public.chantiers_page(p_today, p_sel);
+  p_today date := (now() at time zone 'Europe/Zurich')::date;
+  page jsonb := public.chantiers_page(p_sel);
   c jsonb := page -> 'chiffres';
   k text;
   n integer;
 begin
-  create temp table if not exists t_rail on commit drop as select * from public.chantiers_rail(p_today, p_sel) limit 0;
+  create temp table if not exists t_rail on commit drop as select * from public.chantiers_rail(p_sel) limit 0;
   truncate t_rail;
-  insert into t_rail select * from public.chantiers_rail(p_today, p_sel);
+  insert into t_rail select * from public.chantiers_rail(p_sel);
 
-  assert c = public.chantiers_chiffres(p_today, p_sel), 'chantiers_chiffres = chiffres de chantiers_page';
+  assert c = public.chantiers_chiffres(p_sel), 'chantiers_chiffres = chiffres de chantiers_page';
 
   -- Une ligne par chantier, une étape ou un état hors du rail, jamais les deux.
   assert (select count(*) = count(distinct cle) from t_rail), 'une ligne par chantier';
@@ -191,7 +194,7 @@ begin
   n := least((page ->> 'total')::int, 300);
   assert jsonb_array_length(page -> 'lignes') = n and (page ->> 'suite')::boolean = ((page ->> 'total')::int > 300), 'page : lignes et suite';
   assert not exists (select 1 from jsonb_array_elements(page -> 'lignes') l where l ->> 'etape' is null), 'page : seulement le rail';
-  page := public.chantiers_page(p_today, p_sel, 'reserve', 2, 1);
+  page := public.chantiers_page(p_sel, 'reserve', 2, 1);
   assert (page ->> 'total')::int = (c -> 'hors_rail' ->> 'reserve')::int, 'page réserve : total';
   assert jsonb_array_length(page -> 'lignes') = greatest(0, least(2, (page ->> 'total')::int - 1)), 'page réserve : 2 lignes après la 1re';
   assert (page ->> 'suite')::boolean = ((page ->> 'total')::int > 3), 'page réserve : suite';
@@ -204,34 +207,35 @@ declare
   x record;
   sel uuid[];
 begin
-  perform pg_temp.verifier_coherence(t, null);
+  perform pg_temp.verifier_coherence(null);
   for x in select id from public.companies where is_active order by name loop
-    perform pg_temp.verifier_coherence(t, array[x.id]);
+    perform pg_temp.verifier_coherence(array[x.id]);
   end loop;
   select array_agg(id order by name) into sel from (select id, name from public.companies where is_active order by name limit 2) s;
   if sel is not null then
-    perform pg_temp.verifier_coherence(t, sel);
+    perform pg_temp.verifier_coherence(sel);
   end if;
-  assert public.chantiers_chiffres(p_today => t) = public.chantiers_chiffres(t, null), 'notation nommée';
+  assert public.chantiers_chiffres(p_companies => null) = public.chantiers_chiffres(), 'notation nommée';
 
   -- Le rail reprend la file du Tri : chaque chantier de la file est Nouveau, en bloc, délai encore loin, ou plus avancé.
   assert not exists (
     select 1 from public.triage_candidates c
-    where not exists (select 1 from public.chantiers_rail(t) r where r.project_id = c.project_id
+    where not exists (select 1 from public.chantiers_rail() r where r.project_id = c.project_id
       and (r.rang >= 2 or r.etape = 'nouveau' or r.hors_rail in ('en_bloc', 'reserve')))
   ), 'file du Tri dans le rail';
   assert not exists (
-    select 1 from public.chantiers_rail(t) r
+    select 1 from public.chantiers_rail() r
     where (r.etape = 'nouveau' or r.hors_rail in ('en_bloc', 'reserve'))
       and not exists (select 1 from public.triage_candidates c where c.project_id = r.project_id)
   ), 'Nouveau, en bloc et délai encore loin : seulement la file';
   assert not exists (
-    select 1 from public.chantiers_rail(t) r
+    select 1 from public.chantiers_rail() r
     where r.hors_rail = 'en_bloc'
-      and not exists (select 1 from public.triage_classee c where c.project_id = r.project_id and c.liasse_regle = r.liasse_regle)
-  ), 'en bloc : groupe de triage_classee';
+      and not exists (select 1 from public.triage_classee c where c.project_id = r.project_id
+        and (c.liasse_regle = r.liasse_regle or (r.liasse_regle = 'autre_metier' and c.kind = 'appel_offres' and cardinality(c.lots_cfc) > 0)))
+  ), 'en bloc : groupe de triage_classee, ou lot d''un autre métier pour l''entreprise';
   assert not exists (select 1 from public.quotes q
-    where not exists (select 1 from public.chantiers_rail(t) r
+    where not exists (select 1 from public.chantiers_rail() r
       where r.cle = case when q.project_id is not null then 'p:' || q.project_id else 'q:' || coalesce(q.group_id, q.id) end)),
     'chaque devis a son chantier';
 end;
@@ -242,7 +246,8 @@ $$;
 
 insert into public.companies (id, name, short_name, cfc_codes, cantons, is_active) values
   ('00000000-0000-4000-8000-0000000000e1', '[Essai] Entreprise E', null, '{99}', '{VD}', true),
-  ('00000000-0000-4000-8000-0000000000f1', '[Essai] Entreprise F', 'Essai F', '{99}', '{VD}', true),
+  -- F fait aussi le lot officiel 248 (S3 : un appel d'offres au seul lot 248 est de son métier, pas de celui de E).
+  ('00000000-0000-4000-8000-0000000000f1', '[Essai] Entreprise F', 'Essai F', '{99,248}', '{VD}', true),
   ('00000000-0000-4000-8000-0000000000a7', '[Essai] Entreprise G', null, '{99}', '{VD}', false);
 
 -- Projets vaudois, pertinents (CFC 99, confiance haute) pour E et F. jours : fin d'enquête ou délai d'offre (en jours depuis
@@ -283,8 +288,21 @@ from (values
   ('00000000-0000-4000-8000-000000000025', 'P25 lot d''un autre métier, demain', 'appel_offres', 'Vevey', null, 1, 0, null, '211'),
   ('00000000-0000-4000-8000-000000000026', 'P26 fermé ce matin', 'appel_offres', 'Vevey', null, 0, 20, null, null),
   ('00000000-0000-4000-8000-000000000027', 'P27 deux lettres', 'enquete', 'Vevey', 'Bureau Essai SA', 10, 0, null, null),
-  ('00000000-0000-4000-8000-000000000028', 'P28 entreprise inactive', 'enquete', 'Vevey', 'Bureau Essai SA', 10, 0, null, null)
+  ('00000000-0000-4000-8000-000000000028', 'P28 entreprise inactive', 'enquete', 'Vevey', 'Bureau Essai SA', 10, 0, null, null),
+  ('00000000-0000-4000-8000-000000000029', 'P29 inactive : message et décision', 'enquete', 'Vevey', 'Bureau Essai SA', 10, 0, null, null),
+  ('00000000-0000-4000-8000-000000000030', 'P30 F seule, puis message commun, tout perdu', 'enquete', 'Vevey', 'Bureau Essai SA', 10, 0, null, null),
+  ('00000000-0000-4000-8000-000000000031', 'P31 signataire seule, puis message commun, tout perdu', 'enquete', 'Vevey', 'Bureau Essai SA', 10, 0, null, null),
+  ('00000000-0000-4000-8000-000000000032', 'P32 gardé sans fin, publié il y a 60 jours', 'enquete', 'Vevey', 'Bureau Essai SA', 0, 60, null, null),
+  ('00000000-0000-4000-8000-000000000033', 'P33 gardé sans fin, publié il y a 50 jours', 'enquete', 'Vevey', 'Bureau Essai SA', 0, 50, null, null),
+  ('00000000-0000-4000-8000-000000000034', 'P34 sans fin, publié il y a 48 jours', 'enquete', 'Vevey', 'Bureau Essai SA', 0, 48, null, null),
+  ('00000000-0000-4000-8000-000000000035', 'P35 lot 248, demain', 'appel_offres', 'Vevey', null, 1, 0, null, '248'),
+  ('00000000-0000-4000-8000-000000000036', 'P36 contactée par une inactive et une active', 'enquete', 'Vevey', 'Bureau Essai SA', 10, 0, null, null)
 ) as x(id, ref, kind, commune, architecte, jours, age, qna, lots);
+
+-- P32 à P34 : enquêtes sans fin connue, publiées il y a 60, 50 et 48 jours (fin suivie : publication + 45 jours).
+update public.projects
+set inquiry_end = null, published_on = (select today from t_ctx) - (now()::date - created_at::date)
+where id in ('00000000-0000-4000-8000-000000000032', '00000000-0000-4000-8000-000000000033', '00000000-0000-4000-8000-000000000034');
 
 -- P26 : délai passé ce matin (entre minuit à Zurich et maintenant).
 update public.projects
@@ -311,7 +329,10 @@ insert into public.project_triage (project_id, decision, company_ids, reason, sn
   ('00000000-0000-4000-8000-000000000016', 'garder', '{00000000-0000-4000-8000-0000000000f1}', null, null, now()),
   ('00000000-0000-4000-8000-000000000020', 'plus_tard', '{}', null, (select today from t_ctx) + 30, now()),
   ('00000000-0000-4000-8000-000000000021', 'garder', '{00000000-0000-4000-8000-0000000000e1}', null, null, now()),
-  ('00000000-0000-4000-8000-000000000024', 'garder', '{00000000-0000-4000-8000-0000000000f1}', null, null, now());
+  ('00000000-0000-4000-8000-000000000024', 'garder', '{00000000-0000-4000-8000-0000000000f1}', null, null, now()),
+  ('00000000-0000-4000-8000-000000000029', 'garder', '{00000000-0000-4000-8000-0000000000a7}', null, null, now()),
+  ('00000000-0000-4000-8000-000000000032', 'garder', '{00000000-0000-4000-8000-0000000000e1}', null, null, now()),
+  ('00000000-0000-4000-8000-000000000033', 'garder', '{00000000-0000-4000-8000-0000000000e1}', null, null, now());
 insert into public.triage_visas (id, regle, n) values ('00000000-0000-4000-8000-0000000000a1', 'sans_contact', 1);
 insert into public.project_triage (project_id, decision, company_ids, snooze_until, liasse, liasse_regle) values
   ('00000000-0000-4000-8000-000000000011', 'plus_tard', '{}', (select today from t_ctx) + 60, '00000000-0000-4000-8000-0000000000a1', 'sans_contact');
@@ -363,6 +384,17 @@ insert into public.project_contacts (id, project_id, lead_company_id, company_id
   -- P19 : appel noté « pas intéressé » : parti, puis la ligne d'envoi est perdue.
   ('00000000-0000-4000-8000-0000000000c9', '00000000-0000-4000-8000-000000000019', '00000000-0000-4000-8000-0000000000e1',
    '{00000000-0000-4000-8000-0000000000e1}', 'telephone', '[Essai] Bureau', null, '000 000 00 00', 'envoye', now() - interval '1 day', 'telephone', '{}'),
+  -- P29 : message commun prêt et complet de G (inactive), chantier gardé pour G seule.
+  ('00000000-0000-4000-8000-0000000000cb', '00000000-0000-4000-8000-000000000029', '00000000-0000-4000-8000-0000000000a7',
+   '{00000000-0000-4000-8000-0000000000a7}', 'email', '[Essai] Bureau', 'essai@example.invalid', null, 'pret', null, null,
+   '{"email_subject": "[Essai] Objet", "email_body": "[Essai] Texte complet."}'),
+  -- P30 et P31 : messages communs E + F partis (appels).
+  ('00000000-0000-4000-8000-0000000000cc', '00000000-0000-4000-8000-000000000030', '00000000-0000-4000-8000-0000000000e1',
+   '{00000000-0000-4000-8000-0000000000e1,00000000-0000-4000-8000-0000000000f1}', 'telephone', '[Essai] Bureau', null, '000 000 00 00',
+   'envoye', now() - interval '1 day', 'telephone', '{}'),
+  ('00000000-0000-4000-8000-0000000000cd', '00000000-0000-4000-8000-000000000031', '00000000-0000-4000-8000-0000000000e1',
+   '{00000000-0000-4000-8000-0000000000e1,00000000-0000-4000-8000-0000000000f1}', 'telephone', '[Essai] Bureau', null, '000 000 00 00',
+   'envoye', now() - interval '1 day', 'telephone', '{}'),
   -- P20 : reporter le chantier a écarté son message.
   ('00000000-0000-4000-8000-0000000000ca', '00000000-0000-4000-8000-000000000020', '00000000-0000-4000-8000-0000000000e1',
    '{00000000-0000-4000-8000-0000000000e1}', 'email', '[Essai] Bureau', 'essai@example.invalid', null, 'ignore', null, null, '{}');
@@ -372,7 +404,23 @@ insert into public.offer_drafts (project_id, company_id, kind, status, content, 
   ('00000000-0000-4000-8000-000000000007', '00000000-0000-4000-8000-0000000000f1', 'prise_de_contact', 'envoye', '{}',
    now() - interval '2 days', 'en_attente', null, '00000000-0000-4000-8000-0000000000c7', true),
   ('00000000-0000-4000-8000-000000000019', '00000000-0000-4000-8000-0000000000e1', 'prise_de_contact', 'envoye', '{}',
-   now() - interval '1 day', 'perdu', null, '00000000-0000-4000-8000-0000000000c9', false);
+   now() - interval '1 day', 'perdu', null, '00000000-0000-4000-8000-0000000000c9', false),
+  -- P30 : F avait contacté seule avant (sa ligne n'est pas rattachée au message, que l'envoi n'écrase pas) ; E, signataire,
+  -- a sa ligne du message. Tout est noté perdu.
+  ('00000000-0000-4000-8000-000000000030', '00000000-0000-4000-8000-0000000000f1', 'prise_de_contact', 'envoye', '{}',
+   now() - interval '5 days', 'perdu', null, null, false),
+  ('00000000-0000-4000-8000-000000000030', '00000000-0000-4000-8000-0000000000e1', 'prise_de_contact', 'envoye', '{}',
+   now() - interval '1 day', 'perdu', null, '00000000-0000-4000-8000-0000000000cc', false),
+  -- P36 : G (inactive) a envoyé il y a 10 jours, relance passée ; E il y a 2 jours, sans date de relance.
+  ('00000000-0000-4000-8000-000000000036', '00000000-0000-4000-8000-0000000000a7', 'prise_de_contact', 'envoye', '{}',
+   now() - interval '10 days', 'en_attente', (select today from t_ctx) - 1, null, false),
+  ('00000000-0000-4000-8000-000000000036', '00000000-0000-4000-8000-0000000000e1', 'prise_de_contact', 'envoye', '{}',
+   now() - interval '2 days', 'en_attente', null, null, false),
+  -- P31 : la signataire E avait contacté seule avant ; F a sa ligne de membre. Tout est noté perdu.
+  ('00000000-0000-4000-8000-000000000031', '00000000-0000-4000-8000-0000000000e1', 'prise_de_contact', 'envoye', '{}',
+   now() - interval '5 days', 'perdu', null, null, false),
+  ('00000000-0000-4000-8000-000000000031', '00000000-0000-4000-8000-0000000000f1', 'prise_de_contact', 'envoye', '{}',
+   now() - interval '1 day', 'perdu', null, '00000000-0000-4000-8000-0000000000cd', true);
 
 -- Devis.
 insert into public.quotes (id, company_id, project_id, group_id, title, client_name, client_email, client_address, description, status, positions,
@@ -407,9 +455,9 @@ declare
   c jsonb;
 begin
   create temp table t_essai on commit drop as
-  select 'toutes'::text as portee, * from public.chantiers_rail(t) x where x.titre like '[Essai]%'
-  union all select 'E', * from public.chantiers_rail(t, array[e]) x where x.titre like '[Essai]%'
-  union all select 'F', * from public.chantiers_rail(t, array[f]) x where x.titre like '[Essai]%';
+  select 'toutes'::text as portee, * from public.chantiers_rail() x where x.titre like '[Essai]%'
+  union all select 'E', * from public.chantiers_rail(array[e]) x where x.titre like '[Essai]%'
+  union all select 'F', * from public.chantiers_rail(array[f]) x where x.titre like '[Essai]%';
 
   -- Nouveau : un par un, offre urgente.
   select * into r from t_essai where portee = 'toutes' and titre = '[Essai] P1 nouveau';
@@ -498,10 +546,43 @@ begin
   select * into r from t_essai where portee = 'toutes' and titre = '[Essai] P26 fermé ce matin';
   assert r.hors_rail = 'clos', format('P26 : %s', row_to_json(r));
 
+  -- S1 : une entreprise qui avait contacté seule avant le message commun : tout perdu, plus Contacté (ni pour toutes, ni
+  -- pour E, ni pour F). Même chose quand c'est la signataire qui avait contacté seule.
+  assert (select count(*) filter (where hors_rail = 'perdu') = 3 and count(*) = 3 from t_essai where titre like '[Essai] P30 %'), 'P30 : perdu partout';
+  assert (select count(*) filter (where hors_rail = 'perdu') = 3 and count(*) = 3 from t_essai where titre like '[Essai] P31 %'), 'P31 : perdu partout';
+  -- S2 : gardé, enquête sans fin connue publiée il y a 60 jours (fin suivie il y a 15 jours) : hors du rail ; il y a 50
+  -- jours (fin suivie il y a 5 jours) : encore Gardé, « délai passé », sans fausse fin d'enquête affichée ; non gardé,
+  -- il y a 48 jours (fin suivie il y a 3 jours) : fermé sans décision.
+  select * into r from t_essai where portee = 'toutes' and titre like '[Essai] P32 %';
+  assert r.hors_rail = 'delai_passe' and r.etape is null, format('P32 : %s', row_to_json(r));
+  select * into r from t_essai where portee = 'toutes' and titre like '[Essai] P33 %';
+  assert r.etape = 'garde' and r.blocage = 'delai_passe' and r.echeance_type is null and r.inquiry_end is null, format('P33 : %s', row_to_json(r));
+  select * into r from t_essai where portee = 'toutes' and titre like '[Essai] P34 %';
+  assert r.hors_rail = 'clos', format('P34 : %s', row_to_json(r));
+  -- S3 : appel d'offres au seul lot 248, demain : à rendre pour F (son métier) et pour toutes ; pour E, dans son groupe
+  -- « lot d'un autre métier », pas à rendre, le délai sur la ligne.
+  select * into r from t_essai where portee = 'toutes' and titre = '[Essai] P35 lot 248, demain';
+  assert r.etape = 'nouveau' and r.tri = 'offre_urgente' and r.a_rendre and r.company_ids = array[f], format('P35 : %s', row_to_json(r));
+  select * into r from t_essai where portee = 'F' and titre = '[Essai] P35 lot 248, demain';
+  assert r.a_rendre and r.tri = 'offre_urgente', format('P35 pour F : %s', row_to_json(r));
+  select * into r from t_essai where portee = 'E' and titre = '[Essai] P35 lot 248, demain';
+  assert r.hors_rail = 'en_bloc' and r.liasse_regle = 'autre_metier' and not r.a_rendre and r.echeance_type = 'offre'
+    and r.echeance_on = t + 1 and r.sous_etat = 'autre_metier', format('P35 pour E : %s', row_to_json(r));
+  -- m3 : questions complètes mais délai de questions passé : « à compléter », pas « questions prêtes ».
+  assert (select sous_etat from t_essai where portee = 'toutes' and titre = '[Essai] P23 questions, délai passé') = 'a_completer',
+    'P23 : à compléter';
+
   -- Entreprise inactive : rien à faire (ni lettre à relire, ni devis à envoyer, ni blocage).
   select * into r from t_essai where portee = 'toutes' and titre = '[Essai] P28 entreprise inactive';
   assert r.etape = 'devis' and not r.a_relire and not r.devis_a_envoyer and not r.devis_a_completer and r.blocage is null,
     format('P28 : %s', row_to_json(r));
+  -- Son message commun prêt et sa décision « garder » ne font ni Gardé ni lettre à relire : le chantier n'est pas suivi.
+  assert not exists (select 1 from t_essai where titre like '[Essai] P29 %'), 'P29 : rien pour une entreprise inactive';
+  -- m2 : G (inactive, envoi plus ancien, relance passée) et E (envoi plus récent, sans date de relance) sont contactées :
+  -- la ligne décrit E (blocage « pas de date de relance »), pas G, et la relance de G n'est pas une chose à faire.
+  select * into r from t_essai where portee = 'toutes' and titre like '[Essai] P36 %';
+  assert r.etape = 'contacte' and r.blocage = 'relance_a_dater' and r.relance_on is null and not r.relance_a_faire,
+    format('P36 : %s', row_to_json(r));
 
   -- Devis sans projet, signé : son propre chantier.
   select * into r from t_essai where portee = 'toutes' and titre = '[Essai] Devis signé';
@@ -524,33 +605,34 @@ begin
 
   -- Le choix de deux entreprises : la réunion des deux, à l'étape la plus avancée.
   assert not exists (
-    select x.cle from public.chantiers_rail(t, array[e]) x union select y.cle from public.chantiers_rail(t, array[f]) y
-    except select z.cle from public.chantiers_rail(t, array[e, f]) z
+    select x.cle from public.chantiers_rail(array[e]) x union select y.cle from public.chantiers_rail(array[f]) y
+    except select z.cle from public.chantiers_rail(array[e, f]) z
   ) and not exists (
-    select z.cle from public.chantiers_rail(t, array[e, f]) z
-    except (select x.cle from public.chantiers_rail(t, array[e]) x union select y.cle from public.chantiers_rail(t, array[f]) y)
+    select z.cle from public.chantiers_rail(array[e, f]) z
+    except (select x.cle from public.chantiers_rail(array[e]) x union select y.cle from public.chantiers_rail(array[f]) y)
   ), 'E et F : réunion de E et de F';
   assert not exists (
-    select 1 from public.chantiers_rail(t, array[e, f]) z
-    left join public.chantiers_rail(t, array[e]) x on x.cle = z.cle
-    left join public.chantiers_rail(t, array[f]) y on y.cle = z.cle
+    select 1 from public.chantiers_rail(array[e, f]) z
+    left join public.chantiers_rail(array[e]) x on x.cle = z.cle
+    left join public.chantiers_rail(array[f]) y on y.cle = z.cle
     where z.rang <> greatest(coalesce(x.rang, 0), coalesce(y.rang, 0))
   ), 'E et F : étape la plus avancée';
 
-  perform pg_temp.verifier_coherence(t, null);
-  perform pg_temp.verifier_coherence(t, array[e]);
-  perform pg_temp.verifier_coherence(t, array[f]);
-  perform pg_temp.verifier_coherence(t, array[e, f]);
+  perform pg_temp.verifier_coherence(null);
+  perform pg_temp.verifier_coherence(array[e]);
+  perform pg_temp.verifier_coherence(array[f]);
+  perform pg_temp.verifier_coherence(array[e, f]);
 
-  -- E, compté à la main : Nouveau P1, P2, P4, P28 ; Gardé P3, P5, P21, P22, P23, P27 ; Contacté P6, P7, P17 ; Devis : le
-  -- groupe ; Signé : le devis signé. Hors du rail : perdu P12, P19 ; mis de côté P11 ; écarté P9 ; plus tard P10, P20 ; en
-  -- bloc P15, P25 ; fermés P13, P26 ; délai encore loin P14. P16, P18 et P24 ne sont qu'à F.
-  c := public.chantiers_chiffres(t, array[e]);
-  assert (c -> 'etapes') = '{"nouveau": 4, "garde": 6, "contacte": 3, "devis": 1, "signe": 1}'::jsonb, format('étapes de E : %s', c -> 'etapes');
-  assert (c -> 'hors_rail') = '{"perdu": 2, "delai_passe": 0, "mis_de_cote": 1, "ecarte": 1, "plus_tard": 2, "en_bloc": 2, "clos": 2, "reserve": 1}'::jsonb,
+  -- E, compté à la main : Nouveau P1, P2, P4, P28 ; Gardé P3, P5, P21, P22, P23, P27, P33 ; Contacté P6, P7, P17, P36 ; Devis :
+  -- le groupe ; Signé : le devis signé. Hors du rail : perdu P12, P19, P30, P31 ; délai passé P32 ; mis de côté P11 ;
+  -- écarté P9 ; plus tard P10, P20 ; en bloc P15, P25, P35 ; fermés P13, P26, P34 ; délai encore loin P14. P16, P18 et P24
+  -- ne sont qu'à F ; P29 à personne.
+  c := public.chantiers_chiffres(array[e]);
+  assert (c -> 'etapes') = '{"nouveau": 4, "garde": 7, "contacte": 4, "devis": 1, "signe": 1}'::jsonb, format('étapes de E : %s', c -> 'etapes');
+  assert (c -> 'hors_rail') = '{"perdu": 4, "delai_passe": 1, "mis_de_cote": 1, "ecarte": 1, "plus_tard": 2, "en_bloc": 3, "clos": 3, "reserve": 1}'::jsonb,
     format('hors du rail de E : %s', c -> 'hors_rail');
   assert (c ->> 'offres_a_rendre')::int = 1 and (c ->> 'offres_a_decider')::int = 1 and (c ->> 'a_trier')::int = 3
-    and (c ->> 'en_bloc')::int = 2 and (c ->> 'groupes')::int = 2 and (c ->> 'a_relire')::int = 0
+    and (c ->> 'en_bloc')::int = 3 and (c ->> 'groupes')::int = 2 and (c ->> 'a_relire')::int = 0
     and (c ->> 'questions_a_envoyer')::int = 1 and (c ->> 'questions_prochain_delai')::date = t + 4
     and (c ->> 'en_attente_infos')::int = 4 and (c ->> 'devis_a_envoyer')::int = 1 and (c ->> 'devis_a_completer')::int = 0
     and (c ->> 'relances')::int = 2, format('nombres de E : %s', c);
@@ -577,6 +659,8 @@ begin
   assert exists (select 1 from public.recherche_generale('cliente huit') r where r.famille = 'client' and r.detail like '%Essaiville%'),
     'client : localité';
   assert not exists (select 1 from public.recherche_generale('cliente huit') r where r.detail ilike '%secret%'), 'client : jamais la rue';
+  assert not exists (select 1 from public.recherche_generale('chemin secret') r where r.famille = 'client'), 'client : pas trouvé par sa rue';
+  assert exists (select 1 from public.recherche_generale('essaiville huit') r where r.famille = 'client'), 'client : trouvé par sa localité';
   assert exists (select 1 from public.recherche_generale('devis groupé') r where r.famille = 'devis'), 'devis par titre';
   assert exists (select 1 from public.recherche_generale((select number from public.quotes where id = '00000000-0000-4000-8000-0000000000b8')) r
                  where r.famille = 'devis' and r.id = '00000000-0000-4000-8000-0000000000b8'), 'devis par numéro';
@@ -614,14 +698,14 @@ do $$
 declare
   t date := (select today from t_ctx);
   membre uuid := (select id from public.profiles order by created_at limit 1);
-  attendu jsonb := public.chantiers_page(t);
+  attendu jsonb := public.chantiers_page();
   vu jsonb;
   n integer;
 begin
   if membre is not null then
     perform set_config('request.jwt.claims', json_build_object('sub', membre, 'role', 'authenticated')::text, true);
     set local role authenticated;
-    vu := public.chantiers_page(t);
+    vu := public.chantiers_page();
     reset role;
     assert vu = attendu, 'un membre voit la même page';
   else
@@ -630,7 +714,7 @@ begin
 
   perform set_config('request.jwt.claims', json_build_object('sub', gen_random_uuid(), 'role', 'authenticated')::text, true);
   set local role authenticated;
-  select count(*) into n from public.chantiers_rail(t);
+  select count(*) into n from public.chantiers_rail();
   reset role;
   assert n = 0, format('compte sans profil : %s chantiers vus', n);
 

@@ -973,13 +973,13 @@ isOneToOne: true
 { Args: { "p_accepted_at": string,"p_chosen_options"?: Json,"p_consent_text": string,"p_gross": number,"p_ip_hash"?: string,"p_name": string,"p_net"?: number,"p_pdf_sha256"?: string,"p_quote_id": string,"p_quoted_at"?: string,"p_replied_at"?: string,"p_signature_png": string,"p_title": string,"p_token_hash": string,"p_user_agent_hash"?: string,"p_version": number }; Returns: string
                            },
 "chantiers_chiffres":
-{ Args: { "p_companies"?: (string)[],"p_today": string }; Returns: Json
+{ Args: { "p_companies"?: (string)[] }; Returns: Json
                            },
 "chantiers_page":
-{ Args: { "p_apres"?: number,"p_companies"?: (string)[],"p_limite"?: number,"p_liste"?: string,"p_today": string }; Returns: Json
+{ Args: { "p_apres"?: number,"p_companies"?: (string)[],"p_limite"?: number,"p_liste"?: string }; Returns: Json
                            },
 "chantiers_rail":
-{ Args: { "p_companies"?: (string)[],"p_today": string }; Returns: {
+{ Args: { "p_companies"?: (string)[] }; Returns: {
               "a_relire": boolean,"a_rendre": boolean,"architecte": string,"blocage": string,"canton": string,"cle": string,"client": string,"commune": string,"company_ids": (string)[],"devis_a_completer": boolean,"devis_a_envoyer": boolean,"echeance_at": string,"echeance_on": string,"echeance_type": string,"en_attente_infos": boolean,"entre_le": string,"etape": string,"hors_rail": string,"inquiry_end": string,"liasse_regle": string,"listes": (string)[],"offer_deadline": string,"prix_manquants": number,"project_id": string,"questions_a_envoyer": boolean,"questions_on": string,"quote_id": string,"rang": number,"relance_a_faire": boolean,"relance_on": string,"sent_via": string,"sorte": string,"sous_etat": string,"titre": string,"tri": string,"trous": number
             }[]
                            },

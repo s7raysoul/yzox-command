@@ -23,9 +23,9 @@
 begin;
 
 drop function if exists public.recherche_generale(text, integer);
-drop function if exists public.chantiers_chiffres(date, uuid[]);
-drop function if exists public.chantiers_page(date, uuid[], text, integer, integer);
-drop function if exists public.chantiers_rail(date, uuid[]);
+drop function if exists public.chantiers_chiffres(uuid[]);
+drop function if exists public.chantiers_page(uuid[], text, integer, integer);
+drop function if exists public.chantiers_rail(uuid[]);
 drop function if exists public.rail_jours_delai_passe();
 drop function if exists public.jour_ou_nul(text);
 
