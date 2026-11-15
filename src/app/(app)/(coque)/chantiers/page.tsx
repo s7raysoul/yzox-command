@@ -126,9 +126,13 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   // et la décision enregistrée (« Mis de côté » en contient d'écartés et de reportés).
   const reprises: Record<string, Reprise> = {};
   const decisions: Record<string, { decision: string; raison: string | null }> = {};
-  // Contacté : les chantiers dont une offre de l'entreprise montrée attend encore la confirmation de son envoi.
+  // Les offres réservées mais pas confirmées : pour la liste Contacté (entreprise montrée) et pour « Changer » (chantiers dont
+  // une entreprise a « déjà écrit » pour la base).
   const contactes = autre ? [] : rangerChantiers(page).parEtape.contacte.flatMap((l) => (l.projectId ? [l.projectId] : []));
-  const envois = contactes.length > 0 ? await lireEnvoisEnSuspens(supabase, contactes, idChoisi) : {};
+  const dejaEcrit = page.lignes.flatMap((l) => (l.projectId && l.entreprisesChantier.some((e) => e.nonCochee === "deja_envoye") ? [l.projectId] : []));
+  const aLire = [...new Set([...contactes, ...dejaEcrit])];
+  const suspens = aLire.length > 0 ? await lireEnvoisEnSuspens(supabase, aLire, idChoisi) : { parChantier: {}, parEntreprise: {} };
+  const envois = suspens.parChantier;
   // Gardé : l'entreprise de la lettre de chaque ligne, pour que la bannière des coordonnées nomme la bonne fiche (B4).
   const entreprisesDesLettres = autre ? {} : await lireEntreprisesDesLettres(supabase, rangerChantiers(page).parEtape.garde);
   const lecturesReprise = { lu: true };
@@ -159,7 +163,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
 
   return (
     // Une autre entreprise affichée : un état neuf (aucune ligne décidée d'avant ne reste tenue ni ne compte).
-    <Decisions key={idChoisi ?? "toutes"} jour={jour} entreprises={entreprises} entrepriseChoisie={nomChoisi} idEntrepriseChoisie={idChoisi}>
+    <Decisions key={idChoisi ?? "toutes"} jour={jour} entreprises={entreprises} entrepriseChoisie={nomChoisi} idEntrepriseChoisie={idChoisi} envoisEnSuspens={suspens.parEntreprise}>
       <div className="flex flex-col gap-3.5 lg:gap-5">
         <header className="px-1 lg:px-0">
           <h1 className="text-titre">Chantiers</h1>

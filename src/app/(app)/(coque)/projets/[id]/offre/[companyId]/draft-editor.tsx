@@ -21,6 +21,7 @@ export function DraftEditor({
   recipient,
   sendFrom,
   sentAt,
+  modifieLe,
   marquee = false,
   action,
 }: {
@@ -31,6 +32,8 @@ export function DraftEditor({
   /** Adresse d'envoi configurée pour l'entreprise, ou null si l'envoi n'est pas configuré. */
   sendFrom: string | null;
   sentAt: string | null;
+  /** Date de modification lue à l'ouverture : renvoyée avec le statut, l'écriture se refuse si l'offre a changé depuis. */
+  modifieLe: string;
   /** L'offre porte la marque d'envoi (en cours ou non confirmé) : le texte reste lisible, sans statut ni bouton. */
   marquee?: boolean;
   action: (state: DraftActionState, formData: FormData) => Promise<DraftActionState>;
@@ -74,11 +77,14 @@ export function DraftEditor({
       }}
       className="space-y-5"
     >
+      {/* L'état lu à l'ouverture : un ancien onglet ne remet jamais « Prêt » une offre partie depuis (src/offers/brouillon.ts). */}
+      <input type="hidden" name="statut_lu" value={status} />
+      <input type="hidden" name="modifie_le" value={modifieLe} />
       <Field
         label={isOffer ? "Destinataire des questions (adjudicateur)" : "Destinataire (architecte ou maître d'ouvrage)"}
         hint={sendFrom ? `Envoi depuis ${sendFrom}.` : undefined}
       >
-        <input
+        <input readOnly={marquee}
           id="destinataire"
           name="recipient_email"
           type="email"
@@ -91,31 +97,31 @@ export function DraftEditor({
       {/* Texte qui partirait (prise de contact : objet et e-mail ; offre : les questions, plus bas). */}
       <div id={isOffer ? undefined : "texte"} className="scroll-mt-24 space-y-5">
         <Field label="Objet">
-          <input name="email_subject" defaultValue={content.email_subject} className={inputClass} />
+          <input readOnly={marquee} name="email_subject" defaultValue={content.email_subject} className={inputClass} />
         </Field>
 
         {!isOffer && (
           <Field label="E-mail à l'architecte ou au maître d'ouvrage">
-            <textarea name="email_body" rows={9} defaultValue={content.email_body} className={textareaClass} />
+            <textarea readOnly={marquee} name="email_body" rows={9} defaultValue={content.email_body} className={textareaClass} />
           </Field>
         )}
       </div>
 
       <Field label={isOffer ? "Lettre d'accompagnement de l'offre" : "Courrier postal"}>
-        <textarea name="cover_letter" rows={16} defaultValue={content.cover_letter} className={textareaClass} />
+        <textarea readOnly={marquee} name="cover_letter" rows={16} defaultValue={content.cover_letter} className={textareaClass} />
       </Field>
 
       {isOffer && (
         <>
           <Field label="Organisation et méthodologie">
-            <textarea name="approach" rows={8} defaultValue={content.approach} className={textareaClass} />
+            <textarea readOnly={marquee} name="approach" rows={8} defaultValue={content.approach} className={textareaClass} />
           </Field>
           <Field label="Présentation des références">
-            <textarea name="references_intro" rows={5} defaultValue={content.references_intro} className={textareaClass} />
+            <textarea readOnly={marquee} name="references_intro" rows={5} defaultValue={content.references_intro} className={textareaClass} />
           </Field>
           <div id="texte" className="scroll-mt-24">
             <Field label="Questions à poser à l'adjudicateur" hint="Une question par ligne.">
-              <textarea name="questions" rows={5} defaultValue={content.questions.join("\n")} className={textareaClass} />
+              <textarea readOnly={marquee} name="questions" rows={5} defaultValue={content.questions.join("\n")} className={textareaClass} />
             </Field>
           </div>
         </>
@@ -123,7 +129,7 @@ export function DraftEditor({
 
       {!isOffer && (
         <Field label="Relance prévue">
-          <textarea name="follow_up" rows={2} defaultValue={content.follow_up} className={textareaClass} />
+          <textarea readOnly={marquee} name="follow_up" rows={2} defaultValue={content.follow_up} className={textareaClass} />
         </Field>
       )}
 

@@ -80,7 +80,9 @@ export async function draftSendBlocker(supabase: SupabaseClient<Database>, draft
 /**
  * Écritures d'un envoi : statut « envoyé », suivi « en attente » (sans écraser un suivi déjà saisi) et prochaine action le
  * jour où une relance devient utile (sauf date déjà prévue). Renvoie la prochaine action, ou null si rien n'a changé.
- *   "apres_envoi" : juste après l'e-mail (sendSavedDraft) ; la date d'envoi est maintenant ;
+ *   { apresEnvoi } : juste après l'e-mail (sendSavedDraft) ; seulement sur notre réservation (sa date, sa marque) : un texte
+ *   régénéré ou remplacé entre-temps, qui n'est pas celui qui est parti, n'est jamais noté « envoyé » ; la date d'envoi est
+ *   maintenant ;
  *   "ouvert" : envoi noté depuis la messagerie, seulement pour un brouillon encore ouvert (un second toucher ne note rien) ;
  *   { reserveLe } : « Oui, il est parti » pour une offre réservée jamais confirmée ; seulement si elle porte encore la marque
  *   et cette date de réservation, qui reste la date d'envoi (« contacté le » et la relance se comptent depuis elle).
@@ -89,10 +91,10 @@ async function recordSent(
   supabase: SupabaseClient<Database>,
   draftId: string,
   draft: { outcome: string | null; next_action_on: string | null },
-  mode: "apres_envoi" | "ouvert" | { reserveLe: string },
+  mode: { apresEnvoi: string } | "ouvert" | { reserveLe: string },
 ) {
   const now = new Date().toISOString();
-  const envoyeLe = typeof mode === "object" ? mode.reserveLe : now;
+  const envoyeLe = typeof mode === "object" && "reserveLe" in mode ? mode.reserveLe : now;
   const nextActionOn = draft.next_action_on ?? addDays(todayZurich(new Date(envoyeLe)), FOLLOWUP_DAYS);
   const update = supabase
     .from("offer_drafts")
@@ -105,11 +107,11 @@ async function recordSent(
     })
     .eq("id", draftId);
   const filtre =
-    typeof mode === "object"
-      ? update.eq("status", "envoye").eq("send_error", ENVOI_EN_COURS).eq("sent_at", mode.reserveLe)
-      : mode === "ouvert"
-        ? update.in("status", ["brouillon", "pret"])
-        : update;
+    mode === "ouvert"
+      ? update.in("status", ["brouillon", "pret"])
+      : "reserveLe" in mode
+        ? update.eq("status", "envoye").eq("send_error", ENVOI_EN_COURS).eq("sent_at", mode.reserveLe)
+        : update.eq("sent_at", mode.apresEnvoi).eq("send_error", ENVOI_EN_COURS);
   const { data, error } = await filtre.select("id");
   return error || !data?.length ? null : nextActionOn;
 }
@@ -216,7 +218,7 @@ export async function sendSavedDraft(
     }
     return { error: `Envoi impossible : ${message}` };
   }
-  const noteLe = await recordSent(supabase, draftId, draft, "apres_envoi");
+  const noteLe = await recordSent(supabase, draftId, draft, { apresEnvoi: reserveLe });
   if (!noteLe) {
     console.error("Envoi d'une offre : e-mail parti, enregistrement impossible", { draftId });
     return { error: `L'e-mail est parti à ${draft.recipient_email}, mais l'envoi n'a pas pu être noté : l'offre a peut-être été retirée entre-temps. Vérifiez ce chantier.` };

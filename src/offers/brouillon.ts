@@ -30,6 +30,16 @@ export function refusMarquee(d: { status: string; send_error: string | null; sen
     : "Envoi non confirmé : vérifiez la copie dans votre boîte, puis répondez « Oui, il est parti » ou « Renvoyer » plus haut. Rien n'est modifié.";
 }
 
+const CHANGEE = "Cette offre a changé depuis l'ouverture de cette page : rechargez.";
+const DISPARUE = "Cette offre n'existe plus (le chantier a été remis à trier entre-temps) : rien n'est enregistré.";
+const PARTIE_AILLEURS = "Un envoi de cette offre vient de partir d'un autre écran : rechargez la page. Rien n'est modifié.";
+
+/** Pourquoi une écriture conditionnelle n'a touché aucune ligne : l'offre a disparu, ou elle a changé (un envoi, une retouche). */
+async function pourquoiRien(supabase: Client, draftId: string, siChangee: string) {
+  const { data } = await supabase.from("offer_drafts").select("id").eq("id", draftId).maybeSingle();
+  return data ? siChangee : DISPARUE;
+}
+
 /** La marque lue au départ, gardée par l'écriture : une marque posée entre-temps (un envoi parti d'ailleurs) fait refuser. */
 function memeErreur<T extends { is: (c: "send_error", v: null) => T; eq: (c: "send_error", v: string) => T }>(q: T, sendError: string | null) {
   return sendError === null ? q.is("send_error", null) : q.eq("send_error", sendError);
@@ -45,12 +55,19 @@ export async function enregistrerBrouillon(
   if (!UUID_RE.test(draftId)) return { resultat: { error: "Brouillon introuvable." }, projectId: null };
   const { data: draft } = await supabase
     .from("offer_drafts")
-    .select("project_id, company_id, content, status, sent_at, send_error, outcome, next_action_on")
+    .select("project_id, company_id, content, status, sent_at, send_error, outcome, next_action_on, updated_at")
     .eq("id", draftId)
     .maybeSingle();
-  if (!draft) return { resultat: { error: "Brouillon introuvable." }, projectId: null };
+  if (!draft) return { resultat: { error: DISPARUE }, projectId: null };
   const marquee = refusMarquee(draft);
   if (marquee) return { resultat: { error: marquee }, projectId: null };
+  // L'état lu à l'ouverture de l'éditeur (statut, date de modification) : un ancien onglet ne remet jamais « Prêt » une offre
+  // partie entre-temps, et n'écrase pas une retouche faite ailleurs (comme fillHole).
+  const statutLu = formData.get("statut_lu");
+  const modifieLe = formData.get("modifie_le");
+  if (typeof statutLu !== "string" || typeof modifieLe !== "string" || statutLu !== draft.status || Date.parse(modifieLe) !== Date.parse(draft.updated_at)) {
+    return { resultat: { error: CHANGEE }, projectId: null };
+  }
   const intent = formData.get("intent");
   const sending = intent === "send" || intent === "resend";
   // « Renvoyer » n'est demandé que par un éditeur ouvert sur un brouillon déjà parti. Un ancien onglet ouvert avant l'envoi
@@ -94,11 +111,13 @@ export async function enregistrerBrouillon(
         recipient_email: recipient,
         ...(markedSent ? { sent_at: now, ...(draft.outcome ? {} : { outcome: "en_attente", outcome_updated_at: now }), ...nextAction } : {}),
       })
-      .eq("id", draftId),
+      .eq("id", draftId)
+      .eq("status", draft.status)
+      .eq("updated_at", draft.updated_at),
     draft.send_error,
   ).select("id");
   if (error) return { resultat: { error: "Enregistrement impossible." }, projectId: null };
-  if (!ecrit?.length) return { resultat: { error: "Un envoi de cette offre vient de partir d'un autre écran : rechargez la page. Rien n'est modifié." }, projectId: draft.project_id };
+  if (!ecrit?.length) return { resultat: { error: await pourquoiRien(supabase, draftId, CHANGEE) }, projectId: draft.project_id };
   if (!sending) return { resultat: { message: "Enregistré." }, projectId: draft.project_id };
 
   // Envoi, uniquement sur action explicite de l'utilisateur (bouton « Valider et envoyer », ou « Renvoyer » s'il est déjà parti).
@@ -110,12 +129,13 @@ export async function enregistrerBrouillon(
 export async function ecarterBrouillon(supabase: Client, draftId: string): Promise<Etat> {
   if (!UUID_RE.test(draftId)) return { error: "Brouillon introuvable." };
   const { data: draft } = await supabase.from("offer_drafts").select("status, sent_at, send_error").eq("id", draftId).maybeSingle();
-  if (!draft) return { error: "Brouillon introuvable." };
+  if (!draft) return { error: DISPARUE };
   const marquee = refusMarquee(draft);
   if (marquee) return { error: marquee };
-  const { data, error } = await memeErreur(supabase.from("offer_drafts").update({ status: "ignore" }).eq("id", draftId), draft.send_error).select("id");
+  // Seulement un brouillon encore ouvert : jamais une offre partie (ni une offre déjà écartée).
+  const { data, error } = await memeErreur(supabase.from("offer_drafts").update({ status: "ignore" }).eq("id", draftId).in("status", ["brouillon", "pret"]), draft.send_error).select("id");
   if (error) return { error: "Impossible d'écarter ce brouillon." };
-  if (!data?.length) return { error: "Un envoi de cette offre vient de partir d'un autre écran : rechargez la page. Rien n'est modifié." };
+  if (!data?.length) return { error: await pourquoiRien(supabase, draftId, PARTIE_AILLEURS) };
   return { message: "Écarté." };
 }
 

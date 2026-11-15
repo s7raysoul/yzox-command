@@ -228,13 +228,20 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   const enSuspens = suspendu ? texteEnvoi(etatEnvoi(suspendu)) : null;
   // « Gardé » sans décision : seule une lettre ou une offre préparée automatiquement l'y range (B1). La page dit pourquoi il
   // est là ; la barre du bas propose « Écarter ».
+  // Pour « Changer » : les offres de ce chantier réservées mais pas confirmées (« Envoi en cours… », « Envoi non confirmé »).
+  const envoisEnSuspens = Object.fromEntries(
+    fiche.brouillons.flatMap((d) => {
+      const etat = etatEnvoi(d);
+      return etat ? [[`${fiche.projet.id}:${d.company_id}`, etat] as const] : [];
+    }),
+  );
   const sansDecision = ligne?.etape === "garde" && !fiche.decision && !envoye && !fiche.message;
   const pourquoiLa = sansDecision ? `${ligne?.sorte === "appel_offres" ? "Offre préparée" : "Lettre préparée"} automatiquement${nomsLigne ? ` pour ${nomsLigne}` : ""}, pas encore décidé` : null;
   const delai = ligne ? delaiEnClair(ligne, jour) : null;
   const choisie = choix ? (court.get(choix.id) ?? null) : null;
 
   return (
-    <Decisions jour={jour} entreprises={entreprises} entrepriseChoisie={choisie} idEntrepriseChoisie={choix?.id ?? null}>
+    <Decisions jour={jour} entreprises={entreprises} entrepriseChoisie={choisie} idEntrepriseChoisie={choix?.id ?? null} envoisEnSuspens={envoisEnSuspens}>
       <EnTeteSousPage
         retour={retour}
         titre={ligne ? titreEtat(ligne, nomsLigne) : "Chantier"}

@@ -15,7 +15,7 @@ import {
   nomClient,
   titreAffiche,
 } from "@/chantiers/aujourdhui";
-import { NON_COCHEES, PERTINENCES, type LigneChantier } from "@/chantiers/rail";
+import type { LigneChantier } from "@/chantiers/rail";
 import { Bouton } from "@/kit/bouton";
 import { iconeDuMetier } from "@/kit/icone-entreprise";
 import { useMessage, usePauseMessage } from "@/kit/message";
@@ -37,6 +37,7 @@ import { placerLignes } from "./places";
 import { avisPortee, entreprisesDuGeste } from "./regle";
 import { texteSuiteGarde, type SuiteGarde } from "./suite-garde";
 import { texteApresReprise, texteConfirmation, texteSuppression, type Reprise } from "./reprise";
+import { raisonDe } from "./raison";
 
 // Module commun des décisions (lot 3) : les gestes d'Aujourd'hui (cartes du téléphone et colonnes de l'ordinateur, rendues
 // toutes deux, une seule visible), de la liste des chantiers par étape (/chantiers) et de la page d'un chantier
@@ -166,6 +167,7 @@ export function Decisions({
   entreprises,
   entrepriseChoisie,
   idEntrepriseChoisie = null,
+  envoisEnSuspens = {},
   children,
 }: {
   jour: string;
@@ -174,6 +176,11 @@ export function Decisions({
   entrepriseChoisie: string | null;
   /** Identifiant de l'entreprise choisie (la règle de regle.ts le lit). */
   idEntrepriseChoisie?: string | null;
+  /**
+   * Les offres réservées pour l'envoi mais pas confirmées (« chantier:entreprise » → en cours, non confirmé) : « Changer » le
+   * dit avec les mots de texte-envoi.ts, jamais « Déjà contacté par elle ».
+   */
+  envoisEnSuspens?: Readonly<Record<string, "en_cours" | "non_confirme">>;
   children: React.ReactNode;
 }) {
   const montrer = useMessage();
@@ -830,7 +837,7 @@ export function Decisions({
         <div className="flex flex-col gap-1">
           {entreprises.map((e) => {
             const coche = Boolean(aChanger?.coches.includes(e.id));
-            const raison = raisonDe(aChanger?.ligne, e.id);
+            const raison = raisonDe(aChanger?.ligne, e.id, envoisEnSuspens);
             return (
               <OptionCase
                 key={e.id}
@@ -928,17 +935,6 @@ export function Decisions({
       </Panneau>
     </Contexte>
   );
-}
-
-/**
- * Ce que « Changer » dit d'une entreprise (chantiers_page) : pourquoi elle n'est pas cochée d'office (« Lot d'une autre
- * entreprise », « Déjà contacté par elle »), sinon sa pertinence (« Très pertinent »). bloquee : elle a déjà écrit.
- */
-function raisonDe(ligne: LigneChantier | undefined, id: string): { texte: string | undefined; bloquee: boolean } {
-  const e = ligne?.entreprisesChantier.find((x) => x.id === id);
-  if (!e) return { texte: undefined, bloquee: false };
-  if (e.nonCochee && e.nonCochee !== "peu_pertinente") return { texte: NON_COCHEES[e.nonCochee], bloquee: e.nonCochee === "deja_envoye" };
-  return { texte: e.pertinence ? PERTINENCES[e.pertinence] : undefined, bloquee: false };
 }
 
 /** Ce qui arrivera aux chantiers mis de côté, vrai selon le canton (decide_liasse : le permis ne se suit que pour Vaud). */

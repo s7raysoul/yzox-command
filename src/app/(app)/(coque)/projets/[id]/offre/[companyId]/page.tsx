@@ -229,7 +229,8 @@ export default async function OfferPage({
                 <FileDown aria-hidden />
                 Télécharger en Word
               </a>
-              {email && (
+              {/* Pas de « messagerie » pendant un envoi en cours ou non confirmé : ce serait un second envoi. */}
+              {email && draft.send_error !== ENVOI_EN_COURS && (
                 <a href={contactMailto(recipient, email.subject, email.text).href} className={buttonClass({ variant: "secondary" })}>
                   <Mail aria-hidden />
                   {kind === "offre" ? "Questions dans ma messagerie" : "Ouvrir l'e-mail dans ma messagerie"}
@@ -261,11 +262,14 @@ export default async function OfferPage({
         // Deux colonnes dès 1280 px : en dessous, l'éditeur prend toute la largeur et les informations passent dessous.
         <div className="grid items-start gap-6 xl:grid-cols-12 xl:gap-8">
           <Panel
-            title="Brouillon"
+            title={draft.send_error === ENVOI_EN_COURS ? (etatEnvoi(draft) === "en_cours" ? "Texte en cours d'envoi" : "Texte envoyé, sans confirmation") : "Brouillon"}
             description={
-              mailSettings
-                ? "Enregistrez vos modifications avant d'exporter. Rien ne part sans votre clic sur « Valider et envoyer »."
-                : "Rien ne part sans votre geste : depuis l'application quand l'envoi est réglé, sinon depuis votre messagerie (À valider)."
+              // Pendant un envoi en suspens, des mots vrais pour cet état : le texte est figé, seuls les gestes du haut tranchent.
+              draft.send_error === ENVOI_EN_COURS
+                ? "C'est le texte qui est en train de partir, ou qui est peut-être parti : il ne se modifie pas tant que l'envoi n'est pas confirmé."
+                : mailSettings
+                  ? "Enregistrez vos modifications avant d'exporter. Rien ne part sans votre clic sur « Valider et envoyer »."
+                  : "Rien ne part sans votre geste : depuis l'application quand l'envoi est réglé, sinon depuis votre messagerie (À valider)."
             }
             className="xl:col-span-8"
             action={
@@ -317,6 +321,7 @@ export default async function OfferPage({
                 recipient={recipient}
                 sendFrom={mailSettings?.smtp_user ?? null}
                 sentAt={draft.sent_at}
+                modifieLe={draft.updated_at}
                 marquee={draft.send_error === ENVOI_EN_COURS}
                 action={saveDraft.bind(null, draft.id)}
               />
@@ -434,18 +439,21 @@ export default async function OfferPage({
 
             <div className="space-y-3 px-1">
               <p className="text-small text-muted">Brouillon rédigé {relativeDateTime(draft.created_at, today)}.</p>
-              <GenerateButton
-                projectId={project.id}
-                companyId={company.id}
-                label="Régénérer avec l'IA"
-                variant="secondary"
-                size="sm"
-                confirmMessage={
-                  draft.status === "envoye"
-                    ? "Ce message a déjà été envoyé. Le remplacer par un nouveau brouillon efface aussi son suivi et ses relances. Continuer ?"
-                    : "Remplacer le brouillon actuel (et vos modifications) par une nouvelle version ?"
-                }
-              />
+              {/* Pas de régénération pendant un envoi en cours ou non confirmé : le texte doit rester celui qui est (peut-être) parti. */}
+              {draft.send_error === ENVOI_EN_COURS ? null : (
+                <GenerateButton
+                  projectId={project.id}
+                  companyId={company.id}
+                  label="Régénérer avec l'IA"
+                  variant="secondary"
+                  size="sm"
+                  confirmMessage={
+                    draft.status === "envoye"
+                      ? "Ce message a déjà été envoyé. Le remplacer par un nouveau brouillon efface aussi son suivi et ses relances. Continuer ?"
+                      : "Remplacer le brouillon actuel (et vos modifications) par une nouvelle version ?"
+                  }
+                />
+              )}
             </div>
           </aside>
         </div>

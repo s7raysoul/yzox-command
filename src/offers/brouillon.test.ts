@@ -65,6 +65,7 @@ function offre(extra: Ligne = {}): Ligne {
     company_id: "c1",
     outcome: null,
     next_action_on: null,
+    updated_at: "2026-11-15T08:00:00.000Z",
     projects: PROJET,
     companies: ENTREPRISE,
     ...extra,
@@ -79,6 +80,11 @@ function formulaire(champs: Record<string, string>) {
   return f;
 }
 
+/** Le formulaire tel que l'éditeur l'envoie : avec le statut et la date de modification lus à l'ouverture. */
+function ouvert(l: Ligne, champs: Record<string, string>) {
+  return formulaire({ statut_lu: String(l.status), modifie_le: String(l.updated_at), ...champs });
+}
+
 function transport(): { envoyer: Transport; envois: string[] } {
   const envois: string[] = [];
   return { envois, envoyer: async (_c, email) => void envois.push(email.to) };
@@ -88,7 +94,7 @@ test("éditeur pendant un envoi en cours : « Prêt » puis « Renvoyer » refus
   const lignes = [enCours()];
   const avant = { ...lignes[0] };
   const t = transport();
-  const { resultat } = await enregistrerBrouillon(fauxClient(lignes), ID, formulaire({ intent: "resend", status: "pret", email_body: "[Essai] Changé" }), { envoyer: t.envoyer });
+  const { resultat } = await enregistrerBrouillon(fauxClient(lignes), ID, ouvert(lignes[0], { intent: "resend", status: "pret", email_body: "[Essai] Changé" }), { envoyer: t.envoyer });
   assert.equal(resultat?.error, "Un envoi de cette offre est en cours : attendez qu'il se termine, rien n'est modifié.");
   assert.deepEqual(t.envois, []);
   assert.deepEqual(lignes[0], avant, "ni statut ni texte écrits");
@@ -96,7 +102,7 @@ test("éditeur pendant un envoi en cours : « Prêt » puis « Renvoyer » refus
 
 test("éditeur sur une offre non confirmée : « Brouillon » puis « Enregistrer » refusé, la marque reste visible (A1 b)", async () => {
   const lignes = [nonConfirmee()];
-  const { resultat } = await enregistrerBrouillon(fauxClient(lignes), ID, formulaire({ intent: "save", status: "brouillon" }));
+  const { resultat } = await enregistrerBrouillon(fauxClient(lignes), ID, ouvert(lignes[0], { intent: "save", status: "brouillon" }));
   assert.match(resultat?.error ?? "", /^Envoi non confirmé : .*« Oui, il est parti » ou « Renvoyer »/);
   assert.deepEqual([lignes[0].status, lignes[0].send_error], ["envoye", ENVOI_EN_COURS]);
 });
@@ -104,7 +110,7 @@ test("éditeur sur une offre non confirmée : « Brouillon » puis « Enregistre
 test("éditeur sur une offre non confirmée : son « Renvoyer » (sans « le recevra deux fois ») est refusé (A1 c)", async () => {
   const lignes = [nonConfirmee()];
   const t = transport();
-  const { resultat } = await enregistrerBrouillon(fauxClient(lignes), ID, formulaire({ intent: "resend", status: "envoye" }), { envoyer: t.envoyer });
+  const { resultat } = await enregistrerBrouillon(fauxClient(lignes), ID, ouvert(lignes[0], { intent: "resend", status: "envoye" }), { envoyer: t.envoyer });
   assert.match(resultat?.error ?? "", /^Envoi non confirmé/);
   assert.deepEqual(t.envois, []);
 });
@@ -112,16 +118,16 @@ test("éditeur sur une offre non confirmée : son « Renvoyer » (sans « le rec
 test("éditeur : une marque posée entre la lecture et l'écriture (envoi parti d'ailleurs) fait refuser l'enregistrement", async () => {
   const lignes = [offre()];
   const client = fauxClient(lignes, () => Object.assign(lignes[0], { status: "envoye", sent_at: new Date().toISOString(), send_error: ENVOI_EN_COURS }));
-  const { resultat } = await enregistrerBrouillon(client, ID, formulaire({ intent: "save", status: "brouillon" }));
-  assert.match(resultat?.error ?? "", /vient de partir d'un autre écran/);
+  const { resultat } = await enregistrerBrouillon(client, ID, ouvert(lignes[0], { intent: "save", status: "brouillon" }));
+  assert.equal(resultat?.error, "Cette offre a changé depuis l'ouverture de cette page : rechargez.");
   assert.equal(lignes[0].status, "envoye", "la réservation n'est pas défaite");
 });
 
 test("éditeur sur une offre ordinaire : enregistrer et envoyer marchent toujours (un seul e-mail)", async () => {
   const lignes = [offre()];
   const t = transport();
-  assert.deepEqual((await enregistrerBrouillon(fauxClient(lignes), ID, formulaire({ intent: "save", status: "pret", recipient_email: "essai@example.invalid" }))).resultat, { message: "Enregistré." });
-  const { resultat } = await enregistrerBrouillon(fauxClient(lignes), ID, formulaire({ intent: "send", status: "pret", recipient_email: "essai@example.invalid" }), { envoyer: t.envoyer });
+  assert.deepEqual((await enregistrerBrouillon(fauxClient(lignes), ID, ouvert(lignes[0], { intent: "save", status: "pret", recipient_email: "essai@example.invalid" }))).resultat, { message: "Enregistré." });
+  const { resultat } = await enregistrerBrouillon(fauxClient(lignes), ID, ouvert(lignes[0], { intent: "send", status: "pret", recipient_email: "essai@example.invalid" }), { envoyer: t.envoyer });
   assert.deepEqual(resultat, { message: "Envoyé à essai@example.invalid." });
   assert.deepEqual(t.envois, ["essai@example.invalid"]);
 });
@@ -162,4 +168,40 @@ test("gestes du bandeau (actions serveur) : refusés avant cinq minutes, accept�
   assert.deepEqual(await confirmerNonConfirmee(fauxClient(oui), ID), { resultat: { message: "Envoi noté." }, projectId: "p1" });
   assert.deepEqual([oui[0].sent_at, oui[0].send_error], [RESERVEE, null]);
   assert.deepEqual((await confirmerNonConfirmee(fauxClient(oui), ID)).resultat, { error: "Cette offre n'attend plus de confirmation : rechargez la page." });
+});
+
+// Tour 7.
+
+test("ancien onglet : l'offre est partie depuis l'ouverture, « Prêt » puis « Valider et envoyer » est refusé, rien ne repart (A2)", async () => {
+  const lignes = [offre()];
+  const formulaireDOuverture = ouvert(lignes[0], { intent: "send", status: "pret", recipient_email: "essai@example.invalid" });
+  // Entre-temps, l'offre est partie d'un autre écran (envoi noté).
+  Object.assign(lignes[0], { status: "envoye", sent_at: "2026-11-15T09:00:00.000Z", updated_at: "2026-11-15T09:00:01.000Z" });
+  const t = transport();
+  const { resultat } = await enregistrerBrouillon(fauxClient(lignes), ID, formulaireDOuverture, { envoyer: t.envoyer });
+  assert.equal(resultat?.error, "Cette offre a changé depuis l'ouverture de cette page : rechargez.");
+  assert.deepEqual(t.envois, []);
+  assert.equal(lignes[0].status, "envoye");
+  // Un formulaire sans l'état d'ouverture (page d'avant la mise à jour) est refusé de même.
+  const sans = await enregistrerBrouillon(fauxClient([offre()]), ID, formulaire({ intent: "save", status: "pret" }));
+  assert.equal(sans.resultat?.error, "Cette offre a changé depuis l'ouverture de cette page : rechargez.");
+});
+
+test("offre retouchée ailleurs entre la lecture et l'écriture : refusé ; offre supprimée (remise à trier) : on dit qu'elle n'existe plus (A2)", async () => {
+  const lignes = [offre()];
+  const retouche = fauxClient(lignes, () => (lignes[0].updated_at = "2026-11-15T09:30:00.000Z"));
+  assert.equal((await enregistrerBrouillon(retouche, ID, ouvert(lignes[0], { intent: "save", status: "pret" }))).resultat?.error, "Cette offre a changé depuis l'ouverture de cette page : rechargez.");
+  const disparue = [offre()];
+  const client = fauxClient(disparue, () => disparue.splice(0, 1));
+  assert.match((await enregistrerBrouillon(client, ID, ouvert(disparue[0], { intent: "save", status: "pret" }))).resultat?.error ?? "", /^Cette offre n'existe plus/);
+  const ecartee = [offre()];
+  assert.match((await ecarterBrouillon(fauxClient(ecartee, () => ecartee.splice(0, 1)), ID))?.error ?? "", /^Cette offre n'existe plus/);
+});
+
+test("écarter : seulement un brouillon ouvert, jamais une offre partie entre la lecture et l'écriture (A2)", async () => {
+  const lignes = [offre()];
+  // Partie (envoi noté, marque déjà effacée) entre la lecture et l'écriture.
+  const r = await ecarterBrouillon(fauxClient(lignes, () => Object.assign(lignes[0], { status: "envoye", sent_at: "2026-11-15T09:00:00.000Z" })), ID);
+  assert.ok(r?.error);
+  assert.equal(lignes[0].status, "envoye", "jamais « écartée » après son envoi");
 });

@@ -383,3 +383,15 @@ test("premier envoi : une marque posée entre la lecture et la réservation fait
   assert.ok(r.error);
   assert.deepEqual(t.envois, []);
 });
+
+// Tour 7.
+
+test("après l'e-mail, l'envoi n'est noté que sur notre réservation : un texte régénéré entre-temps n'est jamais dit « envoyé » (A1)", async () => {
+  const lignes = [brouillon()];
+  lignes[0].send_error = null;
+  // Pendant l'envoi, une régénération remplace la ligne par un nouveau brouillon (sans date, sans marque).
+  const t = transport(() => Object.assign(lignes[0], { status: "brouillon", sent_at: null, send_error: null, content: { email_subject: "[Essai] Nouveau", email_body: "[Essai] Nouveau" } }));
+  const r = await sendSavedDraft(fauxClient(lignes), "d1", { envoyer: t.envoyer });
+  assert.match(r.error ?? "", /^L'e-mail est parti à essai@example\.invalid, mais l'envoi n'a pas pu être noté/);
+  assert.deepEqual([lignes[0].status, lignes[0].sent_at, lignes[0].outcome], ["brouillon", null, null], "le nouveau texte n'est pas noté parti");
+});
