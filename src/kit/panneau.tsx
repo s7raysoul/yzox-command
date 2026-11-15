@@ -1,6 +1,6 @@
 "use client";
 
-import { X, type LucideIcon } from "lucide-react";
+import { Check, X, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useRef } from "react";
 import { cn } from "./cn";
@@ -157,5 +157,34 @@ export function OptionLien({ icone, titre, detail, className, ...props }: Option
     <Link className={cn(OPTION, className)} {...props}>
       <OptionContenu icone={icone} titre={titre} detail={detail} />
     </Link>
+  );
+}
+
+/**
+ * Un choix à cocher d'un panneau (« Garder pour » : plusieurs entreprises) : même allure qu'une Option, le rond devient vert
+ * coché quand le choix est pris. Case lue comme telle (role checkbox, aria-checked).
+ */
+export function OptionCase({
+  icone: Icone,
+  titre,
+  detail,
+  coche,
+  onBasculer,
+  className,
+  ...props
+}: OptionCommun & { coche: boolean; onBasculer: () => void } & Omit<React.ComponentProps<"button">, "children" | "onClick" | "role">) {
+  return (
+    <button type="button" role="checkbox" aria-checked={coche} onClick={onBasculer} className={cn(OPTION, className)} {...props}>
+      <span
+        aria-hidden
+        className={cn("grid size-10 shrink-0 place-items-center rounded-full transition-colors motion-reduce:transition-none", coche ? "bg-action text-sur-action" : "bg-carte-2")}
+      >
+        {coche ? <Check className="size-5 stroke-[2.6]" /> : <Icone className="size-5 stroke-2" />}
+      </span>
+      <span className="min-w-0">
+        {titre}
+        {detail && <span className="mt-0.5 block text-second font-medium text-encre-2">{detail}</span>}
+      </span>
+    </button>
   );
 }

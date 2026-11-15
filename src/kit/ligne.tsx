@@ -1,4 +1,4 @@
-import { Check, ChevronRight, X } from "lucide-react";
+import { Check, ChevronRight, History, X } from "lucide-react";
 import Link from "next/link";
 import { useId } from "react";
 import { BoutonRond } from "./bouton";
@@ -83,9 +83,14 @@ export type LigneProps = {
   /**
    * Décision prise par les ronds ✕ ✓ : la ligne reste en place (rien ne glisse sous le doigt), les ronds laissent la place à
    * « Gardé » ou « Écarté », et un second appui ne décide rien. Le parent retire la ligne quand le message « Annuler » est parti
-   * (option onFin de useMessage).
+   * (option onFin de useMessage). « plus_tard » : reporté, comme écarté (pâli) mais avec son propre mot.
    */
-  decision?: "garde" | "ecarte" | null;
+  decision?: "garde" | "ecarte" | "plus_tard" | null;
+  /**
+   * Sous l'état de la décision, à la même place : un geste qui la précise (« Changer » les entreprises d'un chantier gardé).
+   * Un bouton de 48 px au moins, posé au-dessus du lien étendu.
+   */
+  apresDecision?: React.ReactNode;
   /** Titre sur deux lignes au plus au lieu d'une (par défaut quand la ligne a des ronds ✕ ✓ : on décide en lisant le nom). */
   titreSurDeuxLignes?: boolean;
   /** Ligne posée sur une tuile grise : le rond ✕ passe en blanc pour rester visible. */
@@ -109,6 +114,7 @@ export function Ligne({
   envoi = false,
   actions,
   decision = null,
+  apresDecision,
   titreSurDeuxLignes,
   surTuile = false,
   className,
@@ -126,7 +132,7 @@ export function Ligne({
       data-ligne
       className={cn(
         "relative flex min-h-[68px] w-full items-center gap-3.5 px-[18px] py-2.5 transition-opacity motion-reduce:transition-none",
-        decision === "ecarte" && "opacity-60",
+        (decision === "ecarte" || decision === "plus_tard") && "opacity-60",
         sousTitreLong && "items-start",
         ouvrable && "hover:bg-carte-2/60 has-[[data-ouvre]:focus-visible]:outline-3 has-[[data-ouvre]:focus-visible]:-outline-offset-3 has-[[data-ouvre]:focus-visible]:outline-focus group-data-[ton=presse]/carte:hover:bg-presse-filet/40",
         className,
@@ -172,10 +178,11 @@ export function Ligne({
       )}
       {actions && decision && (
         // Même place que les ronds, au-dessus du lien étendu : un second appui ici n'ouvre ni ne décide rien.
-        <span className="relative z-10 flex h-12 w-26 shrink-0 items-center justify-center self-center">
-          <Pastille ton={decision === "garde" ? "action" : "neutre"} icone={decision === "garde" ? Check : X}>
-            {decision === "garde" ? "Gardé" : "Écarté"}
+        <span className={apresDecision ? "relative z-10 flex w-26 shrink-0 flex-col items-center justify-center self-center pt-1" : "relative z-10 flex h-12 w-26 shrink-0 items-center justify-center self-center"}>
+          <Pastille ton={decision === "garde" ? "action" : "neutre"} icone={decision === "garde" ? Check : decision === "plus_tard" ? History : X}>
+            {decision === "garde" ? "Gardé" : decision === "plus_tard" ? "Plus tard" : "Écarté"}
           </Pastille>
+          {apresDecision}
         </span>
       )}
     </div>
