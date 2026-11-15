@@ -8,7 +8,7 @@ import { formatCount } from "@/estimates/numbers";
 import { shortDate } from "@/lib/format";
 import { CANTONS } from "@/lib/referentiels";
 import { communePlace, fromTuple, pointTone, spreadMarks, type AreaMark, type MapPoint } from "@/map/territory";
-import { useAffichage } from "../shell/coque";
+import { useAffichage } from "@/app/(app)/shell/coque";
 import type { MapBase, MapData, MapFocus } from "./types";
 
 // Carte nationale grise de swisstopo (WMTS, projection web) : utilisation libre avec la mention « © swisstopo ».

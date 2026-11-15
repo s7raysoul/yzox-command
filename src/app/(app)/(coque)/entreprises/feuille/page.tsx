@@ -11,7 +11,7 @@ import { originHref } from "@/lib/origins";
 import { UUID_RE } from "@/lib/validation";
 import { phraseFeuille } from "@/offers/readiness";
 import { getDayCounts } from "@/today/request";
-import { ofName } from "../../tri/labels";
+import { ofName } from "@/app/(app)/tri/labels";
 import { PageHeader } from "../../page-header";
 import { FeuilleForm, type SheetCompany } from "./feuille-form";
 

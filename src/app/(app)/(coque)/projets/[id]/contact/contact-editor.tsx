@@ -17,7 +17,7 @@ import { PLACEHOLDER_ERROR, contactMailto, placeholderCount, sentTexts, type Con
 import { shortDate } from "@/lib/format";
 import { isEmail } from "@/lib/validation";
 import { ConfirmSendDialog } from "../../../a-valider/send-controls";
-import { lowerFirst } from "../../../tri/labels";
+import { lowerFirst } from "@/app/(app)/tri/labels";
 import { ReturnCheck, rememberOutbound } from "../../../tri/return-check";
 import { useRefreshWhile } from "../../../tri/use-refresh-while";
 import { ignoreContact, regenerateContact, saveContact, type ContactActionState } from "./actions";

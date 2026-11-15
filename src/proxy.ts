@@ -13,8 +13,15 @@ function isPublicPath(pathname: string) {
   return PUBLIC_PATHS.has(pathname) || pathname.startsWith("/auth/") || pathname.startsWith("/devis/accepter/") || pathname.startsWith("/ambiance/");
 }
 
+// Pages de développement (pièces v4) : en production, un vrai 404, avant tout rendu (la page seule ne peut plus changer le
+// statut une fois l'attente de la coque envoyée).
+const DEV_ONLY = /^\/kit(-plein-ecran)?(\/|$)/;
+
 // Rafraîchit la session Supabase à chaque requête et redirige les visiteurs non connectés.
 export async function proxy(request: NextRequest) {
+  if (process.env.NODE_ENV === "production" && DEV_ONLY.test(request.nextUrl.pathname)) {
+    return NextResponse.rewrite(new URL("/_introuvable", request.url));
+  }
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(

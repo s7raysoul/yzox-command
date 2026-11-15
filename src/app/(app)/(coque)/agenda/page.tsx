@@ -15,7 +15,7 @@ import { PageHeader } from "../page-header";
 import { AgendaDays } from "./agenda-days";
 import { SubscriptionCard } from "./subscription-card";
 
-export const metadata: Metadata = { title: "Agenda" };
+export const metadata: Metadata = { title: "Délais" };
 
 const DAYS = 60;
 const NBSP = "\u00a0";
@@ -45,7 +45,7 @@ export default async function AgendaPage() {
   return (
     <div className="space-y-8 lg:space-y-10">
       <PageHeader
-        title="Agenda"
+        title="Délais"
         description={
           choix ? (
             <>

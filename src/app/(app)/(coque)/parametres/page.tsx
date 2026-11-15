@@ -5,20 +5,22 @@ import { FormMessage } from "@/components/ui/field";
 import { Panel } from "@/components/ui/panel";
 import { getEntreprisesActives } from "@/companies/choix-serveur";
 import { getAppSettings } from "@/digest/settings";
-import { isAdmin, requireUser } from "@/lib/auth";
+import { getProfile, isAdmin, requireUser } from "@/lib/auth";
 import { relativeDateTime } from "@/lib/format";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { companiesWithMail } from "@/mail/send";
 import { pushConfigured } from "@/push/send";
+import { displayName } from "@/team/rules";
 import { PageHeader } from "../page-header";
-import { AffichageChoix } from "../shell/affichage-choix";
-import { EntrepriseChoixListe } from "../shell/entreprise-choix";
+import { AffichageChoix } from "@/app/(app)/shell/affichage-choix";
+import { EntrepriseChoixListe } from "@/app/(app)/shell/entreprise-choix";
 import { DigestForm } from "./digest-form";
+import { MonCompte } from "./mon-compte";
 import { PushAlerts } from "./push-alerts";
 import { SourcesPanel } from "./sources-panel";
 import { TestDigestButton } from "./test-digest-button";
 
-export const metadata: Metadata = { title: "Paramètres" };
+export const metadata: Metadata = { title: "Réglages" };
 
 // Contenu du récapitulatif, dans l'ordre de l'e-mail.
 const DIGEST_CONTENTS: { icon: LucideIcon; text: string }[] = [
@@ -33,7 +35,7 @@ export default async function SettingsPage() {
   const { supabase, user } = await requireUser();
   // Alertes masquées tant que les clés VAPID ne sont pas configurées.
   const alerts = pushConfigured();
-  const [settings, withMail, { data: companies }, canEdit, { data: subscriptions }, actives] = await Promise.all([
+  const [settings, withMail, { data: companies }, canEdit, { data: subscriptions }, actives, profile] = await Promise.all([
     // Réglages lus avec le client admin (table réservée au serveur).
     getAppSettings(createAdminClient()),
     companiesWithMail(),
@@ -42,15 +44,19 @@ export default async function SettingsPage() {
     alerts ? supabase.from("push_subscriptions").select("endpoint").eq("user_id", user.id) : Promise.resolve({ data: [] }),
     // Déjà lues par la mise en page (cache de la requête) : rien à choisir sous 2 entreprises actives, pas de panneau.
     getEntreprisesActives(),
+    getProfile(supabase, user.id),
   ]);
   const senders = (companies ?? []).filter((c) => withMail.has(c.id));
   const senderMissing = Boolean(settings.digest_sender_company_id) && !withMail.has(settings.digest_sender_company_id!);
 
   return (
     <div className="space-y-8 lg:space-y-10">
-      <PageHeader title="Paramètres" description="Réglages de l'équipe, de la collecte et de cet appareil." />
+      <PageHeader title="Réglages" description="Réglages de l'équipe, de la collecte et de cet appareil." />
 
       <div className="grid items-start gap-6 xl:grid-cols-12 xl:gap-8">
+        <div className="xl:col-span-12">
+          <MonCompte nom={displayName(profile?.full_name, user.email)} email={user.email ?? ""} />
+        </div>
         {/* Réglages de cet appareil (cookies), les mêmes que dans la feuille « Plus » ; le titre du panneau remplace celui du groupe. */}
         {actives.length >= 2 && (
           <Panel

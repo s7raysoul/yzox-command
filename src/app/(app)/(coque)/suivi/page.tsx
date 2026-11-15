@@ -30,13 +30,13 @@ import { isSignedOnline, wonNet } from "@/quotes/amounts";
 import { hasClientLink, isToSign, sentLabel } from "@/quotes/channel";
 import { sigleDevis } from "@/quotes/sigle";
 import { clientLabel } from "@/today/rules";
-import { EntrepriseLien, LienToutes } from "../shell/entreprise-choix";
-import { ofName } from "../tri/labels";
+import { EntrepriseLien, LienToutes } from "@/app/(app)/shell/entreprise-choix";
+import { ofName } from "@/app/(app)/tri/labels";
 import { updateOutcome, updateQuoteOutcome } from "./actions";
 import { OutcomeSheetProvider, UpdateButton, type SheetItem } from "./outcome-sheet";
 import { avancementDe } from "./stages";
 
-export const metadata: Metadata = { title: "Suivi" };
+export const metadata: Metadata = { title: "Suivi des devis" };
 
 const LIMIT = 500;
 

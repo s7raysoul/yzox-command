@@ -3,7 +3,7 @@
 import { ChevronRight } from "lucide-react";
 import type { Material } from "@/brand/material";
 import { Sceau } from "@/components/ui/sceau";
-import { useEntreprise } from "../shell/entreprise-choix";
+import { useEntreprise } from "@/app/(app)/shell/entreprise-choix";
 
 /**
  * Rangée « Ailleurs » de l'en-tête de l'accueil, avec une entreprise choisie : ce qui attend les autres entreprises, et le

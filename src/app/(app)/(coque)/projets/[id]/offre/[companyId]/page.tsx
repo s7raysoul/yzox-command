@@ -28,7 +28,7 @@ import { lireTrou, type Trou } from "@/offers/holes";
 import { ficheHref, phraseWord } from "@/offers/readiness";
 import { memberOptions } from "@/team/members";
 import { AssignSelect } from "../../../../assign-select";
-import { ofName, shortCompanyName } from "../../../../tri/labels";
+import { ofName, shortCompanyName } from "@/app/(app)/tri/labels";
 import { PageHeader } from "../../../../page-header";
 import { saveDraft } from "../actions";
 import { GenerateButton } from "../generate-button";

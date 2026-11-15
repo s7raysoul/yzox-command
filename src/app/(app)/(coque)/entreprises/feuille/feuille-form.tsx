@@ -6,7 +6,7 @@ import { BarrePouce, BarrePouceMessage, barrePouceClass } from "@/components/ui/
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Field, checkClass, inputClass } from "@/components/ui/field";
 import { Sceau } from "@/components/ui/sceau";
-import { ofName } from "../../tri/labels";
+import { ofName } from "@/app/(app)/tri/labels";
 import { saveCompanySheet, type SheetState } from "./actions";
 
 /** Une entreprise de la feuille : ses 4 renseignements, et son sceau. */

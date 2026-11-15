@@ -14,7 +14,7 @@ import { Tag } from "@/components/ui/tag";
 import { shortDate } from "@/lib/format";
 import { echeance } from "@/lib/temps";
 import { decisionPastille } from "@/triage/liasses";
-import { lowerFirst } from "../tri/labels";
+import { lowerFirst } from "@/app/(app)/tri/labels";
 import { REASON_OPTIONS } from "../tri/reason-sheet";
 
 // Lignes de Projets rendues par un composant client, comme les lettres d'À valider : la page ne transmet que les données

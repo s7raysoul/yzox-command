@@ -304,7 +304,7 @@ export default async function WonPage({ params, searchParams }: PageProps) {
 
   // Retour vers la page d'origine (`?depuis=`, Statistiques ou accueil), sinon l'accueil ; « Voir le devis » la garde.
   const depuis = typeof query.depuis === "string" ? query.depuis : null;
-  const back = originHref(depuis) ?? { href: "/", label: "Accueil" };
+  const back = originHref(depuis) ?? { href: "/", label: "Aujourd'hui" };
 
   const startLabel = win.startOn ? longWeekday(win.startOn, today) : null;
   const options = win.options > 1 ? `, avec ${win.options} options` : win.options === 1 ? ", avec 1 option" : "";

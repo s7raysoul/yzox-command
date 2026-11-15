@@ -6,12 +6,12 @@ const CABLEX = "22faf05b-35aa-4f3e-a1eb-698df90a24d4";
 
 test("chaque origine connue : lien et nom de la page", () => {
   assert.deepEqual(originHref("tri"), { href: "/tri", label: "Tri", origin: "tri" });
-  assert.deepEqual(originHref("accueil"), { href: "/", label: "Accueil", origin: "accueil" });
+  assert.deepEqual(originHref("accueil"), { href: "/", label: "Aujourd'hui", origin: "accueil" });
   assert.deepEqual(originHref("carte"), { href: "/carte", label: "Carte", origin: "carte" });
-  assert.deepEqual(originHref("projets"), { href: "/projets", label: "Projets", origin: "projets" });
+  assert.deepEqual(originHref("projets"), { href: "/projets", label: "Chantiers", origin: "projets" });
   assert.deepEqual(originHref("a-valider"), { href: "/a-valider", label: "À valider", origin: "a-valider" });
-  assert.deepEqual(originHref("suivi"), { href: "/suivi", label: "Suivi", origin: "suivi" });
-  assert.deepEqual(originHref("agenda"), { href: "/agenda", label: "Agenda", origin: "agenda" });
+  assert.deepEqual(originHref("suivi"), { href: "/suivi", label: "Suivi des devis", origin: "suivi" });
+  assert.deepEqual(originHref("agenda"), { href: "/agenda", label: "Délais", origin: "agenda" });
   assert.deepEqual(originHref("statistiques"), { href: "/statistiques", label: "Statistiques", origin: "statistiques" });
   assert.deepEqual(originHref("architecte"), { href: "/architectes", label: "Architecte", origin: "architecte" });
   for (const key of Object.keys(ORIGINS)) assert.equal(originHref(key)?.origin, key);

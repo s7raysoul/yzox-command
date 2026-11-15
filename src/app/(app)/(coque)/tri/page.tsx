@@ -14,7 +14,7 @@ import { getDayCounts } from "@/today/request";
 import { TRI_BATCH } from "@/triage/config";
 import { grouperLiasses, triageAViser } from "@/triage/liasses";
 import { Deck } from "./deck";
-import { longDay } from "./labels";
+import { longDay } from "@/app/(app)/tri/labels";
 import { loadTriage, type KeptTender } from "./load";
 import { ReadyTray } from "./ready-tray";
 

@@ -10,7 +10,7 @@ import { SiteThumb } from "@/components/ui/site-thumb";
 import { shortDate } from "@/lib/format";
 import { coupeGeometry } from "@/quotes/coupe";
 import type { LastWin } from "@/today/types";
-import { shortCompanyName } from "../tri/labels";
+import { shortCompanyName } from "@/app/(app)/tri/labels";
 import type { CompanyMarks } from "./geste-row";
 
 /**

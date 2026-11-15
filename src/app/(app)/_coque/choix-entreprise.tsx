@@ -13,18 +13,25 @@ import { useEntreprise } from "../shell/entreprise-choix";
 const PASTILLE =
   "flex min-h-12 shrink-0 items-center gap-1.5 rounded-full px-4 text-[15px] font-semibold whitespace-nowrap transition-colors motion-reduce:transition-none [&_svg]:size-[18px] [&_svg]:stroke-2";
 
-export function ChoixEntreprise({ className }: { className?: string }) {
+/**
+ * forme « defile » (téléphone) : une rangée qui défile, avec un fondu au bord qui montre la suite ; forme « ligne » (ordinateur)
+ * : les pastilles passent à la ligne, toutes visibles et atteignables à la souris.
+ */
+export function ChoixEntreprise({ forme = "defile", className }: { forme?: "defile" | "ligne"; className?: string }) {
   const { entreprises, choix, choisir } = useEntreprise();
   const rangee = useRef<HTMLDivElement>(null);
   const choisie = choix?.id ?? null;
 
   useEffect(() => {
-    // Téléphone : la pastille choisie reste visible dans la rangée qui défile, sans faire bouger la page.
+    // Téléphone : la pastille choisie est ramenée au milieu de la rangée qui défile, sans faire bouger la page (calcul sur les
+    // boîtes à l'écran : juste quel que soit le parent positionné).
     const conteneur = rangee.current;
     const pastille = conteneur?.querySelector<HTMLElement>('[aria-pressed="true"]');
-    if (!conteneur || !pastille || conteneur.scrollWidth <= conteneur.clientWidth) return;
-    conteneur.scrollLeft = pastille.offsetLeft - (conteneur.clientWidth - pastille.clientWidth) / 2;
-  }, [choisie]);
+    if (forme !== "defile" || !conteneur || !pastille || conteneur.scrollWidth <= conteneur.clientWidth) return;
+    const c = conteneur.getBoundingClientRect();
+    const p = pastille.getBoundingClientRect();
+    conteneur.scrollLeft += p.left - c.left - (c.width - p.width) / 2;
+  }, [choisie, forme]);
 
   if (entreprises.length < 2) return null;
   const lignes = [{ id: null, nom: "Toutes", Icone: null }, ...entreprises.map((c) => ({ id: c.id, nom: nomCourt(c), Icone: iconeDuMetier(c.material) }))];
@@ -34,7 +41,12 @@ export function ChoixEntreprise({ className }: { className?: string }) {
       ref={rangee}
       role="group"
       aria-label="Pour quelle entreprise"
-      className={cn("flex gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden", className)}
+      className={cn(
+        "flex gap-2",
+        // La rangée qui défile garde 6 px de marge autour des pastilles pour l'anneau de focus (3 px + 2 px d'écart).
+        forme === "defile" ? "scroll-fade-x overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" : "flex-wrap",
+        className,
+      )}
     >
       {lignes.map(({ id, nom, Icone }) => {
         const pris = choisie === id;

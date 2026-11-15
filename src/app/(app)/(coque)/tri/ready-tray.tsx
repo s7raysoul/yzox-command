@@ -11,7 +11,7 @@ import { Panel, listClass } from "@/components/ui/panel";
 import { displayHeading } from "@/lib/sentence-case";
 import { ConfirmSendDialog } from "../a-valider/send-controls";
 import { addToMail, regenerateContact, sendContactNow } from "../projets/[id]/contact/actions";
-import { count } from "./labels";
+import { count } from "@/app/(app)/tri/labels";
 import type { ReadyContact } from "./load";
 import { ReturnCheck, rememberOutbound } from "./return-check";
 import { useRefreshWhile } from "./use-refresh-while";

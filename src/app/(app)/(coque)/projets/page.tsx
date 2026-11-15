@@ -19,13 +19,13 @@ import { CANTON_CODES, CANTONS } from "@/lib/referentiels";
 import { displayHeading } from "@/lib/sentence-case";
 import { UUID_RE } from "@/lib/validation";
 import { communeKey } from "@/map/territory";
-import { EntrepriseLien } from "../shell/entreprise-choix";
-import { ofName } from "../tri/labels";
+import { EntrepriseLien } from "@/app/(app)/shell/entreprise-choix";
+import { ofName } from "@/app/(app)/tri/labels";
 import { MoreRowsFocus, ProjectFilters } from "./project-filters";
 import { ProjectRows, type ConcernedCompany, type Etat, type ProjectRowItem } from "./project-rows";
 import { Registre, type VisaDuJour } from "./registre";
 
-export const metadata: Metadata = { title: "Projets" };
+export const metadata: Metadata = { title: "Chantiers" };
 
 const VIEWS = [
   { code: "pertinents", label: "Pertinents" },
@@ -303,8 +303,8 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   return (
     <div className="space-y-6 lg:space-y-8">
       <PageCartouche
-        title="Projets"
-        label="Projets en chiffres"
+        title="Chantiers"
+        label="Chantiers en chiffres"
         cells={cells}
         below={
           lien || (company && communes.length > 0) ? (

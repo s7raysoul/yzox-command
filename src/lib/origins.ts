@@ -7,12 +7,12 @@ import { UUID_RE } from "./validation";
 
 export const ORIGINS = {
   tri: { href: "/tri", label: "Tri" },
-  accueil: { href: "/", label: "Accueil" },
+  accueil: { href: "/", label: "Aujourd'hui" },
   carte: { href: "/carte", label: "Carte" },
-  projets: { href: "/projets", label: "Projets" },
+  projets: { href: "/projets", label: "Chantiers" },
   "a-valider": { href: "/a-valider", label: "À valider" },
-  suivi: { href: "/suivi", label: "Suivi" },
-  agenda: { href: "/agenda", label: "Agenda" },
+  suivi: { href: "/suivi", label: "Suivi des devis" },
+  agenda: { href: "/agenda", label: "Délais" },
   statistiques: { href: "/statistiques", label: "Statistiques" },
   // Avec identifiant (`depuis=architecte:<uuid>`), le retour mène à la fiche de l'architecte quitté, pas à la liste.
   architecte: { href: "/architectes", label: "Architecte" },

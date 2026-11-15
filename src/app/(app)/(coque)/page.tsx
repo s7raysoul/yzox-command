@@ -26,7 +26,7 @@ import { NowCard } from "./_accueil/now-card";
 import { WeekDeadlines, WeekDeadlinesSkeleton, loadWeekEvents } from "./_accueil/week-deadlines";
 
 // Le modèle « %s — Yzox » de la mise en page ne s'applique pas à la page de son propre segment : titre entier.
-export const metadata: Metadata = { title: { absolute: "Accueil — Yzox" } };
+export const metadata: Metadata = { title: { absolute: "Aujourd'hui — Yzox" } };
 
 function capitalize(text: string) {
   return text.charAt(0).toUpperCase() + text.slice(1);

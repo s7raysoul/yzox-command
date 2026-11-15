@@ -75,7 +75,7 @@ test("§ 14.1 n° 7 : TRI_BATCH défini une seule fois, dans src/triage/config.t
 test("§ 14.1 n° 8 : le lavis rouge (signal-soft) seulement sur les trous de la lettre", { skip }, () => {
   assert.deepEqual(
     [...new Set(grep(files(["src"], (path) => tsOrTsx(path) && notTest(path)), /signal-sof[t]/).map((line) => line.split(":")[0]))],
-    ["src/app/(app)/projets/[id]/offre/[companyId]/trous.tsx"],
+    ["src/app/(app)/(coque)/projets/[id]/offre/[companyId]/trous.tsx"],
   );
 });
 
@@ -126,7 +126,7 @@ test("§ 14.2 n° 4 : les tons de l'accueil ont leurs noms de la v3.4", { skip }
 });
 
 test("§ 14.2 n° 5 : « Ensuite » n'a pas de bouton principal", { skip }, () => {
-  assert.doesNotMatch(read("src/app/(app)/_accueil/geste-row.tsx"), /variant="primary"/);
+  assert.doesNotMatch(read("src/app/(app)/(coque)/_accueil/geste-row.tsx"), /variant="primary"/);
 });
 
 test("§ 14.2 n° 6 : la coque n'importe jamais le kit figé de la vitrine", { skip }, () => {
@@ -138,10 +138,10 @@ test("§ 14.2 n° 6 : la coque n'importe jamais le kit figé de la vitrine", { s
 // d'enregistrement de la dictée (inchangé depuis la v3.3, figé avec l'espace client par le § 2.2), à acter par le chef de projet.
 const ROUGE_PERMIS = [
   /^src\/components\/ui\/(badge|deadline|bande|cote|dictation-button)\.tsx$/,
-  /^src\/app\/\(app\)\/agenda\/agenda-days\.tsx$/,
-  /^src\/app\/\(app\)\/a-valider\/[^/]+$/,
-  /^src\/app\/\(app\)\/projets\/\[id\]\/offre\/\[companyId\]\/trous\.tsx$/,
-  /^src\/app\/\(app\)\/tri\/triage-card\.tsx$/,
+  /^src\/app\/\(app\)\/\(coque\)\/agenda\/agenda-days\.tsx$/,
+  /^src\/app\/\(app\)\/\(coque\)\/a-valider\/[^/]+$/,
+  /^src\/app\/\(app\)\/\(coque\)\/projets\/\[id\]\/offre\/\[companyId\]\/trous\.tsx$/,
+  /^src\/app\/\(app\)\/\(coque\)\/tri\/triage-card\.tsx$/,
 ];
 
 test("§ 14.2 n° 7 : le rouge plein seulement dans les fichiers permis (§ 14.1 n° 23)", { skip }, () => {
@@ -196,12 +196,12 @@ test("v3.5 n° 3 : Projets, Carte et Suivi n'ont plus d'onglets d'entreprise et 
   assert.deepEqual(grep(files(["src/app"]), /label="Filtrer par entrepris[e]"/), []);
   // Le lien d'origine se garde par la valeur lue de l'adresse (lien) ; « Voir toutes les entreprises » écrit LIEN_TOUTES.
   const listes = [
-    "src/app/(app)/projets/page.tsx",
-    "src/app/(app)/projets/project-filters.tsx",
-    "src/app/(app)/carte/page.tsx",
-    "src/app/(app)/carte/map-filters.tsx",
-    "src/app/(app)/carte/top-communes.tsx",
-    "src/app/(app)/suivi/page.tsx",
+    "src/app/(app)/(coque)/projets/page.tsx",
+    "src/app/(app)/(coque)/projets/project-filters.tsx",
+    "src/app/(app)/(coque)/carte/page.tsx",
+    "src/app/(app)/(coque)/carte/map-filters.tsx",
+    "src/app/(app)/(coque)/carte/top-communes.tsx",
+    "src/app/(app)/(coque)/suivi/page.tsx",
   ];
   assert.deepEqual(
     grep(listes, /set\("entrepris[e]", entreprise\)|entrepris[e]: company\?\.id|entrepris[e]: c\.id|entrepris[e]=\$\{/),
@@ -259,7 +259,7 @@ test("v3.5 n° 7 : « Ailleurs » se calcule clé par clé", { skip }, () => {
 });
 
 test("v3.5 n° 8 : la clé du lot du Tri contient le choix", { skip }, () => {
-  const page = read("src/app/(app)/tri/page.tsx");
+  const page = read("src/app/(app)/(coque)/tri/page.tsx");
   // Le lot est un état local du Deck, que refresh() ne remet pas à zéro : sans le choix dans la clé, un nouveau choix
   // laisserait les cartes de l'ancien sous le Mètre du nouveau.
   const decks = [...page.matchAll(/<Deck\b(?:(?!<[A-Za-z/])[\s\S])*?\bkey=(\{`[^`]*`\}|\{[^\n]*?\}(?=\s)|"[^"]*")/g)];

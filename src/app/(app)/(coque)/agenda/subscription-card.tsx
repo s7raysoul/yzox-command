@@ -7,7 +7,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { FormMessage } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { Panel } from "@/components/ui/panel";
-import { ofName } from "../tri/labels";
+import { ofName } from "@/app/(app)/tri/labels";
 import { regenerateCalendarLink } from "./actions";
 
 const NBSP = "\u00a0";

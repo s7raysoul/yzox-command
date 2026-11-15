@@ -29,7 +29,7 @@ import { UUID_RE } from "@/lib/validation";
 import { buildingSummary } from "@/places/regbl-codes";
 import { placeIsStale, readPlace, schedulePlaceRefresh } from "@/places/store";
 import { QUOTE_STALE_MS } from "@/quotes/limits";
-import { shortCompanyName } from "../../tri/labels";
+import { shortCompanyName } from "@/app/(app)/tri/labels";
 import { DossierFiche } from "./dossier-fiche";
 import { DossierUpload } from "./dossier-upload";
 import { EstimateTable, type EstimateRow } from "./estimate-table";
@@ -205,7 +205,7 @@ export default async function ProjectPage({
   // Origine de la fiche (`?depuis=`, et la liste de Projets restituée) : le retour y mène, les pages ouvertes d'ici la gardent.
   const depuis = typeof query.depuis === "string" ? query.depuis : null;
   const origin = originHref(depuis, typeof query.liste === "string" ? query.liste : null);
-  const back = origin ? { href: origin.href, label: origin.label } : { href: "/projets", label: "Projets" };
+  const back = origin ? { href: origin.href, label: origin.label } : { href: "/projets", label: "Chantiers" };
   // originParam garde l'identifiant (architecte:<uuid>) : la page suivante revient à la même fiche d'architecte.
   const originQuery = origin ? new URLSearchParams({ depuis: originParam(depuis) ?? origin.origin }) : null;
   if (originQuery && origin?.origin === "projets" && origin.href.includes("?")) originQuery.set("liste", origin.href.slice(origin.href.indexOf("?") + 1));

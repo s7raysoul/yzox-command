@@ -12,7 +12,7 @@ import { requireUser } from "@/lib/auth";
 import { displayHeading } from "@/lib/sentence-case";
 import { PageHeader } from "../../page-header";
 import { CourrierActions, RemoveFromMailButton } from "../courrier-actions";
-import { localityOf } from "../labels";
+import { localityOf } from "@/app/(app)/tri/labels";
 
 // Au-delà, la route PDF refuse la demande : les lettres suivantes s'impriment une fois celles-ci postées.
 const MAX_LETTERS = 100;

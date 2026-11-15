@@ -1,21 +1,17 @@
 "use client";
 
-import { Check, ChevronsUpDown, ListFilter, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useId, useOptimistic, useRef, useState, useTransition } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
-import { Sheet } from "@/components/ui/dialog";
 import { FormMessage, selectClass } from "@/components/ui/field";
-import { Menu } from "@/components/ui/menu";
 import { Notice } from "@/components/ui/notice";
-import { Sceau } from "@/components/ui/sceau";
 import { CLE_ONGLETS, LIEN_TOUTES, adresseApresChoix, choixChangeAilleurs, valeurOnglets } from "@/companies/choix";
 import type { EntrepriseChoix } from "@/companies/choix-serveur";
 import { choisirEntreprise } from "./entreprise-actions";
 
-// « Je travaille pour » : le choix d'entreprise de cet appareil, partagé par la barre du haut, la feuille « Plus »,
-// Paramètres, la palette et les pages filtrées. Même mécanique que la Coque : état optimiste, puis la page redessinée.
+// « Je travaille pour » : le choix d'entreprise de cet appareil, partagé par les pastilles de la coque (_coque/choix-entreprise),
+// Réglages, la palette et les pages filtrées. Même mécanique que la Coque : état optimiste, puis la page redessinée.
 
 const TOUTES = "Toutes les entreprises";
 const NOTE = "Sur cet appareil seulement. L'icône de l'application et l'alerte du matin comptent toujours toutes les entreprises.";
@@ -37,15 +33,9 @@ type EntrepriseContexte = {
 
 const Contexte = createContext<EntrepriseContexte | null>(null);
 
-/** Nom lu et info-bulle du bouton de la barre du haut : le choix en entier, puis le geste. */
-function nomDuChoix(choix: EntrepriseChoix | null) {
-  return choix ? choix.name : "toutes les entreprises";
-}
-
-/** Bouton du choix de la barre du haut qui est affiché (sélecteur de l'ordinateur ou carré du téléphone) : leurs noms lus
- *  commencent tous deux par « Je travaille pour : ». */
-function boutonDuChoix() {
-  return [...document.querySelectorAll<HTMLElement>('header button[aria-label^="Je travaille pour"]')].find((b) => b.getClientRects().length > 0);
+/** Pastille choisie de la rangée visible « Pour quelle entreprise » (en-tête du téléphone ou de l'ordinateur). */
+function pastilleDuChoix() {
+  return [...document.querySelectorAll<HTMLElement>('[aria-label="Pour quelle entreprise"] [aria-pressed="true"]')].find((b) => b.getClientRects().length > 0);
 }
 
 /** Clé qui prévient les autres onglets ; le stockage peut manquer (navigation privée, réglage bloqué) : rien ne casse. */
@@ -125,7 +115,7 @@ export function EntrepriseProvider({
 
   useEffect(() => {
     // Fin de la transition : le bouton du geste a disparu avec l'ancien choix (« × », rangée « Ailleurs », avis de lien…) et le
-    // focus est tombé sur <body>. Il va au titre de la page, sinon au bouton du choix de la barre du haut.
+    // focus est tombé sur <body>. Il va au titre de la page, sinon à la pastille choisie de l'en-tête.
     if (enCours) return;
     const avant = focusAvant.current;
     focusAvant.current = null;
@@ -135,7 +125,7 @@ export function EntrepriseProvider({
     if (titre) {
       if (!titre.hasAttribute("tabindex")) titre.tabIndex = -1;
       titre.focus();
-    } else boutonDuChoix()?.focus();
+    } else pastilleDuChoix()?.focus();
   }, [enCours]);
 
   function choisir(id: string | null) {
@@ -192,190 +182,6 @@ export function useEntreprise(): EntrepriseContexte {
   const contexte = useContext(Contexte);
   if (!contexte) throw new Error("useEntreprise() doit être appelé sous <EntrepriseProvider>.");
   return contexte;
-}
-
-/** Carré de 28 px de « Toutes les entreprises », à la place d'un sceau. */
-function ToutesCarre() {
-  return (
-    <span className="grid size-7 shrink-0 place-items-center rounded-[8px] border border-line-strong bg-surface text-fg-2" aria-hidden>
-      <ListFilter className="size-4" />
-    </span>
-  );
-}
-
-// Lignes de 56 px de la feuille (vrais boutons radio masqués, anneau de focus sur la ligne, comme AffichageChoix).
-const ligneClass = cn(
-  "flex min-h-14 cursor-pointer items-center gap-3 rounded-control border border-transparent px-3 py-1 transition-colors hover:bg-surface-2",
-  "peer-checked:border-accent peer-checked:bg-accent-soft",
-  "peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent",
-);
-
-/**
- * Feuille « Je travaille pour » : « Toutes les entreprises » puis chaque entreprise active. Un appui choisit et ferme ; les
- * flèches ne font que déplacer le focus (sinon chaque flèche redessinerait la page), Espace et Entrée choisissent.
- */
-function ChoixFeuille({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { entreprises, choix, choisir, erreur } = useEntreprise();
-  const id = useId();
-  const fleche = useRef(false);
-  const lignes = [{ id: null, nom: TOUTES, entreprise: null }, ...entreprises.map((c) => ({ id: c.id, nom: c.name, entreprise: c }))];
-
-  function prendre(valeur: string | null) {
-    choisir(valeur);
-    onClose();
-  }
-
-  return (
-    <Sheet open={open} onClose={onClose} title="Je travaille pour">
-      <div className="min-h-0 overflow-y-auto px-4 pt-3 pb-4">
-        <div
-          role="radiogroup"
-          aria-label="Je travaille pour"
-          aria-describedby={`${id}-note`}
-          className="space-y-1"
-          onPointerDown={() => {
-            fleche.current = false;
-          }}
-          onKeyDown={(event) => {
-            fleche.current = /^(Arrow|Home$|End$)/.test(event.key);
-            if (event.key === "Enter" && event.target instanceof HTMLInputElement) {
-              event.preventDefault();
-              prendre(event.target.value || null);
-            }
-          }}
-        >
-          {lignes.map((ligne) => (
-            <label key={ligne.id ?? "toutes"} className="relative block min-w-0">
-              <input
-                type="radio"
-                name={`${id}-entreprise`}
-                value={ligne.id ?? ""}
-                checked={(choix?.id ?? null) === ligne.id}
-                // Le choix se fait au clic (souris, doigt, Espace) ; une flèche le déclenche aussi, sans choisir.
-                onChange={() => {}}
-                onClick={() => {
-                  if (fleche.current) fleche.current = false;
-                  else prendre(ligne.id);
-                }}
-                className="peer sr-only"
-              />
-              <span className={ligneClass}>
-                {ligne.entreprise ? <Sceau letters={ligne.entreprise.letters} material={ligne.entreprise.material} size={28} /> : <ToutesCarre />}
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[15px] font-medium text-fg">{ligne.nom}</span>
-                  {ligne.entreprise && (
-                    <span className="block text-small text-muted">
-                      {ligne.entreprise.cfcCodes.length > 0 ? `CFC ${ligne.entreprise.cfcCodes.join(", ")}` : "Aucun code CFC"}
-                    </span>
-                  )}
-                </span>
-                {(choix?.id ?? null) === ligne.id && <Check className="size-5 shrink-0 text-accent" aria-hidden />}
-              </span>
-            </label>
-          ))}
-        </div>
-        <p id={`${id}-note`} className="mt-3 px-3 text-small text-muted">
-          {NOTE}
-        </p>
-        {erreur && <FormMessage className="mt-2">{erreur}</FormMessage>}
-      </div>
-    </Sheet>
-  );
-}
-
-/** Bouton carré de 44 px de la barre du haut (téléphone) ; ouvre la feuille « Je travaille pour ». */
-export function EntrepriseBouton() {
-  const { entreprises, choix } = useEntreprise();
-  const [ouvert, setOuvert] = useState(false);
-  if (entreprises.length < 2) return null;
-  const nom = nomDuChoix(choix);
-
-  return (
-    <>
-      {/* Carré, jamais rond : l'avatar du compte, rond, est juste à côté, et le sceau est toujours carré. Actif = encre. */}
-      <button
-        type="button"
-        onClick={() => setOuvert(true)}
-        aria-haspopup="dialog"
-        aria-label={`Je travaille pour : ${nom}. Changer`}
-        title={`Je travaille pour ${nom}`}
-        className={cn(
-          "grid size-(--control-h) shrink-0 place-items-center rounded-control transition-colors",
-          choix ? "bg-surface-2 shadow-[inset_0_0_0_2px_var(--ink)]" : "text-fg-2 hover:bg-surface-2",
-        )}
-      >
-        {choix ? <Sceau letters={choix.letters} material={choix.material} size={24} /> : <ListFilter className="size-5" aria-hidden />}
-      </button>
-      <ChoixFeuille open={ouvert} onClose={() => setOuvert(false)} />
-    </>
-  );
-}
-
-// Éléments du menu de l'ordinateur : dessin compact de la feuille, 36 px à la souris, 44 px au doigt.
-const menuRadioClass =
-  "flex h-(--control-h) w-full items-center gap-3 rounded-[10px] px-3 text-left whitespace-nowrap text-[15px] text-fg-2 hover:bg-surface-2 hover:text-fg focus-visible:bg-accent-soft focus-visible:text-fg focus-visible:outline-offset-[-2px] aria-checked:font-medium aria-checked:text-fg pointer-fine:h-9";
-
-/** Sélecteur de la barre du haut de l'ordinateur : bouton à menu, « × » quand une entreprise est choisie. */
-export function EntrepriseSelecteur() {
-  const { entreprises, choix, choisir } = useEntreprise();
-  if (entreprises.length < 2) return null;
-  const lignes = [{ id: null, nom: TOUTES, entreprise: null }, ...entreprises.map((c) => ({ id: c.id, nom: c.name, entreprise: c }))];
-
-  return (
-    <>
-      <Menu
-        label={`Je travaille pour : ${nomDuChoix(choix)}. Changer`}
-        placement="bottom-end"
-        className="min-w-0"
-        triggerClassName={cn(
-          "flex h-(--control-h) w-full max-w-[360px] min-w-0 items-center gap-2 rounded-control border-[length:var(--trait-champ)] bg-surface px-3 text-[15px] text-fg transition-colors hover:bg-surface-2",
-          choix ? "border-transparent shadow-[inset_0_0_0_2px_var(--ink)]" : "border-line-strong hover:border-faint",
-        )}
-        trigger={
-          <>
-            {choix ? <Sceau letters={choix.letters} material={choix.material} size={20} /> : <ListFilter className="size-4 shrink-0 text-fg-2" aria-hidden />}
-            <span className="shrink-0 text-muted max-xl:sr-only">Je travaille pour{" "}:</span>
-            <span className="min-w-0 truncate font-medium">{choix ? choix.short : TOUTES}</span>
-            <ChevronsUpDown className="size-4 shrink-0 text-faint" aria-hidden />
-          </>
-        }
-        header={<p className="px-3 pt-2 pb-1.5 text-small font-medium text-muted">Je travaille pour</p>}
-      >
-        {lignes.map((ligne) => {
-          const coche = (choix?.id ?? null) === ligne.id;
-          return (
-            <button
-              key={ligne.id ?? "toutes"}
-              type="button"
-              role="menuitemradio"
-              aria-checked={coche}
-              onClick={() => choisir(ligne.id)}
-              className={menuRadioClass}
-            >
-              {ligne.entreprise ? (
-                <Sceau letters={ligne.entreprise.letters} material={ligne.entreprise.material} size={20} />
-              ) : (
-                <ListFilter className="size-4 shrink-0 text-muted" aria-hidden />
-              )}
-              <span className="min-w-0 flex-1">{ligne.nom}</span>
-              <Check className={cn("size-4 shrink-0 text-accent", !coche && "invisible")} aria-hidden />
-            </button>
-          );
-        })}
-      </Menu>
-      {choix && (
-        <button
-          type="button"
-          onClick={() => choisir(null)}
-          aria-label="Revenir à toutes les entreprises"
-          title="Revenir à toutes les entreprises"
-          className="grid size-(--control-h) shrink-0 place-items-center rounded-control text-fg-2 transition-colors hover:bg-surface-2 hover:text-fg"
-        >
-          <X className="size-5" aria-hidden />
-        </button>
-      )}
-    </>
-  );
 }
 
 /** Avis d'erreur du choix, en tête de <main> (rendu par la mise en page) : seulement quand erreur est posée. */

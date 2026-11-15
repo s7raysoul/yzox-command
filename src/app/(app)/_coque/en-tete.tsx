@@ -42,13 +42,14 @@ export function EnTeteOrdinateur() {
   const { openPalette } = usePalette();
   const raccourci = useRaccourci();
   return (
-    <header className="hidden items-center justify-between gap-5 px-7 pt-[22px] lg:flex">
-      <ChoixEntreprise className="min-w-0 flex-1 py-1" />
+    <header className="hidden items-start justify-between gap-5 px-7 pt-[22px] lg:flex">
+      <ChoixEntreprise forme="ligne" className="min-w-0 flex-1 py-0.5" />
       <button
         type="button"
         onClick={openPalette}
+        data-recherche
         aria-keyshortcuts="Meta+K Control+K"
-        className={rechercheClass("w-[340px] shrink-0")}
+        className={rechercheClass("w-[260px] shrink-0 xl:w-[340px]")}
       >
         <Search aria-hidden />
         <span className="min-w-0 flex-1 truncate">Chantier, commune, n° de devis</span>

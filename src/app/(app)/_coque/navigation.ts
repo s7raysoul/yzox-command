@@ -8,8 +8,10 @@ export type EntreeNav = {
   href: string;
   label: string;
   icone: LucideIcon;
-  /** Autres adresses dont cette entrée est la maison (l'entrée s'allume aussi sur elles). */
+  /** Autres adresses dont cette entrée est la maison (l'entrée s'allume aussi sur elles, et leurs sous-pages). */
   aussi?: readonly string[];
+  /** Adresses reconnues par un motif : elles l'emportent sur les préfixes (un devis d'entreprise est un chantier). */
+  motifs?: readonly RegExp[];
 };
 
 /** Adresses des outils rangés sous « Chercher » au téléphone. */
@@ -17,7 +19,13 @@ const OUTILS = ["/agenda", "/architectes", "/carte", "/statistiques", "/entrepri
 
 export const ONGLETS: readonly EntreeNav[] = [
   { href: "/", label: "Aujourd'hui", icone: Sun },
-  { href: "/projets", label: "Chantiers", icone: Layers2, aussi: ["/tri", "/a-valider", "/suivi", "/gagne"] },
+  {
+    href: "/projets",
+    label: "Chantiers",
+    icone: Layers2,
+    aussi: ["/tri", "/a-valider", "/suivi", "/gagne", "/devis"],
+    motifs: [/^\/entreprises\/[^/]+\/devis(\/|$)/],
+  },
   { href: "/chercher", label: "Chercher", icone: Search, aussi: OUTILS },
 ];
 
@@ -38,7 +46,19 @@ function sous(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
 }
 
-/** L'entrée est-elle celle de la page affichée ? */
-export function estActive(pathname: string, entree: EntreeNav) {
-  return sous(pathname, entree.href) || (entree.aussi ?? []).some((href) => sous(pathname, href));
+/** Force de la correspondance : un motif l'emporte, puis le préfixe le plus long ; 0 si l'entrée ne correspond pas. */
+function force(pathname: string, entree: EntreeNav): number {
+  if ((entree.motifs ?? []).some((re) => re.test(pathname))) return 10_000;
+  return Math.max(0, ...[entree.href, ...(entree.aussi ?? [])].filter((href) => sous(pathname, href)).map((href) => href.length));
+}
+
+/** Adresse de l'entrée allumée pour cette page, parmi ces entrées : une seule, ou aucune (page des pièces, connexion). */
+export function entreeActive(pathname: string, entrees: readonly EntreeNav[]): string | null {
+  let meilleure: string | null = null;
+  let max = 0;
+  for (const entree of entrees) {
+    const f = force(pathname, entree);
+    if (f > max) [meilleure, max] = [entree.href, f];
+  }
+  return meilleure;
 }

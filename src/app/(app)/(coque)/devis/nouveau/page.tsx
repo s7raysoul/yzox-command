@@ -62,7 +62,7 @@ export default async function NewQuotePage({ searchParams }: { searchParams: Pro
   return (
     <div className="space-y-8 lg:space-y-10">
       <PageHeader
-        back={project ? { href: `/projets/${project.id}`, label: "Projet" } : { href: "/", label: "Accueil" }}
+        back={project ? { href: `/projets/${project.id}`, label: "Projet" } : { href: "/", label: "Aujourd'hui" }}
         title="Nouveau devis"
         description="Déposez les plans d'un chantier une seule fois et cochez les entreprises concernées : chacune reçoit son devis, chiffré avec ses propres prix."
       />

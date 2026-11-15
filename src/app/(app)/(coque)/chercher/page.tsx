@@ -3,10 +3,9 @@ import {
   CalendarDays,
   ChartColumn,
   Inbox,
-  KeyRound,
-  LogOut,
   Map as MapIcon,
   Settings,
+  UserRound,
   SquareKanban,
   ListChecks,
   Store,
@@ -14,7 +13,6 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { Metadata } from "next";
-import { signOut } from "@/app/login/actions";
 import { Carte } from "@/kit/carte";
 import { Ligne } from "@/kit/ligne";
 import { OuvrirRecherche } from "./ouvrir-recherche";
@@ -39,7 +37,7 @@ const DOSSIERS: Outil[] = [
   { href: "/statistiques", titre: "Statistiques", detail: "Envois et résultats", icone: ChartColumn },
   { href: "/entreprises", titre: "Entreprises et prix", detail: "Coordonnées, métiers, listes de prix", icone: Store },
   { href: "/equipe", titre: "Équipe", detail: "Membres et invitations", icone: Users },
-  { href: "/parametres", titre: "Réglages", detail: "Affichage, alertes, récapitulatif du matin", icone: Settings },
+  { href: "/parametres", titre: "Réglages", detail: "Mon compte, affichage, alertes, récapitulatif", icone: Settings },
 ];
 
 function Lignes({ outils }: { outils: Outil[] }) {
@@ -50,22 +48,25 @@ function Lignes({ outils }: { outils: Outil[] }) {
 
 export default function ChercherPage() {
   return (
-    <div className="max-w-[640px]">
-      <h1 className="px-1 pt-1 text-titre">Chercher</h1>
-      <OuvrirRecherche className="mt-3 w-full" />
-      <div className="mt-3.5 flex flex-col gap-3.5">
+    <div className="space-y-3.5 lg:space-y-6">
+      {/* Ordinateur : le titre et la recherche sur une ligne, puis les outils en deux colonnes (comme le tableau de la maquette). */}
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between lg:gap-8">
+        <h1 className="px-1 pt-1 text-titre lg:pt-0">Chercher</h1>
+        {/* Sur ordinateur, la recherche est déjà dans l'en-tête. */}
+        <OuvrirRecherche className="w-full lg:hidden" />
+      </div>
+      <div className="grid items-start gap-3.5 lg:grid-cols-2 lg:gap-5">
         <Carte titre="Chaque jour">
           <Lignes outils={CHAQUE_JOUR} />
         </Carte>
-        <Carte titre="Dossiers et réglages">
-          <Lignes outils={DOSSIERS} />
-        </Carte>
-        <Carte titre="Mon compte">
-          <Ligne href="/mot-de-passe" pastille={<KeyRound />} titre="Changer mon mot de passe" fleche />
-          <form action={signOut}>
-            <Ligne envoi pastille={<LogOut />} titre="Se déconnecter" sousTitre="Sur cet appareil" />
-          </form>
-        </Carte>
+        <div className="flex flex-col gap-3.5 lg:gap-5">
+          <Carte titre="Dossiers et réglages">
+            <Lignes outils={DOSSIERS} />
+          </Carte>
+          <Carte titre="Mon compte">
+            <Ligne href="/parametres#compte" pastille={<UserRound />} titre="Mon compte" sousTitre="Mot de passe, déconnexion" fleche />
+          </Carte>
+        </div>
       </div>
     </div>
   );

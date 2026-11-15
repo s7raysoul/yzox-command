@@ -16,7 +16,7 @@ import { TRI_BATCH } from "@/triage/config";
 import { nomPublie } from "@/triage/liasses";
 import { compareTriage, triagePriority, triageSignals } from "@/triage/priority";
 import type { TriageReason } from "./actions";
-import { recipientPhrase, shortCompanyName, type Channel } from "./labels";
+import { recipientPhrase, shortCompanyName, type Channel } from "@/app/(app)/tri/labels";
 
 // Données de l'écran /tri : la file classée (les 20 premières cartes seulement sont lues en détail), ses liasses, les décisions
 // du jour, le plateau « Prêts à partir » et les appels d'offres gardés. Les décomptes viennent de day_counts (comme la

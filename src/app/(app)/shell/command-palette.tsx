@@ -31,10 +31,29 @@ export function PaletteProvider({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   // Nouvelle session à chaque ouverture : la recherche repart de zéro.
   const [session, setSession] = useState(0);
+  // Élément qui avait le focus à l'ouverture : il le retrouve à la fermeture (Échap, voile, choix).
+  const ouvreur = useRef<Element | null>(null);
 
   const openPalette = useCallback(() => {
+    ouvreur.current = document.activeElement;
     setSession((value) => value + 1);
     setOpen(true);
+  }, []);
+
+  /**
+   * Après la fermeture, si le focus est tombé sur <body> (ouverture par ⌘K, ou ouvreur disparu), il revient à l'ouvreur, sinon
+   * au champ de recherche visible de la page (en-tête de l'ordinateur, page Chercher).
+   */
+  const fermer = useCallback(() => {
+    setOpen(false);
+    // Après la fermeture native (le navigateur rend d'abord le focus à l'élément d'avant, parfois <body>).
+    setTimeout(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      const visible = (el: Element | null): el is HTMLElement =>
+        el instanceof HTMLElement && el !== document.body && el.isConnected && el.getClientRects().length > 0;
+      const cible = visible(ouvreur.current) ? ouvreur.current : [...document.querySelectorAll("[data-recherche]")].find(visible);
+      if (visible(cible ?? null)) (cible as HTMLElement).focus();
+    }, 0);
   }, []);
 
   const openRef = useRef(open);
@@ -46,13 +65,13 @@ export function PaletteProvider({ children }: { children: React.ReactNode }) {
     function onKeyDown(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        if (openRef.current) setOpen(false);
+        if (openRef.current) fermer();
         else openPalette();
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [openPalette]);
+  }, [openPalette, fermer]);
 
   const api = useMemo(() => ({ openPalette }), [openPalette]);
 
@@ -61,12 +80,12 @@ export function PaletteProvider({ children }: { children: React.ReactNode }) {
       {children}
       <Dialog
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={fermer}
         title="Rechercher"
         hideTitle
         className="max-lg:m-0 max-lg:h-dvh max-lg:max-h-none max-lg:w-full max-lg:max-w-none max-lg:rounded-none max-lg:border-0 max-lg:pt-[env(safe-area-inset-top)] max-lg:pr-[env(safe-area-inset-right)] max-lg:pb-[env(safe-area-inset-bottom)] max-lg:pl-[env(safe-area-inset-left)]"
       >
-        <PaletteBody key={session} onDone={() => setOpen(false)} />
+        <PaletteBody key={session} onDone={fermer} />
       </Dialog>
     </PaletteContext.Provider>
   );
@@ -311,7 +330,7 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
         )}
 
         {term.length >= 2 && (
-          <Group label="Projets">
+          <Group label="Chantiers">
             {projectOptions.map((option) => {
               if (option.kind !== "project") return null;
               const index = options.indexOf(option);

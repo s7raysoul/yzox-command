@@ -3,7 +3,7 @@
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/kit/cn";
-import { ONGLETS, estActive, type EntreeNav } from "./navigation";
+import { ONGLETS, entreeActive, type EntreeNav } from "./navigation";
 
 /** Icône d'un onglet : pâlit le temps que la page demandée réponde. */
 function IconeOnglet({ entree }: { entree: EntreeNav }) {
@@ -18,15 +18,17 @@ function IconeOnglet({ entree }: { entree: EntreeNav }) {
  */
 export function Onglets() {
   const pathname = usePathname();
+  const allumee = entreeActive(pathname, ONGLETS);
   return (
     <nav
+      data-onglets
       aria-label="Navigation principale"
       style={{ viewTransitionName: "barre-onglets" }}
       className="fixed inset-x-0 bottom-0 z-30 border-t border-filet bg-barre pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] lg:hidden"
     >
       <ul className="mx-auto flex h-(--tab-bar-height) max-w-xl items-center justify-around px-2">
         {ONGLETS.map((entree) => {
-          const active = estActive(pathname, entree);
+          const active = allumee === entree.href;
           return (
             <li key={entree.href}>
               <Link

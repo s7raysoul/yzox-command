@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { Marque } from "@/brand/marque";
 import { BoutonLien } from "@/kit/bouton";
 import { cn } from "@/kit/cn";
-import { NOUVEAU_DEVIS, ONGLETS_MENU, OUTILS_MENU, estActive, type EntreeNav } from "./navigation";
+import { NOUVEAU_DEVIS, ONGLETS_MENU, OUTILS_MENU, entreeActive, type EntreeNav } from "./navigation";
 
 function IconeMenu({ entree }: { entree: EntreeNav }) {
   const { pending } = useLinkStatus();
@@ -14,8 +14,7 @@ function IconeMenu({ entree }: { entree: EntreeNav }) {
   return <Icone aria-hidden className={cn("size-[22px] stroke-2 transition-opacity", pending && "opacity-50")} />;
 }
 
-function EntreeMenu({ entree, pathname }: { entree: EntreeNav; pathname: string }) {
-  const active = estActive(pathname, entree);
+function EntreeMenu({ entree, active }: { entree: EntreeNav; active: boolean }) {
   return (
     <li>
       <Link
@@ -38,20 +37,20 @@ function EntreeMenu({ entree, pathname }: { entree: EntreeNav; pathname: string 
  * « Nouveau devis » en bas. Fixe pendant que la page défile.
  */
 export function MenuLateral() {
-  const pathname = usePathname();
+  const allumee = entreeActive(usePathname(), [...ONGLETS_MENU, ...OUTILS_MENU]);
   return (
-    <aside className="sticky top-0 hidden h-dvh w-[240px] shrink-0 flex-col border-r border-filet bg-barre px-3.5 pt-5 pb-6 lg:flex">
+    <aside data-menu-lateral className="sticky top-0 hidden h-dvh w-[240px] shrink-0 flex-col border-r border-filet bg-barre px-3.5 pt-5 pb-6 lg:flex">
       <Marque taille="menu" className="mx-2 mb-4" />
       <nav aria-label="Navigation principale" className="min-h-0 flex-1 overflow-y-auto">
         <ul className="space-y-1">
           {ONGLETS_MENU.map((entree) => (
-            <EntreeMenu key={entree.href} entree={entree} pathname={pathname} />
+            <EntreeMenu key={entree.href} entree={entree} active={allumee === entree.href} />
           ))}
         </ul>
         <hr className="mx-2.5 my-3 border-filet" />
         <ul className="space-y-1">
           {OUTILS_MENU.map((entree) => (
-            <EntreeMenu key={entree.href} entree={entree} pathname={pathname} />
+            <EntreeMenu key={entree.href} entree={entree} active={allumee === entree.href} />
           ))}
         </ul>
       </nav>
