@@ -24,14 +24,15 @@ test("consigne : la liste des codes proposés à l'IA, faux-plafonds par matéri
   assert.deepEqual(OUTPUT_SCHEMA.required, ["summary", "work_type", "size", "is_relevant_work", "trades"], "format de sortie inchangé");
 });
 
-test("consigne A : le carrelage classe juste, il n'écarte pas (tout bâtiment aux travaux d'intérieur, extérieurs carrelables en faible)", () => {
-  assert.match(SYSTEM_PROMPT, /- Carrelage des bâtiments : pour une construction neuve, un agrandissement, une transformation, une rénovation ou un réaménagement intérieur d'un bâtiment \(logements et hébergement, mais aussi écoles, bureaux, commerces, restaurants, bâtiments publics, salles de sport et leurs vestiaires, cabinets, ateliers avec locaux sociaux\), note aussi 281\.6 et 282\.4 même si le texte ne parle pas de carrelage, en « moyenne »/);
-  assert.match(SYSTEM_PROMPT, /Pour le carrelage, cette règle prime sur la règle « ne liste pas un métier simplement parce qu'il intervient sur presque tous les chantiers »/);
-  assert.match(SYSTEM_PROMPT, /Une piscine, une terrasse, un balcon, une véranda ou un aménagement extérieur avec dallage reçoivent le carrelage en « faible » \(281\.6, et 282\.4 pour une piscine\)/);
-  assert.match(SYSTEM_PROMPT, /Un texte qui parle de carrelage, de faïence ou de dallage le note toujours, avec la confiance que le texte justifie/);
-  assert.match(SYSTEM_PROMPT, /Seuls restent sans carrelage : des travaux de façades, de toiture, d'isolation, de fenêtres ou de panneaux solaires seuls, une installation technique seule \(chauffage, ascenseur, électricité\), le génie civil \(routes, canalisations, ouvrages\) et une construction sans locaux finis \(hangar agricole, dépôt, abri, garage simple, couvert à voitures\)/);
-  assert.doesNotMatch(SYSTEM_PROMPT, /Pas pour des travaux qui ne touchent que l'extérieur|Pas pour une école|Cette règle ne vise pas la rénovation/);
-  assert.match(SYSTEM_PROMPT, /n'est que de la chape .* → 281 seul, sans carrelage/);
+test("consigne A : le carrelage classe juste — cité « haute », pièces d'eau ou logements complets « moyenne », déduit « faible »", () => {
+  assert.match(SYSTEM_PROMPT, /- Carrelage des bâtiments : pour une construction neuve, un agrandissement, une transformation, une rénovation ou un réaménagement intérieur d'un bâtiment \(logements et hébergement, mais aussi écoles, bureaux, commerces, restaurants, bâtiments publics, salles de sport et leurs vestiaires, cabinets, ateliers avec locaux sociaux\), note aussi 281\.6 et 282\.4, même si le texte ne parle pas de carrelage/);
+  assert.match(SYSTEM_PROMPT, /pour le carrelage, cette règle prime sur la règle « ne liste pas un métier simplement parce qu'il intervient sur presque tous les chantiers »/);
+  assert.match(SYSTEM_PROMPT, /La confiance suit ce que dit le texte : « haute » s'il cite du carrelage, de la faïence ou un lot de carrelage ; « moyenne » s'il cite une salle de bains, des sanitaires, une cuisine, des pièces d'eau, ou des logements complets à construire, à transformer ou à rénover entièrement ; sinon, quand le carrelage est seulement déduit du type de bâtiment, « faible », avec une raison comme « bureaux réaménagés : carrelage possible »/);
+  assert.match(SYSTEM_PROMPT, /Une piscine, une terrasse, un balcon, une véranda ou un aménagement extérieur avec dallage reçoivent aussi le carrelage en « faible » \(281\.6, et 282\.4 pour une piscine\), sauf si le texte cite le carrelage ou le dallage/);
+  assert.match(SYSTEM_PROMPT, /un dallage ou un revêtement en pierre naturelle → 281\.4 ou 282\.2/);
+  assert.match(SYSTEM_PROMPT, /Seuls restent sans carrelage : des travaux de façades, de toiture, d'isolation, de fenêtres ou de panneaux solaires seuls/);
+  assert.doesNotMatch(SYSTEM_PROMPT, /note aussi 281\.6 et 282\.4 même si le texte ne parle pas de carrelage, en « moyenne »/, "plus de « moyenne » d'office");
+  assert.match(SYSTEM_PROMPT, /n'est que de la chape .* → 281 seul, sans carrelage ni pierre naturelle/);
   assert.match(SYSTEM_PROMPT, /la règle du carrelage des bâtiments ne s'applique pas/, "un lot précis ne note toujours que son métier");
 });
 
@@ -135,7 +136,7 @@ test("un seul métier par code : la plus haute confiance, raisons réunies", () 
 test("consigne : la pierre naturelle sous 281.4 et 282.2, jamais sous 281 seul ; la chape seule reste 281 seul", () => {
   assert.match(SYSTEM_PROMPT, /281\.4 pour un revêtement de sol en pierre naturelle \(dallage en pierre, granit, marbre\), 282\.2 pour un revêtement de paroi en pierre naturelle ; garde 281 pour les chapes et les autres revêtements de sol \(pierre artificielle comprise\)/);
   assert.match(SYSTEM_PROMPT, /n'est que de la chape ou d'un autre revêtement de sol \(parquet, linoléum, résine\) → 281 seul, sans carrelage ni pierre naturelle/);
-  assert.match(SYSTEM_PROMPT, /\(un dallage ou un revêtement en pierre naturelle → 281\.4 ou 282\.2\)/);
+  assert.match(SYSTEM_PROMPT, /un dallage ou un revêtement en pierre naturelle → 281\.4 ou 282\.2/);
   assert.match(SYSTEM_PROMPT, /lot 281\.4 → 281\.4, lot 282\.2 → 282\.2\)/);
 });
 

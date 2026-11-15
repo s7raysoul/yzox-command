@@ -94,9 +94,9 @@ test("ajout seulement : aucune entreprise ne perd un chantier ni ne baisse de sc
   assert.ok(gagnes > 200, `les essais doivent aussi faire gagner des chantiers (${gagnes})`);
 });
 
-test("ajout seulement : la raison du métier ajouté porte la trace de la relecture", () => {
-  assert.deepEqual(tradesAAjouter([], [t("281.6", "moyenne", "logements neufs")], ["281.6"], "(relecture du 15.11.2026)"), [
-    t("281.6", "moyenne", "logements neufs (relecture du 15.11.2026)"),
+test("ajout seulement : la raison du métier ajouté est celle de l'IA, sans mention « relecture »", () => {
+  assert.deepEqual(tradesAAjouter([], [t("281.6", "faible", "bureaux réaménagés : carrelage possible")], ["281.6"]), [
+    t("281.6", "faible", "bureaux réaménagés : carrelage possible"),
   ]);
 });
 

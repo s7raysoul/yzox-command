@@ -233,7 +233,8 @@ test("mode ajout : seuls les métiers changent, à l'octet près pour le reste ;
   const o2 = original.find((a) => a.project_id === P(2))!;
   assert.deepEqual({ ...p2, trades: null }, { ...o2, trades: null }, "rien d'autre ne bouge");
   assert.deepEqual((p2.trades as { cfc: string }[]).map((x) => x.cfc), ["25", "281", "281.6", "282.4"]);
-  assert.match((p2.trades as { reason: string }[])[2].reason, /^logements neufs \(relecture du \d\d\.\d\d\.\d{4}\)$/);
+  assert.equal((p2.trades as { reason: string }[])[2].reason, "logements neufs", "raison de l'IA, sans mention « relecture »");
+  assert.doesNotMatch(JSON.stringify(p2.trades), /relecture du/);
   assert.deepEqual(tables.project_analyses.find((a) => a.project_id === P(1)), original[0], "rien à ajouter : pas touché");
   const [fichier] = readdirSync(r.dir);
   assert.equal(await restaurer({ repoRoot: process.cwd(), path: join(r.dir, fichier), confirmer: oui, log: () => {}, deps: { db: fakeDb(tables) } }), 0);
@@ -539,4 +540,39 @@ test("fiches : le carrelage doit porter la pierre naturelle (281.4, 282.2)", asy
   assert.match(r.logs, /Carrelage \(281\.6\) ne porte pas 281\.4, 282\.2 \(pierre naturelle\)/);
   assert.equal((await run(setup(sansPierre).tables, { ajouter: ["281.6", "282.4"] })).code, 0, "ajout de carrelage : pas en jeu");
   assert.equal((await run(setup(sansPierre).tables, { ajouter: ["281.4"] })).code, 1, "ajout de pierre : en jeu");
+});
+
+test("remettre puis relancer en mode ajout : la nouvelle confiance remplace celle de la première relecture", async () => {
+  const { tables, original } = setup();
+  const premier = await run(tables, { ajouter: ["281.6", "282.4"] });
+  assert.equal(premier.code, 0, premier.logs);
+  assert.equal((tables.project_analyses[1].trades as { cfc: string; confidence: string }[]).find((x) => x.cfc === "281.6")!.confidence, "moyenne");
+  const fichier = join(premier.dir, readdirSync(premier.dir)[0]);
+  assert.equal(await restaurer({ repoRoot: process.cwd(), path: fichier, confirmer: oui, log: () => {}, deps: { db: fakeDb(tables) } }), 0);
+  assert.deepEqual(tables.project_analyses, original, "remis à l'identique");
+
+  // La consigne a changé : l'IA note maintenant le carrelage en « faible ». La même liste se relance telle quelle.
+  const logs: string[] = [];
+  const dir = dossier();
+  const code = await relire({
+    ids: [P(1), P(2)],
+    ecrire: true,
+    sauvegardeDir: dir,
+    repoRoot: process.cwd(),
+    ajouter: ["281.6", "282.4"],
+    confirmer: oui,
+    log: (m) => logs.push(m),
+    deps: {
+      db: fakeDb(tables),
+      analyze: async (p) => {
+        const a = structuredClone(REPONSES[p.id]);
+        a.trades = a.trades.map((x) => (x.cfc.startsWith("28") ? { ...x, confidence: "faible", reason: "carrelage possible" } : x));
+        return { analysis: a, usage: { input: 1, cacheWrite: 0, cacheRead: 0, output: 1 }, model: "m" } as never;
+      },
+    },
+  });
+  assert.equal(code, 0, logs.join("\n"));
+  const trades = tables.project_analyses[1].trades as { cfc: string; confidence: string; reason: string }[];
+  assert.deepEqual(trades.map((x) => `${x.cfc} ${x.confidence}`), ["25 haute", "281 moyenne", "281.6 faible", "282.4 faible"], "pas de doublon, nouvelle confiance");
+  assert.equal(readdirSync(dir).length, 1, "une nouvelle sauvegarde, distincte de la première");
 });

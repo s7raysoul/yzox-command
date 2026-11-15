@@ -23,8 +23,9 @@ import { analysisRowProblem, backupProblem, tradesProblem } from "./validation";
 // Deux modes :
 //   - complet : la nouvelle analyse remplace l'ancienne (résumé, champs, tous les métiers, date d'analyse neuve) ;
 //   - ajout (--ajouter 281.6,282.4) : de la réponse de l'IA, seuls les codes cités sont retenus, ajoutés aux métiers déjà
-//     notés ; tout le reste de la ligne (résumé, modèle, date…) reste tel quel. La raison d'un métier ajouté porte la
-//     trace « (relecture du JJ.MM.AAAA) ». Un projet où l'IA ne note aucun de ces codes n'est pas touché. Ajouter un
+//     notés ; tout le reste de la ligne (résumé, modèle, date…) reste tel quel. La raison d'un métier ajouté est celle de
+//     l'IA, sans mention ajoutée (le patron la lit à l'écran ; la trace est dans la sauvegarde). Un projet où l'IA ne
+//     note aucun de ces codes n'est pas touché. Ajouter un
 //     métier ne peut faire perdre un chantier à aucune entreprise (vérifié avant d'écrire).
 
 type Project = Tables<"projects">;
@@ -91,15 +92,15 @@ export function sameInstant(a: string | null | undefined, b: string | null | und
   return Date.parse(a) === Date.parse(b);
 }
 
-/** Mode ajout : les métiers de la réponse dont le code est cité et pas encore noté (le premier de chaque code), avec la
- *  trace de la relecture dans la raison. */
-export function tradesAAjouter(anciens: readonly { cfc: string }[], reponse: readonly Trade[], codes: readonly string[], trace = ""): Trade[] {
+/** Mode ajout : les métiers de la réponse dont le code est cité et pas encore noté (le premier de chaque code), tels que
+ *  l'IA les donne (raison comprise, sans mention ajoutée). */
+export function tradesAAjouter(anciens: readonly { cfc: string }[], reponse: readonly Trade[], codes: readonly string[]): Trade[] {
   const deja = new Set(anciens.map((t) => t.cfc));
   const out: Trade[] = [];
   for (const t of reponse) {
     if (!codes.includes(t.cfc) || deja.has(t.cfc)) continue;
     deja.add(t.cfc);
-    out.push({ cfc: t.cfc, confidence: t.confidence, reason: trace ? `${t.reason} ${trace}` : t.reason });
+    out.push({ cfc: t.cfc, confidence: t.confidence, reason: t.reason });
   }
   return out;
 }
@@ -172,10 +173,6 @@ async function inChunks<T>(ids: string[], load: (chunk: string[]) => Promise<T[]
   const out: T[] = [];
   for (let i = 0; i < ids.length; i += CHUNK) out.push(...(await load(ids.slice(i, i + CHUNK))));
   return out;
-}
-
-function zurichDate(d = new Date()) {
-  return new Intl.DateTimeFormat("fr-CH", { timeZone: "Europe/Zurich", day: "2-digit", month: "2-digit", year: "numeric" }).format(d);
 }
 
 /** Base et IA, remplaçables dans les tests (par défaut : la vraie base et le vrai appel à l'IA). */
@@ -446,7 +443,6 @@ export async function relire({
     expected: MatchPreview[];
   };
   const plans: Plan[] = [];
-  const trace = `(relecture du ${zurichDate()})`;
   let divergences = 0;
   const gains = new Map<string, number>();
   const pertes = new Map<string, number>();
@@ -467,7 +463,7 @@ export async function relire({
 
     let shown: MatchPreview[];
     if (mode === "ajout") {
-      const ajouts = tradesAAjouter(tradesOf(old), r.analysis.trades, ajouter!, trace);
+      const ajouts = tradesAAjouter(tradesOf(old), r.analysis.trades, ajouter!);
       if (ajouts.length === 0) {
         const deja = ajouter!.filter((c) => tradesOf(old).some((t) => t.cfc === c));
         const nonNotes = ajouter!.filter((c) => !deja.includes(c));
