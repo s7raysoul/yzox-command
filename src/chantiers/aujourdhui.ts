@@ -558,7 +558,16 @@ export function manquesDesBloquees(lignes: readonly Pick<LigneChantier, "lettre"
 
 /** « de Chauffage », « d'Uniform », « d'APS Concept Carrelage » : la préposition, élidée devant une voyelle ou un h muet. */
 export function deNom(nom: string) {
-  return /^[aeiouyhàâäéèêëîïôöùûüAEIOUYHÀÂÄÉÈÊËÎÏÔÖÙÛÜ]/u.test(nom.trim()) ? `d'${nom.trim()}` : `de ${nom.trim()}`;
+  return `${prepositionDe(nom)}${nom.trim()}`;
+}
+
+/**
+ * « d' » devant une voyelle ou un h (« d'Uniform », « d'Essai »), sinon « de » : la préposition seule, pour la poser devant un
+ * nom mis en gras. La première lettre compte, pas un crochet ni un guillemet de tête (« [Essai] »).
+ */
+export function prepositionDe(nom: string) {
+  const premiere = nom.trim().replace(/^[^\p{L}]+/u, "");
+  return /^[aeiouyhàâäéèêëîïôöùûüAEIOUYHÀÂÄÉÈÊËÎÏÔÖÙÛÜ]/u.test(premiere) ? "d'" : "de ";
 }
 
 /**

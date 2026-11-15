@@ -31,7 +31,7 @@ import {
   type TriageResult,
   type TriageUndo,
 } from "../(coque)/tri/actions";
-import { garderChantier, lireGroupe, remettreATrier, type ChantierDuGroupe } from "./actions";
+import { annulerRemise, garderChantier, lireGroupe, remettreATrier, type ChantierDuGroupe } from "./actions";
 import { annulerPile, etatApresEchec, pileApresChangement, planChangement, type Pas } from "./changer";
 import { placerLignes } from "./places";
 import { avisPortee, entreprisesDuGeste } from "./regle";
@@ -89,6 +89,11 @@ type Contexte = {
   /** Un « Plus tard » est-il possible pour cette ligne (une date avant la fermeture, ou le permis à Vaud) ? */
   plusTardPossible: (ligne: LigneChantier) => boolean;
   changer: (cle: string) => void;
+  /**
+   * Les lignes décidées tenues à leur place (dans la liste où on les a décidées) tant que leur message est là : elles ne
+   * comptent plus dans le nombre de leur liste, et n'apparaissent pas ailleurs (relue, la ligne a déjà changé d'étape).
+   */
+  tenues: ReadonlySet<string>;
   /** La décision prise sur cette ligne pendant que son message est là (écriture en cours, entreprises, « Changer »). */
   etatDe: (cle: string) => EnPlace | null;
   /**
@@ -299,7 +304,10 @@ export function Decisions({
       let annule = false;
       // Le message de cette décision remplacé par un mot plus juste (avis du serveur) : sa fin ne retire pas la ligne.
       let ignorerFin = false;
+      // Le message de ce geste est-il encore celui affiché ? Un autre geste a pu en montrer un entre-temps (avec son « Annuler »).
+      let affiche = true;
       const fin = () => {
+        affiche = false;
         if (ignorerFin) {
           ignorerFin = false;
           return;
@@ -325,9 +333,12 @@ export function Decisions({
           const erreur = r.error ?? "Enregistrement impossible : réessayez.";
           const texteErreur = r.reseau ? erreur : `${args.geste} n'a pas pu s'enregistrer : ${erreur}`;
           direErreur(cle, texteErreur);
-          // Le message de réussite déjà montré (« … gardé pour … », avec « Annuler ») cède la place à l'erreur.
-          ignorerFin = true;
-          montrer(texteErreur);
+          // Le message de réussite de ce geste (« … gardé pour … », avec « Annuler ») cède la place à l'erreur ; jamais celui d'un
+          // autre geste montré depuis (son « Annuler » resterait perdu) : l'erreur est alors dite sur la ligne seulement.
+          if (affiche) {
+            ignorerFin = true;
+            montrer(texteErreur);
+          }
           if (r.reseau) router.refresh();
           return;
         }
@@ -336,6 +347,8 @@ export function Decisions({
         if (avis) {
           ignorerFin = true;
           montrer(avis, { annuler, onFin: fin });
+          // L'avis est le message de ce même geste.
+          affiche = true;
         }
       });
     },
@@ -414,7 +427,10 @@ export function Decisions({
       if (reprises.has(cle)) return;
       setReprises((m) => new Set(m).add(cle));
       direErreur(cle, null);
-      const r = await remettreATrier(ligne.projectId, reprise.decidedAt, idEntrepriseChoisie).catch(() => ({ error: RESEAU }) as const);
+      const projectId = ligne.projectId;
+      // L'annonce : exactement ce que l'écran a montré (la décision, les lettres et offres comptées dans le panneau).
+      const annonce = { decidedAt: reprise.decidedAt, brouillons: reprise.brouillons, messages: reprise.messages };
+      const r = await remettreATrier(projectId, annonce, idEntrepriseChoisie).catch(() => ({ error: RESEAU }) as const);
       setReprises((m) => {
         const suite = new Set(m);
         suite.delete(cle);
@@ -424,6 +440,16 @@ export function Decisions({
         const texte = `${nomDe(ligne)} n'a pas été remis à trier : ${r.error}`;
         direErreur(cle, texte);
         montrer(texte);
+      } else if (r.annulable) {
+        // Rien n'a été supprimé : « Annuler » remet la décision d'avant telle quelle (raison, note, date de report).
+        const avant = r.annulable;
+        montrer(texteApresReprise(nomDe(ligne), r), {
+          annuler: async () => {
+            const res = await annulerRemise(projectId, avant);
+            router.refresh();
+            return res.error ? { error: res.error } : undefined;
+          },
+        });
       } else {
         montrer(texteApresReprise(nomDe(ligne), r));
       }
@@ -678,6 +704,7 @@ export function Decisions({
       plusTardPossible,
       changer,
       etatDe: (cle) => enPlace.get(cle) ?? null,
+      tenues: new Set(enPlace.keys()),
       reprendre,
       reprise: (cle) => (reprises.has(cle) ? "en_cours" : null),
       mettreDeCote,

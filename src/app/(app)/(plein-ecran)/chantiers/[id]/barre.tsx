@@ -32,7 +32,8 @@ export function BarreChantier({ ligne, action, aReprendre }: { ligne: LigneChant
   const avecErreur = (principal: React.ReactNode) =>
     erreur ? (
       <div className="flex flex-col gap-2">
-        <p role="alert" className="text-second font-semibold text-erreur">
+        {/* Lue une seule fois, par le message de retour : pas de seconde annonce ici. */}
+        <p className="text-second font-semibold text-erreur">
           {erreur}
         </p>
         {principal}
@@ -186,7 +187,7 @@ export function RemettreATrier({ ligne, aReprendre }: { ligne: LigneChantier; aR
         Remettre à trier
       </Bouton>
       {erreurDe(ligne.cle) && (
-        <p role="alert" className="text-second font-semibold text-erreur">
+        <p className="text-second font-semibold text-erreur">
           {erreurDe(ligne.cle)}
         </p>
       )}

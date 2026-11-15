@@ -92,8 +92,10 @@ export function LigneADecider({
       <div id={`${id}-d`}>
         {objet && <p className="mt-0.5 line-clamp-2 text-second text-encre-2">{objet}</p>}
       </div>
-      <div className="mt-1.5 flex min-h-12 items-center justify-between gap-3">
-        <span className="min-w-0 text-second font-semibold text-encre [overflow-wrap:anywhere]">{entreprises}</span>
+      {/* Les entreprises gardent une largeur lisible : faute de place (colonne étroite, « Gardé » et « Changer »), l'état passe
+          à la ligne au lieu d'écraser le nom en lettres empilées. */}
+      <div className="mt-1.5 flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <span className="min-w-[9rem] flex-1 text-second font-semibold text-encre [overflow-wrap:break-word]">{entreprises}</span>
         <span className="relative z-10 flex shrink-0 items-center gap-2">
           {decision ? (
             <>
@@ -111,7 +113,8 @@ export function LigneADecider({
         </span>
       </div>
       {erreur && (
-        <p role="alert" className="relative z-10 mt-1 text-second font-semibold text-erreur">
+        // Pas d'annonce ici : le message de retour (zone polie) dit déjà l'erreur, une seule fois.
+        <p className="relative z-10 mt-1 text-second font-semibold text-erreur">
           {erreur}
         </p>
       )}

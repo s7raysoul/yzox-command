@@ -171,14 +171,32 @@ export function lignesDeLEtape(page: { lignes: readonly LigneChantier[] }, etape
   return page.lignes.filter((l) => l.etape === etape);
 }
 
+/** Nouveau, partagé comme à l'écran : les appels d'offres à décider, puis les chantiers à trier (la base met chaque ligne dans l'une). */
+export function partagerNouveau(lignes: readonly LigneChantier[]) {
+  return {
+    aDecider: lignes.filter((l) => l.listes.includes("offres_a_decider")),
+    aTrier: lignes.filter((l) => l.listes.includes("a_trier")),
+  };
+}
+
+/**
+ * Le rangement de la page Chantiers, d'une lecture du rail : les lignes de chaque étape (dans l'ordre de la lecture) et Nouveau
+ * partagé en « à décider » et « à trier ». C'est ce que la page montre, au téléphone comme dans les colonnes.
+ */
+export function rangerChantiers(page: { lignes: readonly LigneChantier[] }) {
+  const parEtape = Object.fromEntries(ETAPES.map((e) => [e.code, lignesDeLEtape(page, e.code)])) as Record<Etape, LigneChantier[]>;
+  return { parEtape, nouveau: partagerNouveau(parEtape.nouveau) };
+}
+
 /**
  * Les étapes dont le nombre (chiffres.etapes) diffère des lignes montrées, pour une lecture entière du rail (suite fausse) ;
  * vide si tout concorde. Une lecture coupée ne se juge pas (la page le dit à l'écran).
  */
 export function ecartsEtapes(page: { suite: boolean; lignes: readonly LigneChantier[]; chiffres: { etapes: Record<Etape, number> } }): { etape: Etape; nombre: number; lignes: number }[] {
   if (page.suite) return [];
+  const rangement = rangerChantiers(page);
   return ETAPES.flatMap((e) => {
-    const lignes = lignesDeLEtape(page, e.code).length;
+    const lignes = rangement.parEtape[e.code].length;
     return lignes === page.chiffres.etapes[e.code] ? [] : [{ etape: e.code, nombre: page.chiffres.etapes[e.code], lignes }];
   });
 }
@@ -223,7 +241,7 @@ export function aRendre(l: Pick<LigneChantier, "delaiOffreJour" | "delaiOffreHeu
  * coordonnées », « Offre à préparer, à rendre vendredi », « Délai passé », « Lettre en rédaction ». Le blocage vient de la
  * base (une ligne n'en porte qu'un) ; ce qui manque à la lettre, de la base aussi (lettre.manques).
  */
-export function etatGarde(l: LigneChantier, aujourdhui: string, avecDelai = true): { texte: string; ton: Ton } {
+export function etatGarde(l: LigneChantier, aujourdhui: string, avecDelai = true, court = false): { texte: string; ton: Ton } {
   const offre = l.sorte === "appel_offres";
   // Le délai est dit à côté (liste : à droite ; page : sa ligne « quand ça ferme ») : on ne le répète pas.
   const rendre = offre && avecDelai ? aRendre(l, aujourdhui) : null;
@@ -231,7 +249,8 @@ export function etatGarde(l: LigneChantier, aujourdhui: string, avecDelai = true
   const pressant = ecart !== null && ecart <= 2;
   if (l.blocage === "delai_passe") return { texte: "Délai passé", ton: "bloque" };
   if (l.aRelire) return { texte: offre ? `Offre prête${rendre ? `, ${rendre}` : ""}` : "Lettre prête à relire", ton: "pret" };
-  const manque = manquesEnClair(l.lettre?.manques);
+  // court : la forme des colonnes étroites de l'ordinateur (deux lignes au plus) : « Manque : vos coordonnées, 6 informations ».
+  const manque = court ? manquesCourt(l.lettre?.manques) : manquesEnClair(l.lettre?.manques);
   if (manque) return { texte: rendre ? `${manque}, ${rendre}` : manque, ton: pressant ? "presse" : "bloque" };
   switch (l.blocage) {
     case "en_redaction":
@@ -249,6 +268,15 @@ export function etatGarde(l: LigneChantier, aujourdhui: string, avecDelai = true
   }
   if (l.questionsAEnvoyer) return { texte: "Questions prêtes à poser", ton: "pret" };
   return { texte: offre ? `Offre à préparer${rendre ? `, ${rendre}` : ""}` : "Lettre à préparer", ton: pressant ? "presse" : "neutre" };
+}
+
+/** Ce qui manque à une lettre, en peu de mots : « Manque : à qui écrire, vos coordonnées, 3 informations » ; null si rien. */
+export function manquesCourt(m: { destinataire: boolean; fiche: number; texte: number } | null | undefined) {
+  if (!m) return null;
+  const parties = [m.destinataire ? "à qui écrire" : null, m.fiche > 0 ? "vos coordonnées" : null, m.texte > 0 ? (m.texte === 1 ? "1 information" : `${m.texte} informations`) : null].filter(
+    Boolean,
+  );
+  return parties.length > 0 ? `Manque : ${parties.join(", ")}` : null;
 }
 
 /** Comment c'est parti (lettre) : « postée », « envoyée par e-mail », « faite par téléphone ». */

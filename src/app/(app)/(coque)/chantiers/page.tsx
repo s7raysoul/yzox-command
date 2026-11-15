@@ -7,7 +7,8 @@ import {
   autresProposees,
   adresseDepuisAncienFiltre,
   ecartsEtapes,
-  lignesDeLEtape,
+  partagerNouveau,
+  rangerChantiers,
   lienListe,
   lireAutreListe,
   lireEtape,
@@ -15,6 +16,7 @@ import {
   type AutreListe,
 } from "@/chantiers/chantiers";
 import { lireJusqua, lireRail, type PageChantiers } from "@/chantiers/lecture";
+import { prepositionDe } from "@/chantiers/aujourdhui";
 import { ETAPES, type Etape, type LigneChantier } from "@/chantiers/rail";
 import { entrepriseAffichee, entrepriseDuLien } from "@/companies/choix";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
@@ -24,14 +26,14 @@ import { BoutonLien } from "@/kit/bouton";
 import { Carte, LienCarte } from "@/kit/carte";
 import { ColonnesEtapes } from "@/kit/colonnes-etapes";
 import { cn } from "@/kit/cn";
-import { ETAPES as ETAPES_KIT, RailEtapes } from "@/kit/etapes";
+import { ETAPES as ETAPES_KIT } from "@/kit/etapes";
 import { EtatVide } from "@/kit/etat-vide";
 import { Decisions, type EntrepriseCourte, type Groupe } from "../../_decisions/decisions";
 import { LectureImpossible } from "../_aujourdhui/a-trier";
 import { NOUVEAU_DEVIS } from "../../_coque/navigation";
-import { bilanReprise, type Reprise } from "../../_decisions/reprise";
+import { bilanReprise, repriseDe, type Reprise } from "../../_decisions/reprise";
 import { lireLignesReprise } from "../../_decisions/reprise-lecture";
-import { ColonneNouveau, LignesAutres, LignesSuivies, ListeNouveau } from "./listes";
+import { ColonneNouveau, LignesAutres, LignesSuivies, ListeNouveau, NombreEtape, RailChantiers } from "./listes";
 
 export const metadata: Metadata = { title: "Chantiers" };
 
@@ -121,14 +123,22 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   // et la décision enregistrée (« Mis de côté » en contient d'écartés et de reportés).
   const reprises: Record<string, Reprise> = {};
   const decisions: Record<string, string> = {};
-  if (autre && AUTRES_LISTES.find((l) => l.code === autre)?.reprendre) {
+  const lecturesReprise = { lu: true };
+  const avecReprise = Boolean(autre && AUTRES_LISTES.find((l) => l.code === autre)?.reprendre);
+  if (avecReprise) {
+    // Lu par tranches de 100 (reprise-lecture.ts) : une liste de plusieurs centaines de chantiers passe. Un échec se dit à
+    // l'écran (les boutons « Remettre à trier » ne disparaissent pas en silence) et dans les journaux.
     const lues = await lireLignesReprise(
       supabase,
       page.lignes.flatMap((l) => (l.projectId ? [l.projectId] : [])),
-    ).catch(() => null);
+    ).catch((error: unknown) => {
+      console.error("Chantiers : lecture des remises à trier", error);
+      return null;
+    });
+    lecturesReprise.lu = lues !== null;
     for (const [id, lue] of lues ?? []) {
       const bilan = bilanReprise(lue.lignes, null);
-      if (bilan.ok) reprises[id] = { decidedAt: bilan.decidedAt, lettres: bilan.lettres, offres: bilan.offres };
+      if (bilan.ok) reprises[id] = repriseDe(bilan);
       if (lue.lignes.decision) decisions[id] = lue.lignes.decision.decision;
     }
   }
@@ -148,7 +158,8 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
           <p className="mt-0.5 text-courant text-encre-2">
             {nomChoisi ? (
               <>
-                Ceux de <b className="font-bold text-encre">{nomChoisi}</b>
+                {`Ceux ${prepositionDe(nomChoisi)}`}
+                <b className="font-bold text-encre">{nomChoisi}</b>
               </>
             ) : (
               "Toutes vos entreprises"
@@ -160,13 +171,19 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
             colonnes portent déjà les nombres). */}
         <div className={cn("flex flex-col gap-3 lg:max-w-[760px]", !autre && "xl:hidden")}>
           <Carte as="div" className="py-1">
-            <RailEtapes nombres={nombres} choisie={autre ? undefined : indexEtape} lien={(i) => lienListe({ etape: ETAPES[i].code }, lien)} className="mx-2" />
+            <RailChantiers
+              nombres={nombres}
+              cles={ETAPES.map((e) => (autre ? [] : lignesDe(page, e.code).map((l) => l.cle)))}
+              choisie={autre ? undefined : indexEtape}
+              liens={ETAPES.map((e) => lienListe({ etape: e.code }, lien))}
+              className="mx-2"
+            />
           </Carte>
         </div>
         <AutresListes autres={autres} choisie={autre} entreprise={lien} />
 
         {autre ? (
-          <ListeAutre liste={autre} jour={jour} page={page} nombre={c.horsRail[autre]} n={n} entreprise={lien} reprises={reprises} decisions={decisions} />
+          <ListeAutre liste={autre} jour={jour} page={page} nombre={c.horsRail[autre]} n={n} entreprise={lien} reprises={reprises} decisions={decisions} repriseIllisible={!lecturesReprise.lu} />
         ) : (
           <>
             <div className="flex flex-col gap-3.5 lg:max-w-[760px] lg:gap-5 xl:hidden">
@@ -215,7 +232,7 @@ function AutresListes({ autres, choisie, entreprise }: { autres: ReturnType<type
 
 /** Les lignes du rail à une étape, dans l'ordre de la lecture (le même qu'Aujourd'hui) : celles comptées par chiffres.etapes. */
 function lignesDe(page: PageChantiers, etape: Etape): LigneChantier[] {
-  return lignesDeLEtape(page, etape);
+  return rangerChantiers(page).parEtape[etape];
 }
 
 /** Lecture coupée (plus de 2 500 chantiers sur le rail) : on dit qu'il en reste, on ne fait pas croire que la liste est entière. */
@@ -263,8 +280,7 @@ function ListeEtape({ etape, jour, page, groupes }: { etape: Etape; jour: string
   const c = page.chiffres;
   const lignes = lignesDe(page, etape);
   if (etape === "nouveau") {
-    const aDecider = lignes.filter((l) => l.listes.includes("offres_a_decider"));
-    const aTrier = lignes.filter((l) => l.listes.includes("a_trier"));
+    const { aDecider, aTrier } = partagerNouveau(lignes);
     return (
       <>
         <ListeNouveau
@@ -308,7 +324,7 @@ function Tableau({ jour, page, groupes, choisie }: { jour: string; page: PageCha
   const c = page.chiffres;
   const nouveau = lignesDe(page, "nouveau");
   const colonne = (etape: Exclude<Etape, "nouveau">) => ({
-    nombre: c.etapes[etape],
+    nombre: <NombreEtape nombre={c.etapes[etape]} cles={lignesDe(page, etape).map((l) => l.cle)} />,
     contenu: c.etapes[etape] > 0 ? <LignesSuivies etape={etape} jour={jour} lignes={lignesDe(page, etape)} surTuile /> : undefined,
     vide: { titre: VIDE_ETAPE[etape].titre, texte: texteVide(etape, page) },
   });
@@ -326,13 +342,13 @@ function Tableau({ jour, page, groupes, choisie }: { jour: string; page: PageCha
       choisie={choisie}
       colonnes={[
         {
-          nombre: c.etapes.nouveau,
+          nombre: <NombreEtape nombre={c.etapes.nouveau} cles={nouveau.map((l) => l.cle)} />,
           contenu:
             c.etapes.nouveau > 0 || groupes.length > 0 ? (
               <ColonneNouveau
                 jour={jour}
-                aDecider={nouveau.filter((l) => l.listes.includes("offres_a_decider"))}
-                aTrier={nouveau.filter((l) => l.listes.includes("a_trier"))}
+                aDecider={partagerNouveau(nouveau).aDecider}
+                aTrier={partagerNouveau(nouveau).aTrier}
                 groupes={groupes}
               />
             ) : undefined,
@@ -368,6 +384,7 @@ function ListeAutre({
   entreprise,
   reprises,
   decisions,
+  repriseIllisible,
 }: {
   liste: AutreListe;
   jour: string;
@@ -377,12 +394,18 @@ function ListeAutre({
   entreprise: string | null;
   reprises: Record<string, Reprise>;
   decisions: Record<string, string>;
+  repriseIllisible: boolean;
 }) {
   const def = AUTRES_LISTES.find((l) => l.code === liste)!;
   const reste = Math.max(0, page.total - page.lignes.length);
   return (
     <Carte titre={def.titre} compteur={nombre} className="lg:max-w-[760px] [&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
       <p className="px-[18px] pb-2 text-second text-encre-2">{def.explication}</p>
+      {repriseIllisible && (
+        <p className="px-[18px] pb-2 text-courant font-semibold text-erreur">
+          Ce qu&apos;on peut remettre à trier n&apos;a pas pu être lu : les boutons « Remettre à trier » manquent. Rechargez la page dans un instant.
+        </p>
+      )}
       {page.lignes.length === 0 ? (
         <p className="px-[18px] pt-1 pb-3 text-courant text-encre-2">{def.vide}</p>
       ) : (

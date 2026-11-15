@@ -105,7 +105,8 @@ export function LigneSuivi({ lieu, canton, droite, objet, etat, entreprises, hre
       </div>
       {action && <div className="relative z-10 mt-1.5 flex flex-wrap gap-2">{action}</div>}
       {erreur && (
-        <p role="alert" className="relative z-10 mt-1 text-second font-semibold text-erreur">
+        // Pas d'annonce ici : le message de retour (zone polie) dit déjà l'erreur, une seule fois.
+        <p className="relative z-10 mt-1 text-second font-semibold text-erreur">
           {erreur}
         </p>
       )}

@@ -9,6 +9,7 @@ import { formatChf } from "@/offers/outcomes";
 import { Bouton } from "@/kit/bouton";
 import { BoutonCarte, Carte } from "@/kit/carte";
 import { LigneSuivi, type LigneSuiviProps } from "@/kit/ligne-suivi";
+import { RailEtapes } from "@/kit/etapes";
 import { useDecisions, type Groupe } from "../../_decisions/decisions";
 import type { Reprise } from "../../_decisions/reprise";
 import { LigneEnBloc, LignesADecider } from "../_aujourdhui/a-trier";
@@ -27,7 +28,7 @@ function texteSuite(reste: number) {
 }
 
 /** Ce que dit la ligne d'un chantier suivi, selon son étape. noms : les noms courts de ses entreprises. */
-export function proprietesSuivi(l: LigneChantier, etape: Etape, jour: string, noms: string, depuis: string): LigneSuiviProps {
+export function proprietesSuivi(l: LigneChantier, etape: Etape, jour: string, noms: string, depuis: string, court = false): LigneSuiviProps {
   const commun = {
     lieu: nomLigne(l),
     canton: l.sorte === "devis_plans" ? null : l.canton,
@@ -39,7 +40,7 @@ export function proprietesSuivi(l: LigneChantier, etape: Etape, jour: string, no
     case "garde": {
       const offre = l.sorte === "appel_offres";
       const delai = offre ? delaiTresCourt(l, jour) : null;
-      const etat = etatGarde(l, jour, !delai);
+      const etat = etatGarde(l, jour, !delai, court);
       return { ...commun, droite: delai ? { texte: delai, presse: etat.ton === "presse" } : null, etat };
     }
     case "contacte": {
@@ -65,13 +66,15 @@ function resteATrier(aTrier: readonly LigneChantier[], vues: readonly { ligne: L
 
 /** Lignes d'une étape suivie (Gardé à Signé), par paquets de 20. */
 export function LignesSuivies({ etape, jour, lignes, surTuile = false }: { etape: Etape; jour: string; lignes: LigneChantier[]; surTuile?: boolean }) {
-  const { noms } = useDecisions();
+  const { noms, tenues } = useDecisions();
   const [montrees, setMontrees] = useState(PAQUET);
-  const reste = Math.max(0, lignes.length - montrees);
+  // Une ligne décidée ailleurs (tenue à sa place dans Nouveau tant que son message est là) n'apparaît pas une seconde fois ici.
+  const visibles = lignes.filter((l) => !tenues.has(l.cle));
+  const reste = Math.max(0, visibles.length - montrees);
   return (
     <>
-      {lignes.slice(0, montrees).map((l) => (
-        <LigneSuivi key={l.cle} {...proprietesSuivi(l, etape, jour, noms(l.entreprises), `chantiers:${etape}`)} surTuile={surTuile} />
+      {visibles.slice(0, montrees).map((l) => (
+        <LigneSuivi key={l.cle} {...proprietesSuivi(l, etape, jour, noms(l.entreprises), `chantiers:${etape}`, surTuile)} surTuile={surTuile} />
       ))}
       {reste > 0 && (
         <BoutonCarte onClick={() => setMontrees((n) => n + PAQUET)} className={surTuile ? "min-h-12 justify-start px-1.5 text-[15px]" : undefined}>
@@ -80,6 +83,23 @@ export function LignesSuivies({ etape, jour, lignes, surTuile = false }: { etape
       )}
     </>
   );
+}
+
+/**
+ * Le nombre d'une étape tel qu'on le voit : celui de la lecture, moins les lignes de cette étape tenues à leur place après une
+ * décision (elles sont décidées, et ne s'affichent pas ici). Rien quand il tombe à zéro.
+ */
+export function NombreEtape({ nombre, cles }: { nombre: number; cles: readonly string[] }) {
+  const { tenues } = useDecisions();
+  const n = nombre - cles.filter((c) => tenues.has(c)).length;
+  return n > 0 ? <>{n}</> : null;
+}
+
+/** Le sélecteur des étapes, avec les mêmes nombres ajustés que les colonnes. */
+export function RailChantiers({ nombres, cles, choisie, liens, className }: { nombres: number[]; cles: string[][]; choisie?: number; liens: string[]; className?: string }) {
+  const { tenues } = useDecisions();
+  const ajustes = nombres.map((n, i) => n - cles[i].filter((c) => tenues.has(c)).length);
+  return <RailEtapes nombres={ajustes} choisie={choisie} lien={(i) => liens[i]} className={className} />;
 }
 
 /**
@@ -110,16 +130,20 @@ export function ListeNouveau({
   const reste = resteATrier(aTrier, vues);
   // Une ligne décidée reste à sa place tant que son message est là, même si la liste relue est vide.
   const decider = affichees(aDecider, "toutes", "decider");
+  // Les nombres des cartes : ceux de la lecture, moins les lignes décidées encore tenues à leur place (elles ne comptent plus).
+  const { tenues } = useDecisions();
+  const compteDecider = nombreADecider - aDecider.filter((l) => tenues.has(l.cle)).length;
+  const compteTrier = nombreATrier - aTrier.filter((l) => tenues.has(l.cle)).length;
   if (nombreADecider === 0 && nombreATrier === 0 && decider.length === 0 && vues.length === 0 && groupes.length === 0) return vide;
   return (
     <>
       {(nombreADecider > 0 || decider.length > 0) && (
-        <Carte ton="presse" titre="Appels d'offres à décider" compteur={nombreADecider}>
+        <Carte ton="presse" titre="Appels d'offres à décider" compteur={compteDecider}>
           <LignesADecider jour={jour} lignes={aDecider} max="toutes" liste="decider" avecDelai depuis="chantiers:nouveau" />
         </Carte>
       )}
       {(nombreATrier > 0 || vues.length > 0 || groupes.length > 0) && (
-        <Carte titre="À trier" compteur={nombreATrier}>
+        <Carte titre="À trier" compteur={compteTrier}>
           <LignesADecider jour={jour} lignes={aTrier} max={montrees} liste="trier" avecDelai={false} depuis="chantiers:nouveau" />
           {reste > 0 && <BoutonCarte onClick={() => setMontrees((n) => n + PAQUET)}>{texteSuite(reste)}</BoutonCarte>}
           {nombreATrier === 0 && vues.length === 0 && <p className="px-[18px] pt-1 pb-2 text-courant text-encre-2">Tout est trié un par un.</p>}

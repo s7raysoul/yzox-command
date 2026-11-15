@@ -176,7 +176,7 @@ test("lien d'un chantier : sa page, avec d'où l'on vient ; un devis sans chanti
 
 test("la promesse : le nombre d'une étape est le nombre de lignes montrées, pour toutes les entreprises et pour une seule", async () => {
   const { lirePage } = await import("./lecture");
-  const { ecartsEtapes, lignesDeLEtape } = await import("./chantiers");
+  const { ecartsEtapes, rangerChantiers } = await import("./chantiers");
   // Deux lectures du rail (toutes, puis une entreprise) telles que chantiers_page les rend.
   const brute = (cle: string, etape: string) => ({ cle, project_id: cle, quote_id: null, etape, hors_rail: null, rang: 1, sous_etat: null, blocage: null, company_ids: [], sorte: "enquete", canton: null, commune: null, titre: null, architecte: null, client: null, echeance_type: null, echeance_on: null, echeance_at: null, inquiry_end: null, offer_deadline: null, questions_on: null, relance_on: null, sent_via: null, entre_le: null, trous: 0, prix_manquants: 0, liasse_regle: null, tri: null, a_rendre: false, a_relire: false, questions_a_envoyer: false, en_attente_infos: false, devis_a_envoyer: false, devis_a_completer: false, relance_a_faire: false, listes: [etape] });
   const zero = { offres_a_rendre: 0, offres_a_decider: 0, a_trier: 0, a_relire: 0, questions_a_envoyer: 0, questions_prochain_delai: null, en_attente_infos: 0, devis_a_envoyer: 0, devis_a_completer: 0, relances: 0, offres_gardees_a_rendre: 0, messages_clients: 0, messages_clients_depuis: null, en_bloc: 0, groupes: 0, groupes_detail: [], hors_rail: { perdu: 0, delai_passe: 0, mis_de_cote: 0, ecarte: 0, plus_tard: 0, en_bloc: 0, hors_metier: 0, clos: 0, reserve: 0 } };
@@ -185,11 +185,17 @@ test("la promesse : le nombre d'une étape est le nombre de lignes montrées, po
     error: null,
   });
   const client = (r: unknown) => ({ rpc: () => Promise.resolve(r) }) as never;
-  const toutes = await lirePage(client(reponse([brute("a", "nouveau"), brute("b", "nouveau"), brute("c", "garde"), brute("d", "devis")], { nouveau: 2, garde: 1, contacte: 0, devis: 1, signe: 0 })));
-  const une = await lirePage(client(reponse([brute("a", "nouveau"), brute("c", "garde")], { nouveau: 1, garde: 1, contacte: 0, devis: 0, signe: 0 })), { entreprises: ["e1"] });
+  const toutes = await lirePage(client(reponse([{ ...brute("a", "nouveau"), listes: ["offres_a_decider", "nouveau"] }, { ...brute("b", "nouveau"), listes: ["a_trier", "nouveau"] }, brute("c", "garde"), brute("d", "devis")], { nouveau: 2, garde: 1, contacte: 0, devis: 1, signe: 0 })));
+  const une = await lirePage(client(reponse([{ ...brute("a", "nouveau"), listes: ["a_trier", "nouveau"] }, brute("c", "garde")], { nouveau: 1, garde: 1, contacte: 0, devis: 0, signe: 0 })), { entreprises: ["e1"] });
   for (const page of [toutes, une]) {
     assert.deepEqual(ecartsEtapes(page), []);
-    for (const e of ["nouveau", "garde", "contacte", "devis", "signe"] as const) assert.equal(lignesDeLEtape(page, e).length, page.chiffres.etapes[e]);
+    // Le rangement réel de la page (celui que la liste et les colonnes montrent) : chaque étape a autant de lignes que son nombre,
+    // et Nouveau se partage sans perte ni doublon entre « à décider » et « à trier ».
+    const rangement = rangerChantiers(page);
+    for (const e of ["nouveau", "garde", "contacte", "devis", "signe"] as const) assert.equal(rangement.parEtape[e].length, page.chiffres.etapes[e]);
+    const { aDecider, aTrier } = rangement.nouveau;
+    assert.equal(aDecider.length + aTrier.length, rangement.parEtape.nouveau.length);
+    assert.equal(new Set([...aDecider, ...aTrier].map((l) => l.cle)).size, rangement.parEtape.nouveau.length);
   }
   // Un écart entre la base et l'écran se voit (et la page le signale).
   const fausse = await lirePage(client(reponse([brute("a", "nouveau")], { nouveau: 2, garde: 0, contacte: 0, devis: 0, signe: 0 })));

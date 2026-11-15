@@ -10,42 +10,64 @@ type Client = SupabaseClient<Database>;
 
 export type LectureReprise = { lignes: LignesReprise; copies: { decision: Record<string, unknown> | null; brouillons: Record<string, unknown>[]; messages: Record<string, unknown>[] } };
 
-export async function lireLignesReprise(supabase: Client, ids: readonly string[]): Promise<Map<string, LectureReprise>> {
+/**
+ * Identifiants par tranche : une liste « Mis de côté » peut compter des centaines de chantiers, et une adresse trop longue
+ * (`in.(…)`) est refusée par le serveur de la base (414 au-delà d'environ 200 identifiants).
+ */
+export const TRANCHE = 100;
+
+/** Une rédaction restée « en cours » plus longtemps (tâche interrompue) ne bloque plus rien. */
+export const REDACTION_MAX_MS = 20 * 60_000;
+
+export function tranches<T>(liste: readonly T[], taille = TRANCHE): T[][] {
+  const resultat: T[][] = [];
+  for (let i = 0; i < liste.length; i += taille) resultat.push(liste.slice(i, i + taille));
+  return resultat;
+}
+
+type Ligne = Record<string, unknown> & { id: string; project_id: string };
+
+/** Lit une table pour des chantiers, tranche par tranche ; une erreur lève (jamais une liste à moitié lue prise pour entière). */
+async function parTranches<T>(ids: readonly string[], lire: (tranche: string[]) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>): Promise<T[]> {
+  const lues = await Promise.all(tranches(ids).map((t) => lire(t)));
+  const erreur = lues.find((r) => r.error)?.error;
+  if (erreur) throw new Error(`Lecture impossible : ${erreur.message}`);
+  return lues.flatMap((r) => r.data ?? []);
+}
+
+export async function lireLignesReprise(supabase: Client, ids: readonly string[], maintenant = Date.now()): Promise<Map<string, LectureReprise>> {
   const liste = [...new Set(ids)];
   const resultat = new Map<string, LectureReprise>();
   if (liste.length === 0) return resultat;
   const [triage, brouillons, messages, devis, taches] = await Promise.all([
-    supabase.from("project_triage").select("*").in("project_id", liste),
-    supabase.from("offer_drafts").select("*").in("project_id", liste),
-    supabase.from("project_contacts").select("*").in("project_id", liste),
-    supabase.from("quotes").select("project_id").in("project_id", liste),
-    supabase.from("jobs").select("payload").in("type", ["draft", "drafts", "contact"]).in("status", ["queued", "running"]),
+    parTranches(liste, (t) => supabase.from("project_triage").select("*").in("project_id", t)),
+    parTranches(liste, (t) => supabase.from("offer_drafts").select("*").in("project_id", t)),
+    parTranches(liste, (t) => supabase.from("project_contacts").select("*").in("project_id", t)),
+    parTranches(liste, (t) => supabase.from("quotes").select("project_id").in("project_id", t)),
+    supabase.from("jobs").select("type, payload, created_at, started_at").in("type", ["draft", "drafts", "contact"]).in("status", ["queued", "running"]),
   ]);
-  const erreur = triage.error ?? brouillons.error ?? messages.error ?? devis.error ?? taches.error;
-  if (erreur) throw new Error(`Lecture impossible : ${erreur.message}`);
-  const idsBrouillons = (brouillons.data ?? []).map((b) => b.id);
-  const relances = idsBrouillons.length > 0 ? await supabase.from("follow_ups").select("draft_id").in("draft_id", idsBrouillons) : { data: [], error: null };
-  if (relances.error) throw new Error(`Lecture impossible : ${relances.error.message}`);
-  const brouillonDe = new Map((brouillons.data ?? []).map((b) => [b.id, b.project_id]));
+  if (taches.error) throw new Error(`Lecture impossible : ${taches.error.message}`);
+  const idsBrouillons = (brouillons as unknown as Ligne[]).map((b) => b.id);
+  const relances = await parTranches(idsBrouillons, (t) => supabase.from("follow_ups").select("draft_id").in("draft_id", t));
+  const brouillonDe = new Map((brouillons as unknown as Ligne[]).map((b) => [b.id, b.project_id]));
+  // Seules les rédactions récentes comptent : une tâche restée « en cours » (interrompue) ne bloque pas le geste pour toujours.
+  const recentes = (taches.data ?? []).filter((t) => maintenant - Date.parse(t.started_at ?? t.created_at) < REDACTION_MAX_MS);
+  const duJour = recentes.filter((t) => (t.payload as { projectId?: unknown } | null)?.projectId === undefined).length;
   for (const id of liste) {
-    const d = (triage.data ?? []).find((t) => t.project_id === id) ?? null;
-    const b = (brouillons.data ?? []).filter((x) => x.project_id === id);
-    const m = (messages.data ?? []).filter((x) => x.project_id === id);
-    // Une rédaction « tous les brouillons du jour » (drafts) peut toucher n'importe quel chantier : elle compte pour tous.
-    const redactions = (taches.data ?? []).filter((t) => {
-      const p = (t.payload ?? {}) as { projectId?: unknown };
-      return p.projectId === id || p.projectId === undefined;
-    }).length;
+    const d = (triage as unknown as Ligne[]).find((t) => t.project_id === id) ?? null;
+    const b = (brouillons as unknown as Ligne[]).filter((x) => x.project_id === id);
+    const m = (messages as unknown as Ligne[]).filter((x) => x.project_id === id);
     resultat.set(id, {
       lignes: {
-        decision: d ? { decided_at: d.decided_at, decision: d.decision } : null,
-        brouillons: b.map((x) => ({ id: x.id, kind: x.kind, status: x.status, sent_at: x.sent_at })),
-        messages: m.map((x) => ({ id: x.id, status: x.status, sent_at: x.sent_at })),
-        devis: (devis.data ?? []).filter((q) => q.project_id === id).length,
-        relances: (relances.data ?? []).filter((r) => brouillonDe.get(r.draft_id ?? "") === id).length,
-        redactions,
+        decision: d ? { decided_at: String(d.decided_at), decision: String(d.decision) } : null,
+        brouillons: b.map((x) => ({ id: x.id, kind: String(x.kind), status: String(x.status), sent_at: (x.sent_at as string | null) ?? null, updated_at: String(x.updated_at) })),
+        messages: m.map((x) => ({ id: x.id, status: String(x.status), sent_at: (x.sent_at as string | null) ?? null, updated_at: String(x.updated_at) })),
+        devis: (devis as { project_id: string | null }[]).filter((q) => q.project_id === id).length,
+        relances: (relances as { draft_id: string | null }[]).filter((r) => brouillonDe.get(r.draft_id ?? "") === id).length,
+        redactionChantier: recentes.filter((t) => (t.payload as { projectId?: unknown } | null)?.projectId === id).length,
+        redactionDuJour: duJour,
       },
-      copies: { decision: d as Record<string, unknown> | null, brouillons: b as Record<string, unknown>[], messages: m as Record<string, unknown>[] },
+      copies: { decision: d, brouillons: b, messages: m },
     });
   }
   return resultat;

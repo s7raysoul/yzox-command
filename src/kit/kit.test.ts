@@ -329,5 +329,8 @@ test("ligne à décider : le délai entier à droite du lieu, l'objet sur deux l
   assert.ok(html.indexOf("Démolition") < html.indexOf('aria-label="Garder Bex pour Plâtrerie"'));
   const enCours = renderToStaticMarkup(createElement(LigneADecider, { ...props, enCours: true }));
   assert.doesNotMatch(enCours, /aria-label="(Garder|Écarter) Bex/);
-  assert.match(renderToStaticMarkup(createElement(LigneADecider, { ...props, erreur: "Garder Bex n'a pas pu s'enregistrer" })), /role="alert"/);
+  // L'erreur est écrite sur la ligne, sans seconde annonce : le message de retour (zone polie) la lit déjà, une seule fois.
+  const enErreur = renderToStaticMarkup(createElement(LigneADecider, { ...props, erreur: "Garder Bex n'a pas pu s'enregistrer" }));
+  assert.match(enErreur, /Garder Bex n&#x27;a pas pu s&#x27;enregistrer/);
+  assert.doesNotMatch(enErreur, /role="alert"/);
 });

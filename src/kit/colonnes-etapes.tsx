@@ -8,7 +8,8 @@ import { ETAPES } from "./etapes";
 // px d'écran avec le menu), le tableau défile à l'horizontale plutôt que de couper un rond.
 
 export type Colonne = {
-  nombre?: number | null;
+  /** Le nombre de l'étape : un nombre, ou un élément qui le calcule (rien quand il vaut zéro). */
+  nombre?: React.ReactNode;
   /** Les tuiles de la colonne, et au besoin un lien « Voir les 14 autres » (LienColonne). */
   contenu?: React.ReactNode;
   /** Quand la colonne est vide : une phrase en gras et ce qui arrivera ici. */

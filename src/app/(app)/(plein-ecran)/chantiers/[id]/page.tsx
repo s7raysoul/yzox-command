@@ -44,7 +44,7 @@ import { lireFiche, lireProjet, type Fiche } from "./lectures";
 import { Notes } from "./notes";
 import { OuvrirAncre } from "./ancre";
 import { lireReprises } from "@/app/(app)/_decisions/reprise-lecture";
-import type { Reprise } from "@/app/(app)/_decisions/reprise";
+import { repriseDe, type Reprise } from "@/app/(app)/_decisions/reprise";
 
 // Page d'un chantier (lot 3, maquette D) : en haut, une phrase qui dit l'état en clair et la progression par étapes ; puis ce
 // qui se fait, où, pour quelles entreprises, quand ça ferme ; qui contacter ; la lettre ou l'offre de chaque entreprise ; les
@@ -166,8 +166,15 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   const devisHref = ligne?.quoteId && entrepriseDevis ? `/entreprises/${entrepriseDevis}/devis/${ligne.quoteId}` : null;
   const aPreparer = ligne?.etape === "garde" && !ligne.lettre && !message ? ligne.entreprises.find((c) => !brouillonDe.has(c) || brouillonDe.get(c)!.status === "ignore") : undefined;
   // « Remettre à trier » : proposé seulement si le serveur le juge possible (une décision du Tri, rien de parti ni d'engagé).
-  const bilan = fiche.decision ? ((await lireReprises(supabase, [id]).catch(() => null))?.get(id) ?? null) : null;
-  const aReprendre: Reprise | null = bilan?.ok ? { decidedAt: bilan.decidedAt, lettres: bilan.lettres, offres: bilan.offres } : null;
+  const bilan = fiche.decision
+    ? ((
+        await lireReprises(supabase, [id]).catch((error: unknown) => {
+          console.error("Chantier : lecture de la remise à trier", error);
+          return null;
+        })
+      )?.get(id) ?? null)
+    : null;
+  const aReprendre: Reprise | null = bilan?.ok ? repriseDe(bilan) : null;
   const refusReprise = bilan && !bilan.ok && bilan.raison === "refus" ? bilan.message : null;
   const action = ligne
     ? actionSuivante(ligne, {
@@ -183,9 +190,13 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   const titre = projet.commune?.trim() || (ligne ? titreAffiche(ligne) : null) || displayHeading(projet, { fallback: "Chantier" });
   // Ce qui a eu lieu, d'après les lectures de la fiche : gardé (décision « garder », une lettre ou une offre, un message commun),
   // contacté (une lettre ou un message parti). Une étape franchie sans avoir eu lieu s'affiche « sautée », jamais faite.
+  // Un brouillon rédigé d'office (la rédaction du jour) et jamais touché ne prouve pas que le chantier a été gardé : seuls
+  // comptent la décision, un brouillon retouché (modifié plus de 10 minutes après sa création) ou parti, un message commun.
+  const touche = (d: { created_at: string; updated_at: string; status: string; sent_at: string | null }) =>
+    d.status === "envoye" || d.sent_at !== null || Date.parse(d.updated_at) - Date.parse(d.created_at) > 10 * 60_000;
   const faits = {
-    garde: fiche.decision?.decision === "garder" || fiche.brouillons.length > 0 || Boolean(fiche.message),
-    contacte: fiche.brouillons.some((d) => d.status === "envoye") || fiche.message?.status === "envoye",
+    garde: fiche.decision?.decision === "garder" || fiche.brouillons.some(touche) || Boolean(fiche.message),
+    contacte: fiche.brouillons.some((d) => d.status === "envoye" || d.sent_at !== null) || fiche.message?.status === "envoye",
   };
   const prog = ligne ? progression(ligne, decision, faits) : null;
   const delai = ligne ? delaiEnClair(ligne, jour) : null;
@@ -409,10 +420,11 @@ function PourVosEntreprises({
   const score = new Map(fiche.matches.map((m) => [m.company_id, m]));
   const actives = new Set(fiche.entreprises.filter((e) => e.is_active).map((e) => e.id));
   const brouillon = new Map(fiche.brouillons.map((d) => [d.company_id, d]));
-  // Concernées : pertinentes (analyse) ou avec un brouillon, actives ; les plus pertinentes d'abord.
-  const ids = [...new Set([...fiche.matches.map((m) => m.company_id), ...fiche.brouillons.map((d) => d.company_id)])]
+  // Concernées : celles de l'analyse, celles qui ont une lettre ou une offre, et celles qui ont fait un devis pour ce chantier.
+  const ids = [...new Set([...fiche.matches.map((m) => m.company_id), ...fiche.brouillons.map((d) => d.company_id), ...fiche.devis.map((q) => q.company_id)])]
     .filter((cid): cid is string => Boolean(cid) && actives.has(cid!))
     .sort((a, b) => (score.get(b)?.score ?? 0) - (score.get(a)?.score ?? 0));
+  // Les plus pertinentes d'abord ; une entreprise qui n'est là que par son devis le dit.
   const desactivees = fiche.matches.filter((m) => m.company_id && !actives.has(m.company_id) && fiche.entreprises.some((e) => e.id === m.company_id));
   const message = fiche.message && fiche.message.status !== "ignore" ? fiche.message : null;
   const ferme = ligne?.horsRail === "clos" || ligne?.horsRail === "delai_passe" || ligne?.horsRail === "perdu";
@@ -447,6 +459,11 @@ function PourVosEntreprises({
             </div>
             {pourquoi && <p className="text-second font-semibold text-presse">{pourquoi}</p>}
             {m?.reason && <p className="mt-0.5 line-clamp-3 text-second text-encre-2">{m.reason}</p>}
+            {fiche.devis
+              .filter((q) => q.company_id === cid)
+              .map((q) => (
+                <p key={q.id} className="mt-1 text-second font-bold text-action-texte">{`Devis n° ${q.number} : ${STATUT_DEVIS(q).toLowerCase()}`}</p>
+              ))}
             {statut && <p className="mt-1 text-second font-bold text-action-texte">{`${offre ? "Offre" : "Lettre"} : ${statut.toLowerCase()}, mise à jour ${relativeDateTime(d!.updated_at, jour)}`}</p>}
             <div className="mt-1">
               {d && d.status !== "ignore" ? (

@@ -423,3 +423,13 @@ test("clients qui attendent une réponse : le nombre de la base, le nom quand il
   assert.deepEqual(d.clients, { n: 1, nom: "[Essai] Marie Exemple" });
   assert.equal(texteDe(phraseDuMatin(d)), "[Essai] Marie Exemple vous a écrit et attend votre réponse.");
 });
+
+test("préposition devant un nom court : élidée devant une voyelle ou un h, même après un crochet", async () => {
+  const { prepositionDe } = await import("./aujourdhui");
+  assert.equal(prepositionDe("Essai"), "d'");
+  assert.equal(prepositionDe("[Essai] A"), "d'");
+  assert.equal(prepositionDe("Uniform"), "d'");
+  assert.equal(prepositionDe("Habitat"), "d'");
+  assert.equal(prepositionDe("Menuiserie"), "de ");
+  assert.equal(deNom("Uniform"), "d'Uniform");
+});
