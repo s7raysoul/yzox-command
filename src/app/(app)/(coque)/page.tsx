@@ -1,3 +1,4 @@
+import { NOM_APPLICATION } from "@/brand/nom";
 import { Building2, Plus } from "lucide-react";
 import type { Metadata } from "next";
 import {
@@ -40,8 +41,8 @@ import {
 import { Decisions, type EntrepriseCourte } from "./_aujourdhui/decisions";
 import { NOUVEAU_DEVIS } from "../_coque/navigation";
 
-// Le modèle « %s — Yzox » de la mise en page ne s'applique pas à la page de son propre segment : titre entier.
-export const metadata: Metadata = { title: { absolute: "Aujourd'hui — Erigo" } };
+// Le modèle « %s — nom de l'application » de la mise en page ne s'applique pas à la page de son propre segment : titre entier.
+export const metadata: Metadata = { title: { absolute: `Aujourd'hui — ${NOM_APPLICATION}` } };
 
 /** Le rail en une lecture (liste nulle : les cinq étapes, qui portent tous les à-faire), 500 lignes par page. */
 async function lireRail(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], entreprises: string[] | null): Promise<PageChantiers> {

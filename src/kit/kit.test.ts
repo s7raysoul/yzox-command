@@ -197,7 +197,7 @@ const YZOX_PERMIS: { nom: string; fichier: string; textes: string[] }[] = [
  * « Erigo » écrit en dur, permis provisoirement. À RETIRER QUAND L'ÉCRAN AUJOURD'HUI EST INTÉGRÉ : son titre d'onglet
  * (« Aujourd'hui — Erigo ») passera par NOM_APPLICATION. Le test échoue dès que l'exception ne sert plus, pour qu'on la retire.
  */
-const ERIGO_EN_DUR_PROVISOIRE = ["src/app/(app)/(coque)/page.tsx"];
+const ERIGO_EN_DUR_PROVISOIRE: string[] = [];
 
 test("plus aucun « Yzox » dans le code, quelle que soit la casse, hors identifiants techniques nommés", () => {
   const trouves = FICHIERS_TEXTE.filter((p) => {
