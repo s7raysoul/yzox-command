@@ -339,7 +339,9 @@ test("devis : une seule forme, le lieu, puis « devis n° », puis le client (B2
   const l = ligne({ etape: "devis", sorte: "devis_plans", commune: "[Essai] Lieu", client: "[Essai] Client", devis });
   // « n° 2026-001 » insécable : espace insécable après « n° », tiret entouré de liants invisibles.
   const visible = (t: string) => t.replace(/\u00a0/g, " ").replace(/\u2060/g, "");
-  assert.deepEqual(nomDevis(l), { lieu: "[Essai] Lieu", suite: "devis n°\u00a02026\u2060-\u2060001, [Essai] Client" });
+  assert.deepEqual(nomDevis(l), { lieu: "[Essai] Lieu", numero: "devis n°\u00a02026\u2060-\u2060001", client: "[Essai] Client", suite: "devis n°\u00a02026\u2060-\u2060001, [Essai] Client" });
+  const { lignesDevis } = await import("./chantiers");
+  assert.deepEqual(lignesDevis(l).map(visible), ["Devis n° 2026-001", "[Essai] Client"], "le numéro, puis le client sur sa ligne (C2)");
   assert.equal(visible(nomDevis({ ...l, commune: null }).suite), "devis n° 2026-001");
   assert.equal(nomDevis({ ...l, commune: null }).lieu, "[Essai] Client");
   assert.match(visible(phraseEtat(l, JOUR, "")), /^Devis n° 2026-001, \[Essai\] Client : /);

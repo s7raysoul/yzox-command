@@ -35,6 +35,8 @@ export type LigneSuiviProps = {
   /** À droite de la première ligne : un délai (« Ven. 12 h ») ou un montant (« CHF 136.80 »). */
   droite?: { texte: string; presse?: boolean } | null;
   objet?: React.ReactNode;
+  /** L'objet en entier, sans le couper à deux lignes (un devis : son numéro, puis son client, chacun sur sa ligne). */
+  objetEntier?: boolean;
   /** La prochaine échéance, sous le lieu (« Questions d'ici mar. 17 nov. ») : elle dit pourquoi la ligne est à cette place. */
   echeance?: { texte: string; presse?: boolean } | null;
   etat?: { texte: string; ton: TonEtat } | null;
@@ -49,7 +51,7 @@ export type LigneSuiviProps = {
   className?: string;
 };
 
-export function LigneSuivi({ lieu, canton, droite, objet, echeance, etat, entreprises, href, action, erreur, surTuile = false, className }: LigneSuiviProps) {
+export function LigneSuivi({ lieu, canton, droite, objet, objetEntier = false, echeance, etat, entreprises, href, action, erreur, surTuile = false, className }: LigneSuiviProps) {
   const id = useId();
   const titre = <LieuEtCanton lieu={lieu} canton={canton} />;
   return (
@@ -57,7 +59,8 @@ export function LigneSuivi({ lieu, canton, droite, objet, echeance, etat, entrep
       data-ligne
       className={cn(
         "relative py-3",
-        surTuile ? "rounded-tuile bg-carte-2 px-3" : "px-[18px]",
+        // Sur une tuile, 10 px de côté : un nom de lieu comme « Cormondrèche, » tient entier dans une colonne de 150 px.
+        surTuile ? "rounded-tuile bg-carte-2 px-2.5" : "px-[18px]",
         href &&
           (surTuile
             ? "hover:brightness-[.98] has-[[data-ouvre]:focus-visible]:outline-3 has-[[data-ouvre]:focus-visible]:outline-focus"
@@ -65,14 +68,14 @@ export function LigneSuivi({ lieu, canton, droite, objet, echeance, etat, entrep
         className,
       )}
     >
-      <div className="flex items-baseline justify-between gap-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         {href ? (
           <Link
             href={href}
             data-ouvre
             aria-describedby={`${id}-d`}
             className={cn(
-              "min-w-0 leading-[1.3] font-semibold after:absolute after:inset-0 after:content-[''] focus-visible:outline-none",
+              "max-w-full min-w-0 leading-[1.3] font-semibold after:absolute after:inset-0 after:content-[''] focus-visible:outline-none",
               surTuile ? "text-[15px] font-bold after:rounded-tuile" : "text-courant",
             )}
           >
@@ -82,7 +85,7 @@ export function LigneSuivi({ lieu, canton, droite, objet, echeance, etat, entrep
           <span className={cn("min-w-0 leading-[1.3] font-semibold", surTuile ? "text-[15px] font-bold" : "text-courant")}>{titre}</span>
         )}
         {droite && !surTuile ? (
-          <span className={cn("shrink-0 text-right font-bold whitespace-nowrap", surTuile ? "text-[15px]" : "text-courant", droite.presse ? "text-presse" : "text-encre")}>
+          <span className={cn("ml-auto max-w-full shrink-0 text-right font-bold", surTuile ? "text-[15px]" : "text-courant", droite.presse ? "text-presse" : "text-encre")}>
             {droite.texte}
           </span>
         ) : (
@@ -93,7 +96,7 @@ export function LigneSuivi({ lieu, canton, droite, objet, echeance, etat, entrep
         {/* Sur une tuile étroite (colonne de l'ordinateur), le délai ou le montant passe sous le lieu : le lieu garde la largeur. */}
         {droite && surTuile && <p className={cn("text-second font-bold", droite.presse ? "text-presse" : "text-encre")}>{droite.texte}</p>}
         {echeance && <p className={cn("text-second font-bold", echeance.presse ? "text-presse" : "text-encre")}>{echeance.texte}</p>}
-        {objet && <p className="mt-0.5 line-clamp-2 text-second text-encre-2">{objet}</p>}
+        {objet && <p className={cn("mt-0.5 text-second text-encre-2", !objetEntier && "line-clamp-2")}>{objet}</p>}
         {etat && (
           <p className={cn("mt-1 flex items-start gap-2 text-second font-bold", TONS[etat.ton])}>
             <span aria-hidden className={cn("mt-[7px] size-2 shrink-0 rounded-full", POINTS[etat.ton])} />

@@ -67,21 +67,23 @@ export function LigneADecider({
         className,
       )}
     >
-      <div className="flex items-baseline justify-between gap-3">
+      {/* Le lieu d'abord et en entier : il ne rétrécit jamais sous sa largeur ; s'il ne tient pas à côté du délai, le délai passe
+          dessous, à droite (jamais un lieu réduit à rien par une date longue). */}
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
         {href ? (
           <Link
             href={href}
             data-ouvre
             aria-describedby={`${id}-d`}
-            className="min-w-0 text-courant leading-[1.3] font-semibold after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
+            className="max-w-full shrink-0 text-courant leading-[1.3] font-semibold after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
           >
             {titre}
           </Link>
         ) : (
-          <span className="min-w-0 text-courant leading-[1.3] font-semibold">{titre}</span>
+          <span className="max-w-full shrink-0 text-courant leading-[1.3] font-semibold">{titre}</span>
         )}
         {delai && (
-          <span className={cn("shrink-0 text-right text-courant font-bold whitespace-nowrap", delai.presse ? "text-presse" : "text-encre")}>{delai.texte}</span>
+          <span className={cn("ml-auto max-w-full shrink-0 text-right text-courant font-bold", delai.presse ? "text-presse" : "text-encre")}>{delai.texte}</span>
         )}
       </div>
       <div id={`${id}-d`}>

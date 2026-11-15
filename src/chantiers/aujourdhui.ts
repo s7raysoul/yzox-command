@@ -606,13 +606,22 @@ export function rappelEnClair(sorte: string, titre: string, detail: string | nul
 
 /** « Demain 12 h », « Après-demain 16 h 30 », « Demain avant minuit » : le délai d'une offre, court, comme la maquette. */
 export function delaiCourt(l: Pick<LigneChantier, "delaiOffreJour" | "delaiOffreHeure">, aujourdhui: string) {
-  const quand = jourRelatif(jourDelaiOffre(l), aujourdhui);
-  if (!quand) return null;
-  if (l.delaiOffreHeure?.startsWith("24:00")) return `${majuscule(quand)} avant minuit`;
+  const jour = jourDelaiOffre(l);
+  const relatif = jourRelatif(jour, aujourdhui);
+  if (!relatif || !jour) return null;
+  // Au-delà d'après-demain, la forme courte (« Sam. 28 nov. ») : elle tient à côté du lieu, même dans une colonne étroite (C1).
+  const ecart = ecartJours(aujourdhui, jour);
+  const d = new Date(`${jour}T12:00:00Z`);
+  const quand = ecart !== null && ecart >= 0 && ecart <= 2 ? majuscule(relatif) : majuscule(`${JOURS_ABREGES[d.getUTCDay()]} ${d.getUTCDate()}\u00a0${MOIS_ABREGES[d.getUTCMonth()]}`);
+  if (l.delaiOffreHeure?.startsWith("24:00")) return `${quand} avant minuit`;
   const m = /^(\d{2}):(\d{2})/.exec(l.delaiOffreHeure ?? "");
-  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return majuscule(quand);
-  return `${majuscule(quand)} ${Number(m[1])} h${m[2] === "00" ? "" : ` ${m[2]}`}`;
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return quand;
+  // L'heure ne se coupe jamais (« 20 h 57 » reste entier : espaces insécables).
+  return `${quand} ${Number(m[1])}\u00a0h${m[2] === "00" ? "" : `\u00a0${m[2]}`}`;
 }
+
+const JOURS_ABREGES = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
+const MOIS_ABREGES = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
 
 /** « Pas de nouveaux chantiers depuis 9 jours (dernière collecte le 6 novembre) ». */
 export function texteCollecte(derniere: string | null, aujourdhui: string) {

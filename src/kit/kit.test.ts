@@ -323,7 +323,9 @@ test("ligne à décider : le délai entier à droite du lieu, l'objet sur deux l
     garder: { label: "Garder Bex pour Plâtrerie", onClick: () => {} },
   };
   const html = renderToStaticMarkup(createElement(LigneADecider, props));
-  assert.match(html, /whitespace-nowrap[^"]*">Demain 12 h/);
+  // Le délai ne rétrécit pas, et passe sous le lieu faute de place (C1) : le lieu ne rétrécit jamais non plus.
+  assert.match(html, /ml-auto[^"]*shrink-0[^"]*">Demain 12 h/);
+  assert.match(html, /data-ouvre[^>]*class="max-w-full shrink-0/);
   assert.match(html, /line-clamp-2[^"]*">Démolition et construction/);
   // Les ronds sont sur la ligne des entreprises, après l'objet : ils ne prennent pas la largeur du texte.
   assert.ok(html.indexOf("Démolition") < html.indexOf('aria-label="Garder Bex pour Plâtrerie"'));

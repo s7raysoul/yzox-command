@@ -2,7 +2,7 @@
 
 import { CalendarClock, Check, FileX, History, Layers, RotateCcw } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
+import { createContext, Fragment, useCallback, useContext, useMemo, useRef, useState } from "react";
 import type { Material } from "@/brand/material";
 import {
   ajouterJours,
@@ -750,7 +750,10 @@ export function Decisions({
   const plusTardPossibleIci = dates.length > 0 || permis;
   const avisPartage = avisPortee(entrepriseChoisie);
   const pourQui = l ? cochees(l) : [];
-  const enTete = l ? [pourQui.length > 0 ? `Pour ${noms(pourQui)}` : null, titreAffiche(l)].filter(Boolean).join(", ") : "";
+  // « Pour Menuiserie, Plâtrerie et Charpente » : chaque nom reste entier, la ligne passe à la ligne entre les noms (C4) ; le
+  // titre du chantier suit, sur deux lignes au plus.
+  const nomsPour = pourQui.map((id) => noms([id])).filter(Boolean);
+  const titreEcarte = l ? titreAffiche(l) : null;
 
   return (
     <Contexte value={valeur}>
@@ -765,7 +768,18 @@ export function Decisions({
         titre={l ? `Écarter ${nomDe(l)} ?` : "Écarter ?"}
         intro={
           <>
-            {enTete && <span className="block truncate font-semibold text-encre">{enTete}</span>}
+            {nomsPour.length > 0 && (
+              <span className="block font-semibold text-encre">
+                {"Pour "}
+                {nomsPour.map((nom, i) => (
+                  <Fragment key={nom}>
+                    {i > 0 && (i === nomsPour.length - 1 ? " et " : ", ")}
+                    <span className="whitespace-nowrap">{nom}</span>
+                  </Fragment>
+                ))}
+              </span>
+            )}
+            {titreEcarte && <span className="line-clamp-2 block font-semibold text-encre">{titreEcarte}</span>}
             <span className="block">{`La raison aide à mieux trier les prochains.${avisPartage}`}</span>
           </>
         }

@@ -3,7 +3,7 @@
 import { ChevronRight, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { actionGarde, aRendre, bannieresGarde, echeanceLigne, etatContacte, besoinFiche, etatDevis, lienChantier, nomDevis, nomLigne, RAISONS_ECART, type AutreListe } from "@/chantiers/chantiers";
+import { actionGarde, aRendre, bannieresGarde, echeanceLigne, etatContacte, besoinFiche, etatDevis, lienChantier, lignesDevis, nomDevis, nomLigne, RAISONS_ECART, type AutreListe } from "@/chantiers/chantiers";
 import { texteEnvoi } from "@/offers/texte-envoi";
 import type { EtatsEnvoi } from "@/chantiers/envois-suspens";
 import { majuscule, montantProvisoire, titreAffiche } from "@/chantiers/aujourdhui";
@@ -56,8 +56,8 @@ export function proprietesSuivi(l: LigneChantier, etape: Etape, jour: string, no
     case "signe": {
       const montant = l.devis?.ht != null ? montantProvisoire(formatChf(l.devis.ht), appartient(l, "devis_a_completer")) : null;
       const etat = etatDevis(l, jour);
-      // Le lieu, puis « devis n° … », puis le client : une seule forme partout (nomDevis).
-      return { ...commun, lieu: nomDevis(l).lieu, objet: [majuscule(nomDevis(l).suite), titreAffiche(l)].filter(Boolean).join(", "), droite: montant ? { texte: montant.replace(" pour l'instant", "") } : null, etat };
+      // Le lieu (sans canton, comme partout), puis « Devis n° … », puis le client sur sa ligne (nomDevis, lignesDevis).
+      return { ...commun, lieu: nomDevis(l).lieu, canton: null, objetEntier: true, objet: <>{lignesDevis(l).map((t) => <span key={t} className="block">{t}</span>)}</>, droite: montant ? { texte: montant.replace(" pour l'instant", "") } : null, etat };
     }
     default:
       return commun;

@@ -405,8 +405,10 @@ test("rappels de l'ancien calcul : libellés écrits par l'écran, élision just
 });
 
 test("délai court, collecte en retard, liste courte des entreprises", () => {
-  assert.equal(delaiCourt({ delaiOffreJour: "2026-11-16", delaiOffreHeure: "12:00" }, JOUR), "Demain 12 h");
-  assert.equal(delaiCourt({ delaiOffreJour: "2026-11-17", delaiOffreHeure: "16:30" }, JOUR), "Après-demain 16 h 30");
+  assert.equal(delaiCourt({ delaiOffreJour: "2026-11-16", delaiOffreHeure: "12:00" }, JOUR), "Demain 12\u00a0h");
+  assert.equal(delaiCourt({ delaiOffreJour: "2026-11-17", delaiOffreHeure: "16:30" }, JOUR), "Après-demain 16\u00a0h\u00a030");
+  // Au-delà : la forme courte, l'heure entière (C1).
+  assert.equal(delaiCourt({ delaiOffreJour: "2026-11-28", delaiOffreHeure: "20:57" }, JOUR), "Sam. 28\u00a0nov. 20\u00a0h\u00a057");
   assert.equal(delaiCourt({ delaiOffreJour: "2026-11-16", delaiOffreHeure: "24:00" }, JOUR), "Demain avant minuit");
   assert.equal(delaiCourt({ delaiOffreJour: "abîmé", delaiOffreHeure: "12:00" }, JOUR), null);
   assert.equal(texteCollecte("2026-11-06", JOUR), "Pas de nouveaux chantiers depuis 9 jours (dernière collecte le 6 novembre)");

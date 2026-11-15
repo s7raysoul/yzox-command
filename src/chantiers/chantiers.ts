@@ -169,12 +169,20 @@ export const VIDE_ETAPE: Record<Etape, { titre: string; texte: string }> = {
  * Le nom d'un devis, une seule forme partout (accueil, liste, colonnes, page) : le lieu, puis « devis n° 2026-001 », puis le
  * client (« Corcelles - Cormondrèche », « devis n° 2026-001, Jean-Pierre Kuntzer »). Sans lieu, le client prend sa place.
  */
-export function nomDevis(l: Pick<LigneChantier, "commune" | "client" | "titre" | "devis">): { lieu: string; suite: string } {
+export function nomDevis(l: Pick<LigneChantier, "commune" | "client" | "titre" | "devis">): { lieu: string; numero: string; client: string | null; suite: string } {
   const client = nomClient(l.client);
+  // Le lieu, toujours sans canton (comme en tête de page et sur Aujourd'hui).
   const lieu = l.commune ?? client ?? l.titre ?? "Devis";
   // « n° 2026-001 » ne se coupe jamais (espace insécable, tiret collé par des liants invisibles).
   const numero = l.devis?.numero ? `devis n°\u00a0${l.devis.numero.replace(/-/g, "\u2060-\u2060")}` : "devis";
-  return { lieu, suite: [numero, l.commune ? client : null].filter(Boolean).join(", ") };
+  const apres = l.commune ? client : null;
+  return { lieu, numero, client: apres, suite: [numero, apres].filter(Boolean).join(", ") };
+}
+
+/** Sous le lieu d'un devis : le numéro, puis le client sur sa propre ligne (jamais tronqué derrière le numéro). */
+export function lignesDevis(l: Pick<LigneChantier, "commune" | "client" | "titre" | "devis">): string[] {
+  const d = nomDevis(l);
+  return [majuscule(d.numero), d.client].filter((x): x is string => Boolean(x));
 }
 
 /** Signé vide : ce qui en est le plus proche, dit pareil sur l'accueil et sur Chantiers (« le devis de Corcelles, Kuntzer »). */

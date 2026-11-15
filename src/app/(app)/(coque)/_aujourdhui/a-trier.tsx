@@ -3,8 +3,8 @@
 import { FileX, Hourglass, Layers, RotateCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Fragment, useState, useTransition } from "react";
-import { delaiCourt, ecartJours, jourMois, jourRelatif, lotsEnClair, motBlocage, majuscule, MOTS_GROUPE, titreAffiche } from "@/chantiers/aujourdhui";
-import { nomDevis } from "@/chantiers/chantiers";
+import { delaiCourt, ecartJours, jourMois, jourRelatif, lotsEnClair, motBlocage, MOTS_GROUPE, titreAffiche } from "@/chantiers/aujourdhui";
+import { lignesDevis, nomDevis } from "@/chantiers/chantiers";
 import type { LigneChantier } from "@/chantiers/rail";
 import { Bouton } from "@/kit/bouton";
 import { BoutonCarte, Carte, LienCarte } from "@/kit/carte";
@@ -314,7 +314,11 @@ export function TuileDevis({ l, href, qui, montant }: { l: LigneChantier; href: 
                 {montant && <Montant texte={montant} />}
               </span>
             )}
-            <span className="block font-semibold text-encre">{majuscule(nomDevis(l).suite)}</span>
+            {lignesDevis(l).map((t) => (
+              <span key={t} className="block font-semibold text-encre">
+                {t}
+              </span>
+            ))}
             {titreAffiche(l) && <span className="line-clamp-2">{titreAffiche(l)}</span>}
             {qui && <span className="mt-0.5 block font-semibold text-encre">{qui}</span>}
           </>
