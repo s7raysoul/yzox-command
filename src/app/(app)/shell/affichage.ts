@@ -20,9 +20,9 @@ export function lireSoleil(value: string | undefined): boolean {
   return value === "1";
 }
 
-const PAPIER_CLAIR = "#fafafc";
-const PAPIER_NUIT = "#0e0f13";
-const PAPIER_SOLEIL = "#ffffff";
+const PAPIER_CLAIR = "#edf1f0";
+const PAPIER_NUIT = "#0a1013";
+const PAPIER_SOLEIL = "#f7f9f8";
 
 /**
  * Couleur de la barre d'état (meta theme-color) : celle du fond de la coque, écrite en clair (une balise meta ne lit pas les

@@ -4,45 +4,226 @@
 @custom-variant pointer-fine (@media (pointer: fine));
 
 /*
- * « Mise en couleur » (v3.4) : une feuille claire structurée par des filets, que l'on met en couleur. Voir docs/design.md.
- * Cinq couleurs à un seul sens, chacune doublée d'une forme : encre = fait (et bouton principal) ; accent souligné = pièce
- * (lien, focus, sélection) et cadre tireté « à vérifier » ; rouge = aujourd'hui, compteur, trou, erreur ; jaune biffé = sorti
- * du dossier ; vert et coche = passé (gagné, signé, parti). La nuit est neutre ; Soleil renforce le clair pour lire dehors.
- * Le thème suit l'appareil, sauf réglage « Clair » ou « Sombre » de la coque (data-theme) ; l'espace client reste en v3.3.
+ * v4 « Chantiers du jour » (maquette D) : béton clair et vert sapin le jour, nuit bleutée et menthe le soir. Police Figtree,
+ * posée par la coque ((app)/layout.tsx). Les jetons de la v4 ont des noms français (--fond, --carte, --encre, --action…) et
+ * ne sont jamais définis dans l'espace client (:not(:has(.vitrine))) : une pièce v4 égarée chez le client s'y verrait.
+ * Les anciens noms (--bg, --surface, --fg, --ink…) restent branchés sur les nouvelles valeurs (bloc 1) pour que les anciens
+ * écrans tiennent sous la nouvelle coque jusqu'au lot « ménage », qui les supprimera d'un bloc avec le kit v3.
+ * Le thème suit l'appareil, sauf réglage « Clair » ou « Sombre » (data-theme de la coque) ; Soleil force un clair renforcé.
  */
 
-/* 1. Le tirage : défaut de toutes les pages. */
-:root {
-  --bg: #fafafc;
-  --surface: #ffffff;
-  --surface-2: #f0f1fd;
-  --line: #d2d4e7;
-  --line-strong: #8a8fb7;
-  --fg: #141638;
-  --fg-2: #363864;
-  --muted: #565a82;
-  --faint: #8386a8;
-  --accent: #48449c;
-  --accent-hover: #393289;
-  --accent-soft: #eaebfe;
-  --signal: #c31214;
-  --signal-soft: #ffd4d1;
-  --on-signal: #ffffff;
+/* v4 — 1. Le jour : défaut de toutes les pages de l'équipe (et de la connexion). */
+:root:not(:has(.vitrine)) {
+  --fond: #edf1f0;
+  --carte: #ffffff;
+  --carte-2: #e3e9e7;
+  --filet: #d3dcd9;
+  --filet-fort: #7d8c88;
+  --encre: #0a1512;
+  --encre-2: #45534f;
+  --encre-3: #5f6e6a;
+  --action: #0a6b4f;
+  --action-appui: #075a42;
+  --sur-action: #ffffff;
+  --action-douce: #d9f0e6;
+  --action-texte: #075a42;
+  --presse: #9a3a00;
+  --presse-fond: #ffe8d4;
+  --presse-point: #e2600b;
+  --sur-presse-point: #ffffff;
+  --presse-filet: #f6c9a4;
+  --erreur: #b42318;
+  --sur-erreur: #ffffff;
+  --erreur-douce: #fbe4e1;
+  --rond: #ffffff;
+  --barre: #ffffff;
+  --panneau: #ffffff;
+  --pastille-fond: #ffffff;
+  --message-lien: #7ce8c4;
+  --lueur: #cdeedf;
+  --lueur-0: rgba(205, 238, 223, 0);
+  --ombre: 0 1px 2px rgba(10, 21, 18, 0.06), 0 6px 20px rgba(10, 21, 18, 0.05);
+  --ombre-flottante: 0 16px 40px -12px rgba(10, 21, 18, 0.28);
+  --voile: rgba(0, 0, 0, 0.45);
+  --focus: #2563eb;
   --sorti: #fdd625;
-  --on-sorti: #141638;
-  --success: #0b6e37;
-  --success-soft: #dcf1e2;
-  --warning: #363864;
-  --warning-soft: #f0f1fd;
-  --danger: #c31214;
-  --danger-soft: #ffd4d1;
-  --on-solid: #ffffff;
-  --ink: #141638;
-  --ink-hover: #292a57;
-  --on-ink: #ffffff;
-  --bande-connexion: #141638;
-  --overlay-shadow: 0 16px 40px -12px rgba(20, 22, 56, 0.28);
-  --backdrop: rgba(20, 22, 56, 0.34);
+  --on-sorti: #0a1512;
+}
+
+/* v4 — 2. Le soir de l'appareil : coque réglée « Comme l'appareil » et pages sans coque. Jamais l'espace client. */
+@media (prefers-color-scheme: dark) {
+  :root:not(:has(.coque[data-theme="clair"], .vitrine)) {
+    --fond: #0a1013;
+    --carte: #131c20;
+    --carte-2: #1d282d;
+    --filet: #27353b;
+    --filet-fort: #667a77;
+    --encre: #eef4f2;
+    --encre-2: #a0b2b0;
+    --encre-3: #889a97;
+    --action: #5fe3b9;
+    --action-appui: #7debc8;
+    --sur-action: #032a1d;
+    --action-douce: #123a2e;
+    --action-texte: #7debc8;
+    --presse: #ffb27a;
+    --presse-fond: #33200f;
+    --presse-point: #ff8a3d;
+    --sur-presse-point: #2a1300;
+    --presse-filet: #4a2e16;
+    --erreur: #ff8a7e;
+    --sur-erreur: #2a0b07;
+    --erreur-douce: #3a1b18;
+    --rond: #172126;
+    --barre: #0e1518;
+    --panneau: #151f24;
+    --pastille-fond: #1d282d;
+    --message-lien: #0a6b4f;
+    --lueur: rgba(95, 227, 185, 0.17);
+    --lueur-0: rgba(95, 227, 185, 0);
+    --ombre: none;
+    --ombre-flottante: 0 16px 40px -12px rgba(0, 0, 0, 0.6);
+    --voile: rgba(0, 0, 0, 0.6);
+    --focus: #6aa3ff;
+    --sorti: #c9aa36;
+    --on-sorti: #0a1013;
+    color-scheme: dark;
+  }
+}
+
+/* v4 — 3. Le soir choisi dans Réglages. Mêmes valeurs que le bloc 2. */
+:root:has(.coque[data-theme="sombre"]) {
+  --fond: #0a1013;
+  --carte: #131c20;
+  --carte-2: #1d282d;
+  --filet: #27353b;
+  --filet-fort: #667a77;
+  --encre: #eef4f2;
+  --encre-2: #a0b2b0;
+  --encre-3: #889a97;
+  --action: #5fe3b9;
+  --action-appui: #7debc8;
+  --sur-action: #032a1d;
+  --action-douce: #123a2e;
+  --action-texte: #7debc8;
+  --presse: #ffb27a;
+  --presse-fond: #33200f;
+  --presse-point: #ff8a3d;
+  --sur-presse-point: #2a1300;
+  --presse-filet: #4a2e16;
+  --erreur: #ff8a7e;
+  --sur-erreur: #2a0b07;
+  --erreur-douce: #3a1b18;
+  --rond: #172126;
+  --barre: #0e1518;
+  --panneau: #151f24;
+  --pastille-fond: #1d282d;
+  --message-lien: #0a6b4f;
+  --lueur: rgba(95, 227, 185, 0.17);
+  --lueur-0: rgba(95, 227, 185, 0);
+  --ombre: none;
+  --ombre-flottante: 0 16px 40px -12px rgba(0, 0, 0, 0.6);
+  --voile: rgba(0, 0, 0, 0.6);
+  --focus: #6aa3ff;
+  --sorti: #c9aa36;
+  --on-sorti: #0a1013;
+  color-scheme: dark;
+}
+
+/* v4 — 4. Soleil (Réglages) et contraste accru de l'appareil sur un thème clair : le jour, renforcé pour lire dehors
+   (fond plus blanc, filets et textes secondaires plus sombres, champs à 2 px dans les anciens écrans). Après les blocs 2 et 3 :
+   Soleil l'emporte sur le soir. */
+:root:has(.coque[data-soleil]) {
+  --fond: #f7f9f8;
+  --carte: #ffffff;
+  --carte-2: #e3e9e7;
+  --filet: #b9c6c2;
+  --filet-fort: #5f6e6a;
+  --encre: #0a1512;
+  --encre-2: #2e3b38;
+  --encre-3: #45534f;
+  --action: #0a6b4f;
+  --action-appui: #075a42;
+  --sur-action: #ffffff;
+  --action-douce: #d9f0e6;
+  --action-texte: #075a42;
+  --presse: #9a3a00;
+  --presse-fond: #ffe8d4;
+  --presse-point: #e2600b;
+  --sur-presse-point: #ffffff;
+  --presse-filet: #f6c9a4;
+  --erreur: #b42318;
+  --sur-erreur: #ffffff;
+  --erreur-douce: #fbe4e1;
+  --rond: #ffffff;
+  --barre: #ffffff;
+  --panneau: #ffffff;
+  --pastille-fond: #ffffff;
+  --message-lien: #7ce8c4;
+  --lueur: #cdeedf;
+  --lueur-0: rgba(205, 238, 223, 0);
+  --ombre: 0 1px 2px rgba(10, 21, 18, 0.1), 0 6px 20px rgba(10, 21, 18, 0.06);
+  --ombre-flottante: 0 16px 40px -12px rgba(10, 21, 18, 0.28);
+  --voile: rgba(0, 0, 0, 0.45);
+  --focus: #2563eb;
+  --sorti: #fdd625;
+  --on-sorti: #0a1512;
+  --trait-champ: 2px;
+  color-scheme: light;
+}
+@media (prefers-contrast: more) {
+  :root:has(.coque[data-theme="clair"]) {
+    --fond: #f7f9f8;
+    --filet: #b9c6c2;
+    --filet-fort: #5f6e6a;
+    --encre-2: #2e3b38;
+    --encre-3: #45534f;
+    --trait-champ: 2px;
+  }
+}
+@media (prefers-contrast: more) and (prefers-color-scheme: light) {
+  :root:has(.coque[data-theme="appareil"]) {
+    --fond: #f7f9f8;
+    --filet: #b9c6c2;
+    --filet-fort: #5f6e6a;
+    --encre-2: #2e3b38;
+    --encre-3: #45534f;
+    --trait-champ: 2px;
+  }
+}
+
+/* Anciens écrans (kit v3) : les anciens noms, branchés sur les jetons v4 ci-dessus, en clair comme le soir (un var() suit le
+   thème tout seul). L'espace client les redéfinit tous plus bas (bloc figé et .vitrine) : rien de ceci ne l'atteint. Les tailles
+   (hauteurs des commandes, petit texte, barre du pouce) sont celles de la v3.4, pour que les anciens écrans ne bougent pas. */
+:root {
+  --bg: var(--fond);
+  --surface: var(--carte);
+  --surface-2: var(--carte-2);
+  --line: var(--filet);
+  --line-strong: var(--filet-fort);
+  --fg: var(--encre);
+  --fg-2: var(--encre);
+  --muted: var(--encre-2);
+  --faint: var(--encre-3);
+  --accent: var(--action-texte);
+  --accent-hover: var(--action);
+  --accent-soft: var(--action-douce);
+  --signal: var(--erreur);
+  --signal-soft: var(--erreur-douce);
+  --on-signal: var(--sur-erreur);
+  --success: var(--action);
+  --success-soft: var(--action-douce);
+  --warning: var(--encre-2);
+  --warning-soft: var(--carte-2);
+  --danger: var(--erreur);
+  --danger-soft: var(--erreur-douce);
+  --on-solid: var(--sur-action);
+  --ink: var(--action);
+  --ink-hover: var(--action-appui);
+  --on-ink: var(--sur-action);
+  --bande-connexion: #0a1512;
+  --overlay-shadow: var(--ombre-flottante);
+  --backdrop: var(--voile);
 
   /* Hauteurs des commandes : 40 px à la souris ; au doigt, 44 px et 48 px pour le bouton principal. */
   --control-h: 2.5rem;
@@ -58,21 +239,22 @@
   --duree-cran: 120ms;
   --duree-zoom: 240ms;
 
-  /* Hauteur de la barre d'onglets du téléphone, sans la zone de sécurité ni le filet. */
-  --tab-bar-height: 3.5rem;
+  /* Hauteur de la barre d'onglets v4 du téléphone (6 + 52 + 6 px), sans la zone de sécurité ni le filet : les barres fixes des
+     anciens écrans se posent au-dessus. */
+  --tab-bar-height: 4rem;
   /* Petit texte (text-small) : 13 px, 14 px au doigt dans la coque. */
   --taille-petite: 13px;
   --interligne-petite: 18px;
   /* Bord des champs, du bouton secondaire et du bouton danger : 2 px en Soleil. */
   --trait-champ: 1px;
-  /* Barre du pouce : boutons secondaires et principal ; place réservée sous elle quand elle est fixe (bloc 8). */
+  /* Barre du pouce : boutons secondaires et principal ; place réservée sous elle quand elle est fixe. */
   --barre-pouce-h: 3rem;
   --barre-pouce-principal-h: 3rem;
   --barre-pouce-reserve: 0px;
   color-scheme: light;
 }
 
-/* 2. Au doigt. */
+/* Au doigt. */
 @media (pointer: coarse) {
   :root {
     --control-h: 2.75rem;
@@ -87,197 +269,11 @@
   }
 }
 
-/* 3. La nuit de l'appareil : pages sans coque (connexion) et coque réglée « Comme l'appareil ». Jamais l'espace client. */
-@media (prefers-color-scheme: dark) {
-  :root:not(:has(.coque[data-theme="clair"], .vitrine)) {
-    --bg: #0e0f13;
-    --surface: #25272f;
-    --surface-2: #2f323b;
-    --line: #3e414d;
-    --line-strong: #767a8c;
-    --fg: #eceef8;
-    --fg-2: #c9cce0;
-    --muted: #a7abc6;
-    --faint: #80859f;
-    --accent: #b3b6fd;
-    --accent-hover: #c9ccff;
-    --accent-soft: #363a66;
-    --signal: #ff6f64;
-    --signal-soft: #4a2229;
-    --on-signal: #0e1017;
-    --sorti: #c9aa36;
-    --on-sorti: #0e1017;
-    --success: #7bdba3;
-    --success-soft: #1b3727;
-    --warning: #c9cce0;
-    --warning-soft: #2f323b;
-    --danger: #ff6f64;
-    --danger-soft: #4a2229;
-    --on-solid: #0e1017;
-    --ink: #c5c9ee;
-    --ink-hover: #d9dcf5;
-    --on-ink: #0e1017;
-    --bande-connexion: #141638;
-    --overlay-shadow: 0 16px 40px -12px rgba(0, 0, 0, 0.6);
-    --backdrop: rgba(0, 0, 0, 0.55);
-    color-scheme: dark;
-  }
-}
-
-/* 4. La nuit choisie dans Affichage. */
-:root:has(.coque[data-theme="sombre"]) {
-  --bg: #0e0f13;
-  --surface: #25272f;
-  --surface-2: #2f323b;
-  --line: #3e414d;
-  --line-strong: #767a8c;
-  --fg: #eceef8;
-  --fg-2: #c9cce0;
-  --muted: #a7abc6;
-  --faint: #80859f;
-  --accent: #b3b6fd;
-  --accent-hover: #c9ccff;
-  --accent-soft: #363a66;
-  --signal: #ff6f64;
-  --signal-soft: #4a2229;
-  --on-signal: #0e1017;
-  --sorti: #c9aa36;
-  --on-sorti: #0e1017;
-  --success: #7bdba3;
-  --success-soft: #1b3727;
-  --warning: #c9cce0;
-  --warning-soft: #2f323b;
-  --danger: #ff6f64;
-  --danger-soft: #4a2229;
-  --on-solid: #0e1017;
-  --ink: #c5c9ee;
-  --ink-hover: #d9dcf5;
-  --on-ink: #0e1017;
-  --bande-connexion: #141638;
-  --overlay-shadow: 0 16px 40px -12px rgba(0, 0, 0, 0.6);
-  --backdrop: rgba(0, 0, 0, 0.55);
-  color-scheme: dark;
-}
-
-/* 5. Soleil (bouton de la barre du haut) : le clair forcé, renforcé (fond blanc, filets et textes plus sombres, champs à
-   2 px). Couleurs et trait seulement : les tailles sont au bloc 6. Après les blocs 3 et 4 : Soleil l'emporte sur la nuit. */
-:root:has(.coque[data-soleil]) {
-  --bg: #ffffff;
-  --surface: #ffffff;
-  --surface-2: #f0f1fd;
-  --line: #8a8fb7;
-  --line-strong: #141638;
-  --fg: #141638;
-  --fg-2: #363864;
-  --muted: #363864;
-  --faint: #565a82;
-  --accent: #48449c;
-  --accent-hover: #393289;
-  --accent-soft: #eaebfe;
-  --signal: #c31214;
-  --signal-soft: #ffd4d1;
-  --on-signal: #ffffff;
-  --sorti: #fdd625;
-  --on-sorti: #141638;
-  --success: #0b6e37;
-  --success-soft: #dcf1e2;
-  --warning: #363864;
-  --warning-soft: #f0f1fd;
-  --danger: #c31214;
-  --danger-soft: #ffd4d1;
-  --on-solid: #ffffff;
-  --ink: #141638;
-  --ink-hover: #292a57;
-  --on-ink: #ffffff;
-  --bande-connexion: #141638;
-  --overlay-shadow: 0 16px 40px -12px rgba(20, 22, 56, 0.28);
-  --backdrop: rgba(20, 22, 56, 0.34);
-  --trait-champ: 2px;
-  color-scheme: light;
-}
-
-/* 6. Soleil au doigt : les tailles de la barre du pouce et de la barre d'onglets. */
+/* Soleil au doigt : la barre du pouce des anciens écrans plus haute. */
 @media (pointer: coarse) {
   :root:has(.coque[data-soleil]) {
     --barre-pouce-h: 4rem;
     --barre-pouce-principal-h: 5.5rem;
-    --tab-bar-height: 4rem;
-  }
-}
-
-/* 7. Contraste accru de l'appareil (« Augmenter le contraste » sur iPhone) : les couleurs de Soleil quand le thème effectif
-   est clair (« Clair », ou « Comme l'appareil » sur un appareil clair). Le choix « Sombre » et la nuit de l'appareil gardent
-   la nuit. Jamais les tailles : le bouton Soleil reste libre. */
-@media (prefers-contrast: more) {
-  :root:has(.coque[data-theme="clair"]) {
-    --bg: #ffffff;
-    --surface: #ffffff;
-    --surface-2: #f0f1fd;
-    --line: #8a8fb7;
-    --line-strong: #141638;
-    --fg: #141638;
-    --fg-2: #363864;
-    --muted: #363864;
-    --faint: #565a82;
-    --accent: #48449c;
-    --accent-hover: #393289;
-    --accent-soft: #eaebfe;
-    --signal: #c31214;
-    --signal-soft: #ffd4d1;
-    --on-signal: #ffffff;
-    --sorti: #fdd625;
-    --on-sorti: #141638;
-    --success: #0b6e37;
-    --success-soft: #dcf1e2;
-    --warning: #363864;
-    --warning-soft: #f0f1fd;
-    --danger: #c31214;
-    --danger-soft: #ffd4d1;
-    --on-solid: #ffffff;
-    --ink: #141638;
-    --ink-hover: #292a57;
-    --on-ink: #ffffff;
-    --bande-connexion: #141638;
-    --overlay-shadow: 0 16px 40px -12px rgba(20, 22, 56, 0.28);
-    --backdrop: rgba(20, 22, 56, 0.34);
-    --trait-champ: 2px;
-    color-scheme: light;
-  }
-}
-@media (prefers-contrast: more) and (prefers-color-scheme: light) {
-  :root:has(.coque[data-theme="appareil"]) {
-    --bg: #ffffff;
-    --surface: #ffffff;
-    --surface-2: #f0f1fd;
-    --line: #8a8fb7;
-    --line-strong: #141638;
-    --fg: #141638;
-    --fg-2: #363864;
-    --muted: #363864;
-    --faint: #565a82;
-    --accent: #48449c;
-    --accent-hover: #393289;
-    --accent-soft: #eaebfe;
-    --signal: #c31214;
-    --signal-soft: #ffd4d1;
-    --on-signal: #ffffff;
-    --sorti: #fdd625;
-    --on-sorti: #141638;
-    --success: #0b6e37;
-    --success-soft: #dcf1e2;
-    --warning: #363864;
-    --warning-soft: #f0f1fd;
-    --danger: #c31214;
-    --danger-soft: #ffd4d1;
-    --on-solid: #ffffff;
-    --ink: #141638;
-    --ink-hover: #292a57;
-    --on-ink: #ffffff;
-    --bande-connexion: #141638;
-    --overlay-shadow: 0 16px 40px -12px rgba(20, 22, 56, 0.28);
-    --backdrop: rgba(20, 22, 56, 0.34);
-    --trait-champ: 2px;
-    color-scheme: light;
   }
 }
 
@@ -355,7 +351,9 @@
 }
 
 @theme inline {
+  /* Instrument Sans : espace client (figé) et anciens écrans hors coque ; Figtree (font-app) : la coque v4. */
   --font-sans: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
+  --font-app: var(--font-figtree), ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
   --color-bg: var(--bg);
@@ -414,6 +412,66 @@
 
   /* Ombre réservée aux éléments qui flottent (menus, palette, feuilles). */
   --shadow-overlay: var(--overlay-shadow);
+
+  /* ——— v4 (maquette D) : couleurs, tailles, rayons et ombres des pièces de src/kit et de la coque. ——— */
+  --color-fond: var(--fond);
+  --color-carte: var(--carte);
+  --color-carte-2: var(--carte-2);
+  --color-filet: var(--filet);
+  --color-filet-fort: var(--filet-fort);
+  --color-encre: var(--encre);
+  --color-encre-2: var(--encre-2);
+  --color-encre-3: var(--encre-3);
+  --color-action: var(--action);
+  --color-action-appui: var(--action-appui);
+  --color-sur-action: var(--sur-action);
+  --color-action-douce: var(--action-douce);
+  --color-action-texte: var(--action-texte);
+  --color-presse: var(--presse);
+  --color-presse-fond: var(--presse-fond);
+  --color-presse-point: var(--presse-point);
+  --color-sur-presse-point: var(--sur-presse-point);
+  --color-presse-filet: var(--presse-filet);
+  --color-erreur: var(--erreur);
+  --color-sur-erreur: var(--sur-erreur);
+  --color-erreur-douce: var(--erreur-douce);
+  --color-rond: var(--rond);
+  --color-barre: var(--barre);
+  --color-panneau: var(--panneau);
+  --color-pastille-fond: var(--pastille-fond);
+  --color-message-lien: var(--message-lien);
+  --color-focus: var(--focus);
+
+  /* Échelle v4 : rien sous 14 px. titre (page), phrase (la phrase du matin au téléphone), titre-panneau, titre-carte,
+     bouton, courant (texte de lecture, 16 px), second (ligne grise, 14 px). */
+  --text-titre: 30px;
+  --text-titre--line-height: 1.12;
+  --text-titre--letter-spacing: -0.02em;
+  --text-titre--font-weight: 800;
+  --text-phrase: 24px;
+  --text-phrase--line-height: 1.3;
+  --text-phrase--letter-spacing: -0.012em;
+  --text-titre-panneau: 22px;
+  --text-titre-panneau--line-height: 1.25;
+  --text-titre-carte: 18px;
+  --text-titre-carte--line-height: 1.3;
+  --text-bouton: 17px;
+  --text-bouton--line-height: 1.2;
+  --text-courant: 16px;
+  --text-courant--line-height: 1.45;
+  --text-second: 14px;
+  --text-second--line-height: 1.35;
+
+  /* Rayons v4 : du plus petit au plus grand ; boutons, pastilles et ronds sont en rounded-full. */
+  --radius-menu: 14px;
+  --radius-champ: 16px;
+  --radius-tuile: 18px;
+  --radius-carte: 24px;
+  --radius-panneau: 28px;
+
+  /* Ombres v4 : la carte posée (aucune le soir), ce qui flotte. */
+  --shadow-carte: var(--ombre);
+  --shadow-flottante: var(--ombre-flottante);
 }
 
 /* Titres : même famille, légèrement condensée, serrée. */
@@ -466,9 +524,9 @@
 }
 
 /* Flèche des listes déroulantes (selectClass). Une image ne lit pas les variables (et Turbopack écarte une url() posée dans une
-   variable) : son trait reprend la valeur de --muted du tirage, #565a82 ; la nuit et Soleil ont leurs règles plus bas. */
+   variable) : son trait reprend la valeur de --encre-2 du jour, #45534f ; la nuit et Soleil ont leurs règles plus bas. */
 @utility select-chevron {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23565a82' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%2345534f' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
 }
 
 /* Jaune biffé (« sorti du dossier ») : aplat sorti, liseré d'encre de 1 px, traits d'encre à 45° tous les 4 px.
@@ -503,27 +561,27 @@
   text-underline-offset: 3px;
 }
 
-/* Flèche des listes déroulantes dans la nuit (trait #a7abc6, --muted de la nuit) et en Soleil (#363864) : même ordre que les
+/* Flèche des listes déroulantes dans la nuit (trait #a0b2b0, --encre-2 du soir) et en Soleil (#2e3b38) : même ordre que les
    blocs de jetons (nuit de l'appareil, nuit choisie, Soleil, contraste accru), même spécificité (0,4,0). */
 @media (prefers-color-scheme: dark) {
   :root:not(:has(.coque[data-theme="clair"], .vitrine)) .select-chevron {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23a7abc6' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23a0b2b0' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
   }
 }
 :root:has(.coque[data-theme="sombre"]) .select-chevron {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23a7abc6' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23a0b2b0' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
 }
 :root:has(.coque[data-soleil]) .select-chevron {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23363864' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%232e3b38' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
 }
 @media (prefers-contrast: more) {
   :root:has(.coque[data-theme="clair"]) .select-chevron {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23363864' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%232e3b38' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
   }
 }
 @media (prefers-contrast: more) and (prefers-color-scheme: light) {
   :root:has(.coque[data-theme="appareil"]) .select-chevron {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23363864' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%232e3b38' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
   }
 }
 
@@ -576,6 +634,18 @@
 
   ::selection {
     background: var(--accent-soft);
+  }
+
+  /* v4 : dans la coque (display: contents, mais ses styles se transmettent), texte de lecture à 16 px et chiffres de même
+     largeur ; anneau de focus bleu de 3 px sur toutes les pages de l'équipe. L'espace client garde les siens. */
+  .coque {
+    font-size: 16px;
+    line-height: 1.45;
+    font-feature-settings: "tnum" 1;
+  }
+  :root:not(:has(.vitrine)) :focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
   }
 
   /* Icônes lucide : 18 px, trait 1,75. Une classe size-* les agrandit ou les réduit. */
@@ -722,5 +792,58 @@
   ::view-transition-group(*) {
     animation-duration: 0s !important;
     animation-delay: 0s !important;
+  }
+}
+
+/* ——— v4 : mouvements des pièces (src/kit), seulement si l'appareil ne réduit pas les animations. ——— */
+
+/* Message de retour : monte de 20 px en apparaissant (réponse au geste). */
+@keyframes message-entree {
+  from {
+    opacity: 0;
+    translate: 0 20px;
+  }
+}
+
+/* Panneau : monte du bas au téléphone, apparaît en glissant de 16 px sur ordinateur ; le voile se fond. */
+@media (prefers-reduced-motion: no-preference) {
+  dialog[data-panneau] {
+    transition:
+      translate 280ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      opacity 200ms ease-out,
+      overlay 280ms allow-discrete,
+      display 280ms allow-discrete;
+  }
+  dialog[data-panneau]::backdrop {
+    transition:
+      opacity 200ms ease-out,
+      overlay 280ms allow-discrete,
+      display 280ms allow-discrete;
+  }
+  dialog[data-panneau]:not([open]) {
+    translate: 0 105%;
+  }
+  dialog[data-panneau]:not([open])::backdrop {
+    opacity: 0;
+  }
+  @starting-style {
+    dialog[data-panneau][open] {
+      translate: 0 105%;
+    }
+    dialog[data-panneau][open]::backdrop {
+      opacity: 0;
+    }
+  }
+  @media (width >= 64rem) {
+    dialog[data-panneau]:not([open]) {
+      translate: 0 16px;
+      opacity: 0;
+    }
+    @starting-style {
+      dialog[data-panneau][open] {
+        translate: 0 16px;
+        opacity: 0;
+      }
+    }
   }
 }

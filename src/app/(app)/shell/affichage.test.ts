@@ -20,12 +20,12 @@ test("Soleil : allumé seulement pour « 1 »", () => {
 });
 
 test("couleur de la barre d'état : celle du fond de chaque réglage, Soleil d'abord", () => {
-  assert.equal(themeColorDe("sombre", true), "#ffffff");
-  assert.equal(themeColorDe("appareil", true), "#ffffff");
-  assert.equal(themeColorDe("clair", false), "#fafafc");
-  assert.equal(themeColorDe("sombre", false), "#0e0f13");
+  assert.equal(themeColorDe("sombre", true), "#f7f9f8");
+  assert.equal(themeColorDe("appareil", true), "#f7f9f8");
+  assert.equal(themeColorDe("clair", false), "#edf1f0");
+  assert.equal(themeColorDe("sombre", false), "#0a1013");
   assert.deepEqual(themeColorDe("appareil", false), [
-    { media: "(prefers-color-scheme: light)", color: "#fafafc" },
-    { media: "(prefers-color-scheme: dark)", color: "#0e0f13" },
+    { media: "(prefers-color-scheme: light)", color: "#edf1f0" },
+    { media: "(prefers-color-scheme: dark)", color: "#0a1013" },
   ]);
 });

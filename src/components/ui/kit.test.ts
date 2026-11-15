@@ -12,7 +12,7 @@ import { Metre } from "./metre";
 import { Mur } from "./mur";
 import { ScoreBars } from "./score";
 
-// Jetons et utilitaires de la mise en couleur (v3.4, § 2.1 et § 2.3.1 du cahier) : le test lit globals.css ; ScoreBars,
+// Jetons v4 (maquette D) et anciens noms qui les relaient, utilitaires de la mise en couleur (v3.4) : le test lit globals.css ; ScoreBars,
 // Deadline, Avancement, Cote, Mètre, Bande et Mur sont rendus (règle du rouge, lexique du § 6.4, formes qui tiennent en Soleil).
 
 const css = readFileSync(new URL("../../app/globals.css", import.meta.url), "utf8");
@@ -69,105 +69,122 @@ const COARSE = "@media (pointer: coarse)";
 const MORE = "@media (prefers-contrast: more)";
 const MORE_LIGHT = "@media (prefers-contrast: more) and (prefers-color-scheme: light)";
 
-const B1 = block(":root");
-const B3 = block(':root:not(:has(.coque[data-theme="clair"], .vitrine))', [DARK]);
-const B4 = block(':root:has(.coque[data-theme="sombre"])');
-const B5 = block(":root:has(.coque[data-soleil])");
-const B6 = block(":root:has(.coque[data-soleil])", [COARSE]);
-const B7A = block(':root:has(.coque[data-theme="clair"])', [MORE]);
-const B7B = block(':root:has(.coque[data-theme="appareil"])', [MORE_LIGHT]);
+// v4 (lot 1a, maquette D) : les jetons v4 vivent dans quatre blocs (jour, soir de l'appareil, soir choisi, Soleil) qui
+// excluent l'espace client ; les anciens noms du kit v3 restent dans :root, branchés sur eux par var(), pour les anciens écrans.
+const JOUR = block(":root:not(:has(.vitrine))");
+const SOIR = block(':root:not(:has(.coque[data-theme="clair"], .vitrine))', [DARK]);
+const SOIR_CHOISI = block(':root:has(.coque[data-theme="sombre"])');
+const SOLEIL = block(":root:has(.coque[data-soleil])");
+const SOLEIL_DOIGT = block(":root:has(.coque[data-soleil])", [COARSE]);
+const PLUS_CLAIR = block(':root:has(.coque[data-theme="clair"])', [MORE]);
+const PLUS_APPAREIL = block(':root:has(.coque[data-theme="appareil"])', [MORE_LIGHT]);
+const ANCIENS = block(":root");
 const FIGE = block(":root:has(.vitrine):not(:has(.coque))");
 
-// Colonnes du § 2.1.1, dans l'ordre du tableau : jeton, clair (« le tirage »), sombre (« la nuit »). Les couleurs sont écrites
-// sans dièse (diese() le remet) : le contrôle n° 11 du § 14.1 n'admet aucune couleur en dur sous src/components.
-const COULEURS: [string, string, string][] = [
-  ["--bg", "fafafc", "0e0f13"],
-  ["--surface", "ffffff", "25272f"],
-  ["--surface-2", "f0f1fd", "2f323b"],
-  ["--line", "d2d4e7", "3e414d"],
-  ["--line-strong", "8a8fb7", "767a8c"],
-  ["--fg", "141638", "eceef8"],
-  ["--fg-2", "363864", "c9cce0"],
-  ["--muted", "565a82", "a7abc6"],
-  ["--faint", "8386a8", "80859f"],
-  ["--accent", "48449c", "b3b6fd"],
-  ["--accent-hover", "393289", "c9ccff"],
-  ["--accent-soft", "eaebfe", "363a66"],
-  ["--signal", "c31214", "ff6f64"],
-  ["--signal-soft", "ffd4d1", "4a2229"],
-  ["--on-signal", "ffffff", "0e1017"],
-  ["--sorti", "fdd625", "c9aa36"],
-  ["--on-sorti", "141638", "0e1017"],
-  ["--success", "0b6e37", "7bdba3"],
-  ["--success-soft", "dcf1e2", "1b3727"],
-  ["--warning", "363864", "c9cce0"],
-  ["--warning-soft", "f0f1fd", "2f323b"],
-  ["--danger", "c31214", "ff6f64"],
-  ["--danger-soft", "ffd4d1", "4a2229"],
-  ["--on-solid", "ffffff", "0e1017"],
-  ["--ink", "141638", "c5c9ee"],
-  ["--ink-hover", "292a57", "d9dcf5"],
-  ["--on-ink", "ffffff", "0e1017"],
-  ["--bande-connexion", "141638", "141638"],
-  ["--overlay-shadow", "0 16px 40px -12px rgba(20, 22, 56, 0.28)", "0 16px 40px -12px rgba(0, 0, 0, 0.6)"],
-  ["--backdrop", "rgba(20, 22, 56, 0.34)", "rgba(0, 0, 0, 0.55)"],
-];
-// Soleil : le clair, renforcé sur ces cinq jetons (bloc 5, et bloc 7 à l'identique).
-const SOLEIL: Record<string, string> = { "--bg": "ffffff", "--line": "8a8fb7", "--line-strong": "141638", "--muted": "363864", "--faint": "565a82" };
-const diese = (value: string) => (/^[0-9a-f]{6}$/.test(value) ? `#${value}` : value);
-const NOMS = COULEURS.map(([name]) => name);
-// Seule latitude du lot 2 (décision 8) : le filet clair peut monter de d2d4e7 jusqu'à c5c8e0, canal par canal.
-const canaux = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-function lineAdmis(value: string | undefined) {
-  if (!value || !/^#[0-9a-f]{6}$/.test(value)) return false;
-  const [lo, hi, v] = [canaux(diese("c5c8e0")), canaux(diese("d2d4e7")), canaux(value)];
-  return v.every((c, i) => c >= lo[i] && c <= hi[i]);
-}
-
-const couleursDe = (b: CssBlock) => b.declarations.filter(([name]) => NOMS.includes(name));
 const valeur = (b: CssBlock, name: string) => b.declarations.find(([n]) => n === name)?.[1];
+const noms = (b: CssBlock) => b.declarations.map(([n]) => n).filter((n) => n.startsWith("--"));
 
-test("blocs 1, 3, 4, 5 et 7 : chacun déclare les 30 jetons de couleur, une fois, dans l'ordre du tableau", () => {
-  assert.equal(COULEURS.length, 30);
-  for (const b of [B1, B3, B4, B5, B7A, B7B]) {
-    assert.deepEqual(
-      couleursDe(b).map(([name]) => name),
-      NOMS,
-      b.prelude,
-    );
+// Valeurs de la maquette D (concept-d.html), écrites sans dièse : le contrôle n° 11 du § 14.1 n'admet aucune couleur en dur
+// sous src/components. Colonnes : jeton, jour, soir.
+const MAQUETTE: [string, string, string][] = [
+  ["--fond", "edf1f0", "0a1013"],
+  ["--carte", "ffffff", "131c20"],
+  ["--carte-2", "e3e9e7", "1d282d"],
+  ["--filet", "d3dcd9", "27353b"],
+  ["--encre", "0a1512", "eef4f2"],
+  ["--encre-2", "45534f", "a0b2b0"],
+  ["--action", "0a6b4f", "5fe3b9"],
+  ["--sur-action", "ffffff", "032a1d"],
+  ["--action-douce", "d9f0e6", "123a2e"],
+  ["--presse", "9a3a00", "ffb27a"],
+  ["--presse-fond", "ffe8d4", "33200f"],
+  ["--presse-point", "e2600b", "ff8a3d"],
+];
+const diese = (value: string) => `#${value}`;
+
+// Anciens noms (kit v3) et le jeton v4 qui les porte.
+const ANCIENS_NOMS: [string, string][] = [
+  ["--bg", "var(--fond)"],
+  ["--surface", "var(--carte)"],
+  ["--surface-2", "var(--carte-2)"],
+  ["--line", "var(--filet)"],
+  ["--line-strong", "var(--filet-fort)"],
+  ["--fg", "var(--encre)"],
+  ["--fg-2", "var(--encre)"],
+  ["--muted", "var(--encre-2)"],
+  ["--faint", "var(--encre-3)"],
+  ["--accent", "var(--action-texte)"],
+  ["--accent-hover", "var(--action)"],
+  ["--accent-soft", "var(--action-douce)"],
+  ["--signal", "var(--erreur)"],
+  ["--signal-soft", "var(--erreur-douce)"],
+  ["--on-signal", "var(--sur-erreur)"],
+  ["--success", "var(--action)"],
+  ["--success-soft", "var(--action-douce)"],
+  ["--warning", "var(--encre-2)"],
+  ["--warning-soft", "var(--carte-2)"],
+  ["--danger", "var(--erreur)"],
+  ["--danger-soft", "var(--erreur-douce)"],
+  ["--on-solid", "var(--sur-action)"],
+  ["--ink", "var(--action)"],
+  ["--ink-hover", "var(--action-appui)"],
+  ["--on-ink", "var(--sur-action)"],
+  ["--bande-connexion", "#0a1512"],
+  ["--overlay-shadow", "var(--ombre-flottante)"],
+  ["--backdrop", "var(--voile)"],
+];
+
+test("v4 : jour, soir de l'appareil, soir choisi et Soleil déclarent les mêmes jetons, dans le même ordre", () => {
+  const reference = noms(JOUR);
+  assert.ok(reference.length >= 30, `${reference.length} jetons`);
+  for (const b of [SOIR, SOIR_CHOISI]) assert.deepEqual(noms(b), reference, b.prelude);
+  assert.deepEqual(noms(SOLEIL), [...reference, "--trait-champ"]);
+  // Le soir choisi est le soir de l'appareil, mot pour mot.
+  assert.deepEqual(SOIR_CHOISI.declarations, SOIR.declarations);
+});
+
+test("v4 : valeurs de la maquette D, le jour et le soir", () => {
+  for (const [name, jour, soir] of MAQUETTE) {
+    assert.equal(valeur(JOUR, name), diese(jour), `jour ${name}`);
+    assert.equal(valeur(SOIR, name), diese(soir), `soir ${name}`);
+  }
+  assert.equal(valeur(SOIR, "color-scheme"), "dark");
+  assert.equal(valeur(SOLEIL, "color-scheme"), "light");
+  assert.equal(valeur(SOLEIL, "--trait-champ"), "2px");
+});
+
+test("v4 : aucun bloc v4 n'atteint l'espace client (chacun exclut .vitrine ou exige la coque)", () => {
+  for (const b of [JOUR, SOIR, SOIR_CHOISI, SOLEIL, SOLEIL_DOIGT, PLUS_CLAIR, PLUS_APPAREIL]) {
+    assert.ok(/:not\(:has\([^)]*\.vitrine/.test(b.prelude) || b.prelude.includes(".coque"), b.prelude);
+  }
+  // Les jetons v4 ne sont posés nulle part ailleurs que dans ces blocs.
+  const v4 = new Set(noms(JOUR));
+  const ailleurs = blocks.filter((b) => ![JOUR, SOIR, SOIR_CHOISI, SOLEIL, PLUS_CLAIR, PLUS_APPAREIL].includes(b) && b.declarations.some(([n]) => v4.has(n) && n !== "--trait-champ"));
+  assert.deepEqual(ailleurs.map((b) => b.prelude), []);
+});
+
+test("anciens écrans : :root garde les 28 anciens noms de couleur, branchés sur les jetons v4", () => {
+  for (const [name, attendu] of ANCIENS_NOMS) assert.equal(valeur(ANCIENS, name), attendu, name);
+  assert.deepEqual(
+    ANCIENS.declarations.map(([n]) => n).filter((n) => ANCIENS_NOMS.some(([a]) => a === n)),
+    ANCIENS_NOMS.map(([n]) => n),
+  );
+  // Chaque var() vise un jeton v4 du jour.
+  const v4 = new Set(noms(JOUR));
+  for (const [, attendu] of ANCIENS_NOMS) {
+    const cible = /^var\((--[\w-]+)\)$/.exec(attendu)?.[1];
+    if (cible) assert.ok(v4.has(cible), cible);
   }
 });
 
-test("bloc 1 : valeurs de la colonne « Clair » ; blocs 3 et 4 : valeurs de la colonne « Sombre »", () => {
-  for (const [name, clair, sombre] of COULEURS) {
-    if (name === "--line") assert.ok(lineAdmis(valeur(B1, name)), `--line clair ${valeur(B1, name)}`);
-    else assert.equal(valeur(B1, name), diese(clair), name);
-    assert.equal(valeur(B3, name), diese(sombre), `bloc 3 ${name}`);
-    assert.equal(valeur(B4, name), diese(sombre), `bloc 4 ${name}`);
-  }
-  assert.equal(valeur(B1, "color-scheme"), "light");
-  assert.equal(valeur(B3, "color-scheme"), "dark");
-  assert.equal(valeur(B4, "color-scheme"), "dark");
-});
-
-test("Soleil (bloc 5) et contraste accru (bloc 7) : le clair renforcé, mêmes déclarations, trait des champs à 2 px", () => {
-  for (const [name, clair] of COULEURS) {
-    const attendu = SOLEIL[name] ? diese(SOLEIL[name]) : name === "--line" ? valeur(B1, "--line") : diese(clair);
-    assert.equal(valeur(B5, name), attendu, name);
-  }
-  assert.equal(valeur(B5, "--trait-champ"), "2px");
-  assert.equal(valeur(B5, "color-scheme"), "light");
-  assert.deepEqual(B7A.declarations, B5.declarations);
-  assert.deepEqual(B7B.declarations, B5.declarations);
-});
-
-test("tailles : jamais dans les blocs de couleur de Soleil ni du contraste accru ; au doigt seulement (bloc 6)", () => {
+test("Soleil et contraste accru : le jour renforcé, sans aucune taille ; tailles au doigt seulement", () => {
   const TAILLE = /^--(barre-pouce-|tab-bar-height|taille-petite|interligne-petite|control-h)/;
-  for (const b of [B5, B7A, B7B]) assert.deepEqual(b.declarations.filter(([name]) => TAILLE.test(name)), [], b.prelude);
-  assert.deepEqual(B6.declarations, [
+  for (const b of [SOLEIL, PLUS_CLAIR, PLUS_APPAREIL]) assert.deepEqual(b.declarations.filter(([name]) => TAILLE.test(name)), [], b.prelude);
+  assert.deepEqual(PLUS_APPAREIL.declarations, PLUS_CLAIR.declarations);
+  for (const [name, v] of PLUS_CLAIR.declarations) if (name !== "--trait-champ") assert.equal(v, valeur(SOLEIL, name), name);
+  assert.deepEqual(SOLEIL_DOIGT.declarations, [
     ["--barre-pouce-h", "4rem"],
     ["--barre-pouce-principal-h", "5.5rem"],
-    ["--tab-bar-height", "4rem"],
   ]);
   assert.deepEqual(block(":root:has(.coque)", [COARSE]).declarations, [
     ["--taille-petite", "14px"],
@@ -178,19 +195,61 @@ test("tailles : jamais dans les blocs de couleur de Soleil ni du contraste accru
   assert.deepEqual(block(':root:has([data-barre-pouce="page"])', ["@media (width < 64rem)"]).declarations, [
     ["--barre-pouce-reserve", "calc(var(--barre-pouce-principal-h) + 1rem + 1px)"],
   ]);
+  // Barre d'onglets v4 : 6 + 52 + 6 px ; les barres fixes des anciens écrans se posent au-dessus.
+  assert.equal(valeur(ANCIENS, "--tab-bar-height"), "4rem");
 });
 
-test("ordre : nuit de l'appareil, nuit choisie, Soleil, contraste accru, puis le bloc figé de l'espace client", () => {
-  const order = [B1, B3, B4, B5, B6, B7A, B7B, FIGE].map((b) => b.start);
+test("ordre : jour, soir de l'appareil, soir choisi, Soleil, contraste accru, anciens noms, puis le bloc figé du client", () => {
+  const order = [JOUR, SOIR, SOIR_CHOISI, SOLEIL, PLUS_CLAIR, PLUS_APPAREIL, ANCIENS, SOLEIL_DOIGT, FIGE].map((b) => b.start);
   assert.deepEqual([...order].sort((a, b) => a - b), order);
 });
 
-test("@theme inline : petit texte en variable, jaune sorti en couleur", () => {
+// Contraste WCAG (sRGB) entre deux couleurs #rrggbb.
+function luminance(hex: string) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+function contraste(a: string, b: string) {
+  const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+}
+
+test("v4 : contrastes AA dans les trois thèmes (texte 4,5:1, bords de champ et anneau de focus 3:1)", () => {
+  const TEXTE: [string, string][] = [
+    ["--encre", "--fond"], ["--encre", "--carte"], ["--encre", "--carte-2"],
+    ["--encre-2", "--fond"], ["--encre-2", "--carte"], ["--encre-2", "--carte-2"], ["--encre-2", "--presse-fond"], ["--encre-2", "--pastille-fond"],
+    ["--encre-3", "--carte"], ["--encre-3", "--fond"],
+    ["--sur-action", "--action"], ["--action-texte", "--carte"], ["--action-texte", "--action-douce"],
+    ["--presse", "--presse-fond"], ["--erreur", "--carte"], ["--sur-erreur", "--erreur"],
+    ["--fond", "--encre"], ["--message-lien", "--encre"], ["--encre-2", "--barre"],
+  ];
+  const BORDS: [string, string][] = [["--filet-fort", "--carte"], ["--focus", "--fond"], ["--focus", "--carte"], ["--sur-presse-point", "--presse-point"]];
+  for (const b of [JOUR, SOIR, SOLEIL]) {
+    const c = (n: string) => valeur(b, n) ?? "";
+    for (const [t, f] of TEXTE) assert.ok(contraste(c(t), c(f)) >= 4.5, `${b.prelude} ${t} sur ${f} : ${contraste(c(t), c(f)).toFixed(2)}`);
+    for (const [t, f] of BORDS) assert.ok(contraste(c(t), c(f)) >= 3, `${b.prelude} ${t} sur ${f} : ${contraste(c(t), c(f)).toFixed(2)}`);
+  }
+});
+
+test("@theme inline : petit texte en variable, jaune sorti en couleur ; v4 : police, couleurs, tailles jamais sous 14 px", () => {
   const theme = block("@theme inline");
   assert.equal(valeur(theme, "--text-small"), "var(--taille-petite)");
   assert.equal(valeur(theme, "--text-small--line-height"), "var(--interligne-petite)");
   assert.equal(valeur(theme, "--color-sorti"), "var(--sorti)");
   assert.equal(valeur(theme, "--color-on-sorti"), "var(--on-sorti)");
+  // L'espace client garde Instrument Sans (font-sans) ; la coque v4 lit Figtree (font-app).
+  assert.match(valeur(theme, "--font-sans") ?? "", /^var\(--font-instrument\)/);
+  assert.match(valeur(theme, "--font-app") ?? "", /^var\(--font-figtree\)/);
+  for (const name of noms(JOUR)) {
+    if (/^--(ombre|lueur|voile|trait-champ|sorti|on-sorti)/.test(name)) continue;
+    assert.equal(valeur(theme, `--color-${name.slice(2)}`), `var(${name})`, name);
+  }
+  for (const taille of ["titre", "phrase", "titre-panneau", "titre-carte", "bouton", "courant", "second"]) {
+    const px = parseFloat(valeur(theme, `--text-${taille}`) ?? "0");
+    assert.ok(px >= 14, `--text-${taille} : ${px}px`);
+  }
+  assert.equal(valeur(theme, "--text-courant"), "16px");
+  assert.equal(valeur(theme, "--text-second"), "14px");
 });
 
 test("utilitaires biffure, barrage et a-verifier ; chemin du barrage sans segment parasite", () => {
@@ -209,7 +268,7 @@ test("utilitaires biffure, barrage et a-verifier ; chemin du barrage sans segmen
 test("liens de pièces soulignés dans la coque ; flèche des listes sans média interne", () => {
   assert.equal(css.split(":where(.coque) a.text-accent").length - 1, 1);
   assert.deepEqual(block("@utility select-chevron").declarations.map(([name]) => name), ["background-image"]);
-  assert.match(valeur(block("@utility select-chevron"), "background-image") ?? "", /stroke='%23565a82'/);
+  assert.match(valeur(block("@utility select-chevron"), "background-image") ?? "", /stroke='%2345534f'/);
 });
 
 test("ScoreBars : vides en bg-line (jamais line-strong) ; sur l'encre, pleines en on-ink", () => {
