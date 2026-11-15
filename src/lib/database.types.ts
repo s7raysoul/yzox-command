@@ -429,7 +429,7 @@ isOneToOne: true
                   }
                   ComputedFields: never
                   Insert: {
-                    "avant"?: Json | null,"brouillons"?: NonNullable<Json>,"cochees"?: (string)[],"company_id"?: string | null,"decided_at"?: string,"decided_by"?: string | null,"decision": string,"geste": string,"geste_n"?: number,"id"?: string,"liasse"?: string | null,"liasse_regle"?: string | null,"note"?: string | null,"origine"?: string,"project_id": string,"reason"?: string | null,"snooze_until"?: string | null,"snooze_until_permit"?: boolean,"updated_at"?: string
+                    "avant"?: Json | null,"brouillons"?: NonNullable<Json>,"cochees"?: (string)[],"company_id"?: string | null,"decided_at"?: string,"decided_by"?: string | null,"decision": string,"geste": string,"geste_n"?: number,"id"?: string,"liasse"?: string | null,"liasse_regle"?: string | null,"note"?: string | null,"origine": string,"project_id": string,"reason"?: string | null,"snooze_until"?: string | null,"snooze_until_permit"?: boolean,"updated_at"?: string
                   }
                   Update: {
                     "avant"?: Json | null,"brouillons"?: NonNullable<Json>,"cochees"?: (string)[],"company_id"?: string | null,"decided_at"?: string,"decided_by"?: string | null,"decision"?: string,"geste"?: string,"geste_n"?: number,"id"?: string,"liasse"?: string | null,"liasse_regle"?: string | null,"note"?: string | null,"origine"?: string,"project_id"?: string,"reason"?: string | null,"snooze_until"?: string | null,"snooze_until_permit"?: boolean,"updated_at"?: string

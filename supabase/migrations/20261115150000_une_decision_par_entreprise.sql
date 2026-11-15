@@ -102,8 +102,8 @@ create table public.project_company_triage (
   geste uuid not null,
   geste_n integer not null default 1 check (geste_n > 0),
   -- reprise : décision reprise par cette migration ; ancien_tri : recopiée d'une écriture de project_triage ; entreprise :
-  -- écrite par tri_decider ou tri_mettre_de_cote.
-  origine text not null default 'entreprise' check (origine in ('reprise', 'ancien_tri', 'entreprise')),
+  -- écrite par tri_decider ou tri_mettre_de_cote. Sans valeur par défaut : chaque écriture la dit.
+  origine text not null check (origine in ('reprise', 'ancien_tri', 'entreprise')),
   -- La ligne d'avant de la même entreprise (nulle s'il n'y en avait pas), remise par tri_annuler_geste.
   avant jsonb,
   -- Brouillons de l'entreprise mis de côté (« ignore ») par la décision, avec leur statut d'avant : [{id, status}].
@@ -134,15 +134,16 @@ before update on public.project_company_triage
 for each row execute function public.set_updated_at();
 
 -- Règles d'accès : l'équipe lit ; personne n'écrit directement (ni auteur, ni origine, ni entreprises cochées, ni visa au
--- choix, ni résumé oublié). Seuls écrivent le déclencheur de project_triage et les fonctions tri_* (security definer), et
--- les suppressions en cascade d'un chantier ou d'une entreprise. Les visiteurs n'ont rien.
+-- choix, ni résumé oublié), pas plus que la clé de service. Seuls écrivent le déclencheur de project_triage et les fonctions
+-- tri_* (security definer, avec les droits de leur propriétaire), et les suppressions en cascade d'un chantier ou d'une
+-- entreprise (faites par PostgreSQL avec les droits du propriétaire de la table). Les visiteurs n'ont rien.
 alter table public.project_company_triage enable row level security;
 
 create policy "Équipe : lecture des décisions par entreprise" on public.project_company_triage
   for select to authenticated using ((select public.is_team_member()));
 
 revoke all on public.project_company_triage from anon;
-revoke insert, update, delete, truncate, references, trigger on public.project_company_triage from authenticated;
+revoke insert, update, delete, truncate, references, trigger on public.project_company_triage from authenticated, service_role;
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- L'ancien chemin recopié
@@ -181,7 +182,8 @@ end;
 $$;
 
 -- Déclencheur de project_triage : insertion ou modification d'une décision, recopiée ; effacement (annulation), toutes
--- les lignes du chantier retirées. Une modification de la seule annulation enregistrée (undo, updated_at) ne change rien.
+-- les lignes du chantier retirées. Une modification de la seule annulation enregistrée (undo, updated_at), ou de l'auteur
+-- vidé par la suppression de son compte, ne change rien.
 -- Le résumé écrit par tri_resumer (réglage local erigo.tri_resume) n'est pas recopié. security definer : il appelle
 -- tri_recopier, que personne d'autre ne peut appeler ; l'écriture sur project_triage a déjà passé ses règles d'accès.
 create function public.project_triage_recopie()
@@ -198,12 +200,15 @@ begin
     delete from public.project_company_triage l where l.project_id = old.project_id;
     return null;
   end if;
+  -- Rien d'autre que l'annulation enregistrée (undo) ou la date de modification, ou seulement l'auteur vidé (compte supprimé,
+  -- clé étrangère « on delete set null ») : pas une décision, rien n'est recopié.
   if tg_op = 'UPDATE'
     and (new.project_id, new.decision, new.company_ids, new.reason, new.note, new.snooze_until, new.snooze_until_permit,
-         new.decided_by, new.decided_at, new.liasse, new.liasse_regle)
+         new.decided_at, new.liasse, new.liasse_regle)
       is not distinct from
         (old.project_id, old.decision, old.company_ids, old.reason, old.note, old.snooze_until, old.snooze_until_permit,
-         old.decided_by, old.decided_at, old.liasse, old.liasse_regle) then
+         old.decided_at, old.liasse, old.liasse_regle)
+    and (new.decided_by is not distinct from old.decided_by or new.decided_by is null) then
     return null;
   end if;
   if tg_op = 'UPDATE' and new.project_id is distinct from old.project_id then
@@ -240,8 +245,8 @@ begin
     and coalesce(current_setting('erigo.tri_resume', true), '') <> 'on'
     and exists (select 1 from public.project_company_triage l where l.project_id = old.project_id and l.origine = 'entreprise')
     and exists (select 1 from public.projects p where p.id = old.project_id) then
-    raise exception 'décisions par entreprise sur ce chantier : annulez-les une à une (tri_annuler_geste)'
-      using errcode = '55000', hint = 'project_triage n''est plus que le résumé de ces décisions.';
+    raise exception 'Ce chantier a des décisions prises pour une seule entreprise : annulez-les d''abord.'
+      using errcode = '55000';
   end if;
   if tg_op in ('INSERT', 'UPDATE') then
     perform pg_advisory_xact_lock(hashtextextended('tri:' || new.project_id::text, 0));
@@ -1671,7 +1676,9 @@ $$;
 -- (comptées dans deja). Un geste de l'ancien chemin (ancien Tri, reprise) s'annule par l'ancien chemin (fiche du projet,
 -- undo de project_triage), que le déclencheur recopie : refusé ici. Un visa du nouveau chemin dont une partie est revenue
 -- par l'ancien chemin (son résumé remis par une annulation de l'ancien Tri, recopié pour tout le chantier) : seules ses
--- lignes d'entreprise sont annulées ici, les autres comptent dans deja (undo_liasse efface ce qui reste à l'ancienne).
+-- lignes d'entreprise sont annulées ici, les autres comptent dans deja (undo_liasse efface ce qui reste à l'ancienne). Un
+-- visa (de l'un ou l'autre chemin) dont la ligne « pour tout le chantier » reste sur un chantier où des entreprises ont
+-- décidé seules depuis : cette ligne est retirée ici (les entreprises sans ligne à elles redeviennent à trier).
 -- Rend {n (lignes annulées), deja, brouillons_rendus, chantiers}.
 create function public.tri_annuler_geste(p_geste uuid)
 returns jsonb
@@ -1687,14 +1694,25 @@ declare
   v_l public.project_company_triage;
   v_avant public.project_company_triage;
   v_n integer := 0;
+  v_c integer := 0;
   v_rendus integer := 0;
   v_k integer;
+  v_est_visa boolean;
 begin
   if not coalesce((select public.is_team_member()), false) then
     raise exception 'réservé à l''équipe' using errcode = '42501';
   end if;
-  select array_agg(distinct l.project_id order by l.project_id) into v_projets
-  from public.project_company_triage l where l.geste = p_geste and l.origine = 'entreprise';
+  v_est_visa := exists (select 1 from public.triage_visas v where v.id = p_geste);
+  -- Les chantiers du geste : ses lignes d'entreprise ; pour un visa, aussi ses lignes « pour tout le chantier » restées sur un
+  -- chantier où des entreprises ont décidé seules depuis (l'ancien chemin ne peut plus les effacer).
+  select array_agg(distinct x.id order by x.id) into v_projets
+  from (
+    select l.project_id as id from public.project_company_triage l where l.geste = p_geste and l.origine = 'entreprise'
+    union
+    select l.project_id from public.project_company_triage l
+    where v_est_visa and l.company_id is null and l.liasse = p_geste
+      and exists (select 1 from public.project_company_triage o where o.project_id = l.project_id and o.origine = 'entreprise')
+  ) x;
   if v_projets is null then
     if exists (select 1 from public.project_company_triage l where l.geste = p_geste) then
       raise exception 'décision de l''ancien Tri : elle s''annule depuis la fiche du chantier' using errcode = '22023';
@@ -1703,18 +1721,24 @@ begin
   end if;
   -- Des lignes de l'ancien chemin à ce geste : seulement pour un visa (voir plus haut), jamais pour un geste de tri_decider.
   if exists (select 1 from public.project_company_triage l where l.geste = p_geste and l.origine <> 'entreprise')
-    and not exists (select 1 from public.triage_visas v where v.id = p_geste) then
+    and not v_est_visa then
     raise exception 'décision de l''ancien Tri : elle s''annule depuis la fiche du chantier' using errcode = '22023';
   end if;
 
   perform public.tri_verrouiller(v_projets);
 
-  -- Relu sous les verrous : les chantiers et les lignes d'entreprise encore à ce geste.
-  select array_agg(distinct l.project_id order by l.project_id), max(l.geste_n),
-    array_agg(distinct l.liasse) filter (where l.liasse is not null)
-  into v_projets, v_total, v_visas
+  -- Relu sous les verrous : les lignes d'entreprise encore à ce geste.
+  select max(l.geste_n), array_agg(distinct l.liasse) filter (where l.liasse is not null)
+  into v_total, v_visas
   from public.project_company_triage l where l.geste = p_geste and l.origine = 'entreprise';
-  if v_projets is null then
+
+  -- Lignes « pour tout le chantier » du visa sur un chantier décidé aussi entreprise par entreprise : retirées (les
+  -- entreprises sans ligne à elles redeviennent à trier ; les décisions des autres restent).
+  delete from public.project_company_triage l
+  where v_est_visa and l.company_id is null and l.liasse = p_geste and l.project_id = any (v_projets)
+    and exists (select 1 from public.project_company_triage o where o.project_id = l.project_id and o.origine = 'entreprise');
+  get diagnostics v_c = row_count;
+  if v_c = 0 and v_total is null then
     raise exception 'rien à annuler : ce geste est déjà défait ou remplacé' using errcode = 'P0002';
   end if;
 
@@ -1744,14 +1768,16 @@ begin
     v_n := v_n + 1;
   end loop;
 
-  if v_visas is not null then
-    update public.triage_visas v set annule_at = coalesce(v.annule_at, now()) where v.id = any (v_visas);
+  if v_visas is not null or (v_est_visa and v_c > 0) then
+    update public.triage_visas v set annule_at = coalesce(v.annule_at, now())
+    where v.id = any (coalesce(v_visas, '{}'::uuid[]) || case when v_est_visa and v_c > 0 then array[p_geste] else '{}'::uuid[] end);
   end if;
   foreach v_p in array v_projets loop
     perform public.tri_resumer(v_p);
   end loop;
 
-  return jsonb_build_object('n', v_n, 'deja', greatest(v_total - v_n, 0), 'brouillons_rendus', v_rendus, 'chantiers', to_jsonb(v_projets));
+  return jsonb_build_object('n', v_n + v_c, 'deja', greatest(coalesce(v_total, 0) - v_n, 0), 'brouillons_rendus', v_rendus,
+    'chantiers', to_jsonb(v_projets));
 end;
 $$;
 
@@ -1759,8 +1785,9 @@ $$;
 -- L'ancien chemin ne détruit plus les décisions par entreprise d'un visa du nouveau chemin
 
 -- undo_liasse (« Annuler » d'un visa dans l'ancien Tri et le registre de Projets), même signature, même réponse {n, deja}
--- (n : chantiers rendus) : les lignes d'entreprise d'un visa écrit par tri_mettre_de_cote s'annulent par
--- tri_annuler_geste ; puis, comme avant, les décisions de l'ancien chemin encore intactes à ce visa (visa de l'ancien Tri,
+-- (n : chantiers rendus) : les lignes d'entreprise d'un visa écrit par tri_mettre_de_cote, et les lignes « pour tout le
+-- chantier » d'un visa restées sur un chantier décidé depuis entreprise par entreprise, s'annulent par tri_annuler_geste
+-- (sans effacer project_triage, que le garde-fou protège) ; puis, comme avant, les décisions de l'ancien chemin encore intactes à ce visa (visa de l'ancien Tri,
 -- ou partie d'un visa du nouveau chemin revenue par une annulation de l'ancien Tri) sont retirées de project_triage (et
 -- recopiées par le déclencheur). Lancé avec la clé de service sur un visa du nouveau chemin, il est refusé (tri_annuler_geste
 -- est réservée à l'équipe connectée), sans rien changer.
@@ -1781,7 +1808,12 @@ begin
   end if;
 
   v_n := 0;
-  if exists (select 1 from public.project_company_triage l where l.geste = p_liasse and l.origine = 'entreprise') then
+  if exists (select 1 from public.project_company_triage l where l.geste = p_liasse and l.origine = 'entreprise')
+    or exists (
+      select 1 from public.project_company_triage l
+      where l.company_id is null and l.liasse = p_liasse
+        and exists (select 1 from public.project_company_triage o where o.project_id = l.project_id and o.origine = 'entreprise')
+    ) then
     -- Comme tri_annuler_geste : un membre connecté seulement (contrôle explicite, la clé de service n'a pas d'utilisateur).
     if not coalesce((select public.is_team_member()), false) then
       raise exception 'visa du nouveau chemin : réservé à un membre de l''équipe connecté' using errcode = '42501';
@@ -1820,5 +1852,6 @@ revoke execute on function public.chantiers_rail(uuid[]) from public, anon;
 grant execute on function public.tri_decider(uuid, uuid[], text, text, text, date, boolean) to authenticated;
 grant execute on function public.tri_mettre_de_cote(text, uuid[], uuid[]) to authenticated;
 grant execute on function public.tri_annuler_geste(uuid) to authenticated;
-revoke all on public.tri_par_entreprise from anon;
+revoke all on public.tri_par_entreprise from anon, authenticated, service_role;
+grant select on public.tri_par_entreprise to authenticated, service_role;
 grant execute on function public.chantiers_rail(uuid[]) to authenticated, service_role;

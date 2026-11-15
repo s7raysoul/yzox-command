@@ -54,10 +54,10 @@ begin
   select * into r from public.app_settings;
   assert r.daily_collect_changed_by = p and r.daily_collect_changed_at = now(), 'valeur inchangée : date et auteur du dernier vrai changement';
 
-  -- Remise en marche sans auteur donné ni utilisateur connecté : l'ancien auteur n'est pas repris.
-  update public.app_settings set daily_collect_enabled = true where id;
+  -- Remise en marche par la même personne, auteur passé par le client admin (identique à l'ancien) : il reste.
+  update public.app_settings set daily_collect_enabled = true, daily_collect_changed_by = p where id;
   select * into r from public.app_settings;
-  assert r.daily_collect_enabled and r.daily_collect_changed_by is null and r.daily_collect_changed_at = now(), 'remise en marche, auteur inconnu';
+  assert r.daily_collect_enabled and r.daily_collect_changed_by = p and r.daily_collect_changed_at = now(), 'remise en marche, même auteur';
 
   -- Avec un utilisateur connecté (session de l'équipe) et sans auteur donné : lui.
   perform set_config('request.jwt.claims', json_build_object('sub', m, 'role', 'authenticated')::text, true);
@@ -65,6 +65,12 @@ begin
   select * into r from public.app_settings;
   assert r.daily_collect_changed_by = m, 'auteur : l''utilisateur connecté';
   perform set_config('request.jwt.claims', '', true);
+
+  -- Le compte de l'auteur supprimé : la suppression passe, l'auteur est vidé, la position et la date restent.
+  delete from auth.users where id = m;
+  select * into r from public.app_settings;
+  assert not r.daily_collect_enabled and r.daily_collect_changed_by is null and r.daily_collect_changed_at = now(),
+    'compte de l''auteur supprimé : auteur vidé';
 end;
 $$;
 

@@ -42,6 +42,19 @@ begin
   assert not has_table_privilege('anon', 'public.project_company_triage', 'select')
     and not has_table_privilege('anon', 'public.tri_par_entreprise', 'select'), 'visiteurs : rien';
   assert (select count(*) from pg_policy where polrelid = 'public.project_company_triage'::regclass) = 1, 'une seule règle : la lecture';
+  -- Tour 3 : la clé de service non plus n'écrit pas directement ; l'origine n'a pas de valeur par défaut ; la vue de la file
+  -- se lit seulement.
+  assert not has_table_privilege('service_role', 'public.project_company_triage', 'insert')
+    and not has_table_privilege('service_role', 'public.project_company_triage', 'update')
+    and not has_table_privilege('service_role', 'public.project_company_triage', 'delete')
+    and has_table_privilege('service_role', 'public.project_company_triage', 'select'), 'serveur : lecture seule';
+  assert (select column_default is null from information_schema.columns
+          where table_schema = 'public' and table_name = 'project_company_triage' and column_name = 'origine'), 'origine sans défaut';
+  assert has_table_privilege('authenticated', 'public.tri_par_entreprise', 'select')
+    and not has_table_privilege('authenticated', 'public.tri_par_entreprise', 'insert')
+    and not has_table_privilege('authenticated', 'public.tri_par_entreprise', 'update')
+    and not has_table_privilege('authenticated', 'public.tri_par_entreprise', 'delete')
+    and not has_table_privilege('authenticated', 'public.tri_par_entreprise', 'truncate'), 'vue de la file : lecture seule';
   assert (select bool_and(prosecdef and proconfig @> array['search_path=""']) from pg_proc
           where oid in ('public.tri_decider(uuid, uuid[], text, text, text, date, boolean)'::regprocedure,
             'public.tri_mettre_de_cote(text, uuid[], uuid[])'::regprocedure, 'public.tri_annuler_geste(uuid)'::regprocedure)),
@@ -604,7 +617,8 @@ begin
   begin
     delete from public.project_triage where project_id = q2;
     assert false, 'S2 : effacement par l''ancien chemin refusé';
-  exception when object_not_in_prerequisite_state then null;
+  exception when object_not_in_prerequisite_state then
+    assert sqlerrm = 'Ce chantier a des décisions prises pour une seule entreprise : annulez-les d''abord.', 'S2 : message lisible';
   end;
   assert pg_temp.etape(q2, array[a]) = 'garde', 'S2 : la décision de A reste';
 
@@ -676,6 +690,83 @@ end;
 $$;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"e5a40000-0000-4000-8000-00000000a001","role":"authenticated"}', true);
+
+-- 6 quater. Tour 3 : visa de l'ancien Tri annulé après une décision par entreprise (3) ; compte de l'auteur supprimé (4) ;
+-- suppression d'une entreprise par la clé de service (5).
+reset role;
+insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data) values
+  ('e5a40000-0000-4000-8000-00000000a004', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'essai-tri-4@exemple.local', '{"full_name":"[Essai] Membre parti"}');
+update public.profiles set role = 'membre' where id = 'e5a40000-0000-4000-8000-00000000a004';
+insert into public.companies (id, name, cfc_codes, cantons, is_active) values
+  ('00000000-0000-4000-8000-0000000021c1', '[Essai] G supprimée par le serveur', '{9911}', '{VD}', true);
+insert into public.projects (id, source, source_ref, kind, canton, commune, title, architect, inquiry_end)
+select x.id::uuid, 'vd_camac', '[Essai] ' || x.ref, 'enquete', 'VD', 'Vevey', '[Essai] ' || x.ref, x.archi,
+  (now() at time zone 'Europe/Zurich')::date + 20
+from (values
+  ('00000000-0000-4000-8000-0000000022b1', 'V1 visa de l''ancien Tri, puis A garde', null),
+  ('00000000-0000-4000-8000-0000000022b2', 'V2 gardé par un membre qui part', 'Bureau Essai SA'),
+  ('00000000-0000-4000-8000-0000000022b3', 'V3 décision d''une entreprise supprimée par le serveur', 'Bureau Essai SA')
+) as x(id, ref, archi);
+insert into public.project_analyses (project_id, summary, size, trades, model)
+select p.id, '[Essai]', 'petit', '[{"cfc": "9911", "confidence": "haute"}]'::jsonb, '[Essai]'
+from public.projects p where p.id::text like '00000000-0000-4000-8000-0000000022b%';
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"e5a40000-0000-4000-8000-00000000a004","role":"authenticated"}', true);
+do $$
+declare
+  a constant uuid := '00000000-0000-4000-8000-0000000021a0';
+  b constant uuid := '00000000-0000-4000-8000-0000000021b0';
+  g constant uuid := '00000000-0000-4000-8000-0000000021c1';
+  v1 constant uuid := '00000000-0000-4000-8000-0000000022b1';
+  v2 constant uuid := '00000000-0000-4000-8000-0000000022b2';
+  v3 constant uuid := '00000000-0000-4000-8000-0000000022b3';
+  v jsonb;
+  u jsonb;
+  geste uuid;
+begin
+  -- 3. Visa « sans personne à joindre » de l'ancien Tri sur V1, puis A garde V1 pour elle seule, puis on annule le visa.
+  v := public.decide_liasse('sans_contact', array[v1], (now() at time zone 'Europe/Zurich')::date);
+  perform public.tri_decider(v1, array[a], 'garder');
+  assert pg_temp.etape(v1, array[b]) = 'mis_de_cote', '3 : B mise de côté par le visa';
+  u := public.undo_liasse((v ->> 'liasse')::uuid);
+  assert (u ->> 'n')::int = 1 and (u ->> 'deja')::int = 0, format('3 : undo_liasse rend le chantier (%s)', u);
+  assert pg_temp.etape(v1, array[b]) = 'en_bloc' and pg_temp.etape(v1, array[a]) = 'garde', '3 : B de nouveau à mettre de côté, A gardée';
+  assert not exists (select 1 from public.project_company_triage where project_id = v1 and company_id is null), '3 : plus de ligne du visa';
+  assert (select decision = 'garder' and company_ids = array[a] from public.project_triage where project_id = v1), '3 : résumé « garder » pour A';
+  assert (select annule_at is not null from public.triage_visas where id = (v ->> 'liasse')::uuid), '3 : visa annulé';
+
+  -- 4. Un membre garde V2 pour A, puis son compte est supprimé (ci-dessous).
+  select (public.tri_decider(v2, array[a], 'garder') ->> 'geste')::uuid into geste;
+  perform set_config('erigo.essai_geste', geste::text, true);
+  perform public.tri_decider(v3, array[g], 'garder');
+end;
+$$;
+reset role;
+delete from auth.users where id = 'e5a40000-0000-4000-8000-00000000a004';
+-- 5. La clé de service supprime une entreprise : ses lignes partent en cascade malgré l'écriture directe retirée.
+set local role service_role;
+delete from public.companies where id = '00000000-0000-4000-8000-0000000021c1';
+reset role;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"e5a40000-0000-4000-8000-00000000a001","role":"authenticated"}', true);
+do $$
+declare
+  a constant uuid := '00000000-0000-4000-8000-0000000021a0';
+  b constant uuid := '00000000-0000-4000-8000-0000000021b0';
+  v2 constant uuid := '00000000-0000-4000-8000-0000000022b2';
+  u jsonb;
+begin
+  assert (select decided_by is null and origine = 'entreprise' from public.project_company_triage where project_id = v2 and company_id = a),
+    '4 : la ligne de A reste une décision par entreprise, auteur vidé';
+  assert not exists (select 1 from public.project_company_triage where project_id = v2 and company_id is null),
+    '4 : pas recopiée en décision pour tout le chantier';
+  assert pg_temp.etape(v2, array[b]) = 'nouveau', '4 : B toujours à trier';
+  u := public.tri_annuler_geste(current_setting('erigo.essai_geste')::uuid);
+  assert (u ->> 'n')::int = 1, '4 : le geste s''annule encore';
+  assert not exists (select 1 from public.project_company_triage where company_id = '00000000-0000-4000-8000-0000000021c1'),
+    '5 : lignes de l''entreprise supprimée parties';
+end;
+$$;
 
 -- 8. La promesse centrale : chaque nombre est le nombre de lignes de sa liste, pour toutes les entreprises, chacune, et A
 -- avec B ; encore_a_trier compris.
