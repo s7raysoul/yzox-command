@@ -23,6 +23,7 @@ import {
   type Phrase,
 } from "@/chantiers/aujourdhui";
 import { formatChf } from "@/offers/outcomes";
+import { nomDevis } from "@/chantiers/chantiers";
 import { appartient, ETAPES, type ChiffresDuJour, type Etape, type LigneChantier } from "@/chantiers/rail";
 import { Carte, LienCarte } from "@/kit/carte";
 import { RailEtapes } from "@/kit/etapes";
@@ -217,15 +218,14 @@ export function aFaire(vue: { devis: LigneChantier[]; questions: LigneChantier[]
   const liste: AFaire[] = [];
   const detail = (l: LigneChantier) => [titreAffiche(l), noms(l.entreprises)].filter(Boolean).join(", ");
   for (const l of vue.devis) {
-    const client = nomClient(l.client);
     const aCompleter = appartient(l, "devis_a_completer");
     liste.push({
       cle: `devis:${l.cle}`,
       icone: "devis",
-      // Le lieu, puis le client (une seule forme partout : accueil, liste, colonnes, page du chantier).
-      titre: `Devis ${l.commune ?? client ?? ""}`.trim(),
+      // Le lieu, puis « devis n° … », puis le client (nomDevis : une seule forme partout).
+      titre: nomDevis(l).lieu,
       etat: aCompleter ? prixACompleter(Math.max(1, l.devis?.prixManquants ?? l.prixManquants)) : "Pas envoyé",
-      sousTitre: [l.commune ? client : null, detail(l)].filter(Boolean).join(", "),
+      sousTitre: [majuscule(nomDevis(l).suite), detail(l)].filter(Boolean).join(", "),
       // « 1 prix à compléter · CHF 136.80 HT pour l'instant » : le hors taxe (décision 7g), dit provisoire tant qu'un prix manque.
       montant: l.devis?.ht != null ? montantProvisoire(formatChf(l.devis.ht), aCompleter) : undefined,
       presse: true,
@@ -296,7 +296,7 @@ export function Raccourcis({ items, prets, enAttente, manques }: { items: AFaire
           <Raccourci key={a.cle} href={a.href} icone={ICONES_A_FAIRE[a.icone]} titre={a.titre} detail={a.montant ? `${a.etat} · ${a.montant}` : a.etat} className="max-w-[300px]" />
         ))}
         {autres > 0 && <Raccourci href="/a-valider" icone={Mail} titre={autres === 1 ? "Voir l'autre" : `Voir les ${autres} autres`} />}
-        {enAttente > 0 && <Raccourci href="/a-valider" icone={Hourglass} titre={titreBloquees(enAttente)} detail={`Il manque ${manques}.`} className="max-w-[300px]" />}
+        {enAttente > 0 && <Raccourci href="/a-valider" icone={Hourglass} titre={titreBloquees(enAttente)} detail={manques} className="max-w-[300px]" />}
       </div>
     </section>
   );

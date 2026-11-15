@@ -9,6 +9,7 @@ import { UUID_RE } from "@/lib/validation";
 import { keepProject, type TriageResult } from "../(coque)/tri/actions";
 import { lireAnnonce, type Annonce } from "./reprise";
 import { remettreAvec, type ApresReprise } from "./reprise-serveur";
+import type { SuiteGarde } from "./suite-garde";
 
 // Gestes de la nouvelle interface qui manquent aux actions du Tri (tri/actions.ts : keepProject, discardProject,
 // snoozeProject, undoDecision, decideLiasse, undoLiasse, appelées telles quelles) : garder d'un appui, lire un groupe à mettre
@@ -34,12 +35,29 @@ const MAX_GROUPE = 300;
  * (entreprisesChantier.cochee : actives, pertinentes, dont c'est le lot, qui n'ont pas déjà écrit) ou choisies dans « Changer »,
  * puis keepProject tel quel. Rend les entreprises gardées, pour le message.
  */
-export async function garderChantier(projectId: string, entreprises: string[]): Promise<TriageResult & { entreprises?: string[] }> {
+export async function garderChantier(projectId: string, entreprises: string[]): Promise<TriageResult & { entreprises?: string[]; suite?: SuiteGarde }> {
   if (typeof projectId !== "string" || !UUID_RE.test(projectId)) return { error: "Projet introuvable." };
   const ids = Array.isArray(entreprises) ? [...new Set(entreprises.map(String))].filter((id) => UUID_RE.test(id)) : [];
   if (ids.length === 0) return { error: "Aucune entreprise n'est cochée : choisissez pour qui le garder." };
   const resultat = await keepProject(projectId, ids);
-  return resultat.error ? resultat : { ...resultat, entreprises: ids };
+  if (resultat.error) return resultat;
+  return { ...resultat, entreprises: ids, suite: await suiteDeGarde(resultat) };
+}
+
+/**
+ * Ce qui se passe vraiment après « Garder » (B5), pour le dire dans le message : l'offre à préparer (appel d'offres) ; la
+ * lettre qui se prépare, à l'architecte, au requérant ou au propriétaire (pas d'architecte connu), ou sans personne à qui
+ * l'envoyer ; la lettre commune qui existait déjà ; les entreprises qui ont déjà écrit ; la rédaction qui n'a pas pu démarrer.
+ */
+async function suiteDeGarde(r: TriageResult): Promise<SuiteGarde> {
+  if (r.tender) return "offre";
+  if (!r.contact) return "deja_ecrit";
+  if (r.contact.status === "erreur") return "echec";
+  if (!r.undo?.createdContactId) return "existe";
+  const { supabase } = await requireUser();
+  const { data } = await supabase.from("project_contacts").select("recipient_kind, channel").eq("id", r.contact.id).maybeSingle();
+  if (!data?.channel) return "sans_destinataire";
+  return data.recipient_kind === "requerant" ? "lettre_requerant" : data.recipient_kind === "proprietaire" ? "lettre_proprietaire" : "lettre_architecte";
 }
 
 export type ChantierDuGroupe = {

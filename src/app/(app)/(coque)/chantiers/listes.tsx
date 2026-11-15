@@ -3,11 +3,11 @@
 import { ChevronRight, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { actionGarde, aRendre, bannieresGarde, echeanceLigne, etatContacte, etatDevis, lienChantier, nomLigne, RAISONS_ECART, type AutreListe } from "@/chantiers/chantiers";
+import { actionGarde, aRendre, bannieresGarde, echeanceLigne, etatContacte, besoinFiche, etatDevis, lienChantier, nomDevis, nomLigne, RAISONS_ECART, type AutreListe } from "@/chantiers/chantiers";
 import { deNom } from "@/chantiers/aujourdhui";
 import { texteEnvoi } from "@/offers/texte-envoi";
 import type { EtatsEnvoi } from "@/chantiers/envois-suspens";
-import { montantProvisoire, nomClient, titreAffiche } from "@/chantiers/aujourdhui";
+import { majuscule, montantProvisoire, titreAffiche } from "@/chantiers/aujourdhui";
 import { appartient, type Etape, type LigneChantier } from "@/chantiers/rail";
 import { formatChf } from "@/offers/outcomes";
 import { Bouton } from "@/kit/bouton";
@@ -57,9 +57,8 @@ export function proprietesSuivi(l: LigneChantier, etape: Etape, jour: string, no
     case "signe": {
       const montant = l.devis?.ht != null ? montantProvisoire(formatChf(l.devis.ht), appartient(l, "devis_a_completer")) : null;
       const etat = etatDevis(l, jour);
-      // Le lieu, puis le client : une seule forme partout (accueil, liste, colonnes, page).
-      const client = nomClient(l.client);
-      return { ...commun, objet: [client, titreAffiche(l)].filter(Boolean).join(", ") || null, droite: montant ? { texte: montant.replace(" pour l'instant", "") } : null, etat };
+      // Le lieu, puis « devis n° … », puis le client : une seule forme partout (nomDevis).
+      return { ...commun, lieu: nomDevis(l).lieu, objet: [majuscule(nomDevis(l).suite), titreAffiche(l)].filter(Boolean).join(", "), droite: montant ? { texte: montant.replace(" pour l'instant", "") } : null, etat };
     }
     default:
       return commun;
@@ -81,6 +80,7 @@ export function LignesSuivies({
   vide,
   envois = {},
   fiches = {},
+  entreprisesDesLettres = {},
   tenir = true,
 }: {
   etape: Etape;
@@ -93,6 +93,8 @@ export function LignesSuivies({
   envois?: EtatsEnvoi;
   /** Adresse de la fiche de chaque entreprise (bannière des coordonnées). */
   fiches?: Record<string, string>;
+  /** L'entreprise de la lettre de chaque ligne (identifiant de la lettre → entreprise), pour nommer la bonne fiche. */
+  entreprisesDesLettres?: Record<string, string>;
   /**
    * Les lignes décidées dans Nouveau y restent tenues le temps de leur message : ici, elles ne s'affichent pas une seconde
    * fois, tant que Nouveau est à l'écran (colonnes de l'ordinateur). Sans Nouveau à l'écran (une seule étape au téléphone),
@@ -116,7 +118,7 @@ export function LignesSuivies({
       </p>
     );
   }
-  const bannieres = etape === "garde" ? bannieresGarde(visibles) : [];
+  const bannieres = etape === "garde" ? bannieresGarde(visibles, entreprisesDesLettres) : [];
   return (
     <>
       {/* Une seule bannière pour la cause commune, en tête (G1) : les lignes disent ensuite l'action, sans répéter la cause. */}
@@ -137,10 +139,6 @@ export function LignesSuivies({
   );
 }
 
-/** « 1 lettre se débloque », « 3 lettres en ont besoin ». */
-function lettresQui(n: number, debloque: boolean) {
-  return `${n === 1 ? "1 lettre" : `${n} lettres`} ${debloque ? (n === 1 ? "se débloque" : "se débloquent") : n === 1 ? "en a besoin" : "en ont besoin"}`;
-}
 
 /**
  * La cause commune des gardés, dite une fois : les coordonnées d'une entreprise (sa fiche) qui manquent à ses lettres. Une
@@ -152,7 +150,7 @@ function BanniereFiches({
   fiches,
   surTuile,
 }: {
-  bannieres: { companyId: string; n: number; debloque: boolean }[];
+  bannieres: { companyId: string; n: number; offres: number; debloque: boolean }[];
   noms: (ids: readonly string[]) => string;
   fiches: Record<string, string>;
   surTuile: boolean;
@@ -161,12 +159,13 @@ function BanniereFiches({
   const seule = bannieres.length === 1 ? bannieres[0] : null;
   const n = bannieres.reduce((t, b) => t + b.n, 0);
   const debloque = bannieres.every((b) => b.debloque);
+  const offres = bannieres.reduce((t, b) => t + b.offres, 0);
   return (
     <div className={surTuile ? "rounded-tuile bg-action-douce px-3 py-2.5" : "bg-action-douce/60 px-[18px] py-3"}>
       <p className="text-second font-semibold text-encre">
         {seule
-          ? `Complétez une fois les coordonnées ${noms([seule.companyId]) ? deNom(noms([seule.companyId])) : "de l'entreprise"} : ${lettresQui(seule.n, seule.debloque)}.`
-          : `Complétez une fois les coordonnées de ces entreprises : ${lettresQui(n, debloque)}.`}
+          ? `Complétez une fois les coordonnées ${noms([seule.companyId]) ? deNom(noms([seule.companyId])) : "de l'entreprise"} : ${besoinFiche(seule.n, seule.offres, seule.debloque)}.`
+          : `Complétez une fois les coordonnées de ces entreprises : ${besoinFiche(n, offres, debloque)}.`}
       </p>
       {seule ? (
         <Link href={lien(seule.companyId)} className="inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
@@ -183,7 +182,7 @@ function BanniereFiches({
               >
                 {noms([b.companyId]) || "Fiche"}
                 <ChevronRight aria-hidden className="size-4" />
-                <span className="sr-only">{`: compléter la fiche (${lettresQui(b.n, b.debloque)})`}</span>
+                <span className="sr-only">{`: compléter la fiche (${besoinFiche(b.n, b.offres, b.debloque)})`}</span>
               </Link>
             </li>
           ))}

@@ -559,6 +559,22 @@ export function manquesDesBloquees(lignes: readonly Pick<LigneChantier, "lettre"
   return `${sortes.slice(0, -1).join(", ")} ou ${sortes[sortes.length - 1]}`;
 }
 
+/**
+ * La phrase sous « 9 lettres et offres bloquées », reliée à la bannière des Gardés (même lecture, même compte) : « Dont 5
+ * offres qui attendent vos coordonnées ; il manque aussi à qui écrire ou des informations. » Sans coordonnées en cause :
+ * « Il manque à qui écrire ou des informations. »
+ */
+export function detailBloquees(lignes: readonly Pick<LigneChantier, "lettre" | "sorte">[]) {
+  const coordonnees = lignes.filter((l) => (l.lettre?.manques.fiche ?? 0) > 0);
+  if (coordonnees.length === 0) return `Il manque ${manquesDesBloquees(lignes) ?? "à qui écrire ou une information"}.`;
+  const n = coordonnees.length;
+  const offres = coordonnees.filter((l) => l.lettre?.sorte === "offre").length;
+  const quoi = offres === n ? `offre${n > 1 ? "s" : ""}` : offres === 0 ? `lettre${n > 1 ? "s" : ""}` : "lettres et offres";
+  const autres = [lignes.some((l) => l.lettre?.manques.destinataire) ? "à qui écrire" : null, lignes.some((l) => (l.lettre?.manques.texte ?? 0) > 0) ? "des informations" : null].filter(Boolean);
+  const dont = `Dont ${n} ${quoi} qui ${n > 1 ? "attendent" : "attend"} vos coordonnées`;
+  return autres.length > 0 ? `${dont} ; il manque aussi ${autres.join(" ou ")}.` : `${dont}.`;
+}
+
 /** « de Chauffage », « d'Uniform », « d'APS Concept Carrelage » : la préposition, élidée devant une voyelle ou un h muet. */
 export function deNom(nom: string) {
   return `${prepositionDe(nom)}${nom.trim()}`;

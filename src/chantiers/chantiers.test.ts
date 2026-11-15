@@ -303,10 +303,43 @@ test("gardés : une bannière par entreprise dont les coordonnées manquent ; «
       l("e", "c3", null),
     ]),
     [
-      { companyId: "c1", n: 2, debloque: true },
-      { companyId: "c2", n: 1, debloque: false },
+      { companyId: "c1", n: 2, offres: 0, debloque: true },
+      { companyId: "c2", n: 1, offres: 0, debloque: false },
     ],
   );
+});
+
+test("bannière des coordonnées : l'entreprise de la lettre, jamais la première de la liste ; le mot juste (B3, B4)", async () => {
+  const { bannieresGarde, besoinFiche } = await import("./chantiers");
+  const m = { destinataire: false, fiche: 1, texte: 0 };
+  // company_ids trié par identifiant : « c1 » vient en tête, mais la lettre (l'offre) est celle de c9.
+  const multi = ligne({ cle: "a", etape: "garde", sorte: "appel_offres", entreprises: ["c1", "c9"], lettre: { id: "d9", sorte: "offre", manques: m } });
+  assert.deepEqual(bannieresGarde([multi], { d9: "c9" }), [{ companyId: "c9", n: 1, offres: 1, debloque: true }]);
+  assert.deepEqual(bannieresGarde([multi]), [], "entreprise de la lettre inconnue et plusieurs entreprises : on ne devine pas");
+  assert.equal(besoinFiche(5, 5, false), "5 offres en ont besoin");
+  assert.equal(besoinFiche(1, 0, true), "1 lettre se débloque");
+  assert.equal(besoinFiche(3, 1, false), "3 lettres et offres en ont besoin");
+});
+
+test("lettres et offres bloquées : la phrase relie le compte d'Aujourd'hui à celui de la bannière (B3)", async () => {
+  const { detailBloquees } = await import("./aujourdhui");
+  const avec = (sorte: "offre" | "prise_de_contact", destinataire: boolean, fiche: number, texte: number) =>
+    ligne({ sorte: sorte === "offre" ? "appel_offres" : "enquete", lettre: { id: "x", sorte, manques: { destinataire, fiche, texte } } });
+  assert.equal(
+    detailBloquees([avec("offre", false, 1, 0), avec("offre", false, 2, 3), avec("prise_de_contact", true, 0, 0)]),
+    "Dont 2 offres qui attendent vos coordonnées ; il manque aussi à qui écrire ou des informations.",
+  );
+  assert.equal(detailBloquees([avec("offre", false, 1, 0)]), "Dont 1 offre qui attend vos coordonnées.");
+  assert.equal(detailBloquees([avec("prise_de_contact", true, 0, 2)]), "Il manque à qui écrire ou des informations.");
+});
+
+test("devis : une seule forme, le lieu, puis « devis n° », puis le client (B2)", async () => {
+  const { nomDevis, phraseEtat } = await import("./chantiers");
+  const devis = { numero: "2026-001", statut: "brouillon", ht: 136.8, ttc: null, prixManquants: 1 } as unknown as LigneChantier["devis"];
+  const l = ligne({ etape: "devis", sorte: "devis_plans", commune: "[Essai] Lieu", client: "[Essai] Client", devis });
+  assert.deepEqual(nomDevis(l), { lieu: "[Essai] Lieu", suite: "devis n° 2026-001, [Essai] Client" });
+  assert.deepEqual(nomDevis({ ...l, commune: null }), { lieu: "[Essai] Client", suite: "devis n° 2026-001" });
+  assert.match(phraseEtat(l, JOUR, ""), /^Devis n° 2026-001, \[Essai\] Client : /);
 });
 
 test("écritures propres : commune sans canton recopié, adresse sans commune répétée, téléphones lisibles, devis lieu puis client (M6)", async () => {
@@ -336,4 +369,24 @@ test("contacté : pour un appel d'offres, ce qui est parti, ce sont les question
   assert.match(etatContacte(ao, JOUR).parti, /^Questions envoyées par e-mail/);
   assert.match(etatContacte({ ...ao, envoiPar: null }, JOUR).parti, /^Questions envoyées/);
   assert.match(etatContacte({ ...ao, sorte: "enquete" }, JOUR).parti, /^Lettre envoyée par e-mail/);
+});
+
+test("gardé à plusieurs entreprises : « prête à relire » seulement si la lettre de la ligne ne manque de rien (B7)", async () => {
+  const { actionGarde, pretARelire } = await import("./chantiers");
+  const manque = ligne({ etape: "garde", aRelire: true, sorte: "appel_offres", lettre: { id: "d", sorte: "offre", manques: { destinataire: false, fiche: 1, texte: 0 } } });
+  assert.equal(pretARelire(manque), false);
+  assert.equal(actionGarde(manque, JOUR).texte, "Offre à compléter");
+  assert.equal(etatGarde(manque, JOUR).texte.startsWith("Il manque"), true);
+  const prete = { ...manque, lettre: { id: "d", sorte: "offre" as const, manques: { destinataire: false, fiche: 0, texte: 0 } } };
+  assert.equal(actionGarde(prete, JOUR).texte, "Offre prête à relire");
+});
+
+test("adresse et lieu : la commune n'est retirée que si l'adresse la dit en entier, à la fin ou après un code postal (B9)", async () => {
+  const { adresseEtLieu } = await import("./chantiers");
+  assert.equal(adresseEtLieu("Jaunpassstrasse 26", "Jaun", "FR"), "Jaunpassstrasse 26, Jaun, FR");
+  assert.equal(adresseEtLieu("Chemin de Marly 3", "Marly", "FR"), "Chemin de Marly 3, Marly, FR");
+  assert.equal(adresseEtLieu("Route de Bourguillon 4, 1723 Marly", "Marly", "FR"), "Route de Bourguillon 4, 1723 Marly, FR");
+  assert.equal(adresseEtLieu("1723 Marly, Route de Bourguillon 4", "Marly", "FR"), "1723 Marly, Route de Bourguillon 4, FR");
+  assert.equal(adresseEtLieu("Rue du Centre 1, Chavannes-près-Renens", "Renens", "VD"), "Rue du Centre 1, Chavannes-près-Renens, Renens, VD");
+  assert.equal(adresseEtLieu("route de la Maladière 38, Chavannes-près-Renens", "Chavannes-près-Renens", "VD"), "Route de la Maladière 38, Chavannes-près-Renens, VD");
 });

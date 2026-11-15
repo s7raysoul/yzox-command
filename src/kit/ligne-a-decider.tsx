@@ -73,12 +73,12 @@ export function LigneADecider({
             href={href}
             data-ouvre
             aria-describedby={`${id}-d`}
-            className="min-w-0 text-courant leading-[1.3] font-semibold hyphens-auto [overflow-wrap:break-word] after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
+            className="min-w-0 text-courant leading-[1.3] font-semibold after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
           >
             {titre}
           </Link>
         ) : (
-          <span className="min-w-0 text-courant leading-[1.3] font-semibold hyphens-auto [overflow-wrap:break-word]">{titre}</span>
+          <span className="min-w-0 text-courant leading-[1.3] font-semibold">{titre}</span>
         )}
         {delai && (
           <span className={cn("shrink-0 text-right text-courant font-bold whitespace-nowrap", delai.presse ? "text-presse" : "text-encre")}>{delai.texte}</span>

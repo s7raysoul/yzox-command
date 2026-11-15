@@ -3,7 +3,8 @@
 import { FileX, Hourglass, Layers, RotateCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Fragment, useState, useTransition } from "react";
-import { delaiCourt, ecartJours, jourMois, jourRelatif, lotsEnClair, motBlocage, MOTS_GROUPE, nomClient, titreAffiche } from "@/chantiers/aujourdhui";
+import { delaiCourt, ecartJours, jourMois, jourRelatif, lotsEnClair, motBlocage, majuscule, MOTS_GROUPE, titreAffiche } from "@/chantiers/aujourdhui";
+import { nomDevis } from "@/chantiers/chantiers";
 import type { LigneChantier } from "@/chantiers/rail";
 import { Bouton } from "@/kit/bouton";
 import { BoutonCarte, Carte, LienCarte } from "@/kit/carte";
@@ -283,7 +284,7 @@ export function CarteARelire({
           pastille={<Hourglass />}
           titre={titreBloquees(enAttente)}
           titreSurDeuxLignes
-          sousTitre={`Il manque ${manques}.`}
+          sousTitre={manques}
           sousTitreEntier
           fleche
           href="/a-valider"
@@ -297,13 +298,12 @@ export function CarteARelire({
 /** Tuile d'un devis dans la colonne Devis de l'ordinateur, avec « Ne pas l'envoyer » quand il est prêt et jamais envoyé. */
 export function TuileDevis({ l, href, qui, montant }: { l: LigneChantier; href: string; qui: string; montant: string | null }) {
   const { nePasEnvoyer } = useDecisions();
-  const client = nomClient(l.client);
   const blocage = motBlocage({ blocage: l.blocage, prixManquants: l.devis?.prixManquants ?? l.prixManquants });
   const pret = l.listes.includes("devis_a_envoyer") || l.listes.includes("devis_a_completer");
   return (
     <div className="rounded-tuile bg-carte-2">
       <Tuile
-        titre={l.commune ?? client ?? l.titre ?? "Devis"}
+        titre={nomDevis(l).lieu}
         sousTitre={
           <>
             {/* Le même texte que la carte du téléphone : « 1 prix à compléter · CHF 136.80 HT pour l'instant ». */}
@@ -314,7 +314,7 @@ export function TuileDevis({ l, href, qui, montant }: { l: LigneChantier; href: 
                 {montant && <Montant texte={montant} />}
               </span>
             )}
-            {l.commune && client && <span className="block font-semibold text-encre">{client}</span>}
+            <span className="block font-semibold text-encre">{majuscule(nomDevis(l).suite)}</span>
             {titreAffiche(l) && <span className="line-clamp-2">{titreAffiche(l)}</span>}
             {qui && <span className="mt-0.5 block font-semibold text-encre">{qui}</span>}
           </>

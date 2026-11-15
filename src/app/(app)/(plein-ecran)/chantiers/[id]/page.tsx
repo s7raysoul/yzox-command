@@ -226,6 +226,10 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   // confirmé »), au lieu de « Questions envoyées ».
   const suspendu = ligne?.etape === "contacte" && !envoye ? fiche.brouillons.find((d) => envoiEnSuspens(d)) : undefined;
   const enSuspens = suspendu ? texteEnvoi(etatEnvoi(suspendu)) : null;
+  // « Gardé » sans décision : seule une lettre ou une offre préparée automatiquement l'y range (B1). La page dit pourquoi il
+  // est là ; la barre du bas propose « Écarter ».
+  const sansDecision = ligne?.etape === "garde" && !fiche.decision && !envoye && !fiche.message;
+  const pourquoiLa = sansDecision ? `${ligne?.sorte === "appel_offres" ? "Offre préparée" : "Lettre préparée"} automatiquement${nomsLigne ? ` pour ${nomsLigne}` : ""}, pas encore décidé` : null;
   const delai = ligne ? delaiEnClair(ligne, jour) : null;
   const choisie = choix ? (court.get(choix.id) ?? null) : null;
 
@@ -245,7 +249,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
       <div className="px-5 pt-2.5">
         <h1 className="text-titre [overflow-wrap:anywhere]">{titre}</h1>
         {ligne ? (
-          <p className="mt-1.5 text-[18px] leading-[1.4] font-medium text-encre text-pretty">{insecable(enSuspens ? enSuspens.replace(/…$/, "") : phraseEtat(ligne, jour, nomsLigne, decision, (r) => RAISONS_ECART[r] ?? null))}.</p>
+          <p className="mt-1.5 text-[18px] leading-[1.4] font-medium text-encre text-pretty">{insecable(enSuspens ? enSuspens.replace(/…$/, "") : pourquoiLa ?? phraseEtat(ligne, jour, nomsLigne, decision, (r) => RAISONS_ECART[r] ?? null))}.</p>
         ) : (
           <p className="mt-1.5 text-courant text-encre-2">
             {lu === undefined ? "L'état de ce chantier n'a pas pu être lu : rechargez la page dans un instant." : "Ce chantier n'est sur aucune liste pour l'instant."}
@@ -297,7 +301,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
 
       <OuvrirAncre />
       {fiche.lieu.planifie && <LieuRefresh />}
-      {ligne && <BarreChantier ligne={ligne} action={action} aReprendre={aReprendre} />}
+      {ligne && <BarreChantier ligne={ligne} action={action} aReprendre={aReprendre} sansDecision={sansDecision} />}
     </Decisions>
   );
 }
@@ -574,8 +578,9 @@ function Devis({ fiche, noms, jour, projectId }: { fiche: Fiche; noms: Map<strin
         >
           <FileText aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
           <span className="min-w-0 flex-1">
-            <span className="block text-courant font-semibold">{`${noms.get(q.company_id) ?? "Devis"}, n° ${q.number}`}</span>
-            <span className="block text-second text-encre-2">{`${STATUT_DEVIS(q)}, créé le ${shortDate(q.created_at, jour)}`}</span>
+            {/* Sous le lieu (titre de la page) : « Devis n° 2026-001, Jean-Pierre Kuntzer », la forme de partout (nomDevis). */}
+            <span className="block text-courant font-semibold">{[`Devis n° ${q.number}`, nomClient(q.client_name)].filter(Boolean).join(", ")}</span>
+            <span className="block text-second text-encre-2">{[noms.get(q.company_id), `${STATUT_DEVIS(q)}, créé le ${shortDate(q.created_at, jour)}`].filter(Boolean).join(", ")}</span>
           </span>
         </Link>
       ))}

@@ -27,7 +27,18 @@ const ICONES = { lettre: Mail, offre: FileText, relance: Repeat, devis: FileText
 const COLONNE =
   "min-[760px]:right-[calc(50%-380px)] min-[760px]:left-[calc(50%-380px)] min-[760px]:px-4! lg:right-[calc((100%-var(--menu-largeur)-760px)/2)] lg:left-[calc(var(--menu-largeur)+(100%-var(--menu-largeur)-760px)/2)]";
 
-export function BarreChantier({ ligne, action, aReprendre }: { ligne: LigneChantier; action: ActionSuivante; aReprendre: Reprise | null }) {
+export function BarreChantier({
+  ligne,
+  action,
+  aReprendre,
+  sansDecision = false,
+}: {
+  ligne: LigneChantier;
+  action: ActionSuivante;
+  aReprendre: Reprise | null;
+  /** « Gardé » sans aucune décision (une lettre préparée automatiquement l'y range) : « Écarter » reste proposé. */
+  sansDecision?: boolean;
+}) {
   const { garder, ecarter, plusTard, plusTardPossible, changer, etatDe, cochees, noms, nomsLigne, reprendre, reprise, erreurDe } = useDecisions();
   const etat = etatDe(ligne.cle);
   // Un geste qui a échoué (garder, écarter, plus tard, remettre à trier) le dit juste au-dessus du bouton, jusqu'au geste suivant.
@@ -53,9 +64,12 @@ export function BarreChantier({ ligne, action, aReprendre }: { ligne: LigneChant
     ligne.etape === "garde" && aReprendre && !changerPossible
       ? [{ icone: RotateCcw, label: "Remettre à trier", onClick: () => reprendre(ligne, aReprendre) }]
       : [];
-  const rondChanger = changerPossible ? [{ icone: ArrowLeftRight, label: "Changer", onClick: () => changer(ligne.cle) }] : rondRemettre;
+  // Gardé sans décision (B1) : rien à remettre à trier, mais une sortie, « Écarter » (avec sa raison ; les brouillons sont mis
+  // de côté).
+  const rondEcarter = ligne.etape === "garde" && sansDecision && !etat ? [{ icone: X, label: "Écarter", onClick: () => ecarter(ligne, 0, "page") }] : [];
+  const rondChanger = changerPossible ? [{ icone: ArrowLeftRight, label: "Changer", onClick: () => changer(ligne.cle) }] : rondRemettre.length > 0 ? rondRemettre : rondEcarter;
 
-  if (!action) return changerPossible ? <BarreActions className={COLONNE} secondaires={rondChanger} principal={avecErreur(<span />)} /> : null;
+  if (!action) return changerPossible || rondEcarter.length > 0 ? <BarreActions className={COLONNE} secondaires={rondChanger} principal={avecErreur(<span />)} /> : null;
 
   if (action.sorte === "decider") {
     // La décision vient d'être prise (son message est là) : l'état, et « Changer » pour un « Garder ».

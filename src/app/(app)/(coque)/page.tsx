@@ -7,6 +7,7 @@ import {
   donneesPhrase,
   listeNoms,
   phraseDuMatin,
+  detailBloquees,
   manquesDesBloquees,
   montantProvisoire,
   rangerAujourdhui,
@@ -127,7 +128,9 @@ export default async function AujourdhuiPage() {
   );
   const items = aFaire(vue, jour, noms);
   const manquesLu = manquesDesBloquees(vue.enAttente);
-  const manques = manquesLu ?? "à qui écrire ou une information";
+  // Sous « 9 lettres et offres bloquées » : la phrase qui la relie à la bannière des Gardés (« Dont 5 offres qui attendent vos
+  // coordonnées… »), B3.
+  const manques = detailBloquees(vue.enAttente);
   const prets = pretsDesChiffres(c);
   const detail = detailNouveau(c);
   // Seuls les vrais groupes se mettent de côté en bloc (ceux que decide_liasse vise) ; ce sont ceux des lignes « en_bloc ».

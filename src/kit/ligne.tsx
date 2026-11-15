@@ -1,6 +1,6 @@
 import { Check, ChevronRight, History, X, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { useId } from "react";
+import { Fragment, useId } from "react";
 import { BoutonRond } from "./bouton";
 import { cn } from "./cn";
 import { Pastille } from "./pastille";
@@ -58,17 +58,24 @@ export function deciderPuisGarderLeFocus(event: React.MouseEvent<HTMLButtonEleme
 }
 
 /**
- * Le lieu d'une ligne et son canton (« Corcelles-Cormondrèche, NE ») : le dernier mot du lieu et le canton restent ensemble,
- * jamais « , NE » seul au début d'une ligne dans une colonne étroite.
+ * Le lieu d'une ligne et son canton (« Corcelles - Cormondrèche, NE »). Un nom de lieu ne se coupe jamais en son milieu
+ * (« Payer-ne ») : chaque mot passe à la ligne entier, et un mot plus large que la colonne se tronque avec « … » (son nom
+ * entier reste lu et dans l'infobulle). Le canton suit le dernier mot, jamais seul en début de ligne.
  */
 export function LieuEtCanton({ lieu, canton }: { lieu: string; canton?: string | null }) {
-  // Glués par un caractère invisible (U+2060) et une espace insécable : le canton ne passe jamais seul à la ligne ; un mot trop
-  // long pour la colonne se coupe quand même, sans déborder.
+  const mots = lieu.split(/\s+/).filter(Boolean);
   return (
-    <>
-      {lieu}
-      {canton && <span className="font-normal text-encre-2">{`\u2060,\u00a0${canton}`}</span>}
-    </>
+    <span title={canton ? `${lieu}, ${canton}` : lieu}>
+      {mots.map((mot, i) => (
+        <Fragment key={i}>
+          {i > 0 && " "}
+          <span className="inline-block max-w-full truncate align-top">
+            {mot}
+            {i === mots.length - 1 && canton && <span className="font-normal text-encre-2">{`, ${canton}`}</span>}
+          </span>
+        </Fragment>
+      ))}
+    </span>
   );
 }
 

@@ -35,6 +35,7 @@ import { garderChantier, lireGroupe, remettreATrier, type ChantierDuGroupe } fro
 import { annulerPile, etatApresEchec, pileApresChangement, planChangement, type Pas } from "./changer";
 import { placerLignes } from "./places";
 import { avisPortee, entreprisesDuGeste } from "./regle";
+import { texteSuiteGarde, type SuiteGarde } from "./suite-garde";
 import { texteApresReprise, texteConfirmation, texteSuppression, type Reprise } from "./reprise";
 
 // Module commun des décisions (lot 3) : les gestes d'Aujourd'hui (cartes du téléphone et colonnes de l'ordinateur, rendues
@@ -77,7 +78,7 @@ export type EnPlace = {
   epinglee?: boolean;
   aRetirer?: boolean;
 };
-type Resultat = TriageResult & { entreprises?: string[]; reseau?: boolean };
+type Resultat = TriageResult & { entreprises?: string[]; reseau?: boolean; suite?: SuiteGarde };
 
 type Contexte = {
   /** Lignes à montrer : celles de la lecture, avec les lignes décidées restées à leur place (elles comptent dans le plafond). */
@@ -299,6 +300,8 @@ export function Decisions({
       motsAttendus: string[];
       /** « Garder Onex » : pour dire l'erreur sur la ligne. */
       geste: string;
+      /** Le message juste une fois la réponse arrivée (ce qui s'est vraiment passé) ; null : le premier reste. */
+      texteApres?: (r: Resultat) => string | null;
     }) => {
       const { ligne, liste, index, decision, texte } = args;
       const cle = ligne.cle;
@@ -352,9 +355,12 @@ export function Decisions({
         }
         majSi(cle, jeton, { pile: [{ undo: r.undo, entreprises: r.entreprises ?? args.entreprises }], enCours: false, entreprises: r.entreprises ?? args.entreprises });
         const avis = avisDe(r.message, args.motsAttendus);
-        if (avis) {
+        const apres = args.texteApres?.(r) ?? null;
+        // L'avis du serveur, sinon la suite réelle du geste ; seulement si ce message est encore celui de ce geste.
+        const juste = avis ?? (apres && apres !== texte && affiche ? apres : null);
+        if (juste) {
           ignorerFin = true;
-          montrer(avis, { annuler, onFin: fin, voir: args.voir });
+          montrer(juste, { annuler, onFin: fin, voir: args.voir });
           // L'avis est le message de ce même geste.
           affiche = true;
         }
@@ -377,6 +383,7 @@ export function Decisions({
         // Sur une liste, « Voir » mène au chantier (rangé dans Gardé) ; sur sa propre page, inutile.
         voir: liste === "page" ? undefined : `/chantiers/${projectId}`,
         ecrire: () => garderChantier(projectId, ids),
+        texteApres: (r) => texteGarde(ligne, noms(r.entreprises ?? ids), r.suite),
         motsAttendus: ["Gardé"],
         geste: `Garder ${nomDe(ligne)}`,
       });
@@ -552,11 +559,32 @@ export function Decisions({
       }
       return annulerLigne(place, avant.pile, jeton);
     };
-    montrer(texteGarde(ligne, noms(coches)), { annuler, onFin: () => retirerSi(cle, jeton), voir: liste === "page" ? undefined : `/chantiers/${projectId}` });
+    // Le message de ce changement est-il encore affiché ? Sa suite réelle (B5) ne remplace jamais le message d'un autre geste.
+    let affiche = true;
+    let remplace = false;
+    const texteAvant = texteGarde(ligne, noms(coches));
+    const options = {
+      annuler,
+      onFin: () => {
+        if (remplace) {
+          remplace = false;
+          return;
+        }
+        affiche = false;
+        retirerSi(cle, jeton);
+      },
+      voir: liste === "page" ? undefined : `/chantiers/${projectId}`,
+    };
+    montrer(texteAvant, options);
     void promesse.then((r) => {
       if (annule) return;
       if (!r.error && r.undo) {
         majSi(cle, jeton, { pile: pileApresChangement(avant.pile, plan, r.undo, coches), enCours: false });
+        const apres = texteGarde(ligne, noms(coches), r.suite);
+        if (affiche && apres !== texteAvant) {
+          remplace = true;
+          montrer(apres, options);
+        }
         return;
       }
       const erreur = r.error ?? "Enregistrement impossible : réessayez.";
@@ -1038,7 +1066,9 @@ function datesPlusTard(l: LigneChantier, jour: string): { titre: string; until: 
  * Le message d'un « Garder », avec ce qui se passe ensuite (M3) : un appel d'offres attend son offre ; une mise à l'enquête
  * lance la rédaction de la lettre à l'architecte (keepProject crée la lettre et la fait rédiger).
  */
-function texteGarde(ligne: LigneChantier, noms: string) {
-  const suite = ligne.sorte === "appel_offres" ? "L'offre est à préparer." : "La lettre à l'architecte se prépare.";
-  return `${nomDe(ligne)} gardé${noms ? ` pour ${noms}` : ""}. ${suite}`;
+function texteGarde(ligne: LigneChantier, noms: string, suite?: SuiteGarde | null) {
+  // Avant la réponse du serveur, seul l'appel d'offres a une suite sûre (« L'offre est à préparer ») ; pour une mise à
+  // l'enquête, la suite (lettre qui se prépare, déjà là, déjà écrite, rédaction en échec…) se dit quand la réponse arrive.
+  const apres = texteSuiteGarde(suite ?? (ligne.sorte === "appel_offres" ? "offre" : null));
+  return `${nomDe(ligne)} gardé${noms ? ` pour ${noms}` : ""}.${apres ? ` ${apres}` : ""}`;
 }

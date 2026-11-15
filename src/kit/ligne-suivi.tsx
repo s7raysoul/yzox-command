@@ -72,14 +72,14 @@ export function LigneSuivi({ lieu, canton, droite, objet, echeance, etat, entrep
             data-ouvre
             aria-describedby={`${id}-d`}
             className={cn(
-              "min-w-0 leading-[1.3] font-semibold hyphens-auto [overflow-wrap:anywhere] after:absolute after:inset-0 after:content-[''] focus-visible:outline-none",
+              "min-w-0 leading-[1.3] font-semibold after:absolute after:inset-0 after:content-[''] focus-visible:outline-none",
               surTuile ? "text-[15px] font-bold after:rounded-tuile" : "text-courant",
             )}
           >
             {titre}
           </Link>
         ) : (
-          <span className={cn("min-w-0 leading-[1.3] font-semibold hyphens-auto [overflow-wrap:anywhere]", surTuile ? "text-[15px] font-bold" : "text-courant")}>{titre}</span>
+          <span className={cn("min-w-0 leading-[1.3] font-semibold", surTuile ? "text-[15px] font-bold" : "text-courant")}>{titre}</span>
         )}
         {droite && !surTuile ? (
           <span className={cn("shrink-0 text-right font-bold whitespace-nowrap", surTuile ? "text-[15px]" : "text-courant", droite.presse ? "text-presse" : "text-encre")}>

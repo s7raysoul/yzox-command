@@ -29,6 +29,7 @@ import { ColonnesEtapes } from "@/kit/colonnes-etapes";
 import { cn } from "@/kit/cn";
 import { ETAPES as ETAPES_KIT } from "@/kit/etapes";
 import { lireEnvoisEnSuspens, type EtatsEnvoi } from "@/chantiers/envois-suspens";
+import { lireEntreprisesDesLettres } from "@/chantiers/lettres-entreprises";
 import { EtatVide } from "@/kit/etat-vide";
 import { Decisions, type EntrepriseCourte, type Groupe } from "../../_decisions/decisions";
 import { LectureImpossible } from "../_aujourdhui/a-trier";
@@ -128,6 +129,8 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   // Contacté : les chantiers dont une offre de l'entreprise montrée attend encore la confirmation de son envoi.
   const contactes = autre ? [] : rangerChantiers(page).parEtape.contacte.flatMap((l) => (l.projectId ? [l.projectId] : []));
   const envois = contactes.length > 0 ? await lireEnvoisEnSuspens(supabase, contactes, idChoisi) : {};
+  // Gardé : l'entreprise de la lettre de chaque ligne, pour que la bannière des coordonnées nomme la bonne fiche (B4).
+  const entreprisesDesLettres = autre ? {} : await lireEntreprisesDesLettres(supabase, rangerChantiers(page).parEtape.garde);
   const lecturesReprise = { lu: true };
   const avecReprise = Boolean(autre && AUTRES_LISTES.find((l) => l.code === autre)?.reprendre);
   if (avecReprise) {
@@ -194,9 +197,9 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
         ) : (
           <>
             <div className="flex flex-col gap-3.5 lg:max-w-[760px] lg:gap-5 xl:hidden">
-              <ListeEtape etape={etape} jour={jour} page={page} groupes={groupes} envois={envois} />
+              <ListeEtape etape={etape} jour={jour} page={page} groupes={groupes} envois={envois} entreprisesDesLettres={entreprisesDesLettres} />
             </div>
-            <Tableau jour={jour} page={page} groupes={groupes} choisie={etapeDemandee ? indexEtape : undefined} envois={envois} />
+            <Tableau jour={jour} page={page} groupes={groupes} choisie={etapeDemandee ? indexEtape : undefined} envois={envois} entreprisesDesLettres={entreprisesDesLettres} />
           </>
         )}
       </div>
@@ -285,7 +288,7 @@ const TITRES: Record<Exclude<Etape, "nouveau">, string> = {
 };
 
 /** La liste d'une étape, au téléphone et sur ordinateur moyen. */
-function ListeEtape({ etape, jour, page, groupes, envois }: { etape: Etape; jour: string; page: PageChantiers; groupes: Groupe[]; envois: EtatsEnvoi }) {
+function ListeEtape({ etape, jour, page, groupes, envois, entreprisesDesLettres }: { etape: Etape; jour: string; page: PageChantiers; groupes: Groupe[]; envois: EtatsEnvoi; entreprisesDesLettres: Record<string, string> }) {
   const c = page.chiffres;
   const lignes = lignesDe(page, etape);
   if (etape === "nouveau") {
@@ -309,7 +312,7 @@ function ListeEtape({ etape, jour, page, groupes, envois }: { etape: Etape; jour
   return (
     <Carte titre={TITRES[etape]} compteur={c.etapes[etape]} className="[&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
       {/* Une seule étape à l'écran, sans Nouveau : une ligne qu'on vient de décider s'y montre tout de suite. */}
-      <LignesSuivies etape={etape} jour={jour} lignes={lignes} envois={envois} tenir={false} />
+      <LignesSuivies etape={etape} jour={jour} lignes={lignes} envois={envois} entreprisesDesLettres={entreprisesDesLettres} tenir={false} />
       <Coupee page={page} />
       {etape === "devis" && <LienCarte href={NOUVEAU_DEVIS.href}>{NOUVEAU_DEVIS.labelLong}</LienCarte>}
     </Carte>
@@ -330,7 +333,7 @@ function Vide({ etape, page }: { etape: Etape; page: PageChantiers }) {
 const ETAPES_ICONES = Object.fromEntries(ETAPES_KIT.map((e) => [e.cle, e.icone])) as Record<Etape, (typeof ETAPES_KIT)[number]["icone"]>;
 
 /** Ordinateur large : les cinq étapes en colonnes qui défilent chacune ; les mêmes lignes et les mêmes nombres. */
-function Tableau({ jour, page, groupes, choisie, envois }: { jour: string; page: PageChantiers; groupes: Groupe[]; choisie?: number; envois: EtatsEnvoi }) {
+function Tableau({ jour, page, groupes, choisie, envois, entreprisesDesLettres }: { jour: string; page: PageChantiers; groupes: Groupe[]; choisie?: number; envois: EtatsEnvoi; entreprisesDesLettres: Record<string, string> }) {
   const c = page.chiffres;
   const nouveau = lignesDe(page, "nouveau");
   const colonne = (etape: Exclude<Etape, "nouveau">) => ({
@@ -343,6 +346,7 @@ function Tableau({ jour, page, groupes, choisie, envois }: { jour: string; page:
           lignes={lignesDe(page, etape)}
           surTuile
           envois={envois}
+          entreprisesDesLettres={entreprisesDesLettres}
           vide={{ titre: VIDE_ETAPE[etape].titre, texte: texteVide(etape, page) }}
         />
       ) : undefined,

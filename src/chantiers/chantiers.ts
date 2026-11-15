@@ -164,6 +164,17 @@ export const VIDE_ETAPE: Record<Etape, { titre: string; texte: string }> = {
   signe: { titre: "Pas encore de chantier signé", texte: "Un devis accepté fait passer son chantier à Signé." },
 };
 
+/**
+ * Le nom d'un devis, une seule forme partout (accueil, liste, colonnes, page) : le lieu, puis « devis n° 2026-001 », puis le
+ * client (« Corcelles - Cormondrèche », « devis n° 2026-001, Jean-Pierre Kuntzer »). Sans lieu, le client prend sa place.
+ */
+export function nomDevis(l: Pick<LigneChantier, "commune" | "client" | "titre" | "devis">): { lieu: string; suite: string } {
+  const client = nomClient(l.client);
+  const lieu = l.commune ?? client ?? l.titre ?? "Devis";
+  const numero = l.devis?.numero ? `devis n° ${l.devis.numero}` : "devis";
+  return { lieu, suite: [numero, l.commune ? client : null].filter(Boolean).join(", ") };
+}
+
 /** Signé vide : ce qui en est le plus proche, dit pareil sur l'accueil et sur Chantiers (« le devis de Corcelles, Kuntzer »). */
 export function texteSigneVide(devis: readonly Pick<LigneChantier, "commune" | "client">[]): string {
   const proche = devis[0];
@@ -180,13 +191,23 @@ export function communePropre(commune: string | null | undefined): string | null
   return c || null;
 }
 
+/**
+ * La commune figure-t-elle déjà dans l'adresse ? Seulement comme un nom entier, en fin d'adresse (« …, Marly ») ou après un
+ * code postal (« 1723 Marly ») : « Jaunpassstrasse 26 » ne contient pas « Jaun », « Chemin de Marly 3 » ne dit pas où il est.
+ */
+function communeDansAdresse(adresse: string, commune: string) {
+  const nom = commune.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const mot = `(?<![\\p{L}\\d-])${nom}(?![\\p{L}\\d-])`;
+  return new RegExp(`${mot}\\s*$`, "iu").test(adresse) || new RegExp(`\\d{4}\\s+${mot}`, "iu").test(adresse);
+}
+
 /** « Route de Bourguillon 4, Marly, FR », sans répéter la commune quand l'adresse la contient déjà. */
 export function adresseEtLieu(adresse: string | null | undefined, commune: string | null | undefined, canton: string | null | undefined) {
   const brute = (adresse ?? "").replace(/\s+/g, " ").replace(/\s+,/g, ",").trim();
   // « route de la Maladière 38 » s'écrit avec une majuscule en tête de ligne.
   const a = brute.charAt(0).toLocaleUpperCase("fr-CH") + brute.slice(1);
   const c = communePropre(commune);
-  const avecCommune = c && a.toLowerCase().includes(c.toLowerCase()) ? null : c;
+  const avecCommune = c && communeDansAdresse(a, c) ? null : c;
   return [a || null, avecCommune, canton || null].filter(Boolean).join(", ") || null;
 }
 
@@ -294,7 +315,7 @@ export function actionGarde(l: LigneChantier, aujourdhui: string): { texte: stri
   const neutre = (texte: string): { texte: string; ton: Ton } => ({ texte, ton: presse ? "presse" : "neutre" });
   if (l.blocage === "delai_passe") return { texte: "Délai manqué", ton: "presse" };
   if (l.sousEtat === "a_poster") return { texte: "Lettre imprimée, à poster", ton: "pret" };
-  if (l.aRelire) return { texte: `${quoi} prête à relire`, ton: "pret" };
+  if (pretARelire(l)) return { texte: `${quoi} prête à relire`, ton: "pret" };
   const m = l.lettre?.manques;
   if (m?.destinataire) return neutre("Trouver à qui écrire");
   if (m && (m.fiche > 0 || m.texte > 0)) return neutre(`${quoi} à compléter`);
@@ -318,20 +339,45 @@ export function actionGarde(l: LigneChantier, aujourdhui: string): { texte: stri
 
 /**
  * Les causes communes des gardés, dites une fois en tête de liste : une entreprise dont les coordonnées manquent à plusieurs
- * lettres (« Complétez une fois les coordonnées de Menuiserie : 2 lettres se débloquent »). debloque : c'est tout ce qui leur
- * manque (sinon elles « en ont besoin »). Dans l'ordre des lignes.
+ * lettres ou offres (« Complétez une fois les coordonnées de Menuiserie : 2 offres en ont besoin »). L'entreprise est celle de
+ * la lettre qui donne son étape à la ligne (entreprisesDesLettres : identifiant de la lettre → entreprise) ; inconnue, la ligne
+ * ne compte que si elle ne concerne qu'une entreprise. offres : combien sont des offres (le mot juste : « offres »,
+ * « lettres », « lettres et offres »). debloque : c'est tout ce qui leur manque. Dans l'ordre des lignes.
  */
-export function bannieresGarde(lignes: readonly LigneChantier[]): { companyId: string; n: number; debloque: boolean }[] {
-  const parEntreprise = new Map<string, { n: number; debloque: boolean }>();
+export function bannieresGarde(
+  lignes: readonly LigneChantier[],
+  entreprisesDesLettres: Readonly<Record<string, string>> = {},
+): { companyId: string; n: number; offres: number; debloque: boolean }[] {
+  const parEntreprise = new Map<string, { n: number; offres: number; debloque: boolean }>();
   for (const l of lignes) {
     const m = l.lettre?.manques;
-    const c = l.entreprises[0];
-    if (!m || m.fiche <= 0 || !c) continue;
+    if (!m || m.fiche <= 0) continue;
+    const c = entreprisesDesLettres[l.lettre!.id] ?? (l.entreprises.length === 1 ? l.entreprises[0] : null);
+    if (!c) continue;
     const seule = !m.destinataire && m.texte === 0;
-    const b = parEntreprise.get(c) ?? { n: 0, debloque: true };
-    parEntreprise.set(c, { n: b.n + 1, debloque: b.debloque && seule });
+    const b = parEntreprise.get(c) ?? { n: 0, offres: 0, debloque: true };
+    parEntreprise.set(c, { n: b.n + 1, offres: b.offres + (l.lettre!.sorte === "offre" ? 1 : 0), debloque: b.debloque && seule });
   }
   return [...parEntreprise].map(([companyId, b]) => ({ companyId, ...b }));
+}
+
+/**
+ * « 1 offre se débloque », « 3 lettres en ont besoin », « 2 lettres et offres en ont besoin » : le mot juste selon ce qui
+ * attend les coordonnées (offres : combien de ces n sont des offres).
+ */
+export function besoinFiche(n: number, offres: number, debloque: boolean) {
+  const mot = offres === n ? "offre" : offres === 0 ? "lettre" : null;
+  const quoi = mot ? `${n} ${mot}${n > 1 ? "s" : ""}` : `${n} lettres et offres`;
+  return `${quoi} ${debloque ? (n === 1 ? "se débloque" : "se débloquent") : n === 1 ? "en a besoin" : "en ont besoin"}`;
+}
+
+/**
+ * « Prête à relire » seulement pour la lettre qui donne son étape à la ligne (l.lettre) : la base met a_relire dès qu'une
+ * lettre du chantier est prête, même si celle de la ligne (une autre entreprise) attend encore quelque chose (B7).
+ */
+export function pretARelire(l: Pick<LigneChantier, "aRelire" | "lettre">) {
+  const m = l.lettre?.manques;
+  return l.aRelire && !(m && (m.destinataire || m.fiche > 0 || m.texte > 0));
 }
 
 export type Ton = "pret" | "presse" | "bloque" | "neutre";
@@ -379,7 +425,7 @@ export function etatGarde(l: LigneChantier, aujourdhui: string, avecDelai = true
   const ecart = offre ? ecartJours(aujourdhui, jourDelaiOffre(l)) : null;
   const pressant = ecart !== null && ecart <= 2;
   if (l.blocage === "delai_passe") return { texte: "Délai manqué", ton: "bloque" };
-  if (l.aRelire) return { texte: offre ? `Offre prête${rendre ? `, ${rendre}` : ""}` : "Lettre prête à relire", ton: "pret" };
+  if (pretARelire(l)) return { texte: offre ? `Offre prête${rendre ? `, ${rendre}` : ""}` : "Lettre prête à relire", ton: "pret" };
   // Lettre imprimée pour la poste : elle attend d'être postée (« C'est posté »), quoi que dise son destinataire.
   if (l.sousEtat === "a_poster") return { texte: "Lettre imprimée, à poster", ton: "pret" };
   // court : la forme des colonnes étroites de l'ordinateur (deux lignes au plus) : « Manque : coordonnées, informations ».
@@ -523,7 +569,7 @@ export function phraseEtat(l: LigneChantier, aujourdhui: string, noms: string, d
     const c = etatContacte(l, aujourdhui);
     return c.relance ? `${c.parti}, ${c.relance.texte.charAt(0).toLowerCase()}${c.relance.texte.slice(1)}` : c.parti;
   }
-  if (l.etape === "devis") return `Devis${l.devis ? ` ${l.devis.numero}` : ""} : ${etatDevis(l, aujourdhui).texte.toLowerCase()}`;
+  if (l.etape === "devis") return `${majuscule(nomDevis(l).suite)} : ${etatDevis(l, aujourdhui).texte.toLowerCase()}`;
   if (l.etape === "signe") return `Signé${noms ? ` par ${noms}` : ""}`;
   switch (l.horsRail) {
     case "plus_tard": {
@@ -653,7 +699,7 @@ export function actionSuivante(
   if (l.etape === "garde") {
     if (l.sousEtat === "a_poster" && o.aPoster) return { sorte: "poste", contactId: o.aPoster };
     const icone = offre ? "offre" : "lettre";
-    if (l.aRelire && o.lettre) return { sorte: "ouvrir", libelle: offre ? "Relire l'offre" : "Relire la lettre", href: o.lettre, icone };
+    if (pretARelire(l) && o.lettre) return { sorte: "ouvrir", libelle: offre ? "Relire l'offre" : "Relire la lettre", href: o.lettre, icone };
     if (l.lettre && o.lettre) {
       const enCours = l.blocage === "en_redaction" || l.blocage === "erreur_redaction";
       return { sorte: "ouvrir", libelle: enCours ? (offre ? "Ouvrir l'offre" : "Ouvrir la lettre") : offre ? "Compléter l'offre" : "Compléter la lettre", href: o.lettre, icone };
