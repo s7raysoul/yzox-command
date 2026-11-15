@@ -1,5 +1,6 @@
 import { cn } from "./cn";
 import { ETAPES } from "./etapes";
+import { RetenirDefilement } from "./memoire-liste";
 
 // Les cinq étapes en colonnes, pour l'ordinateur (maquette D, tableau du bas de l'écran Aujourd'hui) : une carte par étape,
 // titre au pluriel avec son icône et son nombre, des Tuile dedans, et un état vide qui dit ce qui arrivera dans la colonne.
@@ -66,6 +67,8 @@ export function ColonnesEtapes({
               {colonne.nombre ? <span className="ml-auto font-bold text-encre-2">{colonne.nombre}</span> : null}
             </h3>
             {colonne.contenu}
+            {/* Colonne qui défile seule : sa position revient au retour par l'historique (kit/memoire-liste.ts). */}
+            {defile && <RetenirDefilement nom={etape.cle} />}
             {!colonne.contenu && colonne.vide && (
               <p className="px-1.5 py-1.5 text-second leading-[1.45] text-encre-2">
                 <b className="mb-1 block text-[15px] text-encre">{colonne.vide.titre}</b>
