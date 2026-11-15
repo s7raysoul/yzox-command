@@ -246,14 +246,14 @@ Pour l'analyse des projets, le modèle par défaut est `claude-opus-5-5`. Pour e
 
 Fonctions planifiées de `netlify/functions/` : chacune ne fait que lancer une tâche de fond (`jobs-background`, 15 minutes au plus). Heures en UTC (heure suisse : +1 h en hiver, +2 h en été).
 
-L'interrupteur **« Collecte automatique chaque matin »** (Réglages, `app_settings.daily_collect_enabled`, lu par `src/jobs/collecte-du-matin.ts`) arrête la collecte du matin, son tri par l'IA et le carnet des architectes : ces tâches se lancent quand même (marquées `matin`), ne font rien et l'écrivent dans leur résultat. Les relances et le récapitulatif continuent. Un réglage illisible n'arrête rien : la collecte part, et le résultat le dit. « Lancer la collecte » (Réglages) collecte toujours.
+L'interrupteur **« Collecte automatique chaque matin »** (Réglages, réservé aux administrateurs, `app_settings.daily_collect_enabled`, lu par `src/jobs/collecte-du-matin.ts`) arrête la collecte du matin, son tri par l'IA et le carnet des architectes : ces tâches se lancent quand même (marquées `matin`), ne font rien et l'écrivent dans leur résultat. Les relances et le récapitulatif continuent. Un réglage illisible n'arrête rien : la collecte part, et le résultat le dit. « Lancer la collecte » (Réglages) collecte toujours.
 
 | Heure (UTC) | Fonction | Tâche | Rôle |
 |---|---|---|---|
 | 5h00 | `daily` | `daily` → `collect` | Une collecte par source, suivie de l'analyse, puis l'alerte du plan du jour s'il y a de nouveaux projets pertinents ; position des localités de base manquantes et ménage des devis et des plans. Collecte arrêtée : le ménage seul |
 | 6h15 | `daily-followups` | `followups` | Alerte du plan du jour si une collecte arrêtée en route l'a retenue ; décisions CAMAC relues, relances à valider (même collecte arrêtée) |
 | 6h30 | `daily-architects` | `architects` | Projets reliés aux architectes, e-mails manquants cherchés sur le web. Collecte arrêtée : rien |
-| 6h45 | `daily-digest` | `digest` | Récapitulatif du matin à l'équipe (s'il est activé). Collecte arrêtée : « Collecte automatique arrêtée » à la place des nouveaux projets, et pas d'e-mail s'il n'y a aucun rappel |
+| 6h45 | `daily-digest` | `digest` | Récapitulatif du matin à l'équipe (s'il est activé). Tâche de 5h qui n'a rien cherché (sans tâche : l'interrupteur décide) : « Collecte automatique arrêtée » à la place des nouveaux projets, et pas d'e-mail s'il n'y a aucun rappel |
 
 ## Variables d'environnement
 

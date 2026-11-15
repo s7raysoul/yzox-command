@@ -2,7 +2,7 @@ import { analyzePending } from "@/analysis/analyze";
 import { runArchitectsJob } from "@/architects/job";
 import { ACTIVE_SOURCES } from "@/collectors";
 import { runCollectors } from "@/collectors/run";
-import { COLLECTE_ARRETEE, lireCollecteDuMatin } from "@/jobs/collecte-du-matin";
+import { decisionDuMatin, lireCollecteDuMatin, obeitALInterrupteur, type DecisionDuMatin } from "@/jobs/collecte-du-matin";
 import type { SourceCode } from "@/collectors/types";
 import { runContactJob } from "@/contacts/job";
 import { runDigest } from "@/digest/send";
@@ -72,9 +72,22 @@ export async function startJob(type: JobType, payload: Payload, userId: string |
   return job.id;
 }
 
-/** Exécute une tâche et enregistre son résultat (ou son erreur). */
-export async function executeJob(jobId: string) {
-  const supabase = createAdminClient();
+/** Ce que le résultat d'une tâche du matin dit de l'interrupteur : arrêtée (skipped), ou réglage illisible (reglage). */
+function traceDuMatin(decision: DecisionDuMatin) {
+  if (!decision.part) return { skipped: decision.skipped };
+  return decision.reglage ? { reglage: decision.reglage } : {};
+}
+
+/**
+ * Exécute une tâche et enregistre son résultat (ou son erreur). `deps` : le client et le lanceur des tâches suivantes,
+ * remplacés seulement par les tests.
+ */
+export async function executeJob(
+  jobId: string,
+  deps: { supabase?: ReturnType<typeof createAdminClient>; startJob?: typeof startJob } = {},
+) {
+  const supabase = deps.supabase ?? createAdminClient();
+  const lancer = deps.startJob ?? startJob;
   const { data: job } = await supabase.from("jobs").select("*").eq("id", jobId).maybeSingle();
   if (!job || job.status !== "queued") return;
   await supabase.from("jobs").update({ status: "running", started_at: new Date().toISOString() }).eq("id", jobId);
@@ -107,7 +120,7 @@ export async function executeJob(jobId: string) {
         // « Préparer les brouillons » de « À valider » lance encore cette tâche.
         if (!payload.companyId) {
           const { data: companies } = await supabase.from("companies").select("id").eq("is_active", true);
-          result = { started: await Promise.all((companies ?? []).map((c) => startJob("drafts", { companyId: c.id }, job.created_by))) };
+          result = { started: await Promise.all((companies ?? []).map((c) => lancer("drafts", { companyId: c.id }, job.created_by))) };
           break;
         }
         result = await prepareTopDrafts(supabase, job.created_by, {
@@ -122,15 +135,20 @@ export async function executeJob(jobId: string) {
       case "daily": {
         // Le matin (fonction planifiée), l'interrupteur des Réglages décide ; « Lancer la collecte » collecte toujours. Un
         // réglage illisible ne l'arrête pas : la collecte part, et le résultat le dit.
-        const reglage = payload.matin ? await lireCollecteDuMatin(supabase) : null;
-        const arretee = reglage !== null && !reglage.active;
+        const decision = decisionDuMatin(job, obeitALInterrupteur(job) ? await lireCollecteDuMatin(supabase) : null);
         let started: string[] = [];
-        if (arretee) {
-          // Lot sans collecte : il n'annonce jamais d'alerte (le rattrapage des alertes ne le reprend pas).
-          await supabase.from("jobs").update({ alerted_at: new Date().toISOString() }).eq("id", jobId);
+        let alerte: string | null = null;
+        if (!decision.part) {
+          // Lot sans collecte : il n'annonce jamais d'alerte (le rattrapage des alertes ne le reprend pas). Si la marque n'a pas
+          // pu être posée, le résultat le dit : une collecte à la demande pourrait voir partir l'alerte une seconde fois.
+          const { error: alerteError } = await supabase.from("jobs").update({ alerted_at: new Date().toISOString() }).eq("id", jobId);
+          if (alerteError) {
+            console.error("Lot du matin arrêté : marque « sans alerte » non posée :", alerteError.message);
+            alerte = `Marque « sans alerte » non posée : ${alerteError.message}`;
+          }
         } else {
           // Une tâche de collecte par source, pour rester sous les 15 minutes d'une tâche de fond.
-          started = await Promise.all(ACTIVE_SOURCES.map((s) => startJob("collect", { sources: [s], daily: jobId }, null)));
+          started = await Promise.all(ACTIVE_SOURCES.map((s) => lancer("collect", { sources: [s], daily: jobId }, null)));
         }
         // Le ménage continue même collecte arrêtée : localités de base, devis interrompus, plans gardés trop longtemps.
         // Position des localités de base encore inconnues (rayon d'intervention), sans bloquer la collecte.
@@ -140,8 +158,8 @@ export async function executeJob(jobId: string) {
         // Plans gardés des dossiers d'appel d'offres : supprimés après 120 jours, ou dès que leur projet n'existe plus.
         const dossierPlans = await cleanupDossierPlans(supabase).catch(() => null);
         result = {
-          ...(arretee ? { skipped: COLLECTE_ARRETEE } : {}),
-          ...(reglage && !reglage.lu ? { reglage: "Réglage illisible : la collecte est partie quand même." } : {}),
+          ...traceDuMatin(decision),
+          ...(alerte ? { alerte } : {}),
           started,
           geocoded: geocoded?.updated ?? null,
           quotes,
@@ -164,11 +182,12 @@ export async function executeJob(jobId: string) {
       case "architects": {
         // Carnet des architectes : liens projet → bureau et recherche des e-mails manquants. Rien n'est envoyé. Le matin, il
         // s'arrête avec la collecte ; les boutons « Chercher » restent possibles.
-        if (payload.matin && !payload.architectId && !(await lireCollecteDuMatin(supabase)).active) {
-          result = { skipped: COLLECTE_ARRETEE };
+        const decision = decisionDuMatin(job, obeitALInterrupteur(job) ? await lireCollecteDuMatin(supabase) : null);
+        if (!decision.part) {
+          result = traceDuMatin(decision);
           break;
         }
-        result = await runArchitectsJob(supabase, payload);
+        result = { ...(await runArchitectsJob(supabase, payload)), ...traceDuMatin(decision) };
         break;
       }
       case "digest":

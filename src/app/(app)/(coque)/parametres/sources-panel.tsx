@@ -32,12 +32,14 @@ async function loadSources(supabase: Supabase) {
   return { projectsTotal: projectsTotal.count ?? 0, lastRuns: collection.lastRuns, totals: new Map<string, number>(sourceCounts) };
 }
 
-type HealthState = "ok" | "old" | "error" | "running" | "idle" | "off";
+// « arrete » : pas de collecte ce matin parce que la collecte automatique est arrêtée (attendu : ton neutre, sans triangle).
+type HealthState = "ok" | "old" | "arrete" | "error" | "running" | "idle" | "off";
 
 // Texte de l'état ; son glyphe est dans HealthGlyph.
 const HEALTH: Record<HealthState, { text: string }> = {
   ok: { text: "text-fg-2" },
   old: { text: "text-fg-2" },
+  arrete: { text: "text-muted" },
   error: { text: "text-danger" },
   running: { text: "text-accent" },
   idle: { text: "text-muted" },
@@ -64,12 +66,14 @@ function HealthGlyph({ state, className }: { state: HealthState; className?: str
 
 /**
  * État d'une source, en mots. La collecte tourne vers 6–7 h : après 8 h, une dernière collecte d'un jour précédent
- * est signalée « à vérifier » (« Pas de collecte ce matin », triangle).
+ * est signalée « à vérifier » (« Pas de collecte ce matin », triangle) ; collecte automatique arrêtée : le même texte, en
+ * neutre (point gris), puisque c'est attendu.
  */
 function sourceHealth(
   source: (typeof SOURCES)[number],
   run: { status: string; finished_at: string | null; started_at: string } | undefined,
   today: string,
+  arretee = false,
 ): { state: HealthState; label: string; when?: string; at?: string } {
   if (!source.authorized || !source.ready) return { state: "off", label: "Source désactivée" };
   if (!run) return { state: "idle", label: "Jamais collectée" };
@@ -79,7 +83,7 @@ function sourceHealth(
   if (run.status === "error") return { state: "error", label: "Échec de la collecte", when, at };
   const age = Date.now() - Date.parse(at);
   const missedThisMorning = todayZurich(new Date(at)) < today && zurichNowTime() >= MORNING_DEADLINE;
-  if (age > STALE_MS || missedThisMorning) return { state: "old", label: "Pas de collecte ce matin", when: `dernière ${when}`, at };
+  if (age > STALE_MS || missedThisMorning) return { state: arretee ? "arrete" : "old", label: "Pas de collecte ce matin", when: `dernière ${when}`, at };
   return { state: "ok", label: `Collecté ${when}`, at };
 }
 
@@ -95,6 +99,8 @@ function groupSummary(state: HealthState, count: number, of: number, latest: str
       return `Collecte faite pour ${scope}${when ? `, la dernière ${when}` : ""}.`;
     case "old":
       return `Pas de collecte ce matin pour ${scope}${when ? `, dernière ${when}` : ""}.`;
+    case "arrete":
+      return `Pas de collecte ce matin pour ${scope} : la collecte automatique est arrêtée${when ? ` (dernière ${when})` : ""}.`;
     case "error":
       return `Échec de la collecte pour ${scope}${when ? `, ${when}` : ""}.`;
     case "running":
@@ -117,7 +123,7 @@ export async function SourcesPanel({ className, arretee = false }: { className?:
   const { projectsTotal, lastRuns, totals } = await loadSources(supabase);
   const lines = SOURCES.map((s) => {
     const line: SourceLine = { source: s, run: lastRuns.get(s.code), total: totals.get(s.code) ?? 0 };
-    return { ...line, health: sourceHealth(line.source, line.run, today) };
+    return { ...line, health: sourceHealth(line.source, line.run, today, arretee) };
   });
   const groups = new Map<HealthState, typeof lines>();
   for (const line of lines) groups.set(line.health.state, [...(groups.get(line.health.state) ?? []), line]);

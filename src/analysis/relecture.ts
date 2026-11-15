@@ -382,8 +382,8 @@ export async function relire({
       `  modèle : ${MODEL}`,
       ...(problemeFiches ? [`  fiches non vérifiées : ${problemeFiches}`] : []),
       mode === "complet"
-        ? "  à savoir : chaque analyse prend une date neuve ; le récapitulatif du matin et l'alerte annonceront ces chantiers comme nouveaux, et la tâche de 5 h 45 peut préparer des brouillons pour les entreprises qui les gagnent."
-        : "  à savoir : la date d'analyse ne change pas (pas annoncés comme nouveaux), mais la tâche de 5 h 45 peut préparer des brouillons pour les entreprises qui gagnent un chantier.",
+        ? "  à savoir : chaque analyse prend une date neuve ; le récapitulatif du matin et l'alerte annonceront ces chantiers comme nouveaux, et le bouton « Préparer les brouillons » d'« À valider » peut en préparer pour les entreprises qui les gagnent."
+        : "  à savoir : la date d'analyse ne change pas (pas annoncés comme nouveaux), mais le bouton « Préparer les brouillons » d'« À valider » peut en préparer pour les entreprises qui gagnent un chantier.",
     ];
     for (const line of recap) log(line);
     if (!(await confirmer!(recap))) {

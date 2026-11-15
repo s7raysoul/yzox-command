@@ -66,6 +66,7 @@ export default async function SettingsPage() {
         <ChaqueMatin
           reglage={collecte}
           auteur={auteur ? displayName(auteur.full_name) : null}
+          peutChanger={canEdit}
           alertes={
             alerts
               ? { publicKey: process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? "", knownEndpoints: (subscriptions ?? []).map((s) => s.endpoint) }

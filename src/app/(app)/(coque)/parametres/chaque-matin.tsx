@@ -10,17 +10,20 @@ import { PushAlerts } from "./push-alerts";
 export function ChaqueMatin({
   reglage,
   auteur,
+  peutChanger,
   alertes,
   className,
 }: {
   reglage: CollecteDuMatin;
   auteur: string | null;
+  /** Administrateur : l'interrupteur se touche ; sinon l'état seul. */
+  peutChanger: boolean;
   alertes: { publicKey: string; knownEndpoints: string[] } | null;
   className?: string;
 }) {
   return (
     <Carte id="collecte-du-matin" titre="Chaque matin" className={className}>
-      <InterrupteurCollecte active={reglage.active} arreteeLe={texteArretee(reglage, auteur)} illisible={!reglage.lu} />
+      <InterrupteurCollecte active={reglage.active} arreteeLe={texteArretee(reglage, auteur)} illisible={!reglage.lu} peutChanger={peutChanger} />
       <div className="mx-[18px] border-t border-filet" />
       <section aria-labelledby="alertes-appareil" className="px-[18px] py-3">
         <h3 id="alertes-appareil" className="text-courant font-bold text-encre">

@@ -322,7 +322,7 @@ export function sectionCollecteArretee(link: (path: string) => string | undefine
       {
         lines: [
           {
-            text: "Aucune recherche de nouveaux projets ce matin : la collecte automatique est arrêtée. Pour la remettre en route : page Réglages.",
+            text: "Aucune recherche de nouveaux projets ce matin : la collecte automatique est arrêtée. Pour la remettre en route : écran Réglages.",
             href: link("/parametres#collecte-du-matin"),
           },
         ],
@@ -439,7 +439,7 @@ export async function buildDigest(
   const { text, html } = renderDigest({
     heading,
     sections,
-    footer: { text: `E-mail interne à l'équipe, envoyé chaque matin par ${NOM_APPLICATION}. Réglages et destinataires : page Paramètres.`, href: link("/parametres") },
+    footer: { text: `E-mail interne à l'équipe, envoyé chaque matin par ${NOM_APPLICATION}. Destinataires : écran Réglages.`, href: link("/parametres") },
   });
   return { subject, text, html, isEmpty, counts };
 }
