@@ -68,9 +68,15 @@ begin
             (select proargnames from pg_proc where oid = 'public.chantiers_rail(uuid[])'::regprocedure)) with ordinality t(x, o) where o > 55)
     = 'message_client_devis,encore_a_trier,encore_a_trier_pour,note_tri,fin_proche,nouveau_du_matin',
     'chantiers_rail : colonnes ajoutées en fin (lot 11, puis lot 13)';
-  -- La reprise : chaque décision de project_triage a sa ligne pour tout le chantier.
-  assert (select count(*) from public.project_triage)
-    = (select count(*) from public.project_company_triage where company_id is null), 'reprise : une ligne par décision';
+  -- La reprise : chaque décision de project_triage a sa ligne pour tout le chantier. Seulement sur les chantiers que le
+  -- nouveau chemin n'a pas touchés (sans ligne d'entreprise) : ailleurs, project_triage est le résumé (tri_resumer),
+  -- qui n'a pas de ligne pour tout le chantier ; l'essai ne dépend ainsi pas des décisions que d'autres essais posent.
+  assert (select count(*) from public.project_triage t
+          where not exists (select 1 from public.project_company_triage o where o.project_id = t.project_id and o.origine = 'entreprise'))
+    = (select count(*) from public.project_company_triage w
+       where w.company_id is null
+         and not exists (select 1 from public.project_company_triage o where o.project_id = w.project_id and o.origine = 'entreprise')),
+    'reprise : une ligne par décision';
 end;
 $$;
 

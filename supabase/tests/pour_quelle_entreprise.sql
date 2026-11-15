@@ -853,7 +853,8 @@ rollback;
 -- Hors transaction : il ne reste rien des essais.
 do $$
 begin
-  assert not exists (select 1 from public.companies where name like '[Essai]%' or id::text like 'e5a35000-%'), 'aucune entreprise factice restante';
+  -- Ses propres entreprises (identifiants e5a35000-) : pas celles que d'autres essais posent au même moment.
+  assert not exists (select 1 from public.companies where id::text like 'e5a35000-%'), 'aucune entreprise factice restante';
   assert not exists (select 1 from public.projects where id::text like 'e5a35000-%'), 'aucun projet factice restant';
   assert not exists (select 1 from auth.users where id::text like 'e5a35000-%'), 'aucun compte factice restant';
 end;

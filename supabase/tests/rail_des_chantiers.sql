@@ -367,7 +367,7 @@ where id = '00000000-0000-4000-8000-000000000026';
 
 insert into public.project_analyses (project_id, summary, size, trades, model)
 select p.id, '[Essai] résumé ' || p.source_ref, 'petit', '[{"cfc": "9941", "confidence": "haute", "reason": "[Essai]"}]'::jsonb, '[Essai]'
-from public.projects p where p.source_ref like '[Essai] %';
+from public.projects p where p.source_ref like '[Essai] %' and p.id::text like '00000000-0000-4000-8000-0000000000%';
 
 -- P21 : fiche de dossier écrite par l'IA, une date impossible et une date juste.
 insert into public.tender_dossiers (project_id, status, extraction) values
@@ -530,9 +530,10 @@ declare
   c jsonb;
 begin
   create temp table t_essai on commit drop as
-  select 'toutes'::text as portee, * from public.chantiers_rail() x where x.titre like '[Essai]%'
-  union all select 'E', * from public.chantiers_rail(array[e]) x where x.titre like '[Essai]%'
-  union all select 'F', * from public.chantiers_rail(array[f]) x where x.titre like '[Essai]%';
+  -- Les seules lignes de l'essai (identifiants fixes), pas celles que d'autres essais posent au même moment.
+  select 'toutes'::text as portee, * from public.chantiers_rail() x where x.cle ~ '^[pq]:00000000-0000-4000-8000-0000000000'
+  union all select 'E', * from public.chantiers_rail(array[e]) x where x.cle ~ '^[pq]:00000000-0000-4000-8000-0000000000'
+  union all select 'F', * from public.chantiers_rail(array[f]) x where x.cle ~ '^[pq]:00000000-0000-4000-8000-0000000000';
 
   -- Nouveau : un par un, offre urgente.
   select * into r from t_essai where portee = 'toutes' and titre = '[Essai] P1 nouveau';

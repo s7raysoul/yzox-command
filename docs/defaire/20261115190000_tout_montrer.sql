@@ -1,5 +1,6 @@
 -- Défaire la migration 20261115190000_tout_montrer (v4.0, lot 13), en une seule transaction : retour du rail, de la page et
--- des nombres du lot 11, des verrous du Tri (tri_verrouiller, project_triage_verrou), de tri_decider et tri_annuler_geste
+-- des nombres du lot 11, des verrous du Tri (tri_verrouiller, project_triage_verrou, decide_liasse, undo_liasse), de
+-- tri_decider et tri_annuler_geste
 -- et du déclencheur de date des brouillons (définitions exactes de 20261115150000 et d'avant), retrait de la vue
 -- nouveaux_par_entreprise et des nouvelles fonctions, puis de la migration dans supabase_migrations.schema_migrations.
 --
@@ -39,6 +40,7 @@ begin
 end;
 $$;
 
+drop function if exists public.tri_retirer_decision(uuid, uuid);
 drop function if exists public.tri_ecarter_sous_note(uuid, integer, text);
 drop function if exists public.tri_ecarter_sous_note(uuid, integer);
 drop function if exists public.tri_compter_sous_note(uuid, integer);
@@ -355,6 +357,109 @@ begin
 
   return jsonb_build_object('n', v_n + v_c, 'deja', greatest(coalesce(v_total, 0) - v_n, 0), 'brouillons_rendus', v_rendus,
     'chantiers', to_jsonb(v_projets));
+end;
+$function$;
+
+-- decide_liasse et undo_liasse d'avant (sans les verrous pris d'abord).
+CREATE OR REPLACE FUNCTION public.decide_liasse(p_regle text, p_project_ids uuid[], p_today date)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare
+  v_liasse uuid := gen_random_uuid();
+  v_at timestamptz := now();
+  v_n integer;
+begin
+  if p_regle is null or p_regle not in ('autre_metier', 'sans_contact') then
+    raise exception 'liasse sans réponse proposée : %', coalesce(p_regle, 'nulle') using errcode = '22023';
+  end if;
+  if coalesce(cardinality(p_project_ids), 0) = 0 or cardinality(p_project_ids) > 300 then
+    raise exception 'de 1 à 300 chantiers par visa' using errcode = '22023';
+  end if;
+
+  insert into public.project_triage (
+    project_id, decision, company_ids, reason, note, snooze_until, snooze_until_permit,
+    decided_by, decided_at, undo, liasse, liasse_regle
+  )
+  select
+    c.project_id,
+    case p_regle when 'autre_metier' then 'ecarter' else 'plus_tard' end,
+    coalesce(c.company_ids, '{}'::uuid[]),
+    case p_regle when 'autre_metier' then 'pas_notre_metier' end,
+    null,
+    -- Report « sans personne à joindre » : au permis délivré (Vaud, seul canton dont le permis est relevé) et au plus tard
+    -- 60 jours après la fin d'enquête (jour du visa sans fin connue).
+    case p_regle when 'sans_contact' then coalesce(c.inquiry_end, p_today) + 60 end,
+    p_regle = 'sans_contact' and c.source = 'vd_camac',
+    (select auth.uid()),
+    v_at,
+    jsonb_build_object(
+      'projectId', c.project_id, 'previous', null, 'previousUndo', null, 'drafts', '[]'::jsonb,
+      'createdContactId', null, 'shelvedContact', null, 'writtenAt', to_jsonb(v_at)
+    ),
+    v_liasse,
+    p_regle
+  from public.triage_classee c
+  where c.liasse_regle = p_regle
+    and c.project_id = any (p_project_ids)
+  on conflict (project_id) do nothing;
+  get diagnostics v_n = row_count;
+
+  if v_n > 0 then
+    insert into public.triage_visas (id, regle, n, decided_at, decided_by)
+    values (v_liasse, p_regle, v_n, v_at, (select auth.uid()));
+  end if;
+
+  return jsonb_build_object(
+    'liasse', case when v_n > 0 then v_liasse end,
+    'n', v_n,
+    'ignores', (select count(distinct x) from unnest(p_project_ids) x) - v_n,
+    'decided_at', v_at
+  );
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.undo_liasse(p_liasse uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare
+  v_visa public.triage_visas;
+  v_n integer;
+  v_k integer;
+  v_r jsonb;
+begin
+  select * into v_visa from public.triage_visas v where v.id = p_liasse for update;
+  if not found then
+    raise exception 'visa introuvable' using errcode = 'P0002';
+  end if;
+
+  v_n := 0;
+  if exists (select 1 from public.project_company_triage l where l.geste = p_liasse and l.origine = 'entreprise')
+    or exists (
+      select 1 from public.project_company_triage l
+      where l.company_id is null and l.liasse = p_liasse
+        and exists (select 1 from public.project_company_triage o where o.project_id = l.project_id and o.origine = 'entreprise')
+    ) then
+    -- Comme tri_annuler_geste : un membre connecté seulement (contrôle explicite, la clé de service n'a pas d'utilisateur).
+    if not coalesce((select public.is_team_member()), false) then
+      raise exception 'visa du nouveau chemin : réservé à un membre de l''équipe connecté' using errcode = '42501';
+    end if;
+    v_r := public.tri_annuler_geste(p_liasse);
+    v_n := jsonb_array_length(v_r -> 'chantiers');
+  end if;
+
+  delete from public.project_triage t
+  where t.liasse = p_liasse
+    and t.decided_at = v_visa.decided_at;
+  get diagnostics v_k = row_count;
+  v_n := v_n + v_k;
+
+  update public.triage_visas set annule_at = coalesce(annule_at, now()) where id = p_liasse;
+
+  return jsonb_build_object('n', v_n, 'deja', greatest(v_visa.n - v_n, 0));
 end;
 $function$;
 

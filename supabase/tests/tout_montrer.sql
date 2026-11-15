@@ -48,6 +48,11 @@ begin
   assert not has_function_privilege('authenticated', 'public.tri_cibles_sous_note(uuid, integer)', 'execute')
     and not has_function_privilege('service_role', 'public.tri_cibles_sous_note(uuid, integer)', 'execute'), 'cibles : interne';
   assert not has_function_privilege('authenticated', 'public.offer_drafts_updated_at()', 'execute'), 'date des brouillons : interne';
+  assert has_function_privilege('authenticated', 'public.tri_retirer_decision(uuid, uuid)', 'execute')
+    and not has_function_privilege('service_role', 'public.tri_retirer_decision(uuid, uuid)', 'execute')
+    and not has_function_privilege('anon', 'public.tri_retirer_decision(uuid, uuid)', 'execute')
+    and (select prosecdef and proconfig @> array['search_path=""'] from pg_proc
+         where oid = 'public.tri_retirer_decision(uuid, uuid)'::regprocedure), 'retirer : droits';
   assert (select bool_and(prosecdef and proconfig @> array['search_path=""']) from pg_proc
           where oid in ('public.tri_ecarter_sous_note(uuid, integer, text)'::regprocedure,
                         'public.tri_compter_sous_note(uuid, integer)'::regprocedure)), 'geste et compte : security definer, search_path vide';
@@ -295,8 +300,14 @@ from (values
   ('00000000-0000-4000-8000-000000003212', 'P12 devis de A', 'vd_camac', 'enquete', 20),
   ('00000000-0000-4000-8000-000000003214', 'P14 ancien garder sans entreprise cochée', 'vd_camac', 'enquete', 20),
   ('00000000-0000-4000-8000-000000003215', 'P15 ancien garder pour A, lettre de B', 'vd_camac', 'enquete', 20),
-  ('00000000-0000-4000-8000-000000003216', 'P16 enquête finie, écartée pour tout le chantier', 'vd_camac', 'enquete', -2)
+  ('00000000-0000-4000-8000-000000003216', 'P16 enquête finie, écartée pour tout le chantier', 'vd_camac', 'enquete', -2),
+  ('00000000-0000-4000-8000-000000003219', 'P19 envoi en cours, enquête finie il y a 20 jours', 'vd_camac', 'enquete', -20),
+  ('00000000-0000-4000-8000-000000003220', 'P20 visa sans personne à joindre', 'vd_camac', 'enquete', 20),
+  ('00000000-0000-4000-8000-000000003221', 'P21 visa sans personne à joindre', 'vd_camac', 'enquete', 20)
 ) as x(id, ref, source, kind, jours);
+-- P20 et P21 : personne à joindre (ni architecte, ni adresse) : le groupe « sans personne à joindre » de l'ancien Tri.
+update public.projects set architect = null
+where id in ('00000000-0000-4000-8000-000000003220', '00000000-0000-4000-8000-000000003221');
 
 insert into public.project_analyses (project_id, summary, size, trades, model)
 select p.id, '[Essai]', 'petit',
@@ -320,7 +331,13 @@ insert into public.offer_drafts (id, project_id, company_id, kind, status, conte
    'prise_de_contact', 'pret', '{"email_subject": "[Essai] Objet", "email_body": "[Essai] Texte."}', 'essai@example.invalid', null, null,
    now() - interval '3 days'),
   ('00000000-0000-4000-8000-0000000033f5', '00000000-0000-4000-8000-000000003215', '00000000-0000-4000-8000-0000000031b0',
-   'prise_de_contact', 'brouillon', '{"email_subject": "[Essai] Objet", "email_body": "[Essai] Texte."}', 'essai@example.invalid', null, null, now());
+   'prise_de_contact', 'brouillon', '{"email_subject": "[Essai] Objet", "email_body": "[Essai] Texte."}', 'essai@example.invalid', null, null, now()),
+  -- P14 : une lettre écartée de C (une pièce écartée ne compte pas pour l'ancien « garder ») ; P19 : un envoi de A pas confirmé.
+  ('00000000-0000-4000-8000-0000000033c4', '00000000-0000-4000-8000-000000003214', '00000000-0000-4000-8000-0000000031c0',
+   'prise_de_contact', 'ignore', '{"email_subject": "[Essai] Objet", "email_body": "[Essai] Texte."}', 'essai@example.invalid', null, null, now()),
+  ('00000000-0000-4000-8000-0000000033a9', '00000000-0000-4000-8000-000000003219', '00000000-0000-4000-8000-0000000031a0',
+   'prise_de_contact', 'envoye', '{"email_subject": "[Essai] Objet", "email_body": "[Essai] Texte."}', 'essai@example.invalid',
+   'Envoi en cours', now() - interval '25 days', now() - interval '25 days');
 insert into public.project_company_triage (project_id, company_id, decision, reason, cochees, geste, origine, decided_by) values
   ('00000000-0000-4000-8000-000000003208', null, 'ecarter', 'trop_loin', '{}', gen_random_uuid(), 'reprise', null),
   ('00000000-0000-4000-8000-000000003216', null, 'ecarter', 'trop_loin', '{}', gen_random_uuid(), 'reprise', null),
@@ -431,6 +448,11 @@ begin
   -- P11 : le « plus tard » de C revenu est Nouveau pour C.
   select * into r from public.chantiers_rail(array[c]) x where x.project_id = '00000000-0000-4000-8000-000000003211';
   assert r.etape = 'nouveau' and r.sous_etat = 'revenu', 'P11 : plus tard revenu';
+  -- P14 : la lettre écartée de C ne compte pas comme une pièce : l'ancien « garder » ne vaut pas pour C.
+  assert not public.tri_ancien_garde_pour('00000000-0000-4000-8000-000000003214', c), 'P14 : pièce écartée, pas gardé pour C';
+  -- P19 : un envoi pas confirmé n'expire jamais : Gardé, ni « Délai passé » ni blocage, même 20 jours après la fin.
+  select * into r from public.chantiers_rail(array[a]) x where x.project_id = '00000000-0000-4000-8000-000000003219';
+  assert r.etape = 'garde' and r.hors_rail is null and r.sous_etat = 'envoi_en_cours' and r.blocage is null, format('P19 : %s', row_to_json(r));
 end;
 $$;
 
@@ -638,6 +660,11 @@ begin
   assert (public.chantiers_chiffres(array[c]) ->> 'nouveau_sans_note')::int >= 1, 'P18 : compté sans note';
   assert not exists (select 1 from public.tri_cibles_sous_note(c, 5) x where x.project_id = '00000000-0000-4000-8000-0000000032a2'),
     'P18 : pas une cible du geste';
+  -- Avec une note minimale, l'avis sans note reste visible, et compté à part.
+  assert exists (select 1 from jsonb_array_elements(public.chantiers_page(array[c], 'nouveau', 500, 0, 3) -> 'lignes') l
+                 where l ->> 'project_id' = '00000000-0000-4000-8000-0000000032a2'), 'P18 : visible sous une note minimale';
+  assert (public.chantiers_chiffres(array[c], 3) ->> 'nouveau_sans_note')::int = (public.chantiers_chiffres(array[c]) ->> 'nouveau_sans_note')::int,
+    'P18 : sans note, avec ou sans note minimale';
 end;
 $$;
 set local role authenticated;
@@ -655,6 +682,105 @@ begin
 end;
 $$;
 
+-- Retirer une décision (lot 11, étape 2). D'abord un visa de l'ancien chemin sur P20 et P21 (decide_liasse, comme l'ancien
+-- Tri), puis les gestes d'un membre.
+reset role;
+select set_config('essai.visa', public.decide_liasse('sans_contact',
+  array['00000000-0000-4000-8000-000000003220', '00000000-0000-4000-8000-000000003221']::uuid[],
+  (now() at time zone 'Europe/Zurich')::date) ->> 'liasse', true) \g /dev/null
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"e5a40000-0000-4000-8000-00000000b001","role":"authenticated"}', true) \g /dev/null
+do $$
+declare
+  a constant uuid := '00000000-0000-4000-8000-0000000031a0';
+  b constant uuid := '00000000-0000-4000-8000-0000000031b0';
+  c constant uuid := '00000000-0000-4000-8000-0000000031c0';
+  d constant uuid := '00000000-0000-4000-8000-0000000031d0';
+  v uuid := current_setting('essai.visa')::uuid;
+  j jsonb;
+begin
+  -- Sa propre décision (P6, gardé par A plus haut) : retirée, A l'a de nouveau à trier ; une deuxième fois : rien à retirer.
+  j := public.tri_retirer_decision('00000000-0000-4000-8000-000000003206', a);
+  assert jsonb_array_length(j -> 'retirees') = 1 and (j ->> 'recopiees')::int = 0, format('P6 : %s', j);
+  assert pg_temp.etape('00000000-0000-4000-8000-000000003206', array[a]) = 'nouveau', 'P6 : de nouveau à trier pour A';
+  begin
+    perform public.tri_retirer_decision('00000000-0000-4000-8000-000000003206', a);
+    assert false, 'P6 : rien à retirer';
+  exception when no_data_found then null;
+  end;
+  -- Une décision qui avait mis une lettre de côté : la lettre revient, avec sa date d'avant.
+  perform public.tri_decider('00000000-0000-4000-8000-000000003201', array[c], 'ecarter', 'autre');
+  assert (select status from public.offer_drafts where id = '00000000-0000-4000-8000-0000000033d1') = 'ignore', 'P1 : lettre de C mise de côté';
+  j := public.tri_retirer_decision('00000000-0000-4000-8000-000000003201', c);
+  assert (j ->> 'brouillons_rendus')::int = 1, format('P1 : %s', j);
+  assert (select status = 'pret' and updated_at = now() - interval '3 days' from public.offer_drafts where id = '00000000-0000-4000-8000-0000000033d1'),
+    'P1 : lettre rendue avec sa date';
+  assert pg_temp.etape('00000000-0000-4000-8000-000000003201', array[c]) = 'nouveau', 'P1 : de nouveau à trier pour C';
+
+  -- Le visa : P20 et P21 mis de côté pour toutes les entreprises ; A retire sa décision sur P20 seul.
+  assert pg_temp.etape('00000000-0000-4000-8000-000000003220', array[a]) = 'mis_de_cote'
+    and pg_temp.etape('00000000-0000-4000-8000-000000003221', array[a]) = 'mis_de_cote', 'visa : mis de côté';
+  assert (select count(*) from public.project_triage where liasse = v and decided_at = (select decided_at from public.triage_visas where id = v)) = 2,
+    'visa : deux chantiers restants au registre';
+  j := public.tri_retirer_decision('00000000-0000-4000-8000-000000003220', a);
+  assert (j ->> 'recopiees')::int = (select count(*) from public.companies where is_active) - 1
+    and (j -> 'retirees' -> 0 ->> 'pour_tout_le_chantier')::boolean, format('visa, P20 : %s', j);
+  assert pg_temp.etape('00000000-0000-4000-8000-000000003220', array[a]) = 'nouveau', 'visa, P20 : à trier pour A';
+  assert pg_temp.etape('00000000-0000-4000-8000-000000003220', array[b]) = 'mis_de_cote'
+    and pg_temp.etape('00000000-0000-4000-8000-000000003220', array[c]) = 'mis_de_cote', 'visa, P20 : toujours de côté pour B et C';
+  assert pg_temp.etape('00000000-0000-4000-8000-000000003221', array[a]) = 'mis_de_cote', 'visa : P21 ne bouge pas';
+  -- Le registre : le visa garde son nombre (n, 2 chantiers) ; restants passe à 1 (P20 n'est plus sous le visa pour toutes).
+  assert (select n from public.triage_visas where id = v) = 2
+    and (select count(*) from public.project_triage where liasse = v and decided_at = (select decided_at from public.triage_visas where id = v)) = 1,
+    'visa : n inchangé, un chantier restant';
+  assert not exists (select 1 from public.project_triage where project_id = '00000000-0000-4000-8000-000000003220'),
+    'visa, P20 : pas de résumé tant que A n''a pas décidé';
+  -- « Annuler la liasse » défait encore tout le visa, copies comprises.
+  j := public.undo_liasse(v);
+  assert pg_temp.etape('00000000-0000-4000-8000-000000003220', array[b]) = 'nouveau'
+    and pg_temp.etape('00000000-0000-4000-8000-000000003221', array[a]) = 'nouveau', format('visa annulé : %s', j);
+  assert not exists (select 1 from public.project_company_triage where geste = v), 'visa annulé : plus aucune ligne';
+
+  -- Tout le chantier (P15 : ancien « garder » pour A, et sa ligne) : toutes les décisions retirées.
+  j := public.tri_retirer_decision('00000000-0000-4000-8000-000000003215', null);
+  assert jsonb_array_length(j -> 'retirees') = 2 and not exists (select 1 from public.project_company_triage
+    where project_id = '00000000-0000-4000-8000-000000003215'), format('P15 : %s', j);
+  assert pg_temp.etape('00000000-0000-4000-8000-000000003215', array[a]) = 'nouveau', 'P15 : à trier pour A';
+
+  -- Refus : un envoi (P7, A), un devis (P12, A), un message commun (P10, A) : 55000 ; désactivée : 22023 ; introuvable : P0002.
+  begin
+    perform public.tri_retirer_decision('00000000-0000-4000-8000-000000003207', a);
+    assert false, 'P7 : envoi';
+  exception when object_not_in_prerequisite_state then null;
+  end;
+  begin
+    perform public.tri_retirer_decision('00000000-0000-4000-8000-000000003212', a);
+    assert false, 'P12 : devis';
+  exception when object_not_in_prerequisite_state then null;
+  end;
+  begin
+    perform public.tri_retirer_decision('00000000-0000-4000-8000-000000003210', null);
+    assert false, 'P10 : message commun';
+  exception when object_not_in_prerequisite_state then null;
+  end;
+  begin
+    perform public.tri_retirer_decision('00000000-0000-4000-8000-000000003208', d);
+    assert false, 'entreprise désactivée';
+  exception when invalid_parameter_value then null;
+  end;
+  begin
+    perform public.tri_retirer_decision('00000000-0000-4000-8000-0000000032ff', a);
+    assert false, 'chantier introuvable';
+  exception when no_data_found then null;
+  end;
+  begin
+    perform public.tri_retirer_decision(null, a);
+    assert false, 'sans chantier';
+  exception when invalid_parameter_value then null;
+  end;
+end;
+$$;
+
 -- Hors de l'équipe : refusé, rien d'écrit.
 select set_config('request.jwt.claims', '{"sub":"e5a40000-0000-4000-8000-00000000b003","role":"authenticated"}', true) \g /dev/null
 do $$
@@ -667,6 +793,11 @@ begin
   begin
     perform public.tri_compter_sous_note('00000000-0000-4000-8000-0000000031c0', 3);
     assert false, 'non membre : compter';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.tri_retirer_decision('00000000-0000-4000-8000-000000003208', '00000000-0000-4000-8000-0000000031a0');
+    assert false, 'non membre : retirer';
   exception when insufficient_privilege then null;
   end;
 end;

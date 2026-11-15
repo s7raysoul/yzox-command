@@ -225,7 +225,8 @@ declare
   ordre text[];
 begin
   create temp table t_essai on commit drop as
-  select * from public.chantiers_rail() x where x.titre like '[Essai]%';
+  -- Les seules lignes de l'essai (identifiants fixes), pas celles que d'autres essais posent au même moment.
+  select * from public.chantiers_rail() x where x.cle ~ '^[pq]:00000000-0000-4000-8000-0000000001';
 
   -- 3. Offre à rendre : gardée ou à décider ; jour, heure et prochaine échéance.
   select * into r from t_essai where titre = '[Essai] A1 offre gardée demain';
@@ -271,7 +272,7 @@ begin
   assert (c ->> 'messages_clients_depuis')::timestamptz <= now() - interval '3 days', 'messages : le plus ancien';
   -- Même ensemble que l'ancien calcul (day_gestures « client »), entreprises actives.
   assert (select count(*) from public.day_gestures((select today from t_ctx)) g join public.quotes q on q.id = g.id
-          join public.companies co on co.id = q.company_id and co.is_active where g.kind = 'client' and q.title like '[Essai]%') = 1,
+          join public.companies co on co.id = q.company_id and co.is_active where g.kind = 'client' and q.id::text like '00000000-0000-4000-8000-0000000001%') = 1,
     'messages : comme day_gestures';
 
   -- 4. Titre court et lots, sur les lignes de la page (calculés pour les seules lignes rendues).
@@ -314,7 +315,7 @@ begin
   -- décider (H1, lot d'un autre métier, est Nouveau pour elle aussi : sa note le dit).
   assert (select count(*) filter (where 'offres_gardees_a_rendre' = any (x.listes)) = 1
             and count(*) filter (where 'offres_a_decider' = any (x.listes)) = 3
-          from public.chantiers_rail(array[e]) x where x.titre like '[Essai]%'), 'E : offres à rendre';
+          from public.chantiers_rail(array[e]) x where x.cle ~ '^[pq]:00000000-0000-4000-8000-0000000001'), 'E : offres à rendre';
 
   -- 1. Toutes les entreprises du chantier, quel que soit le choix : avec E seule, la ligne de A3 porte E (très pertinent) et
   -- F (pertinent), toutes deux cochées, sans décision du Tri (lot 11) ; C1 porte aussi G (inactive, une lettre), jamais cochée.

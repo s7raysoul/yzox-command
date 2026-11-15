@@ -1033,7 +1033,9 @@ do $$
 begin
   assert (select count(*) from public.project_triage where project_id::text like '00000000-0000-4000-8000-0000000052%') = 21,
     '21 décisions de l''ancien chemin';
-  assert (select count(*) from public.project_triage) = (select count(*) from public.project_company_triage where company_id is null),
+  -- Sur les chantiers de l'essai seulement (indépendant des lignes que d'autres essais posent).
+  assert (select count(*) from public.project_triage where project_id::text like '00000000-0000-4000-8000-0000000052%')
+    = (select count(*) from public.project_company_triage where company_id is null and project_id::text like '00000000-0000-4000-8000-0000000052%'),
     'une ligne pour tout le chantier par décision';
 end;
 $$;
