@@ -32,6 +32,10 @@ export function Panneau({
   const titreId = useId();
   const introId = useId();
   const onFermerRef = useRef(onFermer);
+  // Fermeture demandée par le parent (ouvert passe à false) : l'événement close qui suit ne rappelle pas onFermer.
+  const fermeParParent = useRef(false);
+  // L'appui a-t-il commencé sur le voile ? Une sélection commencée dans un champ et relâchée sur le voile ne ferme pas.
+  const appuiSurVoile = useRef(false);
 
   useEffect(() => {
     onFermerRef.current = onFermer;
@@ -44,7 +48,10 @@ export function Panneau({
       dialog.showModal();
       dialog.querySelector<HTMLElement>("[data-autofocus]")?.focus();
     }
-    if (!ouvert && dialog.open) dialog.close();
+    if (!ouvert && dialog.open) {
+      fermeParParent.current = true;
+      dialog.close();
+    }
   }, [ouvert]);
 
   return (
@@ -57,11 +64,20 @@ export function Panneau({
         if (verrouille) event.preventDefault();
       }}
       onClose={(event) => {
+        if (fermeParParent.current) {
+          fermeParParent.current = false;
+          return;
+        }
         if (verrouille && ouvert) return event.currentTarget.showModal();
         onFermerRef.current();
       }}
+      onPointerDown={(event) => {
+        appuiSurVoile.current = event.target === event.currentTarget;
+      }}
       onClick={(event) => {
-        if (event.target === event.currentTarget && !verrouille) event.currentTarget.close();
+        const surVoile = event.target === event.currentTarget && appuiSurVoile.current;
+        appuiSurVoile.current = false;
+        if (surVoile && !verrouille) event.currentTarget.close();
       }}
       className={cn(
         "overflow-hidden bg-panneau p-0 text-encre shadow-flottante backdrop:bg-(--voile)",
@@ -73,7 +89,7 @@ export function Panneau({
       )}
     >
       <div className="flex max-h-[inherit] flex-col">
-        <div className="relative shrink-0 px-5 pt-2.5 lg:pt-6">
+        <div className="relative shrink-0 pt-2.5 pr-[max(1.25rem,env(safe-area-inset-right))] pl-[max(1.25rem,env(safe-area-inset-left))] lg:px-5 lg:pt-6">
           <span aria-hidden className="mx-auto mb-3.5 block h-[5px] w-10 rounded-full bg-filet lg:hidden" />
           <button
             type="button"
@@ -81,7 +97,7 @@ export function Panneau({
             disabled={verrouille}
             aria-label="Fermer"
             title="Fermer"
-            className="absolute top-2 right-3 grid size-12 place-items-center rounded-full text-encre-2 hover:bg-carte-2 hover:text-encre disabled:opacity-45 lg:top-4"
+            className="absolute top-2 right-[max(0.75rem,env(safe-area-inset-right))] grid size-12 place-items-center rounded-full text-encre-2 hover:bg-carte-2 hover:text-encre disabled:opacity-45 lg:top-4"
           >
             <X aria-hidden className="size-[22px] stroke-2" />
           </button>
@@ -94,7 +110,9 @@ export function Panneau({
             </p>
           )}
         </div>
-        <div className="min-h-0 overflow-y-auto px-4 pt-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] lg:px-5 lg:pb-6">{children}</div>
+        <div className="min-h-0 overflow-y-auto pt-4 pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(1.5rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] lg:px-5 lg:pb-6">
+          {children}
+        </div>
       </div>
     </dialog>
   );

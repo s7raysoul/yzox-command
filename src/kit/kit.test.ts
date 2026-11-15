@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { Plus } from "lucide-react";
-import { createElement } from "react";
+import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { nomCourt } from "@/companies/nom-court";
 import { Bouton, BoutonRond } from "./bouton";
@@ -20,7 +20,7 @@ const walk = (dir: string): string[] =>
   readdirSync(join(SRC, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]));
 const sources = (dir: string) => walk(dir).filter((p) => /\.tsx?$/.test(p) && !p.endsWith(".test.ts"));
 const KIT = sources("kit");
-const COQUE = [...sources("app/(app)/coque"), ...sources("app/(app)/chercher"), "brand/marque.tsx"];
+const COQUE = [...sources("app/(app)/_coque"), ...sources("app/(app)/(coque)/chercher"), "app/(app)/(coque)/layout.tsx", "app/(app)/(plein-ecran)/layout.tsx", "brand/marque.tsx"];
 
 test("nomCourt : le nom court s'il existe, sinon le métier trouvé dans le nom, sinon le nom", () => {
   assert.equal(nomCourt({ name: "FS Chauffage et Sanitaire" }), "Chauffage");
@@ -55,9 +55,13 @@ test("boutons : 52 px, 48 px en compact, ronds de 48 ou 56 px, nom lu sur le ron
   assert.match(rond, /size-12/);
   assert.match(rond, /aria-label="Nouveau devis sur plans"/);
   assert.match(renderToStaticMarkup(createElement(BoutonRond, { icone: Plus, label: "Grand", grand: true })), /size-14/);
+  // En cours : bloqué mais toujours focalisable (aria-disabled, jamais disabled : le focus ne tombe pas sur la page).
   const enCours = renderToStaticMarkup(createElement(Bouton, { enCours: true }, "Envoyer"));
-  assert.match(enCours, /disabled=""/);
+  assert.doesNotMatch(enCours, /disabled=""/);
+  assert.match(enCours, /aria-disabled="true"/);
   assert.match(enCours, /aria-busy="true"/);
+  // Un libellé long passe à la ligne au lieu de déborder de la pilule.
+  assert.doesNotMatch(enCours, /whitespace-nowrap/);
 });
 
 test("ligne : le lien porte le titre, les ronds ✕ ✓ sont des boutons à part, jamais dans le lien", () => {
@@ -81,7 +85,7 @@ test("ligne : le lien porte le titre, les ronds ✕ ✓ sont des boutons à part
 });
 
 test("carte « presse » : orangé sans ombre, lignes séparées d'un filet orangé", () => {
-  const html = renderToStaticMarkup(createElement(Carte, { ton: "presse", titre: "À rendre demain", compteur: 3, children: "x" }));
+  const html = renderToStaticMarkup(createElement(Carte, { ton: "presse", titre: "À rendre demain", compteur: 3 } as ComponentProps<typeof Carte>, "x"));
   assert.match(html, /data-ton="presse"/);
   assert.match(html, /bg-presse-fond/);
   assert.doesNotMatch(html, /shadow-carte/);
@@ -100,7 +104,11 @@ test("étapes : cinq étapes, nombre lu avec l'étape, étape choisie pressée ;
 });
 
 test("page des pièces : introuvable en production", () => {
-  assert.match(read("app/(app)/kit/page.tsx"), /if \(process\.env\.NODE_ENV === "production"\) notFound\(\);/);
+  for (const page of ["app/(app)/(coque)/kit/page.tsx", "app/(app)/(plein-ecran)/kit-plein-ecran/page.tsx"]) {
+    assert.match(read(page), /if \(process\.env\.NODE_ENV === "production"\) notFound\(\);/, page);
+  }
+  // Un vrai 404 (et non « page introuvable » servie en 200) : posé par le proxy avant tout rendu.
+  assert.match(read("proxy.ts"), /process\.env\.NODE_ENV === "production" && DEV_ONLY\.test/);
 });
 
 test("la marque de la coque vient d'un seul endroit (src/brand/marque.tsx)", () => {
@@ -114,4 +122,29 @@ test("espace client : ni pièce v4 ni Figtree (Figtree est chargée par la coque
   assert.deepEqual(client.filter((p) => /@\/kit\/|figtree/i.test(read(p))), []);
   assert.doesNotMatch(read("app/layout.tsx"), /import[^;]*(Figtree|@\/kit\/police)/);
   assert.match(read("app/(app)/layout.tsx"), /figtree\.variable/);
+});
+
+test("ligne décidée : les ronds laissent la place à l'état, la ligne reste en place, un second appui ne décide rien", () => {
+  const actions = { ecarter: { label: "Écarter A", onClick: () => {} }, garder: { label: "Garder A", onClick: () => {} } };
+  const avant = renderToStaticMarkup(createElement(Ligne, { titre: "A", href: "/x", actions }));
+  // Avec des ronds, le titre tient sur deux lignes : on décide en lisant le nom.
+  assert.match(avant, /line-clamp-2/);
+  const garde = renderToStaticMarkup(createElement(Ligne, { titre: "A", href: "/x", actions, decision: "garde" }));
+  assert.doesNotMatch(garde, /aria-label="(Écarter|Garder) A"/);
+  assert.match(garde, /Gardé/);
+  // L'état occupe la place des ronds (104 px), au-dessus du lien étendu.
+  assert.match(garde, /relative z-10 flex h-12 w-26/);
+  assert.match(renderToStaticMarkup(createElement(Ligne, { titre: "A", actions, decision: "ecarte" })), /opacity-60[\s\S]*Écarté/);
+  assert.match(renderToStaticMarkup(createElement(Ligne, { titre: "A", actions, surTuile: true })), /bg-carte text-encre/);
+});
+
+test("avancement : signé = tout fait, arrêté = croix et libellé à l'étape atteinte, valeurs hors bornes ramenées", () => {
+  const signe = renderToStaticMarkup(createElement(ProgressionChantier, { etape: 4 }));
+  assert.equal((signe.match(/ : fait/g) ?? []).length, 5);
+  assert.doesNotMatch(signe, /en cours/);
+  const perdu = renderToStaticMarkup(createElement(ProgressionChantier, { etape: 2, arret: "Perdu" }));
+  assert.match(perdu, /Perdu<span class="sr-only"> : arrêté ici/);
+  assert.equal((perdu.match(/ : non atteint/g) ?? []).length, 2);
+  const hors = renderToStaticMarkup(createElement(ProgressionChantier, { etape: 9, depuis: 12 }));
+  assert.doesNotMatch(hors, /width:calc\(\(100% - 76px\) \* -/);
 });

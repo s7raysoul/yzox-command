@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useId } from "react";
 import { BoutonRond } from "./bouton";
 import { cn } from "./cn";
+import { Pastille } from "./pastille";
 
 // Ligne de liste v4 (maquette D) : pastille ronde à gauche, titre, ligne grise, chiffre ou état à droite ; en option les
 // actions rondes ✕ et ✓ (trier sur place). Toute la ligne s'ouvre au toucher quand elle a un href ou un onClick ; les actions
@@ -59,6 +60,16 @@ export type LigneProps = {
   /** Bouton d'envoi d'un formulaire (« Se déconnecter ») : toute la ligne envoie le formulaire qui l'entoure. */
   envoi?: boolean;
   actions?: Actions;
+  /**
+   * Décision prise par les ronds ✕ ✓ : la ligne reste en place (rien ne glisse sous le doigt), les ronds laissent la place à
+   * « Gardé » ou « Écarté », et un second appui ne décide rien. Le parent retire la ligne quand le message « Annuler » est parti
+   * (option onFin de useMessage).
+   */
+  decision?: "garde" | "ecarte" | null;
+  /** Titre sur deux lignes au plus au lieu d'une (par défaut quand la ligne a des ronds ✕ ✓ : on décide en lisant le nom). */
+  titreSurDeuxLignes?: boolean;
+  /** Ligne posée sur une tuile grise : le rond ✕ passe en blanc pour rester visible. */
+  surTuile?: boolean;
   className?: string;
 };
 
@@ -77,20 +88,25 @@ export function Ligne({
   onClick,
   envoi = false,
   actions,
+  decision = null,
+  titreSurDeuxLignes,
+  surTuile = false,
   className,
 }: LigneProps) {
   const id = useId();
   const ouvrable = Boolean(href || onClick || envoi);
+  const deuxLignes = titreSurDeuxLignes ?? Boolean(actions);
   // Le lien ou le bouton ne porte que le titre (son nom lu) ; le reste de la ligne le décrit. after: l'étend à toute la ligne.
   const etendu = "text-left after:absolute after:inset-0 after:rounded-[inherit] after:content-[''] focus-visible:outline-none";
-  const titreClass = "block truncate text-courant leading-[1.3] font-semibold";
+  const titreClass = cn("text-courant leading-[1.3] font-semibold", deuxLignes ? "line-clamp-2 [overflow-wrap:anywhere]" : "block truncate");
   const decrit = sousTitre || detail ? `${id}-d` : undefined;
 
   return (
     <div
       data-ligne
       className={cn(
-        "relative flex min-h-[68px] w-full items-center gap-3.5 px-[18px] py-2.5",
+        "relative flex min-h-[68px] w-full items-center gap-3.5 px-[18px] py-2.5 transition-opacity motion-reduce:transition-none",
+        decision === "ecarte" && "opacity-60",
         sousTitreLong && "items-start",
         ouvrable && "hover:bg-carte-2/60 has-[[data-ouvre]:focus-visible]:outline-3 has-[[data-ouvre]:focus-visible]:-outline-offset-3 has-[[data-ouvre]:focus-visible]:outline-focus group-data-[ton=presse]/carte:hover:bg-presse-filet/40",
         className,
@@ -128,10 +144,18 @@ export function Ligne({
       )}
       {etat && <span className="shrink-0">{etat}</span>}
       {fleche && <ChevronRight aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />}
-      {actions && (
+      {actions && !decision && (
         <span className="relative z-10 flex shrink-0 gap-2 self-center">
-          <BoutonRond icone={X} label={actions.ecarter.label} variante="doux" onClick={actions.ecarter.onClick} className="[&_svg]:stroke-[2.6]" />
+          <BoutonRond icone={X} label={actions.ecarter.label} variante={surTuile ? "blanc" : "doux"} onClick={actions.ecarter.onClick} className="[&_svg]:stroke-[2.6]" />
           <BoutonRond icone={Check} label={actions.garder.label} variante="principal" onClick={actions.garder.onClick} className="[&_svg]:stroke-[2.6]" />
+        </span>
+      )}
+      {actions && decision && (
+        // Même place que les ronds, au-dessus du lien étendu : un second appui ici n'ouvre ni ne décide rien.
+        <span className="relative z-10 flex h-12 w-26 shrink-0 items-center justify-center self-center">
+          <Pastille ton={decision === "garde" ? "action" : "neutre"} icone={decision === "garde" ? Check : X}>
+            {decision === "garde" ? "Gardé" : "Écarté"}
+          </Pastille>
         </span>
       )}
     </div>

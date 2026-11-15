@@ -1,24 +1,29 @@
 "use client";
 
-import { ArrowLeft, Clock, FileText, Inbox, Mail, Plus, Printer, Send, Upload } from "lucide-react";
+import { ArrowLeft, Check, Clock, FileText, Inbox, Mail, Play, Plus, Printer, Send, Upload, X } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
-import { Bouton, BoutonRond } from "@/kit/bouton";
+import { Bouton, BoutonRond, boutonClass } from "@/kit/bouton";
 import { BoutonCarte, Carte, TitreSection } from "@/kit/carte";
 import { Champ, ChampRecherche, ZoneTexte } from "@/kit/champ";
+import { ColonnesEtapes } from "@/kit/colonnes-etapes";
 import { ProgressionChantier, RailEtapes } from "@/kit/etapes";
 import { EtatVide } from "@/kit/etat-vide";
 import { iconeDuMetier } from "@/kit/icone-entreprise";
 import { Ligne } from "@/kit/ligne";
+import { Lueur } from "@/kit/lueur";
 import { MessageRetour, useMessage } from "@/kit/message";
 import { Option, Panneau } from "@/kit/panneau";
 import { Pastille, PastilleEntreprise } from "@/kit/pastille";
+import { MotACompleter, TexteLettre } from "@/kit/trou";
+import { Raccourci, SousTitreGroupe, Tuile } from "@/kit/tuile";
 
 // Démonstration des pièces v4 : chaque pièce dans ses états, avec des libellés d'interface génériques. Les gestes ne font
 // que montrer (message de retour, panneau) : rien n'est enregistré.
 
-function Bloc({ titre, children }: { titre: string; children: React.ReactNode }) {
+function Bloc({ titre, large = false, children }: { titre: string; large?: boolean; children: React.ReactNode }) {
   return (
-    <section className="space-y-3">
+    <section className={large ? "space-y-3" : "max-w-[720px] space-y-3"}>
       <h2 className="px-1 text-titre-carte font-bold">{titre}</h2>
       {children}
     </section>
@@ -33,18 +38,43 @@ export function KitDemo() {
   const montrer = useMessage();
   const [etape, setEtape] = useState(0);
   const [panneau, setPanneau] = useState(false);
-  const [triees, setTriees] = useState<string[]>([]);
-  const trier = (cle: string, geste: string) => {
-    setTriees((t) => [...t, cle]);
-    montrer(`Ligne ${geste}`, { annuler: () => setTriees((t) => t.filter((c) => c !== cle)) });
+  const [fermetures, setFermetures] = useState(0);
+  // Même geste pour la croix, le voile, Échap et les choix : chaque fermeture doit compter une seule fois.
+  const fermerPanneau = () => {
+    setPanneau(false);
+    setFermetures((n) => n + 1);
   };
+  // Lignes décidées : elles restent en place tant que le message « Annuler » est affiché, puis sortent de la liste.
+  const [decisions, setDecisions] = useState<Record<string, "garde" | "ecarte">>({});
+  const [parties, setParties] = useState<string[]>([]);
+  const trier = (cle: string, decision: "garde" | "ecarte") => {
+    setDecisions((d) => ({ ...d, [cle]: decision }));
+    montrer(`Ligne ${cle} ${decision === "garde" ? "gardée" : "écartée"}`, {
+      annuler: () => setDecisions((d) => Object.fromEntries(Object.entries(d).filter(([c]) => c !== cle))),
+      onFin: () => setParties((p) => [...p, cle]),
+    });
+  };
+  const triees = parties;
 
   return (
-    <div className="max-w-[720px] space-y-10 pb-10">
-      <header className="px-1">
+    <div className="space-y-10 pb-10">
+      <Lueur />
+      <header className="max-w-[720px] px-1">
         <h1 className="text-titre">Pièces v4</h1>
         <p className="mt-2 text-courant text-encre-2">
-          Les pièces de base de la maquette D (src/kit), dans leurs états. Page de développement, introuvable en production.
+          Les pièces de base de la maquette D (src/kit), dans leurs états. Page de développement, introuvable en production. La
+          lueur verte en haut de cette page est la pièce Lueur.
+        </p>
+        <p className="mt-3 flex flex-wrap gap-2">
+          <Link href="/kit-plein-ecran?vue=chantier" className={boutonClass({ variante: "secondaire", taille: "compacte" })}>
+            Plein écran : sous-page et barre d&apos;actions
+          </Link>
+          <Link href="/kit-plein-ecran?vue=lettre" className={boutonClass({ variante: "secondaire", taille: "compacte" })}>
+            Plein écran : lettre et question
+          </Link>
+          <Link href="/kit-plein-ecran?vue=tour" className={boutonClass({ variante: "secondaire", taille: "compacte" })}>
+            Plein écran : tour guidé
+          </Link>
         </p>
       </header>
 
@@ -82,6 +112,9 @@ export function KitDemo() {
         <Bouton large icone={Send}>
           Toute la largeur
         </Bouton>
+        <div className="max-w-[300px]">
+          <Bouton large>Un libellé très long qui passe à la ligne plutôt que de déborder de la pilule</Bouton>
+        </div>
       </Bloc>
 
       <Bloc titre="Boutons ronds">
@@ -89,6 +122,9 @@ export function KitDemo() {
           <BoutonRond icone={Plus} label="Flottant" variante="flottant" />
           <BoutonRond icone={ArrowLeft} label="Retour" variante="flottant" />
           <BoutonRond icone={Plus} label="Doux" variante="doux" />
+          <span className="rounded-tuile bg-carte-2 p-2">
+            <BoutonRond icone={X} label="Blanc, sur une tuile" variante="blanc" />
+          </span>
           <BoutonRond icone={Send} label="Principal" variante="principal" />
           <BoutonRond icone={Mail} label="Nu" variante="nu" />
           <BoutonRond icone={Upload} label="Grand" variante="flottant" grand />
@@ -125,28 +161,50 @@ export function KitDemo() {
           <BoutonCarte onClick={() => montrer("Pied de carte touché")}>Voir les autres</BoutonCarte>
         </Carte>
         <Carte titre="Lignes à trier" compteur={3 - triees.length}>
+          <SousTitreGroupe ton="presse">Sous-titre de groupe qui presse</SousTitreGroupe>
           {(["un", "deux", "trois"] as const)
             .filter((cle) => !triees.includes(cle))
             .map((cle) => (
               <Ligne
                 key={cle}
                 pastille="AB"
-                titre={`Ligne à trier (${cle})`}
+                titre={`Ligne à trier (${cle}), avec un titre assez long pour tenir sur deux lignes`}
                 sousTitre="Ligne grise sur deux lignes au plus : elle peut décrire un peu plus longuement ce qu'il y a à décider ici."
                 sousTitreLong
                 detail="Détail en gras"
                 href="/kit"
+                decision={decisions[cle] ?? null}
                 actions={{
-                  ecarter: { label: `Écarter la ligne ${cle}`, onClick: () => trier(cle, "écartée") },
-                  garder: { label: `Garder la ligne ${cle}`, onClick: () => trier(cle, "gardée") },
+                  ecarter: { label: `Écarter la ligne ${cle}`, onClick: () => trier(cle, "ecarte") },
+                  garder: { label: `Garder la ligne ${cle}`, onClick: () => trier(cle, "garde") },
                 }}
-              />
+                              />
             ))}
           {triees.length === 3 && (
-            <EtatVide icone={Inbox} titre="Tout est trié" action={<Bouton taille="compacte" variante="secondaire" onClick={() => setTriees([])}>Remettre les lignes</Bouton>}>
+            <EtatVide
+              icone={Inbox}
+              titre="Tout est trié"
+              action={
+                <Bouton
+                  taille="compacte"
+                  variante="secondaire"
+                  onClick={() => {
+                    setParties([]);
+                    setDecisions({});
+                  }}
+                >
+                  Remettre les lignes
+                </Bouton>
+              }
+            >
               Les nouvelles lignes arriveront ici.
             </EtatVide>
           )}
+        </Carte>
+        <Carte titre="Lignes décidées (état figé)">
+          <SousTitreGroupe>Sous-titre de groupe</SousTitreGroupe>
+          <Ligne pastille="AB" titre="Ligne gardée" sousTitre="Les ronds laissent la place à l'état" decision="garde" actions={{ ecarter: { label: "x", onClick: () => {} }, garder: { label: "x", onClick: () => {} } }} />
+          <Ligne pastille="AB" titre="Ligne écartée" sousTitre="Pâlie, en place" decision="ecarte" actions={{ ecarter: { label: "x", onClick: () => {} }, garder: { label: "x", onClick: () => {} } }} />
         </Carte>
         <Carte>
           <TitreSection niveau={3}>Titre de section seul, sans compteur</TitreSection>
@@ -166,10 +224,64 @@ export function KitDemo() {
         <ProgressionChantier etape={0} />
         <ProgressionChantier etape={1} />
         <ProgressionChantier etape={3} />
-        <ProgressionChantier etape={4} depuis={3} libelleDepart="Client" />
+        <ProgressionChantier etape={3} depuis={3} libelleDepart="Client" />
+        <ProgressionChantier etape={4} />
+        <ProgressionChantier etape={2} arret="Perdu" />
+        <ProgressionChantier etape={0} arret="Écarté" />
         <Carte className="pb-3">
           <ProgressionChantier etape={2} sur="carte" />
         </Carte>
+      </Bloc>
+
+      <Bloc titre="Tuiles, raccourcis et colonnes (ordinateur)" large>
+        <Rangee>
+          <Bouton variante="encre" icone={Play}>
+            Geste fort
+          </Bouton>
+          <Raccourci icone={Mail} titre="Raccourci" detail="Ce qui attend" onClick={() => montrer("Raccourci touché")} />
+          <Raccourci icone={FileText} titre="Sans détail" onClick={() => montrer("Raccourci touché")} />
+        </Rangee>
+        <div className="overflow-x-auto pb-2">
+          <ColonnesEtapes
+            className="min-w-[1000px]"
+            colonnes={[
+              {
+                nombre: 3,
+                contenu: (
+                  <>
+                    <Tuile
+                      titre="Titre de la tuile"
+                      sousTitre="Ligne grise de la tuile"
+                      pastille={<Pastille ton="presse">Ce qui presse</Pastille>}
+                      href="/kit"
+                      actions={
+                        <>
+                          <BoutonRond icone={X} label="Écarter" variante="blanc" />
+                          <BoutonRond icone={Check} label="Garder" variante="principal" />
+                        </>
+                      }
+                    />
+                    <Tuile titre="Tuile simple" sousTitre="Sans pastille" />
+                  </>
+                ),
+              },
+              { nombre: 1, contenu: <Tuile titre="Une tuile" sousTitre="Ligne grise" pastille={<Pastille>État</Pastille>} /> },
+              { vide: { titre: "Rien encore", texte: "Ce qui arrivera dans cette colonne." } },
+              { nombre: 1, contenu: <Tuile titre="Une tuile" sousTitre="Ligne grise" /> },
+              { vide: { titre: "Rien encore", texte: "Ce qui arrivera ici." } },
+            ]}
+          />
+        </div>
+      </Bloc>
+
+      <Bloc titre="Texte à compléter">
+        <TexteLettre destinataire="Destinataire, adresse">
+          <p>Madame, Monsieur,</p>
+          <p>
+            Un paragraphe de lettre avec un mot <MotACompleter etat="courant">à compléter maintenant</MotACompleter>, un autre{" "}
+            <MotACompleter etat="vide">encore vide</MotACompleter> et un mot <MotACompleter etat="rempli">déjà rempli</MotACompleter>.
+          </p>
+        </TexteLettre>
       </Bloc>
 
       <Bloc titre="Champs">
@@ -208,16 +320,25 @@ export function KitDemo() {
             Message avec Annuler
           </Bouton>
         </Rangee>
+        <p className="px-1 text-second text-encre-2" data-fermetures={fermetures}>
+          Panneau fermé {fermetures} fois (une seule fois par fermeture).
+        </p>
         <MessageRetour texte="Message de retour, tel qu'il paraît" onAnnuler={() => {}} />
         <MessageRetour texte="Message sans Annuler" />
       </Bloc>
 
-      <Panneau ouvert={panneau} onFermer={() => setPanneau(false)} titre="Titre du panneau" intro="Une phrase qui dit ce que l'on choisit ici.">
-        <Option icone={Mail} titre="Premier choix" detail="Ce qui se passe ensuite" onClick={() => setPanneau(false)} />
-        <Option icone={Printer} titre="Deuxième choix" detail="Une autre suite" onClick={() => setPanneau(false)} />
+      <Panneau
+        ouvert={panneau}
+        onFermer={fermerPanneau}
+        titre="Titre du panneau"
+        intro="Une phrase qui dit ce que l'on choisit ici."
+      >
+        <Champ label="Champ dans le panneau" defaultValue="Sélectionner ce texte puis relâcher sur le voile ne ferme pas" className="mb-3" />
+        <Option icone={Mail} titre="Premier choix" detail="Ce qui se passe ensuite" onClick={fermerPanneau} />
+        <Option icone={Printer} titre="Deuxième choix" detail="Une autre suite" onClick={fermerPanneau} />
         <Option icone={Upload} titre="Choix indisponible" detail="Grisé" disabled />
         <div className="h-3" />
-        <Bouton large onClick={() => setPanneau(false)}>
+        <Bouton large onClick={fermerPanneau}>
           Bouton du panneau
         </Bouton>
       </Panneau>

@@ -10,8 +10,9 @@ import { cn } from "./cn";
 export type VarianteBouton = "principal" | "secondaire" | "discret" | "encre";
 export type TailleBouton = "normale" | "compacte";
 
+// Un libellé trop long pour la largeur passe à la ligne, centré, plutôt que de déborder de la pilule (320–360 px).
 const BASE =
-  "inline-flex shrink-0 items-center justify-center gap-2 rounded-full font-bold whitespace-nowrap select-none transition-[background-color,color,scale] duration-150 active:scale-[.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45 [&_svg]:shrink-0 [&_svg]:stroke-2";
+  "inline-flex min-w-0 max-w-full shrink-0 items-center justify-center gap-2 rounded-full py-2 text-center leading-tight font-bold text-balance select-none transition-[background-color,color,scale] duration-150 active:scale-[.98] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45 [&_svg]:shrink-0 [&_svg]:stroke-2";
 
 const VARIANTES: Record<VarianteBouton, string> = {
   principal: "bg-action text-sur-action hover:bg-action-appui",
@@ -44,7 +45,10 @@ type Commun = {
   icone?: LucideIcon;
 };
 
-/** Bouton v4. enCours : action partie, le bouton se bloque et l'icône tourne (sans animation si l'appareil la réduit). */
+/**
+ * Bouton v4. enCours : action partie, l'icône tourne (sans animation si l'appareil la réduit) et le bouton ne répond plus ;
+ * il reste focalisable (aria-disabled, pas disabled) pour que le focus clavier ne tombe pas sur la page.
+ */
 export function Bouton({
   variante,
   taille,
@@ -54,14 +58,20 @@ export function Bouton({
   className,
   children,
   disabled,
+  onClick,
   type = "button",
   ...props
 }: Commun & ComponentProps<"button"> & { enCours?: boolean }) {
   return (
     <button
-      type={type}
-      disabled={disabled || enCours}
+      type={enCours ? "button" : type}
+      disabled={disabled}
+      aria-disabled={enCours || undefined}
       aria-busy={enCours || undefined}
+      onClick={(event) => {
+        if (enCours) event.preventDefault();
+        else onClick?.(event);
+      }}
       className={boutonClass({ variante, taille, large, className })}
       {...props}
     >
@@ -83,13 +93,15 @@ export function BoutonLien({ variante, taille, large, icone: Icone, className, c
 
 // ——— Bouton rond à icône ———
 
-export type VarianteRond = "flottant" | "doux" | "principal" | "nu";
+export type VarianteRond = "flottant" | "doux" | "blanc" | "principal" | "nu";
 
 const RONDS: Record<VarianteRond, string> = {
   // Sur le fond de page : rond blanc (le soir, gris bleuté) posé avec son ombre, comme le « + » de l'en-tête.
   flottant: "bg-rond text-encre shadow-carte hover:bg-carte-2",
   // Dans une carte : le « ✕ » d'une ligne à trier.
   doux: "bg-carte-2 text-encre hover:bg-filet",
+  // Sur une tuile grise (carte-2) : le même « ✕ », en blanc pour rester visible.
+  blanc: "bg-carte text-encre hover:bg-fond",
   // Le « ✓ » : l'action qui fait avancer.
   principal: "bg-action text-sur-action hover:bg-action-appui",
   nu: "text-encre-2 hover:bg-carte-2 hover:text-encre",

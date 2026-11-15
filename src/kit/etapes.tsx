@@ -1,4 +1,4 @@
-import { Check, FileText, Hand, Inbox, Send, type LucideIcon } from "lucide-react";
+import { Check, FileText, Hand, Inbox, Send, X, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { cn } from "./cn";
 
@@ -88,38 +88,54 @@ export function RailEtapes({ nombres, choisie, lien, onChoisir, className }: Rai
 }
 
 type ProgressionProps = {
-  /** Étape en cours, 0 à 4. */
+  /** Étape atteinte, 0 à 4 (les valeurs hors de cet intervalle sont ramenées dedans). À 4, le chantier est signé : tout est fait. */
   etape: number;
   /** Première étape suivie (un client venu sans annonce commence à « Devis ») : celles d'avant sont pâlies. */
   depuis?: number;
   /** Libellé de la première étape suivie quand depuis > 0 (« Client »). */
   libelleDepart?: string;
+  /**
+   * Chantier sorti des étapes (« Perdu », « Écarté », « Délai passé ») : il s'est arrêté à l'étape atteinte, qui prend ce
+   * libellé et une croix ; la suite est pâlie.
+   */
+  arret?: string;
   /** Fond sur lequel la progression est posée : le liseré des ronds le reprend. */
   sur?: "fond" | "carte";
   className?: string;
 };
 
-/** Avancement d'un chantier sur les cinq étapes. */
-export function ProgressionChantier({ etape, depuis = 0, libelleDepart, sur = "fond", className }: ProgressionProps) {
-  const quart = (n: number) => `calc((100% - 76px) * ${n / 4})`;
+const borne = (n: number, min: number, max: number) => Math.min(max, Math.max(min, Math.round(Number.isFinite(n) ? n : min)));
+
+/** Avancement d'un chantier sur les cinq étapes : en cours, signé (tout coché) ou arrêté en route. */
+export function ProgressionChantier({ etape: brute, depuis: depuisBrut = 0, libelleDepart, arret, sur = "fond", className }: ProgressionProps) {
+  const etape = borne(brute, 0, 4);
+  const depuis = borne(depuisBrut, 0, etape);
+  const signe = etape === 4 && !arret;
+  const quart = (n: number) => `calc((100% - 76px) * ${Math.max(0, n) / 4})`;
   return (
     <div className={cn("relative px-5 pt-[18px] pb-0.5", className)}>
       <span aria-hidden className="absolute top-[35px] right-[38px] left-[38px] h-[3px] rounded-full bg-carte-2" />
-      <span aria-hidden className="absolute top-[35px] h-[3px] rounded-full bg-action" style={{ left: `calc(38px + ${quart(depuis)})`, width: quart(etape - depuis) }} />
-      <ol aria-label="Avancement du chantier" className="relative flex justify-between">
+      <span
+        aria-hidden
+        className={cn("absolute top-[35px] h-[3px] rounded-full", arret ? "bg-encre-3" : "bg-action")}
+        style={{ left: `calc(38px + ${quart(depuis)})`, width: quart(etape - depuis) }}
+      />
+      <ol aria-label={arret ? `Avancement du chantier, arrêté : ${arret}` : signe ? "Avancement du chantier, signé" : "Avancement du chantier"} className="relative flex justify-between">
         {ETAPES.map((e, index) => {
           const saute = index < depuis;
-          const fait = !saute && index < etape;
-          const enCours = index === etape;
-          const libelle = index === depuis && depuis > 0 && libelleDepart ? libelleDepart : e.libelle;
+          const arreteIci = Boolean(arret) && index === etape;
+          const fait = !saute && (index < etape || (signe && index === etape));
+          const enCours = !signe && !arret && index === etape;
+          const apres = index > etape;
+          const libelle = arreteIci ? arret : index === depuis && depuis > 0 && libelleDepart ? libelleDepart : e.libelle;
           return (
             <li
               key={e.cle}
-              aria-current={enCours ? "step" : undefined}
+              aria-current={enCours || arreteIci || (signe && index === 4) ? "step" : undefined}
               className={cn(
                 "flex w-[62px] flex-col items-center gap-2 text-center text-second font-semibold",
-                enCours ? "font-bold text-encre" : "text-encre-2",
-                saute && "opacity-45",
+                enCours || arreteIci || (signe && index === 4) ? "font-bold text-encre" : "text-encre-2",
+                (saute || (arret && apres)) && "opacity-45",
               )}
             >
               <span
@@ -127,14 +143,16 @@ export function ProgressionChantier({ etape, depuis = 0, libelleDepart, sur = "f
                 className={cn(
                   "grid size-9 place-items-center rounded-full border-3 [&_svg]:size-[18px] [&_svg]:stroke-[2.6]",
                   sur === "fond" ? "border-fond" : "border-carte",
-                  fait ? "bg-action text-sur-action" : enCours ? "bg-encre" : "bg-carte-2",
+                  arreteIci ? "bg-encre-2 text-fond" : fait ? (arret ? "bg-encre-3 text-fond" : "bg-action text-sur-action") : enCours ? "bg-encre" : "bg-carte-2",
                 )}
               >
-                {fait && <Check />}
+                {arreteIci ? <X /> : fait && <Check />}
                 {enCours && <span className="size-2.5 rounded-full bg-fond" />}
               </span>
               {libelle}
-              <span className="sr-only">{saute ? " : sans objet" : fait ? " : fait" : enCours ? " : en cours" : " : à venir"}</span>
+              <span className="sr-only">
+                {saute ? " : sans objet" : arreteIci ? " : arrêté ici" : fait ? " : fait" : enCours ? " : en cours" : arret ? " : non atteint" : " : à venir"}
+              </span>
             </li>
           );
         })}
