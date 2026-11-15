@@ -11,6 +11,7 @@ import { ROLES } from "@/team/rules";
 import { PageHeader } from "../page-header";
 import { InviteForm } from "./invite-form";
 import { MemberRow, type MemberView } from "./member-row";
+import { NOM_APPLICATION } from "@/brand/marque";
 
 export const metadata: Metadata = { title: "Équipe" };
 
@@ -48,7 +49,7 @@ export default async function TeamPage() {
     <div className="space-y-8 lg:space-y-10">
       <PageHeader
         title="Équipe"
-        description="Les personnes qui ont accès à Yzox Command, et ce que chacune peut faire."
+        description={`Les personnes qui ont accès à ${NOM_APPLICATION}, et ce que chacune peut faire.`}
         actions={
           <>
             <ButtonLink href="/mot-de-passe" icon={<KeyRound aria-hidden />}>

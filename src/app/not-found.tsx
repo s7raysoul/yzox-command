@@ -2,9 +2,10 @@ import { SearchX } from "lucide-react";
 import type { Metadata } from "next";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { NOM_APPLICATION } from "@/brand/marque";
 
-// Seul not-found dont Next garantit le titre (doc not-found.md, section Metadata) : jamais « Yzox Command » dans l'onglet.
-export const metadata: Metadata = { title: { absolute: "Page introuvable — Yzox" } };
+// Seul not-found dont Next garantit le titre (doc not-found.md, section Metadata) : jamais le seul nom de l'application dans l'onglet.
+export const metadata: Metadata = { title: { absolute: `Page introuvable — ${NOM_APPLICATION}` } };
 
 /**
  * Adresse inconnue, hors de l'application (aucun menu) : une carte centrée. Sans marque, car un client qui recopie mal

@@ -65,7 +65,7 @@ export async function GET(request: NextRequest) {
   return new Response(body, {
     headers: {
       "Content-Type": "text/calendar; charset=utf-8",
-      "Content-Disposition": 'inline; filename="yzox-command.ics"',
+      "Content-Disposition": 'inline; filename="erigo.ics"',
       "Cache-Control": "private, max-age=900",
     },
   });

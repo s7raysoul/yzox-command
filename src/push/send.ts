@@ -24,7 +24,7 @@ function vapidSubject() {
   const subject = process.env.VAPID_SUBJECT?.trim();
   if (subject) return /^(mailto:|https:)/.test(subject) ? subject : `mailto:${subject}`;
   const site = process.env.APP_URL?.trim().replace(/\/+$/, "");
-  return site?.startsWith("https://") ? site : "mailto:alertes@yzox-command.invalid";
+  return site?.startsWith("https://") ? site : "mailto:alertes@erigo.invalid";
 }
 
 /**

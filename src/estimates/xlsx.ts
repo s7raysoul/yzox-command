@@ -1,6 +1,7 @@
 import ExcelJS from "exceljs";
 import { formatDate } from "@/lib/format";
 import { estimateTotal, type EstimatePosition } from "./positions";
+import { NOM_APPLICATION } from "@/brand/nom";
 
 export const ESTIMATE_NOTICE =
   "Prix indicatifs tirés de la bibliothèque de prix de l'entreprise : à valider par l'entreprise avant toute offre. Les positions sans prix sont à chiffrer.";
@@ -36,7 +37,8 @@ export async function buildEstimateXlsx({
   positions: EstimatePosition[];
 }) {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "Yzox Command";
+  // Fichier de chiffrage : document de travail interne, l'auteur est l'application.
+  workbook.creator = NOM_APPLICATION;
   const sheet = workbook.addWorksheet("Chiffrage");
   sheet.columns = [
     { width: 12 },

@@ -1,4 +1,4 @@
-// Alertes de Yzox Command : affiche la notification reçue, pose la pastille de l'icône et ouvre sa page au clic.
+// Alertes d'Erigo : affiche la notification reçue, pose la pastille de l'icône et ouvre sa page au clic.
 // Pas de cache, pas de mode hors connexion.
 
 // Une nouvelle version prend la main tout de suite, y compris sur les pages déjà ouvertes (navigation au clic d'une alerte).
@@ -26,10 +26,11 @@ self.addEventListener("push", (event) => {
   }
   event.waitUntil(
     Promise.all([
-      self.registration.showNotification(data.title || "Yzox Command", {
+      // Le nom vient de NOM_APPLICATION (src/brand/marque.tsx) : ce fichier statique ne peut pas l'importer.
+      self.registration.showNotification(data.title || "Erigo", {
         body: data.body || "",
         icon: "/icon-192.png",
-        // Petite icône de la barre d'état (Android) : la cote, en blanc sur fond transparent.
+        // Petite icône de la barre d'état (Android) : le signe Erigo, en blanc sur fond transparent.
         badge: "/badge-72.png",
         tag: data.tag,
         data: { url: data.url || "/" },
