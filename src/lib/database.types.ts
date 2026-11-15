@@ -1516,6 +1516,18 @@ isOneToOne: true
 "note_lots_larges":
 { Args: Record<PropertyKey, never>; Returns: (string)[]
                            },
+"note_raison":
+{ Args: { "p_prefixe": string,"p_texte0": string }; Returns: string
+                           },
+"note_raison_degres":
+{ Args: Record<PropertyKey, never>; Returns: string
+                           },
+"note_raison_lot":
+{ Args: { "p_lot": string,"p_suite": string,"p_suite_courte"?: string }; Returns: string
+                           },
+"note_raison_texte":
+{ Args: { "p_texte": string }; Returns: string
+                           },
 "notes_des_chantiers":
 { Args: { "p_entreprises"?: (string)[],"p_projets": (string)[] }; Returns: {
               "company_id": string,"hors_choix": boolean,"hors_zone": boolean,"nom_court": string,"note": number,"ordre": number,"project_id": string,"raison": string

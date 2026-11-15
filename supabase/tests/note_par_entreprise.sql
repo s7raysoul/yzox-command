@@ -240,7 +240,7 @@ begin
   assert pg_temp.n('16', n3) = '2 famille' and pg_temp.n('16', n1) = '1 batiment', 'intérieur noté : 2 pour le carrelage seulement';
   assert pg_temp.n('11', n1) = '0 hors_batiment', 'hors du bâtiment, sans code : 0';
   assert pg_temp.n('17', n1) = '2 hors_batiment_code', 'hors du bâtiment avec le code : la note du code, au plus 2';
-  assert (pg_temp.r('17', n1)).raison like 'Pas des travaux de bâtiment selon l''IA, mais votre métier 299 est noté%', 'raison : hors bâtiment avec code';
+  assert (pg_temp.r('17', n1)).raison = 'Pas un chantier de bâtiment, même si votre métier y est cité.', 'raison : hors bâtiment avec code';
   assert pg_temp.n('12', n1) = '- non_analyse' and pg_temp.n('13', n1) = '- analyse_en_erreur', 'sans analyse, en erreur : pas de note';
 
   -- Les lots officiels commandent.
@@ -262,7 +262,7 @@ begin
 
   -- Lots généraux plus larges (281, 282) pour le carrelage, sauf la chape ; libellés en clair dans la raison.
   assert pg_temp.n('34', n3) = '3 lot_large', 'lot 281 général : 3 pour le carrelage';
-  assert (pg_temp.r('34', n3)).raison = 'Lot officiel 281 Revêtements de sol : plus large que votre métier, il peut en faire partie.',
+  assert (pg_temp.r('34', n3)).raison = 'Lot 281 Revêtements de sol, plus large que votre métier : à vérifier.',
     'raison du lot plus large, en clair';
   assert pg_temp.n('35', n3) = '1 lot_autre_metier', 'lot 281 qui n''est que de la chape : 1';
   assert pg_temp.n('36', n3) = '1 lot_autre_metier', 'lot 281.0 Chapes : 1';
@@ -271,16 +271,16 @@ begin
   assert pg_temp.n('38', n6) = '1 lot_autre_metier'
     and (pg_temp.r('38', n6)).raison = 'Appel d''offres pour un autre lot : 224.1 Couches d''étanchéité toitures plates.',
     'toiture plate seule : 1, raison en clair';
-  assert pg_temp.n('39', n6) = '5 lot_metier' and (pg_temp.r('39', n6)).raison = 'Lot officiel 224 Couverture : votre métier.',
+  assert pg_temp.n('39', n6) = '5 lot_metier' and (pg_temp.r('39', n6)).raison = 'Lot 224 Couverture : c''est votre métier.',
     'couverture et étanchéité : 5, raison en clair';
   assert (pg_temp.r('39', n2)).raison
-    = 'Appel d''offres pour d''autres lots : 222 Ferblanterie, 224 Couverture, 225 Etanchéités et isolations spéciales.',
+    = 'Appel d''offres pour d''autres lots : 222 Ferblanterie, 224 Couverture, 225 Etanchéités et…',
     'plafond : les lots en clair';
 
   -- Tour 4 : les lots commandent toujours ; équivalents 3xx ; exclusions sur des textes réels ; familles resserrées.
   assert pg_temp.n('40', n6) = '1 lot_autre_metier' and pg_temp.n('40', n1) = '1 lot_autre_metier', 'lot 112 seul : 1 pour tous';
   assert pg_temp.n('41', n6) = '3 lot_equivalent'
-    and (pg_temp.r('41', n6)).raison = 'Lot officiel 324 Couverture : votre métier, pour des équipements d''exploitation ou un bâtiment existant, à vérifier.',
+    and (pg_temp.r('41', n6)).raison = 'Lot 324 Couverture, pour un bâtiment existant ou des équipements : à vérifier.',
     'lot 324 Couverture : équivalent de 224, 3';
   assert pg_temp.n('42', nc) = '1 lot_autre_metier' and pg_temp.n('42', nu) = '5 lot_metier', 'cuisines : pas au sanitaire, à la cuisine';
   assert pg_temp.n('59', nc) = '1 batiment' and pg_temp.n('59', nu) = '5 metier_exact', 'code 258 de l''IA : ni métier ni famille du sanitaire';
@@ -301,7 +301,7 @@ begin
 
   -- Tour 5.
   assert pg_temp.n3('01', n6) = '5 lot_equivalent'
-    and (pg_temp.r3('01', n6)).raison = 'Lot officiel 324 Couverture : votre métier, pour des équipements d''exploitation ou un bâtiment existant (l''IA le confirme).',
+    and (pg_temp.r3('01', n6)).raison = 'Lot 324 Couverture, pour un bâtiment existant ou des équipements : c''est votre métier.',
     'lot 324 et 224 sûr : 5, sans « à vérifier »';
   assert pg_temp.n3('02', n6) = '5 lot_equivalent', 'lots 322, 324, 325 et 224 sûr : 5 pour la couverture';
   assert pg_temp.n3('03', nh) = '3 lot_equivalent', 'lot 144 : 3 pour le chauffage';
@@ -333,9 +333,21 @@ begin
   assert (pg_temp.r('29', n2)).departage = 23 and (pg_temp.r('01', n1)).departage = 13 and (pg_temp.r('02', n1)).departage = 12,
     'départage : nombre de métiers trouvés, puis la meilleure confiance';
   assert (pg_temp.r('07', n1)).departage = 13, 'départage d''un lot du métier';
-  assert (pg_temp.r('31', n1)).raison = 'Votre métier 299, sûr selon l''IA : [Essai] a', 'code noté plusieurs fois : la même raison à chaque lecture';
+  assert (pg_temp.r('31', n1)).raison = '[Essai] a.', 'code noté plusieurs fois : la même raison à chaque lecture';
   select * into r from pg_temp.r('32', n1);
-  assert r.raison like '%…' and length(r.raison) <= length('Votre métier 299, sûr selon l''IA : ') + 160, 'raison longue coupée';
+  assert r.raison like '%…' and length(r.raison) <= 90 and r.raison !~ ' …$', 'raison longue coupée au dernier mot, 90 caractères au plus';
+  -- 20261115210000 : la raison en mots simples, partout (essais et vrais avis).
+  assert not exists (select 1 from public.notes_par_entreprise
+                     where length(raison) > 90 or raison ~* '\mIA\M|\mcode\M|selon l''IA' or raison !~ '[.…]$'), 'raisons : courtes, sans IA ni code, finies';
+  assert (pg_temp.r('10', n1)).raison = 'Bâtiment, sans travaux de votre métier dans l''avis.', 'raison : bâtiment';
+  assert (pg_temp.r('15', n1)).raison = 'Rien pour votre métier dans cet avis.', 'raison : rien';
+  assert (pg_temp.r('11', n1)).raison = 'Rien pour votre métier : ce n''est pas un chantier de bâtiment.', 'raison : hors bâtiment';
+  assert (pg_temp.r('16', n3)).raison like 'Travaux voisins de votre métier : %', 'raison : travaux voisins';
+  assert (pg_temp.r('58', n3)).raison like 'Plus large que votre métier : %', 'raison : plus large';
+  assert public.note_raison('Probable', 'Plâtrerie intérieure') = 'Probable : plâtrerie intérieure.'
+    and public.note_raison(null, 'piscine') = 'Piscine.' and public.note_raison('Voisins', 'piscine : carrelage') = 'Voisins : piscine, carrelage.',
+    'phrase : préfixe, majuscule, un seul deux-points';
+  assert public.note_raison_texte('Pose de carrelage (CFC 281.6) code 281.6.') = 'Pose de carrelage', 'texte : sans numéro ni code';
 
   -- Mentions : la note ne change pas.
   select * into r from pg_temp.r('14', n1);
