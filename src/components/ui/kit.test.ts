@@ -98,7 +98,8 @@ const MAQUETTE: [string, string, string][] = [
   ["--action-douce", "d9f0e6", "123a2e"],
   ["--presse", "9a3a00", "ffb27a"],
   ["--presse-fond", "ffe8d4", "33200f"],
-  ["--presse-point", "e2600b", "ff8a3d"],
+  // Seul écart à la maquette (#e2600b) : des lettres blanches de 15 px (« NE ») y demandent 4,5:1.
+  ["--presse-point", "b84f08", "ff8a3d"],
 ];
 const diese = (value: string) => `#${value}`;
 
@@ -159,7 +160,7 @@ test("v4 : aucun bloc v4 n'atteint l'espace client (chacun exclut .vitrine ou ex
   }
   // Les jetons v4 ne sont posés nulle part ailleurs que dans ces blocs.
   const v4 = new Set(noms(JOUR));
-  const ailleurs = blocks.filter((b) => ![JOUR, SOIR, SOIR_CHOISI, SOLEIL, PLUS_CLAIR, PLUS_APPAREIL].includes(b) && b.declarations.some(([n]) => v4.has(n) && n !== "--trait-champ"));
+  const ailleurs = blocks.filter((b) => ![JOUR, SOIR, SOIR_CHOISI, SOLEIL, PLUS_CLAIR, PLUS_APPAREIL].includes(b) && b.declarations.some(([n]) => v4.has(n) && !["--trait-champ", "--sorti", "--on-sorti"].includes(n)));
   assert.deepEqual(ailleurs.map((b) => b.prelude), []);
 });
 
@@ -195,8 +196,12 @@ test("Soleil et contraste accru : le jour renforcé, sans aucune taille ; taille
   assert.deepEqual(block(':root:has([data-barre-pouce="page"])', ["@media (width < 64rem)"]).declarations, [
     ["--barre-pouce-reserve", "calc(var(--barre-pouce-principal-h) + 1rem + 1px)"],
   ]);
-  // Barre d'onglets v4 : 6 + 52 + 6 px ; les barres fixes des anciens écrans se posent au-dessus.
-  assert.equal(valeur(ANCIENS, "--tab-bar-height"), "4rem");
+  // Barre d'onglets : 3,5rem comme avant pour l'espace client, 4rem (6 + 52 + 6 px) dans la coque v4.
+  assert.equal(valeur(ANCIENS, "--tab-bar-height"), "3.5rem");
+  assert.equal(valeur(block(":root:has(.coque)"), "--tab-bar-height"), "4rem");
+  // Jaune « sorti » : l'espace client garde les valeurs d'avant la v4.
+  assert.equal(valeur(ANCIENS, "--sorti"), diese("fdd625"));
+  assert.equal(valeur(ANCIENS, "--on-sorti"), diese("141638"));
 });
 
 test("ordre : jour, soir de l'appareil, soir choisi, Soleil, contraste accru, anciens noms, puis le bloc figé du client", () => {
@@ -221,9 +226,9 @@ test("v4 : contrastes AA dans les trois thèmes (texte 4,5:1, bords de champ et 
     ["--encre-3", "--carte"], ["--encre-3", "--fond"],
     ["--sur-action", "--action"], ["--action-texte", "--carte"], ["--action-texte", "--action-douce"],
     ["--presse", "--presse-fond"], ["--erreur", "--carte"], ["--sur-erreur", "--erreur"],
-    ["--fond", "--encre"], ["--message-lien", "--encre"], ["--encre-2", "--barre"],
+    ["--fond", "--encre"], ["--message-lien", "--encre"], ["--encre-2", "--barre"], ["--sur-presse-point", "--presse-point"],
   ];
-  const BORDS: [string, string][] = [["--filet-fort", "--carte"], ["--focus", "--fond"], ["--focus", "--carte"], ["--sur-presse-point", "--presse-point"]];
+  const BORDS: [string, string][] = [["--filet-fort", "--carte"], ["--focus", "--fond"], ["--focus", "--carte"]];
   for (const b of [JOUR, SOIR, SOLEIL]) {
     const c = (n: string) => valeur(b, n) ?? "";
     for (const [t, f] of TEXTE) assert.ok(contraste(c(t), c(f)) >= 4.5, `${b.prelude} ${t} sur ${f} : ${contraste(c(t), c(f)).toFixed(2)}`);

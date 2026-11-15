@@ -142,7 +142,7 @@ const propertyOf = (declaration: string) => declaration.slice(0, declaration.ind
 
 test("aucune classe vitrine dans la coque : :has(.vitrine) ne vise jamais une page de l'équipe", () => {
   // Le bloc 3 exclut .vitrine : une seule classe égarée couperait la nuit de l'appareil sur toute une page de l'équipe.
-  const files = [...walk(join(SRC, "app/(app)")), ...walk(join(SRC, "components")), join(SRC, "app/layout.tsx")]
+  const files = [...walk(join(SRC, "app/(app)")), ...walk(join(SRC, "components")), ...walk(join(SRC, "kit")), ...walk(join(SRC, "brand")), join(SRC, "app/layout.tsx")]
     .filter((path) => /\.tsx?$/.test(path) && !path.endsWith(".test.ts"));
   const found: string[] = [];
   for (const file of files) {

@@ -29,7 +29,7 @@
   --action-texte: #075a42;
   --presse: #9a3a00;
   --presse-fond: #ffe8d4;
-  --presse-point: #e2600b;
+  --presse-point: #b84f08;
   --sur-presse-point: #ffffff;
   --presse-filet: #f6c9a4;
   --erreur: #b42318;
@@ -149,7 +149,7 @@
   --action-texte: #075a42;
   --presse: #9a3a00;
   --presse-fond: #ffe8d4;
-  --presse-point: #e2600b;
+  --presse-point: #b84f08;
   --sur-presse-point: #ffffff;
   --presse-filet: #f6c9a4;
   --erreur: #b42318;
@@ -211,6 +211,9 @@
   --signal: var(--erreur);
   --signal-soft: var(--erreur-douce);
   --on-signal: var(--sur-erreur);
+  /* Jaune « sorti du dossier » : valeurs d'avant la v4 ici, donc dans l'espace client ; la coque a les siennes (blocs v4). */
+  --sorti: #fdd625;
+  --on-sorti: #141638;
   --success: var(--action);
   --success-soft: var(--action-douce);
   --warning: var(--encre-2);
@@ -239,9 +242,9 @@
   --duree-cran: 120ms;
   --duree-zoom: 240ms;
 
-  /* Hauteur de la barre d'onglets v4 du téléphone (6 + 52 + 6 px), sans la zone de sécurité ni le filet : les barres fixes des
-     anciens écrans se posent au-dessus. */
-  --tab-bar-height: 4rem;
+  /* Hauteur de la barre d'onglets du téléphone, sans la zone de sécurité ni le filet : 3,5rem comme avant pour l'espace
+     client (qui n'a pas d'onglets) ; 4rem dans la coque v4 (bloc suivant). */
+  --tab-bar-height: 3.5rem;
   /* Petit texte (text-small) : 13 px, 14 px au doigt dans la coque. */
   --taille-petite: 13px;
   --interligne-petite: 18px;
@@ -252,6 +255,36 @@
   --barre-pouce-principal-h: 3rem;
   --barre-pouce-reserve: 0px;
   color-scheme: light;
+}
+
+/* Coque v4 : barre d'onglets de 6 + 52 + 6 px, et les places réservées par ce qui est fixé en bas ou à gauche. Lues par le
+   padding de main, la barre d'actions et le message de retour. Jamais dans l'espace client.
+   --onglets-reserve : la barre d'onglets du téléphone, zone de sécurité comprise (0 sans onglets, ou sur ordinateur) ;
+   --zone-bas : la zone de sécurité du bas quand rien d'autre ne la prend (0 sous des onglets) ;
+   --bas-reserve : la barre du pouce d'un ancien écran et la barre d'actions v4 ;
+   --menu-largeur : le menu de gauche de l'ordinateur. */
+:root:has(.coque) {
+  --tab-bar-height: 4rem;
+  --onglets-reserve: 0px;
+  --zone-bas: env(safe-area-inset-bottom);
+  --barre-actions-reserve: 0px;
+  --bas-reserve: calc(var(--barre-pouce-reserve) + var(--barre-actions-reserve));
+  --menu-largeur: 0px;
+}
+@media (width < 64rem) {
+  :root:has(.coque [data-onglets]) {
+    --onglets-reserve: calc(var(--tab-bar-height) + 1px + env(safe-area-inset-bottom));
+    --zone-bas: 0px;
+  }
+}
+@media (width >= 64rem) {
+  :root:has(.coque [data-menu-lateral]) {
+    --menu-largeur: 240px;
+  }
+}
+/* Barre d'actions v4 (src/kit/barre-actions.tsx) : 12 + 70 + 12 px (un rond de 48 px et son libellé). */
+:root:has(.coque [data-barre-actions]) {
+  --barre-actions-reserve: 6rem;
 }
 
 /* Au doigt. */
@@ -476,6 +509,9 @@
 
 /* Titres : même famille, légèrement condensée, serrée. */
 @utility font-display {
+  /* Provisoire jusqu'au ménage : les anciens écrans gardent Instrument Sans ici (Figtree n'a pas d'axe de largeur, 88 % n'y
+     aurait aucun effet). Même famille que font-sans : l'espace client ne change pas. */
+  font-family: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
   font-stretch: 88%;
   font-weight: 600;
   letter-spacing: -0.015em;
@@ -484,6 +520,9 @@
 /* Chiffres de cote : valeurs de 20 px et plus seulement (cartouches, coupe, mur, grands montants). L'axe de largeur 75 à 100
    d'Instrument Sans est déjà chargé : aucune police de plus. */
 @utility font-cote {
+  /* Provisoire jusqu'au ménage, comme font-display : sans Instrument Sans, les grands montants qui ne passent pas à la ligne
+     s'élargiraient d'un tiers. */
+  font-family: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
   font-stretch: 75%;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -646,6 +685,11 @@
   :root:not(:has(.vitrine)) :focus-visible {
     outline: 3px solid var(--focus);
     outline-offset: 2px;
+  }
+  /* La couleur de l'anneau est posée d'avance sur tout élément : sinon transition-colors (qui anime aussi outline-color) la
+     ferait partir de la couleur du texte, et l'anneau paraîtrait d'abord de la couleur du fond. */
+  :root:not(:has(.vitrine)) :where(*) {
+    outline-color: var(--focus);
   }
 
   /* Icônes lucide : 18 px, trait 1,75. Une classe size-* les agrandit ou les réduit. */
