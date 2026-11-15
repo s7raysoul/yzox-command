@@ -2,9 +2,10 @@
 -- 20261029170000_rayon_carte (rapprochement dans les deux sens : une fiche plus précise que l'IA suffit à nouveau), puis la
 -- migration est retirée de supabase_migrations.schema_migrations.
 --
--- Ordre pour défaire la v4.0 : 20261115140000, puis celle-ci, puis 20261115110000, puis 20261115100000. Aucune migration
--- plus récente ne redéfinit project_matches aujourd'hui ; celle qui le fera un jour portera un numéro postérieur à
--- 20261115140000 et devra ajouter ici son propre garde-fou (« défaites-la d'abord »).
+-- Ordre pour défaire la v4.0 : 20261115150000, puis 20261115140000, puis celle-ci, puis 20261115110000, puis
+-- 20261115100000. Aucune migration plus récente ne redéfinit project_matches aujourd'hui (tri_par_entreprise, du lot 11,
+-- la lit seulement) ; celle qui le fera un jour portera un numéro postérieur à 20261115150000 et devra ajouter ici
+-- son propre garde-fou (« défaites-la d'abord »).
 --
 -- Comment : en ligne, le fichier entier dans SQL Editor de Supabase, en une seule exécution ; ou par psql, arrêté à la
 -- première erreur :

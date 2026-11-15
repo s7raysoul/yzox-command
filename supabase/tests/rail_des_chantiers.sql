@@ -67,13 +67,19 @@ begin
   assert (select is_generated = 'ALWAYS' from information_schema.columns
           where table_schema = 'public' and table_name = 'project_analyses' and column_name = 'cle_resume'), 'project_analyses.cle_resume calculée';
 
+  -- La fiche du carrelage, quel que soit son nom (« FS Carrelage » en local, « APS Concept Carrelage » en ligne tant qu'elle
+  -- n'est pas renommée) : toute fiche dont le nom dit « carrelage ».
   assert not exists (
     select 1 from public.companies c
     join (values ('FS Chauffage et Sanitaire', 'Chauffage'), ('FS Plâtrerie et Peinture', 'Plâtrerie'),
-      ('MS Charpente et Couverture', 'Charpente'), ('Uniform', 'Menuiserie'), ('APS Concept Carrelage', 'Carrelage')) v(nom, court)
+      ('MS Charpente et Couverture', 'Charpente'), ('Uniform', 'Menuiserie')) v(nom, court)
       on v.nom = c.name
     where c.short_name is distinct from v.court
   ), 'noms courts posés';
+  assert not exists (
+    select 1 from public.companies c
+    where c.name ~* 'carrelage' and c.name not like '[Essai]%' and c.short_name is distinct from 'Carrelage'
+  ), 'nom court du carrelage posé, quel que soit le nom de la fiche';
 
   assert public.cle_texte('  Corcelles - CORMONDRÈCHE ') = 'corcelles cormondreche', 'cle_texte : accents, casse, tirets';
   assert public.cle_texte('Œuvre d’Étoy') = 'oeuvre d etoy', 'cle_texte : œ et apostrophe';

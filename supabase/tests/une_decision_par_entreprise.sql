@@ -1,0 +1,452 @@
+-- Essais de la migration 20261115150000 (une décision par entreprise) sur la base locale, sans rien y laisser : transaction
+-- annulée, une seule photo de la base. Entreprises, comptes et chantiers factices « [Essai] », aux codes 99, 98 et 97
+-- qu'aucune vraie entreprise ni l'IA n'utilisent ; aucune vraie entreprise n'est touchée.
+--
+--   docker exec -i supabase_db_yzox-command psql -U postgres -v ON_ERROR_STOP=1 < supabase/tests/une_decision_par_entreprise.sql
+
+\set ON_ERROR_STOP on
+begin isolation level repeatable read;
+set local client_min_messages = warning;
+
+-- La structure : table, règles d'accès, déclencheur, vue, droits, colonnes ajoutées en fin.
+do $$
+begin
+  assert (select relrowsecurity from pg_class where oid = 'public.project_company_triage'::regclass), 'RLS de la table';
+  assert (select count(*) from pg_policy where polrelid = 'public.project_company_triage'::regclass) = 4, '4 règles d''accès';
+  assert not exists (
+    select 1 from pg_policy p
+    where p.polrelid = 'public.project_company_triage'::regclass
+      and (p.polroles <> array['authenticated'::regrole]::oid[]
+        or coalesce(pg_get_expr(p.polqual, p.polrelid), pg_get_expr(p.polwithcheck, p.polrelid)) not like '%is_team_member()%')
+  ), 'mêmes règles que project_triage : l''équipe connectée';
+  assert exists (select 1 from pg_trigger where tgrelid = 'public.project_triage'::regclass and tgname = 'project_triage_recopie'),
+    'déclencheur de recopie';
+  assert (select reloptions @> array['security_invoker=true'] from pg_class where oid = 'public.tri_par_entreprise'::regclass),
+    'tri_par_entreprise : security_invoker';
+  assert not has_function_privilege('anon', 'public.tri_decider(uuid, uuid[], text, text, text, date, boolean)', 'execute'), 'anon : tri_decider';
+  assert not has_function_privilege('anon', 'public.tri_annuler_geste(uuid)', 'execute'), 'anon : tri_annuler_geste';
+  assert not has_function_privilege('anon', 'public.tri_mettre_de_cote(text, uuid[], uuid[], date)', 'execute'), 'anon : tri_mettre_de_cote';
+  assert not has_function_privilege('anon', 'public.chantiers_rail(uuid[])', 'execute'), 'anon : chantiers_rail';
+  assert has_function_privilege('authenticated', 'public.tri_decider(uuid, uuid[], text, text, text, date, boolean)', 'execute'), 'équipe : tri_decider';
+  -- Les colonnes d'avant gardent leur ordre ; deux s'ajoutent en fin.
+  assert (select string_agg(x, ',' order by o) from unnest(
+            (select proargnames from pg_proc where oid = 'public.chantiers_rail(uuid[])'::regprocedure)) with ordinality t(x, o) where o > 55)
+    = 'message_client_devis,encore_a_trier,encore_a_trier_pour', 'chantiers_rail : colonnes ajoutées en fin';
+  -- La reprise : chaque décision de project_triage a sa ligne pour tout le chantier.
+  assert (select count(*) from public.project_triage)
+    = (select count(*) from public.project_company_triage where company_id is null), 'reprise : une ligne par décision';
+end;
+$$;
+
+-- Comptes : deux membres de l'équipe et un utilisateur sans profil (non membre).
+insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data) values
+  ('e5a40000-0000-4000-8000-00000000a001', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'essai-tri-1@exemple.local', '{"full_name":"[Essai] Membre un"}'),
+  ('e5a40000-0000-4000-8000-00000000a002', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'essai-tri-2@exemple.local', '{"full_name":"[Essai] Membre deux"}'),
+  ('e5a40000-0000-4000-8000-00000000a003', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'essai-tri-3@exemple.local', '{"full_name":"[Essai] Non membre"}');
+update public.profiles set role = 'membre' where id in ('e5a40000-0000-4000-8000-00000000a001', 'e5a40000-0000-4000-8000-00000000a002');
+delete from public.profiles where id = 'e5a40000-0000-4000-8000-00000000a003';
+
+-- Entreprises : A (99), B (99, 98), C (97).
+insert into public.companies (id, name, cfc_codes, cantons, is_active) values
+  ('00000000-0000-4000-8000-0000000021a0', '[Essai] A', '{99}', '{VD}', true),
+  ('00000000-0000-4000-8000-0000000021b0', '[Essai] B', '{99,98}', '{VD}', true),
+  ('00000000-0000-4000-8000-0000000021c0', '[Essai] C', '{97}', '{VD}', true);
+
+-- Chantiers : enquêtes du jour (créées maintenant, fin dans 20 jours), pertinentes pour A et B (99), sauf T7 (97 : C seule).
+-- T8a et T8b sans personne à joindre (ni architecte ni adresse) : groupe du Tri « sans_contact ».
+insert into public.projects (id, source, source_ref, kind, canton, commune, title, architect, inquiry_end)
+select x.id::uuid, 'vd_camac', '[Essai] ' || x.ref, 'enquete', 'VD', 'Vevey', '[Essai] ' || x.ref, x.archi,
+  (now() at time zone 'Europe/Zurich')::date + 20
+from (values
+  ('00000000-0000-4000-8000-000000002201', 'T1 gardé pour A seule', 'Bureau Essai SA'),
+  ('00000000-0000-4000-8000-000000002202', 'T2 geste groupé annulé', 'Bureau Essai SA'),
+  ('00000000-0000-4000-8000-000000002203', 'T3 une entreprise changée', 'Bureau Essai SA'),
+  ('00000000-0000-4000-8000-000000002204', 'T4 ancien chemin', 'Bureau Essai SA'),
+  ('00000000-0000-4000-8000-000000002251', 'T5a reprise gardé', 'Bureau Essai SA'),
+  ('00000000-0000-4000-8000-000000002252', 'T5b reprise écarté', 'Bureau Essai SA'),
+  ('00000000-0000-4000-8000-000000002253', 'T5c reprise plus tard', 'Bureau Essai SA'),
+  ('00000000-0000-4000-8000-000000002206', 'T6 deux personnes', 'Bureau Essai SA'),
+  ('00000000-0000-4000-8000-000000002207', 'T7 entreprise désactivée', 'Bureau Essai SA'),
+  ('00000000-0000-4000-8000-000000002281', 'T8a sans personne à joindre', null),
+  ('00000000-0000-4000-8000-000000002282', 'T8b sans personne à joindre', null)
+) as x(id, ref, archi);
+
+insert into public.project_analyses (project_id, summary, size, trades, model)
+select p.id, '[Essai]', 'petit',
+  case when p.id = '00000000-0000-4000-8000-000000002207' then '[{"cfc": "97", "confidence": "haute"}]'::jsonb
+    else '[{"cfc": "99", "confidence": "haute"}]'::jsonb end,
+  '[Essai]'
+from public.projects p where p.id::text like '00000000-0000-4000-8000-0000000022%';
+
+-- Un brouillon de B sur T2 (écarter le met de côté, l'annulation le rend).
+insert into public.offer_drafts (id, project_id, company_id, kind, status, content, recipient_email) values
+  ('00000000-0000-4000-8000-0000000023d2', '00000000-0000-4000-8000-000000002202', '00000000-0000-4000-8000-0000000021b0',
+   'prise_de_contact', 'brouillon', '{"email_subject": "[Essai] Objet", "email_body": "[Essai] Texte."}', 'essai@example.invalid');
+
+-- Reprise : trois décisions de l'ancien chemin posées sans le déclencheur (comme avant la migration), puis reprises comme
+-- le fait la migration.
+select set_config('erigo.tri_resume', 'on', true);
+insert into public.project_triage (project_id, decision, company_ids, reason, snooze_until) values
+  ('00000000-0000-4000-8000-000000002251', 'garder', '{00000000-0000-4000-8000-0000000021a0}', null, null),
+  ('00000000-0000-4000-8000-000000002252', 'ecarter', '{00000000-0000-4000-8000-0000000021a0,00000000-0000-4000-8000-0000000021b0}', 'trop_loin', null),
+  ('00000000-0000-4000-8000-000000002253', 'plus_tard', '{00000000-0000-4000-8000-0000000021a0,00000000-0000-4000-8000-0000000021b0}', null,
+   (now() at time zone 'Europe/Zurich')::date + 30);
+select set_config('erigo.tri_resume', 'off', true);
+do $$
+begin
+  assert not exists (select 1 from public.project_company_triage where project_id::text like '00000000-0000-4000-8000-00000000225%'),
+    'résumé : pas recopié';
+end;
+$$;
+select public.tri_recopier(t, 'reprise') from public.project_triage t where t.project_id::text like '00000000-0000-4000-8000-00000000225%';
+
+-- Lecture courte : l'étape (ou l'état hors du rail) d'un chantier pour un choix d'entreprises.
+create function pg_temp.etape(p uuid, sel uuid[]) returns text language sql as $f$
+  select coalesce(r.etape, r.hors_rail) from public.chantiers_rail(sel) r where r.project_id = p
+$f$;
+
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"e5a40000-0000-4000-8000-00000000a001","role":"authenticated"}', true);
+
+do $$
+declare
+  a constant uuid := '00000000-0000-4000-8000-0000000021a0';
+  b constant uuid := '00000000-0000-4000-8000-0000000021b0';
+  t5a constant uuid := '00000000-0000-4000-8000-000000002251';
+  t5b constant uuid := '00000000-0000-4000-8000-000000002252';
+  t5c constant uuid := '00000000-0000-4000-8000-000000002253';
+  r jsonb;
+begin
+  -- Reprise des trois sortes de décisions : l'écran d'avant, entreprise par entreprise.
+  assert (select count(*) from public.project_company_triage where project_id = t5a) = 2, 'reprise gardé : pour tout le chantier et pour A';
+  assert (select bool_and(origine = 'reprise') from public.project_company_triage where project_id in (t5a, t5b, t5c)), 'marque reprise';
+  assert pg_temp.etape(t5a, array[a]) = 'garde', 'reprise gardé : Gardé pour A';
+  assert pg_temp.etape(t5a, array[b]) is null, 'reprise gardé : B non retenue, ni à trier ni sur le rail';
+  assert pg_temp.etape(t5a, null) = 'garde', 'reprise gardé : Gardé pour toutes';
+  assert pg_temp.etape(t5b, array[a]) = 'ecarte' and pg_temp.etape(t5b, array[b]) = 'ecarte', 'reprise écarté : pour A et B';
+  assert pg_temp.etape(t5c, array[a]) = 'plus_tard' and pg_temp.etape(t5c, array[b]) = 'plus_tard', 'reprise plus tard : pour A et B';
+  assert not exists (select 1 from public.tri_par_entreprise where project_id in (t5a, t5b, t5c)), 'reprise : plus dans la file';
+  -- Une décision reprise s'annule par l'ancien chemin.
+  begin
+    perform public.tri_annuler_geste((select geste from public.project_company_triage where project_id = t5b));
+    assert false, 'annuler une décision reprise : refusé';
+  exception when invalid_parameter_value then null;
+  end;
+
+  -- Les refus.
+  begin
+    perform public.tri_decider(t5b, array[a], 'ecarter');
+    assert false, 'écarter sans motif';
+  exception when invalid_parameter_value then null;
+  end;
+  begin
+    perform public.tri_decider(t5b, array[a], 'plus_tard', null, null, (now() at time zone 'Europe/Zurich')::date);
+    assert false, 'plus tard aujourd''hui';
+  exception when invalid_parameter_value then null;
+  end;
+  begin
+    perform public.tri_decider(t5b, array[a], 'garder', 'trop_loin');
+    assert false, 'garder avec un motif';
+  exception when invalid_parameter_value then null;
+  end;
+  begin
+    perform public.tri_decider(t5b, '{}', 'garder');
+    assert false, 'garder sans entreprise';
+  exception when invalid_parameter_value then null;
+  end;
+  begin
+    perform public.tri_decider(t5b, array['00000000-0000-4000-8000-0000000021ff'::uuid], 'garder');
+    assert false, 'entreprise inconnue';
+  exception when no_data_found then null;
+  end;
+end;
+$$;
+
+-- 1. Garder pour A seule : le chantier reste à trier pour B.
+do $$
+declare
+  a constant uuid := '00000000-0000-4000-8000-0000000021a0';
+  b constant uuid := '00000000-0000-4000-8000-0000000021b0';
+  t1 constant uuid := '00000000-0000-4000-8000-000000002201';
+  r jsonb;
+  ligne jsonb;
+begin
+  assert pg_temp.etape(t1, array[a]) = 'nouveau' and pg_temp.etape(t1, array[b]) = 'nouveau', 'T1 : Nouveau pour A et B';
+  r := public.tri_decider(t1, array[a], 'garder');
+  assert jsonb_array_length(r -> 'lignes') = 1 and r -> 'lignes' -> 0 ->> 'avant' is null, 'T1 : une ligne, sans décision d''avant';
+  assert pg_temp.etape(t1, array[a]) = 'garde', 'T1 : Gardé pour A';
+  assert pg_temp.etape(t1, array[b]) = 'nouveau', 'T1 : encore Nouveau pour B';
+  assert (select 'a_trier' = any (x.listes) from public.chantiers_rail(array[b]) x where x.project_id = t1), 'T1 : à trier pour B';
+  assert exists (select 1 from public.tri_par_entreprise where project_id = t1 and company_id = b), 'T1 : dans la file de B';
+  assert not exists (select 1 from public.tri_par_entreprise where project_id = t1 and company_id = a), 'T1 : plus dans la file de A';
+  -- Avec toutes : l'étape la plus avancée, et « encore à trier pour B ».
+  assert (select x.etape = 'garde' and x.encore_a_trier and x.encore_a_trier_pour = array[b]
+          from public.chantiers_rail() x where x.project_id = t1), 'T1 : Gardé pour toutes, encore à trier pour B';
+  assert (select x.encore_a_trier_pour = '{}' from public.chantiers_rail(array[a]) x where x.project_id = t1), 'T1 : rien de plus avec A seule';
+  assert exists (select 1 from jsonb_array_elements(public.chantiers_page(null, 'encore_a_trier', 500, 0) -> 'lignes') l
+                 where l ->> 'project_id' = t1::text), 'T1 : dans la liste encore_a_trier';
+  -- Chaque entreprise du chantier porte sa décision.
+  select l into ligne from jsonb_array_elements(public.chantiers_page(null, 'garde', 500, 0) -> 'lignes') l where l ->> 'project_id' = t1::text;
+  assert (select e ->> 'decision' from jsonb_array_elements(ligne -> 'entreprises_chantier') e where e ->> 'id' = a::text) = 'garder',
+    'T1 : décision de A';
+  assert (select e ->> 'decision' from jsonb_array_elements(ligne -> 'entreprises_chantier') e where e ->> 'id' = b::text) is null,
+    'T1 : B sans décision';
+  -- Le résumé que lit l'ancien chemin.
+  assert (select decision = 'garder' and company_ids = array[a] and undo is null from public.project_triage where project_id = t1),
+    'T1 : résumé « garder » pour A';
+end;
+$$;
+
+-- 2. Geste groupé, puis annulation entière (brouillon mis de côté puis rendu).
+do $$
+declare
+  a constant uuid := '00000000-0000-4000-8000-0000000021a0';
+  b constant uuid := '00000000-0000-4000-8000-0000000021b0';
+  t2 constant uuid := '00000000-0000-4000-8000-000000002202';
+  r jsonb;
+  u jsonb;
+begin
+  r := public.tri_decider(t2, array[b, a, a], 'ecarter', 'trop_loin', '  [Essai] trop loin  ');
+  assert jsonb_array_length(r -> 'lignes') = 2, 'T2 : deux lignes, doublon retiré';
+  assert (select count(distinct geste) = 1 and min(geste_n) = 2 from public.project_company_triage where project_id = t2), 'T2 : un seul geste';
+  assert (select note from public.project_company_triage where project_id = t2 and company_id = a) = '[Essai] trop loin', 'T2 : précision';
+  assert (select status from public.offer_drafts where id = '00000000-0000-4000-8000-0000000023d2') = 'ignore', 'T2 : brouillon de B mis de côté';
+  assert pg_temp.etape(t2, array[a]) = 'ecarte' and pg_temp.etape(t2, array[b]) = 'ecarte' and pg_temp.etape(t2, null) = 'ecarte', 'T2 : écarté';
+  assert (select decision = 'ecarter' and reason = 'trop_loin' from public.project_triage where project_id = t2), 'T2 : résumé écarté';
+  u := public.tri_annuler_geste((r ->> 'geste')::uuid);
+  assert (u ->> 'n')::int = 2 and (u ->> 'deja')::int = 0 and (u ->> 'brouillons_rendus')::int = 1, 'T2 : tout le geste annulé';
+  assert not exists (select 1 from public.project_company_triage where project_id = t2), 'T2 : plus aucune ligne';
+  assert (select status from public.offer_drafts where id = '00000000-0000-4000-8000-0000000023d2') = 'brouillon', 'T2 : brouillon rendu';
+  assert pg_temp.etape(t2, array[a]) = 'nouveau' and pg_temp.etape(t2, array[b]) = 'garde', 'T2 : revenu (Gardé par le brouillon de B pour B)';
+  assert not exists (select 1 from public.project_triage where project_id = t2), 'T2 : résumé retiré';
+  begin
+    perform public.tri_annuler_geste((r ->> 'geste')::uuid);
+    assert false, 'T2 : annuler deux fois';
+  exception when no_data_found then null;
+  end;
+end;
+$$;
+
+-- 3. Changer la décision d'une seule entreprise ; annuler le premier geste ne touche pas la ligne changée depuis.
+do $$
+declare
+  a constant uuid := '00000000-0000-4000-8000-0000000021a0';
+  b constant uuid := '00000000-0000-4000-8000-0000000021b0';
+  t3 constant uuid := '00000000-0000-4000-8000-000000002203';
+  g1 jsonb;
+  g2 jsonb;
+  u jsonb;
+begin
+  g1 := public.tri_decider(t3, array[a, b], 'plus_tard', null, null, (now() at time zone 'Europe/Zurich')::date + 10);
+  assert (select decision = 'plus_tard' and snooze_until is not null from public.project_triage where project_id = t3), 'T3 : résumé plus tard';
+  g2 := public.tri_decider(t3, array[b], 'garder');
+  assert (g2 -> 'lignes' -> 0 -> 'avant' ->> 'decision') = 'plus_tard', 'T3 : la décision d''avant de B est rendue';
+  assert pg_temp.etape(t3, array[a]) = 'plus_tard' and pg_temp.etape(t3, array[b]) = 'garde', 'T3 : A reportée, B gardée';
+  assert (select decision = 'garder' and company_ids = array[b] from public.project_triage where project_id = t3), 'T3 : résumé « garder » pour B';
+  u := public.tri_annuler_geste((g1 ->> 'geste')::uuid);
+  assert (u ->> 'n')::int = 1 and (u ->> 'deja')::int = 1, 'T3 : seule la ligne de A était encore à ce geste';
+  assert pg_temp.etape(t3, array[a]) = 'nouveau' and pg_temp.etape(t3, array[b]) = 'garde', 'T3 : A à trier, B gardée';
+  u := public.tri_annuler_geste((g2 ->> 'geste')::uuid);
+  assert pg_temp.etape(t3, array[b]) = 'plus_tard', 'T3 : annuler le changement rend à B sa décision d''avant';
+  assert (select geste from public.project_company_triage where project_id = t3 and company_id = b) = (g1 ->> 'geste')::uuid,
+    'T3 : avec son geste d''avant';
+  -- A à trier, B reportée : le résumé n'a plus de ligne (A n'a pas décidé).
+  assert not exists (select 1 from public.project_triage where project_id = t3), 'T3 : pas de résumé tant que A n''a pas décidé';
+end;
+$$;
+
+-- 4. Ancien chemin (code v3.5 et refonte-v4) : insertion, modification, modification de la seule annulation, effacement.
+do $$
+declare
+  a constant uuid := '00000000-0000-4000-8000-0000000021a0';
+  b constant uuid := '00000000-0000-4000-8000-0000000021b0';
+  t1 constant uuid := '00000000-0000-4000-8000-000000002201';
+  t4 constant uuid := '00000000-0000-4000-8000-000000002204';
+  v_id uuid;
+  v_maj timestamptz;
+begin
+  insert into public.project_triage (project_id, decision, company_ids, reason) values (t4, 'ecarter', array[a, b], 'carnet_plein');
+  assert (select count(*) = 1 and bool_and(company_id is null and origine = 'ancien_tri' and decision = 'ecarter' and reason = 'carnet_plein')
+          from public.project_company_triage where project_id = t4), 'T4 : insertion recopiée pour tout le chantier';
+  assert pg_temp.etape(t4, array[a]) = 'ecarte' and pg_temp.etape(t4, array[b]) = 'ecarte', 'T4 : écarté pour A et B';
+  update public.project_triage set decision = 'garder', company_ids = array[b], reason = null, decided_at = now() - interval '1 minute'
+  where project_id = t4;
+  assert (select count(*) from public.project_company_triage where project_id = t4) = 2, 'T4 : modification recopiée (gardé pour B)';
+  assert pg_temp.etape(t4, array[b]) = 'garde' and pg_temp.etape(t4, array[a]) is null, 'T4 : gardé pour B, A non retenue';
+  select id, updated_at into v_id, v_maj from public.project_company_triage where project_id = t4 and company_id = b;
+  update public.project_triage set undo = '{"projectId": "[Essai]"}' where project_id = t4;
+  assert (select id = v_id and updated_at = v_maj from public.project_company_triage where project_id = t4 and company_id = b),
+    'T4 : l''annulation enregistrée seule ne change rien';
+  delete from public.project_triage where project_id = t4;
+  assert not exists (select 1 from public.project_company_triage where project_id = t4), 'T4 : effacement recopié';
+  assert pg_temp.etape(t4, array[a]) = 'nouveau' and pg_temp.etape(t4, array[b]) = 'nouveau', 'T4 : de nouveau à trier';
+  -- L'ancien chemin décide pour tout le chantier : il remplace les lignes d'entreprise (T1 gardé pour A seule).
+  insert into public.project_triage (project_id, decision, company_ids, reason) values (t1, 'ecarter', '{}', 'autre')
+  on conflict (project_id) do update set decision = excluded.decision, company_ids = excluded.company_ids, reason = excluded.reason,
+    decided_at = now() - interval '2 minutes';
+  assert (select count(*) = 1 and bool_and(company_id is null) from public.project_company_triage where project_id = t1),
+    'T1 : l''ancien chemin remplace les lignes d''entreprise';
+  assert pg_temp.etape(t1, array[a]) = 'ecarte' and pg_temp.etape(t1, array[b]) = 'ecarte', 'T1 : écarté pour A et B';
+  -- Remis tel qu'à l'étape 1 pour la suite.
+  delete from public.project_triage where project_id = t1;
+  perform public.tri_decider(t1, array[a], 'garder');
+end;
+$$;
+
+-- 5. Deux personnes décident pour deux entreprises du même chantier sans s'écraser.
+do $$
+declare
+  a constant uuid := '00000000-0000-4000-8000-0000000021a0';
+  t6 constant uuid := '00000000-0000-4000-8000-000000002206';
+begin
+  perform public.tri_decider(t6, array[a], 'garder');
+end;
+$$;
+
+select set_config('request.jwt.claims', '{"sub":"e5a40000-0000-4000-8000-00000000a002","role":"authenticated"}', true);
+
+do $$
+declare
+  a constant uuid := '00000000-0000-4000-8000-0000000021a0';
+  b constant uuid := '00000000-0000-4000-8000-0000000021b0';
+  t6 constant uuid := '00000000-0000-4000-8000-000000002206';
+  r jsonb;
+begin
+  r := public.tri_decider(t6, array[b], 'ecarter', 'carnet_plein');
+  assert (select decided_by from public.project_company_triage where project_id = t6 and company_id = a) = 'e5a40000-0000-4000-8000-00000000a001',
+    'T6 : la décision de A reste celle du premier membre';
+  assert (select decided_by from public.project_company_triage where project_id = t6 and company_id = b) = 'e5a40000-0000-4000-8000-00000000a002',
+    'T6 : celle de B, du second';
+  assert pg_temp.etape(t6, array[a]) = 'garde' and pg_temp.etape(t6, array[b]) = 'ecarte', 'T6 : chacune la sienne';
+  assert (select decision = 'garder' and company_ids = array[a] from public.project_triage where project_id = t6), 'T6 : résumé « garder » pour A';
+  -- Le second annule son geste : la décision du premier ne bouge pas.
+  perform public.tri_annuler_geste((r ->> 'geste')::uuid);
+  assert pg_temp.etape(t6, array[a]) = 'garde' and pg_temp.etape(t6, array[b]) = 'nouveau', 'T6 : l''annulation de B laisse A';
+end;
+$$;
+
+-- 6. Mise de côté en bloc, pour une entreprise puis pour toutes.
+do $$
+declare
+  a constant uuid := '00000000-0000-4000-8000-0000000021a0';
+  b constant uuid := '00000000-0000-4000-8000-0000000021b0';
+  t8a constant uuid := '00000000-0000-4000-8000-000000002281';
+  t8b constant uuid := '00000000-0000-4000-8000-000000002282';
+  sel uuid[];
+  v1 jsonb;
+  v2 jsonb;
+begin
+  -- Les lignes « en_bloc » du rail sont exactement les paires que la mise de côté vise.
+  foreach sel slice 1 in array array[array[a, b], array[a, a], array[b, b]] loop
+    assert (select coalesce(array_agg(x.project_id order by x.project_id), '{}') from public.chantiers_rail(sel) x
+            where x.hors_rail = 'en_bloc' and x.project_id::text like '00000000-0000-4000-8000-0000000022%')
+      = (select coalesce(array_agg(distinct f.project_id order by f.project_id), '{}') from public.tri_par_entreprise f
+         where f.liasse_regle in ('autre_metier', 'sans_contact') and f.company_id = any (sel)
+           and f.project_id::text like '00000000-0000-4000-8000-0000000022%'), format('en_bloc = cibles (%s)', sel);
+  end loop;
+  assert pg_temp.etape(t8a, array[a]) = 'en_bloc' and pg_temp.etape(t8b, array[b]) = 'en_bloc', 'T8 : à mettre de côté';
+
+  v1 := public.tri_mettre_de_cote('sans_contact', array[t8a], array[a]);
+  assert (v1 ->> 'n')::int = 1 and (v1 ->> 'lignes')::int = 1 and (v1 ->> 'ignores')::int = 0, 'T8a : pour A seule';
+  assert (select n = 1 and regle = 'sans_contact' from public.triage_visas where id = (v1 ->> 'liasse')::uuid), 'T8a : visa';
+  assert (select decision = 'plus_tard' and snooze_until = (now() at time zone 'Europe/Zurich')::date + 80 and snooze_until_permit
+            and liasse = (v1 ->> 'liasse')::uuid
+          from public.project_company_triage where project_id = t8a and company_id = a), 'T8a : reporté comme decide_liasse';
+  assert pg_temp.etape(t8a, array[a]) = 'mis_de_cote' and pg_temp.etape(t8a, array[b]) = 'en_bloc', 'T8a : mis de côté pour A, pas pour B';
+  assert not exists (select 1 from public.project_triage where project_id = t8a), 'T8a : pas de résumé, B n''a pas décidé';
+
+  v2 := public.tri_mettre_de_cote('sans_contact', array[t8a, t8b, '00000000-0000-4000-8000-000000002201']);
+  assert (v2 ->> 'n')::int = 2 and (v2 ->> 'lignes')::int = 3 and (v2 ->> 'ignores')::int = 1, 'T8 : pour toutes, T1 laissé';
+  assert pg_temp.etape(t8b, null) = 'mis_de_cote' and pg_temp.etape(t8a, null) = 'mis_de_cote', 'T8 : mis de côté pour toutes';
+  assert (select decision = 'plus_tard' and liasse is null from public.project_triage where project_id = t8a),
+    'T8a : résumé sans visa (deux visas)';
+  assert (select decision = 'plus_tard' and liasse = (v2 ->> 'liasse')::uuid from public.project_triage where project_id = t8b),
+    'T8b : résumé avec son visa';
+  perform public.tri_annuler_geste((v2 ->> 'liasse')::uuid);
+  assert (select annule_at is not null from public.triage_visas where id = (v2 ->> 'liasse')::uuid), 'T8 : visa annulé';
+  assert pg_temp.etape(t8a, array[a]) = 'mis_de_cote' and pg_temp.etape(t8a, array[b]) = 'en_bloc'
+    and pg_temp.etape(t8b, array[a]) = 'en_bloc', 'T8 : annulé, la mise de côté pour A seule reste';
+end;
+$$;
+
+-- 7. Entreprise désactivée : ses lignes restent, rien n'est à faire pour elle, plus de nouvelle décision.
+reset role;
+update public.companies set is_active = true where id = '00000000-0000-4000-8000-0000000021c0';
+set local role authenticated;
+do $$
+declare
+  c constant uuid := '00000000-0000-4000-8000-0000000021c0';
+  t7 constant uuid := '00000000-0000-4000-8000-000000002207';
+begin
+  perform public.tri_decider(t7, array[c], 'garder');
+  assert pg_temp.etape(t7, array[c]) = 'garde', 'T7 : Gardé pour C';
+end;
+$$;
+reset role;
+update public.companies set is_active = false where id = '00000000-0000-4000-8000-0000000021c0';
+set local role authenticated;
+do $$
+declare
+  c constant uuid := '00000000-0000-4000-8000-0000000021c0';
+  t7 constant uuid := '00000000-0000-4000-8000-000000002207';
+begin
+  assert exists (select 1 from public.project_company_triage where project_id = t7 and company_id = c), 'T7 : la ligne de C reste';
+  assert not exists (select 1 from public.chantiers_rail() x where x.project_id = t7), 'T7 : rien à faire pour C désactivée';
+  assert not exists (select 1 from public.tri_par_entreprise where company_id = c), 'T7 : C hors de la file';
+  begin
+    perform public.tri_decider(t7, array[c], 'ecarter', 'autre');
+    assert false, 'T7 : décider pour une entreprise désactivée';
+  exception when invalid_parameter_value then null;
+  end;
+end;
+$$;
+
+-- 8. La promesse centrale : chaque nombre est le nombre de lignes de sa liste, pour toutes les entreprises, chacune, et A
+-- avec B ; encore_a_trier compris.
+do $$
+declare
+  sel uuid[];
+  c jsonb;
+  k text;
+begin
+  for sel in
+    select null::uuid[]
+    union all select array[id] from public.companies where is_active
+    union all select array['00000000-0000-4000-8000-0000000021a0', '00000000-0000-4000-8000-0000000021b0']::uuid[]
+  loop
+    c := public.chantiers_page(sel, null, 0) -> 'chiffres';
+    foreach k in array array['offres_a_rendre', 'offres_a_decider', 'offres_gardees_a_rendre', 'a_trier', 'a_relire',
+      'questions_a_envoyer', 'en_attente_infos', 'devis_a_envoyer', 'devis_a_completer', 'relances', 'messages_clients', 'en_bloc'] loop
+      assert (c ->> k)::int = (select count(*) from public.chantiers_rail(sel) x where k = any (x.listes)), format('%s : %s', sel, k);
+    end loop;
+    assert (c ->> 'encore_a_trier')::int = (select count(*) from public.chantiers_rail(sel) x where x.encore_a_trier),
+      format('%s : encore_a_trier', sel);
+    assert (c ->> 'encore_a_trier')::int = (public.chantiers_page(sel, 'encore_a_trier', 500, 0) ->> 'total')::int,
+      format('%s : liste encore_a_trier', sel);
+  end loop;
+  assert (public.chantiers_chiffres() ->> 'encore_a_trier')::int >= 1, 'T1 compté dans encore_a_trier';
+end;
+$$;
+
+-- 9. Un non-membre ne décide rien.
+select set_config('request.jwt.claims', '{"sub":"e5a40000-0000-4000-8000-00000000a003","role":"authenticated"}', true);
+do $$
+begin
+  begin
+    perform public.tri_decider('00000000-0000-4000-8000-000000002204', array['00000000-0000-4000-8000-0000000021a0'::uuid], 'garder');
+    assert false, 'non-membre : tri_decider';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.tri_mettre_de_cote('sans_contact', array['00000000-0000-4000-8000-000000002282'::uuid]);
+    assert false, 'non-membre : tri_mettre_de_cote';
+  exception when insufficient_privilege then null;
+  end;
+  assert not exists (select 1 from public.project_company_triage), 'non-membre : ne lit rien';
+end;
+$$;
+reset role;
+
+rollback;
+
+\echo 'une décision par entreprise : tous les essais passent'

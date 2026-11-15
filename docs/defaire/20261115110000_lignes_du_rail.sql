@@ -26,6 +26,10 @@ begin
   if to_regprocedure('public.rail_jours_delai_passe()') is null or to_regprocedure('public.cle_texte(text)') is null then
     raise exception 'Le lot 1b est déjà défait : ce script (lot 1c) devait passer avant lui. Rien n''a été changé.';
   end if;
+  -- Le lot 11 (une décision par entreprise) recrée chantiers_rail et chantiers_page : son script passe avant celui-ci.
+  if exists (select 1 from supabase_migrations.schema_migrations where version = '20261115150000') then
+    raise exception 'La migration 20261115150000 (lot 11) est encore en place : passez d''abord son script. Rien n''a été changé.';
+  end if;
 end;
 $$;
 

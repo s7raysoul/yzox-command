@@ -33,7 +33,7 @@ begin
     'public.lots_en_clair(jsonb)'::regprocedure, 'public.logements_du_texte(text)'::regprocedure,
     'public.jour_limite(timestamptz)'::regprocedure)), 'fonctions simples immuables';
   -- Les colonnes du lot 1b restent, dans le même ordre ; celles du lot 1c suivent.
-  assert pg_get_function_result('public.chantiers_rail(uuid[])'::regprocedure) like 'TABLE(cle text, project_id uuid, quote_id uuid, etape text, hors_rail text, rang integer,%listes text[], offre_gardee boolean, delai_offre_jour date, delai_offre_heure text, prochain_delai text, taille text, devis_numero text, devis_statut text, devis_ht numeric, devis_ttc numeric, devis_prix_manquants integer, lettre_id uuid, lettre_sorte text, manque_destinataire boolean, manque_fiche integer, manque_texte integer, message_client boolean, messages_clients integer, message_client_depuis timestamp with time zone, message_client_devis uuid)',
+  assert pg_get_function_result('public.chantiers_rail(uuid[])'::regprocedure) like 'TABLE(cle text, project_id uuid, quote_id uuid, etape text, hors_rail text, rang integer,%listes text[], offre_gardee boolean, delai_offre_jour date, delai_offre_heure text, prochain_delai text, taille text, devis_numero text, devis_statut text, devis_ht numeric, devis_ttc numeric, devis_prix_manquants integer, lettre_id uuid, lettre_sorte text, manque_destinataire boolean, manque_fiche integer, manque_texte integer, message_client boolean, messages_clients integer, message_client_depuis timestamp with time zone, message_client_devis uuid%',
     pg_get_function_result('public.chantiers_rail(uuid[])'::regprocedure);
 
   -- Titre court : la première proposition du résumé, sans la commune, 70 caractères au plus ; sinon nul.
@@ -305,13 +305,15 @@ begin
   assert (c ->> 'offres_gardees_a_rendre')::int = 1 and (c ->> 'offres_a_decider')::int = 2, format('E : %s', c);
 
   -- 1. Toutes les entreprises du chantier, quel que soit le choix : avec E seule, la ligne de A3 porte E (très pertinent) et
-  -- F (pertinent), toutes deux cochées ; C1 porte aussi G (inactive, une lettre), jamais cochée.
+  -- F (pertinent), toutes deux cochées, sans décision du Tri (lot 11) ; C1 porte aussi G (inactive, une lettre), jamais cochée.
   select l -> 'entreprises_chantier' into ent
   from jsonb_array_elements(public.chantiers_page(array[e], 'nouveau', 500) -> 'lignes') l
   where l ->> 'titre' = '[Essai] A3 offre, questions avant';
   assert ent = jsonb_build_array(
-    jsonb_build_object('id', e, 'score', 3, 'pertinence', 'tres_pertinent', 'active', true, 'cochee', true, 'non_cochee', null, 'objet', false),
-    jsonb_build_object('id', f, 'score', 2, 'pertinence', 'pertinent', 'active', true, 'cochee', true, 'non_cochee', null, 'objet', false)), format('A3 : %s', ent);
+    jsonb_build_object('id', e, 'score', 3, 'pertinence', 'tres_pertinent', 'active', true, 'cochee', true, 'non_cochee', null, 'objet', false,
+      'decision', null, 'geste', null),
+    jsonb_build_object('id', f, 'score', 2, 'pertinence', 'pertinent', 'active', true, 'cochee', true, 'non_cochee', null, 'objet', false,
+      'decision', null, 'geste', null)), format('A3 : %s', ent);
   -- 2. Lot d'une autre entreprise : H1 (seul lot 271) n'est coché que pour F ; E : « hors_metier ».
   select l -> 'entreprises_chantier' into ent
   from jsonb_array_elements(public.chantiers_page(null, 'nouveau', 500) -> 'lignes') l
@@ -332,8 +334,8 @@ begin
   -- Le devis sans projet porte l'entreprise du devis.
   select l -> 'entreprises_chantier' into ent
   from jsonb_array_elements(public.chantiers_page(null, 'signe', 500) -> 'lignes') l where l ->> 'titre' = '[Essai] Devis signé';
-  assert ent = jsonb_build_array(jsonb_build_object('id', f, 'score', null, 'pertinence', null, 'active', true, 'cochee', false, 'non_cochee', 'peu_pertinente', 'objet', true)),
-    format('devis signé : %s', ent);
+  assert ent = jsonb_build_array(jsonb_build_object('id', f, 'score', null, 'pertinence', null, 'active', true, 'cochee', false, 'non_cochee', 'peu_pertinente', 'objet', true,
+    'decision', null, 'geste', null)), format('devis signé : %s', ent);
   -- Chaque ligne de la page porte la liste (au moins une entreprise pour un chantier).
   assert not exists (select 1 from jsonb_array_elements(public.chantiers_page() -> 'lignes') l
     where jsonb_typeof(l -> 'entreprises_chantier') <> 'array' or jsonb_array_length(l -> 'entreprises_chantier') = 0),
