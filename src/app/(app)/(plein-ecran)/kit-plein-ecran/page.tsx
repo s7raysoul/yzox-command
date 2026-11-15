@@ -9,8 +9,8 @@ export function generateMetadata(): Metadata {
   return { title: "Pièces v4, plein écran" };
 }
 
-export default async function KitPleinEcranPage({ searchParams }: { searchParams: Promise<{ vue?: string }> }) {
+export default async function KitPleinEcranPage({ searchParams }: { searchParams: Promise<{ vue?: string; arrivee?: string }> }) {
   if (process.env.NODE_ENV === "production") notFound();
-  const { vue } = await searchParams;
-  return <DemoPleinEcran vue={vue === "lettre" || vue === "tour" ? vue : "chantier"} />;
+  const { vue, arrivee } = await searchParams;
+  return <DemoPleinEcran vue={vue === "lettre" || vue === "tour" ? vue : "chantier"} arrivee={arrivee === "1"} />;
 }

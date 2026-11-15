@@ -228,7 +228,9 @@ test("v4 : contrastes AA dans les trois thèmes (texte 4,5:1, bords de champ et 
     ["--presse", "--presse-fond"], ["--erreur", "--carte"], ["--sur-erreur", "--erreur"],
     ["--fond", "--encre"], ["--message-lien", "--encre"], ["--encre-2", "--barre"], ["--sur-presse-point", "--presse-point"],
   ];
-  const BORDS: [string, string][] = [["--filet-fort", "--carte"], ["--focus", "--fond"], ["--focus", "--carte"]];
+  // Anneaux : bleu sur la page et les cartes ; sur la bande du message de retour (fond --encre), l'anneau d'« Annuler » prend
+  // --fond (le bleu du soir n'y donnerait que 2,27:1).
+  const BORDS: [string, string][] = [["--filet-fort", "--carte"], ["--focus", "--fond"], ["--focus", "--carte"], ["--fond", "--encre"]];
   for (const b of [JOUR, SOIR, SOLEIL]) {
     const c = (n: string) => valeur(b, n) ?? "";
     for (const [t, f] of TEXTE) assert.ok(contraste(c(t), c(f)) >= 4.5, `${b.prelude} ${t} sur ${f} : ${contraste(c(t), c(f)).toFixed(2)}`);

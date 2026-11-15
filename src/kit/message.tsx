@@ -6,8 +6,19 @@ import { cn } from "./cn";
 
 // Message de retour v4 : une bande sombre (claire le soir) en bas de l'écran, au-dessus des onglets et de toute barre fixée en
 // bas, qui dit ce qui vient de se passer avec les mots du geste (« Fribourg écarté ») et propose « Annuler » quand le geste se
-// défait. Il part seul, mais attend tant que la souris est dessus ou que le focus y est. Il disparaît au changement de page :
-// l'annulation peut viser un écran qui n'est plus là.
+// défait. Il part seul, mais attend tant que la souris est dessus ou que le focus y est.
+//
+// RÈGLES POUR TOUS LES ÉCRANS
+// 1. La décision s'écrit en base au moment du geste (action serveur), jamais plus tard.
+// 2. « Annuler » la défait par une action serveur : l'option annuler appelle cette action et rend { error } si elle échoue ; le
+//    message le dit alors (« Annulation impossible : … »).
+// 3. onFin ne sert qu'à l'affichage (retirer une ligne restée en place, par exemple). Aucun écran n'attend onFin pour écrire :
+//    il n'est pas appelé si l'on recharge ou quitte l'application.
+// 4. Changement de page : le message est rangé sous l'adresse réelle au moment de montrer() ; il disparaît quand on quitte cette
+//    adresse, sauf avec suivre: true. Un message montré à l'arrivée sur une page (« Lettre envoyée » après une redirection)
+//    reste donc affiché. Un message montré juste avant router.push, ou par le tour guidé qui change d'adresse à chaque
+//    chantier, prend suivre: true : il reste le temps prévu sur les pages suivantes, « Annuler » compris (son action serveur ne
+//    dépend d'aucun écran monté).
 
 /** Bande du message, sans position : posée par ZoneMessages, ou telle quelle dans la page des pièces. */
 export function MessageRetour({
@@ -23,7 +34,7 @@ export function MessageRetour({
     >
       <span className="min-w-0 py-2">{texte}</span>
       {onAnnuler && (
-        <button type="button" onClick={onAnnuler} className="min-h-12 shrink-0 rounded-full px-3.5 font-extrabold text-message-lien hover:bg-fond/10">
+        <button type="button" onClick={onAnnuler} className="min-h-12 shrink-0 rounded-full px-3.5 font-extrabold text-message-lien outline-fond hover:bg-fond/10">
           Annuler
         </button>
       )}
@@ -35,9 +46,14 @@ export function MessageRetour({
 type Annuler = () => void | { error?: string } | Promise<void | { error?: string }>;
 type Options = {
   annuler?: Annuler;
-  /** Appelé quand le message s'en va sans avoir été annulé (temps écoulé, autre message, changement de page). */
+  /**
+   * Appelé quand le message s'en va sans être annulé (temps écoulé, autre message, changement de page) ou quand l'annulation
+   * échoue. Pour l'affichage seulement (règle 3) : jamais pour écrire en base.
+   */
   onFin?: () => void;
   duree?: number;
+  /** Le message suit les changements de page (redirection, tour guidé) et reste le temps prévu (règle 4). */
+  suivre?: boolean;
 };
 type Message = { id: number; texte: string; page: string } & Options;
 type Montrer = (texte: string, options?: Options) => void;
@@ -62,7 +78,6 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
   const enPause = useRef(false);
   const suivant = useRef(0);
   const pathname = usePathname();
-  const page = useRef(pathname);
 
   const arreter = () => {
     if (minuteur.current) clearTimeout(minuteur.current);
@@ -89,7 +104,9 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
       // Le message remplacé s'en va sans annulation : sa décision tient.
       const avant = courant.current;
       suivant.current += 1;
-      const nouveau: Message = { id: suivant.current, texte, page: page.current, ...options };
+      // L'adresse réelle au moment du geste : un message montré au montage d'une page est rangé sous cette page, pas sous la
+      // précédente (l'effet du fournisseur passe après ceux des pages).
+      const nouveau: Message = { id: suivant.current, texte, page: window.location.pathname, ...options };
       courant.current = nouveau;
       setMessage(nouveau);
       avant?.onFin?.();
@@ -115,9 +132,8 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
   // Changement de page : le message part, sans annulation possible (ZoneMessages ne montre que le message de la page
   // affichée ; ici, son minuteur s'arrête et sa décision est tenue pour acquise).
   useEffect(() => {
-    page.current = pathname;
     const parti = courant.current;
-    if (!parti || parti.page === pathname) return;
+    if (!parti || parti.page === pathname || parti.suivre) return;
     arreter();
     courant.current = null;
     parti.onFin?.();
@@ -128,7 +144,7 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => arreter, []);
 
-  const affiche = message && message.page === pathname ? message : null;
+  const affiche = message && (message.suivre || message.page === pathname) ? message : null;
   const valeur = useMemo(() => ({ message: affiche, montrer, retirer, pause }), [affiche, montrer, retirer, pause]);
   return <Contexte value={valeur}>{children}</Contexte>;
 }
@@ -145,11 +161,17 @@ export function ZoneMessages() {
 
   async function annuler(m: Message) {
     retirer(false);
+    let echec: string | null = null;
     try {
       const resultat = await m.annuler?.();
-      if (resultat && typeof resultat === "object" && resultat.error) montrer(`Annulation impossible : ${resultat.error}`);
+      if (resultat && typeof resultat === "object" && resultat.error) echec = `Annulation impossible : ${resultat.error}`;
     } catch {
-      montrer("Annulation impossible. Vérifiez la connexion et réessayez.");
+      echec = "Annulation impossible. Vérifiez la connexion et réessayez.";
+    }
+    if (echec) {
+      // La décision tient : l'écran retire ce qu'il gardait affiché en attendant (règle 3), puis le message le dit.
+      m.onFin?.();
+      montrer(echec, { suivre: m.suivre });
     }
   }
 

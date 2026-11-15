@@ -37,6 +37,26 @@ type Actions = {
   garder: { label: string; onClick: () => void };
 };
 
+/**
+ * Après ✕ ou ✓ au clavier, le rond touché disparaît : le focus va sur « Annuler » du message de retour (qui attend tant qu'il a
+ * le focus), sinon sur la ligne suivante, sinon sur la précédente. Au doigt ou à la souris, rien ne bouge (le message part seul).
+ */
+function deciderPuisGarderLeFocus(event: React.MouseEvent<HTMLButtonElement>, action: () => void) {
+  const clavier = event.currentTarget.matches(":focus-visible") || event.detail === 0;
+  const ligne = event.currentTarget.closest("[data-ligne]");
+  action();
+  if (!clavier || !ligne) return;
+  setTimeout(() => {
+    const annuler = document.querySelector<HTMLElement>('[role="status"] button');
+    if (annuler) return annuler.focus();
+    const voisine = (el: Element | null | undefined) => el?.closest("[data-ligne]") ?? null;
+    let suivante = ligne.nextElementSibling;
+    while (suivante && !suivante.matches("[data-ligne]")) suivante = suivante.nextElementSibling;
+    const cible = (voisine(suivante) ?? voisine(ligne.previousElementSibling))?.querySelector<HTMLElement>("[data-ouvre], button");
+    cible?.focus();
+  }, 50);
+}
+
 export type LigneProps = {
   pastille?: React.ReactNode;
   tonPastille?: TonPastilleRonde;
@@ -146,8 +166,8 @@ export function Ligne({
       {fleche && <ChevronRight aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />}
       {actions && !decision && (
         <span className="relative z-10 flex shrink-0 gap-2 self-center">
-          <BoutonRond icone={X} label={actions.ecarter.label} variante={surTuile ? "blanc" : "doux"} onClick={actions.ecarter.onClick} className="[&_svg]:stroke-[2.6]" />
-          <BoutonRond icone={Check} label={actions.garder.label} variante="principal" onClick={actions.garder.onClick} className="[&_svg]:stroke-[2.6]" />
+          <BoutonRond icone={X} label={actions.ecarter.label} variante={surTuile ? "blanc" : "doux"} onClick={(event) => deciderPuisGarderLeFocus(event, actions.ecarter.onClick)} className="[&_svg]:stroke-[2.6]" />
+          <BoutonRond icone={Check} label={actions.garder.label} variante="principal" onClick={(event) => deciderPuisGarderLeFocus(event, actions.garder.onClick)} className="[&_svg]:stroke-[2.6]" />
         </span>
       )}
       {actions && decision && (

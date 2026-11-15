@@ -64,7 +64,9 @@ export function Bouton({
 }: Commun & ComponentProps<"button"> & { enCours?: boolean }) {
   return (
     <button
-      type={enCours ? "button" : type}
+      // Le type ne change jamais : un formulaire à un seul champ sans bouton d'envoi partirait à la touche Entrée. Pendant
+      // l'envoi, c'est le clic qui est bloqué, y compris celui que le navigateur simule pour la touche Entrée.
+      type={type}
       disabled={disabled}
       aria-disabled={enCours || undefined}
       aria-busy={enCours || undefined}

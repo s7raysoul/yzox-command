@@ -1,7 +1,7 @@
 "use client";
 
 import { Check } from "lucide-react";
-import { useId } from "react";
+import { useId, useRef, useState } from "react";
 import { BoutonRond } from "./bouton";
 import { cn } from "./cn";
 
@@ -39,6 +39,9 @@ export function PanneauQuestion({
   children?: React.ReactNode;
 }) {
   const id = useId();
+  const champ = useRef<HTMLInputElement>(null);
+  // ✓ avec un champ vide : le panneau dit quoi faire (lu tout de suite) et remet le curseur dans le champ.
+  const [vide, setVide] = useState(false);
   return (
     <section
       aria-labelledby={`${id}-q`}
@@ -59,19 +62,35 @@ export function PanneauQuestion({
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (!enCours && valeur.trim()) onValider();
+          if (enCours) return;
+          if (!valeur.trim()) {
+            setVide(true);
+            champ.current?.focus();
+            return;
+          }
+          setVide(false);
+          onValider();
         }}
-        className="flex items-center gap-2 rounded-full border-2 border-encre bg-carte py-1 pr-1 pl-[18px]"
+        className={cn("flex items-center gap-2 rounded-full border-2 bg-carte py-1 pr-1 pl-[18px]", vide ? "border-erreur" : "border-encre")}
       >
         <input
+          ref={champ}
           aria-label={label}
+          aria-invalid={vide || undefined}
+          aria-describedby={vide ? `${id}-vide` : undefined}
           value={valeur}
           placeholder={placeholder}
-          onChange={(event) => onChange(event.target.value)}
+          onChange={(event) => {
+            if (vide && event.target.value.trim()) setVide(false);
+            onChange(event.target.value);
+          }}
           className="min-h-12 min-w-0 flex-1 bg-transparent text-[17px] text-encre placeholder:text-encre-3 focus-visible:outline-none"
         />
         <BoutonRond type="submit" icone={Check} label={`Valider : ${label}`} variante="principal" disabled={enCours} className="[&_svg]:stroke-[2.6]" />
       </form>
+      <p id={`${id}-vide`} role="alert" className="mx-1 text-second font-semibold text-erreur [&:not(:empty)]:mt-2">
+        {vide ? `Écrivez d'abord la réponse${aDroite ? ", ou passez la question" : ""}.` : ""}
+      </p>
       {children}
     </section>
   );

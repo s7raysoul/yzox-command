@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, Clock, ExternalLink, Pen, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Bouton, BoutonRond, RondLien } from "@/kit/bouton";
 import { BarreActions } from "@/kit/barre-actions";
 import { BarreTour } from "@/kit/barre-tour";
@@ -16,8 +16,12 @@ import { MotACompleter, TexteLettre } from "@/kit/trou";
 
 const RETOUR = { href: "/kit", label: "Pièces v4" };
 
-export function DemoPleinEcran({ vue }: { vue: "chantier" | "lettre" | "tour" }) {
+export function DemoPleinEcran({ vue, arrivee = false }: { vue: "chantier" | "lettre" | "tour"; arrivee?: boolean }) {
   const montrer = useMessage();
+  // Message montré à l'arrivée sur la page (comme « Lettre envoyée » après une redirection) : il doit rester affiché.
+  useEffect(() => {
+    if (arrivee) montrer("Message montré à l'arrivée sur la page");
+  }, [arrivee, montrer]);
   const [reponse, setReponse] = useState("");
   const [question, setQuestion] = useState(1);
 

@@ -60,6 +60,13 @@ test("boutons : 52 px, 48 px en compact, ronds de 48 ou 56 px, nom lu sur le ron
   assert.doesNotMatch(enCours, /disabled=""/);
   assert.match(enCours, /aria-disabled="true"/);
   assert.match(enCours, /aria-busy="true"/);
+  // Bouton d'envoi pendant l'envoi : il reste « submit » (sinon un formulaire d'un seul champ partirait à la touche Entrée) ; le
+  // clic, y compris celui que le navigateur simule pour Entrée, est bloqué par preventDefault.
+  const envoi = renderToStaticMarkup(createElement(Bouton, { type: "submit", enCours: true }, "Envoyer la lettre"));
+  assert.match(envoi, /type="submit"/);
+  assert.match(envoi, /aria-disabled="true"/);
+  assert.doesNotMatch(read("kit/bouton.tsx"), /type=\{enCours \?/);
+  assert.match(read("kit/bouton.tsx"), /if \(enCours\) event\.preventDefault\(\);/);
   // Un libellé long passe à la ligne au lieu de déborder de la pilule.
   assert.doesNotMatch(enCours, /whitespace-nowrap/);
 });
@@ -148,3 +155,39 @@ test("avancement : signé = tout fait, arrêté = croix et libellé à l'étape 
   const hors = renderToStaticMarkup(createElement(ProgressionChantier, { etape: 9, depuis: 12 }));
   assert.doesNotMatch(hors, /width:calc\(\(100% - 76px\) \* -/);
 });
+
+test("message de retour : règles écrites pour tous les écrans, adresse réelle, onFin si l'annulation échoue, anneau visible", () => {
+  const code = read("kit/message.tsx");
+  assert.match(code, /La décision s'écrit en base au moment du geste/);
+  assert.match(code, /« Annuler » la défait par une action serveur/);
+  assert.match(code, /onFin ne sert qu'à l'affichage/);
+  // Adresse prise au moment de montrer() (pas dans l'effet du fournisseur, qui passe après ceux des pages).
+  assert.match(code, /page: window\.location\.pathname/);
+  assert.match(code, /suivre\?: boolean/);
+  // L'annulation qui échoue : onFin appelé, puis le message le dit.
+  assert.match(code, /if \(echec\) \{\s*\/\/[^\n]*\n\s*m\.onFin\?\.\(\);/);
+  // Anneau de focus d'« Annuler » : couleur du fond de page sur la bande du message (16:1 et plus, voir le test des contrastes).
+  assert.match(code, /outline-fond/);
+});
+
+test("plein écran : page d'erreur et attente en français, dans le style v4", () => {
+  const erreur = read("app/(app)/(plein-ecran)/error.tsx");
+  assert.match(erreur, /^"use client";/);
+  assert.match(erreur, /Cet écran n&apos;a pas pu s&apos;afficher/);
+  assert.match(erreur, /Réessayer/);
+  assert.match(erreur, /from "@\/kit\/bouton"/);
+  assert.match(read("app/(app)/(plein-ecran)/loading.tsx"), /Chargement…/);
+});
+
+test("barre d'actions : réserve mesurée (--barre-actions-h), 6rem seulement avant la mesure", () => {
+  assert.match(read("kit/barre-actions.tsx"), /new ResizeObserver/);
+  assert.match(read("app/globals.css"), /--barre-actions-reserve: var\(--barre-actions-h, 6rem\);/);
+});
+
+test("colonnes des étapes : largeur minimale par colonne et défilement plutôt qu'un rond coupé", () => {
+  const code = read("kit/colonnes-etapes.tsx");
+  assert.match(code, /minmax\(252px,1\.55fr\)/);
+  assert.match(code, /overflow-x-auto/);
+  assert.doesNotMatch(code, /overflow-hidden/);
+});
+

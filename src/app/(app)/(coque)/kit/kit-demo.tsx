@@ -2,6 +2,7 @@
 
 import { ArrowLeft, Check, Clock, FileText, Inbox, Mail, Play, Plus, Printer, Send, Upload, X } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Bouton, BoutonRond, boutonClass } from "@/kit/bouton";
 import { BoutonCarte, Carte, TitreSection } from "@/kit/carte";
@@ -37,7 +38,11 @@ function Rangee({ children }: { children: React.ReactNode }) {
 export function KitDemo() {
   const montrer = useMessage();
   const [etape, setEtape] = useState(0);
+  const router = useRouter();
   const [panneau, setPanneau] = useState(false);
+  // Formulaire d'un seul champ : la touche Entrée pendant l'envoi ne doit pas l'envoyer une seconde fois.
+  const [envois, setEnvois] = useState(0);
+  const [envoiEnCours, setEnvoiEnCours] = useState(false);
   const [fermetures, setFermetures] = useState(0);
   // Même geste pour la croix, le voile, Échap et les choix : chaque fermeture doit compter une seule fois.
   const fermerPanneau = () => {
@@ -50,7 +55,11 @@ export function KitDemo() {
   const trier = (cle: string, decision: "garde" | "ecarte") => {
     setDecisions((d) => ({ ...d, [cle]: decision }));
     montrer(`Ligne ${cle} ${decision === "garde" ? "gardée" : "écartée"}`, {
-      annuler: () => setDecisions((d) => Object.fromEntries(Object.entries(d).filter(([c]) => c !== cle))),
+      // La ligne « quatre » montre une annulation qui échoue : la décision tient, la ligne sort quand même (onFin).
+      annuler: () =>
+        cle === "quatre"
+          ? { error: "exemple d'échec" }
+          : setDecisions((d) => Object.fromEntries(Object.entries(d).filter(([c]) => c !== cle))),
       onFin: () => setParties((p) => [...p, cle]),
     });
   };
@@ -160,15 +169,15 @@ export function KitDemo() {
           <Ligne pastille={<Inbox />} titre="Ligne sans lien" sousTitre="Rien ne s'ouvre" />
           <BoutonCarte onClick={() => montrer("Pied de carte touché")}>Voir les autres</BoutonCarte>
         </Carte>
-        <Carte titre="Lignes à trier" compteur={3 - triees.length}>
+        <Carte titre="Lignes à trier" compteur={4 - triees.length}>
           <SousTitreGroupe ton="presse">Sous-titre de groupe qui presse</SousTitreGroupe>
-          {(["un", "deux", "trois"] as const)
+          {(["un", "deux", "trois", "quatre"] as const)
             .filter((cle) => !triees.includes(cle))
             .map((cle) => (
               <Ligne
                 key={cle}
                 pastille="AB"
-                titre={`Ligne à trier (${cle}), avec un titre assez long pour tenir sur deux lignes`}
+                titre={cle === "quatre" ? "Ligne dont l'annulation échoue (quatre)" : `Ligne à trier (${cle}), avec un titre assez long pour tenir sur deux lignes`}
                 sousTitre="Ligne grise sur deux lignes au plus : elle peut décrire un peu plus longuement ce qu'il y a à décider ici."
                 sousTitreLong
                 detail="Détail en gras"
@@ -180,7 +189,7 @@ export function KitDemo() {
                 }}
                               />
             ))}
-          {triees.length === 3 && (
+          {triees.length === 4 && (
             <EtatVide
               icone={Inbox}
               titre="Tout est trié"
@@ -227,6 +236,7 @@ export function KitDemo() {
         <ProgressionChantier etape={3} depuis={3} libelleDepart="Client" />
         <ProgressionChantier etape={4} />
         <ProgressionChantier etape={2} arret="Perdu" />
+        <ProgressionChantier etape={1} arret="Délai passé" />
         <ProgressionChantier etape={0} arret="Écarté" />
         <Carte className="pb-3">
           <ProgressionChantier etape={2} sur="carte" />
@@ -241,9 +251,8 @@ export function KitDemo() {
           <Raccourci icone={Mail} titre="Raccourci" detail="Ce qui attend" onClick={() => montrer("Raccourci touché")} />
           <Raccourci icone={FileText} titre="Sans détail" onClick={() => montrer("Raccourci touché")} />
         </Rangee>
-        <div className="overflow-x-auto pb-2">
+        <div>
           <ColonnesEtapes
-            className="min-w-[1000px]"
             colonnes={[
               {
                 nombre: 3,
@@ -306,6 +315,53 @@ export function KitDemo() {
             Le bouton dit exactement ce qu&apos;il fait.
           </EtatVide>
         </Carte>
+      </Bloc>
+
+      <Bloc titre="Envoi en cours (un seul envoi)">
+        <form
+          data-envois={envois}
+          onSubmit={(event) => {
+            event.preventDefault();
+            setEnvois((n) => n + 1);
+            setEnvoiEnCours(true);
+          }}
+          className="space-y-3"
+        >
+          <Champ label="Un seul champ (Entrée envoie)" name="adresse" defaultValue="Texte" />
+          <Bouton type="submit" enCours={envoiEnCours}>
+            Envoyer
+          </Bouton>
+          <p className="px-1 text-second text-encre-2">
+            Envois : {envois}. Pendant l&apos;envoi, ni le bouton ni la touche Entrée n&apos;envoient une seconde fois.{" "}
+            <button
+              type="button"
+              className="min-h-12 font-bold text-action-texte underline"
+              onClick={() => {
+                setEnvois(0);
+                setEnvoiEnCours(false);
+              }}
+            >
+              Remettre à zéro
+            </button>
+          </p>
+        </form>
+      </Bloc>
+
+      <Bloc titre="Message et changement de page">
+        <Rangee>
+          <Bouton
+            variante="secondaire"
+            onClick={() => {
+              montrer("Montré juste avant de changer de page (suit la page)", { annuler: () => {}, suivre: true });
+              router.push("/kit-plein-ecran?vue=chantier");
+            }}
+          >
+            Montrer puis changer de page
+          </Bouton>
+          <Link href="/kit-plein-ecran?vue=chantier&arrivee=1" className={boutonClass({ variante: "secondaire" })}>
+            Arriver sur une page qui montre un message
+          </Link>
+        </Rangee>
       </Bloc>
 
       <Bloc titre="Panneau et message">

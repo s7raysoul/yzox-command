@@ -282,9 +282,10 @@
     --menu-largeur: 240px;
   }
 }
-/* Barre d'actions v4 (src/kit/barre-actions.tsx) : 12 + 70 + 12 px (un rond de 48 px et son libellé). */
+/* Barre d'actions v4 (src/kit/barre-actions.tsx) : sa hauteur réelle, mesurée par la barre (--barre-actions-h) ; 6rem avant
+   la mesure (12 + 70 + 12 px : un rond de 48 px et son libellé). */
 :root:has(.coque [data-barre-actions]) {
-  --barre-actions-reserve: 6rem;
+  --barre-actions-reserve: var(--barre-actions-h, 6rem);
 }
 
 /* Au doigt. */
