@@ -55,7 +55,7 @@ export function EnTeteOrdinateur() {
         <Search aria-hidden />
         {/* Jusqu'à 1536 px, la recherche est plus étroite : un mot court, jamais un libellé coupé. */}
         <span className="min-w-0 flex-1 truncate">
-          <span className="2xl:hidden">Chercher un chantier</span>
+          <span className="2xl:hidden">Chercher</span>
           <span className="hidden 2xl:inline">Chantier, commune, n° de devis</span>
         </span>
         <kbd className="shrink-0 rounded-[8px] bg-carte-2 px-2 py-0.5 font-app text-second font-semibold text-encre-2">{raccourci}</kbd>

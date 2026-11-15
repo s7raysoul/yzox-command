@@ -151,17 +151,18 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
       if (oui) {
         arreter();
         reste.current = Math.max(1200, reste.current - (Date.now() - depart.current));
-        // Passé PAUSE_MAX, le message reprend son décompte, même si le pointeur est resté dessus ; la carte rejoint sa colonne.
+        // Passé PAUSE_MAX, le message s'en va (sans annulation, sa décision tient), même si le pointeur est resté dessus : la
+        // carte décidée rejoint sa colonne.
         const enPauseDe = courant.current;
         plafond.current = setTimeout(() => {
           plafond.current = null;
           if (courant.current !== enPauseDe || !enPause.current) return;
           enPause.current = false;
-          lancer();
+          retirer(true);
         }, PAUSE_MAX);
       } else lancer();
     },
-    [lancer],
+    [lancer, retirer],
   );
 
   // Changement de page : le message part, sans annulation possible (ZoneMessages ne montre que le message de la page
