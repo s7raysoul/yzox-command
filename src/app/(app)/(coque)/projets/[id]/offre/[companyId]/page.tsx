@@ -28,7 +28,7 @@ import { lireTrou, type Trou } from "@/offers/holes";
 import { ficheHref, phraseWord } from "@/offers/readiness";
 import { memberOptions } from "@/team/members";
 import { AssignSelect } from "../../../../assign-select";
-import { etatEnvoi } from "@/offers/texte-envoi";
+import { ENVOI_EN_COURS, etatEnvoi } from "@/offers/texte-envoi";
 import { EnvoiNonConfirme } from "../envoi-non-confirme";
 import { ofName, shortCompanyName } from "@/app/(app)/tri/labels";
 import { PageHeader } from "../../../../page-header";
@@ -241,7 +241,7 @@ export default async function OfferPage({
       />
       {/* Offre réservée pour l'envoi, pas encore confirmée : « Envoi en cours… », puis après cinq minutes « Envoi non confirmé »
           avec les deux gestes qui tranchent. */}
-      {draft && etatEnvoi(draft) && <EnvoiNonConfirme draftId={draft.id} nom={company.name} etat={etatEnvoi(draft)!} destinataire={draft.recipient_email} />}
+      {draft && etatEnvoi(draft) && <EnvoiNonConfirme draftId={draft.id} nom={company.name} etat={etatEnvoi(draft)!} destinataire={draft.recipient_email} reserveLe={draft.sent_at} />}
 
       {!draft || !content ? (
         <Panel>
@@ -276,7 +276,8 @@ export default async function OfferPage({
               ) : undefined
             }
           >
-            {draft.sent_at && (
+            {/* « Envoyé … » seulement pour un envoi confirmé : pendant un envoi en cours ou non confirmé, le bandeau le dit. */}
+            {draft.sent_at && !etatEnvoi(draft) && (
               <p className="mb-6 flex items-start gap-2.5 rounded-control bg-success-soft px-3 py-2.5 text-small text-success">
                 <CircleCheck className="mt-px size-4" aria-hidden />
                 <span className="min-w-0">
@@ -289,7 +290,7 @@ export default async function OfferPage({
               </p>
             )}
             {/* Trou par trou : un brouillon ouvert qui peut encore partir ; sinon l'éditeur complet, qui dit son état. */}
-            {modeTrous && final && open && vivante ? (
+            {modeTrous && final && open && vivante && draft.send_error !== ENVOI_EN_COURS ? (
               <TrousEditeur
                 key={draft.id}
                 draftId={draft.id}
@@ -316,6 +317,7 @@ export default async function OfferPage({
                 recipient={recipient}
                 sendFrom={mailSettings?.smtp_user ?? null}
                 sentAt={draft.sent_at}
+                marquee={draft.send_error === ENVOI_EN_COURS}
                 action={saveDraft.bind(null, draft.id)}
               />
             )}

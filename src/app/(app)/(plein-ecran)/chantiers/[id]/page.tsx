@@ -527,7 +527,7 @@ function PourVosEntreprises({
               ))}
             {d && etatEnvoi(d) ? (
               <div className="mt-2">
-                <EnvoiNonConfirme draftId={d.id} nom={noms.get(cid) ?? "L'offre"} etat={etatEnvoi(d)!} destinataire={d.recipient_email} />
+                <EnvoiNonConfirme draftId={d.id} nom={noms.get(cid) ?? "L'offre"} etat={etatEnvoi(d)!} destinataire={d.recipient_email} reserveLe={d.sent_at} />
               </div>
             ) : null}
             {statut && !(d && envoiEnSuspens(d)) && (

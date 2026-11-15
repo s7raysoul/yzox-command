@@ -1,0 +1,151 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { addDays } from "@/documents/status";
+import { FOLLOWUP_DAYS } from "@/followups/config";
+import type { Database, Json } from "@/lib/database.types";
+import { todayZurich } from "@/lib/format";
+import { UUID_RE, isEmail } from "@/lib/validation";
+import type { OfferContent } from "./draft";
+import { commonMessageBlocker, confirmerEnvoi, sendSavedDraft, type Transport } from "./send";
+import { ENVOI_EN_COURS, envoiNonConfirme, etatEnvoi } from "./texte-envoi";
+
+// Le cœur des actions de l'éditeur d'une offre (enregistrer, envoyer, écarter) et des deux gestes du bandeau (« Renvoyer »,
+// « Oui, il est parti »), sans Next : les actions serveur (projets/[id]/offre/actions.ts) les appellent puis revalident les
+// pages ; les tests les appellent avec un faux client et un faux transport. Aucune écriture, ni aucun envoi, sur une offre qui
+// porte la marque d'envoi : seuls les deux gestes du bandeau la tranchent.
+
+type Client = SupabaseClient<Database>;
+type Etat = { error?: string; message?: string } | null;
+
+const EDITABLE_TEXT = ["email_subject", "email_body", "cover_letter", "approach", "references_intro", "follow_up"] as const;
+const STATUSES = ["brouillon", "pret", "envoye"];
+
+/**
+ * Refus d'écrire sur une offre marquée (envoi en cours ou non confirmé), quel que soit son statut ; null : rien ne s'y
+ * oppose. Le message renvoie aux deux gestes du bandeau.
+ */
+export function refusMarquee(d: { status: string; send_error: string | null; sent_at: string | null }): string | null {
+  if (d.send_error !== ENVOI_EN_COURS) return null;
+  return etatEnvoi({ ...d, status: "envoye" }) === "en_cours"
+    ? "Un envoi de cette offre est en cours : attendez qu'il se termine, rien n'est modifié."
+    : "Envoi non confirmé : vérifiez la copie dans votre boîte, puis répondez « Oui, il est parti » ou « Renvoyer » plus haut. Rien n'est modifié.";
+}
+
+/** La marque lue au départ, gardée par l'écriture : une marque posée entre-temps (un envoi parti d'ailleurs) fait refuser. */
+function memeErreur<T extends { is: (c: "send_error", v: null) => T; eq: (c: "send_error", v: string) => T }>(q: T, sendError: string | null) {
+  return sendError === null ? q.is("send_error", null) : q.eq("send_error", sendError);
+}
+
+/** Enregistre le brouillon ; avec intent=send (ou resend), l'envoie ensuite depuis l'adresse de l'entreprise. */
+export async function enregistrerBrouillon(
+  supabase: Client,
+  draftId: string,
+  formData: FormData,
+  { envoyer }: { envoyer?: Transport } = {},
+): Promise<{ resultat: Etat; projectId: string | null }> {
+  if (!UUID_RE.test(draftId)) return { resultat: { error: "Brouillon introuvable." }, projectId: null };
+  const { data: draft } = await supabase
+    .from("offer_drafts")
+    .select("project_id, company_id, content, status, sent_at, send_error, outcome, next_action_on")
+    .eq("id", draftId)
+    .maybeSingle();
+  if (!draft) return { resultat: { error: "Brouillon introuvable." }, projectId: null };
+  const marquee = refusMarquee(draft);
+  if (marquee) return { resultat: { error: marquee }, projectId: null };
+  const intent = formData.get("intent");
+  const sending = intent === "send" || intent === "resend";
+  // « Renvoyer » n'est demandé que par un éditeur ouvert sur un brouillon déjà parti. Un ancien onglet ouvert avant l'envoi
+  // demande « send » : rien n'est écrit (son statut rouvrirait le brouillon) et rien ne repart.
+  const resend = intent === "resend" && Boolean(draft.sent_at);
+  if (intent === "send" && draft.sent_at) return { resultat: { error: "Ce brouillon est déjà parti : rechargez la page pour le voir." }, projectId: null };
+  const recipient = String(formData.get("recipient_email") ?? "").trim() || null;
+  if (recipient && !isEmail(recipient)) return { resultat: { error: "L'adresse du destinataire n'est pas valide." }, projectId: null };
+
+  const content = { ...(draft.content as unknown as OfferContent) };
+  for (const field of EDITABLE_TEXT) {
+    const value = formData.get(field);
+    if (typeof value === "string") content[field] = value.trim();
+  }
+  const questions = formData.get("questions");
+  if (typeof questions === "string") {
+    content.questions = questions
+      .split("\n")
+      .map((q) => q.trim())
+      .filter(Boolean);
+  }
+  const formStatus = String(formData.get("status") ?? "brouillon");
+  // Un brouillon jamais parti qu'on envoie reste ouvert jusqu'à l'e-mail : draft_readiness le juge avant l'envoi.
+  const status = STATUSES.includes(formStatus) ? (sending && !draft.sent_at && formStatus === "envoye" ? "pret" : formStatus) : "brouillon";
+  // Marqué « Envoyé » à la main (messagerie personnelle, dépôt sur simap) : le suivi commercial démarre aussi, avec sa
+  // prochaine action comme pour un envoi depuis l'application.
+  const now = new Date().toISOString();
+  const markedSent = !sending && status === "envoye" && !draft.sent_at;
+  if (markedSent) {
+    const blocker = await commonMessageBlocker(supabase, draft.project_id, draft.company_id);
+    if (blocker) return { resultat: { error: blocker }, projectId: null };
+  }
+  const nextAction = draft.next_action_on ? {} : { next_action_on: addDays(todayZurich(), FOLLOWUP_DAYS) };
+
+  const { data: ecrit, error } = await memeErreur(
+    supabase
+      .from("offer_drafts")
+      .update({
+        content: content as unknown as NonNullable<Json>,
+        status,
+        recipient_email: recipient,
+        ...(markedSent ? { sent_at: now, ...(draft.outcome ? {} : { outcome: "en_attente", outcome_updated_at: now }), ...nextAction } : {}),
+      })
+      .eq("id", draftId),
+    draft.send_error,
+  ).select("id");
+  if (error) return { resultat: { error: "Enregistrement impossible." }, projectId: null };
+  if (!ecrit?.length) return { resultat: { error: "Un envoi de cette offre vient de partir d'un autre écran : rechargez la page. Rien n'est modifié." }, projectId: draft.project_id };
+  if (!sending) return { resultat: { message: "Enregistré." }, projectId: draft.project_id };
+
+  // Envoi, uniquement sur action explicite de l'utilisateur (bouton « Valider et envoyer », ou « Renvoyer » s'il est déjà parti).
+  const resultat = await sendSavedDraft(supabase, draftId, { resend, ...(envoyer ? { envoyer } : {}) });
+  return { resultat, projectId: draft.project_id };
+}
+
+/** Écarte un brouillon (il quitte « À valider » sans être envoyé) ; jamais une offre marquée. */
+export async function ecarterBrouillon(supabase: Client, draftId: string): Promise<Etat> {
+  if (!UUID_RE.test(draftId)) return { error: "Brouillon introuvable." };
+  const { data: draft } = await supabase.from("offer_drafts").select("status, sent_at, send_error").eq("id", draftId).maybeSingle();
+  if (!draft) return { error: "Brouillon introuvable." };
+  const marquee = refusMarquee(draft);
+  if (marquee) return { error: marquee };
+  const { data, error } = await memeErreur(supabase.from("offer_drafts").update({ status: "ignore" }).eq("id", draftId), draft.send_error).select("id");
+  if (error) return { error: "Impossible d'écarter ce brouillon." };
+  if (!data?.length) return { error: "Un envoi de cette offre vient de partir d'un autre écran : rechargez la page. Rien n'est modifié." };
+  return { message: "Écarté." };
+}
+
+/** Une offre dont l'envoi n'a jamais été confirmé (marque restée plus de cinq minutes) : son chantier, ou null sinon. */
+async function nonConfirmee(supabase: Client, draftId: string) {
+  if (!UUID_RE.test(draftId)) return null;
+  const { data } = await supabase.from("offer_drafts").select("project_id, status, send_error, sent_at").eq("id", draftId).maybeSingle();
+  return data && envoiNonConfirme(data) ? data.project_id : null;
+}
+
+const PLUS_EN_ATTENTE = "Cette offre n'attend plus de confirmation : rechargez la page.";
+const ENCORE_EN_COURS = "L'envoi est encore en cours : attendez quelques minutes, rien n'est reparti.";
+
+/** Pourquoi le geste du bandeau est refusé : pendant l'envoi (moins de cinq minutes), ou plus rien à confirmer. */
+async function refusBandeau(supabase: Client, draftId: string) {
+  if (!UUID_RE.test(draftId)) return PLUS_EN_ATTENTE;
+  const { data } = await supabase.from("offer_drafts").select("status, send_error, sent_at").eq("id", draftId).maybeSingle();
+  return data && etatEnvoi(data) === "en_cours" ? ENCORE_EN_COURS : PLUS_EN_ATTENTE;
+}
+
+/** « Renvoyer » une offre dont l'envoi n'a pas été confirmé : l'e-mail repart tel qu'il est enregistré. */
+export async function renvoyerNonConfirmee(supabase: Client, draftId: string, { envoyer }: { envoyer?: Transport } = {}): Promise<{ resultat: Etat; projectId: string | null }> {
+  const projectId = await nonConfirmee(supabase, draftId);
+  if (!projectId) return { resultat: { error: await refusBandeau(supabase, draftId) }, projectId: null };
+  return { resultat: await sendSavedDraft(supabase, draftId, { resend: true, ...(envoyer ? { envoyer } : {}) }), projectId };
+}
+
+/** « Oui, il est parti » (la copie est dans la boîte) : l'envoi est noté à la date de la réservation, la marque s'efface. */
+export async function confirmerNonConfirmee(supabase: Client, draftId: string): Promise<{ resultat: Etat; projectId: string | null }> {
+  const projectId = await nonConfirmee(supabase, draftId);
+  if (!projectId) return { resultat: { error: await refusBandeau(supabase, draftId) }, projectId: null };
+  return { resultat: await confirmerEnvoi(supabase, draftId), projectId };
+}

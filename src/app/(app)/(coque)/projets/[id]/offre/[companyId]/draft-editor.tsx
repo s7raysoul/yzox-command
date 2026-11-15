@@ -21,6 +21,7 @@ export function DraftEditor({
   recipient,
   sendFrom,
   sentAt,
+  marquee = false,
   action,
 }: {
   kind: OfferKind;
@@ -30,6 +31,8 @@ export function DraftEditor({
   /** Adresse d'envoi configurée pour l'entreprise, ou null si l'envoi n'est pas configuré. */
   sendFrom: string | null;
   sentAt: string | null;
+  /** L'offre porte la marque d'envoi (en cours ou non confirmé) : le texte reste lisible, sans statut ni bouton. */
+  marquee?: boolean;
   action: (state: DraftActionState, formData: FormData) => Promise<DraftActionState>;
 }) {
   const [state, formAction, pending] = useActionState(action, null);
@@ -124,6 +127,13 @@ export function DraftEditor({
         </Field>
       )}
 
+      {marquee ? (
+        // Seuls les deux gestes du bandeau, plus haut, tranchent un envoi en suspens : ni statut, ni enregistrement, ni envoi ici
+        // (le serveur refuse aussi toute écriture).
+        <p className="border-t border-line pt-5 text-small text-muted">
+          Tant que l&apos;envoi n&apos;est pas confirmé, cette offre ne se modifie pas : répondez d&apos;abord plus haut.
+        </p>
+      ) : (
       <div className="flex flex-col gap-3 border-t border-line pt-5 sm:flex-row sm:flex-wrap sm:items-center">
         <label className="flex items-center gap-2.5">
           <span className={labelClass}>Statut</span>
@@ -160,6 +170,7 @@ export function DraftEditor({
           </span>
         )}
       </div>
+      )}
       {state?.error && <FormMessage>{state.error}</FormMessage>}
       {!sendFrom && (
         <p className="text-small text-muted">

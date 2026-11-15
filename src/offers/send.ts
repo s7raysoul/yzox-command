@@ -139,6 +139,11 @@ export async function sendSavedDraft(
     .maybeSingle();
   if (!draft?.projects || !draft.companies) return { error: "Brouillon introuvable." };
   const renvoi = resend && draft.status === "envoye";
+  // Un premier envoi ne part jamais d'une offre qui porte la marque, quel que soit son statut (remise en « Prêt » par
+  // l'éditeur, par exemple) : un envoi est peut-être en route ; seuls les gestes du bandeau la tranchent.
+  if (!renvoi && draft.send_error === ENVOI_EN_COURS) {
+    return { error: etatEnvoi({ ...draft, status: "envoye" }) === "en_cours" ? "Un envoi de cette offre est déjà en cours : rien n'est reparti." : "Envoi non confirmé : vérifiez la copie dans votre boîte, puis répondez « Oui, il est parti » ou « Renvoyer ». Rien n'est reparti." };
+  }
   // Un envoi encore en cours (réservé il y a moins de cinq minutes) ne se renvoie pas : ce serait un second e-mail.
   if (renvoi && etatEnvoi(draft) === "en_cours") return { error: "Un envoi de cette offre est en cours : attendez quelques minutes avant de renvoyer. Rien n'est reparti." };
   const blocker = renvoi ? await commonMessageBlocker(supabase, draft.project_id, draft.company_id) : await draftSendBlocker(supabase, draftId);
@@ -160,14 +165,18 @@ export async function sendSavedDraft(
   {
     // Le renvoi a son verrou : une nouvelle date de réservation, posée seulement si l'offre a encore la date et la marque
     // (ou l'erreur) lues au départ. Deux renvois lancés ensemble : le second ne trouve plus l'ancienne date, rien ne part.
+    // Un premier envoi garde aussi l'erreur lue (jamais la marque, refusée plus haut) : une marque posée entre-temps fait
+    // refuser la réservation.
     const reservation = renvoi
       ? memeErreur(memeDate(supabase.from("offer_drafts").update({ sent_at: reserveLe, send_error: ENVOI_EN_COURS }).eq("id", draftId).eq("status", "envoye")))
-      : memeDate(
-          supabase
-            .from("offer_drafts")
-            .update({ status: "envoye", sent_at: reserveLe, send_error: ENVOI_EN_COURS })
-            .eq("id", draftId)
-            .in("status", ["brouillon", "pret"]),
+      : memeErreur(
+          memeDate(
+            supabase
+              .from("offer_drafts")
+              .update({ status: "envoye", sent_at: reserveLe, send_error: ENVOI_EN_COURS })
+              .eq("id", draftId)
+              .in("status", ["brouillon", "pret"]),
+          ),
         );
     const { data: reserve, error: reserveError } = await reservation.select("id");
     if (reserveError) return { error: "Enregistrement impossible : réessayez. Rien n'est parti." };

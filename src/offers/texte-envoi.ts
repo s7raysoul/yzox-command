@@ -9,7 +9,12 @@
  */
 export const ENVOI_EN_COURS = "Envoi en cours";
 
-/** Âge d'une réservation à partir duquel l'envoi est dit « non confirmé » (et ses gestes acceptés). */
+/**
+ * Âge d'une réservation à partir duquel l'envoi est dit « non confirmé » (et ses gestes acceptés). La règle repose sur la
+ * limite de durée des fonctions synchrones en ligne (Netlify, une minute au plus) : passé ce temps, la fonction qui envoyait
+ * ne tourne plus, l'e-mail est parti ou non, mais plus rien ne viendra le confirmer. Elle serait fausse si l'envoi passait un
+ * jour dans une tâche de fond (jusqu'à quinze minutes) : il faudrait alors revoir ce délai.
+ */
 export const DELAI_CONFIRMATION_MS = 5 * 60_000;
 
 type Suivi = { status: string; send_error: string | null; sent_at: string | null };

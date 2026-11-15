@@ -2,19 +2,38 @@
 
 import { Check, LoaderCircle, RotateCw, TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Bouton } from "@/kit/bouton";
 import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
-import { TEXTE_EN_COURS, TEXTE_NON_CONFIRME, texteRenvoi } from "@/offers/texte-envoi";
+import { DELAI_CONFIRMATION_MS, TEXTE_EN_COURS, TEXTE_NON_CONFIRME, texteRenvoi } from "@/offers/texte-envoi";
 import { confirmerOffreEnvoyee, renvoyerOffreNonConfirmee } from "./actions";
 
 // Une offre réservée pour l'envoi dont l'e-mail n'est pas confirmé. Les cinq premières minutes : « Envoi en cours… », sans
 // geste (un envoi se déroule peut-être sur un autre écran). Ensuite (fonction coupée pendant l'échange avec le serveur
 // d'envoi) : on le dit, et on propose les deux gestes qui tranchent ; « Renvoyer » demande une confirmation qui dit le risque.
 // Le serveur refuse lui aussi ces gestes avant cinq minutes. Vu sur la page du chantier et sur l'écran de l'offre.
-export function EnvoiNonConfirme({ draftId, nom, etat, destinataire }: { draftId: string; nom: string; etat: "en_cours" | "non_confirme"; destinataire: string | null }) {
+export function EnvoiNonConfirme({
+  draftId,
+  nom,
+  etat,
+  destinataire,
+  reserveLe,
+}: {
+  draftId: string;
+  nom: string;
+  etat: "en_cours" | "non_confirme";
+  destinataire: string | null;
+  /** Date de la réservation : la page se relit d'elle-même à la fin des cinq minutes (« Envoi en cours… » ne reste pas figé). */
+  reserveLe: string | null;
+}) {
   const router = useRouter();
+  useEffect(() => {
+    if (etat !== "en_cours" || !reserveLe) return;
+    const reste = Math.max(0, DELAI_CONFIRMATION_MS - (Date.now() - Date.parse(reserveLe)));
+    const minuteur = setTimeout(() => router.refresh(), reste + 2_000);
+    return () => clearTimeout(minuteur);
+  }, [etat, reserveLe, router]);
   const montrer = useMessage();
   const [enCours, setEnCours] = useState<"renvoyer" | "confirmer" | null>(null);
   const [confirmerRenvoi, setConfirmerRenvoi] = useState(false);
@@ -32,7 +51,10 @@ export function EnvoiNonConfirme({ draftId, nom, etat, destinataire }: { draftId
     return (
       <p className="flex items-start gap-2 rounded-tuile bg-carte-2 px-3 py-3 text-second font-bold text-encre-2">
         <LoaderCircle aria-hidden className="mt-0.5 size-4 shrink-0 stroke-2" />
-        {TEXTE_EN_COURS}
+        <span>
+          {TEXTE_EN_COURS}
+          <span className="block font-semibold">Si rien ne change, rechargez la page dans quelques minutes.</span>
+        </span>
       </p>
     );
   }

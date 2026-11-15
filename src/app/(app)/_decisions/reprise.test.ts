@@ -193,3 +193,21 @@ test("écritures : un compte faux (une lettre partie ou imprimée entre-temps) a
   const m = await appliquerReprise(moitie.e, ATTENDUS);
   assert.equal(!m.ok && m.moitie, true);
 });
+
+test("remise à trier : un envoi seulement réservé n'est pas « déjà parti » ; en cours, puis non confirmé (A4)", async () => {
+  const { bilanReprise } = await import("./reprise");
+  const { ENVOI_EN_COURS } = await import("@/offers/texte-envoi");
+  const lignes = (sent_at: string) => ({
+    decision: { decided_at: "2026-11-15T09:00:00.000Z" } as never,
+    brouillons: [{ id: "d1", kind: "offre", status: "envoye", sent_at, updated_at: sent_at, send_error: ENVOI_EN_COURS }],
+    messages: [],
+    devis: 0,
+    relances: 0,
+    redactionChantier: 0,
+    redactionDuJour: 0,
+  });
+  const recent = bilanReprise(lignes(new Date().toISOString()), null);
+  assert.equal(recent.ok ? "" : recent.message, "Un envoi est en cours : ce chantier ne peut pas être remis à trier pour l'instant.");
+  const vieux = bilanReprise(lignes("2026-11-01T09:00:00.000Z"), null);
+  assert.match(vieux.ok ? "" : vieux.message, /^Envoi non confirmé/);
+});

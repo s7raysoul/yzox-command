@@ -347,3 +347,39 @@ test("« Oui, il est parti » : la marque ou la date a changé entre la lecture 
   assert.deepEqual(await confirmerEnvoi(client, "d1"), { error: "Cette offre n'attend plus de confirmation : rechargez la page." });
   assert.equal(lignes[0].send_error, ENVOI_EN_COURS);
 });
+
+// Tour 6.
+
+test("renvoi : « Oui, il est parti » noté (même date) entre la lecture et la réservation, rien ne repart (verrou sur la marque, A2)", async () => {
+  const lignes = nonConfirmee();
+  const t = transport();
+  // Un autre écran confirme l'envoi : la marque s'efface, la date de réservation reste la même.
+  const client = fauxClient(lignes, undefined, () => Object.assign(lignes[0], { send_error: null, outcome: "en_attente" }));
+  assert.deepEqual(await sendSavedDraft(client, "d1", { resend: true, envoyer: t.envoyer }), { error: "Le brouillon a changé entre-temps : rechargez la page. Rien n'est parti." });
+  assert.deepEqual(t.envois, [], "l'e-mail ne repart pas");
+  assert.deepEqual([lignes[0].sent_at, lignes[0].send_error], [RESERVEE, null]);
+});
+
+test("premier envoi d'une offre marquée remise en « Prêt » (éditeur) : refusé, en cours comme non confirmée (A1)", async () => {
+  for (const [lignes, attendu] of [
+    [enCours(), "Un envoi de cette offre est déjà en cours : rien n'est reparti."],
+    [nonConfirmee(), "Envoi non confirmé : vérifiez la copie dans votre boîte, puis répondez « Oui, il est parti » ou « Renvoyer ». Rien n'est reparti."],
+  ] as const) {
+    lignes[0].status = "pret";
+    const t = transport();
+    assert.deepEqual(await sendSavedDraft(fauxClient(lignes), "d1", { envoyer: t.envoyer }), { error: attendu });
+    assert.deepEqual(t.envois, []);
+    assert.equal(lignes[0].send_error, ENVOI_EN_COURS, "la marque reste");
+  }
+});
+
+test("premier envoi : une marque posée entre la lecture et la réservation fait refuser (A1)", async () => {
+  const lignes = [brouillon()];
+  lignes[0].send_error = null;
+  const t = transport();
+  // Seule la marque change (statut et date intacts) : seul le filtre sur la marque peut refuser.
+  const client = fauxClient(lignes, undefined, () => (lignes[0].send_error = ENVOI_EN_COURS));
+  const r = await sendSavedDraft(client, "d1", { envoyer: t.envoyer });
+  assert.ok(r.error);
+  assert.deepEqual(t.envois, []);
+});

@@ -1,5 +1,6 @@
 import { jourMois } from "@/chantiers/aujourdhui";
 import { RAISONS_ECART } from "@/chantiers/chantiers";
+import { ENVOI_EN_COURS, etatEnvoi } from "@/offers/texte-envoi";
 
 // « Remettre à trier » (module pur, nouvelle interface seulement ; l'ancien Tri garde undoSavedDecision tel quel).
 //
@@ -33,7 +34,8 @@ export type DecisionReprise = {
 
 export type LignesReprise = {
   decision: DecisionReprise | null;
-  brouillons: { id: string; kind: string; status: string; sent_at: string | null; updated_at: string }[];
+  /** send_error : la marque d'un envoi en suspens (« Envoi en cours ») se dit à part, jamais « déjà partie ». */
+  brouillons: { id: string; kind: string; status: string; sent_at: string | null; updated_at: string; send_error?: string | null }[];
   messages: { id: string; status: string; sent_at: string | null; updated_at: string }[];
   devis: number;
   relances: number;
@@ -81,6 +83,18 @@ const memes = (a: readonly string[], b: readonly string[]) => a.length === b.len
 export function bilanReprise(l: LignesReprise, annonce: Annonce | null): Bilan {
   if (!l.decision) return { ok: false, raison: "rien", message: "Rien à défaire : ce chantier n'a pas de décision de tri." };
   if (annonce !== null && Date.parse(annonce.decidedAt) !== Date.parse(l.decision.decided_at)) return { ok: false, raison: "retrie", message: RETRIE };
+  // Un envoi seulement réservé (marque « Envoi en cours ») n'est pas « parti » : on dit ce qu'il en est.
+  const suspendu = l.brouillons.find((b) => b.status === "envoye" && b.send_error === ENVOI_EN_COURS);
+  if (suspendu) {
+    return {
+      ok: false,
+      raison: "refus",
+      message:
+        etatEnvoi({ status: "envoye", send_error: ENVOI_EN_COURS, sent_at: suspendu.sent_at }) === "en_cours"
+          ? "Un envoi est en cours : ce chantier ne peut pas être remis à trier pour l'instant."
+          : "Envoi non confirmé : vérifiez la copie dans votre boîte (« Oui, il est parti » ou « Renvoyer ») ; ce chantier ne peut pas être remis à trier pour l'instant.",
+    };
+  }
   const parti = l.brouillons.some((b) => b.sent_at !== null || b.status === "envoye") || l.messages.some((m) => m.sent_at !== null || m.status === "envoye");
   if (parti) return { ok: false, raison: "refus", message: "Une lettre ou une offre est déjà partie : ce chantier ne peut plus être remis à trier." };
   if (l.messages.some((m) => m.status === "a_imprimer")) {

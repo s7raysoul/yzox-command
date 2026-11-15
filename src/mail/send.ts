@@ -32,8 +32,8 @@ async function transportFor(companyId: string) {
 }
 
 /**
- * Les réglages du transport (testés à part). Deux attentes seulement sont bornées, celles où rien n'est encore transmis :
- * la connexion (15 s) et l'accueil du serveur (10 s). Aucun délai de silence (socketTimeout) : il se déclencherait aussi
+ * Les réglages du transport, les mêmes qu'avant le lot 3 (testés à part, pour qu'ils ne changent pas sans le vouloir) : seule
+ * la connexion est bornée (15 s). Ni délai d'accueil ni délai de silence (socketTimeout) : ce dernier se déclencherait aussi
  * pendant que le serveur d'envoi analyse le message reçu, avant son « 250 OK » (la norme conseille dix minutes à cet
  * endroit) ; un serveur lent donnerait « Envoi impossible » pour un e-mail parti, et un second envoi au premier essai suivant.
  * Ce fichier sert à tous les envois (lettres, offres, devis, relances, récapitulatif).
@@ -48,7 +48,6 @@ export function reglagesTransport(
     secure: data.smtp_port === 465,
     auth: { user: data.smtp_user, pass },
     connectionTimeout: 15_000,
-    greetingTimeout: 10_000,
   };
 }
 
