@@ -2,23 +2,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
-import { chercher, lireChiffresDuJour, lireRail, rechercheValable } from "./lecture";
+import { chercher, lireChiffresDuJour, lirePage, rechercheValable } from "./lecture";
 
-// Faux client : enregistre l'appel (fonction, arguments, filtres) et rend la réponse donnée, comme le constructeur de
-// requêtes de supabase-js (méthodes chaînées, puis await).
+// Faux client : enregistre l'appel (fonction, arguments) et rend la réponse donnée.
 function fauxClient(reponse: { data: unknown; error: { message: string } | null }) {
-  const appels: { fn: string; args: Record<string, unknown>; chaine: [string, ...unknown[]][] }[] = [];
+  const appels: { fn: string; args: Record<string, unknown> }[] = [];
   const client = {
     rpc(fn: string, args: Record<string, unknown>) {
-      const appel = { fn, args, chaine: [] as [string, ...unknown[]][] };
-      appels.push(appel);
-      const builder = {
-        eq: (...a: unknown[]) => (appel.chaine.push(["eq", ...a]), builder),
-        order: (...a: unknown[]) => (appel.chaine.push(["order", ...a]), builder),
-        limit: (...a: unknown[]) => (appel.chaine.push(["limit", ...a]), builder),
-        then: (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) => Promise.resolve(reponse).then(resolve, reject),
-      };
-      return builder;
+      appels.push({ fn, args });
+      return Promise.resolve(reponse);
     },
   };
   return { client: client as unknown as SupabaseClient<Database>, appels };
@@ -33,13 +25,13 @@ const LIGNE = {
   rang: 4,
   sous_etat: "a_completer",
   blocage: "prix_manquant",
-  company_ids: ["43b4f305-ae08-484f-b27f-cfa132c132b6"],
+  company_ids: ["00000000-0000-4000-8000-0000000000e1"],
   sorte: "devis_plans",
   canton: null,
   commune: null,
-  titre: "Nouveaux balcons",
+  titre: "[Essai] Nouveaux balcons",
   architecte: null,
-  client: "Jean-Pierre Kuntzer",
+  client: "[Essai] Client",
   echeance_type: null,
   echeance_on: null,
   echeance_at: null,
@@ -55,35 +47,90 @@ const LIGNE = {
   tri: null,
   a_rendre: false,
   a_relire: false,
+  questions_a_envoyer: false,
   en_attente_infos: false,
-  devis_a_envoyer: true,
+  devis_a_envoyer: false,
+  devis_a_completer: true,
   relance_a_faire: false,
+  listes: ["devis_a_completer", "devis"],
 };
 
-test("lireRail : jour, choix d'entreprises, filtre de la liste, ordre et limite", async () => {
-  const { client, appels } = fauxClient({ data: [LIGNE], error: null });
-  const lignes = await lireRail(client, { aujourdhui: "2026-11-15", entreprises: ["43b4f305-ae08-484f-b27f-cfa132c132b6"], liste: "devis_a_envoyer", limite: 20 });
-  assert.equal(lignes.length, 1);
-  assert.equal(lignes[0].client, "Jean-Pierre Kuntzer");
-  assert.equal(lignes[0].devisAEnvoyer, true);
-  assert.equal(appels[0].fn, "chantiers_rail");
-  assert.deepEqual(appels[0].args, { p_today: "2026-11-15", p_companies: ["43b4f305-ae08-484f-b27f-cfa132c132b6"] });
-  assert.deepEqual(appels[0].chaine[0], ["eq", "devis_a_envoyer", true]);
-  assert.deepEqual(appels[0].chaine.at(-1), ["limit", 20]);
+const CHIFFRES = {
+  offres_a_rendre: 0,
+  offres_a_decider: 0,
+  a_trier: 0,
+  a_relire: 0,
+  questions_a_envoyer: 0,
+  questions_prochain_delai: null,
+  en_attente_infos: 0,
+  devis_a_envoyer: 0,
+  devis_a_completer: 1,
+  relances: 0,
+  en_bloc: 0,
+  groupes: 0,
+  groupes_detail: [],
+  etapes: { nouveau: 0, garde: 0, contacte: 0, devis: 1, signe: 0 },
+  hors_rail: { perdu: 0, delai_passe: 0, mis_de_cote: 0, ecarte: 0, plus_tard: 0, en_bloc: 0, clos: 0, reserve: 0 },
+};
+
+test("lirePage : une lecture donne les nombres et les lignes de la liste", async () => {
+  const { client, appels } = fauxClient({
+    data: { chiffres: CHIFFRES, liste: "devis_a_completer", total: 1, apres: 0, suite: false, lignes: [LIGNE] },
+    error: null,
+  });
+  const page = await lirePage(client, { aujourdhui: "2026-11-15", entreprises: ["00000000-0000-4000-8000-0000000000e1"], liste: "devis_a_completer" });
+  assert.equal(appels.length, 1, "un seul aller-retour");
+  assert.equal(appels[0].fn, "chantiers_page");
+  assert.deepEqual(appels[0].args, {
+    p_today: "2026-11-15",
+    p_companies: ["00000000-0000-4000-8000-0000000000e1"],
+    p_liste: "devis_a_completer",
+    p_limite: 300,
+    p_apres: 0,
+  });
+  assert.equal(page.chiffres.devisACompleter, 1);
+  assert.equal(page.lignes[0].client, "[Essai] Client");
+  assert.equal(page.lignes[0].devisACompleter, true);
+  assert.equal(page.total, 1);
+  assert.equal(page.suite, false);
 });
 
-test("lireRail : toutes les entreprises (choix vide ou nul) et aucune liste", async () => {
-  const { client, appels } = fauxClient({ data: [], error: null });
-  await lireRail(client, { aujourdhui: "2026-11-15", entreprises: [] });
-  await lireRail(client, { aujourdhui: "2026-11-15", entreprises: null });
+test("lirePage : sans liste, le rail ; choix vide ou nul : toutes les entreprises ; limite plafonnée", async () => {
+  const { client, appels } = fauxClient({ data: { chiffres: CHIFFRES, total: 0, apres: 0, suite: false, lignes: [] }, error: null });
+  await lirePage(client, { aujourdhui: "2026-11-15", entreprises: [], limite: 10_000 });
+  await lirePage(client, { aujourdhui: "2026-11-15", entreprises: null });
   assert.equal(appels[0].args.p_companies, undefined);
+  assert.equal(appels[0].args.p_liste, undefined);
+  assert.equal(appels[0].args.p_limite, 500);
   assert.equal(appels[1].args.p_companies, undefined);
-  assert.ok(!appels[0].chaine.some(([m]) => m === "eq" || m === "limit"));
 });
 
-test("lireRail et lireChiffresDuJour : une erreur de la base se dit", async () => {
+test("lirePage : une réponse coupée lève une erreur claire", async () => {
+  // La page annonce 3 lignes à partir de la 1re, mais n'en contient qu'une.
+  const coupee = fauxClient({ data: { chiffres: CHIFFRES, total: 3, apres: 0, suite: false, lignes: [LIGNE] }, error: null });
+  await assert.rejects(lirePage(coupee.client, { aujourdhui: "2026-11-15", limite: 300 }), /coupée : 1 lignes reçues sur 3 annoncées/);
+  // « suite » contredit le total.
+  const fausseSuite = fauxClient({ data: { chiffres: CHIFFRES, total: 1, apres: 0, suite: true, lignes: [LIGNE] }, error: null });
+  await assert.rejects(lirePage(fausseSuite.client, { aujourdhui: "2026-11-15" }), /coupée/);
+  // Réponse sans total ni lignes.
+  const vide = fauxClient({ data: { chiffres: CHIFFRES }, error: null });
+  await assert.rejects(lirePage(vide.client, { aujourdhui: "2026-11-15" }), /réponse incomplète/);
+});
+
+test("lirePage : deuxième page", async () => {
+  const { client, appels } = fauxClient({
+    data: { chiffres: CHIFFRES, total: 3, apres: 2, suite: false, lignes: [LIGNE] },
+    error: null,
+  });
+  const page = await lirePage(client, { aujourdhui: "2026-11-15", liste: "devis", limite: 2, apres: 2 });
+  assert.deepEqual([appels[0].args.p_limite, appels[0].args.p_apres], [2, 2]);
+  assert.equal(page.lignes.length, 1);
+  assert.equal(page.apres, 2);
+});
+
+test("lirePage et lireChiffresDuJour : une erreur de la base se dit", async () => {
   const { client } = fauxClient({ data: null, error: { message: "permission denied" } });
-  await assert.rejects(lireRail(client), /Lecture des chantiers impossible : permission denied/);
+  await assert.rejects(lirePage(client), /Lecture des chantiers impossible : permission denied/);
   await assert.rejects(lireChiffresDuJour(client), /Lecture des nombres du jour impossible/);
 });
 
@@ -93,23 +140,26 @@ test("lireChiffresDuJour : la réponse est vérifiée", async () => {
   assert.equal(appels[0].fn, "chantiers_chiffres");
 });
 
-test("chercher : rangé par famille, texte trop court sans aller-retour", async () => {
+test("chercher : rangé par famille, texte trop court sans aller-retour, plafonné à 100 caractères", async () => {
   const { client, appels } = fauxClient({
     data: [
-      { famille: "client", id: "a", project_id: null, titre: "Jean-Pierre Kuntzer", detail: "2525 Le Landeron · 1 devis", sorte: null, canton: null, quand: "2026-10-31", company_ids: ["x"] },
-      { famille: "devis", id: "b", project_id: "p", titre: "Nouveaux balcons", detail: "2026-001", sorte: "done", canton: null, quand: "2026-10-31", company_ids: ["x"] },
+      { famille: "client", id: "a", project_id: null, titre: "[Essai] Client", detail: "[Essai]ville · 1 devis", sorte: null, canton: null, quand: "2026-10-31", company_ids: ["x"] },
+      { famille: "devis", id: "b", project_id: "p", titre: "[Essai] Nouveaux balcons", detail: "2026-001", sorte: "done", canton: null, quand: "2026-10-31", company_ids: ["x"] },
       { famille: "inconnue", id: "c", project_id: null, titre: "?", detail: null, sorte: null, canton: null, quand: null, company_ids: null },
     ],
     error: null,
   });
-  const r = await chercher(client, "kuntzer", 3);
+  const r = await chercher(client, "essai client", 3);
   assert.deepEqual(Object.keys(r), ["chantier", "architecte", "client", "lettre", "devis"]);
-  assert.equal(r.client[0].titre, "Jean-Pierre Kuntzer");
+  assert.equal(r.client[0].titre, "[Essai] Client");
   assert.equal(r.devis[0].projectId, "p");
-  assert.deepEqual(appels[0].args, { p_q: "kuntzer", p_limite: 3 });
+  assert.deepEqual(appels[0].args, { p_q: "essai client", p_limite: 3 });
+
+  await chercher(client, "a".repeat(250));
+  assert.equal((appels[1].args.p_q as string).length, 100);
 
   const vide = await chercher(client, " k ");
-  assert.equal(appels.length, 1, "pas d'aller-retour pour un caractère");
+  assert.equal(appels.length, 2, "pas d'aller-retour pour un caractère");
   assert.ok(Object.values(vide).every((l) => l.length === 0));
 });
 

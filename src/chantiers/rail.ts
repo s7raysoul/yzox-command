@@ -1,7 +1,7 @@
 // Rail des chantiers (module pur) : les étapes, les états hors du rail, ce qui bloque, les listes des nombres du jour, et la
-// lecture typée des réponses de chantiers_rail et chantiers_chiffres (migration 20261115100000_rail_des_chantiers.sql).
-// La définition de chaque étape et de chaque nombre est en base, et nulle part ailleurs : ce module ne fait que nommer et
-// vérifier ce qu'elle rend. Aucun écran ici.
+// lecture typée des réponses de chantiers_rail et chantiers_page (migration 20261115100000_rail_des_chantiers.sql).
+// La définition de chaque étape, de chaque liste et de chaque nombre est en base, et nulle part ailleurs : chaque ligne dit
+// elle-même à quelles listes elle appartient (listes). Ce module ne fait que nommer et vérifier ce que la base rend.
 
 /** Les cinq étapes du rail, dans l'ordre. rang : celui de chantiers_rail. */
 export const ETAPES = [
@@ -14,19 +14,30 @@ export const ETAPES = [
 
 export type Etape = (typeof ETAPES)[number]["code"];
 
-/** Ce qui met un chantier hors du rail. */
+/** Ce qui met un chantier hors du rail, par priorité. */
 export const HORS_RAIL = {
   perdu: "Perdu",
+  delai_passe: "Délai passé",
   mis_de_cote: "Mis de côté",
   ecarte: "Écarté",
   plus_tard: "Plus tard",
+  en_bloc: "À mettre de côté",
   clos: "Fermé sans décision",
-  reserve: "Pas encore du jour",
+  reserve: "Délai encore loin",
 } as const;
 
 export type HorsRail = keyof typeof HORS_RAIL;
 
-/** Ce qui bloque un chantier (une ligne n'en porte qu'un : le plus gênant de son étape). */
+/** Groupes de chantiers à mettre de côté en bloc (et le signalement « installateur », qui reste à trier un par un). */
+export const GROUPES = {
+  autre_metier: "Lot d'un autre métier",
+  sans_contact: "Sans personne à joindre",
+  installateur: "Auteur : une entreprise du bâtiment",
+} as const;
+
+export type Groupe = keyof typeof GROUPES;
+
+/** Ce qui bloque un chantier (une ligne n'en porte qu'un : celui de l'entreprise qui donne son étape au chantier). */
 export const BLOCAGES = {
   lettre_a_preparer: "Lettre à préparer",
   delai_passe: "Délai passé",
@@ -46,21 +57,39 @@ export const BLOCAGES = {
 
 export type Blocage = keyof typeof BLOCAGES;
 
-/** Comment se trie un Nouveau : offre à rendre d'ici deux jours, à mettre de côté en bloc, ou un par un. */
-export type Tri = "offre_urgente" | "en_bloc" | "un_par_un";
+/** Comment se décide un Nouveau : offre à rendre d'ici deux jours, ou chantier à trier un par un. */
+export type Tri = "offre_urgente" | "un_par_un";
 
 export type Sorte = "enquete" | "appel_offres" | "devis_plans";
 
-export type Liasse = "autre_metier" | "sans_contact" | "installateur";
-
 export type EcheanceType = "questions" | "offre" | "fin_enquete" | "relance" | "validite" | "debut_travaux";
+
+/**
+ * Les listes : une par nombre du jour, puis les étapes et les états hors du rail. Une ligne appartient à une liste quand la
+ * base l'y met (chantiers_rail.listes) ; chaque nombre compte les lignes de sa liste.
+ */
+export const LISTES = [
+  "offres_a_rendre",
+  "offres_a_decider",
+  "a_trier",
+  "a_relire",
+  "questions_a_envoyer",
+  "en_attente_infos",
+  "devis_a_envoyer",
+  "devis_a_completer",
+  "relances",
+  ...ETAPES.map((e) => e.code),
+  ...(Object.keys(HORS_RAIL) as HorsRail[]),
+] as const;
+
+export type Liste = (typeof LISTES)[number];
 
 /** Une ligne de chantiers_rail : un chantier, pour le choix d'entreprises de la lecture. Dates AAAA-MM-JJ, instants ISO. */
 export type LigneChantier = {
   /** « p:<projet> », ou « q:<devis ou groupe de devis> » pour un devis sur plans sans projet. */
   cle: string;
   projectId: string | null;
-  /** Le devis le plus avancé du chantier, ou le devis sans projet. */
+  /** Le devis de l'entreprise qui donne son étape au chantier, sinon le plus récent, ou le devis sans projet. */
   quoteId: string | null;
   /** Nul quand le chantier est hors du rail. */
   etape: Etape | null;
@@ -81,21 +110,26 @@ export type LigneChantier = {
   echeance: { type: EcheanceType; jour: string; instant: string | null } | null;
   finEnquete: string | null;
   delaiOffre: string | null;
+  /** Prochain délai de questions (à partir d'aujourd'hui). */
   questions: string | null;
   relance: string | null;
   /** Comment c'est parti : app, messagerie, courrier, telephone (lettre) ; email, lien, main_propre (devis). */
   envoiPar: string | null;
   /** Entrée dans l'étape (ou dans l'état hors du rail). */
   entreLe: string | null;
-  trous: number;
+  /** Informations à compléter dans la lettre de l'entreprise qui donne son étape au chantier. */
+  aCompleter: number;
   prixManquants: number;
-  liasse: Liasse | null;
+  groupe: Groupe | null;
   tri: Tri | null;
   aRendre: boolean;
   aRelire: boolean;
+  questionsAEnvoyer: boolean;
   enAttenteInfos: boolean;
   devisAEnvoyer: boolean;
+  devisACompleter: boolean;
   relanceAFaire: boolean;
+  listes: Liste[];
 };
 
 /** Ligne brute de chantiers_rail (les types générés disent tout non nul : la fonction rend des nuls). */
@@ -130,16 +164,19 @@ export type LigneBrute = {
   tri: string | null;
   a_rendre: boolean | null;
   a_relire: boolean | null;
+  questions_a_envoyer: boolean | null;
   en_attente_infos: boolean | null;
   devis_a_envoyer: boolean | null;
+  devis_a_completer: boolean | null;
   relance_a_faire: boolean | null;
+  listes: string[] | null;
 };
 
 const CODES_ETAPES = new Set<string>(ETAPES.map((e) => e.code));
-const TRIS = new Set<string>(["offre_urgente", "en_bloc", "un_par_un"]);
+const TRIS = new Set<string>(["offre_urgente", "un_par_un"]);
 const SORTES = new Set<string>(["enquete", "appel_offres", "devis_plans"]);
-const LIASSES = new Set<string>(["autre_metier", "sans_contact", "installateur"]);
 const ECHEANCES = new Set<string>(["questions", "offre", "fin_enquete", "relance", "validite", "debut_travaux"]);
+const CODES_LISTES = new Set<string>(LISTES);
 
 function code<T extends string>(value: string | null, known: ReadonlySet<string> | Record<string, unknown>, what: string): T | null {
   if (value === null) return null;
@@ -149,8 +186,8 @@ function code<T extends string>(value: string | null, known: ReadonlySet<string>
 }
 
 /**
- * Ligne typée. Un code inconnu (étape, blocage, tri…) lève une erreur : la base et ce module ont changé l'un sans l'autre,
- * mieux vaut le voir que d'afficher une étape fausse.
+ * Ligne typée. Un code inconnu (étape, blocage, liste…) lève une erreur : la base et ce module ont changé l'un sans
+ * l'autre, mieux vaut le voir que d'afficher une étape fausse.
  */
 export function lireLigne(row: LigneBrute): LigneChantier {
   const etape = code<Etape>(row.etape, CODES_ETAPES, "étape");
@@ -180,65 +217,87 @@ export function lireLigne(row: LigneBrute): LigneChantier {
     relance: row.relance_on,
     envoiPar: row.sent_via,
     entreLe: row.entre_le,
-    trous: row.trous ?? 0,
+    aCompleter: row.trous ?? 0,
     prixManquants: row.prix_manquants ?? 0,
-    liasse: code<Liasse>(row.liasse_regle, LIASSES, "liasse"),
+    groupe: code<Groupe>(row.liasse_regle, GROUPES, "groupe"),
     tri: code<Tri>(row.tri, TRIS, "tri"),
     aRendre: row.a_rendre === true,
     aRelire: row.a_relire === true,
+    questionsAEnvoyer: row.questions_a_envoyer === true,
     enAttenteInfos: row.en_attente_infos === true,
     devisAEnvoyer: row.devis_a_envoyer === true,
+    devisACompleter: row.devis_a_completer === true,
     relanceAFaire: row.relance_a_faire === true,
+    listes: (row.listes ?? []).map((l) => code<Liste>(l, CODES_LISTES, "liste") as Liste),
   };
 }
 
-/** Les nombres du jour (chantiers_chiffres), un par sujet. Chacun compte des chantiers, pas des lettres ni des entreprises. */
+/** La ligne est-elle dans la liste ? Lu sur la ligne elle-même (la base l'y a mise), jamais recalculé ici. */
+export function appartient(ligne: Pick<LigneChantier, "listes">, liste: Liste): boolean {
+  return ligne.listes.includes(liste);
+}
+
+/** Les nombres du jour (chantiers_page.chiffres), un par sujet. Chacun compte des chantiers, pas des lettres ni des entreprises. */
 export type ChiffresDuJour = {
   /** Appels d'offres Nouveau ou Gardé dont l'offre n'est pas partie, délai à venir au plus tard après-demain. */
   offresARendre: number;
   /** Partie Nouveau de offresARendre : appels d'offres pas encore décidés. */
   offresADecider: number;
-  /** Nouveaux chantiers à trier un par un (ni offre urgente, ni groupe). */
+  /** Les autres Nouveaux, à trier un par un. Nouveau = offresADecider + aTrier. */
   aTrier: number;
-  /** Nouveaux chantiers à mettre de côté en bloc (les groupes), et le nombre de groupes. */
-  enBloc: number;
-  groupes: number;
-  enBlocAutreMetier: number;
-  enBlocSansContact: number;
-  /** Chantiers dont une lettre ou une offre complète attend d'être relue et envoyée. */
+  /** Lettres ou offres complètes à relire et envoyer. */
   aRelire: number;
-  /** Chantiers dont une lettre ou une offre attend un destinataire ou des informations (pas prête). */
+  /** Offres dont les questions à l'adjudicateur sont complètes et peuvent partir, et le délai de questions le plus proche. */
+  questionsAEnvoyer: number;
+  questionsProchainDelai: string | null;
+  /** Lettres ou offres qui attendent un destinataire ou des informations (pas prêtes). */
   enAttenteInfos: number;
-  /** Chantiers dont un devis sur plans est prêt (lu) mais pas envoyé. */
+  /** Devis sur plans prêts mais pas envoyés, et ceux qui attendent un prix. */
   devisAEnvoyer: number;
-  /** Chantiers dont une relance est à faire (date passée ou relance préparée à valider). */
+  devisACompleter: number;
+  /** Relances à faire (date passée ou relance préparée à valider). */
   relances: number;
+  /** Chantiers du jour à mettre de côté en bloc (hors du rail), et leurs groupes avec le délai le plus proche. */
+  enBloc: number;
+  groupes: { groupe: Groupe; n: number; prochaineEcheance: string | null }[];
   etapes: Record<Etape, number>;
   horsRail: Record<HorsRail, number>;
 };
 
 function entier(value: unknown, what: string): number {
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) throw new Error(`chantiers_chiffres : ${what} manquant`);
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) throw new Error(`chantiers_page : ${what} manquant`);
   return value;
 }
 
-/** Réponse typée de chantiers_chiffres ; une clé absente ou abîmée lève une erreur (aucun nombre inventé). */
+function jourOuNul(value: unknown, what: string): string | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error(`chantiers_page : ${what} abîmé`);
+  return value;
+}
+
+/** Nombres typés ; une clé absente ou abîmée lève une erreur (aucun nombre inventé). */
 export function lireChiffres(json: unknown): ChiffresDuJour {
   const o = (json ?? {}) as Record<string, unknown>;
   const etapes = (o.etapes ?? {}) as Record<string, unknown>;
   const hors = (o.hors_rail ?? {}) as Record<string, unknown>;
+  if (!Array.isArray(o.groupes_detail)) throw new Error("chantiers_page : groupes_detail manquant");
   return {
     offresARendre: entier(o.offres_a_rendre, "offres_a_rendre"),
     offresADecider: entier(o.offres_a_decider, "offres_a_decider"),
     aTrier: entier(o.a_trier, "a_trier"),
-    enBloc: entier(o.en_bloc, "en_bloc"),
-    groupes: entier(o.groupes, "groupes"),
-    enBlocAutreMetier: entier(o.en_bloc_autre_metier, "en_bloc_autre_metier"),
-    enBlocSansContact: entier(o.en_bloc_sans_contact, "en_bloc_sans_contact"),
     aRelire: entier(o.a_relire, "a_relire"),
+    questionsAEnvoyer: entier(o.questions_a_envoyer, "questions_a_envoyer"),
+    questionsProchainDelai: jourOuNul(o.questions_prochain_delai, "questions_prochain_delai"),
     enAttenteInfos: entier(o.en_attente_infos, "en_attente_infos"),
     devisAEnvoyer: entier(o.devis_a_envoyer, "devis_a_envoyer"),
+    devisACompleter: entier(o.devis_a_completer, "devis_a_completer"),
     relances: entier(o.relances, "relances"),
+    enBloc: entier(o.en_bloc, "en_bloc"),
+    groupes: (o.groupes_detail as Record<string, unknown>[]).map((g) => ({
+      groupe: code<Groupe>(typeof g.groupe === "string" ? g.groupe : null, GROUPES, "groupe") as Groupe,
+      n: entier(g.n, "groupes_detail.n"),
+      prochaineEcheance: jourOuNul(g.prochaine_echeance, "groupes_detail.prochaine_echeance"),
+    })),
     etapes: Object.fromEntries(ETAPES.map((e) => [e.code, entier(etapes[e.code], `etapes.${e.code}`)])) as Record<Etape, number>,
     horsRail: Object.fromEntries(
       (Object.keys(HORS_RAIL) as HorsRail[]).map((h) => [h, entier(hors[h], `hors_rail.${h}`)]),
@@ -246,56 +305,11 @@ export function lireChiffres(json: unknown): ChiffresDuJour {
   };
 }
 
-/**
- * La liste de chaque nombre : la colonne de chantiers_rail et la valeur qu'elle doit avoir (les mêmes conditions que
- * chantiers_chiffres). Une page qui affiche un nombre et sa liste lit la liste par ce filtre, jamais par une règle à elle.
- */
-export const LISTES = {
-  offres_a_rendre: { colonne: "a_rendre", valeur: true },
-  offres_a_decider: { colonne: "tri", valeur: "offre_urgente" },
-  a_trier: { colonne: "tri", valeur: "un_par_un" },
-  en_bloc: { colonne: "tri", valeur: "en_bloc" },
-  a_relire: { colonne: "a_relire", valeur: true },
-  en_attente_infos: { colonne: "en_attente_infos", valeur: true },
-  devis_a_envoyer: { colonne: "devis_a_envoyer", valeur: true },
-  relances: { colonne: "relance_a_faire", valeur: true },
-  nouveau: { colonne: "etape", valeur: "nouveau" },
-  garde: { colonne: "etape", valeur: "garde" },
-  contacte: { colonne: "etape", valeur: "contacte" },
-  devis: { colonne: "etape", valeur: "devis" },
-  signe: { colonne: "etape", valeur: "signe" },
-  perdu: { colonne: "hors_rail", valeur: "perdu" },
-  mis_de_cote: { colonne: "hors_rail", valeur: "mis_de_cote" },
-  ecarte: { colonne: "hors_rail", valeur: "ecarte" },
-  plus_tard: { colonne: "hors_rail", valeur: "plus_tard" },
-  clos: { colonne: "hors_rail", valeur: "clos" },
-  reserve: { colonne: "hors_rail", valeur: "reserve" },
-} as const satisfies Record<string, { colonne: keyof LigneBrute; valeur: string | boolean }>;
-
-export type Liste = keyof typeof LISTES;
-
-const CHAMP: Record<(typeof LISTES)[Liste]["colonne"], keyof LigneChantier> = {
-  a_rendre: "aRendre",
-  tri: "tri",
-  a_relire: "aRelire",
-  en_attente_infos: "enAttenteInfos",
-  devis_a_envoyer: "devisAEnvoyer",
-  relance_a_faire: "relanceAFaire",
-  etape: "etape",
-  hors_rail: "horsRail",
-};
-
-/** La ligne est-elle dans la liste ? Même condition que le filtre LISTES (pour répartir un rail déjà lu). */
-export function appartient(ligne: LigneChantier, liste: Liste): boolean {
-  const { colonne, valeur } = LISTES[liste];
-  return ligne[CHAMP[colonne]] === valeur;
-}
-
 /** « Informations manquantes (3) », « Prix manquant (1) », sinon le libellé seul ; null sans blocage. */
-export function libelleBlocage(ligne: Pick<LigneChantier, "blocage" | "trous" | "prixManquants">): string | null {
+export function libelleBlocage(ligne: Pick<LigneChantier, "blocage" | "aCompleter" | "prixManquants">): string | null {
   if (!ligne.blocage) return null;
   const libelle = BLOCAGES[ligne.blocage];
-  if (ligne.blocage === "infos_manquantes" && ligne.trous > 0) return `${libelle} (${ligne.trous})`;
+  if (ligne.blocage === "infos_manquantes" && ligne.aCompleter > 0) return `${libelle} (${ligne.aCompleter})`;
   if (ligne.blocage === "prix_manquant" && ligne.prixManquants > 0) return `${libelle} (${ligne.prixManquants})`;
   return libelle;
 }
