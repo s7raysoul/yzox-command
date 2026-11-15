@@ -9,7 +9,7 @@ import { UUID_RE } from "@/lib/validation";
 import { keepProject, type TriageResult } from "../(coque)/tri/actions";
 import { lireAnnonce, type Annonce } from "./reprise";
 import { remettreAvec, type ApresReprise } from "./reprise-serveur";
-import type { SuiteGarde } from "./suite-garde";
+import { suiteDuDestinataire, type SuiteGarde } from "./suite-garde";
 
 // Gestes de la nouvelle interface qui manquent aux actions du Tri (tri/actions.ts : keepProject, discardProject,
 // snoozeProject, undoDecision, decideLiasse, undoLiasse, appelées telles quelles) : garder d'un appui, lire un groupe à mettre
@@ -35,7 +35,7 @@ const MAX_GROUPE = 300;
  * (entreprisesChantier.cochee : actives, pertinentes, dont c'est le lot, qui n'ont pas déjà écrit) ou choisies dans « Changer »,
  * puis keepProject tel quel. Rend les entreprises gardées, pour le message.
  */
-export async function garderChantier(projectId: string, entreprises: string[]): Promise<TriageResult & { entreprises?: string[]; suite?: SuiteGarde }> {
+export async function garderChantier(projectId: string, entreprises: string[]): Promise<TriageResult & { entreprises?: string[]; suite?: SuiteGarde | null }> {
   if (typeof projectId !== "string" || !UUID_RE.test(projectId)) return { error: "Projet introuvable." };
   const ids = Array.isArray(entreprises) ? [...new Set(entreprises.map(String))].filter((id) => UUID_RE.test(id)) : [];
   if (ids.length === 0) return { error: "Aucune entreprise n'est cochée : choisissez pour qui le garder." };
@@ -49,15 +49,16 @@ export async function garderChantier(projectId: string, entreprises: string[]): 
  * lettre qui se prépare, à l'architecte, au requérant ou au propriétaire (pas d'architecte connu), ou sans personne à qui
  * l'envoyer ; la lettre commune qui existait déjà ; les entreprises qui ont déjà écrit ; la rédaction qui n'a pas pu démarrer.
  */
-async function suiteDeGarde(r: TriageResult): Promise<SuiteGarde> {
+async function suiteDeGarde(r: TriageResult): Promise<SuiteGarde | null> {
   if (r.tender) return "offre";
   if (!r.contact) return "deja_ecrit";
   if (r.contact.status === "erreur") return "echec";
   if (!r.undo?.createdContactId) return "existe";
   const { supabase } = await requireUser();
-  const { data } = await supabase.from("project_contacts").select("recipient_kind, channel").eq("id", r.contact.id).maybeSingle();
-  if (!data?.channel) return "sans_destinataire";
-  return data.recipient_kind === "requerant" ? "lettre_requerant" : data.recipient_kind === "proprietaire" ? "lettre_proprietaire" : "lettre_architecte";
+  const { data, error } = await supabase.from("project_contacts").select("recipient_kind, channel, projects(architect)").eq("id", r.contact.id).maybeSingle();
+  // Lecture impossible : on ne dit rien de plus que « gardé » (jamais « on ne sait pas à qui l'envoyer »).
+  if (error || !data) return null;
+  return suiteDuDestinataire({ kind: data.recipient_kind, channel: data.channel, architecte: (data.projects as { architect: string | null } | null)?.architect ?? null });
 }
 
 export type ChantierDuGroupe = {

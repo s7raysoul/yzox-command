@@ -10,6 +10,7 @@ import type { Database, Json, Tables } from "@/lib/database.types";
 import { clockLabel, todayZurich, zurichNowTime } from "@/lib/format";
 import { UUID_RE, isIsoDay } from "@/lib/validation";
 import { messageAnnulation, messageVisa } from "@/triage/liasses";
+import { sansEnvoiEnSuspens } from "@/offers/texte-envoi";
 
 // Décisions du tri des chantiers, partagées par l'équipe (la dernière écriture gagne) : garder, écarter, plus tard, et
 // annuler la dernière décision. Chaque décision rend de quoi l'annuler (undo), à renvoyer tel quel à undoDecision ; le
@@ -289,7 +290,7 @@ export async function keepProject(projectId: string, companyIds: string[]): Prom
     readDecision(supabase, projectId),
     supabase.from("companies").select("id, name").in("id", ids),
     supabase.from("project_matches").select("company_id, score").eq("project_id", projectId).in("company_id", ids),
-    supabase.from("offer_drafts").select("company_id").eq("project_id", projectId).in("company_id", ids).eq("status", "envoye"),
+    supabase.from("offer_drafts").select("company_id, send_error").eq("project_id", projectId).in("company_id", ids).eq("status", "envoye"),
   ]);
   if (!project) return { error: "Projet introuvable." };
   if ((companies ?? []).length !== ids.length) return { error: "Entreprise introuvable." };
@@ -318,7 +319,8 @@ export async function keepProject(projectId: string, companyIds: string[]): Prom
   }
 
   // Une entreprise qui a déjà écrit pour ce chantier n'écrit pas une seconde fois à l'architecte (le tri ne la coche pas).
-  const sent = new Set((sentRows ?? []).map((d) => d.company_id));
+  // Une offre seulement réservée (marque « Envoi en cours », jamais confirmée) n'est pas un envoi : l'entreprise n'a pas écrit.
+  const sent = new Set(sansEnvoiEnSuspens(sentRows ?? []).map((d) => d.company_id));
   const unsent = ids.filter((id) => !sent.has(id));
   if (unsent.length === 0) {
     revalidateTriage(projectId);

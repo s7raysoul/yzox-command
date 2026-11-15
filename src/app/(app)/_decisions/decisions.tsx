@@ -78,7 +78,7 @@ export type EnPlace = {
   epinglee?: boolean;
   aRetirer?: boolean;
 };
-type Resultat = TriageResult & { entreprises?: string[]; reseau?: boolean; suite?: SuiteGarde };
+type Resultat = TriageResult & { entreprises?: string[]; reseau?: boolean; suite?: SuiteGarde | null };
 
 type Contexte = {
   /** Lignes à montrer : celles de la lecture, avec les lignes décidées restées à leur place (elles comptent dans le plafond). */
