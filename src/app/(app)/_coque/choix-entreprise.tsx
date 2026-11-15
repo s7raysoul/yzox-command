@@ -6,7 +6,7 @@ import { cn } from "@/kit/cn";
 import { iconeDuMetier } from "@/kit/icone-entreprise";
 import { useEntreprise } from "../shell/entreprise-choix";
 
-// Pastilles d'entreprise de la coque v4 : « Toutes », puis chaque entreprise active, un appui suffit. Même mécanique que
+// Pastilles d'entreprise de la coque v4 : « Toutes » (accrochée à gauche au téléphone), puis chaque entreprise active, un appui suffit. Même mécanique que
 // l'ancien sélecteur (cookie de l'appareil, src/app/(app)/shell/entreprise-actions.ts), état optimiste. Rien quand il n'y a
 // qu'une entreprise. La pastille choisie est en encre ; jamais une couleur d'entreprise.
 
@@ -44,7 +44,10 @@ export function ChoixEntreprise({ forme = "defile", className }: { forme?: "defi
       className={cn(
         "flex gap-2",
         // La rangée qui défile garde 6 px de marge autour des pastilles pour l'anneau de focus (3 px + 2 px d'écart).
-        forme === "defile" ? "scroll-fade-x overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" : "flex-wrap",
+        // Fondu au bord droit seulement : « Toutes », accrochée à gauche, reste entière.
+        forme === "defile"
+          ? "overflow-x-auto [mask-image:linear-gradient(to_right,black_calc(100%-28px),transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          : "flex-wrap",
         className,
       )}
     >
@@ -57,7 +60,13 @@ export function ChoixEntreprise({ forme = "defile", className }: { forme?: "defi
             aria-pressed={pris}
             title={id ? entreprises.find((c) => c.id === id)?.name : "Toutes les entreprises"}
             onClick={() => choisir(id)}
-            className={cn(PASTILLE, pris ? "bg-encre text-fond" : "bg-pastille-fond text-encre-2 shadow-carte hover:text-encre")}
+            className={cn(
+              PASTILLE,
+              pris ? "bg-encre text-fond" : "bg-pastille-fond text-encre-2 shadow-carte hover:text-encre",
+              // Téléphone : « Toutes » reste accrochée à gauche quand la rangée défile, pour revenir à toutes les entreprises
+              // d'un appui, même quand la pastille choisie est loin à droite. Les autres pastilles passent dessous.
+              !id && forme === "defile" && "sticky left-0 z-10",
+            )}
           >
             {Icone && <Icone aria-hidden />}
             {nom}

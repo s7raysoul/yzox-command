@@ -46,7 +46,9 @@ export function Panneau({
     if (!dialog) return;
     if (ouvert && !dialog.open) {
       dialog.showModal();
-      dialog.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+      // Le focus va sur ce que le panneau désigne (data-autofocus : un champ à remplir), sinon sur « Fermer » : jamais sur un
+      // choix qui décide (une touche Entrée tenue ne doit rien décider).
+      (dialog.querySelector<HTMLElement>("[data-autofocus]") ?? dialog.querySelector<HTMLElement>("[data-fermer]"))?.focus();
     }
     if (!ouvert && dialog.open) {
       fermeParParent.current = true;
@@ -94,6 +96,7 @@ export function Panneau({
           <button
             type="button"
             onClick={() => ref.current?.close()}
+            data-fermer
             disabled={verrouille}
             aria-label="Fermer"
             title="Fermer"

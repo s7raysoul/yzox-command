@@ -262,6 +262,25 @@ test("ligne décidée : les ronds laissent la place à l'état, la ligne reste e
   assert.match(changer, /relative z-10 flex w-26[^"]*flex-col[\s\S]*Gardé[\s\S]*Changer/);
 });
 
+test("ligne : l'entreprise passe à la ligne (jamais coupée), ✕ ✓ sous le texte sous 360 px, une action ronde seule", () => {
+  const actions = { ecarter: { label: "Écarter A", onClick: () => {} }, garder: { label: "Garder A", onClick: () => {} } };
+  const avec = renderToStaticMarkup(createElement(Ligne, { titre: "A", detail: "Charpente et Chauffage", actions }));
+  assert.match(avec, /max-\[359px\]:flex-wrap/);
+  assert.match(avec, /font-semibold text-encre \[overflow-wrap:anywhere\]">Charpente et Chauffage/);
+  assert.doesNotMatch(avec, /truncate text-second font-semibold/);
+  const entier = renderToStaticMarkup(createElement(Ligne, { titre: "A", sousTitre: "Un très long titre", sousTitreEntier: true }));
+  assert.doesNotMatch(entier, /line-clamp-2|truncate text-second/);
+  const ronde = renderToStaticMarkup(createElement(Ligne, { titre: "Devis", href: "/x", actionRonde: { icone: Plus, label: "Ne pas envoyer le devis", onClick: () => {} } }));
+  assert.match(ronde, /relative z-10[^"]*"><button type="button" aria-label="Ne pas envoyer le devis"/);
+});
+
+test("panneau : le focus d'ouverture va sur « Fermer », jamais sur un choix qui décide", () => {
+  const code = readFileSync(join(SRC, "kit/panneau.tsx"), "utf8");
+  assert.match(code, /querySelector<HTMLElement>\("\[data-autofocus\]"\) \?\? dialog\.querySelector<HTMLElement>\("\[data-fermer\]"\)/);
+  assert.match(code, /data-fermer/);
+  assert.doesNotMatch(readFileSync(join(SRC, "app/(app)/(coque)/_aujourdhui/decisions.tsx"), "utf8"), /data-autofocus/);
+});
+
 test("panneau : une option à cocher est lue comme une case, cochée ou non", () => {
   const coche = renderToStaticMarkup(createElement(OptionCase, { icone: Plus, titre: "Chauffage", coche: true, onBasculer: () => {} }));
   assert.match(coche, /role="checkbox"/);

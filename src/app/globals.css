@@ -270,6 +270,10 @@
   --barre-actions-reserve: 0px;
   --bas-reserve: calc(var(--barre-pouce-reserve) + var(--barre-actions-reserve));
   --menu-largeur: 0px;
+  /* Un élément atteint au clavier ou par un lien interne (#ancre) ne se pose jamais sous les onglets, sous une barre fixée en
+     bas ni au ras du haut de l'écran. */
+  scroll-padding-top: 16px;
+  scroll-padding-bottom: calc(var(--onglets-reserve) + var(--bas-reserve) + var(--zone-bas) + 16px);
 }
 @media (width < 64rem) {
   :root:has(.coque [data-onglets]) {
