@@ -225,12 +225,12 @@ test("mis de côté : la phrase suit la décision enregistrée (écarté ou repo
 
 test("gardé, forme courte des colonnes : deux lignes au plus", async () => {
   const { etatGarde, manquesCourt } = await import("./chantiers");
-  assert.equal(manquesCourt({ destinataire: false, fiche: 2, texte: 6 }), "Manque : coordonnées, 6 informations");
-  assert.equal(manquesCourt({ destinataire: true, fiche: 0, texte: 1 }), "Manque : à qui écrire, 1 information");
+  assert.equal(manquesCourt({ destinataire: false, fiche: 2, texte: 6 }), "Manque : coordonnées, informations");
+  assert.equal(manquesCourt({ destinataire: true, fiche: 0, texte: 1 }), "Manque : à qui écrire, informations");
   assert.equal(manquesCourt(null), null);
   const l = ligne({ etape: "garde", lettre: { id: "d", sorte: "prise_de_contact", manques: { destinataire: false, fiche: 1, texte: 6 } } });
-  assert.equal(etatGarde(l, JOUR, true, true).texte, "Manque : coordonnées, 6 informations");
-  assert.equal(etatGarde(l, JOUR).texte, "Il manque vos coordonnées et 6 informations dans le texte");
+  assert.equal(etatGarde(l, JOUR, true, true).texte, "Manque : coordonnées, informations");
+  assert.equal(etatGarde(l, JOUR).texte, "Il manque vos coordonnées et des informations dans le texte");
 });
 
 test("nombre = liste, données sales : une ligne de Nouveau sans liste, une autre dans les deux ; chacune montrée une fois", async () => {

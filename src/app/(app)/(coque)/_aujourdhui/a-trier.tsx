@@ -98,13 +98,16 @@ export function LignesADecider({
     const titreGroupe = ech && ech.texte !== echeances[index - 1]?.texte ? ech : null;
     const qui = enPlace?.decision === "garde" ? nomsLigne(enPlace.entreprises) : nomsLigne(cochees(ligne));
     const lieu = ligne.commune ?? titreAffiche(ligne) ?? "Chantier";
-    const delai = avecDelai ? delaiCourt(ligne, jour) : null;
-    const objet = avecDelai ? ligne.titreCourt?.trim() || lotsEnClair(ligne.lots) || ligne.titre : titreAffiche(ligne);
+    // Un appel d'offres reste reconnaissable dans « À trier » aussi (M8) : son délai à droite, « Appel d'offres » devant l'objet.
+    const ao = ligne.sorte === "appel_offres";
+    const delai = avecDelai || ao ? delaiCourt(ligne, jour) : null;
+    const objetBrut = avecDelai || ao ? ligne.titreCourt?.trim() || lotsEnClair(ligne.lots) || ligne.titre : titreAffiche(ligne);
+    const objet = ao && !avecDelai ? `Appel d'offres : ${objetBrut ?? ""}` : objetBrut;
     const corps = (
       <LigneADecider
         lieu={lieu}
         canton={ligne.canton}
-        delai={delai ? { texte: delai, presse: true } : null}
+        delai={delai ? { texte: delai, presse: avecDelai } : null}
         objet={objet}
         entreprises={enPlace?.decision === "garde" ? (qui ? `Pour ${qui}` : null) : qui || null}
         href={ligne.projectId ? `/chantiers/${ligne.projectId}?depuis=${depuis}` : undefined}
@@ -141,7 +144,7 @@ export function CarteADecider({ jour, nombre, lignes, className }: { jour: strin
   // Lignes cachées quand la carte est repliée : toutes moins celles montrées repliée (une ligne décidée y tient sa place).
   const caches = Math.max(0, toutes.length - affichees(lignes, LIGNES_MONTREES, "decider").length);
   return (
-    <Carte ton="presse" titre="Appels d'offres à décider" compteur={nombre} className={className}>
+    <Carte ton="presse" titre="Appels d'offres qui ferment bientôt" compteur={nombre} className={className}>
       <LignesADecider jour={jour} lignes={lignes} max={deplie ? "toutes" : LIGNES_MONTREES} liste="decider" avecDelai />
       {caches > 0 && (
         <BoutonCarte aria-expanded={deplie} onClick={() => setDeplie((d) => !d)} className="text-presse">
@@ -300,7 +303,7 @@ export function TuileDevis({ l, href, qui, montant }: { l: LigneChantier; href: 
   return (
     <div className="rounded-tuile bg-carte-2">
       <Tuile
-        titre={client ?? l.commune ?? l.titre ?? "Devis"}
+        titre={l.commune ?? client ?? l.titre ?? "Devis"}
         sousTitre={
           <>
             {/* Le même texte que la carte du téléphone : « 1 prix à compléter · CHF 136.80 HT pour l'instant ». */}
@@ -311,6 +314,7 @@ export function TuileDevis({ l, href, qui, montant }: { l: LigneChantier; href: 
                 {montant && <Montant texte={montant} />}
               </span>
             )}
+            {l.commune && client && <span className="block font-semibold text-encre">{client}</span>}
             {titreAffiche(l) && <span className="line-clamp-2">{titreAffiche(l)}</span>}
             {qui && <span className="mt-0.5 block font-semibold text-encre">{qui}</span>}
           </>

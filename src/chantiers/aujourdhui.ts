@@ -518,7 +518,7 @@ export function lotsEnClair(lots: readonly string[]) {
   return `Lots ${lots[0]} et ${autres === 1 ? "1 autre" : `${autres} autres`}`;
 }
 
-/** Ce qui manque à une lettre ou une offre, dit en clair : « Il manque à qui écrire et 3 informations dans le texte ». */
+/** Ce qui manque à une lettre ou une offre, dit en clair : « Il manque à qui écrire et des informations dans le texte » (sans nombre : la page et la lettre ne comptent pas pareil). */
 export function manquesEnClair(m: Manques | null | undefined) {
   if (!m) return null;
   const parties: string[] = [];

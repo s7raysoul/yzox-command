@@ -164,6 +164,40 @@ export const VIDE_ETAPE: Record<Etape, { titre: string; texte: string }> = {
   signe: { titre: "Pas encore de chantier signé", texte: "Un devis accepté fait passer son chantier à Signé." },
 };
 
+/** Signé vide : ce qui en est le plus proche, dit pareil sur l'accueil et sur Chantiers (« le devis de Corcelles, Kuntzer »). */
+export function texteSigneVide(devis: readonly Pick<LigneChantier, "commune" | "client">[]): string {
+  const proche = devis[0];
+  const client = nomClient(proche?.client);
+  const qui = [proche?.commune, client].filter(Boolean).join(", ");
+  return qui ? `Le plus proche : le devis de ${qui}.` : VIDE_ETAPE.signe.texte;
+}
+
+// ——— Écritures propres ———
+
+/** Une commune telle qu'on l'écrit : sans espace de trop ni canton recopié entre parenthèses (« Morrens (VD) » → « Morrens »). */
+export function communePropre(commune: string | null | undefined): string | null {
+  const c = (commune ?? "").replace(/\s+/g, " ").replace(/\s*\((VD|GE|FR|NE|VS|JU|BE)\)\s*$/i, "").replace(/\s+,/g, ",").trim();
+  return c || null;
+}
+
+/** « Route de Bourguillon 4, Marly, FR », sans répéter la commune quand l'adresse la contient déjà. */
+export function adresseEtLieu(adresse: string | null | undefined, commune: string | null | undefined, canton: string | null | undefined) {
+  const a = (adresse ?? "").replace(/\s+/g, " ").replace(/\s+,/g, ",").trim();
+  const c = communePropre(commune);
+  const avecCommune = c && a.toLowerCase().includes(c.toLowerCase()) ? null : c;
+  return [a || null, avecCommune, canton || null].filter(Boolean).join(", ") || null;
+}
+
+/** Un numéro suisse lisible : « +41223627948 » → « +41 22 362 79 48 », « 0223627948 » → « 022 362 79 48 » ; sinon tel quel. */
+export function telephoneLisible(tel: string): string {
+  const brut = tel.replace(/[\s./-]/g, "");
+  let m = /^(?:\+|00)41(\d{2})(\d{3})(\d{2})(\d{2})$/.exec(brut);
+  if (m) return `+41 ${m[1]} ${m[2]} ${m[3]} ${m[4]}`;
+  m = /^0(\d{2})(\d{3})(\d{2})(\d{2})$/.exec(brut);
+  if (m) return `0${m[1]} ${m[2]} ${m[3]} ${m[4]}`;
+  return tel.trim();
+}
+
 // ——— La promesse : le nombre d'une étape est le nombre de ses lignes ———
 
 /** Les lignes d'une étape, dans l'ordre de la lecture : celles que la page montre sous le nombre de l'étape. */
@@ -346,7 +380,7 @@ export function etatGarde(l: LigneChantier, aujourdhui: string, avecDelai = true
   if (l.aRelire) return { texte: offre ? `Offre prête${rendre ? `, ${rendre}` : ""}` : "Lettre prête à relire", ton: "pret" };
   // Lettre imprimée pour la poste : elle attend d'être postée (« C'est posté »), quoi que dise son destinataire.
   if (l.sousEtat === "a_poster") return { texte: "Lettre imprimée, à poster", ton: "pret" };
-  // court : la forme des colonnes étroites de l'ordinateur (deux lignes au plus) : « Manque : coordonnées, 6 informations ».
+  // court : la forme des colonnes étroites de l'ordinateur (deux lignes au plus) : « Manque : coordonnées, informations ».
   const manque = court ? manquesCourt(l.lettre?.manques) : manquesEnClair(l.lettre?.manques);
   if (manque) return { texte: rendre ? `${manque}, ${rendre}` : manque, ton: pressant ? "presse" : "bloque" };
   switch (l.blocage) {
@@ -367,10 +401,10 @@ export function etatGarde(l: LigneChantier, aujourdhui: string, avecDelai = true
   return { texte: offre ? `Offre à préparer${rendre ? `, ${rendre}` : ""}` : "Lettre à préparer", ton: pressant ? "presse" : "neutre" };
 }
 
-/** Ce qui manque à une lettre, en peu de mots (colonnes étroites) : « Manque : à qui écrire, coordonnées, 3 informations » ; null si rien. */
+/** Ce qui manque à une lettre, en peu de mots (colonnes étroites) : « Manque : à qui écrire, coordonnées, informations » ; null si rien. */
 export function manquesCourt(m: { destinataire: boolean; fiche: number; texte: number } | null | undefined) {
   if (!m) return null;
-  const parties = [m.destinataire ? "à qui écrire" : null, m.fiche > 0 ? "coordonnées" : null, m.texte > 0 ? (m.texte === 1 ? "1 information" : `${m.texte} informations`) : null].filter(
+  const parties = [m.destinataire ? "à qui écrire" : null, m.fiche > 0 ? "coordonnées" : null, m.texte > 0 ? "informations" : null].filter(
     Boolean,
   );
   return parties.length > 0 ? `Manque : ${parties.join(", ")}` : null;

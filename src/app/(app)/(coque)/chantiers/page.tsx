@@ -9,6 +9,7 @@ import {
   ecartsEtapes,
   partagerNouveau,
   rangerChantiers,
+  texteSigneVide,
   lienListe,
   lireAutreListe,
   lireEtape,
@@ -276,11 +277,7 @@ function ActionVide({ etape, page }: { etape: Etape; page: PageChantiers }) {
 
 /** Le texte d'une étape vide ; Signé dit quel devis est le plus proche de l'être. */
 function texteVide(etape: Etape, page: PageChantiers) {
-  if (etape === "signe") {
-    const proche = lignesDe(page, "devis")[0];
-    const qui = proche?.client?.replace(/[\s,;:\-–—]+$/u, "").trim() || proche?.commune;
-    if (proche && qui) return `Le plus proche : le devis ${qui}.`;
-  }
+  if (etape === "signe") return texteSigneVide(lignesDe(page, "devis"));
   return VIDE_ETAPE[etape].texte;
 }
 

@@ -60,7 +60,7 @@ export function ColonnesEtapes({
               choisie === i && "shadow-[inset_0_0_0_2px_var(--encre),var(--shadow-carte)]",
             )}
           >
-            <h3 className={cn("flex items-center gap-2 px-1.5 pt-0.5 pb-1 text-courant font-bold", defile && "sticky top-0 z-10 -mx-3 bg-carte px-[18px] pt-3.5")}>
+            <h3 className={cn("flex items-center gap-2 px-1.5 pt-0.5 pb-1 text-courant font-bold", defile && "sticky top-0 z-20 -mx-3 bg-carte px-[18px] pt-3.5")}>
               <Icone aria-hidden className="size-[18px] shrink-0 stroke-2 text-encre-2" />
               <span className="min-w-0 truncate">{etape.pluriel}</span>
               {colonne.nombre ? <span className="ml-auto font-bold text-encre-2">{colonne.nombre}</span> : null}

@@ -222,9 +222,10 @@ export function aFaire(vue: { devis: LigneChantier[]; questions: LigneChantier[]
     liste.push({
       cle: `devis:${l.cle}`,
       icone: "devis",
-      titre: client ? `Devis ${client}` : `Devis ${l.commune ?? ""}`.trim(),
+      // Le lieu, puis le client (une seule forme partout : accueil, liste, colonnes, page du chantier).
+      titre: `Devis ${l.commune ?? client ?? ""}`.trim(),
       etat: aCompleter ? prixACompleter(Math.max(1, l.devis?.prixManquants ?? l.prixManquants)) : "Pas envoyé",
-      sousTitre: detail(l),
+      sousTitre: [l.commune ? client : null, detail(l)].filter(Boolean).join(", "),
       // « 1 prix à compléter · CHF 136.80 HT pour l'instant » : le hors taxe (décision 7g), dit provisoire tant qu'un prix manque.
       montant: l.devis?.ht != null ? montantProvisoire(formatChf(l.devis.ht), aCompleter) : undefined,
       presse: true,

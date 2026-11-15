@@ -156,9 +156,13 @@ export function ProgressionChantier({ etape: brute, depuis: depuisBrut = 0, libe
                 {arreteIci ? <X /> : fait ? <Check /> : saute && index >= depuis && <Minus className="text-encre-2" />}
                 {enCours && <span className="size-2.5 rounded-full bg-fond" />}
               </span>
-              {libelle}
+              <span>
+                {libelle}
+                {/* Une étape sautée le dit en mots, pas seulement par un trait. */}
+                {saute && index >= depuis && <span className="block font-medium">pas fait</span>}
+              </span>
               <span className="sr-only">
-                {saute ? (index >= depuis ? " : sautée" : " : sans objet") : arreteIci ? " : arrêté ici" : fait ? " : fait" : enCours ? " : en cours" : arret ? " : non atteint" : " : à venir"}
+                {saute ? (index >= depuis ? " : sautée, pas faite" : " : sans objet") : arreteIci ? " : arrêté ici" : fait ? " : fait" : enCours ? " : en cours" : arret ? " : non atteint" : " : à venir"}
               </span>
             </li>
           );

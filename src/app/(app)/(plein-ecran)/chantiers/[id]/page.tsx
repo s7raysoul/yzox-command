@@ -1,12 +1,15 @@
-import { Building2, CalendarClock, ExternalLink, FilePlus2, FileText, Hammer, Mail, MapPin, Phone, Send, Users } from "lucide-react";
+import { Building2, CalendarClock, ExternalLink, FilePlus2, FileText, Hammer, Mail, MapPin, Phone, Send, UserRound, Users } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { jourMois, majuscule, manquesEnClair, titreAffiche } from "@/chantiers/aujourdhui";
+import { jourMois, majuscule, manquesEnClair, nomClient, titreAffiche } from "@/chantiers/aujourdhui";
 import {
   actionSuivante,
+  adresseEtLieu,
+  communePropre,
   delaiEnClair,
   etatDevis,
+  telephoneLisible,
   lienListe,
   lireAutreListe,
   lireEtape,
@@ -35,7 +38,7 @@ import { Carte, LienCarte } from "@/kit/carte";
 import { cn } from "@/kit/cn";
 import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
 import { ProgressionChantier } from "@/kit/etapes";
-import { PastilleEntreprise, Pastille } from "@/kit/pastille";
+import { Pastille } from "@/kit/pastille";
 import { Repli } from "@/kit/repli";
 import { Decisions, type EntrepriseCourte } from "@/app/(app)/_decisions/decisions";
 import { LieuEntete } from "@/app/(app)/(coque)/projets/[id]/lieu-entete";
@@ -206,7 +209,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
     : null;
 
   const nomsLigne = ligne ? listeNoms(ligne.entreprises) : "";
-  const titre = projet.commune?.trim() || (ligne ? titreAffiche(ligne) : null) || displayHeading(projet, { fallback: "Chantier" });
+  const titre = communePropre(projet.commune) || (ligne ? titreAffiche(ligne) : null) || displayHeading(projet, { fallback: "Chantier" });
   // Ce qui a eu lieu, d'après les lectures de la fiche : gardé (décision « garder », une lettre ou une offre, un message commun),
   // contacté (une lettre ou un message parti). Une étape franchie sans avoir eu lieu s'affiche « sautée », jamais faite.
   // « Gardé : fait » seulement sur des faits sûrs : la décision « garder », un envoi, ou un message commun. Un brouillon ne
@@ -256,7 +259,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
 
       <div className="flex flex-col gap-3.5 px-3 pt-5">
         <LeChantier ligne={ligne} fiche={fiche} noms={court} offre={offre} />
-        <QuiContacter fiche={fiche} offre={offre} />
+        <QuiContacter fiche={fiche} offre={offre} client={ligne?.devis ? nomClient(ligne.client) : null} />
         <PourVosEntreprises
           ligne={ligne}
           fiche={fiche}
@@ -318,7 +321,7 @@ function LeChantier({ ligne, fiche, noms, offre }: { ligne: LigneChantier | null
   const { projet } = fiche;
   const fait = (ligne && titreAffiche(ligne)) || displayHeading(projet, { fallback: "Chantier" });
   const lots = ligne?.lots ?? [];
-  const ou = [projet.address?.trim(), [projet.commune?.trim(), projet.canton].filter(Boolean).join(", ")].filter(Boolean).join(", ");
+  const ou = adresseEtLieu(projet.address, projet.commune, projet.canton);
   const concernees = (ligne?.entreprisesChantier ?? []).filter((e) => e.active && noms.has(e.id));
   const pour = new Set(ligne?.entreprises ?? []);
   const quand = offre
@@ -343,13 +346,25 @@ function LeChantier({ ligne, fiche, noms, offre }: { ligne: LigneChantier | null
       </Info>
       {ou && <Info icone={MapPin}>{ou}</Info>}
       {concernees.length > 0 && (
+        // En mots, pas en couleurs (M1) : pour qui le chantier est gardé, ou à qui il est proposé, puis qui pourrait aussi.
         <Info icone={Users}>
-          <span className="sr-only">Pour : </span>
-          <span className="flex flex-wrap gap-2">
-            {concernees.map((e) => (
-              <PastilleEntreprise key={e.id} nom={noms.get(e.id)!} enAvant={pour.has(e.id) || e.cochee} />
-            ))}
-          </span>
+          {(() => {
+            const garde = Boolean(ligne?.etape && ligne.etape !== "nouveau");
+            const principales = concernees.filter((e) => (garde ? pour.has(e.id) : e.cochee));
+            const aussi = concernees.filter((e) => !principales.includes(e));
+            const liste = (es: typeof concernees) => es.map((e) => noms.get(e.id)!).join(", ");
+            return (
+              <>
+                {principales.length > 0 && (
+                  <p>
+                    <b className="font-semibold">{garde ? "Gardé pour : " : "Proposé à : "}</b>
+                    {liste(principales)}
+                  </p>
+                )}
+                {aussi.length > 0 && <p className="text-second text-encre-2">{`Aussi possible : ${liste(aussi)}`}</p>}
+              </>
+            );
+          })()}
         </Info>
       )}
       {quand && (
@@ -363,7 +378,7 @@ function LeChantier({ ligne, fiche, noms, offre }: { ligne: LigneChantier | null
 }
 
 /** « Qui contacter » : l'architecte ou le pouvoir adjudicateur, et ce qu'on a pour le joindre. */
-function QuiContacter({ fiche, offre }: { fiche: Fiche; offre: boolean }) {
+function QuiContacter({ fiche, offre, client }: { fiche: Fiche; offre: boolean; client: string | null }) {
   const { projet, architecte, message } = fiche;
   const detail = (projet.raw as Raw | null)?.detail;
   const nom = offre ? projet.contracting_authority : (message?.recipient_name ?? architecte?.name ?? projet.architect);
@@ -374,6 +389,13 @@ function QuiContacter({ fiche, offre }: { fiche: Fiche; offre: boolean }) {
     : (message?.recipient_address ?? architecte?.address ?? projet.architect_contact);
   return (
     <Carte titre="Qui contacter">
+      {/* Le client du devis d'abord (M6) : c'est à lui que le devis est adressé. */}
+      {client && (
+        <Info icone={UserRound}>
+          <p className="font-semibold">{client}</p>
+          <p className="text-second text-encre-2">Client du devis</p>
+        </Info>
+      )}
       {!nom && !email && !adresse ? (
         <p className="px-[18px] pb-3 text-courant text-encre-2">
           {offre ? "L'annonce ne donne pas le pouvoir adjudicateur." : "Personne à joindre pour l'instant : l'avis ne donne ni architecte ni adresse."}
@@ -401,7 +423,7 @@ function QuiContacter({ fiche, offre }: { fiche: Fiche; offre: boolean }) {
           {tel && (
             <Info icone={Phone}>
               <a href={`tel:${tel.replace(/\s+/g, "")}`} className="-my-3 inline-flex min-h-12 items-center font-semibold text-action-texte hover:underline">
-                {tel}
+                {telephoneLisible(tel)}
               </a>
             </Info>
           )}

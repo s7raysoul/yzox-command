@@ -188,7 +188,7 @@ export function ListeNouveau({
   return (
     <>
       {(nombreADecider > 0 || decider.length > 0) && (
-        <Carte ton="presse" titre="Appels d'offres à décider" compteur={compteDecider}>
+        <Carte ton="presse" titre="Appels d'offres qui ferment bientôt" compteur={compteDecider}>
           <LignesADecider jour={jour} lignes={aDecider} max="toutes" liste="decider" avecDelai depuis="chantiers:nouveau" />
         </Carte>
       )}
@@ -215,7 +215,7 @@ export function ColonneNouveau({ jour, aDecider, aTrier, groupes }: { jour: stri
     <>
       {decider.length > 0 && (
         <>
-          <p className="px-1.5 pt-1 text-second font-bold text-presse">Appels d&apos;offres à décider</p>
+          <p className="px-1.5 pt-1 text-second font-bold text-presse">Appels d&apos;offres qui ferment bientôt</p>
           <LignesADecider jour={jour} lignes={aDecider} max="toutes" liste="decider" avecDelai surTuile depuis="chantiers:nouveau" />
         </>
       )}

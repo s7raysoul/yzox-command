@@ -24,6 +24,7 @@ import { EtatVide } from "@/kit/etat-vide";
 import { Lueur } from "@/kit/lueur";
 import { getRappels } from "@/today/request";
 import { appartient } from "@/chantiers/rail";
+import { texteSigneVide } from "@/chantiers/chantiers";
 import { formatChf } from "@/offers/outcomes";
 import type { Geste } from "@/today/types";
 import { CarteADecider, CarteARelire, CarteATrier, ColonneNouveaux, LectureImpossible, TuileDevis, type Groupe } from "./_aujourdhui/a-trier";
@@ -221,7 +222,7 @@ export default async function AujourdhuiPage() {
               ),
               vide: VIDE_COLONNE.devis,
             },
-            { nombre: c.etapes.signe, contenu: etape("signe"), vide: VIDE_COLONNE.signe },
+            { nombre: c.etapes.signe, contenu: etape("signe"), vide: { titre: VIDE_COLONNE.signe.titre, texte: texteSigneVide(vue.parEtape.devis) } },
           ]}
         />
         <div className="hidden xl:block xl:max-w-[720px]">

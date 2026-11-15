@@ -269,7 +269,7 @@ test("avancement : signé = tout fait, arrêté = croix et libellé à l'étape 
   assert.equal((signe.match(/ : fait/g) ?? []).length, 5);
   assert.doesNotMatch(signe, /en cours/);
   const perdu = renderToStaticMarkup(createElement(ProgressionChantier, { etape: 2, arret: "Perdu" }));
-  assert.match(perdu, /Perdu<span class="sr-only"> : arrêté ici/);
+  assert.match(perdu, /Perdu<\/span><span class="sr-only"> : arrêté ici/);
   assert.equal((perdu.match(/ : non atteint/g) ?? []).length, 2);
   const hors = renderToStaticMarkup(createElement(ProgressionChantier, { etape: 9, depuis: 12 }));
   assert.doesNotMatch(hors, /width:calc\(\(100% - 76px\) \* -/);

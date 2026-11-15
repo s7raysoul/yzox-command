@@ -322,7 +322,8 @@ export function lireLigne(row: LigneBrute): LigneChantier {
     entreprises: row.company_ids ?? [],
     sorte: code<Sorte>(row.sorte, SORTES, "sorte") ?? "enquete",
     canton: row.canton,
-    commune: row.commune,
+    // Écrite proprement partout (« Genève », jamais « Genève , GE » ni « Morrens (VD), VD ») : voir communeLue.
+    commune: communeLue(row.commune),
     titre: row.titre,
     architecte: row.architecte,
     client: row.client,
@@ -450,6 +451,12 @@ function lireEntreprises(value: unknown): EntrepriseConcernee[] {
       nonCochee: code<NonCochee>(typeof e.non_cochee === "string" ? e.non_cochee : null, NON_COCHEES_CODES, "raison de non-cochage"),
     };
   });
+}
+
+/** Commune telle qu'on l'écrit : sans espace de trop ni canton recopié entre parenthèses (« Morrens (VD) » → « Morrens »). */
+export function communeLue(commune: string | null): string | null {
+  const c = (commune ?? "").replace(/\s+/g, " ").replace(/\s*\((VD|GE|FR|NE|VS|JU|BE)\)\s*$/i, "").trim();
+  return c || null;
 }
 
 /** La ligne peut-elle être mise de côté en bloc (groupe du Tri) ? Seulement « à mettre de côté », jamais un lot d'une autre entreprise. */

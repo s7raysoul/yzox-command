@@ -246,7 +246,7 @@ test("phrase du matin : aucun mot maison", () => {
 
 test("mots des blocages : les mêmes partout", () => {
   assert.equal(motBlocage({ blocage: "sans_destinataire", prixManquants: 0 }), "Il manque à qui écrire");
-  assert.equal(motBlocage({ blocage: "infos_manquantes", prixManquants: 0 }), "Il manque une information");
+  assert.equal(motBlocage({ blocage: "infos_manquantes", prixManquants: 0 }), "Il manque des informations");
   assert.equal(motBlocage({ blocage: "fiche_incomplete", prixManquants: 0 }), "Il manque vos coordonnées");
   assert.equal(motBlocage({ blocage: "prix_manquant", prixManquants: 1 }), "1 prix à compléter");
   assert.equal(motBlocage({ blocage: "prix_manquant", prixManquants: 3 }), "3 prix à compléter");
@@ -373,9 +373,9 @@ test("ligne : titre court s'il existe, lots en clair, ce qui manque dit en clair
   assert.equal(lotsEnClair(["248 Automatismes du bâtiment"]), "Lot 248 Automatismes du bâtiment");
   assert.equal(lotsEnClair(["281.6 Carrelages", "282.4 Revêtements"]), "Lots 281.6 Carrelages et 1 autre");
   assert.equal(lotsEnClair([]), null);
-  assert.equal(manquesEnClair({ destinataire: true, fiche: 0, texte: 3 }), "Il manque à qui écrire et 3 informations dans le texte");
-  assert.equal(manquesEnClair({ destinataire: false, fiche: 11, texte: 6 }), "Il manque vos coordonnées et 6 informations dans le texte");
-  assert.equal(manquesEnClair({ destinataire: false, fiche: 0, texte: 1 }), "Il manque 1 information dans le texte");
+  assert.equal(manquesEnClair({ destinataire: true, fiche: 0, texte: 3 }), "Il manque à qui écrire et des informations dans le texte");
+  assert.equal(manquesEnClair({ destinataire: false, fiche: 11, texte: 6 }), "Il manque vos coordonnées et des informations dans le texte");
+  assert.equal(manquesEnClair({ destinataire: false, fiche: 0, texte: 1 }), "Il manque des informations dans le texte");
   assert.equal(manquesEnClair({ destinataire: false, fiche: 0, texte: 0 }), null);
   const lettre = (sorte: "offre" | "prise_de_contact" | "message_commun") => ({ id: "x", sorte, manques: { destinataire: false, fiche: 0, texte: 0 } });
   assert.equal(lienLettre({ projectId: "p1", lettre: lettre("message_commun"), entreprises: [CHAUFFAGE] }), "/projets/p1/contact");
