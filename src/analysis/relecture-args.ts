@@ -12,17 +12,19 @@ export type RelectureArgs =
       ecrire: boolean;
       sauvegarde: string | null;
       fiches: string[];
+      verifierFiches: boolean;
     };
 
 const WITH_VALUE = new Set(["--ids", "--fichier", "--fiche", "--ajouter", "--sauvegarde", "--restaurer"]);
 const REPEATABLE = new Set(["--ids", "--fichier", "--fiche"]);
-const FLAGS = new Set(["--complet", "--ecrire", "--forcer"]);
+const FLAGS = new Set(["--complet", "--ecrire", "--forcer", "--fiches-non-saisies"]);
 
 export const USAGE = `Usage :
   pnpm reanalyze --fichier <liste.txt> --complet                         à blanc : relecture complète, rien n'est écrit
   pnpm reanalyze --fichier <liste.txt> --ajouter 281.6,282.4             à blanc : ajout de ces codes seulement
   … --fiche "Plâtrerie=271,285"                                         à blanc : essaie une fiche en mémoire
-  … --ecrire --sauvegarde <dossier hors du dépôt>                        écrit (mode obligatoire)
+  … --ecrire --sauvegarde <dossier hors du dépôt>                        écrit (mode obligatoire, après confirmation)
+  … --complet --ecrire … --fiches-non-saisies                            écrit même si les fiches ne sont pas à jour
   pnpm reanalyze --restaurer <sauvegarde.json> [--forcer]                remet l'ancienne analyse
   (--ids <id,id…> peut remplacer ou compléter --fichier)`;
 
@@ -78,12 +80,23 @@ export function parseRelectureArgs(argv: readonly string[], cfcCodes: readonly s
   const sauvegarde = one("--sauvegarde");
   if (ecrire && sauvegarde === null) return { ok: false, error: "--ecrire exige --sauvegarde <dossier hors du dépôt> : aucun dossier par défaut." };
   if (!ecrire && sauvegarde !== null) return { ok: false, error: "--sauvegarde ne sert qu'avec --ecrire." };
+  const fichesNonSaisies = flags.has("--fiches-non-saisies");
+  if (fichesNonSaisies && !(ecrire && complet)) return { ok: false, error: "--fiches-non-saisies ne sert qu'avec --complet --ecrire." };
   const fiches = values.get("--fiche") ?? [];
   if (ecrire && fiches.length) return { ok: false, error: "--fiche ne sert qu'à l'aperçu à blanc : en écriture, la pertinence est relue dans la base." };
 
   return {
     ok: true,
-    args: { action: "relire", sources: { ids, fichiers }, mode: ajouter ? "ajout" : "complet", ajouter, ecrire, sauvegarde, fiches },
+    args: {
+      action: "relire",
+      sources: { ids, fichiers },
+      mode: ajouter ? "ajout" : "complet",
+      ajouter,
+      ecrire,
+      sauvegarde,
+      fiches,
+      verifierFiches: !fichesNonSaisies,
+    },
   };
 }
 
@@ -95,4 +108,24 @@ export function isLocalBase(host: string): boolean {
 /** Nom à retaper pour écrire sur une base distante : le premier mot de l'adresse (l'identifiant du projet Supabase). */
 export function baseName(host: string): string {
   return host.split(".")[0];
+}
+
+/**
+ * Confirmation au terminal avant une écriture ou une remise : en local, « Entrée pour continuer » ; sur une base
+ * distante, retaper son nom. Hors d'un terminal (entrée redirigée, tâche automatique) : toujours refusé.
+ */
+export async function confirmerAuTerminal(
+  host: string,
+  io: { isTTY: boolean; ask: (question: string) => Promise<string>; log: (m: string) => void },
+): Promise<boolean> {
+  if (!io.isTTY) {
+    io.log("Refusé : la confirmation se fait au clavier, dans un terminal (pas d'entrée redirigée).");
+    return false;
+  }
+  if (isLocalBase(host)) {
+    const answer = await io.ask("Base locale. Entrée pour continuer, ou tapez « non » pour arrêter : ");
+    return answer.trim() === "";
+  }
+  const answer = await io.ask(`Base distante. Pour continuer, retapez son nom (${baseName(host)}) : `);
+  return answer.trim() === baseName(host);
 }

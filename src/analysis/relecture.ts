@@ -176,6 +176,27 @@ function zurichDate(d = new Date()) {
   return new Intl.DateTimeFormat("fr-CH", { timeZone: "Europe/Zurich", day: "2-digit", month: "2-digit", year: "numeric" }).format(d);
 }
 
+/** Base et IA, remplaçables dans les tests (par défaut : la vraie base et le vrai appel à l'IA). */
+export type Db = ReturnType<typeof createAdminClient>;
+export type Deps = {
+  db: Db;
+  analyze: (project: Project) => ReturnType<typeof analyzeOne>;
+};
+function defaultDeps(): Deps {
+  const client = new Anthropic({ maxRetries: 4 });
+  return { db: createAdminClient(), analyze: (p) => analyzeOne(client, p) };
+}
+
+/** Fiches à jour pour une relecture complète (décision du patron du 15.11.2026) : aucune entreprise active ne porte
+ *  « 283 » (elle recevrait aussi le bois) et une entreprise active porte 283.4. Renvoie le problème, sinon null. */
+export function fichesPasAJour(companies: readonly Pick<CompanyForMatch, "is_active" | "cfc_codes" | "name" | "short_name">[]): string | null {
+  const actives = companies.filter((c) => c.is_active);
+  const avec283 = actives.filter((c) => c.cfc_codes.includes("283"));
+  if (avec283.length) return `${avec283.map((c) => c.short_name || c.name).join(", ")} porte encore « 283 » (elle recevrait aussi le bois)`;
+  if (!actives.some((c) => c.cfc_codes.includes("283.4"))) return "aucune entreprise active ne porte 283.4 (faux-plafonds en bois)";
+  return null;
+}
+
 type Options = {
   ids: string[];
   ecrire: boolean;
@@ -187,11 +208,25 @@ type Options = {
   fiches?: { company: string; codes: string[] }[];
   /** Appelé en écriture avec le récapitulatif, avant tout appel à l'IA : false arrête tout. */
   confirmer?: (recap: string[]) => Promise<boolean>;
+  /** Relecture complète en écriture : false laisse écrire même si les fiches ne sont pas à jour (--fiches-non-saisies). */
+  verifierFiches?: boolean;
   log?: (message: string) => void;
+  deps?: Deps;
 };
 
 /** Relance l'analyse des projets demandés. Renvoie le code de sortie (0 : tout va bien). */
-export async function relire({ ids, ecrire, sauvegardeDir, repoRoot, ajouter, fiches = [], confirmer, log = console.log }: Options): Promise<number> {
+export async function relire({
+  ids,
+  ecrire,
+  sauvegardeDir,
+  repoRoot,
+  ajouter,
+  fiches = [],
+  confirmer,
+  verifierFiches = true,
+  log = console.log,
+  deps,
+}: Options): Promise<number> {
   const mode: Mode = ajouter ? "ajout" : "complet";
   if (ids.length === 0) {
     log("Aucun identifiant de projet.");
@@ -215,7 +250,8 @@ export async function relire({ ids, ecrire, sauvegardeDir, repoRoot, ajouter, fi
   }
 
   const host = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).host;
-  const supabase = createAdminClient();
+  const { db: supabase, analyze } = deps ?? defaultDeps();
+  log(`Base lue : ${host}`);
 
   const projects = await inChunks(ids, async (chunk) => {
     const { data, error } = await supabase.from("projects").select("*").in("id", chunk);
@@ -302,6 +338,15 @@ export async function relire({ ids, ecrire, sauvegardeDir, repoRoot, ajouter, fi
     for (const id of t.company_ids ?? []) note(t.project_id, id, `une décision du Tri (${t.decision})`);
   }
 
+  if (ecrire && mode === "complet" && verifierFiches) {
+    const probleme = fichesPasAJour(companies);
+    if (probleme) {
+      log(`Écriture refusée : saisissez d'abord les fiches (${probleme}).`);
+      log("Fiches attendues : Plâtrerie 271, 285, 227, 283.1, 283.2, 283.3, 283.5, 225.4 ; Charpente 214, 224, 283.4.");
+      return 1;
+    }
+  }
+
   // 1. Récapitulatif et confirmation, avant tout appel à l'IA.
   const modeLabel = mode === "ajout" ? `ajout de ${ajouter!.join(", ")} seulement` : "relecture complète";
   if (ecrire) {
@@ -332,13 +377,12 @@ export async function relire({ ids, ecrire, sauvegardeDir, repoRoot, ajouter, fi
   let outputTokens = 0;
   let stop: string | null = null;
   let next = 0;
-  const client = new Anthropic({ maxRetries: 4 });
   async function worker() {
     while (next < ids.length && !stop) {
       const id = ids[next++];
       const project = byId.get(id)!;
       try {
-        const r = await analyzeOne(client, project);
+        const r = await analyze(project);
         const { input, cacheWrite, cacheRead, output } = r.usage;
         billedInput += input + cacheWrite * 1.25 + cacheRead * 0.1;
         outputTokens += output;
@@ -562,10 +606,26 @@ export function restoreDecision(
   return "laisser";
 }
 
-/** Remet l'ancienne analyse des projets d'une sauvegarde. Seules les lignes encore telles que la relecture les a écrites
- *  sont remises (avec forcer : aussi celles qui ont bougé depuis). Mode complet : un projet qui n'avait pas d'analyse la
- *  perd (il sera réanalysé normalement). Mode ajout : seuls les métiers sont remis. */
-export async function restaurer({ path, forcer = false, log = console.log }: { path: string; forcer?: boolean; log?: (m: string) => void }) {
+type Courante = { analyzed_at: string; trades: Json } | null;
+
+/** Remet l'ancienne analyse des projets d'une sauvegarde, après récapitulatif et confirmation (comme une écriture).
+ *  Seules les lignes encore telles que la relecture les a écrites sont remises. Avec forcer, les lignes qui ont bougé
+ *  depuis le sont aussi, après une copie des lignes actuelles dans un nouveau fichier (une remise forcée se défait
+ *  avec --restaurer sur ce fichier) ; une suppression n'est jamais forcée. Chaque écriture est conditionnelle (refus si
+ *  la ligne a bougé pendant la remise). Code de sortie 0 seulement si tout ce qui devait être remis l'a été. */
+export async function restaurer({
+  path,
+  forcer = false,
+  confirmer,
+  log = console.log,
+  deps,
+}: {
+  path: string;
+  forcer?: boolean;
+  confirmer: (recap: string[]) => Promise<boolean>;
+  log?: (m: string) => void;
+  deps?: Pick<Deps, "db">;
+}) {
   let backup: Sauvegarde;
   try {
     backup = JSON.parse(readFileSync(path, "utf8")) as Sauvegarde;
@@ -583,10 +643,14 @@ export async function restaurer({ path, forcer = false, log = console.log }: { p
     log(`Cette sauvegarde vient d'une autre base (${backup.base}) que celle-ci (${host}) : rien n'est fait.`);
     return 1;
   }
-  const supabase = createAdminClient();
-  let restored = 0;
+  const supabase = deps?.db ?? createAdminClient();
+
+  // 1. État actuel de chaque ligne et décision.
+  type Ligne = { entry: Sauvegarde["projets"][number]; current: Courante; force: boolean };
+  const aEcrire: Ligne[] = [];
   let deja = 0;
-  let skipped = 0;
+  let laissees = 0;
+  let refusees = 0;
   for (const entry of backup.projets) {
     if (!entry.prevue) continue;
     const { data: current, error } = await supabase
@@ -596,32 +660,108 @@ export async function restaurer({ path, forcer = false, log = console.log }: { p
       .maybeSingle();
     if (error) throw new Error(error.message);
     const decision = restoreDecision(current, entry);
-    if (decision === "deja") {
-      deja++;
+    if (decision === "deja") deja++;
+    else if (decision === "remettre") aEcrire.push({ entry, current, force: false });
+    else if (decision === "laisser" && !forcer) {
+      log(`Laissé tel quel (l'analyse a bougé depuis la relecture ; --forcer pour la remettre quand même) : ${entry.project_id}`);
+      laissees++;
+    } else if (decision === "laisser" && (!entry.ancienne || !current)) {
+      log(`Refusé : une remise forcée ne supprime ni ne recrée une analyse : ${entry.project_id}`);
+      refusees++;
+    } else if (decision === "laisser") aEcrire.push({ entry, current, force: true });
+  }
+  const forcees = aEcrire.filter((l) => l.force).length;
+
+  const bilan = (remises: number, echecs: number) => {
+    log(
+      `Bilan : ${remises} remise(s), ${deja} déjà comme avant, ${laissees} laissée(s) telle(s) quelle(s), ` +
+        `${refusees} refusée(s)${echecs ? `, ${echecs} en échec` : ""}.`,
+    );
+    return laissees + refusees + echecs === 0 && remises === aEcrire.length ? 0 : 1;
+  };
+  if (aEcrire.length === 0) return bilan(0, 0);
+
+  // 2. Récapitulatif et confirmation.
+  const recap = [
+    "Récapitulatif avant remise :",
+    `  base visée : ${host}`,
+    `  sauvegarde : ${resolve(path)} (mode ${backup.mode}, du ${backup.creeLe})`,
+    `  lignes à remettre : ${aEcrire.length}${forcees ? `, dont ${forcees} forcée(s) (elles ont bougé depuis la relecture)` : ""}`,
+    `  déjà comme avant : ${deja} ; laissées : ${laissees} ; refusées : ${refusees}`,
+  ];
+  for (const line of recap) log(line);
+  if (!(await confirmer(recap))) {
+    log("Pas confirmé : rien n'est fait.");
+    return 1;
+  }
+
+  // 3. Remise forcée : copie des lignes actuelles avant d'y toucher, dans une sauvegarde qui se remet elle-même.
+  if (forcees) {
+    const { data: rows, error } = await supabase
+      .from("project_analyses")
+      .select("*")
+      .in("project_id", aEcrire.filter((l) => l.force).map((l) => l.entry.project_id));
+    if (error) throw new Error(error.message);
+    const copie: Sauvegarde = {
+      version: 3,
+      mode: backup.mode,
+      creeLe: new Date().toISOString(),
+      base: host,
+      modele: backup.modele,
+      projets: aEcrire
+        .filter((l) => l.force)
+        .map((l) => {
+          const row = (rows ?? []).find((r) => r.project_id === l.entry.project_id) as AnalysisRow | undefined;
+          let actuelle: SavedRow | null = null;
+          if (row) {
+            const { cle_resume: _ignored, ...saved } = row;
+            void _ignored;
+            actuelle = saved;
+          }
+          const ancienne = l.entry.ancienne!;
+          const prevue =
+            backup.mode === "ajout"
+              ? { analyzed_at: l.current!.analyzed_at, trades: ancienne.trades }
+              : { analyzed_at: ancienne.analyzed_at, trades: ancienne.trades };
+          return { project_id: l.entry.project_id, ancienne: actuelle, prevue };
+        }),
+    };
+    const copiePath = resolve(dirname(resolve(path)), `remise-forcee-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
+    writeFileSync(copiePath, JSON.stringify(copie, null, 2), { flag: "wx" });
+    log(`Lignes actuelles copiées avant la remise forcée : ${copiePath}`);
+  }
+
+  // 4. Écritures conditionnelles.
+  let remises = 0;
+  let echecs = 0;
+  for (const l of aEcrire) {
+    const id = l.entry.project_id;
+    const { data: now, error: readError } = await supabase.from("project_analyses").select("analyzed_at, trades").eq("project_id", id).maybeSingle();
+    if (readError) throw new Error(readError.message);
+    const inchangee = l.current === null ? now === null : now !== null && sameInstant(now.analyzed_at, l.current.analyzed_at) && sameJson(now.trades, l.current.trades);
+    if (!inchangee) {
+      log(`Refusé (la ligne a bougé pendant la remise) : ${id}`);
+      refusees++;
       continue;
     }
-    if (decision === "laisser" && !forcer) {
-      log(`Laissé tel quel (l'analyse a bougé depuis la relecture) : ${entry.project_id}`);
-      skipped++;
+    const ancienne = l.entry.ancienne;
+    if (l.current === null) {
+      log(`Refusé (aucune ligne à remettre) : ${id}`);
+      refusees++;
       continue;
     }
     const result =
-      backup.mode === "ajout" && entry.ancienne
-        ? await supabase.from("project_analyses").update({ trades: entry.ancienne.trades }).eq("project_id", entry.project_id)
-        : entry.ancienne
-          ? await supabase.from("project_analyses").upsert(entry.ancienne)
-          : await supabase.from("project_analyses").delete().eq("project_id", entry.project_id);
-    if (result.error) {
-      log(`Arrêt sur ${entry.project_id} : ${result.error.message} (${restored} remise(s) avant)`);
-      return 1;
+      backup.mode === "ajout"
+          ? await supabase.from("project_analyses").update({ trades: ancienne!.trades }).eq("project_id", id).eq("analyzed_at", l.current.analyzed_at).select("project_id")
+          : ancienne
+            ? await supabase.from("project_analyses").update(ancienne).eq("project_id", id).eq("analyzed_at", l.current.analyzed_at).select("project_id")
+            : await supabase.from("project_analyses").delete().eq("project_id", id).eq("analyzed_at", l.current.analyzed_at).select("project_id");
+    if (result.error || !result.data || result.data.length !== 1) {
+      log(`Échec sur ${id} : ${result.error?.message ?? "la ligne a bougé pendant l'écriture"} ; arrêt.`);
+      echecs++;
+      break;
     }
-    restored++;
+    remises++;
   }
-  log(
-    `✓ ${restored} analyse(s) remise(s) comme avant la relecture` +
-      (deja ? `, ${deja} déjà comme avant` : "") +
-      (skipped ? `, ${skipped} laissée(s) telle(s) quelle(s)` : "") +
-      ".",
-  );
-  return 0;
+  return bilan(remises, echecs);
 }

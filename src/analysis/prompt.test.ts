@@ -22,12 +22,22 @@ test("consigne : la liste des codes proposés à l'IA, faux-plafonds par matéri
   assert.deepEqual(OUTPUT_SCHEMA.required, ["summary", "work_type", "size", "is_relevant_work", "trades"], "format de sortie inchangé");
 });
 
-test("consigne A : le carrelage des logements et de l'hébergement seulement, pas pour la chape seule", () => {
-  assert.match(SYSTEM_PROMPT, /construction neuve, un agrandissement ou une transformation lourde de logements ou d'hébergement \(villa, immeuble d'habitation, appartements, EMS, hôtel\), note aussi 281\.6 et 282\.4 même si le texte ne parle pas de carrelage, en « moyenne »/);
+test("consigne A : le carrelage des logements neufs seulement, pas pour la chape seule", () => {
+  assert.match(SYSTEM_PROMPT, /pour une construction neuve de logements ou d'hébergement \(villa, immeuble d'habitation, appartements, EMS, hôtel\), un agrandissement ou une surélévation qui crée des logements, ou la transformation d'un bâtiment entier en logements, note aussi 281\.6 et 282\.4 même si le texte ne parle pas de carrelage, en « moyenne »/);
+  assert.match(SYSTEM_PROMPT, /Cette règle ne vise pas la rénovation ou la transformation d'un appartement existant, ni un réaménagement : pour eux, seuls les exemples et repères de ces règles s'appliquent/);
   assert.match(SYSTEM_PROMPT, /« logements neufs : salles d'eau carrelées probables »/);
   assert.match(SYSTEM_PROMPT, /Pas pour une école, des bureaux, un commerce, une halle \(même avec vestiaires ou sanitaires\), ni pour un hangar, un dépôt, un garage, une route, une toiture ou une façade seule/);
-  assert.doesNotMatch(SYSTEM_PROMPT, /partout où il y a des salles d'eau/);
+  assert.doesNotMatch(SYSTEM_PROMPT, /partout où il y a des salles d'eau|transformation lourde/);
   assert.match(SYSTEM_PROMPT, /n'est que de la chape .* → 281 seul, sans carrelage/);
+});
+
+test("consigne : les repères d'avant ce lot sont inchangés, mot pour mot (refonte-v4)", () => {
+  for (const ligne of [
+    "  - « moyenne » : très probable vu la nature des travaux (ex. rénovation complète d'un appartement → plâtrerie, peinture intérieure, sanitaire, carrelage).",
+    "  - Repères : salle de bains ou cuisine rénovée → sanitaire (25), carrelage (281.6), faïence (282.4), et agencement de cuisine (258) pour une cuisine ; aménagement intérieur → plâtrerie (271), peinture intérieure (285), menuiserie intérieure (273) ; toiture → charpente (214), couverture (224), ferblanterie (222).",
+  ]) {
+    assert.ok(SYSTEM_PROMPT.split("\n").includes(ligne), ligne);
+  }
 });
 
 test("consigne B : faux-plafonds selon le matériau (codes officiels), jamais de la menuiserie", () => {
@@ -38,12 +48,14 @@ test("consigne B : faux-plafonds selon le matériau (codes officiels), jamais de
   assert.match(SYSTEM_PROMPT, /Un faux-plafond n'est jamais de la menuiserie intérieure \(273 : portes intérieures, armoires, boiseries murales, escaliers\)/);
 });
 
-test("consigne : toiture plate (224.1) à la couverture, étanchéités spéciales (225), coupe-feu (225.4)", () => {
-  assert.match(SYSTEM_PROMPT, /224 comprend l'étanchéité des toitures plates \(lot officiel 224\.1\)/);
-  assert.match(SYSTEM_PROMPT, /225 pour les étanchéités et isolations spéciales/);
-  assert.match(SYSTEM_PROMPT, /225\.4 pour les revêtements et obturations coupe-feu/);
-  assert.match(SYSTEM_PROMPT, /Ne note pas 225 ni 225\.4 pour une toiture plate, ni 225\.4 pour une étanchéité, ni 225 pour du coupe-feu/);
-  assert.match(SYSTEM_PROMPT, /lot 283\.4 → 283\.4, lot 224\.1 → 224, lot 225\.4 → 225\.4/);
+test("consigne : toiture plate en 225 (jamais 224), coupe-feu des structures seulement, échafaudages", () => {
+  assert.match(SYSTEM_PROMPT, /224 pour la couverture des toitures en pente \(tuiles, ardoises, ferblanterie de toiture\) ; l'étanchéité d'une toiture plate se note 225, jamais 224/);
+  assert.match(SYSTEM_PROMPT, /225\.4 seulement pour la protection des structures contre le feu \(plaques, enduits, flocage, peintures intumescentes\)/);
+  assert.match(SYSTEM_PROMPT, /Une obturation ou un calfeutrement coupe-feu de passages de câbles, de gaines ou de tuyaux n'est pas 225\.4 : ce travail n'a pas de code dans la liste, ne le note pas/);
+  assert.match(SYSTEM_PROMPT, /Ne note pas 225\.4 pour une étanchéité, ni 225 pour du coupe-feu/);
+  assert.match(SYSTEM_PROMPT, /lot 283\.4 → 283\.4, lot 224\.1 → 225, lot 225\.4 → 225\.4 s'il protège des structures/);
+  assert.match(SYSTEM_PROMPT, /un lot 283\.0 n'est pas un faux-plafond, ne note pour lui ni 283 ni 271/);
+  assert.doesNotMatch(SYSTEM_PROMPT, /lot 224\.1 → 224|224 comprend l'étanchéité|lot 283\.0 → 283/);
 });
 
 test("consigne : un lot précis ne note que son métier ; une entreprise générale ou totale n'est pas un lot précis", () => {

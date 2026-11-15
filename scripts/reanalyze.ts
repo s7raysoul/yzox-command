@@ -1,24 +1,25 @@
 // Relecture ciblée : relance l'analyse de l'IA sur une liste précise de projets (src/analysis/relecture.ts).
 // Les options sont lues strictement (src/analysis/relecture-args.ts) : voir USAGE. Pour écrire, le mode (--complet ou
-// --ajouter <codes>) et --sauvegarde sont obligatoires ; une base distante (pnpm reanalyze:prod) demande en plus de
-// retaper son nom.
+// --ajouter <codes>) et --sauvegarde sont obligatoires. Une écriture ou une remise se confirme au clavier : Entrée en
+// local, le nom de la base pour une base distante (pnpm reanalyze:prod) ; hors d'un terminal, c'est refusé.
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { CFC_CODES } from "@/analysis/prompt";
 import { parseFicheOverride, parseIds, relire, restaurer } from "@/analysis/relecture";
-import { USAGE, baseName, isLocalBase, parseRelectureArgs } from "@/analysis/relecture-args";
+import { USAGE, confirmerAuTerminal, parseRelectureArgs } from "@/analysis/relecture-args";
 
 async function confirmer(): Promise<boolean> {
   const host = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).host;
-  if (isLocalBase(host)) return true;
-  if (!process.stdin.isTTY) {
-    console.error("Base distante : la confirmation se tape au clavier (terminal interactif seulement).");
-    return false;
+  const rl = process.stdin.isTTY ? createInterface({ input: process.stdin, output: process.stdout }) : null;
+  try {
+    return await confirmerAuTerminal(host, {
+      isTTY: Boolean(process.stdin.isTTY),
+      ask: (q) => rl!.question(q),
+      log: (m) => console.error(m),
+    });
+  } finally {
+    rl?.close();
   }
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  const answer = await rl.question(`Base distante. Pour écrire, retapez son nom (${baseName(host)}) : `);
-  rl.close();
-  return answer.trim() === baseName(host);
 }
 
 async function main() {
@@ -30,7 +31,7 @@ async function main() {
     return 1;
   }
   const args = parsed.args;
-  if (args.action === "restaurer") return restaurer({ path: args.fichier, forcer: args.forcer });
+  if (args.action === "restaurer") return restaurer({ path: args.fichier, forcer: args.forcer, confirmer });
 
   if (!process.env.ANTHROPIC_API_KEY) {
     console.error("ANTHROPIC_API_KEY manque dans le fichier d'environnement");
@@ -63,6 +64,7 @@ async function main() {
     ajouter: args.ajouter,
     fiches: fiches.filter((f) => f !== null),
     confirmer,
+    verifierFiches: args.verifierFiches,
   });
 }
 

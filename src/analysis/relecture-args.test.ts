@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { baseName, isLocalBase, parseRelectureArgs } from "./relecture-args";
+import { baseName, confirmerAuTerminal, isLocalBase, parseRelectureArgs } from "./relecture-args";
 
 const CODES = ["271", "281", "281.6", "282.4", "283.4"];
 const parse = (s: string) => parseRelectureArgs(s.split(" ").filter(Boolean), CODES);
@@ -35,7 +35,7 @@ test("options : pour écrire, le mode est dit en toutes lettres, un seul", () =>
 test("options : formes acceptées", () => {
   assert.deepEqual(parse("--fichier a.txt --ajouter 281.6,282.4 --ecrire --sauvegarde /s"), {
     ok: true,
-    args: { action: "relire", sources: { ids: [], fichiers: ["a.txt"] }, mode: "ajout", ajouter: ["281.6", "282.4"], ecrire: true, sauvegarde: "/s", fiches: [] },
+    args: { action: "relire", sources: { ids: [], fichiers: ["a.txt"] }, mode: "ajout", ajouter: ["281.6", "282.4"], ecrire: true, sauvegarde: "/s", fiches: [], verifierFiches: true },
   });
   const blanc = parse("--fichier b.txt --fiche Plâtrerie=271,283.2 --fiche Charpente=214");
   assert.ok(blanc.ok && blanc.args.action === "relire" && blanc.args.mode === "complet" && !blanc.args.ecrire && blanc.args.fiches.length === 2);
@@ -49,4 +49,25 @@ test("base locale ou distante, et nom à retaper", () => {
   assert.equal(isLocalBase("localhost:54321"), true);
   assert.equal(isLocalBase("rfpyxplthdvhybsecnfl.supabase.co"), false);
   assert.equal(baseName("rfpyxplthdvhybsecnfl.supabase.co"), "rfpyxplthdvhybsecnfl");
+});
+
+test("confirmation : refusée hors d'un terminal ; Entrée en local ; nom de la base à retaper en distant", async () => {
+  const io = (isTTY: boolean, answer: string) => {
+    const asked: string[] = [];
+    return { asked, io: { isTTY, ask: async (q: string) => (asked.push(q), answer), log: () => {} } };
+  };
+  const hors = io(false, "");
+  assert.equal(await confirmerAuTerminal("127.0.0.1:54321", hors.io), false);
+  assert.equal(await confirmerAuTerminal("rfpyxplthdvhybsecnfl.supabase.co", io(false, "rfpyxplthdvhybsecnfl").io), false);
+  assert.deepEqual(hors.asked, [], "rien n'est demandé hors d'un terminal");
+  assert.equal(await confirmerAuTerminal("127.0.0.1:54321", io(true, "").io), true);
+  assert.equal(await confirmerAuTerminal("127.0.0.1:54321", io(true, "non").io), false);
+  assert.equal(await confirmerAuTerminal("rfpyxplthdvhybsecnfl.supabase.co", io(true, "").io), false);
+  assert.equal(await confirmerAuTerminal("rfpyxplthdvhybsecnfl.supabase.co", io(true, "rfpyxplthdvhybsecnfl").io), true);
+});
+
+test("options : --fiches-non-saisies seulement avec --complet --ecrire", () => {
+  assert.match(error("--fichier a.txt --ajouter 281.6 --ecrire --sauvegarde /s --fiches-non-saisies"), /ne sert qu'avec --complet --ecrire/);
+  const r = parse("--fichier a.txt --complet --ecrire --sauvegarde /s --fiches-non-saisies");
+  assert.ok(r.ok && r.args.action === "relire" && r.args.verifierFiches === false);
 });
