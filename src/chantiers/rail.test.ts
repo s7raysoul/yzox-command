@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ETAPES, GROUPES, HORS_RAIL, LISTES, appartient, decidableEnBloc, libelleBlocage, lireChiffres, lireLigne, type LigneBrute } from "./rail";
+import { ETAPES, GROUPES, HORS_RAIL, LISTES, NON_COCHEES, appartient, decidableEnBloc, libelleBlocage, lireChiffres, lireLigne, type LigneBrute } from "./rail";
 
 const BRUTE: LigneBrute = {
   cle: "p:00000000-0000-4000-8000-000000000001",
@@ -53,6 +53,8 @@ const CHIFFRES = {
   devis_a_completer: 1,
   relances: 0,
   offres_gardees_a_rendre: 0,
+  messages_clients: 0,
+  messages_clients_depuis: null,
   en_bloc: 82,
   groupes: 2,
   groupes_detail: [
@@ -180,8 +182,8 @@ test("lot 1c : délai d'offre en jour et heure, titre court, lots, devis, lettre
     manque_fiche: 0,
     manque_texte: 2,
     entreprises_chantier: [
-      { id: "e", score: 3, pertinence: "tres_pertinent", active: true, cochee: true, objet: false },
-      { id: "g", score: null, pertinence: null, active: false, cochee: false, objet: true },
+      { id: "e", score: 3, pertinence: "tres_pertinent", active: true, cochee: true, non_cochee: null, objet: false },
+      { id: "g", score: null, pertinence: null, active: false, cochee: false, non_cochee: "inactive", objet: true },
     ],
     pertinence_max: 3,
   });
@@ -218,4 +220,50 @@ test("lot 1c : offres à décider et offres gardées, deux nombres dont la somme
   const c = lireChiffres({ ...CHIFFRES, offres_a_rendre: 5, offres_a_decider: 4, offres_gardees_a_rendre: 1 });
   assert.equal(c.offresADecider + c.offresGardeesARendre, c.offresARendre);
   assert.ok((LISTES as readonly string[]).includes("offres_gardees_a_rendre"));
+});
+
+test("suite du lot 1c : raison de non-cochage, messages de clients, minuit", () => {
+  const l = lireLigne({
+    ...BRUTE,
+    sorte: "appel_offres",
+    delai_offre_jour: "2026-12-15",
+    delai_offre_heure: "24:00",
+    message_client: true,
+    messages_clients: 2,
+    message_client_depuis: "2026-11-12T08:00:00+00:00",
+    message_client_devis: "00000000-0000-4000-8000-0000000001b1",
+    entreprises_chantier: [
+      { id: "f", score: 2, pertinence: "pertinent", active: true, cochee: false, non_cochee: "hors_metier", objet: false },
+      { id: "e", score: 3, pertinence: "tres_pertinent", active: true, cochee: false, non_cochee: "deja_envoye", objet: true },
+    ],
+  });
+  assert.equal(l.delaiOffreHeure, "24:00");
+  assert.deepEqual(l.messageClient, { nombre: 2, depuis: "2026-11-12T08:00:00+00:00", devisId: "00000000-0000-4000-8000-0000000001b1" });
+  assert.equal(l.entreprisesChantier[0].nonCochee, "hors_metier");
+  assert.equal(NON_COCHEES[l.entreprisesChantier[1].nonCochee!], "Déjà contacté par elle");
+  assert.equal(lireLigne(BRUTE).messageClient, null);
+  const c = lireChiffres({ ...CHIFFRES, messages_clients: 1, messages_clients_depuis: "2026-11-12T08:00:00+00:00" });
+  assert.equal(c.messagesClients, 1);
+  assert.equal(c.messagesClientsDepuis, "2026-11-12T08:00:00+00:00");
+  assert.ok((LISTES as readonly string[]).includes("messages_clients"));
+});
+
+test("suite du lot 1c : la lecture refuse ce qu'elle ne sait pas lire, sans rien deviner", () => {
+  const devis = { devis_numero: "2026-001", devis_ht: 10 };
+  assert.throws(() => lireLigne({ ...BRUTE, ...devis, devis_statut: "inconnu" }), /statut de devis inconnu/);
+  assert.equal(lireLigne({ ...BRUTE, ...devis, devis_statut: "lu" }).devis?.statut, "lu");
+  assert.throws(() => lireLigne({ ...BRUTE, lettre_id: "00000000-0000-4000-8000-0000000001d1", lettre_sorte: null }), /lettre sans sorte/);
+  assert.throws(() => lireLigne({ ...BRUTE, lettre_id: "00000000-0000-4000-8000-0000000001d1", lettre_sorte: "fax" }), /lettre inconnu/);
+  assert.throws(() => lireLigne({ ...BRUTE, entreprises_chantier: [null] }), /entreprise concernée abîmée/);
+  assert.throws(() => lireLigne({ ...BRUTE, entreprises_chantier: ["x"] }), /entreprise concernée abîmée/);
+  assert.throws(
+    () => lireLigne({ ...BRUTE, entreprises_chantier: [{ id: "e", active: true, cochee: false, objet: false, non_cochee: "fatiguee" }] }),
+    /raison de non-cochage inconnu/,
+  );
+  assert.throws(() => lireLigne({ ...BRUTE, lots: "271" as unknown as string[] }), /lots abîmés/);
+  assert.throws(() => lireLigne({ ...BRUTE, lots: [271] as unknown as string[] }), /lots abîmés/);
+  assert.throws(() => lireLigne({ ...BRUTE, logements: 2.5 }), /logements abîmés/);
+  assert.throws(() => lireLigne({ ...BRUTE, logements: 0 }), /logements abîmés/);
+  assert.throws(() => lireLigne({ ...BRUTE, message_client: true, messages_clients: 1 }), /messages de clients abîmés/);
+  assert.throws(() => lireChiffres({ ...CHIFFRES, messages_clients_depuis: "hier" }), /messages_clients_depuis abîmé/);
 });
