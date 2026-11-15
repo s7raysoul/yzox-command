@@ -66,8 +66,10 @@ test("confirmation : refusée hors d'un terminal ; Entrée en local ; nom de la 
   assert.equal(await confirmerAuTerminal("rfpyxplthdvhybsecnfl.supabase.co", io(true, "rfpyxplthdvhybsecnfl").io), true);
 });
 
-test("options : --fiches-non-saisies seulement avec --complet --ecrire", () => {
-  assert.match(error("--fichier a.txt --ajouter 281.6 --ecrire --sauvegarde /s --fiches-non-saisies"), /ne sert qu'avec --complet --ecrire/);
+test("options : --fiches-non-saisies seulement en écriture, dans les deux modes", () => {
+  assert.match(error("--fichier a.txt --complet --fiches-non-saisies"), /ne sert qu'avec --ecrire/);
+  const ajout = parse("--fichier a.txt --ajouter 283.4 --ecrire --sauvegarde /s --fiches-non-saisies");
+  assert.ok(ajout.ok && ajout.args.action === "relire" && ajout.args.verifierFiches === false);
   const r = parse("--fichier a.txt --complet --ecrire --sauvegarde /s --fiches-non-saisies");
   assert.ok(r.ok && r.args.action === "relire" && r.args.verifierFiches === false);
 });

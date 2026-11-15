@@ -24,7 +24,7 @@ export const USAGE = `Usage :
   pnpm reanalyze --fichier <liste.txt> --ajouter 281.6,282.4             à blanc : ajout de ces codes seulement
   … --fiche "Plâtrerie=271,285"                                         à blanc : essaie une fiche en mémoire
   … --ecrire --sauvegarde <dossier hors du dépôt>                        écrit (mode obligatoire, après confirmation)
-  … --complet --ecrire … --fiches-non-saisies                            écrit même si les fiches ne sont pas à jour
+  … --ecrire … --fiches-non-saisies                                     écrit même si les fiches ne sont pas à jour
   pnpm reanalyze --restaurer <sauvegarde.json> [--forcer]                remet l'ancienne analyse
   (--ids <id,id…> peut remplacer ou compléter --fichier)`;
 
@@ -81,7 +81,7 @@ export function parseRelectureArgs(argv: readonly string[], cfcCodes: readonly s
   if (ecrire && sauvegarde === null) return { ok: false, error: "--ecrire exige --sauvegarde <dossier hors du dépôt> : aucun dossier par défaut." };
   if (!ecrire && sauvegarde !== null) return { ok: false, error: "--sauvegarde ne sert qu'avec --ecrire." };
   const fichesNonSaisies = flags.has("--fiches-non-saisies");
-  if (fichesNonSaisies && !(ecrire && complet)) return { ok: false, error: "--fiches-non-saisies ne sert qu'avec --complet --ecrire." };
+  if (fichesNonSaisies && !ecrire) return { ok: false, error: "--fiches-non-saisies ne sert qu'avec --ecrire." };
   const fiches = values.get("--fiche") ?? [];
   if (ecrire && fiches.length) return { ok: false, error: "--fiche ne sert qu'à l'aperçu à blanc : en écriture, la pertinence est relue dans la base." };
 

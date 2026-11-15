@@ -360,6 +360,7 @@ export async function relire({
   if (problemeFiches && verifierFiches) {
     log(`Écriture refusée : saisissez d'abord les fiches (${problemeFiches}).`);
     log("Fiches attendues : Plâtrerie 271, 285, 227, 283.1, 283.2, 283.3, 283.5, 225.4 ; Charpente 214, 224, 283.4.");
+    log("Si ces fiches sont voulues ainsi : relancez avec --fiches-non-saisies (le récapitulatif le dira).");
     return 1;
   }
 
@@ -459,7 +460,13 @@ export async function relire({
     if (mode === "ajout") {
       const ajouts = tradesAAjouter(tradesOf(old), r.analysis.trades, ajouter!, trace);
       if (ajouts.length === 0) {
-        log(`  rien à ajouter : l'IA ne note aucun de ${ajouter!.join(", ")} (ou il y est déjà) ; projet pas touché`);
+        const deja = ajouter!.filter((c) => tradesOf(old).some((t) => t.cfc === c));
+        const nonNotes = ajouter!.filter((c) => !deja.includes(c));
+        log(
+          `  pas touché : ${[...(deja.length ? [`${deja.join(", ")} déjà présent`] : []), ...(nonNotes.length ? [`${nonNotes.join(", ")} non noté par l'IA`] : [])].join(" ; ")}`,
+        );
+        log(`  l'IA a noté : ${formatTrades(r.analysis.trades)}`);
+        log(`  son résumé : ${r.analysis.summary.replace(/\s+/g, " ").slice(0, 160)}`);
         continue;
       }
       const merged = [...tradesOf(old), ...ajouts];
@@ -566,6 +573,12 @@ export async function relire({
       return { project_id: id, ancienne, prevue };
     }),
   };
+  // La sauvegarde doit pouvoir être remise (même contrôle que --restaurer) : sinon on écrirait sans retour possible.
+  const problemeSauvegarde = backupProblem(backup);
+  if (problemeSauvegarde) {
+    log(`Écriture refusée : la sauvegarde ne pourrait pas être remise (${problemeSauvegarde}). Rien n'est écrit${costLine}.`);
+    return 1;
+  }
   mkdirSync(dirname(backupPath), { recursive: true });
   writeFileSync(backupPath, JSON.stringify(backup, null, 2), { flag: "wx" });
   log("");

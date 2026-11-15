@@ -22,11 +22,13 @@ test("consigne : la liste des codes proposés à l'IA, faux-plafonds par matéri
   assert.deepEqual(OUTPUT_SCHEMA.required, ["summary", "work_type", "size", "is_relevant_work", "trades"], "format de sortie inchangé");
 });
 
-test("consigne A : le carrelage de tout bâtiment aux travaux d'intérieur, jamais l'enveloppe, la technique, le génie civil, les locaux bruts", () => {
-  assert.match(SYSTEM_PROMPT, /- Carrelage des bâtiments : pour une construction neuve, un agrandissement, une transformation ou une rénovation intérieure d'un bâtiment \(logements et hébergement, mais aussi écoles, bureaux, commerces, restaurants, bâtiments publics, salles de sport et leurs vestiaires, cabinets, ateliers avec locaux sociaux\), note aussi 281\.6 et 282\.4 même si le texte ne parle pas de carrelage, en « moyenne »/);
-  assert.match(SYSTEM_PROMPT, /« bâtiment neuf : sanitaires et sols carrelés probables » ou « rénovation intérieure : salles d'eau ou cuisine carrelées probables »/);
-  assert.match(SYSTEM_PROMPT, /Pas pour des travaux qui ne touchent que l'extérieur ou l'enveloppe \(façades, toiture, isolation, fenêtres, panneaux solaires, balcons, véranda, couvert, aménagements extérieurs, piscine\), ni pour une installation technique seule \(chauffage, ascenseur, électricité\), ni pour du génie civil \(routes, canalisations, ouvrages\), ni pour une construction sans locaux finis \(hangar agricole, dépôt, abri, garage simple, couvert à voitures\)/);
-  assert.doesNotMatch(SYSTEM_PROMPT, /Pas pour une école|Cette règle ne vise pas la rénovation|partout où il y a des salles d'eau|transformation lourde/);
+test("consigne A : le carrelage classe juste, il n'écarte pas (tout bâtiment aux travaux d'intérieur, extérieurs carrelables en faible)", () => {
+  assert.match(SYSTEM_PROMPT, /- Carrelage des bâtiments : pour une construction neuve, un agrandissement, une transformation, une rénovation ou un réaménagement intérieur d'un bâtiment \(logements et hébergement, mais aussi écoles, bureaux, commerces, restaurants, bâtiments publics, salles de sport et leurs vestiaires, cabinets, ateliers avec locaux sociaux\), note aussi 281\.6 et 282\.4 même si le texte ne parle pas de carrelage, en « moyenne »/);
+  assert.match(SYSTEM_PROMPT, /Pour le carrelage, cette règle prime sur la règle « ne liste pas un métier simplement parce qu'il intervient sur presque tous les chantiers »/);
+  assert.match(SYSTEM_PROMPT, /Une piscine, une terrasse, un balcon, une véranda ou un aménagement extérieur avec dallage reçoivent le carrelage en « faible » \(281\.6, et 282\.4 pour une piscine\)/);
+  assert.match(SYSTEM_PROMPT, /Un texte qui parle de carrelage, de faïence ou de dallage le note toujours, avec la confiance que le texte justifie/);
+  assert.match(SYSTEM_PROMPT, /Seuls restent sans carrelage : des travaux de façades, de toiture, d'isolation, de fenêtres ou de panneaux solaires seuls, une installation technique seule \(chauffage, ascenseur, électricité\), le génie civil \(routes, canalisations, ouvrages\) et une construction sans locaux finis \(hangar agricole, dépôt, abri, garage simple, couvert à voitures\)/);
+  assert.doesNotMatch(SYSTEM_PROMPT, /Pas pour des travaux qui ne touchent que l'extérieur|Pas pour une école|Cette règle ne vise pas la rénovation/);
   assert.match(SYSTEM_PROMPT, /n'est que de la chape .* → 281 seul, sans carrelage/);
   assert.match(SYSTEM_PROMPT, /la règle du carrelage des bâtiments ne s'applique pas/, "un lot précis ne note toujours que son métier");
 });
@@ -51,7 +53,7 @@ test("consigne B : faux-plafonds selon le matériau (codes officiels), jamais de
 test("consigne : toiture plate en 225 (jamais 224), coupe-feu des structures seulement, échafaudages", () => {
   assert.match(SYSTEM_PROMPT, /224 pour la couverture des toitures en pente \(tuiles, ardoises, bardeaux\) ; la ferblanterie reste 222 ; l'étanchéité d'une toiture plate se note 225, jamais 224/);
   assert.doesNotMatch(SYSTEM_PROMPT, /ferblanterie de toiture\)/, "la ferblanterie n'est pas de la couverture");
-  assert.match(SYSTEM_PROMPT, /Un lot dont le libellé dit échafaudages n'est pas un métier de la liste, ni les lots officiels d'échafaudages 214\.5, 224\.4, 225\.0, 226\.0, 227\.0, 271\.2, 282\.7, 283\.0 et 285\.0/);
+  assert.match(SYSTEM_PROMPT, /Un lot qui ne porte que sur des échafaudages n'est pas un métier de la liste, ni les lots officiels d'échafaudages 214\.5, 224\.4, 225\.0, 226\.0, 227\.0, 271\.2, 282\.7, 283\.0 et 285\.0/);
   assert.match(SYSTEM_PROMPT, /225\.4 seulement pour la protection des structures contre le feu \(plaques, enduits, flocage, peintures intumescentes\)/);
   assert.match(SYSTEM_PROMPT, /Une obturation ou un calfeutrement coupe-feu de passages de câbles, de gaines ou de tuyaux n'est pas 225\.4 : ce travail n'a pas de code dans la liste, ne le note pas/);
   assert.match(SYSTEM_PROMPT, /Ne note pas 225\.4 pour une étanchéité, ni 225 pour du coupe-feu/);

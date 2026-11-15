@@ -495,3 +495,39 @@ test("remise : une lecture impossible en chemin donne le bilan, pas une exceptio
   assert.match(logs.join("\n"), /Lecture impossible sur .* \(réseau coupé\) ; arrêt/);
   assert.match(logs.join("\n"), /Bilan : 1 remise\(s\).*1 en échec/);
 });
+
+test("une sauvegarde qui ne pourrait pas être remise empêche l'écriture (ancienne ligne hors liste)", async () => {
+  const { tables, original } = setup();
+  // Ancienne analyse avec un code absent de la liste actuelle : écrire serait sans retour possible.
+  tables.project_analyses[0].trades = [{ cfc: "97", confidence: "haute", reason: "ancien code" }];
+  const avant = structuredClone(tables.project_analyses);
+  const r = await run(tables);
+  assert.equal(r.code, 1);
+  assert.match(r.logs, /la sauvegarde ne pourrait pas être remise \(entrée 1 \(00000000-0000-4000-8000-000000000001\), ancienne analyse : métier 1 : code inconnu 97\)/);
+  assert.deepEqual(tables.project_analyses, avant, "rien n'est écrit");
+  assert.deepEqual(readdirSync(r.dir), [], "aucune sauvegarde");
+  void original;
+});
+
+test("mode ajout : un chantier pas touché dit pourquoi (déjà présent ou non noté), avec les codes et le résumé de l'IA", async () => {
+  const { tables } = setup();
+  tables.project_analyses[1].trades = [t("25"), t("281.6", "moyenne")];
+  const r = await run(tables, { ecrire: false, sauvegardeDir: null, ajouter: ["281.6", "282.4"] });
+  assert.equal(r.code, 0, r.logs);
+  assert.match(r.logs, /pas touché : 281\.6, 282\.4 non noté par l'IA\n  l'IA a noté : 283\.4 haute\n  son résumé : Faux-plafonds bois/);
+  assert.match(r.logs, /ajout : 282\.4 moyenne/);
+  const deja = setup();
+  deja.tables.project_analyses[1].trades = [t("25"), t("281.6", "moyenne"), t("282.4", "faible")];
+  const r2 = await run(deja.tables, { ecrire: false, sauvegardeDir: null, ajouter: ["281.6", "282.4"] });
+  assert.match(r2.logs, /pas touché : 281\.6, 282\.4 déjà présent/);
+});
+
+test("fiches : le refus cite --fiches-non-saisies ; le drapeau vaut aussi pour un ajout de 283.x", async () => {
+  const incomplete = FICHES_A_JOUR.map((c) => (c.id === "c-pla" ? { ...c, cfc_codes: ["271", "285", "283.2", "283.3"] } : c));
+  const r = await run(setup(incomplete).tables, { ajouter: ["283.4"] });
+  assert.equal(r.code, 1);
+  assert.match(r.logs, /Si ces fiches sont voulues ainsi : relancez avec --fiches-non-saisies/);
+  const passe = await run(setup(incomplete).tables, { ajouter: ["283.4"], verifierFiches: false });
+  assert.equal(passe.code, 0, passe.logs);
+  assert.match(passe.logs, /fiches non vérifiées : Plâtrerie \(271\) ne porte pas 283\.1, 283\.5/);
+});
