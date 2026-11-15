@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { contenuEnvoi } from "@/mail/send";
 import { outgoingEmail } from "./emails";
+import { addDays } from "@/documents/status";
+import { FOLLOWUP_DAYS } from "@/followups/config";
 import { confirmerEnvoi, ENVOI_EN_COURS, sendSavedDraft, type Transport } from "./send";
 
 // sendSavedDraft avec un faux client (base en mémoire) et un faux transport : aucun e-mail ne part jamais d'un test. Le brouillon
@@ -13,7 +15,8 @@ type Ligne = Record<string, unknown>;
  * Faux client : offer_drafts en mémoire (filtres eq, in, is ; modification qui rend les lignes touchées) ; project_contacts
  * toujours vide (aucun message commun). refuserModif : une modification que la base refuse (erreur), pour simuler une panne.
  */
-function fauxClient(brouillons: Ligne[], refuserModif?: (valeurs: Ligne) => boolean) {
+function fauxClient(brouillons: Ligne[], refuserModif?: (valeurs: Ligne) => boolean, avantPremiereModif?: () => void) {
+  let modifFaite = false;
   const client = {
     rpc() {
       // draft_readiness : le brouillon peut partir.
@@ -36,6 +39,10 @@ function fauxClient(brouillons: Ligne[], refuserModif?: (valeurs: Ligne) => bool
           return Promise.resolve({ data: l ? { ...l } : null, error: null });
         },
         then(resoudre: (r: { data: Ligne[] | null; error: { code: string } | null }) => unknown) {
+          if (valeurs && !modifFaite) {
+            modifFaite = true;
+            avantPremiereModif?.();
+          }
           if (valeurs && refuserModif?.(valeurs)) return Promise.resolve({ data: null, error: { code: "XX000" } }).then(resoudre);
           const vises = lignes().filter((l) => filtres.every((f) => f(l)));
           if (valeurs) for (const l of vises) Object.assign(l, valeurs);
@@ -236,6 +243,7 @@ test("« Oui, il est parti » : note l'envoi d'une offre marquée, une seule foi
   const lignes: Ligne[] = [{ ...brouillon(), status: "envoye", sent_at: "2026-11-15T09:00:00.000Z", send_error: ENVOI_EN_COURS }];
   assert.deepEqual(await confirmerEnvoi(fauxClient(lignes), "d1"), { message: "Envoi noté." });
   assert.deepEqual([lignes[0].status, lignes[0].send_error, lignes[0].outcome], ["envoye", null, "en_attente"]);
+  assert.equal(lignes[0].sent_at, "2026-11-15T09:00:00.000Z", "la date d'envoi reste celle de la réservation");
   assert.deepEqual(await confirmerEnvoi(fauxClient(lignes), "d1"), { error: "Cette offre n'attend plus de confirmation : rechargez la page." });
 });
 
@@ -272,4 +280,70 @@ test("renvoi : la relâche ne touche que notre marque ; un « Oui, il est parti 
   const r = await sendSavedDraft(fauxClient(lignes), "d1", { resend: true, envoyer: t.envoyer });
   assert.match(r.error ?? "", /n'a pas pu être remise en l'état/);
   assert.equal(lignes[0].send_error, null, "la confirmation de l'autre appareil n'est pas recouverte par notre erreur");
+});
+
+// Tour 5 : renvoi d'une offre jamais confirmée, envoi en cours, « Oui, il est parti » à la date de la réservation.
+
+const RESERVEE = "2026-11-01T09:00:00.000Z";
+/** Une offre réservée il y a longtemps, jamais confirmée (« Envoi non confirmé »). */
+const nonConfirmee = (): Ligne[] => [{ ...brouillon(), status: "envoye", sent_at: RESERVEE, send_error: ENVOI_EN_COURS }];
+/** Une offre réservée à l'instant (un envoi normal en cours ailleurs). */
+const enCours = (): Ligne[] => [{ ...brouillon(), status: "envoye", sent_at: new Date().toISOString(), send_error: ENVOI_EN_COURS }];
+
+test("renvoi qui échoue d'une offre non confirmée : la marque reste, sa date aussi ; l'écran le dit (A2)", async () => {
+  const lignes = nonConfirmee();
+  const t = transport(undefined, "refusé par le serveur");
+  const r = await sendSavedDraft(fauxClient(lignes), "d1", { resend: true, envoyer: t.envoyer });
+  assert.equal(r.error, "Envoi impossible : refusé par le serveur. L'offre reste « Envoi non confirmé » : vérifiez la copie dans votre boîte avant de réessayer.");
+  assert.deepEqual([lignes[0].status, lignes[0].sent_at, lignes[0].send_error], ["envoye", RESERVEE, ENVOI_EN_COURS], "toujours non confirmée, jamais « contactée »");
+});
+
+test("renvoi réussi d'une offre non confirmée : un seul e-mail, l'envoi est noté", async () => {
+  const lignes = nonConfirmee();
+  const t = transport();
+  assert.deepEqual(await sendSavedDraft(fauxClient(lignes), "d1", { resend: true, envoyer: t.envoyer }), { message: "Envoyé à essai@example.invalid." });
+  assert.deepEqual(t.envois, ["essai@example.invalid"]);
+  assert.equal(lignes[0].send_error, null);
+  assert.notEqual(lignes[0].sent_at, RESERVEE);
+});
+
+test("deux renvois lancés ensemble : le verrou du renvoi (nouvelle date de réservation) n'en laisse partir qu'un (A3)", async () => {
+  const lignes = nonConfirmee();
+  // B a lu l'offre (non confirmée) ; juste avant sa réservation, A réserve son renvoi (nouvelle date, marque).
+  const a = new Date().toISOString();
+  const tB = transport();
+  const client = fauxClient(lignes, undefined, () => Object.assign(lignes[0], { sent_at: a, send_error: ENVOI_EN_COURS }));
+  assert.deepEqual(await sendSavedDraft(client, "d1", { resend: true, envoyer: tB.envoyer }), { error: "Un envoi de cette offre est déjà en cours : rien n'est reparti." });
+  assert.deepEqual(tB.envois, [], "B n'envoie rien");
+  assert.equal(lignes[0].sent_at, a, "la réservation de A est intacte");
+});
+
+test("renvoi pendant un envoi en cours (moins de cinq minutes) : refusé par le serveur, rien ne part (A3)", async () => {
+  const lignes = enCours();
+  const avant = { ...lignes[0] };
+  const t = transport();
+  assert.deepEqual(await sendSavedDraft(fauxClient(lignes), "d1", { resend: true, envoyer: t.envoyer }), {
+    error: "Un envoi de cette offre est en cours : attendez quelques minutes avant de renvoyer. Rien n'est reparti.",
+  });
+  assert.deepEqual(t.envois, []);
+  assert.deepEqual(lignes[0], avant, "rien n'est écrit");
+});
+
+test("« Oui, il est parti » pendant un envoi en cours : refusé ; plus tard, noté à la date de la réservation, relance comptée depuis elle (A3)", async () => {
+  const recente = enCours();
+  assert.deepEqual(await confirmerEnvoi(fauxClient(recente), "d1"), { error: "L'envoi est encore en cours : attendez quelques minutes avant de confirmer." });
+  assert.equal(recente[0].send_error, ENVOI_EN_COURS);
+  const lignes = nonConfirmee();
+  assert.deepEqual(await confirmerEnvoi(fauxClient(lignes), "d1"), { message: "Envoi noté." });
+  assert.deepEqual([lignes[0].sent_at, lignes[0].send_error, lignes[0].next_action_on], [RESERVEE, null, addDays("2026-11-01", FOLLOWUP_DAYS)]);
+  // Une confirmation venue d'un autre écran entre-temps : la seconde est refusée.
+  assert.deepEqual(await confirmerEnvoi(fauxClient(lignes), "d1"), { error: "Cette offre n'attend plus de confirmation : rechargez la page." });
+});
+
+test("« Oui, il est parti » : la marque ou la date a changé entre la lecture et l'écriture, rien n'est noté", async () => {
+  const lignes = nonConfirmee();
+  // Un renvoi vient de réserver (nouvelle date) entre la lecture et l'écriture de la confirmation.
+  const client = fauxClient(lignes, undefined, () => (lignes[0].sent_at = new Date().toISOString()));
+  assert.deepEqual(await confirmerEnvoi(client, "d1"), { error: "Cette offre n'attend plus de confirmation : rechargez la page." });
+  assert.equal(lignes[0].send_error, ENVOI_EN_COURS);
 });

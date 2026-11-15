@@ -46,7 +46,7 @@ import { LieuRefresh } from "@/app/(app)/(coque)/projets/[id]/lieu-refresh";
 import { BarreChantier, PreparerPour, RemettreATrier } from "./barre";
 import { lireFiche, lireProjet, type Fiche } from "./lectures";
 import { Notes } from "./notes";
-import { envoiNonConfirme, TEXTE_NON_CONFIRME } from "@/offers/texte-envoi";
+import { envoiEnSuspens, etatEnvoi, texteEnvoi } from "@/offers/texte-envoi";
 import { EnvoiNonConfirme } from "@/app/(app)/(coque)/projets/[id]/offre/envoi-non-confirme";
 import { OuvrirAncre } from "./ancre";
 import { lireReprises } from "@/app/(app)/_decisions/reprise-lecture";
@@ -216,14 +216,16 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   // suffit pas : created_by ne distingue pas un brouillon fait à la main d'une rédaction lancée en lot par un membre, et sa date
   // de modification bouge à chaque écriture automatique (adresse, prochaine action, lien vidé, mise de côté, régénération).
   // Une offre réservée dont l'envoi n'a jamais été confirmé ne compte pas comme partie.
-  const envoye = fiche.brouillons.some((d) => (d.status === "envoye" || d.sent_at !== null) && !envoiNonConfirme(d)) || fiche.message?.status === "envoye";
+  const envoye = fiche.brouillons.some((d) => (d.status === "envoye" || d.sent_at !== null) && !envoiEnSuspens(d)) || fiche.message?.status === "envoye";
   const faits = {
     garde: fiche.decision?.decision === "garder" || envoye || Boolean(fiche.message),
     contacte: envoye,
   };
   const prog = ligne ? progression(ligne, decision, faits) : null;
-  // Contacté pour la base, mais le seul envoi n'a jamais été confirmé : la phrase le dit, au lieu de « Lettre envoyée ».
-  const enSuspens = ligne?.etape === "contacte" && !envoye && fiche.brouillons.some((d) => envoiNonConfirme(d));
+  // Contacté pour la base, mais le seul envoi n'est pas confirmé : la phrase le dit (« Envoi en cours… », puis « Envoi non
+  // confirmé »), au lieu de « Questions envoyées ».
+  const suspendu = ligne?.etape === "contacte" && !envoye ? fiche.brouillons.find((d) => envoiEnSuspens(d)) : undefined;
+  const enSuspens = suspendu ? texteEnvoi(etatEnvoi(suspendu)) : null;
   const delai = ligne ? delaiEnClair(ligne, jour) : null;
   const choisie = choix ? (court.get(choix.id) ?? null) : null;
 
@@ -243,7 +245,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
       <div className="px-5 pt-2.5">
         <h1 className="text-titre [overflow-wrap:anywhere]">{titre}</h1>
         {ligne ? (
-          <p className="mt-1.5 text-[18px] leading-[1.4] font-medium text-encre text-pretty">{insecable(enSuspens ? TEXTE_NON_CONFIRME : phraseEtat(ligne, jour, nomsLigne, decision, (r) => RAISONS_ECART[r] ?? null))}.</p>
+          <p className="mt-1.5 text-[18px] leading-[1.4] font-medium text-encre text-pretty">{insecable(enSuspens ? enSuspens.replace(/…$/, "") : phraseEtat(ligne, jour, nomsLigne, decision, (r) => RAISONS_ECART[r] ?? null))}.</p>
         ) : (
           <p className="mt-1.5 text-courant text-encre-2">
             {lu === undefined ? "L'état de ce chantier n'a pas pu être lu : rechargez la page dans un instant." : "Ce chantier n'est sur aucune liste pour l'instant."}
@@ -507,7 +509,8 @@ function PourVosEntreprises({
               <p className="text-courant font-semibold">{noms.get(cid)}</p>
               {pertinence && <span className="shrink-0 text-second font-semibold text-encre-2">{pertinence}</span>}
             </div>
-            {pourquoi && <p className="text-second font-semibold text-presse">{pourquoi}</p>}
+            {/* « Déjà contacté par elle » ne s'affiche pas à côté d'un envoi qui n'est pas confirmé. */}
+            {pourquoi && !(d && envoiEnSuspens(d) && e?.nonCochee === "deja_envoye") && <p className="text-second font-semibold text-presse">{pourquoi}</p>}
             {m?.reason && <p className="mt-0.5 line-clamp-3 text-second text-encre-2">{m.reason}</p>}
             {fiche.devis
               .filter((q) => q.company_id === cid)
@@ -515,12 +518,12 @@ function PourVosEntreprises({
                 // Le devis de la ligne dit ce que dit la base (« 1 prix à compléter ») ; un autre, seulement s'il est parti.
                 <p key={q.id} className="mt-1 text-second font-bold text-action-texte">{`Devis n° ${q.number} : ${(ligne?.quoteId === q.id && ligne ? etatDevis(ligne, jour).texte : STATUT_DEVIS(q)).toLowerCase()}`}</p>
               ))}
-            {d && envoiNonConfirme(d) ? (
+            {d && etatEnvoi(d) ? (
               <div className="mt-2">
-                <EnvoiNonConfirme draftId={d.id} nom={noms.get(cid) ?? "L'offre"} />
+                <EnvoiNonConfirme draftId={d.id} nom={noms.get(cid) ?? "L'offre"} etat={etatEnvoi(d)!} destinataire={d.recipient_email} />
               </div>
             ) : null}
-            {statut && !(d && envoiNonConfirme(d)) && (
+            {statut && !(d && envoiEnSuspens(d)) && (
               <>
                 {/* « Offre à compléter : il manque … » ; « Offre : en rédaction » ; la date de mise à jour à part, en gris. */}
                 <p className="mt-1 text-second font-bold text-action-texte">

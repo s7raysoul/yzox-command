@@ -28,7 +28,7 @@ import { lireTrou, type Trou } from "@/offers/holes";
 import { ficheHref, phraseWord } from "@/offers/readiness";
 import { memberOptions } from "@/team/members";
 import { AssignSelect } from "../../../../assign-select";
-import { envoiNonConfirme } from "@/offers/texte-envoi";
+import { etatEnvoi } from "@/offers/texte-envoi";
 import { EnvoiNonConfirme } from "../envoi-non-confirme";
 import { ofName, shortCompanyName } from "@/app/(app)/tri/labels";
 import { PageHeader } from "../../../../page-header";
@@ -239,8 +239,9 @@ export default async function OfferPage({
           ) : undefined
         }
       />
-      {/* Offre réservée pour l'envoi dont l'e-mail n'a jamais été confirmé : on le dit, avec les deux gestes qui tranchent. */}
-      {draft && envoiNonConfirme(draft) && <EnvoiNonConfirme draftId={draft.id} nom={company.name} />}
+      {/* Offre réservée pour l'envoi, pas encore confirmée : « Envoi en cours… », puis après cinq minutes « Envoi non confirmé »
+          avec les deux gestes qui tranchent. */}
+      {draft && etatEnvoi(draft) && <EnvoiNonConfirme draftId={draft.id} nom={company.name} etat={etatEnvoi(draft)!} destinataire={draft.recipient_email} />}
 
       {!draft || !content ? (
         <Panel>

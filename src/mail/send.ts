@@ -27,20 +27,29 @@ async function transportFor(companyId: string) {
     .eq("company_id", companyId)
     .maybeSingle();
   if (!data) throw new Error("L'envoi d'e-mails n'est pas configuré pour cette entreprise.");
-  const transport = nodemailer.createTransport({
+  const transport = nodemailer.createTransport(reglagesTransport(data, decryptSecret(data.password_encrypted)));
+  return { transport, settings: data };
+}
+
+/**
+ * Les réglages du transport (testés à part). Deux attentes seulement sont bornées, celles où rien n'est encore transmis :
+ * la connexion (15 s) et l'accueil du serveur (10 s). Aucun délai de silence (socketTimeout) : il se déclencherait aussi
+ * pendant que le serveur d'envoi analyse le message reçu, avant son « 250 OK » (la norme conseille dix minutes à cet
+ * endroit) ; un serveur lent donnerait « Envoi impossible » pour un e-mail parti, et un second envoi au premier essai suivant.
+ * Ce fichier sert à tous les envois (lettres, offres, devis, relances, récapitulatif).
+ */
+export function reglagesTransport(
+  data: { smtp_host: string; smtp_port: number; smtp_user: string },
+  pass: string,
+) {
+  return {
     host: data.smtp_host,
     port: data.smtp_port,
     secure: data.smtp_port === 465,
-    auth: { user: data.smtp_user, pass: decryptSecret(data.password_encrypted) },
-    // Chaque attente est bornée sous la limite d'exécution d'une fonction de Netlify (60 s pour une fonction synchrone dans la
-    // documentation actuelle ; 10 s autrefois, 26 s sur demande) : connexion 15 s, accueil du serveur 10 s, silence pendant
-    // l'échange 20 s. Sans ces bornes (30 s et 10 min par défaut chez nodemailer), une fonction coupée laisserait l'envoi en
-    // suspens. Rien ne change à ce qui part.
+    auth: { user: data.smtp_user, pass },
     connectionTimeout: 15_000,
     greetingTimeout: 10_000,
-    socketTimeout: 20_000,
-  });
-  return { transport, settings: data };
+  };
 }
 
 /** Vérifie la connexion et l'identifiant auprès du serveur d'envoi. */

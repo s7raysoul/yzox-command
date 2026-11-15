@@ -207,10 +207,10 @@ function revalidateDraft(projectId?: string) {
   revalidatePath("/", "layout");
 }
 
-/** Une offre dont l'envoi n'a jamais été confirmé (marque « Envoi en cours » restée) : son chantier, ou null sinon. */
+/** Une offre dont l'envoi n'a jamais été confirmé (marque restée plus de cinq minutes) : son chantier, ou null sinon. */
 async function nonConfirmee(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], draftId: string) {
   if (!UUID_RE.test(draftId)) return null;
-  const { data } = await supabase.from("offer_drafts").select("project_id, status, send_error").eq("id", draftId).maybeSingle();
+  const { data } = await supabase.from("offer_drafts").select("project_id, status, send_error, sent_at").eq("id", draftId).maybeSingle();
   return data && envoiNonConfirme(data) ? data.project_id : null;
 }
 

@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useState } from "react";
 import { actionGarde, aRendre, bannieresGarde, echeanceLigne, etatContacte, etatDevis, lienChantier, nomLigne, RAISONS_ECART, type AutreListe } from "@/chantiers/chantiers";
 import { deNom } from "@/chantiers/aujourdhui";
-import { TEXTE_NON_CONFIRME } from "@/offers/texte-envoi";
+import { texteEnvoi } from "@/offers/texte-envoi";
+import type { EtatsEnvoi } from "@/chantiers/envois-suspens";
 import { montantProvisoire, nomClient, titreAffiche } from "@/chantiers/aujourdhui";
 import { appartient, type Etape, type LigneChantier } from "@/chantiers/rail";
 import { formatChf } from "@/offers/outcomes";
@@ -33,7 +34,7 @@ function texteSuite(reste: number) {
 }
 
 /** Ce que dit la ligne d'un chantier suivi, selon son étape. noms : les noms courts de ses entreprises. */
-export function proprietesSuivi(l: LigneChantier, etape: Etape, jour: string, noms: string, depuis: string, nonConfirme = false): LigneSuiviProps {
+export function proprietesSuivi(l: LigneChantier, etape: Etape, jour: string, noms: string, depuis: string, envoi: EtatsEnvoi[string] | null = null): LigneSuiviProps {
   const commun = {
     lieu: nomLigne(l),
     canton: l.sorte === "devis_plans" ? null : l.canton,
@@ -48,7 +49,8 @@ export function proprietesSuivi(l: LigneChantier, etape: Etape, jour: string, no
     case "contacte": {
       const c = etatContacte(l, jour);
       // Une offre réservée dont l'envoi n'a jamais été confirmé : on le dit, plutôt que « Lettre envoyée ».
-      if (nonConfirme) return { ...commun, etat: { texte: TEXTE_NON_CONFIRME, ton: "presse" } };
+      // Une offre réservée pas encore confirmée : « Envoi en cours… » (neutre), puis « Envoi non confirmé » (orangé).
+      if (envoi) return { ...commun, etat: { texte: texteEnvoi(envoi)!, ton: envoi === "non_confirme" ? "presse" : "neutre" } };
       return { ...commun, objet: c.parti, etat: c.relance };
     }
     case "devis":
@@ -77,7 +79,7 @@ export function LignesSuivies({
   lignes,
   surTuile = false,
   vide,
-  nonConfirmes = [],
+  envois = {},
   fiches = {},
   tenir = true,
 }: {
@@ -87,8 +89,8 @@ export function LignesSuivies({
   surTuile?: boolean;
   /** Ce que la colonne dit quand elle n'a aucune ligne (texte d'état vide). */
   vide?: { titre: string; texte?: string };
-  /** Chantiers dont une offre attend la confirmation de son envoi (Contacté). */
-  nonConfirmes?: readonly string[];
+  /** Chantiers dont une offre attend la confirmation de son envoi (Contacté), avec l'état de cet envoi. */
+  envois?: EtatsEnvoi;
   /** Adresse de la fiche de chaque entreprise (bannière des coordonnées). */
   fiches?: Record<string, string>;
   /**
@@ -122,7 +124,7 @@ export function LignesSuivies({
       {visibles.slice(0, montrees).map((l) => (
         <LigneSuivi
           key={l.cle}
-          {...proprietesSuivi(l, etape, jour, noms(l.entreprises), `chantiers:${etape}`, Boolean(l.projectId && nonConfirmes.includes(l.projectId)))}
+          {...proprietesSuivi(l, etape, jour, noms(l.entreprises), `chantiers:${etape}`, l.projectId ? (envois[l.projectId] ?? null) : null)}
           surTuile={surTuile}
         />
       ))}
