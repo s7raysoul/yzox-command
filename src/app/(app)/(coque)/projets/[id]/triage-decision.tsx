@@ -1,7 +1,6 @@
 "use client";
 
-import { Check, Clock, MessagesSquare, Undo2, X } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { Check, Clock, Undo2, X } from "lucide-react";
 import { createContext, useContext, useState, useTransition } from "react";
 import { BarrePouce, BarrePouceMessage, barrePouceClass } from "@/components/ui/barre-pouce";
 import { Button } from "@/components/ui/button";
@@ -20,7 +19,9 @@ import {
 import { ReasonSheet, SANS_ICONE_ETROIT, reasonLabel } from "../../tri/reason-sheet";
 import { SnoozeSheet, type SnoozeChoice } from "../../tri/snooze-sheet";
 
-// Décision du tri sur la fiche d'un projet : les mêmes actions et les mêmes feuilles que l'écran /tri. Le fournisseur enveloppe
+// Décision du tri sur la fiche d'un projet : les mêmes actions et les mêmes feuilles que l'écran /tri. La fiche décide pour
+// tout le groupe (« Garder » : les entreprises proposées, chacune avec sa propre lettre ; « Écarter », « Plus tard » : toutes
+// les entreprises actives) ; la nouvelle page d'un chantier décide entreprise par entreprise. Le fournisseur enveloppe
 // la colonne principale de la fiche : la ligne « Décision » du panneau dit l'état, la barre du pouce (dernier enfant de la
 // colonne) porte les trois boutons tant que le chantier n'est pas décidé.
 
@@ -35,7 +36,7 @@ export type ProjectDecision = {
   decidedAt: string;
 };
 
-type Result = Pick<TriageResult, "error" | "message" | "undo" | "contact">;
+type Result = Pick<TriageResult, "error" | "message" | "undo">;
 
 /** « Pas encore trié », sinon la pastille du registre (decisionPastille) : « Gardé le 2 nov. », « Écarté : trop petit »,
  *  « Plus tard : au permis, au plus tard le 1er janv. ». */
@@ -236,44 +237,5 @@ export function BarreDecision() {
         </Button>
       )}
     </BarrePouce>
-  );
-}
-
-/**
- * « Préparer un message commun » : garde le projet pour ces entreprises (rédaction en arrière-plan), puis ouvre le message
- * (href : sa page, avec l'origine de la fiche). Sans message créé (entreprises qui ont toutes déjà écrit pour ce chantier),
- * la réponse reste affichée.
- */
-export function CommonMessageButton({ projectId, companyIds, href }: { projectId: string; companyIds: string[]; href: string }) {
-  const router = useRouter();
-  const { pending, feedback, run } = useTriageAction();
-  const [opened, setOpened] = useState(false);
-  // Tant que la barre du pouce porte « Garder », le message commun n'est pas un second principal pour la même décision
-  // (hors fournisseur, il reste le principal du panneau).
-  const triage = useContext(TriageDecisionContext);
-  const garderEnBarre = triage !== null && triage.decision === null && triage.companyIds.length > 0;
-  return (
-    // Bouton d'en-tête de panneau, dont le conteneur ne passe pas à la ligne : le retour se replie dans la place du panneau au
-    // téléphone (la page et le panneau ôtent 2 × 41 px), 18rem au plus ailleurs.
-    <div className="flex max-w-[min(18rem,calc(100vw-5.5rem))] min-w-0 flex-col items-start gap-1.5 sm:shrink-0 sm:items-end sm:text-right">
-      <Button
-        variant={garderEnBarre ? "secondary" : "primary"}
-        size="sm"
-        icon={<MessagesSquare aria-hidden />}
-        loading={pending}
-        onClick={() =>
-          run(
-            () => keepProject(projectId, companyIds),
-            (result) => {
-              setOpened(Boolean(result.contact));
-              if (result.contact) router.push(href);
-            },
-          )
-        }
-      >
-        Préparer un message commun
-      </Button>
-      <Feedback feedback={feedback?.error || !opened ? feedback : null} />
-    </div>
   );
 }

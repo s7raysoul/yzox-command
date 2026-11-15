@@ -6,14 +6,14 @@ import { lirePage, LIGNES_MAX } from "@/chantiers/lecture";
 import { getEntreprisesActives } from "@/companies/choix-serveur";
 import { requireUser } from "@/lib/auth";
 import { UUID_RE } from "@/lib/validation";
+import { annulerGesteTri } from "@/triage/gestes";
 import { keepProject, type TriageResult } from "../(coque)/tri/actions";
 import { lireAnnonce, type Annonce } from "./reprise";
 import { remettreAvec, type ApresReprise } from "./reprise-serveur";
-import { suiteDuDestinataire, type SuiteGarde } from "./suite-garde";
 
 // Gestes de la nouvelle interface qui manquent aux actions du Tri (tri/actions.ts : keepProject, discardProject,
-// snoozeProject, undoDecision, decideLiasse, undoLiasse, appelées telles quelles) : garder d'un appui, lire un groupe à mettre
-// de côté pour l'entreprise affichée, remettre un chantier à trier.
+// snoozeProject, undoDecision, decideLiasse, appelées telles quelles, toutes par les fonctions de la base) : garder d'un appui,
+// lire un groupe à mettre de côté pour l'entreprise affichée et annuler sa mise de côté, remettre un chantier à trier.
 
 /**
  * L'entreprise affichée par l'écran (choix de l'appareil, ou ?entreprise= de la liste), vérifiée ici : null pour toutes, sinon
@@ -31,34 +31,28 @@ async function entrepriseVerifiee(entreprise: string | null): Promise<{ ok: true
 const MAX_GROUPE = 300;
 
 /**
- * « Garder » d'un appui : la décision vaut pour tout le chantier, donc pour les entreprises que la base coche d'office
- * (entreprisesChantier.cochee : actives, pertinentes, dont c'est le lot, qui n'ont pas déjà écrit) ou choisies dans « Changer »,
- * puis keepProject tel quel. Rend les entreprises gardées, pour le message.
+ * « Garder » d'un appui, pour les entreprises que l'écran a retenues (regle.ts : l'entreprise choisie en haut seule, sinon
+ * celles que la base coche d'office, ou celles choisies dans « Changer »), puis keepProject : une décision par entreprise, et
+ * une lettre par entreprise pour une mise à l'enquête. Rend les entreprises gardées et ce qui suit (suite), pour le message.
  */
-export async function garderChantier(projectId: string, entreprises: string[]): Promise<TriageResult & { entreprises?: string[]; suite?: SuiteGarde | null }> {
+export async function garderChantier(projectId: string, entreprises: string[]): Promise<TriageResult> {
   if (typeof projectId !== "string" || !UUID_RE.test(projectId)) return { error: "Projet introuvable." };
   const ids = Array.isArray(entreprises) ? [...new Set(entreprises.map(String))].filter((id) => UUID_RE.test(id)) : [];
   if (ids.length === 0) return { error: "Aucune entreprise n'est cochée : choisissez pour qui le garder." };
-  const resultat = await keepProject(projectId, ids);
-  if (resultat.error) return resultat;
-  return { ...resultat, entreprises: ids, suite: await suiteDeGarde(resultat) };
+  return keepProject(projectId, ids);
 }
 
 /**
- * Ce qui se passe vraiment après « Garder » (B5), pour le dire dans le message : l'offre à préparer (appel d'offres) ; la
- * lettre qui se prépare, à l'architecte, au requérant ou au propriétaire (pas d'architecte connu), ou sans personne à qui
- * l'envoyer ; la lettre commune qui existait déjà ; les entreprises qui ont déjà écrit ; la rédaction qui n'a pas pu démarrer.
+ * « Annuler » juste après une mise de côté en bloc (nouvelle interface) : le visa est défait en entier par la base
+ * (tri_annuler_geste), sur chacun de ses chantiers ; ce qui a été retrié depuis reste. n : chantiers revenus à trier.
  */
-async function suiteDeGarde(r: TriageResult): Promise<SuiteGarde | null> {
-  if (r.tender) return "offre";
-  if (!r.contact) return "deja_ecrit";
-  if (r.contact.status === "erreur") return "echec";
-  if (!r.undo?.createdContactId) return "existe";
+export async function annulerMiseDeCote(liasse: string): Promise<{ error?: string; n?: number }> {
+  if (typeof liasse !== "string" || !UUID_RE.test(liasse)) return { error: "Mise de côté introuvable." };
   const { supabase } = await requireUser();
-  const { data, error } = await supabase.from("project_contacts").select("recipient_kind, channel, projects(architect)").eq("id", r.contact.id).maybeSingle();
-  // Lecture impossible : on ne dit rien de plus que « gardé » (jamais « on ne sait pas à qui l'envoyer »).
-  if (error || !data) return null;
-  return suiteDuDestinataire({ kind: data.recipient_kind, channel: data.channel, architecte: (data.projects as { architect: string | null } | null)?.architect ?? null });
+  const r = await annulerGesteTri(supabase, liasse);
+  if (!r.ok) return { error: r.error };
+  for (const path of ["/tri", "/", "/projets", "/a-valider", "/agenda", "/chantiers"]) revalidatePath(path);
+  return { n: r.chantiers.length };
 }
 
 export type ChantierDuGroupe = {
@@ -108,15 +102,17 @@ export async function lireGroupe(
  * le chantier a changé depuis l'affichage (une lettre ou une offre en plus, en moins ou modifiée), s'il n'y a pas de décision,
  * ou si quelque chose est parti ou engagé. Rend la liste où le chantier se trouve maintenant, relue sur le serveur pour
  * l'entreprise affichée : l'écran le dit tel quel, jamais « Nouveau » d'office. Pas d'« Annuler » : la décision défaite n'est
- * jamais reconstruite à partir de valeurs venues du navigateur (lot 11 : une fonction SQL gardera la copie côté serveur).
+ * jamais reconstruite à partir de valeurs venues du navigateur. Les décisions se défont par la base (tri_annuler_geste), pour
+ * la portée que l'écran a montrée (une entreprise, ou tout le groupe).
  */
 export async function remettreATrier(projectId: string, annonce: Annonce, entreprise: string | null): Promise<ApresReprise> {
   if (typeof projectId !== "string" || !UUID_RE.test(projectId)) return { error: "Chantier introuvable." };
   const lue = lireAnnonce(annonce);
   if (!lue) return { error: "Décision introuvable : rechargez la page." };
-  const [{ supabase }, choisie] = await Promise.all([requireUser(), entrepriseVerifiee(entreprise)]);
-  if (!choisie.ok) return { error: "Entreprise inconnue : rechargez la page." };
-  return remettreAvec(supabase, projectId, lue, choisie.id, revaliderChantier);
+  // La portée lue pour l'écran (annonce.pour) : une entreprise active, ou tout le groupe.
+  const [{ supabase }, choisie, portee] = await Promise.all([requireUser(), entrepriseVerifiee(entreprise), entrepriseVerifiee(lue.pour)]);
+  if (!choisie.ok || !portee.ok) return { error: "Entreprise inconnue : rechargez la page." };
+  return remettreAvec(supabase, projectId, { ...lue, pour: portee.id }, choisie.id, revaliderChantier);
 }
 
 function revaliderChantier(projectId: string) {

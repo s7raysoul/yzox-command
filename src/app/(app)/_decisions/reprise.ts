@@ -9,13 +9,18 @@ import { ENVOI_EN_COURS, etatEnvoi } from "@/offers/texte-envoi";
 // dans Gardé). Il est refusé, et l'écran ne le propose pas, dès que quelque chose est parti ou engagé : un envoi, un courrier
 // imprimé pour la poste ou posté, un devis, une relance, une rédaction par l'IA en cours.
 //
-// Ce que l'écran a montré est exactement ce qui sera touché : il envoie la décision affichée (son decided_at) et la signature
-// de chaque lettre et offre annoncée (identifiant et date de dernière modification). Si le serveur relit autre chose (une
-// décision prise entre-temps, une offre écrite par la rédaction du jour, une lettre modifiée dans un autre onglet), il refuse
-// sans rien toucher, et la page se relit.
+// Ce que l'écran a montré est exactement ce qui sera touché : il envoie la décision affichée (son decided_at, et la signature
+// de chaque décision par entreprise : entreprise, geste, date), la portée lue par le serveur (pour : une entreprise, ou tout le
+// groupe) et la signature de chaque lettre et offre annoncée (identifiant et date de dernière modification). Si le serveur relit
+// autre chose (une décision prise entre-temps, une offre écrite par la rédaction du jour, une lettre modifiée dans un autre
+// onglet), il refuse sans rien toucher, et la page se relit.
+//
+// Portée (lot 11, décision par entreprise) : avec une entreprise choisie, seules ses décisions et ses lettres sont défaites ;
+// en « Toutes », celles de tout le groupe. Les décisions se défont par la base (tri_annuler_geste, geste par geste), et celle
+// d'avant la v4.0 (pour tout le chantier) par l'ancien chemin, seulement en « Toutes ».
 
-/** Ce que l'écran a montré, envoyé tel quel au serveur : la décision et les lettres et offres annoncées (signatures). */
-export type Annonce = { decidedAt: string; brouillons: string[]; messages: string[] };
+/** Ce que l'écran a montré, envoyé tel quel au serveur : la décision, la portée et les lettres et offres annoncées (signatures). */
+export type Annonce = { decidedAt: string; decisions: string[]; pour: string | null; brouillons: string[]; messages: string[] };
 
 /**
  * Ce que l'écran montre d'une remise à trier possible : l'annonce, ce qui sera supprimé (compté par sorte), et ce que la
@@ -33,7 +38,14 @@ export type DecisionReprise = {
 };
 
 export type LignesReprise = {
+  /** La décision la plus récente de la portée (celle que l'écran dit). */
   decision: DecisionReprise | null;
+  /** Signatures des décisions de la portée (decisionSignature) : une décision prise ou défaite entre-temps les change. */
+  decisions?: string[];
+  /** La portée lue : une entreprise, ou null pour tout le groupe. */
+  pour?: string | null;
+  /** Ce qui empêche de remettre à trier pour cette portée (une décision qui vaut aussi pour d'autres…), dit tel quel. */
+  refusPortee?: string | null;
   /** send_error : la marque d'un envoi en suspens (« Envoi en cours ») se dit à part, jamais « déjà partie ». */
   brouillons: { id: string; kind: string; status: string; sent_at: string | null; updated_at: string; send_error?: string | null }[];
   messages: { id: string; status: string; sent_at: string | null; updated_at: string }[];
@@ -55,10 +67,17 @@ export function signature(l: { id: string; updated_at: string }) {
   return `${l.id}|${new Date(l.updated_at).toISOString()}`;
 }
 
+/** Signature d'une décision du Tri : son entreprise (ou tout le chantier), son geste et sa date. */
+export function decisionSignature(l: { company_id: string | null; geste: string; decided_at: string }) {
+  return `${l.company_id ?? "chantier"}|${l.geste}|${new Date(l.decided_at).toISOString()}`;
+}
+
 export type Bilan =
   | {
       ok: true;
       decidedAt: string;
+      decisions: string[];
+      pour: string | null;
       lettres: number;
       offres: number;
       lettresDeCote: number;
@@ -83,6 +102,8 @@ const memes = (a: readonly string[], b: readonly string[]) => a.length === b.len
 export function bilanReprise(l: LignesReprise, annonce: Annonce | null): Bilan {
   if (!l.decision) return { ok: false, raison: "rien", message: "Rien à défaire : ce chantier n'a pas de décision de tri." };
   if (annonce !== null && Date.parse(annonce.decidedAt) !== Date.parse(l.decision.decided_at)) return { ok: false, raison: "retrie", message: RETRIE };
+  if (annonce !== null && (!memes(annonce.decisions, l.decisions ?? []) || (annonce.pour ?? null) !== (l.pour ?? null))) return { ok: false, raison: "retrie", message: RETRIE };
+  if (l.refusPortee) return { ok: false, raison: "refus", message: l.refusPortee };
   // Un envoi seulement réservé (marque « Envoi en cours ») n'est pas « parti » : on dit ce qu'il en est.
   const suspendu = l.brouillons.find((b) => b.status === "envoye" && b.send_error === ENVOI_EN_COURS);
   if (suspendu) {
@@ -116,6 +137,8 @@ export function bilanReprise(l: LignesReprise, annonce: Annonce | null): Bilan {
   return {
     ok: true,
     decidedAt: l.decision.decided_at,
+    decisions: [...(l.decisions ?? [])],
+    pour: l.pour ?? null,
     offres: offres.filter((b) => b.status !== "ignore").length,
     offresDeCote: offres.filter((b) => b.status === "ignore").length,
     lettres: lettres.filter((b) => b.status !== "ignore").length + l.messages.filter((m) => m.status !== "ignore").length,
@@ -155,6 +178,8 @@ export function texteEffacements(d: DecisionReprise): string | null {
 export function repriseDe(b: Extract<Bilan, { ok: true }>): Reprise {
   return {
     decidedAt: b.decidedAt,
+    decisions: b.decisions,
+    pour: b.pour,
     brouillons: b.signatures.brouillons,
     messages: b.signatures.messages,
     lettres: b.lettres,
@@ -171,8 +196,11 @@ export function lireAnnonce(v: unknown): Annonce | null {
   const liste = (x: unknown) => (Array.isArray(x) && x.length <= 50 && x.every((s) => typeof s === "string" && s.length < 120) ? (x as string[]) : null);
   const brouillons = liste(a.brouillons);
   const messages = liste(a.messages);
-  if (typeof a.decidedAt !== "string" || Number.isNaN(Date.parse(a.decidedAt)) || !brouillons || !messages) return null;
-  return { decidedAt: a.decidedAt, brouillons, messages };
+  const decisions = liste(a.decisions ?? []);
+  const pour = a.pour ?? null;
+  if (typeof a.decidedAt !== "string" || Number.isNaN(Date.parse(a.decidedAt)) || !brouillons || !messages || !decisions) return null;
+  if (pour !== null && (typeof pour !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(pour))) return null;
+  return { decidedAt: a.decidedAt, decisions, pour: pour === null ? null : pour.toLowerCase(), brouillons, messages };
 }
 
 /** « 1 lettre en préparation et 3 lettres mises de côté seront supprimées » ; null s'il n'y a rien à supprimer. */
@@ -203,21 +231,23 @@ export function texteConfirmation(r: Pick<Reprise, "lettres" | "offres" | "lettr
 }
 
 /**
- * Les écritures, dans l'ordre : la décision d'abord (visée par son decided_at : si elle a changé, rien n'est touché), puis les
- * brouillons, puis les messages (un message supprimé vide le contact_id des brouillons qui y renvoient : on ne le supprime
- * qu'une fois ses brouillons partis). Chaque suppression ne vise que les lignes annoncées, à la date de modification relue, dans
- * les statuts supprimables, et compte ce qu'elle a supprimé : un compte différent (une lettre partie, imprimée ou retouchée
- * entre-temps) arrête tout. Dès qu'une étape échoue ou compte faux, tout ce qu'on a tenté de supprimer est remis à partir des
- * copies lues avant, messages d'abord puis brouillons (sans écraser une ligne encore là ; un brouillon resté en place retrouve le
- * lien vers son message s'il l'a perdu) : la remise se rejoue sans dommage, même quand la réponse d'une suppression s'est
- * perdue. La base ne permet pas une transaction depuis l'application : une fonction SQL est demandée (lot 11).
+ * Les écritures, dans l'ordre : les brouillons, puis les messages (un message supprimé vide le contact_id des brouillons qui y
+ * renvoient : on ne le supprime qu'une fois ses brouillons partis), puis les décisions en dernier (la base les défait geste par
+ * geste, sans retour possible : si elle refuse, les lettres sont encore là pour être remises). Chaque suppression ne vise que les
+ * lignes annoncées, à la date de modification relue, dans les statuts supprimables, et compte ce qu'elle a supprimé : un compte
+ * différent (une lettre partie, imprimée ou retouchée entre-temps) arrête tout. Dès qu'une étape échoue ou compte faux, tout ce
+ * qu'on a tenté de supprimer est remis à partir des copies lues avant, messages d'abord puis brouillons (sans écraser une ligne
+ * encore là ; un brouillon resté en place retrouve le lien vers son message s'il l'a perdu) : la remise se rejoue sans dommage,
+ * même quand la réponse d'une suppression s'est perdue. Une décision défaite en partie (plusieurs gestes, le second refusé) se
+ * dit « à moitié » : il faut alors vérifier ce chantier.
  */
 export type Ecritures = {
-  supprimerDecision: () => Promise<{ n: number; erreur: boolean }>;
   supprimerBrouillons: () => Promise<{ n: number; erreur: boolean }>;
   supprimerMessages: () => Promise<{ n: number; erreur: boolean }>;
+  /** Défait les décisions de la portée ; n : gestes défaits ; retrie : rien à défaire, quelqu'un a retrié entre-temps. */
+  defaireDecision: () => Promise<{ n: number; erreur: boolean; retrie?: boolean }>;
   /** Remet les lignes de ces sortes (copies lues avant), sans écraser celles qui existent encore. */
-  remettre: (quoi: { decision: boolean; messages: boolean; brouillons: boolean }) => Promise<{ erreur: boolean }>;
+  remettre: (quoi: { messages: boolean; brouillons: boolean }) => Promise<{ erreur: boolean }>;
 };
 
 export type Issue = { ok: true } | { ok: false; message: string; moitie?: boolean; etape?: "decision" | "brouillons" | "messages" };
@@ -226,22 +256,24 @@ const MOITIE = "La remise à trier a échoué en chemin : rechargez la page et v
 const CHANGE_EN_COURS = "Ce chantier a changé pendant l'opération : rien n'a été supprimé. Rechargez la page.";
 
 export async function appliquerReprise(e: Ecritures, attendus: { messages: number; brouillons: number }): Promise<Issue> {
-  const echec = async (etape: "decision" | "brouillons" | "messages", quoi: { decision: boolean; messages: boolean; brouillons: boolean }, message: string): Promise<Issue> => {
-    const r = await e.remettre(quoi);
-    return r.erreur ? { ok: false, message: MOITIE, moitie: true, etape } : { ok: false, message, etape };
+  const echec = async (etape: "decision" | "brouillons" | "messages", quoi: { messages: boolean; brouillons: boolean }, message: string, moitie = false): Promise<Issue> => {
+    const r = quoi.messages || quoi.brouillons ? await e.remettre(quoi) : { erreur: false };
+    return r.erreur || moitie ? { ok: false, message: MOITIE, moitie: true, etape } : { ok: false, message, etape };
   };
-  const d = await e.supprimerDecision();
-  // Réponse perdue : la décision a peut-être été supprimée ; elle est remise si elle manque.
-  if (d.erreur) return echec("decision", { decision: true, messages: false, brouillons: false }, "Rien n'a changé : réessayez.");
-  if (d.n === 0) return { ok: false, message: RETRIE };
   const b = attendus.brouillons > 0 ? await e.supprimerBrouillons() : { n: 0, erreur: false };
-  if (b.erreur) return echec("brouillons", { decision: true, messages: false, brouillons: true }, "Rien n'a changé : réessayez.");
-  if (b.n !== attendus.brouillons) return echec("brouillons", { decision: true, messages: false, brouillons: true }, CHANGE_EN_COURS);
+  if (b.erreur) return echec("brouillons", { messages: false, brouillons: true }, "Rien n'a changé : réessayez.");
+  if (b.n !== attendus.brouillons) return echec("brouillons", { messages: false, brouillons: true }, CHANGE_EN_COURS);
   const m = attendus.messages > 0 ? await e.supprimerMessages() : { n: 0, erreur: false };
-  if (m.erreur) return echec("messages", { decision: true, messages: true, brouillons: true }, "Rien n'a changé : réessayez.");
-  if (m.n !== attendus.messages) return echec("messages", { decision: true, messages: true, brouillons: true }, CHANGE_EN_COURS);
+  if (m.erreur) return echec("messages", { messages: true, brouillons: attendus.brouillons > 0 }, "Rien n'a changé : réessayez.");
+  if (m.n !== attendus.messages) return echec("messages", { messages: true, brouillons: attendus.brouillons > 0 }, CHANGE_EN_COURS);
+  const lettres = { messages: attendus.messages > 0, brouillons: attendus.brouillons > 0 };
+  const d = await e.defaireDecision();
+  if (d.retrie && d.n === 0) return echec("decision", lettres, RETRIE);
+  if (d.erreur) return echec("decision", lettres, "Rien n'a changé : réessayez.", d.n > 0);
+  if (d.n === 0) return echec("decision", lettres, RETRIE);
   return { ok: true };
 }
+
 
 /** Où le chantier est maintenant, après une remise à trier, dit en clair d'après la liste relue sur le serveur. */
 export function texteApresReprise(nom: string, apres: { liste: string | null; relu: boolean }): string {

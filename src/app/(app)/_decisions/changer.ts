@@ -10,13 +10,15 @@ export type Pas<U> = { undo: U; entreprises: string[] };
 /**
  * Comment « Changer » écrit, au moment de confirmer, à partir de ce qui a été figé à l'ouverture du panneau :
  * - deja_range : la décision en place n'est plus connue (rien à changer sans risque : on le dit, on relit la page) ;
- * - un_temps : appel d'offres, une seule écriture (keepProject réécrit la décision ; pas de message commun) ;
- * - deux_temps : mise à l'enquête, défaire toute la pile puis garder pour les nouvelles entreprises (le message commun et sa
- *   rédaction ne peuvent pas changer d'entreprises en place).
+ * - deux_temps : défaire toute la pile (chaque geste par son identifiant, lettres créées comprises) puis garder pour les
+ *   nouvelles entreprises. Depuis la décision par entreprise (lot 11), un « Garder » n'écrit que pour les entreprises qu'il
+ *   nomme : réécrire d'un seul temps laisserait gardée une entreprise décochée. Vrai aussi pour un appel d'offres (sorte).
+ * un_temps reste connu de pileApresChangement et etatApresEchec, mais n'est plus proposé.
  */
 export function planChangement(pile: readonly Pas<unknown>[] | null | undefined, sorte: string): "deja_range" | "un_temps" | "deux_temps" {
+  void sorte;
   if (!pile || pile.length === 0) return "deja_range";
-  return sorte === "appel_offres" ? "un_temps" : "deux_temps";
+  return "deux_temps";
 }
 
 /** La pile après un changement réussi. */

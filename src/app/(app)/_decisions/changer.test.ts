@@ -14,8 +14,12 @@ function serveur(echoue: string | null = null) {
 
 const garder: Pas<string> = { undo: "garder", entreprises: ["A", "B"] };
 
-test("garder puis changer (appel d'offres, une écriture), puis annuler : retour à trier, dans l'ordre", async () => {
-  assert.equal(planChangement([garder], "appel_offres"), "un_temps");
+test("changer : toujours défaire puis garder, appel d'offres compris (une entreprise décochée ne reste jamais gardée)", () => {
+  assert.equal(planChangement([garder], "appel_offres"), "deux_temps");
+  assert.equal(planChangement([garder], "enquete"), "deux_temps");
+});
+
+test("une pile de plusieurs pas, puis annuler : retour à trier, dans l'ordre", async () => {
   const pile = pileApresChangement([garder], "un_temps", "changement 1", ["A"]);
   assert.deepEqual(pile.map((p) => p.undo), ["garder", "changement 1"]);
   const s = serveur();

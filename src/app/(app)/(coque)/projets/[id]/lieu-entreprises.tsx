@@ -9,7 +9,7 @@ import { ScoreBadge } from "@/components/ui/score";
 import { longDateTime, relativeDateTime } from "@/lib/format";
 import { contactStatusBadge } from "@/app/(app)/tri/labels";
 import { CompanyActions, DraftJobsProvider, PrepareDraftButton } from "./company-actions";
-import { CommonMessageButton, TriageDecisionRow } from "./triage-decision";
+import { TriageDecisionRow } from "./triage-decision";
 
 const DRAFT_STATUS: Record<string, { label: string; tone: BadgeTone }> = {
   brouillon: { label: "Brouillon", tone: "neutral" },
@@ -105,19 +105,17 @@ export function LieuEntreprises({
 }) {
   const badge = common?.contact ? contactStatusBadge(common.contact.status, common.contact.sent_at, today) : null;
   // Le conteneur d'action du panneau ne passe pas à la ligne : le bouton seul y va, l'état du message sous la description.
-  const action = common ? (
-    common.contact ? (
-      <ButtonLink
-        href={common.href}
-        variant={common.contact.status === "envoye" || garderEnBarre ? "secondary" : "primary"}
-        size="sm"
-        icon={<MessagesSquare aria-hidden />}
-      >
-        Ouvrir le message commun
-      </ButtonLink>
-    ) : (
-      <CommonMessageButton projectId={projectId} companyIds={common.companyIds} href={common.href} />
-    )
+  // Une lettre par entreprise (décision du patron, 15.11.2026) : plus de nouveau message commun ; un message commun déjà créé
+  // reste ouvrable tel quel.
+  const action = common?.contact ? (
+    <ButtonLink
+      href={common.href}
+      variant={common.contact.status === "envoye" || garderEnBarre ? "secondary" : "primary"}
+      size="sm"
+      icon={<MessagesSquare aria-hidden />}
+    >
+      Ouvrir le message commun
+    </ButtonLink>
   ) : primary ? (
     <PrepareDraftButton projectId={projectId} companyId={primary.id} draftHref={primary.draftHref} label={tender ? "Préparer l'offre" : "Préparer avec l'IA"} />
   ) : null;

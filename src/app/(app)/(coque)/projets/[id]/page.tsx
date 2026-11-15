@@ -265,7 +265,8 @@ export default async function ProjectPage({
   const activeContact = contact && contact.status !== "ignore" ? contact : null;
   // Projet écarté ou reporté : rien à préparer tant que la décision n'est pas annulée (ligne « Décision »).
   const setAside = triage?.decision === "ecarter" || triage?.decision === "plus_tard";
-  const commonMessage = !isTender && (activeContact !== null || (messageCompanies.length >= 2 && !setAside));
+  // Une lettre par entreprise (décision du patron, 15.11.2026) : seul un message commun déjà créé est encore montré.
+  const commonMessage = !isTender && activeContact !== null;
   // Bouton principal : le message commun s'il est proposé, sinon l'entreprise la plus concernée sans brouillon.
   const primaryCompanyId =
     commonMessage || setAside ? undefined : offerCompanies.find((c) => !draftByCompany.has(c.id) && (matchScores.get(c.id) ?? 0) >= 2)?.id;

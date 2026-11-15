@@ -1,21 +1,33 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CHANGE, RETRIE, signature, type Annonce } from "./reprise";
+import { CHANGE, decisionSignature, RETRIE, signature, type Annonce } from "./reprise";
+import { decisionsDeLaPortee, REFUS_GESTE_PARTAGE, REFUS_MESSAGE_COMMUN, REFUS_TOUT_LE_CHANTIER, REFUS_VISA, type LigneDecision } from "./reprise-lecture";
 import { remettreAvec } from "./reprise-serveur";
 
 // remettreATrier (son cœur, remettreAvec) avec un faux client : une petite base en mémoire qui comprend les filtres utilisés
 // (in, eq, is), la suppression qui rend les lignes supprimées (select), l'insertion sans écraser (upsert ignoreDuplicates), la
 // clé étrangère des brouillons vers leur message (ON DELETE SET NULL), et un crochet « avant » pour simuler ce qui se passe
-// entre la lecture et les suppressions (une lettre qui part, passe « à imprimer », est retouchée, apparaît).
+// entre la lecture et les suppressions (une lettre qui part, passe « à imprimer », est retouchée, apparaît). tri_annuler_geste
+// retire les lignes d'entreprise d'un geste (P0002 s'il n'y en a plus) ; l'effacement de project_triage (ancien chemin) retire
+// les lignes du chantier, comme le déclencheur de la base.
 
 type Ligne = Record<string, unknown>;
 type Tables = Record<string, Ligne[]>;
 
 function fauxClient(tables: Tables, avant?: (table: string, tables: Tables) => void) {
   const supprimes: Record<string, number> = {};
+  const gestes: string[] = [];
   let crochetFait = false;
   const client = {
-    rpc() {
+    rpc(nom: string, args: Record<string, unknown>) {
+      if (nom === "tri_annuler_geste") {
+        const lignes = (tables.project_company_triage ??= []);
+        const vises = lignes.filter((l) => l.geste === args.p_geste && l.origine === "entreprise");
+        if (vises.length === 0) return Promise.resolve({ data: null, error: { code: "P0002", message: "rien à annuler : ce geste est déjà défait ou remplacé" } });
+        gestes.push(String(args.p_geste));
+        tables.project_company_triage = lignes.filter((l) => !vises.includes(l));
+        return Promise.resolve({ data: { n: vises.length, deja: 0, brouillons_rendus: 0, chantiers: [P] }, error: null });
+      }
       // Relecture du chantier (lireChantier) : il n'est sur aucune liste dans cette base en mémoire.
       const r = { eq: () => r, limit: () => Promise.resolve({ data: [], error: null }) };
       return r;
@@ -26,8 +38,10 @@ function fauxClient(tables: Tables, avant?: (table: string, tables: Tables) => v
       let aInserer: Ligne[] = [];
       let valeurs: Ligne = {};
       let cle = "id";
+      let une = false;
       const b = {
         select: () => b,
+        maybeSingle: () => ((une = true), b),
         order: () => b,
         limit: () => b,
         in: (col: string, vals: unknown[]) => (filtres.push((l) => vals.includes(l[col])), b),
@@ -49,6 +63,9 @@ function fauxClient(tables: Tables, avant?: (table: string, tables: Tables) => v
             supprimes[table] = (supprimes[table] ?? 0) + vises.length;
             // Clé étrangère offer_drafts.contact_id → project_contacts.id, ON DELETE SET NULL.
             if (table === "project_contacts") for (const d of tables.offer_drafts ?? []) if (vises.some((m) => m.id === d.contact_id)) d.contact_id = null;
+            // Déclencheur de project_triage : l'effacement (ancien chemin) retire toutes les lignes du chantier.
+            if (table === "project_triage")
+              tables.project_company_triage = (tables.project_company_triage ?? []).filter((l) => !vises.some((t) => t.project_id === l.project_id));
             return Promise.resolve({ data: vises, error: null }).then(resoudre);
           }
           if (mode === "modifier") {
@@ -60,23 +77,43 @@ function fauxClient(tables: Tables, avant?: (table: string, tables: Tables) => v
             lignes.push(...nouvelles.map((n) => ({ ...n })));
             return Promise.resolve({ data: nouvelles, error: null }).then(resoudre);
           }
+          if (une) return Promise.resolve({ data: vises[0] ? { ...vises[0] } : null, error: null }).then(resoudre as never);
           return Promise.resolve({ data: vises.map((l) => ({ ...l })), error: null }).then(resoudre);
         },
       };
       return b;
     },
   };
-  return { client: client as never, supprimes };
+  return { client: client as never, supprimes, gestes };
 }
 
 const P = "00000000-0000-4000-8000-0000000000a1";
 const DECIDE = "2026-11-15T09:00:00.000Z";
 const MODIF = "2026-11-15T08:00:00.000Z";
 
-/** Un chantier gardé, avec un message commun prêt et deux brouillons qui y renvoient (contact_id). */
+const C1 = "00000000-0000-4000-8000-0000000000c1";
+const C2 = "00000000-0000-4000-8000-0000000000c2";
+const ligneTri = (company_id: string | null, geste: string, extra: Record<string, unknown> = {}) => ({
+  project_id: P,
+  company_id,
+  decision: "garder",
+  cochees: [],
+  reason: null,
+  note: null,
+  snooze_until: null,
+  snooze_until_permit: false,
+  liasse: null,
+  geste,
+  origine: "entreprise",
+  decided_at: DECIDE,
+  ...extra,
+});
+
+/** Un chantier gardé pour c1, avec un message commun prêt et deux brouillons qui y renvoient (contact_id). */
 function base(): Tables {
   return {
-    project_triage: [{ project_id: P, decision: "garder", decided_at: DECIDE, company_ids: ["c1"] }],
+    project_triage: [{ project_id: P, decision: "garder", decided_at: DECIDE, company_ids: [C1] }],
+    project_company_triage: [ligneTri(C1, "g1")],
     offer_drafts: [
       { id: "d1", project_id: P, kind: "prise_de_contact", status: "brouillon", sent_at: null, updated_at: MODIF, contact_id: "m1" },
       { id: "d2", project_id: P, kind: "prise_de_contact", status: "pret", sent_at: null, updated_at: MODIF, contact_id: "m1" },
@@ -89,6 +126,8 @@ function base(): Tables {
 }
 const ANNONCE: Annonce = {
   decidedAt: DECIDE,
+  decisions: [decisionSignature({ company_id: C1, geste: "g1", decided_at: DECIDE })],
+  pour: null,
   brouillons: ["d1", "d2"].map((id) => signature({ id, updated_at: MODIF })),
   messages: [signature({ id: "m1", updated_at: MODIF })],
 };
@@ -98,7 +137,7 @@ test("remettreATrier : supprime exactement ce qui était annoncé, et rend la li
   const tables = base();
   const { client } = fauxClient(tables);
   assert.deepEqual(await remettreAvec(client, P, ANNONCE, null, sansRevalider), { liste: null, relu: true });
-  assert.deepEqual([tables.project_triage.length, tables.offer_drafts.length, tables.project_contacts.length], [0, 0, 0]);
+  assert.deepEqual([tables.project_company_triage.length, tables.offer_drafts.length, tables.project_contacts.length], [0, 0, 0]);
 });
 
 test("remettreATrier : une offre apparue ou une décision prise après l'affichage fait refuser, sans rien toucher", async () => {
@@ -119,7 +158,7 @@ test("remettreATrier : un message passé « à imprimer » pendant l'opération 
   const r = await remettreAvec(client, P, ANNONCE, null, sansRevalider);
   assert.match("error" in r ? r.error : "", /a changé pendant l'opération/);
   assert.equal(tables.project_contacts[0]?.status, "a_imprimer", "la lettre à imprimer est intacte");
-  assert.equal(tables.project_triage.length, 1, "la décision est remise");
+  assert.equal(tables.project_company_triage.length, 1, "la décision n'est pas touchée");
   // Les brouillons, supprimés avant les messages, sont remis tels qu'ils étaient : chacun renvoie encore à son message.
   assert.deepEqual(
     tables.offer_drafts.map((d) => [d.id, d.contact_id]).sort(),
@@ -140,7 +179,7 @@ test("remettreATrier : un brouillon réservé pour l'envoi pendant l'opération 
   const d2 = tables.offer_drafts.find((d) => d.id === "d2")!;
   assert.deepEqual([d2.status, d2.contact_id], ["envoye", "m1"], "le brouillon réservé garde son état et son lien");
   assert.equal(tables.offer_drafts.find((d) => d.id === "d1")?.contact_id, "m1", "d1 est remis avec son lien");
-  assert.equal(tables.project_triage.length, 1);
+  assert.equal(tables.project_company_triage.length, 1, "la décision n'est pas touchée");
 });
 
 test("remettreATrier : une ligne datée d'un envoi n'est jamais supprimée, même dans un statut supprimable (filtre sent_at)", async () => {
@@ -178,7 +217,7 @@ test("remettreATrier : une lettre retouchée pendant l'opération n'est pas supp
   assert.equal(tables.offer_drafts.length, 2, "d1 remis, d2 jamais supprimé");
   assert.equal(tables.offer_drafts.find((d) => d.id === "d2")?.updated_at, "2026-11-15T09:40:00.000Z", "la retouche est gardée");
   assert.equal(tables.project_contacts.length, 1);
-  assert.equal(tables.project_triage.length, 1);
+  assert.equal(tables.project_company_triage.length, 1, "la décision n'est pas touchée");
 });
 
 test("remise en état : un brouillon resté en place qui a perdu son lien vers son message le retrouve", async () => {
@@ -206,7 +245,7 @@ test("remettreATrier : un brouillon passé « envoyé » sans date ni retouche n
   assert.match("error" in r ? r.error : "", /a changé pendant l'opération/);
   assert.equal(tables.offer_drafts.find((d) => d.id === "d2")?.status, "envoye", "le brouillon envoyé est intact");
   assert.equal(tables.project_contacts.length, 1, "le message n'a pas été supprimé");
-  assert.equal(tables.project_triage.length, 1, "la décision est remise");
+  assert.equal(tables.project_company_triage.length, 1, "la décision n'est pas touchée");
 });
 
 test("remettreATrier : un brouillon rattaché à un autre chantier n'est pas supprimé (filtre project_id)", async () => {
@@ -219,5 +258,72 @@ test("remettreATrier : un brouillon rattaché à un autre chantier n'est pas sup
   const r = await remettreAvec(client, P, ANNONCE, null, sansRevalider);
   assert.match("error" in r ? r.error : "", /a changé pendant l'opération/);
   assert.equal(tables.offer_drafts.find((d) => d.id === "d1")?.project_id, AUTRE, "le brouillon de l'autre chantier est intact");
-  assert.equal(tables.project_triage.length, 1);
+  assert.equal(tables.project_company_triage.length, 1, "la décision n'est pas touchée");
+});
+
+test("remettreATrier pour une entreprise : seul son geste est défait, seules ses lettres sont supprimées", async () => {
+  const tables = base();
+  tables.project_contacts = [];
+  tables.project_company_triage.push(ligneTri(C2, "g2"));
+  tables.offer_drafts = [
+    { id: "d1", project_id: P, company_id: C1, kind: "prise_de_contact", status: "brouillon", sent_at: null, updated_at: MODIF, contact_id: null },
+    { id: "d2", project_id: P, company_id: C2, kind: "prise_de_contact", status: "brouillon", sent_at: null, updated_at: MODIF, contact_id: null },
+  ];
+  const { client, gestes } = fauxClient(tables);
+  const annonce: Annonce = {
+    decidedAt: DECIDE,
+    decisions: [decisionSignature({ company_id: C1, geste: "g1", decided_at: DECIDE })],
+    pour: C1,
+    brouillons: [signature({ id: "d1", updated_at: MODIF })],
+    messages: [],
+  };
+  assert.deepEqual(await remettreAvec(client, P, annonce, C1, sansRevalider), { liste: null, relu: true });
+  assert.deepEqual(gestes, ["g1"]);
+  assert.deepEqual(tables.project_company_triage.map((l) => l.company_id), [C2], "la décision de C2 reste");
+  assert.deepEqual(tables.offer_drafts.map((d) => d.id), ["d2"], "la lettre de C2 reste");
+});
+
+test("remettreATrier pour tout le groupe : chaque geste est défait, puis la décision de l'ancien chemin par lui", async () => {
+  const tables = base();
+  tables.project_contacts = [];
+  tables.offer_drafts = [];
+  // Ancien Tri : gardé pour tout le chantier (cochée C1) ; puis C2 a écarté seule (v4.0).
+  tables.project_company_triage = [ligneTri(null, "ancien", { origine: "ancien_tri", cochees: [C1] }), ligneTri(C2, "g2", { decision: "ecarter", reason: "trop_loin", decided_at: "2026-11-15T09:30:00.000Z" })];
+  const { client, gestes } = fauxClient(tables);
+  const annonce: Annonce = {
+    decidedAt: "2026-11-15T09:30:00.000Z",
+    decisions: tables.project_company_triage.map((l) => decisionSignature(l as never)),
+    pour: null,
+    brouillons: [],
+    messages: [],
+  };
+  assert.deepEqual(await remettreAvec(client, P, annonce, null, sansRevalider), { liste: null, relu: true });
+  assert.deepEqual(gestes, ["g2"]);
+  assert.deepEqual([tables.project_company_triage.length, tables.project_triage.length], [0, 0]);
+});
+
+test("remettreATrier : une décision prise ou défaite après l'affichage fait refuser, sans rien toucher", async () => {
+  const tables = base();
+  const { client, supprimes } = fauxClient(tables);
+  const r = await remettreAvec(client, P, { ...ANNONCE, decisions: [decisionSignature({ company_id: C1, geste: "autre", decided_at: DECIDE })] }, null, sansRevalider);
+  assert.deepEqual(r, { error: RETRIE });
+  assert.deepEqual(supprimes, {});
+});
+
+test("portée d'une remise à trier : ce qui vaut aussi pour d'autres se refuse pour une seule entreprise", () => {
+  const d = (company_id: string | null, geste: string, extra: Partial<LigneDecision> = {}) => ligneTri(company_id, geste, extra) as unknown as LigneDecision;
+  // Sa ligne, seule à son geste : défaite pour elle.
+  assert.deepEqual(decisionsDeLaPortee([d(C1, "g1"), d(C2, "g2")], C1), { vues: [d(C1, "g1")], refus: null });
+  // Un geste pris pour deux entreprises ensemble.
+  assert.equal(decisionsDeLaPortee([d(C1, "g"), d(C2, "g")], C1).refus, REFUS_GESTE_PARTAGE);
+  assert.equal(decisionsDeLaPortee([d(C1, "g"), d(C2, "g")], null).refus, null, "pour tout le groupe : possible");
+  // Une décision pour tout le chantier (ancien Tri), sous la sienne ou seule.
+  assert.equal(decisionsDeLaPortee([d(null, "ancien", { origine: "ancien_tri" })], C1).refus, REFUS_TOUT_LE_CHANTIER);
+  assert.equal(decisionsDeLaPortee([d(null, "ancien", { origine: "ancien_tri", decision: "ecarter" }), d(C1, "g1")], C1).refus, REFUS_TOUT_LE_CHANTIER);
+  // Gardé pour tout le chantier, pour d'autres cochées : rien de décidé pour elle.
+  assert.deepEqual(decisionsDeLaPortee([d(null, "ancien", { origine: "ancien_tri", cochees: [C2] })], C1), { vues: [], refus: null });
+  // Une mise de côté en bloc de la v4.0 : jamais seule (son visa vaut pour d'autres chantiers).
+  assert.equal(decisionsDeLaPortee([d(C1, "v", { liasse: "v", decision: "plus_tard" })], C1).refus, REFUS_VISA);
+  assert.equal(decisionsDeLaPortee([d(C1, "v", { liasse: "v", decision: "plus_tard" })], null).refus, REFUS_VISA);
+  assert.equal(REFUS_MESSAGE_COMMUN.includes("« Toutes »"), true);
 });

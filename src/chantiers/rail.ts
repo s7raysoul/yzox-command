@@ -97,6 +97,12 @@ export type EntrepriseConcernee = {
    * hors_metier (appel d'offres dont aucun lot officiel n'est de ses métiers) ; peu_pertinente (score sous 2, ou aucun).
    */
   nonCochee: NonCochee | null;
+  /**
+   * La décision du Tri qui vaut pour elle (la sienne, sinon celle de tout le chantier ; « non_retenue » : gardé par l'ancien
+   * Tri pour d'autres entreprises), et le geste qui l'a écrite. Absents d'une ligne lue sans chantiers_page.
+   */
+  decision?: "garder" | "ecarter" | "plus_tard" | "non_retenue" | null;
+  geste?: string | null;
 };
 
 export type NonCochee = "inactive" | "deja_envoye" | "hors_metier" | "peu_pertinente";
@@ -382,6 +388,7 @@ export function lireLigne(row: LigneBrute): LigneChantier {
 
 const STATUTS = new Set<string>(STATUTS_DEVIS);
 const NON_COCHEES_CODES = new Set<string>(Object.keys(NON_COCHEES));
+const DECISIONS_TRI = new Set<string>(["garder", "ecarter", "plus_tard", "non_retenue"]);
 
 /** Sorte de la lettre à ouvrir : jamais devinée (nulle ou inconnue : erreur). */
 function lireSorteLettre(value: string | null | undefined): "offre" | "prise_de_contact" | "message_commun" {
@@ -449,6 +456,8 @@ function lireEntreprises(value: unknown): EntrepriseConcernee[] {
       cochee: e.cochee,
       objet: e.objet,
       nonCochee: code<NonCochee>(typeof e.non_cochee === "string" ? e.non_cochee : null, NON_COCHEES_CODES, "raison de non-cochage"),
+      decision: typeof e.decision === "string" && DECISIONS_TRI.has(e.decision) ? (e.decision as EntrepriseConcernee["decision"]) : null,
+      geste: typeof e.geste === "string" ? e.geste : null,
     };
   });
 }

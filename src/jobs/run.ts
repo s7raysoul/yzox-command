@@ -29,6 +29,11 @@ type Payload = {
   architectId?: string;
   quoteId?: string;
   test?: boolean;
+  /**
+   * « draft » lancée par « Garder » (une lettre par entreprise) : seulement si l'entreprise n'a encore aucun brouillon sur ce
+   * chantier (jamais un remplacement), et seulement si le chantier est encore gardé pour elle quand la rédaction finit.
+   */
+  nouveau?: boolean;
   /** Collecte lancée par une tâche « daily » : la dernière du lot envoie l'alerte des nouveaux projets. */
   daily?: string;
   /**
@@ -108,6 +113,13 @@ export async function executeJob(
         result = await processDossier(payload.projectId!, payload.paths ?? [], job.created_by);
         break;
       case "draft": {
+        // « Garder » : la lettre de l'entreprise, si elle n'en a pas encore et si le chantier est toujours gardé pour elle.
+        if (payload.nouveau) {
+          const { error, skipped } = await createDraft(supabase, payload.projectId!, payload.companyId!, job.created_by, { onlyNew: true, siGarde: true });
+          if (error) throw new Error(error);
+          result = { projectId: payload.projectId, companyId: payload.companyId, ...(skipped ? { skipped: true } : {}) };
+          break;
+        }
         // Bouton « Préparer » ou « Régénérer » : demande explicite, confirmée dans la page pour un message déjà envoyé.
         const { error } = await createDraft(supabase, payload.projectId!, payload.companyId!, job.created_by, { replaceSent: true });
         if (error) throw new Error(error);

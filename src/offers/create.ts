@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { validDocuments } from "@/documents/expiring";
 import type { Database, Json } from "@/lib/database.types";
+import { decisionPour, parChantier, type LigneTri } from "@/triage/decisions-lues";
 import { draftOffer, type OfferKind } from "./draft";
 import { ENVOI_EN_COURS, etatEnvoi } from "./texte-envoi";
 
@@ -20,7 +21,19 @@ type DraftOptions = {
   replaceSent?: boolean;
   /** La rédaction par l'IA (les tests en passent une fausse : aucun appel réel). */
   rediger?: typeof draftOffer;
+  /**
+   * Lettre lancée par « Garder » : enregistrée seulement si le chantier est encore gardé pour cette entreprise quand la
+   * rédaction finit (un « Annuler » pendant la rédaction l'arrête : aucune lettre n'apparaît après coup).
+   */
+  siGarde?: boolean;
 };
+
+/** Le chantier est-il gardé pour cette entreprise (sa décision, sinon celle de tout le chantier) ? Une lecture manquée : non. */
+export async function gardePourEntreprise(supabase: SupabaseClient<Database>, projectId: string, companyId: string): Promise<boolean> {
+  const { data, error } = await supabase.from("project_company_triage").select("project_id, company_id, decision, cochees").eq("project_id", projectId);
+  if (error) return false;
+  return decisionPour((data ?? []) as LigneTri[], companyId)?.decision === "garder";
+}
 
 /**
  * Refus de régénérer une offre qui porte la marque d'envoi (le texte doit rester celui qui part, ou est peut-être parti) :
@@ -36,7 +49,7 @@ export async function createDraft(
   projectId: string,
   companyId: string,
   userId: string | null,
-  { onlyNew = false, replaceSent = false, rediger = draftOffer }: DraftOptions = {},
+  { onlyNew = false, replaceSent = false, rediger = draftOffer, siGarde = false }: DraftOptions = {},
 ): Promise<{ error?: string; skipped?: boolean }> {
   const { data: existing, error: existingError } = await supabase
     .from("offer_drafts")
@@ -46,6 +59,7 @@ export async function createDraft(
     .maybeSingle();
   if (existingError) return { error: "Lecture du brouillon existant impossible." };
   if (existing && onlyNew) return { skipped: true };
+  if (siGarde && !(await gardePourEntreprise(supabase, projectId, companyId))) return { skipped: true };
   if (existing?.send_error === ENVOI_EN_COURS) {
     return { error: etatEnvoi({ ...existing, status: "envoye" }) === "en_cours" ? REFUS_EN_COURS : REFUS_NON_CONFIRME };
   }
@@ -111,6 +125,8 @@ export async function createDraft(
       await supabase.from("follow_ups").delete().eq("draft_id", existing.id);
       return {};
     }
+    // Lettre de « Garder » : plus gardé pour l'entreprise (geste annulé pendant la rédaction) : rien n'est enregistré.
+    if (siGarde && !(await gardePourEntreprise(supabase, projectId, companyId))) return { skipped: true };
     // Aucune offre au départ : on crée, sans jamais écraser un brouillon apparu entre-temps (une autre rédaction, un autre
     // écran, voire un envoi déjà parti de ce brouillon).
     const { data: cree, error } = await supabase
@@ -177,20 +193,25 @@ export async function prepareTopDrafts(
     const ids = [...new Set((matches ?? []).flatMap((m) => (m.project_id ? [m.project_id] : [])))];
 
     // Brouillons existants des seuls projets candidats : une lecture de tous les brouillons de l'entreprise
-    // serait tronquée à 1000 lignes et ferait régénérer des brouillons déjà envoyés. Même lecture pour le tri (écartés,
-    // reportés) et les messages communs actifs (tout statut sauf « ignore »).
+    // serait tronquée à 1000 lignes et ferait régénérer des brouillons déjà envoyés. Même lecture pour le tri (décisions par
+    // entreprise : écartés ou reportés pour elle) et les messages communs actifs (tout statut sauf « ignore »).
     const done = new Set<string>();
     for (let i = 0; i < ids.length; i += CHUNK) {
       const chunk = ids.slice(i, i + CHUNK);
       const [drafts, triage, contacts] = await Promise.all([
         supabase.from("offer_drafts").select("project_id").eq("company_id", company.id).in("project_id", chunk),
-        supabase.from("project_triage").select("project_id").in("decision", ["ecarter", "plus_tard"]).in("project_id", chunk),
+        supabase.from("project_company_triage").select("project_id, company_id, decision, cochees").in("project_id", chunk),
         supabase.from("project_contacts").select("project_id").neq("status", "ignore").in("project_id", chunk),
       ]);
       if (drafts.error) throw new Error(`Lecture des brouillons impossible : ${drafts.error.message}`);
       if (triage.error) throw new Error(`Lecture du tri impossible : ${triage.error.message}`);
       if (contacts.error) throw new Error(`Lecture des messages communs impossible : ${contacts.error.message}`);
-      for (const d of [...(drafts.data ?? []), ...(triage.data ?? []), ...(contacts.data ?? [])]) done.add(d.project_id);
+      for (const d of [...(drafts.data ?? []), ...(contacts.data ?? [])]) done.add(d.project_id);
+      // Écarté ou reporté pour cette entreprise (sa décision, sinon celle de tout le chantier) : pas de brouillon pour elle.
+      for (const [projectId, lignes] of parChantier((triage.data ?? []) as LigneTri[])) {
+        const pour = decisionPour(lignes, company.id)?.decision;
+        if (pour === "ecarter" || pour === "plus_tard") done.add(projectId);
+      }
     }
     for (const projectId of ids.filter((id) => !done.has(id)).slice(0, perCompany)) {
       todo.push({ projectId, companyId: company.id });
