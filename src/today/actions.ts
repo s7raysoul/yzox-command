@@ -83,13 +83,15 @@ export async function setWorksStart(
 }
 
 /**
- * « Ne pas l'envoyer » (chose à faire « Envoyez le devis de … ») : un devis prêt jamais envoyé, ni gagné ni perdu, est
- * classé perdu et quitte le plan du jour. Il n'entre ni dans le Suivi ni dans les statistiques (envoyés seulement) ; envoyé
- * plus tard, il rouvre son suivi.
+ * « Ne pas l'envoyer » (devis prêt jamais envoyé) : le devis est classé perdu et ne revient plus parmi les choses à faire. Il
+ * n'entre ni dans le Suivi ni dans les statistiques (envoyés seulement) ; envoyé plus tard, il rouvre son suivi. avant : son
+ * résultat et sa date d'avant, à rendre à undoDismissReadyQuote pour « Annuler ».
  */
-export async function dismissReadyQuote(quoteId: string): Promise<ActionResult> {
+export async function dismissReadyQuote(quoteId: string): Promise<ActionResult & { avant?: { outcome: string | null; date: string | null } }> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
+  const { data: lu } = await supabase.from("quotes").select("outcome, outcome_updated_at").eq("id", quoteId).maybeSingle();
+  if (!lu) return { error: "Devis introuvable." };
   const { data, error } = await supabase
     .from("quotes")
     .update({ outcome: "perdu", outcome_updated_at: new Date().toISOString() })
@@ -102,5 +104,28 @@ export async function dismissReadyQuote(quoteId: string): Promise<ActionResult> 
   if (!data?.length) return { error: "Ce devis a déjà été envoyé ou classé." };
   // La mise en page compte aussi les choses à faire (pastille de l'icône de l'application).
   revalidatePath("/", "layout");
-  return { message: "Noté : ce devis ne sera pas proposé à l'envoi." };
+  return { message: "Noté : ce devis ne sera pas proposé à l'envoi.", avant: { outcome: lu.outcome, date: lu.outcome_updated_at } };
+}
+
+/**
+ * « Annuler » de « Ne pas l'envoyer » : le devis reprend son résultat et sa date d'avant (pas l'heure de l'annulation), s'il est
+ * toujours classé perdu et jamais envoyé.
+ */
+export async function undoDismissReadyQuote(quoteId: string, avant: string | null, date: string | null): Promise<ActionResult> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
+  const resultats = ["en_attente", "reponse", "visite", "devis"];
+  if (avant !== null && !resultats.includes(avant)) return { error: "Annulation impossible." };
+  if (date !== null && Number.isNaN(Date.parse(date))) return { error: "Annulation impossible." };
+  const { data, error } = await supabase
+    .from("quotes")
+    .update({ outcome: avant, outcome_updated_at: date })
+    .eq("id", quoteId)
+    .eq("outcome", "perdu")
+    .is("sent_at", null)
+    .select("id");
+  if (error) return { error: "Annulation impossible : réessayez." };
+  if (!data?.length) return { error: "Ce devis a changé entre-temps : rien n'a été annulé." };
+  revalidatePath("/", "layout");
+  return { message: "Le devis revient parmi les choses à faire." };
 }

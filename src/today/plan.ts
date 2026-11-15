@@ -20,6 +20,7 @@ import {
   type DayCounts,
   type DayCountsBase,
   type DayPlan,
+  type Geste,
   type LastWin,
   type Stakes,
   type TriDecision,
@@ -345,6 +346,57 @@ export async function readPlanCompanies(client: Client) {
 }
 
 export type PlanCompanyRow = Awaited<ReturnType<typeof readPlanCompanies>>[number];
+
+/** Sortes de rappels que l'écran Aujourd'hui montre dans « Aussi à faire » : celles que le rail des chantiers ne porte pas. */
+export const SORTES_RAPPELS = ["signe", "relu", "sans_suite", "part_non_envoyee", "mise_en_route", "documents"] as const;
+
+/**
+ * Les rappels de « Aussi à faire » (écran Aujourd'hui), et seulement eux : une lecture des choses à faire une par une
+ * (day_gestures), puis le détail des devis et envois qu'elles visent, et les documents qui expirent quand il y en a. Ni enjeux,
+ * ni décisions du Tri, ni collecte, ni dernier chantier gagné, ni messages : l'écran ne les montre pas (ou les lit dans le rail).
+ * counts et companies : déjà lancés par la mise en page dans la même requête.
+ */
+export async function computeRappels(
+  client: Client,
+  now: Date,
+  counts: Promise<DayCounts>,
+  companies: Promise<PlanCompanyRow[]>,
+  entreprise: string | null,
+): Promise<Geste[]> {
+  const today = todayZurich(now);
+  const sortes = new Set<string>(SORTES_RAPPELS);
+  const [dayCounts, gestures, companyRows] = await Promise.all([
+    counts,
+    client.rpc("day_gestures", { p_today: today, p_company: entreprise ?? undefined }),
+    companies,
+  ]);
+  fail("des choses à faire", gestures.error);
+  const rows = (gestures.data ?? [])
+    .map((r) => ({ ...r, company_id: (r.company_id as string | null) ?? null }))
+    .filter((r) => sortes.has(r.kind));
+  const ids = (ref: string) => rows.filter((r) => r.ref === ref).map((r) => r.id);
+  const [quotes, envois, documents] = await Promise.all([
+    quotesById(client, ids("devis")),
+    envoisById(client, ids("envoi")),
+    dayCounts.documents_expiring > 0 ? expiring(client, today, entreprise) : Promise.resolve([]),
+  ]);
+  const marks = companyMarksFrom(companyRows);
+  return buildGestures({
+    today,
+    counts: dayCounts,
+    rows,
+    companies: companyRows,
+    letters: new Map([...marks].map(([id, mark]) => [id, mark.letters])),
+    quotes,
+    envois,
+    kept: [],
+    messages: [],
+    ready: [],
+    documents,
+    tri: triFromCounts(dayCounts, today, []),
+    entreprise,
+  }).filter((g) => sortes.has(g.kind));
+}
 
 /**
  * Plan du jour complet : choses à faire classées, enjeux, progression du Tri, dernier chantier gagné, état de la collecte.

@@ -13,6 +13,8 @@ import { Bouton, BoutonRond } from "./bouton";
 import { Carte } from "./carte";
 import { ProgressionChantier, RailEtapes } from "./etapes";
 import { Ligne } from "./ligne";
+import { LigneADecider } from "./ligne-a-decider";
+import { OptionCase } from "./panneau";
 
 // Pièces v4 (lot 1a, maquette D) : rendues sans navigateur, et quelques règles lues dans les fichiers du kit et de la coque.
 
@@ -22,6 +24,8 @@ const walk = (dir: string): string[] =>
   readdirSync(join(SRC, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]));
 const sources = (dir: string) => walk(dir).filter((p) => /\.tsx?$/.test(p) && !p.endsWith(".test.ts"));
 const KIT = sources("kit");
+// Écran Aujourd'hui (lot 2) : construit avec les pièces v4, mêmes règles que la coque (sa page garde son titre d'onglet).
+const AUJOURDHUI = [...sources("app/(app)/(coque)/_aujourdhui"), "app/(app)/(coque)/page.tsx"];
 const COQUE = [...sources("app/(app)/_coque"), ...sources("app/(app)/(coque)/chercher"), "app/(app)/(coque)/layout.tsx", "app/(app)/(plein-ecran)/layout.tsx", "brand/marque.tsx"];
 
 test("nomCourt : le nom court s'il existe, sinon le métier trouvé dans le nom, sinon le nom", () => {
@@ -41,7 +45,7 @@ test("le kit v4 ne dépend jamais du kit v3 (le lot « ménage » supprimera src
 
 test("kit et coque v4 : ni couleur en dur, ni variante dark:, ni texte sous 14 px", () => {
   const found: string[] = [];
-  for (const p of [...KIT, ...COQUE]) {
+  for (const p of [...KIT, ...COQUE, ...AUJOURDHUI]) {
     const code = read(p);
     if (/#[0-9a-fA-F]{6}\b|\b(rgb|hsl)a?\(/.test(code)) found.push(`${p} : couleur en dur`);
     if (/(^|[^A-Za-z0-9_-])dar[k]:/.test(code)) found.push(`${p} : dark:`);
@@ -163,7 +167,7 @@ const YZOX_PERMIS: { nom: string; fichier: string; textes: string[] }[] = [
  * « Erigo » écrit en dur, permis provisoirement. À RETIRER QUAND L'ÉCRAN AUJOURD'HUI EST INTÉGRÉ : son titre d'onglet
  * (« Aujourd'hui — Erigo ») passera par NOM_APPLICATION. Le test échoue dès que l'exception ne sert plus, pour qu'on la retire.
  */
-const ERIGO_EN_DUR_PROVISOIRE = ["src/app/(app)/(coque)/page.tsx"];
+const ERIGO_EN_DUR_PROVISOIRE: string[] = [];
 
 test("plus aucun « Yzox » dans le code, quelle que soit la casse, hors identifiants techniques nommés", () => {
   const trouves = FICHIERS_TEXTE.filter((p) => {
@@ -220,6 +224,38 @@ test("ligne décidée : les ronds laissent la place à l'état, la ligne reste e
   assert.match(garde, /relative z-10 flex h-12 w-26/);
   assert.match(renderToStaticMarkup(createElement(Ligne, { titre: "A", actions, decision: "ecarte" })), /opacity-60[\s\S]*Écarté/);
   assert.match(renderToStaticMarkup(createElement(Ligne, { titre: "A", actions, surTuile: true })), /bg-carte text-encre/);
+  // « Plus tard » : pâli comme écarté, avec son propre mot ; un geste qui précise la décision se pose sous l'état.
+  assert.match(renderToStaticMarkup(createElement(Ligne, { titre: "A", actions, decision: "plus_tard" })), /opacity-60[\s\S]*Plus tard/);
+  const changer = renderToStaticMarkup(
+    createElement(Ligne, { titre: "A", actions, decision: "garde", apresDecision: createElement("button", { type: "button" }, "Changer") }),
+  );
+  assert.match(changer, /relative z-10 flex w-26[^"]*flex-col[\s\S]*Gardé[\s\S]*Changer/);
+});
+
+test("ligne : l'entreprise passe à la ligne (jamais coupée), ✕ ✓ sous le texte sous 360 px, une action ronde seule", () => {
+  const actions = { ecarter: { label: "Écarter A", onClick: () => {} }, garder: { label: "Garder A", onClick: () => {} } };
+  const avec = renderToStaticMarkup(createElement(Ligne, { titre: "A", detail: "Charpente et Chauffage", actions }));
+  assert.match(avec, /max-\[359px\]:flex-wrap/);
+  assert.match(avec, /font-semibold text-encre \[overflow-wrap:anywhere\]">Charpente et Chauffage/);
+  assert.doesNotMatch(avec, /truncate text-second font-semibold/);
+  const entier = renderToStaticMarkup(createElement(Ligne, { titre: "A", sousTitre: "Un très long titre", sousTitreEntier: true }));
+  assert.doesNotMatch(entier, /line-clamp-2|truncate text-second/);
+  const ronde = renderToStaticMarkup(createElement(Ligne, { titre: "Devis", href: "/x", actionRonde: { icone: Plus, label: "Ne pas envoyer le devis", onClick: () => {} } }));
+  assert.match(ronde, /relative z-10[^"]*"><button type="button" aria-label="Ne pas envoyer le devis"/);
+});
+
+test("panneau : le focus d'ouverture va sur « Fermer », jamais sur un choix qui décide", () => {
+  const code = readFileSync(join(SRC, "kit/panneau.tsx"), "utf8");
+  assert.match(code, /querySelector<HTMLElement>\("\[data-autofocus\]"\) \?\? dialog\.querySelector<HTMLElement>\("\[data-fermer\]"\)/);
+  assert.match(code, /data-fermer/);
+  assert.doesNotMatch(readFileSync(join(SRC, "app/(app)/(coque)/_aujourdhui/decisions.tsx"), "utf8"), /data-autofocus/);
+});
+
+test("panneau : une option à cocher est lue comme une case, cochée ou non", () => {
+  const coche = renderToStaticMarkup(createElement(OptionCase, { icone: Plus, titre: "Chauffage", coche: true, onBasculer: () => {} }));
+  assert.match(coche, /role="checkbox"/);
+  assert.match(coche, /aria-checked="true"/);
+  assert.match(renderToStaticMarkup(createElement(OptionCase, { icone: Plus, titre: "Chauffage", coche: false, onBasculer: () => {} })), /aria-checked="false"/);
 });
 
 test("avancement : signé = tout fait, arrêté = croix et libellé à l'étape atteinte, valeurs hors bornes ramenées", () => {
@@ -268,3 +304,24 @@ test("colonnes des étapes : largeur minimale par colonne et défilement plutôt
   assert.doesNotMatch(code, /overflow-hidden/);
 });
 
+
+test("ligne à décider : le délai entier à droite du lieu, l'objet sur deux lignes pleine largeur, les ronds sous le texte", () => {
+  const props = {
+    lieu: "Bex",
+    canton: "VD",
+    delai: { texte: "Demain 12 h", presse: true },
+    objet: "Démolition et construction",
+    entreprises: "Plâtrerie",
+    href: "/x",
+    ecarter: { label: "Écarter Bex", onClick: () => {} },
+    garder: { label: "Garder Bex pour Plâtrerie", onClick: () => {} },
+  };
+  const html = renderToStaticMarkup(createElement(LigneADecider, props));
+  assert.match(html, /whitespace-nowrap[^"]*">Demain 12 h/);
+  assert.match(html, /line-clamp-2[^"]*">Démolition et construction/);
+  // Les ronds sont sur la ligne des entreprises, après l'objet : ils ne prennent pas la largeur du texte.
+  assert.ok(html.indexOf("Démolition") < html.indexOf('aria-label="Garder Bex pour Plâtrerie"'));
+  const enCours = renderToStaticMarkup(createElement(LigneADecider, { ...props, enCours: true }));
+  assert.doesNotMatch(enCours, /aria-label="(Garder|Écarter) Bex/);
+  assert.match(renderToStaticMarkup(createElement(LigneADecider, { ...props, erreur: "Garder Bex n'a pas pu s'enregistrer" })), /role="alert"/);
+});

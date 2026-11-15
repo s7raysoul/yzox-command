@@ -1,0 +1,358 @@
+"use client";
+
+import { FileX, Hourglass, Layers, RotateCw } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Fragment, useState, useTransition } from "react";
+import { delaiCourt, ecartJours, jourMois, jourRelatif, lotsEnClair, motBlocage, MOTS_GROUPE, nomClient, titreAffiche } from "@/chantiers/aujourdhui";
+import type { LigneChantier } from "@/chantiers/rail";
+import { Bouton } from "@/kit/bouton";
+import { BoutonCarte, Carte, LienCarte } from "@/kit/carte";
+import { EtatVide } from "@/kit/etat-vide";
+import { Ligne } from "@/kit/ligne";
+import { LigneADecider } from "@/kit/ligne-a-decider";
+import { SousTitreGroupe, Tuile } from "@/kit/tuile";
+import { ICONES_A_FAIRE, titreBloquees, type AFaire } from "./cartes";
+import { useDecisions, type Groupe, type ListeDecidable } from "./decisions";
+
+// Parties de l'écran Aujourd'hui qui décident (✕ ✓, mise de côté, « Ne pas l'envoyer ») : les cartes du téléphone et les
+// colonnes de l'ordinateur. Les nombres viennent de chantiers_page (chiffres) ; les lignes, de la même lecture.
+
+export type { Groupe } from "./decisions";
+
+/** Trois lignes à décider montrées, partout (téléphone et ordinateur) : « Voir les N autres » compte la même chose. */
+export const LIGNES_MONTREES = 3;
+
+/** « Fin d'enquête demain », « Délai d'offre le 18 novembre » ; null sans échéance lisible. */
+function echeanceDe(l: LigneChantier, jour: string): { texte: string; presse: boolean } | null {
+  if (!l.echeance) return null;
+  const ecart = ecartJours(jour, l.echeance.jour);
+  if (ecart === null) return null;
+  const quand = ecart >= 0 && ecart <= 2 ? jourRelatif(l.echeance.jour, jour) : jourMois(l.echeance.jour) && `le ${jourMois(l.echeance.jour)}`;
+  if (!quand) return null;
+  const presse = ecart <= 2;
+  switch (l.echeance.type) {
+    case "fin_enquete":
+      return { texte: `Fin d'enquête ${quand}`, presse };
+    case "offre":
+      return { texte: `Délai d'offre ${quand}`, presse };
+    case "questions":
+      return { texte: `Questions ${quand}`, presse };
+    default:
+      return null;
+  }
+}
+
+/**
+ * Une seule ligne pour les groupes à mettre de côté : « 80 autres chantiers, sans personne à qui écrire » (un groupe), ou
+ * « 82 autres chantiers : 80 sans personne à qui écrire, 2 pas pour vos entreprises ». Le nombre est la somme des groupes de la
+ * lecture (chiffres.groupes, soit chiffres.enBloc).
+ */
+function texteEnBloc(groupes: readonly Groupe[]) {
+  const n = groupes.reduce((t, g) => t + g.n, 0);
+  const autres = `${n} autre${n > 1 ? "s" : ""} chantier${n > 1 ? "s" : ""}`;
+  return {
+    titre: groupes.length === 1 ? `${autres}, ${MOTS_GROUPE[groupes[0].groupe].court}` : `${autres}`,
+    sousTitre: groupes.length === 1 ? null : groupes.map((g) => `${g.n} ${MOTS_GROUPE[g.groupe].court}`).join(", "),
+    nom: `${n} chantier${n > 1 ? "s" : ""} à mettre de côté`,
+  };
+}
+
+function Changer({ cle, lieu }: { cle: string; lieu: string }) {
+  const { changer } = useDecisions();
+  return (
+    <button type="button" onClick={() => changer(cle)} aria-label={`Changer les entreprises pour ${lieu}`} className="min-h-12 rounded-full px-3 text-second font-bold text-action-texte hover:bg-carte-2">
+      Changer
+    </button>
+  );
+}
+
+/**
+ * Lignes à décider (✕ ✓), au téléphone comme sur ordinateur : le lieu et le délai, ce qui se fait sur deux lignes entières, les
+ * entreprises (deux au plus, sinon « Menuiserie + 4 autres ») et les ronds à droite. Les lignes décidées restent à leur place.
+ */
+function LignesADecider({
+  jour,
+  lignes,
+  max,
+  liste,
+  avecDelai,
+  surTuile = false,
+}: {
+  jour: string;
+  lignes: LigneChantier[];
+  max: number | "toutes";
+  liste: ListeDecidable;
+  /** Appels d'offres : le délai d'offre en gras à droite, et le lot quand il n'y a pas de titre court. */
+  avecDelai: boolean;
+  /** Ordinateur : chaque ligne sur une tuile grise, sans titres de groupe. */
+  surTuile?: boolean;
+}) {
+  const { affichees, garder, ecarter, nomsLigne, cochees, erreurDe } = useDecisions();
+  const vues = affichees(lignes, max, liste);
+  const echeances = vues.map(({ ligne }) => (avecDelai || surTuile ? null : echeanceDe(ligne, jour)));
+  return vues.map(({ ligne, enPlace }, index) => {
+    const ech = echeances[index];
+    const titreGroupe = ech && ech.texte !== echeances[index - 1]?.texte ? ech : null;
+    const qui = enPlace?.decision === "garde" ? nomsLigne(enPlace.entreprises) : nomsLigne(cochees(ligne));
+    const lieu = ligne.commune ?? titreAffiche(ligne) ?? "Chantier";
+    const delai = avecDelai ? delaiCourt(ligne, jour) : null;
+    const objet = avecDelai ? ligne.titreCourt?.trim() || lotsEnClair(ligne.lots) || ligne.titre : titreAffiche(ligne);
+    const corps = (
+      <LigneADecider
+        lieu={lieu}
+        canton={ligne.canton}
+        delai={delai ? { texte: delai, presse: true } : null}
+        objet={objet}
+        entreprises={enPlace?.decision === "garde" ? (qui ? `Pour ${qui}` : null) : qui || null}
+        href={ligne.projectId ? `/projets/${ligne.projectId}` : undefined}
+        ecarter={{ label: `Écarter ${lieu}`, onClick: () => ecarter(ligne, index, liste) }}
+        garder={{ label: `Garder ${lieu}${qui ? ` pour ${qui}` : ""}`, onClick: () => garder(ligne, index, liste) }}
+        decision={enPlace?.decision ?? null}
+        enCours={enPlace?.enCours ?? false}
+        apresDecision={enPlace?.decision === "garde" && enPlace.pile.length > 0 && !enPlace.enCours ? <Changer cle={ligne.cle} lieu={lieu} /> : undefined}
+        erreur={erreurDe(ligne.cle)}
+        surTuile={surTuile}
+        className={surTuile ? "rounded-tuile bg-carte-2 px-3" : undefined}
+      />
+    );
+    return (
+      // Titre de groupe et ligne côte à côte (pas d'enveloppe) : au clavier, après ✕ ou ✓, le focus trouve la ligne voisine.
+      <Fragment key={ligne.cle}>
+        {titreGroupe && <SousTitreGroupe ton={titreGroupe.presse ? "presse" : "normal"}>{titreGroupe.texte}</SousTitreGroupe>}
+        {corps}
+      </Fragment>
+    );
+  });
+}
+
+/**
+ * « Appels d'offres à décider » : ceux qui ferment d'ici après-demain et sur lesquels personne n'a encore décidé de répondre
+ * (offres_a_decider), avec ✕ et ✓. Trois montrés (les plus pressés), puis « Voir les N autres » qui déplie sur place ; le
+ * compteur reste le vrai nombre. Les lignes décidées encore affichées comptent dans le plafond : rien n'est caché.
+ */
+export function CarteADecider({ jour, nombre, lignes, className }: { jour: string; nombre: number; lignes: LigneChantier[]; className?: string }) {
+  const { affichees } = useDecisions();
+  const [deplie, setDeplie] = useState(false);
+  const toutes = affichees(lignes, "toutes", "decider");
+  if (nombre === 0 && toutes.length === 0) return null;
+  // Lignes cachées quand la carte est repliée : toutes moins celles montrées repliée (une ligne décidée y tient sa place).
+  const caches = Math.max(0, toutes.length - affichees(lignes, LIGNES_MONTREES, "decider").length);
+  return (
+    <Carte ton="presse" titre="Appels d'offres à décider" compteur={nombre} className={className}>
+      <LignesADecider jour={jour} lignes={lignes} max={deplie ? "toutes" : LIGNES_MONTREES} liste="decider" avecDelai />
+      {caches > 0 && (
+        <BoutonCarte aria-expanded={deplie} onClick={() => setDeplie((d) => !d)} className="text-presse">
+          {deplie ? "Voir moins" : caches === 1 ? "Voir l'autre" : `Voir les ${caches} autres`}
+        </BoutonCarte>
+      )}
+    </Carte>
+  );
+}
+
+/** La ligne des chantiers à mettre de côté, avec son bouton dessous (le texte se lit en entier). */
+function LigneEnBloc({ groupes, surTuile = false }: { groupes: Groupe[]; surTuile?: boolean }) {
+  const { mettreDeCote } = useDecisions();
+  const bloc = texteEnBloc(groupes);
+  if (groupes.length === 0) return null;
+  return (
+    <div className={surTuile ? "rounded-tuile bg-carte-2 pb-3" : "mt-1 border-t border-filet pt-1"}>
+      <Ligne pastille={surTuile ? undefined : <Layers />} titre={bloc.titre} titreSurDeuxLignes sousTitre={bloc.sousTitre ?? undefined} sousTitreEntier className={surTuile ? "px-3" : undefined} />
+      <div className={surTuile ? "px-3" : "px-[18px] pb-2 pl-[76px]"}>
+        <Bouton
+          variante="secondaire"
+          taille="compacte"
+          className={surTuile ? "bg-carte! hover:bg-fond!" : undefined}
+          onClick={() => mettreDeCote(groupes)}
+          aria-label={`Mettre de côté : ${bloc.nom}`}
+        >
+          Mettre de côté
+        </Bouton>
+      </div>
+    </div>
+  );
+}
+
+/** Carte « À trier » du téléphone (et de l'ordinateur moyen) : trois chantiers, « Voir les N autres », les chantiers à part. */
+export function CarteATrier({ jour, aTrier, lignes, groupes }: { jour: string; aTrier: number; lignes: LigneChantier[]; groupes: Groupe[] }) {
+  const { affichees } = useDecisions();
+  const vues = affichees(lignes, LIGNES_MONTREES, "trier");
+  const montrees = vues.filter((v) => !v.enPlace).length;
+  const reste = Math.max(0, aTrier - montrees);
+  if (aTrier === 0 && vues.length === 0 && groupes.length === 0) return null;
+  return (
+    <Carte titre="À trier" compteur={aTrier}>
+      <LignesADecider jour={jour} lignes={lignes} max={LIGNES_MONTREES} liste="trier" avecDelai={false} />
+      {reste > 0 && <LienCarte href="/tri">{reste === 1 ? "Voir l'autre" : `Voir les ${reste} autres`}</LienCarte>}
+      {aTrier === 0 && vues.length === 0 && <p className="px-[18px] pt-1 pb-2 text-courant text-encre-2">Tout est trié un par un.</p>}
+      <LigneEnBloc groupes={groupes} />
+    </Carte>
+  );
+}
+
+/** Contenu de la colonne « Nouveaux » de l'ordinateur : trois chantiers à trier (comme au téléphone), puis les chantiers à part. */
+export function ColonneNouveaux({ jour, aTrier, detail, lignes, groupes }: { jour: string; aTrier: number; detail: string | null; lignes: LigneChantier[]; groupes: Groupe[] }) {
+  const { affichees } = useDecisions();
+  const vues = affichees(lignes, LIGNES_MONTREES, "trier");
+  const montrees = vues.filter((v) => !v.enPlace).length;
+  const reste = Math.max(0, aTrier - montrees);
+  if (vues.length === 0 && groupes.length === 0 && !detail) return null;
+  return (
+    <>
+      {detail && <p className="px-1.5 pb-1 text-second text-encre-2">{detail}</p>}
+      <LignesADecider jour={jour} lignes={lignes} max={LIGNES_MONTREES} liste="trier" avecDelai={false} surTuile />
+      {reste > 0 && (
+        <LienCarte href="/tri" className="min-h-12 justify-start px-1.5 text-[15px]">
+          {reste === 1 ? "Voir l'autre" : `Voir les ${reste} autres`}
+        </LienCarte>
+      )}
+      <LigneEnBloc groupes={groupes} surTuile />
+    </>
+  );
+}
+
+/**
+ * « À relire et envoyer » : d'abord les clients qui attendent une réponse, puis ce qui est prêt (trois lignes au plus) et
+ * « Voir les N autres » (N : nombres du rail moins les lignes du rail montrées) ; à part, les lettres et offres bloquées. Le
+ * devis porte « Ne pas l'envoyer », en toutes lettres.
+ */
+export function CarteARelire({
+  clients,
+  items,
+  prets,
+  enAttente,
+  manques,
+}: {
+  clients: AFaire[];
+  items: AFaire[];
+  prets: number;
+  enAttente: number;
+  /** Ce qui manque aux lettres bloquées, en clair (le même texte qu'à l'ordinateur). */
+  manques: string;
+}) {
+  const { nePasEnvoyer } = useDecisions();
+  if (clients.length === 0 && prets === 0 && enAttente === 0) return null;
+  const montres = items.slice(0, 3);
+  const autres = Math.max(0, prets - montres.length);
+  return (
+    <Carte titre="À relire et envoyer">
+      {[...clients, ...montres].map((a) => {
+        const Icone = ICONES_A_FAIRE[a.icone];
+        const devis = a.devis;
+        return (
+          <Fragment key={a.cle}>
+            <Ligne
+              pastille={<Icone />}
+              tonPastille={a.icone === "devis" ? "document" : "neutre"}
+              titre={a.titre}
+              titreSurDeuxLignes
+              // Ce qui attend en couleur (et le montant pour un devis), puis ce que c'est : le titre garde la largeur.
+              sousTitreLong={a.icone === "devis"}
+              sousTitre={
+                <>
+                  <span className={a.presse ? "font-bold text-presse" : "font-bold text-action-texte"}>{a.etat}</span>
+                  {a.montant && (
+                    <>
+                      {" · "}
+                      <Montant texte={a.montant} />
+                    </>
+                  )}
+                  {a.sousTitre && `, ${a.sousTitre}`}
+                </>
+              }
+              href={a.href}
+            />
+            {devis?.quoteId && (
+              <div className="-mt-2 flex justify-end px-[18px] pb-1">
+                <Bouton variante="discret" taille="compacte" icone={FileX} onClick={() => nePasEnvoyer(devis)}>
+                  Ne pas l&apos;envoyer
+                </Bouton>
+              </div>
+            )}
+          </Fragment>
+        );
+      })}
+      {autres > 0 && <LienCarte href="/a-valider">{autres === 1 ? "Voir l'autre" : `Voir les ${autres} autres`}</LienCarte>}
+      {enAttente > 0 && (
+        <Ligne
+          pastille={<Hourglass />}
+          titre={titreBloquees(enAttente)}
+          titreSurDeuxLignes
+          sousTitre={`Il manque ${manques}.`}
+          sousTitreEntier
+          fleche
+          href="/a-valider"
+          className={montres.length + clients.length > 0 ? "mt-1 border-t border-filet pt-3" : undefined}
+        />
+      )}
+    </Carte>
+  );
+}
+
+/** Tuile d'un devis dans la colonne Devis de l'ordinateur, avec « Ne pas l'envoyer » quand il est prêt et jamais envoyé. */
+export function TuileDevis({ l, href, qui, montant }: { l: LigneChantier; href: string; qui: string; montant: string | null }) {
+  const { nePasEnvoyer } = useDecisions();
+  const client = nomClient(l.client);
+  const blocage = motBlocage({ blocage: l.blocage, prixManquants: l.devis?.prixManquants ?? l.prixManquants });
+  const pret = l.listes.includes("devis_a_envoyer") || l.listes.includes("devis_a_completer");
+  return (
+    <div className="rounded-tuile bg-carte-2">
+      <Tuile
+        titre={client ?? l.commune ?? l.titre ?? "Devis"}
+        sousTitre={
+          <>
+            {/* Le même texte que la carte du téléphone : « 1 prix à compléter · CHF 136.80 HT pour l'instant ». */}
+            {(blocage || montant) && (
+              <span className="block">
+                {blocage && <span className="font-bold text-presse">{blocage}</span>}
+                {blocage && montant && " · "}
+                {montant && <Montant texte={montant} />}
+              </span>
+            )}
+            {titreAffiche(l) && <span className="line-clamp-2">{titreAffiche(l)}</span>}
+            {qui && <span className="mt-0.5 block font-semibold text-encre">{qui}</span>}
+          </>
+        }
+        href={href}
+      />
+      {pret && l.quoteId && (
+        <div className="px-1 pb-1.5">
+          <Bouton variante="discret" taille="compacte" icone={FileX} onClick={() => nePasEnvoyer(l)}>
+            Ne pas l&apos;envoyer
+          </Bouton>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** « CHF 136.80 HT pour l'instant » : le montant et « HT » ne se séparent jamais (seul « pour l'instant » peut passer à la ligne). */
+function Montant({ texte }: { texte: string }) {
+  const [montant, reste] = texte.split(/(?<= HT)/);
+  return (
+    <span className="font-semibold text-encre">
+      <span className="whitespace-nowrap">{montant}</span>
+      {reste}
+    </span>
+  );
+}
+
+/** Une lecture qui a échoué : on le dit, avec « Réessayer ». Jamais un écran qui ferait croire qu'il n'y a rien à faire. */
+export function LectureImpossible({ titre, texte }: { titre: string; texte: string }) {
+  const router = useRouter();
+  const [enCours, demarrer] = useTransition();
+  return (
+    <Carte className="lg:max-w-[640px]">
+      <EtatVide
+        icone={RotateCw}
+        titre={titre}
+        action={
+          <Bouton icone={RotateCw} enCours={enCours} onClick={() => demarrer(() => router.refresh())}>
+            Réessayer
+          </Bouton>
+        }
+      >
+        {texte}
+      </EtatVide>
+    </Carte>
+  );
+}

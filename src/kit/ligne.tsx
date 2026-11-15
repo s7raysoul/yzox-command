@@ -1,4 +1,4 @@
-import { Check, ChevronRight, X } from "lucide-react";
+import { Check, ChevronRight, History, X, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useId } from "react";
 import { BoutonRond } from "./bouton";
@@ -41,7 +41,7 @@ type Actions = {
  * Après ✕ ou ✓ au clavier, le rond touché disparaît : le focus va sur « Annuler » du message de retour (qui attend tant qu'il a
  * le focus), sinon sur la ligne suivante, sinon sur la précédente. Au doigt ou à la souris, rien ne bouge (le message part seul).
  */
-function deciderPuisGarderLeFocus(event: React.MouseEvent<HTMLButtonElement>, action: () => void) {
+export function deciderPuisGarderLeFocus(event: React.MouseEvent<HTMLButtonElement>, action: () => void) {
   const clavier = event.currentTarget.matches(":focus-visible") || event.detail === 0;
   const ligne = event.currentTarget.closest("[data-ligne]");
   action();
@@ -65,7 +65,9 @@ export type LigneProps = {
   sousTitre?: React.ReactNode;
   /** Ligne grise sur deux lignes au plus, au lieu d'une (lignes à trier). */
   sousTitreLong?: boolean;
-  /** Troisième ligne en gras (« Chauffage et Charpente »). */
+  /** Ligne grise entière, jamais coupée (ce qui se construit, quand il faut le lire pour décider). */
+  sousTitreEntier?: boolean;
+  /** Troisième ligne en gras (« Chauffage et Charpente ») : elle passe à la ligne, jamais coupée par des points de suspension. */
   detail?: React.ReactNode;
   /** Chiffre ou heure à droite, en gras. */
   chiffre?: React.ReactNode;
@@ -80,12 +82,19 @@ export type LigneProps = {
   /** Bouton d'envoi d'un formulaire (« Se déconnecter ») : toute la ligne envoie le formulaire qui l'entoure. */
   envoi?: boolean;
   actions?: Actions;
+  /** Un seul rond à droite, au-dessus du lien étendu (« Ne pas l'envoyer » sur la ligne d'un devis). */
+  actionRonde?: { icone: LucideIcon; label: string; onClick: () => void };
   /**
    * Décision prise par les ronds ✕ ✓ : la ligne reste en place (rien ne glisse sous le doigt), les ronds laissent la place à
    * « Gardé » ou « Écarté », et un second appui ne décide rien. Le parent retire la ligne quand le message « Annuler » est parti
-   * (option onFin de useMessage).
+   * (option onFin de useMessage). « plus_tard » : reporté, comme écarté (pâli) mais avec son propre mot.
    */
-  decision?: "garde" | "ecarte" | null;
+  decision?: "garde" | "ecarte" | "plus_tard" | null;
+  /**
+   * Sous l'état de la décision, à la même place : un geste qui la précise (« Changer » les entreprises d'un chantier gardé).
+   * Un bouton de 48 px au moins, posé au-dessus du lien étendu.
+   */
+  apresDecision?: React.ReactNode;
   /** Titre sur deux lignes au plus au lieu d'une (par défaut quand la ligne a des ronds ✕ ✓ : on décide en lisant le nom). */
   titreSurDeuxLignes?: boolean;
   /** Ligne posée sur une tuile grise : le rond ✕ passe en blanc pour rester visible. */
@@ -99,6 +108,7 @@ export function Ligne({
   titre,
   sousTitre,
   sousTitreLong = false,
+  sousTitreEntier = false,
   detail,
   chiffre,
   sousChiffre,
@@ -108,7 +118,9 @@ export function Ligne({
   onClick,
   envoi = false,
   actions,
+  actionRonde,
   decision = null,
+  apresDecision,
   titreSurDeuxLignes,
   surTuile = false,
   className,
@@ -126,14 +138,16 @@ export function Ligne({
       data-ligne
       className={cn(
         "relative flex min-h-[68px] w-full items-center gap-3.5 px-[18px] py-2.5 transition-opacity motion-reduce:transition-none",
-        decision === "ecarte" && "opacity-60",
-        sousTitreLong && "items-start",
+        (decision === "ecarte" || decision === "plus_tard") && "opacity-60",
+        (sousTitreLong || sousTitreEntier) && "items-start",
+        // Sous 360 px, les ronds ✕ ✓ passent sous le texte : la colonne de texte garde toute la largeur.
+        actions && "max-[359px]:flex-wrap",
         ouvrable && "hover:bg-carte-2/60 has-[[data-ouvre]:focus-visible]:outline-3 has-[[data-ouvre]:focus-visible]:-outline-offset-3 has-[[data-ouvre]:focus-visible]:outline-focus group-data-[ton=presse]/carte:hover:bg-presse-filet/40",
         className,
       )}
     >
       {pastille && (
-        <PastilleRonde ton={tonPastille ?? "neutre"} className={cn(sousTitreLong && "mt-0.5", "group-data-[ton=presse]/carte:bg-presse-point group-data-[ton=presse]/carte:text-sur-presse-point")}>
+        <PastilleRonde ton={tonPastille ?? "neutre"} className={cn((sousTitreLong || sousTitreEntier) && "mt-0.5", "group-data-[ton=presse]/carte:bg-presse-point group-data-[ton=presse]/carte:text-sur-presse-point")}>
           {pastille}
         </PastilleRonde>
       )}
@@ -151,9 +165,11 @@ export function Ligne({
         )}
         <span id={decrit} className="block">
           {sousTitre && (
-            <span className={cn("mt-0.5 text-second text-encre-2", sousTitreLong ? "line-clamp-2" : "block truncate")}>{sousTitre}</span>
+            <span className={cn("mt-0.5 text-second text-encre-2", sousTitreEntier ? "block [overflow-wrap:anywhere]" : sousTitreLong ? "line-clamp-2" : "block truncate")}>
+              {sousTitre}
+            </span>
           )}
-          {detail && <span className="mt-0.5 block truncate text-second font-semibold text-encre">{detail}</span>}
+          {detail && <span className="mt-0.5 block text-second font-semibold text-encre [overflow-wrap:anywhere]">{detail}</span>}
         </span>
       </div>
       {(chiffre !== undefined || sousChiffre) && (
@@ -164,18 +180,29 @@ export function Ligne({
       )}
       {etat && <span className="shrink-0">{etat}</span>}
       {fleche && <ChevronRight aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />}
+      {actionRonde && !actions && (
+        <span className="relative z-10 flex shrink-0 self-center">
+          <BoutonRond icone={actionRonde.icone} label={actionRonde.label} variante="doux" onClick={actionRonde.onClick} />
+        </span>
+      )}
       {actions && !decision && (
-        <span className="relative z-10 flex shrink-0 gap-2 self-center">
+        <span className="relative z-10 flex shrink-0 gap-2 self-center max-[359px]:w-full max-[359px]:justify-end">
           <BoutonRond icone={X} label={actions.ecarter.label} variante={surTuile ? "blanc" : "doux"} onClick={(event) => deciderPuisGarderLeFocus(event, actions.ecarter.onClick)} className="[&_svg]:stroke-[2.6]" />
           <BoutonRond icone={Check} label={actions.garder.label} variante="principal" onClick={(event) => deciderPuisGarderLeFocus(event, actions.garder.onClick)} className="[&_svg]:stroke-[2.6]" />
         </span>
       )}
       {actions && decision && (
         // Même place que les ronds, au-dessus du lien étendu : un second appui ici n'ouvre ni ne décide rien.
-        <span className="relative z-10 flex h-12 w-26 shrink-0 items-center justify-center self-center">
-          <Pastille ton={decision === "garde" ? "action" : "neutre"} icone={decision === "garde" ? Check : X}>
-            {decision === "garde" ? "Gardé" : "Écarté"}
+        <span
+          className={cn(
+            apresDecision ? "relative z-10 flex w-26 shrink-0 flex-col items-center justify-center self-center pt-1" : "relative z-10 flex h-12 w-26 shrink-0 items-center justify-center self-center",
+            "max-[359px]:w-full max-[359px]:flex-row max-[359px]:justify-end max-[359px]:gap-2",
+          )}
+        >
+          <Pastille ton={decision === "garde" ? "action" : "neutre"} icone={decision === "garde" ? Check : decision === "plus_tard" ? History : X}>
+            {decision === "garde" ? "Gardé" : decision === "plus_tard" ? "Plus tard" : "Écarté"}
           </Pastille>
+          {apresDecision}
         </span>
       )}
     </div>

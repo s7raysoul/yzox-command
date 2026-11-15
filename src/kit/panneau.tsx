@@ -1,6 +1,6 @@
 "use client";
 
-import { X, type LucideIcon } from "lucide-react";
+import { Check, X, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useRef } from "react";
 import { cn } from "./cn";
@@ -15,6 +15,7 @@ export function Panneau({
   titre,
   intro,
   verrouille = false,
+  pied,
   className,
   children,
 }: {
@@ -25,6 +26,8 @@ export function Panneau({
   intro?: React.ReactNode;
   /** Action en cours : ni Échap, ni le voile, ni la croix ne ferment. */
   verrouille?: boolean;
+  /** Bas du panneau, toujours visible (le bouton qui confirme une longue liste) : il ne défile pas avec le contenu. */
+  pied?: React.ReactNode;
   className?: string;
   children: React.ReactNode;
 }) {
@@ -46,7 +49,9 @@ export function Panneau({
     if (!dialog) return;
     if (ouvert && !dialog.open) {
       dialog.showModal();
-      dialog.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+      // Le focus va sur ce que le panneau désigne (data-autofocus : un champ à remplir), sinon sur « Fermer » : jamais sur un
+      // choix qui décide (une touche Entrée tenue ne doit rien décider).
+      (dialog.querySelector<HTMLElement>("[data-autofocus]") ?? dialog.querySelector<HTMLElement>("[data-fermer]"))?.focus();
     }
     if (!ouvert && dialog.open) {
       fermeParParent.current = true;
@@ -94,6 +99,7 @@ export function Panneau({
           <button
             type="button"
             onClick={() => ref.current?.close()}
+            data-fermer
             disabled={verrouille}
             aria-label="Fermer"
             title="Fermer"
@@ -110,9 +116,19 @@ export function Panneau({
             </p>
           )}
         </div>
-        <div className="min-h-0 overflow-y-auto pt-4 pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(1.5rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] lg:px-5 lg:pb-6">
+        <div
+          className={cn(
+            "min-h-0 overflow-y-auto pt-4 pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))] lg:px-5",
+            pied ? "pb-3" : "pb-[calc(1.5rem+env(safe-area-inset-bottom))] lg:pb-6",
+          )}
+        >
           {children}
         </div>
+        {pied && (
+          <div className="shrink-0 border-t border-filet bg-panneau pt-3 pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(1rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] lg:px-5 lg:pb-5">
+            {pied}
+          </div>
+        )}
       </div>
     </dialog>
   );
@@ -157,5 +173,34 @@ export function OptionLien({ icone, titre, detail, className, ...props }: Option
     <Link className={cn(OPTION, className)} {...props}>
       <OptionContenu icone={icone} titre={titre} detail={detail} />
     </Link>
+  );
+}
+
+/**
+ * Un choix à cocher d'un panneau (« Garder pour » : plusieurs entreprises) : même allure qu'une Option, le rond devient vert
+ * coché quand le choix est pris. Case lue comme telle (role checkbox, aria-checked).
+ */
+export function OptionCase({
+  icone: Icone,
+  titre,
+  detail,
+  coche,
+  onBasculer,
+  className,
+  ...props
+}: OptionCommun & { coche: boolean; onBasculer: () => void } & Omit<React.ComponentProps<"button">, "children" | "onClick" | "role">) {
+  return (
+    <button type="button" role="checkbox" aria-checked={coche} onClick={onBasculer} className={cn(OPTION, className)} {...props}>
+      <span
+        aria-hidden
+        className={cn("grid size-10 shrink-0 place-items-center rounded-full transition-colors motion-reduce:transition-none", coche ? "bg-action text-sur-action" : "bg-carte-2")}
+      >
+        {coche ? <Check className="size-5 stroke-[2.6]" /> : <Icone className="size-5 stroke-2" />}
+      </span>
+      <span className="min-w-0">
+        {titre}
+        {detail && <span className="mt-0.5 block text-second font-medium text-encre-2">{detail}</span>}
+      </span>
+    </button>
   );
 }
