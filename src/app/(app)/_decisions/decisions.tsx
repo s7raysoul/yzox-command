@@ -39,8 +39,8 @@ import { texteApresReprise, texteSuppression, type Reprise } from "./reprise";
 
 // Module commun des décisions (lot 3) : les gestes d'Aujourd'hui (cartes du téléphone et colonnes de l'ordinateur, rendues
 // toutes deux, une seule visible), de la liste des chantiers par étape (/chantiers) et de la page d'un chantier
-// (/chantiers/[id]) passent par ce seul fournisseur : un seul état, un seul jeu de panneaux, une seule règle (regle.ts : pour
-// qui vaut une décision). Un écran ne copie jamais ces gestes : il pose <Decisions> et appelle useDecisions().
+// (/chantiers/[id]) passent par ce seul fournisseur : un seul état, un seul jeu de panneaux, et regle.ts pour ce que l'écran
+// suppose de la portée d'une décision (la base et les actions du Tri la supposent aussi). Un écran ne copie jamais ces gestes : il pose <Decisions> et appelle useDecisions().
 //
 // Règles du kit (src/kit/message.tsx) : la décision s'écrit en base au moment du geste, par les actions du Tri ; « Annuler »
 // la défait par une action serveur (undoDecision, undoLiasse, undoDismissReadyQuote) ; onFin ne sert qu'à retirer la ligne

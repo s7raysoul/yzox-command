@@ -2,8 +2,10 @@ import { entreprisesCochees } from "@/chantiers/aujourdhui";
 import type { LigneChantier } from "@/chantiers/rail";
 
 // La règle d'une décision (module pur) : pour qui vaut un « Garder », un « Écarter » ou un « Plus tard », et ce que l'écran en
-// dit. C'est le seul endroit où elle s'écrit : les gestes d'Aujourd'hui, de la liste des chantiers et de la page d'un chantier
-// passent tous par le module des décisions (decisions.tsx), qui lit ceci.
+// dit, côté écran : les gestes d'Aujourd'hui, de la liste des chantiers et de la page d'un chantier passent tous par le module
+// des décisions (decisions.tsx), qui lit ceci. Ce n'est pas le seul endroit où « une décision vaut pour tout le chantier » est
+// écrit : la base (project_triage, decide_liasse), discardProject et snoozeProject, l'ancien Tri et les textes de
+// src/triage/liasses.ts le supposent aussi (à reprendre avec le lot 11).
 //
 // Règle actuelle : une décision vaut pour tout le chantier, donc pour toutes les entreprises que la base coche d'office
 // (entreprisesChantier.cochee), même quand une entreprise est choisie en haut ; l'écran le dit (avisPortee).
