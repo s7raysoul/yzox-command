@@ -118,10 +118,25 @@ test("page des pièces : introuvable en production", () => {
   assert.match(read("proxy.ts"), /process\.env\.NODE_ENV === "production" && DEV_ONLY\.test/);
 });
 
-test("la marque de la coque vient d'un seul endroit (src/brand/marque.tsx)", () => {
-  const found = COQUE.filter((p) => p !== "brand/marque.tsx" && /Yzox/.test(read(p)));
-  assert.deepEqual(found, []);
-  assert.match(read("brand/marque.tsx"), /^export const NOM_APPLICATION = "Yzox Command";$/m);
+test("la marque vient d'un seul endroit : nom écrit une fois (src/brand/nom.ts), signe et nom de la coque par src/brand/marque.tsx", () => {
+  assert.match(read("brand/nom.ts"), /^export const NOM_APPLICATION = "Erigo";$/m);
+  assert.doesNotMatch(read("brand/marque.tsx"), /NOM_APPLICATION\s*=/);
+  assert.match(read("brand/marque.tsx"), /from "\.\/nom"/);
+  // La coque ne recopie ni le nom ni l'ancien : elle passe par Marque.
+  assert.deepEqual(COQUE.filter((p) => p !== "brand/marque.tsx" && /Yzox|Erigo/.test(read(p))), []);
+  // Le signe est un dessin vectoriel d'une couleur qui suit le thème (text-action), sans image ni tuile.
+  assert.match(read("brand/marque.tsx"), /text-action/);
+  assert.doesNotMatch(read("brand/marque.tsx"), /next\/image|\.png/);
+});
+
+test("Erigo partout : plus aucun « Yzox » visible (les identifiants techniques en minuscules restent, voir le rapport du lot 9)", () => {
+  const app = fileURLToPath(new URL("../..", import.meta.url));
+  // Texte hors commentaires : « Yzox » avec majuscule est un nom affiché ; « yzox » en minuscules, une clé ou un cookie.
+  const visible = (texte: string) => texte.split("\n").filter((l) => !/^\s*(\/\/|\/?\*)/.test(l)).join("\n");
+  const fichiers = [...walk(".").filter((p) => /\.tsx?$/.test(p) && !/\.test\.tsx?$/.test(p))];
+  const trouves = fichiers.filter((p) => /Yzox/.test(visible(read(p))));
+  if (/Yzox/.test(visible(readFileSync(join(app, "public/sw.js"), "utf8")))) trouves.push("public/sw.js");
+  assert.deepEqual(trouves, []);
 });
 
 test("espace client : ni pièce v4 ni Figtree (Figtree est chargée par la coque, jamais par la mise en page racine)", () => {

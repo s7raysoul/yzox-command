@@ -1,8 +1,9 @@
 "use client";
 
 import { useActionState } from "react";
-import { Button } from "@/components/ui/button";
-import { Field, FormMessage, inputClass } from "@/components/ui/field";
+import { FormMessage } from "@/components/ui/field";
+import { Bouton } from "@/kit/bouton";
+import { Champ } from "@/kit/champ";
 import { PASSWORD_MIN } from "@/team/rules";
 import { setPassword, type PasswordState } from "./actions";
 
@@ -13,16 +14,20 @@ export function PasswordForm({ email }: { email: string }) {
     <form action={formAction} className="space-y-5">
       {/* Aide aux gestionnaires de mots de passe : le compte concerné. */}
       <input type="email" name="username" autoComplete="username" value={email} readOnly hidden />
-      <Field label="Nouveau mot de passe" hint={`${PASSWORD_MIN} caractères au minimum.`}>
-        <input name="password" type="password" autoComplete="new-password" required minLength={PASSWORD_MIN} className={inputClass} />
-      </Field>
-      <Field label="Confirmation">
-        <input name="confirmation" type="password" autoComplete="new-password" required minLength={PASSWORD_MIN} className={inputClass} />
-      </Field>
+      <Champ
+        label="Nouveau mot de passe"
+        aide={`${PASSWORD_MIN} caractères au minimum.`}
+        name="password"
+        type="password"
+        autoComplete="new-password"
+        required
+        minLength={PASSWORD_MIN}
+      />
+      <Champ label="Confirmation" name="confirmation" type="password" autoComplete="new-password" required minLength={PASSWORD_MIN} />
       {state?.error && <FormMessage>{state.error}</FormMessage>}
-      <Button type="submit" variant="primary" loading={pending} className="w-full">
+      <Bouton type="submit" large enCours={pending}>
         {pending ? "Enregistrement…" : "Enregistrer le mot de passe"}
-      </Button>
+      </Bouton>
     </form>
   );
 }

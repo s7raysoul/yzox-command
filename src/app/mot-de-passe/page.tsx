@@ -4,8 +4,9 @@ import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { AuthCard } from "../auth-card";
 import { PasswordForm } from "./password-form";
+import { NOM_APPLICATION } from "@/brand/marque";
 
-export const metadata: Metadata = { title: { absolute: "Mot de passe — Yzox" } };
+export const metadata: Metadata = { title: { absolute: `Mot de passe — ${NOM_APPLICATION}` } };
 
 // Hors du menu : première étape après une invitation, ou « Changer mon mot de passe ».
 export default async function PasswordPage() {
