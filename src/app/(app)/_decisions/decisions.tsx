@@ -484,11 +484,12 @@ export function Decisions({
     (cle) => {
       const p = enPlace.get(cle);
       if (!p || p.enCours || p.pile.length === 0) return;
-      // Figé dès l'ouverture : la décision en place (sa pile, ses entreprises). La ligne est épinglée et le message en pause :
-      // ni l'une ni l'autre ne partent tant que le panneau est ouvert.
+      // Figé dès l'ouverture : la décision en place (sa pile, ses entreprises). La ligne est épinglée et le message en pause
+      // « panneau » : ni l'une ni l'autre ne partent tant que le panneau est ouvert (sans le plafond de 10 s, qui ne vaut que
+      // pour le pointeur et le clavier).
       setAChanger({ mode: "changer", ligne: p.ligne, index: p.index, liste: p.liste, coches: p.entreprises, avant: { entreprises: p.entreprises, pile: p.pile, jeton: p.jeton } });
       majSi(cle, p.jeton, { epinglee: true });
-      pauseMessage(true);
+      pauseMessage(true, "panneau");
     },
     [enPlace, majSi, pauseMessage],
   );
@@ -496,7 +497,7 @@ export function Decisions({
   /** Le panneau « Changer » se ferme : la ligne n'est plus épinglée (elle part si son message a fini), le message repart. */
   const lacherChangement = useCallback(
     (ch: NonNullable<typeof aChanger>, confirme: boolean) => {
-      pauseMessage(false);
+      pauseMessage(false, "panneau");
       if (!ch.avant) return;
       const { jeton } = ch.avant;
       const cle = ch.ligne.cle;

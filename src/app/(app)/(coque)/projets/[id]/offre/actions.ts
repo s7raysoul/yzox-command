@@ -8,8 +8,10 @@ import type { OfferContent } from "@/offers/draft";
 import { CHAMP_LABELS, PLACEHOLDER_RE, remplirTrou, type TrouChamp } from "@/offers/holes";
 import { commonMessageBlocker, draftSendBlocker, recordDraftSent, sendSavedDraft } from "@/offers/send";
 import { confirmerNonConfirmee, ecarterBrouillon, enregistrerBrouillon, refusMarquee, renvoyerNonConfirmee } from "@/offers/brouillon";
+import type { EtatLu } from "@/offers/etat-lu";
 
-export type DraftActionState = { error?: string; message?: string } | null;
+/** lu : après un enregistrement réussi, le nouvel état de l'offre (statut, date de modification) que l'éditeur renverra. */
+export type DraftActionState = { error?: string; message?: string; lu?: EtatLu } | null;
 
 
 /** Enregistre le brouillon ; avec intent=send (ou resend), l'envoie ensuite depuis l'adresse de l'entreprise. */

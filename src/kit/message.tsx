@@ -68,7 +68,10 @@ type Options = {
 type Message = { id: number; texte: string; page: string } & Options;
 type Montrer = (texte: string, options?: Options) => void;
 
-type Contexte = { message: Message | null; montrer: Montrer; retirer: (fin: boolean) => void; pause: (oui: boolean) => void };
+/** Pourquoi un message est en pause : « survol » (pointeur ou clavier, plafonné à PAUSE_MAX), « panneau » (sans plafond). */
+export type CausePause = "survol" | "panneau";
+
+type Contexte = { message: Message | null; montrer: Montrer; retirer: (fin: boolean) => void; pause: (oui: boolean, cause?: CausePause) => void };
 const Contexte = createContext<Contexte | null>(null);
 
 /** Montre un message de retour ; à appeler sous MessagesProvider (posé par (app)/layout.tsx). */
@@ -82,7 +85,7 @@ export function useMessage(): Montrer {
  * Met le message affiché en pause (true) ou le relance (false) : un panneau qui travaille sur la décision du message (« Changer »)
  * l'empêche de finir, et donc de retirer la ligne, tant qu'il est ouvert. Sans message, rien.
  */
-export function usePauseMessage(): (oui: boolean) => void {
+export function usePauseMessage(): (oui: boolean, cause?: CausePause) => void {
   const contexte = useContext(Contexte);
   if (!contexte) throw new Error("usePauseMessage() doit être appelé sous <MessagesProvider>.");
   return contexte.pause;
@@ -99,6 +102,8 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
   const reste = useRef(0);
   const depart = useRef(0);
   const enPause = useRef(false);
+  /** Ce qui tient le message en pause : le pointeur ou le clavier sur lui (« survol »), un panneau ouvert qui en dépend. */
+  const causes = useRef(new Set<CausePause>());
   /** La pause (pointeur ou clavier sur le message) dure 10 s au plus : un message ne reste jamais figé sous un pointeur oublié. */
   const plafond = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suivant = useRef(0);
@@ -112,6 +117,8 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
   /** Retire le message affiché ; fin : il part sans annulation (son onFin est appelé). */
   const retirer = useCallback((fin: boolean) => {
     arreter();
+    causes.current.clear();
+    enPause.current = false;
     const parti = courant.current;
     courant.current = null;
     setMessage(null);
@@ -137,30 +144,39 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
       avant?.onFin?.();
       reste.current = options?.duree ?? (options?.annuler ? 6000 : 3600);
       enPause.current = false;
+      causes.current.clear();
       lancer();
     },
     [lancer],
   );
 
   const pause = useCallback(
-    (oui: boolean) => {
-      if (!courant.current || oui === enPause.current) return;
-      enPause.current = oui;
+    (oui: boolean, cause: CausePause = "survol") => {
+      if (!courant.current) return;
+      const avant = causes.current.size > 0;
+      if (oui) causes.current.add(cause);
+      else causes.current.delete(cause);
+      const apres = causes.current.size > 0;
+      enPause.current = apres;
       if (plafond.current) clearTimeout(plafond.current);
       plafond.current = null;
-      if (oui) {
+      if (apres && !avant) {
         arreter();
         reste.current = Math.max(1200, reste.current - (Date.now() - depart.current));
-        // Passé PAUSE_MAX, le message s'en va (sans annulation, sa décision tient), même si le pointeur est resté dessus : la
-        // carte décidée rejoint sa colonne.
+      } else if (!apres && avant) lancer();
+      // Plafond de PAUSE_MAX seulement pour une pause due au pointeur ou au clavier : passé ce temps, le message s'en va (sans
+      // annulation, sa décision tient) et la carte décidée rejoint sa colonne. Tant qu'un panneau qui en dépend est ouvert
+      // (« Changer »), le message et son « Annuler » restent, sans plafond.
+      if (apres && !causes.current.has("panneau")) {
         const enPauseDe = courant.current;
         plafond.current = setTimeout(() => {
           plafond.current = null;
-          if (courant.current !== enPauseDe || !enPause.current) return;
+          if (courant.current !== enPauseDe || causes.current.has("panneau")) return;
+          causes.current.clear();
           enPause.current = false;
           retirer(true);
         }, PAUSE_MAX);
-      } else lancer();
+      }
     },
     [lancer, retirer],
   );

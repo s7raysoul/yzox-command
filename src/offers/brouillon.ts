@@ -7,6 +7,7 @@ import { UUID_RE, isEmail } from "@/lib/validation";
 import type { OfferContent } from "./draft";
 import { commonMessageBlocker, confirmerEnvoi, sendSavedDraft, type Transport } from "./send";
 import { ENVOI_EN_COURS, envoiNonConfirme, etatEnvoi } from "./texte-envoi";
+import type { EtatLu } from "./etat-lu";
 
 // Le cœur des actions de l'éditeur d'une offre (enregistrer, envoyer, écarter) et des deux gestes du bandeau (« Renvoyer »,
 // « Oui, il est parti »), sans Next : les actions serveur (projets/[id]/offre/actions.ts) les appellent puis revalident les
@@ -14,7 +15,7 @@ import { ENVOI_EN_COURS, envoiNonConfirme, etatEnvoi } from "./texte-envoi";
 // porte la marque d'envoi : seuls les deux gestes du bandeau la tranchent.
 
 type Client = SupabaseClient<Database>;
-type Etat = { error?: string; message?: string } | null;
+type Etat = { error?: string; message?: string; lu?: EtatLu } | null;
 
 const EDITABLE_TEXT = ["email_subject", "email_body", "cover_letter", "approach", "references_intro", "follow_up"] as const;
 const STATUSES = ["brouillon", "pret", "envoye"];
@@ -32,7 +33,6 @@ export function refusMarquee(d: { status: string; send_error: string | null; sen
 
 const CHANGEE = "Cette offre a changé depuis l'ouverture de cette page : rechargez.";
 const DISPARUE = "Cette offre n'existe plus (le chantier a été remis à trier entre-temps) : rien n'est enregistré.";
-const PARTIE_AILLEURS = "Un envoi de cette offre vient de partir d'un autre écran : rechargez la page. Rien n'est modifié.";
 
 /** Pourquoi une écriture conditionnelle n'a touché aucune ligne : l'offre a disparu, ou elle a changé (un envoi, une retouche). */
 async function pourquoiRien(supabase: Client, draftId: string, siChangee: string) {
@@ -115,28 +115,43 @@ export async function enregistrerBrouillon(
       .eq("status", draft.status)
       .eq("updated_at", draft.updated_at),
     draft.send_error,
-  ).select("id");
+  ).select("id, status, updated_at");
   if (error) return { resultat: { error: "Enregistrement impossible." }, projectId: null };
   if (!ecrit?.length) return { resultat: { error: await pourquoiRien(supabase, draftId, CHANGEE) }, projectId: draft.project_id };
-  if (!sending) return { resultat: { message: "Enregistré." }, projectId: draft.project_id };
+  // Le nouvel état (date de modification posée par la base) : l'éditeur le renverra au prochain enregistrement de cet onglet.
+  if (!sending) return { resultat: { message: "Enregistré.", lu: { statut: String(ecrit[0].status), modifieLe: String(ecrit[0].updated_at) } }, projectId: draft.project_id };
 
   // Envoi, uniquement sur action explicite de l'utilisateur (bouton « Valider et envoyer », ou « Renvoyer » s'il est déjà parti).
   const resultat = await sendSavedDraft(supabase, draftId, { resend, ...(envoyer ? { envoyer } : {}) });
   return { resultat, projectId: draft.project_id };
 }
 
+/**
+ * Pourquoi une offre ne s'écarte pas, en disant vrai : disparue, envoi en cours ou non confirmé, déjà partie, déjà écartée ;
+ * null : elle est encore ouverte.
+ */
+function refusEcarter(d: { status: string; sent_at: string | null; send_error: string | null } | null): string | null {
+  if (!d) return DISPARUE;
+  const marquee = refusMarquee(d);
+  if (marquee) return marquee;
+  if (d.status === "ignore") return "Déjà écartée.";
+  if (d.status === "envoye") return "Cette offre est déjà partie : elle ne s'écarte pas.";
+  return null;
+}
+
 /** Écarte un brouillon (il quitte « À valider » sans être envoyé) ; jamais une offre marquée. */
 export async function ecarterBrouillon(supabase: Client, draftId: string): Promise<Etat> {
   if (!UUID_RE.test(draftId)) return { error: "Brouillon introuvable." };
   const { data: draft } = await supabase.from("offer_drafts").select("status, sent_at, send_error").eq("id", draftId).maybeSingle();
-  if (!draft) return { error: DISPARUE };
-  const marquee = refusMarquee(draft);
-  if (marquee) return { error: marquee };
+  const avant = refusEcarter(draft);
+  if (avant || !draft) return { error: avant ?? DISPARUE };
   // Seulement un brouillon encore ouvert : jamais une offre partie (ni une offre déjà écartée).
   const { data, error } = await memeErreur(supabase.from("offer_drafts").update({ status: "ignore" }).eq("id", draftId).in("status", ["brouillon", "pret"]), draft.send_error).select("id");
   if (error) return { error: "Impossible d'écarter ce brouillon." };
-  if (!data?.length) return { error: await pourquoiRien(supabase, draftId, PARTIE_AILLEURS) };
-  return { message: "Écarté." };
+  if (data?.length) return { message: "Écarté." };
+  // Rien d'écrit : on relit l'offre pour dire ce qui s'est vraiment passé entre-temps.
+  const { data: apres } = await supabase.from("offer_drafts").select("status, sent_at, send_error").eq("id", draftId).maybeSingle();
+  return { error: refusEcarter(apres) ?? CHANGEE };
 }
 
 /** Une offre dont l'envoi n'a jamais été confirmé (marque restée plus de cinq minutes) : son chantier, ou null sinon. */

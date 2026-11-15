@@ -395,3 +395,26 @@ test("après l'e-mail, l'envoi n'est noté que sur notre réservation : un texte
   assert.match(r.error ?? "", /^L'e-mail est parti à essai@example\.invalid, mais l'envoi n'a pas pu être noté/);
   assert.deepEqual([lignes[0].status, lignes[0].sent_at, lignes[0].outcome], ["brouillon", null, null], "le nouveau texte n'est pas noté parti");
 });
+
+// Tour 8 : chaque filtre de l'enregistrement après l'e-mail (date de notre réservation, marque) protège seul.
+
+test("après l'e-mail : un « Renvoyer » qui a reposé une marque neuve pendant le premier envoi ; le premier ne note rien (filtre de date, point 8)", async () => {
+  const lignes = [brouillon()];
+  lignes[0].send_error = null;
+  const neuve = "2026-11-15T23:59:00.000Z";
+  // Pendant notre envoi, une autre réservation (même marque, date neuve) remplace la nôtre.
+  const t = transport(() => Object.assign(lignes[0], { sent_at: neuve, send_error: ENVOI_EN_COURS }));
+  const r = await sendSavedDraft(fauxClient(lignes), "d1", { envoyer: t.envoyer });
+  assert.match(r.error ?? "", /mais l'envoi n'a pas pu être noté/);
+  assert.deepEqual([lignes[0].sent_at, lignes[0].send_error], [neuve, ENVOI_EN_COURS], "la réservation de l'autre envoi reste, jamais effacée par le nôtre");
+});
+
+test("après l'e-mail : notre marque remplacée (même date) pendant l'envoi ; rien n'est noté (filtre de marque, point 8)", async () => {
+  const lignes = [brouillon()];
+  lignes[0].send_error = null;
+  // Pendant l'envoi, la marque laisse la place à une erreur posée ailleurs, la date de réservation restant la même.
+  const t = transport(() => (lignes[0].send_error = "boîte pleine"));
+  const r = await sendSavedDraft(fauxClient(lignes), "d1", { envoyer: t.envoyer });
+  assert.match(r.error ?? "", /mais l'envoi n'a pas pu être noté/);
+  assert.equal(lignes[0].send_error, "boîte pleine");
+});

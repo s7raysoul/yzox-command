@@ -28,7 +28,7 @@ import { lireTrou, type Trou } from "@/offers/holes";
 import { ficheHref, phraseWord } from "@/offers/readiness";
 import { memberOptions } from "@/team/members";
 import { AssignSelect } from "../../../../assign-select";
-import { ENVOI_EN_COURS, etatEnvoi } from "@/offers/texte-envoi";
+import { ENVOI_EN_COURS, etatEnvoi, TEXTE_EN_COURS } from "@/offers/texte-envoi";
 import { EnvoiNonConfirme } from "../envoi-non-confirme";
 import { ofName, shortCompanyName } from "@/app/(app)/tri/labels";
 import { PageHeader } from "../../../../page-header";
@@ -262,7 +262,8 @@ export default async function OfferPage({
         // Deux colonnes dès 1280 px : en dessous, l'éditeur prend toute la largeur et les informations passent dessous.
         <div className="grid items-start gap-6 xl:grid-cols-12 xl:gap-8">
           <Panel
-            title={draft.send_error === ENVOI_EN_COURS ? (etatEnvoi(draft) === "en_cours" ? "Texte en cours d'envoi" : "Texte envoyé, sans confirmation") : "Brouillon"}
+            // Les mots de texte-envoi.ts : « Envoi en cours… », « Envoi non confirmé ».
+            title={draft.send_error === ENVOI_EN_COURS ? (etatEnvoi({ ...draft, status: "envoye" }) === "en_cours" ? TEXTE_EN_COURS : "Envoi non confirmé") : "Brouillon"}
             description={
               // Pendant un envoi en suspens, des mots vrais pour cet état : le texte est figé, seuls les gestes du haut tranchent.
               draft.send_error === ENVOI_EN_COURS

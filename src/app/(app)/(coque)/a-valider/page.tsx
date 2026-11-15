@@ -572,42 +572,53 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
           </Panel>
         )}
 
-        {view === null && sent.length > 0 && (
-          <Panel
-            title="Envoyés récemment"
-            flush
-            action={
-              <Link href="/suivi" className={panelLinkClass}>
-                Suivre les réponses
-              </Link>
-            }
-          >
-            <ul className={listClass}>
-              {sent.map((d) => (
-                <li key={d.id}>
-                  <Link href={`/projets/${d.project_id}/offre/${d.company_id}?depuis=a-valider`} className={rowClass}>
-                    <Send className="shrink-0 text-faint max-sm:hidden" aria-hidden />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium text-fg">
-                        {d.projects ? displayHeading(d.projects, { fallback: "Projet" }) : "Projet"}
-                      </span>
-                      <Meta className="mt-0.5">
-                        <MetaItem kind="company" marks={markOf(d.company_id)}>
-                          {companyById.get(d.company_id)?.name}
-                        </MetaItem>
-                        <MetaItem kind="email" title="Destinataire">
-                          {d.recipient_email}
-                        </MetaItem>
-                        {/* Une offre réservée pour l'envoi, pas encore confirmée : jamais « Envoyé », les mots de texte-envoi.ts. */}
-                        <MetaItem kind="date">{texteEnvoi(etatEnvoi(d)) ?? (d.sent_at && `Envoyé ${relativeDateTime(d.sent_at, today)}`)}</MetaItem>
-                      </Meta>
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </Panel>
-        )}
+        {/* Les offres réservées pour l'envoi mais pas confirmées ne sont pas « envoyées » : elles ont leur propre liste, au-dessus. */}
+        {view === null &&
+          [
+            { titre: "Envois en cours ou non confirmés", lignes: sent.filter((d) => etatEnvoi(d)), suivre: false },
+            { titre: "Envoyés récemment", lignes: sent.filter((d) => !etatEnvoi(d)), suivre: true },
+          ].map(
+            (liste) =>
+              liste.lignes.length > 0 && (
+                <Panel
+                  key={liste.titre}
+                  title={liste.titre}
+                  flush
+                  action={
+                    liste.suivre ? (
+                      <Link href="/suivi" className={panelLinkClass}>
+                        Suivre les réponses
+                      </Link>
+                    ) : undefined
+                  }
+                >
+                  <ul className={listClass}>
+                    {liste.lignes.map((d) => (
+                      <li key={d.id}>
+                        <Link href={`/projets/${d.project_id}/offre/${d.company_id}?depuis=a-valider`} className={rowClass}>
+                          <Send className="shrink-0 text-faint max-sm:hidden" aria-hidden />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-medium text-fg">
+                              {d.projects ? displayHeading(d.projects, { fallback: "Projet" }) : "Projet"}
+                            </span>
+                            <Meta className="mt-0.5">
+                              <MetaItem kind="company" marks={markOf(d.company_id)}>
+                                {companyById.get(d.company_id)?.name}
+                              </MetaItem>
+                              <MetaItem kind="email" title="Destinataire">
+                                {d.recipient_email}
+                              </MetaItem>
+                              {/* Les mots de texte-envoi.ts pour un envoi en suspens ; « Envoyé » seulement pour un envoi confirmé. */}
+                              <MetaItem kind="date">{texteEnvoi(etatEnvoi(d)) ?? (d.sent_at && `Envoyé ${relativeDateTime(d.sent_at, today)}`)}</MetaItem>
+                            </Meta>
+                          </span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </Panel>
+              ),
+          )}
       </div>
     </Revele>
   );

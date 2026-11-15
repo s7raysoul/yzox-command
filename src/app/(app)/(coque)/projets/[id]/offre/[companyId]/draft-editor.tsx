@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Field, FormMessage, inputClass, labelClass, selectClass, textareaClass } from "@/components/ui/field";
 import type { OfferContent, OfferKind } from "@/offers/draft";
+import { suivreEtatLu, type EtatLu } from "@/offers/etat-lu";
 import type { DraftActionState } from "../actions";
 
 const STATUS_OPTIONS = [
@@ -38,7 +39,15 @@ export function DraftEditor({
   marquee?: boolean;
   action: (state: DraftActionState, formData: FormData) => Promise<DraftActionState>;
 }) {
-  const [state, formAction, pending] = useActionState(action, null);
+  // L'état lu à l'ouverture, figé : un rafraîchissement de la page (une autre action, « Attribué à », un refus) ne le remplace
+  // jamais, sinon un ancien onglet passerait la garde et remettrait « Prêt » une offre partie. Seul un enregistrement réussi
+  // de cet onglet le renouvelle (suivreEtatLu).
+  const [lu, setLu] = useState<EtatLu>(() => ({ statut: status, modifieLe }));
+  const [state, formAction, pending] = useActionState(async (precedent: DraftActionState, formData: FormData) => {
+    const resultat = await action(precedent, formData);
+    setLu((courant) => suivreEtatLu(courant, resultat));
+    return resultat;
+  }, null);
   // Bouton cliqué, pour afficher la roue sur le bon bouton pendant l'action.
   const [intent, setIntent] = useState<"save" | "send">("save");
   const isOffer = kind === "offre";
@@ -78,8 +87,8 @@ export function DraftEditor({
       className="space-y-5"
     >
       {/* L'état lu à l'ouverture : un ancien onglet ne remet jamais « Prêt » une offre partie depuis (src/offers/brouillon.ts). */}
-      <input type="hidden" name="statut_lu" value={status} />
-      <input type="hidden" name="modifie_le" value={modifieLe} />
+      <input type="hidden" name="statut_lu" value={lu.statut} />
+      <input type="hidden" name="modifie_le" value={lu.modifieLe} />
       <Field
         label={isOffer ? "Destinataire des questions (adjudicateur)" : "Destinataire (architecte ou maître d'ouvrage)"}
         hint={sendFrom ? `Envoi depuis ${sendFrom}.` : undefined}
