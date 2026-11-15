@@ -24,7 +24,8 @@ declare
 begin
   foreach f in array array['public.chantiers_rail(uuid[])', 'public.chantiers_page(uuid[], text, integer, integer)',
     'public.chantiers_chiffres(uuid[])', 'public.recherche_generale(text, integer)', 'public.cle_texte(text)',
-    'public.jour_ou_nul(text)', 'public.rail_jours_delai_passe()'] loop
+    'public.jour_ou_nul(text)', 'public.rail_jours_delai_passe()', 'public.rail_fin_suivie(text, timestamptz, date, date, timestamptz)',
+    'public.localite_adresse(text)'] loop
     assert to_regprocedure(f) is not null, format('%s existe', f);
     assert not has_function_privilege('anon', f, 'execute'), format('anon ne doit pas exécuter %s', f);
     assert has_function_privilege('authenticated', f, 'execute'), format('authenticated exécute %s', f);
@@ -35,7 +36,8 @@ begin
       format('%s : security invoker, search_path vide', f);
   end loop;
   assert (select bool_and(provolatile = 'i') from pg_proc where oid in ('public.cle_texte(text)'::regprocedure,
-    'public.rail_jours_delai_passe()'::regprocedure)), 'fonctions simples immuables';
+    'public.rail_jours_delai_passe()'::regprocedure, 'public.rail_fin_suivie(text, timestamptz, date, date, timestamptz)'::regprocedure,
+    'public.localite_adresse(text)'::regprocedure)), 'fonctions simples immuables';
   -- jour_ou_nul suit l'année en cours : stable.
   assert (select provolatile = 's' from pg_proc where oid = 'public.jour_ou_nul(text)'::regprocedure), 'jour_ou_nul stable';
   -- Aucune fonction ne prend plus de jour : la base lit le sien.
@@ -47,7 +49,7 @@ begin
   -- Une seule signature par nom (appel nommé de PostgREST sans ambiguïté).
   assert (select count(*) from pg_proc where pronamespace = 'public'::regnamespace
           and proname in ('chantiers_rail', 'chantiers_page', 'chantiers_chiffres', 'recherche_generale', 'cle_texte', 'jour_ou_nul',
-            'rail_jours_delai_passe')) = 7, 'une signature par fonction';
+            'rail_jours_delai_passe', 'rail_fin_suivie', 'localite_adresse')) = 9, 'une signature par fonction';
   assert pg_get_function_arguments('public.chantiers_page(uuid[], text, integer, integer)'::regprocedure)
     = 'p_companies uuid[] DEFAULT NULL::uuid[], p_liste text DEFAULT NULL::text, p_limite integer DEFAULT 300, p_apres integer DEFAULT 0',
     'chantiers_page : arguments';
@@ -76,21 +78,45 @@ begin
   assert public.cle_texte('2026-001') = '2026 001', 'cle_texte : numéro de devis';
   assert public.cle_texte('') is null and public.cle_texte(null) is null, 'cle_texte : vide';
 
-  -- Une date impossible ou mal écrite rend nul, jamais une erreur.
-  assert public.jour_ou_nul('2026-11-17') = date '2026-11-17', 'jour_ou_nul : jour';
-  assert public.jour_ou_nul('2026-11-17T10:00:00+01:00') = date '2026-11-17', 'jour_ou_nul : instant';
-  assert public.jour_ou_nul('2028-02-29') = date '2028-02-29', 'jour_ou_nul : 29 février bissextile';
-  -- Années plausibles seulement : de l'année passée à dans trois ans.
-  assert public.jour_ou_nul((extract(year from now())::int - 1)::text || '-06-01') is not null
-    and public.jour_ou_nul((extract(year from now())::int + 3)::text || '-06-01') is not null, 'jour_ou_nul : années bornes';
-  assert public.jour_ou_nul('1000-01-01') is null and public.jour_ou_nul('9999-12-31') is null
-    and public.jour_ou_nul((extract(year from now())::int - 2)::text || '-06-01') is null
-    and public.jour_ou_nul((extract(year from now())::int + 4)::text || '-06-01') is null, 'jour_ou_nul : années absurdes';
-  assert public.jour_ou_nul('2026-02-29') is null and public.jour_ou_nul('2026-02-30') is null and public.jour_ou_nul('2026-04-31') is null,
-    'jour_ou_nul : jour qui n''existe pas';
-  assert public.jour_ou_nul('2026-13-01') is null and public.jour_ou_nul('0000-01-01') is null and public.jour_ou_nul('fin novembre') is null
-    and public.jour_ou_nul('') is null and public.jour_ou_nul(null) is null, 'jour_ou_nul : texte libre';
   assert public.rail_jours_delai_passe() = 7, 'réglage : 7 jours';
+
+  -- Une date impossible, mal écrite ou d'une année absurde rend nul, jamais une erreur. Les dates sont tirées de l'année en
+  -- cours à l'heure de Zurich (bornes : de l'année passée à dans trois ans) : l'essai passe n'importe quel jour.
+  declare
+    y constant int := extract(year from now() at time zone 'Europe/Zurich')::int;
+    -- Une année bissextile et une qui ne l'est pas, toujours présentes parmi les cinq années acceptées.
+    bis constant int := (select min(a) from generate_series(y - 1, y + 3) a where (a % 4 = 0 and a % 100 <> 0) or a % 400 = 0);
+    commune constant int := (select min(a) from generate_series(y - 1, y + 3) a where not ((a % 4 = 0 and a % 100 <> 0) or a % 400 = 0));
+  begin
+    assert public.jour_ou_nul(y || '-11-17') = make_date(y, 11, 17), 'jour_ou_nul : jour';
+    assert public.jour_ou_nul(y || '-11-17T10:00:00+01:00') = make_date(y, 11, 17), 'jour_ou_nul : instant';
+    assert public.jour_ou_nul(bis || '-02-29') = make_date(bis, 2, 29), 'jour_ou_nul : 29 février d''une année bissextile';
+    assert public.jour_ou_nul(commune || '-02-29') is null and public.jour_ou_nul(y || '-02-30') is null
+      and public.jour_ou_nul(y || '-04-31') is null, 'jour_ou_nul : jour qui n''existe pas';
+    assert public.jour_ou_nul((y - 1) || '-01-01') is not null and public.jour_ou_nul((y + 3) || '-12-31') is not null,
+      'jour_ou_nul : années bornes';
+    assert public.jour_ou_nul('1000-01-01') is null and public.jour_ou_nul('9999-12-31') is null
+      and public.jour_ou_nul((y - 2) || '-12-31') is null and public.jour_ou_nul((y + 4) || '-01-01') is null, 'jour_ou_nul : années absurdes';
+    assert public.jour_ou_nul(y || '-13-01') is null and public.jour_ou_nul('0000-01-01') is null and public.jour_ou_nul('fin novembre') is null
+      and public.jour_ou_nul('') is null and public.jour_ou_nul(null) is null, 'jour_ou_nul : texte libre';
+  end;
+
+  -- Fin suivie : une seule expression (heure limite d'offre ; fin d'enquête ; sinon publication + 45 ; sinon arrivée + 45).
+  assert public.rail_fin_suivie('appel_offres', timestamptz '2030-03-01 23:30:00+00', null, null, now()) = date '2030-03-02',
+    'fin suivie : jour de Zurich de l''heure limite';
+  assert public.rail_fin_suivie('enquete', null, date '2030-03-01', date '2030-01-01', now()) = date '2030-03-01', 'fin suivie : fin d''enquête';
+  assert public.rail_fin_suivie('enquete', null, null, date '2030-01-01', now()) = date '2030-02-15', 'fin suivie : publication + 45';
+  assert public.rail_fin_suivie('enquete', null, null, null, timestamptz '2030-01-01 12:00:00+00') = date '2030-02-15',
+    'fin suivie : arrivée + 45';
+
+  -- Localité seule, jamais la rue (quelle que soit l'écriture de l'adresse).
+  assert public.localite_adresse('1950 Sion Rue du Rhône 5') = 'Sion', 'localité : NPA, localité, rue';
+  assert public.localite_adresse('Rue du Rhône 5, 1950 Sion') = 'Sion', 'localité : rue, NPA, localité';
+  assert public.localite_adresse(E'Ch. des Pins 4\n1009 Pully') = 'Pully', 'localité : sur deux lignes';
+  assert public.localite_adresse('Jean, 2525 Le Landeron') = 'Le Landeron', 'localité : en deux mots';
+  assert public.localite_adresse('2000 Neuchâtel 2') = 'Neuchâtel', 'localité : sans le numéro de case';
+  assert public.localite_adresse('1950 Rue du Rhône 5') is null and public.localite_adresse('Rue du Rhône 5') is null
+    and public.localite_adresse(null) is null, 'localité : rien de sûr, rien';
 end;
 $$;
 
@@ -146,6 +172,12 @@ begin
     and (a_rendre or a_relire or questions_a_envoyer or en_attente_infos)), 'hors du rail : rien à relire ni à rendre';
   assert not exists (select 1 from t_rail where hors_rail = 'en_bloc' and liasse_regle not in ('autre_metier', 'sans_contact')),
     'en bloc : un groupe connu';
+  -- En bloc = exactement ce que decide_liasse peut viser : le même groupe dans triage_classee.
+  assert not exists (select 1 from t_rail r where r.hors_rail = 'en_bloc'
+    and not exists (select 1 from public.triage_classee c where c.project_id = r.project_id and c.liasse_regle = r.liasse_regle)),
+    'en bloc : groupe de decide_liasse';
+  -- Un fermé sans décision a toujours sa date.
+  assert not exists (select 1 from t_rail where hors_rail = 'clos' and entre_le is null), 'fermé : daté';
   assert not exists (select 1 from t_rail where devis_a_envoyer and devis_a_completer and quote_id is null), 'devis : un devis';
   assert not exists (select 1 from t_rail where etape = 'garde' and offer_deadline <= now()
     and p_today - (offer_deadline at time zone 'Europe/Zurich')::date > public.rail_jours_delai_passe()), 'Gardé expiré : sorti du rail';
@@ -175,7 +207,7 @@ begin
   foreach k in array array['nouveau', 'garde', 'contacte', 'devis', 'signe'] loop
     assert (c -> 'etapes' ->> k)::int = (select count(*) from t_rail where etape = k), format('étape %s', k);
   end loop;
-  foreach k in array array['perdu', 'delai_passe', 'mis_de_cote', 'ecarte', 'plus_tard', 'en_bloc', 'clos', 'reserve'] loop
+  foreach k in array array['perdu', 'delai_passe', 'mis_de_cote', 'ecarte', 'plus_tard', 'en_bloc', 'hors_metier', 'clos', 'reserve'] loop
     assert (c -> 'hors_rail' ->> k)::int = (select count(*) from t_rail where hors_rail = k), format('hors du rail %s', k);
   end loop;
   assert (select sum(v::int) from jsonb_each_text(c -> 'hors_rail') x(k, v)) = (select count(*) from t_rail where hors_rail is not null),
@@ -221,19 +253,20 @@ begin
   assert not exists (
     select 1 from public.triage_candidates c
     where not exists (select 1 from public.chantiers_rail() r where r.project_id = c.project_id
-      and (r.rang >= 2 or r.etape = 'nouveau' or r.hors_rail in ('en_bloc', 'reserve')))
+      and (r.rang >= 2 or r.etape = 'nouveau' or r.hors_rail in ('en_bloc', 'hors_metier', 'reserve')))
   ), 'file du Tri dans le rail';
   assert not exists (
     select 1 from public.chantiers_rail() r
-    where (r.etape = 'nouveau' or r.hors_rail in ('en_bloc', 'reserve'))
+    where (r.etape = 'nouveau' or r.hors_rail in ('en_bloc', 'hors_metier', 'reserve'))
       and not exists (select 1 from public.triage_candidates c where c.project_id = r.project_id)
   ), 'Nouveau, en bloc et délai encore loin : seulement la file';
+  -- Lot d'une autre entreprise : un appel d'offres de la file du jour, que triage_classee ne met pas en groupe.
   assert not exists (
     select 1 from public.chantiers_rail() r
-    where r.hors_rail = 'en_bloc'
-      and not exists (select 1 from public.triage_classee c where c.project_id = r.project_id
-        and (c.liasse_regle = r.liasse_regle or (r.liasse_regle = 'autre_metier' and c.kind = 'appel_offres' and cardinality(c.lots_cfc) > 0)))
-  ), 'en bloc : groupe de triage_classee, ou lot d''un autre métier pour l''entreprise';
+    where r.hors_rail = 'hors_metier'
+      and not exists (select 1 from public.triage_classee c where c.project_id = r.project_id and c.kind = 'appel_offres'
+        and c.due_today and c.liasse_regle is distinct from 'autre_metier')
+  ), 'hors métier : appel d''offres hors des groupes du Tri';
   assert not exists (select 1 from public.quotes q
     where not exists (select 1 from public.chantiers_rail() r
       where r.cle = case when q.project_id is not null then 'p:' || q.project_id else 'q:' || coalesce(q.group_id, q.id) end)),
@@ -296,13 +329,19 @@ from (values
   ('00000000-0000-4000-8000-000000000033', 'P33 gardé sans fin, publié il y a 50 jours', 'enquete', 'Vevey', 'Bureau Essai SA', 0, 50, null, null),
   ('00000000-0000-4000-8000-000000000034', 'P34 sans fin, publié il y a 48 jours', 'enquete', 'Vevey', 'Bureau Essai SA', 0, 48, null, null),
   ('00000000-0000-4000-8000-000000000035', 'P35 lot 248, demain', 'appel_offres', 'Vevey', null, 1, 0, null, '248'),
-  ('00000000-0000-4000-8000-000000000036', 'P36 contactée par une inactive et une active', 'enquete', 'Vevey', 'Bureau Essai SA', 10, 0, null, null)
+  ('00000000-0000-4000-8000-000000000036', 'P36 contactée par une inactive et une active', 'enquete', 'Vevey', 'Bureau Essai SA', 10, 0, null, null),
+  ('00000000-0000-4000-8000-000000000037', 'P37 gardé sans fin, lettre ouverte, publié il y a 60 jours', 'enquete', 'Genève', 'Bureau Essai SA', 0, 60, null, null),
+  ('00000000-0000-4000-8000-000000000038', 'P38 sans fin ni publication, arrivé il y a 48 jours', 'enquete', 'Vevey', 'Bureau Essai SA', 0, 48, null, null)
 ) as x(id, ref, kind, commune, architecte, jours, age, qna, lots);
 
 -- P32 à P34 : enquêtes sans fin connue, publiées il y a 60, 50 et 48 jours (fin suivie : publication + 45 jours).
 update public.projects
-set inquiry_end = null, published_on = (select today from t_ctx) - (now()::date - created_at::date)
-where id in ('00000000-0000-4000-8000-000000000032', '00000000-0000-4000-8000-000000000033', '00000000-0000-4000-8000-000000000034');
+set inquiry_end = null,
+  published_on = (select today from t_ctx) - ((now() at time zone 'Europe/Zurich')::date - (created_at at time zone 'Europe/Zurich')::date)
+where id in ('00000000-0000-4000-8000-000000000032', '00000000-0000-4000-8000-000000000033', '00000000-0000-4000-8000-000000000034',
+  '00000000-0000-4000-8000-000000000037');
+-- P38 : ni fin d'enquête ni publication (fin suivie : arrivée + 45 jours, il y a 3 jours).
+update public.projects set inquiry_end = null, published_on = null where id = '00000000-0000-4000-8000-000000000038';
 
 -- P26 : délai passé ce matin (entre minuit à Zurich et maintenant).
 update public.projects
@@ -317,7 +356,7 @@ from public.projects p where p.source_ref like '[Essai] %';
 -- P21 : fiche de dossier écrite par l'IA, une date impossible et une date juste.
 insert into public.tender_dossiers (project_id, status, extraction) values
   ('00000000-0000-4000-8000-000000000021', 'done', jsonb_build_object('key_dates', jsonb_build_array(
-    jsonb_build_object('label', 'Délai pour les questions', 'date', '2026-02-30'),
+    jsonb_build_object('label', 'Délai pour les questions', 'date', extract(year from now() at time zone 'Europe/Zurich')::int || '-02-30'),
     jsonb_build_object('label', 'Questions écrites', 'date', ((select today from t_ctx) + 3)::text),
     jsonb_build_object('label', 'Visite', 'date', 'fin novembre'))));
 
@@ -332,7 +371,8 @@ insert into public.project_triage (project_id, decision, company_ids, reason, sn
   ('00000000-0000-4000-8000-000000000024', 'garder', '{00000000-0000-4000-8000-0000000000f1}', null, null, now()),
   ('00000000-0000-4000-8000-000000000029', 'garder', '{00000000-0000-4000-8000-0000000000a7}', null, null, now()),
   ('00000000-0000-4000-8000-000000000032', 'garder', '{00000000-0000-4000-8000-0000000000e1}', null, null, now()),
-  ('00000000-0000-4000-8000-000000000033', 'garder', '{00000000-0000-4000-8000-0000000000e1}', null, null, now());
+  ('00000000-0000-4000-8000-000000000033', 'garder', '{00000000-0000-4000-8000-0000000000e1}', null, null, now()),
+  ('00000000-0000-4000-8000-000000000037', 'garder', '{00000000-0000-4000-8000-0000000000e1}', null, null, now());
 insert into public.triage_visas (id, regle, n) values ('00000000-0000-4000-8000-0000000000a1', 'sans_contact', 1);
 insert into public.project_triage (project_id, decision, company_ids, snooze_until, liasse, liasse_regle) values
   ('00000000-0000-4000-8000-000000000011', 'plus_tard', '{}', (select today from t_ctx) + 60, '00000000-0000-4000-8000-0000000000a1', 'sans_contact');
@@ -355,6 +395,9 @@ insert into public.offer_drafts (id, project_id, company_id, kind, status, conte
    'prise_de_contact', 'brouillon', '{"email_subject": "[Essai] Objet", "email_body": "[Essai] [à compléter]"}', 'essai@example.invalid', now() - interval '2 days'),
   ('00000000-0000-4000-8000-0000000000f7', '00000000-0000-4000-8000-000000000027', '00000000-0000-4000-8000-0000000000f1',
    'prise_de_contact', 'brouillon', '{"email_subject": "[Essai] [à compléter]", "email_body": "[Essai] [à compléter] [à compléter]"}', null, now() - interval '1 day'),
+  -- P37 : lettre de E (un trou) sur une enquête sans vraie fin.
+  ('00000000-0000-4000-8000-0000000000e8', '00000000-0000-4000-8000-000000000037', '00000000-0000-4000-8000-0000000000e1',
+   'prise_de_contact', 'brouillon', '{"email_subject": "[Essai] Objet", "email_body": "[Essai] [à compléter]"}', 'essai@example.invalid', now()),
   -- P28 : lettre complète de G, entreprise inactive.
   ('00000000-0000-4000-8000-0000000000a8', '00000000-0000-4000-8000-000000000028', '00000000-0000-4000-8000-0000000000a7',
    'prise_de_contact', 'brouillon', '{"email_subject": "[Essai] Objet", "email_body": "[Essai] Texte complet."}', 'essai@example.invalid', now());
@@ -442,6 +485,9 @@ insert into public.quotes (id, company_id, project_id, group_id, title, client_n
   -- Un homonyme (autre e-mail) : un autre client.
   ('00000000-0000-4000-8000-0000000000bb', '00000000-0000-4000-8000-0000000000f1', null, null,
    '[Essai] Devis homonyme', '[Essai] Client Neuf', 'autre@example.invalid', null, '[Essai]', 'done', '[{"designation": "[Essai]", "quantity": 1, "unit_price": 4}]', null, null, null),
+  -- Adresse écrite « NPA localité rue numéro », sans virgule : seule la localité sort et se cherche.
+  ('00000000-0000-4000-8000-0000000000bd', '00000000-0000-4000-8000-0000000000f1', null, null,
+   '[Essai] Devis Dix', '[Essai] Client Dix', null, '1950 Essaibourg Rue Cachée 5', '[Essai]', 'done', '[{"designation": "[Essai]", "quantity": 1, "unit_price": 4}]', null, null, null),
   -- P28 : G (inactive), prêt à envoyer.
   ('00000000-0000-4000-8000-0000000000bc', '00000000-0000-4000-8000-0000000000a7', '00000000-0000-4000-8000-000000000028', null,
    '[Essai] Devis G', '[Essai] Client G', null, null, '[Essai]', 'done', '[{"designation": "[Essai]", "quantity": 1, "unit_price": 4}]', null, null, null);
@@ -565,9 +611,23 @@ begin
   assert r.etape = 'nouveau' and r.tri = 'offre_urgente' and r.a_rendre and r.company_ids = array[f], format('P35 : %s', row_to_json(r));
   select * into r from t_essai where portee = 'F' and titre = '[Essai] P35 lot 248, demain';
   assert r.a_rendre and r.tri = 'offre_urgente', format('P35 pour F : %s', row_to_json(r));
+  -- Pour E : « lot d'une autre entreprise », hors du groupe du Tri (decide_liasse ne le viserait pas, et il ne faut pas
+  -- l'écarter pour F), pas à rendre, le délai sur la ligne.
   select * into r from t_essai where portee = 'E' and titre = '[Essai] P35 lot 248, demain';
-  assert r.hors_rail = 'en_bloc' and r.liasse_regle = 'autre_metier' and not r.a_rendre and r.echeance_type = 'offre'
-    and r.echeance_on = t + 1 and r.sous_etat = 'autre_metier', format('P35 pour E : %s', row_to_json(r));
+  assert r.hors_rail = 'hors_metier' and r.liasse_regle is null and not r.a_rendre and r.echeance_type = 'offre'
+    and r.echeance_on = t + 1 and r.sous_etat = 'hors_metier' and r.listes = array['hors_metier'], format('P35 pour E : %s', row_to_json(r));
+  assert (select count(*) from public.triage_classee c where c.project_id = '00000000-0000-4000-8000-000000000035' and c.liasse_regle is null) = 1,
+    'P35 : pas dans un groupe du Tri';
+  -- Point 2 : enquête sans vraie fin, gardée, avec une lettre ouverte : reste Gardé (la lettre peut partir), sans « délai
+  -- passé », toujours en attente d'informations.
+  select * into r from t_essai where portee = 'toutes' and titre like '[Essai] P37 %';
+  assert r.etape = 'garde' and r.blocage = 'infos_manquantes' and r.en_attente_infos, format('P37 : %s', row_to_json(r));
+  -- Point 3 : un fermé sans fin connue est daté de sa fin suivie (publication + 45 jours).
+  select * into r from t_essai where portee = 'toutes' and titre like '[Essai] P34 %';
+  assert r.entre_le = (t - 3)::timestamp at time zone 'Europe/Zurich', format('P34 daté : %s', row_to_json(r));
+  -- Point 5 : ni fin ni publication : fermé sur l'arrivée + 45 jours, daté.
+  select * into r from t_essai where portee = 'toutes' and titre like '[Essai] P38 %';
+  assert r.hors_rail = 'clos' and r.entre_le = (t - 3)::timestamp at time zone 'Europe/Zurich', format('P38 : %s', row_to_json(r));
   -- m3 : questions complètes mais délai de questions passé : « à compléter », pas « questions prêtes ».
   assert (select sous_etat from t_essai where portee = 'toutes' and titre = '[Essai] P23 questions, délai passé') = 'a_completer',
     'P23 : à compléter';
@@ -623,18 +683,18 @@ begin
   perform pg_temp.verifier_coherence(array[f]);
   perform pg_temp.verifier_coherence(array[e, f]);
 
-  -- E, compté à la main : Nouveau P1, P2, P4, P28 ; Gardé P3, P5, P21, P22, P23, P27, P33 ; Contacté P6, P7, P17, P36 ; Devis :
-  -- le groupe ; Signé : le devis signé. Hors du rail : perdu P12, P19, P30, P31 ; délai passé P32 ; mis de côté P11 ;
-  -- écarté P9 ; plus tard P10, P20 ; en bloc P15, P25, P35 ; fermés P13, P26, P34 ; délai encore loin P14. P16, P18 et P24
-  -- ne sont qu'à F ; P29 à personne.
+  -- E, compté à la main : Nouveau P1, P2, P4, P28 ; Gardé P3, P5, P21, P22, P23, P27, P33, P37 ; Contacté P6, P7, P17, P36 ;
+  -- Devis : le groupe ; Signé : le devis signé. Hors du rail : perdu P12, P19, P30, P31 ; délai passé P32 ; mis de côté P11 ;
+  -- écarté P9 ; plus tard P10, P20 ; en bloc P15, P25 ; lot d'une autre entreprise P35 ; fermés P13, P26, P34, P38 ; délai
+  -- encore loin P14. P16, P18 et P24 ne sont qu'à F ; P29 à personne.
   c := public.chantiers_chiffres(array[e]);
-  assert (c -> 'etapes') = '{"nouveau": 4, "garde": 7, "contacte": 4, "devis": 1, "signe": 1}'::jsonb, format('étapes de E : %s', c -> 'etapes');
-  assert (c -> 'hors_rail') = '{"perdu": 4, "delai_passe": 1, "mis_de_cote": 1, "ecarte": 1, "plus_tard": 2, "en_bloc": 3, "clos": 3, "reserve": 1}'::jsonb,
+  assert (c -> 'etapes') = '{"nouveau": 4, "garde": 8, "contacte": 4, "devis": 1, "signe": 1}'::jsonb, format('étapes de E : %s', c -> 'etapes');
+  assert (c -> 'hors_rail') = '{"perdu": 4, "delai_passe": 1, "mis_de_cote": 1, "ecarte": 1, "plus_tard": 2, "en_bloc": 2, "hors_metier": 1, "clos": 4, "reserve": 1}'::jsonb,
     format('hors du rail de E : %s', c -> 'hors_rail');
   assert (c ->> 'offres_a_rendre')::int = 1 and (c ->> 'offres_a_decider')::int = 1 and (c ->> 'a_trier')::int = 3
-    and (c ->> 'en_bloc')::int = 3 and (c ->> 'groupes')::int = 2 and (c ->> 'a_relire')::int = 0
+    and (c ->> 'en_bloc')::int = 2 and (c ->> 'groupes')::int = 2 and (c ->> 'a_relire')::int = 0
     and (c ->> 'questions_a_envoyer')::int = 1 and (c ->> 'questions_prochain_delai')::date = t + 4
-    and (c ->> 'en_attente_infos')::int = 4 and (c ->> 'devis_a_envoyer')::int = 1 and (c ->> 'devis_a_completer')::int = 0
+    and (c ->> 'en_attente_infos')::int = 5 and (c ->> 'devis_a_envoyer')::int = 1 and (c ->> 'devis_a_completer')::int = 0
     and (c ->> 'relances')::int = 2, format('nombres de E : %s', c);
 end;
 $$;
@@ -661,6 +721,10 @@ begin
   assert not exists (select 1 from public.recherche_generale('cliente huit') r where r.detail ilike '%secret%'), 'client : jamais la rue';
   assert not exists (select 1 from public.recherche_generale('chemin secret') r where r.famille = 'client'), 'client : pas trouvé par sa rue';
   assert exists (select 1 from public.recherche_generale('essaiville huit') r where r.famille = 'client'), 'client : trouvé par sa localité';
+  -- Adresse sans virgule : la localité seule sort, la rue ne se cherche pas.
+  assert exists (select 1 from public.recherche_generale('client dix') r where r.famille = 'client' and r.detail = 'Essaibourg · 1 devis'),
+    'client : localité d''une adresse sans virgule';
+  assert not exists (select 1 from public.recherche_generale('rue cachee') r where r.famille = 'client'), 'client : rue sans virgule pas cherchée';
   assert exists (select 1 from public.recherche_generale('devis groupé') r where r.famille = 'devis'), 'devis par titre';
   assert exists (select 1 from public.recherche_generale((select number from public.quotes where id = '00000000-0000-4000-8000-0000000000b8')) r
                  where r.famille = 'devis' and r.id = '00000000-0000-4000-8000-0000000000b8'), 'devis par numéro';

@@ -6,7 +6,8 @@
 --   - offer_drafts.sent_via : comment est parti un brouillon envoyé seul (e-mail de l'application, messagerie, courrier,
 --     téléphone, remis en main propre), comme project_contacts.sent_via pour un message commun. Nul pour les envois
 --     d'avant et tant que le code ne l'écrit pas ;
---   - cle_texte, jour_ou_nul, rail_jours_delai_passe : texte comparable (recherche), date lue sans erreur, et le seul
+--   - cle_texte, jour_ou_nul, localite_adresse : texte comparable (recherche), date lue sans erreur, localité seule d'une
+--     adresse ; rail_fin_suivie, rail_jours_delai_passe : la fin suivie d'un chantier (une seule expression) et le seul
 --     réglage du rail (jours pendant lesquels un chantier gardé reste sur le rail après son délai) ;
 --   - chantiers_rail : une ligne par chantier suivi, avec son étape (Nouveau, Gardé, Contacté, Devis, Signé) ou ce qui le
 --     met hors du rail, ce qui bloque, sa prochaine échéance et les listes (nombres du jour) auxquelles il appartient ;
@@ -130,6 +131,40 @@ as $$
   select 7;
 $$;
 
+-- Fin suivie d'un chantier, la seule expression (fermés, « délai passé », date d'entrée des fermés) : le jour de l'heure
+-- limite d'un appel d'offres ; la fin d'une enquête, ou sans fin connue 45 jours après sa publication (comme
+-- triage_candidates), à défaut 45 jours après son arrivée. Jamais affichée comme une fin d'enquête.
+create function public.rail_fin_suivie(
+  p_kind text, p_offer_deadline timestamptz, p_inquiry_end date, p_published_on date, p_created_at timestamptz
+)
+returns date
+language sql
+immutable
+parallel safe
+set search_path = ''
+as $$
+  select case
+    when p_kind = 'appel_offres' then (p_offer_deadline at time zone 'Europe/Zurich')::date
+    else coalesce(p_inquiry_end, p_published_on + 45, (p_created_at at time zone 'Europe/Zurich')::date + 45)
+  end;
+$$;
+
+-- Localité seule d'une adresse : ce qui suit le NPA, jusqu'à une virgule, un saut de ligne, un mot de rue (rue, route,
+-- chemin…) ou un chiffre. « Rue du Rhône 5, 1950 Sion » et « 1950 Sion Rue du Rhône 5 » donnent « Sion ». Nul si rien de
+-- sûr ne reste : la rue d'un particulier n'est jamais rendue ni cherchée.
+create function public.localite_adresse(p_adresse text)
+returns text
+language sql
+immutable
+parallel safe
+set search_path = ''
+as $$
+  select nullif(btrim(regexp_replace(
+    substring(p_adresse from '[1-9][0-9]{3}\s+([^,\n]+)'),
+    '(^|\s+)((rue|route|rte|chemin|ch|avenue|av|place|pl|impasse|imp|all[ée]e|quai|boulevard|bd|sentier|ruelle|passage|chauss[ée]e|promenade|esplanade|clos|cit[ée]|r[ée]sidence|via|strasse|str|weg|gasse|case postale|cp)\M|[0-9]).*$',
+    '', 'i')), '');
+$$;
+
 -- ---------------------------------------------------------------------------------------------------------------------
 -- Le rail des chantiers
 
@@ -156,9 +191,10 @@ $$;
 --   Signé (5)    : devis gagné ou signé en ligne (version envoyée), ou envoi gagné.
 -- Hors du rail (quand aucune entreprise choisie n'a d'étape), par priorité : perdu (tout ce qui est parti est perdu),
 -- delai_passe (gardé, délai passé depuis plus de rail_jours_delai_passe() jours), mis_de_cote (décision prise en bloc),
--- ecarte (écarté au Tri), plus_tard (reporté, pas encore revenu), en_bloc (dans la file du jour, dans un groupe à mettre de
--- côté en bloc : « lot d'un autre métier » ou « sans personne à joindre », même si son délai est proche ; un appel d'offres
--- dont aucun lot officiel n'est du métier d'une entreprise est, pour elle, dans « lot d'un autre métier »), clos (pertinent,
+-- ecarte (écarté au Tri), plus_tard (reporté, pas encore revenu), en_bloc (dans la file du jour, dans un groupe du Tri à
+-- mettre de côté en bloc : « lot d'un autre métier » ou « sans personne à joindre », même si son délai est proche ; ce que
+-- decide_liasse peut viser), hors_metier (appel d'offres du jour dont aucun lot officiel n'est du métier de l'entreprise,
+-- mais de celui d'une autre : rien à décider pour elle), clos (pertinent,
 -- délai fermé ces 7 derniers jours ou ce matin, sans décision ni envoi), reserve (dans la file du Tri, délai encore loin :
 -- à plus de 7 jours, arrivé il y a plus de 48 heures), puis ecarte (brouillon ou message écarté, seul).
 --
@@ -256,13 +292,13 @@ begin
     from public.triage_classee c
   ),
   -- Délai fermé ces 7 derniers jours : un appel d'offres dès son heure limite passée (ce matin compris), une enquête le
-  -- lendemain de sa fin (sans fin connue : 45 jours après la publication, comme triage_candidates).
+  -- lendemain de sa fin suivie (rail_fin_suivie).
   fermes as materialized (
-    select p.id
+    select p.id, x.fin
     from public.projects p
-    where (p.kind = 'appel_offres' and p.offer_deadline <= now()
-           and (p.offer_deadline at time zone 'Europe/Zurich')::date >= v_jour - 7)
-       or (p.kind = 'enquete' and coalesce(p.inquiry_end, p.published_on + 45) between v_jour - 7 and v_jour - 1)
+    cross join lateral (select public.rail_fin_suivie(p.kind, p.offer_deadline, p.inquiry_end, p.published_on, p.created_at) as fin) x
+    where x.fin >= v_jour - 7
+      and case when p.kind = 'appel_offres' then p.offer_deadline <= now() else x.fin < v_jour end
   ),
   -- Décisions hors de la file : leur chantier n'a pas de paire « Nouveau ».
   decisions as materialized (
@@ -311,15 +347,17 @@ begin
   -- Toutes les paires (chantier, entreprise). rang : 1 à 5 sur le rail, 0 hors du rail. hors_ordre : priorité d'un état
   -- hors du rail (le plus petit l'emporte). poids : à rang égal sur le rail, la ligne qui décrit le mieux le chantier.
   paires as (
-    -- File du Tri : Nouveau (du jour, à décider un par un), groupe à mettre de côté, ou délai encore loin. Un appel d'offres
-    -- dont aucun lot officiel ne correspond aux métiers de l'entreprise va, pour elle seule, dans le groupe « lot d'un autre
-    -- métier » : « à rendre » ne lui montre que des offres de son métier. sous_etat d'une ligne en bloc : son groupe.
+    -- File du Tri : Nouveau (du jour, à décider un par un), groupe du Tri à mettre de côté en bloc (en_bloc : exactement ce
+    -- que decide_liasse peut viser), lot d'une autre entreprise, ou délai encore loin. Un appel d'offres dont aucun lot
+    -- officiel ne correspond aux métiers de l'entreprise, mais qui est du métier d'une autre entreprise (sinon tout le
+    -- chantier serait dans le groupe du Tri), est pour elle « hors_metier » : rien à décider pour elle, il ne se met pas de
+    -- côté en bloc (ce serait l'écarter pour l'autre entreprise) ; « à rendre » ne lui montre que des offres de son métier.
     select
       f.project_id, null::uuid as quote_id, x.cid as company_id,
-      case when f.due_today and not b.bloc then 1 else 0 end as rang,
-      case when not coalesce(f.due_today, false) then 'reserve' when b.bloc then 'en_bloc' end as hors,
-      case when b.bloc then 5 else 7 end as hors_ordre, 1 as poids,
-      case when b.bloc then b.groupe when f.decision = 'plus_tard' then 'revenu' else 'propose' end as sous_etat,
+      case when f.due_today and not f.en_bloc and not b.hors_metier then 1 else 0 end as rang,
+      case when not coalesce(f.due_today, false) then 'reserve' when f.en_bloc then 'en_bloc' when b.hors_metier then 'hors_metier' end as hors,
+      case when f.en_bloc then 5 when b.hors_metier then 6 else 8 end as hors_ordre, 1 as poids,
+      case when f.en_bloc then f.liasse_regle when b.hors_metier then 'hors_metier' when f.decision = 'plus_tard' then 'revenu' else 'propose' end as sous_etat,
       null::text as blocage,
       case when f.decision = 'plus_tard' and f.snooze_until is not null
         then greatest(f.created_at, f.snooze_until::timestamp at time zone 'Europe/Zurich') else f.created_at end as entre_le,
@@ -328,9 +366,7 @@ begin
     from file f
     cross join lateral unnest(f.company_ids) as x(cid)
     cross join lateral (
-      select
-        f.en_bloc or (f.lots_a_verifier and not m.du_metier) as bloc,
-        case when f.en_bloc then f.liasse_regle else 'autre_metier' end as groupe
+      select not f.en_bloc and f.lots_a_verifier and not m.du_metier as hors_metier
       from (
         select exists (
           select 1
@@ -400,7 +436,7 @@ begin
       pc.project_id, null, x.cid,
       case when pc.status = 'envoye' then 3 when pc.status = 'ignore' then 0 else 2 end,
       case when pc.status = 'ignore' then 'ecarte' end,
-      8, 2,
+      9, 2,
       case pc.status
         when 'preparation' then 'en_redaction'
         when 'pret' then 'pret'
@@ -498,7 +534,7 @@ begin
 
     union all
     -- Brouillons écartés : hors du rail, seulement s'il n'y a rien d'autre.
-    select d.project_id, null, d.company_id, 0, 'ecarte', 9, 0, 'ecarte', null, d.updated_at, null, null, 0, 0,
+    select d.project_id, null, d.company_id, 0, 'ecarte', 10, 0, 'ecarte', null, d.updated_at, null, null, 0, 0,
       false, false, false, false, false, false
     from public.offer_drafts d
     where d.status = 'ignore'
@@ -563,8 +599,8 @@ begin
 
     union all
     -- Fermés sans décision (rien d'autre ne les décrit : sans décision, message ni envoi).
-    select f.id, null, x.cid, 0, 'clos', 6, 0, 'clos', null,
-      case when p.kind = 'appel_offres' then p.offer_deadline else p.inquiry_end::timestamp at time zone 'Europe/Zurich' end,
+    select f.id, null, x.cid, 0, 'clos', 7, 0, 'clos', null,
+      case when p.kind = 'appel_offres' then p.offer_deadline else f.fin::timestamp at time zone 'Europe/Zurich' end,
       null, null, 0, 0, false, false, false, false, false, false
     from fermes f
     join public.projects p on p.id = f.id
@@ -635,7 +671,9 @@ begin
       coalesce(bool_or(c.attente and c.actif), false) as en_attente_infos,
       coalesce(bool_or(c.a_envoyer and c.actif), false) as devis_a_envoyer,
       coalesce(bool_or(c.a_completer and c.actif), false) as devis_a_completer,
-      coalesce(bool_or(c.relance and c.actif), false) as relance_a_faire
+      coalesce(bool_or(c.relance and c.actif), false) as relance_a_faire,
+      -- Une lettre ou une offre ouverte (brouillon ou message commun pas parti) d'une entreprise active choisie.
+      coalesce(bool_or(c.rang = 2 and c.poids = 2 and c.actif), false) as lettre_ouverte
     from marquees c
     group by c.cle
   ),
@@ -650,14 +688,12 @@ begin
       f.liasse_regle as f_liasse_regle,
       qu.prochain as p_questions_on,
       case when p.kind = 'appel_offres' then (p.offer_deadline at time zone 'Europe/Zurich')::date else p.inquiry_end end as fenetre,
-      -- Fin suivie (fermeture et « délai passé ») : la fenêtre, ou pour une enquête sans fin connue 45 jours après la
-      -- publication (comme triage_candidates), à défaut après l'arrivée. Jamais affichée comme une fin d'enquête.
-      case when p.kind = 'appel_offres' then (p.offer_deadline at time zone 'Europe/Zurich')::date
-        else coalesce(p.inquiry_end, p.published_on + 45, (p.created_at at time zone 'Europe/Zurich')::date + 45) end as fin_suivie,
-      -- Délai fermé : heure limite d'offre passée, fin (suivie) d'enquête avant aujourd'hui.
+      -- Fin suivie (fermeture et « délai passé ») : rail_fin_suivie, jamais affichée comme une fin d'enquête.
+      fs.fin as fin_suivie,
+      -- Délai fermé : heure limite d'offre passée, fin suivie d'enquête avant aujourd'hui.
       coalesce(case
         when p.kind = 'appel_offres' then p.offer_deadline <= now()
-        when p.kind = 'enquete' then coalesce(p.inquiry_end, p.published_on + 45, (p.created_at at time zone 'Europe/Zurich')::date + 45) < v_jour
+        when p.kind = 'enquete' then fs.fin < v_jour
       end, false) as ferme
     from chantiers ch
     left join public.projects p on p.id = ch.project_id
@@ -666,13 +702,16 @@ begin
     left join public.quotes q on q.id = ch.quote_id
     left join file f on f.project_id = ch.project_id
     left join questions qu on qu.project_id = ch.project_id
+    left join lateral (select public.rail_fin_suivie(p.kind, p.offer_deadline, p.inquiry_end, p.published_on, p.created_at) as fin) fs on true
   ),
   -- Gardé dont le délai est passé depuis plus de rail_jours_delai_passe() jours : hors du rail (« délai passé »), plus rien
-  -- à y faire.
+  -- à y faire. Sauf une enquête sans vraie fin (fin seulement calculée, toutes les enquêtes genevoises) qui a une lettre ou
+  -- un message ouvert : draft_readiness et l'envoi d'un message commun la laissent partir, elle reste Gardé (comme dans
+  -- « À valider »).
   finales as (
     select
       d.*,
-      d.rang = 2 and d.ferme and v_jour - d.fin_suivie > v_delai as expire
+      d.rang = 2 and d.ferme and v_jour - d.fin_suivie > v_delai and (d.fenetre is not null or not d.lettre_ouverte) as expire
     from details d
   ),
   sorties as (
@@ -690,7 +729,7 @@ begin
       end as r_blocage,
       f.company_ids, coalesce(f.p_kind, 'devis_plans') as r_sorte, f.p_canton, f.p_commune, f.p_titre, f.p_architecte, f.q_client,
       f.p_inquiry_end, f.p_offer_deadline, f.p_questions_on, f.relance_on, f.sent_via, f.entre_le, f.trous, f.prix_manquants,
-      case when f.rang = 0 and f.hors = 'en_bloc' and not f.expire then f.sous_etat else f.f_liasse_regle end as f_liasse_regle,
+      f.f_liasse_regle,
       f.fenetre, f.q_accept_until, f.q_works_start_on,
       case when f.rang = 1 and not f.expire then
         case
@@ -807,7 +846,7 @@ declare
     'offres_a_rendre', 'offres_a_decider', 'a_trier', 'a_relire', 'questions_a_envoyer', 'en_attente_infos',
     'devis_a_envoyer', 'devis_a_completer', 'relances',
     'nouveau', 'garde', 'contacte', 'devis', 'signe',
-    'perdu', 'delai_passe', 'mis_de_cote', 'ecarte', 'plus_tard', 'en_bloc', 'clos', 'reserve'];
+    'perdu', 'delai_passe', 'mis_de_cote', 'ecarte', 'plus_tard', 'en_bloc', 'hors_metier', 'clos', 'reserve'];
   v_jour date := (now() at time zone 'Europe/Zurich')::date;
   v_resultat jsonb;
 begin
@@ -838,11 +877,11 @@ begin
     'chiffres', (
       select jsonb_object_agg(c.k, c.n) from comptes c
       where c.k not in ('nouveau', 'garde', 'contacte', 'devis', 'signe', 'perdu', 'delai_passe', 'mis_de_cote', 'ecarte',
-        'plus_tard', 'clos', 'reserve')
+        'plus_tard', 'hors_metier', 'clos', 'reserve')
     ) || jsonb_build_object(
       'etapes', (select jsonb_object_agg(c.k, c.n) from comptes c where c.k in ('nouveau', 'garde', 'contacte', 'devis', 'signe')),
       'hors_rail', (select jsonb_object_agg(c.k, c.n) from comptes c
-        where c.k in ('perdu', 'delai_passe', 'mis_de_cote', 'ecarte', 'plus_tard', 'en_bloc', 'clos', 'reserve')),
+        where c.k in ('perdu', 'delai_passe', 'mis_de_cote', 'ecarte', 'plus_tard', 'en_bloc', 'hors_metier', 'clos', 'reserve')),
       'groupes', (select count(distinct r.liasse_regle) from r where r.hors_rail = 'en_bloc'),
       'groupes_detail', coalesce((
         select jsonb_agg(jsonb_build_object('groupe', g.liasse_regle, 'n', g.n, 'prochaine_echeance', g.prochaine) order by g.liasse_regle)
@@ -952,8 +991,8 @@ as $$
       select
         (array_agg(q.client_name order by q.created_at desc))[1] as nom,
         -- Localité seule (après le NPA), jamais la rue : un client est souvent un particulier.
-        (array_agg(substring(q.client_address from '[1-9][0-9]{3}\s+([^,\n]+?)\s*$') order by q.created_at desc)
-          filter (where q.client_address ~ '[1-9][0-9]{3}\s+[^,\n]+\s*$'))[1] as localite,
+        (array_agg(public.localite_adresse(q.client_address) order by q.created_at desc)
+          filter (where public.localite_adresse(q.client_address) is not null))[1] as localite,
         (array_agg(q.id order by q.created_at desc))[1] as dernier,
         max((q.created_at at time zone 'Europe/Zurich')::date) as quand,
         count(*) as n,
@@ -963,7 +1002,7 @@ as $$
       cross join t
       -- Nom et localité seulement : chercher une rue ne doit pas trouver le client qui y habite.
       cross join lateral (select coalesce(public.cle_texte(
-        q.client_name || ' ' || coalesce(substring(q.client_address from '[1-9][0-9]{3}\s+([^,\n]+?)\s*$'), '')), '') as texte) s
+        q.client_name || ' ' || coalesce(public.localite_adresse(q.client_address), '')), '') as texte) s
       where nullif(btrim(q.client_name), '') is not null
         and (select bool_and(s.texte like m) from unnest(t.motifs) m)
       -- Deux homonymes ne sont pas fusionnés : même nom ET même e-mail, ou même adresse sans e-mail ; sans l'un ni l'autre,
@@ -1036,6 +1075,8 @@ $$;
 revoke execute on function public.cle_texte(text) from public, anon;
 revoke execute on function public.jour_ou_nul(text) from public, anon;
 revoke execute on function public.rail_jours_delai_passe() from public, anon;
+revoke execute on function public.rail_fin_suivie(text, timestamptz, date, date, timestamptz) from public, anon;
+revoke execute on function public.localite_adresse(text) from public, anon;
 revoke execute on function public.chantiers_rail(uuid[]) from public, anon;
 revoke execute on function public.chantiers_page(uuid[], text, integer, integer) from public, anon;
 revoke execute on function public.chantiers_chiffres(uuid[]) from public, anon;
@@ -1043,6 +1084,8 @@ revoke execute on function public.recherche_generale(text, integer) from public,
 grant execute on function public.cle_texte(text) to authenticated, service_role;
 grant execute on function public.jour_ou_nul(text) to authenticated, service_role;
 grant execute on function public.rail_jours_delai_passe() to authenticated, service_role;
+grant execute on function public.rail_fin_suivie(text, timestamptz, date, date, timestamptz) to authenticated, service_role;
+grant execute on function public.localite_adresse(text) to authenticated, service_role;
 grant execute on function public.chantiers_rail(uuid[]) to authenticated, service_role;
 grant execute on function public.chantiers_page(uuid[], text, integer, integer) to authenticated, service_role;
 grant execute on function public.chantiers_chiffres(uuid[]) to authenticated, service_role;

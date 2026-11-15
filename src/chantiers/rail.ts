@@ -14,7 +14,14 @@ export const ETAPES = [
 
 export type Etape = (typeof ETAPES)[number]["code"];
 
-/** Ce qui met un chantier hors du rail, par priorité. */
+/**
+ * Ce qui met un chantier hors du rail, par priorité.
+ *   en_bloc     : dans un groupe du Tri (« Lot d'un autre métier », « Sans personne à joindre ») : l'écran propose de le
+ *                 mettre de côté en bloc (decide_liasse vise exactement ces chantiers) ;
+ *   hors_metier : appel d'offres du jour dont aucun lot officiel n'est du métier de l'entreprise choisie, mais de celui
+ *                 d'une autre entreprise du groupe : rien à décider pour elle, une simple information, jamais de décision en
+ *                 bloc (ce serait l'écarter pour l'autre entreprise).
+ */
 export const HORS_RAIL = {
   perdu: "Perdu",
   delai_passe: "Délai passé",
@@ -22,6 +29,7 @@ export const HORS_RAIL = {
   ecarte: "Écarté",
   plus_tard: "Plus tard",
   en_bloc: "À mettre de côté",
+  hors_metier: "Lot d'une autre entreprise",
   clos: "Fermé sans décision",
   reserve: "Délai encore loin",
 } as const;
@@ -232,6 +240,11 @@ export function lireLigne(row: LigneBrute): LigneChantier {
   };
 }
 
+/** La ligne peut-elle être mise de côté en bloc (groupe du Tri) ? Seulement « à mettre de côté », jamais un lot d'une autre entreprise. */
+export function decidableEnBloc(ligne: Pick<LigneChantier, "horsRail">): boolean {
+  return ligne.horsRail === "en_bloc";
+}
+
 /** La ligne est-elle dans la liste ? Lu sur la ligne elle-même (la base l'y a mise), jamais recalculé ici. */
 export function appartient(ligne: Pick<LigneChantier, "listes">, liste: Liste): boolean {
   return ligne.listes.includes(liste);
@@ -257,7 +270,7 @@ export type ChiffresDuJour = {
   devisACompleter: number;
   /** Relances à faire (date passée ou relance préparée à valider). */
   relances: number;
-  /** Chantiers du jour à mettre de côté en bloc (hors du rail), et leurs groupes avec le délai le plus proche. */
+  /** Chantiers du jour à mettre de côté en bloc (groupes du Tri, hors du rail), et leurs groupes avec le délai le plus proche. */
   enBloc: number;
   groupes: { groupe: Groupe; n: number; prochaineEcheance: string | null }[];
   etapes: Record<Etape, number>;

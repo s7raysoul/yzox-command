@@ -1035,6 +1035,9 @@ isOneToOne: true
 "jour_ou_nul":
 { Args: { "p_texte": string }; Returns: string
                            },
+"localite_adresse":
+{ Args: { "p_adresse": string }; Returns: string
+                           },
 "lots_cfc_of":
 { Args: { "p_raw": Json }; Returns: (string)[]
                            },
@@ -1064,6 +1067,9 @@ isOneToOne: true
                            },
 "project_overview":
 { Args: { "p_canton"?: string,"p_commune"?: string,"p_company"?: string,"p_etat"?: string,"p_kind"?: string,"p_limit"?: number,"p_q"?: string,"p_registre"?: boolean,"p_today": string,"p_view"?: string }; Returns: Json
+                           },
+"rail_fin_suivie":
+{ Args: { "p_created_at": string,"p_inquiry_end": string,"p_kind": string,"p_offer_deadline": string,"p_published_on": string }; Returns: string
                            },
 "rail_jours_delai_passe":
 { Args: Record<PropertyKey, never>; Returns: number

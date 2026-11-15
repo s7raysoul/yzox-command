@@ -1,7 +1,8 @@
--- Défaire la migration 20261115100000_rail_des_chantiers (v4.0, lot 1b), en une seule transaction : retrait des sept
+-- Défaire la migration 20261115100000_rail_des_chantiers (v4.0, lot 1b), en une seule transaction : retrait des neuf
 -- fonctions (recherche_generale, chantiers_chiffres, chantiers_page, chantiers_rail, rail_jours_delai_passe, jour_ou_nul,
--- cle_texte), des deux colonnes calculées (projects.cle_recherche, project_analyses.cle_resume), des colonnes
--- companies.short_name et offer_drafts.sent_via, puis de la ligne de la migration dans supabase_migrations.schema_migrations.
+-- rail_fin_suivie, localite_adresse, cle_texte), des deux colonnes calculées (projects.cle_recherche,
+-- project_analyses.cle_resume), des colonnes companies.short_name et offer_drafts.sent_via, puis de la ligne de la migration
+-- dans supabase_migrations.schema_migrations.
 -- Aucune autre table, fonction ni vue n'avait changé.
 --
 -- Ce qui se perd : les noms courts saisis (l'application les déduit alors du nom) et le moyen d'envoi noté sur les
@@ -28,6 +29,8 @@ drop function if exists public.chantiers_page(uuid[], text, integer, integer);
 drop function if exists public.chantiers_rail(uuid[]);
 drop function if exists public.rail_jours_delai_passe();
 drop function if exists public.jour_ou_nul(text);
+drop function if exists public.rail_fin_suivie(text, timestamptz, date, date, timestamptz);
+drop function if exists public.localite_adresse(text);
 
 -- Les colonnes calculées appellent cle_texte : elles partent avant la fonction.
 alter table public.projects drop column if exists cle_recherche;
