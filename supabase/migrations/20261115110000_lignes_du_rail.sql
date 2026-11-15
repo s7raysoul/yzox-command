@@ -4,6 +4,9 @@
 -- ne sont pas encore décidées ; leur somme est offres_a_rendre).
 --
 --   - titre_court, lots_en_clair, logements_du_texte : ce qui existe déjà en base, raccourci ou mis en clair, sans IA ;
+--   - jour_limite : le jour où une offre doit être rendue (une heure limite à minuit pile tombe la veille), repris par
+--     rail_fin_suivie (create or replace, même signature) ;
+--   - les messages de clients sans réponse portés par la ligne de leur devis (nombre et liste messages_clients) ;
 --   - chantiers_rail : colonnes ajoutées en dernier (offre gardée, jour et heure du délai d'offre, prochaine échéance d'un
 --     appel d'offres, taille, devis, lettre à ouvrir et ce qui lui manque) ;
 --   - chantiers_page : chaque ligne rendue porte en plus son titre court, ses lots en clair, les logements cités et toutes
@@ -23,8 +26,10 @@
 
 -- Titre court d'un chantier, tiré du résumé de l'analyse (project_analyses.summary) sans rien y ajouter : la première
 -- proposition (avant « avec », « pour », « afin », « dans le cadre », « comprenant », « ainsi que », deux-points, parenthèse
--- ou point-virgule), sans la commune en fin (« à Bex »), si elle tient en 70 caractères ; sinon nul (l'écran garde le titre).
--- « Démolition et construction d'un EMS à Bex, avec fourniture… » donne « Démolition et construction d'un EMS ».
+-- ou point-virgule), sans la commune en fin (« à Bex » ; aussi sa première partie quand le nom est composé : « à Yverdon »
+-- pour Yverdon-les-Bains), s'il compte de 20 à 70 caractères et au moins deux mots porteurs de sens ; sinon nul (l'écran
+-- garde le titre). « Démolition et construction d'un EMS à Bex, avec fourniture… » donne « Démolition et construction d'un
+-- EMS » ; « Transformation » ou « Mise en conformité » seuls donnent nul.
 create function public.titre_court(p_resume text, p_commune text)
 returns text
 language sql
@@ -32,19 +37,35 @@ immutable
 parallel safe
 set search_path = ''
 as $$
-  select case when char_length(c.z) between 4 and 70 then c.z end
+  select case
+    when char_length(c.z) between 20 and 70
+      and (select count(*) from regexp_split_to_table(lower(c.z), '[^[:alpha:]]+') w
+           where char_length(w) >= 3
+             and w not in ('des', 'les', 'aux', 'une', 'sur', 'par', 'pour', 'dans', 'avec', 'son', 'ses', 'leur', 'leurs', 'cette', 'ces',
+                           'qui', 'que', 'est', 'sont', 'puis', 'aussi')) >= 2
+    then c.z
+  end
   from (
     select btrim(regexp_replace(
       b.y,
-      ',?\s+(à|au|aux|en|sur|de)\s+(la commune de\s+)?'
-        || regexp_replace(split_part(coalesce(nullif(btrim(p_commune), ''), '§§§'), ' (', 1), '([.\[\]()*+?^$|{}\\-])', '\\\1', 'g')
-        || '\M.*$',
+      ',?\s+(à|au|aux|en|sur|de)\s+(la commune de\s+)?(' || n.noms || ')\M.*$',
       '', 'i')) as z
     from (
       select btrim(regexp_replace(regexp_replace(regexp_replace(coalesce(p_resume, ''), '\s+', ' ', 'g'),
         '(,? avec |,? pour |,? afin |,? dans le cadre |,? sur la parcelle|,? sur le site|,? comprenant|,? incluant|,? y compris|,? ainsi que|,? selon | : | \(|;).*$',
         '', 'i'), '[.,]+$', '')) as y
     ) b
+    cross join lateral (
+      -- Le nom de la fiche (sans « (VD) ») et, s'il est composé, sa première partie de quatre lettres au moins ; échappés.
+      select string_agg(regexp_replace(x.nom, '([.\[\]()*+?^$|{}\\-])', '\\\1', 'g'), '|') as noms
+      from (
+        select k.nom from (select btrim(split_part(coalesce(nullif(btrim(p_commune), ''), '§§§'), ' (', 1)) as nom) k
+        union
+        select btrim(split_part(k.nom, '-', 1))
+        from (select btrim(split_part(coalesce(nullif(btrim(p_commune), ''), '§§§'), ' (', 1)) as nom) k
+        where k.nom like '%-%' and char_length(btrim(split_part(k.nom, '-', 1))) >= 4
+      ) x
+    ) n
   ) c;
 $$;
 
@@ -66,8 +87,15 @@ as $$
   where x.lot is not null;
 $$;
 
--- Nombre de logements cité dans un texte (le premier : « deux immeubles totalisant 53 logements » donne 53, « trois
--- logements » donne 3), en chiffres ou en lettres jusqu'à douze ; nul si le texte n'en cite pas.
+-- Nombre de logements que le chantier crée, transforme ou bâtit, cité dans le résumé, sinon nul (plutôt nul que faux) :
+--   - seulement quand le résumé commence par un verbe de chantier qui bâtit ou transforme (construction, création,
+--     transformation, démolition, division, agrandissement, surélévation, réhabilitation, rénovation, aménagement, extension,
+--     changement, réaffectation, reconstruction, conversion) : « Installation de deux pergolas … de deux logements » est nul ;
+--   - lu dans la première proposition (avant « avec », « pour »…, comme titre_court) ;
+--   - nul si le texte dit « chacun » ou « chacune » (« deux bâtiments de 36 logements chacun » : le total n'est pas écrit) ;
+--   - après « en » (une transformation : « immeuble de trois logements en six logements » donne 6, « division d'un
+--     appartement en deux logements » donne 2) ;
+--   - sinon le nombre cité s'il n'y en a qu'un (plusieurs nombres différents : nul). En chiffres ou en lettres jusqu'à douze.
 create function public.logements_du_texte(p_texte text)
 returns integer
 language sql
@@ -75,14 +103,69 @@ immutable
 parallel safe
 set search_path = ''
 as $$
+  with t as (
+    select regexp_replace(regexp_replace(coalesce(p_texte, ''), '\s+', ' ', 'g'),
+      '(,? avec |,? pour |,? afin |,? dans le cadre |,? sur la parcelle|,? sur le site|,? comprenant|,? incluant|,? y compris|,? ainsi que|,? selon | : | \(|;).*$',
+      '', 'i') as x
+  ),
+  n as (
+    select r.m[2] as mot, r.m[1] is not null as apres_en
+    from t
+    cross join lateral regexp_matches(t.x,
+      '(?:^|[^0-9a-zà-ÿ])(?:(en)\s+)?([0-9]{1,4}|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze)\s+(?:nouveaux\s+|nouvelles\s+)?(?:logements?|appartements?)\M',
+      'gi') as r(m)
+  ),
+  v as (
+    select
+      case when n.mot ~ '^[0-9]+$' then n.mot::int
+        else array_position(array['un', 'deux', 'trois', 'quatre', 'cinq', 'six', 'sept', 'huit', 'neuf', 'dix', 'onze', 'douze'],
+          case lower(n.mot) when 'une' then 'un' else lower(n.mot) end)
+      end as nb,
+      n.apres_en
+    from n
+  )
   select case
-    when x.m[1] ~ '^[0-9]+$' then x.m[1]::int
-    else array_position(array['un', 'deux', 'trois', 'quatre', 'cinq', 'six', 'sept', 'huit', 'neuf', 'dix', 'onze', 'douze'], lower(x.m[1]))
-  end
-  from (
-    select regexp_match(coalesce(p_texte, ''),
-      '(?:^|[^0-9a-zà-ÿ])([0-9]{1,4}|un|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze)\s+(?:nouveaux\s+)?(?:logements?|appartements?)\M', 'i') as m
-  ) x;
+    when coalesce(p_texte, '') ~* '\mchacun(e|s|es)?\M' then null
+    when lower(substring(btrim(coalesce(p_texte, '')) from '^[^ ,]+')) not in ('construction', 'création', 'transformation',
+      'démolition', 'division', 'agrandissement', 'surélévation', 'réhabilitation', 'rénovation', 'aménagement', 'extension',
+      'changement', 'réaffectation', 'reconstruction', 'conversion') then null
+    when exists (select 1 from v where v.apres_en) then (select max(v.nb) from v where v.apres_en)
+    when (select count(distinct v.nb) from v) = 1 then (select min(v.nb) from v)
+  end;
+$$;
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Le jour limite d'une offre
+
+-- Jour où il faut avoir rendu une offre, à l'heure de Zurich : le jour de l'heure limite, sauf une heure limite à minuit
+-- pile (simap publie « 2026-12-16T00:00:00+01:00 ») : il faut avoir rendu avant la fin du jour d'avant (le 15).
+create function public.jour_limite(p_instant timestamptz)
+returns date
+language sql
+immutable
+parallel safe
+set search_path = ''
+as $$
+  select case
+    when (p_instant at time zone 'Europe/Zurich')::time = time '00:00' then (p_instant at time zone 'Europe/Zurich')::date - 1
+    else (p_instant at time zone 'Europe/Zurich')::date
+  end;
+$$;
+
+-- La fin suivie d'un appel d'offres prend la même règle (fermés, « délai passé ») ; le reste ne change pas.
+create or replace function public.rail_fin_suivie(
+  p_kind text, p_offer_deadline timestamptz, p_inquiry_end date, p_published_on date, p_created_at timestamptz
+)
+returns date
+language sql
+immutable
+parallel safe
+set search_path = ''
+as $$
+  select case
+    when p_kind = 'appel_offres' then public.jour_limite(p_offer_deadline)
+    else coalesce(p_inquiry_end, p_published_on + 45, (p_created_at at time zone 'Europe/Zurich')::date + 45)
+  end;
 $$;
 
 -- ---------------------------------------------------------------------------------------------------------------------
@@ -90,14 +173,22 @@ $$;
 
 -- Même définition que la migration 20261115100000 (étapes, listes, ordre, drapeaux), et en dernier :
 --   offre_gardee         : offre à rendre d'ici après-demain déjà gardée (liste offres_gardees_a_rendre) ;
---   delai_offre_jour     : jour (Zurich) du délai d'offre d'un appel d'offres ; delai_offre_heure : son heure (« 11:00 ») ;
---   prochain_delai       : « questions » ou « offre » : la prochaine des deux échéances d'un appel d'offres ;
+--   delai_offre_jour     : jour (Zurich) où rendre l'offre (jour_limite) ; delai_offre_heure : son heure (« 11:00 »), et
+--                          « 24:00 » pour une heure limite à minuit pile (rendre avant la fin de delai_offre_jour) ;
+--   prochain_delai       : « questions » ou « offre » : la prochaine des deux échéances d'un appel d'offres Nouveau ou
+--                          Gardé (nul une fois l'offre partie, comme echeance) ;
 --   taille               : taille donnée par l'analyse (petit, moyen, grand) ;
---   devis_*              : le devis de la ligne (quote_id) : numéro, statut, hors taxe (accepté si signé en ligne, sinon le
---                          total), TTC seulement s'il est enregistré (signé en ligne), prix manquants ;
+--   devis_*              : le devis de la ligne (quote_id) : numéro, statut, hors taxe (la règle de wonNet du Suivi : accepté
+--                          si signé en ligne, sinon le montant noté au suivi, sinon le total), TTC seulement s'il est
+--                          enregistré (signé en ligne), prix manquants ;
 --   lettre_id, lettre_sorte : le brouillon (offre, prise_de_contact) ou le message commun à ouvrir ;
 --   manque_destinataire, manque_fiche, manque_texte : ce qui manque à cette lettre : un destinataire, des renseignements de
---                          la fiche de l'entreprise (nombre), des informations dans le texte (nombre).
+--                          la fiche de l'entreprise (nombre), des informations dans le texte (nombre). La lettre est celle de
+--                          l'entreprise qui décrit la ligne (même règle que le blocage) ; nulle si elle n'en a pas ;
+--   message_client, messages_clients, message_client_depuis, message_client_devis : messages de clients sans réponse sur
+--                          les devis du chantier (lus par l'IA, status done ; même règle que day_gestures « client ») des
+--                          entreprises actives choisies : s'il y en a, combien, le plus ancien, le devis à ouvrir (celui
+--                          du plus ancien). Jamais le texte du message.
 drop function public.chantiers_rail(uuid[]);
 
 create function public.chantiers_rail(p_companies uuid[] default null)
@@ -153,7 +244,11 @@ returns table (
   lettre_sorte text,
   manque_destinataire boolean,
   manque_fiche integer,
-  manque_texte integer
+  manque_texte integer,
+  message_client boolean,
+  messages_clients integer,
+  message_client_depuis timestamptz,
+  message_client_devis uuid
 )
 language plpgsql
 stable
@@ -571,13 +666,13 @@ begin
       coalesce(bool_or(c.relance and c.actif), false) as relance_a_faire,
       -- Une lettre ou une offre ouverte (brouillon ou message commun pas parti) d'une entreprise active choisie.
       coalesce(bool_or(c.rang = 2 and c.poids = 2 and c.actif), false) as lettre_ouverte,
-      -- La lettre ou l'offre à ouvrir : celle d'une entreprise active choisie qui demande quelque chose (à relire, questions,
-      -- informations), sinon la première dans l'ordre du rail ; ce qui lui manque vient de la même lettre.
-      (array_agg(c.objet_id order by (c.relire or c.questions or c.attente) desc, c.n) filter (where c.objet_id is not null and c.actif))[1] as lettre_id,
-      (array_agg(c.objet_sorte order by (c.relire or c.questions or c.attente) desc, c.n) filter (where c.objet_id is not null and c.actif))[1] as lettre_sorte,
-      (array_agg(c.m_dest order by (c.relire or c.questions or c.attente) desc, c.n) filter (where c.objet_id is not null and c.actif))[1] as m_dest,
-      (array_agg(c.m_fiche order by (c.relire or c.questions or c.attente) desc, c.n) filter (where c.objet_id is not null and c.actif))[1] as m_fiche,
-      (array_agg(c.trous order by (c.relire or c.questions or c.attente) desc, c.n) filter (where c.objet_id is not null and c.actif))[1] as m_texte
+      -- La lettre ou l'offre à ouvrir : celle de l'entreprise qui décrit la ligne, à son étape (même règle que le blocage) ;
+      -- ce qui lui manque vient de la même lettre.
+      (array_agg(c.objet_id order by c.n) filter (where c.objet_id is not null and c.actif and c.du_rep))[1] as lettre_id,
+      (array_agg(c.objet_sorte order by c.n) filter (where c.objet_id is not null and c.actif and c.du_rep))[1] as lettre_sorte,
+      (array_agg(c.m_dest order by c.n) filter (where c.objet_id is not null and c.actif and c.du_rep))[1] as m_dest,
+      (array_agg(c.m_fiche order by c.n) filter (where c.objet_id is not null and c.actif and c.du_rep))[1] as m_fiche,
+      (array_agg(c.trous order by c.n) filter (where c.objet_id is not null and c.actif and c.du_rep))[1] as m_texte
     from marquees c
     group by c.cle
   ),
@@ -602,12 +697,13 @@ begin
         when q.first_viewed_at is not null then 'lu'
         else 'envoye'
       end as q_statut,
-      case when qd.signe_en_ligne then coalesce(q.accepted_net, q.total) else q.total end as q_ht,
+      coalesce(case when qd.signe_en_ligne then q.accepted_net end, q.outcome_amount, q.total) as q_ht,
       case when qd.signe_en_ligne then q.accepted_gross end as q_ttc,
       qd.prix_manquants as q_prix_manquants,
+      mc.nb as mc_nb, mc.depuis as mc_depuis, mc.devis as mc_devis,
       f.liasse_regle as f_liasse_regle,
       qu.prochain as p_questions_on,
-      case when p.kind = 'appel_offres' then (p.offer_deadline at time zone 'Europe/Zurich')::date else p.inquiry_end end as fenetre,
+      case when p.kind = 'appel_offres' then public.jour_limite(p.offer_deadline) else p.inquiry_end end as fenetre,
       -- Fin suivie (fermeture et « délai passé ») : rail_fin_suivie, jamais affichée comme une fin d'enquête.
       fs.fin as fin_suivie,
       -- Délai fermé : heure limite d'offre passée, fin suivie d'enquête avant aujourd'hui.
@@ -632,6 +728,17 @@ begin
     ) qd on true
     left join file f on f.project_id = ch.project_id
     left join questions qu on qu.project_id = ch.project_id
+    -- Messages de clients sans réponse (handled_at nul) sur les devis lus du chantier, entreprises actives choisies.
+    left join lateral (
+      select count(*)::int as nb, min(qm.created_at) as depuis, (array_agg(q2.id order by qm.created_at, q2.id))[1] as devis
+      from public.quotes q2
+      join public.quote_messages qm on qm.quote_id = q2.id and qm.handled_at is null
+      where q2.status = 'done'
+        and (p_companies is null or q2.company_id = any (p_companies))
+        and exists (select 1 from actives a where a.id = q2.company_id)
+        and case when ch.project_id is not null then q2.project_id = ch.project_id
+          else coalesce(q2.group_id, q2.id) = substring(ch.cle from 3)::uuid end
+    ) mc on true
     left join lateral (select public.rail_fin_suivie(p.kind, p.offer_deadline, p.inquiry_end, p.published_on, p.created_at) as fin) fs on true
   ),
   -- Gardé dont le délai est passé depuis plus de rail_jours_delai_passe() jours : hors du rail (« délai passé »), plus rien
@@ -675,7 +782,7 @@ begin
       f.devis_a_completer as r_completer,
       f.relance_a_faire as r_relance,
       f.p_taille, f.q_numero, f.q_statut, f.q_ht, f.q_ttc, f.q_prix_manquants,
-      f.lettre_id, f.lettre_sorte, f.m_dest, f.m_fiche, f.m_texte
+      f.lettre_id, f.lettre_sorte, f.m_dest, f.m_fiche, f.m_texte, f.mc_nb, f.mc_depuis, f.mc_devis
     from finales f
   )
   select
@@ -725,6 +832,7 @@ begin
       case when s.r_completer then 'devis_a_completer' end,
       case when s.r_relance then 'relances' end,
       case when s.r_rendre and s.r_rang = 2 then 'offres_gardees_a_rendre' end,
+      case when coalesce(s.mc_nb, 0) > 0 then 'messages_clients' end,
       case s.r_rang when 1 then 'nouveau' when 2 then 'garde' when 3 then 'contacte' when 4 then 'devis' when 5 then 'signe' end,
       s.r_hors
     ], null),
@@ -732,8 +840,11 @@ begin
     s.r_rendre and s.r_rang = 2,
     -- Appel d'offres : jour et heure (Zurich) du délai d'offre, et la prochaine des deux échéances (questions, puis offre).
     case when s.r_sorte = 'appel_offres' then s.fenetre end,
-    case when s.r_sorte = 'appel_offres' then to_char(s.p_offer_deadline at time zone 'Europe/Zurich', 'HH24:MI') end,
     case when s.r_sorte = 'appel_offres' then
+      case when (s.p_offer_deadline at time zone 'Europe/Zurich')::time = time '00:00' then '24:00'
+        else to_char(s.p_offer_deadline at time zone 'Europe/Zurich', 'HH24:MI') end
+    end,
+    case when s.r_sorte = 'appel_offres' and s.r_rang in (1, 2) then
       case
         when s.p_questions_on is not null and (s.fenetre is null or s.p_questions_on <= s.fenetre) then 'questions'
         when s.p_offer_deadline > now() then 'offre'
@@ -749,7 +860,11 @@ begin
     s.lettre_sorte,
     coalesce(s.m_dest, false),
     coalesce(s.m_fiche, 0),
-    coalesce(s.m_texte, 0)
+    coalesce(s.m_texte, 0),
+    coalesce(s.mc_nb, 0) > 0,
+    coalesce(s.mc_nb, 0),
+    s.mc_depuis,
+    s.mc_devis
   from sorties s
   -- Prochaine échéance selon l'étape : délai de questions puis d'offre, ou fin d'enquête, avant l'envoi (et hors du rail) ;
   -- relance, puis fin de validité du devis, après ; début des travaux une fois signé.
@@ -778,8 +893,9 @@ $$;
 --     (taille de l'analyse, puis logements cités), en tête ;
 --   - chaque ligne rendue porte titre_court (titre_court du résumé, nul si rien de court), lots (lots officiels en clair),
 --     logements (cités dans le résumé) et entreprises_chantier (toutes les entreprises que le chantier concerne, quel que soit le
---     choix : id, score, pertinence, active, cochee comme dans le Tri, objet : brouillon, message, devis ou décision) et
---     pertinence_max. L'étape et les nombres suivent toujours le choix d'entreprises.
+--     choix : id, score, pertinence, active, cochee comme dans le Tri, non_cochee : pourquoi elle ne l'est pas, objet :
+--     brouillon, message, devis ou décision) et pertinence_max ;
+--   - le nombre messages_clients et le plus ancien de ces messages (messages_clients_depuis). L'étape et les nombres suivent toujours le choix d'entreprises.
 create or replace function public.chantiers_page(
   p_companies uuid[] default null,
   p_liste text default null,
@@ -795,7 +911,7 @@ as $$
 declare
   v_cles constant text[] := array[
     'offres_a_rendre', 'offres_a_decider', 'a_trier', 'a_relire', 'questions_a_envoyer', 'en_attente_infos',
-    'devis_a_envoyer', 'devis_a_completer', 'relances', 'offres_gardees_a_rendre',
+    'devis_a_envoyer', 'devis_a_completer', 'relances', 'offres_gardees_a_rendre', 'messages_clients',
     'nouveau', 'garde', 'contacte', 'devis', 'signe',
     'perdu', 'delai_passe', 'mis_de_cote', 'ecarte', 'plus_tard', 'en_bloc', 'hors_metier', 'clos', 'reserve'];
   v_jour date := (now() at time zone 'Europe/Zurich')::date;
@@ -872,20 +988,46 @@ begin
     ) e
     group by pg.cle, e.company_id
   ),
-  entreprises as (
-    select c.cle,
-      jsonb_agg(jsonb_build_object(
-        'id', c.company_id,
-        'score', c.score,
-        'pertinence', case c.score when 3 then 'tres_pertinent' when 2 then 'pertinent' when 1 then 'possible' end,
-        'active', co.is_active,
-        'cochee', co.is_active and coalesce(c.score, 0) >= 2,
-        'objet', c.objet
-      ) order by c.score desc nulls last, co.name, c.company_id) as liste,
-      max(c.score) as pertinence_max
+  -- Pourquoi une entreprise n'est pas cochée (nul : cochée) : inactive ; deja_envoye (elle a déjà un envoi sur ce chantier,
+  -- comme le Tri, qui ne coche jamais une entreprise qui a envoyé) ; hors_metier (appel d'offres dont les lots officiels,
+  -- tous du bâtiment, ne correspondent à aucun de ses métiers : même test que triage_classee et que l'état « lot d'une autre
+  -- entreprise ») ; peu_pertinente (score sous 2, ou aucun).
+  raisons as (
+    select c.cle, c.company_id, c.score, c.objet, co.name, co.is_active,
+      case
+        when not co.is_active then 'inactive'
+        when exists (select 1 from public.offer_drafts d where d.project_id = pg.project_id and d.company_id = c.company_id and d.status = 'envoye')
+          then 'deja_envoye'
+        when pr.kind = 'appel_offres' and cardinality(pr.lots_cfc) > 0
+          and not exists (select 1 from unnest(pr.lots_cfc) as l(code) where left(l.code, 1) <> '2')
+          and not exists (
+            select 1
+            from unnest(pr.lots_cfc) as lot(code)
+            cross join unnest(co.cfc_codes) as metier(code)
+            cross join lateral (select replace(lot.code, '.', '') as l, regexp_replace(metier.code, '\D', '', 'g') as m) as d
+            where length(d.m) >= 2 and (d.l like d.m || '%' or d.m like d.l || '%')
+          ) then 'hors_metier'
+        when coalesce(c.score, 0) < 2 then 'peu_pertinente'
+      end as non_cochee
     from concernees c
     join public.companies co on co.id = c.company_id
-    group by c.cle
+    join page pg on pg.cle = c.cle
+    left join public.projects pr on pr.id = pg.project_id
+  ),
+  entreprises as (
+    select r.cle,
+      jsonb_agg(jsonb_build_object(
+        'id', r.company_id,
+        'score', r.score,
+        'pertinence', case r.score when 3 then 'tres_pertinent' when 2 then 'pertinent' when 1 then 'possible' end,
+        'active', r.is_active,
+        'cochee', r.non_cochee is null,
+        'non_cochee', r.non_cochee,
+        'objet', r.objet
+      ) order by r.score desc nulls last, r.name, r.company_id) as liste,
+      max(r.score) as pertinence_max
+    from raisons r
+    group by r.cle
   )
   select jsonb_build_object(
     'chiffres', (
@@ -904,7 +1046,8 @@ begin
           from r where r.hors_rail = 'en_bloc' group by r.liasse_regle
         ) g
       ), '[]'::jsonb),
-      'questions_prochain_delai', (select min(r.questions_on) from r where r.questions_a_envoyer)
+      'questions_prochain_delai', (select min(r.questions_on) from r where r.questions_a_envoyer),
+      'messages_clients_depuis', (select min(r.message_client_depuis) from r where r.message_client)
     ),
     'jour', v_jour,
     'liste', p_liste,
@@ -934,8 +1077,10 @@ $$;
 revoke execute on function public.titre_court(text, text) from public, anon;
 revoke execute on function public.lots_en_clair(jsonb) from public, anon;
 revoke execute on function public.logements_du_texte(text) from public, anon;
+revoke execute on function public.jour_limite(timestamptz) from public, anon;
 revoke execute on function public.chantiers_rail(uuid[]) from public, anon;
 grant execute on function public.titre_court(text, text) to authenticated, service_role;
 grant execute on function public.lots_en_clair(jsonb) to authenticated, service_role;
 grant execute on function public.logements_du_texte(text) to authenticated, service_role;
+grant execute on function public.jour_limite(timestamptz) to authenticated, service_role;
 grant execute on function public.chantiers_rail(uuid[]) to authenticated, service_role;

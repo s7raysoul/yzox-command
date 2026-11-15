@@ -9,7 +9,9 @@
 -- now() est figé pour toute la transaction : les fenêtres de 48 heures ne bougent pas pendant les essais.
 
 \set ON_ERROR_STOP on
-begin;
+-- Une seule photo de la base pour tout le fichier : une écriture d'une autre session (l'application ouverte) pendant les
+-- essais ne peut pas faire différer deux lectures d'un même nombre.
+begin isolation level repeatable read;
 set local client_min_messages = warning;
 
 create temp table t_ctx on commit drop as

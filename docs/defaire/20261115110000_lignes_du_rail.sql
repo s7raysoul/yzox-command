@@ -1,7 +1,11 @@
 -- Défaire la migration 20261115110000_lignes_du_rail (v4.0, lot 1c), en une seule transaction : retour exact à
--- chantiers_rail et chantiers_page de la migration 20261115100000 (même texte) et à leurs droits, retrait de titre_court,
--- lots_en_clair et logements_du_texte, puis retrait de la migration de supabase_migrations.schema_migrations. Aucune donnée
--- n'avait été écrite.
+-- chantiers_rail, chantiers_page et rail_fin_suivie de la migration 20261115100000 (même texte) et à leurs droits, retrait
+-- de titre_court, lots_en_clair, logements_du_texte et jour_limite, puis retrait de la migration de
+-- supabase_migrations.schema_migrations. Aucune donnée n'avait été écrite.
+--
+-- ORDRE OBLIGATOIRE : ce script (lot 1c) passe AVANT celui du lot 1b (20261115100000_rail_des_chantiers.sql). Il recrée les
+-- fonctions du lot 1b, qui appellent d'autres fonctions du lot 1b (rail_fin_suivie, rail_jours_delai_passe…) : lancé après
+-- le script du lot 1b, il s'arrête sur une erreur claire, sans rien changer.
 --
 -- Quand : seulement APRÈS avoir republié un code qui ne lit pas les champs du lot 1c (docs/deploiement.md, « Défaire ») ;
 -- le code qui les lit recevrait des lignes sans eux (lireLigne et lirePage les refusent).
@@ -15,6 +19,15 @@
 -- Aucune méta-commande psql. Une erreur annule tout ; passé une deuxième fois, il remet les mêmes fonctions et ne change rien.
 
 begin;
+
+-- Le lot 1b doit être encore en place : sinon les fonctions recréées ici appelleraient des fonctions disparues.
+do $$
+begin
+  if to_regprocedure('public.rail_jours_delai_passe()') is null or to_regprocedure('public.cle_texte(text)') is null then
+    raise exception 'Le lot 1b est déjà défait : ce script (lot 1c) devait passer avant lui. Rien n''a été changé.';
+  end if;
+end;
+$$;
 
 drop function if exists public.chantiers_rail(uuid[]);
 
@@ -691,6 +704,23 @@ $$;
 revoke execute on function public.chantiers_rail(uuid[]) from public, anon;
 grant execute on function public.chantiers_rail(uuid[]) to authenticated, service_role;
 
+-- rail_fin_suivie de la migration 20261115100000, à l'identique (sans jour_limite).
+create or replace function public.rail_fin_suivie(
+  p_kind text, p_offer_deadline timestamptz, p_inquiry_end date, p_published_on date, p_created_at timestamptz
+)
+returns date
+language sql
+immutable
+parallel safe
+set search_path = ''
+as $$
+  select case
+    when p_kind = 'appel_offres' then (p_offer_deadline at time zone 'Europe/Zurich')::date
+    else coalesce(p_inquiry_end, p_published_on + 45, (p_created_at at time zone 'Europe/Zurich')::date + 45)
+  end;
+$$;
+
+drop function if exists public.jour_limite(timestamptz);
 drop function if exists public.titre_court(text, text);
 drop function if exists public.lots_en_clair(jsonb);
 drop function if exists public.logements_du_texte(text);

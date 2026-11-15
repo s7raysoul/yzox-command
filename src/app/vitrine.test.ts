@@ -244,12 +244,14 @@ test("exports lus par l'espace client hors du kit : shortCompanyName et addDays 
   assert.match(read("documents/status.ts"), /^export function addDays\(day: string, days: number\)/m);
 });
 
-test("viewport des 2 pages du client : theme-color v3.3, jamais celui de la coque", () => {
-  for (const page of ["app/devis/accepter/[token]/page.tsx", "app/apercu/devis/[quoteId]/page.tsx"]) {
+test("viewport des pages du client : theme-color v3.3, jamais celui de la coque", () => {
+  // Une seule définition (src/app/devis/tete-client.ts), reprise par chaque page du client.
+  const viewport = read("app/devis/tete-client.ts").match(/^export const VIEWPORT_CLIENT: Viewport = \{([\s\S]*?)^\};$/m)?.[1] ?? "";
+  assert.match(viewport, /\{ media: "\(prefers-color-scheme: light\)", color: "#f1f2ee" \}/);
+  assert.match(viewport, /\{ media: "\(prefers-color-scheme: dark\)", color: "#0f1113" \}/);
+  for (const page of ["app/devis/accepter/[token]/page.tsx", "app/apercu/devis/[quoteId]/page.tsx", "app/devis/[[...reste]]/page.tsx"]) {
     const code = read(page);
-    const viewport = code.match(/^export const viewport: Viewport = \{([\s\S]*?)^\};$/m)?.[1] ?? "";
-    assert.match(viewport, /\{ media: "\(prefers-color-scheme: light\)", color: "#f1f2ee" \}/, page);
-    assert.match(viewport, /\{ media: "\(prefers-color-scheme: dark\)", color: "#0f1113" \}/, page);
+    assert.match(code, /^export const viewport(: Viewport)? = VIEWPORT_CLIENT;$/m, page);
     assert.doesNotMatch(code, /generateViewport/, page);
   }
 });

@@ -1,7 +1,17 @@
 import { NOM_APPLICATION } from "@/brand/nom";
 
-// Identification honnête et neutre auprès des services publics interrogés : « Erigo/0.1 (veille interne) ».
-export const USER_AGENT = `${NOM_APPLICATION}/0.1 (veille interne)`;
+/**
+ * Identification honnête auprès des services publics interrogés : « Erigo/0.1 (veille interne) », avec un contact quand
+ * COLLECTE_CONTACT est rempli (« Erigo/0.1 (veille interne ; contact : … ) »). Aucune adresse n'est écrite dans le code.
+ * Le contact est nettoyé : caractères imprimables seulement (un en-tête HTTP n'accepte ni retour à la ligne ni accent),
+ * sans parenthèses, 120 caractères au plus.
+ */
+export function identification(contact = process.env.COLLECTE_CONTACT) {
+  const propre = (contact ?? "").replace(/[^\x20-\x7e]|[()]/g, "").replace(/\s+/g, " ").trim().slice(0, 120).trim();
+  return `${NOM_APPLICATION}/0.1 (veille interne${propre ? ` ; contact : ${propre} ` : ""})`;
+}
+
+export const USER_AGENT = identification();
 
 const RETRY_DELAYS_MS = [2000, 6000];
 

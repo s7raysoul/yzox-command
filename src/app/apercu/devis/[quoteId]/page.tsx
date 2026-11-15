@@ -11,6 +11,7 @@ import { previewView } from "@/quotes/preview";
 import { resolveQuoteSite } from "@/quotes/site";
 import { ClientSpace, vitrineStyle } from "@/app/devis/accepter/[token]/client-space";
 import { containerClass } from "@/app/devis/accepter/[token]/sections";
+import { teteClient, VIEWPORT_CLIENT } from "@/app/devis/tete-client";
 
 // « Voir comme le client » : l'espace client du devis tel qu'il partirait maintenant, hors du cadre de l'application.
 // Réservé à l'équipe (session exigée par le proxy, revérifiée ici) ; aucune consultation comptée. Seule écriture : la
@@ -27,22 +28,18 @@ const readPreview = cache(async (quoteId: string) => {
 });
 
 // Barre du navigateur aux couleurs v3.3 de la page du client, quel que soit le réglage d'Affichage de l'équipe.
-export const viewport: Viewport = {
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f1f2ee" },
-    { media: "(prefers-color-scheme: dark)", color: "#0f1113" },
-  ],
-};
+export const viewport: Viewport = VIEWPORT_CLIENT;
 
 export async function generateMetadata({ params }: { params: Promise<{ quoteId: string }> }): Promise<Metadata> {
   const { quoteId } = await params;
   const preview = await readPreview(quoteId);
-  return {
-    // Même titre d'onglet que la page du client ; devis introuvable : celui de l'application.
-    ...(preview ? { title: `Devis n° ${preview.view.number} de ${preview.view.company.name}` } : {}),
-    robots: { index: false, follow: false },
-    referrer: "no-referrer",
-  };
+  // Même en-tête que la page du client : son titre, le nom de l'entreprise, son logo en icône (route ./icone, réservée à
+  // l'équipe). Devis introuvable : la page introuvable de l'application (notFound), qui pose le sien.
+  return teteClient({
+    titre: preview ? `Devis n° ${preview.view.number} de ${preview.view.company.name}` : "Devis introuvable",
+    entreprise: preview?.view.company.name ?? null,
+    icone: preview?.view.company.logo ? `/apercu/devis/${quoteId}/icone` : null,
+  });
 }
 
 export default async function QuotePreviewPage({ params }: { params: Promise<{ quoteId: string }> }) {
