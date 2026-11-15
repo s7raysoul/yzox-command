@@ -20,9 +20,10 @@ const Contexte = createContext<AffichageContexte | null>(null);
 /**
  * Conteneur des thèmes de la coque : globals.css lit data-theme et data-soleil par :root:has(.coque…). Le réglage affiché est
  * optimiste : le thème change à l'appui, sans attendre le rendu serveur de la page (refresh() de l'action), puis revient de
- * lui-même à la valeur du serveur à la fin de la transition. « contents » : aucune boîte, la mise en page ne bouge pas.
+ * lui-même à la valeur du serveur à la fin de la transition. « contents » : aucune boîte, la mise en page ne bouge pas ;
+ * className : la police v4 (Figtree), transmise à toute la coque.
  */
-export function Coque({ affichage, soleil, children }: { affichage: Affichage; soleil: boolean; children: React.ReactNode }) {
+export function Coque({ affichage, soleil, className, children }: { affichage: Affichage; soleil: boolean; className?: string; children: React.ReactNode }) {
   const [etat, poserOptimiste] = useOptimistic<Reglage>({ affichage, soleil });
   const [enCours, startTransition] = useTransition();
   const [erreur, setErreur] = useState<string | null>(null);
@@ -60,14 +61,14 @@ export function Coque({ affichage, soleil, children }: { affichage: Affichage; s
 
   return (
     <Contexte value={valeur}>
-      <div className="coque contents" data-theme={etat.affichage} data-soleil={etat.soleil ? "" : undefined}>
+      <div className={className ? `coque contents ${className}` : "coque contents"} data-theme={etat.affichage} data-soleil={etat.soleil ? "" : undefined}>
         {children}
       </div>
     </Contexte>
   );
 }
 
-/** Réglage affiché (optimiste) et ses deux gestes ; à lire dans SoleilButton, AffichageChoix et la Carte. */
+/** Réglage affiché (optimiste) et ses deux gestes ; à lire dans AffichageChoix (Réglages) et la Carte. */
 export function useAffichage(): AffichageContexte {
   const contexte = useContext(Contexte);
   if (!contexte) throw new Error("useAffichage() doit être appelé dans la coque (<Coque>).");

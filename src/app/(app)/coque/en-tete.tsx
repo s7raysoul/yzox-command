@@ -1,0 +1,59 @@
+"use client";
+
+import { Plus, Search } from "lucide-react";
+import { useSyncExternalStore } from "react";
+import { Marque } from "@/brand/marque";
+import { RondLien } from "@/kit/bouton";
+import { rechercheClass } from "@/kit/champ";
+import { usePalette } from "../shell/command-palette";
+import { ChoixEntreprise } from "./choix-entreprise";
+import { NOUVEAU_DEVIS } from "./navigation";
+
+const rien = () => () => {};
+
+/** ⌘ K sur Mac, Ctrl K ailleurs (Mac au rendu serveur). */
+function useRaccourci() {
+  return useSyncExternalStore(
+    rien,
+    () => (/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌘ K" : "Ctrl K"),
+    () => "⌘ K",
+  );
+}
+
+/**
+ * En-tête du téléphone (maquette D) : la marque, le « + » du nouveau devis sur plans, puis les pastilles d'entreprise.
+ * Il défile avec la page ; seuls les onglets restent fixés en bas.
+ */
+export function EnTeteTelephone() {
+  return (
+    <header className="pt-[env(safe-area-inset-top)] lg:hidden">
+      <div className="flex items-center gap-2.5 pt-2 pr-[max(1rem,env(safe-area-inset-right))] pl-[max(1rem,env(safe-area-inset-left))]">
+        <Marque />
+        <span className="flex-1" />
+        <RondLien href={NOUVEAU_DEVIS.href} icone={Plus} label={NOUVEAU_DEVIS.labelLong} variante="flottant" />
+      </div>
+      <ChoixEntreprise className="px-4 pt-3.5 pb-2" />
+    </header>
+  );
+}
+
+/** Haut de la page sur ordinateur : les pastilles d'entreprise à gauche, la recherche à droite (elle ouvre la palette). */
+export function EnTeteOrdinateur() {
+  const { openPalette } = usePalette();
+  const raccourci = useRaccourci();
+  return (
+    <header className="hidden items-center justify-between gap-5 px-7 pt-[22px] lg:flex">
+      <ChoixEntreprise className="min-w-0 flex-1 py-1" />
+      <button
+        type="button"
+        onClick={openPalette}
+        aria-keyshortcuts="Meta+K Control+K"
+        className={rechercheClass("w-[340px] shrink-0")}
+      >
+        <Search aria-hidden />
+        <span className="min-w-0 flex-1 truncate">Chantier, commune, n° de devis</span>
+        <kbd className="shrink-0 rounded-[8px] bg-carte-2 px-2 py-0.5 font-app text-second font-semibold text-encre-2">{raccourci}</kbd>
+      </button>
+    </header>
+  );
+}

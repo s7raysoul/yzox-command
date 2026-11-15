@@ -1,18 +1,18 @@
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 import { getChoix, getCookiePerime, getEntreprisesActives } from "@/companies/choix-serveur";
-import { getProfile, requireUser } from "@/lib/auth";
-import { displayName } from "@/team/rules";
+import { MessagesProvider } from "@/kit/message";
+import { figtree } from "@/kit/police";
+import { requireUser } from "@/lib/auth";
 import { getDayCounts } from "@/today/request";
+import { EnTeteOrdinateur, EnTeteTelephone } from "./coque/en-tete";
+import { MenuLateral } from "./coque/menu-lateral";
+import { Onglets } from "./coque/onglets";
 import { COOKIE_AFFICHAGE, COOKIE_SOLEIL, lireAffichage, lireSoleil, themeColorDe } from "./shell/affichage";
 import { AppBadge } from "./shell/app-badge";
 import { PaletteProvider } from "./shell/command-palette";
 import { Coque } from "./shell/coque";
 import { EntrepriseErreur, EntrepriseProvider } from "./shell/entreprise-choix";
-import type { NavCounts } from "./shell/nav";
-import { Sidebar } from "./shell/sidebar";
-import { TabBar } from "./shell/tab-bar";
-import { TopBar } from "./shell/top-bar";
 
 // Un titre d'onglet par page (« Tri des chantiers — Yzox ») ; l'accueil, du même segment que cette mise en page, pose le sien
 // en entier (le modèle ne s'applique qu'aux segments enfants).
@@ -31,67 +31,57 @@ export async function generateViewport(): Promise<Viewport> {
 }
 
 /**
- * Décomptes du jour (day_counts, un aller-retour) ; en cas d'échec, les pastilles disparaissent sans bloquer la page. Les
- * pastilles suivent le choix de l'appareil (elles mènent à la page filtrée) ; l'icône compte toutes les entreprises, comme
- * l'alerte du matin qui la pose aussi.
+ * Décomptes du jour (day_counts, un aller-retour) pour le nombre posé sur l'icône de l'application ; en cas d'échec, zéro,
+ * sans bloquer la page. L'icône compte toutes les entreprises, comme l'alerte du matin qui la pose aussi.
  */
 async function dayCounts() {
   try {
     const counts = await getDayCounts();
-    return {
-      nav: { toTriage: counts.toTriage, toValidate: counts.toValidate } satisfies NavCounts,
-      badge: counts.toutes?.gestures ?? counts.gestures,
-    };
+    return { badge: counts.toutes?.gestures ?? counts.gestures };
   } catch (e) {
     console.error("Décomptes du jour impossibles :", e);
-    return { nav: { toTriage: 0, toValidate: 0 } satisfies NavCounts, badge: 0 };
+    return { badge: 0 };
   }
 }
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const [{ supabase, user }, affichage] = await Promise.all([requireUser(), reglage()]);
-  // Les décomptes sont faits ici, à chaque page, pour que les pastilles suivent les décisions ; la page qui les lit aussi
-  // (accueil, Tri) partage le même calcul (cache de React). Les entreprises du choix se lisent pendant day_counts, qui part
-  // sur le cookie brut : aucune lecture de plus en série.
-  const [counts, profile, entreprises, choix, perime] = await Promise.all([
-    dayCounts(),
-    getProfile(supabase, user.id),
-    getEntreprisesActives(),
-    getChoix(),
-    getCookiePerime(),
-  ]);
-  const name = displayName(profile?.full_name, user.email);
-  const email = user.email ?? "";
+  const [, affichage] = await Promise.all([requireUser(), reglage()]);
+  // Les décomptes sont faits ici, à chaque page, pour que l'icône suive les décisions ; les entreprises du choix se lisent
+  // pendant day_counts, qui part sur le cookie brut : aucune lecture de plus en série.
+  const [counts, entreprises, choix, perime] = await Promise.all([dayCounts(), getEntreprisesActives(), getChoix(), getCookiePerime()]);
 
-  // La coque porte le thème (data-theme, data-soleil) rendu dès le serveur : aucun éclair au chargement.
+  // La coque porte le thème (data-theme, data-soleil) rendu dès le serveur, aucun éclair au chargement, et la police v4.
   return (
-    <Coque affichage={affichage.affichage} soleil={affichage.soleil}>
+    <Coque affichage={affichage.affichage} soleil={affichage.soleil} className={`${figtree.variable} font-app`}>
       <EntrepriseProvider entreprises={entreprises} choix={choix?.id ?? null} perime={perime}>
         <PaletteProvider>
-          <a
-            href="#contenu"
-            className="sr-only z-50 rounded-control bg-ink px-4 py-2 font-medium text-on-ink focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
-          >
-            Aller au contenu
-          </a>
-          <div className="flex min-h-dvh">
-            <Sidebar counts={counts.nav} name={name} email={email} />
-            <div className="flex min-w-0 flex-1 flex-col">
-              <TopBar name={name} email={email} />
-              {/* Téléphone : rien ne passe sous la barre d'onglets, sous la barre du pouce fixe d'une page (--barre-pouce-reserve)
-                ni sous l'encoche en paysage (zones de sécurité). Pendant un changement d'entreprise, le contenu pâlit jusqu'à
-                l'arrivée de la page redessinée ; le sceau de la barre du haut, lui, change dès l'appui. */}
-              <main
-                id="contenu"
-                className="mx-auto w-full max-w-[1280px] min-w-0 flex-1 pt-6 pr-[max(1.25rem,env(safe-area-inset-right))] pb-[calc(6rem+var(--barre-pouce-reserve)+env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] transition-opacity in-data-[entreprise-en-cours]:opacity-60 motion-reduce:transition-none lg:px-10 lg:pt-8 lg:pb-16"
-              >
-                <EntrepriseErreur />
-                {children}
-              </main>
+          <MessagesProvider>
+            <a
+              href="#contenu"
+              className="sr-only z-50 rounded-full bg-encre px-5 py-3 font-semibold text-fond focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+            >
+              Aller au contenu
+            </a>
+            <div className="flex min-h-dvh">
+              <MenuLateral />
+              <div className="flex min-w-0 flex-1 flex-col">
+                <EnTeteTelephone />
+                <EnTeteOrdinateur />
+                {/* Téléphone : rien ne passe sous la barre d'onglets, sous la barre du pouce fixe d'un ancien écran
+                  (--barre-pouce-reserve) ni sous l'encoche en paysage (zones de sécurité). Pendant un changement d'entreprise, le
+                  contenu pâlit jusqu'à l'arrivée de la page redessinée ; les pastilles, elles, changent dès l'appui. */}
+                <main
+                  id="contenu"
+                  className="w-full max-w-[1280px] min-w-0 flex-1 pt-4 pr-[max(1rem,env(safe-area-inset-right))] pb-[calc(var(--tab-bar-height)+1.5rem+var(--barre-pouce-reserve)+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] transition-opacity in-data-[entreprise-en-cours]:opacity-60 motion-reduce:transition-none lg:px-7 lg:pt-6 lg:pb-16"
+                >
+                  <EntrepriseErreur />
+                  {children}
+                </main>
+              </div>
             </div>
-          </div>
-          <TabBar counts={counts.nav} name={name} email={email} />
-          <AppBadge count={counts.badge} />
+            <Onglets />
+            <AppBadge count={counts.badge} />
+          </MessagesProvider>
         </PaletteProvider>
       </EntrepriseProvider>
     </Coque>

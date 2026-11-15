@@ -1,0 +1,58 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import { nomCourt } from "@/companies/nom-court";
+import { cn } from "@/kit/cn";
+import { iconeDuMetier } from "@/kit/icone-entreprise";
+import { useEntreprise } from "../shell/entreprise-choix";
+
+// Pastilles d'entreprise de la coque v4 : « Toutes », puis chaque entreprise active, un appui suffit. Même mécanique que
+// l'ancien sélecteur (cookie de l'appareil, src/app/(app)/shell/entreprise-actions.ts), état optimiste. Rien quand il n'y a
+// qu'une entreprise. La pastille choisie est en encre ; jamais une couleur d'entreprise.
+
+const PASTILLE =
+  "flex min-h-12 shrink-0 items-center gap-1.5 rounded-full px-4 text-[15px] font-semibold whitespace-nowrap transition-colors motion-reduce:transition-none [&_svg]:size-[18px] [&_svg]:stroke-2";
+
+export function ChoixEntreprise({ className }: { className?: string }) {
+  const { entreprises, choix, choisir } = useEntreprise();
+  const rangee = useRef<HTMLDivElement>(null);
+  const choisie = choix?.id ?? null;
+
+  useEffect(() => {
+    // Téléphone : la pastille choisie reste visible dans la rangée qui défile, sans faire bouger la page.
+    const conteneur = rangee.current;
+    const pastille = conteneur?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!conteneur || !pastille || conteneur.scrollWidth <= conteneur.clientWidth) return;
+    conteneur.scrollLeft = pastille.offsetLeft - (conteneur.clientWidth - pastille.clientWidth) / 2;
+  }, [choisie]);
+
+  if (entreprises.length < 2) return null;
+  const lignes = [{ id: null, nom: "Toutes", Icone: null }, ...entreprises.map((c) => ({ id: c.id, nom: nomCourt(c), Icone: iconeDuMetier(c.material) }))];
+
+  return (
+    <div
+      ref={rangee}
+      role="group"
+      aria-label="Pour quelle entreprise"
+      className={cn("flex gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden", className)}
+    >
+      {lignes.map(({ id, nom, Icone }) => {
+        const pris = choisie === id;
+        return (
+          <button
+            key={id ?? "toutes"}
+            type="button"
+            aria-pressed={pris}
+            title={id ? entreprises.find((c) => c.id === id)?.name : "Toutes les entreprises"}
+            onClick={() => choisir(id)}
+            className={cn(PASTILLE, pris ? "bg-encre text-fond" : "bg-pastille-fond text-encre-2 shadow-carte hover:text-encre")}
+          >
+            {Icone && <Icone aria-hidden />}
+            {nom}
+            {!id && <span className="sr-only"> les entreprises</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
