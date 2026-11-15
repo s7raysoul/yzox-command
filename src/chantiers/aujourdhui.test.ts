@@ -1,19 +1,29 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  dIci,
   detailNouveau,
   donneesPhrase,
   heure,
+  instantDelaiOffre,
+  jourDelaiOffre,
   jourLong,
+  jourMois,
   jourRelatif,
+  jourZurich,
+  motBlocage,
   nombreDebut,
+  nombreEnLettres,
   nomClient,
+  offresGardeesARendre,
   phraseDuMatin,
   rangerAujourdhui,
   texteDe,
   type DonneesPhrase,
 } from "./aujourdhui";
 import type { ChiffresDuJour, LigneChantier, Liste } from "./rail";
+
+// Valeurs d'essai seulement : aucun nom de client ni de chantier réel.
 
 const ZERO: ChiffresDuJour = {
   offresARendre: 0,
@@ -34,121 +44,188 @@ const ZERO: ChiffresDuJour = {
 
 const JOUR = "2026-11-15";
 
-function phrase(chiffres: Partial<ChiffresDuJour>, autres: Partial<DonneesPhrase> = {}) {
-  return texteDe(phraseDuMatin({ jour: JOUR, chiffres: { ...ZERO, ...chiffres }, joursOffres: [], aRelire: null, enAttente: null, ...autres }));
+function phrase(chiffres: Partial<ChiffresDuJour>, autres: Partial<DonneesPhrase> = {}, jour = JOUR) {
+  return texteDe(phraseDuMatin({ jour, chiffres: { ...ZERO, ...chiffres }, aRelire: null, enAttente: null, ...autres }));
 }
 
-test("dates : jour long, jour relatif, heure de Zurich", () => {
+test("dates : jour long, jour relatif, échéance dite d'une seule façon, heure de Zurich", () => {
   assert.equal(jourLong("2026-11-15"), "dimanche 15 novembre");
   assert.equal(jourLong("2026-12-01"), "mardi 1er décembre");
   assert.equal(jourRelatif("2026-11-15", JOUR), "aujourd'hui");
   assert.equal(jourRelatif("2026-11-16", JOUR), "demain");
   assert.equal(jourRelatif("2026-11-17", JOUR), "après-demain");
   assert.equal(jourRelatif("2026-11-18", JOUR), "mercredi 18 novembre");
+  assert.equal(dIci("2026-11-17", JOUR), "d'ici après-demain");
+  assert.equal(dIci("2026-11-20", JOUR), "d'ici vendredi 20 novembre");
+  assert.equal(dIci("2026-11-15", JOUR), "aujourd'hui");
   assert.equal(heure("2026-11-16T11:00:00+00:00"), "12 h 00");
   assert.equal(heure("2026-07-16T07:05:00+00:00"), "9 h 05");
 });
 
-test("nombres : en lettres jusqu'à dix en début de phrase, en chiffres au-delà", () => {
+test("dates : changements de mois et d'année", () => {
+  assert.equal(jourRelatif("2026-12-01", "2026-11-30"), "demain");
+  assert.equal(jourRelatif("2026-12-02", "2026-11-30"), "après-demain");
+  assert.equal(jourRelatif("2027-01-01", "2026-12-31"), "demain");
+  assert.equal(jourRelatif("2027-01-02", "2026-12-31"), "après-demain");
+  assert.equal(jourRelatif("2027-01-04", "2026-12-31"), "lundi 4 janvier");
+  assert.equal(dIci("2027-01-01", "2026-12-30"), "d'ici après-demain");
+  // Minuit à Zurich : 23 h 30 UTC le 31 décembre, c'est déjà le 1er janvier.
+  assert.equal(jourZurich("2026-12-31T23:30:00+00:00"), "2027-01-01");
+  assert.equal(heure("2026-12-31T23:30:00+00:00"), "0 h 30");
+});
+
+test("dates illisibles : rien ne s'affiche, jamais « undefined » ni « NaN »", () => {
+  for (const abime of ["2026-11-17T11:00:00+00:00", "", "2026-02-30", "demain", null, undefined]) {
+    assert.equal(jourRelatif(abime, JOUR), null, String(abime));
+    assert.equal(jourLong(abime), null, String(abime));
+    assert.equal(jourMois(abime), null, String(abime));
+    assert.equal(dIci(abime, JOUR), null, String(abime));
+  }
+  assert.equal(heure("2026-11-17"), null);
+  assert.equal(heure("pas une heure"), null);
+  assert.equal(jourZurich("2026-11-17"), null);
+});
+
+test("délai d'offre : jamais la date des questions, jamais un horodatage lu comme un jour", () => {
+  // Prochaine échéance : les questions (le 17) ; l'offre est due le 18 à 12 h, à Zurich.
+  const questionsAvant = {
+    echeance: { type: "questions" as const, jour: "2026-11-17", instant: null },
+    delaiOffre: "2026-11-18T11:00:00+00:00",
+  };
+  assert.equal(jourDelaiOffre(questionsAvant), "2026-11-18");
+  assert.equal(instantDelaiOffre(questionsAvant), "2026-11-18T11:00:00+00:00");
+  const offre = { echeance: { type: "offre" as const, jour: "2026-11-16", instant: "2026-11-16T15:30:00+00:00" }, delaiOffre: "2026-11-16T15:30:00+00:00" };
+  assert.equal(jourDelaiOffre(offre), "2026-11-16");
+  assert.equal(instantDelaiOffre(offre), "2026-11-16T15:30:00+00:00");
+  assert.equal(jourDelaiOffre({ echeance: null, delaiOffre: "abîmé" }), null);
+  assert.equal(instantDelaiOffre({ echeance: null, delaiOffre: null }), null);
+  // La phrase avec ce cas : le bon jour, pas « undefined NaN undefined ».
+  const texte = phrase({ offresARendre: 1 }, { joursARendre: [jourDelaiOffre(questionsAvant)] }, "2026-11-16");
+  assert.equal(texte, "Une offre est à rendre après-demain.");
+  assert.doesNotMatch(texte, /undefined|NaN/);
+});
+
+test("nombres : en lettres jusqu'à dix, en chiffres au-delà", () => {
   assert.equal(nombreDebut(3, true), "Trois");
   assert.equal(nombreDebut(1, true), "Une");
   assert.equal(nombreDebut(1), "Un");
   assert.equal(nombreDebut(10), "Dix");
-  assert.equal(nombreDebut(68), "68");
+  assert.equal(nombreEnLettres(2, true), "deux");
+  for (const n of [0, 21, 71, 80, 81, 100]) assert.equal(nombreEnLettres(n), n === 0 ? "zéro" : String(n));
+});
+
+test("accords pour 0, 1, 21, 71, 80, 81, 100", () => {
+  assert.equal(phrase({ aTrier: 0, enBloc: 0 }), "Rien ne presse aujourd'hui. Les nouveaux chantiers arriveront avec la prochaine collecte.");
+  assert.equal(phrase({ aTrier: 1 }), "Un nouveau chantier est à trier.");
+  for (const n of [21, 71, 80, 81, 100]) {
+    assert.equal(phrase({ aTrier: n }), `${n} nouveaux chantiers sont à trier.`);
+    assert.equal(phrase({ enAttenteInfos: n }), `${n} lettres et offres sont bloquées : il manque à qui écrire ou une information.`);
+    assert.equal(phrase({ devisAEnvoyer: n }), `${n} devis attendent d'être envoyés.`);
+    assert.equal(phrase({ relances: n }), `${n} relances sont à faire.`);
+    assert.equal(phrase({ enBloc: n }), `Rien ne presse aujourd'hui. ${n} chantiers peuvent être mis de côté d'un coup.`);
+  }
+  assert.equal(phrase({ enBloc: 1 }), "Rien ne presse aujourd'hui. Un chantier peut être mis de côté d'un coup.");
 });
 
 test("nom du client : sans le tiret qui traîne", () => {
-  assert.equal(nomClient("Jean-Pierre Kuntzer -"), "Jean-Pierre Kuntzer");
+  assert.equal(nomClient("[Essai] Marie Exemple -"), "[Essai] Marie Exemple");
   assert.equal(nomClient("  "), null);
   assert.equal(nomClient(null), null);
 });
 
-test("phrase du matin : les chiffres du 15 novembre, dans l'ordre, en phrases courtes", () => {
+test("phrase du matin : les chiffres du 15 novembre, dans l'ordre, appels d'offres à décider séparés des offres à rendre", () => {
   const texte = phrase(
+    { offresARendre: 4, offresADecider: 4, aTrier: 68, enBloc: 82, enAttenteInfos: 9, questionsAEnvoyer: 1, questionsProchainDelai: "2026-11-17", devisACompleter: 1 },
     {
-      offresARendre: 4,
-      offresADecider: 4,
-      aTrier: 68,
-      enBloc: 82,
-      enAttenteInfos: 9,
-      questionsAEnvoyer: 1,
-      questionsProchainDelai: "2026-11-17",
-      devisACompleter: 1,
-    },
-    {
-      joursOffres: ["2026-11-16", "2026-11-16", "2026-11-17", "2026-11-16"],
+      joursADecider: ["2026-11-16", "2026-11-16", "2026-11-17", "2026-11-16"],
       enAttente: { lettres: 4, offres: 5 },
-      devisACompleter: { client: "Jean-Pierre Kuntzer -", prix: 1 },
+      communeQuestions: "[Essai] Commune",
+      devisACompleter: { client: "[Essai] Marie Exemple -", prix: 1 },
     },
   );
   assert.equal(
     texte,
-    "Trois offres sont à rendre demain, une après-demain. 68 nouveaux chantiers sont à trier. Les questions d'une offre sont à envoyer d'ici mardi 17 novembre. Neuf lettres et offres attendent des informations. Le devis de Jean-Pierre Kuntzer attend un prix.",
+    "Trois appels d'offres à décider ferment demain, un après-demain. 68 nouveaux chantiers sont à trier. Les questions pour l'offre de [Essai] Commune sont à poser d'ici après-demain. Neuf lettres et offres sont bloquées : il manque à qui écrire ou une information. Le devis de [Essai] Marie Exemple attend un prix.",
   );
 });
 
-test("phrase du matin : ce qui presse et ce qui est prêt est en gras", () => {
+test("phrase du matin : offres gardées à rendre, en lettres derrière la virgule", () => {
+  const texte = phrase({ offresARendre: 5, offresADecider: 2 }, { joursADecider: ["2026-11-16", "2026-11-16"], joursARendre: ["2026-11-16", "2026-11-17", "2026-11-17"] });
+  assert.equal(texte, "Deux appels d'offres à décider ferment demain. Une offre est à rendre demain, deux après-demain.");
+  assert.equal(offresGardeesARendre({ offresARendre: 5, offresADecider: 2 }), 3);
+  assert.equal(offresGardeesARendre({ offresARendre: 1, offresADecider: 3 }), 0);
+  assert.equal(phrase({ offresARendre: 1, offresADecider: 1 }, { joursADecider: ["2026-11-15"] }), "Un appel d'offres à décider ferme aujourd'hui.");
+});
+
+test("phrase du matin : jours qui ne font pas le compte ou illisibles, la phrase générale avec le nombre de la base", () => {
+  assert.equal(phrase({ offresARendre: 4, offresADecider: 4 }, { joursADecider: ["2026-11-16"] }), "Quatre appels d'offres à décider ferment d'ici après-demain.");
+  assert.equal(phrase({ offresARendre: 1 }, { joursARendre: ["2026-11-17T11:00:00+00:00"] }), "Une offre est à rendre d'ici après-demain.");
+});
+
+test("phrase du matin : avec une entreprise choisie, elle commence par son nom", () => {
+  assert.equal(phrase({ aTrier: 11 }, { entreprise: "Menuiserie" }), "Menuiserie : 11 nouveaux chantiers sont à trier.");
+  assert.equal(phrase({ aTrier: 3 }, { entreprise: "Menuiserie" }), "Menuiserie : trois nouveaux chantiers sont à trier.");
+  assert.equal(phrase({}, { entreprise: "Carrelage" }), "Carrelage : rien ne presse aujourd'hui. Les nouveaux chantiers arriveront avec la prochaine collecte.");
+  assert.equal(
+    phrase({ offresARendre: 1, offresADecider: 1 }, { entreprise: "Carrelage", joursADecider: ["2026-11-16"] }),
+    "Carrelage : un appel d'offres à décider ferme demain.",
+  );
+  assert.equal(phrase({}, { entreprise: "Carrelage", clients: { n: 1, nom: "[Essai] Marie Exemple" } }), "Carrelage : [Essai] Marie Exemple vous a écrit et attend votre réponse.");
+});
+
+test("phrase du matin : un client qui attend passe juste après les délais", () => {
+  const texte = phrase({ offresARendre: 1, offresADecider: 1, aTrier: 2 }, { joursADecider: ["2026-11-16"], clients: { n: 2, nom: null } });
+  assert.equal(texte, "Un appel d'offres à décider ferme demain. Deux clients attendent votre réponse. Deux nouveaux chantiers sont à trier.");
+});
+
+test("phrase du matin : ce qui presse et ce qui est prêt est en gras, la suite plus petit", () => {
   const phrases = phraseDuMatin({
     jour: JOUR,
-    chiffres: { ...ZERO, offresARendre: 1, aTrier: 2, aRelire: 2 },
-    joursOffres: ["2026-11-15"],
+    chiffres: { ...ZERO, offresARendre: 1, aTrier: 2, aRelire: 2, enAttenteInfos: 1 },
+    joursARendre: ["2026-11-15"],
     aRelire: { lettres: 2, offres: 0 },
     enAttente: null,
   });
   assert.deepEqual(
     phrases.map((p) => p.filter((m) => m.fort).map((m) => m.texte)),
-    [["Une offre"], ["Deux nouveaux chantiers"], ["Deux lettres"]],
+    [["Une offre"], ["Deux nouveaux chantiers"], ["Deux lettres"], []],
   );
-  assert.equal(texteDe(phrases), "Une offre est à rendre aujourd'hui. Deux nouveaux chantiers sont à trier. Deux lettres sont prêtes à relire et envoyer.");
+  assert.deepEqual(phrases.map((p) => Boolean(p.secondaire)), [false, false, false, true]);
+  const seules = phraseDuMatin({ jour: JOUR, chiffres: { ...ZERO, devisACompleter: 1 }, aRelire: null, enAttente: null });
+  assert.deepEqual(seules.map((p) => Boolean(p.secondaire)), [false]);
 });
 
 test("phrase du matin : pas de phrase pour un zéro, singuliers justes", () => {
-  assert.equal(phrase({ aTrier: 1 }), "Un nouveau chantier est à trier.");
   assert.equal(phrase({ aRelire: 1 }, { aRelire: { lettres: 0, offres: 1 } }), "Une offre est prête à relire et envoyer.");
-  assert.equal(phrase({ enAttenteInfos: 1 }, { enAttente: { lettres: 1, offres: 0 } }), "Une lettre attend des informations.");
-  assert.equal(phrase({ devisAEnvoyer: 1 }, { clientDevisAEnvoyer: "Marie Dupont" }), "Le devis de Marie Dupont attend d'être envoyé.");
+  assert.equal(phrase({ enAttenteInfos: 1 }, { enAttente: { lettres: 1, offres: 0 } }), "Une lettre est bloquée : il manque à qui écrire ou une information.");
+  assert.equal(phrase({ devisAEnvoyer: 1 }, { clientDevisAEnvoyer: "[Essai] Marie Exemple" }), "Le devis de [Essai] Marie Exemple attend d'être envoyé.");
   assert.equal(phrase({ devisAEnvoyer: 3 }), "Trois devis attendent d'être envoyés.");
-  assert.equal(phrase({ devisACompleter: 1 }, { devisACompleter: { client: null, prix: 2 } }), "Un devis attend 2 prix.");
+  assert.equal(phrase({ devisACompleter: 1 }, { devisACompleter: { client: null, prix: 2 } }), "Un devis attend deux prix.");
   assert.equal(phrase({ relances: 2 }), "Deux relances sont à faire.");
-  assert.equal(
-    phrase({ questionsAEnvoyer: 2, questionsProchainDelai: "2026-11-16" }),
-    "Les questions de 2 offres sont à envoyer, les premières d'ici demain.",
-  );
-  assert.equal(phrase({ questionsAEnvoyer: 1, questionsProchainDelai: null }), "Les questions d'une offre sont prêtes à envoyer.");
-});
-
-test("phrase du matin : jours des offres qui ne font pas le compte, la phrase générale avec le nombre de la base", () => {
-  assert.equal(phrase({ offresARendre: 4 }, { joursOffres: ["2026-11-16"] }), "Quatre offres sont à rendre d'ici après-demain.");
+  assert.equal(phrase({ questionsAEnvoyer: 2, questionsProchainDelai: "2026-11-16" }), "Les questions de deux offres sont à poser, les premières d'ici demain.");
+  assert.equal(phrase({ questionsAEnvoyer: 1, questionsProchainDelai: null }), "Les questions d'une offre sont prêtes à poser.");
+  assert.equal(phrase({ questionsAEnvoyer: 1, questionsProchainDelai: "abîmé" }), "Les questions d'une offre sont prêtes à poser.");
 });
 
 test("phrase du matin : sortes qui ne font pas le compte, le mot général", () => {
   assert.equal(phrase({ aRelire: 3 }, { aRelire: { lettres: 1, offres: 0 } }), "Trois lettres et offres sont prêtes à relire et envoyer.");
 });
 
-test("phrase du matin : l'essentiel d'abord, la suite dite plus petit", () => {
-  const phrases = phraseDuMatin({
-    jour: JOUR,
-    chiffres: { ...ZERO, aTrier: 3, enAttenteInfos: 2, devisACompleter: 1 },
-    joursOffres: [],
-    aRelire: null,
-    enAttente: null,
-  });
-  assert.deepEqual(phrases.map((p) => Boolean(p.secondaire)), [false, true, true]);
-  const seules = phraseDuMatin({ jour: JOUR, chiffres: { ...ZERO, devisACompleter: 1 }, joursOffres: [], aRelire: null, enAttente: null });
-  assert.deepEqual(seules.map((p) => Boolean(p.secondaire)), [false]);
-});
-
-test("phrase du matin : rien à faire, une phrase calme", () => {
-  assert.equal(phrase({}), "Rien ne presse aujourd'hui. Les nouveaux chantiers arriveront avec la prochaine collecte.");
-  assert.equal(phrase({ enBloc: 82 }), "Rien ne presse aujourd'hui. 82 chantiers peuvent être mis de côté d'un coup.");
-});
-
 test("phrase du matin : aucun mot maison", () => {
   const texte = phrase(
-    { offresARendre: 2, aTrier: 5, aRelire: 2, questionsAEnvoyer: 1, enAttenteInfos: 3, devisAEnvoyer: 1, devisACompleter: 1, relances: 1 },
-    { joursOffres: ["2026-11-16", "2026-11-17"] },
+    { offresARendre: 3, offresADecider: 1, aTrier: 5, aRelire: 2, questionsAEnvoyer: 1, enAttenteInfos: 3, devisAEnvoyer: 1, devisACompleter: 1, relances: 1 },
+    { joursADecider: ["2026-11-16"], joursARendre: ["2026-11-16", "2026-11-17"], clients: { n: 1, nom: null } },
   );
-  assert.doesNotMatch(texte, /liasse|trou|visa|J-\d|CFC|Mètre/i);
+  assert.doesNotMatch(texte, /liasse|trou|visa|J-\d|CFC|Mètre|undefined|NaN/i);
+});
+
+test("mots des blocages : les mêmes partout", () => {
+  assert.equal(motBlocage({ blocage: "sans_destinataire", prixManquants: 0 }), "Il manque à qui écrire");
+  assert.equal(motBlocage({ blocage: "infos_manquantes", prixManquants: 0 }), "Il manque une information");
+  assert.equal(motBlocage({ blocage: "fiche_incomplete", prixManquants: 0 }), "Il manque vos coordonnées");
+  assert.equal(motBlocage({ blocage: "prix_manquant", prixManquants: 1 }), "Attend un prix");
+  assert.equal(motBlocage({ blocage: "prix_manquant", prixManquants: 3 }), "Attend 3 prix");
+  assert.equal(motBlocage({ blocage: null, prixManquants: 0 }), null);
 });
 
 function ligne(cle: string, listes: Liste[], extra: Partial<LigneChantier> = {}): LigneChantier {
@@ -164,8 +241,8 @@ function ligne(cle: string, listes: Liste[], extra: Partial<LigneChantier> = {})
     entreprises: [],
     sorte: "enquete",
     canton: "NE",
-    commune: "Neuchâtel",
-    titre: "Villa",
+    commune: "[Essai] Commune",
+    titre: "[Essai] Villa",
     architecte: null,
     client: null,
     echeance: null,
@@ -191,30 +268,43 @@ function ligne(cle: string, listes: Liste[], extra: Partial<LigneChantier> = {})
   };
 }
 
-test("rangement : chaque liste est lue dans la ligne, une ligne peut être dans deux listes", () => {
+test("rangement : chaque liste est lue dans la ligne, à décider et à rendre séparés", () => {
   const lignes = [
     ligne("a", ["offres_a_rendre", "offres_a_decider", "nouveau"], { sorte: "appel_offres", echeance: { type: "offre", jour: "2026-11-16", instant: null } }),
+    ligne("g", ["offres_a_rendre", "garde"], {
+      sorte: "appel_offres",
+      echeance: { type: "questions", jour: "2026-11-16", instant: null },
+      delaiOffre: "2026-11-17T11:00:00+00:00",
+    }),
     ligne("b", ["a_trier", "nouveau"]),
     ligne("c", ["questions_a_envoyer", "en_attente_infos", "garde"], { sorte: "appel_offres" }),
-    ligne("d", ["devis_a_completer", "devis"], { client: "Jean-Pierre Kuntzer -", prixManquants: 1 }),
+    ligne("d", ["devis_a_completer", "devis"], { client: "[Essai] Marie Exemple -", prixManquants: 1 }),
     ligne("e", ["a_trier", "nouveau"]),
   ];
   const vue = rangerAujourdhui({ lignes, suite: false });
-  assert.deepEqual(vue.aRendre.map((l) => l.cle), ["a"]);
+  assert.deepEqual(vue.aDecider.map((l) => l.cle), ["a"]);
+  assert.deepEqual(vue.aRendre.map((l) => l.cle), ["g"]);
   assert.deepEqual(vue.aTrier.map((l) => l.cle), ["b", "e"]);
   assert.deepEqual(vue.questions.map((l) => l.cle), ["c"]);
   assert.deepEqual(vue.enAttente.map((l) => l.cle), ["c"]);
   assert.deepEqual(vue.devis.map((l) => l.cle), ["d"]);
   assert.deepEqual(vue.parEtape.nouveau.map((l) => l.cle), ["a", "b", "e"]);
   assert.equal(vue.complete, true);
-  const d = donneesPhrase(JOUR, { ...ZERO, offresARendre: 1, devisACompleter: 1, enAttenteInfos: 1 }, vue);
-  assert.deepEqual(d.joursOffres, ["2026-11-16"]);
+  const d = donneesPhrase(JOUR, { ...ZERO, offresARendre: 2, offresADecider: 1, devisACompleter: 1, enAttenteInfos: 1 }, vue, { entreprise: "Carrelage" });
+  assert.deepEqual(d.joursADecider, ["2026-11-16"]);
+  // Le délai d'offre, pas la date des questions.
+  assert.deepEqual(d.joursARendre, ["2026-11-17"]);
   assert.deepEqual(d.enAttente, { lettres: 0, offres: 1 });
-  assert.deepEqual(d.devisACompleter, { client: "Jean-Pierre Kuntzer -", prix: 1 });
+  assert.equal(d.communeQuestions, "[Essai] Commune");
+  assert.deepEqual(d.devisACompleter, { client: "[Essai] Marie Exemple -", prix: 1 });
+  assert.equal(d.entreprise, "Carrelage");
 });
 
 test("détail de Nouveau : l'écart entre la carte À trier et l'étape se lit d'un coup d'œil", () => {
-  assert.equal(detailNouveau({ ...ZERO, offresADecider: 4, aTrier: 68, etapes: { ...ZERO.etapes, nouveau: 72 } }), "Nouveau 72 : 4 offres à rendre et 68 à trier.");
-  assert.equal(detailNouveau({ ...ZERO, offresADecider: 4, aTrier: 68, etapes: { ...ZERO.etapes, nouveau: 72 } }, false), "4 offres à rendre et 68 à trier.");
+  assert.equal(
+    detailNouveau({ ...ZERO, offresADecider: 4, aTrier: 68, etapes: { ...ZERO.etapes, nouveau: 72 } }),
+    "Nouveau 72 : 4 appels d'offres à décider et 68 à trier.",
+  );
+  assert.equal(detailNouveau({ ...ZERO, offresADecider: 1, aTrier: 68, etapes: { ...ZERO.etapes, nouveau: 69 } }, false), "1 appel d'offres à décider et 68 à trier.");
   assert.equal(detailNouveau({ ...ZERO, offresADecider: 0, aTrier: 68, etapes: { ...ZERO.etapes, nouveau: 68 } }), null);
 });
