@@ -1,15 +1,15 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { Tables } from "@/lib/database.types";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { CFC_CODES, OUTPUT_SCHEMA, SYSTEM_PROMPT, type Analysis } from "./prompt";
+import { CFC_CODES, OUTPUT_SCHEMA, SYSTEM_PROMPT, describeProject, type Analysis } from "./prompt";
 
 // Modèle par défaut : Claude Opus 5.5. ANALYSIS_MODEL permet d'en choisir un autre (ex. claude-haiku-5-5).
-const MODEL = process.env.ANALYSIS_MODEL || "claude-opus-5-5";
+export const MODEL = process.env.ANALYSIS_MODEL || "claude-opus-5-5";
 const CONCURRENCY = 5;
 const BATCH = 500;
 
 // Prix publics par million de tokens (entrée, sortie), pour estimer le coût d'un passage.
-const PRICES: Record<string, [number, number]> = {
+export const PRICES: Record<string, [number, number]> = {
   "claude-opus-5-5": [4, 20],
   "claude-sonnet-5-5": [2, 10],
   "claude-haiku-5-5": [0.1, 0.5],
@@ -25,20 +25,8 @@ export type AnalysisSummary = {
   estimatedCostUsd: number | null;
 };
 
-function describe(p: Project) {
-  const lines = [
-    `Type : ${p.kind === "appel_offres" ? "appel d'offres public" : "mise à l'enquête / demande d'autorisation"}`,
-    `Canton : ${p.canton}`,
-    p.commune && `Commune : ${p.commune}`,
-    p.title && `Titre : ${p.title}`,
-    p.nature && `Nature : ${p.nature}`,
-    p.description && `Description : ${p.description}`,
-    p.contracting_authority && `Adjudicateur : ${p.contracting_authority}`,
-  ];
-  return lines.filter(Boolean).join("\n");
-}
-
-async function analyzeOne(client: Anthropic, project: Project) {
+/** Un appel à l'IA pour un projet ; n'écrit rien. Une réponse refusée ou incomplète revient avec error ; une panne lève. */
+export async function analyzeOne(client: Anthropic, project: Project) {
   // Repli côté serveur en cas de refus (non disponible pour Haiku).
   const fallback = MODEL.startsWith("claude-haiku")
     ? {}
@@ -48,7 +36,7 @@ async function analyzeOne(client: Anthropic, project: Project) {
     model: MODEL,
     max_tokens: 4000,
     system: [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
-    messages: [{ role: "user", content: describe(project) }],
+    messages: [{ role: "user", content: describeProject(project) }],
     output_config: { effort: "low", format: { type: "json_schema", schema: OUTPUT_SCHEMA } },
     ...fallback,
   });

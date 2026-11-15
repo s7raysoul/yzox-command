@@ -7,8 +7,10 @@ test("la liste de l'écran contient les faux-plafonds et les revêtements coupe-
   const enveloppe = CFC_GROUPS.find((g) => g.label === "Enveloppe du bâtiment")!.codes.map((c) => c.code);
   const interieur = CFC_GROUPS.find((g) => g.label === "Aménagements intérieurs")!.codes.map((c) => c.code);
   assert.deepEqual(enveloppe.slice(enveloppe.indexOf("225"), enveloppe.indexOf("225") + 3), ["225", "225.4", "226"]);
-  assert.deepEqual(interieur.slice(interieur.indexOf("282.4"), interieur.indexOf("282.4") + 3), ["282.4", "283", "285"]);
-  assert.ok(metierDeLaListe("283") && metierDeLaListe("225.4"));
+  assert.deepEqual(interieur.slice(interieur.indexOf("282.4"), interieur.indexOf("282.4") + 6), [
+    "282.4", "283", "283.2", "283.3", "283.4", "285",
+  ]);
+  assert.ok(["283", "283.2", "283.3", "283.4", "225.4"].every(metierDeLaListe));
   assert.equal(metierDeLaListe("toString"), false, "une clé de l'objet n'est pas un code");
 });
 
