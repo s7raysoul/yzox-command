@@ -111,7 +111,7 @@ function groupSummary(state: HealthState, count: number, of: number, latest: str
  * dit ; seules les sources différentes ont leur propre ligne. Le détail de chaque source reste dans « Voir le détail par
  * source ». « Lancer la collecte » est dans l'en-tête du panneau.
  */
-export async function SourcesPanel({ className }: { className?: string }) {
+export async function SourcesPanel({ className, arretee = false }: { className?: string; arretee?: boolean }) {
   const { supabase } = await requireUser();
   const today = todayZurich();
   const { projectsTotal, lastRuns, totals } = await loadSources(supabase);
@@ -134,7 +134,7 @@ export async function SourcesPanel({ className }: { className?: string }) {
     <Panel
       id="collecte"
       title="Collecte"
-      description={`${formatCount(projectsTotal)} projets au total, collectés chaque matin.`}
+      description={`${formatCount(projectsTotal)} projets au total, ${arretee ? "collecte automatique du matin arrêtée" : "collectés chaque matin"}.`}
       flush
       className={className}
       action={<CollectButton size="sm" />}

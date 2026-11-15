@@ -1,0 +1,41 @@
+import { Carte } from "@/kit/carte";
+import { texteArretee, type CollecteDuMatin } from "@/jobs/collecte-du-matin";
+import { InterrupteurCollecte } from "./interrupteur-collecte";
+import { PushAlerts } from "./push-alerts";
+
+/**
+ * Réglages, « Chaque matin » : l'interrupteur de la collecte du matin, et juste dessous les alertes de cet appareil (pour
+ * savoir dès le matin ce que la collecte a trouvé). Alertes sans clés VAPID : on dit qu'elles ne sont pas configurées.
+ */
+export function ChaqueMatin({
+  reglage,
+  auteur,
+  alertes,
+  className,
+}: {
+  reglage: CollecteDuMatin;
+  auteur: string | null;
+  alertes: { publicKey: string; knownEndpoints: string[] } | null;
+  className?: string;
+}) {
+  return (
+    <Carte id="collecte-du-matin" titre="Chaque matin" className={className}>
+      <InterrupteurCollecte active={reglage.active} arreteeLe={texteArretee(reglage, auteur)} illisible={!reglage.lu} />
+      <div className="mx-[18px] border-t border-filet" />
+      <section aria-labelledby="alertes-appareil" className="px-[18px] py-3">
+        <h3 id="alertes-appareil" className="text-courant font-bold text-encre">
+          Alertes sur cet appareil
+        </h3>
+        <p className="mt-0.5 mb-3 text-second text-encre-2">
+          Une alerte arrive quand la collecte trouve de nouveaux chantiers pour vos entreprises, et quand un client consulte,
+          questionne ou accepte un devis. À activer sur chaque téléphone ou ordinateur.
+        </p>
+        {alertes ? (
+          <PushAlerts publicKey={alertes.publicKey} knownEndpoints={alertes.knownEndpoints} />
+        ) : (
+          <p className="text-courant font-semibold text-encre-2">Les alertes ne sont pas encore configurées sur ce site.</p>
+        )}
+      </section>
+    </Carte>
+  );
+}

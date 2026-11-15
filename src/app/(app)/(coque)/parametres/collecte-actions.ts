@@ -1,0 +1,26 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { reglerCollecteDuMatin } from "@/jobs/collecte-du-matin";
+import { requireUser } from "@/lib/auth";
+import { createAdminClient } from "@/lib/supabase/admin";
+
+export type ReglageCollecte = { active?: boolean; error?: string; message?: string };
+
+/**
+ * Interrupteur « Collecte automatique chaque matin » des Réglages. L'auteur du changement est l'utilisateur connecté,
+ * vérifié ici : le client admin n'a pas d'utilisateur, la fonction de la base reçoit l'auteur en paramètre.
+ */
+export async function reglerCollecte(active: boolean): Promise<ReglageCollecte> {
+  const { user } = await requireUser();
+  const rendu = await reglerCollecteDuMatin(createAdminClient(), { active, auteur: user.id });
+  if ("error" in rendu) return { error: rendu.error };
+  // L'écran Aujourd'hui montre la ligne « La collecte automatique est arrêtée » ; les Réglages, l'auteur et la date.
+  revalidatePath("/", "layout");
+  return {
+    active: rendu.etat.active,
+    message: rendu.etat.active
+      ? "Collecte automatique remise en route : elle repart demain matin."
+      : "Collecte automatique arrêtée. Les rappels de délais continuent.",
+  };
+}
