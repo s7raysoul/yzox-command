@@ -381,7 +381,7 @@ export function titreEtat(l: Pick<LigneChantier, "etape" | "horsRail">, noms: st
   return l.horsRail ? HORS_RAIL[l.horsRail] : "Chantier";
 }
 
-/** Le délai qui compte, en pastille sous le titre : « Ferme demain à 12 h 00 », « Fin d'enquête demain, lundi 16 novembre ». */
+/** Le délai qui compte, en pastille sous le titre : « Offre à rendre demain à 12 h 00 », « Fin d'enquête demain ». */
 export function delaiEnClair(l: LigneChantier, aujourdhui: string): { texte: string; presse: boolean } | null {
   if (l.sorte === "appel_offres" && jourDelaiOffre(l)) {
     const quand = quandCourt(jourDelaiOffre(l), aujourdhui);

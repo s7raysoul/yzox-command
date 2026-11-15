@@ -113,8 +113,8 @@ test("choix : le lot d'un délai d'offre se juge pour l'entreprise seule, sans t
   assert.deepEqual(sansCode.lot, lot242);
 });
 
-test("choix : seules Projets, la Carte et le Suivi lisent ?entreprise= comme un lien de liste", () => {
-  assert.deepEqual(LISTES_A_LIEN, ["/projets", "/carte", "/suivi"]);
+test("choix : seules Chantiers (et l'ancienne liste), la Carte et le Suivi lisent ?entreprise= comme un lien de liste", () => {
+  assert.deepEqual(LISTES_A_LIEN, ["/chantiers", "/projets", "/carte", "/suivi"]);
 });
 
 /** Adresse de la page avec un choix d'avant, comme URL la découpe. */
