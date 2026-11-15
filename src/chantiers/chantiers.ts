@@ -171,12 +171,14 @@ export function lignesDeLEtape(page: { lignes: readonly LigneChantier[] }, etape
   return page.lignes.filter((l) => l.etape === etape);
 }
 
-/** Nouveau, partagé comme à l'écran : les appels d'offres à décider, puis les chantiers à trier (la base met chaque ligne dans l'une). */
+/**
+ * Nouveau, partagé comme à l'écran : les appels d'offres à décider, puis tout le reste à trier. Chaque ligne de Nouveau est
+ * montrée une fois et une seule, même si la base en mettait une dans aucune des deux listes ou dans les deux.
+ */
 export function partagerNouveau(lignes: readonly LigneChantier[]) {
-  return {
-    aDecider: lignes.filter((l) => l.listes.includes("offres_a_decider")),
-    aTrier: lignes.filter((l) => l.listes.includes("a_trier")),
-  };
+  const aDecider = lignes.filter((l) => l.listes.includes("offres_a_decider"));
+  const decider = new Set(aDecider.map((l) => l.cle));
+  return { aDecider, aTrier: lignes.filter((l) => !decider.has(l.cle)) };
 }
 
 /**
@@ -249,6 +251,8 @@ export function etatGarde(l: LigneChantier, aujourdhui: string, avecDelai = true
   const pressant = ecart !== null && ecart <= 2;
   if (l.blocage === "delai_passe") return { texte: "Délai passé", ton: "bloque" };
   if (l.aRelire) return { texte: offre ? `Offre prête${rendre ? `, ${rendre}` : ""}` : "Lettre prête à relire", ton: "pret" };
+  // Lettre imprimée pour la poste : elle attend d'être postée (« C'est posté »), quoi que dise son destinataire.
+  if (l.sousEtat === "a_poster") return { texte: "Lettre imprimée, à poster", ton: "pret" };
   // court : la forme des colonnes étroites de l'ordinateur (deux lignes au plus) : « Manque : coordonnées, 6 informations ».
   const manque = court ? manquesCourt(l.lettre?.manques) : manquesEnClair(l.lettre?.manques);
   if (manque) return { texte: rendre ? `${manque}, ${rendre}` : manque, ton: pressant ? "presse" : "bloque" };

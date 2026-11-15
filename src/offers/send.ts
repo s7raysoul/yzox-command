@@ -101,15 +101,23 @@ async function recordSent(
   return error || !data?.length ? null : nextActionOn;
 }
 
+/** Le transport de l'e-mail (l'adresse de l'entreprise) ; les tests en passent un faux, jamais un envoi réel. */
+export type Transport = (companyId: string, email: { to: string; subject: string; text: string }) => Promise<unknown>;
+
 /**
  * Envoie un brouillon tel qu'il est enregistré, depuis l'adresse de l'entreprise, puis le marque comme envoyé. Refuse
  * d'abord, avant l'e-mail, un brouillon que draft_readiness déclare bloqué. resend : « Renvoyer » un brouillon déjà parti
  * (éditeur du brouillon) ; la définition ne couvrant que les brouillons ouverts, seul le message commun est alors vérifié.
+ *
+ * Le brouillon est réservé avant l'e-mail, comme un message commun (src/contacts/send.ts) : il passe « envoyé », daté, tant
+ * qu'il est encore ouvert. Tous les lecteurs le comprennent (il ne s'envoie pas une seconde fois, « Remettre à trier » ne le
+ * supprime plus : elle refuse ce qui porte une date d'envoi). L'e-mail ne part que si la réservation a pris ; s'il échoue, le
+ * brouillon revient à son état d'avant, avec l'erreur. Si, malgré tout, l'envoi ne peut pas être noté ensuite, l'écran le dit.
  */
 export async function sendSavedDraft(
   supabase: SupabaseClient<Database>,
   draftId: string,
-  { resend = false }: { resend?: boolean } = {},
+  { resend = false, envoyer = sendCompanyEmail as Transport }: { resend?: boolean; envoyer?: Transport } = {},
 ): Promise<{ error?: string; message?: string }> {
   const { data: draft } = await supabase
     .from("offer_drafts")
@@ -117,23 +125,46 @@ export async function sendSavedDraft(
     .eq("id", draftId)
     .maybeSingle();
   if (!draft?.projects || !draft.companies) return { error: "Brouillon introuvable." };
-  const blocker =
-    resend && draft.status === "envoye"
-      ? await commonMessageBlocker(supabase, draft.project_id, draft.company_id)
-      : await draftSendBlocker(supabase, draftId);
+  const renvoi = resend && draft.status === "envoye";
+  const blocker = renvoi ? await commonMessageBlocker(supabase, draft.project_id, draft.company_id) : await draftSendBlocker(supabase, draftId);
   if (blocker) return { error: blocker };
   if (!draft.recipient_email) return { error: "Indiquez l'adresse du destinataire." };
 
   const email = outgoingEmail(draft.kind as OfferKind, draft.content as unknown as OfferContent, draft.projects, draft.companies);
   if (!email) return { error: "Aucune question à envoyer." };
+
+  const reserveLe = new Date().toISOString();
+  // L'état d'avant, gardé à part : c'est lui que l'échec de l'envoi remet.
+  const statutAvant = draft.status;
+  if (!renvoi) {
+    const { data: reserve, error: reserveError } = await supabase
+      .from("offer_drafts")
+      .update({ status: "envoye", sent_at: reserveLe, send_error: null })
+      .eq("id", draftId)
+      .in("status", ["brouillon", "pret"])
+      .is("sent_at", null)
+      .select("id");
+    if (reserveError) return { error: "Enregistrement impossible : réessayez. Rien n'est parti." };
+    if (!reserve?.length) {
+      const { data: actuel } = await supabase.from("offer_drafts").select("status").eq("id", draftId).maybeSingle();
+      if (!actuel) return { error: "Ce brouillon a été retiré entre-temps : rien n'est parti." };
+      return actuel.status === "envoye" ? { error: "Ce brouillon est déjà parti." } : { error: "Le brouillon a changé entre-temps : rechargez la page. Rien n'est parti." };
+    }
+  }
   try {
-    await sendCompanyEmail(draft.company_id, { to: draft.recipient_email, ...email });
+    await envoyer(draft.company_id, { to: draft.recipient_email, ...email });
   } catch (e) {
     const message = (e as Error).message;
-    await supabase.from("offer_drafts").update({ send_error: message }).eq("id", draftId);
+    // Rien n'est parti : la réservation est relâchée (seulement la nôtre, reconnue à sa date), l'erreur reste sur le brouillon.
+    if (renvoi) await supabase.from("offer_drafts").update({ send_error: message }).eq("id", draftId);
+    else await supabase.from("offer_drafts").update({ status: statutAvant, sent_at: null, send_error: message }).eq("id", draftId).eq("sent_at", reserveLe);
     return { error: `Envoi impossible : ${message}` };
   }
-  await recordSent(supabase, draftId, draft, false);
+  const noteLe = await recordSent(supabase, draftId, draft, false);
+  if (!noteLe) {
+    console.error("Envoi d'une offre : e-mail parti, enregistrement impossible", { draftId });
+    return { error: `L'e-mail est parti à ${draft.recipient_email}, mais l'envoi n'a pas pu être noté : l'offre a peut-être été retirée entre-temps. Vérifiez ce chantier.` };
+  }
   return { message: `Envoyé à ${draft.recipient_email}.` };
 }
 

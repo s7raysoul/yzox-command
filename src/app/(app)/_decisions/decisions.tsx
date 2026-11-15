@@ -31,11 +31,11 @@ import {
   type TriageResult,
   type TriageUndo,
 } from "../(coque)/tri/actions";
-import { annulerRemise, garderChantier, lireGroupe, remettreATrier, type ChantierDuGroupe } from "./actions";
+import { garderChantier, lireGroupe, remettreATrier, type ChantierDuGroupe } from "./actions";
 import { annulerPile, etatApresEchec, pileApresChangement, planChangement, type Pas } from "./changer";
 import { placerLignes } from "./places";
 import { avisPortee, entreprisesDuGeste } from "./regle";
-import { texteApresReprise, texteSuppression, type Reprise } from "./reprise";
+import { texteApresReprise, texteConfirmation, texteSuppression, type Reprise } from "./reprise";
 
 // Module commun des décisions (lot 3) : les gestes d'Aujourd'hui (cartes du téléphone et colonnes de l'ordinateur, rendues
 // toutes deux, une seule visible), de la liste des chantiers par étape (/chantiers) et de la page d'un chantier
@@ -198,6 +198,9 @@ export function Decisions({
   const [devis, setDevis] = useState<LigneChantier | null>(null);
   const [enCours, setEnCours] = useState(false);
   const [reprises, setReprises] = useState<Set<string>>(new Set());
+  // Annonce discrète, pour les lecteurs d'écran, d'une erreur qui n'a pas pris la place du message affiché (M7).
+  const [annonce, setAnnonce] = useState<{ n: number; texte: string } | null>(null);
+  const annoncer = useCallback((texte: string) => setAnnonce((a) => ({ n: (a?.n ?? 0) + 1, texte })), []);
   const [aReprendre, setAReprendre] = useState<{ ligne: LigneChantier; reprise: Reprise } | null>(null);
   const derniersAppuis = useRef(new Map<string, number>());
   const jetons = useRef(0);
@@ -338,6 +341,9 @@ export function Decisions({
           if (affiche) {
             ignorerFin = true;
             montrer(texteErreur);
+          } else {
+            // Le message d'un autre geste reste (avec son « Annuler ») : l'erreur est écrite sur la ligne, et lue une fois ici.
+            annoncer(texteErreur);
           }
           if (r.reseau) router.refresh();
           return;
@@ -352,7 +358,7 @@ export function Decisions({
         }
       });
     },
-    [annulerLigne, direErreur, majSi, montrer, poser, retirerSi, router],
+    [annoncer, annulerLigne, direErreur, majSi, montrer, poser, retirerSi, router],
   );
 
   const garderPour = useCallback(
@@ -440,16 +446,6 @@ export function Decisions({
         const texte = `${nomDe(ligne)} n'a pas été remis à trier : ${r.error}`;
         direErreur(cle, texte);
         montrer(texte);
-      } else if (r.annulable) {
-        // Rien n'a été supprimé : « Annuler » remet la décision d'avant telle quelle (raison, note, date de report).
-        const avant = r.annulable;
-        montrer(texteApresReprise(nomDe(ligne), r), {
-          annuler: async () => {
-            const res = await annulerRemise(projectId, avant);
-            router.refresh();
-            return res.error ? { error: res.error } : undefined;
-          },
-        });
       } else {
         montrer(texteApresReprise(nomDe(ligne), r));
       }
@@ -460,7 +456,8 @@ export function Decisions({
 
   const reprendre = useCallback<Contexte["reprendre"]>(
     (ligne, reprise) => {
-      if (texteSuppression(reprise)) return setAReprendre({ ligne, reprise });
+      // Une confirmation dès que le geste supprime ou efface quelque chose (lettre, offre, raison, note, date de report).
+      if (texteConfirmation(reprise)) return setAReprendre({ ligne, reprise });
       void remettre(ligne, reprise);
     },
     [remettre],
@@ -728,6 +725,9 @@ export function Decisions({
   return (
     <Contexte value={valeur}>
       {children}
+      <p role="status" aria-live="polite" className="sr-only">
+        {annonce ? <span key={annonce.n}>{annonce.texte}</span> : null}
+      </p>
 
       <Panneau
         ouvert={Boolean(aEcarter && aEcarter.vue === "raisons")}
@@ -848,7 +848,7 @@ export function Decisions({
         titre={aReprendre ? `Remettre ${nomDe(aReprendre.ligne)} à trier ?` : "Remettre à trier ?"}
         intro={
           aReprendre
-            ? `${texteSuppression(aReprendre.reprise)}, définitivement. La décision est défaite, et le chantier revient à trier, sauf si son délai est passé.${avisPartage}`
+            ? `${texteConfirmation(aReprendre.reprise) ?? ""}${avisPartage}`
             : undefined
         }
       >
@@ -862,7 +862,7 @@ export function Decisions({
             if (a) void remettre(a.ligne, a.reprise);
           }}
         >
-          Supprimer et remettre à trier
+          {aReprendre && texteSuppression(aReprendre.reprise) ? "Supprimer et remettre à trier" : "Remettre à trier"}
         </Bouton>
       </Panneau>
 

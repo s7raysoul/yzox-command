@@ -65,12 +65,33 @@ function resteATrier(aTrier: readonly LigneChantier[], vues: readonly { ligne: L
 }
 
 /** Lignes d'une étape suivie (Gardé à Signé), par paquets de 20. */
-export function LignesSuivies({ etape, jour, lignes, surTuile = false }: { etape: Etape; jour: string; lignes: LigneChantier[]; surTuile?: boolean }) {
+export function LignesSuivies({
+  etape,
+  jour,
+  lignes,
+  surTuile = false,
+  vide,
+}: {
+  etape: Etape;
+  jour: string;
+  lignes: LigneChantier[];
+  surTuile?: boolean;
+  /** Ce que la colonne dit quand toutes ses lignes sont décidées ailleurs et tenues à leur place (texte d'état vide). */
+  vide?: { titre: string; texte?: string };
+}) {
   const { noms, tenues } = useDecisions();
   const [montrees, setMontrees] = useState(PAQUET);
   // Une ligne décidée ailleurs (tenue à sa place dans Nouveau tant que son message est là) n'apparaît pas une seconde fois ici.
   const visibles = lignes.filter((l) => !tenues.has(l.cle));
   const reste = Math.max(0, visibles.length - montrees);
+  if (visibles.length === 0 && vide) {
+    return (
+      <p className="px-1.5 py-1.5 text-second leading-[1.45] text-encre-2">
+        <b className="mb-1 block text-[15px] text-encre">{vide.titre}</b>
+        {vide.texte}
+      </p>
+    );
+  }
   return (
     <>
       {visibles.slice(0, montrees).map((l) => (

@@ -4,12 +4,13 @@ import {
   appliquerReprise,
   bilanReprise,
   CHANGE,
-  decisionARemettre,
   lireAnnonce,
   repriseDe,
   RETRIE,
   signature,
   texteApresReprise,
+  texteConfirmation,
+  texteEffacements,
   texteSuppression,
   type LignesReprise,
 } from "./reprise";
@@ -91,13 +92,28 @@ test("bilan : refusé dès que quelque chose est parti ou engagé ; une rédacti
   assert.equal(refus({}), null);
 });
 
-test("annonce venue du navigateur : vérifiée ; décision à remettre : seulement ses colonnes, seulement ce chantier", () => {
+test("annonce venue du navigateur : vérifiée (elle ne fait que désigner ; rien n'est jamais écrit à partir d'elle)", () => {
   assert.deepEqual(lireAnnonce({ decidedAt: AFFICHE, brouillons: ["a|b"], messages: [] }), { decidedAt: AFFICHE, brouillons: ["a|b"], messages: [] });
   assert.equal(lireAnnonce({ decidedAt: "hier", brouillons: [], messages: [] }), null);
   assert.equal(lireAnnonce({ decidedAt: AFFICHE, brouillons: "a", messages: [] }), null);
-  const d = decisionARemettre({ project_id: "p1", decision: "ecarter", reason: "trop_loin", note: "x", decided_at: AFFICHE, updated_at: "z", pirate: 1 }, "p1");
-  assert.deepEqual(d, { project_id: "p1", decision: "ecarter", reason: "trop_loin", note: "x", decided_at: AFFICHE });
-  assert.equal(decisionARemettre({ project_id: "p2", decision: "ecarter", decided_at: AFFICHE }, "p1"), null);
+});
+
+test("ce que la décision défaite emporte, dit avant le geste ; sans raison, note ni brouillon, le geste reste direct", () => {
+  assert.equal(
+    texteEffacements({ decided_at: AFFICHE, decision: "ecarter", reason: "trop_loin", note: "Vu avec l'architecte" }),
+    "La raison « Trop loin » et la note seront effacées.",
+  );
+  assert.equal(texteEffacements({ decided_at: AFFICHE, decision: "plus_tard", snooze_until: "2026-11-22" }), "La date de report (le 22 novembre) sera effacée.");
+  assert.equal(texteEffacements({ decided_at: AFFICHE, decision: "plus_tard", snooze_until: "2027-01-14", snooze_until_permit: true, note: "x" }), "La note et le retour prévu au permis délivré seront effacés.");
+  assert.equal(texteEffacements({ decided_at: AFFICHE, decision: "garder" }), null);
+  // Un écarté : sa raison est toujours dite ; un gardé sans brouillon ni note : direct.
+  const ecarte = bilanReprise(base({ decision: { decided_at: AFFICHE, decision: "ecarter", reason: "trop_petit", note: null } }), null);
+  assert.ok(ecarte.ok);
+  assert.equal(ecarte.ok && texteConfirmation(repriseDe(ecarte)), "La raison « Trop petit » sera effacée. Le chantier revient à trier, sauf si son délai est passé.");
+  const garde = bilanReprise(base(), null);
+  assert.equal(garde.ok && texteConfirmation(repriseDe(garde)), null);
+  const avecLettre = bilanReprise(base({ brouillons: [brouillon("l1", "prise_de_contact")] }), null);
+  assert.match((avecLettre.ok && texteConfirmation(repriseDe(avecLettre))) || "", /^1 lettre en préparation sera supprimée, définitivement\./);
 });
 
 test("après la remise : l'écran dit la liste relue, jamais « Nouveau » d'office", () => {
@@ -132,10 +148,10 @@ function ecritures(o: { n?: number; echec?: "decision" | "messages" | "brouillon
 }
 const ATTENDUS = { messages: 1, brouillons: 2 };
 
-test("écritures : tout ou rien, et tout ce qu'on a tenté de supprimer est remis", async () => {
+test("écritures : les brouillons avant les messages ; tout ou rien, et tout ce qu'on a tenté de supprimer est remis", async () => {
   const ok = ecritures();
   assert.deepEqual(await appliquerReprise(ok.e, ATTENDUS), { ok: true });
-  assert.deepEqual(ok.fait, ["decision", "messages", "brouillons"]);
+  assert.deepEqual(ok.fait, ["decision", "brouillons", "messages"]);
 
   const retrie = ecritures({ n: 0 });
   assert.deepEqual(await appliquerReprise(retrie.e, ATTENDUS), { ok: false, message: RETRIE });
@@ -146,26 +162,27 @@ test("écritures : tout ou rien, et tout ce qu'on a tenté de supprimer est remi
   await appliquerReprise(decision.e, ATTENDUS);
   assert.deepEqual(decision.fait, ["decision", "remettre:d"]);
 
-  // La réponse de la suppression des messages s'est perdue : décision ET messages sont remis.
+  // La réponse de la suppression des brouillons s'est perdue : décision ET brouillons sont remis (les messages, pas touchés).
+  const brouillons = ecritures({ echec: "brouillons" });
+  assert.deepEqual(await appliquerReprise(brouillons.e, ATTENDUS), { ok: false, message: "Rien n'a changé : réessayez.", etape: "brouillons" });
+  assert.deepEqual(brouillons.fait, ["decision", "brouillons", "remettre:db"]);
+
+  // La réponse de la suppression des messages s'est perdue : tout est remis.
   const messages = ecritures({ echec: "messages" });
   await appliquerReprise(messages.e, ATTENDUS);
-  assert.deepEqual(messages.fait, ["decision", "messages", "remettre:dm"]);
-
-  const brouillons = ecritures({ echec: "brouillons" });
-  assert.deepEqual(await appliquerReprise(brouillons.e, ATTENDUS), { ok: false, message: "Rien n'a changé : réessayez." });
-  assert.deepEqual(brouillons.fait, ["decision", "messages", "brouillons", "remettre:dmb"]);
+  assert.deepEqual(messages.fait, ["decision", "brouillons", "messages", "remettre:dmb"]);
 });
 
 test("écritures : un compte faux (une lettre partie ou imprimée entre-temps) arrête tout et remet en état", async () => {
-  const parti = ecritures({ compteMessages: 0 });
-  const r = await appliquerReprise(parti.e, ATTENDUS);
-  assert.equal(r.ok, false);
-  assert.match(!r.ok ? r.message : "", /a changé pendant l'opération/);
-  assert.deepEqual(parti.fait, ["decision", "messages", "remettre:dm"]);
-
   const brouillon = ecritures({ compteBrouillons: 1 });
-  await appliquerReprise(brouillon.e, ATTENDUS);
-  assert.deepEqual(brouillon.fait, ["decision", "messages", "brouillons", "remettre:dmb"]);
+  const r = await appliquerReprise(brouillon.e, ATTENDUS);
+  assert.match(!r.ok ? r.message : "", /a changé pendant l'opération/);
+  // Arrêt avant les messages : leur lien avec les brouillons restés en place n'est jamais coupé.
+  assert.deepEqual(brouillon.fait, ["decision", "brouillons", "remettre:db"]);
+
+  const parti = ecritures({ compteMessages: 0 });
+  await appliquerReprise(parti.e, ATTENDUS);
+  assert.deepEqual(parti.fait, ["decision", "brouillons", "messages", "remettre:dmb"]);
 
   // Sans message annoncé, la suppression des messages n'est même pas tentée.
   const sans = ecritures();

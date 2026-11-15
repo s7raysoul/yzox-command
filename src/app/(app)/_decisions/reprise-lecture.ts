@@ -59,7 +59,16 @@ export async function lireLignesReprise(supabase: Client, ids: readonly string[]
     const m = (messages as unknown as Ligne[]).filter((x) => x.project_id === id);
     resultat.set(id, {
       lignes: {
-        decision: d ? { decided_at: String(d.decided_at), decision: String(d.decision) } : null,
+        decision: d
+          ? {
+              decided_at: String(d.decided_at),
+              decision: String(d.decision),
+              reason: (d.reason as string | null) ?? null,
+              note: (d.note as string | null) ?? null,
+              snooze_until: (d.snooze_until as string | null) ?? null,
+              snooze_until_permit: d.snooze_until_permit === true,
+            }
+          : null,
         brouillons: b.map((x) => ({ id: x.id, kind: String(x.kind), status: String(x.status), sent_at: (x.sent_at as string | null) ?? null, updated_at: String(x.updated_at) })),
         messages: m.map((x) => ({ id: x.id, status: String(x.status), sent_at: (x.sent_at as string | null) ?? null, updated_at: String(x.updated_at) })),
         devis: (devis as { project_id: string | null }[]).filter((q) => q.project_id === id).length,

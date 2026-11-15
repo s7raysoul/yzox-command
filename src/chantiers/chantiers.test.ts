@@ -232,3 +232,26 @@ test("gardé, forme courte des colonnes : deux lignes au plus", async () => {
   assert.equal(etatGarde(l, JOUR, true, true).texte, "Manque : coordonnées, 6 informations");
   assert.equal(etatGarde(l, JOUR).texte, "Il manque vos coordonnées et 6 informations dans le texte");
 });
+
+test("nombre = liste, données sales : une ligne de Nouveau sans liste, une autre dans les deux ; chacune montrée une fois", async () => {
+  const { rangerChantiers, ecartsEtapes } = await import("./chantiers");
+  const sansListe = ligne({ cle: "p:a", etape: "nouveau" }, ["nouveau"]);
+  const deuxListes = ligne({ cle: "p:b", etape: "nouveau" }, ["offres_a_decider", "a_trier", "nouveau"]);
+  const normale = ligne({ cle: "p:c", etape: "nouveau" }, ["a_trier", "nouveau"]);
+  const page = { suite: false, lignes: [sansListe, deuxListes, normale], chiffres: { etapes: { nouveau: 3, garde: 0, contacte: 0, devis: 0, signe: 0 } } };
+  const { parEtape, nouveau } = rangerChantiers(page);
+  assert.equal(parEtape.nouveau.length, 3);
+  const montrees = [...nouveau.aDecider, ...nouveau.aTrier].map((l) => l.cle);
+  assert.equal(montrees.length, 3, "rien de perdu, rien en double");
+  assert.equal(new Set(montrees).size, 3);
+  assert.deepEqual(nouveau.aDecider.map((l) => l.cle), ["p:b"]);
+  assert.deepEqual(ecartsEtapes(page), []);
+  // Une ligne en trop (nombre 2 pour 3 lignes) se voit.
+  assert.deepEqual(ecartsEtapes({ ...page, chiffres: { etapes: { ...page.chiffres.etapes, nouveau: 2 } } }), [{ etape: "nouveau", nombre: 2, lignes: 3 }]);
+});
+
+test("gardé : une lettre imprimée pour la poste dit « à poster », jamais « il manque à qui écrire »", async () => {
+  const { etatGarde } = await import("./chantiers");
+  const l = ligne({ etape: "garde", sousEtat: "a_poster", lettre: { id: "m", sorte: "message_commun", manques: { destinataire: true, fiche: 0, texte: 0 } } });
+  assert.deepEqual(etatGarde(l, JOUR, true, true), { texte: "Lettre imprimée, à poster", ton: "pret" });
+});

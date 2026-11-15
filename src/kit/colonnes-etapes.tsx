@@ -42,7 +42,7 @@ export function ColonnesEtapes({
         "grid min-h-0 gap-3.5",
         egales
           ? // Largeurs proches ; Nouveau (ses ronds ✕ ✓) et Gardés (ce qui manque à la lettre, deux lignes au plus) un peu plus larges.
-            "grid-cols-[minmax(260px,1.4fr)_minmax(210px,1.2fr)_repeat(3,minmax(150px,1fr))]"
+            "grid-cols-[minmax(246px,1.4fr)_minmax(230px,1.2fr)_repeat(3,minmax(150px,1fr))]"
           : "grid-cols-[minmax(252px,1.55fr)_minmax(180px,1.15fr)_minmax(150px,.75fr)_minmax(170px,1fr)_minmax(150px,.75fr)]",
       )}
     >

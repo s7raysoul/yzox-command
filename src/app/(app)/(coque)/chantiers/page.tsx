@@ -150,7 +150,8 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   const groupes: Groupe[] = c.groupes.flatMap((g) => (g.groupe === "autre_metier" || g.groupe === "sans_contact" ? [{ groupe: g.groupe, n: g.n }] : []));
 
   return (
-    <Decisions jour={jour} entreprises={entreprises} entrepriseChoisie={nomChoisi} idEntrepriseChoisie={idChoisi}>
+    // Une autre entreprise affichée : un état neuf (aucune ligne décidée d'avant ne reste tenue ni ne compte).
+    <Decisions key={idChoisi ?? "toutes"} jour={jour} entreprises={entreprises} entrepriseChoisie={nomChoisi} idEntrepriseChoisie={idChoisi}>
       <div className="flex flex-col gap-3.5 lg:gap-5">
         <header className="px-1 lg:px-0">
           <h1 className="text-titre">Chantiers</h1>
@@ -325,7 +326,10 @@ function Tableau({ jour, page, groupes, choisie }: { jour: string; page: PageCha
   const nouveau = lignesDe(page, "nouveau");
   const colonne = (etape: Exclude<Etape, "nouveau">) => ({
     nombre: <NombreEtape nombre={c.etapes[etape]} cles={lignesDe(page, etape).map((l) => l.cle)} />,
-    contenu: c.etapes[etape] > 0 ? <LignesSuivies etape={etape} jour={jour} lignes={lignesDe(page, etape)} surTuile /> : undefined,
+    contenu:
+      c.etapes[etape] > 0 ? (
+        <LignesSuivies etape={etape} jour={jour} lignes={lignesDe(page, etape)} surTuile vide={{ titre: VIDE_ETAPE[etape].titre, texte: texteVide(etape, page) }} />
+      ) : undefined,
     vide: { titre: VIDE_ETAPE[etape].titre, texte: texteVide(etape, page) },
   });
   return (

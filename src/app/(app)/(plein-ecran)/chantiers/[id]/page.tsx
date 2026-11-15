@@ -166,16 +166,21 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   const devisHref = ligne?.quoteId && entrepriseDevis ? `/entreprises/${entrepriseDevis}/devis/${ligne.quoteId}` : null;
   const aPreparer = ligne?.etape === "garde" && !ligne.lettre && !message ? ligne.entreprises.find((c) => !brouillonDe.has(c) || brouillonDe.get(c)!.status === "ignore") : undefined;
   // « Remettre à trier » : proposé seulement si le serveur le juge possible (une décision du Tri, rien de parti ni d'engagé).
-  const bilan = fiche.decision
-    ? ((
-        await lireReprises(supabase, [id]).catch((error: unknown) => {
-          console.error("Chantier : lecture de la remise à trier", error);
-          return null;
-        })
-      )?.get(id) ?? null)
+  // Une lecture manquée se dit à l'écran (carte « Décision ») : le bouton ne disparaît jamais en silence.
+  const lectureReprise = fiche.decision
+    ? await lireReprises(supabase, [id]).catch((error: unknown) => {
+        console.error("Chantier : lecture de la remise à trier", { projectId: id, erreur: (error as Error).message });
+        return "illisible" as const;
+      })
     : null;
+  const bilan = lectureReprise && lectureReprise !== "illisible" ? (lectureReprise.get(id) ?? null) : null;
   const aReprendre: Reprise | null = bilan?.ok ? repriseDe(bilan) : null;
-  const refusReprise = bilan && !bilan.ok && bilan.raison === "refus" ? bilan.message : null;
+  const refusReprise =
+    lectureReprise === "illisible"
+      ? "Ce qu'on peut remettre à trier n'a pas pu être lu : le bouton « Remettre à trier » manque. Rechargez la page dans un instant."
+      : bilan && !bilan.ok && bilan.raison === "refus"
+        ? bilan.message
+        : null;
   const action = ligne
     ? actionSuivante(ligne, {
         reprise: aReprendre !== null,
@@ -190,13 +195,13 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   const titre = projet.commune?.trim() || (ligne ? titreAffiche(ligne) : null) || displayHeading(projet, { fallback: "Chantier" });
   // Ce qui a eu lieu, d'après les lectures de la fiche : gardé (décision « garder », une lettre ou une offre, un message commun),
   // contacté (une lettre ou un message parti). Une étape franchie sans avoir eu lieu s'affiche « sautée », jamais faite.
-  // Un brouillon rédigé d'office (la rédaction du jour) et jamais touché ne prouve pas que le chantier a été gardé : seuls
-  // comptent la décision, un brouillon retouché (modifié plus de 10 minutes après sa création) ou parti, un message commun.
-  const touche = (d: { created_at: string; updated_at: string; status: string; sent_at: string | null }) =>
-    d.status === "envoye" || d.sent_at !== null || Date.parse(d.updated_at) - Date.parse(d.created_at) > 10 * 60_000;
+  // « Gardé : fait » seulement sur des faits sûrs : la décision « garder », un envoi, ou un message commun. Un brouillon ne
+  // suffit pas : created_by ne distingue pas un brouillon fait à la main d'une rédaction lancée en lot par un membre, et sa date
+  // de modification bouge à chaque écriture automatique (adresse, prochaine action, lien vidé, mise de côté, régénération).
+  const envoye = fiche.brouillons.some((d) => d.status === "envoye" || d.sent_at !== null) || fiche.message?.status === "envoye";
   const faits = {
-    garde: fiche.decision?.decision === "garder" || fiche.brouillons.some(touche) || Boolean(fiche.message),
-    contacte: fiche.brouillons.some((d) => d.status === "envoye" || d.sent_at !== null) || fiche.message?.status === "envoye",
+    garde: fiche.decision?.decision === "garder" || envoye || Boolean(fiche.message),
+    contacte: envoye,
   };
   const prog = ligne ? progression(ligne, decision, faits) : null;
   const delai = ligne ? delaiEnClair(ligne, jour) : null;
@@ -662,7 +667,7 @@ function Decision({ fiche, ligne, jour, aReprendre, refus }: { fiche: Fiche; lig
         {d.note && <p className="text-second text-encre-2">{`« ${d.note} »`}</p>}
         {/* Gardé : « Remettre à trier » à part (le bouton principal fait l'étape suivante) ; ailleurs, c'est le bouton principal. */}
         {d.decision === "garder" && ligne.etape === "garde" && aReprendre && <RemettreATrier ligne={ligne} aReprendre={aReprendre} />}
-        {refus && <p className="text-second text-encre-2">{refus}</p>}
+        {refus && <p className={cn("text-second", refus.startsWith("Ce qu'on peut") ? "font-semibold text-erreur" : "text-encre-2")}>{refus}</p>}
       </div>
     </Carte>
   );

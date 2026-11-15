@@ -1,3 +1,6 @@
+import { jourMois } from "@/chantiers/aujourdhui";
+import { RAISONS_ECART } from "@/chantiers/chantiers";
+
 // « Remettre à trier » (module pur, nouvelle interface seulement ; l'ancien Tri garde undoSavedDecision tel quel).
 //
 // Ce que fait le geste : la décision enregistrée (gardé, écarté, plus tard, mis de côté) est défaite, et les lettres et les
@@ -13,11 +16,23 @@
 /** Ce que l'écran a montré, envoyé tel quel au serveur : la décision et les lettres et offres annoncées (signatures). */
 export type Annonce = { decidedAt: string; brouillons: string[]; messages: string[] };
 
-/** Ce que l'écran montre d'une remise à trier possible : l'annonce, et ce qui sera supprimé, compté par sorte. */
-export type Reprise = Annonce & { lettres: number; offres: number; lettresDeCote: number; offresDeCote: number };
+/**
+ * Ce que l'écran montre d'une remise à trier possible : l'annonce, ce qui sera supprimé (compté par sorte), et ce que la
+ * décision défaite emporte avec elle (« La raison « Trop loin », la note et la date de report seront effacées »), ou null.
+ */
+export type Reprise = Annonce & { lettres: number; offres: number; lettresDeCote: number; offresDeCote: number; effaces: string | null };
+
+export type DecisionReprise = {
+  decided_at: string;
+  decision: string;
+  reason?: string | null;
+  note?: string | null;
+  snooze_until?: string | null;
+  snooze_until_permit?: boolean | null;
+};
 
 export type LignesReprise = {
-  decision: { decided_at: string; decision: string } | null;
+  decision: DecisionReprise | null;
   brouillons: { id: string; kind: string; status: string; sent_at: string | null; updated_at: string }[];
   messages: { id: string; status: string; sent_at: string | null; updated_at: string }[];
   devis: number;
@@ -46,9 +61,10 @@ export type Bilan =
       offres: number;
       lettresDeCote: number;
       offresDeCote: number;
-      /** Identifiants à supprimer, et leurs signatures (l'annonce). */
-      brouillons: string[];
-      messages: string[];
+      effaces: string | null;
+      /** Lignes à supprimer : identifiant et date de modification relue (une ligne retouchée depuis n'est pas supprimée). */
+      brouillons: { id: string; updated_at: string }[];
+      messages: { id: string; updated_at: string }[];
       signatures: { brouillons: string[]; messages: string[] };
     }
   | { ok: false; raison: "rien" | "retrie" | "change" | "refus"; message: string };
@@ -90,10 +106,35 @@ export function bilanReprise(l: LignesReprise, annonce: Annonce | null): Bilan {
     offresDeCote: offres.filter((b) => b.status === "ignore").length,
     lettres: lettres.filter((b) => b.status !== "ignore").length + l.messages.filter((m) => m.status !== "ignore").length,
     lettresDeCote: lettres.filter((b) => b.status === "ignore").length + l.messages.filter((m) => m.status === "ignore").length,
-    brouillons: l.brouillons.map((b) => b.id),
-    messages: l.messages.map((m) => m.id),
+    effaces: texteEffacements(l.decision),
+    brouillons: l.brouillons.map((b) => ({ id: b.id, updated_at: b.updated_at })),
+    messages: l.messages.map((m) => ({ id: m.id, updated_at: m.updated_at })),
     signatures,
   };
+}
+
+/**
+ * Ce que la décision défaite emporte, dit avant le geste : « La raison « Trop loin », la note et la date de report seront
+ * effacées. » ; null quand il n'y a ni raison, ni note, ni report (le geste reste direct).
+ */
+export function texteEffacements(d: DecisionReprise): string | null {
+  const parties: string[] = [];
+  if (d.decision === "ecarter" && d.reason) {
+    const raison = RAISONS_ECART[d.reason];
+    parties.push(raison ? `la raison « ${raison} »` : "la raison");
+  }
+  if (d.note?.trim()) parties.push("la note");
+  if (d.decision === "plus_tard") {
+    const jour = d.snooze_until ? jourMois(d.snooze_until) : null;
+    if (d.snooze_until_permit) parties.push("le retour prévu au permis délivré");
+    else if (d.snooze_until) parties.push(jour ? `la date de report (le ${jour})` : "la date de report");
+  }
+  if (parties.length === 0) return null;
+  const liste = parties.length === 1 ? parties[0] : `${parties.slice(0, -1).join(", ")} et ${parties[parties.length - 1]}`;
+  const phrase = `${liste.charAt(0).toUpperCase()}${liste.slice(1)}`;
+  // Accord : « sera effacée » (la raison, la note, la date), « sera effacé » (le retour), « seront effacés » dès qu'il y en a deux.
+  const verbe = parties.length > 1 ? (parties.every((p) => p.startsWith("la ")) ? "seront effacées" : "seront effacés") : parties[0].startsWith("le ") ? "sera effacé" : "sera effacée";
+  return `${phrase} ${verbe}.`;
 }
 
 /** Ce que l'écran garde d'un bilan possible (et renverra tel quel au moment du geste). */
@@ -106,6 +147,7 @@ export function repriseDe(b: Extract<Bilan, { ok: true }>): Reprise {
     offres: b.offres,
     lettresDeCote: b.lettresDeCote,
     offresDeCote: b.offresDeCote,
+    effaces: b.effaces,
   };
 }
 
@@ -135,40 +177,53 @@ export function texteSuppression(r: Pick<Reprise, "lettres" | "offres" | "lettre
 }
 
 /**
+ * Le texte de la confirmation d'une remise à trier : ce qui sera supprimé, ce que la décision emporte, et où va le chantier ;
+ * null quand il n'y a rien à supprimer ni à effacer (le geste reste direct).
+ */
+export function texteConfirmation(r: Pick<Reprise, "lettres" | "offres" | "lettresDeCote" | "offresDeCote" | "effaces">): string | null {
+  const suppression = texteSuppression(r);
+  if (!suppression && !r.effaces) return null;
+  return [suppression ? `${suppression}, définitivement.` : null, r.effaces, "Le chantier revient à trier, sauf si son délai est passé."].filter(Boolean).join(" ");
+}
+
+/**
  * Les écritures, dans l'ordre : la décision d'abord (visée par son decided_at : si elle a changé, rien n'est touché), puis les
- * messages et les brouillons. Chaque suppression ne vise que les lignes annoncées, dans les statuts supprimables, et compte ce
- * qu'elle a supprimé : un compte différent (une lettre partie ou imprimée entre-temps) arrête tout. Dès qu'une étape échoue
- * ou compte faux, tout ce qu'on a tenté de supprimer est remis à partir des copies lues avant (sans écraser une ligne qui
- * existe encore : la remise se rejoue sans dommage, même quand la réponse d'une suppression s'est perdue). La base ne permet
- * pas une transaction depuis l'application : une fonction SQL est demandée (lot 11).
+ * brouillons, puis les messages (un message supprimé vide le contact_id des brouillons qui y renvoient : on ne le supprime
+ * qu'une fois ses brouillons partis). Chaque suppression ne vise que les lignes annoncées, à la date de modification relue, dans
+ * les statuts supprimables, et compte ce qu'elle a supprimé : un compte différent (une lettre partie, imprimée ou retouchée
+ * entre-temps) arrête tout. Dès qu'une étape échoue ou compte faux, tout ce qu'on a tenté de supprimer est remis à partir des
+ * copies lues avant, messages d'abord puis brouillons (sans écraser une ligne encore là ; un brouillon resté en place retrouve le
+ * lien vers son message s'il l'a perdu) : la remise se rejoue sans dommage, même quand la réponse d'une suppression s'est
+ * perdue. La base ne permet pas une transaction depuis l'application : une fonction SQL est demandée (lot 11).
  */
 export type Ecritures = {
   supprimerDecision: () => Promise<{ n: number; erreur: boolean }>;
-  supprimerMessages: () => Promise<{ n: number; erreur: boolean }>;
   supprimerBrouillons: () => Promise<{ n: number; erreur: boolean }>;
+  supprimerMessages: () => Promise<{ n: number; erreur: boolean }>;
   /** Remet les lignes de ces sortes (copies lues avant), sans écraser celles qui existent encore. */
   remettre: (quoi: { decision: boolean; messages: boolean; brouillons: boolean }) => Promise<{ erreur: boolean }>;
 };
 
-export type Issue = { ok: true } | { ok: false; message: string; moitie?: boolean };
+export type Issue = { ok: true } | { ok: false; message: string; moitie?: boolean; etape?: "decision" | "brouillons" | "messages" };
 
 const MOITIE = "La remise à trier a échoué en chemin : rechargez la page et vérifiez ce chantier.";
+const CHANGE_EN_COURS = "Ce chantier a changé pendant l'opération : rien n'a été supprimé. Rechargez la page.";
 
 export async function appliquerReprise(e: Ecritures, attendus: { messages: number; brouillons: number }): Promise<Issue> {
-  const echec = async (quoi: { decision: boolean; messages: boolean; brouillons: boolean }, message: string): Promise<Issue> => {
+  const echec = async (etape: "decision" | "brouillons" | "messages", quoi: { decision: boolean; messages: boolean; brouillons: boolean }, message: string): Promise<Issue> => {
     const r = await e.remettre(quoi);
-    return r.erreur ? { ok: false, message: MOITIE, moitie: true } : { ok: false, message };
+    return r.erreur ? { ok: false, message: MOITIE, moitie: true, etape } : { ok: false, message, etape };
   };
   const d = await e.supprimerDecision();
   // Réponse perdue : la décision a peut-être été supprimée ; elle est remise si elle manque.
-  if (d.erreur) return echec({ decision: true, messages: false, brouillons: false }, "Rien n'a changé : réessayez.");
+  if (d.erreur) return echec("decision", { decision: true, messages: false, brouillons: false }, "Rien n'a changé : réessayez.");
   if (d.n === 0) return { ok: false, message: RETRIE };
-  const m = attendus.messages > 0 ? await e.supprimerMessages() : { n: 0, erreur: false };
-  if (m.erreur) return echec({ decision: true, messages: true, brouillons: false }, "Rien n'a changé : réessayez.");
-  if (m.n !== attendus.messages) return echec({ decision: true, messages: true, brouillons: false }, "Ce chantier a changé pendant l'opération : rien n'a été supprimé. Rechargez la page.");
   const b = attendus.brouillons > 0 ? await e.supprimerBrouillons() : { n: 0, erreur: false };
-  if (b.erreur) return echec({ decision: true, messages: true, brouillons: true }, "Rien n'a changé : réessayez.");
-  if (b.n !== attendus.brouillons) return echec({ decision: true, messages: true, brouillons: true }, "Ce chantier a changé pendant l'opération : rien n'a été supprimé. Rechargez la page.");
+  if (b.erreur) return echec("brouillons", { decision: true, messages: false, brouillons: true }, "Rien n'a changé : réessayez.");
+  if (b.n !== attendus.brouillons) return echec("brouillons", { decision: true, messages: false, brouillons: true }, CHANGE_EN_COURS);
+  const m = attendus.messages > 0 ? await e.supprimerMessages() : { n: 0, erreur: false };
+  if (m.erreur) return echec("messages", { decision: true, messages: true, brouillons: true }, "Rien n'a changé : réessayez.");
+  if (m.n !== attendus.messages) return echec("messages", { decision: true, messages: true, brouillons: true }, CHANGE_EN_COURS);
   return { ok: true };
 }
 
@@ -205,27 +260,3 @@ const LIBELLES: Record<string, string> = {
   ecarte: "Écartés",
   perdu: "Perdus",
 };
-
-/** Colonnes d'une décision qu'un « Annuler » peut remettre telles quelles (copie lue avant la remise à trier). */
-export const COLONNES_DECISION = [
-  "project_id",
-  "decision",
-  "company_ids",
-  "reason",
-  "note",
-  "snooze_until",
-  "snooze_until_permit",
-  "decided_by",
-  "decided_at",
-  "undo",
-  "liasse",
-  "liasse_regle",
-] as const;
-
-/** La décision à remettre (« Annuler »), réduite à ses colonnes connues et vérifiée ; null si elle ne vise pas ce chantier. */
-export function decisionARemettre(v: unknown, projectId: string): Record<string, unknown> | null {
-  if (!v || typeof v !== "object") return null;
-  const d = v as Record<string, unknown>;
-  if (d.project_id !== projectId || !["garder", "ecarter", "plus_tard"].includes(String(d.decision)) || typeof d.decided_at !== "string") return null;
-  return Object.fromEntries(COLONNES_DECISION.filter((c) => c in d).map((c) => [c, d[c]]));
-}

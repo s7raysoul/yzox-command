@@ -151,7 +151,7 @@ export default async function AujourdhuiPage() {
 
   return (
     // L'entreprise affichée va au module des décisions : la mise de côté en bloc lit la même liste que celle comptée ici.
-    <Decisions jour={jour} entreprises={entreprises} entrepriseChoisie={entrepriseChoisie} idEntrepriseChoisie={choix?.id ?? null}>
+    <Decisions key={choix?.id ?? "toutes"} jour={jour} entreprises={entreprises} entrepriseChoisie={entrepriseChoisie} idEntrepriseChoisie={choix?.id ?? null}>
       <Lueur />
       <div className="flex flex-col gap-3.5 lg:gap-6">
         <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_minmax(380px,460px)] xl:items-start xl:gap-8">
