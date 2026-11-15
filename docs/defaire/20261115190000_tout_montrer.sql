@@ -1,7 +1,7 @@
 -- Défaire la migration 20261115190000_tout_montrer (v4.0, lot 13), en une seule transaction : retour du rail, de la page et
--- des nombres du lot 11 (définitions exactes de 20261115150000), retrait de la vue nouveaux_par_entreprise et des nouvelles
--- fonctions (notes_des_chantiers, debut_derniere_collecte, tri_compter_sous_note, tri_ecarter_sous_note), puis de la
--- migration dans supabase_migrations.schema_migrations.
+-- des nombres du lot 11, des verrous du Tri (tri_verrouiller, project_triage_verrou), de tri_decider et tri_annuler_geste
+-- et du déclencheur de date des brouillons (définitions exactes de 20261115150000 et d'avant), retrait de la vue
+-- nouveaux_par_entreprise et des nouvelles fonctions, puis de la migration dans supabase_migrations.schema_migrations.
 --
 -- Les données ne sont pas touchées : les décisions écrites entre-temps par tri_ecarter_sous_note restent (des lignes
 -- « écarter » ordinaires de project_company_triage, motif « autre », précision « Écarté en bloc le … ») ; elles s'annulent,
@@ -39,12 +39,326 @@ begin
 end;
 $$;
 
+drop function if exists public.tri_ecarter_sous_note(uuid, integer, text);
 drop function if exists public.tri_ecarter_sous_note(uuid, integer);
 drop function if exists public.tri_compter_sous_note(uuid, integer);
+drop function if exists public.tri_cibles_sous_note(uuid, integer);
+drop function if exists public.tri_empreinte_cibles(uuid[], integer[], text[]);
 drop function if exists public.chantiers_chiffres(uuid[], integer);
+drop function if exists public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean);
 drop function if exists public.chantiers_page(uuid[], text, integer, integer, integer, text);
 drop function if exists public.notes_des_chantiers(uuid[], uuid[]);
 drop function if exists public.debut_derniere_collecte();
+
+-- Le déclencheur de date des brouillons, comme avant (set_updated_at).
+drop trigger if exists offer_drafts_updated_at on public.offer_drafts;
+create trigger offer_drafts_updated_at
+before update on public.offer_drafts
+for each row execute function public.set_updated_at();
+drop function if exists public.offer_drafts_updated_at();
+
+-- Les verrous du Tri (un verrou consultatif par chantier), tri_decider et tri_annuler_geste du lot 11.
+CREATE OR REPLACE FUNCTION public.tri_verrouiller(p_project_ids uuid[])
+ RETURNS void
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare
+  v_p uuid;
+begin
+  perform 1 from public.project_triage t where t.project_id = any (p_project_ids) order by t.project_id for update;
+  for v_p in select distinct x from unnest(p_project_ids) as x where x is not null order by 1 loop
+    perform pg_advisory_xact_lock(hashtextextended('tri:' || v_p::text, 0));
+  end loop;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.project_triage_verrou()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+begin
+  if tg_op = 'INSERT' then
+    perform 1 from public.project_triage t where t.project_id = new.project_id for update;
+  end if;
+  if tg_op in ('UPDATE', 'DELETE') then
+    perform pg_advisory_xact_lock(hashtextextended('tri:' || old.project_id::text, 0));
+  end if;
+  if tg_op = 'DELETE'
+    and coalesce(current_setting('erigo.tri_resume', true), '') <> 'on'
+    and exists (select 1 from public.project_company_triage l where l.project_id = old.project_id and l.origine = 'entreprise')
+    and exists (select 1 from public.projects p where p.id = old.project_id) then
+    raise exception 'Ce chantier a des décisions prises pour une seule entreprise : annulez-les d''abord.'
+      using errcode = '55000';
+  end if;
+  if tg_op in ('INSERT', 'UPDATE') then
+    perform pg_advisory_xact_lock(hashtextextended('tri:' || new.project_id::text, 0));
+    return new;
+  end if;
+  return old;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.tri_decider(p_project_id uuid, p_company_ids uuid[], p_decision text, p_reason text DEFAULT NULL::text, p_note text DEFAULT NULL::text, p_snooze_until date DEFAULT NULL::date, p_snooze_permit boolean DEFAULT false)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_today date := (now() at time zone 'Europe/Zurich')::date;
+  v_geste uuid := gen_random_uuid();
+  v_at timestamptz := now();
+  v_ids uuid[];
+  v_source text;
+  v_note text := nullif(btrim(p_note), '');
+  v_cid uuid;
+  v_prev public.project_company_triage;
+  v_ch public.project_company_triage;
+  v_brouillons jsonb;
+  v_lignes jsonb := '[]'::jsonb;
+  v_meme uuid;
+begin
+  if not coalesce((select public.is_team_member()), false) then
+    raise exception 'réservé à l''équipe' using errcode = '42501';
+  end if;
+  if p_decision is null or p_decision not in ('garder', 'ecarter', 'plus_tard') then
+    raise exception 'décision inconnue : %', coalesce(p_decision, 'nulle') using errcode = '22023';
+  end if;
+  select array_agg(distinct x order by x) into v_ids from unnest(p_company_ids) as x where x is not null;
+  if coalesce(cardinality(v_ids), 0) = 0 or cardinality(v_ids) > 20 then
+    raise exception 'de 1 à 20 entreprises par geste' using errcode = '22023';
+  end if;
+  if (select count(*) from public.companies c where c.id = any (v_ids)) <> cardinality(v_ids) then
+    raise exception 'entreprise introuvable' using errcode = 'P0002';
+  end if;
+  -- Rien à décider pour une entreprise désactivée (le rail ne lui montre rien à faire) ; ses lignes d'avant restent.
+  if exists (select 1 from public.companies c where c.id = any (v_ids) and not c.is_active) then
+    raise exception 'entreprise désactivée : rien à décider pour elle' using errcode = '22023';
+  end if;
+  select p.source into v_source from public.projects p where p.id = p_project_id;
+  if not found then
+    raise exception 'chantier introuvable' using errcode = 'P0002';
+  end if;
+  if p_decision = 'ecarter' then
+    if p_reason is null or p_reason not in ('trop_petit', 'trop_loin', 'pas_notre_metier', 'deja_attribue', 'carnet_plein', 'delai_trop_court', 'autre') then
+      raise exception 'écarter demande un motif' using errcode = '22023';
+    end if;
+    if char_length(v_note) > 500 then
+      raise exception 'précision trop longue (500 caractères au plus)' using errcode = '22023';
+    end if;
+  elsif p_reason is not null or v_note is not null then
+    raise exception 'motif et précision ne vont qu''avec écarter' using errcode = '22023';
+  end if;
+  if p_decision = 'plus_tard' then
+    if coalesce(p_snooze_permit, false) then
+      if p_snooze_until is not null then
+        raise exception 'plus tard : une date ou le permis, pas les deux' using errcode = '22023';
+      end if;
+      if v_source is distinct from 'vd_camac' then
+        raise exception 'le report au permis délivré n''existe que pour Vaud' using errcode = '22023';
+      end if;
+    elsif p_snooze_until is null or p_snooze_until not between v_today + 1 and v_today + 180 then
+      raise exception 'plus tard : une date de demain à 180 jours' using errcode = '22023';
+    end if;
+  elsif p_snooze_until is not null or coalesce(p_snooze_permit, false) then
+    raise exception 'une date de report ne va qu''avec plus tard' using errcode = '22023';
+  end if;
+
+  perform public.tri_verrouiller(array[p_project_id]);
+
+  -- Le même geste redemandé à la suite : rendu tel quel, sans rien réécrire.
+  select min(l.geste::text)::uuid into v_meme
+  from public.project_company_triage l
+  where l.project_id = p_project_id and l.company_id = any (v_ids)
+  having count(*) = cardinality(v_ids) and count(distinct l.geste) = 1
+    and bool_and(l.origine = 'entreprise' and l.liasse is null and l.geste_n = cardinality(v_ids)
+      and l.decision = p_decision and l.reason is not distinct from p_reason
+      and l.note is not distinct from case when p_decision = 'ecarter' then v_note end
+      and l.snooze_until is not distinct from p_snooze_until and l.snooze_until_permit = coalesce(p_snooze_permit, false));
+  if v_meme is not null and (select count(*) from public.project_company_triage l where l.geste = v_meme) = cardinality(v_ids) then
+    return jsonb_build_object(
+      'geste', v_meme,
+      'decided_at', (select max(l.decided_at) from public.project_company_triage l where l.geste = v_meme),
+      'inchange', true,
+      'lignes', (
+        select jsonb_agg(jsonb_build_object(
+          'company_id', l.company_id, 'decision', l.decision,
+          'avant', case when l.avant is not null then jsonb_build_object('pour', 'entreprise', 'decision', l.avant ->> 'decision',
+            'decided_by', l.avant -> 'decided_by', 'decided_at', l.avant -> 'decided_at') end,
+          'brouillons_ecartes', jsonb_array_length(l.brouillons)) order by l.company_id)
+        from public.project_company_triage l where l.geste = v_meme));
+  end if;
+
+  select * into v_ch from public.project_company_triage l where l.project_id = p_project_id and l.company_id is null;
+
+  foreach v_cid in array v_ids loop
+    v_prev := null;
+    select * into v_prev from public.project_company_triage l
+    where l.project_id = p_project_id and l.company_id = v_cid
+    for update;
+
+    v_brouillons := '[]'::jsonb;
+    if p_decision = 'ecarter' then
+      with avant as (
+        select od.id, od.status from public.offer_drafts od
+        where od.project_id = p_project_id and od.company_id = v_cid and od.status in ('brouillon', 'pret')
+        for update
+      ),
+      mis as (
+        update public.offer_drafts od set status = 'ignore' from avant a where od.id = a.id
+        returning a.id, a.status
+      )
+      select coalesce(jsonb_agg(jsonb_build_object('id', mis.id, 'status', mis.status) order by mis.id), '[]'::jsonb)
+      into v_brouillons from mis;
+    end if;
+
+    insert into public.project_company_triage as l (
+      project_id, company_id, decision, reason, note, snooze_until, snooze_until_permit, liasse, liasse_regle,
+      geste, geste_n, origine, avant, brouillons, decided_by, decided_at
+    )
+    values (
+      p_project_id, v_cid, p_decision, p_reason, case when p_decision = 'ecarter' then v_note end, p_snooze_until,
+      coalesce(p_snooze_permit, false), null, null, v_geste, cardinality(v_ids), 'entreprise',
+      -- La ligne d'avant de l'entreprise, avec sa propre annulation sur un seul niveau (comme previousUndo de l'ancien
+      -- Tri). Sans ligne à elle, rien : l'annulation la rend à la ligne pour tout le chantier.
+      case when v_prev.id is not null then to_jsonb(v_prev) || jsonb_build_object('avant', v_prev.avant - 'avant') end,
+      v_brouillons, (select auth.uid()), v_at
+    )
+    on conflict (project_id, company_id) do update set
+      decision = excluded.decision, reason = excluded.reason, note = excluded.note, snooze_until = excluded.snooze_until,
+      snooze_until_permit = excluded.snooze_until_permit, liasse = null, liasse_regle = null, geste = excluded.geste,
+      geste_n = excluded.geste_n, origine = excluded.origine, avant = excluded.avant, brouillons = excluded.brouillons,
+      decided_by = excluded.decided_by, decided_at = excluded.decided_at;
+
+    v_lignes := v_lignes || jsonb_build_array(jsonb_build_object(
+      'company_id', v_cid,
+      'decision', p_decision,
+      'avant', case
+        when v_prev.id is not null then jsonb_build_object(
+          'pour', 'entreprise', 'decision', v_prev.decision, 'decided_by', v_prev.decided_by, 'decided_at', v_prev.decided_at)
+        when v_ch.id is not null then jsonb_build_object(
+          'pour', 'chantier',
+          'decision', case when v_ch.decision = 'garder' and cardinality(v_ch.cochees) > 0 and not (v_cid = any (v_ch.cochees))
+            then 'non_retenue' else v_ch.decision end,
+          'decided_by', v_ch.decided_by, 'decided_at', v_ch.decided_at)
+      end,
+      'brouillons_ecartes', jsonb_array_length(v_brouillons)
+    ));
+  end loop;
+
+  perform public.tri_resumer(p_project_id);
+
+  return jsonb_build_object('geste', v_geste, 'decided_at', v_at, 'inchange', false, 'lignes', v_lignes);
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.tri_annuler_geste(p_geste uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_projets uuid[];
+  v_visas uuid[];
+  v_total integer;
+  v_p uuid;
+  v_l public.project_company_triage;
+  v_avant public.project_company_triage;
+  v_n integer := 0;
+  v_c integer := 0;
+  v_rendus integer := 0;
+  v_k integer;
+  v_est_visa boolean;
+begin
+  if not coalesce((select public.is_team_member()), false) then
+    raise exception 'réservé à l''équipe' using errcode = '42501';
+  end if;
+  v_est_visa := exists (select 1 from public.triage_visas v where v.id = p_geste);
+  -- Les chantiers du geste : ses lignes d'entreprise ; pour un visa, aussi ses lignes « pour tout le chantier » restées sur un
+  -- chantier où des entreprises ont décidé seules depuis (l'ancien chemin ne peut plus les effacer).
+  select array_agg(distinct x.id order by x.id) into v_projets
+  from (
+    select l.project_id as id from public.project_company_triage l where l.geste = p_geste and l.origine = 'entreprise'
+    union
+    select l.project_id from public.project_company_triage l
+    where v_est_visa and l.company_id is null and l.liasse = p_geste
+      and exists (select 1 from public.project_company_triage o where o.project_id = l.project_id and o.origine = 'entreprise')
+  ) x;
+  if v_projets is null then
+    if exists (select 1 from public.project_company_triage l where l.geste = p_geste) then
+      raise exception 'décision de l''ancien Tri : elle s''annule depuis la fiche du chantier' using errcode = '22023';
+    end if;
+    raise exception 'rien à annuler : ce geste est déjà défait ou remplacé' using errcode = 'P0002';
+  end if;
+  -- Des lignes de l'ancien chemin à ce geste : seulement pour un visa (voir plus haut), jamais pour un geste de tri_decider.
+  if exists (select 1 from public.project_company_triage l where l.geste = p_geste and l.origine <> 'entreprise')
+    and not v_est_visa then
+    raise exception 'décision de l''ancien Tri : elle s''annule depuis la fiche du chantier' using errcode = '22023';
+  end if;
+
+  perform public.tri_verrouiller(v_projets);
+
+  -- Relu sous les verrous : les lignes d'entreprise encore à ce geste.
+  select max(l.geste_n), array_agg(distinct l.liasse) filter (where l.liasse is not null)
+  into v_total, v_visas
+  from public.project_company_triage l where l.geste = p_geste and l.origine = 'entreprise';
+
+  -- Lignes « pour tout le chantier » du visa sur un chantier décidé aussi entreprise par entreprise : retirées (les
+  -- entreprises sans ligne à elles redeviennent à trier ; les décisions des autres restent).
+  delete from public.project_company_triage l
+  where v_est_visa and l.company_id is null and l.liasse = p_geste and l.project_id = any (v_projets)
+    and exists (select 1 from public.project_company_triage o where o.project_id = l.project_id and o.origine = 'entreprise');
+  get diagnostics v_c = row_count;
+  if v_c = 0 and v_total is null then
+    raise exception 'rien à annuler : ce geste est déjà défait ou remplacé' using errcode = 'P0002';
+  end if;
+
+  for v_l in
+    select * from public.project_company_triage l
+    where l.geste = p_geste and l.origine = 'entreprise'
+    order by l.project_id, l.company_id
+    for update
+  loop
+    update public.offer_drafts od set status = b.status
+    from (select (e ->> 'id')::uuid as id, e ->> 'status' as status from jsonb_array_elements(v_l.brouillons) e) b
+    where od.id = b.id and od.status = 'ignore' and b.status in ('brouillon', 'pret');
+    get diagnostics v_k = row_count;
+    v_rendus := v_rendus + v_k;
+
+    if v_l.avant is null then
+      delete from public.project_company_triage l where l.id = v_l.id;
+    else
+      v_avant := jsonb_populate_record(null::public.project_company_triage, v_l.avant);
+      update public.project_company_triage l set
+        decision = v_avant.decision, reason = v_avant.reason, note = v_avant.note, snooze_until = v_avant.snooze_until,
+        snooze_until_permit = v_avant.snooze_until_permit, liasse = v_avant.liasse, liasse_regle = v_avant.liasse_regle,
+        geste = v_avant.geste, geste_n = v_avant.geste_n, origine = v_avant.origine, avant = v_avant.avant,
+        brouillons = v_avant.brouillons,
+        -- L'auteur d'avant, seulement si son compte existe encore (sinon vide, comme la clé étrangère le ferait).
+        decided_by = case when exists (select 1 from auth.users u where u.id = v_avant.decided_by) then v_avant.decided_by end,
+        decided_at = v_avant.decided_at
+      where l.id = v_l.id;
+    end if;
+    v_n := v_n + 1;
+  end loop;
+
+  if v_visas is not null or (v_est_visa and v_c > 0) then
+    update public.triage_visas v set annule_at = coalesce(v.annule_at, now())
+    where v.id = any (coalesce(v_visas, '{}'::uuid[]) || case when v_est_visa and v_c > 0 then array[p_geste] else '{}'::uuid[] end);
+  end if;
+  foreach v_p in array v_projets loop
+    perform public.tri_resumer(v_p);
+  end loop;
+
+  return jsonb_build_object('n', v_n + v_c, 'deja', greatest(coalesce(v_total, 0) - v_n, 0), 'brouillons_rendus', v_rendus,
+    'chantiers', to_jsonb(v_projets));
+end;
+$function$;
+
+drop function if exists public.tri_paquet(uuid);
 
 -- Le rail du lot 11 (sans note_tri, fin_proche, nouveau_du_matin), recréé seulement s'il n'est pas déjà celui-là.
 do $do$
@@ -55,7 +369,10 @@ begin
   end if;
 end;
 $do$;
+drop function if exists public.chantiers_rail_partiel(uuid[], uuid[], uuid, boolean);
 drop view if exists public.nouveaux_par_entreprise;
+drop function if exists public.tri_decision_de(uuid, uuid);
+drop function if exists public.tri_ancien_garde_pour(uuid, uuid);
 
 do $do$
 begin

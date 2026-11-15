@@ -25,7 +25,7 @@ declare
   f text;
 begin
   -- Lot 13 (20261115190000) : la page prend aussi p_note_min et p_cle, les nombres p_note_min.
-  foreach f in array array['public.chantiers_rail(uuid[])', 'public.chantiers_page(uuid[], text, integer, integer, integer, text)',
+  foreach f in array array['public.chantiers_rail(uuid[])', 'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean)',
     'public.chantiers_chiffres(uuid[], integer)', 'public.recherche_generale(text, integer)', 'public.cle_texte(text)',
     'public.jour_ou_nul(text)', 'public.rail_jours_delai_passe()', 'public.rail_fin_suivie(text, timestamptz, date, date, timestamptz)',
     'public.localite_adresse(text)'] loop
@@ -47,14 +47,14 @@ begin
   assert to_regprocedure('public.chantiers_rail(date, uuid[])') is null and to_regprocedure('public.chantiers_page(date, uuid[], text, integer, integer)') is null
     and to_regprocedure('public.chantiers_chiffres(date, uuid[])') is null, 'plus de paramètre de jour';
   assert (select bool_and(provolatile = 's') from pg_proc where oid in ('public.chantiers_rail(uuid[])'::regprocedure,
-    'public.chantiers_page(uuid[], text, integer, integer, integer, text)'::regprocedure, 'public.chantiers_chiffres(uuid[], integer)'::regprocedure,
+    'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean)'::regprocedure, 'public.chantiers_chiffres(uuid[], integer)'::regprocedure,
     'public.recherche_generale(text, integer)'::regprocedure)), 'lectures stables';
   -- Une seule signature par nom (appel nommé de PostgREST sans ambiguïté).
   assert (select count(*) from pg_proc where pronamespace = 'public'::regnamespace
           and proname in ('chantiers_rail', 'chantiers_page', 'chantiers_chiffres', 'recherche_generale', 'cle_texte', 'jour_ou_nul',
             'rail_jours_delai_passe', 'rail_fin_suivie', 'localite_adresse')) = 9, 'une signature par fonction';
-  assert pg_get_function_arguments('public.chantiers_page(uuid[], text, integer, integer, integer, text)'::regprocedure)
-    = 'p_companies uuid[] DEFAULT NULL::uuid[], p_liste text DEFAULT NULL::text, p_limite integer DEFAULT 300, p_apres integer DEFAULT 0, p_note_min integer DEFAULT NULL::integer, p_cle text DEFAULT NULL::text',
+  assert pg_get_function_arguments('public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean)'::regprocedure)
+    = 'p_companies uuid[] DEFAULT NULL::uuid[], p_liste text DEFAULT NULL::text, p_limite integer DEFAULT 300, p_apres integer DEFAULT 0, p_note_min integer DEFAULT NULL::integer, p_cle text DEFAULT NULL::text, p_chiffres boolean DEFAULT true',
     'chantiers_page : arguments';
   assert pg_get_function_arguments('public.recherche_generale(text, integer)'::regprocedure)
     = 'p_q text, p_limite integer DEFAULT 5', 'recherche_generale : arguments';
@@ -344,13 +344,20 @@ from (values
 ) as x(id, ref, kind, commune, architecte, jours, age, qna, lots);
 
 -- P32 à P34 : enquêtes sans fin connue, publiées il y a 60, 50 et 48 jours (fin suivie : publication + 45 jours).
+-- Les jours sont comptés à Zurich, à midi : l'essai passe à toute heure (« maintenant moins 48 jours » peut tomber le
+-- lendemain à Zurich vers minuit).
 update public.projects
 set inquiry_end = null,
-  published_on = (select today from t_ctx) - ((now() at time zone 'Europe/Zurich')::date - (created_at at time zone 'Europe/Zurich')::date)
+  published_on = (select today from t_ctx) - case id when '00000000-0000-4000-8000-000000000033' then 50
+    when '00000000-0000-4000-8000-000000000034' then 48 else 60 end,
+  created_at = ((select today from t_ctx) - case id when '00000000-0000-4000-8000-000000000033' then 50
+    when '00000000-0000-4000-8000-000000000034' then 48 else 60 end)::timestamp at time zone 'Europe/Zurich' + interval '12 hours'
 where id in ('00000000-0000-4000-8000-000000000032', '00000000-0000-4000-8000-000000000033', '00000000-0000-4000-8000-000000000034',
   '00000000-0000-4000-8000-000000000037');
 -- P38 : ni fin d'enquête ni publication (fin suivie : arrivée + 45 jours, il y a 3 jours).
-update public.projects set inquiry_end = null, published_on = null where id = '00000000-0000-4000-8000-000000000038';
+update public.projects set inquiry_end = null, published_on = null,
+  created_at = ((select today from t_ctx) - 48)::timestamp at time zone 'Europe/Zurich' + interval '12 hours'
+where id = '00000000-0000-4000-8000-000000000038';
 
 -- P26 : délai passé ce matin (entre minuit à Zurich et maintenant).
 update public.projects
@@ -545,7 +552,8 @@ begin
   select * into r from t_essai where portee = 'E' and titre = '[Essai] P3 gardé';
   assert r.etape = 'garde' and r.blocage = 'lettre_a_preparer' and r.company_ids = array[e] and not r.a_relire
     and not r.en_attente_infos, format('P3 : %s', row_to_json(r));
-  assert not exists (select 1 from t_essai where portee = 'F' and titre = '[Essai] P3 gardé'), 'P3 : pas pour F';
+  -- Lot 13 (relecture, point 3) : l'ancien « garder » pour E seule ne cache pas le chantier à F, qui l'a à trier.
+  assert (select etape from t_essai where portee = 'F' and titre = '[Essai] P3 gardé') = 'nouveau', 'P3 : à trier pour F';
   -- Gardé, délai passé depuis 2 jours : encore Gardé (« délai passé »), pas à rendre ; depuis 10 jours : hors du rail.
   select * into r from t_essai where portee = 'toutes' and titre = '[Essai] P16 gardé, délai passé';
   assert r.etape = 'garde' and r.blocage = 'delai_passe' and not r.a_rendre, format('P16 : %s', row_to_json(r));
@@ -661,8 +669,9 @@ begin
   select * into r from t_essai where portee = 'toutes' and titre = '[Essai] P28 entreprise inactive';
   assert r.etape = 'devis' and not r.a_relire and not r.devis_a_envoyer and not r.devis_a_completer and r.blocage is null,
     format('P28 : %s', row_to_json(r));
-  -- Son message commun prêt et sa décision « garder » ne font ni Gardé ni lettre à relire : le chantier n'est pas suivi.
-  assert not exists (select 1 from t_essai where titre like '[Essai] P29 %'), 'P29 : rien pour une entreprise inactive';
+  -- Son message commun prêt et sa décision « garder » ne font ni Gardé ni lettre à relire ; lot 13 : le « garder » de G
+  -- (inactive) ne vaut pas pour E et F, qui ont le chantier à trier.
+  assert (select bool_and(etape = 'nouveau') and count(*) = 3 from t_essai where titre like '[Essai] P29 %'), 'P29 : Nouveau pour E et F seulement';
   -- m2 : G (inactive, envoi plus ancien, relance passée) et E (envoi plus récent, sans date de relance) sont contactées :
   -- la ligne décrit E (blocage « pas de date de relance »), pas G, et la relance de G n'est pas une chose à faire.
   select * into r from t_essai where portee = 'toutes' and titre like '[Essai] P36 %';
@@ -712,7 +721,9 @@ begin
   -- E, compté à la main (lot 13) : Nouveau P1, P2, P4, P14, P15, P25, P28, P35 ; Gardé P3, P5, P21, P22, P23, P27, P33,
   -- P37 ; Contacté P6, P7, P17, P36 ; Devis : le groupe ; Signé : le devis signé. Hors du rail : perdu P12, P19, P30, P31 ;
   -- délai passé P32 ; mis de côté P11 ; écarté P9 ; plus tard P10, P20 ; fermés P13, P26, P34, P38. Plus de groupe, de
-  -- lot d'une autre entreprise ni de réserve. P16, P18 et P24 ne sont qu'à F ; P29 à personne.
+  -- lot d'une autre entreprise ni de réserve. Relecture, point 3 : l'ancien « garder » d'une autre entreprise laisse à E
+  -- P29 à trier (Nouveau) et P16, fermé avant-hier, clos ; P18, fini avant-hier, où seule F a un message, est clos pour E
+  -- (rien ne le décrit pour elle) ; P24 (fermé depuis 10 jours) n'est qu'à F.
   -- Lot 13 : E voit aussi tous les vrais avis ouverts (Nouveau sans seuil) : les nombres sont comptés sur ses lignes
   -- « [Essai] », liste par liste, comme chantiers_chiffres les compte.
   select jsonb_build_object(
@@ -726,10 +737,10 @@ begin
         from unnest(array['offres_a_rendre', 'offres_a_decider', 'a_trier', 'a_relire', 'questions_a_envoyer', 'en_attente_infos',
           'devis_a_envoyer', 'devis_a_completer', 'relances', 'en_bloc']) k)
   into c;
-  assert (c -> 'etapes') = '{"nouveau": 8, "garde": 8, "contacte": 4, "devis": 1, "signe": 1}'::jsonb, format('étapes de E : %s', c -> 'etapes');
-  assert (c -> 'hors_rail') = '{"perdu": 4, "delai_passe": 1, "mis_de_cote": 1, "ecarte": 1, "plus_tard": 2, "en_bloc": 0, "hors_metier": 0, "clos": 4, "reserve": 0}'::jsonb,
+  assert (c -> 'etapes') = '{"nouveau": 9, "garde": 8, "contacte": 4, "devis": 1, "signe": 1}'::jsonb, format('étapes de E : %s', c -> 'etapes');
+  assert (c -> 'hors_rail') = '{"perdu": 4, "delai_passe": 1, "mis_de_cote": 1, "ecarte": 1, "plus_tard": 2, "en_bloc": 0, "hors_metier": 0, "clos": 6, "reserve": 0}'::jsonb,
     format('hors du rail de E : %s', c -> 'hors_rail');
-  assert (c ->> 'offres_a_rendre')::int = 3 and (c ->> 'offres_a_decider')::int = 3 and (c ->> 'a_trier')::int = 5
+  assert (c ->> 'offres_a_rendre')::int = 3 and (c ->> 'offres_a_decider')::int = 3 and (c ->> 'a_trier')::int = 6
     and (c ->> 'en_bloc')::int = 0 and (c ->> 'groupes')::int = 0 and (c ->> 'a_relire')::int = 0
     and (c ->> 'questions_a_envoyer')::int = 1 and (c ->> 'questions_prochain_delai')::date = t + 4
     and (c ->> 'en_attente_infos')::int = 5 and (c ->> 'devis_a_envoyer')::int = 1 and (c ->> 'devis_a_completer')::int = 0

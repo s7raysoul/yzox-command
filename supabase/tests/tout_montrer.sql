@@ -1,7 +1,8 @@
 -- Essais de la migration 20261115190000 (tout montrer, trié par note) sur la base locale, sans rien y laisser : transaction
 -- annulée, une seule photo de la base. D'abord les règles sur les vrais avis (pagination, « chaque nombre égale sa liste »,
--- Nouveau sans seuil), puis des cas « [Essai] » : entreprises aux codes 9961, 9962 et 9963 qu'aucune vraie entreprise ni
--- l'IA n'utilisent, comptes et chantiers factices. Rien n'est écrit pour une vraie entreprise hors de la transaction.
+-- Nouveau sans seuil, le geste en bloc voit exactement la liste Nouveau), puis des cas « [Essai] » : entreprises aux codes
+-- 9961, 9962 et 9963 qu'aucune vraie entreprise ni l'IA n'utilisent, comptes, chantiers et tâches factices. Rien n'est
+-- écrit pour une vraie entreprise hors de la transaction.
 --
 --   docker exec -i supabase_db_yzox-command psql -U postgres -v ON_ERROR_STOP=1 < supabase/tests/tout_montrer.sql
 
@@ -15,43 +16,59 @@ begin
   assert (select string_agg(x, ',' order by o) from unnest(
             (select proargnames from pg_proc where oid = 'public.chantiers_rail(uuid[])'::regprocedure)) with ordinality t(x, o) where o > 55)
     = 'message_client_devis,encore_a_trier,encore_a_trier_pour,note_tri,fin_proche,nouveau_du_matin', 'rail : trois colonnes en fin';
-  assert to_regprocedure('public.chantiers_page(uuid[], text, integer, integer)') is null, 'page : l''ancienne signature n''existe plus';
+  assert pg_get_function_result('public.chantiers_rail(uuid[])'::regprocedure)
+    = pg_get_function_result('public.chantiers_rail_partiel(uuid[], uuid[], uuid, boolean)'::regprocedure), 'rail partiel : mêmes colonnes';
+  assert to_regprocedure('public.chantiers_page(uuid[], text, integer, integer)') is null
+    and to_regprocedure('public.chantiers_page(uuid[], text, integer, integer, integer, text)') is null, 'page : une seule signature';
   assert to_regprocedure('public.chantiers_chiffres(uuid[])') is null, 'nombres : l''ancienne signature n''existe plus';
+  assert to_regprocedure('public.tri_ecarter_sous_note(uuid, integer)') is null, 'écarter : avec l''empreinte seulement';
   assert (select reloptions @> array['security_invoker=true'] from pg_class where oid = 'public.nouveaux_par_entreprise'::regclass),
     'nouveaux_par_entreprise : droits de l''appelant';
   assert has_table_privilege('authenticated', 'public.nouveaux_par_entreprise', 'select')
     and has_table_privilege('service_role', 'public.nouveaux_par_entreprise', 'select')
     and not has_table_privilege('authenticated', 'public.nouveaux_par_entreprise', 'insert')
     and not has_table_privilege('anon', 'public.nouveaux_par_entreprise', 'select'), 'vue : lecture pour l''équipe et le serveur';
-  assert has_function_privilege('authenticated', 'public.chantiers_page(uuid[], text, integer, integer, integer, text)', 'execute')
-    and has_function_privilege('service_role', 'public.chantiers_page(uuid[], text, integer, integer, integer, text)', 'execute')
-    and not has_function_privilege('anon', 'public.chantiers_page(uuid[], text, integer, integer, integer, text)', 'execute'), 'page : droits';
+  assert has_function_privilege('authenticated', 'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean)', 'execute')
+    and has_function_privilege('service_role', 'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean)', 'execute')
+    and not has_function_privilege('anon', 'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean)', 'execute'), 'page : droits';
   assert has_function_privilege('service_role', 'public.chantiers_chiffres(uuid[], integer)', 'execute')
     and not has_function_privilege('anon', 'public.chantiers_chiffres(uuid[], integer)', 'execute'), 'nombres : droits';
   assert has_function_privilege('authenticated', 'public.chantiers_rail(uuid[])', 'execute')
-    and not has_function_privilege('anon', 'public.chantiers_rail(uuid[])', 'execute'), 'rail : droits rendus';
+    and not has_function_privilege('anon', 'public.chantiers_rail(uuid[])', 'execute')
+    and not has_function_privilege('anon', 'public.chantiers_rail_partiel(uuid[], uuid[], uuid, boolean)', 'execute'), 'rail : droits';
   assert has_function_privilege('authenticated', 'public.notes_des_chantiers(uuid[], uuid[])', 'execute')
     and not has_function_privilege('anon', 'public.notes_des_chantiers(uuid[], uuid[])', 'execute'), 'notes des chantiers : droits';
-  -- Le geste : l'équipe connectée seulement, security definer, search_path vide (comme tri_decider).
-  assert has_function_privilege('authenticated', 'public.tri_ecarter_sous_note(uuid, integer)', 'execute')
-    and not has_function_privilege('service_role', 'public.tri_ecarter_sous_note(uuid, integer)', 'execute')
-    and not has_function_privilege('anon', 'public.tri_ecarter_sous_note(uuid, integer)', 'execute'), 'écarter sous une note : droits';
+  -- Le geste : l'équipe connectée seulement, security definer, search_path vide (comme tri_decider) ; ses cibles : personne.
+  assert has_function_privilege('authenticated', 'public.tri_ecarter_sous_note(uuid, integer, text)', 'execute')
+    and not has_function_privilege('service_role', 'public.tri_ecarter_sous_note(uuid, integer, text)', 'execute')
+    and not has_function_privilege('anon', 'public.tri_ecarter_sous_note(uuid, integer, text)', 'execute'), 'écarter sous une note : droits';
   assert has_function_privilege('authenticated', 'public.tri_compter_sous_note(uuid, integer)', 'execute')
     and not has_function_privilege('service_role', 'public.tri_compter_sous_note(uuid, integer)', 'execute')
     and not has_function_privilege('anon', 'public.tri_compter_sous_note(uuid, integer)', 'execute'), 'compter sous une note : droits';
-  assert (select prosecdef and proconfig @> array['search_path=""'] from pg_proc
-          where oid = 'public.tri_ecarter_sous_note(uuid, integer)'::regprocedure), 'écarter : security definer, search_path vide';
-  assert (select not prosecdef and proconfig @> array['search_path=""'] from pg_proc
-          where oid = 'public.tri_compter_sous_note(uuid, integer)'::regprocedure), 'compter : droits de l''appelant, search_path vide';
+  assert not has_function_privilege('authenticated', 'public.tri_cibles_sous_note(uuid, integer)', 'execute')
+    and not has_function_privilege('service_role', 'public.tri_cibles_sous_note(uuid, integer)', 'execute'), 'cibles : interne';
+  assert not has_function_privilege('authenticated', 'public.offer_drafts_updated_at()', 'execute'), 'date des brouillons : interne';
+  assert (select bool_and(prosecdef and proconfig @> array['search_path=""']) from pg_proc
+          where oid in ('public.tri_ecarter_sous_note(uuid, integer, text)'::regprocedure,
+                        'public.tri_compter_sous_note(uuid, integer)'::regprocedure)), 'geste et compte : security definer, search_path vide';
   assert (select bool_and(proconfig @> array['search_path=""']) from pg_proc
-          where oid in ('public.chantiers_rail(uuid[])'::regprocedure,
-            'public.chantiers_page(uuid[], text, integer, integer, integer, text)'::regprocedure,
+          where oid in ('public.chantiers_rail(uuid[])'::regprocedure, 'public.chantiers_rail_partiel(uuid[], uuid[], uuid, boolean)'::regprocedure,
+            'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean)'::regprocedure,
             'public.chantiers_chiffres(uuid[], integer)'::regprocedure, 'public.notes_des_chantiers(uuid[], uuid[])'::regprocedure,
-            'public.debut_derniere_collecte()'::regprocedure)), 'lectures : search_path vide';
+            'public.debut_derniere_collecte()'::regprocedure, 'public.tri_ancien_garde_pour(uuid, uuid)'::regprocedure)), 'lectures : search_path vide';
+  assert (select not prosecdef from pg_proc where oid = 'public.tri_decision_de(uuid, uuid)'::regprocedure), 'tri_decision_de : droits de l''appelant';
+  assert (select tgfoid = 'public.offer_drafts_updated_at()'::regprocedure from pg_trigger
+          where tgrelid = 'public.offer_drafts'::regclass and tgname = 'offer_drafts_updated_at'), 'déclencheur de date des brouillons';
 end;
 $$;
 
--- Lecture courte : toutes les clés d'une liste, page après page (50 lignes), dans l'ordre rendu.
+-- Les rails des vrais avis, lus une fois par choix d'entreprises (toutes, puis chacune).
+create temp table t_r on commit drop as
+select null::uuid as sel, x.* from public.chantiers_rail(null) x;
+insert into t_r select c.id, x.* from public.companies c cross join lateral public.chantiers_rail(array[c.id]) x where c.is_active;
+grant select on t_r to authenticated;
+
+-- Lecture courte : toutes les clés d'une liste, page après page (200 lignes), dans l'ordre rendu.
 create function pg_temp.parcourir(sel uuid[], liste text, note_min integer) returns table (n integer, cle text, note integer)
 language plpgsql as $f$
 declare
@@ -61,14 +78,14 @@ declare
   l jsonb;
 begin
   loop
-    v_page := public.chantiers_page(sel, liste, 50, v_apres, note_min);
+    v_page := public.chantiers_page(sel, liste, 200, v_apres, note_min, null, false);
     for l in select value from jsonb_array_elements(v_page -> 'lignes') loop
       v_i := v_i + 1;
       n := v_i; cle := l ->> 'cle'; note := (l ->> 'note_tri')::int;
       return next;
     end loop;
     exit when not (v_page ->> 'suite')::boolean;
-    v_apres := v_apres + 50;
+    v_apres := v_apres + 200;
   end loop;
 end;
 $f$;
@@ -83,88 +100,100 @@ declare
   v_ent uuid := (select c.id from public.companies c where c.is_active order by c.name limit 1);
   t record;
 begin
-  for t in select * from (values (null::uuid[], null::text, null::integer), (null, 'nouveau', null), (null, 'nouveau', 3),
-                                 (array[v_ent], null, null), (array[v_ent], 'a_trier', 2)) as x(sel, liste, note_min)
+  for t in select * from (values (null::uuid, null::text, null::integer), (null, 'nouveau', 3), (v_ent, 'a_trier', 2))
+           as x(sel, liste, note_min)
   loop
-    v_total := (public.chantiers_page(t.sel, t.liste, 0, 0, t.note_min) ->> 'total')::int;
     select count(*), count(distinct p.cle), count(*) filter (where p.note > lag_note)
     into v_lu, v_distinct, v_desordre
-    from (select x.*, lag(coalesce(x.note, -1)) over (order by x.n) as lag_note from pg_temp.parcourir(t.sel, t.liste, t.note_min) x) p;
-    assert v_lu = v_total and v_distinct = v_total, format('pagination %s %s %s : %s lues, %s distinctes, %s annoncées',
+    from (select x.*, lag(coalesce(x.note, -1)) over (order by x.n) as lag_note
+          from pg_temp.parcourir(case when t.sel is null then null else array[t.sel] end, t.liste, t.note_min) x) p;
+    select count(*) into v_total from t_r r
+    where r.sel is not distinct from t.sel
+      and case when t.liste is null then r.etape is not null else t.liste = any (r.listes) end
+      and (t.note_min is null or r.rang <> 1 or coalesce(r.note_tri, 0) >= t.note_min);
+    assert v_lu = v_total and v_distinct = v_total, format('pagination %s %s %s : %s lues, %s distinctes, %s dans le rail',
       t.sel, t.liste, t.note_min, v_lu, v_distinct, v_total);
     assert v_desordre = 0, format('pagination %s %s : note du tri décroissante', t.sel, t.liste);
-    -- La liste entière est celle du rail (mêmes clés).
-    assert v_total = (select count(*) from public.chantiers_rail(t.sel) r
-                      where case when t.liste is null then r.etape is not null else t.liste = any (r.listes) end
-                        and (t.note_min is null or r.rang <> 1 or coalesce(r.note_tri, 0) >= t.note_min)),
-      format('pagination %s %s : toute la liste du rail', t.sel, t.liste);
   end loop;
 end;
 $$;
 
--- Sur les vrais avis : chaque nombre égale sa liste, avec et sans note minimale ; Nouveau égale la somme de sa répartition
--- par note ; une note minimale ne garde que les notes au-dessus, sans changer leurs nombres.
+-- Sur les vrais avis : chaque nombre égale sa liste (toutes les entreprises et chacune, avec et sans note minimale) ;
+-- Nouveau égale la somme de sa répartition par note ; une liste des étapes 2 à 5 ou hors du rail lue sans les nombres
+-- (sans traverser Nouveau) a le même total que son nombre.
 do $$
 declare
   v_ch jsonb;
   v_k text;
-  v_n integer;
-  v_m integer;
-  v_sel uuid[];
+  v_sel uuid;
   v_min integer;
-  v_toutes jsonb := public.chantiers_chiffres(null);
-  v_trois jsonb := public.chantiers_chiffres(null, 3);
+  v_listes constant text[] := array['offres_a_rendre', 'offres_a_decider', 'a_trier', 'a_relire', 'questions_a_envoyer',
+    'en_attente_infos', 'devis_a_envoyer', 'devis_a_completer', 'relances', 'offres_gardees_a_rendre', 'messages_clients', 'en_bloc'];
+  v_avancees constant text[] := array['a_relire', 'questions_a_envoyer', 'en_attente_infos', 'devis_a_envoyer',
+    'devis_a_completer', 'relances', 'offres_gardees_a_rendre', 'messages_clients', 'garde', 'contacte', 'devis', 'signe',
+    'perdu', 'delai_passe', 'mis_de_cote', 'ecarte', 'plus_tard', 'clos', 'encore_a_trier'];
+  v_toutes jsonb;
+  v_trois jsonb;
 begin
-  foreach v_min in array array[-1, 3] loop
-    v_ch := public.chantiers_chiffres(null, nullif(v_min, -1));
-    foreach v_k in array array['offres_a_rendre', 'offres_a_decider', 'a_trier', 'a_relire', 'questions_a_envoyer',
-      'en_attente_infos', 'devis_a_envoyer', 'devis_a_completer', 'relances', 'offres_gardees_a_rendre', 'messages_clients',
-      'en_bloc', 'encore_a_trier', 'fin_proche', 'nouveaux_du_matin'] loop
-      v_n := (v_ch ->> v_k)::int;
-      v_m := (public.chantiers_page(null, v_k, 0, 0, nullif(v_min, -1)) ->> 'total')::int;
-      assert v_n = v_m, format('nombre %s (note min %s) : %s, liste : %s', v_k, v_min, v_n, v_m);
+  for v_sel in select null::uuid union all (select c.id from public.companies c where c.is_active order by c.name) loop
+    foreach v_min in array array[-1, 3] loop
+      v_ch := public.chantiers_chiffres(case when v_sel is null then null else array[v_sel] end, nullif(v_min, -1));
+      if v_sel is null and v_min = -1 then v_toutes := v_ch; end if;
+      if v_sel is null and v_min = 3 then v_trois := v_ch; end if;
+      foreach v_k in array v_listes loop
+        assert (v_ch ->> v_k)::int = (select count(*) from t_r r where r.sel is not distinct from v_sel and v_k = any (r.listes)
+                                        and (v_min = -1 or r.rang <> 1 or coalesce(r.note_tri, 0) >= v_min)),
+          format('%s, note min %s : nombre %s', v_sel, v_min, v_k);
+      end loop;
+      foreach v_k in array array['nouveau', 'garde', 'contacte', 'devis', 'signe'] loop
+        assert (v_ch -> 'etapes' ->> v_k)::int = (select count(*) from t_r r where r.sel is not distinct from v_sel and r.etape = v_k
+                                                    and (v_min = -1 or r.rang <> 1 or coalesce(r.note_tri, 0) >= v_min)),
+          format('%s, note min %s : étape %s', v_sel, v_min, v_k);
+      end loop;
+      foreach v_k in array array['perdu', 'delai_passe', 'mis_de_cote', 'ecarte', 'plus_tard', 'en_bloc', 'hors_metier', 'clos', 'reserve'] loop
+        assert (v_ch -> 'hors_rail' ->> v_k)::int = (select count(*) from t_r r where r.sel is not distinct from v_sel and r.hors_rail = v_k),
+          format('%s, note min %s : hors du rail %s', v_sel, v_min, v_k);
+      end loop;
+      assert (v_ch ->> 'fin_proche')::int = (select count(*) from t_r r where r.sel is not distinct from v_sel and r.fin_proche
+                                               and (v_min = -1 or r.rang <> 1 or coalesce(r.note_tri, 0) >= v_min)), 'fin proche';
+      assert (v_ch ->> 'nouveaux_du_matin')::int = (select count(*) from t_r r where r.sel is not distinct from v_sel and r.nouveau_du_matin
+                                                      and (v_min = -1 or coalesce(r.note_tri, 0) >= v_min)), 'arrivés du matin';
+      assert (select sum(value::int) from jsonb_each_text(v_ch -> 'nouveau_par_note')) + (v_ch ->> 'nouveau_sans_note')::int
+        = (v_ch -> 'etapes' ->> 'nouveau')::int, format('%s : Nouveau = somme de sa répartition par note et des sans note', v_sel);
+      assert (select sum(value::int) from jsonb_each_text(v_ch -> 'nouveaux_du_matin_par_note')) + (v_ch ->> 'nouveaux_du_matin_sans_note')::int
+        = (v_ch ->> 'nouveaux_du_matin')::int, format('%s : arrivés du matin = somme par note et sans note', v_sel);
+      assert (v_ch ->> 'offres_a_decider')::int + (v_ch ->> 'a_trier')::int = (v_ch -> 'etapes' ->> 'nouveau')::int,
+        format('%s : Nouveau = à décider + à trier', v_sel);
+      assert (v_ch -> 'hors_rail' ->> 'reserve')::int = 0 and (v_ch -> 'hors_rail' ->> 'en_bloc')::int = 0
+        and (v_ch -> 'hors_rail' ->> 'hors_metier')::int = 0 and (v_ch ->> 'en_bloc')::int = 0
+        and (v_ch ->> 'groupes')::int = 0 and v_ch -> 'groupes_detail' = '[]'::jsonb, 'plus de réserve ni de groupe';
     end loop;
-    foreach v_k in array array['nouveau', 'garde', 'contacte', 'devis', 'signe'] loop
-      assert (v_ch -> 'etapes' ->> v_k)::int = (public.chantiers_page(null, v_k, 0, 0, nullif(v_min, -1)) ->> 'total')::int,
-        format('étape %s (note min %s)', v_k, v_min);
-    end loop;
-    foreach v_k in array array['perdu', 'delai_passe', 'mis_de_cote', 'ecarte', 'plus_tard', 'en_bloc', 'hors_metier', 'clos', 'reserve'] loop
-      assert (v_ch -> 'hors_rail' ->> v_k)::int = (public.chantiers_page(null, v_k, 0, 0, nullif(v_min, -1)) ->> 'total')::int,
-        format('hors du rail %s (note min %s)', v_k, v_min);
-    end loop;
-    assert (select sum(value::int) from jsonb_each_text(v_ch -> 'nouveau_par_note')) = (v_ch -> 'etapes' ->> 'nouveau')::int,
-      'Nouveau = somme de sa répartition par note';
-    assert (select sum(value::int) from jsonb_each_text(v_ch -> 'nouveaux_du_matin_par_note')) = (v_ch ->> 'nouveaux_du_matin')::int,
-      'arrivés depuis la dernière collecte = somme de leur répartition par note';
-    assert (v_ch ->> 'offres_a_decider')::int + (v_ch ->> 'a_trier')::int = (v_ch -> 'etapes' ->> 'nouveau')::int,
-      'Nouveau = à décider + à trier';
-    -- Plus de réserve, de groupe ni de lot d'une autre entreprise.
-    assert (v_ch -> 'hors_rail' ->> 'reserve')::int = 0 and (v_ch -> 'hors_rail' ->> 'en_bloc')::int = 0
-      and (v_ch -> 'hors_rail' ->> 'hors_metier')::int = 0 and (v_ch ->> 'en_bloc')::int = 0
-      and (v_ch ->> 'groupes')::int = 0 and v_ch -> 'groupes_detail' = '[]'::jsonb, 'plus de réserve ni de groupe';
+    if v_sel is not null then
+      assert (public.chantiers_chiffres(array[v_sel]) ->> 'encore_a_trier')::int = 0, 'jamais « encore à trier » avec une seule entreprise';
+    end if;
   end loop;
+  -- La page, liste par liste : Nouveau et les étapes par la page complète ; les autres sans les nombres, sans Nouveau.
+  foreach v_k in array array['nouveau', 'nouveaux_du_matin', 'fin_proche'] loop
+    assert (public.chantiers_page(null, v_k, 0, 0) ->> 'total')::int
+      = coalesce((v_toutes -> 'etapes' ->> v_k)::int, (v_toutes ->> v_k)::int), format('page complète : %s', v_k);
+  end loop;
+  foreach v_k in array v_avancees loop
+    assert (public.chantiers_page(null, v_k, 0, 0, null, null, false) ->> 'total')::int
+      = coalesce((v_toutes -> 'etapes' ->> v_k)::int, (v_toutes -> 'hors_rail' ->> v_k)::int, (v_toutes ->> v_k)::int),
+      format('liste sans Nouveau : %s', v_k);
+  end loop;
+  assert public.chantiers_page(null, 'garde', 0, 0, null, null, false) -> 'chiffres' = 'null'::jsonb, 'sans les nombres : chiffres nul';
   assert (select bool_and(case when k::int >= 3 then (v_trois -> 'nouveau_par_note' ->> k)::int = (v_toutes -> 'nouveau_par_note' ->> k)::int
                                else (v_trois -> 'nouveau_par_note' ->> k)::int = 0 end)
           from jsonb_object_keys(v_toutes -> 'nouveau_par_note') k), 'note minimale 3 : les notes 3 à 5 restent, 0 à 2 disparaissent';
-  assert (v_trois -> 'etapes' ->> 'garde') = (v_toutes -> 'etapes' ->> 'garde')
-    and (v_trois -> 'hors_rail' ->> 'clos') = (v_toutes -> 'hors_rail' ->> 'clos'), 'note minimale : le reste ne bouge pas';
   assert (v_trois ->> 'note_min')::int = 3 and v_toutes -> 'note_min' = 'null'::jsonb, 'note minimale rendue';
-  -- Les mêmes règles pour chaque entreprise active.
-  for v_sel in select array[c.id] from public.companies c where c.is_active order by c.name loop
-    v_ch := public.chantiers_chiffres(v_sel);
-    assert (select sum(value::int) from jsonb_each_text(v_ch -> 'nouveau_par_note')) = (v_ch -> 'etapes' ->> 'nouveau')::int,
-      format('%s : Nouveau = somme par note', v_sel);
-    assert (v_ch -> 'etapes' ->> 'nouveau')::int = (public.chantiers_page(v_sel, 'nouveau', 0, 0) ->> 'total')::int,
-      format('%s : Nouveau = sa liste', v_sel);
-    assert (v_ch ->> 'encore_a_trier')::int = 0, format('%s : jamais « encore à trier » avec une seule entreprise', v_sel);
-  end loop;
 end;
 $$;
 
--- Sur les vrais avis : Nouveau sans seuil. Chaque paire de nouveaux_par_entreprise est Nouveau pour son entreprise (sauf
--- un devis ou un envoi qui la porte plus loin), et chaque Nouveau vient d'elle ; avec toutes les entreprises, un chantier
--- qu'une entreprise n'a pas décidé est Nouveau, ou plus loin et « encore à trier » ; la note du tri est la meilleure note
--- des entreprises qui n'ont pas décidé.
+-- Sur les vrais avis : Nouveau sans seuil. Pour chaque entreprise, sa liste Nouveau est exactement nouveaux_par_entreprise
+-- (point 1 de la relecture : ni devis, ni envoi en cours, ni message, ni décision) ; avec toutes, un chantier qu'une
+-- entreprise n'a pas décidé est Nouveau, ou plus loin et « encore à trier » ; la note du tri est la meilleure note des
+-- entreprises qui n'ont pas décidé.
 do $$
 declare
   v_sel uuid;
@@ -172,32 +201,33 @@ declare
 begin
   for v_sel in select c.id from public.companies c where c.is_active order by c.name loop
     select count(*) into v_n
-    from public.nouveaux_par_entreprise f
-    left join public.chantiers_rail(array[v_sel]) r on r.project_id = f.project_id
-    where f.company_id = v_sel and (r.cle is null or r.rang = 0);
-    assert v_n = 0, format('%s : %s paires à trier sans ligne sur le rail', v_sel, v_n);
-    select count(*) into v_n
-    from public.chantiers_rail(array[v_sel]) r
-    where r.rang = 1
-      and not exists (select 1 from public.nouveaux_par_entreprise f where f.company_id = v_sel and f.project_id = r.project_id);
-    assert v_n = 0, format('%s : %s Nouveau sans paire à trier', v_sel, v_n);
+    from (select f.project_id from public.nouveaux_par_entreprise f where f.company_id = v_sel) f
+    full join (select r.project_id from t_r r where r.sel = v_sel and r.rang = 1) r on r.project_id = f.project_id
+    where f.project_id is null or r.project_id is null;
+    assert v_n = 0, format('%s : %s écarts entre sa liste Nouveau et nouveaux_par_entreprise', v_sel, v_n);
   end loop;
   select count(*) into v_n
   from (select distinct f.project_id from public.nouveaux_par_entreprise f) f
-  left join public.chantiers_rail(null) r on r.project_id = f.project_id
+  left join t_r r on r.sel is null and r.project_id = f.project_id
   where r.cle is null or not (r.rang = 1 or (r.rang > 1 and r.encore_a_trier));
   assert v_n = 0, format('toutes : %s chantiers à trier ni Nouveau ni « encore à trier »', v_n);
   select count(*) into v_n
-  from public.chantiers_rail(null) r
-  where r.rang = 1
+  from t_r r
+  where r.sel is null and r.rang = 1
     and r.note_tri is distinct from (
       select max(n.note) from public.nouveaux_par_entreprise f
       join public.notes_par_entreprise n on n.project_id = f.project_id and n.company_id = f.company_id
       where f.project_id = r.project_id);
   assert v_n = 0, format('toutes : %s notes du tri différentes de la meilleure note des entreprises qui n''ont pas décidé', v_n);
-  -- La note 0 compte aussi.
-  assert (public.chantiers_chiffres(null) -> 'nouveau_par_note' ->> '0')::int
-    = (select count(*) from public.chantiers_rail(null) r where r.rang = 1 and r.note_tri = 0), 'la note 0 est Nouveau aussi';
+  -- Point 3 : chaque ancienne décision pour tout le chantier donne une ligne à chaque entreprise active (sauf celles qu'un
+  -- ancien « garder » ne retenait pas, qui ont le chantier à trier ou fermé).
+  select count(*) into v_n
+  from public.project_company_triage l
+  cross join public.companies c
+  where l.company_id is null and l.decision <> 'garder' and c.is_active
+    and not exists (select 1 from public.project_company_triage o where o.project_id = l.project_id and o.company_id = c.id)
+    and not exists (select 1 from t_r r where r.sel = c.id and r.project_id = l.project_id);
+  assert v_n = 0, format('%s paires (ancienne décision, entreprise) sans ligne', v_n);
 end;
 $$;
 
@@ -208,6 +238,26 @@ insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data) v
 update public.profiles set role = 'membre' where id = 'e5a40000-0000-4000-8000-00000000b001';
 delete from public.profiles where id = 'e5a40000-0000-4000-8000-00000000b003';
 
+-- Point 1 sur les vrais avis : le compte « sous 5 » de chaque entreprise égale sa liste Nouveau, note par note (0 à 4).
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"e5a40000-0000-4000-8000-00000000b001","role":"authenticated"}', true) \g /dev/null
+do $$
+declare
+  v_sel uuid;
+  v_c jsonb;
+begin
+  for v_sel in select c.id from public.companies c where c.is_active order by c.name loop
+    v_c := public.tri_compter_sous_note(v_sel, 5);
+    assert (select bool_and((v_c -> 'par_note' ->> k::text)::int
+                            = (select count(*) from t_r r where r.sel = v_sel and r.rang = 1 and r.note_tri = k))
+            from generate_series(0, 4) k), format('%s : compte sous 5 = liste Nouveau, note par note : %s', v_sel, v_c);
+    assert (v_c ->> 'total')::int = (select count(*) from t_r r where r.sel = v_sel and r.rang = 1 and r.note_tri < 5),
+      format('%s : total sous 5', v_sel);
+  end loop;
+end;
+$$;
+reset role;
+
 -- Entreprises : A (9961), B (9961, 9962), C (9963), D (9961, désactivée).
 insert into public.companies (id, name, short_name, cfc_codes, cantons, is_active) values
   ('00000000-0000-4000-8000-0000000031a0', '[Essai] A', '[Essai] A', '{9961}', '{VD}', true),
@@ -215,13 +265,21 @@ insert into public.companies (id, name, short_name, cfc_codes, cantons, is_activ
   ('00000000-0000-4000-8000-0000000031c0', '[Essai] C', '[Essai] C', '{9963}', '{VD}', true),
   ('00000000-0000-4000-8000-0000000031d0', '[Essai] D', '[Essai] D', '{9961}', '{VD}', false);
 
+-- La collecte du matin d'il y a deux heures (fonction planifiée) ; après elle, une collecte d'une seule source et un
+-- « Lancer la collecte » : ni l'une ni l'autre n'est une collecte complète du matin.
+insert into public.jobs (type, status, payload, result, created_at) values
+  ('daily', 'done', '{"matin": true}', '{"started": []}', now() - interval '2 hours'),
+  ('collect', 'done', '{"sources": ["simap"]}', '{}', now() - interval '1 hour'),
+  ('daily', 'done', '{}', '{}', now() - interval '30 minutes'),
+  ('daily', 'done', '{"matin": true}', '{"skipped": "Collecte arrêtée"}', now() - interval '20 minutes');
+
 -- Chantiers (créés maintenant, sauf P9) : enquêtes ouvertes (fin dans 20 jours) du métier 9961, sauf P2 (9963) ; P3 et P4
--- appels d'offres (délai dans 5 et 10 jours) ; P5 enquête finie avant-hier.
+-- appels d'offres (délai dans 5 et 10 jours) ; P5 et P16 enquêtes finies avant-hier.
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, architect, inquiry_end, offer_deadline, created_at)
 select x.id::uuid, x.source, '[Essai] ' || x.ref, x.kind, 'VD', 'Vevey', '[Essai] ' || x.ref, 'Bureau Essai SA',
   case when x.kind = 'enquete' then (now() at time zone 'Europe/Zurich')::date + x.jours end,
   case when x.kind = 'appel_offres' then now() + make_interval(days => x.jours) end,
-  case when x.ref like 'P9%' then coalesce(public.debut_derniere_collecte(), now()) - interval '1 day' else now() end
+  case when x.ref like 'P9 %' then now() - interval '3 hours' else now() end
 from (values
   ('00000000-0000-4000-8000-000000003201', 'P1 métier de A et B', 'vd_camac', 'enquete', 20),
   ('00000000-0000-4000-8000-000000003202', 'P2 métier de C', 'vd_camac', 'enquete', 20),
@@ -231,9 +289,13 @@ from (values
   ('00000000-0000-4000-8000-000000003206', 'P6 brouillon d''office', 'vd_camac', 'enquete', 20),
   ('00000000-0000-4000-8000-000000003207', 'P7 envoi en cours', 'vd_camac', 'enquete', 20),
   ('00000000-0000-4000-8000-000000003208', 'P8 écarté pour tout le chantier', 'vd_camac', 'enquete', 20),
-  ('00000000-0000-4000-8000-000000003209', 'P9 arrivé avant la dernière collecte', 'vd_camac', 'enquete', 20),
+  ('00000000-0000-4000-8000-000000003209', 'P9 arrivé avant la collecte du matin', 'vd_camac', 'enquete', 20),
   ('00000000-0000-4000-8000-000000003210', 'P10 message commun', 'vd_camac', 'enquete', 20),
-  ('00000000-0000-4000-8000-000000003211', 'P11 plus tard revenu', 'vd_camac', 'enquete', 20)
+  ('00000000-0000-4000-8000-000000003211', 'P11 plus tard revenu', 'vd_camac', 'enquete', 20),
+  ('00000000-0000-4000-8000-000000003212', 'P12 devis de A', 'vd_camac', 'enquete', 20),
+  ('00000000-0000-4000-8000-000000003214', 'P14 ancien garder sans entreprise cochée', 'vd_camac', 'enquete', 20),
+  ('00000000-0000-4000-8000-000000003215', 'P15 ancien garder pour A, lettre de B', 'vd_camac', 'enquete', 20),
+  ('00000000-0000-4000-8000-000000003216', 'P16 enquête finie, écartée pour tout le chantier', 'vd_camac', 'enquete', -2)
 ) as x(id, ref, source, kind, jours);
 
 insert into public.project_analyses (project_id, summary, size, trades, model)
@@ -243,32 +305,45 @@ select p.id, '[Essai]', 'petit',
   '[Essai]'
 from public.projects p where p.id::text like '00000000-0000-4000-8000-0000000032%';
 
--- P6 : un brouillon de A préparé d'office, sans décision. P7 : une lettre de A partie sans confirmation. P1 : un brouillon de
--- C (écarter sous une note le met de côté, l'annulation le rend). P8 : écarté pour tout le chantier (ancien chemin). P10 : un
--- message commun pour A. P11 : « plus tard » de C revenu (sa date passée).
-insert into public.offer_drafts (id, project_id, company_id, kind, status, content, recipient_email, send_error, sent_at) values
+-- P6 : un brouillon de A préparé d'office, sans décision. P7 : une lettre de A partie sans confirmation. P1 : une lettre prête
+-- de C, modifiée il y a trois jours (écarter sous une note la met de côté, l'annulation la rend avec sa date). P15 : une
+-- lettre de B. P8 et P16 : écartés pour tout le chantier (ancien chemin) ; P14 : gardé pour tout le chantier, sans
+-- entreprise cochée ; P15 : gardé pour A seule (la reprise a écrit la ligne de A). P10 : un message commun pour A. P11 :
+-- « plus tard » de C revenu (sa date passée). P12 : un devis de A.
+insert into public.offer_drafts (id, project_id, company_id, kind, status, content, recipient_email, send_error, sent_at, updated_at) values
   ('00000000-0000-4000-8000-0000000033d6', '00000000-0000-4000-8000-000000003206', '00000000-0000-4000-8000-0000000031a0',
-   'prise_de_contact', 'brouillon', '{"email_subject": "[Essai] Objet", "email_body": "[Essai] Texte."}', 'essai@example.invalid', null, null),
+   'prise_de_contact', 'brouillon', '{"email_subject": "[Essai] Objet", "email_body": "[Essai] Texte."}', 'essai@example.invalid', null, null, now()),
   ('00000000-0000-4000-8000-0000000033d7', '00000000-0000-4000-8000-000000003207', '00000000-0000-4000-8000-0000000031a0',
    'prise_de_contact', 'envoye', '{"email_subject": "[Essai] Objet", "email_body": "[Essai] Texte."}', 'essai@example.invalid',
-   'Envoi en cours', now()),
+   'Envoi en cours', now(), now()),
   ('00000000-0000-4000-8000-0000000033d1', '00000000-0000-4000-8000-000000003201', '00000000-0000-4000-8000-0000000031c0',
-   'prise_de_contact', 'pret', '{"email_subject": "[Essai] Objet", "email_body": "[Essai] Texte."}', 'essai@example.invalid', null, null);
-insert into public.project_company_triage (project_id, company_id, decision, reason, geste, origine, decided_by) values
-  ('00000000-0000-4000-8000-000000003208', null, 'ecarter', 'trop_loin', gen_random_uuid(), 'reprise', null);
+   'prise_de_contact', 'pret', '{"email_subject": "[Essai] Objet", "email_body": "[Essai] Texte."}', 'essai@example.invalid', null, null,
+   now() - interval '3 days'),
+  ('00000000-0000-4000-8000-0000000033f5', '00000000-0000-4000-8000-000000003215', '00000000-0000-4000-8000-0000000031b0',
+   'prise_de_contact', 'brouillon', '{"email_subject": "[Essai] Objet", "email_body": "[Essai] Texte."}', 'essai@example.invalid', null, null, now());
+insert into public.project_company_triage (project_id, company_id, decision, reason, cochees, geste, origine, decided_by) values
+  ('00000000-0000-4000-8000-000000003208', null, 'ecarter', 'trop_loin', '{}', gen_random_uuid(), 'reprise', null),
+  ('00000000-0000-4000-8000-000000003216', null, 'ecarter', 'trop_loin', '{}', gen_random_uuid(), 'reprise', null),
+  ('00000000-0000-4000-8000-000000003214', null, 'garder', null, '{}', gen_random_uuid(), 'reprise', null),
+  ('00000000-0000-4000-8000-000000003215', null, 'garder', null, '{00000000-0000-4000-8000-0000000031a0}', gen_random_uuid(), 'reprise', null),
+  ('00000000-0000-4000-8000-000000003215', '00000000-0000-4000-8000-0000000031a0', 'garder', null, '{}', gen_random_uuid(), 'reprise', null);
 insert into public.project_company_triage (project_id, company_id, decision, snooze_until, geste, origine, decided_by) values
   ('00000000-0000-4000-8000-000000003211', '00000000-0000-4000-8000-0000000031c0', 'plus_tard',
    (now() at time zone 'Europe/Zurich')::date - 1, gen_random_uuid(), 'entreprise', null);
 insert into public.project_contacts (id, project_id, lead_company_id, company_ids, channel, status, content)
 values ('00000000-0000-4000-8000-0000000034a0', '00000000-0000-4000-8000-000000003210', '00000000-0000-4000-8000-0000000031a0',
   '{00000000-0000-4000-8000-0000000031a0}', 'email', 'preparation', '{}'::jsonb);
+insert into public.quotes (id, company_id, project_id, title, client_name, description, status, positions, total) values
+  ('00000000-0000-4000-8000-0000000035b2', '00000000-0000-4000-8000-0000000031a0', '00000000-0000-4000-8000-000000003212',
+   '[Essai] Devis P12', '[Essai] Client', '[Essai]', 'done', '[{"designation": "[Essai] a", "quantity": 1, "unit_price": null}]', 0);
 
--- Lecture courte : l'étape (ou l'état hors du rail) d'un chantier pour un choix d'entreprises, et une ligne du rail.
+-- Lecture courte : l'étape (ou l'état hors du rail) d'un chantier pour un choix d'entreprises.
 create function pg_temp.etape(p uuid, sel uuid[]) returns text language sql as $f$
   select coalesce(r.etape, r.hors_rail) from public.chantiers_rail(sel) r where r.project_id = p
 $f$;
 
--- Nouveau sans seuil, Gardé par décision, Contacté par envoi confirmé, note du tri, fin proche, arrivés du matin.
+-- Nouveau sans seuil, Gardé par décision, Contacté par envoi confirmé, note du tri, fin proche, arrivés du matin, et les
+-- points 1, 3 et 4 de la relecture.
 do $$
 declare
   a constant uuid := '00000000-0000-4000-8000-0000000031a0';
@@ -276,6 +351,7 @@ declare
   c constant uuid := '00000000-0000-4000-8000-0000000031c0';
   d constant uuid := '00000000-0000-4000-8000-0000000031d0';
   r record;
+  j jsonb;
 begin
   -- La note de l'IA : 9961 haute vaut 5 pour A et B, et moins de 3 pour C ; l'inverse sur P2.
   assert (select note from public.notes_par_entreprise where project_id = '00000000-0000-4000-8000-000000003201' and company_id = a) = 5,
@@ -297,21 +373,54 @@ begin
   assert (select fin_proche from public.chantiers_rail(array[a]) x where x.project_id = '00000000-0000-4000-8000-000000003203'), 'P3 : fin proche';
   assert not (select fin_proche from public.chantiers_rail(array[a]) x where x.project_id = '00000000-0000-4000-8000-000000003204'), 'P4 : pas encore';
   assert not (select fin_proche from public.chantiers_rail(array[a]) x where x.project_id = '00000000-0000-4000-8000-000000003201'), 'P1 : enquête';
-  -- Arrivés depuis la dernière collecte : P1 oui, P9 (créé avant elle) non.
+  -- Arrivés depuis la collecte complète du matin (il y a deux heures ; ni la collecte d'une source, ni « Lancer la
+  -- collecte », ni le matin arrêté ne comptent) : P1 oui, P9 (créé avant elle) non ; sa date est rendue.
+  assert public.debut_derniere_collecte() = now() - interval '2 hours', 'collecte du matin : celle d''il y a deux heures';
   assert (select nouveau_du_matin from public.chantiers_rail(array[a]) x where x.project_id = '00000000-0000-4000-8000-000000003201'), 'P1 : du matin';
   assert not (select nouveau_du_matin from public.chantiers_rail(array[a]) x where x.project_id = '00000000-0000-4000-8000-000000003209'), 'P9 : d''avant';
+  j := public.chantiers_chiffres(array[a]);
+  assert (j ->> 'derniere_collecte')::timestamptz = now() - interval '2 hours'
+    and (j ->> 'derniere_collecte_jour')::date = ((now() - interval '2 hours') at time zone 'Europe/Zurich')::date, 'collecte du matin : date rendue';
   -- P5 fini : Clos pour chaque entreprise active, même peu notée.
   assert pg_temp.etape('00000000-0000-4000-8000-000000003205', array[c]) = 'clos', 'P5 : clos pour C';
-  -- P6 : le brouillon préparé d'office ne garde pas le chantier.
+  -- P6 : le brouillon préparé d'office ne garde pas le chantier ; il est sur la ligne (point 4).
   assert pg_temp.etape('00000000-0000-4000-8000-000000003206', array[a]) = 'nouveau', 'P6 : brouillon d''office, Nouveau';
-  -- P7 : l'envoi pas confirmé ne compte pas.
-  assert pg_temp.etape('00000000-0000-4000-8000-000000003207', array[a]) = 'nouveau', 'P7 : envoi en cours, Nouveau';
-  assert exists (select 1 from public.nouveaux_par_entreprise where project_id = '00000000-0000-4000-8000-000000003207' and company_id = a),
-    'P7 : toujours à trier pour A';
-  -- P8 : la décision pour tout le chantier vaut pour toutes les entreprises.
+  -- Point 1 : P7, l'envoi pas confirmé de A, n'est ni Contacté ni Nouveau : Gardé (envoi en cours), hors de la file.
+  select * into r from public.chantiers_rail(array[a]) x where x.project_id = '00000000-0000-4000-8000-000000003207';
+  assert r.etape = 'garde' and r.sous_etat = 'envoi_en_cours' and r.blocage is null and r.lettre_id = '00000000-0000-4000-8000-0000000033d7',
+    format('P7 : %s', row_to_json(r));
+  assert not exists (select 1 from public.nouveaux_par_entreprise where project_id = '00000000-0000-4000-8000-000000003207' and company_id = a),
+    'P7 : plus à trier pour A';
+  -- Point 1 : P12, le devis de A : Devis pour A, hors de sa file ; Nouveau pour B.
+  assert pg_temp.etape('00000000-0000-4000-8000-000000003212', array[a]) = 'devis', 'P12 : Devis pour A';
+  assert not exists (select 1 from public.nouveaux_par_entreprise where project_id = '00000000-0000-4000-8000-000000003212' and company_id = a),
+    'P12 : plus à trier pour A';
+  assert pg_temp.etape('00000000-0000-4000-8000-000000003212', array[b]) = 'nouveau', 'P12 : Nouveau pour B';
+  -- Point 3 : P8, écarté pour tout le chantier : écarté pour toutes les entreprises actives, même C, peu pertinente ; la
+  -- page du chantier rend sa ligne à C.
   assert not exists (select 1 from public.nouveaux_par_entreprise where project_id = '00000000-0000-4000-8000-000000003208'),
     'P8 : décidé pour tout le chantier';
-  assert pg_temp.etape('00000000-0000-4000-8000-000000003208', array[a]) = 'ecarte', 'P8 : écarté pour A (pertinente)';
+  assert pg_temp.etape('00000000-0000-4000-8000-000000003208', array[a]) = 'ecarte'
+    and pg_temp.etape('00000000-0000-4000-8000-000000003208', array[c]) = 'ecarte', 'P8 : écarté pour A et pour C';
+  assert (public.chantiers_page(array[c], null, 50, 0, null, 'p:00000000-0000-4000-8000-000000003208') ->> 'total')::int = 1,
+    'P8 : la page du chantier, pour C';
+  -- P16, fini et écarté pour tout le chantier : écarté pour C aussi (pas clos).
+  assert pg_temp.etape('00000000-0000-4000-8000-000000003216', array[c]) = 'ecarte', 'P16 : écarté pour C';
+  -- Point 3 : P14, ancien « garder » sans entreprise cochée : gardé pour A et B (pertinentes), à trier pour C.
+  assert pg_temp.etape('00000000-0000-4000-8000-000000003214', array[a]) = 'garde'
+    and pg_temp.etape('00000000-0000-4000-8000-000000003214', array[b]) = 'garde', 'P14 : gardé pour les pertinentes';
+  assert pg_temp.etape('00000000-0000-4000-8000-000000003214', array[c]) = 'nouveau', 'P14 : à trier pour C';
+  -- Point 4 : P15, ancien « garder » pour A seule, lettre de B sans décision : Nouveau pour B, sa lettre sur la ligne ;
+  -- Nouveau pour C ; Gardé pour A.
+  assert pg_temp.etape('00000000-0000-4000-8000-000000003215', array[a]) = 'garde', 'P15 : gardé pour A';
+  assert pg_temp.etape('00000000-0000-4000-8000-000000003215', array[b]) = 'nouveau'
+    and pg_temp.etape('00000000-0000-4000-8000-000000003215', array[c]) = 'nouveau', 'P15 : à trier pour B et C';
+  j := public.chantiers_page(array[b], null, 50, 0, null, 'p:00000000-0000-4000-8000-000000003215');
+  assert (j ->> 'total')::int = 1 and j -> 'lignes' -> 0 -> 'brouillons' @> '[{"id": "00000000-0000-4000-8000-0000000033f5"}]'::jsonb,
+    format('P15 : la lettre de B sur la ligne : %s', j -> 'lignes' -> 0 -> 'brouillons');
+  assert (select e ->> 'decision' from jsonb_array_elements(j -> 'lignes' -> 0 -> 'entreprises_chantier') e where e ->> 'id' = b::text) is null
+    and (select e ->> 'decision' from jsonb_array_elements(j -> 'lignes' -> 0 -> 'entreprises_chantier') e where e ->> 'id' = a::text) = 'garder',
+    'P15 : décisions par entreprise';
   -- P10 : A est dans le message commun, les autres restent à trier ; avec toutes : Gardé, encore à trier pour les autres.
   assert not exists (select 1 from public.nouveaux_par_entreprise where project_id = '00000000-0000-4000-8000-000000003210' and company_id = a),
     'P10 : rien à trier pour A';
@@ -329,7 +438,7 @@ $$;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"e5a40000-0000-4000-8000-00000000b001","role":"authenticated"}', true) \g /dev/null
 
--- Gardé par décision ; Contacté par envoi confirmé.
+-- Gardé par décision ; la page d'un chantier.
 do $$
 declare
   a constant uuid := '00000000-0000-4000-8000-0000000031a0';
@@ -337,18 +446,12 @@ declare
 begin
   perform public.tri_decider('00000000-0000-4000-8000-000000003206', array[a], 'garder');
   assert pg_temp.etape('00000000-0000-4000-8000-000000003206', array[a]) = 'garde', 'P6 : gardé par décision';
-  assert (select sous_etat from public.chantiers_rail(array[a]) x where x.project_id = '00000000-0000-4000-8000-000000003206') <> 'a_preparer',
-    'P6 : son brouillon décrit la ligne';
-  perform public.tri_decider('00000000-0000-4000-8000-000000003207', array[a], 'garder');
-  assert (select etape = 'garde' and blocage is null from public.chantiers_rail(array[a]) x
-          where x.project_id = '00000000-0000-4000-8000-000000003207'), 'P7 : gardé, l''envoi pas confirmé laisse Gardé, sans « lettre à préparer »';
-  -- Gardé avec une lettre prête : pas de « lettre à préparer » (défaut du lot 11 corrigé).
-  assert (select blocage is distinct from 'lettre_a_preparer' from public.chantiers_rail(array[a]) x
-          where x.project_id = '00000000-0000-4000-8000-000000003206'), 'P6 : sa lettre dit ce qui manque';
+  assert (select sous_etat <> 'a_preparer' and blocage is distinct from 'lettre_a_preparer' from public.chantiers_rail(array[a]) x
+          where x.project_id = '00000000-0000-4000-8000-000000003206'), 'P6 : son brouillon décrit la ligne';
 
-  -- La page d'un chantier : la ligne seule, avec les notes, les décisions, les brouillons et les devis.
+  -- La page d'un chantier : la ligne seule, sans les nombres, avec les notes, les décisions, les brouillons et les devis.
   j := public.chantiers_page(array[a], null, 50, 0, null, 'p:00000000-0000-4000-8000-000000003206');
-  assert (j ->> 'total')::int = 1 and jsonb_array_length(j -> 'lignes') = 1, 'page d''un chantier : une ligne';
+  assert (j ->> 'total')::int = 1 and jsonb_array_length(j -> 'lignes') = 1 and j -> 'chiffres' = 'null'::jsonb, 'page d''un chantier : une ligne, sans nombres';
   assert j -> 'lignes' -> 0 ->> 'cle' = 'p:00000000-0000-4000-8000-000000003206', 'page d''un chantier : la bonne';
   assert jsonb_array_length(j -> 'lignes' -> 0 -> 'notes') = (select count(*) from public.companies where is_active),
     'notes : chaque entreprise active';
@@ -365,6 +468,11 @@ begin
   assert j -> 'lignes' -> 0 -> 'devis' = '[]'::jsonb, 'devis : aucun';
   j := public.chantiers_page(array[a], null, 50, 0, null, 'p:00000000-0000-4000-8000-000000003207');
   assert (j -> 'lignes' -> 0 -> 'brouillons' -> 0 ->> 'envoi_en_cours')::boolean, 'brouillons : envoi en cours dit';
+  j := public.chantiers_page(array[a], null, 50, 0, null, 'p:00000000-0000-4000-8000-000000003212');
+  assert j -> 'lignes' -> 0 -> 'devis' -> 0 ->> 'id' = '00000000-0000-4000-8000-0000000035b2', 'devis : celui de A';
+  -- Un chantier demandé par sa clé est rendu, même sous la note minimale (P2 : moins de 3 pour A).
+  assert (public.chantiers_page(array[a], null, 50, 0, 5, 'p:00000000-0000-4000-8000-000000003202') ->> 'total')::int = 1,
+    'page d''un chantier : la note minimale ne compte pas';
   assert (public.chantiers_page(array[a], null, 50, 0, null, 'p:00000000-0000-4000-8000-0000000032ff') ->> 'total')::int = 0,
     'page d''un chantier inconnu : vide';
   -- Paramètres refusés.
@@ -383,14 +491,13 @@ begin
     assert false, 'note minimale 6';
   exception when invalid_parameter_value then null;
   end;
-  -- notes_des_chantiers : seulement ce qui est demandé.
   assert (select count(*) from public.notes_des_chantiers(array['00000000-0000-4000-8000-000000003201'::uuid], array[a])) = 1,
     'notes_des_chantiers : un chantier, une entreprise';
 end;
 $$;
 
 reset role;
--- L'envoi confirmé (send_error vidé par src/offers/send.ts) : Contacté, plus rien à trier pour A.
+-- L'envoi confirmé (send_error vidé par src/offers/send.ts) : Contacté.
 update public.offer_drafts set send_error = null where id = '00000000-0000-4000-8000-0000000033d7';
 do $$
 begin
@@ -401,7 +508,8 @@ $$;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"e5a40000-0000-4000-8000-00000000b001","role":"authenticated"}', true) \g /dev/null
 
--- Écarter tout ce qui est sous une note, puis l'annuler.
+-- Écarter tout ce qui est sous une note (points 2 et 6), puis l'annuler. C a toutes les vraies entreprises sous 3 :
+-- plus de 256 chantiers, bien au-delà du nombre de paquets de verrous.
 do $$
 declare
   c constant uuid := '00000000-0000-4000-8000-0000000031c0';
@@ -409,6 +517,7 @@ declare
   v_avant jsonb := public.chantiers_chiffres(array[c]);
   v_compte jsonb := public.tri_compter_sous_note(c, 3);
   v_attendu integer;
+  v_verrous integer;
   j jsonb;
   v_r jsonb;
   v_apres jsonb;
@@ -417,53 +526,68 @@ begin
   from public.nouveaux_par_entreprise f
   join public.notes_par_entreprise n on n.project_id = f.project_id and n.company_id = f.company_id
   where f.company_id = c and n.note < 3;
-  assert (v_compte ->> 'total')::int = v_attendu and v_attendu > 0, format('compter : %s, attendu %s', v_compte ->> 'total', v_attendu);
+  assert (v_compte ->> 'total')::int = v_attendu and v_attendu > 300, format('compter : %s, attendu %s', v_compte ->> 'total', v_attendu);
   assert (select array_agg(k order by k) from jsonb_object_keys(v_compte -> 'par_note') k) = array['0', '1', '2'], 'compter : notes 0 à 2';
-  -- Avec une seule entreprise, chaque paire à trier est un chantier Nouveau (aucun devis ni envoi de C) : les nombres se
-  -- correspondent note par note.
+  assert (v_compte ->> 'brouillons')::int = 1 and v_compte ->> 'empreinte' ~ '^[0-9a-f]{32}$', 'compter : la lettre de C, et l''empreinte';
   assert (select bool_and((v_compte -> 'par_note' ->> k)::int = (v_avant -> 'nouveau_par_note' ->> k)::int) from unnest(array['0', '1', '2']) k),
     'compter : comme la répartition de Nouveau';
 
-  j := public.tri_ecarter_sous_note(c, 3);
+  -- Une empreinte qui n'est pas celle de l'ensemble : refusé (40001), rien d'écrit.
+  begin
+    perform public.tri_ecarter_sous_note(c, 3, md5('autre chose'));
+    assert false, 'empreinte fausse';
+  exception when serialization_failure then null;
+  end;
+  assert not exists (select 1 from public.project_company_triage where company_id = c and decision = 'ecarter'), 'refusé : rien d''écrit';
+  begin
+    perform public.tri_ecarter_sous_note(c, 3, null);
+    assert false, 'sans empreinte';
+  exception when invalid_parameter_value then null;
+  end;
+
+  j := public.tri_ecarter_sous_note(c, 3, v_compte ->> 'empreinte');
+  select count(*) into v_verrous from pg_locks where pid = pg_backend_pid() and locktype = 'advisory';
+  assert v_verrous <= 257, format('verrous consultatifs : %s pour %s chantiers', v_verrous, v_attendu);
   assert (j ->> 'n')::int = v_attendu and j ->> 'geste' is not null and (j ->> 'brouillons_ecartes')::int = 1,
     format('écarter : %s lignes, %s brouillons', j ->> 'n', j ->> 'brouillons_ecartes');
   assert j -> 'par_note' = v_compte -> 'par_note', 'écarter : la même répartition que compter';
-  -- Un seul geste, sa trace sur chaque ligne ; le « plus tard » revenu de P11 gardé pour l'annulation ; le brouillon de P1 mis
-  -- de côté.
   assert (select count(*) = v_attendu and bool_and(geste_n = v_attendu and decision = 'ecarter' and reason = 'autre'
             and note = 'Écarté en bloc le ' || to_char((now() at time zone 'Europe/Zurich')::date, 'DD.MM.YYYY') || ' : notes sous 3'
             and origine = 'entreprise' and decided_by = 'e5a40000-0000-4000-8000-00000000b001')
           from public.project_company_triage where geste = (j ->> 'geste')::uuid), 'écarter : un geste, sa trace';
   assert (select avant ->> 'decision' from public.project_company_triage
           where project_id = '00000000-0000-4000-8000-000000003211' and company_id = c) = 'plus_tard', 'écarter : ligne d''avant gardée';
-  assert (select status from public.offer_drafts where id = '00000000-0000-4000-8000-0000000033d1') = 'ignore', 'écarter : brouillon mis de côté';
-  -- Plus rien à trier sous 3 pour C ; ce qui est au-dessus ne bouge pas ; P2 (5 pour C) reste Nouveau.
+  assert (select status = 'ignore' and updated_at = now() from public.offer_drafts where id = '00000000-0000-4000-8000-0000000033d1'),
+    'écarter : brouillon mis de côté, daté';
   v_apres := public.chantiers_chiffres(array[c]);
   assert (select bool_and((v_apres -> 'nouveau_par_note' ->> k)::int = case when k::int < 3 then 0 else (v_avant -> 'nouveau_par_note' ->> k)::int end)
           from unnest(array['0', '1', '2', '3', '4', '5']) k), 'écarter : notes 0 à 2 vidées, le reste intact';
-  assert (public.tri_compter_sous_note(c, 3) ->> 'total')::int = 0, 'écarter : plus rien à compter';
   assert pg_temp.etape('00000000-0000-4000-8000-000000003202', array[c]) = 'nouveau', 'écarter : P2 reste Nouveau';
   assert pg_temp.etape('00000000-0000-4000-8000-000000003201', array[c]) = 'ecarte', 'écarter : P1 écarté pour C';
-  -- Les autres entreprises ne bougent pas.
   assert pg_temp.etape('00000000-0000-4000-8000-000000003201', array['00000000-0000-4000-8000-0000000031a0'::uuid]) = 'nouveau',
     'écarter : P1 reste Nouveau pour A';
-  -- Redemandé : rien de plus (pas de règle permanente, rien à écarter).
-  v_r := public.tri_ecarter_sous_note(c, 3);
-  assert (v_r ->> 'n')::int = 0 and v_r ->> 'geste' is null, 'écarter redemandé : rien';
+  -- Plus rien sous 3 : le compte est vide, et le geste vide rend toutes les notes à 0 (pas de règle permanente).
+  v_r := public.tri_compter_sous_note(c, 3);
+  assert (v_r ->> 'total')::int = 0 and v_r -> 'par_note' = '{"0": 0, "1": 0, "2": 0}'::jsonb, 'compter après : vide';
+  v_r := public.tri_ecarter_sous_note(c, 3, v_r ->> 'empreinte');
+  assert (v_r ->> 'n')::int = 0 and v_r ->> 'geste' is null and v_r -> 'par_note' = '{"0": 0, "1": 0, "2": 0}'::jsonb, 'écarter vide : notes à 0';
 
-  -- Annuler le geste : tout revient (le « plus tard » revenu, le brouillon, les nombres).
+  -- Annuler le geste : tout revient (le « plus tard » revenu, le brouillon et sa date, les nombres).
   v_r := public.tri_annuler_geste((j ->> 'geste')::uuid);
-  assert (v_r ->> 'n')::int = v_attendu and (v_r ->> 'brouillons_rendus')::int = 1, 'annuler : tout le geste';
+  assert (v_r ->> 'n')::int = v_attendu and (v_r ->> 'brouillons_rendus')::int = 1, format('annuler : tout le geste (%s, attendu %s)', v_r - 'chantiers', v_attendu);
+  select count(*) into v_verrous from pg_locks where pid = pg_backend_pid() and locktype = 'advisory';
+  assert v_verrous <= 257, format('verrous consultatifs après l''annulation : %s', v_verrous);
   assert (select decision from public.project_company_triage
           where project_id = '00000000-0000-4000-8000-000000003211' and company_id = c) = 'plus_tard', 'annuler : plus tard rendu';
-  assert (select status from public.offer_drafts where id = '00000000-0000-4000-8000-0000000033d1') = 'pret', 'annuler : brouillon rendu';
+  assert (select status = 'pret' and updated_at = now() - interval '3 days' from public.offer_drafts where id = '00000000-0000-4000-8000-0000000033d1'),
+    'annuler : brouillon rendu avec sa date d''avant';
   v_apres := public.chantiers_chiffres(array[c]);
   assert v_apres -> 'nouveau_par_note' = v_avant -> 'nouveau_par_note' and v_apres -> 'etapes' = v_avant -> 'etapes',
     'annuler : les nombres d''avant';
 
   -- Contrôles et codes d'erreur de tri_decider.
   begin
-    perform public.tri_ecarter_sous_note(c, 0);
+    perform public.tri_ecarter_sous_note(c, 0, v_compte ->> 'empreinte');
     assert false, 'note 0';
   exception when invalid_parameter_value then null;
   end;
@@ -473,20 +597,61 @@ begin
   exception when invalid_parameter_value then null;
   end;
   begin
-    perform public.tri_ecarter_sous_note(null, 2);
+    perform public.tri_ecarter_sous_note(null, 2, v_compte ->> 'empreinte');
     assert false, 'sans entreprise';
   exception when invalid_parameter_value then null;
   end;
   begin
-    perform public.tri_ecarter_sous_note('00000000-0000-4000-8000-0000000031ff', 2);
+    perform public.tri_ecarter_sous_note('00000000-0000-4000-8000-0000000031ff', 2, v_compte ->> 'empreinte');
     assert false, 'entreprise inconnue';
   exception when no_data_found then null;
   end;
   begin
-    perform public.tri_ecarter_sous_note(d, 2);
+    perform public.tri_ecarter_sous_note(d, 2, v_compte ->> 'empreinte');
     assert false, 'entreprise désactivée';
   exception when invalid_parameter_value then null;
   end;
+end;
+$$;
+
+-- Point 2 : l'ensemble change entre le compte et le geste (un avis arrive) : refusé, rien d'écrit.
+do $$
+begin
+  perform set_config('essai.empreinte', public.tri_compter_sous_note('00000000-0000-4000-8000-0000000031c0', 3) ->> 'empreinte', true);
+end;
+$$;
+reset role;
+insert into public.projects (id, source, source_ref, kind, canton, commune, title, inquiry_end)
+values ('00000000-0000-4000-8000-0000000032a1', 'vd_camac', '[Essai] P17 arrivé entre le compte et le geste', 'enquete', 'VD', 'Vevey',
+  '[Essai] P17 arrivé entre le compte et le geste', (now() at time zone 'Europe/Zurich')::date + 20),
+  ('00000000-0000-4000-8000-0000000032a2', 'vd_camac', '[Essai] P18 pas encore lu par l''IA', 'enquete', 'VD', 'Vevey',
+  '[Essai] P18 pas encore lu par l''IA', (now() at time zone 'Europe/Zurich')::date + 20);
+insert into public.project_analyses (project_id, summary, size, trades, model)
+values ('00000000-0000-4000-8000-0000000032a1', '[Essai]', 'petit', '[{"cfc": "9961", "confidence": "haute"}]', '[Essai]');
+-- P18, pas encore lu par l'IA : Nouveau pour C, sans note ; compté à part, jamais visé par le geste en bloc.
+do $$
+declare
+  c constant uuid := '00000000-0000-4000-8000-0000000031c0';
+begin
+  assert (select etape = 'nouveau' and note_tri is null from public.chantiers_rail(array[c]) x
+          where x.project_id = '00000000-0000-4000-8000-0000000032a2'), 'P18 : Nouveau, sans note';
+  assert (public.chantiers_chiffres(array[c]) ->> 'nouveau_sans_note')::int >= 1, 'P18 : compté sans note';
+  assert not exists (select 1 from public.tri_cibles_sous_note(c, 5) x where x.project_id = '00000000-0000-4000-8000-0000000032a2'),
+    'P18 : pas une cible du geste';
+end;
+$$;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"e5a40000-0000-4000-8000-00000000b001","role":"authenticated"}', true) \g /dev/null
+do $$
+begin
+  begin
+    perform public.tri_ecarter_sous_note('00000000-0000-4000-8000-0000000031c0', 3, current_setting('essai.empreinte'));
+    assert false, 'liste changée';
+  exception when serialization_failure then
+    assert sqlerrm = 'La liste a changé : relisez le nombre avant d''écarter.', sqlerrm;
+  end;
+  assert not exists (select 1 from public.project_company_triage where company_id = '00000000-0000-4000-8000-0000000031c0' and decision = 'ecarter'),
+    'liste changée : rien d''écrit';
 end;
 $$;
 
@@ -495,7 +660,7 @@ select set_config('request.jwt.claims', '{"sub":"e5a40000-0000-4000-8000-0000000
 do $$
 begin
   begin
-    perform public.tri_ecarter_sous_note('00000000-0000-4000-8000-0000000031c0', 3);
+    perform public.tri_ecarter_sous_note('00000000-0000-4000-8000-0000000031c0', 3, md5(''));
     assert false, 'non membre : écarter';
   exception when insufficient_privilege then null;
   end;

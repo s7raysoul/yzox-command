@@ -157,7 +157,8 @@ begin
   assert (select count(*) from public.project_company_triage where project_id = t5a) = 2, 'reprise gardé : pour tout le chantier et pour A';
   assert (select bool_and(origine = 'reprise') from public.project_company_triage where project_id in (t5a, t5b, t5c)), 'marque reprise';
   assert pg_temp.etape(t5a, array[a]) = 'garde', 'reprise gardé : Gardé pour A';
-  assert pg_temp.etape(t5a, array[b]) is null, 'reprise gardé : B non retenue, ni à trier ni sur le rail';
+  -- Lot 13 (relecture, point 3) : l'ancien « garder » pour A seule ne cache pas le chantier à B, qui l'a à trier.
+  assert pg_temp.etape(t5a, array[b]) = 'nouveau', 'reprise gardé : B non retenue, à trier';
   assert pg_temp.etape(t5a, null) = 'garde', 'reprise gardé : Gardé pour toutes';
   assert pg_temp.etape(t5b, array[a]) = 'ecarte' and pg_temp.etape(t5b, array[b]) = 'ecarte', 'reprise écarté : pour A et B';
   assert pg_temp.etape(t5c, array[a]) = 'plus_tard' and pg_temp.etape(t5c, array[b]) = 'plus_tard', 'reprise plus tard : pour A et B';
@@ -310,7 +311,7 @@ begin
   update public.project_triage set decision = 'garder', company_ids = array[b], reason = null, decided_at = now() - interval '1 minute'
   where project_id = t4;
   assert (select count(*) from public.project_company_triage where project_id = t4) = 2, 'T4 : modification recopiée (gardé pour B)';
-  assert pg_temp.etape(t4, array[b]) = 'garde' and pg_temp.etape(t4, array[a]) is null, 'T4 : gardé pour B, A non retenue';
+  assert pg_temp.etape(t4, array[b]) = 'garde' and pg_temp.etape(t4, array[a]) = 'nouveau', 'T4 : gardé pour B, A non retenue, à trier';
   select id, updated_at into v_id, v_maj from public.project_company_triage where project_id = t4 and company_id = b;
   update public.project_triage set undo = '{"projectId": "[Essai]"}' where project_id = t4;
   assert (select id = v_id and updated_at = v_maj from public.project_company_triage where project_id = t4 and company_id = b),
@@ -470,7 +471,7 @@ begin
   assert (select cochees = array['00000000-0000-4000-8000-0000000021d0'::uuid] from public.project_company_triage
           where project_id = '00000000-0000-4000-8000-000000002291' and company_id is null), 'R1 : la ligne pour tout le chantier porte D';
   assert pg_temp.etape('00000000-0000-4000-8000-000000002291', array['00000000-0000-4000-8000-0000000021d0'::uuid]) = 'garde', 'R1 : Gardé pour D';
-  assert pg_temp.etape('00000000-0000-4000-8000-000000002291', array['00000000-0000-4000-8000-0000000021a0'::uuid]) is null, 'R1 : A non retenue';
+  assert pg_temp.etape('00000000-0000-4000-8000-000000002291', array['00000000-0000-4000-8000-0000000021a0'::uuid]) = 'nouveau', 'R1 : A non retenue, à trier';
 end;
 $$;
 -- D supprimée (comme entreprises/actions.ts) : sa ligne part en cascade ; R1 n'est Gardé pour personne d'autre.
@@ -492,15 +493,16 @@ declare
   u jsonb;
   ligne jsonb;
 begin
-  assert pg_temp.etape(r1, array[a]) is null and pg_temp.etape(r1, array[b]) is null and pg_temp.etape(r1, null) is null,
-    'R1 : entreprise cochée supprimée, Gardé pour personne';
+  -- Lot 13 (relecture, point 3) : gardé pour personne, à trier pour les entreprises actives.
+  assert pg_temp.etape(r1, array[a]) = 'nouveau' and pg_temp.etape(r1, array[b]) = 'nouveau' and pg_temp.etape(r1, null) = 'nouveau',
+    'R1 : entreprise cochée supprimée, Gardé pour personne, à trier pour A et B';
   assert not exists (select 1 from public.tri_par_entreprise where project_id = r1), 'R1 : à trier pour personne';
 
   -- R2 : gardé pour A par l'ancien chemin, puis A écarte : B reste non retenue, le résumé suit.
   g := public.tri_decider(r2, array[a], 'ecarter', 'trop_loin');
   assert (g -> 'lignes' -> 0 -> 'avant' ->> 'pour') = 'entreprise' and (g -> 'lignes' -> 0 -> 'avant' ->> 'decision') = 'garder',
     'R2 : décision d''avant de A';
-  assert pg_temp.etape(r2, array[a]) = 'ecarte' and pg_temp.etape(r2, array[b]) is null, 'R2 : A écarté, B toujours non retenue';
+  assert pg_temp.etape(r2, array[a]) = 'ecarte' and pg_temp.etape(r2, array[b]) = 'nouveau', 'R2 : A écarté, B toujours non retenue, à trier';
   assert (select decision = 'ecarter' and company_ids = array[a] and reason = 'trop_loin' from public.project_triage where project_id = r2),
     'R2 : résumé « écarter » pour A, plus « garder »';
   g2 := public.tri_decider(r2, array[b], 'garder');
@@ -650,8 +652,8 @@ begin
   assert not exists (select 1 from public.project_company_triage where company_id = f), 'M2 : lignes de F parties en cascade';
   assert pg_temp.etape(q4, array[a]) = 'nouveau', 'M2 : Q4 de nouveau à trier pour A (F n''était qu''une décision à elle)';
 
-  -- M3 : « garder » sans entreprise cochée (ancien chemin) : gardé pour les pertinentes (A), rien pour E (score 1).
-  assert pg_temp.etape(q3, array[a]) = 'garde' and pg_temp.etape(q3, array[e]) is null, 'M3 : rail';
+  -- M3 : « garder » sans entreprise cochée (ancien chemin) : gardé pour les pertinentes (A) ; lot 13 : à trier pour E (score 1).
+  assert pg_temp.etape(q3, array[a]) = 'garde' and pg_temp.etape(q3, array[e]) = 'nouveau', 'M3 : rail';
   select l into ligne from jsonb_array_elements(public.chantiers_page(null, 'garde', 500, 0) -> 'lignes') l where l ->> 'project_id' = q3::text;
   assert (select e2 ->> 'decision' from jsonb_array_elements(ligne -> 'entreprises_chantier') e2 where e2 ->> 'id' = a::text) = 'garder'
     and (select (e2 ->> 'decision') is null and (e2 ->> 'geste') is null from jsonb_array_elements(ligne -> 'entreprises_chantier') e2

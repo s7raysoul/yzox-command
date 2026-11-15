@@ -2,37 +2,91 @@
 -- tous les avis ouverts, avec la note sur 5 de chaque entreprise (notes_par_entreprise, 20261115180000), triés par note ; il
 -- garde ou écarte lui-même. Les lettres ne se préparent que lorsqu'il garde un chantier.
 --
+--   - tri_decision_de, tri_ancien_garde_pour : la décision qui vaut pour une entreprise. Une ancienne décision pour tout
+--     le chantier (ancien Tri, reprise) vaut pour toutes les entreprises actives ; un ancien « garder » seulement pour ses
+--     cochées, ou, sans cochée, pour les entreprises pertinentes aujourd'hui et celles qui ont une pièce sur le chantier ;
+--     les autres l'ont à trier. Elle ne cache le chantier à personne ;
 --   - nouveaux_par_entreprise (vue, droits de l'appelant) : Nouveau sans seuil. Chaque avis ouvert (appel d'offres avant
 --     son heure limite, enquête jusqu'à sa fin, enquête sans fin publiée depuis 45 jours au plus, « plus tard » revenu) et
---     chaque entreprise active qui n'en a rien décidé (ni sa ligne, ni la ligne pour tout le chantier), qui n'y a pas
---     d'envoi confirmé et n'est pas dans un message commun. Plus de fenêtre « du jour » (due_today), plus de pertinence
---     minimale : la note 0 compte aussi ;
---   - debut_derniere_collecte() : début de la dernière collecte (ses sources partent ensemble), pour « arrivé depuis la
---     dernière collecte » ;
+--     chaque entreprise active qui n'en a rien décidé, sans envoi (confirmé ou en cours), sans message commun, sans devis
+--     sur le chantier : exactement sa liste Nouveau, et les cibles du geste en bloc. Plus de fenêtre « du jour », plus de
+--     pertinence minimale : la note 0 compte aussi ;
+--   - debut_derniere_collecte() : début de la dernière collecte complète du matin (tâche « daily » planifiée qui a collecté) ;
 --   - notes_des_chantiers(p_projets, p_entreprises) : la note, sa raison, hors zone et hors choix, par chantier et par
 --     entreprise active, dans l'ordre des entreprises (nom) ;
---   - chantiers_rail (recréé, même nom ; trois colonnes ajoutées à la fin : note_tri, fin_proche, nouveau_du_matin) :
---     la file vient de nouveaux_par_entreprise, toutes ses paires sont Nouveau (rang 1) : plus de « réserve », de groupe à
---     mettre de côté en bloc ni de « lot d'une autre entreprise » (leurs nombres restent, à 0, pour les écrans actuels) ;
---     « Gardé » seulement par décision (un brouillon préparé d'office ne change plus l'étape, il n'est pas supprimé) ;
---     « Contacté » seulement par un envoi confirmé (un envoi marqué « Envoi en cours » laisse l'étape d'avant) ; « Clos » pour
---     chaque entreprise active sans décision ;
---   - chantiers_page (recréée avec p_note_min et p_cle) : ordre par note du tri décroissante, puis échéance, puis départage
---     stable ; p_note_min cache les lignes Nouveau notées dessous (et éteint « encore à trier » sous elle), dans les listes
---     comme dans les nombres ; p_cle rend la ligne d'un seul chantier ; chaque ligne porte notes, decisions, brouillons et
---     devis ; les nombres ajoutent nouveau_par_note, fin_proche, nouveaux_du_matin (et par note), note_min,
---     derniere_collecte ; listes acceptées en plus : fin_proche, nouveaux_du_matin ;
---   - chantiers_chiffres (recréée avec p_note_min) : les nombres de la page, mêmes règles ;
---   - tri_compter_sous_note(p_entreprise, p_note) et tri_ecarter_sous_note(p_entreprise, p_note) : le geste « écarter tout
---     ce qui est sous telle note » pour une entreprise, en un seul geste annulable par tri_annuler_geste, avec sa trace
---     (« Écarté en bloc le … : notes sous N ») ; aucune règle permanente.
+--   - chantiers_rail (même nom ; trois colonnes ajoutées à la fin : note_tri, fin_proche, nouveau_du_matin), qui lit
+--     chantiers_rail_partiel (tout, un chantier, ou seulement les chantiers qui ont autre chose que Nouveau) : toutes les
+--     paires de la file sont Nouveau ; plus de « réserve », de groupe ni de « lot d'une autre entreprise » (leurs nombres
+--     restent, à 0) ; « Gardé » seulement par décision (un brouillon préparé d'office ne change plus l'étape) ou par un
+--     envoi en cours ; « Contacté » seulement par un envoi confirmé ; les anciennes décisions et « Clos » pour chaque
+--     entreprise active ;
+--   - chantiers_page (avec p_note_min, p_cle, p_chiffres) : ordre par note du tri décroissante, puis échéance, puis
+--     départage stable ; p_note_min cache les lignes Nouveau notées dessous ; p_cle lit un seul chantier, sans les
+--     nombres ; p_chiffres faux lit une liste des étapes 2 à 5 ou hors du rail sans traverser Nouveau ; chaque ligne porte
+--     notes, decisions, brouillons et devis ; les nombres ajoutent nouveau_par_note, nouveau_sans_note, fin_proche,
+--     nouveaux_du_matin (par note et sans note), note_min, derniere_collecte et son jour ;
+--   - chantiers_chiffres (avec p_note_min) : les nombres de la page ;
+--   - tri_compter_sous_note(p_entreprise, p_note) et tri_ecarter_sous_note(p_entreprise, p_note, p_empreinte) : le geste
+--     « écarter tout ce qui est sous telle note » pour une entreprise, exactement ce qui a été annoncé (empreinte ; 40001
+--     si la liste a changé), en un seul geste annulable par tri_annuler_geste, avec sa trace ; aucune règle permanente ;
+--   - les verrous du Tri par paquets (tri_paquet, tri_verrouiller, project_triage_verrou) : 256 verrous au plus par
+--     geste, quel que soit son nombre de chantiers ;
+--   - tri_decider et tri_annuler_geste : la date de mise à jour des brouillons mis de côté est gardée et rendue
+--     (déclencheur offer_drafts_updated_at).
 --
--- Ne change ni notes_par_entreprise, ni price_items, ni les tables du lot 11 (seulement de nouvelles fonctions qui les
--- écrivent comme tri_decider). Aucune donnée n'est réécrite. Les lecteurs de l'ancien Tri (tri_par_entreprise,
--- triage_classee, day_counts) ne changent pas.
+-- Ne change ni notes_par_entreprise, ni price_items, ni les tables du lot 11 ; remplace cinq fonctions du lot 11 (les deux
+-- verrous, tri_decider, tri_annuler_geste, le rail) et le déclencheur de date des brouillons. Aucune donnée n'est réécrite.
+-- Les lecteurs de l'ancien Tri (tri_par_entreprise, triage_classee, day_counts, tri_mettre_de_cote) ne changent pas.
 --
 -- Défaire : docs/defaire/20261115190000_tout_montrer.sql (avant 20261115180000, et seulement après avoir republié un code
--- qui ne lit pas les nouvelles colonnes).
+-- qui n'appelle pas les nouveaux paramètres ni les nouvelles fonctions).
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Les anciennes décisions « pour tout le chantier » (ancien Tri, reprise)
+
+-- Un ancien « garder » sans entreprise cochée vaut-il pour cette entreprise ? Les entreprises pertinentes d'alors ne sont
+-- plus connues exactement (la pertinence a changé depuis) : celles qui le sont aujourd'hui (score 2 ou plus, comme le lot
+-- 11), et celles qui ont une pièce sur le chantier (lettre, offre, message commun, devis) ; pour les autres, le chantier
+-- est à trier (Nouveau tant qu'il est ouvert). Droits de l'appelant.
+create function public.tri_ancien_garde_pour(p_project_id uuid, p_company_id uuid)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select exists (select 1 from public.project_matches m
+                 where m.project_id = p_project_id and m.company_id = p_company_id and m.score >= 2)
+    or exists (select 1 from public.offer_drafts d where d.project_id = p_project_id and d.company_id = p_company_id)
+    or exists (select 1 from public.project_contacts pc where pc.project_id = p_project_id and p_company_id = any (pc.company_ids))
+    or exists (select 1 from public.quotes q where q.project_id = p_project_id and q.company_id = p_company_id);
+$$;
+
+-- La décision qui vaut pour une entreprise sur un chantier : sa ligne ; sinon la ligne pour tout le chantier, qui vaut
+-- pour toutes les entreprises actives (écarter, plus tard), ou, pour un « garder », pour les cochées (s'il en a) ou pour
+-- celles de tri_ancien_garde_pour (s'il n'en a pas) ; nulle sinon (rien de décidé pour elle). Rend la ligne qui décide
+-- (identifiant) et ce qu'elle porte. Droits de l'appelant ; une ligne au plus. Sans réglage search_path, exprès : la
+-- fonction est alors dépliée dans la requête qui l'appelle (la vue nouveaux_par_entreprise, une fois par avis et par
+-- entreprise : 10 ms au lieu de 50) ; tout y est écrit avec son schéma.
+create function public.tri_decision_de(p_project_id uuid, p_company_id uuid)
+returns table (ligne uuid, decision text, snooze_until date, snooze_until_permit boolean, liasse_regle text, geste uuid,
+  pour_tout_le_chantier boolean)
+language sql
+stable
+as $$
+  select l.id, l.decision, l.snooze_until, l.snooze_until_permit, l.liasse_regle, l.geste, l.company_id is null
+  from public.project_company_triage l
+  where l.project_id = p_project_id
+    and (l.company_id = p_company_id
+      or (l.company_id is null
+        and not exists (select 1 from public.project_company_triage o where o.project_id = p_project_id and o.company_id = p_company_id)
+        and case
+          when l.decision <> 'garder' then true
+          when cardinality(l.cochees) > 0 then p_company_id = any (l.cochees)
+          else public.tri_ancien_garde_pour(p_project_id, p_company_id)
+        end))
+  order by l.company_id nulls last
+  limit 1;
+$$;
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- Nouveau sans seuil
@@ -54,16 +108,9 @@ select
 from public.projects p
 cross join zurich z
 join public.companies co on co.is_active
--- La décision qui vaut pour l'entreprise : sa ligne, sinon la ligne pour tout le chantier (ancien Tri, reprise), qui vaut
--- alors pour toutes les entreprises (sinon un chantier déjà écarté reviendrait en Nouveau pour les autres) ; un « garder »
--- pour tout le chantier avec des entreprises cochées ne retient pas les autres : pour elles aussi, c'est décidé.
-left join lateral (
-  select l.decision, l.snooze_until, l.snooze_until_permit, l.liasse_regle
-  from public.project_company_triage l
-  where l.project_id = p.id and (l.company_id = co.id or l.company_id is null)
-  order by l.company_id nulls last
-  limit 1
-) t on true
+-- La décision qui vaut pour l'entreprise (tri_decision_de) : une ancienne décision pour tout le chantier vaut pour toutes
+-- les entreprises actives ; un ancien « garder » ne vaut que pour celles qu'il retenait, les autres ont le chantier à trier.
+left join lateral public.tri_decision_de(p.id, co.id) t on true
 cross join lateral (
   select coalesce(t.snooze_until_permit and p.decision in ('Accordé', 'Permis délivré', 'Réalisé'), false) as permit_due
 ) s
@@ -76,31 +123,123 @@ where (t.decision is null or (t.decision = 'plus_tard' and (t.snooze_until <= z.
     or s.permit_due
     or (t.decision = 'plus_tard' and t.liasse_regle = 'sans_contact' and t.snooze_until <= z.today)
   )
-  -- Rien à trier pour une entreprise qui a déjà écrit (envoi confirmé) ou qui est dans un message commun pas écarté.
+  -- Rien à trier pour une entreprise qui a déjà écrit (envoi, confirmé ou en cours), qui est dans un message commun pas
+  -- écarté ou qui a un devis sur le chantier : le rail la montre à cette étape-là, le geste en bloc ne la vise pas.
   and not exists (
     select 1 from public.offer_drafts od
     where od.project_id = p.id and od.company_id = co.id and od.status = 'envoye'
-      and od.send_error is distinct from 'Envoi en cours'
   )
   and not exists (
     select 1 from public.project_contacts pc
     where pc.project_id = p.id and pc.status <> 'ignore' and co.id = any (pc.company_ids)
+  )
+  and not exists (
+    select 1 from public.quotes q where q.project_id = p.id and q.company_id = co.id
   );
 
 comment on view public.nouveaux_par_entreprise is
   'Nouveau sans seuil : chaque avis ouvert et chaque entreprise active qui n''en a rien décidé (lot 13).';
 
--- Début de la dernière collecte : la plus ancienne des sources parties dans la demi-heure avant la plus récente (toutes
--- les sources d'une collecte partent à la même seconde). Nul sans collecte.
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Les verrous du Tri, par paquets
+
+-- Les écritures du Tri (tri_decider, tri_mettre_de_cote, tri_annuler_geste, tri_ecarter_sous_note, et l'ancien chemin par
+-- son déclencheur) passent l'une après l'autre sur un même chantier. Avant : un verrou consultatif par chantier, donc
+-- autant d'entrées dans la table des verrous de la base que de chantiers d'un geste (1 301 pour « sous 5 », 5 000 et plus
+-- possibles). Maintenant : un verrou par paquet, 256 paquets en tout (le chantier va toujours dans le même paquet) ; un
+-- geste prend au plus 256 verrous, quel que soit son nombre de chantiers, toujours dans le même ordre (aucun
+-- interblocage entre deux gestes). Deux chantiers d'un même paquet attendent l'un l'autre le temps d'un geste.
+create function public.tri_paquet(p_project_id uuid)
+returns integer
+language sql
+immutable
+set search_path = ''
+as $$
+  select (hashtextextended(p_project_id::text, 0) & 255)::int;
+$$;
+
+create or replace function public.tri_verrouiller(p_project_ids uuid[])
+returns void
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_k integer;
+begin
+  perform 1 from public.project_triage t where t.project_id = any (p_project_ids) order by t.project_id for update;
+  for v_k in select distinct public.tri_paquet(x) from unnest(p_project_ids) as x where x is not null order by 1 loop
+    perform pg_advisory_xact_lock(7313, v_k);
+  end loop;
+end;
+$$;
+
+create or replace function public.project_triage_verrou()
+returns trigger
+language plpgsql
+set search_path = ''
+as $function$
+begin
+  if tg_op = 'INSERT' then
+    perform 1 from public.project_triage t where t.project_id = new.project_id for update;
+  end if;
+  if tg_op in ('UPDATE', 'DELETE') then
+    perform pg_advisory_xact_lock(7313, public.tri_paquet(old.project_id));
+  end if;
+  if tg_op = 'DELETE'
+    and coalesce(current_setting('erigo.tri_resume', true), '') <> 'on'
+    and exists (select 1 from public.project_company_triage l where l.project_id = old.project_id and l.origine = 'entreprise')
+    and exists (select 1 from public.projects p where p.id = old.project_id) then
+    raise exception 'Ce chantier a des décisions prises pour une seule entreprise : annulez-les d''abord.'
+      using errcode = '55000';
+  end if;
+  if tg_op in ('INSERT', 'UPDATE') then
+    perform pg_advisory_xact_lock(7313, public.tri_paquet(new.project_id));
+    return new;
+  end if;
+  return old;
+end;
+$function$;
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- La date des brouillons mis de côté puis rendus
+
+-- Mettre de côté un brouillon pose sa date de mise à jour (la ligne « brouillon écarté » du rail la lit) ; l'annulation
+-- rend le statut et la date d'avant. Le déclencheur des brouillons laisse cette date telle quelle pendant l'annulation
+-- (réglage local erigo.tri_rendre, posé seulement par tri_annuler_geste) ; partout ailleurs, il pose l'heure comme avant.
+create function public.offer_drafts_updated_at()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if coalesce(current_setting('erigo.tri_rendre', true), '') <> 'on' then
+    new.updated_at := now();
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger offer_drafts_updated_at on public.offer_drafts;
+create trigger offer_drafts_updated_at
+before update on public.offer_drafts
+for each row execute function public.offer_drafts_updated_at();
+
+revoke execute on function public.offer_drafts_updated_at() from public, anon, authenticated, service_role;
+
+-- Début de la dernière collecte complète du matin : la tâche « daily » lancée par la fonction planifiée (payload.matin),
+-- qui a collecté (pas arrêtée par l'interrupteur : résultat sans « skipped »), ni une collecte d'une seule source, ni
+-- « Lancer la collecte ». Les avis qu'elle a créés le sont après son début. Nul sans collecte du matin. Droits de
+-- l'appelant (le journal des tâches se lit par l'équipe et le serveur).
 create function public.debut_derniere_collecte()
 returns timestamptz
 language sql
 stable
 set search_path = ''
 as $$
-  select min(r.started_at)
-  from public.collector_runs r
-  where r.started_at >= (select max(r2.started_at) - interval '30 minutes' from public.collector_runs r2);
+  select max(j.created_at)
+  from public.jobs j
+  where j.type = 'daily' and j.payload ->> 'matin' = 'true' and j.status <> 'error'
+    and (j.result is null or j.result ->> 'skipped' is null);
 $$;
 
 -- La note de chaque chantier demandé pour chaque entreprise active demandée (p_entreprises nul : toutes), avec sa raison,
@@ -131,18 +270,47 @@ $$;
 -- la fonction est remplacée (même nom, mêmes droits rendus plus bas).
 drop function public.chantiers_rail(uuid[]);
 
-create function public.chantiers_rail(p_companies uuid[] DEFAULT NULL::uuid[])
+-- Le rail, pour un choix d'entreprises, en entier ou en partie (interne, appelé par chantiers_rail et chantiers_page) :
+--   - p_projets : seulement ces chantiers (la page d'un chantier) ; p_groupe : seulement le devis sans projet (ou son
+--     groupe) de cette clé « q:… » ;
+--   - p_avances : seulement les chantiers qui ont autre chose qu'une paire Nouveau (décision, lettre, message, envoi, devis,
+--     fermé récent) : les lignes des étapes 2 à 5 et hors du rail sont les mêmes qu'en entier (leurs paires Nouveau
+--     comprises, pour « encore à trier »), les chantiers seulement Nouveau manquent.
+-- Plans recalculés à chaque appel (plan_cache_mode) : les filtres descendent jusqu'aux clés des tables.
+create function public.chantiers_rail_partiel(p_companies uuid[], p_projets uuid[], p_groupe uuid, p_avances boolean)
  RETURNS TABLE(cle text, project_id uuid, quote_id uuid, etape text, hors_rail text, rang integer, sous_etat text, blocage text, company_ids uuid[], sorte text, canton text, commune text, titre text, architecte text, client text, echeance_type text, echeance_on date, echeance_at timestamp with time zone, inquiry_end date, offer_deadline timestamp with time zone, questions_on date, relance_on date, sent_via text, entre_le timestamp with time zone, trous integer, prix_manquants integer, liasse_regle text, tri text, a_rendre boolean, a_relire boolean, questions_a_envoyer boolean, en_attente_infos boolean, devis_a_envoyer boolean, devis_a_completer boolean, relance_a_faire boolean, listes text[], offre_gardee boolean, delai_offre_jour date, delai_offre_heure text, prochain_delai text, taille text, devis_numero text, devis_statut text, devis_ht numeric, devis_ttc numeric, devis_prix_manquants integer, lettre_id uuid, lettre_sorte text, manque_destinataire boolean, manque_fiche integer, manque_texte integer, message_client boolean, messages_clients integer, message_client_depuis timestamp with time zone, message_client_devis uuid, encore_a_trier boolean, encore_a_trier_pour uuid[], note_tri integer, fin_proche boolean, nouveau_du_matin boolean)
  LANGUAGE plpgsql
  STABLE
  SET search_path TO ''
+ SET plan_cache_mode TO 'force_custom_plan'
 AS $function$
 #variable_conflict use_column
 declare
   v_jour date := (now() at time zone 'Europe/Zurich')::date;
   v_delai integer := public.rail_jours_delai_passe();
   v_collecte timestamptz := public.debut_derniere_collecte();
+  -- Chantiers lus (nul : tous) ; chantiers dont la file est lue (nul : tous).
+  v_projets uuid[];
+  v_file uuid[];
 begin
+  if p_groupe is not null then
+    v_projets := '{}';
+    v_file := '{}';
+  elsif p_projets is not null then
+    v_projets := p_projets;
+    v_file := p_projets;
+  elsif coalesce(p_avances, false) then
+    v_file := array(
+      select l.project_id from public.project_company_triage l
+      union select d.project_id from public.offer_drafts d
+      union select pc.project_id from public.project_contacts pc
+      union select q.project_id from public.quotes q where q.project_id is not null
+      union select p.id from public.projects p
+        where public.rail_fin_suivie(p.kind, p.offer_deadline, p.inquiry_end, p.published_on, p.created_at) >= v_jour - 7
+          and case when p.kind = 'appel_offres' then p.offer_deadline <= now()
+            else public.rail_fin_suivie(p.kind, p.offer_deadline, p.inquiry_end, p.published_on, p.created_at) < v_jour end);
+  end if;
+
   return query
   with
   actives as materialized (
@@ -151,11 +319,13 @@ begin
   -- Décisions du Tri (une ligne par chantier et par entreprise, ou pour tout le chantier), lues une fois.
   lignes as materialized (
     select l.project_id, l.company_id, l.decision, l.cochees, l.liasse, l.decided_at from public.project_company_triage l
+    where v_projets is null or l.project_id = any (v_projets)
   ),
   -- Nouveau, sans seuil : chaque avis ouvert et chaque entreprise active qui n'en a encore rien décidé (nouveaux_par_entreprise),
   -- lu une fois.
   file as materialized (
     select n.project_id, n.company_id, n.revenu, n.entre_le from public.nouveaux_par_entreprise n
+    where v_file is null or n.project_id = any (v_file)
   ),
   -- Note sur 5 de chaque paire de la file (notes_par_entreprise, sans les raisons) : project_id = any descend dans la vue
   -- jusqu'aux seuls avis de la file.
@@ -172,48 +342,35 @@ begin
     cross join lateral (select public.rail_fin_suivie(p.kind, p.offer_deadline, p.inquiry_end, p.published_on, p.created_at) as fin) x
     where x.fin >= v_jour - 7
       and case when p.kind = 'appel_offres' then p.offer_deadline <= now() else x.fin < v_jour end
+      and (v_projets is null or p.id = any (v_projets))
   ),
-  -- Entreprises pertinentes (score 2 ou plus) des seuls chantiers qui en ont besoin : décisions pour tout le chantier
-  -- (règle du lot 11, inchangée). project_id = any descend jusqu'aux clés primaires : la vue n'est pas calculée en entier.
-  pertinentes as materialized (
-    select m.project_id, array_agg(m.company_id order by m.score desc, m.company_id) as ids
-    from public.project_matches m
-    where m.score >= 2
-      and m.project_id = any (array(select l.project_id from lignes l where l.company_id is null))
-    group by m.project_id
-  ),
-  -- Décisions hors de la file, entreprise par entreprise : la ligne de l'entreprise, sinon la décision pour tout le
-  -- chantier (ancien Tri et reprise), qui vaut pour chaque entreprise pertinente sans ligne à elle. Gardé pour tout le
-  -- chantier avec des entreprises cochées (cochees, portées par la ligne elle-même) : les cochées ont leur ligne, les autres
-  -- ne sont pas retenues (aucune paire), même quand une ligne d'entreprise change ou disparaît. Décision pour tout le chantier
-  -- sans aucune entreprise pertinente ni ligne d'entreprise : une paire sans entreprise, vue seulement avec toutes.
+  -- Décisions hors de la file, entreprise par entreprise : la ligne de l'entreprise ; sinon la ligne pour tout le chantier
+  -- (ancien Tri, reprise), qui vaut pour chaque entreprise active sans ligne à elle (écarter, plus tard ; un « garder »
+  -- seulement pour celles qu'il retenait : tri_decision_de). Une entreprise de la file (Nouveau : rien de décidé pour elle,
+  -- ou « plus tard » revenu) n'a pas de paire de décision.
   decisions as materialized (
     select l.project_id, l.company_id, l.decision, l.liasse, l.decided_at
     from lignes l
     where l.company_id is not null
       and not exists (select 1 from file f where f.project_id = l.project_id and f.company_id = l.company_id)
     union all
-    select l.project_id, x.cid, l.decision, l.liasse, l.decided_at
+    select l.project_id, a.id, l.decision, l.liasse, l.decided_at
     from lignes l
-    left join pertinentes pe on pe.project_id = l.project_id
-    cross join lateral unnest(
-      case
-        when pe.ids is not null then pe.ids
-        when not exists (select 1 from lignes o where o.project_id = l.project_id and o.company_id is not null) then array[null::uuid]
-        else '{}'::uuid[]
-      end
-    ) as x(cid)
+    cross join actives a
     where l.company_id is null
-      and not (l.decision = 'garder' and cardinality(l.cochees) > 0)
-      and (x.cid is null or (
-        not exists (select 1 from lignes o where o.project_id = l.project_id and o.company_id = x.cid)
-        and not exists (select 1 from file f where f.project_id = l.project_id and f.company_id = x.cid)))
+      and not exists (select 1 from lignes o where o.project_id = l.project_id and o.company_id = a.id)
+      and not exists (select 1 from file f where f.project_id = l.project_id and f.company_id = a.id)
+      and case
+        when l.decision <> 'garder' then true
+        when cardinality(l.cochees) > 0 then a.id = any (l.cochees)
+        else public.tri_ancien_garde_pour(l.project_id, a.id)
+      end
   ),
   a_valider as materialized (
     select f.draft_id, f.quote_id from public.follow_ups f where f.status = 'a_valider'
   ),
   readiness as materialized (
-    select * from public.draft_readiness(v_jour)
+    select * from public.draft_readiness(v_jour) r where v_projets is null or r.project_id = any (v_projets)
   ),
   -- Tours de questions des appels d'offres suivis : simap (raw.detail.dates.qnas[].date) et fiche du dossier lu par l'IA
   -- (key_dates dont le libellé parle de questions). prochain : le premier à partir d'aujourd'hui ; passees : des dates sont
@@ -368,6 +525,7 @@ begin
       and exists (select 1 from public.offer_drafts od
                   where od.project_id = pc.project_id and od.company_id = x.cid and od.status = 'envoye'
                     and od.send_error is distinct from 'Envoi en cours'))
+      and (v_projets is null or pc.project_id = any (v_projets))
 
     union all
     -- Envois (brouillon seul ou ligne d'un message commun) : le suivi dit l'étape. La relance d'un message commun est sur
@@ -419,6 +577,17 @@ begin
             or exists (select 1 from a_valider v where v.draft_id = d.id or v.draft_id = lead.id)) as relance
     ) s
     where d.status = 'envoye' and d.send_error is distinct from 'Envoi en cours'
+      and (v_projets is null or d.project_id = any (v_projets))
+
+    union all
+    -- Envoi pas encore confirmé (« Envoi en cours ») : pas Contacté ; l'envoi est un geste validé par une personne, le
+    -- chantier reste donc Gardé (sous-état envoi_en_cours, la lettre à ouvrir), même sans décision du Tri. Il n'est plus
+    -- dans la file : ni Nouveau, ni visé par le geste en bloc.
+    select d.project_id, null, d.company_id, 2, null, 0, 2, 'envoi_en_cours', null, d.updated_at, null, null, 0, 0,
+      false, false, false, false, false, false, d.id, d.kind, false, 0
+    from public.offer_drafts d
+    where d.status = 'envoye' and d.send_error is not distinct from 'Envoi en cours'
+      and (v_projets is null or d.project_id = any (v_projets))
 
     union all
     -- Brouillons écartés : hors du rail, seulement s'il n'y a rien d'autre.
@@ -426,6 +595,7 @@ begin
       false, false, false, false, false, false, null, null, false, 0
     from public.offer_drafts d
     where d.status = 'ignore'
+      and (v_projets is null or d.project_id = any (v_projets))
 
     union all
     -- Devis sur plans : signé, perdu, ou Devis (lecture, à compléter, prêt, envoyé, lu).
@@ -484,20 +654,27 @@ begin
         not g0.signe and q.sent_at is not null and q.outcome is distinct from 'perdu'
           and (q.next_action_on <= v_jour or exists (select 1 from a_valider v where v.quote_id = q.id)) as relance
     ) g
+    where (p_groupe is null and (v_projets is null or q.project_id = any (v_projets)))
+      or (p_groupe is not null and q.project_id is null and coalesce(q.group_id, q.id) = p_groupe)
 
     union all
-    -- Fermés sans décision pour l'entreprise (rien d'autre ne les décrit : sans décision, message ni envoi), pour chaque
-    -- entreprise active : tout avis était Nouveau pour toutes, quelle que soit sa note.
+    -- Fermés ces 7 derniers jours sans décision pour l'entreprise, pour chaque entreprise active (tout avis était Nouveau
+    -- pour toutes, quelle que soit sa note) dont rien d'autre ne décrit le chantier : ni décision (la sienne ou l'ancienne
+    -- pour tout le chantier qui vaut pour elle : decisions), ni message commun, ni envoi, ni devis à elle. Une lettre
+    -- préparée d'office sans décision ne l'empêche pas : le chantier est clos pour elle, la lettre est sur la page du
+    -- chantier.
     select f.id, null, x.cid, 0, 'clos', 7, 0, 'clos', null,
       case when p.kind = 'appel_offres' then p.offer_deadline else f.fin::timestamp at time zone 'Europe/Zurich' end,
       null, null, 0, 0, false, false, false, false, false, false, null, null, false, 0
     from fermes f
     join public.projects p on p.id = f.id
     cross join actives x(cid)
-    where not exists (select 1 from lignes l where l.project_id = f.id and (l.company_id = x.cid or l.company_id is null))
-      and not exists (select 1 from public.project_contacts pc where pc.project_id = f.id and pc.status <> 'ignore')
-      and not exists (select 1 from public.offer_drafts d where d.project_id = f.id and d.status = 'envoye'
-                        and d.send_error is distinct from 'Envoi en cours')
+    where not exists (select 1 from decisions d where d.project_id = f.id and d.company_id = x.cid)
+      and not exists (select 1 from file fi where fi.project_id = f.id and fi.company_id = x.cid)
+      and not exists (select 1 from public.project_contacts pc where pc.project_id = f.id and pc.status <> 'ignore'
+                        and x.cid = any (pc.company_ids))
+      and not exists (select 1 from public.offer_drafts d where d.project_id = f.id and d.company_id = x.cid and d.status = 'envoye')
+      and not exists (select 1 from public.quotes q where q.project_id = f.id and q.company_id = x.cid)
   ),
   -- Clé du chantier (le projet, sinon le devis ou son groupe), choix d'entreprises, et entreprises inactives : rien à faire
   -- pour elles (leurs paires Gardé sont ignorées, leurs drapeaux et blocages éteints).
@@ -806,9 +983,17 @@ begin
     limit 1
   ) e on true;
 end;
-$function$
+$function$;
 
-;
+-- Le rail en entier, pour un choix d'entreprises (même nom, mêmes colonnes que la première version du lot 13).
+create function public.chantiers_rail(p_companies uuid[] default null)
+returns TABLE(cle text, project_id uuid, quote_id uuid, etape text, hors_rail text, rang integer, sous_etat text, blocage text, company_ids uuid[], sorte text, canton text, commune text, titre text, architecte text, client text, echeance_type text, echeance_on date, echeance_at timestamp with time zone, inquiry_end date, offer_deadline timestamp with time zone, questions_on date, relance_on date, sent_via text, entre_le timestamp with time zone, trous integer, prix_manquants integer, liasse_regle text, tri text, a_rendre boolean, a_relire boolean, questions_a_envoyer boolean, en_attente_infos boolean, devis_a_envoyer boolean, devis_a_completer boolean, relance_a_faire boolean, listes text[], offre_gardee boolean, delai_offre_jour date, delai_offre_heure text, prochain_delai text, taille text, devis_numero text, devis_statut text, devis_ht numeric, devis_ttc numeric, devis_prix_manquants integer, lettre_id uuid, lettre_sorte text, manque_destinataire boolean, manque_fiche integer, manque_texte integer, message_client boolean, messages_clients integer, message_client_depuis timestamp with time zone, message_client_devis uuid, encore_a_trier boolean, encore_a_trier_pour uuid[], note_tri integer, fin_proche boolean, nouveau_du_matin boolean)
+language sql
+stable
+set search_path = ''
+as $$
+  select * from public.chantiers_rail_partiel(p_companies, null, null, false);
+$$;
 
 drop function public.chantiers_chiffres(uuid[]);
 drop function public.chantiers_page(uuid[], text, integer, integer);
@@ -819,8 +1004,12 @@ drop function public.chantiers_page(uuid[], text, integer, integer);
 -- Une page du rail pour un choix d'entreprises, et ses nombres, en un aller-retour. Mêmes paramètres qu'avant, plus :
 --   - p_note_min (0 à 5, nul : tout) : une ligne Nouveau dont la note du tri est dessous n'existe pas pour cette lecture
 --     (ni dans la liste, ni dans aucun nombre) ; une ligne plus loin n'est plus « encore à trier » sous elle ;
---   - p_cle : la ligne d'un seul chantier (« p:<projet> » ou « q:<devis> »), quelle que soit sa liste (p_liste nul),
---     total 0 ou 1 ; les nombres restent ceux de tout le choix.
+--   - p_cle : la ligne d'un seul chantier (« p:<projet> » ou « q:<devis> »), quelle que soit sa liste (p_liste nul) et
+--     sa note (p_note_min ne compte pas), total 0 ou 1 ; seul ce chantier est lu : pas de nombres (chiffres nul) ;
+--   - p_chiffres (vrai par défaut) : faux, pas de nombres (chiffres nul) ; une liste des étapes 2 à 5 ou hors du rail ne
+--     lit alors que les chantiers qui ont autre chose qu'une paire Nouveau (chantiers_rail_partiel, p_avances) : elle ne
+--     paie pas le prix de Nouveau. Les listes de Nouveau (nouveau, a_trier, offres_a_decider, offres_a_rendre, fin_proche,
+--     nouveaux_du_matin, et le rail entier) lisent tout.
 -- Ordre : note du tri décroissante (sans note en dernier), puis échéance la plus proche, puis entrée la plus récente, puis
 -- la clé (unique) : un ordre total, la pagination par position ne saute ni ne répète aucune ligne dans une même lecture.
 create function public.chantiers_page(
@@ -829,7 +1018,8 @@ create function public.chantiers_page(
   p_limite integer default 300,
   p_apres integer default 0,
   p_note_min integer default null,
-  p_cle text default null
+  p_cle text default null,
+  p_chiffres boolean default true
 )
 returns jsonb
 language plpgsql
@@ -846,7 +1036,16 @@ declare
     -- qui se termine d'ici 7 jours ; Nouveau arrivé depuis la dernière collecte.
     'encore_a_trier', 'fin_proche', 'nouveaux_du_matin'];
   v_notes constant int[] := array[5, 4, 3, 2, 1, 0];
+  -- Listes qui ne contiennent jamais une ligne seulement Nouveau.
+  v_avancees constant text[] := array[
+    'a_relire', 'questions_a_envoyer', 'en_attente_infos', 'devis_a_envoyer', 'devis_a_completer', 'relances',
+    'offres_gardees_a_rendre', 'messages_clients', 'garde', 'contacte', 'devis', 'signe',
+    'perdu', 'delai_passe', 'mis_de_cote', 'ecarte', 'plus_tard', 'en_bloc', 'hors_metier', 'clos', 'reserve', 'encore_a_trier'];
   v_jour date := (now() at time zone 'Europe/Zurich')::date;
+  v_projets uuid[];
+  v_groupe uuid;
+  v_avances boolean := false;
+  v_note_min integer := p_note_min;
   v_resultat jsonb;
 begin
   if p_liste is not null and not (p_liste = any (v_cles)) then
@@ -861,17 +1060,29 @@ begin
   if p_note_min is not null and p_note_min not between 0 and 5 then
     raise exception 'chantiers_page : note minimale de 0 à 5' using errcode = '22023';
   end if;
-  if p_cle is not null and (p_liste is not null or p_cle !~ '^[pq]:[0-9a-f-]{36}$') then
+  if p_cle is not null and (p_liste is not null or p_cle !~ '^[pq]:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') then
     raise exception 'chantiers_page : un chantier (p:… ou q:…) sans liste' using errcode = '22023';
+  end if;
+  if p_chiffres is null then
+    raise exception 'chantiers_page : chiffres vrai ou faux' using errcode = '22023';
+  end if;
+  if p_cle like 'p:%' then
+    v_projets := array[substring(p_cle from 3)::uuid];
+    v_note_min := null;
+  elsif p_cle like 'q:%' then
+    v_groupe := substring(p_cle from 3)::uuid;
+    v_note_min := null;
+  elsif not p_chiffres and p_liste = any (v_avancees) then
+    v_avances := true;
   end if;
 
   with
   -- Les lignes du choix, sans les Nouveau notés sous p_note_min ; « encore à trier » éteint sous elle.
   r as materialized (
     select x.*,
-      x.encore_a_trier and (p_note_min is null or coalesce(x.note_tri, 0) >= p_note_min) as encore
-    from public.chantiers_rail(p_companies) x
-    where p_note_min is null or x.rang <> 1 or coalesce(x.note_tri, 0) >= p_note_min
+      x.encore_a_trier and (v_note_min is null or coalesce(x.note_tri, 0) >= v_note_min) as encore
+    from public.chantiers_rail_partiel(p_companies, v_projets, v_groupe, v_avances) x
+    where v_note_min is null or x.rang <> 1 or coalesce(x.note_tri, 0) >= v_note_min
   ),
   comptes as (
     select k, (select count(*) from r where case k
@@ -933,13 +1144,10 @@ begin
   -- entreprises cochées), geste : de quoi l'annuler. Inchangé (lot 11), sauf l'envoi pas encore confirmé.
   raisons as (
     select c.cle, c.company_id, c.score, c.objet, co.name, co.is_active,
-      case
-        when dz.company_id is not null then dz.decision
-        when coalesce(c.score, 0) < 2 then null
-        when dz.decision = 'garder' and cardinality(dz.cochees) > 0 then 'non_retenue'
-        else dz.decision
-      end as decision,
-      case when dz.company_id is not null or coalesce(c.score, 0) >= 2 then dz.geste end as geste,
+      -- Lot 13 : la décision qui vaut pour elle (tri_decision_de : une ancienne décision pour tout le chantier vaut pour
+      -- toutes les entreprises actives, un ancien « garder » pour celles qu'il retenait) ; nulle : rien de décidé pour elle.
+      dz.decision,
+      dz.geste,
       case
         when not co.is_active then 'inactive'
         when exists (select 1 from public.offer_drafts d where d.project_id = pg.project_id and d.company_id = c.company_id
@@ -960,12 +1168,7 @@ begin
     join public.companies co on co.id = c.company_id
     join page pg on pg.cle = c.cle
     left join public.projects pr on pr.id = pg.project_id
-    left join lateral (
-      select l.company_id, l.decision, l.cochees, l.geste from public.project_company_triage l
-      where l.project_id = pg.project_id and (l.company_id = c.company_id or l.company_id is null)
-      order by l.company_id nulls last
-      limit 1
-    ) dz on true
+    left join lateral public.tri_decision_de(pg.project_id, c.company_id) dz on true
   ),
   entreprises as (
     select r.cle,
@@ -1058,15 +1261,19 @@ begin
         or q.group_id = (select q2.group_id from public.quotes q2 where q2.id = pg.quote_id)))
     group by pg.cle
   ),
-  -- Répartition par note du tri (5 à 0) d'un ensemble de lignes.
+  -- Répartition par note du tri (5 à 0) des lignes Nouveau notées ; un avis pas encore lu par l'IA n'a pas de note : il
+  -- est compté à part (sans_note), et le geste en bloc ne le vise jamais.
   par_note as (
     select
-      jsonb_object_agg(n::text, (select count(*) from r where r.rang = 1 and coalesce(r.note_tri, 0) = n)) as nouveau,
-      jsonb_object_agg(n::text, (select count(*) from r where r.nouveau_du_matin and coalesce(r.note_tri, 0) = n)) as du_matin
+      jsonb_object_agg(n::text, (select count(*) from r where r.rang = 1 and r.note_tri = n)) as nouveau,
+      jsonb_object_agg(n::text, (select count(*) from r where r.nouveau_du_matin and r.note_tri = n)) as du_matin,
+      (select count(*) from r where r.rang = 1 and r.note_tri is null) as sans_note,
+      (select count(*) from r where r.nouveau_du_matin and r.note_tri is null) as du_matin_sans_note
     from unnest(v_notes) n
   )
   select jsonb_build_object(
-    'chiffres', (
+    -- Pas de nombres pour un seul chantier, ni quand on ne les demande pas (p_chiffres faux).
+    'chiffres', case when p_cle is null and p_chiffres then (
       select jsonb_object_agg(c.k, c.n) from comptes c
       where c.k not in ('nouveau', 'garde', 'contacte', 'devis', 'signe', 'perdu', 'delai_passe', 'mis_de_cote', 'ecarte',
         'plus_tard', 'hors_metier', 'clos', 'reserve')
@@ -1079,17 +1286,22 @@ begin
       'groupes_detail', '[]'::jsonb,
       'questions_prochain_delai', (select min(r.questions_on) from r where r.questions_a_envoyer),
       'messages_clients_depuis', (select min(r.message_client_depuis) from r where r.message_client),
-      -- Lot 13 : Nouveau par note du tri (la somme est etapes.nouveau), arrivés depuis la dernière collecte par note (la
-      -- somme est nouveaux_du_matin), la note minimale appliquée, le début de la dernière collecte.
+      -- Lot 13 : Nouveau par note du tri, et sans note (pas encore lu par l'IA) : la somme est etapes.nouveau ; de même
+      -- pour les arrivés depuis la collecte du matin (somme : nouveaux_du_matin) ; la note minimale appliquée.
       'nouveau_par_note', (select pn.nouveau from par_note pn),
       'nouveaux_du_matin_par_note', (select pn.du_matin from par_note pn),
-      'note_min', p_note_min,
-      'derniere_collecte', public.debut_derniere_collecte()
-    ),
+      'nouveau_sans_note', (select pn.sans_note from par_note pn),
+      'nouveaux_du_matin_sans_note', (select pn.du_matin_sans_note from par_note pn),
+      'note_min', v_note_min,
+      -- La dernière collecte complète du matin (debut_derniere_collecte) : son instant et son jour à Zurich (« arrivés à la
+      -- collecte du 6 novembre »), nuls sans collecte du matin.
+      'derniere_collecte', public.debut_derniere_collecte(),
+      'derniere_collecte_jour', (public.debut_derniere_collecte() at time zone 'Europe/Zurich')::date
+    ) end,
     'jour', v_jour,
     'liste', p_liste,
     'cle', p_cle,
-    'note_min', p_note_min,
+    'note_min', v_note_min,
     'total', (select count(*) from liste),
     'apres', p_apres,
     'suite', (select count(*) from liste) > p_apres + p_limite,
@@ -1132,20 +1344,319 @@ as $$
 $$;
 
 -- ---------------------------------------------------------------------------------------------------------------------
+-- tri_decider et tri_annuler_geste (lot 11) : seule la date des brouillons change. Écarter garde, pour chaque brouillon
+-- mis de côté, son statut et sa date de mise à jour d'avant ; l'annulation rend les deux. Le reste est identique au lot 11.
+
+CREATE OR REPLACE FUNCTION public.tri_decider(p_project_id uuid, p_company_ids uuid[], p_decision text, p_reason text DEFAULT NULL::text, p_note text DEFAULT NULL::text, p_snooze_until date DEFAULT NULL::date, p_snooze_permit boolean DEFAULT false)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_today date := (now() at time zone 'Europe/Zurich')::date;
+  v_geste uuid := gen_random_uuid();
+  v_at timestamptz := now();
+  v_ids uuid[];
+  v_source text;
+  v_note text := nullif(btrim(p_note), '');
+  v_cid uuid;
+  v_prev public.project_company_triage;
+  v_ch public.project_company_triage;
+  v_brouillons jsonb;
+  v_lignes jsonb := '[]'::jsonb;
+  v_meme uuid;
+begin
+  if not coalesce((select public.is_team_member()), false) then
+    raise exception 'réservé à l''équipe' using errcode = '42501';
+  end if;
+  if p_decision is null or p_decision not in ('garder', 'ecarter', 'plus_tard') then
+    raise exception 'décision inconnue : %', coalesce(p_decision, 'nulle') using errcode = '22023';
+  end if;
+  select array_agg(distinct x order by x) into v_ids from unnest(p_company_ids) as x where x is not null;
+  if coalesce(cardinality(v_ids), 0) = 0 or cardinality(v_ids) > 20 then
+    raise exception 'de 1 à 20 entreprises par geste' using errcode = '22023';
+  end if;
+  if (select count(*) from public.companies c where c.id = any (v_ids)) <> cardinality(v_ids) then
+    raise exception 'entreprise introuvable' using errcode = 'P0002';
+  end if;
+  -- Rien à décider pour une entreprise désactivée (le rail ne lui montre rien à faire) ; ses lignes d'avant restent.
+  if exists (select 1 from public.companies c where c.id = any (v_ids) and not c.is_active) then
+    raise exception 'entreprise désactivée : rien à décider pour elle' using errcode = '22023';
+  end if;
+  select p.source into v_source from public.projects p where p.id = p_project_id;
+  if not found then
+    raise exception 'chantier introuvable' using errcode = 'P0002';
+  end if;
+  if p_decision = 'ecarter' then
+    if p_reason is null or p_reason not in ('trop_petit', 'trop_loin', 'pas_notre_metier', 'deja_attribue', 'carnet_plein', 'delai_trop_court', 'autre') then
+      raise exception 'écarter demande un motif' using errcode = '22023';
+    end if;
+    if char_length(v_note) > 500 then
+      raise exception 'précision trop longue (500 caractères au plus)' using errcode = '22023';
+    end if;
+  elsif p_reason is not null or v_note is not null then
+    raise exception 'motif et précision ne vont qu''avec écarter' using errcode = '22023';
+  end if;
+  if p_decision = 'plus_tard' then
+    if coalesce(p_snooze_permit, false) then
+      if p_snooze_until is not null then
+        raise exception 'plus tard : une date ou le permis, pas les deux' using errcode = '22023';
+      end if;
+      if v_source is distinct from 'vd_camac' then
+        raise exception 'le report au permis délivré n''existe que pour Vaud' using errcode = '22023';
+      end if;
+    elsif p_snooze_until is null or p_snooze_until not between v_today + 1 and v_today + 180 then
+      raise exception 'plus tard : une date de demain à 180 jours' using errcode = '22023';
+    end if;
+  elsif p_snooze_until is not null or coalesce(p_snooze_permit, false) then
+    raise exception 'une date de report ne va qu''avec plus tard' using errcode = '22023';
+  end if;
+
+  perform public.tri_verrouiller(array[p_project_id]);
+
+  -- Le même geste redemandé à la suite : rendu tel quel, sans rien réécrire.
+  select min(l.geste::text)::uuid into v_meme
+  from public.project_company_triage l
+  where l.project_id = p_project_id and l.company_id = any (v_ids)
+  having count(*) = cardinality(v_ids) and count(distinct l.geste) = 1
+    and bool_and(l.origine = 'entreprise' and l.liasse is null and l.geste_n = cardinality(v_ids)
+      and l.decision = p_decision and l.reason is not distinct from p_reason
+      and l.note is not distinct from case when p_decision = 'ecarter' then v_note end
+      and l.snooze_until is not distinct from p_snooze_until and l.snooze_until_permit = coalesce(p_snooze_permit, false));
+  if v_meme is not null and (select count(*) from public.project_company_triage l where l.geste = v_meme) = cardinality(v_ids) then
+    return jsonb_build_object(
+      'geste', v_meme,
+      'decided_at', (select max(l.decided_at) from public.project_company_triage l where l.geste = v_meme),
+      'inchange', true,
+      'lignes', (
+        select jsonb_agg(jsonb_build_object(
+          'company_id', l.company_id, 'decision', l.decision,
+          'avant', case when l.avant is not null then jsonb_build_object('pour', 'entreprise', 'decision', l.avant ->> 'decision',
+            'decided_by', l.avant -> 'decided_by', 'decided_at', l.avant -> 'decided_at') end,
+          'brouillons_ecartes', jsonb_array_length(l.brouillons)) order by l.company_id)
+        from public.project_company_triage l where l.geste = v_meme));
+  end if;
+
+  select * into v_ch from public.project_company_triage l where l.project_id = p_project_id and l.company_id is null;
+
+  foreach v_cid in array v_ids loop
+    v_prev := null;
+    select * into v_prev from public.project_company_triage l
+    where l.project_id = p_project_id and l.company_id = v_cid
+    for update;
+
+    v_brouillons := '[]'::jsonb;
+    if p_decision = 'ecarter' then
+      with avant as (
+        select od.id, od.status, od.updated_at from public.offer_drafts od
+        where od.project_id = p_project_id and od.company_id = v_cid and od.status in ('brouillon', 'pret')
+        for update
+      ),
+      mis as (
+        update public.offer_drafts od set status = 'ignore' from avant a where od.id = a.id
+        returning a.id, a.status, a.updated_at
+      )
+      select coalesce(jsonb_agg(jsonb_build_object('id', mis.id, 'status', mis.status, 'updated_at', mis.updated_at) order by mis.id), '[]'::jsonb)
+      into v_brouillons from mis;
+    end if;
+
+    insert into public.project_company_triage as l (
+      project_id, company_id, decision, reason, note, snooze_until, snooze_until_permit, liasse, liasse_regle,
+      geste, geste_n, origine, avant, brouillons, decided_by, decided_at
+    )
+    values (
+      p_project_id, v_cid, p_decision, p_reason, case when p_decision = 'ecarter' then v_note end, p_snooze_until,
+      coalesce(p_snooze_permit, false), null, null, v_geste, cardinality(v_ids), 'entreprise',
+      -- La ligne d'avant de l'entreprise, avec sa propre annulation sur un seul niveau (comme previousUndo de l'ancien
+      -- Tri). Sans ligne à elle, rien : l'annulation la rend à la ligne pour tout le chantier.
+      case when v_prev.id is not null then to_jsonb(v_prev) || jsonb_build_object('avant', v_prev.avant - 'avant') end,
+      v_brouillons, (select auth.uid()), v_at
+    )
+    on conflict (project_id, company_id) do update set
+      decision = excluded.decision, reason = excluded.reason, note = excluded.note, snooze_until = excluded.snooze_until,
+      snooze_until_permit = excluded.snooze_until_permit, liasse = null, liasse_regle = null, geste = excluded.geste,
+      geste_n = excluded.geste_n, origine = excluded.origine, avant = excluded.avant, brouillons = excluded.brouillons,
+      decided_by = excluded.decided_by, decided_at = excluded.decided_at;
+
+    v_lignes := v_lignes || jsonb_build_array(jsonb_build_object(
+      'company_id', v_cid,
+      'decision', p_decision,
+      'avant', case
+        when v_prev.id is not null then jsonb_build_object(
+          'pour', 'entreprise', 'decision', v_prev.decision, 'decided_by', v_prev.decided_by, 'decided_at', v_prev.decided_at)
+        when v_ch.id is not null then jsonb_build_object(
+          'pour', 'chantier',
+          'decision', case when v_ch.decision = 'garder' and cardinality(v_ch.cochees) > 0 and not (v_cid = any (v_ch.cochees))
+            then 'non_retenue' else v_ch.decision end,
+          'decided_by', v_ch.decided_by, 'decided_at', v_ch.decided_at)
+      end,
+      'brouillons_ecartes', jsonb_array_length(v_brouillons)
+    ));
+  end loop;
+
+  perform public.tri_resumer(p_project_id);
+
+  return jsonb_build_object('geste', v_geste, 'decided_at', v_at, 'inchange', false, 'lignes', v_lignes);
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.tri_annuler_geste(p_geste uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_projets uuid[];
+  v_visas uuid[];
+  v_total integer;
+  v_p uuid;
+  v_l public.project_company_triage;
+  v_avant public.project_company_triage;
+  v_n integer := 0;
+  v_c integer := 0;
+  v_rendus integer := 0;
+  v_k integer;
+  v_est_visa boolean;
+begin
+  if not coalesce((select public.is_team_member()), false) then
+    raise exception 'réservé à l''équipe' using errcode = '42501';
+  end if;
+  v_est_visa := exists (select 1 from public.triage_visas v where v.id = p_geste);
+  -- Les chantiers du geste : ses lignes d'entreprise ; pour un visa, aussi ses lignes « pour tout le chantier » restées sur un
+  -- chantier où des entreprises ont décidé seules depuis (l'ancien chemin ne peut plus les effacer).
+  select array_agg(distinct x.id order by x.id) into v_projets
+  from (
+    select l.project_id as id from public.project_company_triage l where l.geste = p_geste and l.origine = 'entreprise'
+    union
+    select l.project_id from public.project_company_triage l
+    where v_est_visa and l.company_id is null and l.liasse = p_geste
+      and exists (select 1 from public.project_company_triage o where o.project_id = l.project_id and o.origine = 'entreprise')
+  ) x;
+  if v_projets is null then
+    if exists (select 1 from public.project_company_triage l where l.geste = p_geste) then
+      raise exception 'décision de l''ancien Tri : elle s''annule depuis la fiche du chantier' using errcode = '22023';
+    end if;
+    raise exception 'rien à annuler : ce geste est déjà défait ou remplacé' using errcode = 'P0002';
+  end if;
+  -- Des lignes de l'ancien chemin à ce geste : seulement pour un visa (voir plus haut), jamais pour un geste de tri_decider.
+  if exists (select 1 from public.project_company_triage l where l.geste = p_geste and l.origine <> 'entreprise')
+    and not v_est_visa then
+    raise exception 'décision de l''ancien Tri : elle s''annule depuis la fiche du chantier' using errcode = '22023';
+  end if;
+
+  perform public.tri_verrouiller(v_projets);
+
+  -- Relu sous les verrous : les lignes d'entreprise encore à ce geste.
+  select max(l.geste_n), array_agg(distinct l.liasse) filter (where l.liasse is not null)
+  into v_total, v_visas
+  from public.project_company_triage l where l.geste = p_geste and l.origine = 'entreprise';
+
+  -- Lignes « pour tout le chantier » du visa sur un chantier décidé aussi entreprise par entreprise : retirées (les
+  -- entreprises sans ligne à elles redeviennent à trier ; les décisions des autres restent).
+  delete from public.project_company_triage l
+  where v_est_visa and l.company_id is null and l.liasse = p_geste and l.project_id = any (v_projets)
+    and exists (select 1 from public.project_company_triage o where o.project_id = l.project_id and o.origine = 'entreprise');
+  get diagnostics v_c = row_count;
+  if v_c = 0 and v_total is null then
+    raise exception 'rien à annuler : ce geste est déjà défait ou remplacé' using errcode = 'P0002';
+  end if;
+
+  for v_l in
+    select * from public.project_company_triage l
+    where l.geste = p_geste and l.origine = 'entreprise'
+    order by l.project_id, l.company_id
+    for update
+  loop
+    -- Lot 13 : le statut et la date de mise à jour d'avant (gardée par le geste ; sans elle, l'heure de l'annulation).
+    perform set_config('erigo.tri_rendre', 'on', true);
+    update public.offer_drafts od set status = b.status, updated_at = coalesce(b.updated_at, now())
+    from (select (e ->> 'id')::uuid as id, e ->> 'status' as status, (e ->> 'updated_at')::timestamptz as updated_at
+          from jsonb_array_elements(v_l.brouillons) e) b
+    where od.id = b.id and od.status = 'ignore' and b.status in ('brouillon', 'pret');
+    get diagnostics v_k = row_count;
+    perform set_config('erigo.tri_rendre', 'off', true);
+    v_rendus := v_rendus + v_k;
+
+    if v_l.avant is null then
+      delete from public.project_company_triage l where l.id = v_l.id;
+    else
+      v_avant := jsonb_populate_record(null::public.project_company_triage, v_l.avant);
+      update public.project_company_triage l set
+        decision = v_avant.decision, reason = v_avant.reason, note = v_avant.note, snooze_until = v_avant.snooze_until,
+        snooze_until_permit = v_avant.snooze_until_permit, liasse = v_avant.liasse, liasse_regle = v_avant.liasse_regle,
+        geste = v_avant.geste, geste_n = v_avant.geste_n, origine = v_avant.origine, avant = v_avant.avant,
+        brouillons = v_avant.brouillons,
+        -- L'auteur d'avant, seulement si son compte existe encore (sinon vide, comme la clé étrangère le ferait).
+        decided_by = case when exists (select 1 from auth.users u where u.id = v_avant.decided_by) then v_avant.decided_by end,
+        decided_at = v_avant.decided_at
+      where l.id = v_l.id;
+    end if;
+    v_n := v_n + 1;
+  end loop;
+
+  if v_visas is not null or (v_est_visa and v_c > 0) then
+    update public.triage_visas v set annule_at = coalesce(v.annule_at, now())
+    where v.id = any (coalesce(v_visas, '{}'::uuid[]) || case when v_est_visa and v_c > 0 then array[p_geste] else '{}'::uuid[] end);
+  end if;
+  foreach v_p in array v_projets loop
+    perform public.tri_resumer(v_p);
+  end loop;
+
+  return jsonb_build_object('n', v_n + v_c, 'deja', greatest(coalesce(v_total, 0) - v_n, 0), 'brouillons_rendus', v_rendus,
+    'chantiers', to_jsonb(v_projets));
+end;
+$function$;
+
+-- ---------------------------------------------------------------------------------------------------------------------
 -- Le geste « écarter tout ce qui est sous telle note »
 
--- Ce que le geste viserait : les avis ouverts sans décision de l'entreprise (nouveaux_par_entreprise) notés strictement
--- sous p_note (1 à 5), par note. Mêmes contrôles et codes d'erreur que tri_decider (42501 hors de l'équipe, 22023 demande
--- refusée, P0002 introuvable). Lecture seule, droits de l'appelant.
--- Rend {entreprise, note, total, par_note: {"0": n, …, "<p_note - 1>": n}}.
+-- Les cibles du geste, la même définition pour le compte et pour le geste : les lignes Nouveau de l'entreprise
+-- (nouveaux_par_entreprise : sans décision, sans envoi, sans message commun, sans devis à elle) notées strictement sous
+-- p_note, avec ses lettres et offres ouvertes (brouillon, prête) sur chaque chantier. Interne : aucun droit d'exécution.
+create function public.tri_cibles_sous_note(p_entreprise uuid, p_note integer)
+returns table (project_id uuid, note integer, brouillons uuid[])
+language sql
+stable
+set search_path = ''
+as $$
+  select n.project_id, n.note::int,
+    coalesce((select array_agg(od.id order by od.id) from public.offer_drafts od
+              where od.project_id = n.project_id and od.company_id = p_entreprise and od.status in ('brouillon', 'pret')),
+      '{}'::uuid[])
+  from public.notes_par_entreprise n
+  where n.company_id = p_entreprise
+    and n.project_id = any (array(select f.project_id from public.nouveaux_par_entreprise f where f.company_id = p_entreprise))
+    and n.note < p_note;
+$$;
+
+-- L'empreinte d'un ensemble de cibles (chantiers, notes, brouillons), ce que le patron a vu avant d'écarter.
+create function public.tri_empreinte_cibles(p_projets uuid[], p_notes integer[], p_brouillons text[])
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select md5(coalesce(string_agg(x.p::text || ':' || x.n || ':' || x.b, '|' order by x.p), ''))
+  from unnest(p_projets, p_notes, p_brouillons) as x(p, n, b);
+$$;
+
+-- Ce que le geste viserait, pour l'annoncer : avis et brouillons par note, et l'empreinte à rendre au geste. Mêmes
+-- contrôles et codes d'erreur que tri_decider (42501 hors de l'équipe, 22023 demande refusée, P0002 introuvable).
+-- Rend {entreprise, note, total, brouillons, par_note: {"0": n, …, "<p_note - 1>": n}, empreinte}.
 create function public.tri_compter_sous_note(p_entreprise uuid, p_note integer)
 returns jsonb
 language plpgsql
 stable
+security definer
 set search_path = ''
 as $$
 declare
-  v_par_note jsonb;
+  v_projets uuid[];
+  v_notes integer[];
+  v_brouillons text[];
+  v_nb integer;
 begin
   if not coalesce((select public.is_team_member()), false) then
     raise exception 'réservé à l''équipe' using errcode = '42501';
@@ -1163,33 +1674,32 @@ begin
     raise exception 'entreprise désactivée : rien à décider pour elle' using errcode = '22023';
   end if;
 
-  with cibles as (
-    select n.note
-    from public.notes_par_entreprise n
-    where n.company_id = p_entreprise
-      and n.project_id = any (array(select f.project_id from public.nouveaux_par_entreprise f where f.company_id = p_entreprise))
-      and n.note < p_note
-  )
-  select jsonb_object_agg(k::text, (select count(*) from cibles c where c.note = k) order by k)
-  into v_par_note
-  from generate_series(0, p_note - 1) k;
+  select array_agg(c.project_id order by c.project_id), array_agg(c.note order by c.project_id),
+    array_agg(array_to_string(c.brouillons, ',') order by c.project_id), coalesce(sum(cardinality(c.brouillons)), 0)
+  into v_projets, v_notes, v_brouillons, v_nb
+  from public.tri_cibles_sous_note(p_entreprise, p_note) c;
 
   return jsonb_build_object(
     'entreprise', p_entreprise,
     'note', p_note,
-    'total', (select sum(v.value::int) from jsonb_each_text(v_par_note) v),
-    'par_note', v_par_note);
+    'total', coalesce(cardinality(v_projets), 0),
+    'brouillons', v_nb,
+    'par_note', (select jsonb_object_agg(k::text, (select count(*) from unnest(coalesce(v_notes, '{}')) x where x = k) order by k)
+                 from generate_series(0, p_note - 1) k),
+    'empreinte', public.tri_empreinte_cibles(coalesce(v_projets, '{}'), coalesce(v_notes, '{}'), coalesce(v_brouillons, '{}')));
 end;
 $$;
 
--- Écarte pour une entreprise, en un seul geste, tous les avis ouverts qu'elle n'a pas encore décidés notés strictement
--- sous p_note : une ligne « écarter » par chantier (motif « autre », précision « Écarté en bloc le JJ.MM.AAAA : notes sous
--- N »), ses brouillons non envoyés de ces chantiers mis de côté (« ignore », statut d'avant gardé), la ligne d'avant de
--- l'entreprise gardée (un « plus tard » revenu) : tri_annuler_geste défait tout. Les chantiers sont relus sous leurs
--- verrous (ceux de tri_decider) : ce qu'un autre a décidé entre-temps n'est pas touché. Aucune règle permanente : un avis
--- qui arrive ensuite est Nouveau. Mêmes droits et codes d'erreur que tri_decider.
+-- Écarte pour une entreprise, en un seul geste, exactement ce que tri_compter_sous_note a annoncé : p_empreinte est son
+-- empreinte ; si l'ensemble a changé entre le compte et le geste (avis arrivé ou décidé, note changée, brouillon ouvert
+-- ou mis de côté), rien n'est écrit (40001 : « La liste a changé : relisez le nombre avant d'écarter. »). Une ligne
+-- « écarter » par chantier (motif « autre », précision « Écarté en bloc le JJ.MM.AAAA : notes sous N »), ses brouillons
+-- ouverts de ces chantiers mis de côté (« ignore », statut et date d'avant gardés), la ligne d'avant de l'entreprise
+-- gardée (un « plus tard » revenu) : tri_annuler_geste défait tout. Verrous : un pour l'entreprise (deux gestes en bloc
+-- pour elle passent l'un après l'autre), et ceux des chantiers par paquets (tri_verrouiller, 256 au plus) ; l'ensemble est
+-- relu sous les verrous. Aucune règle permanente. Mêmes droits et codes d'erreur que tri_decider.
 -- Rend {geste (nul si rien), n (chantiers écartés), note, brouillons_ecartes, decided_at, par_note}.
-create function public.tri_ecarter_sous_note(p_entreprise uuid, p_note integer)
+create function public.tri_ecarter_sous_note(p_entreprise uuid, p_note integer, p_empreinte text)
 returns jsonb
 language plpgsql
 security definer
@@ -1200,11 +1710,11 @@ declare
   v_geste uuid := gen_random_uuid();
   v_at timestamptz := now();
   v_trace text;
-  v_projets uuid[];
   v_cibles uuid[];
   v_notes integer[];
+  v_brouillons text[];
   v_n integer;
-  v_brouillons integer;
+  v_mis integer;
   v_par_note jsonb;
   v_p uuid;
 begin
@@ -1217,6 +1727,9 @@ begin
   if p_note is null or p_note not between 1 and 5 then
     raise exception 'écarter sous une note de 1 à 5' using errcode = '22023';
   end if;
+  if p_empreinte is null or p_empreinte !~ '^[0-9a-f]{32}$' then
+    raise exception 'l''empreinte du compte annoncé est obligatoire (tri_compter_sous_note)' using errcode = '22023';
+  end if;
   if not exists (select 1 from public.companies c where c.id = p_entreprise) then
     raise exception 'entreprise introuvable' using errcode = 'P0002';
   end if;
@@ -1225,44 +1738,41 @@ begin
   end if;
   v_trace := 'Écarté en bloc le ' || to_char(v_today, 'DD.MM.YYYY') || ' : notes sous ' || p_note;
 
-  -- Les chantiers visés, puis leurs verrous (ordre de tri_verrouiller), puis relus sous les verrous.
-  select array_agg(n.project_id order by n.project_id) into v_projets
-  from public.notes_par_entreprise n
-  where n.company_id = p_entreprise
-    and n.project_id = any (array(select f.project_id from public.nouveaux_par_entreprise f where f.company_id = p_entreprise))
-    and n.note < p_note;
-  if v_projets is null then
-    return jsonb_build_object('geste', null, 'n', 0, 'note', p_note, 'brouillons_ecartes', 0, 'decided_at', v_at,
-      'par_note', '{}'::jsonb);
+  -- Un verrou pour l'entreprise, puis l'ensemble lu et comparé à ce qui a été annoncé.
+  perform pg_advisory_xact_lock(hashtextextended('tri-entreprise:' || p_entreprise::text, 0));
+  select array_agg(c.project_id order by c.project_id) into v_cibles from public.tri_cibles_sous_note(p_entreprise, p_note) c;
+  -- Les verrous des chantiers (paquets), puis l'ensemble relu sous eux : c'est lui qui est écrit.
+  perform public.tri_verrouiller(coalesce(v_cibles, '{}'));
+  select array_agg(c.project_id order by c.project_id), array_agg(c.note order by c.project_id),
+    array_agg(array_to_string(c.brouillons, ',') order by c.project_id)
+  into v_cibles, v_notes, v_brouillons
+  from public.tri_cibles_sous_note(p_entreprise, p_note) c;
+  if public.tri_empreinte_cibles(coalesce(v_cibles, '{}'), coalesce(v_notes, '{}'), coalesce(v_brouillons, '{}')) <> p_empreinte then
+    raise exception 'La liste a changé : relisez le nombre avant d''écarter.' using errcode = '40001';
   end if;
-  perform public.tri_verrouiller(v_projets);
 
-  select array_agg(n.project_id order by n.project_id), array_agg(n.note::int order by n.project_id)
-  into v_cibles, v_notes
-  from public.notes_par_entreprise n
-  where n.company_id = p_entreprise
-    and n.project_id = any (array(
-      select f.project_id from public.nouveaux_par_entreprise f
-      where f.company_id = p_entreprise and f.project_id = any (v_projets)))
-    and n.note < p_note;
+  select jsonb_object_agg(k::text, (select count(*) from unnest(coalesce(v_notes, '{}')) x where x = k) order by k)
+  into v_par_note
+  from generate_series(0, p_note - 1) k;
   v_n := coalesce(cardinality(v_cibles), 0);
   if v_n = 0 then
     return jsonb_build_object('geste', null, 'n', 0, 'note', p_note, 'brouillons_ecartes', 0, 'decided_at', v_at,
-      'par_note', '{}'::jsonb);
+      'par_note', v_par_note);
   end if;
 
   with av as (
-    select od.id, od.project_id, od.status
+    select od.id, od.project_id, od.status, od.updated_at
     from public.offer_drafts od
     where od.project_id = any (v_cibles) and od.company_id = p_entreprise and od.status in ('brouillon', 'pret')
     for update
   ),
   mis as (
     update public.offer_drafts od set status = 'ignore' from av where od.id = av.id
-    returning av.id, av.project_id, av.status
+    returning av.id, av.project_id, av.status, av.updated_at
   ),
   par_chantier as (
-    select m.project_id, jsonb_agg(jsonb_build_object('id', m.id, 'status', m.status) order by m.id) as brouillons,
+    select m.project_id,
+      jsonb_agg(jsonb_build_object('id', m.id, 'status', m.status, 'updated_at', m.updated_at) order by m.id) as brouillons,
       count(*) as n
     from mis m
     group by m.project_id
@@ -1293,17 +1803,13 @@ begin
     returning 1
   )
   select (select coalesce(sum(pc.n), 0) from par_chantier pc)::int, (select count(*) from ecrites)::int
-  into v_brouillons, v_n;
-
-  select jsonb_object_agg(k::text, (select count(*) from unnest(v_notes) x where x = k) order by k)
-  into v_par_note
-  from generate_series(0, p_note - 1) k;
+  into v_mis, v_n;
 
   foreach v_p in array v_cibles loop
     perform public.tri_resumer(v_p);
   end loop;
 
-  return jsonb_build_object('geste', v_geste, 'n', v_n, 'note', p_note, 'brouillons_ecartes', v_brouillons,
+  return jsonb_build_object('geste', v_geste, 'n', v_n, 'note', p_note, 'brouillons_ecartes', v_mis,
     'decided_at', v_at, 'par_note', v_par_note);
 end;
 $$;
@@ -1320,11 +1826,22 @@ revoke execute on function public.notes_des_chantiers(uuid[], uuid[]) from publi
 grant execute on function public.notes_des_chantiers(uuid[], uuid[]) to authenticated, service_role;
 revoke execute on function public.chantiers_rail(uuid[]) from public, anon;
 grant execute on function public.chantiers_rail(uuid[]) to authenticated, service_role;
-revoke execute on function public.chantiers_page(uuid[], text, integer, integer, integer, text) from public, anon;
-grant execute on function public.chantiers_page(uuid[], text, integer, integer, integer, text) to authenticated, service_role;
+revoke execute on function public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean) from public, anon;
+grant execute on function public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean) to authenticated, service_role;
+revoke execute on function public.chantiers_rail_partiel(uuid[], uuid[], uuid, boolean) from public, anon;
+grant execute on function public.chantiers_rail_partiel(uuid[], uuid[], uuid, boolean) to authenticated, service_role;
+revoke execute on function public.tri_decision_de(uuid, uuid) from public, anon;
+grant execute on function public.tri_decision_de(uuid, uuid) to authenticated, service_role;
+revoke execute on function public.tri_ancien_garde_pour(uuid, uuid) from public, anon;
+grant execute on function public.tri_ancien_garde_pour(uuid, uuid) to authenticated, service_role;
+revoke execute on function public.tri_paquet(uuid) from public, anon;
+grant execute on function public.tri_paquet(uuid) to authenticated, service_role;
+revoke execute on function public.tri_cibles_sous_note(uuid, integer) from public, anon, authenticated, service_role;
+revoke execute on function public.tri_empreinte_cibles(uuid[], integer[], text[]) from public, anon;
+grant execute on function public.tri_empreinte_cibles(uuid[], integer[], text[]) to authenticated, service_role;
 revoke execute on function public.chantiers_chiffres(uuid[], integer) from public, anon;
 grant execute on function public.chantiers_chiffres(uuid[], integer) to authenticated, service_role;
 revoke execute on function public.tri_compter_sous_note(uuid, integer) from public, anon, service_role;
 grant execute on function public.tri_compter_sous_note(uuid, integer) to authenticated;
-revoke execute on function public.tri_ecarter_sous_note(uuid, integer) from public, anon, service_role;
-grant execute on function public.tri_ecarter_sous_note(uuid, integer) to authenticated;
+revoke execute on function public.tri_ecarter_sous_note(uuid, integer, text) from public, anon, service_role;
+grant execute on function public.tri_ecarter_sous_note(uuid, integer, text) to authenticated;

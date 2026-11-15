@@ -15,14 +15,14 @@
 --   docker exec -i supabase_db_yzox-command psql -U postgres -v ON_ERROR_STOP=1 < supabase/tests/une_decision_par_entreprise_comparaison.sql
 
 \set ON_ERROR_STOP on
--- Depuis la migration 20261115190000 (tout montrer, trié par note), le rail change exprès (Nouveau sans seuil, Gardé par
--- décision) : la comparaison avec le rail d'avant le lot 11 n'a plus d'objet. Ses règles sont essayées par
--- tout_montrer.sql et les essais des migrations d'avant, mis à jour.
+-- Depuis la migration 20261115190000 (tout montrer, trié par note), le rail change exprès : Nouveau sans seuil (plus de
+-- réserve ni de groupe), Gardé seulement par décision, une ancienne décision pour tout le chantier qui vaut pour chaque
+-- entreprise active, Clos pour chaque entreprise. La comparaison garde ce qui ne devait pas changer : pour chaque
+-- entreprise d'essai seule, sur les chantiers où elle est pertinente (score 2 ou plus), les lignes des étapes 2 à 5 et
+-- des états Perdu, Délai passé, Mis de côté, Écarté et Plus tard, colonne par colonne (colonnes d'avant), sauf un chantier
+-- où elle a une lettre préparée d'office sans aucune décision (Gardé avant, Nouveau maintenant). Avant 20261115190000, la
+-- comparaison est complète, comme au lot 11.
 select to_regclass('public.nouveaux_par_entreprise') is not null as tout_montrer \gset
-\if :tout_montrer
-\echo 'une_decision_par_entreprise_comparaison : sans objet depuis 20261115190000 (voir tout_montrer.sql)'
-\quit
-\endif
 begin isolation level repeatable read;
 set local client_min_messages = warning;
 
@@ -846,6 +846,41 @@ create function pg_temp.page_sans_nouveau(j jsonb) returns jsonb language sql as
       from jsonb_array_elements(j -> 'lignes') with ordinality l(v, o)), '[]'::jsonb))
 $f$;
 
+\if :tout_montrer
+create function pg_temp.comparer(moment text) returns void language plpgsql as $f$
+declare
+  sel uuid;
+  n_sel integer := 0;
+  n_lignes integer := 0;
+  a jsonb;
+  b jsonb;
+begin
+  for sel in select c.id from public.companies c where c.name like '[Essai] Comparaison%' and c.is_active order by c.id loop
+    n_sel := n_sel + 1;
+    select coalesce(jsonb_agg(x order by x::text), '[]') into a
+    from (select to_jsonb(r) as x from pg_temp.old_rail(array[sel]) r
+          where (r.etape in ('garde', 'contacte', 'devis', 'signe') or r.hors_rail in ('perdu', 'delai_passe', 'mis_de_cote', 'ecarte', 'plus_tard'))
+            and exists (select 1 from public.project_matches m where m.project_id = r.project_id and m.company_id = sel and m.score >= 2)
+            and not exists (select 1 from public.offer_drafts d where d.project_id = r.project_id and d.company_id = sel
+                              and d.status in ('brouillon', 'pret')
+                              and not exists (select 1 from public.project_triage t where t.project_id = r.project_id))) q;
+    select coalesce(jsonb_agg(x order by x::text), '[]') into b
+    from (select to_jsonb(r) - 'encore_a_trier' - 'encore_a_trier_pour' - 'note_tri' - 'fin_proche' - 'nouveau_du_matin' as x
+          from public.chantiers_rail(array[sel]) r
+          where (r.etape in ('garde', 'contacte', 'devis', 'signe') or r.hors_rail in ('perdu', 'delai_passe', 'mis_de_cote', 'ecarte', 'plus_tard'))
+            and exists (select 1 from public.project_matches m where m.project_id = r.project_id and m.company_id = sel and m.score >= 2)
+            and not exists (select 1 from public.offer_drafts d where d.project_id = r.project_id and d.company_id = sel
+                              and d.status in ('brouillon', 'pret')
+                              and not exists (select 1 from public.project_triage t where t.project_id = r.project_id))) q;
+    assert a = b, format('%s : lignes différentes pour %s (%s avant, %s après)%s%s', moment, sel, jsonb_array_length(a), jsonb_array_length(b),
+      (select string_agg(x::text, ' ; ') from (select jsonb_array_elements(a) except select jsonb_array_elements(b)) d(x)),
+      ' / ' || (select string_agg(x::text, ' ; ') from (select jsonb_array_elements(b) except select jsonb_array_elements(a)) d(x)));
+    n_lignes := n_lignes + jsonb_array_length(a);
+  end loop;
+  raise warning '% : identiques, % entreprises, % lignes comparées', moment, n_sel, n_lignes;
+end;
+$f$;
+\else
 create function pg_temp.comparer(moment text) returns void language plpgsql as $f$
 declare
   sel uuid[];
@@ -886,6 +921,7 @@ begin
   raise warning '% : identiques, % choix d''entreprises, % pages', moment, n_sel, n_pages;
 end;
 $f$;
+\endif
 
 -- Entreprises d'essai : E1 (9921), E2 (9921, 9922), E3 (9922, désactivée en route), E4 (9923, supprimée en route), E5 (9925, métiers
 -- changés en route), E6 (9926 : jamais pertinente, gardée quand même par l'ancien chemin).
@@ -1012,7 +1048,9 @@ select pg_temp.comparer('entreprise désactivée et métiers changés');
 delete from public.companies where id = '00000000-0000-4000-8000-0000000051e4';
 do $$
 begin
-  assert not exists (select 1 from public.chantiers_rail() r where r.project_id = '00000000-0000-4000-8000-000000005221'),
+  -- Lot 13 : Gardé pour personne, à trier (Nouveau) pour les entreprises actives ; avant, absent du rail.
+  assert not exists (select 1 from public.chantiers_rail() r where r.project_id = '00000000-0000-4000-8000-000000005221'
+                       and (to_regclass('public.nouveaux_par_entreprise') is null or r.etape is distinct from 'nouveau')),
     'C21 : gardé pour une entreprise supprimée, Gardé pour personne';
 end;
 $$;
