@@ -281,7 +281,7 @@ export async function buildAgendaEvents(
       detail: [names.join(", "), place(t.commune, t.canton)].filter(Boolean).join(" · ") || undefined,
       mandatory: false,
       projectId: t.id,
-      href: `/projets/${t.id}`,
+      href: `/chantiers/${t.id}`,
       companyIds,
       lot,
     });
@@ -349,7 +349,7 @@ export async function buildAgendaEvents(
           .join(" · ") || undefined,
       mandatory: false,
       projectId,
-      href: `/projets/${projectId}`,
+      href: `/chantiers/${projectId}`,
       companyIds: [...ids],
     });
   }

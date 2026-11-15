@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { lireGestesDuJour } from "@/triage/gestes-du-jour";
 import { zurichToUtc } from "@/agenda/time";
 import { companyMarksFrom, type CompanyMark } from "@/brand/company-marks-from";
 import { collectionHealth } from "@/collectors/health";
@@ -399,32 +400,20 @@ async function loadKeptTenders(supabase: Client, entreprise: string | null): Pro
     .sort((a, b) => (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999"));
 }
 
-const DECISIONS: readonly TriDecision[] = ["garder", "ecarter", "plus_tard"];
-
 /**
- * Décisions prises aujourd'hui (depuis minuit à Zurich) carte par carte, par toute l'équipe, en une requête triée par heure de
- * décision : un visa de liasse ne compte pas dans le Mètre. Le motif du dernier écartement sert à « Comme la précédente ».
- * entreprise : le Mètre ne compte que les décisions dont le chantier la concerne (day_counts compte de même) ; le dernier
- * motif reste celui de toute l'équipe, une commodité et non un nombre.
+ * Décisions prises aujourd'hui (depuis minuit à Zurich), une par geste, hors mise de côté en bloc (gestes-du-jour.ts, comme la
+ * pastille et l'accueil). Le motif du dernier écartement sert à « Comme la précédente ». entreprise : les gestes qui ont décidé
+ * pour elle.
  */
 async function loadDecisionsToday(
   supabase: Client,
   today: string,
   entreprise: string | null,
 ): Promise<{ decisions: TriageDecisions; dernierMotif: DernierMotif | null }> {
-  const { data } = await supabase
-    .from("project_triage")
-    .select("decision, reason, project_id")
-    .is("liasse", null)
-    .gte("decided_at", zurichToUtc(today, "00:00"))
-    .order("decided_at")
-    .limit(PAGE);
-  const rows = (data ?? []).filter((d) => DECISIONS.includes(d.decision as TriDecision));
-  // Lue après les décisions, pendant la lecture plus longue de la file : aucune attente de plus pour la page.
-  const siens = entreprise ? await chantiersAuScore(supabase, entreprise, rows.map((d) => d.project_id), 2) : null;
-  const segments = rows.filter((d) => !siens || siens.has(d.project_id)).map((d) => d.decision as TriDecision);
+  const gestes = await lireGestesDuJour(supabase, zurichToUtc(today, "00:00"), entreprise).catch(() => []);
+  const segments = gestes.slice(0, PAGE).map((g) => g.decision as TriDecision);
   const count = (decision: TriDecision) => segments.filter((d) => d === decision).length;
-  const last = rows.findLast((d) => d.decision === "ecarter")?.reason;
+  const last = gestes.findLast((g) => g.decision === "ecarter")?.reason;
   return {
     decisions: { segments, garder: count("garder"), ecarter: count("ecarter"), plus_tard: count("plus_tard") },
     dernierMotif: MOTIFS.find((m) => m === last) ?? null,

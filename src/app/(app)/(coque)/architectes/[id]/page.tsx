@@ -213,7 +213,7 @@ export default async function ArchitectPage({ params }: { params: Promise<{ id: 
                   return (
                     <li key={p.id}>
                       {/* Le retour de la fiche du projet mène à cet architecte, pas à la liste. */}
-                      <Link href={withOrigin(`/projets/${p.id}`, "architecte", id)} className={linkRow}>
+                      <Link href={withOrigin(`/chantiers/${p.id}`, "architecte", id)} className={linkRow}>
                         <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                           {score > 0 && <ScoreBadge score={score} />}
                           <Tag kind={p.kind} />

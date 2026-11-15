@@ -6,7 +6,8 @@ import { UUID_RE } from "./validation";
 // celui des retours qui existaient déjà : le nom de la page d'origine.
 
 export const ORIGINS = {
-  tri: { href: "/tri", label: "Tri" },
+  // L'ancien Tri mène à Nouveau (next.config.ts) : le retour aussi.
+  tri: { href: "/chantiers?etape=nouveau", label: "Chantiers" },
   accueil: { href: "/", label: "Aujourd'hui" },
   carte: { href: "/carte", label: "Carte" },
   projets: { href: "/projets", label: "Chantiers" },
@@ -120,10 +121,10 @@ export function keepOrigin(href: string, depuis: string | null): string {
   return withOrigin(href, origin, colon === -1 ? undefined : param.slice(colon + 1));
 }
 
-/** Lien d'une ligne de Projets vers la fiche : `/projets/{id}?depuis=projets&liste=<requête encodée>`. */
+/** Lien d'une ligne de Projets vers la page du chantier : `/chantiers/{id}?depuis=projets&liste=<requête encodée>`. */
 export function projectLinkFromList(id: string, listQuery: URLSearchParams): string {
   const params = new URLSearchParams({ depuis: "projets" });
   const liste = cleanListQuery(listQuery).toString();
   if (liste) params.set("liste", liste);
-  return `/projets/${id}?${params.toString()}`;
+  return `/chantiers/${id}?${params.toString()}`;
 }

@@ -22,8 +22,8 @@ type DraftOptions = {
   /** La rédaction par l'IA (les tests en passent une fausse : aucun appel réel). */
   rediger?: typeof draftOffer;
   /**
-   * Lettre lancée par « Garder » : enregistrée seulement si le chantier est encore gardé pour cette entreprise quand la
-   * rédaction finit (un « Annuler » pendant la rédaction l'arrête : aucune lettre n'apparaît après coup).
+   * Lettre lancée par « Garder » : enregistrée seulement si le chantier est encore gardé pour cette entreprise, vérifié avant la
+   * rédaction, avant l'écriture et juste après (un « Annuler » pendant la rédaction l'arrête : aucune lettre ne reste après coup).
    */
   siGarde?: boolean;
 };
@@ -135,6 +135,12 @@ export async function createDraft(
       .select("id");
     if (error) return { error: "Enregistrement du brouillon impossible." };
     if (!cree?.length) return onlyNew ? { skipped: true } : { error: "Un brouillon a été créé entre-temps pour cette entreprise : rien n'est remplacé. Rechargez la page." };
+    // Lettre de « Garder » : un « Annuler » a pu passer entre la vérification et l'écriture. Plus gardé pour l'entreprise :
+    // la lettre qu'on vient d'écrire (elle seule, jamais retouchée ni partie) est retirée.
+    if (siGarde && !(await gardePourEntreprise(supabase, projectId, companyId))) {
+      await supabase.from("offer_drafts").delete().eq("id", cree[0].id).eq("status", "brouillon").is("sent_at", null);
+      return { skipped: true };
+    }
     return {};
   } catch (e) {
     return {

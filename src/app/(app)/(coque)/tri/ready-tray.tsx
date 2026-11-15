@@ -301,7 +301,7 @@ export type ReadyDrafts = { lettres: number; questions: number };
 function EmptyTray({ brouillons }: { brouillons: ReadyDrafts }) {
   const { lettres, questions } = brouillons;
   if (lettres <= 0 && questions <= 0) {
-    return <p className="px-5 pt-1 pb-3 text-small text-muted lg:px-6">Rien à envoyer pour l&apos;instant : « Garder » prépare un message commun.</p>;
+    return <p className="px-5 pt-1 pb-3 text-small text-muted lg:px-6">Rien à envoyer pour l&apos;instant : « Garder » prépare une lettre par entreprise.</p>;
   }
   const [text, vue] =
     lettres > 0

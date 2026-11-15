@@ -172,7 +172,7 @@ async function newProjectsSection(admin: Admin, since: Date, link: Link) {
           detail: [p?.kind === "appel_offres" ? "Appel d'offres" : "Mise à l'enquête", [p?.commune?.trim(), p?.canton].filter(Boolean).join(", ")]
             .filter(Boolean)
             .join(" · "),
-          href: link(`/projets/${m.project_id}`),
+          href: link(`/chantiers/${m.project_id}`),
         };
       }),
       more:

@@ -3,10 +3,11 @@ import { test } from "node:test";
 import { suiteDesLettres, texteSuiteGarde, type SuiteGarde } from "./suite-garde";
 
 test("après « Garder » : chaque suite réelle a sa phrase, jamais « la lettre se prépare » quand ce n'est pas le cas (B5)", () => {
-  const suites: SuiteGarde[] = ["offre", "lettre_architecte", "lettres_architecte", "sans_destinataire", "lettres_sans_destinataire", "existe", "deja_ecrit", "echec"];
+  const suites: SuiteGarde[] = ["offre", "lettre_architecte", "lettres_architecte", "sans_destinataire", "lettres_sans_destinataire", "existe", "deja_ecrit", "echec", "en_partie"];
   const textes = suites.map((s) => texteSuiteGarde(s));
   assert.equal(new Set(textes).size, suites.length, "une phrase différente par cas");
   for (const s of ["existe", "deja_ecrit", "echec"] as const) assert.doesNotMatch(texteSuiteGarde(s)!, /se prépare/);
+  for (const s of ["echec", "en_partie"] as const) assert.match(texteSuiteGarde(s)!, /« Préparer la lettre »/, "le geste qui répare est nommé");
   for (const s of suites) assert.doesNotMatch(texteSuiteGarde(s)!, /commune/, "plus jamais de lettre commune annoncée");
   assert.equal(texteSuiteGarde(null), null, "avant la réponse : rien d'inventé");
 });
@@ -20,4 +21,5 @@ test("une lettre par entreprise : plusieurs entreprises, plusieurs lettres, chac
   assert.equal(suiteDesLettres({ sorte: "existe" }), "existe");
   assert.equal(suiteDesLettres({ sorte: "deja_ecrit" }), "deja_ecrit");
   assert.equal(suiteDesLettres({ sorte: "echec", n: 1 }), "echec");
+  assert.equal(suiteDesLettres({ sorte: "en_partie", prepare: 1, echecs: 1 }), "en_partie");
 });

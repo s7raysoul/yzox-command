@@ -555,7 +555,8 @@ export function Decisions({
       plan === "un_temps"
         ? garderChantier(projectId, coches)
         : (async (): Promise<Resultat> => {
-            const defait = await annulerPile(avant.pile, (u) => undoDecision(u));
+            // Les entreprises qui restent cochées gardent leur lettre : elle n'est ni supprimée ni rédigée une seconde fois.
+            const defait = await annulerPile(avant.pile, (u) => undoDecision(u, { garderLettresDe: coches }));
             if (defait.etat !== "a_trier") return { error: defait.erreur };
             avantDefaite = true;
             return garderChantier(projectId, coches);

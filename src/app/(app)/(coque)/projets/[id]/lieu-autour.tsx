@@ -74,7 +74,7 @@ export function LieuAutour({
               {spots.map((s) => (
                 <li key={s.id} className="py-2.5 first:pt-0 last:pb-0">
                   <p className="text-small text-muted">{sentence(s.publishedOn ? `Déjà déposé ici le ${shortDate(s.publishedOn, today)}` : "Déjà déposé ici")}</p>
-                  <Link href={`/projets/${s.id}?depuis=projets`} className="line-clamp-2 font-medium text-accent hover:underline">
+                  <Link href={`/chantiers/${s.id}?depuis=projets`} className="line-clamp-2 font-medium text-accent hover:underline">
                     {headings.get(s.id)}
                   </Link>
                 </li>

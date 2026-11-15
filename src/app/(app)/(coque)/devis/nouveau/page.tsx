@@ -62,7 +62,7 @@ export default async function NewQuotePage({ searchParams }: { searchParams: Pro
   return (
     <div className="space-y-8 lg:space-y-10">
       <PageHeader
-        back={project ? { href: `/projets/${project.id}`, label: "Projet" } : { href: "/", label: "Aujourd'hui" }}
+        back={project ? { href: `/chantiers/${project.id}`, label: "Chantier" } : { href: "/", label: "Aujourd'hui" }}
         title="Nouveau devis"
         description="Déposez les plans d'un chantier une seule fois et cochez les entreprises concernées : chacune reçoit son devis, chiffré avec ses propres prix."
       />
@@ -79,7 +79,7 @@ export default async function NewQuotePage({ searchParams }: { searchParams: Pro
             {project && prefill && (
               <Notice icon={<FileInput aria-hidden />}>
                 Pré-rempli depuis le projet{" "}
-                <Link href={`/projets/${project.id}`} className="font-medium text-accent hover:underline">
+                <Link href={`/chantiers/${project.id}`} className="font-medium text-accent hover:underline">
                   « {prefill.title || "sans titre"} »
                 </Link>
                 {project.architect?.trim() && <>, architecte : {project.architect.trim()}</>}. Vérifiez les champs avant de créer le devis.

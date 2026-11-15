@@ -50,7 +50,7 @@ export async function annulerMiseDeCote(liasse: string): Promise<{ error?: strin
   if (typeof liasse !== "string" || !UUID_RE.test(liasse)) return { error: "Mise de côté introuvable." };
   const { supabase } = await requireUser();
   const r = await annulerGesteTri(supabase, liasse);
-  if (!r.ok) return { error: r.error };
+  if (!r.ok) return { error: r.code === "P0002" ? "Déjà annulé." : r.error };
   for (const path of ["/tri", "/", "/projets", "/a-valider", "/agenda", "/chantiers"]) revalidatePath(path);
   return { n: r.chantiers.length };
 }

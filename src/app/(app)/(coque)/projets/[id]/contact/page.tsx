@@ -78,12 +78,12 @@ export default async function ContactPage({
             icon={<MessagesSquare aria-hidden />}
             title="Aucun message commun pour ce chantier"
             action={
-              <ButtonLink href="/tri" variant="primary">
-                Ouvrir le tri
+              <ButtonLink href={`/chantiers/${id}`} variant="primary">
+                Ouvrir le chantier
               </ButtonLink>
             }
           >
-            Touchez « Garder » sur sa carte dans le tri : le message est préparé au nom des entreprises cochées.
+            Touchez « Garder » sur la page du chantier : chaque entreprise gardée a sa propre lettre, à son nom.
           </EmptyState>
         </Panel>
       </div>

@@ -762,7 +762,7 @@ export function triGeste(tri: TriProgress, counts: TriCounts): Geste | null {
     title,
     shortLabel: `${total} ${plural(total, "décision de tri", "décisions de tri")}`,
     detail: triDetail(tri),
-    primary: { label: "Ouvrir le Tri", href: "/tri" },
+    primary: { label: "Trier les chantiers", href: "/chantiers?etape=nouveau" },
     tone: counts.triage_closing_today > 0 ? "jour" : "bientot",
     tri,
   };
@@ -820,7 +820,7 @@ export function readyGeste(
     shortLabel: letters ? `${what} à poster` : `${what} à envoyer`,
     detail: detail || null,
     due: nearest ? fenetre(nearest.date, nearest.label) : null,
-    primary: letters ? { label: "Ouvrir le courrier", href: "/tri/courrier" } : { label: "Ouvrir les messages", href: "/tri#prets" },
+    primary: letters ? { label: "Ouvrir le courrier", href: "/tri/courrier" } : { label: "Ouvrir les messages", href: "/a-valider" },
     tone: toneOf(nearest?.date, ctx.today),
   };
 }

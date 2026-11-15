@@ -11,7 +11,7 @@ import { UUID_RE, isIsoDay } from "@/lib/validation";
 import { phraseErreurTri } from "@/triage/erreurs";
 import { annulerGesteTri, deciderTri, mettreDeCoteTri, type Decide } from "@/triage/gestes";
 import { messageAnnulation, messageVisa } from "@/triage/liasses";
-import { planLettres, resumeLettres } from "@/triage/lettres";
+import { lettresDuGarder, planLettres, resumeLettres } from "@/triage/lettres";
 import { suiteDesLettres, texteSuiteGarde, type SuiteGarde } from "../../_decisions/suite-garde";
 
 // Décisions du tri des chantiers, une par entreprise (décision du patron, 15.11.2026) : garder, écarter, plus tard, pour les
@@ -79,6 +79,11 @@ const OPEN_CONTACT = ["preparation", "pret", "a_imprimer", "erreur"];
 // Message créé par l'ancien « On y va » et jamais parti : l'annulation de l'ancien chemin le supprime.
 const UNSENT_CONTACT = ["preparation", "pret", "erreur"];
 const RETRIED = "Ce chantier a été retrié entre-temps : rien n'a été annulé.";
+// Un chantier mis de côté en bloc par la v4.0 ne se défait qu'avec tout son visa (la fonction pour un seul chantier viendra).
+const REFUS_EN_BLOC =
+  "Ce chantier a été mis de côté en bloc avec d'autres : « Annuler la liasse » les remet tous à trier ; pour ce seul chantier, ce n'est pas encore possible.";
+// Un second « Annuler » sur un geste déjà défait (ou remplacé depuis).
+const DEJA_ANNULE = "Déjà annulé.";
 // Un geste qui en défait d'autres sur le même chantier (« Annuler la décision ») s'arrête là : au-delà, c'est une boucle.
 const MAX_GESTES = 12;
 
@@ -296,10 +301,8 @@ function lireUndo(value: unknown): TriageUndo | null {
 }
 
 /**
- * Lettres créées par un « Garder » (rédaction lancée par le geste) : brouillons « prise de contact » des entreprises gardées
- * par ce geste, créés depuis, jamais partis ni retouchés. Supprimés quand le geste est défait (sans eux, le chantier revient
- * à trier). Une lettre retouchée depuis reste (le travail fait n'est jamais perdu) ; une rédaction encore en cours s'arrête
- * d'elle-même (le chantier n'est plus gardé pour l'entreprise quand elle finit).
+ * Les entreprises qu'un « Garder » a gardées, avec l'heure du geste : leurs lettres créées ou reprises par lui se défont avec
+ * lui (sans elles, le chantier revient à trier). Lu avant l'annulation (après, les lignes du geste n'existent plus).
  */
 async function lettresDuGeste(supabase: Client, projectId: string, geste: string) {
   const { data } = await supabase
@@ -312,29 +315,35 @@ async function lettresDuGeste(supabase: Client, projectId: string, geste: string
   return (data ?? []).flatMap((l) => (l.company_id ? [{ companyId: l.company_id, depuis: l.decided_at }] : []));
 }
 
-async function supprimerLettresDuGeste(supabase: Client, projectId: string, gardees: { companyId: string; depuis: string }[]) {
+/**
+ * Défait les lettres d'un « Garder » annulé (lettresDuGarder : créées par lui et jamais retouchées, supprimées ; reprises par lui
+ * et jamais retouchées, remises de côté). Chaque écriture vise la lettre à la date de modification lue : une lettre retouchée,
+ * partie ou réservée entre-temps ne bouge pas. Une rédaction encore en cours s'arrête d'elle-même (createDraft, siGarde).
+ */
+async function defaireLettresDuGeste(
+  supabase: Client,
+  projectId: string,
+  gardees: { companyId: string; depuis: string }[],
+  options: { garderPour?: readonly string[]; repris?: readonly string[] } = {},
+) {
   if (gardees.length === 0) return;
   const { data } = await supabase
     .from("offer_drafts")
-    .select("id, company_id, created_at, updated_at")
+    .select("id, company_id, kind, status, sent_at, send_error, created_at, updated_at")
     .eq("project_id", projectId)
-    .eq("kind", "prise_de_contact")
-    .in("company_id", gardees.map((g) => g.companyId))
-    .in("status", ["brouillon", "pret"])
-    .is("sent_at", null);
-  for (const d of data ?? []) {
-    const g = gardees.find((x) => x.companyId === d.company_id);
-    if (!g || Date.parse(d.created_at) < Date.parse(g.depuis) || Date.parse(d.updated_at) !== Date.parse(d.created_at)) continue;
-    await supabase.from("offer_drafts").delete().eq("id", d.id).eq("updated_at", d.updated_at).is("sent_at", null).in("status", ["brouillon", "pret"]);
+    .in("company_id", gardees.map((g) => g.companyId));
+  const { aSupprimer, aRemettreDeCote } = lettresDuGarder(data ?? [], gardees, options);
+  for (const d of aSupprimer) {
+    await supabase.from("offer_drafts").delete().eq("id", d.id).eq("updated_at", d.updated_at).is("sent_at", null).is("send_error", null).in("status", ["brouillon", "pret"]);
+  }
+  for (const d of aRemettreDeCote) {
+    await supabase.from("offer_drafts").update({ status: "ignore" }).eq("id", d.id).eq("updated_at", d.updated_at).eq("status", "brouillon").is("sent_at", null).is("send_error", null);
   }
 }
 
-/** Ce qu'un geste a fait autour de la décision, défait : lettres créées, lettres reprises, message commun mis de côté. */
-async function defaireAutour(supabase: Client, undo: TriageUndo, gardees: { companyId: string; depuis: string }[]) {
-  await supprimerLettresDuGeste(supabase, undo.projectId, gardees);
-  if (undo.repris.length > 0) {
-    await supabase.from("offer_drafts").update({ status: "ignore" }).in("id", undo.repris).eq("project_id", undo.projectId).eq("status", "brouillon").is("sent_at", null);
-  }
+/** Ce qu'un geste a fait autour de la décision, défait : lettres créées ou reprises, message commun mis de côté. */
+async function defaireAutour(supabase: Client, undo: TriageUndo, gardees: { companyId: string; depuis: string }[], garderPour: readonly string[]) {
+  await defaireLettresDuGeste(supabase, undo.projectId, gardees, { garderPour, repris: undo.repris });
   const shelved = undo.shelvedContact;
   if (shelved) {
     // Une rédaction interrompue par l'écartement ne reprend pas seule : le message revient en échec, avec « Réessayer ».
@@ -344,17 +353,19 @@ async function defaireAutour(supabase: Client, undo: TriageUndo, gardees: { comp
 }
 
 /** Annule un geste (barre « Annuler », touche Z, ou fiche du projet juste après la décision) : exactement ce geste, par son identifiant. */
-export async function undoDecision(value: TriageUndo): Promise<{ error?: string; message?: string }> {
+export async function undoDecision(value: TriageUndo, options?: { garderLettresDe?: string[] }): Promise<{ error?: string; message?: string }> {
   const { supabase } = await requireUser();
   const undo = lireUndo(value);
   if (!undo) return { error: "Annulation impossible." };
+  // « Changer » : les entreprises qui restent cochées gardent leur lettre (elle n'est ni supprimée ni rédigée une seconde fois).
+  const garder = Array.isArray(options?.garderLettresDe) ? options.garderLettresDe.map((id) => String(id).toLowerCase()).filter((id) => UUID_RE.test(id)) : [];
   const gardees = await lettresDuGeste(supabase, undo.projectId, undo.geste);
   const r = await annulerGesteTri(supabase, undo.geste);
   if (!r.ok) {
     revalidateTriage(undo.projectId);
-    return { error: r.code === "P0002" ? RETRIED : r.error };
+    return { error: r.code === "P0002" ? DEJA_ANNULE : r.error };
   }
-  await defaireAutour(supabase, undo, gardees);
+  await defaireAutour(supabase, undo, gardees, garder);
   revalidateTriage(undo.projectId);
   return { message: r.deja > 0 ? "Décision annulée ; une entreprise avait décidé autrement depuis : sa décision reste." : "Décision annulée." };
 }
@@ -511,6 +522,16 @@ async function defaireAncienChemin(supabase: Client, projectId: string): Promise
 export async function undoSavedDecision(projectId: string): Promise<{ error?: string; message?: string }> {
   const { supabase } = await requireUser();
   if (typeof projectId !== "string" || !UUID_RE.test(projectId)) return { error: "Décision introuvable." };
+  // Mis de côté en bloc par la v4.0 : refusé avant de rien défaire (défaire ce visa toucherait aussi les autres chantiers).
+  const { data: visas, error: visasError } = await supabase
+    .from("project_company_triage")
+    .select("liasse")
+    .eq("project_id", projectId)
+    .eq("origine", "entreprise")
+    .not("liasse", "is", null)
+    .limit(1);
+  if (visasError) return { error: "Lecture impossible : réessayez." };
+  if ((visas ?? []).length > 0) return { error: REFUS_EN_BLOC };
   for (let i = 0; i < MAX_GESTES; i++) {
     const { data: lignes, error } = await supabase
       .from("project_company_triage")
@@ -523,10 +544,9 @@ export async function undoSavedDecision(projectId: string): Promise<{ error?: st
     const derniere = lignes?.[0];
     if (!derniere) return defaireAncienChemin(supabase, projectId);
     if (derniere.liasse) {
+      // Revenue en chemin (une décision d'avant) : on s'arrête là, et on dit ce qui a été fait.
       revalidateTriage(projectId);
-      return {
-        error: `Ce chantier a été mis de côté en bloc avec d'autres : annulez cette mise de côté depuis le registre, ou décidez-le à nouveau.${i > 0 ? " Les décisions plus récentes ont été annulées." : ""}`,
-      };
+      return { error: `${REFUS_EN_BLOC}${i > 0 ? " Les décisions plus récentes ont été annulées." : ""}` };
     }
     const gardees = await lettresDuGeste(supabase, projectId, derniere.geste);
     const r = await annulerGesteTri(supabase, derniere.geste);
@@ -534,7 +554,7 @@ export async function undoSavedDecision(projectId: string): Promise<{ error?: st
       revalidateTriage(projectId);
       return { error: i > 0 ? `${r.error} Les décisions plus récentes ont été annulées.` : r.error };
     }
-    await supprimerLettresDuGeste(supabase, projectId, gardees);
+    await defaireLettresDuGeste(supabase, projectId, gardees);
   }
   revalidateTriage(projectId);
   return { error: "Trop de décisions sur ce chantier : rechargez la page et recommencez." };

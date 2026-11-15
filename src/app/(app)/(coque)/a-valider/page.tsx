@@ -326,7 +326,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
             kind: row.window_closed_on ? "fenetre" : row.common_message ? "message_commun" : "lien",
           }
         : null,
-      byPost: vivante && kind === "prise_de_contact" && row.missing_recipient && postal ? `/projets/${d.project_id}?depuis=a-valider#offres` : null,
+      byPost: vivante && kind === "prise_de_contact" && row.missing_recipient && postal ? `/chantiers/${d.project_id}?depuis=a-valider` : null,
       principal,
       secondary,
       vivante,

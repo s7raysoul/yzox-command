@@ -11,7 +11,8 @@ export type SuiteGarde =
   | "lettres_sans_destinataire"
   | "existe"
   | "deja_ecrit"
-  | "echec";
+  | "echec"
+  | "en_partie";
 
 /** La phrase qui suit « Onex gardé pour Chauffage. » ; null : rien de sûr à dire (la réponse n'est pas encore là). */
 export function texteSuiteGarde(suite: SuiteGarde | null | undefined): string | null {
@@ -31,7 +32,9 @@ export function texteSuiteGarde(suite: SuiteGarde | null | undefined): string | 
     case "deja_ecrit":
       return "Ces entreprises ont déjà écrit pour ce chantier : aucune nouvelle lettre.";
     case "echec":
-      return "La rédaction de la lettre n'a pas pu démarrer : relancez-la depuis la page du chantier.";
+      return "La rédaction de la lettre n'a pas pu démarrer : sur la page du chantier, touchez « Préparer la lettre ».";
+    case "en_partie":
+      return "Une lettre se prépare, mais une autre n'a pas pu démarrer : sur la page du chantier, touchez « Préparer la lettre ».";
     default:
       return null;
   }
@@ -49,5 +52,7 @@ export function suiteDesLettres(s: SuiteLettres): SuiteGarde {
       return "deja_ecrit";
     case "echec":
       return "echec";
+    case "en_partie":
+      return "en_partie";
   }
 }

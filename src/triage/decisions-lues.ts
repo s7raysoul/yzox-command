@@ -83,3 +83,16 @@ export function parChantier(lignes: readonly LigneTri[]): Map<string, LigneTri[]
   for (const l of lignes) m.set(l.project_id, [...(m.get(l.project_id) ?? []), l]);
   return m;
 }
+
+/**
+ * Pour qui « Annuler la décision » (fiche, registre : undoSavedDecision) défait les décisions de ce chantier : « pour tout le
+ * groupe » dès qu'une décision vaut pour tout le chantier (ancien Tri), sinon « pour » les entreprises qui ont décidé (noms) ;
+ * null sans décision.
+ */
+export function porteeAnnulation(lignes: readonly LigneTri[], nom: (companyId: string) => string | null): string | null {
+  if (lignes.length === 0) return null;
+  if (lignes.some((l) => l.company_id === null)) return "pour tout le groupe";
+  const noms = [...new Set(lignes.flatMap((l) => (l.company_id ? [nom(l.company_id) ?? "une entreprise"] : [])))];
+  const liste = noms.length <= 1 ? (noms[0] ?? "") : `${noms.slice(0, -1).join(", ")} et ${noms[noms.length - 1]}`;
+  return `pour ${liste}`;
+}
