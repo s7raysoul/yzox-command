@@ -30,6 +30,11 @@ export type VisaDuJour = {
   par: string | null;
   /** Ses chantiers dans la liste courante ; avec une entreprise, seulement ceux à score de 2 ou plus (ceux de concernes). */
   lignes: ProjectRowItem[];
+  /**
+   * Mise de côté en bloc de la v4.0 (entreprise par entreprise) : elle ne se défait qu'en entier, « Annuler la liasse » ; pas
+   * d'« Annuler pour ce chantier ».
+   */
+  enBloc?: boolean;
 };
 
 type Retour = { text: string; error: boolean } | null;
@@ -104,7 +109,7 @@ export function Registre({ visas, today, entreprise = null }: { visas: VisaDuJou
                   onClick={() => lancer(visa.liasse, () => undoLiasse(visa.liasse))}
                   className="max-sm:w-full"
                 >
-                  Annuler la liasse
+                  {visa.enBloc ? `Annuler la liasse (${formatCount(visa.restants)} chantier${visa.restants > 1 ? "s" : ""})` : "Annuler la liasse"}
                 </Button>
               </div>
               {visa.lignes.length > 0 && (
@@ -128,15 +133,18 @@ export function Registre({ visas, today, entreprise = null }: { visas: VisaDuJou
                             {echeance && <span className="tabular-nums">, {echeance.charAt(0).toLowerCase() + echeance.slice(1)}</span>}
                           </p>
                         </div>
-                        <Button
-                          variant="ghost"
-                          loading={pending && enCours === p.id}
-                          disabled={pending}
-                          onClick={() => lancer(p.id, () => undoSavedDecision(p.id))}
-                          className="relative z-10 shrink-0 max-sm:-ml-4"
-                        >
-                          Annuler pour ce chantier
-                        </Button>
+                        {/* Visa de l'ancien Tri : sa décision vaut pour tout le chantier, son annulation aussi (dit sur le bouton). */}
+                        {!visa.enBloc && (
+                          <Button
+                            variant="ghost"
+                            loading={pending && enCours === p.id}
+                            disabled={pending}
+                            onClick={() => lancer(p.id, () => undoSavedDecision(p.id))}
+                            className="relative z-10 shrink-0 max-sm:-ml-4"
+                          >
+                            Annuler pour ce chantier, pour tout le groupe
+                          </Button>
+                        )}
                       </li>
                     );
                   })}

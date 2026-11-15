@@ -152,7 +152,7 @@ function setup(companies = FICHES_A_JOUR) {
     companies: structuredClone(companies),
     offer_drafts: [{ project_id: P(1), company_id: "c-uni", kind: "offre", status: "brouillon" }],
     project_contacts: [],
-    project_triage: [],
+    project_company_triage: [],
   };
   return { tables, original: structuredClone(analyses) };
 }

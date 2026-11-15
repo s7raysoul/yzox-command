@@ -139,9 +139,11 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   if (avecReprise) {
     // Lu par tranches de 100 (reprise-lecture.ts) : une liste de plusieurs centaines de chantiers passe. Un échec se dit à
     // l'écran (les boutons « Remettre à trier » ne disparaissent pas en silence) et dans les journaux.
+    // Pour l'entreprise affichée (elle seule), sinon pour tout le groupe : la portée que le geste aura.
     const lues = await lireLignesReprise(
       supabase,
       page.lignes.flatMap((l) => (l.projectId ? [l.projectId] : [])),
+      idChoisi,
     ).catch((error: unknown) => {
       console.error("Chantiers : lecture des remises à trier", error);
       return null;
@@ -153,7 +155,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
       if (lue.lignes.decision) decisions[id] = { decision: lue.lignes.decision.decision, raison: lue.lignes.decision.reason ?? null };
     }
   }
-  const entreprises: EntrepriseCourte[] = actives.map((e) => ({ id: e.id, court: nomCourt({ name: e.name, short_name: e.short_name }), material: e.material }));
+  const entreprises: EntrepriseCourte[] = actives.map((e) => ({ id: e.id, court: nomCourt({ name: e.name, short_name: e.short_name }), nom: e.name, material: e.material }));
   const nomChoisi = idChoisi ? (entreprises.find((e) => e.id === idChoisi)?.court ?? null) : null;
   const nombres = ETAPES.map((e) => c.etapes[e.code]);
   const indexEtape = ETAPES.findIndex((e) => e.code === etape);

@@ -4,6 +4,7 @@ import { docTypeShort } from "@/documents/types";
 import type { Database } from "@/lib/database.types";
 import { projectHeading } from "@/lib/format";
 import { isIsoDay } from "@/lib/validation";
+import { decisionPour, parChantier, type LigneTri } from "@/triage/decisions-lues";
 import { lotOwnership, procurementLots } from "./lots";
 import { parseTime, zurichDate, zurichToUtc } from "./time";
 
@@ -213,7 +214,8 @@ export async function buildAgendaEvents(
   const idChunks = chunks(tenderIds, CHUNK);
   const [matchReads, discardReads, newerDocs] = await Promise.all([
     Promise.all(idChunks.map((ids) => client.from("project_matches").select("project_id, company_id, score").in("project_id", ids).gte("score", 2))),
-    Promise.all(idChunks.map((ids) => client.from("project_triage").select("project_id").eq("decision", "ecarter").in("project_id", ids))),
+    // Décisions du Tri, entreprise par entreprise (une ligne par entreprise, ou pour tout le chantier).
+    Promise.all(idChunks.map((ids) => client.from("project_company_triage").select("project_id, company_id, decision, cochees").in("project_id", ids))),
     docRows.length > 0
       ? client
           .from("company_documents")
@@ -233,19 +235,30 @@ export async function buildAgendaEvents(
       matched.set(m.project_id, scores);
     }
   }
-  // Appels d'offres écartés au tri : ni leur délai, ni les dates clés de leur dossier.
-  const discarded = new Set<string>();
+  // Appels d'offres écartés au tri, entreprise par entreprise : une entreprise qui l'a écarté (sa décision, sinon celle de
+  // tout le chantier) ne voit ni son délai, ni les dates clés de son dossier ; écarté pour toutes : rien n'est montré.
+  const triParChantier = new Map<string, LigneTri[]>();
   for (const { data, error } of discardReads) {
     fail("du tri", error);
-    for (const t of data ?? []) discarded.add(t.project_id);
+    for (const [projectId, lignes] of parChantier((data ?? []) as LigneTri[])) triParChantier.set(projectId, [...(triParChantier.get(projectId) ?? []), ...lignes]);
   }
-  /** Entreprises actives à score 2 ou 3 d'un chantier, la plus pertinente d'abord (puis par nom). */
+  const ecarteePour = (projectId: string, companyId: string) => decisionPour(triParChantier.get(projectId) ?? [], companyId)?.decision === "ecarter";
+  /** Entreprises actives à score 2 ou 3 d'un chantier qui ne l'ont pas écarté, la plus pertinente d'abord (puis par nom). */
   const concernees = (projectId: string) => {
     const scores = matched.get(projectId);
     if (!scores) return [];
     return [...scores.keys()]
-      .filter((id) => companyNames.has(id))
+      .filter((id) => companyNames.has(id) && !ecarteePour(projectId, id))
       .sort((a, b) => scores.get(b)! - scores.get(a)! || companyNames.get(a)!.localeCompare(companyNames.get(b)!, "fr"));
+  };
+  /** Écarté pour toutes ses entreprises actives concernées ; sans entreprise concernée, écarté par toutes ses décisions. */
+  const discarded = {
+    has: (projectId: string) => {
+      const actives = [...(matched.get(projectId)?.keys() ?? [])].filter((id) => companyNames.has(id));
+      if (actives.length > 0) return actives.every((id) => ecarteePour(projectId, id));
+      const lignes = triParChantier.get(projectId) ?? [];
+      return lignes.length > 0 && lignes.every((l) => l.decision === "ecarter");
+    },
   };
 
   // (a) Délais d'offre des appels d'offres pertinents (score 2 ou 3) pour une entreprise active, sauf ceux écartés au tri.
@@ -268,7 +281,7 @@ export async function buildAgendaEvents(
       detail: [names.join(", "), place(t.commune, t.canton)].filter(Boolean).join(" · ") || undefined,
       mandatory: false,
       projectId: t.id,
-      href: `/projets/${t.id}`,
+      href: `/chantiers/${t.id}`,
       companyIds,
       lot,
     });
@@ -336,7 +349,7 @@ export async function buildAgendaEvents(
           .join(" · ") || undefined,
       mandatory: false,
       projectId,
-      href: `/projets/${projectId}`,
+      href: `/chantiers/${projectId}`,
       companyIds: [...ids],
     });
   }

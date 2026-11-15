@@ -126,7 +126,7 @@ test("aucune offre au départ, une autre créée pendant la rédaction : jamais 
   assert.deepEqual(await createDraft(fauxClient(tables, () => tables.offer_drafts.push({ ...autre })), P, C, null, { onlyNew: true, rediger: r.rediger }), { skipped: true });
   // Sans course : créée.
   tables.offer_drafts = [];
-  assert.deepEqual(await createDraft(fauxClient(tables), P, C, null, { rediger: r.rediger }), {});
+  assert.deepEqual(await createDraft(fauxClient(tables), P, C, null, { rediger: r.rediger }), { id: "nouveau" });
   assert.equal(tables.offer_drafts.length, 1);
 });
 
@@ -145,3 +145,47 @@ for (const [quoi, change] of [
     assert.equal(tables.follow_ups.length, 1, "les relances restent");
   });
 }
+
+// Lettre de « Garder » (siGarde) : écrite seulement si le chantier est encore gardé pour l'entreprise, vérifié avant la
+// rédaction, avant l'écriture et juste après (un « Annuler » peut passer à chaque moment).
+function enquete(garde: boolean): Tables {
+  return {
+    offer_drafts: [],
+    projects: [{ id: P, kind: "enquete", title: "[Essai] Villa", contact_email: null, architects: { email: "essai@example.invalid" } }],
+    companies: [{ id: C, name: "[Essai] Entreprise" }],
+    project_company_triage: garde ? [{ project_id: P, company_id: C, decision: "garder", cochees: [] }] : [],
+  };
+}
+
+test("lettre de « Garder » : plus gardé avant la rédaction, aucune rédaction ni lettre", async () => {
+  const tables = enquete(false);
+  const r = redaction();
+  assert.deepEqual(await createDraft(fauxClient(tables), P, C, null, { onlyNew: true, siGarde: true, rediger: r.rediger }), { skipped: true });
+  assert.equal(r.appels, 0);
+  assert.equal(tables.offer_drafts.length, 0);
+});
+
+test("lettre de « Garder » : « Annuler » pendant la rédaction, rien n'est écrit", async () => {
+  const tables = enquete(true);
+  const r = redaction(() => (tables.project_company_triage = []));
+  assert.deepEqual(await createDraft(fauxClient(tables), P, C, null, { onlyNew: true, siGarde: true, rediger: r.rediger }), { skipped: true });
+  assert.equal(r.appels, 1);
+  assert.equal(tables.offer_drafts.length, 0);
+});
+
+test("lettre de « Garder » : « Annuler » pendant l'écriture, la lettre écrite (elle seule) est retirée", async () => {
+  const tables = enquete(true);
+  // Une autre lettre, d'une autre entreprise, ne bouge pas.
+  tables.offer_drafts.push({ id: "autre", project_id: P, company_id: "c2", status: "brouillon", sent_at: null });
+  const r = redaction();
+  const res = await createDraft(fauxClient(tables, () => (tables.project_company_triage = [])), P, C, null, { onlyNew: true, siGarde: true, rediger: r.rediger });
+  assert.deepEqual(res, { skipped: true });
+  assert.deepEqual(tables.offer_drafts.map((d) => d.id), ["autre"]);
+});
+
+test("lettre de « Garder » : toujours gardé, la lettre reste, à son nom", async () => {
+  const tables = enquete(true);
+  const r = redaction();
+  assert.deepEqual(await createDraft(fauxClient(tables), P, C, null, { onlyNew: true, siGarde: true, rediger: r.rediger }), { id: "nouveau" });
+  assert.deepEqual(tables.offer_drafts.map((d) => [d.company_id, d.kind, d.status]), [[C, "prise_de_contact", "brouillon"]]);
+});

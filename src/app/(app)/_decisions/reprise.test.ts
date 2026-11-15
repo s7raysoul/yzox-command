@@ -52,14 +52,14 @@ test("bilan : compte ce qui sera supprimé, par sorte, et les lettres mises de c
 });
 
 test("bilan : la décision visée est celle que l'écran montrait ; sinon « retrié entre-temps », rien n'est touché", () => {
-  const annonce = { decidedAt: AFFICHE, brouillons: [], messages: [] };
+  const annonce = { decidedAt: AFFICHE, decisions: [], pour: null, brouillons: [], messages: [] };
   const b = bilanReprise(base({ decision: { decided_at: "2026-11-15T10:30:00.000Z", decision: "garder" } }), annonce);
   assert.deepEqual(b, { ok: false, raison: "retrie", message: RETRIE });
   assert.ok(bilanReprise(base(), { ...annonce, decidedAt: "2026-11-15T09:00:00+00:00" }).ok, "même instant écrit autrement");
 });
 
 test("bilan : ce qui a changé depuis l'affichage arrête tout (offre apparue, lettre retouchée ou disparue)", () => {
-  const vide = { decidedAt: AFFICHE, brouillons: [], messages: [] };
+  const vide = { decidedAt: AFFICHE, decisions: [], pour: null, brouillons: [], messages: [] };
   // Un « Plus tard » sans brouillon (geste direct), et la rédaction du jour lui a fait une offre entre-temps.
   assert.deepEqual(bilanReprise(base({ decision: { decided_at: AFFICHE, decision: "plus_tard" }, brouillons: [brouillon("o9", "offre")] }), vide), { ok: false, raison: "change", message: CHANGE });
   // Une lettre modifiée dans un autre onglet (même identifiant, autre date).
@@ -93,7 +93,16 @@ test("bilan : refusé dès que quelque chose est parti ou engagé ; une rédacti
 });
 
 test("annonce venue du navigateur : vérifiée (elle ne fait que désigner ; rien n'est jamais écrit à partir d'elle)", () => {
-  assert.deepEqual(lireAnnonce({ decidedAt: AFFICHE, brouillons: ["a|b"], messages: [] }), { decidedAt: AFFICHE, brouillons: ["a|b"], messages: [] });
+  assert.deepEqual(lireAnnonce({ decidedAt: AFFICHE, brouillons: ["a|b"], messages: [] }), { decidedAt: AFFICHE, decisions: [], pour: null, brouillons: ["a|b"], messages: [] });
+  const A = "00000000-0000-4000-8000-0000000000A0";
+  assert.deepEqual(lireAnnonce({ decidedAt: AFFICHE, decisions: ["x|g|t"], pour: A, brouillons: [], messages: [] }), {
+    decidedAt: AFFICHE,
+    decisions: ["x|g|t"],
+    pour: A.toLowerCase(),
+    brouillons: [],
+    messages: [],
+  });
+  assert.equal(lireAnnonce({ decidedAt: AFFICHE, pour: "toutes", brouillons: [], messages: [] }), null, "une portée qui n'est pas une entreprise");
   assert.equal(lireAnnonce({ decidedAt: "hier", brouillons: [], messages: [] }), null);
   assert.equal(lireAnnonce({ decidedAt: AFFICHE, brouillons: "a", messages: [] }), null);
 });
@@ -131,46 +140,51 @@ test("tranches de 100 : une liste de 300 chantiers se lit en trois fois", () => 
 });
 
 /** Écritures enregistrées, avec les échecs et les comptes voulus. */
-function ecritures(o: { n?: number; echec?: "decision" | "messages" | "brouillons"; compteMessages?: number; compteBrouillons?: number; remiseRate?: boolean } = {}) {
+function ecritures(
+  o: { n?: number; retrie?: boolean; echec?: "decision" | "messages" | "brouillons"; compteMessages?: number; compteBrouillons?: number; remiseRate?: boolean } = {},
+) {
   const fait: string[] = [];
   return {
     fait,
     e: {
-      supprimerDecision: async () => (fait.push("decision"), { n: o.n ?? 1, erreur: o.echec === "decision" }),
+      defaireDecision: async () => (fait.push("decision"), { n: o.n ?? 1, erreur: o.echec === "decision", retrie: o.retrie }),
       supprimerMessages: async () => (fait.push("messages"), { n: o.compteMessages ?? 1, erreur: o.echec === "messages" }),
       supprimerBrouillons: async () => (fait.push("brouillons"), { n: o.compteBrouillons ?? 2, erreur: o.echec === "brouillons" }),
-      remettre: async (q: { decision: boolean; messages: boolean; brouillons: boolean }) => (
-        fait.push(`remettre:${q.decision ? "d" : ""}${q.messages ? "m" : ""}${q.brouillons ? "b" : ""}`),
-        { erreur: Boolean(o.remiseRate) }
-      ),
+      remettre: async (q: { messages: boolean; brouillons: boolean }) => (fait.push(`remettre:${q.messages ? "m" : ""}${q.brouillons ? "b" : ""}`), { erreur: Boolean(o.remiseRate) }),
     },
   };
 }
 const ATTENDUS = { messages: 1, brouillons: 2 };
 
-test("écritures : les brouillons avant les messages ; tout ou rien, et tout ce qu'on a tenté de supprimer est remis", async () => {
+test("écritures : les brouillons, puis les messages, puis la décision en dernier ; tout ce qu'on a tenté de supprimer est remis", async () => {
   const ok = ecritures();
   assert.deepEqual(await appliquerReprise(ok.e, ATTENDUS), { ok: true });
-  assert.deepEqual(ok.fait, ["decision", "brouillons", "messages"]);
+  assert.deepEqual(ok.fait, ["brouillons", "messages", "decision"]);
 
-  const retrie = ecritures({ n: 0 });
-  assert.deepEqual(await appliquerReprise(retrie.e, ATTENDUS), { ok: false, message: RETRIE });
-  assert.deepEqual(retrie.fait, ["decision"]);
+  // Quelqu'un a retrié entre-temps (la base n'a plus rien à défaire) : les lettres reviennent.
+  const retrie = ecritures({ n: 0, retrie: true });
+  assert.deepEqual(await appliquerReprise(retrie.e, ATTENDUS), { ok: false, message: RETRIE, etape: "decision" });
+  assert.deepEqual(retrie.fait, ["brouillons", "messages", "decision", "remettre:mb"]);
 
-  // La réponse de la suppression de la décision s'est perdue : elle est remise (sans écraser si elle est encore là).
-  const decision = ecritures({ echec: "decision" });
-  await appliquerReprise(decision.e, ATTENDUS);
-  assert.deepEqual(decision.fait, ["decision", "remettre:d"]);
+  // La base refuse le premier geste : rien n'est défait, les lettres sont remises.
+  const decision = ecritures({ echec: "decision", n: 0 });
+  assert.deepEqual(await appliquerReprise(decision.e, ATTENDUS), { ok: false, message: "Rien n'a changé : réessayez.", etape: "decision" });
+  assert.deepEqual(decision.fait, ["brouillons", "messages", "decision", "remettre:mb"]);
 
-  // La réponse de la suppression des brouillons s'est perdue : décision ET brouillons sont remis (les messages, pas touchés).
+  // Un premier geste défait, le second refusé : « à moitié », il faut vérifier ce chantier.
+  const moitieDecision = ecritures({ echec: "decision", n: 1 });
+  const md = await appliquerReprise(moitieDecision.e, ATTENDUS);
+  assert.equal(!md.ok && md.moitie, true);
+
+  // La réponse de la suppression des brouillons s'est perdue : les brouillons sont remis (messages et décision pas touchés).
   const brouillons = ecritures({ echec: "brouillons" });
   assert.deepEqual(await appliquerReprise(brouillons.e, ATTENDUS), { ok: false, message: "Rien n'a changé : réessayez.", etape: "brouillons" });
-  assert.deepEqual(brouillons.fait, ["decision", "brouillons", "remettre:db"]);
+  assert.deepEqual(brouillons.fait, ["brouillons", "remettre:b"]);
 
-  // La réponse de la suppression des messages s'est perdue : tout est remis.
+  // La réponse de la suppression des messages s'est perdue : tout est remis, la décision n'est pas touchée.
   const messages = ecritures({ echec: "messages" });
   await appliquerReprise(messages.e, ATTENDUS);
-  assert.deepEqual(messages.fait, ["decision", "brouillons", "messages", "remettre:dmb"]);
+  assert.deepEqual(messages.fait, ["brouillons", "messages", "remettre:mb"]);
 });
 
 test("écritures : un compte faux (une lettre partie ou imprimée entre-temps) arrête tout et remet en état", async () => {
@@ -178,20 +192,37 @@ test("écritures : un compte faux (une lettre partie ou imprimée entre-temps) a
   const r = await appliquerReprise(brouillon.e, ATTENDUS);
   assert.match(!r.ok ? r.message : "", /a changé pendant l'opération/);
   // Arrêt avant les messages : leur lien avec les brouillons restés en place n'est jamais coupé.
-  assert.deepEqual(brouillon.fait, ["decision", "brouillons", "remettre:db"]);
+  assert.deepEqual(brouillon.fait, ["brouillons", "remettre:b"]);
 
   const parti = ecritures({ compteMessages: 0 });
   await appliquerReprise(parti.e, ATTENDUS);
-  assert.deepEqual(parti.fait, ["decision", "brouillons", "messages", "remettre:dmb"]);
+  assert.deepEqual(parti.fait, ["brouillons", "messages", "remettre:mb"]);
 
   // Sans message annoncé, la suppression des messages n'est même pas tentée.
   const sans = ecritures();
   await appliquerReprise(sans.e, { messages: 0, brouillons: 2 });
-  assert.deepEqual(sans.fait, ["decision", "brouillons"]);
+  assert.deepEqual(sans.fait, ["brouillons", "decision"]);
 
   const moitie = ecritures({ echec: "brouillons", remiseRate: true });
   const m = await appliquerReprise(moitie.e, ATTENDUS);
   assert.equal(!m.ok && m.moitie, true);
+});
+
+test("bilan : la portée et les décisions par entreprise que l'écran montrait ; une décision qui vaut pour d'autres est refusée", () => {
+  const l = base({ decisions: ["a|g1|2026-11-15T09:00:00.000Z"], pour: "a" });
+  const b = bilanReprise(l, null);
+  assert.ok(b.ok);
+  if (!b.ok) return;
+  const r = repriseDe(b);
+  assert.deepEqual([r.decisions, r.pour], [["a|g1|2026-11-15T09:00:00.000Z"], "a"]);
+  assert.ok(bilanReprise(l, r).ok);
+  // Une autre décision prise entre-temps pour cette entreprise (autre geste) : retrié.
+  assert.deepEqual(bilanReprise(base({ decisions: ["a|g2|2026-11-15T09:00:00.000Z"], pour: "a" }), r), { ok: false, raison: "retrie", message: RETRIE });
+  // Une autre portée que celle montrée : retrié (jamais défaire pour tout le groupe ce qui était annoncé pour une seule).
+  assert.equal(bilanReprise(base({ decisions: r.decisions, pour: null }), r).ok, false);
+  // Ce qui empêche la portée est dit tel quel.
+  const refus = bilanReprise(base({ refusPortee: "Choisissez « Toutes »." }), null);
+  assert.deepEqual(refus, { ok: false, raison: "refus", message: "Choisissez « Toutes »." });
 });
 
 test("remise à trier : un envoi seulement réservé n'est pas « déjà parti » ; en cours, puis non confirmé (A4)", async () => {

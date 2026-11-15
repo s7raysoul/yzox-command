@@ -286,7 +286,7 @@ export default async function QuotePage({
               {quote.projects && (
                 <>
                   Projet :{" "}
-                  <Link href={keepOrigin(`/projets/${quote.projects.id}`, depuis)} className="font-medium text-accent hover:underline">
+                  <Link href={keepOrigin(`/chantiers/${quote.projects.id}`, depuis)} className="font-medium text-accent hover:underline">
                     {displayHeading(quote.projects)}
                   </Link>
                 </>

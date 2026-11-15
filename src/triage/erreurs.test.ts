@@ -1,0 +1,37 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { DEUX_GESTES, ECHEC, ETAT, IMPOSSIBLE, INTROUVABLE, RESERVE, RIEN_A_ANNULER, phraseErreurTri } from "./erreurs";
+
+// Les refus des fonctions du Tri, dits en une phrase simple : un seul endroit, jamais le texte brut de la base.
+
+test("chaque code a sa phrase simple", () => {
+  assert.equal(phraseErreurTri({ code: "42501", message: "réservé à l'équipe" }), RESERVE);
+  assert.equal(phraseErreurTri({ code: "22023", message: "quelque chose d'imprévu" }), IMPOSSIBLE);
+  assert.equal(phraseErreurTri({ code: "P0002", message: "?" }), INTROUVABLE);
+  assert.equal(phraseErreurTri({ code: "P0002", message: "?" }, "annuler"), RIEN_A_ANNULER);
+  assert.equal(phraseErreurTri({ code: "55000", message: "?" }), ETAT);
+  assert.equal(phraseErreurTri({ code: "XX000", message: "panne" }), ECHEC);
+  assert.equal(phraseErreurTri(null), ECHEC, "réseau : aucune réponse");
+});
+
+test("deux gestes en même temps (40P01, et les autres croisements) : « Un autre geste vient de passer sur ce chantier : rechargez. »", () => {
+  assert.equal(DEUX_GESTES, "Un autre geste vient de passer sur ce chantier : rechargez.");
+  for (const code of ["40P01", "40001", "55P03"]) assert.equal(phraseErreurTri({ code, message: "deadlock detected" }), DEUX_GESTES);
+});
+
+test("les refus connus de la base ont leur propre phrase ; jamais le texte technique", () => {
+  assert.equal(phraseErreurTri({ code: "22023", message: "écarter demande un motif" }), "Choisissez une raison pour l'écarter.");
+  assert.equal(phraseErreurTri({ code: "22023", message: "plus tard : une date de demain à 180 jours" }), "Choisissez une date entre demain et dans 180 jours.");
+  assert.equal(phraseErreurTri({ code: "22023", message: "entreprise désactivée : rien à décider pour elle" }), "Une de ces entreprises est désactivée : rien à décider pour elle. Rechargez la page.");
+  assert.equal(
+    phraseErreurTri({ code: "22023", message: "décision de l'ancien Tri : elle s'annule depuis la fiche du chantier" }, "annuler"),
+    "Cette décision a été prise dans l'ancien Tri : annulez-la depuis la fiche du chantier.",
+  );
+  assert.equal(phraseErreurTri({ code: "P0002", message: "rien à annuler : ce geste est déjà défait ou remplacé" }, "annuler"), RIEN_A_ANNULER);
+  assert.equal(
+    phraseErreurTri({ code: "55000", message: "Ce chantier a des décisions prises pour une seule entreprise : annulez-les d'abord." }),
+    "Ce chantier a des décisions prises pour une seule entreprise : annulez-les d'abord.",
+  );
+  // Un texte connu sous un code inattendu ne passe pas pour un refus connu.
+  assert.equal(phraseErreurTri({ code: "XX000", message: "écarter demande un motif" }), ECHEC);
+});

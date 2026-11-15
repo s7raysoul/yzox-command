@@ -352,16 +352,26 @@ export async function ignoreContact(contactId: string): Promise<ContactActionSta
   const projectId = data[0].project_id;
   // La décision « garder » retient le projet hors de la file : elle est retirée, et les brouillons individuels qu'elle
   // avait mis de côté au profit du message commun reviennent dans « À valider ».
+  // Un message commun vient de l'ancien Tri (avant la v4.0) : sa décision, pour tout le chantier, se défait par l'ancien chemin.
+  // Si une entreprise a décidé seule depuis (v4.0), la base refuse cet effacement : le chantier garde ses décisions.
   const { data: triage } = await supabase.from("project_triage").select("decision, decided_at, undo").eq("project_id", projectId).maybeSingle();
+  let resteGarde = false;
   if (triage?.decision === "garder") {
-    const drafts = setAsideDrafts(triage.undo);
-    for (const status of ["brouillon", "pret"] as const) {
-      const ids = drafts.filter((d) => d.status === status).map((d) => d.id);
-      if (ids.length > 0) await supabase.from("offer_drafts").update({ status }).in("id", ids).eq("project_id", projectId).eq("status", "ignore");
+    const { data: efface, error: effaceError } = await supabase.from("project_triage").delete().eq("project_id", projectId).eq("decided_at", triage.decided_at).select("project_id");
+    resteGarde = Boolean(effaceError) || !efface?.length;
+    if (!resteGarde) {
+      const drafts = setAsideDrafts(triage.undo);
+      for (const status of ["brouillon", "pret"] as const) {
+        const ids = drafts.filter((d) => d.status === status).map((d) => d.id);
+        if (ids.length > 0) await supabase.from("offer_drafts").update({ status }).in("id", ids).eq("project_id", projectId).eq("status", "ignore");
+      }
     }
-    await supabase.from("project_triage").delete().eq("project_id", projectId).eq("decided_at", triage.decided_at);
   }
   revalidateContact(projectId);
   revalidatePath("/agenda");
-  return { message: "Message écarté : le chantier revient dans le tri." };
+  return {
+    message: resteGarde
+      ? "Message écarté. Le chantier reste gardé (une entreprise l'a décidé seule) : remettez-le à trier depuis sa page si besoin."
+      : "Message écarté : le chantier revient dans le tri.",
+  };
 }

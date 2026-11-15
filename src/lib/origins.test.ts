@@ -5,7 +5,8 @@ import { ORIGINS, keepOrigin, originHref, originParam, projectLinkFromList, with
 const CABLEX = "22faf05b-35aa-4f3e-a1eb-698df90a24d4";
 
 test("chaque origine connue : lien et nom de la page", () => {
-  assert.deepEqual(originHref("tri"), { href: "/tri", label: "Tri", origin: "tri" });
+  // L'ancien Tri mène à Nouveau (lot 11) : le retour aussi.
+  assert.deepEqual(originHref("tri"), { href: "/chantiers?etape=nouveau", label: "Chantiers", origin: "tri" });
   assert.deepEqual(originHref("accueil"), { href: "/", label: "Aujourd'hui", origin: "accueil" });
   assert.deepEqual(originHref("carte"), { href: "/carte", label: "Carte", origin: "carte" });
   assert.deepEqual(originHref("projets"), { href: "/projets", label: "Chantiers", origin: "projets" });
@@ -97,7 +98,7 @@ test("liste de Projets restituée, clés connues seulement, valeurs bornées", (
   assert.equal(originHref("projets", "vue=tous&etat=fermes_sans_decision")?.href, "/projets?vue=tous&etat=fermes_sans_decision");
   assert.equal(originHref("projets", "etat=autre")?.href, "/projets");
   // La liste ne vaut que pour Projets.
-  assert.equal(originHref("tri", "vue=tous")?.href, "/tri");
+  assert.equal(originHref("tri", "vue=tous")?.href, "/chantiers?etape=nouveau");
 });
 
 test("liste de Projets : l'entreprise du lien gardée, en UUID ou « toutes », sinon retirée", () => {
@@ -111,15 +112,15 @@ test("liste de Projets : l'entreprise du lien gardée, en UUID ou « toutes », 
   assert.equal(originHref("projets", "entreprise=Toutes")?.href, "/projets");
   assert.equal(
     projectLinkFromList("abc", new URLSearchParams("entreprise=toutes&vue=tous")),
-    "/projets/abc?depuis=projets&liste=entreprise%3Dtoutes%26vue%3Dtous",
+    "/chantiers/abc?depuis=projets&liste=entreprise%3Dtoutes%26vue%3Dtous",
   );
 });
 
 test("lien d'une ligne de Projets vers la fiche, avec la liste à restituer", () => {
   const link = projectLinkFromList("652d474a-8fcb-4d47-ba48-d4ef72f960ee", new URLSearchParams("vue=tous&q=pompe&n=60&pirate=1"));
-  assert.equal(link, "/projets/652d474a-8fcb-4d47-ba48-d4ef72f960ee?depuis=projets&liste=vue%3Dtous%26q%3Dpompe%26n%3D60");
+  assert.equal(link, "/chantiers/652d474a-8fcb-4d47-ba48-d4ef72f960ee?depuis=projets&liste=vue%3Dtous%26q%3Dpompe%26n%3D60");
   const query = new URL(link, "https://erigo.local").searchParams;
   assert.equal(originHref(query.get("depuis"), query.get("liste"))?.href, "/projets?vue=tous&q=pompe&n=60");
-  assert.equal(projectLinkFromList("abc", new URLSearchParams()), "/projets/abc?depuis=projets");
-  assert.equal(projectLinkFromList("abc", new URLSearchParams("etat=gardes")), "/projets/abc?depuis=projets&liste=etat%3Dgardes");
+  assert.equal(projectLinkFromList("abc", new URLSearchParams()), "/chantiers/abc?depuis=projets");
+  assert.equal(projectLinkFromList("abc", new URLSearchParams("etat=gardes")), "/chantiers/abc?depuis=projets&liste=etat%3Dgardes");
 });

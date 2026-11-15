@@ -43,7 +43,7 @@ export default async function CourrierPage() {
     <Revele>
       <div className="space-y-8 lg:space-y-10">
         <PageHeader
-          back={{ href: "/tri", label: "Tri" }}
+          back={{ href: "/a-valider", label: "À valider" }}
           title="Courrier à poster"
           description={
             n > 0
@@ -86,7 +86,7 @@ export default async function CourrierPage() {
               icon={<Mailbox aria-hidden />}
               title={choix ? `Aucune lettre à poster pour ${choix.short}` : "Aucune lettre à poster"}
               action={
-                <ButtonLink href="/tri#prets" variant="primary">
+                <ButtonLink href="/a-valider" variant="primary">
                   Voir les messages prêts
                 </ButtonLink>
               }

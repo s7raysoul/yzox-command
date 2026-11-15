@@ -70,7 +70,7 @@ function popupContent({ id, heading, commune, canton, kind, score, windowEnd }: 
   }
 
   const link = element("a", "map-popup-link", "Ouvrir le projet") as HTMLAnchorElement;
-  link.href = `/projets/${encodeURIComponent(id)}?depuis=carte`;
+  link.href = `/chantiers/${encodeURIComponent(id)}?depuis=carte`;
   root.append(link);
   return root;
 }

@@ -40,7 +40,10 @@ import { LieuEntete } from "./lieu-entete";
 import { LieuEntreprises, type LieuCompany } from "./lieu-entreprises";
 import { LieuRefresh } from "./lieu-refresh";
 import { ProjectNotes } from "./notes";
-import { BarreDecision, TriageDecisionProvider } from "./triage-decision";
+import { decisionPastille } from "@/triage/liasses";
+import { decisionPour, porteeAnnulation, type LigneTri } from "@/triage/decisions-lues";
+import { RAISONS_ECART } from "@/chantiers/chantiers";
+import { TriageDecisionProvider, type DecisionEntreprise } from "./triage-decision";
 
 // Une confiance est une lecture de l'IA, pas un fait passé : jamais le vert et la coche d'« Envoyé ».
 const CONFIDENCE_LABELS: Record<string, { label: string; tone: BadgeTone }> = {
@@ -194,7 +197,11 @@ export default async function ProjectPage({
       .order("created_at", { ascending: false })
       .limit(50),
     // Décision du tri (partagée par l'équipe) et message commun du chantier.
-    supabase.from("project_triage").select("decision, reason, note, snooze_until, snooze_until_permit, decided_at").eq("project_id", id).maybeSingle(),
+    // Décisions du Tri, une par entreprise (ou pour tout le chantier : ancien Tri).
+    supabase
+      .from("project_company_triage")
+      .select("project_id, company_id, decision, cochees, reason, note, snooze_until, snooze_until_permit, decided_at")
+      .eq("project_id", id),
     supabase.from("project_contacts").select("id, status, sent_at, company_ids").eq("project_id", id).maybeSingle(),
     // Faits publics du lieu (cache, jamais un service extérieur) et dossiers voisins (base locale).
     readPlace(supabase, id),
@@ -250,25 +257,45 @@ export default async function ProjectPage({
   // Pertinence pour des entreprises désactivées : absentes de la liste des offres, rappelées dessous.
   const otherMatches = (matches ?? []).filter((m) => !offerCompanies.some((c) => c.id === m.company_id) && companyNames.has(m.company_id ?? ""));
 
-  // Entreprises gardées avec le projet (« Garder », « Préparer un message commun ») : les pertinentes, dans l'ordre du tri
-  // (score, puis nom) ; sans entreprise pertinente, celles qui sont seulement concernées.
+  // Entreprises d'un message commun déjà créé : les pertinentes, dans l'ordre du tri (score, puis nom).
   const byRelevance = (min: number, unsentOnly = false) =>
     offerCompanies
       .filter((c) => (matchScores.get(c.id) ?? 0) >= min && !(unsentOnly && draftByCompany.get(c.id)?.status === "envoye"))
       .sort((a, b) => (matchScores.get(b.id) ?? 0) - (matchScores.get(a.id) ?? 0) || a.name.localeCompare(b.name, "fr"))
       .slice(0, MAX_MESSAGE_COMPANIES);
-  const relevantCompanies = byRelevance(2);
-  const keepCompanies = relevantCompanies.length > 0 ? relevantCompanies : byRelevance(1);
   // Le message commun ne reprend pas une entreprise qui a déjà écrit pour ce chantier (« Garder » l'écarte aussi).
   const messageCompanies = byRelevance(2, true);
   // Message commun : proposé dès que deux entreprises pertinentes n'ont pas encore écrit, ou rappelé s'il existe déjà (enquêtes seulement).
   const activeContact = contact && contact.status !== "ignore" ? contact : null;
   // Projet écarté ou reporté : rien à préparer tant que la décision n'est pas annulée (ligne « Décision »).
-  const setAside = triage?.decision === "ecarter" || triage?.decision === "plus_tard";
-  const commonMessage = !isTender && (activeContact !== null || (messageCompanies.length >= 2 && !setAside));
+  // Décisions du Tri, entreprise par entreprise : celle de chaque entreprise concernée (sa ligne, sinon celle de tout le
+  // chantier) ; une entreprise qui l'a écarté ou reporté n'est pas proposée pour une lettre.
+  const lignesTri = (triage ?? []) as LigneTri[];
+  const concerneesTri = [...new Set([...offerCompanies.map((c) => c.id), ...lignesTri.flatMap((l) => (l.company_id ? [l.company_id] : []))])];
+  const decisionDe = (companyId: string) => decisionPour(lignesTri, companyId);
+  const decisionsEntreprises: DecisionEntreprise[] = concerneesTri.flatMap((companyId) => {
+    const d = decisionDe(companyId);
+    // La ligne pour tout le chantier ne vaut que pour les entreprises pertinentes (score 2 ou plus), comme le rail.
+    if (!d || d.decision === "non_retenue" || (d.ligne.company_id === null && (matchScores.get(companyId) ?? 0) < 2)) return [];
+    const l = d.ligne;
+    return [
+      {
+        nom: companyNames.get(companyId) ?? "Une entreprise",
+        texte: decisionPastille(
+          { decision: l.decision, snoozeUntil: l.snooze_until ?? null, snoozePermit: l.snooze_until_permit === true, decidedAt: l.decided_at ?? null },
+          zurichToday,
+          l.reason && RAISONS_ECART[l.reason] ? RAISONS_ECART[l.reason].toLowerCase() : null,
+        ),
+        note: l.decision === "ecarter" ? (l.note ?? null) : null,
+      },
+    ];
+  });
+  const setAsideFor = (companyId: string) => ["ecarter", "plus_tard"].includes(decisionDe(companyId)?.decision ?? "");
+  // Une lettre par entreprise (décision du patron, 15.11.2026) : seul un message commun déjà créé est encore montré.
+  const commonMessage = !isTender && activeContact !== null;
   // Bouton principal : le message commun s'il est proposé, sinon l'entreprise la plus concernée sans brouillon.
   const primaryCompanyId =
-    commonMessage || setAside ? undefined : offerCompanies.find((c) => !draftByCompany.has(c.id) && (matchScores.get(c.id) ?? 0) >= 2)?.id;
+    commonMessage ? undefined : offerCompanies.find((c) => !draftByCompany.has(c.id) && !setAsideFor(c.id) && (matchScores.get(c.id) ?? 0) >= 2)?.id;
   // Entreprises concernées (pertinence ou brouillon) ; les autres passent sous « Autres entreprises ».
   const isListed = (c: { id: string }) => (matchScores.get(c.id) ?? 0) > 0 || draftByCompany.has(c.id);
   const toLine = (c: { id: string; name: string }): LieuCompany => {
@@ -441,23 +468,8 @@ export default async function ProjectPage({
           {/* Décision du tri : la ligne « Décision » du panneau et la barre du pouce, dernier enfant de cette colonne, partagent son état. */}
           <TriageDecisionProvider
             projectId={project.id}
-            decision={
-              triage
-                ? {
-                    decision: triage.decision,
-                    reason: triage.reason,
-                    note: triage.note,
-                    snoozeUntil: triage.snooze_until,
-                    snoozePermit: triage.snooze_until_permit,
-                    decidedAt: triage.decided_at,
-                  }
-                : null
-            }
-            companyIds={keepCompanies.map((c) => c.id)}
-            tender={isTender}
-            permit={project.source === "vd_camac" && !isTender}
-            inquiryEnd={isTender ? null : project.inquiry_end}
-            today={zurichToday}
+            decisions={decisionsEntreprises}
+            porteeAnnulation={porteeAnnulation(lignesTri, (companyId) => companyNames.get(companyId) ?? null)}
           >
             <LieuEntreprises
               projectId={project.id}
@@ -468,7 +480,7 @@ export default async function ProjectPage({
               primary={primaryCompany ? toLine(primaryCompany) : null}
               listed={listedCompanies}
               hidden={hiddenCompanies}
-              garderEnBarre={!triage && keepCompanies.length > 0}
+              garderEnBarre={false}
               disabledNote={
                 otherMatches.length > 0
                   ? `Aussi pertinent pour des entreprises désactivées : ${otherMatches
@@ -526,7 +538,6 @@ export default async function ProjectPage({
                 </dl>
               </div>
             </Panel>
-            <BarreDecision />
           </TriageDecisionProvider>
         </div>
 

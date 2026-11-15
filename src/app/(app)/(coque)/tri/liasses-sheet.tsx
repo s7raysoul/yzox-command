@@ -133,7 +133,7 @@ export function LiassesEntree({ liasses, today, due, pile, aViser: compte, onRes
     startTransition(async () => {
       let result: Awaited<ReturnType<typeof decideLiasse>>;
       try {
-        result = await decideLiasse(regle, ids);
+        result = await decideLiasse(regle, ids, "tout_le_groupe");
       } catch {
         // Réponse perdue : decide_liasse est atomique, le visa a pu être écrit avant la coupure. Rien n'est affirmé, le Tri est
         // relu (le revalidatePath de l'action ne nous est pas parvenu) : un visa écrit fait disparaître la liasse, sinon elle

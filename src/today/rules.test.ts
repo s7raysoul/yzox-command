@@ -150,7 +150,7 @@ test("tri : « 22 décisions, dont 2 liasses » (triageAViser), une ligne de dé
   assert.equal(geste.title, "Tri : 22 décisions, dont 2 liasses");
   assert.equal(geste.shortLabel, "22 décisions de tri");
   assert.equal(geste.detail, "39 ont fermé hier sans décision.");
-  assert.deepEqual(geste.primary, { label: "Ouvrir le Tri", href: "/tri" });
+  assert.deepEqual(geste.primary, { label: "Trier les chantiers", href: "/chantiers?etape=nouveau" });
   // Un chantier du jour ferme aujourd'hui : rouge ; sinon l'encre fine.
   assert.equal(geste.tone, "jour");
   assert.equal(triGeste(tri(0, 98), triCounts({ triage_closing_today: 0 }))?.tone, "bientot");
@@ -490,7 +490,7 @@ test("textes : messages communs prêts sans trou, courrier, relances et document
   assert.equal(prets.title, "Faites partir 3 messages communs");
   assert.equal(prets.detail, "Le premier : fin d'enquête dans 4 jours.");
   assert.equal(prets.shortLabel, "3 messages communs à envoyer");
-  assert.deepEqual(prets.primary, { label: "Ouvrir les messages", href: "/tri#prets" });
+  assert.deepEqual(prets.primary, { label: "Ouvrir les messages", href: "/a-valider" });
   assert.equal(prets.tone, "bientot");
   // Toutes les lettres attendent au courrier : le bouton mène au courrier à poster (décision 7d).
   const letter = readyGeste([{ status: "a_imprimer", window: thursday }], ready(1, 1), ctx())!;

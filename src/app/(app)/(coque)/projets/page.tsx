@@ -244,6 +244,12 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const { data: profiles } = deciders.length ? await supabase.from("profiles").select("id, full_name").in("id", deciders) : { data: [] };
   const nameById = new Map((profiles ?? []).map((pr) => [pr.id, pr.full_name?.trim() || null]));
   const visaIds = new Set(visasDuJour.map((v) => v.liasse));
+  // Visas de la v4.0 (mise de côté en bloc, entreprise par entreprise) : ils ne se défont qu'en entier (« Annuler la liasse ») ;
+  // ceux de l'ancien Tri se défont aussi chantier par chantier.
+  const { data: lignesV40 } = visaIds.size
+    ? await supabase.from("project_company_triage").select("liasse").in("liasse", [...visaIds]).eq("origine", "entreprise")
+    : { data: [] };
+  const visasV40 = new Set((lignesV40 ?? []).flatMap((l) => (l.liasse ? [l.liasse] : [])));
   // Avec une entreprise, le panneau d'un visa ne prend que ses chantiers à score de 2 ou plus pour elle, ceux que compte sa
   // phrase (concernes) : ses « possibles » de la vue « Tous » restent dans la liste ordinaire, sous leur pastille de décision.
   const pertinents = new Set(overview.items.flatMap((item) => ((item.best_score ?? 0) >= 2 ? [item.id] : [])));
@@ -258,6 +264,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
     heure: clockLabel(zurichNowTime(new Date(v.decided_at))),
     par: v.decided_by ? (nameById.get(v.decided_by) ?? null) : null,
     lignes: rows.filter((r) => visaDe(r) === v.liasse),
+    enBloc: visasV40.has(v.liasse),
   }));
   const listRows = rows.filter((r) => visaDe(r) === null);
   const countsEtat = overview.counts_etat;

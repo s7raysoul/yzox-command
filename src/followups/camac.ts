@@ -68,13 +68,15 @@ async function watchedVaudProjectIds(admin: Admin) {
     if (!data || data.length < 1000) break;
   }
   for (let from = 0; ; from += 1000) {
+    // Reporté au permis pour une entreprise au moins (sa décision, ou celle de tout le chantier) : une entreprise peut
+    // attendre le permis pendant qu'une autre n'a rien décidé (le résumé de project_triage ne le dit pas).
     const { data, error } = await admin
-      .from("project_triage")
+      .from("project_company_triage")
       .select("project_id, projects!inner(source)")
       .eq("decision", "plus_tard")
       .eq("snooze_until_permit", true)
       .eq("projects.source", "vd_camac")
-      .order("project_id")
+      .order("id")
       .range(from, from + 999);
     if (error) throw new Error(error.message);
     for (const row of data ?? []) ids.add(row.project_id);

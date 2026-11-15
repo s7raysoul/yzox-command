@@ -10,8 +10,14 @@ const nextConfig: NextConfig = {
   // fragment (#dossier) suit dans le navigateur. Restent sur l'ancien écran, tant qu'ils n'existent que là : la recherche dans
   // la liste (?q=, ?commune=, ouverte depuis Chercher) et la fiche complète (?fiche=complete : dossier d'appel d'offres et aide
   // au chiffrage, ouverts depuis la nouvelle page). Les sous-pages (/contact, /offre/…) ne bougent pas.
+  // Lot 11 (une décision par entreprise) : l'ancien Tri ne décide plus ; /tri mène à Nouveau. /tri/courrier reste.
   async redirects() {
     return [
+      {
+        source: "/tri",
+        destination: "/chantiers?etape=nouveau",
+        permanent: false,
+      },
       {
         source: "/projets",
         destination: "/chantiers",

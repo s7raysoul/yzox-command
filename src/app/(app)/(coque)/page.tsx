@@ -118,6 +118,7 @@ export default async function AujourdhuiPage() {
   const entreprises: EntrepriseCourte[] = actives.map((e) => ({
     id: e.id,
     court: nomCourt({ name: e.name, short_name: e.short_name }),
+    nom: e.name,
     material: e.material,
   }));
   const court = new Map(entreprises.map((e) => [e.id, e.court]));

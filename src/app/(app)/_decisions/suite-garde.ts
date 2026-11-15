@@ -1,17 +1,18 @@
-// Ce qui suit un « Garder », dit dans le message (module pur, lu par le serveur comme par le navigateur).
+import type { SuiteLettres } from "@/triage/lettres";
+
+// Ce qui suit un « Garder », dit dans le message (module pur, lu par le serveur comme par le navigateur). Une lettre par
+// entreprise, jamais de lettre commune (décision du patron, 15.11.2026) : chaque entreprise gardée a la sienne, à son nom.
 
 export type SuiteGarde =
   | "offre"
   | "lettre_architecte"
-  | "appel_architecte"
-  | "lettre_requerant"
-  | "lettre_proprietaire"
-  | "requerant_sans_adresse_architecte"
-  | "proprietaire_sans_adresse_architecte"
+  | "lettres_architecte"
   | "sans_destinataire"
+  | "lettres_sans_destinataire"
   | "existe"
   | "deja_ecrit"
-  | "echec";
+  | "echec"
+  | "en_partie";
 
 /** La phrase qui suit « Onex gardé pour Chauffage. » ; null : rien de sûr à dire (la réponse n'est pas encore là). */
 export function texteSuiteGarde(suite: SuiteGarde | null | undefined): string | null {
@@ -20,38 +21,38 @@ export function texteSuiteGarde(suite: SuiteGarde | null | undefined): string | 
       return "L'offre est à préparer.";
     case "lettre_architecte":
       return "La lettre à l'architecte se prépare.";
-    case "appel_architecte":
-      return "On n'a que le téléphone de l'architecte : le texte de l'appel se prépare, avec la lettre.";
-    case "lettre_requerant":
-      return "Pas d'architecte connu : la lettre au requérant se prépare, pour la poste.";
-    case "lettre_proprietaire":
-      return "Pas d'architecte connu : la lettre au propriétaire se prépare, pour la poste.";
-    case "requerant_sans_adresse_architecte":
-      return "Pas d'adresse pour l'architecte : la lettre ira au requérant, par la poste.";
-    case "proprietaire_sans_adresse_architecte":
-      return "Pas d'adresse pour l'architecte : la lettre ira au propriétaire, par la poste.";
+    case "lettres_architecte":
+      return "Une lettre par entreprise se prépare, chacune à son nom, pour l'architecte.";
     case "sans_destinataire":
       return "La lettre se prépare, mais on ne sait pas encore à qui l'envoyer : il faudra l'indiquer.";
+    case "lettres_sans_destinataire":
+      return "Une lettre par entreprise se prépare, chacune à son nom, mais on ne sait pas encore à qui l'envoyer : il faudra l'indiquer.";
     case "existe":
-      return "La lettre commune existe déjà : elle n'est pas refaite.";
+      return "La lettre existe déjà : elle n'est pas refaite.";
     case "deja_ecrit":
       return "Ces entreprises ont déjà écrit pour ce chantier : aucune nouvelle lettre.";
     case "echec":
-      return "La rédaction de la lettre n'a pas pu démarrer : relancez-la depuis la page du chantier.";
+      return "La rédaction de la lettre n'a pas pu démarrer : sur la page du chantier, touchez « Préparer la lettre ».";
+    case "en_partie":
+      return "Une lettre se prépare, mais une autre n'a pas pu démarrer : sur la page du chantier, touchez « Préparer la lettre ».";
     default:
       return null;
   }
 }
 
-/**
- * La suite d'après le destinataire choisi pour la lettre commune (src/contacts/resolve.ts) : architecte joint par e-mail ou par
- * courrier, ou seulement par téléphone (la rédaction prépare aussi le texte de l'appel) ; requérant ou propriétaire, en disant
- * si l'architecte est nommé sans adresse ; personne (aucun moyen de joindre).
- */
-export function suiteDuDestinataire(d: { kind: string | null; channel: string | null; architecte: string | null }): SuiteGarde {
-  if (!d.channel) return "sans_destinataire";
-  const architecteNomme = Boolean(d.architecte?.trim());
-  if (d.kind === "requerant") return architecteNomme ? "requerant_sans_adresse_architecte" : "lettre_requerant";
-  if (d.kind === "proprietaire") return architecteNomme ? "proprietaire_sans_adresse_architecte" : "lettre_proprietaire";
-  return d.channel === "telephone" ? "appel_architecte" : "lettre_architecte";
+/** La suite d'après le plan des lettres (src/triage/lettres.ts) : combien se préparent, et si l'architecte a une adresse. */
+export function suiteDesLettres(s: SuiteLettres): SuiteGarde {
+  switch (s.sorte) {
+    case "preparation":
+      if (s.architecte) return s.n > 1 ? "lettres_architecte" : "lettre_architecte";
+      return s.n > 1 ? "lettres_sans_destinataire" : "sans_destinataire";
+    case "existe":
+      return "existe";
+    case "deja_ecrit":
+      return "deja_ecrit";
+    case "echec":
+      return "echec";
+    case "en_partie":
+      return "en_partie";
+  }
 }

@@ -478,13 +478,13 @@ export function Deck({
     setDernier(reason === "autre" ? null : reason);
     // Écarter et Plus tard décident le chantier pour toutes ses entreprises (tri/actions.ts, company_ids).
     decide(card, "ecarter", reason !== "autre" && label ? `Écarté : ${label}.` : "Écarté.", card.companies.length, () =>
-      discardProject(card.projectId, reason, note),
+      discardProject(card.projectId, reason, note ?? null, "tout_le_groupe"),
     );
   }
 
   function snooze(card: TriageCard, choice: SnoozeChoice) {
     const text = choice.permit ? "Plus tard : au permis délivré." : `Plus tard : le ${longDay(choice.until ?? today, today)}.`;
-    decide(card, "plus_tard", text, card.companies.length, () => snoozeProject(card.projectId, choice));
+    decide(card, "plus_tard", text, card.companies.length, () => snoozeProject(card.projectId, choice, "tout_le_groupe"));
   }
 
   function openSheet(kind: "reason" | "snooze", card: TriageCard) {
