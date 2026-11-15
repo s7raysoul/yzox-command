@@ -37,11 +37,12 @@
 -- transaction. Fichier non rejouable : une correction passe par le script qui défait la migration.
 --
 -- Défaire la v4.0, dans cet ordre, chaque script dans SQL Editor de Supabase (fichier entier, une seule exécution) :
---   1. docs/defaire/20261115150000_une_decision_par_entreprise.sql (ce lot) ;
---   2. docs/defaire/20261115140000_nom_court_fs_carrelage.sql ;
---   3. docs/defaire/20261115120000_pertinence_code_exact.sql ;
---   4. docs/defaire/20261115110000_lignes_du_rail.sql ;
---   5. docs/defaire/20261115100000_rail_des_chantiers.sql.
+--   1. docs/defaire/20261115160000_nom_court_fs_chauffage.sql ;
+--   2. docs/defaire/20261115150000_une_decision_par_entreprise.sql (ce lot) ;
+--   3. docs/defaire/20261115140000_nom_court_fs_carrelage.sql ;
+--   4. docs/defaire/20261115120000_pertinence_code_exact.sql ;
+--   5. docs/defaire/20261115110000_lignes_du_rail.sql ;
+--   6. docs/defaire/20261115100000_rail_des_chantiers.sql.
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- La table

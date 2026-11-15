@@ -67,15 +67,20 @@ begin
   assert (select is_generated = 'ALWAYS' from information_schema.columns
           where table_schema = 'public' and table_name = 'project_analyses' and column_name = 'cle_resume'), 'project_analyses.cle_resume calculée';
 
-  -- La fiche du carrelage, quel que soit son nom (« FS Carrelage » en local, « APS Concept Carrelage » en ligne tant qu'elle
-  -- n'est pas renommée) : toute fiche dont le nom dit « carrelage ».
+  -- Les autres fiches par leur nom ; celles du chauffage et du carrelage, renommées le 15.11.2026, quel que soit leur nom.
   assert not exists (
     select 1 from public.companies c
-    join (values ('FS Chauffage et Sanitaire', 'Chauffage'), ('FS Plâtrerie et Peinture', 'Plâtrerie'),
-      ('MS Charpente et Couverture', 'Charpente'), ('Uniform', 'Menuiserie')) v(nom, court)
+    join (values ('FS Plâtrerie et Peinture', 'Plâtrerie'), ('MS Charpente et Couverture', 'Charpente'), ('Uniform', 'Menuiserie')) v(nom, court)
       on v.nom = c.name
     where c.short_name is distinct from v.court
   ), 'noms courts posés';
+  -- La fiche du chauffage, quel que soit son nom (« FS Sanitaire et Chauffage » en local, « FS Chauffage et Sanitaire » en
+  -- ligne tant qu'elle n'est pas renommée) : toute fiche dont le nom dit « chauffage ».
+  assert not exists (
+    select 1 from public.companies c
+    where c.name ~* 'chauffage' and c.name not like '[Essai]%' and c.short_name is distinct from 'Chauffage'
+  ), 'nom court du chauffage posé, quel que soit le nom de la fiche';
+  -- Celle du carrelage (« FS Carrelage » en local, « APS Concept Carrelage » en ligne tant qu'elle n'est pas renommée).
   assert not exists (
     select 1 from public.companies c
     where c.name ~* 'carrelage' and c.name not like '[Essai]%' and c.short_name is distinct from 'Carrelage'
