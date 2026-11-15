@@ -385,7 +385,7 @@ function QuiContacter({ fiche, offre, client }: { fiche: Fiche; offre: boolean; 
   const email = offre ? projet.contact_email : (message?.recipient_email ?? architecte?.email ?? projet.contact_email);
   const tel = offre ? rawValue(detail, "project-info.procOfficeAddress.phone") : (message?.recipient_phone ?? architecte?.phone ?? null);
   const adresse = offre
-    ? [rawValue(detail, "project-info.procOfficeAddress.street"), rawValue(detail, "project-info.procOfficeAddress.city")].filter(Boolean).join(", ") || null
+    ? adresseEtLieu(rawValue(detail, "project-info.procOfficeAddress.street"), rawValue(detail, "project-info.procOfficeAddress.city"), null)
     : (message?.recipient_address ?? architecte?.address ?? projet.architect_contact);
   return (
     <Carte titre="Qui contacter">
@@ -518,7 +518,15 @@ function PourVosEntreprises({
                 <EnvoiNonConfirme draftId={d.id} nom={noms.get(cid) ?? "L'offre"} />
               </div>
             ) : null}
-            {statut && !(d && envoiNonConfirme(d)) && <p className="mt-1 text-second font-bold text-action-texte">{`${offre ? "Offre" : "Lettre"} : ${statut.toLowerCase()}, mise à jour ${relativeDateTime(d!.updated_at, jour)}`}</p>}
+            {statut && !(d && envoiNonConfirme(d)) && (
+              <>
+                {/* « Offre à compléter : il manque … » ; « Offre : en rédaction » ; la date de mise à jour à part, en gris. */}
+                <p className="mt-1 text-second font-bold text-action-texte">
+                  {statut.startsWith("À compléter") ? `${offre ? "Offre" : "Lettre"} à${statut.slice(1)}` : `${offre ? "Offre" : "Lettre"} : ${statut.toLowerCase()}`}
+                </p>
+                <p className="text-second text-encre-2">{`Mise à jour ${relativeDateTime(d!.updated_at, jour)}`}</p>
+              </>
+            )}
             <div className="mt-1">
               {d && d.status !== "ignore" ? (
                 <Link href={lienOffre(cid)} className="inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">

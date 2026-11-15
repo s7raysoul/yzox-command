@@ -182,7 +182,9 @@ export function communePropre(commune: string | null | undefined): string | null
 
 /** « Route de Bourguillon 4, Marly, FR », sans répéter la commune quand l'adresse la contient déjà. */
 export function adresseEtLieu(adresse: string | null | undefined, commune: string | null | undefined, canton: string | null | undefined) {
-  const a = (adresse ?? "").replace(/\s+/g, " ").replace(/\s+,/g, ",").trim();
+  const brute = (adresse ?? "").replace(/\s+/g, " ").replace(/\s+,/g, ",").trim();
+  // « route de la Maladière 38 » s'écrit avec une majuscule en tête de ligne.
+  const a = brute.charAt(0).toLocaleUpperCase("fr-CH") + brute.slice(1);
   const c = communePropre(commune);
   const avecCommune = c && a.toLowerCase().includes(c.toLowerCase()) ? null : c;
   return [a || null, avecCommune, canton || null].filter(Boolean).join(", ") || null;

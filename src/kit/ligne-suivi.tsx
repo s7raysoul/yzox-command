@@ -2,6 +2,7 @@ import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useId } from "react";
 import { cn } from "./cn";
+import { LieuEtCanton } from "./ligne";
 
 // Ligne d'un chantier suivi (lot 3 : listes Gardé, Contacté, Devis, Signé et les autres listes) : la sœur de LigneADecider, sans
 // les ronds ✕ ✓. Le texte garde toute la largeur ; rien de ce qui sert à décider n'est coupé.
@@ -50,12 +51,7 @@ export type LigneSuiviProps = {
 
 export function LigneSuivi({ lieu, canton, droite, objet, echeance, etat, entreprises, href, action, erreur, surTuile = false, className }: LigneSuiviProps) {
   const id = useId();
-  const titre = (
-    <>
-      {lieu}
-      {canton && <span className="font-normal text-encre-2">{`, ${canton}`}</span>}
-    </>
-  );
+  const titre = <LieuEtCanton lieu={lieu} canton={canton} />;
   return (
     <div
       data-ligne
@@ -76,14 +72,14 @@ export function LigneSuivi({ lieu, canton, droite, objet, echeance, etat, entrep
             data-ouvre
             aria-describedby={`${id}-d`}
             className={cn(
-              "min-w-0 leading-[1.3] font-semibold [overflow-wrap:anywhere] after:absolute after:inset-0 after:content-[''] focus-visible:outline-none",
+              "min-w-0 leading-[1.3] font-semibold hyphens-auto [overflow-wrap:anywhere] after:absolute after:inset-0 after:content-[''] focus-visible:outline-none",
               surTuile ? "text-[15px] font-bold after:rounded-tuile" : "text-courant",
             )}
           >
             {titre}
           </Link>
         ) : (
-          <span className={cn("min-w-0 leading-[1.3] font-semibold [overflow-wrap:anywhere]", surTuile ? "text-[15px] font-bold" : "text-courant")}>{titre}</span>
+          <span className={cn("min-w-0 leading-[1.3] font-semibold hyphens-auto [overflow-wrap:anywhere]", surTuile ? "text-[15px] font-bold" : "text-courant")}>{titre}</span>
         )}
         {droite && !surTuile ? (
           <span className={cn("shrink-0 text-right font-bold whitespace-nowrap", surTuile ? "text-[15px]" : "text-courant", droite.presse ? "text-presse" : "text-encre")}>

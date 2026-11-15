@@ -57,6 +57,21 @@ export function deciderPuisGarderLeFocus(event: React.MouseEvent<HTMLButtonEleme
   }, 50);
 }
 
+/**
+ * Le lieu d'une ligne et son canton (« Corcelles-Cormondrèche, NE ») : le dernier mot du lieu et le canton restent ensemble,
+ * jamais « , NE » seul au début d'une ligne dans une colonne étroite.
+ */
+export function LieuEtCanton({ lieu, canton }: { lieu: string; canton?: string | null }) {
+  // Glués par un caractère invisible (U+2060) et une espace insécable : le canton ne passe jamais seul à la ligne ; un mot trop
+  // long pour la colonne se coupe quand même, sans déborder.
+  return (
+    <>
+      {lieu}
+      {canton && <span className="font-normal text-encre-2">{`\u2060,\u00a0${canton}`}</span>}
+    </>
+  );
+}
+
 export type LigneProps = {
   pastille?: React.ReactNode;
   tonPastille?: TonPastilleRonde;

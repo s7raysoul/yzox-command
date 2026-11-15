@@ -10,6 +10,7 @@ import { montantProvisoire, nomClient, titreAffiche } from "@/chantiers/aujourdh
 import { appartient, type Etape, type LigneChantier } from "@/chantiers/rail";
 import { formatChf } from "@/offers/outcomes";
 import { Bouton } from "@/kit/bouton";
+import { cn } from "@/kit/cn";
 import { BoutonCarte, Carte } from "@/kit/carte";
 import { OptionLien, Panneau } from "@/kit/panneau";
 import { LigneSuivi, type LigneSuiviProps } from "@/kit/ligne-suivi";
@@ -108,17 +109,8 @@ export function LignesSuivies({
   const bannieres = etape === "garde" ? bannieresGarde(visibles) : [];
   return (
     <>
-      {/* Une seule bannière par cause commune, en tête (G1) : les lignes disent ensuite l'action, sans répéter la cause. */}
-      {bannieres.map((b) => (
-        <div key={b.companyId} className={surTuile ? "rounded-tuile bg-action-douce px-3 py-2.5" : "bg-action-douce/60 px-[18px] py-3"}>
-          <p className="text-second font-semibold text-encre">
-            {`Complétez une fois les coordonnées ${noms([b.companyId]) ? deNom(noms([b.companyId])) : "de l'entreprise"} : ${b.n === 1 ? "1 lettre" : `${b.n} lettres`} ${b.debloque ? (b.n === 1 ? "se débloque" : "se débloquent") : b.n === 1 ? "en a besoin" : "en ont besoin"}.`}
-          </p>
-          <Link href={fiches[b.companyId] ?? `/entreprises/${b.companyId}#administratif`} className="inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
-            Compléter la fiche
-          </Link>
-        </div>
-      ))}
+      {/* Une seule bannière pour la cause commune, en tête (G1) : les lignes disent ensuite l'action, sans répéter la cause. */}
+      {bannieres.length > 0 && <BanniereFiches bannieres={bannieres} noms={noms} fiches={fiches} surTuile={surTuile} />}
       {visibles.slice(0, montrees).map((l) => (
         <LigneSuivi
           key={l.cle}
@@ -132,6 +124,62 @@ export function LignesSuivies({
         </BoutonCarte>
       )}
     </>
+  );
+}
+
+/** « 1 lettre se débloque », « 3 lettres en ont besoin ». */
+function lettresQui(n: number, debloque: boolean) {
+  return `${n === 1 ? "1 lettre" : `${n} lettres`} ${debloque ? (n === 1 ? "se débloque" : "se débloquent") : n === 1 ? "en a besoin" : "en ont besoin"}`;
+}
+
+/**
+ * La cause commune des gardés, dite une fois : les coordonnées d'une entreprise (sa fiche) qui manquent à ses lettres. Une
+ * seule bannière, même pour plusieurs entreprises (un lien par fiche) : jamais un mur de bannières au-dessus de la liste.
+ */
+function BanniereFiches({
+  bannieres,
+  noms,
+  fiches,
+  surTuile,
+}: {
+  bannieres: { companyId: string; n: number; debloque: boolean }[];
+  noms: (ids: readonly string[]) => string;
+  fiches: Record<string, string>;
+  surTuile: boolean;
+}) {
+  const lien = (id: string) => fiches[id] ?? `/entreprises/${id}#administratif`;
+  const seule = bannieres.length === 1 ? bannieres[0] : null;
+  const n = bannieres.reduce((t, b) => t + b.n, 0);
+  const debloque = bannieres.every((b) => b.debloque);
+  return (
+    <div className={surTuile ? "rounded-tuile bg-action-douce px-3 py-2.5" : "bg-action-douce/60 px-[18px] py-3"}>
+      <p className="text-second font-semibold text-encre">
+        {seule
+          ? `Complétez une fois les coordonnées ${noms([seule.companyId]) ? deNom(noms([seule.companyId])) : "de l'entreprise"} : ${lettresQui(seule.n, seule.debloque)}.`
+          : `Complétez une fois les coordonnées de ces entreprises : ${lettresQui(n, debloque)}.`}
+      </p>
+      {seule ? (
+        <Link href={lien(seule.companyId)} className="inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
+          Compléter la fiche
+        </Link>
+      ) : (
+        // Sur la tuile d'une colonne étroite, des liens plus serrés : deux par ligne, au lieu d'une pile.
+        <ul className={cn("mt-1 flex flex-wrap", surTuile ? "gap-x-3" : "gap-x-4")}>
+          {bannieres.map((b) => (
+            <li key={b.companyId}>
+              <Link
+                href={lien(b.companyId)}
+                className={cn("inline-flex items-center gap-0.5 font-bold text-action-texte hover:underline", surTuile ? "min-h-11 text-second" : "min-h-12 text-courant")}
+              >
+                {noms([b.companyId]) || "Fiche"}
+                <ChevronRight aria-hidden className="size-4" />
+                <span className="sr-only">{`: compléter la fiche (${lettresQui(b.n, b.debloque)})`}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

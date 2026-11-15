@@ -22,7 +22,10 @@ import { useJob } from "@/app/(app)/(coque)/use-job";
 const ICONES = { lettre: Mail, offre: FileText, relance: Repeat, devis: FileText } as const;
 
 /** Sur un écran large, la barre suit la colonne de la page (760 px), au lieu de traverser tout l'écran. */
-const COLONNE = "min-[760px]:right-[calc(50%-380px)] min-[760px]:left-[calc(50%-380px)] min-[760px]:px-4!";
+// La barre suit la colonne de lecture (760 px) : centrée sur l'écran au téléphone et sur une tablette, centrée à droite du
+// menu de gauche sur ordinateur (--menu-largeur).
+const COLONNE =
+  "min-[760px]:right-[calc(50%-380px)] min-[760px]:left-[calc(50%-380px)] min-[760px]:px-4! lg:right-[calc((100%-var(--menu-largeur)-760px)/2)] lg:left-[calc(var(--menu-largeur)+(100%-var(--menu-largeur)-760px)/2)]";
 
 export function BarreChantier({ ligne, action, aReprendre }: { ligne: LigneChantier; action: ActionSuivante; aReprendre: Reprise | null }) {
   const { garder, ecarter, plusTard, plusTardPossible, changer, etatDe, cochees, noms, nomsLigne, reprendre, reprise, erreurDe } = useDecisions();

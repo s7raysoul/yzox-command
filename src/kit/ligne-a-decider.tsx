@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useId } from "react";
 import { BoutonRond } from "./bouton";
 import { cn } from "./cn";
-import { deciderPuisGarderLeFocus } from "./ligne";
+import { deciderPuisGarderLeFocus, LieuEtCanton } from "./ligne";
 import { Pastille } from "./pastille";
 
 // Ligne à décider v4 (appels d'offres qui ferment, chantiers à trier) : le texte garde toute la largeur de la carte, les ronds
@@ -56,12 +56,7 @@ export function LigneADecider({
   className,
 }: LigneADeciderProps) {
   const id = useId();
-  const titre = (
-    <>
-      {lieu}
-      {canton && <span className="font-normal text-encre-2">{`, ${canton}`}</span>}
-    </>
-  );
+  const titre = <LieuEtCanton lieu={lieu} canton={canton} />;
   return (
     <div
       data-ligne
@@ -78,12 +73,12 @@ export function LigneADecider({
             href={href}
             data-ouvre
             aria-describedby={`${id}-d`}
-            className="min-w-0 text-courant leading-[1.3] font-semibold [overflow-wrap:break-word] after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
+            className="min-w-0 text-courant leading-[1.3] font-semibold hyphens-auto [overflow-wrap:break-word] after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
           >
             {titre}
           </Link>
         ) : (
-          <span className="min-w-0 text-courant leading-[1.3] font-semibold [overflow-wrap:break-word]">{titre}</span>
+          <span className="min-w-0 text-courant leading-[1.3] font-semibold hyphens-auto [overflow-wrap:break-word]">{titre}</span>
         )}
         {delai && (
           <span className={cn("shrink-0 text-right text-courant font-bold whitespace-nowrap", delai.presse ? "text-presse" : "text-encre")}>{delai.texte}</span>
