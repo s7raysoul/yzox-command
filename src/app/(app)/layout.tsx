@@ -11,10 +11,11 @@ import { PaletteProvider } from "./shell/command-palette";
 import { Coque } from "./shell/coque";
 import { EntrepriseProvider } from "./shell/entreprise-choix";
 import { NOM_APPLICATION } from "@/brand/marque";
+import { METADONNEES_OUTIL } from "@/brand/metadonnees";
 
 // Un titre d'onglet par page (« Tri des chantiers — Erigo ») ; l'accueil, du même segment que cette mise en page, pose le sien
 // en entier (le modèle ne s'applique qu'aux segments enfants).
-export const metadata: Metadata = { title: { template: `%s — ${NOM_APPLICATION}`, default: NOM_APPLICATION } };
+export const metadata: Metadata = { ...METADONNEES_OUTIL, title: { template: `%s — ${NOM_APPLICATION}`, default: NOM_APPLICATION } };
 
 /** Réglage d'Affichage de cet appareil (cookies) ; jamais lu par les pages du client, qui n'ont pas de coque. */
 async function reglage() {

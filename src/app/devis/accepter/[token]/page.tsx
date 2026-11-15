@@ -1,10 +1,11 @@
 import { Link2Off } from "lucide-react";
 import type { Metadata, Viewport } from "next";
+import { notFound } from "next/navigation";
 import { cache } from "react";
-import { shortCompanyName } from "@/app/(app)/tri/labels";
 import { Panel } from "@/components/ui/panel";
 import { cn } from "@/components/ui/cn";
-import { ACCEPT_LINK_INVALID, acceptView, type AcceptCompany } from "@/quotes/accept";
+import { acceptView, type AcceptCompany } from "@/quotes/accept";
+import { teteClient, VIEWPORT_CLIENT } from "../../tete-client";
 import { ClientSpace, vitrineStyle } from "./client-space";
 import { NewVersionRequest } from "./message-forms";
 import { ContactSection, EnTete, TitleBlock, containerClass } from "./sections";
@@ -17,26 +18,18 @@ import { ContactSection, EnTete, TitleBlock, containerClass } from "./sections";
 const readView = cache(acceptView);
 
 // Barre du navigateur aux couleurs v3.3 de la page du client, quel que soit le réglage d'Affichage de l'équipe.
-export const viewport: Viewport = {
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f1f2ee" },
-    { media: "(prefers-color-scheme: dark)", color: "#0f1113" },
-  ],
-};
+export const viewport: Viewport = VIEWPORT_CLIENT;
 
 export async function generateMetadata({ params }: { params: Promise<{ token: string }> }): Promise<Metadata> {
   const { token } = await params;
   const view = await readView(token);
   const company = view.company;
-  return {
-    title: company && view.number ? `Devis n° ${view.number} de ${company.name}` : "Votre devis",
-    description: "Consultez et acceptez votre devis en ligne.",
-    robots: { index: false, follow: false },
-    referrer: "no-referrer",
-    // Ajoutée à l'écran d'accueil : le nom de l'entreprise sous l'icône, jamais celui de l'application (la fusion des
-    // métadonnées est superficielle : sans cette clé, la page reprendrait celle de la mise en page racine).
-    appleWebApp: { title: company ? shortCompanyName(company.name) : "Votre devis" },
-  };
+  // Icône de l'onglet et de l'écran d'accueil : le logo de l'entreprise (route ./icone, qui exige ce même lien), s'il existe.
+  return teteClient({
+    titre: company && view.number ? `Devis n° ${view.number} de ${company.name}` : "Votre devis",
+    entreprise: company?.name ?? null,
+    icone: company?.logo ? `/devis/accepter/${token}/icone` : null,
+  });
 }
 
 export default async function QuoteClientPage({ params }: { params: Promise<{ token: string }> }) {
@@ -44,7 +37,9 @@ export default async function QuoteClientPage({ params }: { params: Promise<{ to
   const view = await readView(token);
 
   if (view.state === "invalid") {
-    return view.company ? <InvalidLink company={view.company} number={view.number} token={token} /> : <UnknownLink />;
+    // Jeton inconnu : la page neutre de /devis (../../not-found.tsx), en 404, comme toute adresse mal recopiée.
+    if (!view.company) notFound();
+    return <InvalidLink company={view.company} number={view.number} token={token} />;
   }
   return <ClientSpace view={view} token={token} mode="client" pdfHref={view.pdf ? `/devis/accepter/${token}/pdf` : null} />;
 }
@@ -72,19 +67,6 @@ function InvalidLink({ company, number, token }: { company: AcceptCompany; numbe
           </Panel>
           <ContactSection company={company} number={number} title="Contact" />
         </div>
-      </div>
-    </main>
-  );
-}
-
-/** Jeton inconnu : aucune donnée à montrer, aucune entreprise ni couleur. */
-function UnknownLink() {
-  return (
-    <main className="vitrine flex flex-1 flex-col items-center justify-center px-5 py-12">
-      <div className="w-full max-w-[480px] min-w-0 rounded-panel border border-line bg-surface p-6 sm:p-8">
-        <Link2Off aria-hidden className="size-6 text-muted" />
-        <h1 className="mt-3 font-display text-page-sm text-fg">Ce lien n&apos;est plus valable</h1>
-        <p className="mt-1 text-body text-muted">{ACCEPT_LINK_INVALID}</p>
       </div>
     </main>
   );

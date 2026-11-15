@@ -1,16 +1,19 @@
 import type { Metadata } from "next";
 import { AuthCard } from "../auth-card";
+import { POLICE_CONNEXION } from "../police-connexion";
 import { MessageConnexion } from "../message-connexion";
 import { LoginForm } from "./login-form";
 import { NOM_APPLICATION } from "@/brand/marque";
+import { METADONNEES_OUTIL } from "@/brand/metadonnees";
 
-export const metadata: Metadata = { title: { absolute: `Connexion — ${NOM_APPLICATION}` } };
+export const metadata: Metadata = { ...METADONNEES_OUTIL, title: { absolute: `Connexion — ${NOM_APPLICATION}` } };
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ erreur?: string }> }) {
   const { erreur } = await searchParams;
 
   return (
     <AuthCard
+      police={POLICE_CONNEXION}
       title="Connexion"
       description="Les chantiers à décrocher, chaque matin : mises à l'enquête et appels d'offres en Suisse romande."
       footer={

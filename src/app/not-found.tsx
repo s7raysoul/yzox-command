@@ -1,36 +1,29 @@
-import { SearchX } from "lucide-react";
 import type { Metadata } from "next";
-import { ButtonLink } from "@/components/ui/button";
-import { EmptyState } from "@/components/ui/empty-state";
+import { headers } from "next/headers";
 import { NOM_APPLICATION } from "@/brand/marque";
+import { METADONNEES_OUTIL } from "@/brand/metadonnees";
+import { BoutonLien } from "@/kit/bouton";
+import { ENTETE_ESPACE_CLIENT } from "@/lib/chemins-client";
+import { LienInvalide } from "./devis/lien-invalide";
+import { AuthCard } from "./auth-card";
 
 // Seul not-found dont Next garantit le titre (doc not-found.md, section Metadata) : jamais le seul nom de l'application dans l'onglet.
-export const metadata: Metadata = { title: { absolute: `Page introuvable — ${NOM_APPLICATION}` } };
+export const metadata: Metadata = { ...METADONNEES_OUTIL, title: { absolute: `Page introuvable — ${NOM_APPLICATION}` } };
 
 /**
- * Adresse inconnue, hors de l'application (aucun menu) : une carte centrée. Sans marque, car un client qui recopie mal
- * le lien de son devis peut aussi arriver ici.
+ * Adresse inconnue, hors des pages du client : la page introuvable de l'application, dans son allure (signe Erigo en grand,
+ * carte v4), comme la connexion. Un client n'arrive jamais ici : toute adresse qui commence par /devis, quelle que soit la
+ * casse, mène à la page neutre « Ce lien n'est plus valable » (src/proxy.ts, src/app/devis/not-found.tsx).
+ * Next glisse aussi cette page, invisible, dans les données de chaque page : sous /devis (en-tête posé par le proxy), c'est
+ * la page neutre du client qui y est glissée, pour qu'aucune trace d'Erigo n'arrive chez le client.
  */
-export default function NotFound() {
+export default async function NotFound() {
+  if ((await headers()).get(ENTETE_ESPACE_CLIENT)) return <LienInvalide />;
   return (
-    <main className="flex flex-1 flex-col items-center justify-center px-5 py-12">
-      <div className="w-full max-w-[400px] min-w-0 rounded-panel border border-line bg-surface">
-        <EmptyState
-          icon={<SearchX aria-hidden />}
-          title={
-            <span role="heading" aria-level={1}>
-              Cette page n&apos;existe pas
-            </span>
-          }
-          action={
-            <ButtonLink href="/" variant="primary">
-              Revenir à l&apos;accueil
-            </ButtonLink>
-          }
-        >
-          Le lien est peut-être ancien, ou l&apos;élément a été supprimé.
-        </EmptyState>
-      </div>
-    </main>
+    <AuthCard title="Cette page n'existe pas" description="Le lien est peut-être ancien, ou l'élément a été supprimé.">
+      <BoutonLien href="/" large>
+        Revenir à l&apos;accueil
+      </BoutonLien>
+    </AuthCard>
   );
 }
