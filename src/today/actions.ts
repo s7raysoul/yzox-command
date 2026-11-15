@@ -81,3 +81,47 @@ export async function setWorksStart(
   if (!handled) return { error: "Date enregistrée, mais la question du client n'a pas pu être marquée comme réglée." };
   return { message: "Date enregistrée." };
 }
+
+/**
+ * « Ne pas l'envoyer » (devis prêt jamais envoyé) : le devis est classé perdu et ne revient plus parmi les choses à faire. Il
+ * n'entre ni dans le Suivi ni dans les statistiques (envoyés seulement) ; envoyé plus tard, il rouvre son suivi. avant : son
+ * résultat d'avant, à rendre à undoDismissReadyQuote pour « Annuler ».
+ */
+export async function dismissReadyQuote(quoteId: string): Promise<ActionResult & { avant?: string | null }> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
+  const { data: lu } = await supabase.from("quotes").select("outcome").eq("id", quoteId).maybeSingle();
+  if (!lu) return { error: "Devis introuvable." };
+  const { data, error } = await supabase
+    .from("quotes")
+    .update({ outcome: "perdu", outcome_updated_at: new Date().toISOString() })
+    .eq("id", quoteId)
+    .eq("status", "done")
+    .is("sent_at", null)
+    .or("outcome.is.null,outcome.not.in.(gagne,perdu)")
+    .select("id");
+  if (error) return { error: "Enregistrement impossible." };
+  if (!data?.length) return { error: "Ce devis a déjà été envoyé ou classé." };
+  // La mise en page compte aussi les choses à faire (pastille de l'icône de l'application).
+  revalidatePath("/", "layout");
+  return { message: "Noté : ce devis ne sera pas proposé à l'envoi.", avant: lu.outcome };
+}
+
+/** « Annuler » de « Ne pas l'envoyer » : le devis reprend son résultat d'avant, s'il est toujours classé perdu et jamais envoyé. */
+export async function undoDismissReadyQuote(quoteId: string, avant: string | null): Promise<ActionResult> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
+  const resultats = ["en_attente", "reponse", "visite", "devis"];
+  if (avant !== null && !resultats.includes(avant)) return { error: "Annulation impossible." };
+  const { data, error } = await supabase
+    .from("quotes")
+    .update({ outcome: avant as "en_attente" | "reponse" | "visite" | "devis" | null, outcome_updated_at: new Date().toISOString() })
+    .eq("id", quoteId)
+    .eq("outcome", "perdu")
+    .is("sent_at", null)
+    .select("id");
+  if (error) return { error: "Annulation impossible : réessayez." };
+  if (!data?.length) return { error: "Ce devis a changé entre-temps : rien n'a été annulé." };
+  revalidatePath("/", "layout");
+  return { message: "Le devis revient parmi les choses à faire." };
+}

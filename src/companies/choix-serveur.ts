@@ -25,6 +25,12 @@ const lireEntreprises = cache(async (): Promise<{ actives: EntrepriseChoix[]; lu
   return { actives, lu: true };
 });
 
+/**
+ * Entreprises actives et réussite de la lecture (même lecture que getEntreprisesActives) : un écran qui doit distinguer « aucune
+ * entreprise » d'une lecture manquée (Aujourd'hui) lit ceci.
+ */
+export const getLectureEntreprises: () => Promise<{ actives: EntrepriseChoix[]; lu: boolean }> = cache(async () => lireEntreprises());
+
 /** Entreprises actives, par nom, avec leur sceau (voisines comprises les inactives, comme partout) ; une lecture par requête. */
 export const getEntreprisesActives: () => Promise<EntrepriseChoix[]> = cache(async () => (await lireEntreprises()).actives);
 
