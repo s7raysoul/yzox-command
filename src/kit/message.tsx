@@ -213,6 +213,26 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
  * vient tout de suite après la page. Toujours présente : la zone polie annonce chaque message aux lecteurs d'écran. Elle se pose
  * au-dessus des onglets, de la barre du pouce d'un ancien écran et de la barre d'actions (--onglets-reserve, --bas-reserve).
  */
+/** Le dernier appui (doigt, souris) sur une ligne de liste, et quand : la ligne du geste qui fait paraître un message. */
+let dernierAppui: { ligne: Element; quand: number } | null = null;
+if (typeof document !== "undefined") {
+  document.addEventListener(
+    "pointerdown",
+    (e) => {
+      const ligne = (e.target as Element | null)?.closest?.("[data-ligne]");
+      dernierAppui = ligne ? { ligne, quand: Date.now() } : null;
+    },
+    { capture: true, passive: true },
+  );
+}
+
+/** La ligne du geste qui vient de faire paraître le message : celle de l'élément actif (clavier), sinon du dernier appui récent. */
+function ligneDuGeste(): Element | null {
+  const active = document.activeElement?.closest?.("[data-ligne]");
+  if (active) return active;
+  return dernierAppui && Date.now() - dernierAppui.quand < 3000 ? dernierAppui.ligne : null;
+}
+
 export function ZoneMessages() {
   const contexte = useContext(Contexte);
   if (!contexte) throw new Error("<ZoneMessages> doit être sous <MessagesProvider>.");
@@ -230,22 +250,24 @@ export function ZoneMessages() {
     }
     const mesurer = () => racine.style.setProperty("--message-reserve", `${Math.ceil(el.getBoundingClientRect().height) + 16}px`);
     mesurer();
-    // Au téléphone, une ligne de liste que le message vient couvrir (ses ✕ ✓) remonte juste au-dessus de lui. Mesuré une fois
-    // l'entrée du message finie (250 ms), puis encore après la réponse du serveur, qui redessine la liste et peut la décaler.
-    const remonter = () => {
-      if (!window.matchMedia("(width < 64rem)").matches) return;
+    // Au téléphone, seule la ligne du geste (✕, ✓, « Changer »…) remonte, et seulement si le message la cache vraiment : une
+    // fois, l'entrée du message finie (250 ms), et pas si l'on a fait défiler entre-temps. Dans le cas courant (geste en haut
+    // ou au milieu de l'écran), rien ne bouge.
+    const ligne = ligneDuGeste();
+    const departY = window.scrollY;
+    const minuteur = setTimeout(() => {
+      if (!ligne || !ligne.isConnected || !window.matchMedia("(width < 64rem)").matches) return;
+      if (Math.abs(window.scrollY - departY) > 2) return;
       const m = el.getBoundingClientRect();
-      const couvertes = [...document.querySelectorAll("main [data-ligne]")].map((l) => l.getBoundingClientRect()).filter((r) => r.bottom > m.top && r.top < m.bottom);
-      if (couvertes.length === 0) return;
-      const bas = Math.max(...couvertes.map((r) => r.bottom));
+      const r = ligne.getBoundingClientRect();
+      if (!(r.bottom > m.top && r.top < m.bottom)) return;
       const reduit = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      window.scrollBy({ top: bas - m.top + 8, behavior: reduit ? "auto" : "smooth" });
-    };
-    const minuteurs = [setTimeout(remonter, 300), setTimeout(remonter, 1500)];
+      window.scrollBy({ top: r.bottom - m.top + 8, behavior: reduit ? "auto" : "smooth" });
+    }, 300);
     const observateur = new ResizeObserver(mesurer);
     observateur.observe(el);
     return () => {
-      for (const m of minuteurs) clearTimeout(m);
+      clearTimeout(minuteur);
       observateur.disconnect();
       racine.style.removeProperty("--message-reserve");
     };
