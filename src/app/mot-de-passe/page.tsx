@@ -1,6 +1,6 @@
 import { ChevronLeft } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
+import { BoutonLien } from "@/kit/bouton";
 import { requireUser } from "@/lib/auth";
 import { AuthCard } from "../auth-card";
 import { PasswordForm } from "./password-form";
@@ -17,10 +17,9 @@ export default async function PasswordPage() {
       title="Choisissez votre mot de passe"
       description={`Compte ${user.email ?? ""}`}
       footer={
-        <Link href="/" className="inline-flex h-(--control-h) items-center gap-1 rounded-control px-2 text-small font-medium text-muted hover:text-fg">
-          <ChevronLeft aria-hidden />
+        <BoutonLien href="/" variante="discret" taille="compacte" icone={ChevronLeft}>
           Retour à l&apos;accueil
-        </Link>
+        </BoutonLien>
       }
     >
       <PasswordForm email={user.email ?? ""} />

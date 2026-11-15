@@ -1,10 +1,10 @@
 "use client";
 
 import { useActionState } from "react";
-import { FormMessage } from "@/components/ui/field";
 import { Bouton } from "@/kit/bouton";
 import { Champ } from "@/kit/champ";
 import { PASSWORD_MIN } from "@/team/rules";
+import { MessageConnexion } from "../message-connexion";
 import { setPassword, type PasswordState } from "./actions";
 
 export function PasswordForm({ email }: { email: string }) {
@@ -24,7 +24,7 @@ export function PasswordForm({ email }: { email: string }) {
         minLength={PASSWORD_MIN}
       />
       <Champ label="Confirmation" name="confirmation" type="password" autoComplete="new-password" required minLength={PASSWORD_MIN} />
-      {state?.error && <FormMessage>{state.error}</FormMessage>}
+      {state?.error && <MessageConnexion>{state.error}</MessageConnexion>}
       <Bouton type="submit" large enCours={pending}>
         {pending ? "Enregistrement…" : "Enregistrer le mot de passe"}
       </Bouton>
