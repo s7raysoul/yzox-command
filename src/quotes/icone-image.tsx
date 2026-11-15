@@ -10,8 +10,11 @@ import type { Logo } from "./logo";
 
 const ENTETES_PRIVES = { "Content-Type": "image/png", "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff", "X-Robots-Tag": "noindex" };
 
-/** Icônes déjà dessinées, par contenu du logo (empreinte) : un logo n'est redessiné qu'une fois par serveur. */
-const DEJA_DESSINEES = new Map<string, ArrayBuffer>();
+/**
+ * Icônes déjà dessinées, par contenu du logo (empreinte) : un logo n'est dessiné qu'une fois par serveur. Un logo qui ne se
+ * dessine pas (contenu tronqué ou abîmé derrière un en-tête lisible) est retenu aussi (null) : jamais retenté à chaque appel.
+ */
+const DEJA_DESSINEES = new Map<string, ArrayBuffer | null>();
 const DESSINS_MAX = 64;
 
 /** Pas d'icône : réponse vide, la même pour un lien inconnu, une entreprise sans logo et un logo trop grand. */
@@ -19,7 +22,7 @@ export function sansIcone() {
   return new Response(null, { status: 404, headers: { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex" } });
 }
 
-async function dessiner(logo: Logo) {
+export async function dessiner(logo: Logo) {
   const { width, height } = logoDansLeCarre(logo);
   const src = `data:image/${logo.format === "png" ? "png" : "jpeg"};base64,${logo.data.toString("base64")}`;
   const image = new ImageResponse(
@@ -34,14 +37,20 @@ async function dessiner(logo: Logo) {
   return image.arrayBuffer();
 }
 
-export async function iconeDuLogo(logo: Logo) {
+/** Réponse de l'icône ; dessin : remplaçable par les essais. Jamais d'erreur 500 : un dessin qui échoue donne « sans icône ». */
+export async function iconeDuLogo(logo: Logo, dessin: (logo: Logo) => Promise<ArrayBuffer> = dessiner) {
   if (!iconePossible(logo)) return sansIcone();
   const cle = createHash("sha256").update(logo.data).digest("hex");
   let png = DEJA_DESSINEES.get(cle);
-  if (!png) {
-    png = await dessiner(logo);
+  if (png === undefined) {
+    try {
+      png = await dessin(logo);
+    } catch (e) {
+      console.error("Icône au logo impossible à dessiner (logo abîmé ?)", e instanceof Error ? e.message : e);
+      png = null;
+    }
     if (DEJA_DESSINEES.size >= DESSINS_MAX) DEJA_DESSINEES.delete(DEJA_DESSINEES.keys().next().value!);
     DEJA_DESSINEES.set(cle, png);
   }
-  return new Response(png, { headers: ENTETES_PRIVES });
+  return png ? new Response(png, { headers: ENTETES_PRIVES }) : sansIcone();
 }
