@@ -4,7 +4,6 @@ import { ChevronRight, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { actionGarde, aRendre, bannieresGarde, echeanceLigne, etatContacte, besoinFiche, etatDevis, lienChantier, nomDevis, nomLigne, RAISONS_ECART, type AutreListe } from "@/chantiers/chantiers";
-import { deNom } from "@/chantiers/aujourdhui";
 import { texteEnvoi } from "@/offers/texte-envoi";
 import type { EtatsEnvoi } from "@/chantiers/envois-suspens";
 import { majuscule, montantProvisoire, titreAffiche } from "@/chantiers/aujourdhui";
@@ -164,12 +163,12 @@ function BanniereFiches({
     <div className={surTuile ? "rounded-tuile bg-action-douce px-3 py-2.5" : "bg-action-douce/60 px-[18px] py-3"}>
       <p className="text-second font-semibold text-encre">
         {seule
-          ? `Complétez une fois les coordonnées ${noms([seule.companyId]) ? deNom(noms([seule.companyId])) : "de l'entreprise"} : ${besoinFiche(seule.n, seule.offres, seule.debloque)}.`
-          : `Complétez une fois les coordonnées de ces entreprises : ${besoinFiche(n, offres, debloque)}.`}
+          ? `${majuscule(besoinFiche(seule.n, seule.offres, seule.debloque, noms([seule.companyId]) || null))}.`
+          : `${majuscule(besoinFiche(n, offres, debloque))} :`}
       </p>
       {seule ? (
         <Link href={lien(seule.companyId)} className="inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
-          Compléter la fiche
+          Compléter la fiche, une fois
         </Link>
       ) : (
         // Sur la tuile d'une colonne étroite, des liens plus serrés : deux par ligne, au lieu d'une pile.

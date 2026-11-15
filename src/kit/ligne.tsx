@@ -60,7 +60,7 @@ export function deciderPuisGarderLeFocus(event: React.MouseEvent<HTMLButtonEleme
 /**
  * Le lieu d'une ligne et son canton (« Corcelles - Cormondrèche, NE »). Un nom de lieu ne se coupe jamais en son milieu
  * (« Payer-ne ») : chaque mot passe à la ligne entier, et un mot plus large que la colonne se tronque avec « … » (son nom
- * entier reste lu et dans l'infobulle). Le canton suit le dernier mot, jamais seul en début de ligne.
+ * entier reste lu et dans l'infobulle). La virgule reste collée au dernier mot ; faute de place, le canton passe dessous.
  */
 export function LieuEtCanton({ lieu, canton }: { lieu: string; canton?: string | null }) {
   const mots = lieu.split(/\s+/).filter(Boolean);
@@ -71,10 +71,17 @@ export function LieuEtCanton({ lieu, canton }: { lieu: string; canton?: string |
           {i > 0 && " "}
           <span className="inline-block max-w-full truncate align-top">
             {mot}
-            {i === mots.length - 1 && canton && <span className="font-normal text-encre-2">{`, ${canton}`}</span>}
+            {i === mots.length - 1 && canton && <span className="font-normal text-encre-2">,</span>}
           </span>
         </Fragment>
       ))}
+      {/* Le canton, après la virgule collée au nom : faute de place, il passe dessous (« Carouge, » puis « GE »), jamais coupé. */}
+      {canton && (
+        <>
+          {" "}
+          <span className="inline-block font-normal whitespace-nowrap text-encre-2">{canton}</span>
+        </>
+      )}
     </span>
   );
 }

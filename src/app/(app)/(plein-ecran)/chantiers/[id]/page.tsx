@@ -358,6 +358,7 @@ function LeChantier({ ligne, fiche, noms, offre }: { ligne: LigneChantier | null
         <Info icone={Users}>
           {(() => {
             const garde = Boolean(ligne?.etape && ligne.etape !== "nouveau");
+            const decide = fiche.decision?.decision === "garder" || Boolean(fiche.message) || fiche.brouillons.some((d) => d.status === "envoye" && !envoiEnSuspens(d));
             const principales = concernees.filter((e) => (garde ? pour.has(e.id) : e.cochee));
             const aussi = concernees.filter((e) => !principales.includes(e));
             const liste = (es: typeof concernees) => es.map((e) => noms.get(e.id)!).join(", ");
@@ -365,7 +366,9 @@ function LeChantier({ ligne, fiche, noms, offre }: { ligne: LigneChantier | null
               <>
                 {principales.length > 0 && (
                   <p>
-                    <b className="font-semibold">{garde ? "Gardé pour : " : "Proposé à : "}</b>
+                    {/* « Gardé pour » seulement si quelqu'un l'a gardé (décision, envoi, lettre commune) ; une lettre préparée
+                        automatiquement ne dit que pour qui elle est (B1). */}
+                    <b className="font-semibold">{!garde ? "Proposé à : " : decide ? "Gardé pour : " : "Préparé pour : "}</b>
                     {liste(principales)}
                   </p>
                 )}

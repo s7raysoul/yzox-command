@@ -316,9 +316,9 @@ test("bannière des coordonnées : l'entreprise de la lettre, jamais la premièr
   const multi = ligne({ cle: "a", etape: "garde", sorte: "appel_offres", entreprises: ["c1", "c9"], lettre: { id: "d9", sorte: "offre", manques: m } });
   assert.deepEqual(bannieresGarde([multi], { d9: "c9" }), [{ companyId: "c9", n: 1, offres: 1, debloque: true }]);
   assert.deepEqual(bannieresGarde([multi]), [], "entreprise de la lettre inconnue et plusieurs entreprises : on ne devine pas");
-  assert.equal(besoinFiche(5, 5, false), "5 offres en ont besoin");
-  assert.equal(besoinFiche(1, 0, true), "1 lettre se débloque");
-  assert.equal(besoinFiche(3, 1, false), "3 lettres et offres en ont besoin");
+  assert.equal(besoinFiche(5, 5, false), "5 offres attendent vos coordonnées");
+  assert.equal(besoinFiche(1, 0, true, "Menuiserie"), "1 lettre attend les coordonnées de Menuiserie, rien d'autre");
+  assert.equal(besoinFiche(3, 1, false, "Uniform"), "3 lettres et offres attendent les coordonnées d'Uniform");
 });
 
 test("lettres et offres bloquées : la phrase relie le compte d'Aujourd'hui à celui de la bannière (B3)", async () => {
@@ -337,9 +337,12 @@ test("devis : une seule forme, le lieu, puis « devis n° », puis le client (B2
   const { nomDevis, phraseEtat } = await import("./chantiers");
   const devis = { numero: "2026-001", statut: "brouillon", ht: 136.8, ttc: null, prixManquants: 1 } as unknown as LigneChantier["devis"];
   const l = ligne({ etape: "devis", sorte: "devis_plans", commune: "[Essai] Lieu", client: "[Essai] Client", devis });
-  assert.deepEqual(nomDevis(l), { lieu: "[Essai] Lieu", suite: "devis n° 2026-001, [Essai] Client" });
-  assert.deepEqual(nomDevis({ ...l, commune: null }), { lieu: "[Essai] Client", suite: "devis n° 2026-001" });
-  assert.match(phraseEtat(l, JOUR, ""), /^Devis n° 2026-001, \[Essai\] Client : /);
+  // « n° 2026-001 » insécable : espace insécable après « n° », tiret entouré de liants invisibles.
+  const visible = (t: string) => t.replace(/\u00a0/g, " ").replace(/\u2060/g, "");
+  assert.deepEqual(nomDevis(l), { lieu: "[Essai] Lieu", suite: "devis n°\u00a02026\u2060-\u2060001, [Essai] Client" });
+  assert.equal(visible(nomDevis({ ...l, commune: null }).suite), "devis n° 2026-001");
+  assert.equal(nomDevis({ ...l, commune: null }).lieu, "[Essai] Client");
+  assert.match(visible(phraseEtat(l, JOUR, "")), /^Devis n° 2026-001, \[Essai\] Client : /);
 });
 
 test("écritures propres : commune sans canton recopié, adresse sans commune répétée, téléphones lisibles, devis lieu puis client (M6)", async () => {

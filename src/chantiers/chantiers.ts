@@ -1,4 +1,5 @@
 import {
+  deNom,
   ecartJours,
   heureDelaiOffre,
   jourDelaiOffre,
@@ -171,7 +172,8 @@ export const VIDE_ETAPE: Record<Etape, { titre: string; texte: string }> = {
 export function nomDevis(l: Pick<LigneChantier, "commune" | "client" | "titre" | "devis">): { lieu: string; suite: string } {
   const client = nomClient(l.client);
   const lieu = l.commune ?? client ?? l.titre ?? "Devis";
-  const numero = l.devis?.numero ? `devis n° ${l.devis.numero}` : "devis";
+  // « n° 2026-001 » ne se coupe jamais (espace insécable, tiret collé par des liants invisibles).
+  const numero = l.devis?.numero ? `devis n°\u00a0${l.devis.numero.replace(/-/g, "\u2060-\u2060")}` : "devis";
   return { lieu, suite: [numero, l.commune ? client : null].filter(Boolean).join(", ") };
 }
 
@@ -365,10 +367,12 @@ export function bannieresGarde(
  * « 1 offre se débloque », « 3 lettres en ont besoin », « 2 lettres et offres en ont besoin » : le mot juste selon ce qui
  * attend les coordonnées (offres : combien de ces n sont des offres).
  */
-export function besoinFiche(n: number, offres: number, debloque: boolean) {
+export function besoinFiche(n: number, offres: number, debloque: boolean, entreprise?: string | null) {
   const mot = offres === n ? "offre" : offres === 0 ? "lettre" : null;
   const quoi = mot ? `${n} ${mot}${n > 1 ? "s" : ""}` : `${n} lettres et offres`;
-  return `${quoi} ${debloque ? (n === 1 ? "se débloque" : "se débloquent") : n === 1 ? "en a besoin" : "en ont besoin"}`;
+  // Les mêmes mots qu'Aujourd'hui (« Dont 5 offres qui attendent vos coordonnées ») ; deux lignes au plus dans une colonne.
+  const qui = entreprise ? `les coordonnées ${deNom(entreprise)}` : "vos coordonnées";
+  return `${quoi} ${n > 1 ? "attendent" : "attend"} ${qui}${debloque ? ", rien d'autre" : ""}`;
 }
 
 /**
