@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ICONE_PIXELS_MAX, iconePossible, logoDansLeCarre } from "./icone";
-import { iconeDuLogo } from "./icone-image";
+import { ECHEC_RETENU_MS, iconeDuLogo } from "./icone-image";
 import { imageSize } from "./logo";
 
 /** Début d'un PNG (signature et en-tête IHDR) qui déclare ces dimensions : aucune image n'est fabriquée. */
@@ -84,4 +84,35 @@ test("icône : un dessin qui échoue donne « sans icône », et l'échec est re
     console.error = erreurs;
   }
   assert.equal(essais, 1);
+});
+
+test("icône : un échec du dessin est retenu dix minutes, puis retenté ; un succès est gardé sans limite", async () => {
+  const logo = imageSize(Buffer.concat([PNG, Buffer.from("échec passager, empreinte à part")]))!;
+  let heure = 1_000_000;
+  const maintenant = () => heure;
+  let essais = 0;
+  let enPanne = true;
+  const dessin = async () => {
+    essais += 1;
+    if (enPanne) throw new Error("moteur pas prêt");
+    return new Uint8Array([137, 80, 78, 71]).buffer;
+  };
+  const erreurs = console.error;
+  console.error = () => {};
+  try {
+    assert.equal((await iconeDuLogo(logo, dessin, maintenant)).status, 404);
+    enPanne = false;
+    heure += ECHEC_RETENU_MS - 1;
+    assert.equal((await iconeDuLogo(logo, dessin, maintenant)).status, 404, "encore retenu");
+    assert.equal(essais, 1);
+    heure += 1;
+    assert.equal((await iconeDuLogo(logo, dessin, maintenant)).status, 200, "retenté après dix minutes");
+    assert.equal(essais, 2);
+    heure += 1000 * ECHEC_RETENU_MS;
+    enPanne = true;
+    assert.equal((await iconeDuLogo(logo, dessin, maintenant)).status, 200, "succès gardé");
+    assert.equal(essais, 2);
+  } finally {
+    console.error = erreurs;
+  }
 });
