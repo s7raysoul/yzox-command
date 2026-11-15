@@ -63,8 +63,10 @@ function logoSrc(company: AcceptCompany) {
 }
 
 /**
- * En-tête de l'entreprise : son logo sur une plaque blanche (vu comme sur le devis imprimé, dans les deux modes), sinon
- * son sceau, et son nom. Sur ordinateur, le numéro du devis à droite. Jamais le nom de l'application.
+ * En-tête de l'entreprise. Avec un logo : le logo seul, assez grand pour se lire (48 px de haut au plus au téléphone, 56 px
+ * sur ordinateur, 180 / 240 px de large au plus, proportions gardées), sur sa plaque blanche (vu comme sur le devis imprimé,
+ * dans les deux modes) ; il porte déjà le nom, qui n'est pas répété (il reste lu, en texte de remplacement). Sans logo : le
+ * sceau et le nom. Sur ordinateur, le numéro du devis à droite. Jamais le nom de l'application.
  */
 export function EnTete({ company, number }: { company: AcceptCompany; number?: string | null }) {
   const logo = logoSrc(company);
@@ -73,14 +75,16 @@ export function EnTete({ company, number }: { company: AcceptCompany; number?: s
       <div className={cn(containerClass, "flex min-h-16 items-center justify-between gap-4 py-2")}>
         <div className="flex min-w-0 items-center gap-3">
           {logo ? (
-            <span className="inline-flex shrink-0 rounded-row bg-white p-1.5">
+            <span className="inline-flex min-w-0 shrink rounded-row bg-white p-1.5 lg:p-1">
               {/* eslint-disable-next-line @next/next/no-img-element -- logo privé, transmis dans la page */}
-              <img src={logo} alt="" className="block h-auto max-h-9 w-auto max-w-[96px] object-contain sm:max-w-[132px]" />
+              <img src={logo} alt={company.name} className="block h-auto max-h-12 w-auto max-w-[180px] object-contain lg:max-h-14 lg:max-w-[240px]" />
             </span>
           ) : (
-            <Sceau letters={company.mark} material={company.material} size={40} />
+            <>
+              <Sceau letters={company.mark} material={company.material} size={40} />
+              <p className="min-w-0 font-display text-section break-words text-fg">{company.name}</p>
+            </>
           )}
-          <p className="min-w-0 font-display text-section break-words text-fg">{company.name}</p>
         </div>
         {number && <p className="hidden shrink-0 text-small text-muted tabular-nums lg:block">Devis n° {number}</p>}
       </div>
