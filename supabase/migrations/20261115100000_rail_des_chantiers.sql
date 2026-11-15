@@ -551,8 +551,10 @@ as $$
     case when f.rang = 0 then f.hors end,
     f.rang,
     f.sous_etat,
-    -- Un chantier gardé dont la fenêtre est fermée ne part plus (draft_readiness le refuse aussi) : délai passé.
-    case when f.rang = 2 and coalesce(f.ferme, false) then 'delai_passe' else f.blocage end,
+    -- Un chantier gardé sans lettre, fenêtre fermée : délai passé. Un brouillon dont la fenêtre est fermée le dit déjà
+    -- (draft_readiness le refuse) ; un message commun, que l'application laisse partir après la fenêtre, garde le sien.
+    case when f.rang = 2 and coalesce(f.ferme, false) and not f.a_relire and (f.blocage is null or f.blocage = 'lettre_a_preparer')
+      then 'delai_passe' else f.blocage end,
     f.company_ids,
     f.d_sorte,
     f.p_canton,

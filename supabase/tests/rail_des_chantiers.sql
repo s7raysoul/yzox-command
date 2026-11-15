@@ -203,7 +203,8 @@ from (values
   ('00000000-0000-4000-8000-000000000014', 'P14 réserve', 'enquete', 'Vevey', 'Bureau Essai SA', 20, 10, false),
   ('00000000-0000-4000-8000-000000000015', 'P15 en bloc', 'enquete', 'Vevey', null, 3, 0, false),
   ('00000000-0000-4000-8000-000000000016', 'P16 gardé, délai passé', 'appel_offres', 'Vevey', null, -2, 30, false),
-  ('00000000-0000-4000-8000-000000000017', 'P17 relance à valider', 'enquete', 'Vevey', 'Bureau Essai SA', 10, 0, false)
+  ('00000000-0000-4000-8000-000000000017', 'P17 relance à valider', 'enquete', 'Vevey', 'Bureau Essai SA', 10, 0, false),
+  ('00000000-0000-4000-8000-000000000018', 'P18 message prêt, enquête finie', 'enquete', 'Vevey', 'Bureau Essai SA', -2, 20, false)
 ) as x(id, ref, kind, commune, architecte, jours, age, qna);
 
 insert into public.project_analyses (project_id, summary, size, trades, model)
@@ -243,6 +244,10 @@ insert into public.project_contacts (id, project_id, lead_company_id, company_id
   ('00000000-0000-4000-8000-0000000000c7', '00000000-0000-4000-8000-000000000007', '00000000-0000-4000-8000-0000000000e1',
    '{00000000-0000-4000-8000-0000000000e1,00000000-0000-4000-8000-0000000000f1}', 'email', '[Essai] Bureau', 'essai@example.invalid',
    'envoye', now() - interval '2 days', 'app');
+-- P18 : message commun prêt (F), enquête finie : il peut encore partir, il n'est pas « délai passé ».
+insert into public.project_contacts (project_id, lead_company_id, company_ids, channel, recipient_name, recipient_email, status, content) values
+  ('00000000-0000-4000-8000-000000000018', '00000000-0000-4000-8000-0000000000f1', '{00000000-0000-4000-8000-0000000000f1}', 'email',
+   '[Essai] Bureau Dix-huit', 'essai18@example.invalid', 'pret', '{"email_subject": "[Essai] Objet", "email_body": "[Essai] Texte complet."}');
 insert into public.offer_drafts (project_id, company_id, kind, status, content, sent_at, outcome, next_action_on, contact_id, group_member) values
   ('00000000-0000-4000-8000-000000000007', '00000000-0000-4000-8000-0000000000e1', 'prise_de_contact', 'envoye', '{}',
    now() - interval '2 days', 'en_attente', (select today from t_ctx) + 5, '00000000-0000-4000-8000-0000000000c7', false),
@@ -294,6 +299,11 @@ begin
   -- Gardé, appel d'offres dont le délai est passé : délai passé, pas à rendre.
   select * into r from t_essai where portee = 'toutes' and titre = '[Essai] P16 gardé, délai passé';
   assert r.etape = 'garde' and r.blocage = 'delai_passe' and not r.a_rendre, format('P16 : %s', row_to_json(r));
+
+  -- Message commun prêt, enquête finie : Gardé, à relire, sans « délai passé » ; écrit par F seulement.
+  select * into r from t_essai where portee = 'toutes' and titre = '[Essai] P18 message prêt, enquête finie';
+  assert r.etape = 'garde' and r.a_relire and r.blocage is null and r.sous_etat = 'pret' and r.company_ids = array[f],
+    format('P18 : %s', row_to_json(r));
 
   -- Lettre prête (F) : Gardé et à relire ; pour E, le chantier est encore Nouveau.
   select * into r from t_essai where portee = 'toutes' and titre = '[Essai] P4 lettre prête';
