@@ -1592,6 +1592,11 @@ isOneToOne: true
 "tri_empreinte_cibles":
 { Args: { "p_brouillons": (string)[],"p_notes": (number)[],"p_projets": (string)[] }; Returns: string
                            },
+"tri_gestes_du_jour":
+{ Args: { "p_entreprise"?: string,"p_jour"?: string }; Returns: {
+              "decided_at": string,"decision": string,"geste": string,"reason": string
+            }[]
+                           },
 "tri_mettre_de_cote":
 { Args: { "p_company_ids"?: (string)[],"p_project_ids": (string)[],"p_regle": string }; Returns: Json
                            },

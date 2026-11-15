@@ -45,7 +45,10 @@ begin
   g := public.tri_decider(p, array[a], 'garder');
   assert pg_temp.etape(p, array[a]) = 'garde', 'gardé pour A';
   assert pg_temp.etape(p, array[b]) = 'nouveau' and 'a_trier' = any (pg_temp.listes(p, array[b])), 'B : encore à trier, dans chantiers_rail';
-  assert (select encore_a_trier_pour = array[b] from public.chantiers_rail() r where r.project_id = p), 'Toutes : encore à trier pour B';
+  -- Lot 13 (Nouveau sans seuil) : avec toutes, encore à trier pour B et pour toute autre entreprise active qui n'a rien
+  -- décidé (les vraies aussi) ; jamais pour A.
+  assert (select encore_a_trier_pour @> array[b] and not (a = any (encore_a_trier_pour)) from public.chantiers_rail() r where r.project_id = p),
+    'Toutes : encore à trier pour B';
   -- Ce que la lettre de A vérifie avant de s'enregistrer (gardePourEntreprise) : gardé pour A, pas pour B.
   assert (select decision from public.project_company_triage where project_id = p and company_id = a) = 'garder', 'ligne de A';
   assert not exists (select 1 from public.project_company_triage where project_id = p and company_id = b), 'rien pour B';
@@ -74,7 +77,8 @@ begin
 
   -- 4. « Toutes » : écarter pour tout le groupe (A et B), puis annuler.
   g := public.tri_decider(p, array[a, b], 'ecarter', 'carnet_plein');
-  assert pg_temp.etape(p, null) = 'ecarte', 'écarté pour tout le groupe';
+  -- Lot 13 : « tout le groupe » de l'essai (A et B) ; avec toutes, les vraies entreprises l'ont encore à trier.
+  assert pg_temp.etape(p, array[a, b]) = 'ecarte', 'écarté pour tout le groupe';
   perform public.tri_annuler_geste((g ->> 'geste')::uuid);
   assert pg_temp.etape(p, array[a]) = 'garde' and pg_temp.etape(p, array[b]) = 'nouveau', 'retour exact';
 
