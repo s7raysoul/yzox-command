@@ -768,6 +768,46 @@ begin
 end;
 $$;
 
+-- 6 quinquies. L'auteur de la décision d'avant a quitté l'équipe : l'annulation remet la décision d'avant, sans auteur.
+reset role;
+insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data) values
+  ('e5a40000-0000-4000-8000-00000000a005', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'essai-tri-5@exemple.local', '{"full_name":"[Essai] Membre parti"}');
+update public.profiles set role = 'membre' where id = 'e5a40000-0000-4000-8000-00000000a005';
+insert into public.projects (id, source, source_ref, kind, canton, commune, title, architect, inquiry_end)
+values ('00000000-0000-4000-8000-0000000022b4', 'vd_camac', '[Essai] V4', 'enquete', 'VD', 'Vevey', '[Essai] V4 auteur d''avant parti',
+  'Bureau Essai SA', (now() at time zone 'Europe/Zurich')::date + 20);
+insert into public.project_analyses (project_id, summary, size, trades, model)
+values ('00000000-0000-4000-8000-0000000022b4', '[Essai]', 'petit', '[{"cfc": "9911", "confidence": "haute"}]', '[Essai]');
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"e5a40000-0000-4000-8000-00000000a005","role":"authenticated"}', true);
+do $$
+begin
+  perform public.tri_decider('00000000-0000-4000-8000-0000000022b4', array['00000000-0000-4000-8000-0000000021a0'::uuid], 'ecarter', 'trop_loin');
+end;
+$$;
+select set_config('request.jwt.claims', '{"sub":"e5a40000-0000-4000-8000-00000000a002","role":"authenticated"}', true);
+do $$
+begin
+  perform set_config('erigo.essai_geste_b',
+    public.tri_decider('00000000-0000-4000-8000-0000000022b4', array['00000000-0000-4000-8000-0000000021a0'::uuid], 'garder') ->> 'geste', true);
+end;
+$$;
+reset role;
+delete from auth.users where id = 'e5a40000-0000-4000-8000-00000000a005';
+set local role authenticated;
+do $$
+declare
+  u jsonb;
+begin
+  u := public.tri_annuler_geste(current_setting('erigo.essai_geste_b')::uuid);
+  assert (u ->> 'n')::int = 1, 'annulation malgré l''auteur d''avant parti';
+  assert (select decision = 'ecarter' and decided_by is null from public.project_company_triage
+          where project_id = '00000000-0000-4000-8000-0000000022b4' and company_id = '00000000-0000-4000-8000-0000000021a0'),
+    'décision d''avant remise, sans auteur';
+end;
+$$;
+select set_config('request.jwt.claims', '{"sub":"e5a40000-0000-4000-8000-00000000a001","role":"authenticated"}', true);
+
 -- 8. La promesse centrale : chaque nombre est le nombre de lignes de sa liste, pour toutes les entreprises, chacune, et A
 -- avec B ; encore_a_trier compris.
 do $$

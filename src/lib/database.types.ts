@@ -1160,7 +1160,7 @@ isOneToOne: true
                   ]
                 },"notes_par_entreprise": {
                   Row: {
-                    "code": string | null,"company_id": string,"confiance": string | null,"hors_zone": boolean | null,"hors_zone_raison": string | null,"motif": string | null,"note": number | null,"project_id": string,"raison": string | null
+                    "code": string | null,"company_id": string,"confiance": string | null,"departage": number | null,"hors_choix": boolean | null,"hors_zone": boolean | null,"mention": string | null,"motif": string | null,"note": number | null,"project_id": string,"raison": string | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -1343,6 +1343,19 @@ isOneToOne: true
               "canton": string,"commune": string,"heading": string,"id": string,"kind": string,"lat": number,"lon": number,"score": number,"window_end": string
             }[]
                            },
+"note_codes_larges":
+{ Args: Record<PropertyKey, never>; Returns: (string)[]
+                           },
+"note_exclusions":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "code": string,"fiche": string,"motif": string,"sauf": string,"sur": string
+            }[]
+                           },
+"note_familles":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "codes": (string)[],"fiche": string,"nom": string
+            }[]
+                           },
 "outcome_stats":
 { Args: { "p_since": string }; Returns: {
               "dimension": string,"key": string,"lost": number,"prepared": number,"quotes": number,"replies": number,"sent": number,"won": number,"won_amount": number
@@ -1374,6 +1387,9 @@ isOneToOne: true
 { Args: { "p_alertable": boolean,"p_kind": string,"p_quote_id": string }; Returns: {
               "alert": boolean,"views": number
             }[]
+                           },
+"regler_collecte_du_matin":
+{ Args: { "p_active": boolean,"p_auteur": string }; Returns: Json
                            },
 "search_communes":
 { Args: { "p_limit"?: number,"p_term": string }; Returns: {

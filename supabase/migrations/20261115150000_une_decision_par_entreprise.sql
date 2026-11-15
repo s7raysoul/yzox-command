@@ -70,13 +70,14 @@
 -- transaction. Fichier non rejouable : une correction passe par le script qui défait la migration.
 --
 -- Défaire la v4.0, dans cet ordre, chaque script dans SQL Editor de Supabase (fichier entier, une seule exécution) :
---   1. docs/defaire/20261115170000_collecte_du_matin.sql ;
---   2. docs/defaire/20261115160000_nom_court_fs_chauffage.sql ;
---   3. docs/defaire/20261115150000_une_decision_par_entreprise.sql (ce lot) ;
---   4. docs/defaire/20261115140000_nom_court_fs_carrelage.sql ;
---   5. docs/defaire/20261115120000_pertinence_code_exact.sql ;
---   6. docs/defaire/20261115110000_lignes_du_rail.sql ;
---   7. docs/defaire/20261115100000_rail_des_chantiers.sql.
+--   1. docs/defaire/20261115180000_note_par_entreprise.sql ;
+--   2. docs/defaire/20261115170000_collecte_du_matin.sql ;
+--   3. docs/defaire/20261115160000_nom_court_fs_chauffage.sql ;
+--   4. docs/defaire/20261115150000_une_decision_par_entreprise.sql (ce lot) ;
+--   5. docs/defaire/20261115140000_nom_court_fs_carrelage.sql ;
+--   6. docs/defaire/20261115120000_pertinence_code_exact.sql ;
+--   7. docs/defaire/20261115110000_lignes_du_rail.sql ;
+--   8. docs/defaire/20261115100000_rail_des_chantiers.sql.
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- La table
@@ -1762,7 +1763,10 @@ begin
         decision = v_avant.decision, reason = v_avant.reason, note = v_avant.note, snooze_until = v_avant.snooze_until,
         snooze_until_permit = v_avant.snooze_until_permit, liasse = v_avant.liasse, liasse_regle = v_avant.liasse_regle,
         geste = v_avant.geste, geste_n = v_avant.geste_n, origine = v_avant.origine, avant = v_avant.avant,
-        brouillons = v_avant.brouillons, decided_by = v_avant.decided_by, decided_at = v_avant.decided_at
+        brouillons = v_avant.brouillons,
+        -- L'auteur d'avant, seulement si son compte existe encore (sinon vide, comme la clé étrangère le ferait).
+        decided_by = case when exists (select 1 from auth.users u where u.id = v_avant.decided_by) then v_avant.decided_by end,
+        decided_at = v_avant.decided_at
       where l.id = v_l.id;
     end if;
     v_n := v_n + 1;

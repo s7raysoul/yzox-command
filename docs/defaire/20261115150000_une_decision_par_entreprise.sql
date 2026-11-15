@@ -11,9 +11,9 @@
 -- l'ancien Tri et la v4.0 d'avant ce lot montrent ensuite. Les décisions de l'ancien chemin n'ont jamais quitté
 -- project_triage : elles restent telles quelles.
 --
--- Ordre pour défaire toute la v4.0 : 20261115170000_collecte_du_matin.sql, 20261115160000_nom_court_fs_chauffage.sql,
--- puis ce script, puis 20261115140000_nom_court_fs_carrelage.sql, 20261115120000_pertinence_code_exact.sql,
--- 20261115110000_lignes_du_rail.sql, 20261115100000_rail_des_chantiers.sql.
+-- Ordre pour défaire toute la v4.0 : 20261115180000_note_par_entreprise.sql, 20261115170000_collecte_du_matin.sql,
+-- 20261115160000_nom_court_fs_chauffage.sql, puis ce script, puis 20261115140000_nom_court_fs_carrelage.sql,
+-- 20261115120000_pertinence_code_exact.sql, 20261115110000_lignes_du_rail.sql, 20261115100000_rail_des_chantiers.sql.
 -- Lancé quand une migration plus récente est en place, ou après celui du lot 1c (20261115110000), il s'arrête sur une
 -- erreur claire, sans rien changer.
 --

@@ -37,34 +37,71 @@ declare
   m constant uuid := 'e5a40000-0000-4000-8000-00000000f002';
   r public.app_settings;
   avant public.app_settings;
+  j jsonb;
 begin
+  assert has_function_privilege('service_role', 'public.regler_collecte_du_matin(boolean, uuid)', 'execute')
+    and not has_function_privilege('authenticated', 'public.regler_collecte_du_matin(boolean, uuid)', 'execute')
+    and not has_function_privilege('anon', 'public.regler_collecte_du_matin(boolean, uuid)', 'execute'), 'clé de service seulement';
   select * into avant from public.app_settings;
 
-  -- Arrêtée par le client admin, qui donne l'auteur : date de la base, auteur donné.
-  update public.app_settings set daily_collect_enabled = false, daily_collect_changed_by = p where id;
+  -- Hors de la fonction, l'interrupteur ne change pas (l'auteur ne pourrait pas rester celui d'avant).
+  begin
+    update public.app_settings set daily_collect_enabled = false where id;
+    assert false, 'changement direct refusé';
+  exception when insufficient_privilege then null;
+  end;
+  -- La position et l'auteur sont exigés ; l'auteur doit exister.
+  begin
+    perform public.regler_collecte_du_matin(null, p);
+    assert false, 'position obligatoire';
+  exception when invalid_parameter_value then null;
+  end;
+  begin
+    perform public.regler_collecte_du_matin(false, null);
+    assert false, 'auteur obligatoire';
+  exception when invalid_parameter_value then null;
+  end;
+  begin
+    perform public.regler_collecte_du_matin(false, '00000000-0000-4000-8000-0000000000ff');
+    assert false, 'auteur inconnu';
+  exception when no_data_found then null;
+  end;
+
+  -- Arrêtée : date de la base, auteur donné ; les autres réglages ne bougent pas.
+  j := public.regler_collecte_du_matin(false, p);
   select * into r from public.app_settings;
   assert not r.daily_collect_enabled and r.daily_collect_changed_at = now() and r.daily_collect_changed_by = p, 'arrêtée : date et auteur';
+  assert (j ->> 'active')::boolean = false and (j ->> 'changed_by')::uuid = p, 'réponse de la fonction';
   assert (r.digest_enabled, r.digest_recipients, r.digest_sender_company_id, r.calendar_token)
     is not distinct from (avant.digest_enabled, avant.digest_recipients, avant.digest_sender_company_id, avant.calendar_token),
     'les autres réglages ne bougent pas';
 
-  -- Un autre réglage enregistré ensuite (récapitulatif) : l'interrupteur, sa date et son auteur restent.
+  -- Un autre réglage enregistré ensuite (récapitulatif), ou une date et un auteur forcés : rien ne change.
   update public.app_settings set digest_recipients = digest_recipients where id;
   update public.app_settings set daily_collect_changed_by = m, daily_collect_changed_at = now() - interval '1 day' where id;
   select * into r from public.app_settings;
   assert r.daily_collect_changed_by = p and r.daily_collect_changed_at = now(), 'valeur inchangée : date et auteur du dernier vrai changement';
+  -- La même position redemandée par un autre : rien ne change (ce n'est pas un changement).
+  perform public.regler_collecte_du_matin(false, m);
+  assert (select daily_collect_changed_by from public.app_settings) = p, 'position inchangée : l''auteur reste';
 
-  -- Remise en marche par la même personne, auteur passé par le client admin (identique à l'ancien) : il reste.
-  update public.app_settings set daily_collect_enabled = true, daily_collect_changed_by = p where id;
+  -- Remise en marche par la même personne : elle reste l'auteur.
+  perform public.regler_collecte_du_matin(true, p);
   select * into r from public.app_settings;
   assert r.daily_collect_enabled and r.daily_collect_changed_by = p and r.daily_collect_changed_at = now(), 'remise en marche, même auteur';
 
-  -- Avec un utilisateur connecté (session de l'équipe) et sans auteur donné : lui.
+  -- L'auteur donné passe avant l'utilisateur connecté.
   perform set_config('request.jwt.claims', json_build_object('sub', m, 'role', 'authenticated')::text, true);
-  update public.app_settings set daily_collect_enabled = false where id;
-  select * into r from public.app_settings;
-  assert r.daily_collect_changed_by = m, 'auteur : l''utilisateur connecté';
+  perform public.regler_collecte_du_matin(false, p);
+  assert (select daily_collect_changed_by from public.app_settings) = p, 'auteur donné avant l''utilisateur connecté';
   perform set_config('request.jwt.claims', '', true);
+
+  -- Ligne unique absente : la fonction la crée, avec la date et l'auteur (même ordre de priorité à l'insertion).
+  delete from public.app_settings;
+  perform public.regler_collecte_du_matin(false, m);
+  select * into r from public.app_settings;
+  assert not r.daily_collect_enabled and r.daily_collect_changed_by = m and r.daily_collect_changed_at = now(), 'insertion : date et auteur';
+  assert r.digest_enabled is false and r.digest_recipients = '{}', 'insertion : les autres réglages à leurs valeurs par défaut';
 
   -- Le compte de l'auteur supprimé : la suppression passe, l'auteur est vidé, la position et la date restent.
   delete from auth.users where id = m;
