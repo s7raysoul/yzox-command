@@ -57,9 +57,9 @@ export function BarreChantier({ ligne, action }: { ligne: LigneChantier; action:
       <BarreActions className={COLONNE}
         secondaires={secondaires}
         principal={
-          // Deux noms au plus sur le bouton (« Menuiserie + 4 autres ») ; le nom lu les dit tous.
+          // Deux noms au plus sur le bouton, sinon leur nombre (elles sont toutes dans « Le chantier ») ; le nom lu les dit toutes.
           <Bouton large icone={Check} aria-label={ids.length > 0 ? `Garder pour ${noms(ids)}` : "Garder"} onClick={() => garder(ligne, 0, "page")}>
-            {ids.length > 0 ? `Garder pour ${nomsLigne(ids)}` : "Garder"}
+            {ids.length === 0 ? "Garder" : ids.length <= 2 ? `Garder pour ${noms(ids)}` : `Garder pour ${ids.length} entreprises`}
           </Bouton>
         }
       />

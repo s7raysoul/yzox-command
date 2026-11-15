@@ -28,7 +28,7 @@ export function lireEtape(valeur: unknown): Etape | null {
  * Les listes hors des étapes, dans l'ordre où l'écran les propose, avec leur nom au pluriel, ce qu'elles contiennent (phrase
  * sous le titre) et ce qu'elles disent vides. reprendre : on peut remettre un de leurs chantiers à trier (il porte une
  * décision : plus tard, mis de côté, écarté). toujours : la liste est proposée même vide (les textes d'Aujourd'hui y
- * renvoient : « Les retrouver : Chantiers › Plus tard »).
+ * renvoient : « Les retrouver : Chantiers › Mis de côté »).
  */
 export const AUTRES_LISTES: readonly {
   code: Exclude<HorsRail, "en_bloc">;

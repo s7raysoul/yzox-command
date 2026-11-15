@@ -189,7 +189,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
       <div className="px-5 pt-2.5">
         <h1 className="text-titre [overflow-wrap:anywhere]">{titre}</h1>
         {ligne ? (
-          <p className="mt-1.5 text-[18px] leading-[1.4] font-medium text-encre text-pretty">{phraseEtat(ligne, jour, nomsLigne, decision, (r) => RAISONS_ECART[r] ?? null)}.</p>
+          <p className="mt-1.5 text-[18px] leading-[1.4] font-medium text-encre text-pretty">{insecable(phraseEtat(ligne, jour, nomsLigne, decision, (r) => RAISONS_ECART[r] ?? null))}.</p>
         ) : (
           <p className="mt-1.5 text-courant text-encre-2">
             {lu === undefined ? "L'état de ce chantier n'a pas pu être lu : rechargez la page dans un instant." : "Ce chantier n'est sur aucune liste pour l'instant."}
@@ -199,7 +199,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
         {/* Le délai en pastille seulement quand il presse (deux jours au plus) ; sinon il est dit dans « Le chantier ». */}
         {delai?.presse && (
           <Pastille ton="presse" icone={CalendarClock} className="mt-3 whitespace-normal py-1.5 text-left">
-            {delai.texte}
+            {insecable(delai.texte)}
           </Pastille>
         )}
       </div>
@@ -244,6 +244,14 @@ export default async function ChantierPage({ params, searchParams }: Params) {
     </Decisions>
   );
 }
+
+/** « 12 h 00 », « 20 novembre » : une heure ou une date ne se coupe jamais en fin de ligne. */
+function insecable(texte: string) {
+  return texte.replace(/(\d) h (\d)/g, "$1\u00a0h\u00a0$2").replace(/(\d|1er) (janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre)/g, "$1\u00a0$2");
+}
+
+/** La source officielle, en un mot (simap.ch, ou le canton dont l'avis vient). */
+const SOURCE_COURTE: Record<string, string> = { simap: "simap.ch", vd_camac: "Vaud", fr_fo: "Fribourg", ge_sitg: "Genève", ne_sitn: "Neuchâtel", vs_amtsblatt: "Valais" };
 
 /** Une ligne d'information : une icône grise, puis le texte. */
 function Info({ icone: Icone, children, className }: { icone: typeof MapPin; children: React.ReactNode; className?: string }) {
@@ -335,14 +343,14 @@ function QuiContacter({ fiche, offre }: { fiche: Fiche; offre: boolean }) {
           )}
           {email && (
             <Info icone={Mail}>
-              <a href={`mailto:${email}`} className="font-semibold text-action-texte hover:underline">
+              <a href={`mailto:${email}`} className="-my-3 inline-flex min-h-12 items-center font-semibold text-action-texte hover:underline">
                 {email}
               </a>
             </Info>
           )}
           {tel && (
             <Info icone={Phone}>
-              <a href={`tel:${tel.replace(/\s+/g, "")}`} className="font-semibold text-action-texte hover:underline">
+              <a href={`tel:${tel.replace(/\s+/g, "")}`} className="-my-3 inline-flex min-h-12 items-center font-semibold text-action-texte hover:underline">
                 {tel}
               </a>
             </Info>
@@ -484,8 +492,11 @@ function LeProjet({ fiche, ouvert }: { fiche: Fiche; ouvert: boolean }) {
       <div className="px-[18px] pb-2">
         {a?.resume ? <p className="text-[17px] leading-[1.5] text-encre">{a.resume}</p> : <p className="text-courant text-encre-2">L&apos;IA n&apos;a pas encore lu ce chantier.</p>}
         {a && a.metiers.length > 0 && (
-          <>
-            <p className="mt-3 text-second font-semibold text-encre-2">Métiers reconnus par l&apos;IA</p>
+          // Repliés : un chantier en compte parfois plus de vingt.
+          <details className="group/metiers mt-2">
+            <summary className="flex min-h-12 cursor-pointer list-none items-center gap-1.5 text-courant font-bold text-action-texte [&::-webkit-details-marker]:hidden">
+              {a.metiers.length === 1 ? "Le métier reconnu par l'IA" : `Les ${a.metiers.length} métiers reconnus par l'IA`}
+            </summary>
             <ul className="mt-1 flex flex-col gap-1.5">
               {a.metiers.map((t) => (
                 <li key={t.cfc} className="text-second text-encre">
@@ -494,7 +505,7 @@ function LeProjet({ fiche, ouvert }: { fiche: Fiche; ouvert: boolean }) {
                 </li>
               ))}
             </ul>
-          </>
+          </details>
         )}
       </div>
     </Repli>
@@ -510,8 +521,11 @@ function LeLieu({ fiche, projectId }: { fiche: Fiche; projectId: string }) {
   return (
     <Repli titre="Le lieu" apercu={faits?.parcel ? `Parcelle ${faits.parcel.number}` : undefined}>
       <div className="flex flex-col gap-3 px-[18px] pb-2">
-        <LieuEntete geo={geo} point={point} commune={commune} parcel={faits?.parcel ?? null} pending={enLecture} layout="phone" />
-        <LieuEntete geo={geo} point={point} commune={commune} parcel={faits?.parcel ?? null} pending={enLecture} layout="desktop" />
+        {/* Images de l'ancienne fiche, reprises telles quelles ; leurs légendes, cotes et mentions passent à 14 px. */}
+        <div className="[&_figcaption]:text-second [&_span.absolute]:text-second">
+          <LieuEntete geo={geo} point={point} commune={commune} parcel={faits?.parcel ?? null} pending={enLecture} layout="phone" />
+          <LieuEntete geo={geo} point={point} commune={commune} parcel={faits?.parcel ?? null} pending={enLecture} layout="desktop" />
+        </div>
         {batiment && <p className="text-courant text-encre">{`Sur la parcelle aujourd'hui : ${batiment.charAt(0).toLowerCase()}${batiment.slice(1)}`}</p>}
         {voisins && (
           <p className="text-courant text-encre">
@@ -552,7 +566,7 @@ function DetailsAvis({ fiche, offre, jour, projectId }: { fiche: Fiche; offre: b
         ["Enquête publique", projet.inquiry_start ? `du ${shortDate(projet.inquiry_start, jour)} au ${shortDate(projet.inquiry_end, jour) ?? "?"}` : null],
       ];
   return (
-    <Repli id="avis" titre="Détails de l'avis" apercu={SOURCE_LABELS[projet.source]}>
+    <Repli id="avis" titre="Détails de l'avis" apercu={SOURCE_COURTE[projet.source]}>
       <div className="px-[18px] pb-2">
         <p className="text-second font-semibold text-encre-2">Titre officiel</p>
         <p className="text-courant text-encre">{displayHeading(projet, { fallback: "Sans titre" })}</p>
