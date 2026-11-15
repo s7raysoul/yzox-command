@@ -15,6 +15,14 @@
 --   docker exec -i supabase_db_yzox-command psql -U postgres -v ON_ERROR_STOP=1 < supabase/tests/une_decision_par_entreprise_comparaison.sql
 
 \set ON_ERROR_STOP on
+-- Depuis la migration 20261115190000 (tout montrer, trié par note), le rail change exprès (Nouveau sans seuil, Gardé par
+-- décision) : la comparaison avec le rail d'avant le lot 11 n'a plus d'objet. Ses règles sont essayées par
+-- tout_montrer.sql et les essais des migrations d'avant, mis à jour.
+select to_regclass('public.nouveaux_par_entreprise') is not null as tout_montrer \gset
+\if :tout_montrer
+\echo 'une_decision_par_entreprise_comparaison : sans objet depuis 20261115190000 (voir tout_montrer.sql)'
+\quit
+\endif
 begin isolation level repeatable read;
 set local client_min_messages = warning;
 

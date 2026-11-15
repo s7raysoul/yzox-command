@@ -22,7 +22,7 @@ declare
 begin
   foreach f in array array['public.titre_court(text, text)', 'public.lots_en_clair(jsonb)', 'public.logements_du_texte(text)',
     'public.jour_limite(timestamptz)', 'public.rail_fin_suivie(text, timestamptz, date, date, timestamptz)',
-    'public.chantiers_rail(uuid[])', 'public.chantiers_page(uuid[], text, integer, integer)'] loop
+    'public.chantiers_rail(uuid[])', 'public.chantiers_page(uuid[], text, integer, integer, integer, text)'] loop
     assert to_regprocedure(f) is not null, format('%s existe', f);
     assert not has_function_privilege('anon', f, 'execute'), format('anon ne doit pas exécuter %s', f);
     assert has_function_privilege('authenticated', f, 'execute'), format('authenticated exécute %s', f);
@@ -154,6 +154,16 @@ insert into public.project_triage (project_id, decision, company_ids) values
   ('00000000-0000-4000-8000-000000000107', 'garder', '{00000000-0000-4000-8000-0000000000e1}'),
   ('00000000-0000-4000-8000-000000000108', 'garder', '{00000000-0000-4000-8000-0000000000e1}'),
   ('00000000-0000-4000-8000-000000000123', 'garder', '{00000000-0000-4000-8000-0000000000e1}');
+
+-- Lot 13 : « Gardé » seulement par décision. E a gardé C1 et C2, F a gardé L1 (leur ligne à elles) : leurs lettres décrivent
+-- la ligne.
+insert into public.project_company_triage (project_id, company_id, decision, geste, origine, decided_by)
+select x.p::uuid, x.c::uuid, 'garder', gen_random_uuid(), 'entreprise', null
+from (values
+  ('00000000-0000-4000-8000-000000000104', '00000000-0000-4000-8000-0000000000e1'),
+  ('00000000-0000-4000-8000-000000000105', '00000000-0000-4000-8000-0000000000e1'),
+  ('00000000-0000-4000-8000-000000000125', '00000000-0000-4000-8000-0000000000f1')
+) as x(p, c);
 
 -- Lettres : C1 (E) sans destinataire, deux informations à compléter ; C2 offre de E (fiche de E vide : 11 renseignements) ;
 -- G (inactive) a une lettre sur C1.
@@ -300,14 +310,16 @@ begin
   assert (c ->> 'offres_a_decider')::int + (c ->> 'offres_gardees_a_rendre')::int = (c ->> 'offres_a_rendre')::int, 'somme des offres';
   assert (c ->> 'offres_gardees_a_rendre')::int = (select count(*) from public.chantiers_rail() x where 'offres_gardees_a_rendre' = any (x.listes)),
     'offres gardées : sa liste';
-  c := public.chantiers_chiffres(array[e]);
-  -- E : A1 gardée ; A2, A4 et H1 à décider (H1 est un lot d'une autre entreprise pour E : pas à rendre pour elle).
-  assert (c ->> 'offres_gardees_a_rendre')::int = 1 and (c ->> 'offres_a_decider')::int = 2, format('E : %s', c);
+  -- E, sur ses lignes « [Essai] » (lot 13 : elle voit aussi tous les vrais avis ouverts) : A1 gardée ; A2, A4 et H1 à
+  -- décider (H1, lot d'un autre métier, est Nouveau pour elle aussi : sa note le dit).
+  assert (select count(*) filter (where 'offres_gardees_a_rendre' = any (x.listes)) = 1
+            and count(*) filter (where 'offres_a_decider' = any (x.listes)) = 3
+          from public.chantiers_rail(array[e]) x where x.titre like '[Essai]%'), 'E : offres à rendre';
 
   -- 1. Toutes les entreprises du chantier, quel que soit le choix : avec E seule, la ligne de A3 porte E (très pertinent) et
   -- F (pertinent), toutes deux cochées, sans décision du Tri (lot 11) ; C1 porte aussi G (inactive, une lettre), jamais cochée.
   select l -> 'entreprises_chantier' into ent
-  from jsonb_array_elements(public.chantiers_page(array[e], 'nouveau', 500) -> 'lignes') l
+  from jsonb_array_elements(public.chantiers_page(array[e], null, 50, 0, null, 'p:00000000-0000-4000-8000-000000000103') -> 'lignes') l
   where l ->> 'titre' = '[Essai] A3 offre, questions avant';
   assert ent = jsonb_build_array(
     jsonb_build_object('id', e, 'score', 3, 'pertinence', 'tres_pertinent', 'active', true, 'cochee', true, 'non_cochee', null, 'objet', false,
@@ -316,7 +328,7 @@ begin
       'decision', null, 'geste', null)), format('A3 : %s', ent);
   -- 2. Lot d'une autre entreprise : H1 (seul lot 271) n'est coché que pour F ; E : « hors_metier ».
   select l -> 'entreprises_chantier' into ent
-  from jsonb_array_elements(public.chantiers_page(null, 'nouveau', 500) -> 'lignes') l
+  from jsonb_array_elements(public.chantiers_page(null, null, 50, 0, null, 'p:00000000-0000-4000-8000-000000000124') -> 'lignes') l
   where l ->> 'titre' = '[Essai] H1 lot 271, du métier de F seulement';
   assert ent @> jsonb_build_array(jsonb_build_object('id', e, 'cochee', false, 'non_cochee', 'hors_metier'))
     and ent @> jsonb_build_array(jsonb_build_object('id', f, 'cochee', true, 'non_cochee', null)), format('H1 : %s', ent);
@@ -341,18 +353,20 @@ begin
     where jsonb_typeof(l -> 'entreprises_chantier') <> 'array' or jsonb_array_length(l -> 'entreprises_chantier') = 0),
     'page : entreprises sur chaque ligne';
 
-  -- 7. Groupe à mettre de côté : les plus pertinents, puis les plus gros, en tête ; taille et logements sur la ligne.
-  select array_agg(l ->> 'titre' order by o) into ordre
-  from jsonb_array_elements(public.chantiers_page(null, 'en_bloc', 500) -> 'lignes') with ordinality as x(l, o)
-  where l ->> 'titre' like '[Essai] B%';
-  assert ordre = array['[Essai] B3 groupe très pertinent, grand', '[Essai] B2 groupe très pertinent, petit', '[Essai] B1 groupe pertinent, grand, 53 logements'],
-    format('ordre du groupe : %s', ordre);
+  -- 7. Lot 13 : plus de groupe à mettre de côté. Les anciens chantiers du groupe sont Nouveau, rangés par note du tri (B2 et
+  -- B3, notés 5 pour E, avant B1, noté 4 pour F ; à note et échéance égales, la clé), avec taille et logements.
+  select array_agg(x.titre order by x.ord) into ordre
+  from (select l ->> 'titre' as titre, o as ord
+        from jsonb_array_elements(public.chantiers_page(array[e, f], 'nouveau', 500) -> 'lignes') with ordinality as x(l, o)) x
+  where x.titre like '[Essai] B%';
+  assert ordre = array['[Essai] B2 groupe très pertinent, petit', '[Essai] B3 groupe très pertinent, grand', '[Essai] B1 groupe pertinent, grand, 53 logements'],
+    format('ordre par note : %s', ordre);
   select * into r from t_essai where titre = '[Essai] B1 groupe pertinent, grand, 53 logements';
-  assert r.hors_rail = 'en_bloc' and r.taille = 'grand', format('B1 : %s', row_to_json(r));
-  assert (select (l ->> 'logements')::int from jsonb_array_elements(public.chantiers_page(null, 'en_bloc', 500) -> 'lignes') l
-          where l ->> 'titre' = '[Essai] B1 groupe pertinent, grand, 53 logements') = 53, 'B1 : 53 logements';
-  assert (select (l ->> 'pertinence_max')::int from jsonb_array_elements(public.chantiers_page(null, 'en_bloc', 500) -> 'lignes') l
-          where l ->> 'titre' = '[Essai] B3 groupe très pertinent, grand') = 3, 'pertinence la plus haute';
+  assert r.etape = 'nouveau' and r.hors_rail is null and r.taille = 'grand' and r.note_tri = 4, format('B1 : %s', row_to_json(r));
+  assert (select (l ->> 'logements')::int from jsonb_array_elements(public.chantiers_page(null, null, 50, 0, null, 'p:00000000-0000-4000-8000-000000000111') -> 'lignes') l)
+    = 53, 'B1 : 53 logements';
+  assert (select (l ->> 'pertinence_max')::int from jsonb_array_elements(public.chantiers_page(null, null, 50, 0, null, 'p:00000000-0000-4000-8000-000000000113') -> 'lignes') l)
+    = 3, 'pertinence la plus haute';
 end;
 $$;
 

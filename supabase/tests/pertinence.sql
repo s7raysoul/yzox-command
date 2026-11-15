@@ -73,12 +73,13 @@ begin
   assert (select count(*) from public.project_matches where project_id = '00000000-0000-4000-8000-000000000213' and company_id in (e, f)) = 2,
     'appel d''offres : E et F';
 
-  -- Un chantier qui n'est plus pertinent mais a un brouillon reste sur le rail (Gardé pour F).
+  -- Un chantier qui n'est plus pertinent reste sur le rail. Lot 13 : son brouillon préparé d'office ne le garde pas (Gardé
+  -- seulement par décision) : il est Nouveau pour F et pour toutes, quelle que soit la pertinence.
   assert not exists (select 1 from public.project_matches where project_id = '00000000-0000-4000-8000-000000000221'), 'K1 : plus pertinent';
-  assert (select etape from public.chantiers_rail(array[f]) r where r.project_id = '00000000-0000-4000-8000-000000000221') = 'garde',
-    'K1 : reste Gardé grâce à son brouillon';
-  assert (select etape from public.chantiers_rail() r where r.project_id = '00000000-0000-4000-8000-000000000221') = 'garde',
-    'K1 : reste Gardé pour toutes les entreprises';
+  assert (select etape from public.chantiers_rail(array[f]) r where r.project_id = '00000000-0000-4000-8000-000000000221') = 'nouveau',
+    'K1 : Nouveau pour F, son brouillon ne le garde pas';
+  assert (select etape from public.chantiers_rail() r where r.project_id = '00000000-0000-4000-8000-000000000221') = 'nouveau',
+    'K1 : Nouveau pour toutes les entreprises';
   -- Le Tri suit : X2 est dans la file pour E et F (9931.1 est un sous-code de 9931, que les deux déclarent).
   assert (select company_ids @> array[e, f] from public.triage_candidates where project_id = '00000000-0000-4000-8000-000000000202'),
     'Tri : X2 pour E et F (99.1 est un sous-code de 99)';

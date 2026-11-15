@@ -24,8 +24,9 @@ do $$
 declare
   f text;
 begin
-  foreach f in array array['public.chantiers_rail(uuid[])', 'public.chantiers_page(uuid[], text, integer, integer)',
-    'public.chantiers_chiffres(uuid[])', 'public.recherche_generale(text, integer)', 'public.cle_texte(text)',
+  -- Lot 13 (20261115190000) : la page prend aussi p_note_min et p_cle, les nombres p_note_min.
+  foreach f in array array['public.chantiers_rail(uuid[])', 'public.chantiers_page(uuid[], text, integer, integer, integer, text)',
+    'public.chantiers_chiffres(uuid[], integer)', 'public.recherche_generale(text, integer)', 'public.cle_texte(text)',
     'public.jour_ou_nul(text)', 'public.rail_jours_delai_passe()', 'public.rail_fin_suivie(text, timestamptz, date, date, timestamptz)',
     'public.localite_adresse(text)'] loop
     assert to_regprocedure(f) is not null, format('%s existe', f);
@@ -46,14 +47,14 @@ begin
   assert to_regprocedure('public.chantiers_rail(date, uuid[])') is null and to_regprocedure('public.chantiers_page(date, uuid[], text, integer, integer)') is null
     and to_regprocedure('public.chantiers_chiffres(date, uuid[])') is null, 'plus de paramètre de jour';
   assert (select bool_and(provolatile = 's') from pg_proc where oid in ('public.chantiers_rail(uuid[])'::regprocedure,
-    'public.chantiers_page(uuid[], text, integer, integer)'::regprocedure, 'public.chantiers_chiffres(uuid[])'::regprocedure,
+    'public.chantiers_page(uuid[], text, integer, integer, integer, text)'::regprocedure, 'public.chantiers_chiffres(uuid[], integer)'::regprocedure,
     'public.recherche_generale(text, integer)'::regprocedure)), 'lectures stables';
   -- Une seule signature par nom (appel nommé de PostgREST sans ambiguïté).
   assert (select count(*) from pg_proc where pronamespace = 'public'::regnamespace
           and proname in ('chantiers_rail', 'chantiers_page', 'chantiers_chiffres', 'recherche_generale', 'cle_texte', 'jour_ou_nul',
             'rail_jours_delai_passe', 'rail_fin_suivie', 'localite_adresse')) = 9, 'une signature par fonction';
-  assert pg_get_function_arguments('public.chantiers_page(uuid[], text, integer, integer)'::regprocedure)
-    = 'p_companies uuid[] DEFAULT NULL::uuid[], p_liste text DEFAULT NULL::text, p_limite integer DEFAULT 300, p_apres integer DEFAULT 0',
+  assert pg_get_function_arguments('public.chantiers_page(uuid[], text, integer, integer, integer, text)'::regprocedure)
+    = 'p_companies uuid[] DEFAULT NULL::uuid[], p_liste text DEFAULT NULL::text, p_limite integer DEFAULT 300, p_apres integer DEFAULT 0, p_note_min integer DEFAULT NULL::integer, p_cle text DEFAULT NULL::text',
     'chantiers_page : arguments';
   assert pg_get_function_arguments('public.recherche_generale(text, integer)'::regprocedure)
     = 'p_q text, p_limite integer DEFAULT 5', 'recherche_generale : arguments';
@@ -262,24 +263,19 @@ begin
   end if;
   assert public.chantiers_chiffres(p_companies => null) = public.chantiers_chiffres(), 'notation nommée';
 
-  -- Le rail reprend la file du Tri : chaque chantier de la file est Nouveau, en bloc, délai encore loin, ou plus avancé.
+  -- Le rail reprend la file sans seuil (lot 13, nouveaux_par_entreprise) : chaque chantier de la file est Nouveau ou plus
+  -- avancé ; chaque Nouveau vient d'elle ; plus de réserve, de groupe ni de lot d'une autre entreprise.
   assert not exists (
-    select 1 from public.triage_candidates c
-    where not exists (select 1 from public.chantiers_rail() r where r.project_id = c.project_id
-      and (r.rang >= 2 or r.etape = 'nouveau' or r.hors_rail in ('en_bloc', 'hors_metier', 'reserve')))
-  ), 'file du Tri dans le rail';
-  assert not exists (
-    select 1 from public.chantiers_rail() r
-    where (r.etape = 'nouveau' or r.hors_rail in ('en_bloc', 'hors_metier', 'reserve'))
-      and not exists (select 1 from public.triage_candidates c where c.project_id = r.project_id)
-  ), 'Nouveau, en bloc et délai encore loin : seulement la file';
-  -- Lot d'une autre entreprise : un appel d'offres de la file du jour, que triage_classee ne met pas en groupe.
+    select 1 from public.nouveaux_par_entreprise c
+    where not exists (select 1 from public.chantiers_rail() r where r.project_id = c.project_id and r.rang >= 1)
+  ), 'file dans le rail';
   assert not exists (
     select 1 from public.chantiers_rail() r
-    where r.hors_rail = 'hors_metier'
-      and not exists (select 1 from public.triage_classee c where c.project_id = r.project_id and c.kind = 'appel_offres'
-        and c.due_today and c.liasse_regle is distinct from 'autre_metier')
-  ), 'hors métier : appel d''offres hors des groupes du Tri';
+    where r.etape = 'nouveau'
+      and not exists (select 1 from public.nouveaux_par_entreprise c where c.project_id = r.project_id)
+  ), 'Nouveau : seulement la file';
+  assert not exists (select 1 from public.chantiers_rail() r where r.hors_rail in ('en_bloc', 'hors_metier', 'reserve')),
+    'plus de réserve, de groupe ni de lot d''une autre entreprise';
   assert not exists (select 1 from public.quotes q
     where not exists (select 1 from public.chantiers_rail() r
       where r.cle = case when q.project_id is not null then 'p:' || q.project_id else 'q:' || coalesce(q.group_id, q.id) end)),
@@ -389,6 +385,19 @@ insert into public.project_triage (project_id, decision, company_ids, reason, sn
 insert into public.triage_visas (id, regle, n) values ('00000000-0000-4000-8000-0000000000a1', 'sans_contact', 1);
 insert into public.project_triage (project_id, decision, company_ids, snooze_until, liasse, liasse_regle) values
   ('00000000-0000-4000-8000-000000000011', 'plus_tard', '{}', (select today from t_ctx) + 60, '00000000-0000-4000-8000-0000000000a1', 'sans_contact');
+
+-- Lot 13 : « Gardé » seulement par décision. Les entreprises qui ont une lettre ouverte sur P4, P5, P22, P23 et P27 ont
+-- gardé le chantier (leur ligne à elles) ; un brouillon préparé d'office sans décision est essayé dans tout_montrer.sql.
+insert into public.project_company_triage (project_id, company_id, decision, geste, origine, decided_by)
+select x.p::uuid, x.c::uuid, 'garder', gen_random_uuid(), 'entreprise', null
+from (values
+  ('00000000-0000-4000-8000-000000000004', '00000000-0000-4000-8000-0000000000f1'),
+  ('00000000-0000-4000-8000-000000000005', '00000000-0000-4000-8000-0000000000e1'),
+  ('00000000-0000-4000-8000-000000000022', '00000000-0000-4000-8000-0000000000e1'),
+  ('00000000-0000-4000-8000-000000000023', '00000000-0000-4000-8000-0000000000e1'),
+  ('00000000-0000-4000-8000-000000000027', '00000000-0000-4000-8000-0000000000e1'),
+  ('00000000-0000-4000-8000-000000000027', '00000000-0000-4000-8000-0000000000f1')
+) as x(p, c);
 
 -- Brouillons ouverts.
 insert into public.offer_drafts (id, project_id, company_id, kind, status, content, recipient_email, created_at) values
@@ -525,12 +534,11 @@ begin
   select * into r from t_essai where portee = 'toutes' and titre = '[Essai] P2 offre urgente';
   assert r.etape = 'nouveau' and r.tri = 'offre_urgente' and r.a_rendre and r.sorte = 'appel_offres'
     and r.questions_on = t + 1 and r.echeance_type = 'questions', format('P2 : %s', row_to_json(r));
-  -- En bloc : hors du rail, dans son groupe.
+  -- Lot 13 : plus de groupe du Tri. Sans personne à joindre : Nouveau ; lot d'un autre métier demain : Nouveau, à rendre.
   select * into r from t_essai where portee = 'toutes' and titre = '[Essai] P15 en bloc';
-  assert r.etape is null and r.hors_rail = 'en_bloc' and r.liasse_regle = 'sans_contact' and r.tri is null, format('P15 : %s', row_to_json(r));
-  -- Lot d'un autre métier dont le délai est demain : dans son groupe, pas « à rendre », le délai reste sur la ligne.
+  assert r.etape = 'nouveau' and r.hors_rail is null and r.liasse_regle is null and r.tri = 'un_par_un', format('P15 : %s', row_to_json(r));
   select * into r from t_essai where portee = 'toutes' and titre = '[Essai] P25 lot d''un autre métier, demain';
-  assert r.hors_rail = 'en_bloc' and r.liasse_regle = 'autre_metier' and not r.a_rendre and r.echeance_type = 'offre'
+  assert r.etape = 'nouveau' and r.liasse_regle is null and r.tri = 'offre_urgente' and r.a_rendre and r.echeance_type = 'offre'
     and r.echeance_on = t + 1, format('P25 : %s', row_to_json(r));
 
   -- Gardé sans lettre : pour E seulement (entreprises cochées).
@@ -595,9 +603,11 @@ begin
   select * into r from t_essai where portee = 'toutes' and titre = '[Essai] P7 message commun et devis';
   assert r.etape = 'devis' and r.company_ids = array[f] and r.relance_on is null, format('P7 pour toutes : %s', row_to_json(r));
 
-  -- Message commun parti puis perdu (appel « pas intéressé ») : perdu, plus Contacté.
-  select * into r from t_essai where portee = 'toutes' and titre = '[Essai] P19 message parti puis perdu';
+  -- Message commun parti puis perdu (appel « pas intéressé ») : perdu pour E, plus Contacté ; avec toutes, encore Nouveau
+  -- (lot 13 : les autres entreprises n'en ont rien décidé).
+  select * into r from t_essai where portee = 'E' and titre = '[Essai] P19 message parti puis perdu';
   assert r.etape is null and r.hors_rail = 'perdu', format('P19 : %s', row_to_json(r));
+  assert (select etape from t_essai where portee = 'toutes' and titre = '[Essai] P19 message parti puis perdu') = 'nouveau', 'P19 : Nouveau pour les autres';
   -- Reporté avec son message écarté : plus tard, pas écarté.
   select * into r from t_essai where portee = 'toutes' and titre = '[Essai] P20 reporté, message écarté';
   assert r.hors_rail = 'plus_tard', format('P20 : %s', row_to_json(r));
@@ -607,8 +617,11 @@ begin
 
   -- S1 : une entreprise qui avait contacté seule avant le message commun : tout perdu, plus Contacté (ni pour toutes, ni
   -- pour E, ni pour F). Même chose quand c'est la signataire qui avait contacté seule.
-  assert (select count(*) filter (where hors_rail = 'perdu') = 3 and count(*) = 3 from t_essai where titre like '[Essai] P30 %'), 'P30 : perdu partout';
-  assert (select count(*) filter (where hors_rail = 'perdu') = 3 and count(*) = 3 from t_essai where titre like '[Essai] P31 %'), 'P31 : perdu partout';
+  -- Lot 13 : avec toutes les entreprises, le chantier reste Nouveau pour celles qui n'ont rien décidé.
+  assert (select count(*) filter (where hors_rail = 'perdu') = 2 and count(*) = 2 from t_essai where portee in ('E', 'F') and titre like '[Essai] P30 %'), 'P30 : perdu pour E et F';
+  assert (select count(*) filter (where hors_rail = 'perdu') = 2 and count(*) = 2 from t_essai where portee in ('E', 'F') and titre like '[Essai] P31 %'), 'P31 : perdu pour E et F';
+  assert (select bool_and(etape = 'nouveau') from t_essai where portee = 'toutes' and (titre like '[Essai] P30 %' or titre like '[Essai] P31 %')),
+    'P30 et P31 : Nouveau pour les autres';
   -- S2 : gardé, enquête sans fin connue publiée il y a 60 jours (fin suivie il y a 15 jours) : hors du rail ; il y a 50
   -- jours (fin suivie il y a 5 jours) : encore Gardé, « délai passé », sans fausse fin d'enquête affichée ; non gardé,
   -- il y a 48 jours (fin suivie il y a 3 jours) : fermé sans décision.
@@ -621,14 +634,13 @@ begin
   -- S3 : appel d'offres au seul lot 248, demain : à rendre pour F (son métier) et pour toutes ; pour E, dans son groupe
   -- « lot d'un autre métier », pas à rendre, le délai sur la ligne.
   select * into r from t_essai where portee = 'toutes' and titre = '[Essai] P35 lot 248, demain';
-  assert r.etape = 'nouveau' and r.tri = 'offre_urgente' and r.a_rendre and r.company_ids = array[f], format('P35 : %s', row_to_json(r));
+  assert r.etape = 'nouveau' and r.tri = 'offre_urgente' and r.a_rendre and r.company_ids @> array[e, f], format('P35 : %s', row_to_json(r));
   select * into r from t_essai where portee = 'F' and titre = '[Essai] P35 lot 248, demain';
   assert r.a_rendre and r.tri = 'offre_urgente', format('P35 pour F : %s', row_to_json(r));
-  -- Pour E : « lot d'une autre entreprise », hors du groupe du Tri (decide_liasse ne le viserait pas, et il ne faut pas
-  -- l'écarter pour F), pas à rendre, le délai sur la ligne.
+  -- Pour E (lot 13) : Nouveau aussi, à rendre ; sa note le dit, le patron décide.
   select * into r from t_essai where portee = 'E' and titre = '[Essai] P35 lot 248, demain';
-  assert r.hors_rail = 'hors_metier' and r.liasse_regle is null and not r.a_rendre and r.echeance_type = 'offre'
-    and r.echeance_on = t + 1 and r.sous_etat = 'hors_metier' and r.listes = array['hors_metier'], format('P35 pour E : %s', row_to_json(r));
+  assert r.etape = 'nouveau' and r.liasse_regle is null and r.a_rendre and r.tri = 'offre_urgente' and r.echeance_type = 'offre'
+    and r.echeance_on = t + 1 and r.sous_etat = 'propose', format('P35 pour E : %s', row_to_json(r));
   assert (select count(*) from public.triage_classee c where c.project_id = '00000000-0000-4000-8000-000000000035' and c.liasse_regle is null) = 1,
     'P35 : pas dans un groupe du Tri';
   -- Point 2 : enquête sans vraie fin, gardée, avec une lettre ouverte : reste Gardé (la lettre peut partir), sans « délai
@@ -671,9 +683,10 @@ begin
   assert (select hors_rail from t_essai where portee = 'toutes' and titre = '[Essai] P9 écarté') = 'ecarte', 'P9 écarté';
   assert (select hors_rail from t_essai where portee = 'toutes' and titre = '[Essai] P10 plus tard') = 'plus_tard', 'P10 plus tard';
   assert (select hors_rail from t_essai where portee = 'toutes' and titre = '[Essai] P11 mis de côté') = 'mis_de_cote', 'P11 mis de côté';
-  assert (select hors_rail from t_essai where portee = 'toutes' and titre = '[Essai] P12 perdu') = 'perdu', 'P12 perdu';
+  assert (select hors_rail from t_essai where portee = 'E' and titre = '[Essai] P12 perdu') = 'perdu', 'P12 perdu pour E';
+  assert (select etape from t_essai where portee = 'toutes' and titre = '[Essai] P12 perdu') = 'nouveau', 'P12 : Nouveau pour les autres';
   assert (select hors_rail from t_essai where portee = 'toutes' and titre = '[Essai] P13 clos') = 'clos', 'P13 clos';
-  assert (select hors_rail from t_essai where portee = 'toutes' and titre = '[Essai] P14 délai encore loin') = 'reserve', 'P14 délai encore loin';
+  assert (select etape from t_essai where portee = 'toutes' and titre = '[Essai] P14 délai encore loin') = 'nouveau', 'P14 : Nouveau (lot 13 : plus de réserve)';
   assert (select company_ids @> array[e, f] from t_essai where portee = 'toutes' and titre = '[Essai] P9 écarté'), 'P9 : entreprises pertinentes';
 
   -- Le choix de deux entreprises : la réunion des deux, à l'étape la plus avancée.
@@ -696,16 +709,28 @@ begin
   perform pg_temp.verifier_coherence(array[f]);
   perform pg_temp.verifier_coherence(array[e, f]);
 
-  -- E, compté à la main : Nouveau P1, P2, P4, P28 ; Gardé P3, P5, P21, P22, P23, P27, P33, P37 ; Contacté P6, P7, P17, P36 ;
-  -- Devis : le groupe ; Signé : le devis signé. Hors du rail : perdu P12, P19, P30, P31 ; délai passé P32 ; mis de côté P11 ;
-  -- écarté P9 ; plus tard P10, P20 ; en bloc P15, P25 ; lot d'une autre entreprise P35 ; fermés P13, P26, P34, P38 ; délai
-  -- encore loin P14. P16, P18 et P24 ne sont qu'à F ; P29 à personne.
-  c := public.chantiers_chiffres(array[e]);
-  assert (c -> 'etapes') = '{"nouveau": 4, "garde": 8, "contacte": 4, "devis": 1, "signe": 1}'::jsonb, format('étapes de E : %s', c -> 'etapes');
-  assert (c -> 'hors_rail') = '{"perdu": 4, "delai_passe": 1, "mis_de_cote": 1, "ecarte": 1, "plus_tard": 2, "en_bloc": 2, "hors_metier": 1, "clos": 4, "reserve": 1}'::jsonb,
+  -- E, compté à la main (lot 13) : Nouveau P1, P2, P4, P14, P15, P25, P28, P35 ; Gardé P3, P5, P21, P22, P23, P27, P33,
+  -- P37 ; Contacté P6, P7, P17, P36 ; Devis : le groupe ; Signé : le devis signé. Hors du rail : perdu P12, P19, P30, P31 ;
+  -- délai passé P32 ; mis de côté P11 ; écarté P9 ; plus tard P10, P20 ; fermés P13, P26, P34, P38. Plus de groupe, de
+  -- lot d'une autre entreprise ni de réserve. P16, P18 et P24 ne sont qu'à F ; P29 à personne.
+  -- Lot 13 : E voit aussi tous les vrais avis ouverts (Nouveau sans seuil) : les nombres sont comptés sur ses lignes
+  -- « [Essai] », liste par liste, comme chantiers_chiffres les compte.
+  select jsonb_build_object(
+      'etapes', (select jsonb_object_agg(k, (select count(*) from t_essai x where x.portee = 'E' and x.etape = k))
+                 from unnest(array['nouveau', 'garde', 'contacte', 'devis', 'signe']) k),
+      'hors_rail', (select jsonb_object_agg(k, (select count(*) from t_essai x where x.portee = 'E' and x.hors_rail = k))
+                    from unnest(array['perdu', 'delai_passe', 'mis_de_cote', 'ecarte', 'plus_tard', 'en_bloc', 'hors_metier', 'clos', 'reserve']) k),
+      'groupes', (public.chantiers_chiffres(array[e]) ->> 'groupes')::int,
+      'questions_prochain_delai', (select min(x.questions_on) from t_essai x where x.portee = 'E' and x.questions_a_envoyer))
+    || (select jsonb_object_agg(k, (select count(*) from t_essai x where x.portee = 'E' and k = any (x.listes)))
+        from unnest(array['offres_a_rendre', 'offres_a_decider', 'a_trier', 'a_relire', 'questions_a_envoyer', 'en_attente_infos',
+          'devis_a_envoyer', 'devis_a_completer', 'relances', 'en_bloc']) k)
+  into c;
+  assert (c -> 'etapes') = '{"nouveau": 8, "garde": 8, "contacte": 4, "devis": 1, "signe": 1}'::jsonb, format('étapes de E : %s', c -> 'etapes');
+  assert (c -> 'hors_rail') = '{"perdu": 4, "delai_passe": 1, "mis_de_cote": 1, "ecarte": 1, "plus_tard": 2, "en_bloc": 0, "hors_metier": 0, "clos": 4, "reserve": 0}'::jsonb,
     format('hors du rail de E : %s', c -> 'hors_rail');
-  assert (c ->> 'offres_a_rendre')::int = 1 and (c ->> 'offres_a_decider')::int = 1 and (c ->> 'a_trier')::int = 3
-    and (c ->> 'en_bloc')::int = 2 and (c ->> 'groupes')::int = 2 and (c ->> 'a_relire')::int = 0
+  assert (c ->> 'offres_a_rendre')::int = 3 and (c ->> 'offres_a_decider')::int = 3 and (c ->> 'a_trier')::int = 5
+    and (c ->> 'en_bloc')::int = 0 and (c ->> 'groupes')::int = 0 and (c ->> 'a_relire')::int = 0
     and (c ->> 'questions_a_envoyer')::int = 1 and (c ->> 'questions_prochain_delai')::date = t + 4
     and (c ->> 'en_attente_infos')::int = 5 and (c ->> 'devis_a_envoyer')::int = 1 and (c ->> 'devis_a_completer')::int = 0
     and (c ->> 'relances')::int = 2, format('nombres de E : %s', c);

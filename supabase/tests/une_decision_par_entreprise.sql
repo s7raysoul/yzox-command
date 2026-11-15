@@ -66,7 +66,8 @@ begin
   -- Les colonnes d'avant gardent leur ordre ; deux s'ajoutent en fin.
   assert (select string_agg(x, ',' order by o) from unnest(
             (select proargnames from pg_proc where oid = 'public.chantiers_rail(uuid[])'::regprocedure)) with ordinality t(x, o) where o > 55)
-    = 'message_client_devis,encore_a_trier,encore_a_trier_pour', 'chantiers_rail : colonnes ajoutées en fin';
+    = 'message_client_devis,encore_a_trier,encore_a_trier_pour,note_tri,fin_proche,nouveau_du_matin',
+    'chantiers_rail : colonnes ajoutées en fin (lot 11, puis lot 13)';
   -- La reprise : chaque décision de project_triage a sa ligne pour tout le chantier.
   assert (select count(*) from public.project_triage)
     = (select count(*) from public.project_company_triage where company_id is null), 'reprise : une ligne par décision';
@@ -214,8 +215,9 @@ begin
   assert (select 'a_trier' = any (x.listes) from public.chantiers_rail(array[b]) x where x.project_id = t1), 'T1 : à trier pour B';
   assert exists (select 1 from public.tri_par_entreprise where project_id = t1 and company_id = b), 'T1 : dans la file de B';
   assert not exists (select 1 from public.tri_par_entreprise where project_id = t1 and company_id = a), 'T1 : plus dans la file de A';
-  -- Avec toutes : l'étape la plus avancée, et « encore à trier pour B ».
-  assert (select x.etape = 'garde' and x.encore_a_trier and x.encore_a_trier_pour = array[b]
+  -- Avec toutes : l'étape la plus avancée, et « encore à trier pour B » (lot 13 : et pour toute autre entreprise active qui
+  -- n'en a rien décidé, quelle que soit sa note ; jamais pour A).
+  assert (select x.etape = 'garde' and x.encore_a_trier and x.encore_a_trier_pour @> array[b] and not (a = any (x.encore_a_trier_pour))
           from public.chantiers_rail() x where x.project_id = t1), 'T1 : Gardé pour toutes, encore à trier pour B';
   assert (select x.encore_a_trier_pour = '{}' from public.chantiers_rail(array[a]) x where x.project_id = t1), 'T1 : rien de plus avec A seule';
   assert exists (select 1 from jsonb_array_elements(public.chantiers_page(null, 'encore_a_trier', 500, 0) -> 'lignes') l
@@ -246,13 +248,14 @@ begin
   assert (select count(distinct geste) = 1 and min(geste_n) = 2 from public.project_company_triage where project_id = t2), 'T2 : un seul geste';
   assert (select note from public.project_company_triage where project_id = t2 and company_id = a) = '[Essai] trop loin', 'T2 : précision';
   assert (select status from public.offer_drafts where id = '00000000-0000-4000-8000-0000000023d2') = 'ignore', 'T2 : brouillon de B mis de côté';
-  assert pg_temp.etape(t2, array[a]) = 'ecarte' and pg_temp.etape(t2, array[b]) = 'ecarte' and pg_temp.etape(t2, null) = 'ecarte', 'T2 : écarté';
+  assert pg_temp.etape(t2, array[a]) = 'ecarte' and pg_temp.etape(t2, array[b]) = 'ecarte' and pg_temp.etape(t2, array[a, b]) = 'ecarte', 'T2 : écarté';
   assert (select decision = 'ecarter' and reason = 'trop_loin' from public.project_triage where project_id = t2), 'T2 : résumé écarté';
   u := public.tri_annuler_geste((r ->> 'geste')::uuid);
   assert (u ->> 'n')::int = 2 and (u ->> 'deja')::int = 0 and (u ->> 'brouillons_rendus')::int = 1, 'T2 : tout le geste annulé';
   assert not exists (select 1 from public.project_company_triage where project_id = t2), 'T2 : plus aucune ligne';
   assert (select status from public.offer_drafts where id = '00000000-0000-4000-8000-0000000023d2') = 'brouillon', 'T2 : brouillon rendu';
-  assert pg_temp.etape(t2, array[a]) = 'nouveau' and pg_temp.etape(t2, array[b]) = 'garde', 'T2 : revenu (Gardé par le brouillon de B pour B)';
+  -- Lot 13 : le brouillon rendu de B ne garde pas le chantier (Gardé seulement par décision) : B le retrouve à trier.
+  assert pg_temp.etape(t2, array[a]) = 'nouveau' and pg_temp.etape(t2, array[b]) = 'nouveau', 'T2 : revenu, à trier pour A et B';
   assert not exists (select 1 from public.project_triage where project_id = t2), 'T2 : résumé retiré';
   begin
     perform public.tri_annuler_geste((r ->> 'geste')::uuid);
@@ -371,15 +374,16 @@ declare
   v1 jsonb;
   v2 jsonb;
 begin
-  -- Les lignes « en_bloc » du rail sont exactement les paires que la mise de côté vise.
+  -- Lot 13 : le rail ne montre plus de groupe à mettre de côté ; les paires que la mise de côté (ancien écran) vise encore
+  -- sont Nouveau, à trier comme les autres.
   foreach sel slice 1 in array array[array[a, b], array[a, a], array[b, b]] loop
-    assert (select coalesce(array_agg(x.project_id order by x.project_id), '{}') from public.chantiers_rail(sel) x
-            where x.hors_rail = 'en_bloc' and x.project_id::text like '00000000-0000-4000-8000-0000000022%')
-      = (select coalesce(array_agg(distinct f.project_id order by f.project_id), '{}') from public.tri_par_entreprise f
+    assert not exists (select 1 from public.chantiers_rail(sel) x where x.hors_rail = 'en_bloc'), format('plus de groupe (%s)', sel);
+    assert not exists (select 1 from public.tri_par_entreprise f
          where f.liasse_regle in ('autre_metier', 'sans_contact') and f.company_id = any (sel)
-           and f.project_id::text like '00000000-0000-4000-8000-0000000022%'), format('en_bloc = cibles (%s)', sel);
+           and f.project_id::text like '00000000-0000-4000-8000-0000000022%'
+           and pg_temp.etape(f.project_id, array[f.company_id]) is distinct from 'nouveau'), format('cibles : Nouveau (%s)', sel);
   end loop;
-  assert pg_temp.etape(t8a, array[a]) = 'en_bloc' and pg_temp.etape(t8b, array[b]) = 'en_bloc', 'T8 : à mettre de côté';
+  assert pg_temp.etape(t8a, array[a]) = 'nouveau' and pg_temp.etape(t8b, array[b]) = 'nouveau', 'T8 : à trier';
 
   v1 := public.tri_mettre_de_cote('sans_contact', array[t8a], array[a]);
   assert (v1 ->> 'n')::int = 1 and (v1 ->> 'lignes')::int = 1 and (v1 ->> 'ignores')::int = 0, 'T8a : pour A seule';
@@ -387,20 +391,20 @@ begin
   assert (select decision = 'plus_tard' and snooze_until = (now() at time zone 'Europe/Zurich')::date + 80 and snooze_until_permit
             and liasse = (v1 ->> 'liasse')::uuid
           from public.project_company_triage where project_id = t8a and company_id = a), 'T8a : reporté comme decide_liasse';
-  assert pg_temp.etape(t8a, array[a]) = 'mis_de_cote' and pg_temp.etape(t8a, array[b]) = 'en_bloc', 'T8a : mis de côté pour A, pas pour B';
+  assert pg_temp.etape(t8a, array[a]) = 'mis_de_cote' and pg_temp.etape(t8a, array[b]) = 'nouveau', 'T8a : mis de côté pour A, pas pour B';
   assert not exists (select 1 from public.project_triage where project_id = t8a), 'T8a : pas de résumé, B n''a pas décidé';
 
   v2 := public.tri_mettre_de_cote('sans_contact', array[t8a, t8b, '00000000-0000-4000-8000-000000002201']);
   assert (v2 ->> 'n')::int = 2 and (v2 ->> 'lignes')::int = 3 and (v2 ->> 'ignores')::int = 1, 'T8 : pour toutes, T1 laissé';
-  assert pg_temp.etape(t8b, null) = 'mis_de_cote' and pg_temp.etape(t8a, null) = 'mis_de_cote', 'T8 : mis de côté pour toutes';
+  assert pg_temp.etape(t8b, array[a, b]) = 'mis_de_cote' and pg_temp.etape(t8a, array[a, b]) = 'mis_de_cote', 'T8 : mis de côté pour A et B';
   assert (select decision = 'plus_tard' and liasse is null from public.project_triage where project_id = t8a),
     'T8a : résumé sans visa (deux visas)';
   assert (select decision = 'plus_tard' and liasse = (v2 ->> 'liasse')::uuid from public.project_triage where project_id = t8b),
     'T8b : résumé avec son visa';
   perform public.tri_annuler_geste((v2 ->> 'liasse')::uuid);
   assert (select annule_at is not null from public.triage_visas where id = (v2 ->> 'liasse')::uuid), 'T8 : visa annulé';
-  assert pg_temp.etape(t8a, array[a]) = 'mis_de_cote' and pg_temp.etape(t8a, array[b]) = 'en_bloc'
-    and pg_temp.etape(t8b, array[a]) = 'en_bloc', 'T8 : annulé, la mise de côté pour A seule reste';
+  assert pg_temp.etape(t8a, array[a]) = 'mis_de_cote' and pg_temp.etape(t8a, array[b]) = 'nouveau'
+    and pg_temp.etape(t8b, array[a]) = 'nouveau', 'T8 : annulé, la mise de côté pour A seule reste';
 end;
 $$;
 
@@ -536,7 +540,7 @@ begin
   assert pg_temp.etape(r5, array[a]) = 'mis_de_cote', 'R5 : mis de côté pour A';
   u := public.undo_liasse((v ->> 'liasse')::uuid);
   assert (u ->> 'n')::int = 1 and (u ->> 'deja')::int = 0, 'R5 : undo_liasse compte le chantier';
-  assert pg_temp.etape(r5, array[a]) = 'en_bloc' and pg_temp.etape(r5, array[b]) = 'garde', 'R5 : A revenue, B toujours gardée';
+  assert pg_temp.etape(r5, array[a]) = 'nouveau' and pg_temp.etape(r5, array[b]) = 'garde', 'R5 : A revenue, B toujours gardée';
   assert (select annule_at is not null from public.triage_visas where id = (v ->> 'liasse')::uuid), 'R5 : visa annulé';
   begin
     perform public.tri_mettre_de_cote('sans_contact', array[r5], array['00000000-0000-4000-8000-0000000021ff'::uuid]);
@@ -608,8 +612,8 @@ begin
           where project_id = q1 and company_id is null), 'S3 : Q1 revenu par l''ancien chemin, au geste du visa';
   u := public.undo_liasse((v ->> 'liasse')::uuid);
   assert (u ->> 'n')::int = 2 and (u ->> 'deja')::int = 0, format('S3 : undo_liasse rend les deux chantiers (%s)', u);
-  assert pg_temp.etape(q1, array[a]) = 'en_bloc' and pg_temp.etape(q2, array[a]) = 'en_bloc'
-    and pg_temp.etape(q2, array[b]) = 'en_bloc', 'S3 : Q1 et Q2 de nouveau à mettre de côté';
+  assert pg_temp.etape(q1, array[a]) = 'nouveau' and pg_temp.etape(q2, array[a]) = 'nouveau'
+    and pg_temp.etape(q2, array[b]) = 'nouveau', 'S3 : Q1 et Q2 de nouveau à trier';
   assert not exists (select 1 from public.project_company_triage where project_id in (q1, q2)), 'S3 : plus aucune ligne';
 
   -- S2 : l'ancien chemin n'efface pas la ligne d'un chantier qui a des décisions par entreprise.
@@ -730,7 +734,7 @@ begin
   assert pg_temp.etape(v1, array[b]) = 'mis_de_cote', '3 : B mise de côté par le visa';
   u := public.undo_liasse((v ->> 'liasse')::uuid);
   assert (u ->> 'n')::int = 1 and (u ->> 'deja')::int = 0, format('3 : undo_liasse rend le chantier (%s)', u);
-  assert pg_temp.etape(v1, array[b]) = 'en_bloc' and pg_temp.etape(v1, array[a]) = 'garde', '3 : B de nouveau à mettre de côté, A gardée';
+  assert pg_temp.etape(v1, array[b]) = 'nouveau' and pg_temp.etape(v1, array[a]) = 'garde', '3 : B de nouveau à trier, A gardée';
   assert not exists (select 1 from public.project_company_triage where project_id = v1 and company_id is null), '3 : plus de ligne du visa';
   assert (select decision = 'garder' and company_ids = array[a] from public.project_triage where project_id = v1), '3 : résumé « garder » pour A';
   assert (select annule_at is not null from public.triage_visas where id = (v ->> 'liasse')::uuid), '3 : visa annulé';
