@@ -3,7 +3,7 @@
 import { Check, FileX, Hourglass, Info, Layers, RotateCw, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Fragment, useTransition } from "react";
-import { ecartJours, heureDelaiOffre, jourDelaiOffre, jourMois, jourRelatif, lotsEnClair, majuscule, motBlocage, MOTS_GROUPE, nomClient, titreAffiche } from "@/chantiers/aujourdhui";
+import { ecartJours, jourMois, jourRelatif, lotsEnClair, motBlocage, MOTS_GROUPE, nomClient, quandDelaiOffre, titreAffiche } from "@/chantiers/aujourdhui";
 import { formatChf } from "@/offers/outcomes";
 import type { LigneChantier } from "@/chantiers/rail";
 import { Bouton, BoutonRond } from "@/kit/bouton";
@@ -72,15 +72,18 @@ function LignesADecider({
   liste,
   sousTitre,
   groupes = true,
+  entreprisesDansSousTitre = false,
 }: {
   jour: string;
   lignes: LigneChantier[];
   max: number;
   liste: ListeDecidable;
   /** Ligne grise d'une ligne : ce qui se construit (à trier), ou quand l'appel d'offres ferme (à décider). */
-  sousTitre: (l: LigneChantier) => React.ReactNode;
+  sousTitre: (l: LigneChantier, qui: string) => React.ReactNode;
   /** Titre de groupe par échéance (« Fin d'enquête demain »). */
   groupes?: boolean;
+  /** Les entreprises dans la ligne grise (sousTitre les place) plutôt que sur une ligne à part. */
+  entreprisesDansSousTitre?: boolean;
 }) {
   const { affichees, garder, ecarter, noms, cochees } = useDecisions();
   const vues = affichees(lignes, max, liste);
@@ -98,9 +101,11 @@ function LignesADecider({
         <Ligne
           pastille={ligne.canton ?? <Info />}
           titre={ligne.commune ?? titreAffiche(ligne) ?? "Chantier"}
-          sousTitre={sousTitre(ligne)}
+          sousTitre={sousTitre(ligne, enPlace?.decision === "garde" ? (qui ? `pour ${qui}` : "") : qui)}
           sousTitreEntier
-          detail={enPlace?.decision === "garde" ? (qui ? `Pour ${qui}` : "Pour toutes les entreprises concernées") : qui || undefined}
+          detail={
+            entreprisesDansSousTitre ? undefined : enPlace?.decision === "garde" ? (qui ? `Pour ${qui}` : "Pour toutes les entreprises concernées") : qui || undefined
+          }
           href={ligne.projectId ? `/projets/${ligne.projectId}` : undefined}
           actions={{
             ecarter: { label: `Écarter ${commune}`, onClick: () => ecarter(ligne, index, liste) },
@@ -114,39 +119,37 @@ function LignesADecider({
   });
 }
 
-/** « Demain à 12 h 00 » (le délai d'offre ; le titre de la carte le dit) ; null si le délai est illisible. */
-function fermeQuand(l: LigneChantier, jour: string) {
-  const quand = jourRelatif(jourDelaiOffre(l), jour);
-  if (!quand) return null;
-  const h = heureDelaiOffre(l);
-  return majuscule(`${quand}${h ? ` à ${h}` : ""}`);
-}
-
 /**
  * « À décider » : les appels d'offres qui ferment d'ici après-demain et sur lesquels personne n'a encore décidé de répondre
  * (offres_a_decider), avec ✕ et ✓ comme les autres chantiers à trier. Orange : c'est ce qui presse.
  */
 export function CarteADecider({ jour, nombre, lignes, className }: { jour: string; nombre: number; lignes: LigneChantier[]; className?: string }) {
+  // Le titre dit ce que c'est (personne n'a encore décidé d'y répondre) ; chaque ligne dit quand le délai d'offre tombe.
   const { affichees } = useDecisions();
   if (nombre === 0 && affichees(lignes, lignes.length, "decider").length === 0) return null;
   return (
     <Carte ton="presse" titre="Appels d'offres à décider" compteur={nombre} className={className}>
-      <p className="px-[18px] pb-1 text-second text-presse">Personne n&apos;a encore décidé d&apos;y répondre. Délai d&apos;offre d&apos;ici après-demain.</p>
       <LignesADecider
         jour={jour}
         lignes={lignes}
         max={lignes.length}
         liste="decider"
         groupes={false}
-        sousTitre={(l) => {
-          const ferme = fermeQuand(l, jour);
-          // Le délai et les entreprises se lisent toujours ; le titre officiel, souvent très long, tient en deux lignes en
-          // attendant le titre court rendu par la base.
+        entreprisesDansSousTitre
+        sousTitre={(l, qui) => {
+          const ferme = quandDelaiOffre(l, jour);
+          // Le délai et les entreprises se lisent toujours.
           return (
             <>
-              {ferme && <span className="block font-bold text-presse">{ferme}</span>}
-              {titreAffiche(l) && <span className="line-clamp-2">{titreAffiche(l)}</span>}
-              {lotsEnClair(l.lots) && <span className="block">{lotsEnClair(l.lots)}</span>}
+              {(ferme || qui) && (
+                <span className="block">
+                  {ferme && <span className="font-bold text-presse">{ferme}</span>}
+                  {ferme && qui && ", "}
+                  {qui && <span className="font-semibold text-encre">{qui}</span>}
+                </span>
+              )}
+              {/* Une seule ligne de texte : le titre court s'il existe, sinon le lot officiel, sinon le titre. */}
+              <span className="line-clamp-1">{l.titreCourt?.trim() || lotsEnClair(l.lots) || l.titre}</span>
             </>
           );
         }}
@@ -182,7 +185,7 @@ export function CarteATrier({
   const bloc = texteEnBloc(groupes, aTrier);
   return (
     <Carte titre="À trier" compteur={aTrier}>
-      <LignesADecider jour={jour} lignes={lignes} max={3} liste="trier" sousTitre={(l) => (titreAffiche(l) ? <span className="line-clamp-3">{titreAffiche(l)}</span> : undefined)} />
+      <LignesADecider jour={jour} lignes={lignes} max={3} liste="trier" sousTitre={(l) => (titreAffiche(l) ? <span className="line-clamp-2">{titreAffiche(l)}</span> : undefined)} />
       {reste > 0 && <LienCarte href="/tri">{reste === 1 ? "Voir l'autre" : `Voir les ${reste} autres`}</LienCarte>}
       {aTrier === 0 && vues.length === 0 && <p className="px-[18px] pt-1 pb-2 text-courant text-encre-2">Tout est trié un par un.</p>}
       {groupes.length > 0 && (
@@ -338,6 +341,8 @@ export function CarteARelire({
             titre={a.titre}
             titreSurDeuxLignes
             // Ce qui attend en couleur, puis le montant (hors taxe), puis ce que c'est : le titre garde la largeur.
+            // Le devis garde deux lignes (son montant se lit en entier) ; les autres, une.
+            sousTitreLong={a.icone === "devis"}
             sousTitre={
               <>
                 <span className={a.presse ? "font-bold text-presse" : "font-bold text-action-texte"}>{a.etat}</span>
@@ -350,7 +355,6 @@ export function CarteARelire({
                 {a.sousTitre && `, ${a.sousTitre}`}
               </>
             }
-            sousTitreLong
             href={a.href}
             actionRonde={
               devis?.quoteId
@@ -366,7 +370,7 @@ export function CarteARelire({
           pastille={<Hourglass />}
           titre={titreBloquees(enAttente)}
           titreSurDeuxLignes
-          sousTitre={`Il manque ${manques ?? "à qui écrire ou une information"}.`}
+          sousTitre={`Il manque ${(manques ?? "à qui écrire ou une information").replace(" dans le texte", "")}.`}
           sousTitreEntier
           fleche
           href="/a-valider"

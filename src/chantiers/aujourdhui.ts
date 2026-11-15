@@ -104,14 +104,22 @@ export function jourDelaiOffre(l: Pick<LigneChantier, "delaiOffreJour">) {
 }
 
 /**
- * Heure du délai d'offre (delaiOffreHeure, « 12:00 ») : « 12 h 00 ». null si elle manque, est illisible, ou vaut 00:00 (une
- * offre « due à minuit » se lit « avant minuit la veille » : la base le corrigera ; en attendant, pas d'heure affichée).
+ * Heure du délai d'offre (delaiOffreHeure, « 12:00 ») : « 12 h 00 ». Une offre due à minuit pile arrive avec le jour d'avant
+ * et « 24:00 » : « avant minuit ». null si l'heure manque ou est illisible.
  */
 export function heureDelaiOffre(l: Pick<LigneChantier, "delaiOffreHeure">) {
+  if (l.delaiOffreHeure?.startsWith("24:00")) return "avant minuit";
   const m = /^(\d{2}):(\d{2})/.exec(l.delaiOffreHeure ?? "");
   if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return null;
-  if (m[1] === "00" && m[2] === "00") return null;
   return `${Number(m[1])} h ${m[2]}`;
+}
+
+/** « Demain à 12 h 00 », « Après-demain avant minuit », « Demain » ; null si le jour est illisible. */
+export function quandDelaiOffre(l: Pick<LigneChantier, "delaiOffreJour" | "delaiOffreHeure">, aujourdhui: string) {
+  const quand = jourRelatif(jourDelaiOffre(l), aujourdhui);
+  if (!quand) return null;
+  const h = heureDelaiOffre(l);
+  return majuscule(!h ? quand : h === "avant minuit" ? `${quand} avant minuit` : `${quand} à ${h}`);
 }
 
 // ——— Nombres et mots ———
@@ -222,10 +230,7 @@ export type DonneesPhrase = {
   clientDevisAEnvoyer?: string | null;
   /** Le devis qui attend un prix, quand il n'y en a qu'un : son client et le nombre de prix qui manquent. */
   devisACompleter?: { client: string | null; prix: number } | null;
-  /**
-   * Clients qui ont écrit depuis la page de leur devis, sans réponse : AUTRE SOURCE (plan du jour, computeDayPlan), jamais
-   * mêlée aux nombres du rail. nom : le client, quand il n'y en a qu'un.
-   */
+  /** Chantiers dont un client attend une réponse (chiffres.messagesClients) ; nom : le client, quand il n'y en a qu'un. */
   clients?: { n: number; nom: string | null } | null;
   /** Ce qui manque aux lettres bloquées, en clair (manquesDesBloquees) ; sinon « à qui écrire ou une information ». */
   manquesBloquees?: string | null;
@@ -365,6 +370,14 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
     phrases.push(secondaire([{ texte: `${nombreDebut(n, true)} relance${n > 1 ? "s" : ""} ${n > 1 ? "sont" : "est"} à faire.` }]));
   }
 
+  // Quand il y a l'essentiel, la suite tient en une phrase courte (« Aussi : … ») : les cartes juste dessous disent le détail.
+  const principales = phrases.filter((p) => !p.secondaire);
+  if (principales.length > 0 && principales.length < phrases.length) {
+    const morceaux = morceauxAussi(c, d);
+    phrases.splice(0, phrases.length, ...principales);
+    if (morceaux.length > 0) phrases.push(secondaire([{ texte: "Aussi : " }, ...morceaux, { texte: "." }]));
+  }
+
   let resultat: Phrase[];
   if (phrases.length > 0) {
     // Rien d'essentiel : la première phrase qui suit devient la principale.
@@ -389,6 +402,17 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
   return resultat;
 }
 
+/** « des questions à poser, neuf lettres et offres bloquées, un devis qui attend un prix » : la suite, en morceaux courts. */
+function morceauxAussi(c: ChiffresDuJour, d: DonneesPhrase): Morceau[] {
+  const parties: Morceau[] = [];
+  if (c.questionsAEnvoyer > 0) parties.push({ texte: c.questionsAEnvoyer === 1 ? "des questions à poser" : `des questions à poser pour ${nombreEnLettres(c.questionsAEnvoyer, true)} offres` });
+  if (c.enAttenteInfos > 0) parties.push({ texte: `${lettresEtOffres(c.enAttenteInfos, d.enAttente)} ${c.enAttenteInfos > 1 ? "bloquées" : "bloquée"}` });
+  if (c.devisAEnvoyer > 0) parties.push({ texte: c.devisAEnvoyer === 1 ? "un devis à envoyer" : `${nombreEnLettres(c.devisAEnvoyer)} devis à envoyer`, fort: true });
+  if (c.devisACompleter > 0) parties.push({ texte: c.devisACompleter === 1 ? "un devis qui attend un prix" : `${nombreEnLettres(c.devisACompleter)} devis qui attendent des prix`, fort: true });
+  if (c.relances > 0) parties.push({ texte: `${nombreEnLettres(c.relances, true)} relance${c.relances > 1 ? "s" : ""} à faire` });
+  return parties.flatMap((m, i) => (i === 0 ? [m] : [{ texte: ", " }, m]));
+}
+
 /** La phrase en texte suivi (lecteurs d'écran, tests). */
 export function texteDe(phrases: readonly Phrase[]) {
   return phrases.map((p) => p.map((m) => m.texte).join("")).join(" ");
@@ -399,6 +423,8 @@ export function texteDe(phrases: readonly Phrase[]) {
 export type VueAujourdhui = {
   /** Appels d'offres qui ferment d'ici après-demain, pas encore décidés (liste offres_a_decider). */
   aDecider: LigneChantier[];
+  /** Chantiers dont un client attend une réponse (liste messages_clients). */
+  clients: LigneChantier[];
   /** Offres gardées à rendre d'ici après-demain (offres_gardees_a_rendre). */
   aRendre: LigneChantier[];
   /** Devis prêts à envoyer ou qui attendent un prix. */
@@ -420,6 +446,7 @@ export function rangerAujourdhui(page: Pick<PageChantiers, "lignes" | "suite">):
   const dans = (liste: Parameters<typeof appartient>[1]) => page.lignes.filter((l) => appartient(l, liste));
   return {
     aDecider: dans("offres_a_decider"),
+    clients: dans("messages_clients"),
     aRendre: dans("offres_gardees_a_rendre"),
     devis: page.lignes.filter((l) => appartient(l, "devis_a_envoyer") || appartient(l, "devis_a_completer")),
     questions: dans("questions_a_envoyer"),
@@ -432,12 +459,12 @@ export function rangerAujourdhui(page: Pick<PageChantiers, "lignes" | "suite">):
   };
 }
 
-/** Les données de la phrase, tirées des chiffres et des lignes de la même lecture (et des clients, autre source, à part). */
+/** Les données de la phrase, tirées des chiffres et des lignes de la même lecture. */
 export function donneesPhrase(
   jour: string,
   chiffres: ChiffresDuJour,
   vue: VueAujourdhui,
-  autres: { entreprise?: string | null; clients?: DonneesPhrase["clients"] } = {},
+  autres: { entreprise?: string | null } = {},
 ): DonneesPhrase {
   const aEnvoyer = vue.devis.filter((l) => appartient(l, "devis_a_envoyer"));
   const aCompleter = vue.devis.filter((l) => appartient(l, "devis_a_completer"));
@@ -452,7 +479,7 @@ export function donneesPhrase(
     communeQuestions: vue.questions.length === 1 ? vue.questions[0].commune : null,
     clientDevisAEnvoyer: aEnvoyer.length === 1 ? aEnvoyer[0].client : null,
     devisACompleter: aCompleter.length === 1 ? { client: aCompleter[0].client, prix: aCompleter[0].prixManquants } : null,
-    clients: autres.clients ?? null,
+    clients: chiffres.messagesClients > 0 ? { n: chiffres.messagesClients, nom: vue.clients.length === 1 ? nomClient(vue.clients[0].client) : null } : null,
     manquesBloquees: manquesDesBloquees(vue.enAttente),
   };
 }
@@ -473,15 +500,14 @@ export const ETAPE_VIDE: Record<Etape, string> = {
 export function detailNouveau(c: Pick<ChiffresDuJour, "offresADecider" | "aTrier" | "etapes">, avecEtape = true): string | null {
   if (c.offresADecider === 0 || c.aTrier === 0) return null;
   const offres = `${c.offresADecider} appel${c.offresADecider > 1 ? "s" : ""} d'offres à décider`;
-  return avecEtape ? `Nouveau ${c.etapes.nouveau} : ${offres} et ${c.aTrier} à trier.` : `${majuscule(offres)} et ${c.aTrier} à trier.`;
+  return avecEtape ? `Nouveau ${c.etapes.nouveau} : ${offres}, ${c.aTrier} à trier.` : `${majuscule(offres)}, ${c.aTrier} à trier.`;
 }
 
 // ——— Ce que montre une ligne ———
 
-/** Le titre à montrer : le titre court de la base s'il fait au moins deux mots (sinon la base le corrigera), sinon le titre. */
+/** Le titre à montrer : le titre court de la base (nul quand il n'a pas de sens), sinon le titre officiel. */
 export function titreAffiche(l: Pick<LigneChantier, "titreCourt" | "titre">) {
-  const court = l.titreCourt?.trim();
-  return court && court.split(/\s+/).length >= 2 ? court : l.titre;
+  return l.titreCourt?.trim() || l.titre;
 }
 
 /** Les lots officiels d'un appel d'offres, en une ligne : « Lot 248 Automatismes du bâtiment », « Lots 281.6 Carrelages et 1 autre ». */
@@ -511,29 +537,9 @@ export function lienLettre(l: Pick<LigneChantier, "projectId" | "lettre" | "entr
   return l.entreprises[0] ? `/projets/${l.projectId}/offre/${l.entreprises[0]}` : `/projets/${l.projectId}`;
 }
 
-/**
- * Entreprises que « Garder » coche d'office : celles que la base coche (cochee : active, score 2 ou plus, comme le Tri).
- * PRÉCAUTION PROVISOIRE (à retirer quand chantiers_page rendra un « cochee » juste) : pour un appel d'offres dont tous les lots
- * officiels sont du bâtiment, une entreprise dont aucun métier ne correspond à un lot n'est pas cochée (« lot d'une autre
- * entreprise », même règle que chantiers_rail : préfixes des codes CFC, deux chiffres au moins). Les entreprises qui ont déjà
- * écrit pour ce chantier sont retirées par le serveur au moment du geste (garderChantier), qui seul le sait.
- */
-export function entreprisesACocher(
-  l: Pick<LigneChantier, "sorte" | "lots" | "entreprisesChantier">,
-  metiers: ReadonlyMap<string, readonly string[]>,
-): string[] {
-  const cochees = l.entreprisesChantier.filter((e) => e.cochee && e.active).map((e) => e.id);
-  const codes = l.lots.map((lot) => lot.trim().split(/\s+/)[0]).filter((c) => /^\d/.test(c));
-  if (l.sorte !== "appel_offres" || codes.length === 0 || codes.some((c) => !c.startsWith("2"))) return cochees;
-  return cochees.filter((id) =>
-    (metiers.get(id) ?? []).some((metier) => {
-      const m = metier.replace(/\D/g, "");
-      return m.length >= 2 && codes.some((code) => {
-        const lot = code.replace(/\./g, "");
-        return lot.startsWith(m) || m.startsWith(lot);
-      });
-    }),
-  );
+/** Entreprises que « Garder » coche d'office : celles que la base coche (cochee), et elle seule en décide. */
+export function entreprisesCochees(l: Pick<LigneChantier, "entreprisesChantier">): string[] {
+  return l.entreprisesChantier.filter((e) => e.cochee).map((e) => e.id);
 }
 
 /**
@@ -548,4 +554,30 @@ export function manquesDesBloquees(lignes: readonly Pick<LigneChantier, "lettre"
   if (sortes.length === 0) return null;
   if (sortes.length === 1) return sortes[0];
   return `${sortes.slice(0, -1).join(", ")} ou ${sortes[sortes.length - 1]}`;
+}
+
+/**
+ * Les rappels repris de l'ancien calcul (plan du jour) dits avec les mots de l'écran : plus de « feuille », de « trous » ni de
+ * « liasse ». titre et detail tels que computeDayPlan les écrit.
+ */
+export function motsDuRappel(sorte: string, titre: string, detail: string | null): { titre: string; detail: string | null } {
+  let t = titre;
+  if (sorte === "mise_en_route") {
+    t = /^Remplissez la fiche (?:de |d'|du |des )?(.+)$/u.test(titre) && !/feuille/u.test(titre)
+      ? titre.replace(/^Remplissez la fiche (?:de |d'|du |des )?/u, "Complétez les coordonnées de ")
+      : "Complétez les coordonnées de vos entreprises";
+  }
+  const propre = (texte: string) =>
+    texte
+      .replace(/rempliront (\d+) trous/gu, "compléteront $1 informations manquantes")
+      .replace(/remplira 1 trou/gu, "complétera 1 information manquante")
+      .replace(/(\d+)\s+trous\b/gu, "$1 informations manquantes")
+      .replace(/\b1\s+trou\b/gu, "1 information manquante")
+      .replace(/\bdes trous\b/gu, "des informations manquantes")
+      .replace(/\btrous?\b/gu, "informations manquantes")
+      .replace(/\bla feuille des entreprises\b/gu, "les coordonnées de vos entreprises")
+      .replace(/\bfeuilles?\b/gu, "coordonnées")
+      .replace(/\bliasses?\b/gu, "groupe")
+      .replace(/\btirages?\b/gu, "lecture");
+  return { titre: propre(t), detail: detail ? propre(detail) : null };
 }

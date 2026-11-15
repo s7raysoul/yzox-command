@@ -14,21 +14,14 @@ import { keepProject, type TriageResult } from "../tri/actions";
 const MAX_GROUPE = 300;
 
 /**
- * « Garder » d'un appui : la décision vaut pour tout le chantier, donc pour les entreprises cochées d'office
- * (entreprisesACocher, src/chantiers/aujourdhui.ts, à partir de chantiers_page) ou choisies dans « Changer ». Le serveur retire
- * celles qui ont déjà écrit pour ce chantier (seul lui le sait, comme le Tri ne les coche pas), puis keepProject tel quel. Rend
- * les entreprises gardées, pour que le message les nomme toutes.
+ * « Garder » d'un appui : la décision vaut pour tout le chantier, donc pour les entreprises que la base coche d'office
+ * (entreprisesChantier.cochee : actives, pertinentes, dont c'est le lot, qui n'ont pas déjà écrit) ou choisies dans « Changer »,
+ * puis keepProject tel quel. Rend les entreprises gardées, pour le message.
  */
 export async function garderChantier(projectId: string, entreprises: string[]): Promise<TriageResult & { entreprises?: string[] }> {
   if (typeof projectId !== "string" || !UUID_RE.test(projectId)) return { error: "Projet introuvable." };
-  const demandees = Array.isArray(entreprises) ? [...new Set(entreprises.map(String))].filter((id) => UUID_RE.test(id)) : [];
-  if (demandees.length === 0) return { error: "Aucune entreprise n'est cochée : choisissez pour qui le garder." };
-  const { supabase } = await requireUser();
-  const { data: envoyes, error } = await supabase.from("offer_drafts").select("company_id").eq("project_id", projectId).eq("status", "envoye");
-  if (error) return { error: "Lecture des envois impossible : réessayez." };
-  const ont = new Set((envoyes ?? []).map((d) => d.company_id));
-  const ids = demandees.filter((id) => !ont.has(id));
-  if (ids.length === 0) return { error: "Ces entreprises ont déjà écrit pour ce chantier : rien à garder de plus." };
+  const ids = Array.isArray(entreprises) ? [...new Set(entreprises.map(String))].filter((id) => UUID_RE.test(id)) : [];
+  if (ids.length === 0) return { error: "Aucune entreprise n'est cochée : choisissez pour qui le garder." };
   const resultat = await keepProject(projectId, ids);
   return resultat.error ? resultat : { ...resultat, entreprises: ids };
 }
@@ -41,6 +34,8 @@ export type ChantierDuGroupe = {
   canton: string | null;
   sorte: string;
   taille: "petit" | "moyen" | "grand" | null;
+  /** Nombre de logements, quand la base le sait sûrement. */
+  logements: number | null;
 };
 
 /**
@@ -61,7 +56,7 @@ export async function lireGroupe(
       chantiers: lignes
         .slice(0, MAX_GROUPE)
         // Dans l'ordre de la base : les plus pertinents, puis les plus gros, d'abord.
-        .map((l) => ({ projectId: l.projectId!, commune: l.commune, titre: titreAffiche(l), canton: l.canton, sorte: l.sorte, taille: l.taille })),
+        .map((l) => ({ projectId: l.projectId!, commune: l.commune, titre: titreAffiche(l), canton: l.canton, sorte: l.sorte, taille: l.taille, logements: l.logements })),
     };
   } catch (error) {
     console.error("Aujourd'hui : lecture du groupe", error);

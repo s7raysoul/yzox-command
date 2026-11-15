@@ -130,18 +130,18 @@ export default async function AujourdhuiPage() {
     id: e.id,
     court: nomCourt({ name: e.name, short_name: e.short_name }),
     material: e.material,
-    cfc: e.cfcCodes,
   }));
   const court = new Map(entreprises.map((e) => [e.id, e.court]));
   const noms: Noms = (ids) => listeNoms(ids.flatMap((id) => (court.has(id) ? [court.get(id)!] : [])));
   const entrepriseChoisie = choix ? (court.get(choix.id) ?? null) : null;
 
-  // Plan du jour (autre source) : les clients qui ont écrit et « Aussi à faire ». Ses nombres ne s'ajoutent jamais au rail.
-  const gestes: Geste[] = plan?.gestures ?? [];
-  const clients = clientsAFaire(gestes);
+  // Plan du jour (autre source) : seulement « Aussi à faire » (documents, coordonnées, suites à donner), que le rail ne porte
+  // pas. Les clients qui attendent une réponse viennent du rail (liste messages_clients), jamais du plan : pas de doublon.
+  const gestes: Geste[] = (plan?.gestures ?? []).filter((g) => g.kind !== "client");
+  const clients = clientsAFaire(vue.clients, jour, noms);
 
   const phrases = phraseDuMatin(
-    donneesPhrase(jour, c, vue, { entreprise: entrepriseChoisie, clients: clients.length > 0 ? { n: clients.length, nom: null } : null }),
+    donneesPhrase(jour, c, vue, { entreprise: entrepriseChoisie }),
   );
   const items = aFaire(vue, jour, noms);
   const manques = manquesDesBloquees(vue.enAttente);

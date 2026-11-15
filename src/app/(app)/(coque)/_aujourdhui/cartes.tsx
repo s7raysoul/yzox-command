@@ -14,6 +14,7 @@ import {
   majuscule,
   manquesEnClair,
   motBlocage,
+  motsDuRappel,
   nomClient,
   titreAffiche,
   type Phrase,
@@ -67,10 +68,10 @@ export function PhraseDuMatin({ jour, phrases, collecte }: { jour: string; phras
         >
           <CloudOff aria-hidden className="size-5 shrink-0 stroke-2" />
           <span className="min-w-0 flex-1">
-            {collecte.derniere && jourMois(collecte.derniere) ? `Pas de nouvelle collecte depuis le ${jourMois(collecte.derniere)}` : "Aucune collecte n'a encore réussi"}
+            {collecte.derniere && jourMois(collecte.derniere) ? `Dernière collecte le ${jourMois(collecte.derniere)}` : "Aucune collecte n'a encore réussi"}
           </span>
           <ChevronRight aria-hidden className="size-5 shrink-0 stroke-2" />
-          <span className="sr-only"> : voir les sources</span>
+          <span className="sr-only"> : pas de nouveaux chantiers depuis, voir les sources</span>
         </Link>
       )}
       {/* Le titre de la page. Les décisions sont annoncées par le message de retour, pas par une relecture de toute la phrase. */}
@@ -131,7 +132,7 @@ export function CarteARendre({ jour, nombre, lignes, noms, className }: { jour: 
             }
             sousTitreEntier
             detail={noms(l.entreprises) || undefined}
-            chiffre={h ?? (quand ? majuscule(quand) : undefined)}
+            chiffre={h ? majuscule(h) : quand ? majuscule(quand) : undefined}
             sousChiffre={h && quand ? quand : undefined}
             href={l.projectId ? `/projets/${l.projectId}` : undefined}
           />
@@ -172,13 +173,28 @@ function lienGeste(g: Geste) {
 }
 
 /**
- * Les clients qui ont écrit depuis la page de leur devis (plan du jour, autre source), en tête : ce qui presse le plus après les
- * délais.
+ * Les clients qui ont écrit depuis la page de leur devis et attendent une réponse (liste messages_clients du rail), en tête :
+ * ce qui presse le plus après les délais. Le lien ouvre le devis du plus ancien message.
  */
-export function clientsAFaire(gestes: readonly Geste[]): AFaire[] {
-  return gestes
-    .filter((g) => g.kind === "client")
-    .map((g) => ({ cle: g.key, icone: "client" as const, titre: g.title, etat: "Vous a écrit", sousTitre: g.detail ?? "", presse: true, href: lienGeste(g) }));
+export function clientsAFaire(lignes: readonly LigneChantier[], jour: string, noms: Noms): AFaire[] {
+  return lignes.flatMap((l) => {
+    const m = l.messageClient;
+    if (!m) return [];
+    const client = nomClient(l.client);
+    const depuis = jourMois(m.depuis.slice(0, 10));
+    const entreprise = l.entreprises[0];
+    return [
+      {
+        cle: `client:${l.cle}`,
+        icone: "client" as const,
+        titre: client ? `Répondez à ${client}` : "Répondez à votre client",
+        etat: m.nombre > 1 ? `${m.nombre} messages sans réponse` : "Vous a écrit",
+        sousTitre: [depuis && ecartJours(jour, m.depuis.slice(0, 10)) !== 0 ? `depuis le ${depuis}` : null, titreAffiche(l), noms(l.entreprises)].filter(Boolean).join(", "),
+        presse: true,
+        href: entreprise ? `/entreprises/${entreprise}/devis/${m.devisId}` : l.projectId ? `/projets/${l.projectId}` : "/suivi",
+      },
+    ];
+  });
 }
 
 /**
@@ -276,17 +292,6 @@ export function Raccourcis({ items, prets, enAttente, manques }: { items: AFaire
 
 // ——— Aussi à faire (plan du jour) ———
 
-/** Les phrases de l'ancien calcul disent encore « trous » : l'écran dit « informations manquantes ». */
-export function sansMotMaison(texte: string | null | undefined) {
-  if (!texte) return null;
-  return texte
-    .replace(/(\d+)\s+trous\b/g, "$1 informations manquantes")
-    .replace(/\b1\s+trou\b/g, "1 information manquante")
-    .replace(/\bdes trous\b/g, "des informations manquantes")
-    .replace(/\btrous\b/g, "informations manquantes")
-    .replace(/\btrou\b/g, "information manquante");
-}
-
 /** Les sortes du plan du jour qui n'ont pas d'équivalent dans le rail, et leur icône. */
 const AUSSI: Partial<Record<Geste["kind"], LucideIcon>> = {
   signe: CalendarCheck,
@@ -303,19 +308,29 @@ const AUSSI: Partial<Record<Geste["kind"], LucideIcon>> = {
  * le plan du jour n'a pas pu être lu (on le dit, on ne fait pas croire qu'il n'y a rien).
  */
 export function AussiAFaire({ gestes, erreur }: { gestes: readonly Geste[]; erreur: boolean }) {
-  const lignes = gestes.filter((g) => AUSSI[g.kind]);
+  const lignes = gestes.filter((g) => AUSSI[g.kind]).map((g) => ({ g, ...motsDuRappel(g.kind, g.title, g.detail) }));
   if (!erreur && lignes.length === 0) return null;
+  // Un seul rappel sans urgence (coordonnées à compléter, devis sans suite) : replié en une ligne.
+  if (!erreur && lignes.length === 1 && (lignes[0].g.kind === "mise_en_route" || lignes[0].g.kind === "sans_suite")) {
+    const { g, titre } = lignes[0];
+    const Icone = AUSSI[g.kind]!;
+    return (
+      <Carte as="div" aria-label="Aussi à faire" className="py-0">
+        <Ligne pastille={<Icone />} titre={titre} titreSurDeuxLignes href={lienGeste(g)} fleche />
+      </Carte>
+    );
+  }
   return (
     <Carte titre="Aussi à faire">
       {erreur && (
         <p className="flex items-start gap-3 px-[18px] pb-3 text-courant text-encre-2">
           <FileWarning aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2" />
-          Les autres choses à faire (messages de clients, documents, fiches) n&apos;ont pas pu être lues. Rechargez la page dans un instant.
+          Les autres choses à faire (documents, coordonnées, suites à donner) n&apos;ont pas pu être lues. Rechargez la page dans un instant.
         </p>
       )}
-      {lignes.map((g) => {
+      {lignes.map(({ g, titre, detail }) => {
         const Icone = AUSSI[g.kind]!;
-        return <Ligne key={g.key} pastille={<Icone />} titre={g.title} titreSurDeuxLignes sousTitre={sansMotMaison(g.detail) ?? undefined} sousTitreEntier href={lienGeste(g)} fleche />;
+        return <Ligne key={g.key} pastille={<Icone />} titre={titre} titreSurDeuxLignes sousTitre={detail ?? undefined} sousTitreEntier href={lienGeste(g)} fleche />;
       })}
     </Carte>
   );
@@ -334,19 +349,14 @@ export const LIEN_ETAPE: Record<Etape, string> = {
 
 export function VosChantiers({ chiffres, detail }: { chiffres: ChiffresDuJour; detail: string | null }) {
   const nombres = ETAPES.map((e) => chiffres.etapes[e.code]);
-  // Chaque étape vide dit ce qui la remplira (comme les colonnes de l'ordinateur).
-  const vides = ETAPES.filter((e) => chiffres.etapes[e.code] === 0);
+  // Une seule phrase, celle qui sert : l'écart entre « Nouveau » et « À trier » s'il y en a un, sinon ce qui remplira la
+  // prochaine étape vide (les étapes vides montrent leur icône, sans « 0 »).
+  const vide = ETAPES.find((e) => e.code !== "nouveau" && chiffres.etapes[e.code] === 0) ?? ETAPES.find((e) => chiffres.etapes[e.code] === 0);
+  const phrase = detail ?? (vide ? ETAPE_VIDE[vide.code] : null);
   return (
     <Carte titre="Vos chantiers">
       <RailEtapes nombres={nombres} lien={(i) => LIEN_ETAPE[ETAPES[i].code]} className="mx-3 mt-1" />
-      {(detail || vides.length > 0) && (
-        <div className="flex flex-col gap-1.5 px-[18px] pt-2 pb-2 text-courant text-encre-2">
-          {detail && <p className="text-encre">{detail}</p>}
-          {vides.map((e) => (
-            <p key={e.code}>{ETAPE_VIDE[e.code]}</p>
-          ))}
-        </div>
-      )}
+      {phrase && <p className={`px-[18px] pt-2 pb-2 text-courant ${detail ? "text-encre" : "text-encre-2"}`}>{phrase}</p>}
     </Carte>
   );
 }

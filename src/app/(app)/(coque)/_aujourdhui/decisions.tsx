@@ -3,8 +3,8 @@
 import { CalendarClock, Check, FileX, History, Layers, X } from "lucide-react";
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 import type { Material } from "@/brand/material";
-import { ajouterJours, entreprisesACocher, jourLong, listeNoms, majuscule, MOTS_GROUPE, nomClient } from "@/chantiers/aujourdhui";
-import { PERTINENCES, type LigneChantier } from "@/chantiers/rail";
+import { ajouterJours, entreprisesCochees, jourLong, listeNoms, majuscule, MOTS_GROUPE, nomClient } from "@/chantiers/aujourdhui";
+import { NON_COCHEES, PERTINENCES, type LigneChantier } from "@/chantiers/rail";
 import { Bouton } from "@/kit/bouton";
 import { iconeDuMetier } from "@/kit/icone-entreprise";
 import { useMessage } from "@/kit/message";
@@ -22,7 +22,7 @@ import { garderChantier, lireGroupe, type ChantierDuGroupe } from "./actions";
 // du serveur ; « Annuler » touché pendant l'enregistrement attend la réponse puis défait la décision. Chaque action rafraîchit
 // la page (revalidatePath) : la phrase et les nombres suivent ; la ligne décidée reste à sa place tant que le message est là.
 
-export type EntrepriseCourte = { id: string; court: string; material: Material; cfc: string[] };
+export type EntrepriseCourte = { id: string; court: string; material: Material };
 /** Un groupe à mettre de côté en bloc (chiffres.groupes) : ceux que decide_liasse vise. */
 export type Groupe = { groupe: "autre_metier" | "sans_contact"; n: number };
 /** Les listes à décider de l'écran : leurs places sont comptées à part. */
@@ -41,7 +41,7 @@ type Contexte = {
   /** « Ne pas l'envoyer » d'un devis prêt jamais envoyé (panneau, puis « Annuler »). */
   nePasEnvoyer: (ligne: LigneChantier) => void;
   noms: (ids: readonly string[]) => string;
-  /** Les entreprises que « Garder » coche d'office pour cette ligne (entreprisesACocher). */
+  /** Les entreprises que « Garder » coche d'office pour cette ligne (celles que la base coche). */
   cochees: (ligne: LigneChantier) => string[];
 };
 
@@ -113,8 +113,7 @@ export function Decisions({
 
   const parId = useMemo(() => new Map(entreprises.map((e) => [e.id, e])), [entreprises]);
   const noms = useCallback((ids: readonly string[]) => listeNoms(ids.flatMap((id) => (parId.has(id) ? [parId.get(id)!.court] : []))), [parId]);
-  const metiers = useMemo(() => new Map(entreprises.map((e) => [e.id, e.cfc])), [entreprises]);
-  const cochees = useCallback((ligne: LigneChantier) => entreprisesACocher(ligne, metiers).filter((id) => parId.has(id)), [metiers, parId]);
+  const cochees = useCallback((ligne: LigneChantier) => entreprisesCochees(ligne).filter((id) => parId.has(id)), [parId]);
 
   const poser = useCallback((cle: string, valeur: EnPlace) => setEnPlace((m) => new Map(m).set(cle, valeur)), []);
   // Retire une ligne décidée ; celles posées après elle dans la même liste remontent d'un cran.
@@ -225,8 +224,7 @@ export function Decisions({
         texte: `${nomDe(ligne)} gardé pour ${noms(ids)}${offre}`,
         ecrire: () => garderChantier(projectId, ids),
         motsAttendus: ["Gardé"],
-        // Le serveur a pu retirer une entreprise qui avait déjà écrit : le message nomme celles vraiment gardées.
-        texteFinal: (r) => (r.entreprises ? `${nomDe(ligne)} gardé pour ${noms(r.entreprises)}${offre}` : null),
+
         apresEchec,
       });
     },
@@ -461,12 +459,15 @@ export function Decisions({
         <div className="flex flex-col gap-1">
           {entreprises.map((e) => {
             const coche = Boolean(aChanger?.coches.includes(e.id));
+            const raison = raisonDe(aChanger?.ligne, e.id);
             return (
               <OptionCase
                 key={e.id}
                 icone={iconeDuMetier(e.material)}
                 titre={e.court}
-                detail={pertinenceDe(aChanger?.ligne, e.id)}
+                detail={raison.texte}
+                // Une entreprise qui a déjà écrit pour ce chantier ne se coche pas (keepProject ne lui fait pas écrire deux fois).
+                disabled={raison.bloquee && !coche}
                 coche={coche}
                 onBasculer={() => setAChanger((a) => (a ? { ...a, coches: coche ? a.coches.filter((id) => id !== e.id) : [...a.coches, e.id] } : a))}
               />
@@ -531,10 +532,15 @@ export function Decisions({
   );
 }
 
-/** « Très pertinent », « Pertinent », « Possible » : la pertinence de l'entreprise pour ce chantier (chantiers_page). */
-function pertinenceDe(ligne: LigneChantier | undefined, id: string) {
-  const p = ligne?.entreprisesChantier.find((e) => e.id === id)?.pertinence;
-  return p ? PERTINENCES[p] : undefined;
+/**
+ * Ce que « Changer » dit d'une entreprise (chantiers_page) : pourquoi elle n'est pas cochée d'office (« Lot d'une autre
+ * entreprise », « Déjà contacté par elle »), sinon sa pertinence (« Très pertinent »). bloquee : elle a déjà écrit.
+ */
+function raisonDe(ligne: LigneChantier | undefined, id: string): { texte: string | undefined; bloquee: boolean } {
+  const e = ligne?.entreprisesChantier.find((x) => x.id === id);
+  if (!e) return { texte: undefined, bloquee: false };
+  if (e.nonCochee && e.nonCochee !== "peu_pertinente") return { texte: NON_COCHEES[e.nonCochee], bloquee: e.nonCochee === "deja_envoye" };
+  return { texte: e.pertinence ? PERTINENCES[e.pertinence] : undefined, bloquee: false };
 }
 
 /** Ce qui arrivera aux chantiers mis de côté, vrai selon le canton (decide_liasse : le permis ne se suit que pour Vaud). */
@@ -608,7 +614,11 @@ function PanneauGroupe({
                   <span className="min-w-0">
                     <span className="block text-courant font-semibold">
                       {c.commune ?? "Sans commune"}
-                      {c.taille === "grand" && <span className="ml-2 inline-block rounded-full bg-presse-fond px-2 text-second font-bold text-presse">Gros chantier</span>}
+                      {c.logements ? (
+                        <span className="ml-2 inline-block rounded-full bg-presse-fond px-2 text-second font-bold text-presse">{`${c.logements} logement${c.logements > 1 ? "s" : ""}`}</span>
+                      ) : (
+                        c.taille === "grand" && <span className="ml-2 inline-block rounded-full bg-presse-fond px-2 text-second font-bold text-presse">Gros chantier</span>
+                      )}
                     </span>
                     {c.titre && <span className="block text-second text-encre-2">{c.titre}</span>}
                   </span>
