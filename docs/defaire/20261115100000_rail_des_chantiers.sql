@@ -8,6 +8,9 @@
 -- Ce qui se perd : les noms courts saisis (l'application les déduit alors du nom) et le moyen d'envoi noté sur les
 -- brouillons partis depuis la mise en ligne (les envois eux-mêmes, leur date et leur suivi restent).
 --
+-- ORDRE OBLIGATOIRE : le lot 1c (docs/defaire/20261115110000_lignes_du_rail.sql) se défait AVANT ce script ; lancé alors que
+-- le lot 1c est encore en place, ce script s'arrête sur une erreur claire, sans rien changer.
+--
 -- Quand : seulement APRÈS avoir republié le code d'avant la v4.0 (docs/deploiement.md, « Défaire ») ; dans l'autre ordre, le
 -- code de la v4.0 appelle des fonctions qui n'existent plus (PGRST202) et lit des colonnes absentes.
 --
@@ -22,6 +25,16 @@
 -- retrait vérifie d'abord que l'objet existe).
 
 begin;
+
+-- Le lot 1c doit être défait d'abord : sinon ce script retirerait des fonctions que ses fonctions appellent encore.
+do $$
+begin
+  if exists (select 1 from supabase_migrations.schema_migrations where version = '20261115110000')
+     or to_regprocedure('public.titre_court(text, text)') is not null then
+    raise exception 'Défaites d''abord le lot 1c : docs/defaire/20261115110000_lignes_du_rail.sql, puis relancez ce script.';
+  end if;
+end;
+$$;
 
 drop function if exists public.recherche_generale(text, integer);
 drop function if exists public.chantiers_chiffres(uuid[]);
