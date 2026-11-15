@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { ActionSuivante } from "@/chantiers/chantiers";
 import type { LigneChantier } from "@/chantiers/rail";
+import type { Reprise } from "@/app/(app)/_decisions/reprise";
 import { BarreActions } from "@/kit/barre-actions";
 import { Bouton, BoutonLien } from "@/kit/bouton";
 import { useMessage } from "@/kit/message";
@@ -23,15 +24,28 @@ const ICONES = { lettre: Mail, offre: FileText, relance: Repeat, devis: FileText
 /** Sur un écran large, la barre suit la colonne de la page (760 px), au lieu de traverser tout l'écran. */
 const COLONNE = "min-[760px]:right-[calc(50%-380px)] min-[760px]:left-[calc(50%-380px)] min-[760px]:px-4!";
 
-export function BarreChantier({ ligne, action }: { ligne: LigneChantier; action: ActionSuivante }) {
-  const { garder, ecarter, plusTard, plusTardPossible, changer, etatDe, cochees, noms, nomsLigne, reprendre, reprise } = useDecisions();
+export function BarreChantier({ ligne, action, aReprendre }: { ligne: LigneChantier; action: ActionSuivante; aReprendre: Reprise | null }) {
+  const { garder, ecarter, plusTard, plusTardPossible, changer, etatDe, cochees, noms, nomsLigne, reprendre, reprise, erreurDe } = useDecisions();
   const etat = etatDe(ligne.cle);
+  // Un geste qui a échoué (garder, écarter, plus tard, remettre à trier) le dit juste au-dessus du bouton, jusqu'au geste suivant.
+  const erreur = erreurDe(ligne.cle);
+  const avecErreur = (principal: React.ReactNode) =>
+    erreur ? (
+      <div className="flex flex-col gap-2">
+        <p role="alert" className="text-second font-semibold text-erreur">
+          {erreur}
+        </p>
+        {principal}
+      </div>
+    ) : (
+      principal
+    );
   const lieu = ligne.commune ?? "ce chantier";
   // « Changer » : seulement juste après un « Garder » écrit (sa pile d'annulations est connue), comme sur la ligne d'Aujourd'hui.
   const changerPossible = etat?.decision === "garde" && etat.pile.length > 0 && !etat.enCours;
   const rondChanger = changerPossible ? [{ icone: ArrowLeftRight, label: "Changer", onClick: () => changer(ligne.cle) }] : [];
 
-  if (!action) return changerPossible ? <BarreActions className={COLONNE} secondaires={rondChanger} principal={<span />} /> : null;
+  if (!action) return changerPossible ? <BarreActions className={COLONNE} secondaires={rondChanger} principal={avecErreur(<span />)} /> : null;
 
   if (action.sorte === "decider") {
     // La décision vient d'être prise (son message est là) : l'état, et « Changer » pour un « Garder ».
@@ -40,11 +54,11 @@ export function BarreChantier({ ligne, action }: { ligne: LigneChantier; action:
       return (
         <BarreActions className={COLONNE}
           secondaires={rondChanger}
-          principal={
+          principal={avecErreur(
             <Bouton large variante="secondaire" enCours={etat.enCours} icone={etat.decision === "garde" ? Check : etat.decision === "plus_tard" ? History : X} aria-live="polite">
               {etat.enCours ? "Enregistrement…" : mot}
             </Bouton>
-          }
+          )}
         />
       );
     }
@@ -56,25 +70,25 @@ export function BarreChantier({ ligne, action }: { ligne: LigneChantier; action:
     return (
       <BarreActions className={COLONNE}
         secondaires={secondaires}
-        principal={
+        principal={avecErreur(
           // Deux noms au plus sur le bouton, sinon leur nombre (elles sont toutes dans « Le chantier ») ; le nom lu les dit toutes.
           <Bouton large icone={Check} aria-label={ids.length > 0 ? `Garder pour ${noms(ids)}` : "Garder"} onClick={() => garder(ligne, 0, "page")}>
             {ids.length === 0 ? "Garder" : ids.length <= 2 ? `Garder pour ${noms(ids)}` : `Garder pour ${ids.length} entreprises`}
           </Bouton>
-        }
+        )}
       />
     );
   }
 
   if (action.sorte === "reprendre") {
-    const r = reprise(ligne.cle);
+    if (!aReprendre) return null;
     return (
       <BarreActions className={COLONNE}
-        principal={
-          <Bouton large variante={r === "faite" ? "secondaire" : "principal"} icone={r === "faite" ? Check : RotateCcw} enCours={r === "en_cours"} disabled={r === "faite"} onClick={() => reprendre(ligne, "autre")}>
-            {r === "faite" ? "De nouveau à trier" : "Remettre à trier"}
+        principal={avecErreur(
+          <Bouton large icone={RotateCcw} enCours={reprise(ligne.cle) === "en_cours"} onClick={() => reprendre(ligne, aReprendre)}>
+            Remettre à trier
           </Bouton>
-        }
+        )}
       />
     );
   }
@@ -86,11 +100,11 @@ export function BarreChantier({ ligne, action }: { ligne: LigneChantier; action:
   return (
     <BarreActions className={COLONNE}
       secondaires={rondChanger}
-      principal={
+      principal={avecErreur(
         <BoutonLien large href={action.href} icone={Icone}>
           {action.libelle}
         </BoutonLien>
-      }
+      )}
     />
   );
 }
@@ -160,14 +174,16 @@ function BarrePoste({ contactId, lieu, secondaires }: { contactId: string; lieu:
   );
 }
 
-/** « Remettre à trier » d'un chantier gardé, à part (une confirmation : sa lettre en préparation est mise de côté). */
-export function RemettreATrier({ ligne }: { ligne: LigneChantier }) {
+/**
+ * « Remettre à trier » d'un chantier gardé, à part du bouton principal. S'il a des lettres ou des offres jamais envoyées, un
+ * panneau dit d'abord combien seront supprimées.
+ */
+export function RemettreATrier({ ligne, aReprendre }: { ligne: LigneChantier; aReprendre: Reprise }) {
   const { reprendre, reprise, erreurDe } = useDecisions();
-  const r: "en_cours" | "faite" | null = reprise(ligne.cle);
   return (
     <div className="flex flex-col gap-1">
-      <Bouton variante="secondaire" taille="compacte" icone={RotateCcw} enCours={r === "en_cours"} disabled={r === "faite"} onClick={() => reprendre(ligne, "garde")} className="self-start">
-        {r === "faite" ? "De nouveau à trier" : "Remettre à trier"}
+      <Bouton variante="secondaire" taille="compacte" icone={RotateCcw} enCours={reprise(ligne.cle) === "en_cours"} onClick={() => reprendre(ligne, aReprendre)} className="self-start">
+        Remettre à trier
       </Bouton>
       {erreurDe(ligne.cle) && (
         <p role="alert" className="text-second font-semibold text-erreur">

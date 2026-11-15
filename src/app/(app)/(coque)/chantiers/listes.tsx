@@ -10,6 +10,7 @@ import { Bouton } from "@/kit/bouton";
 import { BoutonCarte, Carte } from "@/kit/carte";
 import { LigneSuivi, type LigneSuiviProps } from "@/kit/ligne-suivi";
 import { useDecisions, type Groupe } from "../../_decisions/decisions";
+import type { Reprise } from "../../_decisions/reprise";
 import { LigneEnBloc, LignesADecider } from "../_aujourdhui/a-trier";
 
 // Listes de la page Chantiers (lot 3), rendues dans le fournisseur des décisions : Nouveau (les mêmes lignes et les mêmes
@@ -157,28 +158,50 @@ export function ColonneNouveau({ jour, aDecider, aTrier, groupes }: { jour: stri
 }
 
 /**
- * Une liste hors des étapes : chaque chantier s'ouvre ; dans les listes qui portent une décision (plus tard, mis de côté,
- * écartés), « Remettre à trier » sous la ligne. Les lignes sont celles de la lecture de cette liste (page.tsx), la suite se lit
- * par l'adresse (?n=).
+ * Une liste hors des étapes : chaque chantier s'ouvre. « Remettre à trier » sous la ligne seulement quand le serveur l'a jugé
+ * possible pour ce chantier (reprises : une décision du Tri, rien de parti ni d'engagé) ; il vise la décision montrée.
+ * decisions : la décision enregistrée de chaque chantier (« Mis de côté » en contient d'écartés et de reportés). Les lignes
+ * sont celles de la lecture de cette liste (page.tsx), la suite se lit par l'adresse (?n=).
  */
-export function LignesAutres({ liste, jour, lignes, reprendre }: { liste: AutreListe; jour: string; lignes: LigneChantier[]; reprendre: boolean }) {
-  const { noms, reprendre: remettre, reprise, erreurDe } = useDecisions();
+export function LignesAutres({
+  liste,
+  jour,
+  lignes,
+  reprises,
+  decisions,
+}: {
+  liste: AutreListe;
+  jour: string;
+  lignes: LigneChantier[];
+  reprises: Record<string, Reprise>;
+  decisions: Record<string, string>;
+}) {
+  const { noms, reprendre, reprise, erreurDe } = useDecisions();
   return lignes.map((l) => {
-    const etat = reprise(l.cle);
+    const aReprendre = l.projectId ? reprises[l.projectId] : undefined;
     const rendre = l.sorte === "appel_offres" ? aRendre(l, jour) : null;
+    const decision = l.projectId ? decisions[l.projectId] : undefined;
+    const etat =
+      liste === "mis_de_cote" && decision
+        ? decision === "ecarter"
+          ? { texte: "Écarté avec d'autres : pas notre métier", ton: "neutre" as const }
+          : { texte: "Reviendra à trier plus tard", ton: "neutre" as const }
+        : liste === "reserve" && rendre
+          ? { texte: `Offre ${rendre}`, ton: "neutre" as const }
+          : null;
     return (
       <LigneSuivi
         key={l.cle}
         lieu={nomLigne(l)}
         canton={l.sorte === "devis_plans" ? null : l.canton}
         objet={titreAffiche(l)}
-        etat={etat === "faite" ? { texte: "De nouveau à trier", ton: "pret" } : liste === "reserve" && rendre ? { texte: `Offre ${rendre}`, ton: "neutre" } : null}
+        etat={etat}
         entreprises={noms(l.entreprises) || null}
         href={lienChantier(l, `chantiers:${liste}`)}
         erreur={erreurDe(l.cle)}
         action={
-          reprendre && l.projectId && etat !== "faite" ? (
-            <Bouton variante="secondaire" taille="compacte" icone={RotateCcw} enCours={etat === "en_cours"} onClick={() => remettre(l, "autre")} aria-label={`Remettre ${nomLigne(l)} à trier`}>
+          aReprendre ? (
+            <Bouton variante="secondaire" taille="compacte" icone={RotateCcw} enCours={reprise(l.cle) === "en_cours"} onClick={() => reprendre(l, aReprendre)} aria-label={`Remettre ${nomLigne(l)} à trier`}>
               Remettre à trier
             </Bouton>
           ) : undefined

@@ -22,18 +22,28 @@ export type Colonne = {
 export function ColonnesEtapes({
   colonnes,
   defile = false,
+  egales = false,
   choisie,
   className,
 }: {
   colonnes: readonly [Colonne, Colonne, Colonne, Colonne, Colonne];
   defile?: boolean;
+  /** Cinq colonnes de même largeur (200 px au moins) : la page Chantiers, où chaque étape peut être pleine. */
+  egales?: boolean;
   choisie?: number;
   className?: string;
 }) {
   return (
     // Région focalisable : au clavier, les flèches font défiler le tableau quand il dépasse.
     <div role="region" aria-label="Chantiers par étape" tabIndex={0} className={cn("-mx-1 overflow-x-auto px-1 pb-2", className)}>
-    <div className="grid min-h-0 grid-cols-[minmax(252px,1.55fr)_minmax(180px,1.15fr)_minmax(150px,.75fr)_minmax(170px,1fr)_minmax(150px,.75fr)] gap-3.5">
+    <div
+      className={cn(
+        "grid min-h-0 gap-3.5",
+        egales
+          ? "grid-cols-[repeat(5,minmax(200px,1fr))]"
+          : "grid-cols-[minmax(252px,1.55fr)_minmax(180px,1.15fr)_minmax(150px,.75fr)_minmax(170px,1fr)_minmax(150px,.75fr)]",
+      )}
+    >
       {ETAPES.map((etape, i) => {
         const colonne = colonnes[i];
         const Icone = etape.icone;

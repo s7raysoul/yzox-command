@@ -12,24 +12,27 @@ import { COOKIE_ENTREPRISE, lireEntreprise } from "./choix";
 export type EntrepriseChoix = CompanyMark & { cfcCodes: string[]; short_name: string | null };
 
 /** Entreprises lues et réussite de la lecture : un échec ne doit pas passer pour « aucune entreprise active » (cookie gardé). */
-const lireEntreprises = cache(async (): Promise<{ actives: EntrepriseChoix[]; lu: boolean }> => {
+/** Toutes les entreprises lues, inactives comprises (une page qui nomme une entreprise désactivée), sans relire la base. */
+export type EntrepriseLue = { id: string; name: string; short_name: string | null; is_active: boolean };
+
+const lireEntreprises = cache(async (): Promise<{ actives: EntrepriseChoix[]; toutes: EntrepriseLue[]; lu: boolean }> => {
   const { supabase } = await requireUser();
   const { data, error } = await supabase.from("companies").select("id, name, short_name, mark_letters, cfc_codes, is_active").order("name");
   if (error || !data) {
     console.error("Choix d'entreprise : lecture des entreprises impossible", error?.message);
-    return { actives: [], lu: false };
+    return { actives: [], toutes: [], lu: false };
   }
   // Les inactives comptent comme voisines pour les lettres du sceau (« FSC », « FSP »), comme partout ailleurs.
   const marks = companyMarksFrom(data);
   const actives = data.filter((c) => c.is_active).map((c) => ({ ...marks.get(c.id)!, cfcCodes: c.cfc_codes, short_name: c.short_name }));
-  return { actives, lu: true };
+  return { actives, toutes: data.map((c) => ({ id: c.id, name: c.name, short_name: c.short_name, is_active: c.is_active })), lu: true };
 });
 
 /**
  * Entreprises actives et réussite de la lecture (même lecture que getEntreprisesActives) : un écran qui doit distinguer « aucune
  * entreprise » d'une lecture manquée (Aujourd'hui) lit ceci.
  */
-export const getLectureEntreprises: () => Promise<{ actives: EntrepriseChoix[]; lu: boolean }> = cache(async () => lireEntreprises());
+export const getLectureEntreprises: () => Promise<{ actives: EntrepriseChoix[]; toutes: EntrepriseLue[]; lu: boolean }> = cache(async () => lireEntreprises());
 
 /** Entreprises actives, par nom, avec leur sceau (voisines comprises les inactives, comme partout) ; une lecture par requête. */
 export const getEntreprisesActives: () => Promise<EntrepriseChoix[]> = cache(async () => (await lireEntreprises()).actives);

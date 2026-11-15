@@ -1,11 +1,13 @@
 import { Building2, FilePlus2, Plus } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { rangerAujourdhui } from "@/chantiers/aujourdhui";
+import { redirect } from "next/navigation";
 import {
   AUTRES_LISTES,
   autresProposees,
-  depuisAncienFiltre,
+  adresseDepuisAncienFiltre,
+  ecartsEtapes,
+  lignesDeLEtape,
   lienListe,
   lireAutreListe,
   lireEtape,
@@ -27,6 +29,8 @@ import { EtatVide } from "@/kit/etat-vide";
 import { Decisions, type EntrepriseCourte, type Groupe } from "../../_decisions/decisions";
 import { LectureImpossible } from "../_aujourdhui/a-trier";
 import { NOUVEAU_DEVIS } from "../../_coque/navigation";
+import { bilanReprise, type Reprise } from "../../_decisions/reprise";
+import { lireLignesReprise } from "../../_decisions/reprise-lecture";
 import { ColonneNouveau, LignesAutres, LignesSuivies, ListeNouveau } from "./listes";
 
 export const metadata: Metadata = { title: "Chantiers" };
@@ -82,12 +86,16 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
     );
   }
 
-  // Les anciens liens de la liste des projets (?etat=gardes…) mènent à la liste qui fait ce travail ; ?entreprise= (lien d'un
-  // récapitulatif) montre cette entreprise-là, ou toutes, sans changer le choix de l'appareil.
-  const ancien = depuisAncienFiltre(un(recherche.etat));
-  const autre: AutreListe | null = lireAutreListe(un(recherche.liste)) ?? (ancien && "liste" in ancien ? ancien.liste : null);
-  const etape: Etape = lireEtape(un(recherche.etape)) ?? (ancien && "etape" in ancien ? ancien.etape : "nouveau");
-  const idChoisi = entrepriseAffichee(entrepriseDuLien(recherche.entreprise, actives), choix?.id ?? null);
+  // ?entreprise= (lien d'un récapitulatif) montre cette entreprise-là, ou toutes, sans changer le choix de l'appareil ; il est
+  // gardé dans chaque lien de la page. Les anciens liens de la liste des projets (?etat=gardes…) sont menés à l'adresse de la
+  // liste qui fait ce travail.
+  const lien = entrepriseDuLien(recherche.entreprise, actives);
+  const ancienne = adresseDepuisAncienFiltre({ etat: un(recherche.etat), etape: un(recherche.etape), liste: un(recherche.liste) }, lien);
+  if (ancienne) redirect(ancienne);
+  const autre: AutreListe | null = lireAutreListe(un(recherche.liste));
+  const etapeDemandee = lireEtape(un(recherche.etape));
+  const etape: Etape = etapeDemandee ?? "nouveau";
+  const idChoisi = entrepriseAffichee(lien, choix?.id ?? null);
   const entreprisesLues = idChoisi ? [idChoisi] : null;
   const n = nombreDemande(un(recherche.n));
 
@@ -107,6 +115,23 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   }
 
   const { jour, chiffres: c } = page;
+  // La promesse de l'écran : le nombre d'une étape est le nombre de ses lignes. Un écart (base et écran désaccordés) se signale.
+  if (!autre) for (const e of ecartsEtapes(page)) console.error(`Chantiers : l'étape ${e.etape} annonce ${e.nombre} chantiers et en montre ${e.lignes}`);
+  // Listes qui portent une décision : ce qu'un « Remettre à trier » ferait, chantier par chantier (proposé seulement si possible),
+  // et la décision enregistrée (« Mis de côté » en contient d'écartés et de reportés).
+  const reprises: Record<string, Reprise> = {};
+  const decisions: Record<string, string> = {};
+  if (autre && AUTRES_LISTES.find((l) => l.code === autre)?.reprendre) {
+    const lues = await lireLignesReprise(
+      supabase,
+      page.lignes.flatMap((l) => (l.projectId ? [l.projectId] : [])),
+    ).catch(() => null);
+    for (const [id, lue] of lues ?? []) {
+      const bilan = bilanReprise(lue.lignes, null);
+      if (bilan.ok) reprises[id] = { decidedAt: bilan.decidedAt, lettres: bilan.lettres, offres: bilan.offres };
+      if (lue.lignes.decision) decisions[id] = lue.lignes.decision.decision;
+    }
+  }
   const entreprises: EntrepriseCourte[] = actives.map((e) => ({ id: e.id, court: nomCourt({ name: e.name, short_name: e.short_name }), material: e.material }));
   const nomChoisi = idChoisi ? (entreprises.find((e) => e.id === idChoisi)?.court ?? null) : null;
   const nombres = ETAPES.map((e) => c.etapes[e.code]);
@@ -135,19 +160,19 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
             colonnes portent déjà les nombres). */}
         <div className={cn("flex flex-col gap-3 lg:max-w-[760px]", !autre && "xl:hidden")}>
           <Carte as="div" className="py-1">
-            <RailEtapes nombres={nombres} choisie={autre ? undefined : indexEtape} lien={(i) => `/chantiers?etape=${ETAPES[i].code}`} className="mx-2" />
+            <RailEtapes nombres={nombres} choisie={autre ? undefined : indexEtape} lien={(i) => lienListe({ etape: ETAPES[i].code }, lien)} className="mx-2" />
           </Carte>
         </div>
-        <AutresListes autres={autres} choisie={autre} />
+        <AutresListes autres={autres} choisie={autre} entreprise={lien} />
 
         {autre ? (
-          <ListeAutre liste={autre} jour={jour} page={page} nombre={c.horsRail[autre]} n={n} />
+          <ListeAutre liste={autre} jour={jour} page={page} nombre={c.horsRail[autre]} n={n} entreprise={lien} reprises={reprises} decisions={decisions} />
         ) : (
           <>
             <div className="flex flex-col gap-3.5 lg:max-w-[760px] lg:gap-5 xl:hidden">
               <ListeEtape etape={etape} jour={jour} page={page} groupes={groupes} />
             </div>
-            <Tableau jour={jour} page={page} groupes={groupes} choisie={lireEtape(un(recherche.etape)) ? indexEtape : undefined} />
+            <Tableau jour={jour} page={page} groupes={groupes} choisie={etapeDemandee ? indexEtape : undefined} />
           </>
         )}
       </div>
@@ -156,7 +181,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
 }
 
 /** Les listes hors des étapes, en pastilles sous le rail : on y retrouve ce qui a été reporté, mis de côté ou écarté. */
-function AutresListes({ autres, choisie }: { autres: ReturnType<typeof autresProposees>; choisie: AutreListe | null }) {
+function AutresListes({ autres, choisie, entreprise }: { autres: ReturnType<typeof autresProposees>; choisie: AutreListe | null; entreprise: string | null }) {
   return (
     // Une seule rangée discrète, qui défile à l'horizontale au téléphone (comme les pastilles d'entreprise) : la liste de
     // l'étape reste dans le premier écran. Sur ordinateur, elle passe à la ligne.
@@ -170,7 +195,7 @@ function AutresListes({ autres, choisie }: { autres: ReturnType<typeof autresPro
           return (
             <li key={l.code} className="shrink-0">
               <Link
-                href={lienListe({ liste: l.code })}
+                href={lienListe({ liste: l.code }, entreprise)}
                 aria-current={prise ? "page" : undefined}
                 className={cn(
                   "inline-flex min-h-12 items-center gap-1.5 rounded-full px-3.5 text-[15px] font-semibold whitespace-nowrap",
@@ -188,9 +213,9 @@ function AutresListes({ autres, choisie }: { autres: ReturnType<typeof autresPro
   );
 }
 
-/** Les lignes du rail à une étape, dans l'ordre de la lecture (le même qu'Aujourd'hui). */
+/** Les lignes du rail à une étape, dans l'ordre de la lecture (le même qu'Aujourd'hui) : celles comptées par chiffres.etapes. */
 function lignesDe(page: PageChantiers, etape: Etape): LigneChantier[] {
-  return rangerAujourdhui(page).parEtape[etape];
+  return lignesDeLEtape(page, etape);
 }
 
 /** Lecture coupée (plus de 2 500 chantiers sur le rail) : on dit qu'il en reste, on ne fait pas croire que la liste est entière. */
@@ -288,9 +313,16 @@ function Tableau({ jour, page, groupes, choisie }: { jour: string; page: PageCha
     vide: { titre: VIDE_ETAPE[etape].titre, texte: texteVide(etape, page) },
   });
   return (
-    <ColonnesEtapes
+    <>
+      {page.suite && (
+        <p className="hidden px-1 text-courant text-encre-2 xl:block">
+          Le rail compte plus de 2 500 chantiers : seuls les premiers sont montrés dans les colonnes. Choisissez une entreprise en haut pour raccourcir la liste.
+        </p>
+      )}
+      <ColonnesEtapes
       className="hidden xl:block"
       defile
+      egales
       choisie={choisie}
       colonnes={[
         {
@@ -322,11 +354,30 @@ function Tableau({ jour, page, groupes, choisie }: { jour: string; page: PageCha
         colonne("signe"),
       ]}
     />
+    </>
   );
 }
 
 /** Une liste hors des étapes : ce qu'elle contient, ses chantiers (lus par 50), « Voir la suite » par l'adresse. */
-function ListeAutre({ liste, jour, page, nombre, n }: { liste: AutreListe; jour: string; page: PageChantiers; nombre: number; n: number }) {
+function ListeAutre({
+  liste,
+  jour,
+  page,
+  nombre,
+  n,
+  entreprise,
+  reprises,
+  decisions,
+}: {
+  liste: AutreListe;
+  jour: string;
+  page: PageChantiers;
+  nombre: number;
+  n: number;
+  entreprise: string | null;
+  reprises: Record<string, Reprise>;
+  decisions: Record<string, string>;
+}) {
   const def = AUTRES_LISTES.find((l) => l.code === liste)!;
   const reste = Math.max(0, page.total - page.lignes.length);
   return (
@@ -335,13 +386,17 @@ function ListeAutre({ liste, jour, page, nombre, n }: { liste: AutreListe; jour:
       {page.lignes.length === 0 ? (
         <p className="px-[18px] pt-1 pb-3 text-courant text-encre-2">{def.vide}</p>
       ) : (
-        <LignesAutres liste={liste} jour={jour} lignes={page.lignes} reprendre={def.reprendre} />
+        <LignesAutres liste={liste} jour={jour} lignes={page.lignes} reprises={reprises} decisions={decisions} />
       )}
-      {reste > 0 && (
-        <LienCarte href={`/chantiers?liste=${liste}&n=${Math.min(N_MAX, n + PAR_PAGE)}`} scroll={false}>
-          {reste === 1 ? "Voir le dernier" : `Voir la suite (${reste} de plus)`}
-        </LienCarte>
-      )}
+      {reste > 0 &&
+        (n < N_MAX ? (
+          <LienCarte href={lienListe({ liste }, entreprise, Math.min(N_MAX, n + PAR_PAGE))} scroll={false}>
+            {reste === 1 ? "Voir le dernier" : `Voir la suite (${reste} de plus)`}
+          </LienCarte>
+        ) : (
+          // Au-delà de 2 500 lignes, la page n'en lit pas plus : on le dit, sans faire croire que la liste est entière.
+          <p className="px-[18px] py-3 text-courant text-encre-2">{`La liste s'arrête ici : ${N_MAX} chantiers montrés sur ${page.total}. Choisissez une entreprise en haut pour la raccourcir.`}</p>
+        ))}
     </Carte>
   );
 }

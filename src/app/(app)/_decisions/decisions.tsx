@@ -27,15 +27,15 @@ import {
   snoozeProject,
   undoDecision,
   undoLiasse,
-  undoSavedDecision,
   type TriageReason,
   type TriageResult,
   type TriageUndo,
 } from "../(coque)/tri/actions";
-import { garderChantier, lireGroupe, type ChantierDuGroupe } from "./actions";
+import { garderChantier, lireGroupe, remettreATrier, type ChantierDuGroupe } from "./actions";
 import { annulerPile, etatApresEchec, pileApresChangement, planChangement, type Pas } from "./changer";
 import { placerLignes } from "./places";
 import { avisPortee, entreprisesDuGeste } from "./regle";
+import { texteApresReprise, texteSuppression, type Reprise } from "./reprise";
 
 // Module commun des décisions (lot 3) : les gestes d'Aujourd'hui (cartes du téléphone et colonnes de l'ordinateur, rendues
 // toutes deux, une seule visible), de la liste des chantiers par étape (/chantiers) et de la page d'un chantier
@@ -92,12 +92,13 @@ type Contexte = {
   /** La décision prise sur cette ligne pendant que son message est là (écriture en cours, entreprises, « Changer »). */
   etatDe: (cle: string) => EnPlace | null;
   /**
-   * « Remettre à trier » un chantier décidé (plus tard, mis de côté, écarté, gardé) : la décision enregistrée est défaite
-   * (undoSavedDecision). Un chantier gardé demande confirmation (sa lettre en préparation est mise de côté).
+   * « Remettre à trier » un chantier décidé (gardé, écarté, plus tard, mis de côté) : la décision que l'écran montre
+   * (reprise.decidedAt) est défaite par remettreATrier, et ses lettres et offres jamais envoyées sont supprimées ; s'il y en a,
+   * un panneau dit d'abord lesquelles. L'écran ne propose le geste que si le serveur l'a jugé possible (reprise.ts).
    */
-  reprendre: (ligne: LigneChantier, decision: "garde" | "autre") => void;
-  /** Un « Remettre à trier » est en cours, ou fait, pour cette ligne. */
-  reprise: (cle: string) => "en_cours" | "faite" | null;
+  reprendre: (ligne: LigneChantier, reprise: Reprise) => void;
+  /** Un « Remettre à trier » est en cours pour cette ligne. */
+  reprise: (cle: string) => "en_cours" | null;
   mettreDeCote: (groupes: readonly Groupe[]) => void;
   /** « Ne pas l'envoyer » d'un devis prêt jamais envoyé (panneau, puis « Annuler »). */
   nePasEnvoyer: (ligne: LigneChantier) => void;
@@ -191,8 +192,8 @@ export function Decisions({
   const [choixGroupes, setChoixGroupes] = useState<readonly Groupe[] | null>(null);
   const [devis, setDevis] = useState<LigneChantier | null>(null);
   const [enCours, setEnCours] = useState(false);
-  const [reprises, setReprises] = useState<Map<string, "en_cours" | "faite">>(new Map());
-  const [aReprendre, setAReprendre] = useState<LigneChantier | null>(null);
+  const [reprises, setReprises] = useState<Set<string>>(new Set());
+  const [aReprendre, setAReprendre] = useState<{ ligne: LigneChantier; reprise: Reprise } | null>(null);
   const derniersAppuis = useRef(new Map<string, number>());
   const jetons = useRef(0);
 
@@ -322,7 +323,11 @@ export function Decisions({
         if (r.error || !r.undo) {
           retirerSi(cle, jeton);
           const erreur = r.error ?? "Enregistrement impossible : réessayez.";
-          direErreur(cle, r.reseau ? erreur : `${args.geste} n'a pas pu s'enregistrer : ${erreur}`);
+          const texteErreur = r.reseau ? erreur : `${args.geste} n'a pas pu s'enregistrer : ${erreur}`;
+          direErreur(cle, texteErreur);
+          // Le message de réussite déjà montré (« … gardé pour … », avec « Annuler ») cède la place à l'erreur.
+          ignorerFin = true;
+          montrer(texteErreur);
           if (r.reseau) router.refresh();
           return;
         }
@@ -397,36 +402,40 @@ export function Decisions({
     [enPlace, plusTardPossible],
   );
 
-  /** Remet à trier : la décision enregistrée est défaite ; le message le dit, la page se relit (la ligne change de liste). */
+  /**
+   * Remet à trier : la décision montrée est défaite (tout ou rien, côté serveur). Le message dit où le chantier se trouve
+   * maintenant, relu sur le serveur (Nouveau, Délai encore loin, Fermés sans décision…) ; un échec est dit sur la ligne et
+   * dans le message, et la page se relit. Rien n'est gardé en mémoire après coup : l'écran montre ce que la base dit.
+   */
   const remettre = useCallback(
-    async (ligne: LigneChantier) => {
+    async (ligne: LigneChantier, reprise: Reprise) => {
       if (!ligne.projectId) return;
       const cle = ligne.cle;
-      if (reprises.get(cle) === "en_cours") return;
-      setReprises((m) => new Map(m).set(cle, "en_cours"));
+      if (reprises.has(cle)) return;
+      setReprises((m) => new Set(m).add(cle));
       direErreur(cle, null);
-      const r = await undoSavedDecision(ligne.projectId).catch(() => ({ error: RESEAU }) as { error?: string; message?: string });
-      if (r.error) {
-        setReprises((m) => {
-          const suite = new Map(m);
-          suite.delete(cle);
-          return suite;
-        });
-        direErreur(cle, `${nomDe(ligne)} n'a pas pu être remis à trier : ${r.error}`);
-        router.refresh();
-        return;
+      const r = await remettreATrier(ligne.projectId, reprise.decidedAt, idEntrepriseChoisie).catch(() => ({ error: RESEAU }) as const);
+      setReprises((m) => {
+        const suite = new Set(m);
+        suite.delete(cle);
+        return suite;
+      });
+      if ("error" in r) {
+        const texte = `${nomDe(ligne)} n'a pas été remis à trier : ${r.error}`;
+        direErreur(cle, texte);
+        montrer(texte);
+      } else {
+        montrer(texteApresReprise(nomDe(ligne), r));
       }
-      setReprises((m) => new Map(m).set(cle, "faite"));
-      montrer(`${nomDe(ligne)} : de nouveau à trier`);
       router.refresh();
     },
-    [direErreur, montrer, reprises, router],
+    [direErreur, idEntrepriseChoisie, montrer, reprises, router],
   );
 
   const reprendre = useCallback<Contexte["reprendre"]>(
-    (ligne, decision) => {
-      if (decision === "garde") return setAReprendre(ligne);
-      void remettre(ligne);
+    (ligne, reprise) => {
+      if (texteSuppression(reprise)) return setAReprendre({ ligne, reprise });
+      void remettre(ligne, reprise);
     },
     [remettre],
   );
@@ -581,7 +590,7 @@ export function Decisions({
 
   const ouvrirGroupe = useCallback((g: Groupe["groupe"], n: number) => {
     setGroupe({ groupe: g, n, lu: null, aPart: new Set(), erreur: null });
-    void lireGroupe(g)
+    void lireGroupe(g, idEntrepriseChoisie)
       .catch(() => ({ error: "Lecture impossible. Vérifiez la connexion et réessayez." }) as const)
       .then((r) => {
         setGroupe((avant) => {
@@ -591,7 +600,7 @@ export function Decisions({
           return { ...avant, lu: { total: ok.total, chantiers: ok.chantiers } };
         });
       });
-  }, []);
+  }, [idEntrepriseChoisie]);
 
   const mettreDeCote = useCallback<Contexte["mettreDeCote"]>(
     (groupes) => {
@@ -670,7 +679,7 @@ export function Decisions({
       changer,
       etatDe: (cle) => enPlace.get(cle) ?? null,
       reprendre,
-      reprise: (cle) => reprises.get(cle) ?? null,
+      reprise: (cle) => (reprises.has(cle) ? "en_cours" : null),
       mettreDeCote,
       nePasEnvoyer: (ligne) => setDevis(ligne),
       noms,
@@ -809,20 +818,24 @@ export function Decisions({
       <Panneau
         ouvert={Boolean(aReprendre)}
         onFermer={() => setAReprendre(null)}
-        titre={aReprendre ? `Remettre ${nomDe(aReprendre)} à trier ?` : "Remettre à trier ?"}
-        intro={`La décision « Gardé » est défaite : la lettre ou l'offre en préparation est mise de côté, et le chantier revient dans Nouveau.${avisPartage}`}
+        titre={aReprendre ? `Remettre ${nomDe(aReprendre.ligne)} à trier ?` : "Remettre à trier ?"}
+        intro={
+          aReprendre
+            ? `${texteSuppression(aReprendre.reprise)}, définitivement. La décision est défaite, et le chantier revient à trier, sauf si son délai est passé.${avisPartage}`
+            : undefined
+        }
       >
         <Bouton
           large
           variante="secondaire"
           icone={RotateCcw}
           onClick={() => {
-            const ligne = aReprendre;
+            const a = aReprendre;
             setAReprendre(null);
-            if (ligne) void remettre(ligne);
+            if (a) void remettre(a.ligne, a.reprise);
           }}
         >
-          Remettre à trier
+          Supprimer et remettre à trier
         </Bouton>
       </Panneau>
 

@@ -142,16 +142,18 @@ test("page d'un chantier : la phrase d'état, son titre court et sa progression"
   assert.equal(titreEtat(ligne({ etape: "garde" }), "Charpente"), "Gardé, Charpente");
   assert.equal(titreEtat(ligne(), "Charpente"), "Nouveau");
   assert.equal(titreEtat(ligne({ etape: null, horsRail: "mis_de_cote" }), ""), "Mis de côté");
-  assert.deepEqual(progression(ligne({ etape: "contacte" })), { etape: 2 });
-  assert.deepEqual(progression(ligne({ etape: null, horsRail: "ecarte" })), { etape: 0, arret: "Écarté" });
-  assert.deepEqual(progression(ligne({ etape: null, horsRail: "perdu" })), { etape: 3, arret: "Perdu" });
+  assert.deepEqual(progression(ligne({ etape: "contacte" })), { etape: 2, sautees: [] });
+  assert.deepEqual(progression(ligne({ etape: null, horsRail: "ecarte" })), { etape: 0, arret: "Écarté", sautees: [] });
+  assert.deepEqual(progression(ligne({ etape: null, horsRail: "perdu" })), { etape: 3, arret: "Perdu", sautees: [] });
 });
 
 test("page d'un chantier : un seul geste principal, celui de l'étape suivante", () => {
   const o = { lettre: "/l", devis: "/d", aPoster: null, preparer: null };
   assert.deepEqual(actionSuivante(ligne(), o), { sorte: "decider" });
   assert.deepEqual(actionSuivante(ligne({ etape: null, horsRail: "reserve" }), o), { sorte: "decider" });
-  assert.deepEqual(actionSuivante(ligne({ etape: null, horsRail: "plus_tard" }), o), { sorte: "reprendre" });
+  assert.deepEqual(actionSuivante(ligne({ etape: null, horsRail: "plus_tard" }), { ...o, reprise: true }), { sorte: "reprendre" });
+  // Rien à défaire (pas de décision du Tri) ou quelque chose est parti : pas de geste du tout.
+  assert.equal(actionSuivante(ligne({ etape: null, horsRail: "ecarte" }), o), null);
   assert.equal(actionSuivante(ligne({ etape: null, horsRail: "clos" }), o), null);
   assert.deepEqual(actionSuivante(ligne({ etape: "garde", aRelire: true }), o), { sorte: "ouvrir", libelle: "Relire la lettre", href: "/l", icone: "lettre" });
   const incomplete = ligne({ etape: "garde", sorte: "appel_offres", lettre: { id: "d", sorte: "offre", manques: { ...MANQUES, texte: 3 } } });
@@ -170,4 +172,47 @@ test("page d'un chantier : un seul geste principal, celui de l'étape suivante",
 test("lien d'un chantier : sa page, avec d'où l'on vient ; un devis sans chantier ouvre son devis", () => {
   assert.equal(lienChantier(ligne(), "chantiers:garde"), "/chantiers/p1?depuis=chantiers:garde");
   assert.equal(lienChantier(ligne({ projectId: null, quoteId: "q1", entreprises: ["c1"] })), "/entreprises/c1/devis/q1");
+});
+
+test("la promesse : le nombre d'une étape est le nombre de lignes montrées, pour toutes les entreprises et pour une seule", async () => {
+  const { lirePage } = await import("./lecture");
+  const { ecartsEtapes, lignesDeLEtape } = await import("./chantiers");
+  // Deux lectures du rail (toutes, puis une entreprise) telles que chantiers_page les rend.
+  const brute = (cle: string, etape: string) => ({ cle, project_id: cle, quote_id: null, etape, hors_rail: null, rang: 1, sous_etat: null, blocage: null, company_ids: [], sorte: "enquete", canton: null, commune: null, titre: null, architecte: null, client: null, echeance_type: null, echeance_on: null, echeance_at: null, inquiry_end: null, offer_deadline: null, questions_on: null, relance_on: null, sent_via: null, entre_le: null, trous: 0, prix_manquants: 0, liasse_regle: null, tri: null, a_rendre: false, a_relire: false, questions_a_envoyer: false, en_attente_infos: false, devis_a_envoyer: false, devis_a_completer: false, relance_a_faire: false, listes: [etape] });
+  const zero = { offres_a_rendre: 0, offres_a_decider: 0, a_trier: 0, a_relire: 0, questions_a_envoyer: 0, questions_prochain_delai: null, en_attente_infos: 0, devis_a_envoyer: 0, devis_a_completer: 0, relances: 0, offres_gardees_a_rendre: 0, messages_clients: 0, messages_clients_depuis: null, en_bloc: 0, groupes: 0, groupes_detail: [], hors_rail: { perdu: 0, delai_passe: 0, mis_de_cote: 0, ecarte: 0, plus_tard: 0, en_bloc: 0, hors_metier: 0, clos: 0, reserve: 0 } };
+  const reponse = (lignes: ReturnType<typeof brute>[], etapes: Record<string, number>) => ({
+    data: { jour: "2026-11-15", chiffres: { ...zero, etapes }, total: lignes.length, apres: 0, suite: false, lignes },
+    error: null,
+  });
+  const client = (r: unknown) => ({ rpc: () => Promise.resolve(r) }) as never;
+  const toutes = await lirePage(client(reponse([brute("a", "nouveau"), brute("b", "nouveau"), brute("c", "garde"), brute("d", "devis")], { nouveau: 2, garde: 1, contacte: 0, devis: 1, signe: 0 })));
+  const une = await lirePage(client(reponse([brute("a", "nouveau"), brute("c", "garde")], { nouveau: 1, garde: 1, contacte: 0, devis: 0, signe: 0 })), { entreprises: ["e1"] });
+  for (const page of [toutes, une]) {
+    assert.deepEqual(ecartsEtapes(page), []);
+    for (const e of ["nouveau", "garde", "contacte", "devis", "signe"] as const) assert.equal(lignesDeLEtape(page, e).length, page.chiffres.etapes[e]);
+  }
+  // Un écart entre la base et l'écran se voit (et la page le signale).
+  const fausse = await lirePage(client(reponse([brute("a", "nouveau")], { nouveau: 2, garde: 0, contacte: 0, devis: 0, signe: 0 })));
+  assert.deepEqual(ecartsEtapes(fausse), [{ etape: "nouveau", nombre: 2, lignes: 1 }]);
+});
+
+test("anciens filtres de la liste des projets : menés à l'adresse de la liste, ?entreprise= gardé", async () => {
+  const { adresseDepuisAncienFiltre, lienListe } = await import("./chantiers");
+  assert.equal(adresseDepuisAncienFiltre({ etat: "gardes" }), "/chantiers?etape=garde");
+  assert.equal(adresseDepuisAncienFiltre({ etat: "ecartes" }, "toutes"), "/chantiers?liste=ecarte&entreprise=toutes");
+  assert.equal(adresseDepuisAncienFiltre({ etat: "gardes", etape: "devis" }), null, "l'adresse dit déjà l'étape");
+  assert.equal(adresseDepuisAncienFiltre({}), null);
+  assert.equal(lienListe({ liste: "clos" }, "e1", 100), "/chantiers?liste=clos&n=100&entreprise=e1");
+});
+
+test("progression : une étape franchie qui n'a pas eu lieu est sautée, jamais faite", () => {
+  assert.deepEqual(progression(ligne({ etape: "devis" }), null, { garde: false, contacte: false }), { etape: 3, sautees: [1, 2] });
+  assert.deepEqual(progression(ligne({ etape: "devis" }), null, { garde: true, contacte: false }), { etape: 3, sautees: [2] });
+  assert.deepEqual(progression(ligne({ etape: "contacte" }), null, { garde: true, contacte: true }), { etape: 2, sautees: [] });
+});
+
+test("mis de côté : la phrase suit la décision enregistrée (écarté ou reporté)", () => {
+  const l = ligne({ etape: null, horsRail: "mis_de_cote" });
+  assert.equal(phraseEtat(l, JOUR, "", { decision: "ecarter", raison: "pas_notre_metier", jusqua: null, permis: false }), "Écarté avec d'autres chantiers : pas notre métier");
+  assert.match(phraseEtat(l, JOUR, "", { decision: "plus_tard", raison: null, jusqua: null, permis: true }), /quand le permis sera délivré/);
 });

@@ -42,6 +42,9 @@ import { LieuRefresh } from "@/app/(app)/(coque)/projets/[id]/lieu-refresh";
 import { BarreChantier, PreparerPour, RemettreATrier } from "./barre";
 import { lireFiche, lireProjet, type Fiche } from "./lectures";
 import { Notes } from "./notes";
+import { OuvrirAncre } from "./ancre";
+import { lireReprises } from "@/app/(app)/_decisions/reprise-lecture";
+import type { Reprise } from "@/app/(app)/_decisions/reprise";
 
 // Page d'un chantier (lot 3, maquette D) : en haut, une phrase qui dit l'état en clair et la progression par étapes ; puis ce
 // qui se fait, où, pour quelles entreprises, quand ça ferme ; qui contacter ; la lettre ou l'offre de chaque entreprise ; les
@@ -62,8 +65,10 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 }
 
 /** D'où l'on vient : Aujourd'hui, une liste de Chantiers (« chantiers:garde »), un autre écran ; sinon la liste de son étape. */
-function retourDe(depuis: string | null, ligne: LigneChantier | null): { href: string; label: string } {
+function retourDe(depuis: string | null, ligne: LigneChantier | null): { href: string; label: string; arriere?: boolean; marque?: string } {
   if (depuis === "accueil") return { href: "/", label: "Aujourd'hui" };
+  // Venu d'un résultat de la recherche (ouverte par-dessus n'importe quelle page) : revenir en arrière, aux résultats.
+  if (depuis === "recherche") return { href: "/chercher", label: "la recherche", arriere: true, marque: "recherche:retour" /* clé lue par la palette (shell/command-palette.tsx, CLE_RETOUR) */ };
   if (depuis?.startsWith("chantiers")) {
     const cible = depuis.slice("chantiers:".length);
     const etape = lireEtape(cible);
@@ -156,10 +161,17 @@ export default async function ChantierPage({ params, searchParams }: Params) {
         : null
     : null;
   const devisLigne = ligne?.quoteId ? fiche.devis.find((q) => q.id === ligne.quoteId) : null;
-  const devisHref = ligne?.quoteId ? `/entreprises/${devisLigne?.company_id ?? ligne.entreprises[0]}/devis/${ligne.quoteId}` : null;
+  // Jamais « /entreprises/undefined/… » : sans entreprise connue pour ce devis, pas de lien.
+  const entrepriseDevis = devisLigne?.company_id ?? ligne?.entreprises[0];
+  const devisHref = ligne?.quoteId && entrepriseDevis ? `/entreprises/${entrepriseDevis}/devis/${ligne.quoteId}` : null;
   const aPreparer = ligne?.etape === "garde" && !ligne.lettre && !message ? ligne.entreprises.find((c) => !brouillonDe.has(c) || brouillonDe.get(c)!.status === "ignore") : undefined;
+  // « Remettre à trier » : proposé seulement si le serveur le juge possible (une décision du Tri, rien de parti ni d'engagé).
+  const bilan = fiche.decision ? ((await lireReprises(supabase, [id]).catch(() => null))?.get(id) ?? null) : null;
+  const aReprendre: Reprise | null = bilan?.ok ? { decidedAt: bilan.decidedAt, lettres: bilan.lettres, offres: bilan.offres } : null;
+  const refusReprise = bilan && !bilan.ok && bilan.raison === "refus" ? bilan.message : null;
   const action = ligne
     ? actionSuivante(ligne, {
+        reprise: aReprendre !== null,
         lettre: lettreHref,
         devis: devisHref,
         aPoster: message?.status === "a_imprimer" ? message.id : null,
@@ -169,7 +181,13 @@ export default async function ChantierPage({ params, searchParams }: Params) {
 
   const nomsLigne = ligne ? listeNoms(ligne.entreprises) : "";
   const titre = projet.commune?.trim() || (ligne ? titreAffiche(ligne) : null) || displayHeading(projet, { fallback: "Chantier" });
-  const prog = ligne ? progression(ligne, decision) : null;
+  // Ce qui a eu lieu, d'après les lectures de la fiche : gardé (décision « garder », une lettre ou une offre, un message commun),
+  // contacté (une lettre ou un message parti). Une étape franchie sans avoir eu lieu s'affiche « sautée », jamais faite.
+  const faits = {
+    garde: fiche.decision?.decision === "garder" || fiche.brouillons.length > 0 || Boolean(fiche.message),
+    contacte: fiche.brouillons.some((d) => d.status === "envoye") || fiche.message?.status === "envoye",
+  };
+  const prog = ligne ? progression(ligne, decision, faits) : null;
   const delai = ligne ? delaiEnClair(ligne, jour) : null;
   const choisie = choix ? (court.get(choix.id) ?? null) : null;
 
@@ -203,7 +221,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
           </Pastille>
         )}
       </div>
-      {prog && <ProgressionChantier etape={prog.etape} arret={prog.arret} className="mt-2" />}
+      {prog && <ProgressionChantier etape={prog.etape} arret={prog.arret} sautees={prog.sautees} className="mt-2" />}
 
       <div className="flex flex-col gap-3.5 px-3 pt-5">
         <LeChantier ligne={ligne} fiche={fiche} noms={court} offre={offre} />
@@ -236,11 +254,12 @@ export default async function ChantierPage({ params, searchParams }: Params) {
           />
         </Repli>
         <DetailsAvis fiche={fiche} offre={offre} jour={jour} projectId={id} />
-        {fiche.decision && ligne && <Decision fiche={fiche} ligne={ligne} jour={jour} />}
+        {fiche.decision && ligne && <Decision fiche={fiche} ligne={ligne} jour={jour} aReprendre={aReprendre} refus={refusReprise} />}
       </div>
 
+      <OuvrirAncre />
       {fiche.lieu.planifie && <LieuRefresh />}
-      {ligne && <BarreChantier ligne={ligne} action={action} />}
+      {ligne && <BarreChantier ligne={ligne} action={action} aReprendre={aReprendre} />}
     </Decisions>
   );
 }
@@ -608,7 +627,7 @@ function DetailsAvis({ fiche, offre, jour, projectId }: { fiche: Fiche; offre: b
 }
 
 /** La décision enregistrée (qui la défait : « Remettre à trier » ; un chantier écarté ou reporté le fait par la barre). */
-function Decision({ fiche, ligne, jour }: { fiche: Fiche; ligne: LigneChantier; jour: string }) {
+function Decision({ fiche, ligne, jour, aReprendre, refus }: { fiche: Fiche; ligne: LigneChantier; jour: string; aReprendre: Reprise | null; refus: string | null }) {
   const d = fiche.decision!;
   const quand = d.decided_at ? shortDate(d.decided_at, jour) : null;
   const texte =
@@ -624,7 +643,9 @@ function Decision({ fiche, ligne, jour }: { fiche: Fiche; ligne: LigneChantier; 
       <div className="flex flex-col gap-2 px-[18px] pb-3">
         <p className="text-courant text-encre">{texte}</p>
         {d.note && <p className="text-second text-encre-2">{`« ${d.note} »`}</p>}
-        {d.decision === "garder" && ligne.etape === "garde" && <RemettreATrier ligne={ligne} />}
+        {/* Gardé : « Remettre à trier » à part (le bouton principal fait l'étape suivante) ; ailleurs, c'est le bouton principal. */}
+        {d.decision === "garder" && ligne.etape === "garde" && aReprendre && <RemettreATrier ligne={ligne} aReprendre={aReprendre} />}
+        {refus && <p className="text-second text-encre-2">{refus}</p>}
       </div>
     </Carte>
   );

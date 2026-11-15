@@ -49,7 +49,7 @@ export const AUTRES_LISTES: readonly {
   {
     code: "mis_de_cote",
     titre: "Mis de côté",
-    explication: "Mis de côté d'un coup, avec d'autres. Ils reviennent à trier plus tard.",
+    explication: "Mis de côté d'un coup, avec d'autres : ceux sans personne à qui écrire reviendront à trier plus tard ; ceux d'un autre métier sont écartés.",
     vide: "Rien n'est mis de côté. « Mettre de côté », sous les chantiers à trier, range ici ceux qui ne demandent pas de décision un par un.",
     reprendre: true,
     toujours: true,
@@ -134,9 +134,25 @@ export function autresProposees(horsRail: Record<HorsRail, number>, choisie: Aut
   return AUTRES_LISTES.filter((l) => l.toujours || horsRail[l.code] > 0 || l.code === choisie).map((l) => ({ ...l, nombre: horsRail[l.code] }));
 }
 
-/** Adresse d'une étape ou d'une liste. */
-export function lienListe(cible: { etape: Etape } | { liste: AutreListe }) {
-  return "etape" in cible ? `/chantiers?etape=${cible.etape}` : `/chantiers?liste=${cible.liste}`;
+/**
+ * Adresse d'une étape ou d'une liste. entreprise : le ?entreprise= de la liste (lien d'un récapitulatif), gardé tel quel d'une
+ * étape à l'autre ; n : le nombre de lignes à lire (« Voir la suite »).
+ */
+export function lienListe(cible: { etape: Etape } | { liste: AutreListe }, entreprise?: string | null, n?: number) {
+  const q = new URLSearchParams("etape" in cible ? { etape: cible.etape } : { liste: cible.liste });
+  if (n) q.set("n", String(n));
+  if (entreprise) q.set("entreprise", entreprise);
+  return `/chantiers?${q.toString()}`;
+}
+
+/**
+ * Un ancien lien de la liste des projets (`?etat=gardes`, renvoyé de /projets) : l'adresse de la liste qui fait ce travail
+ * aujourd'hui, pour que l'adresse dise l'étape ; null si l'adresse n'en porte pas (ou dit déjà l'étape ou la liste).
+ */
+export function adresseDepuisAncienFiltre(recherche: { etat?: unknown; etape?: unknown; liste?: unknown }, entreprise?: string | null): string | null {
+  if (recherche.etape !== undefined || recherche.liste !== undefined) return null;
+  const cible = depuisAncienFiltre(recherche.etat);
+  return cible ? lienListe(cible, entreprise) : null;
 }
 
 /** Une étape vide : ce qui la remplira, sans reproche, et le geste qui y mène. */
@@ -147,6 +163,25 @@ export const VIDE_ETAPE: Record<Etape, { titre: string; texte: string }> = {
   devis: { titre: "Aucun devis en cours", texte: "Un devis sur plans fait passer son chantier à Devis." },
   signe: { titre: "Pas encore de chantier signé", texte: "Un devis accepté fait passer son chantier à Signé." },
 };
+
+// ——— La promesse : le nombre d'une étape est le nombre de ses lignes ———
+
+/** Les lignes d'une étape, dans l'ordre de la lecture : celles que la page montre sous le nombre de l'étape. */
+export function lignesDeLEtape(page: { lignes: readonly LigneChantier[] }, etape: Etape): LigneChantier[] {
+  return page.lignes.filter((l) => l.etape === etape);
+}
+
+/**
+ * Les étapes dont le nombre (chiffres.etapes) diffère des lignes montrées, pour une lecture entière du rail (suite fausse) ;
+ * vide si tout concorde. Une lecture coupée ne se juge pas (la page le dit à l'écran).
+ */
+export function ecartsEtapes(page: { suite: boolean; lignes: readonly LigneChantier[]; chiffres: { etapes: Record<Etape, number> } }): { etape: Etape; nombre: number; lignes: number }[] {
+  if (page.suite) return [];
+  return ETAPES.flatMap((e) => {
+    const lignes = lignesDeLEtape(page, e.code).length;
+    return lignes === page.chiffres.etapes[e.code] ? [] : [{ etape: e.code, nombre: page.chiffres.etapes[e.code], lignes }];
+  });
+}
 
 // ——— Ce que dit une ligne ———
 
@@ -331,7 +366,14 @@ export function phraseEtat(l: LigneChantier, aujourdhui: string, noms: string, d
       return decision?.permis ? "Mis à plus tard : revient à trier quand le permis est délivré" : quand ? `Mis à plus tard : revient à trier ${quand}` : "Mis à plus tard";
     }
     case "mis_de_cote":
-      return "Mis de côté avec d'autres chantiers : il reviendra à trier plus tard";
+      // Le groupe « autre métier » est enregistré écarté, le groupe « sans personne à qui écrire » reporté : la phrase suit la
+      // décision réellement enregistrée.
+      if (decision?.decision === "ecarter") return "Écarté avec d'autres chantiers : pas notre métier";
+      return decision?.permis
+        ? "Mis de côté avec d'autres chantiers : il reviendra à trier quand le permis sera délivré"
+        : decision?.jusqua
+          ? `Mis de côté avec d'autres chantiers : il reviendra à trier ${quandCourt(decision.jusqua, aujourdhui) ?? "plus tard"}`
+          : "Mis de côté avec d'autres chantiers";
     case "ecarte": {
       const r = decision?.raison ? raison(decision.raison) : null;
       return r ? `Écarté : ${r.toLowerCase()}` : "Écarté";
@@ -353,24 +395,34 @@ export function phraseEtat(l: LigneChantier, aujourdhui: string, noms: string, d
   }
 }
 
-/** Étape atteinte pour la progression (0 à 4) et son arrêt éventuel (« Écarté », « Délai passé », « Perdu »). */
-export function progression(l: Pick<LigneChantier, "etape" | "horsRail">, decision: DecisionLue = null): { etape: number; arret?: string } {
+/**
+ * Étape atteinte pour la progression (0 à 4), son arrêt éventuel (« Écarté », « Délai passé », « Perdu »), et les étapes
+ * sautées : une étape franchie qui n'a pas eu lieu (un devis sans chantier gardé ni contacté) ne s'affiche jamais comme faite.
+ * faits : ce qui a eu lieu (gardé : une décision « garder », une lettre ou une offre ; contacté : quelque chose est parti) ;
+ * inconnus, rien n'est dit sauté.
+ */
+export function progression(
+  l: Pick<LigneChantier, "etape" | "horsRail">,
+  decision: DecisionLue = null,
+  faits?: { garde: boolean; contacte: boolean },
+): { etape: number; arret?: string; sautees: number[] } {
   const rang = ETAPES.findIndex((e) => e.code === l.etape);
-  if (rang >= 0) return { etape: rang };
+  const sautees = (atteinte: number) => (faits ? [faits.garde ? null : 1, faits.contacte ? null : 2].filter((i): i is number => i !== null && i < atteinte) : []);
+  if (rang >= 0) return { etape: rang, sautees: sautees(rang) };
   switch (l.horsRail) {
     case "ecarte":
-      return { etape: 0, arret: "Écarté" };
+      return { etape: 0, arret: "Écarté", sautees: [] };
     case "delai_passe":
-      return { etape: 1, arret: "Délai passé" };
+      return { etape: 1, arret: "Délai passé", sautees: [] };
     case "perdu":
-      return { etape: 3, arret: "Perdu" };
+      return { etape: 3, arret: "Perdu", sautees: sautees(3) };
     case "clos":
-      return { etape: 0, arret: "Fermé" };
+      return { etape: 0, arret: "Fermé", sautees: [] };
     case "plus_tard":
     case "mis_de_cote":
-      return { etape: 0, arret: decision?.decision === "ecarter" ? "Écarté" : "Plus tard" };
+      return { etape: 0, arret: decision?.decision === "ecarter" ? "Écarté" : "Plus tard", sautees: [] };
     default:
-      return { etape: 0 };
+      return { etape: 0, sautees: [] };
   }
 }
 
@@ -427,12 +479,20 @@ export type ActionSuivante =
  */
 export function actionSuivante(
   l: LigneChantier,
-  o: { lettre: string | null; devis: string | null; aPoster: string | null; preparer: { companyId: string; href: string } | null },
+  o: {
+    lettre: string | null;
+    devis: string | null;
+    aPoster: string | null;
+    preparer: { companyId: string; href: string } | null;
+    /** Le serveur a jugé « Remettre à trier » possible (une décision du Tri, rien de parti). */
+    reprise?: boolean;
+  },
 ): ActionSuivante {
   const offre = l.sorte === "appel_offres";
   if (l.etape === "nouveau") return { sorte: "decider" };
   if (l.horsRail === "reserve" || l.horsRail === "hors_metier" || l.horsRail === "en_bloc") return { sorte: "decider" };
-  if (l.horsRail === "plus_tard" || l.horsRail === "mis_de_cote" || l.horsRail === "ecarte") return { sorte: "reprendre" };
+  // Un chantier écarté sans décision du Tri (seulement une lettre mise de côté) n'a rien à défaire : pas de geste.
+  if (l.horsRail === "plus_tard" || l.horsRail === "mis_de_cote" || l.horsRail === "ecarte") return o.reprise ? { sorte: "reprendre" } : null;
   if (l.etape === "garde") {
     if (l.sousEtat === "a_poster" && o.aPoster) return { sorte: "poste", contactId: o.aPoster };
     const icone = offre ? "offre" : "lettre";

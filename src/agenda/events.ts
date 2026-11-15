@@ -295,7 +295,8 @@ export async function buildAgendaEvents(
         detail: note || undefined,
         mandatory: k.mandatory === true,
         projectId: d.project_id,
-        href: `/projets/${d.project_id}#dossier`,
+        // La fiche du dossier et le chiffrage ne sont encore que sur la fiche complète (ancien écran), pas sur la page du chantier.
+        href: `/projets/${d.project_id}?fiche=complete#dossier`,
         // Ni sceau ni nom sur la ligne (inchangée) : les entreprises du chantier ne servent qu'au filtre.
         pourEntreprises: concernees(d.project_id),
       });

@@ -3,6 +3,7 @@ import { cache } from "react";
 import type { Analysis } from "@/analysis/prompt";
 import { requireUser } from "@/lib/auth";
 import { todayZurich } from "@/lib/format";
+import { getLectureEntreprises } from "@/companies/choix-serveur";
 import { placeIsStale, readPlace, schedulePlaceRefresh } from "@/places/store";
 import { readNearby } from "@/app/(app)/(coque)/projets/[id]/lieu-autour";
 
@@ -25,10 +26,11 @@ function estPrechargement(h: Headers) {
 export async function lireFiche(id: string) {
   const { supabase, user } = await requireUser();
   const jour = todayZurich();
-  const [projet, matches, companies, drafts, quotes, notes, triage, contact, dossier, architecte, place, voisins] = await Promise.all([
+  const [projet, matches, lecture, drafts, quotes, notes, triage, contact, dossier, architecte, place, voisins] = await Promise.all([
     lireProjet(id),
     supabase.from("project_matches").select("company_id, score, reason").eq("project_id", id).order("score", { ascending: false }),
-    supabase.from("companies").select("id, name, short_name, is_active").order("name"),
+    // Les entreprises : la lecture déjà faite pour le choix de l'appareil (une seule par requête), inactives comprises.
+    getLectureEntreprises(),
     supabase.from("offer_drafts").select("id, company_id, status, updated_at, contact_id, recipient_email").eq("project_id", id),
     supabase
       .from("quotes")
@@ -50,7 +52,8 @@ export async function lireFiche(id: string) {
       p?.architect_id ? (await supabase.from("architects").select("id, name, address, email, phone").eq("id", p.architect_id).maybeSingle()).data : null,
     ),
     readPlace(supabase, id),
-    supabase.rpc("place_nearby", { p_project: id, p_today: jour }),
+    // Les dossiers voisins seulement pour un chantier qui a des coordonnées (sinon la réponse ne sert à rien).
+    lireProjet(id).then(async (p): Promise<unknown> => (p?.lat != null && p.lon != null ? (await supabase.rpc("place_nearby", { p_project: id, p_today: jour })).data : null)),
   ]);
   if (!projet) return null;
 
@@ -70,7 +73,7 @@ export async function lireFiche(id: string) {
     projet,
     analyse: analyse ? { resume: analyse.summary as string | null, metiers: (analyse.trades ?? []) as Analysis["trades"] } : null,
     matches: matches.data ?? [],
-    entreprises: companies.data ?? [],
+    entreprises: lecture.toutes,
     brouillons: drafts.data ?? [],
     devis: quotes.data ?? [],
     notes: notes.data ?? [],
@@ -84,7 +87,7 @@ export async function lireFiche(id: string) {
       faits,
       enLecture: perime && !prechargement && !faits?.parcel,
       planifie: Boolean(planifie),
-      voisins: point ? readNearby(voisins.data) : null,
+      voisins: point ? readNearby(voisins) : null,
     },
   };
 }
