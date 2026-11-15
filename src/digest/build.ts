@@ -311,6 +311,37 @@ async function actionsSection(admin: Admin, today: string, link: Link) {
   };
 }
 
+/**
+ * Collecte du matin arrêtée et aucun nouveau projet (pas de collecte lancée à la main) : à la place de « Aucun nouveau
+ * projet pertinent », qui ferait croire à une collecte faite, le récapitulatif dit qu'elle est arrêtée et où la remettre.
+ */
+export function sectionCollecteArretee(link: (path: string) => string | undefined): DigestSection {
+  return {
+    title: "Collecte automatique arrêtée",
+    groups: [
+      {
+        lines: [
+          {
+            text: "Aucune recherche de nouveaux projets ce matin : la collecte automatique est arrêtée. Pour la remettre en route : écran Réglages.",
+            href: link("/parametres#collecte-du-matin"),
+          },
+        ],
+      },
+    ],
+  };
+}
+
+/** Objet de l'e-mail : le nombre de nouveaux projets, ou « collecte automatique arrêtée » s'il n'y en a pas et qu'elle l'est. */
+export function digestSubject({ date, projects, collecteArretee = false }: { date: string | null; projects: number; collecteArretee?: boolean }) {
+  const quoi =
+    projects > 0
+      ? plural(projects, "nouveau projet pertinent", "nouveaux projets pertinents")
+      : collecteArretee
+        ? "collecte automatique arrêtée"
+        : "aucun nouveau projet pertinent";
+  return `${NOM_APPLICATION} — récapitulatif du ${date} : ${quoi}`;
+}
+
 /** Texte brut et HTML d'un récapitulatif. Tout le texte est échappé dans le HTML ; seuls les liens http(s) sont gardés. */
 export function renderDigest({ heading, sections, footer }: { heading: string; sections: DigestSection[]; footer: DigestLine }) {
   const safeHref = (href?: string) => (href && /^https?:\/\//i.test(href) ? href : undefined);
@@ -373,8 +404,12 @@ export function renderDigest({ heading, sections, footer }: { heading: string; s
 /**
  * Récapitulatif depuis `since` : nouveaux projets pertinents par entreprise, brouillons et relances à valider,
  * échéances des 7 prochains jours, documents à renouveler, actions du suivi en retard. `isEmpty` si rien à signaler.
+ * `collecteArretee` : collecte du matin arrêtée dans les Réglages (sans nouveau projet, la rubrique le dit).
  */
-export async function buildDigest(admin: Admin, { since, appUrl, now = new Date() }: { since: Date; appUrl: string; now?: Date }): Promise<Digest> {
+export async function buildDigest(
+  admin: Admin,
+  { since, appUrl, now = new Date(), collecteArretee = false }: { since: Date; appUrl: string; now?: Date; collecteArretee?: boolean },
+): Promise<Digest> {
   const link = linker(appUrl);
   const today = todayZurich(now);
   const [projects, toValidate, deadlines, documents, actions] = await Promise.all([
@@ -394,18 +429,17 @@ export async function buildDigest(admin: Admin, { since, appUrl, now = new Date(
     actions: actions.count,
   };
   const isEmpty = Object.values(counts).every((n) => n === 0);
-  const sections = [projects.section, toValidate.section, deadlines.section, documents.section, actions.section].filter(
+  const projectsSection = collecteArretee && projects.count === 0 ? sectionCollecteArretee(link) : projects.section;
+  const sections = [projectsSection, toValidate.section, deadlines.section, documents.section, actions.section].filter(
     (s): s is DigestSection => s !== null,
   );
   const date = formatDate(now.toISOString());
   const heading = `Récapitulatif du ${dayHeading.format(now).replace(",", "")}`;
-  const subject = `${NOM_APPLICATION} — récapitulatif du ${date} : ${
-    counts.projects > 0 ? plural(counts.projects, "nouveau projet pertinent", "nouveaux projets pertinents") : "aucun nouveau projet pertinent"
-  }`;
+  const subject = digestSubject({ date, projects: counts.projects, collecteArretee });
   const { text, html } = renderDigest({
     heading,
     sections,
-    footer: { text: `E-mail interne à l'équipe, envoyé chaque matin par ${NOM_APPLICATION}. Réglages et destinataires : page Paramètres.`, href: link("/parametres") },
+    footer: { text: `E-mail interne à l'équipe, envoyé chaque matin par ${NOM_APPLICATION}. Destinataires : écran Réglages.`, href: link("/parametres") },
   });
   return { subject, text, html, isEmpty, counts };
 }

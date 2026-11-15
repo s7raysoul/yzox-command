@@ -16,7 +16,9 @@ import { lireRail } from "@/chantiers/lecture";
 import { collectionHealth } from "@/collectors/health";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
+import { lireCollecteDuMatin } from "@/jobs/collecte-du-matin";
 import { requireUser } from "@/lib/auth";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { todayZurich } from "@/lib/format";
 import { BoutonLien } from "@/kit/bouton";
 import { Carte, LienCarte } from "@/kit/carte";
@@ -43,6 +45,7 @@ import {
   type EtatCollecte,
   type Noms,
 } from "./_aujourdhui/cartes";
+import { CollecteArretee } from "./_aujourdhui/collecte-arretee";
 import { Decisions, type EntrepriseCourte } from "../_decisions/decisions";
 import { NOUVEAU_DEVIS } from "../_coque/navigation";
 
@@ -86,7 +89,7 @@ export default async function AujourdhuiPage() {
     );
   }
 
-  const [rail, sante, rappels] = await Promise.all([
+  const [rail, sante, rappels, reglage] = await Promise.all([
     lireRail(supabase, choix ? [choix.id] : null).catch((error: unknown) => {
       console.error("Aujourd'hui : lecture des chantiers", error);
       return null;
@@ -96,7 +99,10 @@ export default async function AujourdhuiPage() {
       console.error("Aujourd'hui : rappels", error);
       return null;
     }),
+    // Réglage lu avec le client admin (table réservée au serveur) ; illisible, il compte comme « en marche ».
+    lireCollecteDuMatin(createAdminClient()),
   ]);
+  const collecteArretee = !reglage.active;
 
   if (!rail) {
     return (
@@ -141,8 +147,13 @@ export default async function AujourdhuiPage() {
 
   // Collecte en retard : la dernière réussie date d'avant hier (plus d'un jour) ; lecture manquée : on dit qu'on ne sait pas.
   const derniere = sante?.lastSuccessAt ? todayZurich(new Date(sante.lastSuccessAt)) : null;
+  // Collecte du matin arrêtée : son retard est attendu, la ligne « La collecte automatique est arrêtée » le dit déjà.
   const collecte: EtatCollecte =
-    sante === null ? { inconnue: true } : derniere === null || derniere < ajouterJours(jour, -1) ? { derniere } : null;
+    sante === null
+      ? { inconnue: true }
+      : !collecteArretee && (derniere === null || derniere < ajouterJours(jour, -1))
+        ? { derniere }
+        : null;
   // « Complétez les coordonnées » ne se répète pas quand les lettres bloquées le disent déjà.
   const sansCoordonnees = c.enAttenteInfos > 0 && Boolean(manquesLu?.includes("vos coordonnées"));
 
@@ -158,6 +169,7 @@ export default async function AujourdhuiPage() {
     <Decisions key={choix?.id ?? "toutes"} jour={jour} entreprises={entreprises} entrepriseChoisie={entrepriseChoisie} idEntrepriseChoisie={choix?.id ?? null}>
       <Lueur />
       <div className="flex flex-col gap-3.5 lg:gap-6">
+        {collecteArretee && <CollecteArretee />}
         <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_minmax(380px,460px)] xl:items-start xl:gap-8">
           <div>
             <PhraseDuMatin jour={jour} phrases={phrases} collecte={collecte} />

@@ -288,6 +288,8 @@ function describe(type: string, result: Record<string, unknown> | null) {
       .join(" ");
   }
   if (type === "daily") {
+    // Collecte du matin arrêtée (tâche planifiée seulement : un bouton collecte toujours).
+    if (typeof result.skipped === "string") return result.skipped;
     const started = ((result.started ?? []) as string[]).length;
     return `Collecte lancée pour ${started} sources en parallèle : les résultats apparaissent dans quelques minutes.`;
   }

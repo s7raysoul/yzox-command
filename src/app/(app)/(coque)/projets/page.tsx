@@ -528,7 +528,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
                 <>
                   Modifiez les filtres, ou lancez une collecte depuis les{" "}
                   <Link href="/parametres#collecte" className="font-medium text-accent hover:underline">
-                    Paramètres
+                    Réglages
                   </Link>
                   .
                 </>

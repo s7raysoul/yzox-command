@@ -1,6 +1,6 @@
 -- Essais de la migration 20261115110000 (« Lignes du rail », v4.0 lot 1c) sur la base locale, sans rien y laisser : tout tourne
--- dans une transaction annulée. Cas factices « [Essai] » à identifiants fixes, portés par E et F (actives, métiers CFC 99
--- et 98 qu'aucune vraie entreprise ni aucun vrai projet n'a) et G (inactive). Les dates sont tirées du jour de Zurich.
+-- dans une transaction annulée. Cas factices « [Essai] » à identifiants fixes, portés par E et F (actives, métiers CFC 9951
+-- et 9952 qu'aucune vraie entreprise ni aucun vrai projet n'a) et G (inactive). Les dates sont tirées du jour de Zurich.
 --
 --   docker exec -i supabase_db_yzox-command psql -U postgres -v ON_ERROR_STOP=1 < supabase/tests/lignes_du_rail.sql
 
@@ -33,7 +33,7 @@ begin
     'public.lots_en_clair(jsonb)'::regprocedure, 'public.logements_du_texte(text)'::regprocedure,
     'public.jour_limite(timestamptz)'::regprocedure)), 'fonctions simples immuables';
   -- Les colonnes du lot 1b restent, dans le même ordre ; celles du lot 1c suivent.
-  assert pg_get_function_result('public.chantiers_rail(uuid[])'::regprocedure) like 'TABLE(cle text, project_id uuid, quote_id uuid, etape text, hors_rail text, rang integer,%listes text[], offre_gardee boolean, delai_offre_jour date, delai_offre_heure text, prochain_delai text, taille text, devis_numero text, devis_statut text, devis_ht numeric, devis_ttc numeric, devis_prix_manquants integer, lettre_id uuid, lettre_sorte text, manque_destinataire boolean, manque_fiche integer, manque_texte integer, message_client boolean, messages_clients integer, message_client_depuis timestamp with time zone, message_client_devis uuid)',
+  assert pg_get_function_result('public.chantiers_rail(uuid[])'::regprocedure) like 'TABLE(cle text, project_id uuid, quote_id uuid, etape text, hors_rail text, rang integer,%listes text[], offre_gardee boolean, delai_offre_jour date, delai_offre_heure text, prochain_delai text, taille text, devis_numero text, devis_statut text, devis_ht numeric, devis_ttc numeric, devis_prix_manquants integer, lettre_id uuid, lettre_sorte text, manque_destinataire boolean, manque_fiche integer, manque_texte integer, message_client boolean, messages_clients integer, message_client_depuis timestamp with time zone, message_client_devis uuid%',
     pg_get_function_result('public.chantiers_rail(uuid[])'::regprocedure);
 
   -- Titre court : la première proposition du résumé, sans la commune, 70 caractères au plus ; sinon nul.
@@ -83,11 +83,11 @@ $$;
 -- 2. Cas factices
 
 insert into public.companies (id, name, cfc_codes, cantons, is_active) values
-  ('00000000-0000-4000-8000-0000000000e1', '[Essai] Entreprise E', '{99}', '{VD}', true),
-  ('00000000-0000-4000-8000-0000000000f1', '[Essai] Entreprise F', '{98,271}', '{VD}', true),
-  ('00000000-0000-4000-8000-0000000000a7', '[Essai] Entreprise G', '{99}', '{VD}', false);
+  ('00000000-0000-4000-8000-0000000000e1', '[Essai] Entreprise E', '{9951}', '{VD}', true),
+  ('00000000-0000-4000-8000-0000000000f1', '[Essai] Entreprise F', '{9952,271}', '{VD}', true),
+  ('00000000-0000-4000-8000-0000000000a7', '[Essai] Entreprise G', '{9951}', '{VD}', false);
 
--- Projets vaudois. trades : 99 haute (E très pertinent), 98 moyenne (F pertinent) ; taille et résumé pour le classement des
+-- Projets vaudois. trades : 9951 haute (E très pertinent), 9952 moyenne (F pertinent) ; taille et résumé pour le classement des
 -- groupes. jours : délai d'offre ou fin d'enquête depuis aujourd'hui.
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, architect, inquiry_end, offer_deadline, created_at)
 select x.id::uuid, 'vd_camac', '[Essai] ' || x.ref, x.kind, 'VD', 'Vevey', '[Essai] ' || x.ref, x.architecte,
@@ -130,22 +130,22 @@ insert into public.project_analyses (project_id, summary, size, trades, model)
 select p.id, x.resume, x.taille, x.trades::jsonb, '[Essai]'
 from public.projects p
 join (values
-  ('00000000-0000-4000-8000-000000000101', '[Essai] Travaux de ventilation à Vevey, avec reprise des gaines.', 'moyen', '[{"cfc": "99", "confidence": "haute"}]'),
-  ('00000000-0000-4000-8000-000000000102', '[Essai] Travaux de ventilation.', 'moyen', '[{"cfc": "99", "confidence": "haute"}]'),
-  ('00000000-0000-4000-8000-000000000103', '[Essai] Travaux de chauffage.', 'moyen', '[{"cfc": "99", "confidence": "haute"}, {"cfc": "98", "confidence": "moyenne"}]'),
-  ('00000000-0000-4000-8000-000000000104', '[Essai] Transformation.', 'petit', '[{"cfc": "99", "confidence": "haute"}]'),
-  ('00000000-0000-4000-8000-000000000105', '[Essai] Offre.', 'petit', '[{"cfc": "99", "confidence": "haute"}]'),
-  ('00000000-0000-4000-8000-000000000106', '[Essai] Message.', 'petit', '[{"cfc": "99", "confidence": "haute"}]'),
-  ('00000000-0000-4000-8000-000000000107', '[Essai] Devis.', 'petit', '[{"cfc": "99", "confidence": "haute"}]'),
-  ('00000000-0000-4000-8000-000000000108', '[Essai] Devis.', 'petit', '[{"cfc": "99", "confidence": "haute"}]'),
-  ('00000000-0000-4000-8000-000000000121', '[Essai] Offre de nuit.', 'moyen', '[{"cfc": "99", "confidence": "haute"}]'),
-  ('00000000-0000-4000-8000-000000000122', '[Essai] Offre partie.', 'moyen', '[{"cfc": "99", "confidence": "haute"}, {"cfc": "98", "confidence": "moyenne"}]'),
-  ('00000000-0000-4000-8000-000000000123', '[Essai] Offre gardée.', 'moyen', '[{"cfc": "99", "confidence": "haute"}]'),
-  ('00000000-0000-4000-8000-000000000124', '[Essai] Plâtrerie.', 'moyen', '[{"cfc": "99", "confidence": "haute"}, {"cfc": "98", "confidence": "moyenne"}]'),
-  ('00000000-0000-4000-8000-000000000125', '[Essai] Lettres.', 'petit', '[{"cfc": "99", "confidence": "haute"}, {"cfc": "98", "confidence": "moyenne"}]'),
-  ('00000000-0000-4000-8000-000000000111', 'Construction de deux immeubles totalisant 53 logements avec parking [Essai].', 'grand', '[{"cfc": "98", "confidence": "moyenne"}]'),
-  ('00000000-0000-4000-8000-000000000112', '[Essai] Pose d''un velux.', 'petit', '[{"cfc": "99", "confidence": "haute"}]'),
-  ('00000000-0000-4000-8000-000000000113', 'Construction d''un immeuble de 10 logements [Essai].', 'grand', '[{"cfc": "99", "confidence": "haute"}]')
+  ('00000000-0000-4000-8000-000000000101', '[Essai] Travaux de ventilation à Vevey, avec reprise des gaines.', 'moyen', '[{"cfc": "9951", "confidence": "haute"}]'),
+  ('00000000-0000-4000-8000-000000000102', '[Essai] Travaux de ventilation.', 'moyen', '[{"cfc": "9951", "confidence": "haute"}]'),
+  ('00000000-0000-4000-8000-000000000103', '[Essai] Travaux de chauffage.', 'moyen', '[{"cfc": "9951", "confidence": "haute"}, {"cfc": "9952", "confidence": "moyenne"}]'),
+  ('00000000-0000-4000-8000-000000000104', '[Essai] Transformation.', 'petit', '[{"cfc": "9951", "confidence": "haute"}]'),
+  ('00000000-0000-4000-8000-000000000105', '[Essai] Offre.', 'petit', '[{"cfc": "9951", "confidence": "haute"}]'),
+  ('00000000-0000-4000-8000-000000000106', '[Essai] Message.', 'petit', '[{"cfc": "9951", "confidence": "haute"}]'),
+  ('00000000-0000-4000-8000-000000000107', '[Essai] Devis.', 'petit', '[{"cfc": "9951", "confidence": "haute"}]'),
+  ('00000000-0000-4000-8000-000000000108', '[Essai] Devis.', 'petit', '[{"cfc": "9951", "confidence": "haute"}]'),
+  ('00000000-0000-4000-8000-000000000121', '[Essai] Offre de nuit.', 'moyen', '[{"cfc": "9951", "confidence": "haute"}]'),
+  ('00000000-0000-4000-8000-000000000122', '[Essai] Offre partie.', 'moyen', '[{"cfc": "9951", "confidence": "haute"}, {"cfc": "9952", "confidence": "moyenne"}]'),
+  ('00000000-0000-4000-8000-000000000123', '[Essai] Offre gardée.', 'moyen', '[{"cfc": "9951", "confidence": "haute"}]'),
+  ('00000000-0000-4000-8000-000000000124', '[Essai] Plâtrerie.', 'moyen', '[{"cfc": "9951", "confidence": "haute"}, {"cfc": "9952", "confidence": "moyenne"}]'),
+  ('00000000-0000-4000-8000-000000000125', '[Essai] Lettres.', 'petit', '[{"cfc": "9951", "confidence": "haute"}, {"cfc": "9952", "confidence": "moyenne"}]'),
+  ('00000000-0000-4000-8000-000000000111', 'Construction de deux immeubles totalisant 53 logements avec parking [Essai].', 'grand', '[{"cfc": "9952", "confidence": "moyenne"}]'),
+  ('00000000-0000-4000-8000-000000000112', '[Essai] Pose d''un velux.', 'petit', '[{"cfc": "9951", "confidence": "haute"}]'),
+  ('00000000-0000-4000-8000-000000000113', 'Construction d''un immeuble de 10 logements [Essai].', 'grand', '[{"cfc": "9951", "confidence": "haute"}]')
 ) as x(id, resume, taille, trades) on x.id::uuid = p.id;
 
 -- A1 gardée pour E ; D1 gardé pour E.
@@ -305,13 +305,15 @@ begin
   assert (c ->> 'offres_gardees_a_rendre')::int = 1 and (c ->> 'offres_a_decider')::int = 2, format('E : %s', c);
 
   -- 1. Toutes les entreprises du chantier, quel que soit le choix : avec E seule, la ligne de A3 porte E (très pertinent) et
-  -- F (pertinent), toutes deux cochées ; C1 porte aussi G (inactive, une lettre), jamais cochée.
+  -- F (pertinent), toutes deux cochées, sans décision du Tri (lot 11) ; C1 porte aussi G (inactive, une lettre), jamais cochée.
   select l -> 'entreprises_chantier' into ent
   from jsonb_array_elements(public.chantiers_page(array[e], 'nouveau', 500) -> 'lignes') l
   where l ->> 'titre' = '[Essai] A3 offre, questions avant';
   assert ent = jsonb_build_array(
-    jsonb_build_object('id', e, 'score', 3, 'pertinence', 'tres_pertinent', 'active', true, 'cochee', true, 'non_cochee', null, 'objet', false),
-    jsonb_build_object('id', f, 'score', 2, 'pertinence', 'pertinent', 'active', true, 'cochee', true, 'non_cochee', null, 'objet', false)), format('A3 : %s', ent);
+    jsonb_build_object('id', e, 'score', 3, 'pertinence', 'tres_pertinent', 'active', true, 'cochee', true, 'non_cochee', null, 'objet', false,
+      'decision', null, 'geste', null),
+    jsonb_build_object('id', f, 'score', 2, 'pertinence', 'pertinent', 'active', true, 'cochee', true, 'non_cochee', null, 'objet', false,
+      'decision', null, 'geste', null)), format('A3 : %s', ent);
   -- 2. Lot d'une autre entreprise : H1 (seul lot 271) n'est coché que pour F ; E : « hors_metier ».
   select l -> 'entreprises_chantier' into ent
   from jsonb_array_elements(public.chantiers_page(null, 'nouveau', 500) -> 'lignes') l
@@ -332,8 +334,8 @@ begin
   -- Le devis sans projet porte l'entreprise du devis.
   select l -> 'entreprises_chantier' into ent
   from jsonb_array_elements(public.chantiers_page(null, 'signe', 500) -> 'lignes') l where l ->> 'titre' = '[Essai] Devis signé';
-  assert ent = jsonb_build_array(jsonb_build_object('id', f, 'score', null, 'pertinence', null, 'active', true, 'cochee', false, 'non_cochee', 'peu_pertinente', 'objet', true)),
-    format('devis signé : %s', ent);
+  assert ent = jsonb_build_array(jsonb_build_object('id', f, 'score', null, 'pertinence', null, 'active', true, 'cochee', false, 'non_cochee', 'peu_pertinente', 'objet', true,
+    'decision', null, 'geste', null)), format('devis signé : %s', ent);
   -- Chaque ligne de la page porte la liste (au moins une entreprise pour un chantier).
   assert not exists (select 1 from jsonb_array_elements(public.chantiers_page() -> 'lignes') l
     where jsonb_typeof(l -> 'entreprises_chantier') <> 'array' or jsonb_array_length(l -> 'entreprises_chantier') = 0),

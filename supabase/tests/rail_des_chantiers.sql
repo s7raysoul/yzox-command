@@ -1,6 +1,6 @@
 -- Essais de la migration 20261115100000 (« Rail des chantiers », v4.0 lot 1b) sur la base locale, sans rien y laisser : tout
 -- tourne dans une transaction annulée. Les cas factices (libellés « [Essai] », identifiants fixes) sont portés par trois
--- entreprises factices, E et F (actives) et G (inactive), au métier CFC 99 qu'aucune vraie entreprise ni aucun vrai projet
+-- entreprises factices, E et F (actives) et G (inactive), au métier CFC 9941 qu'aucune vraie entreprise ni aucun vrai projet
 -- n'a : les vraies lignes ne changent pas d'étape. Sur la base réelle, on compare deux lectures entre elles (un nombre et sa
 -- liste), jamais à une valeur fixe.
 --
@@ -67,13 +67,24 @@ begin
   assert (select is_generated = 'ALWAYS' from information_schema.columns
           where table_schema = 'public' and table_name = 'project_analyses' and column_name = 'cle_resume'), 'project_analyses.cle_resume calculée';
 
+  -- Les autres fiches par leur nom ; celles du chauffage et du carrelage, renommées le 15.11.2026, quel que soit leur nom.
   assert not exists (
     select 1 from public.companies c
-    join (values ('FS Chauffage et Sanitaire', 'Chauffage'), ('FS Plâtrerie et Peinture', 'Plâtrerie'),
-      ('MS Charpente et Couverture', 'Charpente'), ('Uniform', 'Menuiserie'), ('APS Concept Carrelage', 'Carrelage')) v(nom, court)
+    join (values ('FS Plâtrerie et Peinture', 'Plâtrerie'), ('MS Charpente et Couverture', 'Charpente'), ('Uniform', 'Menuiserie')) v(nom, court)
       on v.nom = c.name
     where c.short_name is distinct from v.court
   ), 'noms courts posés';
+  -- La fiche du chauffage, quel que soit son nom (« FS Sanitaire et Chauffage » en local, « FS Chauffage et Sanitaire » en
+  -- ligne tant qu'elle n'est pas renommée) : toute fiche dont le nom dit « chauffage ».
+  assert not exists (
+    select 1 from public.companies c
+    where c.name ~* 'chauffage' and c.name not like '[Essai]%' and c.short_name is distinct from 'Chauffage'
+  ), 'nom court du chauffage posé, quel que soit le nom de la fiche';
+  -- Celle du carrelage (« FS Carrelage » en local, « APS Concept Carrelage » en ligne tant qu'elle n'est pas renommée).
+  assert not exists (
+    select 1 from public.companies c
+    where c.name ~* 'carrelage' and c.name not like '[Essai]%' and c.short_name is distinct from 'Carrelage'
+  ), 'nom court du carrelage posé, quel que soit le nom de la fiche';
 
   assert public.cle_texte('  Corcelles - CORMONDRÈCHE ') = 'corcelles cormondreche', 'cle_texte : accents, casse, tirets';
   assert public.cle_texte('Œuvre d’Étoy') = 'oeuvre d etoy', 'cle_texte : œ et apostrophe';
@@ -280,12 +291,12 @@ $$;
 -- 3. Cas factices
 
 insert into public.companies (id, name, short_name, cfc_codes, cantons, is_active) values
-  ('00000000-0000-4000-8000-0000000000e1', '[Essai] Entreprise E', null, '{99}', '{VD}', true),
+  ('00000000-0000-4000-8000-0000000000e1', '[Essai] Entreprise E', null, '{9941}', '{VD}', true),
   -- F fait aussi le lot officiel 248 (S3 : un appel d'offres au seul lot 248 est de son métier, pas de celui de E).
-  ('00000000-0000-4000-8000-0000000000f1', '[Essai] Entreprise F', 'Essai F', '{99,248}', '{VD}', true),
-  ('00000000-0000-4000-8000-0000000000a7', '[Essai] Entreprise G', null, '{99}', '{VD}', false);
+  ('00000000-0000-4000-8000-0000000000f1', '[Essai] Entreprise F', 'Essai F', '{9941,248}', '{VD}', true),
+  ('00000000-0000-4000-8000-0000000000a7', '[Essai] Entreprise G', null, '{9941}', '{VD}', false);
 
--- Projets vaudois, pertinents (CFC 99, confiance haute) pour E et F. jours : fin d'enquête ou délai d'offre (en jours depuis
+-- Projets vaudois, pertinents (CFC 9941, confiance haute) pour E et F. jours : fin d'enquête ou délai d'offre (en jours depuis
 -- aujourd'hui) ; age : arrivée (jours) ; qna : jour d'un tour de questions simap ; lots : lots CFC officiels.
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, architect, inquiry_end, offer_deadline, created_at, raw)
 select x.id::uuid, 'vd_camac', '[Essai] ' || x.ref, x.kind, 'VD', x.commune, '[Essai] ' || x.ref, x.architecte,
@@ -352,7 +363,7 @@ set offer_deadline = (select today from t_ctx)::timestamp at time zone 'Europe/Z
 where id = '00000000-0000-4000-8000-000000000026';
 
 insert into public.project_analyses (project_id, summary, size, trades, model)
-select p.id, '[Essai] résumé ' || p.source_ref, 'petit', '[{"cfc": "99", "confidence": "haute", "reason": "[Essai]"}]'::jsonb, '[Essai]'
+select p.id, '[Essai] résumé ' || p.source_ref, 'petit', '[{"cfc": "9941", "confidence": "haute", "reason": "[Essai]"}]'::jsonb, '[Essai]'
 from public.projects p where p.source_ref like '[Essai] %';
 
 -- P21 : fiche de dossier écrite par l'IA, une date impossible et une date juste.
