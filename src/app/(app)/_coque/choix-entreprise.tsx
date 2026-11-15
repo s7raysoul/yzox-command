@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { nomCourt } from "@/companies/nom-court";
 import { cn } from "@/kit/cn";
 import { iconeDuMetier } from "@/kit/icone-entreprise";
@@ -11,7 +11,7 @@ import { useEntreprise } from "../shell/entreprise-choix";
 // qu'une entreprise. La pastille choisie est en encre ; jamais une couleur d'entreprise.
 
 const PASTILLE =
-  "flex min-h-12 shrink-0 items-center gap-1.5 rounded-full px-4 text-[15px] font-semibold whitespace-nowrap transition-colors motion-reduce:transition-none [&_svg]:size-[18px] [&_svg]:stroke-2";
+  "flex min-h-12 shrink-0 items-center gap-1.5 rounded-full px-4 lg:px-3.5 text-[15px] font-semibold whitespace-nowrap transition-colors motion-reduce:transition-none [&_svg]:size-[18px] [&_svg]:stroke-2";
 
 /**
  * forme « defile » (téléphone) : une rangée qui défile, avec un fondu au bord qui montre la suite ; forme « ligne » (ordinateur)
@@ -21,6 +21,23 @@ export function ChoixEntreprise({ forme = "defile", className }: { forme?: "defi
   const { entreprises, choix, choisir } = useEntreprise();
   const rangee = useRef<HTMLDivElement>(null);
   const choisie = choix?.id ?? null;
+  // Le fondu au bord ne montre la suite que s'il y en a une : à droite quand la rangée déborde, à gauche quand elle a défilé.
+  const [bords, setBords] = useState({ gauche: false, droite: false });
+  useEffect(() => {
+    const r = rangee.current;
+    if (!r) return;
+    const mesurer = () => setBords({ gauche: r.scrollLeft > 1, droite: r.scrollLeft + r.clientWidth < r.scrollWidth - 1 });
+    // Première mesure au prochain dessin (jamais d'état posé pendant l'effet lui-même).
+    const image = requestAnimationFrame(mesurer);
+    const observateur = new ResizeObserver(mesurer);
+    observateur.observe(r);
+    r.addEventListener("scroll", mesurer, { passive: true });
+    return () => {
+      cancelAnimationFrame(image);
+      observateur.disconnect();
+      r.removeEventListener("scroll", mesurer);
+    };
+  }, []);
 
   useEffect(() => {
     // Téléphone : la pastille choisie est ramenée au milieu de la rangée qui défile, sans faire bouger la page (calcul sur les
@@ -73,8 +90,15 @@ export function ChoixEntreprise({ forme = "defile", className }: { forme?: "defi
         // l'écran, avec un fondu qui montre la suite.
         // Ordinateur (« ligne ») : la rangée s'arrête avant la recherche, sans aller jusqu'au bord de l'écran.
         className={cn(
-          "-my-1.5 flex min-w-0 flex-1 gap-2 overflow-x-auto py-1.5 pl-3 [mask-image:linear-gradient(to_right,transparent,black_20px,black_calc(100%-28px),transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
-          forme === "ligne" ? "pr-3" : "-mr-4 pr-4",
+          "-my-1.5 flex min-w-0 flex-1 gap-2 overflow-x-auto py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+          forme === "ligne" ? "pr-1 pl-2" : "-mr-4 pr-4 pl-3",
+          bords.gauche && bords.droite
+            ? "[mask-image:linear-gradient(to_right,transparent,black_20px,black_calc(100%-28px),transparent)]"
+            : bords.droite
+              ? "[mask-image:linear-gradient(to_right,black_calc(100%-28px),transparent)]"
+              : bords.gauche
+                ? "[mask-image:linear-gradient(to_right,transparent,black_20px)]"
+                : undefined,
         )}
       >
         {autres.map(pastille)}

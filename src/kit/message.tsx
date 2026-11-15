@@ -89,6 +89,9 @@ export function usePauseMessage(): (oui: boolean) => void {
 }
 
 /** Un message à la fois : le suivant remplace le précédent. 3,6 s par défaut, 6 s avec « Annuler », sans compter les pauses. */
+/** Durée maximale d'une pause au survol ou au clavier (relecture 7, B7). */
+export const PAUSE_MAX = 10_000;
+
 export function MessagesProvider({ children }: { children: React.ReactNode }) {
   const [message, setMessage] = useState<Message | null>(null);
   const courant = useRef<Message | null>(null);
@@ -96,6 +99,8 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
   const reste = useRef(0);
   const depart = useRef(0);
   const enPause = useRef(false);
+  /** La pause (pointeur ou clavier sur le message) dure 10 s au plus : un message ne reste jamais figé sous un pointeur oublié. */
+  const plafond = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suivant = useRef(0);
   const pathname = usePathname();
 
@@ -141,9 +146,19 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
     (oui: boolean) => {
       if (!courant.current || oui === enPause.current) return;
       enPause.current = oui;
+      if (plafond.current) clearTimeout(plafond.current);
+      plafond.current = null;
       if (oui) {
         arreter();
         reste.current = Math.max(1200, reste.current - (Date.now() - depart.current));
+        // Passé PAUSE_MAX, le message reprend son décompte, même si le pointeur est resté dessus ; la carte rejoint sa colonne.
+        const enPauseDe = courant.current;
+        plafond.current = setTimeout(() => {
+          plafond.current = null;
+          if (courant.current !== enPauseDe || !enPause.current) return;
+          enPause.current = false;
+          lancer();
+        }, PAUSE_MAX);
       } else lancer();
     },
     [lancer],
@@ -162,7 +177,13 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
     return () => clearTimeout(efface);
   }, [pathname]);
 
-  useEffect(() => arreter, []);
+  useEffect(
+    () => () => {
+      arreter();
+      if (plafond.current) clearTimeout(plafond.current);
+    },
+    [],
+  );
 
   const affiche = message && (message.suivre || message.page === pathname) ? message : null;
   const valeur = useMemo(() => ({ message: affiche, montrer, retirer, pause }), [affiche, montrer, retirer, pause]);

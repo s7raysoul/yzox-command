@@ -41,6 +41,7 @@ import { FollowUpItem } from "./followup-item";
 import { FollowUpsButton } from "./followups-button";
 import { LetterCard, type Letter, type LetterGesture } from "./letter-card";
 import { PrepareButton } from "./prepare-button";
+import { etatEnvoi, texteEnvoi } from "@/offers/texte-envoi";
 
 export const metadata: Metadata = { title: "À valider" };
 
@@ -152,7 +153,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
   };
   const sentQuery = supabase
     .from("offer_drafts")
-    .select("id, kind, recipient_email, sent_at, project_id, company_id, projects(title, description, nature, commune, project_analyses(summary)), project_contacts(company_ids)")
+    .select("id, kind, status, recipient_email, sent_at, send_error, project_id, company_id, projects(title, description, nature, commune, project_analyses(summary)), project_contacts(company_ids)")
     .eq("status", "envoye")
     // Message commun : une seule ligne, celle de l'entreprise signataire, qui porte le destinataire.
     .eq("group_member", false);
@@ -597,7 +598,8 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
                         <MetaItem kind="email" title="Destinataire">
                           {d.recipient_email}
                         </MetaItem>
-                        <MetaItem kind="date">{d.sent_at && `Envoyé ${relativeDateTime(d.sent_at, today)}`}</MetaItem>
+                        {/* Une offre réservée pour l'envoi, pas encore confirmée : jamais « Envoyé », les mots de texte-envoi.ts. */}
+                        <MetaItem kind="date">{texteEnvoi(etatEnvoi(d)) ?? (d.sent_at && `Envoyé ${relativeDateTime(d.sent_at, today)}`)}</MetaItem>
                       </Meta>
                     </span>
                   </Link>
