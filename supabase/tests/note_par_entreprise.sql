@@ -46,7 +46,10 @@ insert into public.companies (id, name, cfc_codes, cantons, is_active, radius_km
   ('00000000-0000-4000-8000-0000000071f0', '[Essai] Note N6 couverture', '{224}', '{VD}', true, null, null, null, '{petit,moyen,grand}', true),
   ('00000000-0000-4000-8000-0000000071a7', '[Essai] Note N7 rayon', '{299}', '{VD}', true, 1, 2500000, 1150000, '{petit,moyen,grand}', true),
   ('00000000-0000-4000-8000-0000000071a8', '[Essai] Note N8 choix', '{299}', '{VD}', true, null, null, null, '{petit}', false),
-  ('00000000-0000-4000-8000-0000000071a9', '[Essai] Note N9', '{29}', '{VD}', true, null, null, null, '{petit,moyen,grand}', true);
+  ('00000000-0000-4000-8000-0000000071a9', '[Essai] Note N9', '{29}', '{VD}', true, null, null, null, '{petit,moyen,grand}', true),
+  ('00000000-0000-4000-8000-0000000071aa', '[Essai] Note NC sanitaire', '{25}', '{VD}', true, null, null, null, '{petit,moyen,grand}', true),
+  ('00000000-0000-4000-8000-0000000071ab', '[Essai] Note NU cuisines', '{258}', '{VD}', true, null, null, null, '{petit,moyen,grand}', true),
+  ('00000000-0000-4000-8000-0000000071ac', '[Essai] Note NP plâtrerie', '{271}', '{VD}', true, null, null, null, '{petit,moyen,grand}', true);
 
 -- Chantiers : n, sorte, canton, lots officiels, titre.
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, inquiry_end, offer_deadline, lv95_east, lv95_north, raw)
@@ -123,8 +126,33 @@ from (values
   ('36', 'chapes', '[{"code": "281.0", "label": {"fr": "Chapes"}}]'),
   ('37', 'parois', '[{"code": "282", "label": {"fr": "Revêtements de paroi"}}]'),
   ('38', 'toiture plate', '[{"code": "224.1", "label": {"fr": "Couches d''étanchéité toitures plates"}}]'),
-  ('39', 'couverture et étanchéité', '[{"code": "222", "label": {"fr": "Ferblanterie"}}, {"code": "224", "label": {"fr": "Couverture"}}, {"code": "225", "label": {"fr": "Etanchéités et isolations spéciales"}}]')
+  ('39', 'couverture et étanchéité', '[{"code": "222", "label": {"fr": "Ferblanterie"}}, {"code": "224", "label": {"fr": "Couverture"}}, {"code": "225", "label": {"fr": "Etanchéités et isolations spéciales"}}]'),
+  ('40', 'déconstruction', '[{"code": "112", "label": {"fr": "Déconstruction"}}]'),
+  ('41', 'couverture d''un bâtiment d''exploitation', '[{"code": "324", "label": {"fr": "Couverture"}}]'),
+  ('42', 'cuisines', '[{"code": "258", "label": {"fr": "Equipements de cuisine"}}]'),
+  ('43', 'Chapes ciment', '[{"code": "281", "label": {"fr": "Revêtements de sol"}}]'),
+  ('44', 'Chape anhydrite sur dalle béton', '[{"code": "281", "label": {"fr": "Chapes"}}]'),
+  ('45', 'revêtements coupe-feu, accès praticable', '[{"code": "225.4", "label": {"fr": "Revêtements coupe-feu"}}]')
 ) as x(n, titre, lots);
+
+-- Enquêtes d'essai pour les règles lues dans la raison de l'IA.
+insert into public.projects (id, source, source_ref, kind, canton, commune, title, inquiry_end)
+select ('00000000-0000-4000-8000-0000000072' || x.n)::uuid, 'vd_camac', '[Essai] note ' || x.n, 'enquete', 'VD', 'Vevey', '[Essai] note ' || x.n, current_date + 20
+from unnest(array['50', '51', '52', '53', '54', '55', '56', '57', '58', '59']) as x(n);
+insert into public.project_analyses (project_id, summary, size, work_type, is_relevant_work, trades, model)
+select ('00000000-0000-4000-8000-0000000072' || x.n)::uuid, '[Essai]', 'petit', 'transformation', true, x.trades::jsonb, '[Essai]'
+from (values
+  ('50', '[{"cfc": "224", "confidence": "haute", "reason": "Toiture plate de l''annexe et couverture en tuiles du corps principal"}]'),
+  ('51', '[{"cfc": "224.1", "confidence": "haute", "reason": "[Essai] étanchéité"}]'),
+  ('52', '[{"cfc": "25", "confidence": "haute", "reason": "Reconstruction du drainage et du collecteur principal"}]'),
+  ('53', '[{"cfc": "25", "confidence": "haute", "reason": "Nouveaux sanitaires de la salle de bains"}]'),
+  ('54', '[{"cfc": "221", "confidence": "haute", "reason": "[Essai] fenêtres"}, {"cfc": "23", "confidence": "haute", "reason": "[Essai] électricité"}]'),
+  ('55', '[{"cfc": "222", "confidence": "haute", "reason": "[Essai] ferblanterie"}]'),
+  ('56', '[{"cfc": "281.6", "confidence": "haute", "reason": "Carrelage du balcon"}]'),
+  ('57', '[{"cfc": "281.6", "confidence": "haute", "reason": "Carrelage de la salle de bains"}]'),
+  ('58', '[{"cfc": "281", "confidence": "moyenne", "reason": "Chapes et revêtements de sol pour logements neufs (relecture du 15.11.2026)"}]'),
+  ('59', '[{"cfc": "258", "confidence": "haute", "reason": "[Essai] cuisine"}]')
+) as x(n, trades);
 
 create function pg_temp.n(p text, c uuid) returns text language sql as $f$
   select coalesce(n.note::text, '-') || ' ' || n.motif from public.notes_par_entreprise n
@@ -148,6 +176,9 @@ declare
   n7 constant uuid := '00000000-0000-4000-8000-0000000071a7';
   n8 constant uuid := '00000000-0000-4000-8000-0000000071a8';
   n9 constant uuid := '00000000-0000-4000-8000-0000000071a9';
+  nc constant uuid := '00000000-0000-4000-8000-0000000071aa';
+  nu constant uuid := '00000000-0000-4000-8000-0000000071ab';
+  np constant uuid := '00000000-0000-4000-8000-0000000071ac';
   r record;
 begin
   -- Codes notés par l'IA.
@@ -174,7 +205,7 @@ begin
   assert pg_temp.n('19', n3) = '1 lot_autre_metier', 'autre lot : le plafond l''emporte sur les travaux d''intérieur';
   assert pg_temp.n('20', n2) = '1 lot_autre_metier', 'étanchéité (Düdingen) : ni l''IA ni le lot 225 (pas plus large que 225.4) ne comptent';
   assert pg_temp.n('20', n6) = '5 lot_metier', 'couverture avec un lot 225 dans le même marché : 5, le lot 225 ne retire rien';
-  assert pg_temp.n('21', n1) = '4 metier_exact', 'lots mélangés (hors du bâtiment) : ils ne commandent pas, l''IA décide';
+  assert pg_temp.n('21', n1) = '5 lot_metier', 'lots mélangés (avec un lot hors du bâtiment) : ils commandent quand même';
   assert pg_temp.n('22', n1) = '5 metier_exact', 'appel d''offres sans lot : l''IA décide';
   assert pg_temp.n('30', n1) = '5 lot_metier', 'lot du métier sans analyse : la note du lot';
   assert pg_temp.n('07', n9) = '1 lot_autre_metier' and pg_temp.n('18', n9) = '1 lot_autre_metier',
@@ -199,13 +230,35 @@ begin
     = 'Appel d''offres pour d''autres lots : 222 Ferblanterie, 224 Couverture, 225 Etanchéités et isolations spéciales.',
     'plafond : les lots en clair';
 
+  -- Tour 4 : les lots commandent toujours ; équivalents 3xx ; exclusions sur des textes réels ; familles resserrées.
+  assert pg_temp.n('40', n6) = '1 lot_autre_metier' and pg_temp.n('40', n1) = '1 lot_autre_metier', 'lot 112 seul : 1 pour tous';
+  assert pg_temp.n('41', n6) = '3 lot_equivalent'
+    and (pg_temp.r('41', n6)).raison = 'Lot officiel 324 Couverture : votre métier pour des équipements d''exploitation ou un bâtiment existant, à vérifier.',
+    'lot 324 Couverture : équivalent de 224, 3';
+  assert pg_temp.n('42', nc) = '1 lot_autre_metier' and pg_temp.n('42', nu) = '5 lot_metier', 'cuisines : pas au sanitaire, à la cuisine';
+  assert pg_temp.n('59', nc) = '1 batiment' and pg_temp.n('59', nu) = '5 metier_exact', 'code 258 de l''IA : ni métier ni famille du sanitaire';
+  assert pg_temp.n('43', n3) = '1 lot_autre_metier', 'lot 281 « Revêtements de sol » pour des chapes ciment : 1';
+  assert pg_temp.n('44', n3) = '1 lot_autre_metier', 'lot 281 « Chapes » sur dalle béton : 1';
+  assert pg_temp.n('45', n2) = '5 lot_metier', 'coupe-feu, « praticable » n''est pas un câble : 5';
+  assert pg_temp.n('50', n6) = '5 metier_exact', 'toiture plate et couverture en tuiles : la couverture compte';
+  assert pg_temp.n('51', n6) = '1 batiment', 'code 224.1 de l''IA : pas la couverture';
+  assert pg_temp.n('52', nc) = '1 batiment', 'drainage noté 25 : pas le sanitaire';
+  assert pg_temp.n('53', nc) = '5 metier_exact', 'sanitaires de la salle de bains : le sanitaire';
+  assert pg_temp.n('54', n6) = '1 batiment' and pg_temp.n('54', nc) = '1 batiment', 'fenêtres et électricité : plus des travaux proches';
+  assert pg_temp.n('55', n6) = '2 famille', 'ferblanterie : travaux proches de la couverture';
+  assert pg_temp.n('56', np) = '1 batiment' and pg_temp.n('56', nu) = '1 batiment', 'carrelage de balcon : pas un travail d''intérieur';
+  assert pg_temp.n('57', np) = '2 famille', 'carrelage de salle de bains : travaux d''intérieur';
+  assert pg_temp.n('58', n3) = '3 metier_general', 'code 281 de l''IA (chapes et revêtements) : 3 pour le carrelage';
+  assert (pg_temp.r('58', n3)).raison not like '%relecture%', 'mention de la relecture retirée';
+  assert pg_temp.n('18', n7) = '5 lot_metier' and pg_temp.n('18', n8) = '5 lot_metier', 'même code chez deux entreprises actives : 5 pour chacune';
+
   -- Exclusions décidées par le patron.
   assert pg_temp.n('23', n6) = '1 lot_autre_metier', 'lot 224.1 seul : pas la couverture';
   assert pg_temp.n('24', n6) = '1 batiment', 'code 224 « toiture plate » : ne compte pas';
   assert pg_temp.n('25', n2) = '1 lot_autre_metier', 'coupe-feu autour des câbles : pas la plâtrerie';
   assert pg_temp.n('26', n2) = '5 lot_metier', 'revêtements coupe-feu : la plâtrerie';
   assert pg_temp.n('27', n3) = '1 batiment', 'chape seule : pas le carrelage';
-  assert pg_temp.n('28', n3) = '2 famille', 'chape et carrelage : travaux proches';
+  assert pg_temp.n('28', n3) = '3 metier_general', 'code 281 de l''IA, chape et carrelage : comme un lot général, 3';
 
   -- Départage, raison stable, raison coupée.
   assert (pg_temp.r('29', n2)).departage = 23 and (pg_temp.r('01', n1)).departage = 13 and (pg_temp.r('02', n1)).departage = 12,
@@ -229,10 +282,23 @@ begin
   -- Entreprise inactive : rien ; chaque avis d'essai, chaque entreprise active.
   assert not exists (select 1 from public.notes_par_entreprise where company_id = n4), 'inactive : rien';
   assert (select count(*) from public.notes_par_entreprise where project_id::text like '00000000-0000-4000-8000-0000000072%')
-    = 39 * (select count(*) from public.companies where is_active), 'chaque avis, chaque entreprise active';
+    = 55 * (select count(*) from public.companies where is_active), 'chaque avis, chaque entreprise active';
   assert not exists (select 1 from pg_depend d join pg_rewrite w on w.oid = d.objid
                      where d.refobjid = 'public.notes_par_entreprise'::regclass and w.ev_class <> 'public.notes_par_entreprise'::regclass),
     'aucune vue ne lit encore la note';
+end;
+$$;
+
+-- L'entreprise plus précise désactivée : son sous-lot revient à la fiche plus large (règle générale) ; les cuisines
+-- restent hors du sanitaire (exclusion explicite).
+reset role;
+update public.companies set is_active = false where id in ('00000000-0000-4000-8000-0000000071a0', '00000000-0000-4000-8000-0000000071ab',
+  '00000000-0000-4000-8000-0000000071a7', '00000000-0000-4000-8000-0000000071a8');
+set local role authenticated;
+do $$
+begin
+  assert pg_temp.n('18', '00000000-0000-4000-8000-0000000071a9') = '5 lot_metier', 'sous-lot 299 : à N9 quand N1 est désactivée';
+  assert pg_temp.n('42', '00000000-0000-4000-8000-0000000071aa') = '1 lot_autre_metier', 'cuisines : jamais au sanitaire, même sans la cuisine';
 end;
 $$;
 

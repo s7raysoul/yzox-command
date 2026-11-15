@@ -8,8 +8,9 @@
 -- Barème :
 --   5  lot officiel du métier ; ou code de la fiche (ou plus précis) noté « sûr » par l'IA ;
 --   4  code de la fiche « probable » ;
---   3  code de la fiche « possible » ; ou lot officiel général plus large que le métier (281 Chapes et revêtements de
---      sol, 282 Revêtements de paroi pour le carrelage ; 283 Faux-plafonds pour 283.1 à 283.5), sauf un lot de chape seule ;
+--   3  code de la fiche « possible » ; ou lot officiel, ou code de l'IA, général plus large que le métier (281 Chapes et
+--      revêtements de sol, 282 Revêtements de paroi pour le carrelage ; lot 283 Faux-plafonds pour 283.1 à 283.5), sauf
+--      la chape seule ; ou lot équivalent d'équipements d'exploitation (3xx) ou de bâtiment existant (14x) ;
 --   2  travaux proches du métier notés par l'IA, sans le métier (famille : intérieur pour la Plâtrerie, Uniform et le
 --      Carrelage ; toiture et façade pour la Charpente ; installations techniques pour le Chauffage ; façade pour la
 --      peinture extérieure) ; ou code large incertain « sûr » (283) ; ou code de la fiche pour des travaux que l'IA juge
@@ -19,16 +20,19 @@
 --   0  rien ; ou travaux que l'IA juge hors du bâtiment.
 --
 -- Ordre des règles quand plusieurs s'appliquent :
---   1. Appel d'offres dont tous les lots officiels sont du bâtiment (groupe 2) : les lots commandent, même sans analyse,
---      et rien d'autre ne compte : lot du métier 5, lot général plus large 3, aucun lot du métier 1. Un autre lot du même
---      marché ne retire rien (couverture 224 avec un lot 225 d'étanchéité : 5 pour la couverture).
+--   1. Appel d'offres avec des lots officiels : les lots commandent, même sans analyse, et rien d'autre ne compte : lot du
+--      métier 5 ; lot équivalent (équipements d'exploitation 3xx ou bâtiment existant 14x, comparés à leur code du
+--      groupe 2) ou lot général plus large 3 ; aucun lot du métier 1 (112 Déconstruction, 421 Jardins…). Un autre lot du
+--      même marché ne retire rien (couverture 224 avec un lot 225 d'étanchéité : 5 pour la couverture).
 --   2. Sans analyse, ou analyse en erreur : pas de note (nulle), la raison le dit.
 --   3. Travaux hors du bâtiment selon l'IA : la note du meilleur code, au plus 2 ; sinon 0.
 --   4. Sinon le meilleur code noté par l'IA (métier 5 à 3, famille 2, voisin incertain 2 ou 1), sinon 1 pour un chantier
 --      de bâtiment (construction neuve, transformation, rénovation, agrandissement), sinon 0.
 -- Ce qui ne compte jamais comme le métier (note_exclusions, décisions du patron du 15.11.2026) : un sous-lot qui est le
--- code exact d'une autre entreprise active plus précise (258 Cuisines est à Uniform, pas au Chauffage 25) ; le lot 224.1
--- seul et un code 224 « toiture plate » pour la couverture ; le rebouchage coupe-feu autour des câbles (225.4) ; une chape
+-- code exact d'une autre entreprise active plus précise ; les cuisines 258 pour le Chauffage (même sans Uniform) ; le
+-- drainage et les canalisations extérieures notés 25 ; le lot ou le code 224.1 et un code 224 « toiture plate » sans
+-- couverture en pente pour la couverture ; le rebouchage coupe-feu autour des câbles (225.4) ; un carrelage de balcon,
+-- de terrasse ou de véranda comme travail d'intérieur pour la Plâtrerie et Uniform ; une chape
 -- seule pour le carrelage (code 281 de l'IA, ou lot 281 dont le libellé ou le titre ne parle que de chape ; le lot 281.0
 -- Chapes n'est de toute façon pas un lot général). Un code de l'IA plus large que la fiche n'est un voisin que pour les
 -- codes larges incertains (note_codes_larges : 283) ; ailleurs l'IA connaît le code précis (225.4, 281.4, 281.6, 282.2,
@@ -38,8 +42,8 @@
 -- seulement une mention, la note ne change pas. Départage, à note égale : d'abord le nombre de métiers de la fiche
 -- trouvés (lots du métier, ou codes de la fiche notés par l'IA), puis la meilleure confiance de l'IA pour eux.
 --
--- Colonnes : project_id, company_id, note (0 à 5, nulle sans analyse), motif (lot_metier, lot_large,
--- lot_autre_metier, metier_exact, metier_voisin, famille, batiment, hors_batiment_code, hors_batiment, aucun, non_analyse,
+-- Colonnes : project_id, company_id, note (0 à 5, nulle sans analyse), motif (lot_metier, lot_equivalent, lot_large,
+-- lot_autre_metier, metier_exact, metier_general, metier_voisin, famille, batiment, hors_batiment_code, hors_batiment, aucun, non_analyse,
 -- analyse_en_erreur), raison (une phrase), code (le code ou le lot retenu), confiance (haute, moyenne, faible : celle de
 -- l'IA pour ce code), departage, hors_zone, hors_choix, mention. Une ligne par avis et par entreprise active.
 --
@@ -79,7 +83,9 @@ as $$ select array['281', '282', '283']::text[] $$;
 -- l'IA comparés par préfixe ; les codes de la fiche elle-même n'y comptent pas (ils sont son métier). Sans ligne, pas de
 -- famille (283.4 : les faux-plafonds en bois ne font pas de la Charpente une entreprise d'intérieur). Travaux d'intérieur :
 -- plâtrerie, sols, parois, plafonds, peinture intérieure (pas le sanitaire, qui note aussi le drainage, ni la menuiserie,
--- qui note aussi les pergolas).
+-- qui note aussi les pergolas). Toiture et façade sans les fenêtres (221 : chaque changement de fenêtres) ; installations
+-- techniques sans l'électricité ni les ascenseurs (23, 26 : panneaux solaires, éclairage), c'est-à-dire, pour le
+-- Chauffage, rien d'autre que ses propres métiers.
 create function public.note_familles()
 returns table (fiche text, nom text, codes text[])
 language sql
@@ -88,10 +94,10 @@ parallel safe
 set search_path = ''
 as $$
   select * from (values
-    ('214', 'toiture et façade', array['214', '221', '222', '224', '226']),
-    ('224', 'toiture et façade', array['214', '221', '222', '224', '226']),
-    ('24', 'installations techniques', array['23', '24', '25', '26']),
-    ('25', 'installations techniques', array['23', '24', '25', '26']),
+    ('214', 'toiture et façade', array['214', '222', '224', '226']),
+    ('224', 'toiture et façade', array['214', '222', '224', '226']),
+    ('24', 'installations techniques', array['24', '25']),
+    ('25', 'installations techniques', array['24', '25']),
     ('258', 'travaux d''intérieur', array['271', '281', '282', '283', '285']),
     ('27', 'travaux d''intérieur', array['271', '281', '282', '283', '285']),
     ('28', 'travaux d''intérieur', array['271', '281', '282', '283', '285']),
@@ -101,11 +107,14 @@ as $$
   ) v(fiche, nom, codes)
 $$;
 
--- Exclusions décidées par le patron (15.11.2026). Pour une entreprise dont un code de fiche commence par fiche :
---   ia        : un code noté par l'IA commençant par code, dont la raison correspond à motif (et pas à sauf), ne compte pas ;
+-- Exclusions décidées par le patron (15.11.2026). Pour une entreprise dont un code de fiche est fiche, ou plus précis
+-- (281 vise 281.4 et 281.6 ; 25 ne vise pas 258) :
+--   ia        : un code noté par l'IA commençant par code, dont la raison correspond à motif (et pas à sauf ; motif vide :
+--               toujours), ne compte pas ;
 --   lot       : un lot officiel commençant par code ne compte pas comme son métier ;
 --   lot_texte : un lot officiel commençant par code ne compte pas (ni comme métier ni comme lot plus large) si son
---               libellé, le titre ou le résumé du chantier correspond à motif (et pas à sauf).
+--               libellé, le titre ou le résumé du chantier correspond à motif, et si le titre et le résumé (pas le
+--               libellé officiel) ne correspondent pas à sauf.
 -- La ventilation et la climatisation (244) et les automatismes (248) restent au Chauffage (fiche 24, réponse du patron du
 -- 15.11.2026) : aucune ligne ici. Pour retirer un sous-lot à une fiche plus large, ajouter (fiche, sous-lot, 'lot', null,
 -- null). L'isolation d'une toiture en pente reste à la Charpente : seule la « toiture plate » est exclue.
@@ -117,22 +126,38 @@ parallel safe
 set search_path = ''
 as $$
   select * from (values
-    -- MS Charpente : pas l'étanchéité des toitures plates (lot 224.1 seul, code 224 « toiture plate »).
+    -- MS Charpente : pas l'étanchéité des toitures plates (lot 224.1 seul, code 224.1 de l'IA, code 224 « toiture plate »
+    -- sans couverture en pente) ; l'isolation d'une toiture en pente reste à elle.
     ('224', '224.1', 'lot', null::text, null::text),
-    ('224', '224', 'ia', 'toit(ure)?s? plat', null),
-    -- Plâtrerie : pas le rebouchage coupe-feu autour des câbles.
-    ('225.4', '225.4', 'ia', 'obtur|optur|calfeutr|c[âa]ble', null),
-    ('225.4', '225.4', 'lot_texte', 'obtur|optur|calfeutr|c[âa]ble', null),
-    -- Carrelage : un chantier ou un lot général qui n'est que de la chape.
-    ('281', '281', 'ia', 'chape', 'carrel|pierre|fa[iï]ence|dalle|rev[êe]tement'),
-    ('282', '281', 'ia', 'chape', 'carrel|pierre|fa[iï]ence|dalle|rev[êe]tement'),
-    ('281', '281', 'lot_texte', 'chape', 'carrel|pierre|fa[iï]ence|dalle|rev[êe]tement'),
-    ('282', '281', 'lot_texte', 'chape', 'carrel|pierre|fa[iï]ence|dalle|rev[êe]tement')
+    ('224', '224.1', 'ia', null, null),
+    ('224', '224', 'ia', 'toit(ure)?s? plat', 'pente|tuile|ardoise|charpente'),
+    -- Chauffage : pas les cuisines (258, métier d'Uniform), même si Uniform est désactivée.
+    ('25', '258', 'lot', null, null),
+    ('25', '258', 'ia', null, null),
+    -- Chauffage : pas le drainage ni les canalisations extérieures notés « sanitaire » (génie civil).
+    ('25', '25', 'ia', '\mdrain|canalisation|collecteur|eaux claires|s[ée]paratif|r[ée]seaux? (d.)?(assainissement|eaux)',
+     'salles? de bains?|\mwc\M|douche|cuisine|appareils sanitaires|sanitaires (du|de la|des|int)'),
+    -- Plâtrerie : pas le rebouchage coupe-feu autour des câbles (« câble », pas « praticable »).
+    ('225.4', '225.4', 'ia', 'obtur|optur|calfeutr|\mc[âa]bl', null),
+    ('225.4', '225.4', 'lot_texte', 'obtur|optur|calfeutr|\mc[âa]bl', null),
+    -- Plâtrerie et Uniform : un carrelage de balcon, de terrasse ou de véranda n'est pas un travail d'intérieur.
+    ('271', '281', 'ia', 'balcon|terrasse|v[ée]randa', null),
+    ('271', '282', 'ia', 'balcon|terrasse|v[ée]randa', null),
+    ('273', '281', 'ia', 'balcon|terrasse|v[ée]randa', null),
+    ('273', '282', 'ia', 'balcon|terrasse|v[ée]randa', null),
+    ('258', '281', 'ia', 'balcon|terrasse|v[ée]randa', null),
+    ('258', '282', 'ia', 'balcon|terrasse|v[ée]randa', null),
+    -- Carrelage : un chantier ou un lot général qui n'est que de la chape (« sauf » lu dans le titre et le résumé, pas
+    -- dans le libellé officiel « Revêtements de sol » ; « dalle » seulement pour un dallage ou des dalles de revêtement).
+    ('281', '281', 'ia', 'chape', 'carrel|pierre|fa[iï]ence|dallage|dalles? (en |de )?(pierre|c[ée]ramique|carrel|gr[èe]s)|rev[êe]tement'),
+    ('282', '281', 'ia', 'chape', 'carrel|pierre|fa[iï]ence|dallage|dalles? (en |de )?(pierre|c[ée]ramique|carrel|gr[èe]s)|rev[êe]tement'),
+    ('281', '281', 'lot_texte', 'chape', 'carrel|pierre|fa[iï]ence|dallage|dalles? (en |de )?(pierre|c[ée]ramique|carrel|gr[èe]s)|rev[êe]tement'),
+    ('282', '281', 'lot_texte', 'chape', 'carrel|pierre|fa[iï]ence|dallage|dalles? (en |de )?(pierre|c[ée]ramique|carrel|gr[èe]s)|rev[êe]tement')
   ) v(fiche, code, sur, motif, sauf)
 $$;
 
 -- Un lot exclu par le texte (exclusions « lot_texte » de l'entreprise) : son libellé officiel, le titre ou le résumé du
--- chantier correspond au motif, et pas au « sauf ».
+-- chantier correspond au motif, et le titre et le résumé ne correspondent pas au « sauf ».
 create function public.note_lot_exclu_par_texte(p_exclusions jsonb, p_lot text, p_raw jsonb, p_titre text, p_resume text)
 returns boolean
 language sql
@@ -145,10 +170,11 @@ as $$
     from jsonb_to_recordset(p_exclusions) ex(code text, sur text, motif text, sauf text)
     cross join lateral (
       select concat_ws(' ', (select c.lot from unnest(public.lots_en_clair(p_raw)) c(lot) where c.lot like p_lot || ' %' limit 1),
-        p_titre, p_resume) as texte
+        p_titre, p_resume) as texte,
+        concat_ws(' ', p_titre, p_resume) as chantier
     ) t
     where ex.sur = 'lot_texte' and p_lot like ex.code || '%'
-      and t.texte ~* ex.motif and (ex.sauf is null or not t.texte ~* ex.sauf)
+      and t.texte ~* ex.motif and (ex.sauf is null or not t.chantier ~* ex.sauf)
   )
 $$;
 
@@ -167,7 +193,8 @@ with entreprises as materialized (
      cross join lateral unnest(best.codes) x(code)) as famille,
     (select coalesce(jsonb_agg(jsonb_build_object('code', ex.code, 'sur', ex.sur, 'motif', ex.motif, 'sauf', ex.sauf)), '[]'::jsonb)
      from public.note_exclusions() ex
-     where exists (select 1 from unnest(c.cfc_codes) f(code) where f.code like ex.fiche || '%')) as exclusions,
+     -- La fiche a ce code, ou un code plus précis (« 25 » ne vise pas « 258 », qui est un autre métier).
+     where exists (select 1 from unnest(c.cfc_codes) f(code) where f.code = ex.fiche or f.code like ex.fiche || '.%')) as exclusions,
     public.note_codes_larges() as larges,
     public.note_lots_larges() as lots_larges
   from public.companies c
@@ -186,11 +213,14 @@ select
   n.motif,
   case n.motif
     when 'lot_metier' then format('Lot officiel %s : votre métier.', lo.lot_clair)
+    when 'lot_equivalent' then format('Lot officiel %s : votre métier pour des équipements d''exploitation ou un bâtiment existant, à vérifier.', lo.lot_clair)
     when 'lot_large' then format('Lot officiel %s : plus large que votre métier, il peut en faire partie.', lo.lot_clair)
     when 'lot_autre_metier' then format('Appel d''offres pour %s : %s.',
       case when cardinality(p.lots_cfc) > 1 then 'd''autres lots' else 'un autre lot' end, lo.lots_liste)
     when 'metier_exact' then format('Votre métier %s, %s selon l''IA : %s', ia.code, ia.mot, ia.raison)
     when 'metier_voisin' then format('Code %s, plus large que votre métier, %s selon l''IA : %s', ia.code, ia.mot, ia.raison)
+    when 'metier_general' then format('Code %s, plus large que votre métier (il peut en faire partie), %s selon l''IA : %s',
+      ia.code, ia.mot, ia.raison)
     when 'famille' then format('Travaux proches de votre métier notés par l''IA (code %s), sans votre métier : %s', ia.code, ia.raison)
     when 'batiment' then 'Chantier de bâtiment, sans votre métier ni travaux proches notés par l''IA.'
     when 'hors_batiment_code' then format('Pas des travaux de bâtiment selon l''IA, mais votre métier %s est noté (%s).', ia.code, ia.mot)
@@ -199,8 +229,8 @@ select
     when 'analyse_en_erreur' then 'Analyse en erreur : à relancer.'
     else 'Pas encore analysé.'
   end as raison,
-  case when n.motif like 'lot%' then lo.lot when n.motif in ('metier_exact', 'metier_voisin', 'famille', 'hors_batiment_code') then ia.code end as code,
-  case when n.motif in ('metier_exact', 'metier_voisin', 'famille', 'hors_batiment_code') then ia.conf end as confiance,
+  case when n.motif like 'lot%' then lo.lot when n.motif in ('metier_exact', 'metier_general', 'metier_voisin', 'famille', 'hors_batiment_code') then ia.code end as code,
+  case when n.motif in ('metier_exact', 'metier_general', 'metier_voisin', 'famille', 'hors_batiment_code') then ia.conf end as confiance,
   n.departage,
   z.hors_zone is not null as hors_zone,
   z.hors_choix is not null as hors_choix,
@@ -223,17 +253,23 @@ left join lateral (
     select x.code, x.conf, x.raison, x.rang, k.genre,
       case k.genre
         when 'metier' then case x.rang when 3 then 5 when 2 then 4 else 3 end
+        when 'general' then 3
         when 'voisin' then case x.rang when 3 then 2 else 1 end
         when 'famille' then 2
       end as note
     from jsonb_array_elements(case when a.error is null and jsonb_typeof(a.trades) = 'array' then a.trades else '[]'::jsonb end) t
     cross join lateral (
-      select t ->> 'cfc' as code, t ->> 'confidence' as conf, coalesce(t ->> 'reason', '') as raison,
+      select t ->> 'cfc' as code, t ->> 'confidence' as conf,
+        -- Sans la mention technique de la relecture par l'IA (« (relecture du 15.11.2026) »).
+        regexp_replace(coalesce(t ->> 'reason', ''), '\s*\(relecture du [0-9./ -]+\)', '', 'gi') as raison,
         case t ->> 'confidence' when 'haute' then 3 when 'moyenne' then 2 else 1 end as rang
     ) x
     cross join lateral (
       select case
         when exists (select 1 from unnest(e.cfc_codes) f(code) where f.code = x.code or x.code like f.code || '.%') then 'metier'
+        -- Code général (281 Chapes et revêtements de sol, 282 Revêtements de paroi) : comme le lot général, 3.
+        when x.code = any (e.lots_larges) and not (x.code = any (e.larges))
+          and exists (select 1 from unnest(e.cfc_codes) f(code) where f.code like x.code || '.%') then 'general'
         when x.code = any (e.larges) and exists (select 1 from unnest(e.cfc_codes) f(code) where f.code like x.code || '.%') then 'voisin'
         when exists (select 1 from unnest(e.famille) fam(code) where x.code like fam.code || '%') then 'famille'
       end as genre
@@ -253,45 +289,58 @@ cross join lateral (
       when length(btrim(ia0.raison_brute)) > 160 then left(btrim(ia0.raison_brute), 159) || '…'
       else btrim(ia0.raison_brute) end as raison
 ) ia
--- Lots officiels d'un appel d'offres, s'ils sont tous du bâtiment (groupe 2) : ils commandent la note.
+-- Lots officiels d'un appel d'offres : dès qu'ils sont renseignés, ils commandent la note. Un lot du groupe 2 se compare
+-- tel quel ; un lot des équipements d'exploitation (3xx, qui reprend les subdivisions du groupe 2 : 324 Couverture, 373
+-- Menuiserie en bois) ou des adaptations du bâtiment existant (14x : 144 CVC, 145 Sanitaire) se compare par son équivalent
+-- du groupe 2 (224, 273, 24, 25), à 3 (« à vérifier ») ; tout autre lot (112 Déconstruction, 421 Jardins) n'est le
+-- métier de personne.
 left join lateral (
   select
     bool_or(true) as commandent,
     max(d.rang) as rang,
     (array_agg(d.lot order by d.rang desc, d.lot) filter (where d.rang > 0))[1] as lot,
     (array_agg(d.clair order by d.rang desc, d.lot) filter (where d.rang > 0))[1] as lot_clair,
-    count(*) filter (where d.rang = 2) as n_lots_metier,
+    count(*) filter (where d.rang = 3) as n_lots_metier,
     -- Les lots en clair (« 224.1 Couches d'étanchéité toitures plates »), trois au plus.
     case when count(*) > 3 then string_agg(d.clair, ', ' order by d.o) filter (where d.o <= 3) || '…'
       else string_agg(d.clair, ', ' order by d.o) end as lots_liste
   from (
-    select lot.code as lot, lot.o,
+    select lot.code as lot, lot.o, eq.code2, eq.miroir,
       coalesce((select c.lot from unnest(public.lots_en_clair(p.raw)) c(lot) where c.lot like lot.code || ' %' limit 1), lot.code) as clair,
       case
-        -- Le lot, ou un lot plus précis, d'un code de la fiche (comparés chiffre à chiffre), sauf exclusion, et sauf s'il
-        -- est le code exact d'une autre entreprise plus précise.
+        when eq.code2 is null then 0
+        -- Le lot (ou son équivalent), ou un lot plus précis, d'un code de la fiche (comparés chiffre à chiffre), sauf
+        -- exclusion, et sauf s'il est le code exact d'une autre entreprise plus précise : 3 (équivalent : 2).
         when exists (
           select 1 from unnest(e.cfc_codes) f(code)
-          cross join lateral (select regexp_replace(f.code, '\D', '', 'g') as m, replace(lot.code, '.', '') as l) dd
+          cross join lateral (select regexp_replace(f.code, '\D', '', 'g') as m, replace(eq.code2, '.', '') as l) dd
           where length(dd.m) >= 2 and dd.l like dd.m || '%'
             and not exists (select 1 from codes_actifs o where o.id <> e.id and length(o.chiffres) > length(dd.m)
                             and dd.l like o.chiffres || '%')
         )
         and not exists (
           select 1 from jsonb_to_recordset(e.exclusions) ex(code text, sur text, motif text, sauf text)
-          where lot.code like ex.code || '%' and ex.sur = 'lot'
+          where eq.code2 like ex.code || '%' and ex.sur = 'lot'
         )
-        and not public.note_lot_exclu_par_texte(e.exclusions, lot.code, p.raw, p.title, a.summary) then 2
-        -- Lot général plus large que la fiche (281, 282, 283), sauf exclusion par le texte (chape seule).
-        when lot.code = any (e.lots_larges)
-          and exists (select 1 from unnest(e.cfc_codes) f(code) where f.code like lot.code || '.%')
-          and not public.note_lot_exclu_par_texte(e.exclusions, lot.code, p.raw, p.title, a.summary) then 1
+        and not public.note_lot_exclu_par_texte(e.exclusions, eq.code2, p.raw, p.title, a.summary) then case when eq.miroir then 2 else 3 end
+        -- Lot général plus large que la fiche (281, 282, 283), sauf exclusion par le texte (chape seule) : 1.
+        when eq.code2 = any (e.lots_larges)
+          and exists (select 1 from unnest(e.cfc_codes) f(code) where f.code like eq.code2 || '.%')
+          and not public.note_lot_exclu_par_texte(e.exclusions, eq.code2, p.raw, p.title, a.summary) then 1
         else 0
       end as rang
     from unnest(p.lots_cfc) with ordinality lot(code, o)
+    cross join lateral (
+      select
+        case
+          when lot.code ~ '^2' then lot.code
+          when lot.code ~ '^3[0-9]' then '2' || substr(lot.code, 2)
+          when lot.code ~ '^14[0-9]' then '2' || substr(lot.code, 3)
+        end as code2,
+        lot.code !~ '^2' as miroir
+    ) eq
   ) d
   where p.kind = 'appel_offres' and cardinality(p.lots_cfc) > 0
-    and not exists (select 1 from unnest(p.lots_cfc) l(code) where left(l.code, 1) <> '2')
 ) lo on true
 cross join lateral (
   select
@@ -301,9 +350,9 @@ cross join lateral (
 cross join lateral (
   select
     case
-      -- 1. Les lots officiels commandent (même sans analyse) : lot du métier 5 (4 avec de l'étanchéité dans le même
-      --    marché), lot plus large 3, aucun 1.
-      when lo.commandent then case when lo.rang = 2 then 5 when lo.rang = 1 then 3 else 1 end
+      -- 1. Les lots officiels commandent (même sans analyse) : lot du métier 5, lot équivalent (exploitation,
+      --    bâtiment existant) ou lot général plus large 3, aucun 1. Un autre lot du même marché ne retire rien.
+      when lo.commandent then case when lo.rang = 3 then 5 when lo.rang in (1, 2) then 3 else 1 end
       -- 2. Sans analyse ou analyse en erreur : pas de note.
       when a.project_id is null or a.error is not null then null
       -- 3. Hors du bâtiment selon l'IA : la note du code, au plus 2.
@@ -312,12 +361,13 @@ cross join lateral (
       else greatest(coalesce(ia.note, 0), case when b.batiment then 1 else 0 end)
     end as note,
     case
-      when lo.commandent then case when lo.rang = 2 then 'lot_metier'
+      when lo.commandent then case when lo.rang = 3 then 'lot_metier' when lo.rang = 2 then 'lot_equivalent'
         when lo.rang = 1 then 'lot_large' else 'lot_autre_metier' end
       when a.project_id is null then 'non_analyse'
       when a.error is not null then 'analyse_en_erreur'
       when a.is_relevant_work = false then case when ia.note is not null then 'hors_batiment_code' else 'hors_batiment' end
       when ia.genre = 'metier' then 'metier_exact'
+      when ia.genre = 'general' then 'metier_general'
       when ia.genre = 'voisin' and not (b.batiment and ia.note < 1) then 'metier_voisin'
       when ia.genre = 'famille' then 'famille'
       when b.batiment then 'batiment'
@@ -325,7 +375,7 @@ cross join lateral (
     end as motif,
     -- À note égale : d'abord le nombre de vos métiers trouvés (lots du métier ou codes de la fiche notés), puis la confiance
     -- la plus haute de l'IA pour eux.
-    case when lo.commandent then 10 * coalesce(lo.n_lots_metier, 0) + case when lo.rang = 2 then 3 else 0 end
+    case when lo.commandent then 10 * coalesce(lo.n_lots_metier, 0) + case when lo.rang = 3 then 3 else 0 end
       else 10 * coalesce(ia.n_metiers, 0) + coalesce(ia.rang_metier, 0) end as departage
 ) n
 -- Mentions seulement, la note ne change pas : hors de la zone (cantons, rayon) ; hors des choix (taille, appels d'offres).
