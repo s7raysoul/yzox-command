@@ -25,14 +25,14 @@ export type Database = {
           Tables: {
             "app_settings": {
                   Row: {
-                    "calendar_token": string | null,"digest_enabled": boolean,"digest_last_sent_at": string | null,"digest_recipients": (string)[],"digest_sender_company_id": string | null,"id": boolean,"updated_at": string
+                    "calendar_token": string | null,"daily_collect_changed_at": string | null,"daily_collect_changed_by": string | null,"daily_collect_enabled": boolean,"digest_enabled": boolean,"digest_last_sent_at": string | null,"digest_recipients": (string)[],"digest_sender_company_id": string | null,"id": boolean,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "calendar_token"?: string | null,"digest_enabled"?: boolean,"digest_last_sent_at"?: string | null,"digest_recipients"?: (string)[],"digest_sender_company_id"?: string | null,"id"?: boolean,"updated_at"?: string
+                    "calendar_token"?: string | null,"daily_collect_changed_at"?: string | null,"daily_collect_changed_by"?: string | null,"daily_collect_enabled"?: boolean,"digest_enabled"?: boolean,"digest_last_sent_at"?: string | null,"digest_recipients"?: (string)[],"digest_sender_company_id"?: string | null,"id"?: boolean,"updated_at"?: string
                   }
                   Update: {
-                    "calendar_token"?: string | null,"digest_enabled"?: boolean,"digest_last_sent_at"?: string | null,"digest_recipients"?: (string)[],"digest_sender_company_id"?: string | null,"id"?: boolean,"updated_at"?: string
+                    "calendar_token"?: string | null,"daily_collect_changed_at"?: string | null,"daily_collect_changed_by"?: string | null,"daily_collect_enabled"?: boolean,"digest_enabled"?: boolean,"digest_last_sent_at"?: string | null,"digest_recipients"?: (string)[],"digest_sender_company_id"?: string | null,"id"?: boolean,"updated_at"?: string
                   }
                   Relationships: [
                     {
