@@ -195,3 +195,29 @@ test("remise en état : un brouillon resté en place qui a perdu son lien vers s
     ],
   );
 });
+
+test("remettreATrier : un brouillon passé « envoyé » sans date ni retouche n'est pas supprimé (filtre de statut seul)", async () => {
+  const tables = base();
+  // Cas limite : seul le statut change (ni date d'envoi, ni updated_at). Sans le filtre de statut, d2 serait supprimé.
+  const { client } = fauxClient(tables, (_t, t) => {
+    t.offer_drafts[1].status = "envoye";
+  });
+  const r = await remettreAvec(client, P, ANNONCE, null, sansRevalider);
+  assert.match("error" in r ? r.error : "", /a changé pendant l'opération/);
+  assert.equal(tables.offer_drafts.find((d) => d.id === "d2")?.status, "envoye", "le brouillon envoyé est intact");
+  assert.equal(tables.project_contacts.length, 1, "le message n'a pas été supprimé");
+  assert.equal(tables.project_triage.length, 1, "la décision est remise");
+});
+
+test("remettreATrier : un brouillon rattaché à un autre chantier n'est pas supprimé (filtre project_id)", async () => {
+  const tables = base();
+  const AUTRE = "00000000-0000-4000-8000-0000000000b2";
+  // Cas limite : d1 change de chantier sans être retouché. Sans le filtre project_id, il serait supprimé avec ce chantier.
+  const { client } = fauxClient(tables, (_t, t) => {
+    t.offer_drafts[0].project_id = AUTRE;
+  });
+  const r = await remettreAvec(client, P, ANNONCE, null, sansRevalider);
+  assert.match("error" in r ? r.error : "", /a changé pendant l'opération/);
+  assert.equal(tables.offer_drafts.find((d) => d.id === "d1")?.project_id, AUTRE, "le brouillon de l'autre chantier est intact");
+  assert.equal(tables.project_triage.length, 1);
+});

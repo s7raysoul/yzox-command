@@ -1,41 +1,62 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { sendSavedDraft, type Transport } from "./send";
+import { contenuEnvoi } from "@/mail/send";
+import { outgoingEmail } from "./emails";
+import { confirmerEnvoi, ENVOI_EN_COURS, sendSavedDraft, type Transport } from "./send";
 
 // sendSavedDraft avec un faux client (base en mémoire) et un faux transport : aucun e-mail ne part jamais d'un test. Le brouillon
 // est réservé (« envoyé », daté) avant l'e-mail ; l'e-mail ne part que si la réservation a pris ; un échec la relâche.
 
 type Ligne = Record<string, unknown>;
 
-function fauxClient(brouillons: Ligne[]) {
+/**
+ * Faux client : offer_drafts en mémoire (filtres eq, in, is ; modification qui rend les lignes touchées) ; project_contacts
+ * toujours vide (aucun message commun). refuserModif : une modification que la base refuse (erreur), pour simuler une panne.
+ */
+function fauxClient(brouillons: Ligne[], refuserModif?: (valeurs: Ligne) => boolean) {
   const client = {
     rpc() {
       // draft_readiness : le brouillon peut partir.
       return Promise.resolve({ data: [{ sendable: true, holes: 0 }], error: null });
     },
-    from() {
+    from(table: string) {
       const filtres: ((l: Ligne) => boolean)[] = [];
       let valeurs: Ligne | null = null;
+      const lignes = () => (table === "offer_drafts" ? brouillons : []);
       const b = {
         select: () => b,
+        contains: () => b,
+        limit: () => b,
         eq: (c: string, v: unknown) => (filtres.push((l) => l[c] === v), b),
         in: (c: string, v: unknown[]) => (filtres.push((l) => v.includes(l[c])), b),
         is: (c: string, v: unknown) => (filtres.push((l) => (l[c] ?? null) === v), b),
         update: (v: Ligne) => ((valeurs = v), b),
         maybeSingle: () => {
-          const l = brouillons.find((x) => filtres.every((f) => f(x)));
+          const l = lignes().find((x) => filtres.every((f) => f(x)));
           return Promise.resolve({ data: l ? { ...l } : null, error: null });
         },
-        then(resoudre: (r: { data: Ligne[]; error: null }) => unknown) {
-          const vises = brouillons.filter((l) => filtres.every((f) => f(l)));
+        then(resoudre: (r: { data: Ligne[] | null; error: { code: string } | null }) => unknown) {
+          if (valeurs && refuserModif?.(valeurs)) return Promise.resolve({ data: null, error: { code: "XX000" } }).then(resoudre);
+          const vises = lignes().filter((l) => filtres.every((f) => f(l)));
           if (valeurs) for (const l of vises) Object.assign(l, valeurs);
-          return Promise.resolve({ data: vises, error: null }).then(resoudre);
+          return Promise.resolve({ data: vises.map((l) => ({ ...l })), error: null }).then(resoudre);
         },
       };
       return b;
     },
   };
   return client as never;
+}
+
+/** Joue un changement fait ailleurs (autre appareil, autre onglet) entre la lecture du brouillon et sa réservation. */
+function avantLaReservation(client: never, changement: () => void) {
+  const c = client as { rpc: () => Promise<unknown> };
+  const original = c.rpc;
+  c.rpc = () => {
+    changement();
+    return original();
+  };
+  return client;
 }
 
 const PROJET = { id: "p1", kind: "enquete", title: "[Essai] Villa", description: null };
@@ -59,39 +80,37 @@ function brouillon(): Ligne {
 }
 
 /** Faux transport : enregistre ce qui « partirait », et joue un scénario pendant l'envoi. */
-function transport(pendant?: () => void, echec?: string): { envoyer: Transport; envois: string[] } {
+function transport(pendant?: () => void, echec?: string): { envoyer: Transport; envois: string[]; contenus: { companyId: string; to: string; subject: string; text: string }[] } {
   const envois: string[] = [];
+  const contenus: { companyId: string; to: string; subject: string; text: string }[] = [];
   return {
     envois,
-    envoyer: async (_c, email) => {
+    contenus,
+    envoyer: async (companyId, email) => {
       pendant?.();
       if (echec) throw new Error(echec);
       envois.push(email.to);
+      contenus.push({ companyId, ...email });
     },
   };
 }
 
 test("envoi d'une offre : réservée avant l'e-mail, puis notée partie", async () => {
   const lignes = [brouillon()];
-  const vu: string[] = [];
-  const t = transport(() => vu.push(String(lignes[0].status)));
+  const vu: unknown[][] = [];
+  const t = transport(() => vu.push([lignes[0].status, lignes[0].send_error]));
   const r = await sendSavedDraft(fauxClient(lignes), "d1", { envoyer: t.envoyer });
   assert.deepEqual(r, { message: "Envoyé à essai@example.invalid." });
-  assert.deepEqual(vu, ["envoye"], "pendant l'envoi, le brouillon est déjà réservé");
+  assert.deepEqual(vu, [["envoye", ENVOI_EN_COURS]], "pendant l'envoi, le brouillon est déjà réservé et marqué « Envoi en cours »");
   assert.deepEqual(t.envois, ["essai@example.invalid"]);
-  assert.equal(lignes[0].outcome, "en_attente");
+  assert.deepEqual([lignes[0].outcome, lignes[0].send_error], ["en_attente", null], "envoi noté : la marque est effacée");
 });
 
 test("envoi d'une offre : retirée avant la réservation (remise à trier ailleurs), rien ne part", async () => {
   const lignes = [brouillon()];
-  const client = fauxClient(lignes);
   const t = transport();
   // La lecture a eu lieu ; la ligne disparaît juste avant la réservation.
-  const original = (client as { rpc: () => Promise<unknown> }).rpc;
-  (client as { rpc: () => Promise<unknown> }).rpc = () => {
-    lignes.splice(0, 1);
-    return original();
-  };
+  const client = avantLaReservation(fauxClient(lignes), () => lignes.splice(0, 1));
   const r = await sendSavedDraft(client, "d1", { envoyer: t.envoyer });
   assert.deepEqual(r, { error: "Ce brouillon a été retiré entre-temps : rien n'est parti." });
   assert.deepEqual(t.envois, [], "aucun e-mail");
@@ -128,13 +147,129 @@ test("envoi d'une offre : si l'envoi ne peut pas être noté après l'e-mail, l'
 
 test("envoi d'une offre : déjà réservée ailleurs (deux appareils), le second n'envoie rien", async () => {
   const lignes = [brouillon()];
-  const client = fauxClient(lignes);
-  const original = (client as { rpc: () => Promise<unknown> }).rpc;
-  (client as { rpc: () => Promise<unknown> }).rpc = () => {
-    Object.assign(lignes[0], { status: "envoye", sent_at: "2026-11-15T09:00:00.000Z" });
-    return original();
-  };
+  const client = avantLaReservation(fauxClient(lignes), () => Object.assign(lignes[0], { status: "envoye", sent_at: "2026-11-15T09:00:00.000Z" }));
   const t = transport();
   assert.deepEqual(await sendSavedDraft(client, "d1", { envoyer: t.envoyer }), { error: "Ce brouillon est déjà parti." });
   assert.deepEqual(t.envois, []);
+});
+
+// A4 : chacun des deux filtres de la réservation (statut, date d'envoi lue au départ) protège seul. Retirer l'un des deux
+// fait échouer l'un des deux tests suivants.
+
+test("réservation : seul le statut protège (écartée ailleurs, sans date), rien ne part", async () => {
+  const lignes = [brouillon()];
+  const t = transport();
+  const client = avantLaReservation(fauxClient(lignes), () => (lignes[0].status = "ignore"));
+  const r = await sendSavedDraft(client, "d1", { envoyer: t.envoyer });
+  assert.deepEqual(r, { error: "Le brouillon a changé entre-temps : rechargez la page. Rien n'est parti." });
+  assert.deepEqual(t.envois, []);
+  assert.deepEqual([lignes[0].status, lignes[0].sent_at, lignes[0].send_error ?? null], ["ignore", null, null], "la ligne n'est pas touchée");
+});
+
+test("réservation : seule la date protège (datée ailleurs, statut resté « prêt »), rien ne part", async () => {
+  const lignes = [brouillon()];
+  const t = transport();
+  const client = avantLaReservation(fauxClient(lignes), () => (lignes[0].sent_at = "2026-11-15T09:00:00.000Z"));
+  const r = await sendSavedDraft(client, "d1", { envoyer: t.envoyer });
+  assert.deepEqual(r, { error: "Le brouillon a changé entre-temps : rechargez la page. Rien n'est parti." });
+  assert.deepEqual(t.envois, []);
+  assert.deepEqual([lignes[0].status, lignes[0].sent_at], ["pret", "2026-11-15T09:00:00.000Z"]);
+});
+
+test("réservation : une offre remise en « Prêt » qui garde sa date d'envoi peut repartir ; un échec lui rend sa date (A2)", async () => {
+  const DATE = "2026-11-02T10:00:00.000Z";
+  const lignes: Ligne[] = [{ ...brouillon(), sent_at: DATE }];
+  const echec = transport(undefined, "boîte pleine");
+  assert.deepEqual(await sendSavedDraft(fauxClient(lignes), "d1", { envoyer: echec.envoyer }), { error: "Envoi impossible : boîte pleine" });
+  assert.deepEqual([lignes[0].status, lignes[0].sent_at, lignes[0].send_error], ["pret", DATE, "boîte pleine"], "remise exactement comme lue");
+  const t = transport();
+  assert.deepEqual(await sendSavedDraft(fauxClient(lignes), "d1", { envoyer: t.envoyer }), { message: "Envoyé à essai@example.invalid." });
+  assert.deepEqual(t.envois, ["essai@example.invalid"]);
+  assert.equal(lignes[0].status, "envoye");
+  assert.notEqual(lignes[0].sent_at, DATE, "la nouvelle date d'envoi est notée");
+});
+
+test("relâche : seulement notre réservation (filtre par date) ; sinon l'écran dit que l'offre n'a pas pu être remise", async () => {
+  const lignes = [brouillon()];
+  // Pendant notre envoi, un autre appareil note l'offre partie (autre date) ; notre e-mail échoue ensuite.
+  const AUTRE = "2026-11-15T09:59:00.000Z";
+  const t = transport(() => Object.assign(lignes[0], { sent_at: AUTRE, send_error: null }), "délai dépassé");
+  const r = await sendSavedDraft(fauxClient(lignes), "d1", { envoyer: t.envoyer });
+  assert.match(r.error ?? "", /^Envoi impossible : délai dépassé\. L'offre n'a pas pu être remise en l'état/);
+  assert.deepEqual([lignes[0].status, lignes[0].sent_at, lignes[0].send_error], ["envoye", AUTRE, null], "l'envoi de l'autre appareil n'est pas défait");
+});
+
+test("relâche : si la base la refuse, l'offre reste marquée « Envoi en cours » et l'écran le dit", async () => {
+  const lignes = [brouillon()];
+  const t = transport(undefined, "serveur injoignable");
+  // La base refuse la relâche (la modification qui porte l'erreur d'envoi) ; la réservation, elle, est passée.
+  const client = fauxClient(lignes, (v) => v.send_error === "serveur injoignable");
+  const r = await sendSavedDraft(client, "d1", { envoyer: t.envoyer });
+  assert.match(r.error ?? "", /n'a pas pu être remise en l'état : elle peut s'afficher « Envoi non confirmé »/);
+  assert.deepEqual([lignes[0].status, lignes[0].send_error], ["envoye", ENVOI_EN_COURS]);
+});
+
+test("renvoi d'une offre déjà partie : elle reste envoyée, marquée pendant l'envoi ; un échec garde sa date et dit l'erreur", async () => {
+  const DATE = "2026-11-10T08:00:00.000Z";
+  const partie = (): Ligne[] => [{ ...brouillon(), status: "envoye", sent_at: DATE, send_error: null, outcome: "en_attente" }];
+  const lignes = partie();
+  const vu: unknown[] = [];
+  const t = transport(() => vu.push(lignes[0].send_error));
+  assert.deepEqual(await sendSavedDraft(fauxClient(lignes), "d1", { resend: true, envoyer: t.envoyer }), { message: "Envoyé à essai@example.invalid." });
+  assert.deepEqual(vu, [ENVOI_EN_COURS]);
+  assert.deepEqual([lignes[0].status, lignes[0].send_error], ["envoye", null]);
+  const autres = partie();
+  const echec = transport(undefined, "refusé");
+  assert.deepEqual(await sendSavedDraft(fauxClient(autres), "d1", { resend: true, envoyer: echec.envoyer }), { error: "Envoi impossible : refusé" });
+  assert.deepEqual([autres[0].status, autres[0].sent_at, autres[0].send_error], ["envoye", DATE, "refusé"]);
+});
+
+test("envoi déjà en cours ailleurs (marque posée) : un second envoi est refusé, rien ne repart", async () => {
+  const lignes = [brouillon()];
+  const client = avantLaReservation(fauxClient(lignes), () => Object.assign(lignes[0], { status: "envoye", sent_at: "2026-11-15T09:00:00.000Z", send_error: ENVOI_EN_COURS }));
+  const t = transport();
+  assert.deepEqual(await sendSavedDraft(client, "d1", { envoyer: t.envoyer }), { error: "Un envoi de cette offre est déjà en cours : rien n'est reparti." });
+  assert.deepEqual(t.envois, []);
+});
+
+test("« Oui, il est parti » : note l'envoi d'une offre marquée, une seule fois ; une offre non marquée est refusée", async () => {
+  const lignes: Ligne[] = [{ ...brouillon(), status: "envoye", sent_at: "2026-11-15T09:00:00.000Z", send_error: ENVOI_EN_COURS }];
+  assert.deepEqual(await confirmerEnvoi(fauxClient(lignes), "d1"), { message: "Envoi noté." });
+  assert.deepEqual([lignes[0].status, lignes[0].send_error, lignes[0].outcome], ["envoye", null, "en_attente"]);
+  assert.deepEqual(await confirmerEnvoi(fauxClient(lignes), "d1"), { error: "Cette offre n'attend plus de confirmation : rechargez la page." });
+});
+
+test("ce qui part est inchangé : objet, texte et destinataire tels que rédigés ; expéditeur et copie cachée de l'entreprise", async () => {
+  const lignes = [brouillon()];
+  const t = transport();
+  await sendSavedDraft(fauxClient(lignes), "d1", { envoyer: t.envoyer });
+  const attendu = outgoingEmail("prise_de_contact", brouillon().content as never, PROJET as never, ENTREPRISE as never)!;
+  assert.deepEqual(t.contenus, [{ companyId: "c1", to: "essai@example.invalid", subject: attendu.subject, text: attendu.text }]);
+  assert.equal(attendu.subject, "[Essai] Objet");
+  assert.match(attendu.text, /^\[Essai\] Texte\n\n/);
+  // L'enveloppe : l'adresse de l'entreprise en expéditeur et en copie cachée, le reste tel quel.
+  const reglages = { smtp_user: "boite@example.invalid", from_name: '[Essai] "Entreprise"' };
+  assert.deepEqual(contenuEnvoi(reglages, { to: "essai@example.invalid", subject: attendu.subject, text: attendu.text }), {
+    from: '"[Essai] Entreprise" <boite@example.invalid>',
+    to: "essai@example.invalid",
+    bcc: "boite@example.invalid",
+    subject: "[Essai] Objet",
+    text: attendu.text,
+  });
+  // Adressé à la boîte elle-même : pas de copie cachée (sinon en double) ; sans nom, l'adresse seule.
+  assert.deepEqual(contenuEnvoi({ smtp_user: "boite@example.invalid", from_name: null }, { to: " Boite@example.invalid", subject: "s", text: "t" }), {
+    from: "boite@example.invalid",
+    to: " Boite@example.invalid",
+    subject: "s",
+    text: "t",
+  });
+});
+
+test("renvoi : la relâche ne touche que notre marque ; un « Oui, il est parti » noté pendant ce temps reste", async () => {
+  const lignes: Ligne[] = [{ ...brouillon(), status: "envoye", sent_at: "2026-11-10T08:00:00.000Z", send_error: null, outcome: "en_attente" }];
+  // Pendant notre renvoi, l'autre appareil confirme l'envoi (la marque s'efface) ; notre e-mail échoue ensuite.
+  const t = transport(() => (lignes[0].send_error = null), "refusé");
+  const r = await sendSavedDraft(fauxClient(lignes), "d1", { resend: true, envoyer: t.envoyer });
+  assert.match(r.error ?? "", /n'a pas pu être remise en l'état/);
+  assert.equal(lignes[0].send_error, null, "la confirmation de l'autre appareil n'est pas recouverte par notre erreur");
 });

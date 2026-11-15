@@ -255,3 +255,78 @@ test("gardé : une lettre imprimée pour la poste dit « à poster », jamais «
   const l = ligne({ etape: "garde", sousEtat: "a_poster", lettre: { id: "m", sorte: "message_commun", manques: { destinataire: true, fiche: 0, texte: 0 } } });
   assert.deepEqual(etatGarde(l, JOUR, true, true), { texte: "Lettre imprimée, à poster", ton: "pret" });
 });
+
+test("ce qui manque : jamais de nombre, nulle part (la page et l'écran de la lettre ne peuvent pas se contredire) (G2)", async () => {
+  const { actionGarde, manquesCourt } = await import("./chantiers");
+  const { manquesEnClair, motBlocage } = await import("./aujourdhui");
+  const textes: string[] = [];
+  for (const destinataire of [false, true])
+    for (const fiche of [0, 1, 11])
+      for (const texte of [0, 1, 8]) {
+        const manques = { destinataire, fiche, texte };
+        textes.push(manquesEnClair(manques) ?? "", manquesCourt(manques) ?? "");
+        const l = ligne({ etape: "garde", lettre: { id: "d", sorte: "prise_de_contact", manques } });
+        textes.push(etatGarde(l, JOUR).texte, etatGarde(l, JOUR, true, true).texte, actionGarde(l, JOUR).texte);
+      }
+  for (const blocage of ["sans_destinataire", "infos_manquantes", "fiche_incomplete", "texte_vide"] as const) textes.push(motBlocage({ blocage, prixManquants: 0 }) ?? "");
+  for (const t of textes) assert.doesNotMatch(t, /\d/, t);
+});
+
+test("gardé : l'échéance qui range la ligne est dite ; orange seulement quand elle presse ; l'action en ton neutre (G1, G3)", async () => {
+  const { actionGarde, echeanceLigne } = await import("./chantiers");
+  const avec = (type: "questions" | "offre" | "fin_enquete" | "relance", jour: string, extra: Partial<LigneChantier> = {}) =>
+    ligne({ etape: "garde", echeance: { type, jour, instant: null }, ...extra });
+  assert.deepEqual(echeanceLigne(avec("questions", "2026-11-18"), JOUR), { texte: "Questions d'ici mer. 18 nov.", presse: false });
+  assert.deepEqual(echeanceLigne(avec("fin_enquete", "2026-11-25"), JOUR), { texte: "Fin d'enquête le mer. 25 nov.", presse: false });
+  assert.deepEqual(echeanceLigne(avec("fin_enquete", "2026-11-16"), JOUR), { texte: "Fin d'enquête demain", presse: true });
+  assert.equal(echeanceLigne(ligne(), JOUR), null, "sans échéance, rien n'est dit (ces lignes viennent à la fin)");
+  const manques = { destinataire: false, fiche: 1, texte: 0 };
+  const loin = avec("fin_enquete", "2026-11-25", { lettre: { id: "d", sorte: "prise_de_contact", manques } });
+  assert.deepEqual(actionGarde(loin, JOUR), { texte: "Lettre à compléter", ton: "neutre" });
+  const proche = avec("questions", "2026-11-16", { sorte: "appel_offres", lettre: { id: "d", sorte: "offre", manques } });
+  assert.deepEqual(actionGarde(proche, JOUR), { texte: "Offre à compléter", ton: "presse" });
+  assert.deepEqual(actionGarde(ligne({ etape: "garde", aRelire: true }), JOUR), { texte: "Lettre prête à relire", ton: "pret" });
+  assert.deepEqual(actionGarde(ligne({ etape: "garde", blocage: "delai_passe" }), JOUR).ton, "presse");
+  assert.deepEqual(actionGarde(ligne({ etape: "garde", lettre: { id: "d", sorte: "prise_de_contact", manques: { destinataire: true, fiche: 0, texte: 0 } } }), JOUR).texte, "Trouver à qui écrire");
+});
+
+test("gardés : une bannière par entreprise dont les coordonnées manquent ; « se débloquent » seulement si c'est tout ce qui manque (G1)", async () => {
+  const { bannieresGarde } = await import("./chantiers");
+  const l = (cle: string, c: string, m: { destinataire: boolean; fiche: number; texte: number } | null) =>
+    ligne({ cle, etape: "garde", entreprises: [c], lettre: m ? { id: cle, sorte: "prise_de_contact", manques: m } : null });
+  assert.deepEqual(
+    bannieresGarde([
+      l("a", "c1", { destinataire: false, fiche: 2, texte: 0 }),
+      l("b", "c2", { destinataire: false, fiche: 1, texte: 3 }),
+      l("c", "c1", { destinataire: false, fiche: 2, texte: 0 }),
+      l("d", "c3", { destinataire: true, fiche: 0, texte: 0 }),
+      l("e", "c3", null),
+    ]),
+    [
+      { companyId: "c1", n: 2, debloque: true },
+      { companyId: "c2", n: 1, debloque: false },
+    ],
+  );
+});
+
+test("écritures propres : commune sans canton recopié, adresse sans commune répétée, téléphones lisibles, devis lieu puis client (M6)", async () => {
+  const { adresseEtLieu, communePropre, nomLigne, telephoneLisible, texteSigneVide } = await import("./chantiers");
+  const { communeLue } = await import("./rail");
+  assert.equal(communePropre("Morrens (VD)"), "Morrens");
+  assert.equal(communePropre("  Genève  "), "Genève");
+  assert.equal(communePropre(" "), null);
+  assert.equal(communeLue("Le  Mont-sur-Lausanne (vd)"), "Le Mont-sur-Lausanne");
+  assert.equal(adresseEtLieu("Route de Bourguillon 4 , 1723 Marly", "Marly", "FR"), "Route de Bourguillon 4, 1723 Marly, FR");
+  assert.equal(adresseEtLieu("Chemin des Essais 1", "Morrens (VD)", "VD"), "Chemin des Essais 1, Morrens, VD");
+  assert.equal(adresseEtLieu(null, "Genève", "GE"), "Genève, GE");
+  assert.equal(adresseEtLieu(null, null, null), null);
+  assert.equal(telephoneLisible("+41223627948"), "+41 22 362 79 48");
+  assert.equal(telephoneLisible("0041 22 362 79 48"), "+41 22 362 79 48");
+  assert.equal(telephoneLisible("022/362.79.48"), "022 362 79 48");
+  assert.equal(telephoneLisible(" +33 1 23 45 67 89 "), "+33 1 23 45 67 89", "un numéro étranger reste tel quel");
+  const devis = ligne({ sorte: "devis_plans", commune: "[Essai] Lieu", client: "[Essai] Client" });
+  assert.equal(nomLigne(devis), "[Essai] Lieu", "le lieu d'abord");
+  assert.equal(nomLigne({ ...devis, commune: null }), "[Essai] Client");
+  assert.equal(texteSigneVide([devis]), "Le plus proche : le devis de [Essai] Lieu, [Essai] Client.");
+  assert.equal(texteSigneVide([]), "Un devis accepté fait passer son chantier à Signé.", "sans devis : le texte vide de Signé");
+});
