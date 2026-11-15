@@ -1,0 +1,139 @@
+import { Check, ChevronRight, X } from "lucide-react";
+import Link from "next/link";
+import { useId } from "react";
+import { BoutonRond } from "./bouton";
+import { cn } from "./cn";
+
+// Ligne de liste v4 (maquette D) : pastille ronde à gauche, titre, ligne grise, chiffre ou état à droite ; en option les
+// actions rondes ✕ et ✓ (trier sur place). Toute la ligne s'ouvre au toucher quand elle a un href ou un onClick ; les actions
+// rondes restent des boutons à part, posés au-dessus (jamais un bouton dans un bouton).
+
+export type TonPastilleRonde = "neutre" | "presse" | "document";
+
+const PASTILLES: Record<TonPastilleRonde, string> = {
+  neutre: "bg-carte-2 text-encre",
+  // Dans une carte « presse » : pastille orangée pleine (ce qui presse se voit d'abord).
+  presse: "bg-presse-point text-sur-presse-point",
+  document: "bg-action-douce text-action-texte",
+};
+
+/** Pastille ronde de 44 px : une icône (22 px) ou deux lettres (« NE »). */
+export function PastilleRonde({ ton = "neutre", className, children }: { ton?: TonPastilleRonde; className?: string; children: React.ReactNode }) {
+  return (
+    <span
+      aria-hidden
+      className={cn("grid size-11 shrink-0 place-items-center rounded-full text-[15px] font-bold [&_svg]:size-[22px] [&_svg]:stroke-2", PASTILLES[ton], className)}
+    >
+      {children}
+    </span>
+  );
+}
+
+type Actions = {
+  /** « Écarter Fribourg » : nom lu du rond ✕. */
+  ecarter: { label: string; onClick: () => void };
+  /** « Garder Fribourg » : nom lu du rond ✓. */
+  garder: { label: string; onClick: () => void };
+};
+
+export type LigneProps = {
+  pastille?: React.ReactNode;
+  tonPastille?: TonPastilleRonde;
+  titre: React.ReactNode;
+  /** Ligne grise sous le titre. */
+  sousTitre?: React.ReactNode;
+  /** Ligne grise sur deux lignes au plus, au lieu d'une (lignes à trier). */
+  sousTitreLong?: boolean;
+  /** Troisième ligne en gras (« Chauffage et Charpente »). */
+  detail?: React.ReactNode;
+  /** Chiffre ou heure à droite, en gras. */
+  chiffre?: React.ReactNode;
+  /** Petite ligne sous le chiffre (« demain »). */
+  sousChiffre?: React.ReactNode;
+  /** Pastille d'état à droite, à la place du chiffre. */
+  etat?: React.ReactNode;
+  /** Flèche à droite : la ligne mène à une autre page. */
+  fleche?: boolean;
+  href?: string;
+  onClick?: () => void;
+  /** Bouton d'envoi d'un formulaire (« Se déconnecter ») : toute la ligne envoie le formulaire qui l'entoure. */
+  envoi?: boolean;
+  actions?: Actions;
+  className?: string;
+};
+
+export function Ligne({
+  pastille,
+  tonPastille,
+  titre,
+  sousTitre,
+  sousTitreLong = false,
+  detail,
+  chiffre,
+  sousChiffre,
+  etat,
+  fleche = false,
+  href,
+  onClick,
+  envoi = false,
+  actions,
+  className,
+}: LigneProps) {
+  const id = useId();
+  const ouvrable = Boolean(href || onClick || envoi);
+  // Le lien ou le bouton ne porte que le titre (son nom lu) ; le reste de la ligne le décrit. after: l'étend à toute la ligne.
+  const etendu = "text-left after:absolute after:inset-0 after:rounded-[inherit] after:content-[''] focus-visible:outline-none";
+  const titreClass = "block truncate text-courant leading-[1.3] font-semibold";
+  const decrit = sousTitre || detail ? `${id}-d` : undefined;
+
+  return (
+    <div
+      data-ligne
+      className={cn(
+        "relative flex min-h-[68px] w-full items-center gap-3.5 px-[18px] py-2.5",
+        sousTitreLong && "items-start",
+        ouvrable && "hover:bg-carte-2/60 has-[[data-ouvre]:focus-visible]:outline-3 has-[[data-ouvre]:focus-visible]:-outline-offset-3 has-[[data-ouvre]:focus-visible]:outline-focus group-data-[ton=presse]/carte:hover:bg-presse-filet/40",
+        className,
+      )}
+    >
+      {pastille && (
+        <PastilleRonde ton={tonPastille ?? "neutre"} className={cn(sousTitreLong && "mt-0.5", "group-data-[ton=presse]/carte:bg-presse-point group-data-[ton=presse]/carte:text-sur-presse-point")}>
+          {pastille}
+        </PastilleRonde>
+      )}
+      <div className="min-w-0 flex-1">
+        {href ? (
+          <Link href={href} data-ouvre aria-describedby={decrit} className={cn(titreClass, etendu)}>
+            {titre}
+          </Link>
+        ) : onClick || envoi ? (
+          <button type={envoi ? "submit" : "button"} data-ouvre aria-describedby={decrit} onClick={onClick} className={cn(titreClass, "w-full", etendu)}>
+            {titre}
+          </button>
+        ) : (
+          <span className={titreClass}>{titre}</span>
+        )}
+        <span id={decrit} className="block">
+          {sousTitre && (
+            <span className={cn("mt-0.5 text-second text-encre-2", sousTitreLong ? "line-clamp-2" : "block truncate")}>{sousTitre}</span>
+          )}
+          {detail && <span className="mt-0.5 block truncate text-second font-semibold text-encre">{detail}</span>}
+        </span>
+      </div>
+      {(chiffre !== undefined || sousChiffre) && (
+        <span className="shrink-0 text-right text-courant font-bold group-data-[ton=presse]/carte:text-[17px] group-data-[ton=presse]/carte:text-presse">
+          {chiffre}
+          {sousChiffre && <span className="mt-0.5 block text-second font-semibold text-encre-2 group-data-[ton=presse]/carte:text-presse">{sousChiffre}</span>}
+        </span>
+      )}
+      {etat && <span className="shrink-0">{etat}</span>}
+      {fleche && <ChevronRight aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />}
+      {actions && (
+        <span className="relative z-10 flex shrink-0 gap-2 self-center">
+          <BoutonRond icone={X} label={actions.ecarter.label} variante="doux" onClick={actions.ecarter.onClick} className="[&_svg]:stroke-[2.6]" />
+          <BoutonRond icone={Check} label={actions.garder.label} variante="principal" onClick={actions.garder.onClick} className="[&_svg]:stroke-[2.6]" />
+        </span>
+      )}
+    </div>
+  );
+}
