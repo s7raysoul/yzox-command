@@ -55,7 +55,7 @@ export default function ChercherPage() {
         {/* Sur ordinateur, la recherche est déjà dans l'en-tête. */}
         <OuvrirRecherche className="w-full lg:hidden" />
       </div>
-      <div className="grid items-start gap-3.5 lg:grid-cols-2 lg:gap-5">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-5">
         <Carte titre="Chaque jour">
           <Lignes outils={CHAQUE_JOUR} />
         </Carte>
