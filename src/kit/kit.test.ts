@@ -13,6 +13,7 @@ import { Bouton, BoutonRond } from "./bouton";
 import { Carte } from "./carte";
 import { ProgressionChantier, RailEtapes } from "./etapes";
 import { Ligne } from "./ligne";
+import { LigneADecider } from "./ligne-a-decider";
 import { OptionCase } from "./panneau";
 
 // Pièces v4 (lot 1a, maquette D) : rendues sans navigateur, et quelques règles lues dans les fichiers du kit et de la coque.
@@ -303,3 +304,24 @@ test("colonnes des étapes : largeur minimale par colonne et défilement plutôt
   assert.doesNotMatch(code, /overflow-hidden/);
 });
 
+
+test("ligne à décider : le délai entier à droite du lieu, l'objet sur deux lignes pleine largeur, les ronds sous le texte", () => {
+  const props = {
+    lieu: "Bex",
+    canton: "VD",
+    delai: { texte: "Demain 12 h", presse: true },
+    objet: "Démolition et construction",
+    entreprises: "Plâtrerie",
+    href: "/x",
+    ecarter: { label: "Écarter Bex", onClick: () => {} },
+    garder: { label: "Garder Bex pour Plâtrerie", onClick: () => {} },
+  };
+  const html = renderToStaticMarkup(createElement(LigneADecider, props));
+  assert.match(html, /whitespace-nowrap[^"]*">Demain 12 h/);
+  assert.match(html, /line-clamp-2[^"]*">Démolition et construction/);
+  // Les ronds sont sur la ligne des entreprises, après l'objet : ils ne prennent pas la largeur du texte.
+  assert.ok(html.indexOf("Démolition") < html.indexOf('aria-label="Garder Bex pour Plâtrerie"'));
+  const enCours = renderToStaticMarkup(createElement(LigneADecider, { ...props, enCours: true }));
+  assert.doesNotMatch(enCours, /aria-label="(Garder|Écarter) Bex/);
+  assert.match(renderToStaticMarkup(createElement(LigneADecider, { ...props, erreur: "Garder Bex n'a pas pu s'enregistrer" })), /role="alert"/);
+});
