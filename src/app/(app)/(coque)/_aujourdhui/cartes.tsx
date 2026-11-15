@@ -42,6 +42,23 @@ export type Noms = (ids: readonly string[]) => string;
 
 // ——— La phrase du matin ———
 
+/**
+ * Jamais de coupure dans « après-demain », ni entre un nombre et son nom (« 68 nouveaux chantiers », « 5 appels d'offres ») : un
+ * espace insécable après le nombre, et « après-demain » d'un seul tenant.
+ */
+function insecable(texte: string): React.ReactNode {
+  const net = texte.replace(/(\d) /g, "$1\u00a0");
+  return net.split(/(après-demain)/).map((bout, i) =>
+    bout === "après-demain" ? (
+      <span key={i} className="whitespace-nowrap">
+        {bout}
+      </span>
+    ) : (
+      bout
+    ),
+  );
+}
+
 /** La collecte : sa dernière réussite (plus d'un jour : on le dit), ou « inconnue » quand sa lecture a échoué. */
 export type EtatCollecte = { derniere: string | null } | { inconnue: true } | null;
 
@@ -52,14 +69,14 @@ export function PhraseDuMatin({ jour, phrases, collecte }: { jour: string; phras
     p.map((m, j) =>
       m.entreprise ? (
         <span key={j} className="font-extrabold">
-          {m.texte}
+          {insecable(m.texte)}
         </span>
       ) : m.fort ? (
         <b key={j} className={fort}>
-          {m.texte}
+          {insecable(m.texte)}
         </b>
       ) : (
-        <span key={j}>{m.texte}</span>
+        <span key={j}>{insecable(m.texte)}</span>
       ),
     );
   return (
@@ -307,12 +324,12 @@ export function AussiAFaire({ gestes, erreur, sansCoordonnees }: { gestes: reado
     .filter((g) => AUSSI[g.kind] && !(sansCoordonnees && g.kind === "mise_en_route"))
     .map((g) => ({ g, ...rappelEnClair(g.kind, g.title, g.detail, g.companies.map((c) => c.name)) }));
   if (!erreur && lignes.length === 0) return null;
-  // Un seul rappel sans urgence (coordonnées à compléter, devis sans suite) : replié en une ligne.
+  // Un seul rappel sans urgence (coordonnées à compléter, devis sans suite) : une ligne seule, sous son titre.
   if (!erreur && lignes.length === 1 && (lignes[0].g.kind === "mise_en_route" || lignes[0].g.kind === "sans_suite")) {
     const { g, titre } = lignes[0];
     const Icone = AUSSI[g.kind]!;
     return (
-      <Carte as="div" aria-label="Aussi à faire" className="py-0">
+      <Carte titre="Aussi à faire">
         <Ligne pastille={<Icone />} titre={titre} titreSurDeuxLignes href={lienGeste(g)} fleche />
       </Carte>
     );

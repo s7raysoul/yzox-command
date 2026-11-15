@@ -10,7 +10,6 @@ import { BoutonCarte, Carte, LienCarte } from "@/kit/carte";
 import { EtatVide } from "@/kit/etat-vide";
 import { Ligne } from "@/kit/ligne";
 import { LigneADecider } from "@/kit/ligne-a-decider";
-import { Pastille } from "@/kit/pastille";
 import { SousTitreGroupe, Tuile } from "@/kit/tuile";
 import { ICONES_A_FAIRE, titreBloquees, type AFaire } from "./cartes";
 import { useDecisions, type Groupe, type ListeDecidable } from "./decisions";
@@ -58,10 +57,10 @@ function texteEnBloc(groupes: readonly Groupe[]) {
   };
 }
 
-function Changer({ cle }: { cle: string }) {
+function Changer({ cle, lieu }: { cle: string; lieu: string }) {
   const { changer } = useDecisions();
   return (
-    <button type="button" onClick={() => changer(cle)} className="min-h-12 rounded-full px-3 text-second font-bold text-action-texte hover:bg-carte-2">
+    <button type="button" onClick={() => changer(cle)} aria-label={`Changer les entreprises pour ${lieu}`} className="min-h-12 rounded-full px-3 text-second font-bold text-action-texte hover:bg-carte-2">
       Changer
     </button>
   );
@@ -110,7 +109,7 @@ function LignesADecider({
         garder={{ label: `Garder ${lieu}${qui ? ` pour ${qui}` : ""}`, onClick: () => garder(ligne, index, liste) }}
         decision={enPlace?.decision ?? null}
         enCours={enPlace?.enCours ?? false}
-        apresDecision={enPlace?.decision === "garde" && enPlace.undo && !enPlace.enCours ? <Changer cle={ligne.cle} /> : undefined}
+        apresDecision={enPlace?.decision === "garde" && enPlace.pile.length > 0 && !enPlace.enCours ? <Changer cle={ligne.cle} lieu={lieu} /> : undefined}
         erreur={erreurDe(ligne.cle)}
         surTuile={surTuile}
         className={surTuile ? "rounded-tuile bg-carte-2 px-3" : undefined}
@@ -136,7 +135,8 @@ export function CarteADecider({ jour, nombre, lignes, className }: { jour: strin
   const [deplie, setDeplie] = useState(false);
   const toutes = affichees(lignes, "toutes", "decider");
   if (nombre === 0 && toutes.length === 0) return null;
-  const caches = Math.max(0, toutes.length - LIGNES_MONTREES);
+  // Lignes cachées quand la carte est repliée : toutes moins celles montrées repliée (une ligne décidée y tient sa place).
+  const caches = Math.max(0, toutes.length - affichees(lignes, LIGNES_MONTREES, "decider").length);
   return (
     <Carte ton="presse" titre="Appels d'offres à décider" compteur={nombre} className={className}>
       <LignesADecider jour={jour} lignes={lignes} max={deplie ? "toutes" : LIGNES_MONTREES} liste="decider" avecDelai />
@@ -250,7 +250,12 @@ export function CarteARelire({
               sousTitre={
                 <>
                   <span className={a.presse ? "font-bold text-presse" : "font-bold text-action-texte"}>{a.etat}</span>
-                  {a.montant && <span className="font-semibold text-encre">{` · ${a.montant}`}</span>}
+                  {a.montant && (
+                    <>
+                      {" · "}
+                      <Montant texte={a.montant} />
+                    </>
+                  )}
                   {a.sousTitre && `, ${a.sousTitre}`}
                 </>
               }
@@ -295,12 +300,18 @@ export function TuileDevis({ l, href, qui, montant }: { l: LigneChantier; href: 
         titre={client ?? l.commune ?? l.titre ?? "Devis"}
         sousTitre={
           <>
-            {montant && <span className="block font-semibold text-encre">{montant}</span>}
+            {/* Le même texte que la carte du téléphone : « 1 prix à compléter · CHF 136.80 HT pour l'instant ». */}
+            {(blocage || montant) && (
+              <span className="block">
+                {blocage && <span className="font-bold text-presse">{blocage}</span>}
+                {blocage && montant && " · "}
+                {montant && <Montant texte={montant} />}
+              </span>
+            )}
             {titreAffiche(l) && <span className="line-clamp-2">{titreAffiche(l)}</span>}
             {qui && <span className="mt-0.5 block font-semibold text-encre">{qui}</span>}
           </>
         }
-        pastille={blocage ? <Pastille ton="presse">{blocage}</Pastille> : undefined}
         href={href}
       />
       {pret && l.quoteId && (
@@ -311,6 +322,17 @@ export function TuileDevis({ l, href, qui, montant }: { l: LigneChantier; href: 
         </div>
       )}
     </div>
+  );
+}
+
+/** « CHF 136.80 HT pour l'instant » : le montant et « HT » ne se séparent jamais (seul « pour l'instant » peut passer à la ligne). */
+function Montant({ texte }: { texte: string }) {
+  const [montant, reste] = texte.split(/(?<= HT)/);
+  return (
+    <span className="font-semibold text-encre">
+      <span className="whitespace-nowrap">{montant}</span>
+      {reste}
+    </span>
   );
 }
 

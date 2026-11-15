@@ -68,6 +68,16 @@ export function useMessage(): Montrer {
   return contexte.montrer;
 }
 
+/**
+ * Met le message affiché en pause (true) ou le relance (false) : un panneau qui travaille sur la décision du message (« Changer »)
+ * l'empêche de finir, et donc de retirer la ligne, tant qu'il est ouvert. Sans message, rien.
+ */
+export function usePauseMessage(): (oui: boolean) => void {
+  const contexte = useContext(Contexte);
+  if (!contexte) throw new Error("usePauseMessage() doit être appelé sous <MessagesProvider>.");
+  return contexte.pause;
+}
+
 /** Un message à la fois : le suivant remplace le précédent. 3,6 s par défaut, 6 s avec « Annuler », sans compter les pauses. */
 export function MessagesProvider({ children }: { children: React.ReactNode }) {
   const [message, setMessage] = useState<Message | null>(null);

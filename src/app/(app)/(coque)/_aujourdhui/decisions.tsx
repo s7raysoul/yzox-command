@@ -19,11 +19,12 @@ import {
 import { NON_COCHEES, PERTINENCES, type LigneChantier } from "@/chantiers/rail";
 import { Bouton } from "@/kit/bouton";
 import { iconeDuMetier } from "@/kit/icone-entreprise";
-import { useMessage } from "@/kit/message";
+import { useMessage, usePauseMessage } from "@/kit/message";
 import { Option, OptionCase, Panneau } from "@/kit/panneau";
 import { dismissReadyQuote, undoDismissReadyQuote } from "@/today/actions";
 import { discardProject, decideLiasse, snoozeProject, undoDecision, undoLiasse, type TriageReason, type TriageResult, type TriageUndo } from "../tri/actions";
 import { garderChantier, lireGroupe, type ChantierDuGroupe } from "./actions";
+import { annulerPile, etatApresEchec, pileApresChangement, planChangement, type Pas } from "./changer";
 import { placerLignes } from "./places";
 
 // Décisions de l'écran Aujourd'hui, partagées par les cartes du téléphone et les colonnes de l'ordinateur (les deux sont rendues,
@@ -51,11 +52,15 @@ type EnPlace = {
   decision: Decision;
   index: number;
   entreprises: string[];
-  undo: TriageUndo | null;
+  /** Toutes les annulations depuis le « Garder » d'origine (vide tant que l'écriture n'a pas répondu). */
+  pile: Pas<TriageUndo>[];
   /** Repère de la décision qui tient la ligne. */
   jeton: number;
   /** Une écriture est en cours : ni ✕, ni ✓, ni « Changer ». */
   enCours: boolean;
+  /** Le panneau « Changer » la vise : elle ne se retire pas (aRetirer : la fin de son message est arrivée entre-temps). */
+  epinglee?: boolean;
+  aRetirer?: boolean;
 };
 type Resultat = TriageResult & { entreprises?: string[]; reseau?: boolean };
 
@@ -134,11 +139,23 @@ export function Decisions({
   children: React.ReactNode;
 }) {
   const montrer = useMessage();
+  const pauseMessage = usePauseMessage();
   const router = useRouter();
   const [enPlace, setEnPlace] = useState<Map<string, EnPlace>>(new Map());
   const [erreurs, setErreurs] = useState<Map<string, string>>(new Map());
   const [aEcarter, setAEcarter] = useState<{ ligne: LigneChantier; index: number; liste: ListeDecidable; vue: "raisons" | "plus_tard" } | null>(null);
-  const [aChanger, setAChanger] = useState<{ ligne: LigneChantier; index: number; liste: ListeDecidable; coches: string[] } | null>(null);
+  /**
+   * Panneau « Changer », figé à son ouverture : la décision en place (sa pile d'annulations et ses entreprises), jamais relue au
+   * moment de confirmer. mode « garder » : personne n'était coché d'office, c'est un premier « Garder ».
+   */
+  const [aChanger, setAChanger] = useState<{
+    mode: "changer" | "garder";
+    ligne: LigneChantier;
+    index: number;
+    liste: ListeDecidable;
+    coches: string[];
+    avant: { entreprises: string[]; pile: Pas<TriageUndo>[]; jeton: number } | null;
+  } | null>(null);
   const [groupe, setGroupe] = useState<EtatGroupe | null>(null);
   const [choixGroupes, setChoixGroupes] = useState<readonly Groupe[] | null>(null);
   const [devis, setDevis] = useState<LigneChantier | null>(null);
@@ -167,6 +184,8 @@ export function Decisions({
     setEnPlace((m) => {
       const parti = m.get(cle);
       if (!parti || (jeton !== null && parti.jeton !== jeton)) return m;
+      // Le panneau « Changer » la vise : elle reste, et partira quand il se fermera sans changement.
+      if (parti.epinglee) return new Map(m).set(cle, { ...parti, aRetirer: true });
       const suite = new Map<string, EnPlace>();
       for (const [k, v] of m) if (k !== cle) suite.set(k, v.liste === parti.liste && v.index > parti.index ? { ...v, index: v.index - 1 } : v);
       return suite;
@@ -187,6 +206,38 @@ export function Decisions({
   );
 
   /**
+   * « Annuler » d'une ligne : rejoue toute sa pile, de la dernière annulation à la première, jusqu'à « à trier ». À moitié
+   * fait (une annulation échoue en chemin) : la ligne reste, gardée pour les entreprises du pas qui tient, et le message dit
+   * exactement où en est le chantier, avec un nouvel « Annuler » pour le reste. Rien de défait : l'erreur (« Annulation
+   * impossible : … »), la décision tient.
+   */
+  const annulerLigne = useCallback(
+    (place: { ligne: LigneChantier; liste: ListeDecidable; index: number }, pileDepart: Pas<TriageUndo>[], jetonDepart: number): Promise<{ error?: string } | undefined> => {
+      const cle = place.ligne.cle;
+      // Une fonction interne qui se rappelle elle-même pour le « Annuler » du reste.
+      const etape = async (pile: Pas<TriageUndo>[], jeton: number): Promise<{ error?: string } | undefined> => {
+        const r = await annulerPile(pile, (u) => undoDecision(u));
+        if (r.etat === "a_trier") {
+          retirerSi(cle, jeton);
+          return undefined;
+        }
+        if (r.etat === "intact") return { error: r.erreur };
+        const tient = r.reste.at(-1)!;
+        const j = ++jetons.current;
+        poser({ ...place, decision: "garde", entreprises: tient.entreprises, pile: r.reste, jeton: j, enCours: false });
+        montrer(`${nomDe(place.ligne)} : le changement est défait ; le chantier reste gardé pour ${noms(tient.entreprises)} (${r.erreur})`, {
+          annuler: () => etape(r.reste, j),
+          onFin: () => retirerSi(cle, j),
+        });
+        router.refresh();
+        return undefined;
+      };
+      return etape(pileDepart, jetonDepart);
+    },
+    [montrer, noms, poser, retirerSi, router],
+  );
+
+  /**
    * Une décision sur un chantier : la ligne passe à son état et le message paraît tout de suite, avec « Annuler » ; l'écriture
    * part en même temps. Échec : la ligne revient, et l'erreur est dite sur la ligne même (le message d'une autre décision et
    * son « Annuler » restent). « Annuler » avant la réponse : on attend la réponse, puis on défait ce qui a été écrit.
@@ -203,16 +254,12 @@ export function Decisions({
       motsAttendus: string[];
       /** « Garder Onex » : pour dire l'erreur sur la ligne. */
       geste: string;
-      /** Défaire autrement que par undoDecision(r.undo) (« Changer » d'un appel d'offres). */
-      defaire?: (r: Resultat) => Promise<{ error?: string } | void>;
-      /** Erreur dite par un message plutôt que sur la ligne (« Changer », dont la ligne ne revient pas à trier). */
-      erreurParMessage?: (erreur: string) => string;
     }) => {
       const { ligne, liste, index, decision, texte } = args;
       const cle = ligne.cle;
       const jeton = ++jetons.current;
       direErreur(cle, null);
-      poser({ ligne, liste, decision, index, entreprises: args.entreprises, undo: null, jeton, enCours: true });
+      poser({ ligne, liste, decision, index, entreprises: args.entreprises, pile: [], jeton, enCours: true });
       const promesse = args.ecrire().catch((): Resultat => ({ error: RESEAU, reseau: true }));
       let annule = false;
       // Le message de cette décision remplacé par un mot plus juste (avis du serveur) : sa fin ne retire pas la ligne.
@@ -233,9 +280,7 @@ export function Decisions({
           if (r.reseau) router.refresh();
           return;
         }
-        const res = args.defaire ? await args.defaire(r) : await undoDecision(r.undo).catch(() => ({ error: "Vérifiez la connexion et réessayez." }));
-        if (!res?.error) retirerSi(cle, jeton);
-        return res ?? undefined;
+        return annulerLigne({ ligne, liste, index }, [{ undo: r.undo, entreprises: r.entreprises ?? args.entreprises }], jeton);
       };
       montrer(texte, { annuler, onFin: fin });
       void promesse.then((r) => {
@@ -243,12 +288,11 @@ export function Decisions({
         if (r.error || !r.undo) {
           retirerSi(cle, jeton);
           const erreur = r.error ?? "Enregistrement impossible : réessayez.";
-          if (args.erreurParMessage) montrer(args.erreurParMessage(erreur));
-          else direErreur(cle, r.reseau ? erreur : `${args.geste} n'a pas pu s'enregistrer : ${erreur}`);
+          direErreur(cle, r.reseau ? erreur : `${args.geste} n'a pas pu s'enregistrer : ${erreur}`);
           if (r.reseau) router.refresh();
           return;
         }
-        majSi(cle, jeton, { undo: r.undo, enCours: false, entreprises: r.entreprises ?? args.entreprises });
+        majSi(cle, jeton, { pile: [{ undo: r.undo, entreprises: r.entreprises ?? args.entreprises }], enCours: false, entreprises: r.entreprises ?? args.entreprises });
         const avis = avisDe(r.message, args.motsAttendus);
         if (avis) {
           ignorerFin = true;
@@ -256,7 +300,7 @@ export function Decisions({
         }
       });
     },
-    [direErreur, majSi, montrer, poser, retirerSi, router],
+    [annulerLigne, direErreur, majSi, montrer, poser, retirerSi, router],
   );
 
   const garderPour = useCallback(
@@ -295,7 +339,7 @@ export function Decisions({
       if (!appuiPermis(ligne.cle)) return;
       const ids = cochees(ligne);
       // Personne n'est coché d'office (cas rare) : on demande pour qui.
-      if (ids.length === 0) return setAChanger({ ligne, index, liste, coches: [] });
+      if (ids.length === 0) return setAChanger({ mode: "garder", ligne, index, liste, coches: [], avant: null });
       garderPour(ligne, index, liste, ids);
     },
     [appuiPermis, cochees, garderPour],
@@ -312,73 +356,111 @@ export function Decisions({
   const changer = useCallback<Contexte["changer"]>(
     (cle) => {
       const p = enPlace.get(cle);
-      if (p && !p.enCours) setAChanger({ ligne: p.ligne, index: p.index, liste: p.liste, coches: p.entreprises });
+      if (!p || p.enCours || p.pile.length === 0) return;
+      // Figé dès l'ouverture : la décision en place (sa pile, ses entreprises). La ligne est épinglée et le message en pause :
+      // ni l'une ni l'autre ne partent tant que le panneau est ouvert.
+      setAChanger({ mode: "changer", ligne: p.ligne, index: p.index, liste: p.liste, coches: p.entreprises, avant: { entreprises: p.entreprises, pile: p.pile, jeton: p.jeton } });
+      majSi(cle, p.jeton, { epinglee: true });
+      pauseMessage(true);
     },
-    [enPlace],
+    [enPlace, majSi, pauseMessage],
+  );
+
+  /** Le panneau « Changer » se ferme : la ligne n'est plus épinglée (elle part si son message a fini), le message repart. */
+  const lacherChangement = useCallback(
+    (ch: NonNullable<typeof aChanger>, confirme: boolean) => {
+      pauseMessage(false);
+      if (!ch.avant) return;
+      const { jeton } = ch.avant;
+      const cle = ch.ligne.cle;
+      setEnPlace((m) => {
+        const p = m.get(cle);
+        if (!p || p.jeton !== jeton) return m;
+        if (p.aRetirer && !confirme) {
+          const suite = new Map<string, EnPlace>();
+          for (const [k, v] of m) if (k !== cle) suite.set(k, v.liste === p.liste && v.index > p.index ? { ...v, index: v.index - 1 } : v);
+          return suite;
+        }
+        return new Map(m).set(cle, { ...p, epinglee: false, aRetirer: false });
+      });
+    },
+    [pauseMessage],
   );
 
   /**
-   * « Changer » : la ligne reste « Gardé » pendant tout le changement, sans ✕ ni ✓.
-   * - Appel d'offres : une seule écriture (keepProject réécrit la décision ; pas de message commun, pas de rédaction).
-   *   « Annuler » rend d'abord la décision d'avant, puis la défait (retour à trier).
-   * - Mise à l'enquête : défaire puis garder (deux écritures). Aucune action existante ne change les entreprises d'un message
-   *   commun pendant sa rédaction (saveContact refuse l'état « préparation ») : la rédaction repart pour les nouvelles.
+   * « Changer » confirmé, à partir de ce qui a été figé à l'ouverture (jamais relu au moment de confirmer). La ligne reste
+   * « Gardé » pendant tout le changement, sans ✕ ni ✓.
+   * - Appel d'offres : une seule écriture ; la pile grandit (« Annuler » défait tout, jusqu'à « à trier »).
+   * - Mise à l'enquête : toute la pile est défaite, puis garder pour les nouvelles entreprises (aucune action existante ne
+   *   change les entreprises d'un message commun pendant sa rédaction) ; la pile repart du nouveau « Garder ».
+   * - Échec : la ligne revient dans son état d'avant (gardée pour les entreprises d'avant), avec son « Annuler » ; ou, si la
+   *   décision d'avant a déjà été défaite, le message dit que le chantier est de nouveau à trier.
    */
   function confirmerChangement() {
-    if (!aChanger || aChanger.coches.length === 0 || !aChanger.ligne.projectId) return;
-    const { ligne, index, liste, coches } = aChanger;
-    const projectId = ligne.projectId!;
-    const avant = enPlace.get(ligne.cle);
+    const ch = aChanger;
+    if (!ch || ch.coches.length === 0 || !ch.ligne.projectId) return;
     setAChanger(null);
+    lacherChangement(ch, true);
+    const { ligne, index, liste, coches } = ch;
+    if (ch.mode === "garder") return garderPour(ligne, index, liste, coches);
+    const plan = planChangement(ch.avant?.pile, ligne.sorte);
+    if (plan === "deja_range" || !ch.avant) {
+      montrer(`${nomDe(ligne)} : ce chantier a déjà été rangé ; ouvrez sa fiche pour changer les entreprises.`);
+      router.refresh();
+      return;
+    }
+    const avant = ch.avant;
+    const projectId = ligne.projectId!;
+    const cle = ligne.cle;
+    const place = { ligne, liste, index };
+    const jeton = ++jetons.current;
+    direErreur(cle, null);
+    poser({ ...place, decision: "garde", entreprises: coches, pile: avant.pile, jeton, enCours: true });
+    let avantDefaite = false;
+    const promesse: Promise<Resultat> = (
+      plan === "un_temps"
+        ? garderChantier(projectId, coches)
+        : (async (): Promise<Resultat> => {
+            const defait = await annulerPile(avant.pile, (u) => undoDecision(u));
+            if (defait.etat !== "a_trier") return { error: defait.erreur };
+            avantDefaite = true;
+            return garderChantier(projectId, coches);
+          })()
+    ).catch((): Resultat => ({ error: RESEAU, reseau: true }));
+    let annule = false;
     const offre = ligne.sorte === "appel_offres" ? " : l'offre est à préparer" : "";
-    const texte = `${nomDe(ligne)} gardé pour ${noms(coches)}${offre}`;
-    if (!avant?.undo) {
-      // Pas encore gardé (personne n'était coché d'office) : un « Garder » ordinaire.
-      garderPour(ligne, index, liste, coches);
-      return;
-    }
-    const undoAvant = avant.undo;
-    const tient = `La décision d'avant tient, pour ${noms(avant.entreprises)}.`;
-    if (ligne.sorte === "appel_offres") {
-      decider({
-        ligne,
-        liste,
-        index,
-        decision: "garde",
-        entreprises: coches,
-        texte,
-        ecrire: () => garderChantier(projectId, coches),
-        motsAttendus: ["Gardé"],
-        geste: `Changer ${nomDe(ligne)}`,
-        defaire: async (r) => {
-          const rendue = await undoDecision(r.undo!).catch(() => ({ error: "Vérifiez la connexion et réessayez." }));
-          if (rendue.error) return rendue;
-          return undoDecision(undoAvant).catch(() => ({ error: "Vérifiez la connexion et réessayez." }));
-        },
-        erreurParMessage: (e) => `${nomDe(ligne)} : le changement n'a pas pu s'enregistrer (${e}). ${tient}`,
+    const annuler = async () => {
+      annule = true;
+      const r = await promesse;
+      if (!r.error && r.undo) return annulerLigne(place, pileApresChangement(avant.pile, plan, r.undo, coches), jeton);
+      // Le changement n'a pas eu lieu : défaire ce qui tient encore (la décision d'avant), ou rien (déjà à trier).
+      if (etatApresEchec(plan, avantDefaite) === "a_trier") {
+        retirerSi(cle, jeton);
+        return undefined;
+      }
+      return annulerLigne(place, avant.pile, jeton);
+    };
+    montrer(`${nomDe(ligne)} gardé pour ${noms(coches)}${offre}`, { annuler, onFin: () => retirerSi(cle, jeton) });
+    void promesse.then((r) => {
+      if (annule) return;
+      if (!r.error && r.undo) {
+        majSi(cle, jeton, { pile: pileApresChangement(avant.pile, plan, r.undo, coches), enCours: false });
+        return;
+      }
+      const erreur = r.error ?? "Enregistrement impossible : réessayez.";
+      if (r.reseau) router.refresh();
+      if (etatApresEchec(plan, avantDefaite) === "a_trier") {
+        retirerSi(cle, jeton);
+        montrer(`${nomDe(ligne)} : la décision d'avant a été défaite, mais le chantier n'a pas pu être gardé à nouveau (${erreur}) : il est de nouveau à trier.`);
+        return;
+      }
+      // La décision d'avant tient : la ligne revient telle qu'elle était, avec son « Annuler ».
+      const j = ++jetons.current;
+      poser({ ...place, decision: "garde", entreprises: avant.entreprises, pile: avant.pile, jeton: j, enCours: false });
+      montrer(`${nomDe(ligne)} : le changement n'a pas pu s'enregistrer (${erreur}). La décision d'avant tient, pour ${noms(avant.entreprises)}.`, {
+        annuler: () => annulerLigne(place, avant.pile, j),
+        onFin: () => retirerSi(cle, j),
       });
-      return;
-    }
-    let defaite = false;
-    decider({
-      ligne,
-      liste,
-      index,
-      decision: "garde",
-      entreprises: coches,
-      texte,
-      ecrire: async () => {
-        const u = await undoDecision(undoAvant).catch(() => ({ error: "Vérifiez la connexion et réessayez." }));
-        if (u.error) return { error: u.error };
-        defaite = true;
-        return garderChantier(projectId, coches);
-      },
-      motsAttendus: ["Gardé"],
-      geste: `Changer ${nomDe(ligne)}`,
-      erreurParMessage: (e) =>
-        defaite
-          ? `${nomDe(ligne)} : la première décision a été défaite, mais le chantier n'a pas pu être gardé à nouveau (${e}) : il est de nouveau à trier.`
-          : `${nomDe(ligne)} : le changement n'a pas pu s'enregistrer (${e}). ${tient}`,
     });
   }
 
@@ -585,7 +667,10 @@ export function Decisions({
 
       <Panneau
         ouvert={Boolean(aChanger)}
-        onFermer={() => setAChanger(null)}
+        onFermer={() => {
+          if (aChanger) lacherChangement(aChanger, false);
+          setAChanger(null);
+        }}
         titre={aChanger ? `Garder ${nomDe(aChanger.ligne)} pour` : "Garder pour"}
         intro="Cochez les entreprises qui écriront pour ce chantier."
       >

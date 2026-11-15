@@ -12,6 +12,7 @@ import { ProgressionChantier, RailEtapes } from "@/kit/etapes";
 import { EtatVide } from "@/kit/etat-vide";
 import { iconeDuMetier } from "@/kit/icone-entreprise";
 import { Ligne } from "@/kit/ligne";
+import { LigneADecider } from "@/kit/ligne-a-decider";
 import { Lueur } from "@/kit/lueur";
 import { MessageRetour, useMessage } from "@/kit/message";
 import { Option, Panneau } from "@/kit/panneau";
@@ -209,6 +210,31 @@ export function KitDemo() {
               Les nouvelles lignes arriveront ici.
             </EtatVide>
           )}
+        </Carte>
+        <Carte ton="presse" titre="Lignes à décider (écran Aujourd'hui), tous les états" compteur={6}>
+          {(
+            [
+              { cle: "a", lieu: "Lieu", etat: {} },
+              { cle: "b", lieu: "Lieu gardé", etat: { decision: "garde" as const, apresDecision: <Bouton variante="discret" taille="compacte">Changer</Bouton> } },
+              { cle: "c", lieu: "Lieu écarté", etat: { decision: "ecarte" as const } },
+              { cle: "d", lieu: "Lieu plus tard", etat: { decision: "plus_tard" as const } },
+              { cle: "e", lieu: "Lieu en cours d'écriture", etat: { enCours: true } },
+              { cle: "f", lieu: "Lieu en erreur", etat: { erreur: "Garder Lieu en erreur n'a pas pu s'enregistrer : réessayez." } },
+            ] as const
+          ).map(({ cle, lieu, etat }) => (
+            <LigneADecider
+              key={cle}
+              lieu={lieu}
+              canton="VD"
+              delai={{ texte: "Demain 12 h", presse: true }}
+              objet="Ce qui se fait, sur deux lignes entières au plus : le texte garde toute la largeur de la carte."
+              entreprises={cle === "b" ? "Pour Chauffage et Plâtrerie" : "Menuiserie + 4 autres"}
+              href="/kit"
+              ecarter={{ label: `Écarter ${lieu}`, onClick: () => montrer(`${lieu} : écarter`) }}
+              garder={{ label: `Garder ${lieu}`, onClick: () => montrer(`${lieu} : garder`) }}
+              {...etat}
+            />
+          ))}
         </Carte>
         <Carte titre="Lignes décidées (état figé)">
           <SousTitreGroupe>Sous-titre de groupe</SousTitreGroupe>
