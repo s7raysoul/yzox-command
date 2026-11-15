@@ -18,7 +18,7 @@ import { analysisRowProblem, backupProblem, tradesProblem } from "./validation";
 //   5. écriture conditionnelle ligne par ligne (refus si la ligne a changé depuis sa lecture) ;
 //   6. relecture de la vue et comparaison à la prévision.
 // Aucun brouillon, aucun envoi : la commande lit projects, companies, project_matches, offer_drafts, project_contacts,
-// project_triage, et n'écrit que project_analyses (les lignes demandées).
+// project_company_triage, et n'écrit que project_analyses (les lignes demandées).
 //
 // Deux modes :
 //   - complet : la nouvelle analyse remplace l'ancienne (résumé, champs, tous les métiers, date d'analyse neuve) ;
@@ -353,11 +353,12 @@ export async function relire({
     for (const id of c.company_ids ?? []) note(c.project_id, id, `un message commun (${c.status})`);
   }
   for (const t of await inChunks(ids, async (chunk) => {
-    const { data, error } = await supabase.from("project_triage").select("project_id, company_ids, decision").in("project_id", chunk);
+    // Une décision par entreprise (sa ligne), ou pour tout le chantier (ancien Tri : ses entreprises cochées).
+    const { data, error } = await supabase.from("project_company_triage").select("project_id, company_id, cochees, decision").in("project_id", chunk);
     if (error) throw new Error(error.message);
     return data ?? [];
   })) {
-    for (const id of t.company_ids ?? []) note(t.project_id, id, `une décision du Tri (${t.decision})`);
+    for (const id of t.company_id ? [t.company_id] : (t.cochees ?? [])) note(t.project_id, id, `une décision du Tri (${t.decision})`);
   }
 
   // Les fiches comptent pour une relecture complète, et pour un ajout qui touche aux faux-plafonds.

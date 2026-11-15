@@ -153,8 +153,12 @@ export async function lireLignesReprise(supabase: Client, ids: readonly string[]
   return resultat;
 }
 
-/** Le bilan de chaque chantier, tel que l'écran le montre (la décision lue maintenant est celle affichée), pour cette portée. */
-export async function lireReprises(supabase: Client, ids: readonly string[], pour: string | null = null): Promise<Map<string, Bilan>> {
-  const lues = await lireLignesReprise(supabase, ids, pour);
+/**
+ * Le bilan de chaque chantier, tel que l'écran le montre (la décision lue maintenant est celle affichée), pour cette portée.
+ * Sans portée donnée : l'entreprise choisie sur l'appareil (choix de l'en-tête), sinon tout le groupe.
+ */
+export async function lireReprises(supabase: Client, ids: readonly string[], pour?: string | null): Promise<Map<string, Bilan>> {
+  const portee = pour !== undefined ? pour : ((await (await import("@/companies/choix-serveur")).getChoix())?.id ?? null);
+  const lues = await lireLignesReprise(supabase, ids, portee);
   return new Map([...lues].map(([id, l]) => [id, bilanReprise(l.lignes, null)]));
 }

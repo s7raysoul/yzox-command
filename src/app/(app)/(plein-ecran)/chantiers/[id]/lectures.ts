@@ -3,7 +3,10 @@ import { cache } from "react";
 import type { Analysis } from "@/analysis/prompt";
 import { requireUser } from "@/lib/auth";
 import { todayZurich } from "@/lib/format";
-import { getLectureEntreprises } from "@/companies/choix-serveur";
+import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/lib/database.types";
+import { decisionPour, type LigneTri } from "@/triage/decisions-lues";
 import { placeIsStale, readPlace, schedulePlaceRefresh } from "@/places/store";
 import { readNearby } from "@/app/(app)/(coque)/projets/[id]/lieu-autour";
 
@@ -21,6 +24,36 @@ export const lireProjet = cache(async (id: string) => {
 /** Préchargement par le navigateur : rien n'est lu au service du lieu pour une page que personne ne regarde encore. */
 function estPrechargement(h: Headers) {
   return /prefetch/i.test(h.get("sec-purpose") ?? h.get("purpose") ?? "");
+}
+
+/**
+ * La décision du Tri que la page montre : avec une entreprise choisie, la sienne (sa ligne, sinon celle de tout le chantier ;
+ * rien si le chantier est gardé pour d'autres) ; avec toutes, le résumé du chantier (project_triage, tenu par la base : gardé
+ * dès qu'une entreprise le garde ; rien tant qu'une entreprise n'a pas décidé). Même forme que la ligne de project_triage.
+ */
+async function lireDecision(supabase: SupabaseClient<Database>, id: string) {
+  const choix = await getChoix();
+  if (!choix) return supabase.from("project_triage").select("decision, reason, note, snooze_until, snooze_until_permit, decided_at, company_ids").eq("project_id", id).maybeSingle();
+  const { data, error } = await supabase
+    .from("project_company_triage")
+    .select("project_id, company_id, decision, cochees, reason, note, snooze_until, snooze_until_permit, decided_at")
+    .eq("project_id", id);
+  if (error) return { data: null, error };
+  const pour = decisionPour((data ?? []) as LigneTri[], choix.id);
+  if (!pour || pour.decision === "non_retenue") return { data: null, error: null };
+  const l = pour.ligne;
+  return {
+    data: {
+      decision: l.decision,
+      reason: l.reason ?? null,
+      note: l.note ?? null,
+      snooze_until: l.snooze_until ?? null,
+      snooze_until_permit: l.snooze_until_permit === true,
+      decided_at: l.decided_at ?? "",
+      company_ids: l.company_id ? [l.company_id] : l.cochees,
+    },
+    error: null,
+  };
 }
 
 export async function lireFiche(id: string) {
@@ -44,7 +77,7 @@ export async function lireFiche(id: string) {
       .eq("project_id", id)
       .order("created_at", { ascending: false })
       .limit(100),
-    supabase.from("project_triage").select("decision, reason, note, snooze_until, snooze_until_permit, decided_at, company_ids").eq("project_id", id).maybeSingle(),
+    lireDecision(supabase, id),
     supabase.from("project_contacts").select("id, status, sent_at, sent_via, company_ids, channel, recipient_kind, recipient_name, recipient_email, recipient_phone, recipient_address").eq("project_id", id).maybeSingle(),
     supabase.from("tender_dossiers").select("status, updated_at").eq("project_id", id).maybeSingle(),
     // L'architecte connu (sa fiche) : e-mail et téléphone trouvés, s'il y en a.
