@@ -1,7 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { cheminDevis, ENTETE_ESPACE_CLIENT, ICONE_D_OFFICE, LIEN_INTROUVABLE } from "@/lib/chemins-client";
-import { lienConnu } from "@/quotes/lien-connu";
 
 // Chemins accessibles sans session, comparés exactement : chacun vérifie lui-même son accès (jeton du flux .ics).
 // Le manifeste et le service worker des alertes ne contiennent rien de privé ; le navigateur les charge sans cookies
@@ -9,12 +8,11 @@ import { lienConnu } from "@/quotes/lien-connu";
 const PUBLIC_PATHS = new Set(["/api/agenda.ics", "/manifest.webmanifest", "/sw.js"]);
 
 // /auth/… : arrivée depuis un lien d'invitation, avant toute session (le jeton du lien fait office d'accès).
-// /devis/accepter/… : le client accepte un devis depuis le lien de l'e-mail, sans compte (le jeton du lien fait office d'accès).
-// Les autres adresses sous /devis ne sont jamais ouvertes ici : voir cheminDevis dans proxy().
+// /devis/accepter/<jeton>… : le client accepte un devis depuis le lien de l'e-mail, sans compte (le jeton du lien fait office
+// d'accès) ; traité plus haut dans proxy(), avec toutes les adresses sous /devis (cheminDevis).
 // /ambiance/… : photos d'illustration de cette page publique (déjà exclues par l'extension, gardées si le format change).
 function isPublicPath(pathname: string) {
-  const devis = cheminDevis(pathname).type;
-  return PUBLIC_PATHS.has(pathname) || pathname.startsWith("/auth/") || devis === "page-devis" || devis === "fichier-devis" || pathname.startsWith("/ambiance/");
+  return PUBLIC_PATHS.has(pathname) || pathname.startsWith("/auth/") || pathname.startsWith("/ambiance/");
 }
 
 // Pages de développement (pièces v4) : en production, un vrai 404, avant tout rendu (la page seule ne peut plus changer le
@@ -38,14 +36,18 @@ export async function proxy(request: NextRequest) {
   // introuvable générale, glissée par Next dans chaque page, y soit la page neutre du client.
   const devis = cheminDevis(pathname);
   if (devis.type !== "hors-devis" && devis.type !== "equipe") request.headers.set(ENTETE_ESPACE_CLIENT, "1");
-  // Adresse mal recopiée sous /devis (quelle que soit la casse, avec ou sans session), ou lien bien formé dont le jeton
-  // n'existe pas : la page neutre du client, en 404, jamais la connexion ni la page introuvable de l'outil. Réécriture vers
-  // une adresse fixe qui ne correspond à aucune route : elle ne peut atteindre aucune page de l'équipe, la page neutre ne lit
-  // ni session ni donnée, et Next la sert dans un document complet (langue, titre). Les envois de formulaire (POST) vont à
-  // la page, qui revérifie le jeton.
-  const lecture = request.method === "GET" || request.method === "HEAD";
-  if (devis.type === "lien-introuvable" || (devis.type === "page-devis" && lecture && !(await lienConnu(devis.jeton)))) {
+  // Adresse mal recopiée sous /devis (quelle que soit la casse, avec ou sans session) : la page neutre du client, en 404,
+  // jamais la connexion ni la page introuvable de l'outil. Réécriture vers une adresse fixe qui ne correspond à aucune route :
+  // elle ne peut atteindre aucune page de l'équipe, la page neutre ne lit ni session ni donnée, et Next la sert dans un
+  // document complet (langue, titre). Le proxy ne lit ni base ni secret : décidé sur la seule forme de l'adresse.
+  if (devis.type === "lien-introuvable") {
     return NextResponse.rewrite(new URL(LIEN_INTROUVABLE, request.url), { request });
+  }
+  // Lien de devis bien formé (page, PDF, balise de consultation, icône) : chacun vérifie lui-même son jeton ; le client n'a
+  // pas de session à rafraîchir. Laissé passer avant la connexion : aucune lecture, aucune variable de base nécessaire. Un
+  // jeton inconnu reçoit de la page elle-même la page neutre (src/app/devis/accepter/[token]/page.tsx).
+  if (devis.type === "page-devis" || devis.type === "fichier-devis") {
+    return NextResponse.next({ request });
   }
   let response = NextResponse.next({ request });
 

@@ -1,7 +1,8 @@
 // Adresses du client sous /devis (module pur, lu par src/proxy.ts et ses tests). Un client qui recopie mal le lien de son
 // devis ne doit jamais voir l'outil (ni la connexion de l'équipe, ni sa page introuvable) : toute adresse qui commence par
 // « /devis », quelle que soit la casse, et qui n'est ni un lien de devis bien formé ni une page de l'équipe, va à la page
-// neutre « Ce lien n'est plus valable », en 404. Le proxy y envoie aussi un lien bien formé dont le jeton n'existe pas.
+// neutre « Ce lien n'est plus valable », en 404. Décidé sur la seule forme de l'adresse : un lien bien formé dont le jeton
+// n'existe pas reçoit la même page de la page du devis elle-même (en 200, comme avant le lot 9).
 import { TOKEN_RE } from "@/quotes/jeton";
 
 /**

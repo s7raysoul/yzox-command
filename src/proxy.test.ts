@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { NextRequest } from "next/server";
 import { cheminDevis, ENTETE_ESPACE_CLIENT, ICONE_D_OFFICE, LIEN_INTROUVABLE } from "@/lib/chemins-client";
-import { proxy } from "./proxy";
+import { config, proxy } from "./proxy";
 
 // Le proxy lui-même, appelé comme Next l'appelle, sur des chemins qui ne touchent pas la base (adresse et clé lues à l'appel :
 // sans cookie de session, la connexion ne fait aucune requête).
@@ -52,4 +55,58 @@ test("chemins sous /devis : page et fichiers d'un lien bien formé, page de l'é
   for (const autre of ["/", "/login", "/entreprises/x/devis/y", "/apercu/devis/x", "/api/devis/x/pdf", "/tri"]) {
     assert.deepEqual(cheminDevis(autre), { type: "hors-devis" }, autre);
   }
+});
+
+test("lien de devis bien formé : laissé passer sans exception, sans aucune variable de base ni lecture (ni secret, ni réseau)", async () => {
+  const jeton = "Ab9_-".repeat(8) + "xyz";
+  const gardees = { url: process.env.NEXT_PUBLIC_SUPABASE_URL, cle: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, secret: process.env.SUPABASE_SECRET_KEY };
+  const fetchAvant = globalThis.fetch;
+  delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+  delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  delete process.env.SUPABASE_SECRET_KEY;
+  let lectures = 0;
+  globalThis.fetch = (async () => {
+    lectures += 1;
+    throw new Error("aucune lecture attendue");
+  }) as typeof fetch;
+  try {
+    for (const chemin of [`/devis/accepter/${jeton}`, `/devis/accepter/${jeton}/pdf`, `/devis/accepter/${jeton}/icone`]) {
+      for (const method of ["GET", "POST"]) {
+        const reponse = await proxy(new NextRequest(`http://localhost${chemin}`, { method }));
+        assert.equal(reponse.status, 200, chemin);
+        assert.equal(reponse.headers.get("x-middleware-rewrite"), null, chemin);
+        assert.equal(reponse.headers.get("location"), null, chemin);
+        assert.equal(transmis(reponse, ENTETE_ESPACE_CLIENT), "1", chemin);
+      }
+    }
+  } finally {
+    globalThis.fetch = fetchAvant;
+    if (gardees.url !== undefined) process.env.NEXT_PUBLIC_SUPABASE_URL = gardees.url;
+    if (gardees.cle !== undefined) process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = gardees.cle;
+    if (gardees.secret !== undefined) process.env.SUPABASE_SECRET_KEY = gardees.secret;
+  }
+  assert.equal(lectures, 0);
+});
+
+test("le proxy voit toute adresse sous /devis, images comprises, quelle que soit la casse (filet [[...reste]] jamais atteint)", () => {
+  // Le filtre de Next est une expression régulière sur le chemin entier.
+  const filtre = new RegExp(`^${config.matcher[0]}$`);
+  for (const chemin of ["/devis", "/devis/x", "/Devis/x.png", "/DEVIS/logo.jpg", "/devis/accepter/abc/x.webp", "/devis-x.svg", "/devis/accepter/" + "A".repeat(43) + "/icone"]) {
+    assert.ok(filtre.test(chemin), chemin);
+  }
+  // Et toujours rien de plus pour les images de l'équipe et les fichiers de Next.
+  for (const chemin of ["/icon.png", "/apple-icon.png", "/ambiance/x.jpg", "/_next/static/x.js"]) assert.equal(filtre.test(chemin), false, chemin);
+  assert.ok(filtre.test("/apple-touch-icon.png"));
+});
+
+test("aucun segment dynamique au premier niveau des adresses (il attraperait /_lien-introuvable sans bruit)", () => {
+  const app = fileURLToPath(new URL("./app", import.meta.url));
+  // Les groupes « (…) » ne comptent pas dans l'adresse : leurs dossiers sont aussi au premier niveau.
+  const premierNiveau = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.isDirectory())
+      .flatMap((e) => (/^\(.*\)$/.test(e.name) ? premierNiveau(join(dir, e.name)) : [e.name]));
+  const noms = premierNiveau(app);
+  assert.ok(noms.includes("devis") && noms.includes("login"), "les dossiers sont bien lus");
+  assert.deepEqual(noms.filter((n) => n.startsWith("[")), []);
 });

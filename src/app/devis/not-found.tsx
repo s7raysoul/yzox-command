@@ -1,7 +1,8 @@
 import { LienInvalide } from "./lien-invalide";
 
-// Page neutre de toutes les adresses sous /devis qui ne sont pas un lien valide (jeton inconnu, chemin mal recopié), avec
-// un code 404 : notFound() est appelé avant tout rendu (doc not-found.md). Titre et couleurs : ceux de la page qui l'appelle.
+// Filet de secours de [[...reste]] (jamais atteint, voir ce fichier) : la page neutre, jamais l'outil. Les vrais cas passent
+// ailleurs : adresse mal recopiée, par le proxy vers /_lien-introuvable (page introuvable racine, document complet) ; jeton
+// inconnu, par la page du devis elle-même.
 export default function DevisIntrouvable() {
   return <LienInvalide />;
 }

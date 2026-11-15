@@ -83,7 +83,8 @@ test("pages du client : aucun import, même indirect, de la marque, des pièces 
 test("en-tête du client : l'icône au logo seulement si l'entreprise en a un, le nom de l'entreprise sous l'icône", () => {
   const avec = teteClient({ titre: "Devis n° 1 de MS Charpente et Couverture SA", entreprise: "MS Charpente et Couverture SA", icone: "/devis/accepter/x/icone" });
   assert.deepEqual(avec.icons, { icon: [{ url: "/devis/accepter/x/icone", sizes: "180x180", type: "image/png" }], apple: [{ url: "/devis/accepter/x/icone", sizes: "180x180", type: "image/png" }] });
-  // Le titre seulement, comme avant le lot 9 : ni plein écran (« capable ») ni barre d'état.
+  // Seul le titre est donné, comme avant le lot 9. Next ajoute de lui-même « mobile-web-app-capable » et la barre d'état
+  // « default » (valeurs par défaut de appleWebApp) : le client reçoit les mêmes trois balises qu'avant le lot.
   assert.deepEqual(avec.appleWebApp, { title: "MS Charpente" });
   assert.equal(avec.manifest, undefined);
   assert.equal(avec.applicationName, undefined);
