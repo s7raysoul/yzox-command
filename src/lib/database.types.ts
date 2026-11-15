@@ -1356,6 +1356,12 @@ isOneToOne: true
               "codes": (string)[],"fiche": string,"nom": string
             }[]
                            },
+"note_lot_exclu_par_texte":
+{ Args: { "p_exclusions": Json,"p_lot": string,"p_raw": Json,"p_resume": string,"p_titre": string }; Returns: boolean
+                           },
+"note_lots_larges":
+{ Args: Record<PropertyKey, never>; Returns: (string)[]
+                           },
 "outcome_stats":
 { Args: { "p_since": string }; Returns: {
               "dimension": string,"key": string,"lost": number,"prepared": number,"quotes": number,"replies": number,"sent": number,"won": number,"won_amount": number

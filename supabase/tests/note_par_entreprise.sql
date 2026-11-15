@@ -34,13 +34,13 @@ insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data) v
 update public.profiles set role = 'membre' where id = 'e5a40000-0000-4000-8000-00000000e101';
 delete from public.profiles where id = 'e5a40000-0000-4000-8000-00000000e102';
 
--- N1 299 ; N2 2771 et 225.4 (une plâtrerie d'essai) ; N3 281.6 (carrelage) ; N4 inactive ; N5 283.9 (faux-plafonds
+-- N1 299 ; N2 2771 et 225.4 (une plâtrerie d'essai) ; N3 281.6 et 282.4 (carrelage) ; N4 inactive ; N5 283.9 (faux-plafonds
 -- d'essai) ; N6 224 (couverture) ; N7 299 dans un rayon de 1 km ; N8 299, petits chantiers seulement, sans appels
 -- d'offres ; N9 29 (plus large que N1).
 insert into public.companies (id, name, cfc_codes, cantons, is_active, radius_km, base_east, base_north, project_sizes, wants_public_tenders) values
   ('00000000-0000-4000-8000-0000000071a0', '[Essai] Note N1', '{299}', '{VD}', true, null, null, null, '{petit,moyen,grand}', true),
   ('00000000-0000-4000-8000-0000000071b0', '[Essai] Note N2', '{2771,225.4}', '{VD}', true, null, null, null, '{petit,moyen,grand}', true),
-  ('00000000-0000-4000-8000-0000000071c0', '[Essai] Note N3 carrelage', '{281.6}', '{VD}', true, null, null, null, '{petit,moyen,grand}', true),
+  ('00000000-0000-4000-8000-0000000071c0', '[Essai] Note N3 carrelage', '{281.6,282.4}', '{VD}', true, null, null, null, '{petit,moyen,grand}', true),
   ('00000000-0000-4000-8000-0000000071d0', '[Essai] Note N4 inactive', '{299}', '{VD}', false, null, null, null, '{petit,moyen,grand}', true),
   ('00000000-0000-4000-8000-0000000071e0', '[Essai] Note N5', '{283.9}', '{VD}', true, null, null, null, '{petit,moyen,grand}', true),
   ('00000000-0000-4000-8000-0000000071f0', '[Essai] Note N6 couverture', '{224}', '{VD}', true, null, null, null, '{petit,moyen,grand}', true),
@@ -112,6 +112,20 @@ from (values
 ) as x(n, taille, wt, pertinent, trades, err);
 update public.projects set title = '[Essai] Obturation coupe-feu des passages de câbles' where id = '00000000-0000-4000-8000-000000007225';
 
+-- Lots avec leurs libellés officiels : généraux (281, 282), chape, toiture plate seule, couverture et étanchéité.
+insert into public.projects (id, source, source_ref, kind, canton, commune, title, offer_deadline, raw)
+select ('00000000-0000-4000-8000-0000000072' || x.n)::uuid, 'simap', '[Essai] note ' || x.n, 'appel_offres', 'VD', 'Vevey', '[Essai] ' || x.titre,
+  now() + interval '20 days',
+  jsonb_build_object('detail', jsonb_build_object('procurement', jsonb_build_object('bkpCodes', x.lots::jsonb)))
+from (values
+  ('34', 'revêtements de sol', '[{"code": "281", "label": {"fr": "Revêtements de sol"}}]'),
+  ('35', 'chapes', '[{"code": "281", "label": {"fr": "Chapes"}}]'),
+  ('36', 'chapes', '[{"code": "281.0", "label": {"fr": "Chapes"}}]'),
+  ('37', 'parois', '[{"code": "282", "label": {"fr": "Revêtements de paroi"}}]'),
+  ('38', 'toiture plate', '[{"code": "224.1", "label": {"fr": "Couches d''étanchéité toitures plates"}}]'),
+  ('39', 'couverture et étanchéité', '[{"code": "222", "label": {"fr": "Ferblanterie"}}, {"code": "224", "label": {"fr": "Couverture"}}, {"code": "225", "label": {"fr": "Etanchéités et isolations spéciales"}}]')
+) as x(n, titre, lots);
+
 create function pg_temp.n(p text, c uuid) returns text language sql as $f$
   select coalesce(n.note::text, '-') || ' ' || n.motif from public.notes_par_entreprise n
   where n.project_id = ('00000000-0000-4000-8000-0000000072' || p)::uuid and n.company_id = c
@@ -159,14 +173,31 @@ begin
   assert pg_temp.n('18', n1) = '5 lot_metier', 'lot du métier, l''IA « possible » ne baisse rien : 5';
   assert pg_temp.n('19', n3) = '1 lot_autre_metier', 'autre lot : le plafond l''emporte sur les travaux d''intérieur';
   assert pg_temp.n('20', n2) = '1 lot_autre_metier', 'étanchéité (Düdingen) : ni l''IA ni le lot 225 (pas plus large que 225.4) ne comptent';
-  assert pg_temp.n('20', n6) = '4 lot_mixte', 'couverture avec de l''étanchéité dans le même marché : 4';
+  assert pg_temp.n('20', n6) = '5 lot_metier', 'couverture avec un lot 225 dans le même marché : 5, le lot 225 ne retire rien';
   assert pg_temp.n('21', n1) = '4 metier_exact', 'lots mélangés (hors du bâtiment) : ils ne commandent pas, l''IA décide';
   assert pg_temp.n('22', n1) = '5 metier_exact', 'appel d''offres sans lot : l''IA décide';
   assert pg_temp.n('30', n1) = '5 lot_metier', 'lot du métier sans analyse : la note du lot';
   assert pg_temp.n('07', n9) = '1 lot_autre_metier' and pg_temp.n('18', n9) = '1 lot_autre_metier',
     'sous-lot qui est le code d''une autre entreprise : pas pour la fiche plus large';
   assert pg_temp.n('33', n9) = '5 lot_metier', 'sous-lot que personne n''a de plus précis : pour la fiche plus large';
-  assert (pg_temp.r('33', n1)).raison = 'Appel d''offres pour un autre lot : 291, 292, 293, 294….', 'liste de lots coupée';
+  assert (pg_temp.r('33', n1)).raison = 'Appel d''offres pour d''autres lots : 291, 292, 293….', 'liste de lots coupée, au pluriel';
+
+  -- Lots généraux plus larges (281, 282) pour le carrelage, sauf la chape ; libellés en clair dans la raison.
+  assert pg_temp.n('34', n3) = '3 lot_large', 'lot 281 général : 3 pour le carrelage';
+  assert (pg_temp.r('34', n3)).raison = 'Lot officiel 281 Revêtements de sol : plus large que votre métier, il peut en faire partie.',
+    'raison du lot plus large, en clair';
+  assert pg_temp.n('35', n3) = '1 lot_autre_metier', 'lot 281 qui n''est que de la chape : 1';
+  assert pg_temp.n('36', n3) = '1 lot_autre_metier', 'lot 281.0 Chapes : 1';
+  assert pg_temp.n('37', n3) = '3 lot_large', 'lot 282 général : 3 pour le carrelage';
+  assert pg_temp.n('34', n1) = '1 lot_autre_metier', 'lot 281 général : rien pour une autre entreprise';
+  assert pg_temp.n('38', n6) = '1 lot_autre_metier'
+    and (pg_temp.r('38', n6)).raison = 'Appel d''offres pour un autre lot : 224.1 Couches d''étanchéité toitures plates.',
+    'toiture plate seule : 1, raison en clair';
+  assert pg_temp.n('39', n6) = '5 lot_metier' and (pg_temp.r('39', n6)).raison = 'Lot officiel 224 Couverture : votre métier.',
+    'couverture et étanchéité : 5, raison en clair';
+  assert (pg_temp.r('39', n2)).raison
+    = 'Appel d''offres pour d''autres lots : 222 Ferblanterie, 224 Couverture, 225 Etanchéités et isolations spéciales.',
+    'plafond : les lots en clair';
 
   -- Exclusions décidées par le patron.
   assert pg_temp.n('23', n6) = '1 lot_autre_metier', 'lot 224.1 seul : pas la couverture';
@@ -198,7 +229,7 @@ begin
   -- Entreprise inactive : rien ; chaque avis d'essai, chaque entreprise active.
   assert not exists (select 1 from public.notes_par_entreprise where company_id = n4), 'inactive : rien';
   assert (select count(*) from public.notes_par_entreprise where project_id::text like '00000000-0000-4000-8000-0000000072%')
-    = 33 * (select count(*) from public.companies where is_active), 'chaque avis, chaque entreprise active';
+    = 39 * (select count(*) from public.companies where is_active), 'chaque avis, chaque entreprise active';
   assert not exists (select 1 from pg_depend d join pg_rewrite w on w.oid = d.objid
                      where d.refobjid = 'public.notes_par_entreprise'::regclass and w.ev_class <> 'public.notes_par_entreprise'::regclass),
     'aucune vue ne lit encore la note';
