@@ -1,0 +1,29 @@
+-- Défaire la migration 20261115180000_note_par_entreprise (v4.0), en une seule transaction : retrait de la vue
+-- notes_par_entreprise, puis de la migration dans supabase_migrations.schema_migrations. Aucune donnée n'avait été écrite.
+--
+-- Ordre pour défaire toute la v4.0 : ce script d'abord, puis 20261115170000, 20261115160000, 20261115150000,
+-- 20261115140000, 20261115120000, 20261115110000, 20261115100000. Lancé quand une migration plus récente est en place, il
+-- s'arrête sur une erreur claire, sans rien changer.
+--
+-- Quand : seulement APRÈS avoir republié un code qui ne lit pas la vue (docs/deploiement.md, « Défaire »).
+--
+--   en ligne : psql "<chaîne de connexion de la base>" -v ON_ERROR_STOP=1 -f docs/defaire/20261115180000_note_par_entreprise.sql
+--   en local : docker exec -i supabase_db_yzox-command psql -U postgres -v ON_ERROR_STOP=1 < docs/defaire/20261115180000_note_par_entreprise.sql
+--
+-- Aucune méta-commande psql. Une erreur annule tout ; passé une deuxième fois, il ne change rien.
+
+begin;
+
+do $$
+begin
+  if exists (select 1 from supabase_migrations.schema_migrations where version > '20261115180000') then
+    raise exception 'une migration plus récente que 20261115180000 est en place : défaites-la d''abord';
+  end if;
+end;
+$$;
+
+drop view if exists public.notes_par_entreprise;
+
+delete from supabase_migrations.schema_migrations where version = '20261115180000';
+
+commit;
