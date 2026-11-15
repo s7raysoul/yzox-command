@@ -153,7 +153,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   const ligne = lu?.ligne ?? null;
   const jour = lu?.jour ?? fiche.jour;
   const { projet } = fiche;
-  const entreprises: EntrepriseCourte[] = lecture.actives.map((e) => ({ id: e.id, court: nomCourt({ name: e.name, short_name: e.short_name }), material: e.material }));
+  const entreprises: EntrepriseCourte[] = lecture.actives.map((e) => ({ id: e.id, court: nomCourt({ name: e.name, short_name: e.short_name }), nom: e.name, material: e.material }));
   const court = new Map(fiche.entreprises.map((e) => [e.id, nomCourt({ name: e.name, short_name: e.short_name })]));
   const noms = (ids: readonly string[]) => ids.flatMap((i) => (court.has(i) ? [court.get(i)!] : []));
   const listeNoms = (ids: readonly string[]) => {
@@ -187,7 +187,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   // « Remettre à trier » : proposé seulement si le serveur le juge possible (une décision du Tri, rien de parti ni d'engagé).
   // Une lecture manquée se dit à l'écran (carte « Décision ») : le bouton ne disparaît jamais en silence.
   const lectureReprise = fiche.decision
-    ? await lireReprises(supabase, [id]).catch((error: unknown) => {
+    ? await lireReprises(supabase, [id], choix?.id ?? null).catch((error: unknown) => {
         console.error("Chantier : lecture de la remise à trier", { projectId: id, erreur: (error as Error).message });
         return "illisible" as const;
       })
