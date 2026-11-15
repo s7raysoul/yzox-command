@@ -1,0 +1,52 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { baseName, isLocalBase, parseRelectureArgs } from "./relecture-args";
+
+const CODES = ["271", "281", "281.6", "282.4", "283.4"];
+const parse = (s: string) => parseRelectureArgs(s.split(" ").filter(Boolean), CODES);
+const error = (s: string) => {
+  const r = parse(s);
+  assert.equal(r.ok, false, s);
+  return r.ok ? "" : r.error;
+};
+
+test("options : l'incident du contrôle (--ecrire sans --sauvegarde) est refusé", () => {
+  assert.match(error("--fichier b.txt --complet --ecrire"), /--ecrire exige --sauvegarde/);
+});
+
+test("options : une option inconnue, mal écrite ou collée à sa valeur arrête tout", () => {
+  assert.match(error("--fichier a.txt --ajouter=281.6,282.4 --ecrire --sauvegarde /s"), /sans « = »/);
+  assert.match(error("--fichier a.txt --ajoute 281.6 --ecrire --sauvegarde /s"), /Option inconnue : --ajoute/);
+  assert.match(error("--fichier a.txt --complet extra"), /Argument inattendu : extra/);
+  assert.match(error("--fichier a.txt --ajouter --ecrire"), /--ajouter attend une valeur/);
+  assert.match(error("--fichier a.txt --complet --complet"), /deux fois/);
+  assert.match(error("--fichier a.txt --sauvegarde /a --sauvegarde /b --complet --ecrire"), /deux fois/);
+  assert.match(error("--fichier a.txt --ajouter 281.6,999"), /inconnus : 999/);
+});
+
+test("options : pour écrire, le mode est dit en toutes lettres, un seul", () => {
+  assert.match(error("--fichier a.txt --ecrire --sauvegarde /s"), /dites le mode en toutes lettres/);
+  assert.match(error("--fichier a.txt --complet --ajouter 281.6 --ecrire --sauvegarde /s"), /un seul mode/);
+  assert.match(error("--fichier a.txt --complet --ecrire --sauvegarde /s --fiche Charpente=214"), /--fiche ne sert qu'à l'aperçu/);
+  assert.match(error("--fichier a.txt --complet --sauvegarde /s"), /--sauvegarde ne sert qu'avec --ecrire/);
+  assert.match(error("--complet"), /Donnez la liste des chantiers/);
+});
+
+test("options : formes acceptées", () => {
+  assert.deepEqual(parse("--fichier a.txt --ajouter 281.6,282.4 --ecrire --sauvegarde /s"), {
+    ok: true,
+    args: { action: "relire", sources: { ids: [], fichiers: ["a.txt"] }, mode: "ajout", ajouter: ["281.6", "282.4"], ecrire: true, sauvegarde: "/s", fiches: [] },
+  });
+  const blanc = parse("--fichier b.txt --fiche Plâtrerie=271,283.2 --fiche Charpente=214");
+  assert.ok(blanc.ok && blanc.args.action === "relire" && blanc.args.mode === "complet" && !blanc.args.ecrire && blanc.args.fiches.length === 2);
+  assert.deepEqual(parse("--restaurer /s/x.json --forcer"), { ok: true, args: { action: "restaurer", fichier: "/s/x.json", forcer: true } });
+  assert.match(error("--restaurer /s/x.json --complet"), /ne se combine qu'avec --forcer/);
+  assert.match(error("--fichier a.txt --forcer"), /--forcer ne sert qu'avec --restaurer/);
+});
+
+test("base locale ou distante, et nom à retaper", () => {
+  assert.equal(isLocalBase("127.0.0.1:56321"), true);
+  assert.equal(isLocalBase("localhost:54321"), true);
+  assert.equal(isLocalBase("rfpyxplthdvhybsecnfl.supabase.co"), false);
+  assert.equal(baseName("rfpyxplthdvhybsecnfl.supabase.co"), "rfpyxplthdvhybsecnfl");
+});

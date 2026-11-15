@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { Tables } from "@/lib/database.types";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { CFC_CODES, OUTPUT_SCHEMA, SYSTEM_PROMPT, describeProject, type Analysis } from "./prompt";
+import { CFC_CODES, OUTPUT_SCHEMA, SYSTEM_PROMPT, describeProject, mergeDuplicateTrades, type Analysis } from "./prompt";
 
 // Modèle par défaut : Claude Opus 5.5. ANALYSIS_MODEL permet d'en choisir un autre (ex. claude-haiku-5-5).
 export const MODEL = process.env.ANALYSIS_MODEL || "claude-opus-5-5";
@@ -56,7 +56,7 @@ export async function analyzeOne(client: Anthropic, project: Project) {
     return { error: `Réponse incomplète (${response.stop_reason})`, usage, model: response.model };
   }
   const analysis = JSON.parse(text.text) as Analysis;
-  analysis.trades = analysis.trades.filter((t) => CFC_CODES.includes(t.cfc));
+  analysis.trades = mergeDuplicateTrades(analysis.trades.filter((t) => CFC_CODES.includes(t.cfc)));
   return { analysis, usage, model: response.model };
 }
 

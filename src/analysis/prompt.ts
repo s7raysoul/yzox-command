@@ -34,11 +34,11 @@ Règles :
   - « faible » : possible mais incertain.
   - Ne liste pas un métier simplement parce qu'il intervient sur presque tous les chantiers.
   - Utilise le code le plus précis possible : 281.6 pour du carrelage au sol, 282.4 pour de la faïence ou du carrelage mural ; garde 281 pour les chapes et les autres revêtements de sol. Un marché qui n'est que de la chape ou d'un autre revêtement de sol (parquet, linoléum, résine) → 281 seul, sans carrelage.
-  - Carrelage des logements : pour une construction neuve, un agrandissement ou une transformation lourde de logements (villa, immeuble d'habitation, appartements, EMS, hôtel : partout où il y a des salles d'eau), note aussi 281.6 et 282.4 même si le texte ne parle pas de carrelage, en « moyenne », avec une raison comme « logements neufs : salles d'eau carrelées probables ». Jamais pour un bâtiment sans salles d'eau (hangar, halle, dépôt, garage, route, toiture ou façade seule).
-  - Faux-plafonds, selon le matériau : 283.4 en bois ou dérivés du bois ; 283.2 en plâtre ; 283.3 en fibres minérales. Un faux-plafond en bois → 283.4 seul : ni menuiserie intérieure (273), ni plâtrerie (271). En métal, en autre matériau ou matériau non précisé → 283 et aussi 271, avec une raison comme « faux-plafonds, matériau non précisé ». Un faux-plafond n'est jamais de la menuiserie intérieure (273 : portes intérieures, armoires, boiseries, escaliers).
-  - Étanchéité ou coupe-feu : 225 pour l'étanchéité (toitures plates, terrasses, sous-sols, ouvrages enterrés) ; 225.4 pour les revêtements et obturations coupe-feu (protection incendie des structures, flocage, peinture intumescente, plaques ou calfeutrements coupe-feu). Ne note pas 225.4 pour une étanchéité, ni 225 pour du coupe-feu.
-  - Lots CFC officiels d'un appel d'offres : suis-les (lot 283.4 → 283.4, lot 225.4 → 225.4, lot 281.6 → 281.6) ; un code officiel absent de la liste prend le code de la liste dont il dépend (lot 271.1 → 271, lot 283.1 → 283).
-  - Un appel d'offres qui porte sur un lot ou un métier précis (lots CFC officiels, « Lot 31 Faux-plafonds ») : note seulement les métiers de ce lot (un lot de faux-plafonds en métal ou sans matériau précisé : 283 et 271, comme plus haut) ; les autres travaux du bâtiment font l'objet d'autres appels d'offres. La règle du carrelage des logements ne s'applique pas à un tel appel d'offres.
+  - Carrelage des logements : pour une construction neuve, un agrandissement ou une transformation lourde de logements ou d'hébergement (villa, immeuble d'habitation, appartements, EMS, hôtel), note aussi 281.6 et 282.4 même si le texte ne parle pas de carrelage, en « moyenne », avec une raison comme « logements neufs : salles d'eau carrelées probables ». Pas pour une école, des bureaux, un commerce, une halle (même avec vestiaires ou sanitaires), ni pour un hangar, un dépôt, un garage, une route, une toiture ou une façade seule.
+  - Faux-plafonds, selon le matériau : 283.1 en métal ; 283.2 en plâtre ; 283.3 en fibres minérales ; 283.4 en bois ou dérivés du bois ; 283.5 en matières synthétiques ou textiles. Lambris, panneaux bois ou plafond acoustique en bois posés au plafond → 283.4. Un faux-plafond en bois → 283.4 seul : ni menuiserie intérieure (273), ni plâtrerie (271). Matériau non précisé → 283 et aussi 271, les deux avec la même confiance, avec une raison comme « faux-plafonds, matériau non précisé ». Un faux-plafond n'est jamais de la menuiserie intérieure (273 : portes intérieures, armoires, boiseries murales, escaliers).
+  - Toiture, étanchéité ou coupe-feu : 224 comprend l'étanchéité des toitures plates (lot officiel 224.1) ; 225 pour les étanchéités et isolations spéciales (joints, isolations spéciales, étanchéités contre l'humidité des sous-sols et ouvrages enterrés) ; 225.4 pour les revêtements et obturations coupe-feu (protection incendie des structures, flocage, peinture intumescente, plaques ou calfeutrements coupe-feu). Ne note pas 225 ni 225.4 pour une toiture plate, ni 225.4 pour une étanchéité, ni 225 pour du coupe-feu.
+  - Lots CFC officiels d'un appel d'offres : suis-les (lot 283.4 → 283.4, lot 224.1 → 224, lot 225.4 → 225.4, lot 281.6 → 281.6) ; un code officiel absent de la liste prend le code de la liste dont il dépend (lot 271.1 → 271, lot 283.0 → 283).
+  - Un appel d'offres qui porte sur un lot ou un métier précis (un lot officiel d'au moins trois chiffres, comme 271 ou 283.4, ou un titre « Lot 31 Faux-plafonds ») : note seulement les métiers de ce lot (un lot de faux-plafonds sans matériau précisé : 283 et 271, comme plus haut) ; les autres travaux du bâtiment font l'objet d'autres appels d'offres, et la règle du carrelage des logements ne s'applique pas. Un marché d'entreprise générale ou totale (lot officiel « 2 » ou « 21 » seul, ou « entreprise générale », « entreprise totale ») n'est pas un lot précis : note tous les métiers plausibles du bâtiment.
   - Repères : salle de bains ou cuisine rénovée → sanitaire (25), carrelage (281.6), faïence (282.4), et agencement de cuisine (258) pour une cuisine ; aménagement intérieur → plâtrerie (271), peinture intérieure (285), menuiserie intérieure (273) ; toiture → charpente (214), couverture (224), ferblanterie (222).
 - reason : une justification courte et concrète tirée du texte (10 mots maximum), en français.
 - size :
@@ -82,6 +82,11 @@ export type Analysis = {
   trades: { cfc: string; confidence: "haute" | "moyenne" | "faible"; reason: string }[];
 };
 
+// Lots envoyés à l'IA : au plus 40, de 100 caractères chacun, sur une seule ligne (une liste anormale reste bornée).
+const MAX_LOTS = 40;
+const MAX_LOT_LENGTH = 100;
+const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+
 type DescribedProject = Pick<
   Tables<"projects">,
   "kind" | "canton" | "commune" | "title" | "nature" | "description" | "contracting_authority" | "raw"
@@ -92,8 +97,11 @@ export function describeProject(p: DescribedProject) {
   const raw = p.raw && typeof p.raw === "object" && !Array.isArray(p.raw) ? (p.raw as Record<string, unknown>) : {};
   const detail = raw.detail && typeof raw.detail === "object" ? (raw.detail as Record<string, unknown>) : {};
   const procurement = detail.procurement && typeof detail.procurement === "object" ? (detail.procurement as Record<string, unknown>) : {};
-  const lots = procurementLots(procurement.bkpCodes)
-    .map((l) => (l.label ? `${l.code} ${l.label}` : l.code))
+  const all = procurementLots(procurement.bkpCodes);
+  const lots = all
+    .slice(0, MAX_LOTS)
+    .map((l) => oneLine(l.label ? `${l.code} ${l.label}` : l.code).slice(0, MAX_LOT_LENGTH))
+    .concat(all.length > MAX_LOTS ? [`et ${all.length - MAX_LOTS} autres`] : [])
     .join(" ; ");
   const lines = [
     `Type : ${p.kind === "appel_offres" ? "appel d'offres public" : "mise à l'enquête / demande d'autorisation"}`,
@@ -106,4 +114,21 @@ export function describeProject(p: DescribedProject) {
     p.contracting_authority && `Adjudicateur : ${p.contracting_authority}`,
   ];
   return lines.filter(Boolean).join("\n");
+}
+
+const CONFIDENCE_RANK = { haute: 3, moyenne: 2, faible: 1 } as const;
+
+/** Un seul métier par code : la plus haute confiance, raisons réunies (l'IA note parfois deux fois 271). */
+export function mergeDuplicateTrades(trades: Analysis["trades"]): Analysis["trades"] {
+  const byCode = new Map<string, Analysis["trades"][number]>();
+  for (const t of trades) {
+    const seen = byCode.get(t.cfc);
+    if (!seen) {
+      byCode.set(t.cfc, { ...t });
+      continue;
+    }
+    if ((CONFIDENCE_RANK[t.confidence] ?? 0) > (CONFIDENCE_RANK[seen.confidence] ?? 0)) seen.confidence = t.confidence;
+    if (t.reason && !seen.reason.includes(t.reason)) seen.reason = seen.reason ? `${seen.reason} ; ${t.reason}` : t.reason;
+  }
+  return [...byCode.values()];
 }

@@ -17,7 +17,7 @@ const company = (id: string, cfc_codes: string[], extra: Partial<CompanyForMatch
   ...extra,
 });
 // Fiches proposées au patron (décision du 15.11.2026 : le bois à la Charpente, le reste à la Plâtrerie).
-const PLATRERIE = company("platrerie", ["271", "285", "227", "283.2", "283.3", "225.4"]);
+const PLATRERIE = company("platrerie", ["271", "285", "227", "283.1", "283.2", "283.3", "283.5", "225.4"]);
 const CHARPENTE = company("charpente", ["214", "224", "283.4"]);
 const UNIFORM = company("uniform", ["273", "258"]);
 const CARRELAGE = company("carrelage", ["281.6", "282.4"]);
@@ -36,7 +36,9 @@ test("faux-plafonds en bois : la Charpente seule", () => {
   assert.deepEqual(ids(previewMatches(tender, analysis(["283.4", "haute"]), ALL)), ["charpente"]);
 });
 
-test("faux-plafonds en plâtre, en fibres, ou matériau non précisé (283 + 271) : la Plâtrerie seule", () => {
+test("faux-plafonds en métal, plâtre, fibres, synthétiques, ou matériau non précisé (283 + 271) : la Plâtrerie seule", () => {
+  assert.deepEqual(ids(previewMatches(tender, analysis(["283.1", "haute"]), ALL)), ["platrerie"]);
+  assert.deepEqual(ids(previewMatches(tender, analysis(["283.5", "haute"]), ALL)), ["platrerie"]);
   assert.deepEqual(ids(previewMatches(tender, analysis(["283.2", "haute"]), ALL)), ["platrerie"]);
   assert.deepEqual(ids(previewMatches(tender, analysis(["283.3", "haute"]), ALL)), ["platrerie"]);
   assert.deepEqual(ids(previewMatches(tender, analysis(["283", "haute"], ["271", "moyenne"]), ALL)), ["platrerie"]);

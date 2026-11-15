@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { previewMatches, type CompanyForMatch } from "./apercu";
-import { diffMatches, formatTrades, isOutside, parseFicheOverride, parseIds, tradesAAjouter } from "./relecture";
+import { diffMatches, formatTrades, isOutside, parseFicheOverride, parseIds, restoreDecision, sameInstant, sameJson, tradesAAjouter } from "./relecture";
 
 const A = "32cf1e7c-05ef-45dc-b748-d73cc4737fbd";
 const B = "68ea7073-ea24-4b27-89e4-f7dda360c149";
@@ -92,4 +92,31 @@ test("ajout seulement : aucune entreprise ne perd un chantier ni ne baisse de sc
     gagnes += d.gagnes.length + d.changes.length;
   }
   assert.ok(gagnes > 200, `les essais doivent aussi faire gagner des chantiers (${gagnes})`);
+});
+
+test("ajout seulement : la raison du métier ajouté porte la trace de la relecture", () => {
+  assert.deepEqual(tradesAAjouter([], [t("281.6", "moyenne", "logements neufs")], ["281.6"], "(relecture du 15.11.2026)"), [
+    t("281.6", "moyenne", "logements neufs (relecture du 15.11.2026)"),
+  ]);
+});
+
+test("comparaisons : JSON sans ordre des clés, instants à la milliseconde", () => {
+  assert.equal(sameJson([{ cfc: "25", reason: "r", confidence: "haute" }], [{ confidence: "haute", cfc: "25", reason: "r" }]), true);
+  assert.equal(sameJson([{ cfc: "25" }, { cfc: "24" }], [{ cfc: "24" }, { cfc: "25" }]), false, "l'ordre des métiers compte");
+  assert.equal(sameInstant("2026-11-15T18:00:00.123+00:00", "2026-11-15T18:00:00.123Z"), true);
+  assert.equal(sameInstant("2026-11-06T18:14:59.09986+00:00", "2026-11-06T18:14:59.099+00:00"), true);
+  assert.equal(sameInstant("2026-11-06T18:14:59.100+00:00", "2026-11-06T18:14:59.099+00:00"), false);
+});
+
+test("remise : seulement une ligne encore telle que la relecture l'a écrite", () => {
+  const ancienne = { analyzed_at: "2026-11-06T10:00:00.000+00:00", trades: [t("281")] };
+  const prevue = { analyzed_at: "2026-11-06T10:00:00.000+00:00", trades: [t("281"), t("281.6")] };
+  const entry = { project_id: "p", ancienne: ancienne as never, prevue };
+  assert.equal(restoreDecision(prevue, entry), "remettre");
+  assert.equal(restoreDecision(ancienne, entry), "deja");
+  assert.equal(restoreDecision({ ...prevue, trades: [t("24")] }, entry), "laisser");
+  assert.equal(restoreDecision({ ...prevue, analyzed_at: "2026-11-16T05:00:00Z" }, entry), "laisser");
+  assert.equal(restoreDecision(null, entry), "laisser", "ligne disparue : rien n'est recréé sans --forcer");
+  assert.equal(restoreDecision(prevue, { ...entry, prevue: null }), "rien", "projet pas touché par la relecture");
+  assert.equal(restoreDecision(null, { project_id: "p", ancienne: null, prevue }), "deja", "pas d'analyse avant, aucune maintenant");
 });

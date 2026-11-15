@@ -8,16 +8,22 @@ import { previewMatches, type AnalysisForMatch, type CompanyForMatch, type Match
 import type { Analysis } from "./prompt";
 
 // Relecture ciblée : relance l'analyse de l'IA sur une liste précise de projets (identifiants). À blanc par défaut :
-// rien n'est écrit, la commande montre avant → après. En écriture : l'ancienne analyse est d'abord sauvegardée dans un
-// fichier hors du dépôt, toutes les réponses de l'IA sont obtenues avant la première écriture (une erreur arrête tout
-// sans rien écrire), puis seule la ligne project_analyses de chaque projet demandé change. Aucun brouillon, aucun
-// envoi : la commande ne lit que projects, companies, project_matches, et n'écrit que project_analyses.
+// rien n'est écrit, la commande montre avant → après. En écriture, dans l'ordre :
+//   1. récapitulatif (base, mode, nombre, sauvegarde) et confirmation (une base distante demande de retaper son nom) ;
+//   2. toutes les réponses de l'IA ; la première erreur arrête tout, rien n'est écrit ;
+//   3. contrôle : l'aperçu doit retrouver la vue project_matches sur l'analyse en place, sinon rien n'est écrit ;
+//   4. sauvegarde complète (ancienne ligne et ligne prévue de chaque projet), écrite avant la première écriture ;
+//   5. écriture conditionnelle ligne par ligne (refus si la ligne a changé depuis sa lecture) ;
+//   6. relecture de la vue et comparaison à la prévision.
+// Aucun brouillon, aucun envoi : la commande lit projects, companies, project_matches, offer_drafts, project_contacts,
+// project_triage, et n'écrit que project_analyses (les lignes demandées).
 //
 // Deux modes :
-//   - complet : la nouvelle analyse remplace l'ancienne (résumé, champs, tous les métiers) ;
+//   - complet : la nouvelle analyse remplace l'ancienne (résumé, champs, tous les métiers, date d'analyse neuve) ;
 //   - ajout (--ajouter 281.6,282.4) : de la réponse de l'IA, seuls les codes cités sont retenus, ajoutés aux métiers déjà
-//     notés ; tout le reste de l'analyse reste tel quel. Un projet où l'IA ne note aucun de ces codes n'est pas touché.
-//     Ajouter un métier ne peut faire perdre un chantier à aucune entreprise (vérifié avant d'écrire).
+//     notés ; tout le reste de la ligne (résumé, modèle, date…) reste tel quel. La raison d'un métier ajouté porte la
+//     trace « (relecture du JJ.MM.AAAA) ». Un projet où l'IA ne note aucun de ces codes n'est pas touché. Ajouter un
+//     métier ne peut faire perdre un chantier à aucune entreprise (vérifié avant d'écrire).
 
 type Project = Tables<"projects">;
 type AnalysisRow = Tables<"project_analyses">;
@@ -31,19 +37,13 @@ const CHUNK = 100;
 export const MAX_PROJECTS = 500;
 
 export type Sauvegarde = {
-  version: 2;
+  version: 3;
   mode: Mode;
   creeLe: string;
   base: string;
   modele: string;
-  /** ecriteLe et tradesEcrits : ce que la relecture a écrit (null si rien), pour ne remettre que ses propres lignes. */
-  projets: {
-    project_id: string;
-    ancienne: SavedRow | null;
-    ecriteLe: string | null;
-    tradesEcrits: Json | null;
-    reponse: Analysis | null;
-  }[];
+  /** ancienne : la ligne avant la relecture (null : pas d'analyse). prevue : ce que la relecture écrit (null : pas touché). */
+  projets: { project_id: string; ancienne: SavedRow | null; prevue: { analyzed_at: string; trades: Json } | null }[];
 };
 
 /** Identifiants d'une liste (virgules, espaces, retours à la ligne ; « # » commente la fin d'une ligne), sans doublon. */
@@ -72,14 +72,32 @@ export function parseFicheOverride(text: string): { company: string; codes: stri
   return codes.length ? { company: m[1].trim(), codes } : null;
 }
 
-/** Mode ajout : les métiers de la réponse dont le code est cité et pas encore noté (le premier de chaque code). */
-export function tradesAAjouter(anciens: readonly { cfc: string }[], reponse: readonly Trade[], codes: readonly string[]): Trade[] {
+/** JSON comparé sans tenir compte de l'ordre des clés (la base range les clés d'un jsonb à sa façon). */
+export function sameJson(a: unknown, b: unknown): boolean {
+  const canon = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(canon)
+      : v && typeof v === "object"
+        ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon((v as Record<string, unknown>)[k])]))
+        : v;
+  return JSON.stringify(canon(a)) === JSON.stringify(canon(b));
+}
+
+/** Même instant (la base garde les microsecondes, JavaScript les millisecondes). */
+export function sameInstant(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b) return a === b;
+  return Date.parse(a) === Date.parse(b);
+}
+
+/** Mode ajout : les métiers de la réponse dont le code est cité et pas encore noté (le premier de chaque code), avec la
+ *  trace de la relecture dans la raison. */
+export function tradesAAjouter(anciens: readonly { cfc: string }[], reponse: readonly Trade[], codes: readonly string[], trace = ""): Trade[] {
   const deja = new Set(anciens.map((t) => t.cfc));
   const out: Trade[] = [];
   for (const t of reponse) {
     if (!codes.includes(t.cfc) || deja.has(t.cfc)) continue;
     deja.add(t.cfc);
-    out.push({ cfc: t.cfc, confidence: t.confidence, reason: t.reason });
+    out.push({ cfc: t.cfc, confidence: t.confidence, reason: trace ? `${t.reason} ${trace}` : t.reason });
   }
   return out;
 }
@@ -101,6 +119,11 @@ export function diffMatches(avant: readonly MatchPreview[], apres: readonly Matc
       .filter((m) => before.has(m.company_id) && before.get(m.company_id)!.score !== m.score)
       .map((m) => ({ company_id: m.company_id, avant: before.get(m.company_id)!.score, apres: m.score })),
   };
+}
+
+export function sameMatches(a: readonly MatchPreview[], b: readonly MatchPreview[]) {
+  const key = (l: readonly MatchPreview[]) => l.map((m) => `${m.company_id}:${m.score}:${[...m.matched_cfc].sort().join("/")}`).sort().join("|");
+  return key(a) === key(b);
 }
 
 function tradesOf(row: { trades: unknown } | null): Trade[] {
@@ -125,17 +148,22 @@ function formatMatches(matches: readonly MatchPreview[], companies: readonly Com
     .join(", ");
 }
 
-function formatDiff(d: MatchDiff, companies: readonly CompanyForMatch[]): string[] {
+/** Ce qu'une entreprise a déjà sur un chantier : brouillon ou offre, message commun, décision du Tri. */
+type Engagements = Map<string, string[]>;
+const engagementKey = (projectId: string, companyId: string) => `${projectId}:${companyId}`;
+
+function formatDiff(projectId: string, d: MatchDiff, companies: readonly CompanyForMatch[], engagements: Engagements): string[] {
   const out: string[] = [];
   if (d.gagnes.length) out.push(`gagnent : ${formatMatches(d.gagnes, companies)}`);
-  if (d.perdus.length) out.push(`PERDENT : ${formatMatches(d.perdus, companies)}`);
+  if (d.perdus.length) {
+    out.push(`PERDENT : ${formatMatches(d.perdus, companies)}`);
+    for (const m of d.perdus) {
+      const e = engagements.get(engagementKey(projectId, m.company_id));
+      if (e?.length) out.push(`  ⚠ ${companyName(companies, m.company_id)} a déjà sur ce chantier : ${e.join(" ; ")}`);
+    }
+  }
   for (const c of d.changes) out.push(`score : ${companyName(companies, c.company_id)} ${c.avant} → ${c.apres}`);
   return out.length ? out : ["aucune entreprise ne gagne ni ne perd ce projet"];
-}
-
-function sameMatches(a: readonly MatchPreview[], b: readonly MatchPreview[]) {
-  const key = (l: readonly MatchPreview[]) => l.map((m) => `${m.company_id}:${m.score}:${m.matched_cfc.join("/")}`).sort().join("|");
-  return key(a) === key(b);
 }
 
 async function inChunks<T>(ids: string[], load: (chunk: string[]) => Promise<T[]>): Promise<T[]> {
@@ -144,19 +172,26 @@ async function inChunks<T>(ids: string[], load: (chunk: string[]) => Promise<T[]
   return out;
 }
 
+function zurichDate(d = new Date()) {
+  return new Intl.DateTimeFormat("fr-CH", { timeZone: "Europe/Zurich", day: "2-digit", month: "2-digit", year: "numeric" }).format(d);
+}
+
 type Options = {
   ids: string[];
   ecrire: boolean;
-  sauvegardeDir: string;
+  /** Obligatoire en écriture (aucun dossier par défaut). */
+  sauvegardeDir: string | null;
   repoRoot: string;
-  /** Mode ajout : codes à retenir de la réponse de l'IA. Absent : relecture complète. */
-  ajouter?: string[];
+  /** Mode ajout : codes à retenir de la réponse de l'IA. null : relecture complète. */
+  ajouter: string[] | null;
   fiches?: { company: string; codes: string[] }[];
+  /** Appelé en écriture avec le récapitulatif, avant tout appel à l'IA : false arrête tout. */
+  confirmer?: (recap: string[]) => Promise<boolean>;
   log?: (message: string) => void;
 };
 
 /** Relance l'analyse des projets demandés. Renvoie le code de sortie (0 : tout va bien). */
-export async function relire({ ids, ecrire, sauvegardeDir, repoRoot, ajouter, fiches = [], log = console.log }: Options): Promise<number> {
+export async function relire({ ids, ecrire, sauvegardeDir, repoRoot, ajouter, fiches = [], confirmer, log = console.log }: Options): Promise<number> {
   const mode: Mode = ajouter ? "ajout" : "complet";
   if (ids.length === 0) {
     log("Aucun identifiant de projet.");
@@ -166,19 +201,20 @@ export async function relire({ ids, ecrire, sauvegardeDir, repoRoot, ajouter, fi
     log(`${ids.length} projets demandés : au plus ${MAX_PROJECTS} par passage.`);
     return 1;
   }
-  if (ajouter && ajouter.length === 0) {
-    log("--ajouter attend au moins un code (ex. --ajouter 281.6,282.4).");
+  if (ecrire && (!sauvegardeDir || !confirmer)) {
+    log("Écriture refusée : il faut un dossier de sauvegarde et une confirmation.");
     return 1;
   }
   if (ecrire && fiches.length > 0) {
     log("--fiche ne sert qu'à l'aperçu à blanc : en écriture, la pertinence est relue dans la base.");
     return 1;
   }
-  if (ecrire && !isOutside(sauvegardeDir, repoRoot)) {
+  if (ecrire && !isOutside(sauvegardeDir!, repoRoot)) {
     log(`Le dossier de sauvegarde doit être hors du dépôt : ${sauvegardeDir}`);
     return 1;
   }
 
+  const host = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).host;
   const supabase = createAdminClient();
 
   const projects = await inChunks(ids, async (chunk) => {
@@ -193,12 +229,13 @@ export async function relire({ ids, ecrire, sauvegardeDir, repoRoot, ajouter, fi
   }
   const byId = new Map(projects.map((p) => [p.id, p]));
 
-  const oldRows = await inChunks(ids, async (chunk) => {
-    const { data, error } = await supabase.from("project_analyses").select("*").in("project_id", chunk);
-    if (error) throw new Error(error.message);
-    return (data ?? []) as AnalysisRow[];
-  });
-  const oldById = new Map(oldRows.map((r) => [r.project_id, r]));
+  const readAnalyses = () =>
+    inChunks(ids, async (chunk) => {
+      const { data, error } = await supabase.from("project_analyses").select("*").in("project_id", chunk);
+      if (error) throw new Error(error.message);
+      return (data ?? []) as AnalysisRow[];
+    });
+  const oldById = new Map((await readAnalyses()).map((r) => [r.project_id, r]));
 
   // Mode ajout : il faut une analyse en place à compléter.
   const sansAnalyse = mode === "ajout" ? ids.filter((id) => !oldById.get(id) || oldById.get(id)!.error !== null) : [];
@@ -237,34 +274,55 @@ export async function relire({ ids, ecrire, sauvegardeDir, repoRoot, ajouter, fi
     return override ? { ...c, cfc_codes: override.codes } : c;
   });
 
-  // 1. Sauvegarde, avant tout appel et toute écriture. « wx » : un fichier existant n'est jamais écrasé.
-  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const backupPath = resolve(sauvegardeDir, `relecture-${mode}-${stamp}.json`);
-  const backup: Sauvegarde = {
-    version: 2,
-    mode,
-    creeLe: new Date().toISOString(),
-    base: new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).host,
-    modele: MODEL,
-    projets: ids.map((id) => {
-      const row = oldById.get(id);
-      let ancienne: SavedRow | null = null;
-      if (row) {
-        const { cle_resume: _ignored, ...saved } = row;
-        void _ignored;
-        ancienne = saved;
-      }
-      return { project_id: id, ancienne, ecriteLe: null, tradesEcrits: null, reponse: null };
-    }),
+  // Ce que chaque entreprise a déjà sur ces chantiers (pour signaler une perte qui coûterait un travail en cours).
+  const engagements: Engagements = new Map();
+  const note = (projectId: string, companyId: string, text: string) => {
+    const k = engagementKey(projectId, companyId);
+    engagements.set(k, [...(engagements.get(k) ?? []), text]);
   };
-  const saveBackup = (flag: "wx" | "w") => writeFileSync(backupPath, JSON.stringify(backup, null, 2), { flag });
-  if (ecrire) {
-    mkdirSync(dirname(backupPath), { recursive: true });
-    saveBackup("wx");
-    log(`Ancienne analyse sauvegardée : ${backupPath}`);
+  for (const d of await inChunks(ids, async (chunk) => {
+    const { data, error } = await supabase.from("offer_drafts").select("project_id, company_id, kind, status").in("project_id", chunk);
+    if (error) throw new Error(error.message);
+    return data ?? [];
+  })) {
+    note(d.project_id, d.company_id, `${d.kind === "offre" ? "une offre" : "une lettre"} (${d.status})`);
+  }
+  for (const c of await inChunks(ids, async (chunk) => {
+    const { data, error } = await supabase.from("project_contacts").select("project_id, company_ids, status").in("project_id", chunk);
+    if (error) throw new Error(error.message);
+    return data ?? [];
+  })) {
+    for (const id of c.company_ids ?? []) note(c.project_id, id, `un message commun (${c.status})`);
+  }
+  for (const t of await inChunks(ids, async (chunk) => {
+    const { data, error } = await supabase.from("project_triage").select("project_id, company_ids, decision").in("project_id", chunk);
+    if (error) throw new Error(error.message);
+    return data ?? [];
+  })) {
+    for (const id of t.company_ids ?? []) note(t.project_id, id, `une décision du Tri (${t.decision})`);
   }
 
+  // 1. Récapitulatif et confirmation, avant tout appel à l'IA.
   const modeLabel = mode === "ajout" ? `ajout de ${ajouter!.join(", ")} seulement` : "relecture complète";
+  if (ecrire) {
+    const recap = [
+      "Récapitulatif avant écriture :",
+      `  base visée : ${host}`,
+      `  mode : ${modeLabel}`,
+      `  chantiers : ${ids.length}`,
+      `  dossier de sauvegarde : ${resolve(sauvegardeDir!)}`,
+      `  modèle : ${MODEL}`,
+      mode === "complet"
+        ? "  à savoir : chaque analyse prend une date neuve ; le récapitulatif du matin et l'alerte annonceront ces chantiers comme nouveaux, et la tâche de 5 h 45 peut préparer des brouillons pour les entreprises qui les gagnent."
+        : "  à savoir : la date d'analyse ne change pas (pas annoncés comme nouveaux), mais la tâche de 5 h 45 peut préparer des brouillons pour les entreprises qui gagnent un chantier.",
+    ];
+    for (const line of recap) log(line);
+    if (!(await confirmer!(recap))) {
+      log("Pas confirmé : rien n'est fait.");
+      return 1;
+    }
+  }
+
   log(`${ids.length} projet(s), ${modeLabel}, avec ${MODEL}${ecrire ? "" : " — à blanc, rien n'est écrit"}`);
   if (fiches.length) log(`Fiches essayées en mémoire : ${fiches.map((f) => `${f.company} = ${f.codes.join(", ")}`).join(" ; ")}`);
 
@@ -307,8 +365,17 @@ export async function relire({ ids, ecrire, sauvegardeDir, repoRoot, ajouter, fi
   }
 
   // 3. Ce qui serait écrit, et avant → après.
-  type Plan = { id: string; row: TablesInsert<"project_analyses"> | null; trades: Trade[] | null; diff: MatchDiff };
+  type Plan = {
+    id: string;
+    /** Mode complet : la nouvelle ligne. Mode ajout : null. */
+    row: TablesInsert<"project_analyses"> | null;
+    /** Mode ajout : les métiers complétés. Mode complet : null. */
+    trades: Trade[] | null;
+    /** Pertinence attendue après écriture, avec les fiches en base (comparée à la vue après écriture). */
+    expected: MatchPreview[];
+  };
   const plans: Plan[] = [];
+  const trace = `(relecture du ${zurichDate()})`;
   let divergences = 0;
   const gains = new Map<string, number>();
   const pertes = new Map<string, number>();
@@ -327,35 +394,34 @@ export async function relire({ ids, ecrire, sauvegardeDir, repoRoot, ajouter, fi
     log(`  avant : ${formatTrades(tradesOf(old))}`);
     log(`          → ${formatMatches(viewBefore, companies)}`);
 
-    let plan: Plan;
+    let shown: MatchPreview[];
     if (mode === "ajout") {
-      const ajouts = tradesAAjouter(tradesOf(old), r.analysis.trades, ajouter!);
+      const ajouts = tradesAAjouter(tradesOf(old), r.analysis.trades, ajouter!, trace);
       if (ajouts.length === 0) {
         log(`  rien à ajouter : l'IA ne note aucun de ${ajouter!.join(", ")} (ou il y est déjà) ; projet pas touché`);
-        plans.push({ id, row: null, trades: null, diff: { gagnes: [], perdus: [], changes: [] } });
         continue;
       }
       const merged = [...tradesOf(old), ...ajouts];
       for (const t of ajouts) log(`  ajout : ${t.cfc} ${t.confidence} : ${t.reason}`);
       // Garantie du mode : avec les fiches en base, aucune entreprise ne perd le projet ni ne baisse de score.
-      const after = previewMatches(p, { ...oldForMatch!, trades: merged }, companies);
-      const guard = diffMatches(previewMatches(p, oldForMatch, companies), after);
+      const expected = previewMatches(p, { ...oldForMatch!, trades: merged }, companies);
+      const guard = diffMatches(previewMatches(p, oldForMatch, companies), expected);
       if (guard.perdus.length || guard.changes.some((c) => c.apres < c.avant)) {
         log(`Arrêt : l'ajout ferait perdre ce projet à une entreprise (${id}) ; rien n'est écrit.`);
         return 1;
       }
-      const shown = fiches.length ? previewMatches(p, { ...oldForMatch!, trades: merged }, triedCompanies) : after;
-      plan = { id, row: null, trades: merged, diff: diffMatches(viewBefore, shown) };
+      shown = fiches.length ? previewMatches(p, { ...oldForMatch!, trades: merged }, triedCompanies) : expected;
+      plans.push({ id, row: null, trades: merged, expected });
     } else {
       log(`  après : ${formatTrades(r.analysis.trades)}`);
       for (const t of r.analysis.trades) log(`          · ${t.cfc} ${t.confidence} : ${t.reason}`);
       const newForMatch = { error: null, is_relevant_work: r.analysis.is_relevant_work, size: r.analysis.size, trades: r.analysis.trades };
-      const after = previewMatches(p, newForMatch, triedCompanies);
-      log(`          → ${formatMatches(after, triedCompanies)}`);
-      plan = {
+      shown = previewMatches(p, newForMatch, triedCompanies);
+      log(`          → ${formatMatches(shown, triedCompanies)}`);
+      plans.push({
         id,
         trades: null,
-        diff: diffMatches(viewBefore, after),
+        expected: previewMatches(p, newForMatch, companies),
         row: {
           project_id: id,
           model: r.model,
@@ -369,17 +435,16 @@ export async function relire({ ids, ecrire, sauvegardeDir, repoRoot, ajouter, fi
           error: null,
           analyzed_at: new Date().toISOString(),
         },
-      };
+      });
     }
-    for (const line of formatDiff(plan.diff, triedCompanies)) log(`  ${line}`);
-    for (const m of plan.diff.gagnes) gains.set(m.company_id, (gains.get(m.company_id) ?? 0) + 1);
-    for (const m of plan.diff.perdus) pertes.set(m.company_id, (pertes.get(m.company_id) ?? 0) + 1);
-    plans.push(plan);
+    const diff = diffMatches(viewBefore, shown);
+    for (const line of formatDiff(id, diff, triedCompanies, engagements)) log(`  ${line}`);
+    for (const m of diff.gagnes) gains.set(m.company_id, (gains.get(m.company_id) ?? 0) + 1);
+    for (const m of diff.perdus) pertes.set(m.company_id, (pertes.get(m.company_id) ?? 0) + 1);
   }
 
-  const toWrite = plans.filter((x) => x.row || x.trades);
   log("");
-  log(`Bilan : ${toWrite.length} projet(s) à écrire, ${plans.length - toWrite.length} pas touché(s)${fiches.length ? " (pertinence avec les fiches essayées)" : ""}.`);
+  log(`Bilan : ${plans.length} projet(s) à écrire, ${ids.length - plans.length} pas touché(s)${fiches.length ? " (pertinence avec les fiches essayées)" : ""}.`);
   for (const c of triedCompanies) {
     const g = gains.get(c.id) ?? 0;
     const l = pertes.get(c.id) ?? 0;
@@ -388,6 +453,10 @@ export async function relire({ ids, ecrire, sauvegardeDir, repoRoot, ajouter, fi
   if (divergences > 0) {
     log(`Attention : pour ${divergences} projet(s), l'aperçu ne retrouve pas la vue project_matches sur l'analyse en place ;`);
     log("la règle de la vue a peut-être changé (src/analysis/apercu.ts doit la suivre).");
+    if (ecrire) {
+      log(`Rien n'est écrit tant que l'aperçu et la vue ne s'accordent pas${costLine}.`);
+      return 1;
+    }
   }
 
   if (!ecrire) {
@@ -395,62 +464,118 @@ export async function relire({ ids, ecrire, sauvegardeDir, repoRoot, ajouter, fi
     log(`À blanc : rien n'a été écrit${costLine}.`);
     return 0;
   }
+  if (plans.length === 0) {
+    log(`Rien à écrire${costLine}.`);
+    return 0;
+  }
 
-  // 4. Écriture, ligne par ligne ; chaque ligne écrite est notée dans la sauvegarde pour pouvoir la remettre.
+  // 4. Sauvegarde complète avant la première écriture. « wx » : un fichier existant n'est jamais écrasé.
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const backupPath = resolve(sauvegardeDir!, `relecture-${mode}-${stamp}.json`);
+  const planById = new Map(plans.map((x) => [x.id, x]));
+  const backup: Sauvegarde = {
+    version: 3,
+    mode,
+    creeLe: new Date().toISOString(),
+    base: host,
+    modele: MODEL,
+    projets: ids.map((id) => {
+      const row = oldById.get(id);
+      let ancienne: SavedRow | null = null;
+      if (row) {
+        const { cle_resume: _ignored, ...saved } = row;
+        void _ignored;
+        ancienne = saved;
+      }
+      const plan = planById.get(id);
+      const prevue = !plan
+        ? null
+        : plan.row
+          ? { analyzed_at: plan.row.analyzed_at!, trades: plan.row.trades as Json }
+          : { analyzed_at: row!.analyzed_at, trades: plan.trades as Json };
+      return { project_id: id, ancienne, prevue };
+    }),
+  };
+  mkdirSync(dirname(backupPath), { recursive: true });
+  writeFileSync(backupPath, JSON.stringify(backup, null, 2), { flag: "wx" });
+  log("");
+  log(`Sauvegarde complète écrite avant toute écriture : ${backupPath}`);
+
+  // 5. Écriture conditionnelle, ligne par ligne.
   let written = 0;
-  for (const plan of toWrite) {
+  for (const plan of plans) {
     const old = oldById.get(plan.id) ?? null;
-    const entry = backup.projets.find((x) => x.project_id === plan.id)!;
     const interrupted = (message: string) => {
       log("");
       log(`Écriture interrompue sur ${plan.id} : ${message}`);
       log(`${written} analyse(s) écrite(s). Pour les remettre : pnpm reanalyze --restaurer ${backupPath}`);
       return 1;
     };
-    let saved: { analyzed_at: string; trades: Json } | null;
-    if (plan.trades) {
-      // Mode ajout : seuls les métiers changent, et seulement si la ligne n'a pas bougé depuis la lecture.
-      const { data, error } = await supabase
-        .from("project_analyses")
-        .update({ trades: plan.trades })
-        .eq("project_id", plan.id)
-        .eq("analyzed_at", old!.analyzed_at)
-        .select("analyzed_at, trades")
-        .maybeSingle();
-      if (error) return interrupted(error.message);
-      if (!data) return interrupted("l'analyse a changé depuis sa lecture");
-      saved = data;
-    } else {
-      const { data, error } = await supabase.from("project_analyses").upsert(plan.row!).select("analyzed_at, trades").single();
-      if (error) return interrupted(error.message);
-      saved = data;
-    }
-    entry.ecriteLe = saved.analyzed_at;
-    entry.tradesEcrits = saved.trades;
-    entry.reponse = results.get(plan.id)!.analysis;
-    saveBackup("w");
+    // La ligne doit être restée telle qu'à sa lecture (date et métiers).
+    const { data: now, error: readError } = await supabase
+      .from("project_analyses")
+      .select("analyzed_at, trades")
+      .eq("project_id", plan.id)
+      .maybeSingle();
+    if (readError) return interrupted(readError.message);
+    const unchanged = old ? now !== null && sameInstant(now.analyzed_at, old.analyzed_at) && sameJson(now.trades, old.trades) : now === null;
+    if (!unchanged) return interrupted("l'analyse a changé depuis sa lecture");
+
+    const values = plan.trades ? { trades: plan.trades } : plan.row!;
+    const result = old
+      ? await supabase.from("project_analyses").update(values).eq("project_id", plan.id).eq("analyzed_at", old.analyzed_at).select("project_id")
+      : await supabase.from("project_analyses").insert(plan.row!).select("project_id");
+    if (result.error) return interrupted(result.error.message);
+    if (!result.data || result.data.length !== 1) return interrupted("l'analyse a changé pendant l'écriture");
     written++;
   }
 
+  // 6. La vue relue doit retrouver la prévision.
   const afterView = await readView();
   log("");
   log("Pertinence après écriture (vue project_matches) :");
-  for (const plan of toWrite) {
-    log(`  ${byId.get(plan.id)!.commune ?? "?"} [${plan.id}] → ${formatMatches(viewOf(plan.id, afterView), companies)}`);
+  let ecarts = 0;
+  for (const plan of plans) {
+    const actual = viewOf(plan.id, afterView);
+    const ok = sameMatches(actual, plan.expected);
+    if (!ok) ecarts++;
+    log(`  ${byId.get(plan.id)!.commune ?? "?"} [${plan.id}] → ${formatMatches(actual, companies)}${ok ? "" : `  ≠ prévu : ${formatMatches(plan.expected, companies)}`}`);
   }
+  log(ecarts === 0 ? "La vue retrouve exactement la prévision pour chaque chantier écrit." : `Attention : ${ecarts} chantier(s) où la vue diffère de la prévision.`);
   log("");
   log(`✓ ${written} analyse(s) ${mode === "ajout" ? "complétée(s)" : "remplacée(s)"}${costLine}.`);
   log(`Pour revenir en arrière : pnpm reanalyze --restaurer ${backupPath}`);
-  return 0;
+  return ecarts === 0 ? 0 : 1;
 }
 
-/** Remet l'ancienne analyse des projets d'une sauvegarde. Une analyse qui a bougé depuis la relecture n'est pas écrasée,
- *  sauf avec forcer. Mode complet : un projet qui n'avait pas d'analyse avant la relecture la perd (il sera réanalysé
- *  normalement). Mode ajout : seuls les métiers sont remis. */
+/** Décision de remise pour une ligne : remettre (c'est encore ce que la relecture a écrit), déjà comme avant, ou laissée
+ *  (elle a bougé depuis : une autre écriture est passée). Module pur. */
+export function restoreDecision(
+  current: { analyzed_at: string; trades: unknown } | null,
+  entry: Sauvegarde["projets"][number],
+): "remettre" | "deja" | "laisser" | "rien" {
+  if (!entry.prevue) return "rien";
+  const is = (x: { analyzed_at: string; trades: unknown } | null) =>
+    current === null ? x === null : x !== null && sameInstant(current.analyzed_at, x.analyzed_at) && sameJson(current.trades, x.trades);
+  if (is(entry.ancienne)) return "deja";
+  if (is(entry.prevue)) return "remettre";
+  return "laisser";
+}
+
+/** Remet l'ancienne analyse des projets d'une sauvegarde. Seules les lignes encore telles que la relecture les a écrites
+ *  sont remises (avec forcer : aussi celles qui ont bougé depuis). Mode complet : un projet qui n'avait pas d'analyse la
+ *  perd (il sera réanalysé normalement). Mode ajout : seuls les métiers sont remis. */
 export async function restaurer({ path, forcer = false, log = console.log }: { path: string; forcer?: boolean; log?: (m: string) => void }) {
-  const backup = JSON.parse(readFileSync(path, "utf8")) as Sauvegarde;
-  if (backup.version !== 2 || !Array.isArray(backup.projets) || !["complet", "ajout"].includes(backup.mode)) {
-    log("Fichier de sauvegarde inconnu.");
+  let backup: Sauvegarde;
+  try {
+    backup = JSON.parse(readFileSync(path, "utf8")) as Sauvegarde;
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    log(code === "ENOENT" ? `Fichier de sauvegarde introuvable : ${path}` : `Fichier de sauvegarde illisible : ${path}`);
+    return 1;
+  }
+  if (backup.version !== 3 || !Array.isArray(backup.projets) || !["complet", "ajout"].includes(backup.mode)) {
+    log("Fichier de sauvegarde inconnu (version ou mode).");
     return 1;
   }
   const host = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).host;
@@ -460,20 +585,22 @@ export async function restaurer({ path, forcer = false, log = console.log }: { p
   }
   const supabase = createAdminClient();
   let restored = 0;
+  let deja = 0;
   let skipped = 0;
   for (const entry of backup.projets) {
-    if (!entry.ecriteLe) continue; // jamais écrite par la relecture
+    if (!entry.prevue) continue;
     const { data: current, error } = await supabase
       .from("project_analyses")
       .select("analyzed_at, trades")
       .eq("project_id", entry.project_id)
       .maybeSingle();
     if (error) throw new Error(error.message);
-    const unchanged =
-      current !== null &&
-      current.analyzed_at === entry.ecriteLe &&
-      JSON.stringify(current.trades) === JSON.stringify(entry.tradesEcrits);
-    if (current && !unchanged && !forcer) {
+    const decision = restoreDecision(current, entry);
+    if (decision === "deja") {
+      deja++;
+      continue;
+    }
+    if (decision === "laisser" && !forcer) {
       log(`Laissé tel quel (l'analyse a bougé depuis la relecture) : ${entry.project_id}`);
       skipped++;
       continue;
@@ -490,6 +617,11 @@ export async function restaurer({ path, forcer = false, log = console.log }: { p
     }
     restored++;
   }
-  log(`✓ ${restored} analyse(s) remise(s) comme avant la relecture${skipped ? `, ${skipped} laissée(s) telle(s) quelle(s)` : ""}.`);
+  log(
+    `✓ ${restored} analyse(s) remise(s) comme avant la relecture` +
+      (deja ? `, ${deja} déjà comme avant` : "") +
+      (skipped ? `, ${skipped} laissée(s) telle(s) quelle(s)` : "") +
+      ".",
+  );
   return 0;
 }

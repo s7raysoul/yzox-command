@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { cfcGroup } from "./cfc-group";
 
 test("devis : un poste de faux-plafonds reste sous « Faux-plafonds », quel que soit le sous-code de matériau", () => {
-  for (const code of ["283", "283.2", "283.3", "283.4", "283.41", "283.1"]) {
+  for (const code of ["283", "283.0", "283.1", "283.2", "283.3", "283.4", "283.41", "283.5"]) {
     assert.deepEqual(cfcGroup(code), { code: "283", label: "Faux-plafonds" }, code);
   }
 });

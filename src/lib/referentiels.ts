@@ -66,9 +66,11 @@ export const CFC_GROUPS = [
       { code: "281.6", label: "Carrelage (sols)" },
       { code: "282.4", label: "Faïence et carrelage mural" },
       { code: "283", label: "Faux-plafonds" },
+      { code: "283.1", label: "Faux-plafonds en métal" },
       { code: "283.2", label: "Faux-plafonds en plâtre" },
       { code: "283.3", label: "Faux-plafonds en fibres minérales" },
       { code: "283.4", label: "Faux-plafonds en bois" },
+      { code: "283.5", label: "Faux-plafonds en matières synthétiques ou textiles" },
       { code: "285", label: "Peinture intérieure" },
       { code: "287", label: "Nettoyage" },
     ],
@@ -79,10 +81,11 @@ export const CFC_GROUPS = [
   },
 ] as const;
 
-// Sous-codes de matériau des faux-plafonds (CFC officiels, libellés de simap : 283.2 plâtre, 283.3 fibres minérales, 283.4
-// bois et dérivés du bois). Ils servent au tri et aux fiches (décision du patron du 15.11.2026 : le bois va à la Charpente,
-// le reste à la Plâtrerie), pas au rangement d'un devis : un poste 283.x reste sous « Faux-plafonds » (cfcGroup).
-export const CFC_MATERIAUX_FAUX_PLAFONDS: readonly string[] = ["283.2", "283.3", "283.4"];
+// Sous-codes de matériau des faux-plafonds, ceux du CFC officiel (CRB, BKP 2017 : 283.1 métal, 283.2 plâtre, 283.3 fibres
+// minérales, 283.4 bois et dérivés du bois, 283.5 matières synthétiques, textiles ; 283.0 « échafaudages » n'est pas un
+// matériau). Ils servent au tri et aux fiches (décision du patron du 15.11.2026 : le bois va à la Charpente, le reste à la
+// Plâtrerie), pas au rangement d'un devis : un poste 283.x reste sous « Faux-plafonds » (cfcGroup).
+export const CFC_MATERIAUX_FAUX_PLAFONDS: readonly string[] = ["283.1", "283.2", "283.3", "283.4", "283.5"];
 
 export const CFC_LABELS: Record<string, string> = Object.fromEntries(
   CFC_GROUPS.flatMap((g) => g.codes.map((c) => [c.code, c.label])),
