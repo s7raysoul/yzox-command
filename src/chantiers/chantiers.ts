@@ -561,9 +561,18 @@ export type DecisionLue = { decision: string; raison: string | null; jusqua: str
  * « Gardé pour Charpente, lettre prête à relire », « Lettre postée le 12 novembre, relance à faire », « Écarté : trop loin ».
  * noms : les noms courts des entreprises de la ligne.
  */
-export function phraseEtat(l: LigneChantier, aujourdhui: string, noms: string, decision: DecisionLue = null, raison: (code: string) => string | null = () => null): string {
+export function phraseEtat(
+  l: LigneChantier,
+  aujourdhui: string,
+  noms: string,
+  decision: DecisionLue = null,
+  raison: (code: string) => string | null = () => null,
+  /** Le délai est déjà dit en pastille juste dessous : la phrase ne le répète pas (une fois en haut, une fois dans le détail). */
+  sansDelai = false,
+): string {
   const offre = l.sorte === "appel_offres";
   if (l.etape === "nouveau") {
+    if (sansDelai) return [sorteEnClair(l), offre ? "pas encore décidé" : "pas encore trié"].filter(Boolean).join(", ");
     if (offre) {
       const quand = quandCourt(jourDelaiOffre(l), aujourdhui);
       const h = heureDelaiOffre(l);

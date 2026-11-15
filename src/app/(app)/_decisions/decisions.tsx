@@ -780,7 +780,9 @@ export function Decisions({
         titre={l ? `Écarter ${nomDe(l)} ?` : "Écarter ?"}
         intro={
           <>
-            {nomsPour.length > 0 && (
+            {/* Une seule phrase vraie : sans filtre, pour qui est le chantier ; avec une entreprise choisie, que l'écarter vaut
+                pour toutes les entreprises du groupe (la décision n'est pas propre à celle qu'on regarde). */}
+            {!entrepriseChoisie && nomsPour.length > 0 && (
               <span className="block font-semibold text-encre">
                 {"Pour "}
                 {nomsPour.map((nom, i) => (
@@ -802,7 +804,7 @@ export function Decisions({
             Plutôt le revoir plus tard
           </Bouton>
         )}
-        <p className="px-1.5 pb-1 text-second font-semibold text-encre-2">Ou l&apos;écarter, pour cette raison :</p>
+        <p className="px-1.5 pb-1 text-second font-semibold text-encre-2">{plusTardPossibleIci ? "Ou l'écarter, pour cette raison :" : "Pourquoi l'écarter ?"}</p>
         <div className="flex flex-col gap-1">
           {RAISONS.filter((r) => !r.offreSeulement || l?.sorte === "appel_offres").map((r) => (
             <Option key={r.value} titre={r.label} onClick={() => ecarterPour(r.value)} />

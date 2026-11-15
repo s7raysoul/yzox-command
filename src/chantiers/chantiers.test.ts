@@ -395,3 +395,10 @@ test("adresse et lieu : la commune n'est retirée que si l'adresse la dit en ent
   assert.equal(adresseEtLieu("Rue du Centre 1, Chavannes-près-Renens", "Renens", "VD"), "Rue du Centre 1, Chavannes-près-Renens, Renens, VD");
   assert.equal(adresseEtLieu("route de la Maladière 38, Chavannes-près-Renens", "Chavannes-près-Renens", "VD"), "Route de la Maladière 38, Chavannes-près-Renens, VD");
 });
+
+test("page d'un chantier : le délai déjà en pastille n'est pas répété dans la phrase d'état (B4)", async () => {
+  const { phraseEtat } = await import("./chantiers");
+  const ao = ligne({ sorte: "appel_offres", delaiOffreJour: "2026-11-16", delaiOffreHeure: "12:00" });
+  assert.match(phraseEtat(ao, JOUR, ""), /ferme demain à 12/);
+  assert.equal(phraseEtat(ao, JOUR, "", null, () => null, true), "Appel d'offres, pas encore décidé");
+});

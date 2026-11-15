@@ -12,6 +12,7 @@ import { Coque } from "./shell/coque";
 import { EntrepriseProvider } from "./shell/entreprise-choix";
 import { NOM_APPLICATION } from "@/brand/marque";
 import { METADONNEES_OUTIL } from "@/brand/metadonnees";
+import { MemoirePages } from "@/kit/rond-retour";
 
 // Un titre d'onglet par page (« Tri des chantiers — Erigo ») ; l'accueil, du même segment que cette mise en page, pose le sien
 // en entier (le modèle ne s'applique qu'aux segments enfants).
@@ -64,6 +65,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               Aller au contenu
             </a>
             {children}
+            <MemoirePages />
             <AppBadge count={counts.badge} />
           </MessagesProvider>
         </PaletteProvider>

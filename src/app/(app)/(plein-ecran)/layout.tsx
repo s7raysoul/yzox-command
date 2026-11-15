@@ -14,7 +14,7 @@ export default function PleinEcranLayout({ children }: { children: React.ReactNo
       <div className="relative isolate flex min-w-0 flex-1 flex-col">
         <main
           id="contenu"
-          className="relative isolate mx-auto flex min-h-dvh w-full max-w-[760px] min-w-0 flex-col pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[calc(1.5rem+var(--bas-reserve)+var(--zone-bas))] pl-[env(safe-area-inset-left)] transition-opacity in-data-[entreprise-en-cours]:opacity-60 motion-reduce:transition-none lg:pt-4"
+          className="relative isolate mx-auto flex min-h-dvh w-full max-w-[760px] min-w-0 flex-col pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[calc(1.5rem+var(--bas-reserve)+var(--zone-bas)+var(--message-reserve,0px))] pl-[env(safe-area-inset-left)] transition-opacity in-data-[entreprise-en-cours]:opacity-60 motion-reduce:transition-none lg:pt-4"
         >
           <EntrepriseErreur />
           {children}

@@ -91,7 +91,7 @@ export function usePauseMessage(): (oui: boolean, cause?: CausePause) => void {
   return contexte.pause;
 }
 
-/** Un message à la fois : le suivant remplace le précédent. 3,6 s par défaut, 6 s avec « Annuler », sans compter les pauses. */
+/** Un message à la fois : le suivant remplace le précédent. 3,6 s par défaut, 8 s avec « Annuler », sans compter les pauses. */
 /** Durée maximale d'une pause au survol ou au clavier (relecture 7, B7). */
 export const PAUSE_MAX = 10_000;
 
@@ -142,7 +142,8 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
       courant.current = nouveau;
       setMessage(nouveau);
       avant?.onFin?.();
-      reste.current = options?.duree ?? (options?.annuler ? 6000 : 3600);
+      // 8 s avec « Annuler » : le temps de le lire et de l'atteindre au téléphone (ergonome, B2).
+      reste.current = options?.duree ?? (options?.annuler ? 8000 : 3600);
       enPause.current = false;
       causes.current.clear();
       lancer();
@@ -216,6 +217,37 @@ export function ZoneMessages() {
   const contexte = useContext(Contexte);
   if (!contexte) throw new Error("<ZoneMessages> doit être sous <MessagesProvider>.");
   const { message, montrer, retirer, pause } = contexte;
+  const zone = useRef<HTMLDivElement>(null);
+
+  // Tant qu'un message est affiché, sa hauteur est réservée en bas de la page (--message-reserve, lue par le padding de main et
+  // le défilement) : on peut toujours faire remonter la dernière ligne et ses boutons ✕ ✓ au-dessus du message (B2).
+  useEffect(() => {
+    const racine = document.documentElement;
+    const el = zone.current?.firstElementChild as HTMLElement | null | undefined;
+    if (!message || !el) {
+      racine.style.removeProperty("--message-reserve");
+      return;
+    }
+    const mesurer = () => racine.style.setProperty("--message-reserve", `${Math.ceil(el.getBoundingClientRect().height) + 16}px`);
+    mesurer();
+    // Au téléphone, une ligne de liste que le message vient couvrir (ses ✕ ✓) remonte juste au-dessus de lui.
+    const image = requestAnimationFrame(() => {
+      if (!window.matchMedia("(width < 64rem)").matches) return;
+      const m = el.getBoundingClientRect();
+      const couvertes = [...document.querySelectorAll("main [data-ligne]")].map((l) => l.getBoundingClientRect()).filter((r) => r.bottom > m.top && r.top < m.bottom);
+      if (couvertes.length === 0) return;
+      const bas = Math.max(...couvertes.map((r) => r.bottom));
+      const reduit = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      window.scrollBy({ top: bas - m.top + 8, behavior: reduit ? "auto" : "smooth" });
+    });
+    const observateur = new ResizeObserver(mesurer);
+    observateur.observe(el);
+    return () => {
+      cancelAnimationFrame(image);
+      observateur.disconnect();
+      racine.style.removeProperty("--message-reserve");
+    };
+  }, [message]);
 
   async function annuler(m: Message) {
     retirer(false);
@@ -235,6 +267,7 @@ export function ZoneMessages() {
 
   return (
     <div
+      ref={zone}
       role="status"
       aria-live="polite"
       className="pointer-events-none fixed right-4 bottom-[calc(var(--onglets-reserve)+var(--bas-reserve)+var(--zone-bas)+16px)] left-[calc(var(--menu-largeur)+16px)] z-40 flex justify-center lg:left-[calc(var(--menu-largeur)+28px)] lg:justify-start"

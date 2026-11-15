@@ -2,7 +2,8 @@ import { Building2, CalendarClock, ExternalLink, FilePlus2, FileText, Hammer, Ma
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { jourMois, majuscule, manquesEnClair, nomClient, titreAffiche } from "@/chantiers/aujourdhui";
+import { jourMois, majuscule, manquesEnClair, montantProvisoire, nomClient, titreAffiche } from "@/chantiers/aujourdhui";
+import { formatChf } from "@/offers/outcomes";
 import {
   actionSuivante,
   adresseEtLieu,
@@ -20,7 +21,7 @@ import {
   type DecisionLue,
 } from "@/chantiers/chantiers";
 import { lireChantier } from "@/chantiers/lecture";
-import { NON_COCHEES, PERTINENCES, type LigneChantier } from "@/chantiers/rail";
+import { appartient, NON_COCHEES, PERTINENCES, type LigneChantier } from "@/chantiers/rail";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
 import { formatCount } from "@/estimates/numbers";
@@ -72,14 +73,15 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 
 /** D'où l'on vient : Aujourd'hui, une liste de Chantiers (« chantiers:garde »), un autre écran ; sinon la liste de son étape. */
 function retourDe(depuis: string | null, ligne: LigneChantier | null): { href: string; label: string; arriere?: boolean; marque?: string } {
-  if (depuis === "accueil") return { href: "/", label: "Aujourd'hui" };
+  if (depuis === "accueil") return { href: "/", label: "Aujourd'hui", arriere: true };
   // Venu d'un résultat de la recherche (ouverte par-dessus n'importe quelle page) : revenir en arrière, aux résultats.
   if (depuis === "recherche") return { href: "/chercher", label: "la recherche", arriere: true, marque: "recherche:retour" /* clé lue par la palette (shell/command-palette.tsx, CLE_RETOUR) */ };
   if (depuis?.startsWith("chantiers")) {
     const cible = depuis.slice("chantiers:".length);
     const etape = lireEtape(cible);
     const autre = lireAutreListe(cible);
-    return { href: etape ? lienListe({ etape }) : autre ? lienListe({ liste: autre }) : "/chantiers", label: "Chantiers" };
+    // Venu de la liste : un vrai retour en arrière quand c'est possible (la liste retrouve sa position, B1).
+    return { href: etape ? lienListe({ etape }) : autre ? lienListe({ liste: autre }) : "/chantiers", label: "Chantiers", arriere: true };
   }
   const origine = originHref(depuis);
   if (origine && origine.origin !== "projets") return { href: origine.href, label: origine.label };
@@ -256,11 +258,15 @@ export default async function ChantierPage({ params, searchParams }: Params) {
       <div className="px-5 pt-2.5">
         <h1 className="text-titre [overflow-wrap:anywhere]">{titre}</h1>
         {ligne ? (
-          <p className="mt-1.5 text-[18px] leading-[1.4] font-medium text-encre text-pretty">{insecable(enSuspens ? enSuspens.replace(/…$/, "") : pourquoiLa ?? phraseEtat(ligne, jour, nomsLigne, decision, (r) => RAISONS_ECART[r] ?? null))}.</p>
+          <p className="mt-1.5 text-[18px] leading-[1.4] font-medium text-encre text-pretty">{insecable(enSuspens ? enSuspens.replace(/…$/, "") : pourquoiLa ?? phraseEtat(ligne, jour, nomsLigne, decision, (r) => RAISONS_ECART[r] ?? null, Boolean(delai?.presse)))}.</p>
         ) : (
           <p className="mt-1.5 text-courant text-encre-2">
             {lu === undefined ? "L'état de ce chantier n'a pas pu être lu : rechargez la page dans un instant." : "Ce chantier n'est sur aucune liste pour l'instant."}
           </p>
+        )}
+        {/* Page d'un devis : son montant en haut (hors taxe, dit provisoire tant qu'un prix manque), comme sur la liste. */}
+        {ligne?.devis?.ht != null && (ligne.etape === "devis" || ligne.etape === "signe") && (
+          <p className="mt-1 text-[18px] font-bold text-encre">{montantProvisoire(formatChf(ligne.devis.ht), appartient(ligne, "devis_a_completer"))}</p>
         )}
         {lu?.horsChoix && choisie && <p className="mt-1.5 text-second text-encre-2">{`Ce chantier ne concerne pas ${choisie} : il est montré pour toutes vos entreprises.`}</p>}
         {/* Le délai en pastille seulement quand il presse (deux jours au plus) ; sinon il est dit dans « Le chantier ». */}
@@ -551,7 +557,8 @@ function PourVosEntreprises({
                 <Link href={lienOffre(cid)} className="inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
                   {offre ? "Ouvrir l'offre" : "Ouvrir la lettre"}
                 </Link>
-              ) : !ferme && !d && !(message && !offre) ? (
+              ) : !ferme && !d && !(message && !offre) && ligne?.etape !== "devis" && ligne?.etape !== "signe" ? (
+                // Au devis (ou signé), plus de lettre à préparer : le chantier a dépassé ce stade.
                 <PreparerPour projectId={fiche.projet.id} companyId={cid} nom={noms.get(cid) ?? ""} href={lienOffre(cid)} offre={offre} />
               ) : null}
             </div>

@@ -17,7 +17,6 @@ import {
   type AutreListe,
 } from "@/chantiers/chantiers";
 import { lireJusqua, lireRail, type PageChantiers } from "@/chantiers/lecture";
-import { prepositionDe } from "@/chantiers/aujourdhui";
 import { ETAPES, type Etape, type LigneChantier } from "@/chantiers/rail";
 import { entrepriseAffichee, entrepriseDuLien } from "@/companies/choix";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
@@ -170,9 +169,10 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
           {/* On sait toujours pour qui on regarde : l'entreprise choisie en haut, ou toutes. */}
           <p className="mt-0.5 text-courant text-encre-2">
             {nomChoisi ? (
+              // « Pour » et le nom complet de l'entreprise (« Pour FS Chauffage Sàrl »), jamais « Ceux de Chauffage ».
               <>
-                {`Ceux ${prepositionDe(nomChoisi)}`}
-                <b className="font-bold text-encre">{nomChoisi}</b>
+                {"Pour "}
+                <b className="font-bold text-encre">{actives.find((e) => e.id === idChoisi)?.name ?? nomChoisi}</b>
               </>
             ) : (
               "Toutes vos entreprises"
@@ -194,7 +194,8 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
             />
           </Carte>
         </div>
-        <AutresListes autres={autres} choisie={autre} entreprise={lien} />
+        {/* « Délai manqué » en évidence seulement sur Nouveau et Gardé, là où un chantier peut laisser filer son délai. */}
+        <AutresListes autres={autres} choisie={autre} entreprise={lien} montrerManque={!autre && (etape === "nouveau" || etape === "garde")} />
 
         {autre ? (
           <ListeAutre liste={autre} jour={jour} page={page} nombre={c.horsRail[autre]} n={n} entreprise={lien} reprises={reprises} decisions={decisions} repriseIllisible={!lecturesReprise.lu} />
@@ -212,7 +213,17 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
 }
 
 /** Les listes hors des étapes, en pastilles sous le rail : on y retrouve ce qui a été reporté, mis de côté ou écarté. */
-function AutresListes({ autres, choisie, entreprise }: { autres: ReturnType<typeof autresProposees>; choisie: AutreListe | null; entreprise: string | null }) {
+function AutresListes({
+  autres,
+  choisie,
+  entreprise,
+  montrerManque,
+}: {
+  autres: ReturnType<typeof autresProposees>;
+  choisie: AutreListe | null;
+  entreprise: string | null;
+  montrerManque: boolean;
+}) {
   return (
     // Au téléphone : une seule ligne « Autres listes › » qui ouvre un panneau (et « Délai manqué » bien visible s'il compte).
     // Sur ordinateur : toutes les listes en pastilles, sur une ou deux lignes.
@@ -220,11 +231,13 @@ function AutresListes({ autres, choisie, entreprise }: { autres: ReturnType<type
     <AutresListesTelephone
       autres={autres.map((l) => ({ code: l.code, titre: l.titre, nombre: l.nombre, href: lienListe({ liste: l.code }, entreprise) }))}
       choisie={choisie}
+      montrerManque={montrerManque}
     />
     <nav aria-label="Autres listes" className="hidden lg:block">
       <ul className="flex flex-wrap items-center gap-2">
+        {/* Le même nom qu'au téléphone. */}
         <li aria-hidden className="shrink-0 pr-0.5 text-second font-semibold text-encre-2">
-          Aussi
+          Autres listes
         </li>
         {autres.map((l) => {
           const prise = choisie === l.code;

@@ -368,13 +368,16 @@ export function LignesAutres({
 export function AutresListesTelephone({
   autres,
   choisie,
+  montrerManque = true,
 }: {
   autres: { code: AutreListe; titre: string; nombre: number; href: string }[];
   choisie: AutreListe | null;
+  /** « Délai manqué : N » en bande : seulement sur Nouveau et Gardé. */
+  montrerManque?: boolean;
 }) {
   const [ouvert, setOuvert] = useState(false);
   const prise = autres.find((l) => l.code === choisie);
-  const manque = autres.find((l) => l.code === "delai_passe" && l.nombre > 0 && l.code !== choisie);
+  const manque = montrerManque ? autres.find((l) => l.code === "delai_passe" && l.nombre > 0 && l.code !== choisie) : undefined;
   return (
     <div className="flex flex-col gap-2 lg:hidden">
       <button
