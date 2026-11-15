@@ -7,7 +7,7 @@ import { UUID_RE, isEmail } from "@/lib/validation";
 import type { OfferContent } from "./draft";
 import { commonMessageBlocker, confirmerEnvoi, sendSavedDraft, type Transport } from "./send";
 import { ENVOI_EN_COURS, envoiNonConfirme, etatEnvoi } from "./texte-envoi";
-import type { EtatLu } from "./etat-lu";
+import { memeInstant, type EtatLu } from "./etat-lu";
 
 // Le cœur des actions de l'éditeur d'une offre (enregistrer, envoyer, écarter) et des deux gestes du bandeau (« Renvoyer »,
 // « Oui, il est parti »), sans Next : les actions serveur (projets/[id]/offre/actions.ts) les appellent puis revalident les
@@ -32,12 +32,23 @@ export function refusMarquee(d: { status: string; send_error: string | null; sen
 }
 
 const CHANGEE = "Cette offre a changé depuis l'ouverture de cette page : rechargez.";
+const PARTIE = "Cette offre vient de partir : rechargez la page.";
 const DISPARUE = "Cette offre n'existe plus (le chantier a été remis à trier entre-temps) : rien n'est enregistré.";
 
 /** Pourquoi une écriture conditionnelle n'a touché aucune ligne : l'offre a disparu, ou elle a changé (un envoi, une retouche). */
 async function pourquoiRien(supabase: Client, draftId: string, siChangee: string) {
   const { data } = await supabase.from("offer_drafts").select("id").eq("id", draftId).maybeSingle();
   return data ? siChangee : DISPARUE;
+}
+
+/** L'offre est-elle partie (ou en train de partir) depuis l'état lu par l'éditeur ? Une date d'envoi neuve ou un statut « envoyé ». */
+function partieDepuis(lu: EtatLu, d: { status: string; sent_at: string | null }) {
+  return (d.status === "envoye" && lu.statut !== "envoye") || (d.sent_at !== null && !memeInstant(lu.envoyeLe, d.sent_at));
+}
+
+/** La date d'envoi lue au départ, gardée par l'écriture. */
+function memeDate<T extends { is: (c: "sent_at", v: null) => T; eq: (c: "sent_at", v: string) => T }>(q: T, sentAt: string | null) {
+  return sentAt === null ? q.is("sent_at", null) : q.eq("sent_at", sentAt);
 }
 
 /** La marque lue au départ, gardée par l'écriture : une marque posée entre-temps (un envoi parti d'ailleurs) fait refuser. */
@@ -55,18 +66,19 @@ export async function enregistrerBrouillon(
   if (!UUID_RE.test(draftId)) return { resultat: { error: "Brouillon introuvable." }, projectId: null };
   const { data: draft } = await supabase
     .from("offer_drafts")
-    .select("project_id, company_id, content, status, sent_at, send_error, outcome, next_action_on, updated_at")
+    .select("project_id, company_id, content, status, sent_at, send_error, outcome, next_action_on")
     .eq("id", draftId)
     .maybeSingle();
   if (!draft) return { resultat: { error: DISPARUE }, projectId: null };
   const marquee = refusMarquee(draft);
   if (marquee) return { resultat: { error: marquee }, projectId: null };
-  // L'état lu à l'ouverture de l'éditeur (statut, date de modification) : un ancien onglet ne remet jamais « Prêt » une offre
-  // partie entre-temps, et n'écrase pas une retouche faite ailleurs (comme fillHole).
+  // L'état lu à l'ouverture de l'éditeur (statut, date d'envoi ; src/offers/etat-lu.ts) : un ancien onglet ne remet jamais
+  // « Prêt » une offre partie depuis, ni ne la refait partir. Champs absents ou faux : refusé de même.
   const statutLu = formData.get("statut_lu");
-  const modifieLe = formData.get("modifie_le");
-  if (typeof statutLu !== "string" || typeof modifieLe !== "string" || statutLu !== draft.status || Date.parse(modifieLe) !== Date.parse(draft.updated_at)) {
-    return { resultat: { error: CHANGEE }, projectId: null };
+  const envoyeLu = formData.get("envoye_le");
+  if (typeof statutLu !== "string" || typeof envoyeLu !== "string") return { resultat: { error: CHANGEE }, projectId: null };
+  if (statutLu !== draft.status || !memeInstant(envoyeLu || null, draft.sent_at)) {
+    return { resultat: { error: partieDepuis({ statut: statutLu, envoyeLe: envoyeLu || null }, draft) ? PARTIE : CHANGEE }, projectId: null };
   }
   const intent = formData.get("intent");
   const sending = intent === "send" || intent === "resend";
@@ -102,7 +114,7 @@ export async function enregistrerBrouillon(
   }
   const nextAction = draft.next_action_on ? {} : { next_action_on: addDays(todayZurich(), FOLLOWUP_DAYS) };
 
-  const { data: ecrit, error } = await memeErreur(
+  const { data: ecrit, error } = await memeDate(
     supabase
       .from("offer_drafts")
       .update({
@@ -112,18 +124,26 @@ export async function enregistrerBrouillon(
         ...(markedSent ? { sent_at: now, ...(draft.outcome ? {} : { outcome: "en_attente", outcome_updated_at: now }), ...nextAction } : {}),
       })
       .eq("id", draftId)
-      .eq("status", draft.status)
-      .eq("updated_at", draft.updated_at),
-    draft.send_error,
-  ).select("id, status, updated_at");
+      .eq("status", draft.status),
+    draft.sent_at,
+  )
+    // Jamais sur une offre marquée entre la lecture et l'écriture (un envoi parti d'ailleurs).
+    .or(`send_error.is.null,send_error.neq."${ENVOI_EN_COURS}"`)
+    .select("id, status, sent_at");
   if (error) return { resultat: { error: "Enregistrement impossible." }, projectId: null };
   if (!ecrit?.length) return { resultat: { error: await pourquoiRien(supabase, draftId, CHANGEE) }, projectId: draft.project_id };
-  // Le nouvel état (date de modification posée par la base) : l'éditeur le renverra au prochain enregistrement de cet onglet.
-  if (!sending) return { resultat: { message: "Enregistré.", lu: { statut: String(ecrit[0].status), modifieLe: String(ecrit[0].updated_at) } }, projectId: draft.project_id };
+  // Le nouvel état écrit par cet onglet (son statut a pu changer : Brouillon ↔ Prêt) : l'éditeur le renverra ensuite.
+  const luEcrit: EtatLu = { statut: String(ecrit[0].status), envoyeLe: (ecrit[0].sent_at as string | null) ?? null };
+  if (!sending) return { resultat: { message: "Enregistré.", lu: luEcrit }, projectId: draft.project_id };
 
   // Envoi, uniquement sur action explicite de l'utilisateur (bouton « Valider et envoyer », ou « Renvoyer » s'il est déjà parti).
   const resultat = await sendSavedDraft(supabase, draftId, { resend, ...(envoyer ? { envoyer } : {}) });
-  return { resultat, projectId: draft.project_id };
+  if (!resultat.error) return { resultat, projectId: draft.project_id };
+  // Envoi refusé ou raté : si l'offre est restée telle que cet onglet l'a écrite (rien n'est parti, réservation relâchée),
+  // l'éditeur garde cet état et le prochain essai passe ; sinon (parti, ou en suspens) il est refusé.
+  const { data: apres } = await supabase.from("offer_drafts").select("status, sent_at, send_error").eq("id", draftId).maybeSingle();
+  const intacte = apres && apres.send_error !== ENVOI_EN_COURS && apres.status === luEcrit.statut && memeInstant(apres.sent_at, luEcrit.envoyeLe);
+  return { resultat: intacte ? { ...resultat, lu: luEcrit } : resultat, projectId: draft.project_id };
 }
 
 /**

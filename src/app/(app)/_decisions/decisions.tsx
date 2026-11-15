@@ -2,7 +2,7 @@
 
 import { CalendarClock, Check, FileX, History, Layers, RotateCcw } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { createContext, Fragment, useCallback, useContext, useMemo, useRef, useState } from "react";
+import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Material } from "@/brand/material";
 import {
   ajouterJours,
@@ -493,6 +493,10 @@ export function Decisions({
     },
     [enPlace, majSi, pauseMessage],
   );
+
+  // Le composant disparaît panneau « Changer » ouvert (changement de page, d'entreprise) : la pause « panneau » est relâchée,
+  // pour que le message ne reste jamais bloqué.
+  useEffect(() => () => pauseMessage(false, "panneau"), [pauseMessage]);
 
   /** Le panneau « Changer » se ferme : la ligne n'est plus épinglée (elle part si son message a fini), le message repart. */
   const lacherChangement = useCallback(

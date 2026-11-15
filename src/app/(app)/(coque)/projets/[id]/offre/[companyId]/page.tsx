@@ -322,7 +322,6 @@ export default async function OfferPage({
                 recipient={recipient}
                 sendFrom={mailSettings?.smtp_user ?? null}
                 sentAt={draft.sent_at}
-                modifieLe={draft.updated_at}
                 marquee={draft.send_error === ENVOI_EN_COURS}
                 action={saveDraft.bind(null, draft.id)}
               />

@@ -22,7 +22,6 @@ export function DraftEditor({
   recipient,
   sendFrom,
   sentAt,
-  modifieLe,
   marquee = false,
   action,
 }: {
@@ -33,16 +32,14 @@ export function DraftEditor({
   /** Adresse d'envoi configurée pour l'entreprise, ou null si l'envoi n'est pas configuré. */
   sendFrom: string | null;
   sentAt: string | null;
-  /** Date de modification lue à l'ouverture : renvoyée avec le statut, l'écriture se refuse si l'offre a changé depuis. */
-  modifieLe: string;
   /** L'offre porte la marque d'envoi (en cours ou non confirmé) : le texte reste lisible, sans statut ni bouton. */
   marquee?: boolean;
   action: (state: DraftActionState, formData: FormData) => Promise<DraftActionState>;
 }) {
-  // L'état lu à l'ouverture, figé : un rafraîchissement de la page (une autre action, « Attribué à », un refus) ne le remplace
-  // jamais, sinon un ancien onglet passerait la garde et remettrait « Prêt » une offre partie. Seul un enregistrement réussi
-  // de cet onglet le renouvelle (suivreEtatLu).
-  const [lu, setLu] = useState<EtatLu>(() => ({ statut: status, modifieLe }));
+  // L'état lu à l'ouverture (statut, date d'envoi), figé : un rafraîchissement de la page (une autre action, « Responsable »,
+  // un refus) ne le remplace jamais, sinon un ancien onglet passerait la garde et remettrait « Prêt » une offre partie. Seule
+  // une écriture de cet onglet le renouvelle, avec l'état que renvoie le serveur (suivreEtatLu).
+  const [lu, setLu] = useState<EtatLu>(() => ({ statut: status, envoyeLe: sentAt }));
   const [state, formAction, pending] = useActionState(async (precedent: DraftActionState, formData: FormData) => {
     const resultat = await action(precedent, formData);
     setLu((courant) => suivreEtatLu(courant, resultat));
@@ -88,7 +85,7 @@ export function DraftEditor({
     >
       {/* L'état lu à l'ouverture : un ancien onglet ne remet jamais « Prêt » une offre partie depuis (src/offers/brouillon.ts). */}
       <input type="hidden" name="statut_lu" value={lu.statut} />
-      <input type="hidden" name="modifie_le" value={lu.modifieLe} />
+      <input type="hidden" name="envoye_le" value={lu.envoyeLe ?? ""} />
       <Field
         label={isOffer ? "Destinataire des questions (adjudicateur)" : "Destinataire (architecte ou maître d'ouvrage)"}
         hint={sendFrom ? `Envoi depuis ${sendFrom}.` : undefined}
