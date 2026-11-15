@@ -48,7 +48,9 @@ function Lignes({ outils }: { outils: Outil[] }) {
 
 export default function ChercherPage() {
   return (
-    <div className="space-y-3.5 lg:space-y-6">
+    // Ordinateur : 1040 px au plus, alignés à gauche sous les pastilles, comme le contenu de l'écran Aujourd'hui de la maquette
+    // (phrase et cartes lisibles, jamais étirées sur toute la largeur).
+    <div className="space-y-3.5 lg:max-w-[1040px] lg:space-y-6">
       {/* Ordinateur : le titre et la recherche sur une ligne, puis les outils en deux colonnes (comme le tableau de la maquette). */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between lg:gap-8">
         <h1 className="px-1 pt-1 text-titre lg:pt-0">Chercher</h1>
