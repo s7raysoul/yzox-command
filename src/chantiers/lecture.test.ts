@@ -75,19 +75,19 @@ const CHIFFRES = {
 
 test("lirePage : une lecture donne les nombres et les lignes de la liste", async () => {
   const { client, appels } = fauxClient({
-    data: { chiffres: CHIFFRES, liste: "devis_a_completer", total: 1, apres: 0, suite: false, lignes: [LIGNE] },
+    data: { jour: "2026-11-15", chiffres: CHIFFRES, liste: "devis_a_completer", total: 1, apres: 0, suite: false, lignes: [LIGNE] },
     error: null,
   });
-  const page = await lirePage(client, { aujourdhui: "2026-11-15", entreprises: ["00000000-0000-4000-8000-0000000000e1"], liste: "devis_a_completer" });
+  const page = await lirePage(client, { entreprises: ["00000000-0000-4000-8000-0000000000e1"], liste: "devis_a_completer" });
   assert.equal(appels.length, 1, "un seul aller-retour");
   assert.equal(appels[0].fn, "chantiers_page");
   assert.deepEqual(appels[0].args, {
-    p_today: "2026-11-15",
     p_companies: ["00000000-0000-4000-8000-0000000000e1"],
     p_liste: "devis_a_completer",
     p_limite: 300,
     p_apres: 0,
   });
+  assert.equal(page.jour, "2026-11-15", "le jour vient de la base");
   assert.equal(page.chiffres.devisACompleter, 1);
   assert.equal(page.lignes[0].client, "[Essai] Client");
   assert.equal(page.lignes[0].devisACompleter, true);
@@ -96,9 +96,9 @@ test("lirePage : une lecture donne les nombres et les lignes de la liste", async
 });
 
 test("lirePage : sans liste, le rail ; choix vide ou nul : toutes les entreprises ; limite plafonnée", async () => {
-  const { client, appels } = fauxClient({ data: { chiffres: CHIFFRES, total: 0, apres: 0, suite: false, lignes: [] }, error: null });
-  await lirePage(client, { aujourdhui: "2026-11-15", entreprises: [], limite: 10_000 });
-  await lirePage(client, { aujourdhui: "2026-11-15", entreprises: null });
+  const { client, appels } = fauxClient({ data: { jour: "2026-11-15", chiffres: CHIFFRES, total: 0, apres: 0, suite: false, lignes: [] }, error: null });
+  await lirePage(client, { entreprises: [], limite: 10_000 });
+  await lirePage(client, { entreprises: null });
   assert.equal(appels[0].args.p_companies, undefined);
   assert.equal(appels[0].args.p_liste, undefined);
   assert.equal(appels[0].args.p_limite, 500);
@@ -107,22 +107,24 @@ test("lirePage : sans liste, le rail ; choix vide ou nul : toutes les entreprise
 
 test("lirePage : une réponse coupée lève une erreur claire", async () => {
   // La page annonce 3 lignes à partir de la 1re, mais n'en contient qu'une.
-  const coupee = fauxClient({ data: { chiffres: CHIFFRES, total: 3, apres: 0, suite: false, lignes: [LIGNE] }, error: null });
-  await assert.rejects(lirePage(coupee.client, { aujourdhui: "2026-11-15", limite: 300 }), /coupée : 1 lignes reçues sur 3 annoncées/);
+  const coupee = fauxClient({ data: { jour: "2026-11-15", chiffres: CHIFFRES, total: 3, apres: 0, suite: false, lignes: [LIGNE] }, error: null });
+  await assert.rejects(lirePage(coupee.client, { limite: 300 }), /coupée : 1 lignes reçues sur 3 annoncées/);
   // « suite » contredit le total.
-  const fausseSuite = fauxClient({ data: { chiffres: CHIFFRES, total: 1, apres: 0, suite: true, lignes: [LIGNE] }, error: null });
-  await assert.rejects(lirePage(fausseSuite.client, { aujourdhui: "2026-11-15" }), /coupée/);
-  // Réponse sans total ni lignes.
-  const vide = fauxClient({ data: { chiffres: CHIFFRES }, error: null });
-  await assert.rejects(lirePage(vide.client, { aujourdhui: "2026-11-15" }), /réponse incomplète/);
+  const fausseSuite = fauxClient({ data: { jour: "2026-11-15", chiffres: CHIFFRES, total: 1, apres: 0, suite: true, lignes: [LIGNE] }, error: null });
+  await assert.rejects(lirePage(fausseSuite.client, {}), /coupée/);
+  // Réponse sans total ni lignes, ou sans jour.
+  const sansJour = fauxClient({ data: { chiffres: CHIFFRES, total: 0, apres: 0, suite: false, lignes: [] }, error: null });
+  await assert.rejects(lirePage(sansJour.client), /réponse incomplète/);
+  const vide = fauxClient({ data: { jour: "2026-11-15", chiffres: CHIFFRES }, error: null });
+  await assert.rejects(lirePage(vide.client, {}), /réponse incomplète/);
 });
 
 test("lirePage : deuxième page", async () => {
   const { client, appels } = fauxClient({
-    data: { chiffres: CHIFFRES, total: 3, apres: 2, suite: false, lignes: [LIGNE] },
+    data: { jour: "2026-11-15", chiffres: CHIFFRES, total: 3, apres: 2, suite: false, lignes: [LIGNE] },
     error: null,
   });
-  const page = await lirePage(client, { aujourdhui: "2026-11-15", liste: "devis", limite: 2, apres: 2 });
+  const page = await lirePage(client, { liste: "devis", limite: 2, apres: 2 });
   assert.deepEqual([appels[0].args.p_limite, appels[0].args.p_apres], [2, 2]);
   assert.equal(page.lignes.length, 1);
   assert.equal(page.apres, 2);
@@ -136,7 +138,7 @@ test("lirePage et lireChiffresDuJour : une erreur de la base se dit", async () =
 
 test("lireChiffresDuJour : la réponse est vérifiée", async () => {
   const { client, appels } = fauxClient({ data: { a_trier: 1 }, error: null });
-  await assert.rejects(lireChiffresDuJour(client, { aujourdhui: "2026-11-15" }), /manquant/);
+  await assert.rejects(lireChiffresDuJour(client, {}), /manquant/);
   assert.equal(appels[0].fn, "chantiers_chiffres");
 });
 

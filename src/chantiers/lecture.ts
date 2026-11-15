@@ -1,6 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
-import { todayZurich } from "@/lib/format";
 import { lireChiffres, lireLigne, type ChiffresDuJour, type LigneBrute, type LigneChantier, type Liste } from "./rail";
 
 // Lectures du rail des chantiers, des nombres du jour et de la recherche générale (fonctions SQL de la migration
@@ -21,6 +20,8 @@ function companies(entreprises: ChoixEntreprises) {
 }
 
 export type PageChantiers = {
+  /** Jour de Zurich du calcul (AAAA-MM-JJ), lu par la base : c'est lui que l'écran affiche. */
+  jour: string;
   chiffres: ChiffresDuJour;
   /** La liste lue ; null : le rail (les cinq étapes, qui portent tous les à-faire). */
   liste: Liste | null;
@@ -34,32 +35,39 @@ export type PageChantiers = {
 };
 
 /**
- * Une page en une lecture : tous les nombres du jour et les lignes d'une liste, calculés sur le même instant. Sans liste :
- * le rail (Nouveau à Signé), dans l'ordre des échéances. Une réponse incomplète (moins de lignes que la page n'en annonce)
- * lève une erreur au lieu d'afficher une liste coupée sans le dire.
+ * Une page en une lecture : tous les nombres du jour et les lignes d'une liste, calculés sur le même instant, pour le jour de
+ * Zurich que la base lit elle-même (renvoyé dans `jour`). Sans liste : le rail (Nouveau à Signé), dans l'ordre des échéances.
+ * Une réponse incomplète (moins de lignes que la page n'en annonce) lève une erreur au lieu d'afficher une liste coupée.
+ *
+ * Pagination par position : entre deux pages, une ligne peut avoir changé de place (une décision prise entre-temps, minuit
+ * passé) ; l'écran qui ajoute la page suivante dédoublonne par `cle`.
  */
 export async function lirePage(
   client: Client,
   {
-    aujourdhui = todayZurich(),
     entreprises,
     liste = null,
     limite = LIGNES_PAR_PAGE,
     apres = 0,
-  }: { aujourdhui?: string; entreprises?: ChoixEntreprises; liste?: Liste | null; limite?: number; apres?: number } = {},
+  }: { entreprises?: ChoixEntreprises; liste?: Liste | null; limite?: number; apres?: number } = {},
 ): Promise<PageChantiers> {
   const parPage = Math.min(Math.max(0, Math.floor(limite)), LIGNES_MAX);
   const depart = Math.max(0, Math.floor(apres));
   const { data, error } = await client.rpc("chantiers_page", {
-    p_today: aujourdhui,
     p_companies: companies(entreprises),
     p_liste: liste ?? undefined,
     p_limite: parPage,
     p_apres: depart,
   });
   if (error) throw new Error(`Lecture des chantiers impossible : ${error.message}`);
-  const page = (data ?? {}) as { chiffres?: unknown; total?: unknown; lignes?: unknown; suite?: unknown };
-  if (typeof page.total !== "number" || !Array.isArray(page.lignes) || typeof page.suite !== "boolean") {
+  const page = (data ?? {}) as { jour?: unknown; chiffres?: unknown; total?: unknown; lignes?: unknown; suite?: unknown };
+  if (
+    typeof page.jour !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(page.jour) ||
+    typeof page.total !== "number" ||
+    !Array.isArray(page.lignes) ||
+    typeof page.suite !== "boolean"
+  ) {
     throw new Error("Lecture des chantiers impossible : réponse incomplète.");
   }
   const attendues = Math.max(0, Math.min(parPage, page.total - depart));
@@ -67,6 +75,7 @@ export async function lirePage(
     throw new Error(`Lecture des chantiers coupée : ${page.lignes.length} lignes reçues sur ${attendues} annoncées.`);
   }
   return {
+    jour: page.jour,
     chiffres: lireChiffres(page.chiffres),
     liste,
     total: page.total,
@@ -79,9 +88,9 @@ export async function lirePage(
 /** Les nombres du jour seuls (pastilles), pour un choix d'entreprises. */
 export async function lireChiffresDuJour(
   client: Client,
-  { aujourdhui = todayZurich(), entreprises }: { aujourdhui?: string; entreprises?: ChoixEntreprises } = {},
+  { entreprises }: { entreprises?: ChoixEntreprises } = {},
 ): Promise<ChiffresDuJour> {
-  const { data, error } = await client.rpc("chantiers_chiffres", { p_today: aujourdhui, p_companies: companies(entreprises) });
+  const { data, error } = await client.rpc("chantiers_chiffres", { p_companies: companies(entreprises) });
   if (error) throw new Error(`Lecture des nombres du jour impossible : ${error.message}`);
   return lireChiffres(data);
 }
