@@ -52,6 +52,7 @@ const CHIFFRES = {
   devis_a_envoyer: 0,
   devis_a_completer: 1,
   relances: 0,
+  offres_gardees_a_rendre: 0,
   en_bloc: 82,
   groupes: 2,
   groupes_detail: [
@@ -152,4 +153,69 @@ test("décision en bloc : seulement les groupes du Tri, jamais un lot d'une autr
   assert.equal(decidableEnBloc(lireLigne(BRUTE)), false);
   assert.equal(HORS_RAIL.hors_metier, "Lot d'une autre entreprise");
   assert.throws(() => lireChiffres({ ...CHIFFRES, hors_rail: { ...CHIFFRES.hors_rail, hors_metier: undefined } }), /hors_metier manquant/);
+});
+
+test("lot 1c : délai d'offre en jour et heure, titre court, lots, devis, lettre et entreprises du chantier", () => {
+  const l = lireLigne({
+    ...BRUTE,
+    sorte: "appel_offres",
+    offer_deadline: "2026-12-08T10:00:00+00:00",
+    offre_gardee: true,
+    delai_offre_jour: "2026-12-08",
+    delai_offre_heure: "11:00",
+    prochain_delai: "questions",
+    titre_court: "[Essai] Travaux de ventilation",
+    lots: ["244 Installations de ventilation"],
+    taille: "grand",
+    logements: 53,
+    quote_id: "00000000-0000-4000-8000-0000000001b1",
+    devis_numero: "2026-001",
+    devis_statut: "a_completer",
+    devis_ht: "136.80",
+    devis_ttc: null,
+    devis_prix_manquants: 1,
+    lettre_id: "00000000-0000-4000-8000-0000000001d1",
+    lettre_sorte: "prise_de_contact",
+    manque_destinataire: true,
+    manque_fiche: 0,
+    manque_texte: 2,
+    entreprises_chantier: [
+      { id: "e", score: 3, pertinence: "tres_pertinent", active: true, cochee: true, objet: false },
+      { id: "g", score: null, pertinence: null, active: false, cochee: false, objet: true },
+    ],
+    pertinence_max: 3,
+  });
+  assert.equal(l.delaiOffre, "2026-12-08T10:00:00+00:00", "l'heure complète reste un instant");
+  assert.equal(l.delaiOffreJour, "2026-12-08");
+  assert.equal(l.delaiOffreHeure, "11:00");
+  assert.equal(l.prochainDelai, "questions");
+  assert.equal(l.offreGardee, true);
+  assert.equal(l.titreCourt, "[Essai] Travaux de ventilation");
+  assert.deepEqual(l.lots, ["244 Installations de ventilation"]);
+  assert.equal(l.taille, "grand");
+  assert.equal(l.logements, 53);
+  assert.deepEqual(l.devis, { numero: "2026-001", statut: "a_completer", ht: 136.8, ttc: null, prixManquants: 1 });
+  assert.deepEqual(l.lettre, { id: "00000000-0000-4000-8000-0000000001d1", sorte: "prise_de_contact", manques: { destinataire: true, fiche: 0, texte: 2 } });
+  assert.equal(l.entreprisesChantier.length, 2);
+  assert.equal(l.entreprisesChantier[0].pertinence, "tres_pertinent");
+  assert.equal(l.entreprisesChantier[1].cochee, false);
+  assert.equal(l.pertinenceMax, 3);
+});
+
+test("lot 1c : une ligne sans ces champs (lecture du rail seul) reste lisible ; un champ abîmé lève une erreur", () => {
+  const l = lireLigne(BRUTE);
+  assert.equal(l.devis, null);
+  assert.equal(l.lettre, null);
+  assert.deepEqual(l.entreprisesChantier, []);
+  assert.deepEqual(l.lots, []);
+  assert.equal(l.offreGardee, false);
+  assert.throws(() => lireLigne({ ...BRUTE, prochain_delai: "demain" }), /prochain délai inconnu/);
+  assert.throws(() => lireLigne({ ...BRUTE, entreprises_chantier: [{ id: 1 }] }), /entreprise concernée abîmée/);
+  assert.throws(() => lireLigne({ ...BRUTE, devis_numero: "2026-001", devis_statut: "pret", devis_ht: "abc" }), /montant abîmé/);
+});
+
+test("lot 1c : offres à décider et offres gardées, deux nombres dont la somme est offres à rendre", () => {
+  const c = lireChiffres({ ...CHIFFRES, offres_a_rendre: 5, offres_a_decider: 4, offres_gardees_a_rendre: 1 });
+  assert.equal(c.offresADecider + c.offresGardeesARendre, c.offresARendre);
+  assert.ok((LISTES as readonly string[]).includes("offres_gardees_a_rendre"));
 });

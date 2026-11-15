@@ -72,6 +72,37 @@ export type Sorte = "enquete" | "appel_offres" | "devis_plans";
 
 export type EcheanceType = "questions" | "offre" | "fin_enquete" | "relance" | "validite" | "debut_travaux";
 
+/** Pertinence d'une entreprise pour un chantier, d'après l'analyse (project_matches : 3, 2, 1). */
+export type Pertinence = "tres_pertinent" | "pertinent" | "possible";
+
+export const PERTINENCES: Record<Pertinence, string> = {
+  tres_pertinent: "Très pertinent",
+  pertinent: "Pertinent",
+  possible: "Possible",
+};
+
+/** Une entreprise que le chantier concerne, quel que soit le choix d'entreprises (chantiers_page.entreprises_chantier). */
+export type EntrepriseConcernee = {
+  id: string;
+  /** Score de l'analyse (3, 2, 1) ; nul si elle n'y est que par un brouillon, un message, un devis ou une décision. */
+  score: number | null;
+  pertinence: Pertinence | null;
+  active: boolean;
+  /** Cochée par défaut au Tri (active, score 2 ou plus) : une décision « garder » doit la proposer. */
+  cochee: boolean;
+  /** Elle a un brouillon, un message commun, un devis ou une décision « garder » sur ce chantier. */
+  objet: boolean;
+};
+
+/** Ce qui manque à la lettre ou à l'offre à ouvrir (ligne « en attente d'informations »). */
+export type Manques = {
+  destinataire: boolean;
+  /** Renseignements vides de la fiche de l'entreprise (offre). */
+  fiche: number;
+  /** Informations « [à compléter] » dans le texte. */
+  texte: number;
+};
+
 /**
  * Les listes : une par nombre du jour, puis les étapes et les états hors du rail. Une ligne appartient à une liste quand la
  * base l'y met (chantiers_rail.listes) ; chaque nombre compte les lignes de sa liste.
@@ -86,6 +117,7 @@ export const LISTES = [
   "devis_a_envoyer",
   "devis_a_completer",
   "relances",
+  "offres_gardees_a_rendre",
   ...ETAPES.map((e) => e.code),
   ...(Object.keys(HORS_RAIL) as HorsRail[]),
 ] as const;
@@ -117,6 +149,7 @@ export type LigneChantier = {
   client: string | null;
   echeance: { type: EcheanceType; jour: string; instant: string | null } | null;
   finEnquete: string | null;
+  /** Heure limite de l'offre, instant ISO (jamais un jour : le jour est delaiOffreJour). */
   delaiOffre: string | null;
   /** Prochain délai de questions (à partir d'aujourd'hui). */
   questions: string | null;
@@ -138,6 +171,29 @@ export type LigneChantier = {
   devisACompleter: boolean;
   relanceAFaire: boolean;
   listes: Liste[];
+  // Lot 1c ---------------------------------------------------------------------------------------------------------
+  /** Offre à rendre d'ici après-demain déjà gardée (sinon, si aRendre, pas encore décidée). */
+  offreGardee: boolean;
+  /** Appel d'offres : jour (AAAA-MM-JJ, Zurich) et heure (« 11:00 ») du délai d'offre. Nuls pour une enquête. */
+  delaiOffreJour: string | null;
+  delaiOffreHeure: string | null;
+  /** Appel d'offres : la prochaine des deux échéances (le jour : questions, sinon delaiOffreJour). */
+  prochainDelai: "questions" | "offre" | null;
+  /** Ce qui se fait, en quelques mots, tiré du résumé de l'analyse ; nul si rien de court n'existe (garder titre). Lu par
+   *  chantiers_page pour les lignes qu'elle rend, comme lots et logements. */
+  titreCourt: string | null;
+  /** Lots officiels en clair (« 283 Faux-plafonds »). */
+  lots: string[];
+  /** Taille donnée par l'analyse, et nombre de logements cité dans le résumé (chantiers_page). */
+  taille: "petit" | "moyen" | "grand" | null;
+  logements: number | null;
+  /** Le devis de la ligne (quoteId) : numéro, statut, hors taxe, TTC enregistré (signé en ligne), prix manquants. */
+  devis: { numero: string; statut: string; ht: number | null; ttc: number | null; prixManquants: number } | null;
+  /** La lettre ou l'offre à ouvrir (brouillon ou message commun) et ce qui lui manque. */
+  lettre: { id: string; sorte: "offre" | "prise_de_contact" | "message_commun"; manques: Manques } | null;
+  /** Toutes les entreprises que le chantier concerne, quel que soit le choix (lu par chantiers_page ; vide sinon). */
+  entreprisesChantier: EntrepriseConcernee[];
+  pertinenceMax: number | null;
 };
 
 /** Ligne brute de chantiers_rail (les types générés disent tout non nul : la fonction rend des nuls). */
@@ -178,6 +234,26 @@ export type LigneBrute = {
   devis_a_completer: boolean | null;
   relance_a_faire: boolean | null;
   listes: string[] | null;
+  offre_gardee?: boolean | null;
+  delai_offre_jour?: string | null;
+  delai_offre_heure?: string | null;
+  prochain_delai?: string | null;
+  titre_court?: string | null;
+  lots?: string[] | null;
+  taille?: string | null;
+  logements?: number | null;
+  devis_numero?: string | null;
+  devis_statut?: string | null;
+  devis_ht?: number | string | null;
+  devis_ttc?: number | string | null;
+  devis_prix_manquants?: number | null;
+  lettre_id?: string | null;
+  lettre_sorte?: string | null;
+  manque_destinataire?: boolean | null;
+  manque_fiche?: number | null;
+  manque_texte?: number | null;
+  entreprises_chantier?: unknown;
+  pertinence_max?: number | null;
 };
 
 const CODES_ETAPES = new Set<string>(ETAPES.map((e) => e.code));
@@ -237,7 +313,66 @@ export function lireLigne(row: LigneBrute): LigneChantier {
     devisACompleter: row.devis_a_completer === true,
     relanceAFaire: row.relance_a_faire === true,
     listes: (row.listes ?? []).map((l) => code<Liste>(l, CODES_LISTES, "liste") as Liste),
+    offreGardee: row.offre_gardee === true,
+    delaiOffreJour: row.delai_offre_jour ?? null,
+    delaiOffreHeure: row.delai_offre_heure ?? null,
+    prochainDelai: code<"questions" | "offre">(row.prochain_delai ?? null, PROCHAINS, "prochain délai"),
+    titreCourt: row.titre_court ?? null,
+    lots: row.lots ?? [],
+    taille: code<"petit" | "moyen" | "grand">(row.taille ?? null, TAILLES, "taille"),
+    logements: row.logements ?? null,
+    devis:
+      row.devis_numero && row.devis_statut
+        ? {
+            numero: row.devis_numero,
+            statut: row.devis_statut,
+            ht: montant(row.devis_ht),
+            ttc: montant(row.devis_ttc),
+            prixManquants: row.devis_prix_manquants ?? 0,
+          }
+        : null,
+    lettre: row.lettre_id
+      ? {
+          id: row.lettre_id,
+          sorte: code<"offre" | "prise_de_contact" | "message_commun">(row.lettre_sorte ?? null, LETTRES, "lettre") ?? "prise_de_contact",
+          manques: { destinataire: row.manque_destinataire === true, fiche: row.manque_fiche ?? 0, texte: row.manque_texte ?? 0 },
+        }
+      : null,
+    entreprisesChantier: lireEntreprises(row.entreprises_chantier),
+    pertinenceMax: row.pertinence_max ?? null,
   };
+}
+
+const PROCHAINS = new Set<string>(["questions", "offre"]);
+const TAILLES = new Set<string>(["petit", "moyen", "grand"]);
+const LETTRES = new Set<string>(["offre", "prise_de_contact", "message_commun"]);
+
+/** Montant numeric de PostgreSQL (nombre, ou texte selon le chemin de lecture) ; nul s'il n'y en a pas. */
+function montant(value: number | string | null | undefined): number | null {
+  if (value === null || value === undefined) return null;
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(n)) throw new Error(`chantiers_rail : montant abîmé « ${value} »`);
+  return n;
+}
+
+/** Entreprises concernées (chantiers_page) ; une entrée abîmée lève une erreur. */
+function lireEntreprises(value: unknown): EntrepriseConcernee[] {
+  if (value === null || value === undefined) return [];
+  if (!Array.isArray(value)) throw new Error("chantiers_page : entreprises_chantier abîmé");
+  return value.map((e: Record<string, unknown>) => {
+    if (typeof e.id !== "string" || typeof e.active !== "boolean" || typeof e.cochee !== "boolean" || typeof e.objet !== "boolean") {
+      throw new Error("chantiers_page : entreprise concernée abîmée");
+    }
+    const score = typeof e.score === "number" ? e.score : null;
+    return {
+      id: e.id,
+      score,
+      pertinence: code<Pertinence>(typeof e.pertinence === "string" ? e.pertinence : null, PERTINENCES, "pertinence"),
+      active: e.active,
+      cochee: e.cochee,
+      objet: e.objet,
+    };
+  });
 }
 
 /** La ligne peut-elle être mise de côté en bloc (groupe du Tri) ? Seulement « à mettre de côté », jamais un lot d'une autre entreprise. */
@@ -254,7 +389,7 @@ export function appartient(ligne: Pick<LigneChantier, "listes">, liste: Liste): 
 export type ChiffresDuJour = {
   /** Appels d'offres Nouveau ou Gardé dont l'offre n'est pas partie, délai à venir au plus tard après-demain. */
   offresARendre: number;
-  /** Partie Nouveau de offresARendre : appels d'offres pas encore décidés. */
+  /** Partie Nouveau de offresARendre : appels d'offres qui ferment d'ici après-demain, pas encore décidés (« à décider »). */
   offresADecider: number;
   /** Les autres Nouveaux, à trier un par un. Nouveau = offresADecider + aTrier. */
   aTrier: number;
@@ -270,6 +405,8 @@ export type ChiffresDuJour = {
   devisACompleter: number;
   /** Relances à faire (date passée ou relance préparée à valider). */
   relances: number;
+  /** Partie Gardé de offresARendre : offres déjà gardées à rendre d'ici après-demain. offresADecider + offresGardeesARendre = offresARendre. */
+  offresGardeesARendre: number;
   /** Chantiers du jour à mettre de côté en bloc (groupes du Tri, hors du rail), et leurs groupes avec le délai le plus proche. */
   enBloc: number;
   groupes: { groupe: Groupe; n: number; prochaineEcheance: string | null }[];
@@ -305,6 +442,7 @@ export function lireChiffres(json: unknown): ChiffresDuJour {
     devisAEnvoyer: entier(o.devis_a_envoyer, "devis_a_envoyer"),
     devisACompleter: entier(o.devis_a_completer, "devis_a_completer"),
     relances: entier(o.relances, "relances"),
+    offresGardeesARendre: entier(o.offres_gardees_a_rendre, "offres_gardees_a_rendre"),
     enBloc: entier(o.en_bloc, "en_bloc"),
     groupes: (o.groupes_detail as Record<string, unknown>[]).map((g) => ({
       groupe: code<Groupe>(typeof g.groupe === "string" ? g.groupe : null, GROUPES, "groupe") as Groupe,
