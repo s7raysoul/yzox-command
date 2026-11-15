@@ -1,8 +1,9 @@
--- Défaire la migration 20261115150000_une_decision_par_entreprise (v4.0, lot 11), en une seule transaction : retrait du
--- déclencheur qui recopie project_triage, des fonctions d'écriture par entreprise (tri_decider, tri_mettre_de_cote,
--- tri_annuler_geste, tri_resumer, tri_recopier), de la vue tri_par_entreprise et de la table project_company_triage ;
--- retour exact à chantiers_rail et chantiers_page de la migration 20261115110000 (même texte) et à leurs droits ; puis
--- retrait de la migration de supabase_migrations.schema_migrations.
+-- Défaire la migration 20261115150000_une_decision_par_entreprise (v4.0, lot 11), en une seule transaction : retrait des
+-- deux déclencheurs de project_triage (recopie et verrou), des fonctions d'écriture par entreprise (tri_decider,
+-- tri_mettre_de_cote, tri_annuler_geste, tri_resumer, tri_recopier, tri_verrouiller), de la vue tri_par_entreprise et de
+-- la table project_company_triage ; retour exact à chantiers_rail et chantiers_page de la migration 20261115110000 et à
+-- undo_liasse de la migration 20261105100000 (même texte) et à leurs droits ; puis retrait de la migration de
+-- supabase_migrations.schema_migrations.
 --
 -- Ce qui se perd : les décisions prises pour une seule entreprise (lignes d'entreprise). project_triage garde, pour chaque
 -- chantier, le résumé que tri_resumer y a tenu à jour (« garder » pour les entreprises qui ont gardé ; écarté ou reporté
@@ -41,10 +42,39 @@ end;
 $$;
 
 drop trigger if exists project_triage_recopie on public.project_triage;
+drop trigger if exists project_triage_verrou on public.project_triage;
+
+-- undo_liasse d'avant (sans le renvoi des visas par entreprise vers tri_annuler_geste), droits gardés.
+create or replace function public.undo_liasse(p_liasse uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare
+  v_visa public.triage_visas;
+  v_n integer;
+begin
+  select * into v_visa from public.triage_visas v where v.id = p_liasse for update;
+  if not found then
+    raise exception 'visa introuvable' using errcode = 'P0002';
+  end if;
+
+  delete from public.project_triage t
+  where t.liasse = p_liasse
+    and t.decided_at = v_visa.decided_at;
+  get diagnostics v_n = row_count;
+
+  update public.triage_visas set annule_at = coalesce(annule_at, now()) where id = p_liasse;
+
+  return jsonb_build_object('n', v_n, 'deja', v_visa.n - v_n);
+end;
+$function$;
+
 drop function if exists public.tri_annuler_geste(uuid);
-drop function if exists public.tri_mettre_de_cote(text, uuid[], uuid[], date);
+drop function if exists public.tri_mettre_de_cote(text, uuid[], uuid[]);
 drop function if exists public.tri_decider(uuid, uuid[], text, text, text, date, boolean);
 drop function if exists public.tri_resumer(uuid);
+drop function if exists public.tri_verrouiller(uuid[]);
 
 -- chantiers_rail de la migration 20261115110000.
 drop function if exists public.chantiers_rail(uuid[]);
@@ -861,6 +891,7 @@ $function$
 
 drop view if exists public.tri_par_entreprise;
 drop function if exists public.project_triage_recopie();
+drop function if exists public.project_triage_verrou();
 drop function if exists public.tri_recopier(public.project_triage, text);
 drop table if exists public.project_company_triage;
 

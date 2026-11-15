@@ -425,14 +425,14 @@ isOneToOne: true
                   ]
                 },"project_company_triage": {
                   Row: {
-                    "avant": Json | null,"brouillons": NonNullable<Json>,"company_id": string | null,"decided_at": string,"decided_by": string | null,"decision": string,"geste": string,"geste_n": number,"id": string,"liasse": string | null,"liasse_regle": string | null,"note": string | null,"origine": string,"project_id": string,"reason": string | null,"snooze_until": string | null,"snooze_until_permit": boolean,"updated_at": string
+                    "avant": Json | null,"brouillons": NonNullable<Json>,"cochees": (string)[],"company_id": string | null,"decided_at": string,"decided_by": string | null,"decision": string,"geste": string,"geste_n": number,"id": string,"liasse": string | null,"liasse_regle": string | null,"note": string | null,"origine": string,"project_id": string,"reason": string | null,"snooze_until": string | null,"snooze_until_permit": boolean,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "avant"?: Json | null,"brouillons"?: NonNullable<Json>,"company_id"?: string | null,"decided_at"?: string,"decided_by"?: string | null,"decision": string,"geste": string,"geste_n"?: number,"id"?: string,"liasse"?: string | null,"liasse_regle"?: string | null,"note"?: string | null,"origine"?: string,"project_id": string,"reason"?: string | null,"snooze_until"?: string | null,"snooze_until_permit"?: boolean,"updated_at"?: string
+                    "avant"?: Json | null,"brouillons"?: NonNullable<Json>,"cochees"?: (string)[],"company_id"?: string | null,"decided_at"?: string,"decided_by"?: string | null,"decision": string,"geste": string,"geste_n"?: number,"id"?: string,"liasse"?: string | null,"liasse_regle"?: string | null,"note"?: string | null,"origine"?: string,"project_id": string,"reason"?: string | null,"snooze_until"?: string | null,"snooze_until_permit"?: boolean,"updated_at"?: string
                   }
                   Update: {
-                    "avant"?: Json | null,"brouillons"?: NonNullable<Json>,"company_id"?: string | null,"decided_at"?: string,"decided_by"?: string | null,"decision"?: string,"geste"?: string,"geste_n"?: number,"id"?: string,"liasse"?: string | null,"liasse_regle"?: string | null,"note"?: string | null,"origine"?: string,"project_id"?: string,"reason"?: string | null,"snooze_until"?: string | null,"snooze_until_permit"?: boolean,"updated_at"?: string
+                    "avant"?: Json | null,"brouillons"?: NonNullable<Json>,"cochees"?: (string)[],"company_id"?: string | null,"decided_at"?: string,"decided_by"?: string | null,"decision"?: string,"geste"?: string,"geste_n"?: number,"id"?: string,"liasse"?: string | null,"liasse_regle"?: string | null,"note"?: string | null,"origine"?: string,"project_id"?: string,"reason"?: string | null,"snooze_until"?: string | null,"snooze_until_permit"?: boolean,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -1244,13 +1244,16 @@ isOneToOne: true
 { Args: { "p_company_ids": (string)[],"p_decision": string,"p_note"?: string,"p_project_id": string,"p_reason"?: string,"p_snooze_permit"?: boolean,"p_snooze_until"?: string }; Returns: Json
                            },
 "tri_mettre_de_cote":
-{ Args: { "p_company_ids"?: (string)[],"p_project_ids": (string)[],"p_regle": string,"p_today"?: string }; Returns: Json
+{ Args: { "p_company_ids"?: (string)[],"p_project_ids": (string)[],"p_regle": string }; Returns: Json
                            },
 "tri_recopier":
 { Args: { "p_origine": string,"r": Omit<Database["public"]['Tables']["project_triage"]['Row'], Database["public"]['Tables']["project_triage"]['ComputedFields']> }; Returns: undefined
                            },
 "tri_resumer":
 { Args: { "p_project_id": string }; Returns: undefined
+                           },
+"tri_verrouiller":
+{ Args: { "p_project_ids": (string)[] }; Returns: undefined
                            },
 "triage_missed":
 { Args: { "p_company"?: string,"p_from": string,"p_to": string }; Returns: number
