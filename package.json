@@ -13,8 +13,10 @@
     "db:types": "supabase gen types typescript --local > src/lib/database.types.ts",
     "collect": "tsx --env-file=.env.local scripts/collect.ts",
     "analyze": "tsx --env-file=.env.local scripts/analyze.ts",
+    "reanalyze": "tsx --env-file=.env.local scripts/reanalyze.ts",
     "collect:prod": "tsx --env-file=.env.production.local scripts/collect.ts",
     "analyze:prod": "tsx --env-file=.env.production.local scripts/analyze.ts",
+    "reanalyze:prod": "tsx --env-file=.env.production.local scripts/reanalyze.ts",
     "user:create:prod": "node --env-file=.env.production.local scripts/create-user.mjs"
   },
   "dependencies": {

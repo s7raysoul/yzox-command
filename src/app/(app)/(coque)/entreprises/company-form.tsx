@@ -1,13 +1,13 @@
 "use client";
 
 import { Check, ChevronDown, MapPin } from "lucide-react";
-import { startTransition, useActionState } from "react";
+import { startTransition, useActionState, useState } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Field, FormMessage, checkClass, inputClass, textareaClass } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import type { Tables } from "@/lib/database.types";
-import { autresMetiers } from "@/companies/metiers";
+import { AIDE_FAUX_PLAFONDS, autresMetiers, avertissementFauxPlafonds } from "@/companies/metiers";
 import { CANTONS, CFC_GROUPS, PROJECT_SIZES } from "@/lib/referentiels";
 import type { CompanyFormState } from "./actions";
 
@@ -32,6 +32,9 @@ export function CompanyForm({
   const [state, formAction, pending] = useActionState(action, {});
   const cantons = company?.cantons ?? CANTONS.map((c) => c.code);
   const sizes = company?.project_sizes ?? PROJECT_SIZES.map((s) => s.code);
+  // Métiers cochés, suivis pour l'avertissement des faux-plafonds (les cases restent non contrôlées).
+  const [metiers, setMetiers] = useState<string[]>(company?.cfc_codes ?? []);
+  const avertissement = avertissementFauxPlafonds(metiers);
 
   return (
     <form
@@ -66,6 +69,10 @@ export function CompanyForm({
                     name="cfc_codes"
                     value={cfc.code}
                     defaultChecked={company?.cfc_codes.includes(cfc.code)}
+                    onChange={(e) => {
+                      const { checked, value } = e.currentTarget;
+                      setMetiers((prev) => (checked ? [...prev, value] : prev.filter((c) => c !== value)));
+                    }}
                     className={checkClass}
                   />
                   <span>
@@ -75,6 +82,12 @@ export function CompanyForm({
                 </label>
               ))}
             </div>
+            {group.codes.some((c) => c.code === "283") && (
+              <div className="mt-2 space-y-2">
+                <p className="text-small text-muted">{AIDE_FAUX_PLAFONDS}</p>
+                {avertissement && <Notice tone="warning">{avertissement}</Notice>}
+              </div>
+            )}
           </fieldset>
         ))}
         {autresMetiers(company?.cfc_codes).length > 0 && (
