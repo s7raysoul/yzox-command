@@ -1,6 +1,6 @@
 -- Essais de la migration 20261115110000 (« Lignes du rail », v4.0 lot 1c) sur la base locale, sans rien y laisser : tout tourne
--- dans une transaction annulée. Cas factices « [Essai] » à identifiants fixes, portés par E et F (actives, métiers CFC 99
--- et 98 qu'aucune vraie entreprise ni aucun vrai projet n'a) et G (inactive). Les dates sont tirées du jour de Zurich.
+-- dans une transaction annulée. Cas factices « [Essai] » à identifiants fixes, portés par E et F (actives, métiers CFC 9951
+-- et 9952 qu'aucune vraie entreprise ni aucun vrai projet n'a) et G (inactive). Les dates sont tirées du jour de Zurich.
 --
 --   docker exec -i supabase_db_yzox-command psql -U postgres -v ON_ERROR_STOP=1 < supabase/tests/lignes_du_rail.sql
 
@@ -83,11 +83,11 @@ $$;
 -- 2. Cas factices
 
 insert into public.companies (id, name, cfc_codes, cantons, is_active) values
-  ('00000000-0000-4000-8000-0000000000e1', '[Essai] Entreprise E', '{99}', '{VD}', true),
-  ('00000000-0000-4000-8000-0000000000f1', '[Essai] Entreprise F', '{98,271}', '{VD}', true),
-  ('00000000-0000-4000-8000-0000000000a7', '[Essai] Entreprise G', '{99}', '{VD}', false);
+  ('00000000-0000-4000-8000-0000000000e1', '[Essai] Entreprise E', '{9951}', '{VD}', true),
+  ('00000000-0000-4000-8000-0000000000f1', '[Essai] Entreprise F', '{9952,271}', '{VD}', true),
+  ('00000000-0000-4000-8000-0000000000a7', '[Essai] Entreprise G', '{9951}', '{VD}', false);
 
--- Projets vaudois. trades : 99 haute (E très pertinent), 98 moyenne (F pertinent) ; taille et résumé pour le classement des
+-- Projets vaudois. trades : 9951 haute (E très pertinent), 9952 moyenne (F pertinent) ; taille et résumé pour le classement des
 -- groupes. jours : délai d'offre ou fin d'enquête depuis aujourd'hui.
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, architect, inquiry_end, offer_deadline, created_at)
 select x.id::uuid, 'vd_camac', '[Essai] ' || x.ref, x.kind, 'VD', 'Vevey', '[Essai] ' || x.ref, x.architecte,
@@ -130,22 +130,22 @@ insert into public.project_analyses (project_id, summary, size, trades, model)
 select p.id, x.resume, x.taille, x.trades::jsonb, '[Essai]'
 from public.projects p
 join (values
-  ('00000000-0000-4000-8000-000000000101', '[Essai] Travaux de ventilation à Vevey, avec reprise des gaines.', 'moyen', '[{"cfc": "99", "confidence": "haute"}]'),
-  ('00000000-0000-4000-8000-000000000102', '[Essai] Travaux de ventilation.', 'moyen', '[{"cfc": "99", "confidence": "haute"}]'),
-  ('00000000-0000-4000-8000-000000000103', '[Essai] Travaux de chauffage.', 'moyen', '[{"cfc": "99", "confidence": "haute"}, {"cfc": "98", "confidence": "moyenne"}]'),
-  ('00000000-0000-4000-8000-000000000104', '[Essai] Transformation.', 'petit', '[{"cfc": "99", "confidence": "haute"}]'),
-  ('00000000-0000-4000-8000-000000000105', '[Essai] Offre.', 'petit', '[{"cfc": "99", "confidence": "haute"}]'),
-  ('00000000-0000-4000-8000-000000000106', '[Essai] Message.', 'petit', '[{"cfc": "99", "confidence": "haute"}]'),
-  ('00000000-0000-4000-8000-000000000107', '[Essai] Devis.', 'petit', '[{"cfc": "99", "confidence": "haute"}]'),
-  ('00000000-0000-4000-8000-000000000108', '[Essai] Devis.', 'petit', '[{"cfc": "99", "confidence": "haute"}]'),
-  ('00000000-0000-4000-8000-000000000121', '[Essai] Offre de nuit.', 'moyen', '[{"cfc": "99", "confidence": "haute"}]'),
-  ('00000000-0000-4000-8000-000000000122', '[Essai] Offre partie.', 'moyen', '[{"cfc": "99", "confidence": "haute"}, {"cfc": "98", "confidence": "moyenne"}]'),
-  ('00000000-0000-4000-8000-000000000123', '[Essai] Offre gardée.', 'moyen', '[{"cfc": "99", "confidence": "haute"}]'),
-  ('00000000-0000-4000-8000-000000000124', '[Essai] Plâtrerie.', 'moyen', '[{"cfc": "99", "confidence": "haute"}, {"cfc": "98", "confidence": "moyenne"}]'),
-  ('00000000-0000-4000-8000-000000000125', '[Essai] Lettres.', 'petit', '[{"cfc": "99", "confidence": "haute"}, {"cfc": "98", "confidence": "moyenne"}]'),
-  ('00000000-0000-4000-8000-000000000111', 'Construction de deux immeubles totalisant 53 logements avec parking [Essai].', 'grand', '[{"cfc": "98", "confidence": "moyenne"}]'),
-  ('00000000-0000-4000-8000-000000000112', '[Essai] Pose d''un velux.', 'petit', '[{"cfc": "99", "confidence": "haute"}]'),
-  ('00000000-0000-4000-8000-000000000113', 'Construction d''un immeuble de 10 logements [Essai].', 'grand', '[{"cfc": "99", "confidence": "haute"}]')
+  ('00000000-0000-4000-8000-000000000101', '[Essai] Travaux de ventilation à Vevey, avec reprise des gaines.', 'moyen', '[{"cfc": "9951", "confidence": "haute"}]'),
+  ('00000000-0000-4000-8000-000000000102', '[Essai] Travaux de ventilation.', 'moyen', '[{"cfc": "9951", "confidence": "haute"}]'),
+  ('00000000-0000-4000-8000-000000000103', '[Essai] Travaux de chauffage.', 'moyen', '[{"cfc": "9951", "confidence": "haute"}, {"cfc": "9952", "confidence": "moyenne"}]'),
+  ('00000000-0000-4000-8000-000000000104', '[Essai] Transformation.', 'petit', '[{"cfc": "9951", "confidence": "haute"}]'),
+  ('00000000-0000-4000-8000-000000000105', '[Essai] Offre.', 'petit', '[{"cfc": "9951", "confidence": "haute"}]'),
+  ('00000000-0000-4000-8000-000000000106', '[Essai] Message.', 'petit', '[{"cfc": "9951", "confidence": "haute"}]'),
+  ('00000000-0000-4000-8000-000000000107', '[Essai] Devis.', 'petit', '[{"cfc": "9951", "confidence": "haute"}]'),
+  ('00000000-0000-4000-8000-000000000108', '[Essai] Devis.', 'petit', '[{"cfc": "9951", "confidence": "haute"}]'),
+  ('00000000-0000-4000-8000-000000000121', '[Essai] Offre de nuit.', 'moyen', '[{"cfc": "9951", "confidence": "haute"}]'),
+  ('00000000-0000-4000-8000-000000000122', '[Essai] Offre partie.', 'moyen', '[{"cfc": "9951", "confidence": "haute"}, {"cfc": "9952", "confidence": "moyenne"}]'),
+  ('00000000-0000-4000-8000-000000000123', '[Essai] Offre gardée.', 'moyen', '[{"cfc": "9951", "confidence": "haute"}]'),
+  ('00000000-0000-4000-8000-000000000124', '[Essai] Plâtrerie.', 'moyen', '[{"cfc": "9951", "confidence": "haute"}, {"cfc": "9952", "confidence": "moyenne"}]'),
+  ('00000000-0000-4000-8000-000000000125', '[Essai] Lettres.', 'petit', '[{"cfc": "9951", "confidence": "haute"}, {"cfc": "9952", "confidence": "moyenne"}]'),
+  ('00000000-0000-4000-8000-000000000111', 'Construction de deux immeubles totalisant 53 logements avec parking [Essai].', 'grand', '[{"cfc": "9952", "confidence": "moyenne"}]'),
+  ('00000000-0000-4000-8000-000000000112', '[Essai] Pose d''un velux.', 'petit', '[{"cfc": "9951", "confidence": "haute"}]'),
+  ('00000000-0000-4000-8000-000000000113', 'Construction d''un immeuble de 10 logements [Essai].', 'grand', '[{"cfc": "9951", "confidence": "haute"}]')
 ) as x(id, resume, taille, trades) on x.id::uuid = p.id;
 
 -- A1 gardée pour E ; D1 gardé pour E.

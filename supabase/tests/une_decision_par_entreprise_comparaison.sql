@@ -2,12 +2,12 @@
 -- page des chantiers, côte à côte, donnent exactement les mêmes lignes et les mêmes nombres tant que seul l'ancien chemin
 -- (project_triage : code v3.5 en ligne, code actuel de refonte-v4) écrit les décisions. Transaction annulée ; l'ancienne
 -- version (celle de la migration 20261115110000, texte identique) est recréée dans pg_temp ; décisions sur des
--- entreprises et des chantiers « [Essai] » (codes 99, 98, 97, 96, 95 qu'aucune vraie entreprise ni l'IA n'utilisent), à
+-- entreprises et des chantiers « [Essai] » (codes 9921 à 9929 qu'aucune vraie entreprise ni l'IA n'utilisent), à
 -- côté des vrais chantiers, que rien ne touche.
 --
--- Comparé : chaque ligne du rail (toutes ses colonnes d'avant), puis chantiers_page pour chacune des 26 listes (nombres,
--- lignes, entreprises de chaque ligne, sans les colonnes et clés ajoutées), pour toutes les entreprises, chacune, deux
--- couples et toutes les entreprises d'essai ensemble. Trois moments : après les décisions de l'ancien chemin (gardé pour
+-- Comparé : chaque ligne du rail (toutes ses colonnes d'avant), puis chantiers_page (nombres, lignes, entreprises de chaque
+-- ligne, sans les colonnes et clés ajoutées) : les 26 listes pour toutes les entreprises et pour toutes les entreprises
+-- d'essai ensemble ; le rail et les listes hors du rail pour chaque entreprise d'essai et deux couples. Trois moments : après les décisions de l'ancien chemin (gardé pour
 -- une, deux, aucune entreprise, pour une non pertinente ; écarté ; plus tard à venir, revenu, au permis ; visas en attente
 -- et revenus ; fermés ; sans entreprise pertinente ; modifié ; effacé), après une entreprise désactivée et des métiers
 -- changés, après une entreprise supprimée.
@@ -841,28 +841,34 @@ $f$;
 create function pg_temp.comparer(moment text) returns void language plpgsql as $f$
 declare
   sel uuid[];
+  toutes_listes boolean;
   k text;
   n_sel integer := 0;
   n_pages integer := 0;
   a jsonb;
   b jsonb;
 begin
-  for sel in
-    select null::uuid[]
-    union all select array[c.id] from public.companies c
-    union all select array['00000000-0000-4000-8000-0000000051e1', '00000000-0000-4000-8000-0000000051e2']::uuid[]
-    union all select array['00000000-0000-4000-8000-0000000051e2', '00000000-0000-4000-8000-0000000051e3']::uuid[]
-    union all select array(select c.id from public.companies c where c.name like '[Essai] Comparaison%' order by c.id)
+  -- Toutes les entreprises et toutes les entreprises d'essai ensemble : les 26 listes. Chaque entreprise d'essai et deux
+  -- couples : le rail entier, sa page et les listes hors du rail (les autres listes ne sont que des lignes du rail, déjà
+  -- comparées colonne par colonne). Les vraies entreprises n'ont aucune paire sur les chantiers d'essai (codes 9921 à
+  -- 9929) : « toutes » couvre ce qui les concerne.
+  for sel, toutes_listes in
+    select null::uuid[], true
+    union all select array(select c.id from public.companies c where c.name like '[Essai] Comparaison%' order by c.id), true
+    union all select array[c.id], false from public.companies c where c.name like '[Essai] Comparaison%'
+    union all select array['00000000-0000-4000-8000-0000000051e1', '00000000-0000-4000-8000-0000000051e2']::uuid[], false
+    union all select array['00000000-0000-4000-8000-0000000051e2', '00000000-0000-4000-8000-0000000051e3']::uuid[], false
   loop
     n_sel := n_sel + 1;
     select coalesce(jsonb_agg(x order by x::text), '[]') into a from (select to_jsonb(r) as x from pg_temp.old_rail(sel) r) q;
     select coalesce(jsonb_agg(x order by x::text), '[]') into b
     from (select to_jsonb(r) - 'encore_a_trier' - 'encore_a_trier_pour' as x from public.chantiers_rail(sel) r) q;
     assert a = b, format('%s : rail différent pour %s (%s lignes avant, %s après)', moment, sel, jsonb_array_length(a), jsonb_array_length(b));
-    foreach k in array array[null, 'offres_a_rendre', 'offres_a_decider', 'a_trier', 'a_relire', 'questions_a_envoyer',
-      'en_attente_infos', 'devis_a_envoyer', 'devis_a_completer', 'relances', 'offres_gardees_a_rendre', 'messages_clients',
-      'nouveau', 'garde', 'contacte', 'devis', 'signe', 'perdu', 'delai_passe', 'mis_de_cote', 'ecarte', 'plus_tard',
-      'en_bloc', 'hors_metier', 'clos', 'reserve'] loop
+    foreach k in array case when toutes_listes then array[null, 'offres_a_rendre', 'offres_a_decider', 'a_trier', 'a_relire',
+      'questions_a_envoyer', 'en_attente_infos', 'devis_a_envoyer', 'devis_a_completer', 'relances', 'offres_gardees_a_rendre',
+      'messages_clients', 'nouveau', 'garde', 'contacte', 'devis', 'signe', 'perdu', 'delai_passe', 'mis_de_cote', 'ecarte',
+      'plus_tard', 'en_bloc', 'hors_metier', 'clos', 'reserve']
+      else array[null, 'perdu', 'delai_passe', 'mis_de_cote', 'ecarte', 'plus_tard', 'en_bloc', 'hors_metier', 'clos', 'reserve'] end loop
       a := pg_temp.old_page(sel, k, 500, 0);
       b := pg_temp.page_sans_nouveau(public.chantiers_page(sel, k, 500, 0));
       n_pages := n_pages + 1;
@@ -873,15 +879,15 @@ begin
 end;
 $f$;
 
--- Entreprises d'essai : E1 (99), E2 (99, 98), E3 (98, désactivée en route), E4 (97, supprimée en route), E5 (95, métiers
--- changés en route), E6 (96 : jamais pertinente, gardée quand même par l'ancien chemin).
+-- Entreprises d'essai : E1 (9921), E2 (9921, 9922), E3 (9922, désactivée en route), E4 (9923, supprimée en route), E5 (9925, métiers
+-- changés en route), E6 (9926 : jamais pertinente, gardée quand même par l'ancien chemin).
 insert into public.companies (id, name, cfc_codes, cantons, is_active) values
-  ('00000000-0000-4000-8000-0000000051e1', '[Essai] Comparaison E1', '{99}', '{VD}', true),
-  ('00000000-0000-4000-8000-0000000051e2', '[Essai] Comparaison E2', '{99,98}', '{VD}', true),
-  ('00000000-0000-4000-8000-0000000051e3', '[Essai] Comparaison E3', '{98}', '{VD}', true),
-  ('00000000-0000-4000-8000-0000000051e4', '[Essai] Comparaison E4', '{97}', '{VD}', true),
-  ('00000000-0000-4000-8000-0000000051e5', '[Essai] Comparaison E5', '{95}', '{VD}', true),
-  ('00000000-0000-4000-8000-0000000051e6', '[Essai] Comparaison E6', '{96}', '{VD}', true);
+  ('00000000-0000-4000-8000-0000000051e1', '[Essai] Comparaison E1', '{9921}', '{VD}', true),
+  ('00000000-0000-4000-8000-0000000051e2', '[Essai] Comparaison E2', '{9921,9922}', '{VD}', true),
+  ('00000000-0000-4000-8000-0000000051e3', '[Essai] Comparaison E3', '{9922}', '{VD}', true),
+  ('00000000-0000-4000-8000-0000000051e4', '[Essai] Comparaison E4', '{9923}', '{VD}', true),
+  ('00000000-0000-4000-8000-0000000051e5', '[Essai] Comparaison E5', '{9925}', '{VD}', true),
+  ('00000000-0000-4000-8000-0000000051e6', '[Essai] Comparaison E6', '{9926}', '{VD}', true);
 
 -- Chantiers d'essai : n, sorte, fin (jours), âge (jours), architecte, source, décision de permis, lots, métiers notés.
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, architect, inquiry_end, offer_deadline, created_at, decision, raw)
@@ -923,12 +929,12 @@ from (values
 insert into public.project_analyses (project_id, summary, size, trades, model)
 select p.id, '[Essai]', 'petit',
   case right(p.id::text, 2)
-    when '17' then '[{"cfc": "50", "confidence": "haute"}]'::jsonb
-    when '18' then '[{"cfc": "50", "confidence": "haute"}]'::jsonb
-    when '21' then '[{"cfc": "99", "confidence": "haute"}, {"cfc": "97", "confidence": "haute"}]'::jsonb
-    when '22' then '[{"cfc": "99", "confidence": "haute"}, {"cfc": "98", "confidence": "haute"}]'::jsonb
-    when '23' then '[{"cfc": "99", "confidence": "haute"}, {"cfc": "94", "confidence": "haute"}]'::jsonb
-    else '[{"cfc": "99", "confidence": "haute"}]'::jsonb
+    when '17' then '[{"cfc": "9929", "confidence": "haute"}]'::jsonb
+    when '18' then '[{"cfc": "9929", "confidence": "haute"}]'::jsonb
+    when '21' then '[{"cfc": "9921", "confidence": "haute"}, {"cfc": "9923", "confidence": "haute"}]'::jsonb
+    when '22' then '[{"cfc": "9921", "confidence": "haute"}, {"cfc": "9922", "confidence": "haute"}]'::jsonb
+    when '23' then '[{"cfc": "9921", "confidence": "haute"}, {"cfc": "9924", "confidence": "haute"}]'::jsonb
+    else '[{"cfc": "9921", "confidence": "haute"}]'::jsonb
   end, '[Essai]'
 from public.projects p where p.id::text like '00000000-0000-4000-8000-0000000052%';
 
@@ -989,9 +995,9 @@ end;
 $$;
 select pg_temp.comparer('décisions de l''ancien chemin');
 
--- Une entreprise désactivée, des métiers changés (E5 passe à 94 : elle devient pertinente pour C23, déjà écarté).
+-- Une entreprise désactivée, des métiers changés (E5 passe à 9924 : elle devient pertinente pour C23, déjà écarté).
 update public.companies set is_active = false where id = '00000000-0000-4000-8000-0000000051e3';
-update public.companies set cfc_codes = '{94}' where id = '00000000-0000-4000-8000-0000000051e5';
+update public.companies set cfc_codes = '{9924}' where id = '00000000-0000-4000-8000-0000000051e5';
 select pg_temp.comparer('entreprise désactivée et métiers changés');
 
 -- Une entreprise supprimée (comme entreprises/actions.ts) : C21, gardé pour elle seule, n'est Gardé pour personne d'autre.

@@ -1,5 +1,5 @@
 -- Essais de la migration 20261115120000 (pertinence au code exact) sur la base locale, sans rien y laisser : transaction
--- annulée, une seule photo de la base. Cas factices « [Essai] » portés par E et F, aux codes 99, 99.x et 97.5 qu'aucune
+-- annulée, une seule photo de la base. Cas factices « [Essai] » portés par E et F, aux codes 9931, 9931.x et 9932.5 qu'aucune
 -- vraie entreprise ni l'IA n'utilisent.
 --
 --   docker exec -i supabase_db_yzox-command psql -U postgres -v ON_ERROR_STOP=1 < supabase/tests/pertinence.sql
@@ -22,8 +22,8 @@ end;
 $$;
 
 insert into public.companies (id, name, cfc_codes, cantons, is_active) values
-  ('00000000-0000-4000-8000-0000000000e1', '[Essai] Entreprise E', '{99}', '{VD}', true),
-  ('00000000-0000-4000-8000-0000000000f1', '[Essai] Entreprise F', '{97.5,99}', '{VD}', true);
+  ('00000000-0000-4000-8000-0000000000e1', '[Essai] Entreprise E', '{9931}', '{VD}', true),
+  ('00000000-0000-4000-8000-0000000000f1', '[Essai] Entreprise F', '{9932.5,9931}', '{VD}', true);
 
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, architect, inquiry_end, offer_deadline, raw)
 select x.id::uuid, 'vd_camac', '[Essai] ' || x.ref, x.kind, 'VD', 'Vevey', '[Essai] ' || x.ref, 'Bureau Essai SA',
@@ -43,11 +43,11 @@ insert into public.project_analyses (project_id, summary, size, trades, model)
 select p.id, '[Essai]', 'petit', x.trades::jsonb, '[Essai]'
 from public.projects p
 join (values
-  ('00000000-0000-4000-8000-000000000201', '[{"cfc": "99", "confidence": "haute"}]'),
-  ('00000000-0000-4000-8000-000000000202', '[{"cfc": "99.1", "confidence": "haute"}]'),
-  ('00000000-0000-4000-8000-000000000203', '[{"cfc": "97", "confidence": "haute"}]'),
-  ('00000000-0000-4000-8000-000000000213', '[{"cfc": "99", "confidence": "haute"}]'),
-  ('00000000-0000-4000-8000-000000000221', '[{"cfc": "97", "confidence": "haute"}]')
+  ('00000000-0000-4000-8000-000000000201', '[{"cfc": "9931", "confidence": "haute"}]'),
+  ('00000000-0000-4000-8000-000000000202', '[{"cfc": "9931.1", "confidence": "haute"}]'),
+  ('00000000-0000-4000-8000-000000000203', '[{"cfc": "9932", "confidence": "haute"}]'),
+  ('00000000-0000-4000-8000-000000000213', '[{"cfc": "9931", "confidence": "haute"}]'),
+  ('00000000-0000-4000-8000-000000000221', '[{"cfc": "9932", "confidence": "haute"}]')
 ) as x(id, trades) on x.id::uuid = p.id;
 
 insert into public.offer_drafts (project_id, company_id, kind, status, content, recipient_email) values
@@ -79,7 +79,7 @@ begin
     'K1 : reste Gardé grâce à son brouillon';
   assert (select etape from public.chantiers_rail() r where r.project_id = '00000000-0000-4000-8000-000000000221') = 'garde',
     'K1 : reste Gardé pour toutes les entreprises';
-  -- Le Tri suit : X2 est dans la file pour E et F (99.1 est un sous-code de 99, que les deux déclarent).
+  -- Le Tri suit : X2 est dans la file pour E et F (9931.1 est un sous-code de 9931, que les deux déclarent).
   assert (select company_ids @> array[e, f] from public.triage_candidates where project_id = '00000000-0000-4000-8000-000000000202'),
     'Tri : X2 pour E et F (99.1 est un sous-code de 99)';
   assert not exists (select 1 from public.triage_candidates where project_id = '00000000-0000-4000-8000-000000000203'),

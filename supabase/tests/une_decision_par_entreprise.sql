@@ -1,5 +1,5 @@
 -- Essais de la migration 20261115150000 (une décision par entreprise) sur la base locale, sans rien y laisser : transaction
--- annulée, une seule photo de la base. Entreprises, comptes et chantiers factices « [Essai] », aux codes 99, 98 et 97
+-- annulée, une seule photo de la base. Entreprises, comptes et chantiers factices « [Essai] », aux codes 9911, 9912 et 9913
 -- qu'aucune vraie entreprise ni l'IA n'utilisent ; aucune vraie entreprise n'est touchée.
 --
 --   docker exec -i supabase_db_yzox-command psql -U postgres -v ON_ERROR_STOP=1 < supabase/tests/une_decision_par_entreprise.sql
@@ -12,13 +12,12 @@ set local client_min_messages = warning;
 do $$
 begin
   assert (select relrowsecurity from pg_class where oid = 'public.project_company_triage'::regclass), 'RLS de la table';
-  assert (select count(*) from pg_policy where polrelid = 'public.project_company_triage'::regclass) = 4, '4 règles d''accès';
   assert not exists (
     select 1 from pg_policy p
     where p.polrelid = 'public.project_company_triage'::regclass
       and (p.polroles <> array['authenticated'::regrole]::oid[]
         or coalesce(pg_get_expr(p.polqual, p.polrelid), pg_get_expr(p.polwithcheck, p.polrelid)) not like '%is_team_member()%')
-  ), 'mêmes règles que project_triage : l''équipe connectée';
+  ), 'règle de lecture : l''équipe connectée';
   assert exists (select 1 from pg_trigger where tgrelid = 'public.project_triage'::regclass and tgname = 'project_triage_recopie'),
     'déclencheur de recopie';
   assert (select reloptions @> array['security_invoker=true'] from pg_class where oid = 'public.tri_par_entreprise'::regclass),
@@ -31,6 +30,18 @@ begin
   assert not has_function_privilege('authenticated', 'public.tri_resumer(uuid)', 'execute'), 'équipe : tri_resumer';
   assert not has_function_privilege('authenticated', 'public.tri_verrouiller(uuid[])', 'execute'), 'équipe : tri_verrouiller';
   assert not has_function_privilege('service_role', 'public.tri_resumer(uuid)', 'execute'), 'serveur : tri_resumer';
+  -- Les écritures exigent un membre connecté : la clé de service n'y a pas droit.
+  assert not has_function_privilege('service_role', 'public.tri_decider(uuid, uuid[], text, text, text, date, boolean)', 'execute'), 'serveur : tri_decider';
+  assert not has_function_privilege('service_role', 'public.tri_mettre_de_cote(text, uuid[], uuid[])', 'execute'), 'serveur : tri_mettre_de_cote';
+  assert not has_function_privilege('service_role', 'public.tri_annuler_geste(uuid)', 'execute'), 'serveur : tri_annuler_geste';
+  -- La table se lit par l'équipe, ne s'écrit pas directement ; rien pour les visiteurs, ni sur la table ni sur la vue.
+  assert has_table_privilege('authenticated', 'public.project_company_triage', 'select'), 'équipe : lecture';
+  assert not has_table_privilege('authenticated', 'public.project_company_triage', 'insert')
+    and not has_table_privilege('authenticated', 'public.project_company_triage', 'update')
+    and not has_table_privilege('authenticated', 'public.project_company_triage', 'delete'), 'équipe : aucune écriture directe';
+  assert not has_table_privilege('anon', 'public.project_company_triage', 'select')
+    and not has_table_privilege('anon', 'public.tri_par_entreprise', 'select'), 'visiteurs : rien';
+  assert (select count(*) from pg_policy where polrelid = 'public.project_company_triage'::regclass) = 1, 'une seule règle : la lecture';
   assert (select bool_and(prosecdef and proconfig @> array['search_path=""']) from pg_proc
           where oid in ('public.tri_decider(uuid, uuid[], text, text, text, date, boolean)'::regprocedure,
             'public.tri_mettre_de_cote(text, uuid[], uuid[])'::regprocedure, 'public.tri_annuler_geste(uuid)'::regprocedure)),
@@ -57,13 +68,13 @@ insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data) v
 update public.profiles set role = 'membre' where id in ('e5a40000-0000-4000-8000-00000000a001', 'e5a40000-0000-4000-8000-00000000a002');
 delete from public.profiles where id = 'e5a40000-0000-4000-8000-00000000a003';
 
--- Entreprises : A (99), B (99, 98), C (97).
+-- Entreprises : A (9911), B (9911, 9912), C (9913).
 insert into public.companies (id, name, cfc_codes, cantons, is_active) values
-  ('00000000-0000-4000-8000-0000000021a0', '[Essai] A', '{99}', '{VD}', true),
-  ('00000000-0000-4000-8000-0000000021b0', '[Essai] B', '{99,98}', '{VD}', true),
-  ('00000000-0000-4000-8000-0000000021c0', '[Essai] C', '{97}', '{VD}', true);
+  ('00000000-0000-4000-8000-0000000021a0', '[Essai] A', '{9911}', '{VD}', true),
+  ('00000000-0000-4000-8000-0000000021b0', '[Essai] B', '{9911,9912}', '{VD}', true),
+  ('00000000-0000-4000-8000-0000000021c0', '[Essai] C', '{9913}', '{VD}', true);
 
--- Chantiers : enquêtes du jour (créées maintenant, fin dans 20 jours), pertinentes pour A et B (99), sauf T7 (97 : C seule).
+-- Chantiers : enquêtes du jour (créées maintenant, fin dans 20 jours), pertinentes pour A et B (9911), sauf T7 (9913 : C seule).
 -- T8a et T8b sans personne à joindre (ni architecte ni adresse) : groupe du Tri « sans_contact ».
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, architect, inquiry_end)
 select x.id::uuid, 'vd_camac', '[Essai] ' || x.ref, 'enquete', 'VD', 'Vevey', '[Essai] ' || x.ref, x.archi,
@@ -84,8 +95,8 @@ from (values
 
 insert into public.project_analyses (project_id, summary, size, trades, model)
 select p.id, '[Essai]', 'petit',
-  case when p.id = '00000000-0000-4000-8000-000000002207' then '[{"cfc": "97", "confidence": "haute"}]'::jsonb
-    else '[{"cfc": "99", "confidence": "haute"}]'::jsonb end,
+  case when p.id = '00000000-0000-4000-8000-000000002207' then '[{"cfc": "9913", "confidence": "haute"}]'::jsonb
+    else '[{"cfc": "9911", "confidence": "haute"}]'::jsonb end,
   '[Essai]'
 from public.projects p where p.id::text like '00000000-0000-4000-8000-0000000022%';
 
@@ -417,7 +428,7 @@ $$;
 -- se compare en entier ; undo_liasse d'un visa du nouveau chemin ; geste redemandé ; décision d'avant pour tout le chantier.
 reset role;
 insert into public.companies (id, name, cfc_codes, cantons, is_active) values
-  ('00000000-0000-4000-8000-0000000021d0', '[Essai] D', '{99}', '{VD}', true);
+  ('00000000-0000-4000-8000-0000000021d0', '[Essai] D', '{9911}', '{VD}', true);
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, architect, inquiry_end)
 select x.id::uuid, 'vd_camac', '[Essai] ' || x.ref, 'enquete', 'VD', 'Vevey', '[Essai] ' || x.ref, 'Bureau Essai SA',
   (now() at time zone 'Europe/Zurich')::date + 20
@@ -430,7 +441,7 @@ from (values
 ) as x(id, ref);
 update public.projects set architect = null where id = '00000000-0000-4000-8000-000000002295';
 insert into public.project_analyses (project_id, summary, size, trades, model)
-select p.id, '[Essai]', 'petit', '[{"cfc": "99", "confidence": "haute"}]'::jsonb, '[Essai]'
+select p.id, '[Essai]', 'petit', '[{"cfc": "9911", "confidence": "haute"}]'::jsonb, '[Essai]'
 from public.projects p where p.id::text like '00000000-0000-4000-8000-00000000229%';
 -- Ancien chemin : R1 gardé pour D seule (A et B non retenues), R2 gardé pour A seule, R3 écarté.
 insert into public.project_triage (project_id, decision, company_ids, reason) values
@@ -527,6 +538,144 @@ begin
   end;
 end;
 $$;
+
+-- 6 ter. Tour 2 de la relecture : visa mélangé (S3), effacement de l'ancien chemin refusé (S2), écriture directe refusée et
+-- suppression d'une entreprise en cascade (M2), clé de service (M1), « garder » sans entreprise cochée et entreprise peu
+-- pertinente (M3).
+reset role;
+insert into public.companies (id, name, cfc_codes, cantons, is_active) values
+  ('00000000-0000-4000-8000-0000000021e0', '[Essai] E peu pertinente', '{9914}', '{VD}', true),
+  ('00000000-0000-4000-8000-0000000021f0', '[Essai] F à supprimer', '{9911}', '{VD}', true);
+insert into public.projects (id, source, source_ref, kind, canton, commune, title, architect, inquiry_end)
+select x.id::uuid, 'vd_camac', '[Essai] ' || x.ref, 'enquete', 'VD', 'Vevey', '[Essai] ' || x.ref, x.archi,
+  (now() at time zone 'Europe/Zurich')::date + 20
+from (values
+  ('00000000-0000-4000-8000-0000000022a1', 'Q1 visa puis ancien Tri', null),
+  ('00000000-0000-4000-8000-0000000022a2', 'Q2 visa', null),
+  ('00000000-0000-4000-8000-0000000022a3', 'Q3 gardé sans entreprise cochée', 'Bureau Essai SA'),
+  ('00000000-0000-4000-8000-0000000022a4', 'Q4 gardé pour F, F supprimée', 'Bureau Essai SA')
+) as x(id, ref, archi);
+insert into public.project_analyses (project_id, summary, size, trades, model)
+select p.id, '[Essai]', 'petit',
+  case when p.id = '00000000-0000-4000-8000-0000000022a3'
+    then '[{"cfc": "9911", "confidence": "haute"}, {"cfc": "9914", "confidence": "basse"}]'::jsonb
+    else '[{"cfc": "9911", "confidence": "haute"}]'::jsonb end, '[Essai]'
+from public.projects p where p.id::text like '00000000-0000-4000-8000-0000000022a%';
+insert into public.project_triage (project_id, decision, company_ids) values ('00000000-0000-4000-8000-0000000022a3', 'garder', '{}');
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"e5a40000-0000-4000-8000-00000000a001","role":"authenticated"}', true);
+do $$
+declare
+  a constant uuid := '00000000-0000-4000-8000-0000000021a0';
+  b constant uuid := '00000000-0000-4000-8000-0000000021b0';
+  e constant uuid := '00000000-0000-4000-8000-0000000021e0';
+  f constant uuid := '00000000-0000-4000-8000-0000000021f0';
+  q1 constant uuid := '00000000-0000-4000-8000-0000000022a1';
+  q2 constant uuid := '00000000-0000-4000-8000-0000000022a2';
+  q3 constant uuid := '00000000-0000-4000-8000-0000000022a3';
+  q4 constant uuid := '00000000-0000-4000-8000-0000000022a4';
+  v jsonb;
+  u jsonb;
+  resume public.project_triage;
+  ligne jsonb;
+begin
+  -- S3 : visa V sur Q1 et Q2 ; l'ancien Tri garde Q1 puis « Annuler » remet la ligne d'avant (le résumé, qui porte V).
+  v := public.tri_mettre_de_cote('sans_contact', array[q1, q2]);
+  assert (v ->> 'n')::int = 2, 'S3 : visa sur Q1 et Q2';
+  select * into resume from public.project_triage where project_id = q1;
+  assert resume.liasse = (v ->> 'liasse')::uuid, 'S3 : le résumé de Q1 porte le visa';
+  insert into public.project_triage (project_id, decision, company_ids, decided_at) values (q1, 'garder', array[a], now() - interval '1 minute')
+  on conflict (project_id) do update set decision = excluded.decision, company_ids = excluded.company_ids, reason = null,
+    snooze_until = null, snooze_until_permit = false, liasse = null, liasse_regle = null, decided_at = excluded.decided_at;
+  update public.project_triage set decision = resume.decision, company_ids = resume.company_ids, reason = resume.reason,
+    snooze_until = resume.snooze_until, snooze_until_permit = resume.snooze_until_permit, liasse = resume.liasse,
+    liasse_regle = resume.liasse_regle, decided_at = resume.decided_at
+  where project_id = q1;
+  assert (select origine = 'ancien_tri' and geste = (v ->> 'liasse')::uuid from public.project_company_triage
+          where project_id = q1 and company_id is null), 'S3 : Q1 revenu par l''ancien chemin, au geste du visa';
+  u := public.undo_liasse((v ->> 'liasse')::uuid);
+  assert (u ->> 'n')::int = 2 and (u ->> 'deja')::int = 0, format('S3 : undo_liasse rend les deux chantiers (%s)', u);
+  assert pg_temp.etape(q1, array[a]) = 'en_bloc' and pg_temp.etape(q2, array[a]) = 'en_bloc'
+    and pg_temp.etape(q2, array[b]) = 'en_bloc', 'S3 : Q1 et Q2 de nouveau à mettre de côté';
+  assert not exists (select 1 from public.project_company_triage where project_id in (q1, q2)), 'S3 : plus aucune ligne';
+
+  -- S2 : l'ancien chemin n'efface pas la ligne d'un chantier qui a des décisions par entreprise.
+  perform public.tri_decider(q2, array[a], 'garder');
+  begin
+    delete from public.project_triage where project_id = q2;
+    assert false, 'S2 : effacement par l''ancien chemin refusé';
+  exception when object_not_in_prerequisite_state then null;
+  end;
+  assert pg_temp.etape(q2, array[a]) = 'garde', 'S2 : la décision de A reste';
+
+  -- M2 : aucune écriture directe dans la table, même par un membre.
+  begin
+    insert into public.project_company_triage (project_id, company_id, decision, geste) values (q2, b, 'garder', gen_random_uuid());
+    assert false, 'M2 : insertion directe refusée';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update public.project_company_triage set decision = 'ecarter', reason = 'autre' where project_id = q2;
+    assert false, 'M2 : modification directe refusée';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    delete from public.project_company_triage where project_id = q2;
+    assert false, 'M2 : effacement direct refusé';
+  exception when insufficient_privilege then null;
+  end;
+
+  -- M2 : une entreprise supprimée par un membre (comme entreprises/actions.ts) emporte ses lignes en cascade, résumé compris
+  -- s'il ne porte qu'elle ; le chantier n'est gardé pour personne d'autre.
+  perform public.tri_decider(q4, array[f], 'garder');
+  delete from public.companies where id = f;
+  assert not exists (select 1 from public.project_company_triage where company_id = f), 'M2 : lignes de F parties en cascade';
+  assert pg_temp.etape(q4, array[a]) = 'nouveau', 'M2 : Q4 de nouveau à trier pour A (F n''était qu''une décision à elle)';
+
+  -- M3 : « garder » sans entreprise cochée (ancien chemin) : gardé pour les pertinentes (A), rien pour E (score 1).
+  assert pg_temp.etape(q3, array[a]) = 'garde' and pg_temp.etape(q3, array[e]) is null, 'M3 : rail';
+  select l into ligne from jsonb_array_elements(public.chantiers_page(null, 'garde', 500, 0) -> 'lignes') l where l ->> 'project_id' = q3::text;
+  assert (select e2 ->> 'decision' from jsonb_array_elements(ligne -> 'entreprises_chantier') e2 where e2 ->> 'id' = a::text) = 'garder'
+    and (select (e2 ->> 'decision') is null and (e2 ->> 'geste') is null from jsonb_array_elements(ligne -> 'entreprises_chantier') e2
+         where e2 ->> 'id' = e::text), 'M3 : page, décision seulement pour la pertinente';
+end;
+$$;
+
+-- M1 : avec la clé de service, undo_liasse d'un visa du nouveau chemin est refusé, sans rien changer.
+do $$
+declare
+  v jsonb;
+begin
+  v := public.tri_mettre_de_cote('sans_contact', array['00000000-0000-4000-8000-0000000022a1'::uuid]);
+  perform set_config('erigo.essai_visa', v ->> 'liasse', true);
+end;
+$$;
+reset role;
+-- Une requête du serveur : clé de service, aucun utilisateur connecté.
+select set_config('request.jwt.claims', '', true) \g /dev/null
+set local role service_role;
+do $$
+begin
+  begin
+    perform public.undo_liasse(current_setting('erigo.essai_visa')::uuid);
+    assert false, 'M1 : undo_liasse par la clé de service, visa du nouveau chemin';
+  exception when insufficient_privilege then null;
+  end;
+  assert exists (select 1 from public.project_company_triage where liasse = current_setting('erigo.essai_visa')::uuid),
+    'M1 : rien n''a changé';
+end;
+$$;
+reset role;
+-- S2 : la suppression du chantier lui-même passe (ses lignes partent en cascade, garde-fou compris).
+delete from public.projects where id = '00000000-0000-4000-8000-0000000022a2';
+do $$
+begin
+  assert not exists (select 1 from public.project_company_triage where project_id = '00000000-0000-4000-8000-0000000022a2')
+    and not exists (select 1 from public.project_triage where project_id = '00000000-0000-4000-8000-0000000022a2'), 'S2 : chantier supprimé';
+end;
+$$;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"e5a40000-0000-4000-8000-00000000a001","role":"authenticated"}', true);
 
 -- 8. La promesse centrale : chaque nombre est le nombre de lignes de sa liste, pour toutes les entreprises, chacune, et A
 -- avec B ; encore_a_trier compris.
