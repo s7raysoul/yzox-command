@@ -1357,7 +1357,7 @@ isOneToOne: true
             }[]
                            },
 "note_lot_exclu_par_texte":
-{ Args: { "p_exclusions": Json,"p_lot": string,"p_raw": Json,"p_resume": string,"p_titre": string }; Returns: boolean
+{ Args: { "p_exclusions": Json,"p_lot": string,"p_lot_officiel": string,"p_raw": Json,"p_resume": string,"p_titre": string }; Returns: boolean
                            },
 "note_lots_larges":
 { Args: Record<PropertyKey, never>; Returns: (string)[]

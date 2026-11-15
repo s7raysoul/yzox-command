@@ -20,10 +20,11 @@
 --   0  rien ; ou travaux que l'IA juge hors du bâtiment.
 --
 -- Ordre des règles quand plusieurs s'appliquent :
---   1. Appel d'offres avec des lots officiels : les lots commandent, même sans analyse, et rien d'autre ne compte : lot du
---      métier 5 ; lot équivalent (équipements d'exploitation 3xx ou bâtiment existant 14x, comparés à leur code du
---      groupe 2) ou lot général plus large 3 ; aucun lot du métier 1 (112 Déconstruction, 421 Jardins…). Un autre lot du
---      même marché ne retire rien (couverture 224 avec un lot 225 d'étanchéité : 5 pour la couverture).
+--   1. Appel d'offres avec des lots officiels : les lots commandent, même sans analyse : lot du métier 5 ; lot équivalent
+--      (équipements d'exploitation 3xx ou bâtiment existant 14x, comparés à leur code du groupe 2) au moins 3, et la note
+--      du métier noté par l'IA quand elle est plus haute ; lot général plus large 3 ; aucun lot du métier 1 (112
+--      Déconstruction, 421 Jardins…), 0 pour des travaux que l'IA juge hors du bâtiment. Un autre lot du même marché ne
+--      retire rien (couverture 224 avec un lot 225 d'étanchéité : 5 pour la couverture).
 --   2. Sans analyse, ou analyse en erreur : pas de note (nulle), la raison le dit.
 --   3. Travaux hors du bâtiment selon l'IA : la note du meilleur code, au plus 2 ; sinon 0.
 --   4. Sinon le meilleur code noté par l'IA (métier 5 à 3, famille 2, voisin incertain 2 ou 1), sinon 1 pour un chantier
@@ -109,12 +110,14 @@ $$;
 
 -- Exclusions décidées par le patron (15.11.2026). Pour une entreprise dont un code de fiche est fiche, ou plus précis
 -- (281 vise 281.4 et 281.6 ; 25 ne vise pas 258) :
---   ia        : un code noté par l'IA commençant par code, dont la raison correspond à motif (et pas à sauf ; motif vide :
+--   (code est un motif ancré : « ^281(\.0)?$ » vise 281 et 281.0 seuls, « ^28[12] » vise 281, 282 et leurs sous-codes ;
+--   pour les lots, il est comparé aussi sur les chiffres, « ^258 » vise donc 258 comme 25.8, l'équivalent de 145.8)
+--   ia        : un code noté par l'IA qui correspond à code, dont la raison correspond à motif (et pas à sauf ; motif vide :
 --               toujours), ne compte pas ;
---   lot       : un lot officiel commençant par code ne compte pas comme son métier ;
---   lot_texte : un lot officiel commençant par code ne compte pas (ni comme métier ni comme lot plus large) si son
---               libellé, le titre ou le résumé du chantier correspond à motif, et si le titre et le résumé (pas le
---               libellé officiel) ne correspondent pas à sauf.
+--   lot       : un lot officiel qui correspond à code ne compte pas comme son métier ;
+--   lot_texte : un lot officiel qui correspond à code ne compte pas (ni comme métier ni comme lot plus large) si son
+--               libellé ne parle que de motif (le dit, sans dire sauf), ou si le titre ou le résumé du chantier le dit ;
+--               dans les deux cas, pas si le titre ou le résumé dit sauf.
 -- La ventilation et la climatisation (244) et les automatismes (248) restent au Chauffage (fiche 24, réponse du patron du
 -- 15.11.2026) : aucune ligne ici. Pour retirer un sous-lot à une fiche plus large, ajouter (fiche, sous-lot, 'lot', null,
 -- null). L'isolation d'une toiture en pente reste à la Charpente : seule la « toiture plate » est exclue.
@@ -128,37 +131,37 @@ as $$
   select * from (values
     -- MS Charpente : pas l'étanchéité des toitures plates (lot 224.1 seul, code 224.1 de l'IA, code 224 « toiture plate »
     -- sans couverture en pente) ; l'isolation d'une toiture en pente reste à elle.
-    ('224', '224.1', 'lot', null::text, null::text),
-    ('224', '224.1', 'ia', null, null),
-    ('224', '224', 'ia', 'toit(ure)?s? plat', 'pente|tuile|ardoise|charpente'),
+    ('224', '^224\.1', 'lot', null::text, null::text),
+    ('224', '^224\.1', 'ia', null, null),
+    ('224', '^224$', 'ia', 'toit(ure)?s? plat', 'toiture en pente|\mpans\M|tuile|ardoise'),
     -- Chauffage : pas les cuisines (258, métier d'Uniform), même si Uniform est désactivée.
-    ('25', '258', 'lot', null, null),
-    ('25', '258', 'ia', null, null),
+    ('25', '^258', 'lot', null, null),
+    ('25', '^258', 'ia', null, null),
     -- Chauffage : pas le drainage ni les canalisations extérieures notés « sanitaire » (génie civil).
-    ('25', '25', 'ia', '\mdrain|canalisation|collecteur|eaux claires|s[ée]paratif|r[ée]seaux? (d.)?(assainissement|eaux)',
+    ('25', '^25$', 'ia', '\mdrain|canalisation|collecteur|eaux claires|s[ée]paratif|r[ée]seaux? (d.)?(assainissement|eaux)',
      'salles? de bains?|\mwc\M|douche|cuisine|appareils sanitaires|sanitaires (du|de la|des|int)'),
     -- Plâtrerie : pas le rebouchage coupe-feu autour des câbles (« câble », pas « praticable »).
-    ('225.4', '225.4', 'ia', 'obtur|optur|calfeutr|\mc[âa]bl', null),
-    ('225.4', '225.4', 'lot_texte', 'obtur|optur|calfeutr|\mc[âa]bl', null),
-    -- Plâtrerie et Uniform : un carrelage de balcon, de terrasse ou de véranda n'est pas un travail d'intérieur.
-    ('271', '281', 'ia', 'balcon|terrasse|v[ée]randa', null),
-    ('271', '282', 'ia', 'balcon|terrasse|v[ée]randa', null),
-    ('273', '281', 'ia', 'balcon|terrasse|v[ée]randa', null),
-    ('273', '282', 'ia', 'balcon|terrasse|v[ée]randa', null),
-    ('258', '281', 'ia', 'balcon|terrasse|v[ée]randa', null),
-    ('258', '282', 'ia', 'balcon|terrasse|v[ée]randa', null),
-    -- Carrelage : un chantier ou un lot général qui n'est que de la chape (« sauf » lu dans le titre et le résumé, pas
-    -- dans le libellé officiel « Revêtements de sol » ; « dalle » seulement pour un dallage ou des dalles de revêtement).
-    ('281', '281', 'ia', 'chape', 'carrel|pierre|fa[iï]ence|dallage|dalles? (en |de )?(pierre|c[ée]ramique|carrel|gr[èe]s)|rev[êe]tement'),
-    ('282', '281', 'ia', 'chape', 'carrel|pierre|fa[iï]ence|dallage|dalles? (en |de )?(pierre|c[ée]ramique|carrel|gr[èe]s)|rev[êe]tement'),
-    ('281', '281', 'lot_texte', 'chape', 'carrel|pierre|fa[iï]ence|dallage|dalles? (en |de )?(pierre|c[ée]ramique|carrel|gr[èe]s)|rev[êe]tement'),
-    ('282', '281', 'lot_texte', 'chape', 'carrel|pierre|fa[iï]ence|dallage|dalles? (en |de )?(pierre|c[ée]ramique|carrel|gr[èe]s)|rev[êe]tement')
+    ('225.4', '^225\.4', 'ia', 'obtur|optur|calfeutr|\mc[âa]bl', null),
+    ('225.4', '^225\.4$', 'lot_texte', 'obtur|optur|calfeutr|\mc[âa]bl', null),
+    -- Plâtrerie et Uniform : un carrelage de balcon ou de terrasse n'est pas un travail d'intérieur (sauf si la raison
+    -- parle aussi de l'intérieur).
+    ('271', '^28[12]', 'ia', 'balcon|terrasse', 'salles? de bains?|cuisine|sanitaire|int[ée]rieur'),
+    ('273', '^28[12]', 'ia', 'balcon|terrasse', 'salles? de bains?|cuisine|sanitaire|int[ée]rieur'),
+    ('258', '^28[12]', 'ia', 'balcon|terrasse', 'salles? de bains?|cuisine|sanitaire|int[ée]rieur'),
+    -- Carrelage : un chantier qui n'est que de la chape (codes 281 et 281.0 de l'IA), ou le lot général 281 lui-même
+    -- (jamais 281.6 ni 281.4) ; « dalle » seulement pour un dallage ou des dalles de revêtement.
+    ('281', '^281(\.0)?$', 'ia', 'chape', 'carrel|carreau|pierre|fa[iï]ence|gr[èe]s|c[ée]rame|dallage|dalles? (en |de )?(pierre|c[ée]ramique|carrel|gr[èe]s)|rev[êe]tement'),
+    ('282', '^281(\.0)?$', 'ia', 'chape', 'carrel|carreau|pierre|fa[iï]ence|gr[èe]s|c[ée]rame|dallage|dalles? (en |de )?(pierre|c[ée]ramique|carrel|gr[èe]s)|rev[êe]tement'),
+    ('281', '^281$', 'lot_texte', 'chape', 'carrel|carreau|pierre|fa[iï]ence|gr[èe]s|c[ée]rame|dallage|dalles? (en |de )?(pierre|c[ée]ramique|carrel|gr[èe]s)|rev[êe]tement'),
+    ('282', '^281$', 'lot_texte', 'chape', 'carrel|carreau|pierre|fa[iï]ence|gr[èe]s|c[ée]rame|dallage|dalles? (en |de )?(pierre|c[ée]ramique|carrel|gr[èe]s)|rev[êe]tement')
   ) v(fiche, code, sur, motif, sauf)
 $$;
 
--- Un lot exclu par le texte (exclusions « lot_texte » de l'entreprise) : son libellé officiel, le titre ou le résumé du
--- chantier correspond au motif, et le titre et le résumé ne correspondent pas au « sauf ».
-create function public.note_lot_exclu_par_texte(p_exclusions jsonb, p_lot text, p_raw jsonb, p_titre text, p_resume text)
+-- Un lot exclu par le texte (exclusions « lot_texte » de l'entreprise) : son libellé officiel ne parle que du motif
+-- (« Chapes », pas « Chapes et revêtements de sol »), ou le titre ou le résumé du chantier en parle ; et le titre et le
+-- résumé ne correspondent pas au « sauf ».
+create function public.note_lot_exclu_par_texte(p_exclusions jsonb, p_lot text, p_lot_officiel text, p_raw jsonb, p_titre text,
+  p_resume text)
 returns boolean
 language sql
 immutable
@@ -169,12 +172,14 @@ as $$
     select 1
     from jsonb_to_recordset(p_exclusions) ex(code text, sur text, motif text, sauf text)
     cross join lateral (
-      select concat_ws(' ', (select c.lot from unnest(public.lots_en_clair(p_raw)) c(lot) where c.lot like p_lot || ' %' limit 1),
-        p_titre, p_resume) as texte,
+      -- Le libellé officiel du lot, sous son propre numéro (324 pour un lot 324, comparé comme 224).
+      select coalesce((select c.lot from unnest(public.lots_en_clair(p_raw)) c(lot) where c.lot like p_lot_officiel || ' %' limit 1), '') as libelle,
         concat_ws(' ', p_titre, p_resume) as chantier
     ) t
-    where ex.sur = 'lot_texte' and p_lot like ex.code || '%'
-      and t.texte ~* ex.motif and (ex.sauf is null or not t.chantier ~* ex.sauf)
+    where ex.sur = 'lot_texte'
+      and (p_lot ~ ex.code or replace(p_lot, '.', '') ~ replace(ex.code, '\.', ''))
+      and ((t.libelle ~* ex.motif and (ex.sauf is null or not t.libelle ~* ex.sauf)) or t.chantier ~* ex.motif)
+      and (ex.sauf is null or not t.chantier ~* ex.sauf)
   )
 $$;
 
@@ -213,10 +218,12 @@ select
   n.motif,
   case n.motif
     when 'lot_metier' then format('Lot officiel %s : votre métier.', lo.lot_clair)
-    when 'lot_equivalent' then format('Lot officiel %s : votre métier pour des équipements d''exploitation ou un bâtiment existant, à vérifier.', lo.lot_clair)
+    when 'lot_equivalent' then case when n.note > 3
+      then format('Lot officiel %s : votre métier, pour des équipements d''exploitation ou un bâtiment existant (l''IA le confirme).', lo.lot_clair)
+      else format('Lot officiel %s : votre métier, pour des équipements d''exploitation ou un bâtiment existant, à vérifier.', lo.lot_clair) end
     when 'lot_large' then format('Lot officiel %s : plus large que votre métier, il peut en faire partie.', lo.lot_clair)
-    when 'lot_autre_metier' then format('Appel d''offres pour %s : %s.',
-      case when cardinality(p.lots_cfc) > 1 then 'd''autres lots' else 'un autre lot' end, lo.lots_liste)
+    when 'lot_autre_metier' then format('Appel d''offres pour %s : %s' || case when lo.lots_liste like '%…' then '' else '.' end,
+      case when cardinality(p.lots_cfc) > 1 then 'd''autres lots' else 'un autre lot' end, rtrim(lo.lots_liste, '.'))
     when 'metier_exact' then format('Votre métier %s, %s selon l''IA : %s', ia.code, ia.mot, ia.raison)
     when 'metier_voisin' then format('Code %s, plus large que votre métier, %s selon l''IA : %s', ia.code, ia.mot, ia.raison)
     when 'metier_general' then format('Code %s, plus large que votre métier (il peut en faire partie), %s selon l''IA : %s',
@@ -247,6 +254,7 @@ left join lateral (
     (array_agg(y.genre order by y.note desc, y.code, y.rang desc, y.raison))[1] as genre,
     (array_agg(y.raison order by y.note desc, y.code, y.rang desc, y.raison))[1] as raison_brute,
     max(y.note) as note,
+    max(y.note) filter (where y.genre = 'metier') as note_metier,
     count(distinct y.code) filter (where y.genre = 'metier') as n_metiers,
     coalesce(max(y.rang) filter (where y.genre = 'metier'), 0) as rang_metier
   from (
@@ -277,7 +285,7 @@ left join lateral (
     where k.genre is not null
       and not exists (
         select 1 from jsonb_to_recordset(e.exclusions) ex(code text, sur text, motif text, sauf text)
-        where ex.sur = 'ia' and x.code like ex.code || '%'
+        where ex.sur = 'ia' and x.code ~ ex.code
           and (ex.motif is null or x.raison ~* ex.motif) and (ex.sauf is null or not x.raison ~* ex.sauf)
       )
   ) y
@@ -320,13 +328,13 @@ left join lateral (
         )
         and not exists (
           select 1 from jsonb_to_recordset(e.exclusions) ex(code text, sur text, motif text, sauf text)
-          where eq.code2 like ex.code || '%' and ex.sur = 'lot'
+          where ex.sur = 'lot' and (eq.code2 ~ ex.code or replace(eq.code2, '.', '') ~ replace(ex.code, '\.', ''))
         )
-        and not public.note_lot_exclu_par_texte(e.exclusions, eq.code2, p.raw, p.title, a.summary) then case when eq.miroir then 2 else 3 end
+        and not public.note_lot_exclu_par_texte(e.exclusions, eq.code2, lot.code, p.raw, p.title, a.summary) then case when eq.miroir then 2 else 3 end
         -- Lot général plus large que la fiche (281, 282, 283), sauf exclusion par le texte (chape seule) : 1.
         when eq.code2 = any (e.lots_larges)
           and exists (select 1 from unnest(e.cfc_codes) f(code) where f.code like eq.code2 || '.%')
-          and not public.note_lot_exclu_par_texte(e.exclusions, eq.code2, p.raw, p.title, a.summary) then 1
+          and not public.note_lot_exclu_par_texte(e.exclusions, eq.code2, lot.code, p.raw, p.title, a.summary) then 1
         else 0
       end as rang
     from unnest(p.lots_cfc) with ordinality lot(code, o)
@@ -352,7 +360,12 @@ cross join lateral (
     case
       -- 1. Les lots officiels commandent (même sans analyse) : lot du métier 5, lot équivalent (exploitation,
       --    bâtiment existant) ou lot général plus large 3, aucun 1. Un autre lot du même marché ne retire rien.
-      when lo.commandent then case when lo.rang = 3 then 5 when lo.rang in (1, 2) then 3 else 1 end
+      -- Lot équivalent : au moins 3, la note du métier noté par l'IA quand elle est plus haute (exclusions respectées).
+      when lo.commandent then case when lo.rang = 3 then 5
+        when lo.rang = 2 then greatest(3, case when a.error is null then coalesce(ia.note_metier, 0) else 0 end)
+        when lo.rang = 1 then 3
+        -- Aucun lot du métier : 1 ; 0 pour des travaux que l'IA juge hors du bâtiment.
+        when a.is_relevant_work = false then 0 else 1 end
       -- 2. Sans analyse ou analyse en erreur : pas de note.
       when a.project_id is null or a.error is not null then null
       -- 3. Hors du bâtiment selon l'IA : la note du code, au plus 2.
@@ -401,9 +414,9 @@ revoke execute on function public.note_codes_larges() from public, anon;
 revoke execute on function public.note_familles() from public, anon;
 revoke execute on function public.note_exclusions() from public, anon;
 revoke execute on function public.note_lots_larges() from public, anon;
-revoke execute on function public.note_lot_exclu_par_texte(jsonb, text, jsonb, text, text) from public, anon;
+revoke execute on function public.note_lot_exclu_par_texte(jsonb, text, text, jsonb, text, text) from public, anon;
 grant execute on function public.note_codes_larges() to authenticated, service_role;
 grant execute on function public.note_familles() to authenticated, service_role;
 grant execute on function public.note_exclusions() to authenticated, service_role;
 grant execute on function public.note_lots_larges() to authenticated, service_role;
-grant execute on function public.note_lot_exclu_par_texte(jsonb, text, jsonb, text, text) to authenticated, service_role;
+grant execute on function public.note_lot_exclu_par_texte(jsonb, text, text, jsonb, text, text) to authenticated, service_role;

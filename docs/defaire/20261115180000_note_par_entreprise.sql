@@ -24,6 +24,7 @@ end;
 $$;
 
 drop view if exists public.notes_par_entreprise;
+drop function if exists public.note_lot_exclu_par_texte(jsonb, text, text, jsonb, text, text);
 drop function if exists public.note_lot_exclu_par_texte(jsonb, text, jsonb, text, text);
 drop function if exists public.note_exclusions();
 drop function if exists public.note_lots_larges();
