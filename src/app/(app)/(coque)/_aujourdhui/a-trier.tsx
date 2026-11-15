@@ -337,15 +337,20 @@ export function CarteARelire({
             tonPastille={a.icone === "devis" ? "document" : "neutre"}
             titre={a.titre}
             titreSurDeuxLignes
+            // Ce qui attend en couleur, puis le montant (hors taxe), puis ce que c'est : le titre garde la largeur.
             sousTitre={
               <>
                 <span className={a.presse ? "font-bold text-presse" : "font-bold text-action-texte"}>{a.etat}</span>
+                {a.montant && (
+                  <>
+                    {", "}
+                    <span className="font-semibold whitespace-nowrap text-encre">{`${a.montant}\u00a0HT`}</span>
+                  </>
+                )}
                 {a.sousTitre && `, ${a.sousTitre}`}
               </>
             }
             sousTitreLong
-            chiffre={a.montant}
-            sousChiffre={a.montant ? "HT" : undefined}
             href={a.href}
             actionRonde={
               devis?.quoteId
