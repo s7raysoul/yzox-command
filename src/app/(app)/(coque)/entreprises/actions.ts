@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import type { TablesInsert } from "@/lib/database.types";
 import { geocodeLocality } from "@/lib/geocode";
-import { CANTON_CODES, CFC_LABELS, PROJECT_SIZE_CODES } from "@/lib/referentiels";
+import { metiersAEnregistrer } from "@/companies/metiers";
+import { CANTON_CODES, PROJECT_SIZE_CODES } from "@/lib/referentiels";
 import { LOGO_BUCKET } from "@/quotes/limits";
 
 export type CompanyFormState = { error?: string };
@@ -15,7 +16,8 @@ function text(formData: FormData, key: string) {
   return value === "" ? null : value;
 }
 
-function parseCompany(formData: FormData): TablesInsert<"companies"> | string {
+/** Fiche lue du formulaire. metiersDeLaFiche : codes déjà enregistrés (modification), conservés s'ils restent cochés. */
+function parseCompany(formData: FormData, metiersDeLaFiche: readonly string[] = []): TablesInsert<"companies"> | string {
   const name = text(formData, "name");
   if (!name) return "Le nom de l'entreprise est obligatoire.";
 
@@ -47,7 +49,7 @@ function parseCompany(formData: FormData): TablesInsert<"companies"> | string {
   return {
     name,
     activity_description: text(formData, "activity_description"),
-    cfc_codes: formData.getAll("cfc_codes").map(String).filter((c) => c in CFC_LABELS),
+    cfc_codes: metiersAEnregistrer(formData.getAll("cfc_codes").map(String), metiersDeLaFiche),
     cantons,
     communes: (text(formData, "communes") ?? "")
       .split(/[,\n]/)
@@ -112,11 +114,12 @@ export async function updateCompany(
   formData: FormData,
 ): Promise<CompanyFormState> {
   const { supabase } = await requireUser();
-  const company = parseCompany(formData);
+  // Codes déjà dans la fiche : un code absent de la liste de l'écran reste s'il est toujours coché (jamais effacé en silence).
+  const { data: stored } = await supabase.from("companies").select("base_locality, base_east, cfc_codes").eq("id", id).maybeSingle();
+  const company = parseCompany(formData, stored?.cfc_codes ?? []);
   if (typeof company === "string") return { error: company };
 
   // Localité inchangée et déjà située : on garde la position ; sinon on la recherche à nouveau.
-  const { data: stored } = await supabase.from("companies").select("base_locality, base_east").eq("id", id).maybeSingle();
   const unchanged = stored?.base_locality === company.base_locality && stored?.base_east != null;
   const position = unchanged ? {} : await basePosition(company.base_locality ?? null);
   const { error } = await supabase.from("companies").update({ ...company, ...position }).eq("id", id);

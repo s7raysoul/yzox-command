@@ -7,6 +7,7 @@ import { cn } from "@/components/ui/cn";
 import { Field, FormMessage, checkClass, inputClass, textareaClass } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import type { Tables } from "@/lib/database.types";
+import { autresMetiers } from "@/companies/metiers";
 import { CANTONS, CFC_GROUPS, PROJECT_SIZES } from "@/lib/referentiels";
 import type { CompanyFormState } from "./actions";
 
@@ -76,6 +77,21 @@ export function CompanyForm({
             </div>
           </fieldset>
         ))}
+        {autresMetiers(company?.cfc_codes).length > 0 && (
+          <fieldset className="min-w-0">
+            <legend className={legendClass}>Autres métiers de la fiche</legend>
+            <div className="flex flex-wrap gap-2">
+              {autresMetiers(company?.cfc_codes).map((code) => (
+                <label key={code} className={cn(chipClass, "group")}>
+                  <input type="checkbox" name="cfc_codes" value={code} defaultChecked className={checkClass} />
+                  <span>
+                    Autre métier : <span className="tabular-nums">{code}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
       </FormSection>
 
       <FormSection id="zone" title="Zone d'intervention" description="Les cantons couverts (au moins un), le rayon autour de la localité de base et les communes à privilégier.">
