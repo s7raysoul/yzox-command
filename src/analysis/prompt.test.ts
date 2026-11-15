@@ -53,7 +53,8 @@ test("consigne B : faux-plafonds selon le matériau (codes officiels), jamais de
 });
 
 test("consigne : toiture plate en 225 (jamais 224), coupe-feu des structures seulement, échafaudages", () => {
-  assert.match(SYSTEM_PROMPT, /224 pour la couverture des toitures en pente \(tuiles, ardoises, bardeaux\) ; la ferblanterie reste 222 ; l'étanchéité d'une toiture plate se note 225, jamais 224/);
+  assert.match(SYSTEM_PROMPT, /224 pour la couverture des toitures en pente \(tuiles, ardoises, bardeaux\) ; la ferblanterie reste 222 ;/);
+  assert.match(SYSTEM_PROMPT, /panneaux solaires ou non ; l'étanchéité d'une toiture plate se note 225, jamais 224/);
   assert.doesNotMatch(SYSTEM_PROMPT, /ferblanterie de toiture\)/, "la ferblanterie n'est pas de la couverture");
   assert.match(SYSTEM_PROMPT, /Un lot qui ne porte que sur des échafaudages n'est pas un métier de la liste, ni les lots officiels d'échafaudages 214\.5, 224\.4, 225\.0, 226\.0, 227\.0, 271\.2, 282\.7, 283\.0 et 285\.0/);
   assert.match(SYSTEM_PROMPT, /225\.4 seulement pour la protection des structures contre le feu \(plaques, enduits, flocage, peintures intumescentes\)/);
@@ -135,4 +136,13 @@ test("consigne : la pierre naturelle sous 281.4 et 282.2, jamais sous 281 seul ;
   assert.match(SYSTEM_PROMPT, /n'est que de la chape ou d'un autre revêtement de sol \(parquet, linoléum, résine\) → 281 seul, sans carrelage ni pierre naturelle/);
   assert.match(SYSTEM_PROMPT, /\(un dallage ou un revêtement en pierre naturelle → 281\.4 ou 282\.2\)/);
   assert.match(SYSTEM_PROMPT, /lot 281\.4 → 281\.4, lot 282\.2 → 282\.2\)/);
+});
+
+test("consigne : les panneaux solaires vont à l'électricité (23) ou au chauffage (24), pas à la couverture ni à la charpente", () => {
+  assert.match(SYSTEM_PROMPT, /des panneaux solaires photovoltaïques, en toiture ou en façade, se notent 23 \(électricité\) et des capteurs solaires thermiques 24 \(chauffage\), ni 224 ni 214 pour la seule pose des panneaux ; 224 et 214 restent notés s'il y a aussi une vraie couverture ou charpente \(remplacement des tuiles, nouvelle toiture\) et, comme d'habitude, pour une construction neuve, un agrandissement ou une surélévation, panneaux solaires ou non/);
+  // Les règles voisines tiennent toujours.
+  assert.match(SYSTEM_PROMPT, /la ferblanterie reste 222 ; des panneaux solaires/);
+  assert.match(SYSTEM_PROMPT, /l'étanchéité d'une toiture plate se note 225, jamais 224/);
+  assert.match(SYSTEM_PROMPT, /des travaux de façades, de toiture, d'isolation, de fenêtres ou de panneaux solaires seuls/);
+  assert.ok(CFC_CODES.includes("23") && CFC_CODES.includes("24"), "codes de la liste, aucun inventé");
 });
