@@ -121,7 +121,7 @@ const FICHES_A_JOUR = [
   company("c-pla", "Plâtrerie", ["271", "285", "227", "283.1", "283.2", "283.3", "283.5", "225.4"]),
   company("c-cha", "Charpente", ["214", "224", "283.4"]),
   company("c-uni", "Menuiserie", ["273", "258"]),
-  company("c-car", "Carrelage", ["281.6", "282.4"]),
+  company("c-car", "Carrelage", ["281.6", "282.4", "281.4", "282.2"]),
 ];
 const t = (cfc: string, confidence = "haute", reason = "r") => ({ cfc, confidence, reason });
 
@@ -530,4 +530,13 @@ test("fiches : le refus cite --fiches-non-saisies ; le drapeau vaut aussi pour u
   const passe = await run(setup(incomplete).tables, { ajouter: ["283.4"], verifierFiches: false });
   assert.equal(passe.code, 0, passe.logs);
   assert.match(passe.logs, /fiches non vérifiées : Plâtrerie \(271\) ne porte pas 283\.1, 283\.5/);
+});
+
+test("fiches : le carrelage doit porter la pierre naturelle (281.4, 282.2)", async () => {
+  const sansPierre = FICHES_A_JOUR.map((c) => (c.id === "c-car" ? { ...c, cfc_codes: ["281.6", "282.4"] } : c));
+  const r = await run(setup(sansPierre).tables);
+  assert.equal(r.code, 1);
+  assert.match(r.logs, /Carrelage \(281\.6\) ne porte pas 281\.4, 282\.2 \(pierre naturelle\)/);
+  assert.equal((await run(setup(sansPierre).tables, { ajouter: ["281.6", "282.4"] })).code, 0, "ajout de carrelage : pas en jeu");
+  assert.equal((await run(setup(sansPierre).tables, { ajouter: ["281.4"] })).code, 1, "ajout de pierre : en jeu");
 });

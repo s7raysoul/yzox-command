@@ -15,3 +15,10 @@ test("devis : les autres groupes ne bougent pas", () => {
   assert.deepEqual(cfcGroup("225.4"), { code: "225.4", label: "Revêtements coupe-feu" });
   assert.deepEqual(cfcGroup("999.1"), { code: "999", label: null });
 });
+
+test("devis : un poste de pierre naturelle reste rangé comme avant (281.4 sous 281, 282.2 sous CFC 282)", () => {
+  assert.deepEqual(cfcGroup("281.4"), { code: "281", label: "Chapes et revêtements de sol" });
+  assert.deepEqual(cfcGroup("281.41"), { code: "281", label: "Chapes et revêtements de sol" });
+  assert.deepEqual(cfcGroup("282.2"), { code: "282", label: null });
+  assert.deepEqual(cfcGroup("282.4"), { code: "282.4", label: "Faïence et carrelage mural" });
+});

@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import type { Json, Tables, TablesInsert } from "@/lib/database.types";
+import { CFC_PIERRE_NATURELLE } from "@/lib/referentiels";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { MODEL, PRICES, analyzeOne } from "./analyze";
 import { previewMatches, type AnalysisForMatch, type CompanyForMatch, type MatchPreview } from "./apercu";
@@ -192,7 +193,8 @@ function defaultDeps(): Deps {
  * Fiches à jour pour les faux-plafonds (décisions du patron du 15.11.2026), reconnues sans nom écrit en dur :
  *   - aucune entreprise active ne porte « 283 » (elle recevrait tous les faux-plafonds, bois compris) ;
  *   - une seule entreprise active porte 283.4 (bois), et c'est la charpente : elle porte aussi 214 ou 224 ;
- *   - la plâtrerie (chaque entreprise active qui porte 271) porte 283.1, 283.2, 283.3 et 283.5.
+ *   - la plâtrerie (chaque entreprise active qui porte 271) porte 283.1, 283.2, 283.3 et 283.5 ;
+ *   - le carrelage (chaque entreprise active qui porte 281.6) porte 281.4 et 282.2 (pierre naturelle).
  * Renvoie le premier problème, sinon null.
  */
 export function fichesPasAJour(companies: readonly Pick<CompanyForMatch, "is_active" | "cfc_codes" | "name" | "short_name">[]): string | null {
@@ -209,6 +211,13 @@ export function fichesPasAJour(companies: readonly Pick<CompanyForMatch, "is_act
   for (const c of platrerie) {
     const manque = ["283.1", "283.2", "283.3", "283.5"].filter((code) => !c.cfc_codes.includes(code));
     if (manque.length) return `${nom(c)} (271) ne porte pas ${manque.join(", ")}`;
+  }
+  // Le carrelage (chaque entreprise active qui porte 281.6) pose aussi la pierre naturelle (réponse du patron du 15.11.2026).
+  const carrelage = actives.filter((c) => c.cfc_codes.includes("281.6"));
+  if (carrelage.length === 0) return "aucune entreprise active ne porte 281.6 (carrelage)";
+  for (const c of carrelage) {
+    const manque = CFC_PIERRE_NATURELLE.filter((code) => !c.cfc_codes.includes(code));
+    if (manque.length) return `${nom(c)} (281.6) ne porte pas ${manque.join(", ")} (pierre naturelle)`;
   }
   return null;
 }
@@ -355,11 +364,11 @@ export async function relire({
   }
 
   // Les fiches comptent pour une relecture complète, et pour un ajout qui touche aux faux-plafonds.
-  const fichesEnJeu = mode === "complet" || ajouter!.some((c) => c === "283" || c.startsWith("283."));
+  const fichesEnJeu = mode === "complet" || ajouter!.some((c) => c === "283" || c.startsWith("283.") || CFC_PIERRE_NATURELLE.includes(c));
   const problemeFiches = ecrire && fichesEnJeu ? fichesPasAJour(companies) : null;
   if (problemeFiches && verifierFiches) {
     log(`Écriture refusée : saisissez d'abord les fiches (${problemeFiches}).`);
-    log("Fiches attendues : Plâtrerie 271, 285, 227, 283.1, 283.2, 283.3, 283.5, 225.4 ; Charpente 214, 224, 283.4.");
+    log("Fiches attendues : Plâtrerie 271, 285, 227, 283.1, 283.2, 283.3, 283.5, 225.4 ; Charpente 214, 224, 283.4 ; Carrelage 281.6, 282.4, 281.4, 282.2.");
     log("Si ces fiches sont voulues ainsi : relancez avec --fiches-non-saisies (le récapitulatif le dira).");
     return 1;
   }

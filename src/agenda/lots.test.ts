@@ -62,3 +62,10 @@ test("lots : faux-plafonds avec les fiches proposées (bois à la Charpente, le 
   assert.equal(lotOwnership(lot("283.2"), [charpente]).own, false, "283.2 plâtre : pas la Charpente");
   assert.equal(lotOwnership(lot("283.1"), [{ id: "x", cfc: ["283.2", "283.3"] }]).own, false, "sans 283.1 dans la fiche, un lot métal est d'un autre métier");
 });
+
+test("lots : pierre naturelle avec la fiche proposée du Carrelage (281.6, 282.4, 281.4, 282.2)", () => {
+  const carrelage = { id: "carrelage", cfc: ["281.6", "282.4", "281.4", "282.2"] };
+  for (const code of ["281.4", "282.2", "281", "282", "281.6"]) assert.equal(lotOwnership(lot(code), [carrelage]).own, true, code);
+  for (const code of ["281.0", "281.2", "281.7", "282.5"]) assert.equal(lotOwnership(lot(code), [carrelage]).own, false, code);
+  assert.equal(lotOwnership(lot("281.4"), [{ id: "x", cfc: ["281.6", "282.4"] }]).own, false, "sans 281.4 dans la fiche : lot d'un autre métier");
+});

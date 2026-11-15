@@ -63,7 +63,9 @@ export const CFC_GROUPS = [
       { code: "272", label: "Serrurerie" },
       { code: "273", label: "Menuiserie intérieure" },
       { code: "281", label: "Chapes et revêtements de sol" },
+      { code: "281.4", label: "Revêtements de sol en pierre naturelle" },
       { code: "281.6", label: "Carrelage (sols)" },
+      { code: "282.2", label: "Revêtements de paroi en pierre naturelle" },
       { code: "282.4", label: "Faïence et carrelage mural" },
       { code: "283", label: "Faux-plafonds" },
       { code: "283.1", label: "Faux-plafonds en métal" },
@@ -86,6 +88,15 @@ export const CFC_GROUPS = [
 // matériau). Ils servent au tri et aux fiches (décision du patron du 15.11.2026 : le bois va à la Charpente, le reste à la
 // Plâtrerie), pas au rangement d'un devis : un poste 283.x reste sous « Faux-plafonds » (cfcGroup).
 export const CFC_MATERIAUX_FAUX_PLAFONDS: readonly string[] = ["283.1", "283.2", "283.3", "283.4", "283.5"];
+
+// Pierre naturelle (CFC officiel, CRB, BKP 2017 : 281.4 Bodenbeläge aus Naturstein, 282.2 Wandbekleidungen aus Naturstein ;
+// libellés français de simap). FS Carrelage la pose (réponse du patron du 15.11.2026). Comme les matériaux des
+// faux-plafonds, ces codes servent au tri et aux fiches, pas au rangement d'un devis : un poste 281.4 reste sous
+// « 281 Chapes et revêtements de sol », un poste 282.2 sous « CFC 282 », comme avant leur entrée dans la liste.
+export const CFC_PIERRE_NATURELLE: readonly string[] = ["281.4", "282.2"];
+
+/** Codes de la liste qui ne font pas de groupe dans un devis (cfcGroup) : le poste reste sous le groupe d'avant. */
+export const CFC_SANS_GROUPE_DEVIS: readonly string[] = [...CFC_MATERIAUX_FAUX_PLAFONDS, ...CFC_PIERRE_NATURELLE];
 
 export const CFC_LABELS: Record<string, string> = Object.fromEntries(
   CFC_GROUPS.flatMap((g) => g.codes.map((c) => [c.code, c.label])),

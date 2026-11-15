@@ -5,7 +5,7 @@ import { CFC_CODES, OUTPUT_SCHEMA, SYSTEM_PROMPT, describeProject, mergeDuplicat
 test("consigne : la liste des codes proposés à l'IA, faux-plafonds par matériau compris", () => {
   assert.deepEqual(CFC_CODES, [
     "112", "201", "211", "214", "221", "222", "224", "225", "225.4", "226", "227", "228", "23", "24", "25", "258", "26",
-    "271", "272", "273", "281", "281.6", "282.4", "283", "283.1", "283.2", "283.3", "283.4", "283.5", "285", "287", "421",
+    "271", "272", "273", "281", "281.4", "281.6", "282.2", "282.4", "283", "283.1", "283.2", "283.3", "283.4", "283.5", "285", "287", "421",
   ]);
   for (const line of [
     "- 283 : Faux-plafonds",
@@ -15,6 +15,8 @@ test("consigne : la liste des codes proposés à l'IA, faux-plafonds par matéri
     "- 283.3 : Faux-plafonds en fibres minérales",
     "- 283.4 : Faux-plafonds en bois",
     "- 225.4 : Revêtements coupe-feu",
+    "- 281.4 : Revêtements de sol en pierre naturelle",
+    "- 282.2 : Revêtements de paroi en pierre naturelle",
   ]) {
     assert.ok(SYSTEM_PROMPT.includes(line), line);
   }
@@ -126,4 +128,11 @@ test("un seul métier par code : la plus haute confiance, raisons réunies", () 
       { cfc: "283", confidence: "haute", reason: "lot" },
     ],
   );
+});
+
+test("consigne : la pierre naturelle sous 281.4 et 282.2, jamais sous 281 seul ; la chape seule reste 281 seul", () => {
+  assert.match(SYSTEM_PROMPT, /281\.4 pour un revêtement de sol en pierre naturelle \(dallage en pierre, granit, marbre\), 282\.2 pour un revêtement de paroi en pierre naturelle ; garde 281 pour les chapes et les autres revêtements de sol \(pierre artificielle comprise\)/);
+  assert.match(SYSTEM_PROMPT, /n'est que de la chape ou d'un autre revêtement de sol \(parquet, linoléum, résine\) → 281 seul, sans carrelage ni pierre naturelle/);
+  assert.match(SYSTEM_PROMPT, /\(un dallage ou un revêtement en pierre naturelle → 281\.4 ou 282\.2\)/);
+  assert.match(SYSTEM_PROMPT, /lot 281\.4 → 281\.4, lot 282\.2 → 282\.2\)/);
 });
