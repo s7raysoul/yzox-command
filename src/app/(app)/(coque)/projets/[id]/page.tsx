@@ -42,8 +42,7 @@ import { LieuRefresh } from "./lieu-refresh";
 import { ProjectNotes } from "./notes";
 import { decisionPastille } from "@/triage/liasses";
 import { decisionPour, porteeAnnulation, type LigneTri } from "@/triage/decisions-lues";
-import { reasonLabel } from "../../tri/reason-sheet";
-import type { TriageReason } from "../../tri/actions";
+import { RAISONS_ECART } from "@/chantiers/chantiers";
 import { TriageDecisionProvider, type DecisionEntreprise } from "./triage-decision";
 
 // Une confiance est une lecture de l'IA, pas un fait passé : jamais le vert et la coche d'« Envoyé ».
@@ -285,7 +284,7 @@ export default async function ProjectPage({
         texte: decisionPastille(
           { decision: l.decision, snoozeUntil: l.snooze_until ?? null, snoozePermit: l.snooze_until_permit === true, decidedAt: l.decided_at ?? null },
           zurichToday,
-          l.reason ? reasonLabel(l.reason as TriageReason) : null,
+          l.reason && RAISONS_ECART[l.reason] ? RAISONS_ECART[l.reason].toLowerCase() : null,
         ),
         note: l.decision === "ecarter" ? (l.note ?? null) : null,
       },

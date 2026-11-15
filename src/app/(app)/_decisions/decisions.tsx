@@ -544,6 +544,10 @@ export function Decisions({
       return;
     }
     const avant = ch.avant;
+    // L'heure du premier « Garder » de la ligne : « Annuler » après ce changement défait aussi les lettres gardées depuis.
+    const premier = avant.pile[0]?.undo;
+    const lettresDepuis = premier?.lettresDepuis ?? premier?.writtenAt;
+    const adopte = (u: TriageUndo): TriageUndo => (lettresDepuis ? { ...u, lettresDepuis } : u);
     const projectId = ligne.projectId!;
     const cle = ligne.cle;
     const place = { ligne, liste, index };
@@ -566,7 +570,7 @@ export function Decisions({
     const annuler = async () => {
       annule = true;
       const r = await promesse;
-      if (!r.error && r.undo) return annulerLigne(place, pileApresChangement(avant.pile, plan, r.undo, coches), jeton);
+      if (!r.error && r.undo) return annulerLigne(place, pileApresChangement(avant.pile, plan, adopte(r.undo), coches), jeton);
       // Le changement n'a pas eu lieu : défaire ce qui tient encore (la décision d'avant), ou rien (déjà à trier).
       if (etatApresEchec(plan, avantDefaite) === "a_trier") {
         retirerSi(cle, jeton);
@@ -594,7 +598,7 @@ export function Decisions({
     void promesse.then((r) => {
       if (annule) return;
       if (!r.error && r.undo) {
-        majSi(cle, jeton, { pile: pileApresChangement(avant.pile, plan, r.undo, coches), enCours: false });
+        majSi(cle, jeton, { pile: pileApresChangement(avant.pile, plan, adopte(r.undo), coches), enCours: false });
         const apres = texteGarde(ligne, noms(coches), r.suite);
         if (affiche && apres !== texteAvant) {
           remplace = true;

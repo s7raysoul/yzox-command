@@ -37,6 +37,11 @@ export type TriageUndo = {
   repris: string[];
   /** Message commun encore modifiable mis de côté en écartant ou en reportant le chantier, avec son statut d'avant. */
   shelvedContact: { id: string; status: string } | null;
+  /**
+   * « Changer » : l'heure du premier « Garder » de la ligne. Les lettres gardées par « Changer » sont nées avant ce geste-ci ;
+   * « Annuler » les défait aussi (créées depuis cette heure et jamais retouchées). Bornée par le serveur (LETTRES_DEPUIS_MAX_MS).
+   */
+  lettresDepuis?: string;
 };
 
 export type TriageResult = {
@@ -82,6 +87,9 @@ const RETRIED = "Ce chantier a été retrié entre-temps : rien n'a été annul�
 // Un chantier mis de côté en bloc par la v4.0 ne se défait qu'avec tout son visa (la fonction pour un seul chantier viendra).
 const REFUS_EN_BLOC =
   "Ce chantier a été mis de côté en bloc avec d'autres : « Annuler la liasse » les remet tous à trier ; pour ce seul chantier, ce n'est pas encore possible.";
+// « Changer » : le premier « Garder » d'une ligne date au plus de ce délai avant le geste annulé (l'écran le tient 8 s, plus le
+// temps d'un panneau ouvert) ; au-delà, l'heure venue du navigateur est ignorée.
+const LETTRES_DEPUIS_MAX_MS = 2 * 60 * 60_000;
 // Un second « Annuler » sur un geste déjà défait (ou remplacé depuis).
 const DEJA_ANNULE = "Déjà annulé.";
 // Un geste qui en défait d'autres sur le même chantier (« Annuler la décision ») s'arrête là : au-delà, c'est une boucle.
@@ -196,9 +204,21 @@ export async function keepProject(projectId: string, companyIds: string[]): Prom
   // chantier est encore gardé pour elle quand la rédaction finit (une annulation entre-temps l'arrête).
   let lancees = 0;
   let echecs = 0;
+  // Une rédaction déjà en cours pour une entreprise (« Changer » juste après « Garder », avant la fin de sa lettre) : elle n'est
+  // pas relancée (elle écrira la lettre, le chantier étant de nouveau gardé pour elle).
+  const { data: enCours } = await supabase
+    .from("jobs")
+    .select("payload")
+    .eq("type", "draft")
+    .in("status", ["queued", "running"])
+    .eq("payload->>projectId", projectId);
+  const redigees = new Set((enCours ?? []).flatMap((j) => {
+    const p = j.payload as { companyId?: unknown; nouveau?: unknown } | null;
+    return p && typeof p.companyId === "string" ? [p.companyId] : [];
+  }));
   for (const companyId of ids.filter((id) => plan.get(id) === "a_preparer")) {
-    // Le même geste redemandé à la suite (rien de réécrit) : sa rédaction est déjà partie la première fois.
-    if (r.inchange) {
+    // Le même geste redemandé à la suite (rien de réécrit), ou sa rédaction déjà en cours : rien n'est relancé.
+    if (r.inchange || redigees.has(companyId)) {
       lancees++;
       continue;
     }
@@ -291,10 +311,14 @@ function lireUndo(value: unknown): TriageUndo | null {
   if (shelved !== null && (typeof shelved !== "object" || typeof shelved.id !== "string" || !UUID_RE.test(shelved.id) || !OPEN_CONTACT.includes(String(shelved.status)))) {
     return null;
   }
+  const ecrit = Date.parse(u.writtenAt);
+  const depuis = typeof u.lettresDepuis === "string" ? Date.parse(u.lettresDepuis) : NaN;
+  const lettresDepuis = !Number.isNaN(depuis) && depuis <= ecrit && ecrit - depuis <= LETTRES_DEPUIS_MAX_MS ? new Date(depuis).toISOString() : undefined;
   return {
     projectId: u.projectId,
     geste: u.geste,
     writtenAt: u.writtenAt,
+    lettresDepuis,
     repris: repris as string[],
     shelvedContact: shelved ? { id: shelved.id as string, status: String(shelved.status) } : null,
   };
@@ -359,7 +383,10 @@ export async function undoDecision(value: TriageUndo, options?: { garderLettresD
   if (!undo) return { error: "Annulation impossible." };
   // « Changer » : les entreprises qui restent cochées gardent leur lettre (elle n'est ni supprimée ni rédigée une seconde fois).
   const garder = Array.isArray(options?.garderLettresDe) ? options.garderLettresDe.map((id) => String(id).toLowerCase()).filter((id) => UUID_RE.test(id)) : [];
-  const gardees = await lettresDuGeste(supabase, undo.projectId, undo.geste);
+  // Après « Changer », les lettres gardées depuis le premier « Garder » de la ligne se défont aussi avec ce geste.
+  const gardees = (await lettresDuGeste(supabase, undo.projectId, undo.geste)).map((g) =>
+    undo.lettresDepuis && Date.parse(undo.lettresDepuis) < Date.parse(g.depuis) ? { ...g, depuis: undo.lettresDepuis } : g,
+  );
   const r = await annulerGesteTri(supabase, undo.geste);
   if (!r.ok) {
     revalidateTriage(undo.projectId);

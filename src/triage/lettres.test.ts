@@ -105,3 +105,13 @@ test("« Changer » de A à A + B : la lettre de A, restée cochée, n'est ni su
     [B, "a_preparer"],
   ]);
 });
+
+test("« Annuler » après « Changer » : la lettre gardée (née du premier « Garder ») se défait aussi, avec l'heure du premier geste", () => {
+  // Premier « Garder » à 9 h 00, lettre de A écrite à 9 h 00 30 ; « Changer » à 9 h 02 (nouveau geste pour A et B).
+  const lettreA = lue("lettre_a", A, { created_at: "2026-11-15T09:00:30.000Z", updated_at: "2026-11-15T09:00:30.000Z" });
+  const lettreB = lue("lettre_b", B, { created_at: "2026-11-15T09:02:40.000Z", updated_at: "2026-11-15T09:02:40.000Z" });
+  const changer = "2026-11-15T09:02:00.000Z";
+  // Sans l'heure du premier geste, la lettre de A resterait (le chantier resterait gardé par elle).
+  assert.deepEqual(lettresDuGarder([lettreA, lettreB], [{ companyId: A, depuis: changer }, { companyId: B, depuis: changer }]).aSupprimer.map((l) => l.id), ["lettre_b"]);
+  assert.deepEqual(lettresDuGarder([lettreA, lettreB], [{ companyId: A, depuis: GESTE }, { companyId: B, depuis: GESTE }]).aSupprimer.map((l) => l.id), ["lettre_a", "lettre_b"]);
+});
