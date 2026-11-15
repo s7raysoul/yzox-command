@@ -3,12 +3,19 @@ import { NOM_APPLICATION } from "@/brand/nom";
 /**
  * Identification honnête auprès des services publics interrogés : « Erigo/0.1 (veille interne) », avec un contact quand
  * COLLECTE_CONTACT est rempli (« Erigo/0.1 (veille interne ; contact : … ) »). Aucune adresse n'est écrite dans le code.
- * Le contact est nettoyé : caractères imprimables seulement (un en-tête HTTP n'accepte ni retour à la ligne ni accent),
- * sans parenthèses, 120 caractères au plus.
+ * Une valeur qui ne peut pas aller telle quelle dans un en-tête HTTP (accent, retour à la ligne, parenthèse, plus de 120
+ * caractères) est ignorée en entier, avec un avertissement dans le journal : jamais déformée (« rené@… » ne doit pas partir
+ * en « ren@… »).
  */
-export function identification(contact = process.env.COLLECTE_CONTACT) {
-  const propre = (contact ?? "").replace(/[^\x20-\x7e]|[()]/g, "").replace(/\s+/g, " ").trim().slice(0, 120).trim();
-  return `${NOM_APPLICATION}/0.1 (veille interne${propre ? ` ; contact : ${propre} ` : ""})`;
+export function identification(contact = process.env.COLLECTE_CONTACT, avertir: (message: string) => void = console.warn) {
+  const valeur = (contact ?? "").trim();
+  const base = `${NOM_APPLICATION}/0.1 (veille interne`;
+  if (!valeur) return `${base})`;
+  if (!/^[\x20-\x27\x2a-\x7e]{1,120}$/.test(valeur)) {
+    avertir("COLLECTE_CONTACT ignoré : seuls les caractères sans accent, sans parenthèse ni retour à la ligne, 120 au plus, peuvent aller dans l'identification des collectes.");
+    return `${base})`;
+  }
+  return `${base} ; contact : ${valeur} )`;
 }
 
 export const USER_AGENT = identification();
