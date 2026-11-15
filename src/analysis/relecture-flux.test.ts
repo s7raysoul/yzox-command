@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { previewMatches, type CompanyForMatch } from "./apercu";
 import type { Analysis } from "./prompt";
 import { relire, restaurer, type Db, type Deps, type Sauvegarde } from "./relecture";
+import { ANALYSIS_COLUMNS } from "./validation";
 
 // Relecture et remise de bout en bout, sur une base factice en mémoire (aucune vraie base, aucun appel à l'IA) : les
 // refus arrêtent avant toute écriture, les écritures sont conditionnelles, la remise rend les lignes à l'identique.
@@ -54,6 +55,15 @@ function fakeDb(tables: Tables, opts: { view?: (t: Tables) => Row[]; failUpdate?
       return this;
     }
     private run(): { data: unknown; error: { message: string } | null } {
+      // Comme la vraie base : une colonne inconnue ou calculée est refusée. Plus strict qu'elle : un trades qui n'est pas
+      // un tableau est refusé aussi (la vraie base l'accepte, puis la vue project_matches plante pour tout le monde).
+      if (this.table === "project_analyses" && this.payload) {
+        const bad = Object.keys(this.payload).filter((k) => !(ANALYSIS_COLUMNS as readonly string[]).includes(k));
+        if (bad.length) return { data: null, error: { message: `colonne inconnue ${bad.join(", ")}` } };
+        if ("trades" in this.payload && !Array.isArray(this.payload.trades)) {
+          return { data: null, error: { message: "cannot extract elements from an object" } };
+        }
+      }
       const rows = this.table === "project_matches" ? view(tables) : (tables[this.table] ??= []);
       const hit = rows.filter((r) => this.filters.every((f) => f(r)));
       let out: Row[] = hit;
@@ -209,7 +219,7 @@ test("relecture complète : écrit, la vue retrouve la prévision, la remise ren
   assert.deepEqual(tables.project_analyses.find((a) => a.project_id === P(1))!.trades, REPONSES[P(1)].trades);
   const [fichier] = readdirSync(r.dir);
   const logs: string[] = [];
-  const code = await restaurer({ path: join(r.dir, fichier), confirmer: oui, log: (m) => logs.push(m), deps: { db: fakeDb(tables) } });
+  const code = await restaurer({ repoRoot: process.cwd(), path: join(r.dir, fichier), confirmer: oui, log: (m) => logs.push(m), deps: { db: fakeDb(tables) } });
   assert.equal(code, 0, logs.join("\n"));
   assert.deepEqual(strip(tables.project_analyses), strip(original));
   assert.match(logs.join("\n"), /Bilan : 2 remise\(s\), 0 déjà comme avant, 0 laissée\(s\) telle\(s\) quelle\(s\), 0 refusée\(s\)/);
@@ -226,7 +236,7 @@ test("mode ajout : seuls les métiers changent, à l'octet près pour le reste ;
   assert.match((p2.trades as { reason: string }[])[2].reason, /^logements neufs \(relecture du \d\d\.\d\d\.\d{4}\)$/);
   assert.deepEqual(tables.project_analyses.find((a) => a.project_id === P(1)), original[0], "rien à ajouter : pas touché");
   const [fichier] = readdirSync(r.dir);
-  assert.equal(await restaurer({ path: join(r.dir, fichier), confirmer: oui, log: () => {}, deps: { db: fakeDb(tables) } }), 0);
+  assert.equal(await restaurer({ repoRoot: process.cwd(), path: join(r.dir, fichier), confirmer: oui, log: () => {}, deps: { db: fakeDb(tables) } }), 0);
   assert.deepEqual(tables.project_analyses, original);
 });
 
@@ -292,19 +302,19 @@ test("remise : laissée sans --forcer (code 1) ; avec --forcer, copie d'abord, p
   const plusRecente = structuredClone(tables.project_analyses.find((a) => a.project_id === P(1))!);
 
   const logs: string[] = [];
-  assert.equal(await restaurer({ path: fichier, confirmer: oui, log: (m) => logs.push(m), deps: { db: fakeDb(tables) } }), 1);
+  assert.equal(await restaurer({ repoRoot: process.cwd(), path: fichier, confirmer: oui, log: (m) => logs.push(m), deps: { db: fakeDb(tables) } }), 1);
   assert.match(logs.join("\n"), /Bilan : 1 remise\(s\), 0 déjà comme avant, 1 laissée\(s\) telle\(s\) quelle\(s\)/);
   assert.deepEqual(tables.project_analyses.find((a) => a.project_id === P(1)), plusRecente, "la plus récente n'est pas écrasée");
 
-  assert.equal(await restaurer({ path: fichier, confirmer: non, forcer: true, log: () => {}, deps: { db: fakeDb(tables) } }), 1, "pas confirmé");
+  assert.equal(await restaurer({ repoRoot: process.cwd(), path: fichier, confirmer: non, forcer: true, log: () => {}, deps: { db: fakeDb(tables) } }), 1, "pas confirmé");
   assert.deepEqual(tables.project_analyses.find((a) => a.project_id === P(1)), plusRecente);
 
   const logs2: string[] = [];
-  assert.equal(await restaurer({ path: fichier, confirmer: oui, forcer: true, log: (m) => logs2.push(m), deps: { db: fakeDb(tables) } }), 0, logs2.join("\n"));
+  assert.equal(await restaurer({ repoRoot: process.cwd(), path: fichier, confirmer: oui, forcer: true, log: (m) => logs2.push(m), deps: { db: fakeDb(tables) } }), 0, logs2.join("\n"));
   assert.deepEqual(strip(tables.project_analyses), strip(original));
   const copie = readdirSync(r.dir).find((f) => f.startsWith("remise-forcee-"))!;
   assert.ok(copie && existsSync(join(r.dir, copie)), "copie des lignes actuelles écrite");
-  assert.equal(await restaurer({ path: join(r.dir, copie), confirmer: oui, log: () => {}, deps: { db: fakeDb(tables) } }), 0);
+  assert.equal(await restaurer({ repoRoot: process.cwd(), path: join(r.dir, copie), confirmer: oui, log: () => {}, deps: { db: fakeDb(tables) } }), 0);
   assert.deepEqual(strip([tables.project_analyses.find((a) => a.project_id === P(1))!]), strip([plusRecente]), "la copie remet la plus récente");
 });
 
@@ -312,11 +322,11 @@ test("remise : déjà comme avant (code 0, sans confirmation ni écriture) ; pan
   const { tables } = setup();
   const r = await run(tables);
   const fichier = join(r.dir, readdirSync(r.dir)[0]);
-  assert.equal(await restaurer({ path: fichier, confirmer: oui, log: () => {}, deps: { db: fakeDb(tables, { failUpdate: true }) } }), 1);
-  assert.equal(await restaurer({ path: fichier, confirmer: oui, log: () => {}, deps: { db: fakeDb(tables) } }), 0);
+  assert.equal(await restaurer({ repoRoot: process.cwd(), path: fichier, confirmer: oui, log: () => {}, deps: { db: fakeDb(tables, { failUpdate: true }) } }), 1);
+  assert.equal(await restaurer({ repoRoot: process.cwd(), path: fichier, confirmer: oui, log: () => {}, deps: { db: fakeDb(tables) } }), 0);
   let demande = false;
   const logs: string[] = [];
-  const code = await restaurer({ path: fichier, confirmer: async () => ((demande = true), true), log: (m) => logs.push(m), deps: { db: fakeDb(tables) } });
+  const code = await restaurer({ repoRoot: process.cwd(), path: fichier, confirmer: async () => ((demande = true), true), log: (m) => logs.push(m), deps: { db: fakeDb(tables) } });
   assert.equal(code, 0);
   assert.equal(demande, false, "rien à écrire : pas de confirmation demandée");
   assert.match(logs.join("\n"), /Bilan : 0 remise\(s\), 2 déjà comme avant/);
@@ -324,7 +334,7 @@ test("remise : déjà comme avant (code 0, sans confirmation ni écriture) ; pan
 
 test("remise : fichier absent ou d'une autre base", async () => {
   const logs: string[] = [];
-  assert.equal(await restaurer({ path: "/nulle/part.json", confirmer: oui, log: (m) => logs.push(m) }), 1);
+  assert.equal(await restaurer({ repoRoot: process.cwd(), path: "/nulle/part.json", confirmer: oui, log: (m) => logs.push(m) }), 1);
   assert.match(logs[0], /Fichier de sauvegarde introuvable/);
   const { tables } = setup();
   const r = await run(tables);
@@ -332,9 +342,156 @@ test("remise : fichier absent ou d'une autre base", async () => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = "https://autre.supabase.co";
   try {
     const l2: string[] = [];
-    assert.equal(await restaurer({ path: fichier, confirmer: oui, log: (m) => l2.push(m), deps: { db: fakeDb(tables) } }), 1);
+    assert.equal(await restaurer({ repoRoot: process.cwd(), path: fichier, confirmer: oui, log: (m) => l2.push(m), deps: { db: fakeDb(tables) } }), 1);
     assert.match(l2[0], /vient d'une autre base/);
   } finally {
     process.env.NEXT_PUBLIC_SUPABASE_URL = "http://127.0.0.1:54321";
   }
+});
+
+test("sans ancienne analyse : la relecture l'insère, la remise la supprime ; une suppression ou une recréation n'est jamais forcée", async () => {
+  const { tables } = setup();
+  tables.project_analyses = tables.project_analyses.filter((a) => a.project_id !== P(2));
+  const r = await run(tables);
+  assert.equal(r.code, 0, r.logs);
+  assert.ok(tables.project_analyses.some((a) => a.project_id === P(2)), "insérée");
+  const fichier = join(r.dir, readdirSync(r.dir)[0]);
+
+  // Elle bouge ensuite : sans --forcer, laissée ; avec --forcer, refusée (ce serait une suppression forcée).
+  const p2 = tables.project_analyses.find((a) => a.project_id === P(2))!;
+  p2.trades = [t("24")];
+  const logs: string[] = [];
+  assert.equal(await restaurer({ repoRoot: process.cwd(), path: fichier, confirmer: oui, log: (m) => logs.push(m), deps: { db: fakeDb(tables) } }), 1);
+  assert.match(logs.join("\n"), /1 laissée/);
+  const logs2: string[] = [];
+  assert.equal(await restaurer({ repoRoot: process.cwd(), path: fichier, forcer: true, confirmer: oui, log: (m) => logs2.push(m), deps: { db: fakeDb(tables) } }), 1);
+  assert.match(logs2.join("\n"), /une remise forcée ne supprime ni ne recrée une analyse/);
+  assert.deepEqual(tables.project_analyses.find((a) => a.project_id === P(2))!.trades, [t("24")], "pas supprimée");
+
+  // Remise normale : encore telle qu'écrite, elle est supprimée (le chantier sera réanalysé normalement).
+  p2.trades = REPONSES[P(2)].trades;
+  assert.equal(await restaurer({ repoRoot: process.cwd(), path: fichier, confirmer: oui, log: () => {}, deps: { db: fakeDb(tables) } }), 0);
+  assert.equal(tables.project_analyses.some((a) => a.project_id === P(2)), false, "supprimée");
+
+  // Recréation forcée refusée : l'analyse a disparu entre-temps alors qu'il y en avait une avant.
+  const second = setup();
+  const r2 = await run(second.tables);
+  second.tables.project_analyses = second.tables.project_analyses.filter((a) => a.project_id !== P(1));
+  const logs3: string[] = [];
+  const f2 = join(r2.dir, readdirSync(r2.dir)[0]);
+  assert.equal(await restaurer({ repoRoot: process.cwd(), path: f2, forcer: true, confirmer: oui, log: (m) => logs3.push(m), deps: { db: fakeDb(second.tables) } }), 1);
+  assert.match(logs3.join("\n"), /ne supprime ni ne recrée/);
+  assert.equal(second.tables.project_analyses.some((a) => a.project_id === P(1)), false, "pas recréée");
+});
+
+test("sauvegarde abîmée : refusée en entier avant toute lecture ou écriture", async () => {
+  const { tables } = setup();
+  const r = await run(tables);
+  const fichier = join(r.dir, readdirSync(r.dir)[0]);
+  const bonne = JSON.parse(readFileSync(fichier, "utf8")) as Sauvegarde;
+  const apres = structuredClone(tables.project_analyses);
+  const abimees: [string, (b: Sauvegarde) => void, RegExp][] = [
+    ["trades objet", (b) => ((b.projets[1].ancienne as { trades: unknown }).trades = { cfc: "25" }), /trades n'est pas un tableau/],
+    ["autre chantier", (b) => (b.projets[1].ancienne!.project_id = P(1)), /celle d'un autre chantier/],
+    ["colonne inconnue", (b) => ((b.projets[0].ancienne as Record<string, unknown>).cle_resume = "x"), /colonne inconnue cle_resume/],
+    ["code inconnu", (b) => ((b.projets[0].ancienne as { trades: unknown }).trades = [{ cfc: "999", confidence: "haute", reason: "r" }]), /code inconnu 999/],
+    ["confiance inconnue", (b) => ((b.projets[0].prevue as { trades: unknown }).trades = [{ cfc: "25", confidence: "sûre", reason: "r" }]), /confiance inconnue/],
+    ["identifiant invalide", (b) => (b.projets[0].project_id = "pully"), /identifiant de chantier invalide/],
+    ["ajout sans ancienne", (b) => ((b.mode = "ajout"), (b.projets[0].ancienne = null)), /mode ajout sans ancienne analyse/],
+  ];
+  for (const [nom, abime, message] of abimees) {
+    const b = structuredClone(bonne);
+    abime(b);
+    const chemin = join(r.dir, `abimee-${nom.replace(/\s/g, "-")}.json`);
+    writeFileSync(chemin, JSON.stringify(b));
+    const logs: string[] = [];
+    let demande = false;
+    const code = await restaurer({ repoRoot: process.cwd(), path: chemin, confirmer: async () => ((demande = true), true), log: (m) => logs.push(m), deps: { db: fakeDb(tables) } });
+    assert.equal(code, 1, nom);
+    assert.match(logs.join("\n"), message, nom);
+    assert.match(logs.join("\n"), /Fichier de sauvegarde refusé, rien n'est fait/, nom);
+    assert.equal(demande, false, `${nom} : pas de confirmation demandée`);
+    assert.deepEqual(tables.project_analyses, apres, `${nom} : rien n'est écrit`);
+  }
+});
+
+test("relecture : une réponse qui n'est pas une analyse valable n'est jamais écrite", async () => {
+  const { tables, original } = setup();
+  const dir = dossier();
+  const logs: string[] = [];
+  const code = await relire({
+    ids: [P(1), P(2)],
+    ecrire: true,
+    sauvegardeDir: dir,
+    repoRoot: process.cwd(),
+    ajouter: null,
+    confirmer: oui,
+    log: (m) => logs.push(m),
+    deps: {
+      db: fakeDb(tables),
+      analyze: async (p) =>
+        ({ analysis: { ...REPONSES[p.id], work_type: "chantier" }, usage: { input: 1, cacheWrite: 0, cacheRead: 0, output: 1 }, model: "m" }) as never,
+    },
+  });
+  assert.equal(code, 1);
+  assert.match(logs.join("\n"), /n'est pas une analyse valable \(type de travaux inconnu chantier\)/);
+  assert.deepEqual(tables.project_analyses, original);
+  assert.deepEqual(readdirSync(dir), [], "aucune sauvegarde");
+});
+
+test("fiches : reconnues sans nom écrit en dur ; le récapitulatif dit « fiches non vérifiées » avec --fiches-non-saisies", async () => {
+  const autre = FICHES_A_JOUR.map((c) => (c.id === "c-uni" ? { ...c, cfc_codes: [...c.cfc_codes, "283.4"] } : c));
+  const r = await run(setup(autre).tables);
+  assert.equal(r.code, 1);
+  assert.match(r.logs, /283\.4 est porté par plusieurs entreprises \(Charpente, Menuiserie\)/);
+  const mauvaise = FICHES_A_JOUR.map((c) => (c.id === "c-cha" ? { ...c, cfc_codes: ["214", "224"] } : c.id === "c-uni" ? { ...c, cfc_codes: ["273", "283.4"] } : c));
+  assert.match((await run(setup(mauvaise).tables)).logs, /283\.4 est porté par Menuiserie, qui n'est pas la charpente/);
+  const incomplete = FICHES_A_JOUR.map((c) => (c.id === "c-pla" ? { ...c, cfc_codes: ["271", "285", "283.2", "283.3"] } : c));
+  assert.match((await run(setup(incomplete).tables)).logs, /Plâtrerie \(271\) ne porte pas 283\.1, 283\.5/);
+  // Mode ajout : seulement si l'ajout touche aux faux-plafonds.
+  assert.equal((await run(setup(incomplete).tables, { ajouter: ["281.6", "282.4"] })).code, 0);
+  assert.equal((await run(setup(incomplete).tables, { ajouter: ["283.4"] })).code, 1);
+  const passe = await run(setup(incomplete).tables, { verifierFiches: false });
+  assert.equal(passe.code, 0);
+  assert.match(passe.logs, /fiches non vérifiées : Plâtrerie \(271\) ne porte pas 283\.1, 283\.5/);
+});
+
+test("remise forcée : la copie refuse un dossier dans le dépôt ; le récapitulatif nomme les lignes forcées", async () => {
+  const { tables } = setup();
+  const r = await run(tables);
+  const fichier = join(r.dir, readdirSync(r.dir)[0]);
+  tables.project_analyses[0].trades = [t("23")];
+  const logs: string[] = [];
+  assert.equal(await restaurer({ repoRoot: r.dir, path: fichier, forcer: true, confirmer: oui, log: (m) => logs.push(m), deps: { db: fakeDb(tables) } }), 1);
+  assert.match(logs.join("\n"), /La copie d'une remise forcée doit aller hors du dépôt/);
+  const logs2: string[] = [];
+  assert.equal(await restaurer({ repoRoot: process.cwd(), path: fichier, forcer: true, confirmer: oui, log: (m) => logs2.push(m), deps: { db: fakeDb(tables) } }), 0);
+  assert.match(logs2.join("\n"), new RegExp(`forcée : ${P(1)}`));
+});
+
+test("remise : une lecture impossible en chemin donne le bilan, pas une exception", async () => {
+  const { tables } = setup();
+  const r = await run(tables);
+  const fichier = join(r.dir, readdirSync(r.dir)[0]);
+  let lectures = 0;
+  const db = fakeDb(tables);
+  const panne = {
+    from: (table: string) => {
+      const real = (db as unknown as { from: (t: string) => Record<string, (...a: unknown[]) => unknown> }).from(table);
+      return {
+        ...real,
+        select: (...a: unknown[]) => {
+          lectures++;
+          // Lectures 1-2 : décision ; 3 : relecture avant la première remise ; 4 : panne avant la seconde.
+          if (lectures === 4) return { eq: () => ({ maybeSingle: () => Promise.resolve({ data: null, error: { message: "réseau coupé" } }) }) };
+          return real.select(...a);
+        },
+      };
+    },
+  } as unknown as Db;
+  const logs: string[] = [];
+  const code = await restaurer({ repoRoot: process.cwd(), path: fichier, confirmer: oui, log: (m) => logs.push(m), deps: { db: panne } });
+  assert.equal(code, 1);
+  assert.match(logs.join("\n"), /Lecture impossible sur .* \(réseau coupé\) ; arrêt/);
+  assert.match(logs.join("\n"), /Bilan : 1 remise\(s\).*1 en échec/);
 });

@@ -31,7 +31,7 @@ async function main() {
     return 1;
   }
   const args = parsed.args;
-  if (args.action === "restaurer") return restaurer({ path: args.fichier, forcer: args.forcer, confirmer });
+  if (args.action === "restaurer") return restaurer({ path: args.fichier, forcer: args.forcer, confirmer, repoRoot: process.cwd() });
 
   if (!process.env.ANTHROPIC_API_KEY) {
     console.error("ANTHROPIC_API_KEY manque dans le fichier d'environnement");

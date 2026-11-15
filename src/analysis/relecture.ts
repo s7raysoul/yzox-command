@@ -6,6 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { MODEL, PRICES, analyzeOne } from "./analyze";
 import { previewMatches, type AnalysisForMatch, type CompanyForMatch, type MatchPreview } from "./apercu";
 import type { Analysis } from "./prompt";
+import { analysisRowProblem, backupProblem, tradesProblem } from "./validation";
 
 // Relecture ciblée : relance l'analyse de l'IA sur une liste précise de projets (identifiants). À blanc par défaut :
 // rien n'est écrit, la commande montre avant → après. En écriture, dans l'ordre :
@@ -187,13 +188,28 @@ function defaultDeps(): Deps {
   return { db: createAdminClient(), analyze: (p) => analyzeOne(client, p) };
 }
 
-/** Fiches à jour pour une relecture complète (décision du patron du 15.11.2026) : aucune entreprise active ne porte
- *  « 283 » (elle recevrait aussi le bois) et une entreprise active porte 283.4. Renvoie le problème, sinon null. */
+/**
+ * Fiches à jour pour les faux-plafonds (décisions du patron du 15.11.2026), reconnues sans nom écrit en dur :
+ *   - aucune entreprise active ne porte « 283 » (elle recevrait tous les faux-plafonds, bois compris) ;
+ *   - une seule entreprise active porte 283.4 (bois), et c'est la charpente : elle porte aussi 214 ou 224 ;
+ *   - la plâtrerie (chaque entreprise active qui porte 271) porte 283.1, 283.2, 283.3 et 283.5.
+ * Renvoie le premier problème, sinon null.
+ */
 export function fichesPasAJour(companies: readonly Pick<CompanyForMatch, "is_active" | "cfc_codes" | "name" | "short_name">[]): string | null {
   const actives = companies.filter((c) => c.is_active);
+  const nom = (c: (typeof actives)[number]) => c.short_name || c.name;
   const avec283 = actives.filter((c) => c.cfc_codes.includes("283"));
-  if (avec283.length) return `${avec283.map((c) => c.short_name || c.name).join(", ")} porte encore « 283 » (elle recevrait aussi le bois)`;
-  if (!actives.some((c) => c.cfc_codes.includes("283.4"))) return "aucune entreprise active ne porte 283.4 (faux-plafonds en bois)";
+  if (avec283.length) return `${avec283.map(nom).join(", ")} porte encore « 283 » (elle recevrait aussi le bois)`;
+  const bois = actives.filter((c) => c.cfc_codes.includes("283.4"));
+  if (bois.length === 0) return "aucune entreprise active ne porte 283.4 (faux-plafonds en bois)";
+  if (bois.length > 1) return `283.4 est porté par plusieurs entreprises (${bois.map(nom).join(", ")}) : seulement la charpente`;
+  if (!bois[0].cfc_codes.some((c) => c === "214" || c === "224")) return `283.4 est porté par ${nom(bois[0])}, qui n'est pas la charpente (ni 214 ni 224)`;
+  const platrerie = actives.filter((c) => c.cfc_codes.includes("271"));
+  if (platrerie.length === 0) return "aucune entreprise active ne porte 271 (plâtrerie)";
+  for (const c of platrerie) {
+    const manque = ["283.1", "283.2", "283.3", "283.5"].filter((code) => !c.cfc_codes.includes(code));
+    if (manque.length) return `${nom(c)} (271) ne porte pas ${manque.join(", ")}`;
+  }
   return null;
 }
 
@@ -338,13 +354,13 @@ export async function relire({
     for (const id of t.company_ids ?? []) note(t.project_id, id, `une décision du Tri (${t.decision})`);
   }
 
-  if (ecrire && mode === "complet" && verifierFiches) {
-    const probleme = fichesPasAJour(companies);
-    if (probleme) {
-      log(`Écriture refusée : saisissez d'abord les fiches (${probleme}).`);
-      log("Fiches attendues : Plâtrerie 271, 285, 227, 283.1, 283.2, 283.3, 283.5, 225.4 ; Charpente 214, 224, 283.4.");
-      return 1;
-    }
+  // Les fiches comptent pour une relecture complète, et pour un ajout qui touche aux faux-plafonds.
+  const fichesEnJeu = mode === "complet" || ajouter!.some((c) => c === "283" || c.startsWith("283."));
+  const problemeFiches = ecrire && fichesEnJeu ? fichesPasAJour(companies) : null;
+  if (problemeFiches && verifierFiches) {
+    log(`Écriture refusée : saisissez d'abord les fiches (${problemeFiches}).`);
+    log("Fiches attendues : Plâtrerie 271, 285, 227, 283.1, 283.2, 283.3, 283.5, 225.4 ; Charpente 214, 224, 283.4.");
+    return 1;
   }
 
   // 1. Récapitulatif et confirmation, avant tout appel à l'IA.
@@ -357,6 +373,7 @@ export async function relire({
       `  chantiers : ${ids.length}`,
       `  dossier de sauvegarde : ${resolve(sauvegardeDir!)}`,
       `  modèle : ${MODEL}`,
+      ...(problemeFiches ? [`  fiches non vérifiées : ${problemeFiches}`] : []),
       mode === "complet"
         ? "  à savoir : chaque analyse prend une date neuve ; le récapitulatif du matin et l'alerte annonceront ces chantiers comme nouveaux, et la tâche de 5 h 45 peut préparer des brouillons pour les entreprises qui les gagnent."
         : "  à savoir : la date d'analyse ne change pas (pas annoncés comme nouveaux), mais la tâche de 5 h 45 peut préparer des brouillons pour les entreprises qui gagnent un chantier.",
@@ -513,6 +530,15 @@ export async function relire({
     return 0;
   }
 
+  // Ce qui va s'écrire doit être une analyse valable (trades en tableau de métiers connus…), sinon rien n'est écrit.
+  for (const plan of plans) {
+    const probleme = plan.row ? analysisRowProblem(plan.row, plan.id) : tradesProblem(plan.trades);
+    if (probleme) {
+      log(`Écriture refusée : la réponse pour ${plan.id} n'est pas une analyse valable (${probleme})${costLine}.`);
+      return 1;
+    }
+  }
+
   // 4. Sauvegarde complète avant la première écriture. « wx » : un fichier existant n'est jamais écrasé.
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const backupPath = resolve(sauvegardeDir!, `relecture-${mode}-${stamp}.json`);
@@ -617,12 +643,15 @@ export async function restaurer({
   path,
   forcer = false,
   confirmer,
+  repoRoot,
   log = console.log,
   deps,
 }: {
   path: string;
   forcer?: boolean;
   confirmer: (recap: string[]) => Promise<boolean>;
+  /** La copie d'une remise forcée doit aller hors du dépôt, comme toute sauvegarde. */
+  repoRoot: string;
   log?: (m: string) => void;
   deps?: Pick<Deps, "db">;
 }) {
@@ -634,8 +663,10 @@ export async function restaurer({
     log(code === "ENOENT" ? `Fichier de sauvegarde introuvable : ${path}` : `Fichier de sauvegarde illisible : ${path}`);
     return 1;
   }
-  if (backup.version !== 3 || !Array.isArray(backup.projets) || !["complet", "ajout"].includes(backup.mode)) {
-    log("Fichier de sauvegarde inconnu (version ou mode).");
+  // Tout le fichier est validé avant la moindre lecture ou écriture en base : une entrée fausse le refuse en entier.
+  const probleme = backupProblem(backup);
+  if (probleme) {
+    log(`Fichier de sauvegarde refusé, rien n'est fait : ${probleme}.`);
     return 1;
   }
   const host = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).host;
@@ -646,7 +677,7 @@ export async function restaurer({
   const supabase = deps?.db ?? createAdminClient();
 
   // 1. État actuel de chaque ligne et décision.
-  type Ligne = { entry: Sauvegarde["projets"][number]; current: Courante; force: boolean };
+  type Ligne = { entry: Sauvegarde["projets"][number]; current: NonNullable<Courante>; force: boolean };
   const aEcrire: Ligne[] = [];
   let deja = 0;
   let laissees = 0;
@@ -658,19 +689,27 @@ export async function restaurer({
       .select("analyzed_at, trades")
       .eq("project_id", entry.project_id)
       .maybeSingle();
-    if (error) throw new Error(error.message);
+    if (error) {
+      log(`Lecture impossible (${error.message}) : rien n'est fait.`);
+      return 1;
+    }
     const decision = restoreDecision(current, entry);
     if (decision === "deja") deja++;
-    else if (decision === "remettre") aEcrire.push({ entry, current, force: false });
+    else if (decision === "remettre" && current) aEcrire.push({ entry, current, force: false });
     else if (decision === "laisser" && !forcer) {
       log(`Laissé tel quel (l'analyse a bougé depuis la relecture ; --forcer pour la remettre quand même) : ${entry.project_id}`);
       laissees++;
     } else if (decision === "laisser" && (!entry.ancienne || !current)) {
       log(`Refusé : une remise forcée ne supprime ni ne recrée une analyse : ${entry.project_id}`);
       refusees++;
-    } else if (decision === "laisser") aEcrire.push({ entry, current, force: true });
+    } else if (decision === "laisser" && current) aEcrire.push({ entry, current, force: true });
   }
   const forcees = aEcrire.filter((l) => l.force).length;
+  const copieDir = dirname(resolve(path));
+  if (forcees && !isOutside(copieDir, repoRoot)) {
+    log(`La copie d'une remise forcée doit aller hors du dépôt (${copieDir}) : rien n'est fait.`);
+    return 1;
+  }
 
   const bilan = (remises: number, echecs: number) => {
     log(
@@ -687,6 +726,7 @@ export async function restaurer({
     `  base visée : ${host}`,
     `  sauvegarde : ${resolve(path)} (mode ${backup.mode}, du ${backup.creeLe})`,
     `  lignes à remettre : ${aEcrire.length}${forcees ? `, dont ${forcees} forcée(s) (elles ont bougé depuis la relecture)` : ""}`,
+    ...aEcrire.filter((l) => l.force).map((l) => `    forcée : ${l.entry.project_id}`),
     `  déjà comme avant : ${deja} ; laissées : ${laissees} ; refusées : ${refusees}`,
   ];
   for (const line of recap) log(line);
@@ -701,7 +741,10 @@ export async function restaurer({
       .from("project_analyses")
       .select("*")
       .in("project_id", aEcrire.filter((l) => l.force).map((l) => l.entry.project_id));
-    if (error) throw new Error(error.message);
+    if (error) {
+      log(`Lecture impossible avant la copie (${error.message}) : rien n'est fait.`);
+      return 1;
+    }
     const copie: Sauvegarde = {
       version: 3,
       mode: backup.mode,
@@ -721,12 +764,12 @@ export async function restaurer({
           const ancienne = l.entry.ancienne!;
           const prevue =
             backup.mode === "ajout"
-              ? { analyzed_at: l.current!.analyzed_at, trades: ancienne.trades }
+              ? { analyzed_at: l.current.analyzed_at, trades: ancienne.trades }
               : { analyzed_at: ancienne.analyzed_at, trades: ancienne.trades };
           return { project_id: l.entry.project_id, ancienne: actuelle, prevue };
         }),
     };
-    const copiePath = resolve(dirname(resolve(path)), `remise-forcee-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
+    const copiePath = resolve(copieDir, `remise-forcee-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
     writeFileSync(copiePath, JSON.stringify(copie, null, 2), { flag: "wx" });
     log(`Lignes actuelles copiées avant la remise forcée : ${copiePath}`);
   }
@@ -737,19 +780,18 @@ export async function restaurer({
   for (const l of aEcrire) {
     const id = l.entry.project_id;
     const { data: now, error: readError } = await supabase.from("project_analyses").select("analyzed_at, trades").eq("project_id", id).maybeSingle();
-    if (readError) throw new Error(readError.message);
-    const inchangee = l.current === null ? now === null : now !== null && sameInstant(now.analyzed_at, l.current.analyzed_at) && sameJson(now.trades, l.current.trades);
+    if (readError) {
+      log(`Lecture impossible sur ${id} (${readError.message}) ; arrêt.`);
+      echecs++;
+      break;
+    }
+    const inchangee = now !== null && sameInstant(now.analyzed_at, l.current.analyzed_at) && sameJson(now.trades, l.current.trades);
     if (!inchangee) {
       log(`Refusé (la ligne a bougé pendant la remise) : ${id}`);
       refusees++;
       continue;
     }
     const ancienne = l.entry.ancienne;
-    if (l.current === null) {
-      log(`Refusé (aucune ligne à remettre) : ${id}`);
-      refusees++;
-      continue;
-    }
     const result =
       backup.mode === "ajout"
           ? await supabase.from("project_analyses").update({ trades: ancienne!.trades }).eq("project_id", id).eq("analyzed_at", l.current.analyzed_at).select("project_id")
