@@ -53,3 +53,9 @@ test("la page introuvable générale, glissée par Next dans toutes les pages, n
   assert.match(read("not-found.tsx"), /get\(ENTETE_ESPACE_CLIENT\)\) return <LienInvalide \/>/);
   for (const p of ["login/page.tsx", "mot-de-passe/page.tsx", "auth/accept/page.tsx"]) assert.match(read(p), /police=\{POLICE_CONNEXION\}/, p);
 });
+
+test("/favicon.ico : réponse vide du proxy, jamais la page introuvable de l'outil", () => {
+  const proxy = readFileSync(join(APP, "../proxy.ts"), "utf8");
+  assert.match(proxy, /pathname === "\/favicon\.ico"\) \{\n\s+return new NextResponse\(null, \{ status: 404/);
+  assert.doesNotMatch(proxy.slice(proxy.indexOf("export const config")), /favicon/);
+});

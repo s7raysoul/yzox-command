@@ -24,6 +24,11 @@ export async function proxy(request: NextRequest) {
   if (process.env.NODE_ENV === "production" && DEV_ONLY.test(request.nextUrl.pathname)) {
     return NextResponse.rewrite(new URL("/_introuvable", request.url));
   }
+  // Icône demandée d'office par le navigateur quand une page n'en déclare pas (page d'un devis dont l'entreprise n'a pas de
+  // logo) : réponse vide, jamais la page introuvable de l'outil.
+  if (request.nextUrl.pathname === "/favicon.ico") {
+    return new NextResponse(null, { status: 404, headers: { "Cache-Control": "public, max-age=86400" } });
+  }
   // Pages du client (toute adresse sous /devis, sauf la page de l'équipe /devis/nouveau) : marquées pour que la page
   // introuvable générale, glissée par Next dans chaque page, y soit la page neutre du client. Jamais reçu du dehors.
   const chemin = cheminDevis(request.nextUrl.pathname);
@@ -85,5 +90,5 @@ function redirectKeepingCookies(request: NextRequest, from: NextResponse, path: 
 export const config = {
   // Exclut aussi les fonctions Netlify (/.netlify/…) : elles ont leur propre protection (JOB_SECRET). Les images sont exclues,
   // sauf sous /devis (quelle que soit la casse) : « /Devis/logo.png » doit aussi mener à la page neutre du client.
-  matcher: ["/((?!_next/static|_next/image|\\.netlify/|favicon.ico|(?![dD][eE][vV][iI][sS]).*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)"],
+  matcher: ["/((?!_next/static|_next/image|\\.netlify/|(?![dD][eE][vV][iI][sS]).*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)"],
 };
