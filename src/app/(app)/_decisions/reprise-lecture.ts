@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
+import { REDACTION_RECENTE_MS } from "@/triage/lettres";
 import { bilanReprise, decisionSignature, type Bilan, type LignesReprise } from "./reprise";
 
 // Lecture de ce qu'un « Remettre à trier » toucherait, pour plusieurs chantiers d'un coup (page d'un chantier, listes hors des
@@ -23,7 +24,7 @@ export type LectureReprise = {
 export const TRANCHE = 100;
 
 /** Une rédaction restée « en cours » plus longtemps (tâche interrompue) ne bloque plus rien. */
-export const REDACTION_MAX_MS = 20 * 60_000;
+export const REDACTION_MAX_MS = REDACTION_RECENTE_MS;
 
 export function tranches<T>(liste: readonly T[], taille = TRANCHE): T[][] {
   const resultat: T[][] = [];

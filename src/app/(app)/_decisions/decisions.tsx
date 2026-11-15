@@ -26,12 +26,13 @@ import {
   decideLiasse,
   snoozeProject,
   undoDecision,
+  defaireLettresGardees,
   type TriageReason,
   type TriageResult,
   type TriageUndo,
 } from "../(coque)/tri/actions";
 import { annulerMiseDeCote, garderChantier, lireGroupe, remettreATrier, type ChantierDuGroupe } from "./actions";
-import { annulerPile, etatApresEchec, pileApresChangement, planChangement, type Pas } from "./changer";
+import { annulerPile, etatApresEchec, lettresANettoyer, pileApresChangement, planChangement, type Pas } from "./changer";
 import { placerLignes } from "./places";
 import { avisPortee, entreprisesDuGeste, pourMessage, pourQui } from "./regle";
 import { texteSuiteGarde, type SuiteGarde } from "./suite-garde";
@@ -563,7 +564,15 @@ export function Decisions({
             const defait = await annulerPile(avant.pile, (u) => undoDecision(u, { garderLettresDe: coches }));
             if (defait.etat !== "a_trier") return { error: defait.erreur };
             avantDefaite = true;
-            return garderChantier(projectId, coches);
+            const garde = await garderChantier(projectId, coches).catch((): Resultat => ({ error: RESEAU, reseau: true }));
+            // Le nouveau « Garder » n'a pas tenu : les lettres gardées pour lui n'ont plus de décision, elles sont défaites (le
+            // serveur ne touche qu'aux entreprises qui ne sont plus gardées : une réponse perdue après une écriture réussie ne
+            // retire rien).
+            if (garde.error || !garde.undo) {
+              const aNettoyer = lettresANettoyer("deux_temps", avantDefaite, coches);
+              if (aNettoyer.length > 0) await defaireLettresGardees(projectId, avant.pile.map((p) => p.undo), aNettoyer).catch(() => undefined);
+            }
+            return garde;
           })()
     ).catch((): Resultat => ({ error: RESEAU, reseau: true }));
     let annule = false;
@@ -693,7 +702,7 @@ export function Decisions({
     setEnCours(true);
     const g = groupe.groupe;
     // Pour l'entreprise choisie seule, sinon pour toutes celles des chantiers encore dans ce groupe (tri_mettre_de_cote).
-    const r = await decideLiasse(g, vises.map((c) => c.projectId), idEntrepriseChoisie ? [idEntrepriseChoisie] : null).catch(
+    const r = await decideLiasse(g, vises.map((c) => c.projectId), idEntrepriseChoisie ? [idEntrepriseChoisie] : "tout_le_groupe").catch(
       () => ({ error: "La réponse n'est pas arrivée : la page se relit." }) as { error: string; liasse?: string; n?: number; message?: string },
     );
     setEnCours(false);

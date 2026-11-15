@@ -126,7 +126,7 @@ test("aucune offre au départ, une autre créée pendant la rédaction : jamais 
   assert.deepEqual(await createDraft(fauxClient(tables, () => tables.offer_drafts.push({ ...autre })), P, C, null, { onlyNew: true, rediger: r.rediger }), { skipped: true });
   // Sans course : créée.
   tables.offer_drafts = [];
-  assert.deepEqual(await createDraft(fauxClient(tables), P, C, null, { rediger: r.rediger }), {});
+  assert.deepEqual(await createDraft(fauxClient(tables), P, C, null, { rediger: r.rediger }), { id: "nouveau" });
   assert.equal(tables.offer_drafts.length, 1);
 });
 
@@ -186,6 +186,6 @@ test("lettre de « Garder » : « Annuler » pendant l'écriture, la lettre écr
 test("lettre de « Garder » : toujours gardé, la lettre reste, à son nom", async () => {
   const tables = enquete(true);
   const r = redaction();
-  assert.deepEqual(await createDraft(fauxClient(tables), P, C, null, { onlyNew: true, siGarde: true, rediger: r.rediger }), {});
+  assert.deepEqual(await createDraft(fauxClient(tables), P, C, null, { onlyNew: true, siGarde: true, rediger: r.rediger }), { id: "nouveau" });
   assert.deepEqual(tables.offer_drafts.map((d) => [d.company_id, d.kind, d.status]), [[C, "prise_de_contact", "brouillon"]]);
 });

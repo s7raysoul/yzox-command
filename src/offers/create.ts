@@ -50,7 +50,7 @@ export async function createDraft(
   companyId: string,
   userId: string | null,
   { onlyNew = false, replaceSent = false, rediger = draftOffer, siGarde = false }: DraftOptions = {},
-): Promise<{ error?: string; skipped?: boolean }> {
+): Promise<{ error?: string; skipped?: boolean; id?: string }> {
   const { data: existing, error: existingError } = await supabase
     .from("offer_drafts")
     .select("id, status, sent_at, send_error")
@@ -141,7 +141,8 @@ export async function createDraft(
       await supabase.from("offer_drafts").delete().eq("id", cree[0].id).eq("status", "brouillon").is("sent_at", null);
       return { skipped: true };
     }
-    return {};
+    // L'identifiant de la lettre créée : la tâche le garde, pour que seul « Annuler » de son « Garder » puisse la retirer.
+    return { id: cree[0].id };
   } catch (e) {
     return {
       error: e instanceof Anthropic.APIError ? `Erreur du service d'IA (${e.status ?? "réseau"}) : réessayez.` : (e as Error).message,

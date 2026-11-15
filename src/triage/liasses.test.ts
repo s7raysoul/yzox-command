@@ -314,12 +314,12 @@ test("messageVisa : une ligne, singulier, pluriel et chantiers ignorés", () => 
   assert.equal(messageVisa("sans_contact", 0, 1), "Rien n'a été visé\u00a0: 1 déjà décidé ou sorti de la liasse.");
 });
 
-test("messageAnnulation : chantiers rendus au Tri et chantiers déjà retriés", () => {
-  assert.equal(messageAnnulation(2, 0), "Liasse annulée\u00a0: 2 chantiers reviennent au Tri.");
-  assert.equal(messageAnnulation(1, 0), "Liasse annulée\u00a0: 1 chantier revient au Tri.");
-  assert.equal(messageAnnulation(1, 1), "Liasse annulée\u00a0: 1 chantier revient au Tri. 1 déjà retrié ou annulé, inchangé.");
-  assert.equal(messageAnnulation(74, 2), "Liasse annulée\u00a0: 74 chantiers reviennent au Tri. 2 déjà retriés ou annulés, inchangés.");
-  assert.equal(messageAnnulation(0, 2), "Liasse annulée\u00a0: aucun chantier ne revient au Tri. 2 déjà retriés ou annulés, inchangés.");
+test("messageAnnulation : chantiers rendus à Nouveau et chantiers déjà retriés", () => {
+  assert.equal(messageAnnulation(2, 0), "Liasse annulée\u00a0: 2 chantiers reviennent dans Nouveau.");
+  assert.equal(messageAnnulation(1, 0), "Liasse annulée\u00a0: 1 chantier revient dans Nouveau.");
+  assert.equal(messageAnnulation(1, 1), "Liasse annulée\u00a0: 1 chantier revient dans Nouveau. 1 déjà retrié ou annulé, inchangé.");
+  assert.equal(messageAnnulation(74, 2), "Liasse annulée\u00a0: 74 chantiers reviennent dans Nouveau. 2 déjà retriés ou annulés, inchangés.");
+  assert.equal(messageAnnulation(0, 2), "Liasse annulée\u00a0: aucun chantier ne revient dans Nouveau. 2 déjà retriés ou annulés, inchangés.");
 });
 
 test("lexique : aucun texte ne dit « Reporter », « après l'enquête » ni « On y va »", () => {

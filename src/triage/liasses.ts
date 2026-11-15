@@ -225,10 +225,10 @@ export function messageVisa(regle: "autre_metier" | "sans_contact", n: number, i
   return ignores > 0 ? `${fait} ${ignoresTexte(ignores)}.` : fait;
 }
 
-/** « Liasse annulée : 2 chantiers reviennent au Tri. » ; deja : chantiers du visa déjà retriés ou annulés un par un. */
+/** « Liasse annulée : 2 chantiers reviennent dans Nouveau. » ; deja : chantiers du visa déjà retriés ou annulés un par un. */
 export function messageAnnulation(n: number, deja: number): string {
   const retour =
-    n <= 0 ? "aucun chantier ne revient au Tri." : n === 1 ? "1 chantier revient au Tri." : `${formatCount(n)} chantiers reviennent au Tri.`;
+    n <= 0 ? "aucun chantier ne revient dans Nouveau." : n === 1 ? "1 chantier revient dans Nouveau." : `${formatCount(n)} chantiers reviennent dans Nouveau.`;
   if (deja <= 0) return `Liasse annulée\u00a0: ${retour}`;
   const s = deja > 1 ? "s" : "";
   return `Liasse annulée\u00a0: ${retour} ${formatCount(deja)} déjà retrié${s} ou annulé${s}, inchangé${s}.`;

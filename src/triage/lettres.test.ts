@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ENVOI_EN_COURS } from "@/offers/texte-envoi";
-import { lettresDuGarder, planLettres, resumeLettres, type LettreLue } from "./lettres";
+import { CHAINE_MAX_MS, depuisDeLaChaine, lettresDuGarder, planLettres, REDACTION_RECENTE_MS, redactionsEnCours, resumeLettres, type LettreLue } from "./lettres";
 
 // Une lettre par entreprise, jamais de lettre commune : ce que « Garder » fait pour chaque entreprise gardée.
 
@@ -54,7 +54,7 @@ test("le résumé dit ce qui se passe vraiment", () => {
   assert.deepEqual(resumeLettres(new Map([[A, "reprise"]]), 0, 0, false), { sorte: "preparation", n: 1, architecte: false });
 });
 
-// L'annulation d'un « Garder » : quelles lettres partent (créées par le geste), lesquelles retournent de côté (reprises par lui).
+// L'annulation d'un « Garder » : quelles lettres partent (nées d'une rédaction de « Garder »), lesquelles retournent de côté.
 const GESTE = "2026-11-15T09:00:00.000Z";
 const lue = (id: string, company_id: string, extra: Partial<LettreLue> = {}): LettreLue => ({
   id,
@@ -71,33 +71,55 @@ const GARDEES = [
   { companyId: A, depuis: GESTE },
   { companyId: B, depuis: GESTE },
 ];
+const toutes = (...ids: string[]) => new Set(ids);
 
-test("annuler « Garder » : seule la lettre créée par le geste et jamais retouchée est supprimée", () => {
+test("annuler « Garder » : seule la lettre née de sa rédaction et jamais retouchée est supprimée", () => {
   const lettres = [
     lue("creee", A),
-    lue("retouchee", A, { company_id: B, updated_at: "2026-11-15T09:05:00.000Z" }),
+    lue("retouchee", B, { updated_at: "2026-11-15T09:05:00.000Z" }),
     lue("partie", A, { status: "envoye", sent_at: "2026-11-15T09:02:00.000Z" }),
     lue("envoi_en_cours", B, { status: "envoye", send_error: ENVOI_EN_COURS, updated_at: "2026-11-15T09:03:00.000Z" }),
     lue("autre_entreprise", "c"),
     lue("offre", A, { kind: "offre" }),
     lue("avant", A, { created_at: "2026-11-10T08:00:00.000Z", updated_at: "2026-11-10T08:00:00.000Z" }),
   ];
-  const r = lettresDuGarder(lettres, GARDEES);
+  const r = lettresDuGarder(lettres, GARDEES, { issues: toutes(...lettres.map((l) => l.id)) });
   assert.deepEqual(r.aSupprimer.map((l) => l.id), ["creee"]);
   assert.deepEqual(r.aRemettreDeCote, [], "une lettre d'avant, jamais touchée par le geste, reste telle quelle");
 });
 
-test("annuler « Garder » : une lettre reprise par le geste (remise en préparation juste après) retourne de côté ; retouchée, elle reste", () => {
+test("une lettre préparée autrement (« Préparer la lettre ») après le geste n'est jamais supprimée par « Annuler »", () => {
+  const preparee = lue("preparee", B, { created_at: "2026-11-15T09:01:00.000Z", updated_at: "2026-11-15T09:01:00.000Z" });
+  assert.deepEqual(lettresDuGarder([preparee], GARDEES, { issues: toutes() }).aSupprimer, []);
+  assert.deepEqual(lettresDuGarder([preparee], GARDEES, { issues: toutes("preparee") }).aSupprimer.map((l) => l.id), ["preparee"]);
+});
+
+test("reprise connue de l'annulation en mémoire : remise de côté seulement à sa date exacte ; retouchée dans la minute, elle reste", () => {
   const reprise = lue("reprise", A, { created_at: "2026-11-01T08:00:00.000Z", updated_at: "2026-11-15T09:00:01.000Z" });
-  const retouchee = lue("retouchee", B, { created_at: "2026-11-01T08:00:00.000Z", updated_at: "2026-11-15T09:30:00.000Z" });
-  assert.deepEqual(lettresDuGarder([reprise, retouchee], GARDEES).aRemettreDeCote.map((l) => l.id), ["reprise"]);
-  // Les reprises désignées par le geste (« Annuler » juste après) : seulement celles-là.
-  assert.deepEqual(lettresDuGarder([reprise], GARDEES, { repris: ["autre"] }).aRemettreDeCote, []);
+  const repris = [{ id: "reprise", updatedAt: "2026-11-15T09:00:01.000Z" }];
+  assert.deepEqual(lettresDuGarder([reprise], GARDEES, { issues: toutes(), repris }).aRemettreDeCote.map((l) => l.id), ["reprise"]);
+  // Garder, retoucher la lettre 20 secondes après, annuler : elle reste en préparation.
+  const retouchee = { ...reprise, updated_at: "2026-11-15T09:00:21.000Z" };
+  assert.deepEqual(lettresDuGarder([retouchee], GARDEES, { issues: toutes(), repris }).aRemettreDeCote, []);
+  // Une lettre que ce geste n'a pas reprise : jamais.
+  assert.deepEqual(lettresDuGarder([reprise], GARDEES, { issues: toutes(), repris: [] }).aRemettreDeCote, []);
+});
+
+test("fiche ou registre (sans annulation en mémoire) : seules les lettres que la décision d'avant avait mises de côté", () => {
+  const reprise = lue("reprise", A, { created_at: "2026-11-01T08:00:00.000Z", updated_at: "2026-11-15T09:00:01.000Z" });
+  const autre = lue("autre", A, { id: "autre", created_at: "2026-11-01T08:00:00.000Z", updated_at: "2026-11-15T09:00:02.000Z" });
+  assert.deepEqual(lettresDuGarder([reprise, autre], GARDEES, { issues: toutes(), candidates: toutes("reprise") }).aRemettreDeCote.map((l) => l.id), ["reprise"]);
+  // Sans candidates ni repris : rien ne retourne de côté.
+  assert.deepEqual(lettresDuGarder([reprise], GARDEES, { issues: toutes() }).aRemettreDeCote, []);
 });
 
 test("« Changer » de A à A + B : la lettre de A, restée cochée, n'est ni supprimée ni remise de côté", () => {
   const lettres = [lue("lettre_a", A), lue("reprise_a", A, { created_at: "2026-11-01T08:00:00.000Z", updated_at: "2026-11-15T09:00:01.000Z" })];
-  const r = lettresDuGarder(lettres, [{ companyId: A, depuis: GESTE }], { garderPour: [A, B] });
+  const r = lettresDuGarder(lettres, [{ companyId: A, depuis: GESTE }], {
+    issues: toutes("lettre_a"),
+    garderPour: [A, B],
+    repris: [{ id: "reprise_a", updatedAt: "2026-11-15T09:00:01.000Z" }],
+  });
   assert.deepEqual([r.aSupprimer, r.aRemettreDeCote], [[], []]);
   // Puis « Garder » pour A et B : la lettre de A existe, seule B en reçoit une.
   assert.deepEqual([...planLettres([A, B], [lue("lettre_a", A)], null)], [
@@ -106,12 +128,37 @@ test("« Changer » de A à A + B : la lettre de A, restée cochée, n'est ni su
   ]);
 });
 
-test("« Annuler » après « Changer » : la lettre gardée (née du premier « Garder ») se défait aussi, avec l'heure du premier geste", () => {
-  // Premier « Garder » à 9 h 00, lettre de A écrite à 9 h 00 30 ; « Changer » à 9 h 02 (nouveau geste pour A et B).
+test("« Annuler » après « Changer » : la lettre née du premier « Garder » se défait aussi ; une lettre préparée autrement entre-temps reste", () => {
   const lettreA = lue("lettre_a", A, { created_at: "2026-11-15T09:00:30.000Z", updated_at: "2026-11-15T09:00:30.000Z" });
+  const prepareeB = lue("preparee_b", B, { created_at: "2026-11-15T09:01:00.000Z", updated_at: "2026-11-15T09:01:00.000Z" });
   const lettreB = lue("lettre_b", B, { created_at: "2026-11-15T09:02:40.000Z", updated_at: "2026-11-15T09:02:40.000Z" });
   const changer = "2026-11-15T09:02:00.000Z";
-  // Sans l'heure du premier geste, la lettre de A resterait (le chantier resterait gardé par elle).
-  assert.deepEqual(lettresDuGarder([lettreA, lettreB], [{ companyId: A, depuis: changer }, { companyId: B, depuis: changer }]).aSupprimer.map((l) => l.id), ["lettre_b"]);
-  assert.deepEqual(lettresDuGarder([lettreA, lettreB], [{ companyId: A, depuis: GESTE }, { companyId: B, depuis: GESTE }]).aSupprimer.map((l) => l.id), ["lettre_a", "lettre_b"]);
+  const depuis = depuisDeLaChaine(changer, GESTE);
+  const r = lettresDuGarder([lettreA, prepareeB, lettreB], [{ companyId: A, depuis }, { companyId: B, depuis }], { issues: toutes("lettre_a", "lettre_b") });
+  assert.deepEqual(r.aSupprimer.map((l) => l.id), ["lettre_a", "lettre_b"]);
+});
+
+test("heure du premier geste forgée : jamais plus de deux heures avant l'heure du geste lue en base", () => {
+  assert.equal(CHAINE_MAX_MS, 2 * 60 * 60_000);
+  const geste = "2026-11-15T12:00:00.000Z";
+  assert.equal(depuisDeLaChaine(geste, "2026-11-15T11:30:00.000Z"), "2026-11-15T11:30:00.000Z");
+  // writtenAt et lettresDepuis forgés ensemble (trois jours plus tôt) : ignorés, on garde l'heure du geste.
+  assert.equal(depuisDeLaChaine(geste, "2026-11-12T12:00:00.000Z"), geste);
+  assert.equal(depuisDeLaChaine(geste, "2026-11-15T13:00:00.000Z"), geste, "après le geste : ignorée");
+  assert.equal(depuisDeLaChaine(geste, "pas une date"), geste);
+  assert.equal(depuisDeLaChaine(geste, null), geste);
+  // Aucune lettre plus ancienne que le geste (à deux heures près) n'est supprimée, même née d'une rédaction de « Garder ».
+  const vieille = lue("vieille", A, { created_at: "2026-11-13T09:00:00.000Z", updated_at: "2026-11-13T09:00:00.000Z" });
+  const depuis = depuisDeLaChaine(geste, "2026-11-12T12:00:00.000Z");
+  assert.deepEqual(lettresDuGarder([vieille], [{ companyId: A, depuis }], { issues: toutes("vieille") }).aSupprimer, []);
+});
+
+test("une rédaction restée « en cours » (tâche coupée) ne bloque pas la lettre : seules les tâches récentes comptent", () => {
+  const maintenant = Date.parse("2026-11-15T10:00:00.000Z");
+  const taches = [
+    { payload: { companyId: A }, created_at: "2026-11-15T09:55:00.000Z", started_at: null },
+    { payload: { companyId: B }, created_at: "2026-11-15T08:00:00.000Z", started_at: "2026-11-15T08:00:05.000Z" },
+  ];
+  assert.equal(REDACTION_RECENTE_MS, 20 * 60_000);
+  assert.deepEqual([...redactionsEnCours(taches, maintenant)], [A]);
 });

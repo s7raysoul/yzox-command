@@ -69,18 +69,30 @@ export type LettreLue = {
 /** Une lettre reprise par « Garder » (remise en préparation) l'est juste après le geste : au-delà, c'est une retouche. */
 export const FENETRE_REPRISE_MS = 60_000;
 
+/** Une lettre reprise par « Garder », à la date de modification que la reprise lui a donnée. */
+export type Reprise = { id: string; updatedAt: string };
+
 /**
  * Ce que l'annulation d'un « Garder » défait parmi les lettres du chantier (module pur) : pour chaque entreprise gardée par ce
- * geste (depuis : l'heure du geste), sauf celles qui restent gardées (garderPour : « Changer » qui les garde encore) :
- * - aSupprimer : les lettres créées par le geste (créées depuis), jamais retouchées (dernière modification = création) ;
- * - aRemettreDeCote : les lettres mises de côté que le geste a reprises (créées avant, remises en préparation juste après le
- *   geste, rien depuis) ; repris, s'il est connu, limite à celles que le geste a désignées.
+ * geste (depuis : l'heure du geste, ou du premier « Garder » de la chaîne après « Changer »), sauf celles qui restent gardées
+ * (garderPour : « Changer » qui les garde encore) :
+ * - aSupprimer : les lettres écrites par une rédaction lancée par « Garder » (issues : identifiants rendus par ces tâches),
+ *   créées depuis, jamais retouchées (dernière modification = création). Une lettre préparée autrement (« Préparer la
+ *   lettre ») n'est jamais supprimée ;
+ * - aRemettreDeCote : les lettres mises de côté que ce « Garder » a reprises, jamais retouchées depuis : repris (connues de
+ *   l'annulation en mémoire) à la date de modification exacte de la reprise ; sans elle (fiche, registre), les lettres que la
+ *   décision d'avant avait mises de côté (candidates), remises en préparation juste après le geste et rien depuis.
  * Jamais une lettre partie, réservée pour l'envoi (« Envoi en cours »), d'une autre entreprise, ou d'une offre.
  */
 export function lettresDuGarder(
   lettres: readonly LettreLue[],
   gardees: readonly { companyId: string; depuis: string }[],
-  { garderPour = [], repris }: { garderPour?: readonly string[]; repris?: readonly string[] } = {},
+  {
+    issues,
+    garderPour = [],
+    repris,
+    candidates,
+  }: { issues: ReadonlySet<string>; garderPour?: readonly string[]; repris?: readonly Reprise[]; candidates?: ReadonlySet<string> },
 ): { aSupprimer: LettreLue[]; aRemettreDeCote: LettreLue[] } {
   const aSupprimer: LettreLue[] = [];
   const aRemettreDeCote: LettreLue[] = [];
@@ -92,10 +104,50 @@ export function lettresDuGarder(
     const cree = Date.parse(l.created_at);
     const modifie = Date.parse(l.updated_at);
     if (cree >= depuis) {
-      if (modifie === cree) aSupprimer.push(l);
-    } else if (l.status === "brouillon" && modifie >= depuis && modifie - depuis <= FENETRE_REPRISE_MS && (!repris || repris.includes(l.id))) {
+      if (modifie === cree && issues.has(l.id)) aSupprimer.push(l);
+      continue;
+    }
+    if (l.status !== "brouillon") continue;
+    if (repris) {
+      const r = repris.find((x) => x.id === l.id);
+      if (r && Date.parse(r.updatedAt) === modifie) aRemettreDeCote.push(l);
+    } else if (candidates?.has(l.id) && modifie >= depuis && modifie - depuis <= FENETRE_REPRISE_MS) {
       aRemettreDeCote.push(l);
     }
   }
   return { aSupprimer, aRemettreDeCote };
+}
+
+/** Le premier « Garder » d'une chaîne (« Changer ») recule au plus de ce délai avant le geste annulé. */
+export const CHAINE_MAX_MS = 2 * 60 * 60_000;
+
+/**
+ * L'heure depuis laquelle les lettres d'un geste annulé se défont : celle du geste lue en base (gesteDepuis), ou celle du premier
+ * « Garder » de la chaîne venue du navigateur (chaine), seulement si elle est avant le geste et à moins de CHAINE_MAX_MS. Une
+ * heure forgée ne recule donc jamais au-delà de deux heures avant le geste réel.
+ */
+export function depuisDeLaChaine(gesteDepuis: string, chaine: string | null | undefined): string {
+  const g = Date.parse(gesteDepuis);
+  const c = chaine ? Date.parse(chaine) : NaN;
+  return !Number.isNaN(c) && c <= g && g - c <= CHAINE_MAX_MS ? new Date(c).toISOString() : gesteDepuis;
+}
+
+/** Une rédaction restée « en cours » plus longtemps (tâche coupée) ne compte plus. */
+export const REDACTION_RECENTE_MS = 20 * 60_000;
+
+/**
+ * Les entreprises dont la lettre de ce chantier se rédige vraiment encore (tâche « draft » en attente ou en cours, récente) :
+ * une tâche restée « en cours » après une coupure ne bloque jamais la lettre.
+ */
+export function redactionsEnCours(
+  taches: readonly { payload: unknown; created_at: string; started_at: string | null }[],
+  maintenant: number,
+): Set<string> {
+  const ids = new Set<string>();
+  for (const t of taches) {
+    if (maintenant - Date.parse(t.started_at ?? t.created_at) >= REDACTION_RECENTE_MS) continue;
+    const p = t.payload as { companyId?: unknown } | null;
+    if (p && typeof p.companyId === "string") ids.add(p.companyId);
+  }
+  return ids;
 }

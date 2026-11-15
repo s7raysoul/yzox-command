@@ -11,7 +11,8 @@ import { UUID_RE, isIsoDay } from "@/lib/validation";
 import { phraseErreurTri } from "@/triage/erreurs";
 import { annulerGesteTri, deciderTri, mettreDeCoteTri, type Decide } from "@/triage/gestes";
 import { messageAnnulation, messageVisa } from "@/triage/liasses";
-import { lettresDuGarder, planLettres, resumeLettres } from "@/triage/lettres";
+import { decisionPour, type LigneTri } from "@/triage/decisions-lues";
+import { depuisDeLaChaine, lettresDuGarder, planLettres, redactionsEnCours, resumeLettres, type Reprise } from "@/triage/lettres";
 import { suiteDesLettres, texteSuiteGarde, type SuiteGarde } from "../../_decisions/suite-garde";
 
 // Décisions du tri des chantiers, une par entreprise (décision du patron, 15.11.2026) : garder, écarter, plus tard, pour les
@@ -33,13 +34,17 @@ export type TriageUndo = {
   geste: string;
   /** decided_at écrit par ce geste (ISO). */
   writtenAt: string;
-  /** Lettres mises de côté que « Garder » a remises en préparation : de nouveau mises de côté à l'annulation. */
-  repris: string[];
+  /**
+   * Lettres mises de côté que « Garder » a remises en préparation, avec la date de modification que la reprise leur a donnée :
+   * de nouveau mises de côté à l'annulation, seulement si elles n'ont pas été retouchées depuis (même date).
+   */
+  repris: Reprise[];
   /** Message commun encore modifiable mis de côté en écartant ou en reportant le chantier, avec son statut d'avant. */
   shelvedContact: { id: string; status: string } | null;
   /**
    * « Changer » : l'heure du premier « Garder » de la ligne. Les lettres gardées par « Changer » sont nées avant ce geste-ci ;
-   * « Annuler » les défait aussi (créées depuis cette heure et jamais retouchées). Bornée par le serveur (LETTRES_DEPUIS_MAX_MS).
+   * « Annuler » les défait aussi (écrites par une rédaction de « Garder » depuis cette heure, jamais retouchées). Bornée par le
+   * serveur à deux heures avant l'heure du geste lue en base (depuisDeLaChaine).
    */
   lettresDepuis?: string;
 };
@@ -87,9 +92,6 @@ const RETRIED = "Ce chantier a été retrié entre-temps : rien n'a été annul�
 // Un chantier mis de côté en bloc par la v4.0 ne se défait qu'avec tout son visa (la fonction pour un seul chantier viendra).
 const REFUS_EN_BLOC =
   "Ce chantier a été mis de côté en bloc avec d'autres : « Annuler la liasse » les remet tous à trier ; pour ce seul chantier, ce n'est pas encore possible.";
-// « Changer » : le premier « Garder » d'une ligne date au plus de ce délai avant le geste annulé (l'écran le tient 8 s, plus le
-// temps d'un panneau ouvert) ; au-delà, l'heure venue du navigateur est ignorée.
-const LETTRES_DEPUIS_MAX_MS = 2 * 60 * 60_000;
 // Un second « Annuler » sur un geste déjà défait (ou remplacé depuis).
 const DEJA_ANNULE = "Déjà annulé.";
 // Un geste qui en défait d'autres sur le même chantier (« Annuler la décision ») s'arrête là : au-delà, c'est une boucle.
@@ -114,12 +116,16 @@ async function readProject(supabase: Client, projectId: string) {
   return data;
 }
 
+/** Le mot explicite d'un geste pour tout le groupe (toutes les entreprises actives, lues ici, côté serveur). */
+export type ToutLeGroupe = "tout_le_groupe";
+
 /**
- * Les entreprises d'un geste : celles données (identifiants vérifiés), sinon « tout le groupe » (toutes les entreprises
- * actives : l'ancien Tri et la fiche décident encore pour tout le chantier).
+ * Les entreprises d'un geste : celles données (identifiants vérifiés), ou, sur le mot explicite « tout_le_groupe », toutes les
+ * entreprises actives lues ici. Jamais « absent = tout le groupe » : une action appelée sans liste est refusée.
  */
-async function entreprisesDuGeste(supabase: Client, companyIds: readonly string[] | undefined): Promise<{ ids: string[] } | { error: string }> {
-  if (companyIds !== undefined) {
+async function entreprisesDuGeste(supabase: Client, companyIds: readonly string[] | ToutLeGroupe): Promise<{ ids: string[] } | { error: string }> {
+  if (companyIds !== "tout_le_groupe") {
+    if (!Array.isArray(companyIds)) return { error: "Choisissez au moins une entreprise." };
     const ids = Array.isArray(companyIds) ? [...new Set(companyIds.map((id) => String(id).toLowerCase()))] : [];
     if (ids.length === 0) return { error: "Choisissez au moins une entreprise." };
     if (ids.length > MAX_COMPANIES || ids.some((id) => !UUID_RE.test(id))) return { error: "Entreprise introuvable." };
@@ -196,8 +202,8 @@ export async function keepProject(projectId: string, companyIds: string[]): Prom
       .eq("project_id", projectId)
       .eq("status", "ignore")
       .is("sent_at", null)
-      .select("id");
-    undo.repris = (repris ?? []).map((b) => b.id);
+      .select("id, updated_at");
+    undo.repris = (repris ?? []).map((b) => ({ id: b.id, updatedAt: b.updated_at }));
   }
 
   // Une rédaction par entreprise sans lettre : un brouillon à son nom, seulement s'il n'en existe toujours aucun et si le
@@ -206,16 +212,14 @@ export async function keepProject(projectId: string, companyIds: string[]): Prom
   let echecs = 0;
   // Une rédaction déjà en cours pour une entreprise (« Changer » juste après « Garder », avant la fin de sa lettre) : elle n'est
   // pas relancée (elle écrira la lettre, le chantier étant de nouveau gardé pour elle).
+  // Seules les tâches récentes comptent : une tâche restée « en cours » après une coupure ne bloque jamais la lettre.
   const { data: enCours } = await supabase
     .from("jobs")
-    .select("payload")
+    .select("payload, created_at, started_at")
     .eq("type", "draft")
     .in("status", ["queued", "running"])
     .eq("payload->>projectId", projectId);
-  const redigees = new Set((enCours ?? []).flatMap((j) => {
-    const p = j.payload as { companyId?: unknown; nouveau?: unknown } | null;
-    return p && typeof p.companyId === "string" ? [p.companyId] : [];
-  }));
+  const redigees = redactionsEnCours(enCours ?? [], Date.now());
   for (const companyId of ids.filter((id) => plan.get(id) === "a_preparer")) {
     // Le même geste redemandé à la suite (rien de réécrit), ou sa rédaction déjà en cours : rien n'est relancé.
     if (r.inchange || redigees.has(companyId)) {
@@ -252,11 +256,11 @@ async function shelveContact(supabase: Client, projectId: string, ids: readonly 
 }
 
 /**
- * « Écarter » avec son motif, pour ces entreprises (sans liste : tout le groupe). Les brouillons non envoyés de ces entreprises
+ * « Écarter » avec son motif, pour ces entreprises (ou « tout_le_groupe », dit explicitement). Les brouillons non envoyés de ces entreprises
  * sur ce chantier passent à « ignore » (la base s'en charge et les rend à l'annulation), comme un ancien message commun encore
  * modifiable dont toutes les entreprises sont écartées.
  */
-export async function discardProject(projectId: string, reason: TriageReason, note?: string | null, companyIds?: string[]): Promise<TriageResult> {
+export async function discardProject(projectId: string, reason: TriageReason, note: string | null, companyIds: string[] | ToutLeGroupe): Promise<TriageResult> {
   const { supabase, user } = await requireUser();
   if (typeof projectId !== "string" || !UUID_RE.test(projectId)) return { error: "Projet introuvable." };
   if (!Object.hasOwn(REASON_LABELS, reason)) return { error: "Choisissez un motif." };
@@ -275,8 +279,8 @@ export async function discardProject(projectId: string, reason: TriageReason, no
   return { undo, entreprises: choix.ids, message: notice ?? (reason === "autre" ? "Écarté." : `Écarté : ${REASON_LABELS[reason]}.`) };
 }
 
-/** « Plus tard » : à une date (de demain à +180 jours) ou, pour Vaud, quand le permis sera délivré ; pour ces entreprises (sans liste : tout le groupe). */
-export async function snoozeProject(projectId: string, { until, permit }: { until?: string; permit?: boolean }, companyIds?: string[]): Promise<TriageResult> {
+/** « Plus tard » : à une date (de demain à +180 jours) ou, pour Vaud, quand le permis sera délivré ; pour ces entreprises (ou « tout_le_groupe »). */
+export async function snoozeProject(projectId: string, { until, permit }: { until?: string; permit?: boolean }, companyIds: string[] | ToutLeGroupe): Promise<TriageResult> {
   const { supabase, user } = await requireUser();
   if (typeof projectId !== "string" || !UUID_RE.test(projectId)) return { error: "Projet introuvable." };
   const today = todayZurich();
@@ -306,57 +310,92 @@ function lireUndo(value: unknown): TriageUndo | null {
   if (typeof u.geste !== "string" || !UUID_RE.test(u.geste)) return null;
   if (typeof u.writtenAt !== "string" || Number.isNaN(Date.parse(u.writtenAt))) return null;
   const repris = u.repris ?? [];
-  if (!Array.isArray(repris) || repris.length > MAX_COMPANIES || repris.some((id) => typeof id !== "string" || !UUID_RE.test(id))) return null;
+  const repriseValide = (r: unknown) => {
+    const x = (r ?? {}) as Record<string, unknown>;
+    return typeof x.id === "string" && UUID_RE.test(x.id) && typeof x.updatedAt === "string" && !Number.isNaN(Date.parse(x.updatedAt));
+  };
+  if (!Array.isArray(repris) || repris.length > MAX_COMPANIES || !repris.every(repriseValide)) return null;
   const shelved = (u.shelvedContact ?? null) as Record<string, unknown> | null;
   if (shelved !== null && (typeof shelved !== "object" || typeof shelved.id !== "string" || !UUID_RE.test(shelved.id) || !OPEN_CONTACT.includes(String(shelved.status)))) {
     return null;
   }
-  const ecrit = Date.parse(u.writtenAt);
+  // Bornée plus tard par l'heure du geste lue en base (depuisDeLaChaine), jamais par writtenAt, qui vient aussi du navigateur.
   const depuis = typeof u.lettresDepuis === "string" ? Date.parse(u.lettresDepuis) : NaN;
-  const lettresDepuis = !Number.isNaN(depuis) && depuis <= ecrit && ecrit - depuis <= LETTRES_DEPUIS_MAX_MS ? new Date(depuis).toISOString() : undefined;
+  const lettresDepuis = Number.isNaN(depuis) ? undefined : new Date(depuis).toISOString();
   return {
     projectId: u.projectId,
     geste: u.geste,
     writtenAt: u.writtenAt,
     lettresDepuis,
-    repris: repris as string[],
+    repris: (repris as Reprise[]).map((r) => ({ id: r.id, updatedAt: r.updatedAt })),
     shelvedContact: shelved ? { id: shelved.id as string, status: String(shelved.status) } : null,
   };
 }
 
 /**
- * Les entreprises qu'un « Garder » a gardées, avec l'heure du geste : leurs lettres créées ou reprises par lui se défont avec
- * lui (sans elles, le chantier revient à trier). Lu avant l'annulation (après, les lignes du geste n'existent plus).
+ * Les entreprises qu'un « Garder » a gardées, avec l'heure du geste lue en base, et les lettres que la décision d'avant de chacune
+ * avait mises de côté (candidates à une reprise par ce geste) : leurs lettres nées de lui ou reprises par lui se défont avec lui.
+ * Lu avant l'annulation (après, les lignes du geste n'existent plus).
  */
 async function lettresDuGeste(supabase: Client, projectId: string, geste: string) {
   const { data } = await supabase
     .from("project_company_triage")
-    .select("company_id, decided_at")
+    .select("company_id, decided_at, avant")
     .eq("project_id", projectId)
     .eq("geste", geste)
     .eq("origine", "entreprise")
     .eq("decision", "garder");
-  return (data ?? []).flatMap((l) => (l.company_id ? [{ companyId: l.company_id, depuis: l.decided_at }] : []));
+  const candidates = new Set<string>();
+  for (const l of data ?? []) {
+    const brouillons = (l.avant as { brouillons?: unknown } | null)?.brouillons;
+    if (Array.isArray(brouillons)) for (const b of brouillons) if (b && typeof b === "object" && typeof (b as { id?: unknown }).id === "string") candidates.add((b as { id: string }).id);
+  }
+  return {
+    gardees: (data ?? []).flatMap((l) => (l.company_id ? [{ companyId: l.company_id, depuis: l.decided_at }] : [])),
+    candidates,
+  };
 }
 
 /**
- * Défait les lettres d'un « Garder » annulé (lettresDuGarder : créées par lui et jamais retouchées, supprimées ; reprises par lui
- * et jamais retouchées, remises de côté). Chaque écriture vise la lettre à la date de modification lue : une lettre retouchée,
+ * Les lettres de ce chantier écrites par une rédaction lancée par « Garder » (tâche « draft » nouveau, qui rend draftId),
+ * lancée depuis cette heure, pour ces entreprises. Une lettre préparée autrement n'en fait jamais partie.
+ */
+async function lettresNeesDeGarder(supabase: Client, projectId: string, companyIds: readonly string[], depuis: string): Promise<Set<string>> {
+  const { data } = await supabase
+    .from("jobs")
+    .select("payload, result")
+    .eq("type", "draft")
+    .eq("payload->>projectId", projectId)
+    .eq("payload->>nouveau", "true")
+    .gte("created_at", depuis);
+  const ids = new Set<string>();
+  for (const j of data ?? []) {
+    const p = j.payload as { companyId?: unknown } | null;
+    const r = j.result as { draftId?: unknown } | null;
+    if (p && typeof p.companyId === "string" && companyIds.includes(p.companyId) && r && typeof r.draftId === "string") ids.add(r.draftId);
+  }
+  return ids;
+}
+
+/**
+ * Défait les lettres d'un « Garder » annulé (lettresDuGarder) : nées de lui et jamais retouchées, supprimées ; reprises par lui
+ * et jamais retouchées, remises de côté. Chaque écriture vise la lettre à la date de modification lue : une lettre retouchée,
  * partie ou réservée entre-temps ne bouge pas. Une rédaction encore en cours s'arrête d'elle-même (createDraft, siGarde).
  */
 async function defaireLettresDuGeste(
   supabase: Client,
   projectId: string,
   gardees: { companyId: string; depuis: string }[],
-  options: { garderPour?: readonly string[]; repris?: readonly string[] } = {},
+  options: { garderPour?: readonly string[]; repris?: readonly Reprise[]; candidates?: ReadonlySet<string> } = {},
 ) {
   if (gardees.length === 0) return;
-  const { data } = await supabase
-    .from("offer_drafts")
-    .select("id, company_id, kind, status, sent_at, send_error, created_at, updated_at")
-    .eq("project_id", projectId)
-    .in("company_id", gardees.map((g) => g.companyId));
-  const { aSupprimer, aRemettreDeCote } = lettresDuGarder(data ?? [], gardees, options);
+  const ids = gardees.map((g) => g.companyId);
+  const debut = gardees.reduce((min, g) => (Date.parse(g.depuis) < Date.parse(min) ? g.depuis : min), gardees[0].depuis);
+  const [{ data }, issues] = await Promise.all([
+    supabase.from("offer_drafts").select("id, company_id, kind, status, sent_at, send_error, created_at, updated_at").eq("project_id", projectId).in("company_id", ids),
+    lettresNeesDeGarder(supabase, projectId, ids, debut),
+  ]);
+  const { aSupprimer, aRemettreDeCote } = lettresDuGarder(data ?? [], gardees, { ...options, issues });
   for (const d of aSupprimer) {
     await supabase.from("offer_drafts").delete().eq("id", d.id).eq("updated_at", d.updated_at).is("sent_at", null).is("send_error", null).in("status", ["brouillon", "pret"]);
   }
@@ -383,10 +422,10 @@ export async function undoDecision(value: TriageUndo, options?: { garderLettresD
   if (!undo) return { error: "Annulation impossible." };
   // « Changer » : les entreprises qui restent cochées gardent leur lettre (elle n'est ni supprimée ni rédigée une seconde fois).
   const garder = Array.isArray(options?.garderLettresDe) ? options.garderLettresDe.map((id) => String(id).toLowerCase()).filter((id) => UUID_RE.test(id)) : [];
-  // Après « Changer », les lettres gardées depuis le premier « Garder » de la ligne se défont aussi avec ce geste.
-  const gardees = (await lettresDuGeste(supabase, undo.projectId, undo.geste)).map((g) =>
-    undo.lettresDepuis && Date.parse(undo.lettresDepuis) < Date.parse(g.depuis) ? { ...g, depuis: undo.lettresDepuis } : g,
-  );
+  // Après « Changer », les lettres gardées depuis le premier « Garder » de la ligne se défont aussi avec ce geste (heure bornée
+  // par celle du geste lue en base).
+  const lu = await lettresDuGeste(supabase, undo.projectId, undo.geste);
+  const gardees = lu.gardees.map((g) => ({ ...g, depuis: depuisDeLaChaine(g.depuis, undo.lettresDepuis) }));
   const r = await annulerGesteTri(supabase, undo.geste);
   if (!r.ok) {
     revalidateTriage(undo.projectId);
@@ -397,6 +436,38 @@ export async function undoDecision(value: TriageUndo, options?: { garderLettresD
   return { message: r.deja > 0 ? "Décision annulée ; une entreprise avait décidé autrement depuis : sa décision reste." : "Décision annulée." };
 }
 
+/**
+ * « Changer » qui échoue à moitié : la décision d'avant a été défaite en gardant les lettres des entreprises restées cochées
+ * (garderLettresDe), puis le nouveau « Garder » n'a pas pu s'écrire. Ces lettres n'ont plus de décision : elles sont défaites
+ * comme par une annulation ordinaire (nées d'une rédaction de « Garder » depuis le premier geste de la ligne, jamais retouchées,
+ * supprimées ; reprises, remises de côté à leur date exacte), seulement pour une entreprise qui n'est plus gardée. pile : les
+ * annulations de la ligne (pour l'heure du premier geste et les reprises), bornée à deux heures avant maintenant.
+ */
+export async function defaireLettresGardees(projectId: string, pile: TriageUndo[], companyIds: string[]): Promise<{ error?: string }> {
+  const { supabase } = await requireUser();
+  if (typeof projectId !== "string" || !UUID_RE.test(projectId)) return { error: "Chantier introuvable." };
+  const undos = (Array.isArray(pile) ? pile : []).slice(0, MAX_GESTES).flatMap((u) => {
+    const lu = lireUndo(u);
+    return lu && lu.projectId === projectId ? [lu] : [];
+  });
+  const ids = Array.isArray(companyIds) ? [...new Set(companyIds.map((id) => String(id).toLowerCase()).filter((id) => UUID_RE.test(id)))].slice(0, MAX_COMPANIES) : [];
+  if (undos.length === 0 || ids.length === 0) return {};
+  const maintenant = new Date().toISOString();
+  const premier = undos.map((u) => u.lettresDepuis ?? u.writtenAt).sort()[0];
+  // Jamais plus de deux heures en arrière, quelle que soit l'heure venue du navigateur.
+  const depuis = depuisDeLaChaine(maintenant, premier);
+  const { data: lignes, error } = await supabase.from("project_company_triage").select("project_id, company_id, decision, cochees").eq("project_id", projectId);
+  if (error) return { error: "Lecture impossible : réessayez." };
+  const plusGardees = ids.filter((id) => decisionPour((lignes ?? []) as LigneTri[], id)?.decision !== "garder");
+  await defaireLettresDuGeste(
+    supabase,
+    projectId,
+    plusGardees.map((companyId) => ({ companyId, depuis })),
+    { repris: undos.flatMap((u) => u.repris) },
+  );
+  revalidateTriage(projectId);
+  return {};
+}
 // ---------------------------------------------------------------------------------------------------------------------------
 // Décisions de l'ancien chemin (avant la v4.0) : elles se défont par lui, d'après l'annulation enregistrée avec elles.
 
@@ -575,13 +646,14 @@ export async function undoSavedDecision(projectId: string): Promise<{ error?: st
       revalidateTriage(projectId);
       return { error: `${REFUS_EN_BLOC}${i > 0 ? " Les décisions plus récentes ont été annulées." : ""}` };
     }
-    const gardees = await lettresDuGeste(supabase, projectId, derniere.geste);
+    const { gardees, candidates } = await lettresDuGeste(supabase, projectId, derniere.geste);
     const r = await annulerGesteTri(supabase, derniere.geste);
     if (!r.ok) {
       revalidateTriage(projectId);
       return { error: i > 0 ? `${r.error} Les décisions plus récentes ont été annulées.` : r.error };
     }
-    await defaireLettresDuGeste(supabase, projectId, gardees);
+    // Sans annulation en mémoire : seules les lettres que la décision d'avant avait mises de côté peuvent y retourner.
+    await defaireLettresDuGeste(supabase, projectId, gardees, { candidates });
   }
   revalidateTriage(projectId);
   return { error: "Trop de décisions sur ce chantier : rechargez la page et recommencez." };
@@ -594,14 +666,14 @@ function revalidateLiasses() {
 
 /**
  * Visa d'une liasse (« Écarter les 2 », « Plus tard pour les 76 ») : une écriture atomique (tri_mettre_de_cote) des chantiers
- * donnés encore dans ce groupe, pour ces entreprises (sans liste : toutes celles du chantier encore dans le groupe) ; ceux
+ * donnés encore dans ce groupe, pour ces entreprises (« tout_le_groupe » : toutes celles du chantier encore dans le groupe) ; ceux
  * décidés ou sortis du groupe entre-temps sont laissés tels quels et comptés dans le message. liasse : le visa, à passer à
  * undoLiasse ; absent si rien n'a été visé.
  */
 export async function decideLiasse(
   regle: "autre_metier" | "sans_contact",
   projectIds: string[],
-  companyIds?: string[] | null,
+  companyIds: string[] | ToutLeGroupe,
 ): Promise<{ error?: string; message?: string; liasse?: string; n?: number }> {
   const { supabase } = await requireUser();
   if (typeof regle !== "string" || !LIASSES_A_VISER.includes(regle)) return { error: "Cette liasse n'a pas de réponse proposée." };
@@ -609,7 +681,9 @@ export async function decideLiasse(
   if (ids.length === 0 || ids.length > MAX_LIASSE || ids.some((id) => !UUID_RE.test(id)) || new Set(ids).size !== ids.length) {
     return { error: "Liasse introuvable." };
   }
-  const entreprises = companyIds == null ? null : [...new Set(companyIds.map((id) => String(id).toLowerCase()))];
+  // « tout_le_groupe », dit explicitement : toutes les entreprises des chantiers encore dans ce groupe (tri_mettre_de_cote, null).
+  if (companyIds !== "tout_le_groupe" && !Array.isArray(companyIds)) return { error: "Choisissez au moins une entreprise." };
+  const entreprises = companyIds === "tout_le_groupe" ? null : [...new Set(companyIds.map((id) => String(id).toLowerCase()))];
   if (entreprises && (entreprises.length === 0 || entreprises.length > MAX_COMPANIES || entreprises.some((id) => !UUID_RE.test(id)))) {
     return { error: "Entreprise introuvable." };
   }

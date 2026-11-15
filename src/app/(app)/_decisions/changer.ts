@@ -35,6 +35,15 @@ export function etatApresEchec(plan: "un_temps" | "deux_temps", avantDefaite: bo
   return plan === "deux_temps" && avantDefaite ? "a_trier" : "avant";
 }
 
+/**
+ * Les entreprises dont les lettres sont à défaire quand « Changer » échoue : la décision d'avant a été défaite en gardant les
+ * lettres des entreprises restées cochées (deux temps), et le nouveau « Garder » n'a pas tenu. Sinon rien (la décision d'avant
+ * tient, ses lettres avec elle).
+ */
+export function lettresANettoyer(plan: "un_temps" | "deux_temps", avantDefaite: boolean, gardeesPourChanger: readonly string[]): string[] {
+  return plan === "deux_temps" && avantDefaite ? [...gardeesPourChanger] : [];
+}
+
 export type ResultatAnnulation<U> =
   | { etat: "a_trier" }
   /** Rien n'a pu être défait : la décision en place tient. */

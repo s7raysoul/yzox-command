@@ -115,9 +115,10 @@ export async function executeJob(
       case "draft": {
         // « Garder » : la lettre de l'entreprise, si elle n'en a pas encore et si le chantier est toujours gardé pour elle.
         if (payload.nouveau) {
-          const { error, skipped } = await createDraft(supabase, payload.projectId!, payload.companyId!, job.created_by, { onlyNew: true, siGarde: true });
+          const { error, skipped, id } = await createDraft(supabase, payload.projectId!, payload.companyId!, job.created_by, { onlyNew: true, siGarde: true });
           if (error) throw new Error(error);
-          result = { projectId: payload.projectId, companyId: payload.companyId, ...(skipped ? { skipped: true } : {}) };
+          // draftId : la lettre écrite par cette tâche ; « Annuler » ne retire que les lettres ainsi nées d'un « Garder ».
+          result = { projectId: payload.projectId, companyId: payload.companyId, ...(skipped ? { skipped: true } : {}), ...(id ? { draftId: id } : {}) };
           break;
         }
         // Bouton « Préparer » ou « Régénérer » : demande explicite, confirmée dans la page pour un message déjà envoyé.

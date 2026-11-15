@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { annulerPile, etatApresEchec, pileApresChangement, planChangement, type Pas } from "./changer";
+import { annulerPile, etatApresEchec, lettresANettoyer, pileApresChangement, planChangement, type Pas } from "./changer";
 
 // Annulations factices : chaque « undo » est un nom ; defaire les note dans l'ordre et peut échouer sur l'un d'eux.
 function serveur(echoue: string | null = null) {
@@ -72,4 +72,12 @@ test("changer qui échoue : la décision d'avant tient, sauf si elle a déjà é
   assert.equal(etatApresEchec("un_temps", false), "avant");
   assert.equal(etatApresEchec("deux_temps", false), "avant");
   assert.equal(etatApresEchec("deux_temps", true), "a_trier");
+});
+
+test("« Changer » qui échoue à moitié : les lettres gardées pour le nouveau « Garder » sont défaites ; sinon rien", () => {
+  // La décision d'avant a été défaite en gardant la lettre de A, puis le nouveau « Garder » (A + B) a échoué.
+  assert.deepEqual(lettresANettoyer("deux_temps", true, ["A", "B"]), ["A", "B"]);
+  // La décision d'avant tient encore (son annulation a échoué) : ses lettres restent avec elle.
+  assert.deepEqual(lettresANettoyer("deux_temps", false, ["A", "B"]), []);
+  assert.deepEqual(lettresANettoyer("un_temps", true, ["A"]), []);
 });
