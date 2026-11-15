@@ -3,7 +3,7 @@
 // lettres (--complet ou --ajouter <codes>) et le dossier de sauvegarde est obligatoire : rien n'est choisi par défaut.
 
 export type RelectureArgs =
-  | { action: "restaurer"; fichier: string; forcer: boolean }
+  | { action: "restaurer"; fichier: string; forcer: boolean; confirmeLocal: boolean }
   | {
       action: "relire";
       sources: { ids: string[]; fichiers: string[] };
@@ -13,11 +13,12 @@ export type RelectureArgs =
       sauvegarde: string | null;
       fiches: string[];
       verifierFiches: boolean;
+      confirmeLocal: boolean;
     };
 
 const WITH_VALUE = new Set(["--ids", "--fichier", "--fiche", "--ajouter", "--sauvegarde", "--restaurer"]);
 const REPEATABLE = new Set(["--ids", "--fichier", "--fiche"]);
-const FLAGS = new Set(["--complet", "--ecrire", "--forcer", "--fiches-non-saisies"]);
+const FLAGS = new Set(["--complet", "--ecrire", "--forcer", "--fiches-non-saisies", "--confirme-local"]);
 
 export const USAGE = `Usage :
   pnpm reanalyze --fichier <liste.txt> --complet                         à blanc : relecture complète, rien n'est écrit
@@ -26,6 +27,7 @@ export const USAGE = `Usage :
   … --ecrire --sauvegarde <dossier hors du dépôt>                        écrit (mode obligatoire, après confirmation)
   … --ecrire … --fiches-non-saisies                                     écrit même si les fiches ne sont pas à jour
   pnpm reanalyze --restaurer <sauvegarde.json> [--forcer]                remet l'ancienne analyse
+  … --ecrire … --confirme-local  ou  --restaurer … --confirme-local      base locale seulement : remplace la pause « Entrée »
   (--ids <id,id…> peut remplacer ou compléter --fichier)`;
 
 export function parseRelectureArgs(argv: readonly string[], cfcCodes: readonly string[]): { ok: true; args: RelectureArgs } | { ok: false; error: string } {
@@ -50,9 +52,12 @@ export function parseRelectureArgs(argv: readonly string[], cfcCodes: readonly s
   const one = (k: string) => values.get(k)?.[0] ?? null;
 
   if (values.has("--restaurer")) {
-    const others = [...values.keys(), ...flags].filter((k) => k !== "--restaurer" && k !== "--forcer");
-    if (others.length) return { ok: false, error: `--restaurer ne se combine qu'avec --forcer (reçu : ${others.join(", ")}).` };
-    return { ok: true, args: { action: "restaurer", fichier: one("--restaurer")!, forcer: flags.has("--forcer") } };
+    const others = [...values.keys(), ...flags].filter((k) => !["--restaurer", "--forcer", "--confirme-local"].includes(k));
+    if (others.length) return { ok: false, error: `--restaurer ne se combine qu'avec --forcer et --confirme-local (reçu : ${others.join(", ")}).` };
+    return {
+      ok: true,
+      args: { action: "restaurer", fichier: one("--restaurer")!, forcer: flags.has("--forcer"), confirmeLocal: flags.has("--confirme-local") },
+    };
   }
   if (flags.has("--forcer")) return { ok: false, error: "--forcer ne sert qu'avec --restaurer." };
 
@@ -80,6 +85,7 @@ export function parseRelectureArgs(argv: readonly string[], cfcCodes: readonly s
   const sauvegarde = one("--sauvegarde");
   if (ecrire && sauvegarde === null) return { ok: false, error: "--ecrire exige --sauvegarde <dossier hors du dépôt> : aucun dossier par défaut." };
   if (!ecrire && sauvegarde !== null) return { ok: false, error: "--sauvegarde ne sert qu'avec --ecrire." };
+  if (flags.has("--confirme-local") && !ecrire) return { ok: false, error: "--confirme-local ne sert qu'avec --ecrire ou --restaurer." };
   const fichesNonSaisies = flags.has("--fiches-non-saisies");
   if (fichesNonSaisies && !ecrire) return { ok: false, error: "--fiches-non-saisies ne sert qu'avec --ecrire." };
   const fiches = values.get("--fiche") ?? [];
@@ -96,6 +102,7 @@ export function parseRelectureArgs(argv: readonly string[], cfcCodes: readonly s
       sauvegarde,
       fiches,
       verifierFiches: !fichesNonSaisies,
+      confirmeLocal: flags.has("--confirme-local"),
     },
   };
 }
@@ -110,6 +117,12 @@ export function baseName(host: string): string {
   return host.split(".")[0];
 }
 
+/** --confirme-local sur cette base : null si c'est permis (base locale), sinon le message de refus. */
+export function confirmeLocalProblem(host: string): string | null {
+  if (isLocalBase(host)) return null;
+  return `Refusé : --confirme-local ne vaut que pour une base locale (127.0.0.1 ou localhost), pas pour ${host}. Sur une base distante, la confirmation se fait au clavier en retapant le nom de la base. Rien n'est fait.`;
+}
+
 /**
  * Confirmation au terminal avant une écriture ou une remise : en local, « Entrée pour continuer » ; sur une base
  * distante, retaper son nom. Hors d'un terminal (entrée redirigée, tâche automatique) : toujours refusé.
@@ -117,7 +130,18 @@ export function baseName(host: string): string {
 export async function confirmerAuTerminal(
   host: string,
   io: { isTTY: boolean; ask: (question: string) => Promise<string>; log: (m: string) => void },
+  confirmeLocal = false,
 ): Promise<boolean> {
+  // --confirme-local : la confirmation donnée d'avance remplace la pause « Entrée », sur une base locale seulement.
+  if (confirmeLocal) {
+    const probleme = confirmeLocalProblem(host);
+    if (probleme) {
+      io.log(probleme);
+      return false;
+    }
+    io.log("Confirmé d'avance par --confirme-local (base locale).");
+    return true;
+  }
   if (!io.isTTY) {
     io.log("Refusé : la confirmation se fait au clavier, dans un terminal (pas d'entrée redirigée).");
     return false;
