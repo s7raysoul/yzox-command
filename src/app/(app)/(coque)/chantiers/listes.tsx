@@ -15,6 +15,7 @@ import { BoutonCarte, Carte } from "@/kit/carte";
 import { OptionLien, Panneau } from "@/kit/panneau";
 import { LigneSuivi, type LigneSuiviProps } from "@/kit/ligne-suivi";
 import { RailEtapes } from "@/kit/etapes";
+import { useDepliee } from "@/kit/memoire-liste";
 import { useDecisions, type Groupe } from "../../_decisions/decisions";
 import type { Reprise } from "../../_decisions/reprise";
 import { LigneEnBloc, LignesADecider } from "../_aujourdhui/a-trier";
@@ -103,7 +104,8 @@ export function LignesSuivies({
 }) {
   const { noms, tenues: toutesTenues } = useDecisions();
   const tenues = tenir ? toutesTenues : new Set<string>();
-  const [montrees, setMontrees] = useState(PAQUET);
+  // Dépliée comme on l'a laissée quand on revient à la liste par l'historique (kit/memoire-liste.ts).
+  const [montrees, voirLaSuite] = useDepliee(`${etape}${surTuile ? ":colonne" : ""}`, PAQUET);
   // Une ligne décidée ailleurs (tenue à sa place dans Nouveau tant que son message est là) n'apparaît pas une seconde fois ici.
   const visibles = lignes.filter((l) => !tenues.has(l.cle));
   const reste = Math.max(0, visibles.length - montrees);
@@ -130,7 +132,7 @@ export function LignesSuivies({
         />
       ))}
       {reste > 0 && (
-        <BoutonCarte onClick={() => setMontrees((n) => n + PAQUET)} className={surTuile ? "min-h-12 justify-start px-1.5 text-[15px]" : undefined}>
+        <BoutonCarte onClick={voirLaSuite} className={surTuile ? "min-h-12 justify-start px-1.5 text-[15px]" : undefined}>
           {texteSuite(reste)}
         </BoutonCarte>
       )}
@@ -246,7 +248,7 @@ export function ListeNouveau({
   vide: React.ReactNode;
 }) {
   const { affichees } = useDecisions();
-  const [montrees, setMontrees] = useState(PAQUET);
+  const [montrees, voirLaSuite] = useDepliee("a-trier", PAQUET);
   const vues = affichees(aTrier, montrees, "trier");
   const reste = resteATrier(aTrier, vues);
   // Une ligne décidée reste à sa place tant que son message est là, même si la liste relue est vide.
@@ -266,7 +268,7 @@ export function ListeNouveau({
       {(nombreATrier > 0 || vues.length > 0 || groupes.length > 0) && (
         <Carte titre="À trier" compteur={compteTrier}>
           <LignesADecider jour={jour} lignes={aTrier} max={montrees} liste="trier" avecDelai={false} depuis="chantiers:nouveau" />
-          {reste > 0 && <BoutonCarte onClick={() => setMontrees((n) => n + PAQUET)}>{texteSuite(reste)}</BoutonCarte>}
+          {reste > 0 && <BoutonCarte onClick={voirLaSuite}>{texteSuite(reste)}</BoutonCarte>}
           {nombreATrier === 0 && vues.length === 0 && <p className="px-[18px] pt-1 pb-2 text-courant text-encre-2">Tout est trié un par un.</p>}
           <LigneEnBloc groupes={groupes} />
         </Carte>
@@ -278,7 +280,7 @@ export function ListeNouveau({
 /** Colonne Nouveau de l'ordinateur : les mêmes listes, sur des tuiles. */
 export function ColonneNouveau({ jour, aDecider, aTrier, groupes }: { jour: string; aDecider: LigneChantier[]; aTrier: LigneChantier[]; groupes: Groupe[] }) {
   const { affichees } = useDecisions();
-  const [montrees, setMontrees] = useState(PAQUET);
+  const [montrees, voirLaSuite] = useDepliee("a-trier:colonne", PAQUET);
   const vues = affichees(aTrier, montrees, "trier");
   const reste = resteATrier(aTrier, vues);
   const decider = affichees(aDecider, "toutes", "decider");
@@ -293,7 +295,7 @@ export function ColonneNouveau({ jour, aDecider, aTrier, groupes }: { jour: stri
       {vues.length > 0 && decider.length > 0 && <p className="px-1.5 pt-2 text-second font-bold text-encre-2">À trier</p>}
       <LignesADecider jour={jour} lignes={aTrier} max={montrees} liste="trier" avecDelai={false} surTuile depuis="chantiers:nouveau" />
       {reste > 0 && (
-        <BoutonCarte onClick={() => setMontrees((n) => n + PAQUET)} className="min-h-12 justify-start px-1.5 text-[15px]">
+        <BoutonCarte onClick={voirLaSuite} className="min-h-12 justify-start px-1.5 text-[15px]">
           {texteSuite(reste)}
         </BoutonCarte>
       )}

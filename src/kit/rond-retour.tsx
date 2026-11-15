@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { rondClass } from "./bouton";
+import { quandHistorique } from "./memoire-liste";
 
 /** Clé de sessionStorage : l'adresse (chemin) de la page de l'application vue juste avant celle-ci. */
 const PRECEDENTE = "navigation:precedente";
@@ -17,14 +18,32 @@ const PRECEDENTE = "navigation:precedente";
 export function MemoirePages() {
   const pathname = usePathname();
   const actuelle = useRef<string | null>(null);
+  /** Le dernier changement de page vient des flèches retour ou avant du navigateur (ou d'un retour du rond lui-même). */
+  const parHistorique = useRef(false);
+  useEffect(() => {
+    // Retour ou avant dans l'historique : la page retenue ne dit plus d'où l'on vient (on ne sait pas ce qu'il y a derrière) ;
+    // elle s'efface, et le rond ne peut jamais faire sortir de l'application.
+    const surHistorique = () => {
+      parHistorique.current = true;
+      try {
+        sessionStorage.removeItem(PRECEDENTE);
+      } catch {
+        // rien
+      }
+    };
+    // Avant que le routeur de Next.js ne dessine la page retrouvée (kit/memoire-liste.ts).
+    return quandHistorique(surHistorique);
+  }, []);
   useEffect(() => {
     try {
-      // Page chargée en entier (lien ouvert seul, rechargement) : aucune page de l'application avant elle dans cet historique.
-      if (actuelle.current === null) sessionStorage.removeItem(PRECEDENTE);
+      // Page chargée en entier (lien ouvert seul, rechargement, notification) ou atteinte par l'historique : aucune page de
+      // l'application connue avant elle.
+      if (actuelle.current === null || parHistorique.current) sessionStorage.removeItem(PRECEDENTE);
       else if (actuelle.current !== pathname) sessionStorage.setItem(PRECEDENTE, actuelle.current);
     } catch {
       // stockage bloqué : le rond retour mène simplement à son adresse
     }
+    parHistorique.current = false;
     actuelle.current = pathname;
   }, [pathname]);
   return null;
@@ -40,10 +59,12 @@ export function vientDe(href: string) {
   }
 }
 
-// Rond retour qui revient en arrière dans l'historique quand on arrive de la page qu'il désigne (la liste des chantiers :
-// on la retrouve à sa position) ou d'un écran qui n'a pas d'adresse à lui (les résultats de la recherche, ouverte par-dessus
-// n'importe quelle page) : on retrouve ses résultats tels qu'on les a quittés. Sinon (lien ouvert seul), il mène à href. marque : clé posée dans sessionStorage avant de revenir, que
-// l'écran retrouvé lit (la recherche se rouvre avec son texte).
+// Rond retour qui revient en arrière dans l'historique :
+//   - vers une page qui a son adresse (Chantiers, Aujourd'hui) : seulement si la page retenue est bien celle qu'il désigne
+//     (vientDe) ; on la retrouve à sa position. Sinon il y mène (jamais de boucle chantier ↔ offre) ;
+//   - vers les résultats de la recherche (marque posée), qui n'ont pas d'adresse à eux : dès qu'une page du même site précède
+//     (referrer) ou que la page retenue est la sienne ; on retrouve ses résultats tels qu'on les a quittés.
+// marque : clé posée dans sessionStorage avant de revenir, que l'écran retrouvé lit (la recherche se rouvre avec son texte).
 export function RondRetour({ href, label, marque }: { href: string; label: string; marque?: string }) {
   const router = useRouter();
   return (
@@ -60,7 +81,8 @@ export function RondRetour({ href, label, marque }: { href: string; label: strin
           memeSite = false;
         }
         // Venu de la page que désigne le rond (la liste des chantiers, par exemple) : un vrai retour, la position est gardée.
-        if (window.history.length > 1 && (memeSite || vientDe(href))) {
+        // Le test du site d'origine ne vaut que pour la recherche (marque) : ailleurs, il ferait boucler chantier ↔ offre.
+        if (window.history.length > 1 && (vientDe(href) || (marque !== undefined && memeSite))) {
           event.preventDefault();
           // Marque pour l'écran qu'on retrouve (la recherche se rouvre avec son texte) ; stockage bloqué : simple retour.
           if (marque) {
