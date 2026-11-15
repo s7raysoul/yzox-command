@@ -5,7 +5,7 @@ import { LOGO_BUCKET, MAX_LOGO_BYTES } from "./limits";
 export type Logo = { data: Buffer; format: "png" | "jpg"; width: number; height: number };
 
 /** Dimensions d'un PNG (en-tête IHDR) ou d'un JPEG (segment SOF) ; null si l'image est illisible. */
-function imageSize(data: Buffer): Logo | null {
+export function imageSize(data: Buffer): Logo | null {
   if (data.length > 24 && data.readUInt32BE(0) === 0x89504e47) {
     return { data, format: "png", width: data.readUInt32BE(16), height: data.readUInt32BE(20) };
   }

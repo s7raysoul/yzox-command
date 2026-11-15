@@ -7,6 +7,7 @@ import { cn } from "@/components/ui/cn";
 import { requireUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID_RE } from "@/lib/validation";
+import { iconePossible } from "@/quotes/icone";
 import { previewView } from "@/quotes/preview";
 import { resolveQuoteSite } from "@/quotes/site";
 import { ClientSpace, vitrineStyle } from "@/app/devis/accepter/[token]/client-space";
@@ -38,7 +39,7 @@ export async function generateMetadata({ params }: { params: Promise<{ quoteId: 
   return teteClient({
     titre: preview ? `Devis n° ${preview.view.number} de ${preview.view.company.name}` : "Devis introuvable",
     entreprise: preview?.view.company.name ?? null,
-    icone: preview?.view.company.logo ? `/apercu/devis/${quoteId}/icone` : null,
+    icone: preview?.view.company.logo && iconePossible(preview.view.company.logo) ? `/apercu/devis/${quoteId}/icone` : null,
   });
 }
 

@@ -5,6 +5,7 @@ import { cache } from "react";
 import { Panel } from "@/components/ui/panel";
 import { cn } from "@/components/ui/cn";
 import { acceptView, type AcceptCompany } from "@/quotes/accept";
+import { iconePossible } from "@/quotes/icone";
 import { teteClient, VIEWPORT_CLIENT } from "../../tete-client";
 import { ClientSpace, vitrineStyle } from "./client-space";
 import { NewVersionRequest } from "./message-forms";
@@ -28,7 +29,7 @@ export async function generateMetadata({ params }: { params: Promise<{ token: st
   return teteClient({
     titre: company && view.number ? `Devis n° ${view.number} de ${company.name}` : "Votre devis",
     entreprise: company?.name ?? null,
-    icone: company?.logo ? `/devis/accepter/${token}/icone` : null,
+    icone: company?.logo && iconePossible(company.logo) ? `/devis/accepter/${token}/icone` : null,
   });
 }
 
