@@ -42,7 +42,8 @@ export function CarteRomande({ className }: { className?: string }) {
           )),
         )}
       </div>
-      <span className="absolute right-2 bottom-2 rounded-[6px] bg-surface/85 px-1.5 py-0.5 text-micro text-muted">© swisstopo</span>
+      {/* Mention imposée par swisstopo : 14 px, encre sur une plaque pleine (contraste AA dans les deux modes). */}
+      <span className="absolute right-2 bottom-2 rounded-[8px] bg-carte px-2 py-0.5 text-second text-encre-2">© swisstopo</span>
     </aside>
   );
 }

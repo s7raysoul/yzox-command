@@ -1,10 +1,11 @@
 import { Link2Off } from "lucide-react";
 import type { Metadata, Viewport } from "next";
-import { notFound } from "next/navigation";
 import { cache } from "react";
 import { Panel } from "@/components/ui/panel";
 import { cn } from "@/components/ui/cn";
 import { acceptView, type AcceptCompany } from "@/quotes/accept";
+import { iconePossible } from "@/quotes/icone";
+import { LienInvalide } from "../../lien-invalide";
 import { teteClient, VIEWPORT_CLIENT } from "../../tete-client";
 import { ClientSpace, vitrineStyle } from "./client-space";
 import { NewVersionRequest } from "./message-forms";
@@ -28,7 +29,7 @@ export async function generateMetadata({ params }: { params: Promise<{ token: st
   return teteClient({
     titre: company && view.number ? `Devis n° ${view.number} de ${company.name}` : "Votre devis",
     entreprise: company?.name ?? null,
-    icone: company?.logo ? `/devis/accepter/${token}/icone` : null,
+    icone: company?.logo && iconePossible(company.logo) ? `/devis/accepter/${token}/icone` : null,
   });
 }
 
@@ -37,8 +38,10 @@ export default async function QuoteClientPage({ params }: { params: Promise<{ to
   const view = await readView(token);
 
   if (view.state === "invalid") {
-    // Jeton inconnu : la page neutre de /devis (../../not-found.tsx), en 404, comme toute adresse mal recopiée.
-    if (!view.company) notFound();
+    // Jeton inconnu (jamais envoyé, ou devis supprimé) : la page neutre, rendue ici, dans un document complet (langue,
+    // titre « Votre devis » posé par generateMetadata), en 200 comme avant le lot 9 ; jamais indexée ni mise en cache. Pas
+    // de notFound() : Next servirait un document d'erreur vide (sans langue ni titre) rempli plus tard par le JavaScript.
+    if (!view.company) return <LienInvalide />;
     return <InvalidLink company={view.company} number={view.number} token={token} />;
   }
   return <ClientSpace view={view} token={token} mode="client" pdfHref={view.pdf ? `/devis/accepter/${token}/pdf` : null} />;

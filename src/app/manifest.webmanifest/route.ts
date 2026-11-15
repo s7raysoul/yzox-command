@@ -7,7 +7,9 @@ import { NOM_APPLICATION } from "@/brand/nom";
 // id, même start_url, même scope). Une route, et non le fichier manifest.ts : Next poserait sinon le lien du manifeste sur
 // toutes les pages, y compris celles du client ; il n'est déclaré que par les pages de l'équipe (src/brand/metadonnees.ts).
 // Couleurs : le fond v4 du jour (--fond, globals.css) ; l'icône est la tuile verte au signe blanc.
-export const dynamic = "force-static";
+// Mise en cache courte avec revalidation, comme l'ancien manifest.ts : un changement de nom ou de couleurs arrive au prochain
+// chargement, jamais gardé un an par un téléphone ou un serveur intermédiaire.
+export const dynamic = "force-dynamic";
 
 const MANIFESTE: MetadataRoute.Manifest = {
   // Identité stable de l'application installée, même si start_url change un jour.
@@ -35,5 +37,5 @@ const MANIFESTE: MetadataRoute.Manifest = {
 };
 
 export function GET() {
-  return new Response(JSON.stringify(MANIFESTE), { headers: { "Content-Type": "application/manifest+json" } });
+  return new Response(JSON.stringify(MANIFESTE), { headers: { "Content-Type": "application/manifest+json", "Cache-Control": "public, max-age=0, must-revalidate" } });
 }

@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
 import { brandColorError, markLetters, normalizeHex } from "@/brand/mark";
@@ -16,6 +16,7 @@ import { alertTeam } from "@/push/send";
 import { ambianceFor, type Ambiance } from "./ambiance";
 import { displayPositions, quoteAmounts } from "./amounts";
 import { hasClientLink } from "./channel";
+import { hashAcceptToken, TOKEN_RE } from "./jeton";
 import { ACCEPTED_NAME_MAX, ACCEPTED_NAME_MIN, acceptConsent } from "./client-space-rules";
 import { loadLogo, type Logo } from "./logo";
 import { parseChosenOptions, quoteOptions, quoteTotals, readPositions, type QuotePosition } from "./positions";
@@ -32,12 +33,8 @@ import { pickQuoteSite, type QuoteSite } from "./site";
 /** Message unique pour un jeton inconnu, un devis supprimé, modifié depuis l'envoi ou perdu : rien ne permet de les distinguer. */
 export const ACCEPT_LINK_INVALID = "Ce lien n'est plus valable : contactez l'entreprise qui vous a envoyé le devis.";
 
-// 32 octets en base64url, sans remplissage.
-const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
-
-export function hashAcceptToken(token: string) {
-  return createHash("sha256").update(token).digest("hex");
-}
+// Jeton : format et empreinte dans ./jeton.ts (lu aussi par le proxy).
+export { hashAcceptToken };
 
 /** Nouveau jeton d'acceptation (un par envoi) et son empreinte, seule enregistrée sur le devis. */
 export function newAcceptToken() {

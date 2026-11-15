@@ -12,6 +12,17 @@ import { loadLogo, type Logo } from "./logo";
 
 export const ICONE_TAILLE = 180;
 
+/**
+ * Au-delà, pas d'icône : la limite de 2 Mo porte sur le fichier, pas sur l'image, et un PNG uni de 20 000 × 20 000 px tient
+ * en 2 Mo mais demanderait plus d'un gigaoctet pour être décodé. Les dimensions sont lues dans l'en-tête du fichier
+ * (src/quotes/logo.ts), avant tout décodage.
+ */
+export const ICONE_PIXELS_MAX = 16_000_000;
+
+export function iconePossible(logo: { width: number; height: number }) {
+  return logo.width > 0 && logo.height > 0 && logo.width * logo.height <= ICONE_PIXELS_MAX;
+}
+
 /** Logo de l'entreprise du devis de ce lien ; null pour un jeton inconnu ou une entreprise sans logo. */
 export async function logoDuLien(token: string): Promise<Logo | null> {
   const quote = (await quoteByToken(token)) ?? (await replacedQuoteByToken(token));
