@@ -230,8 +230,9 @@ export function ZoneMessages() {
     }
     const mesurer = () => racine.style.setProperty("--message-reserve", `${Math.ceil(el.getBoundingClientRect().height) + 16}px`);
     mesurer();
-    // Au téléphone, une ligne de liste que le message vient couvrir (ses ✕ ✓) remonte juste au-dessus de lui.
-    const image = requestAnimationFrame(() => {
+    // Au téléphone, une ligne de liste que le message vient couvrir (ses ✕ ✓) remonte juste au-dessus de lui. Mesuré une fois
+    // l'entrée du message finie (250 ms), puis encore après la réponse du serveur, qui redessine la liste et peut la décaler.
+    const remonter = () => {
       if (!window.matchMedia("(width < 64rem)").matches) return;
       const m = el.getBoundingClientRect();
       const couvertes = [...document.querySelectorAll("main [data-ligne]")].map((l) => l.getBoundingClientRect()).filter((r) => r.bottom > m.top && r.top < m.bottom);
@@ -239,11 +240,12 @@ export function ZoneMessages() {
       const bas = Math.max(...couvertes.map((r) => r.bottom));
       const reduit = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       window.scrollBy({ top: bas - m.top + 8, behavior: reduit ? "auto" : "smooth" });
-    });
+    };
+    const minuteurs = [setTimeout(remonter, 300), setTimeout(remonter, 1500)];
     const observateur = new ResizeObserver(mesurer);
     observateur.observe(el);
     return () => {
-      cancelAnimationFrame(image);
+      for (const m of minuteurs) clearTimeout(m);
       observateur.disconnect();
       racine.style.removeProperty("--message-reserve");
     };

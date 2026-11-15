@@ -18,12 +18,12 @@ export function MemoirePages() {
   const pathname = usePathname();
   const actuelle = useRef<string | null>(null);
   useEffect(() => {
-    if (actuelle.current !== null && actuelle.current !== pathname) {
-      try {
-        sessionStorage.setItem(PRECEDENTE, actuelle.current);
-      } catch {
-        // stockage bloqué : le rond retour mène simplement à son adresse
-      }
+    try {
+      // Page chargée en entier (lien ouvert seul, rechargement) : aucune page de l'application avant elle dans cet historique.
+      if (actuelle.current === null) sessionStorage.removeItem(PRECEDENTE);
+      else if (actuelle.current !== pathname) sessionStorage.setItem(PRECEDENTE, actuelle.current);
+    } catch {
+      // stockage bloqué : le rond retour mène simplement à son adresse
     }
     actuelle.current = pathname;
   }, [pathname]);
