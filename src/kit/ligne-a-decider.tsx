@@ -92,10 +92,10 @@ export function LigneADecider({
       <div id={`${id}-d`}>
         {objet && <p className="mt-0.5 line-clamp-2 text-second text-encre-2">{objet}</p>}
       </div>
-      {/* Les entreprises gardent une largeur lisible : faute de place (colonne étroite, « Gardé » et « Changer »), l'état passe
-          à la ligne au lieu d'écraser le nom en lettres empilées. */}
-      <div className="mt-1.5 flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <span className="min-w-[9rem] flex-1 text-second font-semibold text-encre [overflow-wrap:break-word]">{entreprises}</span>
+      {/* Une fois décidée, les entreprises gardent une largeur lisible : faute de place (colonne étroite, « Gardé » et
+          « Changer »), l'état passe à la ligne au lieu d'écraser le nom en lettres empilées. */}
+      <div className={cn("mt-1.5 flex min-h-12 items-center justify-between gap-x-3 gap-y-1", decision && "flex-wrap")}>
+        <span className={cn("text-second font-semibold text-encre", decision ? "min-w-[9rem] flex-1 [overflow-wrap:break-word]" : "min-w-0 [overflow-wrap:break-word]")}>{entreprises}</span>
         <span className="relative z-10 flex shrink-0 items-center gap-2">
           {decision ? (
             <>

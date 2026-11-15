@@ -29,7 +29,7 @@ export function ColonnesEtapes({
 }: {
   colonnes: readonly [Colonne, Colonne, Colonne, Colonne, Colonne];
   defile?: boolean;
-  /** Colonnes de largeurs presque égales (190 px au moins, 260 pour Nouveau) : la page Chantiers, où chaque étape peut être pleine. */
+  /** Colonnes de largeurs proches (150 px au moins ; Nouveau et Gardés un peu plus larges ; sans défiler dès 1280 px d'écran) : la page Chantiers, où chaque étape peut être pleine. */
   egales?: boolean;
   choisie?: number;
   className?: string;
@@ -41,8 +41,8 @@ export function ColonnesEtapes({
       className={cn(
         "grid min-h-0 gap-3.5",
         egales
-          ? // Largeurs presque égales ; Nouveau garde de quoi poser ses ronds ✕ ✓ à côté du texte.
-            "grid-cols-[minmax(260px,1.2fr)_repeat(4,minmax(190px,1fr))]"
+          ? // Largeurs proches ; Nouveau (ses ronds ✕ ✓) et Gardés (ce qui manque à la lettre, deux lignes au plus) un peu plus larges.
+            "grid-cols-[minmax(260px,1.4fr)_minmax(210px,1.2fr)_repeat(3,minmax(150px,1fr))]"
           : "grid-cols-[minmax(252px,1.55fr)_minmax(180px,1.15fr)_minmax(150px,.75fr)_minmax(170px,1fr)_minmax(150px,.75fr)]",
       )}
     >

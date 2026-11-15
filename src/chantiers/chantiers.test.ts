@@ -222,3 +222,13 @@ test("mis de côté : la phrase suit la décision enregistrée (écarté ou repo
   assert.equal(phraseEtat(l, JOUR, "", { decision: "ecarter", raison: "pas_notre_metier", jusqua: null, permis: false }), "Écarté avec d'autres chantiers : pas notre métier");
   assert.match(phraseEtat(l, JOUR, "", { decision: "plus_tard", raison: null, jusqua: null, permis: true }), /quand le permis sera délivré/);
 });
+
+test("gardé, forme courte des colonnes : deux lignes au plus", async () => {
+  const { etatGarde, manquesCourt } = await import("./chantiers");
+  assert.equal(manquesCourt({ destinataire: false, fiche: 2, texte: 6 }), "Manque : coordonnées, 6 informations");
+  assert.equal(manquesCourt({ destinataire: true, fiche: 0, texte: 1 }), "Manque : à qui écrire, 1 information");
+  assert.equal(manquesCourt(null), null);
+  const l = ligne({ etape: "garde", lettre: { id: "d", sorte: "prise_de_contact", manques: { destinataire: false, fiche: 1, texte: 6 } } });
+  assert.equal(etatGarde(l, JOUR, true, true).texte, "Manque : coordonnées, 6 informations");
+  assert.equal(etatGarde(l, JOUR).texte, "Il manque vos coordonnées et 6 informations dans le texte");
+});

@@ -249,7 +249,7 @@ export function etatGarde(l: LigneChantier, aujourdhui: string, avecDelai = true
   const pressant = ecart !== null && ecart <= 2;
   if (l.blocage === "delai_passe") return { texte: "Délai passé", ton: "bloque" };
   if (l.aRelire) return { texte: offre ? `Offre prête${rendre ? `, ${rendre}` : ""}` : "Lettre prête à relire", ton: "pret" };
-  // court : la forme des colonnes étroites de l'ordinateur (deux lignes au plus) : « Manque : vos coordonnées, 6 informations ».
+  // court : la forme des colonnes étroites de l'ordinateur (deux lignes au plus) : « Manque : coordonnées, 6 informations ».
   const manque = court ? manquesCourt(l.lettre?.manques) : manquesEnClair(l.lettre?.manques);
   if (manque) return { texte: rendre ? `${manque}, ${rendre}` : manque, ton: pressant ? "presse" : "bloque" };
   switch (l.blocage) {
@@ -270,10 +270,10 @@ export function etatGarde(l: LigneChantier, aujourdhui: string, avecDelai = true
   return { texte: offre ? `Offre à préparer${rendre ? `, ${rendre}` : ""}` : "Lettre à préparer", ton: pressant ? "presse" : "neutre" };
 }
 
-/** Ce qui manque à une lettre, en peu de mots : « Manque : à qui écrire, vos coordonnées, 3 informations » ; null si rien. */
+/** Ce qui manque à une lettre, en peu de mots (colonnes étroites) : « Manque : à qui écrire, coordonnées, 3 informations » ; null si rien. */
 export function manquesCourt(m: { destinataire: boolean; fiche: number; texte: number } | null | undefined) {
   if (!m) return null;
-  const parties = [m.destinataire ? "à qui écrire" : null, m.fiche > 0 ? "vos coordonnées" : null, m.texte > 0 ? (m.texte === 1 ? "1 information" : `${m.texte} informations`) : null].filter(
+  const parties = [m.destinataire ? "à qui écrire" : null, m.fiche > 0 ? "coordonnées" : null, m.texte > 0 ? (m.texte === 1 ? "1 information" : `${m.texte} informations`) : null].filter(
     Boolean,
   );
   return parties.length > 0 ? `Manque : ${parties.join(", ")}` : null;
