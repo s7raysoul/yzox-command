@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { NextRequest } from "next/server";
@@ -70,7 +70,7 @@ test("lien de devis bien formé : laissé passer sans exception, sans aucune var
     throw new Error("aucune lecture attendue");
   }) as typeof fetch;
   try {
-    for (const chemin of [`/devis/accepter/${jeton}`, `/devis/accepter/${jeton}/pdf`, `/devis/accepter/${jeton}/icone`]) {
+    for (const chemin of [`/devis/accepter/${jeton}`, `/devis/accepter/${jeton}/pdf`, `/devis/accepter/${jeton}/vue`, `/devis/accepter/${jeton}/icone`]) {
       for (const method of ["GET", "POST"]) {
         const reponse = await proxy(new NextRequest(`http://localhost${chemin}`, { method }));
         assert.equal(reponse.status, 200, chemin);
@@ -101,12 +101,40 @@ test("le proxy voit toute adresse sous /devis, images comprises, quelle que soit
 
 test("aucun segment dynamique au premier niveau des adresses (il attraperait /_lien-introuvable sans bruit)", () => {
   const app = fileURLToPath(new URL("./app", import.meta.url));
-  // Les groupes « (…) » ne comptent pas dans l'adresse : leurs dossiers sont aussi au premier niveau.
+  // Les groupes « (…) » et les emplacements parallèles « @… » ne comptent pas dans l'adresse : leurs dossiers sont aussi au
+  // premier niveau. Un dossier intercepté « (.)… », « (..)… », « (...)… » est un nom de premier niveau comme un autre.
   const premierNiveau = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true })
       .filter((e) => e.isDirectory())
-      .flatMap((e) => (/^\(.*\)$/.test(e.name) ? premierNiveau(join(dir, e.name)) : [e.name]));
+      .flatMap((e) => (/^\((?!\.)[^)]*\)$/.test(e.name) || e.name.startsWith("@") ? premierNiveau(join(dir, e.name)) : [e.name]));
   const noms = premierNiveau(app);
   assert.ok(noms.includes("devis") && noms.includes("login"), "les dossiers sont bien lus");
-  assert.deepEqual(noms.filter((n) => n.startsWith("[")), []);
+  assert.deepEqual(noms.filter((n) => n.includes("[")), []);
+});
+
+test("le proxy n'importe, même indirectement, ni le client à clé secrète ni le secret de la base", () => {
+  const src = fileURLToPath(new URL(".", import.meta.url));
+  const vus = new Set<string>();
+  const resoudre = (de: string, cible: string) => {
+    const base = cible.startsWith("@/") ? join(src, cible.slice(2)) : join(src, de, "..", cible);
+    for (const fin of ["", ".ts", ".tsx", "/index.ts", "/index.tsx"]) {
+      const f = base + fin;
+      if (/\.tsx?$/.test(f) && existsSync(f)) return f.slice(src.length);
+    }
+    return null;
+  };
+  const pile = ["proxy.ts"];
+  while (pile.length) {
+    const f = pile.pop()!;
+    if (vus.has(f)) continue;
+    vus.add(f);
+    for (const [, cible] of readFileSync(join(src, f), "utf8").matchAll(/(?:from|import)\s*\(?\s*"([^"]+)"/g)) {
+      if (cible === "@/lib/supabase/admin") assert.fail(`${f} importe @/lib/supabase/admin`);
+      if (!cible.startsWith(".") && !cible.startsWith("@/")) continue;
+      const r = resoudre(f, cible);
+      if (r) pile.push(r);
+    }
+  }
+  assert.ok(vus.has("lib/chemins-client.ts") && vus.has("quotes/jeton.ts"), "le graphe des imports suit bien les fichiers");
+  for (const f of vus) assert.doesNotMatch(readFileSync(join(src, f), "utf8"), /createAdminClient|SUPABASE_SECRET_KEY|supabase\/admin/, f);
 });

@@ -24,8 +24,9 @@ export async function generateMetadata(): Promise<Metadata> {
  * Adresse inconnue, hors des pages du client : la page introuvable de l'application, dans son allure (signe Erigo en grand,
  * carte v4), comme la connexion. Chez le client (toute adresse sous /devis, en-tête posé par src/proxy.ts), c'est la page
  * neutre « Ce lien n'est plus valable », avec l'en-tête des pages du client : le proxy y envoie les adresses mal recopiées
- * et les liens inconnus (adresse /_lien-introuvable, servie dans un document complet, en 404). Next glisse aussi cette page,
- * invisible, dans les données de chaque page : sous /devis, c'est donc la page neutre qui y est glissée.
+ * (adresse /_lien-introuvable, servie dans un document complet, en 404). Un lien bien formé dont le jeton est inconnu, lui,
+ * reçoit la même page neutre de la page du devis elle-même (src/app/devis/accepter/[token]/page.tsx). Next glisse aussi
+ * cette page, invisible, dans les données de chaque page : sous /devis, c'est donc la page neutre qui y est glissée.
  */
 export default async function NotFound() {
   if (await chezLeClient()) return <LienInvalide />;

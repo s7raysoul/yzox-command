@@ -11,10 +11,13 @@ import type { Logo } from "./logo";
 const ENTETES_PRIVES = { "Content-Type": "image/png", "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff", "X-Robots-Tag": "noindex" };
 
 /**
- * Icônes déjà dessinées, par contenu du logo (empreinte) : un logo n'est dessiné qu'une fois par serveur. Un logo qui ne se
- * dessine pas (contenu tronqué ou abîmé derrière un en-tête lisible) est retenu aussi (null) : jamais retenté à chaque appel.
+ * Icônes déjà dessinées, par contenu du logo (empreinte) : un logo n'est dessiné qu'une fois par serveur. Un échec du dessin
+ * (logo abîmé derrière un en-tête lisible, ou panne passagère : mémoire, moteur pas prêt) est retenu dix minutes, pour ne
+ * pas être retenté à chaque appel sans devenir définitif ; un succès est gardé sans limite.
  */
-const DEJA_DESSINEES = new Map<string, ArrayBuffer | null>();
+type Dessin = { png: ArrayBuffer } | { png: null; jusqua: number };
+const DEJA_DESSINEES = new Map<string, Dessin>();
+export const ECHEC_RETENU_MS = 10 * 60_000;
 const DESSINS_MAX = 64;
 
 /** Pas d'icône : réponse vide, la même pour un lien inconnu, une entreprise sans logo et un logo trop grand. */
@@ -37,20 +40,24 @@ export async function dessiner(logo: Logo) {
   return image.arrayBuffer();
 }
 
-/** Réponse de l'icône ; dessin : remplaçable par les essais. Jamais d'erreur 500 : un dessin qui échoue donne « sans icône ». */
-export async function iconeDuLogo(logo: Logo, dessin: (logo: Logo) => Promise<ArrayBuffer> = dessiner) {
+/**
+ * Réponse de l'icône ; dessin et maintenant : remplaçables par les essais. Jamais d'erreur 500 : un dessin qui échoue donne
+ * « sans icône ».
+ */
+export async function iconeDuLogo(logo: Logo, dessin: (logo: Logo) => Promise<ArrayBuffer> = dessiner, maintenant: () => number = Date.now) {
   if (!iconePossible(logo)) return sansIcone();
   const cle = createHash("sha256").update(logo.data).digest("hex");
-  let png = DEJA_DESSINEES.get(cle);
-  if (png === undefined) {
+  let retenu = DEJA_DESSINEES.get(cle);
+  if (!retenu || (retenu.png === null && retenu.jusqua <= maintenant())) {
     try {
-      png = await dessin(logo);
+      retenu = { png: await dessin(logo) };
     } catch (e) {
       console.error("Icône au logo impossible à dessiner (logo abîmé ?)", e instanceof Error ? e.message : e);
-      png = null;
+      retenu = { png: null, jusqua: maintenant() + ECHEC_RETENU_MS };
     }
+    DEJA_DESSINEES.delete(cle);
     if (DEJA_DESSINEES.size >= DESSINS_MAX) DEJA_DESSINEES.delete(DEJA_DESSINEES.keys().next().value!);
-    DEJA_DESSINEES.set(cle, png);
+    DEJA_DESSINEES.set(cle, retenu);
   }
-  return png ? new Response(png, { headers: ENTETES_PRIVES }) : sansIcone();
+  return retenu.png ? new Response(retenu.png, { headers: ENTETES_PRIVES }) : sansIcone();
 }
