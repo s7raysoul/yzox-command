@@ -880,7 +880,8 @@ function PanneauGroupe({
   const vises = chantiers.filter((c) => !etat?.aPart.has(c.projectId)).length;
   const mots = etat ? MOTS_GROUPE[etat.groupe] : null;
   const titre = etat ? `${n} chantier${n > 1 ? "s" : ""}, ${mots!.court}` : "";
-  const ou = etat?.groupe === "autre_metier" ? "Chantiers › Écartés" : "Chantiers › Plus tard";
+  // Une mise de côté en bloc range ses chantiers dans « Mis de côté » (rail : état mis_de_cote), quel que soit le groupe.
+  const ou = "Chantiers › Mis de côté";
   const bouton =
     !etat || vises === 0
       ? "Cochez au moins un chantier"

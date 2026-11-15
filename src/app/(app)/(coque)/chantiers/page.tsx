@@ -240,10 +240,17 @@ function ListeEtape({ etape, jour, page, groupes }: { etape: Etape; jour: string
   if (etape === "nouveau") {
     const aDecider = lignes.filter((l) => l.listes.includes("offres_a_decider"));
     const aTrier = lignes.filter((l) => l.listes.includes("a_trier"));
-    if (c.etapes.nouveau === 0 && groupes.length === 0) return <Vide etape={etape} page={page} />;
     return (
       <>
-        <ListeNouveau jour={jour} aDecider={aDecider} aTrier={aTrier} nombreADecider={c.offresADecider} nombreATrier={c.aTrier} groupes={groupes} />
+        <ListeNouveau
+          jour={jour}
+          aDecider={aDecider}
+          aTrier={aTrier}
+          nombreADecider={c.offresADecider}
+          nombreATrier={c.aTrier}
+          groupes={groupes}
+          vide={<Vide etape={etape} page={page} />}
+        />
         <Coupee page={page} />
       </>
     );

@@ -92,6 +92,7 @@ export function ListeNouveau({
   nombreADecider,
   nombreATrier,
   groupes,
+  vide,
 }: {
   jour: string;
   aDecider: LigneChantier[];
@@ -99,14 +100,19 @@ export function ListeNouveau({
   nombreADecider: number;
   nombreATrier: number;
   groupes: Groupe[];
+  /** Ce qui s'affiche quand il n'y a plus rien (ni ligne relue, ni ligne décidée restée en place). */
+  vide: React.ReactNode;
 }) {
   const { affichees } = useDecisions();
   const [montrees, setMontrees] = useState(PAQUET);
   const vues = affichees(aTrier, montrees, "trier");
   const reste = resteATrier(aTrier, vues);
+  // Une ligne décidée reste à sa place tant que son message est là, même si la liste relue est vide.
+  const decider = affichees(aDecider, "toutes", "decider");
+  if (nombreADecider === 0 && nombreATrier === 0 && decider.length === 0 && vues.length === 0 && groupes.length === 0) return vide;
   return (
     <>
-      {(nombreADecider > 0 || aDecider.length > 0) && (
+      {(nombreADecider > 0 || decider.length > 0) && (
         <Carte ton="presse" titre="Appels d'offres à décider" compteur={nombreADecider}>
           <LignesADecider jour={jour} lignes={aDecider} max="toutes" liste="decider" avecDelai depuis="chantiers:nouveau" />
         </Carte>
@@ -129,15 +135,16 @@ export function ColonneNouveau({ jour, aDecider, aTrier, groupes }: { jour: stri
   const [montrees, setMontrees] = useState(PAQUET);
   const vues = affichees(aTrier, montrees, "trier");
   const reste = resteATrier(aTrier, vues);
+  const decider = affichees(aDecider, "toutes", "decider");
   return (
     <>
-      {aDecider.length > 0 && (
+      {decider.length > 0 && (
         <>
           <p className="px-1.5 pt-1 text-second font-bold text-presse">Appels d&apos;offres à décider</p>
           <LignesADecider jour={jour} lignes={aDecider} max="toutes" liste="decider" avecDelai surTuile depuis="chantiers:nouveau" />
         </>
       )}
-      {aTrier.length > 0 && aDecider.length > 0 && <p className="px-1.5 pt-2 text-second font-bold text-encre-2">À trier</p>}
+      {vues.length > 0 && decider.length > 0 && <p className="px-1.5 pt-2 text-second font-bold text-encre-2">À trier</p>}
       <LignesADecider jour={jour} lignes={aTrier} max={montrees} liste="trier" avecDelai={false} surTuile depuis="chantiers:nouveau" />
       {reste > 0 && (
         <BoutonCarte onClick={() => setMontrees((n) => n + PAQUET)} className="min-h-12 justify-start px-1.5 text-[15px]">
