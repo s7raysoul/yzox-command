@@ -27,8 +27,9 @@ export function teteClient({ titre, entreprise, icone }: { titre: string; entrep
     description: DESCRIPTION_CLIENT,
     robots: { index: false, follow: false },
     referrer: "no-referrer",
-    // Ajoutée à l'écran d'accueil : le nom de l'entreprise sous l'icône, jamais celui de l'application.
-    appleWebApp: { capable: true, statusBarStyle: "default", title: entreprise ? shortCompanyName(entreprise) : "Votre devis" },
+    // Ajoutée à l'écran d'accueil : le nom de l'entreprise sous l'icône, jamais celui de l'application. Le titre seulement,
+    // comme avant le lot 9 : ni « capable » (la page s'ouvrirait en plein écran, sans barre d'adresse) ni barre d'état.
+    appleWebApp: { title: entreprise ? shortCompanyName(entreprise) : "Votre devis" },
     ...(icone
       ? { icons: { icon: [{ url: icone, sizes: "180x180", type: "image/png" }], apple: [{ url: icone, sizes: "180x180", type: "image/png" }] } }
       : {}),
