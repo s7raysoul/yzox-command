@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
-import type { Tables, TablesInsert } from "@/lib/database.types";
+import type { Json, Tables, TablesInsert } from "@/lib/database.types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { MODEL, PRICES, analyzeOne } from "./analyze";
 import { previewMatches, type AnalysisForMatch, type CompanyForMatch, type MatchPreview } from "./apercu";
@@ -10,13 +10,20 @@ import type { Analysis } from "./prompt";
 // Relecture ciblée : relance l'analyse de l'IA sur une liste précise de projets (identifiants). À blanc par défaut :
 // rien n'est écrit, la commande montre avant → après. En écriture : l'ancienne analyse est d'abord sauvegardée dans un
 // fichier hors du dépôt, toutes les réponses de l'IA sont obtenues avant la première écriture (une erreur arrête tout
-// sans rien écrire), puis seule la ligne project_analyses de chaque projet demandé est remplacée. Aucun brouillon,
-// aucun envoi : la commande ne lit ni n'écrit rien d'autre que projects (lecture), companies (lecture),
-// project_matches (lecture) et project_analyses (les lignes demandées).
+// sans rien écrire), puis seule la ligne project_analyses de chaque projet demandé change. Aucun brouillon, aucun
+// envoi : la commande ne lit que projects, companies, project_matches, et n'écrit que project_analyses.
+//
+// Deux modes :
+//   - complet : la nouvelle analyse remplace l'ancienne (résumé, champs, tous les métiers) ;
+//   - ajout (--ajouter 281.6,282.4) : de la réponse de l'IA, seuls les codes cités sont retenus, ajoutés aux métiers déjà
+//     notés ; tout le reste de l'analyse reste tel quel. Un projet où l'IA ne note aucun de ces codes n'est pas touché.
+//     Ajouter un métier ne peut faire perdre un chantier à aucune entreprise (vérifié avant d'écrire).
 
 type Project = Tables<"projects">;
 type AnalysisRow = Tables<"project_analyses">;
 type SavedRow = Omit<AnalysisRow, "cle_resume">;
+type Trade = Analysis["trades"][number];
+export type Mode = "complet" | "ajout";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CONCURRENCY = 3;
@@ -24,11 +31,19 @@ const CHUNK = 100;
 export const MAX_PROJECTS = 500;
 
 export type Sauvegarde = {
-  version: 1;
+  version: 2;
+  mode: Mode;
   creeLe: string;
   base: string;
   modele: string;
-  projets: { project_id: string; ancienne: SavedRow | null; ecriteLe: string | null; nouvelle: Analysis | null }[];
+  /** ecriteLe et tradesEcrits : ce que la relecture a écrit (null si rien), pour ne remettre que ses propres lignes. */
+  projets: {
+    project_id: string;
+    ancienne: SavedRow | null;
+    ecriteLe: string | null;
+    tradesEcrits: Json | null;
+    reponse: Analysis | null;
+  }[];
 };
 
 /** Identifiants d'une liste (virgules, espaces, retours à la ligne ; « # » commente la fin d'une ligne), sans doublon. */
@@ -57,30 +72,69 @@ export function parseFicheOverride(text: string): { company: string; codes: stri
   return codes.length ? { company: m[1].trim(), codes } : null;
 }
 
-function tradesOf(row: { trades: unknown } | null): AnalysisForMatch["trades"] {
-  return Array.isArray(row?.trades) ? (row.trades as AnalysisForMatch["trades"]) : [];
+/** Mode ajout : les métiers de la réponse dont le code est cité et pas encore noté (le premier de chaque code). */
+export function tradesAAjouter(anciens: readonly { cfc: string }[], reponse: readonly Trade[], codes: readonly string[]): Trade[] {
+  const deja = new Set(anciens.map((t) => t.cfc));
+  const out: Trade[] = [];
+  for (const t of reponse) {
+    if (!codes.includes(t.cfc) || deja.has(t.cfc)) continue;
+    deja.add(t.cfc);
+    out.push({ cfc: t.cfc, confidence: t.confidence, reason: t.reason });
+  }
+  return out;
 }
 
-export function formatTrades(trades: AnalysisForMatch["trades"]): string {
+export type MatchDiff = {
+  gagnes: MatchPreview[];
+  perdus: MatchPreview[];
+  changes: { company_id: string; avant: number; apres: number }[];
+};
+
+/** Entreprises qui gagnent, perdent un projet, ou dont le score change. */
+export function diffMatches(avant: readonly MatchPreview[], apres: readonly MatchPreview[]): MatchDiff {
+  const before = new Map(avant.map((m) => [m.company_id, m]));
+  const after = new Map(apres.map((m) => [m.company_id, m]));
+  return {
+    gagnes: apres.filter((m) => !before.has(m.company_id)),
+    perdus: avant.filter((m) => !after.has(m.company_id)),
+    changes: apres
+      .filter((m) => before.has(m.company_id) && before.get(m.company_id)!.score !== m.score)
+      .map((m) => ({ company_id: m.company_id, avant: before.get(m.company_id)!.score, apres: m.score })),
+  };
+}
+
+function tradesOf(row: { trades: unknown } | null): Trade[] {
+  return Array.isArray(row?.trades) ? (row.trades as Trade[]) : [];
+}
+
+export function formatTrades(trades: readonly { cfc: string; confidence: string }[]): string {
   if (trades.length === 0) return "(aucun métier)";
   return trades.map((t) => `${t.cfc} ${t.confidence}`).join(", ");
 }
 
-function formatMatches(matches: MatchPreview[], companies: CompanyForMatch[]): string {
+function companyName(companies: readonly CompanyForMatch[], id: string) {
+  const c = companies.find((x) => x.id === id);
+  return c?.short_name || c?.name || id;
+}
+
+function formatMatches(matches: readonly MatchPreview[], companies: readonly CompanyForMatch[]): string {
   if (matches.length === 0) return "aucune entreprise";
-  const name = (id: string) => {
-    const c = companies.find((x) => x.id === id);
-    return c?.short_name || c?.name || id;
-  };
   return [...matches]
-    .sort((a, b) => b.score - a.score || name(a.company_id).localeCompare(name(b.company_id)))
-    .map((m) => `${name(m.company_id)} (score ${m.score}, ${m.matched_cfc.join("/")})`)
+    .sort((a, b) => b.score - a.score || companyName(companies, a.company_id).localeCompare(companyName(companies, b.company_id)))
+    .map((m) => `${companyName(companies, m.company_id)} (score ${m.score}, ${m.matched_cfc.join("/")})`)
     .join(", ");
 }
 
-function sameMatches(a: MatchPreview[], b: MatchPreview[]) {
-  const key = (l: MatchPreview[]) =>
-    l.map((m) => `${m.company_id}:${m.score}:${m.matched_cfc.join("/")}`).sort().join("|");
+function formatDiff(d: MatchDiff, companies: readonly CompanyForMatch[]): string[] {
+  const out: string[] = [];
+  if (d.gagnes.length) out.push(`gagnent : ${formatMatches(d.gagnes, companies)}`);
+  if (d.perdus.length) out.push(`PERDENT : ${formatMatches(d.perdus, companies)}`);
+  for (const c of d.changes) out.push(`score : ${companyName(companies, c.company_id)} ${c.avant} → ${c.apres}`);
+  return out.length ? out : ["aucune entreprise ne gagne ni ne perd ce projet"];
+}
+
+function sameMatches(a: readonly MatchPreview[], b: readonly MatchPreview[]) {
+  const key = (l: readonly MatchPreview[]) => l.map((m) => `${m.company_id}:${m.score}:${m.matched_cfc.join("/")}`).sort().join("|");
   return key(a) === key(b);
 }
 
@@ -95,18 +149,25 @@ type Options = {
   ecrire: boolean;
   sauvegardeDir: string;
   repoRoot: string;
+  /** Mode ajout : codes à retenir de la réponse de l'IA. Absent : relecture complète. */
+  ajouter?: string[];
   fiches?: { company: string; codes: string[] }[];
   log?: (message: string) => void;
 };
 
 /** Relance l'analyse des projets demandés. Renvoie le code de sortie (0 : tout va bien). */
-export async function relire({ ids, ecrire, sauvegardeDir, repoRoot, fiches = [], log = console.log }: Options): Promise<number> {
+export async function relire({ ids, ecrire, sauvegardeDir, repoRoot, ajouter, fiches = [], log = console.log }: Options): Promise<number> {
+  const mode: Mode = ajouter ? "ajout" : "complet";
   if (ids.length === 0) {
     log("Aucun identifiant de projet.");
     return 1;
   }
   if (ids.length > MAX_PROJECTS) {
     log(`${ids.length} projets demandés : au plus ${MAX_PROJECTS} par passage.`);
+    return 1;
+  }
+  if (ajouter && ajouter.length === 0) {
+    log("--ajouter attend au moins un code (ex. --ajouter 281.6,282.4).");
     return 1;
   }
   if (ecrire && fiches.length > 0) {
@@ -139,14 +200,23 @@ export async function relire({ ids, ecrire, sauvegardeDir, repoRoot, fiches = []
   });
   const oldById = new Map(oldRows.map((r) => [r.project_id, r]));
 
-  const beforeView = await inChunks(ids, async (chunk) => {
-    const { data, error } = await supabase
-      .from("project_matches")
-      .select("project_id, company_id, score, matched_cfc")
-      .in("project_id", chunk);
-    if (error) throw new Error(error.message);
-    return data ?? [];
-  });
+  // Mode ajout : il faut une analyse en place à compléter.
+  const sansAnalyse = mode === "ajout" ? ids.filter((id) => !oldById.get(id) || oldById.get(id)!.error !== null) : [];
+  if (sansAnalyse.length > 0) {
+    log(`Mode ajout : ${sansAnalyse.length} projet(s) sans analyse valable à compléter (rien n'est fait) : ${sansAnalyse.join(", ")}`);
+    return 1;
+  }
+
+  const readView = () =>
+    inChunks(ids, async (chunk) => {
+      const { data, error } = await supabase
+        .from("project_matches")
+        .select("project_id, company_id, score, matched_cfc")
+        .in("project_id", chunk);
+      if (error) throw new Error(error.message);
+      return data ?? [];
+    });
+  const beforeView = await readView();
   const viewOf = (projectId: string, rows: typeof beforeView): MatchPreview[] =>
     rows
       .filter((m) => m.project_id === projectId && m.company_id && m.score !== null)
@@ -157,30 +227,34 @@ export async function relire({ ids, ecrire, sauvegardeDir, repoRoot, fiches = []
     .select("id, name, short_name, is_active, cfc_codes, cantons, project_sizes, wants_public_tenders, radius_km, base_east, base_north");
   if (companyError) throw new Error(companyError.message);
   const companies = (companyRows ?? []) as CompanyForMatch[];
-  const triedCompanies = companies.map((c) => {
-    const override = fiches.find((f) => f.company === c.short_name || f.company === c.name);
-    return override ? { ...c, cfc_codes: override.codes } : c;
-  });
   const unknownFiches = fiches.filter((f) => !companies.some((c) => f.company === c.short_name || f.company === c.name));
   if (unknownFiches.length > 0) {
     log(`Entreprise inconnue pour --fiche : ${unknownFiches.map((f) => f.company).join(", ")}`);
     return 1;
   }
+  const triedCompanies = companies.map((c) => {
+    const override = fiches.find((f) => f.company === c.short_name || f.company === c.name);
+    return override ? { ...c, cfc_codes: override.codes } : c;
+  });
 
   // 1. Sauvegarde, avant tout appel et toute écriture. « wx » : un fichier existant n'est jamais écrasé.
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const backupPath = resolve(sauvegardeDir, `relecture-${stamp}.json`);
+  const backupPath = resolve(sauvegardeDir, `relecture-${mode}-${stamp}.json`);
   const backup: Sauvegarde = {
-    version: 1,
+    version: 2,
+    mode,
     creeLe: new Date().toISOString(),
     base: new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).host,
     modele: MODEL,
     projets: ids.map((id) => {
       const row = oldById.get(id);
-      if (!row) return { project_id: id, ancienne: null, ecriteLe: null, nouvelle: null };
-      const { cle_resume: _ignored, ...saved } = row;
-      void _ignored;
-      return { project_id: id, ancienne: saved, ecriteLe: null, nouvelle: null };
+      let ancienne: SavedRow | null = null;
+      if (row) {
+        const { cle_resume: _ignored, ...saved } = row;
+        void _ignored;
+        ancienne = saved;
+      }
+      return { project_id: id, ancienne, ecriteLe: null, tradesEcrits: null, reponse: null };
     }),
   };
   const saveBackup = (flag: "wx" | "w") => writeFileSync(backupPath, JSON.stringify(backup, null, 2), { flag });
@@ -190,7 +264,9 @@ export async function relire({ ids, ecrire, sauvegardeDir, repoRoot, fiches = []
     log(`Ancienne analyse sauvegardée : ${backupPath}`);
   }
 
-  log(`${ids.length} projet(s) à relire avec ${MODEL}${ecrire ? "" : " — à blanc, rien n'est écrit"}`);
+  const modeLabel = mode === "ajout" ? `ajout de ${ajouter!.join(", ")} seulement` : "relecture complète";
+  log(`${ids.length} projet(s), ${modeLabel}, avec ${MODEL}${ecrire ? "" : " — à blanc, rien n'est écrit"}`);
+  if (fiches.length) log(`Fiches essayées en mémoire : ${fiches.map((f) => `${f.company} = ${f.codes.join(", ")}`).join(" ; ")}`);
 
   // 2. Toutes les réponses de l'IA d'abord. La première erreur arrête la relecture : rien n'est écrit.
   const results = new Map<string, { analysis: Analysis; model: string; input: number; output: number }>();
@@ -230,30 +306,86 @@ export async function relire({ ids, ecrire, sauvegardeDir, repoRoot, fiches = []
     return 1;
   }
 
-  // 3. Avant → après.
+  // 3. Ce qui serait écrit, et avant → après.
+  type Plan = { id: string; row: TablesInsert<"project_analyses"> | null; trades: Trade[] | null; diff: MatchDiff };
+  const plans: Plan[] = [];
   let divergences = 0;
+  const gains = new Map<string, number>();
+  const pertes = new Map<string, number>();
   for (const id of ids) {
     const p = byId.get(id)!;
     const old = oldById.get(id) ?? null;
     const r = results.get(id)!;
     const viewBefore = viewOf(id, beforeView);
-    const oldForMatch = old
+    const oldForMatch: AnalysisForMatch | null = old
       ? { error: old.error, is_relevant_work: old.is_relevant_work, size: old.size, trades: tradesOf(old) }
       : null;
     if (!sameMatches(previewMatches(p, oldForMatch, companies), viewBefore)) divergences++;
-    const newForMatch = { error: null, is_relevant_work: r.analysis.is_relevant_work, size: r.analysis.size, trades: r.analysis.trades };
+
     log("");
     log(`■ ${p.commune ?? "?"} — ${(p.title || p.nature || old?.summary || "").slice(0, 100)}  [${id}]`);
     log(`  avant : ${formatTrades(tradesOf(old))}`);
     log(`          → ${formatMatches(viewBefore, companies)}`);
-    log(`  après : ${formatTrades(r.analysis.trades)}`);
-    for (const t of r.analysis.trades) log(`          · ${t.cfc} ${t.confidence} : ${t.reason}`);
-    if (!ecrire) {
-      log(`          → ${formatMatches(previewMatches(p, newForMatch, triedCompanies), triedCompanies)}${fiches.length ? " (fiches essayées)" : ""}`);
+
+    let plan: Plan;
+    if (mode === "ajout") {
+      const ajouts = tradesAAjouter(tradesOf(old), r.analysis.trades, ajouter!);
+      if (ajouts.length === 0) {
+        log(`  rien à ajouter : l'IA ne note aucun de ${ajouter!.join(", ")} (ou il y est déjà) ; projet pas touché`);
+        plans.push({ id, row: null, trades: null, diff: { gagnes: [], perdus: [], changes: [] } });
+        continue;
+      }
+      const merged = [...tradesOf(old), ...ajouts];
+      for (const t of ajouts) log(`  ajout : ${t.cfc} ${t.confidence} : ${t.reason}`);
+      // Garantie du mode : avec les fiches en base, aucune entreprise ne perd le projet ni ne baisse de score.
+      const after = previewMatches(p, { ...oldForMatch!, trades: merged }, companies);
+      const guard = diffMatches(previewMatches(p, oldForMatch, companies), after);
+      if (guard.perdus.length || guard.changes.some((c) => c.apres < c.avant)) {
+        log(`Arrêt : l'ajout ferait perdre ce projet à une entreprise (${id}) ; rien n'est écrit.`);
+        return 1;
+      }
+      const shown = fiches.length ? previewMatches(p, { ...oldForMatch!, trades: merged }, triedCompanies) : after;
+      plan = { id, row: null, trades: merged, diff: diffMatches(viewBefore, shown) };
+    } else {
+      log(`  après : ${formatTrades(r.analysis.trades)}`);
+      for (const t of r.analysis.trades) log(`          · ${t.cfc} ${t.confidence} : ${t.reason}`);
+      const newForMatch = { error: null, is_relevant_work: r.analysis.is_relevant_work, size: r.analysis.size, trades: r.analysis.trades };
+      const after = previewMatches(p, newForMatch, triedCompanies);
+      log(`          → ${formatMatches(after, triedCompanies)}`);
+      plan = {
+        id,
+        trades: null,
+        diff: diffMatches(viewBefore, after),
+        row: {
+          project_id: id,
+          model: r.model,
+          input_tokens: r.input,
+          output_tokens: r.output,
+          summary: r.analysis.summary,
+          work_type: r.analysis.work_type,
+          size: r.analysis.size,
+          is_relevant_work: r.analysis.is_relevant_work,
+          trades: r.analysis.trades,
+          error: null,
+          analyzed_at: new Date().toISOString(),
+        },
+      };
     }
+    for (const line of formatDiff(plan.diff, triedCompanies)) log(`  ${line}`);
+    for (const m of plan.diff.gagnes) gains.set(m.company_id, (gains.get(m.company_id) ?? 0) + 1);
+    for (const m of plan.diff.perdus) pertes.set(m.company_id, (pertes.get(m.company_id) ?? 0) + 1);
+    plans.push(plan);
+  }
+
+  const toWrite = plans.filter((x) => x.row || x.trades);
+  log("");
+  log(`Bilan : ${toWrite.length} projet(s) à écrire, ${plans.length - toWrite.length} pas touché(s)${fiches.length ? " (pertinence avec les fiches essayées)" : ""}.`);
+  for (const c of triedCompanies) {
+    const g = gains.get(c.id) ?? 0;
+    const l = pertes.get(c.id) ?? 0;
+    if (g || l) log(`  ${companyName(triedCompanies, c.id)} : gagne ${g}, perd ${l}`);
   }
   if (divergences > 0) {
-    log("");
     log(`Attention : pour ${divergences} projet(s), l'aperçu ne retrouve pas la vue project_matches sur l'analyse en place ;`);
     log("la règle de la vue a peut-être changé (src/analysis/apercu.ts doit la suivre).");
   }
@@ -266,59 +398,58 @@ export async function relire({ ids, ecrire, sauvegardeDir, repoRoot, fiches = []
 
   // 4. Écriture, ligne par ligne ; chaque ligne écrite est notée dans la sauvegarde pour pouvoir la remettre.
   let written = 0;
-  for (const id of ids) {
-    const r = results.get(id)!;
-    const row: TablesInsert<"project_analyses"> = {
-      project_id: id,
-      model: r.model,
-      input_tokens: r.input,
-      output_tokens: r.output,
-      summary: r.analysis.summary,
-      work_type: r.analysis.work_type,
-      size: r.analysis.size,
-      is_relevant_work: r.analysis.is_relevant_work,
-      trades: r.analysis.trades,
-      error: null,
-      analyzed_at: new Date().toISOString(),
-    };
-    const { data, error } = await supabase.from("project_analyses").upsert(row).select("analyzed_at").single();
-    if (error) {
+  for (const plan of toWrite) {
+    const old = oldById.get(plan.id) ?? null;
+    const entry = backup.projets.find((x) => x.project_id === plan.id)!;
+    const interrupted = (message: string) => {
       log("");
-      log(`Écriture interrompue sur ${id} : ${error.message}`);
+      log(`Écriture interrompue sur ${plan.id} : ${message}`);
       log(`${written} analyse(s) écrite(s). Pour les remettre : pnpm reanalyze --restaurer ${backupPath}`);
       return 1;
+    };
+    let saved: { analyzed_at: string; trades: Json } | null;
+    if (plan.trades) {
+      // Mode ajout : seuls les métiers changent, et seulement si la ligne n'a pas bougé depuis la lecture.
+      const { data, error } = await supabase
+        .from("project_analyses")
+        .update({ trades: plan.trades })
+        .eq("project_id", plan.id)
+        .eq("analyzed_at", old!.analyzed_at)
+        .select("analyzed_at, trades")
+        .maybeSingle();
+      if (error) return interrupted(error.message);
+      if (!data) return interrupted("l'analyse a changé depuis sa lecture");
+      saved = data;
+    } else {
+      const { data, error } = await supabase.from("project_analyses").upsert(plan.row!).select("analyzed_at, trades").single();
+      if (error) return interrupted(error.message);
+      saved = data;
     }
-    const entry = backup.projets.find((x) => x.project_id === id)!;
-    entry.ecriteLe = data.analyzed_at;
-    entry.nouvelle = r.analysis;
+    entry.ecriteLe = saved.analyzed_at;
+    entry.tradesEcrits = saved.trades;
+    entry.reponse = results.get(plan.id)!.analysis;
     saveBackup("w");
     written++;
   }
 
-  const afterView = await inChunks(ids, async (chunk) => {
-    const { data, error } = await supabase
-      .from("project_matches")
-      .select("project_id, company_id, score, matched_cfc")
-      .in("project_id", chunk);
-    if (error) throw new Error(error.message);
-    return data ?? [];
-  });
+  const afterView = await readView();
   log("");
   log("Pertinence après écriture (vue project_matches) :");
-  for (const id of ids) {
-    log(`  ${byId.get(id)!.commune ?? "?"} [${id}] → ${formatMatches(viewOf(id, afterView), companies)}`);
+  for (const plan of toWrite) {
+    log(`  ${byId.get(plan.id)!.commune ?? "?"} [${plan.id}] → ${formatMatches(viewOf(plan.id, afterView), companies)}`);
   }
   log("");
-  log(`✓ ${written} analyse(s) remplacée(s)${costLine}.`);
+  log(`✓ ${written} analyse(s) ${mode === "ajout" ? "complétée(s)" : "remplacée(s)"}${costLine}.`);
   log(`Pour revenir en arrière : pnpm reanalyze --restaurer ${backupPath}`);
   return 0;
 }
 
-/** Remet l'ancienne analyse des projets d'une sauvegarde. Une analyse refaite depuis la relecture n'est pas écrasée,
- *  sauf avec forcer. Un projet qui n'avait pas d'analyse avant la relecture la perd (il sera réanalysé normalement). */
+/** Remet l'ancienne analyse des projets d'une sauvegarde. Une analyse qui a bougé depuis la relecture n'est pas écrasée,
+ *  sauf avec forcer. Mode complet : un projet qui n'avait pas d'analyse avant la relecture la perd (il sera réanalysé
+ *  normalement). Mode ajout : seuls les métiers sont remis. */
 export async function restaurer({ path, forcer = false, log = console.log }: { path: string; forcer?: boolean; log?: (m: string) => void }) {
   const backup = JSON.parse(readFileSync(path, "utf8")) as Sauvegarde;
-  if (backup.version !== 1 || !Array.isArray(backup.projets)) {
+  if (backup.version !== 2 || !Array.isArray(backup.projets) || !["complet", "ajout"].includes(backup.mode)) {
     log("Fichier de sauvegarde inconnu.");
     return 1;
   }
@@ -334,18 +465,25 @@ export async function restaurer({ path, forcer = false, log = console.log }: { p
     if (!entry.ecriteLe) continue; // jamais écrite par la relecture
     const { data: current, error } = await supabase
       .from("project_analyses")
-      .select("analyzed_at")
+      .select("analyzed_at, trades")
       .eq("project_id", entry.project_id)
       .maybeSingle();
     if (error) throw new Error(error.message);
-    if (current && current.analyzed_at !== entry.ecriteLe && !forcer) {
-      log(`Laissé tel quel (analysé de nouveau depuis la relecture) : ${entry.project_id}`);
+    const unchanged =
+      current !== null &&
+      current.analyzed_at === entry.ecriteLe &&
+      JSON.stringify(current.trades) === JSON.stringify(entry.tradesEcrits);
+    if (current && !unchanged && !forcer) {
+      log(`Laissé tel quel (l'analyse a bougé depuis la relecture) : ${entry.project_id}`);
       skipped++;
       continue;
     }
-    const result = entry.ancienne
-      ? await supabase.from("project_analyses").upsert(entry.ancienne)
-      : await supabase.from("project_analyses").delete().eq("project_id", entry.project_id);
+    const result =
+      backup.mode === "ajout" && entry.ancienne
+        ? await supabase.from("project_analyses").update({ trades: entry.ancienne.trades }).eq("project_id", entry.project_id)
+        : entry.ancienne
+          ? await supabase.from("project_analyses").upsert(entry.ancienne)
+          : await supabase.from("project_analyses").delete().eq("project_id", entry.project_id);
     if (result.error) {
       log(`Arrêt sur ${entry.project_id} : ${result.error.message} (${restored} remise(s) avant)`);
       return 1;

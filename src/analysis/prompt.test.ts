@@ -37,6 +37,8 @@ test("consigne B : faux-plafonds selon le matériau, jamais de la menuiserie ; c
   assert.match(SYSTEM_PROMPT, /225\.4 pour les revêtements et obturations coupe-feu/);
   assert.match(SYSTEM_PROMPT, /Ne note pas 225\.4 pour une étanchéité, ni 225 pour du coupe-feu/);
   assert.match(SYSTEM_PROMPT, /lot 283\.4 → 283\.4, lot 225\.4 → 225\.4/);
+  assert.match(SYSTEM_PROMPT, /un lot ou un métier précis .* : note seulement les métiers de ce lot \(un lot de faux-plafonds en métal ou sans matériau précisé : 283 et 271, comme plus haut\)/);
+  assert.match(SYSTEM_PROMPT, /La règle du carrelage des logements ne s'applique pas à un tel appel d'offres/);
 });
 
 const base = { kind: "enquete", canton: "VD", commune: null, title: null, nature: null, description: null, contracting_authority: null, raw: null };
