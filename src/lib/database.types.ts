@@ -975,9 +975,12 @@ isOneToOne: true
 "chantiers_chiffres":
 { Args: { "p_companies"?: (string)[],"p_today": string }; Returns: Json
                            },
+"chantiers_page":
+{ Args: { "p_apres"?: number,"p_companies"?: (string)[],"p_limite"?: number,"p_liste"?: string,"p_today": string }; Returns: Json
+                           },
 "chantiers_rail":
 { Args: { "p_companies"?: (string)[],"p_today": string }; Returns: {
-              "a_relire": boolean,"a_rendre": boolean,"architecte": string,"blocage": string,"canton": string,"cle": string,"client": string,"commune": string,"company_ids": (string)[],"devis_a_envoyer": boolean,"echeance_at": string,"echeance_on": string,"echeance_type": string,"en_attente_infos": boolean,"entre_le": string,"etape": string,"hors_rail": string,"inquiry_end": string,"liasse_regle": string,"offer_deadline": string,"prix_manquants": number,"project_id": string,"questions_on": string,"quote_id": string,"rang": number,"relance_a_faire": boolean,"relance_on": string,"sent_via": string,"sorte": string,"sous_etat": string,"titre": string,"tri": string,"trous": number
+              "a_relire": boolean,"a_rendre": boolean,"architecte": string,"blocage": string,"canton": string,"cle": string,"client": string,"commune": string,"company_ids": (string)[],"devis_a_completer": boolean,"devis_a_envoyer": boolean,"echeance_at": string,"echeance_on": string,"echeance_type": string,"en_attente_infos": boolean,"entre_le": string,"etape": string,"hors_rail": string,"inquiry_end": string,"liasse_regle": string,"listes": (string)[],"offer_deadline": string,"prix_manquants": number,"project_id": string,"questions_a_envoyer": boolean,"questions_on": string,"quote_id": string,"rang": number,"relance_a_faire": boolean,"relance_on": string,"sent_via": string,"sorte": string,"sous_etat": string,"titre": string,"tri": string,"trous": number
             }[]
                            },
 "cle_texte":
@@ -1029,6 +1032,9 @@ isOneToOne: true
 "is_team_member":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
+"jour_ou_nul":
+{ Args: { "p_texte": string }; Returns: string
+                           },
 "lots_cfc_of":
 { Args: { "p_raw": Json }; Returns: (string)[]
                            },
@@ -1058,6 +1064,9 @@ isOneToOne: true
                            },
 "project_overview":
 { Args: { "p_canton"?: string,"p_commune"?: string,"p_company"?: string,"p_etat"?: string,"p_kind"?: string,"p_limit"?: number,"p_q"?: string,"p_registre"?: boolean,"p_today": string,"p_view"?: string }; Returns: Json
+                           },
+"rail_jours_delai_passe":
+{ Args: Record<PropertyKey, never>; Returns: number
                            },
 "recherche_generale":
 { Args: { "p_limite"?: number,"p_q": string }; Returns: {
