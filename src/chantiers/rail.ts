@@ -92,7 +92,26 @@ export type EntrepriseConcernee = {
   cochee: boolean;
   /** Elle a un brouillon, un message commun, un devis ou une décision « garder » sur ce chantier. */
   objet: boolean;
+  /**
+   * Pourquoi elle n'est pas cochée (nul : cochée) : inactive ; deja_envoye (elle a déjà un envoi sur ce chantier) ;
+   * hors_metier (appel d'offres dont aucun lot officiel n'est de ses métiers) ; peu_pertinente (score sous 2, ou aucun).
+   */
+  nonCochee: NonCochee | null;
 };
+
+export type NonCochee = "inactive" | "deja_envoye" | "hors_metier" | "peu_pertinente";
+
+export const NON_COCHEES: Record<NonCochee, string> = {
+  inactive: "Entreprise inactive",
+  deja_envoye: "Déjà contacté par elle",
+  hors_metier: "Lot d'une autre entreprise",
+  peu_pertinente: "Peu pertinent pour elle",
+};
+
+/** Statuts d'un devis sur une ligne (mêmes mots que le sous-état d'une ligne Devis). */
+export const STATUTS_DEVIS = ["lecture", "erreur_lecture", "a_completer", "pret", "envoye", "lu", "signe", "perdu"] as const;
+
+export type StatutDevis = (typeof STATUTS_DEVIS)[number];
 
 /** Ce qui manque à la lettre ou à l'offre à ouvrir (ligne « en attente d'informations »). */
 export type Manques = {
@@ -118,6 +137,7 @@ export const LISTES = [
   "devis_a_completer",
   "relances",
   "offres_gardees_a_rendre",
+  "messages_clients",
   ...ETAPES.map((e) => e.code),
   ...(Object.keys(HORS_RAIL) as HorsRail[]),
 ] as const;
@@ -174,10 +194,13 @@ export type LigneChantier = {
   // Lot 1c ---------------------------------------------------------------------------------------------------------
   /** Offre à rendre d'ici après-demain déjà gardée (sinon, si aRendre, pas encore décidée). */
   offreGardee: boolean;
-  /** Appel d'offres : jour (AAAA-MM-JJ, Zurich) et heure (« 11:00 ») du délai d'offre. Nuls pour une enquête. */
+  /**
+   * Appel d'offres : jour (AAAA-MM-JJ, Zurich) où rendre l'offre et heure limite (« 11:00 »). Une heure limite à minuit pile
+   * donne le jour d'avant et « 24:00 » : rendre avant la fin de ce jour (l'écran écrit « avant minuit »). Nuls pour une enquête.
+   */
   delaiOffreJour: string | null;
   delaiOffreHeure: string | null;
-  /** Appel d'offres : la prochaine des deux échéances (le jour : questions, sinon delaiOffreJour). */
+  /** Appel d'offres Nouveau ou Gardé : la prochaine des deux échéances (questions, sinon offre) ; nul une fois l'offre partie. */
   prochainDelai: "questions" | "offre" | null;
   /** Ce qui se fait, en quelques mots, tiré du résumé de l'analyse ; nul si rien de court n'existe (garder titre). Lu par
    *  chantiers_page pour les lignes qu'elle rend, comme lots et logements. */
@@ -188,12 +211,17 @@ export type LigneChantier = {
   taille: "petit" | "moyen" | "grand" | null;
   logements: number | null;
   /** Le devis de la ligne (quoteId) : numéro, statut, hors taxe, TTC enregistré (signé en ligne), prix manquants. */
-  devis: { numero: string; statut: string; ht: number | null; ttc: number | null; prixManquants: number } | null;
+  devis: { numero: string; statut: StatutDevis; ht: number | null; ttc: number | null; prixManquants: number } | null;
   /** La lettre ou l'offre à ouvrir (brouillon ou message commun) et ce qui lui manque. */
   lettre: { id: string; sorte: "offre" | "prise_de_contact" | "message_commun"; manques: Manques } | null;
   /** Toutes les entreprises que le chantier concerne, quel que soit le choix (lu par chantiers_page ; vide sinon). */
   entreprisesChantier: EntrepriseConcernee[];
   pertinenceMax: number | null;
+  /**
+   * Messages de clients sans réponse sur les devis du chantier (entreprises actives choisies) : combien, le plus ancien
+   * (instant ISO), et le devis à ouvrir (celui du plus ancien). Jamais le texte. Nul si aucun.
+   */
+  messageClient: { nombre: number; depuis: string; devisId: string } | null;
 };
 
 /** Ligne brute de chantiers_rail (les types générés disent tout non nul : la fonction rend des nuls). */
@@ -254,6 +282,10 @@ export type LigneBrute = {
   manque_texte?: number | null;
   entreprises_chantier?: unknown;
   pertinence_max?: number | null;
+  message_client?: boolean | null;
+  messages_clients?: number | null;
+  message_client_depuis?: string | null;
+  message_client_devis?: string | null;
 };
 
 const CODES_ETAPES = new Set<string>(ETAPES.map((e) => e.code));
@@ -318,14 +350,14 @@ export function lireLigne(row: LigneBrute): LigneChantier {
     delaiOffreHeure: row.delai_offre_heure ?? null,
     prochainDelai: code<"questions" | "offre">(row.prochain_delai ?? null, PROCHAINS, "prochain délai"),
     titreCourt: row.titre_court ?? null,
-    lots: row.lots ?? [],
+    lots: lireLots(row.lots),
     taille: code<"petit" | "moyen" | "grand">(row.taille ?? null, TAILLES, "taille"),
-    logements: row.logements ?? null,
+    logements: lireLogements(row.logements),
     devis:
       row.devis_numero && row.devis_statut
         ? {
             numero: row.devis_numero,
-            statut: row.devis_statut,
+            statut: code<StatutDevis>(row.devis_statut, STATUTS, "statut de devis") as StatutDevis,
             ht: montant(row.devis_ht),
             ttc: montant(row.devis_ttc),
             prixManquants: row.devis_prix_manquants ?? 0,
@@ -334,13 +366,49 @@ export function lireLigne(row: LigneBrute): LigneChantier {
     lettre: row.lettre_id
       ? {
           id: row.lettre_id,
-          sorte: code<"offre" | "prise_de_contact" | "message_commun">(row.lettre_sorte ?? null, LETTRES, "lettre") ?? "prise_de_contact",
+          sorte: lireSorteLettre(row.lettre_sorte),
           manques: { destinataire: row.manque_destinataire === true, fiche: row.manque_fiche ?? 0, texte: row.manque_texte ?? 0 },
         }
       : null,
     entreprisesChantier: lireEntreprises(row.entreprises_chantier),
     pertinenceMax: row.pertinence_max ?? null,
+    messageClient:
+      row.message_client === true
+        ? lireMessageClient(row.messages_clients, row.message_client_depuis, row.message_client_devis)
+        : null,
   };
+}
+
+const STATUTS = new Set<string>(STATUTS_DEVIS);
+const NON_COCHEES_CODES = new Set<string>(Object.keys(NON_COCHEES));
+
+/** Sorte de la lettre à ouvrir : jamais devinée (nulle ou inconnue : erreur). */
+function lireSorteLettre(value: string | null | undefined): "offre" | "prise_de_contact" | "message_commun" {
+  const sorte = code<"offre" | "prise_de_contact" | "message_commun">(value ?? null, LETTRES, "lettre");
+  if (sorte === null) throw new Error("chantiers_rail : lettre sans sorte");
+  return sorte;
+}
+
+/** Lots en clair : une liste de textes, ou rien. */
+function lireLots(value: unknown): string[] {
+  if (value === null || value === undefined) return [];
+  if (!Array.isArray(value) || value.some((l) => typeof l !== "string")) throw new Error("chantiers_page : lots abîmés");
+  return value as string[];
+}
+
+/** Logements cités : un entier positif, ou nul. */
+function lireLogements(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1) throw new Error("chantiers_page : logements abîmés");
+  return value;
+}
+
+/** Messages de clients sans réponse : nombre, plus ancien et devis, tous présents. */
+function lireMessageClient(nombre: unknown, depuis: unknown, devis: unknown): { nombre: number; depuis: string; devisId: string } {
+  if (typeof nombre !== "number" || !Number.isInteger(nombre) || nombre < 1 || typeof depuis !== "string" || typeof devis !== "string") {
+    throw new Error("chantiers_rail : messages de clients abîmés");
+  }
+  return { nombre, depuis, devisId: devis };
 }
 
 const PROCHAINS = new Set<string>(["questions", "offre"]);
@@ -359,8 +427,16 @@ function montant(value: number | string | null | undefined): number | null {
 function lireEntreprises(value: unknown): EntrepriseConcernee[] {
   if (value === null || value === undefined) return [];
   if (!Array.isArray(value)) throw new Error("chantiers_page : entreprises_chantier abîmé");
-  return value.map((e: Record<string, unknown>) => {
-    if (typeof e.id !== "string" || typeof e.active !== "boolean" || typeof e.cochee !== "boolean" || typeof e.objet !== "boolean") {
+  return value.map((brut: unknown) => {
+    const e = (brut ?? {}) as Record<string, unknown>;
+    if (
+      brut === null ||
+      typeof brut !== "object" ||
+      typeof e.id !== "string" ||
+      typeof e.active !== "boolean" ||
+      typeof e.cochee !== "boolean" ||
+      typeof e.objet !== "boolean"
+    ) {
       throw new Error("chantiers_page : entreprise concernée abîmée");
     }
     const score = typeof e.score === "number" ? e.score : null;
@@ -371,6 +447,7 @@ function lireEntreprises(value: unknown): EntrepriseConcernee[] {
       active: e.active,
       cochee: e.cochee,
       objet: e.objet,
+      nonCochee: code<NonCochee>(typeof e.non_cochee === "string" ? e.non_cochee : null, NON_COCHEES_CODES, "raison de non-cochage"),
     };
   });
 }
@@ -407,6 +484,9 @@ export type ChiffresDuJour = {
   relances: number;
   /** Partie Gardé de offresARendre : offres déjà gardées à rendre d'ici après-demain. offresADecider + offresGardeesARendre = offresARendre. */
   offresGardeesARendre: number;
+  /** Chantiers dont un client attend une réponse (message sur un devis), et le plus ancien de ces messages (instant ISO). */
+  messagesClients: number;
+  messagesClientsDepuis: string | null;
   /** Chantiers du jour à mettre de côté en bloc (groupes du Tri, hors du rail), et leurs groupes avec le délai le plus proche. */
   enBloc: number;
   groupes: { groupe: Groupe; n: number; prochaineEcheance: string | null }[];
@@ -422,6 +502,12 @@ function entier(value: unknown, what: string): number {
 function jourOuNul(value: unknown, what: string): string | null {
   if (value === null || value === undefined) return null;
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error(`chantiers_page : ${what} abîmé`);
+  return value;
+}
+
+function instantOuNul(value: unknown, what: string): string | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "string" || Number.isNaN(Date.parse(value))) throw new Error(`chantiers_page : ${what} abîmé`);
   return value;
 }
 
@@ -443,6 +529,8 @@ export function lireChiffres(json: unknown): ChiffresDuJour {
     devisACompleter: entier(o.devis_a_completer, "devis_a_completer"),
     relances: entier(o.relances, "relances"),
     offresGardeesARendre: entier(o.offres_gardees_a_rendre, "offres_gardees_a_rendre"),
+    messagesClients: entier(o.messages_clients, "messages_clients"),
+    messagesClientsDepuis: instantOuNul(o.messages_clients_depuis, "messages_clients_depuis"),
     enBloc: entier(o.en_bloc, "en_bloc"),
     groupes: (o.groupes_detail as Record<string, unknown>[]).map((g) => ({
       groupe: code<Groupe>(typeof g.groupe === "string" ? g.groupe : null, GROUPES, "groupe") as Groupe,

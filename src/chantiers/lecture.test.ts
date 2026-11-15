@@ -67,6 +67,8 @@ const CHIFFRES = {
   devis_a_completer: 1,
   relances: 0,
   offres_gardees_a_rendre: 0,
+  messages_clients: 0,
+  messages_clients_depuis: null,
   en_bloc: 0,
   groupes: 0,
   groupes_detail: [],
