@@ -123,7 +123,8 @@ export function ProgressionChantier({ etape: brute, depuis: depuisBrut = 0, libe
       <span
         aria-hidden
         className={cn("absolute top-[35px] h-[3px] rounded-full", arret ? "bg-encre-3" : "bg-action")}
-        style={{ left: `calc(38px + ${quart(depuis)})`, width: quart(etape - depuis) }}
+        // Le trait vert s'arrête avant la première étape sautée : il ne relie que ce qui a eu lieu.
+        style={{ left: `calc(38px + ${quart(depuis)})`, width: quart(Math.min(etape, ...sautees.filter((i) => i > depuis).map((i) => i - 1)) - depuis) }}
       />
       <ol aria-label={arret ? `Avancement du chantier, arrêté : ${arret}` : signe ? "Avancement du chantier, signé" : "Avancement du chantier"} className="relative flex justify-between">
         {ETAPES.map((e, index) => {

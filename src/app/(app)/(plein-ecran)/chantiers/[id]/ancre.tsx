@@ -9,10 +9,10 @@ export function OuvrirAncre() {
     const ouvrir = () => {
       const id = decodeURIComponent(window.location.hash.slice(1));
       const cible = id ? document.getElementById(id) : null;
-      if (cible instanceof HTMLDetailsElement && !cible.open) {
-        cible.open = true;
-        cible.scrollIntoView({ block: "start" });
-      }
+      if (!cible) return;
+      if (cible instanceof HTMLDetailsElement) cible.open = true;
+      // La page arrive par morceaux : le saut natif vers l'ancre a pu avoir lieu avant la section. On y va une fois montée.
+      cible.scrollIntoView({ block: "start" });
     };
     ouvrir();
     window.addEventListener("hashchange", ouvrir);
