@@ -1,5 +1,7 @@
-// Identification honnête et neutre auprès des services publics interrogés.
-export const USER_AGENT = "YzoxCommand/0.1 (veille interne)";
+import { NOM_APPLICATION } from "@/brand/nom";
+
+// Identification honnête et neutre auprès des services publics interrogés : « Erigo/0.1 (veille interne) ».
+export const USER_AGENT = `${NOM_APPLICATION}/0.1 (veille interne)`;
 
 const RETRY_DELAYS_MS = [2000, 6000];
 

@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import { requireUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { pushConfigured, sendPush } from "@/push/send";
+import { NOM_APPLICATION } from "@/brand/nom";
 
 type ActionState = { error?: string; message?: string };
 type Subscription = { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } };
@@ -80,7 +81,7 @@ export async function sendTestAlert(endpoint: string): Promise<ActionState> {
   const result = await sendPush(
     createAdminClient(),
     [target],
-    { title: "Yzox Command", body: "Alerte de test : les alertes arrivent bien sur cet appareil.", url: "/parametres", tag: "test" },
+    { title: NOM_APPLICATION, body: "Alerte de test : les alertes arrivent bien sur cet appareil.", url: "/parametres", tag: "test" },
     { ttl: 600 },
   );
   if (result.removed > 0) {

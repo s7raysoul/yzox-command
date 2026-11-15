@@ -23,15 +23,15 @@ function unfolded(ics: string) {
   return ics.replace(/\r\n /g, "").split("\r\n");
 }
 
-test("ics : sans nom, le calendrier de toutes les entreprises garde le nom de v3.4", () => {
+test("ics : sans nom, le calendrier de toutes les entreprises porte le nom de l'application", () => {
   const ics = buildIcs([EVENT], { now: NOW, appUrl: APP });
-  assert.ok(unfolded(ics).includes("X-WR-CALNAME:Yzox Command"));
+  assert.ok(unfolded(ics).includes("X-WR-CALNAME:Erigo"));
 });
 
 test("ics : le lien d'une entreprise ajoute son nom court, la virgule échappée", () => {
   const ics = buildIcs([EVENT], { now: NOW, appUrl: APP, nom: "MS Charpente" });
   const lines = unfolded(ics);
-  assert.ok(lines.includes("X-WR-CALNAME:Yzox Command\\, MS Charpente"));
+  assert.ok(lines.includes("X-WR-CALNAME:Erigo\\, MS Charpente"));
   assert.equal(lines.filter((l) => l.startsWith("X-WR-CALNAME:")).length, 1, "un seul nom de calendrier");
   // Le reste du flux ne change pas : mêmes événements, même UID.
   assert.deepEqual(
@@ -43,7 +43,7 @@ test("ics : le lien d'une entreprise ajoute son nom court, la virgule échappée
 test("ics : un nom de plus de 75 octets est plié sans couper un caractère", () => {
   const nom = "APS Concept Carrelage, Faïences et Mosaïques de la Côte et du Gros-de-Vaud";
   const ics = buildIcs([], { now: NOW, appUrl: APP, nom });
-  const expected = `X-WR-CALNAME:Yzox Command\\, ${nom.replace(/,/g, "\\,")}`;
+  const expected = `X-WR-CALNAME:Erigo\\, ${nom.replace(/,/g, "\\,")}`;
   assert.ok(Buffer.byteLength(expected, "utf8") > 75);
   // La ligne écrite est celle de foldLine : chaque morceau tient en 75 octets, suite comprise.
   assert.ok(ics.includes(foldLine(expected)));

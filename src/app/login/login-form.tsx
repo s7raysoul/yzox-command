@@ -1,8 +1,9 @@
 "use client";
 
 import { useActionState } from "react";
-import { Button } from "@/components/ui/button";
-import { Field, FormMessage, inputClass } from "@/components/ui/field";
+import { Bouton } from "@/kit/bouton";
+import { Champ } from "@/kit/champ";
+import { MessageConnexion } from "../message-connexion";
 import { signIn, type LoginState } from "./actions";
 
 export function LoginForm() {
@@ -10,16 +11,12 @@ export function LoginForm() {
 
   return (
     <form action={formAction} className="space-y-5">
-      <Field label="E-mail">
-        <input name="email" type="email" autoComplete="email" required defaultValue={state.email} className={inputClass} />
-      </Field>
-      <Field label="Mot de passe">
-        <input name="password" type="password" autoComplete="current-password" required className={inputClass} />
-      </Field>
-      {state.error && <FormMessage>{state.error}</FormMessage>}
-      <Button type="submit" variant="primary" loading={pending} className="w-full">
+      <Champ label="E-mail" name="email" type="email" autoComplete="email" required defaultValue={state.email} />
+      <Champ label="Mot de passe" name="password" type="password" autoComplete="current-password" required />
+      {state.error && <MessageConnexion>{state.error}</MessageConnexion>}
+      <Bouton type="submit" large enCours={pending}>
         {pending ? "Connexion…" : "Se connecter"}
-      </Button>
+      </Bouton>
     </form>
   );
 }

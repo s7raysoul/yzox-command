@@ -49,9 +49,9 @@ test("withOrigin ajoute ou remplace depuis, avant le # éventuel", () => {
 
 test("withOrigin relu par originHref", () => {
   const link = withOrigin("/projets/652d474a-8fcb-4d47-ba48-d4ef72f960ee#dossier", "architecte", CABLEX);
-  const query = new URL(link, "https://yzox.local").searchParams;
+  const query = new URL(link, "https://erigo.local").searchParams;
   assert.deepEqual(originHref(query.get("depuis")), { href: `/architectes/${CABLEX}`, label: "Architecte", origin: "architecte" });
-  const agenda = new URL(withOrigin("/projets/x?a=1", "agenda"), "https://yzox.local").searchParams;
+  const agenda = new URL(withOrigin("/projets/x?a=1", "agenda"), "https://erigo.local").searchParams;
   assert.equal(originHref(agenda.get("depuis"))?.href, "/agenda");
 });
 
@@ -103,7 +103,7 @@ test("liste de Projets restituée, clés connues seulement, valeurs bornées", (
 test("liste de Projets : l'entreprise du lien gardée, en UUID ou « toutes », sinon retirée", () => {
   const MS = "c51ac66c-0f8a-44ec-8bf7-7813f5e5d631";
   // Encodée comme la pose projectLinkFromList : liste=entreprise%3Dtoutes.
-  const toutes = new URL("/projets/x?depuis=projets&liste=entreprise%3Dtoutes", "https://yzox.local").searchParams;
+  const toutes = new URL("/projets/x?depuis=projets&liste=entreprise%3Dtoutes", "https://erigo.local").searchParams;
   assert.equal(originHref(toutes.get("depuis"), toutes.get("liste"))?.href, "/projets?entreprise=toutes");
   assert.equal(originHref("projets", "vue=tous&entreprise=toutes&q=pompe")?.href, "/projets?vue=tous&entreprise=toutes&q=pompe");
   assert.equal(originHref("projets", `entreprise=${MS}&vue=tous`)?.href, `/projets?entreprise=${MS}&vue=tous`);
@@ -118,7 +118,7 @@ test("liste de Projets : l'entreprise du lien gardée, en UUID ou « toutes », 
 test("lien d'une ligne de Projets vers la fiche, avec la liste à restituer", () => {
   const link = projectLinkFromList("652d474a-8fcb-4d47-ba48-d4ef72f960ee", new URLSearchParams("vue=tous&q=pompe&n=60&pirate=1"));
   assert.equal(link, "/projets/652d474a-8fcb-4d47-ba48-d4ef72f960ee?depuis=projets&liste=vue%3Dtous%26q%3Dpompe%26n%3D60");
-  const query = new URL(link, "https://yzox.local").searchParams;
+  const query = new URL(link, "https://erigo.local").searchParams;
   assert.equal(originHref(query.get("depuis"), query.get("liste"))?.href, "/projets?vue=tous&q=pompe&n=60");
   assert.equal(projectLinkFromList("abc", new URLSearchParams()), "/projets/abc?depuis=projets");
   assert.equal(projectLinkFromList("abc", new URLSearchParams("etat=gardes")), "/projets/abc?depuis=projets&liste=etat%3Dgardes");

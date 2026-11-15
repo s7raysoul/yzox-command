@@ -3,9 +3,9 @@
 import { LoaderCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ButtonLink } from "@/components/ui/button";
-import { FormMessage } from "@/components/ui/field";
+import { BoutonLien } from "@/kit/bouton";
 import { createClient } from "@/lib/supabase/client";
+import { MessageConnexion } from "../../message-connexion";
 
 const EXPIRED = "Ce lien n'est plus valable (déjà utilisé ou expiré). Demandez une nouvelle invitation à un administrateur.";
 
@@ -41,15 +41,15 @@ export function AcceptSession() {
   if (error) {
     return (
       <div className="space-y-5">
-        <FormMessage>{error}</FormMessage>
-        <ButtonLink href="/login" variant="primary" className="w-full">
+        <MessageConnexion>{error}</MessageConnexion>
+        <BoutonLien href="/login" large>
           Aller à la connexion
-        </ButtonLink>
+        </BoutonLien>
       </div>
     );
   }
   return (
-    <p role="status" className="flex items-center gap-2 text-body text-muted">
+    <p role="status" className="flex items-center gap-2 text-courant text-encre-2">
       <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden />
       Connexion en cours…
     </p>

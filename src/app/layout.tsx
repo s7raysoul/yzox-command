@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Instrument_Sans } from "next/font/google";
 import "./globals.css";
+import { NOM_APPLICATION } from "@/brand/nom";
 
 // Instrument Sans : la police de l'espace client (figée) et des pages sans coque. La coque v4 pose Figtree par-dessus
 // ((app)/layout.tsx, src/kit/police.ts), chargée seulement dans les pages de l'équipe.
@@ -11,12 +12,12 @@ const instrumentSans = Instrument_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "Yzox Command",
+  title: NOM_APPLICATION,
   description: "Veille des mises à l'enquête et appels d'offres en Suisse romande",
   // Ajoutée à l'écran d'accueil de l'iPhone : plein écran, nom court sous l'icône (apple-icon.png).
   appleWebApp: {
     capable: true,
-    title: "Yzox",
+    title: NOM_APPLICATION,
     statusBarStyle: "default",
   },
 };

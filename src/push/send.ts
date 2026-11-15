@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import webpush, { WebPushError } from "web-push";
 import { newRelevantMatches } from "@/digest/build";
+import { NOM_APPLICATION } from "@/brand/nom";
 import type { Database } from "@/lib/database.types";
 import { computeDayPlan } from "@/today/plan";
 import { alertLabels } from "@/today/rules";
@@ -24,7 +25,7 @@ function vapidSubject() {
   const subject = process.env.VAPID_SUBJECT?.trim();
   if (subject) return /^(mailto:|https:)/.test(subject) ? subject : `mailto:${subject}`;
   const site = process.env.APP_URL?.trim().replace(/\/+$/, "");
-  return site?.startsWith("https://") ? site : "mailto:alertes@yzox-command.invalid";
+  return site?.startsWith("https://") ? site : `mailto:alertes@${NOM_APPLICATION.toLowerCase()}.invalid`;
 }
 
 /**

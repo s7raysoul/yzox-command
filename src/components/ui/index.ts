@@ -1,10 +1,9 @@
-// Kit d'interface Yzox Command : voir docs/design.md pour l'usage de chaque composant.
+// Kit d'interface (v3, en voie de ménage) : voir docs/design.md pour l'usage de chaque composant.
 export { Avatar, initials } from "./avatar";
 export { Avancement } from "./avancement";
 export { Badge, CountBadge, badgeClass, type BadgeTone } from "./badge";
 export { Bande, bandeDe, type BandeTon } from "./bande";
 export { BarrePouce, BarrePouceMessage, barrePouceClass, type BarrePouceProps } from "./barre-pouce";
-export { Brand, BrandMark } from "./brand";
 export { Button, ButtonLink, buttonClass, type ButtonSize, type ButtonVariant } from "./button";
 export { cn } from "./cn";
 export { Cote } from "./cote";

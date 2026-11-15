@@ -1,5 +1,6 @@
 import { addDays } from "@/documents/status";
 import type { AgendaEvent } from "./events";
+import { NOM_APPLICATION } from "@/brand/nom";
 
 // Calendrier iCalendar (RFC 5545) pour l'abonnement depuis Apple Calendrier, Infomaniak, Outlook ou Google.
 
@@ -53,11 +54,11 @@ export function buildIcs(events: AgendaEvent[], { now = new Date(), appUrl, nom 
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Yzox Command//Agenda//FR",
+    `PRODID:-//${NOM_APPLICATION}//Agenda//FR`,
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
-    // Échappé comme tout texte : « Yzox Command\, MS Charpente » (RFC 5545).
-    `X-WR-CALNAME:${nom ? escapeText(`Yzox Command, ${nom}`) : "Yzox Command"}`,
+    // Échappé comme tout texte : « Erigo\, MS Charpente » (RFC 5545).
+    `X-WR-CALNAME:${escapeText(nom ? `${NOM_APPLICATION}, ${nom}` : NOM_APPLICATION)}`,
     "X-WR-CALDESC:Échéances des appels d'offres\\, enquêtes\\, suivis et documents",
     "X-WR-TIMEZONE:Europe/Zurich",
     // Indication aux calendriers abonnés : relire le flux toutes les heures.

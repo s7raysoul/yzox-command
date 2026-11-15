@@ -7,6 +7,7 @@ import { docTypeShort } from "@/documents/types";
 import type { Database } from "@/lib/database.types";
 import { escapeHtml } from "@/lib/escape-html";
 import { formatDate, formatDateTime, todayZurich } from "@/lib/format";
+import { NOM_APPLICATION } from "@/brand/nom";
 
 // Récapitulatif du matin : contenu de l'e-mail interne (texte et HTML simple), construit avec le client admin.
 
@@ -344,7 +345,7 @@ export function renderDigest({ heading, sections, footer }: { heading: string; s
     `<title>${escapeHtml(heading)}</title></head>`,
     '<body style="margin:0;padding:24px 16px;background:#ffffff;color:#1f2937;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5">',
     '<div style="max-width:640px;margin:0 auto">',
-    '<p style="margin:0;color:#2a4fd6;font-size:13px;font-weight:600">Yzox Command</p>',
+    `<p style="margin:0;color:#2a4fd6;font-size:13px;font-weight:600">${NOM_APPLICATION}</p>`,
     `<h1 style="margin:4px 0 8px;font-size:22px;line-height:1.3">${escapeHtml(heading)}</h1>`,
   ];
   for (const section of sections) {
@@ -398,13 +399,13 @@ export async function buildDigest(admin: Admin, { since, appUrl, now = new Date(
   );
   const date = formatDate(now.toISOString());
   const heading = `Récapitulatif du ${dayHeading.format(now).replace(",", "")}`;
-  const subject = `Yzox Command — récapitulatif du ${date} : ${
+  const subject = `${NOM_APPLICATION} — récapitulatif du ${date} : ${
     counts.projects > 0 ? plural(counts.projects, "nouveau projet pertinent", "nouveaux projets pertinents") : "aucun nouveau projet pertinent"
   }`;
   const { text, html } = renderDigest({
     heading,
     sections,
-    footer: { text: "E-mail interne à l'équipe, envoyé chaque matin par Yzox Command. Réglages et destinataires : page Paramètres.", href: link("/parametres") },
+    footer: { text: `E-mail interne à l'équipe, envoyé chaque matin par ${NOM_APPLICATION}. Réglages et destinataires : page Paramètres.`, href: link("/parametres") },
   });
   return { subject, text, html, isEmpty, counts };
 }
