@@ -8,7 +8,7 @@
 -- « écarter » ordinaires de project_company_triage, motif « autre », précision « Écarté en bloc le … ») ; elles s'annulent,
 -- avant de défaire, par tri_annuler_geste si on le veut. Les brouillons ne sont pas touchés.
 --
--- Ordre pour défaire toute la v4.0 : ce script d'abord, puis 20261115180000, 20261115170000, 20261115160000, 20261115150000,
+-- Ordre pour défaire toute la v4.0 : 20261115200000, puis ce script, puis 20261115180000, 20261115170000, 20261115160000, 20261115150000,
 -- 20261115140000, 20261115120000, 20261115110000, 20261115100000. Lancé quand une migration plus récente est en place, il
 -- s'arrête sur une erreur claire, sans rien changer.
 --

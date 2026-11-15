@@ -51,6 +51,12 @@ isOneToOne: false
       foreignKeyName: "app_settings_digest_sender_company_id_fkey"
       columns: ["digest_sender_company_id"]
 isOneToOne: false
+      referencedRelation: "nouveaux_par_entreprise"
+      referencedColumns: ["company_id"]
+    },{
+      foreignKeyName: "app_settings_digest_sender_company_id_fkey"
+      columns: ["digest_sender_company_id"]
+isOneToOne: false
       referencedRelation: "project_matches"
       referencedColumns: ["company_id"]
     }
@@ -125,6 +131,12 @@ isOneToOne: false
       foreignKeyName: "company_documents_company_id_fkey"
       columns: ["company_id"]
 isOneToOne: false
+      referencedRelation: "nouveaux_par_entreprise"
+      referencedColumns: ["company_id"]
+    },{
+      foreignKeyName: "company_documents_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
       referencedRelation: "project_matches"
       referencedColumns: ["company_id"]
     }
@@ -157,6 +169,12 @@ isOneToOne: true
       foreignKeyName: "company_mail_settings_company_id_fkey"
       columns: ["company_id"]
 isOneToOne: true
+      referencedRelation: "nouveaux_par_entreprise"
+      referencedColumns: ["company_id"]
+    },{
+      foreignKeyName: "company_mail_settings_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: true
       referencedRelation: "project_matches"
       referencedColumns: ["company_id"]
     }
@@ -184,6 +202,12 @@ isOneToOne: true
       columns: ["company_id"]
 isOneToOne: true
       referencedRelation: "notes_par_entreprise"
+      referencedColumns: ["company_id"]
+    },{
+      foreignKeyName: "company_signatures_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: true
+      referencedRelation: "nouveaux_par_entreprise"
       referencedColumns: ["company_id"]
     },{
       foreignKeyName: "company_signatures_company_id_fkey"
@@ -227,6 +251,12 @@ isOneToOne: false
       foreignKeyName: "estimates_company_id_fkey"
       columns: ["company_id"]
 isOneToOne: false
+      referencedRelation: "nouveaux_par_entreprise"
+      referencedColumns: ["company_id"]
+    },{
+      foreignKeyName: "estimates_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
       referencedRelation: "project_matches"
       referencedColumns: ["company_id"]
     },{
@@ -234,6 +264,12 @@ isOneToOne: false
       columns: ["project_id"]
 isOneToOne: false
       referencedRelation: "notes_par_entreprise"
+      referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "estimates_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "nouveaux_par_entreprise"
       referencedColumns: ["project_id"]
     },{
       foreignKeyName: "estimates_project_id_fkey"
@@ -341,6 +377,12 @@ isOneToOne: false
       foreignKeyName: "offer_drafts_company_id_fkey"
       columns: ["company_id"]
 isOneToOne: false
+      referencedRelation: "nouveaux_par_entreprise"
+      referencedColumns: ["company_id"]
+    },{
+      foreignKeyName: "offer_drafts_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
       referencedRelation: "project_matches"
       referencedColumns: ["company_id"]
     },{
@@ -354,6 +396,12 @@ isOneToOne: false
       columns: ["project_id"]
 isOneToOne: false
       referencedRelation: "notes_par_entreprise"
+      referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "offer_drafts_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "nouveaux_par_entreprise"
       referencedColumns: ["project_id"]
     },{
       foreignKeyName: "offer_drafts_project_id_fkey"
@@ -415,6 +463,12 @@ isOneToOne: false
       foreignKeyName: "price_items_company_id_fkey"
       columns: ["company_id"]
 isOneToOne: false
+      referencedRelation: "nouveaux_par_entreprise"
+      referencedColumns: ["company_id"]
+    },{
+      foreignKeyName: "price_items_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
       referencedRelation: "project_matches"
       referencedColumns: ["company_id"]
     }
@@ -450,6 +504,12 @@ isOneToOne: false
       columns: ["project_id"]
 isOneToOne: true
       referencedRelation: "notes_par_entreprise"
+      referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "project_analyses_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: true
+      referencedRelation: "nouveaux_par_entreprise"
       referencedColumns: ["project_id"]
     },{
       foreignKeyName: "project_analyses_project_id_fkey"
@@ -511,6 +571,12 @@ isOneToOne: false
       foreignKeyName: "project_company_triage_company_id_fkey"
       columns: ["company_id"]
 isOneToOne: false
+      referencedRelation: "nouveaux_par_entreprise"
+      referencedColumns: ["company_id"]
+    },{
+      foreignKeyName: "project_company_triage_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
       referencedRelation: "project_matches"
       referencedColumns: ["company_id"]
     },{
@@ -524,6 +590,12 @@ isOneToOne: false
       columns: ["project_id"]
 isOneToOne: false
       referencedRelation: "notes_par_entreprise"
+      referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "project_company_triage_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "nouveaux_par_entreprise"
       referencedColumns: ["project_id"]
     },{
       foreignKeyName: "project_company_triage_project_id_fkey"
@@ -585,6 +657,12 @@ isOneToOne: false
       foreignKeyName: "project_contacts_lead_company_id_fkey"
       columns: ["lead_company_id"]
 isOneToOne: false
+      referencedRelation: "nouveaux_par_entreprise"
+      referencedColumns: ["company_id"]
+    },{
+      foreignKeyName: "project_contacts_lead_company_id_fkey"
+      columns: ["lead_company_id"]
+isOneToOne: false
       referencedRelation: "project_matches"
       referencedColumns: ["company_id"]
     },{
@@ -592,6 +670,12 @@ isOneToOne: false
       columns: ["project_id"]
 isOneToOne: true
       referencedRelation: "notes_par_entreprise"
+      referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "project_contacts_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: true
+      referencedRelation: "nouveaux_par_entreprise"
       referencedColumns: ["project_id"]
     },{
       foreignKeyName: "project_contacts_project_id_fkey"
@@ -653,6 +737,12 @@ isOneToOne: false
       foreignKeyName: "project_notes_project_id_fkey"
       columns: ["project_id"]
 isOneToOne: false
+      referencedRelation: "nouveaux_par_entreprise"
+      referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "project_notes_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
       referencedRelation: "projects"
       referencedColumns: ["id"]
     },{
@@ -703,6 +793,12 @@ isOneToOne: true
       foreignKeyName: "project_places_project_id_fkey"
       columns: ["project_id"]
 isOneToOne: true
+      referencedRelation: "nouveaux_par_entreprise"
+      referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "project_places_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: true
       referencedRelation: "projects"
       referencedColumns: ["id"]
     },{
@@ -748,6 +844,12 @@ isOneToOne: true
       columns: ["project_id"]
 isOneToOne: false
       referencedRelation: "notes_par_entreprise"
+      referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "project_plan_files_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "nouveaux_par_entreprise"
       referencedColumns: ["project_id"]
     },{
       foreignKeyName: "project_plan_files_project_id_fkey"
@@ -804,6 +906,12 @@ isOneToOne: false
       columns: ["project_id"]
 isOneToOne: true
       referencedRelation: "notes_par_entreprise"
+      referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "project_triage_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: true
+      referencedRelation: "nouveaux_par_entreprise"
       referencedColumns: ["project_id"]
     },{
       foreignKeyName: "project_triage_project_id_fkey"
@@ -945,6 +1053,12 @@ isOneToOne: false
       foreignKeyName: "quote_counters_company_id_fkey"
       columns: ["company_id"]
 isOneToOne: false
+      referencedRelation: "nouveaux_par_entreprise"
+      referencedColumns: ["company_id"]
+    },{
+      foreignKeyName: "quote_counters_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
       referencedRelation: "project_matches"
       referencedColumns: ["company_id"]
     }
@@ -1043,6 +1157,12 @@ isOneToOne: false
       foreignKeyName: "quotes_company_id_fkey"
       columns: ["company_id"]
 isOneToOne: false
+      referencedRelation: "nouveaux_par_entreprise"
+      referencedColumns: ["company_id"]
+    },{
+      foreignKeyName: "quotes_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
       referencedRelation: "project_matches"
       referencedColumns: ["company_id"]
     },{
@@ -1050,6 +1170,12 @@ isOneToOne: false
       columns: ["project_id"]
 isOneToOne: false
       referencedRelation: "notes_par_entreprise"
+      referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "quotes_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "nouveaux_par_entreprise"
       referencedColumns: ["project_id"]
     },{
       foreignKeyName: "quotes_project_id_fkey"
@@ -1100,6 +1226,12 @@ isOneToOne: false
       columns: ["project_id"]
 isOneToOne: true
       referencedRelation: "notes_par_entreprise"
+      referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "tender_dossiers_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: true
+      referencedRelation: "nouveaux_par_entreprise"
       referencedColumns: ["project_id"]
     },{
       foreignKeyName: "tender_dossiers_project_id_fkey"
@@ -1166,6 +1298,14 @@ isOneToOne: true
                   Relationships: [
                     
                   ]
+                },"nouveaux_par_entreprise": {
+                  Row: {
+                    "company_id": string,"created_at": string,"entre_le": string | null,"kind": string,"project_id": string,"revenu": boolean | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
                 },"project_matches": {
                   Row: {
                     "canton": string,"company_id": string,"kind": string,"matched_cfc": (string)[] | null,"priority": boolean | null,"project_id": string,"published_on": string | null,"reason": string | null,"score": number | null
@@ -1177,6 +1317,12 @@ isOneToOne: true
       columns: ["project_id"]
 isOneToOne: true
       referencedRelation: "notes_par_entreprise"
+      referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "project_analyses_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: true
+      referencedRelation: "nouveaux_par_entreprise"
       referencedColumns: ["project_id"]
     },{
       foreignKeyName: "project_analyses_project_id_fkey"
@@ -1255,14 +1401,19 @@ isOneToOne: true
 { Args: { "p_accepted_at": string,"p_chosen_options"?: Json,"p_consent_text": string,"p_gross": number,"p_ip_hash"?: string,"p_name": string,"p_net"?: number,"p_pdf_sha256"?: string,"p_quote_id": string,"p_quoted_at"?: string,"p_replied_at"?: string,"p_signature_png": string,"p_title": string,"p_token_hash": string,"p_user_agent_hash"?: string,"p_version": number }; Returns: string
                            },
 "chantiers_chiffres":
-{ Args: { "p_companies"?: (string)[] }; Returns: Json
+{ Args: { "p_companies"?: (string)[],"p_note_min"?: number }; Returns: Json
                            },
 "chantiers_page":
-{ Args: { "p_apres"?: number,"p_companies"?: (string)[],"p_limite"?: number,"p_liste"?: string }; Returns: Json
+{ Args: { "p_apres"?: number,"p_chiffres"?: boolean,"p_cle"?: string,"p_companies"?: (string)[],"p_limite"?: number,"p_liste"?: string,"p_note_min"?: number }; Returns: Json
                            },
 "chantiers_rail":
 { Args: { "p_companies"?: (string)[] }; Returns: {
-              "a_relire": boolean,"a_rendre": boolean,"architecte": string,"blocage": string,"canton": string,"cle": string,"client": string,"commune": string,"company_ids": (string)[],"delai_offre_heure": string,"delai_offre_jour": string,"devis_a_completer": boolean,"devis_a_envoyer": boolean,"devis_ht": number,"devis_numero": string,"devis_prix_manquants": number,"devis_statut": string,"devis_ttc": number,"echeance_at": string,"echeance_on": string,"echeance_type": string,"en_attente_infos": boolean,"encore_a_trier": boolean,"encore_a_trier_pour": (string)[],"entre_le": string,"etape": string,"hors_rail": string,"inquiry_end": string,"lettre_id": string,"lettre_sorte": string,"liasse_regle": string,"listes": (string)[],"manque_destinataire": boolean,"manque_fiche": number,"manque_texte": number,"message_client": boolean,"message_client_depuis": string,"message_client_devis": string,"messages_clients": number,"offer_deadline": string,"offre_gardee": boolean,"prix_manquants": number,"prochain_delai": string,"project_id": string,"questions_a_envoyer": boolean,"questions_on": string,"quote_id": string,"rang": number,"relance_a_faire": boolean,"relance_on": string,"sent_via": string,"sorte": string,"sous_etat": string,"taille": string,"titre": string,"tri": string,"trous": number
+              "a_relire": boolean,"a_rendre": boolean,"architecte": string,"blocage": string,"canton": string,"cle": string,"client": string,"commune": string,"company_ids": (string)[],"delai_offre_heure": string,"delai_offre_jour": string,"devis_a_completer": boolean,"devis_a_envoyer": boolean,"devis_ht": number,"devis_numero": string,"devis_prix_manquants": number,"devis_statut": string,"devis_ttc": number,"echeance_at": string,"echeance_on": string,"echeance_type": string,"en_attente_infos": boolean,"encore_a_trier": boolean,"encore_a_trier_pour": (string)[],"entre_le": string,"etape": string,"fin_proche": boolean,"hors_rail": string,"inquiry_end": string,"lettre_id": string,"lettre_sorte": string,"liasse_regle": string,"listes": (string)[],"manque_destinataire": boolean,"manque_fiche": number,"manque_texte": number,"message_client": boolean,"message_client_depuis": string,"message_client_devis": string,"messages_clients": number,"note_tri": number,"nouveau_du_matin": boolean,"offer_deadline": string,"offre_gardee": boolean,"prix_manquants": number,"prochain_delai": string,"project_id": string,"questions_a_envoyer": boolean,"questions_on": string,"quote_id": string,"rang": number,"relance_a_faire": boolean,"relance_on": string,"sent_via": string,"sorte": string,"sous_etat": string,"taille": string,"titre": string,"tri": string,"trous": number
+            }[]
+                           },
+"chantiers_rail_partiel":
+{ Args: { "p_avances": boolean,"p_companies": (string)[],"p_groupe": string,"p_projets": (string)[] }; Returns: {
+              "a_relire": boolean,"a_rendre": boolean,"architecte": string,"blocage": string,"canton": string,"cle": string,"client": string,"commune": string,"company_ids": (string)[],"delai_offre_heure": string,"delai_offre_jour": string,"devis_a_completer": boolean,"devis_a_envoyer": boolean,"devis_ht": number,"devis_numero": string,"devis_prix_manquants": number,"devis_statut": string,"devis_ttc": number,"echeance_at": string,"echeance_on": string,"echeance_type": string,"en_attente_infos": boolean,"encore_a_trier": boolean,"encore_a_trier_pour": (string)[],"entre_le": string,"etape": string,"fin_proche": boolean,"hors_rail": string,"inquiry_end": string,"lettre_id": string,"lettre_sorte": string,"liasse_regle": string,"listes": (string)[],"manque_destinataire": boolean,"manque_fiche": number,"manque_texte": number,"message_client": boolean,"message_client_depuis": string,"message_client_devis": string,"messages_clients": number,"note_tri": number,"nouveau_du_matin": boolean,"offer_deadline": string,"offre_gardee": boolean,"prix_manquants": number,"prochain_delai": string,"project_id": string,"questions_a_envoyer": boolean,"questions_on": string,"quote_id": string,"rang": number,"relance_a_faire": boolean,"relance_on": string,"sent_via": string,"sorte": string,"sous_etat": string,"taille": string,"titre": string,"tri": string,"trous": number
             }[]
                            },
 "cle_texte":
@@ -1291,6 +1442,9 @@ isOneToOne: true
                            },
 "day_stakes":
 { Args: { "p_company"?: string,"p_today": string }; Returns: Json
+                           },
+"debut_derniere_collecte":
+{ Args: Record<PropertyKey, never>; Returns: string
                            },
 "decide_liasse":
 { Args: { "p_project_ids": (string)[],"p_regle": string,"p_today": string }; Returns: Json
@@ -1362,6 +1516,11 @@ isOneToOne: true
 "note_lots_larges":
 { Args: Record<PropertyKey, never>; Returns: (string)[]
                            },
+"notes_des_chantiers":
+{ Args: { "p_entreprises"?: (string)[],"p_projets": (string)[] }; Returns: {
+              "company_id": string,"hors_choix": boolean,"hors_zone": boolean,"nom_court": string,"note": number,"ordre": number,"project_id": string,"raison": string
+            }[]
+                           },
 "outcome_stats":
 { Args: { "p_since": string }; Returns: {
               "dimension": string,"key": string,"lost": number,"prepared": number,"quotes": number,"replies": number,"sent": number,"won": number,"won_amount": number
@@ -1405,20 +1564,48 @@ isOneToOne: true
 "titre_court":
 { Args: { "p_commune": string,"p_resume": string }; Returns: string
                            },
+"tri_ancien_garde_pour":
+{ Args: { "p_company_id": string,"p_project_id": string }; Returns: boolean
+                           },
 "tri_annuler_geste":
 { Args: { "p_geste": string }; Returns: Json
+                           },
+"tri_cibles_sous_note":
+{ Args: { "p_entreprise": string,"p_note": number }; Returns: {
+              "brouillons": (string)[],"note": number,"project_id": string
+            }[]
+                           },
+"tri_compter_sous_note":
+{ Args: { "p_entreprise": string,"p_note": number }; Returns: Json
                            },
 "tri_decider":
 { Args: { "p_company_ids": (string)[],"p_decision": string,"p_note"?: string,"p_project_id": string,"p_reason"?: string,"p_snooze_permit"?: boolean,"p_snooze_until"?: string }; Returns: Json
                            },
+"tri_decision_de":
+{ Args: { "p_company_id": string,"p_project_id": string }; Returns: {
+              "decision": string,"geste": string,"liasse_regle": string,"ligne": string,"pour_tout_le_chantier": boolean,"snooze_until": string,"snooze_until_permit": boolean
+            }[]
+                           },
+"tri_ecarter_sous_note":
+{ Args: { "p_empreinte": string,"p_entreprise": string,"p_note": number }; Returns: Json
+                           },
+"tri_empreinte_cibles":
+{ Args: { "p_brouillons": (string)[],"p_notes": (number)[],"p_projets": (string)[] }; Returns: string
+                           },
 "tri_mettre_de_cote":
 { Args: { "p_company_ids"?: (string)[],"p_project_ids": (string)[],"p_regle": string }; Returns: Json
+                           },
+"tri_paquet":
+{ Args: { "p_project_id": string }; Returns: number
                            },
 "tri_recopier":
 { Args: { "p_origine": string,"r": Omit<Database["public"]['Tables']["project_triage"]['Row'], Database["public"]['Tables']["project_triage"]['ComputedFields']> }; Returns: undefined
                            },
 "tri_resumer":
 { Args: { "p_project_id": string }; Returns: undefined
+                           },
+"tri_retirer_decision":
+{ Args: { "p_entreprise"?: string,"p_projet": string }; Returns: Json
                            },
 "tri_verrouiller":
 { Args: { "p_project_ids": (string)[] }; Returns: undefined
