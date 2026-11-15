@@ -3,8 +3,8 @@
 import { CalendarClock, Check, FileX, History, Layers, X } from "lucide-react";
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 import type { Material } from "@/brand/material";
-import { ajouterJours, jourLong, listeNoms, majuscule, MOTS_GROUPE, nomClient } from "@/chantiers/aujourdhui";
-import type { LigneChantier } from "@/chantiers/rail";
+import { ajouterJours, entreprisesACocher, jourLong, listeNoms, majuscule, MOTS_GROUPE, nomClient } from "@/chantiers/aujourdhui";
+import { PERTINENCES, type LigneChantier } from "@/chantiers/rail";
 import { Bouton } from "@/kit/bouton";
 import { iconeDuMetier } from "@/kit/icone-entreprise";
 import { useMessage } from "@/kit/message";
@@ -22,7 +22,7 @@ import { garderChantier, lireGroupe, type ChantierDuGroupe } from "./actions";
 // du serveur ; « Annuler » touché pendant l'enregistrement attend la réponse puis défait la décision. Chaque action rafraîchit
 // la page (revalidatePath) : la phrase et les nombres suivent ; la ligne décidée reste à sa place tant que le message est là.
 
-export type EntrepriseCourte = { id: string; court: string; material: Material };
+export type EntrepriseCourte = { id: string; court: string; material: Material; cfc: string[] };
 /** Un groupe à mettre de côté en bloc (chiffres.groupes) : ceux que decide_liasse vise. */
 export type Groupe = { groupe: "autre_metier" | "sans_contact"; n: number };
 /** Les listes à décider de l'écran : leurs places sont comptées à part. */
@@ -41,6 +41,8 @@ type Contexte = {
   /** « Ne pas l'envoyer » d'un devis prêt jamais envoyé (panneau, puis « Annuler »). */
   nePasEnvoyer: (ligne: LigneChantier) => void;
   noms: (ids: readonly string[]) => string;
+  /** Les entreprises que « Garder » coche d'office pour cette ligne (entreprisesACocher). */
+  cochees: (ligne: LigneChantier) => string[];
 };
 
 const Contexte = createContext<Contexte | null>(null);
@@ -111,6 +113,8 @@ export function Decisions({
 
   const parId = useMemo(() => new Map(entreprises.map((e) => [e.id, e])), [entreprises]);
   const noms = useCallback((ids: readonly string[]) => listeNoms(ids.flatMap((id) => (parId.has(id) ? [parId.get(id)!.court] : []))), [parId]);
+  const metiers = useMemo(() => new Map(entreprises.map((e) => [e.id, e.cfc])), [entreprises]);
+  const cochees = useCallback((ligne: LigneChantier) => entreprisesACocher(ligne, metiers).filter((id) => parId.has(id)), [metiers, parId]);
 
   const poser = useCallback((cle: string, valeur: EnPlace) => setEnPlace((m) => new Map(m).set(cle, valeur)), []);
   // Retire une ligne décidée ; celles posées après elle dans la même liste remontent d'un cran.
@@ -208,28 +212,25 @@ export function Decisions({
   );
 
   const garderPour = useCallback(
-    (ligne: LigneChantier, index: number, liste: ListeDecidable, choisies: string[] | null, apresEchec?: (erreur: string) => void) => {
+    (ligne: LigneChantier, index: number, liste: ListeDecidable, ids: string[], apresEchec?: (erreur: string) => void) => {
       if (!ligne.projectId) return;
       const projectId = ligne.projectId;
-      // Sans entreprise choisie à l'écran, la ligne connaît déjà toutes les entreprises concernées ; avec une entreprise choisie,
-      // le serveur les lit au moment du geste et le message les nomme toutes dès sa réponse.
-      const connues = choisies ?? (entrepriseChoisie ? null : ligne.entreprises.filter((id) => parId.has(id)));
-      const pour = connues && connues.length > 0 ? noms(connues) : null;
       const offre = ligne.sorte === "appel_offres" ? " : l'offre est à préparer" : "";
       decider({
         ligne,
         liste,
         index,
         decision: "garde",
-        entreprises: connues ?? [],
-        texte: pour ? `${nomDe(ligne)} gardé pour ${pour}${offre}` : `${nomDe(ligne)} gardé pour toutes les entreprises concernées${offre}`,
-        ecrire: () => garderChantier(projectId, choisies ?? undefined),
+        entreprises: ids,
+        texte: `${nomDe(ligne)} gardé pour ${noms(ids)}${offre}`,
+        ecrire: () => garderChantier(projectId, ids),
         motsAttendus: ["Gardé"],
+        // Le serveur a pu retirer une entreprise qui avait déjà écrit : le message nomme celles vraiment gardées.
         texteFinal: (r) => (r.entreprises ? `${nomDe(ligne)} gardé pour ${noms(r.entreprises)}${offre}` : null),
         apresEchec,
       });
     },
-    [decider, entrepriseChoisie, noms, parId],
+    [decider, noms],
   );
 
   const garder = useCallback<Contexte["garder"]>(
@@ -238,13 +239,12 @@ export function Decisions({
       const maintenant = performance.now();
       if (maintenant - dernierAppui.current < ECART_APPUIS_MS || enPlace.has(ligne.cle)) return;
       dernierAppui.current = maintenant;
-      garderPour(ligne, index, liste, null, (erreur) => {
-        // Personne n'est concerné (cas rare) : on demande pour qui.
-        if (erreur.startsWith("Aucune entreprise")) setAChanger({ ligne, index, liste, undo: null, coches: [] });
-        else montrer(erreur);
-      });
+      const ids = cochees(ligne);
+      // Personne n'est coché d'office (cas rare) : on demande pour qui.
+      if (ids.length === 0) return setAChanger({ ligne, index, liste, undo: null, coches: [] });
+      garderPour(ligne, index, liste, ids);
     },
-    [enPlace, garderPour, montrer],
+    [cochees, enPlace, garderPour],
   );
 
   const changer = useCallback<Contexte["changer"]>(
@@ -394,8 +394,9 @@ export function Decisions({
       mettreDeCote,
       nePasEnvoyer: (ligne) => setDevis(ligne),
       noms,
+      cochees,
     }),
-    [affichees, garder, changer, mettreDeCote, noms],
+    [affichees, garder, changer, mettreDeCote, noms, cochees],
   );
 
   const l = aEcarter?.ligne;
@@ -465,6 +466,7 @@ export function Decisions({
                 key={e.id}
                 icone={iconeDuMetier(e.material)}
                 titre={e.court}
+                detail={pertinenceDe(aChanger?.ligne, e.id)}
                 coche={coche}
                 onBasculer={() => setAChanger((a) => (a ? { ...a, coches: coche ? a.coches.filter((id) => id !== e.id) : [...a.coches, e.id] } : a))}
               />
@@ -529,6 +531,12 @@ export function Decisions({
   );
 }
 
+/** « Très pertinent », « Pertinent », « Possible » : la pertinence de l'entreprise pour ce chantier (chantiers_page). */
+function pertinenceDe(ligne: LigneChantier | undefined, id: string) {
+  const p = ligne?.entreprisesChantier.find((e) => e.id === id)?.pertinence;
+  return p ? PERTINENCES[p] : undefined;
+}
+
 /** Ce qui arrivera aux chantiers mis de côté, vrai selon le canton (decide_liasse : le permis ne se suit que pour Vaud). */
 function retour(groupe: Groupe["groupe"], chantiers: readonly ChantierDuGroupe[]) {
   if (groupe === "autre_metier") return "Ils seront écartés : pas notre métier.";
@@ -565,7 +573,7 @@ function PanneauGroupe({
       onFermer={onFermer}
       verrouille={enCours}
       titre={titre}
-      intro={etat?.lu ? `${retour(etat.groupe, chantiers)} Décochez ceux que vous voulez garder à part.` : undefined}
+      intro={etat?.lu ? `${retour(etat.groupe, chantiers)} Les plus gros sont en tête : décochez ceux que vous voulez garder à part.` : undefined}
     >
       {etat?.erreur ? (
         <p className="px-1 text-courant text-erreur">{etat.erreur}</p>
@@ -598,7 +606,10 @@ function PanneauGroupe({
                     {coche && <Check />}
                   </span>
                   <span className="min-w-0">
-                    <span className="block text-courant font-semibold">{c.commune ?? "Sans commune"}</span>
+                    <span className="block text-courant font-semibold">
+                      {c.commune ?? "Sans commune"}
+                      {c.taille === "grand" && <span className="ml-2 inline-block rounded-full bg-presse-fond px-2 text-second font-bold text-presse">Gros chantier</span>}
+                    </span>
                     {c.titre && <span className="block text-second text-encre-2">{c.titre}</span>}
                   </span>
                 </button>

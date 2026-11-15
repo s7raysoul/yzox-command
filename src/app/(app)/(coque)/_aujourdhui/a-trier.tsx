@@ -3,7 +3,8 @@
 import { Check, FileX, Hourglass, Info, Layers, RotateCw, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Fragment, useTransition } from "react";
-import { ecartJours, heure, instantDelaiOffre, jourDelaiOffre, jourMois, jourRelatif, majuscule, motBlocage, MOTS_GROUPE, nomClient } from "@/chantiers/aujourdhui";
+import { ecartJours, heureDelaiOffre, jourDelaiOffre, jourMois, jourRelatif, lotsEnClair, majuscule, motBlocage, MOTS_GROUPE, nomClient, titreAffiche } from "@/chantiers/aujourdhui";
+import { formatChf } from "@/offers/outcomes";
 import type { LigneChantier } from "@/chantiers/rail";
 import { Bouton, BoutonRond } from "@/kit/bouton";
 import { Carte, LienCarte } from "@/kit/carte";
@@ -81,13 +82,14 @@ function LignesADecider({
   /** Titre de groupe par échéance (« Fin d'enquête demain »). */
   groupes?: boolean;
 }) {
-  const { affichees, garder, ecarter, noms } = useDecisions();
+  const { affichees, garder, ecarter, noms, cochees } = useDecisions();
   const vues = affichees(lignes, max, liste);
   const echeances = vues.map(({ ligne }) => (groupes ? echeanceDe(ligne, jour) : null));
   return vues.map(({ ligne, enPlace }, index) => {
     const ech = echeances[index];
     const titreGroupe = ech && ech.texte !== echeances[index - 1]?.texte ? ech : null;
-    const qui = noms(enPlace?.decision === "garde" ? enPlace.entreprises : ligne.entreprises);
+    // Avant l'appui : les entreprises que « Garder » cochera (toutes celles concernées, pas seulement celle choisie à l'écran).
+    const qui = noms(enPlace?.decision === "garde" ? enPlace.entreprises : cochees(ligne));
     const commune = ligne.commune ?? "ce chantier";
     return (
       // Titre de groupe et ligne côte à côte (pas d'enveloppe) : au clavier, après ✕ ou ✓, le focus trouve la ligne voisine.
@@ -95,14 +97,14 @@ function LignesADecider({
         {titreGroupe && <SousTitreGroupe ton={titreGroupe.presse ? "presse" : "normal"}>{titreGroupe.texte}</SousTitreGroupe>}
         <Ligne
           pastille={ligne.canton ?? <Info />}
-          titre={ligne.commune ?? ligne.titre ?? "Chantier"}
+          titre={ligne.commune ?? titreAffiche(ligne) ?? "Chantier"}
           sousTitre={sousTitre(ligne)}
           sousTitreEntier
           detail={enPlace?.decision === "garde" ? (qui ? `Pour ${qui}` : "Pour toutes les entreprises concernées") : qui || undefined}
           href={ligne.projectId ? `/projets/${ligne.projectId}` : undefined}
           actions={{
             ecarter: { label: `Écarter ${commune}`, onClick: () => ecarter(ligne, index, liste) },
-            garder: { label: `Garder ${commune}`, onClick: () => garder(ligne, index, liste) },
+            garder: { label: `Garder ${commune}${qui ? ` pour ${qui}` : ""}`, onClick: () => garder(ligne, index, liste) },
           }}
           decision={enPlace?.decision ?? null}
           apresDecision={enPlace?.decision === "garde" && enPlace.undo ? <Changer cle={ligne.cle} /> : undefined}
@@ -116,7 +118,7 @@ function LignesADecider({
 function fermeQuand(l: LigneChantier, jour: string) {
   const quand = jourRelatif(jourDelaiOffre(l), jour);
   if (!quand) return null;
-  const h = heure(instantDelaiOffre(l));
+  const h = heureDelaiOffre(l);
   return majuscule(`${quand}${h ? ` à ${h}` : ""}`);
 }
 
@@ -143,7 +145,8 @@ export function CarteADecider({ jour, nombre, lignes, className }: { jour: strin
           return (
             <>
               {ferme && <span className="block font-bold text-presse">{ferme}</span>}
-              {l.titre && <span className="line-clamp-2">{l.titre}</span>}
+              {titreAffiche(l) && <span className="line-clamp-2">{titreAffiche(l)}</span>}
+              {lotsEnClair(l.lots) && <span className="block">{lotsEnClair(l.lots)}</span>}
             </>
           );
         }}
@@ -179,7 +182,7 @@ export function CarteATrier({
   const bloc = texteEnBloc(groupes, aTrier);
   return (
     <Carte titre="À trier" compteur={aTrier}>
-      <LignesADecider jour={jour} lignes={lignes} max={3} liste="trier" sousTitre={(l) => (l.titre ? <span className="line-clamp-3">{l.titre}</span> : undefined)} />
+      <LignesADecider jour={jour} lignes={lignes} max={3} liste="trier" sousTitre={(l) => (titreAffiche(l) ? <span className="line-clamp-3">{titreAffiche(l)}</span> : undefined)} />
       {reste > 0 && <LienCarte href="/tri">{reste === 1 ? "Voir l'autre" : `Voir les ${reste} autres`}</LienCarte>}
       {aTrier === 0 && vues.length === 0 && <p className="px-[18px] pt-1 pb-2 text-courant text-encre-2">Tout est trié un par un.</p>}
       {groupes.length > 0 && (
@@ -224,7 +227,7 @@ export function ColonneNouveaux({
   groupes: Groupe[];
   horsMetier: number;
 }) {
-  const { affichees, garder, ecarter, mettreDeCote, noms } = useDecisions();
+  const { affichees, garder, ecarter, mettreDeCote, noms, cochees } = useDecisions();
   const vues = affichees(lignes, 4, "trier");
   const montrees = vues.filter((v) => !v.enPlace).length;
   const reste = Math.max(0, aTrier - montrees);
@@ -235,17 +238,17 @@ export function ColonneNouveaux({
       {detail && <p className="px-1.5 pb-1 text-second text-encre-2">{detail}</p>}
       {vues.map(({ ligne, enPlace }, index) => {
         const ech = echeanceDe(ligne, jour);
-        const qui = noms(enPlace?.decision === "garde" ? enPlace.entreprises : ligne.entreprises);
+        const qui = noms(enPlace?.decision === "garde" ? enPlace.entreprises : cochees(ligne));
         const commune = ligne.commune ?? "ce chantier";
         return (
           <Tuile
             key={ligne.cle}
             className={enPlace && enPlace.decision !== "garde" ? "opacity-60" : undefined}
-            titre={ligne.commune ?? ligne.titre ?? "Chantier"}
+            titre={ligne.commune ?? titreAffiche(ligne) ?? "Chantier"}
             href={ligne.projectId ? `/projets/${ligne.projectId}` : undefined}
             sousTitre={
               <>
-                {ligne.titre && <span className="line-clamp-3">{ligne.titre}</span>}
+                {titreAffiche(ligne) && <span className="line-clamp-3">{titreAffiche(ligne)}</span>}
                 {(qui || enPlace?.decision === "garde") && (
                   <span className="mt-0.5 block font-semibold text-encre">
                     {enPlace?.decision === "garde" ? (qui ? `Pour ${qui}` : "Pour toutes les entreprises concernées") : qui}
@@ -265,7 +268,13 @@ export function ColonneNouveaux({
               ) : (
                 <>
                   <BoutonRond icone={X} label={`Écarter ${commune}`} variante="blanc" onClick={() => ecarter(ligne, index, "trier")} className="[&_svg]:stroke-[2.6]" />
-                  <BoutonRond icone={Check} label={`Garder ${commune}`} variante="principal" onClick={() => garder(ligne, index, "trier")} className="[&_svg]:stroke-[2.6]" />
+                  <BoutonRond
+                    icone={Check}
+                    label={`Garder ${commune}${qui ? ` pour ${qui}` : ""}`}
+                    variante="principal"
+                    onClick={() => garder(ligne, index, "trier")}
+                    className="[&_svg]:stroke-[2.6]"
+                  />
                 </>
               )
             }
@@ -298,7 +307,20 @@ export function ColonneNouveaux({
  * (trois lignes au plus) et « Voir les N autres » (N : nombres du rail moins les lignes du rail montrées) ; à part, les lettres
  * et offres bloquées. Le devis porte « Ne pas l'envoyer ».
  */
-export function CarteARelire({ clients, items, prets, enAttente }: { clients: AFaire[]; items: AFaire[]; prets: number; enAttente: number }) {
+export function CarteARelire({
+  clients,
+  items,
+  prets,
+  enAttente,
+  manques,
+}: {
+  clients: AFaire[];
+  items: AFaire[];
+  prets: number;
+  enAttente: number;
+  /** Ce qui manque aux lettres bloquées (manquesDesBloquees). */
+  manques: string | null;
+}) {
   const { nePasEnvoyer } = useDecisions();
   if (clients.length === 0 && prets === 0 && enAttente === 0) return null;
   const montres = items.slice(0, 3);
@@ -322,6 +344,8 @@ export function CarteARelire({ clients, items, prets, enAttente }: { clients: AF
               </>
             }
             sousTitreLong
+            chiffre={a.montant}
+            sousChiffre={a.montant ? "HT" : undefined}
             href={a.href}
             actionRonde={
               devis?.quoteId
@@ -337,7 +361,7 @@ export function CarteARelire({ clients, items, prets, enAttente }: { clients: AF
           pastille={<Hourglass />}
           titre={titreBloquees(enAttente)}
           titreSurDeuxLignes
-          sousTitre="Il manque à qui écrire ou une information."
+          sousTitre={`Il manque ${manques ?? "à qui écrire ou une information"}.`}
           sousTitreEntier
           fleche
           href="/a-valider"
@@ -352,14 +376,15 @@ export function CarteARelire({ clients, items, prets, enAttente }: { clients: AF
 export function TuileDevis({ l, href, qui }: { l: LigneChantier; href: string; qui: string }) {
   const { nePasEnvoyer } = useDecisions();
   const client = nomClient(l.client);
-  const blocage = motBlocage(l);
+  const blocage = motBlocage({ blocage: l.blocage, prixManquants: l.devis?.prixManquants ?? l.prixManquants });
   const pret = l.listes.includes("devis_a_envoyer") || l.listes.includes("devis_a_completer");
   return (
     <Tuile
       titre={client ?? l.commune ?? l.titre ?? "Devis"}
       sousTitre={
         <>
-          {l.titre && <span className="line-clamp-2">{l.titre}</span>}
+          {l.devis?.ht != null && <span className="block font-semibold text-encre">{`${formatChf(l.devis.ht)} HT`}</span>}
+          {titreAffiche(l) && <span className="line-clamp-2">{titreAffiche(l)}</span>}
           {qui && <span className="mt-0.5 block font-semibold text-encre">{qui}</span>}
         </>
       }

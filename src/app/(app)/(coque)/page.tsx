@@ -5,8 +5,8 @@ import {
   detailNouveau,
   donneesPhrase,
   listeNoms,
-  offresGardeesARendre,
   phraseDuMatin,
+  manquesDesBloquees,
   rangerAujourdhui,
 } from "@/chantiers/aujourdhui";
 import { lirePage, LIGNES_MAX, type PageChantiers } from "@/chantiers/lecture";
@@ -125,7 +125,12 @@ export default async function AujourdhuiPage() {
 
   const { jour, chiffres: c } = rail;
   const vue = rangerAujourdhui(rail);
-  const entreprises: EntrepriseCourte[] = actives.map((e) => ({ id: e.id, court: nomCourt({ name: e.name, short_name: e.short_name }), material: e.material }));
+  const entreprises: EntrepriseCourte[] = actives.map((e) => ({
+    id: e.id,
+    court: nomCourt({ name: e.name, short_name: e.short_name }),
+    material: e.material,
+    cfc: e.cfcCodes,
+  }));
   const court = new Map(entreprises.map((e) => [e.id, e.court]));
   const noms: Noms = (ids) => listeNoms(ids.flatMap((id) => (court.has(id) ? [court.get(id)!] : [])));
   const entrepriseChoisie = choix ? (court.get(choix.id) ?? null) : null;
@@ -138,6 +143,7 @@ export default async function AujourdhuiPage() {
     donneesPhrase(jour, c, vue, { entreprise: entrepriseChoisie, clients: clients.length > 0 ? { n: clients.length, nom: null } : null }),
   );
   const items = aFaire(vue, jour, noms);
+  const manques = manquesDesBloquees(vue.enAttente);
   const prets = pretsDesChiffres(c);
   const detail = detailNouveau(c);
   // Seuls les vrais groupes se mettent de côté en bloc (ceux que decide_liasse vise) ; ce sont ceux des lignes « en_bloc ».
@@ -145,7 +151,7 @@ export default async function AujourdhuiPage() {
   const horsMetier = c.horsRail.hors_metier;
   // Huit lignes à trier : trois montrées au téléphone, quatre sur ordinateur, et de quoi combler quand une ligne décidée part.
   const aTrier = vue.aTrier.slice(0, 8);
-  const aRendre = offresGardeesARendre(c);
+  const aRendre = c.offresGardeesARendre;
 
   // Collecte en retard : la dernière réussie date d'avant hier (plus d'un jour).
   const derniere = sante?.lastSuccessAt ? todayZurich(new Date(sante.lastSuccessAt)) : null;
@@ -167,7 +173,7 @@ export default async function AujourdhuiPage() {
             <PhraseDuMatin jour={jour} phrases={phrases} collecte={collecte} />
             {/* Ordinateur large : ce qui est prêt en raccourcis sous la phrase (place de « Faire le tour » en tête, lot 6). */}
             <div className="hidden xl:block">
-              <Raccourcis items={[...clients, ...items]} prets={prets} enAttente={c.enAttenteInfos} />
+              <Raccourcis items={[...clients, ...items]} prets={prets} enAttente={c.enAttenteInfos} manques={manques} />
             </div>
           </div>
           <div className="hidden flex-col gap-3.5 xl:flex">
@@ -181,7 +187,7 @@ export default async function AujourdhuiPage() {
           <div className="flex min-w-0 flex-col gap-3.5 lg:gap-5">
             <CarteADecider jour={jour} nombre={c.offresADecider} lignes={vue.aDecider} />
             <CarteARendre jour={jour} nombre={aRendre} lignes={vue.aRendre} noms={noms} />
-            <CarteARelire clients={clients} items={items} prets={prets} enAttente={c.enAttenteInfos} />
+            <CarteARelire clients={clients} items={items} prets={prets} enAttente={c.enAttenteInfos} manques={manques} />
           </div>
           <div className="flex min-w-0 flex-col gap-3.5 lg:gap-5">
             <CarteATrier jour={jour} aTrier={c.aTrier} lignes={aTrier} groupes={groupes} horsMetier={horsMetier} entrepriseChoisie={entrepriseChoisie} />

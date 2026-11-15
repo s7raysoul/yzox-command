@@ -1,5 +1,6 @@
 "use server";
 
+import { titreAffiche } from "@/chantiers/aujourdhui";
 import { lirePage, LIGNES_MAX } from "@/chantiers/lecture";
 import { getChoix } from "@/companies/choix-serveur";
 import { requireUser } from "@/lib/auth";
@@ -13,44 +14,34 @@ import { keepProject, type TriageResult } from "../tri/actions";
 const MAX_GROUPE = 300;
 
 /**
- * Entreprises que « Garder » coche par défaut, comme le Tri (tri/load.ts) : toutes les entreprises actives que le chantier
- * concerne (project_matches, score 2 ou plus), quelle que soit l'entreprise choisie à l'écran, sauf celles qui ont déjà écrit
- * pour ce chantier. Le meilleur score d'abord, puis l'ordre alphabétique (le signataire probable de keepProject).
+ * « Garder » d'un appui : la décision vaut pour tout le chantier, donc pour les entreprises cochées d'office
+ * (entreprisesACocher, src/chantiers/aujourdhui.ts, à partir de chantiers_page) ou choisies dans « Changer ». Le serveur retire
+ * celles qui ont déjà écrit pour ce chantier (seul lui le sait, comme le Tri ne les coche pas), puis keepProject tel quel. Rend
+ * les entreprises gardées, pour que le message les nomme toutes.
  */
-async function entreprisesConcernees(projectId: string) {
-  const { supabase } = await requireUser();
-  const [{ data: matches, error }, { data: companies }, { data: envoyes }] = await Promise.all([
-    supabase.from("project_matches").select("company_id, score").eq("project_id", projectId).gte("score", 2),
-    supabase.from("companies").select("id, name, is_active"),
-    supabase.from("offer_drafts").select("company_id").eq("project_id", projectId).eq("status", "envoye"),
-  ]);
-  if (error) return null;
-  const actives = new Map((companies ?? []).filter((c) => c.is_active).map((c) => [c.id, c.name]));
-  const ont = new Set((envoyes ?? []).map((d) => d.company_id));
-  return (matches ?? [])
-    .flatMap((m) => (m.company_id && actives.has(m.company_id) && !ont.has(m.company_id) ? [{ id: m.company_id, score: m.score ?? 0 }] : []))
-    .sort((a, b) => b.score - a.score || actives.get(a.id)!.localeCompare(actives.get(b.id)!, "fr"))
-    .map((c) => c.id);
-}
-
-/**
- * « Garder » d'un appui : la décision vaut pour tout le chantier, donc pour toutes les entreprises concernées (lues ici, sans le
- * filtre de l'écran), puis keepProject tel quel. entreprises : le choix fait dans « Changer » (sinon celles du chantier).
- * Rend aussi les entreprises gardées, pour que le message les nomme toutes.
- */
-export async function garderChantier(projectId: string, entreprises?: string[]): Promise<TriageResult & { entreprises?: string[] }> {
+export async function garderChantier(projectId: string, entreprises: string[]): Promise<TriageResult & { entreprises?: string[] }> {
   if (typeof projectId !== "string" || !UUID_RE.test(projectId)) return { error: "Projet introuvable." };
-  let ids = Array.isArray(entreprises) ? [...new Set(entreprises.map(String))] : null;
-  if (!ids) {
-    ids = await entreprisesConcernees(projectId);
-    if (ids === null) return { error: "Lecture des entreprises impossible : réessayez." };
-    if (ids.length === 0) return { error: "Aucune entreprise n'est concernée par ce chantier : choisissez pour qui le garder." };
-  }
+  const demandees = Array.isArray(entreprises) ? [...new Set(entreprises.map(String))].filter((id) => UUID_RE.test(id)) : [];
+  if (demandees.length === 0) return { error: "Aucune entreprise n'est cochée : choisissez pour qui le garder." };
+  const { supabase } = await requireUser();
+  const { data: envoyes, error } = await supabase.from("offer_drafts").select("company_id").eq("project_id", projectId).eq("status", "envoye");
+  if (error) return { error: "Lecture des envois impossible : réessayez." };
+  const ont = new Set((envoyes ?? []).map((d) => d.company_id));
+  const ids = demandees.filter((id) => !ont.has(id));
+  if (ids.length === 0) return { error: "Ces entreprises ont déjà écrit pour ce chantier : rien à garder de plus." };
   const resultat = await keepProject(projectId, ids);
   return resultat.error ? resultat : { ...resultat, entreprises: ids };
 }
 
-export type ChantierDuGroupe = { projectId: string; commune: string | null; titre: string | null; canton: string | null; sorte: string };
+export type ChantierDuGroupe = {
+  projectId: string;
+  commune: string | null;
+  /** Titre court (titreAffiche), sinon le titre. */
+  titre: string | null;
+  canton: string | null;
+  sorte: string;
+  taille: "petit" | "moyen" | "grand" | null;
+};
 
 /**
  * Les chantiers d'un groupe à mettre de côté en bloc, pour le choix d'entreprises de l'appareil : la liste « en_bloc » de
@@ -69,7 +60,8 @@ export async function lireGroupe(
       total: lignes.length,
       chantiers: lignes
         .slice(0, MAX_GROUPE)
-        .map((l) => ({ projectId: l.projectId!, commune: l.commune, titre: l.titre, canton: l.canton, sorte: l.sorte })),
+        // Dans l'ordre de la base : les plus pertinents, puis les plus gros, d'abord.
+        .map((l) => ({ projectId: l.projectId!, commune: l.commune, titre: titreAffiche(l), canton: l.canton, sorte: l.sorte, taille: l.taille })),
     };
   } catch (error) {
     console.error("Aujourd'hui : lecture du groupe", error);

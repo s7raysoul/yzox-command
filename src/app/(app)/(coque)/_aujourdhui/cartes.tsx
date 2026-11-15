@@ -4,17 +4,21 @@ import {
   dIci,
   ecartJours,
   ETAPE_VIDE,
-  heure,
-  instantDelaiOffre,
+  heureDelaiOffre,
   jourDelaiOffre,
   jourLong,
   jourMois,
   jourRelatif,
+  lienLettre,
+  lotsEnClair,
   majuscule,
+  manquesEnClair,
   motBlocage,
   nomClient,
+  titreAffiche,
   type Phrase,
 } from "@/chantiers/aujourdhui";
+import { formatChf } from "@/offers/outcomes";
 import { appartient, ETAPES, type ChiffresDuJour, type Etape, type LigneChantier } from "@/chantiers/rail";
 import { Carte, LienCarte } from "@/kit/carte";
 import { RailEtapes } from "@/kit/etapes";
@@ -112,14 +116,20 @@ export function CarteARendre({ jour, nombre, lignes, noms, className }: { jour: 
     <Carte ton="presse" titre={titreParJour("À rendre", lignes, jour)} compteur={nombre} className={className}>
       {lignes.map((l) => {
         const quand = jourRelatif(jourDelaiOffre(l), jour);
-        const h = heure(instantDelaiOffre(l));
+        const h = heureDelaiOffre(l);
+        const lots = lotsEnClair(l.lots);
         return (
           <Ligne
             key={l.cle}
             pastille={<Clock />}
-            titre={l.commune ?? l.titre ?? "Appel d'offres"}
-            sousTitre={l.titre ?? undefined}
-            sousTitreLong
+            titre={l.commune ?? titreAffiche(l) ?? "Appel d'offres"}
+            sousTitre={
+              <>
+                {titreAffiche(l) && <span className="line-clamp-2">{titreAffiche(l)}</span>}
+                {lots && <span className="block">{lots}</span>}
+              </>
+            }
+            sousTitreEntier
             detail={noms(l.entreprises) || undefined}
             chiffre={h ?? (quand ? majuscule(quand) : undefined)}
             sousChiffre={h && quand ? quand : undefined}
@@ -138,6 +148,8 @@ export const ICONES_A_FAIRE = { client: MessageCircleQuestion, devis: FileText, 
 
 export type AFaire = {
   cle: string;
+  /** Montant à droite (« CHF 136.80 ») et sa précision dessous (« HT »). */
+  montant?: string;
   icone: keyof typeof ICONES_A_FAIRE;
   titre: string;
   /** Ce qui attend, en couleur, en tête de la ligne grise (« Attend un prix »). */
@@ -175,15 +187,19 @@ export function clientsAFaire(gestes: readonly Geste[]): AFaire[] {
  */
 export function aFaire(vue: { devis: LigneChantier[]; questions: LigneChantier[]; prets: LigneChantier[]; relances: LigneChantier[] }, jour: string, noms: Noms): AFaire[] {
   const liste: AFaire[] = [];
-  const detail = (l: LigneChantier) => [l.titre, noms(l.entreprises)].filter(Boolean).join(", ");
+  const detail = (l: LigneChantier) => [titreAffiche(l), noms(l.entreprises)].filter(Boolean).join(", ");
   for (const l of vue.devis) {
     const client = nomClient(l.client);
     liste.push({
       cle: `devis:${l.cle}`,
       icone: "devis",
       titre: client ? `Devis ${client}` : `Devis ${l.commune ?? ""}`.trim(),
-      etat: appartient(l, "devis_a_completer") ? (motBlocage({ blocage: "prix_manquant", prixManquants: l.prixManquants }) ?? "Attend un prix") : "Pas envoyé",
+      etat: appartient(l, "devis_a_completer")
+        ? (motBlocage({ blocage: "prix_manquant", prixManquants: l.devis?.prixManquants ?? l.prixManquants }) ?? "Attend un prix")
+        : "Pas envoyé",
       sousTitre: detail(l),
+      // Le hors taxe, comme partout dans l'application interne (décision 7g) ; le TTC reste sur la fiche du devis.
+      montant: l.devis?.ht != null ? formatChf(l.devis.ht) : undefined,
       presse: true,
       href: lienDevis(l),
       devis: l,
@@ -198,7 +214,7 @@ export function aFaire(vue: { devis: LigneChantier[]; questions: LigneChantier[]
       etat: quand ? `À poser ${quand}` : "Prêtes à poser",
       sousTitre: detail(l),
       presse: (ecartJours(jour, l.questions) ?? 99) <= 2,
-      href: l.projectId ? `/projets/${l.projectId}` : "/a-valider",
+      href: lienLettre(l) ?? "/a-valider",
     });
   }
   for (const l of vue.prets) {
@@ -210,7 +226,7 @@ export function aFaire(vue: { devis: LigneChantier[]; questions: LigneChantier[]
       etat: offre ? "Offre prête" : "Lettre prête",
       sousTitre: detail(l),
       presse: false,
-      href: l.projectId ? `/projets/${l.projectId}` : "/a-valider",
+      href: lienLettre(l) ?? "/a-valider",
     });
   }
   for (const l of vue.relances) {
@@ -238,7 +254,7 @@ export function titreBloquees(n: number) {
 }
 
 /** Raccourcis de l'ordinateur, sous la phrase, avec le même titre que la carte du téléphone. */
-export function Raccourcis({ items, prets, enAttente }: { items: AFaire[]; prets: number; enAttente: number }) {
+export function Raccourcis({ items, prets, enAttente, manques }: { items: AFaire[]; prets: number; enAttente: number; manques: string | null }) {
   // Place réservée en tête pour « Faire le tour » (lot 6) : rien tant que le tour n'existe pas.
   const clients = items.filter((a) => a.icone === "client");
   const rail = items.filter((a) => a.icone !== "client").slice(0, 3);
@@ -252,7 +268,7 @@ export function Raccourcis({ items, prets, enAttente }: { items: AFaire[]; prets
           <Raccourci key={a.cle} href={a.href} icone={ICONES_A_FAIRE[a.icone]} titre={a.titre} detail={a.etat} className="max-w-[300px]" />
         ))}
         {autres > 0 && <Raccourci href="/a-valider" icone={Mail} titre={autres === 1 ? "Voir l'autre" : `Voir les ${autres} autres`} />}
-        {enAttente > 0 && <Raccourci href="/a-valider" icone={Hourglass} titre={titreBloquees(enAttente)} detail="Il manque à qui écrire ou une information" className="max-w-[300px]" />}
+        {enAttente > 0 && <Raccourci href="/a-valider" icone={Hourglass} titre={titreBloquees(enAttente)} detail={`Il manque ${manques ?? "à qui écrire ou une information"}`} className="max-w-[300px]" />}
       </div>
     </section>
   );
@@ -338,20 +354,21 @@ export function VosChantiers({ chiffres, detail }: { chiffres: ChiffresDuJour; d
 // ——— Le tableau de l'ordinateur ———
 
 function TuileEtape({ l, noms }: { l: LigneChantier; noms: Noms }) {
-  const blocage = motBlocage(l);
+  // Ce qui manque à la lettre, dit en clair (base) ; sinon le blocage avec les mots de l'écran.
+  const blocage = manquesEnClair(l.lettre?.manques) ?? motBlocage(l);
   const devis = l.etape === "devis" || l.sorte === "devis_plans";
   const client = nomClient(l.client);
   return (
     <Tuile
-      titre={devis && client ? client : (l.commune ?? l.titre ?? "Chantier")}
+      titre={devis && client ? client : (l.commune ?? titreAffiche(l) ?? "Chantier")}
       sousTitre={
         <>
-          {l.titre && <span className="line-clamp-2">{l.titre}</span>}
+          {titreAffiche(l) && <span className="line-clamp-2">{titreAffiche(l)}</span>}
           {noms(l.entreprises) && <span className="mt-0.5 block font-semibold text-encre">{noms(l.entreprises)}</span>}
         </>
       }
       pastille={blocage ? <Pastille ton="presse" className="whitespace-normal!">{blocage}</Pastille> : undefined}
-      href={devis ? lienDevis(l) : l.projectId ? `/projets/${l.projectId}` : undefined}
+      href={devis ? lienDevis(l) : l.lettre ? (lienLettre(l) ?? undefined) : l.projectId ? `/projets/${l.projectId}` : undefined}
     />
   );
 }

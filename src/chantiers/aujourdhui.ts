@@ -1,10 +1,10 @@
-import { appartient, BLOCAGES, ETAPES, type ChiffresDuJour, type Etape, type Groupe, type LigneChantier } from "./rail";
+import { appartient, BLOCAGES, ETAPES, type ChiffresDuJour, type Etape, type Groupe, type LigneChantier, type Manques } from "./rail";
 import type { PageChantiers } from "./lecture";
 
 // Écran Aujourd'hui (module pur) : la phrase du matin et le rangement des lignes d'une seule lecture de chantiers_page (le rail,
 // liste nulle). Chaque nombre vient de chiffres ; chaque liste est filtrée sur ce que la base a mis dans la ligne (listes),
-// jamais recalculée ici. Seule exception, provisoire et dite : offresGardeesARendre (voir plus bas). Aucun mot maison : pas de
-// liasse, de trou, de visa ni de sigle. Une date illisible ne s'affiche pas (les fonctions de date rendent null).
+// jamais recalculée ici. Aucun mot maison : pas de liasse, de trou, de visa ni de sigle. Une date illisible ne s'affiche pas
+// (les fonctions de date rendent null).
 
 // ——— Dates ———
 
@@ -97,20 +97,21 @@ export function jourZurich(instant: string | null | undefined) {
   return d ? JOUR_ZURICH.format(d) : null;
 }
 
-/**
- * Jour du délai d'offre d'une ligne, à l'heure de Zurich. La prochaine échéance d'une offre peut être sa date de questions :
- * le délai d'offre se lit alors dans delaiOffre, un horodatage complet (jamais un jour). En attendant que la base rende le jour
- * du délai d'offre elle-même.
- */
-export function jourDelaiOffre(l: Pick<LigneChantier, "echeance" | "delaiOffre">) {
-  if (l.echeance?.type === "offre" && estJour(l.echeance.jour)) return l.echeance.jour;
-  return jourZurich(l.delaiOffre);
+/** Jour du délai d'offre (delaiOffreJour, rendu par la base à l'heure de Zurich) ; null s'il manque ou est illisible. delaiOffre
+ * est un horodatage : il ne se lit jamais comme un jour. */
+export function jourDelaiOffre(l: Pick<LigneChantier, "delaiOffreJour">) {
+  return estJour(l.delaiOffreJour) ? l.delaiOffreJour : null;
 }
 
-/** Instant du délai d'offre (pour l'heure), même règle ; null s'il est illisible. */
-export function instantDelaiOffre(l: Pick<LigneChantier, "echeance" | "delaiOffre">) {
-  if (l.echeance?.type === "offre" && enInstant(l.echeance.instant)) return l.echeance.instant;
-  return enInstant(l.delaiOffre) ? l.delaiOffre : null;
+/**
+ * Heure du délai d'offre (delaiOffreHeure, « 12:00 ») : « 12 h 00 ». null si elle manque, est illisible, ou vaut 00:00 (une
+ * offre « due à minuit » se lit « avant minuit la veille » : la base le corrigera ; en attendant, pas d'heure affichée).
+ */
+export function heureDelaiOffre(l: Pick<LigneChantier, "delaiOffreHeure">) {
+  const m = /^(\d{2}):(\d{2})/.exec(l.delaiOffreHeure ?? "");
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return null;
+  if (m[1] === "00" && m[2] === "00") return null;
+  return `${Number(m[1])} h ${m[2]}`;
 }
 
 // ——— Nombres et mots ———
@@ -188,17 +189,6 @@ export const MOTS_GROUPE: Record<Exclude<Groupe, "installateur">, { libelle: str
   autre_metier: { libelle: "Pas pour vos entreprises", court: "pas pour vos entreprises" },
 };
 
-// ——— Les offres : à décider ou à rendre ———
-
-/**
- * Offres gardées à rendre d'ici après-demain. PROVISOIRE : la base rend offres_a_rendre (gardées et pas encore décidées) et
- * offres_a_decider (pas encore décidées) ; la différence est la seule soustraction de l'écran, en attendant que
- * chantiers_page rende ce nombre lui-même. Les lignes, elles, sont lues dans les listes (offres_a_rendre sans offres_a_decider).
- */
-export function offresGardeesARendre(c: Pick<ChiffresDuJour, "offresARendre" | "offresADecider">) {
-  return Math.max(0, c.offresARendre - c.offresADecider);
-}
-
 // ——— La phrase du matin ———
 
 /** fort : en gras ; nom : un nom propre (jamais mis en minuscule derrière le nom de l'entreprise). */
@@ -221,7 +211,7 @@ export type DonneesPhrase = {
   entreprise?: string | null;
   /** Jour du délai de chaque appel d'offres à décider (liste offres_a_decider) ; null s'il est illisible. */
   joursADecider?: readonly (string | null)[];
-  /** Jour du délai de chaque offre gardée à rendre (offres_a_rendre sans offres_a_decider). */
+  /** Jour du délai de chaque offre gardée à rendre (offres_gardees_a_rendre). */
   joursARendre?: readonly (string | null)[];
   /** Sortes des lignes à relire et des lignes bloquées. */
   aRelire: Sortes | null;
@@ -237,6 +227,8 @@ export type DonneesPhrase = {
    * mêlée aux nombres du rail. nom : le client, quand il n'y en a qu'un.
    */
   clients?: { n: number; nom: string | null } | null;
+  /** Ce qui manque aux lettres bloquées, en clair (manquesDesBloquees) ; sinon « à qui écrire ou une information ». */
+  manquesBloquees?: string | null;
 };
 
 /**
@@ -289,7 +281,7 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
     ]);
   }
 
-  const aRendre = offresGardeesARendre(c);
+  const aRendre = c.offresGardeesARendre;
   if (aRendre > 0) {
     phrases.push([
       ...parJours(aRendre, d.joursARendre, d.jour, { feminin: true, un: "offre", plusieurs: "offres", verbeUn: "est à rendre", verbePlusieurs: "sont à rendre" }),
@@ -332,7 +324,9 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
   if (c.enAttenteInfos > 0) {
     const n = c.enAttenteInfos;
     phrases.push(
-      secondaire([{ texte: `${majuscule(lettresEtOffres(n, d.enAttente))} ${n > 1 ? "sont bloquées" : "est bloquée"} : il manque à qui écrire ou une information.` }]),
+      secondaire([
+        { texte: `${majuscule(lettresEtOffres(n, d.enAttente))} ${n > 1 ? "sont bloquées" : "est bloquée"} : il manque ${d.manquesBloquees ?? "à qui écrire ou une information"}.` },
+      ]),
     );
   }
 
@@ -405,7 +399,7 @@ export function texteDe(phrases: readonly Phrase[]) {
 export type VueAujourdhui = {
   /** Appels d'offres qui ferment d'ici après-demain, pas encore décidés (liste offres_a_decider). */
   aDecider: LigneChantier[];
-  /** Offres gardées à rendre d'ici après-demain (offres_a_rendre sans offres_a_decider). */
+  /** Offres gardées à rendre d'ici après-demain (offres_gardees_a_rendre). */
   aRendre: LigneChantier[];
   /** Devis prêts à envoyer ou qui attendent un prix. */
   devis: LigneChantier[];
@@ -426,7 +420,7 @@ export function rangerAujourdhui(page: Pick<PageChantiers, "lignes" | "suite">):
   const dans = (liste: Parameters<typeof appartient>[1]) => page.lignes.filter((l) => appartient(l, liste));
   return {
     aDecider: dans("offres_a_decider"),
-    aRendre: page.lignes.filter((l) => appartient(l, "offres_a_rendre") && !appartient(l, "offres_a_decider")),
+    aRendre: dans("offres_gardees_a_rendre"),
     devis: page.lignes.filter((l) => appartient(l, "devis_a_envoyer") || appartient(l, "devis_a_completer")),
     questions: dans("questions_a_envoyer"),
     prets: dans("a_relire"),
@@ -459,6 +453,7 @@ export function donneesPhrase(
     clientDevisAEnvoyer: aEnvoyer.length === 1 ? aEnvoyer[0].client : null,
     devisACompleter: aCompleter.length === 1 ? { client: aCompleter[0].client, prix: aCompleter[0].prixManquants } : null,
     clients: autres.clients ?? null,
+    manquesBloquees: manquesDesBloquees(vue.enAttente),
   };
 }
 
@@ -479,4 +474,78 @@ export function detailNouveau(c: Pick<ChiffresDuJour, "offresADecider" | "aTrier
   if (c.offresADecider === 0 || c.aTrier === 0) return null;
   const offres = `${c.offresADecider} appel${c.offresADecider > 1 ? "s" : ""} d'offres à décider`;
   return avecEtape ? `Nouveau ${c.etapes.nouveau} : ${offres} et ${c.aTrier} à trier.` : `${majuscule(offres)} et ${c.aTrier} à trier.`;
+}
+
+// ——— Ce que montre une ligne ———
+
+/** Le titre à montrer : le titre court de la base s'il fait au moins deux mots (sinon la base le corrigera), sinon le titre. */
+export function titreAffiche(l: Pick<LigneChantier, "titreCourt" | "titre">) {
+  const court = l.titreCourt?.trim();
+  return court && court.split(/\s+/).length >= 2 ? court : l.titre;
+}
+
+/** Les lots officiels d'un appel d'offres, en une ligne : « Lot 248 Automatismes du bâtiment », « Lots 281.6 Carrelages et 1 autre ». */
+export function lotsEnClair(lots: readonly string[]) {
+  if (lots.length === 0) return null;
+  if (lots.length === 1) return `Lot ${lots[0]}`;
+  const autres = lots.length - 1;
+  return `Lots ${lots[0]} et ${autres === 1 ? "1 autre" : `${autres} autres`}`;
+}
+
+/** Ce qui manque à une lettre ou une offre, dit en clair : « Il manque à qui écrire et 3 informations dans le texte ». */
+export function manquesEnClair(m: Manques | null | undefined) {
+  if (!m) return null;
+  const parties: string[] = [];
+  if (m.destinataire) parties.push("à qui écrire");
+  if (m.fiche > 0) parties.push("vos coordonnées");
+  if (m.texte > 0) parties.push(m.texte === 1 ? "1 information dans le texte" : `${m.texte} informations dans le texte`);
+  if (parties.length === 0) return null;
+  return `Il manque ${listeNoms(parties)}`;
+}
+
+/** L'adresse qui ouvre directement la lettre ou l'offre de la ligne (message commun, ou brouillon de l'entreprise). */
+export function lienLettre(l: Pick<LigneChantier, "projectId" | "lettre" | "entreprises">) {
+  if (!l.projectId) return null;
+  if (!l.lettre) return `/projets/${l.projectId}`;
+  if (l.lettre.sorte === "message_commun") return `/projets/${l.projectId}/contact`;
+  return l.entreprises[0] ? `/projets/${l.projectId}/offre/${l.entreprises[0]}` : `/projets/${l.projectId}`;
+}
+
+/**
+ * Entreprises que « Garder » coche d'office : celles que la base coche (cochee : active, score 2 ou plus, comme le Tri).
+ * PRÉCAUTION PROVISOIRE (à retirer quand chantiers_page rendra un « cochee » juste) : pour un appel d'offres dont tous les lots
+ * officiels sont du bâtiment, une entreprise dont aucun métier ne correspond à un lot n'est pas cochée (« lot d'une autre
+ * entreprise », même règle que chantiers_rail : préfixes des codes CFC, deux chiffres au moins). Les entreprises qui ont déjà
+ * écrit pour ce chantier sont retirées par le serveur au moment du geste (garderChantier), qui seul le sait.
+ */
+export function entreprisesACocher(
+  l: Pick<LigneChantier, "sorte" | "lots" | "entreprisesChantier">,
+  metiers: ReadonlyMap<string, readonly string[]>,
+): string[] {
+  const cochees = l.entreprisesChantier.filter((e) => e.cochee && e.active).map((e) => e.id);
+  const codes = l.lots.map((lot) => lot.trim().split(/\s+/)[0]).filter((c) => /^\d/.test(c));
+  if (l.sorte !== "appel_offres" || codes.length === 0 || codes.some((c) => !c.startsWith("2"))) return cochees;
+  return cochees.filter((id) =>
+    (metiers.get(id) ?? []).some((metier) => {
+      const m = metier.replace(/\D/g, "");
+      return m.length >= 2 && codes.some((code) => {
+        const lot = code.replace(/\./g, "");
+        return lot.startsWith(m) || m.startsWith(lot);
+      });
+    }),
+  );
+}
+
+/**
+ * Ce qui manque à un ensemble de lettres bloquées (lettre.manques de chaque ligne), sans « il manque » : « à qui écrire, vos
+ * coordonnées ou des informations dans le texte ». null si aucune ligne ne le dit.
+ */
+export function manquesDesBloquees(lignes: readonly Pick<LigneChantier, "lettre">[]) {
+  const sortes: string[] = [];
+  if (lignes.some((l) => l.lettre?.manques.destinataire)) sortes.push("à qui écrire");
+  if (lignes.some((l) => (l.lettre?.manques.fiche ?? 0) > 0)) sortes.push("vos coordonnées");
+  if (lignes.some((l) => (l.lettre?.manques.texte ?? 0) > 0)) sortes.push("des informations dans le texte");
+  if (sortes.length === 0) return null;
+  if (sortes.length === 1) return sortes[0];
+  return `${sortes.slice(0, -1).join(", ")} ou ${sortes[sortes.length - 1]}`;
 }
