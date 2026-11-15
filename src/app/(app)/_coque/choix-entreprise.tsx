@@ -6,7 +6,7 @@ import { cn } from "@/kit/cn";
 import { iconeDuMetier } from "@/kit/icone-entreprise";
 import { useEntreprise } from "../shell/entreprise-choix";
 
-// Pastilles d'entreprise de la coque v4 : « Toutes » (accrochée à gauche au téléphone), puis chaque entreprise active, un appui suffit. Même mécanique que
+// Pastilles d'entreprise de la coque v4 : « Toutes » (fixe à gauche au téléphone), puis chaque entreprise active, un appui suffit. Même mécanique que
 // l'ancien sélecteur (cookie de l'appareil, src/app/(app)/shell/entreprise-actions.ts), état optimiste. Rien quand il n'y a
 // qu'une entreprise. La pastille choisie est en encre ; jamais une couleur d'entreprise.
 
@@ -36,44 +36,46 @@ export function ChoixEntreprise({ forme = "defile", className }: { forme?: "defi
   if (entreprises.length < 2) return null;
   const lignes = [{ id: null, nom: "Toutes", Icone: null }, ...entreprises.map((c) => ({ id: c.id, nom: nomCourt(c), Icone: iconeDuMetier(c.material) }))];
 
+  const pastille = ({ id, nom, Icone }: (typeof lignes)[number]) => {
+    const pris = choisie === id;
+    return (
+      <button
+        key={id ?? "toutes"}
+        type="button"
+        aria-pressed={pris}
+        title={id ? entreprises.find((c) => c.id === id)?.name : "Toutes les entreprises"}
+        onClick={() => choisir(id)}
+        className={cn(PASTILLE, pris ? "bg-encre text-fond" : "bg-pastille-fond text-encre-2 shadow-carte hover:text-encre")}
+      >
+        {Icone && <Icone aria-hidden />}
+        {nom}
+        {!id && <span className="sr-only"> les entreprises</span>}
+      </button>
+    );
+  };
+  const [toutes, ...autres] = lignes;
+
+  if (forme === "ligne") {
+    return (
+      <div role="group" aria-label="Pour quelle entreprise" className={cn("flex flex-wrap gap-2", className)}>
+        {lignes.map(pastille)}
+      </div>
+    );
+  }
+
+  // Téléphone : « Toutes » reste fixe à gauche ; seules les entreprises défilent à côté. On revient à toutes les entreprises
+  // d'un appui, même quand la pastille choisie est loin à droite.
   return (
-    <div
-      ref={rangee}
-      role="group"
-      aria-label="Pour quelle entreprise"
-      className={cn(
-        "flex gap-2",
-        // La rangée qui défile garde 6 px de marge autour des pastilles pour l'anneau de focus (3 px + 2 px d'écart).
-        // Fondu au bord droit seulement : « Toutes », accrochée à gauche, reste entière.
-        forme === "defile"
-          ? "overflow-x-auto [mask-image:linear-gradient(to_right,black_calc(100%-28px),transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          : "flex-wrap",
-        className,
-      )}
-    >
-      {lignes.map(({ id, nom, Icone }) => {
-        const pris = choisie === id;
-        return (
-          <button
-            key={id ?? "toutes"}
-            type="button"
-            aria-pressed={pris}
-            title={id ? entreprises.find((c) => c.id === id)?.name : "Toutes les entreprises"}
-            onClick={() => choisir(id)}
-            className={cn(
-              PASTILLE,
-              pris ? "bg-encre text-fond" : "bg-pastille-fond text-encre-2 shadow-carte hover:text-encre",
-              // Téléphone : « Toutes » reste accrochée à gauche quand la rangée défile, pour revenir à toutes les entreprises
-              // d'un appui, même quand la pastille choisie est loin à droite. Les autres pastilles passent dessous.
-              !id && forme === "defile" && "sticky left-0 z-10",
-            )}
-          >
-            {Icone && <Icone aria-hidden />}
-            {nom}
-            {!id && <span className="sr-only"> les entreprises</span>}
-          </button>
-        );
-      })}
+    <div role="group" aria-label="Pour quelle entreprise" className={cn("flex gap-2", className)}>
+      {pastille(toutes)}
+      <div
+        ref={rangee}
+        // La rangée garde 6 px autour des pastilles pour l'anneau de focus (3 px + 2 px d'écart) ; elle va jusqu'au bord droit de
+        // l'écran, avec un fondu qui montre la suite.
+        className="-my-1.5 -mr-4 flex min-w-0 flex-1 gap-2 overflow-x-auto py-1.5 pr-4 pl-1.5 [mask-image:linear-gradient(to_right,transparent,black_6px,black_calc(100%-28px),transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {autres.map(pastille)}
+      </div>
     </div>
   );
 }
