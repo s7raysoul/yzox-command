@@ -53,8 +53,9 @@ test("consigne B : faux-plafonds selon le matériau (codes officiels), jamais de
 });
 
 test("consigne : toiture plate en 225 (jamais 224), coupe-feu des structures seulement, échafaudages", () => {
-  assert.match(SYSTEM_PROMPT, /224 pour la couverture des toitures en pente \(tuiles, ardoises, bardeaux\) ; la ferblanterie reste 222 ;/);
-  assert.match(SYSTEM_PROMPT, /panneaux solaires ou non ; l'étanchéité d'une toiture plate se note 225, jamais 224/);
+  assert.match(SYSTEM_PROMPT, /224 pour la couverture des toitures en pente \(tuiles, ardoises, bardeaux\) ; l'isolation d'une toiture en pente/);
+  assert.match(SYSTEM_PROMPT, /l'isolation des façades se note 226 ; la ferblanterie reste 222 ;/);
+  assert.match(SYSTEM_PROMPT, /panneaux solaires ou non ; l'étanchéité ou l'isolation d'une toiture plate se note 225, jamais 224/);
   assert.doesNotMatch(SYSTEM_PROMPT, /ferblanterie de toiture\)/, "la ferblanterie n'est pas de la couverture");
   assert.match(SYSTEM_PROMPT, /Un lot qui ne porte que sur des échafaudages n'est pas un métier de la liste, ni les lots officiels d'échafaudages 214\.5, 224\.4, 225\.0, 226\.0, 227\.0, 271\.2, 282\.7, 283\.0 et 285\.0/);
   assert.match(SYSTEM_PROMPT, /225\.4 seulement pour la protection des structures contre le feu \(plaques, enduits, flocage, peintures intumescentes\)/);
@@ -142,7 +143,19 @@ test("consigne : les panneaux solaires vont à l'électricité (23) ou au chauff
   assert.match(SYSTEM_PROMPT, /des panneaux solaires photovoltaïques, en toiture ou en façade, se notent 23 \(électricité\) et des capteurs solaires thermiques 24 \(chauffage\), ni 224 ni 214 pour la seule pose des panneaux ; 224 et 214 restent notés s'il y a aussi une vraie couverture ou charpente \(remplacement des tuiles, nouvelle toiture\) et, comme d'habitude, pour une construction neuve, un agrandissement ou une surélévation, panneaux solaires ou non/);
   // Les règles voisines tiennent toujours.
   assert.match(SYSTEM_PROMPT, /la ferblanterie reste 222 ; des panneaux solaires/);
-  assert.match(SYSTEM_PROMPT, /l'étanchéité d'une toiture plate se note 225, jamais 224/);
+  assert.match(SYSTEM_PROMPT, /l'étanchéité ou l'isolation d'une toiture plate se note 225, jamais 224/);
   assert.match(SYSTEM_PROMPT, /des travaux de façades, de toiture, d'isolation, de fenêtres ou de panneaux solaires seuls/);
   assert.ok(CFC_CODES.includes("23") && CFC_CODES.includes("24"), "codes de la liste, aucun inventé");
+});
+
+test("consigne : l'isolation d'une toiture en pente à la couverture ou la charpente ; toiture plate en 225 ; façades en 226", () => {
+  assert.match(SYSTEM_PROMPT, /l'isolation d'une toiture en pente \(entre ou sur chevrons, sous-couverture, sarking\) se note 224, et 214 si la charpente est touchée, jamais 225/);
+  assert.match(SYSTEM_PROMPT, /l'étanchéité ou l'isolation d'une toiture plate se note 225, jamais 224/);
+  assert.match(SYSTEM_PROMPT, /l'isolation des façades se note 226/);
+  assert.match(SYSTEM_PROMPT, /ni 224 ni 214 pour la seule pose des panneaux/, "la règle des panneaux solaires tient");
+});
+
+test("consigne : ventilation, climatisation, froid et pompe à chaleur air-air en 24, jamais 23 seul", () => {
+  assert.match(SYSTEM_PROMPT, /- Ventilation et climatisation : une ventilation \(monobloc, double flux, ventilation d'un parking ou d'une cuisine, désenfumage\), une climatisation, une production de froid ou une pompe à chaleur air-air se notent 24 \(chauffage, ventilation et climatisation\), jamais 23 seul ; 23 s'ajoute seulement pour l'alimentation électrique\. Une pompe à chaleur air-eau ou géothermique reste 24\./);
+  assert.ok(CFC_CODES.includes("24") && CFC_CODES.includes("226"), "codes de la liste, aucun inventé");
 });
