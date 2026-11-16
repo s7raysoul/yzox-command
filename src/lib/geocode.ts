@@ -19,16 +19,39 @@ const comparable = (s: string) =>
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 
+const CANTONS = new Set(["ag", "ai", "ar", "be", "bl", "bs", "fr", "ge", "gl", "gr", "ju", "lu", "ne", "nw", "ow", "sg", "sh", "so", "sz", "tg", "ti", "ur", "vd", "vs", "zg", "zh"]);
+
 /**
- * Le résultat du service est-il bien la localité saisie ? Son nom contient la localité saisie (sans accents ni majuscules,
- * mot pour mot) ou son numéro postal. Sinon (une localité inventée, mal écrite, ou une autre proche) : pas de position.
+ * Le nom d'une localité, comparable : sans numéro postal ni canton (« 1213 Petit-Lancy », « Sion (VS) », « Corsier GE »,
+ * « 1000 Lausanne 26 »), sans accents ni majuscules, « St » et « Ste » écrits « saint » et « sainte », sans article au début
+ * (« La Chaux-de-Fonds » = « Chaux-de-Fonds »).
+ */
+function nomDeLocalite(texte: string): { nom: string; canton: string | null } {
+  let mots = comparable(texte.replace(/^\s*ch-/i, "")).split(" ").filter(Boolean);
+  mots = mots.filter((m) => !/^\d{4}$/.test(m));
+  let canton: string | null = null;
+  // Le canton et le numéro de quartier, à la fin (« (VS) », « GE », « 26 »).
+  while (mots.length > 1 && (CANTONS.has(mots[mots.length - 1]) || /^\d{1,2}$/.test(mots[mots.length - 1]))) {
+    const m = mots.pop()!;
+    if (CANTONS.has(m)) canton ??= m;
+  }
+  mots = mots.map((m) => (m === "st" ? "saint" : m === "ste" ? "sainte" : m));
+  if (mots.length > 1 && ["la", "le", "les", "l"].includes(mots[0])) mots = mots.slice(1);
+  return { nom: mots.join(" "), canton };
+}
+
+/**
+ * Le résultat du service est-il bien la localité saisie ? Le nom saisi est le nom ENTIER de la localité du résultat (« Lancy »
+ * n'est pas « Petit-Lancy », « Vevey » n'est pas « Corsier-sur-Vevey » ; « St-Prex » est « Saint-Prex »), et pas dans un autre
+ * canton quand les deux le disent ; ou son numéro postal est celui du résultat. Sinon : pas de position.
  */
 export function libelleCorrespond(label: string, saisie: string): boolean {
-  const l = ` ${comparable(label)} `;
   const npa = /(?<!\d)(\d{4})(?!\d)/.exec(saisie)?.[1];
-  if (npa && l.includes(` ${npa} `)) return true;
-  const nom = comparable(saisie.replace(/^\s*ch-/i, "").replace(/(?<!\d)\d{4}(?!\d)/g, " "));
-  return nom.length > 0 && l.includes(` ${nom} `);
+  if (npa && ` ${comparable(label)} `.includes(` ${npa} `)) return true;
+  const a = nomDeLocalite(label);
+  const b = nomDeLocalite(saisie);
+  if (!b.nom || a.nom !== b.nom) return false;
+  return !(a.canton && b.canton && a.canton !== b.canton);
 }
 
 /**

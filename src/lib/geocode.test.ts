@@ -37,3 +37,26 @@ test("geocodeLocality : la position seulement si le résultat est la localité s
     globalThis.fetch = avant;
   }
 });
+
+test("rel6 geo : le nom entier de la localité, « St- » = « Saint- », pas un nom contenu dans un autre, pas un autre canton", () => {
+  const cas: [string, string, boolean][] = [
+    ["1213 Petit-Lancy", "Lancy", false],
+    ["1804 Corsier-sur-Vevey", "Vevey", false],
+    ["1884 Villars-sur-Ollon", "Villars", false],
+    ["1635 La Tour-de-Trême", "Bulle", false],
+    ["1880 Bexon", "Bex", false],
+    ["1162 St-Prex", "Saint-Prex", true],
+    ["Saint-Prex (VD)", "St-Prex", true],
+    ["1450 Ste-Croix", "Sainte-Croix", true],
+    ["2300 La Chaux-de-Fonds", "La Chaux de Fonds", true],
+    ["2300 La Chaux-de-Fonds", "Chaux-de-Fonds", true],
+    ["1950 Sion", "Sion VS", true],
+    ["Sion (VS)", "Sion VS", true],
+    ["1000 Lausanne 26", "Lausanne", true],
+    ["1246 Corsier GE", "Corsier VD", false],
+    ["Corsier (GE)", "Corsier", true],
+    ["1630 Bulle", "1630", true],
+    ["1630 Bulle", "1631", false],
+  ];
+  for (const [label, saisie, attendu] of cas) assert.equal(libelleCorrespond(label, saisie), attendu, `${label} / ${saisie}`);
+});
