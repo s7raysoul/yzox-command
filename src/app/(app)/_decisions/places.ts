@@ -9,8 +9,12 @@ export function placerLignes<L extends { cle: string }, P extends EnPlaceMinimal
   places: readonly P[],
   max: number | "toutes",
 ): { ligne: L; enPlace: P | null }[] {
+  // Fusion par clé : une ligne tenue à sa place (décidée, son message affiché) n'est pas montrée une seconde fois là où la
+  // relecture la remet (en « Toutes », un avis dont la meilleure note restante baisse redescend dans la liste) ; et une clé
+  // n'apparaît jamais deux fois, même si deux lectures la rendaient.
   const posees = new Set(places.map((p) => p.ligne.cle));
-  const restes = lignes.filter((l) => !posees.has(l.cle));
+  const vues = new Set<string>();
+  const restes = lignes.filter((l) => !posees.has(l.cle) && !vues.has(l.cle) && (vues.add(l.cle), true));
   const plafond = max === "toutes" ? restes.length + places.length : max;
   const resultat: { ligne: L; enPlace: P | null }[] = [];
   let i = 0;

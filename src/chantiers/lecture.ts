@@ -34,7 +34,8 @@ export type PageChantiers = {
   suite: boolean;
   /**
    * Clé de la place de la dernière ligne (suite_cle, migration 270000) : passée en apresCle, elle donne la page suivante même si
-   * la liste a changé entre-temps (aucun avis sauté ni revu). null si la base ne l'a pas rendue.
+   * la liste a changé entre-temps (pour une entreprise : ni avis sauté ni revu ; en « Toutes », un avis dont la meilleure note
+   * restante change peut revenir plus bas, ou ne se retrouver qu'au début). null si la base ne l'a pas rendue.
    */
   suiteCle?: string | null;
 };

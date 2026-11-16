@@ -26,10 +26,11 @@ test("l'adresse de Nouveau garde le filtre, la position, le nombre de lignes et 
   assert.equal(lienNouveau({ note: 4, a: 456, n: 100 }, "c1"), "/chantiers?etape=nouveau&note=4&a=456&n=100&entreprise=c1");
 });
 
-// Parcours complet de Nouveau, « Voir la suite » après « Voir la suite », comme la base le fait (suite par clé, migration
-// 270000) : une page = les avis encore dans la liste après la clé de place, dans l'ordre ; la clé rendue est la place de la
-// dernière ligne lue. Entre deux clics, des avis sont décidés ici (dans la fenêtre) et ailleurs (n'importe où, avant comme
-// après) : chaque avis resté dans la liste est vu une fois, aucun n'est sauté ni revu d'une fenêtre à l'autre.
+// Parcours complet de Nouveau pour une entreprise, « Voir la suite » après « Voir la suite », comme la base le fait (suite par
+// clé, migration 270000) : une page = les avis encore dans la liste après la clé de place, dans l'ordre (fixe pour une
+// entreprise : la note d'un avis ne change pas quand on décide les autres) ; la clé rendue est la place de la dernière ligne
+// lue. Entre deux clics, des avis sont décidés ici et ailleurs : chaque avis resté est vu, aucun n'est sauté ni revu. En
+// « Toutes », la note de tri d'un avis peut changer (meilleure note restante) : ce test ne le promet pas pour « Toutes ».
 function parcourir(total: number, ecarterTous: number, ailleursTous: number, nDepart = 50) {
   const ordre = Array.from({ length: total }, (_, i) => `a${i}`);
   const place = new Map(ordre.map((id, i) => [id, i]));
@@ -56,7 +57,7 @@ function parcourir(total: number, ecarterTous: number, ailleursTous: number, nDe
   return { restants: ordre.filter((id) => !decides.has(id)), vus, revus };
 }
 
-test("Nouveau parcouru en entier, des avis décidés ici et ailleurs : chaque avis restant vu, aucun sauté ni revu", () => {
+test("Nouveau d'une entreprise parcouru en entier, des avis décidés ici et ailleurs : chaque avis restant vu, aucun sauté ni revu", () => {
   for (const [ici, ailleurs] of [[9, 97], [7, 41], [13, 400]]) {
     const { restants, vus, revus } = parcourir(1317, ici, ailleurs);
     assert.deepEqual(restants.filter((id) => !vus.has(id)), [], `aucun avis sauté (${ici}, ${ailleurs})`);

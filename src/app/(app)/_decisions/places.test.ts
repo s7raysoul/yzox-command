@@ -23,3 +23,12 @@ test("à trier : trois places, la ligne décidée reste où elle était, la suiv
 test("une ligne décidée posée au-delà du plafond reste visible au bout", () => {
   assert.deepEqual(cles(placerLignes([l("A")], [{ ligne: l("Z"), index: 5 }], 3)), ["A", "Z*"]);
 });
+
+test("fusion par clé : un avis gardé pour une entreprise, redescendu plus bas à la relecture (« Toutes »), n'est jamais affiché deux fois", () => {
+  // A (noté 5 pour Carrelage seule) gardé pour Carrelage : il reste à trier pour les autres, sa note retombe, la relecture le
+  // remet après C ; tant que son message est là, il reste à sa place et n'est pas répété plus bas.
+  const places = [{ ligne: l("A"), index: 0 }];
+  assert.deepEqual(cles(placerLignes([l("B"), l("C"), l("A"), l("D")], places, "toutes")), ["A*", "B", "C", "D"]);
+  // Une même clé rendue deux fois par des lectures : une seule ligne.
+  assert.deepEqual(cles(placerLignes([l("B"), l("B"), l("C")], [], "toutes")), ["B", "C"]);
+});

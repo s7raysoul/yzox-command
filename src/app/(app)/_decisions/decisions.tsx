@@ -208,6 +208,12 @@ export function Decisions({
   const [aReprendre, setAReprendre] = useState<{ ligne: LigneChantier; reprise: Reprise } | null>(null);
   const derniersAppuis = useRef(new Map<string, number>());
   const jetons = useRef(0);
+  // Verrou immédiat par ligne pendant une écriture : deux appuis dans le même instant (avant que l'écran ne se redessine et ne
+  // cache ✕ ✓ ou ne ferme le panneau) n'envoient jamais deux fois le même geste. Un geste rejoué en « Toutes » répondrait
+  // « Toutes avaient déjà décidé », sans « Annuler », alors que le premier a écrit.
+  const enVol = useRef(new Set<string>());
+  const prendre = useCallback((cle: string) => (enVol.current.has(cle) ? false : (enVol.current.add(cle), true)), []);
+  const rendre = useCallback((cle: string) => void enVol.current.delete(cle), []);
 
   const parId = useMemo(() => new Map(entreprises.map((e) => [e.id, e])), [entreprises]);
   const nomsDe = useCallback((ids: readonly string[]) => ids.flatMap((id) => (parId.has(id) ? [parId.get(id)!.court] : [])), [parId]);
@@ -314,10 +320,14 @@ export function Decisions({
     }) => {
       const { ligne, liste, index, decision, texte } = args;
       const cle = ligne.cle;
+      if (!prendre(cle)) return;
       const jeton = ++jetons.current;
       direErreur(cle, null);
       poser({ ligne, liste, decision, index, entreprises: args.entreprises, pile: [], jeton, enCours: true });
-      const promesse = args.ecrire().catch((): Resultat => ({ error: RESEAU, reseau: true }));
+      const promesse = args
+        .ecrire()
+        .catch((): Resultat => ({ error: RESEAU, reseau: true }))
+        .finally(() => rendre(cle));
       let annule = false;
       // Le message de cette décision remplacé par un mot plus juste (avis du serveur) : sa fin ne retire pas la ligne.
       let ignorerFin = false;
@@ -390,7 +400,7 @@ export function Decisions({
         }
       });
     },
-    [annoncer, annulerLigne, direErreur, majSi, montrer, noms, poser, retirerSi, router],
+    [annoncer, annulerLigne, direErreur, majSi, montrer, noms, poser, prendre, rendre, retirerSi, router],
   );
 
   const garderPour = useCallback(
@@ -469,13 +479,15 @@ export function Decisions({
     async (ligne: LigneChantier, reprise: Reprise) => {
       if (!ligne.projectId) return;
       const cle = ligne.cle;
-      if (reprises.has(cle)) return;
+      if (reprises.has(cle) || !prendre(cle)) return;
       setReprises((m) => new Set(m).add(cle));
       direErreur(cle, null);
       const projectId = ligne.projectId;
       // L'annonce : exactement ce que l'écran a montré (la décision, les lettres et offres comptées dans le panneau).
       const annonce = { decidedAt: reprise.decidedAt, decisions: reprise.decisions, pour: reprise.pour, brouillons: reprise.brouillons, messages: reprise.messages };
-      const r = await remettreATrier(projectId, annonce, idEntrepriseChoisie).catch(() => ({ error: RESEAU }) as const);
+      const r = await remettreATrier(projectId, annonce, idEntrepriseChoisie)
+        .catch(() => ({ error: RESEAU }) as const)
+        .finally(() => rendre(cle));
       setReprises((m) => {
         const suite = new Set(m);
         suite.delete(cle);
@@ -490,7 +502,7 @@ export function Decisions({
       }
       router.refresh();
     },
-    [direErreur, idEntrepriseChoisie, montrer, reprises, router],
+    [direErreur, idEntrepriseChoisie, montrer, prendre, rendre, reprises, router],
   );
 
   const reprendre = useCallback<Contexte["reprendre"]>(
@@ -570,6 +582,7 @@ export function Decisions({
     const adopte = (u: TriageUndo): TriageUndo => (lettresDepuis ? { ...u, lettresDepuis } : u);
     const projectId = ligne.projectId!;
     const cle = ligne.cle;
+    if (!prendre(cle)) return;
     const place = { ligne, liste, index };
     const jeton = ++jetons.current;
     direErreur(cle, null);
@@ -593,7 +606,9 @@ export function Decisions({
             }
             return garde;
           })()
-    ).catch((): Resultat => ({ error: RESEAU, reseau: true }));
+    )
+      .catch((): Resultat => ({ error: RESEAU, reseau: true }))
+      .finally(() => rendre(cle));
     let annule = false;
     const annuler = async () => {
       annule = true;

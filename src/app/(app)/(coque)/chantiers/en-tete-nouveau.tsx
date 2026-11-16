@@ -36,9 +36,12 @@ export const NOUVEAU_MAX = 500;
 
 /**
  * La page suivante de Nouveau (lot 13, suite par clé de la migration 270000). Sous 500 lignes, la page s'allonge depuis le
- * même départ (même position ou même clé) : la base relit la liste telle qu'elle est, rien n'est sauté. Au-delà, la suite
- * repart après la dernière ligne lue (suite_cle) : la base donne la page suivante même si la liste a changé entre-temps, ici
- * ou ailleurs (aucun avis sauté ni revu). Sans clé rendue (ancienne base), la suite repart de la position atteinte.
+ * même départ (même position ou même clé) : la base relit la liste telle qu'elle est. Au-delà, la suite repart après la
+ * dernière ligne lue (suite_cle), même si la liste a changé entre-temps, ici ou ailleurs. Pour une entreprise, ni avis sauté ni
+ * avis revu. En « Toutes », la note de tri d'un avis est la meilleure parmi les entreprises encore à trier : si elle baisse
+ * (une entreprise a décidé), l'avis peut revenir plus bas ; si elle monte, il ne se retrouve qu'en repartant du début de la
+ * liste. Une même ligne n'est jamais montrée deux fois à l'écran (placerLignes fusionne par clé). Sans clé rendue (ancienne
+ * base), la suite repart de la position atteinte.
  */
 export function suiteNouveau({ a, apres, n, lues, suiteCle }: { a: number; apres: string | null; n: number; lues: number; suiteCle: string | null }): {
   a: number;

@@ -3,7 +3,7 @@
 import { FileX } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Bouton } from "@/kit/bouton";
 import { cn } from "@/kit/cn";
 import { useMessage } from "@/kit/message";
@@ -54,6 +54,7 @@ export function EcarterSousNote({ choisie }: { choisie: EntrepriseDuGeste | null
   const [ecriture, setEcriture] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
   const [incertain, setIncertain] = useState(false);
+  const enVol = useRef(false);
 
   const compter = useCallback(
     async (note: number, avis: string | null = null) => {
@@ -83,7 +84,9 @@ export function EcarterSousNote({ choisie }: { choisie: EntrepriseDuGeste | null
   }
 
   async function ecarter() {
-    if (!choisie || !compte) return;
+    // Un seul envoi, même pour deux appuis dans le même instant (avant que le bouton ne passe « en cours »).
+    if (!choisie || !compte || enVol.current) return;
+    enVol.current = true;
     setEcriture(true);
     setErreur(null);
     setIncertain(false);
@@ -94,6 +97,7 @@ export function EcarterSousNote({ choisie }: { choisie: EntrepriseDuGeste | null
       verifierEcartSousNote(choisie.id, compte.note, gestesAvant).catch((): Refus => ({ ok: false, error: ECART_INCERTAIN, code: null, incertain: true })),
     );
     setEcriture(false);
+    enVol.current = false;
     if (!r.ok) {
       // La liste a changé entre le compte et le clic : rien n'a été écrit ; on le dit et le panneau relit le nombre.
       if (r.listeChangee) return void compter(compte.note, r.error);
@@ -231,12 +235,17 @@ export function EcartsEnBloc({ ecarts, noms }: { ecarts: EcartAffiche[]; noms: R
   const montrer = useMessage();
   const [enCours, setEnCours] = useState<string | null>(null);
   const [erreur, setErreur] = useState<{ geste: string; texte: string } | null>(null);
+  // Un seul envoi par geste, même pour deux appuis dans le même instant (le second dirait « Rien à annuler »).
+  const enVol = useRef(new Set<string>());
   if (ecarts.length === 0) return null;
   async function annuler(e: EcartAffiche) {
+    if (enVol.current.has(e.geste)) return;
+    enVol.current.add(e.geste);
     setEnCours(e.geste);
     setErreur(null);
     const r = await annulerEcartSousNote(e.geste).catch(() => ({ error: "La réponse n'est pas arrivée : rechargez la page." }) as { error?: string; n?: number });
     setEnCours(null);
+    enVol.current.delete(e.geste);
     if (r.error) return setErreur({ geste: e.geste, texte: r.error });
     montrer(`Écart annulé : ${r.n ?? e.restants} avis reviennent dans Nouveau pour ${noms[e.entreprise] ?? "l'entreprise"}`);
     router.refresh();
