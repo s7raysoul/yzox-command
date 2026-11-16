@@ -14,13 +14,11 @@ import { OptionLien, Panneau } from "@/kit/panneau";
 import { Pastille } from "@/kit/pastille";
 import { deNom } from "@/lettres/mots";
 import { formatChf } from "@/offers/outcomes";
-import { formatQuantity } from "@/estimates/numbers";
 import { FACONS_DEPOT, gesteBordereau, texteFacon, texteReste, type PosteVu } from "@/offres/bordereau";
 import { texteSerie } from "@/offres/bordereau-ecran";
 import { formulaireCorrection } from "@/lettres/correction";
 import { shortDate } from "@/lib/format";
 import { markDraftSent, saveDraft, sendDraftFromList } from "@/app/(app)/(coque)/projets/[id]/offre/actions";
-import { updateEstimatePrices } from "@/app/(app)/(coque)/projets/[id]/estimate-actions";
 import { deposerOffre, retirerDepot } from "@/app/(app)/_offre/actions";
 import { choisirSerie, relancerLeChiffrage } from "@/app/(app)/_bordereau/actions";
 import { lireEtatDeLaLettre, noterOuverteDansLaMessagerie } from "@/app/(app)/_lettres/actions";
@@ -29,6 +27,7 @@ import type { Trou } from "@/offers/holes";
 import type { Connu } from "@/lettres/passages";
 import { avecRetour } from "@/lettres/retour";
 import { AjouterReference } from "@/app/(app)/_offre/ajouter-reference";
+import { PostesSansPrix } from "@/app/(app)/_offre/postes-sans-prix";
 import { CarteCtx, PanneauTrou, Paragraphes } from "../../lettre/[companyId]/ecran-lettre";
 
 // L'écran « L'offre » côté navigateur (lot 4) : le délai et ce qui reste, le dossier, le bordereau à chiffrer (au téléphone :
@@ -540,7 +539,7 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
           <p className="px-[18px] pb-2 text-second text-encre-2 lg:hidden">Sans les postes sans prix.</p>
           {/* Au téléphone : les postes sans prix à chiffrer sur place ; le tableau entier est sur ordinateur. */}
           <div className="lg:hidden">
-            {!fige && b.sansPrix.length > 0 && <PostesSansPrix estimateId={b.id} lu={b.lu} postes={b.sansPrix} total={b.resume.sansPrix} />}
+            {!fige && b.sansPrix.length > 0 && <PostesSansPrix estimateId={b.id} lu={b.lu} postes={b.sansPrix} />}
             <div className="px-[18px] pb-1">
               <Link href={`/chantiers/${d.projectId}/offre/${d.companyId}/bordereau`} className="inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
                 {`Voir tous les postes (${b.resume.postes})`}
@@ -663,87 +662,6 @@ function Chiffre({ grand, petit, presse = false }: { grand: string; petit: strin
     <div className={cn("rounded-tuile px-3 py-2.5", presse ? "bg-presse-fond text-presse" : "bg-carte-2")}>
       <p className="text-[22px] leading-tight font-extrabold">{grand}</p>
       <p className={cn("text-second leading-tight", presse ? "" : "text-encre-2")}>{petit}</p>
-    </div>
-  );
-}
-
-/** Les postes sans prix, chiffrés sur place (updateEstimatePrices : seuls ces prix-là sont envoyés ; le chiffrage seul change). */
-function PostesSansPrix({ estimateId, lu, postes, total }: { estimateId: string; /** La date du chiffrage affiché : s'il a été refait entre-temps, rien n'est écrit. */ lu: string; postes: PosteVu[]; /** Tous les postes sans prix (la liste en montre 30 au plus). */ total: number }) {
-  const router = useRouter();
-  const montrer = useMessage();
-  const [valeurs, setValeurs] = useState<Record<string, string>>({});
-  const [erreur, setErreur] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
-  const remplis = Object.entries(valeurs).filter(([, v]) => v.trim() !== "");
-
-  function enregistrer() {
-    const form = new FormData();
-    // Chaque prix se rattache à son poste par sa clé (feuille et ligne), jamais par son rang ; « lu » date le chiffrage affiché.
-    form.set("lu", lu);
-    for (const [cle, v] of remplis) form.set(`price_${cle}`, v.trim());
-    startTransition(async () => {
-      let r;
-      try {
-        r = await updateEstimatePrices(estimateId, null, form);
-      } catch {
-        r = { error: "Pas de réseau : les prix ne sont pas enregistrés. Réessayez." };
-      }
-      if (r?.error) {
-        setErreur(r.error);
-        return;
-      }
-      setErreur(null);
-      setValeurs({});
-      montrer(`${remplis.length} prix enregistré${remplis.length > 1 ? "s" : ""} pour cette offre.`);
-      router.refresh();
-    });
-  }
-
-  return (
-    <div className="border-t border-filet pt-1">
-      <p className="px-[18px] pt-2 text-courant font-bold">{total > postes.length ? `Les ${postes.length} premiers postes sans prix, sur ${total}` : "Les postes sans prix"}</p>
-      <ul>
-        {postes.map((p) => (
-          <li key={p.index} className="border-b border-filet px-[18px] py-2.5 last:border-b-0">
-            <p className="text-courant font-semibold">{[p.position, p.designation].filter(Boolean).join(" · ")}</p>
-            <div className="mt-1 flex items-center justify-between gap-3">
-              <span className="text-second text-encre-2">{`${formatQuantity(p.quantity)} ${p.unit ?? ""}`.trim()}</span>
-              <label className="flex items-center gap-2">
-                <span className="sr-only">{`Prix unitaire de ${p.position ?? `la ligne ${p.row}`}`}</span>
-                <input
-                  inputMode="decimal"
-                  placeholder="Prix CHF"
-                  value={valeurs[p.cle] ?? ""}
-                  onChange={(e) => setValeurs({ ...valeurs, [p.cle]: e.target.value })}
-                  // Entrée enregistre les prix saisis (étape 9, N12).
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.nativeEvent.isComposing && remplis.length > 0) {
-                      e.preventDefault();
-                      enregistrer();
-                    }
-                  }}
-                  enterKeyHint="done"
-                  className="min-h-12 w-32 rounded-[12px] border-[1.5px] border-presse-point bg-carte px-3 text-right text-[16px] text-encre"
-                />
-              </label>
-            </div>
-            <p className="mt-0.5 text-second text-presse">Rien d&apos;équivalent dans votre bibliothèque : à chiffrer.</p>
-          </li>
-        ))}
-      </ul>
-      {erreur && (
-        <p role="alert" className="px-[18px] text-second font-semibold text-erreur">
-          {erreur}
-        </p>
-      )}
-      {total > postes.length && <p className="px-[18px] pt-1 text-second text-encre-2">{`Les ${total - postes.length} autres sont dans « Voir tous les postes », juste dessous.`}</p>}
-      {remplis.length > 0 && (
-        <div className="px-3.5 py-2">
-          <Bouton large onClick={enregistrer} enCours={pending}>
-            {`Enregistrer ${remplis.length} prix`}
-          </Bouton>
-        </div>
-      )}
     </div>
   );
 }

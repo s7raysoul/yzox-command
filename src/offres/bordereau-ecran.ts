@@ -52,3 +52,13 @@ export function suitesDeRelance(l: { parEmail: boolean; reponse: string | null; 
   if (l.reponse && l.reponse !== "pas_joint" && l.reponse !== "en_attente") return [];
   return [...(l.telephone?.trim() ? (["appeler"] as const) : []), ...(l.deuxiemeLettrePossible ? (["deuxiemeLettre"] as const) : [])];
 }
+
+/** La barre collée en bas des prix tapés (étape 14, G4) : « 2 prix à enregistrer · Enregistrer ». */
+export function texteAEnregistrer(n: number): string {
+  return `${n} prix à enregistrer · Enregistrer`;
+}
+
+/** La ligne de l'offre qui mène aux postes à chiffrer (étape 14, G6) : « 30 postes à chiffrer » ; null : aucun. */
+export function texteAChiffrer(n: number): string | null {
+  return n <= 0 ? null : `${n} ${n > 1 ? "postes" : "poste"} à chiffrer`;
+}

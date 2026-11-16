@@ -25,3 +25,11 @@ test("étape 14 (4) : une lettre postée sans réponse propose de l'appeler quan
   assert.deepEqual(suitesDeRelance({ parEmail: false, reponse: "visite", telephone: "021", deuxiemeLettrePossible: true }), []);
   assert.deepEqual(suitesDeRelance({ parEmail: true, reponse: null, telephone: "021", deuxiemeLettrePossible: true }), []);
 });
+
+test("étape 14 (5, 6) : la barre des prix tapés, et la ligne qui mène aux postes à chiffrer", async () => {
+  const { texteAEnregistrer, texteAChiffrer } = await import("./bordereau-ecran");
+  assert.equal(texteAEnregistrer(2), "2 prix à enregistrer · Enregistrer");
+  assert.equal(texteAChiffrer(30), "30 postes à chiffrer");
+  assert.equal(texteAChiffrer(1), "1 poste à chiffrer");
+  assert.equal(texteAChiffrer(0), null);
+});
