@@ -1572,6 +1572,9 @@ isOneToOne: true
               "a_relire": boolean,"a_rendre": boolean,"architecte": string,"blocage": string,"canton": string,"cle": string,"client": string,"commune": string,"company_ids": (string)[],"delai_offre_heure": string,"delai_offre_jour": string,"devis_a_completer": boolean,"devis_a_envoyer": boolean,"devis_ht": number,"devis_numero": string,"devis_prix_manquants": number,"devis_statut": string,"devis_ttc": number,"echeance_at": string,"echeance_on": string,"echeance_type": string,"en_attente_infos": boolean,"encore_a_trier": boolean,"encore_a_trier_pour": (string)[],"entre_le": string,"etape": string,"fin_proche": boolean,"hors_rail": string,"inquiry_end": string,"lettre_id": string,"lettre_sorte": string,"liasse_regle": string,"listes": (string)[],"manque_destinataire": boolean,"manque_fiche": number,"manque_texte": number,"message_client": boolean,"message_client_depuis": string,"message_client_devis": string,"messages_clients": number,"note_tri": number,"nouveau_du_matin": boolean,"offer_deadline": string,"offre_gardee": boolean,"prix_manquants": number,"prochain_delai": string,"project_id": string,"questions_a_envoyer": boolean,"questions_on": string,"quote_id": string,"rang": number,"relance_a_faire": boolean,"relance_on": string,"sent_via": string,"sorte": string,"sous_etat": string,"taille": string,"titre": string,"tri": string,"trous": number
             }[]
                            },
+"chiffrage_reserver":
+{ Args: { "p_company": string,"p_project": string,"p_serie_empreinte"?: string }; Returns: boolean
+                           },
 "cle_texte":
 { Args: { "p_texte": string }; Returns: string
                            },
@@ -1613,6 +1616,11 @@ isOneToOne: true
 "dossier_series_a_nettoyer":
 { Args: { "p_jours"?: number }; Returns: {
               "id": string,"path": string,"project_id": string
+            }[]
+                           },
+"dossier_series_orphelins":
+{ Args: { "p_age"?: string }; Returns: {
+              "depose_le": string,"path": string,"project_id": string
             }[]
                            },
 "draft_holes":
