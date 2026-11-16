@@ -76,9 +76,14 @@ begin
     (8, 'Nous sommes une entreprise familiale établie à [à compléter : localité].'),
     (9, 'MS Exemple, basée à [à compléter], intervient.')
   ) x(n, t)
+  -- 20261116200000 : « Entreprise de <métier> basée à » seulement avec le métier de l'entreprise de la lettre (ici, aucun).
   cross join lateral public.content_holes(jsonb_build_object('email_subject', 'x', 'email_body', E'Madame, Monsieur,\n\n' || x.t), 'prise_de_contact') h;
-  assert v = '[[1, "localite"], [2, null], [3, null], [4, null], [5, "localite"], [6, null], [7, "localite"], [8, "localite"], [9, null]]'::jsonb,
+  assert v = '[[1, null], [2, null], [3, null], [4, null], [5, "localite"], [6, null], [7, "localite"], [8, "localite"], [9, null]]'::jsonb,
     format('basée à : %s', v);
+  -- Avec le métier de l'entreprise (« carrelage ») : relié.
+  assert (select h.champ_fiche from public.content_holes(jsonb_build_object('email_subject', 'x',
+    'email_body', E'Madame, Monsieur,\n\nEntreprise de carrelage basée à [à compléter : localité], nous intervenons.'),
+    'prise_de_contact', 'email', null, 'FS Carrelage Pose de carrelage sols et murs') h) = 'localite', 'métier de l''entreprise';
 end;
 $$;
 
