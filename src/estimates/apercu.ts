@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { formatQuantity } from "./numbers";
-import type { ColonneLue, EstimatePosition, LectureBordereau } from "./positions";
+import { ditUnSecondPrix, type ColonneLue, type EstimatePosition, type LectureBordereau } from "./positions";
 import type { BordereauRempli } from "./remplir";
 
 // L'aperçu du bordereau (lot 4, relecture du 16.11.2026) : ce que l'application a compris du fichier de l'adjudicateur, montré
@@ -176,8 +176,6 @@ function titreDuChapitre(context: string | null): string {
 /** Le rang d'une colonne d'après sa lettre (A : 1, Z : 26, AA : 27). */
 const rangDeLettre = (lettre: string) => [...lettre.toUpperCase()].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
 
-/** « Pose », « MO », « Main-d'œuvre » : une colonne de second prix par poste, juste après le prix. */
-const SECOND_PRIX = /^(pose|mo|m\.\s?o\.?|main[\s-]*d['’]?\s*(œ|oe)uvre)$/i;
 
 /**
  * L'en-tête qui suit la colonne du prix, ou la sous-ligne d'en-tête au-dessus de la colonne du prix ou de la suivante, s'il dit
@@ -188,8 +186,8 @@ function secondPrixApres(prix: ColonneLue | null, entetes: readonly ColonneLue[]
   const rang = rangDeLettre(prix.lettre);
   const texteDe = (c: ColonneLue | undefined) => c?.entete.trim().replace(/\s+/g, " ") ?? "";
   const enTete = texteDe(entetes.find((e) => rangDeLettre(e.lettre) === rang + 1));
-  if (SECOND_PRIX.test(enTete)) return `une colonne « ${enTete} » suit le prix : vérifiez qu'il n'y a pas deux prix par poste.`;
-  const dessous = sousLigne.map(texteDe).find((t, i) => SECOND_PRIX.test(t) && [rang, rang + 1].includes(rangDeLettre(sousLigne[i].lettre)));
+  if (ditUnSecondPrix(enTete)) return `une colonne « ${enTete} » suit le prix : vérifiez qu'il n'y a pas deux prix par poste.`;
+  const dessous = sousLigne.map(texteDe).find((t, i) => ditUnSecondPrix(t) && [rang, rang + 1].includes(rangDeLettre(sousLigne[i].lettre)));
   return dessous ? `la sous-ligne d'en-tête dit « ${dessous} » au-dessus du prix : vérifiez qu'il n'y a pas deux prix par poste.` : null;
 }
 

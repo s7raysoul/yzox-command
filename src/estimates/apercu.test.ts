@@ -511,3 +511,37 @@ test("S5 (classeur N2) : « Fourniture | Pose » loin sous l'en-tête : alerte, 
   const non = remplirBordereau({ fichier: data, nom: "serie.xlsx", postes, lecture, confirmation: confirmerTout(apercu, lecture, (r) => (r === 1 ? "non" : "oui")) });
   assert.deepEqual([...new Set(non.mis.map((m) => m.feuille))], ["Lot 2"]);
 });
+
+test("M4 : « Fourniture | Pose » plus bas, dans ses formes courantes : alerte ; une désignation ordinaire ou une phrase : pas d'alerte", async () => {
+  const { ditUnSecondPrix, lettresFourniturePose } = await import("./positions");
+  for (const t of ["Prix fourniture", "PU pose", "Fourn.", "Fourniture HT", "Pose HT", "Mat.", "MO", "M.O.", "Main-d'œuvre", "main d’oeuvre", "Fournitures"]) assert.ok(ditUnSecondPrix(t), t);
+  for (const t of ["Pose de carrelage collé sur chape ciment, joints compris", "Prix unitaire", "Montant", "Total HT", "Rabais", "Imposé", "Posé selon plan n° 12 du dossier d'appel d'offres", "", null]) assert.ok(!ditUnSecondPrix(t), String(t));
+  assert.ok(lettresFourniturePose("F", "P") && lettresFourniturePose("f.", "p."));
+  assert.ok(!lettresFourniturePose("F", "") && !lettresFourniturePose("P", "F"));
+  // Dans une feuille : chaque forme, une ligne qui n'est pas un poste, entre l'en-tête et le dernier poste.
+  const feuille = (sous: string) => {
+    let rows = entete() + ligne(2, texte("B2", "[Essai] Chapitre 1")) + poste(3) + poste(4) + ligne(5, sous);
+    for (let r = 6; r <= 9; r++) rows += poste(r);
+    return F(rows);
+  };
+  for (const [nom, sous] of [
+    ["Prix fourniture | PU pose", texte("E5", "Prix fourniture") + texte("F5", "PU pose")],
+    ["Fourn. | Pose", texte("E5", "Fourn.") + texte("F5", "Pose")],
+    ["Fourniture HT | Pose HT", texte("E5", "Fourniture HT") + texte("F5", "Pose HT")],
+    ["F | P", texte("E5", "F") + texte("F5", "P")],
+  ] as const) {
+    const { postes, lecture } = await lire(feuille(sous));
+    assert.deepEqual(apercuBordereau(lecture, postes).feuilles[0].lignesDeuxPrix.map((l) => l.ligne), [5], nom);
+  }
+  for (const [nom, sous] of [
+    // Une désignation ordinaire dans la colonne des désignations : jamais.
+    ["« Pose de carrelage » en désignation", texte("B5", "[Essai] Pose de carrelage collé, joints compris")],
+    ["« Pose » seul en désignation", texte("B5", "Pose")],
+    // Une phrase dans la colonne du prix (une remarque), « F » seul : non plus.
+    ["une phrase dans la colonne du prix", texte("E5", "Pose et fourniture selon descriptif général du lot")],
+    ["« F » seul", texte("E5", "F")],
+  ] as const) {
+    const { postes, lecture } = await lire(feuille(sous));
+    assert.deepEqual(apercuBordereau(lecture, postes).feuilles[0].lignesDeuxPrix, [], nom);
+  }
+});

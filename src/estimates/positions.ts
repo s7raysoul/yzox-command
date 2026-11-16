@@ -90,8 +90,32 @@ export type FeuilleLue = {
   lignesDeuxPrix?: { ligne: number; textes: ColonneLue[] }[];
 };
 
-/** Un mot de second prix par poste, dans une ligne d'en-tête ou au-dessus des colonnes du prix. */
-export const MOT_DE_SECOND_PRIX = /^(pose|mo|m\.?\s?o\.?|main[\s-]*d['’]?\s*(œ|oe)uvre|fournitures?|mat\.?|mat[ée]riel|mat[ée]riaux)$/i;
+/** Un mot de second prix par poste (« Fourniture », « Pose », « MO », « Main-d'œuvre », « Mat. »), abréviations comprises. */
+const MOT_DE_SECOND_PRIX = /^(fournitures?|fourn\.?|fournit\.?|fourni\.?|pose|mo|m\.o\.?|maindoeuvre|mat\.?|mat[ée]riel|mat[ée]riaux)$/i;
+/** Au-delà, ce n'est plus un en-tête de colonne mais une phrase (une désignation, une remarque) : pas d'alerte. */
+const CASE_COURTE = 30;
+
+/**
+ * La case dit-elle un second prix par poste ? Le mot est cherché dans la case (« Prix fourniture », « PU pose », « Fourn. »,
+ * « Fourniture HT », « Pose HT »), seulement dans une case courte (au plus 30 caractères et quatre mots : une désignation
+ * comme « Pose de carrelage collé sur chape… » n'en est pas une). Module pur.
+ */
+export function ditUnSecondPrix(texte: string | null | undefined): boolean {
+  const t = (texte ?? "").trim().replace(/\s+/g, " ");
+  if (!t || t.length > CASE_COURTE) return false;
+  const mots = t
+    .toLowerCase()
+    .replace(/main[\s-]*d['’]?\s*(œ|oe)uvre/g, "maindoeuvre")
+    .split(/[\s/|,;:()[\]+-]+/)
+    .filter(Boolean);
+  return mots.length <= 4 && mots.some((m) => MOT_DE_SECOND_PRIX.test(m));
+}
+
+/** « F » et « P » (ou « Fourn. » et « P »…) seuls, côte à côte dans la colonne du prix et la suivante : fourniture et pose. */
+export function lettresFourniturePose(a: string | null | undefined, b: string | null | undefined): boolean {
+  const seule = (x: string | null | undefined) => (x ?? "").trim().toLowerCase().replace(/\.$/, "");
+  return seule(a) === "f" && seule(b) === "p";
+}
 
 /**
  * La lecture d'un bordereau, gardée avec le chiffrage (dans le JSON des postes, sur le premier) : le fichier lu (nom,
@@ -568,7 +592,10 @@ export function parsePositionsDuClasseur(feuilles: Feuille[]): LectureClasseur {
       for (let r = header.row + 1; r < dernier - 1 && lignesDeuxPrix.length < 3; r++) {
         if (postes.has(r + 1) || r + 1 === ligneSous) continue;
         const cases = feuille.rows[r] ?? [];
-        if (![prix, prix + 1].some((i) => MOT_DE_SECOND_PRIX.test((cases[i] ?? "").trim().replace(/\s+/g, " ")))) continue;
+        // Seulement la colonne du prix et la suivante (jamais celle des désignations, de la quantité, de l'unité).
+        const autres = new Set([columns.designation, columns.quantity, columns.unit, columns.position].filter((x): x is number => x !== undefined));
+        const visees = [prix, prix + 1].filter((i) => !autres.has(i));
+        if (!visees.some((i) => ditUnSecondPrix(cases[i])) && !lettresFourniturePose(cases[prix], cases[prix + 1])) continue;
         lignesDeuxPrix.push({ ligne: r + 1, textes: cases.flatMap((t, i) => ((t ?? "").trim() ? [{ lettre: lettreDe(i), entete: (t ?? "").trim() }] : [])) });
       }
     }
