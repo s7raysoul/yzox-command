@@ -29,13 +29,14 @@ import { quoteEmail } from "@/quotes/email";
 import { QUOTE_STALE_MS, SITN_PLAN_NAME } from "@/quotes/limits";
 import { readPositions, type QuotePosition } from "@/quotes/positions";
 import { signerMatches } from "@/quotes/presign";
-import { linkSendLock } from "@/quotes/send";
+import { linkSendLock, quoteSendPending } from "@/quotes/send";
 import { pickQuoteSite } from "@/quotes/site";
 import { clientLabel } from "@/today/rules";
 import { PageHeader } from "../../../../page-header";
 import { AutoRefresh } from "./auto-refresh";
 import { ClientActivity, type ClientActivityData } from "./client-activity";
 import { DeleteQuoteButton } from "./delete-quote-button";
+import { EnvoiEnSuspens } from "./envoi-en-suspens";
 import { QuoteEditor, type EditorPosition } from "./quote-editor";
 import { CopyShareLink } from "./send-quote-dialog";
 import type { QuoteSiteRowData } from "./site-row";
@@ -123,7 +124,7 @@ export default async function QuotePage({
   // Devis créés en même temps pour d'autres entreprises (mêmes plans, mêmes travaux).
   // Envoyé par e-mail ou par un lien de l'espace client : consultations, questions et preuve d'acceptation.
   const clientLink = quote.status === "done" && hasClientLink(quote);
-  const [mail, { data: linkedRows }, libraryPrices, { data: messages }, { data: acceptance }, { data: signature }] = await Promise.all([
+  const [mail, { data: linkedRows }, libraryPrices, { data: messages }, { data: acceptance }, { data: signature }, pending] = await Promise.all([
     quote.status === "done" ? mailSettingsSummary(company.id) : null,
     quote.group_id
       ? supabase
@@ -157,6 +158,8 @@ export default async function QuotePage({
     quote.status === "done"
       ? supabase.from("company_signatures").select("signer_name, presign_quotes").eq("company_id", company.id).maybeSingle()
       : { data: null },
+    // E-mail du devis réservé, en route ou jamais confirmé (lu après le contrôle d'accès ci-dessus, clé de service).
+    quote.status === "done" ? quoteSendPending(quote.id) : null,
   ]);
   const presignName =
     signature?.presign_quotes && company.signatory_name && signerMatches(signature.signer_name, company.signatory_name)
@@ -348,6 +351,8 @@ export default async function QuotePage({
 
       {quote.status === "done" && (
         <>
+          {pending && <EnvoiEnSuspens quoteId={quote.id} etat={pending.etat} recipient={pending.recipient} />}
+
           {(quote.sent_at || quote.send_error || wonByHand) && (
             <div className="space-y-3">
               {quote.send_error && (

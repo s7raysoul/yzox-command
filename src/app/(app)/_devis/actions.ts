@@ -7,6 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID_RE } from "@/lib/validation";
 import { copierDevis } from "@/quotes/copie";
 import { avecPrix, corrigerLesPostes, enOption, sansLePoste } from "@/quotes/postes";
+import { abandonQuoteSend, confirmQuoteSent, resendQuote } from "@/quotes/send";
 import { resolveQuoteSite } from "@/quotes/site";
 
 // Actions serveur du devis pour les écrans v4 (lot 5). Chacune relit le devis avec la session de l'équipe et rend
@@ -65,4 +66,42 @@ export async function copierLeDevis(quoteId: string): Promise<ResultatDevis & { 
   rafraichir(copie.companyId, copie.quoteId);
   if (copie.projectId) revalidatePath(`/chantiers/${copie.projectId}`);
   return { message: "Copie créée : corrigez-la, puis envoyez-la au client pour qu'il la signe.", quoteId: copie.quoteId, companyId: copie.companyId };
+}
+
+/** Devis lisible par l'équipe (session) : son entreprise ; null sinon. Contrôle d'accès avant la clé de service. */
+async function entrepriseDuDevis(quoteId: string) {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(String(quoteId))) return null;
+  const { data } = await supabase.from("quotes").select("company_id").eq("id", quoteId).maybeSingle();
+  return data?.company_id ?? null;
+}
+
+/** Envoi non confirmé, première réponse : « Oui, il est parti » (la copie est dans la boîte). Noté envoyé à la date de l'envoi. */
+export async function confirmerLEnvoi(quoteId: string): Promise<ResultatDevis> {
+  const companyId = await entrepriseDuDevis(quoteId);
+  if (!companyId) return { error: "Devis introuvable." };
+  const r = await confirmQuoteSent(quoteId);
+  if (r.written) rafraichir(companyId, quoteId);
+  return { error: r.error, message: r.message };
+}
+
+/**
+ * Envoi non confirmé, deuxième réponse : « Renvoyer » le même e-mail (même lien, même PDF). L'écran demande d'abord
+ * confirmation avec la phrase de avertissementRenvoi (« Si le premier e-mail est en fait parti, … le recevra deux fois. »).
+ */
+export async function renvoyerLeDevis(quoteId: string): Promise<ResultatDevis> {
+  const companyId = await entrepriseDuDevis(quoteId);
+  if (!companyId) return { error: "Devis introuvable." };
+  const r = await resendQuote(quoteId, companyId);
+  if (r.written) rafraichir(companyId, quoteId);
+  return { error: r.error, message: r.message };
+}
+
+/** Envoi non confirmé, troisième réponse : « Non, il n'est pas parti » (rien dans la boîte) ; le devis peut changer ou repartir. */
+export async function abandonnerLEnvoi(quoteId: string): Promise<ResultatDevis> {
+  const companyId = await entrepriseDuDevis(quoteId);
+  if (!companyId) return { error: "Devis introuvable." };
+  const r = await abandonQuoteSend(quoteId);
+  if (r.written) rafraichir(companyId, quoteId);
+  return { error: r.error, message: r.message };
 }

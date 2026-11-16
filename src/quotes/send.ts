@@ -9,12 +9,24 @@ import { mailSettingsSummary, sendCompanyEmail } from "@/mail/send";
 import { CLOSED_OUTCOMES } from "@/offers/outcomes";
 import { acceptUrl, newAcceptToken, storeSentPdf } from "./accept";
 import { hasLiveLink, type SentChannel } from "./channel";
-import { refusAuDepart, refusDeLaBase, type PosteSansPrix } from "./garde-envoi";
+import { DEVIS_SIGNE_ENVOI, refusAuDepart, refusDeLaBase, type PosteSansPrix } from "./garde-envoi";
+import {
+  abandonnerEnvoi,
+  confirmerEnvoi,
+  envoyerReserve,
+  etatReservation,
+  renvoyerEnvoi,
+  type Depot,
+  type Reservation,
+  type Transport,
+} from "./envoi-reserve";
 import { ACCEPT_LINK_MARKER } from "./email";
 import { quoteEmailHtml } from "./email-html";
 import { buildQuotePdf } from "./pdf";
 import { storeSentPresign } from "./presign";
 import { storeAcceptToken } from "./signals";
+import { encryptSecret } from "@/lib/crypto";
+import { ecritsDeLaRelance, refusDesCrochets } from "@/offers/crochets";
 import { resolveQuoteSite } from "./site";
 
 // Envoi d'un devis sur plans au client, par e-mail, par un lien de signature que le patron partage lui-même, ou remis en
@@ -48,6 +60,9 @@ type SentQuote = {
 export function linkSendLock(quote: { sent_at: string | null; outcome: string | null; accepted_at: string | null }): string | null {
   return refusAuDepart({ ...quote, positions: [] })?.error ?? null;
 }
+
+/** Refus d'un lien ou d'une remise en main propre pendant qu'un e-mail de ce devis est en route ou attend sa confirmation. */
+export const ENVOI_EN_SUSPENS = "Un envoi de ce devis par e-mail est en cours ou attend votre confirmation : répondez-y d'abord. Rien n'est parti.";
 
 /** Jours avant la prochaine action d'un devis envoyé sans fin de validité connue. */
 const QUOTE_NEXT_ACTION_DAYS = 5;
@@ -123,15 +138,110 @@ async function recordSent(
   return null;
 }
 
+/** Octets d'une colonne bytea, renvoyée par l'API en hexadécimal (« \\x2550… »). */
+function octets(hex: string) {
+  return Buffer.from(hex.replace(/^\\x/, ""), "hex");
+}
+
+/** Réservation lue en base (clé de service). */
+async function lireReservation(admin: SupabaseClient<Database>, quoteId: string): Promise<Reservation | null> {
+  const { data } = await admin.from("quote_send_reservations").select("*").eq("quote_id", quoteId).maybeSingle();
+  if (!data) return null;
+  return {
+    reservedAt: data.reserved_at,
+    version: data.version,
+    recipient: data.recipient,
+    subject: data.subject,
+    text: data.text_body,
+    html: data.html_body,
+    acceptTokenHash: data.accept_token_hash,
+    tokenEncrypted: data.token_encrypted,
+    acceptUntil: data.accept_until,
+    pdf: octets(data.pdf),
+    fileName: data.file_name,
+    presign:
+      data.presign_png && data.presign_name && data.presign_at
+        ? { png: octets(data.presign_png), name: data.presign_name, role: data.presign_role, at: data.presign_at }
+        : null,
+  };
+}
+
+/** La base de l'envoi réservé (src/quotes/envoi-reserve.ts), avec la clé de service. */
+export function depotDuDevis(admin: SupabaseClient<Database> = createAdminClient()): Depot {
+  return {
+    lire: (quoteId) => lireReservation(admin, quoteId),
+    async reserver(quoteId, p) {
+      const { data, error } = await admin.rpc("reserver_envoi_devis", {
+        p_quote_id: quoteId,
+        p_version: p.version,
+        p_recipient: p.recipient,
+        p_subject: p.subject,
+        p_text_body: p.text,
+        p_html_body: p.html,
+        p_accept_token_hash: p.acceptTokenHash,
+        p_token_encrypted: p.tokenEncrypted,
+        p_accept_until: p.acceptUntil,
+        p_pdf: `\\x${p.pdf.toString("hex")}`,
+        p_file_name: p.fileName,
+        ...(p.presign
+          ? { p_presign_png: `\\x${p.presign.png.toString("hex")}`, p_presign_name: p.presign.name, p_presign_role: p.presign.role ?? undefined, p_presign_at: p.presign.at }
+          : {}),
+      });
+      if (error || !data) return { error: { code: error?.code, message: error?.message ?? "réservation refusée" } };
+      return { reservedAt: data };
+    },
+    async liberer(quoteId, reservedAt) {
+      const { data } = await admin.from("quote_send_reservations").delete().eq("quote_id", quoteId).eq("reserved_at", reservedAt).select("quote_id");
+      return Boolean(data?.length);
+    },
+    async renouveler(quoteId, ancienne, nouvelle) {
+      const { data } = await admin.from("quote_send_reservations").update({ reserved_at: nouvelle }).eq("quote_id", quoteId).eq("reserved_at", ancienne).select("quote_id");
+      return Boolean(data?.length);
+    },
+    async noterEchec(quoteId, message) {
+      await admin.from("quotes").update({ send_error: message }).eq("id", quoteId);
+    },
+    async enregistrer(quoteId, r, messageId) {
+      const { data: quote } = await admin.from("quotes").select("id, version, total, client_email, sent_at, outcome, quoted_at").eq("id", quoteId).maybeSingle();
+      if (!quote) return "devis introuvable";
+      // PDF et jeton de cet envoi : la page du client sert ce PDF-là, les relances remettent ce lien. Ils ne font jamais
+      // échouer l'enregistrement (journal seulement) : l'e-mail est déjà parti.
+      await Promise.all([
+        storeSentPdf(quoteId, r.acceptTokenHash, r.pdf, r.fileName),
+        admin
+          .from("quote_accept_tokens")
+          .upsert({ quote_id: quoteId, accept_token_hash: r.acceptTokenHash, token_encrypted: r.tokenEncrypted, created_at: r.reservedAt })
+          .then(({ error }) => error && console.error(`Devis ${quoteId} : jeton du lien non gardé pour les relances`, error.message)),
+      ]);
+      await storeSentPresign(admin, quoteId, r.acceptTokenHash, r.presign);
+      // La version partie est celle de la réservation (le devis ne peut pas changer tant qu'elle existe).
+      const failed = await recordSent(
+        { ...quote, version: r.version },
+        { channel: "email", to: r.recipient, subject: r.subject, messageId, accept: { tokenHash: r.acceptTokenHash, until: r.acceptUntil } },
+        r.reservedAt,
+      );
+      if (failed) return failed;
+      await Promise.all([
+        admin.from("quote_send_reservations").delete().eq("quote_id", quoteId).eq("reserved_at", r.reservedAt),
+        resolveQuoteSite(admin, quoteId),
+      ]);
+      return null;
+    },
+  };
+}
+
 /**
- * Envoie le devis enregistré en PDF au client, depuis l'adresse de l'entreprise (copie cachée à cette adresse).
+ * Envoie le devis enregistré en PDF au client, depuis l'adresse de l'entreprise (copie cachée à cette adresse), réservé avant
+ * de partir (src/quotes/envoi-reserve.ts : un seul e-mail pour deux appuis, « Envoi non confirmé » après une erreur
+ * incertaine). Refusé avant tout : devis signé, perdu, poste sans prix, crochet resté dans l'objet ou le message.
  * `presign` : le devis part signé d'avance (signature active de l'entreprise, sinon sans), et la signature est figée avec
- * le PDF envoyé pour la page du client.
+ * le PDF envoyé pour la page du client. `envoyer` : le transport (les tests en passent un faux, jamais un envoi réel).
  */
 export async function sendQuote(
   supabase: SupabaseClient<Database>,
   quoteId: string,
   input: { to: string; subject: string; body: string; version: number; presign?: boolean },
+  { envoyer = sendCompanyEmail as Transport, depot = depotDuDevis() }: { envoyer?: Transport; depot?: Depot } = {},
 ): Promise<Result> {
   const to = input.to.trim();
   const subject = input.subject.trim();
@@ -141,6 +251,9 @@ export async function sendQuote(
   if (subject.length > 200) return { error: "L'objet est trop long (200 caractères au maximum)." };
   if (!body) return { error: "Écrivez le message." };
   if (body.length > 10_000) return { error: "Le message est trop long (10 000 caractères au maximum)." };
+  // Aucun passage à compléter « […] » dans ce qui part ; seul le repère du lien est remplacé par l'application.
+  const crochets = refusDesCrochets(ecritsDeLaRelance(subject, body, ACCEPT_LINK_MARKER));
+  if (crochets) return { error: `${crochets} Rien n'est parti.` };
 
   // Le PDF envoyé porte la date d'envoi, et la signature d'avance celle-ci comme date de signature.
   const now = new Date();
@@ -167,36 +280,59 @@ export async function sendQuote(
     companyName: doc.companyName,
     options: doc.options.length,
   });
-
-  let messageId: string;
   let pdf: Buffer;
   try {
     pdf = await buildQuotePdf(doc);
-    messageId = await sendCompanyEmail(quote.company_id, {
-      to,
+  } catch (e) {
+    return { error: `Le devis n'est pas parti : PDF impossible à créer (${(e as Error).message}).` };
+  }
+
+  return envoyerReserve(
+    depot,
+    envoyer,
+    quote.id,
+    quote.company_id,
+    {
+      version: quote.version,
+      recipient: to,
       subject,
       text,
       html,
-      attachments: [{ filename: fileName("pdf"), content: pdf, contentType: "application/pdf" }],
-    });
-  } catch (e) {
-    const message = (e as Error).message;
-    await createAdminClient().from("quotes").update({ send_error: message }).eq("id", quote.id);
-    if ((e as { adresseRefusee?: unknown }).adresseRefusee === true) return { error: `${message} Corrigez l'adresse du destinataire.`, written: true };
-    return { error: `Envoi impossible : ${message}`, written: true };
-  }
+      acceptTokenHash: accept.hash,
+      tokenEncrypted: encryptSecret(accept.token),
+      acceptUntil: doc.validUntilDay,
+      pdf,
+      fileName: fileName("pdf"),
+      presign,
+    },
+    {
+      signe: DEVIS_SIGNE_ENVOI,
+      perdu: "Ce devis est classé « Perdu » dans le suivi : remettez-le à l'étape « Devis envoyé » avant de le renvoyer.",
+      prix: "Un poste n'a pas de prix : donnez le prix, retirez le poste ou faites-en une option avant d'envoyer le devis. Rien n'est parti.",
+    },
+  );
+}
 
-  const admin = createAdminClient();
-  await Promise.all([storeSentPdf(quote.id, accept.hash, pdf, fileName("pdf")), storeAcceptToken(quote.id, accept.token, accept.hash)]);
-  // Sur la ligne du PDF envoyé (une par devis), une fois écrite ; même sans signature, pour effacer celle d'un envoi précédent.
-  // Signature figée et lieu des travaux ne font jamais échouer l'envoi : il est déjà parti.
-  await storeSentPresign(admin, quote.id, accept.hash, presign);
-  const [failed] = await Promise.all([
-    recordSent(quote, { channel: "email", to, subject, messageId, accept: { tokenHash: accept.hash, until: doc.validUntilDay } }, now.toISOString()),
-    resolveQuoteSite(admin, quote.id),
-  ]);
-  if (failed) return { error: `Le devis est parti à ${to}, mais l'envoi n'a pas pu être enregistré : ${failed}` };
-  return { message: `Devis envoyé à ${to}.` };
+/** « Oui, il est parti » (envoi non confirmé, src/quotes/envoi-reserve.ts). */
+export function confirmQuoteSent(quoteId: string) {
+  return confirmerEnvoi(depotDuDevis(), quoteId);
+}
+
+/** « Non, il n'est pas parti » : la réservation est retirée, le devis peut changer ou repartir. */
+export function abandonQuoteSend(quoteId: string) {
+  return abandonnerEnvoi(depotDuDevis(), quoteId);
+}
+
+/** « Renvoyer » : le même e-mail, même lien et même PDF, part à nouveau. */
+export function resendQuote(quoteId: string, companyId: string) {
+  return renvoyerEnvoi(depotDuDevis(), sendCompanyEmail as Transport, quoteId, companyId);
+}
+
+/** Envoi en suspens de ce devis (« en_cours », « non_confirme »), son destinataire ; null sans réservation. */
+export async function quoteSendPending(quoteId: string): Promise<{ etat: "en_cours" | "non_confirme"; recipient: string; reservedAt: string } | null> {
+  const r = await lireReservation(createAdminClient(), quoteId);
+  const etat = etatReservation(r);
+  return r && etat ? { etat, recipient: r.recipient, reservedAt: r.reservedAt } : null;
 }
 
 /**
@@ -220,6 +356,8 @@ export async function shareQuote(
   if (quote.version !== input.version) return { error: QUOTE_SEND_CONFLICT };
   const refus = refusAuDepart(quote);
   if (refus) return refus;
+  // Un e-mail de ce devis est en route ou attend sa confirmation : un nouveau lien remplacerait le sien.
+  if (await lireReservation(createAdminClient(), quote.id)) return { error: ENVOI_EN_SUSPENS };
   if (!input.replace && hasLiveLink(quote, todayZurich(now))) return { error: QUOTE_LINK_EXISTS, linkExists: true };
 
   const accept = newAcceptToken();
@@ -261,6 +399,7 @@ export async function markQuoteSent(supabase: SupabaseClient<Database>, quoteId:
   if (quote.sent_at && quote.sent_version === quote.version) return { error: "Ce devis est déjà enregistré comme envoyé." };
   const refus = refusAuDepart(quote);
   if (refus) return refus;
+  if (await lireReservation(createAdminClient(), quote.id)) return { error: ENVOI_EN_SUSPENS };
   if (await mailSettingsSummary(quote.company_id)) {
     return { error: "L'envoi d'e-mails est configuré pour cette entreprise : envoyez le devis depuis l'application." };
   }
