@@ -69,3 +69,8 @@ test("tour 8 : un nom bilingue avec une barre vaut pour chacun de ses noms ; un 
   assert.equal(libelleCorrespond("3280 Murten", "3280 Morat"), true, "le numéro postal suffit");
   assert.equal(libelleCorrespond("Biel/Bienne (BE)", "Bienne VD"), false, "pas un autre canton, quand le résultat le dit");
 });
+
+test("M1 : « Biel/Bienne » tapé tel quel correspond au résultat « Biel/Bienne »", () => {
+  assert.equal(libelleCorrespond("Biel/Bienne", "Biel/Bienne"), true);
+  assert.equal(libelleCorrespond("2502 Biel/Bienne", "Biel/Bienne"), true);
+});
