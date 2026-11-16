@@ -19,7 +19,7 @@ import { lireLettresEtOffres } from "@/lettres/lecture";
 import { deNom } from "@/lettres/mots";
 import { nomRetour, retourSur } from "@/lettres/retour";
 import { postesVus, resumeBordereau } from "@/offres/bordereau";
-import { etatDuChiffrage, lireDelaiDuChiffrage, texteDuChiffrage } from "@/estimates/reservation";
+import { echecDuChiffrage, etatDuChiffrage, lireDelaiDuChiffrage, texteDuChiffrage } from "@/estimates/reservation";
 import { DossierFiche } from "@/app/(app)/(coque)/projets/[id]/dossier-fiche";
 import { DossierUpload } from "@/app/(app)/(coque)/projets/[id]/dossier-upload";
 import { EstimateTable, type EstimateRow } from "@/app/(app)/(coque)/projets/[id]/estimate-table";
@@ -190,6 +190,8 @@ export default async function OffrePage({ params, searchParams }: Params) {
           lu: estimation.updated_at,
           etat: etatDuChiffrage(estimation, delaiDuChiffrage),
           texte: texteDuChiffrage(estimation, delaiDuChiffrage),
+          // Un échec : une relance peut-elle réussir ? Sinon, ce qu'il faut faire à la place (echecDuChiffrage du développeur).
+          echec: echecDuChiffrage(estimation),
         }
       : null,
     series: (series ?? []).map((x) => ({ id: x.id, nom: x.name, lisible: x.lisible, remplissable: x.remplissable, raison: x.raison, choisie: x.id === choix?.serie_id, deposeeLe: x.deposee_le, chiffree: x.id === estimation?.serie_id })),

@@ -69,3 +69,11 @@ test("étape 14 (10) : après le téléchargement, la trace et l'étape suivante
     suite: "Déposez-le chez l'adjudicateur, puis revenez noter : « J'ai déposé l'offre ».",
   });
 });
+
+test("étape 14 (9) : jamais « Relancer le chiffrage » quand la relance échouerait encore", async () => {
+  const { proposerRelance } = await import("./bordereau-ecran");
+  assert.equal(proposerRelance(true, null), true);
+  assert.equal(proposerRelance(true, { relancable: true }), true);
+  assert.equal(proposerRelance(true, { relancable: false }), false);
+  assert.equal(proposerRelance(false, { relancable: true }), false);
+});

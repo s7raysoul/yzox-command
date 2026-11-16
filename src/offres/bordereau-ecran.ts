@@ -109,3 +109,8 @@ export function apresTelechargement(le: string | null, dateCourte: (iso: string)
     suite: "Déposez-le chez l'adjudicateur, puis revenez noter : « J'ai déposé l'offre ».",
   };
 }
+
+/** « Relancer le chiffrage » n'est proposé que si une relance peut réussir (echecDuChiffrage du développeur). */
+export function proposerRelance(demande: boolean, echec: { relancable: boolean } | null): boolean {
+  return demande && (!echec || echec.relancable);
+}

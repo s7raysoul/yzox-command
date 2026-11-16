@@ -15,7 +15,7 @@ import { Pastille } from "@/kit/pastille";
 import { deNom } from "@/lettres/mots";
 import { formatChf } from "@/offers/outcomes";
 import { FACONS_DEPOT, gesteBordereau, texteFacon, texteReste } from "@/offres/bordereau";
-import { apresTelechargement, avecPoint, boutonDepot, origineDesPrix, texteAChiffrer, texteSerie } from "@/offres/bordereau-ecran";
+import { apresTelechargement, avecPoint, boutonDepot, origineDesPrix, proposerRelance, texteAChiffrer, texteSerie } from "@/offres/bordereau-ecran";
 import { useBordereauTelecharge } from "@/offres/telechargement-local";
 import { formulaireCorrection } from "@/lettres/correction";
 import { shortDate } from "@/lib/format";
@@ -66,6 +66,8 @@ export type DonneesOffre = {
     /** L'état du chiffrage (etatDuChiffrage) et sa phrase (texteDuChiffrage : en cours, bloqué, dernier échec). */
     etat: "en_cours" | "bloque" | "termine" | "termine_dernier_echec" | "erreur";
     texte: string | null;
+    /** L'échec du dernier chiffrage : relançable ou non, et sinon ce qu'il faut faire (echecDuChiffrage). */
+    echec: { phrase: string; relancable: boolean; aFaire: string | null } | null;
   } | null;
   /** Les séries de prix gardées du chantier, pour « Choisir la série » (seulement quand la base dit « à choisir »). */
   series: { id: string; nom: string; lisible: boolean; remplissable: boolean; raison: string | null; choisie: boolean; deposeeLe: string; chiffree: boolean }[];
@@ -482,7 +484,9 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
   // Étape 11 : les gestes du bordereau, branchés sur les actions du développeur. « Relancer le chiffrage » quand la base dit
   // qu'il s'est arrêté (ou qu'il faut le refaire sur la série retenue) ; « Choisir la série » quand il y en a plusieurs ;
   // « Remplir le bordereau de l'adjudicateur » quand il se remplit (l'écran « Voici où iront vos prix »).
-  const relancer = relanceSeule || (!fige && (dernierEchec || b?.etat === "bloque" || b?.etat === "erreur"));
+  // « Relancer le chiffrage » seulement quand une relance peut réussir (étape 14) ; sinon, ce qu'il faut faire à la place.
+  const nonRelancable = Boolean(b?.echec && !b.echec.relancable);
+  const relancer = proposerRelance(relanceSeule || (!fige && (dernierEchec || b?.etat === "bloque" || b?.etat === "erreur")), b?.echec ?? null);
   const remplir = bordereauARemplir(d);
   const telecharge = apresTelechargement(useBordereauTelecharge(b?.id ?? null), (iso) => shortDate(iso));
   return (
@@ -505,6 +509,7 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
       )}
       {avis}
       {relancer && <RelancerLeChiffrage projectId={d.projectId} companyId={d.companyId} />}
+      {!fige && nonRelancable && b?.echec?.aFaire && <p className="mx-3.5 mb-3 text-courant font-semibold">{b.echec.aFaire}</p>}
       {choisirDabord && !fige && d.series.length > 0 && <ChoisirLaSerie projectId={d.projectId} companyId={d.companyId} series={d.series} pour={d.entreprise.court} />}
       {remplir && (
         <div className="px-3.5 pb-3">
