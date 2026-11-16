@@ -12,6 +12,8 @@ export const INTROUVABLE = "Ce chantier ou cette entreprise n'existe plus : rech
 export const ETAT = "Ce chantier ne le permet pas dans son état actuel : rechargez la page.";
 export const IMPOSSIBLE = "Ce geste n'est pas possible : rechargez la page.";
 export const ECHEC = "Enregistrement impossible : réessayez.";
+export const LISTE_CHANGEE = "La liste a changé : relisez le nombre avant d'écarter.";
+export const COPIES = "D'autres entreprises ont encore leur décision sur ce chantier : remettez-le à trier entreprise par entreprise.";
 export const RESTE = "Une lettre est déjà partie (ou en cours d'envoi), ou un message commun ou un devis existe : la décision reste.";
 
 /** Refus connus (texte de la base → phrase pour le patron). La base les écrit avec ces mots-là (raise exception). */
@@ -35,8 +37,9 @@ const CONNUS: { debut: string; phrase: string }[] = [
   // tri_retirer_decision (« Annuler pour ce chantier », « Remettre à trier »).
   { debut: "Ce chantier a déjà une lettre envoyée, un message commun ou un devis", phrase: RESTE },
   { debut: "rien à retirer", phrase: "Rien à remettre à trier : ce chantier n'a plus de décision." },
-  // Le garde-fou de l'ancien chemin écrit déjà une phrase pour le patron.
-  { debut: "Ce chantier a des décisions prises pour une seule entreprise", phrase: "Ce chantier a des décisions prises pour une seule entreprise : annulez-les d'abord." },
+  // Le garde-fou de l'ancien chemin (migration 20261115260000) : effacer un résumé quand des décisions par entreprise ou des
+  // copies de retrait existent (la base parle encore de « décisions prises pour une seule entreprise »).
+  { debut: "Ce chantier a des décisions prises pour une seule entreprise", phrase: COPIES },
 ];
 
 /** Codes de deux écritures qui se croisent : interblocage, sérialisation, verrou pris. */
@@ -52,6 +55,8 @@ export function phraseErreurTri(erreur: { code?: string | null; message?: string
   const texte = (erreur?.message ?? "").trim();
   if (code && CROISEMENTS.has(code)) return DEUX_GESTES;
   if (code === "42501") return RESERVE;
+  // tri_ecarter_sous_note (migration 20261115260000) : la liste a changé entre le compte et le geste (remplace 40001).
+  if (code === "YZ001") return LISTE_CHANGEE;
   const connu = CONNUS.find((c) => texte.startsWith(c.debut));
   if (connu && (code === "22023" || code === "P0002" || code === "55000")) return connu.phrase;
   if (code === "P0002") return geste === "annuler" ? RIEN_A_ANNULER : INTROUVABLE;

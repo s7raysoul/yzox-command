@@ -400,3 +400,12 @@ test("lettre par courrier : l'éditeur l'enregistre en brouillon ; retouchée au
   await enregistrerBrouillon(fauxClient(autre), ID, ouvert(autre[0], { intent: "save", status: "envoye" }));
   assert.deepEqual([autre[0].status, autre[0].sent_at], ["brouillon", null]);
 });
+
+test("lettre par la poste déjà postée : enregistrer ne change ni son statut ni son texte (point 1)", async () => {
+  const { POSTEE } = await import("./brouillon");
+  const lignes = [parCourrier({ status: "envoye", sent_at: "2026-11-12T08:00:00.000Z", sent_via: "courrier", next_action_on: "2026-11-22" })];
+  const avant = structuredClone(lignes[0]);
+  const { resultat } = await enregistrerBrouillon(fauxClient(lignes), ID, ouvert(lignes[0], { intent: "save", status: "brouillon", cover_letter: "[Essai] Retouchée" }));
+  assert.equal(resultat?.error, POSTEE);
+  assert.deepEqual(lignes[0], avant, "ni statut, ni texte, ni suivi");
+});

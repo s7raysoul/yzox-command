@@ -118,6 +118,16 @@ export async function mettreDeCoteTri(
   return { ok: true, liasse: texte(r.liasse), n: Number(r.n) || 0, lignes: Number(r.lignes) || 0, ignores: Number(r.ignores) || 0 };
 }
 
+export const ECARTEZ_LE_MESSAGE_COMMUN = "Écartez d'abord le message commun de ce chantier.";
+
+/** Un message commun du chantier (de cette entreprise, ou de n'importe laquelle) encore ouvert : ni écarté, ni parti. */
+async function messageCommunOuvert(supabase: Client, projectId: string, entreprise: string | null) {
+  let q = supabase.from("project_contacts").select("id").eq("project_id", projectId).in("status", ["preparation", "pret", "a_imprimer", "erreur"]);
+  if (entreprise) q = q.contains("company_ids", [entreprise]);
+  const { data, error } = await q.limit(1);
+  return !error && (data ?? []).length > 0;
+}
+
 export type Retrait = { ok: true; retirees: number; recopiees: number; brouillonsRendus: number };
 
 /**
@@ -128,7 +138,14 @@ export type Retrait = { ok: true; retirees: number; recopiees: number; brouillon
  */
 export async function retirerDecisionTri(supabase: Client, projectId: string, entreprise: string | null): Promise<Retrait | Refus> {
   const { data, error } = await supabase.rpc("tri_retirer_decision", { p_projet: projectId, ...(entreprise ? { p_entreprise: entreprise } : {}) });
-  if (error) return { ok: false, error: phraseErreurTri(error, "decider"), code: error.code ?? null };
+  if (error) {
+    // 55000 : la base ne dit pas laquelle des causes ; un message commun encore ouvert (ni écarté, ni parti) se dit avec ce
+    // qu'il faut faire.
+    if (error.code === "55000" && (await messageCommunOuvert(supabase, projectId, entreprise))) {
+      return { ok: false, error: ECARTEZ_LE_MESSAGE_COMMUN, code: error.code };
+    }
+    return { ok: false, error: phraseErreurTri(error, "decider"), code: error.code ?? null };
+  }
   const r = (data ?? {}) as Record<string, unknown>;
   return {
     ok: true,
@@ -142,15 +159,4 @@ export async function retirerDecisionTri(supabase: Client, projectId: string, en
 export function texteLettresRendues(n: number): string | null {
   if (n <= 0) return null;
   return n === 1 ? "1 lettre remise en préparation." : `${n} lettres remises en préparation.`;
-}
-
-/**
- * « Annuler la décision » de la fiche complète (undoSavedDecision) : retirerDecisionTri pour tout le chantier (entreprise
- * null) ou pour l'entreprise nommée, et la phrase de l'écran. Rien à retirer : « rien à annuler » ; un refus de la base
- * (55000 : une lettre partie, un message commun, un devis, des copies encore là) dit en clair.
- */
-export async function annulerDecisionEnregistree(supabase: Client, projectId: string, entreprise: string | null): Promise<{ error?: string; message?: string }> {
-  const r = await retirerDecisionTri(supabase, projectId, entreprise);
-  if (!r.ok) return { error: r.code === "P0002" ? "Rien à annuler : ce chantier n'a plus de décision." : r.error };
-  return { message: ["Décision annulée : le chantier revient à trier.", texteLettresRendues(r.brouillonsRendus)].filter(Boolean).join(" ") };
 }

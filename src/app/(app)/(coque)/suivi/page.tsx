@@ -42,7 +42,7 @@ const LIMIT = 500;
 
 // Envoi d'offre ou de prise de contact ; un message commun (contact_id) porte ses entreprises et son canal.
 const OFFER_COLUMNS =
-  "id, kind, sent_at, outcome, outcome_amount, outcome_note, outcome_updated_at, next_action_on, project_id, company_id, projects(title, description, nature, commune, canton, project_analyses(summary)), project_contacts(lead_company_id, company_ids, sent_via)";
+  "id, kind, sent_at, sent_via, outcome, outcome_amount, outcome_note, outcome_updated_at, next_action_on, project_id, company_id, projects(title, description, nature, commune, canton, project_analyses(summary)), project_contacts(lead_company_id, company_ids, sent_via)";
 
 // Devis sur plans envoyé au client : canal, jeton, versions et validité (« À signer »), montants acceptés, date du gain.
 const QUOTE_COLUMNS =
@@ -137,6 +137,8 @@ const monthFormat = new Intl.DateTimeFormat("fr-CH", { month: "long", timeZone: 
 
 /** Ligne du suivi : un envoi d'offre (ou de prise de contact) ou un devis sur plans envoyé au client. */
 type Row = PipelineItem & {
+  /** Le mot de la prochaine action : « Relancer par courrier ou par téléphone » pour une lettre postée (aucune relance par e-mail). */
+  actionLabel?: string;
   title: string;
   href: string;
   /** Sceaux : celui de l'entreprise, ou ceux d'un message commun (la signataire d'abord). */
@@ -246,9 +248,9 @@ function SuiviRow({ row, today }: { row: Row; today: string }) {
             <Montant value={row.amount} tax="HT" className="text-fg" />
             {row.nextActionOn &&
               (open ? (
-                <Deadline date={row.nextActionOn} label="Prochaine action" kind="action" today={today} showDate />
+                <Deadline date={row.nextActionOn} label={row.actionLabel ?? "Prochaine action"} kind="action" today={today} showDate />
               ) : (
-                <span className="text-small text-muted tabular-nums">Prochaine action le {shortDate(row.nextActionOn, today)}</span>
+                <span className="text-small text-muted tabular-nums">{row.actionLabel ?? "Prochaine action"} le {shortDate(row.nextActionOn, today)}</span>
               ))}
           </div>
         )}
@@ -449,7 +451,9 @@ export default async function FollowUpPage({ searchParams }: { searchParams: Pro
         client: null,
         place: d.projects?.commune?.trim() || null,
         sentAt: d.sent_at,
-        sentLabel: offerSentLabel(kind, d.project_contacts?.sent_via, d.sent_at, today),
+        // Une lettre par entreprise postée porte elle-même « par courrier » (sent_via).
+        sentLabel: offerSentLabel(kind, d.sent_via ?? d.project_contacts?.sent_via, d.sent_at, today),
+        ...(d.sent_via === "courrier" ? { actionLabel: "Relancer par courrier ou par téléphone" } : {}),
         views: null,
         accepted: null,
         outcome: d.outcome ?? "en_attente",

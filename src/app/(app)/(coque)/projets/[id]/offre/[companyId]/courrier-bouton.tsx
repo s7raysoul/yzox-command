@@ -4,6 +4,7 @@ import { Mailbox } from "lucide-react";
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { mettreLettreAuCourrier } from "../../../../tri/courrier-lettres";
+import { LETTRE_AU_COURRIER } from "./draft-editor";
 
 /**
  * « Mettre au courrier à poster » sur la page d'une lettre par la poste : le serveur refuse ce qui n'est pas complet
@@ -23,6 +24,8 @@ export function MettreAuCourrierBouton({ draftId }: { draftId: string }) {
             try {
               const r = await mettreLettreAuCourrier(draftId);
               setResult(r.error ? { text: r.error, error: true } : { text: r.message ?? "Ajoutée au courrier à poster.", error: false });
+              // L'éditeur de la page suit : la lettre est « prête » (au courrier).
+              if (!r.error) window.dispatchEvent(new CustomEvent(LETTRE_AU_COURRIER, { detail: { draftId } }));
             } catch {
               setResult({ text: "Pas de réseau : réessayez.", error: true });
             }

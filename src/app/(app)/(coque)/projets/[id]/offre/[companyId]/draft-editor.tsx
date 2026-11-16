@@ -9,6 +9,9 @@ import type { OfferContent, OfferKind } from "@/offers/draft";
 import { suivreEtatLu, type EtatLu } from "@/offers/etat-lu";
 import type { DraftActionState } from "../actions";
 
+/** Événement de la page quand la lettre entre dans « Courrier à poster » (courrier-bouton.tsx). */
+export const LETTRE_AU_COURRIER = "lettre-au-courrier";
+
 const STATUS_OPTIONS = [
   { value: "brouillon", label: "Brouillon" },
   { value: "pret", label: "Prêt à envoyer" },
@@ -24,6 +27,7 @@ export function DraftEditor({
   sentAt,
   marquee = false,
   parCourrier = false,
+  draftId,
   action,
 }: {
   kind: OfferKind;
@@ -41,6 +45,8 @@ export function DraftEditor({
    * toujours en brouillon : retouchée alors qu'elle y était, elle en sort), sans envoi.
    */
   parCourrier?: boolean;
+  /** La lettre de cet éditeur : « Mettre au courrier à poster » sur la même page fait suivre son état figé (événement). */
+  draftId?: string;
   action: (state: DraftActionState, formData: FormData) => Promise<DraftActionState>;
 }) {
   // L'état lu à l'ouverture (statut, date d'envoi), figé : un rafraîchissement de la page (une autre action, « Responsable »,
@@ -57,6 +63,18 @@ export function DraftEditor({
   const isOffer = kind === "offre";
   const sendLabel = isOffer ? "Valider et envoyer les questions" : "Valider et envoyer l'e-mail";
   const canSend = !parCourrier && Boolean(sendFrom) && (isOffer ? content.questions.length > 0 : true);
+
+  // « Mettre au courrier à poster » sur cette page (MettreAuCourrierBouton) : la lettre est maintenant « prête » ; l'état figé
+  // suit ce geste de la page (sinon la retouche suivante serait refusée : « a changé depuis l'ouverture »).
+  useEffect(() => {
+    if (!parCourrier || !draftId) return;
+    const suivre = (e: Event) => {
+      if ((e as CustomEvent<{ draftId?: string }>).detail?.draftId !== draftId) return;
+      setLu((courant) => (courant.statut === "brouillon" && courant.envoyeLe === null ? { ...courant, statut: "pret" } : courant));
+    };
+    window.addEventListener(LETTRE_AU_COURRIER, suivre);
+    return () => window.removeEventListener(LETTRE_AU_COURRIER, suivre);
+  }, [parCourrier, draftId]);
 
   // Arrivée par un lien « Il manque » d'À valider (#destinataire, #texte) : le focus va au champ à compléter.
   useEffect(() => {

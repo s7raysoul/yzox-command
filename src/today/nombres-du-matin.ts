@@ -252,10 +252,15 @@ let pastilleEnCache: { jour: string; expire: number; valeur: Promise<NombresDeLa
 
 /**
  * Les nombres de la pastille, gardés une minute (la mise en page les demande à chaque page : la lecture complète prend environ
- * 0,2 seconde en local). Ils sont les mêmes pour toute l'équipe (toutes les entreprises) ; le cache change avec le jour à
- * Zurich, et une lecture manquée n'est pas gardée (la suivante réessaie).
+ * 0,2 seconde en local). Le cache ne contient que des nombres communs à toute l'équipe : trois comptes (nouveaux avis notés 4
+ * ou 5 depuis minuit, appels d'offres notés 4 ou 5 qui finissent dans 7 jours, leur recoupement), pour toutes les entreprises,
+ * sans aucun nom, titre ni identifiant ; rien qui dépende de la personne connectée. Il ne se remplit qu'avec une lecture faite
+ * par un membre de l'équipe (membre : un profil, comme is_team_member() dans la base) : la lecture d'un compte connecté qui
+ * n'en est pas un (RLS : il ne voit rien) n'est ni gardée ni servie depuis le cache. Il change avec le jour à Zurich, et une
+ * lecture manquée n'est pas gardée (la suivante réessaie).
  */
-export function lireNombresDeLaPastilleEnCache(client: Client, maintenant = new Date()): Promise<NombresDeLaPastille> {
+export function lireNombresDeLaPastilleEnCache(client: Client, { membre, maintenant = new Date() }: { membre: boolean; maintenant?: Date }): Promise<NombresDeLaPastille> {
+  if (!membre) return lireNombresDeLaPastille(client, maintenant);
   const jour = todayZurich(maintenant);
   const t = maintenant.getTime();
   if (pastilleEnCache && pastilleEnCache.jour === jour && pastilleEnCache.expire > t) return pastilleEnCache.valeur;

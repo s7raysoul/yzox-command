@@ -158,6 +158,8 @@ export default async function OfferPage({
   const parCourrier = kind === "prise_de_contact" && Boolean(draft) && canalDeLaLettre(draft!) === "courrier";
   // Postée (« Oui, postée » dans Courrier à poster) : elle le dit, pas « Envoyé … à ».
   const postee = parCourrier && draft?.sent_via === "courrier";
+  // Lettre par la poste déjà partie (datée) : en lecture seule, comme une lettre partie (ni éditeur, ni régénération).
+  const figee = parCourrier && Boolean(draft?.sent_at);
   const checklist = content?.documents_checklist ?? [];
   const companyDocuments = checklist.length > 0 ? await latestDocumentsByType(supabase, company.id) : new Map<string, LatestDocument>();
   const coverage = checklist.map((d) => documentCoverage(d.item, companyDocuments));
@@ -280,10 +282,20 @@ export default async function OfferPage({
         <div className="grid items-start gap-6 xl:grid-cols-12 xl:gap-8">
           <Panel
             // Les mots de texte-envoi.ts : « Envoi en cours… », « Envoi non confirmé ».
-            title={draft.send_error === ENVOI_EN_COURS ? (etatEnvoi({ ...draft, status: "envoye" }) === "en_cours" ? TEXTE_EN_COURS : "Envoi non confirmé") : "Brouillon"}
+            title={
+              figee
+                ? "Lettre postée"
+                : draft.send_error === ENVOI_EN_COURS
+                  ? etatEnvoi({ ...draft, status: "envoye" }) === "en_cours"
+                    ? TEXTE_EN_COURS
+                    : "Envoi non confirmé"
+                  : "Brouillon"
+            }
             description={
               // Pendant un envoi en suspens, des mots vrais pour cet état : le texte est figé, seuls les gestes du haut tranchent.
-              draft.send_error === ENVOI_EN_COURS
+              figee
+                ? "C'est le texte de la lettre postée : il ne se modifie plus."
+                : draft.send_error === ENVOI_EN_COURS
                 ? "C'est le texte qui est en train de partir, ou qui est peut-être parti : il ne se modifie pas tant que l'envoi n'est pas confirmé."
                 : parCourrier
                   ? "Lettre par la poste. Enregistrez vos modifications, puis mettez-la au courrier à poster : rien ne part sans votre geste."
@@ -305,7 +317,8 @@ export default async function OfferPage({
               <p className="mb-6 flex items-start gap-2.5 rounded-control bg-success-soft px-3 py-2.5 text-small text-success">
                 <CircleCheck className="mt-px size-4" aria-hidden />
                 <span className="min-w-0">
-                  Postée le {longDate(draft.sent_at)}.{" "}
+                  Postée le {longDate(draft.sent_at)}.
+                  {draft.next_action_on && ` Relance prévue le ${longDate(draft.next_action_on)}, par courrier ou par téléphone.`}{" "}
                   <Link href="/suivi" className="font-medium underline underline-offset-2">
                     Suivre la réponse
                   </Link>
@@ -325,7 +338,12 @@ export default async function OfferPage({
               </p>
             )}
             {/* Trou par trou : un brouillon ouvert qui peut encore partir ; sinon l'éditeur complet, qui dit son état. */}
-            {modeTrous && final && open && vivante && draft.send_error !== ENVOI_EN_COURS ? (
+            {figee ? (
+              <div className="space-y-2">
+                <p className="text-small font-medium text-fg-2">Courrier postal</p>
+                <p className="rounded-control border border-line bg-surface-2 p-4 text-small whitespace-pre-wrap text-fg">{content.cover_letter}</p>
+              </div>
+            ) : modeTrous && final && open && vivante && draft.send_error !== ENVOI_EN_COURS ? (
               <TrousEditeur
                 key={draft.id}
                 draftId={draft.id}
@@ -354,6 +372,7 @@ export default async function OfferPage({
                 sentAt={draft.sent_at}
                 marquee={draft.send_error === ENVOI_EN_COURS}
                 parCourrier={parCourrier}
+                draftId={draft.id}
                 action={saveDraft.bind(null, draft.id)}
               />
             )}
@@ -469,9 +488,9 @@ export default async function OfferPage({
             )}
 
             <div className="space-y-3 px-1">
-              <p className="text-small text-muted">Brouillon rédigé {relativeDateTime(draft.created_at, today)}.</p>
+              <p className="text-small text-muted">{figee ? "Lettre rédigée" : "Brouillon rédigé"} {relativeDateTime(draft.created_at, today)}.</p>
               {/* Pas de régénération pendant un envoi en cours ou non confirmé : le texte doit rester celui qui est (peut-être) parti. */}
-              {draft.send_error === ENVOI_EN_COURS ? null : (
+              {draft.send_error === ENVOI_EN_COURS || figee ? null : (
                 <GenerateButton
                   projectId={project.id}
                   companyId={company.id}

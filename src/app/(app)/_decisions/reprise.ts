@@ -2,8 +2,8 @@ import { jourMois } from "@/chantiers/aujourdhui";
 import { RAISONS_ECART } from "@/chantiers/chantiers";
 import { ENVOI_EN_COURS, etatEnvoi } from "@/offers/texte-envoi";
 
-// « Remettre à trier » (module pur, nouvelle interface ; « Annuler la décision » de la fiche complète, undoSavedDecision, passe
-// aussi par tri_retirer_decision).
+// « Remettre à trier » (module pur) : la nouvelle interface et « Annuler la décision » de la fiche complète (pour tout le groupe,
+// projets/[id]/triage-decision.tsx) passent par ce même chemin.
 //
 // Ce que fait le geste : la décision enregistrée (gardé, écarté, plus tard, mis de côté) est défaite, et les lettres et les
 // offres jamais envoyées de ce chantier sont supprimées (sans elles, le rail le remet à trier ; avec elles, il le laisserait

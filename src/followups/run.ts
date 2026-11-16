@@ -14,7 +14,7 @@ const CONCURRENCY = 3;
 type Candidate = { reason: FollowUpReason; draftId: string } | { reason: "sans_reponse"; quoteId: string };
 
 /** Envois qui appellent une relance pour ce motif, du plus récent au plus ancien (identifiants seulement). */
-async function candidateIds(admin: Admin, reason: FollowUpReason): Promise<Candidate[]> {
+export async function candidateIds(admin: Admin, reason: FollowUpReason): Promise<Candidate[]> {
   const since = new Date(Date.now() - FOLLOWUP_DAYS * 86_400_000).toISOString();
   const ids: string[] = [];
   for (let from = 0; ; from += 1000) {
@@ -24,7 +24,11 @@ async function candidateIds(admin: Admin, reason: FollowUpReason): Promise<Candi
       .eq("status", "envoye")
       // Message commun : seule la ligne de l'entreprise signataire est relancée ; un courrier ou un appel n'a pas d'e-mail.
       .eq("group_member", false)
-      .not("recipient_email", "is", null);
+      .not("recipient_email", "is", null)
+      // Une lettre par la poste ou par téléphone (canal renseigné, autre que l'e-mail), ou postée : aucun e-mail n'est parti,
+      // aucune relance par e-mail (le suivi garde sa date de relance : un rappel, sans brouillon).
+      .or("channel.is.null,channel.eq.email")
+      .or("sent_via.is.null,sent_via.neq.courrier");
     query =
       reason === "sans_reponse"
         ? query.eq("kind", "prise_de_contact").lt("sent_at", since).or("outcome.is.null,outcome.eq.en_attente")

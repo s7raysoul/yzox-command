@@ -349,7 +349,7 @@ async function actionsSection(admin: Admin, today: string, link: Link) {
   const [offers, quotes] = await Promise.all([
     admin
       .from("offer_drafts")
-      .select("id, project_id, company_id, next_action_on, outcome_note, projects(title, description), companies(name)", { count: "exact" })
+      .select("id, project_id, company_id, next_action_on, outcome_note, sent_via, projects(title, description), companies(name)", { count: "exact" })
       .eq("status", "envoye")
       .lte("next_action_on", today)
       .or("outcome.is.null,outcome.not.in.(gagne,perdu)")
@@ -374,7 +374,8 @@ async function actionsSection(admin: Admin, today: string, link: Link) {
     ...(offers.data ?? []).map((a) => ({
       day: a.next_action_on ?? today,
       text: `${a.companies?.name ?? "Entreprise"} — ${clip(a.projects?.title ?? a.projects?.description ?? "Projet", 140)}`,
-      note: a.outcome_note,
+      // Une lettre postée se relance par courrier ou par téléphone (aucune relance par e-mail n'est préparée pour elle).
+      note: [a.sent_via === "courrier" ? "Relancer par courrier ou par téléphone" : null, a.outcome_note].filter(Boolean).join(" · ") || null,
       href: `/projets/${a.project_id}/offre/${a.company_id}`,
     })),
     ...(quotes.data ?? []).map((q) => ({

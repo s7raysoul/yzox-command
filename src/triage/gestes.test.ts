@@ -11,6 +11,11 @@ function client(reponse: { data?: unknown; error?: { code: string; message: stri
     appels,
     c: {
       rpc: async (nom: string, args: Record<string, unknown>) => (appels.push({ nom, args }), { data: reponse.data ?? null, error: reponse.error ?? null }),
+      // Aucun message commun ouvert (lu seulement après un refus 55000 de tri_retirer_decision).
+      from: () => {
+        const b = { select: () => b, eq: () => b, in: () => b, contains: () => b, limit: async () => ({ data: [], error: null }) };
+        return b;
+      },
     } as never,
   };
 }
@@ -94,21 +99,17 @@ test("retirer la décision d'un chantier (registre, « Remettre à trier ») : t
   assert.equal(texteLettresRendues(0), null);
 });
 
-test("« Annuler la décision » de la fiche (undoSavedDecision) : tri_retirer_decision, jamais d'écriture de project_triage", async () => {
-  const { annulerDecisionEnregistree } = await import("./gestes");
-  const { ETAT } = await import("./erreurs");
-  // Un chantier de l'ancien Tri dont une entreprise a déjà retiré sa décision : les autres ont leur copie « recopie ». Pour tout
-  // le groupe, la base retire tout (les copies comprises) ; le client n'a que rpc : aucune écriture directe n'est possible.
-  const ok = client({ data: { retirees: [{ entreprise: A }, { entreprise: B }], recopiees: 0, brouillons_rendus: 2 } });
-  assert.deepEqual(await annulerDecisionEnregistree(ok.c, P, null), { message: "Décision annulée : le chantier revient à trier. 2 lettres remises en préparation." });
-  assert.deepEqual(ok.appels, [{ nom: "tri_retirer_decision", args: { p_projet: P } }]);
-  const une = client({ data: { retirees: [{ entreprise: A }], recopiees: 1, brouillons_rendus: 0 } });
-  await annulerDecisionEnregistree(une.c, P, A);
-  assert.deepEqual(une.appels[0].args, { p_projet: P, p_entreprise: A });
-  // Rien à retirer : dit, pas « Décision annulée » sans rien changer.
-  const rien = client({ error: { code: "P0002", message: "rien à retirer : aucune décision sur ce chantier" } });
-  assert.deepEqual(await annulerDecisionEnregistree(rien.c, P, null), { error: "Rien à annuler : ce chantier n'a plus de décision." });
-  // Refus de la base (une lettre partie… ou le futur refus des copies encore là) : en clair, jamais le texte brut.
-  const copies = client({ error: { code: "55000", message: "résumé : des copies existent encore" } });
-  assert.deepEqual(await annulerDecisionEnregistree(copies.c, P, null), { error: ETAT });
+test("retrait refusé (55000) avec un message commun encore ouvert : « Écartez d'abord le message commun de ce chantier. »", async () => {
+  const { retirerDecisionTri, ECARTEZ_LE_MESSAGE_COMMUN } = await import("./gestes");
+  const { RESTE } = await import("./erreurs");
+  const avec = (messages: unknown[]) =>
+    ({
+      rpc: async () => ({ data: null, error: { code: "55000", message: "Ce chantier a déjà une lettre envoyée, un message commun ou un devis : ses décisions restent." } }),
+      from: () => {
+        const b = { select: () => b, eq: () => b, in: () => b, contains: () => b, limit: async () => ({ data: messages, error: null }) };
+        return b;
+      },
+    }) as never;
+  assert.deepEqual(await retirerDecisionTri(avec([{ id: "m1" }]), P, null), { ok: false, error: ECARTEZ_LE_MESSAGE_COMMUN, code: "55000" });
+  assert.deepEqual(await retirerDecisionTri(avec([]), P, A), { ok: false, error: RESTE, code: "55000" });
 });

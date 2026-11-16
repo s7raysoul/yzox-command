@@ -58,6 +58,14 @@ export async function GET(request: NextRequest) {
       "Content-Type": "application/pdf",
       "Content-Disposition": `inline; filename="courrier-${today}.pdf"`,
       "Cache-Control": "private, no-store",
+      // Une demande qui mêle des lettres valables et des lettres refusées : celles qui n'ont pas été imprimées, et pourquoi
+      // (identifiants et raisons, jamais un nom ni une adresse). « Courrier à poster » ne demande jamais une lettre refusée.
+      ...(choisies.refusees.length > 0
+        ? {
+            "X-Lettres-Non-Imprimees": choisies.refusees.map((r) => r.id).join(","),
+            "X-Lettres-Non-Imprimees-Raisons": encodeURIComponent(choisies.refusees.map((r) => r.raison).join(" | ")),
+          }
+        : {}),
     },
   });
 }

@@ -3,7 +3,7 @@ import { lireChantier } from "@/chantiers/lecture";
 import type { Liste } from "@/chantiers/rail";
 import type { Database } from "@/lib/database.types";
 import { retirerDecisionTri } from "@/triage/gestes";
-import { appliquerReprise, bilanReprise, BROUILLONS_SUPPRIMABLES, MESSAGES_SUPPRIMABLES, type Annonce } from "./reprise";
+import { appliquerReprise, bilanReprise, BROUILLONS_SUPPRIMABLES, MESSAGES_SUPPRIMABLES, repriseDe, type Annonce, type Reprise } from "./reprise";
 import { lireLignesReprise } from "./reprise-lecture";
 
 // Le cœur de « Remettre à trier », côté serveur, avec le client donné. Module ordinaire (pas une action) : seule l'action
@@ -133,5 +133,22 @@ export async function remettreAvec(
   } catch {
     // Écrit, mais la relecture a manqué : la page se relit d'elle-même ; on ne devine pas la liste.
     return { liste: null, relu: false };
+  }
+}
+
+/**
+ * Ce que « Annuler la décision » de la fiche complète fera, pour tout le groupe : le bilan de « Remettre à trier » (ce qui sera
+ * supprimé), ou la raison du refus (une lettre au courrier à poster, imprimée ou partie, un devis…). Sans décision : rien.
+ */
+export async function bilanDeLAnnulation(supabase: Client, projectId: string, decide: boolean): Promise<{ reprise: Reprise | null; refus: string | null }> {
+  if (!decide) return { reprise: null, refus: null };
+  try {
+    const lue = (await lireLignesReprise(supabase, [projectId], null)).get(projectId);
+    const bilan = lue ? bilanReprise(lue.lignes, null) : null;
+    if (!bilan) return { reprise: null, refus: null };
+    return bilan.ok ? { reprise: repriseDe(bilan), refus: null } : { reprise: null, refus: bilan.message };
+  } catch (error) {
+    console.error("Fiche : bilan de l'annulation impossible", { projectId, erreur: (error as Error).message });
+    return { reprise: null, refus: "Lecture impossible : rechargez la page pour annuler la décision." };
   }
 }

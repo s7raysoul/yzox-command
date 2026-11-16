@@ -42,6 +42,7 @@ import { LieuRefresh } from "./lieu-refresh";
 import { ProjectNotes } from "./notes";
 import { decisionPastille } from "@/triage/liasses";
 import { decisionPour, porteeAnnulation, type LigneTri } from "@/triage/decisions-lues";
+import { bilanDeLAnnulation } from "@/app/(app)/_decisions/reprise-serveur";
 import { RAISONS_ECART } from "@/chantiers/chantiers";
 import { TriageDecisionProvider, type DecisionEntreprise } from "./triage-decision";
 
@@ -273,6 +274,8 @@ export default async function ProjectPage({
   const lignesTri = (triage ?? []) as LigneTri[];
   const concerneesTri = [...new Set([...offerCompanies.map((c) => c.id), ...lignesTri.flatMap((l) => (l.company_id ? [l.company_id] : []))])];
   const decisionDe = (companyId: string) => decisionPour(lignesTri, companyId);
+  // « Annuler la décision » : le même bilan que « Remettre à trier », pour tout le groupe (ce qu'il supprime, ou son refus).
+  const annulation = await bilanDeLAnnulation(supabase, project.id, lignesTri.length > 0);
   const decisionsEntreprises: DecisionEntreprise[] = concerneesTri.flatMap((companyId) => {
     const d = decisionDe(companyId);
     // La ligne pour tout le chantier ne vaut que pour les entreprises pertinentes (score 2 ou plus), comme le rail.
@@ -475,6 +478,8 @@ export default async function ProjectPage({
             projectId={project.id}
             decisions={decisionsEntreprises}
             porteeAnnulation={porteeAnnulation(lignesTri, (companyId) => companyNames.get(companyId) ?? null)}
+            reprise={annulation.reprise}
+            refus={annulation.refus}
           >
             <LieuEntreprises
               projectId={project.id}

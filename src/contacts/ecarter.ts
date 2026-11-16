@@ -19,10 +19,14 @@ export async function ecarterLeMessage(supabase: Client, contactId: string): Pro
   if (error) return { error: "Enregistrement impossible." };
   if (!data?.length) return { error: "Ce message est déjà parti." };
   const projectId = data[0].project_id;
-  const [{ data: triage }, { data: parEntreprise }] = await Promise.all([
+  const [{ data: triage, error: triageError }, { data: parEntreprise, error: entrepriseError }] = await Promise.all([
     supabase.from("project_triage").select("decision").eq("project_id", projectId).maybeSingle(),
     supabase.from("project_company_triage").select("id").eq("project_id", projectId).eq("origine", "entreprise").limit(1),
   ]);
+  // Une lecture manquée : rien n'est retiré, et l'écran le dit (le message, lui, est écarté).
+  if (triageError || entrepriseError) {
+    return { message: "Message écarté. La décision du tri n'a pas pu être lue : rechargez la page, puis remettez le chantier à trier si besoin.", projectId, retire: false };
+  }
   if (triage?.decision !== "garder") return { message: "Message écarté : le chantier revient dans le tri.", projectId, retire: false };
   if ((parEntreprise ?? []).length > 0) {
     return {

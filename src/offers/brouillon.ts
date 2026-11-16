@@ -32,6 +32,7 @@ export function refusMarquee(d: { status: string; send_error: string | null; sen
     : "Envoi non confirmé : vérifiez la copie dans votre boîte, puis répondez « Oui, il est parti » ou « Renvoyer » plus haut. Rien n'est modifié.";
 }
 
+export const POSTEE = "Cette lettre est postée : elle ne se modifie plus.";
 const CHANGEE = "Cette offre a changé depuis l'ouverture de cette page : rechargez.";
 const PARTIE = "Cette offre vient de partir : rechargez la page.";
 const DISPARUE = "Cette offre n'existe plus (le chantier a été remis à trier entre-temps) : rien n'est enregistré.";
@@ -91,6 +92,9 @@ export async function enregistrerBrouillon(
   const horsEmail = Boolean(draft.channel) && draft.channel !== "email";
   if (sending && horsEmail) return { resultat: { error: PAS_PAR_EMAIL }, projectId: null };
   const courrier = draft.kind === "prise_de_contact" && draft.channel === "courrier";
+  // Une lettre par la poste déjà postée ne se modifie plus : ni son statut ni son texte (elle resterait datée, mais sortirait
+  // du suivi et reviendrait à poster une seconde fois).
+  if (courrier && draft.sent_at) return { resultat: { error: POSTEE }, projectId: null };
   const recipient = String(formData.get("recipient_email") ?? "").trim() || null;
   if (recipient && !isEmail(recipient)) return { resultat: { error: "L'adresse du destinataire n'est pas valide." }, projectId: null };
 

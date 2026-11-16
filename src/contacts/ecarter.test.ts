@@ -21,6 +21,8 @@ function fauxClient(tables: Record<string, Ligne[]>, rpc: { data?: unknown; erro
         limit: () => b,
         eq: (k: string, v: unknown) => (filtres.push((l) => l[k] === v), b),
         neq: (k: string, v: unknown) => (filtres.push((l) => l[k] !== v), b),
+        in: (k: string, v: unknown[]) => (filtres.push((l) => v.includes(l[k])), b),
+        contains: (k: string, v: unknown[]) => (filtres.push((l) => v.every((x) => (l[k] as unknown[] | undefined)?.includes(x))), b),
         update: (v: Ligne) => ((valeurs = v), ecritures.push({ table, quoi: "update" }), b),
         delete: () => ((supprimer = true), ecritures.push({ table, quoi: "delete" }), b),
         maybeSingle: async () => ({ data: (tables[table] ?? []).find((l) => filtres.every((f) => f(l))) ?? null, error: null }),
@@ -74,4 +76,20 @@ test("un message déjà parti ne s'écarte pas", async () => {
   const tables = base([]);
   tables.project_contacts[0].status = "envoye";
   assert.deepEqual(await ecarterLeMessage(fauxClient(tables).c, "m1"), { error: "Ce message est déjà parti." });
+});
+
+test("une lecture de la décision manquée : rien n'est retiré, et l'écran le dit", async () => {
+  const tables = base([]);
+  const { c, appels } = fauxClient(tables);
+  const casse = c as unknown as { from: (t: string) => unknown };
+  const from = casse.from.bind(casse);
+  casse.from = (t: string) => {
+    if (t !== "project_triage") return from(t);
+    const b = { select: () => b, eq: () => b, maybeSingle: async () => ({ data: null, error: { message: "panne" } }) };
+    return b;
+  };
+  const r = await ecarterLeMessage(c, "m1");
+  assert.match(r.message ?? "", /n'a pas pu être lue/);
+  assert.equal(r.retire, false);
+  assert.deepEqual(appels, []);
 });

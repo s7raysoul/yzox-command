@@ -55,7 +55,7 @@ export async function createDraft(
 ): Promise<{ error?: string; skipped?: boolean; id?: string }> {
   const { data: existing, error: existingError } = await supabase
     .from("offer_drafts")
-    .select("id, status, channel, sent_at, send_error")
+    .select("id, status, channel, recipient_email, sent_at, send_error")
     .eq("project_id", projectId)
     .eq("company_id", companyId)
     .maybeSingle();
@@ -66,6 +66,8 @@ export async function createDraft(
     return { error: etatEnvoi({ ...existing, status: "envoye" }) === "en_cours" ? REFUS_EN_COURS : REFUS_NON_CONFIRME };
   }
   if (existing?.status === "envoye" && !replaceSent) return { error: "Ce message a déjà été envoyé : il n'est pas remplacé." };
+  // Une lettre par la poste déjà postée ne se régénère pas (son texte est celui qui est parti).
+  if (existing?.channel === "courrier" && existing.sent_at) return { error: "Cette lettre est postée : elle ne se régénère pas." };
 
   const [{ data: project }, { data: company }, { data: analysis }, { data: match }, { data: dossier }, documents] = await Promise.all([
     supabase.from("projects").select("*, architects(email, phone, address)").eq("id", projectId).maybeSingle(),
@@ -134,7 +136,10 @@ export async function createDraft(
         : {};
     if (existing) {
       const garde = existing.sent_at !== null || existing.status === "envoye" || (existing.status === "pret" && existing.channel === "courrier");
-      const ecrite = garde ? ligne : { ...ligne, ...destinataire };
+      // Gardée (au courrier, partie) : elle garde son destinataire ; une lettre par la poste ou par téléphone ne reçoit jamais
+      // l'e-mail brut de l'architecte (recipientFor), qui la ferait partir par e-mail ou relancer par e-mail.
+      const horsEmail = Boolean(existing.channel) && existing.channel !== "email";
+      const ecrite = garde ? (horsEmail ? { ...ligne, recipient_email: existing.recipient_email } : ligne) : { ...ligne, ...destinataire };
       // Remplacement : seulement si l'offre est encore celle lue avant la rédaction (même statut, même date d'envoi, même
       // erreur). Un envoi parti pendant la minute de rédaction (marque posée, ou envoi noté) n'est jamais écrasé.
       let remplace = supabase.from("offer_drafts").update(ecrite).eq("id", existing.id).eq("status", existing.status);

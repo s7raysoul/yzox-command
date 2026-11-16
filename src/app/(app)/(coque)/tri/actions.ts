@@ -9,7 +9,7 @@ import type { Database } from "@/lib/database.types";
 import { clockLabel, todayZurich, zurichNowTime } from "@/lib/format";
 import { UUID_RE, isIsoDay } from "@/lib/validation";
 import { phraseErreurTri } from "@/triage/erreurs";
-import { annulerDecisionEnregistree, annulerGesteTri, deciderTri, mettreDeCoteTri, retirerDecisionTri, texteLettresRendues, type Decide } from "@/triage/gestes";
+import { annulerGesteTri, deciderTri, mettreDeCoteTri, retirerDecisionTri, texteLettresRendues, type Decide } from "@/triage/gestes";
 import { messageAnnulation, messageVisa } from "@/triage/liasses";
 import { decisionPour, type LigneTri } from "@/triage/decisions-lues";
 import { depuisDeLaChaine, lettresDuGarder, planLettres, redactionsEnCours, resumeLettres, type Reprise } from "@/triage/lettres";
@@ -461,23 +461,6 @@ export async function defaireLettresGardees(projectId: string, pile: TriageUndo[
   revalidateTriage(projectId);
   return {};
 }
-/**
- * « Annuler la décision » depuis la fiche complète : le chantier revient à trier pour toutes les entreprises qui avaient décidé
- * (entreprise null), ou pour l'entreprise nommée par l'écran, par la base seule (tri_retirer_decision, comme « Remettre à
- * trier ») : même mis de côté en bloc avec d'autres (le visa garde ses autres chantiers), même venu de l'ancien Tri (une
- * décision pour tout le chantier : les autres entreprises reçoivent leur copie, ou la perdent avec elle pour tout le groupe).
- * Aucune écriture directe de project_triage : la base tient son résumé. Un refus (55000 : une lettre partie, un message commun,
- * un devis, ou des copies encore là) est dit en clair ; « rien à annuler » aussi.
- */
-export async function undoSavedDecision(projectId: string, entreprise: string | null = null): Promise<{ error?: string; message?: string }> {
-  const { supabase } = await requireUser();
-  if (typeof projectId !== "string" || !UUID_RE.test(projectId)) return { error: "Décision introuvable." };
-  if (entreprise !== null && (typeof entreprise !== "string" || !UUID_RE.test(entreprise))) return { error: "Entreprise introuvable." };
-  const r = await annulerDecisionEnregistree(supabase, projectId, entreprise);
-  revalidateTriage(projectId);
-  return r;
-}
-
 /**
  * « Annuler pour ce chantier » (registre) : retire la décision de ce chantier pour l'entreprise montrée (null : pour tout le
  * groupe), même s'il a été mis de côté en bloc avec d'autres (tri_retirer_decision) : il redevient à trier pour elle, le visa

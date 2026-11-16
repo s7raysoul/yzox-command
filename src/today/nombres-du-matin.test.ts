@@ -192,15 +192,20 @@ test("pastille : gardée une minute, relue après, et jamais gardée sur une lec
   let lectures = 0;
   const client = { rpc: async (nom: string) => (nom === "chantiers_chiffres" && lectures++, { data: { ...CHIFFRES, fin_proche_a_decider_par_note: {} }, error: null }) } as never;
   const t0 = new Date("2026-11-16T10:00:00Z");
-  await lireNombresDeLaPastilleEnCache(client, t0);
-  await lireNombresDeLaPastilleEnCache(client, new Date(t0.getTime() + 30_000));
+  await lireNombresDeLaPastilleEnCache(client, { membre: true, maintenant: t0 });
+  await lireNombresDeLaPastilleEnCache(client, { membre: true, maintenant: new Date(t0.getTime() + 30_000) });
   assert.equal(lectures, 1, "une seule lecture dans la minute");
-  await lireNombresDeLaPastilleEnCache(client, new Date(t0.getTime() + PASTILLE_CACHE_MS + 1));
+  await lireNombresDeLaPastilleEnCache(client, { membre: true, maintenant: new Date(t0.getTime() + PASTILLE_CACHE_MS + 1) });
   assert.equal(lectures, 2, "relue après une minute");
   viderCacheDeLaPastille();
   const panne = { rpc: async () => ({ data: null, error: { message: "panne" } }) } as never;
-  await assert.rejects(lireNombresDeLaPastilleEnCache(panne, t0));
-  await lireNombresDeLaPastilleEnCache(client, new Date(t0.getTime() + 1000));
+  await assert.rejects(lireNombresDeLaPastilleEnCache(panne, { membre: true, maintenant: t0 }));
+  await lireNombresDeLaPastilleEnCache(client, { membre: true, maintenant: new Date(t0.getTime() + 1000) });
   assert.equal(lectures, 3, "la lecture manquée n'est pas gardée");
+  // Un compte connecté qui n'est pas de l'équipe : ni servi depuis le cache, ni gardé.
+  const vide = { rpc: async () => ({ data: { ...CHIFFRES, nouveaux_du_matin_par_note: {}, fin_proche_a_decider_par_note: {} }, error: null }) } as never;
+  assert.deepEqual(await lireNombresDeLaPastilleEnCache(vide, { membre: false, maintenant: new Date(t0.getTime() + 2000) }), { nouveauxForts: 0, finProcheForts: 0, finProcheFortsDuJour: 0 });
+  assert.equal((await lireNombresDeLaPastilleEnCache(client, { membre: true, maintenant: new Date(t0.getTime() + 3000) })).nouveauxForts, 12, "le cache de l'équipe n'a pas changé");
+  assert.equal(lectures, 3);
   viderCacheDeLaPastille();
 });

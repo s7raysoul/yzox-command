@@ -1,6 +1,6 @@
 import { cache } from "react";
 import { getChoix, getEntrepriseAppareil } from "@/companies/choix-serveur";
-import { requireUser } from "@/lib/auth";
+import { getProfile, requireUser } from "@/lib/auth";
 import { DEPUIS_LA_COLLECTE_DU_MATIN, lireNombresDeLaPastilleEnCache, lireNombresDuMatin, pastilleDuJour } from "./nombres-du-matin";
 import { computeDayCounts, computeRappels, readPlanCompanies } from "./plan";
 import type { DayCounts } from "./types";
@@ -36,8 +36,10 @@ export const getNombresDuMatin = cache(async (entreprise: string | null = null) 
  * avis sont gardés une minute (lireNombresDeLaPastilleEnCache) ; les décomptes du jour sont ceux de la page.
  */
 export const getPastille = cache(async () => {
-  const { supabase } = await requireUser();
-  const [counts, nombres] = await Promise.all([getDayCounts(), lireNombresDeLaPastilleEnCache(supabase)]);
+  const { supabase, user } = await requireUser();
+  // Le cache n'est rempli et servi que pour un membre de l'équipe (un profil, comme is_team_member() dans la base).
+  const membre = Boolean(await getProfile(supabase, user.id));
+  const [counts, nombres] = await Promise.all([getDayCounts(), lireNombresDeLaPastilleEnCache(supabase, { membre })]);
   return pastilleDuJour(counts.toutes ?? counts, nombres);
 });
 

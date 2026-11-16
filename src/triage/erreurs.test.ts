@@ -30,8 +30,16 @@ test("les refus connus de la base ont leur propre phrase ; jamais le texte techn
   assert.equal(phraseErreurTri({ code: "P0002", message: "rien à annuler : ce geste est déjà défait ou remplacé" }, "annuler"), RIEN_A_ANNULER);
   assert.equal(
     phraseErreurTri({ code: "55000", message: "Ce chantier a des décisions prises pour une seule entreprise : annulez-les d'abord." }),
-    "Ce chantier a des décisions prises pour une seule entreprise : annulez-les d'abord.",
+    "D'autres entreprises ont encore leur décision sur ce chantier : remettez-le à trier entreprise par entreprise.",
   );
   // Un texte connu sous un code inattendu ne passe pas pour un refus connu.
   assert.equal(phraseErreurTri({ code: "XX000", message: "écarter demande un motif" }), ECHEC);
+});
+
+test("migration 20261115260000 : YZ001 (la liste a changé) et l'effacement d'un résumé refusé quand des copies existent", async () => {
+  const { COPIES, LISTE_CHANGEE } = await import("./erreurs");
+  assert.equal(phraseErreurTri({ code: "YZ001", message: "La liste a changé : relisez le nombre avant d'écarter." }), LISTE_CHANGEE);
+  assert.equal(LISTE_CHANGEE, "La liste a changé : relisez le nombre avant d'écarter.");
+  assert.equal(phraseErreurTri({ code: "55000", message: "Ce chantier a des décisions prises pour une seule entreprise : annulez-les d'abord." }), COPIES);
+  assert.equal(COPIES, "D'autres entreprises ont encore leur décision sur ce chantier : remettez-le à trier entreprise par entreprise.");
 });
