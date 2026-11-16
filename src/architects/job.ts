@@ -75,8 +75,9 @@ async function architectesEnAttente(admin: Admin) {
   return { sansEmail: todo.sort(parAttente), avecEmail: avecEmail.sort(parAttente) };
 }
 
-/** Au plus, par matin : les bureaux à l'e-mail connu dont l'e-mail est reporté dans les lettres encore sans destinataire. */
+/** Au plus, par matin : les bureaux à l'e-mail connu, et les lettres où leur e-mail est reporté. */
 const MAX_REPORTS_PAR_MATIN = 200;
+export const MAX_LETTRES_PAR_MATIN = 300;
 
 /**
  * Tâche « architects ».
@@ -89,15 +90,17 @@ export async function runArchitectsJob(admin: Admin, { architectId }: { architec
 
   const deadline = Date.now() + 11 * 60_000;
   const { linked, created } = await linkProjectArchitects(admin);
-  // D'abord, sans l'IA : l'e-mail déjà connu, reporté dans les lettres encore sans destinataire (un report raté hier, une
-  // lettre qui attendait sa réécriture au « Garder »).
+  // D'abord, sans l'IA : l'e-mail déjà connu, reporté dans les lettres encore sans destinataire et jamais écrites depuis leur
+  // rédaction (une lettre qui attendait sa réécriture au « Garder », une lettre créée avant que l'e-mail soit trouvé).
   const enAttente = await architectesEnAttente(admin);
   let reportes = 0;
   const reportsRates: string[] = [];
   for (const id of enAttente.avecEmail.slice(0, MAX_REPORTS_PAR_MATIN)) {
-    if (Date.now() >= deadline) break;
+    if (Date.now() >= deadline || reportes >= MAX_LETTRES_PAR_MATIN) break;
     try {
-      reportes += await fillDraftRecipients(admin, id);
+      // Seulement les lettres jamais écrites depuis leur rédaction (une adresse effacée à la main ne revient pas), au plus
+      // MAX_LETTRES_PAR_MATIN par passage.
+      reportes += await fillDraftRecipients(admin, id, { matin: true, max: MAX_LETTRES_PAR_MATIN - reportes });
     } catch (e) {
       reportsRates.push((e as Error).message);
     }

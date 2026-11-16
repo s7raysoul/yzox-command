@@ -19,7 +19,23 @@ const COLONNES =
  * Toute autre lettre (touchée, ou de la consigne actuelle) reçoit l'e-mail comme avant.
  * Renvoie le nombre de brouillons complétés.
  */
-export async function fillDraftRecipients(client: SupabaseClient<Database>, architectId: string) {
+export async function fillDraftRecipients(
+  client: SupabaseClient<Database>,
+  architectId: string,
+  {
+    matin = false,
+    max = Number.POSITIVE_INFINITY,
+  }: {
+    /**
+     * Le passage du matin (aucun geste du patron) : seulement les lettres jamais écrites depuis leur rédaction (même date
+     * d'enregistrement que la création). Une lettre dont le patron a effacé l'adresse à la main a été écrite : l'adresse ne
+     * revient jamais d'elle-même. Chaque lettre n'est écrite que si elle est encore telle qu'elle a été lue.
+     */
+    matin?: boolean;
+    /** Au plus, ce nombre de lettres écrites (le plafond du passage). */
+    max?: number;
+  } = {},
+) {
   const { data: architect } = await client.from("architects").select("email").eq("id", architectId).maybeSingle();
   const email = architect?.email;
   if (!isEmail(email)) return 0;
@@ -29,7 +45,7 @@ export async function fillDraftRecipients(client: SupabaseClient<Database>, arch
   const projectIds = (projects ?? []).map((p) => p.id);
 
   let filled = 0;
-  for (let i = 0; i < projectIds.length; i += CHUNK) {
+  for (let i = 0; i < projectIds.length && filled < max; i += CHUNK) {
     const tranche = projectIds.slice(i, i + CHUNK);
     const candidates = () =>
       client
@@ -52,7 +68,25 @@ export async function fillDraftRecipients(client: SupabaseClient<Database>, arch
       // (écrire maintenant ferait échouer la réécriture) ; le passage suivant écrira le destinataire.
       if (!garde || (await reecritureEnFile(client, l.project_id, l.company_id))) ecartees.add(l.id);
     }
-    const ids = (lettres ?? []).map((l) => l.id).filter((id) => !ecartees.has(id));
+    if (matin) {
+      // Le matin : jamais une lettre écrite depuis sa rédaction (l'adresse effacée à la main ne revient pas), une par une, et
+      // seulement si elle n'a pas changé depuis la lecture.
+      for (const l of lettres ?? []) {
+        if (filled >= max) break;
+        if (ecartees.has(l.id) || l.updated_at !== l.created_at) continue;
+        const { data, error: updateError } = await client
+          .from("offer_drafts")
+          .update({ recipient_email: email })
+          .eq("id", l.id)
+          .eq("updated_at", l.updated_at)
+          .is("recipient_email", null)
+          .select("id");
+        if (updateError) throw new Error(updateError.message);
+        filled += data?.length ?? 0;
+      }
+      continue;
+    }
+    const ids = (lettres ?? []).map((l) => l.id).filter((id) => !ecartees.has(id)).slice(0, Number.isFinite(max) ? Math.max(0, max - filled) : undefined);
     // Par tranches d'identifiants : une adresse de requête trop longue pour un architecte qui a beaucoup de lettres.
     for (let j = 0; j < ids.length; j += IDS_PAR_ECRITURE) {
       const { data, error: updateError } = await client
@@ -74,8 +108,11 @@ export async function fillDraftRecipients(client: SupabaseClient<Database>, arch
 /** Au plus, par écriture (36 caractères chacun dans l'adresse de la requête). */
 export const IDS_PAR_ECRITURE = 100;
 
-/** Le message après l'enregistrement de l'e-mail quand le report dans les lettres a échoué (l'e-mail, lui, est enregistré). */
-export const REPORT_RATE = "E-mail enregistré ; le report dans les lettres a échoué : il sera refait demain matin.";
+/**
+ * Le message après l'enregistrement de l'e-mail quand le report dans les lettres a échoué (l'e-mail, lui, est enregistré). Le
+ * passage du matin ne complète que les lettres jamais écrites depuis leur rédaction : il ne refait pas tout ce report.
+ */
+export const REPORT_RATE = "E-mail enregistré ; le report dans les lettres a échoué : enregistrez-le à nouveau pour réessayer.";
 
 /**
  * fillDraftRecipients, pour une action de l'écran : une erreur ne fait pas planter la page (l'e-mail est déjà enregistré) ;
