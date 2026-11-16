@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronDown, Ellipsis, FileDown, FileSpreadsheet, FolderOpen, Mail, PenLine, Send, Undo2 } from "lucide-react";
+import { Check, ChevronDown, Ellipsis, FileDown, FileSpreadsheet, FolderOpen, Mail, PenLine, RotateCw, Send, TableProperties, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -19,6 +19,7 @@ import { FACONS_DEPOT, gesteBordereau, texteFacon, texteReste, type PosteVu } fr
 import { markDraftSent, sendDraftFromList } from "@/app/(app)/(coque)/projets/[id]/offre/actions";
 import { updateEstimatePrices } from "@/app/(app)/(coque)/projets/[id]/estimate-actions";
 import { deposerOffre, retirerDepot } from "@/app/(app)/_offre/actions";
+import { choisirSerie, relancerLeChiffrage } from "@/app/(app)/_bordereau/actions";
 import { noterOuverteDansLaMessagerie } from "@/app/(app)/_lettres/actions";
 import { Attestations, type AttestationVue } from "@/app/(app)/_offre/attestations";
 import type { Trou } from "@/offers/holes";
@@ -61,7 +62,12 @@ export type DonneesOffre = {
     sansPrix: PosteVu[];
     /** La date d'enregistrement du chiffrage affiché (champ « lu » de updateEstimatePrices). */
     lu: string;
+    /** L'état du chiffrage (etatDuChiffrage) et sa phrase (texteDuChiffrage : en cours, bloqué, dernier échec). */
+    etat: "en_cours" | "bloque" | "termine" | "termine_dernier_echec" | "erreur";
+    texte: string | null;
   } | null;
+  /** Les séries de prix gardées du chantier, pour « Choisir la série » (seulement quand la base dit « à choisir »). */
+  series: { id: string; nom: string; lisible: boolean; remplissable: boolean; raison: string | null; choisie: boolean; deposeeLe: string; chiffree: boolean }[];
   attestations: AttestationVue[];
   /** Le nombre d'attestations demandées dans chaque offre (attestations_demandees) et celles qui manquent (la base). */
   piecesDemandees: number;
@@ -445,18 +451,30 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
   const fige = Boolean(d.depot);
   // Un chiffrage d'avant la lecture fidèle (N8) : une seule phrase, qui dit quoi faire et où.
   const avant = d.bordereauEtat === "a_relancer" && /^Chiffrage d'avant/.test(d.bordereauRaison ?? "");
-  const avis = !fige && d.bordereauRaison && geste ? (
+  // La base dit que le chiffrage s'est arrêté en route (réservation trop vieille) : c'est elle qui fait foi, pas « en cours ».
+  const arrete = d.bordereauEtat === "a_relancer" && /arrêté en route/.test(d.bordereauRaison ?? "");
+  // Le dernier chiffrage a échoué (migration 20261116230000, état facultatif) : la raison de la base telle quelle, « Relancer le
+  // chiffrage », et l'ancien chiffrage reste utilisable (son tableau, et le bordereau à remplir).
+  const dernierEchec = d.bordereauEtat === "dernier_echec" && Boolean(d.bordereauRaison?.trim());
+  const relanceSeule = !fige && (arrete || (d.bordereauEtat === "a_relancer" && !avant && /relancez/i.test(d.bordereauRaison ?? "") && !/déposez/i.test(d.bordereauRaison ?? "")));
+  const avis = !fige && d.bordereauRaison && (geste || dernierEchec) ? (
     <div className="mx-3.5 mb-3 rounded-tuile bg-presse-fond px-4 py-3 text-courant text-presse">
       {avant ? (
         <p className="font-semibold">Ce chiffrage date d&apos;avant : redéposez la série de prix (« Déposer », en haut) pour que l&apos;application puisse préparer le fichier à remplir.</p>
       ) : (
         <>
           <p className="font-semibold">{d.bordereauRaison}</p>
-          <p className="mt-0.5 text-second">{geste}</p>
+          {/* Quand « Relancer le chiffrage » suit, pas de second geste (« déposez de nouveau ») qui le contredirait. */}
+          {!relanceSeule && geste && <p className="mt-0.5 text-second">{geste}</p>}
         </>
       )}
     </div>
   ) : null;
+  // Étape 11 : les gestes du bordereau, branchés sur les actions du développeur. « Relancer le chiffrage » quand la base dit
+  // qu'il s'est arrêté (ou qu'il faut le refaire sur la série retenue) ; « Choisir la série » quand il y en a plusieurs ;
+  // « Remplir le bordereau de l'adjudicateur » quand il se remplit (l'écran « Voici où iront vos prix »).
+  const relancer = relanceSeule || (!fige && (dernierEchec || b?.etat === "bloque" || b?.etat === "erreur"));
+  const remplir = b?.statut === "done" && (d.bordereauEtat === "chiffre" || dernierEchec);
   return (
     <Carte
       className={AU_MOINS_14}
@@ -470,12 +488,27 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
       {fige && (
         <p className="mx-3.5 mb-3 rounded-tuile bg-carte-2 px-4 py-3 text-courant">Offre déposée : le chiffrage ne se modifie plus. Retirez le dépôt pour le changer.</p>
       )}
+      {/* L'état du chiffrage (en cours, bloqué, dernier échec avec l'ancien tableau gardé), dit par le développeur. */}
+      {b?.texte && !arrete && !dernierEchec && (
+        <p className={cn("mx-3.5 mb-3 rounded-tuile px-4 py-3 text-courant", b.etat === "en_cours" ? "bg-carte-2" : "bg-presse-fond font-semibold text-presse")}>{b.texte}</p>
+      )}
       {avis}
+      {relancer && <RelancerLeChiffrage projectId={d.projectId} companyId={d.companyId} />}
+      {choisirDabord && !fige && d.series.length > 0 && <ChoisirLaSerie projectId={d.projectId} series={d.series} />}
+      {remplir && (
+        <div className="px-3.5 pb-3">
+          <Link href={`/chantiers/${d.projectId}/offre/${d.companyId}/bordereau-rempli`} className={boutonClass({ large: true })}>
+            <TableProperties aria-hidden />
+            {fige ? "Voir le bordereau rempli" : "Remplir le bordereau de l'adjudicateur"}
+          </Link>
+          <p className="pt-1.5 text-center text-second text-encre-2">{fige ? "Offre déposée : il se lit seulement." : "Vous confirmez d'abord, feuille par feuille, où iront vos prix."}</p>
+        </div>
+      )}
       {/* Chiffrage à refaire sur un bordereau déjà chiffré : la zone de dépôt revient sous la raison. */}
       {avis && !avant && b?.statut === "done" && d.bordereauEtat === "a_relancer" && <div className="px-[18px] pb-3">{deposer}</div>}
       {(choisirDabord || fige) && (!b || b.statut !== "done") ? null : !b || b.statut !== "done" ? (
         <div className="px-[18px] pb-3">
-          {b?.statut === "processing" && <p className="pb-2 text-courant font-semibold">Rapprochement avec votre bibliothèque de prix en cours.</p>}
+          {b?.statut === "processing" && !arrete && b.etat !== "bloque" && <p className="pb-2 text-courant font-semibold">Rapprochement avec votre bibliothèque de prix en cours.</p>}
           {b?.statut === "error" && <p className="pb-2 text-courant font-semibold text-erreur">{`Le chiffrage n'a pas abouti${b.erreur ? ` : ${b.erreur}` : ""}.`}</p>}
           <p className="pb-2 text-courant text-encre-2">
             Déposez la série de prix de l&apos;appel d&apos;offres (Excel ou CSV) : chaque poste est cherché dans votre bibliothèque de prix ({d.prixBibliotheque} prix). Aucun prix n&apos;est inventé : un poste sans équivalent reste à chiffrer.
@@ -530,6 +563,85 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
         </>
       )}
     </Carte>
+  );
+}
+
+/** « Relancer le chiffrage » (relancerLeChiffrage du développeur) : un appui, le refus dit tel quel. */
+function RelancerLeChiffrage({ projectId, companyId }: { projectId: string; companyId: string }) {
+  const router = useRouter();
+  const montrer = useMessage();
+  const [pending, startTransition] = useTransition();
+  return (
+    <div className="px-3.5 pb-3">
+      <Bouton
+        large
+        variante="secondaire"
+        icone={RotateCw}
+        enCours={pending}
+        onClick={() =>
+          startTransition(async () => {
+            let r;
+            try {
+              r = await relancerLeChiffrage(projectId, companyId);
+            } catch {
+              r = { error: "Pas de réseau : le chiffrage n'a pas été relancé. Réessayez." };
+            }
+            montrer(r.error ?? r.message ?? "Le chiffrage est relancé.", r.error ? { duree: 8000 } : undefined);
+            router.refresh();
+          })
+        }
+      >
+        Relancer le chiffrage
+      </Bouton>
+    </div>
+  );
+}
+
+/** « Choisir la série » quand le dossier en a plusieurs (choisirSerie du développeur) : la choisie est chiffrée ensuite. */
+function ChoisirLaSerie({ projectId, series }: { projectId: string; series: DonneesOffre["series"] }) {
+  const router = useRouter();
+  const montrer = useMessage();
+  const [pending, startTransition] = useTransition();
+  const [choix, setChoix] = useState<string | null>(null);
+  return (
+    <div className="mx-3.5 mb-3 flex flex-col gap-2">
+      {series.map((s) => (
+        <div key={s.id} className="flex items-center gap-3 rounded-tuile bg-carte-2 px-3 py-2">
+          <FileSpreadsheet aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
+          <div className="min-w-0 flex-1">
+            <p className="text-courant font-semibold [overflow-wrap:anywhere]">{s.nom}</p>
+            <p className="text-second text-encre-2">
+              {[s.chiffree ? "celle du chiffrage affiché" : null, s.choisie ? "choisie" : null, !s.lisible ? (s.raison ?? "ne se lit pas") : s.remplissable ? "se remplit" : (s.raison ?? "ne se remplit pas")]
+                .filter(Boolean)
+                .join(" · ")
+                .replace(/^./, (c) => c.toUpperCase())}
+            </p>
+          </div>
+          {s.lisible && !s.choisie && (
+            <Bouton
+              taille="compacte"
+              enCours={pending && choix === s.id}
+              disabled={pending && choix !== s.id}
+              onClick={() => {
+                setChoix(s.id);
+                startTransition(async () => {
+                  let r;
+                  try {
+                    r = await choisirSerie(projectId, s.id);
+                  } catch {
+                    r = { error: "Pas de réseau : rien n'a été choisi. Réessayez." };
+                  }
+                  montrer(r.error ?? r.message ?? "Série choisie : le chiffrage part.", r.error ? { duree: 8000 } : undefined);
+                  router.refresh();
+                });
+              }}
+            >
+              {s.chiffree ? "Garder celle-ci" : "Chiffrer celle-ci"}
+            </Bouton>
+          )}
+        </div>
+      ))}
+    </div>
   );
 }
 
