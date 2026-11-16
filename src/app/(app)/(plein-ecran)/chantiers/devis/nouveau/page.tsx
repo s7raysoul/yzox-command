@@ -4,7 +4,8 @@ import { nomCourt } from "@/companies/nom-court";
 import { requireUser } from "@/lib/auth";
 import { projectHeading } from "@/lib/format";
 import { UUID_RE } from "@/lib/validation";
-import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
+import { X } from "lucide-react";
+import { RondLien } from "@/kit/bouton";
 import { PREFILL_MIN_SCORE, quotePrefill } from "@/quotes/prefill";
 import { FormulaireNouveauDevis } from "./formulaire";
 
@@ -50,30 +51,36 @@ export default async function NouveauDevisPage({
   const architecte = projet?.architect?.replace(/\s+/g, " ").trim() || null;
   const chantier = projet ? projectHeading(projet, "") : null;
 
+  const retour = projet
+    ? { href: `/chantiers/${projet.id}`, label: chantier || "le chantier" }
+    : fiche
+      ? { href: `/clients/${fiche.id}`, label: fiche.name }
+      : { href: "/chantiers?etape=devis", label: "Devis" };
+  // Une feuille, comme dans la maquette validée : elle monte sur un fond voilé, se ferme par ✕ (retour d'où l'on vient). C'est
+  // une page à elle (pas un panneau posé sur l'écran d'avant) : le « + » de la coque reste un simple lien.
   return (
-    <div className="flex flex-col gap-3.5 pb-6">
-      <EnTeteSousPage
-        retour={
-          projet
-            ? { href: `/chantiers/${projet.id}`, label: chantier || "Chantier", arriere: true }
-            : fiche
-              ? { href: `/clients/${fiche.id}`, label: fiche.name, arriere: true }
-              : { href: "/chantiers?etape=devis", label: "Devis", arriere: true }
-        }
-        titre="Nouveau devis"
-      />
-      <div className="px-5 pt-1">
-        <h1 className="text-titre">Nouveau devis</h1>
-        <p className="mt-1 text-courant text-encre-2">Vous tapez ou dictez vos postes ; vos prix sont proposés pendant la frappe. Les plans sont une aide, pas une obligation.</p>
-      </div>
-      <FormulaireNouveauDevis
-        entreprises={actives.map((e) => ({ id: e.id, nom: e.name, court: nomCourt({ name: e.name, short_name: e.short_name }), material: e.material }))}
-        cochee={cochee}
-        projet={projet ? { id: projet.id, titre: chantier || "Chantier", commune: projet.commune } : null}
-        client={prefill ? { nom: prefill.clientName, adresse: prefill.clientAddress } : null}
-        architecte={architecte}
-        fiche={fiche ? { id: fiche.id, nom: fiche.name, email: fiche.email ?? "", adresse: fiche.address ?? "" } : null}
-      />
+    <div className="-mb-6 flex min-h-dvh flex-col bg-(--voile) lg:mb-0 lg:min-h-0 lg:bg-transparent">
+      <div aria-hidden className="h-14 shrink-0 lg:hidden" />
+      <section aria-labelledby="titre-nouveau-devis" className="flex flex-1 flex-col gap-3.5 rounded-t-panneau bg-fond pt-2.5 pb-6 shadow-flottante lg:rounded-panneau lg:pt-5 lg:shadow-none">
+        <span aria-hidden className="mx-auto block h-[5px] w-10 rounded-full bg-filet lg:hidden" />
+        <div className="flex items-start justify-between gap-3 pr-3 pl-5">
+          <div className="min-w-0 pt-1.5">
+            <h1 id="titre-nouveau-devis" className="text-titre-panneau font-bold">
+              Nouveau devis
+            </h1>
+            <p className="mt-1 text-courant text-encre-2">Vous tapez ou dictez vos postes ; vos prix sont proposés pendant la frappe. Les plans sont une aide, pas une obligation.</p>
+          </div>
+          <RondLien href={retour.href} icone={X} label={`Fermer : retour à ${retour.label}`} variante="nu" />
+        </div>
+        <FormulaireNouveauDevis
+          entreprises={actives.map((e) => ({ id: e.id, nom: e.name, court: nomCourt({ name: e.name, short_name: e.short_name }), material: e.material }))}
+          cochee={cochee}
+          projet={projet ? { id: projet.id, titre: chantier || "Chantier", commune: projet.commune } : null}
+          client={prefill ? { nom: prefill.clientName, adresse: prefill.clientAddress } : null}
+          architecte={architecte}
+          fiche={fiche ? { id: fiche.id, nom: fiche.name, email: fiche.email ?? "", adresse: fiche.address ?? "" } : null}
+        />
+      </section>
     </div>
   );
 }
