@@ -20,19 +20,26 @@ function texteCase(value: unknown): string {
   return cellText(value);
 }
 
-/** Le tableau d'une feuille ; une cellule fusionnée garde son texte seulement dans sa première case. */
-function tableDe(sheet: ExcelJS.Worksheet): Table {
+/**
+ * Le tableau d'une feuille ; une cellule fusionnée garde son texte seulement dans sa première case. coupee : une case non vide
+ * au-delà de la ligne 20 000 ou de la 60ᵉ colonne, qui n'est pas lue.
+ */
+function tableDe(sheet: ExcelJS.Worksheet): { rows: Table; coupee: boolean } {
   const rows: Table = [];
+  let coupee = false;
   sheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
-    if (rowNumber > MAX_ROWS) return;
     const cells: string[] = [];
     row.eachCell({ includeEmpty: false }, (cell, column) => {
-      if (column > MAX_COLUMNS) return;
-      cells[column - 1] = cell.type === ExcelJS.ValueType.Merge ? "" : texteCase(cell.value).trim();
+      const texte = cell.type === ExcelJS.ValueType.Merge ? "" : texteCase(cell.value).trim();
+      if (rowNumber > MAX_ROWS || column > MAX_COLUMNS) {
+        if (texte) coupee = true;
+        return;
+      }
+      cells[column - 1] = texte;
     });
-    rows[rowNumber - 1] = Array.from(cells, (c) => c ?? "");
+    if (rowNumber <= MAX_ROWS) rows[rowNumber - 1] = Array.from(cells, (c) => c ?? "");
   });
-  return Array.from(rows, (r) => r ?? []);
+  return { rows: Array.from(rows, (r) => r ?? []), coupee };
 }
 
 async function chargerClasseur(data: Uint8Array) {
@@ -45,7 +52,7 @@ async function chargerClasseur(data: Uint8Array) {
 async function readXlsx(data: Uint8Array): Promise<Table> {
   const workbook = await chargerClasseur(data);
   for (const sheet of workbook.worksheets) {
-    const table = tableDe(sheet);
+    const table = tableDe(sheet).rows;
     if (table.some((r) => r.some(Boolean))) return table;
   }
   return [];
@@ -53,7 +60,14 @@ async function readXlsx(data: Uint8Array): Promise<Table> {
 
 /** L'état d'une case lue dans le classeur (pour la remplir ensuite sans rien écraser). */
 export type EtatCase = "vide" | "formule" | "nombre" | "texte" | "fusionnee";
-export type InfoCase = { etat: EtatCase; verrouillee: boolean; /** Sur une colonne masquée. */ masquee?: boolean };
+export type InfoCase = {
+  etat: EtatCase;
+  verrouillee: boolean;
+  /** Sur une colonne masquée. */
+  masquee?: boolean;
+  /** L'adjudicateur limite les valeurs de la case (validation des données). */
+  validee?: boolean;
+};
 
 /**
  * Une feuille du classeur : son nom, son rang (1 pour la première), si elle est masquée, son tableau, l'état de chacune de
@@ -64,6 +78,8 @@ export type Feuille = {
   rang: number;
   masquee: boolean;
   rows: Table;
+  /** Des cases non vides au-delà de la ligne 20 000 ou de la 60ᵉ colonne ne sont pas lues. */
+  coupee: boolean;
   infoCase: (ligne: number, colonne: number) => InfoCase;
   ligneMasquee: (ligne: number) => boolean;
 };
@@ -81,7 +97,8 @@ function infoDe(sheet: ExcelJS.Worksheet, ligne: number, colonne: number): InfoC
   const protegee = (sheet as unknown as { sheetProtection?: { sheet?: boolean } }).sheetProtection?.sheet;
   const verrouillee = Boolean(protegee) && cell.protection?.locked !== false;
   const masquee = sheet.getColumn(colonne).hidden === true;
-  const info = (etat: EtatCase): InfoCase => (masquee ? { etat, verrouillee, masquee } : { etat, verrouillee });
+  const validee = Boolean((cell as unknown as { dataValidation?: { type?: string } }).dataValidation?.type);
+  const info = (etat: EtatCase): InfoCase => ({ etat, verrouillee, ...(masquee ? { masquee } : {}), ...(validee ? { validee } : {}) });
   if (cell.type === ExcelJS.ValueType.Merge) return info("fusionnee");
   if (cell.formula || (cell.value && typeof cell.value === "object" && ("formula" in cell.value || "sharedFormula" in cell.value))) return info("formule");
   if (typeof cell.value === "number") return info("nombre");
@@ -107,7 +124,7 @@ export async function readWorkbook(data: Uint8Array, fileName: string): Promise<
       nom: sheet.name,
       rang: i + 1,
       masquee: sheet.state !== undefined && sheet.state !== "visible",
-      rows: tableDe(sheet),
+      ...tableDe(sheet),
       infoCase: (l, c) => infoDe(sheet, l, c),
       ligneMasquee: (l) => sheet.getRow(l).hidden === true,
     }));
@@ -119,6 +136,7 @@ export async function readWorkbook(data: Uint8Array, fileName: string): Promise<
       rang: 1,
       masquee: false,
       rows,
+      coupee: false,
       ligneMasquee: () => false,
       infoCase: (l, c) => {
         const texte = rows[l - 1]?.[c - 1] ?? "";

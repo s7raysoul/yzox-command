@@ -6,6 +6,7 @@ import { NOM_APPLICATION } from "@/brand/nom";
 import { bordereauDEssai, classeurXml, entete, feuilleXml, ligne, nombre, poste, texte } from "./bordereau-essai";
 import { empreinteFichier, lireBordereau } from "./lecture";
 import { colonnesDePrix, lectureDu, type EstimatePosition, type LectureBordereau } from "./positions";
+import { apercuBordereau } from "./apercu";
 import { CONSEIL, RAISONS, remplirBordereau } from "./remplir";
 
 // Remplir le bordereau de l'adjudicateur (lot 4) : seulement le fichier chiffré, seulement des lignes revérifiées, seulement
@@ -14,18 +15,23 @@ import { CONSEIL, RAISONS, remplirBordereau } from "./remplir";
 
 type Prix = Partial<EstimatePosition>;
 
+/** Comme le patron : confirme l'aperçu de cette lecture et de ces postes, puis remplit. */
+const confirme = (a: Omit<Parameters<typeof remplirBordereau>[0], "confirmation">) =>
+  remplirBordereau({ ...a, confirmation: a.lecture ? { empreinte: apercuBordereau(a.lecture, a.postes).empreinte } : null });
+
 /** Lit le classeur comme le chiffrage, puis pose des prix comme après le rapprochement (par défaut : 10, confiance haute). */
 async function chiffrer(data: Uint8Array, nom = "serie.xlsx", prix: (p: EstimatePosition) => Prix = () => ({ unit_price: 10, confidence: "haute" })) {
   const lu = await lireBordereau(data, nom);
-  return { postes: lu.positions.map((p) => ({ ...p, ...prix(p) })), lecture: lu.lecture };
+  // L'article de la bibliothèque a, par défaut, l'unité du poste (comme un bon rapprochement).
+  return { postes: lu.positions.map((p) => ({ ...p, item_unit: p.unit, ...prix(p) })), lecture: lu.lecture };
 }
 async function remplir(data: Uint8Array, prix?: (p: EstimatePosition) => Prix, nom = "serie.xlsx") {
   const { postes, lecture } = await chiffrer(data, nom, prix);
-  return remplirBordereau({ fichier: data, nom, postes, lecture });
+  return confirme({ fichier: data, nom, postes, lecture });
 }
 /** Une lecture faite à la main (pour des cas qu'ExcelJS ne lit pas) : même empreinte que le fichier. */
 function lectureDe(fichier: Uint8Array, nom = "serie.xlsx"): LectureBordereau {
-  return { version: 1, fichier: { nom, empreinte: empreinteFichier(fichier), taille: fichier.length }, feuilles: [], nonLus: [], tronque: false };
+  return { version: 2, fichier: { nom, empreinte: empreinteFichier(fichier), taille: fichier.length }, feuilles: [], nonLus: [], tronque: false };
 }
 const posteFait = (cas: string, plus: Prix = {}): EstimatePosition => ({
   row: 2,
@@ -36,6 +42,7 @@ const posteFait = (cas: string, plus: Prix = {}): EstimatePosition => ({
   unit: "m2",
   matched_item_id: "p",
   item_label: "[Essai] Article",
+  item_unit: "m2",
   unit_price: 10,
   total: 30,
   confidence: "haute",
@@ -97,7 +104,7 @@ test("bordereau rempli : seules les cases de prix prévues changent ; le compte 
   const origine = await bordereauDEssai();
   const { postes, lecture } = await chiffrer(origine, "x.xlsx", (p) => PRIX_ESSAI[p.position ?? ""] ?? {});
   assert.equal(lectureDu(postes)?.fichier.empreinte, empreinteFichier(origine), "la lecture est gardée sur le premier poste");
-  const r = remplirBordereau({ fichier: origine, nom: "Dossier AO.zip › Soumission/Série de prix CFC 281.xlsx", postes, lecture });
+  const r = confirme({ fichier: origine, nom: "Dossier AO.zip › Soumission/Série de prix CFC 281.xlsx", postes, lecture });
   assert.equal(r.raison, null);
   assert.equal(r.nom, "Série de prix CFC 281.xlsx", "le nom du fichier d'origine");
   assert.deepEqual(r.mis.map((m) => [m.feuille, m.case, m.prix, Boolean(m.aVerifier)]), [
@@ -137,12 +144,12 @@ test("B1 (T19) : un autre fichier que celui chiffré est refusé ; une ligne qui
   const v1 = une(feuilleXml(entete() + P(2, "[Essai] Chape") + P(3, "[Essai] Carrelage") + P(4, "[Essai] Plinthes")));
   const v2 = une(feuilleXml(entete() + P(2, "[Essai] Démolition (ajouté)") + P(3, "[Essai] Chape") + P(4, "[Essai] Carrelage") + P(5, "[Essai] Plinthes")));
   const { postes, lecture } = await chiffrer(v1);
-  const r = remplirBordereau({ fichier: v2, nom: "serie.xlsx", postes, lecture });
+  const r = confirme({ fichier: v2, nom: "serie.xlsx", postes, lecture });
   assert.deepEqual([r.fichier, r.raison], [null, RAISONS.autreFichier]);
   assert.equal(r.raison, "Ce n'est pas le fichier qui a été chiffré : relancez le chiffrage sur ce fichier.");
   // En défense de plus : même empreinte (lecture altérée), mais la ligne ne porte plus la même désignation : aucun fichier.
   const altere = { ...lecture, fichier: { ...lecture.fichier, empreinte: empreinteFichier(v2) } };
-  const r2 = remplirBordereau({ fichier: v2, nom: "serie.xlsx", postes, lecture: altere });
+  const r2 = confirme({ fichier: v2, nom: "serie.xlsx", postes, lecture: altere });
   assert.equal(r2.fichier, null);
   assert.match(r2.raison ?? "", /^Le bordereau ne correspond plus à sa lecture \(feuille « D », case [AB]2\)/);
 });
@@ -163,7 +170,7 @@ test("S1 (T5, T20, T21) : quantités illisibles, feuille non reconnue, récapitu
   ]);
   const { postes, lecture } = await chiffrer(f);
   assert.deepEqual(postes.map((p) => `${p.feuille}!${p.case_prix}`), ["D!E5"], "ni la récapitulation, ni la feuille non reconnue");
-  const r = remplirBordereau({ fichier: f, nom: "serie.xlsx", postes, lecture });
+  const r = confirme({ fichier: f, nom: "serie.xlsx", postes, lecture });
   assert.deepEqual(r.vides.map((v) => [v.case, v.raison]), [
     ["E2", "Quantité « p.m. » : à chiffrer par vous."],
     ["E3", "Quantité nulle : à chiffrer par vous."],
@@ -174,7 +181,7 @@ test("S1 (T5, T20, T21) : quantités illisibles, feuille non reconnue, récapitu
     "Feuille « Récapitulation » : récapitulation : non lue (ses lignes sont des totaux).",
   ]);
   // Bordereau coupé à la lecture : jamais un fichier à moitié rempli.
-  const coupe = remplirBordereau({ fichier: f, nom: "serie.xlsx", postes, lecture: { ...lecture, tronque: true } });
+  const coupe = confirme({ fichier: f, nom: "serie.xlsx", postes, lecture: { ...lecture, tronque: true } });
   assert.deepEqual([coupe.fichier, coupe.raison], [null, RAISONS.tronque]);
 });
 
@@ -205,13 +212,13 @@ test("S3 (T9, T9b, T16b) : une valeur de l'adjudicateur n'est jamais écrasée ;
   assert.deepEqual(r.dejaRemplies.map((v) => [v.case, v.raison]), [["E2", "La case contient déjà une valeur de l'adjudicateur."]]);
   // L'état lu dit « vide » (lecture altérée), mais le XML dit « compris » : la seconde vérification refuse aussi.
   const { postes, lecture } = await chiffrer(f);
-  const r2 = remplirBordereau({ fichier: f, nom: "serie.xlsx", postes: postes.map((p) => ({ ...p, etat_case_prix: "vide" as const })), lecture });
+  const r2 = confirme({ fichier: f, nom: "serie.xlsx", postes: postes.map((p) => ({ ...p, etat_case_prix: "vide" as const })), lecture });
   assert.deepEqual(r2.dejaRemplies.map((v) => v.raison), ["La case contient déjà une valeur de l'adjudicateur."]);
   // Une entrée <si/> ne décale pas les autres : « compris » reste « compris ».
   assert.equal(r2.mis.length, 0);
   // Cases sans adresse (T16b) : refus, aucun doublon.
   const sansR = une(feuilleXml(entete() + ligne(2, '<c t="inlineStr"><is><t>1.2</t></is></c><c t="inlineStr"><is><t>[Essai] Poste 2</t></is></c><c><v>3</v></c><c t="inlineStr"><is><t>m2</t></is></c><c><v>99</v></c>')));
-  const r3 = remplirBordereau({ fichier: sansR, nom: "serie.xlsx", postes: [posteFait("E2", { verif: [{ case: "B2", texte: "x" }] })], lecture: lectureDe(sansR) });
+  const r3 = confirme({ fichier: sansR, nom: "serie.xlsx", postes: [posteFait("E2", { verif: [{ case: "B2", texte: "x" }] })], lecture: lectureDe(sansR) });
   assert.deepEqual([r3.fichier, r3.raison], [null, RAISONS.sansReference]);
 });
 
@@ -232,7 +239,7 @@ test("S4 (T3, T4) : jamais un total pour le prix unitaire ; deux colonnes candid
   const deux = await colonne(["Pos.", "Désignation", "Qté", "Unité", "Prix unitaire variante", "Prix unitaire"]);
   assert.equal(deux.prix, null);
   assert.equal(deux.feuille, "deux colonnes de prix unitaire (« Prix unitaire variante » et « Prix unitaire ») : rien n'est rempli sur cette feuille.");
-  const r = remplirBordereau({ fichier: deux.f, nom: "serie.xlsx", postes: deux.postes, lecture: deux.lecture });
+  const r = confirme({ fichier: deux.f, nom: "serie.xlsx", postes: deux.postes, lecture: deux.lecture });
   assert.deepEqual([r.fichier, r.raison], [null, "Feuille « D » : deux colonnes de prix unitaire (« Prix unitaire variante » et « Prix unitaire ») : rien n'est rempli sur cette feuille."]);
 });
 
@@ -311,24 +318,24 @@ test("T12, T13 et garde-fous : signé, chiffré, chiffrage d'avant, bombe ZIP, U
   assert.equal((await remplir(f)).raison, RAISONS.signe);
   // Chiffré par mot de passe : un conteneur OLE.
   const ole = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0]);
-  assert.equal(remplirBordereau({ fichier: ole, nom: "serie.xlsx", postes: [posteFait("E2")], lecture: lectureDe(ole) }).raison, RAISONS.chiffre);
+  assert.equal(confirme({ fichier: ole, nom: "serie.xlsx", postes: [posteFait("E2")], lecture: lectureDe(ole) }).raison, RAISONS.chiffre);
   // Chiffrage d'avant la lecture fidèle (postes sans case ni revérification, pas de lecture).
   const simple = une(feuilleXml(entete() + poste(2)));
-  const ancien = remplirBordereau({ fichier: simple, nom: "serie.xlsx", postes: [posteFait(undefined as never, { feuille: undefined, case_prix: undefined, verif: undefined })], lecture: null });
+  const ancien = confirme({ fichier: simple, nom: "serie.xlsx", postes: [posteFait(undefined as never, { feuille: undefined, case_prix: undefined, verif: undefined })], lecture: null });
   assert.equal(ancien.raison, "Relancez le chiffrage de ce bordereau.");
-  assert.equal(remplirBordereau({ fichier: simple, nom: "serie.xlsx", postes: [], lecture: null }).raison, RAISONS.relancer);
+  assert.equal(confirme({ fichier: simple, nom: "serie.xlsx", postes: [], lecture: null }).raison, RAISONS.relancer);
   // Bombe ZIP : trop de parties.
   const parties: Record<string, string> = {};
   for (let i = 0; i < 5001; i++) parties[`xl/media/vide${i}.txt`] = "";
   const bombe = une(feuilleXml(entete() + poste(2)), { parties });
-  assert.equal(remplirBordereau({ fichier: bombe, nom: "serie.xlsx", postes: [posteFait("E2", { verif: [{ case: "B2", texte: "[Essai] Poste 2" }] })], lecture: lectureDe(bombe) }).raison, RAISONS.trop);
+  assert.equal(confirme({ fichier: bombe, nom: "serie.xlsx", postes: [posteFait("E2", { verif: [{ case: "B2", texte: "[Essai] Poste 2" }] })], lecture: lectureDe(bombe) }).raison, RAISONS.trop);
   // Feuille en UTF-16.
   const p = unzipSync(simple);
   p["xl/worksheets/sheet1.xml"] = new Uint8Array([0xff, 0xfe, ...Buffer.from(strFromU8(p["xl/worksheets/sheet1.xml"]), "utf16le")]);
   const utf16 = zipSync(p);
-  assert.equal(remplirBordereau({ fichier: utf16, nom: "serie.xlsx", postes: [posteFait("E2", { verif: [{ case: "B2", texte: "[Essai] Poste 2" }] })], lecture: lectureDe(utf16) }).raison, RAISONS.utf16);
+  assert.equal(confirme({ fichier: utf16, nom: "serie.xlsx", postes: [posteFait("E2", { verif: [{ case: "B2", texte: "[Essai] Poste 2" }] })], lecture: lectureDe(utf16) }).raison, RAISONS.utf16);
   for (const [nom, raison] of [["serie.pdf", RAISONS.pdf], ["serie.xls", RAISONS.xls], ["serie.csv", RAISONS.csv], ["serie.ods", RAISONS.format]] as const) {
-    assert.equal(remplirBordereau({ fichier: simple, nom, postes: [], lecture: null }).raison, raison);
+    assert.equal(confirme({ fichier: simple, nom, postes: [], lecture: null }).raison, raison);
   }
 });
 
@@ -342,22 +349,22 @@ test("T1, T15, T16, T17, T18 : ordre des feuilles, colonne après Z, préfixe x:
   assert.equal(caseXml(r1.fichier!, "E2", "xl/worksheets/sheet1.xml"), '<c r="E2"><v>22</v></c>');
   // T15 : la case AA2 s'insère entre Z2 et AB2.
   const t15 = une(feuilleXml(ligne(2, texte("A2", "1") + texte("Z2", "z") + texte("AB2", "ab"))));
-  const r15 = remplirBordereau({ fichier: t15, nom: "serie.xlsx", postes: [posteFait("AA2", { verif: [{ case: "A2", texte: "1" }] })], lecture: lectureDe(t15) });
+  const r15 = confirme({ fichier: t15, nom: "serie.xlsx", postes: [posteFait("AA2", { verif: [{ case: "A2", texte: "1" }] })], lecture: lectureDe(t15) });
   assert.match(xmlDe(r15.fichier!, "xl/worksheets/sheet1.xml"), /<c r="Z2"[^]*?<\/c><c r="AA2"><v>10<\/v><\/c><c r="AB2"/);
   // T16 : préfixe x: et BOM gardés.
   const xml = `﻿<?xml version="1.0" encoding="UTF-8"?><x:worksheet xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><x:sheetData><x:row r="2"><x:c r="A2" t="inlineStr"><x:is><x:t>a</x:t></x:is></x:c><x:c r="E2" s="1"/></x:row></x:sheetData></x:worksheet>`;
   const t16 = une(xml);
-  const r16 = remplirBordereau({ fichier: t16, nom: "serie.xlsx", postes: [posteFait("E2", { verif: [{ case: "A2", texte: "a" }] })], lecture: lectureDe(t16) });
+  const r16 = confirme({ fichier: t16, nom: "serie.xlsx", postes: [posteFait("E2", { verif: [{ case: "A2", texte: "a" }] })], lecture: lectureDe(t16) });
   const brut = unzipSync(r16.fichier!)["xl/worksheets/sheet1.xml"];
   assert.deepEqual([...brut.subarray(0, 3)], [0xef, 0xbb, 0xbf], "BOM gardé");
   assert.match(strFromU8(brut), /<x:c r="E2" s="1"><x:v>10<\/x:v><\/x:c>/);
   // T17 : deux postes sur la même case : le second laisse la case.
   const t17 = une(feuilleXml(entete() + poste(2)));
   const v = [{ case: "B2", texte: "[Essai] Poste 2" }];
-  const r17 = remplirBordereau({ fichier: t17, nom: "serie.xlsx", postes: [posteFait("E2", { verif: v }), posteFait("E2", { verif: v, unit_price: 99 })], lecture: lectureDe(t17) });
+  const r17 = confirme({ fichier: t17, nom: "serie.xlsx", postes: [posteFait("E2", { verif: v }), posteFait("E2", { verif: v, unit_price: 99 })], lecture: lectureDe(t17) });
   assert.deepEqual([r17.mis.map((m) => m.prix), r17.vides.map((x) => x.raison)], [[10], ["Case déjà visée par un autre poste."]]);
   // T18 : feuille inconnue (casse différente).
-  const r18 = remplirBordereau({ fichier: t17, nom: "serie.xlsx", postes: [posteFait("E2", { feuille: "d", verif: v })], lecture: lectureDe(t17) });
+  const r18 = confirme({ fichier: t17, nom: "serie.xlsx", postes: [posteFait("E2", { feuille: "d", verif: v })], lecture: lectureDe(t17) });
   assert.deepEqual(r18.vides.map((x) => x.raison), ["Feuille introuvable dans le classeur."]);
 });
 
@@ -401,7 +408,7 @@ test("1 500 postes : rempli d'un coup, en un temps raisonnable", async () => {
   const { postes, lecture } = await chiffrer(f);
   assert.equal(postes.length, 1500);
   const t0 = Date.now();
-  const r = remplirBordereau({ fichier: f, nom: "serie.xlsx", postes, lecture });
+  const r = confirme({ fichier: f, nom: "serie.xlsx", postes, lecture });
   assert.equal(r.mis.length, 1500);
   assert.ok(Date.now() - t0 < 20_000, `${Date.now() - t0} ms`);
 });
@@ -437,7 +444,7 @@ test("A1 (R2, R3, R14) : le prix n'est jamais écrit dans l'unité, l'épaisseur
   // Bon sens au remplissage : une colonne visée pleine d'unités est refusée, même si la lecture l'avait prise.
   const f = une(feuilleXml(entete() + P(2, "1.1", "(Essai) Chape", 3, "m2", texte("E2", "m2"))));
   const { postes, lecture } = await chiffrer(f);
-  const r = remplirBordereau({ fichier: f, nom: "serie.xlsx", postes: postes.map((p) => ({ ...p, etat_case_prix: "vide" as const })), lecture });
+  const r = confirme({ fichier: f, nom: "serie.xlsx", postes: postes.map((p) => ({ ...p, etat_case_prix: "vide" as const })), lecture });
   assert.deepEqual([r.fichier, r.raison], [null, RAISONS.colonneDUnites]);
 });
 
@@ -481,5 +488,5 @@ test("A5 (R6, R7, R8, R9, R13) : rPh, <si/>, typographie, formule de désignatio
   assert.deepEqual(r13.mis.map((m) => `${m.feuille}!${m.case}=${m.prix}`), ["Lot A!E2=11", "Lot B!E2=22"]);
   // Plus de MAX_NON_LUS lignes non lues : refus clair.
   const { postes, lecture } = await chiffrer(une(feuilleXml(entete() + P(2, "1.1", "(Essai) Chape", 3, "m2"))));
-  assert.equal(remplirBordereau({ fichier: une(feuilleXml(entete() + P(2, "1.1", "(Essai) Chape", 3, "m2"))), nom: "serie.xlsx", postes, lecture: { ...lecture, nonLusTronque: true } }).raison, RAISONS.nonLusTronque);
+  assert.equal(confirme({ fichier: une(feuilleXml(entete() + P(2, "1.1", "(Essai) Chape", 3, "m2"))), nom: "serie.xlsx", postes, lecture: { ...lecture, nonLusTronque: true } }).raison, RAISONS.nonLusTronque);
 });
