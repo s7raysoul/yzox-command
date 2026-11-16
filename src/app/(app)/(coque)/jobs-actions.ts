@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { PRICE_BUCKET } from "@/estimates/library";
 import { OFFRE_DEPOSEE_CHIFFRAGE, offreDeposee } from "@/estimates/run";
-import { rendreLaReservation, reserverChiffrage } from "@/estimates/reservation";
+import { apresLeDepot, refusAvantLeDepot, rendreLaReservation, reserverChiffrage } from "@/estimates/reservation";
 import { garderEtChoisirLeDepot } from "@/estimates/series";
 import { ADMIN_ONLY, isAdmin, requireUser } from "@/lib/auth";
 import { copyDossierPlans } from "@/dossiers/plans";
@@ -116,13 +116,16 @@ export async function startEstimate(projectId: string, companyId: string, path: 
   if (!UUID_RE.test(companyId)) result = { error: "Entreprise introuvable." };
   else if (await offreDeposee(admin, projectId, companyId)) result = { error: OFFRE_DEPOSEE_CHIFFRAGE };
   else {
+    // M1 : un chiffrage en cours ou un délai passé refuse le dépôt AVANT que le choix de l'entreprise change.
+    const avant = await refusAvantLeDepot(admin, projectId, companyId);
     // Le dépôt est lu, gardé et devient le choix de l'entreprise ; le chiffrage est réservé avec son empreinte (la base refuse
     // une autre série que la choisie), puis la tâche part sur cette série.
-    const depot = await garderEtChoisirLeDepot(admin, projectId, companyId, path, user.id);
+    const depot = avant ? { error: avant } : await garderEtChoisirLeDepot(admin, projectId, companyId, path, user.id);
     if ("error" in depot) result = { error: depot.error };
     else {
       const r = await reserverChiffrage(admin, projectId, companyId, depot.empreinte);
-      if ("error" in r) result = { error: r.error };
+      // Refusée après coup (deux gestes en même temps) : la série est gardée et choisie, c'est dit.
+      if ("error" in r) result = { error: apresLeDepot(r.error) };
       else {
         result = await start("estimate", { projectId, companyId, serieId: depot.serieId, reserveLe: r.reserveLe });
         if (result.error) await rendreLaReservation(admin, r, "Le chiffrage n'a pas pu démarrer : réessayez.");
