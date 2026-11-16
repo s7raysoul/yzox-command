@@ -262,7 +262,8 @@ begin
 
   -- Lots généraux plus larges (281, 282) pour le carrelage, sauf la chape ; libellés en clair dans la raison.
   assert pg_temp.n('34', n3) = '3 lot_large', 'lot 281 général : 3 pour le carrelage';
-  assert (pg_temp.r('34', n3)).raison = 'Lot 281 Revêtements de sol, plus large que votre métier : à vérifier.',
+  -- 20261115290000 : « pas forcément <son métier> ».
+  assert (pg_temp.r('34', n3)).raison = 'Lot 281 Revêtements de sol, pas forcément du carrelage : à vérifier.',
     'raison du lot plus large, en clair';
   assert pg_temp.n('35', n3) = '1 lot_autre_metier', 'lot 281 qui n''est que de la chape : 1';
   assert pg_temp.n('36', n3) = '1 lot_autre_metier', 'lot 281.0 Chapes : 1';
@@ -342,8 +343,9 @@ begin
   assert (pg_temp.r('10', n1)).raison = 'Bâtiment, sans travaux de votre métier dans l''avis.', 'raison : bâtiment';
   assert (pg_temp.r('15', n1)).raison = 'Rien pour votre métier dans cet avis.', 'raison : rien';
   assert (pg_temp.r('11', n1)).raison = 'Rien pour votre métier : ce n''est pas un chantier de bâtiment.', 'raison : hors bâtiment';
-  assert (pg_temp.r('16', n3)).raison like 'Travaux voisins de votre métier : %', 'raison : travaux voisins';
-  assert (pg_temp.r('58', n3)).raison like 'Plus large que votre métier : %', 'raison : plus large';
+  -- 20261115290000 : le métier voisin en clair, « pas de <son métier> annoncé » ; « pas forcément <son métier> ».
+  assert (pg_temp.r('16', n3)).raison like 'Métier voisin (%) : % ; pas de carrelage annoncé.', format('raison : métier voisin (%s)', (pg_temp.r('16', n3)).raison);
+  assert (pg_temp.r('58', n3)).raison like '%, pas forcément du carrelage : à vérifier.', format('raison : plus large (%s)', (pg_temp.r('58', n3)).raison);
   assert public.note_raison('Probable', 'Plâtrerie intérieure') = 'Probable : plâtrerie intérieure.'
     and public.note_raison(null, 'piscine') = 'Piscine.' and public.note_raison('Voisins', 'piscine : carrelage') = 'Voisins : piscine, carrelage.',
     'phrase : préfixe, majuscule, un seul deux-points';
