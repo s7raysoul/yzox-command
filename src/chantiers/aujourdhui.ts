@@ -225,6 +225,17 @@ function secondaire(morceaux: Morceau[]): Phrase {
   return Object.assign(morceaux, { secondaire: true as const });
 }
 
+/** Les devis dans la phrase du matin (lot 5) : à envoyer, à compléter, à relancer, et les envois à confirmer. */
+export type DevisDuMatin = {
+  aEnvoyer: number;
+  clientAEnvoyer: string | null;
+  aCompleter: number;
+  completer: { client: string | null; prix: number } | null;
+  aRelancer: number;
+  aConfirmer: number;
+  clientAConfirmer: string | null;
+};
+
 export type DonneesPhrase = {
   /** Jour de la lecture (celui de la base). */
   jour: string;
@@ -263,6 +274,11 @@ export type DonneesPhrase = {
    * les questions des offres qui n'y sont pas déjà : les mêmes lignes que la liste « À relire et envoyer » (vueHorsLettres).
    */
   horsLettres?: { relancesDevis: number; relancesAutres: number; questions: number; questionsProchain: string | null; communeQuestions: string | null } | null;
+  /**
+   * Lot 5 : les devis, de la lecture des devis par état (celle de « Vos devis » et de l'étape Devis : les mêmes nombres).
+   * Donnés, ils remplacent les devis du rail dans la phrase, et ajoutent « Est-il parti ? ». Absent : la phrase d'avant.
+   */
+  devis?: DevisDuMatin | null;
   /**
    * La phrase courte de l'accueil (étape 4, G14) : ce qui presse aujourd'hui, en deux phrases au plus (deux lignes au
    * téléphone) ; le premier jour seulement pour les délais, la première famille de lettres, et les notes de Nouveau laissées
@@ -407,9 +423,28 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
     );
   }
 
-  if (c.devisAEnvoyer > 0) {
-    const n = c.devisAEnvoyer;
-    const client = n === 1 ? nomClient(d.clientDevisAEnvoyer) : null;
+  // Lot 5 : avec la lecture des devis par état, ses nombres (les mêmes que « Vos devis ») ; sinon ceux du rail.
+  const dv = d.devis ?? null;
+  // « Est-il parti ? » : un e-mail de devis que la messagerie n'a pas confirmé. Dit même quand il y a l'essentiel (urgente) :
+  // tant qu'il n'a pas sa réponse, le devis ne bouge plus.
+  if (dv && dv.aConfirmer > 0) {
+    const n = dv.aConfirmer;
+    const client = n === 1 ? nomClient(dv.clientAConfirmer) : null;
+    const phrase = secondaire(
+      n > 1
+        ? [{ texte: `${nombreDebut(n)} devis`, fort: true }, { texte: " : sont-ils partis ? Confirmez-le." }]
+        : client
+          ? [{ texte: "Le devis de " }, { texte: client, fort: true, nom: true }, { texte: " est-il parti ? Confirmez-le." }]
+          : [{ texte: "1 devis", fort: true }, { texte: " : est-il parti ? Confirmez-le." }],
+    );
+    phrase.urgente = true;
+    phrases.push(phrase);
+  }
+
+  const devisAEnvoyer = dv ? dv.aEnvoyer : c.devisAEnvoyer;
+  if (devisAEnvoyer > 0) {
+    const n = devisAEnvoyer;
+    const client = n === 1 ? nomClient(dv ? dv.clientAEnvoyer : d.clientDevisAEnvoyer) : null;
     phrases.push(
       secondaire(
         n > 1
@@ -421,9 +456,10 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
     );
   }
 
-  if (c.devisACompleter > 0) {
-    const n = c.devisACompleter;
-    const seul = n === 1 ? d.devisACompleter : null;
+  const devisACompleter = dv ? dv.aCompleter : c.devisACompleter;
+  if (devisACompleter > 0) {
+    const n = devisACompleter;
+    const seul = n === 1 ? (dv ? dv.completer : d.devisACompleter) : null;
     const client = nomClient(seul?.client);
     const prix = prixACompleter(Math.max(1, seul?.prix ?? 1));
     phrases.push(
@@ -442,8 +478,9 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
     phrases.push(secondaire([{ texte: `${nombreDebut(n, true)} relance${n > 1 ? "s" : ""} ${n > 1 ? "sont" : "est"} à faire.` }]));
   }
   // Les relances que « Vos lettres et offres » ne compte pas (devis, messages communs) restent dites (étape 7).
-  if (hl && hl.relancesDevis > 0) {
-    const n = hl.relancesDevis;
+  const relancesDevis = dv ? dv.aRelancer : (hl?.relancesDevis ?? 0);
+  if (relancesDevis > 0) {
+    const n = relancesDevis;
     phrases.push(secondaire([{ texte: `${nombreDebut(n)} devis`, fort: true }, { texte: ` ${n > 1 ? "sont" : "est"} à relancer.` }]));
   }
   if (hl && hl.relancesAutres > 0) {

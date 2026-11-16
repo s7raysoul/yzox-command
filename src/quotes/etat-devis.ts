@@ -1,5 +1,6 @@
 import { shortDate } from "@/lib/format";
-import type { EtatDuDevis, LigneDevis } from "./par-etat";
+import type { DevisDuMatin } from "@/chantiers/aujourdhui";
+import type { DevisParEtat, EtatDuDevis, LigneDevis } from "./par-etat";
 
 // Les mots et les adresses des devis pour les écrans v4 (lot 5, module pur). La règle des états est celle de
 // src/quotes/par-etat.ts (une seule lecture, un seul mot par état) : ce module ne fait que nommer et adresser.
@@ -70,3 +71,23 @@ export function etatLigneDevis(l: LigneDevis, jour: string): { texte: string; to
   return { texte: "Perdu", ton: "neutre" };
 }
 
+
+/**
+ * Les devis pour la phrase du matin, tirés de la lecture des devis par état (les mêmes nombres que « Vos devis ») : à envoyer
+ * (prêts, ou corrigés à renvoyer), à compléter (un prix manque), à relancer, et « Est-il parti ? » (envois à confirmer).
+ */
+export function devisDuMatin(p: DevisParEtat): DevisDuMatin {
+  const af = p.listes.a_finir;
+  const aEnvoyer = af.filter((l) => l.aFinir === "pret" || l.aFinir === "a_renvoyer");
+  const aCompleter = af.filter((l) => l.aFinir === "prix_manquant");
+  const aConfirmer = af.filter((l) => l.aFinir === "envoi_non_confirme");
+  return {
+    aEnvoyer: aEnvoyer.length,
+    clientAEnvoyer: aEnvoyer.length === 1 ? aEnvoyer[0].client : null,
+    aCompleter: aCompleter.length,
+    completer: aCompleter.length === 1 ? { client: aCompleter[0].client, prix: aCompleter[0].prixManquants } : null,
+    aRelancer: p.nombres.a_relancer,
+    aConfirmer: p.nombres.envoisAConfirmer,
+    clientAConfirmer: aConfirmer.length === 1 ? aConfirmer[0].client : null,
+  };
+}

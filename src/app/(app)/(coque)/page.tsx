@@ -49,7 +49,7 @@ import {
 } from "./_aujourdhui/cartes";
 import { CollecteArretee } from "./_aujourdhui/collecte-arretee";
 import { CarteVosDevis } from "./_aujourdhui/vos-devis";
-import { adresseDuDevis } from "@/quotes/etat-devis";
+import { adresseDuDevis, devisDuMatin } from "@/quotes/etat-devis";
 import { Nouveautes } from "./_aujourdhui/nouveautes";
 import { NouveauParEntreprise } from "./chantiers/par-entreprise";
 import { CarteVosLettres } from "./_aujourdhui/vos-lettres";
@@ -157,7 +157,11 @@ export default async function AujourdhuiPage() {
 
   const phrases = phraseDuMatin(
     // La phrase courte (G14) : ce qui presse aujourd'hui, deux phrases au plus ; les notes de Nouveau sont dans son bloc.
-    { ...donneesPhrase(jour, c, vue, { entreprise: entrepriseChoisie, lettres: lettres ? nombresParFamille(lettres) : null, lignesLettres: lettres }), court: true },
+    { ...donneesPhrase(jour, c, vue, { entreprise: entrepriseChoisie, lettres: lettres ? nombresParFamille(lettres) : null, lignesLettres: lettres }),
+      // Lot 5 : les devis de la même lecture que « Vos devis » (et « Est-il parti ? »), les mêmes nombres.
+      devis: devisParEtat ? devisDuMatin(devisParEtat) : null,
+      court: true,
+    },
   );
   // Les lettres (prêtes, bloquées) et les relances sont dans « Vos lettres et offres » quand elle a été lue : « À relire et
   // envoyer » ne garde que les clients, les devis et les questions (jamais deux nombres pour les mêmes lettres).

@@ -43,6 +43,7 @@ export function CarteVosDevis({ devis, jour, noms }: { devis: DevisParEtat | nul
     );
   }
   const { listes, nombres } = devis;
+  // « Est-il parti ? » : le même nombre que la phrase du matin (nombres.envoisAConfirmer, devisDuMatin).
   const parti = listes.a_finir.filter((l) => l.aFinir === "envoi_non_confirme");
   const aFinir = listes.a_finir.filter((l) => l.aFinir !== "envoi_non_confirme");
   const enCours = [...listes.a_finir, ...listes.a_relancer, ...listes.envoye];

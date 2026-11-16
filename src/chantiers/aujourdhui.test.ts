@@ -560,3 +560,19 @@ test("étape 10 : sur plusieurs jours, « dont … bien notés » porte sur le t
     "Carrelage : 3 appels d'offres ferment d'ici après-demain, dont 1 bien noté.",
   );
 });
+
+test("phrase du matin : les devis de la lecture par état, « Est-il parti ? » au même nombre que « Vos devis »", async () => {
+  const { devisDuMatin } = await import("@/quotes/etat-devis");
+  const ligne = (aFinir: string, client: string | null, prix = 0) => ({ aFinir, client, prixManquants: prix }) as never;
+  const p = {
+    listes: { a_finir: [ligne("envoi_non_confirme", "Jean-Pierre Kuntzer"), ligne("prix_manquant", null, 2), ligne("pret", "[Essai] Marie"), ligne("lecture", null)], a_relancer: [], envoye: [], signe: [], perdu: [] },
+    nombres: { a_finir: 4, a_relancer: 0, envoye: 0, signe: 0, perdu: 0, questions: 0, envoisAConfirmer: 1 },
+  } as never;
+  const d = devisDuMatin(p);
+  assert.deepEqual(d, { aEnvoyer: 1, clientAEnvoyer: "[Essai] Marie", aCompleter: 1, completer: { client: null, prix: 2 }, aRelancer: 0, aConfirmer: 1, clientAConfirmer: "Jean-Pierre Kuntzer" });
+  const texte = phrase({ devisAEnvoyer: 9, devisACompleter: 9 }, { devis: d });
+  assert.match(texte, /Le devis de Jean-Pierre Kuntzer est-il parti \? Confirmez-le\./);
+  assert.match(texte, /Le devis de \[Essai\] Marie attend d'être envoyé\./);
+  assert.match(texte, /1 devis a 2 prix à compléter\./);
+  assert.doesNotMatch(texte, /9 devis/);
+});
