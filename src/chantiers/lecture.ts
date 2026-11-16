@@ -32,6 +32,11 @@ export type PageChantiers = {
   lignes: LigneChantier[];
   /** Il reste des lignes après cette page. */
   suite: boolean;
+  /**
+   * Clé de la place de la dernière ligne (suite_cle, migration 270000) : passée en apresCle, elle donne la page suivante même si
+   * la liste a changé entre-temps (aucun avis sauté ni revu). null si la base ne l'a pas rendue.
+   */
+  suiteCle?: string | null;
 };
 
 /**
@@ -49,11 +54,13 @@ export async function lirePage(
     liste = null,
     limite = LIGNES_PAR_PAGE,
     apres = 0,
+    apresCle = null,
     noteMin = null,
-  }: { entreprises?: ChoixEntreprises; liste?: Liste | null; limite?: number; apres?: number; noteMin?: number | null } = {},
+  }: { entreprises?: ChoixEntreprises; liste?: Liste | null; limite?: number; apres?: number; apresCle?: string | null; noteMin?: number | null } = {},
 ): Promise<PageChantiers> {
   const parPage = Math.min(Math.max(0, Math.floor(limite)), LIGNES_MAX);
-  const depart = Math.max(0, Math.floor(apres));
+  // Après une clé : la position n'est plus un nombre (p_apres et p_apres_cle ne vont pas ensemble).
+  const depart = apresCle ? 0 : Math.max(0, Math.floor(apres));
   const { data, error } = await client.rpc("chantiers_page", {
     p_companies: companies(entreprises),
     p_liste: liste ?? undefined,
@@ -61,9 +68,10 @@ export async function lirePage(
     p_apres: depart,
     // Lot 13 : Nouveau sans les avis notés sous ce seuil (un avis sans note reste) ; null : tout.
     p_note_min: noteMin ?? undefined,
+    ...(apresCle ? { p_apres_cle: apresCle } : {}),
   });
   if (error) throw new Error(`Lecture des chantiers impossible : ${error.message}`);
-  const page = (data ?? {}) as { jour?: unknown; chiffres?: unknown; total?: unknown; lignes?: unknown; suite?: unknown };
+  const page = (data ?? {}) as { jour?: unknown; chiffres?: unknown; total?: unknown; lignes?: unknown; suite?: unknown; suite_cle?: unknown };
   if (
     typeof page.jour !== "string" ||
     !/^\d{4}-\d{2}-\d{2}$/.test(page.jour) ||
@@ -73,9 +81,14 @@ export async function lirePage(
   ) {
     throw new Error("Lecture des chantiers impossible : réponse incomplète.");
   }
-  const attendues = Math.max(0, Math.min(parPage, page.total - depart));
-  if (page.lignes.length !== attendues || page.suite !== page.total > depart + parPage) {
-    throw new Error(`Lecture des chantiers coupée : ${page.lignes.length} lignes reçues sur ${attendues} annoncées.`);
+  if (apresCle) {
+    // Après une clé, la base ne dit pas la position : seulement qu'une page n'en dépasse pas la taille.
+    if (page.lignes.length > parPage) throw new Error(`Lecture des chantiers coupée : ${page.lignes.length} lignes reçues pour ${parPage} demandées.`);
+  } else {
+    const attendues = Math.max(0, Math.min(parPage, page.total - depart));
+    if (page.lignes.length !== attendues || page.suite !== page.total > depart + parPage) {
+      throw new Error(`Lecture des chantiers coupée : ${page.lignes.length} lignes reçues sur ${attendues} annoncées.`);
+    }
   }
   return {
     jour: page.jour,
@@ -85,6 +98,7 @@ export async function lirePage(
     apres: depart,
     lignes: (page.lignes as LigneBrute[]).map(lireLigne),
     suite: page.suite,
+    suiteCle: typeof page.suite_cle === "string" ? page.suite_cle : null,
   };
 }
 

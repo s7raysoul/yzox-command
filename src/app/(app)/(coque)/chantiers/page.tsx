@@ -42,7 +42,7 @@ import { LignesADecider } from "../_aujourdhui/a-trier";
 import { EcartsEnBloc } from "./ecarter-sous-note";
 import { lireEcartsEnBloc, type EcartEnBloc } from "@/triage/sous-note";
 import { AutresListesTelephone, ColonneNouveau, LignesAutres, LignesSuivies, ListeNouveau, NombreEtape, RailChantiers, type SuiteNouveau } from "./listes";
-import { EnTeteNouveau, NOUVEAU_MAX } from "./en-tete-nouveau";
+import { cleDemandee, EnTeteNouveau, lienNouveau as lienNouveauBrut, NOUVEAU_MAX, suiteNouveau as suiteNouveau_ } from "./en-tete-nouveau";
 
 export const metadata: Metadata = { title: "Chantiers" };
 
@@ -51,6 +51,8 @@ const PAR_PAGE = 50;
 const N_MAX = 2500;
 
 type Recherche = {
+  /** Clé de place (suite_cle) après laquelle Nouveau reprend. */
+  apres?: string | string[];
   etape?: string | string[];
   liste?: string | string[];
   etat?: string | string[];
@@ -133,13 +135,15 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   const n = nombreDemande(un(recherche.n));
 
   const noteMin = noteDemandee(un(recherche.note));
-  const depart = departDemande(un(recherche.a));
+  // Après une clé de place (« Voir la suite » au-delà de 500 avis) : elle prime sur la position chiffrée.
+  const apresCle = cleDemandee(un(recherche.apres));
+  const depart = apresCle ? 0 : departDemande(un(recherche.a));
   // Lot 13 : une lecture par liste, en parallèle, au lieu de tout le rail. Nouveau : ses 50 premiers avis (trié par note,
   // filtre et position de l'adresse) avec les nombres du jour ; Gardé à Signé sans les nombres (la base ne relit pas Nouveau).
   // Avec un filtre, les nombres sans filtre en plus (« 418 avis sous la note 3 ne sont pas affichés »).
-  const lirePageEtapes = async (): Promise<{ page: PageChantiers; sansFiltre: ChiffresDuJour | null }> => {
+  const lirePageEtapes = async (): Promise<{ page: PageChantiers; sansFiltre: ChiffresDuJour | null; nouveauSuite?: boolean; nouveauSuiteCle?: string | null }> => {
     const [nouveau, sansFiltre, ...suivantes] = await Promise.all([
-      lirePage(supabase, { entreprises: entreprisesLues, liste: "nouveau", limite: Math.min(n, NOUVEAU_MAX), apres: depart, noteMin }),
+      lirePage(supabase, { entreprises: entreprisesLues, liste: "nouveau", limite: Math.min(n, NOUVEAU_MAX), apres: depart, apresCle, noteMin }),
       noteMin ? lireChiffresDuJour(supabase, { entreprises: entreprisesLues }) : Promise.resolve(null),
       ...ETAPES_SUIVANTES.map((liste) => lireListe(supabase, { entreprises: entreprisesLues, liste, limite: 300 })),
     ]);
@@ -147,14 +151,20 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
       // suite : une étape de Gardé à Signé dépasse 300 lignes (Nouveau a son propre « Voir la suite »).
       page: { ...nouveau, liste: null, lignes: [...nouveau.lignes, ...suivantes.flatMap((l) => l.lignes)], suite: suivantes.some((l) => l.suite) },
       sansFiltre,
+      // La suite de Nouveau : s'il reste des avis, et la clé de place de sa dernière ligne lue.
+      nouveauSuite: nouveau.suite,
+      nouveauSuiteCle: nouveau.suiteCle ?? null,
     };
   };
-  const lu = await (autre ? lireJusqua(supabase, { entreprises: entreprisesLues, liste: autre, nombre: n }).then((page) => ({ page, sansFiltre: null })) : lirePageEtapes()).catch(
+  const luBrut = await (autre ? lireJusqua(supabase, { entreprises: entreprisesLues, liste: autre, nombre: n }).then((page) => ({ page, sansFiltre: null })) : lirePageEtapes()).catch(
     (error: unknown) => {
       console.error("Chantiers : lecture", error);
       return null;
     },
   );
+  // Une clé de place refusée par la base (illisible, trop ancienne) : Nouveau reprend au début, jamais une page d'erreur.
+  if (!luBrut && apresCle && !autre) redirect(lienNouveauBrut({ note: noteMin }, lien));
+  const lu = luBrut;
   const page: PageChantiers | null = lu?.page ?? null;
   if (!page) {
     return (
@@ -222,10 +232,17 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   // Nouveau lu par pages (lot 13) : ce qui reste après les avis montrés, et l'adresse de la page suivante (50 de plus ; au-delà de
   // 500 d'un coup, la suite repart de la position atteinte).
   const nouveauLu = autre ? [] : lignesDe(page, "nouveau");
-  const resteNouveau = autre ? 0 : Math.max(0, c.etapes.nouveau - depart - nouveauLu.length);
-  // L'adresse de la suite se calcule au moment du clic (fenetreSuivante) : elle tient compte des avis décidés entre-temps.
+  // Après une clé, la position n'est pas connue : « Voir la suite » sans « sur N ».
+  const suiteLue = lu && "nouveauSuite" in lu ? { suite: lu.nouveauSuite ?? false, cle: lu.nouveauSuiteCle ?? null } : { suite: false, cle: null };
+  const resteNouveau = autre ? 0 : apresCle ? (suiteLue.suite ? null : 0) : Math.max(0, c.etapes.nouveau - depart - nouveauLu.length);
+  // La page suivante : par la clé de place de la dernière ligne lue (suite par clé), jamais par un compte d'avis décidés.
   const suiteNouveau: SuiteNouveau =
-    resteNouveau > 0 ? { depart, n: Math.min(n, NOUVEAU_MAX), cles: nouveauLu.map((l) => l.cle), note: noteMin, entreprise: lien, reste: resteNouveau } : null;
+    resteNouveau === null || resteNouveau > 0
+      ? {
+          href: lienNouveauBrut({ note: noteMin, ...suiteNouveau_({ a: depart, apres: apresCle, n, lues: nouveauLu.length, suiteCle: suiteLue.cle }) }, lien),
+          reste: resteNouveau,
+        }
+      : null;
 
   return (
     // Une autre entreprise affichée : un état neuf (aucune ligne décidée d'avant ne reste tenue ni ne compte).
@@ -269,6 +286,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
             chiffres={lu?.sansFiltre ?? c}
             noteMin={noteMin}
             depart={depart}
+            reprise={Boolean(apresCle)}
             entreprise={lien}
             choisie={(() => {
               const e = idChoisi ? entreprises.find((x) => x.id === idChoisi) : undefined;

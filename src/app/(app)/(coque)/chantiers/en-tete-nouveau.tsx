@@ -12,28 +12,43 @@ import { EcarterSousNote, type EntrepriseDuGeste } from "./ecarter-sous-note";
 export const PAR_PAGE = 50;
 
 /** L'adresse de Nouveau avec son filtre, sa position et son nombre de lignes, l'entreprise du lien gardée. */
-export function lienNouveau({ note, a = 0, n = PAR_PAGE }: { note: number | null; a?: number; n?: number }, entreprise: string | null) {
+export function lienNouveau(
+  { note, a = 0, apres = null, n = PAR_PAGE }: { note: number | null; a?: number; apres?: string | null; n?: number },
+  entreprise: string | null,
+) {
   const p = new URLSearchParams({ etape: "nouveau" });
   if (note) p.set("note", String(note));
-  if (a > 0) p.set("a", String(a));
+  // Une clé de place (suite_cle) prime sur une position chiffrée : les deux ne vont pas ensemble.
+  if (apres) p.set("apres", apres);
+  else if (a > 0) p.set("a", String(a));
   if (n > PAR_PAGE) p.set("n", String(n));
   if (entreprise) p.set("entreprise", entreprise);
   return `/chantiers?${p.toString()}`;
 }
 
-/** Avis lus d'un coup dans Nouveau, au plus (la page s'allonge de 50 en 50 jusque-là, puis repart de la position atteinte). */
+/** Une clé de place lue dans l'adresse : celle que la base rend (base64), sinon rien (jamais envoyée telle quelle). */
+export function cleDemandee(valeur: string | undefined): string | null {
+  return valeur && /^[A-Za-z0-9+/=_-]{8,400}$/.test(valeur) ? valeur : null;
+}
+
+/** Avis lus d'un coup dans Nouveau, au plus (la page s'allonge de 50 en 50 jusque-là, puis repart de la place atteinte). */
 export const NOUVEAU_MAX = 500;
 
 /**
- * La fenêtre suivante de Nouveau (lot 13). Sous 500 lignes, la page s'allonge depuis le même départ : un avis décidé sort de
- * la liste et le suivant entre, rien n'est sauté. Au-delà, la suite repart après les avis montrés, moins ceux que le patron
- * vient de décider dans la fenêtre (ils ont quitté la liste, les suivants ont remonté d'autant) : aucun avis n'est jamais
- * sauté. lues : avis de la fenêtre lus par le serveur ; decidees : ceux d'entre eux décidés depuis (0 après relecture).
+ * La page suivante de Nouveau (lot 13, suite par clé de la migration 270000). Sous 500 lignes, la page s'allonge depuis le
+ * même départ (même position ou même clé) : la base relit la liste telle qu'elle est, rien n'est sauté. Au-delà, la suite
+ * repart après la dernière ligne lue (suite_cle) : la base donne la page suivante même si la liste a changé entre-temps, ici
+ * ou ailleurs (aucun avis sauté ni revu). Sans clé rendue (ancienne base), la suite repart de la position atteinte.
  */
-export function fenetreSuivante({ depart, n, lues, decidees }: { depart: number; n: number; lues: number; decidees: number }): { a: number; n: number } {
+export function suiteNouveau({ a, apres, n, lues, suiteCle }: { a: number; apres: string | null; n: number; lues: number; suiteCle: string | null }): {
+  a: number;
+  apres: string | null;
+  n: number;
+} {
   const lu = Math.min(n, NOUVEAU_MAX);
-  if (lu + PAR_PAGE <= NOUVEAU_MAX) return { a: depart, n: lu + PAR_PAGE };
-  return { a: Math.max(depart, depart + lues - decidees), n: PAR_PAGE };
+  if (lu + PAR_PAGE <= NOUVEAU_MAX) return { a: apres ? 0 : a, apres, n: lu + PAR_PAGE };
+  if (suiteCle) return { a: 0, apres: suiteCle, n: PAR_PAGE };
+  return { a: (apres ? 0 : a) + lues, apres: null, n: PAR_PAGE };
 }
 
 /** Les groupes de l'en-tête, dans l'ordre de la liste : 5, 4, 3, puis tout ce qui est en dessous, puis les avis sans note. */
@@ -77,10 +92,13 @@ export function EnTeteNouveau({
   depart,
   entreprise,
   choisie,
+  reprise = false,
 }: {
   chiffres: ChiffresDuJour;
   noteMin: 3 | 4 | null;
   depart: number;
+  /** La liste reprend après une clé de place (« Voir la suite » au-delà de 500) : sa position n'est pas un nombre. */
+  reprise?: boolean;
   entreprise: string | null;
   /** L'entreprise affichée (null : toutes) : « Écarter les avis notés 2 ou moins… » ne vaut que pour une entreprise. */
   choisie: EntrepriseDuGeste | null;
@@ -153,9 +171,9 @@ export function EnTeteNouveau({
           </Link>
         </p>
       )}
-      {depart > 0 && (
+      {(depart > 0 || reprise) && (
         <p className="flex flex-wrap items-center gap-x-3 text-courant text-encre-2">
-          <span>{`La liste commence au ${depart + 1}e avis`}</span>
+          <span>{reprise ? "La liste reprend après les avis déjà vus" : `La liste commence au ${depart + 1}e avis`}</span>
           <Link href={lienNouveau({ note: noteMin }, entreprise)} className="inline-flex min-h-12 items-center font-bold text-action-texte underline-offset-4 hover:underline">
             Revenir au début
           </Link>

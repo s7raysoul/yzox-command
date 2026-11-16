@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NOUVEAU_MAX, cachesParFiltre, fenetreSuivante, groupesParNote, lienNouveau } from "./en-tete-nouveau";
+import { NOUVEAU_MAX, cachesParFiltre, cleDemandee, groupesParNote, lienNouveau, suiteNouveau } from "./en-tete-nouveau";
 
 // En-tête de Nouveau (lot 13) : chaque nombre mène à sa part de la liste triée par note, et le filtre dit ce qu'il cache.
 
@@ -26,47 +26,53 @@ test("l'adresse de Nouveau garde le filtre, la position, le nombre de lignes et 
   assert.equal(lienNouveau({ note: 4, a: 456, n: 100 }, "c1"), "/chantiers?etape=nouveau&note=4&a=456&n=100&entreprise=c1");
 });
 
-// Parcours complet de Nouveau, « Voir la suite » après « Voir la suite », en écartant un avis de temps en temps : chaque avis
-// resté dans la liste est vu, aucun n'est sauté, même au-delà de 500 lignes (le trou de l'étape 1).
-type Suivante = typeof fenetreSuivante;
-// Le calcul de l'étape 1 : au-delà de 500, départ + n, sans les avis décidés entre-temps.
-const ancienne: Suivante = ({ depart, n }) => (n + 50 > NOUVEAU_MAX ? { a: depart + n, n: 50 } : { a: depart, n: n + 50 });
-
-function parcourir(total: number, ecarterTous: number, relu: boolean, nDepart = 50, suivante: Suivante = fenetreSuivante) {
-  let liste = Array.from({ length: total }, (_, i) => `a${i}`);
-  const vus = new Set<string>();
-  const ecartes = new Set<string>();
-  let fenetre = { a: 0, n: nDepart };
-  for (let tour = 0; tour < 1000 && fenetre.a < liste.length; tour++) {
-    const lues = liste.slice(fenetre.a, fenetre.a + Math.min(fenetre.n, NOUVEAU_MAX));
-    lues.forEach((id) => vus.add(id));
-    // Le patron écarte un avis sur ecarterTous parmi ceux de la fenêtre qu'il n'a pas encore vus avant ce tour.
-    const decides = lues.filter((id, i) => i % ecarterTous === 0 && !ecartes.has(id)).slice(0, 7);
-    decides.forEach((id) => ecartes.add(id));
-    liste = liste.filter((id) => !ecartes.has(id));
-    // Sans relecture (clic tout de suite) : les décidés comptent ; après relecture : la fenêtre relue, plus rien de décidé.
-    const relues = relu ? liste.slice(fenetre.a, fenetre.a + Math.min(fenetre.n, NOUVEAU_MAX)) : lues;
-    if (relu) relues.forEach((id) => vus.add(id));
-    fenetre = suivante({ depart: fenetre.a, n: fenetre.n, lues: relues.length, decidees: relu ? 0 : decides.length });
+// Parcours complet de Nouveau, « Voir la suite » après « Voir la suite », comme la base le fait (suite par clé, migration
+// 270000) : une page = les avis encore dans la liste après la clé de place, dans l'ordre ; la clé rendue est la place de la
+// dernière ligne lue. Entre deux clics, des avis sont décidés ici (dans la fenêtre) et ailleurs (n'importe où, avant comme
+// après) : chaque avis resté dans la liste est vu une fois, aucun n'est sauté ni revu d'une fenêtre à l'autre.
+function parcourir(total: number, ecarterTous: number, ailleursTous: number, nDepart = 50) {
+  const ordre = Array.from({ length: total }, (_, i) => `a${i}`);
+  const place = new Map(ordre.map((id, i) => [id, i]));
+  const decides = new Set<string>();
+  const vusParFenetre = new Map<string, Set<string>>();
+  let etat: { a: number; apres: string | null; n: number } = { a: 0, apres: null, n: nDepart };
+  for (let tour = 0; tour < 2000; tour++) {
+    const restants = ordre.filter((id) => !decides.has(id));
+    const debut = etat.apres ? restants.filter((id) => place.get(id)! > place.get(etat.apres!)!) : restants.slice(etat.a);
+    const lues = debut.slice(0, Math.min(etat.n, NOUVEAU_MAX));
+    if (lues.length === 0) break;
+    const fenetre = etat.apres ?? `a=${etat.a}`;
+    vusParFenetre.set(fenetre, new Set([...(vusParFenetre.get(fenetre) ?? []), ...lues]));
+    // Le patron décide un avis sur ecarterTous dans la fenêtre ; ailleurs, d'autres décident un avis sur ailleursTous.
+    lues.filter((_, i) => i % ecarterTous === 0).slice(0, 5).forEach((id) => decides.add(id));
+    restants.filter((_, i) => (i + tour) % ailleursTous === 0).slice(0, 3).forEach((id) => decides.add(id));
+    if (debut.length <= lues.length) break;
+    etat = suiteNouveau({ a: etat.a, apres: etat.apres, n: etat.n, lues: lues.length, suiteCle: lues[lues.length - 1] });
   }
-  return { restants: liste, vus };
+  const vus = new Set([...vusParFenetre.values()].flatMap((v) => [...v]));
+  // Un même avis dans deux fenêtres différentes (deux clés de départ) : revu.
+  const fenetres = [...vusParFenetre.values()];
+  const revus = ordre.filter((id) => fenetres.filter((f) => f.has(id)).length > 1);
+  return { restants: ordre.filter((id) => !decides.has(id)), vus, revus };
 }
 
-test("Nouveau parcouru en entier en écartant de temps en temps : chaque avis restant vu, aucun sauté", () => {
-  for (const relu of [false, true]) {
-    const { restants, vus } = parcourir(1317, 9, relu);
-    assert.deepEqual(restants.filter((id) => !vus.has(id)), [], `aucun avis sauté (${relu ? "après relecture" : "sans relecture"})`);
+test("Nouveau parcouru en entier, des avis décidés ici et ailleurs : chaque avis restant vu, aucun sauté ni revu", () => {
+  for (const [ici, ailleurs] of [[9, 97], [7, 41], [13, 400]]) {
+    const { restants, vus, revus } = parcourir(1317, ici, ailleurs);
+    assert.deepEqual(restants.filter((id) => !vus.has(id)), [], `aucun avis sauté (${ici}, ${ailleurs})`);
+    assert.deepEqual(revus, [], `aucun avis revu d'une fenêtre à l'autre (${ici}, ${ailleurs})`);
   }
-  // L'ancien calcul sautait les avis remontés : la même simulation le montre (la preuve que le test voit le trou).
-  const avant = parcourir(1317, 9, false, 50, ancienne);
-  assert.ok(avant.restants.filter((id) => !avant.vus.has(id)).length > 0);
 });
 
-test("n=1000 tapé à la main : 500 lus, la suite repart du 501e (jamais 500 lignes sautées)", () => {
-  assert.deepEqual(fenetreSuivante({ depart: 0, n: 1000, lues: 500, decidees: 0 }), { a: 500, n: 50 });
-  assert.deepEqual(fenetreSuivante({ depart: 0, n: 450, lues: 450, decidees: 3 }), { a: 0, n: 500 }, "sous 500, la page s'allonge depuis le même départ");
-  assert.deepEqual(fenetreSuivante({ depart: 500, n: 50, lues: 50, decidees: 4 }), { a: 500, n: 100 }, "au-delà de 500, la page s'allonge de nouveau");
-  assert.deepEqual(fenetreSuivante({ depart: 500, n: 500, lues: 500, decidees: 4 }), { a: 996, n: 50 });
-  const { restants, vus } = parcourir(1317, 11, false, 1000);
-  assert.deepEqual(restants.filter((id) => !vus.has(id)), []);
+test("la suite : sous 500 lignes la page s'allonge du même départ ; au-delà, elle repart de la clé de la dernière ligne lue", () => {
+  assert.deepEqual(suiteNouveau({ a: 0, apres: null, n: 450, lues: 450, suiteCle: "k450" }), { a: 0, apres: null, n: 500 });
+  assert.deepEqual(suiteNouveau({ a: 0, apres: null, n: 500, lues: 500, suiteCle: "k500" }), { a: 0, apres: "k500", n: 50 });
+  assert.deepEqual(suiteNouveau({ a: 0, apres: "k500", n: 50, lues: 50, suiteCle: "k550" }), { a: 0, apres: "k500", n: 100 }, "la page reprise s'allonge aussi");
+  // n=1000 tapé à la main : 500 lus, la suite repart de la clé du 500e (jamais 500 lignes sautées).
+  assert.deepEqual(suiteNouveau({ a: 0, apres: null, n: 1000, lues: 500, suiteCle: "k500" }), { a: 0, apres: "k500", n: 50 });
+  // Sans clé rendue (ancienne base) : la position atteinte.
+  assert.deepEqual(suiteNouveau({ a: 456, apres: null, n: 500, lues: 500, suiteCle: null }), { a: 956, apres: null, n: 50 });
+  assert.equal(lienNouveau({ note: 4, apres: "djF8LTV8", n: 100 }, "c1"), "/chantiers?etape=nouveau&note=4&apres=djF8LTV8&n=100&entreprise=c1");
+  assert.equal(cleDemandee("djF8LTV8MTc5NDg0"), "djF8LTV8MTc5NDg0");
+  assert.equal(cleDemandee("<script>"), null);
 });

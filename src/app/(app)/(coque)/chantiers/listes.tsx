@@ -19,7 +19,6 @@ import { useDepliee } from "@/kit/memoire-liste";
 import { useDecisions } from "../../_decisions/decisions";
 import type { Reprise } from "../../_decisions/reprise";
 import { LignesADecider } from "../_aujourdhui/a-trier";
-import { fenetreSuivante, lienNouveau } from "./en-tete-nouveau";
 
 // Listes de la page Chantiers (lot 3), rendues dans le fournisseur des décisions : Nouveau (les mêmes lignes et les mêmes
 // gestes qu'Aujourd'hui), Gardé à Signé (une ligne qui dit ce qui est prêt ou ce qui bloque), et les listes hors des étapes
@@ -221,28 +220,23 @@ export function RailChantiers({
   return <RailEtapes nombres={ajustes} choisie={choisie} lien={(i) => liens[i]} className={className} />;
 }
 
-/** « Voir la suite » d'une liste lue par pages dans l'adresse (?n=) : le nombre qui reste, jamais un nombre inventé. */
-export type SuiteNouveau = { depart: number; n: number; cles: string[]; note: number | null; entreprise: string | null; reste: number } | null;
-
 /**
- * « Voir la suite » de Nouveau : l'adresse se calcule au clic, avec les avis de la fenêtre décidés depuis la lecture
- * (fenetreSuivante) ; au-delà de 500, aucun avis n'est sauté.
+ * « Voir la suite » de Nouveau : l'adresse de la page suivante, calculée par le serveur (suiteNouveau : même départ sous
+ * 500 lignes, puis la clé de place de la dernière ligne lue). reste : avis après ceux montrés ; null quand la position n'est
+ * pas un nombre (liste reprise après une clé).
  */
-function LienSuiteNouveau({ suite, className, texte }: { suite: NonNullable<SuiteNouveau>; className?: string; texte: string }) {
-  const { etatDe } = useDecisions();
-  const decidees = suite.cles.filter((cle) => etatDe(cle) !== null).length;
-  const f = fenetreSuivante({ depart: suite.depart, n: suite.n, lues: suite.cles.length, decidees });
-  return (
-    <LienCarte href={lienNouveau({ note: suite.note, a: f.a, n: f.n }, suite.entreprise)} replace scroll={false} className={className}>
-      {texte}
-    </LienCarte>
-  );
+export type SuiteNouveau = { href: string; reste: number | null } | null;
+
+/** « Voir la suite (50 de plus sur 1 267) » ; sans nombre connu, « Voir la suite (50 de plus) ». */
+function texteSuiteNouveau(reste: number | null, avecTotal: boolean) {
+  if (reste === null) return `Voir la suite (${PAQUET_NOUVEAU} de plus)`;
+  return reste > PAQUET_NOUVEAU ? `Voir la suite (${PAQUET_NOUVEAU} de plus${avecTotal ? ` sur ${reste}` : ""})` : texteSuite(reste);
 }
 
 /**
  * Nouveau (lot 13 : tout montré, trié par note), au téléphone : tous les avis, les mieux notés d'abord, avec un titre par note
  * (« 456 avis notés 5 ») et la note de chaque entreprise sur chaque ligne ; ✕ ✓ comme partout. Lu par pages de 50 dans
- * l'adresse (« Voir la suite » : ?n=), ce qui garde la liste dépliée et sa position au retour d'un chantier. Le compteur de
+ * l'adresse (« Voir la suite » : ?n=, puis ?apres=<clé de place>), ce qui garde la liste dépliée et sa position au retour d'un chantier. Le compteur de
  * la carte est le nombre d'avis de la liste (filtre compris).
  */
 export function ListeNouveau({
@@ -267,7 +261,11 @@ export function ListeNouveau({
   return (
     <Carte titre="Nouveau" compteur={compte}>
       <LignesADecider jour={jour} lignes={lignes} max="toutes" liste="trier" avecDelai={false} groupes="note" parNote={parNote} depuis="chantiers:nouveau" />
-      {suite && <LienSuiteNouveau suite={suite} texte={suite.reste > PAQUET_NOUVEAU ? `Voir la suite (${PAQUET_NOUVEAU} de plus sur ${suite.reste})` : texteSuite(suite.reste)} />}
+      {suite && (
+        <LienCarte href={suite.href} replace scroll={false}>
+          {texteSuiteNouveau(suite.reste, true)}
+        </LienCarte>
+      )}
     </Carte>
   );
 }
@@ -281,11 +279,9 @@ export function ColonneNouveau({ jour, lignes, suite }: { jour: string; lignes: 
     <>
       <LignesADecider jour={jour} lignes={lignes} max="toutes" liste="trier" avecDelai={false} surTuile groupes="note" depuis="chantiers:nouveau" />
       {suite && (
-        <LienSuiteNouveau
-          suite={suite}
-          className="min-h-12 justify-start px-1.5 text-[15px]"
-          texte={suite.reste > PAQUET_NOUVEAU ? `Voir la suite (${PAQUET_NOUVEAU} de plus)` : texteSuite(suite.reste)}
-        />
+        <LienCarte href={suite.href} replace scroll={false} className="min-h-12 justify-start px-1.5 text-[15px]">
+          {texteSuiteNouveau(suite.reste, false)}
+        </LienCarte>
       )}
     </>
   );
