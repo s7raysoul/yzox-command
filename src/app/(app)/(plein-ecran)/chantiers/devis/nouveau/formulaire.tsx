@@ -1,13 +1,13 @@
 "use client";
 
-import { Building2, Check, CircleAlert, Contact, FileUp, UserRound } from "lucide-react";
+import { Building2, Check, CircleAlert, Contact, Plus, UserRound } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import type { Material } from "@/brand/material";
 import { chercherDesClients, creerUnClient, creerUnDevisVide, reprendreUnArchitecte } from "@/app/(app)/_devis/actions";
 import type { ArchitecteConnu, FicheDuCarnet } from "@/quotes/carnet";
-import { Bouton, BoutonLien } from "@/kit/bouton";
-import { Carte } from "@/kit/carte";
+import { Bouton } from "@/kit/bouton";
 import { Champ } from "@/kit/champ";
 import { cn } from "@/kit/cn";
 import { iconeDuMetier } from "@/kit/icone-entreprise";
@@ -51,6 +51,9 @@ export function FormulaireNouveauDevis({
   const [frappe, setFrappe] = useState(false);
   const [trouves, setTrouves] = useState<{ clients: FicheDuCarnet[]; architectes: ArchitecteConnu[] }>({ clients: [], architectes: [] });
   const [chantier, setChantier] = useState("");
+  // L'adresse et l'e-mail ne sont pas demandés d'emblée (maquette écran 6) : ils s'ajoutent ici d'un appui, ou plus tard dans
+  // le devis (« Ajouter son e-mail ») ; ouverts d'office s'ils sont déjà connus (fiche du carnet, avis).
+  const [coordonnees, setCoordonnees] = useState(Boolean(fiche?.adresse || fiche?.email || client?.adresse));
   const [erreurs, setErreurs] = useState<{ pour?: string; client?: string; email?: string; general?: string }>({});
   const [enCours, demarrer] = useTransition();
 
@@ -97,6 +100,7 @@ export function FormulaireNouveauDevis({
     if (!projet && !nom.trim() && !chantier.trim()) e.client = "Pour qui est ce devis ? Tapez le nom du client, ou le chantier plus bas.";
     if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) e.email = "Cet e-mail n'est pas valable : vérifiez-le, ou laissez le champ vide.";
     setErreurs(e);
+    if (e.email) setCoordonnees(true);
     if (Object.keys(e).length > 0) return;
     demarrer(async () => {
       // Un nom tapé, à mettre au carnet : une seule fiche, pour tous les devis créés ici.
@@ -132,8 +136,8 @@ export function FormulaireNouveauDevis({
   }
 
   return (
-    <div className="flex flex-col gap-3.5 px-3">
-      <Carte className="px-4 pt-3 pb-4">
+    <div className="flex flex-col gap-4 px-5">
+      <div>
         <fieldset aria-describedby={erreurs.pour ? "pour-erreur" : undefined}>
           <legend className="mx-1 mb-1.5 text-second font-semibold text-encre-2">Pour</legend>
           <div className="flex flex-wrap gap-2">
@@ -167,9 +171,9 @@ export function FormulaireNouveauDevis({
             </p>
           )}
         </fieldset>
-      </Carte>
+      </div>
 
-      <Carte className="flex flex-col gap-3.5 px-4 pt-3 pb-4">
+      <div className="flex flex-col gap-3.5">
         {ficheChoisie ? (
           <div>
             <p className="mx-1 mb-1.5 text-second font-semibold text-encre-2">Client</p>
@@ -248,6 +252,13 @@ export function FormulaireNouveauDevis({
             C&apos;est l&apos;architecte : {architecte}
           </Bouton>
         )}
+        {!coordonnees && !ficheChoisie && (
+          <Bouton variante="discret" taille="compacte" icone={Plus} className="-my-1 self-start" onClick={() => setCoordonnees(true)}>
+            Ajouter son adresse et son e-mail
+          </Bouton>
+        )}
+        {coordonnees && !ficheChoisie && (
+          <>
         <Champ label="Adresse du client (facultatif)" disabled={Boolean(ficheChoisie)} value={adresse} onChange={(e) => setAdresse(e.target.value)} placeholder="Rue, NPA et localité" autoComplete="off" maxLength={500} />
         <Champ
           label="E-mail du client (facultatif)"
@@ -264,6 +275,8 @@ export function FormulaireNouveauDevis({
           maxLength={320}
           erreur={erreurs.email}
         />
+          </>
+        )}
         {projet ? (
           <p className="mx-1 text-courant text-encre-2">
             Relié au chantier <b className="text-encre">{projet.titre}</b>
@@ -272,9 +285,9 @@ export function FormulaireNouveauDevis({
         ) : (
           <Champ label="Chantier (facultatif)" value={chantier} onChange={(e) => setChantier(e.target.value)} placeholder="Lieu ou adresse des travaux" autoComplete="off" maxLength={200} />
         )}
-      </Carte>
+      </div>
 
-      <div className="flex flex-col gap-2 px-1">
+      <div className="flex flex-col gap-2">
         {erreurs.general && (
           <p role="alert" className="flex items-start gap-1.5 text-second font-semibold text-erreur">
             <CircleAlert aria-hidden className="mt-px size-4 shrink-0 stroke-2" />
@@ -286,13 +299,13 @@ export function FormulaireNouveauDevis({
         </Bouton>
       </div>
 
-      <Carte className="px-4 py-3">
-        <p className="text-courant font-semibold">Des plans ?</p>
-        <p className="mt-0.5 text-second text-encre-2">L&apos;IA peut les lire et proposer les postes, avec vos prix. Vous relisez tout avant d&apos;envoyer.</p>
-        <BoutonLien variante="secondaire" taille="compacte" icone={FileUp} href={projet ? `/devis/nouveau?projet=${projet.id}` : "/devis/nouveau"} className="mt-2.5">
+      {/* Les plans restent une aide (lecture par l'IA, l'écran d'aujourd'hui) : une ligne discrète, jamais un passage obligé. */}
+      <p className="text-center text-second text-encre-2">
+        Des plans ? L&apos;IA peut les lire et proposer les postes.{" "}
+        <Link href={projet ? `/devis/nouveau?projet=${projet.id}` : "/devis/nouveau"} className="inline-flex min-h-11 items-center font-bold text-action-texte underline-offset-2 hover:underline">
           Partir des plans
-        </BoutonLien>
-      </Carte>
+        </Link>
+      </p>
     </div>
   );
 }

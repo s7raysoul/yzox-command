@@ -61,14 +61,15 @@ export default async function NouveauDevisPage({
   return (
     <div className="-mb-6 flex min-h-dvh flex-col bg-(--voile) lg:mb-0 lg:min-h-0 lg:bg-transparent">
       <div aria-hidden className="h-14 shrink-0 lg:hidden" />
-      <section aria-labelledby="titre-nouveau-devis" className="flex flex-1 flex-col gap-3.5 rounded-t-panneau bg-fond pt-2.5 pb-6 shadow-flottante lg:rounded-panneau lg:pt-5 lg:shadow-none">
+      {/* La même feuille que les panneaux de l'application (fond bg-panneau), courte comme la maquette (écran 6) : pour qui, le
+          client, le chantier, « Créer le devis ». */}
+      <section aria-labelledby="titre-nouveau-devis" className="flex flex-1 flex-col gap-3 rounded-t-panneau bg-panneau pt-2.5 pb-6 shadow-flottante lg:mx-auto lg:w-full lg:max-w-[560px] lg:flex-none lg:rounded-panneau lg:pt-5">
         <span aria-hidden className="mx-auto block h-[5px] w-10 rounded-full bg-filet lg:hidden" />
         <div className="flex items-start justify-between gap-3 pr-3 pl-5">
           <div className="min-w-0 pt-1.5">
             <h1 id="titre-nouveau-devis" className="text-titre-panneau font-bold">
               Nouveau devis
             </h1>
-            <p className="mt-1 text-courant text-encre-2">Vous tapez ou dictez vos postes ; vos prix sont proposés pendant la frappe. Les plans sont une aide, pas une obligation.</p>
           </div>
           <RondLien href={retour.href} icone={X} label={`Fermer : retour à ${retour.label}`} variante="nu" />
         </div>
