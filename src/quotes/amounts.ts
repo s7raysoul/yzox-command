@@ -1,5 +1,5 @@
 import { round2 } from "@/estimates/numbers";
-import { quoteLineTotal, quoteTotals, readPositions, type QuotePosition } from "./positions";
+import { quoteLineTotal, quoteTotals, readPositions, remiseDuDevis, type QuotePosition } from "./positions";
 
 // Montants d'un devis à l'écran (module pur) : un devis accepté montre partout ses montants acceptés, jamais un recalcul
 // qui diffère d'un centime (fiche, listes, Suivi, PDF interne, page du client).
@@ -13,6 +13,11 @@ type AmountsQuote = {
   outcome_amount: number | null;
   total: number | null;
   positions: unknown;
+  /** Rabais et escompte (COLONNES_REMISE) ; absents : aucun. */
+  discount_kind?: string | null;
+  discount_value?: number | string | null;
+  cash_discount_percent?: number | string | null;
+  cash_discount_days?: number | null;
 };
 
 /** La version affichée est-elle celle que le client a signée ? */
@@ -40,7 +45,7 @@ export function displayPositions(q: AmountsQuote, chosen: ReadonlySet<number> = 
   const recomputed = readPositions(q.positions);
   if (!isAcceptedVersion(q) || q.accepted_net == null) return recomputed;
   const stored = storedPositions(q.positions);
-  if (sameAmount(quoteTotals(stored, chosen).net, q.accepted_net)) return stored;
+  if (sameAmount(quoteTotals(stored, chosen, remiseDuDevis(q)).net, q.accepted_net)) return stored;
   return recomputed;
 }
 
@@ -49,7 +54,7 @@ export function quoteAmounts(q: AmountsQuote, chosen: ReadonlySet<number> = new 
   if (isAcceptedVersion(q) && q.accepted_net != null && q.accepted_gross != null) {
     return { net: q.accepted_net, gross: q.accepted_gross, source: "accepte" };
   }
-  const { net, gross } = quoteTotals(displayPositions(q, chosen), chosen);
+  const { net, gross } = quoteTotals(displayPositions(q, chosen), chosen, remiseDuDevis(q));
   return { net, gross, source: "devis" };
 }
 

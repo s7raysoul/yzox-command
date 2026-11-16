@@ -51,14 +51,72 @@ export function round05(value: number) {
 }
 
 /**
- * Totaux du devis : hors taxes (postes chiffrés seulement), TVA 8.1 % arrondie aux 5 centimes, TTC. Les options n'y entrent
- * que si le client les a choisies (`chosen` : rangs des postes dans le devis) ; sans choix, c'est le total du devis de base.
+ * Rabais et escompte d'un devis (deuxième vague du lot 5) : rien par défaut. Le rabais se retire du total des travaux, en
+ * pour cent ou en montant ; l'escompte (pour cent du TTC, délai en jours) s'écrit sous le total, sans le changer.
  */
-export function quoteTotals(positions: Pick<QuotePosition, "total" | "unit_price" | "option">[], chosen: ReadonlySet<number> = new Set()) {
+export type Remise = {
+  rabais: { sorte: "pourcent" | "montant"; valeur: number } | null;
+  escompte: { pourcent: number; jours: number } | null;
+};
+
+export const SANS_REMISE: Remise = { rabais: null, escompte: null };
+
+/** Colonnes de quotes que lit remiseDuDevis : à ajouter aux lectures qui calculent des montants. */
+export const COLONNES_REMISE = "discount_kind, discount_value, cash_discount_percent, cash_discount_days";
+
+type ColonnesRemise = {
+  discount_kind?: string | null;
+  discount_value?: number | string | null;
+  cash_discount_percent?: number | string | null;
+  cash_discount_days?: number | null;
+};
+
+function positif(valeur: unknown) {
+  const n = Number(valeur);
+  return valeur !== null && valeur !== undefined && Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/** Rabais et escompte enregistrés sur le devis (colonnes nulles : aucun). Une valeur illisible compte comme absente. */
+export function remiseDuDevis(q: ColonnesRemise): Remise {
+  const valeur = positif(q.discount_value);
+  const pourcent = positif(q.cash_discount_percent);
+  const jours = positif(q.cash_discount_days);
+  return {
+    rabais: valeur !== null && (q.discount_kind === "pourcent" || q.discount_kind === "montant") ? { sorte: q.discount_kind, valeur } : null,
+    escompte: pourcent !== null && jours !== null ? { pourcent, jours: Math.trunc(jours) } : null,
+  };
+}
+
+/**
+ * Totaux du devis, seule règle de calcul de l'application, de la page du client, du PDF et de l'Excel. Les options n'y
+ * entrent que si le client les a choisies (`chosen` : rangs des postes) ; sans choix, c'est le devis de base.
+ *   travaux : somme des lignes chiffrées, au centime ;
+ *   rabais : pour cent des travaux arrondi aux 5 centimes, ou montant tapé (au centime), jamais plus que les travaux ;
+ *   net (HT) : travaux − rabais, au centime ; vat : TVA 8.1 % du HT arrondie aux 5 centimes ; gross (TTC) : net + TVA ;
+ *   escompte : pour cent du TTC arrondi aux 5 centimes, et le montant à payer dans le délai (le TTC ne change pas).
+ * Sans remise, net, vat et gross sont ceux d'avant la deuxième vague, au centime près.
+ */
+export function quoteTotals(
+  positions: Pick<QuotePosition, "total" | "unit_price" | "option">[],
+  chosen: ReadonlySet<number> = new Set(),
+  remise: Remise = SANS_REMISE,
+) {
   const counted = positions.filter((p, i) => !p.option || chosen.has(i));
-  const net = round2(counted.reduce((sum, p) => sum + (p.total ?? 0), 0));
+  const travaux = round2(counted.reduce((sum, p) => sum + (p.total ?? 0), 0));
+  const r = remise.rabais;
+  const rabais = r ? Math.min(Math.max(travaux, 0), r.sorte === "pourcent" ? round05((travaux * Math.min(r.valeur, 100)) / 100) : round2(r.valeur)) : 0;
+  const net = round2(travaux - rabais);
   const vat = round05(net * VAT_RATE);
-  return { net, vat, gross: round2(net + vat), missing: counted.filter((p) => p.unit_price === null).length };
+  const gross = round2(net + vat);
+  const e = remise.escompte;
+  const escompte = e ? { pourcent: e.pourcent, jours: e.jours, montant: round05((gross * e.pourcent) / 100), apres: 0 } : null;
+  if (escompte) escompte.apres = round2(gross - escompte.montant);
+  return { travaux, rabais, net, vat, gross, escompte, missing: counted.filter((p) => p.unit_price === null).length };
+}
+
+/** « 5 % », « 2.5 % » : un pourcentage écrit pour le client. */
+export function pourcentEcrit(valeur: number) {
+  return `${String(Math.round(valeur * 100) / 100)} %`;
 }
 
 /** Options du devis avec leur rang (celui que le client renvoie en les choisissant). */

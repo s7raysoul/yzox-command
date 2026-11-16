@@ -20,7 +20,7 @@ import { hasClientLink } from "./channel";
 import { hashAcceptToken, TOKEN_RE } from "./jeton";
 import { ACCEPTED_NAME_MAX, ACCEPTED_NAME_MIN, acceptConsent } from "./client-space-rules";
 import { loadLogo, type Logo } from "./logo";
-import { parseChosenOptions, quoteOptions, quoteTotals, readPositions, type QuotePosition } from "./positions";
+import { parseChosenOptions, quoteOptions, quoteTotals, readPositions, remiseDuDevis, SANS_REMISE, type QuotePosition, type Remise } from "./positions";
 import { pngDataUrl, readSentPresign } from "./presign";
 import { parseSignature, proofHash, sha256Hex } from "./signature";
 import { pickQuoteSite, type QuoteSite } from "./site";
@@ -75,7 +75,7 @@ export const ACCEPT_COMPANY_COLUMNS =
 
 // Lieu des travaux : le projet lié (jamais recopié sur le devis), sinon l'adresse du client localisée.
 const QUOTE_COLUMNS =
-  `id, company_id, status, number, title, version, sent_at, sent_version, sent_channel, positions, total, outcome, outcome_amount, replied_at, quoted_at, accept_until, accepted_at, accepted_name, accepted_version, accepted_title, accepted_net, accepted_gross, client_name, client_address, sent_to, project_id, site_lat, site_lon, site_label, show_site, projects(lat, lon, address, commune, canton), companies(${ACCEPT_COMPANY_COLUMNS})` as const;
+  `id, company_id, status, number, title, version, sent_at, sent_version, sent_channel, positions, total, outcome, outcome_amount, replied_at, quoted_at, accept_until, accepted_at, accepted_name, accepted_version, accepted_title, accepted_net, accepted_gross, client_name, client_address, sent_to, project_id, site_lat, site_lon, site_label, show_site, discount_kind, discount_value, cash_discount_percent, cash_discount_days, intro_text, terms_text, validity_days, projects(lat, lon, address, commune, canton), companies(${ACCEPT_COMPANY_COLUMNS})` as const;
 
 /** Lendemain du dernier jour de validité (AAAA-MM-JJ), pour « n'est plus valable depuis le … ». */
 function dayAfter(day: string) {
@@ -221,6 +221,11 @@ export type AcceptView =
       pdf: boolean;
       /** Postes et totaux de la version envoyée ; null si le devis accepté a été modifié depuis (le PDF fait foi). */
       detail: AcceptDetail | null;
+      /** Rabais et escompte du devis (SANS_REMISE : aucun), pour le total qui se met à jour avec les options. */
+      remise: Remise;
+      /** Introduction et conditions propres à ce devis ; null : rien n'est écrit. */
+      intro: string | null;
+      terms: string | null;
       paymentTerms: string | null;
       /** Lieu des travaux pour la vue aérienne ; null : photo d'ambiance du métier. */
       site: QuoteSite | null;
@@ -317,7 +322,7 @@ export async function acceptView(token: string): Promise<AcceptView> {
     clientName: filled(quote.client_name),
     clientAddress: filled(quote.client_address),
     sentAt: quote.sent_at,
-    gross: accepted && quote.accepted_gross !== null ? Number(quote.accepted_gross) : quoteTotals(positions).gross,
+    gross: accepted && quote.accepted_gross !== null ? Number(quote.accepted_gross) : quoteTotals(positions, new Set(), remiseDuDevis(quote)).gross,
     validUntil: accepted ? null : quote.accept_until,
     daysLeft: accepted || !quote.accept_until ? null : daysUntil(quote.accept_until),
     acceptedAt: accepted ? quote.accepted_at : null,
@@ -326,6 +331,9 @@ export async function acceptView(token: string): Promise<AcceptView> {
     confirmationSent: Boolean(proof?.confirmation_sent_at),
     pdf: Boolean(count),
     detail: showDetail ? quoteDetail(quote, new Set(chosenOptions.map((o) => o.index))) : null,
+    remise: remiseDuDevis(quote),
+    intro: filled(quote.intro_text),
+    terms: filled(quote.terms_text),
     paymentTerms: filled(quote.companies.quote_payment_terms),
     site: pickQuoteSite({ project: quote.projects, quote }),
     presign: presign ? { src: pngDataUrl(presign.png), name: presign.name, role: presign.role, at: presign.at } : null,
@@ -338,7 +346,7 @@ export async function acceptView(token: string): Promise<AcceptView> {
  * ceux du devis de base (les options choisies ont leur bloc) : sans option choisie, exactement le HT et le TTC acceptés.
  */
 export function quoteDetail(quote: Parameters<typeof displayPositions>[0], chosen: ReadonlySet<number> = new Set()): AcceptDetail {
-  const detail = acceptDetail(displayPositions(quote, chosen));
+  const detail = acceptDetail(displayPositions(quote, chosen), remiseDuDevis(quote));
   const amounts = quoteAmounts(quote, chosen);
   if (amounts.source === "accepte" && chosen.size === 0) {
     detail.totals = { ...detail.totals, net: amounts.net, vat: round2(amounts.gross - amounts.net), gross: amounts.gross };
@@ -347,7 +355,7 @@ export function quoteDetail(quote: Parameters<typeof displayPositions>[0], chose
 }
 
 /** Postes montrés au client et totaux de la version donnée. */
-export function acceptDetail(positions: QuotePosition[]): AcceptDetail {
+export function acceptDetail(positions: QuotePosition[], remise: Remise = SANS_REMISE): AcceptDetail {
   return {
     positions: positions.map((p) => ({
       cfc: p.cfc,
@@ -358,7 +366,7 @@ export function acceptDetail(positions: QuotePosition[]): AcceptDetail {
       total: p.total,
       option: p.option === true,
     })),
-    totals: quoteTotals(positions),
+    totals: quoteTotals(positions, new Set(), remise),
   };
 }
 
@@ -430,7 +438,7 @@ export async function acceptQuote(token: string, input: AcceptInput): Promise<{ 
   const admin = createAdminClient();
   const now = new Date().toISOString();
   const tokenHash = hashAcceptToken(token);
-  const { net, gross } = quoteTotals(positions, chosen);
+  const { net, gross } = quoteTotals(positions, chosen, remiseDuDevis(quote));
   const options: ChosenOption[] = quoteOptions(positions)
     .filter((o) => chosen.has(o.index))
     .map((o) => ({ index: o.index, designation: o.designation, quantity: o.quantity, unit: o.unit, unit_price: o.unit_price, total: o.total }));

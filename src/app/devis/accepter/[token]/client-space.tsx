@@ -60,7 +60,7 @@ export function ClientSpace({ view, token, mode, pdfHref }: { view: OpenAcceptVi
       )}
       style={vitrineStyle(company)}
     >
-      <OptionsProvider positions={view.detail?.positions ?? []} token={token} editable={view.state === "open"}>
+      <OptionsProvider positions={view.detail?.positions ?? []} remise={view.remise} token={token} editable={view.state === "open"}>
         <EnTete company={company} number={view.number} />
         <div className={cn(containerClass, "grid pt-4 lg:grid-cols-12 lg:gap-x-10 lg:pt-10")}>
           <div className="min-w-0 lg:col-span-8 lg:col-start-1 lg:row-start-1">

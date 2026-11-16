@@ -12,7 +12,7 @@ import { Notice } from "@/components/ui/notice";
 import { Panel } from "@/components/ui/panel";
 import { formatAmount, parseSwissNumber, round2 } from "@/estimates/numbers";
 import { prixEcrit } from "@/quotes/ecriture";
-import { MAX_QUOTE_POSITIONS, VAT_RATE, quoteLineTotal, quoteTotals, type QuotePosition } from "@/quotes/positions";
+import { MAX_QUOTE_POSITIONS, VAT_RATE, quoteLineTotal, quoteTotals, type QuotePosition, type Remise } from "@/quotes/positions";
 import { duplicateQuote, savePriceToLibrary, saveQuote } from "../actions";
 import { SendQuoteDialog } from "./send-quote-dialog";
 import { SiteRow, type QuoteSiteRowData } from "./site-row";
@@ -75,6 +75,8 @@ type Props = {
   clientPhone: string | null;
   site: QuoteSiteRowData;
   positions: EditorPosition[];
+  /** Rabais et escompte du devis : le total en direct les applique, comme le serveur à l'enregistrement. */
+  remise: Remise;
   send: SendSetup;
 };
 
@@ -188,6 +190,7 @@ function EditorForm({
   clientPhone,
   site,
   positions,
+  remise,
   send,
   state,
   formAction,
@@ -236,7 +239,11 @@ function EditorForm({
     return frozen && row.origin !== null ? { ...line, total: frozen.lineTotals[row.origin] ?? line.total } : line;
   });
   // Total du devis de base : les options n'y entrent pas, le client les ajoute en ligne.
-  const live = quoteTotals(lines.map((l, i) => ({ total: l.total, unit_price: l.unitPrice, option: rows[i].option })));
+  const live = quoteTotals(
+    lines.map((l, i) => ({ total: l.total, unit_price: l.unitPrice, option: rows[i].option })),
+    new Set(),
+    remise,
+  );
   const totals = frozen ? { ...live, net: frozen.net, vat: frozen.vat, gross: frozen.gross } : live;
   const missing = lines.filter((l, i) => l.missing && !rows[i].option).length;
   const optionCount = rows.filter((r) => r.option).length;

@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseSwissNumber } from "@/estimates/numbers";
 import type { Database, Json } from "@/lib/database.types";
 import { DEVIS_SIGNE, estSigne, refusDeLaBase } from "./garde-envoi";
-import { quoteLineTotal, quoteTotals, readPositions, type QuotePosition } from "./positions";
+import { quoteLineTotal, quoteTotals, readPositions, remiseDuDevis, type QuotePosition } from "./positions";
 
 // Les trois issues d'un poste sans prix (décision du patron du 17.11.2026), et l'écriture commune d'une correction des
 // postes : version relue, devis signé refusé, envoi en suspens refusé, totaux recalculés ici (jamais ceux du navigateur).
@@ -77,7 +77,7 @@ export async function corrigerLesPostes(
   corriger: (positions: QuotePosition[]) => Issue,
 ): Promise<{ error?: string; message?: string; companyId?: string }> {
   if (!Number.isInteger(version)) return { error: "Devis illisible : rechargez la page." };
-  const { data: quote } = await supabase.from("quotes").select("company_id, status, version, positions, accepted_at").eq("id", quoteId).maybeSingle();
+  const { data: quote } = await supabase.from("quotes").select("company_id, status, version, positions, accepted_at, discount_kind, discount_value, cash_discount_percent, cash_discount_days").eq("id", quoteId).maybeSingle();
   if (!quote) return { error: "Devis introuvable." };
   if (quote.status !== "done") return { error: "Le devis n'est pas prêt." };
   if (estSigne(quote)) return { error: DEVIS_SIGNE };
@@ -88,7 +88,7 @@ export async function corrigerLesPostes(
   if ("error" in issue) return issue;
   const { data: saved, error } = await supabase
     .from("quotes")
-    .update({ positions: issue.positions as unknown as NonNullable<Json>, total: quoteTotals(issue.positions).net, version: quote.version + 1 })
+    .update({ positions: issue.positions as unknown as NonNullable<Json>, total: quoteTotals(issue.positions, new Set(), remiseDuDevis(quote)).net, version: quote.version + 1 })
     .eq("id", quoteId)
     .eq("status", "done")
     .eq("version", quote.version)

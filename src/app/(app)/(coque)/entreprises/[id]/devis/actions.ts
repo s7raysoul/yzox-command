@@ -10,7 +10,7 @@ import type { Json } from "@/lib/database.types";
 import { formatDate } from "@/lib/format";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID_RE, isEmail } from "@/lib/validation";
-import { MAX_QUOTE_OPTIONS, MAX_QUOTE_POSITIONS, quoteLineTotal, quoteTotals, type QuotePosition } from "@/quotes/positions";
+import { MAX_QUOTE_OPTIONS, MAX_QUOTE_POSITIONS, quoteLineTotal, quoteTotals, remiseDuDevis, type QuotePosition } from "@/quotes/positions";
 import { DEVIS_SIGNE, DEVIS_SIGNE_SUPPRESSION, estSigne, refusDeLaBase, type PosteSansPrix } from "@/quotes/garde-envoi";
 import { ENVOI_A_CONFIRMER } from "@/quotes/postes";
 import { markQuoteSent, sendQuote, shareQuote } from "@/quotes/send";
@@ -54,7 +54,7 @@ export async function saveQuote(quoteId: string, _prev: ActionResult, formData: 
 
   const { data: quote } = await supabase
     .from("quotes")
-    .select("company_id, status, version, positions, title, client_name, client_email, client_address, accepted_at")
+    .select("company_id, status, version, positions, title, client_name, client_email, client_address, accepted_at, discount_kind, discount_value, cash_discount_percent, cash_discount_days")
     .eq("id", quoteId)
     .maybeSingle();
   if (!quote) return { error: "Devis introuvable." };
@@ -191,7 +191,7 @@ export async function saveQuote(quoteId: string, _prev: ActionResult, formData: 
             client_email: clientEmail || null,
             client_phone: clientPhone || null,
             positions: positions as unknown as NonNullable<Json>,
-            total: quoteTotals(positions).net,
+            total: quoteTotals(positions, new Set(), remiseDuDevis(quote)).net,
             version: version + 1,
           }
         : { client_phone: clientPhone || null },
