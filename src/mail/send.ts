@@ -27,14 +27,25 @@ async function transportFor(companyId: string) {
     .eq("company_id", companyId)
     .maybeSingle();
   if (!data) throw new Error("L'envoi d'e-mails n'est pas configuré pour cette entreprise.");
-  const transport = nodemailer.createTransport({
+  const transport = nodemailer.createTransport(reglagesTransport(data, decryptSecret(data.password_encrypted)));
+  return { transport, settings: data };
+}
+
+/**
+ * Les réglages du transport (testés à part). Le mot de passe ne part jamais sans chiffrement : SSL dès la connexion sur le
+ * port 465 (Infomaniak), STARTTLS exigé sur tout autre port (sans lui, nodemailer s'identifierait en clair auprès d'un
+ * serveur qui ne propose pas le chiffrement). Seule la connexion est bornée (15 s).
+ */
+export function reglagesTransport(data: { smtp_host: string; smtp_port: number; smtp_user: string }, pass: string) {
+  const ssl = data.smtp_port === 465;
+  return {
     host: data.smtp_host,
     port: data.smtp_port,
-    secure: data.smtp_port === 465,
-    auth: { user: data.smtp_user, pass: decryptSecret(data.password_encrypted) },
+    secure: ssl,
+    ...(ssl ? {} : { requireTLS: true }),
+    auth: { user: data.smtp_user, pass },
     connectionTimeout: 15_000,
-  });
-  return { transport, settings: data };
+  };
 }
 
 /** Vérifie la connexion et l'identifiant auprès du serveur d'envoi. */
