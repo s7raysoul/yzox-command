@@ -62,3 +62,24 @@ test("le choix de la manière : « Par e-mail » quand l'envoi est réglé ; sin
   assert.match(pasRegle, /Par un lien à partager/);
   assert.match(pasRegle, /Remis en main propre/);
 });
+
+test("depuis les écrans du devis, aucun lien vers l'ancienne page du devis ; « Voir comme le client » y ramène par lienDuDevis", () => {
+  const racine = fileURLToPath(new URL("../../../../../../", import.meta.url));
+  const fichiers = [
+    "app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/ecran-devis.tsx",
+    "app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/envoi.tsx",
+    "app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/envoi-vues.tsx",
+    "app/(app)/(plein-ecran)/chantiers/devis/[quoteId]/pour-ce-devis.tsx",
+    "app/(app)/(plein-ecran)/chantiers/devis/nouveau/formulaire.tsx",
+    "app/(app)/_carnet/fiche-client.tsx",
+    "app/(app)/_carnet/carnet.tsx",
+    "app/(app)/(coque)/_aujourdhui/vos-devis.tsx",
+  ];
+  for (const f of fichiers) {
+    const texte = readFileSync(`${racine}${f}`, "utf8").replace(/^import .*$/gm, "");
+    assert.doesNotMatch(texte, /\/entreprises\/\$\{[^}]+\}\/devis\/\$\{/, f);
+    assert.doesNotMatch(texte, /href=\{?["`]\/(suivi|a-valider)/, f);
+  }
+  const apercu = readFileSync(`${racine}app/apercu/devis/[quoteId]/page.tsx`, "utf8");
+  assert.match(apercu, /<ButtonLink href=\{lienDuDevis\(quoteId\)\}/);
+});

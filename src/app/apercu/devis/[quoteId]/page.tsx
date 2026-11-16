@@ -7,6 +7,7 @@ import { cn } from "@/components/ui/cn";
 import { requireUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID_RE } from "@/lib/validation";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { debutDesLiensClient } from "@/quotes/adresse-des-devis";
 import { iconePossible } from "@/quotes/icone";
 import { previewView } from "@/quotes/preview";
@@ -64,7 +65,7 @@ export default async function QuotePreviewPage({ params }: { params: Promise<{ q
               </span>
             </span>
           </p>
-          <ButtonLink href={`/entreprises/${companyId}/devis/${quoteId}`} size="sm" icon={<ChevronLeft aria-hidden />}>
+          <ButtonLink href={lienDuDevis(quoteId)} size="sm" icon={<ChevronLeft aria-hidden />}>
             Revenir au devis
           </ButtonLink>
         </div>
