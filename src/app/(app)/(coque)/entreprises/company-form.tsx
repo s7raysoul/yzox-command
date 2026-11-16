@@ -15,11 +15,6 @@ import type { CompanyFormState } from "./actions";
 
 type Company = Tables<"companies">;
 
-// Champs que porte la carte de l'entreprise ((plein-ecran)/carte-entreprise/[id]) : sur la fiche, ils voyagent cachés, avec la
-// valeur enregistrée, parce que l'action de la fiche (updateCompany) enregistre tous les champs à la fois et viderait ceux qui
-// manquent. À la création, il n'y a pas encore de carte : ils sont dans le bloc « Coordonnées ».
-const CHAMPS_DE_LA_CARTE = ["legal_name", "address", "phone", "email", "signatory_name", "signatory_role"] as const;
-
 /**
  * Fiche d'une entreprise (lot 7b), création et modification : un seul formulaire (une seule action, updateCompany ou
  * createCompany, telles quelles), rangé en blocs repliés dans l'ordre de ce qui sert le plus : métiers, zone, chantiers visés,
@@ -64,8 +59,9 @@ export function CompanyForm({
       }}
       className="flex min-w-0 flex-col gap-3"
     >
-      {company && CHAMPS_DE_LA_CARTE.map((champ) => <input key={champ} type="hidden" name={champ} value={company[champ] ?? ""} />)}
-
+      {/* Les coordonnées (raison sociale, adresse, téléphone, e-mail, qui signe) sont sur la carte de l'entreprise : la fiche ne
+          les envoie pas, et son enregistrement ne les écrit jamais (ficheSansLaCarte). À la création, il n'y a pas encore de carte :
+          elles sont dans le bloc « Coordonnées pour les lettres ». */}
       {creation && (
         <Repli id="identite" titre="Nom et activité" ouvert>
           <div className="space-y-4 px-[18px] pb-2">
