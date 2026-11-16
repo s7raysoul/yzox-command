@@ -189,3 +189,48 @@ test("lettre de « Garder » : toujours gardé, la lettre reste, à son nom", as
   assert.deepEqual(await createDraft(fauxClient(tables), P, C, null, { onlyNew: true, siGarde: true, rediger: r.rediger }), { id: "nouveau" });
   assert.deepEqual(tables.offer_drafts.map((d) => [d.company_id, d.kind, d.status]), [[C, "prise_de_contact", "brouillon"]]);
 });
+
+// Une nouvelle lettre (prise de contact) porte son destinataire, trouvé comme le faisait le message commun (accord du
+// 16.11.2026 : lettres par la poste). Une lettre régénérée garde le sien.
+test("nouvelle lettre : son destinataire est écrit (e-mail du bureau, sinon requérant par la poste)", async () => {
+  const parEmail = enquete(false);
+  await createDraft(fauxClient(parEmail), P, C, null, { rediger: redaction().rediger });
+  const d = parEmail.offer_drafts[0];
+  assert.deepEqual([d.channel, d.recipient_kind, d.recipient_email, d.recipient_address], ["email", "architecte", "essai@example.invalid", null]);
+
+  const parPoste = enquete(false);
+  parPoste.projects[0] = {
+    ...parPoste.projects[0],
+    source: "fr_fo",
+    architect: null,
+    architect_contact: null,
+    applicant: "[Essai] Requérant, [Essai] Route 1, 1700 Fribourg",
+    owner: null,
+    architects: null,
+  };
+  await createDraft(fauxClient(parPoste), P, C, null, { rediger: redaction().rediger });
+  const l = parPoste.offer_drafts[0];
+  assert.deepEqual(
+    [l.channel, l.recipient_kind, l.recipient_name, l.recipient_email, l.recipient_phone, l.recipient_address],
+    ["courrier", "requerant", "[Essai] Requérant", null, null, "[Essai] Route 1\n1700 Fribourg"],
+  );
+});
+
+test("lettre régénérée : son destinataire ne change pas", async () => {
+  const tables = enquete(false);
+  tables.offer_drafts.push({
+    id: "d1",
+    project_id: P,
+    company_id: C,
+    kind: "prise_de_contact",
+    status: "brouillon",
+    sent_at: null,
+    send_error: null,
+    channel: "courrier",
+    recipient_name: "[Essai] Requérant",
+    recipient_address: "[Essai] Route 1\n1700 Fribourg",
+  });
+  assert.deepEqual(await createDraft(fauxClient(tables), P, C, null, { rediger: redaction().rediger }), {});
+  const d = tables.offer_drafts[0];
+  assert.deepEqual([d.channel, d.recipient_name, d.recipient_address], ["courrier", "[Essai] Requérant", "[Essai] Route 1\n1700 Fribourg"]);
+});

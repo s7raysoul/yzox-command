@@ -24,6 +24,7 @@ import { mailSettingsSummary } from "@/mail/send";
 import { bidderInfo } from "@/offers/bidder";
 import type { OfferContent, OfferKind } from "@/offers/draft";
 import { outgoingEmail, signatureBlock } from "@/offers/emails";
+import { canalDeLaLettre, departDeLaLettre, partParEmail } from "@/offers/canal";
 import { lireTrou, type Trou } from "@/offers/holes";
 import { ficheHref, phraseWord } from "@/offers/readiness";
 import { memberOptions } from "@/team/members";
@@ -148,6 +149,10 @@ export default async function OfferPage({
   const mailSettings = await mailSettingsSummary(company.id);
   const email = content ? outgoingEmail(kind, content, project, company) : null;
   const recipient = draft?.recipient_email ?? (kind === "offre" ? project.contact_email : null);
+  // Une lettre par entreprise dit comment elle part (« Par courrier à … », « Par téléphone : … ») ; une lettre à poster ou à
+  // téléphoner n'a ni envoi par e-mail ni lien vers la messagerie (src/offers/canal.ts).
+  const depart = kind === "prise_de_contact" && draft ? departDeLaLettre(draft) : null;
+  const parEmail = kind !== "prise_de_contact" || !draft || partParEmail(draft) || canalDeLaLettre(draft) === null;
   const checklist = content?.documents_checklist ?? [];
   const companyDocuments = checklist.length > 0 ? await latestDocumentsByType(supabase, company.id) : new Map<string, LatestDocument>();
   const coverage = checklist.map((d) => documentCoverage(d.item, companyDocuments));
@@ -192,7 +197,7 @@ export default async function OfferPage({
   // Geste final du mode « trou par trou », à 0 trou : rien ne part sans lui.
   const final: TrousFinal | null = !draft
     ? null
-    : kind === "prise_de_contact" && recipient && email
+    : kind === "prise_de_contact" && recipient && email && parEmail
       ? { kind: "mailto", label: "Ouvrir dans la messagerie", href: contactMailto(recipient, email.subject, email.text).href }
       : kind === "offre"
         ? { kind: "word", label: "Télécharger l'offre (Word)", href: `/api/offres/${draft.id}/docx` }
@@ -220,6 +225,7 @@ export default async function OfferPage({
               {company.name}
             </MetaItem>
             <Deadline date={project.offer_deadline} label="Délai d'offre" passe="Délai d'offre passé" today={today} showDate />
+            {depart && <span className="text-fg-2">{depart}</span>}
           </span>
         }
         actions={
@@ -230,7 +236,7 @@ export default async function OfferPage({
                 Télécharger en Word
               </a>
               {/* Pas de « messagerie » pendant un envoi en cours ou non confirmé : ce serait un second envoi. */}
-              {email && draft.send_error !== ENVOI_EN_COURS && (
+              {email && parEmail && draft.send_error !== ENVOI_EN_COURS && (
                 <a href={contactMailto(recipient, email.subject, email.text).href} className={buttonClass({ variant: "secondary" })}>
                   <Mail aria-hidden />
                   {kind === "offre" ? "Questions dans ma messagerie" : "Ouvrir l'e-mail dans ma messagerie"}
@@ -320,7 +326,7 @@ export default async function OfferPage({
                 content={content}
                 status={draft.status}
                 recipient={recipient}
-                sendFrom={mailSettings?.smtp_user ?? null}
+                sendFrom={parEmail ? (mailSettings?.smtp_user ?? null) : null}
                 sentAt={draft.sent_at}
                 marquee={draft.send_error === ENVOI_EN_COURS}
                 action={saveDraft.bind(null, draft.id)}

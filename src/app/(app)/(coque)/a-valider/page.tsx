@@ -21,6 +21,7 @@ import type { Tables } from "@/lib/database.types";
 import { relativeDateTime, shortDate, todayZurich } from "@/lib/format";
 import { displayHeading } from "@/lib/sentence-case";
 import { companiesWithMail } from "@/mail/send";
+import { canalDeLaLettre, departDeLaLettre, enveloppeHorsEmail, gesteHorsEmail } from "@/offers/canal";
 import type { OfferContent, OfferKind } from "@/offers/draft";
 import { outgoingEmail, signatureBlock } from "@/offers/emails";
 import { feuVert, feuilleHref, ficheHref, missingLine, phraseFeuille, phraseWord, trousHref, trousLabel, type ReadinessRow } from "@/offers/readiness";
@@ -134,7 +135,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
     const pendingQuery = supabase
       .from("offer_drafts")
       .select(
-        "id, kind, recipient_email, content, updated_at, project_id, company_id, assigned_to, projects(title, description, nature, commune, canton, kind, offer_deadline, inquiry_end, published_on, contracting_authority, architect, architect_contact, lots_cfc, architects(address), project_analyses(summary))",
+        "id, kind, status, channel, recipient_kind, recipient_name, recipient_email, recipient_phone, recipient_address, content, updated_at, project_id, company_id, assigned_to, projects(title, description, nature, commune, canton, kind, offer_deadline, inquiry_end, published_on, contracting_authority, architect, architect_contact, lots_cfc, architects(address), project_analyses(summary))",
       )
       .in("status", ["brouillon", "pret"]);
     const scoped = e ? pendingQuery.eq("company_id", e) : pendingQuery;
@@ -253,8 +254,14 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
     // Une lettre qui ne peut plus partir (fenêtre fermée, message commun) : ni trous, ni enveloppe, ni courrier ; les
     // remplir ne la ferait pas partir (ses trous ne comptent nulle part).
     const vivante = !row.window_closed_on && !row.common_message;
+    // Lettre par entreprise par la poste ou par téléphone (accord du 16.11.2026) : son enveloppe porte le nom et l'adresse (ou
+    // le numéro), son geste n'est jamais un envoi par e-mail. draft_readiness la dit « sans destinataire » (elle n'a pas
+    // d'e-mail) : ce manque ne compte pas pour elle.
+    const canal = kind === "prise_de_contact" ? canalDeLaLettre(d) : null;
+    const horsEmail = canal === "courrier" || canal === "telephone";
+    const lignes = horsEmail ? enveloppeHorsEmail(d) : null;
     // L'enveloppe d'une lettre vivante sans adresse dit déjà « Destinataire à trouver » : la ligne « Il manque » ne le répète pas.
-    const line = missingLine(row, { projectId: d.project_id, companyId: d.company_id, enveloppe: vivante && !d.recipient_email?.trim() });
+    const line = missingLine(row, { projectId: d.project_id, companyId: d.company_id, enveloppe: (vivante && !d.recipient_email?.trim()) || horsEmail });
 
     // Questions de l'offre ou e-mail de la prise de contact, tels qu'ils partiraient : envoi réglé, sinon la messagerie.
     // outgoingEmail ne lit du projet que son titre et sa description.
@@ -278,6 +285,8 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
     else if (row.holes > 0) {
       principal = { type: "link", label: "Remplir les trous", href: trousHref(row), icon: "trous" };
       if (row.questions_ready) secondary = sendGesture({ send: "Envoyer les questions", mailto: "Envoyer les questions" });
+    } else if (horsEmail) {
+      principal = gesteHorsEmail({ ...d, cover_letter: content.cover_letter ?? null }, href) ?? { type: "link", label: "Ouvrir le brouillon", href };
     } else if (row.sendable) {
       principal = sendGesture(
         kind === "offre"
@@ -311,9 +320,11 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
       deadline: open && end ? { date: end, label: endLabel } : null,
       windowEnd: end,
       recipient: {
-        name: (offer ? project.contracting_authority : project.architect)?.trim() || null,
-        email: d.recipient_email?.trim() || null,
+        name: (horsEmail ? d.recipient_name : offer ? project.contracting_authority : project.architect)?.trim() || null,
+        email: horsEmail ? null : d.recipient_email?.trim() || null,
+        lignes,
       },
+      depart: kind === "prise_de_contact" ? departDeLaLettre(d) : null,
       holes: vivante ? row.holes : 0,
       questions,
       ready: row.letter_ready,
@@ -325,7 +336,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
             kind: row.window_closed_on ? "fenetre" : row.common_message ? "message_commun" : "lien",
           }
         : null,
-      byPost: vivante && kind === "prise_de_contact" && row.missing_recipient && postal ? `/chantiers/${d.project_id}?depuis=a-valider` : null,
+      byPost: vivante && kind === "prise_de_contact" && !horsEmail && row.missing_recipient && postal ? `/chantiers/${d.project_id}?depuis=a-valider` : null,
       principal,
       secondary,
       vivante,
@@ -333,7 +344,9 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
     };
     // Renseignements vides du Word : ils ne dépendent que de la fiche, la ligne est écrite une fois par entreprise.
     const word = kind === "offre" && vivante && row.fiche_manques > 0 ? phraseWord(row.fiche_manques, mark.short) : null;
-    return [{ letter, row, word, heading: displayHeading(project, { max: 60, fallback: "Projet" }), end }];
+    // Une lettre par la poste ou par téléphone qui a son destinataire n'en manque pas (feu vert, « Saisir N destinataires »).
+    const lue = lignes ? { ...row, missing_recipient: false } : row;
+    return [{ letter, row: lue, word, heading: displayHeading(project, { max: 60, fallback: "Projet" }), end }];
   });
 
   const canLeave = (row: ReadinessRow) => !row.window_closed_on && !row.common_message;

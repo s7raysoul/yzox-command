@@ -2,7 +2,9 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { validDocuments } from "@/documents/expiring";
 import type { Database, Json } from "@/lib/database.types";
+import { resolveRecipient } from "@/contacts/resolve";
 import { decisionPour, type LigneTri } from "@/triage/decisions-lues";
+import { colonnesDestinataire } from "./canal";
 import { draftOffer, type OfferKind } from "./draft";
 import { ENVOI_EN_COURS, etatEnvoi } from "./texte-envoi";
 
@@ -66,7 +68,7 @@ export async function createDraft(
   if (existing?.status === "envoye" && !replaceSent) return { error: "Ce message a déjà été envoyé : il n'est pas remplacé." };
 
   const [{ data: project }, { data: company }, { data: analysis }, { data: match }, { data: dossier }, documents] = await Promise.all([
-    supabase.from("projects").select("*, architects(email)").eq("id", projectId).maybeSingle(),
+    supabase.from("projects").select("*, architects(email, phone, address)").eq("id", projectId).maybeSingle(),
     supabase.from("companies").select("*").eq("id", companyId).maybeSingle(),
     supabase.from("project_analyses").select("summary").eq("project_id", projectId).maybeSingle(),
     supabase.from("project_matches").select("reason").eq("project_id", projectId).eq("company_id", companyId).maybeSingle(),
@@ -129,9 +131,25 @@ export async function createDraft(
     if (siGarde && !(await gardePourEntreprise(supabase, projectId, companyId))) return { skipped: true };
     // Aucune offre au départ : on crée, sans jamais écraser un brouillon apparu entre-temps (une autre rédaction, un autre
     // écran, voire un envoi déjà parti de ce brouillon).
+    // Une nouvelle lettre (prise de contact) porte son destinataire, trouvé comme le faisait le message commun : e-mail de
+    // l'architecte, sinon son téléphone, sinon courrier à l'architecte, sinon au requérant ou au propriétaire. Une lettre
+    // régénérée garde celui qu'elle a (plus haut : seul son e-mail suit l'architecte, comme avant).
+    const destinataire =
+      kind === "prise_de_contact"
+        ? colonnesDestinataire(
+            resolveRecipient({
+              source: project.source,
+              architect: project.architect,
+              architectContact: project.architect_contact,
+              applicant: project.applicant,
+              owner: project.owner,
+              architectRecord: project.architects ?? null,
+            }),
+          )
+        : {};
     const { data: cree, error } = await supabase
       .from("offer_drafts")
-      .upsert(ligne, { onConflict: "project_id,company_id", ignoreDuplicates: true })
+      .upsert({ ...ligne, ...destinataire }, { onConflict: "project_id,company_id", ignoreDuplicates: true })
       .select("id");
     if (error) return { error: "Enregistrement du brouillon impossible." };
     if (!cree?.length) return onlyNew ? { skipped: true } : { error: "Un brouillon a été créé entre-temps pour cette entreprise : rien n'est remplacé. Rechargez la page." };

@@ -6,6 +6,7 @@ import { fillDraftRecipients } from "@/architects/recipients";
 import { PLACEHOLDER_ERROR, hasPlaceholder, readContactContent, type ContactContent } from "@/contacts/content";
 import { RECIPIENT_SOURCES, postalLines } from "@/contacts/resolve";
 import { CALL_RESPONSES, callFollowUp, sendContact, type CallResponse } from "@/contacts/send";
+import { noterPostee } from "@/offers/courrier";
 import { formatCount } from "@/estimates/numbers";
 import { requireUser } from "@/lib/auth";
 import type { Database, Json } from "@/lib/database.types";
@@ -280,16 +281,31 @@ export async function removeFromMail(contactId: string): Promise<ContactActionSt
   return { message: "Retiré du courrier." };
 }
 
-/** « Oui, postées » : chaque lettre du courrier à poster est notée envoyée ; son suivi démarre aujourd'hui. */
-export async function markLettersPosted(ids: string[]): Promise<ContactActionState> {
+/**
+ * « Oui, postées » : chaque lettre du courrier à poster est notée envoyée ; son suivi démarre aujourd'hui. ids : les messages
+ * communs ; lettres : les lettres par entreprise par la poste (src/offers/courrier.ts, noterPostee).
+ */
+export async function markLettersPosted(ids: string[], lettres: string[] = []): Promise<ContactActionState> {
   const { supabase } = await requireUser();
   const list = Array.isArray(ids) ? [...new Set(ids.map(String))] : [];
-  if (list.length === 0) return { error: "Aucune lettre à marquer." };
-  if (list.length > MAX_LETTERS || list.some((id) => !UUID_RE.test(id))) return { error: "Lettres introuvables." };
+  const parEntreprise = Array.isArray(lettres) ? [...new Set(lettres.map(String))] : [];
+  if (list.length + parEntreprise.length === 0) return { error: "Aucune lettre à marquer." };
+  if (list.length + parEntreprise.length > MAX_LETTERS || [...list, ...parEntreprise].some((id) => !UUID_RE.test(id))) {
+    return { error: "Lettres introuvables." };
+  }
 
-  const { data: letters } = await supabase.from("project_contacts").select("id, project_id, status").in("id", list).eq("status", "a_imprimer");
+  const { data: letters } = list.length > 0 ? await supabase.from("project_contacts").select("id, project_id, status").in("id", list).eq("status", "a_imprimer") : { data: [] };
   let posted = 0;
   const errors: string[] = [];
+  for (const id of parEntreprise) {
+    const result = await noterPostee(supabase, id);
+    if (result.error) errors.push(result.error);
+    else posted++;
+    if (result.projectId) {
+      revalidatePath(`/projets/${result.projectId}`);
+      revalidatePath(`/chantiers/${result.projectId}`);
+    }
+  }
   for (const letter of letters ?? []) {
     const result = await sendContact(supabase, letter.id, { via: "courrier" });
     if (result.error) errors.push(result.error);

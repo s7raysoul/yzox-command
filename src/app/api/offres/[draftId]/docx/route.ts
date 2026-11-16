@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { destinataireDuWord } from "@/offers/canal";
 import { buildOfferDocx } from "@/offers/docx";
 import type { OfferContent, OfferKind } from "@/offers/draft";
 
@@ -13,7 +14,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
 
   const { data: draft } = await supabase
     .from("offer_drafts")
-    .select("kind, content, projects(*), companies(*)")
+    .select("kind, content, recipient_name, recipient_address, projects(*), companies(*)")
     .eq("id", draftId)
     .maybeSingle();
   if (!draft?.projects || !draft.companies) return NextResponse.json({ error: "Brouillon introuvable." }, { status: 404 });
@@ -24,6 +25,8 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     content: draft.content as unknown as OfferContent,
     company: draft.companies,
     project: draft.projects,
+    // Lettre par entreprise : son destinataire (nom, adresse) quand il est connu ; sinon le bloc d'avant.
+    destinataire: draft.kind === "prise_de_contact" ? destinataireDuWord(draft) : null,
   });
 
   const title = (draft.projects.title ?? draft.projects.description ?? "projet").slice(0, 60);

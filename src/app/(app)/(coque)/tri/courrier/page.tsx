@@ -33,10 +33,26 @@ export default async function CourrierPage() {
     if (entreprise) query = query.contains("company_ids", [entreprise]);
     return query.order("updated_at", { ascending: true }).limit(MAX_LETTERS);
   };
-  const [{ data: lues }, marks, choix] = await Promise.all([lire(appareil), getCompanyMarks(), getChoix()]);
-  const { data } = (choix?.id ?? null) === appareil ? { data: lues } : await lire(choix?.id ?? null);
+  // Les lettres par entreprise par la poste, mises au courrier (« prêtes », jamais parties) : même liste, même PDF.
+  const lireLettres = (entreprise: string | null) => {
+    let query = supabase
+      .from("offer_drafts")
+      .select("id, project_id, company_id, recipient_name, recipient_address, companies(name), projects(title, description, nature, commune, project_analyses(summary))")
+      .eq("kind", "prise_de_contact")
+      .eq("channel", "courrier")
+      .eq("status", "pret")
+      .is("sent_at", null);
+    if (entreprise) query = query.eq("company_id", entreprise);
+    return query.order("updated_at", { ascending: true }).limit(MAX_LETTERS);
+  };
+  const [{ data: lues }, { data: lettresLues }, marks, choix] = await Promise.all([lire(appareil), lireLettres(appareil), getCompanyMarks(), getChoix()]);
+  const memeChoix = (choix?.id ?? null) === appareil;
+  const { data } = memeChoix ? { data: lues } : await lire(choix?.id ?? null);
+  const { data: lettresParEntreprise } = memeChoix ? { data: lettresLues } : await lireLettres(choix?.id ?? null);
   const letters = data ?? [];
-  const n = letters.length;
+  // Au plus MAX_LETTERS en tout (la route du PDF refuse au-delà).
+  const parEntreprise = (lettresParEntreprise ?? []).slice(0, Math.max(0, MAX_LETTERS - letters.length));
+  const n = letters.length + parEntreprise.length;
 
   // Le squelette du Tri (tri/loading.tsx) sert aussi à cette page : elle entre en fondu pendant qu'il sort.
   return (
@@ -52,7 +68,7 @@ export default async function CourrierPage() {
                 : "1 lettre prête. Imprimez-la, glissez-la dans une enveloppe à fenêtre à droite, puis marquez-la comme postée."
               : "Les lettres ajoutées au courrier depuis le tri attendent ici d'être imprimées."
           }
-          actions={<CourrierActions ids={letters.map((l) => l.id)} />}
+          actions={<CourrierActions ids={letters.map((l) => l.id)} lettres={parEntreprise.map((l) => l.id)} />}
         />
 
         <Panel flush>
@@ -80,6 +96,29 @@ export default async function CourrierPage() {
                   </li>
                 );
               })}
+              {parEntreprise.map((letter) => {
+                const lines = (letter.recipient_address ?? "").split("\n").filter(Boolean);
+                const mark = marks.get(letter.company_id);
+                return (
+                  <li key={letter.id} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6 lg:px-6">
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <Link
+                        href={`/projets/${letter.project_id}/offre/${letter.company_id}`}
+                        className="line-clamp-2 font-medium text-fg hover:text-accent hover:underline"
+                      >
+                        {displayHeading(letter.projects, { fallback: "Chantier" })}
+                      </Link>
+                      <Meta>
+                        <MetaItem kind="person" title={lines.join(", ")}>
+                          {[letter.recipient_name, localityOf(lines)].filter(Boolean).join(", ")}
+                        </MetaItem>
+                        <MetaItem kind="company" marks={mark ? [mark] : undefined}>{letter.companies?.name}</MetaItem>
+                      </Meta>
+                    </div>
+                    <RemoveFromMailButton draftId={letter.id} />
+                  </li>
+                );
+              })}
             </ul>
           ) : (
             <EmptyState
@@ -91,7 +130,7 @@ export default async function CourrierPage() {
                 </ButtonLink>
               }
             >
-              Touchez « Ajouter au courrier » sur un message prêt du tri : sa lettre arrive ici.
+              Touchez « Mettre au courrier à poster » sur une lettre par la poste, dans À valider : elle arrive ici.
             </EmptyState>
           )}
         </Panel>

@@ -1,0 +1,136 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { mettreAuCourrier, noterPostee, retirerDuCourrier } from "./courrier";
+
+// Les lettres par entreprise par la poste dans « Courrier à poster », avec un faux client : aucune base, aucun envoi.
+// Noms et adresses inventés, marqués « [Essai] ».
+
+type Ligne = Record<string, unknown>;
+type Tables = Record<string, Ligne[]>;
+
+function fauxClient(tables: Tables, readiness: Partial<Ligne> = {}) {
+  const client = {
+    rpc: (nom: string) => {
+      assert.equal(nom, "draft_readiness");
+      const ligne = {
+        draft_id: "d1",
+        kind: "prise_de_contact",
+        // Une lettre par la poste n'a pas d'e-mail : draft_readiness la dit « sans destinataire », ce qui ne compte pas ici.
+        missing_recipient: true,
+        placeholders: 0,
+        empty_text: false,
+        window_closed_on: null,
+        common_message: false,
+        sendable: false,
+        ...readiness,
+      };
+      return Promise.resolve({ data: [ligne], error: null });
+    },
+    from(table: string) {
+      const filtres: ((l: Ligne) => boolean)[] = [];
+      let valeurs: Ligne | null = null;
+      const lignes = () => (tables[table] ??= []);
+      const b = {
+        select: () => b,
+        limit: () => b,
+        eq: (c: string, v: unknown) => (filtres.push((l) => l[c] === v), b),
+        is: (c: string, v: unknown) => (filtres.push((l) => (l[c] ?? null) === v), b),
+        in: (c: string, v: unknown[]) => (filtres.push((l) => v.includes(l[c])), b),
+        contains: (c: string, v: unknown[]) => (filtres.push((l) => v.every((x) => (l[c] as unknown[] | undefined)?.includes(x))), b),
+        update: (v: Ligne) => ((valeurs = v), b),
+        maybeSingle: () => {
+          const l = lignes().find((x) => filtres.every((f) => f(x)));
+          return Promise.resolve({ data: l ? { ...l } : null, error: null });
+        },
+        then(resoudre: (r: { data: Ligne[]; error: null }) => unknown) {
+          const vises = lignes().filter((l) => filtres.every((f) => f(l)));
+          if (valeurs) for (const l of vises) Object.assign(l, valeurs);
+          return Promise.resolve({ data: vises.map((l) => ({ ...l })), error: null }).then(resoudre);
+        },
+      };
+      return b;
+    },
+  };
+  return client as never;
+}
+
+const lettre = (autre: Ligne = {}): Tables => ({
+  offer_drafts: [
+    {
+      id: "d1",
+      project_id: "p1",
+      company_id: "c1",
+      kind: "prise_de_contact",
+      status: "brouillon",
+      channel: "courrier",
+      recipient_name: "[Essai] Requérant",
+      recipient_address: "[Essai] Route 1\n1700 Fribourg",
+      recipient_email: null,
+      sent_at: null,
+      send_error: null,
+      sent_via: null,
+      outcome: null,
+      next_action_on: null,
+      content: { cover_letter: "Madame, Monsieur,\n\nNous vous proposons nos services." },
+      ...autre,
+    },
+  ],
+  project_contacts: [],
+});
+
+test("« Mettre au courrier à poster » : la lettre complète devient prête ; deux fois : déjà dedans", async () => {
+  const tables = lettre();
+  assert.deepEqual(await mettreAuCourrier(fauxClient(tables), "d1"), { message: "Ajoutée au courrier à poster.", projectId: "p1" });
+  assert.equal(tables.offer_drafts[0].status, "pret");
+  assert.deepEqual(await mettreAuCourrier(fauxClient(tables), "d1"), { message: "Déjà dans le courrier à poster.", projectId: "p1" });
+});
+
+test("« Mettre au courrier à poster » refusé : lettre par e-mail, adresse incomplète, déjà partie ; rien ne change", async () => {
+  for (const [autre, erreur] of [
+    [{ channel: "email", recipient_email: "essai@example.invalid" }, "Cette lettre ne part pas par la poste."],
+    [{ recipient_address: "[Essai] Route 1" }, "Adresse incomplète : complétez-la."],
+    [{ status: "envoye", sent_at: "2026-11-16T08:00:00.000Z" }, "Cette lettre est déjà partie."],
+    [{ content: { cover_letter: "[à compléter]" } }, "Remplacez d'abord les « [à compléter] » de la lettre."],
+  ] as [Ligne, string][]) {
+    const tables = lettre(autre);
+    const avant = structuredClone(tables);
+    assert.deepEqual(await mettreAuCourrier(fauxClient(tables), "d1"), { error: erreur });
+    assert.deepEqual(tables, avant);
+  }
+});
+
+test("« Retirer du courrier » : la lettre redevient un brouillon ; hors du courrier, refusé", async () => {
+  const tables = lettre({ status: "pret" });
+  assert.deepEqual(await retirerDuCourrier(fauxClient(tables), "d1"), { message: "Retirée du courrier.", projectId: "p1" });
+  assert.equal(tables.offer_drafts[0].status, "brouillon");
+  assert.deepEqual(await retirerDuCourrier(fauxClient(tables), "d1"), { error: "Cette lettre n'est plus dans le courrier à poster." });
+});
+
+test("« Oui, postée » : envoyée, suivi en attente, relance datée, partie par courrier", async () => {
+  const tables = lettre({ status: "pret" });
+  const r = await noterPostee(fauxClient(tables), "d1");
+  assert.match(r.message ?? "", /^Envoi noté\. Prochaine action le /);
+  const d = tables.offer_drafts[0];
+  assert.equal(d.status, "envoye");
+  assert.equal(typeof d.sent_at, "string");
+  assert.equal(d.outcome, "en_attente");
+  assert.equal(typeof d.next_action_on, "string");
+  assert.equal(d.sent_via, "courrier");
+});
+
+test("« Oui, postée » refusé : pas au courrier, enquête close, message commun ; rien ne change", async () => {
+  const pasDedans = lettre();
+  assert.deepEqual(await noterPostee(fauxClient(pasDedans), "d1"), { error: "Cette lettre n'est pas dans le courrier à poster." });
+  assert.equal(pasDedans.offer_drafts[0].status, "brouillon");
+
+  const close = lettre({ status: "pret" });
+  assert.deepEqual(await noterPostee(fauxClient(close, { window_closed_on: "2026-11-10" }), "d1"), { error: "L'enquête est close : cette lettre ne part plus." });
+  assert.equal(close.offer_drafts[0].status, "pret");
+
+  const commun = lettre({ status: "pret" });
+  commun.project_contacts.push({ id: "m1", project_id: "p1", status: "preparation", company_ids: ["c1"] });
+  assert.deepEqual(await noterPostee(fauxClient(commun), "d1"), {
+    error: "Un message commun est prévu pour ce chantier : envoyez-le depuis le Tri ou À valider.",
+  });
+  assert.equal(commun.offer_drafts[0].status, "pret");
+});
