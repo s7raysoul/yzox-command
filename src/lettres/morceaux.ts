@@ -12,9 +12,26 @@ function jetons(texte: string) {
   return [...texte.matchAll(new RegExp(PLACEHOLDER_RE.source, PLACEHOLDER_RE.flags))].map((m) => ({ jeton: m[0], at: m.index }));
 }
 
+/**
+ * Les jetons que la base a trouvés dans ce texte (draft_holes, dans l'ordre des rangs), retrouvés l'un après l'autre : l'écran
+ * surligne exactement ce que la base compte (« [Nom du signataire] » compris), jamais d'après son propre motif. Un jeton
+ * introuvable arrête la recherche (le texte a changé) : les suivants ne sont pas proposés.
+ */
+function jetonsDeLaBase(texte: string, base: readonly string[]) {
+  const trouves: { jeton: string; at: number }[] = [];
+  let curseur = 0;
+  for (const jeton of base) {
+    const at = texte.indexOf(jeton, curseur);
+    if (at < 0) break;
+    trouves.push({ jeton, at });
+    curseur = at + jeton.length;
+  }
+  return trouves;
+}
+
 /** Le texte entier d'un champ, en morceaux ; rang 1 pour le premier passage à compléter. */
-export function decouper(texte: string): Morceau[] {
-  return decouperBloc(texte, texte, 0).morceaux;
+export function decouper(texte: string, base?: readonly string[]): Morceau[] {
+  return decouperBloc(texte, texte, 0, base).morceaux;
 }
 
 /**
@@ -22,11 +39,12 @@ export function decouper(texte: string): Morceau[] {
  * rangs du texte complet, et la position qui suit le bloc (pour chercher le bloc suivant). Bloc introuvable : rangs inconnus
  * (null), aucun passage n'est alors proposé à compléter sur place.
  */
-export function decouperBloc(complet: string, bloc: string, depuis: number): { morceaux: Morceau[]; fin: number } {
+export function decouperBloc(complet: string, bloc: string, depuis: number, base?: readonly string[]): { morceaux: Morceau[]; fin: number } {
   const at = complet.indexOf(bloc, depuis);
-  const tous = jetons(complet);
-  const locaux = jetons(bloc);
-  if (at < 0) return { morceaux: locaux.length ? morceauxSansRang(bloc) : [{ sorte: "texte", texte: bloc }], fin: depuis };
+  const tous = base ? jetonsDeLaBase(complet, base) : jetons(complet);
+  if (at < 0) return { morceaux: morceauxSansRang(bloc), fin: depuis };
+  // Les jetons du bloc : ceux du texte complet qui tombent dedans (positions ramenées au bloc).
+  const locaux = tous.filter((j) => j.at >= at && j.at + j.jeton.length <= at + bloc.length).map((j) => ({ jeton: j.jeton, at: j.at - at }));
   const avant = tous.filter((j) => j.at < at).length;
   const morceaux: Morceau[] = [];
   let curseur = 0;
@@ -53,10 +71,10 @@ export function paragraphes(texte: string): string[] {
 }
 
 /** Les paragraphes d'une partie d'un texte (texte, tiré de complet), chacun en morceaux, avec les rangs du texte complet. */
-export function paragraphesEnMorceaux(complet: string, texte: string = complet): Morceau[][] {
+export function paragraphesEnMorceaux(complet: string, texte: string = complet, base?: readonly string[]): Morceau[][] {
   let curseur = 0;
   return paragraphes(texte).map((p) => {
-    const { morceaux, fin } = decouperBloc(complet, p, curseur);
+    const { morceaux, fin } = decouperBloc(complet, p, curseur, base);
     curseur = fin;
     return morceaux;
   });

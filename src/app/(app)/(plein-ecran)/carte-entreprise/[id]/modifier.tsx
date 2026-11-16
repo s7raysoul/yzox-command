@@ -5,6 +5,9 @@ import { useState } from "react";
 import { useMessage } from "@/kit/message";
 import type { CarteLue } from "@/app/(app)/_carte/lecture";
 import { PanneauCarte } from "@/app/(app)/_carte/panneau-carte";
+import { texteCarteEnregistree } from "@/app/(app)/_carte/textes";
+import { texteManquesCarte } from "@/companies/carte";
+import { deNom } from "@/lettres/mots";
 
 /** « Modifier » les coordonnées de la carte : le même panneau qu'au premier « Garder » (enregistrerCarteEntreprise). */
 export function ModifierCarte({ carte }: { carte: CarteLue }) {
@@ -18,11 +21,12 @@ export function ModifierCarte({ carte }: { carte: CarteLue }) {
       </button>
       <PanneauCarte
         carte={ouvert ? carte : null}
+        poste
         intro="Les coordonnées qui signent les lettres et les offres. Ceux qui les reçoivent ne voient jamais le nom de l'application."
         onFermer={() => setOuvert(false)}
         onEnregistree={(r) => {
           setOuvert(false);
-          montrer(r.message ?? "Carte enregistrée.");
+          montrer(texteCarteEnregistree(deNom(carte.court), texteManquesCarte(r.manquesRestants), r.valeurs));
           router.refresh();
         }}
       />

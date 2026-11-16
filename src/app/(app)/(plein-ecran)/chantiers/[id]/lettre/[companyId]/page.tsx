@@ -14,6 +14,7 @@ import { canalDeLaLettre, gesteHorsEmail } from "@/offers/canal";
 import type { OfferContent } from "@/offers/draft";
 import { outgoingEmail, signatureBlock } from "@/offers/emails";
 import { lireTrou, type Trou } from "@/offers/holes";
+import { empreinteLettre } from "@/offers/empreinte";
 import { ENVOI_EN_COURS, etatEnvoi } from "@/offers/texte-envoi";
 import { CHAMPS_REPRIS, champCarteDuTrou, LIBELLES_CHAMP_LETTRE, lireTrace } from "@/offers/carte-lettres";
 import { lireCarte } from "@/app/(app)/_carte/lecture";
@@ -71,7 +72,7 @@ function raisonBloquee(r: { missing_recipient: boolean; window_closed_on: string
   if (!r) return null;
   if (r.window_closed_on) return `L'enquête est close depuis le ${longDate(r.window_closed_on)} : cette lettre ne peut plus partir.`;
   if (r.common_message) return "Une lettre commune à plusieurs entreprises couvre déjà ce chantier : celle-ci ne part pas.";
-  if (r.empty_text) return "La lettre est vide : écrivez-la dans « Modifier le texte ».";
+  if (r.empty_text) return "La lettre est vide : écrivez-la avec « Corriger le texte ».";
   if (r.missing_recipient) {
     if (canal === "courrier") return "Il manque le nom ou l'adresse du destinataire.";
     if (canal === "telephone") return "Il manque le numéro du destinataire.";
@@ -128,7 +129,7 @@ export default async function LettrePage({ params, searchParams }: Params) {
   // Les passages qui viennent de l'entreprise (sa carte) : ils se remplissent par la carte, une fois pour toutes, pas un par un.
   const deCarte = trous.flatMap((t) => {
     const champ = champCarteDuTrou(t);
-    return champ && CHAMPS_REPRIS.includes(champ) ? [{ ordre: t.ordre, libelle: LIBELLES_CHAMP_LETTRE[champ] }] : [];
+    return champ && CHAMPS_REPRIS.includes(champ) ? [{ ordre: t.ordre, champ, libelle: LIBELLES_CHAMP_LETTRE[champ] }] : [];
   });
   const readiness = readinessLu?.data?.[0];
   const email = outgoingEmail("prise_de_contact", contenu, project, company);
@@ -162,21 +163,51 @@ export default async function LettrePage({ params, searchParams }: Params) {
     },
     trous,
     valeursFiche: { signatory_name: company.signatory_name, phone: company.phone, email: company.email, base_locality: company.base_locality },
-    aCompleter: ouverte ? (readiness?.holes ?? trous.length) : 0,
+    // Le nombre de la base seulement (draft_readiness), jamais un compte fait à l'écran (B1).
+    aCompleter: ouverte ? (readiness?.holes ?? 0) : 0,
     pret: Boolean(readiness?.sendable),
     bloquee: ouverte ? raisonBloquee(readiness, canal) : null,
     envoiDirect: (canal === "email" || canal === null) && reglage && destinataireEmail ? { de: reglage.smtp_user ?? null } : null,
-    mailto: (canal === "email" || canal === null) && destinataireEmail && email ? contactMailto(destinataireEmail, email.subject, email.text).href : null,
+    // Le lien de messagerie ne se construit que quand la base dit que la lettre peut partir (B1).
+    mailto: (canal === "email" || canal === null) && readiness?.sendable && destinataireEmail && email ? contactMailto(destinataireEmail, email.subject, email.text).href : null,
     appeler: tel?.type === "tel" ? { label: tel.label, href: tel.href } : null,
     aVerifier: [...contenu.internal_notes, ...contenu.missing_info].filter((n) => n.trim()),
     wordHref: `/api/offres/${draft.id}/docx`,
-    envoi: draft.sent_at && !enSuspens ? { le: longDate(draft.sent_at), poste: draft.sent_via === "courrier" || canal === "courrier", relance: draft.next_action_on ? longDate(draft.next_action_on) : null } : null,
+    envoi:
+      draft.sent_at && !enSuspens
+        ? {
+            le: longDate(draft.sent_at),
+            poste: draft.sent_via === "courrier" || canal === "courrier",
+            appel: draft.sent_via === "telephone",
+            relance: draft.next_action_on ? longDate(draft.next_action_on) : null,
+            // Une visite notée : sa date, à la place de la relance (G5).
+            visite: draft.outcome === "visite" ? (draft.next_action_on ? jourLong(draft.next_action_on) : "") : null,
+            reponse: draft.outcome && draft.outcome !== "en_attente" ? draft.outcome : null,
+          }
+        : null,
     enSuspens: enSuspens ? { etat: enSuspens, destinataire: draft.recipient_email, reserveLe: draft.sent_at } : null,
     marquee: draft.send_error === ENVOI_EN_COURS,
     carte: "error" in carteLue ? null : carteLue,
     deCarte,
     finEnqueteIso: project.inquiry_end,
     trace: lireTrace((draft as { repris_de_la_carte?: unknown }).repris_de_la_carte).map((t) => ({ libelle: t.libelle })),
+    // « Corriger le texte » (G1) : l'action d'enregistrement de l'ancien éditeur (saveDraft) demande l'état et l'empreinte lus.
+    correction: {
+      empreinte: empreinteLettre(draft),
+      statutLu: draft.status,
+      envoyeLe: draft.sent_at ?? "",
+      email: draft.recipient_email ?? "",
+      objet: contenu.email_subject,
+      corps: contenu.email_body,
+      lettre: contenu.cover_letter,
+    },
+    connu: {
+      localite: company.base_locality,
+      telephone: company.phone,
+      email: company.email,
+      signataire: company.signatory_name,
+      fonction: company.signatory_role,
+    },
     brut: {
       nom: draft.recipient_name ?? "",
       adresse: draft.recipient_address ?? "",
@@ -185,4 +216,9 @@ export default async function LettrePage({ params, searchParams }: Params) {
     },
   };
   return <EcranLettre donnees={donnees} />;
+}
+
+/** « mercredi 18 novembre ». */
+function jourLong(jour: string) {
+  return new Intl.DateTimeFormat("fr-CH", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${jour}T00:00:00Z`)).replace(/ 1 /, " 1er ");
 }

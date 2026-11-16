@@ -5,7 +5,9 @@ import { texteManquesCarte } from "@/companies/carte";
 import { todayZurich } from "@/lib/format";
 import { useMessage, usePauseMessage } from "@/kit/message";
 import { lireCarte, type CarteLue } from "./lecture";
-import { PanneauCarte } from "./panneau-carte";
+import { deNom } from "@/lettres/mots";
+import { CHAMPS_CARTE_EMAIL, PanneauCarte } from "./panneau-carte";
+import { texteCarteEnregistree } from "./textes";
 
 // La carte de l'entreprise au premier « Garder » (lot 4, décision du patron du 16.11.2026) : « Garder » s'écrit tout de suite,
 // d'un seul appui ; ensuite, pour chaque entreprise gardée dont la carte est incomplète, le panneau « La carte de … » s'ouvre,
@@ -87,8 +89,9 @@ export function CartesAuGarder({ demande }: { demande: { ids: string[]; numero: 
       }}
       onEnregistree={(r) => {
         if (!courante) return;
-        const reste = texteManquesCarte(r.manquesRestants);
-        montrer(reste ? `Carte de ${courante.court} enregistrée. Il manque encore ${reste}.` : `Carte de ${courante.court} enregistrée : ses lettres seront signées avec.`);
+        // Seuls les champs montrés d'abord comptent ici (ceux qui signent un e-mail) : l'adresse attend la première lettre postale.
+        const reste = texteManquesCarte(r.manquesRestants.filter((m) => CHAMPS_CARTE_EMAIL.includes(m)));
+        montrer(texteCarteEnregistree(deNom(courante.court), reste, r.valeurs));
         suivante();
       }}
     />

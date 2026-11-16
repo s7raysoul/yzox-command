@@ -406,7 +406,9 @@ export function Decisions({
         // Sur une liste, « Voir » mène au chantier (rangé dans Gardé) ; sur sa propre page, inutile.
         voir: liste === "page" ? undefined : avecEntreprise(`/chantiers/${projectId}`, lienEntreprise),
         ecrire: () => garderChantier(projectId, ids, optionsGeste(ligne, ids)),
-        texteApres: (r) => texteGarde(ligne, noms(r.entreprises ?? ids), r.suite),
+        // Sur la page du chantier, la carte « La lettre de … » dit déjà « Elle s'écrit… » : le message reste court (il ne la
+        // couvre pas longtemps, et ne la répète pas).
+        texteApres: (r) => texteGarde(ligne, noms(r.entreprises ?? ids), r.suite, liste === "page"),
         motsAttendus: ["Gardé"],
         geste: `Garder ${nomDe(ligne)}`,
         // La carte de l'entreprise après le geste, jamais avant (lot 4) : « Garder » reste un seul appui.
@@ -930,10 +932,12 @@ const MOT_GESTE: Record<Decision, "Gardé" | "Écarté" | "Reporté"> = { garde:
  * Le message d'un « Garder », avec ce qui se passe ensuite (M3) : un appel d'offres attend son offre ; une mise à l'enquête
  * lance la rédaction de la lettre à l'architecte (keepProject crée la lettre et la fait rédiger).
  */
-function texteGarde(ligne: LigneChantier, noms: string, suite?: SuiteGarde | null) {
+function texteGarde(ligne: LigneChantier, noms: string, suite?: SuiteGarde | null, surSaPage = false) {
   // Avant la réponse du serveur, seul l'appel d'offres a une suite sûre (« L'offre est à préparer ») ; pour une mise à
   // l'enquête, la suite (lettre qui se prépare, déjà là, déjà écrite, rédaction en échec…) se dit quand la réponse arrive.
-  const apres = texteSuiteGarde(suite ?? (ligne.sorte === "appel_offres" ? "offre" : null));
+  // Sur sa propre page, une lettre qui se prépare se voit dans la carte de la lettre : le message ne le redit pas.
+  const seVoit = surSaPage && (suite === "lettre_architecte" || suite === "lettres_architecte");
+  const apres = seVoit ? null : texteSuiteGarde(suite ?? (ligne.sorte === "appel_offres" ? "offre" : null));
   return `${nomDe(ligne)} gardé${noms ? ` pour ${noms}` : ""}.${apres ? ` ${apres}` : ""}`;
 }
 

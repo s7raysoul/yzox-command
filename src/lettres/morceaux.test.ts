@@ -31,3 +31,22 @@ test("le compte et la phrase du bouton", () => {
   assert.equal(texteACompleter(1), "1 chose à compléter");
   assert.equal(texteACompleter(3), "3 choses à compléter");
 });
+
+test("les jetons de la base : « [Nom du signataire] » se surligne avec son rang", async () => {
+  const { decouper, paragraphesEnMorceaux } = await import("./morceaux");
+  const texte = "Salutations. [Nom du signataire], [Fonction], [Téléphone]";
+  const m = decouper(texte, ["[Nom du signataire]", "[Fonction]", "[Téléphone]"]);
+  assert.deepEqual(
+    m.filter((x) => x.sorte === "trou"),
+    [
+      { sorte: "trou", jeton: "[Nom du signataire]", rang: 1 },
+      { sorte: "trou", jeton: "[Fonction]", rang: 2 },
+      { sorte: "trou", jeton: "[Téléphone]", rang: 3 },
+    ],
+  );
+  const lettre = "A [à compléter : x].\n\nAu [Téléphone] ou [E-mail].";
+  const p = paragraphesEnMorceaux(lettre, lettre, ["[à compléter : x]", "[Téléphone]", "[E-mail]"]);
+  assert.deepEqual(p[1].filter((x) => x.sorte === "trou").map((x) => (x.sorte === "trou" ? x.rang : 0)), [2, 3]);
+  // Sans la liste de la base : le motif « [à compléter] » seul, comme avant.
+  assert.equal(decouper(texte).filter((x) => x.sorte === "trou").length, 0);
+});

@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, Check, ChevronDown, Ellipsis, FileDown, Mail, MapPin, PenLine, Phone, Printer, Send, X } from "lucide-react";
+import { Building2, CalendarDays, Check, ChevronDown, Copy, Ellipsis, FileDown, Mail, MapPin, PenLine, Phone, Printer, RotateCw, Send, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useTransition } from "react";
@@ -13,13 +13,16 @@ import { useMessage } from "@/kit/message";
 import { OptionLien, Panneau } from "@/kit/panneau";
 import { decouper, decouperBloc, paragraphesEnMorceaux, texteACompleter, type Morceau } from "@/lettres/morceaux";
 import { nomDuTrou, valeurDeFiche, type Trou, type TrouChamp } from "@/offers/holes";
-import { fillHole, markDraftSent, sendDraftFromList } from "@/app/(app)/(coque)/projets/[id]/offre/actions";
+import { fillHole, markDraftSent, saveDraft, sendDraftFromList } from "@/app/(app)/(coque)/projets/[id]/offre/actions";
 import { noterOuverteDansLaMessagerie, reporterCarteDansLaLettre } from "@/app/(app)/_lettres/actions";
 import type { CarteLue } from "@/app/(app)/_carte/lecture";
 import { PanneauCarte } from "@/app/(app)/_carte/panneau-carte";
 import { texteReprisDe, type Repris } from "@/offers/carte-lettres";
 import { todayZurich } from "@/lib/format";
-import { deNom } from "@/lettres/mots";
+import { deNom, prepositionDe } from "@/lettres/mots";
+import { avecRetour } from "@/lettres/retour";
+import { finAuMot, notesUniques, preremplirPassage, type Connu } from "@/lettres/passages";
+import { texteCarteEnregistree } from "@/app/(app)/_carte/textes";
 import { ChoixRelance, PanneauAppel, PanneauDestinataire } from "./panneaux-lettre";
 import { EnvoiNonConfirme } from "@/app/(app)/(coque)/projets/[id]/offre/envoi-non-confirme";
 import { mettreLettreAuCourrier } from "@/app/(app)/(coque)/tri/courrier-lettres";
@@ -63,16 +66,20 @@ export type DonneesLettre =
       appeler: { label: string; href: string } | null;
       aVerifier: string[];
       wordHref: string;
-      envoi: { le: string | null; poste: boolean; relance: string | null } | null;
+      envoi: { le: string | null; poste: boolean; appel: boolean; relance: string | null; visite: string | null; reponse: string | null } | null;
       enSuspens: { etat: "en_cours" | "non_confirme"; destinataire: string | null; reserveLe: string | null } | null;
       marquee: boolean;
       /** La carte de l'entreprise (null : lecture manquée). */
       carte: CarteLue | null;
       /** Les passages qui viennent de la carte de l'entreprise (ordre de draft_holes), et ce qu'ils demandent. */
-      deCarte: { ordre: number; libelle: string }[];
+      deCarte: { ordre: number; champ: string; libelle: string }[];
       finEnqueteIso: string | null;
       /** Ce que la carte a déjà rempli dans cette lettre (trace durable repris_de_la_carte). */
       trace: { libelle: string }[];
+      /** Pour « Corriger le texte » (saveDraft) : l'état et l'empreinte lus, l'adresse e-mail renvoyée telle quelle, les textes. */
+      correction: { empreinte: string; statutLu: string; envoyeLe: string; email: string; objet: string; corps: string; lettre: string };
+      /** Ce que la carte sait, pour préremplir un passage qui demande plusieurs choses (G2). */
+      connu: Connu;
       /** Le destinataire tel qu'enregistré, pour « Modifier ». */
       brut: { nom: string; adresse: string; telephone: string; email: string };
     });
@@ -88,6 +95,9 @@ const RESTE =
 function reprisDe(court: string, repris: readonly Repris[]): string | null {
   return texteReprisDe(court, repris)?.replace(`de la carte de ${court}`, `de la carte ${deNom(court)}`) ?? null;
 }
+
+/** La réponse notée, en mots (les mêmes que « Sa réponse » de la page du chantier). */
+const REPONSES: Record<string, string> = { reponse: "Il a répondu", visite: "Une visite", devis: "Devis envoyé", gagne: "Gagné", perdu: "Pas intéressé", pas_joint: "Personne n'a répondu" };
 
 const CLE_ATTENTE = (draftId: string) => `lettre:retour:${draftId}`;
 type Attente = "messagerie" | "appel";
@@ -124,7 +134,7 @@ function Titre({ d }: { d: Base }) {
     <div className="px-5 pt-2.5">
       <h1 className="text-titre [overflow-wrap:anywhere]">{d.lieu}</h1>
       <p className="mt-1 text-second text-encre-2">
-        {"Lettre de "}
+        {`Lettre ${prepositionDe(d.entreprise.nom)}`}
         <b className="font-bold text-encre">{d.entreprise.nom}</b>
         {" · prise de contact"}
       </p>
@@ -142,12 +152,15 @@ function EcranOuvert({ d }: { d: Lettre }) {
   const [appel, setAppel] = useState(false);
   const [modifier, setModifier] = useState(false);
   const [carteOuverte, setCarteOuverte] = useState(false);
+  const [corriger, setCorriger] = useState(false);
   // « Repris de la carte de … » : la trace durable de la lettre (repris_de_la_carte), tant qu'elle n'est pas partie.
   const [repris, setRepris] = useState<string | null>(() => (d.trace.length > 0 && (d.statut === "brouillon" || d.statut === "pret") ? reprisDe(d.entreprise.court, d.trace as Repris[]) : null));
   const [relance, setRelance] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const ouverte = d.statut === "brouillon" || d.statut === "pret";
   const attenteRef = useRef<Attente | null>(null);
+  // L'adresse de cet écran, pour que « Lettres à imprimer » y ramène (G12).
+  const ici = `/chantiers/${d.projectId}/lettre/${d.companyId}`;
   const ordresCarte = new Set(d.deCarte.map((c) => c.ordre));
   const carteIncomplete = Boolean(d.carte && !d.carte.complete);
 
@@ -228,18 +241,31 @@ function EcranOuvert({ d }: { d: Lettre }) {
     else setTrou(t);
   };
 
-  const premierTrou = d.trous[0] ?? null;
-  // Un passage complété, il en reste : le suivant s'ouvre de lui-même dès que la page relue arrive (une réponse, puis Entrée,
-  // passage après passage).
-  const [enchainer, setEnchainer] = useState(false);
-  const [trousVus, setTrousVus] = useState(d.trous);
-  if (trousVus !== d.trous) {
-    setTrousVus(d.trous);
-    if (enchainer) {
-      setEnchainer(false);
-      if (d.trous[0]) ouvrirTrou(d.trous[0]);
-    }
-  }
+  // Une lettre par e-mail (B2) : ce qui part, c'est l'e-mail (objet et texte) ; ses passages viennent d'abord. La lettre à
+  // imprimer (cover_letter, champ donné par draft_holes) vient après, repliée.
+  const parEmail = d.canal === "email" || d.canal === null;
+  const trousEmail = parEmail ? d.trous.filter((t) => t.champ !== "cover_letter") : d.trous;
+  const trousWord = parEmail ? d.trous.filter((t) => t.champ === "cover_letter") : [];
+  const ordonnes = [...trousEmail, ...trousWord];
+  const premierTrou = ordonnes[0] ?? null;
+  // Un passage complété : quand la page relue arrive, le suivant s'ouvre de lui-même s'il en reste (selon la base), sinon le
+  // message dit qu'il ne reste rien (une réponse, puis Entrée, passage après passage).
+  const enchainer = useRef(false);
+  useEffect(() => {
+    if (!enchainer.current) return;
+    enchainer.current = false;
+    const suivant = ordonnes[0];
+    requestAnimationFrame(() => {
+      if (d.aCompleter > 0 && suivant) {
+        if (ordresCarte.has(suivant.ordre) && carteIncomplete) setCarteOuverte(true);
+        else setTrou(suivant);
+      } else if (d.aCompleter === 0) {
+        montrer(d.pret ? "Il ne reste rien à compléter : elle peut partir." : "Il ne reste rien à compléter.");
+      }
+    });
+    // Seulement quand la lettre relue arrive (ses passages changent).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [d.trous]);
 
   function noterPartie() {
     startTransition(async () => {
@@ -255,7 +281,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
       }
       oublierAttente();
       setPartie(false);
-      montrer(`Lettre de ${d.entreprise.court} notée partie.`, { suivre: true });
+      montrer(`Lettre ${deNom(d.entreprise.court)} notée partie.`, { suivre: true });
       router.push(d.retour.href);
     });
   }
@@ -274,7 +300,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
         router.refresh();
         return;
       }
-      montrer(r?.message ?? `L'e-mail de ${d.entreprise.court} est parti.`, { suivre: true });
+      montrer(r?.message ?? `L'e-mail ${deNom(d.entreprise.court)} est parti.`, { suivre: true });
       router.push(d.retour.href);
     });
   }
@@ -291,14 +317,14 @@ function EcranOuvert({ d }: { d: Lettre }) {
         montrer(r.error, { duree: 8000 });
         return;
       }
-      montrer("Elle est dans les lettres à imprimer.", { voir: "/lettres-a-imprimer" });
+      montrer("Elle est dans les lettres à imprimer.", { voir: avecRetour("/lettres-a-imprimer", ici) });
       router.refresh();
     });
   }
 
   // Le bouton unique : ce qui reste, puis le geste.
   const bouton: { noeud: React.ReactNode; note: React.ReactNode } | null = (() => {
-    if (!ouverte || d.enSuspens || d.marquee) return null;
+    if (!ouverte || d.enSuspens || d.marquee || corriger) return null;
     if (d.aCompleter > 0) {
       return {
         noeud: (
@@ -307,7 +333,13 @@ function EcranOuvert({ d }: { d: Lettre }) {
             {texteACompleter(d.aCompleter)}
           </button>
         ),
-        note: premierTrou ? "Touchez un passage surligné dans la lettre, ou ce bouton." : null,
+        note: premierTrou
+          ? trousWord.length > 0 && trousEmail.length > 0
+            ? `${trousEmail.length} dans l'e-mail, ${trousWord.length} dans la lettre à imprimer. Touchez un passage surligné, ou ce bouton.`
+            : trousWord.length > 0
+              ? "Dans la lettre à imprimer, sous l'e-mail. Touchez un passage surligné, ou ce bouton."
+              : "Touchez un passage surligné dans la lettre, ou ce bouton."
+          : null,
       };
     }
     if (!d.pret) return { noeud: null, note: null };
@@ -315,11 +347,11 @@ function EcranOuvert({ d }: { d: Lettre }) {
       if (d.statut === "pret")
         return {
           noeud: (
-            <BoutonLien href="/lettres-a-imprimer" large icone={Printer}>
+            <BoutonLien href={avecRetour("/lettres-a-imprimer", ici)} large icone={Printer}>
               Voir les lettres à imprimer
             </BoutonLien>
           ),
-          note: "Elle attend avec les autres : un seul PDF pour toutes.",
+          note: "Elle attend dans « Lettres à imprimer ».",
         };
       return {
         noeud: (
@@ -327,7 +359,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
             Mettre à la poste
           </Bouton>
         ),
-        note: "Elle rejoint « Lettres à imprimer » : un seul PDF pour toutes.",
+        note: "Elle rejoint « Lettres à imprimer », prête pour le PDF.",
       };
     }
     if (d.canal === "telephone") {
@@ -377,32 +409,62 @@ function EcranOuvert({ d }: { d: Lettre }) {
   // Une lettre partie, en cours d'envoi ou au courrier à poster ne se corrige pas ici (l'action le refuse aussi).
   const peutModifier = ouverte && !d.marquee && !d.enSuspens && !(d.canal === "courrier" && d.statut === "pret");
 
-  const lettreVue =
-    d.canal === "courrier" ? (
-      <PapierPostal d={d} onTrou={ouvrirTrou} />
-    ) : d.canal === "telephone" ? (
-      <PourLAppel d={d} onTrou={ouvrirTrou} />
-    ) : (
-      <>
-        <PapierEmail d={d} onTrou={ouvrirTrou} />
-        {/* La lettre (Word) compte aussi pour la base tant qu'elle a des passages à compléter : elle se montre et se complète ici. */}
-        {d.trous.some((t) => t.champ === "cover_letter") && (
-          <>
-            <h2 className="flex min-h-12 items-end px-6 pb-1 text-second font-bold text-encre-2 lg:px-1">La lettre en Word, à compléter elle aussi</h2>
+  const lettreVue = corriger ? (
+    <CorrigerTexte
+      d={d}
+      onFermer={() => setCorriger(false)}
+      onFait={(texte) => {
+        setCorriger(false);
+        montrer(texte);
+        router.refresh();
+      }}
+    />
+  ) : d.canal === "courrier" ? (
+    <PapierPostal d={d} onTrou={ouvrirTrou} />
+  ) : d.canal === "telephone" ? (
+    <PourLAppel d={d} onTrou={ouvrirTrou} />
+  ) : (
+    <>
+      <PapierEmail d={d} onTrou={ouvrirTrou} />
+      {/* La lettre à imprimer (Word) : repliée sous l'e-mail, ouverte d'office s'il y reste des passages que la base compte. */}
+      {d.postale.lettre.trim() && (
+        <details open={trousWord.length > 0 || undefined} className="group/word mt-3">
+          <summary className="mx-3 flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-carte px-3 py-2 hover:bg-carte-2/60 lg:mx-0 [&::-webkit-details-marker]:hidden">
+            <Printer aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
+            <span className="min-w-0 flex-1 text-courant">
+              <b className="font-bold">Si vous l&apos;imprimez aussi</b>
+              <span className="block text-second text-encre-2">
+                {trousWord.length > 0 ? `La lettre en Word : ${trousWord.length} ${trousWord.length > 1 ? "passages" : "passage"} à compléter` : "La lettre en Word, complète"}
+              </span>
+            </span>
+            <ChevronDown aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2 transition-transform group-open/word:rotate-180 motion-reduce:transition-none" />
+          </summary>
+          <div className="pt-1">
             <PapierPostal d={d} onTrou={ouvrirTrou} />
-          </>
-        )}
-      </>
-    );
+          </div>
+        </details>
+      )}
+    </>
+  );
 
   const etat = (
     <>
       {d.envoi && (
-        <p className="mx-3 mt-3 flex items-start gap-2.5 rounded-tuile bg-action-douce px-4 py-3 text-courant text-action-texte">
-          <Check aria-hidden className="mt-0.5 size-5 shrink-0 stroke-[2.6]" />
+        <p className="mx-3 mt-3 flex items-start gap-2.5 rounded-tuile bg-action-douce px-4 py-3 text-courant text-action-texte lg:mx-0">
+          {d.envoi.visite !== null ? <CalendarDays aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2" /> : d.envoi.appel ? <Phone aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2" /> : <Check aria-hidden className="mt-0.5 size-5 shrink-0 stroke-[2.6]" />}
           <span>
-            <b className="font-bold">{d.envoi.poste ? `Postée le ${d.envoi.le}` : `Partie le ${d.envoi.le}`}</b>
-            {d.envoi.relance ? `. Relance prévue le ${d.envoi.relance}.` : "."}
+            <b className="font-bold">
+              {d.envoi.appel
+                ? `Appel du ${d.envoi.le?.replace(/ \d{4}$/, "")}${d.envoi.reponse ? ` : ${(REPONSES[d.envoi.reponse] ?? "noté").toLowerCase()}` : ""}`
+                : d.envoi.poste
+                  ? `Postée le ${d.envoi.le}`
+                  : `Partie le ${d.envoi.le}`}
+            </b>
+            {d.envoi.visite !== null
+              ? `. ${d.envoi.visite ? `Visite ${d.envoi.visite}` : "Visite, date à fixer"}.`
+              : d.envoi.relance && (!d.envoi.reponse || d.envoi.reponse === "pas_joint")
+                ? `. ${d.envoi.appel ? "Rappel prévu" : "Relance prévue"} le ${d.envoi.relance}.`
+                : "."}
           </span>
         </p>
       )}
@@ -446,7 +508,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
       {/* Sur ordinateur, la page sort de la colonne de lecture (760 px) : la lettre à gauche, comme une page, et à droite ce qui
           la fait partir, avec le bouton en haut. */}
       <div className="lg:relative lg:left-1/2 lg:w-[min(1180px,calc(100vw-var(--menu-largeur,0px)-56px))] lg:-translate-x-1/2">
-        <EnTeteSousPage retour={d.retour} titre="La lettre" action={<BoutonRond icone={Ellipsis} label="Plus : modifier le texte, Word" variante="flottant" onClick={() => setPlus(true)} />} />
+        <EnTeteSousPage retour={d.retour} titre="La lettre" action={<BoutonRond icone={Ellipsis} label="Plus : l'éditeur complet, Word" variante="flottant" onClick={() => setPlus(true)} />} />
         <Titre d={d} />
         <div className="lg:mt-4 lg:grid lg:grid-cols-[minmax(0,1fr)_400px] lg:items-start lg:gap-7 lg:px-3">
           <div className="min-w-0 lg:order-1">
@@ -457,7 +519,17 @@ function EcranOuvert({ d }: { d: Lettre }) {
             <h2 className="flex min-h-12 items-end px-6 pb-1 text-second font-bold text-encre-2 lg:hidden">
               {d.canal === "telephone" ? "Pour l'appel" : "La lettre, telle qu'elle partira"}
             </h2>
-            <CarteCtx value={ordresCarte}>{lettreVue}</CarteCtx>
+            {/* Sur ordinateur, « À qui » est à droite : la lettre garde un écart sous ce qui la précède. */}
+            <div className="lg:mt-3.5">
+              <CarteCtx value={ordresCarte}>{lettreVue}</CarteCtx>
+            </div>
+            {peutModifier && !corriger && (
+              <div className="px-3 pt-2 lg:px-0">
+                <Bouton variante="secondaire" taille="compacte" icone={PenLine} onClick={() => setCorriger(true)}>
+                  Corriger le texte
+                </Bouton>
+              </div>
+            )}
             <div className="lg:hidden">
               <AVerifier notes={d.aVerifier} />
             </div>
@@ -493,10 +565,11 @@ function EcranOuvert({ d }: { d: Lettre }) {
         valeursFiche={d.valeursFiche}
         entreprise={d.entreprise.court}
         onFermer={() => setTrou(null)}
-        onFait={(texte, restants) => {
+        connu={d.connu}
+        onFait={(texte) => {
           setTrou(null);
           montrer(texte);
-          setEnchainer(restants > 0);
+          enchainer.current = true;
           router.refresh();
         }}
       />
@@ -518,7 +591,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
         onFermer={() => setPartie(false)}
         verrouille={pending}
         titre="Elle est partie ?"
-        intro={`La lettre de ${d.entreprise.court}${d.destinataire.nom ? ` à ${d.destinataire.nom}` : ""}, par e-mail.`}
+        intro={`La lettre ${deNom(d.entreprise.court)}${d.destinataire.nom ? ` à ${d.destinataire.nom}` : ""}, par e-mail.`}
       >
         <div className="flex flex-col gap-2">
           {partie && <ChoixRelance draftId={d.draftId} finEnquete={d.finEnqueteIso} onChoix={setRelance} />}
@@ -544,16 +617,19 @@ function EcranOuvert({ d }: { d: Lettre }) {
       <PanneauCarte
         carte={carteOuverte ? d.carte : null}
         lettreOuverte={d.draftId}
+        poste={d.canal === "courrier" || d.deCarte.some((c) => ["raison_sociale", "adresse", "npa_localite", "localite"].includes(c.champ))}
         intro={`Une seule fois : les coordonnées qui signent les lettres ${deNom(d.entreprise.court)}. Elles se mettront dans cette lettre ; ceux qui la reçoivent ne voient jamais le nom de l'application.`}
         onFermer={() => setCarteOuverte(false)}
         onEnregistree={(r) => {
           setCarteOuverte(false);
           // Ce que la carte a remis dans la lettre : les passages de l'entreprise qu'elle remplissait (l'enregistrement les reporte).
           const libelles = [...new Set(d.deCarte.map((c) => c.libelle))];
-          if (r.reprisDansLaLettre && r.reprisDansLaLettre.length > 0) setRepris(reprisDe(d.entreprise.court, r.reprisDansLaLettre));
+          // « Téléphone, e-mail et signataire sont sous la signature » quand c'est vrai (G3) : signatureBlock les écrit.
+          const sous = r.valeurs.phone.trim() && r.valeurs.email.trim() && r.valeurs.signatory_name.trim() ? " Téléphone, e-mail et signataire sont sous la signature." : "";
+          if (r.reprisDansLaLettre && r.reprisDansLaLettre.length > 0) setRepris(`${reprisDe(d.entreprise.court, r.reprisDansLaLettre) ?? ""}${sous}`.trim());
           else if (r.reprisDansLaLettre === undefined && r.repris > 0 && libelles.length > 0) {
-            setRepris(reprisDe(d.entreprise.court, libelles.map((l) => ({ libelle: l }) as Repris)));
-          } else montrer(r.message ?? "Carte enregistrée.");
+            setRepris(`${reprisDe(d.entreprise.court, libelles.map((l) => ({ libelle: l }) as Repris)) ?? ""}${sous}`.trim());
+          } else montrer(texteCarteEnregistree(deNom(d.entreprise.court), null, r.valeurs));
           router.refresh();
         }}
       />
@@ -590,7 +666,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
 
       <Panneau ouvert={plus} onFermer={() => setPlus(false)} titre="La lettre">
         <div className="flex flex-col">
-          {ouverte && !d.marquee && <OptionLien icone={PenLine} href={d.ancienHref} titre="Modifier le texte" detail="Dans l'éditeur complet : texte, destinataire, réécriture" />}
+          {ouverte && !d.marquee && <OptionLien icone={PenLine} href={d.ancienHref} titre="L'éditeur complet" detail="Tous les textes, le destinataire, la réécriture" />}
           <OptionLien icone={FileDown} href={d.wordHref} prefetch={false} titre="Télécharger en Word" detail="La lettre telle qu'elle est enregistrée" />
         </div>
       </Panneau>
@@ -644,8 +720,12 @@ function AQui({ d, onModifier }: { d: Lettre; onModifier: (() => void) | null })
   );
 }
 
-function AVerifier({ notes }: { notes: string[] }) {
+function AVerifier({ notes: brutes }: { notes: string[] }) {
+  // Trois notes au plus, sans répétition ; le reste replié (D3).
+  const notes = notesUniques(brutes);
   if (notes.length === 0) return null;
+  const premieres = notes.slice(0, 3);
+  const autres = notes.slice(3);
   return (
     <details className="group/repli mx-3 mt-3 rounded-carte bg-carte shadow-carte lg:mx-0 lg:mt-0">
       <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-carte px-[18px] py-3 text-titre-carte font-bold hover:bg-carte-2/60 [&::-webkit-details-marker]:hidden">
@@ -653,13 +733,28 @@ function AVerifier({ notes }: { notes: string[] }) {
         <ChevronDown aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2 transition-transform group-open/repli:rotate-180 motion-reduce:transition-none" />
       </summary>
       <p className="px-[18px] text-second text-encre-2">Notes de l&apos;analyse, pour vous : elles ne partent pas.</p>
-      <ul className="list-disc px-[18px] pt-1.5 pb-3.5 pl-9 text-second leading-normal text-encre-2 marker:text-encre-3">
-        {notes.map((n, i) => (
+      <ul className="list-disc px-[18px] pt-1.5 pb-2 pl-9 text-second leading-normal text-encre-2 marker:text-encre-3">
+        {premieres.map((n, i) => (
           <li key={i} className="mb-1">
             {n}
           </li>
         ))}
       </ul>
+      {autres.length > 0 && (
+        <details className="px-[18px] pb-3">
+          <summary className="inline-flex min-h-12 cursor-pointer list-none items-center text-[15px] font-bold text-action-texte hover:underline [&::-webkit-details-marker]:hidden">
+            {autres.length > 1 ? `Voir les ${autres.length} autres` : "Voir l'autre"}
+          </summary>
+          <ul className="list-disc pl-[18px] text-second leading-normal text-encre-2 marker:text-encre-3">
+            {autres.map((n, i) => (
+              <li key={i} className="mb-1">
+                {n}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {autres.length === 0 && <div className="pb-1.5" />}
     </details>
   );
 }
@@ -668,7 +763,7 @@ function AVerifier({ notes }: { notes: string[] }) {
 const PAPIER = "mx-3 rounded-[10px] border border-filet bg-carte px-5 py-5 text-courant leading-[1.75] text-encre shadow-carte lg:mx-0 lg:px-12 lg:py-11";
 
 /** Les passages de l'entreprise (ordres de draft_holes) : ils se montrent autrement que ceux du chantier. */
-const CarteCtx = createContext<ReadonlySet<number>>(new Set());
+export const CarteCtx = createContext<ReadonlySet<number>>(new Set());
 
 const TROU_CHANTIER = "bg-presse-fond text-presse shadow-[inset_0_-2px_0_var(--presse-point)] hover:bg-presse-filet";
 const TROU_ENTREPRISE = "bg-carte-2 text-encre shadow-[inset_0_-2px_0_var(--filet-fort)] hover:bg-filet";
@@ -712,10 +807,18 @@ function Morceaux({ morceaux, champ, trous, onTrou }: { morceaux: Morceau[]; cha
   );
 }
 
-function Paragraphes({ texte, complet = texte, champ, trous, onTrou }: { texte: string; complet?: string; champ: TrouChamp; trous: Trou[]; onTrou: (t: Trou) => void }) {
+/** Les jetons que la base a trouvés dans un champ, dans l'ordre de leurs rangs (draft_holes). */
+function jetonsBase(trous: readonly Trou[], champ: TrouChamp): string[] {
+  return trous
+    .filter((t) => t.champ === champ && t.indice === null)
+    .sort((a, b) => a.rang - b.rang)
+    .map((t) => t.jeton);
+}
+
+export function Paragraphes({ texte, complet = texte, champ, trous, onTrou }: { texte: string; complet?: string; champ: TrouChamp; trous: Trou[]; onTrou: (t: Trou) => void }) {
   return (
     <>
-      {paragraphesEnMorceaux(complet, texte).map((morceaux, i) => (
+      {paragraphesEnMorceaux(complet, texte, jetonsBase(trous, champ)).map((morceaux, i) => (
         <p key={i} className="mb-3.5 whitespace-pre-line last:mb-0">
           <Morceaux morceaux={morceaux} champ={champ} trous={trous} onTrou={onTrou} />
         </p>
@@ -736,7 +839,7 @@ function PapierEmail({ d, onTrou }: { d: Lettre; onTrou: (t: Trou) => void }) {
         <p>
           {"Objet : "}
           <b className="font-semibold text-encre">
-            <Morceaux morceaux={decouper(d.mail.objet)} champ="email_subject" trous={d.trous} onTrou={onTrou} />
+            <Morceaux morceaux={decouper(d.mail.objet, jetonsBase(d.trous, "email_subject"))} champ="email_subject" trous={d.trous} onTrou={onTrou} />
           </b>
         </p>
       </div>
@@ -766,7 +869,7 @@ function PapierPostal({ d, onTrou }: { d: Lettre; onTrou: (t: Trou) => void }) {
       <p className="mt-4 ml-[34%] text-second">{p.lieuDate}</p>
       {objet && (
         <p className="mt-5 mb-3 font-bold">
-          <Morceaux morceaux={decouperBloc(p.lettre, objet, 0).morceaux} champ="cover_letter" trous={d.trous} onTrou={onTrou} />
+          <Morceaux morceaux={decouperBloc(p.lettre, objet, 0, jetonsBase(d.trous, "cover_letter")).morceaux} champ="cover_letter" trous={d.trous} onTrou={onTrou} />
         </p>
       )}
       <Paragraphes complet={p.lettre} texte={corps} champ="cover_letter" trous={d.trous} onTrou={onTrou} />
@@ -801,6 +904,155 @@ function PourLAppel({ d, onTrou }: { d: Lettre; onTrou: (t: Trou) => void }) {
   );
 }
 
+const CHAMP_TEXTE =
+  "w-full rounded-[14px] border-[1.5px] border-filet-fort bg-carte px-3.5 py-3 text-[17px] leading-relaxed text-encre placeholder:text-encre-3 focus:border-action focus:outline-none";
+
+/** Assez de lignes pour lire le texte entier sans défiler dans le champ (le champ grandit aussi de lui-même où c'est possible). */
+const lignesPour = (t: string) => Math.min(28, Math.max(5, t.split("\n").length + Math.ceil(t.length / 46)));
+
+/**
+ * « Corriger le texte » (G1) : sur place, dans la lettre, l'objet et le texte de l'e-mail (la lettre à imprimer repliée
+ * dessous), ou la lettre postale, ou ce qui se dit au téléphone. Enregistré par l'action de l'ancien éditeur (saveDraft), avec
+ * l'état et l'empreinte lus à l'ouverture : une lettre changée ailleurs entre-temps n'est jamais écrasée ; le texte saisi se
+ * copie alors avant de recharger. Rien ne part : seul le texte enregistré change.
+ */
+function CorrigerTexte({ d, onFermer, onFait }: { d: Lettre; onFermer: () => void; onFait: (texte: string) => void }) {
+  const router = useRouter();
+  const c = d.correction;
+  const parEmail = d.canal === "email" || d.canal === null;
+  const [objet, setObjet] = useState(c.objet);
+  const [corps, setCorps] = useState(c.corps);
+  const [lettre, setLettre] = useState(c.lettre);
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [changee, setChangee] = useState(false);
+  const [copie, setCopie] = useState(false);
+  const [pending, startTransition] = useTransition();
+
+  const champs: { cle: "email_subject" | "email_body" | "cover_letter"; avant: string; apres: string }[] = [
+    { cle: "email_subject", avant: c.objet, apres: objet },
+    { cle: "email_body", avant: c.corps, apres: corps },
+    { cle: "cover_letter", avant: c.lettre, apres: lettre },
+  ];
+
+  function enregistrer() {
+    const changes = champs.filter((x) => x.apres.trim() !== x.avant.trim());
+    if (changes.length === 0) {
+      onFermer();
+      return;
+    }
+    const form = new FormData();
+    form.set("statut_lu", c.statutLu);
+    form.set("envoye_le", c.envoyeLe);
+    form.set("contenu_lu", c.empreinte);
+    form.set("intent", "save");
+    // Avant l'intégration du développeur (898448e) : le statut et l'adresse repartent tels qu'ils ont été lus, sinon l'action
+    // repasserait la lettre en brouillon et effacerait l'adresse. Après : seuls les textes corrigés, avec lireEtatDeLaLettre.
+    form.set("status", d.statut);
+    // L'adresse e-mail repart telle quelle (absente, l'action l'effacerait) ; une lettre par la poste la garde sans elle.
+    if (d.canal !== "courrier") form.set("recipient_email", c.email);
+    for (const x of changes) form.set(x.cle, x.apres);
+    setErreur(null);
+    startTransition(async () => {
+      let r;
+      try {
+        r = await saveDraft(d.draftId, null, form);
+      } catch {
+        r = { error: "Pas de réseau : rien n'a été enregistré. Réessayez." };
+      }
+      if (r?.error) {
+        setErreur(r.error);
+        setChangee(/chang[ée]e? entre-temps|rechargez/i.test(r.error));
+        return;
+      }
+      onFait(r?.message === "Enregistré." || !r?.message ? "Texte corrigé." : r.message);
+    });
+  }
+
+  async function copier() {
+    const texte = parEmail ? [objet && `Objet : ${objet}`, corps, lettre.trim() !== c.lettre.trim() ? `\n${lettre}` : ""].filter(Boolean).join("\n\n") : d.canal === "courrier" ? lettre : corps;
+    try {
+      await navigator.clipboard.writeText(texte);
+      setCopie(true);
+    } catch {
+      setErreur("La copie n'a pas marché : sélectionnez le texte dans le champ, puis copiez-le.");
+    }
+  }
+
+  const zone = (id: string, label: string, valeur: string, set: (v: string) => void) => (
+    <div className="flex flex-col gap-1">
+      <label htmlFor={id} className="px-1 text-second font-semibold text-encre-2">
+        {label}
+      </label>
+      <textarea id={id} value={valeur} rows={lignesPour(valeur)} onChange={(e) => set(e.target.value)} className={cn(CHAMP_TEXTE, "[field-sizing:content]")} />
+    </div>
+  );
+
+  return (
+    <div className="mx-3 flex flex-col gap-3 rounded-[10px] border border-filet bg-carte px-4 py-4 shadow-carte lg:mx-0 lg:px-8 lg:py-7">
+      <p className="text-second text-encre-2">Corrigez directement : les passages entre crochets restent à compléter. Rien ne part en enregistrant.</p>
+      {parEmail ? (
+        <>
+          <div className="flex flex-col gap-1">
+            <label htmlFor="corriger-objet" className="px-1 text-second font-semibold text-encre-2">
+              Objet de l&apos;e-mail
+            </label>
+            <input id="corriger-objet" value={objet} onChange={(e) => setObjet(e.target.value)} className={cn(CHAMP_TEXTE, "min-h-13 py-2")} />
+          </div>
+          {zone("corriger-corps", "Texte de l'e-mail", corps, setCorps)}
+          {c.lettre.trim() && (
+            <details className="group/cw">
+              <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-1 text-courant font-bold hover:underline [&::-webkit-details-marker]:hidden">
+                <span className="min-w-0 flex-1">Si vous l&apos;imprimez aussi : la lettre en Word</span>
+                <ChevronDown aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2 transition-transform group-open/cw:rotate-180 motion-reduce:transition-none" />
+              </summary>
+              <div className="pt-1">{zone("corriger-lettre", "La lettre à imprimer", lettre, setLettre)}</div>
+            </details>
+          )}
+        </>
+      ) : d.canal === "courrier" ? (
+        zone("corriger-lettre", "La lettre", lettre, setLettre)
+      ) : (
+        zone("corriger-corps", "Ce que vous direz", corps, setCorps)
+      )}
+      {erreur && (
+        <div role="alert" className="rounded-tuile bg-presse-fond px-4 py-3 text-courant text-presse">
+          <p className="font-semibold">{changee ? "La lettre a changé entre-temps (complétée par la carte, ou corrigée ailleurs)." : erreur}</p>
+          {changee && (
+            <>
+              <p className="mt-1 text-second">Copiez votre texte avant de recharger : vous pourrez le recoller dans la lettre à jour.</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Bouton taille="compacte" variante="secondaire" icone={copie ? Check : Copy} onClick={copier}>
+                  {copie ? "Texte copié" : "Copier mon texte"}
+                </Bouton>
+                <Bouton
+                  taille="compacte"
+                  icone={RotateCw}
+                  onClick={() => {
+                    onFermer();
+                    router.refresh();
+                  }}
+                >
+                  Recharger la lettre
+                </Bouton>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+      {!changee && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Bouton icone={Check} onClick={enregistrer} enCours={pending}>
+            Enregistrer le texte
+          </Bouton>
+          <Bouton variante="discret" disabled={pending} onClick={onFermer}>
+            Annuler
+          </Bouton>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Un passage sans libellé que la base rattache à ce que l'on sait de l'entreprise : nommé par ce qu'il demande.
 const NOMS_FICHE = {
   signataire: "le signataire",
@@ -821,11 +1073,12 @@ function nomPassage(t: Trou): string {
 }
 
 /** Compléter un passage sur place : son nom, sa phrase, une réponse (préremplie par la fiche quand on la connaît). */
-function PanneauTrou({
+export function PanneauTrou({
   cible,
   draftId,
   valeursFiche,
   entreprise,
+  connu,
   onFermer,
   onFait,
 }: {
@@ -833,21 +1086,24 @@ function PanneauTrou({
   draftId: string;
   valeursFiche: Lettre["valeursFiche"];
   entreprise: string;
+  connu: Connu;
   onFermer: () => void;
-  onFait: (texte: string, restants: number) => void;
+  onFait: (texte: string) => void;
 }) {
   const [valeur, setValeur] = useState("");
   const [erreur, setErreur] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [pour, setPour] = useState<Trou | null>(null);
   // Un nouveau passage ouvert : la réponse repart de la valeur de la fiche (ou de rien).
+  // Un passage qui demande plusieurs choses (« localité de base, années d'activité ») : ce que la carte sait se préremplit (G2).
+  const multiple = cible && cible.champ_fiche !== "signature" ? preremplirPassage(cible.libelle, connu) : null;
   if (cible !== pour) {
     setPour(cible);
-    setValeur(cible ? (valeurDeFiche(cible, valeursFiche) ?? "") : "");
+    setValeur(cible ? (multiple?.valeur ?? valeurDeFiche(cible, valeursFiche) ?? "") : "");
     setErreur(null);
   }
   const signature = cible?.champ_fiche === "signature";
-  const prerempli = cible && cible.champ_fiche && !signature ? valeurDeFiche(cible, valeursFiche) : null;
+  const prerempli = cible && cible.champ_fiche && !signature && !multiple ? valeurDeFiche(cible, valeursFiche) : null;
 
   function ecrire(retirer: boolean) {
     if (!cible) return;
@@ -867,8 +1123,8 @@ function PanneauTrou({
         setErreur(r.error);
         return;
       }
-      const restants = r.restants ?? 0;
-      onFait(retirer ? "Passage retiré de la lettre." : restants === 0 ? "Mis dans la lettre : il ne reste rien à compléter." : `Mis dans la lettre. Encore ${restants} à compléter.`, restants);
+      // Ce qui reste se dit quand la lettre relue arrive, d'après la base (draft_readiness) : jamais d'après un compte fait ici.
+      onFait(retirer ? "Passage retiré de la lettre." : "Mis dans la lettre.");
     });
   }
 
@@ -882,7 +1138,7 @@ function PanneauTrou({
         cible ? (
           <>
             {"Dans la lettre : « "}
-            {cible.contexte.trim() ? `…${cible.contexte.trim().slice(-90)} ` : ""}
+            {cible.contexte.trim() ? `${finAuMot(cible.contexte, 90)} ` : ""}
             <b className="font-bold text-encre">{nomPassage(cible)}</b>
             {" »."}
           </>
@@ -912,7 +1168,14 @@ function PanneauTrou({
                 }}
                 className="min-h-13 rounded-[14px] border-[1.5px] border-filet-fort bg-carte px-3.5 text-[17px] text-encre placeholder:text-encre-3 focus:border-action focus:outline-none"
               />
-              {prerempli && <p className="px-1 text-second text-encre-2">{`Repris de ce que l'on sait de ${entreprise} : vérifiez-le.`}</p>}
+              {prerempli && <p className="px-1 text-second text-encre-2">{`Repris de ce que l'on sait ${deNom(entreprise)} : vérifiez-le.`}</p>}
+              {multiple && (
+                <p className="px-1 text-second text-encre-2">
+                  {multiple.reste.length > 0
+                    ? `Repris de la carte : vérifiez-le, et ajoutez ${multiple.reste.join(", ")}. Écrivez-le comme la phrase doit se lire.`
+                    : "Repris de la carte : vérifiez-le."}
+                </p>
+              )}
             </div>
           )}
           {erreur && (
