@@ -35,6 +35,11 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  // Seules les photos d'ambiance de la page du client passent par l'optimiseur d'images (/_next/image, que le proxy ne voit
+  // pas) : sur l'adresse des devis d'une entreprise, /_next/image?url=/icon.png ne doit pas servir l'icône de l'outil.
+  images: {
+    localPatterns: [{ pathname: "/ambiance/**", search: "" }],
+  },
   experimental: {
     // Le proxy (session) met en mémoire le corps des requêtes : il doit accepter les dossiers d'appel d'offres (50 Mo max).
     proxyClientMaxBodySize: "60mb",
