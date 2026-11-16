@@ -22,6 +22,10 @@ begin
   if not exists (select 1 from supabase_migrations.schema_migrations where version = '20261116130000') then
     raise exception 'la migration 20261116130000 n''est pas en place : rien à défaire';
   end if;
+  -- Ce qui sera perdu : affiché avant.
+  raise notice 'lettres avec une civilité notée (perdue) : %', (select count(*) from public.offer_drafts where recipient_civilite is not null);
+  raise notice 'lettres avec des reports depuis la carte notés (trace perdue, le texte reste) : %',
+    (select count(*) from public.offer_drafts where repris_de_la_carte <> '[]'::jsonb);
 end;
 $$;
 

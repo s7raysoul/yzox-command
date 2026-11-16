@@ -13,7 +13,7 @@ do $$
 begin
   assert exists (select 1 from pg_trigger where tgname = 'companies_tri_avant_suppression'), 'déclencheur avant suppression';
   assert not has_function_privilege('authenticated', 'public.tri_entreprise_avant_suppression()', 'execute'), 'déclencheur : interne';
-  assert pg_get_functiondef('public.project_triage_verrou()'::regprocedure) like '%(''entreprise'', ''recopie'')%', 'garde-fou : les copies comptent';
+  assert pg_get_functiondef('public.project_triage_verrou()'::regprocedure) like '%(''entreprise'', ''recopie'', ''depot'')%', 'garde-fou : les copies (et, depuis 20261116150000, les « Garder » d''un dépôt) comptent';
 end;
 $$;
 

@@ -21,6 +21,9 @@ begin
   if not exists (select 1 from supabase_migrations.schema_migrations where version = '20261116140000') then
     raise exception 'la migration 20261116140000 n''est pas en place : rien à défaire';
   end if;
+  -- Ce qui change : affiché avant.
+  raise notice 'lettres « Personne n''a répondu » (pas_joint), qui repasseront « en attente » : %',
+    (select count(*) from public.offer_drafts where outcome = 'pas_joint');
 end;
 $$;
 

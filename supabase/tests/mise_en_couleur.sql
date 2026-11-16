@@ -259,7 +259,7 @@ begin
     [4, "email_body", null, 3, null, "localite"],
     [5, "email_body", null, 4, "interlocuteur, téléphone, e-mail", "signature"],
     [6, "cover_letter", null, 1, "effectif engagé", null],
-    [7, "cover_letter", null, 2, "téléphone", "telephone"]
+    [7, "cover_letter", null, 2, "téléphone", null]
   ]'::jsonb, format('prise de contact : %s', got);
   assert (select jeton from public.content_holes(content, 'prise_de_contact') where ordre = 7) = '[À COMPLÉTER : téléphone]', 'jeton tel quel';
   assert (select contexte from public.content_holes(content, 'prise_de_contact') where ordre = 2) = 'Vous pouvez nous joindre au ', 'contexte';
@@ -315,7 +315,8 @@ begin
 end;
 $$;
 
--- Trous de fiche quand la feuille se remplit (…0322 : téléphone et localité). En partie remplie, la localité reste un trou ;
+-- Trous de fiche quand la feuille se remplit (…0322 : téléphone et localité, dans une phrase qui parle de l'entreprise,
+-- 20261116150000). En partie remplie, la localité reste un trou ;
 -- remplie (téléphone, e-mail, localité, signataire), day_counts ne relit plus les lettres de l'entreprise. profile_holes reste
 -- égal à sa définition par draft_holes().
 do $$
@@ -325,7 +326,7 @@ declare
   apres int;
 begin
   update public.offer_drafts
-  set content = '{"email_subject": "Objet", "email_body": "Texte complet", "cover_letter": "Lettre [à compléter : téléphone], basés à [à compléter : localité]"}'
+  set content = '{"email_subject": "Objet", "email_body": "Texte complet", "cover_letter": "Vous pouvez nous joindre au [à compléter : téléphone], nous sommes basés à [à compléter : localité]"}'
   where id = 'e5a30000-0000-4000-8000-000000000322';
   avant := (public.day_counts(today) ->> 'profile_holes')::int;
   update public.companies set phone = '021 000 00 00', email = 'essai@exemple.local', signatory_name = 'Essai Signataire'

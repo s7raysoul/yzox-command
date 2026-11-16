@@ -22,6 +22,11 @@ begin
   if not exists (select 1 from supabase_migrations.schema_migrations where version = '20261116100000') then
     raise exception 'la migration 20261116100000 n''est pas en place : rien à défaire';
   end if;
+  -- Ce qui sera perdu : affiché avant.
+  raise notice 'offres dites déposées (date, moyen, ce qui manquait, par qui : perdus) : %',
+    (select count(*) from public.offer_drafts where depose_le is not null);
+  raise notice 'lettres marquées « ouvertes dans ma messagerie » (marque perdue) : %',
+    (select count(*) from public.offer_drafts where ouverte_messagerie_le is not null);
 end;
 $$;
 
