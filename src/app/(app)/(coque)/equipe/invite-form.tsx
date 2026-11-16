@@ -1,52 +1,64 @@
 "use client";
 
-import { Send } from "lucide-react";
-import { useActionState } from "react";
-import { Button } from "@/components/ui/button";
-import { Field, FormMessage, inputClass, selectClass } from "@/components/ui/field";
+import { Send, UserPlus } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useActionState, useState } from "react";
+import { Bouton } from "@/kit/bouton";
+import { Champ } from "@/kit/champ";
+import { useMessage } from "@/kit/message";
+import { Panneau } from "@/kit/panneau";
 import { NAME_MAX, ROLES } from "@/team/rules";
+import { Avis } from "@/app/(app)/_outils/avis";
+import { Choix } from "@/app/(app)/_outils/champs";
 import { inviteMember, type TeamState } from "./actions";
 
-/** Formulaire d'invitation : vidé après l'envoi, gardé tel quel en cas d'erreur (valeurs renvoyées par l'action). */
+/**
+ * « Inviter une personne » (administrateurs) : un panneau avec l'e-mail, le nom et le rôle (inviteMember, telle quelle). La
+ * saisie reste en place si l'envoi échoue (l'action rend les valeurs) ; envoyée, le panneau se ferme et le message le dit.
+ */
 export function InviteForm() {
-  const [state, formAction, pending] = useActionState<TeamState, FormData>(inviteMember, null);
+  const [ouvert, setOuvert] = useState(false);
+  const [cle, setCle] = useState(0);
+  const router = useRouter();
+  const montrer = useMessage();
+  const [state, formAction, pending] = useActionState<TeamState, FormData>(async (prev, formData) => {
+    const rendu = await inviteMember(prev, formData);
+    if (!rendu?.error) {
+      setOuvert(false);
+      if (rendu?.message) montrer(rendu.message);
+      router.refresh();
+    }
+    return rendu;
+  }, null);
 
   return (
-    <form action={formAction} className="space-y-5">
-      <div className="grid gap-5 sm:grid-cols-2">
-        <Field label="E-mail">
-          <input name="email" type="email" required autoComplete="off" defaultValue={state?.values?.email} className={inputClass} />
-        </Field>
-        <Field label="Nom">
-          <input
-            name="full_name"
-            required
-            maxLength={NAME_MAX}
-            autoComplete="off"
-            placeholder="Prénom Nom"
-            defaultValue={state?.values?.name}
-            className={inputClass}
-          />
-        </Field>
-        <Field label="Rôle" hint="Membre suffit pour le travail de tous les jours.">
-          <select name="role" defaultValue={state?.values?.role ?? "membre"} className={selectClass}>
+    <>
+      <Bouton
+        icone={UserPlus}
+        large
+        className="sm:w-auto"
+        onClick={() => {
+          setCle((k) => k + 1);
+          setOuvert(true);
+        }}
+      >
+        Inviter une personne
+      </Bouton>
+      <Panneau ouvert={ouvert} onFermer={() => setOuvert(false)} verrouille={pending} titre="Inviter une personne" intro="Elle reçoit un e-mail avec un lien pour choisir son mot de passe.">
+        <form key={cle} action={formAction} className="space-y-4">
+          <Champ label="E-mail" name="email" type="email" inputMode="email" required autoComplete="off" defaultValue={state?.error ? state.values?.email : undefined} data-autofocus />
+          <Champ label="Nom" name="full_name" required maxLength={NAME_MAX} autoComplete="off" placeholder="Prénom Nom" defaultValue={state?.error ? state.values?.name : undefined} />
+          <Choix label="Rôle" name="role" defaultValue={(state?.error && state.values?.role) || "membre"} aide="Membre suffit pour le travail de tous les jours.">
             <option value="membre">{ROLES.membre}</option>
             <option value="admin">{ROLES.admin}</option>
-          </select>
-        </Field>
-      </div>
-
-      {state?.message && !pending && <FormMessage tone="success">{state.message}</FormMessage>}
-      {state?.error && !pending && <FormMessage>{state.error}</FormMessage>}
-
-      <div className="space-y-3">
-        <Button type="submit" variant="primary" icon={<Send aria-hidden />} loading={pending} className="max-sm:w-full">
-          {pending ? "Envoi…" : "Envoyer l'invitation"}
-        </Button>
-        <p className="text-small text-muted">
-          L&apos;e-mail est envoyé par Supabase, le service de connexion. Lien expiré ? Invitez à nouveau la même adresse.
-        </p>
-      </div>
-    </form>
+          </Choix>
+          {state?.error && !pending && <Avis ton="erreur">{state.error}</Avis>}
+          <Bouton type="submit" large icone={Send} enCours={pending}>
+            {pending ? "Envoi…" : "Envoyer l'invitation"}
+          </Bouton>
+          <p className="px-1 text-second text-encre-2">Lien expiré ? Invitez à nouveau la même adresse.</p>
+        </form>
+      </Panneau>
+    </>
   );
 }
