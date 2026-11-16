@@ -261,16 +261,72 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
-                },"estimates": {
+                },"dossier_series": {
                   Row: {
-                    "company_id": string,"created_at": string,"created_by": string | null,"error": string | null,"file_name": string | null,"id": string,"input_tokens": number | null,"model": string | null,"output_tokens": number | null,"positions": NonNullable<Json>,"project_id": string,"status": string,"total": number | null,"truncated": boolean,"updated_at": string
+                    "choisie": boolean,"deposee_le": string,"deposee_par": string | null,"empreinte": string,"feuilles": NonNullable<Json>,"format": string,"id": string,"lisible": boolean,"name": string,"path": string,"postes": number,"project_id": string,"raison": string | null,"remplissable": boolean,"taille": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "company_id": string,"created_at"?: string,"created_by"?: string | null,"error"?: string | null,"file_name"?: string | null,"id"?: string,"input_tokens"?: number | null,"model"?: string | null,"output_tokens"?: number | null,"positions"?: NonNullable<Json>,"project_id": string,"status"?: string,"total"?: number | null,"truncated"?: boolean,"updated_at"?: string
+                    "choisie"?: boolean,"deposee_le"?: string,"deposee_par"?: string | null,"empreinte": string,"feuilles"?: NonNullable<Json>,"format": string,"id"?: string,"lisible": boolean,"name": string,"path": string,"postes"?: number,"project_id": string,"raison"?: string | null,"remplissable"?: boolean,"taille": number
                   }
                   Update: {
-                    "company_id"?: string,"created_at"?: string,"created_by"?: string | null,"error"?: string | null,"file_name"?: string | null,"id"?: string,"input_tokens"?: number | null,"model"?: string | null,"output_tokens"?: number | null,"positions"?: NonNullable<Json>,"project_id"?: string,"status"?: string,"total"?: number | null,"truncated"?: boolean,"updated_at"?: string
+                    "choisie"?: boolean,"deposee_le"?: string,"deposee_par"?: string | null,"empreinte"?: string,"feuilles"?: NonNullable<Json>,"format"?: string,"id"?: string,"lisible"?: boolean,"name"?: string,"path"?: string,"postes"?: number,"project_id"?: string,"raison"?: string | null,"remplissable"?: boolean,"taille"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "dossier_series_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "notes_par_entreprise"
+      referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "dossier_series_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "nouveaux_par_entreprise"
+      referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "dossier_series_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "dossier_series_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "projects_to_analyze"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "dossier_series_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "tri_par_entreprise"
+      referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "dossier_series_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "triage_candidates"
+      referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "dossier_series_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "triage_classee"
+      referencedColumns: ["project_id"]
+    }
+                  ]
+                },"estimates": {
+                  Row: {
+                    "company_id": string,"created_at": string,"created_by": string | null,"error": string | null,"file_name": string | null,"id": string,"input_tokens": number | null,"lecture": Json | null,"model": string | null,"output_tokens": number | null,"positions": NonNullable<Json>,"project_id": string,"serie_id": string | null,"source": string | null,"source_empreinte": string | null,"status": string,"total": number | null,"truncated": boolean,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_id": string,"created_at"?: string,"created_by"?: string | null,"error"?: string | null,"file_name"?: string | null,"id"?: string,"input_tokens"?: number | null,"lecture"?: Json | null,"model"?: string | null,"output_tokens"?: number | null,"positions"?: NonNullable<Json>,"project_id": string,"serie_id"?: string | null,"source"?: string | null,"source_empreinte"?: string | null,"status"?: string,"total"?: number | null,"truncated"?: boolean,"updated_at"?: string
+                  }
+                  Update: {
+                    "company_id"?: string,"created_at"?: string,"created_by"?: string | null,"error"?: string | null,"file_name"?: string | null,"id"?: string,"input_tokens"?: number | null,"lecture"?: Json | null,"model"?: string | null,"output_tokens"?: number | null,"positions"?: NonNullable<Json>,"project_id"?: string,"serie_id"?: string | null,"source"?: string | null,"source_empreinte"?: string | null,"status"?: string,"total"?: number | null,"truncated"?: boolean,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -339,6 +395,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "triage_classee"
       referencedColumns: ["project_id"]
+    },{
+      foreignKeyName: "estimates_serie_id_fkey"
+      columns: ["serie_id"]
+isOneToOne: false
+      referencedRelation: "dossier_series"
+      referencedColumns: ["id"]
     }
                   ]
                 },"follow_ups": {
@@ -1545,6 +1607,11 @@ isOneToOne: true
 "decide_liasse":
 { Args: { "p_project_ids": (string)[],"p_regle": string,"p_today": string }; Returns: Json
                            },
+"dossier_series_a_nettoyer":
+{ Args: { "p_jours"?: number }; Returns: {
+              "id": string,"path": string,"project_id": string
+            }[]
+                           },
 "draft_holes":
 { Args: { "p_draft"?: string }; Returns: {
               "bloque": string,"champ": string,"champ_fiche": string,"company_id": string,"contexte": string,"draft_id": string,"indice": number,"jeton": string,"libelle": string,"ordre": number,"project_id": string,"rang": number,"zone": string
@@ -1575,7 +1642,7 @@ isOneToOne: true
                            },
 "lettres_et_offres":
 { Args: { "p_companies"?: (string)[] }; Returns: {
-              "bordereau": string,"canal": string,"commune": string,"company_id": string,"depose_le": string,"dossier": string,"draft_id": string,"envoi_non_confirme": boolean,"envoye_le": string,"envoye_par": string,"famille": string,"famille_ordre": number,"fiche_manques": number,"kind": string,"manque": (string)[],"nom_court": string,"ouverte_le": string,"passages_lettre": number,"pieces": (string)[],"pieces_manquantes": number,"prete": boolean,"prix_postes": number,"prix_sans_valeur": number,"project_id": string,"questions_parties": boolean,"rang": number,"relance_le": string,"relance_proposee": boolean,"relance_sorte": string,"remise": string,"resultat": string,"sans_destinataire": boolean,"texte_vide": boolean,"titre_court": string,"trous": number,"urgence": string
+              "bordereau": string,"bordereau_raison": string,"canal": string,"commune": string,"company_id": string,"depose_le": string,"dossier": string,"draft_id": string,"envoi_non_confirme": boolean,"envoye_le": string,"envoye_par": string,"famille": string,"famille_ordre": number,"fiche_manques": number,"kind": string,"manque": (string)[],"nom_court": string,"ouverte_le": string,"passages_lettre": number,"pieces": (string)[],"pieces_manquantes": number,"prete": boolean,"prix_postes": number,"prix_sans_valeur": number,"project_id": string,"questions_parties": boolean,"rang": number,"relance_le": string,"relance_proposee": boolean,"relance_sorte": string,"remise": string,"resultat": string,"sans_destinataire": boolean,"texte_vide": boolean,"titre_court": string,"trous": number,"urgence": string
             }[]
                            },
 "localite_adresse":

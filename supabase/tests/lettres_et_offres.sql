@@ -69,10 +69,16 @@ from (values
 update public.offer_drafts set depose_le = now() - interval '1 day', depose_par = 'simap' where id = '00000000-0000-4000-8000-00000009e122';
 insert into public.follow_ups (draft_id, reason, status, subject, body) values
   ('00000000-0000-4000-8000-00000009e107', 'sans_reponse', 'a_valider', '[Essai] Relance', '[Essai] Texte');
--- Le bordereau de Montreux : 3 postes, dont 1 sans prix ; l'attestation d'impôts de A expire avant la remise.
-insert into public.estimates (project_id, company_id, status, positions) values
+-- Le bordereau de Montreux : 3 postes, dont 1 sans prix ; l'attestation d'impôts de A expire avant la remise. Depuis
+-- 20261116170000, un chiffrage « chiffré » a sa série gardée (remplissable) et sa lecture, de la même empreinte.
+insert into public.dossier_series (id, project_id, path, name, empreinte, taille, format, postes, lisible, remplissable) values
+  ('00000000-0000-4000-8000-00000009a121', '00000000-0000-4000-8000-000000009121',
+   'dossier-series/00000000-0000-4000-8000-000000009121/00000000-0000-4000-8000-00000009a121/[Essai] serie.xlsx', '[Essai] serie.xlsx',
+   repeat('a', 64), 1000, 'xlsx', 3, true, true);
+insert into public.estimates (project_id, company_id, status, positions, serie_id, source_empreinte, lecture, source) values
   ('00000000-0000-4000-8000-000000009121', '00000000-0000-4000-8000-0000000091a0', 'done',
-   '[{"unit_price": 12.5}, {"unit_price": null}, {"unit_price": 40}]');
+   '[{"unit_price": 12.5}, {"unit_price": null}, {"unit_price": 40}]', '00000000-0000-4000-8000-00000009a121', repeat('a', 64),
+   '{"version": 1}', 'dossier');
 insert into public.company_documents (company_id, doc_type, storage_path, file_name, expires_on) values
   ('00000000-0000-4000-8000-0000000091a0', 'impots', '[Essai]/carte-impots.pdf', 'impots.pdf', (now() at time zone 'Europe/Zurich')::date + 3),
   ('00000000-0000-4000-8000-0000000091a0', 'avs', '[Essai]/carte-avs.pdf', 'avs.pdf', (now() at time zone 'Europe/Zurich')::date + 300);
