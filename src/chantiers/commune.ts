@@ -62,3 +62,13 @@ export function communesCherchees(texte: string, chantiers: readonly { commune: 
   }
   return [...vues.values()];
 }
+
+/**
+ * La règle des étapes avec « Toutes » (formes-recherche.md) : un chantier se range à l'étape la plus avancée parmi les
+ * entreprises ; une entreprise seule le voit à la sienne. Dite sous les nombres de « Toutes », pour qu'on n'additionne pas.
+ * null avec une entreprise choisie.
+ */
+export function regleToutes(entrepriseChoisie: string | null): string | null {
+  if (entrepriseChoisie) return null;
+  return "Avec toutes les entreprises, un chantier compte une fois, à l'étape la plus avancée : ce n'est pas la somme de chaque entreprise.";
+}

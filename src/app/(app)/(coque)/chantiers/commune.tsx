@@ -1,7 +1,7 @@
 import { MapPinOff } from "lucide-react";
 import { listeNoms, titreAffiche } from "@/chantiers/aujourdhui";
 import { lienChantier, nomLigne, titreEtat } from "@/chantiers/chantiers";
-import { adresseCommune, phraseCommune, titreCommune } from "@/chantiers/commune";
+import { adresseCommune, phraseCommune, regleToutes, titreCommune } from "@/chantiers/commune";
 import { lireCommune } from "@/chantiers/lecture-recherche";
 import { nomCourt } from "@/companies/nom-court";
 import type { requireUser } from "@/lib/auth";
@@ -61,6 +61,7 @@ export async function ListeCommune({
             "Toutes les entreprises."
           )}
         </p>
+        {regleToutes(idChoisi) && <p className="mt-1 text-second text-encre-2">{regleToutes(idChoisi)}</p>}
         <BoutonLien href={toutVoir} variante="discret" taille="compacte" className="-ml-[18px]">
           Tout voir
         </BoutonLien>

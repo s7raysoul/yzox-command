@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { adresseCommune, cleCommune, communeDemandee, communesCherchees, phraseCommune, titreCommune } from "./commune";
+import { adresseCommune, cleCommune, communeDemandee, communesCherchees, phraseCommune, regleToutes, titreCommune } from "./commune";
 
 // La liste d'une commune : toujours avec son canton (Cressier NE n'est pas Cressier FR).
 
@@ -40,4 +40,9 @@ test("Chercher propose la liste de la commune tapée, une par canton", () => {
     { commune: "Cressier", canton: "FR" },
   ]);
   assert.deepEqual(communesCherchees("villa", trouves), []);
+});
+
+test("la règle de « Toutes » se dit sous ses nombres, jamais avec une entreprise choisie", () => {
+  assert.match(regleToutes(null) ?? "", /étape la plus avancée : ce n'est pas la somme/);
+  assert.equal(regleToutes("e1"), null);
 });

@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { lireChiffresDuJour } from "@/chantiers/lecture";
 import { lienListe } from "@/chantiers/chantiers";
+import { regleToutes } from "@/chantiers/commune";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
 import { formatCount } from "@/estimates/numbers";
@@ -154,6 +155,7 @@ export default async function StatistiquesPage({ searchParams }: { searchParams:
               <p className="px-[18px] pt-2 text-second text-encre-2">
                 {phraseHorsEtapes(chiffres.horsRail.ecarte, chiffres.horsRail.perdu)} Touchez une étape pour en voir la liste.
               </p>
+              {regleToutes(entreprise) && <p className="px-[18px] pt-1.5 text-second text-encre-2">{regleToutes(entreprise)}</p>}
             </>
           ) : (
             <p className="px-[18px] pb-1 text-courant text-encre-2">Les étapes n&apos;ont pas pu être lues. Rechargez la page dans un instant.</p>
