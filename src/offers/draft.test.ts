@@ -1,0 +1,24 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { SYSTEM_PROMPT, companyProfile } from "./draft";
+
+// La consigne de rédaction (décision du patron du 16.11.2026, « Oui, change la consigne ») : ses quatre changements, rien
+// d'autre ; aucun appel au service d'IA ici.
+
+test("profil envoyé à l'IA : le corps de métier en clair, tiré des libellés CFC", () => {
+  const profil = companyProfile({ name: "Essai (essai)", cfc_codes: ["281.6", "282.4"] } as never);
+  assert.match(profil, /^Codes CFC : 281\.6, 282\.4$/m);
+  assert.match(profil, /^Corps de métier : (?!non renseigné).+$/m);
+  assert.match(companyProfile({ name: "Essai (essai)", cfc_codes: [] } as never), /^Corps de métier : non renseigné$/m);
+});
+
+test("consigne : pas de signature dans l'e-mail, des paragraphes, les libellés exacts des passages à compléter", () => {
+  assert.match(SYSTEM_PROMPT, /Sans signature ni coordonnées de l'entreprise .* le bloc de signature est ajouté automatiquement sous l'e-mail\./);
+  assert.match(SYSTEM_PROMPT, /la formule d'appel seule sur sa ligne, puis des paragraphes séparés par une ligne vide, puis la formule de politesse seule/);
+  for (const libelle of ["raison sociale", "adresse", "localité", "téléphone", "e-mail", "signataire", "fonction du signataire"]) {
+    assert.ok(SYSTEM_PROMPT.includes(`[à compléter : ${libelle}]`), libelle);
+  }
+  assert.match(SYSTEM_PROMPT, /un seul renseignement par crochet ; jamais « \[Téléphone\] », « \[Nom du signataire\] » ni « \[Nom, fonction, téléphone – à compléter\] »/);
+  // Le reste ne change pas : pas de prix, pas d'invention.
+  assert.match(SYSTEM_PROMPT, /Ne mentionne aucun prix, rabais ni montant d'offre/);
+});

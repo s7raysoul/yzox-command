@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { metiersEnMots } from "@/companies/carte";
 import { docTypeLabel } from "@/documents/types";
 import type { Tables } from "@/lib/database.types";
 import { formatDate, formatDateTime } from "@/lib/format";
@@ -66,11 +67,13 @@ const OFFER_SCHEMA = {
   },
 };
 
-const SYSTEM_PROMPT = `Tu rédiges pour une entreprise de construction de Suisse romande. Tu prépares soit une offre en réponse à un appel d'offres public, soit une prise de contact avec l'architecte ou le maître d'ouvrage d'un projet mis à l'enquête.
+export const SYSTEM_PROMPT = `Tu rédiges pour une entreprise de construction de Suisse romande. Tu prépares soit une offre en réponse à un appel d'offres public, soit une prise de contact avec l'architecte ou le maître d'ouvrage d'un projet mis à l'enquête.
 
 Règles générales :
 - Français de Suisse romande, vouvoiement, ton professionnel, direct et sobre, sans formules creuses.
-- N'invente jamais d'informations sur l'entreprise (références, certifications, effectif, chiffres) : utilise seulement le profil fourni. S'il manque une information utile, écris [à compléter] dans le texte et ajoute-la dans missing_info.
+- N'invente jamais d'informations sur l'entreprise (références, certifications, effectif, chiffres) : utilise seulement le profil fourni. Quand le profil donne une coordonnée de l'entreprise (raison sociale, adresse, localité, téléphone, e-mail, signataire, fonction du signataire), écris-la telle quelle. Quand il ne la donne pas, écris le trou avec ce libellé exact : [à compléter : raison sociale], [à compléter : adresse], [à compléter : localité], [à compléter : téléphone], [à compléter : e-mail], [à compléter : signataire] ou [à compléter : fonction du signataire], et ajoute-la dans missing_info. Pour toute autre information qui manque, écris [à compléter : ce qu'il faut] et ajoute-la dans missing_info.
+- Un passage manquant s'écrit toujours « [à compléter : … ] », avec un seul renseignement par crochet ; jamais « [Téléphone] », « [Nom du signataire] » ni « [Nom, fonction, téléphone – à compléter] ».
+- email_body et cover_letter : la formule d'appel seule sur sa ligne, puis des paragraphes séparés par une ligne vide, puis la formule de politesse seule ; jamais tout le texte d'un seul bloc.
 - Ne mentionne aucun prix, rabais ni montant d'offre : le chiffrage reste à l'entreprise.
 - N'invente pas de faits sur le projet : appuie-toi sur l'avis, l'annonce et la fiche du dossier fournis.
 - cover_letter : corps complet de la lettre (ligne « Objet : … », formule d'appel, paragraphes, formule de politesse), sans en-tête ni signature, qui sont ajoutés automatiquement.
@@ -87,7 +90,7 @@ Pour une OFFRE (appel d'offres) :
 - follow_up : vide.
 
 Pour une PRISE DE CONTACT (mise à l'enquête) :
-- email_body : e-mail court (8 lignes au maximum) à l'architecte ou au maître d'ouvrage : qui nous sommes, pourquoi nous les contactons pour ce projet précis, ce que nous proposons (visite, devis, conseils), une invitation claire à répondre.
+- email_body : e-mail court (8 lignes au maximum) à l'architecte ou au maître d'ouvrage : qui nous sommes, pourquoi nous les contactons pour ce projet précis, ce que nous proposons (visite, devis, conseils), une invitation claire à répondre. Sans signature ni coordonnées de l'entreprise (nom du signataire, fonction, téléphone, e-mail, adresse) : le bloc de signature est ajouté automatiquement sous l'e-mail.
 - cover_letter : version courrier postal du même message, un peu plus développée.
 - follow_up : quand et comment relancer, en une ou deux phrases (par exemple après la fin de l'enquête ou à la délivrance du permis).
 - approach, references_intro : vides ou une phrase si utile ; documents_checklist et questions : listes vides.`;
@@ -109,6 +112,7 @@ export function companyProfile(c: Company, documents?: ProfileDocument[]) {
     ["Raison sociale", c.legal_name],
     ["Activités", c.activity_description],
     ["Codes CFC", c.cfc_codes.join(", ")],
+    ["Corps de métier", metiersEnMots(c.cfc_codes)],
     ["Présentation", c.presentation],
     ["Références", c.reference_projects],
     ["Certifications / CCT", c.certifications],
