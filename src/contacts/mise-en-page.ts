@@ -6,6 +6,9 @@
 const SUBJECT_RE = /^objet\s*:/i;
 // Formules d'appel courantes, en début de phrase.
 const FORMULE_RE = /(?:^|(?<=[.!?:]\s))(Madame,\s*Monsieur,|Mesdames,\s*Messieurs,|Mesdames et Messieurs,|Madame,|Monsieur,|(?:Madame|Monsieur|Ma[îi]tre)\s+[A-ZÀ-Ý][^,.\n]{0,40},|Bonjour[^,.\n]{0,40},)\s*/u;
+// Dans l'objet d'une lettre d'un seul tenant, sans point avant : seules les formules génériques (jamais « Monsieur Dupont, », qui
+// peut appartenir à l'objet).
+const FORMULE_SANS_POINT_RE = /(?<=\s)(Madame,\s*Monsieur,|Mesdames,\s*Messieurs,|Mesdames et Messieurs,)\s*/gu;
 // Formules de fin : elles commencent un paragraphe.
 const FIN_RE = /\s+(?=(?:Veuillez agréer|Nous vous prions d'agréer|Je vous prie d'agréer|Dans l'attente|Nous restons à votre disposition|Avec nos (?:meilleures|sincères|cordiales) salutations|Meilleures salutations|Recevez, )\b)/gu;
 // Un paragraphe trop long se coupe entre deux phrases.
@@ -60,6 +63,18 @@ function couperLongs(paragraphe: string): string[] {
 }
 
 /**
+ * Où l'objet d'une lettre d'un seul tenant s'arrête : à la première formule d'appel après une fin de phrase (ou « : »), qui ne
+ * suit pas directement « Objet : » (« Objet : Monsieur Dupont, villa. Madame, Monsieur, … » coupe avant « Madame ») ; sinon à
+ * la première formule générique (« Madame, Monsieur, »), même sans point avant ; null : l'objet est toute la ligne.
+ */
+function coupureDeLObjet(subject: string): number | null {
+  const apresObjet = (/^objet\s*:\s*/i.exec(subject)?.[0].length ?? 0);
+  for (const m of subject.matchAll(new RegExp(FORMULE_RE.source, "gu"))) if (m.index > apresObjet) return m.index;
+  for (const m of subject.matchAll(FORMULE_SANS_POINT_RE)) if (m.index > apresObjet) return m.index;
+  return null;
+}
+
+/**
  * L'objet et les paragraphes d'une lettre. Une lettre écrite avec des retours à la ligne garde exactement le découpage d'avant
  * (paragraphes séparés par une ligne vide). Une lettre d'un seul tenant (aucun retour) : l'objet s'arrête à la formule d'appel,
  * qui forme son propre paragraphe ; les formules de fin commencent un paragraphe ; un paragraphe trop long se coupe entre deux
@@ -70,14 +85,14 @@ export function decouperLettre(texte: string): { subject: string | null; paragra
   const iObjet = lignes.findIndex((l) => SUBJECT_RE.test(l.trim()));
   let subject = iObjet >= 0 ? lignes[iObjet].trim() : null;
   let reste = lignes.filter((_, i) => i !== iObjet).join("\n");
-  // L'objet a avalé la lettre (écrite d'un seul tenant) : il s'arrête à la formule d'appel.
-  let seulTenant = !texte.trim().includes("\n");
-  if (subject) {
-    const m = FORMULE_RE.exec(subject);
-    if (m && m.index > 0) {
-      reste = [subject.slice(m.index).trim(), reste.trim()].filter(Boolean).join(" ");
-      subject = subject.slice(0, m.index).trim();
-      seulTenant = true;
+  // L'objet a avalé la lettre (écrite d'un seul tenant, sans aucun retour) : il s'arrête à la formule d'appel. Une lettre écrite
+  // avec des retours garde son objet tel quel (« Objet : Monsieur Dupont, villa… » reste entier).
+  const seulTenant = !texte.trim().includes("\n");
+  if (subject && seulTenant) {
+    const coupe = coupureDeLObjet(subject);
+    if (coupe !== null) {
+      reste = [subject.slice(coupe).trim(), reste.trim()].filter(Boolean).join(" ");
+      subject = subject.slice(0, coupe).trim();
     }
   }
   const avant = reste

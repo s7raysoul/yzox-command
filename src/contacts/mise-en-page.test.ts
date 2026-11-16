@@ -45,6 +45,27 @@ test("une lettre écrite avec des retours garde exactement le découpage d'avant
   }
 });
 
+test("objet : « Objet : Monsieur Dupont, villa… » d'une lettre bien écrite reste entier ; seul tenant sans point, coupé à « Madame, Monsieur, »", () => {
+  // Lettre bien écrite : exactement comme avant, l'objet n'est jamais coupé, même s'il commence par une civilité.
+  for (const texte of [
+    "Objet : Monsieur Dupont, villa à Bulle\n\nMadame, Monsieur,\n\nNous avons pris connaissance du projet.",
+    "Objet : Madame Dupont, transformation. Madame, Monsieur, texte sur la même ligne\n\nSuite.",
+  ]) {
+    assert.deepEqual(decouperLettre(texte), ancien(texte), texte.slice(0, 30));
+  }
+  assert.equal(decouperLettre("Objet : Monsieur Dupont, villa à Bulle\n\nMadame, Monsieur,\n\nTexte.").subject, "Objet : Monsieur Dupont, villa à Bulle");
+  // Seul tenant, l'objet sans point final : il s'arrête quand même à la formule générique.
+  const sansPoint = decouperLettre("Objet : Construction d'une villa à Bulle Madame, Monsieur, Nous avons pris connaissance du projet. Meilleures salutations");
+  assert.equal(sansPoint.subject, "Objet : Construction d'une villa à Bulle");
+  assert.deepEqual(sansPoint.paragraphs, ["Madame, Monsieur,", "Nous avons pris connaissance du projet.", "Meilleures salutations"]);
+  // Seul tenant, l'objet commence par « Monsieur Dupont, » : la coupure se fait à la formule d'après, jamais juste après « Objet : ».
+  const civilite = decouperLettre("Objet : Monsieur Dupont, villa à Bulle. Madame, Monsieur, Nous avons pris connaissance du projet.");
+  assert.equal(civilite.subject, "Objet : Monsieur Dupont, villa à Bulle.");
+  assert.deepEqual(civilite.paragraphs, ["Madame, Monsieur,", "Nous avons pris connaissance du projet."]);
+  // Seul tenant sans aucune formule : l'objet reste la ligne (rien n'est inventé).
+  assert.equal(decouperLettre("Objet : Offre pour Monsieur Dupont, architecte").subject, "Objet : Offre pour Monsieur Dupont, architecte");
+});
+
 test("formule d'appel : la civilité du nom, sinon « Madame, Monsieur, » reste", () => {
   assert.equal(formuleDAppel("M. Jean Dupont"), "Monsieur Dupont,");
   assert.equal(formuleDAppel("Monsieur Jean de Montmollin"), "Monsieur de Montmollin,");
