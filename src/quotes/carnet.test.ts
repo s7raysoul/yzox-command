@@ -73,3 +73,19 @@ test("carnet : rattacher un devis ne touche qu'au lien (pas aux nom et adresse r
   assert.deepEqual([devis.client_id, devis.client_name], [K, "Texte d'origine (Essai)"]);
   assert.deepEqual(await rattacherAuCarnet(fauxClient(tables), Q, K), { error: "Ce devis est déjà rattaché à un client, ou introuvable." });
 });
+
+test("nouveau devis (avec ou sans plans) : le client du carnet, ou un nouveau client créé, donne la fiche copiée sur le devis", async () => {
+  const { clientPourLeDevis } = await import("./carnet");
+  const K = "77777777-7777-4777-8777-777777777777";
+  const tables = { clients: [{ id: K, name: "(Essai) Régie", email: "regie@example.invalid", phone: "021 555 00 11", address: "1000 Lausanne" }] as Ligne[] };
+  assert.deepEqual(await clientPourLeDevis(fauxClient(tables), "u1", { clientId: K }), {
+    clientId: K,
+    fiche: { id: K, name: "(Essai) Régie", email: "regie@example.invalid", phone: "021 555 00 11", address: "1000 Lausanne" },
+  });
+  assert.equal(await clientPourLeDevis(fauxClient(tables), "u1", {}), null);
+  assert.deepEqual(await clientPourLeDevis(fauxClient(tables), "u1", { clientId: "pas-un-uuid" }), { error: "Client introuvable." });
+  const inserees: Ligne[] = [];
+  const nouveau = await clientPourLeDevis(fauxClient(tables, inserees), "u1", { nouveauClient: { name: "(Essai) Nouveau" } });
+  assert.equal(nouveau && "clientId" in nouveau ? nouveau.clientId : null, "nouveau");
+  assert.deepEqual(inserees, [{ name: "(Essai) Nouveau", created_by: "u1" }]);
+});

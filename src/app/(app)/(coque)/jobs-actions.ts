@@ -13,6 +13,7 @@ import { startJob, type JobType } from "@/jobs/run";
 import { gardePourEntreprise } from "@/offers/create";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { MAX_QUOTE_COMPANIES, planFolder } from "@/quotes/limits";
+import { clientPourLeDevis, type ClientSaisi } from "@/quotes/carnet";
 import { joindrePlans } from "@/quotes/plans-joints";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { resolveQuoteSite } from "@/quotes/site";
@@ -152,6 +153,10 @@ export type QuoteInput = {
   publishedPlan?: boolean;
   // Plans gardés du dossier d'appel d'offres de ce projet (project_plan_files) : le serveur les copie avec les plans déposés.
   dossierPlans?: string[];
+  // Client du carnet (troisième vague) : sa fiche est copiée sur chaque devis créé, qui lui est rattaché ; ou un nouveau
+  // client tapé ici, créé dans le carnet.
+  clientId?: string;
+  nouveauClient?: ClientSaisi;
 };
 
 function checkQuoteInput(input: QuoteInput) {
@@ -197,6 +202,10 @@ export async function startQuotes(
   try {
     if (ids.some((id) => !UUID_RE.test(id)) || new Set(ids).size !== ids.length) return { error: "Entreprise introuvable." };
     if (ids.length > MAX_QUOTE_COMPANIES) return { error: `${MAX_QUOTE_COMPANIES} entreprises au maximum.` };
+    // Client du carnet : sa fiche remplace ce qui a été tapé pour le client (nom, e-mail, adresse), avant les contrôles.
+    const carnet = await clientPourLeDevis(supabase, user.id, { clientId: input?.clientId, nouveauClient: input?.nouveauClient });
+    if (carnet && "error" in carnet) return { error: carnet.error };
+    if (carnet) input = { ...input, clientName: carnet.fiche.name, clientEmail: carnet.fiche.email ?? "", clientAddress: carnet.fiche.address ?? "" };
     const invalid = checkQuoteInput(input);
     if (invalid) return { error: invalid };
     // Vérifiée avant les copies : sans clé, aucune lecture ne partirait.
@@ -269,6 +278,8 @@ export async function startQuotes(
           files: listed.plans.map((p) => ({ name: p.name, size: p.size })),
           group_id: groupId,
           project_id: projectId,
+          client_id: carnet?.clientId ?? null,
+          ...(carnet?.fiche.phone ? { client_phone: carnet.fiche.phone } : {}),
           created_by: user.id,
         })
         .select("id")
