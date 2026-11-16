@@ -121,8 +121,9 @@ begin
   -- se supprime plus en cascade tant qu'elle a un devis signé.
   delete from public.projects where id = '00000000-0000-4000-8000-00000000fd11';
   assert (select project_id is null and title = '[Essai] signé' from public.quotes where id = s), 'chantier détaché';
+  -- (20261117220000 : le refus vient avant la cascade, YZ016.)
   begin delete from public.companies where id = '00000000-0000-4000-8000-00000000fda0'; assert false, 'entreprise supprimée';
-  exception when sqlstate 'YZ010' then null; end;
+  exception when sqlstate 'YZ010' or sqlstate 'YZ016' then null; end;
 end;
 $$;
 
