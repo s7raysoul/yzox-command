@@ -12,6 +12,7 @@ import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import { SousTitreGroupe } from "@/kit/tuile";
 import { Avis } from "@/app/(app)/_outils/avis";
+import { marquer, retourDe, type Marque } from "@/app/(app)/_outils/ouverture";
 import { compte } from "@/app/(app)/_outils/textes";
 import { deletePriceItem, savePriceItem } from "./actions";
 import type { GroupePrix, Prix } from "./groupes";
@@ -73,7 +74,8 @@ export function ListePrix({ groupes, replie = false }: { groupes: GroupePrix[]; 
   const [suppression, startSuppression] = useTransition();
   const router = useRouter();
   const montrer = useMessage();
-  const [etat, formAction, enCours] = useActionState<Retour, FormData>(async (prev, formData) => {
+  // Le retour est marqué de l'ouverture du panneau (cle) : l'erreur d'un prix ne s'affiche jamais sous un autre.
+  const [etatMarque, formAction, enCours] = useActionState<Marque<NonNullable<Retour>> | null, FormData>(async (prev, formData) => {
     if (!ouvert) return prev;
     const rendu = await savePriceItem(ouvert.id, prev, formData);
     if (!rendu?.error) {
@@ -81,8 +83,9 @@ export function ListePrix({ groupes, replie = false }: { groupes: GroupePrix[]; 
       montrer(rendu?.message ?? "Prix enregistré.");
       router.refresh();
     }
-    return rendu;
+    return marquer(rendu, cle);
   }, null);
+  const etat = retourDe(etatMarque, cle);
 
   function supprimer(prix: Prix) {
     if (!confirm(`Supprimer « ${prix.designation.slice(0, 80)} » de vos prix ?`)) return;

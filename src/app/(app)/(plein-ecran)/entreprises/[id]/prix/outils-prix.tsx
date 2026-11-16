@@ -7,6 +7,7 @@ import { Bouton } from "@/kit/bouton";
 import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import { Avis } from "@/app/(app)/_outils/avis";
+import { marquer, retourDe, type Marque } from "@/app/(app)/_outils/ouverture";
 import { addPriceItem } from "./actions";
 import { ImportForm } from "./import-form";
 import { IndexForm } from "./index-form";
@@ -25,15 +26,17 @@ export function OutilsPrix({ companyId, count, first }: { companyId: string; cou
   const [cle, setCle] = useState(0);
   const router = useRouter();
   const montrer = useMessage();
-  const [etat, formAction, enCours] = useActionState<Retour, FormData>(async (prev, formData) => {
+  // Le retour est marqué de l'ouverture du panneau (cle) : une erreur d'avant ne revient pas à la réouverture.
+  const [etatMarque, formAction, enCours] = useActionState<Marque<NonNullable<Retour>> | null, FormData>(async (prev, formData) => {
     const rendu = await addPriceItem(companyId, prev, formData);
     if (!rendu?.error) {
       setOutil(null);
       montrer(rendu?.message ?? "Prix ajouté.");
       router.refresh();
     }
-    return rendu;
+    return marquer(rendu, cle);
   }, null);
+  const etat = retourDe(etatMarque, cle);
   const ouvrir = (o: Outil) => {
     setCle((k) => k + 1);
     setOutil(o);

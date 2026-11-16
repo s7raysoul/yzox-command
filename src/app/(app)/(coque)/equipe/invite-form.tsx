@@ -9,6 +9,7 @@ import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import { NAME_MAX, ROLES } from "@/team/rules";
 import { Avis } from "@/app/(app)/_outils/avis";
+import { marquer, retourDe, type Marque } from "@/app/(app)/_outils/ouverture";
 import { Choix } from "@/app/(app)/_outils/champs";
 import { inviteMember, type TeamState } from "./actions";
 
@@ -21,15 +22,17 @@ export function InviteForm() {
   const [cle, setCle] = useState(0);
   const router = useRouter();
   const montrer = useMessage();
-  const [state, formAction, pending] = useActionState<TeamState, FormData>(async (prev, formData) => {
+  // Le retour est marqué de l'ouverture du panneau (cle) : à la réouverture, ni l'erreur ni la saisie d'avant ne reviennent.
+  const [etatMarque, formAction, pending] = useActionState<Marque<NonNullable<TeamState>> | null, FormData>(async (prev, formData) => {
     const rendu = await inviteMember(prev, formData);
     if (!rendu?.error) {
       setOuvert(false);
       if (rendu?.message) montrer(rendu.message);
       router.refresh();
     }
-    return rendu;
+    return marquer(rendu, cle);
   }, null);
+  const state = retourDe(etatMarque, cle);
 
   return (
     <>
