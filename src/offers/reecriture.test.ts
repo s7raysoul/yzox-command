@@ -79,11 +79,17 @@ test("R2 / B13 / point 8 : un export en Word compte comme une retouche, par lett
   const avant = console.error;
   console.error = (...a: unknown[]) => void erreurs.push(a);
   try {
-    const f = faux({ offer_drafts: [{ id: "d1", ...lettre }] });
+    const lignes = [{ id: "d1", ...lettre }];
+    const f = faux({ offer_drafts: lignes });
     assert.deepEqual(await noterExportWord(f.client, "d1"), { notee: false, code: "PGRST202" });
     assert.deepEqual(f.ecritures, [], "aucune écriture de remplacement");
+    // (remplace l'ancienne assertion sur f.ecritures, qui attendait l'écriture de secours) : la lettre reste telle quelle, sa date
+    // d'enregistrement ne bouge pas.
+    assert.deepEqual(lignes, [{ id: "d1", ...lettre }]);
     const g = faux({ offer_drafts: [{ id: "d1", ...lettre }] }, { exportee: "refus" });
     assert.deepEqual(await noterExportWord(g.client, "d1"), { notee: false, code: "42501" });
+    // (remplace l'ancienne assertion sur g.ecritures) : un refus de la base n'écrit rien non plus, ni dans la table ni par rpc.
+    assert.deepEqual(g.ecritures, []);
   } finally {
     console.error = avant;
   }

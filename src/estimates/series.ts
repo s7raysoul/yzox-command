@@ -163,7 +163,7 @@ const enLettres = ["zéro", "une", "deux", "trois", "quatre", "cinq", "six", "se
 
 /** La série retenue, ou ce qui manque, dit en clair : aucune série lisible, ou plusieurs sans choix du patron. */
 type SerieRetenue = { id: string; empreinte: string; path: string; name: string; lisible: boolean; choisie: boolean };
-async function lireSerieRetenue(admin: Admin, projectId: string): Promise<{ serie: SerieRetenue } | { refus: string }> {
+export async function lireSerieRetenue(admin: Admin, projectId: string): Promise<{ serie: SerieRetenue } | { refus: string }> {
   const { data, error } = await admin.from("dossier_series").select("id, empreinte, path, name, lisible, choisie").eq("project_id", projectId);
   if (error) return { refus: LECTURE_IMPOSSIBLE };
   const lisibles = (data ?? []).filter((s) => s.lisible);
