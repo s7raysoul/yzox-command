@@ -185,8 +185,9 @@ begin
         'drafts_blocked', count(*) filter (where not r.sendable),
         'drafts_letters_ready', count(*) filter (where r.letter_ready),
         'drafts_questions_ready', count(*) filter (where r.questions_ready and not r.letter_ready),
-        'drafts_holes', coalesce(sum(r.holes) filter (where r.window_closed_on is null and not r.common_message), 0),
-        'drafts_with_holes', count(*) filter (where r.holes > 0 and r.window_closed_on is null and not r.common_message))
+        -- 20261116190000 : les passages qui empêchent le départ (holes_depart), comme « prêtes ».
+        'drafts_holes', coalesce(sum(r.holes_depart) filter (where r.window_closed_on is null and not r.common_message), 0),
+        'drafts_with_holes', count(*) filter (where r.holes_depart > 0 and r.window_closed_on is null and not r.common_message))
       from public.draft_readiness(t) r where r.company_id = x.id)
       = (select jsonb_object_agg(e.key, e.value) from jsonb_each(cx) e where e.key like 'drafts\_%'),
       format('%s, n° 5 : %s, brouillons', p_quand, x.name);

@@ -31,7 +31,7 @@ begin
   raise notice 'fichiers sous dossier-series/ dans l''espace « dossiers » : %',
     (select count(*) from storage.objects where bucket_id = 'dossiers' and name like 'dossier-series/%');
   raise notice 'chiffrages dont la lecture n''est que dans estimates.lecture (perdue, à relancer) : %',
-    (select count(*) from public.estimates where lecture is not null and not (positions -> 0 ? 'lecture'));
+    (select count(*) from public.estimates where lecture is not null and not coalesce(positions -> 0 ? 'lecture', false));
 end;
 $$;
 

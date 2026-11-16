@@ -62,7 +62,8 @@ begin
   assert not exists (select 1 from public.lettres_et_offres(array[c]) x where x.famille <> 'lettres_a_relire' and x.relire_sorte is not null),
     'relire_sorte : seulement pour les lettres à relire';
 
-  -- 2. « basée à » ne parle de l'entreprise qu'en tête de phrase ou après « nous sommes ».
+  -- 2. « basée à » ne parle de l'entreprise qu'en tête de phrase ou après « nous sommes » (20261116190000, règle fermée :
+  -- « Basée à … » seul n'en est plus une).
   select jsonb_agg(jsonb_build_array(x.n, h.champ_fiche) order by x.n) into v
   from (values
     (1, 'Entreprise de carrelage basée à [à compléter : localité], nous intervenons.'),
@@ -76,7 +77,7 @@ begin
     (9, 'MS Exemple, basée à [à compléter], intervient.')
   ) x(n, t)
   cross join lateral public.content_holes(jsonb_build_object('email_subject', 'x', 'email_body', E'Madame, Monsieur,\n\n' || x.t), 'prise_de_contact') h;
-  assert v = '[[1, "localite"], [2, null], [3, null], [4, null], [5, "localite"], [6, "localite"], [7, "localite"], [8, "localite"], [9, null]]'::jsonb,
+  assert v = '[[1, "localite"], [2, null], [3, null], [4, null], [5, "localite"], [6, null], [7, "localite"], [8, "localite"], [9, null]]'::jsonb,
     format('basée à : %s', v);
 end;
 $$;

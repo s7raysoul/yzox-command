@@ -1581,7 +1581,7 @@ isOneToOne: true
 { Args: { "value": string }; Returns: string
                            },
 "content_holes":
-{ Args: { "p_canal"?: string,"p_content": Json,"p_kind": string }; Returns: {
+{ Args: { "p_canal"?: string,"p_content": Json,"p_kind": string,"p_noms"?: (string)[] }; Returns: {
               "bloque": string,"champ": string,"champ_fiche": string,"contexte": string,"indice": number,"jeton": string,"libelle": string,"ordre": number,"rang": number,"zone": string
             }[]
                            },
@@ -1642,7 +1642,7 @@ isOneToOne: true
                            },
 "lettres_et_offres":
 { Args: { "p_companies"?: (string)[] }; Returns: {
-              "bordereau": string,"bordereau_raison": string,"canal": string,"commune": string,"company_id": string,"depose_le": string,"dossier": string,"draft_id": string,"envoi_non_confirme": boolean,"envoye_le": string,"envoye_par": string,"famille": string,"famille_ordre": number,"fiche_manques": number,"kind": string,"manque": (string)[],"nom_court": string,"ouverte_le": string,"passages_lettre": number,"pieces": (string)[],"pieces_manquantes": number,"prete": boolean,"prix_postes": number,"prix_sans_valeur": number,"project_id": string,"questions_parties": boolean,"rang": number,"relance_le": string,"relance_proposee": boolean,"relance_sorte": string,"relire_sorte": string,"remise": string,"resultat": string,"sans_destinataire": boolean,"texte_vide": boolean,"titre_court": string,"trous": number,"urgence": string
+              "bordereau": string,"bordereau_raison": string,"canal": string,"commune": string,"company_id": string,"depose_le": string,"dossier": string,"draft_id": string,"envoi_non_confirme": boolean,"envoye_le": string,"envoye_par": string,"famille": string,"famille_ordre": number,"fiche_manques": number,"kind": string,"manque": (string)[],"nom_court": string,"ouverte_le": string,"partie_sorte": string,"passages_lettre": number,"pieces": (string)[],"pieces_manquantes": number,"prete": boolean,"prix_postes": number,"prix_sans_valeur": number,"project_id": string,"questions_parties": boolean,"rang": number,"relance_le": string,"relance_proposee": boolean,"relance_sorte": string,"relire_sorte": string,"remise": string,"resultat": string,"sans_destinataire": boolean,"texte_vide": boolean,"titre_court": string,"trous": number,"urgence": string
             }[]
                            },
 "localite_adresse":

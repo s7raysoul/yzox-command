@@ -57,9 +57,11 @@ begin
     (1, '{"email_subject": "[Essai] Objet", "email_body": "Voir [1], [2, 3] et [4–6] ; il écrit [sic] et [ SIC ]."}'),
     -- L'IA : signature libre ; un crochet qui demande plusieurs choses reste un passage sans lien.
     (2, '{"email_subject": "x", "email_body": "Madame, Monsieur,\n\nTexte.\n\nCordialement,\n[Nom du signataire], [Fonction], [Téléphone]\n[E-mail]\n[Adresse]\n[Localité]\n[Raison sociale]\n[Nom, fonction, téléphone – à compléter]"}'),
-    -- Dans le corps : « E-mail » et « Téléphone » sans signe, rien ; avec un signe, reliés ; la raison sociale, partout.
+    -- Dans le corps : « E-mail » et « Téléphone » sans tournure collée, rien (20261116190000 : « à votre disposition au » et
+    -- « à l'adresse » n'en sont pas) ; la raison sociale, partout.
     (3, '{"email_subject": "x", "email_body": "Madame, Monsieur,\n\nLe [E-mail] du maître d''ouvrage. Nous restons volontiers à votre disposition au [Téléphone] ou à l''adresse [e-mail à compléter]. [Raison sociale] vous salue."}'),
-    -- Jamais de lien dans l'objet ; « [téléphone à compléter] », « [] », « […] », un crochet sans fin.
+    -- Jamais de lien dans l'objet ; « Notre téléphone : [téléphone à compléter] » relié ; « [] » et « […] » ne comptent pas
+    -- (20261116190000) ; un crochet sans fin compte.
     (4, '{"email_subject": "Chantier à [Localité]", "email_body": "Madame, Monsieur,\n\nNotre téléphone : [téléphone à compléter]. [] et […]. Fin [à compléter : sans fin"}')
   ) x(n, c)
   cross join lateral public.content_holes(x.c::jsonb, 'prise_de_contact') h;
@@ -69,10 +71,10 @@ begin
     [2, "[Adresse]", "Adresse", "signature", "adresse"], [2, "[Localité]", "Localité", "signature", "localite"],
     [2, "[Raison sociale]", "Raison sociale", "signature", "raison_sociale"],
     [2, "[Nom, fonction, téléphone – à compléter]", "Nom, fonction, téléphone", "signature", null],
-    [3, "[E-mail]", "E-mail", "corps", null], [3, "[Téléphone]", "Téléphone", "corps", "telephone"],
-    [3, "[e-mail à compléter]", "e-mail", "corps", "email"], [3, "[Raison sociale]", "Raison sociale", "corps", "raison_sociale"],
+    [3, "[E-mail]", "E-mail", "corps", null], [3, "[Téléphone]", "Téléphone", "corps", null],
+    [3, "[e-mail à compléter]", "e-mail", "corps", null], [3, "[Raison sociale]", "Raison sociale", "corps", "raison_sociale"],
     [4, "[Localité]", "Localité", "objet", null], [4, "[téléphone à compléter]", "téléphone", "corps", "telephone"],
-    [4, "[]", "∅", "corps", null], [4, "[…]", "…", "corps", null], [4, "[à compléter : sans fin", "sans fin", "corps", null]]'::jsonb,
+    [4, "[à compléter : sans fin", "sans fin", "corps", null]]'::jsonb,
     format('crochets : %s', v);
 end;
 $$;

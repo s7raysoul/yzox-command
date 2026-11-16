@@ -51,12 +51,12 @@ begin
 
   -- Chaque trou : sa zone et le champ de la carte, seulement quand le libellé est sans équivoque ; dans le corps,
   -- « adresse postale », « ville », « numéro postal », « fonction » restent sans champ (ils peuvent désigner le chantier) ;
-  -- « l'adresse » sans libellé : e-mail après « joindre », rien sinon.
+  -- « l'adresse » sans libellé : rien (20261116190000, règle fermée : seules les tournures de la liste relient).
   select jsonb_agg(jsonb_build_array(coalesce(h.libelle, '∅'), h.zone, h.champ_fiche) order by h.ordre) into v
   from public.draft_holes('00000000-0000-4000-8000-00000009f001') h;
   assert v = '[["adresse", "objet", null],
                ["adresse postale", "corps", null], ["ville", "corps", null], ["numéro postal", "corps", null],
-               ["raison sociale", "corps", "raison_sociale"], ["téléphone de l''entreprise", "corps", "telephone"], ["∅", "corps", "email"],
+               ["raison sociale", "corps", "raison_sociale"], ["téléphone de l''entreprise", "corps", "telephone"], ["∅", "corps", null],
                ["∅", "corps", null], ["fonction du signataire", "corps", "fonction"], ["surface du chantier", "corps", null],
                ["nom du signataire", "signature", "signataire"], ["fonction", "signature", "fonction"], ["adresse postale", "signature", "adresse"],
                ["numéro postal et localité", "signature", "npa_localite"], ["ville", "signature", "localite"],
