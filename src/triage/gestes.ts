@@ -33,12 +33,64 @@ export type Decide = {
 };
 
 /**
- * Sans écraser (migration 20261115270000) dès que le geste vise plusieurs entreprises (« Toutes ») : une décision prise
- * entre-temps pour l'une d'elles n'est jamais écrasée. Une seule entreprise visée (choisie en haut, ou « Changer ») : le patron
- * change sciemment sa décision, le geste l'écrit comme avant.
+ * Ce que l'écran dit d'un geste (garder, écarter, plus tard). sansEcraser : la protection de la migration 20261115270000
+ * (p_sans_ecraser), qui ne dépend que de l'écran, jamais du nombre d'entreprises visées : vrai en « Toutes » (aucune entreprise
+ * choisie en haut), même pour une seule entreprise visée ; faux quand le patron agit sciemment pour l'entreprise choisie, ou
+ * par « Changer ». Absent : vrai (le côté sûr). vue : avec sansEcraser faux, la décision que l'écran a lue pour cette
+ * entreprise (null : aucune, ou un « plus tard » échu) ; si elle a changé entre-temps, le geste est refusé.
  */
-export function sansEcraserPour(ids: readonly string[]) {
-  return ids.length > 1;
+export type OptionsGeste = { sansEcraser?: boolean; vue?: { entreprise: string; decision: string | null } };
+
+/** La protection d'un geste : celle que l'écran demande ; absente, vraie. */
+export function sansEcraserDe(options: OptionsGeste | undefined) {
+  return options?.sansEcraser !== false;
+}
+
+/** Refus d'un geste fait sur une vue périmée (l'entreprise choisie a décidé entre-temps). */
+export const DECIDE_ENTRE_TEMPS = "Cette entreprise a décidé entre-temps : rechargez.";
+
+/**
+ * La décision en vigueur d'une entreprise sur un chantier (tri_decision_de) : null si aucune, ou si son « plus tard » est échu
+ * (tri_report_echu, la règle de revenu). Une lecture manquée lève.
+ */
+export async function decisionEnVigueur(supabase: Client, projectId: string, companyId: string): Promise<string | null> {
+  const { data, error } = await supabase.rpc("tri_decision_de", { p_project_id: projectId, p_company_id: companyId });
+  if (error) throw new Error(error.message);
+  const ligne = (Array.isArray(data) ? data[0] : data) as { decision?: string | null; snooze_until?: string | null; snooze_until_permit?: boolean | null } | undefined;
+  const decision = ligne?.decision ?? null;
+  if (decision !== "plus_tard") return decision;
+  const { data: echu, error: echuError } = await supabase.rpc("tri_report_echu", {
+    p_project_id: projectId,
+    p_decision: decision,
+    p_snooze_until: ligne?.snooze_until ?? null,
+    p_au_permis: ligne?.snooze_until_permit === true,
+  } as never);
+  if (echuError) throw new Error(echuError.message);
+  return echu === true ? null : decision;
+}
+
+/**
+ * Avant un geste qui remplace sciemment (sansEcraser faux) : refusé si la décision de l'entreprise n'est plus celle que l'écran
+ * a lue. null : rien ne s'y oppose (ou l'écran n'a rien dit).
+ */
+export async function refusVuePerimee(supabase: Client, projectId: string, options: OptionsGeste | undefined): Promise<string | null> {
+  const vue = options?.vue;
+  if (sansEcraserDe(options) || !vue) return null;
+  // Venue du navigateur : relue champ par champ.
+  if (typeof vue.entreprise !== "string" || !/^[0-9a-f-]{36}$/i.test(vue.entreprise)) return "Entreprise introuvable.";
+  if (vue.decision !== null && typeof vue.decision !== "string") return DECIDE_ENTRE_TEMPS;
+  try {
+    const actuelle = await decisionEnVigueur(supabase, projectId, vue.entreprise);
+    return (actuelle ?? null) === (vue.decision ?? null) ? null : DECIDE_ENTRE_TEMPS;
+  } catch {
+    return "Lecture de la décision impossible : réessayez.";
+  }
+}
+
+/** « Plâtrerie avait déjà décidé : rien n'a changé. » (une seule entreprise visée), sinon le texte pour toutes. */
+export function texteToutLaisse(visees: number, noms: readonly string[]) {
+  if (visees === 1 && noms.length === 1) return `${noms[0]} avait déjà décidé : rien n'a changé.`;
+  return TOUTES_AVAIENT_DECIDE;
 }
 
 /** Toutes les entreprises visées avaient déjà décidé : rien n'a changé, aucun « Annuler ». */

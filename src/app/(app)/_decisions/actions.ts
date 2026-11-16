@@ -6,7 +6,7 @@ import { lirePage, LIGNES_MAX } from "@/chantiers/lecture";
 import { getEntreprisesActives } from "@/companies/choix-serveur";
 import { requireUser } from "@/lib/auth";
 import { UUID_RE } from "@/lib/validation";
-import { annulerGesteTri } from "@/triage/gestes";
+import { annulerGesteTri, type OptionsGeste } from "@/triage/gestes";
 import { keepProject, type TriageResult } from "../(coque)/tri/actions";
 import { lireAnnonce, type Annonce } from "./reprise";
 import { remettreAvec, type ApresReprise } from "./reprise-serveur";
@@ -35,11 +35,12 @@ const MAX_GROUPE = 300;
  * celles que la base coche d'office, ou celles choisies dans « Changer »), puis keepProject : une décision par entreprise, et
  * une lettre par entreprise pour une mise à l'enquête. Rend les entreprises gardées et ce qui suit (suite), pour le message.
  */
-export async function garderChantier(projectId: string, entreprises: string[]): Promise<TriageResult> {
+export async function garderChantier(projectId: string, entreprises: string[], options?: OptionsGeste): Promise<TriageResult> {
   if (typeof projectId !== "string" || !UUID_RE.test(projectId)) return { error: "Projet introuvable." };
   const ids = Array.isArray(entreprises) ? [...new Set(entreprises.map(String))].filter((id) => UUID_RE.test(id)) : [];
   if (ids.length === 0) return { error: "Aucune entreprise n'est cochée : choisissez pour qui le garder." };
-  return keepProject(projectId, ids);
+  // options : ce que l'écran dit (sansEcraser, vue), passé tel quel ; absent, le geste n'écrase rien (OptionsGeste).
+  return keepProject(projectId, ids, options);
 }
 
 /**
