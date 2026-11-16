@@ -6,6 +6,7 @@ import { UUID_RE } from "@/lib/validation";
 import { enregistrerCarte, etatCarte, manquesDesCartes, type CarteEnregistree, type EtatCarte, type ManquesEntreprise } from "@/companies/carte-serveur";
 import type { SaisieCarte } from "@/companies/carte";
 import { reporterCarteDansLettres, texteRepris, type Repris } from "@/offers/carte-lettres";
+import { noterAppel, type ResultatAppel } from "@/offers/appel";
 
 // Les actions serveur du lot 4 (la lettre et l'offre), appelées par les écrans du designer. Chacune vérifie la session et ses
 // paramètres, appelle un module sans Next (testé avec un faux client), puis revalide. Rien n'est envoyé à un tiers ici.
@@ -59,4 +60,16 @@ export async function reporterCarteDansLaLettre(draftId: string): Promise<{ erro
   const repris = r.lettres[0]?.repris ?? [];
   if (repris.length > 0) revaliderLettres();
   return { message: texteRepris(repris.length) ?? undefined, repris };
+}
+
+/**
+ * « J'ai appelé » (lettre par téléphone) : resultat « repondu », « messagerie », « rappeler » (avec date AAAA-MM-JJ, à partir
+ * d'aujourd'hui) ou « pas_interesse ». La lettre sort de « à faire », le suivi et la prochaine action suivent.
+ */
+export async function noterAppelLettre(draftId: string, resultat: ResultatAppel, date?: string | null): Promise<{ error?: string; message?: string }> {
+  if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable." };
+  const { supabase } = await requireUser();
+  const r = await noterAppel(supabase, draftId, { resultat, date });
+  if (!r.error) revaliderLettres();
+  return { error: r.error, message: r.message };
 }

@@ -418,3 +418,30 @@ test("après l'e-mail : notre marque remplacée (même date) pendant l'envoi ; r
   assert.match(r.error ?? "", /mais l'envoi n'a pas pu être noté/);
   assert.equal(lignes[0].send_error, "boîte pleine");
 });
+
+// ——— Lot 4 : une erreur du serveur d'envoi après la réception possible de l'e-mail garde la marque ———
+
+test("erreur « incertain » (connexion coupée en route) : la marque reste, aucun second envoi ; « avant » : la réservation est relâchée", async () => {
+  const { ENVOI_INCERTAIN } = await import("./send");
+  const lignes = [brouillon()];
+  const coupe: Transport = async () => {
+    throw Object.assign(new Error("Connection closed unexpectedly"), { code: "ECONNECTION", moment: "incertain" });
+  };
+  assert.deepEqual(await sendSavedDraft(fauxClient(lignes), "d1", { envoyer: coupe }), { error: ENVOI_INCERTAIN });
+  assert.equal(lignes[0].status, "envoye");
+  assert.equal(lignes[0].send_error, ENVOI_EN_COURS, "« Envoi non confirmé » : « Oui, il est parti » ou « Renvoyer »");
+  assert.equal(typeof lignes[0].sent_at, "string");
+  // Un second clic ne refait pas partir l'e-mail.
+  let envois = 0;
+  const compte: Transport = async () => void envois++;
+  assert.ok((await sendSavedDraft(fauxClient(lignes), "d1", { envoyer: compte })).error);
+  assert.equal(envois, 0);
+
+  const refusee = [brouillon()];
+  const avant: Transport = async () => {
+    throw Object.assign(new Error("Invalid login"), { code: "EAUTH", moment: "avant" });
+  };
+  const r = await sendSavedDraft(fauxClient(refusee), "d1", { envoyer: avant });
+  assert.equal(r.error, "Envoi impossible : Invalid login");
+  assert.deepEqual([refusee[0].status, refusee[0].sent_at, refusee[0].send_error], ["pret", null, "Invalid login"]);
+});

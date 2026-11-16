@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { noterAppel } from "./appel";
+
+// « J'ai appelé » (lot 4), avec un faux client : aucune base, aucun envoi.
+
+type Ligne = Record<string, unknown>;
+
+function fauxClient(lettre: Ligne, readiness: Ligne = {}, messages: Ligne[] = []) {
+  const ecrits: Ligne[] = [];
+  const client = {
+    rpc: async () => ({ data: [{ missing_recipient: false, placeholders: 0, empty_text: false, window_closed_on: null, common_message: false, sendable: false, ...readiness }], error: null }),
+    from(table: string) {
+      const filtres: ((l: Ligne) => boolean)[] = [];
+      let valeurs: Ligne | null = null;
+      const lignes = () => (table === "offer_drafts" ? [lettre] : messages);
+      const b = {
+        select: () => b,
+        limit: () => b,
+        contains: (k: string, v: unknown[]) => (filtres.push((l) => v.every((x) => (l[k] as unknown[]).includes(x))), b),
+        update: (v: Ligne) => ((valeurs = v), b),
+        eq: (k: string, v: unknown) => (filtres.push((l) => l[k] === v), b),
+        in: (k: string, v: unknown[]) => (filtres.push((l) => v.includes(l[k])), b),
+        is: (k: string, v: unknown) => (filtres.push((l) => (l[k] ?? null) === v), b),
+        maybeSingle: async () => ({ data: lignes().find((l) => filtres.every((f) => f(l))) ?? null, error: null }),
+        then: (resoudre: (r: unknown) => unknown) => {
+          const vises = lignes().filter((l) => filtres.every((f) => f(l)));
+          if (valeurs) {
+            ecrits.push(valeurs);
+            for (const l of vises) Object.assign(l, valeurs);
+          }
+          return Promise.resolve({ data: vises.map((l) => ({ ...l })), error: null }).then(resoudre);
+        },
+      };
+      return b;
+    },
+  } as never;
+  return { client, ecrits };
+}
+
+const lettre = (extra: Ligne = {}): Ligne => ({ id: "d1", kind: "prise_de_contact", channel: "telephone", status: "brouillon", sent_at: null, send_error: null, project_id: "p1", company_id: "c1", ...extra });
+const AUJOURDHUI = "2026-11-16";
+
+test("j'ai appelé : la lettre sort de « à faire », par téléphone, avec le suivi de l'ancien message commun", async () => {
+  const cas: [string, string | null, Ligne][] = [
+    ["repondu", null, { outcome: "reponse", next_action_on: "2026-11-19" }],
+    ["messagerie", null, { outcome: "en_attente", next_action_on: "2026-11-18", outcome_note: "Pas joignable le 16 nov." }],
+    ["rappeler", "2026-11-25", { outcome: "en_attente", next_action_on: "2026-11-25" }],
+    ["pas_interesse", null, { outcome: "perdu", next_action_on: null }],
+  ];
+  for (const [resultat, date, attendu] of cas) {
+    const l = lettre();
+    const { client, ecrits } = fauxClient(l);
+    const r = await noterAppel(client, "d1", { resultat, date }, AUJOURDHUI);
+    assert.equal(r.error, undefined, resultat);
+    assert.equal(ecrits.length, 1, "une seule écriture");
+    assert.deepEqual([l.status, l.sent_via, typeof l.sent_at], ["envoye", "telephone", "string"]);
+    for (const [k, v] of Object.entries(attendu)) assert.equal(l[k], v, `${resultat} : ${k}`);
+  }
+});
+
+test("j'ai appelé refusé : pas une lettre par téléphone, déjà notée, date manquante, enquête close, message commun", async () => {
+  const essai = async (l: Ligne, args: { resultat: unknown; date?: unknown }, readiness: Ligne = {}, messages: Ligne[] = []) => {
+    const { client, ecrits } = fauxClient(l, readiness, messages);
+    const r = await noterAppel(client, "d1", args, AUJOURDHUI);
+    assert.equal(ecrits.length, 0);
+    return r.error;
+  };
+  assert.equal(await essai(lettre({ channel: "courrier" }), { resultat: "repondu" }), "Cette lettre ne part pas par téléphone.");
+  assert.equal(await essai(lettre({ status: "envoye", sent_at: "x" }), { resultat: "repondu" }), "L'appel de cette lettre est déjà noté.");
+  assert.equal(await essai(lettre(), { resultat: "rappeler" }), "Choisissez une date à partir d'aujourd'hui.");
+  assert.equal(await essai(lettre(), { resultat: "autre" }), "Choisissez comment s'est passé l'appel.");
+  assert.equal(await essai(lettre(), { resultat: "repondu" }, { window_closed_on: "2026-11-10" }), "L'enquête est close : l'appel n'est plus à faire.");
+  assert.match((await essai(lettre(), { resultat: "repondu" }, {}, [{ id: "m1", project_id: "p1", status: "pret", company_ids: ["c1"] }])) ?? "", /message commun/);
+});

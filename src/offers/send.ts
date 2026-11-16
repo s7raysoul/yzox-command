@@ -117,6 +117,10 @@ async function recordSent(
   return error || !data?.length ? null : nextActionOn;
 }
 
+/** Erreur d'envoi après que le serveur a peut-être reçu l'e-mail : la marque reste, le patron vérifie avant de renvoyer. */
+export const ENVOI_INCERTAIN =
+  "Le serveur d'envoi a répondu une erreur après avoir peut-être reçu l'e-mail : vérifiez la copie dans votre boîte, puis répondez « Oui, il est parti » ou « Renvoyer ». Rien n'est reparti.";
+
 /** Le transport de l'e-mail (l'adresse de l'entreprise) ; les tests en passent un faux, jamais un envoi réel. */
 export type Transport = (companyId: string, email: { to: string; subject: string; text: string }) => Promise<unknown>;
 
@@ -197,6 +201,12 @@ export async function sendSavedDraft(
     await envoyer(draft.company_id, { to: draft.recipient_email, ...email });
   } catch (e) {
     const message = (e as Error).message;
+    // Erreur survenue après que le serveur d'envoi a peut-être reçu l'e-mail (src/mail/send.ts, momentDeLErreur) : la marque
+    // reste (« Envoi non confirmé », avec « Oui, il est parti » ou « Renvoyer ») ; jamais un second envoi sans vérifier.
+    if ((e as { moment?: unknown }).moment === "incertain") {
+      console.error("Envoi d'une offre : erreur après l'envoi possible, marque gardée", { draftId });
+      return { error: ENVOI_INCERTAIN };
+    }
     // Rien n'est parti : la réservation est relâchée (seulement la nôtre, reconnue à sa marque et à sa date). Un renvoi d'une
     // offre dont le premier envoi n'est pas confirmé garde la marque : aucun des deux envois n'est confirmé.
     const gardeMarque = renvoi && avant.send_error === ENVOI_EN_COURS;
