@@ -1,4 +1,4 @@
-import { parseSwissNumber } from "./numbers";
+import { parseSwissNumber, prixExact } from "./numbers";
 import type { EstimatePosition } from "./positions";
 
 // Les prix saisis dans le tableau du chiffrage (module pur). Chaque champ se rattache à son poste par sa feuille et sa ligne,
@@ -13,7 +13,8 @@ const PRIX_MAX = 1_000_000_000;
 
 /**
  * Les prix saisis (index du poste → prix, null = vide), d'après les champs « price_<clé> » du formulaire et la date « lu » du
- * chiffrage affiché ; une erreur en clair sinon (chiffrage refait, champ inconnu, prix illisible, ou négatif). Aucun champ inconnu n'est ignoré : il dit que le formulaire ne montre plus ce chiffrage.
+ * chiffrage affiché ; une erreur en clair sinon (chiffrage refait, champ inconnu, prix illisible, négatif ou à plus de 4
+ * décimales). Aucun champ inconnu n'est ignoré : il dit que le formulaire ne montre plus ce chiffrage.
  */
 export function lirePrixSaisis(
   positions: readonly EstimatePosition[],
@@ -36,6 +37,9 @@ export function lirePrixSaisis(
     const price = parseSwissNumber(valeur);
     if (price !== null && (Number.isNaN(price) || price < 0 || price > PRIX_MAX)) {
       return { error: `Prix invalide pour la position ${label} : indiquez un montant en CHF, par exemple 45.50.` };
+    }
+    if (price !== null && prixExact(price) !== price) {
+      return { error: `Prix de la position ${label} : 4 décimales au plus (par exemple 0.0245).` };
     }
     prices.set(i, price);
   }

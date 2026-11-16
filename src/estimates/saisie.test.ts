@@ -39,3 +39,13 @@ test("B3 : chiffrage refait entre-temps (autre date, ou un poste qui n'existe pl
   assert.deepEqual(lirePrixSaisis(postes, [["lu", LE], ["price_0", "10"]], LE), { error: CHIFFRAGE_REFAIT }, "l'ancien champ au rang");
   assert.equal(CHIFFRAGE_REFAIT, "Le chiffrage a été refait entre-temps : rechargez.");
 });
+
+test("B7 : plus de 4 décimales refusées ; 4 acceptées ; illisible ou négatif refusé comme avant", () => {
+  const postes = [poste(5)];
+  const un = (v: string) => lirePrixSaisis(postes, [["lu", LE], ["price_2-5", v]], LE);
+  assert.deepEqual(un("0.12345"), { error: "Prix de la position 1.5 : 4 décimales au plus (par exemple 0.0245)." });
+  assert.deepEqual(un("0.0245"), { prices: new Map([[0, 0.0245]]) });
+  assert.deepEqual(un("1'250.5"), { prices: new Map([[0, 1250.5]]) });
+  assert.match((un("-3") as { error: string }).error, /^Prix invalide pour la position 1\.5/);
+  assert.match((un("abc") as { error: string }).error, /^Prix invalide/);
+});
