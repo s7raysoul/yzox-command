@@ -20,9 +20,12 @@ test("consigne : pas de signature dans l'e-mail, des paragraphes, les libellés 
     assert.ok(SYSTEM_PROMPT.includes(`[à compléter : ${libelle}]`), libelle);
   }
   assert.match(SYSTEM_PROMPT, /un seul renseignement par crochet ; jamais « \[Téléphone\] », « \[Nom du signataire\] » ni « \[Nom, fonction, téléphone – à compléter\] »/);
-  // Les coordonnées « telles quelles » : seulement dans la lettre postale ; l'e-mail n'en porte aucune (aucune contradiction).
-  assert.match(SYSTEM_PROMPT, /- Dans cover_letter seulement \(la lettre postale\), où les coordonnées de l'entreprise sont attendues .* écris-la telle quelle/);
-  assert.equal(SYSTEM_PROMPT.match(/telle quelle/g)?.length, 1, "une seule fois, pour la lettre postale");
+  // Tour 8 : la lettre postale non plus n'a ni en-tête, ni coordonnées, ni signature (elles viennent de la fiche) ; une
+  // coordonnée seulement si une phrase doit vraiment la citer ; plus de phrase « coordonnées attendues » qui la contredise.
+  assert.match(SYSTEM_PROMPT, /Ni email_body ni cover_letter n'ont d'en-tête, de coordonnées de l'entreprise ni de signature dans leur texte : l'en-tête et la signature viennent de la fiche de l'entreprise\./);
+  assert.match(SYSTEM_PROMPT, /Seulement si une phrase doit vraiment citer une coordonnée de l'entreprise/);
+  assert.doesNotMatch(SYSTEM_PROMPT, /coordonnées de l'entreprise sont attendues/);
+  assert.match(SYSTEM_PROMPT, /formule de politesse\), et rien sous la formule de politesse\./);
   // Le reste ne change pas : pas de prix, pas d'invention.
   assert.match(SYSTEM_PROMPT, /Ne mentionne aucun prix, rabais ni montant d'offre/);
 });
@@ -43,4 +46,8 @@ test("consigne (décision du patron du 16.11.2026) : l'IA ne parle pas des pièc
   const phrase = "Ne parle pas des pièces jointes : écris seulement, sur une ligne à part, [à compléter : pièces jointes à l'offre].";
   assert.equal(SYSTEM_PROMPT.split(phrase).length - 1, 1, "une fois, dans les règles de l'offre");
   assert.ok(SYSTEM_PROMPT.indexOf(phrase) > SYSTEM_PROMPT.indexOf("Pour une OFFRE") && SYSTEM_PROMPT.indexOf(phrase) < SYSTEM_PROMPT.indexOf("Pour une PRISE DE CONTACT"));
+});
+
+test("aide-mémoire (tour 8) : à la première personne, des phrases à dire, sans numéro de dossier ni référence administrative", () => {
+  assert.match(SYSTEM_PROMPT, /à la première personne du pluriel \(« Nous sommes… »\) et faciles à dire à voix haute, sans numéro de dossier ni référence administrative/);
 });
