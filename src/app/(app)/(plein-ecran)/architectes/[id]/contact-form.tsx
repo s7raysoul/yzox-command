@@ -2,7 +2,7 @@
 
 import { Pencil } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { startTransition, useActionState, useEffect, useState } from "react";
+import { startTransition, useActionState, useState } from "react";
 import { Bouton } from "@/kit/bouton";
 import { Champ } from "@/kit/champ";
 import { useMessage } from "@/kit/message";
@@ -21,14 +21,16 @@ export function ContactForm({ architectId, nom, email, website, phone }: { archi
   const [cle, setCle] = useState(0);
   const router = useRouter();
   const montrer = useMessage();
-  const [state, formAction, pending] = useActionState<Etat, FormData>(updateArchitect.bind(null, architectId), null);
-
-  useEffect(() => {
-    if (pending || !state?.message || state.error) return;
-    setOuvert(false);
-    montrer(state.message);
-    router.refresh();
-  }, [state, pending, montrer, router]);
+  const [state, formAction, pending] = useActionState<Etat, FormData>(async (prev, formData) => {
+    const rendu = await updateArchitect(architectId, prev, formData);
+    // Enregistré : le panneau se ferme, le message le dit en bas de l'écran.
+    if (!rendu?.error) {
+      setOuvert(false);
+      if (rendu?.message) montrer(rendu.message);
+      router.refresh();
+    }
+    return rendu;
+  }, null);
 
   return (
     <>
