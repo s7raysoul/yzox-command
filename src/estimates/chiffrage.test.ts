@@ -277,8 +277,11 @@ test("S-1 : un échec après un chiffrage réussi se dit en tête, avec le fichi
   const attendu = `Le dernier chiffrage a échoué : Erreur du service d'IA (529) : réessayez. Ce tableau est celui de « Série (Essai).xlsx », chiffré le ${longDateTime(lueLe)}.`;
   assert.equal(texteDuDernierEchec(e), attendu);
   assert.equal(texteDuChiffrage(e, 15 * 60_000), attendu, "la même phrase pour les nouveaux écrans");
+  // Un nouveau chiffrage réussi vide le message (lettres_et_offres éteint « dernier_echec », 20261116230000).
+  await runEstimate(admin, { projectId: P, companyId: C, serieId: "s1" }, null, { rapprocher: rapprochementEssai });
+  assert.deepEqual([e.status, e.error, texteDuDernierEchec(e)], ["done", null, null], "réussi → échec → réussi : plus de message");
   // La lecture de la page (lue_le seul, sans la lecture entière) donne la même date.
-  assert.equal(texteDuDernierEchec({ status: "done", error: e.error, file_name: e.file_name, lue_le: lueLe }), attendu);
+  assert.equal(texteDuDernierEchec({ status: "done", error: "Le dernier chiffrage a échoué : Erreur du service d'IA (529) : réessayez.", file_name: "Série (Essai).xlsx", lue_le: lueLe }), attendu);
   // Sans lecture gardée (chiffrage d'avant) : la phrase sans la date.
   assert.equal(
     texteDuDernierEchec({ status: "done", error: "Le dernier chiffrage a échoué : Bibliothèque de prix vide.", file_name: "a.xlsx" }),
