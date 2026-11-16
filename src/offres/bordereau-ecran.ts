@@ -104,3 +104,13 @@ export function avecPoint(t: string): string {
   const net = t.trim().replace(/[.\s]+$/, "");
   return /[…?!]$/.test(net) ? net : `${net}.`;
 }
+
+/** Après le téléchargement du bordereau rempli (étape 14, point 10) : la trace sur l'offre et l'étape suivante. */
+export function apresTelechargement(le: string | null, dateCourte: (iso: string) => string | null): { trace: string; suite: string } | null {
+  if (!le) return null;
+  const quand = dateCourte(le);
+  return {
+    trace: `Bordereau téléchargé${quand ? ` le ${quand}` : ""}`,
+    suite: "Déposez-le chez l'adjudicateur, puis revenez noter : « J'ai déposé l'offre ».",
+  };
+}

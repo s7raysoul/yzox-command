@@ -15,7 +15,9 @@ import { cn } from "@/kit/cn";
 import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
 import { useMessage } from "@/kit/message";
 import { confirmerFeuille, relancerLeChiffrage } from "@/app/(app)/_bordereau/actions";
-import { compteFeuille, separerVides, texteOui } from "@/offres/bordereau-ecran";
+import { apresTelechargement, compteFeuille, separerVides, texteOui } from "@/offres/bordereau-ecran";
+import { noterBordereauTelecharge, useBordereauTelecharge } from "@/offres/telechargement-local";
+import { shortDate } from "@/lib/format";
 
 // « Voici où iront vos prix » (lot 4, étape 11), d'après la maquette corrigée (captures 40 à 46) : une feuille à la fois, la
 // colonne qui recevra les prix, un extrait du fichier tel qu'il est (en-têtes, sous-ligne, premiers postes, premier poste de
@@ -608,6 +610,7 @@ function EcranCompteRendu({ d }: { d: Extract<DonneesBordereau, { sorte: "apercu
   const ici = `/chantiers/${d.projectId}/offre/${d.companyId}/bordereau-rempli`;
   const cr = d.compteRendu;
   const feuilles = d.feuillesNommees;
+  const telecharge = apresTelechargement(useBordereauTelecharge(d.estimateId), (iso) => shortDate(iso));
   const reponseDe = (rang: number) => d.reponses.find((x) => x.rang === rang) ?? null;
   // Une feuille à « non » : la feuille de travail est proposée (sous son vrai nom, jamais comme le fichier à remettre).
   const unNon = feuilles.some((f) => reponseDe(f.rang)?.reponse === "non");
@@ -632,6 +635,8 @@ function EcranCompteRendu({ d }: { d: Extract<DonneesBordereau, { sorte: "apercu
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+        // La trace du téléchargement (dans ce navigateur, en attendant le serveur) et l'étape suivante, dites sur la page.
+        noterBordereauTelecharge(d.estimateId);
         montrer("Fichier téléchargé : ouvrez-le dans Excel sur l'ordinateur.");
       } catch {
         setRefus("Pas de réseau : le fichier n'a pas été téléchargé. Réessayez.");
@@ -810,6 +815,16 @@ function EcranCompteRendu({ d }: { d: Extract<DonneesBordereau, { sorte: "apercu
                 Relire le compte rendu
               </button>
             </div>
+          )}
+          {/* Téléchargé : l'étape suivante, et le chemin du retour à l'offre (étape 14, point 10). */}
+          {telecharge && !d.deposee && (
+            <section className="rounded-carte bg-action-douce p-4 text-action-texte">
+              <p className="text-courant font-bold">{telecharge.trace}</p>
+              <p className="mt-0.5 text-courant">{telecharge.suite}</p>
+              <Link href={d.offreHref} className={boutonClass({ large: true, className: "mt-3" })}>
+                Revenir à l&apos;offre
+              </Link>
+            </section>
           )}
           {telechargement && <section className="hidden rounded-carte bg-carte p-4 shadow-carte lg:block">{telechargement}</section>}
           {reponses}

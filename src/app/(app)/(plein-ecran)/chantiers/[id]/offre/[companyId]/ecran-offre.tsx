@@ -15,7 +15,7 @@ import { Pastille } from "@/kit/pastille";
 import { deNom } from "@/lettres/mots";
 import { formatChf } from "@/offers/outcomes";
 import { FACONS_DEPOT, gesteBordereau, texteFacon, texteReste } from "@/offres/bordereau";
-import { avecPoint, boutonDepot, origineDesPrix, texteAChiffrer, texteSerie } from "@/offres/bordereau-ecran";
+import { apresTelechargement, avecPoint, boutonDepot, origineDesPrix, texteAChiffrer, texteSerie } from "@/offres/bordereau-ecran";
 import { useBordereauTelecharge } from "@/offres/telechargement-local";
 import { formulaireCorrection } from "@/lettres/correction";
 import { shortDate } from "@/lib/format";
@@ -484,6 +484,7 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
   // « Remplir le bordereau de l'adjudicateur » quand il se remplit (l'écran « Voici où iront vos prix »).
   const relancer = relanceSeule || (!fige && (dernierEchec || b?.etat === "bloque" || b?.etat === "erreur"));
   const remplir = bordereauARemplir(d);
+  const telecharge = apresTelechargement(useBordereauTelecharge(b?.id ?? null), (iso) => shortDate(iso));
   return (
     <Carte
       id="bordereau"
@@ -507,9 +508,11 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
       {choisirDabord && !fige && d.series.length > 0 && <ChoisirLaSerie projectId={d.projectId} companyId={d.companyId} series={d.series} pour={d.entreprise.court} />}
       {remplir && (
         <div className="px-3.5 pb-3">
-          <Link href={`/chantiers/${d.projectId}/offre/${d.companyId}/bordereau-rempli`} className={boutonClass({ large: true })}>
+          {/* Déjà téléchargé (étape 14, point 10) : la trace, et le bouton n'est plus le principal (le dépôt de l'offre l'est). */}
+          {telecharge && <p className="pb-1.5 text-courant font-semibold text-action-texte">{telecharge.trace}</p>}
+          <Link href={`/chantiers/${d.projectId}/offre/${d.companyId}/bordereau-rempli`} className={boutonClass({ large: true, variante: telecharge || fige ? "secondaire" : "principal" })}>
             <TableProperties aria-hidden />
-            {fige ? "Voir le bordereau rempli" : "Remplir le bordereau de l'adjudicateur"}
+            {fige || telecharge ? "Voir le bordereau rempli" : "Remplir le bordereau de l'adjudicateur"}
           </Link>
           <p className="pt-1.5 text-center text-second text-encre-2">{fige ? "Offre déposée : il se lit seulement." : "Vous confirmez d'abord, feuille par feuille, où iront vos prix."}</p>
         </div>

@@ -62,3 +62,12 @@ test("étape 14 (9) : pas « saisis par vous » sans prix, et jamais « .. »", 
   assert.equal(avecPoint("Le chiffrage a échoué"), "Le chiffrage a échoué.");
   assert.equal(avecPoint("Chiffrage en cours…"), "Chiffrage en cours…");
 });
+
+test("étape 14 (10) : après le téléchargement, la trace et l'étape suivante", async () => {
+  const { apresTelechargement } = await import("./bordereau-ecran");
+  assert.equal(apresTelechargement(null, () => "16 nov."), null);
+  assert.deepEqual(apresTelechargement("2026-11-16T10:00:00Z", () => "16 nov."), {
+    trace: "Bordereau téléchargé le 16 nov.",
+    suite: "Déposez-le chez l'adjudicateur, puis revenez noter : « J'ai déposé l'offre ».",
+  });
+});
