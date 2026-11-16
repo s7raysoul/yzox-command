@@ -267,3 +267,20 @@ test("un refus 55000 de la base pendant « Remettre à trier » : sa phrase clai
   assert.deepEqual(r, { ok: false, message: "Une lettre est déjà partie (ou en cours d'envoi), ou un message commun ou un devis existe : la décision reste.", etape: "decision" });
   assert.deepEqual(fait, ["brouillons", "decision", "remettre"], "les lettres supprimées sont remises");
 });
+
+test("« Annuler la décision » (fiche) : ce qui sera supprimé, entreprise par entreprise", async () => {
+  const { suppressionsParEntreprise, texteSuppressionsParEntreprise } = await import("./reprise");
+  const s = (id: string) => signature({ id, updated_at: MODIF });
+  const liste = suppressionsParEntreprise({ brouillons: [s("l1"), s("o1"), s("l2")], messages: [s("m1")] }, [
+    { id: "l1", company_id: "cA", kind: "prise_de_contact", status: "brouillon" },
+    { id: "o1", company_id: "cB", kind: "offre", status: "pret" },
+    { id: "l2", company_id: "cB", kind: "prise_de_contact", status: "ignore" },
+    { id: "autre", company_id: "cC", kind: "prise_de_contact", status: "brouillon" },
+  ]);
+  const noms: Record<string, string> = { cA: "FS Plâtrerie", cB: "FS Carrelage" };
+  assert.equal(
+    texteSuppressionsParEntreprise(liste, (id) => noms[id]),
+    "Seront supprimés : la lettre en préparation de FS Plâtrerie ; l'offre en préparation et 1 lettre mise de côté de FS Carrelage ; le message commun.",
+  );
+  assert.equal(texteSuppressionsParEntreprise([], () => "x"), null);
+});

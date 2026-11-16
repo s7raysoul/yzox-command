@@ -24,6 +24,12 @@ export type ReadinessRow = {
   questions_ready: boolean;
   letter_ready: boolean;
   sendable: boolean;
+  /**
+   * Canal de la lettre (offer_drafts.channel), ajouté par l'appelant (draft_readiness ne le rend pas) : depuis la migration
+   * 20261115270000, la base juge le texte selon lui (courrier : la lettre seule ; téléphone : le texte de l'e-mail, qui tient
+   * lieu de ce qui se dit ; e-mail ou nul : comme avant), et les mots le suivent.
+   */
+  canal?: string | null;
 };
 
 export type DraftBlocker =
@@ -125,13 +131,17 @@ export function feuilleHref(companyId?: string | null) {
   return companyId ? `/entreprises/feuille?entreprise=${companyId}&depuis=a-valider` : FEUILLE_HREF;
 }
 
-function emptyWords(kind: ReadinessRow["kind"]) {
-  return kind === "offre" ? "la lettre d'accompagnement" : "le texte de l'e-mail";
+/** Le texte vide, dit selon la sorte et le canal : « la lettre d'accompagnement », « le texte de la lettre », « ce qu'il faut dire », « le texte de l'e-mail ». */
+export function emptyWords(kind: ReadinessRow["kind"], canal?: string | null) {
+  if (kind === "offre") return "la lettre d'accompagnement";
+  if (canal === "courrier") return "le texte de la lettre";
+  if (canal === "telephone") return "ce qu'il faut dire";
+  return "le texte de l'e-mail";
 }
 
 /**
  * Ligne « Il manque : … » de la lettre et son lien, lue sur lettreBlockers : « le destinataire » (prise de contact), « le
- * texte de l'e-mail » ; plusieurs causes en une phrase, le lien de la première. Fenêtre fermée, dans le lexique de l'échelle
+ * texte de l'e-mail » (« le texte de la lettre » par la poste, « ce qu'il faut dire » par téléphone) ; plusieurs causes en une phrase, le lien de la première. Fenêtre fermée, dans le lexique de l'échelle
  * du temps : « Délai d'offre passé le 30 oct. » (offre) ou « Enquête close le 30 oct. » (prise de contact), sans point ajouté,
  * car la lettre l'écrit en pastille (href mène au brouillon) ; message commun : « Un message commun part déjà pour ce
  * chantier. » et le lien du message. Les trous et la fiche ont leur propre ligne. null si rien de tout cela.
@@ -154,7 +164,7 @@ export function missingLine(
   const parts: { text: string; href: string }[] = [];
   for (const cause of causes) {
     if (cause.cause === "destinataire" && !ctx.enveloppe) parts.push({ text: "le destinataire", href: draftHref(target, "destinataire") });
-    if (cause.cause === "texte" && cause.empty) parts.push({ text: emptyWords(row.kind), href: draftHref(target, "texte") });
+    if (cause.cause === "texte" && cause.empty) parts.push({ text: emptyWords(row.kind, row.canal), href: draftHref(target, "texte") });
   }
   if (parts.length === 0) return null;
   return { text: `Il manque${NBSP}: ${joinFr(parts.map((p) => p.text))}`, href: parts[0].href };
@@ -316,9 +326,9 @@ export function feuVert(
 
   items.sort((a, b) => b.unblocked - a.unblocked || b.touched - a.touched);
 
-  // Envoi direct non réglé : ce qui peut partir (questions d'une offre, lettre d'une prise de contact) passe par la messagerie
-  // du patron. Information, en dernier.
-  const ready = rows.filter((r) => r.sendable && !withMail.has(r.company_id));
+  // Envoi direct non réglé : ce qui peut partir par e-mail (questions d'une offre, lettre d'une prise de contact) passe par la
+  // messagerie du patron. Information, en dernier. Une lettre par la poste ou par téléphone ne part jamais par e-mail.
+  const ready = rows.filter((r) => r.sendable && !withMail.has(r.company_id) && (!r.canal || r.canal === "email"));
   const mailless = [...new Set(ready.map((r) => r.company_id))].flatMap((id) => {
     const company = byId.get(id);
     return company ? [company] : [];

@@ -519,29 +519,32 @@ export const DEPUIS_LE_DERNIER_RECAP = "depuis le dernier récapitulatif";
 
 /**
  * Depuis quand le récapitulatif compte (module pur) : toujours depuis le récapitulatif précédent (`since`), aucun avis oublié
- * ni annoncé deux fois. Il dit « ce matin » quand ce n'est que la collecte de ce matin : faite, commencée après `since`, et
- * aucun autre lot qui a collecté entre les deux (une collecte lancée à la main la veille, un matin d'avant) ; sinon « depuis
- * le dernier récapitulatif ».
+ * ni annoncé deux fois. Il dit « ce matin » quand ce n'est que la collecte de ce matin (faite, commencée après `since`, aucun
+ * avis entré avant elle depuis `since`) ; c'est vrai aussi quand le lot du matin a échoué et qu'une collecte relancée à la
+ * main a réussi (la base rend alors son début) ; sinon « depuis le dernier récapitulatif ».
  */
 export function depuisDuRecap({
   since,
   collecte,
   debutDuMatin,
-  lotsAvant,
+  avisAvant,
   sansPrecedent = false,
   plafonne = false,
 }: {
   since: Date;
   collecte: EtatCollecte | null;
   debutDuMatin: string | null;
-  /** Lots de collecte qui ont collecté (pas arrêtés) entre since et le début de la collecte de ce matin. */
-  lotsAvant: number;
+  /**
+   * Avis entrés entre since et le début de la collecte de ce matin (la base : nouveaux depuis since, moins nouveaux du
+   * matin) : une collecte lancée à la main la veille, un matin d'avant. 0 : seule la collecte de ce matin compte.
+   */
+  avisAvant: number;
   /** Pas de récapitulatif précédent (le premier, ou un envoi de test) : since est 24 heures plus tôt. */
   sansPrecedent?: boolean;
   /** Le récapitulatif précédent est plus vieux qu'une semaine : since est le plafond de 7 jours. */
   plafonne?: boolean;
 }): Extract<Depuis, { sorte: "instant" }> {
-  const seulementLeMatin = collecte === "faite" && debutDuMatin !== null && new Date(debutDuMatin) >= since && lotsAvant === 0;
+  const seulementLeMatin = collecte === "faite" && debutDuMatin !== null && new Date(debutDuMatin) >= since && avisAvant === 0;
   return {
     sorte: "instant",
     instant: since.toISOString(),

@@ -313,3 +313,49 @@ const LIBELLES: Record<string, string> = {
   ecarte: "Écartés",
   perdu: "Perdus",
 };
+
+/** Ce que « Annuler la décision » supprime pour une entreprise (ou, entreprise nulle, un message commun). */
+export type SuppressionDe = { entreprise: string | null; lettres: number; offres: number; deCote: number };
+
+/**
+ * Ce qui sera supprimé, entreprise par entreprise (module pur) : les brouillons annoncés (identifiants du bilan) lus avec leur
+ * entreprise, et les messages communs à part. Une entreprise sans rien à supprimer n'y est pas.
+ */
+export function suppressionsParEntreprise(
+  annonces: { brouillons: readonly string[]; messages: readonly string[] },
+  brouillons: readonly { id: string; company_id: string; kind: string; status: string }[],
+): SuppressionDe[] {
+  const ids = new Set(annonces.brouillons.map((s) => s.split("|")[0]));
+  const par = new Map<string, SuppressionDe>();
+  for (const b of brouillons) {
+    if (!ids.has(b.id)) continue;
+    const e = par.get(b.company_id) ?? { entreprise: b.company_id, lettres: 0, offres: 0, deCote: 0 };
+    if (b.status === "ignore") e.deCote++;
+    else if (b.kind === "offre") e.offres++;
+    else e.lettres++;
+    par.set(b.company_id, e);
+  }
+  const sortie = [...par.values()];
+  if (annonces.messages.length > 0) sortie.push({ entreprise: null, lettres: annonces.messages.length, offres: 0, deCote: 0 });
+  return sortie;
+}
+
+/**
+ * « Seront supprimées : la lettre en préparation de FS Plâtrerie ; l'offre en préparation et 1 lettre mise de côté de FS
+ * Carrelage ; le message commun. » ; null s'il n'y a rien.
+ */
+export function texteSuppressionsParEntreprise(liste: readonly SuppressionDe[], nom: (companyId: string) => string): string | null {
+  const morceaux = liste.flatMap((s) => {
+    if (s.entreprise === null) return [s.lettres > 1 ? `les ${s.lettres} messages communs` : "le message commun"];
+    const parties = [
+      s.lettres > 0 ? (s.lettres > 1 ? `${s.lettres} lettres en préparation` : "la lettre en préparation") : null,
+      s.offres > 0 ? (s.offres > 1 ? `${s.offres} offres en préparation` : "l'offre en préparation") : null,
+      s.deCote > 0 ? (s.deCote > 1 ? `${s.deCote} lettres mises de côté` : "1 lettre mise de côté") : null,
+    ].filter((p): p is string => p !== null);
+    if (parties.length === 0) return [];
+    const quoi = parties.length === 1 ? parties[0] : `${parties.slice(0, -1).join(", ")} et ${parties[parties.length - 1]}`;
+    return [`${quoi} de ${nom(s.entreprise)}`];
+  });
+  if (morceaux.length === 0) return null;
+  return `Seront supprimés : ${morceaux.join(" ; ")}.`;
+}

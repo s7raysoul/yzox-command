@@ -25,11 +25,3 @@ test("gardé pour qui, et écarté pour tout le monde", () => {
   assert.equal(decidePourTous([], "ecarter"), false);
 });
 
-test("« Annuler la décision » dit pour qui il annule", async () => {
-  const { porteeAnnulation } = await import("./decisions-lues");
-  const nom = (id: string) => ({ a: "FS Sanitaire et Chauffage", b: "FS Plâtrerie et Peinture" })[id] ?? null;
-  assert.equal(porteeAnnulation([], nom), null);
-  assert.equal(porteeAnnulation([l("a", "ecarter")], nom), "pour FS Sanitaire et Chauffage");
-  assert.equal(porteeAnnulation([l("a", "ecarter"), l("b", "garder")], nom), "pour FS Sanitaire et Chauffage et FS Plâtrerie et Peinture");
-  assert.equal(porteeAnnulation([l(null, "garder", ["a"]), l("b", "ecarter")], nom), "pour tout le groupe");
-});

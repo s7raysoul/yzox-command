@@ -31,8 +31,11 @@ test("garder pour une entreprise : tri_decider avec elle seule ; le geste revien
   });
   const r = await deciderTri(c, { projectId: P, companyIds: [A], decision: "garder" });
   assert.deepEqual(appels, [{ nom: "tri_decider", args: { p_project_id: P, p_company_ids: [A], p_decision: "garder" } }]);
-  assert.equal(r.ok && r.geste, G);
-  assert.deepEqual(r.ok && r.lignes, [{ companyId: A, decision: "garder", avant: null, brouillonsEcartes: 0 }]);
+  assert.ok(r.ok && !("toutLaisse" in r));
+  assert.equal(r.geste, G);
+  assert.deepEqual(r.lignes, [{ companyId: A, decision: "garder", avant: null, brouillonsEcartes: 0 }]);
+  // Réponse d'avant la 270000 (sans ecrites) : toutes les entreprises des lignes sont écrites.
+  assert.deepEqual([r.ecrites, r.laissees], [[A], []]);
 });
 
 test("écarter pour tout le groupe et plus tard : motif, précision, date ou permis passent tels quels", async () => {
@@ -77,6 +80,8 @@ test("une réponse abîmée n'est jamais prise pour un geste écrit", () => {
     decidedAt: "x",
     inchange: true,
     lignes: [{ companyId: A, decision: "garder", avant: { pour: "chantier", decision: "non_retenue", decidedBy: null, decidedAt: "y" }, brouillonsEcartes: 0 }],
+    ecrites: [A],
+    laissees: [],
   });
 });
 
@@ -112,4 +117,30 @@ test("retrait refusé (55000) avec un message commun encore ouvert : « Écartez
     }) as never;
   assert.deepEqual(await retirerDecisionTri(avec([{ id: "m1" }]), P, null), { ok: false, error: ECARTEZ_LE_MESSAGE_COMMUN, code: "55000" });
   assert.deepEqual(await retirerDecisionTri(avec([]), P, A), { ok: false, error: RESTE, code: "55000" });
+});
+
+test("sans écraser (270000) : p_sans_ecraser passe ; ecrites et laissees reviennent ; toutes laissées : rien d'écrit, pas de geste", async () => {
+  const une = client({
+    data: { geste: G, decided_at: "x", inchange: false, lignes: [{ company_id: A, decision: "garder", avant: null, brouillons_ecartes: 0 }], ecrites: [A], laissees: [B] },
+  });
+  const r = await deciderTri(une.c, { projectId: P, companyIds: [A, B], decision: "garder", sansEcraser: true });
+  assert.deepEqual(une.appels[0].args, { p_project_id: P, p_company_ids: [A, B], p_decision: "garder", p_sans_ecraser: true });
+  assert.ok(r.ok && !("toutLaisse" in r));
+  assert.deepEqual([r.ecrites, r.laissees], [[A], [B]]);
+  const toutes = client({ data: { geste: null, decided_at: null, inchange: false, lignes: [], ecrites: [], laissees: [A, B] } });
+  assert.deepEqual(await deciderTri(toutes.c, { projectId: P, companyIds: [A, B], decision: "ecarter", reason: "trop_loin", sansEcraser: true }), {
+    ok: true,
+    toutLaisse: true,
+    laissees: [A, B],
+  });
+  // Sans le paramètre (une seule entreprise visée) : rien n'est envoyé de plus.
+  const seule = client({ data: { geste: G, decided_at: "x", lignes: [] } });
+  await deciderTri(seule.c, { projectId: P, companyIds: [A], decision: "plus_tard", snoozeUntil: "2026-12-01" });
+  assert.equal("p_sans_ecraser" in seule.appels[0].args, false);
+});
+
+test("sans écraser seulement quand le geste vise plusieurs entreprises", async () => {
+  const { sansEcraserPour } = await import("./gestes");
+  assert.equal(sansEcraserPour([A]), false);
+  assert.equal(sansEcraserPour([A, B]), true);
 });
