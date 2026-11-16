@@ -173,11 +173,16 @@ test("retirer : la signature et le saut de ligne qui la précède disparaissent,
 
 test("relire une ligne de draft_holes : champs connus, libellé vide en null", () => {
   const ligne = { champ: "cover_letter", indice: null, rang: 2, ordre: 7, jeton: "[à compléter]", libelle: null, contexte: "Nous sommes basés à ", champ_fiche: "localite" };
-  assert.deepEqual(lireTrou({ ...ligne, draft_id: "d" }), { ...ligne });
+  assert.deepEqual(lireTrou({ ...ligne, draft_id: "d" }), { ...ligne, zone: null });
+  // La zone rendue par la base (20261116130000) ; inconnue : null.
+  assert.equal(lireTrou({ ...ligne, zone: "signature" })?.zone, "signature");
+  assert.equal(lireTrou({ ...ligne, zone: "en-tete" })?.zone, null);
+  // Les champs de la carte que la base relie depuis le lot 4 : le trou n'est plus perdu.
+  for (const c of ["raison_sociale", "adresse", "npa_localite", "fonction"]) assert.equal(lireTrou({ ...ligne, champ_fiche: c })?.champ_fiche, c);
   assert.equal(lireTrou({ ...ligne, libelle: "  " })?.libelle, null);
   assert.equal(lireTrou({ ...ligne, indice: 0, champ: "questions" })?.indice, 0);
   assert.equal(lireTrou({ ...ligne, champ: "internal_notes" }), null);
-  assert.equal(lireTrou({ ...ligne, champ_fiche: "adresse" }), null);
+  assert.equal(lireTrou({ ...ligne, champ_fiche: "site" }), null);
   assert.equal(lireTrou({ ...ligne, rang: 0 }), null);
   assert.equal(lireTrou({ ...ligne, indice: -1 }), null);
   assert.equal(lireTrou(null), null);

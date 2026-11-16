@@ -52,21 +52,68 @@ const sansAccents = (s: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-// Libellés des trous (après « [à compléter : … »), sans accents ni majuscules. La base relie déjà téléphone, e-mail, localité,
-// signataire et signature (content_holes.champ_fiche) ; les autres se reconnaissent ici, sur le libellé exact.
-const PAR_LIBELLE: [RegExp, ChampLettre][] = [
-  [/^(raison sociale|raison sociale de l'entreprise|nom de l'entreprise|nom de la societe|denomination)$/, "raison_sociale"],
-  [/^(adresse|adresse de l'entreprise|adresse postale|adresse postale de l'entreprise|localite et adresse|localite et adresse de l'entreprise)$/, "adresse"],
-  [/^(npa|code postal|numero postal|npa et localite|code postal et localite|numero postal et localite)$/, "npa_localite"],
-  [/^(localite|localite de base|ville|localite de l'entreprise)$/, "localite"],
+// Libellés des trous (après « [à compléter : … »), sans accents ni majuscules. Sans équivoque : ils ne peuvent désigner que
+// l'entreprise qui écrit (« raison sociale », « téléphone », « adresse de l'entreprise »…).
+const NON_AMBIGUS: [RegExp, ChampLettre][] = [
+  [/^(raison sociale|raison sociale de l'entreprise|nom de l'entreprise)$/, "raison_sociale"],
+  [/^(adresse de l'entreprise|adresse postale de l'entreprise|localite et adresse de l'entreprise)$/, "adresse"],
+  [/^(npa|code postal|numero postal|npa et localite|code postal et localite|numero postal et localite) de l'entreprise$/, "npa_localite"],
+  [/^(localite de base|localite de l'entreprise)$/, "localite"],
   [/^(telephone|tel\.?|numero de telephone|telephone de l'entreprise)$/, "telephone"],
   [/^(e-?mail|adresse e-?mail|courriel|e-?mail de l'entreprise)$/, "email"],
   [/^(signataire|nom du signataire)$/, "signataire"],
-  [/^(fonction|fonction du signataire|titre du signataire)$/, "fonction"],
+  [/^(fonction du signataire|titre du signataire)$/, "fonction"],
   [/^(activites?|activites de l'entreprise|domaines? d'activite|domaine d'activite)$/, "activites"],
   [/^(corps de metiers?|metiers?|corps de metier concernes?|specialites?|corps d'etat)$/, "metier"],
-  [/^(site web|site internet|site)$/, "site"],
+  [/^(site web|site internet)$/, "site"],
 ];
+// Libellés qui peuvent aussi désigner le chantier (son adresse, sa commune, la fonction d'un interlocuteur) : repris seulement
+// quand la base les relie et les place dans la signature, ou quand la phrase parle de l'entreprise (« basée à … »).
+const AMBIGUS: [RegExp, ChampLettre][] = [
+  [/^(nom de la societe|denomination)$/, "raison_sociale"],
+  [/^(adresse|adresse postale|localite et adresse)$/, "adresse"],
+  [/^(npa|code postal|numero postal|npa et localite|code postal et localite|numero postal et localite)$/, "npa_localite"],
+  [/^(localite|ville)$/, "localite"],
+  [/^fonction$/, "fonction"],
+];
+// Ce qui précède le trou et dit que la phrase parle de l'entreprise elle-même.
+const DIT_L_ENTREPRISE: Partial<Record<ChampLettre, RegExp>> = {
+  localite: /\bbase(e|s|es)? a\s*$/,
+  telephone: /\bnous (joindre|atteindre|appeler) au\s*$/,
+  email: /\bnous\b[^.]{0,60}\b(e-?mail|courriel)\s*(a|:)?\s*$/,
+  signataire: /\b(signataire|votre interlocuteur|votre contact)\s*:?\s*$/,
+};
+// Ce qui précède le trou et dit qu'il s'agit du chantier ou d'un tiers : le trou reste, quel que soit son libellé.
+const DIT_LE_CHANTIER = /\b(l'adresse|situee?s?|sise?s?|parcelle|chantier|projet|requerants?|architectes?|proprietaires?|maitre d'ouvrage|maitre de l'ouvrage|commune)\b[^.]{0,25}$/;
+
+/**
+ * Le champ de la carte que demande un trou, seulement quand il désigne sans doute l'entreprise ; null dans le doute (le trou
+ * reste à compléter à la main). Oui : un libellé sans équivoque ; un libellé ou un trou sans libellé que la base relie à la
+ * carte (champ_fiche) et place dans la signature ; un libellé qui peut désigner le chantier dans une phrase qui parle de
+ * l'entreprise (« basée à [localité] »). Jamais quand ce qui précède parle du chantier ou d'un tiers (« situé à l'adresse … »,
+ * « téléphone de l'architecte : … »).
+ */
+export function champCarteDuTrou(trou: Pick<Trou, "champ_fiche" | "libelle"> & Partial<Pick<Trou, "contexte" | "zone">>): ChampLettre | null {
+  const libelle = trou.libelle ? sansAccents(trou.libelle) : "";
+  const avant = sansAccents(trou.contexte ?? "");
+  const sur = NON_AMBIGUS.find(([re]) => re.test(libelle))?.[1] ?? null;
+  // « par e-mail à l'adresse [à compléter : e-mail] » : « l'adresse » y est celle de l'e-mail.
+  const chantier = DIT_LE_CHANTIER.test(sur === "email" ? avant.replace(/l'adresse\s*$/, "") : avant);
+  if (chantier) return null;
+  if (sur) return sur;
+  const relieEnSignature = trou.champ_fiche && trou.champ_fiche !== "signature" && trou.zone === "signature" ? trou.champ_fiche : null;
+  const ditLEntreprise = (champ: ChampLettre) => DIT_L_ENTREPRISE[champ]?.test(avant) ?? false;
+  if (libelle) {
+    const douteux = AMBIGUS.find(([re]) => re.test(libelle))?.[1] ?? null;
+    if (douteux) return relieEnSignature === douteux || ditLEntreprise(douteux) ? douteux : null;
+    // Un autre libellé : seulement si la base le relie, dans la signature (la signature elle-même n'a pas de valeur).
+    return trou.champ_fiche === "signature" ? "signature" : relieEnSignature;
+  }
+  // Sans libellé : la base le relie d'après ce qui précède ; repris dans la signature, ou quand la phrase parle de l'entreprise.
+  if (trou.champ_fiche === "signature") return "signature";
+  if (!trou.champ_fiche) return null;
+  return relieEnSignature ?? (ditLEntreprise(trou.champ_fiche) ? trou.champ_fiche : null);
+}
 
 /**
  * Ce que le report remplace (accord du patron du 16.11.2026, « Oui, dans les lettres pas parties ») : seuls les trous qui
@@ -74,14 +121,6 @@ const PAR_LIBELLE: [RegExp, ChampLettre][] = [
  * fonction. Activités, corps de métier, site web et signature restent à compléter à la main (hors de cet accord).
  */
 export const CHAMPS_REPRIS: readonly ChampLettre[] = ["raison_sociale", "adresse", "npa_localite", "localite", "telephone", "email", "signataire", "fonction"];
-
-/** Le champ de la carte que demande un trou : celui que la base a relié, sinon son libellé exact ; null pour un trou du chantier. */
-export function champCarteDuTrou(trou: Pick<Trou, "champ_fiche" | "libelle">): ChampLettre | null {
-  if (trou.champ_fiche) return trou.champ_fiche;
-  const libelle = trou.libelle ? sansAccents(trou.libelle) : "";
-  if (!libelle) return null;
-  return PAR_LIBELLE.find(([re]) => re.test(libelle))?.[1] ?? null;
-}
 
 /** La valeur de la carte pour ce champ ; null si la fiche ne l'a pas. La signature n'a pas de valeur : son trou est retiré. */
 export function valeurPourLettre(champ: ChampLettre, fiche: FicheCarte): string | null {

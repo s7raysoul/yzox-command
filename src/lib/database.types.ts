@@ -1467,7 +1467,7 @@ isOneToOne: true
                            },
 "content_holes":
 { Args: { "p_canal"?: string,"p_content": Json,"p_kind": string }; Returns: {
-              "champ": string,"champ_fiche": string,"contexte": string,"indice": number,"jeton": string,"libelle": string,"ordre": number,"rang": number
+              "champ": string,"champ_fiche": string,"contexte": string,"indice": number,"jeton": string,"libelle": string,"ordre": number,"rang": number,"zone": string
             }[]
                            },
 "content_texts":
@@ -1494,7 +1494,7 @@ isOneToOne: true
                            },
 "draft_holes":
 { Args: { "p_draft"?: string }; Returns: {
-              "champ": string,"champ_fiche": string,"company_id": string,"contexte": string,"draft_id": string,"indice": number,"jeton": string,"libelle": string,"ordre": number,"project_id": string,"rang": number
+              "champ": string,"champ_fiche": string,"company_id": string,"contexte": string,"draft_id": string,"indice": number,"jeton": string,"libelle": string,"ordre": number,"project_id": string,"rang": number,"zone": string
             }[]
                            },
 "draft_readiness":
