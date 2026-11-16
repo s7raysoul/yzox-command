@@ -120,3 +120,9 @@ export function devisDuMatin(p: DevisParEtat): DevisDuMatin {
 export function texteDuLien(numero: string, totalTTC: number, lien: string) {
   return `Bonjour, voici notre devis n° ${numero}${totalTTC ? ` (CHF ${formatAmount(totalTTC)} TVA comprise)` : ""}. Vous pouvez le lire et le signer ici : ${lien}`;
 }
+
+/** Le lien « tel: » d'un numéro tapé (« 032 000 11 22 », « +41 79… ») ; null sans chiffres utilisables. */
+export function lienTelephone(numero: string | null | undefined): string | null {
+  const n = (numero ?? "").replace(/[^\d+]/g, "");
+  return n.replace(/\D/g, "").length >= 6 ? `tel:${n}` : null;
+}

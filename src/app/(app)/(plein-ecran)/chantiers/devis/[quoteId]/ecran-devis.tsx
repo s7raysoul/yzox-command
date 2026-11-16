@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, Check, ChevronRight, CircleAlert, Contact, Copy, Ellipsis, Eye, FileDown, FileSpreadsheet, LoaderCircle, Lock, MapPin, Plus, ReceiptText, Repeat, Share2, Sparkles, Trash2, UserRound } from "lucide-react";
+import { Archive, Check, ChevronRight, CircleAlert, Contact, Copy, Ellipsis, Eye, FileDown, FileSpreadsheet, LoaderCircle, Lock, MapPin, Phone, Plus, ReceiptText, Repeat, Share2, Sparkles, Trash2, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { copierLeDevis, preparerLaRelance } from "@/app/(app)/_devis/actions";
@@ -9,7 +9,7 @@ import { AutoRefresh } from "@/app/(app)/(coque)/entreprises/[id]/devis/[quoteId
 import { formatAmount } from "@/estimates/numbers";
 import { longDate } from "@/lib/format";
 import { BarreActions } from "@/kit/barre-actions";
-import { Bouton, BoutonRond } from "@/kit/bouton";
+import { Bouton, BoutonLien, BoutonRond } from "@/kit/bouton";
 import { Carte } from "@/kit/carte";
 import { Champ, ZoneTexte } from "@/kit/champ";
 import { cn } from "@/kit/cn";
@@ -19,7 +19,7 @@ import { Option, OptionLien, Panneau } from "@/kit/panneau";
 import { Pastille } from "@/kit/pastille";
 import { Repli } from "@/kit/repli";
 import { nomDuClient } from "@/quotes/ecriture";
-import { MOT_CORRIGE, MOT_ENVOI_A_CONFIRMER, MOTS_ETAT, phrasePerdu, remarqueLisible } from "@/quotes/etat-devis";
+import { lienTelephone, MOT_CORRIGE, MOT_ENVOI_A_CONFIRMER, MOTS_ETAT, phrasePerdu, remarqueLisible } from "@/quotes/etat-devis";
 import type { EtatDuDevis as EtatDevis } from "@/quotes/par-etat";
 import { enregistrerLeDevis } from "./actions";
 import { PanneauPoste } from "./panneau-poste";
@@ -83,6 +83,7 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
     ouvrirRelance && envoi.relance ? "relance" : null,
   );
   const abandon = useAbandon(devis);
+  const [refusRelance, setRefusRelance] = useState<{ texte: string; telephone: string | null } | null>(null);
   const [raison, setRaison] = useState<string | null>(null);
   // Un devis parti : la première correction demande d'abord (choix 2 A du patron) ; la réponse vaut pour la page ouverte.
   const [correctionAcceptee, setCorrectionAcceptee] = useState(false);
@@ -516,7 +517,8 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
                 if (envoi.relance) return setPanneau("relance");
                 demarrer(async () => {
                   const r = await preparerLaRelance(devis.id);
-                  if (r.error) return montrer(r.error);
+                  // Sans e-mail (ou autre refus) : le refus en clair, et « L'appeler » quand son numéro est connu.
+                  if (r.error) return setRefusRelance({ texte: r.error, telephone: r.telephone ?? client.telephone.trim() ?? null });
                   montrer(r.message ?? "La relance est prête : relisez-la avant de l'envoyer.", { suivre: true });
                   // La page relue l'ouvre aussitôt (?relance=1).
                   router.replace(`/chantiers/devis/${devis.id}?relance=1`);
@@ -661,6 +663,21 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
           </Bouton>
           <Bouton large variante="secondaire" onClick={() => setPanneau(null)}>
             Le garder
+          </Bouton>
+        </div>
+      </Panneau>
+
+      <Panneau ouvert={refusRelance !== null} onFermer={() => setRefusRelance(null)} titre="Relancer le client" intro={refusRelance?.texte}>
+        <div className="flex flex-col gap-2">
+          {refusRelance && lienTelephone(refusRelance.telephone) ? (
+            <BoutonLien href={lienTelephone(refusRelance.telephone)!} icone={Phone} large>
+              L&apos;appeler : {refusRelance.telephone}
+            </BoutonLien>
+          ) : (
+            <p className="text-courant text-encre-2">Son numéro n&apos;est pas connu : ajoutez-le dans « Client » pour pouvoir l&apos;appeler d&apos;ici.</p>
+          )}
+          <Bouton large variante="secondaire" onClick={() => setRefusRelance(null)}>
+            Plus tard
           </Bouton>
         </div>
       </Panneau>

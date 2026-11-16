@@ -57,3 +57,11 @@ test("la raison d'un abandon : sur la page du devis perdu et dans la liste", asy
   const l = { etat: "perdu", aFinir: null, questions: 0, perduLe: "2026-11-06T10:00:00Z", raisonPerte: "Pas de réponse" } as never;
   assert.equal(etatLigneDevis(l, "2026-11-17").texte, "Perdu le 6 nov. · Pas de réponse");
 });
+
+test("relancer sans e-mail : « L'appeler » seulement avec un numéro utilisable", async () => {
+  const { lienTelephone } = await import("./etat-devis");
+  assert.equal(lienTelephone("032 000 11 22"), "tel:0320001122");
+  assert.equal(lienTelephone("+41 79 000 00 00"), "tel:+41790000000");
+  assert.equal(lienTelephone(""), null);
+  assert.equal(lienTelephone(null), null);
+});
