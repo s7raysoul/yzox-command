@@ -1,13 +1,8 @@
-import { MapPinOff } from "lucide-react";
+import { MapPinOff, TriangleAlert } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { LIEN_TOUTES, entrepriseAffichee, entrepriseDuLien } from "@/companies/choix";
 import { getChoix, getEntreprisesActives } from "@/companies/choix-serveur";
-import { ButtonLink } from "@/components/ui/button";
-import { EmptyState } from "@/components/ui/empty-state";
-import { FilterTabs } from "@/components/ui/filter-tabs";
-import { Notice } from "@/components/ui/notice";
-import { Panel } from "@/components/ui/panel";
 import { addDays } from "@/documents/status";
 import { formatCount } from "@/estimates/numbers";
 import { requireUser } from "@/lib/auth";
@@ -17,15 +12,20 @@ import { displayHeading } from "@/lib/sentence-case";
 import { lv95ToWgs84 } from "@/lib/swiss-coords";
 import { UUID_RE } from "@/lib/validation";
 import { cantonMarks, communeMarks, toTuple, topCommunes, type AreaMark, type MapPoint } from "@/map/territory";
-import { PageHeader } from "../page-header";
+import { BoutonLien } from "@/kit/bouton";
+import { Carte } from "@/kit/carte";
+import { EtatVide } from "@/kit/etat-vide";
 import { EntrepriseLien } from "@/app/(app)/shell/entreprise-choix";
-import { ofName } from "@/app/(app)/tri/labels";
-import { MapFilters } from "./map-filters";
-import { MapLoader } from "./map-loader";
-import { TopCommunes } from "./top-communes";
+import { CarteEtCommunes } from "./carte-et-communes";
+import { FiltresCarte } from "./filtres";
+import { phraseCarte, phraseFiltres } from "./phrases";
 import type { MapBase, MapFocus } from "./types";
 
 export const metadata: Metadata = { title: "Carte" };
+
+// Carte (lot 7a). On y vient voir où sont les chantiers : la carte d'abord, les communes qui en ont le plus à côté (un appui y
+// amène la carte), les filtres en pilules (ordinateur) ou dans un panneau (téléphone). Chaque nombre vient des points de la
+// carte (map_points), jamais d'une autre lecture. Les appels d'offres simap n'ont pas de position : la page le dit.
 
 const KINDS = [
   { code: "enquete", label: "Mises à l'enquête" },
@@ -152,193 +152,141 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
   const focus: MapFocus | null = around?.lat != null && around.lon != null ? { lat: around.lat, lon: around.lon } : null;
 
   const filters: Filters = { lien: lien ?? undefined, type: kind, canton, periode: days === DEFAULT_PERIOD ? undefined : String(days), tous: withPossible ? "1" : undefined };
-  // Liens vers Projets (communes les plus actives, « Voir la liste des projets ») : l'entreprise du lien ; autour d'un chantier
-  // avec une entreprise choisie, « toutes », pour que Projets compte ce que la carte montre.
-  const lienProjets = aroundId ? (sansAutour ? LIEN_TOUTES : undefined) : (lien ?? undefined);
-  const dansLaListe = company ? `Dans la liste ${ofName(company.short)}.` : null;
   const position = company?.base_east != null && company.base_north != null ? lv95ToWgs84(company.base_east, company.base_north) : null;
   const base: MapBase | null =
     company && position
       ? { ...position, label: company.base_label ?? company.base_locality ?? company.name, radiusKm: company.radius_km }
       : null;
-  const plural = shown > 1 ? "s" : "";
   const kindLabel = KINDS.find((k) => k.code === kind)?.label;
   const cantonLabel = CANTONS.find((c) => c.code === canton)?.label;
-  // L'entreprise n'est plus un filtre de la page (choix de l'appareil ou lien) : elle ne compte pas.
+  // L'entreprise n'est pas un filtre de la page (choix de l'appareil ou lien) : elle ne compte pas.
   const activeFilters = [kind, canton, days !== DEFAULT_PERIOD ? days : null].filter(Boolean).length;
-  // Téléphone : les filtres actifs en une phrase au-dessus de la carte.
-  const filterSentence = [
-    company?.name ?? "Toutes les entreprises",
-    kindLabel?.toLowerCase() ?? "tous les types",
-    cantonLabel ?? "tous les cantons",
-    `publiés depuis ${days} jours`,
-  ].join(", ");
+  const groupes = [
+    {
+      label: "Sorte",
+      choix: [
+        { href: filterHref(filters, { type: undefined }), texte: "Toutes", pris: !kind },
+        ...KINDS.map((k) => ({ href: filterHref(filters, { type: k.code }), texte: k.label, pris: kind === k.code })),
+      ],
+    },
+    {
+      label: "Canton",
+      choix: [
+        { href: filterHref(filters, { canton: undefined }), texte: "Tous", pris: !canton },
+        ...CANTONS.map((c) => ({ href: filterHref(filters, { canton: c.code }), texte: c.label, pris: canton === c.code })),
+      ],
+    },
+    {
+      label: "Publiés depuis",
+      choix: PERIODS.map((p) => ({ href: filterHref(filters, { periode: p === DEFAULT_PERIOD ? undefined : String(p) }), texte: `${p} jours`, pris: p === days })),
+    },
+  ];
 
   return (
-    <div className="space-y-6 lg:space-y-8">
-      <PageHeader
-        title="Carte des projets"
-        description={[`${formatCount(shown)} projet${plural}`, company && `pertinent${plural} pour ${company.name}`, `publié${plural} ces ${days} derniers jours.`]
-          .filter(Boolean)
-          .join(" ")}
-      />
-      {aroundId
-        ? sansAutour && <p className="-mt-3 text-small text-muted lg:-mt-5">Autour de ce chantier{"\u00a0"}: toutes les entreprises.</p>
-        : lien && <EntrepriseLien lien={lien} sansLien={filterHref(filters, { lien: undefined })} />}
+    <div className="space-y-3.5 lg:space-y-5">
+      <header className="px-1 pt-1 lg:pt-0">
+        <h1 className="text-titre">Carte</h1>
+        <p className="mt-0.5 text-courant text-encre-2">
+          {company ? (
+            <>
+              {"Pour "}
+              <b className="font-bold text-encre">{company.name}</b>
+            </>
+          ) : (
+            "Toutes les entreprises"
+          )}
+          {aroundId && sansAutour ? " (autour de ce chantier : toutes les entreprises)" : ""}
+        </p>
+        <p className="mt-2 text-courant font-semibold text-encre">{phraseCarte(shown, days, withPossible && Boolean(company))}</p>
+      </header>
+      {!aroundId && lien && <EntrepriseLien lien={lien} sansLien={filterHref(filters, { lien: undefined })} />}
 
-      {/* Téléphone et tablette : un bouton « Filtres » et une phrase ; la carte reste sur le premier écran. */}
-      <div className="flex items-center gap-3 lg:hidden">
-        <MapFilters
-          values={{ lien: lien ?? "", type: kind ?? "", canton: canton ?? "", periode: String(days), tous: withPossible && company != null }}
-          activeCount={activeFilters}
-          defaultPeriod={String(DEFAULT_PERIOD)}
-          kinds={KINDS.map((k) => ({ value: k.code, label: k.label }))}
-          cantons={CANTONS.map((c) => ({ value: c.code, label: c.label }))}
-          periods={PERIODS.map((p) => ({ value: String(p), label: `${p} jours` }))}
-        />
-        <p className="min-w-0 text-small text-muted">{filterSentence}.</p>
-      </div>
-
-      <div className="max-lg:hidden">
-        {/* Ordinateur : type, canton et période sur une rangée. */}
-        <div className="flex flex-row flex-wrap gap-x-10 gap-y-3">
-          <FilterTabs
-            label="Filtrer par type"
-            tabs={[
-              { href: filterHref(filters, { type: undefined }), label: "Tous les types", active: !kind },
-              ...KINDS.map((k) => ({ href: filterHref(filters, { type: k.code }), label: k.label, active: kind === k.code })),
-            ]}
-          />
-          <FilterTabs
-            label="Filtrer par canton"
-            tabs={[
-              { href: filterHref(filters, { canton: undefined }), label: "Tous les cantons", active: !canton },
-              ...CANTONS.map((c) => ({ href: filterHref(filters, { canton: c.code }), label: c.label, active: canton === c.code })),
-            ]}
-          />
-          <div className="flex items-end gap-3">
-            <span className="pb-2.5 text-small text-muted" aria-hidden>
-              Publiés depuis
-            </span>
-            <FilterTabs
-              label="Publiés depuis"
-              tabs={PERIODS.map((p) => ({
-                href: filterHref(filters, { periode: p === DEFAULT_PERIOD ? undefined : String(p) }),
-                label: `${p} jours`,
-                active: p === days,
-              }))}
-            />
-          </div>
-        </div>
-      </div>
+      <FiltresCarte groupes={groupes} actifs={activeFilters} phrase={phraseFiltres(kindLabel, cantonLabel, days)} />
 
       {company && (
-        <p className="-mt-3 lg:-mt-5">
-          <Link
-            href={filterHref(filters, { tous: withPossible ? undefined : "1" })}
-            className="inline-flex h-(--control-h) items-center text-small font-medium text-accent hover:underline pointer-fine:lg:h-8"
-          >
-            {withPossible ? "Masquer les projets seulement « possibles »" : "Afficher aussi les projets « possibles »"}
-          </Link>
-        </p>
+        <Link
+          href={filterHref(filters, { tous: withPossible ? undefined : "1" })}
+          scroll={false}
+          className="inline-flex min-h-12 items-center px-1 text-courant font-bold text-action-texte hover:underline"
+        >
+          {withPossible ? "Ne montrer que les chantiers pour vous" : "Montrer aussi ceux « peut-être pour vous »"}
+        </Link>
       )}
 
       {company && !base && company.radius_km ? (
-        <Notice tone="warning">
-          Rayon de {company.radius_km} km non appliqué{" "}: la localité de base est absente ou introuvable.{" "}
-          <Link href={`/entreprises/${company.id}`} className="font-medium underline">
-            Compléter la fiche
-          </Link>
-        </Notice>
+        <p className="flex items-start gap-2 rounded-tuile bg-presse-fond px-4 py-3 text-courant text-presse">
+          <TriangleAlert aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2" />
+          <span>
+            Le rayon de {company.radius_km} km n&apos;est pas tracé : la localité de base de l&apos;entreprise manque.{" "}
+            <Link href={`/entreprises/${company.id}`} className="font-bold underline">
+              Compléter la fiche
+            </Link>
+          </span>
+        </p>
       ) : null}
 
       {aroundId && !focus && (
-        <p className="flex items-start gap-2.5 rounded-row bg-surface-2 px-4 py-3 text-small text-fg-2">
-          <MapPinOff className="mt-px size-4 shrink-0 text-muted" aria-hidden />
-          Ce projet n&apos;a pas de position publiée.
+        <p className="flex items-start gap-2 rounded-tuile bg-carte-2 px-4 py-3 text-courant text-encre-2">
+          <MapPinOff aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2" />
+          Ce chantier n&apos;a pas de position publiée.
         </p>
       )}
 
       {shown === 0 ? (
-        <Panel>
-          <EmptyState
-            icon={<MapPinOff aria-hidden />}
-            title="Aucun projet situé pour ces filtres"
+        <Carte className="lg:max-w-[640px]">
+          <EtatVide
+            icone={MapPinOff}
+            titre="Aucun chantier à placer avec ces filtres"
             action={
-              <>
+              <div className="flex flex-col items-center gap-2">
                 {kind === "appel_offres" && (
-                  // Mêmes filtres dans la liste (sans la période, que la liste n'a pas) ; « possibles » : la vue « Tous ».
-                  <ButtonLink
-                    href={`/projets?${new URLSearchParams(
-                      Object.entries({ vue: withPossible ? "tous" : undefined, entreprise: lienProjets, type: kind, canton }).filter(
-                        (entry): entry is [string, string] => Boolean(entry[1]),
-                      ),
-                    ).toString()}`}
-                    size="sm"
-                  >
-                    Voir la liste des projets
-                  </ButtonLink>
+                  <BoutonLien href="/chantiers" variante="secondaire" taille="compacte">
+                    Voir vos chantiers
+                  </BoutonLien>
                 )}
                 {kind !== "appel_offres" && days < LONGEST_PERIOD && (
-                  <ButtonLink href={filterHref(filters, { periode: String(LONGEST_PERIOD) })} size="sm">
-                    Élargir à {LONGEST_PERIOD} jours
-                  </ButtonLink>
+                  <BoutonLien href={filterHref(filters, { periode: String(LONGEST_PERIOD) })} variante="secondaire" taille="compacte">
+                    Voir les {LONGEST_PERIOD} derniers jours
+                  </BoutonLien>
                 )}
                 {canton && (
-                  <ButtonLink href={filterHref(filters, { canton: undefined })} size="sm">
+                  <BoutonLien href={filterHref(filters, { canton: undefined })} variante="secondaire" taille="compacte">
                     Voir tous les cantons
-                  </ButtonLink>
+                  </BoutonLien>
                 )}
                 {company && !withPossible && kind !== "appel_offres" && (
-                  <ButtonLink href={filterHref(filters, { tous: "1" })} size="sm">
-                    Afficher les projets « possibles »
-                  </ButtonLink>
+                  <BoutonLien href={filterHref(filters, { tous: "1" })} variante="secondaire" taille="compacte">
+                    Montrer aussi ceux « peut-être pour vous »
+                  </BoutonLien>
                 )}
                 {company && (
                   // Même carte pour toutes les entreprises, par le lien : le choix de l'appareil ne change pas.
-                  <ButtonLink href={filterHref(filters, { lien: LIEN_TOUTES, tous: undefined })} size="sm" variant="ghost">
+                  <BoutonLien href={filterHref(filters, { lien: LIEN_TOUTES, tous: undefined })} variante="discret" taille="compacte">
                     Voir toutes les entreprises
-                  </ButtonLink>
+                  </BoutonLien>
                 )}
-              </>
+              </div>
             }
           >
-            {[
-              kind === "appel_offres"
-                ? "Les appels d'offres simap n'ont pas de position : retrouvez-les dans la liste des projets."
-                : "Aucun projet de cette sélection n'a de position sur la période choisie : élargissez la période ou retirez un filtre.",
-              dansLaListe,
-            ]
-              .filter(Boolean)
-              .join(" ")}
-          </EmptyState>
-        </Panel>
+            {kind === "appel_offres"
+              ? "Les appels d'offres simap n'ont pas de position : ils sont dans vos chantiers."
+              : "Aucun chantier de cette sélection n'a de position sur la période : élargissez la période ou retirez un filtre."}
+          </EtatVide>
+        </Carte>
       ) : (
-        // Ordinateur : la carte et, à droite, les communes les plus actives ; une colonne de plus sous 1280 px, où trois
-        // colonnes ne laisseraient que 150 px aux noms (« Collonge-Bellerive, GE »).
-        <div className="grid gap-6 lg:grid-cols-12 lg:gap-8">
-          <div className={active.length > 0 ? "min-w-0 lg:col-span-8 xl:col-span-9" : "min-w-0 lg:col-span-12"}>
-            <MapLoader data={{ points: points.map(toTuple), communes, cantons }} base={base} focus={focus} today={today} days={days} />
-          </div>
-          <TopCommunes
-            communes={active}
-            days={days}
-            filters={{ lien: lienProjets, type: kind }}
-            className="max-lg:hidden lg:col-span-4 lg:self-start xl:col-span-3"
-          />
-        </div>
+        <CarteEtCommunes data={{ points: points.map(toTuple), communes, cantons }} base={base} focus={focus} today={today} days={days} communes={active} />
       )}
 
-      <footer className="space-y-1 text-small text-muted">
+      <div className="space-y-1 px-1 text-second text-encre-2">
         {withoutPosition > 0 && (
           <p>
-            {formatCount(withoutPosition)} projet{withoutPosition > 1 ? "s" : ""} sans coordonnées (appels d&apos;offres simap) non
-            affiché{withoutPosition > 1 ? "s" : ""}.
+            {formatCount(withoutPosition)} chantier{withoutPosition > 1 ? "s" : ""} sans position (appels d&apos;offres simap) ne {withoutPosition > 1 ? "sont" : "est"} pas
+            sur la carte.
           </p>
         )}
-        {truncated && <p>Seuls les {formatCount(MAX_POINTS)} plus récents sont affichés : réduisez la période ou ajoutez un filtre.</p>}
+        {truncated && <p>Seuls les {formatCount(MAX_POINTS)} plus récents sont sur la carte : réduisez la période ou ajoutez un filtre.</p>}
         <p>Fond de carte : © swisstopo. Positions des localités : geo.admin.ch (swisstopo).</p>
-      </footer>
+      </div>
     </div>
   );
 }

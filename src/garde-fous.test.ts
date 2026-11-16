@@ -195,8 +195,9 @@ test("v3.5 n° 3 : Projets, Carte et Suivi n'ont plus d'onglets d'entreprise et 
     "src/app/(app)/(coque)/projets/page.tsx",
     "src/app/(app)/(coque)/projets/project-filters.tsx",
     "src/app/(app)/(coque)/carte/page.tsx",
-    "src/app/(app)/(coque)/carte/map-filters.tsx",
-    "src/app/(app)/(coque)/carte/top-communes.tsx",
+    // Lot 7a : les filtres et la liste des communes de la carte v4.
+    "src/app/(app)/(coque)/carte/filtres.tsx",
+    "src/app/(app)/(coque)/carte/carte-et-communes.tsx",
     "src/app/(app)/(coque)/suivi/page.tsx",
   ];
   assert.deepEqual(

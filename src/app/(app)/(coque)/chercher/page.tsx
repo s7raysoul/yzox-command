@@ -55,7 +55,7 @@ export const metadata: Metadata = { title: "Chercher" };
 type Outil = { href: string; titre: string; detail: string; icone: LucideIcon };
 
 const OUTILS: Outil[] = [
-  { href: "/agenda", titre: "Délais", detail: "Offres à rendre et fins d'enquête", icone: CalendarDays },
+  { href: "/agenda", titre: "Délais", detail: "Délais d'offre et fins d'enquête", icone: CalendarDays },
   { href: "/architectes", titre: "Architectes", detail: "Bureaux et personnes à contacter", icone: Building2 },
   { href: "/carte", titre: "Carte des chantiers", detail: "Vaud, Fribourg, Genève, Neuchâtel", icone: MapIcon },
   { href: "/statistiques", titre: "Statistiques", detail: "Gardés, contactés, signés", icone: ChartColumn },
