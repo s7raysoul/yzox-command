@@ -68,9 +68,10 @@ export function FicheClient({ client, devis, jour, noms, pour }: { client: Clien
           </div>
         )}
         <Carte titre="Coordonnées" className="[&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
-          <Ligne pastille={<MapPin />} titre={client.adresse?.replace(/\s*\n\s*/g, ", ") || "Adresse pas encore connue"} titreSurDeuxLignes onClick={() => setModifier(true)} />
-          <Ligne pastille={<Mail />} titre={client.email || "Pas d'e-mail"} sousTitre={client.email ? undefined : "Nécessaire pour lui envoyer un devis par e-mail"} onClick={() => setModifier(true)} />
-          <Ligne pastille={<Phone />} titre={client.telephone || "Pas de téléphone"} onClick={() => setModifier(true)} />
+          {/* Chaque coordonnée dit ce qu'un appui fait (maquette écran 32) : « Modifier », ou « Ajouter » quand elle manque. */}
+          <Ligne pastille={<MapPin />} titre={client.adresse?.replace(/\s*\n\s*/g, ", ") || "Adresse pas encore connue"} titreSurDeuxLignes etat={<Geste a={Boolean(client.adresse)} />} onClick={() => setModifier(true)} />
+          <Ligne pastille={<Mail />} titre={client.email || "Pas d'e-mail"} sousTitre={client.email ? undefined : "Nécessaire pour lui envoyer un devis par e-mail"} sousTitreLong etat={<Geste a={Boolean(client.email)} />} onClick={() => setModifier(true)} />
+          <Ligne pastille={<Phone />} titre={client.telephone || "Pas de téléphone"} etat={<Geste a={Boolean(client.telephone)} />} onClick={() => setModifier(true)} />
           {client.notes && <Ligne pastille={<NotebookPen />} titre="Notes" sousTitre={client.notes} sousTitreEntier onClick={() => setModifier(true)} />}
           <p className="px-[18px] pt-1 pb-2 text-second text-encre-2">Une correction vaut pour les prochains devis ; un devis déjà fait garde ce que le client a reçu.</p>
         </Carte>
@@ -107,4 +108,9 @@ export function FicheClient({ client, devis, jour, noms, pour }: { client: Clien
       </Panneau>
     </div>
   );
+}
+
+/** Ce qu'un appui sur une coordonnée fait : la corriger, ou l'ajouter. */
+function Geste({ a }: { a: boolean }) {
+  return <span className="text-second font-bold text-action-texte">{a ? "Modifier" : "Ajouter"}</span>;
 }

@@ -80,8 +80,8 @@ export function Carnet({ fiches }: { fiches: FicheListe[] }) {
             if (e.target.value.trim().length < 2) setArchitectes([]);
             setMontres(PAQUET);
           }}
-          placeholder="Nom, commune, e-mail, téléphone…"
-          className="flex-1"
+          placeholder="Nom ou commune"
+          className="min-w-0 flex-1"
         />
         <Bouton icone={Plus} onClick={() => setNouveau(true)} className="shrink-0">
           Nouveau
