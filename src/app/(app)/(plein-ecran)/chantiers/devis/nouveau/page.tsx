@@ -18,11 +18,16 @@ const un = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
  * est cochée, le client et le chantier repris de l'avis. Les plans et la lecture par l'IA restent une aide (« Partir des
  * plans », l'écran d'aujourd'hui).
  */
-export default async function NouveauDevisPage({ searchParams }: { searchParams: Promise<{ projet?: string | string[]; entreprise?: string | string[] }> }) {
+export default async function NouveauDevisPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ projet?: string | string[]; entreprise?: string | string[]; client?: string | string[] }>;
+}) {
   const q = await searchParams;
   const projetId = UUID_RE.test(un(q.projet) ?? "") ? un(q.projet)! : null;
   const { supabase } = await requireUser();
-  const [choix, lecture, { data: projet }, { data: matches }] = await Promise.all([
+  const clientId = UUID_RE.test(un(q.client) ?? "") ? un(q.client)! : null;
+  const [choix, lecture, { data: projet }, { data: matches }, { data: fiche }] = await Promise.all([
     getChoix(),
     getLectureEntreprises(),
     projetId
@@ -33,6 +38,7 @@ export default async function NouveauDevisPage({ searchParams }: { searchParams:
           .maybeSingle()
       : { data: null },
     projetId ? supabase.from("project_matches").select("company_id, score").eq("project_id", projetId).gte("score", PREFILL_MIN_SCORE).order("score", { ascending: false }) : { data: null },
+    clientId ? supabase.from("clients").select("id, name, email, address").eq("id", clientId).maybeSingle() : { data: null },
   ]);
   const actives = lecture.actives;
   const demandee = un(q.entreprise);
@@ -47,7 +53,13 @@ export default async function NouveauDevisPage({ searchParams }: { searchParams:
   return (
     <div className="flex flex-col gap-3.5 pb-6">
       <EnTeteSousPage
-        retour={projet ? { href: `/chantiers/${projet.id}`, label: chantier || "Chantier", arriere: true } : { href: "/chantiers?etape=devis", label: "Devis", arriere: true }}
+        retour={
+          projet
+            ? { href: `/chantiers/${projet.id}`, label: chantier || "Chantier", arriere: true }
+            : fiche
+              ? { href: `/clients/${fiche.id}`, label: fiche.name, arriere: true }
+              : { href: "/chantiers?etape=devis", label: "Devis", arriere: true }
+        }
         titre="Nouveau devis"
       />
       <div className="px-5 pt-1">
@@ -60,6 +72,7 @@ export default async function NouveauDevisPage({ searchParams }: { searchParams:
         projet={projet ? { id: projet.id, titre: chantier || "Chantier", commune: projet.commune } : null}
         client={prefill ? { nom: prefill.clientName, adresse: prefill.clientAddress } : null}
         architecte={architecte}
+        fiche={fiche ? { id: fiche.id, nom: fiche.name, email: fiche.email ?? "", adresse: fiche.address ?? "" } : null}
       />
     </div>
   );

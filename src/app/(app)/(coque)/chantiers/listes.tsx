@@ -99,6 +99,11 @@ export function proprietesDevis(l: LigneDevis, jour: string, nom: string): Ligne
   };
 }
 
+/** Des lignes de devis hors de Chantiers (la fiche d'un client) : mêmes lignes, noms des entreprises donnés par la page. */
+export function LignesDevis({ lignes, jour, noms }: { lignes: LigneDevis[]; jour: string; noms: Record<string, string> }) {
+  return lignes.map((l) => <LigneSuivi key={l.id} {...proprietesDevis(l, jour, noms[l.companyId] ?? "")} />);
+}
+
 /**
  * L'étape Devis (lot 5) : tous les devis, rangés par état, d'une seule lecture (lireLesDevisParEtat : listes et nombres
  * ensemble) ; À finir d'abord, puis À relancer, puis Envoyés. Les offres déposées (appels d'offres, sans devis) viennent du

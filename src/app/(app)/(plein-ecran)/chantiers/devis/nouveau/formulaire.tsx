@@ -1,10 +1,11 @@
 "use client";
 
-import { Check, CircleAlert, FileUp } from "lucide-react";
+import { Building2, Check, CircleAlert, Contact, FileUp, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import type { Material } from "@/brand/material";
-import { creerUnDevisVide } from "@/app/(app)/_devis/actions";
+import { chercherDesClients, creerUnClient, creerUnDevisVide, reprendreUnArchitecte } from "@/app/(app)/_devis/actions";
+import type { ArchitecteConnu, FicheDuCarnet } from "@/quotes/carnet";
 import { Bouton, BoutonLien } from "@/kit/bouton";
 import { Carte } from "@/kit/carte";
 import { Champ } from "@/kit/champ";
@@ -17,6 +18,7 @@ import { adresseDuDevis } from "@/quotes/etat-devis";
 // chantier si on veut. « Créer le devis » ouvre le devis vide, curseur dans le premier poste. Aucune IA, aucun plan.
 
 type Entreprise = { id: string; nom: string; court: string; material: Material };
+export type FicheChoisie = { id: string; nom: string; email: string; adresse: string };
 
 export function FormulaireNouveauDevis({
   entreprises,
@@ -24,6 +26,7 @@ export function FormulaireNouveauDevis({
   projet,
   client,
   architecte,
+  fiche,
 }: {
   entreprises: Entreprise[];
   cochee: string | null;
@@ -33,16 +36,55 @@ export function FormulaireNouveauDevis({
   client: { nom: string; adresse: string } | null;
   /** L'architecte de l'avis : proposé d'un appui comme client. */
   architecte: string | null;
+  /** Depuis la fiche d'un client (?client=) : le client du carnet, déjà choisi. */
+  fiche: FicheChoisie | null;
 }) {
   const router = useRouter();
   const montrer = useMessage();
   const [choisies, setChoisies] = useState<string[]>(cochee ? [cochee] : []);
-  const [nom, setNom] = useState(client?.nom ?? "");
-  const [adresse, setAdresse] = useState(client?.adresse ?? "");
-  const [email, setEmail] = useState("");
+  const [nom, setNom] = useState(fiche?.nom ?? client?.nom ?? "");
+  const [adresse, setAdresse] = useState(fiche?.adresse ?? client?.adresse ?? "");
+  const [email, setEmail] = useState(fiche?.email ?? "");
+  // Le client du carnet choisi (le devis lui est rattaché, ses coordonnées copiées) ; sinon un nom tapé, mis au carnet si coché.
+  const [ficheChoisie, setFicheChoisie] = useState<FicheChoisie | null>(fiche);
+  const [auCarnet, setAuCarnet] = useState(true);
+  const [frappe, setFrappe] = useState(false);
+  const [trouves, setTrouves] = useState<{ clients: FicheDuCarnet[]; architectes: ArchitecteConnu[] }>({ clients: [], architectes: [] });
   const [chantier, setChantier] = useState("");
   const [erreurs, setErreurs] = useState<{ pour?: string; client?: string; email?: string; general?: string }>({});
   const [enCours, demarrer] = useTransition();
+
+  // Le carnet pendant la frappe du nom (au moins 2 lettres) : ses fiches, puis les architectes connus.
+  useEffect(() => {
+    if (!frappe || ficheChoisie || nom.trim().length < 2) return;
+    let actif = true;
+    const t = setTimeout(async () => {
+      const r = await chercherDesClients(nom, 5).catch(() => ({ clients: [], architectes: [] }));
+      if (actif) setTrouves(r);
+    }, 250);
+    return () => {
+      actif = false;
+      clearTimeout(t);
+    };
+  }, [nom, frappe, ficheChoisie]);
+
+  function prendre(f: { id: string; name: string; email: string | null; address: string | null }) {
+    setFicheChoisie({ id: f.id, nom: f.name, email: f.email ?? "", adresse: f.address ?? "" });
+    setNom(f.name);
+    setEmail(f.email ?? "");
+    setAdresse(f.address ?? "");
+    setTrouves({ clients: [], architectes: [] });
+    setFrappe(false);
+    setErreurs((x) => ({ ...x, client: undefined }));
+  }
+
+  function reprendre(a: ArchitecteConnu) {
+    demarrer(async () => {
+      const r = await reprendreUnArchitecte(a.id);
+      if (r.error || !r.clientId) return setErreurs((x) => ({ ...x, client: r.error ?? "Reprise impossible. Réessayez." }));
+      prendre({ id: r.clientId, name: a.name, email: a.email, address: a.address });
+    });
+  }
 
   function basculer(id: string) {
     setErreurs((e) => ({ ...e, pour: undefined }));
@@ -57,6 +99,13 @@ export function FormulaireNouveauDevis({
     setErreurs(e);
     if (Object.keys(e).length > 0) return;
     demarrer(async () => {
+      // Un nom tapé, à mettre au carnet : une seule fiche, pour tous les devis créés ici.
+      let clientId = ficheChoisie?.id;
+      if (!clientId && auCarnet && nom.trim()) {
+        const c = await creerUnClient({ name: nom.trim(), email: email.trim() || undefined, address: adresse.trim() || undefined });
+        if (c.error || !c.clientId) return setErreurs({ client: c.error ?? "Le client n'a pas pu entrer au carnet. Décochez « Le mettre dans mon carnet » ou réessayez." });
+        clientId = c.clientId;
+      }
       const crees: string[] = [];
       // Un devis par entreprise cochée, dans l'ordre de la liste ; le premier s'ouvre.
       for (const companyId of entreprises.map((x) => x.id).filter((id) => choisies.includes(id))) {
@@ -67,6 +116,7 @@ export function FormulaireNouveauDevis({
           clientAddress: adresse.trim() || undefined,
           clientEmail: email.trim() || undefined,
           projectId: projet?.id,
+          clientId,
         });
         if (r.error || !r.quoteId) {
           const nomEntreprise = entreprises.find((x) => x.id === companyId)?.court ?? "cette entreprise";
@@ -120,27 +170,88 @@ export function FormulaireNouveauDevis({
       </Carte>
 
       <Carte className="flex flex-col gap-3.5 px-4 pt-3 pb-4">
-        <Champ
-          label="Client"
-          value={nom}
-          onChange={(e) => {
-            setNom(e.target.value);
-            setErreurs((x) => ({ ...x, client: undefined }));
-          }}
-          placeholder="Nom, régie, architecte…"
-          autoComplete="off"
-          maxLength={200}
-          erreur={erreurs.client}
-          aide={client?.nom && nom === client.nom ? "Repris de l'avis : vérifiez que c'est bien lui qui paie les travaux." : undefined}
-        />
-        {architecte && nom !== architecte && (
+        {ficheChoisie ? (
+          <div>
+            <p className="mx-1 mb-1.5 text-second font-semibold text-encre-2">Client</p>
+            <div className="flex min-h-14 items-center gap-3 rounded-champ bg-action-douce px-4 py-2 text-action-texte">
+              <Contact aria-hidden className="size-5 shrink-0 stroke-2" />
+              <span className="min-w-0 flex-1">
+                <b className="block text-encre">{ficheChoisie.nom}</b>
+                <span className="text-second">De votre carnet : le devis lui sera rattaché.</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setFicheChoisie(null);
+                  setNom("");
+                  setEmail("");
+                  setAdresse("");
+                }}
+                className="min-h-12 shrink-0 px-2 font-bold"
+              >
+                Changer
+              </button>
+            </div>
+            {erreurs.client && <p className="mx-1 mt-1.5 text-second font-semibold text-erreur">{erreurs.client}</p>}
+          </div>
+        ) : (
+          <div>
+            <Champ
+              label="Client"
+              value={nom}
+              onChange={(e) => {
+                setNom(e.target.value);
+                setFrappe(true);
+                if (e.target.value.trim().length < 2) setTrouves({ clients: [], architectes: [] });
+                setErreurs((x) => ({ ...x, client: undefined }));
+              }}
+              placeholder="Nom, régie, architecte…"
+              autoComplete="off"
+              maxLength={200}
+              erreur={erreurs.client}
+              aide={client?.nom && nom === client.nom ? "Repris de l'avis : vérifiez que c'est bien lui qui paie les travaux." : "Votre carnet de clients vous est proposé pendant la frappe."}
+            />
+            {(trouves.clients.length > 0 || trouves.architectes.length > 0) && nom.trim().length >= 2 && (
+              <div className="mt-2 overflow-hidden rounded-tuile bg-carte shadow-[inset_0_0_0_1.5px_var(--filet)]">
+                {trouves.clients.length > 0 && <p className="px-4 pt-2.5 pb-1 text-second font-bold text-encre-2">Dans votre carnet</p>}
+                {trouves.clients.map((f) => (
+                  <button key={f.id} type="button" onClick={() => prendre(f)} className="flex min-h-14 w-full items-start gap-3 border-t border-filet px-4 py-2.5 text-left first-of-type:border-t-0 hover:bg-carte-2">
+                    <UserRound aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-encre-2" />
+                    <span className="min-w-0">
+                      <b className="block">{f.name}</b>
+                      <span className="text-second text-encre-2">{[f.address?.split(/\r?\n/).at(-1), f.email].filter(Boolean).join(" · ") || "Sans coordonnées"}</span>
+                    </span>
+                  </button>
+                ))}
+                {trouves.architectes.length > 0 && <p className="border-t border-filet px-4 pt-2.5 pb-1 text-second font-bold text-encre-2">Architectes connus</p>}
+                {trouves.architectes.map((a) => (
+                  <button key={a.id} type="button" disabled={enCours} onClick={() => reprendre(a)} className="flex min-h-14 w-full items-start gap-3 border-t border-filet px-4 py-2.5 text-left hover:bg-carte-2">
+                    <Building2 aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-encre-2" />
+                    <span className="min-w-0">
+                      <b className="block">{a.name}</b>
+                      <span className="text-second text-encre-2">Un appui le met dans votre carnet</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {nom.trim() && (
+              <label className="mt-1 flex min-h-12 items-center gap-3 px-1 text-courant">
+                <input type="checkbox" checked={auCarnet} onChange={(e) => setAuCarnet(e.target.checked)} className="size-6 accent-(--action)" />
+                Le mettre dans mon carnet de clients
+              </label>
+            )}
+          </div>
+        )}
+        {architecte && nom !== architecte && !ficheChoisie && (
           <Bouton variante="secondaire" taille="compacte" className="self-start" onClick={() => setNom(architecte)}>
             C&apos;est l&apos;architecte : {architecte}
           </Bouton>
         )}
-        <Champ label="Adresse du client (facultatif)" value={adresse} onChange={(e) => setAdresse(e.target.value)} placeholder="Rue, NPA et localité" autoComplete="off" maxLength={500} />
+        <Champ label="Adresse du client (facultatif)" disabled={Boolean(ficheChoisie)} value={adresse} onChange={(e) => setAdresse(e.target.value)} placeholder="Rue, NPA et localité" autoComplete="off" maxLength={500} />
         <Champ
           label="E-mail du client (facultatif)"
+          disabled={Boolean(ficheChoisie)}
           type="email"
           inputMode="email"
           value={email}

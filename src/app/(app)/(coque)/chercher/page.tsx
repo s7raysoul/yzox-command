@@ -1,17 +1,4 @@
-import {
-  Building2,
-  CalendarDays,
-  ChartColumn,
-  Inbox,
-  Map as MapIcon,
-  Settings,
-  UserRound,
-  SquareKanban,
-  Mailbox,
-  Store,
-  Users,
-  type LucideIcon,
-} from "lucide-react";
+import { Building2, CalendarDays, ChartColumn, Inbox, Map as MapIcon, Settings, UserRound, SquareKanban, Mailbox, Store, Users, type LucideIcon, Contact } from "lucide-react";
 import type { Metadata } from "next";
 import { Carte } from "@/kit/carte";
 import { Ligne } from "@/kit/ligne";
@@ -34,6 +21,7 @@ const CHAQUE_JOUR: Outil[] = [
 
 const DOSSIERS: Outil[] = [
   { href: "/architectes", titre: "Architectes", detail: "Bureaux et personnes à contacter", icone: Building2 },
+  { href: "/clients", titre: "Clients", detail: "Votre carnet : régies, architectes, particuliers", icone: Contact },
   { href: "/carte", titre: "Carte des chantiers", detail: "Vaud, Fribourg, Genève, Neuchâtel", icone: MapIcon },
   { href: "/statistiques", titre: "Statistiques", detail: "Envois et résultats", icone: ChartColumn },
   { href: "/entreprises", titre: "Entreprises et prix", detail: "Coordonnées, métiers, listes de prix", icone: Store },

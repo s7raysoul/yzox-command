@@ -23,9 +23,10 @@ export function adresseDuDevis(quoteId: string) {
   return `/chantiers/devis/${quoteId}`;
 }
 
-/** Adresse du nouveau devis ; depuis un chantier, son identifiant et l'entreprise pour laquelle il est gardé. */
-export function adresseNouveauDevis(depuis?: { projet?: string | null; entreprise?: string | null }) {
+/** Adresse du nouveau devis ; depuis un chantier (et l'entreprise pour laquelle il est gardé) ou la fiche d'un client. */
+export function adresseNouveauDevis(depuis?: { projet?: string | null; entreprise?: string | null; client?: string | null }) {
   const p = new URLSearchParams();
+  if (depuis?.client) p.set("client", depuis.client);
   if (depuis?.projet) p.set("projet", depuis.projet);
   if (depuis?.entreprise) p.set("entreprise", depuis.entreprise);
   const q = p.toString();

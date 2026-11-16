@@ -9,6 +9,7 @@ test("adresses : la page d'un devis vit sous Chantiers, jamais sous /devis (page
   assert.equal(adresseDuDevis(Q), `/chantiers/devis/${Q}`);
   assert.equal(adresseNouveauDevis(), "/chantiers/devis/nouveau");
   assert.equal(adresseNouveauDevis({ projet: "p1", entreprise: "e1" }), "/chantiers/devis/nouveau?projet=p1&entreprise=e1");
+  assert.equal(adresseNouveauDevis({ client: "c1" }), "/chantiers/devis/nouveau?client=c1");
   assert.ok(!adresseDuDevis(Q).startsWith("/devis"));
 });
 

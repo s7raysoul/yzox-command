@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, Check, ChevronRight, CircleAlert, Copy, Ellipsis, Eye, FileDown, FileSpreadsheet, LoaderCircle, Lock, MapPin, Plus, Repeat, Sparkles, Trash2, UserRound } from "lucide-react";
+import { Archive, Check, ChevronRight, CircleAlert, Contact, Copy, Ellipsis, Eye, FileDown, FileSpreadsheet, LoaderCircle, Lock, MapPin, Plus, Repeat, Sparkles, Trash2, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { copierLeDevis } from "@/app/(app)/_devis/actions";
@@ -24,6 +24,7 @@ import { enregistrerLeDevis } from "./actions";
 import { PanneauPoste } from "./panneau-poste";
 import { aEnregistrer, depuisServeur, lu, photoInitiale, posteVide, probleme, quantiteEnClair, totalLigne, totaux, type Client, type Poste } from "./postes";
 import { BandeauEnSuspens, CarteChezLeClient, PanneauEnvoi, PanneauPrixManquant, PanneauRelance, premierSansPrix, useAbandon } from "./envoi";
+import { PanneauRattacher } from "@/app/(app)/_carnet/rattacher";
 import { CartePourCeDevis, PanneauPourCeDevis, type Executer } from "./pour-ce-devis";
 import type { DevisServeur, EnvoiServeur } from "./types";
 
@@ -77,7 +78,7 @@ export function EcranDevis({ devis, envoi, nouveau }: { devis: DevisServeur; env
   const [titre, setTitre] = useState(devis.titre);
   const [enregistrement, setEnregistrement] = useState<EtatEnregistrement>({ sorte: "enregistre" });
   const [ouvert, setOuvert] = useState<{ cle: string; prix: boolean } | null>(null);
-  const [panneau, setPanneau] = useState<null | "client" | "menu" | "supprimer" | "envoi" | "prix" | "relance" | "abandon" | "pour_ce_devis">(null);
+  const [panneau, setPanneau] = useState<null | "client" | "menu" | "supprimer" | "envoi" | "prix" | "relance" | "abandon" | "pour_ce_devis" | "rattacher">(null);
   const abandon = useAbandon(devis);
   // Un devis parti : la première correction demande d'abord (choix 2 A du patron) ; la réponse vaut pour la page ouverte.
   const [correctionAcceptee, setCorrectionAcceptee] = useState(false);
@@ -385,6 +386,32 @@ export function EcranDevis({ devis, envoi, nouveau }: { devis: DevisServeur; env
             </span>
             {!verrouille && <span className="shrink-0 self-center text-second font-bold text-action-texte">Changer</span>}
           </button>
+          {devis.clientId ? (
+            <a href={`/clients/${devis.clientId}`} className="flex min-h-14 items-center gap-3.5 border-t border-filet px-[18px] py-2.5 hover:bg-carte-2/60">
+              <Contact aria-hidden className="size-[22px] shrink-0 stroke-2 text-encre-2" />
+              <span className="min-w-0 flex-1 text-courant font-semibold">Voir sa fiche du carnet</span>
+              <ChevronRight aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
+            </a>
+          ) : (
+            client.nom.trim() && (
+              <button
+                type="button"
+                onClick={() => {
+                  // Une écriture à part : tout doit être enregistré avant, sinon la page relue l'effacerait.
+                  if (!enregistreTout) return montrer(enregistrement.sorte === "a_corriger" || enregistrement.sorte === "erreur" ? enregistrement.texte : "Un instant : le devis s'enregistre.");
+                  setPanneau("rattacher");
+                }}
+                className="flex min-h-14 w-full items-center gap-3.5 border-t border-filet px-[18px] py-2.5 text-left hover:bg-carte-2/60"
+              >
+                <Contact aria-hidden className="size-[22px] shrink-0 stroke-2 text-encre-2" />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-courant font-semibold">Le rattacher au carnet</span>
+                  <span className="block text-second text-encre-2">Pour retrouver ses devis sur sa fiche</span>
+                </span>
+                <ChevronRight aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
+              </button>
+            )
+          )}
           {devis.projet ? (
             <a href={`/chantiers/${devis.projet.id}`} className="flex min-h-14 items-center gap-3.5 border-t border-filet px-[18px] py-2.5 hover:bg-carte-2/60">
               <MapPin aria-hidden className="size-[22px] shrink-0 stroke-2 text-encre-2" />
@@ -518,6 +545,7 @@ export function EcranDevis({ devis, envoi, nouveau }: { devis: DevisServeur; env
 
       {/* L'envoi : le prix manquant d'abord, puis la manière. */}
       <PanneauPrixManquant ouvert={panneau === "prix"} onFermer={() => setPanneau(null)} quoteId={devis.id} poste={premierSansPrix(postes)} version={() => version.current} executer={executer} apres={apres} />
+      <PanneauRattacher ouvert={panneau === "rattacher"} onFermer={() => setPanneau(null)} quoteId={devis.id} client={client} apres={apres} />
       <PanneauPourCeDevis ouvert={panneau === "pour_ce_devis"} onFermer={() => setPanneau(null)} devis={devis} postes={postes} version={() => version.current} executer={executer} apres={apres} />
       <PanneauEnvoi
         ouvert={panneau === "envoi"}
