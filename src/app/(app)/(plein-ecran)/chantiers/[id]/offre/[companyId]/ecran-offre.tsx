@@ -14,8 +14,8 @@ import { OptionLien, Panneau } from "@/kit/panneau";
 import { Pastille } from "@/kit/pastille";
 import { deNom } from "@/lettres/mots";
 import { formatChf } from "@/offers/outcomes";
-import { FACONS_DEPOT, gesteBordereau, texteFacon, texteReste, type PosteVu } from "@/offres/bordereau";
-import { texteSerie } from "@/offres/bordereau-ecran";
+import { FACONS_DEPOT, gesteBordereau, texteFacon, texteReste } from "@/offres/bordereau";
+import { texteAChiffrer, texteSerie } from "@/offres/bordereau-ecran";
 import { formulaireCorrection } from "@/lettres/correction";
 import { shortDate } from "@/lib/format";
 import { markDraftSent, saveDraft, sendDraftFromList } from "@/app/(app)/(coque)/projets/[id]/offre/actions";
@@ -27,7 +27,6 @@ import type { Trou } from "@/offers/holes";
 import type { Connu } from "@/lettres/passages";
 import { avecRetour } from "@/lettres/retour";
 import { AjouterReference } from "@/app/(app)/_offre/ajouter-reference";
-import { PostesSansPrix } from "@/app/(app)/_offre/postes-sans-prix";
 import { CarteCtx, PanneauTrou, Paragraphes } from "../../lettre/[companyId]/ecran-lettre";
 
 // L'écran « L'offre » côté navigateur (lot 4) : le délai et ce qui reste, le dossier, le bordereau à chiffrer (au téléphone :
@@ -61,7 +60,6 @@ export type DonneesOffre = {
     erreur: string | null;
     tronque: boolean;
     resume: { postes: number; avecPrix: number; bibliotheque: number; sansPrix: number; aVerifier: number; total: number };
-    sansPrix: PosteVu[];
     /** La date d'enregistrement du chiffrage affiché (champ « lu » de updateEstimatePrices). */
     lu: string;
     /** L'état du chiffrage (etatDuChiffrage) et sa phrase (texteDuChiffrage : en cours, bloqué, dernier échec). */
@@ -539,7 +537,16 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
           <p className="px-[18px] pb-2 text-second text-encre-2 lg:hidden">Sans les postes sans prix.</p>
           {/* Au téléphone : les postes sans prix à chiffrer sur place ; le tableau entier est sur ordinateur. */}
           <div className="lg:hidden">
-            {!fige && b.sansPrix.length > 0 && <PostesSansPrix estimateId={b.id} lu={b.lu} postes={b.sansPrix} />}
+            {/* Les postes à chiffrer, dans un écran à part (étape 14, G6) : l'offre garde une ligne qui y mène, avec le nombre. */}
+            {!fige && b.resume.sansPrix > 0 && (
+              <Link
+                href={`/chantiers/${d.projectId}/offre/${d.companyId}/postes-a-chiffrer`}
+                className="mx-3.5 mb-1 flex min-h-14 items-center gap-3 rounded-tuile bg-presse-fond px-4 py-2 text-courant font-bold text-presse"
+              >
+                <span className="min-w-0 flex-1">{texteAChiffrer(b.resume.sansPrix)}</span>
+                <span className="shrink-0 underline underline-offset-4">Les chiffrer</span>
+              </Link>
+            )}
             <div className="px-[18px] pb-1">
               <Link href={`/chantiers/${d.projectId}/offre/${d.companyId}/bordereau`} className="inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
                 {`Voir tous les postes (${b.resume.postes})`}

@@ -187,7 +187,6 @@ export default async function OffrePage({ params, searchParams }: Params) {
           erreur: estimation.error,
           tronque: estimation.truncated,
           resume: resumeBordereau(postes, estimation.total),
-          sansPrix: postes.filter((p) => p.unitPrice === null).slice(0, 30),
           lu: estimation.updated_at,
           etat: etatDuChiffrage(estimation, delaiDuChiffrage),
           texte: texteDuChiffrage(estimation, delaiDuChiffrage),
