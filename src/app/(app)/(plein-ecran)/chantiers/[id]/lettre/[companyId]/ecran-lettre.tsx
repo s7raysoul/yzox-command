@@ -879,7 +879,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
           // Ce que la carte a remis dans la lettre : les passages de l'entreprise qu'elle remplissait (l'enregistrement les reporte).
           const libelles = [...new Set(d.deCarte.map((c) => c.libelle))];
           // Ce que le bloc de signature porte vraiment (étape 9, N5 : jamais « e-mail » quand il ne l'a pas).
-          const sous = phraseSousLaSignature(r.valeurs, d.carte?.signature ?? null) ? ` ${phraseSousLaSignature(r.valeurs, d.carte?.signature ?? null)}` : "";
+          const sous = phraseSousLaSignature(r.valeurs, d.carte?.signature ?? null, d.canal) ? ` ${phraseSousLaSignature(r.valeurs, d.carte?.signature ?? null, d.canal)}` : "";
           // Les lettres jamais modifiées que la carte ne touche pas (étape 10, N1) : celle-ci le dit à sa place ; les autres, en
           // une phrase.
           const attendIci = r.enAttente?.lettreOuverteEnAttente ? d.textesAttente[r.enAttente.lettreOuverteEnAttente] : null;
@@ -888,7 +888,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
           if (!attendIci && r.reprisDansLaLettre && r.reprisDansLaLettre.length > 0) setRepris(`${reprisDe(d.entreprise.court, r.reprisDansLaLettre) ?? ""}${sous}${plus}`.trim());
           else if (!attendIci && r.reprisDansLaLettre === undefined && r.repris > 0 && libelles.length > 0) {
             setRepris(`${reprisDe(d.entreprise.court, libelles.map((l) => ({ libelle: l }) as Repris)) ?? ""}${sous}${plus}`.trim());
-          } else montrer(`${texteCarteEnregistree(deNom(d.entreprise.court), null, r.valeurs, d.carte?.signature ?? null)}${plus}`, ensuite ? { duree: 8000 } : undefined);
+          } else montrer(`${texteCarteEnregistree(deNom(d.entreprise.court), null, r.valeurs, d.carte?.signature ?? null, d.canal)}${plus}`, ensuite ? { duree: 8000 } : undefined);
           router.refresh();
         }}
       />

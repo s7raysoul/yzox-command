@@ -20,19 +20,15 @@ export function jourLong(jour: string) {
   return new Intl.DateTimeFormat("fr-CH", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${jour}T00:00:00Z`)).replace(/ 1 /, " 1er ");
 }
 
-/** « lundi 23 » pour un jour AAAA-MM-JJ. */
-function jourSemaine(jour: string) {
-  return new Intl.DateTimeFormat("fr-CH", { weekday: "long", day: "numeric", timeZone: "UTC" }).format(new Date(`${jour}T00:00:00Z`));
-}
 
 /** « jeu. 19 nov. ». */
 function jourCourt(jour: string) {
   return new Intl.DateTimeFormat("fr-CH", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${jour}T00:00:00Z`));
 }
 
-/** « Relance prévue le vendredi 20 novembre, avant la fin de l'enquête (lundi 23). » */
+/** « Relance prévue le vendredi 20 novembre, avant la fin de l'enquête (lundi 23 novembre). » (le mois toujours dit, étape 14) */
 export function texteRelance(date: string, finEnquete: string | null) {
-  return `Relance prévue le ${jourLong(date)}${finEnquete && date < finEnquete ? `, avant la fin de l'enquête (${jourSemaine(finEnquete)})` : ""}.`;
+  return `Relance prévue le ${jourLong(date)}${finEnquete && date < finEnquete ? `, avant la fin de l'enquête (${jourLong(finEnquete)})` : ""}.`;
 }
 
 /**

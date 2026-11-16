@@ -296,7 +296,7 @@ export function EcranOffre({
                 }}
                 className="inline-flex min-h-12 items-center font-bold underline underline-offset-4"
               >
-                Le compléter maintenant
+                La compléter maintenant
               </button>
             </div>
           )}
