@@ -1,0 +1,50 @@
+import { readPositions } from "./positions";
+
+// Gardes communes à toutes les façons de faire partir un devis (e-mail, lien à partager, remis en main propre), module pur.
+// Décisions du patron du 17.11.2026 : un devis dont un poste n'a pas de prix ne part pas (l'application propose de donner
+// le prix, de retirer le poste ou d'en faire une option) ; un devis signé ne part plus et ne change plus (une copie, que le
+// client signe à nouveau). La base refuse les mêmes cas (YZ012, YZ010 : formes du lot 5, migration 20261117200000).
+
+/** Poste du devis de base sans prix : son rang dans le devis (celui que reçoivent les actions) et sa désignation. */
+export type PosteSansPrix = { poste: number; designation: string };
+
+/** Postes du devis de base (hors options, toujours chiffrées) sans prix unitaire, dans l'ordre du devis. */
+export function postesSansPrix(positions: unknown): PosteSansPrix[] {
+  return readPositions(positions).flatMap((p, poste) => (!p.option && p.unit_price === null ? [{ poste, designation: p.designation }] : []));
+}
+
+function cite(designation: string) {
+  const texte = designation.replace(/\s+/g, " ").trim();
+  return `« ${texte.length > 60 ? `${texte.slice(0, 59)}…` : texte} »`;
+}
+
+/**
+ * Refus d'un départ quand un poste n'a pas de prix, qui nomme le ou les postes ; null si tout est chiffré. `postes` donne à
+ * l'écran de quoi proposer, poste par poste, les trois issues (donnerLePrix, retirerLePoste, faireUneOption).
+ */
+export function refusPrixManquant(positions: unknown): { error: string; postesSansPrix: PosteSansPrix[] } | null {
+  const postes = postesSansPrix(positions);
+  if (postes.length === 0) return null;
+  const qui =
+    postes.length === 1
+      ? `Le poste ${cite(postes[0].designation)} n'a pas de prix`
+      : `${postes.length} postes n'ont pas de prix (${postes.slice(0, 3).map((p) => cite(p.designation)).join(", ")}${postes.length > 3 ? ", …" : ""})`;
+  return { error: `${qui} : donnez le prix, retirez le poste ou faites-en une option avant d'envoyer le devis. Rien n'est parti.`, postesSansPrix: postes };
+}
+
+/** Le refus pour un devis signé (accepted_at posé) : il ne part plus, ne change plus, ne se supprime pas. */
+export const DEVIS_SIGNE = "Ce devis est signé : il ne peut plus être modifié. Faites-en une copie pour le corriger ; le client signera la copie.";
+export const DEVIS_SIGNE_ENVOI = "Ce devis est signé : il ne repart plus. Faites-en une copie pour le corriger ; le client signera la copie.";
+export const DEVIS_SIGNE_SUPPRESSION = "Ce devis est signé : il ne peut pas être supprimé.";
+
+/** Le devis porte-t-il une signature du client (en ligne, quelle que soit la version) ? */
+export function estSigne(quote: { accepted_at: string | null }): boolean {
+  return quote.accepted_at !== null;
+}
+
+/** Refus de la base reconnus à leur code (YZ010 devis signé, YZ012 prix manquant), avec la phrase de l'écran ; null sinon. */
+export function refusDeLaBase(error: { code?: string } | null | undefined, signe: string = DEVIS_SIGNE): string | null {
+  if (error?.code === "YZ010") return signe;
+  if (error?.code === "YZ012") return "Un poste n'a pas de prix : donnez le prix, retirez le poste ou faites-en une option avant d'envoyer le devis. Rien n'est parti.";
+  return null;
+}

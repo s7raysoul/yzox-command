@@ -11,6 +11,7 @@ import { formatDate } from "@/lib/format";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID_RE, isEmail } from "@/lib/validation";
 import { MAX_QUOTE_OPTIONS, MAX_QUOTE_POSITIONS, quoteLineTotal, quoteTotals, readPositions, type QuotePosition } from "@/quotes/positions";
+import type { PosteSansPrix } from "@/quotes/garde-envoi";
 import { markQuoteSent, sendQuote, shareQuote } from "@/quotes/send";
 import { followUpAcceptUrl } from "@/quotes/signals";
 import { resolveQuoteSite } from "@/quotes/site";
@@ -355,7 +356,7 @@ function revalidateSent(companyId: string, quoteId: string) {
 export async function sendQuoteAction(
   quoteId: string,
   input: { to: string; subject: string; body: string; version: number; presign: boolean },
-): Promise<{ error?: string; message?: string }> {
+): Promise<{ error?: string; message?: string; postesSansPrix?: PosteSansPrix[] }> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
   const version = Number(input?.version);
@@ -384,7 +385,7 @@ export async function sendQuoteAction(
 export async function shareQuoteAction(
   quoteId: string,
   input: { version: number; presign: boolean; replace?: boolean },
-): Promise<{ error?: string; message?: string; url?: string; linkExists?: boolean }> {
+): Promise<{ error?: string; message?: string; url?: string; linkExists?: boolean; postesSansPrix?: PosteSansPrix[] }> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
   const version = Number(input?.version);
@@ -394,7 +395,7 @@ export async function shareQuoteAction(
 
   const result = await shareQuote(supabase, quoteId, { version, presign: input.presign === true, replace: input.replace === true });
   if (!result.error) revalidateSent(quote.company_id, quoteId);
-  return { error: result.error, message: result.message, url: result.url, linkExists: result.linkExists };
+  return { error: result.error, message: result.message, url: result.url, linkExists: result.linkExists, postesSansPrix: result.postesSansPrix };
 }
 
 /**
@@ -416,7 +417,7 @@ export async function quoteShareLink(quoteId: string): Promise<{ url: string | n
 }
 
 /** Entreprise sans réglages d'envoi : le devis remis en main propre (papier ou PDF) entre dans le suivi, sans lien. */
-export async function markQuoteSentAction(quoteId: string, version: number): Promise<{ error?: string; message?: string }> {
+export async function markQuoteSentAction(quoteId: string, version: number): Promise<{ error?: string; message?: string; postesSansPrix?: PosteSansPrix[] }> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
   if (!Number.isInteger(version)) return { error: "Devis illisible : rechargez la page." };

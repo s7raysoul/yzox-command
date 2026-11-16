@@ -1,0 +1,99 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { parseSwissNumber } from "@/estimates/numbers";
+import type { Database, Json } from "@/lib/database.types";
+import { DEVIS_SIGNE, estSigne, refusDeLaBase } from "./garde-envoi";
+import { quoteLineTotal, quoteTotals, readPositions, type QuotePosition } from "./positions";
+
+// Les trois issues d'un poste sans prix (décision du patron du 17.11.2026), et l'écriture commune d'une correction des
+// postes : version relue, devis signé refusé, envoi en suspens refusé, totaux recalculés ici (jamais ceux du navigateur).
+
+const MAX_PRIX = 1_000_000_000;
+export const DEVIS_CHANGE = "Le devis a été modifié entre-temps : rechargez la page. Rien n'a été enregistré.";
+export const ENVOI_A_CONFIRMER = "Un envoi de ce devis est en cours ou attend votre confirmation : répondez-y d'abord. Rien n'a été enregistré.";
+
+type Issue = { positions: QuotePosition[]; message: string } | { error: string };
+
+/** Prix saisi (« 45.50 », « 45,50 », « CHF 45.- ») : un montant de 0 à un milliard ; sinon le refus. */
+export function lirePrix(prix: unknown): { prix: number } | { error: string } {
+  const valeur = parseSwissNumber(typeof prix === "number" ? prix : String(prix ?? ""));
+  if (valeur === null) return { error: "Indiquez le prix en CHF, par exemple 45.50." };
+  if (!Number.isFinite(valeur) || valeur < 0 || valeur > MAX_PRIX) return { error: "Prix invalide : indiquez un montant en CHF, par exemple 45.50." };
+  return { prix: valeur };
+}
+
+function lePoste(positions: QuotePosition[], poste: unknown): number | null {
+  return typeof poste === "number" && Number.isInteger(poste) && poste >= 0 && poste < positions.length ? poste : null;
+}
+
+/** Donner le prix d'un poste : prix unitaire et total de la ligne, poste marqué « corrigé ». */
+export function avecPrix(positions: QuotePosition[], poste: unknown, prix: unknown): Issue {
+  const i = lePoste(positions, poste);
+  if (i === null) return { error: "Poste introuvable : rechargez la page." };
+  const lu = lirePrix(prix);
+  if ("error" in lu) return lu;
+  return {
+    positions: positions.map((p, j) => (j === i ? { ...p, unit_price: lu.prix, total: quoteLineTotal(p.quantity, lu.prix), edited: true } : p)),
+    message: "Prix enregistré.",
+  };
+}
+
+/** Retirer un poste du devis. */
+export function sansLePoste(positions: QuotePosition[], poste: unknown): Issue {
+  const i = lePoste(positions, poste);
+  if (i === null) return { error: "Poste introuvable : rechargez la page." };
+  return { positions: positions.filter((_, j) => j !== i), message: "Poste retiré du devis." };
+}
+
+/**
+ * En faire une option : hors du total du devis, au choix du client. Une option proposée est toujours chiffrée (le client
+ * doit savoir ce qu'elle coûte) : sans prix sur le poste, `prix` est demandé.
+ */
+export function enOption(positions: QuotePosition[], poste: unknown, prix?: unknown): Issue {
+  const i = lePoste(positions, poste);
+  if (i === null) return { error: "Poste introuvable : rechargez la page." };
+  let unitPrice = positions[i].unit_price;
+  if (prix !== undefined && prix !== null && String(prix).trim() !== "") {
+    const lu = lirePrix(prix);
+    if ("error" in lu) return lu;
+    unitPrice = lu.prix;
+  }
+  if (unitPrice === null) return { error: "Une option proposée au client est toujours chiffrée : indiquez son prix." };
+  if (positions.filter((p, j) => p.option && j !== i).length >= 30) return { error: "30 options au maximum par devis." };
+  return {
+    positions: positions.map((p, j) => (j === i ? { ...p, unit_price: unitPrice, total: quoteLineTotal(p.quantity, unitPrice), option: true, edited: true } : p)),
+    message: "Le poste est proposé en option au client.",
+  };
+}
+
+/**
+ * Applique une correction des postes au devis, lu avec la session de l'équipe : seulement la version que l'écran a lue,
+ * jamais un devis signé, ni pendant un envoi en suspens. Nouvelle version (le lien déjà envoyé ne vaut plus pour elle,
+ * comme après « Enregistrer »), total HT recalculé.
+ */
+export async function corrigerLesPostes(
+  supabase: SupabaseClient<Database>,
+  quoteId: string,
+  version: unknown,
+  corriger: (positions: QuotePosition[]) => Issue,
+): Promise<{ error?: string; message?: string; companyId?: string }> {
+  if (!Number.isInteger(version)) return { error: "Devis illisible : rechargez la page." };
+  const { data: quote } = await supabase.from("quotes").select("company_id, status, version, positions, accepted_at").eq("id", quoteId).maybeSingle();
+  if (!quote) return { error: "Devis introuvable." };
+  if (quote.status !== "done") return { error: "Le devis n'est pas prêt." };
+  if (estSigne(quote)) return { error: DEVIS_SIGNE };
+  if (quote.version !== version) return { error: DEVIS_CHANGE };
+  const { data: reservation } = await supabase.from("quote_send_reservations").select("quote_id").eq("quote_id", quoteId).maybeSingle();
+  if (reservation) return { error: ENVOI_A_CONFIRMER };
+  const issue = corriger(readPositions(quote.positions));
+  if ("error" in issue) return issue;
+  const { data: saved, error } = await supabase
+    .from("quotes")
+    .update({ positions: issue.positions as unknown as NonNullable<Json>, total: quoteTotals(issue.positions).net, version: quote.version + 1 })
+    .eq("id", quoteId)
+    .eq("status", "done")
+    .eq("version", quote.version)
+    .select("id");
+  if (error) return { error: refusDeLaBase(error) ?? "Enregistrement impossible. Réessayez." };
+  if (!saved?.length) return { error: DEVIS_CHANGE };
+  return { message: issue.message, companyId: quote.company_id };
+}

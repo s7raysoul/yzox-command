@@ -1,0 +1,72 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { avecPrix, corrigerLesPostes, DEVIS_CHANGE, ENVOI_A_CONFIRMER, enOption, sansLePoste } from "./postes";
+import { DEVIS_SIGNE } from "./garde-envoi";
+import type { QuotePosition } from "./positions";
+
+const poste = (designation: string, unit_price: number | null, quantity = 2): QuotePosition => ({
+  cfc: null, designation, quantity, unit: "m2", matched_item_id: null, item_label: null, unit_price, total: unit_price === null ? null : quantity * unit_price, confidence: "haute", source: null, note: null,
+});
+
+test("donner le prix : prix et total de la ligne, poste marqué corrigé ; prix illisible refusé", () => {
+  const r = avecPrix([poste("A", 10), poste("B", null, 20)], 1, "45,50");
+  assert.ok("positions" in r);
+  assert.deepEqual([r.positions[1].unit_price, r.positions[1].total, r.positions[1].edited], [45.5, 910, true]);
+  assert.equal(r.positions[0].edited, undefined);
+  assert.deepEqual(avecPrix([poste("B", null)], 0, "beaucoup"), { error: "Prix invalide : indiquez un montant en CHF, par exemple 45.50." });
+  assert.deepEqual(avecPrix([poste("B", null)], 0, ""), { error: "Indiquez le prix en CHF, par exemple 45.50." });
+  assert.deepEqual(avecPrix([poste("B", null)], 3, "1"), { error: "Poste introuvable : rechargez la page." });
+});
+
+test("retirer le poste ; en faire une option, toujours chiffrée", () => {
+  const r = sansLePoste([poste("A", 10), poste("B", null)], 1);
+  assert.ok("positions" in r);
+  assert.deepEqual(r.positions.map((p) => p.designation), ["A"]);
+  assert.deepEqual(enOption([poste("B", null)], 0), { error: "Une option proposée au client est toujours chiffrée : indiquez son prix." });
+  const o = enOption([poste("B", null, 3)], 0, "12");
+  assert.ok("positions" in o);
+  assert.deepEqual([o.positions[0].option, o.positions[0].unit_price, o.positions[0].total], [true, 12, 36]);
+});
+
+type Ligne = Record<string, unknown>;
+/** Faux client : lit et écrit le devis et la réservation en mémoire, comme le ferait la session de l'équipe. */
+function fauxClient(devis: Ligne, reservation: Ligne | null = null) {
+  return {
+    from(table: string) {
+      const filtres: [string, unknown][] = [];
+      let valeurs: Ligne | null = null;
+      const ligne = () => (table === "quotes" ? devis : reservation);
+      const vise = () => {
+        const l = ligne();
+        return l && filtres.every(([k, v]) => l[k] === v) ? l : null;
+      };
+      const b = {
+        select: () => b,
+        update: (v: Ligne) => ((valeurs = v), b),
+        eq: (k: string, v: unknown) => (filtres.push([k, v]), b),
+        maybeSingle: async () => ({ data: vise() ? { ...vise() } : null, error: null }),
+        then: (r: (x: unknown) => unknown) => {
+          const l = vise();
+          if (l && valeurs) Object.assign(l, valeurs);
+          return Promise.resolve({ data: l ? [{ id: "q1" }] : [], error: null }).then(r);
+        },
+      };
+      return b;
+    },
+  } as never;
+}
+
+const devis = (plus: Ligne = {}): Ligne => ({ id: "q1", quote_id: "q1", company_id: "c1", status: "done", version: 3, accepted_at: null, positions: [poste("A", 10), poste("B", null)], total: 20, ...plus });
+
+test("corriger les postes : nouvelle version et total HT recalculé ; version périmée, devis signé, envoi en suspens refusés", async () => {
+  const d = devis();
+  const r = await corrigerLesPostes(fauxClient(d), "q1", 3, (p) => avecPrix(p, 1, "5"));
+  assert.deepEqual(r, { message: "Prix enregistré.", companyId: "c1" });
+  assert.deepEqual([d.version, d.total], [4, 30]);
+
+  assert.deepEqual(await corrigerLesPostes(fauxClient(devis()), "q1", 2, (p) => sansLePoste(p, 1)), { error: DEVIS_CHANGE });
+  const signe = devis({ accepted_at: "2026-11-10T10:00:00Z" });
+  assert.deepEqual(await corrigerLesPostes(fauxClient(signe), "q1", 3, (p) => sansLePoste(p, 1)), { error: DEVIS_SIGNE });
+  assert.equal(signe.version, 3);
+  assert.deepEqual(await corrigerLesPostes(fauxClient(devis(), { quote_id: "q1" }), "q1", 3, (p) => sansLePoste(p, 1)), { error: ENVOI_A_CONFIRMER });
+});
