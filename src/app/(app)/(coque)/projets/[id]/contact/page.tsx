@@ -9,6 +9,7 @@ import { Matiere, materialFor } from "@/components/ui/matiere";
 import { Meta, MetaItem } from "@/components/ui/meta";
 import { Panel } from "@/components/ui/panel";
 import { readContactContent } from "@/contacts/content";
+import { MESSAGE_COMMUN_DEPUIS_L_APPLICATION } from "@/contacts/send";
 import { requireUser } from "@/lib/auth";
 import { todayZurich } from "@/lib/format";
 import { originHref, originParam } from "@/lib/origins";
@@ -109,7 +110,8 @@ export default async function ContactPage({
       shortName: shortCompanyName(c.name),
       material: materialFor(c.cfc_codes),
       score: scores.get(c.id) ?? 0,
-      canSend: mail.has(c.id),
+      // Envoi direct des anciens messages communs fermé (lot 4) : la messagerie, la poste ou le téléphone seulement.
+      canSend: MESSAGE_COMMUN_DEPUIS_L_APPLICATION && mail.has(c.id),
       signature: signatureBlock(c),
     }))
     .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name, "fr"));

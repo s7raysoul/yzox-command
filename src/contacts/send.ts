@@ -72,6 +72,12 @@ export type SendContactResult = { error?: string; message?: string; nextActionOn
 export const ENVOI_DIRECT_FERME =
   "L'envoi direct des anciens messages communs est fermé : ouvrez le message dans votre messagerie, puis répondez « Oui, il est parti ».";
 
+/**
+ * Un ancien message commun ne part jamais depuis l'application (lot 4) : les écrans ne proposent pas « Envoyer l'e-mail » (ce
+ * bouton ne menait qu'au refus ENVOI_DIRECT_FERME), seulement la messagerie, la poste ou le téléphone.
+ */
+export const MESSAGE_COMMUN_DEPUIS_L_APPLICATION = false;
+
 export async function sendContact(
   supabase: SupabaseClient<Database>,
   contactId: string,
