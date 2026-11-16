@@ -3,7 +3,6 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { communePropre } from "@/chantiers/chantiers";
 import { nomCourt } from "@/companies/nom-court";
-import { contactMailto } from "@/contacts/content";
 import { letterDocument } from "@/contacts/letters";
 import { requireUser } from "@/lib/auth";
 import { longDate, todayZurich } from "@/lib/format";
@@ -12,9 +11,11 @@ import { UUID_RE } from "@/lib/validation";
 import { mailSettingsSummary } from "@/mail/send";
 import { canalDeLaLettre, gesteHorsEmail } from "@/offers/canal";
 import type { OfferContent } from "@/offers/draft";
-import { outgoingEmail, signatureBlock } from "@/offers/emails";
+import { signatureBlock } from "@/offers/emails";
 import { lireTrou, type Trou } from "@/offers/holes";
+import { aideMemoireDe } from "@/offers/draft";
 import { empreinteLettre } from "@/offers/empreinte";
+import { lienDeMessagerieLettre, relancerLettre } from "@/app/(app)/_lettres/actions";
 import { ENVOI_EN_COURS, etatEnvoi } from "@/offers/texte-envoi";
 import { CHAMPS_REPRIS, champCarteDuTrou, LIBELLES_CHAMP_LETTRE, lireTrace } from "@/offers/carte-lettres";
 import { lireCarte } from "@/app/(app)/_carte/lecture";
@@ -132,13 +133,27 @@ export default async function LettrePage({ params, searchParams }: Params) {
     return champ && CHAMPS_REPRIS.includes(champ) ? [{ ordre: t.ordre, champ, libelle: LIBELLES_CHAMP_LETTRE[champ] }] : [];
   });
   const readiness = readinessLu?.data?.[0];
-  const email = outgoingEmail("prise_de_contact", contenu, project, company);
+  // Migration 20261116160000 (base locale) : holes_depart, ce qui retient le départ (pour un e-mail, l'objet et le texte de
+  // l'e-mail seulement) ; holes_lettre, les passages de la lettre Word. Absents (base plus ancienne) : holes, comme avant.
+  const parDepart = readiness as unknown as { holes_depart?: number | null; holes_lettre?: number | null } | undefined;
+  const trousDepart = parDepart?.holes_depart ?? readiness?.holes ?? 0;
+  const trousLettre = parDepart?.holes_lettre ?? null;
   // La lettre postale telle que le PDF la met en page (même découpe : en-tête, destinataire, lieu et date, objet, paragraphes,
   // signature) ; elle est lue, jamais réécrite.
   const postale = letterDocument(company, { name: draft.recipient_name, address: draft.recipient_address }, contenu.cover_letter, null, new Date());
   const enSuspens = etatEnvoi(draft);
   const destinataireEmail = draft.recipient_email?.trim() || null;
   const tel = canal === "telephone" ? gesteHorsEmail(draft, ancien) : null;
+  const parEmail = canal === "email" || canal === null;
+  const envoiDirect = parEmail && reglage && destinataireEmail ? { de: reglage.smtp_user ?? null } : null;
+  // Le lien de messagerie, fabriqué par le serveur (lienDeMessagerieLettre) seulement quand la base dit que la lettre peut
+  // partir ; il refuse tant qu'un crochet reste dans ce qui part : sa phrase est dite à l'écran.
+  const lien = ouverte && parEmail && !envoiDirect && destinataireEmail && readiness?.sendable ? await lienDeMessagerieLettre(draft.id) : null;
+  // La relance proposée d'une lettre partie par e-mail (relancerLettre, sans geste) : son texte et sa date. Le geste d'envoi
+  // reste sur l'ancien chemin (À valider) pour l'instant.
+  const partieParEmail = draft.sent_at && !enSuspens && draft.sent_via !== "courrier" && draft.sent_via !== "telephone" && canal !== "courrier" && canal !== "telephone";
+  const relanceLue = partieParEmail ? await relancerLettre(draft.id).catch(() => null) : null;
+  const relance = relanceLue && "relance" in relanceLue && relanceLue.relance ? { objet: relanceLue.relance.objet, texte: relanceLue.relance.texte, le: relanceLue.relanceLe ? longDate(relanceLue.relanceLe) : null } : null;
 
   const donnees: DonneesLettre = {
     ...base,
@@ -164,12 +179,16 @@ export default async function LettrePage({ params, searchParams }: Params) {
     trous,
     valeursFiche: { signatory_name: company.signatory_name, phone: company.phone, email: company.email, base_locality: company.base_locality },
     // Le nombre de la base seulement (draft_readiness), jamais un compte fait à l'écran (B1).
-    aCompleter: ouverte ? (readiness?.holes ?? 0) : 0,
+    aCompleter: ouverte ? trousDepart : 0,
+    aCompleterLettre: ouverte ? trousLettre : null,
     pret: Boolean(readiness?.sendable),
     bloquee: ouverte ? raisonBloquee(readiness, canal) : null,
-    envoiDirect: (canal === "email" || canal === null) && reglage && destinataireEmail ? { de: reglage.smtp_user ?? null } : null,
-    // Le lien de messagerie ne se construit que quand la base dit que la lettre peut partir (B1).
-    mailto: (canal === "email" || canal === null) && readiness?.sendable && destinataireEmail && email ? contactMailto(destinataireEmail, email.subject, email.text).href : null,
+    envoiDirect,
+    mailto: lien && "href" in lien ? lien.href : null,
+    copyText: lien && "href" in lien ? lien.copyText : null,
+    messagerieRefus: lien && "error" in lien ? lien.error : null,
+    aideMemoire: canal === "telephone" ? aideMemoireDe(draft.content) : null,
+    relance,
     appeler: tel?.type === "tel" ? { label: tel.label, href: tel.href } : null,
     aVerifier: [...contenu.internal_notes, ...contenu.missing_info].filter((n) => n.trim()),
     wordHref: `/api/offres/${draft.id}/docx`,
@@ -191,12 +210,11 @@ export default async function LettrePage({ params, searchParams }: Params) {
     deCarte,
     finEnqueteIso: project.inquiry_end,
     trace: lireTrace((draft as { repris_de_la_carte?: unknown }).repris_de_la_carte).map((t) => ({ libelle: t.libelle })),
-    // « Corriger le texte » (G1) : l'action d'enregistrement de l'ancien éditeur (saveDraft) demande l'état et l'empreinte lus.
+    // « Corriger le texte » (G1) : les textes ; l'état lu vient de lireEtatDeLaLettre à l'ouverture de la correction.
     correction: {
+      // L'empreinte de la lettre affichée : l'état relu à l'ouverture de la correction doit la porter, sinon la lettre a changé
+      // depuis l'ouverture de la page et le texte montré n'est plus le bon.
       empreinte: empreinteLettre(draft),
-      statutLu: draft.status,
-      envoyeLe: draft.sent_at ?? "",
-      email: draft.recipient_email ?? "",
       objet: contenu.email_subject,
       corps: contenu.email_body,
       lettre: contenu.cover_letter,

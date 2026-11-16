@@ -3,7 +3,12 @@
 /** La fin d'un texte, au plus max caractères, coupée à un mot entier (« …de la villa » plutôt que « …a villa »). */
 export function finAuMot(texte: string, max: number): string {
   const t = texte.replace(/\s+/g, " ").trim();
-  if (t.length <= max) return t;
+  if (t.length <= max) {
+    // La base coupe déjà le contexte (draft_holes) : commencé par une minuscule, il peut commencer au milieu d'un mot
+    // (« ns d'agréer ») ; le premier mot part alors, remplacé par « … ».
+    const espace = t.indexOf(" ");
+    return /^[a-zà-ÿœæ]/.test(t) && espace > 0 ? `…${t.slice(espace + 1)}` : t;
+  }
   const bout = t.slice(-max);
   const espace = bout.indexOf(" ");
   return `…${espace >= 0 && espace < bout.length - 1 ? bout.slice(espace + 1) : bout}`;

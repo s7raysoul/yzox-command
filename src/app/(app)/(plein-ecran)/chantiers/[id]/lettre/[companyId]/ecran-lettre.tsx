@@ -14,15 +14,19 @@ import { OptionLien, Panneau } from "@/kit/panneau";
 import { decouper, decouperBloc, paragraphesEnMorceaux, texteACompleter, type Morceau } from "@/lettres/morceaux";
 import { nomDuTrou, valeurDeFiche, type Trou, type TrouChamp } from "@/offers/holes";
 import { fillHole, markDraftSent, saveDraft, sendDraftFromList } from "@/app/(app)/(coque)/projets/[id]/offre/actions";
-import { noterOuverteDansLaMessagerie, reporterCarteDansLaLettre } from "@/app/(app)/_lettres/actions";
+import { lireEtatDeLaLettre, noterOuverteDansLaMessagerie, reporterCarteDansLaLettre } from "@/app/(app)/_lettres/actions";
 import type { CarteLue } from "@/app/(app)/_carte/lecture";
 import { PanneauCarte } from "@/app/(app)/_carte/panneau-carte";
 import { texteReprisDe, type Repris } from "@/offers/carte-lettres";
 import { todayZurich } from "@/lib/format";
 import { deNom, prepositionDe } from "@/lettres/mots";
 import { avecRetour } from "@/lettres/retour";
+import { estAdresseRefusee } from "@/lettres/refus";
 import { finAuMot, notesUniques, preremplirPassage, type Connu } from "@/lettres/passages";
 import { texteCarteEnregistree } from "@/app/(app)/_carte/textes";
+import type { EtatLu } from "@/offers/etat-lu";
+
+const LETTRE_CHANGEE = "La lettre a changé entre-temps : rechargez.";
 import { ChoixRelance, PanneauAppel, PanneauDestinataire } from "./panneaux-lettre";
 import { EnvoiNonConfirme } from "@/app/(app)/(coque)/projets/[id]/offre/envoi-non-confirme";
 import { mettreLettreAuCourrier } from "@/app/(app)/(coque)/tri/courrier-lettres";
@@ -59,10 +63,20 @@ export type DonneesLettre =
       trous: Trou[];
       valeursFiche: { signatory_name: string | null; phone: string | null; email: string | null; base_locality: string | null };
       aCompleter: number;
+      /** Les passages de la lettre Word selon la base (holes_lettre) ; null : la base ne le dit pas. */
+      aCompleterLettre: number | null;
       pret: boolean;
       bloquee: string | null;
       envoiDirect: { de: string | null } | null;
       mailto: string | null;
+      /** Le texte à coller quand le lien de messagerie ne porte que l'objet (lienDeMessagerieLettre). */
+      copyText: string | null;
+      /** Pourquoi le lien de messagerie est refusé (un crochet reste dans ce qui part…), dit tel quel. */
+      messagerieRefus: string | null;
+      /** L'aide-mémoire d'un appel (aideMemoireDe) ; null : lettre écrite avant, ou pas par téléphone. */
+      aideMemoire: { points: string[]; question: string } | null;
+      /** La relance proposée d'une lettre partie par e-mail (relancerLettre) ; l'envoi passe par À valider. */
+      relance: { objet: string; texte: string; le: string | null } | null;
       appeler: { label: string; href: string } | null;
       aVerifier: string[];
       wordHref: string;
@@ -77,7 +91,7 @@ export type DonneesLettre =
       /** Ce que la carte a déjà rempli dans cette lettre (trace durable repris_de_la_carte). */
       trace: { libelle: string }[];
       /** Pour « Corriger le texte » (saveDraft) : l'état et l'empreinte lus, l'adresse e-mail renvoyée telle quelle, les textes. */
-      correction: { empreinte: string; statutLu: string; envoyeLe: string; email: string; objet: string; corps: string; lettre: string };
+      correction: { empreinte: string; objet: string; corps: string; lettre: string };
       /** Ce que la carte sait, pour préremplir un passage qui demande plusieurs choses (G2). */
       connu: Connu;
       /** Le destinataire tel qu'enregistré, pour « Modifier ». */
@@ -150,7 +164,10 @@ function EcranOuvert({ d }: { d: Lettre }) {
   const [partie, setPartie] = useState(false);
   const [plus, setPlus] = useState(false);
   const [appel, setAppel] = useState(false);
-  const [modifier, setModifier] = useState(false);
+  // « Modifier » le destinataire : false, ou le canal proposé à l'ouverture (« Par la poste » après une adresse refusée).
+  const [modifier, setModifier] = useState<false | "actuel" | "email" | "courrier">(false);
+  // L'envoi direct refusé par le serveur (« La lettre n'est pas partie : l'adresse a été refusée… ») : dit avec ses deux gestes.
+  const [refusee, setRefusee] = useState<string | null>(null);
   const [carteOuverte, setCarteOuverte] = useState(false);
   const [corriger, setCorriger] = useState(false);
   // « Repris de la carte de … » : la trace durable de la lettre (repris_de_la_carte), tant qu'elle n'est pas partie.
@@ -247,6 +264,8 @@ function EcranOuvert({ d }: { d: Lettre }) {
   const trousEmail = parEmail ? d.trous.filter((t) => t.champ !== "cover_letter") : d.trous;
   const trousWord = parEmail ? d.trous.filter((t) => t.champ === "cover_letter") : [];
   const ordonnes = [...trousEmail, ...trousWord];
+  // Le compte de la lettre Word : celui de la base (holes_lettre) quand elle le dit.
+  const nWord = d.aCompleterLettre ?? trousWord.length;
   const premierTrou = ordonnes[0] ?? null;
   // Un passage complété : quand la page relue arrive, le suivant s'ouvre de lui-même s'il en reste (selon la base), sinon le
   // message dit qu'il ne reste rien (une réponse, puis Entrée, passage après passage).
@@ -260,7 +279,8 @@ function EcranOuvert({ d }: { d: Lettre }) {
         if (ordresCarte.has(suivant.ordre) && carteIncomplete) setCarteOuverte(true);
         else setTrou(suivant);
       } else if (d.aCompleter === 0) {
-        montrer(d.pret ? "Il ne reste rien à compléter : elle peut partir." : "Il ne reste rien à compléter.");
+        // « Elle peut partir » seulement si rien d'autre ne la retient (la base, et le refus du lien de messagerie).
+        montrer(d.pret && !d.messagerieRefus ? "Il ne reste rien à compléter : elle peut partir." : "Il ne reste rien à compléter.");
       }
     });
     // Seulement quand la lettre relue arrive (ses passages changent).
@@ -296,7 +316,9 @@ function EcranOuvert({ d }: { d: Lettre }) {
       }
       setConfirmer(false);
       if (r?.error) {
-        montrer(r.error, { duree: 8000 });
+        // L'adresse refusée par le serveur d'envoi : la phrase reste à l'écran, avec « Modifier » et « Par la poste ».
+        if (estAdresseRefusee(r.error)) setRefusee(r.error);
+        else montrer(r.error, { duree: 8000 });
         router.refresh();
         return;
       }
@@ -325,7 +347,10 @@ function EcranOuvert({ d }: { d: Lettre }) {
   // Le bouton unique : ce qui reste, puis le geste.
   const bouton: { noeud: React.ReactNode; note: React.ReactNode } | null = (() => {
     if (!ouverte || d.enSuspens || d.marquee || corriger) return null;
-    if (d.aCompleter > 0) {
+    // Un appel n'attend pas la lettre (G7) : ses passages à compléter ne retiennent pas « Appeler » ; ils comptent seulement si
+    // la personne demande un écrit.
+    const parTel = d.canal === "telephone";
+    if (d.aCompleter > 0 && !parTel) {
       return {
         noeud: (
           // Pas un bouton d'envoi : il mène au premier passage à compléter (orangé, jamais le vert du geste qui fait partir).
@@ -333,16 +358,14 @@ function EcranOuvert({ d }: { d: Lettre }) {
             {texteACompleter(d.aCompleter)}
           </button>
         ),
-        note: premierTrou
-          ? trousWord.length > 0 && trousEmail.length > 0
-            ? `${trousEmail.length} dans l'e-mail, ${trousWord.length} dans la lettre à imprimer. Touchez un passage surligné, ou ce bouton.`
-            : trousWord.length > 0
-              ? "Dans la lettre à imprimer, sous l'e-mail. Touchez un passage surligné, ou ce bouton."
-              : "Touchez un passage surligné dans la lettre, ou ce bouton."
-          : null,
+        // Le nombre est celui de la base (draft_readiness) : pour un e-mail, seulement ce qui bloque l'e-mail ; la lettre à
+        // imprimer garde son propre compte, repliée dessous.
+        note: premierTrou ? (parEmail ? "Dans l'e-mail : touchez un passage surligné, ou ce bouton." : "Touchez un passage surligné dans la lettre, ou ce bouton.") : null,
       };
     }
-    if (!d.pret) return { noeud: null, note: null };
+    if (!d.pret && !parTel) return { noeud: null, note: null };
+    // Un appel reste retenu par ce qui l'empêche vraiment (enquête close, message commun) : la phrase le dit.
+    if (parTel && d.bloquee) return { noeud: null, note: null };
     if (d.canal === "courrier") {
       if (d.statut === "pret")
         return {
@@ -393,14 +416,23 @@ function EcranOuvert({ d }: { d: Lettre }) {
       };
     }
     if (d.mailto) {
+      const copie = d.copyText;
       return {
         noeud: (
-          <a href={d.mailto} onClick={() => attendreRetour("messagerie")} className={boutonClass({ large: true })}>
+          <a
+            href={d.mailto}
+            onClick={() => {
+              // Le lien ne porte que l'objet (texte trop long) : le texte est copié, à coller dans la messagerie.
+              if (copie) void navigator.clipboard?.writeText(copie).catch(() => undefined);
+              attendreRetour("messagerie");
+            }}
+            className={boutonClass({ large: true })}
+          >
             <Mail aria-hidden />
             Envoyer l&apos;e-mail
           </a>
         ),
-        note: "S'ouvre dans votre messagerie : vous l'envoyez de là.",
+        note: copie ? "S'ouvre dans votre messagerie avec l'objet ; le texte est copié : collez-le, puis envoyez." : "S'ouvre dans votre messagerie : vous l'envoyez de là.",
       };
     }
     return { noeud: null, note: null };
@@ -422,19 +454,19 @@ function EcranOuvert({ d }: { d: Lettre }) {
   ) : d.canal === "courrier" ? (
     <PapierPostal d={d} onTrou={ouvrirTrou} />
   ) : d.canal === "telephone" ? (
-    <PourLAppel d={d} onTrou={ouvrirTrou} />
+    <PourLAppel d={d} onTrou={ouvrirTrou} onChanger={(canal) => setModifier(canal)} />
   ) : (
     <>
       <PapierEmail d={d} onTrou={ouvrirTrou} />
-      {/* La lettre à imprimer (Word) : repliée sous l'e-mail, ouverte d'office s'il y reste des passages que la base compte. */}
+      {/* La lettre à imprimer (Word) : repliée sous l'e-mail, avec son propre compte ; elle ne retient pas l'e-mail. */}
       {d.postale.lettre.trim() && (
-        <details open={trousWord.length > 0 || undefined} className="group/word mt-3">
+        <details className="group/word mt-3">
           <summary className="mx-3 flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-carte px-3 py-2 hover:bg-carte-2/60 lg:mx-0 [&::-webkit-details-marker]:hidden">
             <Printer aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
             <span className="min-w-0 flex-1 text-courant">
-              <b className="font-bold">Si vous l&apos;imprimez aussi</b>
+              <b className="font-bold">La lettre en Word</b>
               <span className="block text-second text-encre-2">
-                {trousWord.length > 0 ? `La lettre en Word : ${trousWord.length} ${trousWord.length > 1 ? "passages" : "passage"} à compléter` : "La lettre en Word, complète"}
+                {nWord > 0 ? `${nWord} ${nWord > 1 ? "passages" : "passage"} à compléter si vous l'imprimez` : "Complète, si vous l'imprimez aussi"}
               </span>
             </span>
             <ChevronDown aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2 transition-transform group-open/word:rotate-180 motion-reduce:transition-none" />
@@ -490,9 +522,28 @@ function EcranOuvert({ d }: { d: Lettre }) {
           </Bouton>
         </div>
       )}
+      {ouverte && d.messagerieRefus && d.aCompleter === 0 && !d.bloquee && (
+        <p role="status" className="mx-3 mt-3 rounded-tuile bg-presse-fond px-4 py-3 text-courant font-semibold text-presse lg:mx-0">
+          {d.messagerieRefus}
+        </p>
+      )}
+      {refusee && (
+        <div role="alert" className="mx-3 mt-3 rounded-tuile bg-presse-fond px-4 py-3 text-courant text-presse lg:mx-0">
+          <p className="font-semibold">{refusee}</p>
+          <div className="mt-1 flex flex-wrap gap-x-4">
+            <button type="button" onClick={() => setModifier("email")} className="inline-flex min-h-12 items-center font-bold underline underline-offset-4">
+              Modifier le destinataire
+            </button>
+            <button type="button" onClick={() => setModifier("courrier")} className="inline-flex min-h-12 items-center font-bold underline underline-offset-4">
+              Par la poste
+            </button>
+          </div>
+        </div>
+      )}
+      {d.relance && <Relance d={d} />}
       {d.statut === "ignore" && <p className="mx-3 mt-3 rounded-tuile bg-carte-2 px-4 py-3 text-courant text-encre-2">Cette lettre a été mise de côté : elle ne part pas.</p>}
       {d.statut === "preparation" && <p className="mx-3 mt-3 rounded-tuile bg-carte-2 px-4 py-3 text-courant text-encre-2">Elle s&apos;écrit : elle apparaîtra ici d&apos;elle-même.</p>}
-      {ouverte && d.bloquee && d.aCompleter === 0 && (
+      {ouverte && d.bloquee && (d.aCompleter === 0 || d.canal === "telephone") && (
         <p role="status" className="mx-3 mt-3 rounded-tuile bg-presse-fond px-4 py-3 text-courant font-semibold text-presse">
           {d.bloquee}{" "}
           <Link href={d.ancienHref} className="inline-flex min-h-12 items-center underline underline-offset-4">
@@ -508,13 +559,13 @@ function EcranOuvert({ d }: { d: Lettre }) {
       {/* Sur ordinateur, la page sort de la colonne de lecture (760 px) : la lettre à gauche, comme une page, et à droite ce qui
           la fait partir, avec le bouton en haut. */}
       <div className="lg:relative lg:left-1/2 lg:w-[min(1180px,calc(100vw-var(--menu-largeur,0px)-56px))] lg:-translate-x-1/2">
-        <EnTeteSousPage retour={d.retour} titre="La lettre" action={<BoutonRond icone={Ellipsis} label="Plus : l'éditeur complet, Word" variante="flottant" onClick={() => setPlus(true)} />} />
+        <EnTeteSousPage retour={d.retour} titre={d.canal === "telephone" ? "L'appel" : "La lettre"} action={<BoutonRond icone={Ellipsis} label="Plus : l'éditeur complet, Word" variante="flottant" onClick={() => setPlus(true)} />} />
         <Titre d={d} />
         <div className="lg:mt-4 lg:grid lg:grid-cols-[minmax(0,1fr)_400px] lg:items-start lg:gap-7 lg:px-3">
           <div className="min-w-0 lg:order-1">
             {etat}
             <div className="lg:hidden">
-              <AQui d={d} onModifier={peutModifier ? () => setModifier(true) : null} />
+              <AQui d={d} onModifier={peutModifier ? () => setModifier("actuel") : null} />
             </div>
             <h2 className="flex min-h-12 items-end px-6 pb-1 text-second font-bold text-encre-2 lg:hidden">
               {d.canal === "telephone" ? "Pour l'appel" : "La lettre, telle qu'elle partira"}
@@ -541,7 +592,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
                 {bouton.note && <p className="mt-2 text-center text-second text-encre-2">{bouton.note}</p>}
               </Carte>
             )}
-            <AQui d={d} onModifier={peutModifier ? () => setModifier(true) : null} />
+            <AQui d={d} onModifier={peutModifier ? () => setModifier("actuel") : null} />
             <AVerifier notes={d.aVerifier} />
           </aside>
         </div>
@@ -635,13 +686,15 @@ function EcranOuvert({ d }: { d: Lettre }) {
       />
 
       <PanneauDestinataire
-        ouvert={modifier}
+        ouvert={modifier !== false}
         draftId={d.draftId}
         canal={d.canal}
+        canalPropose={modifier === "courrier" || modifier === "email" ? modifier : null}
         brut={d.brut}
         onFermer={() => setModifier(false)}
         onFait={(texte) => {
           setModifier(false);
+          setRefusee(null);
           montrer(texte);
           router.refresh();
         }}
@@ -885,22 +938,102 @@ function PapierPostal({ d, onTrou }: { d: Lettre; onTrou: (t: Trou) => void }) {
 }
 
 
-/** Par téléphone : ce qui se dit (le texte de la lettre, que la base compte pour un appel), et le chantier en bref. */
-function PourLAppel({ d, onTrou }: { d: Lettre; onTrou: (t: Trou) => void }) {
+/**
+ * Par téléphone (G7, décision du patron) : l'aide-mémoire écrit avec la lettre (aideMemoireDe : trois points, la question à
+ * poser), « Appeler le … » juste dessous (la barre du bas, ou la colonne de droite sur ordinateur), puis le chantier en bref ; la lettre est repliée sous « Si la personne demande un écrit », et passer à l'e-mail ou à
+ * la poste reste à un appui. Une lettre écrite avant l'aide-mémoire garde la lettre à lire, comme avant.
+ */
+function PourLAppel({ d, onTrou, onChanger }: { d: Lettre; onTrou: (t: Trou) => void; onChanger: (canal: "email" | "courrier") => void }) {
+  const a = d.aideMemoire;
+  const chantier = (
+    // Sans aide-mémoire, la carte suit directement le titre « Pour l'appel », comme avant (pas d'écart en plus).
+    <Carte titre="Le chantier en bref" className={cn("mx-3 lg:mx-0", a && "mt-3")}>
+      <ul className="list-disc px-[18px] pb-3 pl-9 text-courant leading-normal">
+        <li>{d.objet}</li>
+        <li>{[d.lieu, d.canton].filter(Boolean).join(", ")}</li>
+        {d.finEnquete && <li>{`Fin de l'enquête le ${d.finEnquete}`}</li>}
+      </ul>
+    </Carte>
+  );
+  if (!a) {
+    return (
+      <>
+        {chantier}
+        <h2 className="flex min-h-12 items-end px-6 pb-1 text-second font-bold text-encre-2 lg:px-1">Ce que vous direz, d&apos;après la lettre</h2>
+        <div className={PAPIER}>
+          <Paragraphes texte={d.mail.corps} champ="email_body" trous={d.trous} onTrou={onTrou} />
+        </div>
+      </>
+    );
+  }
   return (
     <>
-      <Carte titre="Le chantier en bref" className="mx-3 lg:mx-0">
-        <ul className="list-disc px-[18px] pb-3 pl-9 text-courant leading-normal">
-          <li>{d.objet}</li>
-          <li>{[d.lieu, d.canton].filter(Boolean).join(", ")}</li>
-          {d.finEnquete && <li>{`Fin de l'enquête le ${d.finEnquete}`}</li>}
+      <Carte titre="Ce que vous direz" className="mx-3 lg:mx-0">
+        <ul className="flex flex-col gap-2 px-[18px] pb-3">
+          {a.points.map((p, i) => (
+            <li key={i} className="flex items-start gap-3 text-[17px] leading-snug">
+              <span aria-hidden className="mt-2 size-2 shrink-0 rounded-full bg-action" />
+              <span>{p}</span>
+            </li>
+          ))}
         </ul>
+        {a.question && (
+          <p className="mx-3.5 mb-3.5 rounded-tuile bg-action-douce px-4 py-3 text-[17px] leading-snug text-action-texte">
+            <b className="font-bold">À demander : </b>
+            {a.question}
+          </p>
+        )}
       </Carte>
-      <h2 className="flex min-h-12 items-end px-6 pb-1 text-second font-bold text-encre-2 lg:px-1">Ce que vous direz, d&apos;après la lettre</h2>
-      <div className={PAPIER}>
-        <Paragraphes texte={d.mail.corps} champ="email_body" trous={d.trous} onTrou={onTrou} />
-      </div>
+      {chantier}
+      <details className="group/ecrit mt-3">
+        <summary className="mx-3 flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-carte px-3 py-2 hover:bg-carte-2/60 lg:mx-0 [&::-webkit-details-marker]:hidden">
+          <FileDown aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
+          <span className="min-w-0 flex-1 text-courant">
+            <b className="font-bold">Si la personne demande un écrit</b>
+            <span className="block text-second text-encre-2">La lettre est prête : envoyez-la par e-mail ou par la poste</span>
+          </span>
+          <ChevronDown aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2 transition-transform group-open/ecrit:rotate-180 motion-reduce:transition-none" />
+        </summary>
+        <div className="flex flex-wrap gap-2 px-3 pt-1 pb-3 lg:px-0">
+          <Bouton variante="secondaire" taille="compacte" icone={Mail} onClick={() => onChanger("email")}>
+            Par e-mail
+          </Bouton>
+          <Bouton variante="secondaire" taille="compacte" icone={MapPin} onClick={() => onChanger("courrier")}>
+            Par la poste
+          </Bouton>
+        </div>
+        <div className={PAPIER}>
+          <Paragraphes texte={d.mail.corps} champ="email_body" trous={d.trous} onTrou={onTrou} />
+        </div>
+      </details>
     </>
+  );
+}
+
+/** La relance proposée d'une lettre partie (relancerLettre) : sa date et son texte ; elle part depuis « À valider ». */
+function Relance({ d }: { d: Lettre }) {
+  const r = d.relance!;
+  return (
+    <Carte titre="La relance proposée" className="mx-3 mt-3 lg:mx-0">
+      <p className="px-[18px] text-second text-encre-2">{`${r.le ? `Prévue le ${r.le}. ` : ""}Elle part après votre relecture, depuis « À valider ».`}</p>
+      <details className="group/relance">
+        <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-[18px] text-courant font-bold text-action-texte [&::-webkit-details-marker]:hidden">
+          <span className="min-w-0 flex-1">Lire la relance</span>
+          <ChevronDown aria-hidden className="size-5 shrink-0 stroke-2 transition-transform group-open/relance:rotate-180 motion-reduce:transition-none" />
+        </summary>
+        <div className="mx-3.5 mb-2 rounded-[10px] border border-filet px-4 py-3 text-courant leading-relaxed">
+          <p className="text-second text-encre-2">
+            {"Objet : "}
+            <b className="font-semibold text-encre">{r.objet}</b>
+          </p>
+          <p className="mt-2 whitespace-pre-line">{r.texte}</p>
+        </div>
+      </details>
+      <Link href="/a-valider" className="flex min-h-12 items-center gap-2 border-t border-filet px-[18px] text-courant font-bold text-action-texte hover:underline">
+        <Send aria-hidden className="size-5" />
+        Relire et envoyer la relance
+      </Link>
+    </Carte>
   );
 }
 
@@ -913,7 +1046,7 @@ const lignesPour = (t: string) => Math.min(28, Math.max(5, t.split("\n").length 
 /**
  * « Corriger le texte » (G1) : sur place, dans la lettre, l'objet et le texte de l'e-mail (la lettre à imprimer repliée
  * dessous), ou la lettre postale, ou ce qui se dit au téléphone. Enregistré par l'action de l'ancien éditeur (saveDraft), avec
- * l'état et l'empreinte lus à l'ouverture : une lettre changée ailleurs entre-temps n'est jamais écrasée ; le texte saisi se
+ * l'état relu à l'ouverture de la correction (lireEtatDeLaLettre) : une lettre changée ailleurs n'est jamais écrasée ; le texte saisi se
  * copie alors avant de recharger. Rien ne part : seul le texte enregistré change.
  */
 function CorrigerTexte({ d, onFermer, onFait }: { d: Lettre; onFermer: () => void; onFait: (texte: string) => void }) {
@@ -927,6 +1060,27 @@ function CorrigerTexte({ d, onFermer, onFait }: { d: Lettre; onFermer: () => voi
   const [changee, setChangee] = useState(false);
   const [copie, setCopie] = useState(false);
   const [pending, startTransition] = useTransition();
+  // L'état de la lettre relu à l'ouverture de la correction (lireEtatDeLaLettre), renvoyé tel quel à l'enregistrement. S'il ne
+  // porte pas l'empreinte de la lettre affichée, elle a changé depuis l'ouverture de la page : on le dit avant toute saisie.
+  const [lu, setLu] = useState<EtatLu | null>(null);
+  useEffect(() => {
+    let actif = true;
+    lireEtatDeLaLettre(d.draftId)
+      .then((r) => {
+        if (!actif) return;
+        if ("error" in r) setErreur(r.error);
+        else if (r.empreinte !== c.empreinte) {
+          setErreur(LETTRE_CHANGEE);
+          setChangee(true);
+        } else setLu(r);
+      })
+      .catch(() => {
+        if (actif) setErreur("Pas de réseau : la lettre n'a pas pu être relue. Réessayez.");
+      });
+    return () => {
+      actif = false;
+    };
+  }, [d.draftId, c.empreinte]);
 
   const champs: { cle: "email_subject" | "email_body" | "cover_letter"; avant: string; apres: string }[] = [
     { cle: "email_subject", avant: c.objet, apres: objet },
@@ -940,16 +1094,13 @@ function CorrigerTexte({ d, onFermer, onFait }: { d: Lettre; onFermer: () => voi
       onFermer();
       return;
     }
+    if (!lu) return;
+    // L'état lu et les seuls textes corrigés : sans statut ni destinataire, ils ne changent pas (saveDraft, intent « save »).
     const form = new FormData();
-    form.set("statut_lu", c.statutLu);
-    form.set("envoye_le", c.envoyeLe);
-    form.set("contenu_lu", c.empreinte);
+    form.set("statut_lu", lu.statut);
+    form.set("envoye_le", lu.envoyeLe ?? "");
+    form.set("contenu_lu", lu.empreinte ?? "");
     form.set("intent", "save");
-    // Avant l'intégration du développeur (898448e) : le statut et l'adresse repartent tels qu'ils ont été lus, sinon l'action
-    // repasserait la lettre en brouillon et effacerait l'adresse. Après : seuls les textes corrigés, avec lireEtatDeLaLettre.
-    form.set("status", d.statut);
-    // L'adresse e-mail repart telle quelle (absente, l'action l'effacerait) ; une lettre par la poste la garde sans elle.
-    if (d.canal !== "courrier") form.set("recipient_email", c.email);
     for (const x of changes) form.set(x.cle, x.apres);
     setErreur(null);
     startTransition(async () => {
@@ -964,6 +1115,7 @@ function CorrigerTexte({ d, onFermer, onFait }: { d: Lettre; onFermer: () => voi
         setChangee(/chang[ée]e? entre-temps|rechargez/i.test(r.error));
         return;
       }
+      if (r?.lu) setLu(r.lu);
       onFait(r?.message === "Enregistré." || !r?.message ? "Texte corrigé." : r.message);
     });
   }
@@ -1041,7 +1193,7 @@ function CorrigerTexte({ d, onFermer, onFait }: { d: Lettre; onFermer: () => voi
       )}
       {!changee && (
         <div className="flex flex-wrap items-center gap-2">
-          <Bouton icone={Check} onClick={enregistrer} enCours={pending}>
+          <Bouton icone={Check} onClick={enregistrer} enCours={pending} disabled={!lu}>
             Enregistrer le texte
           </Bouton>
           <Bouton variante="discret" disabled={pending} onClick={onFermer}>

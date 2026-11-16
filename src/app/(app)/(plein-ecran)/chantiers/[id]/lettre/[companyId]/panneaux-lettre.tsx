@@ -126,6 +126,7 @@ export function PanneauDestinataire({
   ouvert,
   draftId,
   canal,
+  canalPropose = null,
   brut,
   onFermer,
   onFait,
@@ -133,6 +134,8 @@ export function PanneauDestinataire({
   ouvert: boolean;
   draftId: string;
   canal: Canal | null;
+  /** La façon de partir choisie d'office à l'ouverture (« Par la poste » après une adresse refusée). */
+  canalPropose?: Canal | null;
   brut: { nom: string; adresse: string; telephone: string; email: string };
   onFermer: () => void;
   onFait: (message: string) => void;
@@ -147,7 +150,7 @@ export function PanneauDestinataire({
     setOuvertVu(ouvert);
     if (ouvert) {
       setV(brut);
-      setC(canal);
+      setC(canalPropose ?? canal);
       setErreur(null);
     }
   }

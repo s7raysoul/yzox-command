@@ -4,6 +4,7 @@ import { finAuMot, notesUniques, preremplirPassage } from "./passages";
 
 test("la fin du contexte est coupée à un mot entier", () => {
   assert.equal(finAuMot("Notre entreprise est établie à", 90), "Notre entreprise est établie à");
+  assert.equal(finAuMot("ns d'agréer, Madame, Monsieur, nos salutations distinguées.", 90), "…d'agréer, Madame, Monsieur, nos salutations distinguées.");
   assert.equal(finAuMot("Madame, Monsieur, nous avons pris connaissance de la mise à l'enquête de la villa", 20), "…de la villa");
   assert.ok(!finAuMot("abcdefghij klmnopqrstuvwxyz mot", 12).startsWith("…z"));
 });
