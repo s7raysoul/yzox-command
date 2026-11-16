@@ -8,7 +8,7 @@ import { Bouton } from "@/kit/bouton";
 import { cn } from "@/kit/cn";
 import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
-import { ECART_INCERTAIN, type Compte, type Refus } from "@/triage/sous-note";
+import { ECART_INCERTAIN, type Compte, type EcartEnBloc, type Refus } from "@/triage/sous-note";
 import { annulerEcartSousNote, compterEcartSousNote, ecarterSousNoteAction, verifierEcartSousNote } from "../../_decisions/sous-note-actions";
 
 // « Écarter les avis notés 2 ou moins… » (lot 13, étape 2) : pour l'entreprise choisie en haut seulement. Le panneau dit
@@ -49,7 +49,7 @@ export function EcarterSousNote({ choisie }: { choisie: EntrepriseDuGeste | null
   const montrer = useMessage();
   const [ouvert, setOuvert] = useState(false);
   const [seuil, setSeuil] = useState<number>(SEUIL_ANNONCE);
-  const [compte, setCompte] = useState<Compte | null>(null);
+  const [compte, setCompte] = useState<(Compte & { gestesAvant: string[] | null }) | null>(null);
   const [lecture, setLecture] = useState(false);
   const [ecriture, setEcriture] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
@@ -87,10 +87,11 @@ export function EcarterSousNote({ choisie }: { choisie: EntrepriseDuGeste | null
     setEcriture(true);
     setErreur(null);
     setIncertain(false);
-    const depuis = Date.now();
-    // Réponse perdue en route : l'écart a pu avoir lieu ; on le cherche dans les écarts en bloc avant de dire quoi que ce soit.
+    const gestesAvant = compte.gestesAvant;
+    // Réponse perdue en route : l'écart a pu avoir lieu ; on le cherche (un geste en bloc qui n'était pas là au compte) avant
+    // de dire quoi que ce soit.
     const r = await ecarterSousNoteAction(choisie.id, compte.note, compte.empreinte).catch(() =>
-      verifierEcartSousNote(choisie.id, compte.note, depuis).catch((): Refus => ({ ok: false, error: ECART_INCERTAIN, code: null, incertain: true })),
+      verifierEcartSousNote(choisie.id, compte.note, gestesAvant).catch((): Refus => ({ ok: false, error: ECART_INCERTAIN, code: null, incertain: true })),
     );
     setEcriture(false);
     if (!r.ok) {
@@ -208,11 +209,22 @@ export function lienEcartes(entreprise: string) {
   return `/chantiers?liste=ecarte&entreprise=${entreprise}`;
 }
 
-export type EcartAffiche = { geste: string; entreprise: string; note: number | null; n: number; le: string };
+export type EcartAffiche = EcartEnBloc;
+
+/** « 654 avis » ; « 640 avis encore écartés sur 654 » quand une partie a été retriée depuis. */
+export function texteRestants(e: Pick<EcartEnBloc, "n" | "restants">) {
+  return e.restants === e.n ? `${e.n} avis` : `${e.restants} avis encore écartés sur ${e.n}`;
+}
+
+/** Le bouton dit ce qu'il défera : « Annuler : remettre 640 avis à trier ». */
+export function texteAnnuler(restants: number) {
+  return `Annuler : remettre ${restants} avis à trier`;
+}
 
 /**
- * Les écarts en bloc encore en place, en tête d'« Autres listes › Écartés » : une ligne par geste (« Écartés en bloc le
- * 16 novembre : notes sous 3 », combien d'avis, pour quelle entreprise) et « Annuler » (tout le geste revient dans Nouveau).
+ * Les écarts en bloc encore en place (tri_ecarts_en_bloc), en tête d'« Autres listes › Écartés » : une ligne par geste
+ * (« Écartés en bloc le 16 novembre : avis notés 2 ou moins », combien d'avis encore écartés, pour quelle entreprise, par qui)
+ * et « Annuler », qui dit ce qu'il défera (restants : ce que tri_annuler_geste remet à trier).
  */
 export function EcartsEnBloc({ ecarts, noms }: { ecarts: EcartAffiche[]; noms: Record<string, string> }) {
   const router = useRouter();
@@ -226,20 +238,22 @@ export function EcartsEnBloc({ ecarts, noms }: { ecarts: EcartAffiche[]; noms: R
     const r = await annulerEcartSousNote(e.geste).catch(() => ({ error: "La réponse n'est pas arrivée : rechargez la page." }) as { error?: string; n?: number });
     setEnCours(null);
     if (r.error) return setErreur({ geste: e.geste, texte: r.error });
-    montrer(`Écart annulé : ${r.n ?? e.n} avis reviennent dans Nouveau pour ${noms[e.entreprise] ?? "l'entreprise"}`);
+    montrer(`Écart annulé : ${r.n ?? e.restants} avis reviennent dans Nouveau pour ${noms[e.entreprise] ?? "l'entreprise"}`);
     router.refresh();
   }
   return (
     <ul className="border-b border-filet">
       {ecarts.map((e) => (
-        <li key={e.geste} data-ligne className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-[18px] py-2.5">
+        <li key={e.geste} data-ligne className="flex flex-col gap-1.5 px-[18px] py-2.5">
           <div className="min-w-0">
-            <p className="text-courant font-semibold">{`Écartés en bloc le ${jourLong(e.le)}${e.note ? ` : avis ${texteSeuil(e.note)}` : ""}`}</p>
-            <p className="text-second text-encre-2">{`${e.n} avis${noms[e.entreprise] ? ` pour ${noms[e.entreprise]}` : ""}`}</p>
+            <p className="text-courant font-semibold">{`Écartés en bloc le ${jourLong(e.le)} : avis ${texteSeuil(e.note)}`}</p>
+            <p className="text-second text-encre-2">
+              {[texteRestants(e), noms[e.entreprise] ? `pour ${noms[e.entreprise]}` : null, e.par ? `par ${e.par}` : null].filter(Boolean).join(" · ")}
+            </p>
             {erreur?.geste === e.geste && <p className="text-second font-semibold text-erreur">{erreur.texte}</p>}
           </div>
-          <Bouton variante="secondaire" taille="compacte" enCours={enCours === e.geste} onClick={() => void annuler(e)}>
-            Annuler
+          <Bouton variante="secondaire" taille="compacte" enCours={enCours === e.geste} onClick={() => void annuler(e)} className="self-start">
+            {texteAnnuler(e.restants)}
           </Bouton>
         </li>
       ))}

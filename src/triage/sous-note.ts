@@ -14,8 +14,6 @@ type Client = SupabaseClient<Database>;
 /** Le refus de ce geste (YZ001) : l'ensemble a changé entre le compte et le clic. Le panneau relit le nombre. */
 export { LISTE_CHANGEE };
 
-/** Le texte que la base écrit sur chaque décision d'un écart en bloc : « Écarté en bloc le 16.11.2026 : notes sous 3 ». */
-export const TRACE_EN_BLOC = "Écarté en bloc le ";
 
 export type Compte = {
   ok: true;
@@ -125,23 +123,31 @@ export const ECART_DELAI_MS = 30_000;
  * s'écrivent en 212 ms).
  *
  * Abandon après ECART_DELAI_MS : seule l'attente s'arrête, la requête peut encore aboutir. On relit alors les écarts en bloc
- * de l'entreprise : l'écart retrouvé est rendu (relu), sinon l'issue est dite incertaine, jamais « rien n'a été écarté ».
+ * de l'entreprise (tri_ecarts_en_bloc) : un geste qui n'existait pas avant l'appel, au même seuil, est celui-ci (relu) ;
+ * sinon l'issue est dite incertaine, jamais « rien n'a été écarté ».
  */
-export async function ecarterSousNote(supabase: Client, entreprise: string, note: number, empreinte: string): Promise<Ecart | Refus> {
+export async function ecarterSousNote(
+  supabase: Client,
+  entreprise: string,
+  note: number,
+  empreinte: string,
+  gestesAvant: readonly string[] | null = null,
+): Promise<Ecart | Refus> {
   const avant = await compterSousNote(supabase, entreprise, note);
   if (!avant.ok) return avant;
   if (avant.empreinte !== empreinte) return { ok: false, error: LISTE_CHANGEE, code: null, listeChangee: true };
-  const depuis = Date.now();
+  // Les gestes en bloc déjà là juste avant l'écriture : après un abandon, le nouveau geste se reconnaît à coup sûr.
+  const connus = gestesAvant ?? (await gestesEnBloc(supabase, entreprise));
   const { data, error } = await supabase
     .rpc("tri_ecarter_sous_note", { p_entreprise: entreprise, p_note: note, p_empreinte: empreinte })
     .abortSignal(AbortSignal.timeout(ECART_DELAI_MS));
   if (error) {
-    if (abandon(error)) return retrouverEcart(supabase, entreprise, note, depuis);
+    if (abandon(error)) return retrouverEcart(supabase, entreprise, note, connus);
     return refus(error);
   }
   const lu = lireEcart(data);
   // Réponse illisible : l'écriture a pu avoir lieu ; on relit plutôt que d'affirmer un échec.
-  return lu ? { ok: true, ...lu } : retrouverEcart(supabase, entreprise, note, depuis);
+  return lu ? { ok: true, ...lu } : retrouverEcart(supabase, entreprise, note, connus);
 }
 
 /** Une attente abandonnée (délai) ou une réponse perdue en route (réseau), pas un refus de la base. */
@@ -149,67 +155,59 @@ function abandon(error: { code?: string | null; message?: string | null }): bool
   return error.code === "20" || error.code === "23" || /abort|timeout|fetch failed|network/i.test(error.message ?? "");
 }
 
-/** Marge pour l'écart d'horloge entre l'application et la base. */
-const MARGE_HORLOGE_MS = 60_000;
+export type EcartEnBloc = {
+  geste: string;
+  entreprise: string;
+  /** Le seuil (« notes sous 3 » : 3). */
+  note: number;
+  /** Avis écartés par ce geste à l'origine, et ceux qui le sont encore : ce que « Annuler » déferait. */
+  n: number;
+  restants: number;
+  le: string;
+  /** Qui l'a fait (nom du membre), s'il est connu. */
+  par: string | null;
+};
 
-/** L'écart le plus récent de l'entreprise à ce seuil, fait depuis cet instant (marge d'horloge comprise) ; null sinon. */
-export function ecartRecent(ecarts: readonly EcartEnBloc[], entreprise: string, note: number, depuis: number): EcartEnBloc | null {
-  return ecarts.find((e) => e.entreprise === entreprise && e.note === note && Date.parse(e.le) >= depuis - MARGE_HORLOGE_MS) ?? null;
+/** Les écarts en bloc des 30 derniers jours (pour une entreprise, ou toutes), le plus récent d'abord : tri_ecarts_en_bloc. */
+export async function lireEcartsEnBloc(supabase: Client, entreprise: string | null, jours = 30): Promise<EcartEnBloc[]> {
+  const { data, error } = await supabase.rpc("tri_ecarts_en_bloc", { ...(entreprise ? { p_entreprise: entreprise } : {}), p_jours: jours });
+  if (error) throw new Error(`Lecture des écarts en bloc impossible : ${error.message}`);
+  return lireEcarts(data);
+}
+
+/** Lit les lignes de tri_ecarts_en_bloc ; une ligne abîmée est ignorée (jamais un nombre inventé). */
+export function lireEcarts(data: unknown): EcartEnBloc[] {
+  if (!Array.isArray(data)) return [];
+  return data.flatMap((e: Record<string, unknown>) => {
+    const n = entier(e?.n);
+    const restants = entier(e?.restants);
+    const note = entier(e?.note);
+    if (!e || typeof e.geste !== "string" || typeof e.entreprise !== "string" || typeof e.decide_le !== "string" || n === null || restants === null || note === null) return [];
+    return [{ geste: e.geste, entreprise: e.entreprise, note, n, restants, le: e.decide_le, par: typeof e.decide_par_nom === "string" && e.decide_par_nom.trim() ? e.decide_par_nom.trim() : null }];
+  });
+}
+
+/** Les gestes en bloc de l'entreprise déjà en place (le jour même suffit) ; null si la lecture échoue. */
+export async function gestesEnBloc(supabase: Client, entreprise: string): Promise<string[] | null> {
+  return lireEcartsEnBloc(supabase, entreprise, 1)
+    .then((ecarts) => ecarts.map((e) => e.geste))
+    .catch(() => null);
+}
+
+/** Le nouvel écart de l'entreprise à ce seuil : un geste qui n'était pas là avant l'appel ; null sinon. */
+export function nouvelEcart(ecarts: readonly EcartEnBloc[], entreprise: string, note: number, avant: readonly string[]): EcartEnBloc | null {
+  return ecarts.find((e) => e.entreprise === entreprise && e.note === note && !avant.includes(e.geste)) ?? null;
 }
 
 /**
- * Après une réponse abandonnée ou perdue : relit les écarts en bloc de l'entreprise. Retrouvé : l'écart (relu, avec son
- * geste pour « Annuler ») ; sinon, ou si la relecture échoue : incertain.
+ * Après une réponse abandonnée ou perdue : relit les écarts en bloc de l'entreprise. Un geste nouveau (absent de avant) au
+ * même seuil : l'écart, relu, avec son geste pour « Annuler » ; sinon, avant inconnu ou relecture manquée : incertain.
  */
-export async function retrouverEcart(supabase: Client, entreprise: string, note: number, depuis: number): Promise<Ecart | Refus> {
-  const ecarts = await lireEcartsEnBloc(supabase, entreprise).catch(() => null);
-  const e = ecarts ? ecartRecent(ecarts, entreprise, note, depuis) : null;
-  if (!e) return { ok: false, error: ECART_INCERTAIN, code: null, incertain: true };
+export async function retrouverEcart(supabase: Client, entreprise: string, note: number, avant: readonly string[] | null): Promise<Ecart | Refus> {
+  const incertain: Refus = { ok: false, error: ECART_INCERTAIN, code: null, incertain: true };
+  if (!avant) return incertain;
+  const ecarts = await lireEcartsEnBloc(supabase, entreprise, 1).catch(() => null);
+  const e = ecarts ? nouvelEcart(ecarts, entreprise, note, avant) : null;
+  if (!e) return incertain;
   return { ok: true, geste: e.geste, n: e.n, note, brouillonsEcartes: 0, decidedAt: e.le, parNote: {}, relu: true };
-}
-
-export type EcartEnBloc = { geste: string; entreprise: string; note: number | null; n: number; le: string };
-
-/**
- * Les écarts en bloc encore en place (pour une entreprise, ou toutes), le plus récent d'abord : une ligne par geste dans
- * « Autres listes › Écartés », avec « Annuler ». Reconnus à la trace que la base écrit sur chacune de leurs décisions.
- */
-export async function lireEcartsEnBloc(supabase: Client, entreprise: string | null): Promise<EcartEnBloc[]> {
-  const lues: { geste: string | null; company_id: string | null; note: string | null; decided_at: string }[] = [];
-  // Par tranches de 1000 (la limite d'une lecture) : le nombre d'avis de chaque geste est juste, même pour plusieurs gestes.
-  for (let debut = 0; debut < TRANCHES_MAX * TRANCHE; debut += TRANCHE) {
-    let requete = supabase
-      .from("project_company_triage")
-      .select("geste, company_id, note, decided_at")
-      .eq("decision", "ecarter")
-      .eq("origine", "entreprise")
-      .like("note", `${TRACE_EN_BLOC}%`)
-      .order("id")
-      .range(debut, debut + TRANCHE - 1);
-    if (entreprise) requete = requete.eq("company_id", entreprise);
-    const { data, error } = await requete;
-    if (error) throw new Error(`Lecture des écarts en bloc impossible : ${error.message}`);
-    lues.push(...(data ?? []));
-    if ((data ?? []).length < TRANCHE) break;
-  }
-  return regrouperEcarts(lues);
-}
-
-const TRANCHE = 1000;
-const TRANCHES_MAX = 30;
-
-/** Une ligne par geste (nombre d'avis encore écartés par lui), le plus récent d'abord. */
-export function regrouperEcarts(lignes: readonly { geste: string | null; company_id: string | null; note: string | null; decided_at: string }[]): EcartEnBloc[] {
-  const parGeste = new Map<string, EcartEnBloc>();
-  for (const l of lignes) {
-    if (!l.geste || !l.company_id) continue;
-    const deja = parGeste.get(l.geste);
-    if (deja) {
-      deja.n++;
-      continue;
-    }
-    const seuil = /notes sous (\d)/.exec(l.note ?? "");
-    parGeste.set(l.geste, { geste: l.geste, entreprise: l.company_id, note: seuil ? Number(seuil[1]) : null, n: 1, le: l.decided_at });
-  }
-  return [...parGeste.values()].sort((a, b) => Date.parse(b.le) - Date.parse(a.le));
 }
