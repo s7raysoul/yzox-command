@@ -169,7 +169,7 @@ export function QuoteEditor(props: Props) {
       setLibraryResult(null);
       setLibraryIndex(index);
       startLibrary(async () => {
-        const result = await savePriceToLibrary(props.quoteId, { index, version: props.version, libraryPrice });
+        const result = await savePriceToLibrary(props.quoteId, { index, version: props.version, libraryPrice, confirme: true });
         setLibraryResult(result);
         if (!result.error) router.refresh();
       });

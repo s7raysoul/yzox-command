@@ -26,6 +26,7 @@ const MAX_AMOUNT = 1_000_000_000;
 const CONFLICT =
   "Le devis a été modifié entre-temps par un autre membre de l'équipe : vos modifications n'ont pas été enregistrées. Rechargez la page.";
 const UNREADABLE = "Postes illisibles : rechargez la page.";
+const SANS_CONFIRMATION_BIBLIOTHEQUE = "Confirmez d'abord : ce prix n'a pas été repris dans la bibliothèque.";
 
 /** Désignation raccourcie pour un message d'erreur. */
 function short(text: string) {
@@ -259,10 +260,12 @@ function priceNotes(notes: string | null, line: string) {
  */
 export async function savePriceToLibrary(
   quoteId: string,
-  input: { index: number; version: number; libraryPrice: number | null },
+  input: { index: number; version: number; libraryPrice: number | null; confirme: true },
 ): Promise<{ error?: string; message?: string }> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
+  // Le geste du patron, prix par prix : jamais sans la confirmation explicite de l'écran (décision du 17.11.2026).
+  if (input?.confirme !== true) return { error: SANS_CONFIRMATION_BIBLIOTHEQUE };
   const index = Number(input?.index);
   const version = Number(input?.version);
   const shown = input?.libraryPrice === null ? null : Number(input?.libraryPrice);
