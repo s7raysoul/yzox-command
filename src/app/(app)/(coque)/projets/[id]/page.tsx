@@ -294,8 +294,12 @@ export default async function ProjectPage({
   // Une lettre par entreprise (décision du patron, 15.11.2026) : seul un message commun déjà créé est encore montré.
   const commonMessage = !isTender && activeContact !== null;
   // Bouton principal : le message commun s'il est proposé, sinon l'entreprise la plus concernée sans brouillon.
+  // Une lettre ou une offre ne naît que d'un chantier gardé pour l'entreprise (décision du patron, 15.11.2026).
+  const gardeFor = (companyId: string) => decisionDe(companyId)?.decision === "garder";
   const primaryCompanyId =
-    commonMessage ? undefined : offerCompanies.find((c) => !draftByCompany.has(c.id) && !setAsideFor(c.id) && (matchScores.get(c.id) ?? 0) >= 2)?.id;
+    commonMessage
+      ? undefined
+      : offerCompanies.find((c) => !draftByCompany.has(c.id) && !setAsideFor(c.id) && gardeFor(c.id) && (matchScores.get(c.id) ?? 0) >= 2)?.id;
   // Entreprises concernées (pertinence ou brouillon) ; les autres passent sous « Autres entreprises ».
   const isListed = (c: { id: string }) => (matchScores.get(c.id) ?? 0) > 0 || draftByCompany.has(c.id);
   const toLine = (c: { id: string; name: string }): LieuCompany => {
@@ -310,6 +314,7 @@ export default async function ProjectPage({
       reason: matchReasons.get(c.id) ?? null,
       draft: draftByCompany.get(c.id) ?? null,
       draftHref: `/projets/${id}/offre/${c.id}${draftQuery}`,
+      garde: gardeFor(c.id),
     };
   };
   const listedCompanies = offerCompanies.filter(isListed).map(toLine);

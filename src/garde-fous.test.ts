@@ -229,7 +229,7 @@ test("v3.5 n° 5 : l'icône de l'application compte toutes les entreprises", { s
   assert.ok(request.includes("pastilleDuJour(counts.toutes ?? counts, nombres)"), "getPastille : les décomptes de toutes");
   assert.ok(request.includes("getNombresDuMatin(null)"), "getPastille : les nombres du matin de toutes");
   const alerte = read("src/push/send.ts");
-  assert.ok(alerte.includes("lireNombresDuMatin(admin, null)") && alerte.includes("pastilleDuJour(plan.counts, n)"), "l'alerte : la même pastille");
+  assert.ok(alerte.includes("lireNombresDuMatin(admin, null, depuis)") && alerte.includes("pastilleDuJour(plan.counts, n)"), "l'alerte : la même pastille");
 });
 
 test("v3.5 n° 6 : aucune couleur d'entreprise", { skip }, () => {

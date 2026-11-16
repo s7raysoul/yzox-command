@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import webpush, { WebPushError } from "web-push";
 import { NOM_APPLICATION } from "@/brand/nom";
 import type { Database } from "@/lib/database.types";
-import { lireNombresDuMatin, pastilleDuJour, phraseNouveautes, type NombresDuMatin } from "@/today/nombres-du-matin";
+import { DEPUIS_LA_COLLECTE_DU_MATIN, lireNombresDuMatin, pastilleDuJour, phraseNouveautes, type Depuis, type NombresDuMatin } from "@/today/nombres-du-matin";
 import { computeDayPlan } from "@/today/plan";
 import { alertLabels } from "@/today/rules";
 import type { DayPlan, Geste } from "@/today/types";
@@ -131,8 +131,8 @@ const pluriel = (n: number, un: string, plusieurs: string) => `${n} ${n > 1 ? pl
  * (hors Tri, que les nouveautés remplacent) ; ouverte sur l'accueil ; sur l'icône, la pastille du jour (pastilleDuJour, le même
  * nombre que la mise en page). null : aucun nouvel avis, pas d'alerte de nouveautés.
  */
-export function alerteDuMatin(n: NombresDuMatin, plan: Pick<DayPlan, "gestures" | "counts">): PushMessage | null {
-  const title = phraseNouveautes(n);
+export function alerteDuMatin(n: NombresDuMatin, plan: Pick<DayPlan, "gestures" | "counts">, depuis: Depuis = DEPUIS_LA_COLLECTE_DU_MATIN): PushMessage | null {
+  const title = phraseNouveautes(n, depuis);
   if (!title) return null;
   const hors = plan.gestures.filter((g) => g.kind !== "tri");
   const suite = alertLabels(hors, 0);
@@ -164,6 +164,21 @@ export async function alertNewProjects(admin: Admin, dailyJobId: string) {
   if (error) throw new Error(error.message);
   if (count) return null;
 
+  // Les nombres d'abord, la marque « alertée » ensuite : une lecture manquée ne perd pas l'alerte. Le lot reste sans marque, le
+  // rattrapage de 6 h 15 (alertMissedBatches) le reprend, et l'échec est écrit dans le résultat de la tâche du lot.
+  // Toutes les entreprises, comme la pastille : aucun avis n'est écarté par un seuil de pertinence. Depuis : aujourd'hui la
+  // collecte du matin ; avec la migration 20261115240000, le début de ce lot (« depuis la collecte de 15 h »).
+  const depuis = DEPUIS_LA_COLLECTE_DU_MATIN;
+  let nombres: NombresDuMatin;
+  let plan: DayPlan | null = null;
+  try {
+    nombres = await lireNombresDuMatin(admin, null, depuis);
+    if (nombres.nouveauxDuMatin > 0) plan = await computeDayPlan(admin);
+  } catch (e) {
+    await noterEchecAlerte(admin, dailyJobId, e as Error);
+    throw e;
+  }
+
   // Une seule alerte par lot, même si deux collectes finissent en même temps.
   const { data: claimed, error: claimError } = await admin
     .from("jobs")
@@ -174,17 +189,30 @@ export async function alertNewProjects(admin: Admin, dailyJobId: string) {
     .maybeSingle();
   if (claimError) throw new Error(claimError.message);
   if (!claimed) return null;
+  if (!plan || nombres.nouveauxDuMatin === 0) return { count: 0 };
 
-  // Toutes les entreprises, comme la pastille : aucun avis n'est écarté par un seuil de pertinence.
-  const nombres = await lireNombresDuMatin(admin, null);
-  if (nombres.nouveauxDuMatin === 0) return { count: 0 };
-
-  const plan = await computeDayPlan(admin);
-  const message = alerteDuMatin(nombres, plan);
+  const message = alerteDuMatin(nombres, plan, depuis);
   if (!message) return { count: 0 };
   const targets = await teamTargets(admin);
   const result = await sendPush(admin, targets, message);
   return { count: nombres.nouveauxDuMatin, forts: nombres.nouveauxDuMatinForts, badge: message.badge, ...result };
+}
+
+/**
+ * Trace d'une alerte du matin qui n'a pas pu partir (lecture des nombres manquée) : écrite dans le résultat de la tâche du lot
+ * (alerte_en_echec, alerte_en_echec_le), lue par les Réglages ; le rattrapage la reprend tant que le lot n'est pas marqué.
+ */
+async function noterEchecAlerte(admin: Admin, dailyJobId: string, e: Error) {
+  try {
+    const { data } = await admin.from("jobs").select("result").eq("id", dailyJobId).maybeSingle();
+    const avant = data?.result && typeof data.result === "object" && !Array.isArray(data.result) ? data.result : {};
+    await admin
+      .from("jobs")
+      .update({ result: { ...avant, alerte_en_echec: e.message, alerte_en_echec_le: new Date().toISOString() } })
+      .eq("id", dailyJobId);
+  } catch (trace) {
+    console.error("Alerte du matin : échec non noté :", (trace as Error).message);
+  }
 }
 
 /**

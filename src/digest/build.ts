@@ -8,7 +8,15 @@ import type { Database } from "@/lib/database.types";
 import { escapeHtml } from "@/lib/escape-html";
 import { formatDate, todayZurich } from "@/lib/format";
 import { NOM_APPLICATION } from "@/brand/nom";
-import { lireNombresDuMatin } from "@/today/nombres-du-matin";
+import {
+  DEPUIS_LA_COLLECTE_DU_MATIN,
+  detailDesNotes,
+  libelleDepuis,
+  lireChiffres,
+  lireNombresEtFinProche,
+  NOTE_FORTE,
+  type Depuis,
+} from "@/today/nombres-du-matin";
 
 // Récapitulatif du matin : contenu de l'e-mail interne (texte et HTML simple), construit avec le client admin.
 
@@ -95,41 +103,54 @@ type LignePage = {
   notes?: { entreprise: string; note: number | null; raison: string | null }[];
 };
 
-/** Les nouveaux avis du matin d'une entreprise (chantiers_page, liste « nouveaux_du_matin », ses nombres). */
-export type NouveauxDeLEntreprise = { company: { id: string; name: string }; total: number; lignes: LignePage[] };
+/** Ce qu'on compte d'un ensemble d'avis (nombres de la base, jamais la longueur d'une liste lue en partie). */
+export type CompteAvis = { total: number; forts: number; sansNote: number };
+
+/** Les nouveaux avis d'une entreprise : ses nombres (chantiers_page, ses chiffres) et ses dix premiers, par note. */
+export type NouveauxDeLEntreprise = { company: { id: string; name: string }; compte: CompteAvis; lignes: LignePage[] };
 
 const sorteDe = (l: LignePage) => (l.sorte === "appel_offres" ? "Appel d'offres" : "Mise à l'enquête");
 const lieuDe = (l: LignePage) => [l.commune?.trim(), l.canton].filter(Boolean).join(", ");
 const titreDe = (l: LignePage) => clip(l.titre_court ?? l.titre ?? "Chantier sans titre", 140);
-const MAX_PAR_ENTREPRISE = 10;
+export const MAX_PAR_ENTREPRISE = 10;
+
+/** La liste « fin dans 7 jours » de l'écran des chantiers. */
+const LIEN_FIN_PROCHE = "/chantiers?liste=fin_proche";
 
 /**
- * (1) Nouveaux avis du matin, par entreprise (module pur) : les dix premiers notés 4 ou 5 (note et raison en mots simples,
- * note_tri de la page), puis « et N autres notés 3 ou moins » avec le lien vers Nouveau. Aucun avis n'est écarté par un seuil :
- * ceux qui ne sont pas listés sont comptés, et joignables par le lien. count : avis du matin, toutes entreprises (le nombre de
- * l'alerte et de l'écran).
+ * (1) Nouveaux avis, pour le groupe puis pour chaque entreprise (module pur). Les nombres disent ce qu'ils comptent : le groupe
+ * compte les chantiers (un avis noté 4 ou 5 pour au moins une entreprise est fort pour le groupe), chaque entreprise compte les
+ * siens, avec sa propre note ; ils ne s'additionnent pas. Pour chaque entreprise, les dix premiers notés 4 ou 5 (note et raison
+ * en mots simples), puis « et N autres » vers Nouveau ; un avis pas encore lu par l'IA est dit « pas encore noté », jamais
+ * « noté 3 ou moins ». Aucun avis n'est écarté par un seuil : ceux qui ne sont pas listés sont comptés, et joignables.
  */
-export function sectionNouveauxAvis(
-  parEntreprise: readonly NouveauxDeLEntreprise[],
-  total: { nouveaux: number; forts: number },
-  link: Link,
-): DigestSection {
-  const title = "Nouveaux avis ce matin";
-  if (total.nouveaux === 0) return { title, groups: [{ lines: [{ text: "Aucun nouvel avis depuis la collecte du matin." }] }] };
-  const groups: DigestGroup[] = [{ lines: [{ text: phraseRecap(total.nouveaux, total.forts) }] }];
-  for (const { company, total: n, lignes } of parEntreprise) {
-    if (n === 0) continue;
+export function sectionNouveauxAvis(parEntreprise: readonly NouveauxDeLEntreprise[], groupe: CompteAvis, link: Link, depuis: Depuis = DEPUIS_LA_COLLECTE_DU_MATIN): DigestSection {
+  const title = `Nouveaux avis ${libelleDepuis(depuis)}`;
+  if (groupe.total === 0) return { title, groups: [{ lines: [{ text: `Aucun nouvel avis ${libelleDepuis(depuis)}.` }] }] };
+  const groups: DigestGroup[] = [
+    {
+      lines: [
+        {
+          text: `Pour le groupe : ${plural(groupe.total, "nouvel avis", "nouveaux avis")} ${libelleDepuis(depuis)}, ${detailDesNotes(groupe.total, groupe.forts, groupe.sansNote)}${groupe.forts > 0 ? " pour au moins une entreprise" : ""}.`,
+          detail: "Chaque entreprise les voit tous, avec sa propre note : ses nombres ci-dessous ne s'additionnent pas.",
+        },
+      ],
+    },
+  ];
+  for (const { company, compte, lignes } of parEntreprise) {
+    if (compte.total === 0) continue;
     const note = (l: LignePage) => l.notes?.find((x) => x.entreprise === company.id) ?? null;
-    const forts = lignes.filter((l) => (note(l)?.note ?? -1) >= 4);
-    const montres = forts.slice(0, MAX_PAR_ENTREPRISE);
-    const autresForts = forts.length - montres.length;
-    const faibles = Math.max(0, n - forts.length);
+    const montres = lignes.filter((l) => (note(l)?.note ?? -1) >= NOTE_FORTE).slice(0, MAX_PAR_ENTREPRISE);
+    const autresForts = Math.max(0, compte.forts - montres.length);
+    const faibles = Math.max(0, compte.total - compte.forts - compte.sansNote);
+    const autre = montres.length > 0;
     const reste = [
-      autresForts > 0 ? `${plural(autresForts, "autre noté 4 ou 5", "autres notés 4 ou 5")}` : null,
-      faibles > 0 ? `${plural(faibles, montres.length > 0 ? "autre noté 3 ou moins" : "avis noté 3 ou moins", montres.length > 0 ? "autres notés 3 ou moins" : "avis notés 3 ou moins")}` : null,
+      autresForts > 0 ? plural(autresForts, "autre noté 4 ou 5", "autres notés 4 ou 5") : null,
+      faibles > 0 ? plural(faibles, autre ? "autre noté 3 ou moins" : "avis noté 3 ou moins", autre ? "autres notés 3 ou moins" : "avis notés 3 ou moins") : null,
+      compte.sansNote > 0 ? plural(compte.sansNote, "avis pas encore noté", "avis pas encore notés") : null,
     ].filter(Boolean);
     groups.push({
-      title: `${company.name} : ${plural(n, "nouvel avis", "nouveaux avis")}${forts.length > 0 ? `, dont ${forts.length} ${forts.length > 1 ? "notés" : "noté"} 4 ou 5` : ""}`,
+      title: `Pour ${company.name} : ${plural(compte.total, "nouvel avis", "nouveaux avis")}, ${detailDesNotes(compte.total, compte.forts, compte.sansNote)}`,
       lines: montres.map((l) => {
         const nt = note(l);
         return {
@@ -140,29 +161,24 @@ export function sectionNouveauxAvis(
       }),
       more:
         reste.length > 0
-          ? { text: `${montres.length > 0 ? "et " : ""}${reste.join(" et ")}, dans Nouveau`, href: link(`/chantiers?etape=nouveau&entreprise=${company.id}`) }
+          ? { text: `${autre ? "et " : ""}${reste.join(", ")}, dans Nouveau`, href: link(`/chantiers?etape=nouveau&entreprise=${company.id}`) }
           : undefined,
     });
   }
   return { title, groups };
 }
 
-/** « 37 nouveaux avis ce matin, dont 12 notés 4 ou 5. » (la phrase de l'alerte). */
-function phraseRecap(nouveaux: number, forts: number) {
-  return `${plural(nouveaux, "nouvel avis", "nouveaux avis")} ce matin, ${forts === 0 ? "aucun noté 4 ou 5" : `dont ${forts} ${forts > 1 ? "notés" : "noté"} 4 ou 5`}.`;
-}
-
 const MAX_FIN_PROCHE = 15;
 
 /**
- * (2) Appels d'offres qui se terminent dans 7 jours (liste « fin_proche » de chantiers_page : encore à trier ou gardés, toutes
- * notes), les mieux notés d'abord (ordre de la base) ; null s'il n'y en a aucun.
+ * (2) Appels d'offres qui se terminent dans 7 jours (liste « fin_proche » de la base : encore à trier ou gardés, toutes notes),
+ * les mieux notés d'abord (ordre de la base) ; total : le nombre de la base. null s'il n'y en a aucun.
  */
-export function sectionFinProche(lignes: readonly LignePage[], link: Link): DigestSection | null {
-  if (lignes.length === 0) return null;
+export function sectionFinProche(lignes: readonly LignePage[], total: number, link: Link): DigestSection | null {
+  if (total === 0) return null;
   const montres = lignes.slice(0, MAX_FIN_PROCHE);
   return {
-    title: "Appels d'offres : fin dans 7 jours",
+    title: `Appels d'offres : fin dans 7 jours (${total})`,
     groups: [
       {
         lines: montres.map((l) => ({
@@ -175,15 +191,15 @@ export function sectionFinProche(lignes: readonly LignePage[], link: Link): Dige
             .filter(Boolean)
             .join(" · "),
           href: l.project_id ? link(`/chantiers/${l.project_id}`) : undefined,
-          urgent: l.etape === "nouveau" && (l.note_tri ?? 0) >= 4,
+          urgent: l.etape === "nouveau" && (l.note_tri ?? 0) >= NOTE_FORTE,
         })),
-        more: lignes.length > MAX_FIN_PROCHE ? { text: `et ${plural(lignes.length - MAX_FIN_PROCHE, "autre")}`, href: link("/chantiers?etape=nouveau") } : undefined,
+        more: total > montres.length ? { text: `et ${plural(total - montres.length, "autre")}`, href: link(LIEN_FIN_PROCHE) } : undefined,
       },
     ],
   };
 }
 
-/** Lit une page de chantiers_page (clé de service) ; une erreur lève. */
+/** Lit une page de chantiers_page (clé de service), ses nombres compris ; une erreur lève. */
 async function page(admin: Admin, args: { entreprises: string[] | null; liste: string; limite: number }) {
   const { data, error } = await admin.rpc("chantiers_page", {
     ...(args.entreprises ? { p_companies: args.entreprises } : {}),
@@ -192,15 +208,17 @@ async function page(admin: Admin, args: { entreprises: string[] | null; liste: s
     p_chiffres: true,
   });
   fail(`de la liste ${args.liste}`, error);
-  const p = (data ?? {}) as { total?: number; lignes?: LignePage[]; chiffres?: Record<string, unknown> | null };
-  return { total: Number(p.total) || 0, lignes: p.lignes ?? [], chiffres: p.chiffres ?? null };
+  const p = (data ?? {}) as { lignes?: LignePage[]; chiffres?: unknown };
+  return { lignes: p.lignes ?? [], chiffres: lireChiffres(p.chiffres) };
 }
 
-/** Les nouveaux avis du matin : les nombres de toutes les entreprises (nombres-du-matin.ts), puis la liste de chacune. */
-async function nouveauxAvis(admin: Admin, link: Link) {
-  const [nombres, finProche, { data: companies, error }] = await Promise.all([
-    lireNombresDuMatin(admin, null),
-    page(admin, { entreprises: null, liste: "fin_proche", limite: 100 }),
+/**
+ * Les nouveaux avis : les nombres du groupe et la liste « fin_proche » (nombres-du-matin.ts, comme l'alerte et la pastille),
+ * puis, pour chaque entreprise, ses nombres et ses dix premiers (dix lignes lues, pas plus).
+ */
+async function nouveauxAvis(admin: Admin, link: Link, depuis: Depuis) {
+  const [{ nombres, finProche }, { data: companies, error }] = await Promise.all([
+    lireNombresEtFinProche(admin, null, depuis),
     admin.from("companies").select("id, name").eq("is_active", true).order("name"),
   ]);
   fail("des entreprises", error);
@@ -209,15 +227,23 @@ async function nouveauxAvis(admin: Admin, link: Link) {
       ? []
       : await Promise.all(
           (companies ?? []).map(async (company) => {
-            // Tous les avis du matin de l'entreprise (quelques dizaines, au plus une centaine les jours chargés), triés par note.
-            const p = await page(admin, { entreprises: [company.id], liste: "nouveaux_du_matin", limite: 300 });
-            return { company, total: p.total, lignes: p.lignes };
+            const p = await page(admin, { entreprises: [company.id], liste: "nouveaux_du_matin", limite: MAX_PAR_ENTREPRISE });
+            return {
+              company,
+              compte: { total: p.chiffres.nouveauxDuMatin, forts: p.chiffres.nouveauxDuMatinForts, sansNote: p.chiffres.nouveauxDuMatinSansNote },
+              lignes: p.lignes,
+            };
           }),
         );
+  const groupe = { total: nombres.nouveauxDuMatin, forts: nombres.nouveauxDuMatinForts, sansNote: nombres.nouveauxDuMatinSansNote };
   return {
     nombres,
-    section: sectionNouveauxAvis(parEntreprise, { nouveaux: nombres.nouveauxDuMatin, forts: nombres.nouveauxDuMatinForts }, link),
-    finProche: { count: finProche.lignes.length, section: sectionFinProche(finProche.lignes, link) },
+    section: sectionNouveauxAvis(parEntreprise, groupe, link, depuis),
+    finProche: {
+      count: nombres.finProche,
+      section: sectionFinProche(finProche as LignePage[], nombres.finProche, link),
+      projets: new Set(finProche.flatMap((l) => (typeof l.project_id === "string" ? [l.project_id] : []))),
+    },
   };
 }
 
@@ -239,14 +265,20 @@ async function toValidateSection(admin: Admin, link: Link) {
 }
 
 /**
- * (4) Dates clés et fins d'enquête des 7 prochains jours (agenda), dates obligatoires d'abord. Les délais d'offre n'y sont plus :
- * la rubrique des appels d'offres qui finissent dans 7 jours les donne tous, sans le seuil de pertinence de l'agenda.
+ * (4) Délai d'offre de chaque appel d'offres, dates clés (dont la date de remise lue dans un dossier) et fins d'enquête des 7 jours,
+ * dates obligatoires d'abord ; sans les délais d'offre déjà donnés par la rubrique « fin dans 7 jours » (dejaDits).
  */
-async function deadlinesSection(admin: Admin, today: string, now: Date, link: Link) {
+async function deadlinesSection(admin: Admin, today: string, now: Date, link: Link, dejaDits: ReadonlySet<string>) {
   const events = (await buildAgendaEvents(admin, { from: today, to: addDays(today, DEADLINE_DAYS) })).filter(
     // Actions et documents ont leur propre rubrique, un début de travaux n'est pas une échéance (récapitulatif inchangé en v3.2) ;
-    // une heure déjà passée aujourd'hui n'est plus une échéance.
-    (e) => e.type !== "action" && e.type !== "document" && e.type !== "chantier" && e.type !== "delai_offre" && !(e.start && new Date(e.start) < now),
+    // une heure déjà passée aujourd'hui n'est plus une échéance. Le délai d'offre d'un appel d'offres déjà dans la rubrique
+    // « fin dans 7 jours » n'est pas répété ; celui d'un appel d'offres plus loin (Contacté, Devis) reste ici.
+    (e) =>
+      e.type !== "action" &&
+      e.type !== "document" &&
+      e.type !== "chantier" &&
+      !(e.type === "delai_offre" && e.projectId && dejaDits.has(e.projectId)) &&
+      !(e.start && new Date(e.start) < now),
   );
   if (events.length === 0) return { count: 0, section: null };
   const picked = new Set([...events.filter((e) => e.mandatory), ...events.filter((e) => !e.mandatory)].slice(0, MAX_DEADLINES));
@@ -371,21 +403,24 @@ export function sectionCollecteArretee(link: (path: string) => string | undefine
   };
 }
 
-/** Objet de l'e-mail : les nouveaux avis du matin (dont notés 4 ou 5), ou « collecte automatique arrêtée » s'il n'y en a pas et qu'elle l'est. */
+/** Objet de l'e-mail : les nouveaux avis du matin pour le groupe (dont notés 4 ou 5, pas encore notés), ou « collecte automatique arrêtée » s'il n'y en a pas et qu'elle l'est. */
 export function digestSubject({
   date,
   projects,
   forts = 0,
+  sansNote = 0,
   collecteArretee = false,
 }: {
   date: string | null;
   projects: number;
   forts?: number;
+  sansNote?: number;
   collecteArretee?: boolean;
 }) {
+  // Le groupe compte des chantiers : « pour le groupe », pour ne pas le confondre avec les nombres de chaque entreprise.
   const quoi =
     projects > 0
-      ? `${plural(projects, "nouvel avis", "nouveaux avis")}, ${forts === 0 ? "aucun noté 4 ou 5" : `dont ${forts} ${forts > 1 ? "notés" : "noté"} 4 ou 5`}`
+      ? `${plural(projects, "nouvel avis", "nouveaux avis")} pour le groupe, ${detailDesNotes(projects, forts, sansNote)}`
       : collecteArretee
         ? "collecte automatique arrêtée"
         : "aucun nouvel avis";
@@ -460,15 +495,25 @@ export function renderDigest({ heading, sections, footer }: { heading: string; s
  */
 export async function buildDigest(
   admin: Admin,
-  { since, appUrl, now = new Date(), collecteArretee = false }: { since: Date; appUrl: string; now?: Date; collecteArretee?: boolean },
+  {
+    since,
+    appUrl,
+    now = new Date(),
+    collecteArretee = false,
+    depuis = DEPUIS_LA_COLLECTE_DU_MATIN,
+  }: { since: Date; appUrl: string; now?: Date; collecteArretee?: boolean; depuis?: Depuis },
 ): Promise<Digest> {
   const link = linker(appUrl);
   const today = todayZurich(now);
+  // since : le récapitulatif précédent. Avec la migration 20261115240000, il deviendra le « depuis » des nouveaux avis
+  // (depuis = { sorte: "instant", instant: since, … }) : aucun avis oublié ni annoncé deux fois. Aujourd'hui : la collecte du matin.
   void since;
+  // Les nouveaux avis d'abord lancés : la rubrique des échéances en a besoin pour ne pas répéter un délai d'offre.
+  const avisLus = nouveauxAvis(admin, link, depuis);
   const [avis, toValidate, deadlines, documents, actions] = await Promise.all([
-    nouveauxAvis(admin, link),
+    avisLus,
     toValidateSection(admin, link),
-    deadlinesSection(admin, today, now, link),
+    avisLus.then((a) => deadlinesSection(admin, today, now, link, a.finProche.projets)),
     documentsSection(admin, link),
     actionsSection(admin, today, link),
   ]);
@@ -491,7 +536,7 @@ export async function buildDigest(
   );
   const date = formatDate(now.toISOString());
   const heading = `Récapitulatif du ${dayHeading.format(now).replace(",", "")}`;
-  const subject = digestSubject({ date, projects: counts.projects, forts: counts.forts, collecteArretee });
+  const subject = digestSubject({ date, projects: counts.projects, forts: counts.forts, sansNote: avis.nombres.nouveauxDuMatinSansNote, collecteArretee });
   const { text, html } = renderDigest({
     heading,
     sections,

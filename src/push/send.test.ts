@@ -166,14 +166,58 @@ test("alerte des nouveautés : « 37 nouveaux avis ce matin, dont 12 notés 4 ou
     nouveauxDuMatinParNote: { "0": 5, "1": 6, "2": 4, "3": 10, "4": 7, "5": 5 },
     nouveauxDuMatinSansNote: 0,
     nouveauxDuMatinForts: 12,
+    finProche: 5,
     finProcheADecider: 3,
+    finProcheADeciderDuMatin: 1,
   };
   const message = alerteDuMatin(nombres, { gestures: [tri, lettres, relances], counts: counts(3) })!;
   assert.equal(message.title, "37 nouveaux avis ce matin, dont 12 notés 4 ou 5.");
   assert.equal(message.body, "3 appels d'offres notés 4 ou 5 finissent dans 7 jours. Aussi : 2 lettres prêtes et 3 relances à valider.");
   assert.equal(message.url, "/");
-  // Jamais le total de Nouveau (1317) : 12 forts du matin + 3 fins proches + les choses à faire hors Tri (ici aucune).
-  assert.equal(message.badge, 15);
+  // Jamais le total de Nouveau (1317) : 12 forts du matin + 2 fins proches d'avant (la troisième est déjà parmi les nouveaux)
+  // + les choses à faire hors Tri (ici aucune).
+  assert.equal(message.badge, 14);
   // Aucun nouvel avis : pas d'alerte de nouveautés.
   assert.equal(alerteDuMatin({ ...nombres, nouveauxDuMatin: 0, nouveauxDuMatinForts: 0 }, { gestures: [lettres], counts: counts(1) }), null);
+});
+
+test("alerte du matin : une lecture des nombres manquée ne pose pas la marque « alertée » (le rattrapage la reprend) et laisse sa trace", async () => {
+  const { alertNewProjects } = await import("./send");
+  const avant = { pub: process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY, priv: process.env.VAPID_PRIVATE_KEY };
+  // Des clés factices : seulement pour que l'alerte soit « configurée » ; aucun envoi n'est tenté (la lecture échoue avant).
+  process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = "[Essai]";
+  process.env.VAPID_PRIVATE_KEY = "[Essai]";
+  const ecritures: Record<string, unknown>[] = [];
+  const admin = {
+    rpc: async () => ({ data: null, error: { message: "panne" } }),
+    from: () => {
+      let valeurs: Record<string, unknown> | null = null;
+      const b = {
+        select: () => b,
+        eq: () => b,
+        in: () => b,
+        gt: () => b,
+        is: () => b,
+        update: (v: Record<string, unknown>) => ((valeurs = v), b),
+        maybeSingle: async () => ({ data: { result: { started: ["c1"] } }, error: null }),
+        then: (resoudre: (r: unknown) => void) => {
+          if (valeurs) ecritures.push(valeurs);
+          resoudre({ count: 0, error: null, data: [] });
+        },
+      };
+      return b;
+    },
+  } as never;
+  try {
+    await assert.rejects(alertNewProjects(admin, "lot-1"), /nombres du matin impossible/);
+    assert.ok(!ecritures.some((v) => "alerted_at" in v), "pas de marque « alertée »");
+    const trace = ecritures.find((v) => "result" in v)?.result as Record<string, unknown>;
+    assert.deepEqual(trace.started, ["c1"], "le résultat d'avant est gardé");
+    assert.match(String(trace.alerte_en_echec), /nombres du matin impossible : panne/);
+  } finally {
+    process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY = avant.pub;
+    process.env.VAPID_PRIVATE_KEY = avant.priv;
+    if (avant.pub === undefined) delete process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+    if (avant.priv === undefined) delete process.env.VAPID_PRIVATE_KEY;
+  }
 });
