@@ -237,7 +237,7 @@ test("Feu vert : les 10 brouillons de la base, le plus utile d'abord, l'envoi di
     href: "/projets/32cf1e7c-05ef-45dc-b748-d73cc4737fbd/offre/9dc6945b-4b3d-4c5d-81dd-3958bb2cd791?trous=1&depuis=a-valider",
   });
   assert.equal(word.detail, "5 auront encore des trous.");
-  assert.deepEqual(word.links[0], { label: "Compléter la fiche de MS Charpente", href: `/entreprises/${MS}?depuis=a-valider#administratif` });
+  assert.deepEqual(word.links[0], { label: "Compléter la fiche de MS Charpente", href: `/entreprises/${MS}/completer` });
   assert.equal(feuille.detail, "Vos réponses rempliront 11 trous dans 4 lettres.");
   assert.deepEqual(feuille.links, [{ label: "Remplir la feuille", href: "/entreprises/feuille?depuis=a-valider" }]);
   assert.equal(recipients.detail, "4 auront encore des trous.");
