@@ -2385,7 +2385,8 @@ begin
 end;
 $$;
 revoke execute on function public.estimates_updated_at() from public, anon, authenticated, service_role;
-drop trigger estimates_updated_at on public.estimates;
+-- (« if exists » : la production n'a pas forcément ce déclencheur ; voir la note de mise en ligne.)
+drop trigger if exists estimates_updated_at on public.estimates;
 create trigger estimates_updated_at
   before update on public.estimates
   for each row execute function public.estimates_updated_at();

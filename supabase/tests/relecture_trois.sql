@@ -282,8 +282,10 @@ begin
   update public.estimates set lecture = lecture || '{"lue_le": "2026-11-16T09:00:00Z"}' where id = e;
   assert (select confirmation is null from public.estimates where id = e), 'nouvelle lecture : effacée';
   perform public.bordereau_confirmer(e, 1, 'oui', repeat('c', 64));
+  -- 20261116220000 : le départ d'un nouveau chiffrage la garde (s'il échoue, l'ancien reste valable) ; c'est la nouvelle
+  -- lecture, en finissant, qui l'efface.
   update public.estimates set status = 'processing' where id = e;
-  assert (select confirmation is null from public.estimates where id = e), 'nouveau chiffrage : effacée';
+  assert (select confirmation is not null from public.estimates where id = e), 'départ d''un chiffrage : gardée';
   update public.estimates set status = 'done' where id = e;
   -- Offre déposée : refusé.
   perform public.offre_deposer('00000000-0000-4000-8000-0000000bf107', 'simap');

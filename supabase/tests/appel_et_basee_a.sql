@@ -13,6 +13,12 @@ insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data) v
 update public.profiles set role = 'membre' where id = 'e5a80000-0000-4000-8000-00000000f801';
 insert into public.companies (id, name, short_name, cfc_codes, cantons, is_active) values
   ('00000000-0000-4000-8000-0000000099a0', '[Essai] Appel', '[Essai] A', '{9993}', '{VD}', true);
+
+-- 20261116220000 : une lettre ne part qu'avec la carte de l'entreprise complète pour son canal (signataire, fonction,
+-- téléphone, e-mail ; adresse pour la poste) : les entreprises d'essai l'ont (champs vides seulement).
+update public.companies set signatory_name = coalesce(signatory_name, '[Essai] Signataire'), signatory_role = coalesce(signatory_role, '[Essai] Fonction'),
+  phone = coalesce(phone, '000 000 00 00'), email = coalesce(email, 'essai@example.invalid'), address = coalesce(address, '[Essai] Rue 1, 1000 Lausanne')
+where created_at = now() and name like '[Essai]%';
 -- T1 : par téléphone, un passage dans le texte ; T2 : par téléphone, sans texte ; T3 : par téléphone, sans numéro ; M : par e-mail.
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, inquiry_end)
 select ('00000000-0000-4000-8000-00000000990' || x.n)::uuid, 'vd_camac', '[Essai] appel ' || x.n, 'enquete', 'VD', 'Aigle', '[Essai] appel ' || x.n,

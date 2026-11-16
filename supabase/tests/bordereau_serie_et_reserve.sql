@@ -102,7 +102,9 @@ declare
   q constant uuid := '00000000-0000-4000-8000-00000000c102';
 begin
   assert public.chiffrage_reserver(q, c, repeat('2', 64)), 'première réservation';
-  assert (select status = 'processing' and source_empreinte = repeat('2', 64) from public.estimates where project_id = q and company_id = c), 'en cours';
+  -- 20261116220000 : la réservation pose sa marque (reserve_le, reserve_empreinte) ; source_empreinte ne change pas.
+  assert (select status = 'processing' and reserve_empreinte = repeat('2', 64) and reserve_le is not null and source_empreinte is null
+          from public.estimates where project_id = q and company_id = c), 'en cours';
   assert not public.chiffrage_reserver(q, c, repeat('2', 64)), 'seconde réservation : refusée';
   -- Un chiffrage terminé se relance (P : déjà fait) ; la confirmation est effacée au passage.
   assert public.chiffrage_reserver('00000000-0000-4000-8000-00000000c101', c), 'relance d''un chiffrage terminé';
@@ -117,7 +119,8 @@ $$;
 -- Un chiffrage en cours depuis plus de 15 minutes est tenu pour perdu : il se reprend.
 reset role;
 alter table public.estimates disable trigger estimates_updated_at;
-update public.estimates set updated_at = now() - interval '20 minutes' where project_id = '00000000-0000-4000-8000-00000000c102';
+-- 20261116220000 : la réservation se juge sur sa marque (reserve_le).
+update public.estimates set updated_at = now() - interval '20 minutes', reserve_le = now() - interval '20 minutes' where project_id = '00000000-0000-4000-8000-00000000c102';
 alter table public.estimates enable trigger estimates_updated_at;
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"e5ab0000-0000-4000-8000-00000000fb01","role":"authenticated"}', true) \g /dev/null

@@ -292,6 +292,12 @@ insert into public.companies (id, name, short_name, cfc_codes, cantons, is_activ
   ('00000000-0000-4000-8000-0000000000f1', '[Essai] Entreprise F', 'Essai F', '{9941,248}', '{VD}', true),
   ('00000000-0000-4000-8000-0000000000a7', '[Essai] Entreprise G', null, '{9941}', '{VD}', false);
 
+-- 20261116220000 : une lettre ne part qu'avec la carte de l'entreprise complète pour son canal (signataire, fonction,
+-- téléphone, e-mail ; adresse pour la poste) : les entreprises d'essai l'ont (champs vides seulement).
+update public.companies set signatory_name = coalesce(signatory_name, '[Essai] Signataire'), signatory_role = coalesce(signatory_role, '[Essai] Fonction'),
+  phone = coalesce(phone, '000 000 00 00'), email = coalesce(email, 'essai@example.invalid'), address = coalesce(address, '[Essai] Rue 1, 1000 Lausanne')
+where created_at = now() and name like '[Essai]%';
+
 -- Projets vaudois, pertinents (CFC 9941, confiance haute) pour E et F. jours : fin d'enquête ou délai d'offre (en jours depuis
 -- aujourd'hui) ; age : arrivée (jours) ; qna : jour d'un tour de questions simap ; lots : lots CFC officiels.
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, architect, inquiry_end, offer_deadline, created_at, raw)

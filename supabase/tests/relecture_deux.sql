@@ -14,6 +14,12 @@ update public.profiles set role = 'membre' where id = 'e5a90000-0000-4000-8000-0
 insert into public.companies (id, name, short_name, cfc_codes, cantons, is_active) values
   ('00000000-0000-4000-8000-00000000a1a0', '[Essai] Relecture deux A', '[Essai] A', '{9994}', '{VD}', true),
   ('00000000-0000-4000-8000-00000000a1b0', '[Essai] Relecture deux B', '[Essai] B', '{9994}', '{VD}', true);
+
+-- 20261116220000 : une lettre ne part qu'avec la carte de l'entreprise complète pour son canal (signataire, fonction,
+-- téléphone, e-mail ; adresse pour la poste) : les entreprises d'essai l'ont (champs vides seulement).
+update public.companies set signatory_name = coalesce(signatory_name, '[Essai] Signataire'), signatory_role = coalesce(signatory_role, '[Essai] Fonction'),
+  phone = coalesce(phone, '000 000 00 00'), email = coalesce(email, 'essai@example.invalid'), address = coalesce(address, '[Essai] Rue 1, 1000 Lausanne')
+where created_at = now() and name like '[Essai]%';
 -- e1 : P1, P2 (offres) ; e5 : P11 à P16 ; e7 : P31 (séries) ; P32 sans délai ; P33 série choisie sans chiffrage.
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, inquiry_end, offer_deadline)
 select x.id::uuid, case when x.kind = 'enquete' then 'vd_camac' else 'simap' end, '[Essai] relecture deux ' || x.n, x.kind, 'VD', 'Nyon',

@@ -394,9 +394,10 @@ begin
   select * into r from public.draft_readiness(today, 'e5a30000-0000-4000-8000-000000000321');
   assert r.fiche_manques = 11 and r.holes = 0 and not r.letter_ready and r.questions_ready, format('fiche vide : %s manques', r.fiche_manques);
   select * into r from public.draft_readiness(today, 'e5a30000-0000-4000-8000-000000000322');
-  -- 20261116160000 : par e-mail, la lettre Word trouée ne bloque que son impression : l'e-mail complet peut partir.
-  assert r.sendable and r.letter_ready and r.placeholders = 0 and r.holes = 1 and r.holes_depart = 0 and r.holes_lettre = 1,
-    'prise de contact : e-mail complet, lettre trouée';
+  -- 20261116160000 : par e-mail, la lettre Word trouée ne bloque que son impression ; 20261116220000 : la carte de
+  -- l'entreprise (ici sans téléphone ni e-mail, ni signataire) retient la lettre, et elle le dit.
+  assert not r.sendable and not r.letter_ready and r.placeholders = 0 and r.holes = 1 and r.holes_depart = 0 and r.holes_lettre = 1
+    and cardinality(r.carte_manques) > 0, format('prise de contact : e-mail complet, lettre trouée, carte à compléter : %s', r.carte_manques);
 
   -- Les 11 renseignements remplis (signataire seul suffit pour la ligne du signataire), sans destinataire : lettre prête.
   update public.companies set uid_number = 'CHE-000.000.000', address = 'Rue de l''Essai 1', phone = '021 000 00 00',
