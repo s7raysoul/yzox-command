@@ -16,37 +16,42 @@ const COLONNES =
  * une lettre par la poste ou par téléphone, parfois adressée à un requérant, ne reçoit jamais l'e-mail de l'architecte.
  * Une lettre que la réécriture au « Garder » réécrira (jamaisTouchee) n'est pas touchée : chantier pas gardé pour son
  * entreprise (le « Garder » recalcule son destinataire), ou gardé avec sa réécriture en file (le passage suivant l'écrira).
- * Toute autre lettre (touchée, ou de la consigne actuelle) reçoit l'e-mail comme avant.
+ * Une lettre dont le patron a corrigé le destinataire à la main n'est jamais touchée, ni le matin ni à son geste. Toute autre
+ * lettre (touchée, ou de la consigne actuelle) reçoit l'e-mail comme avant.
  * Renvoie le nombre de brouillons complétés.
  */
-export async function fillDraftRecipients(
+export async function fillDraftRecipients(client: SupabaseClient<Database>, architectId: string, options: { max?: number } = {}): Promise<number> {
+  return (await reporterDansLesLettres(client, architectId, options)).filled;
+}
+
+/**
+ * fillDraftRecipients, avec ce qui n'a pas été changé exprès : corriges, les lettres encore sans destinataire dont le patron a
+ * corrigé le destinataire à la main (destinataire_corrige_le, 20261116250000) — jamais écrites, ni le matin ni à son geste
+ * (il a retiré cette adresse exprès ; il la remet par « Modifier » sur la lettre).
+ */
+export async function reporterDansLesLettres(
   client: SupabaseClient<Database>,
   architectId: string,
   {
-    matin = false,
     max = Number.POSITIVE_INFINITY,
   }: {
-    /**
-     * Le passage du matin (aucun geste du patron) : jamais une lettre dont le patron a corrigé le destinataire à la main
-     * (destinataire_corrige_le, 20261116250000 : une adresse effacée ne revient pas d'elle-même) ; les autres comme au geste.
-     */
-    matin?: boolean;
-    /** Au plus, ce nombre de lettres écrites (le plafond du passage). */
+    /** Au plus, ce nombre de lettres écrites (le plafond du passage du matin). */
     max?: number;
   } = {},
-) {
+): Promise<{ filled: number; corriges: number }> {
   const { data: architect } = await client.from("architects").select("email").eq("id", architectId).maybeSingle();
   const email = architect?.email;
-  if (!isEmail(email)) return 0;
+  if (!isEmail(email)) return { filled: 0, corriges: 0 };
 
   const { data: projects, error } = await client.from("projects").select("id").eq("architect_id", architectId).limit(1000);
   if (error) throw new Error(error.message);
   const projectIds = (projects ?? []).map((p) => p.id);
 
   let filled = 0;
+  let corriges = 0;
   for (let i = 0; i < projectIds.length && filled < max; i += CHUNK) {
     const tranche = projectIds.slice(i, i + CHUNK);
-    let candidates = client
+    const candidates = client
       .from("offer_drafts")
       .select(COLONNES)
       .eq("kind", "prise_de_contact")
@@ -54,9 +59,11 @@ export async function fillDraftRecipients(
       .is("recipient_email", null)
       .or("channel.is.null,channel.eq.email")
       .in("project_id", tranche);
-    if (matin) candidates = candidates.is("destinataire_corrige_le", null);
-    const { data: lettres, error: lecture } = await candidates;
+    const { data: lues, error: lecture } = await candidates;
     if (lecture) throw new Error(lecture.message);
+    // Le destinataire corrigé à la main : jamais réécrit (comptées, pour le dire au patron).
+    const lettres = (lues ?? []).filter((l) => !l.destinataire_corrige_le);
+    corriges += (lues ?? []).length - lettres.length;
     // La même règle que la réécriture au « Garder » (jamaisTouchee) : une lettre qu'elle réécrira n'est pas touchée ici.
     const intactes = (lettres ?? []).filter((l) => jamaisTouchee(l as unknown as LettreLue));
     const tri = intactes.length > 0 ? await lireLignesTri(client, intactes.map((l) => l.project_id)) : [];
@@ -70,7 +77,7 @@ export async function fillDraftRecipients(
     const ids = (lettres ?? []).map((l) => l.id).filter((id) => !ecartees.has(id)).slice(0, Number.isFinite(max) ? Math.max(0, max - filled) : undefined);
     // Par tranches d'identifiants : une adresse de requête trop longue pour un architecte qui a beaucoup de lettres.
     for (let j = 0; j < ids.length; j += IDS_PAR_ECRITURE) {
-      let ecriture = client
+      const ecriture = client
         .from("offer_drafts")
         .update({ recipient_email: email })
         .eq("kind", "prise_de_contact")
@@ -78,14 +85,13 @@ export async function fillDraftRecipients(
         .is("recipient_email", null)
         .or("channel.is.null,channel.eq.email")
         .in("id", ids.slice(j, j + IDS_PAR_ECRITURE));
-      // Le matin : une correction à la main arrivée entre la lecture et l'écriture garde aussi la lettre telle quelle.
-      if (matin) ecriture = ecriture.is("destinataire_corrige_le", null);
-      const { data, error: updateError } = await ecriture.select("id");
+      // Une correction à la main arrivée entre la lecture et l'écriture garde aussi la lettre telle quelle.
+      const { data, error: updateError } = await ecriture.is("destinataire_corrige_le", null).select("id");
       if (updateError) throw new Error(updateError.message);
       filled += data?.length ?? 0;
     }
   }
-  return filled;
+  return { filled, corriges };
 }
 
 /** Au plus, par écriture (36 caractères chacun dans l'adresse de la requête). */
@@ -102,11 +108,19 @@ export const REPORT_RATE = "E-mail enregistré ; le report dans les lettres a é
  * fillDraftRecipients, pour une action de l'écran : une erreur ne fait pas planter la page (l'e-mail est déjà enregistré) ;
  * elle est notée au journal (le code seulement) et dite : { rate: true }.
  */
-export async function reporterLEmail(client: SupabaseClient<Database>, architectId: string): Promise<{ filled: number; rate: boolean }> {
+export async function reporterLEmail(client: SupabaseClient<Database>, architectId: string): Promise<{ filled: number; corriges: number; rate: boolean }> {
   try {
-    return { filled: await fillDraftRecipients(client, architectId), rate: false };
+    return { ...(await reporterDansLesLettres(client, architectId)), rate: false };
   } catch (e) {
     console.error("Report de l'e-mail de l'architecte dans les lettres impossible", { architectId, classe: e instanceof Error ? e.constructor.name : typeof e });
-    return { filled: 0, rate: true };
+    return { filled: 0, corriges: 0, rate: true };
   }
+}
+
+/** « 2 lettres dont vous aviez corrigé le destinataire à la main n'ont pas été changées. » ; null : aucune. */
+export function phraseCorriges(n: number): string | null {
+  if (n <= 0) return null;
+  return n === 1
+    ? "1 lettre dont vous aviez corrigé le destinataire à la main n'a pas été changée."
+    : `${n} lettres dont vous aviez corrigé le destinataire à la main n'ont pas été changées.`;
 }

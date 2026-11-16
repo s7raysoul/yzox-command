@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { IDS_PAR_ECRITURE, REPORT_RATE, fillDraftRecipients, reporterLEmail } from "./recipients";
+import { IDS_PAR_ECRITURE, REPORT_RATE, fillDraftRecipients, phraseCorriges, reporterLEmail } from "./recipients";
 
 // L'e-mail trouvé d'un architecte n'est reporté que sur les lettres qui partent par e-mail (ou d'avant, sans canal) : jamais
 // sur une lettre par la poste ou par téléphone, ni sur une lettre jamais modifiée d'un chantier que son entreprise n'a pas
@@ -139,38 +139,42 @@ test("M-2 : beaucoup de lettres : écrites par tranches ; un report raté ne fai
   console.error = () => undefined;
   try {
     await assert.rejects(fillDraftRecipients(rate.client, "arch1"));
-    assert.deepEqual(await reporterLEmail(rate.client, "arch1"), { filled: 0, rate: true });
+    assert.deepEqual(await reporterLEmail(rate.client, "arch1"), { filled: 0, corriges: 0, rate: true });
   } finally {
     console.error = avant;
   }
   assert.equal(REPORT_RATE, "E-mail enregistré ; le report dans les lettres a échoué : il sera refait demain matin.");
 });
 
-test("point 5 : le matin saute les lettres au destinataire corrigé à la main (destinataire_corrige_le), écrit les autres comme avant ; un plafond en nombre de lettres", async () => {
+test("point 5 / tour 12 : les lettres au destinataire corrigé à la main ne sont jamais changées, ni le matin ni au geste, et le message les compte ; un plafond", async () => {
   const actuelle = { email_body: "[Essai] Lettre", aide_memoire: { points: ["[Essai] Nous sommes…"], question: "[Essai] ?" } };
   const tri = [{ project_id: "p1", company_id: "c1", decision: "garder", cochees: [] }];
   const brouillons = [
     // Le patron a effacé l'adresse à la main : la marque est posée.
     lettre("effacee", { content: actuelle, destinataire_corrige_le: "2026-11-16T09:00:00.000Z" }),
-    // Retouchée autrement (le texte), destinataire jamais corrigé : complétée, comme avant le repli.
+    lettre("effacee-2", { content: actuelle, destinataire_corrige_le: "2026-11-16T09:05:00.000Z" }),
+    // Retouchée autrement (le texte), destinataire jamais corrigé : complétée.
     lettre("retouchee", { content: actuelle }),
     // Jamais écrite depuis sa rédaction, chantier gardé : complétée.
     lettre("jamais-ecrite", { updated_at: NE, content: actuelle }),
   ];
   const { client } = fauxClient(brouillons, tri);
-  assert.equal(await fillDraftRecipients(client, "arch1", { matin: true }), 2);
+  assert.equal(await fillDraftRecipients(client, "arch1"), 2);
   assert.deepEqual(brouillons.map((l) => [l.id, l.recipient_email]), [
     ["effacee", null],
+    ["effacee-2", null],
     ["retouchee", "bureau@example.invalid"],
     ["jamais-ecrite", "bureau@example.invalid"],
   ]);
-  // Le même e-mail enregistré par le patron (un geste) : il complète aussi la lettre corrigée à la main (son geste à lui).
-  assert.equal(await fillDraftRecipients(fauxClient(brouillons, tri).client, "arch1"), 1);
-  assert.equal(brouillons[0].recipient_email, "bureau@example.invalid");
-  // Le plafond : au plus max lettres écrites, le matin comme au geste.
+  // Le geste du patron (enregistrer l'e-mail) ne les change pas non plus, et le dit.
+  const r = await reporterLEmail(fauxClient(brouillons, tri).client, "arch1");
+  assert.deepEqual(r, { filled: 0, corriges: 2, rate: false });
+  assert.equal(phraseCorriges(r.corriges), "2 lettres dont vous aviez corrigé le destinataire à la main n'ont pas été changées.");
+  assert.equal(phraseCorriges(1), "1 lettre dont vous aviez corrigé le destinataire à la main n'a pas été changée.");
+  assert.equal(phraseCorriges(0), null);
+  assert.deepEqual(brouillons.slice(0, 2).map((l) => l.recipient_email), [null, null]);
+  // Le plafond : au plus max lettres écrites.
   const beaucoup = Array.from({ length: 12 }, (_, i) => lettre(`m${i}`, { content: actuelle }));
-  assert.equal(await fillDraftRecipients(fauxClient(beaucoup, tri).client, "arch1", { matin: true, max: 5 }), 5);
+  assert.equal(await fillDraftRecipients(fauxClient(beaucoup, tri).client, "arch1", { max: 5 }), 5);
   assert.equal(beaucoup.filter((l) => l.recipient_email).length, 5);
-  const geste = Array.from({ length: 12 }, (_, i) => lettre(`g${i}`, { content: actuelle }));
-  assert.equal(await fillDraftRecipients(fauxClient(geste, tri).client, "arch1", { max: 7 }), 7);
 });

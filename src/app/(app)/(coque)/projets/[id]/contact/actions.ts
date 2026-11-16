@@ -2,7 +2,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
-import { reporterLEmail } from "@/architects/recipients";
+import { phraseCorriges, reporterLEmail } from "@/architects/recipients";
 import { PLACEHOLDER_ERROR, hasPlaceholder, readContactContent, type ContactContent } from "@/contacts/content";
 import { RECIPIENT_SOURCES, postalLines } from "@/contacts/resolve";
 import { CALL_RESPONSES, callFollowUp, sendContact, type CallResponse } from "@/contacts/send";
@@ -195,7 +195,11 @@ export async function saveContact(contactId: string, _prev: ContactActionState, 
       if (architectError) architectNote = " La fiche de l'architecte n'a pas pu être mise à jour.";
       else {
         architectNote = " Fiche de l'architecte mise à jour.";
-        if (emailChanged && (await reporterLEmail(supabase, architectId)).rate) architectNote = " Fiche de l'architecte mise à jour ; le report de l'e-mail dans les lettres a échoué : il sera refait demain matin.";
+        if (emailChanged) {
+          const report = await reporterLEmail(supabase, architectId);
+          if (report.rate) architectNote = " Fiche de l'architecte mise à jour ; le report de l'e-mail dans les lettres a échoué : il sera refait demain matin.";
+          else if (report.corriges > 0) architectNote = ` Fiche de l'architecte mise à jour. ${phraseCorriges(report.corriges)}`;
+        }
         revalidatePath(`/architectes/${architectId}`);
         revalidatePath("/architectes");
       }

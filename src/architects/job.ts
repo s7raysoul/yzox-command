@@ -100,7 +100,7 @@ export async function runArchitectsJob(admin: Admin, { architectId }: { architec
     try {
       // Jamais une lettre au destinataire corrigé à la main (une adresse effacée ne revient pas), au plus
       // MAX_LETTRES_PAR_MATIN par passage.
-      reportes += await fillDraftRecipients(admin, id, { matin: true, max: MAX_LETTRES_PAR_MATIN - reportes });
+      reportes += await fillDraftRecipients(admin, id, { max: MAX_LETTRES_PAR_MATIN - reportes });
     } catch (e) {
       reportsRates.push((e as Error).message);
     }
