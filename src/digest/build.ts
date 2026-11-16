@@ -16,6 +16,7 @@ import {
   lireNombresEtFinProche,
   NOTE_FORTE,
   type Depuis,
+  type EtatCollecte,
 } from "@/today/nombres-du-matin";
 
 // Récapitulatif du matin : contenu de l'e-mail interne (texte et HTML simple), construit avec le client admin.
@@ -200,9 +201,11 @@ export function sectionFinProche(lignes: readonly LignePage[], total: number, li
 }
 
 /** Lit une page de chantiers_page (clé de service), ses nombres compris ; une erreur lève. */
-async function page(admin: Admin, args: { entreprises: string[] | null; liste: string; limite: number }) {
+async function page(admin: Admin, args: { entreprises: string[] | null; liste: string; limite: number; depuis: Depuis }) {
   const { data, error } = await admin.rpc("chantiers_page", {
     ...(args.entreprises ? { p_companies: args.entreprises } : {}),
+    // Le même « depuis » que les nombres du groupe : chaque entreprise compte la même période.
+    ...(args.depuis.sorte === "instant" ? { p_depuis: args.depuis.instant } : {}),
     p_liste: args.liste,
     p_limite: args.limite,
     p_chiffres: true,
@@ -227,7 +230,7 @@ async function nouveauxAvis(admin: Admin, link: Link, depuis: Depuis) {
       ? []
       : await Promise.all(
           (companies ?? []).map(async (company) => {
-            const p = await page(admin, { entreprises: [company.id], liste: "nouveaux_du_matin", limite: MAX_PAR_ENTREPRISE });
+            const p = await page(admin, { entreprises: [company.id], liste: "nouveaux_du_matin", limite: MAX_PAR_ENTREPRISE, depuis });
             return {
               company,
               compte: { total: p.chiffres.nouveauxDuMatin, forts: p.chiffres.nouveauxDuMatinForts, sansNote: p.chiffres.nouveauxDuMatinSansNote },
@@ -384,8 +387,8 @@ async function actionsSection(admin: Admin, today: string, link: Link) {
 }
 
 /**
- * Collecte du matin arrêtée et aucun nouveau projet (pas de collecte lancée à la main) : à la place de « Aucun nouveau
- * projet pertinent », qui ferait croire à une collecte faite, le récapitulatif dit qu'elle est arrêtée et où la remettre.
+ * Collecte du matin arrêtée : le récapitulatif le dit, en tête (avant les avis d'une collecte lancée à la main, s'il y en a),
+ * et où la remettre ; jamais « aucun nouvel avis ce matin », qui ferait croire à une collecte faite.
  */
 export function sectionCollecteArretee(link: (path: string) => string | undefined): DigestSection {
   return {
@@ -403,28 +406,105 @@ export function sectionCollecteArretee(link: (path: string) => string | undefine
   };
 }
 
-/** Objet de l'e-mail : les nouveaux avis du matin pour le groupe (dont notés 4 ou 5, pas encore notés), ou « collecte automatique arrêtée » s'il n'y en a pas et qu'elle l'est. */
+/** La collecte de ce matin a échoué, ou n'a pas encore eu lieu : le récapitulatif le dit, en tête. null : faite ou arrêtée. */
+export function sectionCollecteManquee(etat: EtatCollecte | null, link: (path: string) => string | undefined): DigestSection | null {
+  if (etat === "en_erreur") {
+    return {
+      title: "Collecte du matin en erreur",
+      groups: [
+        {
+          lines: [
+            {
+              text: "Pas de collecte ce matin : elle a échoué, aucun nouvel avis n'a été cherché. Pour la relancer : écran Réglages.",
+              href: link("/parametres#collecte-du-matin"),
+              urgent: true,
+            },
+          ],
+        },
+      ],
+    };
+  }
+  if (etat === "pas_encore") {
+    return {
+      title: "Pas de collecte ce matin",
+      groups: [
+        {
+          lines: [
+            {
+              text: "La collecte de ce matin n'a pas encore eu lieu (ou n'est pas finie) : les avis qu'elle trouvera seront dans le prochain récapitulatif.",
+              href: link("/parametres#collecte-du-matin"),
+            },
+          ],
+        },
+      ],
+    };
+  }
+  return null;
+}
+
+const ETAT_DANS_L_OBJET: Partial<Record<EtatCollecte, string>> = {
+  arretee: "collecte automatique arrêtée",
+  en_erreur: "collecte du matin en erreur",
+  pas_encore: "pas de collecte ce matin",
+};
+
+/**
+ * Objet de l'e-mail : les nouveaux avis pour le groupe (dont notés 4 ou 5, pas encore notés) ; une collecte de ce matin qui
+ * n'est pas faite y est dite (« collecte automatique arrêtée », « collecte du matin en erreur », « pas de collecte ce matin »),
+ * seule s'il n'y a aucun nouvel avis.
+ */
 export function digestSubject({
   date,
   projects,
   forts = 0,
   sansNote = 0,
-  collecteArretee = false,
+  collecte = null,
 }: {
   date: string | null;
   projects: number;
   forts?: number;
   sansNote?: number;
-  collecteArretee?: boolean;
+  collecte?: EtatCollecte | null;
 }) {
+  const etat = collecte ? (ETAT_DANS_L_OBJET[collecte] ?? null) : null;
   // Le groupe compte des chantiers : « pour le groupe », pour ne pas le confondre avec les nombres de chaque entreprise.
   const quoi =
     projects > 0
-      ? `${plural(projects, "nouvel avis", "nouveaux avis")} pour le groupe, ${detailDesNotes(projects, forts, sansNote)}`
-      : collecteArretee
-        ? "collecte automatique arrêtée"
-        : "aucun nouvel avis";
+      ? `${plural(projects, "nouvel avis", "nouveaux avis")} pour le groupe, ${detailDesNotes(projects, forts, sansNote)}${etat ? ` ; ${etat}` : ""}`
+      : (etat ?? "aucun nouvel avis");
   return `${NOM_APPLICATION} — récapitulatif du ${date} : ${quoi}`;
+}
+
+/** « depuis le dernier récapitulatif » : ce que dit le récapitulatif quand il ne compte pas seulement la collecte du matin. */
+export const DEPUIS_LE_DERNIER_RECAP = "depuis le dernier récapitulatif";
+
+/**
+ * Depuis quand le récapitulatif compte (module pur) : toujours depuis le récapitulatif précédent (`since`), aucun avis oublié
+ * ni annoncé deux fois. Il dit « ce matin » quand ce n'est que la collecte de ce matin : faite, commencée après `since`, et
+ * aucun autre lot qui a collecté entre les deux (une collecte lancée à la main la veille, un matin d'avant) ; sinon « depuis
+ * le dernier récapitulatif ».
+ */
+export function depuisDuRecap({
+  since,
+  collecte,
+  debutDuMatin,
+  lotsAvant,
+  sansPrecedent = false,
+}: {
+  since: Date;
+  collecte: EtatCollecte | null;
+  debutDuMatin: string | null;
+  /** Lots de collecte qui ont collecté (pas arrêtés) entre since et le début de la collecte de ce matin. */
+  lotsAvant: number;
+  /** Pas de récapitulatif précédent (le premier, ou un envoi de test) : since est 24 heures plus tôt. */
+  sansPrecedent?: boolean;
+}): Extract<Depuis, { sorte: "instant" }> {
+  const seulementLeMatin = collecte === "faite" && debutDuMatin !== null && new Date(debutDuMatin) >= since && lotsAvant === 0;
+  return {
+    sorte: "instant",
+    instant: since.toISOString(),
+    libelle: seulementLeMatin ? "ce matin" : sansPrecedent ? "depuis 24 heures" : DEPUIS_LE_DERNIER_RECAP,
+  };
 }
 
 /** Texte brut et HTML d'un récapitulatif. Tout le texte est échappé dans le HTML ; seuls les liens http(s) sont gardés. */
@@ -487,27 +567,18 @@ export function renderDigest({ heading, sections, footer }: { heading: string; s
 }
 
 /**
- * Récapitulatif du matin : nouveaux avis du matin par entreprise (les notés 4 ou 5 d'abord, les autres comptés), appels
- * d'offres qui finissent dans 7 jours, puis les rappels (à valider, dates clés et fins d'enquête, documents, suivi).
- * `isEmpty` si rien à signaler. `collecteArretee` : collecte du matin arrêtée dans les Réglages (sans nouvel avis, la rubrique
- * le dit). `since` : depuis le récapitulatif précédent (la collecte arrêtée est lue sur cette période par l'appelant) ; les
- * nouveaux avis, eux, sont ceux de la collecte du matin (la base, debut_derniere_collecte), comme l'alerte et l'écran.
+ * Récapitulatif du matin : l'état de la collecte de ce matin quand elle n'est pas faite (arrêtée, en erreur, pas encore), les
+ * nouveaux avis par entreprise (les notés 4 ou 5 d'abord, les autres comptés), appels d'offres qui finissent dans 7 jours,
+ * puis les rappels (à valider, dates clés et fins d'enquête, documents, suivi). `isEmpty` si rien à signaler (une collecte
+ * arrêtée seule ne fait pas un récapitulatif ; une collecte en erreur ou pas encore faite, si). `depuis` : depuis quand
+ * comptent les nouveaux avis (depuisDuRecap : le récapitulatif précédent) ; sans lui, la collecte de ce matin si elle est faite.
  */
 export async function buildDigest(
   admin: Admin,
-  {
-    since,
-    appUrl,
-    now = new Date(),
-    collecteArretee = false,
-    depuis = DEPUIS_LA_COLLECTE_DU_MATIN,
-  }: { since: Date; appUrl: string; now?: Date; collecteArretee?: boolean; depuis?: Depuis },
+  { appUrl, now = new Date(), depuis = DEPUIS_LA_COLLECTE_DU_MATIN }: { appUrl: string; now?: Date; depuis?: Depuis },
 ): Promise<Digest> {
   const link = linker(appUrl);
   const today = todayZurich(now);
-  // since : le récapitulatif précédent. Avec la migration 20261115240000, il deviendra le « depuis » des nouveaux avis
-  // (depuis = { sorte: "instant", instant: since, … }) : aucun avis oublié ni annoncé deux fois. Aujourd'hui : la collecte du matin.
-  void since;
   // Les nouveaux avis d'abord lancés : la rubrique des échéances en a besoin pour ne pas répéter un délai d'offre.
   const avisLus = nouveauxAvis(admin, link, depuis);
   const [avis, toValidate, deadlines, documents, actions] = await Promise.all([
@@ -528,15 +599,19 @@ export async function buildDigest(
     documents: documents.count,
     actions: actions.count,
   };
-  // « Dont notés 4 ou 5 » est une partie des nouveaux avis : il ne fait pas, seul, un récapitulatif.
-  const isEmpty = Object.entries(counts).every(([k, n]) => k === "forts" || n === 0);
-  const projectsSection = collecteArretee && counts.projects === 0 ? sectionCollecteArretee(link) : avis.section;
-  const sections = [projectsSection, avis.finProche.section, toValidate.section, deadlines.section, documents.section, actions.section].filter(
+  const collecte = avis.nombres.collecte;
+  const etatSection = collecte === "arretee" ? sectionCollecteArretee(link) : sectionCollecteManquee(collecte, link);
+  // « Dont notés 4 ou 5 » est une partie des nouveaux avis : il ne fait pas, seul, un récapitulatif. Une collecte en erreur ou
+  // pas encore faite, si : le patron doit le savoir.
+  const isEmpty = Object.entries(counts).every(([k, n]) => k === "forts" || n === 0) && (collecte === "faite" || collecte === "arretee" || collecte === null);
+  // Collecte pas faite et aucun nouvel avis : sa rubrique suffit (pas de « Aucun nouvel avis », qui ferait croire à une collecte).
+  const projectsSection = etatSection && counts.projects === 0 ? null : avis.section;
+  const sections = [etatSection, projectsSection, avis.finProche.section, toValidate.section, deadlines.section, documents.section, actions.section].filter(
     (s): s is DigestSection => s !== null,
   );
   const date = formatDate(now.toISOString());
   const heading = `Récapitulatif du ${dayHeading.format(now).replace(",", "")}`;
-  const subject = digestSubject({ date, projects: counts.projects, forts: counts.forts, sansNote: avis.nombres.nouveauxDuMatinSansNote, collecteArretee });
+  const subject = digestSubject({ date, projects: counts.projects, forts: counts.forts, sansNote: avis.nombres.nouveauxDuMatinSansNote, collecte });
   const { text, html } = renderDigest({
     heading,
     sections,

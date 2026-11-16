@@ -3,8 +3,15 @@ import { test } from "node:test";
 import { DAY_COUNT_KEYS } from "./types";
 import {
   DEPUIS_LA_COLLECTE_DU_MATIN,
+  depuisLaCollecteDe,
   detailDesNotes,
+  heureDite,
+  lireChiffres,
+  lireNombresDeLaPastille,
+  lireNombresDuMatin,
   lireNombresEtFinProche,
+  minuitAZurich,
+  phraseCollecteDuMatin,
   nombresDeLaPage,
   pastilleDuJour,
   phraseNouveautes,
@@ -22,22 +29,25 @@ const CHIFFRES = {
   nouveaux_du_matin_par_note: { "0": 5, "1": 6, "2": 4, "3": 10, "4": 7, "5": 5 },
   nouveaux_du_matin_sans_note: 0,
   fin_proche: 6,
+  fin_proche_a_decider_par_note: { "0": 0, "1": 0, "2": 0, "3": 1, "4": 1, "5": 2 },
   derniere_collecte: "2026-11-16T04:00:00+00:00",
+  collecte_du_matin: "faite",
+  depuis: null,
 };
 // Appels d'offres qui finissent dans 7 jours : forts et à décider (3, dont 1 arrivé ce matin), noté 3, déjà gardé, sans note.
 const LIGNES = [ligne("nouveau", 5), ligne("nouveau", 4), ligne("nouveau", 5, true), ligne("nouveau", 3), ligne("garde", 5), ligne("nouveau", null)];
 const PAGE = { jour: "2026-11-16", chiffres: CHIFFRES, total: 6 };
 
-test("les nombres : arrivés du matin, dont notés 4 ou 5 ; appels d'offres forts sans décision, dont arrivés ce matin", () => {
+test("les nombres : arrivés du matin, dont notés 4 ou 5 ; appels d'offres forts sans décision (compte de la base)", () => {
   const n = nombresDeLaPage(PAGE, LIGNES);
-  assert.deepEqual([n.nouveau, n.nouveauxDuMatin, n.nouveauxDuMatinForts, n.finProche, n.finProcheADecider, n.finProcheADeciderDuMatin], [1317, 37, 12, 6, 3, 1]);
+  assert.deepEqual([n.nouveau, n.nouveauxDuMatin, n.nouveauxDuMatinForts, n.finProche, n.finProcheADecider, n.collecte], [1317, 37, 12, 6, 3, "faite"]);
   assert.throws(() => nombresDeLaPage({ ...PAGE, chiffres: null }, LIGNES), /nombres absents/);
   // Jamais un nombre tiré d'une liste lue en partie.
   assert.throws(() => nombresDeLaPage({ ...PAGE, total: 40 }, LIGNES), /lue en partie/);
 });
 
-test("la pastille : un chantier compte une fois (un appel d'offres fort arrivé ce matin n'est pas aussi une fin proche)", () => {
-  const n = nombresDeLaPage(PAGE, LIGNES);
+test("la pastille : un chantier compte une fois (un appel d'offres fort arrivé aujourd'hui n'est pas aussi une fin proche)", () => {
+  const n = { nouveauxForts: 12, finProcheForts: 3, finProcheFortsDuJour: 1 };
   // 12 nouveaux forts (l'appel d'offres du matin compris) + 2 fins proches fortes d'avant : 14, pas 15.
   assert.equal(pastilleDuJour(zero, n), 14);
   assert.equal(pastilleDuJour({ ...zero, drafts_letters_ready: 3, followups_to_validate: 2, g_signe: 1, triage_due: 176 }, n), 14 + 3);
@@ -53,12 +63,6 @@ test("avis pas encore notés : jamais « aucun noté 4 ou 5 » ni « noté 3 ou 
   assert.equal(phraseNouveautes({ nouveauxDuMatin: 0, nouveauxDuMatinForts: 0 }), null);
   assert.equal(detailDesNotes(9, 0, 3), "aucun noté 4 ou 5, 3 pas encore notés");
   assert.equal(detailDesNotes(5, 1, 0), "dont 1 noté 4 ou 5");
-});
-
-test("« depuis » : aujourd'hui la collecte du matin ; un instant attend la migration 20261115240000", async () => {
-  assert.equal(phraseNouveautes({ nouveauxDuMatin: 3, nouveauxDuMatinForts: 1 }, { sorte: "instant", instant: "2026-11-16T14:00:00Z", libelle: "depuis la collecte de 15 h" }), "3 nouveaux avis depuis la collecte de 15 h, dont 1 noté 4 ou 5.");
-  const client = { rpc: async () => ({ data: null, error: null }) } as never;
-  await assert.rejects(lireNombresEtFinProche(client, null, { sorte: "instant", instant: "2026-11-16T14:00:00Z", libelle: "x" }), /20261115240000/);
 });
 
 test("toute la liste « fin_proche » est lue, page après page, les nombres une seule fois ; une erreur lève", async () => {
@@ -84,4 +88,79 @@ test("pastille à 99+ : au-delà de 99 (constante facile à retirer), le vrai no
   assert.deepEqual(textePastille(368), { texte: "99+", lu: "368 choses demandent votre attention aujourd'hui" });
   assert.equal(textePastille(99).texte, "99");
   assert.equal(textePastille(368, null).texte, "368");
+});
+
+// ——— Migration 20261115240000 : « du matin » seulement pour une collecte faite aujourd'hui, et « depuis » un instant ———
+
+test("les quatre états de la collecte : « du matin » ne compte que pour une collecte faite ; sinon 0, et l'état dit pourquoi", () => {
+  // La base rend 0 partout quand la collecte de ce matin n'est pas faite ; l'état vient avec les nombres.
+  const zeroDuMatin = { ...CHIFFRES, nouveaux_du_matin: 0, nouveaux_du_matin_par_note: {}, nouveaux_du_matin_sans_note: 0 };
+  for (const etat of ["arretee", "en_erreur", "pas_encore"] as const) {
+    const n = lireChiffres({ ...zeroDuMatin, collecte_du_matin: etat });
+    assert.deepEqual([n.collecte, n.nouveauxDuMatin, n.nouveauxDuMatinForts], [etat, 0, 0]);
+    // Plus jamais les avis de la veille annoncés « ce matin » : aucune phrase de nouveautés, la phrase de l'état à la place.
+    assert.equal(phraseNouveautes(n), null);
+    assert.match(phraseCollecteDuMatin(etat)!, /^Pas de collecte ce matin/);
+  }
+  assert.equal(lireChiffres(CHIFFRES).collecte, "faite");
+  assert.equal(phraseCollecteDuMatin("faite"), null);
+  assert.equal(phraseCollecteDuMatin("arretee"), "Pas de collecte ce matin : la collecte automatique est arrêtée.");
+  assert.equal(phraseCollecteDuMatin("en_erreur"), "Pas de collecte ce matin : elle a échoué.");
+  // Un état inconnu (réponse abîmée) : null, jamais « faite ».
+  assert.equal(lireChiffres({ ...CHIFFRES, collecte_du_matin: "autre" }).collecte, null);
+});
+
+test("collecte lancée à la main : « depuis la collecte de 15 h », l'heure de Zurich (hiver et été)", () => {
+  assert.equal(heureDite("2026-11-16T14:00:00Z"), "15 h");
+  assert.equal(heureDite("2026-11-16T08:30:00Z"), "9 h 30");
+  assert.equal(heureDite("2026-07-01T13:05:00Z"), "15 h 05");
+  const d = depuisLaCollecteDe("2026-11-16T14:00:00Z");
+  assert.deepEqual(d, { sorte: "instant", instant: "2026-11-16T14:00:00Z", libelle: "depuis la collecte de 15 h" });
+  assert.equal(phraseNouveautes({ nouveauxDuMatin: 3, nouveauxDuMatinForts: 1 }, d), "3 nouveaux avis depuis la collecte de 15 h, dont 1 noté 4 ou 5.");
+  // Rien si N = 0.
+  assert.equal(phraseNouveautes({ nouveauxDuMatin: 0, nouveauxDuMatinForts: 0 }, d), null);
+});
+
+test("minuit à Zurich : 23 h UTC la veille en hiver, 22 h en été, même juste après minuit", () => {
+  assert.equal(minuitAZurich(new Date("2026-11-16T10:00:00Z")), "2026-11-15T23:00:00.000Z");
+  assert.equal(minuitAZurich(new Date("2026-11-15T23:30:00Z")), "2026-11-15T23:00:00.000Z");
+  assert.equal(minuitAZurich(new Date("2026-07-01T10:00:00Z")), "2026-06-30T22:00:00.000Z");
+});
+
+test("chaque lecteur passe son « depuis » : rien pour la collecte du matin, p_depuis pour un instant", async () => {
+  const appels: Record<string, unknown>[] = [];
+  const client = { rpc: async (nom: string, args: Record<string, unknown>) => (appels.push({ nom, ...args }), { data: CHIFFRES, error: null }) } as never;
+  await lireNombresDuMatin(client, null);
+  await lireNombresDuMatin(client, ["a"], depuisLaCollecteDe("2026-11-16T14:00:00Z"));
+  assert.deepEqual(appels, [{ nom: "chantiers_chiffres" }, { nom: "chantiers_chiffres", p_companies: ["a"], p_depuis: "2026-11-16T14:00:00Z" }]);
+  const panne = { rpc: async () => ({ data: null, error: { message: "panne" } }) } as never;
+  await assert.rejects(lireNombresDuMatin(panne, null), /nombres du matin impossible/);
+});
+
+test("pastille : depuis minuit, fin_proche_a_decider_par_note 4 et 5 ; les nouveaux forts du jour lus pour ne rien compter deux fois", async () => {
+  const appels: Record<string, unknown>[] = [];
+  // Depuis minuit : 12 nouveaux forts ; 3 appels d'offres forts à décider qui finissent dans 7 jours, dont 1 arrivé aujourd'hui.
+  const jour = [ligne("nouveau", 5, true), ligne("nouveau", 4, true, "enquete"), ligne("nouveau", null, true)];
+  const client = {
+    rpc: async (nom: string, args: Record<string, unknown>) => {
+      appels.push({ nom, ...args });
+      if (nom === "chantiers_chiffres") return { data: CHIFFRES, error: null };
+      return { data: { total: jour.length, suite: false, lignes: jour }, error: null };
+    },
+  } as never;
+  const n = await lireNombresDeLaPastille(client, new Date("2026-11-16T10:00:00Z"));
+  assert.deepEqual(n, { nouveauxForts: 12, finProcheForts: 3, finProcheFortsDuJour: 1 });
+  assert.equal(pastilleDuJour(zero, n), 14);
+  assert.deepEqual(
+    appels.map((a) => [a.nom, a.p_depuis, a.p_liste ?? null, a.p_note_min ?? null]),
+    [
+      ["chantiers_chiffres", "2026-11-15T23:00:00.000Z", null, null],
+      ["chantiers_page", "2026-11-15T23:00:00.000Z", "nouveaux_du_matin", 4],
+    ],
+  );
+  // Aucun appel d'offres fort à décider : la liste n'est pas lue.
+  appels.length = 0;
+  const sansFin = { rpc: async (nom: string) => (appels.push({ nom }), { data: { ...CHIFFRES, fin_proche_a_decider_par_note: {} }, error: null }) } as never;
+  assert.deepEqual(await lireNombresDeLaPastille(sansFin), { nouveauxForts: 12, finProcheForts: 0, finProcheFortsDuJour: 0 });
+  assert.deepEqual(appels, [{ nom: "chantiers_chiffres" }]);
 });

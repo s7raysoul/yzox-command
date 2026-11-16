@@ -220,16 +220,16 @@ test("v3.5 n° 4 : les fonctions du plan du jour sont appelées avec p_company",
 
 test("v3.5 n° 5 : l'icône de l'application compte toutes les entreprises", { skip }, () => {
   // L'alerte du matin part pour l'équipe, sans cookie : la pastille que la coque repose doit dire le même nombre qu'elle (lot 13 :
-  // pastilleDuJour, sur les décomptes de toutes et les nombres du matin de toutes).
+  // pastilleDuJour, sur les décomptes de toutes et les nombres de la pastille, toujours de toutes, depuis minuit à Zurich).
   const layout = read("src/app/(app)/layout.tsx");
   const request = read("src/today/request.ts");
   const badges = layout.match(/<AppBadge\b[^>]*\/>/g) ?? [];
   assert.ok(badges.every((b) => /count=\{(count|null)\}/.test(b)), `${badges.join(" ")} : seulement la pastille lue, ou null`);
   assert.ok(layout.includes("await getPastille()") || layout.includes("getPastille().catch"), "layout.tsx lit la pastille par getPastille");
   assert.ok(request.includes("pastilleDuJour(counts.toutes ?? counts, nombres)"), "getPastille : les décomptes de toutes");
-  assert.ok(request.includes("getNombresDuMatin(null)"), "getPastille : les nombres du matin de toutes");
+  assert.ok(request.includes("lireNombresDeLaPastille(supabase)"), "getPastille : les nombres de la pastille (toutes les entreprises)");
   const alerte = read("src/push/send.ts");
-  assert.ok(alerte.includes("lireNombresDuMatin(admin, null, depuis)") && alerte.includes("pastilleDuJour(plan.counts, n)"), "l'alerte : la même pastille");
+  assert.ok(alerte.includes("lireNombresDeLaPastille(admin)") && alerte.includes("pastilleDuJour(p.counts, pastille)"), "l'alerte : la même pastille");
 });
 
 test("v3.5 n° 6 : aucune couleur d'entreprise", { skip }, () => {

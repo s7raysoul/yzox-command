@@ -3,12 +3,16 @@ import type { Database } from "@/lib/database.types";
 
 // Ce que le patron voit dans les Réglages quand le matin n'a pas tout fait (lot 13) : le récapitulatif en erreur (sa tâche,
 // avec son message), et l'alerte du matin pas partie (la lecture des nombres a manqué : le lot n'est pas marqué « alerté », le
-// rattrapage de 6 h 15 la reprend). Sur les dernières 24 heures ; un récapitulatif de test ne compte pas.
+// rattrapage de 6 h 15 la reprend) ; de même l'alerte d'une collecte lancée à la main, que le rattrapage ne reprend pas
+// au-delà de 3 heures (elle serait périmée) : son échec est dit, pas repris. Sur les dernières 24 heures ; un récapitulatif de
+// test ne compte pas.
 
 type Client = SupabaseClient<Database>;
 
 export type Echec = { le: string; message: string };
-export type EchecsDuMatin = { recap: Echec | null; alerte: Echec | null };
+/** L'alerte d'un lot qui n'est pas partie : celle du matin (reprise à 6 h 15), ou après une collecte lancée à la main à `debut`. */
+export type EchecAlerte = Echec & { matin: boolean; debut: string };
+export type EchecsDuMatin = { recap: Echec | null; alerte: EchecAlerte | null };
 
 type Tache = { type: string; status: string; error: string | null; result: unknown; payload: unknown; alerted_at: string | null; created_at: string };
 
@@ -16,15 +20,21 @@ const champs = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) 
 
 /**
  * Les échecs du matin (module pur), d'après les dernières tâches, les plus récentes d'abord : le dernier récapitulatif (hors
- * test) s'il est en erreur ; la dernière tâche du matin qui n'a pas pu alerter et n'a pas été reprise depuis.
+ * test) s'il est en erreur ; le dernier lot (du matin ou lancé à la main) qui n'a pas pu alerter et n'a pas été repris depuis.
  */
 export function echecsDesTaches(taches: readonly Tache[]): EchecsDuMatin {
   const recap = taches.find((t) => t.type === "digest" && champs(t.payload).test !== true);
-  const lot = taches.find((t) => t.type === "daily" && champs(t.payload).matin === true);
-  const echecAlerte = lot && lot.alerted_at === null ? champs(lot.result).alerte_en_echec : undefined;
+  const lot = taches.find((t) => t.type === "daily" && t.alerted_at === null && typeof champs(t.result).alerte_en_echec === "string");
   return {
     recap: recap && recap.status === "error" ? { le: recap.created_at, message: recap.error ?? "Erreur inconnue." } : null,
-    alerte: typeof echecAlerte === "string" ? { le: String(champs(lot!.result).alerte_en_echec_le ?? lot!.created_at), message: echecAlerte } : null,
+    alerte: lot
+      ? {
+          le: String(champs(lot.result).alerte_en_echec_le ?? lot.created_at),
+          message: String(champs(lot.result).alerte_en_echec),
+          matin: champs(lot.payload).matin === true,
+          debut: lot.created_at,
+        }
+      : null,
   };
 }
 
@@ -42,4 +52,14 @@ export async function lireEchecsDuMatin(client: Client, maintenant = Date.now())
     return { recap: null, alerte: null };
   }
   return echecsDesTaches((data ?? []) as Tache[]);
+}
+
+/**
+ * La ligne des Réglages pour une alerte pas partie : « L'alerte de ce matin à 5 h 20 n'est pas partie (…) : elle sera reprise
+ * à 6 h 15. » ; après une collecte lancée à la main : « L'alerte de la collecte lancée à la main à 15 h, hier, n'est pas
+ * partie (…) : elle ne sera pas reprise. » `quand` dit l'instant en mots (relativeDateTime).
+ */
+export function texteEchecAlerte(e: EchecAlerte, quand: (iso: string) => string): string {
+  if (e.matin) return `L'alerte de ${quand(e.le)} n'est pas partie (${e.message}) : elle sera reprise à 6 h 15.`;
+  return `L'alerte de la collecte lancée à la main ${quand(e.debut)} n'est pas partie (${e.message}) : elle ne sera pas reprise. Les nouveaux avis sont dans Nouveau.`;
 }

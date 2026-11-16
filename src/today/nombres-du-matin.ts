@@ -1,15 +1,22 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { zurichToUtc } from "@/agenda/time";
 import type { Database } from "@/lib/database.types";
+import { todayZurich } from "@/lib/format";
 import { chosesHorsTri } from "./rules";
 import type { DayCountKey } from "./types";
 
-// Les nombres du matin (lot 13, « tout montrer, trié par note ») : une seule lecture pour la pastille de l'icône, l'alerte du
-// matin, l'écran Aujourd'hui et le récapitulatif, qui disent ainsi la même chose au même moment. Source : la base
-// (chantiers_page, liste « fin_proche », avec ses nombres, qui sont ceux de chantiers_chiffres), lue avec la clé de service
-// (alerte, récapitulatif) ou le client de l'utilisateur (pastille, écran). Chaque nombre affiché vient d'un compte de la base
-// (chiffres, total), jamais de la longueur d'une liste lue en partie. Jamais le total de « Nouveau » dans la pastille :
-// seulement ce qui demande son attention aujourd'hui (règles de l'orchestrateur, 16.11.2026, que le patron pourra ajuster) :
-//   - nouveaux avis (depuis la collecte du matin) notés 4 ou 5 ;
+// Les nombres du matin (lot 13, « tout montrer, trié par note ») : la pastille de l'icône, l'alerte, l'écran Aujourd'hui et le
+// récapitulatif lisent les mêmes nombres de la base (chantiers_chiffres, chantiers_page ; migration 20261115240000), lus avec
+// la clé de service (alerte, récapitulatif) ou le client de l'utilisateur (pastille, écran). Chaque nombre affiché vient d'un
+// compte de la base, jamais de la longueur d'une liste lue en partie. Chaque lecteur dit depuis quand il compte :
+//   - « du matin » (sans instant) : les avis entrés depuis la collecte de ce matin, seulement si elle est faite ; sinon 0
+//     partout, et collecte dit pourquoi (arretee, en_erreur, pas_encore) : jamais les avis de la veille annoncés « ce matin » ;
+//   - l'alerte après une collecte lancée à la main : depuis le début de son lot (« depuis la collecte de 15 h ») ;
+//   - le récapitulatif : depuis le récapitulatif précédent ;
+//   - la pastille : depuis minuit à Zurich.
+// Jamais le total de « Nouveau » dans la pastille : seulement ce qui demande son attention aujourd'hui (règles de
+// l'orchestrateur, 16.11.2026, que le patron pourra ajuster) :
+//   - nouveaux avis (depuis minuit) notés 4 ou 5 ;
 //   - appels d'offres notés 4 ou 5 qui se terminent dans les 7 jours et sur lesquels rien n'est décidé (encore dans Nouveau),
 //     sans compter une seconde fois ceux qui sont déjà parmi les nouveaux avis ;
 //   - plus, comme avant, les lettres à valider et les rappels (chosesHorsTri).
@@ -19,12 +26,15 @@ type Client = SupabaseClient<Database>;
 /** Une note « forte » : 4 ou 5 sur 5. */
 export const NOTE_FORTE = 4;
 
+/** L'état de la collecte complète de ce matin (collecte_du_matin() de la base). */
+export type EtatCollecte = "faite" | "arretee" | "en_erreur" | "pas_encore";
+const ETATS: readonly EtatCollecte[] = ["faite", "arretee", "en_erreur", "pas_encore"];
+
 /**
- * Depuis quand on compte les nouveaux avis. Aujourd'hui, la base ne sait compter que depuis la collecte du matin. Avec la
- * migration 20261115240000 (paramètre p_depuis), chaque lecteur passera son instant : l'alerte, le début de son lot de
- * collecte ; le récapitulatif, le récapitulatif précédent ; la pastille, le début de la journée à Zurich.
+ * Depuis quand on compte les nouveaux avis : la collecte de ce matin (si elle est faite), ou un instant (p_depuis), avec ce
+ * que la phrase en dit (« depuis la collecte de 15 h », « depuis le dernier récapitulatif »).
  */
-export type Depuis = { sorte: "collecte_du_matin" } | { sorte: "instant"; instant: string; /** « depuis la collecte de 15 h » */ libelle: string };
+export type Depuis = { sorte: "collecte_du_matin" } | { sorte: "instant"; instant: string; libelle: string };
 
 export const DEPUIS_LA_COLLECTE_DU_MATIN: Depuis = { sorte: "collecte_du_matin" };
 
@@ -33,34 +43,65 @@ export function libelleDepuis(depuis: Depuis) {
   return depuis.sorte === "collecte_du_matin" ? "ce matin" : depuis.libelle;
 }
 
-/** Les paramètres de la lecture pour ce « depuis » ; un instant ne se lit pas encore (la base ne le sait pas avant 240000). */
-function parametresDepuis(depuis: Depuis): Record<string, never> {
-  if (depuis.sorte === "instant") throw new Error("Compter depuis un instant demande la migration 20261115240000 (p_depuis).");
-  return {};
+/** Les paramètres de la lecture pour ce « depuis ». */
+function parametresDepuis(depuis: Depuis): { p_depuis?: string } {
+  return depuis.sorte === "instant" ? { p_depuis: depuis.instant } : {};
+}
+
+const heureZurich = new Intl.DateTimeFormat("fr-CH", { hour: "numeric", minute: "2-digit", hourCycle: "h23", timeZone: "Europe/Zurich" });
+
+/** « 15 h », « 9 h 30 » : l'heure à Zurich d'un instant, comme on la dit. */
+export function heureDite(instant: string) {
+  const [h, m] = heureZurich.format(new Date(instant)).split(":");
+  return m === "00" ? `${Number(h)} h` : `${Number(h)} h ${m}`;
+}
+
+/** Depuis le début d'un lot de collecte lancé à la main : « depuis la collecte de 15 h ». */
+export function depuisLaCollecteDe(instant: string): Depuis {
+  return { sorte: "instant", instant, libelle: `depuis la collecte de ${heureDite(instant)}` };
+}
+
+/** Minuit à Zurich (instant ISO) du jour de `maintenant`, heure d'été comprise. */
+export function minuitAZurich(maintenant = new Date()) {
+  return zurichToUtc(todayZurich(maintenant), "00:00");
+}
+
+/**
+ * Ce que l'écran, l'alerte et le récapitulatif disent d'une collecte de ce matin qui n'est pas faite ; null si elle l'est
+ * (ou si l'état est inconnu).
+ */
+export function phraseCollecteDuMatin(etat: EtatCollecte | null): string | null {
+  if (etat === "arretee") return "Pas de collecte ce matin : la collecte automatique est arrêtée.";
+  if (etat === "en_erreur") return "Pas de collecte ce matin : elle a échoué.";
+  if (etat === "pas_encore") return "Pas de collecte ce matin pour l'instant : elle n'a pas encore eu lieu.";
+  return null;
 }
 
 const NOTES = ["0", "1", "2", "3", "4", "5"] as const;
 export type ParNote = Record<(typeof NOTES)[number], number>;
 
 export type NombresDuMatin = {
-  /** Jour des nombres (Zurich) et début de la collecte du matin (null : aucune). */
+  /** Jour des nombres (Zurich) et début de la dernière collecte du matin qui a collecté (même ancienne ; null : aucune). */
   jour: string | null;
   derniereCollecte: string | null;
+  /** L'état de la collecte de ce matin ; null si la base ne l'a pas dit. */
+  collecte: EtatCollecte | null;
+  /** L'instant depuis lequel on compte (p_depuis), ou null : la collecte de ce matin. */
+  depuis: string | null;
   /** Le stock de « Nouveau » (pour information : jamais dans la pastille). */
   nouveau: number;
-  /** Arrivés depuis la collecte du matin : tous, par note, pas encore notés, et notés 4 ou 5. */
+  /** Arrivés depuis « depuis » (encore dans Nouveau) : tous, par note, pas encore notés, et notés 4 ou 5. */
   nouveauxDuMatin: number;
   nouveauxDuMatinParNote: ParNote;
   nouveauxDuMatinSansNote: number;
   nouveauxDuMatinForts: number;
   /** Appels d'offres qui finissent dans 7 jours (encore à trier ou gardés, toutes notes : la liste « fin_proche »). */
   finProche: number;
-  /** Parmi eux, notés 4 ou 5 et encore dans Nouveau (rien de décidé) ; dont arrivés depuis la collecte du matin. */
+  /** Parmi eux, notés 4 ou 5 et encore dans Nouveau (rien de décidé) : fin_proche_a_decider_par_note. */
   finProcheADecider: number;
-  finProcheADeciderDuMatin: number;
 };
 
-/** Une ligne de la liste « fin_proche » telle que les lecteurs la prennent (le récapitulatif en montre les premières). */
+/** Une ligne de chantiers_page telle que les lecteurs la prennent (le récapitulatif montre les premières de « fin_proche »). */
 export type LigneFinProche = Record<string, unknown> & {
   project_id?: string | null;
   etape?: string | null;
@@ -71,63 +112,58 @@ export type LigneFinProche = Record<string, unknown> & {
 };
 
 const entier = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : Number(v) || 0);
+const parNote = (v: unknown) => {
+  const brut = (v ?? {}) as Record<string, unknown>;
+  return Object.fromEntries(NOTES.map((n) => [n, entier(brut[n])])) as ParNote;
+};
 
-/** Les nombres d'une page de chantiers_page (nombres seulement) ; une réponse sans nombres lève. */
-export function lireChiffres(chiffres: unknown): Omit<NombresDuMatin, "finProcheADecider" | "finProcheADeciderDuMatin" | "jour"> {
+/** Les nombres de chantiers_page ou de chantiers_chiffres ; une réponse sans nombres lève. */
+export function lireChiffres(chiffres: unknown): Omit<NombresDuMatin, "jour"> {
   const c = chiffres as Record<string, unknown> | null | undefined;
   if (!c || typeof c !== "object") throw new Error("chantiers_page : nombres absents");
   const etapes = (c.etapes ?? {}) as Record<string, unknown>;
-  const brut = (c.nouveaux_du_matin_par_note ?? {}) as Record<string, unknown>;
-  const parNote = Object.fromEntries(NOTES.map((n) => [n, entier(brut[n])])) as ParNote;
+  const duMatin = parNote(c.nouveaux_du_matin_par_note);
+  const finProche = parNote(c.fin_proche_a_decider_par_note);
   return {
     derniereCollecte: typeof c.derniere_collecte === "string" ? c.derniere_collecte : null,
+    collecte: ETATS.includes(c.collecte_du_matin as EtatCollecte) ? (c.collecte_du_matin as EtatCollecte) : null,
+    depuis: typeof c.depuis === "string" ? c.depuis : null,
     nouveau: entier(etapes.nouveau),
     nouveauxDuMatin: entier(c.nouveaux_du_matin),
-    nouveauxDuMatinParNote: parNote,
+    nouveauxDuMatinParNote: duMatin,
     nouveauxDuMatinSansNote: entier(c.nouveaux_du_matin_sans_note),
-    nouveauxDuMatinForts: parNote["4"] + parNote["5"],
+    nouveauxDuMatinForts: duMatin["4"] + duMatin["5"],
     finProche: entier(c.fin_proche),
+    finProcheADecider: finProche["4"] + finProche["5"],
   };
 }
 
+/** Un appel d'offres noté 4 ou 5 qui finit dans 7 jours, encore dans Nouveau. */
 const forte = (l: LigneFinProche) => l.etape === "nouveau" && l.sorte === "appel_offres" && l.fin_proche === true && typeof l.note_tri === "number" && l.note_tri >= NOTE_FORTE;
 
 /**
- * Les nombres du matin (module pur) à partir des nombres de la page et de toute la liste « fin_proche » (lue en entier :
- * lignes.length doit être le total de la base, sinon lève).
+ * Les nombres du matin (module pur) à partir des nombres de la page et de toute la liste lue (lignes.length doit être le total
+ * de la base, sinon lève).
  */
 export function nombresDeLaPage(page: { jour?: unknown; chiffres: unknown; total: number }, lignes: readonly LigneFinProche[]): NombresDuMatin {
-  if (lignes.length !== page.total) throw new Error(`chantiers_page : liste « fin_proche » lue en partie (${lignes.length} sur ${page.total})`);
-  const fortes = lignes.filter(forte);
-  return {
-    jour: typeof page.jour === "string" ? page.jour : null,
-    ...lireChiffres(page.chiffres),
-    finProcheADecider: fortes.length,
-    finProcheADeciderDuMatin: fortes.filter((l) => l.nouveau_du_matin === true).length,
-  };
+  if (lignes.length !== page.total) throw new Error(`chantiers_page : liste lue en partie (${lignes.length} sur ${page.total})`);
+  return { jour: typeof page.jour === "string" ? page.jour : null, ...lireChiffres(page.chiffres) };
 }
 
-/** Une page de la liste « fin_proche » ; au-delà de la première, sans les nombres (déjà lus). */
-const PAGE_FIN_PROCHE = 100;
+/** Une page de liste ; au-delà de la première, sans les nombres (déjà lus). */
+const PAGE_LISTE = 100;
 
-/**
- * Les nombres du matin et toute la liste « fin_proche » (quelques dizaines d'appels d'offres ; 29 en local le 16.11.2026), pour
- * ces entreprises (null : toutes), depuis le « depuis » donné. Une erreur lève : la pastille, l'alerte et le récapitulatif ne
- * disent jamais « 0 » à la place d'une lecture manquée.
- */
-export async function lireNombresEtFinProche(
-  client: Client,
-  entreprises: readonly string[] | null,
-  depuis: Depuis = DEPUIS_LA_COLLECTE_DU_MATIN,
-): Promise<{ nombres: NombresDuMatin; finProche: LigneFinProche[] }> {
+/** Toute une liste de chantiers_page, page après page, et les nombres de la première ; une erreur lève. */
+async function lireListe(client: Client, args: { entreprises: readonly string[] | null; liste: string; depuis: Depuis; noteMin?: number }) {
   const lignes: LigneFinProche[] = [];
   let premiere: { jour?: unknown; chiffres: unknown; total: number } | null = null;
   for (let apres = 0; ; ) {
     const { data, error } = await client.rpc("chantiers_page", {
-      ...(entreprises ? { p_companies: [...entreprises] } : {}),
-      ...parametresDepuis(depuis),
-      p_liste: "fin_proche",
-      p_limite: PAGE_FIN_PROCHE,
+      ...(args.entreprises ? { p_companies: [...args.entreprises] } : {}),
+      ...parametresDepuis(args.depuis),
+      ...(args.noteMin !== undefined ? { p_note_min: args.noteMin } : {}),
+      p_liste: args.liste,
+      p_limite: PAGE_LISTE,
       p_apres: apres,
       p_chiffres: premiere === null,
     });
@@ -139,24 +175,67 @@ export async function lireNombresEtFinProche(
     if (p.suite !== true || page.length === 0 || lignes.length >= premiere.total) break;
     apres = lignes.length;
   }
-  return { nombres: nombresDeLaPage(premiere, lignes), finProche: lignes };
-}
-
-/** Les nombres du matin seuls (pastille, alerte, écran). */
-export async function lireNombresDuMatin(client: Client, entreprises: readonly string[] | null, depuis: Depuis = DEPUIS_LA_COLLECTE_DU_MATIN): Promise<NombresDuMatin> {
-  return (await lireNombresEtFinProche(client, entreprises, depuis)).nombres;
+  return { premiere, lignes };
 }
 
 /**
- * La pastille de l'icône : un chantier compte une fois. Les nouveaux avis forts, plus les appels d'offres forts qui finissent
- * dans 7 jours sans décision et ne sont pas déjà parmi ces nouveaux avis, plus les lettres à valider et les rappels comme
- * avant. Jamais le total de « Nouveau ».
+ * Les nombres et toute la liste « fin_proche » (quelques dizaines d'appels d'offres ; 29 en local le 16.11.2026), pour ces
+ * entreprises (null : toutes), depuis le « depuis » donné (le récapitulatif). Une erreur lève : rien ne dit jamais « 0 » à la
+ * place d'une lecture manquée.
  */
-export function pastilleDuJour(
-  counts: Record<DayCountKey, number>,
-  n: Pick<NombresDuMatin, "nouveauxDuMatinForts" | "finProcheADecider" | "finProcheADeciderDuMatin">,
-) {
-  return n.nouveauxDuMatinForts + (n.finProcheADecider - n.finProcheADeciderDuMatin) + chosesHorsTri(counts);
+export async function lireNombresEtFinProche(
+  client: Client,
+  entreprises: readonly string[] | null,
+  depuis: Depuis = DEPUIS_LA_COLLECTE_DU_MATIN,
+): Promise<{ nombres: NombresDuMatin; finProche: LigneFinProche[] }> {
+  const { premiere, lignes } = await lireListe(client, { entreprises, liste: "fin_proche", depuis });
+  return { nombres: nombresDeLaPage(premiere, lignes), finProche: lignes };
+}
+
+/** Les nombres seuls (alerte, écran) : chantiers_chiffres, sans liste. Une erreur lève. */
+export async function lireNombresDuMatin(client: Client, entreprises: readonly string[] | null, depuis: Depuis = DEPUIS_LA_COLLECTE_DU_MATIN): Promise<NombresDuMatin> {
+  const { data, error } = await client.rpc("chantiers_chiffres", {
+    ...(entreprises ? { p_companies: [...entreprises] } : {}),
+    ...parametresDepuis(depuis),
+  });
+  if (error) throw new Error(`Lecture des nombres du matin impossible : ${error.message}`);
+  return { jour: null, ...lireChiffres(data) };
+}
+
+/** Les nombres de la pastille : depuis minuit à Zurich, toutes les entreprises. */
+export type NombresDeLaPastille = {
+  /** Nouveaux avis depuis minuit notés 4 ou 5. */
+  nouveauxForts: number;
+  /** Appels d'offres notés 4 ou 5 qui finissent dans 7 jours, encore dans Nouveau (fin_proche_a_decider_par_note). */
+  finProcheForts: number;
+  /** Ceux de ces appels d'offres qui sont aussi des nouveaux avis depuis minuit (comptés une seule fois). */
+  finProcheFortsDuJour: number;
+};
+
+/**
+ * Lit les nombres de la pastille : chantiers_chiffres depuis minuit à Zurich (nouveaux forts, fin_proche_a_decider_par_note
+ * 4 et 5) ; et, seulement s'il y a des deux, la liste des nouveaux avis forts du jour (note 4 ou 5 : quelques lignes), pour
+ * ne pas compter deux fois un appel d'offres arrivé aujourd'hui qui finit dans 7 jours. Une erreur lève.
+ */
+export async function lireNombresDeLaPastille(client: Client, maintenant = new Date()): Promise<NombresDeLaPastille> {
+  const depuis: Depuis = { sorte: "instant", instant: minuitAZurich(maintenant), libelle: "aujourd'hui" };
+  const n = await lireNombresDuMatin(client, null, depuis);
+  let communs = 0;
+  if (n.nouveauxDuMatinForts > 0 && n.finProcheADecider > 0) {
+    const { premiere, lignes } = await lireListe(client, { entreprises: null, liste: "nouveaux_du_matin", depuis, noteMin: NOTE_FORTE });
+    if (lignes.length !== premiere.total) throw new Error(`chantiers_page : liste lue en partie (${lignes.length} sur ${premiere.total})`);
+    communs = lignes.filter((l) => forte(l) && l.nouveau_du_matin === true).length;
+  }
+  return { nouveauxForts: n.nouveauxDuMatinForts, finProcheForts: n.finProcheADecider, finProcheFortsDuJour: communs };
+}
+
+/**
+ * La pastille de l'icône : un chantier compte une fois. Les nouveaux avis forts du jour, plus les appels d'offres forts qui
+ * finissent dans 7 jours sans décision et ne sont pas déjà parmi ces nouveaux avis, plus les lettres à valider et les rappels
+ * comme avant. Jamais le total de « Nouveau ».
+ */
+export function pastilleDuJour(counts: Record<DayCountKey, number>, n: NombresDeLaPastille) {
+  return n.nouveauxForts + (n.finProcheForts - n.finProcheFortsDuJour) + chosesHorsTri(counts);
 }
 
 /**

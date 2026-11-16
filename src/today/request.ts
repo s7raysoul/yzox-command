@@ -1,7 +1,7 @@
 import { cache } from "react";
 import { getChoix, getEntrepriseAppareil } from "@/companies/choix-serveur";
 import { requireUser } from "@/lib/auth";
-import { DEPUIS_LA_COLLECTE_DU_MATIN, lireNombresDuMatin, pastilleDuJour } from "./nombres-du-matin";
+import { DEPUIS_LA_COLLECTE_DU_MATIN, lireNombresDeLaPastille, lireNombresDuMatin, pastilleDuJour } from "./nombres-du-matin";
 import { computeDayCounts, computeRappels, readPlanCompanies } from "./plan";
 import type { DayCounts } from "./types";
 
@@ -27,14 +27,14 @@ export const getDayCounts = cache(async (): Promise<DayCounts> => {
  */
 export const getNombresDuMatin = cache(async (entreprise: string | null = null) => {
   const { supabase } = await requireUser();
-  // Depuis : aujourd'hui la collecte du matin ; avec la migration 20261115240000, le début de la journée à Zurich (la pastille
-  // et l'écran comptent alors tout ce qui est arrivé aujourd'hui, collecte du matin ou à la main).
+  // Depuis la collecte de ce matin, si elle est faite (sinon 0, et nombres.collecte dit pourquoi : phraseCollecteDuMatin).
   return lireNombresDuMatin(supabase, entreprise ? [entreprise] : null, DEPUIS_LA_COLLECTE_DU_MATIN);
 });
 
-/** La pastille de l'icône : toutes les entreprises, comme l'alerte du matin (pastilleDuJour). */
+/** La pastille de l'icône : toutes les entreprises, depuis minuit à Zurich, comme l'alerte (pastilleDuJour). */
 export const getPastille = cache(async () => {
-  const [counts, nombres] = await Promise.all([getDayCounts(), getNombresDuMatin(null)]);
+  const { supabase } = await requireUser();
+  const [counts, nombres] = await Promise.all([getDayCounts(), lireNombresDeLaPastille(supabase)]);
   return pastilleDuJour(counts.toutes ?? counts, nombres);
 });
 
