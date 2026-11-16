@@ -21,6 +21,8 @@ begin
   if not exists (select 1 from supabase_migrations.schema_migrations where version = '20261116110000') then
     raise exception 'la migration 20261116110000 n''est pas en place : rien à défaire';
   end if;
+  -- Ce qui sera perdu : affiché avant (les attestations elles-mêmes restent).
+  raise notice 'références de chantiers (perdues) : %', (select count(*) from public.company_references);
 end;
 $$;
 

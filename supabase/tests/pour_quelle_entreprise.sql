@@ -185,8 +185,9 @@ begin
         'drafts_blocked', count(*) filter (where not r.sendable),
         'drafts_letters_ready', count(*) filter (where r.letter_ready),
         'drafts_questions_ready', count(*) filter (where r.questions_ready and not r.letter_ready),
-        'drafts_holes', coalesce(sum(r.holes) filter (where r.window_closed_on is null and not r.common_message), 0),
-        'drafts_with_holes', count(*) filter (where r.holes > 0 and r.window_closed_on is null and not r.common_message))
+        -- 20261116190000 : les passages qui empêchent le départ (holes_depart), comme « prêtes ».
+        'drafts_holes', coalesce(sum(r.holes_depart) filter (where r.window_closed_on is null and not r.common_message), 0),
+        'drafts_with_holes', count(*) filter (where r.holes_depart > 0 and r.window_closed_on is null and not r.common_message))
       from public.draft_readiness(t) r where r.company_id = x.id)
       = (select jsonb_object_agg(e.key, e.value) from jsonb_each(cx) e where e.key like 'drafts\_%'),
       format('%s, n° 5 : %s, brouillons', p_quand, x.name);
@@ -633,7 +634,9 @@ end;
 $$;
 
 -- =====================================================================================================================
--- 16. Fiche : E sans téléphone, avec une prise de contact dont la lettre attend le téléphone.
+-- 16. Fiche : E sans téléphone, avec une prise de contact dont la lettre attend le téléphone (« nous joindre au » : depuis
+-- 20261116150000, un « téléphone » nu dans le corps n'est le téléphone de l'entreprise que si la phrase le dit ; dans le
+-- texte de l'e-mail depuis 20261116160000 : par e-mail, seuls l'objet et le texte de l'e-mail bloquent le départ).
 
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, published_on, created_at, inquiry_end)
 select 'e5a35000-0000-4000-8000-000000000116', 'vd_camac', '[Essai] entreprise 0116', 'enquete', 'VD', 'Essaiville',
@@ -643,7 +646,7 @@ update public.companies set phone = null where id = 'e5a35000-0000-4000-8000-000
 insert into public.offer_drafts (id, project_id, company_id, kind, status, recipient_email, content)
 values ('e5a35000-0000-4000-8000-000000000316', 'e5a35000-0000-4000-8000-000000000116', 'e5a35000-0000-4000-8000-000000000001',
   'prise_de_contact', 'brouillon', 'essai@exemple.local',
-  '{"email_subject": "Objet", "email_body": "Texte complet", "cover_letter": "Lettre, joignable au [à compléter : téléphone]"}');
+  '{"email_subject": "Objet", "email_body": "Texte complet, vous pouvez nous joindre au [à compléter : téléphone]", "cover_letter": "Lettre"}');
 
 do $$
 declare

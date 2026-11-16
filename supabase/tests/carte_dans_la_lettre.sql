@@ -51,12 +51,12 @@ begin
 
   -- Chaque trou : sa zone et le champ de la carte, seulement quand le libellé est sans équivoque ; dans le corps,
   -- « adresse postale », « ville », « numéro postal », « fonction » restent sans champ (ils peuvent désigner le chantier) ;
-  -- « l'adresse » sans libellé : e-mail après « joindre », rien sinon.
+  -- « l'adresse » sans libellé : rien (20261116190000, règle fermée : seules les tournures de la liste relient).
   select jsonb_agg(jsonb_build_array(coalesce(h.libelle, '∅'), h.zone, h.champ_fiche) order by h.ordre) into v
   from public.draft_holes('00000000-0000-4000-8000-00000009f001') h;
   assert v = '[["adresse", "objet", null],
                ["adresse postale", "corps", null], ["ville", "corps", null], ["numéro postal", "corps", null],
-               ["raison sociale", "corps", "raison_sociale"], ["téléphone de l''entreprise", "corps", "telephone"], ["∅", "corps", "email"],
+               ["raison sociale", "corps", "raison_sociale"], ["téléphone de l''entreprise", "corps", "telephone"], ["∅", "corps", null],
                ["∅", "corps", null], ["fonction du signataire", "corps", "fonction"], ["surface du chantier", "corps", null],
                ["nom du signataire", "signature", "signataire"], ["fonction", "signature", "fonction"], ["adresse postale", "signature", "adresse"],
                ["numéro postal et localité", "signature", "npa_localite"], ["ville", "signature", "localite"],
@@ -64,10 +64,13 @@ begin
   -- Le nombre de trous ne change pas : draft_readiness en compte autant que draft_holes.
   assert (select holes from public.draft_readiness((now() at time zone 'Europe/Zurich')::date, '00000000-0000-4000-8000-00000009f001'))
     = (select count(*) from public.draft_holes('00000000-0000-4000-8000-00000009f001')), 'autant de trous';
-  -- Les anciens liens restent (et la ligne « Objet : » d'une lettre sur une seule ligne est l'objet).
-  assert (select array_agg(champ_fiche order by ordre) from public.content_holes(
+  -- Les anciens liens qui restent (20261116150000 : « Tél. » seul, dans le corps, ne dit pas que c'est l'entreprise :
+  -- plus de lien ; 20261116180000 : « […], basée à » n'est pas en tête de phrase, plus de lien non plus ; le signataire
+  -- et la signature restent ; la ligne « Objet : » d'une lettre sur une seule
+  -- ligne est l'objet).
+  assert (select array_agg(coalesce(champ_fiche, '-') order by ordre) from public.content_holes(
     '{"email_body": "Bonjour,\nTél. [à compléter : téléphone], basée à [à compléter]. [à compléter : signataire]\n\nCordialement,\n[à compléter]"}', 'prise_de_contact'))
-    = array['telephone', 'localite', 'signataire', 'signature'], 'les anciens liens';
+    = array['-', '-', 'signataire', 'signature'], 'les anciens liens';
   assert (select array_agg(zone order by ordre) from public.content_holes(
     '{"cover_letter": "Objet : chantier [à compléter : adresse] Madame, Monsieur, Nous [à compléter : x]. Salutations. [à compléter : nom du signataire]"}', 'prise_de_contact', 'courrier'))
     = array['objet', 'corps', 'signature'], 'zones d''une lettre sur une seule ligne';

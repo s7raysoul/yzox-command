@@ -4,7 +4,7 @@
 -- retirées (civilités saisies et traces des reports perdues : les relever avant si besoin) ; puis la migration quitte
 -- supabase_migrations.schema_migrations.
 --
--- Ordre : d'abord (la plus récente du lot 4), puis 20261116120000, 20261116110000, 20261116100000.
+-- Ordre : après 20261116140000 (défaite d'abord), puis 20261116120000, 20261116110000, 20261116100000.
 -- Quand : après avoir remis le code qui n'écrit plus recipient_civilite ni repris_de_la_carte et ne lit plus la zone.
 --
 --   en ligne : psql "<chaîne de connexion de la base>" -v ON_ERROR_STOP=1 -f docs/defaire/20261116130000_carte_dans_la_lettre.sql
@@ -22,6 +22,10 @@ begin
   if not exists (select 1 from supabase_migrations.schema_migrations where version = '20261116130000') then
     raise exception 'la migration 20261116130000 n''est pas en place : rien à défaire';
   end if;
+  -- Ce qui sera perdu : affiché avant.
+  raise notice 'lettres avec une civilité notée (perdue) : %', (select count(*) from public.offer_drafts where recipient_civilite is not null);
+  raise notice 'lettres avec des reports depuis la carte notés (trace perdue, le texte reste) : %',
+    (select count(*) from public.offer_drafts where repris_de_la_carte <> '[]'::jsonb);
 end;
 $$;
 

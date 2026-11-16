@@ -162,8 +162,12 @@ begin
   assert (select bool_and(reloptions @> array['security_invoker=true']) from pg_class
           where oid in ('public.triage_candidates'::regclass, 'public.triage_classee'::regclass)), 'vues security_invoker';
   assert (select count(*) from pg_proc where pronamespace = 'public'::regnamespace
-          and proname in ('lots_cfc_of', 'content_texts', 'content_holes', 'draft_holes', 'draft_readiness', 'day_counts', 'decide_liasse', 'undo_liasse', 'project_overview')
-          and proconfig @> array['search_path=""']) = 9, '9 fonctions à search_path vide';
+          and proname in ('lots_cfc_of', 'content_texts', 'draft_readiness', 'day_counts', 'decide_liasse', 'undo_liasse', 'project_overview')
+          and proconfig @> array['search_path=""']) = 7, '7 fonctions à search_path vide';
+  -- 20261116190000 : content_holes et draft_holes sans search_path (préparées une fois, pas à chaque appel) : jamais avec
+  -- les droits du propriétaire.
+  assert (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname in ('content_holes', 'draft_holes')
+          and proconfig is null and not prosecdef) = 2, 'content_holes et draft_holes : droits de l''appelant, sans search_path';
   -- Une fonction security definer lirait les brouillons et la file malgré la RLS de l'appelant.
   assert not exists (select 1 from pg_proc where pronamespace = 'public'::regnamespace
           and proname in ('lots_cfc_of', 'content_texts', 'content_holes', 'draft_holes', 'draft_readiness', 'day_counts', 'decide_liasse', 'undo_liasse', 'project_overview')
@@ -250,16 +254,18 @@ declare
   content jsonb := '{"email_subject":"Objet [à compléter]","email_body":"Vous pouvez nous joindre au [à compléter] ou par e-mail à [à compléter]. Nous sommes basés à [à compléter].\n\nAvec nos salutations distinguées,\n[à compléter : interlocuteur, téléphone, e-mail]","cover_letter":"[à compléter : effectif engagé] et [À COMPLÉTER : téléphone]","approach":"Méthode [à compléter]","internal_notes":["Vérifier [à compléter]"],"questions":["Délai ? [à compléter]"],"documents_checklist":[{"item":"Attestation [à compléter]","note":"[à compléter]"}]}';
   got jsonb;
 begin
+  -- 20261116190000 : « ou par e-mail à » n'est pas une tournure de la liste fermée ; un crochet qui demande plusieurs choses
+  -- (« interlocuteur, téléphone, e-mail ») n'est relié à rien.
   select jsonb_agg(jsonb_build_array(h.ordre, h.champ, h.indice, h.rang, h.libelle, h.champ_fiche) order by h.ordre) into got
   from public.content_holes(content, 'prise_de_contact') h;
   assert got = '[
     [1, "email_subject", null, 1, null, null],
     [2, "email_body", null, 1, null, "telephone"],
-    [3, "email_body", null, 2, null, "email"],
+    [3, "email_body", null, 2, null, null],
     [4, "email_body", null, 3, null, "localite"],
-    [5, "email_body", null, 4, "interlocuteur, téléphone, e-mail", "signature"],
+    [5, "email_body", null, 4, "interlocuteur, téléphone, e-mail", null],
     [6, "cover_letter", null, 1, "effectif engagé", null],
-    [7, "cover_letter", null, 2, "téléphone", "telephone"]
+    [7, "cover_letter", null, 2, "téléphone", null]
   ]'::jsonb, format('prise de contact : %s', got);
   assert (select jeton from public.content_holes(content, 'prise_de_contact') where ordre = 7) = '[À COMPLÉTER : téléphone]', 'jeton tel quel';
   assert (select contexte from public.content_holes(content, 'prise_de_contact') where ordre = 2) = 'Vous pouvez nous joindre au ', 'contexte';
@@ -283,10 +289,12 @@ declare
   c jsonb := public.day_counts(today);
 begin
   assert (select count(*) from public.draft_holes()) = (select coalesce(sum(holes), 0) from public.draft_readiness(today)), 'draft_holes = sum(holes)';
+  -- 20261116190000 : day_counts compte les passages qui empêchent le départ (holes_depart).
   assert (c ->> 'drafts_holes')::int
-    = (select coalesce(sum(holes), 0) from public.draft_readiness(today) where window_closed_on is null and not common_message), 'drafts_holes';
+    = (select coalesce(sum(holes_depart), 0) from public.draft_readiness(today) where window_closed_on is null and not common_message), 'drafts_holes';
   assert (c ->> 'drafts_with_holes')::int
-    = (select count(*) from public.draft_readiness(today) where holes > 0 and window_closed_on is null and not common_message), 'drafts_with_holes';
+    = (select count(*) from public.draft_readiness(today) where holes_depart > 0 and window_closed_on is null and not common_message), 'drafts_with_holes';
+  assert not exists (select 1 from public.draft_readiness(today) where letter_ready and holes_depart > 0), 'jamais prête et à trous';
   assert (c ->> 'profile_holes')::int = (
     select count(*)
     from public.draft_holes() h
@@ -315,7 +323,8 @@ begin
 end;
 $$;
 
--- Trous de fiche quand la feuille se remplit (…0322 : téléphone et localité). En partie remplie, la localité reste un trou ;
+-- Trous de fiche quand la feuille se remplit (…0322 : téléphone et localité, dans une phrase qui parle de l'entreprise,
+-- 20261116150000). En partie remplie, la localité reste un trou ;
 -- remplie (téléphone, e-mail, localité, signataire), day_counts ne relit plus les lettres de l'entreprise. profile_holes reste
 -- égal à sa définition par draft_holes().
 do $$
@@ -325,7 +334,7 @@ declare
   apres int;
 begin
   update public.offer_drafts
-  set content = '{"email_subject": "Objet", "email_body": "Texte complet", "cover_letter": "Lettre [à compléter : téléphone], basés à [à compléter : localité]"}'
+  set content = '{"email_subject": "Objet", "email_body": "Texte complet", "cover_letter": "Vous pouvez nous joindre au [à compléter : téléphone], nous sommes basés à [à compléter : localité]"}'
   where id = 'e5a30000-0000-4000-8000-000000000322';
   avant := (public.day_counts(today) ->> 'profile_holes')::int;
   update public.companies set phone = '021 000 00 00', email = 'essai@exemple.local', signatory_name = 'Essai Signataire'
@@ -369,7 +378,9 @@ begin
     select 1 from public.draft_readiness(today)
     where sendable is distinct from case when kind = 'offre' then questions_ready else letter_ready end
   ), 'sendable = questions (offre) ou lettre (prise de contact)';
-  assert not exists (select 1 from public.draft_readiness(today) where letter_ready and (holes > 0 or fiche_manques > 0)), 'lettre prête : 0 trou, 0 manque';
+  -- 20261116160000 : « 0 trou » se juge sur les passages qui empêchent le départ (la lettre Word d'une lettre par e-mail
+  -- ne bloque que son impression).
+  assert not exists (select 1 from public.draft_readiness(today) where letter_ready and (holes_depart > 0 or fiche_manques > 0)), 'lettre prête : 0 trou, 0 manque';
   -- Envoi d'une offre : la définition de v3.3, recalculée ici (même ensemble de brouillons qui peuvent partir).
   assert not exists (
     select 1 from public.draft_readiness(today)
@@ -383,7 +394,9 @@ begin
   select * into r from public.draft_readiness(today, 'e5a30000-0000-4000-8000-000000000321');
   assert r.fiche_manques = 11 and r.holes = 0 and not r.letter_ready and r.questions_ready, format('fiche vide : %s manques', r.fiche_manques);
   select * into r from public.draft_readiness(today, 'e5a30000-0000-4000-8000-000000000322');
-  assert not r.sendable and not r.letter_ready and r.placeholders = 0 and r.holes = 1, 'prise de contact : e-mail complet, lettre trouée';
+  -- 20261116160000 : par e-mail, la lettre Word trouée ne bloque que son impression : l'e-mail complet peut partir.
+  assert r.sendable and r.letter_ready and r.placeholders = 0 and r.holes = 1 and r.holes_depart = 0 and r.holes_lettre = 1,
+    'prise de contact : e-mail complet, lettre trouée';
 
   -- Les 11 renseignements remplis (signataire seul suffit pour la ligne du signataire), sans destinataire : lettre prête.
   update public.companies set uid_number = 'CHE-000.000.000', address = 'Rue de l''Essai 1', phone = '021 000 00 00',
@@ -784,7 +797,7 @@ do $$
 declare
   f text;
 begin
-  foreach f in array array['public.lots_cfc_of(jsonb)', 'public.content_texts(jsonb, text, text)', 'public.content_holes(jsonb, text, text)',
+  foreach f in array array['public.lots_cfc_of(jsonb)', 'public.content_texts(jsonb, text, text)', 'public.content_holes(jsonb, text, text, text[])',
     'public.draft_holes(uuid)', 'public.draft_readiness(date, uuid)', 'public.day_counts(date, uuid)', 'public.decide_liasse(text, uuid[], date)',
     'public.undo_liasse(uuid)', 'public.project_overview(date, text, uuid, text, text, text, text, integer, text, boolean)'] loop
     assert not has_function_privilege('anon', f, 'execute'), format('anon ne doit pas exécuter %s', f);

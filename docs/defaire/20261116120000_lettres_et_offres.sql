@@ -20,6 +20,7 @@ begin
   if not exists (select 1 from supabase_migrations.schema_migrations where version = '20261116120000') then
     raise exception 'la migration 20261116120000 n''est pas en place : rien à défaire';
   end if;
+  raise notice 'aucune donnée perdue : seule la lecture lettres_et_offres est retirée';
 end;
 $$;
 

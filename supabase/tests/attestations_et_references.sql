@@ -52,10 +52,10 @@ declare
   aujourdhui constant date := (now() at time zone 'Europe/Zurich')::date;
   v jsonb;
 begin
-  -- Aujourd'hui : AVS, impôts (la plus récente) et RC prêtes ; registre du commerce manque ; l'« autre » à renouveler.
+  -- Aujourd'hui : AVS, impôts (la plus récente) prêtes, RC prête sans date (date à vérifier, 20261116150000) ; registre du commerce manque ; l'« autre » à renouveler.
   select jsonb_object_agg(coalesce(x.libelle, x.sorte), jsonb_build_array(x.etat, x.jours)) into v from public.attestations_de(a) x;
   assert v = jsonb_build_object('Attestation AVS', jsonb_build_array('prete', 200), 'Attestation des impôts', jsonb_build_array('prete', 10),
-    'Assurance RC', jsonb_build_array('prete', null), 'Extrait du registre du commerce', jsonb_build_array('manque', null),
+    'Assurance RC', jsonb_build_array('prete_sans_date', null), 'Extrait du registre du commerce', jsonb_build_array('manque', null),
     'Certificat ISO', jsonb_build_array('a_renouveler', -5)), format('aujourd''hui : %s', v);
   assert (select string_agg(x.sorte, ',' order by x.ordre) from public.attestations_de(a) x where x.ordre <= 4) = 'avs,impots,rc,registre_commerce',
     'les quatre sortes demandées, dans l''ordre';

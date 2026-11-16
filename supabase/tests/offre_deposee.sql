@@ -41,6 +41,8 @@ insert into public.offer_drafts (id, project_id, company_id, kind, status, conte
    '{"email_subject": "[Essai] Objet", "email_body": "[Essai] Texte."}', 'essai@example.invalid'),
   ('00000000-0000-4000-8000-00000009d303', '00000000-0000-4000-8000-000000009303', '00000000-0000-4000-8000-0000000093a0', 'offre', 'ignore',
    '{"cover_letter": "[Essai] Lettre"}', null);
+-- L'offre a été créée il y a cinq jours (20261116150000 : un dépôt ne se date pas avant le jour de création de l'offre).
+update public.offer_drafts set created_at = now() - interval '5 days' where id = '00000000-0000-4000-8000-00000009d301';
 
 -- Une offre ne se dépose que sur une offre (contrainte, même en écrivant directement).
 do $$
@@ -109,6 +111,8 @@ begin
   -- Corrigée (par la poste) : deja vrai ; questions parties en plus : toujours Devis.
   j := public.offre_deposer(o, 'poste', now() - interval '1 day');
   assert (j ->> 'deja')::boolean and (select depose_par from public.offer_drafts where id = o) = 'poste', 'dépôt corrigé';
+  -- 20261116150000 : sans p_manques, ce qui manquait reste.
+  assert (select depose_manques ->> 'prix' from public.offer_drafts where id = o) = '5', 'dépôt corrigé : ce qui manquait reste';
   update public.offer_drafts set status = 'envoye', sent_at = now() - interval '2 days', sent_via = 'app' where id = o;
   assert pg_temp.etape(ao) = 'devis', format('questions parties et déposée : %s', pg_temp.etape(ao));
   -- La relance du résultat, aujourd'hui : à relancer.

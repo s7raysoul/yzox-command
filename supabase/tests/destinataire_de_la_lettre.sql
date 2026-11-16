@@ -27,8 +27,11 @@ begin
     = (select pg_get_constraintdef(oid) from pg_constraint where conname = 'project_contacts_channel_check'), 'canal : mêmes valeurs';
   assert (select pg_get_constraintdef(oid) from pg_constraint where conname = 'offer_drafts_recipient_kind_check')
     = (select pg_get_constraintdef(oid) from pg_constraint where conname = 'project_contacts_recipient_kind_check'), 'destinataire : mêmes valeurs';
-  -- (« Rien de rempli pour les lignes existantes » n'était vrai que juste après la migration : retiré le 16.11.2026, des
-  -- lettres ont depuis un canal et un destinataire.)
+  -- Contrôle retiré le 16.11.2026 : « rien de rempli pour les lignes existantes ». Il vérifiait l'état des données juste
+  -- après la migration 20261115230000, pas une règle : depuis, l'application écrit le canal et le destinataire de chaque lettre
+  -- (les lettres réelles de la base en ont, et les essais en créent), donc il échouait sur toute base en service. Ce qu'il
+  -- protégeait (la migration n'écrit rien dans les lettres existantes) se vérifie au moment de la mise en ligne, par le
+  -- relevé avant/après de la note de déploiement, pas par un test qu'on rejoue plus tard.
   -- Aucune vue ne les montre ; pas de droit par colonne ; pas de diffusion en temps réel.
   assert not exists (select 1 from information_schema.view_column_usage
                      where table_schema = 'public' and table_name = 'offer_drafts'
