@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CROCHET_RESTANT } from "./crochets";
+import { crochetRestant } from "./crochets";
 import { PAS_PAR_EMAIL_RELANCE, envoyerRelanceDeLaLettre, relanceDeLaLettre } from "./relancer";
 
 // Relancer depuis l'écran de la lettre (lot 4), avec un faux client : aucun envoi (seuls des refus vont jusqu'à sendFollowUp).
@@ -54,7 +54,7 @@ test("la relance proposée : son texte, sa date ; par e-mail seulement pour une 
 
 test("envoyer la relance : seulement celle de cette lettre, sans crochet ; une lettre par la poste est refusée par le chemin existant", async () => {
   assert.deepEqual(await envoyerRelanceDeLaLettre(fauxClient({ follow_ups: [relance({ draft_id: "autre" })] }), "d1", "f1"), { error: "Relance introuvable." });
-  assert.deepEqual(await envoyerRelanceDeLaLettre(fauxClient({ follow_ups: [relance({ body: "Texte [Téléphone]" })] }), "d1", "f1"), { error: CROCHET_RESTANT });
+  assert.deepEqual(await envoyerRelanceDeLaLettre(fauxClient({ follow_ups: [relance({ body: "Texte [Téléphone]" })] }), "d1", "f1"), { error: crochetRestant("[Téléphone]") });
   // sendFollowUp lit la relance avec sa lettre : partie par la poste, il refuse (aucun e-mail).
   const tables = { follow_ups: [relance({ offer_drafts: { status: "envoye", channel: "courrier", sent_via: "courrier", companies: ENTREPRISE }, quotes: null, quote_id: null })] };
   assert.deepEqual(await envoyerRelanceDeLaLettre(fauxClient(tables), "d1", "f1"), { error: "Cette lettre est partie par la poste : relancez par courrier ou par téléphone, pas par e-mail." });

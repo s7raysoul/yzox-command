@@ -1,6 +1,6 @@
 // Contenu du message commun d'un chantier (project_contacts.content) et règles partagées par l'envoi, l'éditeur et le plateau
 // « Prêts à partir ». Module sans dépendance serveur : les composants client peuvent l'importer.
-import { PLACEHOLDER_RE as PASSAGE_RE } from "@/offers/holes";
+import { passagesACompleter } from "@/offers/holes";
 import type { Json, Tables } from "@/lib/database.types";
 import { signatureBlock } from "@/offers/emails";
 import type { SendVia } from "./next-action";
@@ -31,15 +31,14 @@ export function isEmptyContent(content: ContactContent) {
   return !content.email_body.trim() && !content.cover_letter.trim() && !content.call_script.trim();
 }
 
-// Un passage à compléter : le même motif que la base (src/offers/holes.ts, migration 20261116160000) — tout crochet compte,
-// « [à compléter : le téléphone] » comme « [Nom du signataire] » (messages communs compris).
-const PLACEHOLDER_RE = new RegExp(PASSAGE_RE.source, PASSAGE_RE.flags);
+// Un passage à compléter : la même règle que la base (src/offers/holes.ts, migration 20261116190000) — tout crochet compte,
+// « [à compléter : le téléphone] » comme « [Nom du signataire] » (messages communs compris), sauf les exceptions de la base.
 
 export const PLACEHOLDER_ERROR = "Remplacez d'abord les « [à compléter] » du message.";
 
 /** Nombre de « [à compléter] » restant dans ces textes. */
 export function placeholderCount(...texts: (string | null | undefined)[]) {
-  return texts.reduce((sum, text) => sum + (text?.match(PLACEHOLDER_RE)?.length ?? 0), 0);
+  return texts.reduce((sum, text) => sum + passagesACompleter(text).length, 0);
 }
 
 export function hasPlaceholder(...texts: (string | null | undefined)[]) {

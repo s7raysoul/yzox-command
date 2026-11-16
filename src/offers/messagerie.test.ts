@@ -27,7 +27,7 @@ test("ouverte dans la messagerie : la date de la base, et ses refus en clair", a
 
 test("lien de messagerie : fabriqué côté serveur, refusé s'il reste un crochet ou si la lettre ne part pas par e-mail", async () => {
   const { lienDeMessagerie } = await import("./messagerie");
-  const { CROCHET_RESTANT } = await import("./crochets");
+  const { crochetRestant } = await import("./crochets");
   const { PAS_PAR_EMAIL } = await import("./canal");
   const brouillon = (content: Record<string, unknown>, channel = "email") => ({
     kind: "prise_de_contact",
@@ -47,6 +47,6 @@ test("lien de messagerie : fabriqué côté serveur, refusé s'il reste un croch
     }) as never;
   const ok = await lienDeMessagerie(client(brouillon({ email_subject: "Objet", email_body: "Madame, Monsieur,\n\nTexte." })), "d1");
   assert.ok("href" in ok && ok.href.startsWith("mailto:bureau@example.invalid?subject=Objet"));
-  assert.deepEqual(await lienDeMessagerie(client(brouillon({ email_subject: "Objet", email_body: "Texte.\n\n[Téléphone]" })), "d1"), { error: CROCHET_RESTANT });
+  assert.deepEqual(await lienDeMessagerie(client(brouillon({ email_subject: "Objet", email_body: "Texte.\n\n[Téléphone]" })), "d1"), { error: crochetRestant("[Téléphone]") });
   assert.deepEqual(await lienDeMessagerie(client(brouillon({ email_subject: "Objet", email_body: "Texte." }, "courrier")), "d1"), { error: PAS_PAR_EMAIL });
 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { PLACEHOLDER_RE } from "./holes";
+import { passagesACompleter } from "./holes";
 import { remplirUnTrou } from "./trou";
 
 // « Trou par trou » (fillHole) avec un faux client : tout crochet que la base rend se remplit (lot 4, tout crochet compte).
@@ -10,7 +10,7 @@ const SIGNATURE = "Madame, Monsieur,\n\nNous avons vu votre projet de villa.\n\n
 
 function fauxClient(lettre: Ligne) {
   return {
-    rpc: async () => ({ data: [...String((lettre.content as { email_body: string }).email_body).matchAll(new RegExp(PLACEHOLDER_RE.source, PLACEHOLDER_RE.flags))], error: null }),
+    rpc: async () => ({ data: passagesACompleter(String((lettre.content as { email_body: string }).email_body)), error: null }),
     from() {
       const filtres: ((l: Ligne) => boolean)[] = [];
       let valeurs: Ligne | null = null;
@@ -45,7 +45,7 @@ test("trou par trou : « [Nom du signataire] », « [Fonction] », « [Télépho
   }
   assert.ok(String((l.content as { email_body: string }).email_body).endsWith("Meilleures salutations\n\nJean Essai\nDirecteur\n026 000 00 00"));
   // Plus aucun passage.
-  assert.equal([...String((l.content as { email_body: string }).email_body).matchAll(new RegExp(PLACEHOLDER_RE.source, PLACEHOLDER_RE.flags))].length, 0);
+  assert.equal(passagesACompleter(String((l.content as { email_body: string }).email_body)).length, 0);
 });
 
 test("trou par trou : ce qui n'est pas un passage, ou une réponse qui en est un, est refusé", async () => {

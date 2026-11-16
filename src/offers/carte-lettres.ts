@@ -3,7 +3,7 @@ import { decouperAdresse, metiersEnMots, type FicheCarte } from "@/companies/car
 import { ficheVide } from "@/companies/fiche";
 import type { Database, Json } from "@/lib/database.types";
 import type { OfferContent } from "./draft";
-import { PLACEHOLDER_RE, lireTrou, remplirTrou, texteAvantLeTrou, type Trou } from "./holes";
+import { lireTrou, remplirTrou, texteAvantLeTrou, type Trou } from "./holes";
 import { ENVOI_EN_COURS } from "./texte-envoi";
 
 // Les coordonnées de l'entreprise ne sont plus des trous (lot 4) : pour chaque « [à compléter] » relié à la carte de
@@ -43,80 +43,100 @@ export const LIBELLES_CHAMP_LETTRE: Record<ChampLettre, string> = {
   signature: "signature",
 };
 
-const sansAccents = (s: string) =>
-  s
+
+// Le lien à la carte dans le corps d'une lettre (règle fermée de la base, content_holes, migration 20261116190000 ; la même
+// liste ici, et rien de plus) : un libellé qui nomme l'entreprise (« [raison sociale] », « [nom du signataire] »,
+// « [téléphone de l'entreprise] »…) ; sinon un libellé nu (« [localité] », « [téléphone] ») ou aucun, seulement après une
+// tournure collée juste avant le crochet : « nous sommes [une …] basé(e)s / établi(e)s / installé(e)s à », « notre entreprise /
+// société est (ou « , ») basée à », « Entreprise / Société / PME [de …] basée à » ou « <nom de l'entreprise>, basée à » en
+// début de phrase, « nous joindre / contacter / appeler au », « nous écrire à », « notre téléphone : », « notre e-mail : »,
+// « notre adresse : ». Tout le reste reste à compléter à la main.
+
+/** Le libellé comparable (comme la base : sans accents ni majuscules, apostrophe droite). */
+const libelleSimple = (l: string) =>
+  l
+    .trim()
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
-    .replace(/[’']/g, "'")
-    .replace(/\s+/g, " ")
-    .trim();
+    .replace(/’/g, "'");
 
-// Hors de la signature, un trou que la base relie à la carte n'est rempli que si sa phrase dit, juste avant lui, qu'il parle de
-// l'entreprise (relecture du 16.11.2026 : « votre villa à [localité] », « joindre le maître d'ouvrage au [téléphone] » sont
-// le chantier ou un tiers). Phrase sans accents ni majuscules, les autres trous écrits « […] ».
-const SIGNES_POSITIFS: Partial<Record<ChampLettre, RegExp[]>> = {
-  raison_sociale: [/\bnous sommes\s*$/, /\bnotre (entreprise|societe|maison)\s*,?\s*$/, /\bau nom de\s*$/],
-  // Qui est basé : « nous », « notre entreprise », « notre société », ou l'entreprise (« [raison sociale], entreprise de … »),
-  // collé au verbe, sans autre nom entre eux (« Notre client, basé à » reste vide). Le nom de l'entreprise : SIGNES_DU_NOM.
-  localite: [
-    // Au présent seulement (« nous étions basés à » dit une ancienne adresse).
-    /(?:^|[,;:]\s*)(?:nous(?: sommes)?|notre (?:entreprise|societe|maison)(?:\s*,)?(?: est)?)\s+(?:basee?s?|etablie?s?|installee?s?)\s+a\s*$/,
-    /^(?:nous sommes\s+)?\[…\]\s*,\s*(?:une |l')?entreprise\b[^,.[\]]{0,40}\s(?:basee?s?|etablie?s?|installee?s?)\s+a\s*$/,
-    // « Entreprise de carrelage basée à » en tout début de phrase, sans article ni autre nom avant (« L'entreprise générale
-    // basée à », « Votre entreprise basée à », « Une entreprise concurrente basée à » : non).
-    /^(?:entreprise|societe|pme)\b[^,.[\]]{0,40}?\s(?:basee?s?|etablie?s?|installee?s?)\s+a\s*$/,
-    /(?:^|[,;:]\s*)notre (?:siege|atelier|depot)(?: est| se trouve)? a\s*$/,
-    /(?:^|[,;:]\s*)nos (?:bureaux|ateliers)(?: sont| se trouvent)? a\s*$/,
+// Les libellés qui nomment l'entreprise : liés partout hors de l'objet.
+const LIBELLES_DE_L_ENTREPRISE: [ChampLettre, readonly string[]][] = [
+  ["raison_sociale", ["raison sociale", "raison sociale de l'entreprise", "nom de l'entreprise"]],
+  ["signataire", ["nom du signataire", "signataire"]],
+  ["fonction", ["fonction du signataire", "titre du signataire"]],
+  ["telephone", ["telephone de l'entreprise"]],
+  ["email", ["e-mail de l'entreprise", "email de l'entreprise"]],
+  ["localite", ["localite de l'entreprise"]],
+  ["adresse", ["adresse de l'entreprise", "adresse postale de l'entreprise", "localite et adresse de l'entreprise"]],
+  [
+    "npa_localite",
+    ["npa de l'entreprise", "code postal de l'entreprise", "numero postal de l'entreprise", "npa et localite de l'entreprise", "code postal et localite de l'entreprise", "numero postal et localite de l'entreprise"],
   ],
-  telephone: [
-    /\bnous (joindre|contacter|atteindre|appeler|telephoner)\s+(au|par telephone au)\s*:?\s*$/,
-    /\bnous sommes joignables?\s+au\s*:?\s*$/,
-    /\bnotre (numero|telephone|numero de telephone)\s*:?\s*$/,
-    /^pour toute (question|information)\s*:\s*$/,
-  ],
-  email: [
-    /\bnous\b[^.]*\b(e-?mail|courriel)\s*(a|:)?\s*$/,
-    /\bnous (ecrire|contacter|joindre)\b[^.]{0,40}\b(a l'adresse|a|:)\s*$/,
-    /\bnotre (adresse e-?mail|e-?mail|courriel)\s*:?\s*$/,
-    /^pour toute (question|information)\s*:\s*\[…\],?\s*(ou\s*)?$/,
-  ],
-  adresse: [/\bnotre adresse\s*:?\s*$/],
-  npa_localite: [/\bnotre adresse\s*:?\s*\[…\],?\s*$/],
-  signataire: [/\b(votre (interlocuteur|interlocutrice|contact|personne de contact)|le soussigne|la soussignee)\s*:?\s*$/],
+];
+// Les libellés nus de chaque famille, après sa tournure.
+const LIBELLES_NUS: Partial<Record<ChampLettre, readonly string[]>> = {
+  localite: ["localite", "localite de base", "ville"],
+  telephone: ["telephone", "tel", "tel.", "numero de telephone"],
+  email: ["e-mail", "email", "adresse e-mail", "adresse email", "courriel"],
+  adresse: ["adresse", "adresse postale"],
 };
-/** « [Le nom de l'entreprise], basée à » : la localité, quand la phrase nomme l'entreprise elle-même. */
-function signesDuNom(noms: readonly string[]): RegExp[] {
-  return noms
-    .map((n) => sansAccents(n).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-    .filter((n) => n.length >= 2)
-    .map((n) => new RegExp(`(?:^|[,;:]\\s*)(?:nous sommes\\s+)?${n}\\s*,?\\s*(?:(?:une |l')?entreprise\\b[^,.[\\]]{0,40}\\s)?(?:est\\s+)?(?:basee?s?|etablie?s?|installee?s?)\\s+a\\s*$`));
-}
-// Quelqu'un d'autre dans la phrase (« votre e-mail », « votre voisin souhaite nous joindre au », « leur numéro ») : jamais
-// l'entreprise. Sauf pour le signataire, que la lettre présente au destinataire (« Votre interlocuteur : »).
-const AUTRUI = /\b(votre|vos|leur|leurs)\b/;
-// Un tiers ou le chantier nommé dans la phrase : le trou reste, même avec un signe positif plus loin.
-const TIERS = /\b(architectes?|ingenieurs?|maitre d'ouvrage|maitre de l'ouvrage|proprietaires?|requerants?|gerance|regie|chantier|parcelle|villa|maison|immeuble|projet|travaux|sur place)\b/;
 
-/** La phrase qui précède le trou : depuis le dernier retour à la ligne ou la dernière fin de phrase (« M. » coupe aussi : dans le doute, moins de contexte, donc pas de signe). */
-export function phraseAvant(avant: string): string {
-  const ligne = avant.split("\n").pop() ?? "";
-  const morceaux = ligne.split(/[.!?…]["»”)]*\s+/);
-  // Les autres passages à compléter, quelle que soit leur forme (« [Téléphone] »), s'écrivent « […] ».
-  return sansAccents(morceaux[morceaux.length - 1] ?? "").replace(new RegExp(PLACEHOLDER_RE.source, PLACEHOLDER_RE.flags), "[…]");
+// Début de mot, comme \m dans la base (une lettre accentuée est une lettre).
+const M = "(?<![\\p{L}\\p{N}_])";
+const BASEE = "(bas[ée]e?s?|[ée]tablie?s?|install[ée]e?s?)";
+// Les tournures collées au crochet (la fin du texte, sur la même ligne, depuis le crochet d'avant).
+const TOURNURES: [ChampLettre, RegExp][] = [
+  ["localite", new RegExp(`${M}nous\\s+sommes\\s+((une?|des)\\s+[^.!?;:,]{1,80}\\s+)?${BASEE}\\s+à\\s*$`, "iu")],
+  ["localite", new RegExp(`${M}notre\\s+(entreprise|soci[ée]t[ée])(\\s*,|\\s+est)\\s+(bas[ée]e|[ée]tablie|install[ée]e)\\s+à\\s*$`, "iu")],
+  ["telephone", new RegExp(`${M}nous\\s+(joindre|contacter|appeler)\\s+au\\s*$`, "iu")],
+  ["telephone", new RegExp(`${M}notre\\s+(num[ée]ro\\s+de\\s+)?t[ée]l[ée]phone\\s*:\\s*$`, "iu")],
+  ["email", new RegExp(`${M}nous\\s+[ée]crire\\s+à\\s*$`, "iu")],
+  ["email", new RegExp(`${M}notre\\s+(adresse\\s+)?(e-?mail|courriel)\\s*:\\s*$`, "iu")],
+  ["adresse", new RegExp(`${M}notre\\s+adresse\\s*:\\s*$`, "iu")],
+];
+// En début de phrase : « Entreprise / Société / PME [de …] basée à ».
+const EN_TETE = new RegExp(`^\\s*(entreprise|soci[ée]t[ée]|pme)(\\s+(de|d['’])\\s*[^.!?,;:]{1,60})?\\s*,?\\s+${BASEE}\\s+à\\s*$`, "iu");
+const APRES_LE_NOM = new RegExp(`^\\s*,?\\s*${BASEE}\\s+à\\s*$`, "iu");
+
+/** Les mots collés juste avant le crochet : la fin du texte, depuis le dernier saut de ligne ou crochet (120 caractères). */
+const colle = (avant: string) => avant.slice(-120).replace(/^[\s\S]*[\n[\]]/, "");
+
+/** La phrase qui mène au crochet, si son début est sûr (début du texte, fin de phrase ou de ligne) ; null sinon. */
+function phraseDuCrochet(avant: string): string | null {
+  const fenetre = avant.slice(-200);
+  const m = /(^|[.!?]\s+|\n)([^.!?\n]*)$/.exec(fenetre);
+  return m && (m[1] !== "" || avant.length <= 200) ? m[2] : null;
+}
+
+/** Ce qu'annonce la tournure collée au crochet (ou la phrase, pour « Entreprise … basée à ») ; null : rien. */
+function annonce(avant: string, contexteSeul: boolean, noms: readonly string[]): ChampLettre | null {
+  const c = colle(avant);
+  const tournure = TOURNURES.find(([, re]) => re.test(c))?.[0];
+  if (tournure) return tournure;
+  // Le début de la phrase n'est sûr qu'avec le texte entier (le contexte de la base est coupé à 60 caractères).
+  const phrase = contexteSeul ? null : phraseDuCrochet(avant);
+  if (phrase === null) return null;
+  if (EN_TETE.test(phrase)) return "localite";
+  const debut = phrase.trimStart();
+  const nomme = noms.some((n) => {
+    const nom = n.trim();
+    return nom.length >= 3 && debut.slice(0, nom.length).toLowerCase() === nom.toLowerCase() && APRES_LE_NOM.test(debut.slice(nom.length));
+  });
+  return nomme ? "localite" : null;
 }
 
 /**
  * Le champ de la carte que demande un trou ; null dans le doute (le trou reste à compléter à la main). La base est la seule
- * autorité sur le lien (content_holes.champ_fiche) : sans lui, jamais. Dans la zone « objet » : jamais. Dans la signature :
- * le lien suffit. Ailleurs : il faut aussi, juste avant le trou, un signe que sa phrase parle de l'entreprise (« basée à »,
- * « nous joindre au », « notre entreprise »…), sans tiers ni chantier nommé dans cette phrase. phrase : le texte qui précède
- * le trou (texteAvantLeTrou) ; absente, son contexte.
+ * autorité sur le lien (content_holes.champ_fiche) : sans lui, jamais, et il doit être celui que dit la règle. Dans la zone
+ * « objet » : jamais. Dans la signature : le lien suffit. Dans le corps : la règle fermée de la base (ci-dessus). avant : le
+ * texte qui précède le trou (texteAvantLeTrou) ; absent, le contexte de la base (sans la règle du début de phrase).
  */
 export function champCarteDuTrou(
   trou: Pick<Trou, "champ_fiche"> & Partial<Pick<Trou, "contexte" | "zone" | "libelle">>,
   avant?: string | null,
-  /** Les noms de l'entreprise (nom court, raison sociale) : « [nom], basée à ». */
+  /** Les noms de l'entreprise (nom, nom court, raison sociale) : « <nom>, basée à » en début de phrase. */
   noms: readonly string[] = [],
 ): ChampLettre | null {
   const champ = trou.champ_fiche;
@@ -124,11 +144,12 @@ export function champCarteDuTrou(
   if (champ === "signature") return champ;
   if (trou.zone === "objet") return null;
   if (trou.zone === "signature") return champ;
-  const phrase = phraseAvant(avant ?? trou.contexte ?? "");
-  if (TIERS.test(phrase)) return null;
-  if (champ !== "signataire" && AUTRUI.test(phrase)) return null;
-  const signes = [...(SIGNES_POSITIFS[champ] ?? []), ...(champ === "localite" ? signesDuNom(noms) : [])];
-  return signes.some((re) => re.test(phrase)) ? champ : null;
+  const lab = trou.libelle?.trim() ? libelleSimple(trou.libelle) : null;
+  const nommeLEntreprise = lab ? LIBELLES_DE_L_ENTREPRISE.find(([, libelles]) => libelles.includes(lab))?.[0] : undefined;
+  if (nommeLEntreprise) return nommeLEntreprise === champ ? champ : null;
+  const dit = annonce(avant ?? trou.contexte ?? "", avant === null || avant === undefined, noms);
+  if (!dit || dit !== champ) return null;
+  return lab === null || (LIBELLES_NUS[dit] ?? []).includes(lab) ? champ : null;
 }
 
 /**
