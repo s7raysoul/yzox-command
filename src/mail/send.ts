@@ -40,8 +40,10 @@ async function transportFor(companyId: string) {
  * Depuis nodemailer 10.1, ces 15 s couvrent toute la mise en route : trouver le serveur, se connecter, chiffrer, recevoir son
  * accueil (avant, l'accueil avait en plus jusqu'à 30 s). Un serveur plus lent que cela donne une erreur « avant » : rien n'est parti.
  * Le mot de passe ne part jamais sans chiffrement : SSL dès la connexion sur le port 465 (Infomaniak), STARTTLS exigé sur tout
- * autre port (sans lui, nodemailer s'identifierait en clair auprès d'un serveur qui ne propose pas le chiffrement ; refusé,
- * l'erreur ETLS est classée « avant »).
+ * autre port (sans lui, nodemailer s'identifierait en clair auprès d'un serveur qui ne propose pas le chiffrement). Un serveur
+ * qui refuse STARTTLS donne ETLS, classé « avant ». Un serveur qui l'accepte puis échoue (certificat refusé, réponse qui n'est
+ * pas du TLS, coupure) donne ESOCKET, classé « incertain » : rien n'est parti non plus, mais le code ne dit pas à quel moment
+ * la connexion a lâché, donc on reste prudent (moment.test.ts).
  * Ce fichier sert à tous les envois (lettres, offres, devis, relances, récapitulatif).
  */
 export function reglagesTransport(
