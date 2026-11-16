@@ -194,7 +194,7 @@ export default async function AujourdhuiPage() {
             <CarteARelire clients={clients} items={items} prets={prets} enAttente={c.enAttenteInfos} manques={manques} />
           </div>
           <div className="flex min-w-0 flex-col gap-3.5 lg:gap-5">
-            <CarteATrier jour={jour} aTrier={c.aTrier} lignes={aTrier} detail={enNotes} />
+            <CarteATrier jour={jour} aTrier={c.aTrier} lignes={aTrier} />
             <VosChantiers chiffres={c} detail={detail} />
             <AussiAFaire gestes={gestes} erreur={rappels === null} sansCoordonnees={sansCoordonnees} />
           </div>

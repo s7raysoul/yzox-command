@@ -97,8 +97,12 @@ export function LignesADecider({
     const delai = avecDelai || ao ? delaiCourt(ligne, jour) : null;
     const objetBrut = avecDelai || ao ? ligne.titreCourt?.trim() || lotsEnClair(ligne.lots) || ligne.titre : titreAffiche(ligne);
     const objetTexte = ao && !avecDelai ? `Appel d'offres : ${objetBrut ?? ""}` : objetBrut;
-    // Repères du lot 13 : se termine bientôt (quand le délai n'est pas déjà dit à droite), arrivé ce matin.
-    const reperes = [ligne.nouveauDuMatin ? "Arrivé ce matin" : null, ligne.finProche && !delai ? "Se termine bientôt" : null].filter(Boolean);
+    // Sans titres par échéance (délai à droite, liste triée par note, tuile) et sans délai d'offre : l'échéance qui presse se
+    // dit sur la ligne (« Fin d'enquête aujourd'hui »), elle ne disparaît pas.
+    const echeanceLigne = (avecDelai || groupes === "note" || surTuile) && !delai ? echeanceDe(ligne, jour) : null;
+    const presseLigne = echeanceLigne?.presse ? echeanceLigne.texte : null;
+    // Repères du lot 13 : arrivé ce matin, et se termine bientôt (quand ni le délai ni l'échéance ne le disent déjà).
+    const reperes = [ligne.nouveauDuMatin ? "Arrivé ce matin" : null, presseLigne, ligne.finProche && !delai && !presseLigne ? "Se termine bientôt" : null].filter(Boolean);
     const objet =
       reperes.length > 0 ? (
         <>
@@ -165,7 +169,7 @@ export function CarteADecider({ jour, nombre, lignes, className }: { jour: strin
 
 
 /** Carte « À trier » du téléphone (et de l'ordinateur moyen) : trois chantiers, « Voir les N autres », les chantiers à part. */
-export function CarteATrier({ jour, aTrier, lignes, detail }: { jour: string; aTrier: number; lignes: LigneChantier[]; detail: string | null }) {
+export function CarteATrier({ jour, aTrier, lignes }: { jour: string; aTrier: number; lignes: LigneChantier[] }) {
   const { affichees } = useDecisions();
   const vues = affichees(lignes, LIGNES_MONTREES, "trier");
   const montrees = vues.filter((v) => !v.enPlace).length;
@@ -173,9 +177,11 @@ export function CarteATrier({ jour, aTrier, lignes, detail }: { jour: string; aT
   if (aTrier === 0 && vues.length === 0) return null;
   return (
     <Carte titre="À trier" compteur={aTrier}>
-      {/* Lot 13 : les mieux notés d'abord, et combien à chaque note. */}
-      {detail && <p className="px-[18px] pb-1 text-second text-encre-2">{`Les mieux notés d'abord · ${detail}`}</p>}
-      <LignesADecider jour={jour} lignes={lignes} max={LIGNES_MONTREES} liste="trier" avecDelai={false} />
+      {/* Lot 13 : les mieux notés d'abord. Pas de nombres par note ici : ils comptent tout Nouveau (appels d'offres à décider
+          compris), pas cette carte ; la phrase du matin et Chantiers › Nouveau les donnent. Le délai est sur chaque ligne (des
+          titres par échéance se répéteraient dans une liste triée par note). */}
+      <p className="px-[18px] pb-1 text-second text-encre-2">Les mieux notés d&apos;abord</p>
+      <LignesADecider jour={jour} lignes={lignes} max={LIGNES_MONTREES} liste="trier" avecDelai />
       {reste > 0 && <LienCarte href="/chantiers?etape=nouveau">{reste === 1 ? "Voir l'autre" : `Voir les ${reste} autres`}</LienCarte>}
       {aTrier === 0 && vues.length === 0 && <p className="px-[18px] pt-1 pb-2 text-courant text-encre-2">Tout est trié un par un.</p>}
     </Carte>
