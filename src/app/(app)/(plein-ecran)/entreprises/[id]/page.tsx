@@ -1,4 +1,4 @@
-import { Calculator, FileText, IdCard, Lock, Mail } from "lucide-react";
+import { Calculator, FileText, IdCard, Mail } from "lucide-react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache, createElement } from "react";
@@ -25,10 +25,9 @@ import { texteLettresCompletees } from "@/offers/carte-lettres";
 import { messageApresEnregistrement } from "@/app/(app)/(coque)/entreprises/fiche-formulaire";
 import { deleteCompany, updateCompany } from "@/app/(app)/(coque)/entreprises/actions";
 import { CompanyForm } from "@/app/(app)/(coque)/entreprises/company-form";
-import { DeleteCompanyButton } from "@/app/(app)/(coque)/entreprises/delete-button";
 import { saveMailSettings } from "@/app/(app)/(coque)/entreprises/mail-actions";
 import { MailSettingsForm } from "@/app/(app)/(coque)/entreprises/mail-settings-form";
-import { SUPPRESSION_RESERVEE } from "@/app/(app)/(coque)/entreprises/suppression";
+import { BlocSuppression } from "./bloc-suppression";
 import { DocumentsSection } from "./documents-section";
 import { VitrineSection, vitrineChecklist, vitrineProgress } from "./vitrine-section";
 
@@ -218,19 +217,7 @@ export default async function EditCompanyPage({
         <DocumentsSection companyId={company.id} carteHref={carteHref} />
 
         <Repli id="supprimer" titre="Supprimer l'entreprise">
-          <div className="space-y-3 px-[18px] pb-2">
-            {admin ? (
-              <>
-                <p className="text-courant text-encre-2">Sa fiche, ses lettres et offres, ses documents, ses prix, ses devis et son logo sont effacés. Une confirmation est demandée.</p>
-                <DeleteCompanyButton action={deleteCompany.bind(null, company.id)} name={company.name} />
-              </>
-            ) : (
-              <p className="flex items-start gap-2 text-courant font-semibold text-encre-2">
-                <Lock aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2" />
-                {SUPPRESSION_RESERVEE}
-              </p>
-            )}
-          </div>
+          <BlocSuppression admin={admin} name={company.name} action={deleteCompany.bind(null, company.id)} />
         </Repli>
       </div>
     </>

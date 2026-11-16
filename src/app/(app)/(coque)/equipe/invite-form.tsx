@@ -1,6 +1,6 @@
 "use client";
 
-import { Send, UserPlus } from "lucide-react";
+import { Lock, Send, UserPlus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useActionState, useState } from "react";
 import { Bouton } from "@/kit/bouton";
@@ -60,5 +60,16 @@ export function InviteForm() {
         </form>
       </Panneau>
     </>
+  );
+}
+
+/** En tête de l'équipe : « Inviter une personne » pour un administrateur, la phrase qui dit pourquoi pour un membre. */
+export function InviterOuPhrase({ peutGerer }: { peutGerer: boolean }) {
+  if (peutGerer) return <InviteForm />;
+  return (
+    <p className="flex items-start gap-2 px-1 text-second font-semibold text-encre-2">
+      <Lock aria-hidden className="mt-px size-4 shrink-0 stroke-2" />
+      Seul un administrateur invite une personne, change un rôle ou retire un compte.
+    </p>
   );
 }

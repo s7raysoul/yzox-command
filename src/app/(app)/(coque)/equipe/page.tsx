@@ -1,4 +1,4 @@
-import { Lock, ShieldCheck, User } from "lucide-react";
+import { ShieldCheck, User } from "lucide-react";
 import type { Metadata } from "next";
 import { Carte } from "@/kit/carte";
 import { Repli } from "@/kit/repli";
@@ -9,7 +9,7 @@ import { loadTeam, type TeamMember } from "@/team/members";
 import { ROLES } from "@/team/rules";
 import { NOM_APPLICATION } from "@/brand/marque";
 import { compte } from "@/app/(app)/_outils/textes";
-import { InviteForm } from "./invite-form";
+import { InviterOuPhrase } from "./invite-form";
 import { MemberRow, type MemberView } from "./member-row";
 
 export const metadata: Metadata = { title: "Équipe" };
@@ -53,14 +53,7 @@ export default async function TeamPage() {
         </p>
       </div>
 
-      {canManage ? (
-        <InviteForm />
-      ) : (
-        <p className="flex items-start gap-2 px-1 text-second font-semibold text-encre-2">
-          <Lock aria-hidden className="mt-px size-4 shrink-0 stroke-2" />
-          Seul un administrateur invite une personne, change un rôle ou retire un compte.
-        </p>
-      )}
+      <InviterOuPhrase peutGerer={canManage} />
 
       <Carte titre="Les personnes" compteur={members.length}>
         {views.map((m) => (
