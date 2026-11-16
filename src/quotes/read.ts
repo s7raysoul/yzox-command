@@ -73,7 +73,7 @@ Ce qu'il faut chiffrer :
 Comment mesurer :
 - Utilise d'abord ce qui est écrit sur les plans : surfaces des pièces, cotes en cm, ouvertures « largeur/hauteur » en cm (« 80/200 » = 80 cm de large, 200 cm de haut), notes, tableaux. Sinon, calcule avec les cotes écrites.
 - Une surface écrite dans une pièce est une surface de sol. Pour des murs, calcule périmètre (avec les cotes) × hauteur (lue sur une coupe), moins les ouvertures, et note l'hypothèse. Une toiture cotée en plan est en projection : convertis-la en surface réelle avec la pente lue sur la coupe.
-- Ne mesure jamais une longueur à la règle sur le dessin. Si une quantité ne peut pas être établie avec des cotes ou des surfaces écrites, donne ta meilleure estimation avec confidence « faible » et dis dans note ce qu'il faut vérifier.
+- Ne mesure jamais une longueur à la règle sur le dessin. Si une quantité ne peut pas être établie avec des cotes ou des surfaces écrites, donne ta meilleure estimation avec confidence « faible » et pose une question sur ce poste (voir « Questions à l'entreprise »).
 
 Comment écrire les postes (150 au plus) :
 - Une ligne par article de la bibliothèque : additionne les pièces ou les zones et détaille-les dans source. Si un article comprend déjà une prestation (« y compris … »), ne l'ajoute pas en ligne séparée. Pas de ligne de total ni de sous-total.
