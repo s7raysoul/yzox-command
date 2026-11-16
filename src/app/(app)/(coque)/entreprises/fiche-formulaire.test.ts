@@ -6,7 +6,7 @@ import { createElement } from "react";
 import { renderToString } from "react-dom/server";
 import type { Tables } from "@/lib/database.types";
 import { CompanyForm } from "./company-form";
-import { CHAMPS_DE_LA_CARTE, ficheSansLaCarte, parseCompany } from "./fiche-formulaire";
+import { CHAMPS_DE_LA_CARTE, LOCALITE_A_L_OUVERTURE, ficheAEcrire, ficheSansLaCarte, parseCompany } from "./fiche-formulaire";
 
 /** Le formulaire de la fiche tel que l'écran l'envoie : sans aucun champ de la carte. */
 function formulaireDeLaFiche() {
@@ -42,7 +42,8 @@ test("fiche enregistrée : même un formulaire qui enverrait des coordonnées ne
 test("updateCompany n'écrit que la fiche sans la carte", () => {
   const source = readFileSync(join(process.cwd(), "src/app/(app)/(coque)/entreprises/actions.ts"), "utf8");
   const action = source.slice(source.indexOf("export async function updateCompany"), source.indexOf("export async function deleteCompany"));
-  assert.match(action, /update\(\{ \.\.\.ficheSansLaCarte\(company\), \.\.\.position \}\)/);
+  assert.match(action, /const \{ colonnes, localiteChangee \} = ficheAEcrire\(company, formData\);/);
+  assert.match(action, /update\(\{ \.\.\.colonnes, \.\.\.position \}\)/);
 });
 
 test("le formulaire de la fiche n'envoie aucun champ de la carte ; celui de la création, si", () => {
@@ -101,4 +102,47 @@ test("bloc administratif (#administratif) : la carte en tête, avec tout ce qu'e
 test("« Qui peut faire quoi » : supprimer une entreprise est dit réservé aux administrateurs", () => {
   const page = readFileSync(join(process.cwd(), "src/app/(app)/(coque)/equipe/page.tsx"), "utf8");
   assert.match(page, /supprime une entreprise/);
+});
+
+test("localité de base : une fiche ouverte avant que la carte la remplisse ne la remet jamais à vide", () => {
+  // La fiche a été ouverte quand la localité était vide ; la carte l'a remplie depuis ; la fiche est enregistrée vide.
+  const ancienne = formulaireDeLaFiche();
+  ancienne.set("base_locality", "");
+  ancienne.set(LOCALITE_A_L_OUVERTURE, "");
+  const { colonnes, localiteChangee } = ficheAEcrire(parseCompany(ancienne) as Exclude<ReturnType<typeof parseCompany>, string>, ancienne);
+  assert.equal(localiteChangee, false);
+  assert.ok(!("base_locality" in colonnes));
+});
+
+test("localité de base : écrite quand ce formulaire l'a changée, même pour la vider exprès", () => {
+  const changee = formulaireDeLaFiche();
+  changee.set("base_locality", "Bulle");
+  changee.set(LOCALITE_A_L_OUVERTURE, "Fribourg");
+  const a = ficheAEcrire(parseCompany(changee) as Exclude<ReturnType<typeof parseCompany>, string>, changee);
+  assert.equal(a.localiteChangee, true);
+  assert.equal(a.colonnes.base_locality, "Bulle");
+  const videe = formulaireDeLaFiche();
+  videe.set("base_locality", "");
+  videe.set(LOCALITE_A_L_OUVERTURE, "Fribourg");
+  const b = ficheAEcrire(parseCompany(videe) as Exclude<ReturnType<typeof parseCompany>, string>, videe);
+  assert.equal(b.localiteChangee, true);
+  assert.equal(b.colonnes.base_locality, null);
+  // Inchangée : pas écrite (la valeur enregistrée reste, quelle qu'elle soit devenue).
+  const pareille = formulaireDeLaFiche();
+  pareille.set("base_locality", "Fribourg");
+  pareille.set(LOCALITE_A_L_OUVERTURE, "Fribourg");
+  assert.ok(!("base_locality" in ficheAEcrire(parseCompany(pareille) as Exclude<ReturnType<typeof parseCompany>, string>, pareille).colonnes));
+});
+
+test("localité de base : un formulaire sans repère ne l'efface jamais", () => {
+  const sansRepere = formulaireDeLaFiche();
+  sansRepere.set("base_locality", "");
+  const { colonnes } = ficheAEcrire(parseCompany(sansRepere) as Exclude<ReturnType<typeof parseCompany>, string>, sansRepere);
+  assert.ok(!("base_locality" in colonnes));
+});
+
+test("le formulaire de la fiche porte la localité à l'ouverture comme repère", () => {
+  const fiche = { id: "abc", name: "Essai", cfc_codes: [], cantons: ["VD"], project_sizes: [], communes: [], base_locality: "Bulle" } as unknown as Tables<"companies">;
+  const page = renderToString(createElement(CompanyForm, { company: fiche, action: async () => ({}), submitLabel: "Enregistrer" }));
+  assert.match(page, new RegExp(`<input type="hidden" name="${LOCALITE_A_L_OUVERTURE}" value="Bulle"/>`));
 });

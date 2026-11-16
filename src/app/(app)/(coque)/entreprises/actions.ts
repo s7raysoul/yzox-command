@@ -7,7 +7,7 @@ import { geocodeLocality } from "@/lib/geocode";
 import { LOGO_BUCKET } from "@/quotes/limits";
 import { UUID_RE } from "@/lib/validation";
 import { reporterCarteDansLettres } from "@/offers/carte-lettres";
-import { adresseApresEnregistrement, ficheSansLaCarte, parseCompany } from "./fiche-formulaire";
+import { adresseApresEnregistrement, ficheAEcrire, parseCompany } from "./fiche-formulaire";
 import { supprimerEntreprise } from "./suppression";
 
 export type CompanyFormState = { error?: string };
@@ -42,11 +42,17 @@ export async function updateCompany(
   const company = parseCompany(formData, stored?.cfc_codes ?? []);
   if (typeof company === "string") return { error: company };
 
-  // Localité inchangée et déjà située : on garde la position ; sinon on la recherche à nouveau.
-  const unchanged = stored?.base_locality === company.base_locality && stored?.base_east != null;
-  const position = unchanged ? {} : await basePosition(company.base_locality ?? null);
-  // Les champs de la carte (coordonnées, raison sociale, qui signe) ne sont jamais écrits ici : seule la carte les change.
-  const { error } = await supabase.from("companies").update({ ...ficheSansLaCarte(company), ...position }).eq("id", id);
+  // Les champs de la carte (coordonnées, raison sociale, qui signe) ne sont jamais écrits ici : seule la carte les change. La
+  // localité de base n'est écrite que si ce formulaire l'a changée (ficheAEcrire).
+  const { colonnes, localiteChangee } = ficheAEcrire(company, formData);
+  // Localité changée : sa position est cherchée de nouveau. Inchangée mais pas encore située : on cherche celle enregistrée
+  // (sans réécrire la localité elle-même). Sinon, on garde la position.
+  const position = localiteChangee
+    ? await basePosition(company.base_locality ?? null)
+    : stored?.base_locality?.trim() && stored.base_east == null
+      ? await basePosition(stored.base_locality.trim())
+      : {};
+  const { error } = await supabase.from("companies").update({ ...colonnes, ...position }).eq("id", id);
   if (error) return { error: "L'enregistrement a échoué. Réessayez." };
   // La carte se reporte dans les lettres en préparation de l'entreprise (accord du patron du 16.11.2026). Retour sur la page de
   // l'entreprise, qui dit « Fiche enregistrée » et combien de lettres ont été complétées, ou que le report a échoué.

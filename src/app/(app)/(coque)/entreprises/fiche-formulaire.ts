@@ -91,8 +91,9 @@ function optionalInteger(value: string | null) {
 
 
 /**
- * Ce que l'enregistrement de la fiche écrit : la fiche lue, sans les champs de la carte. Une carte changée entre-temps (autre
- * onglet, autre personne) garde ainsi ses valeurs ; rien d'ancien ne repart chez les clients.
+ * La fiche lue, sans les six champs que porte la carte (CHAMPS_DE_LA_CARTE) : une carte changée entre-temps (autre onglet,
+ * autre personne) garde ses valeurs ; rien d'ancien ne repart chez les clients. La localité de base, que la carte remplit
+ * aussi quand elle est vide, n'est pas retirée ici : c'est ficheAEcrire qui ne l'écrit que si ce formulaire l'a changée.
  */
 export function ficheSansLaCarte(fiche: TablesInsert<"companies">): TablesUpdate<"companies"> {
   const copie: Record<string, unknown> = { ...fiche };
@@ -116,4 +117,22 @@ export function messageApresEnregistrement(params: { enregistree?: string | stri
   if (texteReprises) return texteReprises;
   const e = Array.isArray(params.enregistree) ? params.enregistree[0] : params.enregistree;
   return e === "1" ? "Fiche enregistrée." : null;
+}
+
+/** Nom du repère qui voyage avec le formulaire de la fiche : la localité de base telle qu'elle était à l'ouverture. */
+export const LOCALITE_A_L_OUVERTURE = "base_locality_initiale";
+
+/**
+ * Ce que l'enregistrement de la fiche écrit vraiment : la fiche sans la carte, et la localité de base seulement si ce
+ * formulaire l'a changée (comparée à sa valeur à l'ouverture). Une fiche restée ouverte dans un autre onglet ne remet donc
+ * jamais à vide une localité remplie entre-temps par la carte. Sans repère (ancien formulaire), la localité n'est écrite que
+ * si elle n'est pas vide : jamais effacée par un formulaire qui ne sait pas ce qu'elle valait.
+ */
+export function ficheAEcrire(fiche: TablesInsert<"companies">, formData: FormData): { colonnes: TablesUpdate<"companies">; localiteChangee: boolean } {
+  const colonnes = ficheSansLaCarte(fiche);
+  const nouvelle = (fiche.base_locality ?? "").trim();
+  const repere = formData.get(LOCALITE_A_L_OUVERTURE);
+  const localiteChangee = typeof repere === "string" ? nouvelle !== repere.trim() : nouvelle !== "";
+  if (!localiteChangee) delete colonnes.base_locality;
+  return { colonnes, localiteChangee };
 }

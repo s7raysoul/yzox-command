@@ -13,6 +13,7 @@ import { Avis } from "@/app/(app)/_outils/avis";
 import { CaseLigne, CasePastille, Legende } from "@/app/(app)/_outils/champs";
 import { PetitRepli } from "@/app/(app)/_outils/petit-repli";
 import type { CompanyFormState } from "./actions";
+import { LOCALITE_A_L_OUVERTURE } from "./fiche-formulaire";
 
 type Company = Tables<"companies">;
 
@@ -140,6 +141,9 @@ function FormulaireFiche({
               ))}
             </div>
           </fieldset>
+          {/* Repère, pas une valeur à écrire : la localité à l'ouverture. L'enregistrement ne l'écrit que si elle a changé ici
+              (une localité remplie entre-temps par la carte n'est jamais remise à vide). */}
+          {company && <input type="hidden" name={LOCALITE_A_L_OUVERTURE} value={company.base_locality ?? ""} />}
           <Champ label="Localité de base" name="base_locality" defaultValue={company?.base_locality ?? ""} autoComplete="off" aide="Commune ou numéro postal («&#160;Bulle&#160;» ou «&#160;1630&#160;») : le rayon part d'ici." />
           <Champ
             label="Rayon autour de la localité (km)"
