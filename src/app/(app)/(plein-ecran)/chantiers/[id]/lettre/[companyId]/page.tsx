@@ -7,6 +7,7 @@ import { joinFr } from "@/app/(app)/tri/labels";
 import { gardePourEntreprise } from "@/offers/create";
 import { jamaisTouchee, type LettreLue } from "@/offers/reecriture";
 import { letterDocument } from "@/contacts/letters";
+import { avecLaCivilite } from "@/contacts/mise-en-page";
 import { requireUser } from "@/lib/auth";
 import { longDate, todayZurich } from "@/lib/format";
 import { displayHeading } from "@/lib/sentence-case";
@@ -147,6 +148,7 @@ export default async function LettrePage({ params, searchParams }: Params) {
   const trousLettre = readiness?.holes_lettre ?? null;
   // La lettre postale telle que le PDF la met en page (même découpe : en-tête, destinataire, lieu et date, objet, paragraphes,
   // signature) ; elle est lue, jamais réécrite.
+  const communesDuChantier = project.commune ? [project.commune] : [];
   const postale = letterDocument(company, { name: draft.recipient_name, address: draft.recipient_address }, contenu.cover_letter, null, new Date());
   const enSuspens = etatEnvoi(draft);
   const destinataireEmail = draft.recipient_email?.trim() || null;
@@ -218,12 +220,14 @@ export default async function LettrePage({ params, searchParams }: Params) {
       telephone: draft.recipient_phone?.trim() || null,
       adresse: (draft.recipient_address ?? "").split("\n").map((l) => l.trim()).filter(Boolean),
     },
-    mail: { objet: contenu.email_subject, corps: contenu.email_body, signature: signatureBlock(company) },
+    // L'aperçu « telle qu'elle partira » applique la civilité choisie (« Madame Dupont, », la politesse suit) : la mise en page
+    // du développeur (avecLaCivilite), le texte gardé ne change pas.
+    mail: { objet: contenu.email_subject, corps: avecLaCivilite(contenu.email_body, draft.recipient_name, draft.recipient_civilite, communesDuChantier), signature: signatureBlock(company) },
     postale: {
       entete: { nom: postale.companyName, lignes: postale.companyLines },
       destinataire: postale.recipientLines,
       lieuDate: postale.place,
-      lettre: contenu.cover_letter,
+      lettre: avecLaCivilite(contenu.cover_letter, draft.recipient_name, draft.recipient_civilite, communesDuChantier),
       signature: postale.signature,
     },
     trous,
