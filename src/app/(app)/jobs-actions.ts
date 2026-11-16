@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { PRICE_BUCKET } from "@/estimates/library";
 import { ADMIN_ONLY, isAdmin, requireUser } from "@/lib/auth";
+import { refusHorsEquipe } from "@/lib/equipe";
 import { copyDossierPlans } from "@/dossiers/plans";
 import { MAX_DOSSIER_FILES, isDossierUpload } from "@/dossiers/process";
 import { startJob, type JobType } from "@/jobs/run";
@@ -21,7 +22,10 @@ export type JobStatus = { status: "queued" | "running" | "done" | "error"; messa
 const NEEDS_AI: JobType[] = ["dossier", "draft", "drafts", "followups", "architects", "estimate", "quote", "contact"];
 
 async function start(type: JobType, payload: Parameters<typeof startJob>[1]): Promise<JobStart> {
-  const { user } = await requireUser();
+  const { supabase, user } = await requireUser();
+  // La tâche est créée par la clé de service : un compte hors de l'équipe n'en lance aucune.
+  const refus = await refusHorsEquipe(supabase, user.id);
+  if (refus) return { error: refus };
   if (NEEDS_AI.includes(type) && !process.env.ANTHROPIC_API_KEY) return { error: "Clé API Anthropic manquante." };
   try {
     return { jobId: await startJob(type, payload, user.id) };
@@ -85,7 +89,10 @@ export async function startDossier(projectId: string, paths: string[]) {
 
 // Série de prix déjà déposée dans le stockage par le navigateur : <projet>/chiffrage/<uuid>/<nom du fichier>.
 export async function startEstimate(projectId: string, companyId: string, path: string) {
-  await requireUser();
+  const { supabase, user } = await requireUser();
+  // Un refus retire le fichier par la clé de service : un compte hors de l'équipe s'arrête ici, sans rien retirer.
+  const refus = await refusHorsEquipe(supabase, user.id);
+  if (refus) return { error: refus };
   const [folder, kind, unique, name, ...rest] = String(path ?? "").split("/");
   const validPath =
     UUID_RE.test(projectId) &&
@@ -151,6 +158,9 @@ export async function startQuotes(
   const folder = String(input?.folder ?? "");
   // Chemin vérifié avant tout : un dossier qui n'est pas celui de la première entreprise n'est jamais supprimé.
   if (ids.length === 0 || !isPlanFolder(ids[0], folder)) return { error: "Plans invalides : déposez-les à nouveau." };
+  // Avant la clé de service : le nettoyage final retirerait le dossier de plans même après un refus.
+  const refus = await refusHorsEquipe(supabase, user.id);
+  if (refus) return { error: refus };
   const admin = createAdminClient();
   const single = ids.length === 1;
   const copies: string[] = [];
