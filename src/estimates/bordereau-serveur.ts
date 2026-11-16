@@ -21,7 +21,7 @@ import { lectureDuChiffrage, type EstimatePosition } from "./positions";
 import { remplirBordereau, type BordereauRempli } from "./remplir";
 import { OFFRE_DEPOSEE_CHIFFRAGE, offreDeposee } from "./run";
 import { dateDuChiffrageReussi, etatDuChiffrage, lireDelaiDuChiffrage, texteDuDernierEchec, type EtatDuChiffrage } from "./reservation";
-import { SERIES_BUCKET, chiffrerLesOffres, choisirLaSerie, lireSerieRetenue, type Lancement } from "./series";
+import { LECTURE_IMPOSSIBLE, SERIES_BUCKET, chiffrerLesOffres, choisirLaSerie, lireSeriesEtChoix, serieRetenuePour, type Lancement } from "./series";
 
 // Le bordereau côté serveur (lot 4) : l'aperçu d'un chiffrage, la réponse du patron feuille par feuille, gardée avec le
 // chiffrage (estimates.confirmation), et le fichier rempli à la demande. La confirmation est TOUJOURS lue dans la base, jamais
@@ -139,22 +139,23 @@ export type EtatDuBordereau = {
 export const SERIE_PLUS_RECENTE = "Une série de prix plus récente est arrivée : choisissez laquelle chiffrer.";
 
 async function etatDuBordereau(admin: Client, c: ChiffrageLu): Promise<EtatDuBordereau> {
-  const [{ data: series }, retenue, delaiMs] = await Promise.all([
-    admin.from("dossier_series").select("id, name, lisible, choisie, choisie_le, deposee_le, project_id").eq("project_id", c.project_id),
-    lireSerieRetenue(admin, c.project_id),
-    lireDelaiDuChiffrage(admin),
-  ]);
-  const chiffree = (series ?? []).find((x) => x.id === c.serie_id) ?? null;
+  // Jugé pour l'entreprise du chiffrage (20261116250000) : SA série choisie, sa date de choix.
+  const [lu, delaiMs] = await Promise.all([lireSeriesEtChoix(admin, c.project_id), lireDelaiDuChiffrage(admin)]);
+  const series = lu?.series ?? [];
+  const choix = lu?.choix.get(c.company_id);
+  const retenue = lu ? serieRetenuePour(series, choix) : { refus: LECTURE_IMPOSSIBLE };
+  const chiffree = series.find((x) => x.id === c.serie_id) ?? null;
   const serieChiffree = chiffree
     ? { id: chiffree.id, nom: chiffree.name, deposeeLe: chiffree.deposee_le ?? null, chiffreeLe: dateDuChiffrageReussi({ lecture: c.lecture }) }
     : null;
   const serieRetenue = "serie" in retenue ? { id: retenue.serie.id, nom: retenue.serie.name } : null;
   // La même règle que la base (lettres_et_offres, « plus récente ») : une série lisible du chantier déposée après le choix de la
-  // série chiffrée (ou après son dépôt, si elle n'a pas été choisie) : un rectificatif peut-être, le patron choisit d'abord.
-  const depuis = chiffree ? Date.parse(chiffree.choisie ? (chiffree.choisie_le ?? chiffree.deposee_le) : chiffree.deposee_le) : NaN;
-  const plusRecente = chiffree !== null && (series ?? []).some((x) => x.lisible && x.id !== chiffree.id && Date.parse(x.deposee_le) > depuis);
-  // La série chiffrée n'est pas la retenue : une autre choisie depuis ; une série plus récente arrivée (même après un dépôt à
-  // part) ; ou plusieurs séries sans choix (sauf un dépôt à part du patron, s'il n'existe aucune série plus récente que lui).
+  // série chiffrée par cette entreprise (ou après son dépôt, si elle ne l'a pas choisie) : un rectificatif peut-être.
+  const depuis = chiffree ? Date.parse(choix?.serie_id === chiffree.id ? choix.choisie_le : chiffree.deposee_le) : NaN;
+  const plusRecente = chiffree !== null && series.some((x) => x.lisible && x.id !== chiffree.id && Date.parse(x.deposee_le) > depuis);
+  // La série chiffrée n'est pas la retenue : une autre choisie depuis par l'entreprise ; une série plus récente arrivée (même
+  // après un dépôt à part) ; ou plusieurs séries sans son choix (sauf un dépôt à part du patron, s'il n'existe aucune série plus
+  // récente que lui).
   const autreSerie =
     serieRetenue && serieRetenue.id !== c.serie_id
       ? AUTRE_SERIE
@@ -365,27 +366,32 @@ export async function relancerUnChiffrage(
 }
 
 /**
- * Choisir la série à chiffrer (choisirSerie) : la série est relue avec la session (l'équipe), le choix écrit par le serveur,
- * puis le chiffrage des offres en préparation est lancé. « Série choisie. » seulement si ce qui devait partir est parti.
+ * Choisir la série à chiffrer pour une entreprise (choisirSerie) : la série et l'offre sont relues avec la session (l'équipe),
+ * le choix écrit par serie_choisir (20261116250000, un choix par chantier et par entreprise), puis le chiffrage de CETTE
+ * entreprise seulement est lancé. « Série choisie. » seulement si ce qui devait partir est parti.
  */
 export async function choisirEtChiffrer(
   supabase: Client,
   admin: Client,
-  { projectId, serieId, lancer }: { projectId: string; serieId: string; lancer: (p: Lancement) => Promise<unknown> },
+  { projectId, serieId, companyId, lancer }: { projectId: string; serieId: string; companyId: string; lancer: (p: Lancement) => Promise<unknown> },
 ): Promise<{ error?: string; message?: string }> {
-  const { data: serie } = await supabase.from("dossier_series").select("id, project_id").eq("id", serieId).maybeSingle();
+  const [{ data: serie }, { data: offre }] = await Promise.all([
+    supabase.from("dossier_series").select("id, project_id").eq("id", serieId).maybeSingle(),
+    supabase.from("offer_drafts").select("id").eq("project_id", projectId).eq("company_id", companyId).eq("kind", "offre").maybeSingle(),
+  ]);
   if (!serie || serie.project_id !== projectId) return { error: "Série introuvable : rechargez la page." };
-  const choix = await choisirLaSerie(admin, projectId, serieId);
+  if (!offre) return { error: "Offre introuvable : rechargez la page." };
+  const choix = await choisirLaSerie(admin, projectId, serieId, companyId);
   if (choix.error) return { error: choix.error };
-  // Un geste du patron : il relance pour de bon, même une série déjà tentée (S4).
-  const lancement = await chiffrerLesOffres(admin, projectId, lancer, Date.now(), { geste: true }).catch((e) => journalDuChiffrage("Choisir la série", e));
+  // Un geste du patron : il relance pour de bon, même une série déjà tentée (S4) ; seulement le chiffrage de cette entreprise.
+  const lancement = await chiffrerLesOffres(admin, projectId, lancer, Date.now(), { geste: true, seulement: companyId }).catch((e) => journalDuChiffrage("Choisir la série", e));
   if (!lancement || lancement.echecs > 0) return { error: "Série choisie, mais le chiffrage n'a pas pu partir : relancez-le depuis la page de l'offre." };
   const { lances, aLaMain } = lancement;
   if (lances === 0 && aLaMain.length === 0) return { message: `Série choisie. ${lancement.refus ?? "Aucune offre en préparation n'est à chiffrer pour l'instant."}` };
   return {
     message: [
-      lances > 0 ? `Série choisie : ${lances > 1 ? `${lances} chiffrages lancés` : "le chiffrage est lancé"}.` : "Série choisie.",
-      aLaMain.length > 0 ? `${aLaMain.length} ${aLaMain.length > 1 ? "autres entreprises sont" : "autre entreprise est"} à chiffrer depuis la page de l'offre.` : null,
+      lances > 0 ? "Série choisie : le chiffrage est lancé." : "Série choisie.",
+      aLaMain.length > 0 ? "Le chiffrage est à lancer depuis la page de l'offre." : null,
     ]
       .filter(Boolean)
       .join(" "),

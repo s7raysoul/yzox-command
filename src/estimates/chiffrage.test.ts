@@ -39,7 +39,7 @@ const prixSaisi = (row: number, plus: Partial<EstimatePosition> = {}): EstimateP
 async function monde(plus: { estimates?: Ligne[]; offres?: Ligne[]; projet?: Ligne } = {}) {
   const fichier = await bordereauDEssai();
   const tables: Record<string, Ligne[]> = {
-    dossier_series: [{ id: "s1", project_id: P, path: "dossier-series/p1/u/serie.xlsx", name: "Série (Essai).xlsx", empreinte: "e".repeat(64), lisible: true, raison: null, choisie: false }],
+    dossier_series: [{ id: "s1", project_id: P, path: "dossier-series/p1/u/serie.xlsx", name: "Série (Essai).xlsx", empreinte: "e".repeat(64), lisible: true, raison: null, deposee_le: "2026-11-16T08:00:00.000Z" }],
     estimates: plus.estimates ?? [{ id: "e1", project_id: P, company_id: C, status: "done", error: null, positions: [prixSaisi(5)], total: 5400, updated_at: "t0", source_empreinte: "ancienne" }],
     offer_drafts: plus.offres ?? [{ project_id: P, company_id: C, kind: "offre", status: "brouillon", depose_le: null }],
     price_items: [{ id: "i1", company_id: C, cfc: "281", designation: "[Essai] Chape", unit: "m2", unit_price: 38 }],
@@ -210,12 +210,23 @@ test("S-e : chiffrage tout seul réservé avant de partir ; une fois par entrepr
   assert.equal((await chiffrerLesOffres(passe.admin, P, lancer)).lances, 0);
 });
 
-test("choisir la série : une seule choisie par chantier ; une série d'un autre chantier est refusée", async () => {
+test("choisir la série : un choix par chantier et par entreprise (serie_choisir) ; une série d'un autre chantier est refusée ; retirer", async () => {
   const { admin, tables } = await monde();
-  tables.dossier_series.push({ id: "s2", project_id: P, empreinte: "f".repeat(64), path: "y", name: "t.xlsx", lisible: true, choisie: false });
-  assert.deepEqual(await choisirLaSerie(admin, P, "s2"), {});
-  assert.deepEqual(tables.dossier_series.map((s) => s.choisie), [false, true]);
-  assert.deepEqual(await choisirLaSerie(admin, "p2", "s2"), { error: "Série introuvable : rechargez la page." });
+  tables.dossier_series.push({ id: "s2", project_id: P, empreinte: "f".repeat(64), path: "y", name: "t.xlsx", lisible: true, deposee_le: "2026-11-16T09:00:00.000Z" });
+  assert.deepEqual(await choisirLaSerie(admin, P, "s2", C), {});
+  assert.deepEqual(await choisirLaSerie(admin, P, "s1", "c2"), {});
+  assert.deepEqual(
+    (tables.dossier_series_choix ?? []).map((x) => [x.company_id, x.serie_id]),
+    [
+      [C, "s2"],
+      ["c2", "s1"],
+    ],
+    "deux entreprises, deux séries",
+  );
+  assert.deepEqual(await choisirLaSerie(admin, "p2", "s2", C), { error: "Série introuvable : rechargez la page." });
+  assert.deepEqual(await choisirLaSerie(admin, P, null, C), {});
+  assert.deepEqual((tables.dossier_series_choix ?? []).map((x) => x.company_id), ["c2"], "le choix de C retiré, celui de c2 reste");
+  assert.ok(!tables.dossier_series.some((x) => "choisie" in x), "plus rien n'est écrit sur dossier_series");
 });
 
 test("S4 : après un échec, « Relancer le chiffrage » (un geste du patron) relance vraiment, même une série déjà tentée", async () => {
@@ -292,7 +303,7 @@ test("S-1 / point 6 : un échec après un chiffrage réussi se dit en tête, dan
 test("M-3 : deux séries sans choix se disent ; une lecture ratée n'est jamais déguisée ; une exception du lancement est notée au journal", async () => {
   const { LECTURE_IMPOSSIBLE } = await import("./series");
   const deux = await monde();
-  deux.tables.dossier_series.push({ id: "s2", project_id: P, path: "x", name: "b.xlsx", empreinte: "f".repeat(64), lisible: true, choisie: false });
+  deux.tables.dossier_series.push({ id: "s2", project_id: P, path: "x", name: "b.xlsx", empreinte: "f".repeat(64), lisible: true, deposee_le: "2026-11-16T09:00:00.000Z" });
   const lancer = async () => undefined;
   assert.deepEqual(await relancerUnChiffrage(deux.admin, deux.admin, { projectId: P, companyId: C, lancer }), {
     error: "Deux séries de prix dans le dossier : choisissez d'abord laquelle chiffrer.",
