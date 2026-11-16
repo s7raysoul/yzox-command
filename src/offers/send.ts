@@ -72,8 +72,10 @@ export async function draftSendBlocker(supabase: SupabaseClient<Database>, draft
     return null;
   }
   // Aucune ligne : le brouillon n'est plus ouvert (draft_readiness ne lit que « brouillon » et « prêt »).
-  const { data: draft } = await supabase.from("offer_drafts").select("status").eq("id", draftId).maybeSingle();
+  // Une offre déposée (offre_deposer) n'y est plus non plus : elle n'est pas écartée.
+  const { data: draft } = await supabase.from("offer_drafts").select("status, depose_le").eq("id", draftId).maybeSingle();
   if (!draft) return "Brouillon introuvable.";
+  if (draft.depose_le) return "Cette offre est déposée.";
   return draft.status === "envoye" ? "Ce brouillon est déjà parti." : "Ce brouillon a été écarté.";
 }
 

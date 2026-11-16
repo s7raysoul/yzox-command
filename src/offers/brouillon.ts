@@ -185,8 +185,12 @@ export async function enregistrerBrouillon(
  * Pourquoi une offre ne s'écarte pas, en disant vrai : disparue, envoi en cours ou non confirmé, déjà partie, déjà écartée ;
  * null : elle est encore ouverte.
  */
-function refusEcarter(d: { status: string; sent_at: string | null; send_error: string | null } | null): string | null {
+/** Refus d'écarter une offre déposée (offre_deposer) : le dépôt se retire d'abord (offre_retirer_depot). */
+export const OFFRE_DEPOSEE_ECARTER = "L'offre de cette entreprise est déposée : retirez d'abord le dépôt.";
+
+function refusEcarter(d: { status: string; sent_at: string | null; send_error: string | null; depose_le?: string | null } | null): string | null {
   if (!d) return DISPARUE;
+  if (d.depose_le) return OFFRE_DEPOSEE_ECARTER;
   const marquee = refusMarquee(d);
   if (marquee) return marquee;
   if (d.status === "ignore") return "Déjà écartée.";
@@ -197,15 +201,18 @@ function refusEcarter(d: { status: string; sent_at: string | null; send_error: s
 /** Écarte un brouillon (il quitte « À valider » sans être envoyé) ; jamais une offre marquée. */
 export async function ecarterBrouillon(supabase: Client, draftId: string): Promise<Etat> {
   if (!UUID_RE.test(draftId)) return { error: "Brouillon introuvable." };
-  const { data: draft } = await supabase.from("offer_drafts").select("status, sent_at, send_error").eq("id", draftId).maybeSingle();
+  const { data: draft } = await supabase.from("offer_drafts").select("status, sent_at, send_error, depose_le").eq("id", draftId).maybeSingle();
   const avant = refusEcarter(draft);
   if (avant || !draft) return { error: avant ?? DISPARUE };
-  // Seulement un brouillon encore ouvert : jamais une offre partie (ni une offre déjà écartée).
-  const { data, error } = await memeErreur(supabase.from("offer_drafts").update({ status: "ignore" }).eq("id", draftId).in("status", ["brouillon", "pret"]), draft.send_error).select("id");
+  // Seulement un brouillon encore ouvert : jamais une offre partie, déjà écartée ou déposée entre-temps.
+  const { data, error } = await memeErreur(
+    supabase.from("offer_drafts").update({ status: "ignore" }).eq("id", draftId).in("status", ["brouillon", "pret"]).is("depose_le", null),
+    draft.send_error,
+  ).select("id");
   if (error) return { error: "Impossible d'écarter ce brouillon." };
   if (data?.length) return { message: "Écarté." };
   // Rien d'écrit : on relit l'offre pour dire ce qui s'est vraiment passé entre-temps.
-  const { data: apres } = await supabase.from("offer_drafts").select("status, sent_at, send_error").eq("id", draftId).maybeSingle();
+  const { data: apres } = await supabase.from("offer_drafts").select("status, sent_at, send_error, depose_le").eq("id", draftId).maybeSingle();
   return { error: refusEcarter(apres) ?? CHANGEE };
 }
 

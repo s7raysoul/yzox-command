@@ -527,3 +527,18 @@ test("relance : une date déjà prévue mais passée ne reste pas à l'envoi, la
   await sendSavedDraft(fauxClient(prevue), "d1", { envoyer: async () => undefined });
   assert.equal(prevue[0].next_action_on, avenir);
 });
+
+test("draftSendBlocker : une offre déposée n'est pas « écartée »", async () => {
+  const { draftSendBlocker } = await import("./send");
+  const sans = (ligne: Ligne) =>
+    ({
+      rpc: async () => ({ data: [], error: null }),
+      from: () => {
+        const b = { select: () => b, eq: () => b, maybeSingle: async () => ({ data: ligne, error: null }) };
+        return b;
+      },
+    }) as never;
+  assert.equal(await draftSendBlocker(sans({ status: "pret", depose_le: "2026-11-15T10:00:00.000Z" }), "d1"), "Cette offre est déposée.");
+  assert.equal(await draftSendBlocker(sans({ status: "ignore", depose_le: null }), "d1"), "Ce brouillon a été écarté.");
+  assert.equal(await draftSendBlocker(sans({ status: "envoye", depose_le: null }), "d1"), "Ce brouillon est déjà parti.");
+});

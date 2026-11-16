@@ -459,3 +459,14 @@ test("ancien éditeur : « Responsable », une relance posée ailleurs ne bloque
   Object.assign(lignes[0], { assigned_to: "u-essai", next_action_on: "2026-12-01", updated_at: "2026-11-16T10:00:00.000Z" });
   assert.equal((await enregistrerBrouillon(fauxClient(lignes), ID, avecEtat(lu, { intent: "save", status: "pret", ...A }))).resultat?.message, "Enregistré.");
 });
+
+test("écarter une offre déposée : refusé, « retirez d'abord le dépôt » ; déposée entre la lecture et l'écriture : rien n'est écrit", async () => {
+  const { OFFRE_DEPOSEE_ECARTER } = await import("./brouillon");
+  const deposee = [offre({ kind: "offre", status: "pret", depose_le: "2026-11-15T10:00:00.000Z", depose_par: "simap" })];
+  assert.deepEqual(await ecarterBrouillon(fauxClient(deposee), ID), { error: OFFRE_DEPOSEE_ECARTER });
+  assert.equal(deposee[0].status, "pret");
+  const pendant = [offre({ kind: "offre", status: "pret", depose_le: null })];
+  const client = fauxClient(pendant, () => Object.assign(pendant[0], { depose_le: "2026-11-16T10:00:00.000Z" }));
+  assert.deepEqual(await ecarterBrouillon(client, ID), { error: OFFRE_DEPOSEE_ECARTER });
+  assert.equal(pendant[0].status, "pret");
+});
