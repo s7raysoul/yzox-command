@@ -25,7 +25,7 @@ import { canalDeLaLettre, departDeLaLettre, enveloppeHorsEmail, gesteHorsEmail }
 import type { OfferContent, OfferKind } from "@/offers/draft";
 import { ecritsDeLaRelance, refusDesCrochets, textesQuiPartent } from "@/offers/crochets";
 import { outgoingEmail, signatureBlock } from "@/offers/emails";
-import { feuVert, feuilleHref, ficheHref, missingLine, phraseFeuille, phraseWord, trousHref, trousLabel, type ReadinessRow } from "@/offers/readiness";
+import { feuVert, feuilleHref, ficheHref, missingLine, phraseFeuille, phraseWord, trousHref, trousLabel, trousQuiRetiennent, type ReadinessRow } from "@/offers/readiness";
 import { sentLabel } from "@/quotes/channel";
 import { ACCEPT_LINK_MARKER, fillAcceptLink } from "@/quotes/email";
 import { followUpAcceptUrl } from "@/quotes/signals";
@@ -41,6 +41,7 @@ import { DraftReturnCheck } from "./draft-return-check";
 import { FeuVert } from "./feu-vert";
 import { FollowUpItem } from "./followup-item";
 import { FollowUpsButton } from "./followups-button";
+import { RelanceEnSuspens } from "./followup-suspens";
 import { LetterCard, type Letter, type LetterGesture } from "./letter-card";
 import { ENVOI_EN_COURS, etatEnvoi, texteEnvoi } from "@/offers/texte-envoi";
 
@@ -163,14 +164,15 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
   // Les envois en cours ou non confirmés, lus à part : un envoi non confirmé ancien reste visible, quels que soient les
   // derniers envois.
   const suspensQuery = envoisQuery().eq("send_error", ENVOI_EN_COURS);
-  const followUpsQuery = supabase
-    .from("follow_ups")
-    .select(
-      "id, reason, quote_id, subject, body, recipient_email, send_error, offer_drafts(project_id, company_id, sent_at, assigned_to, profiles(full_name), projects(title, description, nature, commune, decision_on, project_analyses(summary)), project_contacts(company_ids)), quotes(company_id, title, client_name, sent_at, sent_channel)",
-      { count: "exact" },
-    )
-    .eq("status", "a_valider");
+  const SELECT_RELANCE =
+    "id, reason, quote_id, subject, body, recipient_email, status, sent_at, send_error, offer_drafts(project_id, company_id, sent_at, assigned_to, profiles(full_name), projects(title, description, nature, commune, decision_on, project_analyses(summary)), project_contacts(company_ids)), quotes(company_id, title, client_name, sent_at, sent_channel)";
+  const followUpsQuery = supabase.from("follow_ups").select(SELECT_RELANCE, { count: "exact" }).eq("status", "a_valider");
+  // Les relances réservées pour l'envoi mais jamais confirmées (« envoyée » avec la marque) : elles ne sont pas parties, elles
+  // ont leur liste, avec « Oui, elle est partie » et « Renvoyer » (lettres et devis).
+  const relancesSuspensQuery = supabase.from("follow_ups").select(SELECT_RELANCE).eq("status", "envoye").eq("send_error", ENVOI_EN_COURS);
   // Le filtre d'une jointure facultative ne vide que la jointure : on garde ensuite les relances dont l'une reste remplie.
+  const lesMiennes = <Q extends typeof relancesSuspensQuery>(q: Q): Q =>
+    mine ? (q.eq("offer_drafts.assigned_to", user.id).eq("quotes.created_by", user.id).or("offer_drafts.not.is.null,quotes.not.is.null") as Q) : q;
   const relancesQuery = mine
     ? followUpsQuery
         .eq("offer_drafts.assigned_to", user.id)
@@ -184,6 +186,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
     { data: sentRows },
     { data: suspensRows },
     { data: followUpRows, count: followUpCount },
+    { data: relancesSuspensRows },
     { data: companyRows },
     members,
     withMail,
@@ -197,6 +200,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
     (mine ? sentQuery.eq("assigned_to", user.id) : sentQuery).order("sent_at", { ascending: false, nullsFirst: false }).limit(appareil ? ENVOYES_LUS : ENVOYES),
     (mine ? suspensQuery.eq("assigned_to", user.id) : suspensQuery).order("sent_at", { ascending: true }).limit(200),
     relancesQuery.order("created_at", { ascending: false }).limit(appareil ? RELANCES_LUES : RELANCES),
+    lesMiennes(relancesSuspensQuery).order("sent_at", { ascending: true }).limit(200),
     // Entreprises, actives ou non : sceaux (lettres avec voisines), signature du texte qui partirait, manques de la fiche.
     supabase.from("companies").select("*").order("name"),
     memberOptions(supabase),
@@ -207,13 +211,12 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
   const entreprise = choix?.id ?? null;
   const [{ data: pending }, { count: mineCount }, contacts] = entreprise === appareil ? lusSurAppareil : await parEntreprise(entreprise);
   // Relance d'un envoi : son entreprise ou celles de son message commun ; d'un devis : l'entreprise du devis.
-  const followUps = entreprise
-    ? (followUpRows ?? []).filter((f) =>
-        f.quotes
-          ? f.quotes.company_id === entreprise
-          : f.offer_drafts != null && (f.offer_drafts.company_id === entreprise || (f.offer_drafts.project_contacts?.company_ids.includes(entreprise) ?? false)),
-      )
-    : (followUpRows ?? []).slice(0, RELANCES);
+  const deLEntreprise = (f: NonNullable<typeof followUpRows>[number]) =>
+    f.quotes
+      ? f.quotes.company_id === entreprise
+      : f.offer_drafts != null && (f.offer_drafts.company_id === entreprise || (f.offer_drafts.project_contacts?.company_ids.includes(entreprise ?? "") ?? false));
+  const followUps = entreprise ? (followUpRows ?? []).filter(deLEntreprise) : (followUpRows ?? []).slice(0, RELANCES);
+  const relancesEnSuspens = (relancesSuspensRows ?? []).filter((f) => (f.offer_drafts || f.quotes) && (!entreprise || deLEntreprise(f)));
   const pourEntreprise = <T extends { company_id: string; project_contacts: { company_ids: string[] } | null }>(lignes: T[]) =>
     entreprise ? lignes.filter((d) => d.company_id === entreprise || (d.project_contacts?.company_ids.includes(entreprise) ?? false)) : lignes;
   // « Envoyés récemment » : les envois confirmés seulement ; les envois en suspens ont leur liste (suspensRows, sans limite des 20).
@@ -262,7 +265,8 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
     const horsEmail = canal === "courrier" || canal === "telephone";
     const lignes = horsEmail ? enveloppeHorsEmail(d) : null;
     // Lettre par la poste : seuls comptent les trous de la lettre (l'e-mail ne partira pas).
-    const trous = canal === "courrier" ? placeholderCount(content.cover_letter) : row.holes;
+    // Les passages qui retiennent le départ (holes_depart) ; sans eux (base d'avant), pour la poste, ceux de la lettre seule.
+    const trous = typeof row.holes_depart === "number" ? row.holes_depart : canal === "courrier" ? placeholderCount(content.cover_letter) : row.holes;
     // L'enveloppe d'une lettre vivante sans adresse dit déjà « Destinataire à trouver » : la ligne « Il manque » ne le répète pas.
     const line = missingLine({ ...row, canal }, { projectId: d.project_id, companyId: d.company_id, enveloppe: (vivante && !d.recipient_email?.trim()) || horsEmail });
 
@@ -361,7 +365,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
       : view === "questions"
         ? row.questions_ready && !row.letter_ready
         : view === "trous"
-          ? row.holes > 0 && canLeave(row)
+          ? trousQuiRetiennent(row) > 0 && canLeave(row)
           : view === null;
   const shown = letters.filter((l) => inView(l.row));
   // Lettres groupées par entreprise (entreprises par nom) ; dans chacune, prêtes, puis questions prêtes, puis les autres,
@@ -389,7 +393,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
         const companyId = f.offer_drafts?.company_id ?? f.quotes?.company_id;
         const company = companyId ? companyById.get(companyId) : undefined;
         // Un crochet resté dans la relance ou la signature : pas de lien de messagerie (l'envoi est refusé aussi).
-        if (!f.recipient_email || !company || withMail.has(company.id) || refusDesCrochets(ecritsDeLaRelance(f.subject, f.body, ACCEPT_LINK_MARKER), signatureBlock(company))) return [];
+        if (!f.recipient_email || !company || withMail.has(company.id) || refusDesCrochets(ecritsDeLaRelance(f.subject, f.body, f.quote_id ? ACCEPT_LINK_MARKER : null), signatureBlock(company))) return [];
         return [
           (async () => {
             const body = f.quote_id ? fillAcceptLink(f.body, await followUpAcceptUrl(f.quote_id)) : f.body;
@@ -526,6 +530,36 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
             action={relances.length > 0 || mine ? <FollowUpsButton /> : undefined}
             flush
           >
+            {relancesEnSuspens.length > 0 && (
+              <div className="border-b border-line">
+                <p className="px-5 pt-3 text-small font-medium text-muted lg:px-6">Envois en cours ou non confirmés : pas encore partis</p>
+                <ul className={listClass}>
+                  {relancesEnSuspens.map((f) => {
+                    const draft = f.offer_drafts;
+                    const quote = f.quotes;
+                    const companyId = draft?.company_id ?? quote?.company_id;
+                    const title = quote ? quote.title : draft?.projects ? displayHeading(draft.projects, { fallback: "Projet" }) : "Projet";
+                    const href = quote ? `/entreprises/${quote.company_id}/devis/${f.quote_id}` : draft ? `/projets/${draft.project_id}/offre/${draft.company_id}?depuis=a-valider` : "/a-valider";
+                    return (
+                      <RelanceEnSuspens key={f.id} followUpId={f.id} etat={etatEnvoi(f) ?? "en_cours"} recipient={f.recipient_email}>
+                        <Link href={href} className="line-clamp-2 font-medium text-fg hover:text-accent hover:underline">
+                          {quote ? `Relance du devis : ${title}` : `Relance : ${title}`}
+                        </Link>
+                        <Meta>
+                          <MetaItem kind="company" marks={markOf(companyId)}>
+                            {companyId ? companyById.get(companyId)?.name : null}
+                          </MetaItem>
+                          <MetaItem kind="email" title="Destinataire">
+                            {f.recipient_email}
+                          </MetaItem>
+                          <MetaItem kind="date">{f.sent_at && `Réservée ${relativeDateTime(f.sent_at, today)}`}</MetaItem>
+                        </Meta>
+                      </RelanceEnSuspens>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
             {relances.length > 0 ? (
               <ul className={listClass}>
                 {relances.map((f) => {
@@ -695,8 +729,8 @@ async function EnTeteAValider({
   const feuVertItems = feuVert(rows, companies, withMail, { trous: counts.profile_holes, lettres: counts.profile_holes_drafts, entreprise });
   const draftsLettres = mine ? rows.filter((r) => r.letter_ready).length : counts.drafts_letters_ready;
   const draftsQuestions = mine ? rows.filter((r) => r.questions_ready && !r.letter_ready).length : counts.drafts_questions_ready;
-  const draftsHoles = mine ? rows.filter(canLeave).reduce((sum, r) => sum + r.holes, 0) : counts.drafts_holes;
-  const draftsWithHoles = mine ? rows.filter((r) => canLeave(r) && r.holes > 0).length : counts.drafts_with_holes;
+  const draftsHoles = mine ? rows.filter(canLeave).reduce((sum, r) => sum + trousQuiRetiennent(r), 0) : counts.drafts_holes;
+  const draftsWithHoles = mine ? rows.filter((r) => canLeave(r) && trousQuiRetiennent(r) > 0).length : counts.drafts_with_holes;
   const lettresPretes = draftsLettres + counts.contacts_ready_clean;
   const trous = draftsHoles + counts.contacts_holes;
   const lettresTrouees = draftsWithHoles + counts.contacts_with_holes;

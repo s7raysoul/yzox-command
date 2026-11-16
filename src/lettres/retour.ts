@@ -1,0 +1,25 @@
+// La flèche de retour ramène d'où l'on vient (lot 4, étape 4, G12), module pur : un écran ouvert depuis un autre reçoit
+// « ?retour=<chemin> » ; seul un chemin de l'application est accepté (jamais une autre adresse).
+
+/** Le chemin de retour s'il est sûr (« /chantiers/… », sans « // » ni « \ ») ; null sinon. */
+export function retourSur(valeur: string | string[] | undefined | null): string | null {
+  const v = Array.isArray(valeur) ? valeur[0] : valeur;
+  if (typeof v !== "string" || !v.startsWith("/") || v.startsWith("//") || v.includes("\\") || v.length > 300) return null;
+  return /^\/(chantiers|lettres-a-imprimer|lettres-et-offres|carte-entreprise|entreprises)(\/|\?|$)/.test(v) ? v : null;
+}
+
+/** Le nom de l'écran de retour, pour la flèche (« la lettre », « l'offre »). */
+export function nomRetour(chemin: string): string {
+  if (/^\/chantiers\/[^/]+\/lettre\//.test(chemin)) return "la lettre";
+  if (/^\/chantiers\/[^/]+\/offre\//.test(chemin)) return "l'offre";
+  if (chemin.startsWith("/chantiers/")) return "le chantier";
+  if (chemin.startsWith("/lettres-a-imprimer")) return "les lettres à imprimer";
+  if (chemin.startsWith("/lettres-et-offres")) return "la liste";
+  if (chemin.startsWith("/carte-entreprise")) return "la carte";
+  return "la page d'avant";
+}
+
+/** Ajoute « retour=<chemin> » à un lien. */
+export function avecRetour(href: string, retour: string): string {
+  return `${href}${href.includes("?") ? "&" : "?"}retour=${encodeURIComponent(retour)}`;
+}

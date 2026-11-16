@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/lib/database.types";
 import { UUID_RE } from "@/lib/validation";
 import type { OfferContent } from "./draft";
-import { CHAMP_LABELS, PLACEHOLDER_RE, remplirTrou, type TrouChamp } from "./holes";
+import { CHAMP_LABELS, passagesACompleter, remplirTrou, type TrouChamp } from "./holes";
 
 // Remplir un trou d'un brouillon, sans Next (l'action fillHole l'appelle, puis revalide) ; les tests l'appellent avec un faux
 // client.
@@ -12,12 +12,15 @@ export type ResultatTrou = { error?: string; message?: string; restants?: number
 
 // Un libellé de trou va jusqu'à 435 caractères dans la base : le jeton et la réponse sont bornés bien au-delà.
 const MAX_TEXTE = 2000;
-const JETON_SEUL_RE = new RegExp(`^(?:${PLACEHOLDER_RE.source})$`, "i");
-const JETON_DEDANS_RE = new RegExp(PLACEHOLDER_RE.source, "i");
+/** Le texte est un seul passage à compléter, tout entier. */
+const jetonSeul = (t: string) => {
+  const p = passagesACompleter(t);
+  return p.length === 1 && p[0].at === 0 && p[0].jeton === t;
+};
 
 /**
  * « Trou par trou » : remplit un passage à compléter d'un brouillon ouvert (tout crochet que la base rend : « [à compléter :
- * …] », « [Nom du signataire] », « [Téléphone] » ; même motif, PLACEHOLDER_RE) avec la réponse, ou retire un trou de signature
+ * …] », « [Nom du signataire] », « [Téléphone] » ; même règle, passagesACompleter) avec la réponse, ou retire un trou de signature
  * (retirer : l'e-mail et la lettre ajoutent déjà la signature de la fiche). Le trou est désigné comme dans draft_holes
  * (champ, indice, rang, jeton) ; le contenu n'est écrit que s'il n'a pas changé depuis sa lecture (updated_at).
  * restants : trous du brouillon après l'écriture, relus dans draft_holes.
@@ -41,7 +44,7 @@ export async function remplirUnTrou(
     typeof trou.jeton !== "string" ||
     trou.jeton.length > MAX_TEXTE ||
     !trou.jeton.startsWith("[") ||
-    !JETON_SEUL_RE.test(trou.jeton)
+    !jetonSeul(trou.jeton)
   ) {
     return { error: "Trou introuvable : rechargez la page." };
   }
@@ -51,7 +54,7 @@ export async function remplirUnTrou(
     if (!reponse) return { error: "Écrivez la réponse." };
     if (reponse.length > MAX_TEXTE) return { error: "La réponse est trop longue (2'000 caractères au plus)." };
   }
-  if (JETON_DEDANS_RE.test(reponse)) return { error: "Écrivez la réponse, pas un nouveau trou." };
+  if (passagesACompleter(reponse).length > 0) return { error: "Écrivez la réponse, pas un nouveau trou." };
   const cible = { champ, indice, rang: trou.rang, jeton: trou.jeton };
 
   if (retirer) {

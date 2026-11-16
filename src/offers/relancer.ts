@@ -1,8 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { contactMailto } from "@/contacts/content";
-import { confirmFollowUpSent, sendFollowUp } from "@/followups/send";
+import { confirmFollowUpSent, refusCrochetsDeRelance, sendFollowUp } from "@/followups/send";
 import type { Database } from "@/lib/database.types";
-import { ACCEPT_LINK_MARKER } from "@/quotes/email";
 import { ecritsDeLaRelance, refusDesCrochets } from "./crochets";
 import { ENVOI_EN_COURS, etatEnvoi } from "./texte-envoi";
 import { signatureBlock } from "./emails";
@@ -61,7 +60,7 @@ export async function relanceDeLaLettre(supabase: Client, draftId: string, envoi
   if (error) return { error: "Lecture de la relance impossible : réessayez." };
   const relance = f ? { id: f.id, objet: f.subject, texte: f.body, destinataire: f.recipient_email, raison: f.reason, proposeeLe: f.created_at } : null;
   let lienMessagerie: EtatRelance["lienMessagerie"] = null;
-  if (relance && parEmail && d.companies && !envoiRegle(d.company_id) && !refusDesCrochets(ecritsDeLaRelance(relance.objet, relance.texte, ACCEPT_LINK_MARKER), signatureBlock(d.companies))) {
+  if (relance && parEmail && d.companies && !envoiRegle(d.company_id) && !refusDesCrochets(ecritsDeLaRelance(relance.objet, relance.texte, null), signatureBlock(d.companies))) {
     // Comme sendFollowUp : le texte, puis la signature de l'entreprise.
     const texte = `${relance.texte}\n\n${signatureBlock(d.companies)}`;
     const lien = contactMailto(relance.destinataire, relance.objet, texte);
@@ -95,8 +94,7 @@ export async function envoyerRelanceDeLaLettre(
   if (!f || f.draft_id !== draftId) return { error: "Relance introuvable." };
   // « Oui, elle est partie » : rien ne part.
   if (geste === "confirmer") return confirmFollowUpSent(supabase, followUpId);
-  const crochets = await refusCrochetsDeLaRelance(supabase, followUpId);
-  if (crochets) return { error: crochets };
+  // Le refus des crochets est fait par sendFollowUp, sur le texte qu'il vient de lire.
   return sendFollowUp(supabase, followUpId, { renvoi: geste === "renvoyer" });
 }
 
@@ -107,10 +105,10 @@ export async function envoyerRelanceDeLaLettre(
 export async function refusCrochetsDeLaRelance(supabase: Client, followUpId: string): Promise<string | null> {
   const { data: f } = await supabase
     .from("follow_ups")
-    .select("subject, body, offer_drafts(companies(*)), quotes(companies(*))")
+    .select("subject, body, quote_id, offer_drafts(companies(*)), quotes(companies(*))")
     .eq("id", followUpId)
     .maybeSingle();
   if (!f) return null;
   const company = f.offer_drafts?.companies ?? f.quotes?.companies ?? null;
-  return refusDesCrochets(ecritsDeLaRelance(f.subject, f.body, ACCEPT_LINK_MARKER), company ? signatureBlock(company) : null);
+  return refusCrochetsDeRelance(f, company ? signatureBlock(company) : null);
 }

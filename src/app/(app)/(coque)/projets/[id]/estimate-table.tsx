@@ -13,6 +13,8 @@ import { updateEstimatePrices } from "./estimate-actions";
 
 /** Position allégée envoyée au navigateur (textes raccourcis). */
 export type EstimateRow = {
+  /** La clé stable du poste (feuille et ligne) : le prix saisi se rattache à elle, jamais au rang. */
+  cle: string;
   row: number;
   position: string | null;
   designation: string;
@@ -67,6 +69,8 @@ export function EstimateTable({
       }}
       className="min-w-0 space-y-4"
     >
+      {/* La date d'enregistrement du chiffrage affiché : s'il a été refait entre-temps, rien n'est écrit. */}
+      <input type="hidden" name="lu" value={updatedAt} />
       <dl className="grid divide-y divide-line rounded-row border border-line sm:grid-cols-3 sm:divide-x sm:divide-y-0">
         <div className="min-w-0 px-4 py-3">
           <dt className="text-small text-muted">Retrouvées dans la bibliothèque</dt>
@@ -75,15 +79,15 @@ export function EstimateTable({
           </dd>
         </div>
         <div className="min-w-0 px-4 py-3">
-          <dt className="text-small text-muted">Positions sans prix</dt>
-          {/* Positions à chiffrer : le triangle « à vérifier », comme sur leurs lignes. */}
+          <dt className="text-small text-muted">Postes sans prix</dt>
+          {/* Postes à chiffrer : le triangle « à vérifier », comme sur leurs lignes. */}
           <dd className="mt-0.5 flex items-center gap-1.5 font-display text-[22px] leading-8 text-fg tabular-nums">
             {missing > 0 && <TriangleAlert className="size-5 text-accent" aria-hidden />}
             {missing}
           </dd>
         </div>
         <div className="min-w-0 px-4 py-3">
-          <dt className="text-small text-muted">Total des positions chiffrées</dt>
+          <dt className="text-small text-muted">Total des postes chiffrés</dt>
           <dd className="mt-0.5 font-display text-[22px] leading-8 text-fg tabular-nums">CHF {formatAmount(total ?? 0)}</dd>
         </div>
       </dl>
@@ -91,11 +95,11 @@ export function EstimateTable({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <label className="flex min-h-10 cursor-pointer items-center gap-2.5 text-fg-2">
           <input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} className={checkClass} />
-          Seulement les positions sans prix
+          Seulement les postes sans prix
         </label>
         <a href={`/api/estimations/${estimateId}/xlsx`} className={buttonClass({ variant: "secondary", size: "sm" })}>
           <Download aria-hidden />
-          Télécharger en Excel
+          Télécharger la feuille de travail
         </a>
       </div>
 
@@ -129,10 +133,10 @@ export function EstimateTable({
           </thead>
           {/* Clé = date d'enregistrement : les champs reprennent les valeurs du serveur après chaque enregistrement. */}
           <tbody key={updatedAt} className="divide-y divide-line tabular-nums">
-            {rows.map((r, i) => {
+            {rows.map((r) => {
               const unpriced = r.unitPrice === null;
               return (
-                <tr key={i} className={cn("align-top", onlyMissing && !unpriced && "hidden")}>
+                <tr key={r.cle} className={cn("align-top", onlyMissing && !unpriced && "hidden")}>
                   {/* Ligne sans prix « à vérifier » : bande tiretée au bord et triangle (la bande est dans la cellule : une ligne de
                       tableau positionnée n'est pas lue partout). */}
                   <td className="relative py-2.5 pr-2 pl-4 whitespace-nowrap text-fg-2">
@@ -147,9 +151,10 @@ export function EstimateTable({
                       {r.position ?? <span className="text-muted">l. {r.row}</span>}
                     </span>
                   </td>
-                  <td className="max-w-md min-w-64 px-2 py-2.5">
+                  {/* La désignation passe à la ligne, en entier (étape 4, G11). */}
+                  <td className="min-w-64 px-2 py-2.5">
                     {r.context && <p className="line-clamp-1 text-micro text-muted">{r.context}</p>}
-                    <p className="line-clamp-3 text-fg">{r.designation}</p>
+                    <p className="text-fg [overflow-wrap:anywhere]">{r.designation}</p>
                     {r.itemLabel && (
                       <p className="mt-0.5 line-clamp-2 text-micro text-muted">
                         Bibliothèque : {r.itemLabel}
@@ -163,10 +168,10 @@ export function EstimateTable({
                   <td className="px-2 py-2.5 whitespace-nowrap text-fg-2">{r.unit ?? "—"}</td>
                   <td className="px-2 py-1.5 text-right">
                     <input
-                      name={`price_${i}`}
+                      name={`price_${r.cle}`}
                       inputMode="decimal"
-                      aria-label={`Prix unitaire, position ${r.position ?? `ligne ${r.row}`}`}
-                      defaultValue={r.unitPrice ?? ""}
+                      aria-label={`Prix unitaire, poste ${r.position ?? `ligne ${r.row}`}`}
+                      defaultValue={prixAffiche(r.unitPrice)}
                       placeholder="à chiffrer"
                       className={priceInputClass}
                     />
@@ -197,4 +202,10 @@ export function EstimateTable({
       {state?.error && !pending && <FormMessage>{state.error}</FormMessage>}
     </form>
   );
+}
+
+/** « 2.80 » plutôt que « 2.8 » (deux décimales) ; un prix plus fin reste tel quel, pour ne jamais l'arrondir en enregistrant. */
+export function prixAffiche(prix: number | null): string {
+  if (prix === null) return "";
+  return Number.isInteger(Math.round(prix * 100 * 1e6) / 1e6) ? prix.toFixed(2) : String(prix);
 }

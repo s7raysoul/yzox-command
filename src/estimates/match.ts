@@ -44,7 +44,15 @@ Règles :
 - Le texte entre crochets au début d'une position est le titre de son chapitre : il aide à comprendre la position.`;
 
 type Usage = { input: number; output: number };
-type Match = { matched_item_id: string | null; item_label: string | null; unit_price: number | null; confidence: Confidence | null; note: string | null };
+type Match = {
+  matched_item_id: string | null;
+  item_label: string | null;
+  /** L'unité de l'article (gardée : le bordereau n'est rempli que si c'est celle du poste). */
+  item_unit: string | null;
+  unit_price: number | null;
+  confidence: Confidence | null;
+  note: string | null;
+};
 
 function clip(text: string, max: number) {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
@@ -106,7 +114,7 @@ async function matchChunk(client: Anthropic, system: string, items: PriceItem[],
     const id = /^P(\d+)$/.exec((m.item ?? "").trim());
     const item = id ? items[Number(id[1]) - 1] : undefined;
     if (!item) {
-      matches.set(index, { matched_item_id: null, item_label: null, unit_price: null, confidence: null, note });
+      matches.set(index, { matched_item_id: null, item_label: null, item_unit: null, unit_price: null, confidence: null, note });
       continue;
     }
     // Garde-fou : deux unités connues et différentes (m2 contre m3) ne se rapprochent jamais.
@@ -116,6 +124,7 @@ async function matchChunk(client: Anthropic, system: string, items: PriceItem[],
       matches.set(index, {
         matched_item_id: null,
         item_label: null,
+        item_unit: null,
         unit_price: null,
         confidence: null,
         note: `Unité différente : ${chunk[index].unit} dans la série, ${item.unit} dans la bibliothèque (« ${clip(item.designation, 60)} »).`,
@@ -125,6 +134,7 @@ async function matchChunk(client: Anthropic, system: string, items: PriceItem[],
     matches.set(index, {
       matched_item_id: item.id,
       item_label: clip(item.designation, 200),
+      item_unit: item.unit ?? null,
       unit_price: Number(item.unit_price),
       confidence: ["haute", "moyenne", "faible"].includes(m.confidence) ? m.confidence : "faible",
       note,
@@ -156,7 +166,7 @@ export async function matchPositions(positions: EstimatePosition[], library: Pri
       usage.output += result.usage.output;
       model = result.model;
       chunk.forEach((p, i) => {
-        const m = result.matches.get(i) ?? { matched_item_id: null, item_label: null, unit_price: null, confidence: null, note: "Non rapprochée par l'IA." };
+        const m = result.matches.get(i) ?? { matched_item_id: null, item_label: null, item_unit: null, unit_price: null, confidence: null, note: "Non rapprochée par l'IA." };
         out[start + i] = { ...p, ...m, total: lineTotal(p.quantity, m.unit_price) };
       });
     } catch (e) {

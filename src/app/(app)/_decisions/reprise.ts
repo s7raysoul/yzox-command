@@ -48,7 +48,8 @@ export type LignesReprise = {
   /** Ce qui empêche de remettre à trier pour cette portée (une décision qui vaut aussi pour d'autres…), dit tel quel. */
   refusPortee?: string | null;
   /** send_error : la marque d'un envoi en suspens (« Envoi en cours ») se dit à part, jamais « déjà partie ». */
-  brouillons: { id: string; kind: string; status: string; sent_at: string | null; updated_at: string; send_error?: string | null; channel?: string | null }[];
+  /** depose_le : une offre déposée (lot 4) ne se supprime jamais. */
+  brouillons: { id: string; kind: string; status: string; sent_at: string | null; updated_at: string; send_error?: string | null; channel?: string | null; depose_le?: string | null }[];
   messages: { id: string; status: string; sent_at: string | null; updated_at: string }[];
   devis: number;
   relances: number;
@@ -92,6 +93,7 @@ export type Bilan =
   | { ok: false; raison: "rien" | "retrie" | "change" | "refus"; message: string };
 
 export const A_IMPRIMER = "Une lettre est imprimée pour la poste : marquez-la postée ou retirez-la du courrier avant de remettre ce chantier à trier.";
+export const OFFRE_DEPOSEE = "L'offre de cette entreprise est déposée : retirez d'abord le dépôt.";
 export const RETRIE = "Ce chantier a été retrié entre-temps : rien n'a été annulé.";
 export const CHANGE = "Ce chantier a changé : rechargez la page.";
 
@@ -106,6 +108,8 @@ export function bilanReprise(l: LignesReprise, annonce: Annonce | null): Bilan {
   if (annonce !== null && Date.parse(annonce.decidedAt) !== Date.parse(l.decision.decided_at)) return { ok: false, raison: "retrie", message: RETRIE };
   if (annonce !== null && (!memes(annonce.decisions, l.decisions ?? []) || (annonce.pour ?? null) !== (l.pour ?? null))) return { ok: false, raison: "retrie", message: RETRIE };
   if (l.refusPortee) return { ok: false, raison: "refus", message: l.refusPortee };
+  // Une offre déposée de la portée : rien n'est supprimé, rien n'est défait.
+  if (l.brouillons.some((b) => b.depose_le)) return { ok: false, raison: "refus", message: OFFRE_DEPOSEE };
   // Un envoi seulement réservé (marque « Envoi en cours ») n'est pas « parti » : on dit ce qu'il en est.
   const suspendu = l.brouillons.find((b) => b.status === "envoye" && b.send_error === ENVOI_EN_COURS);
   if (suspendu) {

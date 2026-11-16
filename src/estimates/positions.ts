@@ -20,6 +20,8 @@ export type EstimatePosition = {
   matched_item_id: string | null;
   /** Désignation de l'article de la bibliothèque au moment du rapprochement. */
   item_label: string | null;
+  /** Unité de l'article de la bibliothèque au moment du rapprochement (absente : chiffrage d'avant, l'unité n'est pas sûre). */
+  item_unit?: string | null;
   unit_price: number | null;
   total: number | null;
   confidence: Confidence | null;
@@ -39,6 +41,8 @@ export type EstimatePosition = {
   case_verrouillee?: boolean;
   /** La case du prix est sur une colonne masquée. */
   case_masquee?: boolean;
+  /** L'adjudicateur limite les valeurs de la case du prix (validation des données). */
+  case_validee?: boolean;
   /** Poste écrit sur deux lignes (numéro et unité sur la première, quantité sur la seconde) : jamais rempli. */
   deux_lignes?: boolean;
   /** Ce que la ligne portait à la lecture (case → texte) : revérifié avant d'écrire le prix (même fichier, même ligne). */
@@ -49,21 +53,41 @@ export type EstimatePosition = {
 
 /** Une ligne qui ressemble à un poste mais n'est pas chiffrée : sa case de prix reste vide, et le compte rendu dit pourquoi. */
 export type PosteNonLu = { feuille: string; feuille_rang: number; row: number; position: string | null; designation: string; unit: string | null; case_prix: string | null; raison: string };
-/** Une feuille du bordereau et ce que la lecture en a fait (raison : pourquoi elle n'est pas lue, ou pas remplissable). */
-export type FeuilleLue = { nom: string; rang: number; lue: boolean; raison: string | null };
+/** Une colonne lue : sa lettre (« E ») et son en-tête tel qu'il est écrit dans le fichier. */
+export type ColonneLue = { lettre: string; entete: string };
+/** Les colonnes reconnues d'une feuille (null : pas reconnue). */
+export type ColonnesLues = Record<"position" | "designation" | "quantite" | "unite" | "prix" | "montant", ColonneLue | null>;
+/**
+ * Une feuille du bordereau et ce que la lecture en a fait (raison : pourquoi elle n'est pas lue, ou pas remplissable). Pour une
+ * feuille lue : sa ligne d'en-tête (ses textes tels quels), les colonnes reconnues, si elle peut recevoir des prix, et ce qui
+ * est douteux (montré au patron dans l'aperçu, avant tout remplissage).
+ */
+export type FeuilleLue = {
+  nom: string;
+  rang: number;
+  lue: boolean;
+  raison: string | null;
+  entete?: { ligne: number; textes: ColonneLue[] };
+  colonnes?: ColonnesLues;
+  remplissable?: boolean;
+  douteux?: string[];
+};
 
 /**
  * La lecture d'un bordereau, gardée avec le chiffrage (dans le JSON des postes, sur le premier) : le fichier lu (nom,
  * empreinte sha256, taille), ses feuilles, les lignes de poste non chiffrées, et si la lecture a été coupée.
  */
 export type LectureBordereau = {
-  version: 1;
+  /** 2 depuis l'aperçu à confirmer (colonnes gardées par feuille) ; une lecture plus ancienne est à relancer. */
+  version: 2;
   fichier: { nom: string; empreinte: string; taille: number };
   feuilles: FeuilleLue[];
   nonLus: PosteNonLu[];
   tronque: boolean;
   /** Plus de MAX_NON_LUS lignes non chiffrées : la liste est coupée, rien ne se remplit. */
   nonLusTronque?: boolean;
+  /** Une feuille lue a des cases au-delà de la ligne 20 000 ou de la 60ᵉ colonne (jamais lues) : rien ne se remplit. */
+  coupe?: boolean;
 };
 
 /** Au-delà, la liste des lignes non chiffrées est coupée (et le bordereau ne se remplit pas). */
@@ -72,7 +96,7 @@ export const MAX_NON_LUS = 2000;
 /** La lecture gardée avec le chiffrage ; null pour un chiffrage d'avant la lecture fidèle (à relancer). */
 export function lectureDu(postes: readonly EstimatePosition[]): LectureBordereau | null {
   const l = postes[0]?.lecture;
-  return l && l.version === 1 && typeof l.fichier?.empreinte === "string" ? l : null;
+  return l && l.version === 2 && typeof l.fichier?.empreinte === "string" ? l : null;
 }
 
 /** Les postes avec leur lecture gardée sur le premier (sans rien changer d'autre). */
@@ -98,9 +122,14 @@ const POSITION_COLUMNS: ColumnSpec[] = [
 // « p.u. », « e.p. », « einheitspreis ») ; jamais « unit », « ep » ou « unitaire » seuls (« Unit. » est l'unité, « Ep. »
 // l'épaisseur, « Poids unitaire » un poids) ; jamais un total ni un montant ; jamais une colonne déjà reconnue (position,
 // désignation, quantité, unité). Un en-tête explicite (« prix unitaire », « P.U. », « E.P. ») passe avant « Prix » seul ;
-// plusieurs candidates : aucune, et la raison est dite.
+// plusieurs candidates : aucune, et la raison est dite. Une colonne d'information de l'adjudicateur (« Prix unitaire de
+// référence », « Prix indicatif », « Prix du marché », « Prix catalogue », « Prix brut », « Prix estimé par le maître
+// d'ouvrage ») n'est jamais celle du prix ; « Votre prix », « Prix offert », « Prix de l'offre », « Prix soumissionnaire » le sont.
 const COLONNE_TOTAL = /\b(tot|total|totaux|montant|gp|g p|gesamtpreis|betrag|global)\b/;
-const PRIX_EXPLICITE = /^(prix unitaire|prix unit|prix par unite|pu|p u|e p|einheitspreis)\b/;
+const COLONNE_D_INFORMATION =
+  /\b(reference|references|ref|indicatif|indicative|indicatifs|estim\w*|marche|catalogue|public|publics|publique|brut|brute|bruts|maitre d ouvrage|maitre de l ouvrage|adjudicateur|budget\w*|cible)\b/;
+const PRIX_EXPLICITE =
+  /^(prix unitaire|prix unit|prix par unite|pu|p u|e p|einheitspreis|votre prix|prix offert|prix de l offre|prix soumissionnaire|prix du soumissionnaire)\b/;
 const PRIX_SEUL = /^prix\b/;
 const NET = /\bnet\b/;
 const MONTANT = /^(montant|prix total|prix tot|total|prix global|gesamtpreis|gp|g p|betrag)\b/;
@@ -112,11 +141,12 @@ const MONTANT = /^(montant|prix total|prix tot|total|prix global|gesamtpreis|gp|
 export function colonnesDePrix(entete: readonly string[], prises: readonly number[] = []): { prix: number | null; montant: number | null; ambigu: string[] | null } {
   const cases = entete.map((c, i, all) => (i > 0 && c && c === all[i - 1] ? "" : normalizeHeader(c)));
   const libres = (i: number) => !prises.includes(i);
-  const indices = (re: RegExp, sansNet: boolean) => cases.flatMap((c, i) => (c && libres(i) && re.test(c) && !COLONNE_TOTAL.test(c) && !(sansNet && NET.test(c)) ? [i] : []));
+  const indices = (re: RegExp, sansNet: boolean) =>
+    cases.flatMap((c, i) => (c && libres(i) && re.test(c) && !COLONNE_TOTAL.test(c) && !COLONNE_D_INFORMATION.test(c) && !(sansNet && NET.test(c)) ? [i] : []));
   // Un prix unitaire net (« PU net ») est un prix unitaire ; « Prix net » seul est un montant.
   let candidats = indices(PRIX_EXPLICITE, false);
   if (candidats.length === 0) candidats = indices(PRIX_SEUL, true);
-  const montant = cases.findIndex((c, i) => c && libres(i) && MONTANT.test(c) && !candidats.includes(i));
+  const montant = cases.findIndex((c, i) => c && libres(i) && MONTANT.test(c) && !COLONNE_D_INFORMATION.test(c) && !candidats.includes(i));
   if (candidats.length > 1) return { prix: null, montant: montant >= 0 ? montant : null, ambigu: candidats.map((i) => entete[i]) };
   return { prix: candidats[0] ?? null, montant: montant >= 0 ? montant : null, ambigu: null };
 }
@@ -129,6 +159,9 @@ const NUMERO_ARTICLE = /^\d{1,4}(\.\d{1,4}){1,3}$/;
 
 // Lignes de récapitulation : ni position ni titre de chapitre.
 const SUMMARY_ROW = /^(sous[\s-]?total|total|report|a reporter|à reporter|montant|récapitulation|recapitulation)\b/i;
+// Une ligne de total (« Sous-total chapitre 281 », « Total intermédiaire ») sans numéro de position, même avec une quantité ou
+// une unité (« 1 fft ») : jamais remplie, signalée. Avec un numéro, c'est un poste (« 271.103 Total des raccords »).
+const LIGNE_DE_TOTAL = /^(sous[\s-]?(?:total|totaux)|total|totaux|total intermediaire|total intermédiaire|report|a reporter|à reporter|récapitulation|recapitulation)\b/i;
 // Forfait écrit en toutes lettres dans la colonne des quantités : une unité.
 const LUMP_SUM = /^(fft|ft|forfait|gl|global|ens|ensemble)\.?$/i;
 const QUANTITY_WITH_UNIT = /^([\d'’\s.,]*\d)\s*([a-zA-Zµ²³][\w²³'’ .]{0,9})$/;
@@ -218,7 +251,7 @@ export function parsePositions(rows: Table) {
 /** Texte comparable d'une case (revérification) : blancs réduits, 2000 caractères au plus. */
 export const texteComparable = (t: string) => t.replace(/\s+/g, " ").trim().slice(0, 2000);
 
-type LectureClasseur = { positions: EstimatePosition[]; nonLus: PosteNonLu[]; feuilles: FeuilleLue[]; skipped: number; truncated: boolean; nonLusTronque: boolean };
+type LectureClasseur = { positions: EstimatePosition[]; nonLus: PosteNonLu[]; feuilles: FeuilleLue[]; skipped: number; truncated: boolean; nonLusTronque: boolean; coupe: boolean };
 
 /**
  * Les postes d'une feuille du bordereau (lecture fidèle). Comme parsePositions, et en plus : la case du prix et du montant de
@@ -228,7 +261,12 @@ type LectureClasseur = { positions: EstimatePosition[]; nonLus: PosteNonLu[]; fe
  */
 function lireFeuilleDuClasseur(feuille: Feuille, header: { row: number; columns: Record<string, number> }, prix: number | null, montant: number | null, deja: number) {
   const { rows } = feuille;
-  const { columns } = header;
+  // Les colonnes de la première ligne d'en-tête ; après un en-tête répété avec d'autres colonnes, la suite est lue avec les
+  // siennes (pour le chiffrage), mais la feuille ne reçoit plus aucun prix (parsePositionsDuClasseur).
+  let columns = header.columns;
+  const reference = jeuDeColonnes(header.columns, prix, montant);
+  const entetesRepetes: number[] = [];
+  let colonnesDifferentes: number | null = null;
   const cell = (row: string[], key: string) => (columns[key] === undefined ? "" : (row[columns[key]] ?? "").trim());
   const refDe = (col: number | null | undefined, r: number) => (col === null || col === undefined ? null : referenceCase(r, col + 1));
   const verifDe = (r: number, row: string[]) =>
@@ -244,6 +282,19 @@ function lireFeuilleDuClasseur(feuille: Feuille, header: { row: number; columns:
 
   for (let r = header.row + 1; r < rows.length; r++) {
     const row = rows[r] ?? [];
+    // Une ligne qui ressemble à un en-tête (chapitre suivant, nouvelle page) : mêmes colonnes, elle est passée ; d'autres
+    // colonnes (« Unité » absente, « Remarque » insérée), la feuille n'est plus remplissable (un seul jeu de colonnes, ou rien).
+    const autre = enteteDeLigne(row);
+    if (autre) {
+      if (autre.jeu === reference) entetesRepetes.push(r + 1);
+      else {
+        colonnesDifferentes ??= r + 1;
+        columns = autre.columns;
+      }
+      context = [];
+      lastWasPosition = false;
+      continue;
+    }
     const designation = cell(row, "designation").replace(/\s+/g, " ");
     const quantityText = cell(row, "quantity");
     const position = cell(row, "position");
@@ -257,6 +308,11 @@ function lireFeuilleDuClasseur(feuille: Feuille, header: { row: number; columns:
     }
     // Une ligne de total n'a ni numéro, ni quantité, ni unité (« Montant métallique CW 50 », 120 m, est un poste).
     if (SUMMARY_ROW.test(designation) && !position && !quantityText && !unitLue) continue;
+    // « Sous-total chapitre 281 » ou « Total intermédiaire » avec une quantité, sans numéro : jamais rempli, signalé.
+    if (LIGNE_DE_TOTAL.test(designation) && !position) {
+      nonLu(r + 1, position, designation, unitLue, "Ligne de total (sans numéro de position) : jamais remplie.");
+      continue;
+    }
     if (feuille.ligneMasquee(r + 1) && (quantityText || NUMERO_ARTICLE.test(position))) {
       nonLu(r + 1, position, designation, unitLue, "Ligne masquée par l'adjudicateur : jamais remplie.");
       continue;
@@ -331,11 +387,44 @@ function lireFeuilleDuClasseur(feuille: Feuille, header: { row: number; columns:
       etat_case_prix: info?.etat ?? null,
       case_verrouillee: info?.verrouillee ?? false,
       ...(info?.masquee ? { case_masquee: true } : {}),
+      ...(info?.validee ? { case_validee: true } : {}),
       verif: verifDe(r + 1, row),
     });
     lastWasPosition = true;
   }
-  return { positions, nonLus, skipped, truncated };
+  return { positions, nonLus, skipped, truncated, entetesRepetes, colonnesDifferentes };
+}
+
+/** Le jeu de colonnes d'un en-tête (position, désignation, quantité, unité, prix, montant), comparable d'un en-tête à l'autre. */
+function jeuDeColonnes(columns: Record<string, number>, prix: number | null, montant: number | null) {
+  return JSON.stringify([columns.position ?? null, columns.designation ?? null, columns.quantity ?? null, columns.unit ?? null, prix, montant]);
+}
+
+/** Une ligne de données qui est un en-tête (« Désignation » et « Quantité ») : ses colonnes ; sinon null. */
+function enteteDeLigne(row: string[]) {
+  if (!row.some(Boolean)) return null;
+  const h = findHeader([row], POSITION_COLUMNS);
+  if ("error" in h) return null;
+  const { prix, montant } = colonnesDePrix(row, Object.values(h.columns));
+  return { columns: h.columns, jeu: jeuDeColonnes(h.columns, prix, montant) };
+}
+
+/** Un poste d'une feuille qui ne reçoit pas de prix : sans case de prix ni de montant, ni état de case. */
+function sansCaseDePrix(p: EstimatePosition): EstimatePosition {
+  const q: EstimatePosition = { ...p, case_prix: null, case_total: null, etat_case_prix: null, case_verrouillee: false };
+  delete q.case_masquee;
+  delete q.case_validee;
+  return q;
+}
+
+/** « E » pour la colonne d'indice 4 (0 pour A). */
+const lettreDe = (i: number) => referenceCase(1, i + 1).replace(/\d+$/, "");
+
+/** Deux tableaux côte à côte : deux colonnes « Désignation » ou deux colonnes « Quantité » dans la ligne d'en-tête. */
+function deuxTableaux(entete: readonly string[]) {
+  const cases = entete.map((c, i, all) => (i > 0 && c && c === all[i - 1] ? "" : normalizeHeader(c)));
+  const quantite = POSITION_COLUMNS.find((c) => c.key === "quantity")!.pattern;
+  return cases.filter((c) => c && DESIGNATION.test(c)).length > 1 || cases.filter((c) => c && quantite.test(c)).length > 1;
 }
 
 /**
@@ -346,7 +435,7 @@ function lireFeuilleDuClasseur(feuille: Feuille, header: { row: number; columns:
  * feuille qui contient des données.
  */
 export function parsePositionsDuClasseur(feuilles: Feuille[]): LectureClasseur {
-  const lu: LectureClasseur = { positions: [], nonLus: [], feuilles: [], skipped: 0, truncated: false, nonLusTronque: false };
+  const lu: LectureClasseur = { positions: [], nonLus: [], feuilles: [], skipped: 0, truncated: false, nonLusTronque: false, coupe: false };
   let premiereErreur: string | null = null;
   let lues = 0;
   for (const feuille of feuilles) {
@@ -374,18 +463,53 @@ export function parsePositionsDuClasseur(feuilles: Feuille[]): LectureClasseur {
       continue;
     }
     lues++;
-    const { prix, montant, ambigu } = colonnesDePrix(feuille.rows[header.row] ?? [], Object.values(header.columns));
+    const ligneEntete = feuille.rows[header.row] ?? [];
+    const { prix, montant, ambigu } = colonnesDePrix(ligneEntete, Object.values(header.columns));
     const f = lireFeuilleDuClasseur(feuille, header, prix, montant, lu.positions.length);
-    etat(
-      true,
-      ambigu
+    const colonne = (i: number | null | undefined): ColonneLue | null => (i === null || i === undefined ? null : { lettre: lettreDe(i), entete: ligneEntete[i] ?? "" });
+    const { columns } = header;
+    const colonnes: ColonnesLues = {
+      position: colonne(columns.position),
+      designation: colonne(columns.designation),
+      quantite: colonne(columns.quantity),
+      unite: colonne(columns.unit),
+      prix: colonne(prix),
+      montant: colonne(montant),
+    };
+    // La colonne retenue contient déjà un nombre sur plus d'un poste sur cinq : une colonne de l'adjudicateur, pas à remplir.
+    const dejaChiffres = f.positions.filter((p) => p.etat_case_prix === "nombre").length;
+    const raison = deuxTableaux(ligneEntete)
+      ? "deux tableaux côte à côte (deux colonnes « Désignation » ou « Quantité ») : seul celui de gauche est lu, rien n'est rempli sur cette feuille."
+      : ambigu
         ? `deux colonnes de prix unitaire (${ambigu.map((a) => `« ${a} »`).join(" et ")}) : rien n'est rempli sur cette feuille.`
         : prix === null
           ? "colonne du prix unitaire introuvable : rien n'est rempli sur cette feuille."
-          : null,
-    );
-    lu.positions.push(...f.positions);
-    lu.nonLus.push(...f.nonLus);
+          : f.colonnesDifferentes !== null
+            ? `en-têtes répétés avec des colonnes différentes (ligne ${f.colonnesDifferentes}) : rien n'est rempli sur cette feuille.`
+            : dejaChiffres * 5 > f.positions.length
+              ? `la colonne « ${ligneEntete[prix] ?? ""} » contient déjà des prix sur ${dejaChiffres} postes sur ${f.positions.length} : ce n'est pas une colonne à remplir, rien n'est rempli sur cette feuille.`
+              : feuille.coupee
+                ? "coupée : des cases au-delà de la ligne 20 000 ou de la 60ᵉ colonne ne sont pas lues, rien n'est rempli."
+                : null;
+    const remplissable = raison === null;
+    if (feuille.coupee) lu.coupe = true;
+    const douteux = [
+      ...(f.entetesRepetes.length > 0 ? [`en-tête répété avec les mêmes colonnes (ligne${f.entetesRepetes.length > 1 ? "s" : ""} ${f.entetesRepetes.slice(0, 5).join(", ")}${f.entetesRepetes.length > 5 ? "…" : ""}).`] : []),
+    ];
+    lu.feuilles.push({
+      nom: feuille.nom,
+      rang: feuille.rang,
+      lue: true,
+      raison,
+      entete: { ligne: header.row + 1, textes: ligneEntete.flatMap((t, i) => (t ? [{ lettre: lettreDe(i), entete: t }] : [])) },
+      colonnes,
+      remplissable,
+      douteux,
+    });
+    // Une feuille qui ne reçoit pas de prix : aucune case visée (ni pour ses postes, ni pour ses lignes non chiffrées).
+    const sansCase = <T extends { case_prix?: string | null }>(x: T): T => (remplissable ? x : { ...x, case_prix: null });
+    lu.positions.push(...f.positions.map((p) => (remplissable ? p : sansCaseDePrix(p))));
+    lu.nonLus.push(...f.nonLus.map(sansCase));
     if (lu.nonLus.length > MAX_NON_LUS) {
       lu.nonLus = lu.nonLus.slice(0, MAX_NON_LUS);
       lu.nonLusTronque = true;

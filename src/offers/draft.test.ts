@@ -37,3 +37,9 @@ test("aide-mémoire pour l'appel : écrit dans la même rédaction, jamais envoy
   // Jamais dans ce qui part, quelle que soit la façon de partir.
   for (const canal of ["email", "courrier", "telephone"]) assert.ok(!textesQuiPartent("prise_de_contact", canal, content as never).some((t) => t.includes("Pourquoi ce chantier")), canal);
 });
+
+test("consigne (décision du patron du 16.11.2026) : l'IA n'affirme jamais qu'une pièce est jointe ou qu'un dossier accompagne l'offre", () => {
+  const phrase = "N'affirme jamais qu'une pièce est jointe, annexée ou remise, ni qu'un dossier accompagne l'offre : à la place, écris [à compléter : pièces jointes à l'offre].";
+  assert.equal(SYSTEM_PROMPT.split(phrase).length - 1, 1, "une fois, dans les règles de l'offre");
+  assert.ok(SYSTEM_PROMPT.indexOf(phrase) > SYSTEM_PROMPT.indexOf("Pour une OFFRE") && SYSTEM_PROMPT.indexOf(phrase) < SYSTEM_PROMPT.indexOf("Pour une PRISE DE CONTACT"));
+});

@@ -105,6 +105,7 @@ Règles générales :
 
 Pour une OFFRE (appel d'offres) :
 - cover_letter : lettre d'accompagnement de l'offre, qui rappelle le marché et le ou les lots visés, et met en avant ce qui répond aux critères d'adjudication.
+- N'affirme jamais qu'une pièce est jointe, annexée ou remise, ni qu'un dossier accompagne l'offre : à la place, écris [à compléter : pièces jointes à l'offre].
 - approach : texte « Organisation et méthodologie », sans répéter ce titre, adapté aux critères qualitatifs (organisation du chantier, personnel, délais, contraintes du site). Vide si le marché ne l'évalue pas et qu'aucune information ne le justifie.
 - references_intro : paragraphe qui présente les références du profil les plus proches du marché.
 - documents_checklist : chaque pièce demandée par le dossier ; status « dans_le_profil » si le profil contient l'information, « a_preparer » si un document doit être produit ou joint, « a_verifier » en cas de doute.

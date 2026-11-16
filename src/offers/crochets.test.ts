@@ -1,16 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CROCHET_RESTANT, crochetsRestants, refusCrochets, textesQuiPartent } from "./crochets";
+import { CROCHET_ESSAI, crochetDansLaSignature, crochetRestant, crochetsRestants, ecritsDeLaRelance, refusCrochets, refusDesCrochets, textesQuiPartent } from "./crochets";
 
-// Refus de dernier recours (lot 4) : aucun départ tant qu'un crochet reste dans ce qui part. Aucune exception.
+// Refus de dernier recours (lot 4) : aucun départ tant qu'un passage à compléter reste dans ce qui part (la règle de la base,
+// 20261116190000), ni la marque « [Essai] ». Le message cite le crochet trouvé.
 
-test("crochets restants : les passages entre crochets, ou un crochet seul ; un texte de lettre ordinaire n'en a pas", () => {
+test("crochets restants : la règle de la base (tout crochet, sauf [ ], […], [sic], [1], un lien) plus « [Essai] »", () => {
   assert.deepEqual(crochetsRestants("Objet", "Meilleures salutations\n[Nom du signataire], [Fonction], [Téléphone]"), ["[Nom du signataire]", "[Fonction]", "[Téléphone]"]);
   assert.deepEqual(crochetsRestants("Écrivez-nous à [e-mail à compléter]."), ["[e-mail à compléter]"]);
   assert.deepEqual(crochetsRestants("[à compléter : téléphone]"), ["[à compléter : téléphone]"]);
-  assert.deepEqual(crochetsRestants("Un crochet ouvert [sans fin", "et un ] seul"), ["[sans fin", "]"]);
+  assert.deepEqual(crochetsRestants("Un crochet ouvert [sans fin", "et un ] seul"), ["[sans fin"], "un « ] » seul ne compte pas, comme dans la base");
+  assert.deepEqual(crochetsRestants("Coupure […], [...], [sic], [ sic! ], renvois [1] et [2, 3] et [4–6], vide [ ] et [], seul [", "Voir [le plan](https://exemple.invalid/plan)."), []);
+  assert.deepEqual(crochetsRestants("[Essai] Objet", "[1"), ["[Essai]", "[1"], "« [Essai] » retient le départ ; « [1 » sans fin compte");
   assert.deepEqual(crochetsRestants("Madame, Monsieur,\n\nNous avons vu votre projet (villa, 3 pièces).\n\nMeilleures salutations", null, undefined), []);
-  assert.equal(CROCHET_RESTANT, "Il reste un passage entre crochets dans le texte : complétez-le ou retirez-le avant d'envoyer.");
 });
 
 test("ce qui part selon la façon de partir : l'e-mail, la lettre postale, les questions de l'offre ; rien pour un appel", () => {
@@ -19,24 +21,28 @@ test("ce qui part selon la façon de partir : l'e-mail, la lettre postale, les q
   assert.deepEqual(textesQuiPartent("prise_de_contact", "courrier", content), ["Lettre"]);
   assert.deepEqual(textesQuiPartent("prise_de_contact", "telephone", content), []);
   assert.deepEqual(textesQuiPartent("offre", null, content), ["Question ?"]);
-  assert.equal(refusCrochets("prise_de_contact", "email", content), CROCHET_RESTANT);
+  assert.equal(refusCrochets("prise_de_contact", "email", content), crochetRestant("[Téléphone]"));
   assert.equal(refusCrochets("prise_de_contact", "courrier", content), null, "la lettre postale n'a pas de crochet");
-  assert.equal(refusCrochets("offre", null, { questions: ["Le délai [à confirmer] ?"] }), CROCHET_RESTANT);
+  assert.equal(refusCrochets("offre", null, { questions: ["Le délai [à confirmer] ?"] }), crochetRestant("[à confirmer]"));
 });
 
-test("le refus dit où corriger : le texte écrit, ou la signature de la fiche ; le repère du lien d'acceptation d'un devis n'en est pas un", async () => {
-  const { CROCHET_SIGNATURE, ecritsDeLaRelance, refusDesCrochets } = await import("./crochets");
-  assert.equal(refusDesCrochets(["Objet", "Texte [Téléphone]"], "Jean Essai\nDirecteur"), CROCHET_RESTANT);
-  assert.equal(refusDesCrochets(["Objet", "Texte"], "Jean Essai\n[Fonction]"), CROCHET_SIGNATURE);
-  assert.equal(CROCHET_SIGNATURE, "Il reste un passage entre crochets dans la signature de l'entreprise : corrigez la carte de l'entreprise.");
+test("le message cite le crochet trouvé et dit où corriger : le texte écrit, ou la signature de la fiche", () => {
+  assert.equal(refusDesCrochets(["Objet", "Lot : [Lot 3]"], null), "Il reste « [Lot 3] » dans le texte : complétez-le ou retirez les crochets.");
+  assert.equal(refusDesCrochets(["Objet", "Texte"], "Jean Essai\n[Fonction]"), "Il reste « [Fonction] » dans la signature de l'entreprise : corrigez la carte de l'entreprise.");
+  assert.equal(crochetDansLaSignature("[Fonction]"), "Il reste « [Fonction] » dans la signature de l'entreprise : corrigez la carte de l'entreprise.");
   assert.equal(refusDesCrochets(["Objet", "Texte"], null), null);
-  assert.deepEqual(ecritsDeLaRelance("Relance", "Pour accepter : [lien d'acceptation]\nMerci"), ["Relance", "Pour accepter : \nMerci"]);
-  assert.equal(refusDesCrochets(ecritsDeLaRelance("Relance", "Pour accepter : [lien d'acceptation]"), null), null);
-  assert.equal(refusDesCrochets(ecritsDeLaRelance("Relance", "Bonjour [Nom]"), null), CROCHET_RESTANT);
+  const long = `[${"x".repeat(150)}]`;
+  assert.equal(refusDesCrochets([long]), `Il reste « [${"x".repeat(58)}… » dans le texte : complétez-le ou retirez les crochets.`);
 });
 
-test("la marque [Essai] : jamais d'exception, la phrase dit que c'est une lettre d'essai", async () => {
-  const { CROCHET_ESSAI, refusDesCrochets } = await import("./crochets");
+test("C1 : « [lien d'acceptation] » n'est retiré du contrôle que pour une relance de devis ; dans une relance de lettre, il retient le départ", () => {
+  assert.deepEqual(ecritsDeLaRelance("Relance", "Pour accepter : [lien d'acceptation]\nMerci", "[lien d'acceptation]"), ["Relance", "Pour accepter : \nMerci"]);
+  assert.equal(refusDesCrochets(ecritsDeLaRelance("Relance", "Pour accepter : [lien d'acceptation]", "[lien d'acceptation]"), null), null);
+  assert.equal(refusDesCrochets(ecritsDeLaRelance("Relance", "Voici le lien : [lien d'acceptation]", null), null), crochetRestant("[lien d'acceptation]"));
+  assert.equal(refusDesCrochets(ecritsDeLaRelance("Relance", "Bonjour [Nom]", "[lien d'acceptation]"), null), crochetRestant("[Nom]"));
+});
+
+test("la marque [Essai] : jamais d'exception, la phrase dit que c'est une lettre d'essai", () => {
   assert.equal(refusDesCrochets(["[Essai] Objet", "Texte"]), CROCHET_ESSAI);
   assert.equal(refusDesCrochets(["Objet", "Texte [Téléphone] et [ essai ]"]), CROCHET_ESSAI);
   assert.equal(refusDesCrochets(["Objet", "Texte"], "[Essai] Entreprise"), CROCHET_ESSAI);

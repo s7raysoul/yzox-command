@@ -9,7 +9,7 @@ import { Button, ButtonLink, buttonClass } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { FormMessage, inputClass, labelClass, textareaClass } from "@/components/ui/field";
 import type { OfferContent } from "@/offers/draft";
-import { CHAMP_LABELS, PLACEHOLDER_RE, nomDuTrou, remplirTrou, valeurDeFiche, type Trou, type TrouChamp } from "@/offers/holes";
+import { CHAMP_LABELS, passagesACompleter, nomDuTrou, remplirTrou, valeurDeFiche, type Trou, type TrouChamp } from "@/offers/holes";
 import { ofName } from "@/app/(app)/tri/labels";
 import { fillHole } from "../actions";
 
@@ -51,9 +51,9 @@ const courantClass = "scroll-mt-40 rounded-[3px] px-0.5 ring-2 ring-accent box-d
  * soulignement (le souligné dit « pièce »). Sans texte lisible (contenu changé), le contexte lu en base.
  */
 function Paragraphe({ texte, trou, courantRef }: { texte: string | null; trou: Trou; courantRef: React.Ref<HTMLSpanElement> }) {
-  const jetons = texte ? [...texte.matchAll(new RegExp(PLACEHOLDER_RE.source, PLACEHOLDER_RE.flags))] : [];
+  const jetons = texte ? passagesACompleter(texte) : [];
   const courant = jetons[trou.rang - 1];
-  if (!texte || !courant || courant[0] !== trou.jeton) {
+  if (!texte || !courant || courant.jeton !== trou.jeton) {
     return (
       <p className="text-body text-fg-2">
         {trou.contexte}
@@ -63,7 +63,7 @@ function Paragraphe({ texte, trou, courantRef }: { texte: string | null; trou: T
       </p>
     );
   }
-  const at = courant.index;
+  const at = courant.at;
   const debut = (() => {
     const avant = [...texte.slice(0, at).matchAll(/\n[ \t]*\n/g)].at(-1);
     return avant ? avant.index + avant[0].length : 0;
@@ -73,18 +73,18 @@ function Paragraphe({ texte, trou, courantRef }: { texte: string | null; trou: T
   const morceaux: React.ReactNode[] = [];
   let curseur = debut;
   for (const m of jetons) {
-    if (m.index < debut || m.index >= fin) continue;
-    if (m.index > curseur) morceaux.push(texte.slice(curseur, m.index));
+    if (m.at < debut || m.at >= fin) continue;
+    if (m.at > curseur) morceaux.push(texte.slice(curseur, m.at));
     morceaux.push(
       <span
-        key={m.index}
+        key={m.at}
         ref={m === courant ? courantRef : undefined}
         className={m === courant ? courantClass : "rounded-[3px] px-0.5 bg-signal-soft font-medium box-decoration-clone"}
       >
-        {m[0]}
+        {m.jeton}
       </span>,
     );
-    curseur = m.index + m[0].length;
+    curseur = m.at + m.jeton.length;
   }
   if (fin > curseur) morceaux.push(texte.slice(curseur, fin));
   return <p className="text-body whitespace-pre-line break-words text-fg-2">{morceaux}</p>;

@@ -10,9 +10,31 @@ type SearchResponse = { results?: { attrs?: { label?: string; x?: number; y?: nu
 
 export type GeocodedLocality = { east: number; north: number; label: string };
 
+/** Texte comparable : sans accents ni majuscules, la ponctuation en espaces. */
+const comparable = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
 /**
- * Localité de base (« Bulle », « 1630 Bulle ») → position MN95. Null si introuvable ;
- * lève une erreur si geo.admin.ch ne répond pas dans le délai.
+ * Le résultat du service est-il bien la localité saisie ? Son nom contient la localité saisie (sans accents ni majuscules,
+ * mot pour mot) ou son numéro postal. Sinon (une localité inventée, mal écrite, ou une autre proche) : pas de position.
+ */
+export function libelleCorrespond(label: string, saisie: string): boolean {
+  const l = ` ${comparable(label)} `;
+  const npa = /(?<!\d)(\d{4})(?!\d)/.exec(saisie)?.[1];
+  if (npa && l.includes(` ${npa} `)) return true;
+  const nom = comparable(saisie.replace(/^\s*ch-/i, "").replace(/(?<!\d)\d{4}(?!\d)/g, " "));
+  return nom.length > 0 && l.includes(` ${nom} `);
+}
+
+/**
+ * Localité de base (« Bulle », « 1630 Bulle ») → position MN95. Null si introuvable, ou si le premier résultat n'est pas la
+ * localité saisie (libelleCorrespond) ; lève une erreur si geo.admin.ch ne répond pas dans le délai. Ce qui part vers le
+ * service : la localité saisie seule (100 caractères au plus).
  */
 export async function geocodeLocality(text: string, { timeoutMs = 8000 } = {}): Promise<GeocodedLocality | null> {
   const query = text.trim().slice(0, 100);
@@ -30,7 +52,10 @@ export async function geocodeLocality(text: string, { timeoutMs = 8000 } = {}): 
     const east = Number(attrs?.y);
     const north = Number(attrs?.x);
     if (!attrs || !Number.isFinite(east) || !Number.isFinite(north) || !isInSwitzerland(east, north)) return null;
-    return { east, north, label: stripHtml(attrs.label ?? "").slice(0, 120) || query };
+    const label = stripHtml(attrs.label ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+    // Le premier résultat n'est gardé que s'il est bien la localité saisie : jamais la position d'une autre.
+    if (!label || !libelleCorrespond(label, query)) return null;
+    return { east, north, label };
   } finally {
     clearTimeout(timer);
   }

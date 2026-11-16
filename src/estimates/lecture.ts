@@ -20,12 +20,13 @@ export const nomDuFichier = (nom: string) => (nom.split(" › ").pop() ?? nom).s
 export async function lireBordereau(data: Uint8Array, nom: string): Promise<{ positions: EstimatePosition[]; lecture: LectureBordereau; skipped: number }> {
   const lu = parsePositionsDuClasseur(await readWorkbook(data, nom));
   const lecture: LectureBordereau = {
-    version: 1,
+    version: 2,
     fichier: { nom: nomDuFichier(nom), empreinte: empreinteFichier(data), taille: data.length },
     feuilles: lu.feuilles,
     nonLus: lu.nonLus,
     tronque: lu.truncated,
     ...(lu.nonLusTronque ? { nonLusTronque: true } : {}),
+    ...(lu.coupe ? { coupe: true } : {}),
   };
   return { positions: lu.positions.length > 0 ? avecLecture(lu.positions, lecture) : [], lecture, skipped: lu.skipped };
 }

@@ -9,7 +9,7 @@ import { relativeDateTime, shortDate, todayZurich } from "@/lib/format";
 import { displayHeading } from "@/lib/sentence-case";
 import { echeance } from "@/lib/temps";
 import { formatCount } from "@/estimates/numbers";
-import { PLACEHOLDER_RE } from "@/offers/holes";
+import { passagesACompleter } from "@/offers/holes";
 import { phraseFeuille } from "@/offers/readiness";
 import { sigleDevis } from "@/quotes/sigle";
 import { TRI_BATCH } from "@/triage/config";
@@ -783,9 +783,7 @@ export function triGeste(tri: TriProgress, counts: TriCounts): Geste | null {
  */
 export function messageSansTrou(channel: string | null, content: Json | null) {
   const via = channel === "courrier" || channel === "telephone" ? channel : "app";
-  // Sans le drapeau g : test() ne garde pas de position d'un texte à l'autre.
-  const re = new RegExp(PLACEHOLDER_RE.source, PLACEHOLDER_RE.flags.replace("g", ""));
-  return !sentTexts(via, readContactContent(content)).some((texte) => re.test(texte));
+  return !sentTexts(via, readContactContent(content)).some((texte) => passagesACompleter(texte).length > 0);
 }
 
 /** Fenêtre la plus proche, dans les mots du lexique : « fin d'enquête demain », « délai d'offre dans 3 jours », « … le 12 nov. ». */

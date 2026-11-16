@@ -20,6 +20,11 @@ export function parseSwissNumber(value: string | number | null | undefined): num
   return /^-?\d+(\.\d+)?$/.test(text) || /^-?\.\d+$/.test(text) ? Number(text) : NaN;
 }
 
+/** Le prix tel que le chiffrage le montre et l'offre le compte : jusqu'à 4 décimales (0.024 reste 0.024). */
+export function prixExact(prix: number): number {
+  return Math.round(Number((prix * 10_000).toPrecision(15))) / 10_000;
+}
+
 /** Arrondi au centime ; toPrecision efface l'erreur des flottants (0.69 × 45.5 = 31.394999… doit donner 31.40). */
 export function round2(value: number) {
   return Math.round(Number((value * 100).toPrecision(15))) / 100;

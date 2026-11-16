@@ -65,17 +65,22 @@ const entreprise = (id: string, nom: string) => ({
 
 test("carte : les champs reçus seulement ; la localité de base vide prend « NPA localité », située ; ce qui manque est rendu", async () => {
   const { client, ecritures } = fauxClient([entreprise(A, "[Essai] A"), entreprise(B, "[Essai] B")]);
-  const situe = async () => ({ east: 2578000, north: 1183000, label: "Fribourg" });
+  const situe = async () => ({ east: 2578000, north: 1183000, label: "1700 Fribourg" });
   const r = await enregistrerCarte(client, A, { legal_name: "[Essai] A SA", address: "Rue de l'Essai 3", npa_localite: "1700 Fribourg", phone: "026 000 00 00" }, { geocoder: situe as never });
   assert.equal(r.error, undefined);
   assert.deepEqual(ecritures[0], {
     table: "companies",
-    valeurs: { legal_name: "[Essai] A SA", phone: "026 000 00 00", address: "Rue de l'Essai 3\n1700 Fribourg", base_locality: "Fribourg", base_east: 2578000, base_north: 1183000, base_label: "Fribourg" },
+    valeurs: { legal_name: "[Essai] A SA", phone: "026 000 00 00", address: "Rue de l'Essai 3\n1700 Fribourg", base_locality: "Fribourg", base_east: 2578000, base_north: 1183000, base_label: "1700 Fribourg" },
     ids: [A],
   });
   assert.equal(ecritures.length, 1, "les autres entreprises ne bougent pas");
   assert.deepEqual(r.manques.find((m) => m.companyId === A)?.manques, ["email", "signatory_name", "signatory_role"]);
-  assert.match(r.message ?? "", /^Carte enregistrée\. Il manque encore 3 informations\.$/);
+  assert.match(r.message ?? "", /^Carte enregistrée\. Zone centrée sur : 1700 Fribourg\. Il manque encore 3 informations\.$/);
+  // Introuvable (ou pas la localité saisie) : la localité est gardée, sans position, et le message le dit.
+  const autre = fauxClient([entreprise(A, "[Essai] A")]);
+  const r2 = await enregistrerCarte(autre.client, A, { npa_localite: "1700 Fribourgg" }, { geocoder: (async () => null) as never });
+  assert.match(r2.message ?? "", /« Fribourgg » n'a pas été trouvée sur la carte : la zone d'intervention n'est pas calculée/);
+  assert.deepEqual([autre.ecritures[0].valeurs.base_locality, autre.ecritures[0].valeurs.base_east], ["Fribourgg", null]);
 });
 
 test("carte : chaque entreprise a la sienne, rien n'est recopié chez les autres (décision du patron du 16.11.2026)", async () => {

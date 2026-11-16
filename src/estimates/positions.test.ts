@@ -28,11 +28,27 @@ test("lecture fidèle : toutes les feuilles, la case du prix et du montant, l'é
     { feuille: "CFC 281", feuille_rang: 2, row: 10, position: "281.600", designation: "[Essai] Joints de dilatation (p.m.)", unit: "m", case_prix: "E10", raison: "Sans quantité (« p.m. ») : à chiffrer par vous." },
   ]);
   // Les feuilles : la page de garde n'est pas lue, et le dit.
-  assert.deepEqual(lu.feuilles, [
-    { nom: "Page de garde", rang: 1, lue: false, raison: "non lue, en-tête non reconnu (il faut « Désignation » et « Quantité »)." },
-    { nom: "CFC 281", rang: 2, lue: true, raison: null },
-    { nom: "CFC 282", rang: 3, lue: true, raison: null },
-  ]);
+  assert.deepEqual(
+    lu.feuilles.map(({ nom, rang, lue, raison, remplissable }) => ({ nom, rang, lue, raison, remplissable })),
+    [
+      { nom: "Page de garde", rang: 1, lue: false, raison: "non lue, en-tête non reconnu (il faut « Désignation » et « Quantité »).", remplissable: undefined },
+      { nom: "CFC 281", rang: 2, lue: true, raison: null, remplissable: true },
+      { nom: "CFC 282", rang: 3, lue: true, raison: null, remplissable: true },
+    ],
+  );
+  // Ce que la lecture a retenu de chaque feuille lue : la ligne d'en-tête et ses textes tels quels, et les colonnes reconnues.
+  assert.deepEqual(lu.feuilles[1].entete, {
+    ligne: 3,
+    textes: ["Pos.", "Désignation", "Quantité", "Unité", "Prix unitaire", "Montant"].map((entete, i) => ({ lettre: "ABCDEF"[i], entete })),
+  });
+  assert.deepEqual(lu.feuilles[2].colonnes, {
+    position: { lettre: "A", entete: "N°" },
+    designation: { lettre: "B", entete: "Libellé" },
+    quantite: { lettre: "C", entete: "Qté" },
+    unite: { lettre: "D", entete: "Unité" },
+    prix: { lettre: "E", entete: "PU" },
+    montant: { lettre: "F", entete: "Prix total" },
+  });
   // Ce que la ligne portait, revérifié avant d'écrire.
   assert.deepEqual(lu.positions[0].verif, [
     { case: "A5", texte: "281.100" },

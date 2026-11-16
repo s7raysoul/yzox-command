@@ -23,13 +23,56 @@ export type Trou = {
 };
 
 /**
- * Même motif que content_holes (migration 20261116160000, « tout crochet compte ») : un passage à compléter est tout crochet
- * qui reste dans un texte qui part, quelle que soit sa forme (« [à compléter : effectif engagé] », « [Téléphone] »,
- * « [e-mail à compléter] », « [Nom, fonction, téléphone – à compléter] », « [] ») ; sauf « [Essai] », « [sic] » et une
- * référence chiffrée (« [1] », « [2, 3] », « [4–6] »). Un crochet se ferme sur la même ligne (200 caractères au plus) ;
- * « [à compléter » sans fin compte encore. Le jeton et son rang sont ceux que la base rend : remplir et reporter suivent.
+ * Un crochet, découpé comme content_holes (migration 20261116190000, une seule passe) : « [ » suivi de 200 caractères au plus,
+ * sans crochet ni saut de ligne, fermé ou non par « ] » ; le « ( » qui le suit (un lien « [texte](adresse) ») est lu avec lui.
  */
-export const PLACEHOLDER_RE = /\[\s*[àaÀA]\s+compl[éeÉE]ter[^\]\n]*\]?|\[(?!\s*(?:essai|sic|\d+(?:\s*[,;–-]\s*\d+)*)\s*\])[^\[\]\n]{0,200}\]/gi;
+export const CROCHET_RE = /\[[^\[\]\n]{0,200}\]?(\(?)/g;
+
+/** Un crochet d'un texte : le jeton (sans le « ( » d'un lien), sa position, ce qu'il contient, s'il est fermé, s'il est un lien. */
+export type Crochet = { jeton: string; at: number; dedans: string; ferme: boolean; lien: boolean };
+
+/** Tous les crochets d'un texte, dans l'ordre. */
+export function crochetsDuTexte(texte: string | null | undefined): Crochet[] {
+  return [...(texte ?? "").matchAll(new RegExp(CROCHET_RE.source, "g"))].map((m) => {
+    const lien = m[1] === "(";
+    const jeton = lien ? m[0].slice(0, -1) : m[0];
+    const ferme = jeton.endsWith("]");
+    return { jeton, at: m.index, dedans: ferme ? jeton.slice(1, -1) : jeton.slice(1), ferme, lien };
+  });
+}
+
+/** « [Essai] » : la marque des essais (pas un passage pour la base ; rien ne part avec elle, src/offers/crochets.ts). */
+export const estMarqueEssai = (c: Crochet) => c.ferme && /^\s*essai\s*$/i.test(c.dedans);
+
+/**
+ * Ce qui ne compte pas comme passage à compléter, comme la base (20261116190000) : « [ » seul ou « [ ] » vide, et, fermés,
+ * « […] » ou « [...] » (une coupure), « [sic] », un renvoi chiffré (« [1] », « [2, 3] », « [4–6] »), « [Essai] », un lien
+ * « [texte](adresse) ». Tout le reste compte : « [à compléter : effectif engagé] », « [Téléphone] », « [e-mail à compléter] »,
+ * « [à compléter » sans fin.
+ */
+export function horsPassage(c: Crochet): boolean {
+  if (/^\s*$/.test(c.dedans)) return true;
+  if (!c.ferme) return false;
+  return c.lien || /^\s*(…|\.\.\.)\s*$/.test(c.dedans) || /^\s*sic\s*!?\s*$/i.test(c.dedans) || /^\s*[0-9]+(\s*[,;–-]\s*[0-9]+)*\s*$/.test(c.dedans) || estMarqueEssai(c);
+}
+
+/** Les passages à compléter d'un texte (les jetons et leur rang sont ceux que la base rend : remplir et reporter suivent). */
+export function passagesACompleter(texte: string | null | undefined): { jeton: string; at: number }[] {
+  return crochetsDuTexte(texte)
+    .filter((c) => !horsPassage(c))
+    .map(({ jeton, at }) => ({ jeton, at }));
+}
+
+/** Le texte, chaque passage à compléter remplacé par « par » (« […] »). */
+export function remplacerLesPassages(texte: string, par: string): string {
+  let sortie = "";
+  let depuis = 0;
+  for (const p of passagesACompleter(texte)) {
+    sortie += texte.slice(depuis, p.at) + par;
+    depuis = p.at + p.jeton.length;
+  }
+  return sortie + texte.slice(depuis);
+}
 
 /** Textes qui sortent pour cette sorte (même liste que content_texts) : offre → cover_letter, approach, references_intro,
  *  documents_checklist, questions ; prise de contact → email_subject, email_body, cover_letter. */
@@ -52,10 +95,8 @@ const CHAMPS = Object.keys(CHAMP_LABELS) as TrouChamp[];
 const CHAMPS_FICHE: readonly ChampFiche[] = ["signataire", "telephone", "email", "localite", "signature", "raison_sociale", "adresse", "npa_localite", "fonction"];
 const ZONES: readonly ZoneTrou[] = ["objet", "corps", "signature"];
 
-/** Les jetons d'un texte, dans l'ordre, avec leur position (copie du motif : un motif global garde son lastIndex). */
-function jetons(texte: string) {
-  return [...texte.matchAll(new RegExp(PLACEHOLDER_RE.source, PLACEHOLDER_RE.flags))].map((m) => ({ jeton: m[0], at: m.index }));
-}
+/** Les jetons d'un texte, dans l'ordre, avec leur position. */
+const jetons = passagesACompleter;
 
 function entierPositif(value: unknown, min: number): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= min;

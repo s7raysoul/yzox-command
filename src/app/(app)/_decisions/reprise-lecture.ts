@@ -125,7 +125,7 @@ export async function lireLignesReprise(supabase: Client, ids: readonly string[]
         decisions: vues.map(decisionSignature),
         pour,
         refusPortee: refus ?? (partage ? REFUS_MESSAGE_COMMUN : null),
-        brouillons: b.map((x) => ({ id: x.id, kind: String(x.kind), status: String(x.status), sent_at: (x.sent_at as string | null) ?? null, updated_at: String(x.updated_at), send_error: (x.send_error as string | null) ?? null, channel: (x.channel as string | null) ?? null })),
+        brouillons: b.map((x) => ({ id: x.id, kind: String(x.kind), status: String(x.status), sent_at: (x.sent_at as string | null) ?? null, updated_at: String(x.updated_at), send_error: (x.send_error as string | null) ?? null, channel: (x.channel as string | null) ?? null, depose_le: (x.depose_le as string | null) ?? null })),
         messages: m.map((x) => ({ id: x.id, status: String(x.status), sent_at: (x.sent_at as string | null) ?? null, updated_at: String(x.updated_at) })),
         devis: (devis as { project_id: string | null; company_id: string | null }[]).filter((q) => q.project_id === id && (pour === null || q.company_id === pour)).length,
         relances: (relances as { draft_id: string | null }[]).filter((r) => brouillonDe.get(r.draft_id ?? "") === id).length,

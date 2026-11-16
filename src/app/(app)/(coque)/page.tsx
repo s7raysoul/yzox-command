@@ -6,6 +6,7 @@ import {
   detailNouveau,
   parNoteEnClair,
   donneesPhrase,
+  vueHorsLettres,
   listeNoms,
   phraseDuMatin,
   detailBloquees,
@@ -49,6 +50,9 @@ import {
 import { CollecteArretee } from "./_aujourdhui/collecte-arretee";
 import { Nouveautes } from "./_aujourdhui/nouveautes";
 import { NouveauParEntreprise } from "./chantiers/par-entreprise";
+import { CarteVosLettres } from "./_aujourdhui/vos-lettres";
+import { lireAttestationsARenouveler, lireLettresEtOffres } from "@/lettres/lecture";
+import { nombresParFamille, texteAttestation } from "@/lettres/vos-lettres";
 import { Decisions, type EntrepriseCourte } from "../_decisions/decisions";
 import { NOUVEAU_DEVIS } from "../_coque/navigation";
 
@@ -92,7 +96,8 @@ export default async function AujourdhuiPage() {
     );
   }
 
-  const [rail, sante, rappels, reglage, nombres, parEntreprise] = await Promise.all([
+  const entreprisesLues = choix ? [choix.id] : null;
+  const [rail, sante, rappels, reglage, nombres, parEntreprise, lettres, attestations] = await Promise.all([
     lireAujourdhui(supabase, choix ? [choix.id] : null).catch((error: unknown) => {
       console.error("Aujourd'hui : lecture des chantiers", error);
       return null;
@@ -111,6 +116,9 @@ export default async function AujourdhuiPage() {
     }),
     // « Toutes » : Nouveau entreprise par entreprise (un appui ouvre la liste de l'entreprise).
     choix ? Promise.resolve([]) : lireNouveauParEntreprise(supabase, actives.map((e) => e.id)),
+    // Lot 4 : « Vos lettres et offres » (une seule lecture : ses nombres et ceux de la phrase) et les attestations à renouveler.
+    lireLettresEtOffres(supabase, entreprisesLues),
+    lireAttestationsARenouveler(supabase, entreprisesLues),
   ]);
   const collecteArretee = !reglage.active || nombres?.collecte === "arretee";
 
@@ -141,14 +149,33 @@ export default async function AujourdhuiPage() {
   const clients = clientsAFaire(vue.clients, jour, noms);
 
   const phrases = phraseDuMatin(
-    donneesPhrase(jour, c, vue, { entreprise: entrepriseChoisie }),
+    // La phrase courte (G14) : ce qui presse aujourd'hui, deux phrases au plus ; les notes de Nouveau sont dans son bloc.
+    { ...donneesPhrase(jour, c, vue, { entreprise: entrepriseChoisie, lettres: lettres ? nombresParFamille(lettres) : null, lignesLettres: lettres }), court: true },
   );
-  const items = aFaire(vue, jour, noms);
+  // Les lettres (prêtes, bloquées) et les relances sont dans « Vos lettres et offres » quand elle a été lue : « À relire et
+  // envoyer » ne garde que les clients, les devis et les questions (jamais deux nombres pour les mêmes lettres).
+  // Une offre déjà dans « Vos lettres et offres » (offres à préparer) n'apparaît pas une seconde fois par ses questions (G13).
+  // Étape 7 : les relances des devis et des messages communs restent (la famille « À relancer » ne compte que les lettres et les
+  // offres) ; la phrase du haut compte les mêmes lignes (vueHorsLettres).
+  const hors = lettres ? vueHorsLettres(vue, lettres) : null;
+  const tousItems = aFaire(hors ? { ...vue, questions: hors.questions, relances: hors.relances } : vue, jour, noms);
+  const items = lettres ? tousItems.filter((a) => a.icone !== "pret") : tousItems;
   const manquesLu = manquesDesBloquees(vue.enAttente);
   // Sous « 9 lettres et offres bloquées » : la phrase qui la relie à la bannière des Gardés (« Dont 5 offres qui attendent vos
   // coordonnées… »), B3.
   const manques = detailBloquees(vue.enAttente);
-  const prets = pretsDesChiffres(c);
+  // Une seule lecture par nombre : les devis de la base, les questions et les relances des lignes montrées (hors lettres).
+  const prets = hors ? c.devisAEnvoyer + c.devisACompleter + hors.questions.length + hors.relances.length : pretsDesChiffres(c);
+  const bloquees = lettres ? 0 : c.enAttenteInfos;
+  // « Aussi à faire » : l'attestation qui expire le plus tôt, en une ligne (attestations_a_renouveler) ; lecture manquée : les
+  // rappels d'avant (documents) restent.
+  const attestation =
+    attestations && attestations.length > 0
+      ? {
+          texte: texteAttestation(attestations[0], jour) + (attestations.length > 1 ? ` (et ${attestations.length - 1} autre${attestations.length > 2 ? "s" : ""})` : ""),
+          href: `/entreprises/${attestations[0].entreprise}#documents`,
+        }
+      : null;
   const detail = detailNouveau(c);
   // Lot 13 : Nouveau dit en notes (« 456 notés 5, 443 notés 4… ») ; sans nombres par note, l'ancien détail.
   const enNotes = c.nouveauParNote ? parNoteEnClair(c.nouveauParNote, c.nouveauSansNote) || null : null;
@@ -186,10 +213,11 @@ export default async function AujourdhuiPage() {
             <PhraseDuMatin jour={jour} phrases={phrases} collecte={collecte} nouveautes={nombres ? <Nouveautes nombres={nombres} /> : null} />
             {/* Ordinateur large : ce qui est prêt en raccourcis sous la phrase (place de « Faire le tour » en tête, lot 6). */}
             <div className="hidden xl:block">
-              <Raccourcis items={[...clients, ...items]} prets={prets} enAttente={c.enAttenteInfos} manques={manques} />
+              <Raccourcis items={[...clients, ...items]} prets={prets} enAttente={bloquees} manques={manques} />
             </div>
           </div>
           <div className="hidden flex-col gap-3.5 xl:flex">
+            <CarteVosLettres lignes={lettres} jour={jour} />
             <CarteADecider jour={jour} nombre={c.offresADecider} lignes={vue.aDecider} />
             <CarteARendre jour={jour} nombre={aRendre} lignes={vue.aRendre} noms={noms} />
           </div>
@@ -198,9 +226,11 @@ export default async function AujourdhuiPage() {
         {/* Téléphone (une colonne) et ordinateur moyen (deux colonnes). */}
         <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3.5 lg:grid-cols-2 lg:gap-5 xl:hidden">
           <div className="flex min-w-0 flex-col gap-3.5 lg:gap-5">
+            {/* Lot 4 : juste sous la phrase, au-dessus du pli (variante 1 choisie par le patron). */}
+            <CarteVosLettres lignes={lettres} jour={jour} />
             <CarteADecider jour={jour} nombre={c.offresADecider} lignes={vue.aDecider} />
             <CarteARendre jour={jour} nombre={aRendre} lignes={vue.aRendre} noms={noms} />
-            <CarteARelire clients={clients} items={items} prets={prets} enAttente={c.enAttenteInfos} manques={manques} />
+            <CarteARelire clients={clients} items={items} prets={prets} enAttente={bloquees} manques={manques} />
           </div>
           <div className="flex min-w-0 flex-col gap-3.5 lg:gap-5">
             <NouveauParEntreprise
@@ -209,9 +239,9 @@ export default async function AujourdhuiPage() {
               href={(id) => `/chantiers?etape=nouveau&entreprise=${id}`}
               className="px-1"
             />
-            <CarteATrier jour={jour} aTrier={c.aTrier} nouveau={c.etapes.nouveau} aDecider={c.offresADecider} lignes={aTrier} />
+            <CarteATrier jour={jour} aTrier={c.aTrier} nouveau={c.etapes.nouveau} aDecider={c.offresADecider} lignes={aTrier} notes={enNotes} />
             <VosChantiers chiffres={c} detail={detail} />
-            <AussiAFaire gestes={gestes} erreur={rappels === null} sansCoordonnees={sansCoordonnees} />
+            <AussiAFaire gestes={gestes} erreur={rappels === null} sansCoordonnees={sansCoordonnees} attestation={attestations === null ? undefined : attestation} />
           </div>
         </div>
 
@@ -258,7 +288,7 @@ export default async function AujourdhuiPage() {
           ]}
         />
         <div className="hidden xl:block xl:max-w-[720px]">
-          <AussiAFaire gestes={gestes} erreur={rappels === null} sansCoordonnees={sansCoordonnees} />
+          <AussiAFaire gestes={gestes} erreur={rappels === null} sansCoordonnees={sansCoordonnees} attestation={attestations === null ? undefined : attestation} />
         </div>
       </div>
     </Decisions>

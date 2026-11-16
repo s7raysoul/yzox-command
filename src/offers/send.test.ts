@@ -544,11 +544,11 @@ test("draftSendBlocker : une offre déposée n'est pas « écartée »", async (
 });
 
 test("crochet resté dans ce qui part (« [Nom du signataire] ») : rien ne part, rien n'est réservé", async () => {
-  const { CROCHET_RESTANT } = await import("./crochets");
+  const { crochetRestant } = await import("./crochets");
   const lignes: Ligne[] = [{ ...brouillon(), content: { email_subject: "Objet", email_body: "Meilleures salutations\n[Nom du signataire], [Fonction]" } }];
   let envois = 0;
   const r = await sendSavedDraft(fauxClient(lignes), "d1", { envoyer: async () => void envois++ });
-  assert.deepEqual(r, { error: CROCHET_RESTANT });
+  assert.deepEqual(r, { error: crochetRestant("[Nom du signataire]") });
   assert.equal(envois, 0);
   assert.deepEqual([lignes[0].status, lignes[0].sent_at, lignes[0].send_error ?? null], ["pret", null, null]);
 });
@@ -564,9 +564,9 @@ test("adresse refusée par le serveur : la lettre n'est pas notée partie, l'éc
 });
 
 test("crochets : dans la signature de la fiche, le message dit de corriger la carte ; le titre officiel repris dans l'objet des questions ne bloque pas", async () => {
-  const { CROCHET_SIGNATURE } = await import("./crochets");
+  const { crochetDansLaSignature } = await import("./crochets");
   const signe: Ligne[] = [{ ...brouillon(), companies: { ...ENTREPRISE, signatory_name: "Jean Essai", signature: "[Fonction du signataire]" } }];
-  assert.deepEqual(await sendSavedDraft(fauxClient(signe), "d1", { envoyer: async () => undefined }), { error: CROCHET_SIGNATURE });
+  assert.deepEqual(await sendSavedDraft(fauxClient(signe), "d1", { envoyer: async () => undefined }), { error: crochetDansLaSignature("[Fonction du signataire]") });
   // Une offre : l'objet « Questions — <titre simap> » reprend « [Lot 3] » tel quel de l'avis ; seules les questions comptent.
   const envois: string[] = [];
   const offre: Ligne[] = [{ ...brouillon(), kind: "offre", content: { questions: ["Le délai est-il ferme ?"] }, projects: { ...PROJET, title: "École de l'Essai [Lot 3] Carrelage" } }];

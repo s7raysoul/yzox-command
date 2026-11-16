@@ -202,7 +202,22 @@ export function CarteADecider({ jour, nombre, lignes, className }: { jour: strin
 
 
 /** Carte « À trier » du téléphone (et de l'ordinateur moyen) : trois chantiers, « Voir les N autres », les chantiers à part. */
-export function CarteATrier({ jour, aTrier, nouveau, aDecider, lignes }: { jour: string; aTrier: number; nouveau: number; aDecider: number; lignes: LigneChantier[] }) {
+export function CarteATrier({
+  jour,
+  aTrier,
+  nouveau,
+  aDecider,
+  lignes,
+  notes = null,
+}: {
+  jour: string;
+  aTrier: number;
+  nouveau: number;
+  aDecider: number;
+  lignes: LigneChantier[];
+  /** Nouveau en notes (« 458 notés 5, 443 notés 4… ») : la phrase du haut ne les dit plus (G14), le bloc Nouveau les dit. */
+  notes?: string | null;
+}) {
   const { affichees } = useDecisions();
   const vues = affichees(lignes, LIGNES_MONTREES, "trier");
   const montrees = vues.filter((v) => !v.enPlace).length;
@@ -213,6 +228,7 @@ export function CarteATrier({ jour, aTrier, nouveau, aDecider, lignes }: { jour:
     // phrase (« dont 16 appels d'offres à décider », listés plus haut).
     <Carte titre="Nouveau" compteur={nouveau}>
       {/* Lot 13 : les mieux notés d'abord. Le délai est sur chaque ligne (des titres par échéance se répéteraient). */}
+      {notes && <p className="px-[18px] pb-0.5 text-courant font-semibold">{`${notes.charAt(0).toUpperCase()}${notes.slice(1)}.`}</p>}
       <p className="px-[18px] pb-1 text-second text-encre-2">
         {aDecider > 0 ? `Les mieux notés d'abord · dont ${aDecider} appel${aDecider > 1 ? "s" : ""} d'offres à décider, plus haut` : "Les mieux notés d'abord"}
       </p>

@@ -3,9 +3,10 @@ import { addDays } from "@/documents/status";
 import type { Database } from "@/lib/database.types";
 import { shortDate, todayZurich } from "@/lib/format";
 import { isEmail } from "@/lib/validation";
-import { sendCompanyEmail } from "@/mail/send";
+import { masquerAdresses, sendCompanyEmail } from "@/mail/send";
+import { ecritsDeLaRelance, refusDesCrochets } from "@/offers/crochets";
 import { signatureBlock } from "@/offers/emails";
-import { fillAcceptLink } from "@/quotes/email";
+import { ACCEPT_LINK_MARKER, fillAcceptLink } from "@/quotes/email";
 import { followUpAcceptUrl } from "@/quotes/signals";
 import { ENVOI_EN_COURS, etatEnvoi } from "@/offers/texte-envoi";
 
@@ -71,7 +72,15 @@ async function recordSent(
 
 /** Erreur du serveur d'envoi après qu'il a peut-être reçu la relance : la marque reste, le patron vérifie avant de renvoyer. */
 export const RELANCE_INCERTAINE =
-  "Le serveur d'envoi a répondu une erreur après avoir peut-être reçu la relance : vérifiez la copie dans votre boîte, puis répondez « Oui, elle est partie » ou « Renvoyer ». Rien n'est reparti.";
+  "Le serveur d'envoi a répondu une erreur après avoir peut-être reçu la relance : vérifiez la copie dans votre boîte, puis répondez « Oui, elle est partie » ou « Renvoyer » (dans À valider, quelques minutes après l'envoi). Rien n'est reparti.";
+
+/** La relance est partie, mais son enregistrement a échoué : la marque reste, le patron confirme. */
+export const PARTIE_NON_ENREGISTREE = "Partie, mais l'enregistrement a échoué : répondez « Oui, elle est partie ».";
+
+/** Le refus des crochets d'une relance, sur ce qu'elle enverrait : le repère du lien d'acceptation ne compte que pour un devis. */
+export function refusCrochetsDeRelance(f: { subject: string; body: string; quote_id: string | null }, signature: string | null): string | null {
+  return refusDesCrochets(ecritsDeLaRelance(f.subject, f.body, f.quote_id ? ACCEPT_LINK_MARKER : null), signature);
+}
 
 /**
  * Envoie une relance telle qu'elle est enregistrée, depuis l'adresse de l'entreprise, puis la marque comme envoyée. Elle est
@@ -97,6 +106,9 @@ export async function sendFollowUp(
   const company = followUp?.offer_drafts?.companies ?? followUp?.quotes?.companies;
   const to = followUp?.recipient_email;
   if (blocker || !followUp || !company || !to) return { error: blocker ?? "Relance introuvable." };
+  // Aucun crochet dans ce qui partirait, sur le texte qui vient d'être lu (« [lien d'acceptation] » seulement pour un devis).
+  const crochets = refusCrochetsDeRelance(followUp, signatureBlock(company));
+  if (crochets) return { error: crochets };
 
   // La réservation, avant l'e-mail : seulement si la relance est encore telle qu'elle a été lue (à valider ; pour un renvoi,
   // la même date et la marque).
@@ -119,8 +131,13 @@ export async function sendFollowUp(
     });
   } catch (e) {
     const message = (e as Error).message;
-    // Peut-être reçue par le serveur : la marque reste, jamais un second envoi sans vérifier.
-    if ((e as { moment?: unknown }).moment === "incertain") return { error: RELANCE_INCERTAINE };
+    // Peut-être reçue par le serveur : la marque reste, jamais un second envoi sans vérifier. Le texte de l'erreur est gardé
+    // (adresses masquées) : dans le journal et dans la réponse.
+    if ((e as { moment?: unknown }).moment === "incertain") {
+      const texte = masquerAdresses(message);
+      console.error("Envoi d'une relance : erreur après l'envoi possible, marque gardée", { followUpId, erreur: texte });
+      return { error: `${RELANCE_INCERTAINE} Réponse du serveur : ${texte}` };
+    }
     // Rien n'est parti : la réservation est relâchée (seulement la nôtre), la relance redevient à valider avec l'erreur. Un
     // renvoi garde la marque de l'envoi d'avant, jamais confirmé.
     await supabase
@@ -132,7 +149,8 @@ export async function sendFollowUp(
     if ((e as { adresseRefusee?: unknown }).adresseRefusee === true) return { error: `${message} Corrigez l'adresse du destinataire.` };
     return { error: `Envoi impossible : ${message}` };
   }
-  await recordSent(supabase, followUpId, followUp, false, reserveLe);
+  // L'e-mail est parti : si l'enregistrement échoue, la marque reste et le patron confirme (« Oui, elle est partie »).
+  if (!(await recordSent(supabase, followUpId, followUp, false, reserveLe))) return { error: PARTIE_NON_ENREGISTREE };
   return { message: `Relance envoyée à ${to}.` };
 }
 

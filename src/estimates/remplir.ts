@@ -1,10 +1,13 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { NOM_APPLICATION } from "@/brand/nom";
+import { apercuBordereau, type ConfirmationApercu } from "./apercu";
 import { empreinteFichier, nomDuFichier } from "./lecture";
+import { normalizeUnit, prixExact } from "./numbers";
 import { texteComparable, type EstimatePosition, type LectureBordereau } from "./positions";
 
 // Remplir le bordereau de l'adjudicateur avec les prix de l'entreprise (lot 4, accord du patron du 16.11.2026), module pur.
-// Seulement le fichier qui a été chiffré (son empreinte), et seulement des lignes revérifiées une à une. Le classeur est
+// Seulement le fichier qui a été chiffré (son empreinte), seulement après que le patron a confirmé l'aperçu de ce que
+// l'application a compris (apercu.ts), et seulement des lignes revérifiées une à une. Le classeur est
 // retouché directement : seules les cases vides du prix unitaire reçoivent un nombre, dans le XML de leur feuille, et
 // workbook.xml demande à Excel de recalculer les totaux à l'ouverture. Tout le reste (formules et totaux de l'adjudicateur,
 // mises en forme, cellules fusionnées, protection, validations, macros d'un .xlsm, propriétés du fichier) reste octet pour
@@ -48,6 +51,10 @@ export const RAISONS = {
   utf16: "Une feuille du bordereau est enregistrée dans un codage que l'application ne réécrit pas (UTF-16) : il ne se remplit pas. Servez-vous de la feuille de travail (Aide au chiffrage).",
   sansReference: "Une feuille du bordereau a des cases sans adresse (fichier produit par un autre logiciel) : il ne se remplit pas sans risque. Servez-vous de la feuille de travail (Aide au chiffrage).",
   relancer: "Relancez le chiffrage de ce bordereau.",
+  aConfirmer: "Confirmez d'abord ce que l'application a compris du bordereau (l'aperçu) : rien n'est rempli.",
+  apercuChange: "Ce que l'application a compris du bordereau a changé depuis votre confirmation : relisez l'aperçu et confirmez à nouveau. Rien n'est rempli.",
+  sansReponse: (feuille: string) => `Répondez pour la feuille « ${feuille} » (« Oui, c'est la bonne colonne » ou « Non, ce n'est pas ça ») : rien n'est rempli.`,
+  coupe: "Le bordereau a des cases au-delà de la ligne 20 000 ou de la 60ᵉ colonne : il n'a été lu qu'en partie, rien n'est rempli. Servez-vous de la feuille de travail (Aide au chiffrage).",
   autreFichier: "Ce n'est pas le fichier qui a été chiffré : relancez le chiffrage sur ce fichier.",
   tronque: "Le bordereau dépasse 1 500 postes : il n'a été lu qu'en partie, rien n'est rempli. Servez-vous de la feuille de travail (Aide au chiffrage).",
   colonne: "La colonne du prix unitaire est introuvable dans le bordereau : rien n'est rempli. Servez-vous de la feuille de travail (Aide au chiffrage).",
@@ -73,7 +80,14 @@ const CASE = {
   feuille: "Feuille introuvable dans le classeur.",
   doublon: "Case déjà visée par un autre poste.",
   tropPetit: "Prix plus petit que 0,0001 : à vérifier et à remplir par vous.",
+  feuilleNonRemplie: "Feuille non remplie (la raison est dite avec la feuille) : à remplir par vous.",
+  feuilleRefusee: "Vous avez répondu « Non, ce n'est pas ça » pour cette feuille : à remplir par vous.",
+  validation: "L'adjudicateur limite les valeurs de cette case : ce prix n'y est pas permis, à vérifier et à remplir par vous.",
+  validationIllisible: "L'adjudicateur limite les valeurs de cette case d'une façon que l'application ne lit pas : à remplir par vous.",
 } as const;
+/** L'unité de l'article de la bibliothèque n'est pas sûrement celle du bordereau : le prix n'est pas écrit. */
+const uniteDifferente = (bordereau: string | null, bibliotheque: string | null | undefined) =>
+  `Unité différente : à vérifier (bordereau : ${bordereau?.trim() || "aucune"}, bibliothèque : ${bibliotheque?.trim() || "inconnue"}). À remplir par vous.`;
 const MOYENNE = "À vérifier : l'article de votre bibliothèque est proche, mais pas identique.";
 export const CONSEIL = "Ouvrez le fichier dans Excel, relisez, enregistrez, puis déposez : les totaux se recalculent à l'ouverture.";
 const CONSEIL_SANS_RECALCUL =
@@ -105,10 +119,7 @@ const decoder = (s: string) =>
 const attribut = (balise: string, nom: string) => new RegExp(`\\s${nom}="([^"]*)"`).exec(balise)?.[1] ?? null;
 const vrai = (v: string | null) => v === "1" || v === "true";
 
-/** Le prix tel que le chiffrage le montre et l'offre le compte : jusqu'à 4 décimales (0.024 reste 0.024). */
-export function prixExact(prix: number): number {
-  return Math.round(Number((prix * 10_000).toPrecision(15))) / 10_000;
-}
+export { prixExact };
 
 // Une case de la colonne visée qui ne contient qu'une unité : la colonne n'est pas celle du prix (lecture à revoir).
 const TEXTE_D_UNITE = /^(m|m1|ml|m2|m²|m3|m³|mm|cm|km|pce|pces|pc|pcs|p|st|stk|kg|t|to|h|hr|j|fft|ft|gl|l|lt|u|ens|%|forfait)\.?$/i;
@@ -185,7 +196,81 @@ type Retouche = {
   protegee: boolean;
   colonnes: { min: number; max: number; style: number | null; masquee: boolean }[];
   fusions: { c1: number; l1: number; c2: number; l2: number }[];
+  /** Les validations des données de la feuille (plages couvertes et règle) ; illisible : une règle que l'application ne lit pas. */
+  validations: { plages: Plage[]; regle: RegleNombre | "illisible" }[];
 };
+type Plage = { c1: number; l1: number; c2: number; l2: number };
+type RegleNombre = { entier: boolean; operateur: string; a: number; b: number | null };
+
+const TOUT: Plage = { c1: 1, l1: 1, c2: 16_384, l2: 1_048_576 };
+/** Les plages d'un sqref (« E2:E400 G5 », « E:E », « 3:7 ») ; un sqref illisible couvre toute la feuille. */
+function plagesDe(sqref: string): Plage[] {
+  const morceaux = sqref.trim().split(/\s+/).filter(Boolean);
+  const plages = morceaux.flatMap((morceau): Plage[] => {
+    const [x, y = x] = morceau.replace(/\$/g, "").split(":");
+    if (/^[A-Z]{1,3}$/.test(x) && /^[A-Z]{1,3}$/.test(y)) {
+      const a = lireReference(`${x}1`)!.colonne;
+      const b = lireReference(`${y}1`)!.colonne;
+      return [{ ...TOUT, c1: Math.min(a, b), c2: Math.max(a, b) }];
+    }
+    if (/^\d{1,7}$/.test(x) && /^\d{1,7}$/.test(y)) return [{ ...TOUT, l1: Math.min(Number(x), Number(y)), l2: Math.max(Number(x), Number(y)) }];
+    const a = lireReference(x);
+    const b = lireReference(y);
+    return a && b ? [{ c1: Math.min(a.colonne, b.colonne), l1: Math.min(a.ligne, b.ligne), c2: Math.max(a.colonne, b.colonne), l2: Math.max(a.ligne, b.ligne) }] : [TOUT];
+  });
+  return plages.length > 0 ? plages : [TOUT];
+}
+
+/** Les validations d'une feuille : une règle de nombre (decimal, whole) aux bornes écrites en chiffres, sinon « illisible ». */
+function validationsDe(xml: string, p: string): Retouche["validations"] {
+  const out: Retouche["validations"] = [];
+  for (const m of xml.matchAll(new RegExp(`<${p}dataValidation\\b([^>]*?)(?:\\/>|>([\\s\\S]*?)<\\/${p}dataValidation>)`, "g"))) {
+    const ouverture = m[1];
+    const sqref = attribut(ouverture, "sqref") ?? "";
+    const type = attribut(ouverture, "type") ?? "none";
+    const operateur = attribut(ouverture, "operator") ?? "between";
+    const formule = (n: number) => new RegExp(`<${p}formula${n}>([\\s\\S]*?)<\\/${p}formula${n}>`).exec(m[2] ?? "")?.[1]?.trim();
+    const nombre = (t: string | undefined) => (t !== undefined && /^-?\d+(\.\d+)?(E[+-]?\d+)?$/i.test(t) ? Number(t) : null);
+    const a = nombre(formule(1));
+    const b = nombre(formule(2));
+    const deux = operateur === "between" || operateur === "notBetween";
+    let regle: RegleNombre | "illisible" = "illisible";
+    if (type === "none") continue;
+    if ((type === "decimal" || type === "whole") && a !== null && (!deux || b !== null)) regle = { entier: type === "whole", operateur, a, b };
+    out.push({ plages: plagesDe(sqref), regle });
+  }
+  // Les validations étendues (x14, dans extLst) : jamais lues, la case n'est pas écrite.
+  for (const m of xml.matchAll(/<(?:\w+:)?dataValidation\b[^>]*>[\s\S]*?<(?:\w+:)?sqref>([\s\S]*?)<\/(?:\w+:)?sqref>/g)) {
+    out.push({ plages: plagesDe(m[1]), regle: "illisible" });
+  }
+  return out;
+}
+
+/** Le prix respecte la règle de nombre de l'adjudicateur. */
+function permis(prix: number, r: RegleNombre): boolean {
+  if (r.entier && !Number.isInteger(prix)) return false;
+  const b = r.b ?? r.a;
+  switch (r.operateur) {
+    case "between":
+      return prix >= Math.min(r.a, b) && prix <= Math.max(r.a, b);
+    case "notBetween":
+      return prix < Math.min(r.a, b) || prix > Math.max(r.a, b);
+    case "equal":
+      return prix === r.a;
+    case "notEqual":
+      return prix !== r.a;
+    case "greaterThan":
+      return prix > r.a;
+    case "lessThan":
+      return prix < r.a;
+    case "greaterThanOrEqual":
+      return prix >= r.a;
+    case "lessThanOrEqual":
+      return prix <= r.a;
+    default:
+      return false;
+  }
+}
 
 function ouvrirFeuille(data: Uint8Array): Retouche | "utf16" {
   if ((data[0] === 0xff && data[1] === 0xfe) || (data[0] === 0xfe && data[1] === 0xff)) return "utf16";
@@ -206,7 +291,7 @@ function ouvrirFeuille(data: Uint8Array): Retouche | "utf16" {
     const b = lireReference(m[2]);
     return a && b ? [{ c1: a.colonne, l1: a.ligne, c2: b.colonne, l2: b.ligne }] : [];
   });
-  return { xml, bom, p, protegee, colonnes, fusions };
+  return { xml, bom, p, protegee, colonnes, fusions, validations: validationsDe(xml, p) };
 }
 
 /** Des cases (ou des lignes) sans adresse r : l'ordre seul les place, une case ajoutée ferait un doublon. */
@@ -280,6 +365,12 @@ function ecrire(f: Retouche, ref: string, prix: number, ouverts: Set<number>, te
   const contenu = contenuDe(trouve?.[0] ?? null, p, textes);
   if (contenu === "formule") return { raison: CASE.formule, deja: true };
   if (contenu === "valeur") return { raison: CASE.remplie, deja: true };
+  // Une validation des données de l'adjudicateur sur la case : le prix n'est écrit que s'il y est permis.
+  for (const v of f.validations) {
+    if (!v.plages.some((m) => pos.colonne >= m.c1 && pos.colonne <= m.c2 && pos.ligne >= m.l1 && pos.ligne <= m.l2)) continue;
+    if (v.regle === "illisible") return { raison: CASE.validationIllisible };
+    if (!permis(prixExact(prix), v.regle)) return { raison: CASE.validation };
+  }
   const valeur = `<${p}v>${String(prixExact(prix))}</${p}v>`;
   if (trouve && ouverture) {
     // Même balise, sans son type (le prix est un nombre), avec la valeur.
@@ -419,12 +510,15 @@ export function remplirBordereau({
   nom,
   postes,
   lecture,
+  confirmation,
 }: {
   fichier: Uint8Array;
   nom: string;
   postes: readonly EstimatePosition[];
   /** La lecture gardée avec le chiffrage (lectureDu) ; absente : chiffrage d'avant, à relancer. */
   lecture: LectureBordereau | null;
+  /** La confirmation par le patron de l'aperçu (apercuBordereau) de cette lecture et de ces postes ; sans elle, rien n'est rempli. */
+  confirmation: ConfirmationApercu | null;
 }): BordereauRempli {
   const nomRendu = nomDuFichier(nom);
   const refus = (raison: string): BordereauRempli => ({
@@ -450,6 +544,18 @@ export function remplirBordereau({
   if (empreinteFichier(fichier) !== lecture.fichier.empreinte) return refus(RAISONS.autreFichier);
   if (lecture.tronque) return refus(RAISONS.tronque);
   if (lecture.nonLusTronque) return refus(RAISONS.nonLusTronque);
+  if (lecture.coupe) return refus(RAISONS.coupe);
+  // Le patron a confirmé ce que l'application a compris, et c'est encore cela.
+  if (!confirmation) return refus(RAISONS.aConfirmer);
+  const apercu = apercuBordereau(lecture, postes);
+  if (confirmation.empreinte !== apercu.empreinte) return refus(RAISONS.apercuChange);
+  // Une réponse pour chaque feuille qui peut recevoir des prix ; « Non, ce n'est pas ça » : cette feuille n'est pas remplie.
+  const refusees = new Set<string>();
+  for (const f of apercu.feuilles.filter((x) => x.remplissable)) {
+    const reponse = (Array.isArray(confirmation.feuilles) ? confirmation.feuilles : []).find((r) => r.rang === f.rang)?.reponse;
+    if (reponse !== "oui" && reponse !== "non") return refus(RAISONS.sansReponse(f.nom));
+    if (reponse === "non") refusees.add(f.nom);
+  }
   const classeur = deplier(fichier);
   if (classeur === "trop") return refus(RAISONS.trop);
   if (!classeur) return refus(RAISONS.illisible);
@@ -457,10 +563,14 @@ export function remplirBordereau({
   const feuilles = feuillesDu(classeur);
   if (feuilles.size === 0) return refus(RAISONS.illisible);
 
-  const feuillesDites = lecture.feuilles.filter((f) => f.raison).map((f) => `Feuille « ${f.nom} » : ${f.raison}`);
+  const feuillesDites = [
+    ...lecture.feuilles.filter((f) => f.raison).map((f) => `Feuille « ${f.nom} » : ${f.raison}`),
+    ...[...refusees].map((nom) => `Feuille « ${nom} » : vous avez répondu « Non, ce n'est pas ça », rien n'est rempli sur cette feuille.`),
+  ];
+  const nonRemplies = new Set(lecture.feuilles.filter((f) => f.lue && f.remplissable !== true).map((f) => f.nom));
   if (!postes.some((p) => p.case_prix)) {
-    const ambigue = lecture.feuilles.find((f) => f.raison?.startsWith("deux colonnes"));
-    return { ...refus(ambigue ? `Feuille « ${ambigue.nom} » : ${ambigue.raison}` : RAISONS.colonne), feuilles: feuillesDites };
+    const raisonnee = lecture.feuilles.find((f) => f.lue && f.raison);
+    return { ...refus(raisonnee ? `Feuille « ${raisonnee.nom} » : ${raisonnee.raison}` : RAISONS.colonne), feuilles: feuillesDites };
   }
 
   const ouverts = stylesDeverrouilles(classeur);
@@ -502,7 +612,8 @@ export function remplirBordereau({
   // Bon sens : sur les lignes de poste, la colonne visée ne contient que des cases vides, des nombres ou des formules ; une
   // unité (« m2 », « pce ») y dit que ce n'est pas la colonne du prix.
   for (const p of postes) {
-    const info = p.case_prix ? feuilles.get(p.feuille ?? "") : undefined;
+    // Une feuille refusée par le patron n'est pas lue pour ce contrôle : elle ne reçoit rien.
+    const info = p.case_prix && !refusees.has(p.feuille ?? "") ? feuilles.get(p.feuille ?? "") : undefined;
     const f = info ? retouche(info.chemin) : null;
     if (!f || !p.case_prix) continue;
     const texte = texteDeCase(reCase(f.p, p.case_prix).exec(f.xml)?.[0] ?? null, f.p, textes).trim();
@@ -522,8 +633,8 @@ export function remplirBordereau({
       p.etat_case_prix === "formule" || p.etat_case_prix === "nombre" || p.etat_case_prix === "texte"
         ? dejaRemplies.push({ ...base, case: p.case_prix ?? null, raison: p.etat_case_prix === "formule" ? CASE.formule : CASE.remplie })
         : vides.push({ ...base, case: p.case_prix ?? null, raison });
-    if (!p.case_prix) {
-      vide(CASE.sansColonne);
+    if (!p.case_prix || nonRemplies.has(feuille) || refusees.has(feuille)) {
+      vide(refusees.has(feuille) ? CASE.feuilleRefusee : nonRemplies.has(feuille) ? CASE.feuilleNonRemplie : CASE.sansColonne);
       continue;
     }
     if (p.deux_lignes) {
@@ -551,6 +662,15 @@ export function remplirBordereau({
     if (p.confidence === "faible" && !p.edited) {
       vide(CASE.faible);
       continue;
+    }
+    // L'unité de l'article de la bibliothèque, gardée au rapprochement, doit être celle du bordereau (un prix au m n'est pas un
+    // prix au m2). Un prix saisi à la main l'a été en voyant l'unité du bordereau.
+    if (!p.edited) {
+      const u = normalizeUnit(p.unit);
+      if (!u || u !== normalizeUnit(p.item_unit)) {
+        vide(uniteDifferente(p.unit, p.item_unit));
+        continue;
+      }
     }
     // L'état noté à la lecture d'abord : seule une case vide se remplit.
     if (p.case_masquee) {

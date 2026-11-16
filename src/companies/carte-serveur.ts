@@ -100,9 +100,14 @@ export async function enregistrerCarte(
   if ("error" in lu) return { error: lu.error, ...vide };
 
   const colonnes: TablesUpdate<"companies"> = { ...lu.colonnes };
+  // La zone d'intervention : dite après l'enregistrement, trouvée ou non.
+  let zone: string | null = null;
   if (lu.localite && !fiche.base_locality?.trim()) {
     const position = await geocoder(lu.localite).catch(() => null);
     Object.assign(colonnes, { base_locality: lu.localite, base_east: position?.east ?? null, base_north: position?.north ?? null, base_label: position?.label ?? null });
+    zone = position
+      ? `Zone centrée sur : ${position.label}.`
+      : `« ${lu.localite} » n'a pas été trouvée sur la carte : la zone d'intervention n'est pas calculée (vérifiez l'orthographe de la localité).`;
   }
   if (Object.keys(colonnes).length > 0) {
     const { error: ecrit } = await supabase.from("companies").update(colonnes).eq("id", companyId);
@@ -127,6 +132,7 @@ export async function enregistrerCarte(
   const reste = manques.find((m) => m.companyId === companyId)?.manques.length ?? 0;
   const message = [
     "Carte enregistrée.",
+    zone,
     repris > 0 ? `${repris} ${repris > 1 ? "informations reprises" : "information reprise"} dans ${lettres > 1 ? `${lettres} lettres` : "1 lettre"} en préparation.` : null,
     reportRate ? "Les lettres en préparation n'ont pas pu être complétées : rouvrez une lettre pour réessayer." : null,
     reste > 0 ? `Il manque encore ${reste} ${reste > 1 ? "informations" : "information"}.` : null,

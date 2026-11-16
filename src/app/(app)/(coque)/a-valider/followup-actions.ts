@@ -1,9 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { recordFollowUpSent, sendFollowUp } from "@/followups/send";
+import { confirmFollowUpSent, recordFollowUpSent, sendFollowUp } from "@/followups/send";
 import { requireUser } from "@/lib/auth";
-import { refusCrochetsDeLaRelance } from "@/offers/relancer";
 import { UUID_RE, isEmail } from "@/lib/validation";
 
 export type FollowUpState = { error?: string; message?: string } | null;
@@ -38,9 +37,8 @@ export async function saveFollowUp(followUpId: string, _prev: FollowUpState, for
   revalidateFollowUps();
   if (formData.get("intent") !== "send") return { message: "Enregistré." };
 
-  // Envoi, uniquement sur action explicite de l'utilisateur (bouton « Valider et envoyer ») ; jamais avec un crochet resté.
-  const crochets = await refusCrochetsDeLaRelance(supabase, followUpId);
-  if (crochets) return { error: crochets };
+  // Envoi, uniquement sur action explicite de l'utilisateur (bouton « Valider et envoyer ») ; jamais avec un crochet resté
+  // (sendFollowUp le refuse, sur le texte qu'il vient de lire).
   const result = await sendFollowUp(supabase, followUpId);
   revalidateFollowUps();
   return result;
@@ -63,8 +61,6 @@ export async function ignoreFollowUp(followUpId: string): Promise<FollowUpState>
 export async function sendFollowUpAction(followUpId: string): Promise<FollowUpState> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(followUpId)) return { error: "Relance introuvable." };
-  const crochets = await refusCrochetsDeLaRelance(supabase, followUpId);
-  if (crochets) return { error: crochets };
   const result = await sendFollowUp(supabase, followUpId);
   revalidateFollowUps();
   return result;
@@ -77,5 +73,24 @@ export async function markFollowUpSent(followUpId: string): Promise<FollowUpStat
   const result = await recordFollowUpSent(supabase, followUpId);
   revalidateFollowUps();
   revalidatePath("/suivi");
+  return result;
+}
+
+/** « Oui, elle est partie » pour une relance dont l'envoi n'a jamais été confirmé (la copie est dans la boîte). */
+export async function confirmFollowUpAction(followUpId: string): Promise<FollowUpState> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(followUpId)) return { error: "Relance introuvable." };
+  const result = await confirmFollowUpSent(supabase, followUpId);
+  revalidateFollowUps();
+  revalidatePath("/suivi");
+  return result;
+}
+
+/** « Renvoyer » une relance dont l'envoi n'a jamais été confirmé (sur un geste confirmé : le destinataire peut la recevoir deux fois). */
+export async function resendFollowUpAction(followUpId: string): Promise<FollowUpState> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(followUpId)) return { error: "Relance introuvable." };
+  const result = await sendFollowUp(supabase, followUpId, { renvoi: true });
+  revalidateFollowUps();
   return result;
 }

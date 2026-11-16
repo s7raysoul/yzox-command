@@ -15,6 +15,10 @@ export const ECHEC = "Enregistrement impossible : réessayez.";
 export const DECIDE_ENTRE_TEMPS = "Cette entreprise a décidé entre-temps : rechargez.";
 export const LISTE_CHANGEE = "La liste a changé : relisez le nombre avant d'écarter.";
 export const COPIES = "D'autres entreprises ont encore leur décision sur ce chantier : remettez-le à trier entreprise par entreprise.";
+export const OFFRE_DEPOSEE = "L'offre de cette entreprise est déposée : retirez d'abord le dépôt.";
+export const OFFRE_DU_CHANTIER_DEPOSEE = "Une offre de ce chantier est déposée : retirez d'abord le dépôt.";
+export const GARDER_DU_DEPOT = "Cette décision « Garder » vient du dépôt de l'offre : retirez d'abord le dépôt, puis remettez le chantier à trier.";
+export const DEPOT_PAR_SES_GESTES = "Le dépôt d'une offre ne se change que par « Offre déposée » ou « Retirer le dépôt ».";
 export const RESTE = "Une lettre est déjà partie (ou en cours d'envoi), ou un message commun ou un devis existe : la décision reste.";
 
 /** Refus connus (texte de la base → phrase pour le patron). La base les écrit avec ces mots-là (raise exception). */
@@ -41,6 +45,11 @@ const CONNUS: { debut: string; phrase: string }[] = [
   // Le garde-fou de l'ancien chemin (migration 20261115260000) : effacer un résumé quand des décisions par entreprise ou des
   // copies de retrait existent (la base parle encore de « décisions prises pour une seule entreprise »).
   { debut: "Ce chantier a des décisions prises pour une seule entreprise", phrase: COPIES },
+  // Une offre déposée (migration 20261116190000) : « Remettre à trier », « Annuler » d'un « Garder » plus ancien que le dépôt,
+  // et la suppression d'une offre déposée sont refusés (55000).
+  { debut: "L'offre de cette entreprise est déposée", phrase: OFFRE_DEPOSEE },
+  { debut: "Une offre de ce chantier est déposée", phrase: OFFRE_DU_CHANTIER_DEPOSEE },
+  { debut: "Cette décision « Garder » vient du dépôt de l'offre", phrase: GARDER_DU_DEPOT },
 ];
 
 /** Codes de deux écritures qui se croisent : interblocage, sérialisation, verrou pris. */
@@ -55,7 +64,8 @@ export function phraseErreurTri(erreur: { code?: string | null; message?: string
   const code = erreur?.code ?? null;
   const texte = (erreur?.message ?? "").trim();
   if (code && CROISEMENTS.has(code)) return DEUX_GESTES;
-  if (code === "42501") return RESERVE;
+  // Une écriture directe des colonnes du dépôt (depose_*) : refusée par la base, le dépôt a ses deux gestes.
+  if (code === "42501") return texte.startsWith("Le dépôt d'une offre ne s'écrit que par") ? DEPOT_PAR_SES_GESTES : RESERVE;
   // tri_ecarter_sous_note (migration 20261115260000) : la liste a changé entre le compte et le geste (remplace 40001).
   if (code === "YZ001") return LISTE_CHANGEE;
   // tri_decider avec p_attendu (migration 20261115280000) : la décision lue par l'écran a changé, rien n'est écrit.

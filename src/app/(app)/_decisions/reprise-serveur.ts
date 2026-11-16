@@ -91,6 +91,8 @@ export async function remettreAvec(
             .eq("updated_at", l.updated_at)
             .eq("project_id", projectId)
             .is("sent_at", null)
+            // Une offre déposée entre la lecture et la suppression n'est jamais supprimée.
+            .is("depose_le", null)
             .in("status", [...BROUILLONS_SUPPRIMABLES])
             .select("id"),
         );
@@ -119,7 +121,10 @@ export async function remettreAvec(
         const erreurs: unknown[] = [];
         if (messages && copies.messages.length > 0) erreurs.push((await supabase.from("project_contacts").upsert(copies.messages as never, { onConflict: "id", ignoreDuplicates: true })).error);
         if (brouillons && copies.brouillons.length > 0) {
-          erreurs.push((await supabase.from("offer_drafts").upsert(copies.brouillons as never, { onConflict: "id", ignoreDuplicates: true })).error);
+          // Jamais les colonnes du dépôt (la base refuse toute écriture directe de depose_*, même à la remise d'une copie) : une
+          // offre déposée n'est jamais supprimée, sa copie n'a rien à rendre.
+          const sansDepot = copies.brouillons.map((b) => Object.fromEntries(Object.entries(b).filter(([k]) => !k.startsWith("depose_"))));
+          erreurs.push((await supabase.from("offer_drafts").upsert(sansDepot as never, { onConflict: "id", ignoreDuplicates: true })).error);
           for (const b of copies.brouillons) {
             if (typeof b.contact_id !== "string") continue;
             erreurs.push((await supabase.from("offer_drafts").update({ contact_id: b.contact_id } as never).eq("id", String(b.id)).is("contact_id", null)).error);

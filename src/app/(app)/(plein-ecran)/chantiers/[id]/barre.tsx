@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeftRight, Check, FileText, History, Mail, Mailbox, Repeat, RotateCcw, Sparkles, X } from "lucide-react";
+import { ArrowLeftRight, Check, FileText, History, Mail, Mailbox, Phone, Repeat, RotateCcw, Sparkles, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { ActionSuivante } from "@/chantiers/chantiers";
@@ -20,7 +20,7 @@ import { planRelectures } from "./redactions";
 // plus deux ronds à côté (« Écarter », « Plus tard », ou « Changer » après un « Garder »). Les décisions passent par le module
 // commun (useDecisions) : mêmes gestes, mêmes messages, même « Annuler » qu'Aujourd'hui et que la liste.
 
-const ICONES = { lettre: Mail, offre: FileText, relance: Repeat, devis: FileText } as const;
+const ICONES = { lettre: Mail, offre: FileText, relance: Repeat, devis: FileText, appel: Phone } as const;
 
 /** Sur un écran large, la barre suit la colonne de la page (760 px), au lieu de traverser tout l'écran. */
 // La barre suit la colonne de lecture (760 px) : centrée sur l'écran au téléphone et sur une tablette, centrée à droite du
@@ -34,7 +34,10 @@ export function BarreChantier({
   aReprendre,
   sansDecision = false,
   avisRedaction = null,
+  relancer = null,
 }: {
+  /** Une lettre partie dont la relance est due : « Relancer » à côté de « Noter sa réponse » (le chemin existant des relances). */
+  relancer?: string | null;
   ligne: LigneChantier;
   action: ActionSuivante;
   aReprendre: Reprise | null;
@@ -136,7 +139,7 @@ export function BarreChantier({
   const Icone = ICONES[action.icone];
   return (
     <BarreActions className={COLONNE}
-      secondaires={rondChanger}
+      secondaires={relancer ? [{ icone: Repeat, label: "Relancer", href: relancer }] : rondChanger}
       principal={avecErreur(
         <BoutonLien large href={action.href} icone={Icone}>
           {action.libelle}

@@ -19,6 +19,7 @@ import { Tag } from "@/components/ui/tag";
 import type { FileReport } from "@/dossiers/files";
 import type { DossierExtraction } from "@/dossiers/schema";
 import type { EstimatePosition } from "@/estimates/positions";
+import { clePoste } from "@/estimates/saisie";
 import { requireUser } from "@/lib/auth";
 import { longDateTime, relativeDateTime, shortDate, todayZurich } from "@/lib/format";
 import { originHref, originParam } from "@/lib/origins";
@@ -103,6 +104,7 @@ function clip(text: string | null, max: number) {
 /** Positions du chiffrage pour le navigateur : textes raccourcis, champs utiles seulement. */
 function estimateRows(positions: EstimatePosition[]): EstimateRow[] {
   return positions.map((p) => ({
+    cle: clePoste(p),
     row: p.row,
     position: clip(p.position, 20),
     designation: clip(p.designation, 300) ?? "",

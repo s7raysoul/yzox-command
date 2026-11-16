@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ENVOI_EN_COURS } from "@/offers/texte-envoi";
-import { RELANCE_INCERTAINE, confirmFollowUpSent, sendFollowUp } from "./send";
+import { PARTIE_NON_ENREGISTREE, RELANCE_INCERTAINE, confirmFollowUpSent, sendFollowUp } from "./send";
 
 // Relances : réservées avant l'e-mail (lot 4), comme les lettres. Faux client et faux transport : aucun e-mail réel.
 
 type Ligne = Record<string, unknown>;
 const ENTREPRISE = { id: "c1", name: "(Essai) Entreprise", legal_name: null, signature: null, signatory_name: null, signatory_role: null, phone: null, website: null };
 
-function fauxClient(lignes: Ligne[]) {
+function fauxClient(lignes: Ligne[], { echecEnregistrement = false } = {}) {
   return {
     from(table: string) {
       const filtres: ((l: Ligne) => boolean)[] = [];
@@ -20,6 +20,8 @@ function fauxClient(lignes: Ligne[]) {
         eq: (k: string, v: unknown) => (filtres.push((l) => l[k] === v), b),
         maybeSingle: async () => ({ data: vises()[0] ? { ...vises()[0] } : null, error: null }),
         then: (r: (x: unknown) => unknown) => {
+          // L'enregistrement après l'e-mail (send_error effacé) : en panne si demandé.
+          if (echecEnregistrement && valeurs && valeurs.send_error === null && valeurs.status === "envoye") return Promise.resolve({ data: null, error: { message: "panne" } }).then(r);
           const v = vises();
           if (valeurs) for (const l of v) Object.assign(l, valeurs);
           return Promise.resolve({ data: v.map((l) => ({ id: l.id })), error: null }).then(r);
@@ -71,7 +73,8 @@ test("relance : une erreur « avant » la remet à valider avec l'erreur ; « in
   const coupe = (async () => {
     throw Object.assign(new Error("Connection closed"), { code: "ECONNECTION", moment: "incertain" });
   }) as never;
-  assert.deepEqual(await sendFollowUp(fauxClient(incertaine), "f1", { envoyer: coupe }), { error: RELANCE_INCERTAINE });
+  // Le texte de l'erreur est gardé dans la réponse (adresses masquées).
+  assert.deepEqual(await sendFollowUp(fauxClient(incertaine), "f1", { envoyer: coupe }), { error: `${RELANCE_INCERTAINE} Réponse du serveur : Connection closed` });
   assert.deepEqual([incertaine[0].status, incertaine[0].send_error], ["envoye", ENVOI_EN_COURS]);
   // Moins de cinq minutes : ni confirmation, ni renvoi, ni nouvel envoi.
   assert.match((await confirmFollowUpSent(fauxClient(incertaine), "f1")).error ?? "", /encore en cours/);
@@ -95,4 +98,24 @@ test("relance : adresse refusée par le serveur, la phrase de la relance (pas ce
   }) as never;
   assert.deepEqual(await sendFollowUp(fauxClient(lignes), "f1", { envoyer: refuse }), { error: `${ADRESSE_REFUSEE} Corrigez l'adresse du destinataire.` });
   assert.equal(lignes[0].status, "a_valider");
+});
+
+test("R2 : partie, mais l'enregistrement échoue → le patron le lit, la marque reste (« Oui, elle est partie »)", async () => {
+  const lignes = [relance()];
+  let envois = 0;
+  assert.deepEqual(await sendFollowUp(fauxClient(lignes, { echecEnregistrement: true }), "f1", { envoyer: (async () => void envois++) as never }), { error: PARTIE_NON_ENREGISTREE });
+  assert.equal(envois, 1);
+  assert.deepEqual([lignes[0].status, lignes[0].send_error], ["envoye", ENVOI_EN_COURS]);
+  assert.equal(PARTIE_NON_ENREGISTREE, "Partie, mais l'enregistrement a échoué : répondez « Oui, elle est partie ».");
+});
+
+test("R3 / C1 : le refus des crochets se fait dans sendFollowUp, sur le texte lu ; « [lien d'acceptation] » n'est permis que pour un devis", async () => {
+  let envois = 0;
+  const envoyer = (async () => void envois++) as never;
+  const lettre = [relance({ body: "Bonjour,\n\nVoici le lien : [lien d'acceptation]" })];
+  assert.match((await sendFollowUp(fauxClient(lettre), "f1", { envoyer })).error ?? "", /^Il reste « \[lien d'acceptation\] » dans le texte/);
+  const signature = [relance({ offer_drafts: { status: "envoye", channel: "email", sent_via: "app", companies: { ...ENTREPRISE, signature: "[Fonction]" } } })];
+  assert.match((await sendFollowUp(fauxClient(signature), "f1", { envoyer })).error ?? "", /dans la signature de l'entreprise/);
+  assert.equal(envois, 0, "rien n'est parti");
+  assert.deepEqual([lettre[0].status, lettre[0].sent_at], ["a_valider", null], "rien n'est réservé");
 });

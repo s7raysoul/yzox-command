@@ -47,3 +47,12 @@ test("migration 20261115260000 : YZ001 (la liste a changé) et l'effacement d'un
 test("YZ002 (tri_decider avec p_attendu, 280000) : « Cette entreprise a décidé entre-temps : rechargez. »", () => {
   assert.equal(phraseErreurTri({ code: "YZ002", message: "Cette entreprise a décidé entre-temps : rechargez." }), "Cette entreprise a décidé entre-temps : rechargez.");
 });
+
+test("offre déposée (20261116190000) : « Remettre à trier », « Annuler » et la suppression refusés, dits en clair ; l'écriture directe du dépôt aussi", async () => {
+  const { phraseErreurTri, OFFRE_DEPOSEE, OFFRE_DU_CHANTIER_DEPOSEE, GARDER_DU_DEPOT, DEPOT_PAR_SES_GESTES, RESERVE } = await import("./erreurs");
+  assert.equal(phraseErreurTri({ code: "55000", message: "L'offre de cette entreprise est déposée : retirez d'abord le dépôt." }, "annuler"), OFFRE_DEPOSEE);
+  assert.equal(phraseErreurTri({ code: "55000", message: "Une offre de ce chantier est déposée : retirez d'abord le dépôt." }), OFFRE_DU_CHANTIER_DEPOSEE);
+  assert.equal(phraseErreurTri({ code: "55000", message: "Cette décision « Garder » vient du dépôt de l'offre : retirez d'abord le dépôt, puis remettez le chantier à trier." }, "annuler"), GARDER_DU_DEPOT);
+  assert.equal(phraseErreurTri({ code: "42501", message: "Le dépôt d'une offre ne s'écrit que par « Offre déposée » ou « Retirer le dépôt »." }), DEPOT_PAR_SES_GESTES);
+  assert.equal(phraseErreurTri({ code: "42501", message: "réservé à l'équipe" }), RESERVE);
+});

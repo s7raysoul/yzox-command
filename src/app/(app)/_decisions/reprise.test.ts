@@ -284,3 +284,12 @@ test("« Annuler la décision » (fiche) : ce qui sera supprimé, entreprise par
   );
   assert.equal(texteSuppressionsParEntreprise([], () => "x"), null);
 });
+
+test("« Remettre à trier » refusé quand une offre de la portée est déposée : rien n'est supprimé, rien n'est défait", async () => {
+  const { OFFRE_DEPOSEE } = await import("./reprise");
+  const deposee = { ...brouillon("o1", "offre", "pret"), depose_le: "2026-11-16T08:00:00.000Z" };
+  assert.deepEqual(bilanReprise(base({ brouillons: [deposee, brouillon("l1", "prise_de_contact")] }), null), { ok: false, raison: "refus", message: OFFRE_DEPOSEE });
+  assert.equal(OFFRE_DEPOSEE, "L'offre de cette entreprise est déposée : retirez d'abord le dépôt.");
+  // Sans dépôt, la même offre prête se supprime comme avant.
+  assert.equal(bilanReprise(base({ brouillons: [brouillon("o1", "offre", "pret")] }), null).ok, true);
+});
