@@ -7,7 +7,7 @@
 -- « entreprise », comme avant cette migration (la contrainte d'avant ne connaît pas « recopie ») : aucune décision n'est
 -- perdue ; elles comptent alors de nouveau comme des gestes (défauts M3 d'avant).
 --
--- Ordre pour défaire toute la v4.0 : 20261115230000, puis ce script, puis 20261115210000, 20261115200000, 20261115190000,
+-- Ordre pour défaire toute la v4.0 : 20261115240000, 20261115230000, puis ce script, puis 20261115210000, 20261115200000, 20261115190000,
 -- 20261115180000, 20261115170000, 20261115160000, 20261115150000, 20261115140000, 20261115120000, 20261115110000,
 -- 20261115100000. Lancé quand une migration plus récente est en place, il s'arrête sur une erreur claire, sans rien changer.
 --

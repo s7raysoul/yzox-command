@@ -1401,10 +1401,10 @@ isOneToOne: true
 { Args: { "p_accepted_at": string,"p_chosen_options"?: Json,"p_consent_text": string,"p_gross": number,"p_ip_hash"?: string,"p_name": string,"p_net"?: number,"p_pdf_sha256"?: string,"p_quote_id": string,"p_quoted_at"?: string,"p_replied_at"?: string,"p_signature_png": string,"p_title": string,"p_token_hash": string,"p_user_agent_hash"?: string,"p_version": number }; Returns: string
                            },
 "chantiers_chiffres":
-{ Args: { "p_companies"?: (string)[],"p_note_min"?: number }; Returns: Json
+{ Args: { "p_companies"?: (string)[],"p_depuis"?: string,"p_note_min"?: number }; Returns: Json
                            },
 "chantiers_page":
-{ Args: { "p_apres"?: number,"p_chiffres"?: boolean,"p_cle"?: string,"p_companies"?: (string)[],"p_limite"?: number,"p_liste"?: string,"p_note_min"?: number }; Returns: Json
+{ Args: { "p_apres"?: number,"p_chiffres"?: boolean,"p_cle"?: string,"p_companies"?: (string)[],"p_depuis"?: string,"p_limite"?: number,"p_liste"?: string,"p_note_min"?: number }; Returns: Json
                            },
 "chantiers_rail":
 { Args: { "p_companies"?: (string)[] }; Returns: {
@@ -1412,12 +1412,17 @@ isOneToOne: true
             }[]
                            },
 "chantiers_rail_partiel":
-{ Args: { "p_avances": boolean,"p_companies": (string)[],"p_groupe": string,"p_projets": (string)[] }; Returns: {
+{ Args: { "p_avances": boolean,"p_companies": (string)[],"p_depuis"?: string,"p_groupe": string,"p_projets": (string)[] }; Returns: {
               "a_relire": boolean,"a_rendre": boolean,"architecte": string,"blocage": string,"canton": string,"cle": string,"client": string,"commune": string,"company_ids": (string)[],"delai_offre_heure": string,"delai_offre_jour": string,"devis_a_completer": boolean,"devis_a_envoyer": boolean,"devis_ht": number,"devis_numero": string,"devis_prix_manquants": number,"devis_statut": string,"devis_ttc": number,"echeance_at": string,"echeance_on": string,"echeance_type": string,"en_attente_infos": boolean,"encore_a_trier": boolean,"encore_a_trier_pour": (string)[],"entre_le": string,"etape": string,"fin_proche": boolean,"hors_rail": string,"inquiry_end": string,"lettre_id": string,"lettre_sorte": string,"liasse_regle": string,"listes": (string)[],"manque_destinataire": boolean,"manque_fiche": number,"manque_texte": number,"message_client": boolean,"message_client_depuis": string,"message_client_devis": string,"messages_clients": number,"note_tri": number,"nouveau_du_matin": boolean,"offer_deadline": string,"offre_gardee": boolean,"prix_manquants": number,"prochain_delai": string,"project_id": string,"questions_a_envoyer": boolean,"questions_on": string,"quote_id": string,"rang": number,"relance_a_faire": boolean,"relance_on": string,"sent_via": string,"sorte": string,"sous_etat": string,"taille": string,"titre": string,"tri": string,"trous": number
             }[]
                            },
 "cle_texte":
 { Args: { "p_texte": string }; Returns: string
+                           },
+"collecte_du_matin":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "debut": string,"etat": string
+            }[]
                            },
 "commune_key":
 { Args: { "value": string }; Returns: string

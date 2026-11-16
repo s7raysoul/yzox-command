@@ -17,9 +17,10 @@ begin
             (select proargnames from pg_proc where oid = 'public.chantiers_rail(uuid[])'::regprocedure)) with ordinality t(x, o) where o > 55)
     = 'message_client_devis,encore_a_trier,encore_a_trier_pour,note_tri,fin_proche,nouveau_du_matin', 'rail : trois colonnes en fin';
   assert pg_get_function_result('public.chantiers_rail(uuid[])'::regprocedure)
-    = pg_get_function_result('public.chantiers_rail_partiel(uuid[], uuid[], uuid, boolean)'::regprocedure), 'rail partiel : mêmes colonnes';
+    = pg_get_function_result('public.chantiers_rail_partiel(uuid[], uuid[], uuid, boolean, timestamptz)'::regprocedure), 'rail partiel : mêmes colonnes';
   assert to_regprocedure('public.chantiers_page(uuid[], text, integer, integer)') is null
-    and to_regprocedure('public.chantiers_page(uuid[], text, integer, integer, integer, text)') is null, 'page : une seule signature';
+    and to_regprocedure('public.chantiers_page(uuid[], text, integer, integer, integer, text)') is null
+    and to_regprocedure('public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean)') is null, 'page : une seule signature';
   assert to_regprocedure('public.chantiers_chiffres(uuid[])') is null, 'nombres : l''ancienne signature n''existe plus';
   assert to_regprocedure('public.tri_ecarter_sous_note(uuid, integer)') is null, 'écarter : avec l''empreinte seulement';
   assert (select reloptions @> array['security_invoker=true'] from pg_class where oid = 'public.nouveaux_par_entreprise'::regclass),
@@ -28,14 +29,14 @@ begin
     and has_table_privilege('service_role', 'public.nouveaux_par_entreprise', 'select')
     and not has_table_privilege('authenticated', 'public.nouveaux_par_entreprise', 'insert')
     and not has_table_privilege('anon', 'public.nouveaux_par_entreprise', 'select'), 'vue : lecture pour l''équipe et le serveur';
-  assert has_function_privilege('authenticated', 'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean)', 'execute')
-    and has_function_privilege('service_role', 'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean)', 'execute')
-    and not has_function_privilege('anon', 'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean)', 'execute'), 'page : droits';
-  assert has_function_privilege('service_role', 'public.chantiers_chiffres(uuid[], integer)', 'execute')
-    and not has_function_privilege('anon', 'public.chantiers_chiffres(uuid[], integer)', 'execute'), 'nombres : droits';
+  assert has_function_privilege('authenticated', 'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz)', 'execute')
+    and has_function_privilege('service_role', 'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz)', 'execute')
+    and not has_function_privilege('anon', 'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz)', 'execute'), 'page : droits';
+  assert has_function_privilege('service_role', 'public.chantiers_chiffres(uuid[], integer, timestamptz)', 'execute')
+    and not has_function_privilege('anon', 'public.chantiers_chiffres(uuid[], integer, timestamptz)', 'execute'), 'nombres : droits';
   assert has_function_privilege('authenticated', 'public.chantiers_rail(uuid[])', 'execute')
     and not has_function_privilege('anon', 'public.chantiers_rail(uuid[])', 'execute')
-    and not has_function_privilege('anon', 'public.chantiers_rail_partiel(uuid[], uuid[], uuid, boolean)', 'execute'), 'rail : droits';
+    and not has_function_privilege('anon', 'public.chantiers_rail_partiel(uuid[], uuid[], uuid, boolean, timestamptz)', 'execute'), 'rail : droits';
   assert has_function_privilege('authenticated', 'public.notes_des_chantiers(uuid[], uuid[])', 'execute')
     and not has_function_privilege('anon', 'public.notes_des_chantiers(uuid[], uuid[])', 'execute'), 'notes des chantiers : droits';
   -- Le geste : l'équipe connectée seulement, security definer, search_path vide (comme tri_decider) ; ses cibles : personne.
@@ -57,9 +58,9 @@ begin
           where oid in ('public.tri_ecarter_sous_note(uuid, integer, text)'::regprocedure,
                         'public.tri_compter_sous_note(uuid, integer)'::regprocedure)), 'geste et compte : security definer, search_path vide';
   assert (select bool_and(proconfig @> array['search_path=""']) from pg_proc
-          where oid in ('public.chantiers_rail(uuid[])'::regprocedure, 'public.chantiers_rail_partiel(uuid[], uuid[], uuid, boolean)'::regprocedure,
-            'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean)'::regprocedure,
-            'public.chantiers_chiffres(uuid[], integer)'::regprocedure, 'public.notes_des_chantiers(uuid[], uuid[])'::regprocedure,
+          where oid in ('public.chantiers_rail(uuid[])'::regprocedure, 'public.chantiers_rail_partiel(uuid[], uuid[], uuid, boolean, timestamptz)'::regprocedure,
+            'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz)'::regprocedure,
+            'public.chantiers_chiffres(uuid[], integer, timestamptz)'::regprocedure, 'public.notes_des_chantiers(uuid[], uuid[])'::regprocedure,
             'public.debut_derniere_collecte()'::regprocedure, 'public.tri_ancien_garde_pour(uuid, uuid)'::regprocedure)), 'lectures : search_path vide';
   assert (select not prosecdef from pg_proc where oid = 'public.tri_decision_de(uuid, uuid)'::regprocedure), 'tri_decision_de : droits de l''appelant';
   assert (select tgfoid = 'public.offer_drafts_updated_at()'::regprocedure from pg_trigger
@@ -74,7 +75,7 @@ insert into t_r select c.id, x.* from public.companies c cross join lateral publ
 grant select on t_r to authenticated;
 
 -- Lecture courte : toutes les clés d'une liste, page après page (200 lignes), dans l'ordre rendu.
-create function pg_temp.parcourir(sel uuid[], liste text, note_min integer) returns table (n integer, cle text, note integer)
+create function pg_temp.parcourir(sel uuid[], liste text, note_min integer) returns table (n integer, cle text, note integer, k timestamptz)
 language plpgsql as $f$
 declare
   v_apres integer := 0;
@@ -87,6 +88,9 @@ begin
     for l in select value from jsonb_array_elements(v_page -> 'lignes') loop
       v_i := v_i + 1;
       n := v_i; cle := l ->> 'cle'; note := (l ->> 'note_tri')::int;
+      -- La vraie échéance de l'avis (20261115240000) : heure limite de l'offre, ou fin de la journée de fin d'enquête.
+      k := case l ->> 'sorte' when 'appel_offres' then (l ->> 'offer_deadline')::timestamptz
+             when 'enquete' then ((l ->> 'inquiry_end')::date + 1)::timestamp at time zone 'Europe/Zurich' end;
       return next;
     end loop;
     exit when not (v_page ->> 'suite')::boolean;
@@ -102,15 +106,19 @@ declare
   v_lu integer;
   v_distinct integer;
   v_desordre integer;
+  v_echeances integer;
   v_ent uuid := (select c.id from public.companies c where c.is_active order by c.name limit 1);
   t record;
 begin
   for t in select * from (values (null::uuid, null::text, null::integer), (null, 'nouveau', 3), (v_ent, 'a_trier', 2))
            as x(sel, liste, note_min)
   loop
-    select count(*), count(distinct p.cle), count(*) filter (where p.note > lag_note)
-    into v_lu, v_distinct, v_desordre
-    from (select x.*, lag(coalesce(x.note, -1)) over (order by x.n) as lag_note
+    select count(*), count(distinct p.cle), count(*) filter (where p.note > lag_note),
+      -- À note égale, la vraie échéance monte (sans échéance en dernier).
+      count(*) filter (where coalesce(p.note, -1) = lag_note and ((p.k < lag_k) or (p.k is not null and lag_k is null and lag_n is not null)))
+    into v_lu, v_distinct, v_desordre, v_echeances
+    from (select x.*, lag(coalesce(x.note, -1)) over (order by x.n) as lag_note, lag(x.k) over (order by x.n) as lag_k,
+            lag(x.n) over (order by x.n) as lag_n
           from pg_temp.parcourir(case when t.sel is null then null else array[t.sel] end, t.liste, t.note_min) x) p;
     select count(*) into v_total from t_r r
     where r.sel is not distinct from t.sel
@@ -119,6 +127,7 @@ begin
     assert v_lu = v_total and v_distinct = v_total, format('pagination %s %s %s : %s lues, %s distinctes, %s dans le rail',
       t.sel, t.liste, t.note_min, v_lu, v_distinct, v_total);
     assert v_desordre = 0, format('pagination %s %s : note du tri décroissante', t.sel, t.liste);
+    assert v_echeances = 0, format('pagination %s %s : à note égale, la vraie échéance la plus proche d''abord (%s écarts)', t.sel, t.liste, v_echeances);
   end loop;
 end;
 $$;
@@ -270,13 +279,16 @@ insert into public.companies (id, name, short_name, cfc_codes, cantons, is_activ
   ('00000000-0000-4000-8000-0000000031c0', '[Essai] C', '[Essai] C', '{9963}', '{VD}', true),
   ('00000000-0000-4000-8000-0000000031d0', '[Essai] D', '[Essai] D', '{9961}', '{VD}', false);
 
--- La collecte du matin d'il y a deux heures (fonction planifiée) ; après elle, une collecte d'une seule source et un
--- « Lancer la collecte » : ni l'une ni l'autre n'est une collecte complète du matin.
+-- La collecte du matin d'aujourd'hui (fonction planifiée, minuit et une seconde à Zurich ; les tâches du matin
+-- d'aujourd'hui déjà en base sont retirées, dans la transaction seulement) ; après elle, une collecte d'une seule source et
+-- un « Lancer la collecte » : ni l'une ni l'autre n'est une collecte complète du matin ; hier, un matin arrêté.
+delete from public.jobs where type = 'daily' and payload ->> 'matin' = 'true'
+  and created_at >= (now() at time zone 'Europe/Zurich')::date::timestamp at time zone 'Europe/Zurich';
 insert into public.jobs (type, status, payload, result, created_at) values
-  ('daily', 'done', '{"matin": true}', '{"started": []}', now() - interval '2 hours'),
-  ('collect', 'done', '{"sources": ["simap"]}', '{}', now() - interval '1 hour'),
-  ('daily', 'done', '{}', '{}', now() - interval '30 minutes'),
-  ('daily', 'done', '{"matin": true}', '{"skipped": "Collecte arrêtée"}', now() - interval '20 minutes');
+  ('daily', 'done', '{"matin": true}', '{"started": []}', (now() at time zone 'Europe/Zurich')::date::timestamp at time zone 'Europe/Zurich' + interval '1 second'),
+  ('collect', 'done', '{"sources": ["simap"]}', '{}', now()),
+  ('daily', 'done', '{}', '{}', now()),
+  ('daily', 'done', '{"matin": true}', '{"skipped": "Collecte arrêtée"}', (now() at time zone 'Europe/Zurich')::date::timestamp at time zone 'Europe/Zurich' - interval '19 hours');
 
 -- Chantiers (créés maintenant, sauf P9) : enquêtes ouvertes (fin dans 20 jours) du métier 9961, sauf P2 (9963) ; P3 et P4
 -- appels d'offres (délai dans 5 et 10 jours) ; P5 et P16 enquêtes finies avant-hier.
@@ -284,7 +296,7 @@ insert into public.projects (id, source, source_ref, kind, canton, commune, titl
 select x.id::uuid, x.source, '[Essai] ' || x.ref, x.kind, 'VD', 'Vevey', '[Essai] ' || x.ref, 'Bureau Essai SA',
   case when x.kind = 'enquete' then (now() at time zone 'Europe/Zurich')::date + x.jours end,
   case when x.kind = 'appel_offres' then now() + make_interval(days => x.jours) end,
-  case when x.ref like 'P9 %' then now() - interval '3 hours' else now() end
+  case when x.ref like 'P9 %' then (now() at time zone 'Europe/Zurich')::date::timestamp at time zone 'Europe/Zurich' - interval '3 hours' else now() end
 from (values
   ('00000000-0000-4000-8000-000000003201', 'P1 métier de A et B', 'vd_camac', 'enquete', 20),
   ('00000000-0000-4000-8000-000000003202', 'P2 métier de C', 'vd_camac', 'enquete', 20),
@@ -390,14 +402,18 @@ begin
   assert (select fin_proche from public.chantiers_rail(array[a]) x where x.project_id = '00000000-0000-4000-8000-000000003203'), 'P3 : fin proche';
   assert not (select fin_proche from public.chantiers_rail(array[a]) x where x.project_id = '00000000-0000-4000-8000-000000003204'), 'P4 : pas encore';
   assert not (select fin_proche from public.chantiers_rail(array[a]) x where x.project_id = '00000000-0000-4000-8000-000000003201'), 'P1 : enquête';
-  -- Arrivés depuis la collecte complète du matin (il y a deux heures ; ni la collecte d'une source, ni « Lancer la
-  -- collecte », ni le matin arrêté ne comptent) : P1 oui, P9 (créé avant elle) non ; sa date est rendue.
-  assert public.debut_derniere_collecte() = now() - interval '2 hours', 'collecte du matin : celle d''il y a deux heures';
+  -- Arrivés depuis la collecte complète de ce matin, faite (ni la collecte d'une source, ni « Lancer la collecte », ni le
+  -- matin arrêté d'hier ne comptent) : P1 oui, P9 (créé hier soir) non ; sa date est rendue (20261115240000 : « du matin »
+  -- seulement pour la collecte de ce matin, essayé en détail dans nouveaux_depuis.sql).
+  assert public.debut_derniere_collecte() = (now() at time zone 'Europe/Zurich')::date::timestamp at time zone 'Europe/Zurich' + interval '1 second',
+    'collecte du matin : celle de ce matin';
+  assert (select etat from public.collecte_du_matin()) = 'faite', 'collecte du matin : faite';
   assert (select nouveau_du_matin from public.chantiers_rail(array[a]) x where x.project_id = '00000000-0000-4000-8000-000000003201'), 'P1 : du matin';
   assert not (select nouveau_du_matin from public.chantiers_rail(array[a]) x where x.project_id = '00000000-0000-4000-8000-000000003209'), 'P9 : d''avant';
   j := public.chantiers_chiffres(array[a]);
-  assert (j ->> 'derniere_collecte')::timestamptz = now() - interval '2 hours'
-    and (j ->> 'derniere_collecte_jour')::date = ((now() - interval '2 hours') at time zone 'Europe/Zurich')::date, 'collecte du matin : date rendue';
+  assert (j ->> 'derniere_collecte')::timestamptz = (now() at time zone 'Europe/Zurich')::date::timestamp at time zone 'Europe/Zurich' + interval '1 second'
+    and (j ->> 'derniere_collecte_jour')::date = (now() at time zone 'Europe/Zurich')::date and j ->> 'collecte_du_matin' = 'faite',
+    'collecte du matin : date et état rendus';
   -- P5 fini : Clos pour chaque entreprise active, même peu notée.
   assert pg_temp.etape('00000000-0000-4000-8000-000000003205', array[c]) = 'clos', 'P5 : clos pour C';
   -- P6 : le brouillon préparé d'office ne garde pas le chantier ; il est sur la ligne (point 4).
