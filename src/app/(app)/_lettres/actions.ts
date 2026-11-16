@@ -6,7 +6,7 @@ import { UUID_RE } from "@/lib/validation";
 import { enregistrerCarte, etatCarte, manquesDesCartes, type CarteEnregistree, type EtatCarte, type ManquesEntreprise } from "@/companies/carte-serveur";
 import type { SaisieCarte } from "@/companies/carte";
 import { lireReprisDeLaCarte, reporterCarteDansLettres, texteRepris, type Repris, type TraceReprise } from "@/offers/carte-lettres";
-import { noterAppel, type ResultatAppel } from "@/offers/appel";
+import { lireAppelDeRelance, noterAppel, noterAppelDeRelance, type ResultatAppel } from "@/offers/appel";
 import { noterPostee } from "@/offers/courrier";
 import { lienDeMessagerie, noterOuverteMessagerie } from "@/offers/messagerie";
 import { envoyerRelanceDeLaLettre, relanceDeLaLettre, type EtatRelance } from "@/offers/relancer";
@@ -88,6 +88,25 @@ export async function lireReprisDeLaLettre(draftId: string): Promise<{ trace: Tr
  * prochaine action suivent. « messagerie » et « pas_joint » ne la notent pas partie : elle reste à faire, le rappel sort dans
  * « À relancer » (migration 20261116140000 ; une base sans elle refuse la valeur, et l'ancienne règle vaut alors).
  */
+/**
+ * Tour 13, 6 : « L'appeler » pour relancer une lettre déjà partie (postée, envoyée, ou un premier appel) : l'aide-mémoire de la
+ * lettre, le numéro (du destinataire, sinon de l'architecte) et le nom.
+ */
+export async function lireAppelDeRelanceLettre(draftId: string) {
+  if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable." };
+  const { supabase } = await requireUser();
+  return lireAppelDeRelance(supabase, draftId);
+}
+
+/** Tour 13, 6 : noter l'appel de relance d'une lettre déjà partie (son résultat, le rappel) ; la lettre ne change pas. */
+export async function noterAppelDeRelanceLettre(draftId: string, resultat: ResultatAppel, date?: string | null): Promise<{ error?: string; message?: string }> {
+  if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable." };
+  const { supabase } = await requireUser();
+  const r = await noterAppelDeRelance(supabase, draftId, { resultat, date });
+  if (!r.error) revaliderLettres();
+  return { ...(r.error ? { error: r.error } : {}), ...(r.message ? { message: r.message } : {}) };
+}
+
 export async function noterAppelLettre(draftId: string, resultat: ResultatAppel, date?: string | null): Promise<{ error?: string; message?: string }> {
   if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable." };
   const { supabase } = await requireUser();
