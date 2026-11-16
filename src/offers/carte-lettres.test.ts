@@ -129,10 +129,8 @@ test("quel trou demande la carte : la base relie ; jamais dans l'objet ; dans la
     ["localite", "Fondée en 1990, nous sommes une entreprise familiale établie à "],
     ["localite", "Notre entreprise est basée à "],
     ["localite", "Notre société, installée à "],
-    ["localite", "Madame, Monsieur,\n\nEntreprise de carrelage basée à "],
-    ["localite", "Merci. Société de construction établie à "],
-    ["localite", "PME d'électricité installée à "],
-    ["localite", "Entreprise basée à "],
+    // (« Entreprise de <métier> basée à » : le métier doit être un mot du nom de l'entreprise, 20261116220000 ; voir le test du
+    // point 9, avec les vrais noms et la suite de la phrase.)
     ["telephone", "Vous pouvez nous joindre au "],
     ["telephone", "N'hésitez pas à nous contacter au "],
     ["telephone", "Notre numéro de téléphone : "],
@@ -569,4 +567,75 @@ test("point 10 : le report ne remplit jamais plus que la base — sans son lien 
           else assert.ok(r === null || r === champ_fiche, `${champ_fiche} → ${r} (${zone}, ${libelle}, ${JSON.stringify(avant)})`);
         }
   assert.ok(essais > 1000);
+});
+
+test("point 9 : la règle recopiée de la base (content_holes, 20261116220000) donne le même verdict qu'elle, phrase par phrase", () => {
+  // Les verdicts de la base locale (content_holes, lu en lecture seule le 16.11.2026) pour une entreprise « [Essai] Carrelages
+  // Dupont » (nom court « Dupont ») : la même règle ici ne doit en différer sur aucune phrase.
+  const NOMS = ["[Essai] Carrelages Dupont", "Dupont", "[Essai] Carrelages Dupont SA"];
+  const verdicts: [string, string, string | null][] = [
+    ["Madame, Monsieur,\n\nNous sommes basés à [à compléter : localité].", "[à compléter : localité]", "localite"],
+    ["Fondée en 1990, nous sommes une entreprise familiale établie à [à compléter : localité].", "[à compléter : localité]", "localite"],
+    ["Notre entreprise est basée à [à compléter : localité].", "[à compléter : localité]", "localite"],
+    ["Notre société, installée à [à compléter : localité], vous répond.", "[à compléter : localité]", "localite"],
+    ["Madame, Monsieur,\n\nEntreprise de carrelage basée à [à compléter : localité], nous vous écrivons.", "[à compléter : localité]", null],
+    ["Madame, Monsieur,\n\nEntreprise de carrelages basée à [à compléter : localité], nous vous écrivons.", "[à compléter : localité]", "localite"],
+    ["Merci. Société de construction établie à [à compléter : localité].", "[à compléter : localité]", null],
+    ["PME d'électricité installée à [à compléter : localité].", "[à compléter : localité]", null],
+    ["Entreprise basée à [à compléter : localité], nous vous proposons nos services.", "[à compléter : localité]", "localite"],
+    ["Entreprise basée à [à compléter : localité] comme Martin SA, nous vous proposons.", "[à compléter : localité]", null],
+    ["Entreprise de carrelages basée à [à compléter : localité] depuis 1990.", "[à compléter : localité]", "localite"],
+    ["Entreprise de carrelages basée à [à compléter : localité], partenaire de Martin.", "[à compléter : localité]", null],
+    ["Entreprise de carrelages fins basée à [à compléter : localité].", "[à compléter : localité]", null],
+    ["Dupont, basée à [à compléter : localité], vous écrit.", "[à compléter : localité]", "localite"],
+    ["Dupont basée à [à compléter : localité].", "[à compléter : localité]", "localite"],
+    ["Merci. Dupont, basée à [à compléter : localité].", "[à compléter : localité]", "localite"],
+    ["Vous pouvez nous joindre au [à compléter : téléphone].", "[à compléter : téléphone]", "telephone"],
+    ["N'hésitez pas à nous contacter au [à compléter : téléphone].", "[à compléter : téléphone]", "telephone"],
+    ["Notre numéro de téléphone : [à compléter : téléphone].", "[à compléter : téléphone]", "telephone"],
+    ["Vous pouvez aussi nous écrire à [à compléter : e-mail].", "[à compléter : e-mail]", "email"],
+    ["Notre e-mail : [à compléter : e-mail].", "[à compléter : e-mail]", "email"],
+    ["Notre adresse : [à compléter : adresse].", "[à compléter : adresse]", "adresse"],
+    ["Le client nous a écrit : « vous pouvez nous joindre au [à compléter : téléphone] ».", "[à compléter : téléphone]", null],
+    ["Le client nous a écrit : vous pouvez nous joindre au [à compléter : téléphone].", "[à compléter : téléphone]", null],
+    ["Il a dit « nous sommes basés à [à compléter : localité] ».", "[à compléter : localité]", null],
+    ["Il a dit ‘nous sommes basés à [à compléter : localité]’.", "[à compléter : localité]", null],
+    ["Il a dit „nous sommes basés à [à compléter : localité]“.", "[à compléter : localité]", null],
+    ["Il a dit ‹ nous sommes basés à [à compléter : localité] ›.", "[à compléter : localité]", null],
+    ["Selon l'art. 5, nous sommes basés à [à compléter : localité].", "[à compléter : localité]", "localite"],
+    ["Selon l'art. 5, Entreprise de carrelages basée à [à compléter : localité].", "[à compléter : localité]", null],
+    ["Nous sommes une entreprise concurrente basée à [à compléter : localité].", "[à compléter : localité]", null],
+    ["Nous sommes une entreprise partenaire basée à [à compléter : localité].", "[à compléter : localité]", null],
+    ["Nous sommes une PME Dupont basée à [à compléter : localité].", "[à compléter : localité]", null],
+    ["Nous sommes une entreprise Martin basée à [à compléter : localité].", "[à compléter : localité]", null],
+    ["Nous sommes une PME basée à [à compléter : localité].", "[à compléter : localité]", "localite"],
+    ["Nous sommes, comme votre architecte, basés à [à compléter : localité].", "[à compléter : localité]", null],
+    ["Jusqu'en 2020, nous étions basés à [à compléter : localité].", "[à compléter : localité]", null],
+    ["Entreprise concurrente basée à [à compléter : localité].", "[à compléter : localité]", null],
+    ["Société mère basée à [à compléter : localité].", "[à compléter : localité]", null],
+    ["Entreprise générale basée à [à compléter : localité].", "[à compléter : localité]", null],
+    ["Madame, Monsieur,\n\nNous avons vu la mise à l'enquête de votre villa à [à compléter : localité].", "[à compléter : localité]", null],
+    ["Votre voisin souhaite nous joindre au [à compléter : téléphone].", "[à compléter : téléphone]", "telephone"],
+    ["Nous sommes [à compléter : raison sociale], entreprise de construction basée à [à compléter : localité].", "[à compléter : localité]", null],
+    ["Entreprise de carrelages basée à [à compléter : localité]. Martin SA viendra.", "[à compléter : localité]", "localite"],
+    ["Entreprise de carrelages basée à [à compléter : localité]\nMartin SA viendra.", "[à compléter : localité]", "localite"],
+    ["Notre entreprise de carrelages basée à [à compléter : localité].", "[à compléter : localité]", null],
+    ["Entreprise de Dupont basée à [à compléter : localité].", "[à compléter : localité]", "localite"],
+    ["Entreprise d'Dupont basée à [à compléter : localité].", "[à compléter : localité]", "localite"],
+    ["Merci beaucoup.Entreprise de carrelages basée à [à compléter : localité].", "[à compléter : localité]", null],
+    ["Entreprise de carrelages basée à [à compléter : localité] et Dupont.", "[à compléter : localité]", "localite"],
+    ["Entreprise de carrelages basée à [à compléter : localité], nous sommes des Carrelages.", "[à compléter : localité]", "localite"],
+    ["Société de carrelages, basée à [à compléter : localité].", "[à compléter : localité]", "localite"],
+    ["Une entreprise de carrelages basée à [à compléter : localité].", "[à compléter : localité]", null],
+    ["Nous sommes une entreprise de carrelage basée à [à compléter : localité].", "[à compléter : localité]", "localite"],
+    ["Nous sommes un atelier basé à [à compléter : localité].", "[à compléter : localité]", "localite"],
+    ["Nous sommes une petite entreprise familiale de pose basée à [à compléter : localité].", "[à compléter : localité]", null]
+  ];
+  for (const [phrase, jeton, attendu] of verdicts) {
+    const at = phrase.indexOf(jeton);
+    const libelle = /à compléter : ([^\]]+)\]/.exec(jeton)?.[1] ?? null;
+    const mien = (["localite", "telephone", "email", "adresse"] as const).find((c) => champCarteDuTrou({ champ_fiche: c, zone: "corps", libelle }, phrase.slice(0, at), NOMS, phrase.slice(at + jeton.length)) === c) ?? null;
+    assert.equal(mien, attendu, phrase);
+  }
+  assert.equal(verdicts.length, 56);
 });
