@@ -18,6 +18,15 @@ import {
 
 // La carte de l'entreprise reportée dans ses lettres en préparation (lot 4). Coordonnées inventées, marquées « [Essai] ».
 
+/** Ce que content_holes relie à la carte pour les libellés de ces lettres (formes-base.md, § 6 : libellés sans équivoque). */
+const RELIES_PAR_LA_BASE: Record<string, Trou["champ_fiche"]> = {
+  "raison sociale": "raison_sociale",
+  localité: "localite",
+  téléphone: "telephone",
+  "e-mail": "email",
+  signataire: "signataire",
+};
+
 /** Les trous d'un contenu comme les lit draft_holes (champ, rang dans le texte, jeton, libellé après « : »). */
 function trousDe(content: OfferContent, champs: TrouChamp[]): Trou[] {
   const trous: Trou[] = [];
@@ -30,7 +39,7 @@ function trousDe(content: OfferContent, champs: TrouChamp[]): Trou[] {
       const libelle = /:\s*([^\]]*)\]/.exec(m[0])?.[1]?.trim() || null;
       // Comme content_holes : les 60 caractères avant le trou, après le dernier retour ou crochet.
       const contexte = texte.slice(Math.max(0, m.index - 60), m.index).replace(/^[\s\S]*[\n[\]]/, "");
-      trous.push({ champ, indice: null, rang, ordre: ++ordre, jeton: m[0], libelle, contexte, champ_fiche: null });
+      trous.push({ champ, indice: null, rang, ordre: ++ordre, jeton: m[0], libelle, contexte, champ_fiche: RELIES_PAR_LA_BASE[libelle ?? ""] ?? null, zone: "corps" });
     }
   }
   return trous;
@@ -107,44 +116,28 @@ test("carte vide : rien n'est repris, le contenu est rendu tel quel ; un champ v
   assert.match(sansEmail.content.email_body, /par e-mail à \[à compléter : e-mail\]\./);
 });
 
-test("quel trou demande la carte : seulement quand il désigne sans doute l'entreprise ; dans le doute, le trou reste", () => {
+test("quel trou demande la carte : seulement ce que la base relie ; dans le doute, le trou reste", () => {
   type T = Parameters<typeof champCarteDuTrou>[0];
-  const t = (libelle: string | null, extra: Partial<T> = {}) => champCarteDuTrou({ libelle, champ_fiche: null, contexte: "", zone: "corps", ...extra });
-  // Libellés sans équivoque : partout.
-  assert.equal(t("Raison sociale"), "raison_sociale");
-  assert.equal(t("adresse de l'entreprise"), "adresse");
-  assert.equal(t("NPA et localité de l'entreprise"), "npa_localite");
-  assert.equal(t("Fonction du signataire"), "fonction");
-  assert.equal(t("téléphone"), "telephone");
-  assert.equal(t("e-mail", { contexte: "ou par e-mail à l'adresse " }), "email", "« l'adresse » de l'e-mail");
-  assert.equal(t("corps de métier"), "metier");
-  // Libellés qui peuvent désigner le chantier : dans le corps, le trou reste.
-  for (const libelle of ["adresse", "Adresse postale", "ville", "localité", "NPA et localité", "numéro postal", "fonction", "nom de la société"]) {
-    assert.equal(t(libelle), null, libelle);
-    assert.equal(t(libelle, { champ_fiche: null, zone: "signature" }), null, `${libelle} : pas relié par la base`);
+  const t = (champ_fiche: T["champ_fiche"], extra: Partial<T> = {}) => champCarteDuTrou({ champ_fiche, contexte: "", zone: "corps", ...extra });
+  // Relié par la base : repris.
+  assert.equal(t("raison_sociale", { libelle: "Raison sociale" }), "raison_sociale");
+  assert.equal(t("telephone", { contexte: "Vous pouvez nous joindre au " }), "telephone");
+  assert.equal(t("email", { contexte: "ou écrivez-nous à l'adresse " }), "email", "« l'adresse » après « écrire » : l'e-mail (la base)");
+  assert.equal(t("adresse", { libelle: "adresse", zone: "signature" }), "adresse");
+  assert.equal(t("localite", { libelle: "ville", zone: "signature" }), "localite");
+  // Pas relié par la base : jamais, quel que soit le libellé (« adresse », « ville » du chantier dans le corps).
+  for (const libelle of ["adresse", "ville", "localité", "numéro postal", "fonction", "raison sociale", "corps de métier", "effectif engagé"]) {
+    assert.equal(t(null, { libelle }), null, libelle);
+    assert.equal(t(null, { libelle, zone: "signature" }), null, `${libelle} (signature)`);
   }
-  // … repris quand la base les relie et les place dans la signature.
-  assert.equal(t("adresse", { champ_fiche: "adresse", zone: "signature" }), "adresse");
-  assert.equal(t("ville", { champ_fiche: "localite", zone: "signature" }), "localite");
-  assert.equal(t("fonction", { champ_fiche: "fonction", zone: "signature" }), "fonction");
-  assert.equal(t("adresse", { champ_fiche: "adresse", zone: "corps" }), null, "relié, mais dans le corps");
-  // … ou quand la phrase parle de l'entreprise.
-  assert.equal(t("localité", { contexte: "entreprise de construction basée à " }), "localite");
-  // Ce qui précède parle du chantier ou d'un tiers : le trou reste, même avec un libellé sans équivoque ou relié par la base.
-  assert.equal(t(null, { champ_fiche: "email", contexte: "le projet situé à l'adresse " }), null);
-  assert.equal(t("adresse", { champ_fiche: "adresse", zone: "signature", contexte: "Copie au propriétaire, " }), null);
-  assert.equal(t("téléphone", { contexte: "Téléphone de l'architecte : " }), null);
-  assert.equal(t("raison sociale", { contexte: "au nom du maître d'ouvrage, " }), null);
-  assert.equal(t("localité", { contexte: "la parcelle située à " }), null);
-  // Sans libellé : relié par la base, dans la signature ou dans une phrase sur l'entreprise ; sinon le trou reste.
-  assert.equal(t(null, { champ_fiche: "telephone", contexte: "Vous pouvez nous joindre au " }), "telephone");
-  assert.equal(t(null, { champ_fiche: "telephone", contexte: "Tél. : ", zone: "signature" }), "telephone");
-  assert.equal(t(null, { champ_fiche: "telephone", contexte: "Tél. : " }), null, "« Tél. : » dans le corps : de qui ?");
-  assert.equal(t(null, { champ_fiche: "localite", contexte: "Nous sommes basés à " }), "localite");
   assert.equal(t(null), null);
-  // Trous du chantier.
-  assert.equal(t("effectif engagé"), null);
-  assert.equal(t("nom du maître d'ouvrage"), null);
+  // Filet plus étroit que la base, hors de la signature : ce qui précède parle du chantier ou d'un tiers.
+  assert.equal(t("telephone", { contexte: "Téléphone de l'architecte : " }), null);
+  assert.equal(t("localite", { libelle: "localité", contexte: "la parcelle située à " }), null);
+  assert.equal(t("raison_sociale", { libelle: "raison sociale", contexte: "au nom du maître d'ouvrage, " }), null);
+  assert.equal(t("adresse", { contexte: "le projet situé à l'adresse " }), null);
+  // Dans la signature, la base relie sans crainte.
+  assert.equal(t("telephone", { contexte: "Tél. : ", zone: "signature" }), "telephone");
 });
 
 test("seules les lettres pas parties se complètent : ni partie, ni en cours d'envoi, ni postée, ni au courrier à poster", () => {
