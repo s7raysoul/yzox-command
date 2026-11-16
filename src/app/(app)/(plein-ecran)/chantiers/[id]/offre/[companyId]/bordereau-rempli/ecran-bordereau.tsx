@@ -16,7 +16,6 @@ import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
 import { useMessage } from "@/kit/message";
 import { confirmerFeuille, relancerLeChiffrage } from "@/app/(app)/_bordereau/actions";
 import { apresTelechargement, motCaseVide, separerVides, texteAutresLignes, texteOui } from "@/offres/bordereau-ecran";
-import { noterBordereauTelecharge, useBordereauTelecharge } from "@/offres/telechargement-local";
 import { shortDate } from "@/lib/format";
 
 // « Voici où iront vos prix » (lot 4, étape 11), d'après la maquette corrigée (captures 40 à 46) : une feuille à la fois, la
@@ -608,7 +607,9 @@ function EcranCompteRendu({ d }: { d: Extract<DonneesBordereau, { sorte: "apercu
   const ici = `/chantiers/${d.projectId}/offre/${d.companyId}/bordereau-rempli`;
   const cr = d.compteRendu;
   const feuilles = d.feuillesNommees;
-  const telecharge = apresTelechargement(useBordereauTelecharge(d.estimateId), (iso) => shortDate(iso));
+  // Téléchargé dans cette visite : l'étape suivante (la trace durable viendra de la base, bordereau_telecharge).
+  const [telechargeLe, setTelechargeLe] = useState<string | null>(null);
+  const telecharge = apresTelechargement(telechargeLe, (iso) => shortDate(iso));
   const reponseDe = (rang: number) => d.reponses.find((x) => x.rang === rang) ?? null;
   // Une feuille à « non » : la feuille de travail est proposée (sous son vrai nom, jamais comme le fichier à remettre).
   const unNon = feuilles.some((f) => reponseDe(f.rang)?.reponse === "non");
@@ -633,8 +634,8 @@ function EcranCompteRendu({ d }: { d: Extract<DonneesBordereau, { sorte: "apercu
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
-        // La trace du téléchargement (dans ce navigateur, en attendant le serveur) et l'étape suivante, dites sur la page.
-        noterBordereauTelecharge(d.estimateId);
+        // Téléchargé : l'étape suivante, dite sur la page (la trace durable viendra de la base, bordereau_telecharge).
+        setTelechargeLe(new Date().toISOString());
         montrer("Fichier téléchargé : ouvrez-le dans Excel sur l'ordinateur.");
       } catch {
         setRefus("Pas de réseau : le fichier n'a pas été téléchargé. Réessayez.");

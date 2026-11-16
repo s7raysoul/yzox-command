@@ -16,7 +16,6 @@ import { deNom } from "@/lettres/mots";
 import { formatChf } from "@/offers/outcomes";
 import { FACONS_DEPOT, gesteBordereau, texteFacon, texteReste } from "@/offres/bordereau";
 import { apresTelechargement, avecPoint, boutonDepot, origineDesPrix, proposerRelance, texteAChiffrer, texteDepotSerie, texteSerie } from "@/offres/bordereau-ecran";
-import { useBordereauTelecharge } from "@/offres/telechargement-local";
 import { formulaireCorrection } from "@/lettres/correction";
 import { shortDate } from "@/lib/format";
 import { markDraftSent, saveDraft, sendDraftFromList } from "@/app/(app)/(coque)/projets/[id]/offre/actions";
@@ -68,6 +67,8 @@ export type DonneesOffre = {
     texte: string | null;
     /** L'échec du dernier chiffrage : relançable ou non, et sinon ce qu'il faut faire (echecDuChiffrage). */
     echec: { phrase: string; relancable: boolean; aFaire: string | null } | null;
+    /** Le téléchargement du bordereau rempli, gardé par la base (bordereau_telecharge) ; null : inconnu, rien n'est dit. */
+    telechargeLe: string | null;
   } | null;
   /** Les séries de prix gardées du chantier, pour « Choisir la série » (seulement quand la base dit « à choisir »). */
   series: { id: string; nom: string; lisible: boolean; remplissable: boolean; raison: string | null; choisie: boolean; deposeeLe: string; chiffree: boolean }[];
@@ -398,7 +399,7 @@ function BoutonDepot({ d, onClick }: { d: DonneesOffre; onClick: () => void }) {
   const reste = d.reste ? texteReste(d.reste.prix, d.reste.pieces, d.passages.total, "à compléter") : null;
   // Un seul bouton principal à la fois (étape 14, point 7) : « J'ai déposé l'offre » ne l'est qu'une fois le bordereau
   // téléchargé (ou quand il n'y a rien à remplir) ; avant, c'est « Remplir le bordereau ».
-  const telecharge = useBordereauTelecharge(d.bordereau?.id ?? null);
+  const telecharge = d.bordereau?.telechargeLe ?? null;
   const b = boutonDepot({ depose: Boolean(d.depot), bordereauARemplir: bordereauARemplir(d), telecharge: Boolean(telecharge) });
   return (
     <div className="flex w-full flex-col items-stretch gap-1">
@@ -491,7 +492,7 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
   const nonRelancable = Boolean(b?.echec && !b.echec.relancable);
   const relancer = proposerRelance(relanceSeule || (!fige && (dernierEchec || b?.etat === "bloque" || b?.etat === "erreur")), b?.echec ?? null);
   const remplir = bordereauARemplir(d);
-  const telecharge = apresTelechargement(useBordereauTelecharge(b?.id ?? null), (iso) => shortDate(iso));
+  const telecharge = apresTelechargement(b?.telechargeLe ?? null, (iso) => shortDate(iso));
   return (
     <Carte
       id="bordereau"

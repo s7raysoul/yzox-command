@@ -192,6 +192,9 @@ export default async function OffrePage({ params, searchParams }: Params) {
           texte: texteDuChiffrage(estimation, delaiDuChiffrage),
           // Un échec : une relance peut-elle réussir ? Sinon, ce qu'il faut faire à la place (echecDuChiffrage du développeur).
           echec: echecDuChiffrage(estimation),
+          // La date du téléchargement du bordereau rempli, quand la base la gardera (bordereau_telecharge, chez l'agent de la
+          // base) : lue telle quelle, absente jusque-là (la ligne « Bordereau téléchargé le … » reste cachée).
+          telechargeLe: ((estimation as { bordereau_telecharge?: unknown }).bordereau_telecharge as string | null | undefined) ?? null,
         }
       : null,
     series: (series ?? []).map((x) => ({ id: x.id, nom: x.name, lisible: x.lisible, remplissable: x.remplissable, raison: x.raison, choisie: x.id === choix?.serie_id, deposeeLe: x.deposee_le, chiffree: x.id === estimation?.serie_id })),
