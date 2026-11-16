@@ -6,6 +6,7 @@ import { Bouton, BoutonLien } from "@/kit/bouton";
 import { Carte } from "@/kit/carte";
 import { Panneau } from "@/kit/panneau";
 import { regenerateCalendarLink } from "./actions";
+import { apresLeDelai, type EtatCopie } from "./copie";
 
 const NB = " ";
 
@@ -25,7 +26,7 @@ export function Abonnement({
   entreprise: { id: string; court: string } | null;
 }) {
   const [etat, envoyer, enCours] = useActionState(regenerateCalendarLink, null);
-  const [copie, setCopie] = useState<"toutes" | "entreprise" | "a_la_main" | null>(null);
+  const [copie, setCopie] = useState<EtatCopie>(null);
   const [confirmer, setConfirmer] = useState(false);
   const champ = useRef<HTMLInputElement>(null);
   const urlEntreprise = url && entreprise ? `${url}&entreprise=${encodeURIComponent(entreprise.id)}` : null;
@@ -39,12 +40,13 @@ export function Abonnement({
     try {
       await navigator.clipboard.writeText(valeur);
       setCopie(quoi);
+      // « Lien copié » s'efface ; un champ de copie à la main montré entre-temps reste (apresLeDelai).
+      setTimeout(() => setCopie(apresLeDelai), 2500);
     } catch {
-      // Presse-papiers refusé (page non sécurisée) : le lien est sélectionné pour une copie à la main.
+      // Presse-papiers refusé (page non sécurisée) : le lien est montré et sélectionné, et il reste à l'écran.
       setCopie("a_la_main");
       setTimeout(() => champ.current?.select(), 0);
     }
-    setTimeout(() => setCopie(null), 2500);
   }
 
   return (
