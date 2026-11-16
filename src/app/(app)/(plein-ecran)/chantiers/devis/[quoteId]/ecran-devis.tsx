@@ -1,0 +1,555 @@
+"use client";
+
+import { Check, ChevronRight, CircleAlert, Copy, Ellipsis, Eye, FileDown, FileSpreadsheet, LoaderCircle, Lock, MapPin, Plus, Sparkles, Trash2, UserRound } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { copierLeDevis } from "@/app/(app)/_devis/actions";
+import { deleteQuote } from "@/app/(app)/(coque)/entreprises/[id]/devis/actions";
+import { AutoRefresh } from "@/app/(app)/(coque)/entreprises/[id]/devis/[quoteId]/auto-refresh";
+import { formatAmount } from "@/estimates/numbers";
+import { longDate } from "@/lib/format";
+import { BarreActions } from "@/kit/barre-actions";
+import { Bouton, BoutonLien, BoutonRond } from "@/kit/bouton";
+import { Carte } from "@/kit/carte";
+import { Champ, ZoneTexte } from "@/kit/champ";
+import { cn } from "@/kit/cn";
+import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
+import { useMessage } from "@/kit/message";
+import { Option, OptionLien, Panneau } from "@/kit/panneau";
+import { Pastille } from "@/kit/pastille";
+import { Repli } from "@/kit/repli";
+import { etatDuDevis, MOTS_ETAT, remarqueLisible, type EtatDevis } from "@/quotes/etat-devis";
+import { enregistrerLeDevis } from "./actions";
+import { PanneauPoste } from "./panneau-poste";
+import { aEnregistrer, depuisServeur, lu, photoInitiale, posteVide, probleme, quantiteEnClair, totalLigne, totaux, type Client, type Poste } from "./postes";
+import type { DevisServeur } from "./types";
+
+// La page d'un devis (lot 5, maquette écrans 11, 14, 14b, 15) : de haut en bas le client, l'état, les postes, ce que l'IA a
+// compris, le client et le chantier ; le total vit dans la barre du bas, à côté de « Envoyer au client ». Plus de bouton
+// « Enregistrer » : chaque changement s'enregistre seul (saveQuote, version relue), « Enregistré » le dit en haut.
+
+/** Sur un écran large, la barre suit la colonne de la page (760 px), comme sur la page d'un chantier. */
+const COLONNE =
+  "min-[760px]:right-[calc(50%-380px)] min-[760px]:left-[calc(50%-380px)] min-[760px]:px-4! lg:right-[calc((100%-var(--menu-largeur)-760px)/2)] lg:left-[calc(var(--menu-largeur)+(100%-var(--menu-largeur)-760px)/2)]";
+
+const DELAI_ENREGISTREMENT = 900;
+
+type EtatEnregistrement = { sorte: "enregistre" } | { sorte: "en_cours" } | { sorte: "a_corriger"; texte: string } | { sorte: "erreur"; texte: string };
+
+/** Le rail du devis : à finir, envoyé, signé (ou perdu à sa place). */
+function RailDevis({ etat }: { etat: EtatDevis }) {
+  const rang = etat === "a_finir" ? 0 : etat === "envoye" || etat === "a_relancer" ? 1 : 2;
+  const etapes = ["À finir", "Envoyé", etat === "perdu" ? "Perdu" : "Signé"];
+  return (
+    <ol className="relative mx-6 mt-3 flex justify-between" aria-label="Où en est le devis">
+      <span aria-hidden className="absolute top-[15px] right-8 left-8 h-0.5 bg-carte-2" />
+      {etapes.map((t, i) => (
+        <li key={t} aria-current={i === rang ? "step" : undefined} className={cn("relative flex w-20 flex-col items-center gap-1.5 text-second font-semibold", i === rang ? "text-encre" : "text-encre-2")}>
+          <span
+            aria-hidden
+            className={cn("grid size-[30px] place-items-center rounded-full", i < rang ? "bg-action-douce text-action-texte" : i === rang ? "bg-encre" : "bg-carte-2")}
+          >
+            {i < rang ? <Check className="size-4 stroke-[2.6]" /> : i === rang ? <span className="size-2.5 rounded-full bg-fond" /> : null}
+          </span>
+          {t}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export function EcranDevis({ devis, nouveau }: { devis: DevisServeur; nouveau: boolean }) {
+  const router = useRouter();
+  const montrer = useMessage();
+  const jour = useMemo(() => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Zurich" }), []);
+  const { etat, modifie } = etatDuDevis(
+    { sent_at: devis.sentAt, sent_version: devis.sentVersion, version: devis.version, accepted_at: devis.acceptedAt, outcome: devis.outcome, next_action_on: devis.nextActionOn },
+    jour,
+  );
+  const verrouille = etat === "signe" || etat === "perdu" || devis.status !== "done";
+  const parti = (etat === "envoye" || etat === "a_relancer") && !modifie;
+
+  const [postes, setPostes] = useState<Poste[]>(() => depuisServeur(devis.postes));
+  const [client, setClient] = useState<Client>(devis.client);
+  const [titre, setTitre] = useState(devis.titre);
+  const [enregistrement, setEnregistrement] = useState<EtatEnregistrement>({ sorte: "enregistre" });
+  const [ouvert, setOuvert] = useState<{ cle: string; prix: boolean } | null>(null);
+  const [panneau, setPanneau] = useState<null | "client" | "menu" | "supprimer" | "chez_le_client">(null);
+  // Un devis parti : la première correction demande d'abord (choix 2 A du patron) ; la réponse vaut pour la page ouverte.
+  const [correctionAcceptee, setCorrectionAcceptee] = useState(false);
+  const [aFaireApres, setAFaireApres] = useState<null | (() => void)>(null);
+  const [enCours, demarrer] = useTransition();
+
+  const version = useRef(devis.version);
+  // La photo de ce qui est enregistré : en état (pour l'écran) et en référence (pour les gestes).
+  const [photo, setPhoto] = useState(() => photoInitiale(postes, client, titre));
+  const derniere = useRef(photo);
+  const enVol = useRef(false);
+  const etatRef = useRef({ postes, client, titre });
+  useEffect(() => {
+    etatRef.current = { postes, client, titre };
+  }, [postes, client, titre]);
+
+  const sauver = useCallback(async () => {
+    // Un enregistrement en route : le suivant part de lui-même à son retour (les postes changent de rang, l'effet relit tout).
+    if (enVol.current) return;
+    const { postes: ps, client: c, titre: t } = etatRef.current;
+    const a = aEnregistrer(ps, c, t);
+    if (a.bloquant) {
+      setEnregistrement({ sorte: "a_corriger", texte: `Pas enregistré : poste ${ps.indexOf(a.bloquant) + 1}, ${probleme(a.bloquant)!.charAt(0).toLowerCase()}${probleme(a.bloquant)!.slice(1)}` });
+      return;
+    }
+    if (!a.champs.title) {
+      setEnregistrement({ sorte: "a_corriger", texte: "Pas enregistré : le devis a besoin d'un nom de chantier (touchez « Client »)." });
+      return;
+    }
+    if (a.photo === derniere.current) {
+      setEnregistrement({ sorte: "enregistre" });
+      return;
+    }
+    enVol.current = true;
+    setEnregistrement({ sorte: "en_cours" });
+    const fd = new FormData();
+    fd.set("version", String(version.current));
+    for (const [k, v] of Object.entries(a.champs)) fd.set(k, v);
+    fd.set("positions", JSON.stringify(a.positions));
+    const r = await enregistrerLeDevis(devis.id, fd).catch(() => ({ error: "Pas de réseau : rien n'est perdu à l'écran, réessayez." }) as { error: string; version?: number });
+    enVol.current = false;
+    if (r.error || r.version === undefined) {
+      setEnregistrement({ sorte: "erreur", texte: r.error ?? "Enregistrement impossible. Réessayez." });
+      return;
+    }
+    version.current = r.version;
+    derniere.current = a.photo;
+    setPhoto(a.photo);
+    // Les postes envoyés prennent leur rang dans la version enregistrée ; un poste neuf incomplet attend toujours.
+    setPostes((liste) => liste.map((p) => (a.cles.includes(p.cle) ? { ...p, origin: a.cles.indexOf(p.cle) } : p)));
+    setEnregistrement({ sorte: "enregistre" });
+  }, [devis.id]);
+
+  // Enregistrement tout seul, un court instant après le dernier changement.
+  useEffect(() => {
+    if (verrouille) return;
+    const a = aEnregistrer(postes, client, titre);
+    if (a.photo === photo && !a.bloquant) return;
+    const t = setTimeout(() => void sauver(), DELAI_ENREGISTREMENT);
+    return () => clearTimeout(t);
+  }, [postes, client, titre, verrouille, sauver, photo]);
+
+  // Ne pas quitter la page avec un changement pas encore parti.
+  useEffect(() => {
+    const avant = (e: BeforeUnloadEvent) => {
+      if (aEnregistrer(etatRef.current.postes, etatRef.current.client, etatRef.current.titre).photo !== derniere.current || enVol.current) e.preventDefault();
+    };
+    window.addEventListener("beforeunload", avant);
+    return () => window.removeEventListener("beforeunload", avant);
+  }, []);
+
+  /** Toute modification passe ici : un devis parti demande d'abord (le lien du client ne vaudra plus). */
+  function modifier(geste: () => void) {
+    if (verrouille) return;
+    if (parti && !correctionAcceptee) {
+      setAFaireApres(() => geste);
+      return;
+    }
+    geste();
+  }
+
+  const changerPoste = (cle: string, patch: Partial<Poste>) =>
+    modifier(() => setPostes((liste) => liste.map((p) => (p.cle === cle ? { ...p, ...patch, modifie: p.modifie || "designation" in patch || "prix" in patch || "quantite" in patch || "unite" in patch } : p))));
+  const deplacer = (cle: string, sens: -1 | 1) =>
+    modifier(() =>
+      setPostes((liste) => {
+        const i = liste.findIndex((p) => p.cle === cle);
+        const j = i + sens;
+        if (i < 0 || j < 0 || j >= liste.length) return liste;
+        const copie = [...liste];
+        [copie[i], copie[j]] = [copie[j], copie[i]];
+        return copie;
+      }),
+    );
+  const ajouter = () =>
+    modifier(() => {
+      const p = posteVide();
+      setPostes((liste) => [...liste, p]);
+      setOuvert({ cle: p.cle, prix: false });
+    });
+
+  // Devis vide tout juste créé : le premier poste s'ouvre, curseur dans la désignation.
+  const premier = useRef(false);
+  useEffect(() => {
+    if (nouveau && !premier.current && postes.length === 0 && !verrouille) {
+      premier.current = true;
+      ajouter();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const t = devis.signe ? { net: devis.signe.net, gross: devis.signe.gross, missing: 0 } : totaux(postes);
+  const manquants = postes.filter((p) => !p.option && lu(p).prix === null).length;
+  const iaPostes = postes.filter((p) => p.ia);
+  const remarques = remarqueLisible(devis.remarques);
+  const nomClient = client.nom.trim() || titre.trim() || "Devis";
+  const lieu = devis.projet?.titre ?? (client.nom.trim() ? titre.trim() : null);
+  const ouvertPoste = ouvert ? postes.find((p) => p.cle === ouvert.cle) ?? null : null;
+  const rangOuvert = ouvertPoste ? postes.indexOf(ouvertPoste) + 1 : 0;
+  const enregistreTout = enregistrement.sorte === "enregistre" && aEnregistrer(postes, client, titre).photo === photo;
+  const retour = devis.projet ? { href: `/chantiers/${devis.projet.id}`, label: devis.projet.titre, arriere: true } : { href: "/chantiers?etape=devis", label: "Devis", arriere: true };
+
+  const phrase = (() => {
+    if (devis.status === "processing") return "L'IA lit les plans : les postes arrivent ici d'eux-mêmes.";
+    if (devis.status === "error") return `La lecture des plans a échoué : ${devis.echec}.`;
+    if (etat === "signe") return devis.acceptedAt ? `Signé le ${longDate(devis.acceptedAt)}${devis.acceptedName ? ` par ${devis.acceptedName}` : ""}.` : "Noté signé.";
+    if (etat === "perdu") return devis.sentAt ? "Classé perdu." : "Abandonné : classé perdu.";
+    if (modifie) return "Corrigé depuis l'envoi : à renvoyer au client, son ancien lien ne vaut plus.";
+    if (etat === "a_relancer") return `Envoyé le ${longDate(devis.sentAt)}, pas de réponse : à relancer.`;
+    if (etat === "envoye") return `Envoyé le ${longDate(devis.sentAt)}${devis.viewCount > 0 ? ", ouvert par le client" : ""}.`;
+    if (postes.length === 0) return "Pas encore de poste : ajoutez le premier.";
+    if (manquants > 0) return `Il manque ${manquants} prix.`;
+    return "Prêt à envoyer.";
+  })();
+
+  return (
+    <div className="flex flex-col pb-4">
+      {devis.status === "processing" && <AutoRefresh />}
+      <EnTeteSousPage
+        retour={retour}
+        titre={`Devis ${devis.numero}`}
+        action={<BoutonRond icone={Ellipsis} label="Autres gestes du devis" onClick={() => setPanneau("menu")} />}
+      />
+      <div className="px-5 pt-2.5">
+        <h1 className="text-titre [overflow-wrap:anywhere]">{nomClient}</h1>
+        <p className="mt-1 text-second text-encre-2">
+          Pour <b className="font-bold text-encre">{devis.entreprise}</b>
+          {lieu ? ` · ${lieu}` : ""}
+        </p>
+        <div className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+          <Pastille ton={etat === "a_finir" || etat === "a_relancer" ? "presse" : etat === "perdu" ? "neutre" : "action"} icone={etat === "signe" ? Lock : undefined}>
+            {MOTS_ETAT[etat].un}
+          </Pastille>
+          <span className="text-courant">{phrase}</span>
+          {!verrouille && <IndicateurEnregistrement etat={enregistrement} onReessayer={() => void sauver()} />}
+        </div>
+      </div>
+      <RailDevis etat={etat} />
+
+      <div className="flex flex-col gap-3.5 px-3 pt-5">
+        {etat === "signe" && (
+          <div className="flex items-start gap-3 rounded-carte bg-action-douce px-4 py-3.5 text-courant text-action-texte">
+            <Lock aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2" />
+            <p>
+              <b>Signé, donc verrouillé.</b> Ce devis ne se modifie plus. Pour changer quelque chose, faites-en une copie : le client la signera à nouveau.
+            </p>
+          </div>
+        )}
+        {devis.status === "processing" && (
+          <Carte titre="L'IA lit les plans">
+            <p className="flex items-center gap-2 px-[18px] pb-3 text-courant text-encre-2">
+              <LoaderCircle aria-hidden className="size-5 animate-spin stroke-2 motion-reduce:animate-none" />
+              {devis.fichiers.join(", ") || "Les plans"} : vous pouvez quitter la page, les postes vous attendront ici.
+            </p>
+          </Carte>
+        )}
+
+        <Carte titre="Postes" compteur={postes.length || undefined} className="[&>[data-poste]+[data-poste]]:border-t [&>[data-poste]+[data-poste]]:border-filet">
+          {postes.length === 0 && devis.status === "done" && (
+            <p className="px-[18px] pb-2 text-courant text-encre-2">Aucun poste. Tapez ou dictez le premier : vos prix de {devis.entreprise} vous sont proposés pendant la frappe.</p>
+          )}
+          {postes.map((p, i) => (
+            <LignePoste key={p.cle} poste={p} rang={i + 1} verrouille={verrouille} onOuvrir={(prix) => (verrouille ? undefined : modifier(() => setOuvert({ cle: p.cle, prix })))} />
+          ))}
+          {!verrouille && (
+            <div className="flex gap-2 px-3 pt-2 pb-1">
+              <Bouton variante="secondaire" taille="compacte" icone={Plus} className="flex-1" onClick={ajouter}>
+                Ajouter un poste
+              </Bouton>
+            </div>
+          )}
+        </Carte>
+
+        {(iaPostes.length > 0 || remarques) && (
+          <Repli titre="Ce que l'IA a compris" apercu={devis.fichiers.length > 0 ? `${devis.fichiers.length} plan${devis.fichiers.length > 1 ? "s" : ""}` : undefined}>
+            <div className="flex flex-col gap-3 px-[18px] pb-2 text-courant">
+              {devis.fichiers.length > 0 && <p className="text-second text-encre-2">Lu sur : {devis.fichiers.join(", ")}. Vérifiez les quantités avant d&apos;envoyer.</p>}
+              {remarques && (
+                <div>
+                  <p className="flex items-center gap-1.5 font-bold">
+                    <Sparkles aria-hidden className="size-4 stroke-2" />
+                    Ses remarques
+                  </p>
+                  <p className="mt-1 text-encre-2">{remarques}</p>
+                </div>
+              )}
+              {iaPostes.map((p) => {
+                const note = remarqueLisible(p.note);
+                return (
+                  <div key={p.cle} className="border-t border-filet pt-3">
+                    <p className="line-clamp-2 font-semibold">Poste {postes.indexOf(p) + 1} : {p.designation}</p>
+                    {p.source && <p className="mt-0.5 text-second text-encre-2">Quantité : {p.source}.</p>}
+                    {note && <p className="mt-0.5 text-second text-encre-2">À vérifier : {note}</p>}
+                    {p.cfc && <p className="mt-0.5 text-second text-encre-3">CFC {p.cfc}</p>}
+                  </div>
+                );
+              })}
+            </div>
+          </Repli>
+        )}
+
+        <Carte titre="Client">
+          <button
+            type="button"
+            disabled={verrouille}
+            onClick={() => modifier(() => setPanneau("client"))}
+            className="flex min-h-16 w-full items-start gap-3.5 px-[18px] py-2.5 text-left enabled:hover:bg-carte-2/60"
+          >
+            <UserRound aria-hidden className="mt-0.5 size-[22px] shrink-0 stroke-2 text-encre-2" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-courant font-semibold">{client.nom.trim() || "Client à indiquer"}</span>
+              <span className="mt-0.5 block text-second text-encre-2 [overflow-wrap:anywhere]">
+                {[client.adresse.replace(/\s*\n\s*/g, ", "), client.email, client.telephone].filter((x) => x.trim()).join(" · ") || "Ni adresse ni e-mail"}
+              </span>
+              {!client.email.trim() && !verrouille && <span className="mt-0.5 block text-second font-bold text-action-texte">Ajouter son e-mail</span>}
+            </span>
+            {!verrouille && <span className="shrink-0 self-center text-second font-bold text-action-texte">Changer</span>}
+          </button>
+          {devis.projet ? (
+            <a href={`/chantiers/${devis.projet.id}`} className="flex min-h-14 items-center gap-3.5 border-t border-filet px-[18px] py-2.5 hover:bg-carte-2/60">
+              <MapPin aria-hidden className="size-[22px] shrink-0 stroke-2 text-encre-2" />
+              <span className="min-w-0 flex-1">
+                <span className="block text-courant font-semibold">{devis.projet.titre}</span>
+                <span className="block text-second text-encre-2">Le chantier · ouvrir sa page</span>
+              </span>
+              <ChevronRight aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
+            </a>
+          ) : (
+            <p className="flex min-h-14 items-center gap-3.5 border-t border-filet px-[18px] py-2.5 text-courant">
+              <MapPin aria-hidden className="size-[22px] shrink-0 stroke-2 text-encre-2" />
+              {titre.trim() || "Chantier à indiquer"}
+            </p>
+          )}
+        </Carte>
+      </div>
+
+      <BarreActions
+        className={COLONNE}
+        principal={
+          <div className="flex items-center gap-3 rounded-[30px] bg-barre py-1.5 pr-1.5 pl-4 shadow-flottante">
+            <div className="min-w-0 flex-1 leading-tight">
+              <p className="text-[20px] font-extrabold whitespace-nowrap">CHF {formatAmount(t.gross)}</p>
+              {manquants > 0 && etat === "a_finir" ? (
+                <p className="text-second font-semibold text-presse">{manquants === 1 ? "Il manque 1 prix" : `Il manque ${manquants} prix`}</p>
+              ) : (
+                <p className="text-second text-encre-2">
+                  TVA comprise
+                  <span className="block">{formatAmount(t.net)} hors TVA</span>
+                </p>
+              )}
+            </div>
+            <ActionPrincipale devis={devis} etat={etat} verrouille={verrouille} enCours={enCours} copier={() => demarrer(() => copier())} />
+          </div>
+        }
+      />
+
+      {/* Un poste, en panneau. */}
+      <PanneauPoste
+        ouvert={Boolean(ouvertPoste)}
+        poste={ouvertPoste}
+        rang={rangOuvert}
+        nombre={postes.length}
+        companyId={devis.companyId}
+        entreprise={devis.entreprise}
+        quoteId={devis.id}
+        enregistre={enregistreTout}
+        version={() => version.current}
+        focaliserPrix={Boolean(ouvert?.prix)}
+        onChanger={(patch) => ouvertPoste && changerPoste(ouvertPoste.cle, patch)}
+        onMonter={() => ouvertPoste && deplacer(ouvertPoste.cle, -1)}
+        onDescendre={() => ouvertPoste && deplacer(ouvertPoste.cle, 1)}
+        onRetirer={() => {
+          if (!ouvertPoste) return;
+          const cle = ouvertPoste.cle;
+          setOuvert(null);
+          modifier(() => setPostes((liste) => liste.filter((p) => p.cle !== cle)));
+          montrer("Poste retiré du devis.");
+        }}
+        onFermer={() => setOuvert(null)}
+        onSuivant={() => {
+          const i = ouvertPoste ? postes.indexOf(ouvertPoste) : -1;
+          if (i >= 0 && i < postes.length - 1) setOuvert({ cle: postes[i + 1].cle, prix: lu(postes[i + 1]).prix === null });
+          else ajouter();
+        }}
+        apresBibliotheque={() => {
+          setOuvert(null);
+          router.refresh();
+        }}
+      />
+
+      {/* Le client et le chantier. */}
+      <Panneau ouvert={panneau === "client"} onFermer={() => setPanneau(null)} titre="Client" intro="Ce que le client lira en tête du devis. Tout s'enregistre seul." pied={<Bouton large onClick={() => setPanneau(null)}>C&apos;est bon</Bouton>}>
+        <div className="flex flex-col gap-3.5">
+          <Champ label="Nom du client" value={client.nom} maxLength={200} onChange={(e) => setClient((c) => ({ ...c, nom: e.target.value }))} placeholder="Nom, régie, architecte…" />
+          <ZoneTexte label="Adresse" value={client.adresse} maxLength={500} onChange={(e) => setClient((c) => ({ ...c, adresse: e.target.value }))} placeholder={"Rue et numéro\nNPA et localité"} className="[&_textarea]:min-h-24" />
+          <Champ label="E-mail" type="email" inputMode="email" value={client.email} maxLength={320} onChange={(e) => setClient((c) => ({ ...c, email: e.target.value }))} placeholder="Pour lui envoyer le devis" aide={client.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(client.email.trim()) ? "Cet e-mail ne semble pas valable : il ne sera pas enregistré tel quel." : undefined} />
+          <Champ label="Téléphone (pour vous, il n'est pas sur le devis)" type="tel" inputMode="tel" value={client.telephone} maxLength={40} onChange={(e) => setClient((c) => ({ ...c, telephone: e.target.value }))} />
+          <Champ label="Chantier (titre du devis)" value={titre} maxLength={200} onChange={(e) => setTitre(e.target.value)} placeholder="Lieu ou nature des travaux" />
+        </div>
+      </Panneau>
+
+      {/* « ⋯ » : ce qui sert moins souvent. */}
+      <Panneau ouvert={panneau === "menu"} onFermer={() => setPanneau(null)} titre={`Devis ${devis.numero}`}>
+        <div className="flex flex-col gap-1">
+          {devis.status === "done" && <OptionLien icone={Eye} titre="Voir comme le client" detail="Rien n'est compté ni envoyé" href={`/apercu/devis/${devis.id}`} />}
+          {devis.status === "done" && (
+            <Option icone={FileDown} titre="Télécharger le PDF" detail={devis.sentAt ? "Daté du jour de son envoi" : "Daté d'aujourd'hui tant qu'il n'est pas parti"} onClick={() => window.open(`/api/devis/${devis.id}/pdf`, "_blank")} />
+          )}
+          {devis.status === "done" && <Option icone={FileSpreadsheet} titre="Télécharger en Excel" onClick={() => window.open(`/api/devis/${devis.id}/xlsx`, "_blank")} />}
+          {devis.status === "done" && <Option icone={Copy} titre="En faire une copie" detail="Un nouveau devis, nouveau numéro : pour corriger un devis signé, ou repartir de celui-ci" disabled={enCours} onClick={() => demarrer(() => copier())} />}
+          {!devis.acceptedAt && <Option icone={Trash2} titre="Supprimer ce devis" detail="Il disparaît, avec son suivi" className="text-erreur" onClick={() => setPanneau("supprimer")} />}
+        </div>
+      </Panneau>
+
+      <Panneau ouvert={panneau === "supprimer"} onFermer={() => setPanneau(null)} titre="Supprimer ce devis ?" intro={`Le devis ${devis.numero} et son suivi disparaissent. Ce geste ne se défait pas.`} verrouille={enCours}>
+        <div className="flex flex-col gap-2">
+          <Bouton
+            large
+            enCours={enCours}
+            className="bg-erreur text-white hover:bg-erreur"
+            onClick={() =>
+              demarrer(async () => {
+                const r = await deleteQuote(devis.id);
+                if (r?.error) montrer(r.error);
+              })
+            }
+          >
+            Oui, supprimer
+          </Bouton>
+          <Bouton large variante="secondaire" onClick={() => setPanneau(null)}>
+            Le garder
+          </Bouton>
+        </div>
+      </Panneau>
+
+      {/* Choix 2 A du patron : un devis chez le client se corrige, en le disant avant. */}
+      <Panneau
+        ouvert={aFaireApres !== null}
+        onFermer={() => setAFaireApres(null)}
+        titre="Ce devis est chez le client"
+        intro="Si vous le corrigez, le lien qu'il a reçu ne vaudra plus. Il faudra lui renvoyer le devis corrigé, daté du jour du nouvel envoi, avec le même numéro."
+      >
+        <div className="flex flex-col gap-2">
+          <Bouton
+            large
+            onClick={() => {
+              setCorrectionAcceptee(true);
+              const geste = aFaireApres;
+              setAFaireApres(null);
+              geste?.();
+            }}
+          >
+            Corriger, puis le renvoyer
+          </Bouton>
+          <Bouton large variante="secondaire" onClick={() => setAFaireApres(null)}>
+            Ne rien changer
+          </Bouton>
+        </div>
+      </Panneau>
+    </div>
+  );
+
+  async function copier() {
+    const r = await copierLeDevis(devis.id);
+    if (r.error || !r.quoteId) return montrer(r.error ?? "Copie impossible. Réessayez.");
+    montrer(r.message ?? "Copie créée.", { suivre: true });
+    router.push(`/chantiers/devis/${r.quoteId}`);
+  }
+}
+
+/** « Enregistré », « Enregistrement… », ou ce qui empêche d'enregistrer, à côté de l'état. */
+function IndicateurEnregistrement({ etat, onReessayer }: { etat: EtatEnregistrement; onReessayer: () => void }) {
+  if (etat.sorte === "enregistre")
+    return (
+      <span className="inline-flex items-center gap-1 text-second text-encre-2">
+        <Check aria-hidden className="size-4 stroke-2 text-action-texte" />
+        Enregistré
+      </span>
+    );
+  if (etat.sorte === "en_cours")
+    return (
+      <span className="inline-flex items-center gap-1 text-second text-encre-2" aria-live="polite">
+        <LoaderCircle aria-hidden className="size-4 animate-spin stroke-2 motion-reduce:animate-none" />
+        Enregistrement…
+      </span>
+    );
+  return (
+    <span role="alert" className="flex w-full items-start gap-1.5 text-second font-semibold text-erreur">
+      <CircleAlert aria-hidden className="mt-px size-4 shrink-0 stroke-2" />
+      <span>
+        {etat.texte}
+        {etat.sorte === "erreur" && (
+          <button type="button" onClick={onReessayer} className="ml-1.5 min-h-8 font-extrabold text-action-texte underline">
+            Réessayer
+          </button>
+        )}
+      </span>
+    </span>
+  );
+}
+
+/** Une ligne de poste : rang, désignation (trois lignes), quantité × prix, total ; sans prix, sa case de prix en orangé. */
+function LignePoste({ poste, rang, verrouille, onOuvrir }: { poste: Poste; rang: number; verrouille: boolean; onOuvrir: (prix: boolean) => void }) {
+  const { prix } = lu(poste);
+  const total = totalLigne(poste);
+  const manque = prix === null && !poste.option;
+  const incomplet = probleme(poste);
+  const Racine = verrouille ? "div" : "button";
+  return (
+    <div data-poste className="relative">
+      <Racine
+        {...(verrouille ? {} : { type: "button" as const, onClick: () => onOuvrir(false) })}
+        className={cn("grid w-full grid-cols-[30px_minmax(0,1fr)_auto] items-start gap-3 px-4 py-3 text-left", !verrouille && "hover:bg-carte-2/60")}
+      >
+        <span aria-hidden className={cn("mt-0.5 grid size-[30px] place-items-center rounded-full text-[15px] font-bold", manque ? "bg-presse-fond text-presse" : "bg-carte-2")}>
+          {rang}
+        </span>
+        <span className="min-w-0">
+          <span className="line-clamp-3 text-courant leading-snug font-semibold">{poste.designation.trim() || "Nouveau poste"}</span>
+          <span className="mt-0.5 block text-second text-encre-2">
+            {quantiteEnClair(poste) || "Quantité à indiquer"}
+            {prix !== null && !Number.isNaN(prix) ? ` à CHF ${formatAmount(prix)}` : ""}
+            {manque && <b className="font-semibold text-presse"> · pas de prix</b>}
+            {poste.option && " · en option"}
+          </span>
+          {incomplet && poste.origin === null && <span className="mt-0.5 block text-second font-semibold text-presse">Pas encore enregistré</span>}
+        </span>
+        <span className="text-right text-courant font-bold whitespace-nowrap">{total !== null ? formatAmount(total) : manque ? "" : "—"}</span>
+      </Racine>
+      {manque && !verrouille && (
+        <button
+          type="button"
+          onClick={() => onOuvrir(true)}
+          className="absolute top-2.5 right-3 flex min-h-12 min-w-28 items-center justify-end rounded-champ border-2 border-presse-point bg-carte px-3 text-courant font-semibold text-encre-3"
+        >
+          CHF{poste.unite ? ` le ${poste.unite.replace(/^m2$/i, "m²")}` : ""}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Le bouton de la barre : envoyer (étape 4 : sur cette page), sinon le geste de l'état. */
+function ActionPrincipale({ devis, etat, verrouille, enCours, copier }: { devis: DevisServeur; etat: EtatDevis; verrouille: boolean; enCours: boolean; copier: () => void }) {
+  if (etat === "signe") {
+    return (
+      <Bouton variante="secondaire" icone={Copy} enCours={enCours} onClick={copier}>
+        En faire une copie
+      </Bouton>
+    );
+  }
+  if (verrouille) return null;
+  // Étape 3 : l'envoi passe encore par l'écran d'aujourd'hui (fenêtre d'envoi), qui le fait vraiment.
+  return (
+    <BoutonLien href={`/entreprises/${devis.companyId}/devis/${devis.id}`} className="px-[18px]">
+      {etat === "a_finir" ? "Envoyer au client" : "Suivi"}
+    </BoutonLien>
+  );
+}
