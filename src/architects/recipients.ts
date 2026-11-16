@@ -8,7 +8,7 @@ const CHUNK = 200;
 
 /** Ce qu'il faut lire d'une lettre pour savoir si elle a jamais été modifiée (la règle de reecriture.ts). */
 const COLONNES =
-  "id, project_id, company_id, status, created_at, updated_at, content, sent_at, send_error, outcome, next_action_on, assigned_to, contact_id, group_member, depose_le, ouverte_messagerie_le, exportee_le, repris_de_la_carte";
+  "id, project_id, company_id, status, created_at, updated_at, content, sent_at, send_error, outcome, next_action_on, assigned_to, contact_id, group_member, depose_le, ouverte_messagerie_le, exportee_le, repris_de_la_carte, destinataire_corrige_le";
 
 /**
  * Reporte l'e-mail d'un architecte sur les prises de contact encore à valider de ses projets, sans destinataire.
@@ -27,9 +27,8 @@ export async function fillDraftRecipients(
     max = Number.POSITIVE_INFINITY,
   }: {
     /**
-     * Le passage du matin (aucun geste du patron) : seulement les lettres jamais écrites depuis leur rédaction (même date
-     * d'enregistrement que la création). Une lettre dont le patron a effacé l'adresse à la main a été écrite : l'adresse ne
-     * revient jamais d'elle-même. Chaque lettre n'est écrite que si elle est encore telle qu'elle a été lue.
+     * Le passage du matin (aucun geste du patron) : jamais une lettre dont le patron a corrigé le destinataire à la main
+     * (destinataire_corrige_le, 20261116250000 : une adresse effacée ne revient pas d'elle-même) ; les autres comme au geste.
      */
     matin?: boolean;
     /** Au plus, ce nombre de lettres écrites (le plafond du passage). */
@@ -47,16 +46,16 @@ export async function fillDraftRecipients(
   let filled = 0;
   for (let i = 0; i < projectIds.length && filled < max; i += CHUNK) {
     const tranche = projectIds.slice(i, i + CHUNK);
-    const candidates = () =>
-      client
-        .from("offer_drafts")
-        .select(COLONNES)
-        .eq("kind", "prise_de_contact")
-        .in("status", ["brouillon", "pret"])
-        .is("recipient_email", null)
-        .or("channel.is.null,channel.eq.email")
-        .in("project_id", tranche);
-    const { data: lettres, error: lecture } = await candidates();
+    let candidates = client
+      .from("offer_drafts")
+      .select(COLONNES)
+      .eq("kind", "prise_de_contact")
+      .in("status", ["brouillon", "pret"])
+      .is("recipient_email", null)
+      .or("channel.is.null,channel.eq.email")
+      .in("project_id", tranche);
+    if (matin) candidates = candidates.is("destinataire_corrige_le", null);
+    const { data: lettres, error: lecture } = await candidates;
     if (lecture) throw new Error(lecture.message);
     // La même règle que la réécriture au « Garder » (jamaisTouchee) : une lettre qu'elle réécrira n'est pas touchée ici.
     const intactes = (lettres ?? []).filter((l) => jamaisTouchee(l as unknown as LettreLue));
@@ -68,36 +67,20 @@ export async function fillDraftRecipients(
       // (écrire maintenant ferait échouer la réécriture) ; le passage suivant écrira le destinataire.
       if (!garde || (await reecritureEnFile(client, l.project_id, l.company_id))) ecartees.add(l.id);
     }
-    if (matin) {
-      // Le matin : jamais une lettre écrite depuis sa rédaction (l'adresse effacée à la main ne revient pas), une par une, et
-      // seulement si elle n'a pas changé depuis la lecture.
-      for (const l of lettres ?? []) {
-        if (filled >= max) break;
-        if (ecartees.has(l.id) || l.updated_at !== l.created_at) continue;
-        const { data, error: updateError } = await client
-          .from("offer_drafts")
-          .update({ recipient_email: email })
-          .eq("id", l.id)
-          .eq("updated_at", l.updated_at)
-          .is("recipient_email", null)
-          .select("id");
-        if (updateError) throw new Error(updateError.message);
-        filled += data?.length ?? 0;
-      }
-      continue;
-    }
     const ids = (lettres ?? []).map((l) => l.id).filter((id) => !ecartees.has(id)).slice(0, Number.isFinite(max) ? Math.max(0, max - filled) : undefined);
     // Par tranches d'identifiants : une adresse de requête trop longue pour un architecte qui a beaucoup de lettres.
     for (let j = 0; j < ids.length; j += IDS_PAR_ECRITURE) {
-      const { data, error: updateError } = await client
+      let ecriture = client
         .from("offer_drafts")
         .update({ recipient_email: email })
         .eq("kind", "prise_de_contact")
         .in("status", ["brouillon", "pret"])
         .is("recipient_email", null)
         .or("channel.is.null,channel.eq.email")
-        .in("id", ids.slice(j, j + IDS_PAR_ECRITURE))
-        .select("id");
+        .in("id", ids.slice(j, j + IDS_PAR_ECRITURE));
+      // Le matin : une correction à la main arrivée entre la lecture et l'écriture garde aussi la lettre telle quelle.
+      if (matin) ecriture = ecriture.is("destinataire_corrige_le", null);
+      const { data, error: updateError } = await ecriture.select("id");
       if (updateError) throw new Error(updateError.message);
       filled += data?.length ?? 0;
     }
@@ -110,9 +93,10 @@ export const IDS_PAR_ECRITURE = 100;
 
 /**
  * Le message après l'enregistrement de l'e-mail quand le report dans les lettres a échoué (l'e-mail, lui, est enregistré). Le
- * passage du matin ne complète que les lettres jamais écrites depuis leur rédaction : il ne refait pas tout ce report.
+ * passage du matin le refait : il écrit là où le destinataire est vide, sauf dans une lettre dont le patron a corrigé le
+ * destinataire à la main (destinataire_corrige_le).
  */
-export const REPORT_RATE = "E-mail enregistré ; le report dans les lettres a échoué : enregistrez-le à nouveau pour réessayer.";
+export const REPORT_RATE = "E-mail enregistré ; le report dans les lettres a échoué : il sera refait demain matin.";
 
 /**
  * fillDraftRecipients, pour une action de l'écran : une erreur ne fait pas planter la page (l'e-mail est déjà enregistré) ;
