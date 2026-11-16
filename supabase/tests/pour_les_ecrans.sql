@@ -10,14 +10,15 @@ set local client_min_messages = warning;
 
 do $$
 begin
-  assert to_regprocedure('public.tri_decider(uuid, uuid[], text, text, text, date, boolean, boolean)') is not null
-    and to_regprocedure('public.tri_decider(uuid, uuid[], text, text, text, date, boolean)') is null, 'tri_decider : une seule signature';
+  assert to_regprocedure('public.tri_decider(uuid, uuid[], text, text, text, date, boolean, boolean, jsonb)') is not null
+    and to_regprocedure('public.tri_decider(uuid, uuid[], text, text, text, date, boolean)') is null
+    and to_regprocedure('public.tri_decider(uuid, uuid[], text, text, text, date, boolean, boolean)') is null, 'tri_decider : une seule signature';
   assert to_regprocedure('public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text)') is not null
     and to_regprocedure('public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz)') is null,
     'chantiers_page : une seule signature';
   assert has_function_privilege('authenticated', 'public.tri_ecarts_en_bloc(uuid, integer)', 'execute')
     and not has_function_privilege('anon', 'public.tri_ecarts_en_bloc(uuid, integer)', 'execute'), 'tri_ecarts_en_bloc : l''équipe';
-  assert not has_function_privilege('anon', 'public.tri_decider(uuid, uuid[], text, text, text, date, boolean, boolean)', 'execute')
+  assert not has_function_privilege('anon', 'public.tri_decider(uuid, uuid[], text, text, text, date, boolean, boolean, jsonb)', 'execute')
     and not has_function_privilege('anon', 'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text)', 'execute'),
     'pas de droits pour anon';
 end;
@@ -36,7 +37,7 @@ insert into public.companies (id, name, cfc_codes, cantons, is_active) values
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, inquiry_end, decision)
 select ('00000000-0000-4000-8000-0000000097' || lpad(g::text, 2, '0'))::uuid, 'vd_camac', '[Essai] R' || g, 'enquete', 'VD', 'Vevey',
   '[Essai] R' || g, (now() at time zone 'Europe/Zurich')::date + 20, case when g = 2 then 'Permis délivré' end
-from generate_series(1, 12) g;
+from generate_series(1, 42) g;
 insert into public.project_analyses (project_id, summary, size, trades, model)
 select p.id, '[Essai]', 'petit', '[{"cfc": "9981", "confidence": "haute"}]'::jsonb, '[Essai]' from public.projects p where p.source_ref like '[Essai] R%';
 
@@ -82,10 +83,10 @@ begin
     and not (l -> 'encore_a_trier_pour' @> to_jsonb(array[b])), format('R1 : à trier pour A et C, pas D ni B (%s)', l -> 'encore_a_trier_pour');
   l := pg_temp.ligne('00000000-0000-4000-8000-000000009702');
   assert (pg_temp.dec(l, a) ->> 'revenu')::boolean and pg_temp.ent(l, a) ->> 'decision' is null, 'R2 : permis délivré, A revenue';
-  assert public.tri_report_echu('00000000-0000-4000-8000-000000009701', 'plus_tard', (now() at time zone 'Europe/Zurich')::date, false)
-    and not public.tri_report_echu('00000000-0000-4000-8000-000000009701', 'plus_tard', (now() at time zone 'Europe/Zurich')::date + 1, false)
-    and not public.tri_report_echu('00000000-0000-4000-8000-000000009701', 'ecarter', (now() at time zone 'Europe/Zurich')::date - 1, false)
-    and not public.tri_report_echu('00000000-0000-4000-8000-000000009701', 'plus_tard', null, true), 'tri_report_echu : le jour même, pas demain, pas sans permis';
+  -- 20261115280000 : la règle unique (tri_a_trier, la vue de Nouveau) : A et C à trier, D (report en cours) et B (gardé) non.
+  assert public.tri_a_trier('00000000-0000-4000-8000-000000009701', a) and public.tri_a_trier('00000000-0000-4000-8000-000000009701', c)
+    and not public.tri_a_trier('00000000-0000-4000-8000-000000009701', d) and not public.tri_a_trier('00000000-0000-4000-8000-000000009701', b),
+    'tri_a_trier : A et C, pas D ni B';
 end;
 $$;
 
@@ -158,11 +159,12 @@ begin
 end;
 $$;
 
--- 4. La suite d'une liste par clé : tout Nouveau de E, par pages de 300, en écartant entre deux pages trois avis pas encore
+-- 4. La suite d'une liste par clé : tout Nouveau de E, en cinq pages environ (quel que soit le nombre d'avis de la base : 42
+-- chantiers d'essai au moins), en écartant entre deux pages trois avis pas encore
 -- vus et deux déjà vus (dont la dernière ligne de la page, d'où l'on reprend). Chaque avis restant est vu une fois. La même
 -- chose par position (p_apres) pour F saute des avis.
 create temp table t_vus (qui text, cle text, n integer default 1, primary key (qui, cle)) on commit drop;
-create function pg_temp.parcourir(p_qui text, p_ent uuid, p_par_cle boolean) returns void language plpgsql as $f$
+create function pg_temp.parcourir(p_qui text, p_ent uuid, p_par_cle boolean, p_lim integer) returns void language plpgsql as $f$
 declare
   j jsonb;
   k text;
@@ -172,7 +174,7 @@ declare
   x text;
 begin
   loop
-    j := public.chantiers_page(array[p_ent], 'nouveau', 300, case when p_par_cle then 0 else pos end, null, null, false, null,
+    j := public.chantiers_page(array[p_ent], 'nouveau', p_lim, case when p_par_cle then 0 else pos end, null, null, false, null,
       case when p_par_cle then k end);
     insert into t_vus (qui, cle) select p_qui, l ->> 'cle' from jsonb_array_elements(j -> 'lignes') l
     on conflict (qui, cle) do update set n = t_vus.n + 1;
@@ -202,16 +204,19 @@ declare
   restants integer;
   vus_une_fois integer;
   sautes integer;
+  lim integer;
 begin
+  -- Des pages d'environ un cinquième de la liste (au moins 3 lignes) : plusieurs pages, quel que soit le volume réel.
+  lim := least(500, greatest(3, ceil((public.chantiers_page(array[e], 'nouveau', 0, 0, null, null, false) ->> 'total')::numeric / 5)::integer));
   -- Sans changement, la page suivante par clé est la page suivante par position.
-  p1 := public.chantiers_page(array[e], 'nouveau', 300, 0, null, null, false);
-  p2 := public.chantiers_page(array[e], 'nouveau', 300, 0, null, null, false, null, p1 ->> 'suite_cle');
+  p1 := public.chantiers_page(array[e], 'nouveau', lim, 0, null, null, false);
+  p2 := public.chantiers_page(array[e], 'nouveau', lim, 0, null, null, false, null, p1 ->> 'suite_cle');
   assert (select jsonb_agg(l -> 'cle') from jsonb_array_elements(p2 -> 'lignes') l)
-    = (select jsonb_agg(l -> 'cle') from jsonb_array_elements(public.chantiers_page(array[e], 'nouveau', 300, 300, null, null, false) -> 'lignes') l),
+    = (select jsonb_agg(l -> 'cle') from jsonb_array_elements(public.chantiers_page(array[e], 'nouveau', lim, lim, null, null, false) -> 'lignes') l),
     'page 2 : par clé = par position';
-  assert (p1 ->> 'total')::int > 900, format('assez d''avis pour plusieurs pages (%s)', p1 ->> 'total');
+  assert (p1 ->> 'suite')::boolean and (p2 ->> 'suite')::boolean, format('au moins trois pages (%s lignes par page)', lim);
 
-  perform pg_temp.parcourir('E', e, true);
+  perform pg_temp.parcourir('E', e, true, lim);
   select count(*) into restants from public.chantiers_rail_partiel(array[e], null, null, false, null) x where 'nouveau' = any (x.listes);
   select count(*) into vus_une_fois from public.chantiers_rail_partiel(array[e], null, null, false, null) x
   where 'nouveau' = any (x.listes) and exists (select 1 from t_vus v where v.qui = 'E' and v.cle = x.cle and v.n = 1);
@@ -220,7 +225,7 @@ begin
   assert not exists (select 1 from t_vus v join t_vus d on d.cle = v.cle and d.qui = 'E:ecarte_devant' where v.qui = 'E'),
     'par clé : les avis écartés avant d''être vus ne sont pas montrés';
 
-  perform pg_temp.parcourir('F', f, false);
+  perform pg_temp.parcourir('F', f, false, lim);
   select count(*) into sautes from public.chantiers_rail_partiel(array[f], null, null, false, null) x
   where 'nouveau' = any (x.listes) and not exists (select 1 from t_vus v where v.qui = 'F' and v.cle = x.cle);
   assert sautes > 0, 'par position, la même suite de gestes saute des avis (le défaut corrigé par la clé)';
@@ -238,7 +243,13 @@ begin
     assert false, 'clé et position';
   exception when invalid_parameter_value then null;
   end;
-  k := translate(rtrim(encode(convert_to('v1|1|Infinity|Infinity|p:ffffffff-ffff-4fff-8fff-ffffffffffff', 'UTF8'), 'base64'), '='), E'+/\n', '-_');
+  -- La clé de la dernière page (lue jusqu'au bout), puis la page d'après.
+  k := null;
+  loop
+    p2 := public.chantiers_page(array[e], 'nouveau', 500, 0, null, null, false, null, k);
+    k := p2 ->> 'suite_cle';
+    exit when not (p2 ->> 'suite')::boolean;
+  end loop;
   p2 := public.chantiers_page(array[e], 'nouveau', 10, 0, null, null, false, null, k);
   assert jsonb_array_length(p2 -> 'lignes') = 0 and not (p2 ->> 'suite')::boolean and p2 ->> 'suite_cle' = k, 'après la fin : vide, la clé rendue';
 end;
