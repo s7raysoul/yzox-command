@@ -15,6 +15,8 @@ import type { OfferContent } from "@/offers/draft";
 import { outgoingEmail, signatureBlock } from "@/offers/emails";
 import { lireTrou, type Trou } from "@/offers/holes";
 import { ENVOI_EN_COURS, etatEnvoi } from "@/offers/texte-envoi";
+import { CHAMPS_REPRIS, champCarteDuTrou, LIBELLES_CHAMP_LETTRE } from "@/offers/carte-lettres";
+import { lireCarte } from "@/app/(app)/_carte/lecture";
 import { EcranLettre, type DonneesLettre } from "./ecran-lettre";
 
 // « La lettre » (lot 4, maquette validée par le patron le 16.11.2026, captures 05 à 07, 10, 11, 12, 20) : un seul écran,
@@ -112,14 +114,20 @@ export default async function LettrePage({ params, searchParams }: Params) {
   const contenu = lireContenu(draft.content);
   const canal = canalDeLaLettre(draft);
   const ouverte = draft.status === "brouillon" || draft.status === "pret";
-  const [trousLus, readinessLu, reglage] = await Promise.all([
+  const [trousLus, readinessLu, reglage, carteLue] = await Promise.all([
     ouverte ? supabase.rpc("draft_holes", { p_draft: draft.id }) : null,
     ouverte ? supabase.rpc("draft_readiness", { p_today: today, p_draft: draft.id }) : null,
     canal === "email" || canal === null ? mailSettingsSummary(company.id) : null,
+    lireCarte(company.id),
   ]);
   const trous = (trousLus?.data ?? []).flatMap((row): Trou[] => {
     const t = lireTrou(row);
     return t ? [t] : [];
+  });
+  // Les passages qui viennent de l'entreprise (sa carte) : ils se remplissent par la carte, une fois pour toutes, pas un par un.
+  const deCarte = trous.flatMap((t) => {
+    const champ = champCarteDuTrou(t);
+    return champ && CHAMPS_REPRIS.includes(champ) ? [{ ordre: t.ordre, libelle: LIBELLES_CHAMP_LETTRE[champ] }] : [];
   });
   const readiness = readinessLu?.data?.[0];
   const email = outgoingEmail("prise_de_contact", contenu, project, company);
@@ -164,6 +172,15 @@ export default async function LettrePage({ params, searchParams }: Params) {
     envoi: draft.sent_at && !enSuspens ? { le: longDate(draft.sent_at), poste: draft.sent_via === "courrier" || canal === "courrier", relance: draft.next_action_on ? longDate(draft.next_action_on) : null } : null,
     enSuspens: enSuspens ? { etat: enSuspens, destinataire: draft.recipient_email, reserveLe: draft.sent_at } : null,
     marquee: draft.send_error === ENVOI_EN_COURS,
+    carte: "error" in carteLue ? null : carteLue,
+    deCarte,
+    finEnqueteIso: project.inquiry_end,
+    brut: {
+      nom: draft.recipient_name ?? "",
+      adresse: draft.recipient_address ?? "",
+      telephone: draft.recipient_phone ?? "",
+      email: draft.recipient_email ?? "",
+    },
   };
   return <EcranLettre donnees={donnees} />;
 }

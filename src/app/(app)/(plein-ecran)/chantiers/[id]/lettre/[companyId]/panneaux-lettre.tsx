@@ -1,0 +1,329 @@
+"use client";
+
+import { CalendarClock, Mail, MapPin, Phone } from "lucide-react";
+import { useEffect, useState, useTransition } from "react";
+import { addDays } from "@/documents/status";
+import { Bouton } from "@/kit/bouton";
+import { cn } from "@/kit/cn";
+import { Panneau } from "@/kit/panneau";
+import type { ResultatAppel } from "@/offers/appel";
+import { LIBELLES_APPEL_ECRAN as LIBELLES_RESULTAT, RESULTATS_APPEL_ECRAN as RESULTATS_APPEL } from "@/lettres/appel-ecran";
+import { corrigerDestinataireLettre, noterAppelLettre, relanceProposeePour } from "@/app/(app)/_lettres/actions";
+
+// Les panneaux de l'écran « La lettre » branchés à l'étape 2 du lot 4 : la date de relance proposée et modifiable (avant
+// « Oui, elle est partie », l'envoi direct, « C'est posté »), « Modifier » le destinataire et la façon de partir, « Comment
+// s'est passé l'appel ? ». Chacun appelle une action du développeur (src/app/(app)/_lettres/actions.ts), sans la changer.
+
+/** « vendredi 20 novembre » pour un jour AAAA-MM-JJ. */
+export function jourLong(jour: string) {
+  return new Intl.DateTimeFormat("fr-CH", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${jour}T00:00:00Z`)).replace(/ 1 /, " 1er ");
+}
+
+/** « lundi 23 » pour un jour AAAA-MM-JJ. */
+function jourSemaine(jour: string) {
+  return new Intl.DateTimeFormat("fr-CH", { weekday: "long", day: "numeric", timeZone: "UTC" }).format(new Date(`${jour}T00:00:00Z`));
+}
+
+/** « jeu. 19 nov. ». */
+function jourCourt(jour: string) {
+  return new Intl.DateTimeFormat("fr-CH", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${jour}T00:00:00Z`));
+}
+
+/** « Relance prévue le vendredi 20 novembre, avant la fin de l'enquête (lundi 23). » */
+export function texteRelance(date: string, finEnquete: string | null) {
+  return `Relance prévue le ${jourLong(date)}${finEnquete && date < finEnquete ? `, avant la fin de l'enquête (${jourSemaine(finEnquete)})` : ""}.`;
+}
+
+/**
+ * La date de relance proposée pour cette lettre (relanceProposeePour), dite en clair, et « Changer » : un choix de date dans
+ * les bornes rendues (de demain à six mois). onChoix reçoit la date retenue (null tant qu'elle n'est pas lue : l'action prend
+ * alors la date proposée).
+ */
+export function ChoixRelance({ draftId, finEnquete, onChoix }: { draftId: string; finEnquete: string | null; onChoix: (date: string | null) => void }) {
+  const [lue, setLue] = useState<{ date: string; min: string; max: string } | null>(null);
+  const [date, setDate] = useState<string | null>(null);
+  const [changer, setChanger] = useState(false);
+  useEffect(() => {
+    let vivant = true;
+    void relanceProposeePour(draftId)
+      .then((r) => {
+        if (!vivant || "error" in r) return;
+        setLue(r);
+        setDate(r.date);
+        onChoix(r.date);
+      })
+      .catch(() => undefined);
+    return () => {
+      vivant = false;
+    };
+    // onChoix est une fonction du parent : seule la lettre décide de relire.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftId]);
+  if (!lue || !date) return null;
+  const choix = [lue.date, addDays(lue.min, 1), addDays(lue.min, 6), addDays(lue.min, 13)].filter((j, i, t) => j >= lue.min && j <= lue.max && t.indexOf(j) === i).sort();
+  return (
+    <div className="rounded-tuile bg-action-douce px-4 py-3 text-courant text-action-texte">
+      <p className="flex items-start gap-2">
+        <CalendarClock aria-hidden className="mt-0.5 size-5 shrink-0" />
+        <span>
+          {texteRelance(date, finEnquete)}{" "}
+          {!changer && (
+            <button type="button" onClick={() => setChanger(true)} className="inline-flex min-h-12 items-center font-bold underline underline-offset-4 md:min-h-0">
+              Changer
+            </button>
+          )}
+        </span>
+      </p>
+      {changer && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {choix.map((j) => (
+            <button
+              key={j}
+              type="button"
+              aria-pressed={date === j}
+              onClick={() => {
+                setDate(j);
+                onChoix(j);
+              }}
+              className={cn("min-h-12 rounded-full px-4 text-[16px] font-semibold", date === j ? "bg-encre text-fond" : "bg-carte text-encre shadow-[inset_0_0_0_1.5px_var(--filet-fort)]")}
+            >
+              {jourCourt(j)}
+            </button>
+          ))}
+          <label className="flex min-h-12 items-center gap-2 rounded-full bg-carte px-4 text-[16px] font-semibold text-encre shadow-[inset_0_0_0_1.5px_var(--filet-fort)]">
+            <span>Autre date</span>
+            <input
+              type="date"
+              min={lue.min}
+              max={lue.max}
+              value={choix.includes(date) ? "" : date}
+              onChange={(e) => {
+                if (!e.target.value) return;
+                setDate(e.target.value);
+                onChoix(e.target.value);
+              }}
+              aria-label="Autre date de relance"
+              className="bg-transparent text-[16px]"
+            />
+          </label>
+        </div>
+      )}
+    </div>
+  );
+}
+
+type Canal = "email" | "courrier" | "telephone";
+
+const CHAMP = "min-h-13 w-full rounded-[14px] border-[1.5px] border-filet-fort bg-carte px-3.5 text-[17px] text-encre placeholder:text-encre-3 focus:border-action focus:outline-none";
+
+/**
+ * « Modifier » le destinataire et la façon de partir (corrigerDestinataireLettre) : seuls les champs changés partent ; le
+ * message vient de l'action, qui ne répète jamais une valeur saisie. Une lettre partie ne se corrige pas (le bouton n'est pas
+ * montré).
+ */
+export function PanneauDestinataire({
+  ouvert,
+  draftId,
+  canal,
+  brut,
+  onFermer,
+  onFait,
+}: {
+  ouvert: boolean;
+  draftId: string;
+  canal: Canal | null;
+  brut: { nom: string; adresse: string; telephone: string; email: string };
+  onFermer: () => void;
+  onFait: (message: string) => void;
+}) {
+  const [v, setV] = useState(brut);
+  const [c, setC] = useState<Canal | null>(canal);
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const [ouvertVu, setOuvertVu] = useState(false);
+  // À chaque ouverture : les valeurs de la lettre (jamais un reste d'une saisie abandonnée).
+  if (ouvert !== ouvertVu) {
+    setOuvertVu(ouvert);
+    if (ouvert) {
+      setV(brut);
+      setC(canal);
+      setErreur(null);
+    }
+  }
+
+  function enregistrer() {
+    const saisie: Record<string, string> = {};
+    if (v.nom !== brut.nom) saisie.nom = v.nom;
+    if (v.adresse !== brut.adresse) saisie.adresse = v.adresse;
+    if (v.telephone !== brut.telephone) saisie.telephone = v.telephone;
+    if (v.email !== brut.email) saisie.email = v.email;
+    if (c && c !== canal) saisie.canal = c;
+    if (Object.keys(saisie).length === 0) {
+      onFermer();
+      return;
+    }
+    startTransition(async () => {
+      let r;
+      try {
+        r = await corrigerDestinataireLettre(draftId, saisie);
+      } catch {
+        r = { error: "Pas de réseau : rien n'a changé. Réessayez." };
+      }
+      if (r.error) {
+        setErreur(r.error);
+        return;
+      }
+      onFait(r.message ?? "Destinataire corrigé.");
+    });
+  }
+
+  const segment = (cle: Canal, Icone: typeof Mail, texte: string) => (
+    <button
+      type="button"
+      aria-pressed={c === cle}
+      onClick={() => setC(cle)}
+      className={cn(
+        "flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-tuile text-[15px] font-semibold",
+        c === cle ? "bg-encre text-fond" : "text-encre-2 shadow-[inset_0_0_0_1.5px_var(--filet)]",
+      )}
+    >
+      <Icone aria-hidden className="size-5" />
+      {texte}
+    </button>
+  );
+
+  return (
+    <Panneau
+      ouvert={ouvert}
+      onFermer={onFermer}
+      verrouille={pending}
+      titre="À qui, et comment"
+      intro="Corrigez le destinataire de cette lettre. Rien ne part sans votre geste."
+      pied={
+        <div className="flex flex-col gap-1.5">
+          {erreur && (
+            <p role="alert" className="text-second font-semibold text-erreur">
+              {erreur}
+            </p>
+          )}
+          <Bouton large onClick={enregistrer} enCours={pending}>
+            Enregistrer
+          </Bouton>
+        </div>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <fieldset>
+          <legend className="px-1 pb-1.5 text-second font-semibold text-encre-2">Comment elle part</legend>
+          <div className="grid grid-cols-3 gap-2">
+            {segment("email", Mail, "E-mail")}
+            {segment("courrier", MapPin, "Poste")}
+            {segment("telephone", Phone, "Téléphone")}
+          </div>
+        </fieldset>
+        <Champ id="dest-nom" label="Nom" valeur={v.nom} onChange={(x) => setV({ ...v, nom: x })} exemple="Bureau d'architectes, ou Prénom Nom" auto="name" />
+        {(c === "email" || c === null) && <Champ id="dest-email" label="E-mail" type="email" valeur={v.email} onChange={(x) => setV({ ...v, email: x })} exemple="bureau@…" auto="email" />}
+        {c === "telephone" && <Champ id="dest-tel" label="Téléphone" type="tel" valeur={v.telephone} onChange={(x) => setV({ ...v, telephone: x })} exemple="032 000 00 00" auto="tel" />}
+        {c === "courrier" && (
+          <div className="flex flex-col gap-1">
+            <label htmlFor="dest-adresse" className="px-1 text-second font-semibold text-encre-2">
+              Adresse
+            </label>
+            <textarea
+              id="dest-adresse"
+              rows={3}
+              value={v.adresse}
+              onChange={(e) => setV({ ...v, adresse: e.target.value })}
+              placeholder={"Rue et numéro\nNuméro postal et localité"}
+              autoComplete="street-address"
+              className="w-full rounded-[14px] border-[1.5px] border-filet-fort bg-carte px-3.5 py-3 text-[17px] text-encre placeholder:text-encre-3 focus:border-action focus:outline-none"
+            />
+            <p className="px-1 text-second text-encre-2">La dernière ligne : le numéro postal et la localité.</p>
+          </div>
+        )}
+      </div>
+    </Panneau>
+  );
+}
+
+function Champ({ id, label, valeur, onChange, exemple, type = "text", auto }: { id: string; label: string; valeur: string; onChange: (v: string) => void; exemple: string; type?: string; auto?: string }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor={id} className="px-1 text-second font-semibold text-encre-2">
+        {label}
+      </label>
+      <input id={id} type={type} value={valeur} placeholder={exemple} autoComplete={auto ?? "off"} onChange={(e) => onChange(e.target.value)} className={CHAMP} />
+    </div>
+  );
+}
+
+/** « Comment s'est passé l'appel ? » (noterAppelLettre) : les quatre résultats du suivi des appels ; « Rappeler le … » avec sa date. */
+export function PanneauAppel({ ouvert, draftId, qui, jour, onFermer, onFait }: { ouvert: boolean; draftId: string; qui: string; jour: string; onFermer: () => void; onFait: (message: string) => void }) {
+  const [resultat, setResultat] = useState<ResultatAppel | null>(null);
+  const [date, setDate] = useState(addDays(jour, 2));
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const jours = [1, 2, 3, 7].map((n) => addDays(jour, n));
+  const detail: Record<ResultatAppel, string> = {
+    repondu: "Le suivi continue : nouvelle étape dans 3 jours",
+    messagerie: "Personne n'a décroché : rappel dans 2 jours",
+    rappeler: "À la date que vous choisissez",
+    pas_interesse: "Le chantier se ferme pour cette entreprise",
+  };
+
+  function noter() {
+    if (!resultat) return;
+    startTransition(async () => {
+      let r;
+      try {
+        r = await noterAppelLettre(draftId, resultat, resultat === "rappeler" ? date : null);
+      } catch {
+        r = { error: "Pas de réseau : rien n'a été noté. Réessayez." };
+      }
+      if (r.error) {
+        setErreur(r.error);
+        return;
+      }
+      onFait(r.message ?? "Appel noté.");
+    });
+  }
+
+  return (
+    <Panneau ouvert={ouvert} onFermer={onFermer} verrouille={pending} titre="Comment s'est passé l'appel ?" intro={`Avec ${qui}.`}>
+      <div className="flex flex-col gap-2">
+        {RESULTATS_APPEL.map((code) => (
+          <button
+            key={code}
+            type="button"
+            aria-pressed={resultat === code}
+            onClick={() => setResultat(code)}
+            className={cn(
+              "flex min-h-14 flex-col items-start justify-center rounded-tuile px-4 py-2 text-left text-[17px] font-semibold",
+              resultat === code ? "bg-encre text-fond" : "text-encre shadow-[inset_0_0_0_1.5px_var(--filet-fort)]",
+            )}
+          >
+            {LIBELLES_RESULTAT[code]}
+            <span className={cn("text-second font-medium", resultat === code ? "text-fond" : "text-encre-2")}>{detail[code]}</span>
+          </button>
+        ))}
+        {resultat === "rappeler" && (
+          <div className="flex flex-wrap gap-2 pt-1">
+            {jours.map((j) => (
+              <button key={j} type="button" aria-pressed={date === j} onClick={() => setDate(j)} className={cn("min-h-12 rounded-full px-4 text-[16px] font-semibold", date === j ? "bg-encre text-fond" : "shadow-[inset_0_0_0_1.5px_var(--filet-fort)]")}>
+                {jourCourt(j)}
+              </button>
+            ))}
+          </div>
+        )}
+        {erreur && (
+          <p role="alert" className="text-second font-semibold text-erreur">
+            {erreur}
+          </p>
+        )}
+        <Bouton large onClick={noter} enCours={pending} disabled={!resultat} className="mt-1">
+          Noter l&apos;appel
+        </Bouton>
+      </div>
+    </Panneau>
+  );
+}

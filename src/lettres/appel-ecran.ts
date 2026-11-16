@@ -1,0 +1,14 @@
+import type { ResultatAppel } from "@/offers/appel";
+
+// Les quatre résultats d'un appel tels que l'écran « La lettre » les propose : la même liste et les mêmes mots que
+// src/offers/appel.ts (RESULTATS_APPEL, LIBELLES_RESULTAT), repris ici pour ne pas charger ce module serveur dans le
+// navigateur. Un test vérifie que les deux listes restent identiques.
+
+export const RESULTATS_APPEL_ECRAN: readonly ResultatAppel[] = ["repondu", "messagerie", "rappeler", "pas_interesse"];
+
+export const LIBELLES_APPEL_ECRAN: Record<ResultatAppel, string> = {
+  repondu: "Il a répondu",
+  messagerie: "Messagerie",
+  rappeler: "Rappeler le…",
+  pas_interesse: "Pas intéressé",
+};

@@ -3,7 +3,7 @@
 import { Building2, Check, ChevronDown, Ellipsis, FileDown, Mail, MapPin, PenLine, Phone, Printer, Send, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useTransition } from "react";
 import { BarreActions } from "@/kit/barre-actions";
 import { Bouton, BoutonLien, boutonClass, BoutonRond } from "@/kit/bouton";
 import { Carte } from "@/kit/carte";
@@ -14,14 +14,21 @@ import { OptionLien, Panneau } from "@/kit/panneau";
 import { decouper, decouperBloc, paragraphesEnMorceaux, texteACompleter, type Morceau } from "@/lettres/morceaux";
 import { nomDuTrou, valeurDeFiche, type Trou, type TrouChamp } from "@/offers/holes";
 import { fillHole, markDraftSent, sendDraftFromList } from "@/app/(app)/(coque)/projets/[id]/offre/actions";
+import { reporterCarteDansLaLettre } from "@/app/(app)/_lettres/actions";
+import type { CarteLue } from "@/app/(app)/_carte/lecture";
+import { PanneauCarte } from "@/app/(app)/_carte/panneau-carte";
+import { texteReprisDe, type Repris } from "@/offers/carte-lettres";
+import { todayZurich } from "@/lib/format";
+import { ChoixRelance, PanneauAppel, PanneauDestinataire } from "./panneaux-lettre";
 import { EnvoiNonConfirme } from "@/app/(app)/(coque)/projets/[id]/offre/envoi-non-confirme";
 import { mettreLettreAuCourrier } from "@/app/(app)/(coque)/tri/courrier-lettres";
 
 // L'écran « La lettre » (lot 4) côté navigateur : à qui et comment elle part, la lettre lisible avec ses passages à compléter
 // touchés sur place, un seul bouton (en bas au téléphone, en haut de la colonne de droite sur ordinateur). Le bouton ne fait le
 // geste que quand la base dit que la lettre peut partir (draft_readiness) ; avant, il dit ce qui reste. Au retour de la
-// messagerie, « Elle est partie ? » vient d'elle-même. Les gestes pas encore branchés (changer le destinataire ou la façon de
-// partir, la date de relance, « J'ai appelé ») ne s'affichent pas : ils arrivent à l'étape 2.
+// messagerie, « Elle est partie ? » vient d'elle-même, avec la date de relance proposée et modifiable ; au retour d'un appel,
+// « Comment s'est passé l'appel ? ». Étape 2 : les passages qui viennent de l'entreprise mènent à sa carte (un seul panneau),
+// reportée ensuite dans la lettre (« Repris de la carte de … ») ; « Modifier » corrige le destinataire et la façon de partir.
 
 type Base = {
   projectId: string;
@@ -58,6 +65,13 @@ export type DonneesLettre =
       envoi: { le: string | null; poste: boolean; relance: string | null } | null;
       enSuspens: { etat: "en_cours" | "non_confirme"; destinataire: string | null; reserveLe: string | null } | null;
       marquee: boolean;
+      /** La carte de l'entreprise (null : lecture manquée). */
+      carte: CarteLue | null;
+      /** Les passages qui viennent de la carte de l'entreprise (ordre de draft_holes), et ce qu'ils demandent. */
+      deCarte: { ordre: number; libelle: string }[];
+      finEnqueteIso: string | null;
+      /** Le destinataire tel qu'enregistré, pour « Modifier ». */
+      brut: { nom: string; adresse: string; telephone: string; email: string };
     });
 
 type Lettre = Extract<DonneesLettre, { sorte: "lettre" }>;
@@ -67,7 +81,8 @@ type Lettre = Extract<DonneesLettre, { sorte: "lettre" }>;
 const RESTE =
   "inline-flex min-h-13 w-full items-center justify-center gap-2 rounded-full bg-presse-fond px-[22px] py-2 text-center text-bouton leading-tight font-bold text-presse select-none hover:bg-presse-filet disabled:cursor-not-allowed disabled:opacity-45";
 
-const CLE_ATTENTE = (draftId: string) => `lettre:messagerie:${draftId}`;
+const CLE_ATTENTE = (draftId: string) => `lettre:retour:${draftId}`;
+type Attente = "messagerie" | "appel";
 
 /** Un passage à compléter de la lettre, désigné comme fillHole le demande. */
 type Cible = Trou;
@@ -116,21 +131,32 @@ function EcranOuvert({ d }: { d: Lettre }) {
   const [confirmer, setConfirmer] = useState(false);
   const [partie, setPartie] = useState(false);
   const [plus, setPlus] = useState(false);
+  const [appel, setAppel] = useState(false);
+  const [modifier, setModifier] = useState(false);
+  const [carteOuverte, setCarteOuverte] = useState(false);
+  const [repris, setRepris] = useState<string | null>(null);
+  const [relance, setRelance] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const ouverte = d.statut === "brouillon" || d.statut === "pret";
-  const attenteRef = useRef(false);
+  const attenteRef = useRef<Attente | null>(null);
+  const ordresCarte = new Set(d.deCarte.map((c) => c.ordre));
+  const carteIncomplete = Boolean(d.carte && !d.carte.complete);
 
-  // Au retour de la messagerie (la page redevient visible, ou le patron revient sur cet écran plus tard) : « Elle est partie ? ».
+  // Au retour de la messagerie ou d'un appel (la page redevient visible, ou le patron revient sur cet écran plus tard) : « Elle
+  // est partie ? » ou « Comment s'est passé l'appel ? ».
   const demanderSiPartie = useCallback(() => {
-    if (!attenteRef.current) return;
-    attenteRef.current = false;
-    setPartie(true);
+    const attente = attenteRef.current;
+    if (!attente) return;
+    attenteRef.current = null;
+    if (attente === "appel") setAppel(true);
+    else setPartie(true);
   }, []);
   useEffect(() => {
     if (!ouverte) return;
     try {
-      if (sessionStorage.getItem(CLE_ATTENTE(d.draftId))) {
-        attenteRef.current = true;
+      const garde = sessionStorage.getItem(CLE_ATTENTE(d.draftId));
+      if (garde === "messagerie" || garde === "appel") {
+        attenteRef.current = garde;
         // Au prochain dessin : jamais d'état posé pendant l'effet lui-même.
         requestAnimationFrame(demanderSiPartie);
       }
@@ -152,14 +178,35 @@ function EcranOuvert({ d }: { d: Lettre }) {
     } catch {}
   };
 
-  function ouvrirMessagerie() {
-    attenteRef.current = true;
+  function attendreRetour(attente: Attente) {
+    attenteRef.current = attente;
     try {
-      sessionStorage.setItem(CLE_ATTENTE(d.draftId), "1");
+      sessionStorage.setItem(CLE_ATTENTE(d.draftId), attente);
     } catch {}
     // Sur un ordinateur, la messagerie s'ouvre souvent sans cacher la page : la question vient quand même, un peu après.
     window.setTimeout(demanderSiPartie, 1500);
   }
+
+  // Une lettre écrite avant que la carte soit remplie : à l'ouverture, la carte complète est reportée dans son texte (seuls les
+  // passages de l'entreprise changent ; action du développeur), et l'écran dit ce qui a été repris.
+  const reportFait = useRef(false);
+  useEffect(() => {
+    if (reportFait.current || !ouverte || d.marquee || !d.carte?.complete || d.deCarte.length === 0) return;
+    reportFait.current = true;
+    void reporterCarteDansLaLettre(d.draftId)
+      .then((r) => {
+        if (r.error || r.repris.length === 0) return;
+        setRepris(texteReprisDe(d.entreprise.court, r.repris));
+        router.refresh();
+      })
+      .catch(() => undefined);
+  }, [d.carte?.complete, d.deCarte.length, d.draftId, d.entreprise.court, d.marquee, ouverte, router]);
+
+  /** Un passage touché : celui de l'entreprise mène à sa carte tant qu'elle est incomplète ; les autres se complètent sur place. */
+  const ouvrirTrou = (t: Trou) => {
+    if (ordresCarte.has(t.ordre) && carteIncomplete) setCarteOuverte(true);
+    else setTrou(t);
+  };
 
   const premierTrou = d.trous[0] ?? null;
   // Un passage complété, il en reste : le suivant s'ouvre de lui-même dès que la page relue arrive (une réponse, puis Entrée,
@@ -170,7 +217,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
     setTrousVus(d.trous);
     if (enchainer) {
       setEnchainer(false);
-      if (d.trous[0]) setTrou(d.trous[0]);
+      if (d.trous[0]) ouvrirTrou(d.trous[0]);
     }
   }
 
@@ -178,7 +225,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
     startTransition(async () => {
       let r;
       try {
-        r = await markDraftSent(d.draftId);
+        r = await markDraftSent(d.draftId, relance);
       } catch {
         r = { error: "Pas de réseau : rien n'a été noté. Réessayez." };
       }
@@ -197,7 +244,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
     startTransition(async () => {
       let r;
       try {
-        r = await sendDraftFromList(d.draftId);
+        r = await sendDraftFromList(d.draftId, relance);
       } catch {
         r = { error: "La réponse n'est pas arrivée : regardez dans « Envoyés » de votre messagerie avant de renvoyer." };
       }
@@ -230,13 +277,13 @@ function EcranOuvert({ d }: { d: Lettre }) {
   }
 
   // Le bouton unique : ce qui reste, puis le geste.
-  const bouton = (() => {
+  const bouton: { noeud: React.ReactNode; note: React.ReactNode } | null = (() => {
     if (!ouverte || d.enSuspens || d.marquee) return null;
     if (d.aCompleter > 0) {
       return {
         noeud: (
           // Pas un bouton d'envoi : il mène au premier passage à compléter (orangé, jamais le vert du geste qui fait partir).
-          <button type="button" onClick={() => premierTrou && setTrou(premierTrou)} disabled={!premierTrou} className={RESTE}>
+          <button type="button" onClick={() => premierTrou && ouvrirTrou(premierTrou)} disabled={!premierTrou} className={RESTE}>
             {texteACompleter(d.aCompleter)}
           </button>
         ),
@@ -267,12 +314,19 @@ function EcranOuvert({ d }: { d: Lettre }) {
       return d.appeler
         ? {
             noeud: (
-              <a href={d.appeler.href} className={boutonClass({ large: true })}>
+              <a href={d.appeler.href} onClick={() => attendreRetour("appel")} className={boutonClass({ large: true })}>
                 <Phone aria-hidden />
                 {d.appeler.label}
               </a>
             ),
-            note: d.destinataire.nom ? `${d.destinataire.nom}` : null,
+            note: (
+              <>
+                {d.destinataire.nom ? `${d.destinataire.nom} · ` : ""}
+                <button type="button" onClick={() => setAppel(true)} className="inline-flex min-h-12 items-center font-bold text-action-texte underline-offset-4 hover:underline">
+                  J&apos;ai appelé
+                </button>
+              </>
+            ),
           }
         : { noeud: null, note: null };
     }
@@ -289,7 +343,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
     if (d.mailto) {
       return {
         noeud: (
-          <a href={d.mailto} onClick={ouvrirMessagerie} className={boutonClass({ large: true })}>
+          <a href={d.mailto} onClick={() => attendreRetour("messagerie")} className={boutonClass({ large: true })}>
             <Mail aria-hidden />
             Envoyer l&apos;e-mail
           </a>
@@ -300,19 +354,22 @@ function EcranOuvert({ d }: { d: Lettre }) {
     return { noeud: null, note: null };
   })();
 
+  // Une lettre partie, en cours d'envoi ou au courrier à poster ne se corrige pas ici (l'action le refuse aussi).
+  const peutModifier = ouverte && !d.marquee && !d.enSuspens && !(d.canal === "courrier" && d.statut === "pret");
+
   const lettreVue =
     d.canal === "courrier" ? (
-      <PapierPostal d={d} onTrou={setTrou} />
+      <PapierPostal d={d} onTrou={ouvrirTrou} />
     ) : d.canal === "telephone" ? (
-      <PourLAppel d={d} onTrou={setTrou} />
+      <PourLAppel d={d} onTrou={ouvrirTrou} />
     ) : (
       <>
-        <PapierEmail d={d} onTrou={setTrou} />
+        <PapierEmail d={d} onTrou={ouvrirTrou} />
         {/* La lettre (Word) compte aussi pour la base tant qu'elle a des passages à compléter : elle se montre et se complète ici. */}
         {d.trous.some((t) => t.champ === "cover_letter") && (
           <>
             <h2 className="flex min-h-12 items-end px-6 pb-1 text-second font-bold text-encre-2 lg:px-1">La lettre en Word, à compléter elle aussi</h2>
-            <PapierPostal d={d} onTrou={setTrou} />
+            <PapierPostal d={d} onTrou={ouvrirTrou} />
           </>
         )}
       </>
@@ -332,6 +389,23 @@ function EcranOuvert({ d }: { d: Lettre }) {
       {d.enSuspens && (
         <div className="mx-3 mt-3">
           <EnvoiNonConfirme draftId={d.draftId} nom={d.entreprise.court} etat={d.enSuspens.etat} destinataire={d.enSuspens.destinataire} reserveLe={d.enSuspens.reserveLe} />
+        </div>
+      )}
+      {repris && (
+        <p role="status" className="mx-3 mt-3 flex items-start gap-2.5 rounded-tuile bg-action-douce px-4 py-3 text-courant text-action-texte lg:mx-0">
+          <Check aria-hidden className="mt-0.5 size-5 shrink-0 stroke-[2.6]" />
+          <span className="font-semibold">{repris}</span>
+        </p>
+      )}
+      {ouverte && !d.marquee && carteIncomplete && d.deCarte.length > 0 && (
+        <div className="mx-3 mt-3 rounded-tuile bg-carte-2 px-4 py-3 text-courant lg:mx-0">
+          <p>
+            <b className="font-bold">{`${d.deCarte.length} ${d.deCarte.length > 1 ? "passages viennent" : "passage vient"} de ${d.entreprise.court}`}</b>
+            {` (${[...new Set(d.deCarte.map((c) => c.libelle))].join(", ")}). Remplissez sa carte une seule fois : ils se mettront dans cette lettre et dans les suivantes.`}
+          </p>
+          <Bouton taille="compacte" className="mt-2" onClick={() => setCarteOuverte(true)}>
+            {`Remplir la carte de ${d.entreprise.court}`}
+          </Bouton>
         </div>
       )}
       {d.statut === "ignore" && <p className="mx-3 mt-3 rounded-tuile bg-carte-2 px-4 py-3 text-courant text-encre-2">Cette lettre a été mise de côté : elle ne part pas.</p>}
@@ -358,12 +432,12 @@ function EcranOuvert({ d }: { d: Lettre }) {
           <div className="min-w-0 lg:order-1">
             {etat}
             <div className="lg:hidden">
-              <AQui d={d} />
+              <AQui d={d} onModifier={peutModifier ? () => setModifier(true) : null} />
             </div>
             <h2 className="flex min-h-12 items-end px-6 pb-1 text-second font-bold text-encre-2 lg:hidden">
               {d.canal === "telephone" ? "Pour l'appel" : "La lettre, telle qu'elle partira"}
             </h2>
-            {lettreVue}
+            <CarteCtx value={ordresCarte}>{lettreVue}</CarteCtx>
             <div className="lg:hidden">
               <AVerifier notes={d.aVerifier} />
             </div>
@@ -375,7 +449,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
                 {bouton.note && <p className="mt-2 text-center text-second text-encre-2">{bouton.note}</p>}
               </Carte>
             )}
-            <AQui d={d} />
+            <AQui d={d} onModifier={peutModifier ? () => setModifier(true) : null} />
             <AVerifier notes={d.aVerifier} />
           </aside>
         </div>
@@ -409,6 +483,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
 
       <Panneau ouvert={confirmer} onFermer={() => setConfirmer(false)} verrouille={pending} titre="Envoyer l'e-mail ?" intro={`À ${d.destinataire.email ?? "?"}${d.envoiDirect?.de ? `, de ${d.envoiDirect.de}` : ""}. Il partira tout de suite.`}>
         <div className="flex flex-col gap-2">
+          {confirmer && <ChoixRelance draftId={d.draftId} finEnquete={d.finEnqueteIso} onChoix={setRelance} />}
           <Bouton large icone={Send} onClick={envoyerDirect} enCours={pending}>
             Envoyer
           </Bouton>
@@ -426,6 +501,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
         intro={`La lettre de ${d.entreprise.court}${d.destinataire.nom ? ` à ${d.destinataire.nom}` : ""}, par e-mail.`}
       >
         <div className="flex flex-col gap-2">
+          {partie && <ChoixRelance draftId={d.draftId} finEnquete={d.finEnqueteIso} onChoix={setRelance} />}
           <Bouton large icone={Check} onClick={noterPartie} enCours={pending}>
             Oui, elle est partie
           </Bouton>
@@ -443,6 +519,51 @@ function EcranOuvert({ d }: { d: Lettre }) {
         </div>
       </Panneau>
 
+      <PanneauCarte
+        carte={carteOuverte ? d.carte : null}
+        intro={`Une seule fois : les coordonnées qui signent les lettres de ${d.entreprise.court}. Elles se mettront dans cette lettre ; ceux qui la reçoivent ne voient jamais le nom de l'application.`}
+        onFermer={() => setCarteOuverte(false)}
+        onEnregistree={(r) => {
+          setCarteOuverte(false);
+          // Ce que la carte a remis dans la lettre : les passages de l'entreprise qu'elle remplissait (l'enregistrement les reporte).
+          const libelles = [...new Set(d.deCarte.map((c) => c.libelle))];
+          if (r.repris > 0 && libelles.length > 0) {
+            setRepris(texteReprisDe(d.entreprise.court, libelles.map((l) => ({ libelle: l }) as Repris)));
+          } else montrer(r.message ?? "Carte enregistrée.");
+          router.refresh();
+        }}
+      />
+
+      <PanneauDestinataire
+        ouvert={modifier}
+        draftId={d.draftId}
+        canal={d.canal}
+        brut={d.brut}
+        onFermer={() => setModifier(false)}
+        onFait={(texte) => {
+          setModifier(false);
+          montrer(texte);
+          router.refresh();
+        }}
+      />
+
+      <PanneauAppel
+        ouvert={appel}
+        draftId={d.draftId}
+        qui={d.destinataire.nom ?? "le destinataire"}
+        jour={todayZurich()}
+        onFermer={() => {
+          setAppel(false);
+          oublierAttente();
+        }}
+        onFait={(texte) => {
+          setAppel(false);
+          oublierAttente();
+          montrer(texte, { suivre: true });
+          router.push(d.retour.href);
+        }}
+      />
+
       <Panneau ouvert={plus} onFermer={() => setPlus(false)} titre="La lettre">
         <div className="flex flex-col">
           {ouverte && !d.marquee && <OptionLien icone={PenLine} href={d.ancienHref} titre="Modifier le texte" detail="Dans l'éditeur complet : texte, destinataire, réécriture" />}
@@ -454,7 +575,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
 }
 
 /** « À qui » : le destinataire et la façon dont la lettre part (lue sur la lettre ; la changer viendra à l'étape 2). */
-function AQui({ d }: { d: Lettre }) {
+function AQui({ d, onModifier }: { d: Lettre; onModifier: (() => void) | null }) {
   const r = d.destinataire;
   const canal = d.canal ?? (r.email ? "email" : null);
   const comment =
@@ -466,7 +587,16 @@ function AQui({ d }: { d: Lettre }) {
           ? { icone: Mail, texte: "Par e-mail", detail: r.email ?? "Adresse e-mail à trouver" }
           : null;
   return (
-    <Carte titre="À qui" className="mx-3 mt-3 lg:mx-0 lg:mt-0">
+    <Carte className="mx-3 mt-3 lg:mx-0 lg:mt-0">
+      {/* Le titre et « Modifier » sur une ligne : le geste à droite, hors du titre (le titre reste « À qui » pour les lecteurs d'écran). */}
+      <div className="flex items-center justify-between gap-3 px-[18px] pt-1.5">
+        <h2 className="text-titre-carte font-bold">À qui</h2>
+        {onModifier && (
+          <button type="button" onClick={onModifier} className="inline-flex min-h-12 items-center text-[15px] font-bold text-action-texte hover:underline">
+            Modifier
+          </button>
+        )}
+      </div>
       <div className="flex items-start gap-3.5 px-[18px] py-2.5">
         <Building2 aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-encre-2" />
         <div className="min-w-0 text-courant [overflow-wrap:anywhere]">
@@ -511,20 +641,43 @@ function AVerifier({ notes }: { notes: string[] }) {
 }
 
 // La feuille de la lettre : le fond de carte, un filet ; la lettre se lit comme du texte, jamais dans un champ.
-const PAPIER = "mx-3 rounded-[10px] border border-filet bg-carte px-5 py-5 text-courant leading-[1.6] text-encre shadow-carte lg:mx-0 lg:px-12 lg:py-11";
+const PAPIER = "mx-3 rounded-[10px] border border-filet bg-carte px-5 py-5 text-courant leading-[1.75] text-encre shadow-carte lg:mx-0 lg:px-12 lg:py-11";
 
-/** Les morceaux d'un bloc : du texte, et des passages à compléter qui s'ouvrent au toucher. */
+/** Les passages de l'entreprise (ordres de draft_holes) : ils se montrent autrement que ceux du chantier. */
+const CarteCtx = createContext<ReadonlySet<number>>(new Set());
+
+const TROU_CHANTIER = "bg-presse-fond text-presse shadow-[inset_0_-2px_0_var(--presse-point)] hover:bg-presse-filet";
+const TROU_ENTREPRISE = "bg-carte-2 text-encre shadow-[inset_0_-2px_0_var(--filet-fort)] hover:bg-filet";
+
+/**
+ * Les morceaux d'un bloc : du texte, et des passages à compléter qui s'ouvrent au toucher. Le passage reste dans le fil de la
+ * phrase (un élément en ligne, jamais un bloc : un <button> se met en bloc dans la ligne et casse la phrase) ; sa cible est
+ * agrandie par un remplissage vertical qui ne pousse pas les lignes voisines.
+ */
 function Morceaux({ morceaux, champ, trous, onTrou }: { morceaux: Morceau[]; champ: TrouChamp; trous: Trou[]; onTrou: (t: Trou) => void }) {
+  const deCarte = useContext(CarteCtx);
   return (
     <>
       {morceaux.map((m, i) => {
         if (m.sorte === "texte") return <span key={i}>{m.texte}</span>;
         const t = trous.find((x) => x.champ === champ && x.rang === m.rang && x.jeton === m.jeton);
-        const classe = "rounded-md bg-presse-fond px-1.5 py-0.5 font-semibold text-presse shadow-[inset_0_-2px_0_var(--presse-point)] box-decoration-clone";
+        const classe = cn("rounded-md px-1 py-1 font-semibold box-decoration-clone", t && deCarte.has(t.ordre) ? TROU_ENTREPRISE : TROU_CHANTIER);
         return t ? (
-          <button key={i} type="button" onClick={() => onTrou(t)} className={cn(classe, "inline cursor-pointer text-left hover:bg-presse-filet")}>
+          <span
+            key={i}
+            role="button"
+            tabIndex={0}
+            onClick={() => onTrou(t)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onTrou(t);
+              }
+            }}
+            className={cn(classe, "cursor-pointer focus-visible:outline-3 focus-visible:outline-focus")}
+          >
             {m.jeton}
-          </button>
+          </span>
         ) : (
           <span key={i} className={classe}>
             {m.jeton}
