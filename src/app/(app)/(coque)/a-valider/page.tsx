@@ -23,6 +23,7 @@ import { displayHeading } from "@/lib/sentence-case";
 import { companiesWithMail } from "@/mail/send";
 import { canalDeLaLettre, departDeLaLettre, enveloppeHorsEmail, gesteHorsEmail } from "@/offers/canal";
 import type { OfferContent, OfferKind } from "@/offers/draft";
+import { crochetsRestants } from "@/offers/crochets";
 import { outgoingEmail, signatureBlock } from "@/offers/emails";
 import { feuVert, feuilleHref, ficheHref, missingLine, phraseFeuille, phraseWord, trousHref, trousLabel, type ReadinessRow } from "@/offers/readiness";
 import { sentLabel } from "@/quotes/channel";
@@ -268,12 +269,13 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
     // Questions de l'offre ou e-mail de la prise de contact, tels qu'ils partiraient : envoi réglé, sinon la messagerie.
     // outgoingEmail ne lit du projet que son titre et sa description.
     const sendGesture = (labels: { send: string; mailto: string }): LetterGesture => {
-      if (withMail.has(d.company_id)) return { type: "send", label: labels.send };
       const email =
         kind === "offre" && !Array.isArray(content.questions)
           ? null
           : outgoingEmail(kind as OfferKind, content, { title: project.title, description: project.description } as Tables<"projects">, company);
-      if (!email) return { type: "link", label: "Compléter le texte", href: `${href}#texte` };
+      // Un crochet resté dans ce qui partirait (« [Téléphone] ») : ni envoi, ni lien de messagerie, le texte d'abord.
+      if (!email || crochetsRestants(email.subject, email.text).length > 0) return { type: "link", label: "Compléter le texte", href: `${href}#texte` };
+      if (withMail.has(d.company_id)) return { type: "send", label: labels.send };
       const link = contactMailto(d.recipient_email, email.subject, email.text);
       return { type: "mailto", label: labels.mailto, href: link.href, copyText: link.full ? null : email.text };
     };

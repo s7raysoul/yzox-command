@@ -24,3 +24,29 @@ test("ouverte dans la messagerie : la date de la base, et ses refus en clair", a
   assert.match((await noterOuverteMessagerie(client({ error: { code: "P0002", message: "lettre introuvable" } }), "d1")).error ?? "", /n'existe plus/);
   assert.equal((await noterOuverteMessagerie(client({ error: { code: "XX000", message: "panne" } }), "d1")).error, "Enregistrement impossible : réessayez.");
 });
+
+test("lien de messagerie : fabriqué côté serveur, refusé s'il reste un crochet ou si la lettre ne part pas par e-mail", async () => {
+  const { lienDeMessagerie } = await import("./messagerie");
+  const { CROCHET_RESTANT } = await import("./crochets");
+  const { PAS_PAR_EMAIL } = await import("./canal");
+  const brouillon = (content: Record<string, unknown>, channel = "email") => ({
+    kind: "prise_de_contact",
+    channel,
+    content,
+    recipient_email: "bureau@example.invalid",
+    projects: { id: "p1", title: "(Essai) Villa", description: null },
+    companies: { id: "c1", name: "(Essai) Entreprise", legal_name: null, signature: null, signatory_name: null, signatory_role: null, phone: null, website: null },
+  });
+  const client = (d: unknown) =>
+    ({
+      rpc: async () => ({ data: [{ sendable: true, holes: 0, missing_recipient: false, placeholders: 0, empty_text: false, window_closed_on: null, common_message: false }], error: null }),
+      from: () => {
+        const b = { select: () => b, eq: () => b, contains: () => b, in: () => b, limit: () => b, maybeSingle: async () => ({ data: d, error: null }), then: (r: (x: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(r) };
+        return b;
+      },
+    }) as never;
+  const ok = await lienDeMessagerie(client(brouillon({ email_subject: "Objet", email_body: "Madame, Monsieur,\n\nTexte." })), "d1");
+  assert.ok("href" in ok && ok.href.startsWith("mailto:bureau@example.invalid?subject=Objet"));
+  assert.deepEqual(await lienDeMessagerie(client(brouillon({ email_subject: "Objet", email_body: "Texte.\n\n[Téléphone]" })), "d1"), { error: CROCHET_RESTANT });
+  assert.deepEqual(await lienDeMessagerie(client(brouillon({ email_subject: "Objet", email_body: "Texte." }, "courrier")), "d1"), { error: PAS_PAR_EMAIL });
+});

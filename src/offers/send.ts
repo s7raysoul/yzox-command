@@ -7,6 +7,7 @@ import { outgoingEmail } from "./emails";
 import { draftBlockers, type DraftBlocker, type ReadinessRow } from "./readiness";
 import { ENVOI_EN_COURS, envoiEnSuspens, etatEnvoi } from "./texte-envoi";
 import { PAS_PAR_EMAIL } from "./canal";
+import { CROCHET_RESTANT, crochetsRestants } from "./crochets";
 import { dateEncorePrevue, relanceChoisie, relanceProposee } from "./relance";
 
 export { ENVOI_EN_COURS, envoiNonConfirme, etatEnvoi, TEXTE_NON_CONFIRME } from "./texte-envoi";
@@ -175,6 +176,8 @@ export async function sendSavedDraft(
 
   const email = outgoingEmail(draft.kind as OfferKind, draft.content as unknown as OfferContent, draft.projects, draft.companies);
   if (!email) return { error: "Aucune question à envoyer." };
+  // Refus de dernier recours : un crochet resté dans ce qui part exactement (objet, texte, signature), quoi qu'en dise la base.
+  if (crochetsRestants(email.subject, email.text).length > 0) return { error: CROCHET_RESTANT };
 
   const reserveLe = new Date().toISOString();
   // L'état lu au départ, gardé à part : la réservation ne prend que si l'offre l'a encore (statut ET date d'envoi, nulle ou

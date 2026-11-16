@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { mettreAuCourrier, noterPostee, retirerDuCourrier } from "./courrier";
 
 // Les lettres par entreprise par la poste dans « Courrier à poster », avec un faux client : aucune base, aucun envoi.
-// Noms et adresses inventés, marqués « [Essai] ».
+// Noms et adresses inventés, marqués « (Essai) ».
 
 type Ligne = Record<string, unknown>;
 type Tables = Record<string, Ligne[]>;
@@ -68,8 +68,8 @@ const lettre = (autre: Ligne = {}): Tables => ({
       kind: "prise_de_contact",
       status: "brouillon",
       channel: "courrier",
-      recipient_name: "[Essai] Requérant",
-      recipient_address: "[Essai] Route 1\n1700 Fribourg",
+      recipient_name: "(Essai) Requérant",
+      recipient_address: "(Essai) Route 1\n1700 Fribourg",
       recipient_email: null,
       sent_at: null,
       send_error: null,
@@ -93,9 +93,11 @@ test("« Mettre au courrier à poster » : la lettre complète devient prête ; 
 test("« Mettre au courrier à poster » refusé : lettre par e-mail, adresse incomplète, déjà partie ; rien ne change", async () => {
   for (const [autre, erreur] of [
     [{ channel: "email", recipient_email: "essai@example.invalid" }, "Cette lettre ne part pas par la poste."],
-    [{ recipient_address: "[Essai] Route 1" }, "Adresse incomplète : complétez-la."],
+    [{ recipient_address: "(Essai) Route 1" }, "Adresse incomplète : complétez-la."],
     [{ status: "envoye", sent_at: "2026-11-16T08:00:00.000Z" }, "Cette lettre est déjà partie."],
     [{ content: { cover_letter: "[à compléter]" } }, "Remplacez d'abord les « [à compléter] » de la lettre."],
+    // Un crochet que la base ne reconnaît pas comme passage à compléter : refusé quand même.
+    [{ content: { cover_letter: "Madame, Monsieur,\n\nNous vous proposons nos services.\n\n[Nom du signataire], [Fonction]" } }, "Il reste un passage entre crochets dans le texte : complétez-le ou retirez-le avant d'envoyer."],
   ] as [Ligne, string][]) {
     const tables = lettre(autre);
     const avant = structuredClone(tables);

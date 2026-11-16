@@ -8,7 +8,7 @@ import type { SaisieCarte } from "@/companies/carte";
 import { lireReprisDeLaCarte, reporterCarteDansLettres, texteRepris, type Repris, type TraceReprise } from "@/offers/carte-lettres";
 import { noterAppel, type ResultatAppel } from "@/offers/appel";
 import { noterPostee } from "@/offers/courrier";
-import { noterOuverteMessagerie } from "@/offers/messagerie";
+import { lienDeMessagerie, noterOuverteMessagerie } from "@/offers/messagerie";
 import { corrigerDestinataire, type SaisieDestinataire } from "@/offers/destinataire";
 import { bornesRelance, dateEncorePrevue, relanceDetaillee } from "@/offers/relance";
 
@@ -145,4 +145,16 @@ export async function noterOuverteDansLaMessagerie(draftId: string, ouverte = tr
   const r = await noterOuverteMessagerie(supabase, draftId, ouverte !== false);
   if (!r.error) revaliderLettres();
   return { error: r.error, ouverteLe: r.ouverteLe };
+}
+
+/**
+ * Le lien « Ouvrir dans ma messagerie » d'une lettre par e-mail (ou des questions d'une offre), fabriqué côté serveur : refusé
+ * avec la raison quand la lettre ne peut pas partir, ou quand un crochet reste dans ce qui partirait (« Il reste un passage
+ * entre crochets… »). copyText : le texte à coller quand le lien ne porte que l'objet. Appeler ensuite
+ * noterOuverteDansLaMessagerie au toucher du lien.
+ */
+export async function lienDeMessagerieLettre(draftId: string): Promise<{ href: string; copyText: string | null } | { error: string }> {
+  if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable." };
+  const { supabase } = await requireUser();
+  return lienDeMessagerie(supabase, draftId);
 }

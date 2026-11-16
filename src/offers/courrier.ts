@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { shortDate, todayZurich } from "@/lib/format";
 import { refusCourrier } from "./canal";
+import { CROCHET_RESTANT, crochetsRestants } from "./crochets";
 import { dateEncorePrevue, relanceChoisie, relanceProposee } from "./relance";
 import { draftBlockers, type ReadinessRow } from "./readiness";
 import { commonMessageBlocker } from "./send";
@@ -46,7 +47,11 @@ function refus(l: LettreLue | null): string | null {
   if (!l || l.kind !== "prise_de_contact") return "Lettre introuvable.";
   if (l.status === "envoye" || l.sent_at) return "Cette lettre est déjà partie.";
   if (l.status === "ignore") return "Cette lettre a été écartée.";
-  return refusCourrier({ ...l, cover_letter: texteDeLaLettre(l.content) });
+  const texte = texteDeLaLettre(l.content);
+  const r = refusCourrier({ ...l, cover_letter: texte });
+  if (r) return r;
+  // Refus de dernier recours : un crochet resté dans la lettre (« [Nom du signataire] »), quoi qu'en dise la base.
+  return crochetsRestants(texte).length > 0 ? CROCHET_RESTANT : null;
 }
 
 const ENQUETE_CLOSE = "L'enquête est close : cette lettre ne part plus.";
