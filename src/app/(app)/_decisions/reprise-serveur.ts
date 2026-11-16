@@ -22,6 +22,9 @@ import { lireLignesReprise } from "./reprise-lecture";
 type Client = SupabaseClient<Database>;
 
 /** Où est le chantier après une remise à trier : la liste relue (étape ou état hors du rail), ou null s'il n'est plus sur aucune. */
+/** Les colonnes d'une lettre que la base ne laisse écrire que par ses fonctions (dépôt, premier export en Word). */
+const COLONNES_GARDEES = /^(depose_|exportee_le$)/;
+
 export type ApresReprise = { error: string } | { liste: Liste | null; relu: boolean };
 
 /**
@@ -121,10 +124,17 @@ export async function remettreAvec(
         const erreurs: unknown[] = [];
         if (messages && copies.messages.length > 0) erreurs.push((await supabase.from("project_contacts").upsert(copies.messages as never, { onConflict: "id", ignoreDuplicates: true })).error);
         if (brouillons && copies.brouillons.length > 0) {
-          // Jamais les colonnes du dépôt (la base refuse toute écriture directe de depose_*, même à la remise d'une copie) : une
-          // offre déposée n'est jamais supprimée, sa copie n'a rien à rendre.
-          const sansDepot = copies.brouillons.map((b) => Object.fromEntries(Object.entries(b).filter(([k]) => !k.startsWith("depose_"))));
-          erreurs.push((await supabase.from("offer_drafts").upsert(sansDepot as never, { onConflict: "id", ignoreDuplicates: true })).error);
+          // Jamais les colonnes que la base garde (elle refuse toute écriture directe, même à la remise d'une copie, et le refus
+          // ferait perdre toute la remise) : le dépôt (depose_*, une offre déposée n'est jamais supprimée) et la date du premier
+          // export en Word (exportee_le), rendue ensuite par sa fonction pour chaque lettre remise qui l'avait.
+          const sansDepot = copies.brouillons.map((b) => Object.fromEntries(Object.entries(b).filter(([k]) => !COLONNES_GARDEES.test(k))));
+          const { data: remises, error: erreurRemise } = await supabase.from("offer_drafts").upsert(sansDepot as never, { onConflict: "id", ignoreDuplicates: true }).select("id");
+          erreurs.push(erreurRemise);
+          const remisesIds = new Set((remises ?? []).map((r) => String(r.id)));
+          for (const b of copies.brouillons) {
+            if (!b.exportee_le || !remisesIds.has(String(b.id))) continue;
+            erreurs.push((await supabase.rpc("lettre_exportee" as never, { p_draft: String(b.id) } as never)).error);
+          }
           for (const b of copies.brouillons) {
             if (typeof b.contact_id !== "string") continue;
             erreurs.push((await supabase.from("offer_drafts").update({ contact_id: b.contact_id } as never).eq("id", String(b.id)).is("contact_id", null)).error);
