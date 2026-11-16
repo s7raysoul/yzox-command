@@ -1,6 +1,7 @@
 import { entreprisesCochees } from "@/chantiers/aujourdhui";
 import type { LigneChantier } from "@/chantiers/rail";
-import { sansDecision } from "./decision-entreprise";
+import type { OptionsGeste } from "@/triage/gestes";
+import { decisionPour, sansDecision } from "./decision-entreprise";
 
 // La règle d'une décision (module pur) : pour qui vaut un « Garder », un « Écarter » ou un « Plus tard », et ce que l'écran en
 // dit. Les gestes d'Aujourd'hui, de la liste des chantiers et de la page d'un chantier passent tous par le module des
@@ -93,4 +94,17 @@ export function texteLaissees(geste: "Gardé" | "Écarté" | "Reporté", ecrites
   if (!laissees) return null;
   const avaient = `${laissees} ${plusieursLaissees ? "avaient" : "avait"} déjà décidé`;
   return ecrites ? `${geste} pour ${ecrites} ; ${avaient}` : `Rien n'a changé : ${avaient}`;
+}
+
+/**
+ * Les options d'un geste (OptionsGeste) : « Toutes » → écrire sans écraser (la base laisse celles qui ont décidé entre-temps) ;
+ * une entreprise choisie → sa vue, la décision que la ligne montrait pour elle (garder, ecarter, plus_tard, ou null si aucune
+ * ou revenue) : la base refuse si elle a changé entre-temps. « Changer » passe { sansEcraser: false } lui-même.
+ */
+export function optionsDuGeste(
+  ligne: Pick<LigneChantier, "entreprisesChantier"> & Partial<Pick<LigneChantier, "decisions">>,
+  idEntrepriseChoisie: string | null,
+): OptionsGeste {
+  if (idEntrepriseChoisie === null) return { sansEcraser: true };
+  return { sansEcraser: false, vue: { entreprise: idEntrepriseChoisie, decision: decisionPour(ligne, idEntrepriseChoisie)?.decision ?? null } };
 }

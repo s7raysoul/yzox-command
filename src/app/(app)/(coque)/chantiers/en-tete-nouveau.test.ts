@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NOUVEAU_MAX, cachesParFiltre, cleDemandee, groupesParNote, lienNouveau, suiteNouveau } from "./en-tete-nouveau";
+import { NOUVEAU_MAX, cachesParFiltre, cleDemandee, groupesParNote, lienNouveau, positionValable, pourDe, suiteNouveau } from "./en-tete-nouveau";
 
 // En-tête de Nouveau (lot 13) : chaque nombre mène à sa part de la liste triée par note, et le filtre dit ce qu'il cache.
 
@@ -76,4 +76,18 @@ test("la suite : sous 500 lignes la page s'allonge du même départ ; au-delà, 
   assert.equal(lienNouveau({ note: 4, apres: "djF8LTV8", n: 100 }, "c1"), "/chantiers?etape=nouveau&note=4&apres=djF8LTV8&n=100&entreprise=c1");
   assert.equal(cleDemandee("djF8LTV8MTc5NDg0"), "djF8LTV8MTc5NDg0");
   assert.equal(cleDemandee("<script>"), null);
+});
+
+test("une position de Nouveau ne vaut que pour sa liste : une autre entreprise ou un autre filtre repart du début", () => {
+  const toutes = pourDe(null, null);
+  const carrelage = pourDe("43b4f305-ae08-484f-b27f-cfa132c132b6", null);
+  assert.equal(toutes, "toutes~0");
+  assert.equal(pourDe(null, 4), "toutes~4");
+  // Après la 500e ligne en « Toutes », Carrelage touchée : la clé de « Toutes » ne vaut pas pour Carrelage.
+  assert.equal(positionValable({ a: 0, apres: "djF8LTV8", n: 50 }, toutes, carrelage), false);
+  assert.equal(positionValable({ a: 0, apres: "djF8LTV8", n: 50 }, carrelage, carrelage), true);
+  assert.equal(positionValable({ a: 456, apres: null, n: 50 }, undefined, toutes), false, "une position sans « pour » (ancienne adresse) ne vaut rien");
+  assert.equal(positionValable({ a: 0, apres: null, n: 50 }, undefined, carrelage), true, "sans position, rien à vérifier");
+  assert.equal(lienNouveau({ note: null, apres: "djF8LTV8", pour: carrelage }, null), `/chantiers?etape=nouveau&apres=djF8LTV8&${new URLSearchParams({ pour: carrelage })}`);
+  assert.equal(lienNouveau({ note: null, pour: carrelage }, null), "/chantiers?etape=nouveau", "pas de « pour » sans position");
 });

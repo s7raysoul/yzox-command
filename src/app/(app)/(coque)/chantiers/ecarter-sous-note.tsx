@@ -49,20 +49,24 @@ export function EcarterSousNote({ choisie }: { choisie: EntrepriseDuGeste | null
   const montrer = useMessage();
   const [ouvert, setOuvert] = useState(false);
   const [seuil, setSeuil] = useState<number>(SEUIL_ANNONCE);
-  const [compte, setCompte] = useState<(Compte & { gestesAvant: string[] | null }) | null>(null);
+  const [compte, setCompte] = useState<(Compte & { gestesAvant: string[] | null; compteLe: number }) | null>(null);
   const [lecture, setLecture] = useState(false);
   const [ecriture, setEcriture] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
   const [incertain, setIncertain] = useState(false);
   const enVol = useRef(false);
 
+  // Numéro du dernier compte demandé : la réponse d'un compte périmé (deux seuils touchés vite) est ignorée.
+  const dernierCompte = useRef(0);
   const compter = useCallback(
     async (note: number, avis: string | null = null) => {
       if (!choisie) return;
+      const numero = ++dernierCompte.current;
       setLecture(true);
       setCompte(null);
       setErreur(avis);
       const r = await compterEcartSousNote(choisie.id, note).catch(() => ({ ok: false as const, error: "La lecture n'a pas abouti : réessayez.", code: null }));
+      if (numero !== dernierCompte.current) return;
       setLecture(false);
       if (r.ok) setCompte(r);
       else setErreur(r.error);
@@ -94,7 +98,7 @@ export function EcarterSousNote({ choisie }: { choisie: EntrepriseDuGeste | null
     // Réponse perdue en route : l'écart a pu avoir lieu ; on le cherche (un geste en bloc qui n'était pas là au compte) avant
     // de dire quoi que ce soit.
     const r = await ecarterSousNoteAction(choisie.id, compte.note, compte.empreinte).catch(() =>
-      verifierEcartSousNote(choisie.id, compte.note, gestesAvant).catch((): Refus => ({ ok: false, error: ECART_INCERTAIN, code: null, incertain: true })),
+      verifierEcartSousNote(choisie.id, compte.note, gestesAvant, compte.compteLe).catch((): Refus => ({ ok: false, error: ECART_INCERTAIN, code: null, incertain: true })),
     );
     setEcriture(false);
     enVol.current = false;

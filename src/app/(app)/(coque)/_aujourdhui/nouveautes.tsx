@@ -10,6 +10,9 @@ import { phraseCollecteDuMatin, phraseNouveautes, type NombresDuMatin } from "@/
 /** La liste des avis arrivés ce matin (Autres listes). */
 export const LIEN_ARRIVES = "/chantiers?liste=nouveaux_du_matin";
 
+/** L'état de la collecte de ce matin n'a pas été rendu (ou est inconnu de ce code). */
+export const ETAT_ILLISIBLE = "L'état de la collecte de ce matin n'a pas pu être lu.";
+
 export function Nouveautes({ nombres }: { nombres: NombresDuMatin }) {
   const etat = nombres.collecte;
   if (etat === "arretee") return null;
@@ -25,10 +28,11 @@ export function Nouveautes({ nombres }: { nombres: NombresDuMatin }) {
       </Link>
     );
   }
-  const phrase = phraseCollecteDuMatin(etat);
+  // État inconnu ou absent : jamais « en cours » (rien ne dit qu'elle tourne) ; on dit qu'il n'a pas pu être lu, avec les Réglages.
+  const phrase = etat === null ? ETAT_ILLISIBLE : phraseCollecteDuMatin(etat);
   const derniere = jourMois(jourZurich(nombres.derniereCollecte));
   const suite = derniere ? ` Dernière collecte : ${derniere}.` : "";
-  if (etat === "en_erreur") {
+  if (etat === "en_erreur" || etat === null) {
     // Échec : le lien mène aux Réglages, où la collecte se relance.
     return (
       <Link href="/parametres#collecte" className="-mx-1 mt-0.5 flex min-h-12 items-center gap-2 rounded-tuile px-1 text-courant font-bold text-presse hover:bg-presse-fond">
@@ -39,6 +43,6 @@ export function Nouveautes({ nombres }: { nombres: NombresDuMatin }) {
       </Link>
     );
   }
-  // En cours, pas encore, ou état inconnu : dit sobrement.
+  // En cours ou pas encore : dit sobrement.
   return <p className="mt-0.5 text-courant font-semibold text-encre-2">{`${phrase}${suite}`}</p>;
 }

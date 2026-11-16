@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { EntrepriseConcernee } from "@/chantiers/rail";
-import { avisPortee, entreprisesDuGeste, PORTEE, pourMessage, pourQui, resteADecider, texteLaissees } from "./regle";
+import { avisPortee, entreprisesDuGeste, optionsDuGeste, PORTEE, pourMessage, pourQui, resteADecider, texteLaissees } from "./regle";
 
 // La règle d'une décision, écrite à un seul endroit : par entreprise (décision du patron, 15.11.2026).
 
@@ -70,4 +70,12 @@ test("geste sans écraser : le message dit les entreprises laissées parce qu'el
   assert.equal(texteLaissees("Écarté", "Plâtrerie", "Chauffage et Menuiserie", true), "Écarté pour Plâtrerie ; Chauffage et Menuiserie avaient déjà décidé");
   assert.equal(texteLaissees("Reporté", "", "Chauffage", false), "Rien n'a changé : Chauffage avait déjà décidé");
   assert.equal(texteLaissees("Gardé", "Plâtrerie", "", false), null);
+});
+
+test("options d'un geste : « Toutes » sans écraser ; une entreprise choisie avec la vue que la ligne montrait (revenu : nulle)", () => {
+  const d = (entreprise: string, decision: "garder" | "ecarter" | "plus_tard", revenu = false) => ({ entreprise, decision, cochees: [], jusquAu: null, auPermis: false, decideLe: null, geste: null, revenu, motif: null, precision: null });
+  assert.deepEqual(optionsDuGeste(LIGNE, null), { sansEcraser: true });
+  assert.deepEqual(optionsDuGeste({ ...LIGNE, decisions: [] }, "a"), { sansEcraser: false, vue: { entreprise: "a", decision: null } });
+  assert.deepEqual(optionsDuGeste({ ...LIGNE, decisions: [d("a", "ecarter")] }, "a"), { sansEcraser: false, vue: { entreprise: "a", decision: "ecarter" } });
+  assert.deepEqual(optionsDuGeste({ ...LIGNE, decisions: [d("a", "plus_tard", true)] }, "a"), { sansEcraser: false, vue: { entreprise: "a", decision: null } });
 });

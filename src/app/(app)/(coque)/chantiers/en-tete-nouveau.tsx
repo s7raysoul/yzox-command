@@ -13,7 +13,7 @@ export const PAR_PAGE = 50;
 
 /** L'adresse de Nouveau avec son filtre, sa position et son nombre de lignes, l'entreprise du lien gardée. */
 export function lienNouveau(
-  { note, a = 0, apres = null, n = PAR_PAGE }: { note: number | null; a?: number; apres?: string | null; n?: number },
+  { note, a = 0, apres = null, n = PAR_PAGE, pour = null }: { note: number | null; a?: number; apres?: string | null; n?: number; pour?: string | null },
   entreprise: string | null,
 ) {
   const p = new URLSearchParams({ etape: "nouveau" });
@@ -22,8 +22,24 @@ export function lienNouveau(
   if (apres) p.set("apres", apres);
   else if (a > 0) p.set("a", String(a));
   if (n > PAR_PAGE) p.set("n", String(n));
+  // Une position (a, n, apres) ne vaut que pour la liste où elle a été prise : l'adresse dit laquelle (pourDe).
+  if (pour && (apres || a > 0 || n > PAR_PAGE)) p.set("pour", pour);
   if (entreprise) p.set("entreprise", entreprise);
   return `/chantiers?${p.toString()}`;
+}
+
+/**
+ * Pour quelle liste vaut une position de Nouveau : l'entreprise montrée (ou toutes) et le filtre de note. Une clé de suite
+ * d'une autre liste n'y a pas de sens (des avis ne s'afficheraient pas) : la page repart alors du début.
+ */
+export function pourDe(entreprise: string | null, noteMin: number | null): string {
+  return `${entreprise ?? "toutes"}~${noteMin ?? 0}`;
+}
+
+/** La position de l'adresse vaut-elle pour la liste montrée ? Sans position, toujours. */
+export function positionValable(position: { a: number; apres: string | null; n: number }, pourLu: string | null | undefined, pourActuel: string): boolean {
+  const avecPosition = Boolean(position.apres) || position.a > 0 || position.n > PAR_PAGE;
+  return !avecPosition || pourLu === pourActuel;
 }
 
 /** Une clé de place lue dans l'adresse : celle que la base rend (base64), sinon rien (jamais envoyée telle quelle). */
@@ -96,12 +112,15 @@ export function EnTeteNouveau({
   entreprise,
   choisie,
   reprise = false,
+  pour,
 }: {
   chiffres: ChiffresDuJour;
   noteMin: 3 | 4 | null;
   depart: number;
   /** La liste reprend après une clé de place (« Voir la suite » au-delà de 500) : sa position n'est pas un nombre. */
   reprise?: boolean;
+  /** Pour quelle liste valent les positions de ses liens (pourDe). */
+  pour: string;
   entreprise: string | null;
   /** L'entreprise affichée (null : toutes) : « Écarter les avis notés 2 ou moins… » ne vaut que pour une entreprise. */
   choisie: EntrepriseDuGeste | null;
@@ -130,7 +149,7 @@ export function EnTeteNouveau({
             <li key={g.cle} className="min-w-0">
               {g.n > 0 ? (
                 <Link
-                  href={lienNouveau({ note: visible ? noteMin : null, a }, entreprise)}
+                  href={lienNouveau({ note: visible ? noteMin : null, a, pour: visible ? pour : pour.replace(/~\d+$/, "~0") }, entreprise)}
                   aria-label={`${g.texte}${visible ? "" : " (cachés par le filtre)"}`}
                   className={cn(forme, visible ? "bg-carte shadow-carte hover:bg-carte-2" : "shadow-[inset_0_0_0_1.5px_var(--filet)]")}
                 >

@@ -30,10 +30,10 @@ import {
   type TriageUndo,
 } from "../(coque)/tri/actions";
 import { garderChantier, remettreATrier } from "./actions";
-import { TOUTES_AVAIENT_DECIDE } from "@/triage/gestes";
+import { DECIDE_ENTRE_TEMPS, TOUTES_AVAIENT_DECIDE } from "@/triage/gestes";
 import { annulerPile, etatApresEchec, lettresANettoyer, pileApresChangement, planChangement, type Pas } from "./changer";
 import { placerLignes } from "./places";
-import { avisPortee, entreprisesDuGeste, pourMessage, pourQui, resteADecider, texteLaissees } from "./regle";
+import { avisPortee, entreprisesDuGeste, optionsDuGeste, pourMessage, pourQui, resteADecider, texteLaissees } from "./regle";
 import { texteSuiteGarde, type SuiteGarde } from "./suite-garde";
 import { texteApresReprise, texteConfirmation, texteSuppression, type Reprise } from "./reprise";
 import { entreprisesParNote, proposeesPourGarder, raisonDe } from "./raison";
@@ -227,6 +227,12 @@ export function Decisions({
     [connues, idEntrepriseChoisie],
   );
   const decidable = useCallback((ligne: LigneChantier) => resteADecider(ligne, connues, idEntrepriseChoisie), [connues, idEntrepriseChoisie]);
+  /**
+   * Les options d'un geste (OptionsGeste, src/triage/gestes.ts) : en « Toutes », écrire sans écraser (la base laisse les
+   * entreprises qui ont décidé entre-temps) ; avec une entreprise choisie, la vue que l'écran a montrée (sa décision lue sur
+   * la ligne, nulle si aucune ou revenue) : la base refuse si elle a changé entre-temps (« a décidé entre-temps »).
+   */
+  const optionsGeste = useCallback((ligne: LigneChantier) => optionsDuGeste(ligne, idEntrepriseChoisie), [idEntrepriseChoisie]);
 
   const poser = useCallback((valeur: EnPlace) => setEnPlace((m) => new Map(m).set(valeur.ligne.cle, valeur)), []);
   /** Met à jour la ligne seulement si elle porte encore cette décision. */
@@ -380,7 +386,8 @@ export function Decisions({
             // Le message d'un autre geste reste (avec son « Annuler ») : l'erreur est écrite sur la ligne, et lue une fois ici.
             annoncer(texteErreur);
           }
-          if (r.reseau) router.refresh();
+          // Vue périmée (l'entreprise a décidé entre-temps) : la page se relit pour montrer sa décision.
+          if (r.reseau || r.error === DECIDE_ENTRE_TEMPS) router.refresh();
           return;
         }
         majSi(cle, jeton, { pile: [{ undo: r.undo, entreprises: r.entreprises ?? args.entreprises }], enCours: false, entreprises: r.entreprises ?? args.entreprises });
@@ -416,13 +423,13 @@ export function Decisions({
         texte: texteGarde(ligne, noms(ids)),
         // Sur une liste, « Voir » mène au chantier (rangé dans Gardé) ; sur sa propre page, inutile.
         voir: liste === "page" ? undefined : `/chantiers/${projectId}`,
-        ecrire: () => garderChantier(projectId, ids),
+        ecrire: () => garderChantier(projectId, ids, optionsGeste(ligne)),
         texteApres: (r) => texteGarde(ligne, noms(r.entreprises ?? ids), r.suite),
         motsAttendus: ["Gardé"],
         geste: `Garder ${nomDe(ligne)}`,
       });
     },
-    [decider, noms],
+    [decider, noms, optionsGeste],
   );
 
   /** Un seul geste à la fois par ligne : rien pendant une écriture, rien dans la demi-seconde d'un appui sur la même ligne. */
@@ -590,13 +597,14 @@ export function Decisions({
     let avantDefaite = false;
     const promesse: Promise<Resultat> = (
       plan === "un_temps"
-        ? garderChantier(projectId, coches)
+        ? garderChantier(projectId, coches, { sansEcraser: false })
         : (async (): Promise<Resultat> => {
             // Les entreprises qui restent cochées gardent leur lettre : elle n'est ni supprimée ni rédigée une seconde fois.
             const defait = await annulerPile(avant.pile, (u) => undoDecision(u, { garderLettresDe: coches }));
             if (defait.etat !== "a_trier") return { error: defait.erreur };
             avantDefaite = true;
-            const garde = await garderChantier(projectId, coches).catch((): Resultat => ({ error: RESEAU, reseau: true }));
+            // « Changer » remplace volontairement le « Garder » qu'il vient de défaire : sans protection.
+            const garde = await garderChantier(projectId, coches, { sansEcraser: false }).catch((): Resultat => ({ error: RESEAU, reseau: true }));
             // Le nouveau « Garder » n'a pas tenu : les lettres gardées pour lui n'ont plus de décision, elles sont défaites (le
             // serveur ne touche qu'aux entreprises qui ne sont plus gardées : une réponse perdue après une écriture réussie ne
             // retire rien).
@@ -690,7 +698,7 @@ export function Decisions({
       decision: "ecarte",
       entreprises: ids,
       texte: `${nomDe(ligne)} écarté ${pourMessage(entrepriseChoisie ?? libresNommees(ligne))}${court ? ` : ${court}` : ""}`,
-      ecrire: () => discardProject(projectId, raison, null, ids),
+      ecrire: () => discardProject(projectId, raison, null, ids, optionsGeste(ligne)),
       motsAttendus: ["Écarté"],
       geste: `Écarter ${nomDe(ligne)}`,
     });
@@ -710,7 +718,7 @@ export function Decisions({
       decision: "plus_tard",
       entreprises: ids,
       texte: `${nomDe(ligne)} : à revoir ${quand}, ${pourMessage(entrepriseChoisie ?? libresNommees(ligne))}`,
-      ecrire: () => snoozeProject(projectId, choix, ids),
+      ecrire: () => snoozeProject(projectId, choix, ids, optionsGeste(ligne)),
       motsAttendus: ["Plus tard"],
       geste: `Reporter ${nomDe(ligne)}`,
     });

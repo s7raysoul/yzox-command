@@ -23,6 +23,7 @@ import {
 } from "@/chantiers/chantiers";
 import { lireChantier } from "@/chantiers/lecture";
 import { appartient, NON_COCHEES, type LigneChantier } from "@/chantiers/rail";
+import { entrepriseAffichee, entrepriseDuLien } from "@/companies/choix";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
 import { formatCount } from "@/estimates/numbers";
@@ -67,7 +68,7 @@ import { decisionDuChantier, decisionPour, decisionsParEntreprise, texteDecision
 // dit la même chose que la liste et qu'Aujourd'hui ; et les lectures de l'ancienne fiche (lectures.ts) pour ce que le rail ne
 // rend pas encore (brouillons par entreprise, devis, notes, décision enregistrée, lieu).
 
-type Params = { params: Promise<{ id: string }>; searchParams: Promise<{ depuis?: string | string[] }> };
+type Params = { params: Promise<{ id: string }>; searchParams: Promise<{ depuis?: string | string[]; entreprise?: string | string[] }> };
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { id } = await params;
@@ -168,14 +169,19 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   const [{ id }, recherche] = await Promise.all([params, searchParams]);
   if (!UUID_RE.test(id)) notFound();
   const depuis = (Array.isArray(recherche.depuis) ? recherche.depuis[0] : recherche.depuis) ?? null;
-  const [choix, lecture] = await Promise.all([getChoix(), getLectureEntreprises()]);
+  const [appareil, lecture] = await Promise.all([getChoix(), getLectureEntreprises()]);
+  // Une seule vérité par écran : ouverte depuis une liste montrée par un lien ?entreprise= (§ 2.9), la page montre la même
+  // entreprise que la liste (le lien l'emporte, sans changer le choix de l'appareil) ; sinon le choix de l'appareil.
+  const lien = entrepriseDuLien(recherche.entreprise, lecture.actives);
+  const idMontre = entrepriseAffichee(lien, appareil?.id ?? null);
+  const choix = idMontre ? { id: idMontre } : null;
   const { supabase } = await requireUser();
   const [lu, fiche, redactions] = await Promise.all([
     lireChantier(supabase, id, choix ? [choix.id] : null).catch((error: unknown) => {
       console.error("Chantier : lecture du rail", error);
       return undefined;
     }),
-    lireFiche(id),
+    lireFiche(id, choix?.id ?? null),
     lireRedactions(supabase, id).catch((error: unknown) => {
       console.error("Chantier : lecture des rédactions", { projectId: id, erreur: (error as Error).message });
       return "illisible" as const;

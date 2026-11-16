@@ -33,6 +33,11 @@ test("collecte faite : « 37 nouveaux avis ce matin, dont 12 notés 4 ou 5 et 8 
 
 test("sans collecte ce matin : jamais « aucun nouvel avis » ; l'échec mène aux Réglages ; arrêtée : rien ici (la ligne du haut)", () => {
   for (const collecte of ["pas_encore", "en_cours", "en_erreur", null] as const) assert.doesNotMatch(rendu(n({ collecte })), /Aucun nouvel avis/);
+  // État inconnu ou absent : jamais « en cours » ; « n'a pas pu être lu », avec les Réglages.
+  const inconnu = rendu(n({ collecte: null }));
+  assert.doesNotMatch(inconnu, /en cours/);
+  assert.match(inconnu, /L&#x27;état de la collecte de ce matin n&#x27;a pas pu être lu\./);
+  assert.match(inconnu, /href="\/parametres#collecte"/);
   const erreur = rendu(n({ collecte: "en_erreur" }));
   assert.match(erreur, /Pas de collecte ce matin : elle a échoué\. Dernière collecte : 6 novembre\./);
   assert.match(erreur, /href="\/parametres#collecte"/);

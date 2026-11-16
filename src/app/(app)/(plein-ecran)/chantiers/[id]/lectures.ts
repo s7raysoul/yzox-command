@@ -31,8 +31,9 @@ function estPrechargement(h: Headers) {
  * rien si le chantier est gardé pour d'autres) ; avec toutes, rien ici : la page la lit dans decisions[] de la ligne
  * (decisionDuChantier). Même forme que l'ancienne ligne de project_triage.
  */
-async function lireDecision(supabase: SupabaseClient<Database>, id: string) {
-  const choix = await getChoix();
+async function lireDecision(supabase: SupabaseClient<Database>, id: string, entreprise?: string | null) {
+  // L'entreprise montrée par la page (?entreprise= d'un lien, sinon le choix de l'appareil) ; non dite : celle de l'appareil.
+  const choix = entreprise === undefined ? await getChoix() : entreprise ? { id: entreprise } : null;
   // « Toutes » : la page lit decisions[] de la ligne (decisionDuChantier, revenu compris), plus l'ancien résumé project_triage.
   if (!choix) return { data: null, error: null };
   const { data, error } = await supabase
@@ -57,7 +58,7 @@ async function lireDecision(supabase: SupabaseClient<Database>, id: string) {
   };
 }
 
-export async function lireFiche(id: string) {
+export async function lireFiche(id: string, entreprise?: string | null) {
   const { supabase, user } = await requireUser();
   const jour = todayZurich();
   const [projet, matches, lecture, drafts, quotes, notes, triage, contact, dossier, architecte, place, voisins] = await Promise.all([
@@ -81,7 +82,7 @@ export async function lireFiche(id: string) {
       .eq("project_id", id)
       .order("created_at", { ascending: false })
       .limit(100),
-    lireDecision(supabase, id),
+    lireDecision(supabase, id, entreprise),
     supabase.from("project_contacts").select("id, status, sent_at, sent_via, company_ids, channel, recipient_kind, recipient_name, recipient_email, recipient_phone, recipient_address").eq("project_id", id).maybeSingle(),
     supabase.from("tender_dossiers").select("status, updated_at").eq("project_id", id).maybeSingle(),
     // L'architecte connu (sa fiche) : e-mail et téléphone trouvés, s'il y en a.

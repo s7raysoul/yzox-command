@@ -30,21 +30,22 @@ function revaliderListes() {
  * Combien d'avis seraient écartés pour l'entreprise sous cette note (lecture seule), avec les gestes en bloc déjà en place
  * (gestesAvant) : si la réponse de l'écart se perd, le navigateur les rend à verifierEcartSousNote pour reconnaître le sien.
  */
-export async function compterEcartSousNote(entreprise: string, note: number): Promise<(Compte & { gestesAvant: string[] | null }) | Refus> {
+export async function compterEcartSousNote(entreprise: string, note: number): Promise<(Compte & { gestesAvant: string[] | null; compteLe: number }) | Refus> {
   if (!seuilValide(note)) return SEUIL_REFUSE;
   const [{ supabase }, id] = await Promise.all([requireUser(), entrepriseActive(entreprise)]);
   if (!id) return ENTREPRISE_INCONNUE;
+  const compteLe = Date.now();
   const [compte, gestesAvant] = await Promise.all([compterSousNote(supabase, id, note), gestesEnBloc(supabase, id)]);
-  return compte.ok ? { ...compte, gestesAvant } : compte;
+  return compte.ok ? { ...compte, gestesAvant, compteLe } : compte;
 }
 
 /** Écarte l'ensemble compté (empreinte du compte) pour l'entreprise ; « La liste a changé » (YZ001) si elle a bougé depuis. */
 export async function ecarterSousNoteAction(entreprise: string, note: number, empreinte: string): Promise<Ecart | Refus> {
   if (!seuilValide(note)) return SEUIL_REFUSE;
   if (typeof empreinte !== "string" || !EMPREINTE_RE.test(empreinte)) return { ok: false, error: "Relisez le nombre avant d'écarter.", code: null };
-  const [{ supabase }, id] = await Promise.all([requireUser(), entrepriseActive(entreprise)]);
+  const [{ supabase, user }, id] = await Promise.all([requireUser(), entrepriseActive(entreprise)]);
   if (!id) return ENTREPRISE_INCONNUE;
-  const r = await ecarterSousNote(supabase, id, note, empreinte);
+  const r = await ecarterSousNote(supabase, id, note, empreinte, null, user.id);
   if (r.ok) revaliderListes();
   return r;
 }
@@ -53,13 +54,15 @@ export async function ecarterSousNoteAction(entreprise: string, note: number, em
  * La réponse d'un écart n'est pas arrivée au navigateur : retrouver l'écart s'il a eu lieu, comme le geste en bloc de
  * l'entreprise à ce seuil qui n'était pas parmi gestesAvant (lus avec le compte) ; sans eux, l'issue reste incertaine.
  */
-export async function verifierEcartSousNote(entreprise: string, note: number, gestesAvant: string[] | null): Promise<Ecart | Refus> {
+export async function verifierEcartSousNote(entreprise: string, note: number, gestesAvant: string[] | null, compteLe: number | null): Promise<Ecart | Refus> {
   const incertain: Refus = { ok: false, error: ECART_INCERTAIN, code: null, incertain: true };
   if (!seuilValide(note)) return incertain;
   const avant = Array.isArray(gestesAvant) && gestesAvant.every((g) => typeof g === "string" && UUID_RE.test(g)) ? gestesAvant : null;
-  const [{ supabase }, id] = await Promise.all([requireUser(), entrepriseActive(entreprise)]);
+  const [{ supabase, user }, id] = await Promise.all([requireUser(), entrepriseActive(entreprise)]);
   if (!id) return incertain;
-  return retrouverEcart(supabase, id, note, avant);
+  // Seul un écart de ce membre (connu ici, jamais du navigateur), fait après son compte, peut être le sien.
+  const depuis = typeof compteLe === "number" && Number.isFinite(compteLe) ? compteLe : null;
+  return retrouverEcart(supabase, id, note, avant, { utilisateur: user.id, depuis });
 }
 
 /** « Annuler » un écart en bloc : tri_annuler_geste défait le geste entier ; ses lettres mises de côté reviennent. */

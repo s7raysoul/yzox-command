@@ -71,7 +71,10 @@ export async function lirePage(
     p_note_min: noteMin ?? undefined,
     ...(apresCle ? { p_apres_cle: apresCle } : {}),
   });
-  if (error) throw new Error(`Lecture des chantiers impossible : ${error.message}`);
+  if (error) {
+    // Le code de la base suit (22023 : une clé de suite illisible ou mal posée) : l'écran distingue une clé refusée d'une panne.
+    throw Object.assign(new Error(`Lecture des chantiers impossible : ${error.message}`), { code: error.code ?? null, cleRefusee: Boolean(apresCle) && error.code === "22023" });
+  }
   const page = (data ?? {}) as { jour?: unknown; chiffres?: unknown; total?: unknown; lignes?: unknown; suite?: unknown; suite_cle?: unknown };
   if (
     typeof page.jour !== "string" ||

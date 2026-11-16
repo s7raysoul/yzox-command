@@ -17,6 +17,7 @@ import { LigneSuivi, type LigneSuiviProps } from "@/kit/ligne-suivi";
 import { RailEtapes } from "@/kit/etapes";
 import { useDepliee } from "@/kit/memoire-liste";
 import { useDecisions } from "../../_decisions/decisions";
+import { useEntrepriseDuLien } from "@/kit/entreprise-du-lien";
 import type { Reprise } from "../../_decisions/reprise";
 import { LignesADecider } from "../_aujourdhui/a-trier";
 
@@ -34,13 +35,21 @@ function texteSuite(reste: number) {
 }
 
 /** Ce que dit la ligne d'un chantier suivi, selon son étape. noms : les noms courts de ses entreprises. */
-export function proprietesSuivi(l: LigneChantier, etape: Etape, jour: string, noms: string, depuis: string, envoi: EtatsEnvoi[string] | null = null): LigneSuiviProps {
+export function proprietesSuivi(
+  l: LigneChantier,
+  etape: Etape,
+  jour: string,
+  noms: string,
+  depuis: string,
+  envoi: EtatsEnvoi[string] | null = null,
+  entreprise: string | null = null,
+): LigneSuiviProps {
   const commun = {
     lieu: nomLigne(l),
     canton: l.sorte === "devis_plans" ? null : l.canton,
     objet: titreAffiche(l),
     entreprises: noms || null,
-    href: lienChantier(l, depuis),
+    href: lienChantier(l, depuis, entreprise),
   };
   switch (etape) {
     case "garde":
@@ -98,6 +107,7 @@ export function LignesSuivies({
   tenir?: boolean;
 }) {
   const { noms, tenues: toutesTenues } = useDecisions();
+  const lienEntreprise = useEntrepriseDuLien();
   const tenues = tenir ? toutesTenues : new Set<string>();
   // Dépliée comme on l'a laissée quand on revient à la liste par l'historique (kit/memoire-liste.ts).
   const [montrees, voirLaSuite] = useDepliee(`${etape}${surTuile ? ":colonne" : ""}`, PAQUET);
@@ -122,7 +132,7 @@ export function LignesSuivies({
       {visibles.slice(0, montrees).map((l) => (
         <LigneSuivi
           key={l.cle}
-          {...proprietesSuivi(l, etape, jour, noms(l.entreprises), `chantiers:${etape}`, l.projectId ? (envois[l.projectId] ?? null) : null)}
+          {...proprietesSuivi(l, etape, jour, noms(l.entreprises), `chantiers:${etape}`, l.projectId ? (envois[l.projectId] ?? null) : null, lienEntreprise)}
           surTuile={surTuile}
         />
       ))}
@@ -307,6 +317,7 @@ export function LignesAutres({
   decisions: Record<string, { decision: string; raison: string | null }>;
 }) {
   const { noms, reprendre, reprise, erreurDe } = useDecisions();
+  const lienEntreprise = useEntrepriseDuLien();
   return lignes.map((l) => {
     const aReprendre = l.projectId ? reprises[l.projectId] : undefined;
     const rendre = l.sorte === "appel_offres" ? aRendre(l, jour) : null;
@@ -332,7 +343,7 @@ export function LignesAutres({
         objet={titreAffiche(l)}
         etat={etat}
         entreprises={noms(l.entreprises) || null}
-        href={lienChantier(l, `chantiers:${liste}`)}
+        href={lienChantier(l, `chantiers:${liste}`, lienEntreprise)}
         erreur={erreurDe(l.cle)}
         action={
           aReprendre ? (

@@ -1,6 +1,9 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { LIEN_TOUTES, LISTES_A_LIEN } from "@/companies/choix";
+import { useEntrepriseDuLien } from "@/kit/entreprise-du-lien";
 import { nomCourt } from "@/companies/nom-court";
 import { cn } from "@/kit/cn";
 import { iconeDuMetier } from "@/kit/icone-entreprise";
@@ -20,7 +23,12 @@ const PASTILLE =
 export function ChoixEntreprise({ forme = "defile", className }: { forme?: "defile" | "ligne"; className?: string }) {
   const { entreprises, choix, choisir } = useEntreprise();
   const rangee = useRef<HTMLDivElement>(null);
-  const choisie = choix?.id ?? null;
+  // Une seule vérité par écran : sur une liste ouverte par un lien ?entreprise= (§ 2.9, sans changer le choix de l'appareil),
+  // la pastille en avant est celle du lien ; un appui reprend le choix de l'appareil (choisir retire le lien de l'adresse).
+  const lien = useEntrepriseDuLien();
+  const surListeALien = LISTES_A_LIEN.includes(usePathname());
+  const duLien = surListeALien && lien ? (lien === LIEN_TOUTES ? null : (entreprises.find((c) => c.id.toLowerCase() === lien.toLowerCase())?.id ?? undefined)) : undefined;
+  const choisie = duLien !== undefined ? duLien : (choix?.id ?? null);
   // Le fondu au bord ne montre la suite que s'il y en a une : à droite quand la rangée déborde, à gauche quand elle a défilé.
   const [bords, setBords] = useState({ gauche: false, droite: false });
   useEffect(() => {

@@ -42,7 +42,7 @@ import { LignesADecider } from "../_aujourdhui/a-trier";
 import { EcartsEnBloc } from "./ecarter-sous-note";
 import { lireEcartsEnBloc, type EcartEnBloc } from "@/triage/sous-note";
 import { AutresListesTelephone, ColonneNouveau, LignesAutres, LignesSuivies, ListeNouveau, NombreEtape, RailChantiers, type SuiteNouveau } from "./listes";
-import { cleDemandee, EnTeteNouveau, lienNouveau as lienNouveauBrut, NOUVEAU_MAX, suiteNouveau as suiteNouveau_ } from "./en-tete-nouveau";
+import { cleDemandee, EnTeteNouveau, lienNouveau as lienNouveauBrut, NOUVEAU_MAX, positionValable, pourDe, suiteNouveau as suiteNouveau_ } from "./en-tete-nouveau";
 
 export const metadata: Metadata = { title: "Chantiers" };
 
@@ -53,6 +53,8 @@ const N_MAX = 2500;
 type Recherche = {
   /** Clé de place (suite_cle) après laquelle Nouveau reprend. */
   apres?: string | string[];
+  /** Pour quelle liste vaut la position de l'adresse (pourDe). */
+  pour?: string | string[];
   etape?: string | string[];
   liste?: string | string[];
   etat?: string | string[];
@@ -138,6 +140,12 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   // Après une clé de place (« Voir la suite » au-delà de 500 avis) : elle prime sur la position chiffrée.
   const apresCle = cleDemandee(un(recherche.apres));
   const depart = apresCle ? 0 : departDemande(un(recherche.a));
+  // Une position de Nouveau (a, n, apres) prise dans une autre liste (autre entreprise, autre filtre : pastille touchée,
+  // ?entreprise= changé) ne vaut rien ici : Nouveau repart du début, sans elle.
+  const pour = pourDe(idChoisi, noteMin);
+  if (!autre && (etape === "nouveau" || !etapeDemandee) && !positionValable({ a: depart, apres: apresCle, n }, un(recherche.pour), pour)) {
+    redirect(lienNouveauBrut({ note: noteMin }, lien));
+  }
   // Lot 13 : une lecture par liste, en parallèle, au lieu de tout le rail. Nouveau : ses 50 premiers avis (trié par note,
   // filtre et position de l'adresse) avec les nombres du jour ; Gardé à Signé sans les nombres (la base ne relit pas Nouveau).
   // Avec un filtre, les nombres sans filtre en plus (« 418 avis sous la note 3 ne sont pas affichés »).
@@ -159,12 +167,13 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   const luBrut = await (autre ? lireJusqua(supabase, { entreprises: entreprisesLues, liste: autre, nombre: n }).then((page) => ({ page, sansFiltre: null })) : lirePageEtapes()).catch(
     (error: unknown) => {
       console.error("Chantiers : lecture", error);
-      return null;
+      return { echec: true as const, cleRefusee: (error as { cleRefusee?: boolean }).cleRefusee === true };
     },
   );
-  // Une clé de place refusée par la base (illisible, trop ancienne) : Nouveau reprend au début, jamais une page d'erreur.
-  if (!luBrut && apresCle && !autre) redirect(lienNouveauBrut({ note: noteMin }, lien));
-  const lu = luBrut;
+  // Seule une clé de place refusée par la base (22023 : illisible) ramène au début de Nouveau ; toute autre panne se dit
+  // (« Les chantiers n'ont pas pu être lus »), jamais masquée par un retour au début.
+  if ("echec" in luBrut && luBrut.cleRefusee && !autre) redirect(lienNouveauBrut({ note: noteMin }, lien));
+  const lu = "echec" in luBrut ? null : luBrut;
   const page: PageChantiers | null = lu?.page ?? null;
   if (!page) {
     return (
@@ -239,7 +248,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   const suiteNouveau: SuiteNouveau =
     resteNouveau === null || resteNouveau > 0
       ? {
-          href: lienNouveauBrut({ note: noteMin, ...suiteNouveau_({ a: depart, apres: apresCle, n, lues: nouveauLu.length, suiteCle: suiteLue.cle }) }, lien),
+          href: lienNouveauBrut({ note: noteMin, pour, ...suiteNouveau_({ a: depart, apres: apresCle, n, lues: nouveauLu.length, suiteCle: suiteLue.cle }) }, lien),
           reste: resteNouveau,
         }
       : null;
@@ -287,6 +296,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
             noteMin={noteMin}
             depart={depart}
             reprise={Boolean(apresCle)}
+            pour={pour}
             entreprise={lien}
             choisie={(() => {
               const e = idChoisi ? entreprises.find((x) => x.id === idChoisi) : undefined;

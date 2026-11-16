@@ -575,10 +575,20 @@ export function nomLigne(l: Pick<LigneChantier, "commune" | "client" | "titre" |
 }
 
 /** Adresse de la page d'un chantier ; une ligne de devis sans chantier ouvre son devis. */
-export function lienChantier(l: Pick<LigneChantier, "projectId" | "quoteId" | "entreprises">, depuis?: string | null) {
-  if (l.projectId) return `/chantiers/${l.projectId}${depuis ? `?depuis=${depuis}` : ""}`;
+export function lienChantier(l: Pick<LigneChantier, "projectId" | "quoteId" | "entreprises">, depuis?: string | null, entreprise?: string | null) {
+  if (l.projectId) return avecEntreprise(`/chantiers/${l.projectId}${depuis ? `?depuis=${depuis}` : ""}`, entreprise);
   if (l.quoteId && l.entreprises[0]) return `/entreprises/${l.entreprises[0]}/devis/${l.quoteId}`;
   return null;
+}
+
+/**
+ * L'adresse d'un chantier ouvert depuis une liste montrée par un lien ?entreprise= (récapitulatif) : le lien suit, pour que la
+ * page du chantier montre la même entreprise que la liste (une seule vérité par écran, § 2.9 : sans changer le choix de
+ * l'appareil). Sans lien : l'adresse telle quelle.
+ */
+export function avecEntreprise(href: string, entreprise: string | null | undefined): string {
+  if (!entreprise || !href.startsWith("/chantiers/")) return href;
+  return `${href}${href.includes("?") ? "&" : "?"}entreprise=${encodeURIComponent(entreprise)}`;
 }
 
 // ——— La page d'un chantier ———

@@ -111,8 +111,14 @@ export async function compterSousNote(supabase: Client, entreprise: string, note
   return lu ? { ok: true, ...lu } : refus(null);
 }
 
-/** Délai au-delà duquel l'application cesse d'attendre la réponse (la requête, elle, peut encore aboutir). */
-export const ECART_DELAI_MS = 30_000;
+/**
+ * Délai au-delà duquel l'application cesse d'attendre la réponse (la requête, elle, peut encore aboutir) : sous la limite
+ * d'une fonction en ligne (10 s par défaut), pour que l'écran puisse encore relire et dire ce qui s'est passé.
+ */
+export const ECART_DELAI_MS = 8_000;
+
+/** La base a coupé l'écriture elle-même (délai dépassé, 57014) : la transaction est annulée, rien n'a été écarté. */
+export const ECART_TROP_LONG = "La base a mis trop longtemps : rien n'a été écarté. Réessayez dans un instant.";
 
 /**
  * Écarte, pour l'entreprise, exactement l'ensemble compté (empreinte) ; « La liste a changé » si l'ensemble a bougé depuis.
@@ -132,27 +138,35 @@ export async function ecarterSousNote(
   note: number,
   empreinte: string,
   gestesAvant: readonly string[] | null = null,
+  utilisateur: string | null = null,
 ): Promise<Ecart | Refus> {
   const avant = await compterSousNote(supabase, entreprise, note);
   if (!avant.ok) return avant;
   if (avant.empreinte !== empreinte) return { ok: false, error: LISTE_CHANGEE, code: null, listeChangee: true };
   // Les gestes en bloc déjà là juste avant l'écriture : après un abandon, le nouveau geste se reconnaît à coup sûr.
   const connus = gestesAvant ?? (await gestesEnBloc(supabase, entreprise));
+  const garde: Garde = { utilisateur, depuis: Date.now() };
   const { data, error } = await supabase
     .rpc("tri_ecarter_sous_note", { p_entreprise: entreprise, p_note: note, p_empreinte: empreinte })
     .abortSignal(AbortSignal.timeout(ECART_DELAI_MS));
   if (error) {
-    if (abandon(error)) return retrouverEcart(supabase, entreprise, note, connus);
+    // Délai dépassé dans la base : échec net (la transaction est annulée), jamais « l'écart a peut-être eu lieu ».
+    if (error.code === "57014") return { ok: false, error: ECART_TROP_LONG, code: "57014" };
+    if (abandon(error)) return retrouverEcart(supabase, entreprise, note, connus, garde);
     return refus(error);
   }
   const lu = lireEcart(data);
   // Réponse illisible : l'écriture a pu avoir lieu ; on relit plutôt que d'affirmer un échec.
-  return lu ? { ok: true, ...lu } : retrouverEcart(supabase, entreprise, note, connus);
+  return lu ? { ok: true, ...lu } : retrouverEcart(supabase, entreprise, note, connus, garde);
 }
 
-/** Une attente abandonnée (délai) ou une réponse perdue en route (réseau), pas un refus de la base. */
-function abandon(error: { code?: string | null; message?: string | null }): boolean {
-  return error.code === "20" || error.code === "23" || /abort|timeout|fetch failed|network/i.test(error.message ?? "");
+/**
+ * Une attente abandonnée par l'application (AbortSignal : codes 20 et 23, « aborted ») ou une réponse perdue en route (réseau),
+ * pas un refus de la base : l'issue est inconnue. Un code de la base (57014 compris) n'en est jamais un.
+ */
+export function abandon(error: { code?: string | null; message?: string | null }): boolean {
+  if (error.code && /^[0-9A-Z]{5}$/.test(error.code)) return false;
+  return error.code === "20" || error.code === "23" || /abort|fetch failed|network/i.test(error.message ?? "");
 }
 
 export type EcartEnBloc = {
@@ -166,6 +180,8 @@ export type EcartEnBloc = {
   le: string;
   /** Qui l'a fait (nom du membre), s'il est connu. */
   par: string | null;
+  /** Son identifiant (decide_par) : après une réponse perdue, seul un écart du même membre peut être le sien. */
+  parId: string | null;
 };
 
 /** Les écarts en bloc des 30 derniers jours (pour une entreprise, ou toutes), le plus récent d'abord : tri_ecarts_en_bloc. */
@@ -183,7 +199,18 @@ export function lireEcarts(data: unknown): EcartEnBloc[] {
     const restants = entier(e?.restants);
     const note = entier(e?.note);
     if (!e || typeof e.geste !== "string" || typeof e.entreprise !== "string" || typeof e.decide_le !== "string" || n === null || restants === null || note === null) return [];
-    return [{ geste: e.geste, entreprise: e.entreprise, note, n, restants, le: e.decide_le, par: typeof e.decide_par_nom === "string" && e.decide_par_nom.trim() ? e.decide_par_nom.trim() : null }];
+    return [
+      {
+        geste: e.geste,
+        entreprise: e.entreprise,
+        note,
+        n,
+        restants,
+        le: e.decide_le,
+        par: typeof e.decide_par_nom === "string" && e.decide_par_nom.trim() ? e.decide_par_nom.trim() : null,
+        parId: typeof e.decide_par === "string" ? e.decide_par : null,
+      },
+    ];
   });
 }
 
@@ -194,20 +221,39 @@ export async function gestesEnBloc(supabase: Client, entreprise: string): Promis
     .catch(() => null);
 }
 
-/** Le nouvel écart de l'entreprise à ce seuil : un geste qui n'était pas là avant l'appel ; null sinon. */
-export function nouvelEcart(ecarts: readonly EcartEnBloc[], entreprise: string, note: number, avant: readonly string[]): EcartEnBloc | null {
-  return ecarts.find((e) => e.entreprise === entreprise && e.note === note && !avant.includes(e.geste)) ?? null;
+/** Marge pour l'écart d'horloge entre le serveur de l'application et la base. */
+const MARGE_HORLOGE_MS = 5_000;
+
+/** Ce qui distingue l'écart du patron de celui d'un collègue : qui il est, et depuis quand il a compté. */
+export type Garde = { utilisateur: string | null; depuis: number | null };
+
+/**
+ * Le nouvel écart de l'entreprise à ce seuil : un geste absent avant l'appel, fait par ce membre (decide_par), après le compte
+ * (decide_le, à la marge d'horloge près) ; null sinon (jamais l'écart d'un collègue pris pour le sien).
+ */
+export function nouvelEcart(ecarts: readonly EcartEnBloc[], entreprise: string, note: number, avant: readonly string[], garde: Garde = { utilisateur: null, depuis: null }): EcartEnBloc | null {
+  return (
+    ecarts.find(
+      (e) =>
+        e.entreprise === entreprise &&
+        e.note === note &&
+        !avant.includes(e.geste) &&
+        (garde.utilisateur === null || e.parId === garde.utilisateur) &&
+        (garde.depuis === null || Date.parse(e.le) >= garde.depuis - MARGE_HORLOGE_MS),
+    ) ?? null
+  );
 }
 
 /**
- * Après une réponse abandonnée ou perdue : relit les écarts en bloc de l'entreprise. Un geste nouveau (absent de avant) au
- * même seuil : l'écart, relu, avec son geste pour « Annuler » ; sinon, avant inconnu ou relecture manquée : incertain.
+ * Après une réponse abandonnée ou perdue : relit les écarts en bloc de l'entreprise. Un geste nouveau (absent de avant), de ce
+ * membre, au même seuil et après le compte : l'écart, relu, avec son geste pour « Annuler » ; sinon, avant inconnu ou relecture
+ * manquée : incertain.
  */
-export async function retrouverEcart(supabase: Client, entreprise: string, note: number, avant: readonly string[] | null): Promise<Ecart | Refus> {
+export async function retrouverEcart(supabase: Client, entreprise: string, note: number, avant: readonly string[] | null, garde: Garde = { utilisateur: null, depuis: null }): Promise<Ecart | Refus> {
   const incertain: Refus = { ok: false, error: ECART_INCERTAIN, code: null, incertain: true };
   if (!avant) return incertain;
   const ecarts = await lireEcartsEnBloc(supabase, entreprise, 1).catch(() => null);
-  const e = ecarts ? nouvelEcart(ecarts, entreprise, note, avant) : null;
+  const e = ecarts ? nouvelEcart(ecarts, entreprise, note, avant, garde) : null;
   if (!e) return incertain;
   return { ok: true, geste: e.geste, n: e.n, note, brouillonsEcartes: 0, decidedAt: e.le, parNote: {}, relu: true };
 }

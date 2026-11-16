@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { IMPOSSIBLE, RESERVE } from "./erreurs";
-import { ECART_INCERTAIN, LISTE_CHANGEE, compterSousNote, ecarterSousNote, lireEcarts, nouvelEcart, seuilValide } from "./sous-note";
+import { ECART_INCERTAIN, ECART_TROP_LONG, LISTE_CHANGEE, abandon, compterSousNote, ecarterSousNote, lireEcarts, nouvelEcart, seuilValide } from "./sous-note";
 
 // « Écarter sous telle note » passe par les fonctions de la base : ce qui part, ce qui revient, et les refus traduits.
 
@@ -84,11 +84,13 @@ test("garde-fou : l'ensemble a changé depuis le compte → refus tout de suite,
 });
 
 
-const ecart = (geste: string, note = 3, plus: Record<string, unknown> = {}) => ({ geste, entreprise: E, note, decide_le: "2026-11-16T09:00:00Z", decide_par: null, decide_par_nom: "Fabrice", n: 654, restants: 654, ...plus });
+const MOI = "00000000-0000-4000-8000-0000000000f1";
+const COLLEGUE = "00000000-0000-4000-8000-0000000000f2";
+const ecart = (geste: string, note = 3, plus: Record<string, unknown> = {}) => ({ geste, entreprise: E, note, decide_le: new Date().toISOString(), decide_par: MOI, decide_par_nom: "Membre", n: 654, restants: 654, ...plus });
 
 test("écarts en bloc : tri_ecarts_en_bloc, un geste par ligne avec n, restants et l'auteur ; une ligne abîmée est ignorée", () => {
-  assert.deepEqual(lireEcarts([ecart("g1", 3, { restants: 640 }), { geste: "g2" }]), [
-    { geste: "g1", entreprise: E, note: 3, n: 654, restants: 640, le: "2026-11-16T09:00:00Z", par: "Fabrice" },
+  assert.deepEqual(lireEcarts([ecart("g1", 3, { restants: 640, decide_le: "2026-11-16T09:00:00Z" }), { geste: "g2" }]), [
+    { geste: "g1", entreprise: E, note: 3, n: 654, restants: 640, le: "2026-11-16T09:00:00Z", par: "Membre", parId: MOI },
   ]);
   assert.equal(nouvelEcart(lireEcarts([ecart("g1"), ecart("g2")]), E, 3, ["g1"])?.geste, "g2");
   assert.equal(nouvelEcart(lireEcarts([ecart("g1"), ecart("g2", 4)]), E, 3, ["g1"]), null, "un autre seuil n'est pas ce geste");
@@ -107,4 +109,24 @@ test("abandon sans geste nouveau, ou sans liste d'avant : l'issue est dite incer
   assert.deepEqual(await ecarterSousNote(sans.c, E, 3, EMPREINTE), { ok: false, error: ECART_INCERTAIN, code: null, incertain: true });
   const illisible = client({ error: { code: "20", message: "AbortError" } }, COMPTE, { error: { code: "XX000", message: "panne" } });
   assert.equal(((await ecarterSousNote(illisible.c, E, 3, EMPREINTE)) as { incertain?: boolean }).incertain, true);
+});
+
+test("après une réponse perdue : jamais l'écart d'un collègue, ni un écart d'avant le compte, pris pour celui du patron", () => {
+  const depuis = Date.parse("2026-11-16T10:00:00Z");
+  const liste = lireEcarts([
+    ecart("collegue", 3, { decide_par: COLLEGUE, decide_le: "2026-11-16T10:00:03Z" }),
+    ecart("ancien", 3, { decide_le: "2026-11-16T09:50:00Z" }),
+    ecart("le-mien", 3, { decide_le: "2026-11-16T10:00:02Z" }),
+  ]);
+  assert.equal(nouvelEcart(liste, E, 3, [], { utilisateur: MOI, depuis })?.geste, "le-mien");
+  assert.equal(nouvelEcart(liste.filter((e) => e.geste !== "le-mien"), E, 3, [], { utilisateur: MOI, depuis }), null);
+});
+
+test("délai dépassé dans la base (57014) : échec net, « rien n'a été écarté » ; l'abandon de l'application seul est incertain", async () => {
+  const trop = client({ error: { code: "57014", message: "canceling statement due to statement timeout" } }, COMPTE, { data: [] });
+  assert.deepEqual(await ecarterSousNote(trop.c, E, 3, EMPREINTE), { ok: false, error: ECART_TROP_LONG, code: "57014" });
+  assert.equal(abandon({ code: "57014", message: "statement timeout" }), false);
+  assert.equal(abandon({ code: "20", message: "AbortError" }), true);
+  assert.equal(abandon({ code: "", message: "TimeoutError: The operation was aborted due to timeout" }), true);
+  assert.equal(abandon({ code: "", message: "TypeError: fetch failed" }), true);
 });

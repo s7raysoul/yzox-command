@@ -83,9 +83,10 @@ export function PhraseDuMatin({ jour, phrases, collecte, nouveautes }: { jour: s
   return (
     <header className="px-1 lg:px-0">
       <p className="text-courant font-medium text-encre-2">{majuscule(jourLong(jour) ?? "")}</p>
-      {/* La collecte de ce matin et ses nouveautés (nombres du matin) ; à défaut de ces nombres, l'âge des données. */}
+      {/* La collecte de ce matin et ses nouveautés (nombres du matin), et toujours l'avertissement d'une collecte ancienne ou
+          inconnue (santé des sources) : les deux sont vrais ensemble. */}
       {nouveautes}
-      {!nouveautes && collecte && (
+      {collecte && (
         <Link
           href="/parametres#collecte"
           className="-mx-1 mt-0.5 flex min-h-12 items-center gap-2 rounded-tuile px-1 text-courant font-bold text-presse hover:bg-presse-fond"
