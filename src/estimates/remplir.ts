@@ -526,6 +526,7 @@ export function remplirBordereau({
   lecture,
   confirmation,
   aBlanc = false,
+  compterMarques = marques,
 }: {
   fichier: Uint8Array;
   nom: string;
@@ -540,6 +541,11 @@ export function remplirBordereau({
    * case ; aucun fichier n'est rendu (fichier : null).
    */
   aBlanc?: boolean;
+  /**
+   * Le compte des mentions de l'application dans un classeur (la garde « marque ») : marques, toujours ; un test seulement le
+   * remplace, pour simuler un fichier qui en gagnerait une (un vrai remplissage n'écrit que des nombres).
+   */
+  compterMarques?: (classeur: Record<string, Uint8Array>) => number;
 }): BordereauRempli {
   const nomRendu = nomDuFichier(nom);
   const refus = (raison: string): BordereauRempli => ({
@@ -807,13 +813,6 @@ export function remplirBordereau({
     const u = colonnesAUnites[0];
     return { ...refus(u ? RAISONS.colonneDUnites(u.texte, u.feuille, u.case) : RAISONS.aucun), ...aussi };
   }
-  // À blanc : ce qui serait écrit, sans fabriquer le fichier.
-  if (aBlanc) {
-    // Ce qui serait écrit, sans fabriquer le fichier ; le conseil est celui du fichier qui serait rendu.
-    const recalcul = recalculerALOuverture(strFromU8(classeur["xl/workbook.xml"])) !== null;
-    return { ...refus(RAISONS.aucun), raison: null, mis, ...aussi, recalcul, conseil: recalcul ? CONSEIL : CONSEIL_SANS_RECALCUL };
-  }
-
   // 3. Seules les feuilles retouchées et workbook.xml changent ; toutes les autres parties sont reprises telles quelles.
   const touchees = new Set(mis.map((m) => feuilles.get(m.feuille)!.chemin));
   const wb = recalculerALOuverture(strFromU8(classeur["xl/workbook.xml"]));
@@ -826,8 +825,11 @@ export function remplirBordereau({
     } else if (chemin === "xl/workbook.xml" && wb !== null) sortie[chemin] = strToU8(wb);
     else sortie[chemin] = data;
   }
-  // Garde-fou : jamais une mention de l'application de plus que dans le fichier de l'adjudicateur.
-  if (marques(sortie) !== marques(classeur)) return refus(RAISONS.marque);
+  // Garde-fou : jamais une mention de l'application de plus que dans le fichier de l'adjudicateur (aussi à blanc : le compte
+  // rendu ne promet jamais un fichier que le vrai remplissage refuserait, M6).
+  if (compterMarques(sortie) !== compterMarques(classeur)) return refus(RAISONS.marque);
+  // À blanc : ce qui serait écrit, sans fabriquer le fichier (le ZIP) ; le conseil est celui du fichier qui serait rendu.
+  if (aBlanc) return { ...refus(RAISONS.aucun), raison: null, mis, ...aussi, recalcul: wb !== null, conseil: wb !== null ? CONSEIL : CONSEIL_SANS_RECALCUL };
   return {
     fichier: zipSync(sortie),
     nom: nomRendu,
