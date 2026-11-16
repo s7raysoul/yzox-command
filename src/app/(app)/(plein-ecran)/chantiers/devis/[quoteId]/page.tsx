@@ -109,7 +109,7 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
       lie: Boolean(p.matched_item_id),
       prixBibliotheque: p.matched_item_id ? (prix.get(p.matched_item_id) ?? null) : null,
     })),
-    projet: projet ? { id: projet.id, titre: displayHeading(projet) } : null,
+    projet: projet ? { id: projet.id, titre: displayHeading(projet), commune: projet.commune?.trim() || null } : null,
     sentAt: q.sent_at,
     sentVersion: q.sent_version,
     sentChannel: q.sent_channel,
@@ -165,7 +165,12 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
   };
 
   // Rechargée (après un geste qui change le devis sur le serveur : bibliothèque, envoi, copie), la page repart des données
-  // lues : la clé change avec la version et les prix de la bibliothèque.
-  const cle = `${q.version}:${q.client_id ?? ""}:${q.sent_version ?? ""}:${q.outcome ?? ""}:${q.accepted_at ?? ""}:${devis.postes.map((p) => `${p.lie ? 1 : 0}${p.prixBibliotheque ?? ""}`).join(",")}`;
+  // lues : la clé change avec le client du carnet, l'issue et la signature. Ni avec la version ni avec les articles rattachés :
+  // chaque enregistrement tout seul les change, et l'écran se remonterait à chaque fois (panneau du poste fermé, frappe en cours
+  // perdue). Ni avec l'envoi (numéro de version envoyée, issue « devis » posée au départ) : « Le lien est prêt » (WhatsApp, SMS,
+  // copier) s'ouvre juste après la création du lien, et la page relue l'aurait refermé avant que le patron ait pu le partager.
+  // Une version écrite par un autre geste, ou la bibliothèque mise à jour, est reprise par l'écran lui-même (EcranDevis, relire).
+  const issue = q.outcome === "gagne" || q.outcome === "perdu" ? q.outcome : "";
+  const cle = `${q.client_id ?? ""}:${issue}:${q.accepted_at ?? ""}`;
   return <EcranDevis key={`${cle}:${enSuspens?.etat ?? ""}:${relance?.id ?? ""}`} devis={devis} envoi={envoi} nouveau={recherche.nouveau === "1"} ouvrirRelance={recherche.relance === "1"} />;
 }

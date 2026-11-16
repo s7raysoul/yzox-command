@@ -18,6 +18,7 @@ import { useMessage } from "@/kit/message";
 import { Option, OptionLien, Panneau } from "@/kit/panneau";
 import { Pastille } from "@/kit/pastille";
 import { Repli } from "@/kit/repli";
+import { nomDuClient } from "@/quotes/ecriture";
 import { MOTS_ETAT, remarqueLisible } from "@/quotes/etat-devis";
 import type { EtatDuDevis as EtatDevis } from "@/quotes/par-etat";
 import { enregistrerLeDevis } from "./actions";
@@ -87,6 +88,15 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
   const [correctionAcceptee, setCorrectionAcceptee] = useState(false);
   const correctionRef = useRef(false);
   const [aFaireApres, setAFaireApres] = useState<null | (() => void)>(null);
+  // Renvoyé (une nouvelle version chez le client) : la prochaine correction demande de nouveau.
+  const [envoiVu, setEnvoiVu] = useState(devis.sentVersion);
+  if (envoiVu !== devis.sentVersion) {
+    setEnvoiVu(devis.sentVersion);
+    setCorrectionAcceptee(false);
+  }
+  useEffect(() => {
+    correctionRef.current = correctionAcceptee;
+  }, [correctionAcceptee]);
   // L'avertissement rendu par le serveur (aConfirmer) ; sans lui, celui lu au chargement (devis.avertissement).
   const [texteAvertissement, setTexteAvertissement] = useState<string | null>(null);
   const [tour, setTour] = useState(0);
@@ -148,6 +158,32 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
     setPostes((liste) => liste.map((p) => (a.cles.includes(p.cle) ? { ...p, origin: a.cles.indexOf(p.cle) } : p)));
     setEnregistrement({ sorte: "enregistre" });
   }, [devis.id]);
+
+  // La page relue après un geste du serveur (prix donné, poste retiré ou mis en option, « Pour ce devis ») apporte une version
+  // plus récente que la dernière écrite ici : l'écran repart des postes relus. Celle de nos propres enregistrements est déjà
+  // connue (version.current) : rien ne bouge, le panneau ouvert reste ouvert et la frappe en cours n'est pas perdue.
+  const versionLue = devis.version;
+  // « L'ajouter à ma bibliothèque » ne change pas la version (rien de ce que voit le client) : la relecture suivante est reprise.
+  const forcer = useRef(false);
+  const relire = useCallback(() => {
+    if (enVol.current || (versionLue <= version.current && !forcer.current)) return;
+    forcer.current = false;
+    const ps = depuisServeur(devis.postes);
+    const c = devis.client;
+    const t = devis.titre;
+    version.current = Math.max(version.current, versionLue);
+    const p = photoInitiale(ps, c, t);
+    derniere.current = p;
+    setPostes(ps);
+    setClient(c);
+    setTitre(t);
+    setPhoto(p);
+    setOuvert(null);
+    setEnregistrement({ sorte: "enregistre" });
+  }, [versionLue, devis.postes, devis.client, devis.titre]);
+  useEffect(() => {
+    relire();
+  }, [relire, enregistrement]);
 
   // Enregistrement tout seul, un court instant après le dernier changement.
   useEffect(() => {
@@ -250,8 +286,11 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
   const manquants = postes.filter((p) => !p.option && lu(p).prix === null).length;
   const iaPostes = postes.filter((p) => p.ia);
   const remarques = remarqueLisible(devis.remarques);
-  const nomClient = client.nom.trim() || titre.trim() || "Devis";
-  const lieu = devis.projet?.titre ?? (client.nom.trim() ? titre.trim() : null);
+  // Le nom tel qu'il se lit (sans le tiret ou la virgule restés de l'avis), comme dans les listes.
+  const nomLu = nomDuClient(client.nom);
+  const nomClient = nomLu || titre.trim() || "Devis";
+  // Sous le nom : la commune du chantier (le titre de l'avis est une phrase entière), sinon le chantier tapé.
+  const lieu = devis.projet?.commune ?? devis.projet?.titre ?? (nomLu ? titre.trim() : null);
   const ouvertPoste = ouvert ? postes.find((p) => p.cle === ouvert.cle) ?? null : null;
   const rangOuvert = ouvertPoste ? postes.indexOf(ouvertPoste) + 1 : 0;
   const enregistreTout = enregistrement.sorte === "enregistre" && aEnregistrer(postes, client, titre).photo === photo;
@@ -287,7 +326,8 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
         </p>
         <div className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
           <Pastille ton={etat === "a_finir" || etat === "a_relancer" ? "presse" : etat === "perdu" ? "neutre" : "action"} icone={etat === "signe" ? Lock : undefined}>
-            {modifie && etat === "a_finir" ? "Corrigé, à renvoyer" : MOTS_ETAT[etat].un}
+            {/* Un seul mot par état, partout ; ce qui le retient (« Corrigé, pas encore renvoyé ») est dit juste à côté. */}
+            {MOTS_ETAT[etat].un}
           </Pastille>
           <span className="text-courant">{phrase}</span>
           {!verrouille && <IndicateurEnregistrement etat={enregistrement} onReessayer={() => void sauver()} />}
@@ -396,7 +436,7 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
           >
             <UserRound aria-hidden className="mt-0.5 size-[22px] shrink-0 stroke-2 text-encre-2" />
             <span className="min-w-0 flex-1">
-              <span className="block text-courant font-semibold">{client.nom.trim() || "Client à indiquer"}</span>
+              <span className="block text-courant font-semibold">{nomLu || "Client à indiquer"}</span>
               <span className="mt-0.5 block text-second text-encre-2 [overflow-wrap:anywhere]">
                 {[client.adresse.replace(/\s*\n\s*/g, ", "), client.email, client.telephone].filter((x) => x.trim()).join(" · ") || "Ni adresse ni e-mail"}
               </span>
@@ -452,13 +492,14 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
         className={COLONNE}
         principal={
           <div className="flex items-center gap-3 rounded-[30px] bg-barre py-1.5 pr-1.5 pl-4 shadow-flottante">
-            <div className="min-w-0 flex-1 leading-tight">
-              <p className="text-[20px] font-extrabold whitespace-nowrap">CHF {formatAmount(t.gross)}</p>
+            {/* Deux lignes sous le total, jamais trois : chaque ligne reste entière, le bouton prend le reste. */}
+            <div className="flex-1 leading-tight whitespace-nowrap">
+              <p className="text-[20px] font-extrabold">CHF {formatAmount(t.gross)}</p>
               {manquants > 0 && etat === "a_finir" ? (
                 <p className="text-second font-semibold text-presse">{manquants === 1 ? "Il manque 1 prix" : `Il manque ${manquants} prix`}</p>
               ) : (
                 <p className="text-second text-encre-2">
-                  TVA comprise{t.rabais > 0 ? ", rabais déduit" : ""}
+                  TVA comprise
                   <span className="block">{formatAmount(t.net)} hors TVA</span>
                 </p>
               )}
@@ -518,6 +559,7 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
           else ajouter();
         }}
         apresBibliotheque={() => {
+          forcer.current = true;
           setOuvert(null);
           router.refresh();
         }}
@@ -712,7 +754,12 @@ function LignePoste({ poste, rang, verrouille, onOuvrir }: { poste: Poste; rang:
           </span>
           {incomplet && poste.origin === null && <span className="mt-0.5 block text-second font-semibold text-presse">Pas encore enregistré</span>}
         </span>
-        <span className="text-right text-courant font-bold whitespace-nowrap">{total !== null ? formatAmount(total) : manque ? "" : "—"}</span>
+        {/* Sans prix, la colonne garde la place de la case de prix posée par-dessus : la désignation ne passe jamais dessous. */}
+        {manque && !verrouille ? (
+          <span aria-hidden className="block w-28" />
+        ) : (
+          <span className="text-right text-courant font-bold whitespace-nowrap">{total !== null ? formatAmount(total) : manque ? "" : "—"}</span>
+        )}
       </Racine>
       {manque && !verrouille && (
         <button
@@ -774,10 +821,11 @@ function ActionPrincipale({
       </Bouton>
     );
   }
-  // Envoyé : « Relancer » ouvre la relance préparée, ou la prépare d'abord (rien ne part sans le geste suivant).
+  // Envoyé : « Relancer » ouvre la relance préparée, ou la prépare d'abord (rien ne part sans le geste suivant). Un seul mot,
+  // comme la maquette (écran 20) : discret tant que la relance n'est pas due, plein quand elle l'est ou qu'elle est prête.
   return (
-    <Bouton icone={Repeat} enCours={enCours} onClick={relancer} className="px-[18px]">
-      {relance ? "Relancer" : "Préparer une relance"}
+    <Bouton icone={Repeat} variante={etat === "a_relancer" || relance ? "principal" : "secondaire"} enCours={enCours} onClick={relancer} className="px-[18px]">
+      Relancer
     </Bouton>
   );
 }

@@ -49,7 +49,9 @@ export function CartePourCeDevis({ devis, verrouille, onOuvrir }: { devis: Devis
         pastille={<ReceiptText />}
         titre="Conditions et validité"
         sousTitreLong
-        sousTitre={[devis.entreprisePar.paiement, devis.conditions || null, `valable ${validite} jours`].filter(Boolean).join(" · ")}
+        sousTitre={[devis.entreprisePar.paiement, devis.conditions || null, `valable ${validite} jours`]
+          .flatMap((x) => (x ? [x.replace(/\s+/g, " ").trim().replace(/[.;,]+$/, "")] : []))
+          .join(" · ")}
         onClick={ouvrir}
         fleche={!verrouille}
       />
@@ -228,7 +230,7 @@ export function PanneauPourCeDevis({
           </dl>
           {t.escompte && (
             <p className="mt-1.5 text-second">
-              Escompte {pourcentEcrit(t.escompte.pourcent)} si payé dans les {t.escompte.jours} jours : CHF {formatAmount(t.escompte.apres)}
+              Escompte {pourcentEcrit(t.escompte.pourcent)} si payé dans les {t.escompte.jours} jours : <span className="whitespace-nowrap">CHF {formatAmount(t.escompte.apres)}</span>
             </p>
           )}
           {t.missing > 0 && <p className="mt-1.5 text-second text-presse">Sans les postes qui n&apos;ont pas encore de prix.</p>}

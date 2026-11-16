@@ -94,8 +94,27 @@ export function PanneauPoste({
     if (ouvert && focaliserPrix) setTimeout(() => prixRef.current?.focus(), 80);
   }, [ouvert, focaliserPrix]);
 
+  // Un autre poste (suivant, ajouté, rouvert) : les prix proposés et la confirmation du poste d'avant ne le suivent pas.
+  const cle = poste?.cle ?? null;
+  const [clePrecedente, setClePrecedente] = useState(cle);
+  if (cle !== clePrecedente) {
+    setClePrecedente(cle);
+    setPropositions([]);
+    setFrappe(false);
+    setConfirmer(false);
+    setErreurBiblio(null);
+  }
+
+  // La confirmation de la bibliothèque s'ouvre sous les boutons : on l'amène sous les yeux.
+  const confirmationRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (confirmer) confirmationRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [confirmer]);
+
   if (!poste) return <Panneau ouvert={false} onFermer={onFermer} titre="Poste">{null}</Panneau>;
-  const souci = probleme(poste);
+  // Un poste neuf encore vide ne fait pas de reproche : ce qui manque se dit dès qu'on a commencé à l'écrire.
+  const commence = poste.origin !== null || Boolean(poste.designation.trim() || poste.quantite.trim() || poste.prix.trim());
+  const souci = commence ? probleme(poste) : null;
   const total = totalLigne(poste);
   const prix = lu(poste).prix;
   const prixValable = prix !== null && !Number.isNaN(prix);
@@ -177,19 +196,12 @@ export function PanneauPoste({
             placeholder="Ce que vous faites : « dépose carrelage », « chape »…"
             className={cn(CHAMP, "min-h-24 py-3 leading-normal [field-sizing:content]")}
           />
-          {/* Dicter : la dictée du navigateur, ajoutée à la désignation (le micro du clavier marche aussi). */}
-          <DictationButton
-            className="mt-2"
-            onText={(texte) => {
-              setFrappe(true);
-              onChanger({ designation: `${designation.trim()} ${texte}`.trim(), depuisBibliotheque: null });
-            }}
-          />
+          {/* Les prix proposés juste sous le texte qu'on tape (maquette écran 9), avant la dictée. */}
           {propositions.length > 0 && (
             <div className="mt-2 overflow-hidden rounded-tuile bg-carte shadow-[inset_0_0_0_1.5px_var(--filet)]" role="listbox" aria-label={`Prix de la bibliothèque de ${entreprise}`}>
               <p className="flex items-center gap-1.5 px-4 pt-2.5 pb-1 text-second font-bold text-encre-2">
-                <Library aria-hidden className="size-4 stroke-2" />
-                Votre bibliothèque · un appui remplit le poste
+                <Library aria-hidden className="size-4 shrink-0 stroke-2" />
+                Bibliothèque de {entreprise} : un appui remplit le poste
               </p>
               {propositions.map((p) => (
                 <button
@@ -212,6 +224,14 @@ export function PanneauPoste({
               </button>
             </div>
           )}
+          {/* Dicter : la dictée du navigateur, ajoutée à la désignation (le micro du clavier marche aussi). */}
+          <DictationButton
+            className="mt-2"
+            onText={(texte) => {
+              setFrappe(true);
+              onChanger({ designation: `${designation.trim()} ${texte}`.trim(), depuisBibliotheque: null });
+            }}
+          />
         </div>
 
         <div className="grid grid-cols-[1fr_1fr] gap-3">
@@ -301,7 +321,7 @@ export function PanneauPoste({
           </Bouton>
         )}
         {biblio && confirmer && (
-          <div className="rounded-tuile bg-carte-2 px-4 py-3">
+          <div ref={confirmationRef} className="scroll-mb-4 rounded-tuile bg-carte-2 px-4 py-3">
             <p className="text-courant">
               {biblio === "maj" ? (
                 <>

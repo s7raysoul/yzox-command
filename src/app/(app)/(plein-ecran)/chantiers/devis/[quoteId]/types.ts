@@ -36,7 +36,8 @@ export type DevisServeur = {
   fichiers: string[];
   remarques: string;
   postes: PosteServeur[];
-  projet: { id: string; titre: string } | null;
+  /** Le chantier relié : son titre (la page du chantier) et sa commune (sous le nom du client). */
+  projet: { id: string; titre: string; commune: string | null } | null;
   sentAt: string | null;
   sentVersion: number | null;
   sentChannel: string | null;
