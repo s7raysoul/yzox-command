@@ -9,6 +9,7 @@ import { copierDevis } from "@/quotes/copie";
 import { avecPrix, corrigerLesPostes, enOption, sansLePoste } from "@/quotes/postes";
 import { abandonQuoteSend, confirmQuoteSent, resendQuote } from "@/quotes/send";
 import { resolveQuoteSite } from "@/quotes/site";
+import { creerDevisVide, type DevisVide } from "@/quotes/vide";
 
 // Actions serveur du devis pour les écrans v4 (lot 5). Chacune relit le devis avec la session de l'équipe et rend
 // { error } ou { message } ; aucune ne redirige. Les anciens écrans gardent leurs actions (entreprises/[id]/devis/actions.ts).
@@ -104,4 +105,17 @@ export async function abandonnerLEnvoi(quoteId: string): Promise<ResultatDevis> 
   const r = await abandonQuoteSend(quoteId);
   if (r.written) rafraichir(companyId, quoteId);
   return { error: r.error, message: r.message };
+}
+
+/**
+ * Nouveau devis sans plans : un devis vide pour une entreprise, le patron tape ou dicte ses postes. Client et chantier
+ * facultatifs (le titre est le chantier donné, sinon celui du chantier relié, sinon le nom du client). Aucun appel à l'IA.
+ */
+export async function creerUnDevisVide(input: DevisVide): Promise<ResultatDevis & { quoteId?: string; companyId?: string }> {
+  const { supabase, user } = await requireUser();
+  const r = await creerDevisVide(supabase, user.id, input);
+  if ("error" in r) return { error: r.error };
+  rafraichir(r.companyId, r.quoteId);
+  if (r.projectId) revalidatePath(`/chantiers/${r.projectId}`);
+  return { message: "Devis créé : ajoutez ses postes.", quoteId: r.quoteId, companyId: r.companyId };
 }
