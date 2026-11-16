@@ -169,3 +169,15 @@ test("consigne : tout texte de l'analyse est en français, quelle que soit la la
   assert.match(SYSTEM_PROMPT, /- reason : une justification courte et concrète tirée du texte \(10 mots maximum\), en français\./);
   assert.match(SYSTEM_PROMPT, /- summary : une phrase factuelle en français/);
 });
+
+test("consigne : la confiance suit le barème du patron, et la raison dit la même chose qu'elle", () => {
+  // 5 = sûr ou lot officiel → « haute » ; 4 = probable → « moyenne » ; 3 = possible → « faible ».
+  assert.match(SYSTEM_PROMPT, /- « haute » : le métier est sûr : cité dans l'avis \(ex\. « remplacement de la chaudière par une pompe à chaleur » → 24 haute\), lot officiel de l'appel d'offres, ou ouvrage cité qui ne peut pas se faire sans lui/);
+  assert.match(SYSTEM_PROMPT, /Un métier seulement déduit du type de travaux n'est jamais « haute »\./);
+  assert.match(SYSTEM_PROMPT, /une raison qui dirait « probable », « probablement », « sans doute », « généralement » ou « vraisemblablement » va avec « moyenne », jamais « haute »/);
+  assert.match(SYSTEM_PROMPT, /une raison qui dirait « possible », « pourrait », « éventuel », « peut-être » ou « incertain » va avec « faible »/);
+  assert.match(SYSTEM_PROMPT, /La raison d'un métier « haute » dit ce que l'avis cite, sans ces mots\./);
+  // Les niveaux « moyenne » et « faible » ne changent pas de sens.
+  assert.ok(SYSTEM_PROMPT.split("\n").includes("  - « faible » : possible mais incertain."));
+  assert.doesNotMatch(SYSTEM_PROMPT, /explicitement mentionné ou indispensable/, "l'ancienne définition de « haute » a disparu");
+});
