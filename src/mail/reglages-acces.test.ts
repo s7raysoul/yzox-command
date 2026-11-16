@@ -41,10 +41,12 @@ function session(visibles: string[], roles: Record<string, string> = {}, erreur 
   return { client: client as unknown as Parameters<typeof accesReglagesEnvoi>[0], lectures };
 }
 
-test("réglages d'envoi : un membre de l'équipe passe (l'entreprise est lue avec sa session)", async () => {
-  const { client, lectures } = session([ENTREPRISE], { [MEMBRE]: "membre" });
-  assert.deepEqual(await accesReglagesEnvoi(client, MEMBRE, ENTREPRISE), { ok: true, companyId: ENTREPRISE });
-  assert.deepEqual(lectures, ["companies"], "le rôle n'est pas lu tant que l'interrupteur est éteint");
+const ADMIN = "e5a36000-0000-4000-8000-00000000a009";
+
+test("réglages d'envoi : un administrateur de l'équipe passe (l'entreprise puis son rôle sont lus avec sa session)", async () => {
+  const { client, lectures } = session([ENTREPRISE], { [ADMIN]: "admin" });
+  assert.deepEqual(await accesReglagesEnvoi(client, ADMIN, ENTREPRISE), { ok: true, companyId: ENTREPRISE });
+  assert.deepEqual(lectures, ["companies", "profiles"]);
 });
 
 test("réglages d'envoi : un compte hors de l'équipe est refusé (la base ne lui montre pas l'entreprise)", async () => {
@@ -66,15 +68,27 @@ test("réglages d'envoi : une lecture en panne refuse aussi (jamais d'écriture 
   assert.equal(r.ok, false);
 });
 
-test("réglages d'envoi réservés aux administrateurs : interrupteur éteint, et prêt (un membre refusé, un administrateur passe)", async () => {
-  assert.equal(REGLAGES_ENVOI_ADMINISTRATEURS_SEULEMENT, false, "décision du patron, pas encore prise");
-  const ADMIN = "e5a36000-0000-4000-8000-00000000a009";
+test("réglages d'envoi réservés aux administrateurs (décision du 17.11.2026) : un membre refusé, un administrateur passe", async () => {
+  assert.equal(REGLAGES_ENVOI_ADMINISTRATEURS_SEULEMENT, true, "interrupteur allumé");
+  assert.equal(REGLAGES_ADMIN_SEULEMENT, "Seul un administrateur peut régler la boîte d'envoi.");
   const { client } = session([ENTREPRISE], { [MEMBRE]: "membre", [ADMIN]: "admin" });
-  assert.deepEqual(await accesReglagesEnvoi(client, MEMBRE, ENTREPRISE, true), { ok: false, error: REGLAGES_ADMIN_SEULEMENT });
-  assert.deepEqual(await accesReglagesEnvoi(client, ADMIN, ENTREPRISE, true), { ok: true, companyId: ENTREPRISE });
+  // Sans quatrième argument, comme l'appellent les actions : l'interrupteur décide.
+  assert.deepEqual(await accesReglagesEnvoi(client, MEMBRE, ENTREPRISE), { ok: false, error: REGLAGES_ADMIN_SEULEMENT });
+  assert.deepEqual(await accesReglagesEnvoi(client, ADMIN, ENTREPRISE), { ok: true, companyId: ENTREPRISE });
+  // Profil introuvable ou lecture du rôle en panne : refusé.
+  assert.deepEqual(await accesReglagesEnvoi(client, "e5a36000-0000-4000-8000-00000000a00f", ENTREPRISE), { ok: false, error: REGLAGES_ADMIN_SEULEMENT });
   // Hors équipe : refusé avant même la question du rôle.
   const dehors = session([], { [ADMIN]: "admin" });
-  assert.deepEqual(await accesReglagesEnvoi(dehors.client, ADMIN, ENTREPRISE, true), { ok: false, error: ENTREPRISE_INTROUVABLE });
+  assert.deepEqual(await accesReglagesEnvoi(dehors.client, ADMIN, ENTREPRISE), { ok: false, error: ENTREPRISE_INTROUVABLE });
+});
+
+test("réglages d'envoi : enregistrer, changer et retirer passent par la règle des administrateurs, avant la clé de service", () => {
+  for (const nom of ["saveMailSettings", "deleteMailSettings"]) {
+    const corps = corpsDeLaFonction(MAIL_ACTIONS, nom);
+    // Trois arguments : l'interrupteur (allumé) s'applique ; un quatrième argument pourrait le contourner.
+    assert.match(corps, /accesReglagesEnvoi\(supabase, user\.id, companyId\)/, `${nom} : appel sans contournement`);
+    assert.ok(vientAvant(corps, "if (!acces.ok) return", "createAdminClient("), `${nom} : refus avant la clé de service`);
+  }
 });
 
 // Mot de passe gardé (champ laissé vide) : seulement avec la même connexion. Sinon la vérification enverrait le mot de passe

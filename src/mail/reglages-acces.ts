@@ -3,13 +3,13 @@ import type { Database } from "@/lib/database.types";
 import { UUID_RE } from "@/lib/validation";
 
 /**
- * Réglages d'envoi des e-mails réservés aux administrateurs (comme « Ce que voient vos clients ») : décision du patron, pas
- * encore prise. Éteint, tout membre de l'équipe les règle, comme avant.
+ * Boîte d'envoi des e-mails réservée aux administrateurs : décision du patron (17.11.2026). Enregistrer, changer et retirer
+ * la boîte exigent un administrateur ; un membre ne voit que l'adresse d'expédition (BlocEnvoi).
  */
-export const REGLAGES_ENVOI_ADMINISTRATEURS_SEULEMENT = false;
+export const REGLAGES_ENVOI_ADMINISTRATEURS_SEULEMENT = true;
 
 export const ENTREPRISE_INTROUVABLE = "Entreprise introuvable.";
-export const REGLAGES_ADMIN_SEULEMENT = "Réservé aux administrateurs.";
+export const REGLAGES_ADMIN_SEULEMENT = "Seul un administrateur peut régler la boîte d'envoi.";
 
 type Session = Pick<SupabaseClient<Database>, "from">;
 
