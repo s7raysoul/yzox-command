@@ -21,3 +21,75 @@ test("jamais touchée : date d'enregistrement exactement celle de la création, 
   assert.equal(jamaisTouchee({ ...lettre, content: { aide_memoire: null } }), false, "déjà écrite avec la consigne actuelle");
   assert.equal(REECRITE, "Réécrite avec la nouvelle mise en forme");
 });
+
+type Ligne = Record<string, unknown>;
+function faux(tables: Record<string, Ligne[]>) {
+  const ecritures: Ligne[] = [];
+  const client = {
+    from(table: string) {
+      const filtres: ((l: Ligne) => boolean)[] = [];
+      let valeurs: Ligne | null = null;
+      const champ = (l: Ligne, k: string) => (k.startsWith("result->>") ? (l.result as Ligne | null)?.[k.slice(9)] : l[k]);
+      const vises = () => (tables[table] ?? []).filter((l) => filtres.every((f) => f(l)));
+      const b = {
+        select: () => b,
+        order: () => b,
+        limit: () => b,
+        eq: (k: string, v: unknown) => (filtres.push((l) => champ(l, k) === v), b),
+        in: (k: string, v: unknown[]) => (filtres.push((l) => v.includes(l[k])), b),
+        update: (v: Ligne) => ((valeurs = v), b),
+        maybeSingle: async () => ({ data: vises()[0] ?? null, error: null }),
+        then: (r: (x: unknown) => unknown) => {
+          const v = vises();
+          if (valeurs) for (const l of v) (ecritures.push({ table, ...valeurs }), Object.assign(l, valeurs, { updated_at: "touchee" }));
+          return Promise.resolve({ data: v, error: null }).then(r);
+        },
+      };
+      return b;
+    },
+  };
+  return { client: client as never, ecritures };
+}
+
+test("D3 : une lettre postée ou au courrier à poster n'est jamais « jamais touchée »", () => {
+  assert.equal(jamaisTouchee({ ...lettre, status: "envoye", sent_at: "2026-11-12T08:00:00.000Z" }), false, "postée");
+  assert.equal(jamaisTouchee({ ...lettre, status: "pret" }), false, "au courrier à poster (prête, par la poste)");
+});
+
+test("R2 : un export en Word compte comme une retouche (la date d'enregistrement est reposée) ; une lettre déjà touchée ne bouge pas", async () => {
+  const { noterExportWord } = await import("./reecriture");
+  const f = faux({ offer_drafts: [{ id: "d1", ...lettre }] });
+  await noterExportWord(f.client, "d1");
+  assert.deepEqual(f.ecritures, [{ table: "offer_drafts", status: "brouillon" }]);
+  const g = faux({ offer_drafts: [{ id: "d1", ...lettre, updated_at: "2026-11-11T00:00:00.000000+00:00" }] });
+  await noterExportWord(g.client, "d1");
+  assert.deepEqual(g.ecritures, []);
+});
+
+test("keepProject (partie pure) : rien si le geste n'a rien changé ; jamais une entreprise dont la rédaction est en cours ; seulement le plan « existe »", async () => {
+  const { entreprisesAReecrire } = await import("./reecriture");
+  const plan = new Map([["c1", "existe"], ["c2", "a_preparer"], ["c3", "existe"], ["c4", "deja_ecrit"]]);
+  assert.deepEqual(entreprisesAReecrire(["c1", "c2", "c3", "c4"], plan, new Set(["c3"]), false), ["c1"]);
+  assert.deepEqual(entreprisesAReecrire(["c1", "c2", "c3", "c4"], plan, new Set(), true), []);
+});
+
+test("lancerLesReecritures : une tâche par lettre jamais touchée (avec la date lue) ; rien pour une lettre touchée ou en rédaction", async () => {
+  const { lancerLesReecritures } = await import("./reecriture");
+  const f = faux({
+    offer_drafts: [
+      { ...lettre, project_id: "p1", company_id: "c1" },
+      { ...lettre, project_id: "p1", company_id: "c2", updated_at: "2026-11-11T00:00:00.000000+00:00" },
+      { ...lettre, project_id: "p1", company_id: "c3" },
+    ],
+  });
+  const lances: unknown[] = [];
+  assert.equal(await lancerLesReecritures(f.client, "p1", ["c1", "c2", "c3"], async (p) => void lances.push(p), new Set(["c3"])), 1);
+  assert.deepEqual(lances, [{ projectId: "p1", companyId: "c1", reecrire: true, lu: LE }]);
+});
+
+test("lireReecriture : la dernière tâche terminée qui a réécrit cette lettre ; aucune : null", async () => {
+  const { lireReecriture } = await import("./reecriture");
+  const f = faux({ jobs: [{ type: "draft", status: "done", result: { lettreReecrite: "d1", reecrite: true }, finished_at: "2026-11-16T10:00:00.000Z", created_at: "2026-11-16T09:59:00.000Z" }] });
+  assert.deepEqual(await lireReecriture(f.client, "d1"), { le: "2026-11-16T10:00:00.000Z" });
+  assert.equal(await lireReecriture(f.client, "d2"), null);
+});

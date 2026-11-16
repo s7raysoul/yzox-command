@@ -38,7 +38,7 @@ type Payload = {
    */
   nouveau?: boolean;
   /**
-   * « draft » lancée par « Garder » pour réécrire une lettre jamais relue de l'ancienne version (lu : sa date d'enregistrement
+   * « draft » lancée par « Garder » pour réécrire une lettre jamais modifiée de l'ancienne version (lu : sa date d'enregistrement
    * au geste) : seulement si elle n'a toujours pas été touchée, et si le chantier est encore gardé pour l'entreprise.
    */
   reecrire?: boolean;
@@ -132,7 +132,7 @@ export async function executeJob(
           result = { projectId: payload.projectId, companyId: payload.companyId, ...(skipped ? { skipped: true } : {}), ...(id ? { draftId: id } : {}) };
           break;
         }
-        // « Garder » d'une lettre jamais relue de l'ancienne version : réécrite une fois avec la consigne actuelle. Le résultat la
+        // « Garder » d'une lettre jamais modifiée de l'ancienne version : réécrite une fois avec la consigne actuelle. Le résultat la
         // nomme lettreReecrite (jamais draftId : « Annuler » ne retire que les lettres nées d'un « Garder », pas celle-ci).
         if (payload.reecrire) {
           const lu = typeof payload.lu === "string" ? payload.lu : "";

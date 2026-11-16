@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 
-// Les lettres jamais relues de l'ancienne version, réécrites au moment du « Garder » (décision du patron du 16.11.2026, « La
+// Les lettres jamais modifiées de l'ancienne version, réécrites au moment du « Garder » (décision du patron du 16.11.2026, « La
 // réécrire à ce moment-là »), sans Next : la règle qui dit qu'une lettre n'a jamais été touchée, à coup sûr ; dans le doute,
 // elle n'est pas réécrite.
 //
@@ -66,4 +66,49 @@ export async function lireReecriture(supabase: SupabaseClient<Database>, draftId
     .maybeSingle();
   if (error || !data) return null;
   return { le: data.finished_at ?? data.created_at };
+}
+
+/**
+ * Un export en Word compte comme une retouche (relecture du 16.11.2026, R2) : la lettre exportée a peut-être été envoyée ou
+ * imprimée à la main, elle n'est plus jamais réécrite. L'export n'écrit rien d'autre ; en attendant une colonne de la base
+ * (exportee_le), une écriture sans changement fait reposer par la base sa date d'enregistrement (elle n'est plus égale à sa
+ * création). Seulement pour une lettre encore jamais touchée, à la date lue.
+ */
+export async function noterExportWord(supabase: SupabaseClient<Database>, draftId: string): Promise<void> {
+  const { data } = await supabase.from("offer_drafts").select("*").eq("id", draftId).maybeSingle();
+  if (!data || !jamaisTouchee(data)) return;
+  await supabase.from("offer_drafts").update({ status: data.status }).eq("id", draftId).eq("updated_at", data.updated_at);
+}
+
+/** Les entreprises dont la lettre (plan « existe ») est à regarder pour une réécriture : ni geste inchangé, ni rédaction en cours. */
+export function entreprisesAReecrire(ids: readonly string[], plan: ReadonlyMap<string, string>, redigees: ReadonlySet<string>, inchange: boolean): string[] {
+  if (inchange) return [];
+  return ids.filter((id) => plan.get(id) === "existe" && !redigees.has(id));
+}
+
+/**
+ * Lance la réécriture (tâche « draft », reecrire, avec la date d'enregistrement lue) des lettres jamais touchées de ces
+ * entreprises sur ce chantier ; une lecture manquée : rien. lancer : startJob (les tests en passent un faux). Rend le nombre lancé.
+ */
+export async function lancerLesReecritures(
+  supabase: SupabaseClient<Database>,
+  projectId: string,
+  companyIds: readonly string[],
+  lancer: (payload: { projectId: string; companyId: string; reecrire: true; lu: string }) => Promise<unknown>,
+  redigees: ReadonlySet<string> = new Set(),
+): Promise<number> {
+  if (companyIds.length === 0) return 0;
+  const { data, error } = await supabase.from("offer_drafts").select("*").eq("project_id", projectId).in("company_id", [...companyIds]);
+  if (error) return 0;
+  let n = 0;
+  for (const b of data ?? []) {
+    if (!jamaisTouchee(b) || redigees.has(b.company_id)) continue;
+    try {
+      await lancer({ projectId, companyId: b.company_id, reecrire: true, lu: b.updated_at });
+      n++;
+    } catch (e) {
+      console.error("Garder : réécriture de la lettre impossible", { projectId, companyId: b.company_id, erreur: (e as Error).message });
+    }
+  }
+  return n;
 }
