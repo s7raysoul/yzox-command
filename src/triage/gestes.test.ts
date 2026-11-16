@@ -139,8 +139,63 @@ test("sans écraser (270000) : p_sans_ecraser passe ; ecrites et laissees revien
   assert.equal("p_sans_ecraser" in seule.appels[0].args, false);
 });
 
-test("sans écraser seulement quand le geste vise plusieurs entreprises", async () => {
-  const { sansEcraserPour } = await import("./gestes");
-  assert.equal(sansEcraserPour([A]), false);
-  assert.equal(sansEcraserPour([A, B]), true);
+test("sans écraser selon ce que dit l'écran, jamais selon le nombre d'entreprises ; absent : vrai", async () => {
+  const { sansEcraserDe } = await import("./gestes");
+  assert.equal(sansEcraserDe(undefined), true);
+  assert.equal(sansEcraserDe({}), true);
+  assert.equal(sansEcraserDe({ sansEcraser: true }), true);
+  assert.equal(sansEcraserDe({ sansEcraser: false }), false);
+  // Une valeur qui n'est pas exactement « faux » (venue du navigateur) : le côté sûr.
+  assert.equal(sansEcraserDe({ sansEcraser: "non" as never }), true);
+});
+
+test("« Toutes » avec une seule entreprise visée qui a décidé entre-temps : laissée, rien d'écrit, « avait déjà décidé »", async () => {
+  const { sansEcraserDe, texteToutLaisse } = await import("./gestes");
+  // L'écran en « Toutes » n'envoie qu'une entreprise (la seule encore à décider sur sa ligne figée) ; elle a été gardée ailleurs.
+  const base = client({ data: { geste: null, decided_at: null, inchange: false, lignes: [], ecrites: [], laissees: [A] } });
+  const r = await deciderTri(base.c, { projectId: P, companyIds: [A], decision: "ecarter", reason: "trop_loin", sansEcraser: sansEcraserDe(undefined) });
+  assert.deepEqual(base.appels[0].args, { p_project_id: P, p_company_ids: [A], p_decision: "ecarter", p_reason: "trop_loin", p_sans_ecraser: true });
+  assert.deepEqual(r, { ok: true, toutLaisse: true, laissees: [A] });
+  assert.equal(texteToutLaisse(1, ["Plâtrerie"]), "Plâtrerie avait déjà décidé : rien n'a changé.");
+  assert.equal(texteToutLaisse(3, []), "Toutes avaient déjà décidé : rien n'a changé.");
+  // Entreprise choisie, ou « Changer » (sansEcraser faux) : comme avant, la décision est remplacée (pas de p_sans_ecraser).
+  for (const options of [{ sansEcraser: false }, { sansEcraser: false, vue: { entreprise: A, decision: "garder" } }]) {
+    const choisie = client({ data: { geste: G, decided_at: "x", lignes: [{ company_id: A, decision: "ecarter" }] } });
+    const e = await deciderTri(choisie.c, { projectId: P, companyIds: [A], decision: "ecarter", reason: "trop_loin", sansEcraser: sansEcraserDe(options) });
+    assert.equal("p_sans_ecraser" in choisie.appels[0].args, false);
+    assert.ok(e.ok && !("toutLaisse" in e) && e.geste === G);
+  }
+});
+
+test("entreprise choisie sur une vue périmée : refusé si sa décision a changé depuis la lecture de l'écran", async () => {
+  const { refusVuePerimee, DECIDE_ENTRE_TEMPS } = await import("./gestes");
+  const lecture = (ligne: unknown, echu = false) => {
+    const appels: string[] = [];
+    return {
+      appels,
+      c: { rpc: async (nom: string) => (appels.push(nom), nom === "tri_decision_de" ? { data: ligne ? [ligne] : [], error: null } : { data: echu, error: null }) } as never,
+    };
+  };
+  // L'écran avait lu « aucune » ; elle a été gardée entre-temps : refusé.
+  assert.equal(await refusVuePerimee(lecture({ decision: "garder" }).c, P, { sansEcraser: false, vue: { entreprise: A, decision: null } }), DECIDE_ENTRE_TEMPS);
+  // Même décision qu'à la lecture : rien ne s'y oppose.
+  assert.equal(await refusVuePerimee(lecture({ decision: "garder" }).c, P, { sansEcraser: false, vue: { entreprise: A, decision: "garder" } }), null);
+  // Un « plus tard » échu vaut « aucune ».
+  assert.equal(await refusVuePerimee(lecture({ decision: "plus_tard", snooze_until: "2026-11-01" }, true).c, P, { sansEcraser: false, vue: { entreprise: A, decision: null } }), null);
+  // Sans écraser, ou sans vue : rien n'est lu.
+  const rien = lecture({ decision: "garder" });
+  assert.equal(await refusVuePerimee(rien.c, P, { vue: { entreprise: A, decision: null } }), null);
+  assert.equal(await refusVuePerimee(rien.c, P, { sansEcraser: false }), null);
+  assert.deepEqual(rien.appels, []);
+  assert.equal(await refusVuePerimee(rien.c, P, { sansEcraser: false, vue: { entreprise: "x", decision: null } }), "Entreprise introuvable.");
+});
+
+test("les trois actions de geste prennent la protection de l'écran (sansEcraserDe), jamais le nombre d'entreprises", async () => {
+  const { readFileSync } = await import("node:fs");
+  const actions = readFileSync("src/app/(app)/(coque)/tri/actions.ts", "utf8");
+  assert.equal(actions.match(/sansEcraser: sansEcraserDe\(options\)/g)?.length, 3);
+  assert.equal(actions.match(/await refusVuePerimee\(supabase, projectId, options\)/g)?.length, 3);
+  assert.doesNotMatch(actions, /length > 1/);
+  const decisions = readFileSync("src/app/(app)/_decisions/actions.ts", "utf8");
+  assert.match(decisions, /keepProject\(projectId, ids, options\)/);
 });

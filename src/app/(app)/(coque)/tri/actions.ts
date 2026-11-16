@@ -9,7 +9,19 @@ import type { Database } from "@/lib/database.types";
 import { clockLabel, todayZurich, zurichNowTime } from "@/lib/format";
 import { UUID_RE, isIsoDay } from "@/lib/validation";
 import { phraseErreurTri } from "@/triage/erreurs";
-import { annulerGesteTri, deciderTri, mettreDeCoteTri, retirerDecisionTri, sansEcraserPour, texteLettresRendues, TOUTES_AVAIENT_DECIDE, type Decide } from "@/triage/gestes";
+import {
+  annulerGesteTri,
+  deciderTri,
+  mettreDeCoteTri,
+  refusVuePerimee,
+  retirerDecisionTri,
+  sansEcraserDe,
+  texteLettresRendues,
+  texteToutLaisse,
+  type Decide,
+  type OptionsGeste,
+} from "@/triage/gestes";
+import { shortCompanyName } from "@/app/(app)/tri/labels";
 import { messageAnnulation, messageVisa } from "@/triage/liasses";
 import { decisionPour, type LigneTri } from "@/triage/decisions-lues";
 import { depuisDeLaChaine, lettresDuGarder, planLettres, redactionsEnCours, resumeLettres, type Reprise } from "@/triage/lettres";
@@ -148,6 +160,20 @@ async function concurrentNotice(supabase: Client, r: Decide, userId: string) {
   return `Déjà trié par ${firstName || "un autre membre"} à ${clockLabel(zurichNowTime(new Date(autre.decidedAt!)))}.`;
 }
 
+/**
+ * Rien n'a été écrit : toutes les entreprises visées avaient déjà décidé (sans écraser). « Plâtrerie avait déjà décidé : rien
+ * n'a changé. » pour une seule entreprise visée, « Toutes avaient déjà décidé : rien n'a changé. » sinon ; pas d'« Annuler ».
+ */
+async function toutLaisse(supabase: Client, projectId: string, visees: readonly string[], laissees: string[]): Promise<TriageResult> {
+  revalidateTriage(projectId);
+  let noms: string[] = [];
+  if (visees.length === 1) {
+    const { data } = await supabase.from("companies").select("name").in("id", laissees);
+    noms = (data ?? []).map((c) => shortCompanyName(c.name));
+  }
+  return { entreprises: [], ecrites: [], laissees, message: texteToutLaisse(visees.length, noms) };
+}
+
 /** L'annulation de départ d'un geste écrit. */
 function undoDe(projectId: string, r: Decide): TriageUndo {
   return { projectId, geste: r.geste, writtenAt: r.decidedAt, repris: [], shelvedContact: null };
@@ -160,7 +186,7 @@ function undoDe(projectId: string, r: Decide): TriageUndo {
  * retrouve, celle qui a déjà écrit n'écrit pas une seconde fois, et une entreprise déjà couverte par un ancien message commun
  * encore à envoyer n'a pas de seconde lettre.
  */
-export async function keepProject(projectId: string, companyIds: string[]): Promise<TriageResult> {
+export async function keepProject(projectId: string, companyIds: string[], options?: OptionsGeste): Promise<TriageResult> {
   const { supabase, user } = await requireUser();
   if (typeof projectId !== "string" || !UUID_RE.test(projectId)) return { error: "Projet introuvable." };
   const choix = await entreprisesDuGeste(supabase, Array.isArray(companyIds) ? companyIds : []);
@@ -169,12 +195,11 @@ export async function keepProject(projectId: string, companyIds: string[]): Prom
   const project = await readProject(supabase, projectId);
   if (!project) return { error: "Projet introuvable." };
 
-  const d = await deciderTri(supabase, { projectId, companyIds: choix.ids, decision: "garder", sansEcraser: sansEcraserPour(choix.ids) });
+  const perimee = await refusVuePerimee(supabase, projectId, options);
+  if (perimee) return { error: perimee };
+  const d = await deciderTri(supabase, { projectId, companyIds: choix.ids, decision: "garder", sansEcraser: sansEcraserDe(options) });
   if (!d.ok) return { error: d.error };
-  if ("toutLaisse" in d) {
-    revalidateTriage(projectId);
-    return { entreprises: [], ecrites: [], laissees: d.laissees, message: TOUTES_AVAIENT_DECIDE };
-  }
+  if ("toutLaisse" in d) return toutLaisse(supabase, projectId, choix.ids, d.laissees);
   const r = d;
   // Les lettres ne se rédigent que pour les entreprises écrites.
   const ids = r.ecrites;
@@ -267,7 +292,13 @@ async function shelveContact(supabase: Client, projectId: string, ids: readonly 
  * sur ce chantier passent à « ignore » (la base s'en charge et les rend à l'annulation), comme un ancien message commun encore
  * modifiable dont toutes les entreprises sont écartées.
  */
-export async function discardProject(projectId: string, reason: TriageReason, note: string | null, companyIds: string[] | ToutLeGroupe): Promise<TriageResult> {
+export async function discardProject(
+  projectId: string,
+  reason: TriageReason,
+  note: string | null,
+  companyIds: string[] | ToutLeGroupe,
+  options?: OptionsGeste,
+): Promise<TriageResult> {
   const { supabase, user } = await requireUser();
   if (typeof projectId !== "string" || !UUID_RE.test(projectId)) return { error: "Projet introuvable." };
   if (!Object.hasOwn(REASON_LABELS, reason)) return { error: "Choisissez un motif." };
@@ -276,12 +307,11 @@ export async function discardProject(projectId: string, reason: TriageReason, no
   const choix = await entreprisesDuGeste(supabase, companyIds);
   if ("error" in choix) return { error: choix.error };
 
-  const r = await deciderTri(supabase, { projectId, companyIds: choix.ids, decision: "ecarter", reason, note: text || null, sansEcraser: sansEcraserPour(choix.ids) });
+  const perimee = await refusVuePerimee(supabase, projectId, options);
+  if (perimee) return { error: perimee };
+  const r = await deciderTri(supabase, { projectId, companyIds: choix.ids, decision: "ecarter", reason, note: text || null, sansEcraser: sansEcraserDe(options) });
   if (!r.ok) return { error: r.error };
-  if ("toutLaisse" in r) {
-    revalidateTriage(projectId);
-    return { entreprises: [], ecrites: [], laissees: r.laissees, message: TOUTES_AVAIENT_DECIDE };
-  }
+  if ("toutLaisse" in r) return toutLaisse(supabase, projectId, choix.ids, r.laissees);
   const undo = undoDe(projectId, r);
   const notice = await concurrentNotice(supabase, r, user.id);
   // Le message commun n'est mis de côté que si toutes ses entreprises sont parmi celles écrites.
@@ -292,7 +322,12 @@ export async function discardProject(projectId: string, reason: TriageReason, no
 }
 
 /** « Plus tard » : à une date (de demain à +180 jours) ou, pour Vaud, quand le permis sera délivré ; pour ces entreprises (ou « tout_le_groupe »). */
-export async function snoozeProject(projectId: string, { until, permit }: { until?: string; permit?: boolean }, companyIds: string[] | ToutLeGroupe): Promise<TriageResult> {
+export async function snoozeProject(
+  projectId: string,
+  { until, permit }: { until?: string; permit?: boolean },
+  companyIds: string[] | ToutLeGroupe,
+  options?: OptionsGeste,
+): Promise<TriageResult> {
   const { supabase, user } = await requireUser();
   if (typeof projectId !== "string" || !UUID_RE.test(projectId)) return { error: "Projet introuvable." };
   const today = todayZurich();
@@ -303,19 +338,18 @@ export async function snoozeProject(projectId: string, { until, permit }: { unti
   const choix = await entreprisesDuGeste(supabase, companyIds);
   if ("error" in choix) return { error: choix.error };
 
+  const perimee = await refusVuePerimee(supabase, projectId, options);
+  if (perimee) return { error: perimee };
   const r = await deciderTri(supabase, {
     projectId,
     companyIds: choix.ids,
     decision: "plus_tard",
     snoozeUntil: day,
     permit: permit === true,
-    sansEcraser: sansEcraserPour(choix.ids),
+    sansEcraser: sansEcraserDe(options),
   });
   if (!r.ok) return { error: r.error };
-  if ("toutLaisse" in r) {
-    revalidateTriage(projectId);
-    return { entreprises: [], ecrites: [], laissees: r.laissees, message: TOUTES_AVAIENT_DECIDE };
-  }
+  if ("toutLaisse" in r) return toutLaisse(supabase, projectId, choix.ids, r.laissees);
   const undo = undoDe(projectId, r);
   const notice = await concurrentNotice(supabase, r, user.id);
   // Un message commun encore ouvert est mis de côté, comme en écartant : sinon le chantier ne reviendrait jamais dans le tri.
