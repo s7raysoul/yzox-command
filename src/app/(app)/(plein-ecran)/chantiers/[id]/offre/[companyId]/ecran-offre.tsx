@@ -93,6 +93,9 @@ export type DonneesOffre = {
   /** Des questions, mais pas d'adresse d'envoi enregistrée pour cette offre. */
   questionsSansAdresse: boolean;
   wordHref: string | null;
+  /** Les autres textes de l'offre (étape 14) et les passages à compléter de tous ses textes (passagesDeLOffre). */
+  textes: { approach: string; references_intro: string; pieces: string[] };
+  passages: { total: number; parChamp: Partial<Record<string, number>> };
   prixBibliotheque: number;
   today: string;
 };
@@ -133,7 +136,7 @@ export function EcranOffre({
   const [retrait, setRetrait] = useState(false);
   const [trou, setTrou] = useState<Trou | null>(null);
   const [pending, startTransition] = useTransition();
-  const reste = d.reste ? texteReste(d.reste.prix, d.reste.pieces, d.trous.length) : null;
+  const reste = d.reste ? texteReste(d.reste.prix, d.reste.pieces, d.passages.total, "à compléter") : null;
 
   function confirmerDepot() {
     if (!d.draftId) return;
@@ -392,7 +395,7 @@ function bordereauARemplir(d: DonneesOffre) {
 }
 
 function BoutonDepot({ d, onClick }: { d: DonneesOffre; onClick: () => void }) {
-  const reste = d.reste ? texteReste(d.reste.prix, d.reste.pieces, d.trous.length) : null;
+  const reste = d.reste ? texteReste(d.reste.prix, d.reste.pieces, d.passages.total, "à compléter") : null;
   // Un seul bouton principal à la fois (étape 14, point 7) : « J'ai déposé l'offre » ne l'est qu'une fois le bordereau
   // téléchargé (ou quand il n'y a rien à remplir) ; avant, c'est « Remplir le bordereau ».
   const telecharge = useBordereauTelecharge(d.bordereau?.id ?? null);
@@ -731,19 +734,50 @@ function CartePieces({ d }: { d: DonneesOffre }) {
   );
 }
 
+/** Les autres textes de l'offre, en une ligne chacun, avec leurs passages à compléter (étape 14). */
+function AutresTextes({ d }: { d: DonneesOffre }) {
+  const p = d.passages.parChamp;
+  const lignes = [
+    { nom: "Organisation et méthodologie", vide: !d.textes.approach.trim(), n: p.approach },
+    { nom: "Références", vide: !d.textes.references_intro.trim(), n: p.references_intro },
+    { nom: "Pièces à joindre", vide: d.textes.pieces.length === 0, n: p.documents_checklist },
+    { nom: "Questions à l'adjudicateur", vide: d.questions.length === 0, n: p.questions },
+  ].filter((l) => !l.vide || l.n);
+  if (lignes.length === 0) return null;
+  return (
+    <ul className="mt-3 border-t border-filet pt-2">
+      {lignes.map((l) => (
+        <li key={l.nom} className="flex min-h-10 items-center gap-2 text-courant">
+          <span className="min-w-0 flex-1">{l.nom}</span>
+          <CompteDuChamp n={l.n} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Le compte des passages d'un texte de l'offre, dit à côté de son nom (« 2 à compléter »). */
+function CompteDuChamp({ n }: { n: number | undefined }) {
+  return n ? <Pastille ton="presse">{`${n} à compléter`}</Pastille> : null;
+}
+
 /**
- * « Corriger le texte » de la lettre d'accompagnement, sur place (étape 14, G2) : l'état de l'offre relu à l'ouverture
- * (lireEtatDeLaLettre), le seul texte corrigé enregistré (saveDraft, intent « save » : ni statut ni destinataire). Les passages
- * entre crochets restent à compléter : le compte vient ensuite de la base, comme partout.
+ * « Corriger le texte » de l'offre, sur place (étape 14, G2) : tous ses textes, avec le compte de leurs passages à compléter
+ * (passagesDeLOffre, le même que la base) : la lettre, la méthodologie, les références, les questions (une par ligne). Les
+ * pièces à joindre se lisent ici et se corrigent dans l'éditeur complet (saveDraft ne les écrit pas). L'état de l'offre relu à
+ * l'enregistrement (lireEtatDeLaLettre), seuls les textes changés envoyés (saveDraft, intent « save » : ni statut ni destinataire).
  */
-function CorrigerLettreOffre({ draftId, texte, onFermer }: { draftId: string; texte: string; onFermer: () => void }) {
+function CorrigerOffre({ d, draftId, onFermer }: { d: DonneesOffre; draftId: string; onFermer: () => void }) {
   const router = useRouter();
   const montrer = useMessage();
-  const [valeur, setValeur] = useState(texte);
+  const avant = { cover_letter: d.lettre, approach: d.textes.approach, references_intro: d.textes.references_intro, questions: d.questions.join("\n") };
+  const [valeurs, setValeurs] = useState(avant);
   const [erreur, setErreur] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const p = d.passages.parChamp;
   function enregistrer() {
-    if (valeur.trim() === texte.trim()) {
+    const changes = Object.fromEntries(Object.entries(valeurs).filter(([cle, v]) => v.trim() !== avant[cle as keyof typeof avant].trim()));
+    if (Object.keys(changes).length === 0) {
       onFermer();
       return;
     }
@@ -756,7 +790,7 @@ function CorrigerLettreOffre({ draftId, texte, onFermer }: { draftId: string; te
           setErreur(lu.error);
           return;
         }
-        r = await saveDraft(draftId, null, formulaireCorrection(lu, { cover_letter: valeur }));
+        r = await saveDraft(draftId, null, formulaireCorrection(lu, changes));
       } catch {
         r = { error: "Pas de réseau : rien n'a été enregistré. Réessayez." };
       }
@@ -769,19 +803,51 @@ function CorrigerLettreOffre({ draftId, texte, onFermer }: { draftId: string; te
       router.refresh();
     });
   }
-  return (
-    <div className="flex flex-col gap-2">
-      <p className="text-second text-encre-2">Corrigez directement : les passages entre crochets restent à compléter. Rien ne part en enregistrant.</p>
-      <label htmlFor="corriger-lettre-offre" className="px-1 text-second font-semibold text-encre-2">
-        La lettre d&apos;accompagnement
+  const zone = (cle: keyof typeof avant, label: string, n: number | undefined, aide?: string) => (
+    <div className="flex flex-col gap-1">
+      <label htmlFor={`corriger-${cle}`} className="flex items-center gap-2 px-1 text-second font-semibold text-encre-2">
+        <span className="min-w-0 flex-1">{label}</span>
+        <CompteDuChamp n={n} />
       </label>
+      {aide && <p className="px-1 text-second text-encre-2">{aide}</p>}
       <textarea
-        id="corriger-lettre-offre"
-        value={valeur}
-        rows={Math.min(24, Math.max(8, valeur.split("\n").length + 2))}
-        onChange={(e) => setValeur(e.target.value)}
+        id={`corriger-${cle}`}
+        value={valeurs[cle]}
+        rows={Math.min(20, Math.max(cle === "cover_letter" ? 8 : 3, valeurs[cle].split("\n").length + 1))}
+        onChange={(e) => setValeurs({ ...valeurs, [cle]: e.target.value })}
         className="w-full rounded-[14px] border-[1.5px] border-filet-fort bg-carte px-3.5 py-3 text-[17px] leading-relaxed text-encre [field-sizing:content] focus:border-action focus:outline-none"
       />
+    </div>
+  );
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-second text-encre-2">
+        {d.passages.total > 0
+          ? `${d.passages.total} ${d.passages.total > 1 ? "passages" : "passage"} entre crochets à compléter dans l'offre. Rien ne part en enregistrant.`
+          : "Corrigez directement. Rien ne part en enregistrant."}
+      </p>
+      {zone("cover_letter", "La lettre d'accompagnement", p.cover_letter)}
+      {zone("approach", "Organisation et méthodologie", p.approach)}
+      {zone("references_intro", "Références", p.references_intro)}
+      {zone("questions", "Questions à l'adjudicateur", p.questions, "Une question par ligne.")}
+      {d.textes.pieces.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <p className="flex items-center gap-2 px-1 text-second font-semibold text-encre-2">
+            <span className="min-w-0 flex-1">Pièces à joindre</span>
+            <CompteDuChamp n={p.documents_checklist} />
+          </p>
+          <ul className="list-disc pl-6 text-courant">
+            {d.textes.pieces.map((x, i) => (
+              <li key={i}>{x}</li>
+            ))}
+          </ul>
+          {p.documents_checklist ? (
+            <Link href={d.ancienHref} className="inline-flex min-h-12 items-center px-1 text-courant font-bold text-action-texte hover:underline">
+              Corriger les pièces dans l&apos;éditeur complet
+            </Link>
+          ) : null}
+        </div>
+      )}
       {erreur && (
         <p role="alert" className="rounded-tuile bg-presse-fond px-4 py-2.5 text-courant font-semibold text-presse">
           {erreur}
@@ -789,7 +855,7 @@ function CorrigerLettreOffre({ draftId, texte, onFermer }: { draftId: string; te
       )}
       <div className="flex flex-col gap-2 sm:flex-row">
         <Bouton icone={Check} onClick={enregistrer} enCours={pending}>
-          Enregistrer le texte
+          Enregistrer les textes
         </Bouton>
         <Bouton variante="secondaire" onClick={onFermer} disabled={pending}>
           Annuler
@@ -801,21 +867,22 @@ function CorrigerLettreOffre({ draftId, texte, onFermer }: { draftId: string; te
 
 /** La lettre d'accompagnement et les questions à l'adjudicateur, repliées ; les questions ne partent que sur un geste confirmé. */
 function CarteLettreEtQuestions({ d, onTrou, onEnvoyer, onMessagerie }: { d: DonneesOffre; onTrou: (t: Trou) => void; onEnvoyer: () => void; onMessagerie: () => void }) {
-  const n = d.trous.length;
+  // Le même compte que l'ancien « Remplir les trous » : tous les textes de l'offre (étape 14), pas seulement la lettre.
+  const n = d.passages.total;
   const [corriger, setCorriger] = useState(false);
   return (
     <>
       {/* Ouverte d'office tant qu'un passage reste à compléter : il est surligné et se complète d'un appui (G9). */}
       <details open={n > 0 || undefined} className="group/repli rounded-carte bg-carte shadow-carte">
         <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 px-[18px] py-3 text-titre-carte font-bold [&::-webkit-details-marker]:hidden">
-          <span className="min-w-0 flex-1">La lettre d&apos;accompagnement</span>
+          <span className="min-w-0 flex-1">Les textes de l&apos;offre</span>
           {n > 0 && <Pastille ton="presse">{`${n} à compléter`}</Pastille>}
           <ChevronDown aria-hidden className="size-5 shrink-0 text-encre-2 transition-transform group-open/repli:rotate-180" />
         </summary>
         <div className="px-[18px] pb-3">
           {/* Corriger le texte sur place, comme la lettre (étape 14, G2) : l'ancien éditeur reste dans « Plus ». */}
           {corriger && d.draftId ? (
-            <CorrigerLettreOffre draftId={d.draftId} texte={d.lettre} onFermer={() => setCorriger(false)} />
+            <CorrigerOffre d={d} draftId={d.draftId} onFermer={() => setCorriger(false)} />
           ) : d.lettre.trim() ? (
             <div className="text-courant leading-[1.7]">
               <CarteCtx value={new Set()}>
@@ -825,6 +892,8 @@ function CarteLettreEtQuestions({ d, onTrou, onEnvoyer, onMessagerie }: { d: Don
           ) : (
             <p className="text-courant text-encre-2">Pas encore écrite.</p>
           )}
+          {/* Les autres textes de l'offre et leurs passages à compléter (le même compte que la base), sous la lettre. */}
+          {!corriger && <AutresTextes d={d} />}
           {d.draftId && !d.depot && !corriger && (
             <button type="button" onClick={() => setCorriger(true)} className="inline-flex min-h-12 items-center gap-2 text-courant font-bold text-action-texte hover:underline">
               <PenLine aria-hidden className="size-5" />

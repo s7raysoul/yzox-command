@@ -26,7 +26,7 @@ import { EstimateTable, type EstimateRow } from "@/app/(app)/(coque)/projets/[id
 import { EstimateUpload } from "@/app/(app)/(coque)/projets/[id]/estimate-upload";
 import type { AttestationVue } from "@/app/(app)/_offre/attestations";
 import { etatAttestation } from "@/offres/bordereau";
-import { lireTrou, type Trou } from "@/offers/holes";
+import { lireTrou, passagesDeLOffre, type Trou } from "@/offers/holes";
 import { EcranOffre, type DonneesOffre } from "./ecran-offre";
 
 // « L'offre » (lot 4, captures 22 à 27 de la maquette validée ; décisions du patron du 16.11.2026) : au même endroit et avec la
@@ -205,6 +205,14 @@ export default async function OffrePage({ params, searchParams }: Params) {
     ),
     references: (references ?? []).map((r) => ({ id: r.id, objet: r.objet, detail: [r.maitre_ouvrage, r.lieu, r.annee, r.volume].filter(Boolean).join(" · ") })),
     lettre: contenu?.cover_letter ?? "",
+    // Tous les textes de l'offre et leurs passages à compléter, comptés comme la base (passagesDeLOffre du développeur) :
+    // la lettre, la méthodologie, les références, les pièces à joindre et les questions (étape 14).
+    textes: {
+      approach: contenu?.approach ?? "",
+      references_intro: contenu?.references_intro ?? "",
+      pieces: (contenu?.documents_checklist ?? []).map((x) => x.item).filter((x): x is string => typeof x === "string"),
+    },
+    passages: draft ? passagesDeLOffre(draft.content) : { total: 0, parChamp: {} },
     trous,
     valeursFiche: { signatory_name: company.signatory_name, phone: company.phone, email: company.email, base_locality: company.base_locality },
     connu: { localite: company.base_locality, telephone: company.phone, email: company.email, signataire: company.signatory_name, fonction: company.signatory_role },

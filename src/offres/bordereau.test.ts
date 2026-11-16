@@ -43,3 +43,12 @@ test("étape 14 (11) : « ajouter » pour un fichier, « déposer » gardé pour
   assert.match(gesteBordereau("a_relancer") ?? "", /^Ajoutez de nouveau/);
   assert.doesNotMatch(gesteBordereau("non_remplissable") ?? "", /déposez/i);
 });
+
+test("étape 14 : l'offre compte les passages de tous ses textes (« 6 passages à compléter »)", async () => {
+  const { texteReste } = await import("./bordereau");
+  const { passagesDeLOffre } = await import("@/offers/holes");
+  const p = passagesDeLOffre({ cover_letter: "Nous avons [à compléter : x] et [à compléter : y].", approach: "[à compléter : méthode]", questions: ["[à compléter : q]"] });
+  assert.equal(p.total, 4);
+  assert.equal(texteReste(2, 0, p.total, "à compléter"), "2 prix et 4 passages à compléter");
+  assert.equal(texteReste(0, 0, 1), "1 passage dans la lettre");
+});

@@ -55,12 +55,12 @@ export function resumeBordereau(postes: readonly PosteVu[], total: number | null
 }
 
 /** « 5 prix et 2 pièces » ; « rien » s'il ne reste rien (colonnes prix_sans_valeur et pieces_manquantes de la lecture). */
-export function texteReste(prix: number, pieces: number, passages = 0): string | null {
+export function texteReste(prix: number, pieces: number, passages = 0, ou = "dans la lettre"): string | null {
   const parts = [
     prix > 0 ? `${prix} prix` : null,
     pieces > 0 ? `${pieces} ${pieces > 1 ? "pièces" : "pièce"}` : null,
     // Les passages de la lettre d'accompagnement (G9) : « 2 prix, 4 pièces et 1 passage dans la lettre ».
-    passages > 0 ? `${passages} ${passages > 1 ? "passages" : "passage"} dans la lettre` : null,
+    passages > 0 ? `${passages} ${passages > 1 ? "passages" : "passage"} ${ou}` : null,
   ].filter((p): p is string => Boolean(p));
   if (parts.length === 0) return null;
   return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} et ${parts[parts.length - 1]}`;
