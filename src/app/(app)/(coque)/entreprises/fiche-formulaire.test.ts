@@ -82,3 +82,23 @@ test("« Annuler » sur la fiche d'une entreprise : jamais un lien vers la page 
   const creation = renderToString(createElement(CompanyForm, { action: async () => ({}), submitLabel: "Ajouter" }));
   assert.match(creation, /<a [^>]*href="\/entreprises"[^>]*>Annuler<\/a>/);
 });
+
+test("bloc administratif (#administratif) : la carte en tête, avec tout ce qu'elle porte et ce qui y manque", () => {
+  const fiche = { id: "abc", name: "Essai", cfc_codes: [], cantons: ["VD"], project_sizes: [], communes: [] } as unknown as Tables<"companies">;
+  const rendu = (manque: string | null) =>
+    renderToString(createElement(CompanyForm, { company: fiche, action: async () => ({}), submitLabel: "Enregistrer", carteHref: "/carte-entreprise/abc", carteManque: manque })).replace(/&#x27;/g, "'");
+  const bloc = (page: string) => page.slice(page.indexOf('id="administratif"'), page.indexOf('id="reglages-devis"'));
+  const avecManque = bloc(rendu("l'adresse et le téléphone"));
+  const lien = avecManque.match(/<a [^>]*data-vers-carte[^>]*>/)?.[0] ?? "";
+  assert.match(lien, /href="\/carte-entreprise\/abc"/);
+  assert.ok(avecManque.includes("Il manque l'adresse et le téléphone."));
+  // Le téléphone et l'e-mail sont dits avec la raison sociale, l'adresse et qui signe.
+  assert.ok(bloc(rendu(null)).includes("La raison sociale, l'adresse, le téléphone, l'e-mail et qui signe"));
+  // Le lien vers la carte vient avant le premier champ du bloc.
+  assert.ok(avecManque.indexOf("data-vers-carte") < avecManque.indexOf('name="uid_number"'));
+});
+
+test("« Qui peut faire quoi » : supprimer une entreprise est dit réservé aux administrateurs", () => {
+  const page = readFileSync(join(process.cwd(), "src/app/(app)/(coque)/equipe/page.tsx"), "utf8");
+  assert.match(page, /supprime une entreprise/);
+});

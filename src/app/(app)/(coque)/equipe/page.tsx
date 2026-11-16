@@ -67,7 +67,7 @@ export default async function TeamPage() {
             <ShieldCheck aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-action-texte" />
             <span className="min-w-0 text-courant">
               <span className="block font-semibold">{ROLES.admin}</span>
-              <span className="block text-second text-encre-2">Gère l&apos;équipe, la collecte du matin, le récapitulatif et le lien de l&apos;agenda.</span>
+              <span className="block text-second text-encre-2">Gère l&apos;équipe, la collecte du matin, le récapitulatif et le lien de l&apos;agenda ; supprime une entreprise.</span>
             </span>
           </li>
           <li className="flex items-start gap-3">

@@ -1,6 +1,6 @@
 "use client";
 
-import { MapPin } from "lucide-react";
+import { ChevronRight, IdCard, MapPin } from "lucide-react";
 import Link from "next/link";
 import { startTransition, useActionState, useState } from "react";
 import { Bouton } from "@/kit/bouton";
@@ -28,6 +28,8 @@ type CompanyFormProps = {
   submitLabel: string;
   /** La carte de l'entreprise (fiche existante) : ses coordonnées se changent là, un lien y mène. */
   carteHref?: string;
+  /** Ce qui manque à la carte, en mots (« l'adresse et le téléphone »), ou null quand elle est complète. */
+  carteManque?: string | null;
   /** Création : « Annuler » quitte vers cette adresse (rien n'est encore enregistré). */
   annulerHref?: string;
 };
@@ -44,6 +46,7 @@ function FormulaireFiche({
   action,
   submitLabel,
   carteHref,
+  carteManque,
   annulerHref = "/entreprises",
   annule,
   onAnnuler,
@@ -216,18 +219,28 @@ function FormulaireFiche({
 
       <Repli id="administratif" titre="Renseignements administratifs">
         <div className="space-y-4 px-[18px] pb-2">
+          {/* Les liens « compléter la fiche » des autres écrans (#administratif) visent aussi ce que porte la carte : elle vient en
+              premier, avec ce qui y manque, pour qu'on la trouve tout de suite. */}
+          {carteHref && (
+            <Link
+              href={carteHref}
+              data-vers-carte
+              className="-mx-1 flex min-h-14 items-center gap-3 rounded-champ bg-carte-2 px-3.5 py-2.5 text-courant hover:bg-filet"
+            >
+              <IdCard aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
+              <span className="min-w-0 flex-1">
+                <span className="block font-bold">Carte de l&apos;entreprise</span>
+                <span className="block text-second text-encre-2">
+                  {carteManque ? `Il manque ${carteManque}.` : "La raison sociale, l'adresse, le téléphone, l'e-mail et qui signe."}
+                </span>
+              </span>
+              <ChevronRight aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
+            </Link>
+          )}
           <p className="text-second text-encre-2">
-            Repris dans les offres, les devis et les dossiers d&apos;appel d&apos;offres.
-            {carteHref && (
-              <>
-                {" "}
-                La raison sociale, l&apos;adresse et qui signe sont sur{" "}
-                <Link href={carteHref} className="font-bold text-action-texte underline">
-                  la carte de l&apos;entreprise
-                </Link>
-                .
-              </>
-            )}
+            {carteHref
+              ? "La raison sociale, l'adresse, le téléphone, l'e-mail et qui signe se changent sur la carte. Le reste, ici : repris dans les offres, les devis et les dossiers d'appel d'offres."
+              : "Repris dans les offres, les devis et les dossiers d'appel d'offres."}
           </p>
           <Champ label="Numéro IDE" name="uid_number" defaultValue={company?.uid_number ?? ""} autoComplete="off" aide="Comme CHE-123.456.789." />
           <Champ label="Site web" name="website" defaultValue={company?.website ?? ""} inputMode="url" autoComplete="off" />
