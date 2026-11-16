@@ -345,3 +345,20 @@ test("M-4 (rel7 t1, C) : une ligne de numéros de colonne « 1 | 2 | 3 | 4 | 5 |
   assert.deepEqual(lu.positions.map((p) => p.row), [3, 4]);
   assert.deepEqual(lu.lecture.nonLus, []);
 });
+
+test("S-a (rel7 t3, N et N2) : « Fourniture | Pose » sous l'en-tête (texte sous la quantité, ou une ligne plus bas), montant =C*(E+F) → la feuille n'est pas remplie", async () => {
+  const H = ligne(1, ["Pos.", "Désignation", "Quantité", "Unité", "Prix unitaire", "", "Montant"].map((c, i) => (c ? texte(`${String.fromCharCode(65 + i)}1`, c) : "")).join(""));
+  const postes = (de: number) => [0, 1, 2, 3].map((k) => posteF(de + k, formule(`G${de + k}`, `C${de + k}*(E${de + k}+F${de + k})`))).join("");
+  const n = await remplir(F(H + ligne(2, texte("C2", "(nombre)") + texte("E2", "Fourniture") + texte("F2", "Pose")) + postes(3)));
+  const n2 = await remplir(F(H + ligne(3, texte("E3", "Fourniture") + texte("F3", "Pose")) + postes(4)));
+  for (const { r } of [n, n2]) {
+    assert.equal(r.fichier, null);
+    assert.match(r.raison ?? "", /deux prix par poste/);
+  }
+  // Sans sous-ligne du tout, la formule seule suffit : elle cite le prix et une autre case de la ligne.
+  const seule = await remplir(F(H + postes(2)));
+  assert.match(seule.r.raison ?? "", /le montant se calcule aussi avec d'autres cases de la ligne \(ligne 2 : « =C2\*\(E2\+F2\) »\)/);
+  // Une sous-ligne de monnaie (« HT », « CHF/u ») n'en est pas un.
+  const ht = await remplir(F(entete() + ligne(2, texte("E2", "HT") + texte("F2", "CHF/u")) + posteF(3, formule("F3", "C3*E3"))));
+  assert.deepEqual(ht.r.mis.map((m) => m.case), ["E3"]);
+});
