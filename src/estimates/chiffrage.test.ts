@@ -388,3 +388,21 @@ test("tour 12, point 1 : le dépôt à part est lu, gardé et devient le choix d
   assert.ok("error" in refus && /illisible/i.test(refus.error), JSON.stringify(refus));
   assert.ok(!(tables.dossier_series_choix ?? []).some((x) => x.company_id === "c3"));
 });
+
+test("M1 : un chiffrage en cours (ou un délai passé) refuse le dépôt à part avant que le choix change ; arrêté en route, il passe", async () => {
+  const { refusAvantLeDepot, DEPOT_CHIFFRAGE_EN_COURS, apresLeDepot } = await import("./reservation");
+  const { admin, tables } = await monde({ estimates: [] });
+  assert.equal(await refusAvantLeDepot(admin, P, C), null, "rien en cours : le dépôt passe");
+  const r = await reserverChiffrage(admin, P, C);
+  assert.ok("reserveLe" in r);
+  const en = Date.parse(r.reserveLe);
+  assert.equal(await refusAvantLeDepot(admin, P, C, en + 5 * 60_000), DEPOT_CHIFFRAGE_EN_COURS);
+  assert.equal((tables.dossier_series_choix ?? []).length, 0, "rien n'a été choisi");
+  // Arrêté en route (au-delà du délai de la base) : le dépôt relance pour de bon.
+  assert.equal(await refusAvantLeDepot(admin, P, C, en + 20 * 60_000), null);
+  // Le délai d'offre passé : refusé aussi, avant tout changement.
+  const passe = await monde({ estimates: [], projet: { offer_deadline: "2026-11-01T00:00:00.000Z" } });
+  assert.match((await refusAvantLeDepot(passe.admin, P, C)) ?? "", /^Le délai d'offre est passé : le chiffrage ne se relance plus\. Rien n'a été changé\.$/);
+  // Refusé après coup (deux gestes en même temps) : la série gardée et choisie, c'est dit.
+  assert.match(apresLeDepot(CHIFFRAGE_EN_COURS), /La série déposée est gardée et choisie pour cette entreprise/);
+});

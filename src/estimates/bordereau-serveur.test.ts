@@ -351,3 +351,20 @@ test("point 6 : le compte rendu se fait sans fabriquer le fichier, et dit exacte
   const blanc = await remplirDuChiffrage(client, client, ID, undefined, { fabriquer: false });
   assert.ok("rempli" in blanc && blanc.rempli.fichier === null);
 });
+
+test("M6 : le compte rendu passe aussi la garde « marque » : il ne promet jamais un fichier que le vrai remplissage refuserait", async () => {
+  const { remplirBordereau, RAISONS } = await import("./remplir");
+  const { confirmerTout } = await import("./bordereau-essai");
+  const { estimate, fichier } = await monde();
+  const lecture = estimate.lecture as never;
+  const postes = estimate.positions as never;
+  const confirmation = confirmerTout(apercuBordereau(lecture, postes), lecture);
+  // Un fichier rendu qui gagnerait une mention de l'application (simulé : la sortie en compte une de plus).
+  let n = 0;
+  const gagne = () => n++;
+  const blanc = remplirBordereau({ fichier, nom: "x.xlsx", postes, lecture, confirmation, aBlanc: true, compterMarques: gagne });
+  n = 0;
+  const vrai = remplirBordereau({ fichier, nom: "x.xlsx", postes, lecture, confirmation, compterMarques: gagne });
+  assert.deepEqual([vrai.fichier, vrai.raison], [null, RAISONS.marque]);
+  assert.deepEqual([blanc.fichier, blanc.raison, blanc.mis.length], [null, RAISONS.marque, 0], "le compte rendu dit le même refus");
+});
