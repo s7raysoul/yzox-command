@@ -483,3 +483,25 @@ test("« Corriger le texte » d'un autre écran : seulement le texte et l'état 
   const f2 = formulaire({ statut_lu: r.resultat!.lu!.statut, envoye_le: "", contenu_lu: r.resultat!.lu!.empreinte!, intent: "save", email_body: "(Essai) Encore" });
   assert.equal((await enregistrerBrouillon(fauxClient(lignes), ID, f2)).resultat?.message, "Enregistré.");
 });
+
+test("G1 : l'ancien éditeur qui efface ou change l'e-mail d'une prise de contact pose la marque du destinataire corrigé à la main ; sinon, non", async () => {
+  // Effacé : la marque est posée dans la même écriture.
+  const efface = [offre({ status: "brouillon" })];
+  assert.equal((await enregistrerBrouillon(fauxClient(efface), ID, ouvert(efface[0], { intent: "save", status: "brouillon", recipient_email: "" }))).resultat?.message, "Enregistré.");
+  assert.equal(efface[0].recipient_email, null);
+  assert.equal(typeof efface[0].destinataire_corrige_le, "string");
+  // Changé : marquée aussi.
+  const change = [offre({ status: "brouillon" })];
+  await enregistrerBrouillon(fauxClient(change), ID, ouvert(change[0], { intent: "save", status: "brouillon", recipient_email: "autre@example.invalid" }));
+  assert.deepEqual([change[0].recipient_email, typeof change[0].destinataire_corrige_le], ["autre@example.invalid", "string"]);
+  // Le même e-mail renvoyé tel quel, ou le champ absent du formulaire : rien n'est marqué.
+  const meme = [offre({ status: "brouillon" })];
+  await enregistrerBrouillon(fauxClient(meme), ID, ouvert(meme[0], { intent: "save", status: "brouillon", recipient_email: "essai@example.invalid" }));
+  const absent = [offre({ status: "brouillon" })];
+  await enregistrerBrouillon(fauxClient(absent), ID, ouvert(absent[0], { intent: "save", status: "brouillon" }));
+  assert.deepEqual([meme[0].destinataire_corrige_le, absent[0].destinataire_corrige_le], [undefined, undefined]);
+  // Point 4 : une offre aussi (même règle partout : le destinataire changé à la main ne bouge plus, « Régénérer » le garde).
+  const ao = [offre({ kind: "offre", status: "brouillon" })];
+  await enregistrerBrouillon(fauxClient(ao), ID, ouvert(ao[0], { intent: "save", status: "brouillon", recipient_email: "autre-ao@example.invalid" }));
+  assert.equal(typeof ao[0].destinataire_corrige_le, "string");
+});

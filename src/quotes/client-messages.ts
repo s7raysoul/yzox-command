@@ -6,6 +6,7 @@ import { isEmail } from "@/lib/validation";
 import { mailSettingsSummary, sendCompanyEmail } from "@/mail/send";
 import { alertTeam } from "@/push/send";
 import { ACCEPT_LINK_INVALID, quoteByToken, replacedQuoteByToken, usableQuote, type TokenQuote } from "./accept";
+import { devisPermisIci } from "./adresse-des-devis";
 import { MESSAGE_MAX, PHONE_MAX } from "./client-space-rules";
 
 // Messages du client depuis l'espace du devis (page publique) : une question, ou une demande de nouvelle version quand le
@@ -45,7 +46,8 @@ function companyName(quote: TokenQuote) {
 export async function sendClientMessage(token: string, kind: ClientMessageKind, input: { body: string; phone: string }): Promise<Result> {
   const current = await quoteByToken(token);
   const quote = current ?? (kind === "nouvelle_version" ? await replacedQuoteByToken(token) : null);
-  if (!quote) return { error: ACCEPT_LINK_INVALID };
+  // Sur l'adresse des devis d'une entreprise, seuls ses devis reçoivent un message (même règle que la page).
+  if (!quote || !(await devisPermisIci(quote.company_id))) return { error: ACCEPT_LINK_INVALID };
   // Lien d'un envoi remplacé : le devis n'est jamais lisible par ce lien, même si le nouvel envoi est encore valable.
   const usable = current ? usableQuote(quote) : null;
   if (kind === "question" && !usable) return { error: ACCEPT_LINK_INVALID };

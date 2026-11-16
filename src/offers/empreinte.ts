@@ -24,3 +24,8 @@ export function empreinteLettre(d: { content: unknown; recipient_email: string |
     .digest("hex")
     .slice(0, 32);
 }
+
+/** Deux textes de lettre (content, jsonb) sont-ils les mêmes, quel que soit l'ordre de leurs clés ? */
+export function memeTexte(a: unknown, b: unknown): boolean {
+  return stable(a) === stable(b);
+}

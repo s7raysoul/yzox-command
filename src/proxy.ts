@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { cheminDevis, ENTETE_ESPACE_CLIENT, ICONE_D_OFFICE, LIEN_INTROUVABLE } from "@/lib/chemins-client";
+import { CHEMIN_VERIFICATION, cheminDevis, ENTETE_ESPACE_CLIENT, ICONE_D_OFFICE, LIEN_INTROUVABLE, ROBOTS_CLIENT } from "@/lib/chemins-client";
+import { espaceDesEntetes } from "@/lib/hotes";
 
 // Chemins accessibles sans session, comparés exactement : chacun vérifie lui-même son accès (jeton du flux .ics).
 // Le manifeste et le service worker des alertes ne contiennent rien de privé ; le navigateur les charge sans cookies
@@ -19,11 +20,20 @@ function isPublicPath(pathname: string) {
 // statut une fois l'attente de la coque envoyée).
 const DEV_ONLY = /^\/kit(-plein-ecran)?(\/|$)/;
 
+// Images (fichiers de public/ et images sous /devis) : les mêmes extensions que le filtre du bas.
+const IMAGE = /\.(?:svg|png|jpg|jpeg|gif|webp)$/;
+
+/** Sur un hôte client, toute réponse : jamais indexée, page neutre comprise. */
+const NON_INDEXE = "noindex, nofollow";
+
 // Rafraîchit la session Supabase à chaque requête et redirige les visiteurs non connectés.
 export async function proxy(request: NextRequest) {
   // Marque des pages du client : jamais reçue du dehors, effacée avant tout autre traitement (y compris le retour de /kit).
   request.headers.delete(ENTETE_ESPACE_CLIENT);
   const { pathname } = request.nextUrl;
+  // Adresse des devis d'une entreprise (src/lib/hotes.ts) : le lien du devis et rien d'autre, avant toute autre règle.
+  // Hôte lu dans host et dans chaque valeur de x-forwarded-host : l'application seulement si toutes le disent.
+  if (espaceDesEntetes(request.headers).type === "client") return proxyClient(request, pathname);
   if (process.env.NODE_ENV === "production" && DEV_ONLY.test(pathname)) {
     return NextResponse.rewrite(new URL("/_introuvable", request.url), { request });
   }
@@ -49,6 +59,10 @@ export async function proxy(request: NextRequest) {
   if (devis.type === "page-devis" || devis.type === "fichier-devis") {
     return NextResponse.next({ request });
   }
+  // Vérification d'une adresse des devis : réponse signée, sans session ni base (src/app/verification-adresse-devis).
+  if (pathname === CHEMIN_VERIFICATION) return NextResponse.next({ request });
+  // Images de public/ : vues par le proxy pour les seuls hôtes client ; ici servies comme avant, sans session.
+  if (IMAGE.test(pathname)) return NextResponse.next({ request });
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(
@@ -88,6 +102,30 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
+/**
+ * Hôte client (adresse des devis d'une entreprise) : seuls le lien d'un devis, ses fichiers et la vérification de l'adresse
+ * passent ; tout le reste (accueil, connexion, /auth, /api, manifeste, service worker, images de public/, pages de l'équipe)
+ * reçoit la page neutre du client. Aucun appel à Supabase : aucun cookie de session n'est lu ni posé. La page et ses fichiers
+ * vérifient ensuite que le devis appartient bien à l'entreprise de ce domaine (src/quotes/adresse-des-devis.ts).
+ */
+function proxyClient(request: NextRequest, pathname: string) {
+  request.headers.set(ENTETE_ESPACE_CLIENT, "1");
+  let reponse: NextResponse;
+  if (pathname === "/robots.txt") {
+    reponse = new NextResponse(ROBOTS_CLIENT, { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600" } });
+  } else if (ICONE_D_OFFICE.test(pathname)) {
+    reponse = new NextResponse(null, { status: 404, headers: { "Cache-Control": "public, max-age=86400" } });
+  } else {
+    const devis = cheminDevis(pathname);
+    reponse =
+      devis.type === "page-devis" || devis.type === "fichier-devis" || pathname === CHEMIN_VERIFICATION
+        ? NextResponse.next({ request })
+        : NextResponse.rewrite(new URL(LIEN_INTROUVABLE, request.url), { request });
+  }
+  reponse.headers.set("X-Robots-Tag", NON_INDEXE);
+  return reponse;
+}
+
 function redirectKeepingCookies(request: NextRequest, from: NextResponse, path: string) {
   const redirect = NextResponse.redirect(new URL(path, request.url));
   for (const cookie of from.cookies.getAll()) {
@@ -97,8 +135,10 @@ function redirectKeepingCookies(request: NextRequest, from: NextResponse, path: 
 }
 
 export const config = {
-  // Exclut aussi les fonctions Netlify (/.netlify/…) : elles ont leur propre protection (JOB_SECRET). Les images sont exclues,
-  // sauf sous /devis (quelle que soit la casse : « /Devis/logo.png » mène aussi à la page neutre du client) et les icônes
-  // demandées d'office par l'iPhone (/apple-touch-icon….png : réponse vide). /apple-icon.png (l'équipe) reste un fichier.
-  matcher: ["/((?!_next/static|_next/image|\\.netlify/|(?![dD][eE][vV][iI][sS]|apple-touch-icon).*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)"],
+  // Exclut les fichiers de Next et les fonctions Netlify (/.netlify/… : elles ont leur propre protection, JOB_SECRET), et les
+  // seules photos d'ambiance (/ambiance/x.jpg : la page du client les montre, rien d'Erigo). Toutes les autres images passent
+  // par le proxy : sur un hôte client, l'icône et le logo de l'outil (public/) n'y sont jamais servis ; sur un hôte de
+  // l'application, elles sont servies comme avant, sans session. Sous /devis (quelle que soit la casse), une image mène à
+  // la page neutre du client ; les icônes demandées d'office par l'iPhone (/apple-touch-icon….png) reçoivent une réponse vide.
+  matcher: ["/((?!_next/static|_next/image|\\.netlify/|ambiance/[^/]+\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)"],
 };
