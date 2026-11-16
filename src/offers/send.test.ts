@@ -542,6 +542,11 @@ test("draftSendBlocker : une offre déposée n'est pas « écartée »", async (
   assert.equal(await draftSendBlocker(sans({ status: "pret", depose_le: "2026-11-15T10:00:00.000Z" }), "d1"), "Cette offre est déposée.");
   assert.equal(await draftSendBlocker(sans({ status: "ignore", depose_le: null }), "d1"), "Ce brouillon a été écarté.");
   assert.equal(await draftSendBlocker(sans({ status: "envoye", depose_le: null }), "d1"), "Ce brouillon est déjà parti.");
+  // Point 9 : la carte incomplète selon la base (carte_manques) retient l'envoi, dite dans ses mots.
+  const carte = {
+    rpc: async () => ({ data: [{ draft_id: "d1", company_id: "c1", project_id: "p1", kind: "prise_de_contact", missing_recipient: false, placeholders: 0, empty_text: false, window_closed_on: null, common_message: false, holes: 0, fiche_manques: 0, questions_ready: false, letter_ready: false, sendable: false, carte_manques: ["la fonction du signataire"] }], error: null }),
+  } as never;
+  assert.equal(await draftSendBlocker(carte, "d1"), "Ce brouillon ne peut plus partir : il manque la fonction du signataire sur la carte de l'entreprise.");
 });
 
 test("crochet resté dans ce qui part (« [Nom du signataire] ») : rien ne part, rien n'est réservé", async () => {

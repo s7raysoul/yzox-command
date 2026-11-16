@@ -19,11 +19,13 @@ function fauxClient(tables: Tables, avant?: (table: string, tables: Tables) => v
   let crochetFait = false;
   const client = {
     rpc(nom: string, args: Record<string, unknown>) {
-      // lettre_exportee (20261116200000) : la date du premier export, posée par la base.
-      if (nom === "lettre_exportee") {
+      // lettre_exportee_remettre (20261116230000, le serveur seulement) : la plus ancienne des deux dates, jamais une date à venir.
+      if (nom === "lettre_exportee_remettre") {
+        const le = String(args.p_le);
+        if (!(Date.parse(le) <= Date.now())) return Promise.resolve({ data: null, error: { code: "22023", message: "date à venir" } });
         const d = (tables.offer_drafts ?? []).find((l) => l.id === args.p_draft);
-        if (d && !d.exportee_le) d.exportee_le = "2026-11-15T10:00:00.000Z";
-        gestes.push(`export:${String(args.p_draft)}`);
+        if (d) d.exportee_le = d.exportee_le && String(d.exportee_le) < le ? d.exportee_le : le;
+        gestes.push(`export:${String(args.p_draft)}:${le}`);
         return Promise.resolve({ data: { draft: args.p_draft }, error: null });
       }
       if (nom === "tri_retirer_decision") {
@@ -377,7 +379,7 @@ test("« Annuler la décision » de la fiche : le bilan de « Remettre à trier 
   assert.equal(auCourrier.offer_drafts.length, 2, "rien n'est supprimé");
 });
 
-test("S2 : une lettre exportée en Word est remise sans sa date d'export (gardée par la base), puis notée par lettre_exportee ; aucune lettre n'est perdue", async () => {
+test("S2 / point 7 : une lettre exportée en Word est remise sans sa date d'export, puis sa date d'origine remise par le serveur ; aucune lettre n'est perdue", async () => {
   const tables = base();
   Object.assign(tables.offer_drafts[0], { exportee_le: "2026-11-14T08:00:00.000Z", depose_le: null, depose_par: null, depose_manques: null, depose_by: null });
   const { client, gestes } = fauxClient(tables, (_t, t) => {
@@ -386,7 +388,49 @@ test("S2 : une lettre exportée en Word est remise sans sa date d'export (gardé
   const r = await remettreAvec(client, P, ANNONCE, null, sansRevalider);
   assert.match("error" in r ? r.error : "", /a changé pendant l'opération/);
   assert.deepEqual(tables.offer_drafts.map((d) => d.id).sort(), ["d1", "d2"], "d1 remise malgré son export");
-  assert.equal(tables.offer_drafts.find((d) => d.id === "d1")?.exportee_le, "2026-11-15T10:00:00.000Z", "notée de nouveau exportée, par la base");
-  assert.ok(gestes.includes("export:d1"));
-  assert.equal(gestes.includes("export:d2"), false, "d2 n'avait pas été exportée");
+  // La date d'origine du premier export, remise par le serveur (et non la date de la remise).
+  assert.equal(tables.offer_drafts.find((d) => d.id === "d1")?.exportee_le, "2026-11-14T08:00:00.000Z", "la date d'origine du premier export");
+  assert.ok(gestes.includes("export:d1:2026-11-14T08:00:00.000Z"));
+  assert.equal(gestes.some((g) => g.startsWith("export:d2")), false, "d2 n'avait pas été exportée");
+});
+
+test("M-4 : la marque d'export qui n'a pas pu être remise : la lettre est nommée au journal par son identifiant (ni nom ni contenu)", async () => {
+  const tables = base();
+  Object.assign(tables.offer_drafts[0], { exportee_le: "2026-11-14T08:00:00.000Z", depose_le: null, depose_par: null, depose_manques: null, depose_by: null });
+  const { client } = fauxClient(tables, (_t, t) => {
+    t.offer_drafts[1].updated_at = "2026-11-15T09:40:00.000Z";
+  });
+  const rpc = (client as unknown as { rpc: (n: string, a: Record<string, unknown>) => Promise<unknown> }).rpc.bind(client);
+  Object.assign(client as object, {
+    rpc: (nom: string, args: Record<string, unknown>) => (nom === "lettre_exportee_remettre" ? Promise.resolve({ data: null, error: { code: "42501", message: "réservé à l'équipe" } }) : rpc(nom, args)),
+  });
+  const journal: unknown[][] = [];
+  const avant = console.error;
+  console.error = (...a: unknown[]) => void journal.push(a);
+  try {
+    await remettreAvec(client, P, ANNONCE, null, sansRevalider);
+  } finally {
+    console.error = avant;
+  }
+  assert.deepEqual(journal.find((l) => l[0] === "Remettre à trier : marque d'export en Word non remise"), ["Remettre à trier : marque d'export en Word non remise", { draftId: "d1", code: "42501" }]);
+  assert.ok(!JSON.stringify(journal).includes("[Essai]"), "ni nom ni contenu de lettre au journal");
+});
+
+test("point 7 : la date d'origine est remise par le client de service (une session ne le peut pas), jamais par la date de la remise", async () => {
+  const tables = base();
+  Object.assign(tables.offer_drafts[0], { exportee_le: "2026-11-14T08:00:00.000Z", depose_le: null, depose_par: null, depose_manques: null, depose_by: null });
+  const { client: admin, gestes } = fauxClient(tables, (_t, t) => {
+    t.offer_drafts[1].updated_at = "2026-11-15T09:40:00.000Z";
+  });
+  // La session (l'équipe) : la base lui refuse lettre_exportee_remettre (42501).
+  const session = new Proxy(admin as object, {
+    get: (cible, cle) =>
+      cle === "rpc"
+        ? (nom: string, args: Record<string, unknown>) =>
+            nom === "lettre_exportee_remettre" ? Promise.resolve({ data: null, error: { code: "42501", message: "réservé au serveur" } }) : (cible as { rpc: (n: string, a: unknown) => unknown }).rpc(nom, args)
+        : Reflect.get(cible, cle),
+  }) as never;
+  await remettreAvec(session, P, ANNONCE, null, sansRevalider, admin);
+  assert.equal(tables.offer_drafts.find((d) => d.id === "d1")?.exportee_le, "2026-11-14T08:00:00.000Z");
+  assert.ok(gestes.includes("export:d1:2026-11-14T08:00:00.000Z"));
 });

@@ -6,7 +6,7 @@ import { lireBordereau } from "./lecture";
 import { estimateTotal, lineTotal, type EstimatePosition } from "./positions";
 import { clePoste } from "./saisie";
 import { normalizeUnit } from "./numbers";
-import { DERNIER_ECHEC, reserverChiffrage, type Reservation } from "./reservation";
+import { reserverChiffrage, type Reservation } from "./reservation";
 import { SERIES_BUCKET, garderLeDepot } from "./series";
 
 type Admin = SupabaseClient<Database>;
@@ -76,8 +76,8 @@ export async function runEstimate(
   // La réservation : celle posée avant le départ de la tâche, ou la nôtre. Un autre chiffrage en cours : rien n'est touché.
   let reservation: Reservation;
   if (reserveLe) {
-    const { data: e } = await admin.from("estimates").select("id, status, updated_at").eq("project_id", projectId).eq("company_id", companyId).maybeSingle();
-    if (!e || e.status !== "processing" || e.updated_at !== reserveLe) {
+    const { data: e } = await admin.from("estimates").select("id, status, reserve_le").eq("project_id", projectId).eq("company_id", companyId).maybeSingle();
+    if (!e || e.status !== "processing" || e.reserve_le !== reserveLe) {
       await retirerLeDepot();
       return { skipped: "Ce chiffrage a été remplacé par un autre : rien n'est changé." };
     }
@@ -92,15 +92,16 @@ export async function runEstimate(
   }
   const estimateId = reservation.estimateId;
   // L'échec ne change que l'état et son message, et seulement sur notre réservation. Un chiffrage précédent terminé (des postes)
-  // reste utilisable : « terminé », le message du dernier échec gardé à part dans error (S4) ; sans chiffrage précédent : « erreur ».
+  // reste utilisable : « terminé », la raison seule du dernier échec gardée à part dans error (S4 ; la base et l'écran ajoutent
+  // « Le dernier chiffrage a échoué : ») ; sans chiffrage précédent : « erreur ».
   const setError = async (message: string) => {
     const { data: e } = await admin.from("estimates").select("positions").eq("id", estimateId).maybeSingle();
     const precedent = Array.isArray(e?.positions) && e.positions.length > 0;
     await admin
       .from("estimates")
-      .update({ status: precedent ? "done" : "error", error: precedent ? `${DERNIER_ECHEC}${message}` : message })
+      .update({ status: precedent ? "done" : "error", error: message })
       .eq("id", estimateId)
-      .eq("updated_at", reservation.reserveLe);
+      .eq("reserve_le", reservation.reserveLe);
   };
 
   try {
@@ -174,7 +175,7 @@ export async function runEstimate(
         created_by: userId,
       })
       .eq("id", estimateId)
-      .eq("updated_at", reservation.reserveLe)
+      .eq("reserve_le", reservation.reserveLe)
       .select("id");
     if (saveError) throw new Error(saveError.code === "55000" ? OFFRE_DEPOSEE_CHIFFRAGE : "Enregistrement du chiffrage impossible.");
     if (!ecrit?.length) return { skipped: "Ce chiffrage a été remplacé par un autre : rien n'est changé." };

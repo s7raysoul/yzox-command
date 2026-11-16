@@ -33,6 +33,8 @@ export type BordereauRempli = {
   dejaRemplies: CaseVide[];
   /** Les lignes de total (« Sous-total… », « Total intermédiaire ») : jamais remplies, dites à part des cases laissées vides. */
   lignesDeTotal: CaseVide[];
+  /** Les feuilles dont la colonne du prix contient une unité (« m2 ») : rien n'y est écrit (la première case trouvée). */
+  colonnesAUnites?: { feuille: string; texte: string; case: string }[];
   /** Les feuilles non lues, ou lues sans pouvoir y mettre de prix : « Feuille « Descriptif » : non lue, en-tête non reconnu. » */
   feuilles: string[];
   /** « 41 prix mis, 5 cases laissées vides, 3 cases déjà remplies par l'adjudicateur, 2 à vérifier ». */
@@ -88,6 +90,7 @@ const CASE = {
   feuilleNonRemplie: "Feuille non remplie (la raison est dite avec la feuille) : à remplir par vous.",
   feuilleRefusee: "Vous avez répondu « Non, ce n'est pas ça » pour cette feuille : à remplir par vous.",
   saisiSansUnite: "Prix saisi à la main : unité non contrôlée.",
+  colonneAUnites: "La colonne choisie pour le prix contient des unités sur cette feuille : rien n'y est écrit, répondez « Non, ce n'est pas ça » pour cette feuille.",
   repris: "Repris d'un chiffrage précédent.",
   validation: "L'adjudicateur limite les valeurs de cette case : ce prix n'y est pas permis, à vérifier et à remplir par vous.",
   validationIllisible: "L'adjudicateur limite les valeurs de cette case d'une façon que l'application ne lit pas : à remplir par vous.",
@@ -532,8 +535,9 @@ export function remplirBordereau({
   /** La confirmation par le patron de l'aperçu (apercuBordereau) de cette lecture et de ces postes ; sans elle, rien n'est rempli. */
   confirmation: ConfirmationApercu | null;
   /**
-   * À blanc, pour l'aperçu (avant le oui) : ce qui serait écrit si le patron répondait « oui » pour chaque feuille, avec les
-   * mêmes contrôles case par case ; aucun fichier n'est rendu (fichier : null), et la confirmation n'est pas demandée.
+   * À blanc, pour l'aperçu : ce qui serait écrit avec les réponses déjà données (confirmation, si elle vaut encore pour cet
+   * aperçu : une feuille « Non » ne reçoit rien) et « oui » pour les feuilles sans réponse, avec les mêmes contrôles case par
+   * case ; aucun fichier n'est rendu (fichier : null).
    */
   aBlanc?: boolean;
 }): BordereauRempli {
@@ -565,7 +569,12 @@ export function remplirBordereau({
   if (lecture.coupe) return refus(RAISONS.coupe);
   // Le patron a confirmé ce que l'application a compris, et c'est encore cela (à blanc : rien n'est demandé, tout « oui »).
   const refusees = new Set<string>();
-  if (!aBlanc) {
+  if (aBlanc) {
+    // Les réponses déjà données, si elles valent encore pour cet aperçu et ce chiffrage ; les autres feuilles : « oui ».
+    if (confirmation && confirmationValable(confirmation, apercuBordereau(lecture, postes), lecture)) {
+      for (const r of confirmation.feuilles) if (r.reponse === "non") refusees.add(r.nom);
+    }
+  } else {
     if (!confirmation) return refus(RAISONS.aConfirmer);
     const apercu = apercuBordereau(lecture, postes);
     // La confirmation gardée vaut pour cet aperçu et ce chiffrage (la même lecture) ; une feuille n'a qu'une réponse.
@@ -632,16 +641,25 @@ export function remplirBordereau({
     if (!p.verif?.length) return refus(RAISONS.relancer);
   }
 
-  // Bon sens : sur les lignes de poste, la colonne visée ne contient que des cases vides, des nombres ou des formules ; une
-  // unité (« m2 », « pce ») y dit que ce n'est pas la colonne du prix.
+  // Bon sens, feuille par feuille : sur les lignes de poste, la colonne visée ne contient que des cases vides, des nombres ou
+  // des formules ; une unité (« m2 », « pce ») y dit que ce n'est pas la colonne du prix : cette feuille ne reçoit rien (les
+  // autres, si).
+  const colonnesAUnites: { feuille: string; texte: string; case: string }[] = [];
   for (const p of postes) {
+    if (colonnesAUnites.some((c) => c.feuille === (p.feuille ?? ""))) continue;
     // Une feuille refusée par le patron n'est pas lue pour ce contrôle : elle ne reçoit rien.
     const info = p.case_prix && !refusees.has(p.feuille ?? "") ? feuilles.get(p.feuille ?? "") : undefined;
     const f = info ? retouche(info.chemin) : null;
     if (!f || !p.case_prix) continue;
     const texte = texteDeCase(reCase(f.p, p.case_prix).exec(f.xml)?.[0] ?? null, f.p, textes).trim();
-    if (texte && TEXTE_D_UNITE.test(texte)) return refus(RAISONS.colonneDUnites(texte.length > 20 ? `${texte.slice(0, 19)}…` : texte, p.feuille ?? "", p.case_prix));
+    if (texte && TEXTE_D_UNITE.test(texte)) colonnesAUnites.push({ feuille: p.feuille ?? "", texte: texte.length > 20 ? `${texte.slice(0, 19)}…` : texte, case: p.case_prix });
   }
+  const aUnites = new Set(colonnesAUnites.map((c) => c.feuille));
+  feuillesDites.push(
+    ...colonnesAUnites.map(
+      (c) => `Feuille « ${c.feuille} » : la colonne choisie pour le prix contient une unité (« ${c.texte} », case ${c.case}) : rien n'est rempli sur cette feuille.`,
+    ),
+  );
 
   // 2. Les prix, case par case.
   const mis: CaseMise[] = [];
@@ -658,6 +676,10 @@ export function remplirBordereau({
         : vides.push({ ...base, case: p.case_prix ?? null, raison });
     if (!p.case_prix || nonRemplies.has(feuille) || refusees.has(feuille)) {
       vide(refusees.has(feuille) ? CASE.feuilleRefusee : nonRemplies.has(feuille) ? CASE.feuilleNonRemplie : CASE.sansColonne);
+      continue;
+    }
+    if (aUnites.has(feuille)) {
+      vide(CASE.colonneAUnites);
       continue;
     }
     if (p.deux_lignes) {
@@ -752,8 +774,10 @@ export function remplirBordereau({
       aVerifier:
         prix === 0
           ? CASE.zeroSaisi
-          : p.edited && !uniteSure
-            ? CASE.saisiSansUnite
+          : p.edited && !u
+            ? // Un prix tapé par le patron sur un poste dont l'unité est lue est son prix pour ce poste : pas d'alerte. Seulement
+              // sans unité lue (ou une unité que la lecture ne connaît pas).
+              CASE.saisiSansUnite
             : p.prix_repris
               ? typeof p.quantite_avant === "number" && p.quantite_avant !== p.quantity
                 ? `Repris d'un chiffrage précédent (quantité : ${formatQuantity(p.quantite_avant)} → ${formatQuantity(p.quantity)}).`
@@ -777,9 +801,14 @@ export function remplirBordereau({
   }
 
   const resume = resumer(mis, vides, dejaRemplies, lignesDeTotal);
-  if (mis.length === 0) return { ...refus(RAISONS.aucun), vides, dejaRemplies, lignesDeTotal, feuilles: feuillesDites, resume };
+  const aussi = { vides, dejaRemplies, lignesDeTotal, feuilles: feuillesDites, resume, ...(colonnesAUnites.length > 0 ? { colonnesAUnites } : {}) };
+  if (mis.length === 0) {
+    // Rien à écrire, et une feuille a sa colonne pleine d'unités : c'est ce qui est dit (et non « aucun prix »).
+    const u = colonnesAUnites[0];
+    return { ...refus(u ? RAISONS.colonneDUnites(u.texte, u.feuille, u.case) : RAISONS.aucun), ...aussi };
+  }
   // À blanc : ce qui serait écrit, sans fabriquer le fichier.
-  if (aBlanc) return { ...refus(RAISONS.aucun), raison: null, mis, vides, dejaRemplies, lignesDeTotal, feuilles: feuillesDites, resume };
+  if (aBlanc) return { ...refus(RAISONS.aucun), raison: null, mis, ...aussi };
 
   // 3. Seules les feuilles retouchées et workbook.xml changent ; toutes les autres parties sont reprises telles quelles.
   const touchees = new Set(mis.map((m) => feuilles.get(m.feuille)!.chemin));
@@ -805,6 +834,7 @@ export function remplirBordereau({
     lignesDeTotal,
     feuilles: feuillesDites,
     resume,
+    ...(colonnesAUnites.length > 0 ? { colonnesAUnites } : {}),
     recalcul: wb !== null,
     conseil: wb !== null ? CONSEIL : CONSEIL_SANS_RECALCUL,
   };

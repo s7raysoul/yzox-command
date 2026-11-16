@@ -20,7 +20,8 @@ import {
 import { lectureDuChiffrage, type EstimatePosition } from "./positions";
 import { remplirBordereau, type BordereauRempli } from "./remplir";
 import { OFFRE_DEPOSEE_CHIFFRAGE, offreDeposee } from "./run";
-import { SERIES_BUCKET, chiffrerLesOffres, choisirLaSerie, type Lancement } from "./series";
+import { dateDuChiffrageReussi, etatDuChiffrage, lireDelaiDuChiffrage, texteDuDernierEchec, type EtatDuChiffrage } from "./reservation";
+import { SERIES_BUCKET, chiffrerLesOffres, choisirLaSerie, lireSerieRetenue, type Lancement } from "./series";
 
 // Le bordereau côté serveur (lot 4) : l'aperçu d'un chiffrage, la réponse du patron feuille par feuille, gardée avec le
 // chiffrage (estimates.confirmation), et le fichier rempli à la demande. La confirmation est TOUJOURS lue dans la base, jamais
@@ -40,6 +41,10 @@ type ChiffrageLu = {
   lecture: unknown;
   confirmation: unknown;
   serie_id: string | null;
+  source?: string | null;
+  error?: string | null;
+  reserve_le?: string | null;
+  file_name?: string | null;
   updated_at: string;
 };
 
@@ -94,9 +99,63 @@ export type ApercuLu = {
    * confirmée (les prix peuvent encore changer).
    */
   prevision: PrevisionApercu;
+  /** S-3 : l'état du chiffrage, le dernier échec, la série chiffrée et la retenue (autreSerie : la route refuse le fichier). */
+  chiffrage: EtatDuBordereau;
+  /**
+   * La phrase à mettre en tête de l'écran, ou null : la série chiffrée n'est pas la retenue (chiffrage.autreSerie : le fichier
+   * ne sera pas rempli), sinon le dernier chiffrage a échoué (chiffrage.dernierEchec : le tableau montré est l'ancien).
+   */
+  avertissement: string | null;
 };
 
+/** La phrase de tête de l'aperçu et du compte rendu (avertissement) : d'abord une autre série, puis le dernier échec. */
+const avertissementDe = (c: EtatDuBordereau) => c.autreSerie ?? c.dernierEchec ?? null;
+
 const SERIE_PLUS_GARDEE = "La série de prix chiffrée n'est plus gardée : déposez-la à nouveau, puis relancez le chiffrage.";
+
+export const AUTRE_SERIE = "Ce chiffrage est celui d'une autre série que celle que vous avez choisie : relancez le chiffrage.";
+
+/**
+ * S-3 : l'état du chiffrage que montrent l'aperçu et le compte rendu. etat et dernierEchec (« Le dernier chiffrage a échoué :
+ * … Ce tableau est celui de … ») ; la série chiffrée (nom, déposée le, chiffrée le : la lecture du chiffrage réussi) ; la série
+ * retenue du chantier (la choisie, ou la seule lisible) ; autreSerie : null si c'est la même (ou un dépôt à part du patron que
+ * rien n'a remplacé), sinon la phrase, et la route refuse alors le fichier.
+ */
+export type EtatDuBordereau = {
+  etat: EtatDuChiffrage;
+  dernierEchec: string | null;
+  serieChiffree: { id: string; nom: string; deposeeLe: string | null; chiffreeLe: string | null } | null;
+  serieRetenue: { id: string; nom: string } | null;
+  autreSerie: string | null;
+};
+
+async function etatDuBordereau(admin: Client, c: ChiffrageLu): Promise<EtatDuBordereau> {
+  const [{ data: chiffree }, retenue, delaiMs] = await Promise.all([
+    c.serie_id ? admin.from("dossier_series").select("id, name, deposee_le, project_id").eq("id", c.serie_id).maybeSingle() : Promise.resolve({ data: null }),
+    lireSerieRetenue(admin, c.project_id),
+    lireDelaiDuChiffrage(admin),
+  ]);
+  const serieChiffree =
+    chiffree && chiffree.project_id === c.project_id
+      ? { id: chiffree.id, nom: chiffree.name, deposeeLe: chiffree.deposee_le ?? null, chiffreeLe: dateDuChiffrageReussi({ lecture: c.lecture }) }
+      : null;
+  const serieRetenue = "serie" in retenue ? { id: retenue.serie.id, nom: retenue.serie.name } : null;
+  // La série chiffrée n'est pas la retenue : une autre choisie depuis, ou plusieurs séries sans choix (sauf un dépôt à part du
+  // patron, qui est son choix tant qu'aucune série n'a été choisie).
+  const autreSerie =
+    serieRetenue && serieRetenue.id !== c.serie_id
+      ? AUTRE_SERIE
+      : !serieRetenue && "refus" in retenue && c.source !== "depot"
+        ? retenue.refus
+        : null;
+  return {
+    etat: etatDuChiffrage({ status: c.status, error: c.error ?? null, updated_at: c.updated_at, reserve_le: c.reserve_le ?? null }, delaiMs),
+    dernierEchec: texteDuDernierEchec({ status: c.status, error: c.error ?? null, file_name: c.file_name ?? null, lecture: c.lecture }),
+    serieChiffree,
+    serieRetenue,
+    autreSerie,
+  };
+}
 
 /** La série gardée d'un chiffrage (lue avec le client de service), ou la phrase qui dit pourquoi elle manque. */
 async function serieDuChiffrage(admin: Client, c: ChiffrageLu): Promise<{ error: string } | { fichier: Uint8Array; nom: string }> {
@@ -116,13 +175,20 @@ export async function apercuDuChiffrage(supabase: Client, admin: Client, estimat
   if ("error" in e) return { error: e.error! };
   const valable = confirmationValable(e.confirmation, e.apercu, e.lecture) ? e.confirmation : null;
   const sans = feuillesSansReponse(valable, e.apercu, e.lecture);
-  const serie = await serieDuChiffrage(admin, c);
+  const [serie, chiffrage] = await Promise.all([serieDuChiffrage(admin, c), etatDuBordereau(admin, c)]);
   const prevision: PrevisionApercu =
     "error" in serie
       ? { raison: serie.error, feuilles: [] }
-      : previsionDe(e.apercu, remplirBordereau({ fichier: serie.fichier, nom: serie.nom, postes: e.postes, lecture: e.lecture, confirmation: null, aBlanc: true }));
+      : previsionDe(
+          e.apercu,
+          // Les réponses déjà données comptent : une feuille « Non » ne reçoit rien (S-2).
+          remplirBordereau({ fichier: serie.fichier, nom: serie.nom, postes: e.postes, lecture: e.lecture, confirmation: valable, aBlanc: true }),
+          valable?.feuilles ?? [],
+        );
   return {
     prevision,
+    chiffrage,
+    avertissement: avertissementDe(chiffrage),
     estimateId,
     apercu: e.apercu,
     texte: apercuEnTexte(e.apercu),
@@ -187,7 +253,7 @@ export async function remplirDuChiffrage(
   estimateId: string,
   /** Le jeton du compte rendu affiché (jetonLu : date du chiffrage et confirmation) : le fichier n'est fabriqué que s'il n'a pas changé. */
   lu?: string,
-): Promise<{ error: string; statut: number } | { rempli: BordereauRempli; lu: string }> {
+): Promise<{ error: string; statut: number } | { rempli: BordereauRempli; lu: string; chiffrage: EtatDuBordereau }> {
   const c = await lireChiffrage(supabase, estimateId);
   if (!c) return { error: CHIFFRAGE_INTROUVABLE, statut: 404 };
   if (lu !== undefined && lu !== jetonLu(c)) return { error: PRIX_CHANGES, statut: 409 };
@@ -197,19 +263,23 @@ export async function remplirDuChiffrage(
   if (e.apercu.remplissable && sans.length > 0) {
     return { error: `Répondez d'abord pour ${sans.length > 1 ? "les feuilles" : "la feuille"} ${sans.map((f) => `« ${f.nom} »`).join(", ")} : rien n'est rempli.`, statut: 409 };
   }
-  const serie = await serieDuChiffrage(admin, c);
+  const [serie, chiffrage] = await Promise.all([serieDuChiffrage(admin, c), etatDuBordereau(admin, c)]);
   if ("error" in serie) return { error: serie.error, statut: 409 };
   const rempli = remplirBordereau({ fichier: serie.fichier, nom: serie.nom, postes: e.postes, lecture: e.lecture, confirmation: e.confirmation });
-  return { rempli, lu: jetonLu(c) };
+  return { rempli, lu: jetonLu(c), chiffrage };
 }
 
 /** Le compte rendu du remplissage, pour l'écran (sans le fichier), avec le jeton à renvoyer à la route (lu : jetonLu). */
-export async function compteRenduDuChiffrage(supabase: Client, admin: Client, estimateId: string): Promise<{ error: string } | (Omit<BordereauRempli, "fichier"> & { lu: string })> {
+export async function compteRenduDuChiffrage(
+  supabase: Client,
+  admin: Client,
+  estimateId: string,
+): Promise<{ error: string } | (Omit<BordereauRempli, "fichier"> & { lu: string; chiffrage: EtatDuBordereau; avertissement: string | null })> {
   const r = await remplirDuChiffrage(supabase, admin, estimateId);
   if ("error" in r) return { error: r.error };
   const compteRendu: Partial<BordereauRempli> = { ...r.rempli };
   delete compteRendu.fichier;
-  return { ...(compteRendu as Omit<BordereauRempli, "fichier">), lu: r.lu };
+  return { ...(compteRendu as Omit<BordereauRempli, "fichier">), lu: r.lu, chiffrage: r.chiffrage, avertissement: avertissementDe(r.chiffrage) };
 }
 
 /**
@@ -237,6 +307,8 @@ export async function reponseDuBordereau({
   if (!lu) return json({ error: "Relisez le compte rendu avant de télécharger le bordereau." }, 400);
   const r = await remplirDuChiffrage(supabase, admin, estimateId, lu);
   if ("error" in r) return json({ error: r.error }, r.statut);
+  // Jamais un fichier que le patron n'a pas choisi : la série chiffrée doit être la série retenue (S-3).
+  if (r.chiffrage.autreSerie) return json({ error: r.chiffrage.autreSerie }, 409);
   if (!r.rempli.fichier) return json({ error: r.rempli.raison ?? "Rien n'est rempli." }, 409);
   const nom = r.rempli.nom.replace(/[\\/:*?"<>|\r\n]/g, "-");
   const xlsm = nom.toLowerCase().endsWith(".xlsm");

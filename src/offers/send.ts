@@ -4,7 +4,7 @@ import { shortDate, todayZurich } from "@/lib/format";
 import { sendCompanyEmail } from "@/mail/send";
 import type { OfferContent, OfferKind } from "./draft";
 import { outgoingEmail, signatureBlock } from "./emails";
-import { draftBlockers, trousQuiRetiennent, type DraftBlocker, type ReadinessRow } from "./readiness";
+import { draftBlockers, phraseCarte, trousQuiRetiennent, type DraftBlocker, type ReadinessRow } from "./readiness";
 import { ENVOI_EN_COURS, envoiEnSuspens, etatEnvoi } from "./texte-envoi";
 import { PAS_PAR_EMAIL } from "./canal";
 import { refusDesCrochets, textesQuiPartent } from "./crochets";
@@ -55,6 +55,8 @@ function blockerText(blocker: DraftBlocker, row: ReadinessRow) {
         return `il reste ${blocker.placeholders} passage${blocker.placeholders > 1 ? "s" : ""} à compléter dans le texte.`;
       }
       return kind === "offre" ? "il manque les questions à l'adjudicateur." : "il manque le texte de l'e-mail.";
+    case "carte":
+      return phraseCarte(blocker.manques);
   }
 }
 
