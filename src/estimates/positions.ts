@@ -90,25 +90,39 @@ export type FeuilleLue = {
   lignesDeuxPrix?: { ligne: number; textes: ColonneLue[] }[];
 };
 
-/** Un mot de second prix par poste (« Fourniture », « Pose », « MO », « Main-d'œuvre », « Mat. »), abréviations comprises. */
-const MOT_DE_SECOND_PRIX = /^(fournitures?|fourn\.?|fournit\.?|fourni\.?|pose|mo|m\.o\.?|maindoeuvre|mat\.?|mat[ée]riel|mat[ée]riaux)$/i;
+// Un second prix par poste : la fourniture (le matériel, la livraison) d'un côté, la pose (la main-d'œuvre, le montage) de
+// l'autre ; en français et en allemand, abréviations comprises.
+const MOT_DE_FOURNITURE = /^(fournitures?|fourn\.?|fournit\.?|fourni\.?|mat\.?|mat[ée]riel|mat[ée]riaux|material|materialpreis|livraison|lieferung)$/i;
+const MOT_DE_POSE = /^(poses?|mo|m\.o\.?|maindoeuvre|montage|arbeit|lohn)$/i;
+// Une même case qui dit les deux à la fois est un seul prix (« Fourniture et pose », « Fourniture posée », « y.c. pose »).
+const UN_SEUL_PRIX = /(^|[\s(])(pos(é|ée|és|ées)|compris|comprise|comprises|y\.?\s?c\.?|inkl\.?|inklusive|einschl\.?)($|[\s).,])/i;
+// Les petits mots ne comptent pas dans la longueur (« Prix unitaire de fourniture CHF » : trois mots).
+const PETITS_MOTS = new Set(["de", "du", "des", "d", "la", "le", "les", "l", "à", "a", "au", "aux", "en", "par", "pour", "chf", "fr", "fr.", "ht", "ttc", "hors", "taxes", "pro", "je", "per", "pro.", "in"]);
 /** Au-delà, ce n'est plus un en-tête de colonne mais une phrase (une désignation, une remarque) : pas d'alerte. */
-const CASE_COURTE = 30;
+const CASE_COURTE = 40;
 
 /**
  * La case dit-elle un second prix par poste ? Le mot est cherché dans la case (« Prix fourniture », « PU pose », « Fourn. »,
- * « Fourniture HT », « Pose HT »), seulement dans une case courte (au plus 30 caractères et quatre mots : une désignation
- * comme « Pose de carrelage collé sur chape… » n'en est pas une). Module pur.
+ * « Montage », « Livraison », « Material », « Lohn », « M.-O. »), seulement dans une case courte (au plus 40 caractères et
+ * quatre mots, sans compter les petits mots : une désignation comme « Pose de carrelage collé sur chape… » n'en est pas une).
+ * Pas d'alerte quand la même case dit fourniture et pose ensemble (« Fourniture et pose », « Fourniture posée », « Pose
+ * comprise », « y.c. pose ») : c'est un seul prix. Dans le doute, l'alerte sort (une alerte manquée est plus grave). Module pur.
  */
 export function ditUnSecondPrix(texte: string | null | undefined): boolean {
   const t = (texte ?? "").trim().replace(/\s+/g, " ");
   if (!t || t.length > CASE_COURTE) return false;
-  const mots = t
+  const bas = t
     .toLowerCase()
     .replace(/main[\s-]*d['’]?\s*(œ|oe)uvre/g, "maindoeuvre")
-    .split(/[\s/|,;:()[\]+-]+/)
-    .filter(Boolean);
-  return mots.length <= 4 && mots.some((m) => MOT_DE_SECOND_PRIX.test(m));
+    .replace(/\bm\.?\s*-\s*o\.?(?=\s|$)/g, "mo");
+  const mots = bas.split(/[\s/|,;:()[\]+&-]+/).filter(Boolean);
+  if (mots.filter((m) => !PETITS_MOTS.has(m.replace(/['’]$/, ""))).length > 4) return false;
+  const fourniture = mots.some((m) => MOT_DE_FOURNITURE.test(m));
+  const pose = mots.some((m) => MOT_DE_POSE.test(m));
+  if (!fourniture && !pose) return false;
+  // Les deux à la fois (« Fourniture et pose », « Material + Montage »), ou « posée », « compris » : un seul prix.
+  if ((fourniture && pose) || UN_SEUL_PRIX.test(bas)) return false;
+  return true;
 }
 
 /** « F » et « P » (ou « Fourn. » et « P »…) seuls, côte à côte dans la colonne du prix et la suivante : fourniture et pose. */
