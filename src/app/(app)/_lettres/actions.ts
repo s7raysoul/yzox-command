@@ -8,6 +8,7 @@ import type { SaisieCarte } from "@/companies/carte";
 import { lireReprisDeLaCarte, reporterCarteDansLettres, texteRepris, type Repris, type TraceReprise } from "@/offers/carte-lettres";
 import { noterAppel, type ResultatAppel } from "@/offers/appel";
 import { noterPostee } from "@/offers/courrier";
+import { noterOuverteMessagerie } from "@/offers/messagerie";
 import { corrigerDestinataire, type SaisieDestinataire } from "@/offers/destinataire";
 import { bornesRelance, relanceProposee } from "@/offers/relance";
 
@@ -123,4 +124,16 @@ export async function corrigerDestinataireLettre(draftId: string, saisie: Saisie
   const r = await corrigerDestinataire(supabase, draftId, saisie);
   if (!r.error) revaliderLettres();
   return r;
+}
+
+/**
+ * « Ouvrir dans ma messagerie » d'une lettre ou d'une offre : la lettre passe dans « Est-elle partie ? » (la base garde la
+ * première date) ; ouverte faux : la marque est retirée. À appeler au toucher du lien, sans attendre la réponse pour ouvrir.
+ */
+export async function noterOuverteDansLaMessagerie(draftId: string, ouverte = true): Promise<{ error?: string; ouverteLe?: string | null }> {
+  if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable." };
+  const { supabase } = await requireUser();
+  const r = await noterOuverteMessagerie(supabase, draftId, ouverte !== false);
+  if (!r.error) revaliderLettres();
+  return { error: r.error, ouverteLe: r.ouverteLe };
 }
