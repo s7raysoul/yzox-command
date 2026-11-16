@@ -8,7 +8,8 @@ test("faute 1 : « m2 » s'écrit « m² » chez le client, les autres unités r
   assert.equal(uniteDuClient(" M2 "), "m²");
   assert.equal(uniteDuClient("m²"), "m²");
   assert.equal(uniteDuClient("m"), "m");
-  assert.equal(uniteDuClient("m3"), "m3");
+  assert.equal(uniteDuClient("m3"), "m³");
+  assert.equal(uniteDuClient("M3"), "m³");
   assert.equal(uniteDuClient("pce"), "pce");
   assert.equal(uniteDuClient(null), "");
 });
@@ -40,4 +41,11 @@ test("faute 2, dans l'éditeur aussi : le champ du prix montre « 17.10 », sans
   assert.equal(prixEcrit(45), "45.00");
   assert.equal(prixEcrit(49.55), "49.55");
   assert.equal(prixEcrit(0.024), "0.024");
+});
+
+test("restes techniques de l'IA ôtés à l'affichage pour l'équipe, lignes gardées", async () => {
+  const { sansRestesIA } = await import("./ecriture");
+  assert.equal(sansRestesIA("Vérifier nb d'étages, format et gamme. ```Wait```"), "Vérifier nb d'étages, format et gamme.");
+  assert.equal(sansRestesIA("Hypothèse 1 `a`\n\nHypothèse 2"), "Hypothèse 1 a\n\nHypothèse 2");
+  assert.equal(sansRestesIA(null), "");
 });

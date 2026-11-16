@@ -2,6 +2,7 @@ import ExcelJS from "exceljs";
 import { VAT_RATE } from "./positions";
 import type { QuoteDocument } from "./document";
 import { libelleRabais, phraseEscompte } from "./ecriture";
+import { uniteDuClient } from "./ecriture";
 
 const HEADERS = ["CFC", "Désignation", "Quantité", "Unité", "Prix unitaire CHF", "Total CHF"];
 const AMOUNT = "#,##0.00";
@@ -71,7 +72,7 @@ export async function buildQuoteXlsx(doc: QuoteDocument) {
 
   const first = header.number + 1;
   for (const p of doc.positions) {
-    const row = sheet.addRow([p.cfc ?? "", p.designation, p.quantity, p.unit ?? "", p.unit_price, null]);
+    const row = sheet.addRow([p.cfc ?? "", p.designation, p.quantity, uniteDuClient(p.unit), p.unit_price, null]);
     const r = row.number;
     // « 12 » et non « 12. » pour une quantité entière.
     row.getCell(3).numFmt = Number.isInteger(p.quantity) ? "#,##0" : "#,##0.###";
@@ -126,7 +127,7 @@ export async function buildQuoteXlsx(doc: QuoteDocument) {
     };
     const firstOption = (sheet.lastRow?.number ?? 0) + 1;
     for (const p of doc.options) {
-      const row = sheet.addRow([p.cfc ?? "", `Option : ${p.designation}`, p.quantity, p.unit ?? "", p.unit_price, null]);
+      const row = sheet.addRow([p.cfc ?? "", `Option : ${p.designation}`, p.quantity, uniteDuClient(p.unit), p.unit_price, null]);
       const r = row.number;
       row.getCell(3).numFmt = Number.isInteger(p.quantity) ? "#,##0" : "#,##0.###";
       row.getCell(5).numFmt = AMOUNT;

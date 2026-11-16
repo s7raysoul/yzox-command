@@ -30,6 +30,7 @@ import { QUOTE_STALE_MS, SITN_PLAN_NAME } from "@/quotes/limits";
 import { readPositions, remiseDuDevis, type QuotePosition } from "@/quotes/positions";
 import { signerMatches } from "@/quotes/presign";
 import { avertissementCorrection } from "@/quotes/corriger-envoye";
+import { nomDuClient, sansRestesIA } from "@/quotes/ecriture";
 import { linkSendLock, quoteSendPending } from "@/quotes/send";
 import { pickQuoteSite } from "@/quotes/site";
 import { clientLabel } from "@/today/rules";
@@ -256,8 +257,8 @@ export default async function QuotePage({
     item_label: p.item_label,
     unit_price: p.unit_price,
     confidence: p.confidence,
-    source: p.source,
-    note: p.note,
+    source: p.source ? sansRestesIA(p.source) || null : null,
+    note: p.note ? sansRestesIA(p.note) || null : null,
     edited: p.edited === true,
     option: p.option === true,
     library_price: p.matched_item_id ? (libraryPrices.get(p.matched_item_id) ?? null) : null,
@@ -283,7 +284,7 @@ export default async function QuotePage({
         description={
           <Meta>
             <MetaItem kind="reference">Devis n° {quote.number}</MetaItem>
-            <MetaItem kind="person">{quote.client_name}</MetaItem>
+            <MetaItem kind="person">{nomDuClient(quote.client_name) || null}</MetaItem>
             <MetaItem kind="date">Créé le {shortDate(quote.created_at)}</MetaItem>
             {/* Devis ouvert depuis la fiche d'un projet trouvé : retour vers le projet. */}
             <MetaItem icon={<LayoutList aria-hidden />} wrap>
@@ -426,10 +427,10 @@ export default async function QuotePage({
                 <ChevronDown className="shrink-0 text-muted transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden />
               </summary>
               <div className="space-y-4 border-t border-line px-4 py-4 text-small">
-                {quote.remarks && (
+                {sansRestesIA(quote.remarks) && (
                   <section>
                     <p className="font-medium text-fg">Hypothèses et points à vérifier</p>
-                    <p className="mt-1 whitespace-pre-line text-fg-2">{quote.remarks}</p>
+                    <p className="mt-1 whitespace-pre-line text-fg-2">{sansRestesIA(quote.remarks)}</p>
                   </section>
                 )}
                 <section>
