@@ -279,7 +279,8 @@ declare
   v record;
   -- n : (prête, texte vide, trous, « [à compléter] » comptés dans les textes jugés)
   attendu jsonb := '{"04": [true, false, 0, 0], "05": [true, false, 0, 0], "06": [false, false, 1, 1], "07": [true, false, 0, 0],
-                     "08": [false, true, 0, 0], "09": [false, true, 0, 0], "10": [true, false, 1, 0]}';
+                     "08": [true, true, 0, 0], "09": [false, true, 0, 0], "10": [true, false, 1, 0]}';
+  -- 20261116180000 : 08 (par téléphone, sans texte) est prête : rien d'écrit ne part, l'appel n'attend que le numéro.
   -- 20261116160000 : 10 (sans canal, donc par e-mail) a un passage dans sa lettre Word seulement : il ne bloque que
   -- l'impression, la lettre peut partir.
 begin
