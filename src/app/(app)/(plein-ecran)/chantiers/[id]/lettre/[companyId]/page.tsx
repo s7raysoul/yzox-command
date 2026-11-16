@@ -149,7 +149,8 @@ export default async function LettrePage({ params, searchParams }: Params) {
   // La lettre postale telle que le PDF la met en page (même découpe : en-tête, destinataire, lieu et date, objet, paragraphes,
   // signature) ; elle est lue, jamais réécrite.
   const communesDuChantier = project.commune ? [project.commune] : [];
-  const postale = letterDocument(company, { name: draft.recipient_name, address: draft.recipient_address }, contenu.cover_letter, null, new Date());
+  // Une lettre partie se montre à sa date d'envoi (vu au navigateur, étape 14 : « Postée le 5 novembre », datée du jour).
+  const postale = letterDocument(company, { name: draft.recipient_name, address: draft.recipient_address }, contenu.cover_letter, null, draft.sent_at ? new Date(draft.sent_at) : new Date());
   const enSuspens = etatEnvoi(draft);
   const destinataireEmail = draft.recipient_email?.trim() || null;
   const tel = canal === "telephone" ? gesteHorsEmail(draft, ancien) : null;

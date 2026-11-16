@@ -158,8 +158,11 @@ export function PanneauDestinataire({
     if (v.adresse !== brut.adresse) saisie.adresse = v.adresse;
     if (v.telephone !== brut.telephone) saisie.telephone = v.telephone;
     if (v.email !== brut.email) saisie.email = v.email;
-    // La civilité (étape 9, N10) : seulement pour la poste, « monsieur », « madame », ou vide (on ne sait pas).
-    if (c === "courrier" && v.civilite !== brut.civilite) saisie.civilite = v.civilite;
+    // La civilité (étape 9, N10) : « monsieur », « madame », ou vide (on ne sait pas), pour la poste comme pour l'e-mail (les
+    // deux commencent par « Madame Dupont, »). Vu au navigateur (étape 14) : un nom corrigé sans civilité l'effaçait (règle du
+    // serveur) ; elle est donc renvoyée avec le nom, telle qu'elle est affichée.
+    const avecCivilite = c === "courrier" || c === "email";
+    if (avecCivilite && (v.civilite !== brut.civilite || saisie.nom !== undefined)) saisie.civilite = v.civilite;
     if (c && c !== canal) saisie.canal = c;
     if (Object.keys(saisie).length === 0) {
       onFermer();
@@ -183,7 +186,7 @@ export function PanneauDestinataire({
       const mots = v.nom.trim().split(/\s+/).filter(Boolean);
       const famille = mots.length >= 2 ? mots[mots.length - 1].toLocaleUpperCase("fr-CH") : null;
       const conseil =
-        generique && c === "courrier" && v.civilite && famille
+        generique && avecCivilite && v.civilite && famille
           ? `Pour « ${v.civilite === "madame" ? "Madame" : "Monsieur"} ${famille}, », écrivez le nom de famille en majuscules : « ${[...mots.slice(0, -1), famille].join(" ")} ».`
           : null;
       onFait([r.message ?? "Destinataire corrigé.", r.formule ? `La lettre commencera par : ${r.formule}` : null, conseil].filter(Boolean).join(" "), c);
@@ -237,7 +240,7 @@ export function PanneauDestinataire({
         <Champ id="dest-nom" label="Nom" valeur={v.nom} onChange={(x) => setV({ ...v, nom: x })} exemple="Bureau d'architectes, ou Prénom Nom" auto="name" />
         {(c === "email" || c === null) && <Champ id="dest-email" label="E-mail" type="email" valeur={v.email} onChange={(x) => setV({ ...v, email: x })} exemple="bureau@…" auto="email" />}
         {c === "telephone" && <Champ id="dest-tel" label="Téléphone" type="tel" valeur={v.telephone} onChange={(x) => setV({ ...v, telephone: x })} exemple="032 000 00 00" auto="tel" />}
-        {c === "courrier" && (
+        {(c === "courrier" || c === "email") && (
           <fieldset>
             <legend className="px-1 pb-1.5 text-second font-semibold text-encre-2">Civilité, pour « Madame » ou « Monsieur » en tête de lettre</legend>
             <div className="grid grid-cols-3 gap-2">

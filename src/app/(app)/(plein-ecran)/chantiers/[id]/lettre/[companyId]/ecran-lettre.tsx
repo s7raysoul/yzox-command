@@ -208,7 +208,14 @@ function SuiteLettrePartie({ d }: { d: Lettre }) {
           />
         </Carte>
       )}
-      <Carte titre="Sa réponse ?">
+      {/* « Le suivi » : « Sa réponse ? » est déjà dit dedans (vu au navigateur, étape 14 : deux fois de suite). */}
+      <Carte titre="Le suivi">
+        {/* Postée ou appelée, pas de réponse, et aucun numéro : on le dit, plutôt qu'une relance sans geste. */}
+        {(e.poste || e.appel) && !e.suivi.telephone && !suites.includes("appeler") && (!e.reponse || e.reponse === "pas_joint" || e.reponse === "en_attente") && (
+          <p className="px-[18px] pb-2.5 text-second text-encre-2">
+            Aucun numéro de téléphone connu pour la relancer par un appel : notez sa réponse dès qu&apos;elle arrive.
+          </p>
+        )}
         <div className="pb-1">
           <SaReponse
             draftId={d.draftId}

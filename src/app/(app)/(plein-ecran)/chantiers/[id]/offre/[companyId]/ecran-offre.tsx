@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronDown, Ellipsis, FileDown, FileSpreadsheet, FolderOpen, Mail, PenLine, RotateCw, Send, TableProperties, Undo2 } from "lucide-react";
+import { Check, ChevronDown, Ellipsis, FileDown, FileSpreadsheet, FolderOpen, Mail, PenLine, RotateCw, Send, TableProperties, Undo2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -136,6 +136,7 @@ export function EcranOffre({
   const [questionsParties, setQuestionsParties] = useState(false);
   const [retrait, setRetrait] = useState(false);
   const [trou, setTrou] = useState<Trou | null>(null);
+  const [corriger, setCorriger] = useState(false);
   const [pending, startTransition] = useTransition();
   const reste = d.reste ? texteReste(d.reste.prix, d.reste.pieces, d.passages.total, "à compléter") : null;
 
@@ -263,6 +264,8 @@ export function EcranOffre({
             <div className="flex min-w-0 flex-col gap-3">
               <CarteLettreEtQuestions
                 d={d}
+                corriger={corriger}
+                setCorriger={setCorriger}
                 onTrou={setTrou}
                 onEnvoyer={() => setEnvoyerQuestions(true)}
                 onMessagerie={() => {
@@ -278,7 +281,8 @@ export function EcranOffre({
         <div className="h-6" />
       </div>
 
-      {deposable && (
+      {/* Pendant « Corriger le texte », la barre du bas est celle de l'enregistrement (vu au navigateur, étape 14). */}
+      {deposable && !corriger && (
           <BarreActions className="min-[760px]:right-[calc(50%-380px)] min-[760px]:left-[calc(50%-380px)] lg:hidden" principal={<BoutonDepot d={d} onClick={() => setDeposer(true)} />} />
       )}
 
@@ -866,7 +870,8 @@ function CorrigerOffre({ d, draftId, onFermer }: { d: DonneesOffre; draftId: str
           {erreur}
         </p>
       )}
-      <div className="flex flex-col gap-2 sm:flex-row">
+      {/* Sur ordinateur, sous les champs ; au téléphone, collés en bas, à portée du pouce où que l'on soit dans la lettre. */}
+      <div className="hidden gap-2 lg:flex">
         <Bouton icone={Check} onClick={enregistrer} enCours={pending}>
           Enregistrer les textes
         </Bouton>
@@ -874,15 +879,38 @@ function CorrigerOffre({ d, draftId, onFermer }: { d: DonneesOffre; draftId: str
           Annuler
         </Bouton>
       </div>
+      <BarreActions
+        className="lg:hidden"
+        secondaires={[{ icone: X, label: "Annuler", onClick: () => !pending && onFermer() }]}
+        principal={
+          <Bouton large icone={Check} onClick={enregistrer} enCours={pending}>
+            Enregistrer les textes
+          </Bouton>
+        }
+      />
     </div>
   );
 }
 
 /** La lettre d'accompagnement et les questions à l'adjudicateur, repliées ; les questions ne partent que sur un geste confirmé. */
-function CarteLettreEtQuestions({ d, onTrou, onEnvoyer, onMessagerie }: { d: DonneesOffre; onTrou: (t: Trou) => void; onEnvoyer: () => void; onMessagerie: () => void }) {
+function CarteLettreEtQuestions({
+  d,
+  corriger,
+  setCorriger,
+  onTrou,
+  onEnvoyer,
+  onMessagerie,
+}: {
+  d: DonneesOffre;
+  /** « Corriger le texte » ouvert : tenu par l'écran, qui retire alors la barre « J'ai déposé l'offre ». */
+  corriger: boolean;
+  setCorriger: (v: boolean) => void;
+  onTrou: (t: Trou) => void;
+  onEnvoyer: () => void;
+  onMessagerie: () => void;
+}) {
   // Le même compte que l'ancien « Remplir les trous » : tous les textes de l'offre (étape 14), pas seulement la lettre.
   const n = d.passages.total;
-  const [corriger, setCorriger] = useState(false);
   return (
     <>
       {/* Ouverte d'office tant qu'un passage reste à compléter : il est surligné et se complète d'un appui (G9). */}
