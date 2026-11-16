@@ -311,8 +311,49 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
     return "Prêt à envoyer.";
   })();
 
+  /** Le total (TVA comprise en gros, hors TVA dessous) et le geste de l'état : dans la barre du bas, ou en carte (ordinateur large). */
+  const totalEtAction = (forme: "barre" | "carte") => (
+    <div className={forme === "barre" ? "flex items-center gap-3 rounded-[30px] bg-barre py-1.5 pr-1.5 pl-4 shadow-flottante" : "flex items-center gap-3 rounded-carte bg-carte py-3 pr-3 pl-[18px] shadow-carte"}>
+      {/* Deux lignes sous le total, jamais trois : chaque ligne reste entière, le bouton prend le reste. */}
+      <div className="flex-1 leading-tight whitespace-nowrap">
+        <p className="text-[20px] font-extrabold">CHF {formatAmount(t.gross)}</p>
+        {manquants > 0 && etat === "a_finir" ? (
+          <p className="text-second font-semibold text-presse">{manquants === 1 ? "Il manque 1 prix" : `Il manque ${manquants} prix`}</p>
+        ) : (
+          <p className="text-second text-encre-2">
+            TVA comprise
+            <span className="block">{formatAmount(t.net)} hors TVA</span>
+          </p>
+        )}
+      </div>
+      <ActionPrincipale
+        etat={etat}
+        renvoyer={modifie}
+        verrouille={verrouille}
+        enCours={enCours || abandon.enCours}
+        enregistrement={enregistrement.sorte === "en_cours"}
+        relance={envoi.relance !== null}
+        envoyer={envoyer}
+        relancer={() => {
+          if (envoi.relance) return setPanneau("relance");
+          demarrer(async () => {
+            const r = await preparerLaRelance(devis.id);
+            // Sans e-mail (ou autre refus) : le refus en clair, et « L'appeler » quand son numéro est connu.
+            if (r.error) return setRefusRelance({ texte: r.error, telephone: r.telephone ?? client.telephone.trim() ?? null });
+            montrer(r.message ?? "La relance est prête : relisez-la avant de l'envoyer.", { suivre: true });
+            // La page relue l'ouvre aussitôt (?relance=1).
+            router.replace(`/chantiers/devis/${devis.id}?relance=1`);
+            router.refresh();
+          });
+        }}
+        remettre={devis.sentAt ? abandon.remettre : null}
+        copier={() => demarrer(() => copier())}
+      />
+    </div>
+  );
+
   return (
-    <div className="flex flex-col pb-4">
+    <div className="flex flex-col pb-4 xl:w-[min(1200px,calc(100vw-var(--menu-largeur)-56px))] xl:self-center">
       {devis.status === "processing" && <AutoRefresh />}
       <EnTeteSousPage
         retour={retour}
@@ -336,201 +377,180 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
       </div>
       <RailDevis etat={etat} />
 
-      <div className="flex flex-col gap-3.5 px-3 pt-5">
-        {envoi.enSuspens && <BandeauEnSuspens quoteId={devis.id} enSuspens={envoi.enSuspens} apres={apres} />}
-        {etat === "signe" && (
-          <div className="flex items-start gap-3 rounded-carte bg-action-douce px-4 py-3.5 text-courant text-action-texte">
-            <Lock aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2" />
-            <p>
-              <b>Signé, donc verrouillé.</b> Ce devis ne se modifie plus. Pour changer quelque chose, faites-en une copie : le client la signera à nouveau.
-            </p>
-          </div>
-        )}
-        {devis.status === "processing" && (
-          <Carte titre="L'IA lit les plans">
-            <p className="flex items-center gap-2 px-[18px] pb-3 text-courant text-encre-2">
-              <LoaderCircle aria-hidden className="size-5 animate-spin stroke-2 motion-reduce:animate-none" />
-              {devis.fichiers.join(", ") || "Les plans"} : vous pouvez quitter la page, les postes vous attendront ici.
-            </p>
-          </Carte>
-        )}
-
-        {etat === "signe" && (
-          // Lot 5, maquette écran 29 : seulement sa place. Rien ne se fait encore d'ici (aucun faux bouton).
-          <Carte titre="Facture d'acompte">
-            <div className="flex items-start gap-3.5 px-[18px] pb-3">
-              <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-full bg-carte-2 text-encre-2">
-                <ReceiptText className="size-[22px] stroke-2" />
-              </span>
-              <p className="text-courant text-encre-2">
-                <b className="text-encre">Bientôt ici.</b> La facture d&apos;acompte partira de ce devis signé (CHF {formatAmount(t.gross)} TVA comprise), d&apos;après ses
-                conditions, et vous la validerez avant l&apos;envoi. Elle n&apos;est pas encore construite : pour l&apos;instant, faites-la comme d&apos;habitude.
+      {/* Téléphone : une colonne, dans l'ordre de la maquette (order). Ordinateur large (écran 37) : les postes à gauche ; le total
+          et l'envoi, ce qui se passe chez le client, le client et « Pour ce devis » à droite, collés pendant le défilement. */}
+      <div className="flex flex-col gap-3.5 px-3 pt-5 xl:grid xl:grid-cols-[minmax(0,1fr)_400px] xl:items-start xl:gap-6 xl:px-5">
+        <div className="max-xl:contents xl:flex xl:min-w-0 xl:flex-col xl:gap-3.5">
+        <div className="max-xl:order-1 xl:contents">
+          {envoi.enSuspens && <BandeauEnSuspens quoteId={devis.id} enSuspens={envoi.enSuspens} apres={apres} />}
+        </div>
+        <div className="max-xl:order-2 xl:contents">
+          {etat === "signe" && (
+            <div className="flex items-start gap-3 rounded-carte bg-action-douce px-4 py-3.5 text-courant text-action-texte">
+              <Lock aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2" />
+              <p>
+                <b>Signé, donc verrouillé.</b> Ce devis ne se modifie plus. Pour changer quelque chose, faites-en une copie : le client la signera à nouveau.
               </p>
             </div>
+          )}
+        </div>
+        <div className="max-xl:order-5 xl:contents">
+          {devis.status === "processing" && (
+            <Carte titre="L'IA lit les plans">
+              <p className="flex items-center gap-2 px-[18px] pb-3 text-courant text-encre-2">
+                <LoaderCircle aria-hidden className="size-5 animate-spin stroke-2 motion-reduce:animate-none" />
+                {devis.fichiers.join(", ") || "Les plans"} : vous pouvez quitter la page, les postes vous attendront ici.
+              </p>
+            </Carte>
+          )}
+        </div>
+        <div className="max-xl:order-6 xl:contents">
+          <Carte titre="Postes" compteur={postes.length || undefined} className="[&>[data-poste]+[data-poste]]:border-t [&>[data-poste]+[data-poste]]:border-filet">
+            {postes.length === 0 && devis.status === "done" && (
+              <p className="px-[18px] pb-2 text-courant text-encre-2">Aucun poste. Tapez ou dictez le premier : vos prix de {devis.entreprise} vous sont proposés pendant la frappe.</p>
+            )}
+            {postes.map((p, i) => (
+              <LignePoste key={p.cle} poste={p} rang={i + 1} verrouille={verrouille} onOuvrir={(prix) => (verrouille ? undefined : modifier(() => setOuvert({ cle: p.cle, prix })))} />
+            ))}
+            {!verrouille && (
+              <div className="flex gap-2 px-3 pt-2 pb-1">
+                <Bouton variante="secondaire" taille="compacte" icone={Plus} className="flex-1" onClick={ajouter}>
+                  Ajouter un poste
+                </Bouton>
+              </div>
+            )}
           </Carte>
-        )}
-
-        <CarteChezLeClient onRedonnerLien={() => setPanneau("lien")} devis={devis} envoi={envoi} email={client.email.trim() || devis.sentTo || ""} telephone={client.telephone} />
-
-        <Carte titre="Postes" compteur={postes.length || undefined} className="[&>[data-poste]+[data-poste]]:border-t [&>[data-poste]+[data-poste]]:border-filet">
-          {postes.length === 0 && devis.status === "done" && (
-            <p className="px-[18px] pb-2 text-courant text-encre-2">Aucun poste. Tapez ou dictez le premier : vos prix de {devis.entreprise} vous sont proposés pendant la frappe.</p>
-          )}
-          {postes.map((p, i) => (
-            <LignePoste key={p.cle} poste={p} rang={i + 1} verrouille={verrouille} onOuvrir={(prix) => (verrouille ? undefined : modifier(() => setOuvert({ cle: p.cle, prix })))} />
-          ))}
-          {!verrouille && (
-            <div className="flex gap-2 px-3 pt-2 pb-1">
-              <Bouton variante="secondaire" taille="compacte" icone={Plus} className="flex-1" onClick={ajouter}>
-                Ajouter un poste
-              </Bouton>
-            </div>
-          )}
-        </Carte>
-
-        {(iaPostes.length > 0 || remarques) && (
-          <Repli titre="Ce que l'IA a compris" apercu={devis.fichiers.length > 0 ? `${devis.fichiers.length} plan${devis.fichiers.length > 1 ? "s" : ""}` : undefined}>
-            <div className="flex flex-col gap-3 px-[18px] pb-2 text-courant">
-              {devis.fichiers.length > 0 && <p className="text-second text-encre-2">Lu sur : {devis.fichiers.join(", ")}. Vérifiez les quantités avant d&apos;envoyer.</p>}
-              {remarques && (
-                <div>
-                  <p className="flex items-center gap-1.5 font-bold">
-                    <Sparkles aria-hidden className="size-4 stroke-2" />
-                    Ses remarques
-                  </p>
-                  <p className="mt-1 text-encre-2">{remarques}</p>
-                </div>
-              )}
-              {iaPostes.map((p) => {
-                const note = remarqueLisible(p.note);
-                return (
-                  <div key={p.cle} className="border-t border-filet pt-3">
-                    <p className="line-clamp-2 font-semibold">Poste {postes.indexOf(p) + 1} : {p.designation}</p>
-                    {p.source && <p className="mt-0.5 text-second text-encre-2">Quantité : {p.source}.</p>}
-                    {note && <p className="mt-0.5 text-second text-encre-2">À vérifier : {note}</p>}
-                    {p.cfc && <p className="mt-0.5 text-second text-encre-3">CFC {p.cfc}</p>}
+        </div>
+        <div className="max-xl:order-7 xl:contents">
+          {(iaPostes.length > 0 || remarques) && (
+            <Repli titre="Ce que l'IA a compris" apercu={devis.fichiers.length > 0 ? `${devis.fichiers.length} plan${devis.fichiers.length > 1 ? "s" : ""}` : undefined}>
+              <div className="flex flex-col gap-3 px-[18px] pb-2 text-courant">
+                {devis.fichiers.length > 0 && <p className="text-second text-encre-2">Lu sur : {devis.fichiers.join(", ")}. Vérifiez les quantités avant d&apos;envoyer.</p>}
+                {remarques && (
+                  <div>
+                    <p className="flex items-center gap-1.5 font-bold">
+                      <Sparkles aria-hidden className="size-4 stroke-2" />
+                      Ses remarques
+                    </p>
+                    <p className="mt-1 text-encre-2">{remarques}</p>
                   </div>
-                );
-              })}
-            </div>
-          </Repli>
-        )}
-
-        <CartePourCeDevis
-          devis={devis}
-          verrouille={verrouille}
-          onOuvrir={() =>
-            modifier(() => {
-              // Une écriture à part (nouvelle version) : tout doit être enregistré avant, sinon la page relue l'effacerait.
-              if (!enregistreTout) return montrer(enregistrement.sorte === "a_corriger" || enregistrement.sorte === "erreur" ? enregistrement.texte : "Un instant : le devis s'enregistre.");
-              setPanneau("pour_ce_devis");
-            })
-          }
-        />
-
-        <Carte titre="Client">
-          <button
-            type="button"
-            disabled={verrouille}
-            onClick={() => modifier(() => setPanneau("client"))}
-            className="flex min-h-16 w-full items-start gap-3.5 px-[18px] py-2.5 text-left enabled:hover:bg-carte-2/60"
-          >
-            <UserRound aria-hidden className="mt-0.5 size-[22px] shrink-0 stroke-2 text-encre-2" />
-            <span className="min-w-0 flex-1">
-              <span className="block text-courant font-semibold">{nomLu || "Client à indiquer"}</span>
-              <span className="mt-0.5 block text-second text-encre-2 [overflow-wrap:anywhere]">
-                {[client.adresse.replace(/\s*\n\s*/g, ", "), client.email, client.telephone].filter((x) => x.trim()).join(" · ") || "Ni adresse ni e-mail"}
+                )}
+                {iaPostes.map((p) => {
+                  const note = remarqueLisible(p.note);
+                  return (
+                    <div key={p.cle} className="border-t border-filet pt-3">
+                      <p className="line-clamp-2 font-semibold">Poste {postes.indexOf(p) + 1} : {p.designation}</p>
+                      {p.source && <p className="mt-0.5 text-second text-encre-2">Quantité : {p.source}.</p>}
+                      {note && <p className="mt-0.5 text-second text-encre-2">À vérifier : {note}</p>}
+                      {p.cfc && <p className="mt-0.5 text-second text-encre-3">CFC {p.cfc}</p>}
+                    </div>
+                  );
+                })}
+              </div>
+            </Repli>
+          )}
+        </div>
+        </div>
+        <div className="max-xl:contents xl:sticky xl:top-4 xl:flex xl:flex-col xl:gap-3.5">
+          <div className="hidden xl:block">{totalEtAction("carte")}</div>
+        <div className="max-xl:order-4 xl:contents">
+          <CarteChezLeClient onRedonnerLien={() => setPanneau("lien")} devis={devis} envoi={envoi} email={client.email.trim() || devis.sentTo || ""} telephone={client.telephone} />
+        </div>
+        <div className="max-xl:order-9 xl:contents">
+          <Carte titre="Client">
+            <button
+              type="button"
+              disabled={verrouille}
+              onClick={() => modifier(() => setPanneau("client"))}
+              className="flex min-h-16 w-full items-start gap-3.5 px-[18px] py-2.5 text-left enabled:hover:bg-carte-2/60"
+            >
+              <UserRound aria-hidden className="mt-0.5 size-[22px] shrink-0 stroke-2 text-encre-2" />
+              <span className="min-w-0 flex-1">
+                <span className="block text-courant font-semibold">{nomLu || "Client à indiquer"}</span>
+                <span className="mt-0.5 block text-second text-encre-2 [overflow-wrap:anywhere]">
+                  {[client.adresse.replace(/\s*\n\s*/g, ", "), client.email, client.telephone].filter((x) => x.trim()).join(" · ") || "Ni adresse ni e-mail"}
+                </span>
+                {!client.email.trim() && !verrouille && <span className="mt-0.5 block text-second font-bold text-action-texte">Ajouter son e-mail</span>}
               </span>
-              {!client.email.trim() && !verrouille && <span className="mt-0.5 block text-second font-bold text-action-texte">Ajouter son e-mail</span>}
-            </span>
-            {!verrouille && <span className="shrink-0 self-center text-second font-bold text-action-texte">Changer</span>}
-          </button>
-          {devis.clientId ? (
-            <a href={`/clients/${devis.clientId}`} className="flex min-h-14 items-center gap-3.5 border-t border-filet px-[18px] py-2.5 hover:bg-carte-2/60">
-              <Contact aria-hidden className="size-[22px] shrink-0 stroke-2 text-encre-2" />
-              <span className="min-w-0 flex-1 text-courant font-semibold">Voir sa fiche du carnet</span>
-              <ChevronRight aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
-            </a>
-          ) : (
-            client.nom.trim() && (
-              <button
-                type="button"
-                onClick={() => {
-                  // Une écriture à part : tout doit être enregistré avant, sinon la page relue l'effacerait.
-                  if (!enregistreTout) return montrer(enregistrement.sorte === "a_corriger" || enregistrement.sorte === "erreur" ? enregistrement.texte : "Un instant : le devis s'enregistre.");
-                  setPanneau("rattacher");
-                }}
-                className="flex min-h-14 w-full items-center gap-3.5 border-t border-filet px-[18px] py-2.5 text-left hover:bg-carte-2/60"
-              >
+              {!verrouille && <span className="shrink-0 self-center text-second font-bold text-action-texte">Changer</span>}
+            </button>
+            {devis.clientId ? (
+              <a href={`/clients/${devis.clientId}`} className="flex min-h-14 items-center gap-3.5 border-t border-filet px-[18px] py-2.5 hover:bg-carte-2/60">
                 <Contact aria-hidden className="size-[22px] shrink-0 stroke-2 text-encre-2" />
+                <span className="min-w-0 flex-1 text-courant font-semibold">Voir sa fiche du carnet</span>
+                <ChevronRight aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
+              </a>
+            ) : (
+              client.nom.trim() && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    // Une écriture à part : tout doit être enregistré avant, sinon la page relue l'effacerait.
+                    if (!enregistreTout) return montrer(enregistrement.sorte === "a_corriger" || enregistrement.sorte === "erreur" ? enregistrement.texte : "Un instant : le devis s'enregistre.");
+                    setPanneau("rattacher");
+                  }}
+                  className="flex min-h-14 w-full items-center gap-3.5 border-t border-filet px-[18px] py-2.5 text-left hover:bg-carte-2/60"
+                >
+                  <Contact aria-hidden className="size-[22px] shrink-0 stroke-2 text-encre-2" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-courant font-semibold">Le rattacher au carnet</span>
+                    <span className="block text-second text-encre-2">Pour retrouver ses devis sur sa fiche</span>
+                  </span>
+                  <ChevronRight aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
+                </button>
+              )
+            )}
+            {devis.projet ? (
+              <a href={`/chantiers/${devis.projet.id}`} className="flex min-h-14 items-center gap-3.5 border-t border-filet px-[18px] py-2.5 hover:bg-carte-2/60">
+                <MapPin aria-hidden className="size-[22px] shrink-0 stroke-2 text-encre-2" />
                 <span className="min-w-0 flex-1">
-                  <span className="block text-courant font-semibold">Le rattacher au carnet</span>
-                  <span className="block text-second text-encre-2">Pour retrouver ses devis sur sa fiche</span>
+                  <span className="block text-courant font-semibold">{devis.projet.titre}</span>
+                  <span className="block text-second text-encre-2">Le chantier · ouvrir sa page</span>
                 </span>
                 <ChevronRight aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
-              </button>
-            )
+              </a>
+            ) : (
+              <p className="flex min-h-14 items-center gap-3.5 border-t border-filet px-[18px] py-2.5 text-courant">
+                <MapPin aria-hidden className="size-[22px] shrink-0 stroke-2 text-encre-2" />
+                {titre.trim() || "Chantier à indiquer"}
+              </p>
+            )}
+          </Carte>
+        </div>
+        <div className="max-xl:order-8 xl:contents">
+          <CartePourCeDevis
+            devis={devis}
+            verrouille={verrouille}
+            onOuvrir={() =>
+              modifier(() => {
+                // Une écriture à part (nouvelle version) : tout doit être enregistré avant, sinon la page relue l'effacerait.
+                if (!enregistreTout) return montrer(enregistrement.sorte === "a_corriger" || enregistrement.sorte === "erreur" ? enregistrement.texte : "Un instant : le devis s'enregistre.");
+                setPanneau("pour_ce_devis");
+              })
+            }
+          />
+        </div>
+        <div className="max-xl:order-3 xl:contents">
+          {etat === "signe" && (
+            // Lot 5, maquette écran 29 : seulement sa place. Rien ne se fait encore d'ici (aucun faux bouton).
+            <Carte titre="Facture d'acompte">
+              <div className="flex items-start gap-3.5 px-[18px] pb-3">
+                <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-full bg-carte-2 text-encre-2">
+                  <ReceiptText className="size-[22px] stroke-2" />
+                </span>
+                <p className="text-courant text-encre-2">
+                  <b className="text-encre">Bientôt ici.</b> La facture d&apos;acompte partira de ce devis signé (CHF {formatAmount(t.gross)} TVA comprise), d&apos;après ses
+                  conditions, et vous la validerez avant l&apos;envoi. Elle n&apos;est pas encore construite : pour l&apos;instant, faites-la comme d&apos;habitude.
+                </p>
+              </div>
+            </Carte>
           )}
-          {devis.projet ? (
-            <a href={`/chantiers/${devis.projet.id}`} className="flex min-h-14 items-center gap-3.5 border-t border-filet px-[18px] py-2.5 hover:bg-carte-2/60">
-              <MapPin aria-hidden className="size-[22px] shrink-0 stroke-2 text-encre-2" />
-              <span className="min-w-0 flex-1">
-                <span className="block text-courant font-semibold">{devis.projet.titre}</span>
-                <span className="block text-second text-encre-2">Le chantier · ouvrir sa page</span>
-              </span>
-              <ChevronRight aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
-            </a>
-          ) : (
-            <p className="flex min-h-14 items-center gap-3.5 border-t border-filet px-[18px] py-2.5 text-courant">
-              <MapPin aria-hidden className="size-[22px] shrink-0 stroke-2 text-encre-2" />
-              {titre.trim() || "Chantier à indiquer"}
-            </p>
-          )}
-        </Carte>
+        </div>
+        </div>
       </div>
 
-      <BarreActions
-        className={COLONNE}
-        principal={
-          <div className="flex items-center gap-3 rounded-[30px] bg-barre py-1.5 pr-1.5 pl-4 shadow-flottante">
-            {/* Deux lignes sous le total, jamais trois : chaque ligne reste entière, le bouton prend le reste. */}
-            <div className="flex-1 leading-tight whitespace-nowrap">
-              <p className="text-[20px] font-extrabold">CHF {formatAmount(t.gross)}</p>
-              {manquants > 0 && etat === "a_finir" ? (
-                <p className="text-second font-semibold text-presse">{manquants === 1 ? "Il manque 1 prix" : `Il manque ${manquants} prix`}</p>
-              ) : (
-                <p className="text-second text-encre-2">
-                  TVA comprise
-                  <span className="block">{formatAmount(t.net)} hors TVA</span>
-                </p>
-              )}
-            </div>
-            <ActionPrincipale
-              etat={etat}
-              renvoyer={modifie}
-              verrouille={verrouille}
-              enCours={enCours || abandon.enCours}
-              enregistrement={enregistrement.sorte === "en_cours"}
-              relance={envoi.relance !== null}
-              envoyer={envoyer}
-              relancer={() => {
-                if (envoi.relance) return setPanneau("relance");
-                demarrer(async () => {
-                  const r = await preparerLaRelance(devis.id);
-                  // Sans e-mail (ou autre refus) : le refus en clair, et « L'appeler » quand son numéro est connu.
-                  if (r.error) return setRefusRelance({ texte: r.error, telephone: r.telephone ?? client.telephone.trim() ?? null });
-                  montrer(r.message ?? "La relance est prête : relisez-la avant de l'envoyer.", { suivre: true });
-                  // La page relue l'ouvre aussitôt (?relance=1).
-                  router.replace(`/chantiers/devis/${devis.id}?relance=1`);
-                  router.refresh();
-                });
-              }}
-              remettre={devis.sentAt ? abandon.remettre : null}
-              copier={() => demarrer(() => copier())}
-            />
-          </div>
-        }
-      />
+      {/* Téléphone et ordinateur moyen : la barre collée en bas ; ordinateur large : la même, en carte dans la colonne de droite. */}
+      <BarreActions className={cn(COLONNE, "xl:hidden")} principal={totalEtAction("barre")} />
 
       {/* Un poste, en panneau. */}
       <PanneauPoste

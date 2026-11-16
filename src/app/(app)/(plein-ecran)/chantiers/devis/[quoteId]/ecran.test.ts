@@ -1,0 +1,64 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ChoixDeLaManiere, FormulaireEmail, PiedEmail } from "./envoi-vues";
+
+// La page d'un devis (lot 5) : règles lues dans le fichier, et le formulaire de l'e-mail rendu sans navigateur (en local,
+// l'envoi n'est pas réglé : le passage au navigateur ne pouvait pas le voir).
+
+const ecran = readFileSync(fileURLToPath(new URL("./ecran-devis.tsx", import.meta.url)), "utf8");
+
+test("ordinateur large : deux colonnes (écran 37), la barre du bas devient une carte collée à droite", () => {
+  assert.match(ecran, /xl:grid xl:grid-cols-\[minmax\(0,1fr\)_400px\]/);
+  assert.match(ecran, /xl:sticky xl:top-4/);
+  assert.match(ecran, /<BarreActions className=\{cn\(COLONNE, "xl:hidden"\)\} principal=\{totalEtAction\("barre"\)\} \/>/);
+  assert.match(ecran, /hidden xl:block">\{totalEtAction\("carte"\)\}/);
+  // Au téléphone, l'ordre de la maquette : ce qui se passe chez le client avant les postes.
+  const ordre = (quoi: string) => Number(new RegExp(`max-xl:order-(\\d)[^\\n]*\\n\\s*(?:\\{[^\\n]*\\n\\s*)?[^\\n]*${quoi}`).exec(ecran)?.[1]);
+  assert.ok(ordre("<CarteChezLeClient") < ordre('titre="Postes"'));
+});
+
+test("ne casse pas le passage au navigateur : la page ne se remonte qu'au client, à l'issue, à la signature", () => {
+  const page = readFileSync(fileURLToPath(new URL("./page.tsx", import.meta.url)), "utf8");
+  assert.match(page, /const cle = `\$\{q\.client_id \?\? ""\}:\$\{issue\}:\$\{q\.accepted_at \?\? ""\}`/);
+  assert.doesNotMatch(page, /const cle = `\$\{q\.version\}/);
+});
+
+function rendreEmail(signatureAvance: string | null) {
+  return renderToStaticMarkup(
+    createElement(FormulaireEmail, {
+      valeurs: { a: "essai@exemple.ch", objet: "Devis n° 2026-001 – Balcons", message: "Bonjour,\n\nPour consulter et accepter ce devis en ligne : [lien d'acceptation]", avance: true },
+      onChanger: () => {},
+      signatureAvance,
+      jour: "17 novembre 2026",
+    }),
+  );
+}
+
+test("envoi réglé : le formulaire de l'e-mail s'affiche (à qui, objet, message, date), et son pied (un seul envoi)", () => {
+  const html = rendreEmail("Fabrice Exemple");
+  assert.match(html, /value="essai@exemple\.ch"/);
+  assert.match(html, /Devis n° 2026-001 – Balcons/);
+  assert.match(html, /\[lien d(&#x27;|')acceptation\]/);
+  assert.match(html, /Signer d(&#x27;|')avance au nom de Fabrice Exemple/);
+  assert.match(html, /daté du jour où il part : <b>17 novembre 2026<\/b>/);
+  assert.doesNotMatch(rendreEmail(null), /Signer d/);
+  const pied = renderToStaticMarkup(createElement(PiedEmail, { valeurs: { a: "essai@exemple.ch", objet: "x", message: "y", avance: false }, erreur: null, enCours: false, onEnvoyer: () => {} }));
+  assert.match(pied, /Envoyer l(&#x27;|')e-mail/);
+  assert.match(pied, /Un seul e-mail part/);
+  assert.doesNotMatch(pied, /disabled=""/);
+});
+
+test("le choix de la manière : « Par e-mail » quand l'envoi est réglé ; sinon où le régler (la fiche v4), sans faux bouton", () => {
+  const choix = (expediteur: string | null) =>
+    renderToStaticMarkup(createElement(ChoixDeLaManiere, { expediteur, emailClient: "essai@exemple.ch", entreprise: "FS Carrelage", companyId: "c1", quoteId: "q1", jour: "17 novembre 2026", onChoisir: () => {} }));
+  assert.match(choix("devis@exemple.ch"), /Par e-mail, avec un lien pour signer/);
+  const pasRegle = choix(null);
+  assert.match(pasRegle, /Par e-mail : pas encore réglé/);
+  assert.match(pasRegle, /href="\/entreprises\/c1#envoi"/);
+  assert.match(pasRegle, /Par un lien à partager/);
+  assert.match(pasRegle, /Remis en main propre/);
+});

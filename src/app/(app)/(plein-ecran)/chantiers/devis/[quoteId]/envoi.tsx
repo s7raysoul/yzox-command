@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, CircleAlert, Copy, Eye, Mail, MailQuestion, MessageCircle, Phone, Printer, Repeat, Send, Share2, Trash2 } from "lucide-react";
+import { CircleAlert, Copy, Eye, Mail, MailQuestion, MessageCircle, Phone, Printer, Repeat, Send, Share2, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { abandonnerLEnvoi, abandonnerUnDevisEnvoye, redonnerLeLien, confirmerLaReponse, marquerQuestionTraitee, preparerLaReponse, repondreAuClient, annulerLAbandonDuDevis, confirmerLEnvoi, donnerLePrix, faireUneOption, renvoyerLeDevis, retirerLePoste } from "@/app/(app)/_devis/actions";
@@ -13,9 +13,10 @@ import { Bouton, BoutonLien } from "@/kit/bouton";
 import { Carte } from "@/kit/carte";
 import { Champ, ZoneTexte } from "@/kit/champ";
 import { useMessage } from "@/kit/message";
-import { Option, OptionLien, Panneau } from "@/kit/panneau";
+import { Panneau } from "@/kit/panneau";
 import { lu, quantiteEnClair, type Poste } from "./postes";
 import type { Executer } from "./pour-ce-devis";
+import { ChoixDeLaManiere, DateDuDepart, FormulaireEmail, PiedEmail } from "./envoi-vues";
 import { texteDuLien } from "@/quotes/etat-devis";
 import type { DevisServeur, EnvoiServeur } from "./types";
 
@@ -24,7 +25,6 @@ import type { DevisServeur, EnvoiServeur } from "./types";
 
 type Resultat = { error?: string; message?: string };
 
-const ESTCOURRIEL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Le prix manque : trois sorties, poste par poste (le premier qui manque d'abord). */
 export function PanneauPrixManquant({
@@ -102,9 +102,12 @@ export function PanneauEnvoi({
   total,
   version,
   apres,
+  vueInitiale = "maniere",
 }: {
   ouvert: boolean;
   onFermer: () => void;
+  /** La vue à l'ouverture (« maniere » par défaut) ; les tests de rendu ouvrent directement le formulaire de l'e-mail. */
+  vueInitiale?: "maniere" | "email" | "lien" | "main_propre";
   devis: DevisServeur;
   envoi: EnvoiServeur;
   client: { nom: string; email: string };
@@ -112,7 +115,7 @@ export function PanneauEnvoi({
   version: () => number;
   apres: (message: string) => void;
 }) {
-  const [vue, setVue] = useState<"maniere" | "email" | "lien" | "main_propre">("maniere");
+  const [vue, setVue] = useState<"maniere" | "email" | "lien" | "main_propre">(vueInitiale);
   const [a, setA] = useState(client.email);
   const [objet, setObjet] = useState(envoi.propose.objet);
   const [message, setMessage] = useState(envoi.propose.message);
@@ -135,17 +138,10 @@ export function PanneauEnvoi({
     ok();
   }
 
-  const date = (
-    <p className="flex items-start gap-2 rounded-tuile bg-info-fond px-4 py-3 text-second text-info-encre">
-      <CalendarDays aria-hidden className="mt-0.5 size-4 shrink-0 stroke-2" />
-      <span>
-        Le devis sera daté du jour où il part : <b>{aujourdhui}</b>.
-      </span>
-    </p>
-  );
+  const date = <DateDuDepart jour={aujourdhui} />;
 
   if (vue === "email") {
-    const valable = ESTCOURRIEL.test(a.trim());
+    const valeurs = { a, objet, message, avance };
     return (
       <Panneau
         ouvert={ouvert}
@@ -154,47 +150,34 @@ export function PanneauEnvoi({
         titre="Le devis par e-mail"
         intro={`Part de ${envoi.expediteur}, avec le PDF et un lien pour lire et signer.`}
         pied={
-          <div className="flex flex-col gap-2">
-            {erreur && (
-              <p role="alert" className="flex items-start gap-1.5 text-second font-semibold text-erreur">
-                <CircleAlert aria-hidden className="mt-px size-4 shrink-0 stroke-2" />
-                {erreur}
-              </p>
-            )}
-            <Bouton
-              large
-              icone={Send}
-              enCours={enCours}
-              disabled={!valable || !objet.trim() || !message.trim()}
-              onClick={() =>
-                demarrer(async () => {
-                  setErreur(null);
-                  const r = await sendQuoteAction(devis.id, { to: a.trim(), subject: objet, body: message, version: version(), presign: avance });
-                  gerer(r, () => {
-                    fermer();
-                    apres(r.message ?? `Le devis est parti chez ${qui}.`);
-                  });
-                })
-              }
-            >
-              Envoyer l&apos;e-mail
-            </Bouton>
-            <p className="text-center text-second text-encre-2">Un seul e-mail part, même si vous touchez deux fois.</p>
-          </div>
+          <PiedEmail
+            valeurs={valeurs}
+            erreur={erreur}
+            enCours={enCours}
+            onEnvoyer={() =>
+              demarrer(async () => {
+                setErreur(null);
+                const r = await sendQuoteAction(devis.id, { to: a.trim(), subject: objet, body: message, version: version(), presign: avance });
+                gerer(r, () => {
+                  fermer();
+                  apres(r.message ?? `Le devis est parti chez ${qui}.`);
+                });
+              })
+            }
+          />
         }
       >
-        <div className="flex flex-col gap-3.5">
-          <Champ label="À" type="email" inputMode="email" value={a} onChange={(e) => setA(e.target.value)} placeholder="L'e-mail du client" erreur={a.trim() && !valable ? "Cet e-mail n'est pas valable." : null} />
-          <Champ label="Objet" value={objet} maxLength={200} onChange={(e) => setObjet(e.target.value)} />
-          <ZoneTexte label="Message" value={message} onChange={(e) => setMessage(e.target.value)} aide="« [lien d'acceptation] » devient le lien personnel du client au moment de l'envoi." className="[&_textarea]:min-h-56" />
-          {envoi.signatureAvance && (
-            <label className="flex min-h-14 items-center gap-3 text-courant">
-              <input type="checkbox" checked={avance} onChange={(e) => setAvance(e.target.checked)} className="size-6 accent-(--action)" />
-              Signer d&apos;avance au nom de {envoi.signatureAvance}
-            </label>
-          )}
-          {date}
-        </div>
+        <FormulaireEmail
+          valeurs={valeurs}
+          onChanger={(patch) => {
+            if (patch.a !== undefined) setA(patch.a);
+            if (patch.objet !== undefined) setObjet(patch.objet);
+            if (patch.message !== undefined) setMessage(patch.message);
+            if (patch.avance !== undefined) setAvance(patch.avance);
+          }}
+          signatureAvance={envoi.signatureAvance}
+          jour={aujourdhui}
+        />
       </Panneau>
     );
   }
@@ -280,17 +263,15 @@ export function PanneauEnvoi({
 
   return (
     <Panneau ouvert={ouvert} onFermer={fermer} titre={`Comment ${qui} reçoit le devis ?`}>
-      <div className="flex flex-col gap-1">
-        {envoi.expediteur ? (
-          <Option icone={Mail} titre="Par e-mail, avec un lien pour signer" detail={client.email ? `À ${client.email} · un seul e-mail part` : "Vous tapez son e-mail à l'étape suivante"} onClick={() => setVue("email")} />
-        ) : (
-          <OptionLien icone={Mail} titre="Par e-mail : pas encore réglé" detail={`L'envoi par e-mail n'est pas réglé pour ${devis.entreprise} : à faire une fois, dans sa fiche`} href={`/entreprises/${devis.companyId}`} />
-        )}
-        <Option icone={Share2} titre="Par un lien à partager" detail="WhatsApp, SMS… vous l'envoyez vous-même" onClick={() => setVue("lien")} />
-        <Option icone={Printer} titre="Remis en main propre" detail="Vous imprimez le PDF ; il signe sur le papier" onClick={() => setVue("main_propre")} />
-        <div className="mt-2">{date}</div>
-        <OptionLien icone={Eye} titre="Voir comme le client" detail="Rien n'est compté ni envoyé" href={`/apercu/devis/${devis.id}`} />
-      </div>
+      <ChoixDeLaManiere
+        expediteur={envoi.expediteur}
+        emailClient={client.email}
+        entreprise={devis.entreprise}
+        companyId={devis.companyId}
+        quoteId={devis.id}
+        jour={aujourdhui}
+        onChoisir={setVue}
+      />
     </Panneau>
   );
 }
