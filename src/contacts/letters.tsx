@@ -2,6 +2,7 @@ import { Document, Font, Image, Page, StyleSheet, Text, View, renderToBuffer } f
 import type { Tables } from "@/lib/database.types";
 import { ADDRESS_WINDOW, mm } from "@/lib/envelope";
 import type { Logo } from "@/quotes/logo";
+import { appliquerFormule, decouperLettre } from "./mise-en-page";
 
 export { ADDRESS_WINDOW } from "@/lib/envelope";
 
@@ -113,7 +114,6 @@ type LetterCompany = Pick<
 
 const longDate = new Intl.DateTimeFormat("fr-CH", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Zurich" });
 const NPA_LOCALITY_RE = /^(?:CH-)?[1-9]\d{3}\s+(.+)$/;
-const SUBJECT_RE = /^objet\s*:/i;
 // Au-delà, l'adresse déborderait de la fenêtre.
 const MAX_RECIPIENT_LINES = 6;
 
@@ -139,15 +139,10 @@ export function letterDocument(
       .pop();
   const day = longDate.format(date).replace(/^1 /, "1er ");
 
-  const lines = coverLetter.replace(/\r\n?/g, "\n").split("\n");
-  const subjectIndex = lines.findIndex((l) => SUBJECT_RE.test(l.trim()));
-  const subject = subjectIndex >= 0 ? lines[subjectIndex].trim() : null;
-  const paragraphs = lines
-    .filter((_, i) => i !== subjectIndex)
-    .join("\n")
-    .split(/\n\s*\n/)
-    .map((p) => p.trim())
-    .filter(Boolean);
+  // Objet et paragraphes (src/contacts/mise-en-page.ts) : une lettre écrite d'un seul tenant se découpe au rendu, le texte
+  // enregistré ne change pas ; « Madame, Monsieur, » devient « Monsieur Dupont, » quand le nom du destinataire dit sa civilité.
+  const { subject, paragraphs: decoupes } = decouperLettre(coverLetter);
+  const paragraphs = appliquerFormule(decoupes, recipient.name);
 
   return {
     logo,

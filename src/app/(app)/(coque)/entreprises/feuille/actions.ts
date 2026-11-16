@@ -3,7 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
 import { geocodeLocality } from "@/lib/geocode";
-import { UUID_RE, isEmail } from "@/lib/validation";
+import { UUID_RE } from "@/lib/validation";
+import { validerCarte } from "@/companies/carte";
+import { reporterCarteDansLettres } from "@/offers/carte-lettres";
 
 export type SheetState = { error?: string; message?: string } | null;
 
@@ -50,7 +52,10 @@ export async function saveCompanySheet(_prev: SheetState, formData: FormData): P
       if (value.length > MAX_CHAMP) return { error: `Un champ de ${company.name} est trop long (${MAX_CHAMP} caractères au plus).` };
       values[champ] = value === "" ? null : value;
     }
-    if (values.email && !isEmail(values.email)) return { error: `L'adresse e-mail de ${company.name} n'est pas valide.` };
+    // La même règle que la carte de l'entreprise (src/companies/carte.ts) pour le signataire, le téléphone et l'e-mail.
+    const carte = validerCarte({ ...("signatory_name" in values ? { signatory_name: values.signatory_name } : {}), ...("phone" in values ? { phone: values.phone } : {}), ...("email" in values ? { email: values.email } : {}) }, { address: null });
+    if ("error" in carte) return { error: `${company.name} : ${carte.error}` };
+    Object.assign(values, carte.colonnes);
     updates.push({ id, company, values });
   }
 
@@ -65,7 +70,11 @@ export async function saveCompanySheet(_prev: SheetState, formData: FormData): P
     if (error) return { error: `L'enregistrement de ${company.name} a échoué. Réessayez.` };
   }
 
+  // Les coordonnées remplies se reportent dans les lettres en préparation (accord du patron du 16.11.2026).
+  let repris = 0;
+  for (const { id } of updates) repris += (await reporterCarteDansLettres(supabase, { companyId: id })).total;
   revalidatePath("/", "layout");
   const k = updates.length;
-  return { message: `Feuille enregistrée${NBSP}: ${k} entreprise${k > 1 ? "s" : ""}.` };
+  const dans = repris > 0 ? ` ${repris} ${repris > 1 ? "informations reprises" : "information reprise"} dans les lettres en préparation.` : "";
+  return { message: `Feuille enregistrée${NBSP}: ${k} entreprise${k > 1 ? "s" : ""}.${dans}` };
 }

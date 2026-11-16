@@ -335,7 +335,11 @@ test("« Oui, il est parti » pendant un envoi en cours : refusé ; plus tard, n
   assert.equal(recente[0].send_error, ENVOI_EN_COURS);
   const lignes = nonConfirmee();
   assert.deepEqual(await confirmerEnvoi(fauxClient(lignes), "d1"), { message: "Envoi noté." });
-  assert.deepEqual([lignes[0].sent_at, lignes[0].send_error, lignes[0].next_action_on], [RESERVEE, null, addDays("2026-11-01", FOLLOWUP_DAYS)]);
+  // Relance comptée depuis la réservation (dix jours), jamais avant demain (lot 4 : nextActionAfterSend pour toutes les lettres).
+  const { todayZurich } = await import("@/lib/format");
+  const depuisReservation = addDays("2026-11-01", FOLLOWUP_DAYS);
+  const demain = addDays(todayZurich(), 1);
+  assert.deepEqual([lignes[0].sent_at, lignes[0].send_error, lignes[0].next_action_on], [RESERVEE, null, depuisReservation < demain ? demain : depuisReservation]);
   // Une confirmation venue d'un autre écran entre-temps : la seconde est refusée.
   assert.deepEqual(await confirmerEnvoi(fauxClient(lignes), "d1"), { error: "Cette offre n'attend plus de confirmation : rechargez la page." });
 });
@@ -417,4 +421,54 @@ test("après l'e-mail : notre marque remplacée (même date) pendant l'envoi ; r
   const r = await sendSavedDraft(fauxClient(lignes), "d1", { envoyer: t.envoyer });
   assert.match(r.error ?? "", /mais l'envoi n'a pas pu être noté/);
   assert.equal(lignes[0].send_error, "boîte pleine");
+});
+
+// ——— Lot 4 : une erreur du serveur d'envoi après la réception possible de l'e-mail garde la marque ———
+
+test("erreur « incertain » (connexion coupée en route) : la marque reste, aucun second envoi ; « avant » : la réservation est relâchée", async () => {
+  const { ENVOI_INCERTAIN } = await import("./send");
+  const lignes = [brouillon()];
+  const coupe: Transport = async () => {
+    throw Object.assign(new Error("Connection closed unexpectedly"), { code: "ECONNECTION", moment: "incertain" });
+  };
+  assert.deepEqual(await sendSavedDraft(fauxClient(lignes), "d1", { envoyer: coupe }), { error: ENVOI_INCERTAIN });
+  assert.equal(lignes[0].status, "envoye");
+  assert.equal(lignes[0].send_error, ENVOI_EN_COURS, "« Envoi non confirmé » : « Oui, il est parti » ou « Renvoyer »");
+  assert.equal(typeof lignes[0].sent_at, "string");
+  // Un second clic ne refait pas partir l'e-mail.
+  let envois = 0;
+  const compte: Transport = async () => void envois++;
+  assert.ok((await sendSavedDraft(fauxClient(lignes), "d1", { envoyer: compte })).error);
+  assert.equal(envois, 0);
+
+  const refusee = [brouillon()];
+  const avant: Transport = async () => {
+    throw Object.assign(new Error("Invalid login"), { code: "EAUTH", moment: "avant" });
+  };
+  const r = await sendSavedDraft(fauxClient(refusee), "d1", { envoyer: avant });
+  assert.equal(r.error, "Envoi impossible : Invalid login");
+  assert.deepEqual([refusee[0].status, refusee[0].sent_at, refusee[0].send_error], ["pret", null, "Invalid login"]);
+});
+
+test("relance : la date proposée suit la fin de l'enquête ; une date choisie à l'envoi la remplace ; une date hors bornes est refusée", async () => {
+  const { relanceProposee } = await import("./relance");
+  const { todayZurich } = await import("@/lib/format");
+  const auj = todayZurich();
+  const fin = addDays(auj, 4);
+  const lignes: Ligne[] = [{ ...brouillon(), projects: { ...PROJET, inquiry_end: fin, offer_deadline: null } }];
+  const t: Transport = async () => undefined;
+  await sendSavedDraft(fauxClient(lignes), "d1", { envoyer: t });
+  assert.equal(lignes[0].next_action_on, addDays(fin, -1), "la veille de la fin de l'enquête");
+  assert.equal(lignes[0].next_action_on, relanceProposee("app", { kind: "enquete", offer_deadline: null, inquiry_end: fin }));
+  const choisie = [brouillon()];
+  await sendSavedDraft(fauxClient(choisie), "d1", { envoyer: t, relance: addDays(auj, 20) });
+  assert.equal(choisie[0].next_action_on, addDays(auj, 20));
+  const horsBornes = [brouillon()];
+  let envois = 0;
+  const compte: Transport = async () => void envois++;
+  assert.deepEqual(await sendSavedDraft(fauxClient(horsBornes), "d1", { envoyer: compte, relance: auj }), {
+    error: "Choisissez une date de relance entre demain et dans 180 jours.",
+  });
+  assert.equal(envois, 0, "rien n'est parti");
+  assert.equal(horsBornes[0].status, "pret");
 });

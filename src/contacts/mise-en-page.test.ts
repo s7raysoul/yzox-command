@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { appliquerFormule, decouperLettre, formuleDAppel } from "./mise-en-page";
+
+// Mise en page des lettres imprimées (lot 4) : des paragraphes propres et la formule d'appel, sans jamais changer les mots.
+
+// La lettre d'essai de l'ergonome, écrite d'un seul tenant (aucun retour à la ligne) : le PDF la sortait en un bloc gras.
+export const LETTRE_SEUL_TENANT =
+  "Objet : Mise à l'enquête N° FRIAC essai-e14a7000-2, transformation d'une maison, Route de l'Essai 2, Bourg. Madame, Monsieur, Nous avons pris connaissance de la mise à l'enquête du projet de transformation et d'agrandissement d'une maison familiale, Route de l'Essai 2 à Bourg, référencée N° FRIAC essai-e14a7000-2, dont l'enquête publique se termine le 03.12.2026. Lettres 1 Sàrl, dont le siège se trouve à Lausanne, exerce des travaux d'essai, en neuf comme en rénovation, et ces travaux entrent dans le champ de nos activités. Nous souhaitons prendre contact avec vous afin de vous proposer nos services pour la suite du projet, qu'il s'agisse d'une visite du site, de l'établissement d'une offre ou de conseils techniques sur la mise en œuvre. Nous serions reconnaissants de nous indiquer si les travaux sont déjà attribués et, si ce n'est pas le cas, à quelle personne nous devrions nous adresser. Nous vous remercions de l'attention portée à notre message et restons volontiers à votre disposition au téléphone au +41 21 000 00 00 ou par e-mail à contact@example.invalid. Nous vous prions d'agréer, Madame, Monsieur, l'expression de nos salutations distinguées.";
+
+/** L'ancien découpage de letters.tsx, tel qu'il était (pour vérifier qu'une lettre bien écrite ne change pas). */
+function ancien(texte: string) {
+  const lines = texte.replace(/\r\n?/g, "\n").split("\n");
+  const i = lines.findIndex((l) => /^objet\s*:/i.test(l.trim()));
+  return {
+    subject: i >= 0 ? lines[i].trim() : null,
+    paragraphs: lines
+      .filter((_, j) => j !== i)
+      .join("\n")
+      .split(/\n\s*\n/)
+      .map((p) => p.trim())
+      .filter(Boolean),
+  };
+}
+
+test("lettre d'un seul tenant : l'objet s'arrête à la formule d'appel, des paragraphes propres, aucun mot changé", () => {
+  const { subject, paragraphs } = decouperLettre(LETTRE_SEUL_TENANT);
+  assert.equal(subject, "Objet : Mise à l'enquête N° FRIAC essai-e14a7000-2, transformation d'une maison, Route de l'Essai 2, Bourg.");
+  assert.equal(paragraphs[0], "Madame, Monsieur,");
+  assert.ok(paragraphs.length >= 4, `${paragraphs.length} paragraphes`);
+  assert.ok(paragraphs.every((p) => p.length <= 500));
+  assert.match(paragraphs.at(-1)!, /^Nous vous prions d'agréer, Madame, Monsieur, l'expression de nos salutations distinguées\.$/);
+  // Les mots, dans l'ordre : rien d'ajouté, rien de retiré.
+  const mots = (t: string) => t.split(/\s+/).filter(Boolean);
+  assert.deepEqual(mots([subject, ...paragraphs].join(" ")), mots(LETTRE_SEUL_TENANT));
+});
+
+test("une lettre écrite avec des retours garde exactement le découpage d'avant", () => {
+  for (const texte of [
+    "Objet : Projet de villa\n\nMadame, Monsieur,\n\nNous avons pris connaissance du projet.\nNous restons à disposition.\n\nVeuillez agréer nos salutations.",
+    "Madame, Monsieur,\nNous avons pris connaissance du projet. Dans l'attente de votre réponse.",
+    "Objet : Offre\n\nTexte.",
+  ]) {
+    assert.deepEqual(decouperLettre(texte), ancien(texte), texte.slice(0, 30));
+  }
+});
+
+test("formule d'appel : la civilité du nom, sinon « Madame, Monsieur, » reste", () => {
+  assert.equal(formuleDAppel("M. Jean Dupont"), "Monsieur Dupont,");
+  assert.equal(formuleDAppel("Monsieur Jean de Montmollin"), "Monsieur de Montmollin,");
+  assert.equal(formuleDAppel("Mme Anne Dupont"), "Madame Dupont,");
+  assert.equal(formuleDAppel("Madame Dupont"), "Madame Dupont,");
+  for (const nom of ["[Essai] Jean Exemple", "Bureau d'architectes SA", "M. et Mme Dupont", "Monsieur & Madame Dupont", "", null]) {
+    assert.equal(formuleDAppel(nom), null, String(nom));
+  }
+  assert.deepEqual(appliquerFormule(["Madame, Monsieur,", "Texte."], "M. Jean Dupont"), ["Monsieur Dupont,", "Texte."]);
+  // Seule la formule générique change ; une autre formule et le reste du texte restent.
+  assert.deepEqual(appliquerFormule(["Mesdames, Messieurs,", "Madame, Monsieur, encore."], "M. Jean Dupont"), ["Mesdames, Messieurs,", "Madame, Monsieur, encore."]);
+  assert.deepEqual(appliquerFormule(["Madame, Monsieur,"], "Bureau SA"), ["Madame, Monsieur,"]);
+});

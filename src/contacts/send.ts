@@ -3,10 +3,9 @@ import { addDays } from "@/documents/status";
 import type { Database, Json } from "@/lib/database.types";
 import { shortDate, todayZurich } from "@/lib/format";
 import { isEmail, isIsoDay } from "@/lib/validation";
-import { companiesWithMail, sendCompanyEmail } from "@/mail/send";
 import type { OfferContent } from "@/offers/draft";
 import { CLOSED_OUTCOMES, OUTCOME_CODES, nextMilestones } from "@/offers/outcomes";
-import { PLACEHOLDER_ERROR, contactEmail, hasPlaceholder, readContactContent, sentTexts } from "./content";
+import { PLACEHOLDER_ERROR, hasPlaceholder, readContactContent, sentTexts } from "./content";
 import { nextActionAfterSend, type SendVia } from "./next-action";
 
 // Envoi du message commun d'un chantier, toujours sur un geste explicite : par l'application (e-mail depuis l'adresse de
@@ -69,6 +68,10 @@ export type SendContactResult = { error?: string; message?: string; nextActionOn
  * le texte envoyé bloque l'envoi, comme une entreprise signataire qui a déjà contacté ce chantier seule. Un e-mail en échec
  * laisse le message tel quel, avec l'erreur, sans ligne d'envoi.
  */
+/** Refus de l'envoi direct d'un ancien message commun (lot 4). */
+export const ENVOI_DIRECT_FERME =
+  "L'envoi direct des anciens messages communs est fermé : ouvrez le message dans votre messagerie, puis répondez « Oui, il est parti ».";
+
 export async function sendContact(
   supabase: SupabaseClient<Database>,
   contactId: string,
@@ -122,31 +125,10 @@ export async function sendContact(
 
   const now = new Date().toISOString();
   const recipient = contact.recipient_email?.trim() || null;
-  if (via === "app") {
-    if (!isEmail(recipient)) return { error: "Indiquez une adresse e-mail valide pour le destinataire." };
-    if (!(await companiesWithMail()).has(lead.id)) {
-      return { error: "L'envoi d'e-mails n'est pas configuré pour l'entreprise qui signe." };
-    }
-    // Le message est réservé avant l'envoi : deux membres qui confirment en même temps n'envoient qu'un seul e-mail.
-    const { data: reserved, error: reserveError } = await supabase
-      .from("project_contacts")
-      .update({ status: "envoye", sent_at: now, sent_via: "app", error: null })
-      .eq("id", contactId)
-      .in("status", ["pret", "a_imprimer"])
-      .select("id");
-    if (reserveError) return { error: "Enregistrement impossible : réessayez." };
-    if (!reserved?.length) {
-      const { data: current } = await supabase.from("project_contacts").select("status").eq("id", contactId).maybeSingle();
-      return current?.status === "envoye" ? { message: "Déjà envoyé." } : { error: "Le message a changé entre-temps : rechargez la page." };
-    }
-    try {
-      await sendCompanyEmail(lead.id, { to: recipient, ...contactEmail(content, lead) });
-    } catch (e) {
-      const message = (e as Error).message;
-      await supabase.from("project_contacts").update({ status: contact.status, sent_at: null, sent_via: null, error: message }).eq("id", contactId);
-      return { error: `Envoi impossible : ${message}` };
-    }
-  }
+  // Envoi direct des anciens messages communs fermé (lot 4) : une erreur du serveur d'envoi après la réception de l'e-mail le
+  // remettait « prêt », et l'e-mail pouvait repartir une seconde fois ; un message commun part désormais par la messagerie, la
+  // poste ou le téléphone (il en restait un seul en ligne, « prêt »).
+  if (via === "app") return { error: ENVOI_DIRECT_FERME };
 
   const today = todayZurich();
   const project = contact.projects;
@@ -172,7 +154,7 @@ export async function sendContact(
     internal_notes: [],
     missing_info: content.missing_info,
   };
-  const emailed = via === "app" || via === "messagerie";
+  const emailed = via === "messagerie";
 
   // Une ligne déjà envoyée (prise de contact individuelle d'un membre) n'est jamais écrasée.
   const rows = contact.company_ids
@@ -207,21 +189,13 @@ export async function sendContact(
     recorded = !error;
   }
 
-  if (via === "app") {
-    // L'e-mail est parti et le message, réservé avant l'envoi, est déjà marqué envoyé : un nouvel essai ne le renverra pas.
-    if (!recorded) {
-      await supabase.from("project_contacts").update({ error: "Suivi non enregistré." }).eq("id", contact.id);
-      return { error: "E-mail envoyé, mais le suivi n'a pas pu être enregistré." };
-    }
-  } else {
-    if (!recorded) return { error: "Enregistrement du suivi impossible : réessayez." };
-    const { error: statusError } = await supabase
-      .from("project_contacts")
-      .update({ status: "envoye", sent_at: now, sent_via: via, error: null })
-      .eq("id", contact.id)
-      .neq("status", "envoye");
-    if (statusError) return { error: "Enregistrement impossible : réessayez." };
-  }
+  if (!recorded) return { error: "Enregistrement du suivi impossible : réessayez." };
+  const { error: statusError } = await supabase
+    .from("project_contacts")
+    .update({ status: "envoye", sent_at: now, sent_via: via, error: null })
+    .eq("id", contact.id)
+    .neq("status", "envoye");
+  if (statusError) return { error: "Enregistrement impossible : réessayez." };
 
   const done = via === "telephone" ? "Appel enregistré." : "Envoyé.";
   return {
