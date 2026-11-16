@@ -1,4 +1,4 @@
-import { Building2, CalendarDays, ChartColumn, Inbox, Map as MapIcon, Settings, UserRound, SquareKanban, Mailbox, Store, Users, type LucideIcon, Contact } from "lucide-react";
+import { Building2, CalendarDays, ChartColumn, Inbox, Map as MapIcon, Settings, UserRound, FileText, Mailbox, Store, Users, type LucideIcon, Contact } from "lucide-react";
 import type { Metadata } from "next";
 import { Carte } from "@/kit/carte";
 import { Ligne } from "@/kit/ligne";
@@ -15,7 +15,9 @@ const CHAQUE_JOUR: Outil[] = [
   // Le courrier à poster n'existe encore que sur l'ancien écran du Tri (la nouvelle page de la lettre viendra au lot suivant).
   { href: "/tri/courrier", titre: "Courrier à poster", detail: "Lettres imprimées à poster", icone: Mailbox },
   { href: "/a-valider", titre: "À valider", detail: "Lettres et relances à relire avant l'envoi", icone: Inbox },
-  { href: "/suivi", titre: "Suivi des devis", detail: "Devis envoyés, réponses, chantiers signés", icone: SquareKanban },
+  // Lot 5 (choix du patron) : les devis vivent dans Chantiers › Devis, rangés par état ; l'ancien « Suivi des devis » reste
+  // dans la palette de recherche.
+  { href: "/chantiers?etape=devis", titre: "Vos devis", detail: "À finir, envoyés, signés, perdus", icone: FileText },
   { href: "/agenda", titre: "Délais", detail: "Délais d'offre et fins d'enquête", icone: CalendarDays },
 ];
 
