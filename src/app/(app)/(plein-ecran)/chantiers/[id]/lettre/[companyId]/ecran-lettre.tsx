@@ -62,6 +62,11 @@ export type DonneesLettre =
 
 type Lettre = Extract<DonneesLettre, { sorte: "lettre" }>;
 
+// Le bouton qui dit ce qui reste : la forme du bouton principal, en orangé (classes écrites à part : la fusion des classes
+// prendrait text-presse pour une taille de texte).
+const RESTE =
+  "inline-flex min-h-13 w-full items-center justify-center gap-2 rounded-full bg-presse-fond px-[22px] py-2 text-center text-bouton leading-tight font-bold text-presse select-none hover:bg-presse-filet disabled:cursor-not-allowed disabled:opacity-45";
+
 const CLE_ATTENTE = (draftId: string) => `lettre:messagerie:${draftId}`;
 
 /** Un passage à compléter de la lettre, désigné comme fillHole le demande. */
@@ -219,9 +224,10 @@ function EcranOuvert({ d }: { d: Lettre }) {
     if (d.aCompleter > 0) {
       return {
         noeud: (
-          <Bouton large className="bg-presse-fond text-presse hover:bg-presse-filet" onClick={() => premierTrou && setTrou(premierTrou)} disabled={!premierTrou}>
+          // Pas un bouton d'envoi : il mène au premier passage à compléter (orangé, jamais le vert du geste qui fait partir).
+          <button type="button" onClick={() => premierTrou && setTrou(premierTrou)} disabled={!premierTrou} className={RESTE}>
             {texteACompleter(d.aCompleter)}
-          </Bouton>
+          </button>
         ),
         note: premierTrou ? "Touchez un passage surligné dans la lettre, ou ce bouton." : null,
       };

@@ -48,6 +48,7 @@ import { Decisions, type EntrepriseCourte } from "@/app/(app)/_decisions/decisio
 import { LieuEntete } from "@/app/(app)/(coque)/projets/[id]/lieu-entete";
 import { LieuRefresh } from "@/app/(app)/(coque)/projets/[id]/lieu-refresh";
 import { BarreChantier, PreparerPour, RemettreATrier } from "./barre";
+import { LaLettre } from "./la-lettre";
 import { lireFiche, lireProjet, type Fiche } from "./lectures";
 import { Notes } from "./notes";
 import { envoiEnSuspens, etatEnvoi, texteEnvoi } from "@/offers/texte-envoi";
@@ -352,6 +353,11 @@ export default async function ChantierPage({ params, searchParams }: Params) {
       {prog && <ProgressionChantier etape={prog.etape} arret={prog.arret} sautees={prog.sautees} className="mt-2" />}
 
       <div className="flex flex-col gap-3.5 px-3 pt-5">
+        {/* Lot 4 : la lettre de chaque entreprise en tête d'un chantier gardé ou contacté (elle s'écrit, elle est là, elle est
+            partie, sa réponse). Les offres gardent leur carte « Les offres » plus bas. */}
+        {!offre && ligne && (ligne.etape === "garde" || ligne.etape === "contacte") && (
+          <LaLettre ligne={ligne} fiche={fiche} noms={court} redigees={redigees} lienLettre={lienOffre} jour={jour} />
+        )}
         <LeChantier ligne={ligne} fiche={fiche} noms={court} offre={offre} garde={decisionVue?.decision === "garder"} />
         <NotesParEntreprise ligne={ligne} />
         <QuiContacter fiche={fiche} offre={offre} client={ligne?.devis ? nomClient(ligne.client) : null} entreprise={choix?.id ?? null} noms={court} />
