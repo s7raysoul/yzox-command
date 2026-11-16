@@ -81,3 +81,10 @@ test("étape 6 : « Appel à préparer » d'après la base, et les passages de l
   const offre = { famille: "offres_a_preparer", commune: "Essai", nom_court: "Essai Offres", remise: null, prix_sans_valeur: 0, pieces_manquantes: 0, passages_lettre: 1 } as unknown as Parameters<typeof titreFamille>[1][number];
   assert.equal(detailFamille("offres_a_preparer", [offre], "2026-11-16"), "Essai Offres · 1 passage dans la lettre");
 });
+
+test("étape 7 : la phrase courte dit aussi l'offre à préparer", async () => {
+  const { phraseLettresCourte } = await import("./vos-lettres");
+  const n = { lettres_a_relire: 2, est_elle_partie: 0, offres_a_preparer: 1, lettres_a_imprimer: 0, a_relancer: 0 };
+  assert.deepEqual(phraseLettresCourte(n), { fort: "2 lettres", suite: " et 1 offre à préparer." });
+  assert.deepEqual(phraseLettresCourte({ ...n, lettres_a_relire: 0 }), { fort: "1 offre à préparer", suite: "." });
+});

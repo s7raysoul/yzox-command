@@ -30,7 +30,9 @@ export default async function LettresEtOffresPage({ searchParams }: { searchPara
   const groupe = lues ? parFamille(lues).find((g) => g.famille === famille) : undefined;
   const lignes = groupe?.lignes ?? [];
   // Un appel ne s'appelle pas « Lettre à relire » (G15).
-  const appels = famille === "lettres_a_relire" && lignes.length > 0 && lignes.every((l) => l.canal === "telephone");
+  // Un appel d'après la base (relire_sorte), comme partout ; sans elle, d'après le canal.
+  const estAppel = (l: (typeof lignes)[number]) => (l.relire_sorte ? l.relire_sorte === "appel" : l.canal === "telephone");
+  const appels = famille === "lettres_a_relire" && lignes.length > 0 && lignes.every(estAppel);
   return (
     <>
       <EnTeteSousPage retour={{ href: "/", label: "Aujourd'hui" }} titre="Vos lettres et offres" />
@@ -55,7 +57,7 @@ export default async function LettresEtOffresPage({ searchParams }: { searchPara
             {lignes.map((l) => {
               const t = titreLigne(l);
               // Une lettre à relire dit comment elle part, avec une icône et un mot (G15) : « À envoyer », « À poster », « À appeler ».
-              const part = famille === "lettres_a_relire" && l.kind !== "offre" ? commentPart(l.canal) : null;
+              const part = famille === "lettres_a_relire" && l.kind !== "offre" ? commentPart(estAppel(l) ? "telephone" : l.canal) : null;
               const Icone = part ? ICONES_CANAL[part.sorte] : FileText;
               return (
                 <Ligne

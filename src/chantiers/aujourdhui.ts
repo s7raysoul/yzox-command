@@ -255,6 +255,11 @@ export type DonneesPhrase = {
    */
   lettres?: Record<Famille, number> | null;
   /**
+   * Étape 7 : quand « Vos lettres et offres » est lue, les relances du rail qu'elle ne compte pas (devis, messages communs) et
+   * les questions des offres qui n'y sont pas déjà : les mêmes lignes que la liste « À relire et envoyer » (vueHorsLettres).
+   */
+  horsLettres?: { relancesDevis: number; relancesAutres: number; questions: number; questionsProchain: string | null; communeQuestions: string | null } | null;
+  /**
    * La phrase courte de l'accueil (étape 4, G14) : ce qui presse aujourd'hui, en deux phrases au plus (deux lignes au
    * téléphone) ; le premier jour seulement pour les délais, la première famille de lettres, et les notes de Nouveau laissées
    * au bloc Nouveau. Mêmes lectures, mêmes nombres.
@@ -359,13 +364,17 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
     phrases.push([{ texte: majuscule(lettresEtOffres(n, d.aRelire)), fort: true }, { texte: ` ${n > 1 ? "sont prêtes" : "est prête"} à relire et envoyer.` }]);
   }
 
-  if (c.questionsAEnvoyer > 0) {
-    const n = c.questionsAEnvoyer;
-    const quand = dIci(c.questionsProchainDelai, d.jour);
-    const qui = n === 1 ? (d.communeQuestions ? `Les questions pour l'offre de ${d.communeQuestions}` : "Les questions d'une offre") : `Les questions de ${n} offres`;
+  const hl = d.lettres ? (d.horsLettres ?? null) : null;
+  const nQuestions = hl ? hl.questions : c.questionsAEnvoyer;
+  const prochainQuestions = hl ? hl.questionsProchain : c.questionsProchainDelai;
+  if (nQuestions > 0) {
+    const n = nQuestions;
+    const quand = dIci(prochainQuestions, d.jour);
+    const commune = hl ? hl.communeQuestions : d.communeQuestions;
+    const qui = n === 1 ? (commune ? `Les questions pour l'offre de ${commune}` : "Les questions d'une offre") : `Les questions de ${n} offres`;
     const suite = !quand ? " sont prêtes à poser." : n === 1 ? ` sont à poser ${quand}.` : ` sont à poser, les premières ${quand}.`;
     const phrase = secondaire([{ texte: qui }, { texte: suite }]);
-    phrase.urgente = (ecartJours(d.jour, c.questionsProchainDelai) ?? 99) <= 2;
+    phrase.urgente = (ecartJours(d.jour, prochainQuestions) ?? 99) <= 2;
     phrases.push(phrase);
   }
 
@@ -411,6 +420,15 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
   if (!d.lettres && c.relances > 0) {
     const n = c.relances;
     phrases.push(secondaire([{ texte: `${nombreDebut(n, true)} relance${n > 1 ? "s" : ""} ${n > 1 ? "sont" : "est"} à faire.` }]));
+  }
+  // Les relances que « Vos lettres et offres » ne compte pas (devis, messages communs) restent dites (étape 7).
+  if (hl && hl.relancesDevis > 0) {
+    const n = hl.relancesDevis;
+    phrases.push(secondaire([{ texte: `${nombreDebut(n)} devis`, fort: true }, { texte: ` ${n > 1 ? "sont" : "est"} à relancer.` }]));
+  }
+  if (hl && hl.relancesAutres > 0) {
+    const n = hl.relancesAutres;
+    phrases.push(secondaire([{ texte: `${nombreDebut(n, true)} relance${n > 1 ? "s" : ""} de message commun ${n > 1 ? "sont" : "est"} à faire.` }]));
   }
 
   // Quand il y a l'essentiel, la suite n'est pas répétée (les cartes juste dessous la disent), sauf ce qui presse vraiment et ne
@@ -496,12 +514,32 @@ export function rangerAujourdhui(page: Pick<PageChantiers, "lignes" | "suite">):
 }
 
 /** Les données de la phrase, tirées des chiffres et des lignes de la même lecture. */
+/**
+ * Les lignes du rail que « Vos lettres et offres » ne montre pas déjà (étape 7) : les relances des devis et des messages
+ * communs (la famille « À relancer » ne compte que les lettres et les offres), et les questions des offres qui ne sont pas
+ * dans « Offres à préparer ». Une seule lecture : la liste « À relire et envoyer » et la phrase du haut comptent ces lignes-là.
+ */
+export function vueHorsLettres(
+  vue: Pick<VueAujourdhui, "relances" | "questions">,
+  lignes: readonly { famille: string; project_id: string }[],
+): { relances: LigneChantier[]; questions: LigneChantier[] } {
+  const aRelancer = new Set(lignes.filter((l) => l.famille === "a_relancer").map((l) => l.project_id));
+  const offres = new Set(lignes.filter((l) => l.famille === "offres_a_preparer").map((l) => l.project_id));
+  return {
+    // Un devis se relance à part (sa ligne porte quoteId) ; une lettre ou une offre déjà dans « À relancer » n'est pas répétée.
+    relances: vue.relances.filter((l) => Boolean(l.quoteId) || !l.projectId || !aRelancer.has(l.projectId)),
+    questions: vue.questions.filter((l) => !l.projectId || !offres.has(l.projectId)),
+  };
+}
+
 export function donneesPhrase(
   jour: string,
   chiffres: ChiffresDuJour,
   vue: VueAujourdhui,
-  autres: { entreprise?: string | null; lettres?: Record<Famille, number> | null } = {},
+  autres: { entreprise?: string | null; lettres?: Record<Famille, number> | null; lignesLettres?: readonly { famille: string; project_id: string }[] | null } = {},
 ): DonneesPhrase {
+  const hors = autres.lignesLettres ? vueHorsLettres(vue, autres.lignesLettres) : null;
+  const prochain = hors ? (hors.questions.map((l) => l.questions).filter((j): j is string => Boolean(j)).sort()[0] ?? null) : null;
   const aEnvoyer = vue.devis.filter((l) => appartient(l, "devis_a_envoyer"));
   const aCompleter = vue.devis.filter((l) => appartient(l, "devis_a_completer"));
   return {
@@ -518,6 +556,15 @@ export function donneesPhrase(
     clients: chiffres.messagesClients > 0 ? { n: chiffres.messagesClients, nom: vue.clients.length === 1 ? nomClient(vue.clients[0].client) : null } : null,
     manquesBloquees: manquesDesBloquees(vue.enAttente),
     lettres: autres.lettres ?? null,
+    horsLettres: hors
+      ? {
+          relancesDevis: hors.relances.filter((l) => l.quoteId).length,
+          relancesAutres: hors.relances.filter((l) => !l.quoteId).length,
+          questions: hors.questions.length,
+          questionsProchain: prochain,
+          communeQuestions: hors.questions.length === 1 ? hors.questions[0].commune : null,
+        }
+      : null,
   };
 }
 

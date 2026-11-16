@@ -186,10 +186,20 @@ export function phraseLettres(n: Record<Famille, number>): { fort: string; suite
   return { fort: premier.charAt(0).toUpperCase() + premier.slice(1), suite };
 }
 
-/** La phrase courte de l'accueil (G14) : la première famille seulement (« 2 lettres à relire. ») ; la carte dit les autres. */
+/**
+ * La phrase courte de l'accueil (G14) : la première famille (« 2 lettres à relire ») et, s'il y en a, l'offre à préparer
+ * (étape 7 : « 2 lettres à relire et 1 offre à préparer. ») ; la carte dit les autres.
+ */
 export function phraseLettresCourte(n: Record<Famille, number>): { fort: string; suite: string } | null {
   const p = phraseLettres(n);
   if (!p) return null;
+  const offres = n.offres_a_preparer;
+  const premiereEstOffre = !n.lettres_a_relire && !n.est_elle_partie && offres > 0;
+  // Des lettres à relire et des offres : « 2 lettres et 1 offre à préparer » (deux lignes au plus au téléphone).
+  if (offres > 0 && n.lettres_a_relire > 0) {
+    return { fort: `${n.lettres_a_relire} ${pluriel(n.lettres_a_relire, "lettre", "lettres")}`, suite: ` et ${offres} ${pluriel(offres, "offre", "offres")} à préparer.` };
+  }
+  if (offres > 0 && !premiereEstOffre) return { fort: p.fort, suite: ` et ${offres} ${pluriel(offres, "offre", "offres")} à préparer.` };
   return { fort: p.fort, suite: "." };
 }
 

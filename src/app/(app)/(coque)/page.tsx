@@ -6,6 +6,7 @@ import {
   detailNouveau,
   parNoteEnClair,
   donneesPhrase,
+  vueHorsLettres,
   listeNoms,
   phraseDuMatin,
   detailBloquees,
@@ -149,21 +150,22 @@ export default async function AujourdhuiPage() {
 
   const phrases = phraseDuMatin(
     // La phrase courte (G14) : ce qui presse aujourd'hui, deux phrases au plus ; les notes de Nouveau sont dans son bloc.
-    { ...donneesPhrase(jour, c, vue, { entreprise: entrepriseChoisie, lettres: lettres ? nombresParFamille(lettres) : null }), court: true },
+    { ...donneesPhrase(jour, c, vue, { entreprise: entrepriseChoisie, lettres: lettres ? nombresParFamille(lettres) : null, lignesLettres: lettres }), court: true },
   );
   // Les lettres (prêtes, bloquées) et les relances sont dans « Vos lettres et offres » quand elle a été lue : « À relire et
   // envoyer » ne garde que les clients, les devis et les questions (jamais deux nombres pour les mêmes lettres).
   // Une offre déjà dans « Vos lettres et offres » (offres à préparer) n'apparaît pas une seconde fois par ses questions (G13).
-  const offresSurLaCarte = new Set((lettres ?? []).filter((l) => l.famille === "offres_a_preparer").map((l) => l.project_id));
-  const questionsVues = lettres ? vue.questions.filter((l) => !l.projectId || !offresSurLaCarte.has(l.projectId)) : vue.questions;
-  const questionsRetirees = vue.questions.length - questionsVues.length;
-  const tousItems = aFaire({ ...vue, questions: questionsVues }, jour, noms);
-  const items = lettres ? tousItems.filter((a) => a.icone !== "pret" && a.icone !== "relance") : tousItems;
+  // Étape 7 : les relances des devis et des messages communs restent (la famille « À relancer » ne compte que les lettres et les
+  // offres) ; la phrase du haut compte les mêmes lignes (vueHorsLettres).
+  const hors = lettres ? vueHorsLettres(vue, lettres) : null;
+  const tousItems = aFaire(hors ? { ...vue, questions: hors.questions, relances: hors.relances } : vue, jour, noms);
+  const items = lettres ? tousItems.filter((a) => a.icone !== "pret") : tousItems;
   const manquesLu = manquesDesBloquees(vue.enAttente);
   // Sous « 9 lettres et offres bloquées » : la phrase qui la relie à la bannière des Gardés (« Dont 5 offres qui attendent vos
   // coordonnées… »), B3.
   const manques = detailBloquees(vue.enAttente);
-  const prets = lettres ? c.devisAEnvoyer + c.devisACompleter + Math.max(0, c.questionsAEnvoyer - questionsRetirees) : pretsDesChiffres(c);
+  // Une seule lecture par nombre : les devis de la base, les questions et les relances des lignes montrées (hors lettres).
+  const prets = hors ? c.devisAEnvoyer + c.devisACompleter + hors.questions.length + hors.relances.length : pretsDesChiffres(c);
   const bloquees = lettres ? 0 : c.enAttenteInfos;
   // « Aussi à faire » : l'attestation qui expire le plus tôt, en une ligne (attestations_a_renouveler) ; lecture manquée : les
   // rappels d'avant (documents) restent.

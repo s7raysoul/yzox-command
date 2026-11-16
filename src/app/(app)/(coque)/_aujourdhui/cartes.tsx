@@ -1,5 +1,6 @@
 import { CalendarCheck, ChevronRight, Clock, CloudOff, FileText, FileWarning, Hourglass, Mail, MessageCircleQuestion, PenLine, Repeat, ShieldAlert, Split, type LucideIcon } from "lucide-react";
 import Link from "next/link";
+import { cn } from "@/kit/cn";
 import {
   dIci,
   delaiCourt,
@@ -100,7 +101,13 @@ export function PhraseDuMatin({ jour, phrases, collecte, nouveautes }: { jour: s
         </Link>
       )}
       {/* Le titre de la page. Les décisions sont annoncées par le message de retour, pas par une relecture de toute la phrase. */}
-      <h1 className="mt-1.5 max-w-[38ch] text-phrase font-medium text-encre text-pretty lg:text-[28px] lg:leading-[1.28] xl:text-[30px]">
+      {/* Deux lignes au plus au téléphone (G14) : une phrase longue (deux sujets, dont l'offre à préparer) y prend 19 px. */}
+      <h1
+        className={cn(
+          "mt-1.5 max-w-[38ch] font-medium text-encre text-pretty lg:text-[28px] lg:leading-[1.28] xl:text-[30px]",
+          principales.map((p) => p.map((m) => m.texte).join("")).join(" ").length > 60 ? "text-[19px] leading-[1.32]" : "text-phrase",
+        )}
+      >
         {principales.map((p, i) => (
           <span key={i}>
             {i > 0 && " "}
