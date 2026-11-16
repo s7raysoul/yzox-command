@@ -200,7 +200,7 @@ export default async function AujourdhuiPage() {
             <CarteARelire clients={clients} items={items} prets={prets} enAttente={c.enAttenteInfos} manques={manques} />
           </div>
           <div className="flex min-w-0 flex-col gap-3.5 lg:gap-5">
-            <CarteATrier jour={jour} aTrier={c.aTrier} nouveau={c.etapes.nouveau} lignes={aTrier} />
+            <CarteATrier jour={jour} aTrier={c.aTrier} nouveau={c.etapes.nouveau} aDecider={c.offresADecider} lignes={aTrier} />
             <VosChantiers chiffres={c} detail={detail} />
             <AussiAFaire gestes={gestes} erreur={rappels === null} sansCoordonnees={sansCoordonnees} />
           </div>
@@ -214,7 +214,7 @@ export default async function AujourdhuiPage() {
               nombre: c.etapes.nouveau,
               contenu:
                 c.etapes.nouveau > 0 ? (
-                  <ColonneNouveaux jour={jour} aTrier={c.aTrier} nouveau={c.etapes.nouveau} detail={enNotes ?? detailNouveau(c, false)} lignes={aTrier} />
+                  <ColonneNouveaux jour={jour} aTrier={c.aTrier} detail={enNotes ?? detailNouveau(c, false)} lignes={aTrier} />
                 ) : undefined,
               vide: VIDE_COLONNE.nouveau,
             },

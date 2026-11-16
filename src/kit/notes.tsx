@@ -40,9 +40,16 @@ export function notesTriees<T extends NoteVue>(notes: readonly T[]): T[] {
  * « Toutes » : les entreprises notées 3 ou plus, au plus trois (« Chauffage 5 · Plâtrerie 4 »), puis « +N » pour les autres
  * notées 3 ou plus ; si aucune ne l'est, on le dit sobrement.
  */
-export function resumeNotes(notes: readonly NoteVue[], max = 3): { montrees: NoteVue[]; autres: number; aucune: boolean } {
-  const retenues = notesTriees(notes).filter((n) => (n.note ?? -1) >= 3);
-  return { montrees: retenues.slice(0, max), autres: Math.max(0, retenues.length - max), aucune: retenues.length === 0 };
+export function resumeNotes(notes: readonly NoteVue[], max = 3): { montrees: NoteVue[]; autres: number; aucune: boolean; faibles: boolean } {
+  const triees = notesTriees(notes);
+  const retenues = triees.filter((n) => (n.note ?? -1) >= 3);
+  // Aucune notée 3 ou plus : les meilleures notes quand même (« Menuiserie 2/5 · Plâtrerie 1/5 »), en gris ; jamais une ligne
+  // sans note visible (seules celles pas encore notées se disent « Pas encore notées »).
+  if (retenues.length === 0) {
+    const notees = triees.filter((n) => n.note !== null);
+    return { montrees: notees.slice(0, max), autres: Math.max(0, notees.length - max), aucune: notees.length === 0, faibles: notees.length > 0 };
+  }
+  return { montrees: retenues.slice(0, max), autres: Math.max(0, retenues.length - max), aucune: false, faibles: false };
 }
 
 const TONS_TEXTE: Record<ReturnType<typeof tonNote>, string> = {
@@ -52,21 +59,29 @@ const TONS_TEXTE: Record<ReturnType<typeof tonNote>, string> = {
   absente: "text-encre-2",
 };
 
-/** Le résumé des notes d'un avis pour toutes les entreprises, sur une ligne de liste. */
-export function ResumeNotes({ notes, max = 3, forme = RESUME_PAR_DEFAUT }: { notes: readonly NoteVue[]; max?: number; forme?: "texte" | "pastilles" }) {
-  const { montrees, autres, aucune } = resumeNotes(notes, max);
+/**
+ * Le résumé des notes d'un avis pour toutes les entreprises, sur une ligne de liste. Pastilles (décision du patron du
+ * 16.11.2026) : « Chauffage 5/5 » puis « +N », sur une seule ligne, jamais empilées : une pastille au téléphone (la place à
+ * côté de ✕ ✓ n'en tient pas deux), deux dès 640 px.
+ */
+export function ResumeNotes({ notes, max, forme = RESUME_PAR_DEFAUT }: { notes: readonly NoteVue[]; max?: number; forme?: "texte" | "pastilles" }) {
+  const plafond = max ?? (forme === "pastilles" ? 2 : 3);
+  const { montrees, autres, aucune } = resumeNotes(notes, plafond);
   if (notes.length === 0) return null;
-  if (aucune) return <span className="font-semibold text-encre-2">Aucune entreprise notée 3 ou plus</span>;
+  if (aucune) return <span className="font-semibold text-encre-2">Pas encore notées</span>;
   if (forme === "pastilles") {
+    const plusTelephone = autres + Math.max(0, montrees.length - 1);
     return (
-      <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
-        {montrees.map((n) => (
-          <span key={n.entreprise} className="inline-flex items-center gap-1 whitespace-nowrap">
-            <span>{n.nomCourt}</span>
+      <span className="inline-flex min-w-0 flex-nowrap items-center gap-x-2.5 overflow-hidden">
+        {montrees.map((n, i) => (
+          <span key={n.entreprise} className={cn("min-w-0 items-center gap-1 whitespace-nowrap", i === 0 ? "inline-flex" : "hidden sm:inline-flex")}>
+            <span className="min-w-0 truncate">{n.nomCourt}</span>
             <NoteChiffre note={n.note} />
           </span>
         ))}
-        {autres > 0 && <span className="whitespace-nowrap text-encre-2">{`+${autres}`}</span>}
+        {plusTelephone > 0 && <span className="shrink-0 whitespace-nowrap text-encre-2 sm:hidden">{`+${plusTelephone}`}</span>}
+        {autres > 0 && <span className="hidden shrink-0 whitespace-nowrap text-encre-2 sm:inline">{`+${autres}`}</span>}
+        {(plusTelephone > 0 || autres > 0) && <span className="sr-only">{` autres entreprises notées`}</span>}
       </span>
     );
   }
@@ -85,15 +100,15 @@ export function ResumeNotes({ notes, max = 3, forme = RESUME_PAR_DEFAUT }: { not
       {autres > 0 && (
         <span className="whitespace-nowrap text-encre-2">
           {` · +${autres}`}
-          <span className="sr-only">{` autre${autres > 1 ? "s" : ""} notée${autres > 1 ? "s" : ""} 3 ou plus`}</span>
+          <span className="sr-only">{` autre${autres > 1 ? "s" : ""}`}</span>
         </span>
       )}
     </span>
   );
 }
 
-/** La forme du résumé sur les lignes (deux dessins proposés au patron : « texte », ou « pastilles »). */
-export const RESUME_PAR_DEFAUT: "texte" | "pastilles" = "texte";
+/** La forme du résumé sur les lignes : « pastilles », choisie par le patron le 16.11.2026 (l'autre dessin, « texte », reste). */
+export const RESUME_PAR_DEFAUT: "texte" | "pastilles" = "pastilles";
 
 /** La note de l'entreprise choisie, à côté de ✕ ✓ (sa raison se lit sur toute la largeur, au-dessus : couperAuMot). */
 export function NoteChoisie({ note }: { note: NoteVue | null }) {

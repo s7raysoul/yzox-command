@@ -156,13 +156,15 @@ export function EnTeteNouveau({
     <section aria-label="Nouveau par note" className="flex flex-col gap-1.5 px-1 lg:max-w-[760px] lg:px-0 xl:max-w-none">
       {/* Une rangée de cases (le nombre, puis « notés 5 ») : une seule ligne au téléphone, chaque case mène à sa part de la
           liste ; un groupe que le filtre cache est plus pâle et mène à la liste entière, à sa place. */}
-      <ul className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${groupes.length}, minmax(0, 1fr))` }}>
+      <p id="aller-aux-avis" className="sr-only">Aller aux avis de cette note dans la liste</p>
+      <ul aria-describedby="aller-aux-avis" className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${groupes.length}, minmax(0, 1fr))` }}>
         {groupes.map((g) => {
           const visible = !noteMin || g.noteMin >= noteMin || g.noteMin === -1;
           const contenu = (
             <>
               <span className={cn("text-[17px] leading-tight font-bold tabular-nums", visible ? "text-encre" : "text-encre-2")}>{g.n}</span>
-              <span className="text-second leading-tight text-encre-2">{g.libelle}</span>
+              {/* « notés 5 › » : la flèche dit que la case mène à cette part de la liste. */}
+              <span className="text-second leading-tight text-encre-2">{g.n > 0 ? `${g.libelle} ›` : g.libelle}</span>
             </>
           );
           const forme = "flex min-h-12 flex-col items-center justify-center rounded-tuile px-1 py-1 text-center";
@@ -173,7 +175,7 @@ export function EnTeteNouveau({
                   // La place se dit par la note (dn) : le serveur la recalcule au clic, d'après les nombres de ce moment.
                   href={lienNouveau({ note: visible ? noteMin : null, dn: g.dn }, entreprise)}
                   aria-label={`${g.texte}${visible ? "" : " (cachés par le filtre)"}`}
-                  className={cn(forme, visible ? "bg-carte shadow-carte hover:bg-carte-2" : "shadow-[inset_0_0_0_1.5px_var(--filet)]")}
+                  className={cn(forme, visible ? "bg-carte shadow-[inset_0_0_0_1.5px_var(--filet-fort)] hover:bg-carte-2 active:bg-filet" : "shadow-[inset_0_0_0_1.5px_var(--filet)]")}
                 >
                   {contenu}
                 </Link>
@@ -213,7 +215,7 @@ export function EnTeteNouveau({
       {noteMin && caches > 0 && (
         // Un filtre n'a rien d'urgent : ton neutre, et « Tout voir » à côté (ou dessous au téléphone), sans point qui traîne.
         <p role="status" className="flex flex-wrap items-center justify-between gap-x-3 rounded-tuile bg-carte px-3.5 py-1 text-courant font-semibold text-encre shadow-carte">
-          <span className="py-2">{`${caches} avis sous la note ${noteMin} ne sont pas affichés`}</span>
+          <span className="py-2">{`${chiffres.etapes.nouveau - caches} avis affichés · ${caches} sous la note ${noteMin} ne le sont pas`}</span>
           <Link href={lienNouveau({ note: null }, entreprise)} className="inline-flex min-h-12 items-center font-bold text-action-texte underline underline-offset-4">
             Tout voir
           </Link>

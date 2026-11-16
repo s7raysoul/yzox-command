@@ -18,6 +18,7 @@ import { RailEtapes } from "@/kit/etapes";
 import { useDepliee } from "@/kit/memoire-liste";
 import { useDecisions } from "../../_decisions/decisions";
 import { useEntrepriseDuLien } from "@/kit/entreprise-du-lien";
+import { ResumeNotes } from "@/kit/notes";
 import type { Reprise } from "../../_decisions/reprise";
 import { LignesADecider } from "../_aujourdhui/a-trier";
 
@@ -369,7 +370,8 @@ export function LignesAutres({
         canton={l.sorte === "devis_plans" ? null : l.canton}
         objet={titreAffiche(l)}
         etat={etat}
-        entreprises={noms(l.entreprises) || null}
+        // Fermés sans décision : la meilleure note (« Chauffage 5/5 »), pas les noms de toutes les entreprises sur chaque ligne.
+        entreprises={liste === "clos" && l.notes.length > 0 ? <ResumeNotes notes={l.notes} max={1} /> : noms(l.entreprises) || null}
         href={lienChantier(l, `chantiers:${liste}`, lienEntreprise)}
         erreur={erreurDe(l.cle)}
         action={
@@ -419,7 +421,8 @@ export function AutresListesTelephone({
             forme === "pastille" ? "max-w-[11rem]" : "w-full",
           )}
         >
-          <span className="min-w-0 flex-1 truncate">{prise ? `Autres listes : ${prise.titre} (${prise.nombre})` : "Autres listes"}</span>
+          {/* Pastille de la ligne du titre : « Autres listes » seulement (la liste ouverte est dite par le titre de sa carte). */}
+          <span className="min-w-0 flex-1 truncate">{prise && forme !== "pastille" ? `Autres listes : ${prise.titre} (${prise.nombre})` : "Autres listes"}</span>
           <ChevronRight aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
         </button>
       )}

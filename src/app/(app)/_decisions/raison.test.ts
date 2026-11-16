@@ -119,3 +119,9 @@ test("page d'un chantier en « Toutes » : la décision vient de decisions[] (re
   assert.equal(decisionDuChantier({ decisions: [decision("chauffage", "plus_tard", { jusquAu: "2026-11-14", revenu: true })] }), null);
   assert.equal(decisionDuChantier(null), null);
 });
+
+test("« Toutes » : les entreprises qui ont déjà décidé se disent sobrement sur la ligne (« Carrelage : écarté »)", async () => {
+  const { deciseesEnClair } = await import("./decision-entreprise");
+  assert.equal(deciseesEnClair(partielle), "carrelage : écarté · chauffage : reporté");
+  assert.equal(deciseesEnClair({ ...partielle, decisions: [] }), null);
+});

@@ -22,11 +22,25 @@ test("« Toutes » : trois entreprises notées 3 ou plus au plus, puis « +N » 
   assert.deepEqual(r.montrees.map((x) => x.nomCourt), ["Chauffage", "Plâtrerie", "Charpente"]);
   assert.equal(r.autres, 1);
   assert.equal(r.aucune, false);
-  assert.equal(resumeNotes([n("Carrelage", 2), n("Chauffage", 0)]).aucune, true);
-  const html = renderToStaticMarkup(createElement(ResumeNotes, { notes: cinq }));
+  // Aucune notée 3 ou plus : les meilleures notes quand même, jamais « aucune note visible ».
+  assert.deepEqual(resumeNotes([n("Carrelage", 2), n("Chauffage", 0), n("Menuiserie", 1)], 2), {
+    montrees: [n("Carrelage", 2), n("Menuiserie", 1)],
+    autres: 1,
+    aucune: false,
+    faibles: true,
+  });
+  assert.equal(resumeNotes([n("Carrelage", null)]).aucune, true);
+  const html = renderToStaticMarkup(createElement(ResumeNotes, { notes: cinq, forme: "texte" }));
   assert.match(html, /Chauffage <b[^>]*>5<\/b>/);
   assert.match(html, /· \+1/);
-  assert.match(renderToStaticMarkup(createElement(ResumeNotes, { notes: [n("Carrelage", 1)] })), /Aucune entreprise notée 3 ou plus/);
+  assert.match(renderToStaticMarkup(createElement(ResumeNotes, { notes: [n("Carrelage", 1)], forme: "texte" })), /Carrelage <b[^>]*>1<\/b>/);
+  assert.match(renderToStaticMarkup(createElement(ResumeNotes, { notes: [n("Carrelage", null)] })), /Pas encore notées/);
+  // Pastilles (le choix du patron) : deux au plus, puis « +N » ; au téléphone une seule et « +N+1 », jamais empilées.
+  const p = renderToStaticMarkup(createElement(ResumeNotes, { notes: cinq }));
+  assert.match(p, /flex-nowrap/);
+  assert.match(p, /Chauffage<\/span><span[^>]*>5\/5/);
+  assert.match(p, /sm:hidden">\+3</);
+  assert.match(p, /sm:inline">\+2</);
   assert.equal(renderToStaticMarkup(createElement(ResumeNotes, { notes: [] })), "");
 });
 

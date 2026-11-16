@@ -45,10 +45,8 @@ export function entreprisesDuGeste(
   }
   if (portee !== "entreprise") return cochees;
   // Lot 13 : « Écarter » ou « Plus tard » en « Toutes » ne vaut que pour les entreprises qui n'ont pas encore décidé (un avis
-  // reste dans Nouveau tant qu'une seule n'a pas décidé). Aucune : liste vide, pas de geste de tri sur cette ligne.
-  // Place gardée : « Écarter pour tout le groupe » en remplaçant des décisions existantes ne pourra être qu'un geste explicite,
-  // avec dans son panneau la liste des décisions qu'il remplace et une confirmation ; le patron n'a pas dit s'il le veut, il
-  // n'est pas construit (jamais un repli silencieux ici).
+  // reste dans Nouveau tant qu'une seule n'a pas décidé). Aucune : liste vide, pas de geste de tri sur cette ligne. Jamais de
+  // geste qui remplace des décisions déjà prises (décision du patron, 16.11.2026).
   return sansDecision(ligne, [...connues]);
 }
 

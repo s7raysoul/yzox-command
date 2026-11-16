@@ -109,3 +109,17 @@ export function decisionsParEntreprise(ligne: Pick<LigneChantier, "decisions"> |
       texte: texteDecision({ decision: d.decision, decideLe: d.decideLe, jusquAu: d.jusquAu, auPermis: d.auPermis }),
     }));
 }
+
+/**
+ * Les entreprises qui ont déjà décidé, dites sobrement sur une ligne de « Toutes » (« Chauffage : écarté · Carrelage : gardé ») :
+ * un avis écarté pour l'entreprise la mieux notée redescend dans la liste (décision du patron, 16.11.2026) ; le patron le
+ * reconnaît ainsi. null s'il n'y en a aucune.
+ */
+export function deciseesEnClair(ligne: Pick<LigneChantier, "entreprisesChantier" | "notes"> & Partial<Pick<LigneChantier, "decisions">>): string | null {
+  const mot = { garder: "gardé", ecarter: "écarté", plus_tard: "reporté" } as const;
+  const parties = ligne.notes.flatMap((n) => {
+    const d = decisionPour(ligne, n.entreprise);
+    return d ? [`${n.nomCourt} : ${mot[d.decision]}`] : [];
+  });
+  return parties.length > 0 ? parties.join(" · ") : null;
+}

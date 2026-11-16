@@ -474,3 +474,12 @@ test("lot 13 : la phrase du matin parle en notes ; les avis pas encore notés se
     total: 3, parNote: zero, sansNote: 3, matin: 0, matinParNote: null, matinSansNote: 0,
   });
 });
+
+test("la fin d'enquête sur chaque ligne : « Fin d'enquête ven. 20 nov. », orangée à 3 jours ou moins", async () => {
+  const { finEnqueteCourte } = await import("./aujourdhui");
+  assert.deepEqual(finEnqueteCourte({ sorte: "enquete", finEnquete: "2026-11-20" }, "2026-11-16"), { texte: "Fin d'enquête ven. 20\u00a0nov.", presse: false });
+  assert.deepEqual(finEnqueteCourte({ sorte: "enquete", finEnquete: "2026-11-19" }, "2026-11-16"), { texte: "Fin d'enquête jeu. 19\u00a0nov.", presse: true });
+  assert.equal(finEnqueteCourte({ sorte: "enquete", finEnquete: "2026-11-17" }, "2026-11-16")?.texte, "Fin d'enquête demain");
+  assert.equal(finEnqueteCourte({ sorte: "enquete", finEnquete: "2026-11-10" }, "2026-11-16"), null);
+  assert.equal(finEnqueteCourte({ sorte: "appel_offres", finEnquete: null }, "2026-11-16"), null);
+});

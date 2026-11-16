@@ -246,7 +246,8 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   }
   const entreprises: EntrepriseCourte[] = actives.map((e) => ({ id: e.id, court: nomCourt({ name: e.name, short_name: e.short_name }), nom: e.name, material: e.material }));
   const nomChoisi = idChoisi ? (entreprises.find((e) => e.id === idChoisi)?.court ?? null) : null;
-  const nombres = ETAPES.map((e) => c.etapes[e.code]);
+  // Un seul nombre pour Nouveau : avec un filtre de note, le rail garde le total (le bandeau du filtre dit ce qui est affiché).
+  const nombres = ETAPES.map((e) => (e.code === "nouveau" && lu?.sansFiltre ? lu.sansFiltre.etapes.nouveau : c.etapes[e.code]));
   const indexEtape = ETAPES.findIndex((e) => e.code === etape);
   const autres = autresProposees(c, autre);
   // Nouveau lu par pages (lot 13) : ce qui reste après les avis montrés, et l'adresse de la page suivante (50 de plus ; au-delà de

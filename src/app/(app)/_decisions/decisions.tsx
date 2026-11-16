@@ -518,11 +518,11 @@ export function Decisions({
 
   const reprendre = useCallback<Contexte["reprendre"]>(
     (ligne, reprise) => {
-      // Une confirmation dès que le geste supprime ou efface quelque chose (lettre, offre, raison, note, date de report).
-      if (texteConfirmation(reprise)) return setAReprendre({ ligne, reprise });
-      void remettre(ligne, reprise);
+      // Toujours la même confirmation, partout (liste, page d'un chantier) : le panneau dit ce qui sera supprimé ou effacé, ou
+      // seulement que la décision est oubliée.
+      setAReprendre({ ligne, reprise });
     },
-    [remettre],
+    [],
   );
 
   const changer = useCallback<Contexte["changer"]>(
@@ -894,7 +894,7 @@ export function Decisions({
         titre={aReprendre ? `Remettre ${nomDe(aReprendre.ligne)} à trier ?` : "Remettre à trier ?"}
         intro={
           aReprendre
-            ? `${texteConfirmation(aReprendre.reprise) ?? ""}${porteeReprise(aReprendre.reprise)}`
+            ? `${texteConfirmation(aReprendre.reprise) ?? "On oublie la décision : le chantier revient à trier."}${porteeReprise(aReprendre.reprise)}`
             : undefined
         }
       >
@@ -971,7 +971,8 @@ function texteGarde(ligne: LigneChantier, noms: string, suite?: SuiteGarde | nul
 
 /** La phrase du panneau « Garder pour » : ce qui est coché d'avance, et pourquoi (lot 13 : les notes 4 et 5). */
 function introGarder(a: { mode: "changer" | "garder"; ligne: LigneChantier; coches: string[]; avant: unknown } | null): string {
-  const lettre = "Chacune aura sa propre lettre, à son nom.";
+  // Un appel d'offres : une offre par entreprise, pas une lettre.
+  const lettre = a?.ligne.sorte === "appel_offres" ? "Chacune préparera sa propre offre, à son nom." : "Chacune aura sa propre lettre, à son nom.";
   if (!a || a.mode === "changer" || a.ligne.notes.length === 0) return `Cochez les entreprises qui gardent ce chantier : ${lettre.charAt(0).toLowerCase()}${lettre.slice(1)}`;
   return a.coches.length > 0
     ? `Les entreprises notées 4 ou 5 sont cochées. ${lettre}`

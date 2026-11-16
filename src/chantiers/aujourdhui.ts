@@ -173,10 +173,13 @@ export function nomClient(client: string | null | undefined) {
 }
 
 /** Ce qui bloque une lettre ou un devis, dit avec les mots de l'écran (les mêmes dans la phrase, les lignes et les tuiles). */
-export function motBlocage(l: Pick<LigneChantier, "blocage" | "prixManquants">): string | null {
+export function motBlocage(l: Pick<LigneChantier, "blocage" | "prixManquants"> & Partial<Pick<LigneChantier, "sorte">>): string | null {
   switch (l.blocage) {
     case null:
       return null;
+    // Les mêmes mots que Chantiers : un appel d'offres a une offre à préparer, pas une lettre.
+    case "lettre_a_preparer":
+      return l.sorte === "appel_offres" ? "Offre à préparer" : "Lettre à préparer";
     case "sans_destinataire":
       return "Il manque à qui écrire";
     case "infos_manquantes":
@@ -691,6 +694,19 @@ export function delaiCourt(l: Pick<LigneChantier, "delaiOffreJour" | "delaiOffre
   if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return quand;
   // L'heure ne se coupe jamais (« 20 h 57 » reste entier : espaces insécables).
   return `${quand} ${Number(m[1])}\u00a0h${m[2] === "00" ? "" : `\u00a0${m[2]}`}`;
+}
+
+/**
+ * La fin d'enquête d'une mise à l'enquête, sur sa ligne (« Fin d'enquête ven. 20 nov. », « Fin d'enquête demain ») : le
+ * classement par échéance se voit. presse : à 3 jours ou moins (orangé). null pour un appel d'offres, sans date, ou passée.
+ */
+export function finEnqueteCourte(l: Pick<LigneChantier, "sorte" | "finEnquete">, aujourdhui: string): { texte: string; presse: boolean } | null {
+  if (l.sorte !== "enquete" || !l.finEnquete) return null;
+  const ecart = ecartJours(aujourdhui, l.finEnquete);
+  if (ecart === null || ecart < 0) return null;
+  const d = new Date(`${l.finEnquete}T12:00:00Z`);
+  const quand = ecart <= 2 ? (jourRelatif(l.finEnquete, aujourdhui) ?? "") : `${JOURS_ABREGES[d.getUTCDay()]} ${d.getUTCDate()}\u00a0${MOIS_ABREGES[d.getUTCMonth()]}`;
+  return { texte: `Fin d'enquête ${quand}`, presse: ecart <= 3 };
 }
 
 const JOURS_ABREGES = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."];
