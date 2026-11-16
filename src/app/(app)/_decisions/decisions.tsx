@@ -232,7 +232,7 @@ export function Decisions({
    * entreprises qui ont décidé entre-temps) ; avec une entreprise choisie, la vue que l'écran a montrée (sa décision lue sur
    * la ligne, nulle si aucune ou revenue) : la base refuse si elle a changé entre-temps (« a décidé entre-temps »).
    */
-  const optionsGeste = useCallback((ligne: LigneChantier) => optionsDuGeste(ligne, idEntrepriseChoisie), [idEntrepriseChoisie]);
+  const optionsGeste = useCallback((ligne: LigneChantier, ids?: readonly string[]) => optionsDuGeste(ligne, idEntrepriseChoisie, ids), [idEntrepriseChoisie]);
 
   const poser = useCallback((valeur: EnPlace) => setEnPlace((m) => new Map(m).set(valeur.ligne.cle, valeur)), []);
   /** Met à jour la ligne seulement si elle porte encore cette décision. */
@@ -423,7 +423,7 @@ export function Decisions({
         texte: texteGarde(ligne, noms(ids)),
         // Sur une liste, « Voir » mène au chantier (rangé dans Gardé) ; sur sa propre page, inutile.
         voir: liste === "page" ? undefined : `/chantiers/${projectId}`,
-        ecrire: () => garderChantier(projectId, ids, optionsGeste(ligne)),
+        ecrire: () => garderChantier(projectId, ids, optionsGeste(ligne, ids)),
         texteApres: (r) => texteGarde(ligne, noms(r.entreprises ?? ids), r.suite),
         motsAttendus: ["Gardé"],
         geste: `Garder ${nomDe(ligne)}`,
@@ -698,7 +698,7 @@ export function Decisions({
       decision: "ecarte",
       entreprises: ids,
       texte: `${nomDe(ligne)} écarté ${pourMessage(entrepriseChoisie ?? libresNommees(ligne))}${court ? ` : ${court}` : ""}`,
-      ecrire: () => discardProject(projectId, raison, null, ids, optionsGeste(ligne)),
+      ecrire: () => discardProject(projectId, raison, null, ids, optionsGeste(ligne, ids)),
       motsAttendus: ["Écarté"],
       geste: `Écarter ${nomDe(ligne)}`,
     });
@@ -718,7 +718,7 @@ export function Decisions({
       decision: "plus_tard",
       entreprises: ids,
       texte: `${nomDe(ligne)} : à revoir ${quand}, ${pourMessage(entrepriseChoisie ?? libresNommees(ligne))}`,
-      ecrire: () => snoozeProject(projectId, choix, ids, optionsGeste(ligne)),
+      ecrire: () => snoozeProject(projectId, choix, ids, optionsGeste(ligne, ids)),
       motsAttendus: ["Plus tard"],
       geste: `Reporter ${nomDe(ligne)}`,
     });

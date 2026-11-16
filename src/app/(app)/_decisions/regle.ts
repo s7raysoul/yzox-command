@@ -104,7 +104,12 @@ export function texteLaissees(geste: "Gardé" | "Écarté" | "Reporté", ecrites
 export function optionsDuGeste(
   ligne: Pick<LigneChantier, "entreprisesChantier"> & Partial<Pick<LigneChantier, "decisions">>,
   idEntrepriseChoisie: string | null,
+  ids?: readonly string[],
 ): OptionsGeste {
-  if (idEntrepriseChoisie === null) return { sansEcraser: true };
+  // La vue ne porte que sur une entreprise, la seule du geste : avec une entreprise choisie, un « Garder pour » qui en coche
+  // d'autres part sans écraser (comme en « Toutes »), jamais avec une vue qui serait refusée.
+  const seule = idEntrepriseChoisie !== null && (ids === undefined || (ids.length === 1 && ids[0] === idEntrepriseChoisie));
+  if (!seule) return { sansEcraser: true };
+  // decisionPour ignore un « plus tard » revenu : la vue dit alors null, comme pour une entreprise sans décision.
   return { sansEcraser: false, vue: { entreprise: idEntrepriseChoisie, decision: decisionPour(ligne, idEntrepriseChoisie)?.decision ?? null } };
 }

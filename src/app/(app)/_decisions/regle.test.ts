@@ -78,4 +78,8 @@ test("options d'un geste : « Toutes » sans écraser ; une entreprise choisie a
   assert.deepEqual(optionsDuGeste({ ...LIGNE, decisions: [] }, "a"), { sansEcraser: false, vue: { entreprise: "a", decision: null } });
   assert.deepEqual(optionsDuGeste({ ...LIGNE, decisions: [d("a", "ecarter")] }, "a"), { sansEcraser: false, vue: { entreprise: "a", decision: "ecarter" } });
   assert.deepEqual(optionsDuGeste({ ...LIGNE, decisions: [d("a", "plus_tard", true)] }, "a"), { sansEcraser: false, vue: { entreprise: "a", decision: null } });
+  // La vue ne porte que sur la seule entreprise du geste : un « Garder pour » qui en coche d'autres part sans écraser.
+  assert.deepEqual(optionsDuGeste(LIGNE, "a", ["a"]), { sansEcraser: false, vue: { entreprise: "a", decision: null } });
+  assert.deepEqual(optionsDuGeste(LIGNE, "a", ["a", "b"]), { sansEcraser: true });
+  assert.deepEqual(optionsDuGeste(LIGNE, "a", ["b"]), { sansEcraser: true });
 });
