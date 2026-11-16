@@ -1,16 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { corpsDeLaFonction, vientAvant } from "@/lib/ordre-des-controles-essai";
 import {
   ENTREPRISE_INTROUVABLE,
   REGLAGES_ADMIN_SEULEMENT,
   REGLAGES_ENVOI_ADMINISTRATEURS_SEULEMENT,
+  RETAPER_MOT_DE_PASSE,
   accesReglagesEnvoi,
+  memeConnexion,
 } from "./reglages-acces";
 
 // Réglages d'envoi des e-mails : l'entreprise est relue avec la session avant toute écriture par la clé de service. La règle
 // d'accès de la base décide (supabase/tests/reglages_envoi_acces.sql) ; ici, une fausse session rend ce que la base rendrait.
 // Aucun envoi, aucune connexion.
 
+const MAIL_ACTIONS = "src/app/(app)/entreprises/mail-actions.ts";
 const ENTREPRISE = "c51ac66c-0f8a-44ec-8bf7-7813f5e5d631";
 const MEMBRE = "e5a36000-0000-4000-8000-00000000a001";
 
@@ -71,4 +75,31 @@ test("réglages d'envoi réservés aux administrateurs : interrupteur éteint, e
   // Hors équipe : refusé avant même la question du rôle.
   const dehors = session([], { [ADMIN]: "admin" });
   assert.deepEqual(await accesReglagesEnvoi(dehors.client, ADMIN, ENTREPRISE, true), { ok: false, error: ENTREPRISE_INTROUVABLE });
+});
+
+// Mot de passe gardé (champ laissé vide) : seulement avec la même connexion. Sinon la vérification enverrait le mot de passe
+// déchiffré au serveur nouvellement indiqué (un membre pourrait y mettre le sien et le récupérer).
+const INFOMANIAK = { smtp_host: "mail.infomaniak.com", smtp_port: 465, smtp_user: "boite@example.invalid" };
+
+test("réglages d'envoi : le mot de passe gardé ne sert qu'avec le même serveur, le même port et le même identifiant", () => {
+  assert.equal(memeConnexion(INFOMANIAK, { ...INFOMANIAK }), true, "rien ne change (nom de l'expéditeur seul, par exemple)");
+  assert.equal(memeConnexion(INFOMANIAK, { ...INFOMANIAK, smtp_host: " Mail.Infomaniak.com " }), true, "casse et blancs du serveur");
+  assert.equal(memeConnexion(INFOMANIAK, { ...INFOMANIAK, smtp_host: "smtp.example.invalid" }), false, "autre serveur");
+  assert.equal(memeConnexion(INFOMANIAK, { ...INFOMANIAK, smtp_host: "mail.infomaniak.com.example.invalid" }), false, "serveur qui ressemble");
+  assert.equal(memeConnexion(INFOMANIAK, { ...INFOMANIAK, smtp_port: 587 }), false, "autre port, donc autre chiffrement");
+  assert.equal(memeConnexion(INFOMANIAK, { ...INFOMANIAK, smtp_port: 25 }), false);
+  assert.equal(memeConnexion(INFOMANIAK, { ...INFOMANIAK, smtp_user: "autre@example.invalid" }), false, "autre identifiant");
+  assert.equal(memeConnexion(INFOMANIAK, { ...INFOMANIAK, smtp_user: "Boite@example.invalid" }), false, "identifiant comparé tel quel");
+  assert.equal(RETAPER_MOT_DE_PASSE, "Vous changez le serveur d'envoi : retapez le mot de passe de la boîte.");
+});
+
+test("réglages d'envoi : l'action refuse un mot de passe gardé sur une autre connexion avant d'écrire ou de se connecter", () => {
+  const save = corpsDeLaFonction(MAIL_ACTIONS, "saveMailSettings");
+  assert.ok(vientAvant(save, "accesReglagesEnvoi(", "createAdminClient("), "accès vérifié avant la clé de service");
+  assert.match(save, /!password && !memeConnexion\(existing, \{ smtp_host: host, smtp_port: port, smtp_user: smtpUser \}\)\) \{\s*return \{ error: RETAPER_MOT_DE_PASSE \}/);
+  for (const ensuite of [".update(row)", ".insert(", "verifyCompanyMail("]) {
+    assert.ok(vientAvant(save, "RETAPER_MOT_DE_PASSE", ensuite), `refus avant ${ensuite}`);
+  }
+  const suppression = corpsDeLaFonction(MAIL_ACTIONS, "deleteMailSettings");
+  assert.ok(vientAvant(suppression, "if (!acces.ok) return { error:", "createAdminClient("), "suppression refusée : une phrase, rien de retiré");
 });
