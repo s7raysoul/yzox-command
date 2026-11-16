@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { PRICE_BUCKET } from "@/estimates/library";
+import { OFFRE_DEPOSEE_CHIFFRAGE, offreDeposee } from "@/estimates/run";
 import { ADMIN_ONLY, isAdmin, requireUser } from "@/lib/auth";
 import { copyDossierPlans } from "@/dossiers/plans";
 import { MAX_DOSSIER_FILES, isDossierUpload } from "@/dossiers/process";
@@ -106,7 +107,13 @@ export async function startEstimate(projectId: string, companyId: string, path: 
     name !== ".." &&
     rest.length === 0;
   if (!validPath) return { error: "Fichier invalide : déposez-le à nouveau." };
-  const result = UUID_RE.test(companyId) ? await start("estimate", { projectId, companyId, path }) : { error: "Entreprise introuvable." };
+  // Une offre déposée : son chiffrage ne se relance plus.
+  const deposee = UUID_RE.test(companyId) && (await offreDeposee(createAdminClient(), projectId, companyId));
+  const result = deposee
+    ? { error: OFFRE_DEPOSEE_CHIFFRAGE }
+    : UUID_RE.test(companyId)
+      ? await start("estimate", { projectId, companyId, path })
+      : { error: "Entreprise introuvable." };
   // Tâche refusée : le fichier déposé ne sera jamais lu, on le retire tout de suite.
   if (result.error) await createAdminClient().storage.from(PRICE_BUCKET).remove([path]);
   return result;
@@ -364,17 +371,21 @@ function describe(type: string, result: Record<string, unknown> | null) {
     return `Récapitulatif${test ? " de test" : ""} envoyé à ${sent} destinataire${sent > 1 ? "s" : ""}.`;
   }
   if (type === "estimate") {
-    const { positions = 0, matched = 0, truncated, failedChunks = 0, skipped } = result as {
+    const { positions = 0, matched = 0, truncated, failedChunks = 0, skipped, reprisALaMain = 0, aRevoir = 0 } = result as {
       positions?: number;
       matched?: number;
       truncated?: boolean;
       failedChunks?: number;
       skipped?: string;
+      reprisALaMain?: number;
+      aRevoir?: number;
     };
     if (skipped) return skipped;
     return [
       `Chiffrage prêt : ${matched} position${matched > 1 ? "s" : ""} sur ${positions} retrouvée${matched > 1 ? "s" : ""} dans la bibliothèque${truncated ? " (fichier tronqué)" : ""}.`,
       failedChunks > 0 ? "Une partie des positions n'a pas pu être traitée : relancez plus tard." : "",
+      // Les prix saisis à la main avant ce chiffrage (M4).
+      reprisALaMain > 0 || aRevoir > 0 ? `${reprisALaMain} prix saisi${reprisALaMain > 1 ? "s" : ""} à la main repris, ${aRevoir} à revoir.` : "",
     ]
       .filter(Boolean)
       .join(" ");

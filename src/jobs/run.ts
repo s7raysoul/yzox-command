@@ -9,6 +9,7 @@ import { runDigest } from "@/digest/send";
 import { cleanupDossierPlans } from "@/dossiers/plans";
 import { processDossier } from "@/dossiers/process";
 import { runEstimate } from "@/estimates/run";
+import { nettoyerSeries } from "@/estimates/series";
 import { runFollowUps } from "@/followups/run";
 import type { Json } from "@/lib/database.types";
 import { geocodeMissingCompanies } from "@/lib/geocode";
@@ -25,6 +26,8 @@ type Payload = {
   companyId?: string;
   paths?: string[];
   path?: string;
+  /** « estimate » d'une série gardée (dossier_series) : lue sans être supprimée. */
+  serieId?: string;
   sources?: SourceCode[];
   architectId?: string;
   quoteId?: string;
@@ -116,7 +119,9 @@ export async function executeJob(
         break;
       }
       case "dossier":
-        result = await processDossier(payload.projectId!, payload.paths ?? [], job.created_by);
+        result = await processDossier(payload.projectId!, payload.paths ?? [], job.created_by, {
+          chiffrer: (p) => lancer("estimate", p, job.created_by),
+        });
         break;
       case "draft": {
         // « Garder » : la lettre de l'entreprise, si elle n'en a pas encore et si le chantier est toujours gardé pour elle.
@@ -173,6 +178,8 @@ export async function executeJob(
         const quotes = await cleanupQuotes(supabase).catch(() => null);
         // Plans gardés des dossiers d'appel d'offres : supprimés après 120 jours, ou dès que leur projet n'existe plus.
         const dossierPlans = await cleanupDossierPlans(supabase).catch(() => null);
+        // Séries de prix gardées depuis plus de 120 jours (sauf celle d'une offre encore en préparation) : lignes puis fichiers.
+        const series = await nettoyerSeries(supabase).catch(() => null);
         result = {
           ...traceDuMatin(decision),
           ...(alerte ? { alerte } : {}),
@@ -180,6 +187,7 @@ export async function executeJob(
           geocoded: geocoded?.updated ?? null,
           quotes,
           dossierPlans,
+          series,
         };
         break;
       }
@@ -214,7 +222,7 @@ export async function executeJob(
         // Aide au chiffrage : série de prix rapprochée de la bibliothèque de prix de l'entreprise.
         result = await runEstimate(
           supabase,
-          { projectId: payload.projectId!, companyId: payload.companyId!, path: payload.path! },
+          { projectId: payload.projectId!, companyId: payload.companyId!, path: payload.path, serieId: payload.serieId },
           job.created_by,
         );
         break;

@@ -108,6 +108,16 @@ export function lectureDu(postes: readonly EstimatePosition[]): LectureBordereau
   return l && l.version === 2 && typeof l.fichier?.empreinte === "string" ? l : null;
 }
 
+/**
+ * La lecture d'un chiffrage : sa colonne (estimates.lecture, depuis 20261116170000), sinon celle d'avant, sur le premier poste ;
+ * null : chiffrage d'avant la lecture fidèle (à relancer).
+ */
+export function lectureDuChiffrage(e: { lecture?: unknown; positions?: unknown }): LectureBordereau | null {
+  const l = e.lecture as LectureBordereau | null | undefined;
+  if (l && typeof l === "object" && l.version === 2 && typeof l.fichier?.empreinte === "string") return l;
+  return Array.isArray(e.positions) ? lectureDu(e.positions as EstimatePosition[]) : null;
+}
+
 /** Les postes avec leur lecture gardée sur le premier (sans rien changer d'autre). */
 export function avecLecture(postes: EstimatePosition[], lecture: LectureBordereau): EstimatePosition[] {
   return postes.map((p, i) => {

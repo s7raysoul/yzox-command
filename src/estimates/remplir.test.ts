@@ -5,7 +5,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { NOM_APPLICATION } from "@/brand/nom";
 import { bordereauDEssai, classeurXml, confirmerTout, entete, feuilleXml, ligne, nombre, poste, texte } from "./bordereau-essai";
 import { empreinteFichier, lireBordereau } from "./lecture";
-import { colonnesDePrix, lectureDu, type EstimatePosition, type LectureBordereau } from "./positions";
+import { colonnesDePrix, type EstimatePosition, type LectureBordereau } from "./positions";
 import { apercuBordereau } from "./apercu";
 import { CONSEIL, RAISONS, remplirBordereau } from "./remplir";
 
@@ -103,7 +103,7 @@ const PRIX_ESSAI: Record<string, Prix> = {
 test("bordereau rempli : seules les cases de prix prévues changent ; le compte rendu dit tout ce qui n'est pas rempli", async () => {
   const origine = await bordereauDEssai();
   const { postes, lecture } = await chiffrer(origine, "x.xlsx", (p) => PRIX_ESSAI[p.position ?? ""] ?? {});
-  assert.equal(lectureDu(postes)?.fichier.empreinte, empreinteFichier(origine), "la lecture est gardée sur le premier poste");
+  assert.equal(lecture.fichier.empreinte, empreinteFichier(origine), "la lecture garde l'empreinte du fichier");
   const r = confirme({ fichier: origine, nom: "Dossier AO.zip › Soumission/Série de prix CFC 281.xlsx", postes, lecture });
   assert.equal(r.raison, null);
   assert.equal(r.nom, "Série de prix CFC 281.xlsx", "le nom du fichier d'origine");
