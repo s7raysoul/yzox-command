@@ -6,8 +6,7 @@ import type { OfferContent } from "./draft";
 import { lireTrou, remplirTrou, texteAvantLeTrou, type Trou } from "./holes";
 import { ENVOI_EN_COURS } from "./texte-envoi";
 import { gardePourEntreprise } from "./create";
-import { jamaisTouchee } from "./reecriture";
-import { REDACTION_RECENTE_MS } from "@/triage/lettres";
+import { jamaisTouchee, reecritureEnFile } from "./reecriture";
 import { deNom } from "@/lettres/mots";
 
 // Les coordonnées de l'entreprise ne sont plus des trous (lot 4) : pour chaque « [à compléter] » relié à la carte de
@@ -332,16 +331,7 @@ export function phraseEnAttente(enAttente: readonly LettreEnAttente[] | undefine
 async function reportEnAttente(supabase: Client, d: { project_id: string; company_id: string } & Parameters<typeof jamaisTouchee>[0], maintenant = Date.now()) {
   if (!jamaisTouchee(d)) return null;
   if (!(await gardePourEntreprise(supabase, d.project_id, d.company_id))) return "a_reecrire_au_garder" as const;
-  const { data: taches } = await supabase
-    .from("jobs")
-    .select("payload, created_at, started_at")
-    .eq("type", "draft")
-    .in("status", ["queued", "running"])
-    .eq("payload->>projectId", d.project_id)
-    .eq("payload->>companyId", d.company_id);
-  // Une réécriture restée « en file » ou « en cours » plus de 20 minutes (fonction coupée) ne bloque pas le report pour toujours.
-  const recente = (t: { created_at: string; started_at: string | null }) => maintenant - Date.parse(t.started_at ?? t.created_at) < REDACTION_RECENTE_MS;
-  return (taches ?? []).some((t) => (t.payload as { reecrire?: unknown } | null)?.reecrire === true && recente(t)) ? ("reecriture_en_cours" as const) : null;
+  return (await reecritureEnFile(supabase, d.project_id, d.company_id, maintenant)) ? ("reecriture_en_cours" as const) : null;
 }
 
 const COLONNES_LETTRE = "id, company_id, kind, status, channel, sent_at, send_error, content, updated_at";

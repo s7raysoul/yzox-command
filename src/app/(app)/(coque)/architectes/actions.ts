@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { fillDraftRecipients } from "@/architects/recipients";
+import { REPORT_RATE, reporterLEmail } from "@/architects/recipients";
 import { isSafePublicUrl } from "@/architects/safe-url";
 import { requireUser } from "@/lib/auth";
 import { UUID_RE, isEmail } from "@/lib/validation";
@@ -37,10 +37,12 @@ export async function updateArchitect(architectId: string, _prev: FormState, for
     .eq("id", architectId);
   if (error) return { error: "Enregistrement impossible." };
 
-  const filled = email ? await fillDraftRecipients(supabase, architectId) : 0;
+  // L'e-mail est enregistré : un report raté dans les lettres ne fait pas planter la page, il est dit (refait au matin).
+  const { filled, rate } = email ? await reporterLEmail(supabase, architectId) : { filled: 0, rate: false };
   revalidatePath(`/architectes/${architectId}`);
   revalidatePath("/architectes");
   if (filled > 0) revalidatePath("/a-valider");
+  if (rate) return { message: REPORT_RATE };
   return {
     message: filled > 0 ? `Enregistré. ${filled} brouillon${filled > 1 ? "s" : ""} complété${filled > 1 ? "s" : ""}.` : "Enregistré.",
   };

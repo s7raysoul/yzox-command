@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
+import { REDACTION_RECENTE_MS } from "@/triage/lettres";
 
 // Les lettres jamais modifiées de l'ancienne version, réécrites au moment du « Garder » (décision du patron du 16.11.2026, « La
 // réécrire à ce moment-là »), sans Next : la règle qui dit qu'une lettre n'a jamais été touchée, à coup sûr ; dans le doute,
@@ -41,24 +42,33 @@ export const REECRITE = "Réécrite avec la nouvelle mise en forme";
  * attribuée, liée à un message commun ni suivie, rien de repris de la carte, et écrite sans aide-mémoire (ancienne consigne).
  */
 export function jamaisTouchee(l: LettreLue): boolean {
-  if (!jamaisModifiee(l)) return false;
-  const c = l.content;
-  if (!c || typeof c !== "object" || Array.isArray(c)) return false;
-  return !Object.hasOwn(c, "aide_memoire");
-}
-
-/**
- * La lettre n'a jamais été écrite depuis sa rédaction, quelle que soit sa version : la même règle que jamaisTouchee, sans la
- * question de la consigne (l'aide-mémoire). Une écriture automatique la laisse telle quelle tant que le chantier n'est pas gardé.
- */
-export function jamaisModifiee(l: LettreLue): boolean {
   if (l.status !== "brouillon") return false;
   if (typeof l.created_at !== "string" || l.created_at === "" || l.updated_at !== l.created_at) return false;
   const vides = [l.sent_at, l.send_error, l.outcome, l.next_action_on, l.assigned_to, l.contact_id, l.depose_le, l.ouverte_messagerie_le, l.exportee_le];
   if (vides.some((v) => v !== null && v !== undefined)) return false;
   if (l.group_member === true) return false;
   if (l.repris_de_la_carte !== undefined && l.repris_de_la_carte !== null && !(Array.isArray(l.repris_de_la_carte) && l.repris_de_la_carte.length === 0)) return false;
-  return true;
+  const c = l.content;
+  if (!c || typeof c !== "object" || Array.isArray(c)) return false;
+  return !Object.hasOwn(c, "aide_memoire");
+}
+
+/**
+ * Une réécriture de cette lettre attend-elle en file, ou tourne-t-elle (tâche « draft » avec reecrire, depuis moins de
+ * REDACTION_RECENTE_MS : une tâche restée bloquée ne retient rien pour toujours) ? Une écriture automatique attend alors sa fin
+ * (sinon la réécriture, qui vérifie la date d'enregistrement, échouerait). Une lecture manquée : on le croit.
+ */
+export async function reecritureEnFile(supabase: SupabaseClient<Database>, projectId: string, companyId: string, maintenant = Date.now()): Promise<boolean> {
+  const { data: taches, error } = await supabase
+    .from("jobs")
+    .select("payload, created_at, started_at")
+    .eq("type", "draft")
+    .in("status", ["queued", "running"])
+    .eq("payload->>projectId", projectId)
+    .eq("payload->>companyId", companyId);
+  if (error) return true;
+  const recente = (t: { created_at: string; started_at: string | null }) => maintenant - Date.parse(t.started_at ?? t.created_at) < REDACTION_RECENTE_MS;
+  return (taches ?? []).some((t) => (t.payload as { reecrire?: unknown } | null)?.reecrire === true && recente(t));
 }
 
 /**
