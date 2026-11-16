@@ -49,7 +49,8 @@ import {
 } from "./_aujourdhui/cartes";
 import { CollecteArretee } from "./_aujourdhui/collecte-arretee";
 import { CarteVosDevis } from "./_aujourdhui/vos-devis";
-import { adresseDuDevis, devisDuMatin } from "@/quotes/etat-devis";
+import { devisDuMatin } from "@/quotes/etat-devis";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { Nouveautes } from "./_aujourdhui/nouveautes";
 import { NouveauParEntreprise } from "./chantiers/par-entreprise";
 import { CarteVosLettres } from "./_aujourdhui/vos-lettres";
@@ -219,7 +220,7 @@ export default async function AujourdhuiPage() {
   const devisMontres = vue.parEtape.devis.slice(0, 4);
   const devisAutres = Math.max(0, c.etapes.devis - devisMontres.length);
   const lienDevis = (l: (typeof devisMontres)[number]) =>
-    l.quoteId ? adresseDuDevis(l.quoteId) : l.projectId ? `/chantiers/${l.projectId}?depuis=accueil` : "/chantiers?etape=devis";
+    l.quoteId ? lienDuDevis(l.quoteId, "accueil") : l.projectId ? `/chantiers/${l.projectId}?depuis=accueil` : "/chantiers?etape=devis";
 
   return (
     // L'entreprise affichée va au module des décisions : la mise de côté en bloc lit la même liste que celle comptée ici.

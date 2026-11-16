@@ -31,3 +31,20 @@ test("alertes, récapitulatif, agenda, recherche rapide, Suivi, À valider, page
     assert.match(readFileSync(join(process.cwd(), f), "utf8"), /\$\{await adresseDeLApplication\(\)\}\$\{lienDuDevis\(quote\.id\)\}/, f);
   }
 });
+
+test("accueil, chantiers, plan du jour : plus aucune adresse de devis fabriquée à la main, plus de repli vers l'ancien suivi", () => {
+  const fichiers = [
+    "src/today/rules.ts",
+    "src/chantiers/chantiers.ts",
+    "src/app/(app)/(coque)/_aujourdhui/cartes.tsx",
+    "src/app/(app)/(coque)/page.tsx",
+    "src/app/(app)/(plein-ecran)/chantiers/[id]/page.tsx",
+  ];
+  for (const f of fichiers) {
+    const texte = readFileSync(join(process.cwd(), f), "utf8");
+    assert.equal(/`\/entreprises\/\$\{[^}]+\}\/devis\/\$\{/.test(texte), false, f);
+    assert.match(texte, /lienDuDevis\(/, f);
+  }
+  const cartes = readFileSync(join(process.cwd(), "src/app/(app)/(coque)/_aujourdhui/cartes.tsx"), "utf8");
+  assert.equal(cartes.includes('"/suivi"'), false);
+});

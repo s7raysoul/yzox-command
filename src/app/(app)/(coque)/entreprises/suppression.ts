@@ -4,6 +4,9 @@
 
 export const SUPPRESSION_RESERVEE = "Seul un administrateur peut supprimer une entreprise.";
 
+/** Refus d'une entreprise qui a un devis signé (la base dit la même chose, YZ016, même à un administrateur). */
+export const ENTREPRISE_A_DEVIS_SIGNE = "Cette entreprise a un devis signé : elle ne peut pas être supprimée.";
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type AccesSuppression = {
@@ -15,20 +18,28 @@ export type AccesSuppression = {
   /** Chemin du logo (dépôt des logos), ou null. */
   cheminLogo(companyId: string): Promise<string | null>;
   retirerLogo(chemin: string): Promise<void>;
-  /** Supprime la fiche (la base efface le reste en cascade) ; rend une erreur en mots si elle refuse. */
-  supprimerFiche(companyId: string): Promise<{ error?: string }>;
+  /** L'entreprise a-t-elle un devis signé ? (la preuve d'une signature ne s'efface jamais) */
+  aUnDevisSigne(companyId: string): Promise<boolean>;
+  /**
+   * Supprime la fiche (la base efface le reste en cascade) ; rend une erreur en mots si elle refuse, sinon le nombre de
+   * fiches supprimées (0 : rien n'est parti).
+   */
+  supprimerFiche(companyId: string): Promise<{ error?: string; supprimees?: number }>;
 };
 
 export async function supprimerEntreprise(companyId: string, acces: AccesSuppression): Promise<{ error?: string; supprimee?: true }> {
   if (typeof companyId !== "string" || !UUID.test(companyId)) return { error: "Entreprise introuvable." };
   if (!(await acces.estAdministrateur())) return { error: SUPPRESSION_RESERVEE };
-  // La suppression en cascade efface les fiches du dossier administratif et le chemin du logo, pas les fichiers : on les
-  // retire d'abord.
+  // Un devis signé : refusé en clair avant de toucher à quoi que ce soit (ni fichiers, ni fiche).
+  if (await acces.aUnDevisSigne(companyId)) return { error: ENTREPRISE_A_DEVIS_SIGNE };
+  // Chemins lus avant : la suppression en cascade efface les fiches du dossier administratif et le chemin du logo, pas les
+  // fichiers. Les fichiers ne sont retirés qu'une fois la fiche vraiment partie : un refus de la base les laisse intacts.
   const documents = await acces.cheminsDocuments(companyId);
-  if (documents.length) await acces.retirerDocuments(documents);
   const logo = await acces.cheminLogo(companyId);
-  if (logo) await acces.retirerLogo(logo);
-  const { error } = await acces.supprimerFiche(companyId);
+  const { error, supprimees } = await acces.supprimerFiche(companyId);
   if (error) return { error };
+  if (!supprimees) return { error: "La suppression a échoué. Réessayez." };
+  if (documents.length) await acces.retirerDocuments(documents);
+  if (logo) await acces.retirerLogo(logo);
   return { supprimee: true };
 }

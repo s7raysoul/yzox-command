@@ -3,6 +3,7 @@ import type { Database } from "@/lib/database.types";
 import { isIsoDay, UUID_RE } from "@/lib/validation";
 import { DEVIS_SIGNE, estSigne } from "./garde-envoi";
 import { ENVOI_A_CONFIRMER } from "./postes";
+import { phraseDuRefus } from "./refus-de-la-base";
 
 // « Abandonner ce devis » sur un devis envoyé (troisième vague) : il est classé perdu, avec une raison facultative
 // (quotes.lost_reason, interne), sans toucher la note ni le montant du suivi (ce que faisait updateQuoteOutcome). Plus de
@@ -35,7 +36,7 @@ export async function abandonnerDevis(supabase: Client, quoteId: string, raison?
     .eq("id", quoteId)
     .is("accepted_at", null);
   const { data, error } = await (q.outcome === null ? ecrire.is("outcome", null) : ecrire.eq("outcome", q.outcome)).select("id");
-  if (error) return { error: "Enregistrement impossible. Réessayez." };
+  if (error) return { error: phraseDuRefus(error) ?? "Enregistrement impossible. Réessayez." };
   if (!data?.length) return { error: "Ce devis a changé entre-temps : rechargez la page." };
   return { avant: { outcome: q.outcome, date: q.outcome_updated_at, raison: q.lost_reason, prochaine: q.next_action_on }, companyId: q.company_id };
 }

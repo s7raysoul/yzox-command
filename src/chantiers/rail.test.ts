@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ETAPES, GROUPES, HORS_RAIL, LISTES, NON_COCHEES, appartient, decidableEnBloc, libelleBlocage, lireChiffres, lireLigne, type LigneBrute } from "./rail";
+import { ETAPES, GROUPES, HORS_RAIL, LISTES, NON_COCHEES, appartient, decidableEnBloc, libelleBlocage, lireChiffres, lireLigne, lireLignes, type LigneBrute } from "./rail";
 
 const BRUTE: LigneBrute = {
   cle: "p:00000000-0000-4000-8000-000000000001",
@@ -99,11 +99,12 @@ test("lireLigne : hors du rail, sans échéance ni entreprise", () => {
   assert.deepEqual(l.entreprises, []);
 });
 
-test("lireLigne : un code inconnu ou une ligne sans état lève une erreur", () => {
+test("lireLigne : une étape inconnue ou une ligne sans état lève une erreur ; un code de détail inconnu est neutre", () => {
   assert.throws(() => lireLigne({ ...BRUTE, etape: "termine" }), /étape inconnu/);
-  assert.throws(() => lireLigne({ ...BRUTE, blocage: "autre" }), /blocage inconnu/);
-  assert.throws(() => lireLigne({ ...BRUTE, tri: "en_bloc" }), /tri inconnu/);
-  assert.throws(() => lireLigne({ ...BRUTE, listes: ["inconnue"] }), /liste inconnu/);
+  // Un mot que ce module ne connaît pas encore ne fait plus tomber la ligne (ni la page) : il est neutre et journalisé.
+  assert.equal(lireLigne({ ...BRUTE, blocage: "autre" }).blocage, null);
+  assert.equal(lireLigne({ ...BRUTE, tri: "en_bloc" }).tri, null);
+  assert.deepEqual(lireLigne({ ...BRUTE, listes: ["inconnue", "devis_a_envoyer"] }).listes, ["devis_a_envoyer"]);
   assert.throws(() => lireLigne({ ...BRUTE, etape: null }), /étape ou un état/);
   assert.throws(() => lireLigne({ ...BRUTE, hors_rail: "perdu" }), /étape ou un état/);
   assert.throws(() => lireLigne({ ...BRUTE, etape: null, hors_rail: "toString" }), /hors du rail inconnu/);
@@ -211,7 +212,7 @@ test("lot 1c : une ligne sans ces champs (lecture du rail seul) reste lisible ; 
   assert.deepEqual(l.entreprisesChantier, []);
   assert.deepEqual(l.lots, []);
   assert.equal(l.offreGardee, false);
-  assert.throws(() => lireLigne({ ...BRUTE, prochain_delai: "demain" }), /prochain délai inconnu/);
+  assert.equal(lireLigne({ ...BRUTE, prochain_delai: "demain" }).prochainDelai, null);
   assert.throws(() => lireLigne({ ...BRUTE, entreprises_chantier: [{ id: 1 }] }), /entreprise concernée abîmée/);
   assert.throws(() => lireLigne({ ...BRUTE, devis_numero: "2026-001", devis_statut: "pret", devis_ht: "abc" }), /montant abîmé/);
 });
@@ -250,7 +251,7 @@ test("suite du lot 1c : raison de non-cochage, messages de clients, minuit", () 
 
 test("suite du lot 1c : la lecture refuse ce qu'elle ne sait pas lire, sans rien deviner", () => {
   const devis = { devis_numero: "2026-001", devis_ht: 10 };
-  assert.throws(() => lireLigne({ ...BRUTE, ...devis, devis_statut: "inconnu" }), /statut de devis inconnu/);
+  assert.equal(lireLigne({ ...BRUTE, ...devis, devis_statut: "inconnu" }).devis?.statut, null);
   assert.equal(lireLigne({ ...BRUTE, ...devis, devis_statut: "lu" }).devis?.statut, "lu");
   assert.throws(() => lireLigne({ ...BRUTE, lettre_id: "00000000-0000-4000-8000-0000000001d1", lettre_sorte: null }), /lettre sans sorte/);
   assert.throws(() => lireLigne({ ...BRUTE, lettre_id: "00000000-0000-4000-8000-0000000001d1", lettre_sorte: "fax" }), /lettre inconnu/);
@@ -266,4 +267,37 @@ test("suite du lot 1c : la lecture refuse ce qu'elle ne sait pas lire, sans rien
   assert.throws(() => lireLigne({ ...BRUTE, logements: 0 }), /logements abîmés/);
   assert.throws(() => lireLigne({ ...BRUTE, message_client: true, messages_clients: 1 }), /messages de clients abîmés/);
   assert.throws(() => lireChiffres({ ...CHIFFRES, messages_clients_depuis: "hier" }), /messages_clients_depuis abîmé/);
+});
+
+test("statuts de devis de la migration 20261117210000 : « a_renvoyer » et « envoi_en_suspens » se lisent, avec leur mot", async () => {
+  const { etatDevis } = await import("./chantiers");
+  const devis = { etape: "devis", rang: 4, sous_etat: "a_renvoyer", blocage: "devis_non_envoye", devis_numero: "2026-001", devis_ht: 10 };
+  const corrige = lireLigne({ ...BRUTE, ...devis, devis_statut: "a_renvoyer" });
+  assert.equal(corrige.devis?.statut, "a_renvoyer");
+  assert.deepEqual(etatDevis(corrige, "2026-11-17"), { texte: "Corrigé, à renvoyer", ton: "presse" });
+  const suspens = lireLigne({ ...BRUTE, ...devis, sous_etat: "envoi_en_suspens", blocage: null, devis_statut: "envoi_en_suspens" });
+  assert.deepEqual(etatDevis(suspens, "2026-11-17"), { texte: "Envoi à confirmer", ton: "presse" });
+});
+
+test("un statut inventé ne fait jamais tomber la page : la ligne se montre neutre, l'erreur est journalisée ; une ligne illisible est écartée seule", async () => {
+  const { etatDevis } = await import("./chantiers");
+  const journal: string[] = [];
+  const avant = console.error;
+  console.error = (...m: unknown[]) => void journal.push(m.join(" "));
+  try {
+    const devis = { etape: "devis", rang: 4, devis_numero: "2026-001", devis_ht: 10 };
+    const lignes = lireLignes([
+      { ...BRUTE, ...devis, cle: "p:un", sous_etat: "statut_invente", devis_statut: "statut_invente", blocage: "blocage_invente" },
+      { ...BRUTE, cle: "p:deux", etape: "etape_inventee" },
+      { ...BRUTE, cle: "p:trois" },
+    ]);
+    assert.deepEqual(lignes.map((l) => l.cle), ["p:un", "p:trois"]);
+    assert.equal(lignes[0].devis?.statut, null);
+    assert.equal(lignes[0].blocage, null);
+    assert.deepEqual(etatDevis(lignes[0], "2026-11-17"), { texte: "Devis en cours", ton: "neutre" });
+    assert.ok(journal.some((m) => m.includes("statut de devis inconnu « statut_invente »")));
+    assert.ok(journal.some((m) => m.includes("ligne p:deux écartée")));
+  } finally {
+    console.error = avant;
+  }
 });

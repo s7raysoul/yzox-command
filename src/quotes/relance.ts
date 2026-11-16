@@ -29,11 +29,14 @@ export function texteDeRelance(q: { number: string; title: string; sent_at: stri
   };
 }
 
-export async function preparerRelance(supabase: Client, quoteId: string): Promise<{ error: string } | { followUpId: string; companyId: string }> {
+export async function preparerRelance(
+  supabase: Client,
+  quoteId: string,
+): Promise<{ error: string; telephone?: string } | { followUpId: string; companyId: string }> {
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
   const { data: q } = await supabase
     .from("quotes")
-    .select("company_id, number, title, status, version, sent_at, sent_version, sent_channel, sent_subject, sent_to, client_email, outcome, replied_at, accepted_at")
+    .select("company_id, number, title, status, version, sent_at, sent_version, sent_channel, sent_subject, sent_to, client_email, client_phone, outcome, replied_at, accepted_at")
     .eq("id", quoteId)
     .maybeSingle();
   if (!q) return { error: "Devis introuvable." };
@@ -43,7 +46,11 @@ export async function preparerRelance(supabase: Client, quoteId: string): Promis
   if (q.outcome !== "devis" || q.replied_at) return { error: "Le devis n'attend plus de réponse du client (réponse ou visite notée dans le suivi)." };
   if (q.sent_version !== q.version) return { error: "Le devis a été corrigé depuis l'envoi : renvoyez-le au client avant de le relancer." };
   const destinataire = [q.sent_to, q.client_email].find((e) => isEmail(e)) ?? null;
-  if (!destinataire) return { error: "Aucune adresse e-mail pour ce client : relancez-le par téléphone." };
+  if (!destinataire) {
+    // Le téléphone du client, quand il est connu : l'écran propose « L'appeler ».
+    const telephone = q.client_phone?.replace(/\s+/g, " ").trim();
+    return { error: "Aucune adresse e-mail pour ce client : relancez-le par téléphone.", ...(telephone ? { telephone } : {}) };
+  }
 
   const { data: existantes } = await supabase.from("follow_ups").select("id, reason, status, send_error").eq("quote_id", quoteId);
   const enAttente = (existantes ?? []).find((f) => f.status === "a_valider");

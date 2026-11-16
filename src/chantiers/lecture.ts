@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
-import { lireChiffres, lireLigne, type ChiffresDuJour, type LigneBrute, type LigneChantier, type Liste } from "./rail";
+import { lireChiffres, lireLigne, lireLignes, type ChiffresDuJour, type LigneBrute, type LigneChantier, type Liste } from "./rail";
 
 // Lectures du rail des chantiers, des nombres du jour et de la recherche générale (fonctions SQL de la migration
 // 20261115100000_rail_des_chantiers.sql). Les pages de la v4.0 lisent par ici : elles n'écrivent pas de SQL. Chaque lecture
@@ -100,7 +100,7 @@ export async function lirePage(
     liste,
     total: page.total,
     apres: depart,
-    lignes: (page.lignes as LigneBrute[]).map(lireLigne),
+    lignes: lireLignes(page.lignes as LigneBrute[]),
     suite: page.suite,
     suiteCle: typeof page.suite_cle === "string" ? page.suite_cle : null,
   };
@@ -134,7 +134,7 @@ export async function lireListe(
   }
   const attendues = Math.max(0, Math.min(parPage, page.total - depart));
   if (page.lignes.length !== attendues) throw new Error(`Lecture des chantiers coupée : ${page.lignes.length} lignes reçues sur ${attendues} annoncées.`);
-  return { jour: page.jour, liste, total: page.total, apres: depart, lignes: (page.lignes as LigneBrute[]).map(lireLigne), suite: page.suite };
+  return { jour: page.jour, liste, total: page.total, apres: depart, lignes: lireLignes(page.lignes as LigneBrute[]), suite: page.suite };
 }
 
 /** Les nombres du jour seuls (pastilles), pour un choix d'entreprises. */
@@ -294,7 +294,14 @@ export async function lireChantier(client: Client, projectId: string, entreprise
     if (typeof page.jour !== "string" || !Array.isArray(page.lignes)) throw new Error("Lecture du chantier impossible : réponse incomplète.");
     const brute = (page.lignes as LigneBrute[]).find((l) => l.cle === cle);
     if (!brute) return null;
-    const ligne = lireLigne(brute);
+    let ligne: LigneChantier;
+    try {
+      ligne = lireLigne(brute);
+    } catch (e) {
+      // Ligne illisible (étape inconnue) : journalisée, le chantier se lit comme hors des listes plutôt que de tout casser.
+      console.error(`chantiers_rail : chantier ${cle} illisible : ${(e as Error).message}`);
+      return null;
+    }
     const liste = (ligne.etape ?? ligne.horsRail) as Liste | null;
     if (!liste) return null;
     return { jour: page.jour, ligne, liste };

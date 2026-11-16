@@ -1,4 +1,5 @@
 import { DELAI_CONFIRMATION_MS, texteRenvoi } from "@/offers/texte-envoi";
+import { phraseDuRefus } from "./refus-de-la-base";
 
 // Envoi d'un devis par e-mail, réservé avant de partir (accord du patron du 17.11.2026), comme les lettres
 // (src/offers/send.ts) et les relances (src/followups/send.ts) : deux appuis en même temps ne font partir qu'un e-mail, et
@@ -67,20 +68,10 @@ export function etatReservation(r: { reservedAt: string } | null, maintenant = D
 
 /** Refus de reserver_envoi_devis reconnus à leur code (formes-base.md, b). */
 function refusReservation(error: { code?: string; message: string }, signe: string, perdu: string, prix: string): string {
-  switch (error.code) {
-    case "YZ013":
-      return ENVOI_DEVIS_EN_COURS;
-    case "YZ014":
-      return DEVIS_CHANGE_ENVOI;
-    case "YZ010":
-      return signe;
-    case "YZ015":
-      return perdu;
-    case "YZ012":
-      return prix;
-    default:
-      return "Enregistrement impossible : réessayez. Rien n'est parti.";
-  }
+  return (
+    phraseDuRefus(error, { YZ013: ENVOI_DEVIS_EN_COURS, YZ014: DEVIS_CHANGE_ENVOI, YZ010: signe, YZ015: perdu, YZ012: prix }) ??
+    "Enregistrement impossible : réessayez. Rien n'est parti."
+  );
 }
 
 function emailDe(r: Preparation) {

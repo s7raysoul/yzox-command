@@ -35,6 +35,8 @@ type Payload = {
   sources?: SourceCode[];
   architectId?: string;
   quoteId?: string;
+  /** « quote » : plans joints à un devis existant (ses postes restent, les nouveaux s'ajoutent). */
+  ajout?: boolean;
   test?: boolean;
   /**
    * « draft » lancée par « Garder » (une lettre par entreprise) : seulement si l'entreprise n'a encore aucun brouillon sur ce
@@ -232,7 +234,7 @@ export async function executeJob(
         break;
       case "quote":
         // Devis sur plans : postes et quantités lus sur les plans, prix repris de la bibliothèque de l'entreprise.
-        result = await runQuote(supabase, { quoteId: payload.quoteId! });
+        result = await runQuote(supabase, { quoteId: payload.quoteId!, ajout: payload.ajout === true });
         break;
       case "contact":
         // Tri des chantiers : message commun d'un projet gardé, rédigé (ou repris d'un brouillon). Rien n'est envoyé.

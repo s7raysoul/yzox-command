@@ -10,7 +10,8 @@ const R = "66666666-6666-4666-8666-666666666666";
 type Ligne = Record<string, unknown>;
 const ENTREPRISE = { id: "c1", name: "(Essai) Carrelage", legal_name: null, signature: "FS Carrelage (Essai)", signatory_name: null, signatory_role: null, phone: null, website: null };
 
-function fausseBase(tables: Record<string, Ligne[]>) {
+/** Fausse base ; `session` : la session de l'équipe, qui ne peut écrire ni l'état, ni la date, ni l'erreur d'envoi (42501). */
+function fausseBase(tables: Record<string, Ligne[]>, { session = false } = {}) {
   return {
     from(table: string) {
       const filtres: ((l: Ligne) => boolean)[] = [];
@@ -21,7 +22,12 @@ function fausseBase(tables: Record<string, Ligne[]>) {
         select: () => b,
         eq: (k: string, v: unknown) => (filtres.push((l) => l[k] === v), b),
         is: (k: string, v: unknown) => (filtres.push((l) => l[k] === v), b),
-        update: (v: Ligne) => ((valeurs = v), b),
+        update: (v: Ligne) => {
+          if (session && table === "quote_message_replies" && ["status", "sent_at", "send_error"].some((k) => k in v)) {
+            throw new Error("42501 : la session de l'équipe n'écrit pas l'envoi d'une réponse");
+          }
+          return (valeurs = v), b;
+        },
         insert: (v: Ligne) => ((insere = { id: R, status: "a_valider", sent_at: null, send_error: null, ...v }), (tables[table] ??= []).push(insere), b),
         maybeSingle: async () => ({ data: vises()[0] ? { ...vises()[0] } : null, error: null }),
         single: async () => ({ data: insere, error: null }),
@@ -57,7 +63,7 @@ test("réponse : préparée et gardée ; l'envoi est éteint tant que REPONSES_A
   assert.equal(reponsesOuvertes({}), false);
   assert.equal(reponsesOuvertes({ REPONSES_AUX_CLIENTS: "1" }), true);
   const t = tables();
-  const p = await preparerReponse(fausseBase(t), "u1", M, "Bonjour,\n\nOui. (Essai)");
+  const p = await preparerReponse(fausseBase(t, { session: true }), "u1", M, "Bonjour,\n\nOui. (Essai)");
   assert.deepEqual(p, { replyId: R, companyId: "c1", quoteId: "q1" });
   let envois = 0;
   const transport = async () => void envois++;
@@ -72,16 +78,19 @@ test("réponse, envoi ouvert (essai) : un seul e-mail pour deux appuis, puis la 
   let envois = 0;
   const transport = async () => {
     envois++;
-    if (envois === 1) assert.match((await envoyerReponse(fausseBase(t), "u1", R, { envoyer: transport, ouvert: true })).error ?? "", /déjà en cours/);
+    if (envois === 1) assert.match((await envoyerReponse(fausseBase(t, { session: true }), "u1", R, { envoyer: transport, ouvert: true, admin: fausseBase(t) })).error ?? "", /déjà en cours/);
   };
-  assert.deepEqual(await envoyerReponse(fausseBase(t), "u1", R, { envoyer: transport, ouvert: true }), { message: "Réponse envoyée à client@example.invalid." });
+  // La session de l'équipe lit et marque la question traitée ; l'état d'envoi passe par la clé de service.
+  assert.deepEqual(await envoyerReponse(fausseBase(t, { session: true }), "u1", R, { envoyer: transport, ouvert: true, admin: fausseBase(t) }), {
+    message: "Réponse envoyée à client@example.invalid.",
+  });
   assert.equal(envois, 1);
   assert.deepEqual([t.quote_message_replies[0].status, t.quote_message_replies[0].send_error], ["envoye", null]);
   assert.equal(typeof t.quote_messages[0].handled_at, "string");
 
   const c = tables();
   await preparerReponse(fausseBase(c), "u1", M, "Bonjour [prénom],");
-  assert.match((await envoyerReponse(fausseBase(c), "u1", R, { envoyer: transport, ouvert: true })).error ?? "", /Il reste « \[prénom\] »/);
+  assert.match((await envoyerReponse(fausseBase(c, { session: true }), "u1", R, { envoyer: transport, ouvert: true, admin: fausseBase(c) })).error ?? "", /Il reste « \[prénom\] »/);
 });
 
 test("réponse : une erreur incertaine garde la marque, aucun second e-mail ; « question traitée » sans réponse", async () => {
@@ -90,7 +99,7 @@ test("réponse : une erreur incertaine garde la marque, aucun second e-mail ; «
   const coupe = async () => {
     throw Object.assign(new Error("Connection closed"), { moment: "incertain" });
   };
-  assert.match((await envoyerReponse(fausseBase(t), "u1", R, { envoyer: coupe, ouvert: true })).error ?? "", /peut-être reçu la réponse/);
+  assert.match((await envoyerReponse(fausseBase(t, { session: true }), "u1", R, { envoyer: coupe, ouvert: true, admin: fausseBase(t) })).error ?? "", /peut-être reçu la réponse/);
   assert.deepEqual([t.quote_message_replies[0].status, t.quote_message_replies[0].send_error], ["envoye", ENVOI_EN_COURS]);
   const u = tables();
   assert.deepEqual(await marquerTraitee(fausseBase(u), "u1", M), { quoteId: "q1" });

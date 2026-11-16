@@ -12,7 +12,7 @@ import { Champ } from "@/kit/champ";
 import { cn } from "@/kit/cn";
 import { iconeDuMetier } from "@/kit/icone-entreprise";
 import { useMessage } from "@/kit/message";
-import { adresseDuDevis } from "@/quotes/etat-devis";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 
 // La feuille courte du nouveau devis (lot 5) : pour quelle entreprise (plusieurs : un devis chacune), pour quel client, le
 // chantier si on veut. « Créer le devis » ouvre le devis vide, curseur dans le premier poste. Aucune IA, aucun plan.
@@ -125,13 +125,13 @@ export function FormulaireNouveauDevis({
         if (r.error || !r.quoteId) {
           const nomEntreprise = entreprises.find((x) => x.id === companyId)?.court ?? "cette entreprise";
           setErreurs({ general: `${crees.length > 0 ? `${crees.length} devis créé${crees.length > 1 ? "s" : ""}, mais pas celui de ${nomEntreprise} : ` : ""}${r.error ?? "Création impossible. Réessayez."}` });
-          if (crees.length > 0) router.push(adresseDuDevis(crees[0]));
+          if (crees.length > 0) router.push(lienDuDevis(crees[0]));
           return;
         }
         crees.push(r.quoteId);
       }
       montrer(crees.length > 1 ? `${crees.length} devis créés, un par entreprise.` : "Devis créé : ajoutez ses postes.", { suivre: true });
-      router.push(`${adresseDuDevis(crees[0])}?nouveau=1`);
+      router.push(`${lienDuDevis(crees[0])}?nouveau=1`);
     });
   }
 

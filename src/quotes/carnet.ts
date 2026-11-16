@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { isEmail, UUID_RE } from "@/lib/validation";
+import { phraseDuRefus } from "./refus-de-la-base";
 
 // Carnet de clients (deuxième vague du lot 5, formes-base.md section e) : un carnet pour toute l'équipe, chaque devis gardant
 // sa seule entreprise. Rien n'est rapproché d'office : un devis existant dont le client n'est qu'un texte reste tel quel,
@@ -179,7 +180,32 @@ export async function rattacherAuCarnet(supabase: Client, quoteId: string, clien
   const { data: client } = await supabase.from("clients").select("id").eq("id", clientId).maybeSingle();
   if (!client) return { error: "Client introuvable." };
   const { data, error } = await supabase.from("quotes").update({ client_id: clientId }).eq("id", quoteId).is("client_id", null).select("company_id");
-  if (error) return { error: "Enregistrement impossible. Réessayez." };
+  if (error) return { error: phraseDuRefus(error) ?? "Enregistrement impossible. Réessayez." };
   if (!data?.length) return { error: "Ce devis est déjà rattaché à un client, ou introuvable." };
   return { companyId: data[0].company_id };
+}
+
+/**
+ * Le client d'un nouveau devis (vide ou avec lecture des plans) : une fiche du carnet (`clientId`), ou une fiche créée ici
+ * (`nouveauClient`) ; sa fiche est la copie que portera le devis (quotes.client_*), et le devis lui est rattaché. null :
+ * aucun client du carnet (le client reste un texte, comme avant).
+ */
+export async function clientPourLeDevis(
+  supabase: Client,
+  userId: string,
+  input: { clientId?: string | null; nouveauClient?: ClientSaisi | null },
+): Promise<{ error: string } | { clientId: string; fiche: { name: string; email: string | null; phone: string | null; address: string | null } } | null> {
+  let clientId: string | null = null;
+  if (input.nouveauClient) {
+    const cree = await creerClient(supabase, userId, input.nouveauClient);
+    if ("error" in cree) return cree;
+    clientId = cree.clientId;
+  } else if (input.clientId) {
+    if (!UUID_RE.test(input.clientId)) return { error: "Client introuvable." };
+    clientId = input.clientId;
+  }
+  if (!clientId) return null;
+  const { data: fiche } = await supabase.from("clients").select("name, email, phone, address").eq("id", clientId).maybeSingle();
+  if (!fiche) return { error: "Client introuvable." };
+  return { clientId, fiche };
 }

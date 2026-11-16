@@ -1,4 +1,3 @@
-import { adresseDuDevis } from "@/quotes/etat-devis";
 import {
   deNom,
   ecartJours,
@@ -15,6 +14,7 @@ import {
   prixACompleter,
 } from "./aujourdhui";
 import { ETAPES, HORS_RAIL, type Etape, type HorsRail, type LigneChantier } from "./rail";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 
 // Liste des chantiers par étape et page d'un chantier (module pur, lot 3) : ce que chaque ligne et chaque page disent, en
 // clair, à partir de ce que la base a mis dans la ligne (étape, état hors du rail, sous-état, blocage, lettre, devis). Rien
@@ -572,6 +572,11 @@ export function etatDevis(l: LigneChantier, aujourdhui: string): { texte: string
       return { texte: prixACompleter(Math.max(1, d?.prixManquants ?? l.prixManquants)), ton: "presse" };
     case "pret":
       return { texte: "Prêt à envoyer", ton: "presse" };
+    // Migration 20261117210000 : corrigé depuis l'envoi (le lien du client ne vaut plus), ou e-mail pas encore confirmé.
+    case "a_renvoyer":
+      return { texte: "Corrigé, à renvoyer", ton: "presse" };
+    case "envoi_en_suspens":
+      return { texte: "Envoi à confirmer", ton: "presse" };
     case "envoye":
       return { texte: quand ? `Envoyé ${quand}` : "Envoyé", ton: "neutre" };
     case "lu":
@@ -597,7 +602,7 @@ export function nomLigne(l: Pick<LigneChantier, "commune" | "client" | "titre" |
 /** Adresse de la page d'un chantier ; une ligne de devis sans chantier ouvre son devis (page v4, lot 5). */
 export function lienChantier(l: Pick<LigneChantier, "projectId" | "quoteId" | "entreprises">, depuis?: string | null, entreprise?: string | null) {
   if (l.projectId) return avecEntreprise(`/chantiers/${l.projectId}${depuis ? `?depuis=${depuis}` : ""}`, entreprise);
-  if (l.quoteId) return adresseDuDevis(l.quoteId);
+  if (l.quoteId) return lienDuDevis(l.quoteId, depuis);
   return null;
 }
 

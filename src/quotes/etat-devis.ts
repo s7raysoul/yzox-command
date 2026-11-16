@@ -1,5 +1,4 @@
 import { shortDate } from "@/lib/format";
-import { lienDuDevis } from "./lien-du-devis";
 import type { DevisDuMatin } from "@/chantiers/aujourdhui";
 import type { DevisParEtat, EtatDuDevis, LigneDevis } from "./par-etat";
 
@@ -19,11 +18,6 @@ export const MOTS_ETAT: Record<EtatDuDevis, { un: string; plusieurs: string }> =
   signe: { un: "Signé", plusieurs: "Signés" },
   perdu: { un: "Perdu", plusieurs: "Perdus" },
 };
-
-/** Adresse de la page d'un devis (écrans v4) : celle de lienDuDevis, fabriquée à un seul endroit (jamais sous /devis). */
-export function adresseDuDevis(quoteId: string) {
-  return lienDuDevis(quoteId);
-}
 
 /** Adresse du nouveau devis ; depuis un chantier (et l'entreprise pour laquelle il est gardé) ou la fiche d'un client. */
 export function adresseNouveauDevis(depuis?: { projet?: string | null; entreprise?: string | null; client?: string | null }) {

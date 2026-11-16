@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { projectHeading } from "@/lib/format";
 import { isEmail, UUID_RE } from "@/lib/validation";
-import { creerClient, type ClientSaisi } from "./carnet";
+import { clientPourLeDevis, type ClientSaisi } from "./carnet";
 import { titreDuDevis } from "./ecriture";
 
 // Devis sans plans (décision du patron du 17.11.2026) : le patron part d'un devis vide et tape ou dicte ses postes ; les
@@ -38,18 +38,11 @@ export async function creerDevisVide(
   const companyId = texte(input?.companyId);
   if (!UUID_RE.test(companyId)) return { error: "Choisissez l'entreprise qui fait le devis." };
   // Client du carnet, existant ou créé ici : ce qu'il a dans sa fiche est la copie que portera le devis.
-  let clientId: string | null = null;
-  if (input.nouveauClient) {
-    const cree = await creerClient(supabase, userId, input.nouveauClient);
-    if ("error" in cree) return cree;
-    clientId = cree.clientId;
-  } else if (input.clientId) {
-    if (!UUID_RE.test(input.clientId)) return { error: "Client introuvable." };
-    clientId = input.clientId;
-  }
-  if (clientId) {
-    const { data: fiche } = await supabase.from("clients").select("name, email, phone, address").eq("id", clientId).maybeSingle();
-    if (!fiche) return { error: "Client introuvable." };
+  const carnet = await clientPourLeDevis(supabase, userId, input);
+  if (carnet && "error" in carnet) return carnet;
+  const clientId = carnet?.clientId ?? null;
+  if (carnet) {
+    const { fiche } = carnet;
     input = { ...input, clientName: fiche.name, clientEmail: fiche.email ?? "", clientPhone: fiche.phone ?? "", clientAddress: fiche.address ?? "" };
   }
   const clientName = texte(input.clientName).replace(/\s+/g, " ");

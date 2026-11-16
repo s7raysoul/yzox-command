@@ -85,3 +85,15 @@ test("Excel avec rabais et escompte : travaux, rabais, HT par formules, mêmes m
   assert.equal(sans.has("Total des travaux"), false);
   assert.equal([...sans.keys()].some((k) => k.startsWith("Rabais") || k.startsWith("Escompte")), false);
 });
+
+test("Excel : « m2 » s'écrit « m² » et « m3 » « m³ », comme sur la page du client et le PDF", async () => {
+  const ligne = (unit: string) => ({ cfc: null, designation: `Poste ${unit} (Essai)`, quantity: 2, unit, matched_item_id: null, item_label: null, unit_price: 10, total: 20, confidence: null, source: null, note: null });
+  const doc = quoteDocument(COMPANY, { ...QUOTE, positions: [ligne("m2"), ligne("m3"), ligne("pce")] }, null);
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load((await buildQuoteXlsx(doc)) as unknown as ExcelJS.Buffer);
+  const unites: unknown[] = [];
+  workbook.getWorksheet("Devis")!.eachRow((row) => {
+    if (String(row.getCell(2).value).startsWith("Poste ")) unites.push(row.getCell(4).value);
+  });
+  assert.deepEqual(unites, ["m²", "m³", "pce"]);
+});

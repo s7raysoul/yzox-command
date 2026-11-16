@@ -75,20 +75,6 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
-                },"collector_runs": {
-                  Row: {
-                    "error": string | null,"fetched_count": number | null,"finished_at": string | null,"id": string,"new_count": number | null,"source": string,"started_at": string,"status": string
-                  }
-                  ComputedFields: never
-                  Insert: {
-                    "error"?: string | null,"fetched_count"?: number | null,"finished_at"?: string | null,"id"?: string,"new_count"?: number | null,"source": string,"started_at"?: string,"status"?: string
-                  }
-                  Update: {
-                    "error"?: string | null,"fetched_count"?: number | null,"finished_at"?: string | null,"id"?: string,"new_count"?: number | null,"source"?: string,"started_at"?: string,"status"?: string
-                  }
-                  Relationships: [
-                    
-                  ]
                 },"clients": {
                   Row: {
                     "address": string | null,"architect_id": string | null,"created_at": string,"created_by": string | null,"email": string | null,"id": string,"kind": string | null,"name": string,"notes": string | null,"phone": string | null,"updated_at": string
@@ -105,9 +91,29 @@ isOneToOne: false
       foreignKeyName: "clients_architect_id_fkey"
       columns: ["architect_id"]
 isOneToOne: true
+      referencedRelation: "architect_overview"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "clients_architect_id_fkey"
+      columns: ["architect_id"]
+isOneToOne: true
       referencedRelation: "architects"
       referencedColumns: ["id"]
     }
+                  ]
+                },"collector_runs": {
+                  Row: {
+                    "error": string | null,"fetched_count": number | null,"finished_at": string | null,"id": string,"new_count": number | null,"source": string,"started_at": string,"status": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "error"?: string | null,"fetched_count"?: number | null,"finished_at"?: string | null,"id"?: string,"new_count"?: number | null,"source": string,"started_at"?: string,"status"?: string
+                  }
+                  Update: {
+                    "error"?: string | null,"fetched_count"?: number | null,"finished_at"?: string | null,"id"?: string,"new_count"?: number | null,"source"?: string,"started_at"?: string,"status"?: string
+                  }
+                  Relationships: [
+                    
                   ]
                 },"companies": {
                   Row: {
@@ -1307,6 +1313,52 @@ isOneToOne: false
       referencedColumns: ["company_id"]
     }
                   ]
+                },"quote_envois": {
+                  Row: {
+                    "accept_token_hash": string | null,"channel": string | null,"client_address": string | null,"client_email": string | null,"client_name": string | null,"contenu_garde": boolean,"created_at": string,"id": string,"positions": Json | null,"quote_id": string,"remarks": string | null,"sent_at": string,"sent_to": string | null,"subject": string | null,"title": string | null,"total": number | null,"version": number | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "accept_token_hash"?: string | null,"channel"?: string | null,"client_address"?: string | null,"client_email"?: string | null,"client_name"?: string | null,"contenu_garde"?: boolean,"created_at"?: string,"id"?: string,"positions"?: Json | null,"quote_id": string,"remarks"?: string | null,"sent_at": string,"sent_to"?: string | null,"subject"?: string | null,"title"?: string | null,"total"?: number | null,"version"?: number | null
+                  }
+                  Update: {
+                    "accept_token_hash"?: string | null,"channel"?: string | null,"client_address"?: string | null,"client_email"?: string | null,"client_name"?: string | null,"contenu_garde"?: boolean,"created_at"?: string,"id"?: string,"positions"?: Json | null,"quote_id"?: string,"remarks"?: string | null,"sent_at"?: string,"sent_to"?: string | null,"subject"?: string | null,"title"?: string | null,"total"?: number | null,"version"?: number | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "quote_envois_quote_id_fkey"
+      columns: ["quote_id"]
+isOneToOne: false
+      referencedRelation: "quotes"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"quote_message_replies": {
+                  Row: {
+                    "body": string,"created_at": string,"created_by": string | null,"id": string,"message_id": string,"quote_id": string,"recipient_email": string | null,"send_error": string | null,"sent_at": string | null,"status": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "body": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"message_id": string,"quote_id": string,"recipient_email"?: string | null,"send_error"?: string | null,"sent_at"?: string | null,"status"?: string,"updated_at"?: string
+                  }
+                  Update: {
+                    "body"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"message_id"?: string,"quote_id"?: string,"recipient_email"?: string | null,"send_error"?: string | null,"sent_at"?: string | null,"status"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "quote_message_replies_message_fkey"
+      columns: ["message_id","quote_id"]
+isOneToOne: false
+      referencedRelation: "quote_messages"
+      referencedColumns: ["id","quote_id"]
+    },{
+      foreignKeyName: "quote_message_replies_quote_id_fkey"
+      columns: ["quote_id"]
+isOneToOne: false
+      referencedRelation: "quotes"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"quote_messages": {
                   Row: {
                     "body": string | null,"created_at": string,"handled_at": string | null,"handled_by": string | null,"id": string,"kind": string,"phone": string | null,"quote_id": string,"quote_version": number
@@ -1333,28 +1385,22 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
-                },"quote_message_replies": {
+                },"quote_send_reservations": {
                   Row: {
-                    "body": string,"created_at": string,"created_by": string | null,"id": string,"message_id": string,"quote_id": string,"recipient_email": string | null,"send_error": string | null,"sent_at": string | null,"status": string,"updated_at": string
+                    "accept_token_hash": string,"accept_until": string,"file_name": string,"html_body": string,"pdf": string,"presign_at": string | null,"presign_name": string | null,"presign_png": string | null,"presign_role": string | null,"quote_id": string,"recipient": string,"reserved_at": string,"subject": string,"text_body": string,"token_encrypted": string,"version": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "body": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"message_id": string,"quote_id": string,"recipient_email"?: string | null,"send_error"?: string | null,"sent_at"?: string | null,"status"?: string,"updated_at"?: string
+                    "accept_token_hash": string,"accept_until": string,"file_name": string,"html_body": string,"pdf": string,"presign_at"?: string | null,"presign_name"?: string | null,"presign_png"?: string | null,"presign_role"?: string | null,"quote_id": string,"recipient": string,"reserved_at"?: string,"subject": string,"text_body": string,"token_encrypted": string,"version": number
                   }
                   Update: {
-                    "body"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"message_id"?: string,"quote_id"?: string,"recipient_email"?: string | null,"send_error"?: string | null,"sent_at"?: string | null,"status"?: string,"updated_at"?: string
+                    "accept_token_hash"?: string,"accept_until"?: string,"file_name"?: string,"html_body"?: string,"pdf"?: string,"presign_at"?: string | null,"presign_name"?: string | null,"presign_png"?: string | null,"presign_role"?: string | null,"quote_id"?: string,"recipient"?: string,"reserved_at"?: string,"subject"?: string,"text_body"?: string,"token_encrypted"?: string,"version"?: number
                   }
                   Relationships: [
                     {
-      foreignKeyName: "quote_message_replies_message_id_fkey"
-      columns: ["message_id"]
-isOneToOne: true
-      referencedRelation: "quote_messages"
-      referencedColumns: ["id"]
-    },{
-      foreignKeyName: "quote_message_replies_quote_id_fkey"
+      foreignKeyName: "quote_send_reservations_quote_id_fkey"
       columns: ["quote_id"]
-isOneToOne: false
+isOneToOne: true
       referencedRelation: "quotes"
       referencedColumns: ["id"]
     }
@@ -1399,36 +1445,16 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
-                },"quote_send_reservations": {
-                  Row: {
-                    "accept_token_hash": string,"accept_until": string,"file_name": string,"html_body": string,"pdf": string,"presign_at": string | null,"presign_name": string | null,"presign_png": string | null,"presign_role": string | null,"quote_id": string,"recipient": string,"reserved_at": string,"subject": string,"text_body": string,"token_encrypted": string,"version": number
-                  }
-                  ComputedFields: never
-                  Insert: {
-                    "accept_token_hash": string,"accept_until": string,"file_name": string,"html_body": string,"pdf": string,"presign_at"?: string | null,"presign_name"?: string | null,"presign_png"?: string | null,"presign_role"?: string | null,"quote_id": string,"recipient": string,"reserved_at"?: string,"subject": string,"text_body": string,"token_encrypted": string,"version": number
-                  }
-                  Update: {
-                    "accept_token_hash"?: string,"accept_until"?: string,"file_name"?: string,"html_body"?: string,"pdf"?: string,"presign_at"?: string | null,"presign_name"?: string | null,"presign_png"?: string | null,"presign_role"?: string | null,"quote_id"?: string,"recipient"?: string,"reserved_at"?: string,"subject"?: string,"text_body"?: string,"token_encrypted"?: string,"version"?: number
-                  }
-                  Relationships: [
-                    {
-      foreignKeyName: "quote_send_reservations_quote_id_fkey"
-      columns: ["quote_id"]
-isOneToOne: true
-      referencedRelation: "quotes"
-      referencedColumns: ["id"]
-    }
-                  ]
                 },"quotes": {
                   Row: {
-                    "lost_reason": string | null,"cash_discount_days": number | null,"cash_discount_percent": number | null,"client_id": string | null,"discount_kind": string | null,"discount_value": number | null,"intro_text": string | null,"terms_text": string | null,"validity_days": number | null,"accept_token_hash": string | null,"accept_until": string | null,"accepted_at": string | null,"accepted_gross": number | null,"accepted_name": string | null,"accepted_net": number | null,"accepted_title": string | null,"accepted_version": number | null,"client_address": string | null,"client_email": string | null,"client_name": string | null,"client_phone": string | null,"company_id": string,"copied_from": string | null,"created_at": string,"created_by": string | null,"description": string,"error": string | null,"files": NonNullable<Json>,"first_viewed_at": string | null,"group_id": string | null,"id": string,"input_tokens": number | null,"last_viewed_at": string | null,"model": string | null,"next_action_on": string | null,"number": string,"outcome": string | null,"outcome_amount": number | null,"outcome_note": string | null,"outcome_updated_at": string | null,"output_tokens": number | null,"pdf_download_count": number,"pdf_downloaded_at": string | null,"plans_folder": string | null,"positions": NonNullable<Json>,"project_id": string | null,"quoted_at": string | null,"remarks": string | null,"replied_at": string | null,"send_error": string | null,"sent_at": string | null,"sent_channel": string | null,"sent_message_id": string | null,"sent_subject": string | null,"sent_to": string | null,"sent_version": number | null,"show_site": boolean,"site_label": string | null,"site_lat": number | null,"site_located_at": string | null,"site_lon": number | null,"status": string,"title": string,"total": number | null,"updated_at": string,"version": number,"view_alerted_at": string | null,"view_count": number,"views_tracked_since": string | null,"works_start_on": string | null
+                    "accept_token_hash": string | null,"accept_until": string | null,"accepted_at": string | null,"accepted_gross": number | null,"accepted_name": string | null,"accepted_net": number | null,"accepted_title": string | null,"accepted_version": number | null,"cash_discount_days": number | null,"cash_discount_percent": number | null,"client_address": string | null,"client_email": string | null,"client_id": string | null,"client_name": string | null,"client_phone": string | null,"company_id": string,"copied_from": string | null,"created_at": string,"created_by": string | null,"description": string,"discount_kind": string | null,"discount_value": number | null,"error": string | null,"files": NonNullable<Json>,"first_viewed_at": string | null,"group_id": string | null,"id": string,"input_tokens": number | null,"intro_text": string | null,"last_viewed_at": string | null,"lost_reason": string | null,"model": string | null,"next_action_on": string | null,"number": string,"outcome": string | null,"outcome_amount": number | null,"outcome_note": string | null,"outcome_updated_at": string | null,"output_tokens": number | null,"pdf_download_count": number,"pdf_downloaded_at": string | null,"plans_folder": string | null,"positions": NonNullable<Json>,"project_id": string | null,"quoted_at": string | null,"remarks": string | null,"replied_at": string | null,"send_error": string | null,"sent_at": string | null,"sent_channel": string | null,"sent_message_id": string | null,"sent_subject": string | null,"sent_to": string | null,"sent_version": number | null,"show_site": boolean,"site_label": string | null,"site_lat": number | null,"site_located_at": string | null,"site_lon": number | null,"status": string,"terms_text": string | null,"title": string,"total": number | null,"updated_at": string,"validity_days": number | null,"version": number,"view_alerted_at": string | null,"view_count": number,"views_tracked_since": string | null,"works_start_on": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "lost_reason"?: string | null,"cash_discount_days"?: number | null,"cash_discount_percent"?: number | null,"client_id"?: string | null,"discount_kind"?: string | null,"discount_value"?: number | null,"intro_text"?: string | null,"terms_text"?: string | null,"validity_days"?: number | null,"accept_token_hash"?: string | null,"accept_until"?: string | null,"accepted_at"?: string | null,"accepted_gross"?: number | null,"accepted_name"?: string | null,"accepted_net"?: number | null,"accepted_title"?: string | null,"accepted_version"?: number | null,"client_address"?: string | null,"client_email"?: string | null,"client_name"?: string | null,"client_phone"?: string | null,"company_id": string,"copied_from"?: string | null,"created_at"?: string,"created_by"?: string | null,"description": string,"error"?: string | null,"files"?: NonNullable<Json>,"first_viewed_at"?: string | null,"group_id"?: string | null,"id"?: string,"input_tokens"?: number | null,"last_viewed_at"?: string | null,"model"?: string | null,"next_action_on"?: string | null,"number"?: string,"outcome"?: string | null,"outcome_amount"?: number | null,"outcome_note"?: string | null,"outcome_updated_at"?: string | null,"output_tokens"?: number | null,"pdf_download_count"?: number,"pdf_downloaded_at"?: string | null,"plans_folder"?: string | null,"positions"?: NonNullable<Json>,"project_id"?: string | null,"quoted_at"?: string | null,"remarks"?: string | null,"replied_at"?: string | null,"send_error"?: string | null,"sent_at"?: string | null,"sent_channel"?: string | null,"sent_message_id"?: string | null,"sent_subject"?: string | null,"sent_to"?: string | null,"sent_version"?: number | null,"show_site"?: boolean,"site_label"?: string | null,"site_lat"?: number | null,"site_located_at"?: string | null,"site_lon"?: number | null,"status"?: string,"title": string,"total"?: number | null,"updated_at"?: string,"version"?: number,"view_alerted_at"?: string | null,"view_count"?: number,"views_tracked_since"?: string | null,"works_start_on"?: string | null
+                    "accept_token_hash"?: string | null,"accept_until"?: string | null,"accepted_at"?: string | null,"accepted_gross"?: number | null,"accepted_name"?: string | null,"accepted_net"?: number | null,"accepted_title"?: string | null,"accepted_version"?: number | null,"cash_discount_days"?: number | null,"cash_discount_percent"?: number | null,"client_address"?: string | null,"client_email"?: string | null,"client_id"?: string | null,"client_name"?: string | null,"client_phone"?: string | null,"company_id": string,"copied_from"?: string | null,"created_at"?: string,"created_by"?: string | null,"description": string,"discount_kind"?: string | null,"discount_value"?: number | null,"error"?: string | null,"files"?: NonNullable<Json>,"first_viewed_at"?: string | null,"group_id"?: string | null,"id"?: string,"input_tokens"?: number | null,"intro_text"?: string | null,"last_viewed_at"?: string | null,"lost_reason"?: string | null,"model"?: string | null,"next_action_on"?: string | null,"number"?: string,"outcome"?: string | null,"outcome_amount"?: number | null,"outcome_note"?: string | null,"outcome_updated_at"?: string | null,"output_tokens"?: number | null,"pdf_download_count"?: number,"pdf_downloaded_at"?: string | null,"plans_folder"?: string | null,"positions"?: NonNullable<Json>,"project_id"?: string | null,"quoted_at"?: string | null,"remarks"?: string | null,"replied_at"?: string | null,"send_error"?: string | null,"sent_at"?: string | null,"sent_channel"?: string | null,"sent_message_id"?: string | null,"sent_subject"?: string | null,"sent_to"?: string | null,"sent_version"?: number | null,"show_site"?: boolean,"site_label"?: string | null,"site_lat"?: number | null,"site_located_at"?: string | null,"site_lon"?: number | null,"status"?: string,"terms_text"?: string | null,"title": string,"total"?: number | null,"updated_at"?: string,"validity_days"?: number | null,"version"?: number,"view_alerted_at"?: string | null,"view_count"?: number,"views_tracked_since"?: string | null,"works_start_on"?: string | null
                   }
                   Update: {
-                    "lost_reason"?: string | null,"cash_discount_days"?: number | null,"cash_discount_percent"?: number | null,"client_id"?: string | null,"discount_kind"?: string | null,"discount_value"?: number | null,"intro_text"?: string | null,"terms_text"?: string | null,"validity_days"?: number | null,"accept_token_hash"?: string | null,"accept_until"?: string | null,"accepted_at"?: string | null,"accepted_gross"?: number | null,"accepted_name"?: string | null,"accepted_net"?: number | null,"accepted_title"?: string | null,"accepted_version"?: number | null,"client_address"?: string | null,"client_email"?: string | null,"client_name"?: string | null,"client_phone"?: string | null,"company_id"?: string,"copied_from"?: string | null,"created_at"?: string,"created_by"?: string | null,"description"?: string,"error"?: string | null,"files"?: NonNullable<Json>,"first_viewed_at"?: string | null,"group_id"?: string | null,"id"?: string,"input_tokens"?: number | null,"last_viewed_at"?: string | null,"model"?: string | null,"next_action_on"?: string | null,"number"?: string,"outcome"?: string | null,"outcome_amount"?: number | null,"outcome_note"?: string | null,"outcome_updated_at"?: string | null,"output_tokens"?: number | null,"pdf_download_count"?: number,"pdf_downloaded_at"?: string | null,"plans_folder"?: string | null,"positions"?: NonNullable<Json>,"project_id"?: string | null,"quoted_at"?: string | null,"remarks"?: string | null,"replied_at"?: string | null,"send_error"?: string | null,"sent_at"?: string | null,"sent_channel"?: string | null,"sent_message_id"?: string | null,"sent_subject"?: string | null,"sent_to"?: string | null,"sent_version"?: number | null,"show_site"?: boolean,"site_label"?: string | null,"site_lat"?: number | null,"site_located_at"?: string | null,"site_lon"?: number | null,"status"?: string,"title"?: string,"total"?: number | null,"updated_at"?: string,"version"?: number,"view_alerted_at"?: string | null,"view_count"?: number,"views_tracked_since"?: string | null,"works_start_on"?: string | null
+                    "accept_token_hash"?: string | null,"accept_until"?: string | null,"accepted_at"?: string | null,"accepted_gross"?: number | null,"accepted_name"?: string | null,"accepted_net"?: number | null,"accepted_title"?: string | null,"accepted_version"?: number | null,"cash_discount_days"?: number | null,"cash_discount_percent"?: number | null,"client_address"?: string | null,"client_email"?: string | null,"client_id"?: string | null,"client_name"?: string | null,"client_phone"?: string | null,"company_id"?: string,"copied_from"?: string | null,"created_at"?: string,"created_by"?: string | null,"description"?: string,"discount_kind"?: string | null,"discount_value"?: number | null,"error"?: string | null,"files"?: NonNullable<Json>,"first_viewed_at"?: string | null,"group_id"?: string | null,"id"?: string,"input_tokens"?: number | null,"intro_text"?: string | null,"last_viewed_at"?: string | null,"lost_reason"?: string | null,"model"?: string | null,"next_action_on"?: string | null,"number"?: string,"outcome"?: string | null,"outcome_amount"?: number | null,"outcome_note"?: string | null,"outcome_updated_at"?: string | null,"output_tokens"?: number | null,"pdf_download_count"?: number,"pdf_downloaded_at"?: string | null,"plans_folder"?: string | null,"positions"?: NonNullable<Json>,"project_id"?: string | null,"quoted_at"?: string | null,"remarks"?: string | null,"replied_at"?: string | null,"send_error"?: string | null,"sent_at"?: string | null,"sent_channel"?: string | null,"sent_message_id"?: string | null,"sent_subject"?: string | null,"sent_to"?: string | null,"sent_version"?: number | null,"show_site"?: boolean,"site_label"?: string | null,"site_lat"?: number | null,"site_located_at"?: string | null,"site_lon"?: number | null,"status"?: string,"terms_text"?: string | null,"title"?: string,"total"?: number | null,"updated_at"?: string,"validity_days"?: number | null,"version"?: number,"view_alerted_at"?: string | null,"view_count"?: number,"views_tracked_since"?: string | null,"works_start_on"?: string | null
                   }
                   Relationships: [
                     {
@@ -1437,8 +1463,7 @@ isOneToOne: true
 isOneToOne: false
       referencedRelation: "clients"
       referencedColumns: ["id"]
-    },
-                    {
+    },{
       foreignKeyName: "quotes_company_id_fkey"
       columns: ["company_id"]
 isOneToOne: false
@@ -1462,6 +1487,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "project_matches"
       referencedColumns: ["company_id"]
+    },{
+      foreignKeyName: "quotes_copied_from_fkey"
+      columns: ["copied_from"]
+isOneToOne: false
+      referencedRelation: "quotes"
+      referencedColumns: ["id"]
     },{
       foreignKeyName: "quotes_project_id_fkey"
       columns: ["project_id"]
@@ -1757,7 +1788,7 @@ isOneToOne: true
 { Args: { "p_companies"?: (string)[],"p_depuis"?: string,"p_note_min"?: number }; Returns: Json
                            },
 "chantiers_page":
-{ Args: { "p_apres"?: number,"p_apres_cle"?: string,"p_chiffres"?: boolean,"p_cle"?: string,"p_companies"?: (string)[],"p_depuis"?: string,"p_limite"?: number,"p_liste"?: string,"p_note_min"?: number }; Returns: Json
+{ Args: { "p_apres"?: number,"p_apres_cle"?: string,"p_canton"?: string,"p_chiffres"?: boolean,"p_cle"?: string,"p_cles"?: (string)[],"p_commune"?: string,"p_companies"?: (string)[],"p_depuis"?: string,"p_limite"?: number,"p_liste"?: string,"p_note_min"?: number }; Returns: Json
                            },
 "chantiers_rail":
 { Args: { "p_companies"?: (string)[] }; Returns: {
@@ -1782,6 +1813,9 @@ isOneToOne: true
 { Args: Record<PropertyKey, never>; Returns: {
               "debut": string,"etat": string
             }[]
+                           },
+"commune_cle":
+{ Args: { "p_commune": string }; Returns: string
                            },
 "commune_key":
 { Args: { "value": string }; Returns: string
@@ -1812,6 +1846,9 @@ isOneToOne: true
                            },
 "decide_liasse":
 { Args: { "p_project_ids": (string)[],"p_regle": string,"p_today": string }; Returns: Json
+                           },
+"devis_prix_manquants":
+{ Args: { "p_positions": Json }; Returns: number
                            },
 "dossier_series_a_nettoyer":
 { Args: { "p_jours"?: number }; Returns: {
@@ -1881,6 +1918,10 @@ isOneToOne: true
 { Args: { "e": number,"n": number }; Returns: number
                            },
 "map_points":
+{ Args: { "p_canton"?: string,"p_companies": (string)[],"p_kind"?: string,"p_liste"?: string,"p_note_min"?: number,"p_since": string }; Returns: {
+              "canton": string,"commune": string,"etape": string,"fin": string,"hors_rail": string,"id": string,"kind": string,"lat": number,"lon": number,"note": number
+            }[]
+                           } |
 { Args: { "p_canton"?: string,"p_company"?: string,"p_kind"?: string,"p_limit"?: number,"p_min_score"?: number,"p_since": string }; Returns: {
               "canton": string,"commune": string,"heading": string,"id": string,"kind": string,"lat": number,"lon": number,"score": number,"window_end": string
             }[]
@@ -1981,15 +2022,9 @@ isOneToOne: true
 { Args: Record<PropertyKey, never>; Returns: number
                            },
 "recherche_generale":
-{ Args: { "p_limite"?: number,"p_q": string }; Returns: {
-              "canton": string,"company_ids": (string)[],"detail": string,"famille": string,"id": string,"project_id": string,"quand": string,"sorte": string,"titre": string
+{ Args: { "p_companies"?: (string)[],"p_limite"?: number,"p_q": string }; Returns: {
+              "canton": string,"commune": string,"company_ids": (string)[],"detail": string,"famille": string,"id": string,"project_id": string,"quand": string,"sorte": string,"titre": string,"total": number
             }[]
-                           },
-"devis_prix_manquants":
-{ Args: { "p_positions": Json }; Returns: number
-                           },
-"reserver_envoi_devis":
-{ Args: { "p_accept_token_hash": string,"p_accept_until": string,"p_file_name": string,"p_html_body": string,"p_pdf": string,"p_presign_at"?: string,"p_presign_name"?: string,"p_presign_png"?: string,"p_presign_role"?: string,"p_quote_id": string,"p_recipient": string,"p_subject": string,"p_text_body": string,"p_token_encrypted": string,"p_version": number }; Returns: string
                            },
 "record_quote_signal":
 { Args: { "p_alertable": boolean,"p_kind": string,"p_quote_id": string }; Returns: {
@@ -1998,6 +2033,9 @@ isOneToOne: true
                            },
 "regler_collecte_du_matin":
 { Args: { "p_active": boolean,"p_auteur": string }; Returns: Json
+                           },
+"reserver_envoi_devis":
+{ Args: { "p_accept_token_hash": string,"p_accept_until": string,"p_file_name": string,"p_html_body": string,"p_pdf": string,"p_presign_at"?: string,"p_presign_name"?: string,"p_presign_png"?: string,"p_presign_role"?: string,"p_quote_id": string,"p_recipient": string,"p_subject": string,"p_text_body": string,"p_token_encrypted": string,"p_version": number }; Returns: string
                            },
 "search_communes":
 { Args: { "p_limit"?: number,"p_term": string }; Returns: {

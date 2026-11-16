@@ -2,13 +2,26 @@ import { formatAmount } from "@/estimates/numbers";
 import { pourcentEcrit } from "./positions";
 
 // Fautes d'écriture corrigées à l'affichage chez le client (page du devis, aperçu, PDF, e-mails), module pur. Accord du
-// patron du 17.11.2026, sur ces points seulement : « m2 » écrit « m² », le tiret laissé après le nom du client, le point à
+// patron du 17.11.2026, sur ces points seulement : « m2 » écrit « m² » (et « m3 » écrit « m³ », même faute), le tiret laissé après le nom du client, le point à
 // la fin du titre (les montants s'écrivent déjà « 17.10 », formatAmount). Ce qui est enregistré ne change pas.
 
-/** Unité d'un poste telle que le client la lit : « m2 » devient « m² » ; toute autre unité reste telle quelle. */
+/**
+ * Unité d'un poste telle que le client la lit : « m2 » devient « m² », « m3 » devient « m³ » (même faute, accord du patron) ;
+ * toute autre unité reste telle quelle.
+ */
 export function uniteDuClient(unit: string | null | undefined): string {
   const texte = (unit ?? "").trim();
-  return /^m2$/i.test(texte) ? "m²" : texte;
+  return /^m2$/i.test(texte) ? "m²" : /^m3$/i.test(texte) ? "m³" : texte;
+}
+
+/** Texte de l'IA déjà enregistré, montré à l'équipe sans ses restes techniques (« ```Wait``` », accents graves), lignes gardées. */
+export function sansRestesIA(texte: string | null | undefined): string {
+  return (texte ?? "")
+    .replace(/```[\s\S]*?```/g, "")
+    .replace(/`+/g, "")
+    .replace(/[ \t]+/g, " ")
+    .replace(/ +\n/g, "\n")
+    .trim();
 }
 
 /** Nom du client sans le tiret ou la virgule laissés en fin par la source (« Jean-Pierre Kuntzer - » → « Jean-Pierre Kuntzer »). */

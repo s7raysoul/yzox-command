@@ -6,7 +6,8 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { actionGarde, aRendre, bannieresGarde, echeanceLigne, etatContacte, besoinFiche, etatDevis, lienChantier, lignesDevis, nomDevis, nomLigne, RAISONS_ECART, type AutreListe } from "@/chantiers/chantiers";
 import { texteEnvoi } from "@/offers/texte-envoi";
-import { adresseDuDevis, etatLigneDevis, MOTS_ETAT } from "@/quotes/etat-devis";
+import { etatLigneDevis, MOTS_ETAT } from "@/quotes/etat-devis";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { ETATS_DES_DEVIS, type DevisParEtat, type LigneDevis } from "@/quotes/par-etat";
 import type { EtatsEnvoi } from "@/chantiers/envois-suspens";
 import { majuscule, montantProvisoire, titreAffiche } from "@/chantiers/aujourdhui";
@@ -72,7 +73,7 @@ export function proprietesSuivi(
       const etat = etatDevis(l, jour);
       // Le lieu (sans canton, comme partout), puis « Devis n° … », puis le client sur sa ligne (nomDevis, lignesDevis).
       // La ligne ouvre le devis lui-même (lot 5) ; une offre déposée (sans devis) ouvre son chantier.
-      return { ...commun, href: l.quoteId ? adresseDuDevis(l.quoteId) : commun.href, lieu: nomDevis(l).lieu, canton: null, objetEntier: true, objet: <>{lignesDevis(l).map((t) => <span key={t} className="block">{t}</span>)}</>, droite: montant ? { texte: montant.replace(" pour l'instant", "") } : null, etat };
+      return { ...commun, href: l.quoteId ? lienDuDevis(l.quoteId) : commun.href, lieu: nomDevis(l).lieu, canton: null, objetEntier: true, objet: <>{lignesDevis(l).map((t) => <span key={t} className="block">{t}</span>)}</>, droite: montant ? { texte: montant.replace(" pour l'instant", "") } : null, etat };
     }
     default:
       return commun;
@@ -95,7 +96,7 @@ export function proprietesDevis(l: LigneDevis, jour: string, nom: string, parCli
     objet: [lieu, nom || null, parClient ? null : `n° ${l.number}`].filter(Boolean).join(" · ") || null,
     droite: l.montantTTC !== null ? { texte: formatChf(l.montantTTC) } : null,
     etat: etatLigneDevis(l, jour),
-    href: adresseDuDevis(l.id),
+    href: lienDuDevis(l.id),
   };
 }
 
@@ -201,7 +202,7 @@ export function TableauDevis({ jour, devis }: { jour: string; devis: DevisParEta
                 >
                   <td className="px-[18px] py-3">
                     <Link
-                      href={adresseDuDevis(l.id)}
+                      href={lienDuDevis(l.id)}
                       className="font-semibold [overflow-wrap:anywhere] after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
                     >
                       {l.client ?? l.lieu ?? l.titre}

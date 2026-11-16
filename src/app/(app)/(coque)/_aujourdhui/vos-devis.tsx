@@ -1,7 +1,8 @@
 import { FileText, Layers2, MailQuestion, MessageCircleQuestion, Repeat } from "lucide-react";
 import { Carte } from "@/kit/carte";
 import { Ligne } from "@/kit/ligne";
-import { adresseDuDevis, etatLigneDevis, MOTS_ETAT } from "@/quotes/etat-devis";
+import { etatLigneDevis, MOTS_ETAT } from "@/quotes/etat-devis";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 import type { DevisParEtat, LigneDevis } from "@/quotes/par-etat";
 
 // « Vos devis » d'Aujourd'hui (lot 5, maquette écran 1) : seulement ce qui attend un geste, une ligne par sujet avec son nombre
@@ -13,7 +14,7 @@ const LISTE = "/chantiers?etape=devis";
 
 /** Un seul devis : son adresse ; plusieurs : la liste des devis. */
 function lien(lignes: readonly LigneDevis[]) {
-  return lignes.length === 1 ? adresseDuDevis(lignes[0].id) : LISTE;
+  return lignes.length === 1 ? lienDuDevis(lignes[0].id) : LISTE;
 }
 
 /** Qui : le client, sinon le lieu, sinon le chantier. */

@@ -19,11 +19,12 @@ import {
 import { abandonnerDevis, annulerAbandon, type AvantAbandon } from "@/quotes/abandon";
 import { copierDevis } from "@/quotes/copie";
 import { lireLesDevisParEtat, type DevisParEtat } from "@/quotes/par-etat";
-import { avecPrix, corrigerLesPostes, enOption, reglerLeDevis, sansLePoste } from "@/quotes/postes";
+import { avecPrix, avecReponse, corrigerLesPostes, ecarterQuestion, enOption, reglerLeDevis, sansLePoste } from "@/quotes/postes";
 import type { PourCeDevis } from "@/quotes/pour-ce-devis";
 import { lirePrixDeLEntreprise, meilleursPrix, type PrixPropose } from "@/quotes/propositions-prix";
 import { abandonQuoteSend, confirmQuoteSent, resendQuote } from "@/quotes/send";
 import { preparerRelance } from "@/quotes/relance";
+import { redonnerLien } from "@/quotes/redonner-lien";
 import { confirmerReponse, envoyerReponse, marquerTraitee, preparerReponse } from "@/quotes/reponses";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { resolveQuoteSite } from "@/quotes/site";
@@ -257,10 +258,11 @@ export async function annulerLAbandonDuDevis(quoteId: string, avant: AvantAbando
  * À valider ; l'envoi reste le geste validé de sendFollowUp (réservation, refus des crochets). Une relance déjà à valider
  * pour ce devis est rendue telle quelle.
  */
-export async function preparerLaRelance(quoteId: string): Promise<ResultatDevis & { followUpId?: string }> {
+export async function preparerLaRelance(quoteId: string): Promise<ResultatDevis & { followUpId?: string; telephone?: string }> {
   const { supabase } = await requireUser();
   const r = await preparerRelance(supabase, String(quoteId));
-  if ("error" in r) return { error: r.error };
+  // Sans e-mail : `telephone` (s'il est connu), pour que l'écran propose « L'appeler ».
+  if ("error" in r) return { error: r.error, telephone: r.telephone };
   rafraichir(r.companyId, String(quoteId));
   revalidatePath("/a-valider");
   return { message: "Relance préparée : relisez-la, puis envoyez-la.", followUpId: r.followUpId };
@@ -304,4 +306,43 @@ export async function marquerQuestionTraitee(messageId: string): Promise<Resulta
   revalidatePath("/");
   if (r.quoteId) revalidatePath(lienDuDevis(r.quoteId));
   return { message: "Question notée comme traitée." };
+}
+
+/**
+ * Répondre à la question de l'IA sur un poste (« L'IA a 3 questions ») : `choix` est le rang de la réponse choisie ; la
+ * quantité et/ou l'article du poste en découlent, la question disparaît. Comme toute correction : nouvelle version,
+ * avertissement pour un devis chez le client (confirmeCorrection).
+ */
+export async function repondreALaQuestion(
+  quoteId: string,
+  input: { version: number; poste: number; choix: number; confirmeCorrection?: boolean },
+): Promise<ResultatDevis> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(String(quoteId))) return { error: "Devis introuvable." };
+  const r = await corrigerLesPostes(supabase, quoteId, input?.version, (positions) => avecReponse(positions, input?.poste, input?.choix), {
+    confirme: input?.confirmeCorrection === true,
+  });
+  if (!r.error) rafraichir(r.companyId, quoteId);
+  return { error: r.error, message: r.message, aConfirmer: r.aConfirmer };
+}
+
+/** « Ignorer la question » : elle disparaît, rien d'autre ne change (ni version, ni avertissement). */
+export async function ignorerLaQuestion(quoteId: string, input: { version: number; poste: number }): Promise<ResultatDevis> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(String(quoteId))) return { error: "Devis introuvable." };
+  const r = await ecarterQuestion(supabase, quoteId, input?.version, input?.poste);
+  if (!r.error) rafraichir(r.companyId, quoteId);
+  return { error: r.error, message: r.message };
+}
+
+/**
+ * « Redonner le lien au client » : le lien d'un devis déjà parti, le même que celui que le client a reçu (jamais un nouveau :
+ * il couperait le premier), par l'adresse des devis de l'entreprise, sans e-mail. Refus en clair : pas parti, remis en main
+ * propre, corrigé depuis l'envoi, perdu, délai passé.
+ */
+export async function redonnerLeLien(quoteId: string): Promise<ResultatDevis & { url?: string }> {
+  const { supabase } = await requireUser();
+  const r = await redonnerLien(supabase, String(quoteId));
+  if ("error" in r) return { error: r.error };
+  return { url: r.url, message: r.signe ? "Le lien du devis signé : le client y retrouve son acceptation." : "Le lien du devis, le même que celui déjà reçu par le client." };
 }
