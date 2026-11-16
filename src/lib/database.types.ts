@@ -261,16 +261,28 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
-                },"dossier_series": {
+                },"dossier_series_choix": {
                   Row: {
-                    "choisie": boolean,"choisie_le": string | null,"deposee_le": string,"deposee_par": string | null,"empreinte": string,"feuilles": NonNullable<Json>,"format": string,"id": string,"lisible": boolean,"name": string,"path": string,"postes": number,"project_id": string,"raison": string | null,"remplissable": boolean,"taille": number
+                    "choisie_le": string,"choisie_par": string | null,"company_id": string,"project_id": string,"serie_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "choisie"?: boolean,"choisie_le"?: string | null,"deposee_le"?: string,"deposee_par"?: string | null,"empreinte": string,"feuilles"?: NonNullable<Json>,"format": string,"id"?: string,"lisible": boolean,"name": string,"path": string,"postes"?: number,"project_id": string,"raison"?: string | null,"remplissable"?: boolean,"taille": number
+                    "choisie_le"?: string,"choisie_par"?: string | null,"company_id": string,"project_id": string,"serie_id": string
                   }
                   Update: {
-                    "choisie"?: boolean,"choisie_le"?: string | null,"deposee_le"?: string,"deposee_par"?: string | null,"empreinte"?: string,"feuilles"?: NonNullable<Json>,"format"?: string,"id"?: string,"lisible"?: boolean,"name"?: string,"path"?: string,"postes"?: number,"project_id"?: string,"raison"?: string | null,"remplissable"?: boolean,"taille"?: number
+                    "choisie_le"?: string,"choisie_par"?: string | null,"company_id"?: string,"project_id"?: string,"serie_id"?: string
+                  }
+                  Relationships: []
+                },"dossier_series": {
+                  Row: {
+                    "deposee_le": string,"deposee_par": string | null,"empreinte": string,"feuilles": NonNullable<Json>,"format": string,"id": string,"lisible": boolean,"name": string,"path": string,"postes": number,"project_id": string,"raison": string | null,"remplissable": boolean,"taille": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "deposee_le"?: string,"deposee_par"?: string | null,"empreinte": string,"feuilles"?: NonNullable<Json>,"format": string,"id"?: string,"lisible": boolean,"name": string,"path": string,"postes"?: number,"project_id": string,"raison"?: string | null,"remplissable"?: boolean,"taille": number
+                  }
+                  Update: {
+                    "deposee_le"?: string,"deposee_par"?: string | null,"empreinte"?: string,"feuilles"?: NonNullable<Json>,"format"?: string,"id"?: string,"lisible"?: boolean,"name"?: string,"path"?: string,"postes"?: number,"project_id"?: string,"raison"?: string | null,"remplissable"?: boolean,"taille"?: number
                   }
                   Relationships: [
                     {
@@ -445,14 +457,14 @@ isOneToOne: false
                   ]
                 },"offer_drafts": {
                   Row: {
-                    "assigned_to": string | null,"channel": string | null,"company_id": string,"contact_id": string | null,"content": NonNullable<Json>,"created_at": string,"created_by": string | null,"depose_by": string | null,"depose_le": string | null,"depose_manques": Json | null,"depose_par": string | null,"exportee_le": string | null,"group_member": boolean,"id": string,"input_tokens": number | null,"kind": string,"model": string | null,"next_action_on": string | null,"outcome": string | null,"outcome_amount": number | null,"outcome_note": string | null,"outcome_updated_at": string | null,"output_tokens": number | null,"ouverte_messagerie_le": string | null,"project_id": string,"quoted_at": string | null,"recipient_address": string | null,"recipient_civilite": string | null,"recipient_email": string | null,"recipient_kind": string | null,"recipient_name": string | null,"recipient_phone": string | null,"replied_at": string | null,"repris_de_la_carte": NonNullable<Json>,"send_error": string | null,"sent_at": string | null,"sent_via": string | null,"status": string,"updated_at": string,"works_start_on": string | null
+                    "assigned_to": string | null,"channel": string | null,"company_id": string,"contact_id": string | null,"content": NonNullable<Json>,"created_at": string,"created_by": string | null,"depose_by": string | null,"depose_le": string | null,"depose_manques": Json | null,"depose_par": string | null,"destinataire_corrige_le": string | null,"exportee_le": string | null,"group_member": boolean,"id": string,"input_tokens": number | null,"kind": string,"model": string | null,"next_action_on": string | null,"outcome": string | null,"outcome_amount": number | null,"outcome_note": string | null,"outcome_updated_at": string | null,"output_tokens": number | null,"ouverte_messagerie_le": string | null,"project_id": string,"quoted_at": string | null,"recipient_address": string | null,"recipient_civilite": string | null,"recipient_email": string | null,"recipient_kind": string | null,"recipient_name": string | null,"recipient_phone": string | null,"replied_at": string | null,"repris_de_la_carte": NonNullable<Json>,"send_error": string | null,"sent_at": string | null,"sent_via": string | null,"status": string,"updated_at": string,"works_start_on": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "assigned_to"?: string | null,"channel"?: string | null,"company_id": string,"contact_id"?: string | null,"content"?: NonNullable<Json>,"created_at"?: string,"created_by"?: string | null,"depose_by"?: string | null,"depose_le"?: string | null,"depose_manques"?: Json | null,"depose_par"?: string | null,"exportee_le"?: string | null,"group_member"?: boolean,"id"?: string,"input_tokens"?: number | null,"kind": string,"model"?: string | null,"next_action_on"?: string | null,"outcome"?: string | null,"outcome_amount"?: number | null,"outcome_note"?: string | null,"outcome_updated_at"?: string | null,"output_tokens"?: number | null,"ouverte_messagerie_le"?: string | null,"project_id": string,"quoted_at"?: string | null,"recipient_address"?: string | null,"recipient_civilite"?: string | null,"recipient_email"?: string | null,"recipient_kind"?: string | null,"recipient_name"?: string | null,"recipient_phone"?: string | null,"replied_at"?: string | null,"repris_de_la_carte"?: NonNullable<Json>,"send_error"?: string | null,"sent_at"?: string | null,"sent_via"?: string | null,"status"?: string,"updated_at"?: string,"works_start_on"?: string | null
+                    "assigned_to"?: string | null,"channel"?: string | null,"company_id": string,"contact_id"?: string | null,"content"?: NonNullable<Json>,"created_at"?: string,"created_by"?: string | null,"depose_by"?: string | null,"depose_le"?: string | null,"depose_manques"?: Json | null,"depose_par"?: string | null,"destinataire_corrige_le"?: string | null,"exportee_le"?: string | null,"group_member"?: boolean,"id"?: string,"input_tokens"?: number | null,"kind": string,"model"?: string | null,"next_action_on"?: string | null,"outcome"?: string | null,"outcome_amount"?: number | null,"outcome_note"?: string | null,"outcome_updated_at"?: string | null,"output_tokens"?: number | null,"ouverte_messagerie_le"?: string | null,"project_id": string,"quoted_at"?: string | null,"recipient_address"?: string | null,"recipient_civilite"?: string | null,"recipient_email"?: string | null,"recipient_kind"?: string | null,"recipient_name"?: string | null,"recipient_phone"?: string | null,"replied_at"?: string | null,"repris_de_la_carte"?: NonNullable<Json>,"send_error"?: string | null,"sent_at"?: string | null,"sent_via"?: string | null,"status"?: string,"updated_at"?: string,"works_start_on"?: string | null
                   }
                   Update: {
-                    "assigned_to"?: string | null,"channel"?: string | null,"company_id"?: string,"contact_id"?: string | null,"content"?: NonNullable<Json>,"created_at"?: string,"created_by"?: string | null,"depose_by"?: string | null,"depose_le"?: string | null,"depose_manques"?: Json | null,"depose_par"?: string | null,"exportee_le"?: string | null,"group_member"?: boolean,"id"?: string,"input_tokens"?: number | null,"kind"?: string,"model"?: string | null,"next_action_on"?: string | null,"outcome"?: string | null,"outcome_amount"?: number | null,"outcome_note"?: string | null,"outcome_updated_at"?: string | null,"output_tokens"?: number | null,"ouverte_messagerie_le"?: string | null,"project_id"?: string,"quoted_at"?: string | null,"recipient_address"?: string | null,"recipient_civilite"?: string | null,"recipient_email"?: string | null,"recipient_kind"?: string | null,"recipient_name"?: string | null,"recipient_phone"?: string | null,"replied_at"?: string | null,"repris_de_la_carte"?: NonNullable<Json>,"send_error"?: string | null,"sent_at"?: string | null,"sent_via"?: string | null,"status"?: string,"updated_at"?: string,"works_start_on"?: string | null
+                    "assigned_to"?: string | null,"channel"?: string | null,"company_id"?: string,"contact_id"?: string | null,"content"?: NonNullable<Json>,"created_at"?: string,"created_by"?: string | null,"depose_by"?: string | null,"depose_le"?: string | null,"depose_manques"?: Json | null,"depose_par"?: string | null,"destinataire_corrige_le"?: string | null,"exportee_le"?: string | null,"group_member"?: boolean,"id"?: string,"input_tokens"?: number | null,"kind"?: string,"model"?: string | null,"next_action_on"?: string | null,"outcome"?: string | null,"outcome_amount"?: number | null,"outcome_note"?: string | null,"outcome_updated_at"?: string | null,"output_tokens"?: number | null,"ouverte_messagerie_le"?: string | null,"project_id"?: string,"quoted_at"?: string | null,"recipient_address"?: string | null,"recipient_civilite"?: string | null,"recipient_email"?: string | null,"recipient_kind"?: string | null,"recipient_name"?: string | null,"recipient_phone"?: string | null,"replied_at"?: string | null,"repris_de_la_carte"?: NonNullable<Json>,"send_error"?: string | null,"sent_at"?: string | null,"sent_via"?: string | null,"status"?: string,"updated_at"?: string,"works_start_on"?: string | null
                   }
                   Relationships: [
                     {
@@ -1620,6 +1632,9 @@ isOneToOne: true
 { Args: { "p_jours"?: number }; Returns: {
               "id": string,"path": string,"project_id": string
             }[]
+                           },
+"serie_choisir":
+{ Args: { "p_company": string,"p_project": string,"p_serie": string | null }; Returns: Json
                            },
 "dossier_series_orphelins":
 { Args: { "p_age"?: string }; Returns: {
