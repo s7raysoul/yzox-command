@@ -11,21 +11,52 @@ const FIN_RE = /\s+(?=(?:Veuillez agréer|Nous vous prions d'agréer|Je vous pri
 // Un paragraphe trop long se coupe entre deux phrases.
 const PARAGRAPHE_MAX = 500;
 
-/** Coupe un long paragraphe entre deux phrases (jamais au milieu d'une phrase) ; un paragraphe court reste entier. */
+// Fin de phrase possible : un point (ou « ! », « ? »), d'éventuels guillemets ou parenthèses fermants, un blanc, puis une
+// majuscule (ou un guillemet ouvrant).
+const FIN_DE_PHRASE_RE = /[.!?]["»”)\]]*(\s+)(?=[«"“(]?[A-ZÀ-ÖØ-Ý])/gu;
+// Ce qui précède un point sans finir une phrase : abréviations courantes, initiales, nombres (« le 12. », « 5 m. »).
+const ABREVIATIONS = new Set(["m", "mm", "mme", "mmes", "mlle", "dr", "pr", "me", "ch", "rte", "av", "bd", "ex", "etc", "n", "no", "n°", "art", "al", "cf", "env", "tél", "tel", "réf", "ref", "st", "ste", "vol", "chap", "p", "pp", "fig", "min", "max", "sàrl", "sa"]);
+
+/** La coupure après ce point est-elle une vraie fin de phrase ? (pas après une abréviation, une initiale ni un nombre). */
+function finDePhrase(texte: string, point: number): boolean {
+  if (texte[point] !== ".") return true;
+  const avant = texte.slice(0, point);
+  const mot = /([\p{L}\p{N}°]+)$/u.exec(avant)?.[1] ?? "";
+  if (mot === "") return true;
+  if (/^\p{N}+$/u.test(mot)) return false;
+  if (/^\p{L}$/u.test(mot)) return false;
+  // « p. ex. » : le « ex » d'une abréviation en deux mots.
+  return !ABREVIATIONS.has(mot.toLowerCase());
+}
+
+/**
+ * Coupe un long paragraphe entre deux phrases, par positions : chaque morceau est une tranche du texte, coupée seulement dans un
+ * blanc qui suit une vraie fin de phrase. Aucun caractère n'est perdu ni ajouté (hors blancs entre deux paragraphes).
+ */
 function couperLongs(paragraphe: string): string[] {
   if (paragraphe.length <= PARAGRAPHE_MAX) return [paragraphe];
-  const phrases = paragraphe.match(/[^.!?]+[.!?]+(?:["»)]+)?\s*|[^.!?]+$/g) ?? [paragraphe];
-  const sortie: string[] = [];
-  let courant = "";
-  for (const phrase of phrases) {
-    if (courant && (courant + phrase).length > PARAGRAPHE_MAX) {
-      sortie.push(courant.trim());
-      courant = "";
-    }
-    courant += phrase;
+  // Les coupures possibles : la position du premier caractère de la phrase suivante.
+  const coupures: number[] = [];
+  for (const m of paragraphe.matchAll(FIN_DE_PHRASE_RE)) {
+    const point = m.index + m[0].search(/[.!?]/);
+    if (finDePhrase(paragraphe, point)) coupures.push(m.index + m[0].length);
   }
-  if (courant.trim()) sortie.push(courant.trim());
-  return sortie;
+  const sortie: string[] = [];
+  let debut = 0;
+  let derniere = -1;
+  for (const c of coupures) {
+    if (c - debut > PARAGRAPHE_MAX && derniere > debut) {
+      sortie.push(paragraphe.slice(debut, derniere));
+      debut = derniere;
+    }
+    derniere = c;
+  }
+  if (paragraphe.length - debut > PARAGRAPHE_MAX && derniere > debut) {
+    sortie.push(paragraphe.slice(debut, derniere));
+    debut = derniere;
+  }
+  sortie.push(paragraphe.slice(debut));
+  return sortie.map((p) => p.trim()).filter(Boolean);
 }
 
 /**

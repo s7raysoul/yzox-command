@@ -58,3 +58,33 @@ test("formule d'appel : la civilité du nom, sinon « Madame, Monsieur, » reste
   assert.deepEqual(appliquerFormule(["Mesdames, Messieurs,", "Madame, Monsieur, encore."], "M. Jean Dupont"), ["Mesdames, Messieurs,", "Madame, Monsieur, encore."]);
   assert.deepEqual(appliquerFormule(["Madame, Monsieur,"], "Bureau SA"), ["Madame, Monsieur,"]);
 });
+
+// ——— Lot 4, corrections : aucun caractère perdu ni ajouté ———
+
+const sansBlancs = (t: string) => t.replace(/\s+/g, "");
+const longue = (milieu: string) =>
+  `Objet : Essai de découpage. Madame, Monsieur, ${"Nous avons pris connaissance du projet de transformation de la maison. ".repeat(4)}${milieu} ${"Nous restons volontiers à votre disposition pour une visite du chantier. ".repeat(4)}Nous vous prions d'agréer, Madame, Monsieur, nos salutations distinguées.`;
+
+test("découpage par positions : le texte recollé sans les blancs est identique, caractère pour caractère", () => {
+  const lettres = [
+    LETTRE_SEUL_TENANT,
+    longue("Voir le dossier (annexe.). Ensuite nous verrons."),
+    longue("Les travaux comprennent les sols, les murs, etc.). Puis la peinture."),
+    longue("Notre contact est M. Dupont, joignable au bureau. Il viendra."),
+    longue("La pièce mesure 5 m. Elle sera carrelée, p. ex. en grès cérame. La date est le 12. Novembre convient."),
+    longue("Voir art. 12 du règlement, ch. 3, n° 4. Le Dr Martin confirme. Mme Exemple aussi."),
+    longue("Le taux est de 3.5 %. « Cité entre guillemets. » Ensuite, la suite."),
+  ];
+  for (const t of lettres) {
+    const { subject, paragraphs } = decouperLettre(t);
+    assert.equal(sansBlancs([subject ?? "", ...paragraphs].join("")), sansBlancs(t), t.slice(80, 160));
+  }
+});
+
+test("découpage : jamais après une abréviation, une initiale ou un nombre ; seulement entre deux phrases", () => {
+  const { paragraphs } = decouperLettre(longue("Notre contact est M. Dupont et Mme Exemple, p. ex. pour la visite du 12. Novembre, art. 4, ch. 2, n° 3, etc. Le chantier suivra."));
+  for (const p of paragraphs) {
+    assert.doesNotMatch(p, /^(Dupont|Exemple|ex\.|Novembre|4,|2,|3,)/, p.slice(0, 30));
+    assert.match(p, /^[A-ZÀ-Ý«"]|^Madame/, p.slice(0, 30));
+  }
+});
