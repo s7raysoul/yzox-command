@@ -1,3 +1,4 @@
+import { adresseDuDevis } from "@/quotes/etat-devis";
 import { CalendarCheck, ChevronRight, Clock, CloudOff, FileText, FileWarning, Hourglass, Mail, MessageCircleQuestion, PenLine, Repeat, ShieldAlert, Split, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { cn } from "@/kit/cn";
@@ -203,8 +204,8 @@ export type AFaire = {
 };
 
 function lienDevis(l: LigneChantier) {
-  if (l.quoteId && l.entreprises[0]) return `/entreprises/${l.entreprises[0]}/devis/${l.quoteId}`;
-  return l.projectId ? `/chantiers/${l.projectId}?depuis=accueil` : "/suivi";
+  if (l.quoteId) return adresseDuDevis(l.quoteId);
+  return l.projectId ? `/chantiers/${l.projectId}?depuis=accueil` : "/chantiers?etape=devis";
 }
 
 /** Lien d'une chose à faire du plan du jour : sa fiche quand elle en a une, sinon son geste (appel, e-mail, page). */
@@ -223,7 +224,6 @@ export function clientsAFaire(lignes: readonly LigneChantier[], jour: string, no
     const client = nomClient(l.client);
     const jourDepuis = jourZurich(m.depuis);
     const depuis = jourMois(jourDepuis);
-    const entreprise = l.entreprises[0];
     return [
       {
         cle: `client:${l.cle}`,
@@ -232,7 +232,7 @@ export function clientsAFaire(lignes: readonly LigneChantier[], jour: string, no
         etat: m.nombre > 1 ? `${m.nombre} messages sans réponse` : "Vous a écrit",
         sousTitre: [depuis && ecartJours(jour, jourDepuis) !== 0 ? `depuis le ${depuis}` : null, titreAffiche(l), noms(l.entreprises)].filter(Boolean).join(", "),
         presse: true,
-        href: entreprise ? `/entreprises/${entreprise}/devis/${m.devisId}` : l.projectId ? `/chantiers/${l.projectId}?depuis=accueil` : "/suivi",
+        href: adresseDuDevis(m.devisId),
       },
     ];
   });

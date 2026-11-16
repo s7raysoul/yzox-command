@@ -1,6 +1,6 @@
 "use client";
 
-import { FileX, Hourglass, RotateCw } from "lucide-react";
+import { Hourglass, RotateCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Fragment, useState, useTransition } from "react";
 import { delaiCourt, ecartJours, finEnqueteCourte, jourDelaiOffre, jourMois, jourRelatif, lotsEnClair, motBlocage, titreAffiche } from "@/chantiers/aujourdhui";
@@ -281,7 +281,6 @@ export function CarteARelire({
   /** Ce qui manque aux lettres bloquées, en clair (le même texte qu'à l'ordinateur). */
   manques: string;
 }) {
-  const { nePasEnvoyer } = useDecisions();
   if (clients.length === 0 && prets === 0 && enAttente === 0) return null;
   const montres = items.slice(0, 3);
   const autres = Math.max(0, prets - montres.length);
@@ -289,7 +288,6 @@ export function CarteARelire({
     <Carte titre="À relire et envoyer">
       {[...clients, ...montres].map((a) => {
         const Icone = ICONES_A_FAIRE[a.icone];
-        const devis = a.devis;
         return (
           <Fragment key={a.cle}>
             <Ligne
@@ -313,13 +311,6 @@ export function CarteARelire({
               }
               href={a.href}
             />
-            {devis?.quoteId && (
-              <div className="-mt-2 flex justify-end px-[18px] pb-1">
-                <Bouton variante="discret" taille="compacte" icone={FileX} onClick={() => nePasEnvoyer(devis)}>
-                  Ne pas l&apos;envoyer
-                </Bouton>
-              </div>
-            )}
           </Fragment>
         );
       })}
@@ -340,11 +331,9 @@ export function CarteARelire({
   );
 }
 
-/** Tuile d'un devis dans la colonne Devis de l'ordinateur, avec « Ne pas l'envoyer » quand il est prêt et jamais envoyé. */
+/** Tuile d'un devis dans la colonne Devis de l'ordinateur ; elle ouvre le devis (abandonner un devis se fait sur sa page). */
 export function TuileDevis({ l, href, qui, montant }: { l: LigneChantier; href: string; qui: string; montant: string | null }) {
-  const { nePasEnvoyer } = useDecisions();
   const blocage = motBlocage({ blocage: l.blocage, prixManquants: l.devis?.prixManquants ?? l.prixManquants, sorte: l.sorte });
-  const pret = l.listes.includes("devis_a_envoyer") || l.listes.includes("devis_a_completer");
   return (
     <div className="rounded-tuile bg-carte-2">
       <Tuile
@@ -370,13 +359,6 @@ export function TuileDevis({ l, href, qui, montant }: { l: LigneChantier; href: 
         }
         href={href}
       />
-      {pret && l.quoteId && (
-        <div className="px-1 pb-1.5">
-          <Bouton variante="discret" taille="compacte" icone={FileX} onClick={() => nePasEnvoyer(l)}>
-            Ne pas l&apos;envoyer
-          </Bouton>
-        </div>
-      )}
     </div>
   );
 }

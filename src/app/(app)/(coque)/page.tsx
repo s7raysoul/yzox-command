@@ -37,7 +37,6 @@ import {
   aFaire,
   AussiAFaire,
   CarteARendre,
-  clientsAFaire,
   ContenuEtape,
   PhraseDuMatin,
   pretsDesChiffres,
@@ -48,6 +47,8 @@ import {
   type Noms,
 } from "./_aujourdhui/cartes";
 import { CollecteArretee } from "./_aujourdhui/collecte-arretee";
+import { CarteVosDevis } from "./_aujourdhui/vos-devis";
+import { adresseDuDevis } from "@/quotes/etat-devis";
 import { Nouveautes } from "./_aujourdhui/nouveautes";
 import { NouveauParEntreprise } from "./chantiers/par-entreprise";
 import { CarteVosLettres } from "./_aujourdhui/vos-lettres";
@@ -147,7 +148,6 @@ export default async function AujourdhuiPage() {
   // Rappels de l'ancien calcul (autre source) : seulement « Aussi à faire » (documents, coordonnées, suites à donner), que le
   // rail ne porte pas. Les clients qui attendent une réponse viennent du rail (liste messages_clients) : pas de doublon.
   const gestes: Geste[] = rappels ?? [];
-  const clients = clientsAFaire(vue.clients, jour, noms);
 
   const phrases = phraseDuMatin(
     // La phrase courte (G14) : ce qui presse aujourd'hui, deux phrases au plus ; les notes de Nouveau sont dans son bloc.
@@ -159,14 +159,21 @@ export default async function AujourdhuiPage() {
   // Étape 7 : les relances des devis et des messages communs restent (la famille « À relancer » ne compte que les lettres et les
   // offres) ; la phrase du haut compte les mêmes lignes (vueHorsLettres).
   const hors = lettres ? vueHorsLettres(vue, lettres) : null;
-  const tousItems = aFaire(hors ? { ...vue, questions: hors.questions, relances: hors.relances } : vue, jour, noms);
+  // Lot 5 : les devis (à finir, à relancer, questions de clients) ont leur carte « Vos devis » ; « À relire et envoyer » ne les
+  // compte plus (un seul nombre par sujet). Les relances des devis sont les lignes du rail qui portent un devis.
+  const relancesDevis = (hors?.relances ?? vue.relances).filter((l) => Boolean(l.quoteId));
+  const relancesAutres = (hors?.relances ?? vue.relances).filter((l) => !l.quoteId);
+  const tousItems = aFaire({ devis: [], prets: vue.prets, questions: hors?.questions ?? vue.questions, relances: relancesAutres }, jour, noms);
   const items = lettres ? tousItems.filter((a) => a.icone !== "pret") : tousItems;
   const manquesLu = manquesDesBloquees(vue.enAttente);
   // Sous « 9 lettres et offres bloquées » : la phrase qui la relie à la bannière des Gardés (« Dont 5 offres qui attendent vos
   // coordonnées… »), B3.
   const manques = detailBloquees(vue.enAttente);
   // Une seule lecture par nombre : les devis de la base, les questions et les relances des lignes montrées (hors lettres).
-  const prets = hors ? c.devisAEnvoyer + c.devisACompleter + hors.questions.length + hors.relances.length : pretsDesChiffres(c);
+  const prets = hors
+    ? hors.questions.length + relancesAutres.length
+    : Math.max(0, pretsDesChiffres(c) - c.devisAEnvoyer - c.devisACompleter - relancesDevis.length);
+  const vosDevis = <CarteVosDevis aFinir={vue.devis} aRelancer={relancesDevis} questions={vue.clients} enCours={c.etapes.devis} noms={noms} />;
   const bloquees = lettres ? 0 : c.enAttenteInfos;
   // « Aussi à faire » : l'attestation qui expire le plus tôt, en une ligne (attestations_a_renouveler) ; lecture manquée : les
   // rappels d'avant (documents) restent.
@@ -202,7 +209,7 @@ export default async function AujourdhuiPage() {
   const devisMontres = vue.parEtape.devis.slice(0, 4);
   const devisAutres = Math.max(0, c.etapes.devis - devisMontres.length);
   const lienDevis = (l: (typeof devisMontres)[number]) =>
-    l.quoteId && l.entreprises[0] ? `/entreprises/${l.entreprises[0]}/devis/${l.quoteId}` : l.projectId ? `/chantiers/${l.projectId}?depuis=accueil` : "/suivi";
+    l.quoteId ? adresseDuDevis(l.quoteId) : l.projectId ? `/chantiers/${l.projectId}?depuis=accueil` : "/chantiers?etape=devis";
 
   return (
     // L'entreprise affichée va au module des décisions : la mise de côté en bloc lit la même liste que celle comptée ici.
@@ -215,11 +222,12 @@ export default async function AujourdhuiPage() {
             <PhraseDuMatin jour={jour} phrases={phrases} collecte={collecte} nouveautes={nombres ? <Nouveautes nombres={nombres} /> : null} />
             {/* Ordinateur large : ce qui est prêt en raccourcis sous la phrase (place de « Faire le tour » en tête, lot 6). */}
             <div className="hidden xl:block">
-              <Raccourcis items={[...clients, ...items]} prets={prets} enAttente={bloquees} manques={manques} />
+              <Raccourcis items={items} prets={prets} enAttente={bloquees} manques={manques} />
             </div>
           </div>
           <div className="hidden flex-col gap-3.5 xl:flex">
             <LettresQuiSePreparent dejaLa={(lettres ?? []).flatMap((l) => (l.project_id ? [l.project_id] : []))} />
+            {vosDevis}
             <CarteVosLettres lignes={lettres} jour={jour} />
             <CarteADecider jour={jour} nombre={c.offresADecider} lignes={vue.aDecider} />
             <CarteARendre jour={jour} nombre={aRendre} lignes={vue.aRendre} noms={noms} />
@@ -231,10 +239,11 @@ export default async function AujourdhuiPage() {
           <div className="flex min-w-0 flex-col gap-3.5 lg:gap-5">
             {/* Lot 4 : juste sous la phrase, au-dessus du pli (variante 1 choisie par le patron). */}
             <LettresQuiSePreparent dejaLa={(lettres ?? []).flatMap((l) => (l.project_id ? [l.project_id] : []))} />
+            {vosDevis}
             <CarteVosLettres lignes={lettres} jour={jour} />
             <CarteADecider jour={jour} nombre={c.offresADecider} lignes={vue.aDecider} />
             <CarteARendre jour={jour} nombre={aRendre} lignes={vue.aRendre} noms={noms} />
-            <CarteARelire clients={clients} items={items} prets={prets} enAttente={bloquees} manques={manques} />
+            <CarteARelire clients={[]} items={items} prets={prets} enAttente={bloquees} manques={manques} />
           </div>
           <div className="flex min-w-0 flex-col gap-3.5 lg:gap-5">
             <NouveauParEntreprise
@@ -282,7 +291,7 @@ export default async function AujourdhuiPage() {
                     </LienCarte>
                   )}
                   <LienCarte href={NOUVEAU_DEVIS.href} className="min-h-12 justify-start px-1.5 text-[15px]">
-                    Nouveau devis sur plans
+                    {NOUVEAU_DEVIS.labelLong}
                   </LienCarte>
                 </>
               ),

@@ -1,3 +1,4 @@
+import { adresseDuDevis } from "@/quotes/etat-devis";
 import { Building2, CalendarClock, CalendarDays, ExternalLink, FilePlus2, FileText, Hammer, Mail, MapPin, Phone, Send, UserRound, Users } from "lucide-react";
 import { deNom } from "@/lettres/mots";
 import type { Metadata } from "next";
@@ -247,7 +248,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   const devisLigne = ligne?.quoteId ? fiche.devis.find((q) => q.id === ligne.quoteId) : null;
   // Jamais « /entreprises/undefined/… » : sans entreprise connue pour ce devis, pas de lien.
   const entrepriseDevis = devisLigne?.company_id ?? ligne?.entreprises[0];
-  const devisHref = ligne?.quoteId && entrepriseDevis ? `/entreprises/${entrepriseDevis}/devis/${ligne.quoteId}` : null;
+  const devisHref = ligne?.quoteId && entrepriseDevis ? adresseDuDevis(ligne.quoteId) : null;
   // Une entreprise dont l'IA écrit déjà la lettre n'est pas « à préparer » : le bouton du bas dit que la rédaction est en cours.
   const aPreparer =
     ligne?.etape === "garde" && !ligne.lettre && !message
@@ -878,9 +879,9 @@ function PourVosEntreprises({
   );
 }
 
-// Hors de la ligne, on ne sait pas s'il manque des prix : « Pas envoyé », jamais « prêt ».
-const STATUT_DEVIS = (q: { status: string; sent_at: string | null; accepted_at: string | null }) =>
-  q.status === "error" ? "Échec de la lecture" : q.status === "processing" ? "Lecture des plans en cours" : q.accepted_at ? "Accepté" : q.sent_at ? "Envoyé" : "Pas envoyé";
+// Hors de la ligne, on ne sait pas s'il manque des prix : « À finir », jamais « prêt ». Un mot par état (lot 5).
+const STATUT_DEVIS = (q: { status: string; sent_at: string | null; accepted_at: string | null; outcome: string | null }) =>
+  q.status === "error" ? "Échec de la lecture" : q.status === "processing" ? "Lecture des plans en cours" : q.accepted_at ? "Signé" : q.outcome === "perdu" ? "Perdu" : q.sent_at ? "Envoyé" : "À finir";
 
 /** Les devis sur plans établis depuis ce chantier, et en faire un nouveau. */
 function Devis({ fiche, noms, jour, projectId }: { fiche: Fiche; noms: Map<string, string>; jour: string; projectId: string }) {
@@ -889,7 +890,7 @@ function Devis({ fiche, noms, jour, projectId }: { fiche: Fiche; noms: Map<strin
       {fiche.devis.map((q) => (
         <Link
           key={q.id}
-          href={`/entreprises/${q.company_id}/devis/${q.id}`}
+          href={adresseDuDevis(q.id)}
           className="flex min-h-14 items-center gap-3.5 px-[18px] py-2.5 hover:bg-carte-2/60"
         >
           <FileText aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />

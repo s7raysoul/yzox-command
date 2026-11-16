@@ -43,7 +43,7 @@ import { EcartsEnBloc } from "./ecarter-sous-note";
 import { NouveauParEntreprise } from "./par-entreprise";
 import { BarreCollee } from "./barre-collee";
 import { lireEcartsEnBloc, type EcartEnBloc } from "@/triage/sous-note";
-import { AutresListesTelephone, ColonneNouveau, LignesAutres, LignesSuivies, ListeNouveau, NombreEtape, RailChantiers, type SuiteNouveau } from "./listes";
+import { AutresListesTelephone, ColonneNouveau, LignesAutres, LignesSuivies, ListeDevis, ListeNouveau, NombreEtape, RailChantiers, type SuiteNouveau } from "./listes";
 import { cleDemandee, departDepuisNote, EnTeteNouveau, lienNouveau as lienNouveauBrut, noteDeDepart, NOUVEAU_MAX, positionValable, pourDe, suiteNouveau as suiteNouveau_ } from "./en-tete-nouveau";
 
 export const metadata: Metadata = { title: "Chantiers" };
@@ -499,12 +499,23 @@ function ListeEtape({ etape, jour, page, suite, envois, entreprisesDesLettres }:
     return <ListeNouveau jour={jour} lignes={lignes} total={c.etapes.nouveau} parNote={c.nouveauParNote} suite={suite} vide={<Vide etape={etape} page={page} />} />;
   }
   if (c.etapes[etape] === 0) return <Vide etape={etape} page={page} />;
+  // Lot 5 : l'étape Devis est l'écran des devis, rangés par état (à finir, à relancer, envoyés), chacun ouvre son devis.
+  if (etape === "devis") {
+    return (
+      <>
+        <ListeDevis jour={jour} lignes={lignes} />
+        <Coupee page={page} />
+        <Carte as="div" className="py-0!">
+          <LienCarte href={NOUVEAU_DEVIS.href}>{NOUVEAU_DEVIS.labelLong}</LienCarte>
+        </Carte>
+      </>
+    );
+  }
   return (
     <Carte titre={titreEtape(etape, lignes)} compteur={c.etapes[etape]} className="[&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
       {/* Une seule étape à l'écran, sans Nouveau : une ligne qu'on vient de décider s'y montre tout de suite. */}
       <LignesSuivies etape={etape} jour={jour} lignes={lignes} envois={envois} entreprisesDesLettres={entreprisesDesLettres} tenir={false} />
       <Coupee page={page} />
-      {etape === "devis" && <LienCarte href={NOUVEAU_DEVIS.href}>{NOUVEAU_DEVIS.labelLong}</LienCarte>}
     </Carte>
   );
 }

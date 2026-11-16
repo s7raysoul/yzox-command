@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { actionGarde, aRendre, bannieresGarde, echeanceLigne, etatContacte, besoinFiche, etatDevis, lienChantier, lignesDevis, nomDevis, nomLigne, RAISONS_ECART, type AutreListe } from "@/chantiers/chantiers";
 import { texteEnvoi } from "@/offers/texte-envoi";
+import { adresseDuDevis, MOTS_ETAT, rangerLesDevis } from "@/quotes/etat-devis";
 import type { EtatsEnvoi } from "@/chantiers/envois-suspens";
 import { majuscule, montantProvisoire, titreAffiche } from "@/chantiers/aujourdhui";
 import { appartient, type Etape, type LigneChantier, type NoteCle } from "@/chantiers/rail";
@@ -69,13 +70,52 @@ export function proprietesSuivi(
       const montant = l.devis?.ht != null ? montantProvisoire(formatChf(l.devis.ht), appartient(l, "devis_a_completer")) : null;
       const etat = etatDevis(l, jour);
       // Le lieu (sans canton, comme partout), puis « Devis n° … », puis le client sur sa ligne (nomDevis, lignesDevis).
-      return { ...commun, lieu: nomDevis(l).lieu, canton: null, objetEntier: true, objet: <>{lignesDevis(l).map((t) => <span key={t} className="block">{t}</span>)}</>, droite: montant ? { texte: montant.replace(" pour l'instant", "") } : null, etat };
+      // La ligne ouvre le devis lui-même (lot 5) ; une offre déposée (sans devis) ouvre son chantier.
+      return { ...commun, href: l.quoteId ? adresseDuDevis(l.quoteId) : commun.href, lieu: nomDevis(l).lieu, canton: null, objetEntier: true, objet: <>{lignesDevis(l).map((t) => <span key={t} className="block">{t}</span>)}</>, droite: montant ? { texte: montant.replace(" pour l'instant", "") } : null, etat };
     }
     default:
       return commun;
   }
 }
 
+
+/**
+ * L'étape Devis (lot 5) : les mêmes lignes que le rail, rangées par état, chacune dans une carte avec son nombre (la somme fait
+ * le nombre de l'étape). À finir d'abord, puis à relancer, puis envoyés ; les offres déposées (appels d'offres) à part. Un
+ * état sans devis dit ce qui viendra là, au lieu de disparaître.
+ */
+export function ListeDevis({ jour, lignes, apres }: { jour: string; lignes: LigneChantier[]; apres?: React.ReactNode }) {
+  const { noms } = useDecisions();
+  const lienEntreprise = useEntrepriseDuLien();
+  const g = rangerLesDevis(lignes);
+  const VIDES = {
+    a_finir: "Rien à finir : chaque devis est parti.",
+    a_relancer: "Rien à relancer. Un devis envoyé sans réponse vient ici quand sa relance est due.",
+    envoye: "Aucun devis chez un client pour l'instant.",
+  } as const;
+  const carte = (cle: "a_finir" | "a_relancer" | "envoye" | "offre", titre: string) => {
+    const liste = g[cle];
+    if (liste.length === 0 && cle === "offre") return null;
+    return (
+      <Carte key={cle} titre={titre} compteur={liste.length} className="[&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
+        {liste.length === 0 ? (
+          <p className="px-[18px] pt-0.5 pb-3 text-courant text-encre-2">{VIDES[cle as keyof typeof VIDES]}</p>
+        ) : (
+          liste.map((l) => <LigneSuivi key={l.cle} {...proprietesSuivi(l, "devis", jour, noms(l.entreprises), "chantiers:devis", null, lienEntreprise)} />)
+        )}
+      </Carte>
+    );
+  };
+  return (
+    <>
+      {carte("a_finir", MOTS_ETAT.a_finir.plusieurs)}
+      {carte("a_relancer", MOTS_ETAT.a_relancer.plusieurs)}
+      {carte("envoye", MOTS_ETAT.envoye.plusieurs)}
+      {carte("offre", "Offres déposées")}
+      {apres}
+    </>
+  );
+}
 
 /** Lignes d'une étape suivie (Gardé à Signé), par paquets de 20. */
 export function LignesSuivies({

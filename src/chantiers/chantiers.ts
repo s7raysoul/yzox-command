@@ -1,3 +1,4 @@
+import { adresseDuDevis } from "@/quotes/etat-devis";
 import {
   deNom,
   ecartJours,
@@ -557,7 +558,7 @@ export function etatContacte(l: LigneChantier, aujourdhui: string): { parti: str
   return { parti, relance: l.blocage === "relance_a_dater" ? { texte: "Pas de date de relance", ton: "bloque" } : null };
 }
 
-/** Un devis : son état en clair (« Pas envoyé », « 1 prix à compléter », « Envoyé le 12 novembre », « Lu par le client »). */
+/** Un devis : son état en clair (« Prêt à envoyer », « 1 prix à compléter », « Envoyé le 12 novembre », « Ouvert par le client »). */
 export function etatDevis(l: LigneChantier, aujourdhui: string): { texte: string; ton: Ton } {
   const d = l.devis;
   const statut = d?.statut ?? (l.sousEtat as string | null);
@@ -570,15 +571,15 @@ export function etatDevis(l: LigneChantier, aujourdhui: string): { texte: string
     case "a_completer":
       return { texte: prixACompleter(Math.max(1, d?.prixManquants ?? l.prixManquants)), ton: "presse" };
     case "pret":
-      return { texte: "Prêt, pas envoyé", ton: "presse" };
+      return { texte: "Prêt à envoyer", ton: "presse" };
     case "envoye":
       return { texte: quand ? `Envoyé ${quand}` : "Envoyé", ton: "neutre" };
     case "lu":
-      return { texte: "Lu par le client", ton: "pret" };
+      return { texte: "Ouvert par le client", ton: "pret" };
     case "signe":
       return { texte: quand ? `Signé ${quand}` : "Signé", ton: "pret" };
     case "perdu":
-      return { texte: "Pas retenu", ton: "neutre" };
+      return { texte: "Perdu", ton: "neutre" };
     // Lot 4 : une offre d'appel d'offres déposée (offre_deposer) range le chantier en Devis : on attend la décision.
     case "offre_deposee":
       return { texte: `Offre déposée${quand ? ` ${quand}` : ""}, en attente de la décision`, ton: "neutre" };
@@ -593,10 +594,10 @@ export function nomLigne(l: Pick<LigneChantier, "commune" | "client" | "titre" |
   return l.commune ?? nomClient(l.client) ?? l.titre ?? (l.sorte === "devis_plans" ? "Devis" : "Chantier");
 }
 
-/** Adresse de la page d'un chantier ; une ligne de devis sans chantier ouvre son devis. */
+/** Adresse de la page d'un chantier ; une ligne de devis sans chantier ouvre son devis (page v4, lot 5). */
 export function lienChantier(l: Pick<LigneChantier, "projectId" | "quoteId" | "entreprises">, depuis?: string | null, entreprise?: string | null) {
   if (l.projectId) return avecEntreprise(`/chantiers/${l.projectId}${depuis ? `?depuis=${depuis}` : ""}`, entreprise);
-  if (l.quoteId && l.entreprises[0]) return `/entreprises/${l.entreprises[0]}/devis/${l.quoteId}`;
+  if (l.quoteId) return adresseDuDevis(l.quoteId);
   return null;
 }
 
