@@ -31,6 +31,8 @@ import {
 } from "../(coque)/tri/actions";
 import { garderChantier, remettreATrier } from "./actions";
 import { DECIDE_ENTRE_TEMPS, TOUTES_AVAIENT_DECIDE } from "@/triage/gestes";
+import { avecEntreprise } from "@/chantiers/chantiers";
+import { useEntrepriseDuLien } from "@/kit/entreprise-du-lien";
 import { annulerPile, etatApresEchec, lettresANettoyer, pileApresChangement, planChangement, type Pas } from "./changer";
 import { placerLignes } from "./places";
 import { avisPortee, entreprisesDuGeste, optionsDuGeste, pourMessage, pourQui, resteADecider, texteLaissees } from "./regle";
@@ -208,6 +210,8 @@ export function Decisions({
   const [aReprendre, setAReprendre] = useState<{ ligne: LigneChantier; reprise: Reprise } | null>(null);
   const derniersAppuis = useRef(new Map<string, number>());
   const jetons = useRef(0);
+  // L'entreprise d'un lien ?entreprise= obéi par l'écran : « Voir » mène à la page du chantier pour la même entreprise.
+  const lienEntreprise = useEntrepriseDuLien();
   // Verrou immédiat par ligne pendant une écriture : deux appuis dans le même instant (avant que l'écran ne se redessine et ne
   // cache ✕ ✓ ou ne ferme le panneau) n'envoient jamais deux fois le même geste. Un geste rejoué en « Toutes » répondrait
   // « Toutes avaient déjà décidé », sans « Annuler », alors que le premier a écrit.
@@ -350,10 +354,10 @@ export function Decisions({
       const annuler = async () => {
         annule = true;
         const r = await promesse;
-        // Rien n'a été écrit : rien à défaire.
+        // Rien n'a été écrit : rien à défaire (la page se relit si elle était périmée ou la réponse perdue).
         if (r.error || !r.undo) {
           retirerSi(cle, jeton);
-          if (r.reseau) router.refresh();
+          if (r.reseau || r.error === DECIDE_ENTRE_TEMPS) router.refresh();
           return;
         }
         return annulerLigne({ ligne, liste, index }, [{ undo: r.undo, entreprises: r.entreprises ?? args.entreprises }], jeton);
@@ -422,14 +426,14 @@ export function Decisions({
         entreprises: ids,
         texte: texteGarde(ligne, noms(ids)),
         // Sur une liste, « Voir » mène au chantier (rangé dans Gardé) ; sur sa propre page, inutile.
-        voir: liste === "page" ? undefined : `/chantiers/${projectId}`,
+        voir: liste === "page" ? undefined : avecEntreprise(`/chantiers/${projectId}`, lienEntreprise),
         ecrire: () => garderChantier(projectId, ids, optionsGeste(ligne, ids)),
         texteApres: (r) => texteGarde(ligne, noms(r.entreprises ?? ids), r.suite),
         motsAttendus: ["Gardé"],
         geste: `Garder ${nomDe(ligne)}`,
       });
     },
-    [decider, noms, optionsGeste],
+    [decider, lienEntreprise, noms, optionsGeste],
   );
 
   /** Un seul geste à la fois par ligne : rien pendant une écriture, rien dans la demi-seconde d'un appui sur la même ligne. */
@@ -603,8 +607,9 @@ export function Decisions({
             const defait = await annulerPile(avant.pile, (u) => undoDecision(u, { garderLettresDe: coches }));
             if (defait.etat !== "a_trier") return { error: defait.erreur };
             avantDefaite = true;
-            // « Changer » remplace volontairement le « Garder » qu'il vient de défaire : sans protection.
-            const garde = await garderChantier(projectId, coches, { sansEcraser: false }).catch((): Resultat => ({ error: RESEAU, reseau: true }));
+            // La pile du patron est défaite : le nouveau « Garder » part sans écraser. Une entreprise décidée entre-temps par un
+            // collègue (ou remise à sa décision d'avant par l'annulation) est laissée, et le message le dit.
+            const garde = await garderChantier(projectId, coches, { sansEcraser: true }).catch((): Resultat => ({ error: RESEAU, reseau: true }));
             // Le nouveau « Garder » n'a pas tenu : les lettres gardées pour lui n'ont plus de décision, elles sont défaites (le
             // serveur ne touche qu'aux entreprises qui ne sont plus gardées : une réponse perdue après une écriture réussie ne
             // retire rien).
@@ -643,14 +648,23 @@ export function Decisions({
         affiche = false;
         retirerSi(cle, jeton);
       },
-      voir: liste === "page" ? undefined : `/chantiers/${projectId}`,
+      voir: liste === "page" ? undefined : avecEntreprise(`/chantiers/${projectId}`, lienEntreprise),
     };
     montrer(texteAvant, options);
     void promesse.then((r) => {
       if (annule) return;
+      // Toutes les entreprises cochées avaient décidé entre-temps : rien n'a été gardé à nouveau, le chantier est à trier pour
+      // personne d'autre que ce que ces décisions disent ; le message le dit, et la page se relit.
+      if (!r.error && !r.undo && r.laissees?.length && !r.ecrites?.length) {
+        retirerSi(cle, jeton);
+        montrer(`${nomDe(ligne)} : la décision d'avant a été défaite ; ${texteLaissees("Gardé", "", noms(r.laissees), r.laissees.length > 1)?.replace(/^Rien n'a changé : /, "") ?? ""}, rien n'a été gardé à nouveau.`);
+        router.refresh();
+        return;
+      }
       if (!r.error && r.undo) {
         majSi(cle, jeton, { pile: pileApresChangement(avant.pile, plan, adopte(r.undo), coches), enCours: false });
-        const apres = texteGarde(ligne, noms(coches), r.suite);
+        const laissees = r.laissees?.length ? texteLaissees("Gardé", noms(r.ecrites ?? []), noms(r.laissees), r.laissees.length > 1) : null;
+        const apres = laissees ? `${nomDe(ligne)} : ${laissees}` : texteGarde(ligne, noms(coches), r.suite);
         if (affiche && apres !== texteAvant) {
           remplace = true;
           montrer(apres, options);

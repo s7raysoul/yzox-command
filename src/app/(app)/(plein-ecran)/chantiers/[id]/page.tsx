@@ -78,7 +78,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 }
 
 /** D'où l'on vient : Aujourd'hui, une liste de Chantiers (« chantiers:garde »), un autre écran ; sinon la liste de son étape. */
-function retourDe(depuis: string | null, ligne: LigneChantier | null): { href: string; label: string; arriere?: boolean; marque?: string } {
+function retourDe(depuis: string | null, ligne: LigneChantier | null, lien: string | null = null): { href: string; label: string; arriere?: boolean; marque?: string } {
   if (depuis === "accueil") return { href: "/", label: "Aujourd'hui", arriere: true };
   // Venu d'un résultat de la recherche (ouverte par-dessus n'importe quelle page) : revenir en arrière, aux résultats.
   if (depuis === "recherche") return { href: "/chercher", label: "la recherche", arriere: true, marque: "recherche:retour" /* clé lue par la palette (shell/command-palette.tsx, CLE_RETOUR) */ };
@@ -87,13 +87,14 @@ function retourDe(depuis: string | null, ligne: LigneChantier | null): { href: s
     const etape = lireEtape(cible);
     const autre = lireAutreListe(cible);
     // Venu de la liste : un vrai retour en arrière quand c'est possible (la liste retrouve sa position, B1).
-    return { href: etape ? lienListe({ etape }) : autre ? lienListe({ liste: autre }) : "/chantiers", label: "Chantiers", arriere: true };
+    // Ouverte par un lien ?entreprise= : sans historique, le retour garde la même entreprise que la liste d'où l'on vient.
+    return { href: etape ? lienListe({ etape }, lien) : autre ? lienListe({ liste: autre }, lien) : lienListe({ etape: "nouveau" }, lien), label: "Chantiers", arriere: true };
   }
   const origine = originHref(depuis);
   if (origine && origine.origin !== "projets") return { href: origine.href, label: origine.label };
-  if (ligne?.etape) return { href: lienListe({ etape: ligne.etape }), label: "Chantiers" };
+  if (ligne?.etape) return { href: lienListe({ etape: ligne.etape }, lien), label: "Chantiers" };
   const autre = lireAutreListe(ligne?.horsRail);
-  return { href: autre ? lienListe({ liste: autre }) : "/chantiers", label: "Chantiers" };
+  return { href: autre ? lienListe({ liste: autre }, lien) : lienListe({ etape: "nouveau" }, lien), label: "Chantiers" };
 }
 
 type Raw = Record<string, unknown>;
@@ -206,7 +207,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
     const n = noms(ids);
     return n.length <= 1 ? (n[0] ?? "") : `${n.slice(0, -1).join(", ")} et ${n[n.length - 1]}`;
   };
-  const retour = retourDe(depuis, ligne);
+  const retour = retourDe(depuis, ligne, lien);
   const offre = projet.kind === "appel_offres";
   const decision: DecisionLue = decisionVue
     ? { decision: decisionVue.decision, raison: decisionVue.reason, jusqua: decisionVue.snooze_until, permis: decisionVue.snooze_until_permit }
@@ -323,7 +324,21 @@ export default async function ChantierPage({ params, searchParams }: Params) {
         {ligne?.devis?.ht != null && (ligne.etape === "devis" || ligne.etape === "signe") && (
           <p className="mt-1 text-[18px] font-bold text-encre">{montantProvisoire(formatChf(ligne.devis.ht), appartient(ligne, "devis_a_completer"))}</p>
         )}
-        {lu?.horsChoix && choisie && <p className="mt-1.5 text-second text-encre-2">{`Ce chantier ne concerne pas ${choisie} : il est montré pour toutes vos entreprises.`}</p>}
+        {/* Pour qui la page agit, toujours dit : l'entreprise du lien ou de l'appareil, ou toutes (un ✓ vaut pour elle). */}
+        {lu?.horsChoix && choisie ? (
+          <p className="mt-1.5 text-second text-encre-2">{`Ce chantier ne concerne pas ${choisie} : il est montré pour toutes vos entreprises.`}</p>
+        ) : (
+          <p className="mt-1.5 text-second text-encre-2">
+            {choix ? (
+              <>
+                {"Pour "}
+                <b className="font-bold text-encre">{lecture.actives.find((e) => e.id === choix.id)?.name ?? choisie}</b>
+              </>
+            ) : (
+              "Pour toutes vos entreprises"
+            )}
+          </p>
+        )}
         {/* Le délai en pastille seulement quand il presse (deux jours au plus) ; sinon il est dit dans « Le chantier ». */}
         {delai?.presse && (
           <Pastille ton="presse" icone={CalendarClock} className="mt-3 whitespace-normal py-1.5 text-left">
