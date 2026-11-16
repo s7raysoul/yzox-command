@@ -21,7 +21,23 @@ export type OfferContent = {
   follow_up: string;
   internal_notes: string[];
   missing_info: string[];
+  /**
+   * Aide-mémoire pour un contact par téléphone (prise de contact) : trois points courts (qui nous sommes, pourquoi ce chantier,
+   * ce que nous proposons) et la question à poser. Écrit dans la même rédaction que la lettre, jamais envoyé à personne ;
+   * absent des lettres écrites avant (aideMemoireDe).
+   */
+  aide_memoire?: { points: string[]; question: string };
 };
+
+/** L'aide-mémoire d'une lettre (points et question), ou null : lettre d'avant, offre, ou rien d'écrit. */
+export function aideMemoireDe(content: unknown): { points: string[]; question: string } | null {
+  const a = content && typeof content === "object" ? (content as { aide_memoire?: unknown }).aide_memoire : null;
+  if (!a || typeof a !== "object") return null;
+  const { points, question } = a as { points?: unknown; question?: unknown };
+  const lus = Array.isArray(points) ? points.filter((p): p is string => typeof p === "string" && p.trim() !== "").map((p) => p.trim()) : [];
+  const q = typeof question === "string" ? question.trim() : "";
+  return lus.length === 0 && !q ? null : { points: lus, question: q };
+}
 
 const text = { type: "string" };
 const stringList = { type: "array", items: { type: "string" } };
@@ -40,6 +56,7 @@ const OFFER_SCHEMA = {
     "follow_up",
     "internal_notes",
     "missing_info",
+    "aide_memoire",
   ],
   properties: {
     email_subject: text,
@@ -64,6 +81,12 @@ const OFFER_SCHEMA = {
     follow_up: text,
     internal_notes: stringList,
     missing_info: stringList,
+    aide_memoire: {
+      type: "object",
+      additionalProperties: false,
+      required: ["points", "question"],
+      properties: { points: stringList, question: text },
+    },
   },
 };
 
@@ -88,12 +111,14 @@ Pour une OFFRE (appel d'offres) :
 - questions : questions de clarification utiles à poser à l'adjudicateur avant le délai (liste vide si rien d'utile).
 - email_subject : objet de l'envoi de l'offre ; email_body : vide.
 - follow_up : vide.
+- aide_memoire : points vide, question vide.
 
 Pour une PRISE DE CONTACT (mise à l'enquête) :
 - email_body : e-mail court (8 lignes au maximum) à l'architecte ou au maître d'ouvrage : qui nous sommes, pourquoi nous les contactons pour ce projet précis, ce que nous proposons (visite, devis, conseils), une invitation claire à répondre. Sans signature ni coordonnées de l'entreprise (nom du signataire, fonction, téléphone, e-mail, adresse) : le bloc de signature est ajouté automatiquement sous l'e-mail.
 - cover_letter : version courrier postal du même message, un peu plus développée.
 - follow_up : quand et comment relancer, en une ou deux phrases (par exemple après la fin de l'enquête ou à la délivrance du permis).
-- approach, references_intro : vides ou une phrase si utile ; documents_checklist et questions : listes vides.`;
+- approach, references_intro : vides ou une phrase si utile ; documents_checklist et questions : listes vides.
+- aide_memoire : aide-mémoire pour appeler l'architecte ou le maître d'ouvrage, à la place de la lettre à lire, jamais envoyé : points : trois points courts, une phrase chacun (qui nous sommes, pourquoi ce chantier, ce que nous proposons) ; question : la question à poser à la fin de l'appel.`;
 
 type Company = Tables<"companies">;
 type Project = Tables<"projects">;

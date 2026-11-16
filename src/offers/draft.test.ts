@@ -22,3 +22,15 @@ test("consigne : pas de signature dans l'e-mail, des paragraphes, les libellés 
   // Le reste ne change pas : pas de prix, pas d'invention.
   assert.match(SYSTEM_PROMPT, /Ne mentionne aucun prix, rabais ni montant d'offre/);
 });
+
+test("aide-mémoire pour l'appel : écrit dans la même rédaction, jamais envoyé ; une lettre d'avant n'en a pas", async () => {
+  const { aideMemoireDe } = await import("./draft");
+  const { textesQuiPartent } = await import("./crochets");
+  assert.match(SYSTEM_PROMPT, /aide_memoire : aide-mémoire pour appeler .* jamais envoyé : points : trois points courts/);
+  const content = { email_subject: "Objet", email_body: "Texte", cover_letter: "Lettre", aide_memoire: { points: [" Qui nous sommes. ", "Pourquoi ce chantier.", "Ce que nous proposons.", ""], question: "Pouvons-nous passer voir le chantier ?" } };
+  assert.deepEqual(aideMemoireDe(content), { points: ["Qui nous sommes.", "Pourquoi ce chantier.", "Ce que nous proposons."], question: "Pouvons-nous passer voir le chantier ?" });
+  assert.equal(aideMemoireDe({ email_body: "Lettre d'avant" }), null);
+  assert.equal(aideMemoireDe({ aide_memoire: { points: [], question: "" } }), null, "une offre");
+  // Jamais dans ce qui part, quelle que soit la façon de partir.
+  for (const canal of ["email", "courrier", "telephone"]) assert.ok(!textesQuiPartent("prise_de_contact", canal, content as never).some((t) => t.includes("Pourquoi ce chantier")), canal);
+});
