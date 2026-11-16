@@ -254,6 +254,10 @@ export type DonneesPhrase = {
    * différents pour les mêmes lettres). null ou absent : la phrase d'avant.
    */
   lettres?: Record<Famille, number> | null;
+  /** Parmi les lettres à relire, celles qui sont des appels (étape 10 : « 1 appel et 1 offre à préparer »). */
+  appelsARelire?: number;
+  /** Parmi « Est-elle partie ? », les relances de devis (étape 10 : jamais comptées comme des lettres). */
+  relancesDevisPartie?: number;
   /**
    * Étape 7 : quand « Vos lettres et offres » est lue, les relances du rail qu'elle ne compte pas (devis, messages communs) et
    * les questions des offres qui n'y sont pas déjà : les mêmes lignes que la liste « À relire et envoyer » (vueHorsLettres).
@@ -295,6 +299,16 @@ function parJours(
   return morceaux;
 }
 
+/** « , dont 2 bien notés » (notes 4 et 5) ; rien si la base ne donne pas la répartition. */
+function bienNotes(n: number, parNote: ChiffresDuJour["offresADeciderParNote"]): Morceau[] {
+  if (!parNote) return [];
+  const bien = parNote["5"] + parNote["4"];
+  if (n === 1) return [{ texte: bien > 0 ? ", bien noté" : ", pas bien noté" }];
+  if (bien === 0) return [{ texte: ", aucun bien noté" }];
+  if (bien >= n) return [{ texte: ", tous bien notés" }];
+  return [{ texte: `, dont ${bien} bien noté${bien > 1 ? "s" : ""}` }];
+}
+
 /**
  * La phrase du matin, en phrases courtes, dans l'ordre : les appels d'offres qui ferment (à décider), les offres gardées à
  * rendre, les clients qui attendent une réponse, les nouveaux chantiers à trier, les lettres et offres prêtes ; puis, seulement
@@ -306,11 +320,15 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
   const phrases: Phrase[] = [];
 
   const court = d.court === true;
+  // Avec une entreprise choisie, « dont 2 bien notés » compte TOUS les appels d'offres à décider : la phrase dit donc le total
+  // (« 3 appels d'offres ferment d'ici après-demain »), pas seulement ceux du premier jour.
+  const avecNotes = c.offresADecider > 0 && Boolean(d.entreprise && c.offresADeciderParNote);
   if (c.offresADecider > 0) {
+    const jours = avecNotes && new Set(d.joursADecider ?? []).size > 1 ? undefined : d.joursADecider;
     phrases.push([
       ...parJours(
         c.offresADecider,
-        d.joursADecider,
+        jours,
         d.jour,
         {
           feminin: false,
@@ -321,6 +339,8 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
         },
         court,
       ),
+      // Avec une entreprise choisie (étape 10) : combien sont bien notés pour elle (notes 4 et 5), lu dans la base.
+      ...(avecNotes ? bienNotes(c.offresADecider, c.offresADeciderParNote) : []),
       { texte: "." },
     ]);
   }
@@ -357,7 +377,7 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
     ]);
   }
 
-  const lettres = d.lettres ? (court ? phraseLettresCourte(d.lettres) : phraseLettres(d.lettres)) : null;
+  const lettres = d.lettres ? (court ? phraseLettresCourte(d.lettres, d.appelsARelire ?? 0, d.relancesDevisPartie ?? 0) : phraseLettres(d.lettres, d.appelsARelire ?? 0, d.relancesDevisPartie ?? 0)) : null;
   if (lettres) phrases.push([{ texte: lettres.fort, fort: true }, { texte: lettres.suite }]);
   if (!d.lettres && c.aRelire > 0) {
     const n = c.aRelire;
@@ -445,6 +465,9 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
     const sansNouveau = phrases.filter((p) => !p.some((m) => /nouveaux? chantiers?/.test(m.texte)));
     phrases.splice(0, phrases.length, ...(sansNouveau.length >= 2 ? sansNouveau : phrases).slice(0, 2));
   }
+  // « …, dont 2 bien notés » allonge la première phrase : au téléphone, deux lignes au plus (environ 64 signes) ; la seconde
+  // phrase part si elles n'y tiennent pas ensemble (le bloc dessous la dit).
+  if (court && avecNotes && phrases.length === 2 && phrases.flat().reduce((n, m) => n + m.texte.length, 0) + 1 > 64) phrases.splice(1);
 
   let resultat: Phrase[];
   if (phrases.length > 0) {
@@ -521,7 +544,7 @@ export function rangerAujourdhui(page: Pick<PageChantiers, "lignes" | "suite">):
  */
 export function vueHorsLettres(
   vue: Pick<VueAujourdhui, "relances" | "questions">,
-  lignes: readonly { famille: string; project_id: string }[],
+  lignes: readonly { famille: string; project_id: string | null }[],
 ): { relances: LigneChantier[]; questions: LigneChantier[] } {
   const aRelancer = new Set(lignes.filter((l) => l.famille === "a_relancer").map((l) => l.project_id));
   const offres = new Set(lignes.filter((l) => l.famille === "offres_a_preparer").map((l) => l.project_id));
@@ -536,7 +559,11 @@ export function donneesPhrase(
   jour: string,
   chiffres: ChiffresDuJour,
   vue: VueAujourdhui,
-  autres: { entreprise?: string | null; lettres?: Record<Famille, number> | null; lignesLettres?: readonly { famille: string; project_id: string }[] | null } = {},
+  autres: {
+    entreprise?: string | null;
+    lettres?: Record<Famille, number> | null;
+    lignesLettres?: readonly { famille: string; project_id: string | null; canal?: string | null; relire_sorte?: string | null; partie_sorte?: string | null }[] | null;
+  } = {},
 ): DonneesPhrase {
   const hors = autres.lignesLettres ? vueHorsLettres(vue, autres.lignesLettres) : null;
   const prochain = hors ? (hors.questions.map((l) => l.questions).filter((j): j is string => Boolean(j)).sort()[0] ?? null) : null;
@@ -556,6 +583,8 @@ export function donneesPhrase(
     clients: chiffres.messagesClients > 0 ? { n: chiffres.messagesClients, nom: vue.clients.length === 1 ? nomClient(vue.clients[0].client) : null } : null,
     manquesBloquees: manquesDesBloquees(vue.enAttente),
     lettres: autres.lettres ?? null,
+    appelsARelire: (autres.lignesLettres ?? []).filter((l) => l.famille === "lettres_a_relire" && (l.relire_sorte === "appel" || l.canal === "telephone")).length,
+    relancesDevisPartie: (autres.lignesLettres ?? []).filter((l) => l.famille === "est_elle_partie" && l.partie_sorte === "relance_devis").length,
     horsLettres: hors
       ? {
           relancesDevis: hors.relances.filter((l) => l.quoteId).length,

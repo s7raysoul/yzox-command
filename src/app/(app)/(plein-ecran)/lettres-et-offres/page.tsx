@@ -9,7 +9,7 @@ import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
 import { EtatVide } from "@/kit/etat-vide";
 import { Ligne } from "@/kit/ligne";
 import { lireLettresEtOffres } from "@/lettres/lecture";
-import { commentPart, detailFamille, detailLigne, estFamille, lienLigne, parFamille, TITRES_FAMILLE, titreLigne } from "@/lettres/vos-lettres";
+import { cleLigne, commentPart, detailFamille, detailLigne, estFamille, estRelanceDevis, lienLigne, parFamille, TITRES_FAMILLE, titreLigne, titreRelanceDevis } from "@/lettres/vos-lettres";
 import { Pastille } from "@/kit/pastille";
 import { avecRetour } from "@/lettres/retour";
 
@@ -56,13 +56,14 @@ export default async function LettresEtOffresPage({ searchParams }: { searchPara
         ) : (
           <Carte className="[&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
             {lignes.map((l) => {
-              const t = titreLigne(l);
+              // La relance d'un devis (étape 10) : son propre titre, pas celui d'une lettre.
+              const t = estRelanceDevis(l) ? { titre: titreRelanceDevis(l) } : titreLigne(l);
               // Une lettre à relire dit comment elle part, avec une icône et un mot (G15) : « À envoyer », « À poster », « À appeler ».
               const part = famille === "lettres_a_relire" && l.kind !== "offre" ? commentPart(estAppel(l) ? "telephone" : l.canal) : null;
               const Icone = part ? ICONES_CANAL[part.sorte] : FileText;
               return (
                 <Ligne
-                  key={l.draft_id}
+                  key={cleLigne(l)}
                   pastille={<Icone />}
                   titre={t.titre}
                   titreSurDeuxLignes

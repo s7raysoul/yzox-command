@@ -219,7 +219,7 @@ export default async function AujourdhuiPage() {
             </div>
           </div>
           <div className="hidden flex-col gap-3.5 xl:flex">
-            <LettresQuiSePreparent dejaLa={(lettres ?? []).map((l) => l.project_id)} />
+            <LettresQuiSePreparent dejaLa={(lettres ?? []).flatMap((l) => (l.project_id ? [l.project_id] : []))} />
             <CarteVosLettres lignes={lettres} jour={jour} />
             <CarteADecider jour={jour} nombre={c.offresADecider} lignes={vue.aDecider} />
             <CarteARendre jour={jour} nombre={aRendre} lignes={vue.aRendre} noms={noms} />
@@ -230,7 +230,7 @@ export default async function AujourdhuiPage() {
         <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3.5 lg:grid-cols-2 lg:gap-5 xl:hidden">
           <div className="flex min-w-0 flex-col gap-3.5 lg:gap-5">
             {/* Lot 4 : juste sous la phrase, au-dessus du pli (variante 1 choisie par le patron). */}
-            <LettresQuiSePreparent dejaLa={(lettres ?? []).map((l) => l.project_id)} />
+            <LettresQuiSePreparent dejaLa={(lettres ?? []).flatMap((l) => (l.project_id ? [l.project_id] : []))} />
             <CarteVosLettres lignes={lettres} jour={jour} />
             <CarteADecider jour={jour} nombre={c.offresADecider} lignes={vue.aDecider} />
             <CarteARendre jour={jour} nombre={aRendre} lignes={vue.aRendre} noms={noms} />

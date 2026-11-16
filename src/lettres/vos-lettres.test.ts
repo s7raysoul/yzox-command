@@ -102,3 +102,28 @@ test("étape 8 : une relance dans « Est-elle partie ? »", async () => {
   assert.equal(detailFamille("est_elle_partie", [l], "2026-11-16"), "Essai · relance, envoi non confirmé");
   assert.equal(lienLigne(l), "/chantiers/p/lettre/c?depuis=accueil");
 });
+
+test("étape 10 : un seul appel et une offre se disent « 1 appel et 1 offre à préparer »", async () => {
+  const { phraseLettresCourte, phraseLettres } = await import("./vos-lettres");
+  const n = { lettres_a_relire: 1, est_elle_partie: 0, offres_a_preparer: 1, lettres_a_imprimer: 0, a_relancer: 0 };
+  assert.deepEqual(phraseLettresCourte(n, 1), { fort: "1 appel", suite: " et 1 offre à préparer." });
+  assert.deepEqual(phraseLettresCourte(n, 0), { fort: "1 lettre", suite: " et 1 offre à préparer." });
+  assert.equal(phraseLettres({ ...n, offres_a_preparer: 0 }, 1)?.fort, "1 appel à préparer");
+  assert.deepEqual(phraseLettresCourte({ ...n, lettres_a_relire: 2 }, 1), { fort: "2 lettres", suite: " et 1 offre à préparer." });
+});
+
+test("étape 10 : la relance d'un devis dans « Est-elle partie ? » n'est pas une lettre", async () => {
+  const { titreFamille, detailFamille, lienLigne, lienFamille, phraseLettres, cleLigne } = await import("./vos-lettres");
+  const l = ligne("est_elle_partie", 1, { partie_sorte: "relance_devis", draft_id: null, project_id: null, kind: "devis", quote_id: "q1", numero_devis: "2026-001", nom_court: "Essai", commune: null });
+  assert.equal(titreFamille("est_elle_partie", [l]), "Relance du devis n° 2026-001 : est-elle partie ?");
+  assert.equal(titreFamille("est_elle_partie", [{ ...l, numero_devis: null }]), "Relance du devis : est-elle partie ?");
+  assert.equal(detailFamille("est_elle_partie", [l], "2026-11-16"), "Essai · relance du devis, envoi non confirmé");
+  // Jamais vers une lettre qui n'existe pas : là où la relance se confirme.
+  assert.equal(lienLigne(l), "/a-valider?vue=relances#relances");
+  assert.equal(lienFamille("est_elle_partie", [l]), "/a-valider?vue=relances#relances");
+  assert.equal(cleLigne(l), "est_elle_partie:devis-q1");
+  // La phrase ne la compte pas comme une lettre.
+  const n = { lettres_a_relire: 0, est_elle_partie: 2, offres_a_preparer: 0, lettres_a_imprimer: 0, a_relancer: 0 };
+  assert.deepEqual(phraseLettres(n, 0, 1), { fort: "1 lettre peut-être partie", suite: " et 1 relance de devis peut-être partie." });
+  assert.deepEqual(phraseLettres({ ...n, est_elle_partie: 1 }, 0, 1), { fort: "1 relance de devis peut-être partie", suite: "." });
+});

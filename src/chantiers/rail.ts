@@ -653,6 +653,12 @@ export type ChiffresDuJour = {
    */
   nouveauParNote: Record<NoteCle, number> | null;
   nouveauSansNote: number;
+  /**
+   * Les appels d'offres à décider (offresADecider) par note du tri (migration 20261116200000), et sans note ; null si la base
+   * ne les donne pas. Avec une entreprise choisie : sa note.
+   */
+  offresADeciderParNote: Record<NoteCle, number> | null;
+  offresADeciderSansNote: number;
   /** Se terminent dans les 7 jours ; arrivés à la collecte du matin (et leur répartition par note). */
   finProche: number;
   nouveauxDuMatin: number;
@@ -727,6 +733,8 @@ export function lireChiffres(json: unknown): ChiffresDuJour {
     ) as Record<HorsRail, number>,
     nouveauParNote: parNote(o.nouveau_par_note, "nouveau_par_note"),
     nouveauSansNote: entierOuZero(o.nouveau_sans_note, "nouveau_sans_note"),
+    offresADeciderParNote: parNote(o.offres_a_decider_par_note, "offres_a_decider_par_note"),
+    offresADeciderSansNote: entierOuZero(o.offres_a_decider_sans_note, "offres_a_decider_sans_note"),
     finProche: entierOuZero(o.fin_proche, "fin_proche"),
     nouveauxDuMatin: entierOuZero(o.nouveaux_du_matin, "nouveaux_du_matin"),
     nouveauxDuMatinParNote: parNote(o.nouveaux_du_matin_par_note, "nouveaux_du_matin_par_note"),
