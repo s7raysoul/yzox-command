@@ -348,7 +348,8 @@ export async function choisirLaSerie(admin: Admin, projectId: string, serieId: s
     if (!serie || serie.project_id !== projectId) return { error: "Série introuvable : rechargez la page." };
     if (!serie.lisible) return { error: "Cette série ne se lit pas : elle ne peut pas être chiffrée." };
   }
-  const { error } = await admin.rpc("serie_choisir", { p_project: projectId, p_company: companyId, p_serie: serieId });
+  // Les types générés ne savent pas dire qu'un argument peut être nul ; la fonction, elle, l'accepte (nul : retirer le choix).
+  const { error } = await admin.rpc("serie_choisir", { p_project: projectId, p_company: companyId, p_serie: serieId as string });
   if (!error) return {};
   if (error.code === "55000") return { error: "L'offre est déposée : son chiffrage ne se relance plus." };
   if (error.code === "P0002") return { error: /série/.test(error.message ?? "") ? "Série introuvable : rechargez la page." : "Entreprise introuvable : rechargez la page." };
