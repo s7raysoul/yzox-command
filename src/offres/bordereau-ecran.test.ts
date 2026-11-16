@@ -45,7 +45,8 @@ test("étape 14 (7) : un seul bouton principal ; « J'ai déposé l'offre » sec
 test("étape 14 (8) : les lignes non lues dites à part, jamais avec les postes laissés vides", async () => {
   const { texteAutresLignes, separerVides } = await import("./bordereau-ecran");
   assert.equal(texteAutresLignes(0), null);
-  assert.equal(texteAutresLignes(1), "1 autre ligne (masquée ou sans quantité) restera vide");
+  assert.equal(texteAutresLignes(1), "1 ligne n'est pas lue comme un poste");
+  assert.equal(texteAutresLignes(2), "2 lignes ne sont pas lues comme des postes");
   const s = separerVides([{ raison: "Sans prix" }, { raison: "Ligne masquée", nonLue: true as const }]);
   assert.equal(s.postes.length, 1);
   assert.equal(s.horsPostes.length, 1);
@@ -82,4 +83,10 @@ test("étape 14 : une entreprise sans liste de prix peut ajouter sa série ; la 
   const { texteDepotSerie } = await import("./bordereau-ecran");
   assert.match(texteDepotSerie(0), /sans liste de prix, tous les postes sortent sans prix/);
   assert.match(texteDepotSerie(120), /bibliothèque de prix \(120 prix\)/);
+});
+
+test("étape 14 : « sans prix » (aucun prix connu) et « laissée vide » (un prix existe, l'unité diffère), un mot chacun", async () => {
+  const { motCaseVide } = await import("./bordereau-ecran");
+  assert.equal(motCaseVide("Sans prix : à chiffrer par vous."), "sans prix");
+  assert.equal(motCaseVide("Unité différente : m2 dans le bordereau, m dans votre bibliothèque."), "laissée vide");
 });

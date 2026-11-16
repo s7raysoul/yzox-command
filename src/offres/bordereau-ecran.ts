@@ -79,7 +79,15 @@ export function boutonDepot(o: { depose: boolean; bordereauARemplir: boolean; te
  */
 export function texteAutresLignes(n: number): string | null {
   if (n <= 0) return null;
-  return `${n} autre${n > 1 ? "s lignes" : " ligne"} (masquée ou sans quantité) ${n > 1 ? "resteront vides" : "restera vide"}`;
+  return n === 1 ? "1 ligne n'est pas lue comme un poste" : `${n} lignes ne sont pas lues comme des postes`;
+}
+
+/**
+ * Un mot par sorte de case vide (étape 14) : « sans prix » quand aucun prix n'est connu pour le poste, « laissée vide » quand
+ * un prix existe mais ne va pas dans la case (autre unité, case de l'adjudicateur…).
+ */
+export function motCaseVide(raison: string): "sans prix" | "laissée vide" {
+  return /^Sans prix/.test(raison.trim()) ? "sans prix" : "laissée vide";
 }
 
 /** Les cases laissées vides du compte rendu : celles des postes, et les lignes non lues (nonLue) à part. */

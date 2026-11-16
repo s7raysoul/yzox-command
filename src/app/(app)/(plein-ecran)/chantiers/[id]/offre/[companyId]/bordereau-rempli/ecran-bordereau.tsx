@@ -15,7 +15,7 @@ import { cn } from "@/kit/cn";
 import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
 import { useMessage } from "@/kit/message";
 import { confirmerFeuille, relancerLeChiffrage } from "@/app/(app)/_bordereau/actions";
-import { apresTelechargement, separerVides, texteAutresLignes, texteOui } from "@/offres/bordereau-ecran";
+import { apresTelechargement, motCaseVide, separerVides, texteAutresLignes, texteOui } from "@/offres/bordereau-ecran";
 import { noterBordereauTelecharge, useBordereauTelecharge } from "@/offres/telechargement-local";
 import { shortDate } from "@/lib/format";
 
@@ -197,7 +197,7 @@ function CasePrix({ c }: { c: PrevisionCase | undefined }) {
   if ("vide" in c)
     return (
       <span className="flex flex-col items-end text-right">
-        <i className="text-encre-2">laissée vide</i>
+        <i className="text-encre-2">{motCaseVide(c.vide)}</i>
         <span className="text-second font-semibold text-presse">{c.vide}</span>
       </span>
     );
@@ -752,7 +752,7 @@ function EcranCompteRendu({ d }: { d: Extract<DonneesBordereau, { sorte: "apercu
         <div className="flex min-w-0 flex-col gap-3">
           <section className="grid grid-cols-3 gap-2 rounded-carte bg-carte p-3 shadow-carte">
             <Nombre n={cr.mis.length} t={cr.mis.length > 1 ? "prix mis" : "prix mis"} ton="action" />
-            <Nombre n={vides.postes.length} t={vides.postes.length > 1 ? "postes laissés vides" : "poste laissé vide"} />
+            <Nombre n={vides.postes.length} t={vides.postes.length > 1 ? "postes vides" : "poste vide"} />
             <Nombre n={aVerifier.length} t="à vérifier" ton={aVerifier.length > 0 ? "presse" : "neutre"} />
           </section>
           {rien ? (
@@ -768,8 +768,10 @@ function EcranCompteRendu({ d }: { d: Extract<DonneesBordereau, { sorte: "apercu
             />
           )}
           <Liste titre="À vérifier" ton="presse" lignes={aVerifier.map((m) => ({ cle: `${m.feuille}${m.case}`, t: pos(m), s: `${m.feuille} ${m.case} · ${formatAmount(m.prix)} · ${m.aVerifier ?? ""}` }))} />
-          <Liste titre="Postes laissés vides" lignes={vides.postes.map((v, i) => ({ cle: `v${i}`, t: pos(v), s: `${v.feuille}${v.case ? ` ${v.case}` : ""} · ${v.raison}` }))} />
-          <Liste titre="Autres lignes laissées vides" lignes={vides.horsPostes.map((v, i) => ({ cle: `h${i}`, t: pos(v), s: `${v.feuille}${v.case ? ` ${v.case}` : ""} · ${v.raison}` }))} />
+          {/* Un mot chacun (étape 14) : « sans prix » (aucun prix connu) et « laissés vides » (un prix existe, il ne va pas dans la case). */}
+          <Liste titre="Sans prix" lignes={vides.postes.filter((v) => motCaseVide(v.raison) === "sans prix").map((v, i) => ({ cle: `s${i}`, t: pos(v), s: `${v.feuille}${v.case ? ` ${v.case}` : ""} · ${v.raison}` }))} />
+          <Liste titre="Laissés vides" lignes={vides.postes.filter((v) => motCaseVide(v.raison) === "laissée vide").map((v, i) => ({ cle: `v${i}`, t: pos(v), s: `${v.feuille}${v.case ? ` ${v.case}` : ""} · ${v.raison}` }))} />
+          <Liste titre="Lignes non lues comme des postes" lignes={vides.horsPostes.map((v, i) => ({ cle: `h${i}`, t: pos(v), s: `${v.feuille}${v.case ? ` ${v.case}` : ""} · ${v.raison}` }))} />
           <Liste titre="Déjà remplies par l'adjudicateur" lignes={cr.dejaRemplies.map((v, i) => ({ cle: `d${i}`, t: pos(v), s: `${v.feuille}${v.case ? ` ${v.case}` : ""} · ${v.raison} Jamais touchées.` }))} />
           <Liste titre="Lignes de total" lignes={cr.lignesDeTotal.map((v, i) => ({ cle: `t${i}`, t: pos(v), s: `${v.feuille}${v.case ? ` ${v.case}` : ""} · ${v.raison}` }))} />
           <Liste
