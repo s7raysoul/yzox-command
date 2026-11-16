@@ -59,6 +59,14 @@ export type DevisServeur = {
   avertissement: string | null;
   /** Rabais et escompte du devis (la même règle de calcul que le serveur, le PDF et la page du client). */
   remise: Remise;
+  /** « Pour ce devis » : ce qui est propre à ce devis (vide : comme la fiche de l'entreprise). */
+  introduction: string;
+  conditions: string;
+  validiteJours: number | null;
+  /** Ce que la fiche de l'entreprise met sur chaque devis : validité et conditions de paiement. */
+  entreprisePar: { validiteJours: number; paiement: string | null };
+  /** Fiche du carnet de clients à laquelle le devis est rattaché, sinon null (client en texte seulement). */
+  clientId: string | null;
 };
 
 /** Ce qu'il faut pour envoyer et suivre (étape 4). */

@@ -24,6 +24,7 @@ import { enregistrerLeDevis } from "./actions";
 import { PanneauPoste } from "./panneau-poste";
 import { aEnregistrer, depuisServeur, lu, photoInitiale, posteVide, probleme, quantiteEnClair, totalLigne, totaux, type Client, type Poste } from "./postes";
 import { BandeauEnSuspens, CarteChezLeClient, PanneauEnvoi, PanneauPrixManquant, PanneauRelance, premierSansPrix, useAbandon } from "./envoi";
+import { CartePourCeDevis, PanneauPourCeDevis, type Executer } from "./pour-ce-devis";
 import type { DevisServeur, EnvoiServeur } from "./types";
 
 // La page d'un devis (lot 5, maquette écrans 11, 14, 14b, 15) : de haut en bas le client, l'état, les postes, ce que l'IA a
@@ -76,12 +77,14 @@ export function EcranDevis({ devis, envoi, nouveau }: { devis: DevisServeur; env
   const [titre, setTitre] = useState(devis.titre);
   const [enregistrement, setEnregistrement] = useState<EtatEnregistrement>({ sorte: "enregistre" });
   const [ouvert, setOuvert] = useState<{ cle: string; prix: boolean } | null>(null);
-  const [panneau, setPanneau] = useState<null | "client" | "menu" | "supprimer" | "envoi" | "prix" | "relance" | "abandon">(null);
+  const [panneau, setPanneau] = useState<null | "client" | "menu" | "supprimer" | "envoi" | "prix" | "relance" | "abandon" | "pour_ce_devis">(null);
   const abandon = useAbandon(devis);
   // Un devis parti : la première correction demande d'abord (choix 2 A du patron) ; la réponse vaut pour la page ouverte.
   const [correctionAcceptee, setCorrectionAcceptee] = useState(false);
   const correctionRef = useRef(false);
   const [aFaireApres, setAFaireApres] = useState<null | (() => void)>(null);
+  // L'avertissement rendu par le serveur (aConfirmer) ; sans lui, celui lu au chargement (devis.avertissement).
+  const [texteAvertissement, setTexteAvertissement] = useState<string | null>(null);
   const [enCours, demarrer] = useTransition();
 
   const version = useRef(devis.version);
@@ -189,6 +192,25 @@ export function EcranDevis({ devis, envoi, nouveau }: { devis: DevisServeur; env
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /**
+   * Lance une action du serveur qui corrige le devis. Chez le client, le serveur répond `aConfirmer` avec l'avertissement :
+   * la feuille « Ce devis est chez le client » s'ouvre, et « Corriger, puis le renvoyer » relance la même action confirmée.
+   * Rend l'erreur à dire sur place, sinon null.
+   */
+  const executer: Executer = async (action, succes) => {
+    const r = await action(correctionRef.current);
+    if (r.aConfirmer) {
+      setTexteAvertissement(r.error ?? null);
+      setAFaireApres(() => () => {
+        void action(true).then((r2) => (r2.error ? montrer(r2.error) : succes(r2)));
+      });
+      return null;
+    }
+    if (r.error) return r.error;
+    succes(r);
+    return null;
+  };
 
   /** Après un geste qui change le devis sur le serveur (envoi, prix, relance) : le message, puis la page relue. */
   const apres = (message: string) => {
@@ -323,6 +345,18 @@ export function EcranDevis({ devis, envoi, nouveau }: { devis: DevisServeur; env
             </div>
           </Repli>
         )}
+
+        <CartePourCeDevis
+          devis={devis}
+          verrouille={verrouille}
+          onOuvrir={() =>
+            modifier(() => {
+              // Une écriture à part (nouvelle version) : tout doit être enregistré avant, sinon la page relue l'effacerait.
+              if (!enregistreTout) return montrer(enregistrement.sorte === "a_corriger" || enregistrement.sorte === "erreur" ? enregistrement.texte : "Un instant : le devis s'enregistre.");
+              setPanneau("pour_ce_devis");
+            })
+          }
+        />
 
         <Carte titre="Client">
           <button
@@ -472,7 +506,8 @@ export function EcranDevis({ devis, envoi, nouveau }: { devis: DevisServeur; env
       </Panneau>
 
       {/* L'envoi : le prix manquant d'abord, puis la manière. */}
-      <PanneauPrixManquant ouvert={panneau === "prix"} onFermer={() => setPanneau(null)} quoteId={devis.id} poste={premierSansPrix(postes)} version={() => version.current} apres={apres} />
+      <PanneauPrixManquant ouvert={panneau === "prix"} onFermer={() => setPanneau(null)} quoteId={devis.id} poste={premierSansPrix(postes)} version={() => version.current} executer={executer} apres={apres} />
+      <PanneauPourCeDevis ouvert={panneau === "pour_ce_devis"} onFermer={() => setPanneau(null)} devis={devis} postes={postes} version={() => version.current} executer={executer} apres={apres} />
       <PanneauEnvoi
         ouvert={panneau === "envoi"}
         onFermer={() => setPanneau(null)}
@@ -505,8 +540,8 @@ export function EcranDevis({ devis, envoi, nouveau }: { devis: DevisServeur; env
       <Panneau
         ouvert={aFaireApres !== null}
         onFermer={() => setAFaireApres(null)}
-        titre={devis.sentChannel === "main_propre" ? "Ce devis a été remis au client" : "Ce devis est chez le client"}
-        intro={`${(devis.avertissement ?? "").replace(/^Ce devis est chez le client\. |^Ce devis a été remis au client\. /, "")} Il garde son numéro.`}
+        titre={(texteAvertissement ?? devis.avertissement ?? "").startsWith("Ce devis a été remis") ? "Ce devis a été remis au client" : "Ce devis est chez le client"}
+        intro={`${(texteAvertissement ?? devis.avertissement ?? "").replace(/^Ce devis est chez le client\. |^Ce devis a été remis au client\. /, "")} Il garde son numéro.`}
       >
         <div className="flex flex-col gap-2">
           <Bouton

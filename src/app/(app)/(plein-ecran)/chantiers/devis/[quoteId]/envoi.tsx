@@ -17,6 +17,7 @@ import { Champ, ZoneTexte } from "@/kit/champ";
 import { useMessage } from "@/kit/message";
 import { Option, OptionLien, Panneau } from "@/kit/panneau";
 import { lu, quantiteEnClair, type Poste } from "./postes";
+import type { Executer } from "./pour-ce-devis";
 import type { DevisServeur, EnvoiServeur } from "./types";
 
 // L'envoi d'un devis et ce qui suit (lot 5, maquette écrans 17 à 30), branchés sur les actions d'aujourd'hui et celles du
@@ -33,6 +34,7 @@ export function PanneauPrixManquant({
   quoteId,
   poste,
   version,
+  executer,
   apres,
 }: {
   ouvert: boolean;
@@ -40,6 +42,8 @@ export function PanneauPrixManquant({
   quoteId: string;
   poste: { rang: number; p: Poste } | null;
   version: () => number;
+  /** Lance l'action ; un devis chez le client demande d'abord (« Corriger, puis le renvoyer »), puis la relance confirmée. */
+  executer: Executer;
   apres: (message: string) => void;
 }) {
   const [prix, setPrix] = useState("");
@@ -47,13 +51,14 @@ export function PanneauPrixManquant({
   const [enCours, demarrer] = useTransition();
   if (!poste) return null;
   const unite = poste.p.unite.replace(/^m2$/i, "m²");
-  function faire(action: () => Promise<Resultat>) {
+  function faire(action: (confirme: boolean) => Promise<Resultat>) {
     setErreur(null);
     demarrer(async () => {
-      const r = await action();
-      if (r.error) return setErreur(r.error);
-      setPrix("");
-      apres(r.message ?? "C'est fait.");
+      const e = await executer(action, (r) => {
+        setPrix("");
+        apres(r.message ?? "C'est fait.");
+      });
+      if (e) setErreur(e);
     });
   }
   const designation = poste.p.designation.trim();
@@ -71,14 +76,14 @@ export function PanneauPrixManquant({
           <b className="mt-0.5 block">{quantiteEnClair(poste.p)}</b>
         </p>
         <Champ label={`Prix CHF${unite ? ` le ${unite}` : ""}`} inputMode="decimal" value={prix} onChange={(e) => setPrix(e.target.value)} placeholder="Prix" data-autofocus erreur={erreur} />
-        <Bouton large enCours={enCours} disabled={!prix.trim()} onClick={() => faire(() => donnerLePrix(quoteId, { version: version(), poste: poste.rang - 1, prix }))}>
+        <Bouton large enCours={enCours} disabled={!prix.trim()} onClick={() => faire((c) => donnerLePrix(quoteId, { version: version(), poste: poste.rang - 1, prix, confirmeCorrection: c }))}>
           Donner le prix
         </Bouton>
         <div className="grid grid-cols-2 gap-2">
-          <Bouton variante="secondaire" taille="compacte" icone={Trash2} disabled={enCours} onClick={() => faire(() => retirerLePoste(quoteId, { version: version(), poste: poste.rang - 1 }))}>
+          <Bouton variante="secondaire" taille="compacte" icone={Trash2} disabled={enCours} onClick={() => faire((c) => retirerLePoste(quoteId, { version: version(), poste: poste.rang - 1, confirmeCorrection: c }))}>
             Retirer le poste
           </Bouton>
-          <Bouton variante="secondaire" taille="compacte" disabled={enCours || !prix.trim()} onClick={() => faire(() => faireUneOption(quoteId, { version: version(), poste: poste.rang - 1, prix }))}>
+          <Bouton variante="secondaire" taille="compacte" disabled={enCours || !prix.trim()} onClick={() => faire((c) => faireUneOption(quoteId, { version: version(), poste: poste.rang - 1, prix, confirmeCorrection: c }))}>
             En faire une option
           </Bouton>
         </div>

@@ -27,7 +27,7 @@ const lire = cache(async (quoteId: string) => {
   const { data: quote } = await supabase
     .from("quotes")
     .select(
-      "id, company_id, number, title, client_name, client_address, client_email, client_phone, status, error, files, positions, total, remarks, version, created_at, sent_at, sent_version, sent_to, sent_channel, accept_until, accepted_at, accepted_name, accepted_version, accepted_net, accepted_gross, outcome, outcome_amount, outcome_note, next_action_on, view_count, last_viewed_at, discount_kind, discount_value, cash_discount_percent, cash_discount_days, companies(name, legal_name, signature, signatory_name, signatory_role, phone, website), projects(id, title, description, nature, commune, project_analyses(summary))",
+      "id, company_id, number, title, client_name, client_address, client_email, client_phone, status, error, files, positions, total, remarks, version, created_at, sent_at, sent_version, sent_to, sent_channel, accept_until, accepted_at, accepted_name, accepted_version, accepted_net, accepted_gross, outcome, outcome_amount, outcome_note, next_action_on, view_count, last_viewed_at, discount_kind, discount_value, cash_discount_percent, cash_discount_days, intro_text, terms_text, validity_days, client_id, companies(name, legal_name, signature, signatory_name, signatory_role, phone, website, quote_validity_days, quote_payment_terms), projects(id, title, description, nature, commune, project_analyses(summary))",
     )
     .eq("id", quoteId)
     .maybeSingle();
@@ -126,6 +126,11 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     modifie: q.sent_at !== null && q.sent_version !== q.version,
     avertissement: avertissementCorrection(q),
     remise: remiseDuDevis(q),
+    introduction: q.intro_text ?? "",
+    conditions: q.terms_text ?? "",
+    validiteJours: q.validity_days,
+    entreprisePar: { validiteJours: entreprise?.quote_validity_days ?? 30, paiement: entreprise?.quote_payment_terms?.trim() || null },
+    clientId: q.client_id,
   };
 
   const totauxEnregistres = quoteTotals(stored, new Set(), remiseDuDevis(q));
@@ -147,6 +152,6 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
 
   // Rechargée (après un geste qui change le devis sur le serveur : bibliothèque, envoi, copie), la page repart des données
   // lues : la clé change avec la version et les prix de la bibliothèque.
-  const cle = `${q.version}:${q.sent_version ?? ""}:${q.outcome ?? ""}:${q.accepted_at ?? ""}:${devis.postes.map((p) => `${p.lie ? 1 : 0}${p.prixBibliotheque ?? ""}`).join(",")}`;
+  const cle = `${q.version}:${q.client_id ?? ""}:${q.sent_version ?? ""}:${q.outcome ?? ""}:${q.accepted_at ?? ""}:${devis.postes.map((p) => `${p.lie ? 1 : 0}${p.prixBibliotheque ?? ""}`).join(",")}`;
   return <EcranDevis key={`${cle}:${enSuspens?.etat ?? ""}:${relance?.id ?? ""}`} devis={devis} envoi={envoi} nouveau={recherche.nouveau === "1"} />;
 }
