@@ -47,10 +47,20 @@ async function readXlsx(data: Uint8Array): Promise<Table> {
 
 /** L'état d'une case lue dans le classeur (pour la remplir ensuite sans rien écraser). */
 export type EtatCase = "vide" | "formule" | "nombre" | "texte" | "fusionnee";
-export type InfoCase = { etat: EtatCase; verrouillee: boolean };
+export type InfoCase = { etat: EtatCase; verrouillee: boolean; /** Sur une colonne masquée. */ masquee?: boolean };
 
-/** Une feuille du classeur : son nom, son rang (1 pour la première), son tableau, et l'état de chacune de ses cases. */
-export type Feuille = { nom: string; rang: number; rows: Table; infoCase: (ligne: number, colonne: number) => InfoCase };
+/**
+ * Une feuille du classeur : son nom, son rang (1 pour la première), si elle est masquée, son tableau, l'état de chacune de
+ * ses cases et si une ligne est masquée.
+ */
+export type Feuille = {
+  nom: string;
+  rang: number;
+  masquee: boolean;
+  rows: Table;
+  infoCase: (ligne: number, colonne: number) => InfoCase;
+  ligneMasquee: (ligne: number) => boolean;
+};
 
 /** « E12 » pour la ligne 12, colonne 5 (1 pour A). */
 export function referenceCase(ligne: number, colonne: number) {
@@ -64,12 +74,12 @@ function infoDe(sheet: ExcelJS.Worksheet, ligne: number, colonne: number): InfoC
   // Feuille protégée : une case est verrouillée sauf si son style la déverrouille (la règle d'Excel).
   const protegee = (sheet as unknown as { sheetProtection?: { sheet?: boolean } }).sheetProtection?.sheet;
   const verrouillee = Boolean(protegee) && cell.protection?.locked !== false;
-  if (cell.type === ExcelJS.ValueType.Merge) return { etat: "fusionnee", verrouillee };
-  if (cell.formula || (cell.value && typeof cell.value === "object" && ("formula" in cell.value || "sharedFormula" in cell.value))) {
-    return { etat: "formule", verrouillee };
-  }
-  if (typeof cell.value === "number") return { etat: "nombre", verrouillee };
-  return { etat: cellText(cell.value).trim() === "" ? "vide" : "texte", verrouillee };
+  const masquee = sheet.getColumn(colonne).hidden === true;
+  const info = (etat: EtatCase): InfoCase => (masquee ? { etat, verrouillee, masquee } : { etat, verrouillee });
+  if (cell.type === ExcelJS.ValueType.Merge) return info("fusionnee");
+  if (cell.formula || (cell.value && typeof cell.value === "object" && ("formula" in cell.value || "sharedFormula" in cell.value))) return info("formule");
+  if (typeof cell.value === "number") return info("nombre");
+  return info(cellText(cell.value).trim() === "" ? "vide" : "texte");
 }
 
 /**
@@ -85,14 +95,23 @@ export async function readWorkbook(data: Uint8Array, fileName: string): Promise<
     } catch {
       throw new Error("Fichier Excel illisible : enregistrez-le à nouveau au format .xlsx.");
     }
-    return workbook.worksheets.map((sheet, i) => ({ nom: sheet.name, rang: i + 1, rows: tableDe(sheet), infoCase: (l, c) => infoDe(sheet, l, c) }));
+    return workbook.worksheets.map((sheet, i) => ({
+      nom: sheet.name,
+      rang: i + 1,
+      masquee: sheet.state !== undefined && sheet.state !== "visible",
+      rows: tableDe(sheet),
+      infoCase: (l, c) => infoDe(sheet, l, c),
+      ligneMasquee: (l) => sheet.getRow(l).hidden === true,
+    }));
   }
   const rows = await readTable(data, fileName);
   return [
     {
       nom: "CSV",
       rang: 1,
+      masquee: false,
       rows,
+      ligneMasquee: () => false,
       infoCase: (l, c) => {
         const texte = rows[l - 1]?.[c - 1] ?? "";
         return { etat: texte === "" ? "vide" : "texte", verrouillee: false };
@@ -193,7 +212,7 @@ export function normalizeHeader(text: string) {
 
 export type ColumnSpec = { key: string; label: string; pattern: RegExp; required?: boolean };
 
-export const DESIGNATION = /^(designation|libelle|description|texte|intitule|prestation|bezeichnung)\b/;
+export const DESIGNATION = /^(designation|libelle|description|descriptif|texte|intitule|prestation|bezeichnung)\b/;
 export const UNIT = /^(unite|unite de mesure|unit|u|um|ue|einheit)$/;
 
 // Bibliothèque de prix : CFC, Désignation, Unité, Prix unitaire, et Notes (facultative).

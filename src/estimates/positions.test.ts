@@ -24,7 +24,21 @@ test("lecture fidèle : toutes les feuilles, la case du prix et du montant, l'é
   assert.equal(lu.positions[4].quantity, 1, "« fft » : une unité");
   assert.equal(lu.positions[0].context, "281 [Essai] Chapes et carrelages");
   // Le poste sans quantité : signalé à part, jamais rapproché.
-  assert.deepEqual(lu.sansQuantite, [{ feuille: "CFC 281", feuille_rang: 2, row: 10, position: "281.600", designation: "[Essai] Joints de dilatation (p.m.)", unit: "m", case_prix: "E10" }]);
+  assert.deepEqual(lu.nonLus, [
+    { feuille: "CFC 281", feuille_rang: 2, row: 10, position: "281.600", designation: "[Essai] Joints de dilatation (p.m.)", unit: "m", case_prix: "E10", raison: "Sans quantité (« p.m. ») : à chiffrer par vous." },
+  ]);
+  // Les feuilles : la page de garde n'est pas lue, et le dit.
+  assert.deepEqual(lu.feuilles, [
+    { nom: "Page de garde", rang: 1, lue: false, raison: "non lue, en-tête non reconnu (il faut « Désignation » et « Quantité »)." },
+    { nom: "CFC 281", rang: 2, lue: true, raison: null },
+    { nom: "CFC 282", rang: 3, lue: true, raison: null },
+  ]);
+  // Ce que la ligne portait, revérifié avant d'écrire.
+  assert.deepEqual(lu.positions[0].verif, [
+    { case: "A5", texte: "281.100" },
+    { case: "B5", texte: "[Essai] Chape ciment 60 mm" },
+    { case: "D5", texte: "m2" },
+  ]);
 });
 
 test("lecture fidèle : .xlsm lu comme .xlsx ; .xls et PDF refusés en clair ; aucune feuille lisible : l'erreur de l'en-tête", async () => {
