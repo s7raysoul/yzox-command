@@ -3,6 +3,7 @@ import { sleep } from "@/collectors/http";
 import type { Database } from "@/lib/database.types";
 import { RECHECK_DAYS, RETRY_FAILED_DAYS, SearchUnavailableError, findArchitectEmail } from "./find-email";
 import { linkProjectArchitects } from "./link";
+import { fillDraftRecipients } from "./recipients";
 
 type Admin = SupabaseClient<Database>;
 
@@ -14,7 +15,12 @@ const CHUNK = 200;
  * Architectes à rechercher : ceux des projets dont une prise de contact à valider n'a pas de destinataire,
  * sans e-mail, pas vérifiés depuis 90 jours ni en échec depuis 7 jours. Les bureaux qui ont le plus de brouillons en attente d'abord.
  */
-async function candidateArchitects(admin: Admin) {
+/**
+ * Les bureaux des projets dont une prise de contact à valider n'a pas de destinataire : ceux à rechercher (sans e-mail, pas
+ * vérifiés depuis 90 jours ni en échec depuis 7 jours, les plus attendus d'abord), et ceux dont l'e-mail est déjà connu (le
+ * report dans les lettres a échoué, ou une lettre attendait sa réécriture au « Garder ») : le matin reporte leur e-mail.
+ */
+async function architectesEnAttente(admin: Admin) {
   const draftsByProject = new Map<string, number>();
   for (let from = 0; ; from += 1000) {
     const { data, error } = await admin
@@ -59,8 +65,18 @@ async function candidateArchitects(admin: Admin) {
     if (error) throw new Error(error.message);
     todo.push(...(data ?? []).map((a) => a.id));
   }
-  return todo.sort((a, b) => (draftsByArchitect.get(b) ?? 0) - (draftsByArchitect.get(a) ?? 0));
+  const avecEmail: string[] = [];
+  for (let i = 0; i < architectIds.length; i += CHUNK) {
+    const { data, error } = await admin.from("architects").select("id").in("id", architectIds.slice(i, i + CHUNK)).not("email", "is", null);
+    if (error) throw new Error(error.message);
+    avecEmail.push(...(data ?? []).map((a) => a.id));
+  }
+  const parAttente = (a: string, b: string) => (draftsByArchitect.get(b) ?? 0) - (draftsByArchitect.get(a) ?? 0);
+  return { sansEmail: todo.sort(parAttente), avecEmail: avecEmail.sort(parAttente) };
 }
+
+/** Au plus, par matin : les bureaux à l'e-mail connu dont l'e-mail est reporté dans les lettres encore sans destinataire. */
+const MAX_REPORTS_PAR_MATIN = 200;
 
 /**
  * Tâche « architects ».
@@ -73,9 +89,22 @@ export async function runArchitectsJob(admin: Admin, { architectId }: { architec
 
   const deadline = Date.now() + 11 * 60_000;
   const { linked, created } = await linkProjectArchitects(admin);
-  if (!process.env.ANTHROPIC_API_KEY) return { skipped: "Clé API Anthropic manquante.", linked, created };
+  // D'abord, sans l'IA : l'e-mail déjà connu, reporté dans les lettres encore sans destinataire (un report raté hier, une
+  // lettre qui attendait sa réécriture au « Garder »).
+  const enAttente = await architectesEnAttente(admin);
+  let reportes = 0;
+  const reportsRates: string[] = [];
+  for (const id of enAttente.avecEmail.slice(0, MAX_REPORTS_PAR_MATIN)) {
+    if (Date.now() >= deadline) break;
+    try {
+      reportes += await fillDraftRecipients(admin, id);
+    } catch (e) {
+      reportsRates.push((e as Error).message);
+    }
+  }
+  if (!process.env.ANTHROPIC_API_KEY) return { skipped: "Clé API Anthropic manquante.", linked, created, reportes };
 
-  const todo = await candidateArchitects(admin);
+  const todo = enAttente.sansEmail;
   const queue = todo.slice(0, MAX_PER_RUN);
   let attempted = 0;
   let searched = 0;
@@ -104,5 +133,5 @@ export async function runArchitectsJob(admin: Admin, { architectId }: { architec
     }),
   );
 
-  return { linked, created, searched, found, filled, searches, remaining: todo.length - attempted, errors: errors.slice(0, 5) };
+  return { linked, created, reportes, searched, found, filled, searches, remaining: todo.length - attempted, errors: [...reportsRates, ...errors].slice(0, 5) };
 }

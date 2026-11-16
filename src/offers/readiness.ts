@@ -35,13 +35,30 @@ export type ReadinessRow = {
    * lieu de ce qui se dit ; e-mail ou nul : comme avant), et les mots le suivent.
    */
   canal?: string | null;
+  /**
+   * Ce qui manque à la carte de l'entreprise pour l'en-tête et la signature de cette lettre par son canal (draft_readiness,
+   * 20261116220000), dans les mots de manquesPourLeDepart (« le signataire », « la fonction du signataire », « l'adresse »…) ;
+   * c'est la base qui décide : une lettre ne part ni n'est prête tant qu'il en manque. Absente (base d'avant) : rien.
+   */
+  carte_manques?: string[] | null;
 };
 
 export type DraftBlocker =
   | { cause: "fenetre"; closedOn: string }
   | { cause: "message_commun" }
   | { cause: "destinataire" }
-  | { cause: "texte"; placeholders: number; empty: boolean };
+  | { cause: "texte"; placeholders: number; empty: boolean }
+  | { cause: "carte"; manques: string[] };
+
+/** Ce qui manque à la carte, selon la base ([] : rien). */
+export function manquesDeLaCarte(row: Pick<ReadinessRow, "carte_manques">): string[] {
+  return Array.isArray(row.carte_manques) ? row.carte_manques.filter((m) => typeof m === "string" && m.trim() !== "") : [];
+}
+
+/** « il manque le signataire et le téléphone sur la carte de l'entreprise. » */
+export function phraseCarte(manques: readonly string[]): string {
+  return `il manque ${joinFr([...manques])} sur la carte de l'entreprise.`;
+}
 
 /** Ce qui empêche « Lettre prête » ; pour la lettre, placeholders compte les trous (holes). */
 export type LettreBlocker = DraftBlocker | { cause: "fiche"; manques: number };
@@ -71,6 +88,8 @@ export function draftBlockers(row: ReadinessRow): DraftBlocker[] {
   if (row.common_message) causes.push({ cause: "message_commun" });
   if (row.missing_recipient) causes.push({ cause: "destinataire" });
   if (row.placeholders > 0 || row.empty_text) causes.push({ cause: "texte", placeholders: row.placeholders, empty: row.empty_text });
+  const carte = manquesDeLaCarte(row);
+  if (carte.length > 0) causes.push({ cause: "carte", manques: carte });
   return causes;
 }
 
@@ -98,9 +117,11 @@ export function lettreBlockers(row: ReadinessRow): LettreBlocker[] {
   if (row.common_message) causes.push({ cause: "message_commun" });
   const contact = row.kind === "prise_de_contact";
   if (contact && row.missing_recipient) causes.push({ cause: "destinataire" });
-  const empty = contact ? row.empty_text : causes.length === 0 && holes === 0 && row.fiche_manques === 0;
+  const empty = contact ? row.empty_text : causes.length === 0 && holes === 0 && row.fiche_manques === 0 && manquesDeLaCarte(row).length === 0;
   if (holes > 0 || empty) causes.push({ cause: "texte", placeholders: holes, empty });
   if (!contact && row.fiche_manques > 0) causes.push({ cause: "fiche", manques: row.fiche_manques });
+  const carte = manquesDeLaCarte(row);
+  if (carte.length > 0) causes.push({ cause: "carte", manques: carte });
   return causes;
 }
 
@@ -176,6 +197,8 @@ export function missingLine(
   for (const cause of causes) {
     if (cause.cause === "destinataire" && !ctx.enveloppe) parts.push({ text: "le destinataire", href: draftHref(target, "destinataire") });
     if (cause.cause === "texte" && cause.empty) parts.push({ text: emptyWords(row.kind, row.canal), href: draftHref(target, "texte") });
+    // Ce que la base dit manquer à la carte de l'entreprise pour l'en-tête et la signature.
+    if (cause.cause === "carte") parts.push({ text: `${joinFr(cause.manques)} sur la carte de l'entreprise`, href: `/carte-entreprise/${ctx.companyId}` });
   }
   if (parts.length === 0) return null;
   return { text: `Il manque${NBSP}: ${joinFr(parts.map((p) => p.text))}`, href: parts[0].href };
@@ -203,6 +226,7 @@ const STILL: Record<LettreBlocker["cause"], [string, string]> = {
   destinataire: ["attendra encore son destinataire", "attendront encore leur destinataire"],
   texte: ["aura encore des trous", "auront encore des trous"],
   fiche: ["attendra encore sa fiche complète", "attendront encore leur fiche complète"],
+  carte: ["attendra encore la carte de l'entreprise", "attendront encore la carte de l'entreprise"],
 };
 
 /** « 1 lettre sera prête, 4 auront encore des trous. » */

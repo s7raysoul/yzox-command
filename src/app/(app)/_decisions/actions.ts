@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { getEntreprisesActives } from "@/companies/choix-serveur";
 import { requireUser } from "@/lib/auth";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID_RE } from "@/lib/validation";
 import type { OptionsGeste } from "@/triage/gestes";
 import { keepProject, type TriageResult } from "../(coque)/tri/actions";
@@ -54,7 +55,7 @@ export async function remettreATrier(projectId: string, annonce: Annonce, entrep
   // La portée lue pour l'écran (annonce.pour) : une entreprise active, ou tout le groupe.
   const [{ supabase }, choisie, portee] = await Promise.all([requireUser(), entrepriseVerifiee(entreprise), entrepriseVerifiee(lue.pour)]);
   if (!choisie.ok || !portee.ok) return { error: "Entreprise inconnue : rechargez la page." };
-  return remettreAvec(supabase, projectId, { ...lue, pour: portee.id }, choisie.id, revaliderChantier);
+  return remettreAvec(supabase, projectId, { ...lue, pour: portee.id }, choisie.id, revaliderChantier, createAdminClient());
 }
 
 function revaliderChantier(projectId: string) {

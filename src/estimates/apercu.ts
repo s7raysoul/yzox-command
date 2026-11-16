@@ -14,13 +14,18 @@ import type { BordereauRempli } from "./remplir";
  * montant de l'adjudicateur sur sa ligne (« C8*E8 », ou null).
  */
 export type PosteApercu = {
+  /** Le numéro de la ligne du poste dans la feuille (1 pour la première), même quand il n'a pas de case de prix. */
+  ligne: number;
   numero: string | null;
   designation: string;
   quantite: number;
   unite: string | null;
   case: string | null;
   formuleMontant: string | null;
-  /** Pour le premier poste d'un chapitre : le titre du chapitre (le dernier titre lu au-dessus du poste), sinon absent. */
+  /**
+   * Pour le premier poste d'un chapitre (le tout premier poste de la feuille compris, s'il a un titre au-dessus de lui) : le
+   * titre du chapitre (le dernier titre lu au-dessus du poste) ; absent pour les autres.
+   */
   chapitre?: string;
 };
 
@@ -144,6 +149,7 @@ const nombre = (n: number, un: string, plusieurs: string) => `${n} ${n > 1 ? plu
 
 function posteApercu(p: EstimatePosition): PosteApercu {
   return {
+    ligne: p.row,
     numero: p.position,
     designation: clip(p.designation, DESIGNATION_MAX),
     quantite: p.quantity,
@@ -167,12 +173,18 @@ const rangDeLettre = (lettre: string) => [...lettre.toUpperCase()].reduce((n, c)
 /** « Pose », « MO », « Main-d'œuvre » : une colonne de second prix par poste, juste après le prix. */
 const SECOND_PRIX = /^(pose|mo|m\.\s?o\.?|main[\s-]*d['’]?\s*(œ|oe)uvre)$/i;
 
-/** L'en-tête qui suit la colonne du prix, s'il dit un second prix (« Pose », « MO ») : la phrase d'alerte, sinon null. */
-function secondPrixApres(prix: ColonneLue | null, entetes: readonly ColonneLue[]): string | null {
+/**
+ * L'en-tête qui suit la colonne du prix, ou la sous-ligne d'en-tête au-dessus de la colonne du prix ou de la suivante, s'il dit
+ * un second prix (« Pose », « MO ») : la phrase d'alerte, sinon null.
+ */
+function secondPrixApres(prix: ColonneLue | null, entetes: readonly ColonneLue[], sousLigne: readonly ColonneLue[] = []): string | null {
   if (!prix) return null;
-  const suivante = entetes.find((e) => rangDeLettre(e.lettre) === rangDeLettre(prix.lettre) + 1);
-  const t = suivante?.entete.trim().replace(/\s+/g, " ") ?? "";
-  return SECOND_PRIX.test(t) ? `une colonne « ${t} » suit le prix : vérifiez qu'il n'y a pas deux prix par poste.` : null;
+  const rang = rangDeLettre(prix.lettre);
+  const texteDe = (c: ColonneLue | undefined) => c?.entete.trim().replace(/\s+/g, " ") ?? "";
+  const enTete = texteDe(entetes.find((e) => rangDeLettre(e.lettre) === rang + 1));
+  if (SECOND_PRIX.test(enTete)) return `une colonne « ${enTete} » suit le prix : vérifiez qu'il n'y a pas deux prix par poste.`;
+  const dessous = sousLigne.map(texteDe).find((t, i) => SECOND_PRIX.test(t) && [rang, rang + 1].includes(rangDeLettre(sousLigne[i].lettre)));
+  return dessous ? `la sous-ligne d'en-tête dit « ${dessous} » au-dessus du prix : vérifiez qu'il n'y a pas deux prix par poste.` : null;
 }
 
 /** Ce qui est douteux sur une feuille lue, d'après ses postes et ses lignes non chiffrées. */
@@ -242,6 +254,13 @@ export function apercuBordereau(lecture: LectureBordereau, postes: readonly Esti
     // colonne change le plus souvent.
     const montres = new Set([...premiers, ...derniers]);
     const chapitres = siens.filter((p, i) => i > 0 && (p.context ?? "") !== (siens[i - 1].context ?? "") && !montres.has(p)).slice(0, CHAPITRES_MAX);
+    // Un poste montré (premiers, derniers) qui ouvre un chapitre porte son titre : le premier de la feuille, s'il a un titre
+    // au-dessus de lui, et tout poste après un changement de chapitre.
+    const ouvre = (p: EstimatePosition) => {
+      const i = siens.indexOf(p);
+      return i === 0 ? Boolean(p.context?.trim()) : (p.context ?? "") !== (siens[i - 1].context ?? "");
+    };
+    const montre = (p: EstimatePosition): PosteApercu => (ouvre(p) ? { ...posteApercu(p), chapitre: titreDuChapitre(p.context) } : posteApercu(p));
     const nonLus = lecture.nonLus.filter((n) => n.feuille === f.nom && n.feuille_rang === f.rang).length;
     const c = f.colonnes;
     return {
@@ -262,9 +281,9 @@ export function apercuBordereau(lecture: LectureBordereau, postes: readonly Esti
       unite: c?.unite ?? null,
       montant: c?.montant ?? null,
       postes: siens.length,
-      premiers: premiers.map(posteApercu),
+      premiers: premiers.map(montre),
       chapitres: chapitres.map((p) => ({ ...posteApercu(p), chapitre: titreDuChapitre(p.context) })),
-      derniers: derniers.map(posteApercu),
+      derniers: derniers.map(montre),
       fautifs: siens
         .filter((p) => p.montant_hors_prix)
         .slice(0, 2)
@@ -273,7 +292,7 @@ export function apercuBordereau(lecture: LectureBordereau, postes: readonly Esti
         ? [
             ...douteuxDe(siens, nonLus, f.douteux ?? [], f.montants ?? null, c?.prix?.entete ?? null),
             // Le oui reste possible : seulement une alerte (« Prix unitaire | Pose | Montant », « P.U. | MO | Total »).
-            ...(f.remplissable === true ? [secondPrixApres(c?.prix ?? null, f.entete?.textes ?? [])].filter((x): x is string => x !== null) : []),
+            ...(f.remplissable === true ? [secondPrixApres(c?.prix ?? null, f.entete?.textes ?? [], f.entete?.sousLigne ?? [])].filter((x): x is string => x !== null) : []),
           ]
         : [],
     };
@@ -295,7 +314,7 @@ export function apercuBordereau(lecture: LectureBordereau, postes: readonly Esti
 
 const colonneEnTexte = (c: ColonneLue | null) => (c ? `${c.lettre} « ${c.entete} »` : "—");
 const posteEnTexte = (p: PosteApercu) =>
-  `${p.numero ?? "(sans n°)"} · ${p.designation} · ${formatQuantity(p.quantite)}${p.unite ? ` ${p.unite}` : " (sans unité)"} → ${p.case ?? "aucune case"}${p.formuleMontant ? ` (montant : =${p.formuleMontant})` : ""}`;
+  `${p.chapitre ? `[${p.chapitre}] ` : ""}ligne ${p.ligne} · ${p.numero ?? "(sans n°)"} · ${p.designation} · ${formatQuantity(p.quantite)}${p.unite ? ` ${p.unite}` : " (sans unité)"} → ${p.case ?? "aucune case"}${p.formuleMontant ? ` (montant : =${p.formuleMontant})` : ""}`;
 
 /** L'aperçu en texte, tel que le patron le lit avant de confirmer. */
 export function apercuEnTexte(a: ApercuBordereau): string {
@@ -318,7 +337,7 @@ export function apercuEnTexte(a: ApercuBordereau): string {
       `  Colonnes reconnues : position ${colonneEnTexte(f.position)}, désignation ${colonneEnTexte(f.designation)}, quantité ${colonneEnTexte(f.quantite)}, unité ${colonneEnTexte(f.unite)}, montant ${colonneEnTexte(f.montant)}.`,
     );
     if (f.premiers.length > 0) lignes.push("  Premiers postes :", ...f.premiers.map((p) => `    ${posteEnTexte(p)}`));
-    if (f.chapitres.length > 0) lignes.push("  Premier poste de chaque chapitre suivant :", ...f.chapitres.flatMap((p) => [`    Chapitre « ${p.chapitre ?? "(sans titre)"} » :`, `      ${posteEnTexte(p)}`]));
+    if (f.chapitres.length > 0) lignes.push("  Premier poste de chaque chapitre suivant :", ...f.chapitres.flatMap((p) => [`    Chapitre « ${p.chapitre ?? "(sans titre)"} » :`, `      ${posteEnTexte({ ...p, chapitre: undefined })}`]));
     if (f.derniers.length > 0) lignes.push("  Derniers postes :", ...f.derniers.map((p) => `    ${posteEnTexte(p)}`));
     if (f.fautifs.length > 0) {
       lignes.push(
@@ -355,16 +374,27 @@ export type PrevisionFeuille = {
   lignesDeTotal: number;
   /** Les cases des postes montrés (premiers, chapitres, derniers), par case (« E12 »). */
   cases: Record<string, PrevisionCase>;
+  /** La réponse déjà donnée pour cette feuille (et qui vaut encore), ou null. */
+  reponse: ReponseFeuille | null;
+  /**
+   * Ce qui se dit pour toute la feuille, ou null : « Vous avez répondu non : rien n'y sera écrit. » ; « Répondez non pour cette
+   * feuille : sa colonne contient des unités. » ; « Rien n'y sera écrit : <raison>. » (feuille qui ne reçoit pas de prix).
+   */
+  phrase: string | null;
 };
+
+export const PHRASE_FEUILLE_REFUSEE = "Vous avez répondu non : rien n'y sera écrit.";
+export const PHRASE_COLONNE_A_UNITES = "Répondez non pour cette feuille : sa colonne contient des unités.";
 
 /** La prévision de l'aperçu : raison (null : rien n'empêche le remplissage), et par feuille. */
 export type PrevisionApercu = { raison: string | null; feuilles: PrevisionFeuille[] };
 
 /**
- * La prévision pour l'aperçu, d'après le remplissage à blanc (remplirBordereau, aBlanc : toutes les feuilles comme si le patron
- * disait « oui », les mêmes contrôles case par case, aucun fichier). Module pur.
+ * La prévision pour l'aperçu, d'après le remplissage à blanc (remplirBordereau, aBlanc : les réponses déjà données, « oui »
+ * pour les feuilles sans réponse, les mêmes contrôles case par case, aucun fichier). reponses : celles qui valent encore pour
+ * cet aperçu (celles passées au remplissage à blanc). Module pur.
  */
-export function previsionDe(apercu: ApercuBordereau, aBlanc: BordereauRempli): PrevisionApercu {
+export function previsionDe(apercu: ApercuBordereau, aBlanc: BordereauRempli, reponses: readonly ReponseGardee[] = []): PrevisionApercu {
   const raison = aBlanc.mis.length === 0 ? aBlanc.raison : null;
   return {
     raison,
@@ -380,7 +410,16 @@ export function previsionDe(apercu: ApercuBordereau, aBlanc: BordereauRempli): P
       for (const d of deja) if (d.case && montrees.has(d.case) && !cases[d.case]) cases[d.case] = { case: d.case, deja: d.raison };
       // Un refus du fichier entier (autre fichier, colonne pleine d'unités…) : chaque case montrée le dit.
       if (raison) for (const c of montrees) cases[c] ??= { case: c, vide: raison };
-      return { rang: f.rang, nom: f.nom, recevront: mis.length, resterontVides: vides.length, dejaRemplies: deja.length, lignesDeTotal: de(aBlanc.lignesDeTotal).length, cases };
+      const reponse = reponses.find((r) => r.rang === f.rang)?.reponse ?? null;
+      const phrase =
+        reponse === "non" && f.remplissable
+          ? PHRASE_FEUILLE_REFUSEE
+          : (aBlanc.colonnesAUnites ?? []).some((c) => c.feuille === f.nom)
+            ? PHRASE_COLONNE_A_UNITES
+            : !f.remplissable
+              ? `Rien n'y sera écrit${f.raison ? ` : ${f.raison.replace(/[.\s]+$/, "")}` : ""}.`
+              : null;
+      return { rang: f.rang, nom: f.nom, recevront: mis.length, resterontVides: vides.length, dejaRemplies: deja.length, lignesDeTotal: de(aBlanc.lignesDeTotal).length, cases, reponse, phrase };
     }),
   };
 }

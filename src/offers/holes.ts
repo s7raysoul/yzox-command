@@ -162,6 +162,15 @@ export function texteAvantLeTrou(content: OfferContent, trou: Pick<Trou, "champ"
   return t.texte.slice(0, j.at);
 }
 
+/** Le texte qui suit le trou désigné (après son crochet), ou null s'il n'y est plus. */
+export function texteApresLeTrou(content: OfferContent, trou: Pick<Trou, "champ" | "indice" | "rang" | "jeton">): string | null {
+  const t = texteDe(content, trou.champ, trou.indice);
+  if (!t) return null;
+  const j = jetons(t.texte)[trou.rang - 1];
+  if (!j || j.jeton !== trou.jeton) return null;
+  return t.texte.slice(j.at + j.jeton.length);
+}
+
 /**
  * Remplace le rang-ième jeton du texte désigné (champ, indice ; pour documents_checklist, la clé item) par valeur.trim() ;
  * avec retirer (trou de signature seulement), retire le jeton et les blancs qui le précèdent. null si ce jeton n'y est plus

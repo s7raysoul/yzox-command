@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
-import { jamaisModifiee, type LettreLue } from "@/offers/reecriture";
+import { jamaisTouchee, reecritureEnFile, type LettreLue } from "@/offers/reecriture";
 import { decisionPour, lireLignesTri } from "@/triage/decisions-lues";
 import { isEmail } from "@/lib/validation";
 
@@ -14,8 +14,9 @@ const COLONNES =
  * Reporte l'e-mail d'un architecte sur les prises de contact encore à valider de ses projets, sans destinataire.
  * Un destinataire déjà saisi n'est jamais remplacé. Seulement les lettres qui partent par e-mail (ou d'avant, sans canal) :
  * une lettre par la poste ou par téléphone, parfois adressée à un requérant, ne reçoit jamais l'e-mail de l'architecte.
- * Une lettre jamais modifiée d'un chantier que l'entreprise n'a pas gardé n'est pas touchée (elle reste réécrivable au
- * « Garder », qui recalcule son destinataire) ; sur un chantier gardé, l'e-mail est reporté comme avant.
+ * Une lettre que la réécriture au « Garder » réécrira (jamaisTouchee) n'est pas touchée : chantier pas gardé pour son
+ * entreprise (le « Garder » recalcule son destinataire), ou gardé avec sa réécriture en file (le passage suivant l'écrira).
+ * Toute autre lettre (touchée, ou de la consigne actuelle) reçoit l'e-mail comme avant.
  * Renvoie le nombre de brouillons complétés.
  */
 export async function fillDraftRecipients(client: SupabaseClient<Database>, architectId: string) {
@@ -41,24 +42,50 @@ export async function fillDraftRecipients(client: SupabaseClient<Database>, arch
         .in("project_id", tranche);
     const { data: lettres, error: lecture } = await candidates();
     if (lecture) throw new Error(lecture.message);
-    const intactes = (lettres ?? []).filter((l) => jamaisModifiee(l as unknown as LettreLue));
+    // La même règle que la réécriture au « Garder » (jamaisTouchee) : une lettre qu'elle réécrira n'est pas touchée ici.
+    const intactes = (lettres ?? []).filter((l) => jamaisTouchee(l as unknown as LettreLue));
     const tri = intactes.length > 0 ? await lireLignesTri(client, intactes.map((l) => l.project_id)) : [];
-    const ecartees = new Set(
-      intactes.filter((l) => decisionPour(tri.filter((t) => t.project_id === l.project_id), l.company_id)?.decision !== "garder").map((l) => l.id),
-    );
+    const ecartees = new Set<string>();
+    for (const l of intactes) {
+      const garde = decisionPour(tri.filter((t) => t.project_id === l.project_id), l.company_id)?.decision === "garder";
+      // Pas gardé : elle sera réécrite au « Garder » (qui recalcule son destinataire). Gardé, réécriture en file : elle attend
+      // (écrire maintenant ferait échouer la réécriture) ; le passage suivant écrira le destinataire.
+      if (!garde || (await reecritureEnFile(client, l.project_id, l.company_id))) ecartees.add(l.id);
+    }
     const ids = (lettres ?? []).map((l) => l.id).filter((id) => !ecartees.has(id));
-    if (ids.length === 0) continue;
-    const { data, error: updateError } = await client
-      .from("offer_drafts")
-      .update({ recipient_email: email })
-      .eq("kind", "prise_de_contact")
-      .in("status", ["brouillon", "pret"])
-      .is("recipient_email", null)
-      .or("channel.is.null,channel.eq.email")
-      .in("id", ids)
-      .select("id");
-    if (updateError) throw new Error(updateError.message);
-    filled += data?.length ?? 0;
+    // Par tranches d'identifiants : une adresse de requête trop longue pour un architecte qui a beaucoup de lettres.
+    for (let j = 0; j < ids.length; j += IDS_PAR_ECRITURE) {
+      const { data, error: updateError } = await client
+        .from("offer_drafts")
+        .update({ recipient_email: email })
+        .eq("kind", "prise_de_contact")
+        .in("status", ["brouillon", "pret"])
+        .is("recipient_email", null)
+        .or("channel.is.null,channel.eq.email")
+        .in("id", ids.slice(j, j + IDS_PAR_ECRITURE))
+        .select("id");
+      if (updateError) throw new Error(updateError.message);
+      filled += data?.length ?? 0;
+    }
   }
   return filled;
+}
+
+/** Au plus, par écriture (36 caractères chacun dans l'adresse de la requête). */
+export const IDS_PAR_ECRITURE = 100;
+
+/** Le message après l'enregistrement de l'e-mail quand le report dans les lettres a échoué (l'e-mail, lui, est enregistré). */
+export const REPORT_RATE = "E-mail enregistré ; le report dans les lettres a échoué : il sera refait demain matin.";
+
+/**
+ * fillDraftRecipients, pour une action de l'écran : une erreur ne fait pas planter la page (l'e-mail est déjà enregistré) ;
+ * elle est notée au journal (le code seulement) et dite : { rate: true }.
+ */
+export async function reporterLEmail(client: SupabaseClient<Database>, architectId: string): Promise<{ filled: number; rate: boolean }> {
+  try {
+    return { filled: await fillDraftRecipients(client, architectId), rate: false };
+  } catch (e) {
+    console.error("Report de l'e-mail de l'architecte dans les lettres impossible", { architectId, classe: e instanceof Error ? e.constructor.name : typeof e });
+    return { filled: 0, rate: true };
+  }
 }

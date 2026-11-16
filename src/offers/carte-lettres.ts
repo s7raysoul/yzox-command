@@ -3,11 +3,10 @@ import { decouperAdresse, metiersEnMots, type FicheCarte } from "@/companies/car
 import { ficheVide } from "@/companies/fiche";
 import type { Database, Json } from "@/lib/database.types";
 import type { OfferContent } from "./draft";
-import { lireTrou, remplirTrou, texteAvantLeTrou, type Trou } from "./holes";
+import { lireTrou, remplirTrou, texteApresLeTrou, texteAvantLeTrou, type Trou } from "./holes";
 import { ENVOI_EN_COURS } from "./texte-envoi";
 import { gardePourEntreprise } from "./create";
-import { jamaisTouchee } from "./reecriture";
-import { REDACTION_RECENTE_MS } from "@/triage/lettres";
+import { jamaisTouchee, reecritureEnFile } from "./reecriture";
 import { deNom } from "@/lettres/mots";
 
 // Les coordonnées de l'entreprise ne sont plus des trous (lot 4) : pour chaque « [à compléter] » relié à la carte de
@@ -48,22 +47,31 @@ export const LIBELLES_CHAMP_LETTRE: Record<ChampLettre, string> = {
 };
 
 
-// Le lien à la carte dans le corps d'une lettre (règle fermée de la base, content_holes, migration 20261116190000 ; la même
-// liste ici, et rien de plus) : un libellé qui nomme l'entreprise (« [raison sociale] », « [nom du signataire] »,
+// Le lien à la carte dans le corps d'une lettre : la règle fermée de la base (content_holes, migration 20261116220000), recopiée
+// telle quelle, et rien de plus. Un libellé qui nomme l'entreprise (« [raison sociale] », « [nom du signataire] »,
 // « [téléphone de l'entreprise] »…) ; sinon un libellé nu (« [localité] », « [téléphone] ») ou aucun, seulement après une
-// tournure collée juste avant le crochet : « nous sommes [une …] basé(e)s / établi(e)s / installé(e)s à », « notre entreprise /
-// société est (ou « , ») basée à », « Entreprise / Société / PME [de …] basée à » ou « <nom de l'entreprise>, basée à » en
-// début de phrase, « nous joindre / contacter / appeler au », « nous écrire à », « notre téléphone : », « notre e-mail : »,
-// « notre adresse : ». Tout le reste reste à compléter à la main.
+// tournure collée juste avant le crochet : « nous sommes [une/un <nom> <complément court>] basé(e)s / établi(e)s / installé(e)s
+// à », « notre entreprise / société est (ou « , ») basée à », « nous joindre / contacter / appeler au », « nous écrire à »,
+// « notre téléphone : », « notre e-mail : », « notre adresse : » ; en début de phrase, « Entreprise / Société / PME basée à »,
+// « Entreprise / Société / PME de <métier> basée à » (le métier : un seul mot, collé à « basée », qui est un mot du nom de
+// l'entreprise ; aucun autre nom propre dans la suite de la phrase), ou « <nom de l'entreprise>[,] basée à ». Rien dans une
+// phrase entre guillemets ouverts, ni après un deux-points qui rapporte une parole (« Le client nous a écrit : … nous »). Une
+// phrase commence après « . ! ? » suivis d'un blanc et d'une majuscule. Tout le reste reste à compléter à la main.
+
+/** Comme translate(…) de la base : les accents de la liste ôtés, l'apostrophe courbe droite, puis en minuscules (même longueur). */
+const ACCENTS_DE = "ÉÈÊËÀÂÄÎÏÔÖÛÜÇéèêëàâäîïôöûüç’";
+const ACCENTS_EN = "eeeeaaaiioouuceeeeaaaiioouuc'";
+const norm = (t: string) =>
+  [...t]
+    .map((c) => {
+      const i = ACCENTS_DE.indexOf(c);
+      return i >= 0 ? ACCENTS_EN[i] : c;
+    })
+    .join("")
+    .toLowerCase();
 
 /** Le libellé comparable (comme la base : sans accents ni majuscules, apostrophe droite). */
-const libelleSimple = (l: string) =>
-  l
-    .trim()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/’/g, "'");
+const libelleSimple = (l: string) => norm(l.trim());
 
 // Les libellés qui nomment l'entreprise : liés partout hors de l'objet.
 const LIBELLES_DE_L_ENTREPRISE: [ChampLettre, readonly string[]][] = [
@@ -87,46 +95,74 @@ const LIBELLES_NUS: Partial<Record<ChampLettre, readonly string[]>> = {
   adresse: ["adresse", "adresse postale"],
 };
 
-// Début de mot, comme \m dans la base (une lettre accentuée est une lettre).
+// \m et \M de la base (début et fin de mot ; une lettre accentuée est une lettre).
 const M = "(?<![\\p{L}\\p{N}_])";
-const BASEE = "(bas[ée]e?s?|[ée]tablie?s?|install[ée]e?s?)";
-// Les tournures collées au crochet (la fin du texte, sur la même ligne, depuis le crochet d'avant).
+const MF = "(?![\\p{L}\\p{N}_])";
+const r = (source: string, drapeaux = "u") => new RegExp(source, drapeaux);
+// Les tournures, sur les mots collés au crochet sans accents ni majuscules, dans l'ordre de la base.
+const NOUS_SOMMES = r(`${M}nous\\s+sommes\\s+(.{0,60})(basee?s?|etablie?s?|installee?s?)\\s+a\\s*$`, "du");
 const TOURNURES: [ChampLettre, RegExp][] = [
-  ["localite", new RegExp(`${M}nous\\s+sommes\\s+((une?|des)\\s+[^.!?;:,]{1,80}\\s+)?${BASEE}\\s+à\\s*$`, "iu")],
-  ["localite", new RegExp(`${M}notre\\s+(entreprise|soci[ée]t[ée])(\\s*,|\\s+est)\\s+(bas[ée]e|[ée]tablie|install[ée]e)\\s+à\\s*$`, "iu")],
-  ["telephone", new RegExp(`${M}nous\\s+(joindre|contacter|appeler)\\s+au\\s*$`, "iu")],
-  ["telephone", new RegExp(`${M}notre\\s+(num[ée]ro\\s+de\\s+)?t[ée]l[ée]phone\\s*:\\s*$`, "iu")],
-  ["email", new RegExp(`${M}nous\\s+[ée]crire\\s+à\\s*$`, "iu")],
-  ["email", new RegExp(`${M}notre\\s+(adresse\\s+)?(e-?mail|courriel)\\s*:\\s*$`, "iu")],
-  ["adresse", new RegExp(`${M}notre\\s+adresse\\s*:\\s*$`, "iu")],
+  ["localite", r(`${M}notre\\s+(entreprise|societe)(\\s*,|\\s+est)\\s+(basee|etablie|installee)\\s+a\\s*$`)],
+  ["telephone", r(`${M}nous\\s+(joindre|contacter|appeler)\\s+au\\s*$`)],
+  ["telephone", r(`${M}notre\\s+(numero\\s+de\\s+)?telephone\\s*:\\s*$`)],
+  ["email", r(`${M}nous\\s+ecrire\\s+a\\s*$`)],
+  ["email", r(`${M}notre\\s+(adresse\\s+)?(e-?mail|courriel)\\s*:\\s*$`)],
+  ["adresse", r(`${M}notre\\s+adresse\\s*:\\s*$`)],
 ];
-// En début de phrase : « Entreprise / Société / PME [de …] basée à ».
-const EN_TETE = new RegExp(`^\\s*(entreprise|soci[ée]t[ée]|pme)(\\s+(de|d['’])\\s*[^.!?,;:]{1,60})?\\s*,?\\s+${BASEE}\\s+à\\s*$`, "iu");
-const APRES_LE_NOM = new RegExp(`^\\s*,?\\s*${BASEE}\\s+à\\s*$`, "iu");
+const MOTS_INTERDITS = r(`${M}(qui|que|dont|par|avec|des|du|un|une|pas|ne|n|est|sont|chez|pour|selon|comme|clients?|voisins?|concurrente?s?|partenaires?)${MF}`);
+const BASEE_FIN = /(\s*,?\s*(basee?s?|etablie?s?|installee?s?)\s+a\s*)$/u;
+const EN_DEBUT = /(^\s*|[.!?]\s+)([A-ZÀ-ÝÉ][^\s,]*)(\s+(?:de|d['’])\s*([^\s,]+))?$/u;
+const DEBUT_DE_PHRASE = /^[\s\S]*[.!?]\s+(?=[A-ZÀ-ÝÉ])/u;
 
 /** Les mots collés juste avant le crochet : la fin du texte, depuis le dernier saut de ligne ou crochet (120 caractères). */
-const colle = (avant: string) => avant.slice(-120).replace(/^[\s\S]*[\n[\]]/, "");
+const colle = (avant: string) => avant.slice(-120).replace(/^[\s\S]*[\n[\]]/, "").replace(/[  ]/g, " ");
 
-/** La phrase qui mène au crochet, si son début est sûr (début du texte, fin de phrase ou de ligne) ; null sinon. */
-function phraseDuCrochet(avant: string): string | null {
-  const fenetre = avant.slice(-200);
-  const m = /(^|[.!?]\s+|\n)([^.!?\n]*)$/.exec(fenetre);
-  return m && (m[1] !== "" || avant.length <= 200) ? m[2] : null;
-}
+/** La suite de la phrase après le crochet (jusqu'à « . ! ? » suivi d'un blanc, ou la fin de la ligne ; 160 caractères). */
+export const suiteDeLaPhrase = (apres: string) => apres.slice(0, 160).replace(/([.!?]\s|\n)[\s\S]*$/, "");
 
-/** Ce qu'annonce la tournure collée au crochet (ou la phrase, pour « Entreprise … basée à ») ; null : rien. */
-function annonce(avant: string, contexteSeul: boolean, noms: readonly string[]): ChampLettre | null {
-  const c = colle(avant);
-  const tournure = TOURNURES.find(([, re]) => re.test(c))?.[0];
+/**
+ * Ce qu'annonce la tournure collée au crochet ; null : rien. c : les mots collés au crochet ; apres : la suite de la phrase
+ * (null : inconnue, alors « Entreprise de <métier> basée à » ne se juge pas) ; noms : ceux de l'entreprise ; metier : son nom
+ * entier (nom, raison sociale, nom court), où le métier doit être un mot.
+ */
+function annonce(c: string, apres: string | null, noms: readonly string[], metier: string): ChampLettre | null {
+  const n = norm(c);
+  // Ni entre guillemets ouverts, ni une parole rapportée après un deux-points, dans la phrase du crochet.
+  const phrase = c.replace(DEBUT_DE_PHRASE, "");
+  if (/[«“„‘‹"][^»”’›"]*$/u.test(phrase) || r(`:[^:]*${M}(nous|notre)${MF}`).test(norm(phrase))) return null;
+  // « nous sommes [une/un <nom> <complément court>] basé(e)s à ».
+  const ns = NOUS_SOMMES.exec(n);
+  if (ns) {
+    const grp = ns[1].trim();
+    const [debut] = ns.indices![1];
+    const original = c.slice(debut, debut + ns[1].length);
+    const ok =
+      grp === "" ||
+      (/^une?\s+[a-z-]+(\s+[a-z-]+){0,3}$/u.test(grp) && !MOTS_INTERDITS.test(grp.replace(/^une?\s+/u, "")) && !/\s[A-ZÀ-Ý]/u.test(original.replace(r(`${M}PME${MF}`, "gu"), "pme")));
+    if (ok) return "localite";
+  }
+  const tournure = TOURNURES.find(([, re]) => re.test(n))?.[0];
   if (tournure) return tournure;
-  // Le début de la phrase n'est sûr qu'avec le texte entier (le contexte de la base est coupé à 60 caractères).
-  const phrase = contexteSeul ? null : phraseDuCrochet(avant);
-  if (phrase === null) return null;
-  if (EN_TETE.test(phrase)) return "localite";
-  const debut = phrase.trimStart();
-  const nomme = noms.some((n) => {
-    const nom = n.trim();
-    return nom.length >= 3 && debut.slice(0, nom.length).toLowerCase() === nom.toLowerCase() && APRES_LE_NOM.test(debut.slice(nom.length));
+  // Ce qui précède « [,] basée à » sur la ligne.
+  const sx = BASEE_FIN.exec(n);
+  if (!sx) return null;
+  const pre = c.slice(0, c.length - sx[1].length);
+  const preN = n.slice(0, n.length - sx[1].length);
+  // En début de phrase, « Entreprise / Société / PME [de <métier>] basée à », sans autre nom propre dans la suite.
+  const m3 = EN_DEBUT.exec(pre);
+  if (m3 && ["entreprise", "societe", "pme"].includes(norm(m3[2])) && apres !== null) {
+    const mots = ` ${norm(metier).replace(/[^a-z0-9-]+/gu, " ")} `;
+    const metierOk = m3[4] === undefined || ([...m3[4]].length >= 4 && mots.includes(` ${norm(m3[4])} `));
+    const autreNom = apres.split(/\s+/u).some((mot) => {
+      const w = mot.replace(/[^\p{L}\p{N}À-ÿ-]/gu, "");
+      return /^[A-ZÀ-Ý]/u.test(w) && !noms.some((nom) => norm(nom).includes(norm(w)));
+    });
+    if (metierOk && !autreNom) return "localite";
+  }
+  // En début de phrase, « <nom de l'entreprise>[,] basée à ».
+  const nomme = noms.some((nom) => {
+    const t = nom.trim();
+    return [...t].length >= 3 && preN.endsWith(norm(t)) && /(^\s*|[.!?]\s+)$/u.test(pre.slice(0, pre.length - t.length));
   });
   return nomme ? "localite" : null;
 }
@@ -140,8 +176,10 @@ function annonce(avant: string, contexteSeul: boolean, noms: readonly string[]):
 export function champCarteDuTrou(
   trou: Pick<Trou, "champ_fiche"> & Partial<Pick<Trou, "contexte" | "zone" | "libelle">>,
   avant?: string | null,
-  /** Les noms de l'entreprise (nom, nom court, raison sociale) : « <nom>, basée à » en début de phrase. */
+  /** Les noms de l'entreprise (nom, nom court, raison sociale) : « <nom>, basée à » en début de phrase, et son métier. */
   noms: readonly string[] = [],
+  /** Le texte qui suit le trou (texteApresLeTrou) ; absent : « Entreprise de <métier> basée à » ne se juge pas. */
+  apres?: string | null,
 ): ChampLettre | null {
   const champ = trou.champ_fiche;
   if (!champ) return null;
@@ -151,7 +189,7 @@ export function champCarteDuTrou(
   const lab = trou.libelle?.trim() ? libelleSimple(trou.libelle) : null;
   const nommeLEntreprise = lab ? LIBELLES_DE_L_ENTREPRISE.find(([, libelles]) => libelles.includes(lab))?.[0] : undefined;
   if (nommeLEntreprise) return nommeLEntreprise === champ ? champ : null;
-  const dit = annonce(avant ?? trou.contexte ?? "", avant === null || avant === undefined, noms);
+  const dit = annonce(colle(avant ?? trou.contexte ?? ""), typeof apres === "string" ? suiteDeLaPhrase(apres) : null, noms.filter(Boolean), noms.filter(Boolean).join(" "));
   if (!dit || dit !== champ) return null;
   return lab === null || (LIBELLES_NUS[dit] ?? []).includes(lab) ? champ : null;
 }
@@ -208,7 +246,7 @@ export function reporterCarte(content: OfferContent, trous: readonly Trou[], fic
   let courant = content;
   const repris: Repris[] = [];
   for (const trou of parTexte) {
-    const champ = champCarteDuTrou(trou, texteAvantLeTrou(courant, trou), [fiche.name, fiche.short_name ?? "", fiche.legal_name ?? ""]);
+    const champ = champCarteDuTrou(trou, texteAvantLeTrou(courant, trou), [fiche.name, fiche.short_name ?? "", fiche.legal_name ?? ""], texteApresLeTrou(courant, trou));
     if (!champ || !CHAMPS_REPRIS.includes(champ)) continue;
     const valeur = valeurPourLettre(champ, fiche);
     if (!valeur) continue;
@@ -332,16 +370,7 @@ export function phraseEnAttente(enAttente: readonly LettreEnAttente[] | undefine
 async function reportEnAttente(supabase: Client, d: { project_id: string; company_id: string } & Parameters<typeof jamaisTouchee>[0], maintenant = Date.now()) {
   if (!jamaisTouchee(d)) return null;
   if (!(await gardePourEntreprise(supabase, d.project_id, d.company_id))) return "a_reecrire_au_garder" as const;
-  const { data: taches } = await supabase
-    .from("jobs")
-    .select("payload, created_at, started_at")
-    .eq("type", "draft")
-    .in("status", ["queued", "running"])
-    .eq("payload->>projectId", d.project_id)
-    .eq("payload->>companyId", d.company_id);
-  // Une réécriture restée « en file » ou « en cours » plus de 20 minutes (fonction coupée) ne bloque pas le report pour toujours.
-  const recente = (t: { created_at: string; started_at: string | null }) => maintenant - Date.parse(t.started_at ?? t.created_at) < REDACTION_RECENTE_MS;
-  return (taches ?? []).some((t) => (t.payload as { reecrire?: unknown } | null)?.reecrire === true && recente(t)) ? ("reecriture_en_cours" as const) : null;
+  return (await reecritureEnFile(supabase, d.project_id, d.company_id, maintenant)) ? ("reecriture_en_cours" as const) : null;
 }
 
 const COLONNES_LETTRE = "id, company_id, kind, status, channel, sent_at, send_error, content, updated_at";

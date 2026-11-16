@@ -4,7 +4,7 @@ import { bordereauDEssai } from "./bordereau-essai";
 import { clientEssai } from "./client-essai";
 import type { matchPositions } from "./match";
 import type { EstimatePosition } from "./positions";
-import { CHIFFRAGE_EN_COURS, DELAI_DE_LA_BASE_MS, TEXTE_ETAT, etatDuChiffrage, rendreLaReservation, reserverChiffrage } from "./reservation";
+import { CHIFFRAGE_EN_COURS, TEXTE_ETAT, etatDuChiffrage, intervalleEnMs, lireDelaiDuChiffrage, rendreLaReservation, reserverChiffrage } from "./reservation";
 import { reprendreLesPrixSaisis, runEstimate } from "./run";
 import { relancerUnChiffrage } from "./bordereau-serveur";
 import { MAX_CHIFFRAGES_TOUT_SEULS, chiffrerLesOffres, choisirLaSerie, garderSeries, lireSerie, nettoyerSeries, nomDeSerie } from "./series";
@@ -68,8 +68,9 @@ test("S-b / S4 : l'IA en panne ne fait perdre aucun prix saisi : l'ancien chiffr
   const avant = structuredClone(tables.estimates[0].positions);
   await assert.rejects(runEstimate(admin, { projectId: P, companyId: C, serieId: "s1" }, null, { rapprocher: enPanne }), /529/);
   const e = tables.estimates[0];
-  assert.deepEqual([e.status, e.error], ["done", "Le dernier chiffrage a échoué : Erreur du service d'IA (529) : réessayez."]);
-  assert.equal(etatDuChiffrage(e as { status: string; error: string; updated_at: string }), "termine_dernier_echec");
+  // Point 14 : la raison seule (la base et l'écran ajoutent « Le dernier chiffrage a échoué : », une seule fois).
+  assert.deepEqual([e.status, e.error], ["done", "Erreur du service d'IA (529) : réessayez."]);
+  assert.equal(etatDuChiffrage(e as { status: string; error: string; updated_at: string }, 15 * 60_000), "termine_dernier_echec");
   assert.deepEqual(e.positions, avant, "les postes et le prix saisi sont là");
   assert.deepEqual([e.total, e.source_empreinte], [5400, "ancienne"]);
   // Sans chiffrage d'avant : « erreur », le message tel quel.
@@ -90,10 +91,15 @@ test("S-b : un seul chiffrage à la fois, réservé par la base (chiffrage_reser
   const r = await runEstimate(admin, { projectId: P, companyId: C, serieId: "s1", reserveLe: "autre" }, null, { rapprocher: rapprochementEssai });
   assert.deepEqual(r, { skipped: "Ce chiffrage a été remplacé par un autre : rien n'est changé." });
   assert.equal(tables.estimates[0].status, "processing");
-  // L'écran : en cours, puis bloqué au-delà du délai de la base.
-  const e = tables.estimates[0] as { status: string; updated_at: string };
-  assert.equal(etatDuChiffrage(e, Date.parse(e.updated_at) + 14 * 60_000), "en_cours");
-  assert.equal(etatDuChiffrage(e, Date.parse(e.updated_at) + DELAI_DE_LA_BASE_MS), "bloque");
+  // L'écran : en cours, puis bloqué au-delà du délai lu dans la base (chiffrage_delai), compté depuis la réservation.
+  const delai = await lireDelaiDuChiffrage(admin);
+  assert.equal(delai, 15 * 60_000);
+  const e = tables.estimates[0] as { status: string; updated_at: string; reserve_le: string };
+  assert.equal(e.reserve_le, r1.reserveLe, "la marque de la réservation");
+  assert.equal(etatDuChiffrage(e, delai, Date.parse(e.reserve_le) + 14 * 60_000), "en_cours");
+  assert.equal(etatDuChiffrage(e, delai, Date.parse(e.reserve_le) + delai!), "bloque");
+  assert.equal(etatDuChiffrage(e, null, Date.parse(e.reserve_le) + 99 * 60_000), "en_cours", "délai inconnu : jamais « bloqué »");
+  assert.deepEqual(["00:15:00", "1 day 02:00:00", "00:00:30.5", "15 minutes"].map(intervalleEnMs), [900_000, 93_600_000, 30_500, null]);
   assert.equal(TEXTE_ETAT.bloque, "Chiffrage bloqué : relancez-le.");
   // Bloqué depuis plus de 15 minutes : une nouvelle réservation passe, et l'ancienne tâche n'écrit plus rien.
   client.maintenantEssai += 20 * 60_000;
@@ -271,9 +277,15 @@ test("S-1 : un échec après un chiffrage réussi se dit en tête, avec le fichi
   assert.equal(dateDuChiffrageReussi(e), lueLe);
   const attendu = `Le dernier chiffrage a échoué : Erreur du service d'IA (529) : réessayez. Ce tableau est celui de « Série (Essai).xlsx », chiffré le ${longDateTime(lueLe)}.`;
   assert.equal(texteDuDernierEchec(e), attendu);
-  assert.equal(texteDuChiffrage(e), attendu, "la même phrase pour les nouveaux écrans");
+  assert.equal(texteDuChiffrage(e, 15 * 60_000), attendu, "la même phrase pour les nouveaux écrans");
+  assert.equal(attendu.split("Le dernier chiffrage a échoué").length, 2, "le début n'est jamais doublé");
+  // Une ligne d'avant (le début déjà gardé dans error) : dit une seule fois aussi.
+  assert.equal(texteDuDernierEchec({ ...e, error: `Le dernier chiffrage a échoué : ${e.error}` }), attendu);
+  // Un nouveau chiffrage réussi vide le message (lettres_et_offres éteint « dernier_echec », 20261116230000).
+  await runEstimate(admin, { projectId: P, companyId: C, serieId: "s1" }, null, { rapprocher: rapprochementEssai });
+  assert.deepEqual([e.status, e.error, texteDuDernierEchec(e)], ["done", null, null], "réussi → échec → réussi : plus de message");
   // La lecture de la page (lue_le seul, sans la lecture entière) donne la même date.
-  assert.equal(texteDuDernierEchec({ status: "done", error: e.error, file_name: e.file_name, lue_le: lueLe }), attendu);
+  assert.equal(texteDuDernierEchec({ status: "done", error: "Le dernier chiffrage a échoué : Erreur du service d'IA (529) : réessayez.", file_name: "Série (Essai).xlsx", lue_le: lueLe }), attendu);
   // Sans lecture gardée (chiffrage d'avant) : la phrase sans la date.
   assert.equal(
     texteDuDernierEchec({ status: "done", error: "Le dernier chiffrage a échoué : Bibliothèque de prix vide.", file_name: "a.xlsx" }),

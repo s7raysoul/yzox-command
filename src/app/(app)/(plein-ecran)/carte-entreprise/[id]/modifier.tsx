@@ -6,7 +6,6 @@ import { useMessage } from "@/kit/message";
 import type { CarteLue } from "@/app/(app)/_carte/lecture";
 import { PanneauCarte } from "@/app/(app)/_carte/panneau-carte";
 import { texteCarteEnregistree } from "@/app/(app)/_carte/textes";
-import { phraseAttenteDeLaCarte } from "@/lettres/textes-attente";
 import { texteManquesCarte } from "@/companies/carte";
 import { deNom } from "@/lettres/mots";
 
@@ -28,7 +27,7 @@ export function ModifierCarte({ carte }: { carte: CarteLue }) {
         onEnregistree={(r) => {
           setOuvert(false);
           // Les lettres plus anciennes que la carte ne touche pas (étape 10, N1), en une phrase.
-          const attente = phraseAttenteDeLaCarte(carte.enAttente);
+          const attente = r.enAttente?.phrase ?? null;
           montrer([texteCarteEnregistree(deNom(carte.court), texteManquesCarte(r.manquesRestants), r.valeurs, carte.signature), attente].filter(Boolean).join(" "), attente ? { duree: 8000 } : undefined);
           router.refresh();
         }}

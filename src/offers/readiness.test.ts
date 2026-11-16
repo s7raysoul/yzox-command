@@ -361,3 +361,16 @@ test("holes_depart : ce qui retient le départ ; une lettre par e-mail dont seul
   const prete = { ...contact(0, 1), holes_depart: 0, letter_ready: false, empty_text: false } as ReadinessRow;
   assert.equal(lettreBlockers(prete).some((c) => c.cause === "texte"), false, "le trou de la lettre Word ne retient pas l'e-mail");
 });
+
+test("point 9 : la carte de l'entreprise, selon la base (carte_manques) : une cause de « pas prête » et de « ne part pas », dite dans ses mots", () => {
+  const r = row("d1", MS, "p1", { letter_ready: false, sendable: false, carte_manques: ["le signataire", "le téléphone"] });
+  assert.deepEqual(lettreBlockers(r), [{ cause: "carte", manques: ["le signataire", "le téléphone"] }]);
+  assert.deepEqual(draftBlockers(r), [{ cause: "carte", manques: ["le signataire", "le téléphone"] }]);
+  assert.deepEqual(missingLine(r, { projectId: "p1", companyId: MS }), {
+    text: "Il manque : le signataire et le téléphone sur la carte de l'entreprise",
+    href: `/carte-entreprise/${MS}`,
+  });
+  // Une base d'avant (sans la colonne), ou rien qui manque : aucune cause de plus.
+  assert.deepEqual(lettreBlockers(row("d2", MS, "p1", { letter_ready: false, sendable: false, empty_text: true })).map((c) => c.cause), ["texte"]);
+  assert.deepEqual(lettreBlockers(row("d3", MS, "p1", { carte_manques: [] })), []);
+});

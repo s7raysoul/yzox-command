@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { apercuDuChiffrage, choisirEtChiffrer, compteRenduDuChiffrage, confirmerUneFeuille, relancerUnChiffrage, type ApercuLu } from "@/estimates/bordereau-serveur";
+import { apercuDuChiffrage, choisirEtChiffrer, compteRenduDuChiffrage, confirmerUneFeuille, relancerUnChiffrage, type ApercuLu, type EtatDuBordereau } from "@/estimates/bordereau-serveur";
 import type { ReponseFeuille } from "@/estimates/apercu";
 import type { BordereauRempli } from "@/estimates/remplir";
 import { startJob } from "@/jobs/run";
@@ -63,7 +63,7 @@ export async function confirmerFeuille(
  * Le compte rendu du remplissage (ce qui sera écrit, laissé vide, déjà rempli), pour l'écran, sans le fichier ; lu : la date
  * du chiffrage, à passer à la route du fichier (/api/estimations/<id>/bordereau?lu=…).
  */
-export async function lireCompteRenduDuBordereau(estimateId: string): Promise<{ error: string } | (Omit<BordereauRempli, "fichier"> & { lu: string })> {
+export async function lireCompteRenduDuBordereau(estimateId: string): Promise<{ error: string } | (Omit<BordereauRempli, "fichier"> & { lu: string; chiffrage: EtatDuBordereau; avertissements: string[]; avertissement: string | null })> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(estimateId)) return { error: "Chiffrage introuvable : rechargez la page." };
   return compteRenduDuChiffrage(supabase, createAdminClient(), estimateId);

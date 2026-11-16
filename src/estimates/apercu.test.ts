@@ -283,7 +283,31 @@ test("S1 : le premier poste de chaque chapitre est montré en plus des cinq prem
   assert.deepEqual(a.feuilles[0].chapitres.map((p) => p.case), ["E11"]);
   // Point 15 (a) : le titre du chapitre de chaque premier poste de chapitre.
   assert.deepEqual(a.feuilles[0].chapitres.map((p) => p.chapitre), ["[Essai] Chapitre 2"]);
-  assert.match(apercuEnTexte(a), /Premier poste de chaque chapitre suivant :\n {4}Chapitre « \[Essai\] Chapitre 2 » :\n {6}1\.11/);
+  assert.match(apercuEnTexte(a), /Premier poste de chaque chapitre suivant :\n {4}Chapitre « \[Essai\] Chapitre 2 » :\n {6}ligne 11 · 1\.11/);
+});
+
+test("point 15 : le titre du premier chapitre vient avec les premiers postes ; chaque poste montré a son numéro de ligne, même sans case", async () => {
+  let rows = entete() + ligne(2, texte("B2", "[Essai] Chapitre 1"));
+  for (let r = 3; r <= 5; r++) rows += poste(r);
+  rows += ligne(6, texte("B6", "[Essai] Chapitre 2"));
+  for (let r = 7; r <= 8; r++) rows += poste(r);
+  const { postes, lecture } = await lire(F(rows));
+  // Un poste sans case de prix (lecture où la case manque) : son numéro de ligne reste.
+  const sansCase = postes.map((p) => (p.row === 4 ? { ...p, case_prix: undefined } : p));
+  const a = apercuBordereau(lecture, sansCase);
+  const f = a.feuilles[0];
+  assert.deepEqual(
+    f.premiers.map((p) => [p.ligne, p.case, p.chapitre ?? null]),
+    [
+      [3, "E3", "[Essai] Chapitre 1"],
+      [4, null, null],
+      [5, "E5", null],
+      [7, "E7", "[Essai] Chapitre 2"],
+      [8, "E8", null],
+    ],
+  );
+  assert.match(apercuEnTexte(a), /\[\[Essai\] Chapitre 1\] ligne 3 · /);
+  assert.match(apercuEnTexte(a), /ligne 4 · .* → aucune case/);
 });
 
 test("S2 (rel6 t1, T2) : « Prix unitaire » fusionné sur E1:F1, « Fourniture » / « Pose » dessous → la feuille n'est pas remplie, la sous-ligne est montrée", async () => {
@@ -414,4 +438,35 @@ test("M4 : une colonne « Pose » ou « MO » juste après le prix : une alerte 
   for (let r = 2; r <= 3; r++) rows += posteF(r, formule(`F${r}`, `C${r}*E${r}`));
   const sans = await remplir(F(rows));
   assert.ok(!sans.apercu.feuilles[0].douteux.some((d) => /suit le prix/.test(d)));
+});
+
+test("M-5 : l'alerte « Pose / MO » regarde aussi la sous-ligne d'en-tête (au-dessus du prix ou de la colonne suivante)", async () => {
+  let rows = H(1, ["Pos.", "Désignation", "Quantité", "Unité", "Prix unitaire", "Remarque", "Montant"]);
+  for (let r = 2; r <= 3; r++) rows += posteF(r, formule(`G${r}`, `C${r}*E${r}`));
+  const { postes, lecture } = await lire(F(rows));
+  assert.ok(!apercuBordereau(lecture, postes).feuilles[0].douteux.some((d) => /deux prix par poste/.test(d)), "« Remarque » : rien");
+  // Une sous-ligne « Pose » lue sous l'en-tête (une lecture qui l'a gardée sans refuser la feuille) : l'alerte le dit.
+  for (const [lettre, mot] of [["F", "Pose"], ["E", "MO"]] as const) {
+    const avec = structuredClone(lecture);
+    avec.feuilles[0].entete = { ...avec.feuilles[0].entete!, sousLigne: [{ lettre, entete: mot }], ligneSousLigne: 2 };
+    const f = apercuBordereau(avec, postes).feuilles[0];
+    assert.ok(f.douteux.includes(`la sous-ligne d'en-tête dit « ${mot} » au-dessus du prix : vérifiez qu'il n'y a pas deux prix par poste.`), JSON.stringify(f.douteux));
+  }
+});
+
+test("point 12 : un prix tapé par le patron sur un poste dont l'unité est lue est son prix : pas d'alerte ; seulement sans unité lue, ou une unité inconnue", async () => {
+  let rows = entete();
+  for (let r = 2; r <= 5; r++) rows += ligne(r, texte(`A${r}`, `1.${r}`) + texte(`B${r}`, `[Essai] Poste ${r}`) + nombre(`C${r}`, 3) + texte(`D${r}`, r === 5 ? "zorg" : "m2"));
+  // Quatre prix saisis à la main : l'article de la bibliothèque n'a pas d'unité, ou une autre (le patron a vu l'unité du bordereau).
+  const { r } = await remplir(F(rows), (p) => ({ unit_price: 20 + p.row, edited: true, item_unit: p.row === 3 ? "m" : null }));
+  assert.deepEqual(
+    r.mis.map((m) => [m.case, m.aVerifier]),
+    [
+      ["E2", null],
+      ["E3", null],
+      ["E4", null],
+      ["E5", "Prix saisi à la main : unité non contrôlée."],
+    ],
+  );
+  assert.match(r.resume, /1 à vérifier/);
 });

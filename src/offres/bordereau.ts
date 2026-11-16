@@ -80,7 +80,7 @@ export function etatAttestation(etat: string): "prete" | "a_renouveler" | "manqu
 export function gesteBordereau(etat: string | null | undefined, chiffre = false): string | null {
   switch (etat) {
     case "a_choisir":
-      return "Choisissez la série à chiffrer : le choix se fera ici, bientôt.";
+      return "Choisissez la série à chiffrer ci-dessous.";
     case "non_remplissable":
       return chiffre
         ? "Chiffrez avec la feuille de travail, puis reportez les prix dans le bordereau vous-même."

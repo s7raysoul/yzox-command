@@ -20,6 +20,8 @@ function fauxClient(tables: Record<string, Ligne[]>, fichiers: Record<string, Ui
     // (YZ003) ou pas prêt ; une réponse par feuille, la dernière remplace ; une autre empreinte ou une autre lecture repart de
     // zéro ; la date du chiffrage ne change pas.
     rpc: async (nom: string, a: { p_estimate: string; p_feuille: number; p_reponse: string; p_empreinte: string; p_lu: string }) => {
+      // Le délai de la base (chiffrage_delai, 20261116220000).
+      if (nom === "chiffrage_delai") return { data: "00:15:00", error: null };
       assert.equal(nom, "bordereau_confirmer");
       const e = (tables.estimates ?? []).find((x) => x.id === a.p_estimate);
       if (!e) return { data: null, error: { code: "P0002", message: "chiffrage introuvable" } };
@@ -53,7 +55,7 @@ function fauxClient(tables: Record<string, Ligne[]>, fichiers: Record<string, Ui
             ecritures.push({ table, ...valeurs });
             for (const l of v) Object.assign(l, valeurs, { updated_at: `${String(l.updated_at)}+1` });
           }
-          return Promise.resolve({ data: v.map((l) => ({ id: l.id })), error: null }).then(r);
+          return Promise.resolve({ data: v.map((l) => (valeurs ? { id: l.id } : { ...l })), error: null }).then(r);
         },
       };
       return b;
@@ -73,7 +75,7 @@ async function monde(deposee = false) {
   const tables = {
     estimates: [estimate],
     offer_drafts: [{ project_id: "p1", company_id: "c1", kind: "offre", depose_le: deposee ? "2026-11-16T09:00:00.000Z" : null }],
-    dossier_series: [{ id: "s1", project_id: "p1", path: "dossier-series/p1/u/serie.xlsx", name: "Série (Essai).xlsx" }],
+    dossier_series: [{ id: "s1", project_id: "p1", path: "dossier-series/p1/u/serie.xlsx", name: "Série (Essai).xlsx", lisible: true, choisie: false, deposee_le: "2026-11-16T08:00:00.000Z" }],
   };
   const client = fauxClient(tables, { "dossier-series/p1/u/serie.xlsx": fichier });
   return { client: client as never, tables, estimate, apercu: apercuBordereau(lu.lecture, positions), fichier };
@@ -110,25 +112,17 @@ test("S3 : un nouveau chiffrage (une autre lecture) rend la confirmation caduque
   assert.deepEqual(await confirmerUneFeuille(d.client, "e1", { rang: 1, reponse: "oui", empreinteVue: d.apercu.empreinte, par: "u1" }), { error: OFFRE_DEPOSEE_CHIFFRAGE });
 });
 
-/**
- * La migration 20261116200000 : dans cette branche une fois fusionnée, sinon dans la branche de l'agent de la base
- * (lettre-et-offre-base), lue par git. Aucune des deux (dépôt sans cette branche) : null.
- */
+/** La migration 20261116200000, telle qu'elle est dans la branche ; null si elle manque (le test échoue alors). */
 async function migration200000(): Promise<string | null> {
   const { existsSync, readFileSync } = await import("node:fs");
-  const { execFileSync } = await import("node:child_process");
   const chemin = "supabase/migrations/20261116200000_relecture_trois.sql";
-  if (existsSync(chemin)) return readFileSync(chemin, "utf8");
-  try {
-    return execFileSync("git", ["show", `lettre-et-offre-base:${chemin}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 16 * 1024 * 1024 });
-  } catch {
-    return null;
-  }
+  return existsSync(chemin) ? readFileSync(chemin, "utf8") : null;
 }
 
-test("B1 : bordereau_confirmer rend la clé que le serveur lit (confirmation), dans la forme qu'il relit ; la date du chiffrage ne bouge pas", async (t) => {
+test("B1 : bordereau_confirmer rend la clé que le serveur lit (confirmation), dans la forme qu'il relit ; la date du chiffrage ne bouge pas", async () => {
+  // La migration est dans la branche : sans elle, le test échoue (il ne se saute jamais).
   const sql = await migration200000();
-  if (sql === null) return t.skip("migration 20261116200000 introuvable (ni dans cette branche, ni dans lettre-et-offre-base)");
+  assert.ok(sql !== null, "migration 20261116200000 introuvable dans supabase/migrations");
   const corps = sql.slice(sql.indexOf("create function public.bordereau_confirmer("), sql.indexOf("$$;", sql.indexOf("create function public.bordereau_confirmer(")));
   assert.ok(corps.startsWith("create function public.bordereau_confirmer(p_estimate uuid, p_feuille integer, p_reponse text, p_empreinte text, p_lu timestamptz default null)"));
   // La clé rendue : ecrireConfirmation lit data.confirmation.
@@ -142,6 +136,10 @@ test("B1 : bordereau_confirmer rend la clé que le serveur lit (confirmation), d
   // La date du chiffrage (la clé lu de l'écran) ne bouge pas quand seule la confirmation change.
   const declencheur = sql.slice(sql.indexOf("create function public.estimates_updated_at()"), sql.indexOf("$$;", sql.indexOf("create function public.estimates_updated_at()")));
   assert.ok(declencheur.includes("if (to_jsonb(new) - 'confirmation' - 'updated_at') = (to_jsonb(old) - 'confirmation' - 'updated_at') then\n    new.updated_at := old.updated_at;"));
+  // 20261116220000 la resserre : l'ancienne date seulement si la confirmation change, et rien d'autre.
+  const { readFileSync } = await import("node:fs");
+  const q = readFileSync("supabase/migrations/20261116220000_relecture_quatre.sql", "utf8");
+  assert.ok(q.includes("if new.confirmation is distinct from old.confirmation\n    and (to_jsonb(new) - 'confirmation' - 'updated_at') = (to_jsonb(old) - 'confirmation' - 'updated_at') then\n    new.updated_at := old.updated_at;"));
   // Et le serveur lit bien cette clé : une réponse sans « confirmation » n'est pas prise pour une confirmation.
   const { client, apercu } = await monde();
   const r = await confirmerUneFeuille(client, "e1", { rang: 1, reponse: "oui", empreinteVue: apercu.empreinte, par: "u1" });
@@ -256,4 +254,84 @@ test("choisirSerie (partie serveur) : une série d'un autre chantier refusée ; 
   const r = await choisirEtChiffrer(c, c, { projectId: "p1", serieId: "s1", lancer: panne });
   assert.deepEqual(r, { error: "Série choisie, mais le chiffrage n'a pas pu partir : relancez-le depuis la page de l'offre." });
   assert.equal(tables.estimates[0].status, "error", "la réservation est rendue et dit l'échec");
+});
+
+test("S-3 : après un échec sur une autre série choisie, l'aperçu et le compte rendu le disent, et la route refuse le fichier", async () => {
+  const { reponseDuBordereau, compteRenduDuChiffrage, jetonLu, AUTRE_SERIE, SERIE_PLUS_RECENTE } = await import("./bordereau-serveur");
+  const { client, apercu, estimate, tables } = await mondeRoute();
+  await confirmerUneFeuille(client, ID, { rang: 1, reponse: "oui", empreinteVue: apercu.empreinte, par: "u1" });
+  await confirmerUneFeuille(client, ID, { rang: 2, reponse: "oui", empreinteVue: apercu.empreinte, par: "u1" });
+  // La même série : rien à dire, le fichier part.
+  const a = await apercuDuChiffrage(client, client, ID);
+  assert.ok(!("error" in a));
+  assert.deepEqual(a.chiffrage, {
+    etat: "termine",
+    dernierEchec: null,
+    serieChiffree: { id: "s1", nom: "Série (Essai).xlsx", deposeeLe: "2026-11-16T08:00:00.000Z", chiffreeLe: (estimate.lecture as { lue_le: string }).lue_le },
+    serieRetenue: { id: "s1", nom: "Série (Essai).xlsx" },
+    autreSerie: null,
+  });
+  assert.equal((await reponseDuBordereau({ connecte: true, supabase: client, admin: client, estimateId: ID, lu: jetonLu(estimate) })).status, 200);
+  // Le patron choisit une nouvelle série ; son chiffrage échoue : l'ancien reste « terminé », avec le message de l'échec.
+  (tables.dossier_series as Ligne[]).push({ id: "s2", project_id: "p1", path: "dossier-series/p1/v/nouvelle.xlsx", name: "Nouvelle (Essai).xlsx", lisible: true, choisie: true, deposee_le: "2026-11-16T11:00:00.000Z" });
+  Object.assign(estimate, { error: "Erreur du service d'IA (529) : réessayez.", file_name: "Série (Essai).xlsx" });
+  const b = await apercuDuChiffrage(client, client, ID);
+  assert.ok(!("error" in b));
+  assert.equal(b.chiffrage.etat, "termine_dernier_echec");
+  assert.match(b.chiffrage.dernierEchec ?? "", /^Le dernier chiffrage a échoué : Erreur du service d'IA \(529\) : réessayez\. Ce tableau est celui de « Série \(Essai\)\.xlsx », chiffré le /);
+  assert.deepEqual([b.chiffrage.serieChiffree?.id, b.chiffrage.serieRetenue?.id, b.chiffrage.autreSerie], ["s1", "s2", AUTRE_SERIE]);
+  // Point 16 : un seul champ pour la phrase de tête (autre série d'abord, puis le dernier échec).
+  assert.equal(b.avertissement, AUTRE_SERIE);
+  assert.equal(a.avertissement, null);
+  const cr = await compteRenduDuChiffrage(client, client, ID);
+  assert.ok(!("error" in cr));
+  assert.deepEqual([cr.chiffrage.autreSerie, cr.avertissement], [AUTRE_SERIE, AUTRE_SERIE]);
+  const refus = await reponseDuBordereau({ connecte: true, supabase: client, admin: client, estimateId: ID, lu: cr.lu });
+  assert.deepEqual([refus.status, (await refus.json()).error], [409, "Ce chiffrage est celui d'une autre série que celle que vous avez choisie : relancez le chiffrage."]);
+  // S2 : les deux phrases, l'autre série et le dernier échec (aucune n'est tue).
+  assert.deepEqual(b.avertissements, [AUTRE_SERIE, b.chiffrage.dernierEchec]);
+  // La nouvelle arrivée sans être choisie (aucune choisie) : plus récente que la série chiffrée, la route refuse.
+  (tables.dossier_series as Ligne[])[1].choisie = false;
+  const recente = await reponseDuBordereau({ connecte: true, supabase: client, admin: client, estimateId: ID, lu: jetonLu(estimate) });
+  assert.deepEqual([recente.status, (await recente.json()).error], [409, SERIE_PLUS_RECENTE]);
+});
+
+test("S1 : une série plus récente (un rectificatif) arrivée après le choix ou le dépôt de la série chiffrée : la route refuse, même pour un dépôt à part", async () => {
+  const { reponseDuBordereau, jetonLu, SERIE_PLUS_RECENTE } = await import("./bordereau-serveur");
+  const pret = async () => {
+    const m = await mondeRoute();
+    await confirmerUneFeuille(m.client, ID, { rang: 1, reponse: "oui", empreinteVue: m.apercu.empreinte, par: "u1" });
+    await confirmerUneFeuille(m.client, ID, { rang: 2, reponse: "oui", empreinteVue: m.apercu.empreinte, par: "u1" });
+    const route = () => reponseDuBordereau({ connecte: true, supabase: m.client, admin: m.client, estimateId: ID, lu: jetonLu(m.estimate) });
+    return { ...m, series: m.tables.dossier_series as Ligne[], route };
+  };
+  // 1. A choisie (à 9 h) et chiffrée, puis D arrive (à 10 h) : refus, la phrase de la base.
+  const a = await pret();
+  Object.assign(a.series[0], { choisie: true, choisie_le: "2026-11-16T09:00:00.000Z" });
+  assert.equal((await a.route()).status, 200, "A seule : servie");
+  a.series.push({ id: "d", project_id: "p1", path: "x", name: "Rectificatif (Essai).xlsx", lisible: true, choisie: false, deposee_le: "2026-11-16T10:00:00.000Z" });
+  const refusA = await a.route();
+  assert.deepEqual([refusA.status, (await refusA.json()).error], [409, SERIE_PLUS_RECENTE]);
+  const ap = await apercuDuChiffrage(a.client, a.client, ID);
+  assert.ok(!("error" in ap));
+  assert.deepEqual(ap.avertissements, [SERIE_PLUS_RECENTE]);
+  // Une série illisible plus récente (un plan PDF pris pour une série) ne compte pas.
+  a.series[1].lisible = false;
+  assert.equal((await a.route()).status, 200);
+  // Une série plus ancienne que le choix ne compte pas non plus.
+  Object.assign(a.series[1], { lisible: true, deposee_le: "2026-11-16T08:30:00.000Z" });
+  assert.equal((await a.route()).status, 200);
+  // 2. Dépôt à part (la série chiffrée, jamais choisie), puis une série du dossier plus récente : refus.
+  const b = await pret();
+  Object.assign(b.estimate, { source: "depot" });
+  b.series.push({ id: "dossier", project_id: "p1", path: "y", name: "Série du dossier (Essai).xlsx", lisible: true, choisie: false, deposee_le: "2026-11-16T12:00:00.000Z" });
+  const refusB = await b.route();
+  assert.deepEqual([refusB.status, (await refusB.json()).error], [409, SERIE_PLUS_RECENTE]);
+  // Une série du dossier plus ancienne que le dépôt : le dépôt à part reste le choix du patron, servi.
+  b.series[1].deposee_le = "2026-11-16T07:00:00.000Z";
+  assert.equal((await b.route()).status, 200);
+  // 3. Dépôt à part seul : servi.
+  const c = await pret();
+  Object.assign(c.estimate, { source: "depot" });
+  assert.equal((await c.route()).status, 200);
 });

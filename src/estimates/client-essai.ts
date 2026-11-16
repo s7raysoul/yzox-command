@@ -35,11 +35,16 @@ export function clientEssai(tables: Record<string, Ligne[]>, fichiers: Record<st
         if (!projet) return { data: null, error: { code: "P0002", message: "introuvable" } };
         if (projet.offer_deadline && Date.parse(projet.offer_deadline as string) <= client.maintenantEssai) return { data: false, error: null };
         const e = (tables.estimates ??= []).find((x) => x.project_id === p && x.company_id === c);
-        if (e && e.status === "processing" && client.maintenantEssai - Date.parse(e.updated_at as string) < 15 * 60_000) return { data: false, error: null };
-        if (e) Object.assign(e, { status: "processing", error: null, source_empreinte: emp ?? e.source_empreinte, updated_at: tic() });
-        else tables.estimates.push({ id: `id-${tables.estimates.length + 1}`, project_id: p, company_id: c, status: "processing", error: null, positions: [], source_empreinte: emp, updated_at: tic() });
+        // 20261116220000 : jugé sur la marque de la réservation (reserve_le), sinon la date d'enregistrement ; source_empreinte
+        // n'est plus touchée, la marque porte l'empreinte demandée.
+        const depuis = e ? Date.parse(((e.reserve_le as string | null) ?? (e.updated_at as string)) || "") : NaN;
+        if (e && e.status === "processing" && client.maintenantEssai - depuis < 15 * 60_000) return { data: false, error: null };
+        const marque = tic();
+        if (e) Object.assign(e, { status: "processing", error: null, reserve_le: marque, reserve_empreinte: emp, updated_at: marque });
+        else tables.estimates.push({ id: `id-${tables.estimates.length + 1}`, project_id: p, company_id: c, status: "processing", error: null, positions: [], source_empreinte: null, reserve_le: marque, reserve_empreinte: emp, updated_at: marque });
         return { data: true, error: null };
       }
+      if (nom === "chiffrage_delai") return { data: "00:15:00", error: null };
       if (nom === "dossier_series_orphelins") {
         const nommes = new Set((tables.dossier_series ?? []).map((s) => s.path));
         return { data: Object.keys(fichiers).filter((f) => f.startsWith("dossier-series/") && !nommes.has(f)).map((path) => ({ path, project_id: path.split("/")[1], depose_le: null })), error: null };

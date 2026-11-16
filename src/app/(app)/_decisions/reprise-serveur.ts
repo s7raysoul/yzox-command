@@ -61,6 +61,8 @@ export async function remettreAvec(
   annonce: Annonce,
   entreprise: string | null,
   revalider: (projectId: string) => void,
+  /** Le client de service : seul à pouvoir remettre la date d'origine du premier export en Word (lettre_exportee_remettre). */
+  admin: Client = supabase,
 ): Promise<ApresReprise> {
   // La portée est celle que l'écran a lue et montrée (« Pour Chauffage seulement », « Pour tout le groupe ») : l'action vérifie
   // seulement qu'elle désigne une entreprise active.
@@ -126,14 +128,19 @@ export async function remettreAvec(
         if (brouillons && copies.brouillons.length > 0) {
           // Jamais les colonnes que la base garde (elle refuse toute écriture directe, même à la remise d'une copie, et le refus
           // ferait perdre toute la remise) : le dépôt (depose_*, une offre déposée n'est jamais supprimée) et la date du premier
-          // export en Word (exportee_le), rendue ensuite par sa fonction pour chaque lettre remise qui l'avait.
+          // export en Word (exportee_le), remise ensuite à sa date d'origine (lettre_exportee_remettre, 20261116230000, par le
+          // client de service) pour chaque lettre remise qui l'avait.
           const sansDepot = copies.brouillons.map((b) => Object.fromEntries(Object.entries(b).filter(([k]) => !COLONNES_GARDEES.test(k))));
           const { data: remises, error: erreurRemise } = await supabase.from("offer_drafts").upsert(sansDepot as never, { onConflict: "id", ignoreDuplicates: true }).select("id");
           erreurs.push(erreurRemise);
           const remisesIds = new Set((remises ?? []).map((r) => String(r.id)));
           for (const b of copies.brouillons) {
             if (!b.exportee_le || !remisesIds.has(String(b.id))) continue;
-            erreurs.push((await supabase.rpc("lettre_exportee", { p_draft: String(b.id) })).error);
+            // La date d'origine, lue dans la base avant la suppression (jamais reçue de l'écran) ; la base garde la plus ancienne.
+            const { error: erreurMarque } = await admin.rpc("lettre_exportee_remettre", { p_draft: String(b.id), p_le: String(b.exportee_le) });
+            // La marque d'export n'a pas pu être remise : la lettre nommée par son identifiant (ni nom ni contenu), pour la retrouver.
+            if (erreurMarque) console.error("Remettre à trier : marque d'export en Word non remise", { draftId: String(b.id), code: erreurMarque.code ?? null });
+            erreurs.push(erreurMarque);
           }
           for (const b of copies.brouillons) {
             if (typeof b.contact_id !== "string") continue;

@@ -3,8 +3,9 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { communePropre } from "@/chantiers/chantiers";
 import { nomCourt } from "@/companies/nom-court";
-import type { FicheCarte } from "@/companies/carte";
-import { manquesPourLeDepart, refusCarteAuDepart } from "@/companies/carte-depart";
+import { joinFr } from "@/app/(app)/tri/labels";
+import { gardePourEntreprise } from "@/offers/create";
+import { jamaisTouchee, type LettreLue } from "@/offers/reecriture";
 import { letterDocument } from "@/contacts/letters";
 import { requireUser } from "@/lib/auth";
 import { longDate, todayZurich } from "@/lib/format";
@@ -21,7 +22,7 @@ import { coordonneesDansLeTexte, notesEncoreVraies, retirerSignatureDouble } fro
 import { lienDeMessagerieLettre, lireReecritureDeLaLettre, relancerLettre } from "@/app/(app)/_lettres/actions";
 import { etatRedactions } from "../../redactions";
 import { ENVOI_EN_COURS, etatEnvoi } from "@/offers/texte-envoi";
-import { CHAMPS_REPRIS, champCarteDuTrou, LIBELLES_CHAMP_LETTRE, lireTrace } from "@/offers/carte-lettres";
+import { CHAMPS_REPRIS, champCarteDuTrou, LIBELLES_CHAMP_LETTRE, lireTrace, TEXTE_EN_ATTENTE } from "@/offers/carte-lettres";
 import { lireCarte } from "@/app/(app)/_carte/lecture";
 import { deNom } from "@/lettres/mots";
 import { nomRetour, retourSur } from "@/lettres/retour";
@@ -160,16 +161,27 @@ export default async function LettrePage({ params, searchParams }: Params) {
   // Une lettre de l'ancien format dont la carte a rempli la signature en fin de texte : elle apparaît deux fois (étapes 7 et
   // 9) ; ce que « Retirer la signature en double » retirerait, et le texte qui resterait.
   const signatureDouble = (canal === "email" || canal === null) && ouverte ? retirerSignatureDouble(contenu.email_body, signatureBlock(company)) : null;
-  // La carte retient le départ (étape 10, S3 du développeur) : sans ce qu'il faut pour l'en-tête et la signature, la lettre ne
-  // va ni au courrier ni à l'impression, l'e-mail ne part pas. Lu ici, côté serveur, pour que le bouton du bas ne propose pas
-  // un geste qui serait refusé ; poste : c'est l'en-tête (l'adresse) qui manque.
-  const canalDepart = canal === "courrier" ? "courrier" : canal === "telephone" ? null : "email";
-  const refusCarte = ouverte && canalDepart ? refusCarteAuDepart(company as unknown as FicheCarte, canalDepart) : null;
-  // « de Essai Ergonome » → « d'Essai Ergonome » (la phrase du développeur, avec l'élision de l'écran).
+  // La carte retient le départ (étapes 10 et 11) : ce qui manque à la carte pour ce canal, lu dans la base
+  // (draft_readiness.carte_manques, les mots de manquesPourLeDepart). Le bouton du bas ne propose pas un geste qui serait
+  // refusé ; poste : c'est l'en-tête (l'adresse, un moyen de joindre l'entreprise) qui manque.
+  const carteManques = ouverte && canal !== "telephone" ? ((readiness as { carte_manques?: string[] | null } | undefined)?.carte_manques ?? []) : [];
+  const ENTETE = ["l'adresse", "la rue de l'adresse", "le numéro postal et la localité", "un téléphone ou un e-mail"];
+  const enTete = canal === "courrier" ? carteManques.filter((m) => ENTETE.includes(m)) : [];
+  const ouCarte =
+    canal !== "courrier"
+      ? "la signature de l'e-mail"
+      : enTete.length > 0 && enTete.length < carteManques.length
+        ? "l'en-tête et la signature de la lettre"
+        : enTete.length > 0
+          ? "l'en-tête de la lettre"
+          : "la signature de la lettre";
   const carteRetient =
-    refusCarte && canalDepart
-      ? { texte: refusCarte.replace(` de ${court} pour `, ` ${deNom(court)} pour `), poste: manquesPourLeDepart(company as unknown as FicheCarte, canalDepart).entete.length > 0 }
+    carteManques.length > 0
+      ? { texte: `Il manque ${joinFr(carteManques)} ${deNom(court)} pour ${ouCarte} : remplissez la carte de l'entreprise.`, poste: enTete.length > 0 }
       : null;
+  // Une lettre de l'ancienne version, jamais modifiée, d'un chantier pas encore gardé pour l'entreprise : la carte ne la touche
+  // pas, elle sera réécrite au « Garder » (règles du développeur : jamaisTouchee, gardePourEntreprise).
+  const attenteAuGarder = ouverte && jamaisTouchee(draft as unknown as LettreLue) ? !(await gardePourEntreprise(supabase, project.id, company.id)) : false;
   const partieParEmail = draft.sent_at && !enSuspens && draft.sent_via !== "courrier" && draft.sent_via !== "telephone" && canal !== "courrier" && canal !== "telephone";
   const relanceLue = partieParEmail ? await relancerLettre(draft.id).catch(() => null) : null;
   // La réécriture au « Garder » (décision du 16.11.2026) : en cours (dernière tâche « draft » de l'entreprise, reecrire), ou
@@ -253,6 +265,8 @@ export default async function LettrePage({ params, searchParams }: Params) {
     ],
     signatureDouble,
     carteRetient,
+    attenteAuGarder,
+    textesAttente: TEXTE_EN_ATTENTE,
     wordHref: `/api/offres/${draft.id}/docx`,
     envoi:
       draft.sent_at && !enSuspens
