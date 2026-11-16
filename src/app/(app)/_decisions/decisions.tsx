@@ -32,7 +32,7 @@ import {
 import { garderChantier, remettreATrier } from "./actions";
 import { annulerPile, etatApresEchec, lettresANettoyer, pileApresChangement, planChangement, type Pas } from "./changer";
 import { placerLignes } from "./places";
-import { avisPortee, entreprisesDuGeste, pourMessage, pourQui, resteADecider } from "./regle";
+import { avisPortee, entreprisesDuGeste, pourMessage, pourQui, resteADecider, texteLaissees } from "./regle";
 import { texteSuiteGarde, type SuiteGarde } from "./suite-garde";
 import { texteApresReprise, texteConfirmation, texteSuppression, type Reprise } from "./reprise";
 import { entreprisesParNote, proposeesPourGarder, raisonDe } from "./raison";
@@ -78,7 +78,11 @@ export type EnPlace = {
   epinglee?: boolean;
   aRetirer?: boolean;
 };
-type Resultat = TriageResult & { entreprises?: string[]; reseau?: boolean; suite?: SuiteGarde | null };
+/**
+ * ecrites / laissees : rendus par tri_decider avec p_sans_ecraser (migration 270000) quand l'action du Tri les fait suivre
+ * (paramètre demandé au développeur) ; absents, le message habituel vaut.
+ */
+type Resultat = TriageResult & { entreprises?: string[]; reseau?: boolean; suite?: SuiteGarde | null; ecrites?: string[]; laissees?: string[] };
 
 type Contexte = {
   /** Lignes à montrer : celles de la lecture, avec les lignes décidées restées à leur place (elles comptent dans le plafond). */
@@ -359,7 +363,11 @@ export function Decisions({
         }
         majSi(cle, jeton, { pile: [{ undo: r.undo, entreprises: r.entreprises ?? args.entreprises }], enCours: false, entreprises: r.entreprises ?? args.entreprises });
         const avis = avisDe(r.message, args.motsAttendus);
-        const apres = args.texteApres?.(r) ?? null;
+        // Des entreprises avaient déjà décidé au moment de l'écriture (geste sans écraser) : le message le dit.
+        const laissees = r.laissees?.length
+          ? texteLaissees(MOT_GESTE[decision], noms(r.ecrites ?? []), noms(r.laissees), r.laissees.length > 1)
+          : null;
+        const apres = laissees ?? args.texteApres?.(r) ?? null;
         // L'avis du serveur, sinon la suite réelle du geste ; seulement si ce message est encore celui de ce geste.
         const juste = avis ?? (apres && apres !== texte && affiche ? apres : null);
         if (juste) {
@@ -370,7 +378,7 @@ export function Decisions({
         }
       });
     },
-    [annoncer, annulerLigne, direErreur, majSi, montrer, poser, retirerSi, router],
+    [annoncer, annulerLigne, direErreur, majSi, montrer, noms, poser, retirerSi, router],
   );
 
   const garderPour = useCallback(
@@ -897,6 +905,9 @@ function datesPlusTard(l: LigneChantier, jour: string): { titre: string; until: 
     ...(!finEnquete && !permis ? [{ titre: "Dans un mois", until: ajouterJours(jour, 30) }] : []),
   ].filter((d) => avantFermeture(d.until) && d.until >= demain);
 }
+
+/** Le mot du geste dans le message d'un geste sans écraser. */
+const MOT_GESTE: Record<Decision, "Gardé" | "Écarté" | "Reporté"> = { garde: "Gardé", ecarte: "Écarté", plus_tard: "Reporté" };
 
 /**
  * Le message d'un « Garder », avec ce qui se passe ensuite (M3) : un appel d'offres attend son offre ; une mise à l'enquête

@@ -14,43 +14,28 @@ export type DecisionEntreprise = {
   auPermis: boolean;
 };
 
-type LigneDecidee = Pick<LigneChantier, "entreprisesChantier"> & Partial<Pick<LigneChantier, "decisions" | "etape" | "sousEtat">>;
-
-/** Aujourd'hui à Zurich (« 2026-11-16 »). */
-const aujourdhuiAZurich = () => jourZurich(new Date().toISOString()) ?? "";
+type LigneDecidee = Pick<LigneChantier, "entreprisesChantier"> & Partial<Pick<LigneChantier, "decisions">>;
 
 /**
  * Une décision qui vaut encore : un « plus tard » revenu n'en est plus une (l'entreprise a de nouveau l'avis à trier). Le seul
- * endroit qui le dit. Le drapeau revenu de la base fait foi ; en attendant qu'elle le rende (migration 270000), la même règle
- * que nouveaux_par_entreprise : un report dont la date est passée, ou un report au permis sur un chantier revenu dans Nouveau
- * (sous-état « revenu » : le permis est délivré). Sans ce relais, une ligne revenue dont toutes les entreprises avaient
- * reporté n'aurait plus ni ✕ ni ✓.
+ * endroit qui le dit, d'après le drapeau revenu de la base (migration 270000 : report dont la date est passée ou aujourd'hui,
+ * ou au permis désormais délivré ; la base remet aussi l'entreprise dans entreprises_chantier avec decision nulle).
  */
-export function decisionEnPlace(
-  d: { decision?: string; revenu?: boolean; jusquAu?: string | null; auPermis?: boolean },
-  ligne?: Partial<Pick<LigneChantier, "etape" | "sousEtat">>,
-  aujourdhui: string = aujourdhuiAZurich(),
-): boolean {
-  if (d.revenu === true) return false;
-  if (d.decision !== "plus_tard") return true;
-  if (d.jusquAu && aujourdhui && d.jusquAu <= aujourdhui) return false;
-  if (d.auPermis && ligne?.etape === "nouveau" && ligne.sousEtat === "revenu") return false;
-  return true;
+export function decisionEnPlace(d: { revenu?: boolean }): boolean {
+  return d.revenu !== true;
 }
 
 export function decisionPour(ligne: LigneDecidee, id: string): DecisionEntreprise | null {
   // Un « plus tard » revenu ne compte pas : l'entreprise a l'avis à trier (la base la remet aussi dans entreprises_chantier
   // avec decision = null).
-  const decisions = (ligne.decisions ?? []).filter((d) => decisionEnPlace(d, ligne));
+  const decisions = (ligne.decisions ?? []).filter(decisionEnPlace);
   const depuis = (d: (typeof decisions)[number]): DecisionEntreprise => ({ decision: d.decision, decideLe: d.decideLe, jusquAu: d.jusquAu, auPermis: d.auPermis });
   const propre = decisions.find((d) => d.entreprise === id);
   if (propre) return depuis(propre);
   const base = ligne.entreprisesChantier.find((e) => e.id === id)?.decision ?? null;
   const tout = decisions.find((d) => d.entreprise === null);
   if (tout && (tout.decision !== "garder" || tout.cochees.includes(id) || (tout.cochees.length === 0 && base === "garder"))) return depuis(tout);
-  if (base === "garder" || base === "ecarter") return { decision: base, decideLe: null, jusquAu: null, auPermis: false };
-  // Un report connu seulement par entreprises_chantier (sans sa ligne dans decisions[]) : revenu si le chantier l'est.
-  if (base === "plus_tard" && !(ligne.etape === "nouveau" && ligne.sousEtat === "revenu")) return { decision: base, decideLe: null, jusquAu: null, auPermis: false };
+  if (base === "garder" || base === "ecarter" || base === "plus_tard") return { decision: base, decideLe: null, jusquAu: null, auPermis: false };
   return null;
 }
 

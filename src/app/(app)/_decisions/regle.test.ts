@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { EntrepriseConcernee } from "@/chantiers/rail";
-import { avisPortee, entreprisesDuGeste, PORTEE, pourMessage, pourQui, resteADecider } from "./regle";
+import { avisPortee, entreprisesDuGeste, PORTEE, pourMessage, pourQui, resteADecider, texteLaissees } from "./regle";
 
 // La règle d'une décision, écrite à un seul endroit : par entreprise (décision du patron, 15.11.2026).
 
@@ -63,4 +63,11 @@ test("lot 13 : « Écarter » ou « Plus tard » en « Toutes » laisse la déci
   assert.equal(resteADecider(toutes, CONNUES, null), false);
   assert.equal(resteADecider(partielle, CONNUES, null), true);
   assert.equal(resteADecider(toutes, CONNUES, "b"), true, "entreprise choisie : son geste à elle");
+});
+
+test("geste sans écraser : le message dit les entreprises laissées parce qu'elles avaient déjà décidé", () => {
+  assert.equal(texteLaissees("Gardé", "Plâtrerie", "Chauffage", false), "Gardé pour Plâtrerie ; Chauffage avait déjà décidé");
+  assert.equal(texteLaissees("Écarté", "Plâtrerie", "Chauffage et Menuiserie", true), "Écarté pour Plâtrerie ; Chauffage et Menuiserie avaient déjà décidé");
+  assert.equal(texteLaissees("Reporté", "", "Chauffage", false), "Rien n'a changé : Chauffage avait déjà décidé");
+  assert.equal(texteLaissees("Gardé", "Plâtrerie", "", false), null);
 });
