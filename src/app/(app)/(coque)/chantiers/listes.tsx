@@ -120,6 +120,7 @@ export function ListeDevis({ jour, devis, offres }: { jour: string; devis: Devis
   const bordure = "[&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet";
   return (
     <>
+      {devis.erreur && <p className="rounded-carte bg-presse-fond px-4 py-3 text-courant font-semibold text-presse">{devis.erreur}</p>}
       {(["a_finir", "a_relancer", "envoye"] as const).map((etat) => {
         const liste = devis.listes[etat];
         return (

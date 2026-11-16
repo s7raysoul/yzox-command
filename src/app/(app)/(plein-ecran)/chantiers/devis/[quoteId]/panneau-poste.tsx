@@ -82,14 +82,13 @@ export function PanneauPoste({
     const t = setTimeout(async () => {
       const r = await proposerDesPrix(companyId, designation, 6).catch(() => ({ prix: [] as PrixPropose[] }));
       if (!actif) return;
-      const memeUnite = poste?.ia ? r.prix.filter((p) => normalizeUnit(p.unit) === normalizeUnit(poste.unite)) : r.prix;
-      setPropositions(memeUnite);
+      setPropositions(r.prix);
     }, 250);
     return () => {
       actif = false;
       clearTimeout(t);
     };
-  }, [designation, frappe, companyId, poste?.ia, poste?.unite]);
+  }, [designation, frappe, companyId]);
 
   useEffect(() => {
     if (ouvert && focaliserPrix) setTimeout(() => prixRef.current?.focus(), 80);
@@ -112,7 +111,7 @@ export function PanneauPoste({
   function choisir(p: PrixPropose) {
     onChanger({
       designation: p.designation,
-      unite: poste?.ia ? poste.unite : uniteEnClair(p.unit),
+      unite: uniteEnClair(p.unit),
       prix: p.unitPrice.toFixed(2),
       cfc: poste?.ia ? (poste.cfc ?? "") : (p.cfc ?? ""),
       depuisBibliotheque: p.id,
@@ -249,28 +248,23 @@ export function PanneauPoste({
 
         <div>
           <p className="mx-1 mb-1.5 text-second font-semibold text-encre-2">Unité</p>
-          {poste.ia ? (
-            <p className="mx-1 text-courant">
-              {uniteEnClair(poste.unite) || "Sans unité"} <span className="text-second text-encre-2">· lue sur le plan</span>
-            </p>
-          ) : (
-            <div className="flex flex-wrap gap-2">
-              {UNITES.map((u) => {
-                const prise = normalizeUnit(poste.unite) === normalizeUnit(u) || poste.unite === u;
-                return (
-                  <button
-                    key={u}
-                    type="button"
-                    aria-pressed={prise}
-                    onClick={() => onChanger({ unite: u, depuisBibliotheque: null })}
-                    className={cn("min-h-12 rounded-full px-4 text-courant font-semibold", prise ? "bg-encre text-fond" : "shadow-[inset_0_0_0_1.5px_var(--filet-fort)] hover:bg-carte-2")}
-                  >
-                    {u}
-                  </button>
-                );
-              })}
-            </div>
-          )}
+          {poste.ia && <p className="mx-1 mb-1.5 text-second text-encre-2">Lue sur le plan : {uniteEnClair(poste.unite) || "sans unité"}. Vous pouvez la changer.</p>}
+          <div className="flex flex-wrap gap-2">
+            {UNITES.map((u) => {
+              const prise = normalizeUnit(poste.unite) === normalizeUnit(u) || poste.unite === u;
+              return (
+                <button
+                  key={u}
+                  type="button"
+                  aria-pressed={prise}
+                  onClick={() => onChanger({ unite: u, depuisBibliotheque: null })}
+                  className={cn("min-h-12 rounded-full px-4 text-courant font-semibold", prise ? "bg-encre text-fond" : "shadow-[inset_0_0_0_1.5px_var(--filet-fort)] hover:bg-carte-2")}
+                >
+                  {u}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <button

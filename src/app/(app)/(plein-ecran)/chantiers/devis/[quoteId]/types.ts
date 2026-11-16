@@ -80,7 +80,19 @@ export type EnvoiServeur = {
   /** E-mail du devis réservé, en route ou jamais confirmé. */
   enSuspens: { etat: "en_cours" | "non_confirme"; destinataire: string } | null;
   /** Questions et demandes du client, les plus récentes d'abord. */
-  messages: { id: string; sorte: string; texte: string; le: string; telephone: string | null }[];
+  messages: {
+    id: string;
+    sorte: string;
+    texte: string;
+    le: string;
+    telephone: string | null;
+    /** Traitée (répondue autrement, ou la réponse est partie) : elle n'est plus à faire. */
+    traitee: boolean;
+    /** La réponse préparée, gardée ou partie (quote_message_replies), sinon null. */
+    reponse: { id: string; texte: string; partie: boolean; enSuspens: boolean } | null;
+  }[];
+  /** L'envoi des réponses par e-mail est ouvert (accord du patron, REPONSES_AUX_CLIENTS) ; sinon la réponse est gardée. */
+  reponsesOuvertes: boolean;
   /** La relance préparée le matin (à valider), ou en suspens, s'il y en a une. */
   relance: { id: string; objet: string; message: string; destinataire: string | null; enSuspens: boolean } | null;
 };

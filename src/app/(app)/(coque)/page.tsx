@@ -159,7 +159,7 @@ export default async function AujourdhuiPage() {
     // La phrase courte (G14) : ce qui presse aujourd'hui, deux phrases au plus ; les notes de Nouveau sont dans son bloc.
     { ...donneesPhrase(jour, c, vue, { entreprise: entrepriseChoisie, lettres: lettres ? nombresParFamille(lettres) : null, lignesLettres: lettres }),
       // Lot 5 : les devis de la même lecture que « Vos devis » (et « Est-il parti ? »), les mêmes nombres.
-      devis: devisParEtat ? devisDuMatin(devisParEtat) : null,
+      devis: devisParEtat && !devisParEtat.erreur ? devisDuMatin(devisParEtat) : null,
       court: true,
     },
   );

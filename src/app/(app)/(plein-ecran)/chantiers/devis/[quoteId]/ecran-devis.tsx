@@ -3,7 +3,7 @@
 import { Archive, Check, ChevronRight, CircleAlert, Contact, Copy, ReceiptText, Ellipsis, Eye, FileDown, FileSpreadsheet, LoaderCircle, Lock, MapPin, Plus, Repeat, Sparkles, Trash2, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
-import { copierLeDevis } from "@/app/(app)/_devis/actions";
+import { copierLeDevis, preparerLaRelance } from "@/app/(app)/_devis/actions";
 import { deleteQuote } from "@/app/(app)/(coque)/entreprises/[id]/devis/actions";
 import { AutoRefresh } from "@/app/(app)/(coque)/entreprises/[id]/devis/[quoteId]/auto-refresh";
 import { formatAmount } from "@/estimates/numbers";
@@ -23,7 +23,7 @@ import type { EtatDuDevis as EtatDevis } from "@/quotes/par-etat";
 import { enregistrerLeDevis } from "./actions";
 import { PanneauPoste } from "./panneau-poste";
 import { aEnregistrer, depuisServeur, lu, photoInitiale, posteVide, probleme, quantiteEnClair, totalLigne, totaux, type Client, type Poste } from "./postes";
-import { BandeauEnSuspens, CarteChezLeClient, PanneauEnvoi, PanneauPrixManquant, PanneauRelance, premierSansPrix, useAbandon } from "./envoi";
+import { BandeauEnSuspens, CarteChezLeClient, PanneauEnvoi, PanneauPrixManquant, PanneauRelance, premierSansPrix, RAISONS_ABANDON, useAbandon } from "./envoi";
 import { PanneauRattacher } from "@/app/(app)/_carnet/rattacher";
 import { CartePourCeDevis, PanneauPourCeDevis, type Executer } from "./pour-ce-devis";
 import type { DevisServeur, EnvoiServeur } from "./types";
@@ -62,7 +62,7 @@ function RailDevis({ etat }: { etat: EtatDevis }) {
   );
 }
 
-export function EcranDevis({ devis, envoi, nouveau }: { devis: DevisServeur; envoi: EnvoiServeur; nouveau: boolean }) {
+export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { devis: DevisServeur; envoi: EnvoiServeur; nouveau: boolean; ouvrirRelance?: boolean }) {
   const router = useRouter();
   const montrer = useMessage();
   // L'état vient du serveur (la règle unique des devis, par-etat.ts) : la page ne le recalcule pas.
@@ -78,8 +78,11 @@ export function EcranDevis({ devis, envoi, nouveau }: { devis: DevisServeur; env
   const [titre, setTitre] = useState(devis.titre);
   const [enregistrement, setEnregistrement] = useState<EtatEnregistrement>({ sorte: "enregistre" });
   const [ouvert, setOuvert] = useState<{ cle: string; prix: boolean } | null>(null);
-  const [panneau, setPanneau] = useState<null | "client" | "menu" | "supprimer" | "envoi" | "prix" | "relance" | "abandon" | "pour_ce_devis" | "rattacher">(null);
+  const [panneau, setPanneau] = useState<null | "client" | "menu" | "supprimer" | "envoi" | "prix" | "relance" | "abandon" | "pour_ce_devis" | "rattacher">(
+    ouvrirRelance && envoi.relance ? "relance" : null,
+  );
   const abandon = useAbandon(devis);
+  const [raison, setRaison] = useState<string | null>(null);
   // Un devis parti : la première correction demande d'abord (choix 2 A du patron) ; la réponse vaut pour la page ouverte.
   const [correctionAcceptee, setCorrectionAcceptee] = useState(false);
   const correctionRef = useRef(false);
@@ -123,11 +126,11 @@ export function EcranDevis({ devis, envoi, nouveau }: { devis: DevisServeur; env
     if (correctionRef.current) fd.set("confirme_correction", "1");
     for (const [k, v] of Object.entries(a.champs)) fd.set(k, v);
     fd.set("positions", JSON.stringify(a.positions));
-    const r = await enregistrerLeDevis(devis.id, fd).catch(() => ({ error: "Pas de réseau : rien n'est perdu à l'écran, réessayez." }) as { error: string; version?: number });
+    const r = await enregistrerLeDevis(devis.id, fd).catch(() => ({ error: "Pas de réseau : rien n'est perdu à l'écran, réessayez." }) as { error: string; version?: number; aConfirmer?: boolean });
     enVol.current = false;
     // Le serveur demande d'abord (devis chez le client, corriger-envoye.ts) : la même feuille, puis le même enregistrement,
     // confirmé.
-    if (r.error && /^Ce devis (est chez le client|a été remis au client)\./.test(r.error)) {
+    if (r.error && (r.aConfirmer || /^Ce devis (est chez le client|a été remis au client)\./.test(r.error))) {
       setEnregistrement({ sorte: "a_corriger", texte: "Pas encore enregistré : répondez d'abord à la question sur le devis envoyé." });
       setTexteAvertissement(r.error);
       // La réponse « Corriger » relance l'enregistrement par l'effet ci-dessous (un tour de plus), confirmé.
@@ -468,7 +471,17 @@ export function EcranDevis({ devis, envoi, nouveau }: { devis: DevisServeur; env
               enregistrement={enregistrement.sorte === "en_cours"}
               relance={envoi.relance !== null}
               envoyer={envoyer}
-              relancer={() => setPanneau("relance")}
+              relancer={() => {
+                if (envoi.relance) return setPanneau("relance");
+                demarrer(async () => {
+                  const r = await preparerLaRelance(devis.id);
+                  if (r.error) return montrer(r.error);
+                  montrer(r.message ?? "La relance est prête : relisez-la avant de l'envoyer.", { suivre: true });
+                  // La page relue l'ouvre aussitôt (?relance=1).
+                  router.replace(`/chantiers/devis/${devis.id}?relance=1`);
+                  router.refresh();
+                });
+              }}
               remettre={devis.sentAt ? abandon.remettre : null}
               copier={() => demarrer(() => copier())}
             />
@@ -545,8 +558,10 @@ export function EcranDevis({ devis, envoi, nouveau }: { devis: DevisServeur; env
             className="bg-erreur text-white hover:bg-erreur"
             onClick={() =>
               demarrer(async () => {
-                const r = await deleteQuote(devis.id);
-                if (r?.error) montrer(r.error);
+                const r = await deleteQuote(devis.id, null);
+                if (r?.error) return montrer(r.error);
+                montrer(r?.message ?? "Devis supprimé.", { suivre: true });
+                router.push(devis.projet ? `/chantiers/${devis.projet.id}` : "/chantiers?etape=devis");
               })
             }
           >
@@ -581,7 +596,21 @@ export function EcranDevis({ devis, envoi, nouveau }: { devis: DevisServeur; env
         intro="Il sera classé perdu et ne sera plus proposé à l'envoi ni à la relance. Vous le retrouverez dans « Perdus »."
       >
         <div className="flex flex-col gap-2">
-          <Bouton large enCours={abandon.enCours} className="bg-erreur text-white hover:bg-erreur" onClick={() => abandon.abandonner(() => setPanneau(null))}>
+          <p className="mx-1 text-second font-semibold text-encre-2">Pourquoi ? (facultatif, pour vous)</p>
+          <div className="mb-2 flex flex-wrap gap-2">
+            {RAISONS_ABANDON.map((r) => (
+              <button
+                key={r}
+                type="button"
+                aria-pressed={raison === r}
+                onClick={() => setRaison((x) => (x === r ? null : r))}
+                className={cn("min-h-12 rounded-full px-4 text-courant font-semibold", raison === r ? "bg-encre text-fond" : "shadow-[inset_0_0_0_1.5px_var(--filet-fort)] hover:bg-carte-2")}
+              >
+                {r}
+              </button>
+            ))}
+          </div>
+          <Bouton large enCours={abandon.enCours} className="bg-erreur text-white hover:bg-erreur" onClick={() => abandon.abandonner(raison, () => setPanneau(null))}>
             Abandonner : classer perdu
           </Bouton>
           <Bouton large variante="secondaire" onClick={() => setPanneau(null)}>
@@ -745,10 +774,10 @@ function ActionPrincipale({
       </Bouton>
     );
   }
-  // Envoyé : la relance préparée le matin, quand il y en a une ; sinon le devis attend, rien à toucher.
-  return relance ? (
+  // Envoyé : « Relancer » ouvre la relance préparée, ou la prépare d'abord (rien ne part sans le geste suivant).
+  return (
     <Bouton icone={Repeat} enCours={enCours} onClick={relancer} className="px-[18px]">
-      Relancer
+      {relance ? "Relancer" : "Préparer une relance"}
     </Bouton>
-  ) : null;
+  );
 }

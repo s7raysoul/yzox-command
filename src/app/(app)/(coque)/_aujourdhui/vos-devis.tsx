@@ -32,7 +32,8 @@ function detail(lignes: readonly LigneDevis[], jour: string, noms: (ids: string[
 }
 
 export function CarteVosDevis({ devis, jour, noms }: { devis: DevisParEtat | null; jour: string; noms: (ids: string[]) => string }) {
-  if (devis === null) {
+  // Une lecture qui a manqué se dit : jamais « aucun devis en cours » quand on ne sait pas.
+  if (devis === null || (devis.erreur && devis.listes.a_finir.length + devis.listes.a_relancer.length + devis.listes.envoye.length === 0)) {
     return (
       <Carte titre="Vos devis">
         <p className="flex items-start gap-3 px-[18px] pb-3 text-courant text-encre-2">
@@ -74,6 +75,7 @@ export function CarteVosDevis({ devis, jour, noms }: { devis: DevisParEtat | nul
     );
   return (
     <Carte titre="Vos devis" compteur={total || undefined} className="[&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
+      {devis.erreur && <p className="px-[18px] pb-2 text-second font-semibold text-presse">{devis.erreur}</p>}
       {ligne("a_finir", FileText, aFinir, (l) => `${MOTS_ETAT.a_finir.un} : ${qui(l)}`, `${aFinir.length} devis à finir`, true)}
       {ligne("parti", MailQuestion, parti, (l) => `Est-il parti ? ${qui(l)}`, `${parti.length} envois à confirmer`)}
       {ligne("a_relancer", Repeat, listes.a_relancer, (l) => `${MOTS_ETAT.a_relancer.un} : ${qui(l)}`, `${listes.a_relancer.length} devis à relancer`)}

@@ -3,11 +3,10 @@
 import { CalendarDays, CircleAlert, Copy, Eye, Mail, MailQuestion, MessageCircle, Phone, Printer, Repeat, Send, Share2, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { abandonnerLEnvoi, confirmerLEnvoi, donnerLePrix, faireUneOption, renvoyerLeDevis, retirerLePoste } from "@/app/(app)/_devis/actions";
+import { abandonnerLEnvoi, abandonnerUnDevisEnvoye, confirmerLaReponse, marquerQuestionTraitee, preparerLaReponse, repondreAuClient, annulerLAbandonDuDevis, confirmerLEnvoi, donnerLePrix, faireUneOption, renvoyerLeDevis, retirerLePoste } from "@/app/(app)/_devis/actions";
 import { markQuoteSentAction, sendQuoteAction, shareQuoteAction } from "@/app/(app)/(coque)/entreprises/[id]/devis/actions";
 import { confirmFollowUpAction, ignoreFollowUp, resendFollowUpAction, sendFollowUpAction } from "@/app/(app)/(coque)/a-valider/followup-actions";
 import { updateQuoteOutcome } from "@/app/(app)/(coque)/suivi/actions";
-import { abandonnerCeDevis, undoDismissReadyQuote } from "@/today/actions";
 import { formatAmount } from "@/estimates/numbers";
 import { longDate, longDateTime } from "@/lib/format";
 import { texteRenvoi } from "@/offers/texte-envoi";
@@ -387,6 +386,128 @@ export function BandeauEnSuspens({ quoteId, enSuspens, apres }: { quoteId: strin
 const CANAUX: Record<string, string> = { email: "par e-mail", lien: "par un lien", main_propre: "en main propre" };
 
 /** « Chez le client » : parti, ouvert, ses questions, la relance. */
+/**
+ * Une question du client (lot 5, troisième vague) : son texte, et ce qu'on en fait : « Répondre » (la réponse est gardée ; elle
+ * part par e-mail seulement quand le patron a ouvert cet envoi), « Question traitée » (répondue autrement), ou appeler.
+ */
+function Question({ m, email, telephone, ouvertes }: { m: EnvoiServeur["messages"][number]; email: string; telephone: string; ouvertes: boolean }) {
+  const router = useRouter();
+  const montrer = useMessage();
+  const [ouvert, setOuvert] = useState(false);
+  const [texte, setTexte] = useState(m.reponse?.texte ?? "");
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [enCours, demarrer] = useTransition();
+  const tel = (m.telephone || telephone).replace(/[^\d+]/g, "");
+  const fini = (message: string) => {
+    setOuvert(false);
+    montrer(message);
+    router.refresh();
+  };
+  function garder(envoyer: boolean) {
+    setErreur(null);
+    demarrer(async () => {
+      const r = await preparerLaReponse(m.id, texte);
+      if (r.error || !r.replyId) return setErreur(r.error ?? "Enregistrement impossible. Réessayez.");
+      if (!envoyer) return fini(r.message ?? "Réponse gardée.");
+      const e = await repondreAuClient(r.replyId);
+      if (e.error) return setErreur(e.error);
+      fini(e.message ?? "Réponse envoyée.");
+    });
+  }
+  function traitee() {
+    demarrer(async () => {
+      const r = await marquerQuestionTraitee(m.id);
+      if (r.error) return montrer(r.error);
+      fini(r.message ?? "Question notée comme traitée.");
+    });
+  }
+  function confirmer() {
+    if (!m.reponse) return;
+    const id = m.reponse.id;
+    demarrer(async () => {
+      const r = await confirmerLaReponse(id);
+      if (r.error) return montrer(r.error);
+      fini(r.message ?? "C'est noté.");
+    });
+  }
+  return (
+    <div className="mt-2 rounded-tuile bg-carte-2 px-3.5 py-2.5 text-courant">
+      <p className="text-second text-encre-2">
+        {m.sorte === "nouvelle_version" ? "Demande une nouvelle version" : "Question"}, le {longDateTime(m.le)}
+        {m.traitee ? " · traitée" : ""}
+      </p>
+      <p className="mt-0.5 [overflow-wrap:anywhere] whitespace-pre-line">« {m.texte} »</p>
+      {m.reponse && (
+        <p className="mt-1.5 text-second text-encre-2">
+          {m.reponse.partie ? "Votre réponse est partie" : m.reponse.enSuspens ? "Votre réponse : envoi pas confirmé" : "Votre réponse est gardée"} : « {m.reponse.texte.slice(0, 120)}
+          {m.reponse.texte.length > 120 ? "…" : ""} »
+        </p>
+      )}
+      {!m.traitee && (
+        <div className="mt-2.5 flex flex-wrap gap-2">
+          {m.sorte === "question" && !m.reponse?.partie && !m.reponse?.enSuspens && (
+            <Bouton taille="compacte" icone={MessageCircle} onClick={() => setOuvert(true)}>
+              Répondre
+            </Bouton>
+          )}
+          {m.reponse?.enSuspens && (
+            <Bouton taille="compacte" enCours={enCours} onClick={confirmer}>
+              Oui, elle est partie
+            </Bouton>
+          )}
+          {tel && (
+            <BoutonLien href={`tel:${tel}`} icone={Phone} variante="secondaire" taille="compacte">
+              Appeler
+            </BoutonLien>
+          )}
+          <Bouton taille="compacte" variante="discret" enCours={enCours} onClick={traitee}>
+            Question traitée
+          </Bouton>
+        </div>
+      )}
+      <Panneau
+        ouvert={ouvert}
+        onFermer={() => setOuvert(false)}
+        verrouille={enCours}
+        titre="Répondre au client"
+        intro={ouvertes ? (email ? `Part par e-mail à ${email}, après votre appui.` : "Le client n'a pas d'e-mail connu : appelez-le.") : "L'envoi par e-mail des réponses attend votre accord : votre réponse est gardée ici. Pour l'instant, appelez le client ou répondez depuis votre messagerie."}
+      >
+        <div className="flex flex-col gap-3">
+          <p className="rounded-tuile bg-carte-2 px-4 py-3 text-second">« {m.texte} »</p>
+          <ZoneTexte label="Votre réponse" value={texte} maxLength={5000} onChange={(e) => setTexte(e.target.value)} data-autofocus />
+          {erreur && <p role="alert" className="text-second font-semibold text-erreur">{erreur}</p>}
+          {ouvertes && email ? (
+            <>
+              <Bouton large icone={Send} enCours={enCours} disabled={!texte.trim()} onClick={() => garder(true)}>
+                Envoyer la réponse
+              </Bouton>
+              <Bouton large variante="secondaire" disabled={enCours || !texte.trim()} onClick={() => garder(false)}>
+                La garder pour plus tard
+              </Bouton>
+            </>
+          ) : (
+            <>
+              <Bouton large enCours={enCours} disabled={!texte.trim()} onClick={() => garder(false)}>
+                Garder la réponse
+              </Bouton>
+              {email && (
+                <BoutonLien
+                  href={`mailto:${email}?subject=${encodeURIComponent("Votre question sur le devis")}&body=${encodeURIComponent(texte)}`}
+                  variante="secondaire"
+                  icone={Mail}
+                  large
+                >
+                  L&apos;écrire dans ma messagerie
+                </BoutonLien>
+              )}
+            </>
+          )}
+        </div>
+      </Panneau>
+    </div>
+  );
+}
+
 export function CarteChezLeClient({ devis, envoi, email, telephone }: { devis: DevisServeur; envoi: EnvoiServeur; email: string; telephone: string }) {
   if (!devis.sentAt) return null;
   const questions = envoi.messages;
@@ -412,7 +533,7 @@ export function CarteChezLeClient({ devis, envoi, email, telephone }: { devis: D
         {devis.nextActionOn && !devis.acceptedAt && devis.outcome !== "perdu" && (
           <li className="flex items-start gap-3">
             <Repeat aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-encre-2" />
-            <span>Relance prévue le {longDate(devis.nextActionOn)}{envoi.relance ? " : elle est prête" : ", préparée le matin même"}</span>
+            <span>Relance prévue le {longDate(devis.nextActionOn)}{envoi.relance ? " : elle est prête à relire" : ""}</span>
           </li>
         )}
       </ol>
@@ -420,25 +541,8 @@ export function CarteChezLeClient({ devis, envoi, email, telephone }: { devis: D
         <div className="border-t border-filet px-[18px] pt-3 pb-3">
           <p className="text-courant font-bold">{questions.length === 1 ? "Sa question" : `Ses ${questions.length} messages`}</p>
           {questions.slice(0, 3).map((m) => (
-            <div key={m.id} className="mt-2 rounded-tuile bg-carte-2 px-3.5 py-2.5 text-courant">
-              <p className="text-second text-encre-2">
-                {m.sorte === "nouvelle_version" ? "Demande une nouvelle version" : "Question"}, le {longDateTime(m.le)}
-              </p>
-              <p className="mt-0.5 [overflow-wrap:anywhere] whitespace-pre-line">« {m.texte} »</p>
-            </div>
+            <Question key={m.id} m={m} email={email} telephone={telephone} ouvertes={envoi.reponsesOuvertes} />
           ))}
-          <div className="mt-2.5 flex flex-wrap gap-2">
-            {email && (
-              <BoutonLien href={`mailto:${email}?subject=${encodeURIComponent(`Votre devis n° ${devis.numero}`)}`} icone={Mail} taille="compacte">
-                Répondre par e-mail
-              </BoutonLien>
-            )}
-            {(questions[0]?.telephone || telephone) && (
-              <BoutonLien href={`tel:${(questions[0]?.telephone || telephone).replace(/[^\d+]/g, "")}`} icone={Phone} variante="secondaire" taille="compacte">
-                Appeler
-              </BoutonLien>
-            )}
-          </div>
         </div>
       )}
     </Carte>
@@ -491,51 +595,41 @@ export function PanneauRelance({ ouvert, onFermer, relance, apres }: { ouvert: b
   );
 }
 
-/** « Abandonner ce devis (il sera classé perdu) », avec « Annuler » ; et « Le remettre en cours » pour un devis perdu. */
+/** Raisons proposées d'un appui (facultatives, internes : elles servent aux statistiques, le client ne les voit jamais). */
+export const RAISONS_ABANDON = ["Trop cher", "Pas de réponse", "Une autre entreprise", "Projet arrêté"] as const;
+
+/**
+ * « Abandonner ce devis (il sera classé perdu) », avec sa raison et « Annuler » (abandonnerUnDevisEnvoye, annulerLAbandonDuDevis :
+ * le devis reprend exactement son état d'avant) ; et « Le remettre en cours » pour un devis perdu et envoyé.
+ */
 export function useAbandon(devis: DevisServeur) {
   const router = useRouter();
   const montrer = useMessage();
   const [enCours, demarrer] = useTransition();
-  const champs = (outcome: string, prochaine: string | null) => {
-    const fd = new FormData();
-    fd.set("outcome", outcome);
-    fd.set("outcome_amount", devis.outcomeAmount != null ? String(devis.outcomeAmount) : "");
-    fd.set("outcome_note", devis.outcomeNote ?? "");
-    fd.set("next_action_on", prochaine ?? "");
-    return fd;
-  };
-  function abandonner(fini: () => void) {
+  function abandonner(raison: string | null, fini: () => void) {
     demarrer(async () => {
-      if (!devis.sentAt) {
-        const r = await abandonnerCeDevis(devis.id);
-        if (r.error) return montrer(r.error);
-        fini();
-        router.refresh();
-        montrer(r.message ?? "Devis abandonné : classé perdu.", {
-          annuler: async () => {
-            const u = await undoDismissReadyQuote(devis.id, r.avant?.outcome ?? null, r.avant?.date ?? null);
-            router.refresh();
-            return u;
-          },
-        });
-        return;
-      }
-      const r = await updateQuoteOutcome(devis.id, null, champs("perdu", null));
-      if (r?.error) return montrer(r.error);
+      const r = await abandonnerUnDevisEnvoye(devis.id, raison);
+      if (r.error || !r.avant) return montrer(r.error ?? "Abandon impossible. Réessayez.");
+      const avant = r.avant;
       fini();
       router.refresh();
-      montrer("Devis abandonné : classé perdu.", {
+      montrer(r.message ?? "Devis abandonné : classé perdu.", {
         annuler: async () => {
-          const u = await updateQuoteOutcome(devis.id, null, champs(devis.outcome ?? "devis", devis.nextActionOn));
+          const u = await annulerLAbandonDuDevis(devis.id, avant);
           router.refresh();
-          return u ?? undefined;
+          return u;
         },
       });
     });
   }
   function remettre() {
     demarrer(async () => {
-      const r = await updateQuoteOutcome(devis.id, null, champs("devis", null));
+      const fd = new FormData();
+      fd.set("outcome", "devis");
+      fd.set("outcome_amount", devis.outcomeAmount != null ? String(devis.outcomeAmount) : "");
+      fd.set("outcome_note", devis.outcomeNote ?? "");
+      fd.set("next_action_on", "");
+      const r = await updateQuoteOutcome(devis.id, null, fd);
       if (r?.error) return montrer(r.error);
       router.refresh();
       montrer("Le devis est de nouveau en cours.");

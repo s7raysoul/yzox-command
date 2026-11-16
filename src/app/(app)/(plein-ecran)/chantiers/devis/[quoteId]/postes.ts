@@ -133,6 +133,8 @@ export function aEnregistrer(postes: Poste[], client: Client, titre: string) {
     unit: p.unite.trim(),
     unit_price: p.prix.trim(),
     option: p.option,
+    // L'article de la bibliothèque choisi pendant la frappe : le serveur le rattache au poste (vérifié dans la bibliothèque).
+    item_id: p.depuisBibliotheque,
   });
   const champs = {
     title: titre.trim(),

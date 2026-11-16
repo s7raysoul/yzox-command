@@ -518,7 +518,7 @@ function ListeEtape({
     return <ListeNouveau jour={jour} lignes={lignes} total={c.etapes.nouveau} parNote={c.nouveauParNote} suite={suite} vide={<Vide etape={etape} page={page} />} />;
   }
   // Lot 5 : l'étape Devis est l'écran des devis, rangés par état (à finir, à relancer, envoyés), chacun ouvre son devis.
-  if (etape === "devis" && devis && devis.nombres.a_finir + devis.nombres.a_relancer + devis.nombres.envoye > 0) {
+  if (etape === "devis" && devis && (devis.erreur || devis.nombres.a_finir + devis.nombres.a_relancer + devis.nombres.envoye > 0)) {
     return (
       <>
         <ListeDevis jour={jour} devis={devis} offres={lignes.filter((l) => !l.devis && l.sousEtat === "offre_deposee")} />
