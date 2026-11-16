@@ -42,7 +42,7 @@ import { LignesADecider } from "../_aujourdhui/a-trier";
 import { EcartsEnBloc } from "./ecarter-sous-note";
 import { lireEcartsEnBloc, type EcartEnBloc } from "@/triage/sous-note";
 import { AutresListesTelephone, ColonneNouveau, LignesAutres, LignesSuivies, ListeNouveau, NombreEtape, RailChantiers, type SuiteNouveau } from "./listes";
-import { cleDemandee, EnTeteNouveau, lienNouveau as lienNouveauBrut, NOUVEAU_MAX, positionValable, pourDe, suiteNouveau as suiteNouveau_ } from "./en-tete-nouveau";
+import { cleDemandee, departDepuisNote, EnTeteNouveau, lienNouveau as lienNouveauBrut, noteDeDepart, NOUVEAU_MAX, positionValable, pourDe, suiteNouveau as suiteNouveau_ } from "./en-tete-nouveau";
 
 export const metadata: Metadata = { title: "Chantiers" };
 
@@ -55,6 +55,8 @@ type Recherche = {
   apres?: string | string[];
   /** Pour quelle liste vaut la position de l'adresse (pourDe). */
   pour?: string | string[];
+  /** Où commencer Nouveau, dit par la note (« 443 notés 4 » touché) : 4, 3, 2 (en dessous) ou « sans ». */
+  dn?: string | string[];
   etape?: string | string[];
   liste?: string | string[];
   etat?: string | string[];
@@ -139,13 +141,22 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   const noteMin = noteDemandee(un(recherche.note));
   // Après une clé de place (« Voir la suite » au-delà de 500 avis) : elle prime sur la position chiffrée.
   const apresCle = cleDemandee(un(recherche.apres));
-  const depart = apresCle ? 0 : departDemande(un(recherche.a));
+  const departLu = apresCle ? 0 : departDemande(un(recherche.a));
   // Une position de Nouveau (a, n, apres) prise dans une autre liste (autre entreprise, autre filtre : pastille touchée,
   // ?entreprise= changé) ne vaut rien ici : Nouveau repart du début, sans elle.
   const pour = pourDe(idChoisi, noteMin);
-  if (!autre && (etape === "nouveau" || !etapeDemandee) && !positionValable({ a: depart, apres: apresCle, n }, un(recherche.pour), pour)) {
+  const surNouveau = !autre && (etape === "nouveau" || !etapeDemandee);
+  if (surNouveau && !positionValable({ a: departLu, apres: apresCle, n }, un(recherche.pour), pour)) {
     redirect(lienNouveauBrut({ note: noteMin }, lien));
   }
+  // Une place dite par la note (« 443 notés 4 » touché) : changée en position d'après les nombres de ce moment, jamais
+  // d'après ceux de la page d'où vient le lien (des avis décidés entre-temps la décaleraient).
+  const dn = surNouveau && !apresCle && departLu === 0 ? noteDeDepart(un(recherche.dn)) : null;
+  const depart = dn
+    ? await lireChiffresDuJour(supabase, { entreprises: entreprisesLues })
+        .then((ch) => (ch.nouveauParNote ? departDepuisNote(ch.nouveauParNote, dn, noteMin) : 0))
+        .catch(() => 0)
+    : departLu;
   // Lot 13 : une lecture par liste, en parallèle, au lieu de tout le rail. Nouveau : ses 50 premiers avis (trié par note,
   // filtre et position de l'adresse) avec les nombres du jour ; Gardé à Signé sans les nombres (la base ne relit pas Nouveau).
   // Avec un filtre, les nombres sans filtre en plus (« 418 avis sous la note 3 ne sont pas affichés »).
@@ -245,19 +256,24 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   const suiteLue = lu && "nouveauSuite" in lu ? { suite: lu.nouveauSuite ?? false, cle: lu.nouveauSuiteCle ?? null } : { suite: false, cle: null };
   const resteNouveau = autre ? 0 : apresCle ? (suiteLue.suite ? null : 0) : Math.max(0, c.etapes.nouveau - depart - nouveauLu.length);
   // La page suivante : par la clé de place de la dernière ligne lue (suite par clé), jamais par un compte d'avis décidés.
+  const suivante = suiteNouveau_({ a: depart, apres: apresCle, n, lues: nouveauLu.length, suiteCle: suiteLue.cle });
   const suiteNouveau: SuiteNouveau =
     resteNouveau === null || resteNouveau > 0
       ? {
-          href: lienNouveauBrut({ note: noteMin, pour, ...suiteNouveau_({ a: depart, apres: apresCle, n, lues: nouveauLu.length, suiteCle: suiteLue.cle }) }, lien),
+          href: lienNouveauBrut({ note: noteMin, pour, ...suivante }, lien),
           reste: resteNouveau,
+          // Au-delà de 500 lignes, la suite repart d'une nouvelle clé : le début de la liste se replie (et se dit).
+          repli: Boolean(suivante.apres) && suivante.apres !== apresCle,
         }
       : null;
 
   return (
     // Une autre entreprise affichée : un état neuf (aucune ligne décidée d'avant ne reste tenue ni ne compte).
     <Decisions key={idChoisi ?? "toutes"} jour={jour} entreprises={entreprises} entrepriseChoisie={nomChoisi} idEntrepriseChoisie={idChoisi} envoisEnSuspens={suspens.parEntreprise}>
-      <div className="flex flex-col gap-3.5 lg:gap-5">
-        <header className="px-1 lg:px-0">
+      <div className="flex flex-col gap-2 lg:gap-5">
+        {/* Au téléphone, « Autres listes » tient sur la ligne du titre : une ligne de gagnée au-dessus de la liste. */}
+        <header className="flex items-start justify-between gap-3 px-1 lg:px-0">
+          <div className="min-w-0">
           <h1 className="text-titre">Chantiers</h1>
           {/* On sait toujours pour qui on regarde : l'entreprise choisie en haut, ou toutes. */}
           <p className="mt-0.5 text-courant text-encre-2">
@@ -271,12 +287,19 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
               "Toutes vos entreprises"
             )}
           </p>
+          </div>
+          <AutresListesTelephone
+            forme="pastille"
+            autres={autres.map((l) => ({ code: l.code, titre: l.titre, nombre: l.nombre, href: lienListe({ liste: l.code }, lien) }))}
+            choisie={autre}
+          />
         </header>
 
         {/* Le sélecteur : au téléphone et sur ordinateur moyen, toujours ; sur ordinateur large, seulement hors des étapes (les
             colonnes portent déjà les nombres). */}
         <div className={cn("flex flex-col gap-3 lg:max-w-[760px]", !autre && "xl:hidden")}>
-          <Carte as="div" className="py-1">
+          {/* py-1! : la carte a py-2 d'office ; ici, plus serrée (de la place pour deux lignes de liste au téléphone). */}
+          <Carte as="div" className="py-1!">
             <RailChantiers
               nombres={nombres}
               cles={ETAPES.map((e) => (autre ? [] : lignesDe(page, e.code).map((l) => l.cle)))}
@@ -296,7 +319,6 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
             noteMin={noteMin}
             depart={depart}
             reprise={Boolean(apresCle)}
-            pour={pour}
             entreprise={lien}
             choisie={(() => {
               const e = idChoisi ? entreprises.find((x) => x.id === idChoisi) : undefined;
@@ -349,7 +371,9 @@ function AutresListes({
     // Au téléphone : une seule ligne « Autres listes › » qui ouvre un panneau (et « Délai manqué » bien visible s'il compte).
     // Sur ordinateur : toutes les listes en pastilles, sur une ou deux lignes.
     <>
+    {/* Au téléphone, le bouton est sur la ligne du titre ; ici, la seule bande « Délai manqué » quand elle compte. */}
     <AutresListesTelephone
+      forme="bande"
       autres={autres.map((l) => ({ code: l.code, titre: l.titre, nombre: l.nombre, href: lienListe({ liste: l.code }, entreprise) }))}
       choisie={choisie}
       montrerManque={montrerManque}

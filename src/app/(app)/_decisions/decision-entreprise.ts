@@ -95,9 +95,17 @@ export function decisionDuChantier(ligne: Pick<LigneChantier, "decisions"> | nul
   };
 }
 
-/** « Toutes » : chaque décision en vigueur, pour qui (null : tout le chantier), dite en clair (« Écartée le 14 novembre »). */
-export function decisionsParEntreprise(ligne: Pick<LigneChantier, "decisions"> | null): { entreprise: string | null; texte: string }[] {
+/**
+ * « Toutes » : chaque décision en vigueur, pour qui, dite en clair (« Écartée le 14 novembre »). entreprise nulle : la ligne
+ * pour tout le chantier ; cochees : les seules entreprises pour qui elle vaut (un ancien « garder » qui ne retenait qu'elles),
+ * à nommer au lieu de « tout le groupe ».
+ */
+export function decisionsParEntreprise(ligne: Pick<LigneChantier, "decisions"> | null): { entreprise: string | null; cochees: string[]; texte: string }[] {
   return (ligne?.decisions ?? [])
     .filter(decisionEnPlace)
-    .map((d) => ({ entreprise: d.entreprise, texte: texteDecision({ decision: d.decision, decideLe: d.decideLe, jusquAu: d.jusquAu, auPermis: d.auPermis }) }));
+    .map((d) => ({
+      entreprise: d.entreprise,
+      cochees: d.entreprise === null && d.decision === "garder" ? d.cochees : [],
+      texte: texteDecision({ decision: d.decision, decideLe: d.decideLe, jusquAu: d.jusquAu, auPermis: d.auPermis }),
+    }));
 }

@@ -13,19 +13,44 @@ export const PAR_PAGE = 50;
 
 /** L'adresse de Nouveau avec son filtre, sa position et son nombre de lignes, l'entreprise du lien gardée. */
 export function lienNouveau(
-  { note, a = 0, apres = null, n = PAR_PAGE, pour = null }: { note: number | null; a?: number; apres?: string | null; n?: number; pour?: string | null },
+  {
+    note,
+    a = 0,
+    apres = null,
+    n = PAR_PAGE,
+    pour = null,
+    dn = null,
+  }: { note: number | null; a?: number; apres?: string | null; n?: number; pour?: string | null; dn?: NoteDeDepart | null },
   entreprise: string | null,
 ) {
   const p = new URLSearchParams({ etape: "nouveau" });
   if (note) p.set("note", String(note));
-  // Une clé de place (suite_cle) prime sur une position chiffrée : les deux ne vont pas ensemble.
+  // Une clé de place (suite_cle) prime sur une position chiffrée : les deux ne vont pas ensemble. Une note de départ (dn) est
+  // une place dite par la note : le serveur la change en position au moment de la lecture.
   if (apres) p.set("apres", apres);
+  else if (dn !== null) p.set("dn", String(dn));
   else if (a > 0) p.set("a", String(a));
   if (n > PAR_PAGE) p.set("n", String(n));
   // Une position (a, n, apres) ne vaut que pour la liste où elle a été prise : l'adresse dit laquelle (pourDe).
   if (pour && (apres || a > 0 || n > PAR_PAGE)) p.set("pour", pour);
   if (entreprise) p.set("entreprise", entreprise);
   return `/chantiers?${p.toString()}`;
+}
+
+/** Où commencer Nouveau, dit par la note : aux notés 4, 3, à ceux « en dessous » (2), ou aux avis pas encore notés. */
+export type NoteDeDepart = 4 | 3 | 2 | "sans";
+
+export function noteDeDepart(valeur: string | undefined): NoteDeDepart | null {
+  return valeur === "4" ? 4 : valeur === "3" ? 3 : valeur === "2" ? 2 : valeur === "sans" ? "sans" : null;
+}
+
+/**
+ * La position de départ d'une note de départ, d'après les nombres du jour lus au moment du clic (et non ceux de la page
+ * d'avant) : les avis mieux notés avant elle, dans la liste montrée (avec un filtre, seulement les notes qu'il garde).
+ */
+export function departDepuisNote(par: Record<NoteCle, number>, dn: NoteDeDepart, noteMin: number | null): number {
+  const gardee = (k: NoteCle) => !noteMin || Number(k) >= noteMin;
+  return NOTES.filter((k) => gardee(k) && (dn === "sans" || Number(k) > dn)).reduce((t, k) => t + par[k], 0);
 }
 
 /**
@@ -75,10 +100,10 @@ export function groupesParNote(par: Record<NoteCle, number>, sansNote: number) {
   const dessous = par["2"] + par["1"] + par["0"];
   const note = (n: number, k: number) => `noté${n > 1 ? "s" : ""} ${k}`;
   const groupes = [
-    { cle: "5", texte: notes(par["5"], 5), libelle: note(par["5"], 5), n: par["5"], noteMin: 5, depart: 0 },
-    { cle: "4", texte: notes(par["4"], 4), libelle: note(par["4"], 4), n: par["4"], noteMin: 4, depart: par["5"] },
-    { cle: "3", texte: notes(par["3"], 3), libelle: note(par["3"], 3), n: par["3"], noteMin: 3, depart: par["5"] + par["4"] },
-    { cle: "dessous", texte: `${dessous} en dessous`, libelle: "en dessous", n: dessous, noteMin: 0, depart: par["5"] + par["4"] + par["3"] },
+    { cle: "5", texte: notes(par["5"], 5), libelle: note(par["5"], 5), n: par["5"], noteMin: 5, depart: 0, dn: null as NoteDeDepart | null },
+    { cle: "4", texte: notes(par["4"], 4), libelle: note(par["4"], 4), n: par["4"], noteMin: 4, depart: par["5"], dn: 4 as NoteDeDepart | null },
+    { cle: "3", texte: notes(par["3"], 3), libelle: note(par["3"], 3), n: par["3"], noteMin: 3, depart: par["5"] + par["4"], dn: 3 as NoteDeDepart | null },
+    { cle: "dessous", texte: `${dessous} en dessous`, libelle: "en dessous", n: dessous, noteMin: 0, depart: par["5"] + par["4"] + par["3"], dn: 2 as NoteDeDepart | null },
   ];
   if (sansNote > 0) {
     groupes.push({
@@ -88,6 +113,7 @@ export function groupesParNote(par: Record<NoteCle, number>, sansNote: number) {
       n: sansNote,
       noteMin: -1,
       depart: par["5"] + par["4"] + par["3"] + dessous,
+      dn: "sans",
     });
   }
   return groupes;
@@ -112,15 +138,12 @@ export function EnTeteNouveau({
   entreprise,
   choisie,
   reprise = false,
-  pour,
 }: {
   chiffres: ChiffresDuJour;
   noteMin: 3 | 4 | null;
   depart: number;
   /** La liste reprend après une clé de place (« Voir la suite » au-delà de 500) : sa position n'est pas un nombre. */
   reprise?: boolean;
-  /** Pour quelle liste valent les positions de ses liens (pourDe). */
-  pour: string;
   entreprise: string | null;
   /** L'entreprise affichée (null : toutes) : « Écarter les avis notés 2 ou moins… » ne vaut que pour une entreprise. */
   choisie: EntrepriseDuGeste | null;
@@ -130,26 +153,25 @@ export function EnTeteNouveau({
   const groupes = groupesParNote(par, chiffres.nouveauSansNote);
   const caches = cachesParFiltre(par, noteMin);
   return (
-    <section aria-label="Nouveau par note" className="flex flex-col gap-2.5 px-1 lg:max-w-[760px] lg:px-0 xl:max-w-none">
+    <section aria-label="Nouveau par note" className="flex flex-col gap-1.5 px-1 lg:max-w-[760px] lg:px-0 xl:max-w-none">
       {/* Une rangée de cases (le nombre, puis « notés 5 ») : une seule ligne au téléphone, chaque case mène à sa part de la
           liste ; un groupe que le filtre cache est plus pâle et mène à la liste entière, à sa place. */}
       <ul className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${groupes.length}, minmax(0, 1fr))` }}>
         {groupes.map((g) => {
           const visible = !noteMin || g.noteMin >= noteMin || g.noteMin === -1;
-          // Avec un filtre, les avis sans note suivent directement les notes gardées.
-          const a = g.cle === "sans" && noteMin ? NOTES.filter((n) => Number(n) >= noteMin).reduce((t, n) => t + par[n], 0) : g.depart;
           const contenu = (
             <>
               <span className={cn("text-[17px] leading-tight font-bold tabular-nums", visible ? "text-encre" : "text-encre-2")}>{g.n}</span>
               <span className="text-second leading-tight text-encre-2">{g.libelle}</span>
             </>
           );
-          const forme = "flex min-h-14 flex-col items-center justify-center rounded-tuile px-1 py-1.5 text-center";
+          const forme = "flex min-h-12 flex-col items-center justify-center rounded-tuile px-1 py-1 text-center";
           return (
             <li key={g.cle} className="min-w-0">
               {g.n > 0 ? (
                 <Link
-                  href={lienNouveau({ note: visible ? noteMin : null, a, pour: visible ? pour : pour.replace(/~\d+$/, "~0") }, entreprise)}
+                  // La place se dit par la note (dn) : le serveur la recalcule au clic, d'après les nombres de ce moment.
+                  href={lienNouveau({ note: visible ? noteMin : null, dn: g.dn }, entreprise)}
                   aria-label={`${g.texte}${visible ? "" : " (cachés par le filtre)"}`}
                   className={cn(forme, visible ? "bg-carte shadow-carte hover:bg-carte-2" : "shadow-[inset_0_0_0_1.5px_var(--filet)]")}
                 >
@@ -164,7 +186,9 @@ export function EnTeteNouveau({
           );
         })}
       </ul>
-      <nav aria-label="Filtre de note" className="flex flex-wrap items-center gap-2">
+      {/* Le filtre et le geste en bloc sur une même ligne (une ligne de gagnée au téléphone). */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <nav aria-label="Filtre de note" className="flex flex-wrap items-center gap-1.5 sm:gap-2">
         {FILTRES.map((f) => {
           const pris = f.note === noteMin;
           return (
@@ -173,7 +197,8 @@ export function EnTeteNouveau({
               href={lienNouveau({ note: f.note }, entreprise)}
               aria-current={pris ? "page" : undefined}
               className={cn(
-                "inline-flex min-h-12 items-center rounded-full px-4 text-[15px] font-semibold whitespace-nowrap",
+                // Au téléphone, plus serrées : le filtre et « Écarter… » tiennent sur une ligne à 390 px.
+                "inline-flex min-h-12 items-center rounded-full px-3 text-[15px] font-semibold whitespace-nowrap sm:px-4",
                 pris ? "bg-encre text-fond" : "text-encre shadow-[inset_0_0_0_1.5px_var(--filet-fort)] hover:bg-carte",
               )}
             >
@@ -182,8 +207,9 @@ export function EnTeteNouveau({
           );
         })}
       </nav>
-      {/* Étape 2 : discret, sous le filtre. En « Toutes », le panneau demande de choisir une entreprise. */}
+      {/* Étape 2 : discret, à côté du filtre. En « Toutes », le panneau demande de choisir une entreprise. */}
       {chiffres.etapes.nouveau > 0 && <EcarterSousNote key={choisie?.id ?? "toutes"} choisie={choisie} />}
+      </div>
       {noteMin && caches > 0 && (
         // Un filtre n'a rien d'urgent : ton neutre, et « Tout voir » à côté (ou dessous au téléphone), sans point qui traîne.
         <p role="status" className="flex flex-wrap items-center justify-between gap-x-3 rounded-tuile bg-carte px-3.5 py-1 text-courant font-semibold text-encre shadow-carte">
@@ -195,7 +221,7 @@ export function EnTeteNouveau({
       )}
       {(depart > 0 || reprise) && (
         <p className="flex flex-wrap items-center gap-x-3 text-courant text-encre-2">
-          <span>{reprise ? "La liste reprend après les avis déjà vus" : `La liste commence au ${depart + 1}e avis`}</span>
+          <span>{reprise ? "Début de la liste replié" : `La liste commence au ${depart + 1}e avis`}</span>
           <Link href={lienNouveau({ note: noteMin }, entreprise)} className="inline-flex min-h-12 items-center font-bold text-action-texte underline-offset-4 hover:underline">
             Revenir au début
           </Link>

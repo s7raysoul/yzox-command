@@ -108,7 +108,9 @@ test("page d'un chantier en « Toutes » : la décision vient de decisions[] (re
     decided_at: "2026-11-12T09:30:00Z",
     company_ids: ["carrelage"],
   });
-  assert.deepEqual(decisionsParEntreprise(ecarte), [{ entreprise: "carrelage", texte: "Écartée le 12 novembre" }]);
+  assert.deepEqual(decisionsParEntreprise(ecarte), [{ entreprise: "carrelage", cochees: [], texte: "Écartée le 12 novembre" }]);
+  // Un ancien « garder » pour tout le chantier qui ne retenait que des cochées : elles sont nommées, pas « tout le groupe ».
+  assert.deepEqual(decisionsParEntreprise({ decisions: [decision(null, "garder", { cochees: ["carrelage", "chauffage"] })] })[0].cochees, ["carrelage", "chauffage"]);
   // Gardé dès qu'une entreprise garde, pour celles qui gardent.
   const mixte = { decisions: [decision("carrelage", "ecarter"), decision("chauffage", "garder"), decision("platrerie", "garder")] };
   assert.deepEqual(decisionDuChantier(mixte)?.company_ids, ["chauffage", "platrerie"]);

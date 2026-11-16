@@ -93,12 +93,13 @@ export function LigneADecider({
         )}
       </div>
       <div id={`${id}-d`}>
-        {objet && <p className="mt-0.5 line-clamp-2 text-second text-encre-2">{objet}</p>}
-        {precision && <p className="mt-1 text-second text-encre">{precision}</p>}
+        {/* Avec une précision (la raison de la note), l'objet tient sur une ligne au téléphone : deux avis visibles à 390. */}
+        {objet && <p className={cn("mt-0.5 text-second text-encre-2", precision ? "line-clamp-1 sm:line-clamp-2" : "line-clamp-2")}>{objet}</p>}
+        {precision && <p className="mt-0.5 text-second text-encre">{precision}</p>}
       </div>
       {/* Une fois décidée, les entreprises gardent une largeur lisible : faute de place (colonne étroite, « Gardé » et
           « Changer »), l'état passe à la ligne au lieu d'écraser le nom en lettres empilées. */}
-      <div className={cn("mt-1.5 flex min-h-12 items-center justify-between gap-x-3 gap-y-1", decision && "flex-wrap")}>
+      <div className={cn("mt-1 flex min-h-12 items-center justify-between gap-x-3 gap-y-1", decision && "flex-wrap")}>
         <span className={cn("text-second font-semibold text-encre", decision ? "min-w-[9rem] flex-1 [overflow-wrap:break-word]" : "min-w-0 [overflow-wrap:break-word]")}>{entreprises}</span>
         <span className="relative z-10 flex shrink-0 items-center gap-2">
           {decision ? (

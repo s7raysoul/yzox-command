@@ -132,8 +132,10 @@ export function EcarterSousNote({ choisie }: { choisie: EntrepriseDuGeste | null
   const lettres = compte?.brouillons ?? 0;
   return (
     <>
-      <Bouton variante="discret" taille="compacte" icone={FileX} onClick={ouvrir} className="self-start px-2">
-        Écarter les avis {texteSeuil(SEUIL_ANNONCE)}…
+      {/* Au téléphone, « Écarter… » tient à côté du filtre ; le nom entier est lu partout et visible sur plus grand écran. */}
+      <Bouton variante="discret" taille="compacte" icone={FileX} onClick={ouvrir} aria-label={`Écarter les avis ${texteSeuil(SEUIL_ANNONCE)}…`} className="px-1.5 sm:px-2 [&_svg]:size-[18px]">
+        <span className="sm:hidden">Écarter…</span>
+        <span className="hidden sm:inline">Écarter les avis {texteSeuil(SEUIL_ANNONCE)}…</span>
       </Bouton>
       <Panneau
         ouvert={ouvert}

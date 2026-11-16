@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NOUVEAU_MAX, cachesParFiltre, cleDemandee, groupesParNote, lienNouveau, positionValable, pourDe, suiteNouveau } from "./en-tete-nouveau";
+import { NOUVEAU_MAX, cachesParFiltre, cleDemandee, departDepuisNote, groupesParNote, lienNouveau, noteDeDepart, positionValable, pourDe, suiteNouveau } from "./en-tete-nouveau";
 
 // En-tête de Nouveau (lot 13) : chaque nombre mène à sa part de la liste triée par note, et le filtre dit ce qu'il cache.
 
@@ -11,7 +11,7 @@ test("les groupes par note : leur nombre et leur place dans la liste ; la somme 
   assert.deepEqual(g.map((x) => [x.texte, x.depart]), [["456 notés 5", 0], ["443 notés 4", 456], ["80 notés 3", 899], ["338 en dessous", 979]]);
   assert.equal(g.reduce((t, x) => t + x.n, 0), 1317);
   assert.equal(groupesParNote({ ...par, "5": 1 }, 2)[0].texte, "1 noté 5");
-  assert.deepEqual(groupesParNote(par, 2).at(-1), { cle: "sans", texte: "2 pas encore notés", libelle: "pas notés", n: 2, noteMin: -1, depart: 1317 });
+  assert.deepEqual(groupesParNote(par, 2).at(-1), { cle: "sans", texte: "2 pas encore notés", libelle: "pas notés", n: 2, noteMin: -1, depart: 1317, dn: "sans" });
   assert.deepEqual(g.map((x) => x.libelle), ["notés 5", "notés 4", "notés 3", "en dessous"]);
 });
 
@@ -90,4 +90,17 @@ test("une position de Nouveau ne vaut que pour sa liste : une autre entreprise o
   assert.equal(positionValable({ a: 0, apres: null, n: 50 }, undefined, carrelage), true, "sans position, rien à vérifier");
   assert.equal(lienNouveau({ note: null, apres: "djF8LTV8", pour: carrelage }, null), `/chantiers?etape=nouveau&apres=djF8LTV8&${new URLSearchParams({ pour: carrelage })}`);
   assert.equal(lienNouveau({ note: null, pour: carrelage }, null), "/chantiers?etape=nouveau", "pas de « pour » sans position");
+});
+
+test("les liens de l'en-tête disent la place par la note : la position se recalcule au clic, d'après les nombres de ce moment", () => {
+  assert.deepEqual(groupesParNote(par, 0).map((g) => g.dn), [null, 4, 3, 2]);
+  assert.equal(lienNouveau({ note: null, dn: 4 }, null), "/chantiers?etape=nouveau&dn=4");
+  assert.deepEqual(["4", "3", "2", "sans", "9", undefined].map(noteDeDepart), [4, 3, 2, "sans", null, null]);
+  assert.equal(departDepuisNote(par, 4, null), 456);
+  assert.equal(departDepuisNote(par, 2, null), 979);
+  assert.equal(departDepuisNote(par, "sans", null), 1317);
+  // Des avis notés 5 décidés entre-temps : la place des « notés 4 » suit (le lien ne porte plus de nombre figé).
+  assert.equal(departDepuisNote({ ...par, "5": 450 }, 4, null), 450);
+  // Avec le filtre « 4 et 5 », les avis sans note suivent directement les notés 4.
+  assert.equal(departDepuisNote(par, "sans", 4), 899);
 });

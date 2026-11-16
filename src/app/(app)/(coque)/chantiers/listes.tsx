@@ -2,7 +2,7 @@
 
 import { ChevronRight, RotateCcw } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { actionGarde, aRendre, bannieresGarde, echeanceLigne, etatContacte, besoinFiche, etatDevis, lienChantier, lignesDevis, nomDevis, nomLigne, RAISONS_ECART, type AutreListe } from "@/chantiers/chantiers";
 import { texteEnvoi } from "@/offers/texte-envoi";
 import type { EtatsEnvoi } from "@/chantiers/envois-suspens";
@@ -235,7 +235,32 @@ export function RailChantiers({
  * 500 lignes, puis la clé de place de la dernière ligne lue). reste : avis après ceux montrés ; null quand la position n'est
  * pas un nombre (liste reprise après une clé).
  */
-export type SuiteNouveau = { href: string; reste: number | null } | null;
+export type SuiteNouveau = { href: string; reste: number | null; repli?: boolean } | null;
+
+/** Repère posé au clic sur un « Voir la suite » qui replie le début de la liste : la page suivante s'ouvre sur ses avis. */
+const CLE_REPLI = "chantiers:nouveau-repli";
+
+/** « Voir la suite » qui replie : retenir qu'on arrive par là (le stockage peut manquer : rien ne casse). */
+function poserRepli() {
+  try {
+    sessionStorage.setItem(CLE_REPLI, "1");
+  } catch {}
+}
+
+/**
+ * Arrivée par un « Voir la suite » qui a replié le début de la liste (au-delà de 500 avis) : la carte s'ouvre sur ses
+ * nouveaux avis, en haut de l'écran, au lieu d'un saut de position. Le retour par l'historique n'est pas touché.
+ */
+function useArriveeApresRepli(id: string) {
+  useEffect(() => {
+    let arrive = false;
+    try {
+      arrive = sessionStorage.getItem(CLE_REPLI) === "1";
+      sessionStorage.removeItem(CLE_REPLI);
+    } catch {}
+    if (arrive) document.getElementById(id)?.scrollIntoView({ block: "start" });
+  }, [id]);
+}
 
 /** « Voir la suite (50 de plus sur 1 267) » ; sans nombre connu, « Voir la suite (50 de plus) ». */
 function texteSuiteNouveau(reste: number | null, avecTotal: boolean) {
@@ -265,14 +290,16 @@ export function ListeNouveau({
   vide: React.ReactNode;
 }) {
   const { affichees, tenues } = useDecisions();
+  useArriveeApresRepli("liste-nouveau");
   const vues = affichees(lignes, "toutes", "trier");
   if (total === 0 && vues.length === 0) return vide;
   const compte = total - lignes.filter((l) => tenues.has(l.cle)).length;
   return (
-    <Carte titre="Nouveau" compteur={compte}>
+    // Au téléphone, la carte commence plus près de son titre : deux lignes de liste visibles sans défiler (390 × 844).
+    <Carte id="liste-nouveau" titre="Nouveau" compteur={compte} className="max-lg:pt-1! scroll-mt-4">
       <LignesADecider jour={jour} lignes={lignes} max="toutes" liste="trier" avecDelai={false} groupes="note" parNote={parNote} depuis="chantiers:nouveau" />
       {suite && (
-        <LienCarte href={suite.href} replace scroll={false}>
+        <LienCarte href={suite.href} replace scroll={false} onClick={suite.repli ? poserRepli : undefined}>
           {texteSuiteNouveau(suite.reste, true)}
         </LienCarte>
       )}
@@ -365,26 +392,38 @@ export function AutresListesTelephone({
   autres,
   choisie,
   montrerManque = true,
+  forme = "complet",
 }: {
   autres: { code: AutreListe; titre: string; nombre: number; href: string }[];
   choisie: AutreListe | null;
   /** « Délai manqué : N » en bande : seulement sur Nouveau et Gardé. */
   montrerManque?: boolean;
+  /**
+   * « pastille » : le seul bouton, à sa largeur, sur la ligne du titre (gagne une ligne au-dessus de la liste) ; « bande » : la
+   * seule bande « Délai manqué » quand elle compte ; « complet » : les deux, l'un sous l'autre.
+   */
+  forme?: "complet" | "pastille" | "bande";
 }) {
   const [ouvert, setOuvert] = useState(false);
   const prise = autres.find((l) => l.code === choisie);
   const manque = montrerManque ? autres.find((l) => l.code === "delai_passe" && l.nombre > 0 && l.code !== choisie) : undefined;
+  if (forme === "bande" && !manque) return null;
   return (
-    <div className="flex flex-col gap-2 lg:hidden">
-      <button
-        type="button"
-        onClick={() => setOuvert(true)}
-        className="flex min-h-12 w-full items-center gap-2 rounded-full px-4 text-left text-[15px] font-semibold text-encre shadow-[inset_0_0_0_1.5px_var(--filet-fort)] hover:bg-carte"
-      >
-        <span className="min-w-0 flex-1">{prise ? `Autres listes : ${prise.titre} (${prise.nombre})` : "Autres listes"}</span>
-        <ChevronRight aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
-      </button>
-      {manque && (
+    <div className={cn("flex flex-col gap-2 lg:hidden", forme === "pastille" && "shrink-0")}>
+      {forme !== "bande" && (
+        <button
+          type="button"
+          onClick={() => setOuvert(true)}
+          className={cn(
+            "flex min-h-12 items-center gap-2 rounded-full px-4 text-left text-[15px] font-semibold text-encre shadow-[inset_0_0_0_1.5px_var(--filet-fort)] hover:bg-carte",
+            forme === "pastille" ? "max-w-[11rem]" : "w-full",
+          )}
+        >
+          <span className="min-w-0 flex-1 truncate">{prise ? `Autres listes : ${prise.titre} (${prise.nombre})` : "Autres listes"}</span>
+          <ChevronRight aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
+        </button>
+      )}
+      {forme !== "pastille" && manque && (
         <Link href={manque.href} className="flex min-h-12 items-center gap-2 rounded-full bg-presse-fond px-4 text-[15px] font-bold text-presse">
           {`${manque.titre} : ${manque.nombre}`}
           <ChevronRight aria-hidden className="ml-auto size-5 shrink-0 stroke-2" />

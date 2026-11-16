@@ -893,6 +893,11 @@ function DetailsAvis({ fiche, offre, jour, projectId }: { fiche: Fiche; offre: b
   );
 }
 
+/** « Carrelage », « Carrelage et Chauffage », « Carrelage, Chauffage et Plâtrerie ». */
+function listeDesNoms(n: string[]) {
+  return n.length <= 1 ? (n[0] ?? "") : `${n.slice(0, -1).join(", ")} et ${n[n.length - 1]}`;
+}
+
 /** La décision enregistrée (qui la défait : « Remettre à trier » ; un chantier écarté ou reporté le fait par la barre). */
 function Decision({
   d,
@@ -905,7 +910,7 @@ function Decision({
 }: {
   d: NonNullable<Fiche["decision"]> | DecisionDuChantier;
   /** « Toutes » : la décision de chaque entreprise (tout le chantier : entreprise nulle) ; vide avec une entreprise choisie. */
-  parEntreprise: { entreprise: string | null; texte: string }[];
+  parEntreprise: { entreprise: string | null; cochees: string[]; texte: string }[];
   noms: Map<string, string>;
   ligne: LigneChantier;
   jour: string;
@@ -925,10 +930,12 @@ function Decision({
     <Carte titre="Décision">
       <div className="flex flex-col gap-2 px-[18px] pb-3">
         {/* « Toutes » avec des décisions par entreprise : chacune dite (jamais « pas trié » quand une seule a décidé). */}
-        {parEntreprise.length > 1 || (parEntreprise.length === 1 && parEntreprise[0].entreprise) ? (
+        {parEntreprise.length > 1 || (parEntreprise.length === 1 && (parEntreprise[0].entreprise || parEntreprise[0].cochees.length > 0)) ? (
           <ul className="flex flex-col gap-1 text-courant text-encre">
             {parEntreprise.map((x, i) => (
-              <li key={`${x.entreprise ?? "tout"}-${i}`}>{`${x.entreprise ? (noms.get(x.entreprise) ?? "Une entreprise") : "Tout le groupe"} : ${x.texte}`}</li>
+              <li key={`${x.entreprise ?? "tout"}-${i}`}>
+                {`${x.entreprise ? (noms.get(x.entreprise) ?? "Une entreprise") : x.cochees.length > 0 ? listeDesNoms(x.cochees.map((c) => noms.get(c) ?? "une entreprise")) : "Tout le groupe"} : ${x.texte}`}
+              </li>
             ))}
           </ul>
         ) : (

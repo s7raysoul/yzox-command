@@ -153,7 +153,11 @@ export function LignesADecider({
     return (
       // Titre de groupe et ligne côte à côte (pas d'enveloppe) : au clavier, après ✕ ou ✓, le focus trouve la ligne voisine.
       <Fragment key={ligne.cle}>
-        {titreGroupe && <SousTitreGroupe ton={titreGroupe.presse ? "presse" : "normal"}>{titreGroupe.texte}</SousTitreGroupe>}
+        {titreGroupe && (
+          <SousTitreGroupe ton={titreGroupe.presse ? "presse" : "normal"} className={groupes === "note" ? "pt-1!" : undefined}>
+            {titreGroupe.texte}
+          </SousTitreGroupe>
+        )}
         {corps}
       </Fragment>
     );
