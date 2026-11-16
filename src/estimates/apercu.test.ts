@@ -366,3 +366,8 @@ test("S-a (rel7 t3, N et N2) : « Fourniture | Pose » sous l'en-tête (texte so
   const ht = await remplir(F(entete() + ligne(2, texte("E2", "HT") + texte("F2", "CHF/u")) + posteF(3, formule("F3", "C3*E3"))));
   assert.deepEqual(ht.r.mis.map((m) => m.case), ["E3"]);
 });
+
+test("S-c : un prix saisi repris d'un chiffrage précédent est écrit et sort dans « à vérifier »", async () => {
+  const { r } = await remplir(F(entete() + poste(2)), (p) => ({ unit_price: 41, edited: true, prix_repris: true, item_unit: p.unit }));
+  assert.deepEqual(r.mis.map((m) => [m.case, m.prix, m.aVerifier]), [["E2", 41, "Repris d'un chiffrage précédent."]]);
+});
