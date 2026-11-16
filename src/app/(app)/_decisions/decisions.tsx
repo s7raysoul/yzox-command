@@ -771,7 +771,8 @@ export function Decisions({
           <>
             {/* Une seule phrase vraie : pour qui vaut l'écart (l'entreprise choisie seule, sinon tout le groupe). */}
             <span className="block font-semibold text-encre">{pourQuiEcart}</span>
-            {titreEcarte && <span className="line-clamp-2 block font-semibold text-encre">{titreEcarte}</span>}
+            {/* Le chantier, en texte normal : la portée, en gras, se lit seule d'abord. */}
+            {titreEcarte && <span className="mt-0.5 line-clamp-2 block text-encre">{titreEcarte}</span>}
             <span className="block">{`La raison aide à mieux trier les prochains.${avisPartage}`}</span>
           </>
         }
