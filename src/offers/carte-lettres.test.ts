@@ -422,7 +422,7 @@ test("carte complète et lettre au format réel de l'IA (« [Nom du signataire] 
 const crochetsDe = (t: string) => passagesACompleter(t).map((m) => m.jeton);
 
 
-test("rel6 : les onze phrases d'un tiers (relecture du 16.11.2026) restent à compléter avec la liste fermée", () => {
+test("rel6 : neuf phrases d'un tiers (relecture du 16.11.2026) restent à compléter avec la liste fermée", () => {
   const t = (champ: "localite" | "email" | "telephone", avant: string) => champCarteDuTrou({ champ_fiche: champ, zone: "corps" }, avant, ["Essai Carrelages"]);
   for (const [champ, avant] of [
     ["localite", "Votre fournisseur actuel, établi à "],
@@ -439,23 +439,22 @@ test("rel6 : les onze phrases d'un tiers (relecture du 16.11.2026) restent à co
   }
 });
 
-// « nous joindre au » et « nous appeler au » sont dans la liste fermée de la base (20261116190000) : la base relie ces deux
-// phrases au téléphone, et le code la suit sans rien ajouter. Elles restent à vérifier : elles attendent la règle resserrée de
-// la base (sujet de la phrase), pas une règle de plus ici.
-test("rel6 : « Votre voisin souhaite nous joindre au », « Votre locataire peut nous appeler au » restent à compléter", { todo: "règle resserrée de la base attendue" }, () => {
+// « nous joindre au [téléphone] », « nous appeler au [téléphone] » : le numéro de l'entreprise, quel que soit le sujet de la
+// phrase (décision de l'orchestrateur, confirmée par le relecteur, 16.11.2026).
+test("« Votre voisin souhaite nous joindre au », « Votre locataire peut nous appeler au » : le téléphone de l'entreprise", () => {
   const t = (avant: string) => champCarteDuTrou({ champ_fiche: "telephone", zone: "corps" }, avant);
-  assert.equal(t("Votre voisin souhaite nous joindre au "), null);
-  assert.equal(t("Votre locataire peut nous appeler au "), null);
+  assert.equal(t("Votre voisin souhaite nous joindre au "), "telephone");
+  assert.equal(t("Votre locataire peut nous appeler au "), "telephone");
 });
 
 // Point 12 (designer, étape 8) : le report de la carte ne touche pas une lettre « jamais touchée » qui sera réécrite au
 // « Garder » (chantier pas gardé pour l'entreprise), ni pendant sa réécriture ; sinon il se fait comme avant.
-function clientGarder(lettre: Record<string, unknown>, { garde, reecriture }: { garde: boolean; reecriture: boolean }) {
+function clientGarder(lettre: Record<string, unknown>, { garde, reecriture, vieille = false }: { garde: boolean; reecriture: boolean; vieille?: boolean }) {
   const tables: Record<string, Record<string, unknown>[]> = {
     offer_drafts: [lettre],
     companies: [{ id: "c1", ...CARTE }],
     project_company_triage: garde ? [{ project_id: "p1", company_id: "c1", decision: "garder", cochees: [] }] : [],
-    jobs: reecriture ? [{ type: "draft", status: "queued", payload: { projectId: "p1", companyId: "c1", reecrire: true } }] : [],
+    jobs: reecriture ? [{ type: "draft", status: "queued", payload: { projectId: "p1", companyId: "c1", reecrire: true }, created_at: new Date(Date.now() - (vieille ? 3600_000 : 60_000)).toISOString(), started_at: null }] : [],
   };
   const ecrits: unknown[] = [];
   return {
@@ -517,6 +516,9 @@ test("point 12 : chantier gardé, réécriture en file → le report attend ; ga
   const enCours = clientGarder(jamaisTouchee(), { garde: true, reecriture: true });
   const r1 = await reporterCarteDansLettres(enCours.client, { draftId: "d1" });
   assert.deepEqual([r1.total, r1.enAttente], [0, [{ draftId: "d1", raison: "reecriture_en_cours" }]]);
+  // Une réécriture restée en file plus de 20 minutes (fonction coupée) : le report ne l'attend plus.
+  const bloquee = clientGarder(jamaisTouchee(), { garde: true, reecriture: true, vieille: true });
+  assert.equal((await reporterCarteDansLettres(bloquee.client, { draftId: "d1" })).total, 8);
   const garde = clientGarder(jamaisTouchee(), { garde: true, reecriture: false });
   assert.equal((await reporterCarteDansLettres(garde.client, { draftId: "d1" })).total, 8);
   const touchee = clientGarder({ ...jamaisTouchee(), updated_at: "2026-11-11T08:00:00.000000+00:00" }, { garde: false, reecriture: false });
