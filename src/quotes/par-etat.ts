@@ -73,6 +73,8 @@ export type LigneDevis = {
   signeLe: string | null;
   signePar: string | null;
   perduLe: string | null;
+  /** Raison de l'abandon (quotes.lost_reason, interne, jamais chez le client) ; nulle ailleurs ou sans raison. */
+  raisonPerte: string | null;
 };
 
 export type DevisParEtat = {
@@ -86,7 +88,7 @@ export type DevisParEtat = {
 };
 
 const COLONNES =
-  "id, company_id, number, title, client_name, client_address, status, created_at, updated_at, version, positions, total, sent_at, sent_version, sent_channel, outcome, outcome_updated_at, outcome_amount, accepted_at, accepted_version, accepted_name, accepted_net, accepted_gross, next_action_on, first_viewed_at, discount_kind, discount_value, cash_discount_percent, cash_discount_days, projects(commune)" as const;
+  "id, company_id, number, title, client_name, client_address, status, created_at, updated_at, version, positions, total, sent_at, sent_version, sent_channel, outcome, outcome_updated_at, outcome_amount, accepted_at, accepted_version, accepted_name, accepted_net, accepted_gross, next_action_on, first_viewed_at, lost_reason, discount_kind, discount_value, cash_discount_percent, cash_discount_days, projects(commune)" as const;
 
 // Localité d'une adresse « Chemin des Vignes 4, 2022 Bevaix » (comme la page du client).
 const LOCALITE = /(?:^|[\s,])(?:CH-)?[1-9]\d{3}\s+([^,\n]+)$/;
@@ -185,6 +187,7 @@ export async function lireLesDevisParEtat(
       signeLe: etat === "signe" ? (q.accepted_at ?? q.outcome_updated_at) : null,
       signePar: etat === "signe" ? q.accepted_name : null,
       perduLe: etat === "perdu" ? q.outcome_updated_at : null,
+      raisonPerte: etat === "perdu" ? q.lost_reason?.trim() || null : null,
     });
   }
   trier(listes);

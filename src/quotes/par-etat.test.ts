@@ -54,7 +54,7 @@ const devis = (id: string, companyId: string, plus: Ligne = {}): Ligne => ({
   id, company_id: companyId, number: `2026-00${id.slice(-1)}`, title: "Balcons (Essai).", client_name: "(Essai) Client -", client_address: "2525 Le Landeron",
   status: "done", created_at: "2026-11-01T10:00:00Z", version: 1, positions: [poste(100)], total: 1000, sent_at: null, sent_version: null, sent_channel: null,
   outcome: null, outcome_updated_at: null, outcome_amount: null, accepted_at: null, accepted_version: null, accepted_name: null, accepted_net: null, accepted_gross: null,
-  next_action_on: null, first_viewed_at: null, discount_kind: null, discount_value: null, cash_discount_percent: null, cash_discount_days: null, projects: null, ...plus,
+  next_action_on: null, first_viewed_at: null, lost_reason: null, discount_kind: null, discount_value: null, cash_discount_percent: null, cash_discount_days: null, projects: null, ...plus,
 });
 
 test("lecture par état : listes et nombres d'une seule lecture, par entreprise ou toutes, sans rien écrire", async () => {
@@ -67,7 +67,7 @@ test("lecture par état : listes et nombres d'une seule lecture, par entreprise 
       devis("q2", C1, { ...sent, next_action_on: "2026-11-15", first_viewed_at: "2026-11-11T10:00:00Z" }),
       devis("q3", C1, { ...sent, next_action_on: "2026-11-30", projects: { commune: "Corcelles (Essai)" } }),
       devis("q4", C2, { ...sent, outcome: "gagne", accepted_at: "2026-11-12T10:00:00Z", accepted_version: 1, accepted_name: "(Essai) Client", accepted_net: 1000, accepted_gross: 1081.0 }),
-      devis("q5", C2, { outcome: "perdu", outcome_updated_at: "2026-11-13T10:00:00Z" }),
+      devis("q5", C2, { outcome: "perdu", outcome_updated_at: "2026-11-13T10:00:00Z", lost_reason: "Le client a choisi un autre carreleur (Essai)" }),
       devis("q6", C2, { ...sent, version: 2 }),
       devis("q7", C2, { ...sent }),
     ],
@@ -86,6 +86,9 @@ test("lecture par état : listes et nombres d'une seule lecture, par entreprise 
   assert.deepEqual([q3.id, q3.titre, q3.client, q3.lieu, q3.questions, q3.montantTTC], ["q3", "Balcons (Essai)", "(Essai) Client", "Corcelles (Essai)", 2, 1081]);
   assert.equal(r.listes.a_relancer[0].lieu, "Le Landeron");
   assert.deepEqual([r.listes.signe[0].signePar, r.listes.signe[0].montantTTC], ["(Essai) Client", 1081]);
+  // La raison d'un abandon est rendue avec le devis perdu (et seulement lui).
+  assert.equal(r.listes.perdu[0].raisonPerte, "Le client a choisi un autre carreleur (Essai)");
+  assert.equal(r.listes.envoye[0].raisonPerte, null);
 
   const seule = await lireLesDevisParEtat(fausseBase(tables).client, { companyId: C1, maintenant: new Date("2026-11-17T09:00:00Z") });
   assert.deepEqual(seule.nombres, { a_finir: 1, a_relancer: 1, envoye: 1, signe: 0, perdu: 0, questions: 1, envoisAConfirmer: 0 });
