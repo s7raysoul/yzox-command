@@ -15,3 +15,29 @@ export function texteOui(lignesAlerte: readonly number[]): string {
   const l = [...new Set(lignesAlerte)].sort((a, b) => a - b);
   return `J'ai regardé ${l.length > 1 ? "les lignes" : "la ligne"} ${liste(l)} : oui, c'est la bonne colonne`;
 }
+
+/** Une série de prix gardée, telle que « Choisir la série » la montre. */
+export type SerieVue = { id: string; deposeeLe: string; lisible: boolean; remplissable: boolean; raison: string | null; choisie: boolean; chiffree: boolean };
+
+/**
+ * Ce que dit une série sous son nom (étape 14, G1) : « Reçue le 16 nov. · la plus récente · celle du chiffrage affiché » ; et
+ * un mot simple pour ce que l'application peut en faire (« Ses prix peuvent être remplis par l'application »), ou sa raison.
+ */
+export function texteSerie(s: SerieVue, toutes: readonly SerieVue[], dateCourte: (iso: string) => string | null): { quand: string; quoi: string } {
+  const lisibles = toutes.filter((x) => x.lisible);
+  const plusRecente = lisibles.length > 1 && lisibles.every((x) => x.id === s.id || Date.parse(x.deposeeLe) < Date.parse(s.deposeeLe));
+  const quand = [
+    dateCourte(s.deposeeLe) ? `Reçue le ${dateCourte(s.deposeeLe)}` : null,
+    plusRecente ? "la plus récente" : null,
+    s.chiffree ? "celle du chiffrage affiché" : null,
+    s.choisie ? "choisie pour cette entreprise" : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const quoi = !s.lisible
+    ? (s.raison ?? "L'application ne peut pas la lire.")
+    : s.remplissable
+      ? "Ses prix peuvent être remplis par l'application."
+      : `L'application la lit, mais ne peut pas y écrire les prix${s.raison ? ` : ${s.raison.replace(/^./, (c) => c.toLowerCase())}` : "."}`;
+  return { quand, quoi };
+}

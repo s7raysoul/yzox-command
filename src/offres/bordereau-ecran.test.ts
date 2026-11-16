@@ -7,3 +7,12 @@ test("étape 14 (1) : le oui reprend la ligne « Fourniture | Pose » à regarde
   assert.equal(texteOui([6]), "J'ai regardé la ligne 6 : oui, c'est la bonne colonne");
   assert.equal(texteOui([12, 6, 6]), "J'ai regardé les lignes 6 et 12 : oui, c'est la bonne colonne");
 });
+
+test("étape 14 (2) : une série dit quand elle est arrivée, si elle est la plus récente, et ce que l'application peut en faire", async () => {
+  const { texteSerie } = await import("./bordereau-ecran");
+  const a = { id: "a", deposeeLe: "2026-11-15T10:00:00Z", lisible: true, remplissable: true, raison: null, choisie: false, chiffree: true };
+  const b = { id: "b", deposeeLe: "2026-11-16T10:00:00Z", lisible: true, remplissable: false, raison: "Deux prix par poste.", choisie: false, chiffree: false };
+  const jour = (iso: string) => (iso.startsWith("2026-11-16") ? "16 nov." : "15 nov.");
+  assert.deepEqual(texteSerie(a, [a, b], jour), { quand: "Reçue le 15 nov. · celle du chiffrage affiché", quoi: "Ses prix peuvent être remplis par l'application." });
+  assert.deepEqual(texteSerie(b, [a, b], jour), { quand: "Reçue le 16 nov. · la plus récente", quoi: "L'application la lit, mais ne peut pas y écrire les prix : deux prix par poste." });
+});

@@ -16,6 +16,8 @@ import { deNom } from "@/lettres/mots";
 import { formatChf } from "@/offers/outcomes";
 import { formatQuantity } from "@/estimates/numbers";
 import { FACONS_DEPOT, gesteBordereau, texteFacon, texteReste, type PosteVu } from "@/offres/bordereau";
+import { texteSerie } from "@/offres/bordereau-ecran";
+import { shortDate } from "@/lib/format";
 import { markDraftSent, sendDraftFromList } from "@/app/(app)/(coque)/projets/[id]/offre/actions";
 import { updateEstimatePrices } from "@/app/(app)/(coque)/projets/[id]/estimate-actions";
 import { deposerOffre, retirerDepot } from "@/app/(app)/_offre/actions";
@@ -608,20 +610,24 @@ function ChoisirLaSerie({ projectId, companyId, series, pour }: { projectId: str
   const [choix, setChoix] = useState<string | null>(null);
   return (
     <div className="mx-3.5 mb-3 flex flex-col gap-2">
-      {series.map((s) => (
-        <div key={s.id} className="flex items-center gap-3 rounded-tuile bg-carte-2 px-3 py-2">
-          <FileSpreadsheet aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
+      {series.map((s) => {
+        // Le nom en entier (jamais une lettre par ligne), quand elle est arrivée et ce que l'application peut en faire ; le
+        // bouton dessous, en pleine largeur (étape 14, G1).
+        const t = texteSerie(s, series, (iso) => shortDate(iso));
+        return (
+        <div key={s.id} className="flex flex-col gap-2 rounded-tuile bg-carte-2 px-3 py-3">
+          <div className="flex items-start gap-3">
+          <FileSpreadsheet aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-encre-2" />
           <div className="min-w-0 flex-1">
             <p className="text-courant font-semibold [overflow-wrap:anywhere]">{s.nom}</p>
-            <p className="text-second text-encre-2">
-              {[s.chiffree ? "celle du chiffrage affiché" : null, s.choisie ? "choisie" : null, !s.lisible ? (s.raison ?? "ne se lit pas") : s.remplissable ? "se remplit" : (s.raison ?? "ne se remplit pas")]
-                .filter(Boolean)
-                .join(" · ")
-                .replace(/^./, (c) => c.toUpperCase())}
-            </p>
+            {t.quand && <p className="text-second font-semibold text-encre">{t.quand}</p>}
+            <p className="text-second text-encre-2">{t.quoi}</p>
+          </div>
           </div>
           {s.lisible && !s.choisie && (
             <Bouton
+              large
+              variante={s.chiffree ? "secondaire" : "principal"}
               taille="compacte"
               enCours={pending && choix === s.id}
               disabled={pending && choix !== s.id}
@@ -645,7 +651,8 @@ function ChoisirLaSerie({ projectId, companyId, series, pour }: { projectId: str
             </Bouton>
           )}
         </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
