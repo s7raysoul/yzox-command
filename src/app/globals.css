@@ -906,3 +906,16 @@
 .au-moins-14 input[type="file"]::file-selector-button {
   font-size: 14px;
 }
+
+/* Lot 4, étape 9 (N20) : une offre déposée montre son bordereau en lecture seule ; ses cases de prix désactivées se lisent
+   comme du texte, sans cadre de champ, et le bouton d'enregistrement n'apparaît pas. */
+fieldset.lecture-seule:disabled input:not([type="checkbox"]) {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  opacity: 1;
+  color: inherit;
+}
+fieldset.lecture-seule:disabled button[type="submit"] {
+  display: none;
+}

@@ -17,6 +17,7 @@ import { etatEnvoi } from "@/offers/texte-envoi";
 import { lienDeMessagerieLettre } from "@/app/(app)/_lettres/actions";
 import { lireLettresEtOffres } from "@/lettres/lecture";
 import { deNom } from "@/lettres/mots";
+import { nomRetour, retourSur } from "@/lettres/retour";
 import { postesVus, resumeBordereau } from "@/offres/bordereau";
 import { DossierFiche } from "@/app/(app)/(coque)/projets/[id]/dossier-fiche";
 import { DossierUpload } from "@/app/(app)/(coque)/projets/[id]/dossier-upload";
@@ -35,7 +36,7 @@ import { EcranOffre, type DonneesOffre } from "./ecran-offre";
 // (repliées) ; en bas, « Offre déposée ». Le fichier de l'adjudicateur rempli viendra du développeur : sa place est gardée, sans
 // bouton. L'ancien éditeur reste dans « ⋯ ».
 
-type Params = { params: Promise<{ id: string; companyId: string }>; searchParams: Promise<{ depuis?: string | string[] }> };
+type Params = { params: Promise<{ id: string; companyId: string }>; searchParams: Promise<{ depuis?: string | string[]; retour?: string | string[] }> };
 
 const lire = cache(async (id: string, companyId: string) => {
   if (!UUID_RE.test(id) || !UUID_RE.test(companyId)) return null;
@@ -153,7 +154,10 @@ export default async function OffrePage({ params, searchParams }: Params) {
     lieu: communePropre(project.commune) || displayHeading(project, { fallback: "Chantier" }),
     objet: displayHeading(project, { fallback: "Appel d'offres", max: 140 }),
     entreprise: { nom: company.legal_name ?? company.name, court },
-    retour: { href: `/chantiers/${id}${depuis ? `?depuis=${encodeURIComponent(depuis)}` : ""}`, label: "le chantier" },
+    // Ouverte depuis une liste : la flèche y ramène (N19) ; sinon, le chantier.
+    retour: retourSur(recherche.retour)
+      ? { href: retourSur(recherche.retour)!, label: nomRetour(retourSur(recherche.retour)!) }
+      : { href: `/chantiers/${id}${depuis ? `?depuis=${encodeURIComponent(depuis)}` : ""}`, label: "le chantier" },
     ancienHref,
     draftId: draft?.id ?? null,
     statut: draft?.status ?? null,

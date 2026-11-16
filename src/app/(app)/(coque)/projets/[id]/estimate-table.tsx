@@ -73,9 +73,10 @@ export function EstimateTable({
       <input type="hidden" name="lu" value={updatedAt} />
       <dl className="grid divide-y divide-line rounded-row border border-line sm:grid-cols-3 sm:divide-x sm:divide-y-0">
         <div className="min-w-0 px-4 py-3">
-          <dt className="text-small text-muted">Retrouvées dans la bibliothèque</dt>
+          {/* Les deux comptes sous leur vrai nom, comme au téléphone (étape 9, N22). */}
+          <dt className="text-small text-muted">Avec un prix</dt>
           <dd className="mt-0.5 font-display text-[22px] leading-8 text-fg tabular-nums">
-            {matched} <span className="font-sans text-small font-normal text-muted">sur {rows.length}</span>
+            {priced} <span className="font-sans text-small font-normal text-muted">{`sur ${rows.length}, dont ${matched} de la bibliothèque`}</span>
           </dd>
         </div>
         <div className="min-w-0 px-4 py-3">

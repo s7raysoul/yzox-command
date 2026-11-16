@@ -9,7 +9,7 @@ const p = (unit_price: number | null, confidence: "haute" | "moyenne" | "faible"
 
 test("le bordereau en nombres : avec un prix, sans prix, à vérifier (lecture faible jamais corrigée)", () => {
   const r = resumeBordereau(postesVus([p(10, "haute"), p(null, null), p(5, "faible"), p(7, "faible", true)]), 220);
-  assert.deepEqual(r, { postes: 4, avecPrix: 3, sansPrix: 1, aVerifier: 1, total: 220 });
+  assert.deepEqual(r, { postes: 4, avecPrix: 3, bibliotheque: 0, sansPrix: 1, aVerifier: 1, total: 220 });
 });
 
 test("ce qui reste, avec les nombres de la lecture", () => {
@@ -27,4 +27,12 @@ test("étape 6 : une attestation prête sans date est « à vérifier », jamais
   assert.match(gesteBordereau("non_remplissable", true) ?? "", /feuille de travail/);
   assert.match(gesteBordereau("non_remplissable") ?? "", /à la main/);
   assert.equal(gesteBordereau("chiffre"), null);
+});
+
+test("étape 9 : ce qui reste à faire dit aussi le passage de la lettre (G9)", async () => {
+  const { texteReste } = await import("./bordereau");
+  assert.equal(texteReste(2, 4, 1), "2 prix, 4 pièces et 1 passage dans la lettre");
+  assert.equal(texteReste(0, 0, 2), "2 passages dans la lettre");
+  assert.equal(texteReste(5, 2), "5 prix et 2 pièces");
+  assert.equal(texteReste(0, 0, 0), null);
 });
