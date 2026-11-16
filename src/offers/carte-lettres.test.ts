@@ -540,3 +540,33 @@ test("point 13 : la phrase des lettres laissées telles quelles par la carte (sa
     "2 lettres plus anciennes seront réécrites quand vous garderez leur chantier. 1 lettre est en cours de réécriture : la carte y sera reportée ensuite.",
   );
 });
+
+test("point 10 : le report ne remplit jamais plus que la base — sans son lien (champ_fiche), rien ; avec, jamais un autre champ que le sien", async () => {
+  const { champCarteDuTrou, CHAMPS_REPRIS } = await import("./carte-lettres");
+  const avants = [
+    "Nous sommes basés à ",
+    "Entreprise de carrelage basée à ",
+    "Vous pouvez nous joindre au ",
+    "Vous pouvez aussi nous écrire à ",
+    "Notre adresse : ",
+    "Notre e-mail : ",
+    "Pour toute question : ",
+    "Veuillez agréer nos salutations.\n",
+    "Objet : ",
+    "",
+  ];
+  const libelles = [null, "raison sociale", "localité", "téléphone", "Téléphone de l'entreprise", "e-mail de l'entreprise", "adresse de l'entreprise", "Nom du signataire", "Fonction", "signataire", "à compléter"];
+  const zones = ["corps", "objet", "signature"] as const;
+  const champs = [null, ...CHAMPS_REPRIS, "signature"] as const;
+  let essais = 0;
+  for (const champ_fiche of champs)
+    for (const zone of zones)
+      for (const libelle of libelles)
+        for (const avant of avants) {
+          const r = champCarteDuTrou({ champ_fiche: champ_fiche as never, zone, libelle }, avant, ["[Essai] Entreprise"]);
+          essais++;
+          if (champ_fiche === null) assert.equal(r, null, `sans lien : ${zone} ${libelle} ${JSON.stringify(avant)}`);
+          else assert.ok(r === null || r === champ_fiche, `${champ_fiche} → ${r} (${zone}, ${libelle}, ${JSON.stringify(avant)})`);
+        }
+  assert.ok(essais > 1000);
+});

@@ -10,6 +10,10 @@ test("crochets restants : la règle de la base (tout crochet, sauf [ ], […], [
   assert.deepEqual(crochetsRestants("Écrivez-nous à [e-mail à compléter]."), ["[e-mail à compléter]"]);
   assert.deepEqual(crochetsRestants("[à compléter : téléphone]"), ["[à compléter : téléphone]"]);
   assert.deepEqual(crochetsRestants("Un crochet ouvert [sans fin", "et un ] seul"), ["[sans fin"], "un « ] » seul ne compte pas, comme dans la base");
+  // Point 10 : vérifié sur la base locale (content_holes, 20261116190000) avec les mêmes textes : « [sans fin et un ] » est un
+  // seul passage, un « ] » seul n'en est jamais un, et le refus ne le compte pas non plus.
+  assert.deepEqual(crochetsRestants("Un crochet ouvert [sans fin et un ] seul, puis ] encore"), ["[sans fin et un ]"]);
+  assert.equal(refusDesCrochets(["Merci ] fin"]), null);
   assert.deepEqual(crochetsRestants("Coupure […], [...], [sic], [ sic! ], renvois [1] et [2, 3] et [4–6], vide [ ] et [], seul [", "Voir [le plan](https://exemple.invalid/plan)."), []);
   assert.deepEqual(crochetsRestants("[Essai] Objet", "[1"), ["[Essai]", "[1"], "« [Essai] » retient le départ ; « [1 » sans fin compte");
   assert.deepEqual(crochetsRestants("Madame, Monsieur,\n\nNous avons vu votre projet (villa, 3 pièces).\n\nMeilleures salutations", null, undefined), []);
