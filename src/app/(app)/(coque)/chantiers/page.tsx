@@ -39,6 +39,8 @@ import { NOUVEAU_DEVIS } from "../../_coque/navigation";
 import { bilanReprise, repriseDe, type Reprise } from "../../_decisions/reprise";
 import { lireLignesReprise } from "../../_decisions/reprise-lecture";
 import { LignesADecider } from "../_aujourdhui/a-trier";
+import { EcartsEnBloc } from "./ecarter-sous-note";
+import { lireEcartsEnBloc, type EcartEnBloc } from "@/triage/sous-note";
 import { AutresListesTelephone, ColonneNouveau, LignesAutres, LignesSuivies, ListeNouveau, NombreEtape, RailChantiers, type SuiteNouveau } from "./listes";
 import { EnTeteNouveau, NOUVEAU_MAX } from "./en-tete-nouveau";
 
@@ -180,6 +182,14 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   const envois = suspens.parChantier;
   // Gardé : l'entreprise de la lettre de chaque ligne, pour que la bannière des coordonnées nomme la bonne fiche (B4).
   const entreprisesDesLettres = autre ? {} : await lireEntreprisesDesLettres(supabase, rangerChantiers(page).parEtape.garde);
+  // Écartés : les écarts en bloc encore en place (lot 13, étape 2), chacun avec « Annuler ». Une lecture manquée se dit.
+  const ecartsEnBloc =
+    autre === "ecarte"
+      ? await lireEcartsEnBloc(supabase, idChoisi).catch((error: unknown) => {
+          console.error("Chantiers : lecture des écarts en bloc", error);
+          return null;
+        })
+      : [];
   const lecturesReprise = { lu: true };
   const avecReprise = Boolean(autre && AUTRES_LISTES.find((l) => l.code === autre)?.reprendre);
   if (avecReprise) {
@@ -252,10 +262,31 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
         <AutresListes autres={autres} choisie={autre} entreprise={lien} montrerManque={!autre && (etape === "nouveau" || etape === "garde")} />
 
         {!autre && (etape === "nouveau" || !etapeDemandee) && (
-          <EnTeteNouveau chiffres={lu?.sansFiltre ?? c} noteMin={noteMin} depart={depart} entreprise={lien} />
+          <EnTeteNouveau
+            chiffres={lu?.sansFiltre ?? c}
+            noteMin={noteMin}
+            depart={depart}
+            entreprise={lien}
+            choisie={(() => {
+              const e = idChoisi ? entreprises.find((x) => x.id === idChoisi) : undefined;
+              return e ? { id: e.id, nom: e.nom ?? e.court, court: e.court } : null;
+            })()}
+          />
         )}
         {autre ? (
-          <ListeAutre liste={autre} jour={jour} page={page} nombre={nombreAutre(c, autre)} n={n} entreprise={lien} reprises={reprises} decisions={decisions} repriseIllisible={!lecturesReprise.lu} />
+          <ListeAutre
+            liste={autre}
+            jour={jour}
+            page={page}
+            nombre={nombreAutre(c, autre)}
+            n={n}
+            entreprise={lien}
+            reprises={reprises}
+            decisions={decisions}
+            repriseIllisible={!lecturesReprise.lu}
+            ecartsEnBloc={ecartsEnBloc}
+            noms={Object.fromEntries(entreprises.map((e) => [e.id, e.court]))}
+          />
         ) : (
           <>
             <div className="flex flex-col gap-3.5 lg:max-w-[760px] lg:gap-5 xl:hidden">
@@ -461,6 +492,8 @@ function ListeAutre({
   reprises,
   decisions,
   repriseIllisible,
+  ecartsEnBloc,
+  noms,
 }: {
   liste: AutreListe;
   jour: string;
@@ -471,6 +504,9 @@ function ListeAutre({
   reprises: Record<string, Reprise>;
   decisions: Record<string, { decision: string; raison: string | null }>;
   repriseIllisible: boolean;
+  /** Écartés : les écarts en bloc encore en place (null : lecture manquée). */
+  ecartsEnBloc: EcartEnBloc[] | null;
+  noms: Record<string, string>;
 }) {
   const def = AUTRES_LISTES.find((l) => l.code === liste)!;
   const reste = Math.max(0, page.total - page.lignes.length);
@@ -481,6 +517,11 @@ function ListeAutre({
         <p className="px-[18px] pb-2 text-courant font-semibold text-erreur">
           Ce qu&apos;on peut remettre à trier n&apos;a pas pu être lu : les boutons « Remettre à trier » manquent. Rechargez la page dans un instant.
         </p>
+      )}
+      {ecartsEnBloc === null ? (
+        <p className="px-[18px] pb-2 text-courant font-semibold text-erreur">Les écarts en bloc n&apos;ont pas pu être lus : rechargez la page dans un instant.</p>
+      ) : (
+        <EcartsEnBloc ecarts={ecartsEnBloc} noms={noms} />
       )}
       {page.lignes.length === 0 ? (
         <p className="px-[18px] pt-1 pb-3 text-courant text-encre-2">{def.vide}</p>

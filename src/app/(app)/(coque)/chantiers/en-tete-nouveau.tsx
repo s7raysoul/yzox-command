@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notes } from "@/chantiers/aujourdhui";
 import { NOTES, type ChiffresDuJour, type NoteCle } from "@/chantiers/rail";
 import { cn } from "@/kit/cn";
+import { EcarterSousNote, type EntrepriseDuGeste } from "./ecarter-sous-note";
 
 // En-tête de Nouveau (lot 13, « tout montrer, trié par note ») : combien d'avis à chaque note, chaque groupe menant à sa part
 // de la liste (sa position dans la liste triée), et le filtre que le patron choisit lui-même (« Tout » par défaut, « 4 et
@@ -70,7 +71,20 @@ const FILTRES: { note: 3 | 4 | null; texte: string }[] = [
   { note: 3, texte: "3 et plus" },
 ];
 
-export function EnTeteNouveau({ chiffres, noteMin, depart, entreprise }: { chiffres: ChiffresDuJour; noteMin: 3 | 4 | null; depart: number; entreprise: string | null }) {
+export function EnTeteNouveau({
+  chiffres,
+  noteMin,
+  depart,
+  entreprise,
+  choisie,
+}: {
+  chiffres: ChiffresDuJour;
+  noteMin: 3 | 4 | null;
+  depart: number;
+  entreprise: string | null;
+  /** L'entreprise affichée (null : toutes) : « Écarter les avis notés 2 ou moins… » ne vaut que pour une entreprise. */
+  choisie: EntrepriseDuGeste | null;
+}) {
   const par = chiffres.nouveauParNote;
   if (!par) return null;
   const groupes = groupesParNote(par, chiffres.nouveauSansNote);
@@ -128,6 +142,8 @@ export function EnTeteNouveau({ chiffres, noteMin, depart, entreprise }: { chiff
           );
         })}
       </nav>
+      {/* Étape 2 : discret, sous le filtre. En « Toutes », le panneau demande de choisir une entreprise. */}
+      {chiffres.etapes.nouveau > 0 && <EcarterSousNote key={choisie?.id ?? "toutes"} choisie={choisie} />}
       {noteMin && caches > 0 && (
         // Un filtre n'a rien d'urgent : ton neutre, et « Tout voir » à côté (ou dessous au téléphone), sans point qui traîne.
         <p role="status" className="flex flex-wrap items-center justify-between gap-x-3 rounded-tuile bg-carte px-3.5 py-1 text-courant font-semibold text-encre shadow-carte">
