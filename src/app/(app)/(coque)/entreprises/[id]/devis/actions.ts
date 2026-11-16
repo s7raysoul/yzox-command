@@ -10,10 +10,12 @@ import type { Json } from "@/lib/database.types";
 import { formatDate } from "@/lib/format";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID_RE, isEmail } from "@/lib/validation";
-import { MAX_QUOTE_OPTIONS, MAX_QUOTE_POSITIONS, quoteLineTotal, quoteTotals, readPositions, type QuotePosition } from "@/quotes/positions";
-import type { PosteSansPrix } from "@/quotes/garde-envoi";
+import { MAX_QUOTE_OPTIONS, MAX_QUOTE_POSITIONS, quoteLineTotal, quoteTotals, type QuotePosition } from "@/quotes/positions";
+import { DEVIS_SIGNE, DEVIS_SIGNE_SUPPRESSION, estSigne, refusDeLaBase, type PosteSansPrix } from "@/quotes/garde-envoi";
+import { ENVOI_A_CONFIRMER } from "@/quotes/postes";
 import { markQuoteSent, sendQuote, shareQuote } from "@/quotes/send";
 import { followUpAcceptUrl } from "@/quotes/signals";
+import { copierDevis } from "@/quotes/copie";
 import { resolveQuoteSite } from "@/quotes/site";
 import { isPlanFolder, removePlanFolder } from "@/quotes/storage";
 
@@ -52,11 +54,15 @@ export async function saveQuote(quoteId: string, _prev: ActionResult, formData: 
 
   const { data: quote } = await supabase
     .from("quotes")
-    .select("company_id, status, version, positions, title, client_name, client_email, client_address")
+    .select("company_id, status, version, positions, title, client_name, client_email, client_address, accepted_at")
     .eq("id", quoteId)
     .maybeSingle();
   if (!quote) return { error: "Devis introuvable." };
   if (quote.status !== "done") return { error: "Le devis n'est pas prêt." };
+  // Devis signé : verrouillé (décision du patron du 17.11.2026) ; la base refuse aussi (YZ010).
+  if (estSigne(quote)) return { error: DEVIS_SIGNE };
+  const { data: reservation } = await supabase.from("quote_send_reservations").select("quote_id").eq("quote_id", quoteId).maybeSingle();
+  if (reservation) return { error: ENVOI_A_CONFIRMER };
   // Les lignes renvoient aux postes de la version ouverte dans le navigateur : une autre version les aurait décalés.
   const version = Number(formData.get("version"));
   if (!Number.isInteger(version) || version !== quote.version) return { error: CONFLICT };
@@ -194,7 +200,7 @@ export async function saveQuote(quoteId: string, _prev: ActionResult, formData: 
     .eq("status", "done")
     .eq("version", version)
     .select("id");
-  if (error) return { error: "Enregistrement impossible. Réessayez." };
+  if (error) return { error: refusDeLaBase(error) ?? "Enregistrement impossible. Réessayez." };
   if (!saved?.length) return { error: CONFLICT };
   // Clé de service : seule elle écrit la position. Une adresse vidée efface l'ancienne position.
   if (!sameAddress(clientAddress, quote.client_address)) await resolveQuoteSite(createAdminClient(), quoteId, { force: true, timeoutMs: 5000 });
@@ -260,7 +266,7 @@ export async function savePriceToLibrary(
 
   const { data: quote } = await supabase
     .from("quotes")
-    .select("company_id, number, status, version, positions")
+    .select("company_id, number, status, version, positions, accepted_at")
     .eq("id", quoteId)
     .maybeSingle();
   if (!quote) return { error: "Devis introuvable." };
@@ -314,6 +320,9 @@ export async function savePriceToLibrary(
     for (const path of paths) revalidatePath(path);
     return { message: `Prix de la bibliothèque mis à jour : CHF ${formatAmount(price)}.` };
   }
+
+  // Devis signé : son poste ne peut plus être rattaché à un nouvel article (devis verrouillé) ; rien n'est ajouté.
+  if (estSigne(quote)) return { error: "Ce devis est signé : ajoutez ce prix depuis la page des prix de l'entreprise, ou depuis une copie du devis." };
 
   const { data: added, error: addError } = await supabase
     .from("price_items")
@@ -430,72 +439,33 @@ export async function markQuoteSentAction(quoteId: string, version: number): Pro
 }
 
 /**
- * Copie d'un devis prêt (variante) : même contenu, nouveau numéro attribué par la base, sans envoi ni suivi ni plans stockés.
- * Le devis enregistré est copié tel quel, postes compris (article de la bibliothèque, source, note), totaux recalculés avec
- * la règle d'arrondi actuelle, puis on ouvre la copie.
+ * « Dupliquer » (ancien écran) : copie d'un devis prêt (variante), titre suivi de « (copie) », nouveau numéro, sans envoi ni
+ * signature, lien avec l'original gardé (copierDevis), puis on ouvre la copie. Les écrans v4 appellent copierLeDevis.
  */
 export async function duplicateQuote(quoteId: string): Promise<{ error?: string }> {
   const { supabase, user } = await requireUser();
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
-  const { data: quote } = await supabase
-    .from("quotes")
-    .select(
-      "company_id, status, title, client_name, client_address, client_email, client_phone, description, files, positions, remarks, project_id, show_site, site_lat, site_lon, site_label, site_located_at",
-    )
-    .eq("id", quoteId)
-    .maybeSingle();
-  if (!quote) return { error: "Devis introuvable." };
-  if (quote.status !== "done") return { error: "Le devis n'est pas prêt." };
-
-  const suffix = " (copie)";
-  const positions = readPositions(quote.positions);
-  const { data: copy, error } = await supabase
-    .from("quotes")
-    .insert({
-      company_id: quote.company_id,
-      title: `${quote.title.slice(0, 200 - suffix.length).trimEnd()}${suffix}`,
-      client_name: quote.client_name,
-      client_address: quote.client_address,
-      client_email: quote.client_email,
-      client_phone: quote.client_phone,
-      description: quote.description,
-      // Noms et notes de lecture des plans, cités par la source des postes (les plans eux-mêmes ne sont pas conservés).
-      files: quote.files,
-      positions: positions as unknown as NonNullable<Json>,
-      remarks: quote.remarks,
-      total: quoteTotals(positions).net,
-      // La variante reste reliée au projet d'origine, s'il y en a un.
-      project_id: quote.project_id,
-      // Même client : la vue aérienne de son adresse reste montrée ou retirée comme sur l'original.
-      show_site: quote.show_site,
-      status: "done",
-      created_by: user.id,
-    })
-    .select("id")
-    .single();
-  if (error || !copy) return { error: "Duplication impossible. Réessayez." };
-
-  // Même adresse : la copie reprend le lieu déjà localisé (clé de service, seule à écrire site_*), sinon il est cherché après
-  // la réponse. L'aperçu et la fiche de la copie montrent ainsi le lieu que verra le client avant l'envoi.
   const admin = createAdminClient();
-  const { site_lat, site_lon, site_label, site_located_at } = quote;
-  const located = site_located_at && !(await admin.from("quotes").update({ site_lat, site_lon, site_label, site_located_at }).eq("id", copy.id)).error;
-  if (!located && quote.client_address) after(() => resolveQuoteSite(admin, copy.id));
+  const copie = await copierDevis(supabase, admin, user.id, quoteId, { suffixe: " (copie)" });
+  if ("error" in copie) return { error: copie.error };
+  if (copie.aLocaliser) after(() => resolveQuoteSite(admin, copie.quoteId));
 
-  revalidatePath(`/entreprises/${quote.company_id}/devis`);
-  if (quote.project_id) revalidatePath(`/projets/${quote.project_id}`);
-  redirect(`/entreprises/${quote.company_id}/devis/${copy.id}`);
+  revalidatePath(`/entreprises/${copie.companyId}/devis`);
+  if (copie.projectId) revalidatePath(`/projets/${copie.projectId}`);
+  redirect(`/entreprises/${copie.companyId}/devis/${copie.quoteId}`);
 }
 
 /** Supprime le devis, puis les plans encore dans le stockage (lecture en cours ou interrompue). */
 export async function deleteQuote(quoteId: string): Promise<{ error?: string }> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
-  const { data: quote } = await supabase.from("quotes").select("company_id, plans_folder, project_id").eq("id", quoteId).maybeSingle();
+  const { data: quote } = await supabase.from("quotes").select("company_id, plans_folder, project_id, accepted_at").eq("id", quoteId).maybeSingle();
   if (!quote) return { error: "Devis introuvable." };
+  // Devis signé : la preuve de la signature ne disparaît jamais (la base refuse aussi, YZ010).
+  if (estSigne(quote)) return { error: DEVIS_SIGNE_SUPPRESSION };
 
   const { error } = await supabase.from("quotes").delete().eq("id", quoteId);
-  if (error) return { error: "Suppression impossible. Réessayez." };
+  if (error) return { error: refusDeLaBase(error, DEVIS_SIGNE_SUPPRESSION) ?? "Suppression impossible. Réessayez." };
   // Clé de service : l'équipe ne peut pas supprimer dans ce dépôt. Le chemin est revérifié avant (la colonne est modifiable).
   if (quote.plans_folder && isPlanFolder(quote.company_id, quote.plans_folder)) {
     await removePlanFolder(createAdminClient(), quote.plans_folder);

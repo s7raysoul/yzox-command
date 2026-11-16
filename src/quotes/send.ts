@@ -8,9 +8,8 @@ import { isEmail } from "@/lib/validation";
 import { mailSettingsSummary, sendCompanyEmail } from "@/mail/send";
 import { CLOSED_OUTCOMES } from "@/offers/outcomes";
 import { acceptUrl, newAcceptToken, storeSentPdf } from "./accept";
-import { isAcceptedVersion } from "./amounts";
 import { hasLiveLink, type SentChannel } from "./channel";
-import { refusPrixManquant, type PosteSansPrix } from "./garde-envoi";
+import { refusAuDepart, refusDeLaBase, type PosteSansPrix } from "./garde-envoi";
 import { ACCEPT_LINK_MARKER } from "./email";
 import { quoteEmailHtml } from "./email-html";
 import { buildQuotePdf } from "./pdf";
@@ -42,22 +41,12 @@ type SentQuote = {
 };
 
 /**
- * Raison qui empêche d'envoyer ce devis avec un nouveau lien (par e-mail ou par un lien partagé), sinon null. Version
- * acceptée : le nouveau jeton couperait le lien où le client retrouve son acceptation, et le PDF qu'il a signé (empreinte de
- * la preuve) serait remplacé. Devis envoyé puis classé « Perdu » : le suivi resterait clos et le lien ne s'ouvrirait pas.
+ * Raison qui empêche d'envoyer ce devis (par e-mail, par un lien ou remis en main propre), sinon null : devis signé (il ne
+ * repart plus ; une copie se signe à nouveau), devis envoyé puis classé « Perdu » (le suivi resterait clos et le lien ne
+ * s'ouvrirait pas). Lu par la page du devis ; les envois appellent refusAuDepart, qui y ajoute les prix manquants.
  */
-export function linkSendLock(quote: {
-  version: number;
-  sent_at: string | null;
-  outcome: string | null;
-  accepted_at: string | null;
-  accepted_version: number | null;
-}): string | null {
-  if (isAcceptedVersion(quote)) return "Ce devis est déjà accepté par le client : il retrouve son acceptation par le lien qu'il a reçu.";
-  if (quote.sent_at && quote.outcome === "perdu") {
-    return "Ce devis est classé « Perdu » dans le suivi : remettez-le à l'étape « Devis envoyé » avant de le renvoyer.";
-  }
-  return null;
+export function linkSendLock(quote: { sent_at: string | null; outcome: string | null; accepted_at: string | null }): string | null {
+  return refusAuDepart({ ...quote, positions: [] })?.error ?? null;
 }
 
 /** Jours avant la prochaine action d'un devis envoyé sans fin de validité connue. */
@@ -111,7 +100,8 @@ async function recordSent(
     Object.assign(update, { outcome: "devis", outcome_amount: amount, quoted_at: quote.quoted_at ?? now, outcome_updated_at: now });
   }
   const { error } = await admin.from("quotes").update(update).eq("id", quote.id);
-  if (error) return error.message;
+  // Refus de la base (devis signé YZ010, poste sans prix YZ012) : sa phrase, sinon le message technique.
+  if (error) return refusDeLaBase(error, "ce devis est signé.") ?? error.message;
   // Sans écraser une date déjà prévue : la condition est dans la requête, le devis lu pour l'envoi ne porte pas cette colonne.
   if (ongoing) {
     const nextAction = quoteNextAction(todayZurich(new Date(now)), sent.accept?.until ?? null);
@@ -159,11 +149,9 @@ export async function sendQuote(
   const { quote, doc, fileName, presign } = loaded;
   // Le client doit recevoir la version relue à l'écran, pas une version enregistrée depuis par un autre membre.
   if (quote.version !== input.version) return { error: QUOTE_SEND_CONFLICT };
-  const lock = linkSendLock(quote);
-  if (lock) return { error: lock };
-  // Un poste sans prix : rien ne part (décision du patron du 17.11.2026), le refus nomme le poste.
-  const sansPrix = refusPrixManquant(quote.positions);
-  if (sansPrix) return sansPrix;
+  // Devis signé, classé « Perdu », ou poste sans prix (décisions du patron du 17.11.2026) : rien ne part.
+  const refus = refusAuDepart(quote);
+  if (refus) return refus;
 
   // Lien d'acceptation propre à cet envoi, à la place du repère du message proposé (l'utilisateur a pu le retirer).
   const accept = newAcceptToken();
@@ -230,10 +218,8 @@ export async function shareQuote(
   if ("error" in loaded) return { error: loaded.error };
   const { quote, doc, fileName, presign } = loaded;
   if (quote.version !== input.version) return { error: QUOTE_SEND_CONFLICT };
-  const lock = linkSendLock(quote);
-  if (lock) return { error: lock };
-  const sansPrix = refusPrixManquant(quote.positions);
-  if (sansPrix) return sansPrix;
+  const refus = refusAuDepart(quote);
+  if (refus) return refus;
   if (!input.replace && hasLiveLink(quote, todayZurich(now))) return { error: QUOTE_LINK_EXISTS, linkExists: true };
 
   const accept = newAcceptToken();
@@ -266,15 +252,15 @@ export async function shareQuote(
 export async function markQuoteSent(supabase: SupabaseClient<Database>, quoteId: string, version: number): Promise<Result> {
   const { data: quote } = await supabase
     .from("quotes")
-    .select("id, company_id, status, version, total, positions, client_email, sent_at, sent_version, sent_channel, outcome, quoted_at")
+    .select("id, company_id, status, version, total, positions, client_email, sent_at, sent_version, sent_channel, outcome, quoted_at, accepted_at")
     .eq("id", quoteId)
     .maybeSingle();
   if (!quote || quote.status !== "done") return { error: "Devis introuvable." };
   if (quote.version !== version) return { error: "Le devis a été modifié entre-temps : rechargez la page." };
   if (quote.sent_channel === "email") return { error: "Ce devis a été envoyé par e-mail depuis l'application : il ne peut pas être noté comme remis en main propre." };
   if (quote.sent_at && quote.sent_version === quote.version) return { error: "Ce devis est déjà enregistré comme envoyé." };
-  const sansPrix = refusPrixManquant(quote.positions);
-  if (sansPrix) return sansPrix;
+  const refus = refusAuDepart(quote);
+  if (refus) return refus;
   if (await mailSettingsSummary(quote.company_id)) {
     return { error: "L'envoi d'e-mails est configuré pour cette entreprise : envoyez le devis depuis l'application." };
   }

@@ -48,3 +48,20 @@ export function refusDeLaBase(error: { code?: string } | null | undefined, signe
   if (error?.code === "YZ012") return "Un poste n'a pas de prix : donnez le prix, retirez le poste ou faites-en une option avant d'envoyer le devis. Rien n'est parti.";
   return null;
 }
+
+/**
+ * Refus d'un départ (e-mail, lien à partager, remis en main propre), dans cet ordre : devis signé, devis envoyé puis classé
+ * « Perdu », poste sans prix ; null si rien ne s'y oppose. Les mêmes trois façons de partir l'appellent.
+ */
+export function refusAuDepart(quote: {
+  accepted_at: string | null;
+  sent_at: string | null;
+  outcome: string | null;
+  positions: unknown;
+}): { error: string; postesSansPrix?: PosteSansPrix[] } | null {
+  if (estSigne(quote)) return { error: DEVIS_SIGNE_ENVOI };
+  if (quote.sent_at && quote.outcome === "perdu") {
+    return { error: "Ce devis est classé « Perdu » dans le suivi : remettez-le à l'étape « Devis envoyé » avant de le renvoyer." };
+  }
+  return refusPrixManquant(quote.positions);
+}

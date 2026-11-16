@@ -31,3 +31,15 @@ test("devis signé et refus de la base reconnus à leur code", () => {
   assert.equal(refusDeLaBase({ code: "23505" }), null);
   assert.equal(refusDeLaBase(null), null);
 });
+
+test("les trois façons de partir refusent un devis signé, un devis « Perdu » déjà envoyé, puis un poste sans prix", async () => {
+  const { DEVIS_SIGNE_ENVOI, refusAuDepart } = await import("./garde-envoi");
+  const sansPrix = [{ designation: "Carrelage (Essai)", quantity: 1, unit: null, unit_price: null }];
+  const chiffre = [{ designation: "Plinthe (Essai)", quantity: 1, unit: null, unit_price: 10 }];
+  assert.deepEqual(refusAuDepart({ accepted_at: "2026-11-10T10:00:00Z", sent_at: "2026-11-02T10:00:00Z", outcome: "gagne", positions: chiffre }), { error: DEVIS_SIGNE_ENVOI });
+  assert.match(refusAuDepart({ accepted_at: null, sent_at: "2026-11-02T10:00:00Z", outcome: "perdu", positions: chiffre })?.error ?? "", /classé « Perdu »/);
+  // Jamais envoyé mais classé perdu (« Ne pas l'envoyer ») : il peut encore partir.
+  assert.equal(refusAuDepart({ accepted_at: null, sent_at: null, outcome: "perdu", positions: chiffre }), null);
+  assert.deepEqual(refusAuDepart({ accepted_at: null, sent_at: null, outcome: null, positions: sansPrix })?.postesSansPrix, [{ poste: 0, designation: "Carrelage (Essai)" }]);
+  assert.equal(refusAuDepart({ accepted_at: null, sent_at: null, outcome: null, positions: chiffre }), null);
+});
