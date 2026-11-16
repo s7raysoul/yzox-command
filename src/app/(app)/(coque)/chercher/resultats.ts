@@ -98,3 +98,34 @@ export function lienResultat(r: Pick<ResultatRecherche, "famille" | "id" | "proj
 export function sorteLettre(sorte: string | null): string {
   return sorte === "offre" ? "Offre" : sorte === "message_commun" ? "Message commun" : "Lettre";
 }
+
+/** Familles qui appartiennent à une entreprise (par la lettre ou le devis) : avec une entreprise choisie, seules les siennes. */
+const FAMILLES_D_ENTREPRISE: readonly Famille[] = ["client", "lettre", "devis"];
+
+/**
+ * Les résultats pour l'entreprise choisie, chaque famille ramenée à `limite` lignes, et les familles « pleines » (il y en a
+ * peut-être d'autres). Avec une entreprise : clients, lettres et devis d'autres entreprises sont retirés (chaque entreprise à
+ * part) ; les chantiers restent tous (leur étape dit « Pas pour … »). `lue` : la limite demandée à la base ; une famille qui
+ * l'a atteinte est pleine, même après le filtre (la base n'a peut-être pas tout rendu). Toutes : rien n'est retiré.
+ */
+export function garderPour<R extends Pick<ResultatRecherche, "famille" | "entreprises">>(
+  groupes: Record<Famille, R[]>,
+  entreprise: string | null,
+  limite: number,
+  lue: number,
+): { groupes: Record<Famille, R[]>; pleines: Set<Famille> } {
+  const pleines = new Set<Famille>();
+  const sortie = {} as Record<Famille, R[]>;
+  for (const f of Object.keys(groupes) as Famille[]) {
+    const lignes = entreprise && FAMILLES_D_ENTREPRISE.includes(f) ? groupes[f].filter((r) => r.entreprises.includes(entreprise)) : groupes[f];
+    if (lignes.length > limite || groupes[f].length >= lue) pleines.add(f);
+    sortie[f] = lignes.slice(0, limite);
+  }
+  return { groupes: sortie, pleines };
+}
+
+/** L'objet d'une lettre sans sa sorte répétée devant (« Offre – Rénovation du CID » : « Rénovation du CID ») : la ligne grise la dit. */
+export function objetLettre(titre: string): string {
+  const objet = titre.replace(/^\s*(offre|lettre|message)\s*[–—:-]\s*/i, "").trim();
+  return objet ? objet.charAt(0).toUpperCase() + objet.slice(1) : titre;
+}

@@ -30,12 +30,12 @@ import { ChampChercher } from "./champ-chercher";
 import {
   adresseChercher,
   detailEnClair,
-  famillePleine,
+  garderPour,
   LIMITE,
   LIMITE_PLUS,
   lienResultat,
   nomsEntreprises,
-  proposerPlus,
+  objetLettre,
   rienTrouve,
   sorteLettre,
   texteCherche,
@@ -67,7 +67,7 @@ const OUTILS: Outil[] = [
 const AUSSI: Outil[] = [
   { href: "/lettres-a-imprimer", titre: "Lettres à imprimer", detail: "Les lettres qui partent par la poste", icone: Printer },
   { href: "/a-valider", titre: "Lettres et relances à relire", detail: "Avant qu'elles partent", icone: Mail },
-  { href: "/suivi", titre: "Suivi des devis", detail: "Devis envoyés, réponses, chantiers signés", icone: SquareKanban },
+  { href: "/suivi", titre: "Suivi des devis", detail: "Devis envoyés et réponses", icone: SquareKanban },
   { href: "/equipe", titre: "Équipe", detail: "Membres et invitations", icone: Users },
 ];
 
@@ -76,15 +76,21 @@ function Outils({ outils }: { outils: Outil[] }) {
 }
 
 type Lecture =
-  | { ok: true; groupes: Record<Famille, ResultatRecherche[]>; chantiers: Map<string, ChantierLu | null>; entrepriseDesDevis: Map<string, string> }
+  | { ok: true; groupes: Record<Famille, ResultatRecherche[]>; pleines: Set<Famille>; chantiers: Map<string, ChantierLu | null>; entrepriseDesDevis: Map<string, string> }
   | { ok: false };
 
-/** Les résultats, l'étape de chaque chantier trouvé (lue à part, en parallèle) et l'entreprise du dernier devis de chaque client. */
+/**
+ * Les résultats, l'étape de chaque chantier trouvé (lue à part, en parallèle) et l'entreprise du dernier devis de chaque client.
+ * Avec une entreprise choisie, la base est lue plus loin (20 par famille) pour que le filtre des clients, lettres et devis
+ * (garderPour) n'en laisse pas de côté ; seules les lignes gardées sont montrées.
+ */
 async function lire(texte: string, limite: number, entreprise: string | null): Promise<Lecture> {
   const { supabase } = await requireUser();
+  const lue = entreprise ? LIMITE_PLUS : limite;
   let groupes: Record<Famille, ResultatRecherche[]>;
+  let pleines: Set<Famille>;
   try {
-    groupes = await chercher(supabase, texte, limite);
+    ({ groupes, pleines } = garderPour(await chercher(supabase, texte, lue), entreprise, limite, lue));
   } catch (error) {
     console.error("Chercher : recherche", error);
     return { ok: false };
@@ -99,6 +105,7 @@ async function lire(texte: string, limite: number, entreprise: string | null): P
   return {
     ok: true,
     groupes,
+    pleines,
     chantiers: new Map(projets.map((id, i) => [id, lus[i]])),
     entrepriseDesDevis: new Map((devis.data ?? []).map((d) => [d.id, d.company_id])),
   };
@@ -171,31 +178,39 @@ async function Resultats({ texte, plus }: { texte: string; plus: boolean }) {
   }
 
   const familles = FAMILLES.filter((f) => groupes[f].length > 0);
-  const pleine = (f: Famille) => famillePleine(groupes[f], limite);
+  const pleine = (f: Famille) => lu.pleines.has(f);
 
   return (
     <div className="space-y-3.5 lg:space-y-5">
-      {/* On sait toujours pour qui on regarde : les étapes suivent l'entreprise choisie, la recherche couvre tout. */}
+      {/* On sait toujours pour qui on regarde : clients, lettres et devis de l'entreprise choisie ; les chantiers de toutes, avec
+          leur étape pour elle. */}
       {entrepriseChoisie && (
         <p className="px-1 text-courant text-encre-2">
-          Les étapes sont celles de <b className="font-bold text-encre">{entrepriseChoisie}</b>. La recherche couvre toutes les entreprises.
+          Clients, lettres et devis de <b className="font-bold text-encre">{entrepriseChoisie}</b>. Les chantiers sont tous là, avec leur étape pour elle.
         </p>
       )}
+      {/* Ordinateur : les chantiers à gauche, les autres familles empilées à droite (jamais de trou entre deux cartes). */}
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-5">
-        {familles.map((f) => (
-          <Carte key={f} titre={TITRES[f]} className={f === "chantier" && familles.length > 1 ? "lg:row-span-2" : undefined}>
-            {groupes[f].map((r) => (
-              <LigneResultat key={`${f}:${r.id}`} r={r} lu={lu} noms={noms} entrepriseChoisie={entrepriseChoisie} />
-            ))}
-            {pleine(f) && (
-              <p className="px-[18px] pt-1 pb-2 text-second text-encre-2">
-                {plus ? `Seuls les ${limite} premiers sont montrés : ajoutez un mot pour préciser.` : "Il y en a peut-être d'autres."}
-              </p>
-            )}
-          </Carte>
-        ))}
+        {[familles.filter((f) => f === "chantier"), familles.filter((f) => f !== "chantier")]
+          .filter((colonne) => colonne.length > 0)
+          .map((colonne) => (
+            <div key={colonne[0]} className="flex min-w-0 flex-col gap-3.5 lg:gap-5">
+              {colonne.map((f) => (
+                <Carte key={f} titre={TITRES[f]}>
+                  {groupes[f].map((r) => (
+                    <LigneResultat key={`${f}:${r.id}`} r={r} lu={lu} noms={noms} entrepriseChoisie={entrepriseChoisie} />
+                  ))}
+                  {pleine(f) && (
+                    <p className="px-[18px] pt-1 pb-2 text-second text-encre-2">
+                      {plus ? `Seuls les ${limite} premiers sont montrés : ajoutez un mot pour préciser.` : "Il y en a peut-être d'autres."}
+                    </p>
+                  )}
+                </Carte>
+              ))}
+            </div>
+          ))}
       </div>
-      {!plus && proposerPlus(groupes, limite) && (
+      {!plus && lu.pleines.size > 0 && (
         <Carte className="lg:max-w-[640px]">
           <LienCarte href={adresseChercher(texte, true)} scroll={false}>
             Voir plus de résultats
@@ -239,13 +254,15 @@ function LigneResultat({
       return <LigneSuivi lieu={r.titre || "Chantier"} canton={r.canton} objet={detailEnClair(r.detail)} href={lienResultat(r)} />;
     }
     case "architecte":
-      return <Ligne pastille={<Building2 />} titre={r.titre} sousTitre={detailEnClair(r.detail)} href={lienResultat(r) ?? undefined} fleche />;
+      return <Ligne pastille={<Building2 />} titre={r.titre} titreSurDeuxLignes sousTitre={detailEnClair(r.detail)} sousTitreLong href={lienResultat(r) ?? undefined} fleche />;
     case "client":
       return (
         <Ligne
           pastille={<UserRound />}
-          titre={r.titre}
-          sousTitre={detailEnClair(r.detail)}
+          // Un nom saisi avec un tiret de trop à la fin (« Kuntzer - ») se lit sans lui.
+          titre={r.titre.replace(/\s*[-–—]\s*$/, "") || r.titre}
+          titreSurDeuxLignes
+          sousTitre={[detailEnClair(r.detail), entrepriseChoisie ? null : nomsEntreprises(r.entreprises, noms)].filter(Boolean).join(", ")}
           href={lienResultat(r, lu.entrepriseDesDevis.get(r.id) ?? null) ?? undefined}
           fleche
         />
@@ -254,8 +271,10 @@ function LigneResultat({
       return (
         <Ligne
           pastille={<Mail />}
-          titre={r.titre}
-          sousTitre={[sorteLettre(r.sorte), nomsEntreprises(r.entreprises, noms), detailEnClair(r.detail)].filter(Boolean).join(", ")}
+          titre={objetLettre(r.titre)}
+          titreSurDeuxLignes
+          sousTitreLong
+          sousTitre={[sorteLettre(r.sorte), entrepriseChoisie ? null : nomsEntreprises(r.entreprises, noms), detailEnClair(r.detail)].filter(Boolean).join(", ")}
           href={lienResultat(r) ?? undefined}
           fleche
         />
@@ -265,7 +284,9 @@ function LigneResultat({
         <Ligne
           pastille={<FileText />}
           titre={r.titre || "Devis"}
-          sousTitre={[detailEnClair(r.detail), nomsEntreprises(r.entreprises, noms)].filter(Boolean).join(", ")}
+          titreSurDeuxLignes
+          sousTitreLong
+          sousTitre={[detailEnClair(r.detail), entrepriseChoisie ? null : nomsEntreprises(r.entreprises, noms)].filter(Boolean).join(", ")}
           href={lienResultat(r) ?? undefined}
           fleche
         />

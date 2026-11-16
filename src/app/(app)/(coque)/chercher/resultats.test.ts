@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ResultatRecherche } from "@/chantiers/lecture";
-import { adresseChercher, detailEnClair, famillePleine, lienResultat, nomsEntreprises, proposerPlus, rienTrouve, sorteLettre, texteCherche } from "./resultats";
+import { adresseChercher, detailEnClair, famillePleine, garderPour, lienResultat, objetLettre, nomsEntreprises, proposerPlus, rienTrouve, sorteLettre, texteCherche } from "./resultats";
 
 // Chercher (lot 7a) : textes, adresses et liens des résultats. Aucun total n'est inventé : une famille pleine dit seulement
 // qu'il y en a peut-être d'autres.
@@ -77,4 +77,30 @@ test("la sorte d'une lettre en un mot", () => {
   assert.equal(sorteLettre("offre"), "Offre");
   assert.equal(sorteLettre("prise_de_contact"), "Lettre");
   assert.equal(sorteLettre("message_commun"), "Message commun");
+});
+
+test("avec une entreprise : clients, lettres et devis des autres retirés, chantiers gardés ; une famille lue jusqu'au bout est pleine", () => {
+  const groupes = {
+    chantier: [r("chantier", { id: "c1" }), r("chantier", { id: "c2" })],
+    architecte: [r("architecte")],
+    client: [r("client", { id: "k1", entreprises: ["e1", "e2"] }), r("client", { id: "k2", entreprises: ["e2"] })],
+    lettre: [r("lettre", { id: "l1", entreprises: ["e2"] })],
+    devis: Array.from({ length: 20 }, (_, i) => r("devis", { id: `d${i}`, entreprises: [i % 2 ? "e1" : "e2"] })),
+  };
+  const pour = garderPour(groupes, "e1", 6, 20);
+  assert.deepEqual(pour.groupes.client.map((x) => x.id), ["k1"]);
+  assert.deepEqual(pour.groupes.lettre, []);
+  assert.equal(pour.groupes.chantier.length, 2);
+  assert.equal(pour.groupes.devis.length, 6);
+  assert.deepEqual([...pour.pleines], ["devis"]);
+  // Toutes : rien n'est retiré.
+  const toutes = garderPour(groupes, null, 6, 6);
+  assert.equal(toutes.groupes.lettre.length, 1);
+  assert.deepEqual([...toutes.pleines].sort(), ["devis"]);
+});
+
+test("l'objet d'une lettre sans « Offre – » devant", () => {
+  assert.equal(objetLettre("Offre – Rénovation du CID de Malley"), "Rénovation du CID de Malley");
+  assert.equal(objetLettre("Lettre : agrandissement"), "Agrandissement");
+  assert.equal(objetLettre("Offre"), "Offre");
 });
