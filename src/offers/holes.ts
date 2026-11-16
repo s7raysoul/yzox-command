@@ -85,6 +85,33 @@ export const CHAMPS_SORTANTS: Record<"offre" | "prise_de_contact", readonly Trou
   prise_de_contact: ["email_subject", "email_body", "cover_letter"],
 };
 
+/**
+ * Tour 13, 7 : les passages à compléter d'une offre, comptés comme la base (content_texts puis content_holes, qui donnent
+ * draft_holes et draft_readiness.holes_depart pour une offre) : la lettre d'accompagnement, la méthodologie, les références,
+ * l'intitulé de chaque pièce à joindre (item, jamais sa note) et chaque question ; 200 au plus par texte. C'est le nombre de
+ * l'ancien « Remplir les trous » : l'écran qui ne compte que la lettre (cover_letter) en dit moins.
+ */
+export function passagesDeLOffre(content: unknown): { total: number; parChamp: Partial<Record<TrouChamp, number>> } {
+  const c = (content && typeof content === "object" ? content : {}) as Record<string, unknown>;
+  const textes: [TrouChamp, unknown][] = [
+    ["cover_letter", c.cover_letter],
+    ["approach", c.approach],
+    ["references_intro", c.references_intro],
+    ...(Array.isArray(c.documents_checklist) ? c.documents_checklist.map((d): [TrouChamp, unknown] => ["documents_checklist", (d as { item?: unknown } | null)?.item]) : []),
+    ...(Array.isArray(c.questions) ? c.questions.map((q): [TrouChamp, unknown] => ["questions", q]) : []),
+  ];
+  const parChamp: Partial<Record<TrouChamp, number>> = {};
+  let total = 0;
+  for (const [champ, texte] of textes) {
+    if (typeof texte !== "string") continue;
+    const n = Math.min(passagesACompleter(texte).length, 200);
+    if (n === 0) continue;
+    parChamp[champ] = (parChamp[champ] ?? 0) + n;
+    total += n;
+  }
+  return { total, parChamp };
+}
+
 export const CHAMP_LABELS: Record<TrouChamp, string> = {
   email_subject: "objet",
   email_body: "texte de l'e-mail",
