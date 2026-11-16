@@ -639,3 +639,36 @@ test("point 9 : la règle recopiée de la base (content_holes, 20261116220000) d
   }
   assert.equal(verdicts.length, 56);
 });
+
+test("point 6 : la règle recopiée suit celle de la base — la dernière content_holes des migrations est celle qui a été recopiée", async () => {
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const { createHash } = await import("node:crypto");
+  const fichiers = readdirSync("supabase/migrations").filter((f) => f.endsWith(".sql")).sort();
+  let derniere: { fichier: string; corps: string } | null = null;
+  for (const f of fichiers) {
+    const sql = readFileSync(`supabase/migrations/${f}`, "utf8");
+    const i = sql.search(/FUNCTION public\.content_holes\(/i);
+    if (i >= 0) derniere = { fichier: f, corps: sql.slice(i, sql.indexOf("$function$;", i)) };
+  }
+  assert.ok(derniere, "content_holes introuvable dans les migrations");
+  // Les morceaux recopiés dans carte-lettres.ts, tels que la base les écrit.
+  for (const morceau of [
+    "'ÉÈÊËÀÂÄÎÏÔÖÛÜÇéèêëàâäîïôöûüç’', 'eeeeaaaiioouuceeeeaaaiioouuc'''",
+    "'\\mnous\\s+sommes\\s+(.{0,60})(basee?s?|etablie?s?|installee?s?)\\s+a\\s*$'",
+    "!~ '\\m(qui|que|dont|par|avec|des|du|un|une|pas|ne|n|est|sont|chez|pour|selon|comme|clients?|voisins?|concurrente?s?|partenaires?)\\M'",
+    "'\\mnotre\\s+(entreprise|societe)(\\s*,|\\s+est)\\s+(basee|etablie|installee)\\s+a\\s*$'",
+    "'(^\\s*|[.!?]\\s+)([A-ZÀ-ÝÉ][^\\s,]*)(\\s+(?:de|d[''’])\\s*([^\\s,]+))?$'",
+    "'^.*[.!?]\\s+(?=[A-ZÀ-ÝÉ])'",
+    "'[«“„‘‹\"][^»”’›\"]*$'",
+    "'([.!?]\\s|\\n).*$'",
+  ]) {
+    assert.ok(derniere.corps.includes(morceau), `${derniere.fichier} : ${morceau}`);
+  }
+  // L'empreinte de la fonction recopiée (20261116220000) : si la base la change, ce test échoue jusqu'à ce que la règle de
+  // carte-lettres.ts soit recopiée de nouveau (et la comparaison phrase par phrase refaite), puis cette empreinte mise à jour.
+  assert.equal(
+    createHash("sha256").update(derniere.corps).digest("hex"),
+    "666ea9a81763ce61b26f126fd5f31553fd6686b8a6ae279e9bf221d3710002f8",
+    `La règle de content_holes a changé dans ${derniere.fichier} : recopie-la dans src/offers/carte-lettres.ts.`,
+  );
+});

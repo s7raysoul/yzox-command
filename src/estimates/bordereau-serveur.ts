@@ -165,7 +165,7 @@ async function etatDuBordereau(admin: Client, c: ChiffrageLu): Promise<EtatDuBor
           : null;
   return {
     etat: etatDuChiffrage({ status: c.status, error: c.error ?? null, updated_at: c.updated_at, reserve_le: c.reserve_le ?? null }, delaiMs),
-    dernierEchec: texteDuDernierEchec({ status: c.status, error: c.error ?? null, file_name: c.file_name ?? null, lecture: c.lecture }),
+    dernierEchec: texteDuDernierEchec({ status: c.status, error: c.error ?? null, file_name: c.file_name ?? null, serie: chiffree?.name ?? null }),
     serieChiffree,
     serieRetenue,
     autreSerie,
@@ -268,6 +268,8 @@ export async function remplirDuChiffrage(
   estimateId: string,
   /** Le jeton du compte rendu affiché (jetonLu : date du chiffrage et confirmation) : le fichier n'est fabriqué que s'il n'a pas changé. */
   lu?: string,
+  /** false : le compte rendu seul, par le remplissage à blanc avec les réponses gardées (aucun fichier fabriqué). */
+  { fabriquer = true }: { fabriquer?: boolean } = {},
 ): Promise<{ error: string; statut: number } | { rempli: BordereauRempli; lu: string; chiffrage: EtatDuBordereau }> {
   const c = await lireChiffrage(supabase, estimateId);
   if (!c) return { error: CHIFFRAGE_INTROUVABLE, statut: 404 };
@@ -280,7 +282,8 @@ export async function remplirDuChiffrage(
   }
   const [serie, chiffrage] = await Promise.all([serieDuChiffrage(admin, c), etatDuBordereau(admin, c)]);
   if ("error" in serie) return { error: serie.error, statut: 409 };
-  const rempli = remplirBordereau({ fichier: serie.fichier, nom: serie.nom, postes: e.postes, lecture: e.lecture, confirmation: e.confirmation });
+  // Toutes les feuilles ont leur réponse (vérifié plus haut) : le remplissage à blanc les suit, sans fabriquer le fichier.
+  const rempli = remplirBordereau({ fichier: serie.fichier, nom: serie.nom, postes: e.postes, lecture: e.lecture, confirmation: e.confirmation, aBlanc: !fabriquer });
   return { rempli, lu: jetonLu(c), chiffrage };
 }
 
@@ -290,7 +293,8 @@ export async function compteRenduDuChiffrage(
   admin: Client,
   estimateId: string,
 ): Promise<{ error: string } | (Omit<BordereauRempli, "fichier"> & { lu: string; chiffrage: EtatDuBordereau; avertissements: string[]; avertissement: string | null })> {
-  const r = await remplirDuChiffrage(supabase, admin, estimateId);
+  // Le compte rendu seul : rien n'est fabriqué (le fichier ne l'est qu'à la route).
+  const r = await remplirDuChiffrage(supabase, admin, estimateId, undefined, { fabriquer: false });
   if ("error" in r) return { error: r.error };
   const compteRendu: Partial<BordereauRempli> = { ...r.rempli };
   delete compteRendu.fichier;

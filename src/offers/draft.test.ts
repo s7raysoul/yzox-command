@@ -40,6 +40,8 @@ test("aide-mémoire pour l'appel : écrit dans la même rédaction, jamais envoy
   const { aideMemoireDe } = await import("./draft");
   const { textesQuiPartent } = await import("./crochets");
   assert.match(SYSTEM_PROMPT, /aide_memoire : aide-mémoire pour appeler .* jamais envoyé : points : trois points courts/);
+  // Tour 11 : il se dit à voix haute : jamais de crochet dedans, « notre entreprise » quand le nom manque.
+  assert.match(SYSTEM_PROMPT, /L'aide-mémoire se dit à voix haute : jamais de crochet ni de passage à compléter dedans ; si le nom de l'entreprise manque, dis « notre entreprise »\./);
   const content = { email_subject: "Objet", email_body: "Texte", cover_letter: "Lettre", aide_memoire: { points: [" Qui nous sommes. ", "Pourquoi ce chantier.", "Ce que nous proposons.", ""], question: "Pouvons-nous passer voir le chantier ?" } };
   assert.deepEqual(aideMemoireDe(content), { points: ["Qui nous sommes.", "Pourquoi ce chantier.", "Ce que nous proposons."], question: "Pouvons-nous passer voir le chantier ?" });
   assert.equal(aideMemoireDe({ email_body: "Lettre d'avant" }), null);

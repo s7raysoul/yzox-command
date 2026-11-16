@@ -278,7 +278,7 @@ test("S-3 : après un échec sur une autre série choisie, l'aperçu et le compt
   const b = await apercuDuChiffrage(client, client, ID);
   assert.ok(!("error" in b));
   assert.equal(b.chiffrage.etat, "termine_dernier_echec");
-  assert.match(b.chiffrage.dernierEchec ?? "", /^Le dernier chiffrage a échoué : Erreur du service d'IA \(529\) : réessayez\. Ce tableau est celui de « Série \(Essai\)\.xlsx », chiffré le /);
+  assert.equal(b.chiffrage.dernierEchec, "Le dernier chiffrage a échoué : Erreur du service d'IA (529) : réessayez. Le chiffrage affiché est celui de Série (Essai).xlsx.");
   assert.deepEqual([b.chiffrage.serieChiffree?.id, b.chiffrage.serieRetenue?.id, b.chiffrage.autreSerie], ["s1", "s2", AUTRE_SERIE]);
   // Point 16 : un seul champ pour la phrase de tête (autre série d'abord, puis le dernier échec).
   assert.equal(b.avertissement, AUTRE_SERIE);
@@ -334,4 +334,19 @@ test("S1 : une série plus récente (un rectificatif) arrivée après le choix o
   const c = await pret();
   Object.assign(c.estimate, { source: "depot" });
   assert.equal((await c.route()).status, 200);
+});
+
+test("point 6 : le compte rendu se fait sans fabriquer le fichier, et dit exactement ce que le fichier contiendra", async () => {
+  const { compteRenduDuChiffrage } = await import("./bordereau-serveur");
+  const { client, apercu } = await mondeRoute();
+  await confirmerUneFeuille(client, ID, { rang: 1, reponse: "oui", empreinteVue: apercu.empreinte, par: "u1" });
+  await confirmerUneFeuille(client, ID, { rang: 2, reponse: "non", empreinteVue: apercu.empreinte, par: "u1" });
+  const cr = await compteRenduDuChiffrage(client, client, ID);
+  const vrai = await remplirDuChiffrage(client, client, ID);
+  assert.ok(!("error" in cr) && "rempli" in vrai && vrai.rempli.fichier);
+  const sans = (r: Record<string, unknown>) => Object.fromEntries(Object.entries(r).filter(([k]) => !["fichier", "lu", "chiffrage", "avertissements", "avertissement"].includes(k)));
+  assert.deepEqual(sans(cr as unknown as Record<string, unknown>), sans(vrai.rempli as unknown as Record<string, unknown>));
+  // Le remplissage à blanc ne rend jamais de fichier.
+  const blanc = await remplirDuChiffrage(client, client, ID, undefined, { fabriquer: false });
+  assert.ok("rempli" in blanc && blanc.rempli.fichier === null);
 });

@@ -1,6 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
-import { longDateTime } from "@/lib/format";
 
 // Un seul chiffrage à la fois par chantier et par entreprise (relecture du 16.11.2026). La réservation est faite par la base
 // (chiffrage_reserver, migration 20261116210000) : sous verrou, elle refuse une offre déposée, un délai d'offre passé et un
@@ -72,22 +71,23 @@ export function dateDuChiffrageReussi(e: { lue_le?: string | null; lecture?: unk
 }
 
 /**
- * S-1 : un chiffrage resté « terminé » après un échec le dit en tête : « Le dernier chiffrage a échoué : <raison>. Ce tableau
- * est celui de <fichier>, chiffré le <date>. » (la date du chiffrage réussi : dateDuChiffrageReussi). null : pas d'échec gardé.
+ * S-1 : un chiffrage resté « terminé » après un échec le dit en tête, dans la phrase de la base (lettres_et_offres.
+ * bordereau_raison, 20261116230000), mot pour mot : « Le dernier chiffrage a échoué : <raison>. Le chiffrage affiché est celui
+ * de <série>. » (série : le nom de la série chiffrée, sinon le fichier, sinon « la série d'avant »). La date du chiffrage
+ * réussi se dit à part (dateDuChiffrageReussi). null : pas d'échec gardé.
  */
-export function texteDuDernierEchec(e: { status: string; error?: string | null; file_name?: string | null; lue_le?: string | null; lecture?: unknown }): string | null {
+export function texteDuDernierEchec(e: { status: string; error?: string | null; file_name?: string | null; serie?: string | null }): string | null {
   if (e.status !== "done" || !e.error?.trim()) return null;
-  // Une ligne d'avant ce tour (le début déjà gardé dans error) : jamais deux fois.
+  // Une ligne d'avant (le début déjà gardé dans error) : jamais deux fois. Comme la base : rtrim(btrim(error), ' .').
   const brut = e.error.trim();
-  const raison = (brut.startsWith(DERNIER_ECHEC.trim()) ? brut.slice(DERNIER_ECHEC.trim().length) : brut).trim().replace(/[.\s]+$/, "");
-  const fichier = e.file_name?.trim() ? `« ${e.file_name.trim()} »` : "l'ancien fichier";
-  const le = longDateTime(dateDuChiffrageReussi(e));
-  return `${DERNIER_ECHEC}${raison}. Ce tableau est celui de ${fichier}${le ? `, chiffré le ${le}` : ""}.`;
+  const raison = (brut.startsWith(DERNIER_ECHEC.trim()) ? brut.slice(DERNIER_ECHEC.trim().length).trim() : brut).replace(/[ .]+$/, "");
+  const serie = e.serie?.trim() || e.file_name?.trim() || "la série d'avant";
+  return `${DERNIER_ECHEC}${raison}. Le chiffrage affiché est celui de ${serie}.`;
 }
 
 /** Le texte de l'écran pour un chiffrage : en cours, bloqué, ou terminé après un échec (texteDuDernierEchec) ; null sinon. */
 export function texteDuChiffrage(
-  e: { status: string; error?: string | null; updated_at: string; reserve_le?: string | null; file_name?: string | null; lue_le?: string | null; lecture?: unknown },
+  e: { status: string; error?: string | null; updated_at: string; reserve_le?: string | null; file_name?: string | null; serie?: string | null },
   delaiMs: number | null,
   maintenant = Date.now(),
 ): string | null {

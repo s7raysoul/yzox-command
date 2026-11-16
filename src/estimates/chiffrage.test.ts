@@ -262,9 +262,8 @@ test("nettoyage du matin : les fichiers de séries qu'aucune ligne ne nomme sont
   assert.deepEqual(Object.keys(client.fichiers), ["dossier-series/p1/u/serie.xlsx"]);
 });
 
-test("S-1 : un échec après un chiffrage réussi se dit en tête, avec le fichier et la date du tableau montré (celle du chiffrage réussi)", async () => {
+test("S-1 / point 6 : un échec après un chiffrage réussi se dit en tête, dans la phrase de la base ; la date du tableau montré, à part, est celle du chiffrage réussi", async () => {
   const { texteDuDernierEchec, texteDuChiffrage, dateDuChiffrageReussi } = await import("./reservation");
-  const { longDateTime } = await import("@/lib/format");
   const { admin, tables } = await monde({ estimates: [] });
   await runEstimate(admin, { projectId: P, companyId: C, serieId: "s1" }, null, { rapprocher: rapprochementEssai });
   const e = tables.estimates[0] as Record<string, unknown> & { status: string; error: string | null; updated_at: string; file_name: string; lecture: { lue_le: string } };
@@ -274,23 +273,19 @@ test("S-1 : un échec après un chiffrage réussi se dit en tête, avec le fichi
   // Le nouveau chiffrage échoue : le tableau reste celui du chiffrage réussi, et la page le dit.
   await assert.rejects(runEstimate(admin, { projectId: P, companyId: C, serieId: "s1" }, null, { rapprocher: enPanne }), /529/);
   assert.notEqual(e.updated_at, avant, "la date d'enregistrement a bougé avec l'échec : ce n'est pas celle du tableau");
-  assert.equal(dateDuChiffrageReussi(e), lueLe);
-  const attendu = `Le dernier chiffrage a échoué : Erreur du service d'IA (529) : réessayez. Ce tableau est celui de « Série (Essai).xlsx », chiffré le ${longDateTime(lueLe)}.`;
+  assert.equal(dateDuChiffrageReussi(e), lueLe, "la date du chiffrage réussi, dite à part");
+  // La phrase de la base (lettres_et_offres.bordereau_raison, 20261116230000), mot pour mot : une seule phrase pour un échec.
+  const attendu = "Le dernier chiffrage a échoué : Erreur du service d'IA (529) : réessayez. Le chiffrage affiché est celui de Série (Essai).xlsx.";
   assert.equal(texteDuDernierEchec(e), attendu);
   assert.equal(texteDuChiffrage(e, 15 * 60_000), attendu, "la même phrase pour les nouveaux écrans");
   assert.equal(attendu.split("Le dernier chiffrage a échoué").length, 2, "le début n'est jamais doublé");
-  // Une ligne d'avant (le début déjà gardé dans error) : dit une seule fois aussi.
+  // Une ligne d'avant (le début déjà gardé dans error) : dit une seule fois aussi ; le nom de la série passe avant le fichier.
   assert.equal(texteDuDernierEchec({ ...e, error: `Le dernier chiffrage a échoué : ${e.error}` }), attendu);
+  assert.equal(texteDuDernierEchec({ ...e, serie: "Série du dossier (Essai)" }), attendu.replace("Série (Essai).xlsx.", "Série du dossier (Essai)."));
+  assert.equal(texteDuDernierEchec({ status: "done", error: "Bibliothèque de prix vide. " }), "Le dernier chiffrage a échoué : Bibliothèque de prix vide. Le chiffrage affiché est celui de la série d'avant.");
   // Un nouveau chiffrage réussi vide le message (lettres_et_offres éteint « dernier_echec », 20261116230000).
   await runEstimate(admin, { projectId: P, companyId: C, serieId: "s1" }, null, { rapprocher: rapprochementEssai });
   assert.deepEqual([e.status, e.error, texteDuDernierEchec(e)], ["done", null, null], "réussi → échec → réussi : plus de message");
-  // La lecture de la page (lue_le seul, sans la lecture entière) donne la même date.
-  assert.equal(texteDuDernierEchec({ status: "done", error: "Le dernier chiffrage a échoué : Erreur du service d'IA (529) : réessayez.", file_name: "Série (Essai).xlsx", lue_le: lueLe }), attendu);
-  // Sans lecture gardée (chiffrage d'avant) : la phrase sans la date.
-  assert.equal(
-    texteDuDernierEchec({ status: "done", error: "Le dernier chiffrage a échoué : Bibliothèque de prix vide.", file_name: "a.xlsx" }),
-    "Le dernier chiffrage a échoué : Bibliothèque de prix vide. Ce tableau est celui de « a.xlsx ».",
-  );
 });
 
 test("M-3 : deux séries sans choix se disent ; une lecture ratée n'est jamais déguisée ; une exception du lancement est notée au journal", async () => {
