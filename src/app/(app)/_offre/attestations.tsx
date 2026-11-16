@@ -10,7 +10,7 @@ import { Panneau } from "@/kit/panneau";
 import { Pastille } from "@/kit/pastille";
 import { storageName } from "@/lib/storage-name";
 import { createClient } from "@/lib/supabase/client";
-import { saveCompanyDocument } from "@/app/(app)/(coque)/entreprises/document-actions";
+import { deleteCompanyDocument, saveCompanyDocument } from "@/app/(app)/(coque)/entreprises/document-actions";
 import { corrigerValidite } from "./actions";
 
 // Les attestations d'une entreprise (lot 4, capture 27), sur l'écran de l'offre et sur la carte de l'entreprise : une ligne par
@@ -28,8 +28,20 @@ export type AttestationVue = {
   valableJusquau: string | null;
 };
 
-const ACCEPT = ".pdf,.jpg,.jpeg,.png,.heic,application/pdf,image/*";
-const MAX_OCTETS = 15 * 1024 * 1024;
+// Les mêmes formats et la même taille que le dépôt des documents de l'entreprise (entreprises/[id]/document-upload.tsx) : PDF
+// et photos courantes, 10 Mo ; le type d'une photo HEIC, souvent absent, se déduit de l'extension.
+const ACCEPT = ".pdf,.jpg,.jpeg,.png,.webp,.heic,.heif";
+const MAX_OCTETS = 10 * 1024 * 1024;
+const TYPES_PAR_EXTENSION: Record<string, string> = {
+  pdf: "application/pdf",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  heic: "image/heic",
+  heif: "image/heif",
+};
+const TYPES_ACCEPTES = new Set(Object.values(TYPES_PAR_EXTENSION));
 
 /** « 30 novembre 2026 ». */
 function dateLongue(jour: string) {
@@ -64,13 +76,19 @@ export function Attestations({ companyId, lignes, quand }: { companyId: string; 
   function deposer() {
     if (!depot) return;
     if (!fichier) return setErreur("Choisissez le fichier de l'attestation (PDF ou photo).");
-    if (fichier.size > MAX_OCTETS) return setErreur("Le fichier est trop lourd (15 Mo au plus).");
+    if (fichier.size > MAX_OCTETS) return setErreur("Le fichier dépasse 10 Mo.");
+    const extension = fichier.name.split(".").pop()?.toLowerCase() ?? "";
+    const type = fichier.type || TYPES_PAR_EXTENSION[extension] || "";
+    if (!TYPES_ACCEPTES.has(type)) return setErreur("Format non accepté : PDF, JPG, PNG, WebP ou HEIC.");
     const a = depot;
+    // « Remplacer » : l'ancien fichier est retiré une fois le nouveau enregistré (l'offre lit l'attestation par sa sorte, jamais
+    // par l'ancien document). Une attestation « autre » ne se remplace pas : on en ajoute une.
+    const ancien = a.etat !== "manque" && a.sorte !== "autre" ? a.documentId : null;
     startTransition(async () => {
       const chemin = `${companyId}/${crypto.randomUUID()}/${storageName(fichier.name)}`;
-      const { error: envoi } = await createClient().storage.from("documents").upload(chemin, fichier, { contentType: fichier.type || "application/octet-stream" });
+      const { error: envoi } = await createClient().storage.from("documents").upload(chemin, fichier, { contentType: type });
       if (envoi) {
-        setErreur("Envoi du fichier impossible : vérifiez la connexion, puis réessayez.");
+        setErreur(`Envoi du fichier impossible : ${envoi.message}`);
         return;
       }
       let r;
@@ -91,8 +109,17 @@ export function Attestations({ companyId, lignes, quand }: { companyId: string; 
         setErreur(r.error);
         return;
       }
+      let remplacee = false;
+      if (ancien) {
+        const retrait = await deleteCompanyDocument(ancien).catch(() => ({ error: "pas de réseau" }));
+        remplacee = !retrait.error;
+      }
       setDepot(null);
-      montrer(`${a.libelle} déposée${date ? `, valable jusqu'au ${dateLongue(date)}` : ""}.`);
+      montrer(
+        ancien && !remplacee
+          ? `${a.libelle} déposée ; l'ancienne n'a pas pu être retirée : supprimez-la sur la page de l'entreprise.`
+          : `${a.libelle} ${ancien ? "remplacée" : "déposée"}${date ? `, valable jusqu'au ${dateLongue(date)}` : ""}.`,
+      );
       router.refresh();
     });
   }
@@ -138,9 +165,11 @@ export function Attestations({ companyId, lignes, quand }: { companyId: string; 
             </div>
             {/* Les gestes sous le texte : le nom de l'attestation garde toute la largeur. */}
             <div className="-ml-1.5 flex flex-wrap pl-[34px]">
-              <button type="button" onClick={() => ouvrirDepot(a)} className="inline-flex min-h-12 items-center px-1.5 text-[15px] font-bold text-action-texte hover:underline">
-                {a.etat === "manque" ? "Déposer" : "Remplacer"}
-              </button>
+              {(a.etat === "manque" || a.sorte !== "autre") && (
+                <button type="button" onClick={() => ouvrirDepot(a)} className="inline-flex min-h-12 items-center px-1.5 text-[15px] font-bold text-action-texte hover:underline">
+                  {a.etat === "manque" ? "Déposer" : "Remplacer"}
+                </button>
+              )}
               {a.documentId && (
                 <button
                   type="button"
@@ -164,7 +193,7 @@ export function Attestations({ companyId, lignes, quand }: { companyId: string; 
         onFermer={() => setDepot(null)}
         verrouille={pending}
         titre={depot ? `${depot.etat === "manque" ? "Déposer" : "Remplacer"} : ${depot.libelle}` : "Déposer"}
-        intro="Une seule fois pour l'entreprise : elle sera proposée d'office dans chaque offre. PDF ou photo."
+        intro={depot && depot.etat !== "manque" ? "La nouvelle prend la place de l'ancienne, qui est retirée. PDF ou photo, 10 Mo au plus." : "Une seule fois pour l'entreprise : elle sera proposée d'office dans chaque offre. PDF ou photo, 10 Mo au plus."}
       >
         <div className="flex flex-col gap-3">
           <label className="flex min-h-13 cursor-pointer items-center justify-center rounded-[14px] border-[1.5px] border-dashed border-filet-fort px-4 text-courant font-semibold text-encre">

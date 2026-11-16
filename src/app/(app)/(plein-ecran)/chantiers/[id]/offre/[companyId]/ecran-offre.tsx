@@ -19,6 +19,7 @@ import { FACONS_DEPOT, gesteBordereau, texteFacon, texteReste, type PosteVu } fr
 import { markDraftSent, sendDraftFromList } from "@/app/(app)/(coque)/projets/[id]/offre/actions";
 import { updateEstimatePrices } from "@/app/(app)/(coque)/projets/[id]/estimate-actions";
 import { deposerOffre, retirerDepot } from "@/app/(app)/_offre/actions";
+import { noterOuverteDansLaMessagerie } from "@/app/(app)/_lettres/actions";
 import { Attestations, type AttestationVue } from "@/app/(app)/_offre/attestations";
 import type { Trou } from "@/offers/holes";
 import type { Connu } from "@/lettres/passages";
@@ -60,6 +61,10 @@ export type DonneesOffre = {
     sansPrix: PosteVu[];
   } | null;
   attestations: AttestationVue[];
+  /** Le nombre d'attestations demandées dans chaque offre (attestations_demandees) et celles qui manquent (la base). */
+  piecesDemandees: number;
+  piecesManquantes: number | null;
+  sortesDemandees: string[];
   references: { id: string; objet: string; detail: string }[];
   lettre: string;
   /** Les passages à compléter de la lettre d'accompagnement (draft_holes, champ cover_letter). */
@@ -68,7 +73,14 @@ export type DonneesOffre = {
   connu: Connu;
   questions: string[];
   questionsParties: string | null;
-  questionsEnvoi: { direct: boolean; de: string | null; mailto: string | null; a: string } | null;
+  /** Les questions, quand la base les laisse partir (lienDeMessagerieLettre) ; null sinon. */
+  questionsEnvoi: { direct: boolean; de: string | null; mailto: string | null; copyText: string | null; a: string } | null;
+  /** Pourquoi elles ne peuvent pas partir (crochet, enquête…), dit tel quel ; null sinon. */
+  questionsRefus: string | null;
+  /** Un envoi en cours ou non confirmé : aucun bouton, elles pourraient partir deux fois. */
+  questionsSuspens: "en_cours" | "non_confirme" | null;
+  /** Des questions, mais pas d'adresse d'envoi enregistrée pour cette offre. */
+  questionsSansAdresse: boolean;
   wordHref: string | null;
   prixBibliotheque: number;
   today: string;
@@ -238,7 +250,12 @@ export function EcranOffre({
                 d={d}
                 onTrou={setTrou}
                 onEnvoyer={() => setEnvoyerQuestions(true)}
-                onMessagerie={() => window.setTimeout(() => setQuestionsParties(true), 1500)}
+                onMessagerie={() => {
+                  // Le texte, quand le lien ne porte que l'objet : copié, à coller dans la messagerie.
+                  if (d.questionsEnvoi?.copyText) void navigator.clipboard?.writeText(d.questionsEnvoi.copyText).catch(() => undefined);
+                  if (d.draftId) void noterOuverteDansLaMessagerie(d.draftId).catch(() => undefined);
+                  window.setTimeout(() => setQuestionsParties(true), 1500);
+                }}
               />
             </div>
           </div>
@@ -387,7 +404,7 @@ function LigneDossier({ d, lu, deposer }: { d: DonneesOffre; lu: React.ReactNode
           ? { texte: "Dossier : la lecture n'a pas abouti", geste: "Redéposer", ton: "text-erreur" }
           : { texte: "Dossier : pas encore déposé", geste: "Déposer", ton: "text-encre" };
   return (
-    <details className="group/dossier rounded-carte bg-carte shadow-carte">
+    <details className={cn("group/dossier rounded-carte bg-carte shadow-carte", AU_MOINS_14)}>
       <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-carte px-[18px] py-2 hover:bg-carte-2/60 [&::-webkit-details-marker]:hidden">
         {statut === "done" ? <Check aria-hidden className="size-5 shrink-0 stroke-[2.6] text-action-texte" /> : <FolderOpen aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />}
         <span className={cn("min-w-0 flex-1 text-courant font-semibold", etat.ton)}>{etat.texte}</span>
@@ -410,6 +427,10 @@ function LigneDossier({ d, lu, deposer }: { d: DonneesOffre; lu: React.ReactNode
   );
 }
 
+// Les composants repris de l'ancienne fiche (dépôt du dossier, dépôt et tableau du chiffrage) écrivent en 12 et 13 px : sur cet
+// écran, rien sous 14 px (étape 7 ; la règle est dans globals.css, classe au-moins-14).
+const AU_MOINS_14 = "au-moins-14";
+
 /** Le bordereau à chiffrer (l'aide au chiffrage existante). Un prix changé ici ne vaut que pour cette offre. */
 function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: React.ReactNode; tableau: React.ReactNode }) {
   const b = d.bordereau;
@@ -418,7 +439,9 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
   const geste = gesteBordereau(d.bordereauEtat, b?.statut === "done");
   // Deux séries dans le dossier : le choix vient d'abord, pas un nouveau dépôt.
   const choisirDabord = d.bordereauEtat === "a_choisir";
-  const avis = d.bordereauRaison && geste ? (
+  // L'offre déposée : la base refuse toute modification du chiffrage (migration 20261116170000) ; le bordereau se lit seulement.
+  const fige = Boolean(d.depot);
+  const avis = !fige && d.bordereauRaison && geste ? (
     <div className="mx-3.5 mb-3 rounded-tuile bg-presse-fond px-4 py-3 text-courant text-presse">
       <p className="font-semibold">{d.bordereauRaison}</p>
       <p className="mt-0.5 text-second">{geste}</p>
@@ -426,6 +449,7 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
   ) : null;
   return (
     <Carte
+      className={AU_MOINS_14}
       titre={
         <span className="flex flex-wrap items-center gap-2">
           Le bordereau à chiffrer
@@ -433,10 +457,13 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
         </span>
       }
     >
+      {fige && (
+        <p className="mx-3.5 mb-3 rounded-tuile bg-carte-2 px-4 py-3 text-courant">Offre déposée : le chiffrage ne se modifie plus. Retirez le dépôt pour le changer.</p>
+      )}
       {avis}
       {/* Chiffrage à refaire sur un bordereau déjà chiffré : la zone de dépôt revient sous la raison. */}
       {avis && b?.statut === "done" && d.bordereauEtat === "a_relancer" && <div className="px-[18px] pb-3">{deposer}</div>}
-      {choisirDabord && (!b || b.statut !== "done") ? null : !b || b.statut !== "done" ? (
+      {(choisirDabord || fige) && (!b || b.statut !== "done") ? null : !b || b.statut !== "done" ? (
         <div className="px-[18px] pb-3">
           {b?.statut === "processing" && <p className="pb-2 text-courant font-semibold">Rapprochement avec votre bibliothèque de prix en cours.</p>}
           {b?.statut === "error" && <p className="pb-2 text-courant font-semibold text-erreur">{`Le chiffrage n'a pas abouti${b.erreur ? ` : ${b.erreur}` : ""}.`}</p>}
@@ -464,16 +491,23 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
           <p className="px-[18px] pb-2 text-second text-encre-2 lg:hidden">Sans les postes sans prix.</p>
           {/* Au téléphone : les postes sans prix à chiffrer sur place ; le tableau entier est sur ordinateur. */}
           <div className="lg:hidden">
-            {b.sansPrix.length > 0 && <PostesSansPrix estimateId={b.id} postes={b.sansPrix} />}
+            {!fige && b.sansPrix.length > 0 && <PostesSansPrix estimateId={b.id} postes={b.sansPrix} total={b.resume.sansPrix} />}
             <div className="px-[18px] pb-1">
               <Link href={`/chantiers/${d.projectId}/offre/${d.companyId}/bordereau`} className="inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
-                {`Voir les ${b.resume.postes} postes`}
+                {`Voir tous les postes (${b.resume.postes})`}
               </Link>
             </div>
-            <p className="mx-3.5 mb-2 rounded-tuile bg-carte-2 px-4 py-3 text-second text-encre">{`Relire ${b.resume.postes} postes se fait mieux sur l'ordinateur. Le téléphone suffit pour les postes sans prix et pour le total.`}</p>
+            {!fige && <p className="mx-3.5 mb-2 rounded-tuile bg-carte-2 px-4 py-3 text-second text-encre">{`Relire ${b.resume.postes} postes se fait mieux sur l'ordinateur. Le téléphone suffit pour les postes sans prix et pour le total.`}</p>}
           </div>
           <div className="hidden px-3.5 pb-3 lg:block">
-            {tableau}
+            {/* Déposée : le tableau se lit, ses champs et « Enregistrer les prix » sont désactivés. */}
+            {fige ? (
+              <fieldset disabled className="min-w-0">
+                {tableau}
+              </fieldset>
+            ) : (
+              tableau
+            )}
             <p className="pt-2 text-second text-encre-2">La feuille de travail porte vos notes internes : elle sert à vérifier, pas à remettre à l&apos;adjudicateur.</p>
           </div>
           <div className="flex flex-col gap-1 px-3.5 pb-3 lg:hidden">
@@ -499,7 +533,7 @@ function Chiffre({ grand, petit, presse = false }: { grand: string; petit: strin
 }
 
 /** Les postes sans prix, chiffrés sur place (updateEstimatePrices : seuls ces prix-là sont envoyés ; le chiffrage seul change). */
-function PostesSansPrix({ estimateId, postes }: { estimateId: string; postes: PosteVu[] }) {
+function PostesSansPrix({ estimateId, postes, total }: { estimateId: string; postes: PosteVu[]; /** Tous les postes sans prix (la liste en montre 30 au plus). */ total: number }) {
   const router = useRouter();
   const montrer = useMessage();
   const [valeurs, setValeurs] = useState<Record<number, string>>({});
@@ -530,7 +564,7 @@ function PostesSansPrix({ estimateId, postes }: { estimateId: string; postes: Po
 
   return (
     <div className="border-t border-filet pt-1">
-      <p className="px-[18px] pt-2 text-courant font-bold">Les postes sans prix</p>
+      <p className="px-[18px] pt-2 text-courant font-bold">{total > postes.length ? `Les ${postes.length} premiers postes sans prix, sur ${total}` : "Les postes sans prix"}</p>
       <ul>
         {postes.map((p) => (
           <li key={p.index} className="border-b border-filet px-[18px] py-2.5 last:border-b-0">
@@ -557,6 +591,7 @@ function PostesSansPrix({ estimateId, postes }: { estimateId: string; postes: Po
           {erreur}
         </p>
       )}
+      {total > postes.length && <p className="px-[18px] pt-1 text-second text-encre-2">{`Les ${total - postes.length} autres sont dans « Voir tous les postes », juste dessous.`}</p>}
       {remplis.length > 0 && (
         <div className="px-3.5 py-2">
           <Bouton large onClick={enregistrer} enCours={pending}>
@@ -570,13 +605,21 @@ function PostesSansPrix({ estimateId, postes }: { estimateId: string; postes: Po
 
 /** Les pièces : les attestations de l'entreprise à la date de remise, et ses références. */
 function CartePieces({ d }: { d: DonneesOffre }) {
-  // Prête sans date (date à vérifier) : déposée, elle compte comme prête.
-  const pretes = d.attestations.filter((a) => a.etat === "prete" || a.etat === "a_verifier").length;
-  const demandees = d.attestations.length;
+  // « N sur M » : les attestations demandées dans chaque offre seulement (la base) ; les autres documents s'affichent à part.
+  const demandees = d.attestations.filter((a) => d.sortesDemandees.includes(a.sorte));
+  const autres = d.attestations.filter((a) => !d.sortesDemandees.includes(a.sorte));
+  const manquantes = d.piecesManquantes ?? demandees.filter((a) => a.etat === "manque" || a.etat === "a_renouveler").length;
+  const pretes = Math.max(0, d.piecesDemandees - manquantes);
   return (
-    <Carte titre="Les pièces" compteur={`${pretes} sur ${demandees}`} className="lg:mt-0">
+    <Carte titre="Les pièces" compteur={`${pretes} sur ${d.piecesDemandees}`} className="lg:mt-0">
       <p className="px-[18px] pb-1 text-second text-encre-2">{`Déposées une fois pour ${d.entreprise.court}, proposées d'office dans chaque offre.`}</p>
-      <Attestations companyId={d.companyId} lignes={d.attestations} quand="avant la remise de l'offre" />
+      <Attestations companyId={d.companyId} lignes={demandees} quand="avant la remise de l'offre" />
+      {autres.length > 0 && (
+        <div className="border-t border-filet pt-1">
+          <p className="px-[18px] pt-1.5 text-courant font-bold">Autres documents de l&apos;entreprise</p>
+          <Attestations companyId={d.companyId} lignes={autres} quand="avant la remise de l'offre" />
+        </div>
+      )}
       <div className="border-t border-filet px-[18px] pt-2.5 pb-1">
         <p className="text-courant font-bold">Références</p>
         {d.references.length === 0 ? (
@@ -650,6 +693,18 @@ function CarteLettreEtQuestions({ d, onTrou, onEnvoyer, onMessagerie }: { d: Don
             <p className="flex items-center gap-2 text-courant font-semibold text-action-texte">
               <Check aria-hidden className="size-5" />
               {`Questions envoyées le ${jourDit(d.questionsParties)}`}
+            </p>
+          ) : d.questions.length > 0 && d.questionsSuspens ? (
+            <p role="status" className="text-courant font-semibold text-presse">
+              {d.questionsSuspens === "en_cours" ? "Envoi des questions en cours…" : "Envoi des questions non confirmé : regardez dans « Envoyés » de votre messagerie avant de les renvoyer."}
+            </p>
+          ) : d.questionsSansAdresse ? (
+            <p role="status" className="text-courant font-semibold text-presse">
+              Pas d&apos;adresse e-mail de l&apos;adjudicateur pour cette offre : indiquez-la dans l&apos;éditeur complet (« ⋯ »).
+            </p>
+          ) : d.questions.length > 0 && d.questionsRefus ? (
+            <p role="status" className="text-courant font-semibold text-presse">
+              {d.questionsRefus}
             </p>
           ) : d.questions.length > 0 && d.questionsEnvoi ? (
             d.questionsEnvoi.direct ? (

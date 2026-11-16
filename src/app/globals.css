@@ -896,3 +896,13 @@
     }
   }
 }
+
+/* Lot 4, étape 7 : les composants repris de l'ancienne fiche (dépôt du dossier, dépôt et tableau du chiffrage) écrivent en 12
+   et 13 px ; posés dans un écran v4, rien sous 14 px. */
+.au-moins-14 :where(.text-small, .text-micro) {
+  font-size: 14px;
+  line-height: 20px;
+}
+.au-moins-14 input[type="file"]::file-selector-button {
+  font-size: 14px;
+}

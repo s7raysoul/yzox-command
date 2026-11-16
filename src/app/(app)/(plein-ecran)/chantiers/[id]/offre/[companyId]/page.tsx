@@ -3,7 +3,6 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { communePropre } from "@/chantiers/chantiers";
 import { nomCourt } from "@/companies/nom-court";
-import { contactMailto } from "@/contacts/content";
 import type { FileReport } from "@/dossiers/files";
 import type { DossierExtraction } from "@/dossiers/schema";
 import type { EstimatePosition } from "@/estimates/positions";
@@ -15,6 +14,7 @@ import { mailSettingsSummary } from "@/mail/send";
 import type { OfferContent } from "@/offers/draft";
 import { outgoingEmail } from "@/offers/emails";
 import { etatEnvoi } from "@/offers/texte-envoi";
+import { lienDeMessagerieLettre } from "@/app/(app)/_lettres/actions";
 import { lireLettresEtOffres } from "@/lettres/lecture";
 import { deNom } from "@/lettres/mots";
 import { postesVus, resumeBordereau } from "@/offres/bordereau";
@@ -115,7 +115,15 @@ export default async function OffrePage({ params, searchParams }: Params) {
   const postes = estimation?.status === "done" ? postesVus((estimation.positions ?? []) as unknown as EstimatePosition[]) : [];
   const contenu = draft ? lireContenu(draft.content) : null;
   const questions = draft && contenu ? outgoingEmail("offre", contenu, project, company) : null;
-  const destinataire = draft?.recipient_email ?? project.contact_email ?? null;
+  // Le serveur n'envoie qu'à recipient_email (jamais à l'adresse de l'avis) : l'écran ne propose rien d'autre.
+  const destinataire = draft?.recipient_email?.trim() || null;
+  // Les questions, avec l'avis de la base (lienDeMessagerieLettre : draftSendBlocker, crochets) ; rien pendant un envoi en
+  // cours ou non confirmé (elles pourraient partir deux fois).
+  const suspensQuestions = draft ? etatEnvoi(draft) : null;
+  const lienQuestions =
+    draft && questions && destinataire && !suspensQuestions && (contenu?.questions.length ?? 0) > 0 && !(draft.status === "envoye" && !suspensQuestions)
+      ? await lienDeMessagerieLettre(draft.id)
+      : null;
   const ancienHref = `/projets/${id}/offre/${companyId}?retour=chantier${depuis ? `&depuis=${encodeURIComponent(depuis)}` : ""}`;
   const lignesTableau: EstimateRow[] = postes.map((p) => ({
     row: p.row,
@@ -131,7 +139,12 @@ export default async function OffrePage({ params, searchParams }: Params) {
     note: null,
     edited: p.edited,
   }));
-  const { count: prixBibliotheque } = await supabase.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", companyId);
+  const [{ count: prixBibliotheque }, { data: demandeesLues }] = await Promise.all([
+    supabase.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", companyId),
+    // Les attestations demandées dans chaque offre (la base) : « N sur M » ne compte qu'elles ; les autres documents à part.
+    supabase.rpc("attestations_demandees"),
+  ]);
+  const demandees = new Set(((demandeesLues ?? []) as { sorte: string }[]).map((x) => x.sorte));
 
   const donnees: DonneesOffre = {
     projectId: id,
@@ -162,6 +175,11 @@ export default async function OffrePage({ params, searchParams }: Params) {
           sansPrix: postes.filter((p) => p.unitPrice === null).slice(0, 30),
         }
       : null,
+    // N sur M de la base : M les attestations demandées, N celles qui ne manquent pas (pieces_manquantes de lettres_et_offres ;
+    // une offre déposée n'a plus de ligne : on compte alors les mêmes états, sur les mêmes lignes).
+    piecesDemandees: demandees.size,
+    piecesManquantes: ligne ? (ligne.pieces_manquantes ?? 0) : null,
+    sortesDemandees: [...demandees],
     attestations: ((attestationsLues.data ?? []) as { sorte: string; libelle: string; etat: string; document_id: string | null; fichier: string | null; valable_jusquau: string | null }[]).map(
       (a): AttestationVue => ({ sorte: a.sorte, libelle: a.libelle, etat: etatAttestation(a.etat), documentId: a.document_id, fichier: a.fichier, valableJusquau: a.valable_jusquau }),
     ),
@@ -172,7 +190,15 @@ export default async function OffrePage({ params, searchParams }: Params) {
     connu: { localite: company.base_locality, telephone: company.phone, email: company.email, signataire: company.signatory_name, fonction: company.signatory_role },
     questions: contenu?.questions ?? [],
     questionsParties: draft?.status === "envoye" && !etatEnvoi(draft) ? (draft.sent_at ?? null) : null,
-    questionsEnvoi: questions && destinataire ? (reglage ? { direct: true, de: reglage.smtp_user ?? null, mailto: null, a: destinataire } : { direct: false, de: null, mailto: contactMailto(destinataire, questions.subject, questions.text).href, a: destinataire }) : null,
+    questionsSuspens: suspensQuestions,
+    questionsSansAdresse: Boolean(draft && !destinataire && (contenu?.questions.length ?? 0) > 0 && draft.status !== "envoye"),
+    questionsRefus: lienQuestions && "error" in lienQuestions ? lienQuestions.error : null,
+    questionsEnvoi:
+      destinataire && lienQuestions && "href" in lienQuestions
+        ? reglage
+          ? { direct: true, de: reglage.smtp_user ?? null, mailto: null, copyText: null, a: destinataire }
+          : { direct: false, de: null, mailto: lienQuestions.href, copyText: lienQuestions.copyText, a: destinataire }
+        : null,
     wordHref: draft ? `/api/offres/${draft.id}/docx` : null,
     prixBibliotheque: prixBibliotheque ?? 0,
     today,

@@ -73,6 +73,11 @@ export async function corrigerValidite(documentId: string, date: string | null):
   if (typeof documentId !== "string" || !UUID_RE.test(documentId)) return { error: "Attestation introuvable : rechargez la page." };
   if (date !== null && (typeof date !== "string" || !isIsoDay(date))) return { error: "Date de validité invalide." };
   const { supabase } = await requireUser();
+  // Jamais une validité qui finit avant la délivrance (même règle que le dépôt, saveCompanyDocument).
+  if (date) {
+    const { data: doc } = await supabase.from("company_documents").select("issued_on").eq("id", documentId).maybeSingle();
+    if (doc?.issued_on && date < doc.issued_on) return { error: "La validité ne peut pas finir avant la date de délivrance du document." };
+  }
   const { data, error } = await supabase.from("company_documents").update({ expires_on: date }).eq("id", documentId).select("company_id");
   if (error) return { error: "Enregistrement impossible : réessayez." };
   if (!data?.length) return { error: "Attestation introuvable : rechargez la page." };
