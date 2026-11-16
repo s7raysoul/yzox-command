@@ -15,7 +15,7 @@ import { Pastille } from "@/kit/pastille";
 import { deNom } from "@/lettres/mots";
 import { formatChf } from "@/offers/outcomes";
 import { formatQuantity } from "@/estimates/numbers";
-import { FACONS_DEPOT, texteFacon, texteReste, type PosteVu } from "@/offres/bordereau";
+import { FACONS_DEPOT, gesteBordereau, texteFacon, texteReste, type PosteVu } from "@/offres/bordereau";
 import { markDraftSent, sendDraftFromList } from "@/app/(app)/(coque)/projets/[id]/offre/actions";
 import { updateEstimatePrices } from "@/app/(app)/(coque)/projets/[id]/estimate-actions";
 import { deposerOffre, retirerDepot } from "@/app/(app)/_offre/actions";
@@ -46,6 +46,9 @@ export type DonneesOffre = {
   remise: string | null;
   reste: { prix: number; pieces: number; piecesCodes: string[] } | null;
   depot: { le: string; par: string | null } | null;
+  /** L'état du bordereau selon la base (a_choisir, non_remplissable, aucun_fichier, a_relancer…) et sa raison en clair. */
+  bordereauEtat: string | null;
+  bordereauRaison: string | null;
   dossier: { statut: string; maj: string; erreur: string | null } | null;
   bordereau: {
     id: string;
@@ -410,6 +413,17 @@ function LigneDossier({ d, lu, deposer }: { d: DonneesOffre; lu: React.ReactNode
 /** Le bordereau à chiffrer (l'aide au chiffrage existante). Un prix changé ici ne vaut que pour cette offre. */
 function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: React.ReactNode; tableau: React.ReactNode }) {
   const b = d.bordereau;
+  // Ce qui empêche de remplir le bordereau de l'adjudicateur, dit par la base, et le geste à faire (les gestes « Choisir la
+  // série » et « Télécharger le bordereau rempli » ne sont pas encore branchés : pas de bouton mort).
+  const geste = gesteBordereau(d.bordereauEtat, b?.statut === "done");
+  // Deux séries dans le dossier : le choix vient d'abord, pas un nouveau dépôt.
+  const choisirDabord = d.bordereauEtat === "a_choisir";
+  const avis = d.bordereauRaison && geste ? (
+    <div className="mx-3.5 mb-3 rounded-tuile bg-presse-fond px-4 py-3 text-courant text-presse">
+      <p className="font-semibold">{d.bordereauRaison}</p>
+      <p className="mt-0.5 text-second">{geste}</p>
+    </div>
+  ) : null;
   return (
     <Carte
       titre={
@@ -419,7 +433,10 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
         </span>
       }
     >
-      {!b || b.statut !== "done" ? (
+      {avis}
+      {/* Chiffrage à refaire sur un bordereau déjà chiffré : la zone de dépôt revient sous la raison. */}
+      {avis && b?.statut === "done" && d.bordereauEtat === "a_relancer" && <div className="px-[18px] pb-3">{deposer}</div>}
+      {choisirDabord && (!b || b.statut !== "done") ? null : !b || b.statut !== "done" ? (
         <div className="px-[18px] pb-3">
           {b?.statut === "processing" && <p className="pb-2 text-courant font-semibold">Rapprochement avec votre bibliothèque de prix en cours.</p>}
           {b?.statut === "error" && <p className="pb-2 text-courant font-semibold text-erreur">{`Le chiffrage n'a pas abouti${b.erreur ? ` : ${b.erreur}` : ""}.`}</p>}
@@ -553,7 +570,8 @@ function PostesSansPrix({ estimateId, postes }: { estimateId: string; postes: Po
 
 /** Les pièces : les attestations de l'entreprise à la date de remise, et ses références. */
 function CartePieces({ d }: { d: DonneesOffre }) {
-  const pretes = d.attestations.filter((a) => a.etat === "prete").length;
+  // Prête sans date (date à vérifier) : déposée, elle compte comme prête.
+  const pretes = d.attestations.filter((a) => a.etat === "prete" || a.etat === "a_verifier").length;
   const demandees = d.attestations.length;
   return (
     <Carte titre="Les pièces" compteur={`${pretes} sur ${demandees}`} className="lg:mt-0">

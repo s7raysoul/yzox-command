@@ -18,3 +18,13 @@ test("ce qui reste, avec les nombres de la lecture", () => {
   assert.equal(texteReste(0, 0), null);
   assert.equal(texteFacon("en_main"), "en main propre");
 });
+
+test("étape 6 : une attestation prête sans date est « à vérifier », jamais « manque » ; le geste du bordereau selon son état", async () => {
+  const { etatAttestation, gesteBordereau } = await import("./bordereau");
+  assert.equal(etatAttestation("prete_sans_date"), "a_verifier");
+  assert.equal(etatAttestation("manque"), "manque");
+  assert.match(gesteBordereau("a_choisir") ?? "", /Choisissez la série/);
+  assert.match(gesteBordereau("non_remplissable", true) ?? "", /feuille de travail/);
+  assert.match(gesteBordereau("non_remplissable") ?? "", /à la main/);
+  assert.equal(gesteBordereau("chiffre"), null);
+});

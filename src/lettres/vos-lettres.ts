@@ -28,7 +28,17 @@ export type LigneLettres = {
   depose_le: string | null;
   relance_le: string | null;
   relance_proposee: boolean | null;
+  /** Les passages de la lettre (Word, ou d'accompagnement d'une offre) selon la base (holes_lettre) ; migration 160000. */
+  passages_lettre?: number | null;
+  /** L'état du bordereau d'une offre et sa raison en clair (migration 20261116170000). */
+  bordereau?: string | null;
+  bordereau_raison?: string | null;
+  /** « appel » ou « lettre », pour une ligne de « Lettres à relire » (migration 20261116180000). */
+  relire_sorte?: string | null;
 };
+
+/** Un appel (lettre par téléphone), d'après la base quand elle le dit, sinon d'après le canal. */
+const estAppel = (l: Pick<LigneLettres, "canal" | "relire_sorte">) => (l.relire_sorte ? l.relire_sorte === "appel" : l.canal === "telephone");
 
 export const FAMILLES = ["lettres_a_relire", "est_elle_partie", "offres_a_preparer", "lettres_a_imprimer", "a_relancer"] as const;
 export type Famille = (typeof FAMILLES)[number];
@@ -95,8 +105,8 @@ const pluriel = (n: number, un: string, plusieurs: string) => (n > 1 ? plusieurs
 export function titreFamille(famille: Famille, lignes: readonly LigneLettres[]): string {
   if (famille === "offres_a_preparer" && lignes.length === 1) return `Offre à préparer${lignes[0].commune ? ` : ${lignes[0].commune}` : ""}`;
   // Un appel n'est pas une lettre (G15).
-  if (famille === "lettres_a_relire" && lignes.length === 1) return lignes[0].canal === "telephone" ? "Appel à préparer" : "Lettre à relire";
-  if (famille === "lettres_a_relire" && lignes.every((l) => l.canal === "telephone")) return "Appels à préparer";
+  if (famille === "lettres_a_relire" && lignes.length === 1) return estAppel(lignes[0]) ? "Appel à préparer" : "Lettre à relire";
+  if (famille === "lettres_a_relire" && lignes.every(estAppel)) return "Appels à préparer";
   if (famille === "lettres_a_imprimer" && lignes.length === 1) return "Lettre à imprimer";
   return TITRES_FAMILLE[famille];
 }
@@ -108,8 +118,9 @@ export function detailFamille(famille: Famille, lignes: readonly LigneLettres[],
   switch (famille) {
     case "lettres_a_relire": {
       const aCompleter = lignes.filter((l) => (l.manque ?? []).length > 0).length;
-      const pret = lignes.every((l) => l.canal === "telephone") ? (lignes.length > 1 ? "prêts" : "prêt") : lignes.length > 1 ? "prêtes" : "prête";
-      return [lieux, aCompleter > 0 ? `${aCompleter} à compléter` : `${pret} à partir`].filter(Boolean).join(" · ");
+      // Un appel ne « part » pas : il est à préparer (« Appel à préparer », migration 20261116180000).
+      const fin = lignes.every(estAppel) ? (lignes.length > 1 ? "appels à préparer" : "appel à préparer") : lignes.length > 1 ? "prêtes à partir" : "prête à partir";
+      return [lieux, aCompleter > 0 ? `${aCompleter} à compléter` : fin].filter(Boolean).join(" · ");
     }
     case "est_elle_partie": {
       const l = lignes[0];
@@ -130,6 +141,7 @@ export function detailFamille(famille: Famille, lignes: readonly LigneLettres[],
         l.remise ? `remise le ${shortDate(l.remise, aujourdhui)}` : null,
         prix > 0 ? `${prix} prix à compléter` : null,
         pieces > 0 ? `${pieces} ${pluriel(pieces, "pièce", "pièces")} à fournir` : null,
+        (l.passages_lettre ?? 0) > 0 ? `${l.passages_lettre} ${pluriel(l.passages_lettre ?? 0, "passage", "passages")} dans la lettre` : null,
       ]
         .filter(Boolean)
         .join(" · ");

@@ -54,10 +54,32 @@ export function texteReste(prix: number, pieces: number): string | null {
   return parts.length === 0 ? null : parts.join(" et ");
 }
 
-/** L'état d'une attestation lu dans attestations_de : prete, a_renouveler, manque ; une date à vérifier (migration 150000). */
+/**
+ * L'état d'une attestation lu dans attestations_de : prete, a_renouveler, manque ; « prete_sans_date » (migration
+ * 20261116150000) : déposée sans date de validité, prête, mais la date est à vérifier. Une valeur inconnue : à vérifier
+ * (jamais « manque » pour un document déposé).
+ */
 export function etatAttestation(etat: string): "prete" | "a_renouveler" | "manque" | "a_verifier" {
   if (etat === "prete" || etat === "a_renouveler" || etat === "manque") return etat;
-  return /verifier/.test(etat) ? "a_verifier" : "manque";
+  return "a_verifier";
+}
+
+/** Les états du bordereau que la carte explique (lettres_et_offres, migration 20261116170000), avec le geste à faire. */
+export function gesteBordereau(etat: string | null | undefined, chiffre = false): string | null {
+  switch (etat) {
+    case "a_choisir":
+      return "Choisissez la série à chiffrer : le choix se fera ici, bientôt.";
+    case "non_remplissable":
+      return chiffre
+        ? "Chiffrez avec la feuille de travail, puis reportez les prix dans le bordereau vous-même."
+        : "Si vous l'avez en Excel, déposez-la ci-dessous ; sinon, les prix se reportent à la main dans le bordereau.";
+    case "aucun_fichier":
+      return "Déposez la série de prix ci-dessous (Excel ou CSV).";
+    case "a_relancer":
+      return "Déposez de nouveau la série de prix ci-dessous : le chiffrage se refait.";
+    default:
+      return null;
+  }
 }
 
 export const FACONS_DEPOT = [

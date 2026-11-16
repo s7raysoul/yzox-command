@@ -71,5 +71,13 @@ test("comment part une lettre à relire (G15), et un appel ne s'appelle pas « L
   assert.deepEqual(commentPart(null), { mot: "À envoyer", sorte: "email" });
   const appel = { famille: "lettres_a_relire", canal: "telephone", commune: "Essai", manque: [] } as unknown as Parameters<typeof titreFamille>[1][number];
   assert.equal(titreFamille("lettres_a_relire", [appel]), "Appel à préparer");
-  assert.equal(detailFamille("lettres_a_relire", [appel], "2026-11-16"), "Essai · prêt à partir");
+  assert.equal(detailFamille("lettres_a_relire", [appel], "2026-11-16"), "Essai · appel à préparer");
+});
+
+test("étape 6 : « Appel à préparer » d'après la base, et les passages de la lettre d'une offre", async () => {
+  const { titreFamille, detailFamille } = await import("./vos-lettres");
+  const appel = { famille: "lettres_a_relire", canal: "email", relire_sorte: "appel", commune: "Essai", manque: [] } as unknown as Parameters<typeof titreFamille>[1][number];
+  assert.equal(titreFamille("lettres_a_relire", [appel]), "Appel à préparer");
+  const offre = { famille: "offres_a_preparer", commune: "Essai", nom_court: "Essai Offres", remise: null, prix_sans_valeur: 0, pieces_manquantes: 0, passages_lettre: 1 } as unknown as Parameters<typeof titreFamille>[1][number];
+  assert.equal(detailFamille("offres_a_preparer", [offre], "2026-11-16"), "Essai Offres · 1 passage dans la lettre");
 });
