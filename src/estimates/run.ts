@@ -129,8 +129,11 @@ export async function runEstimate(
     if (!serie.lisible) throw new Error(serie.raison ?? "Cette série de prix ne se lit pas.");
     const fileName = serie.name.split("/").pop() ?? "serie-de-prix";
 
-    const { count } = await admin.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", companyId);
-    if (!count) throw new Error("Bibliothèque de prix vide : ajoutez d'abord les prix de l'entreprise (fiche de l'entreprise).");
+    // Une entreprise sans liste de prix (tour 13, 1) : le fichier est lu quand même (les postes, les colonnes), sans aucun appel à
+    // l'IA ; tous les postes sortent sans prix, que le patron tape lui-même dans l'offre. price_items n'est jamais écrit.
+    const { count, error: erreurListe } = await admin.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", companyId);
+    if (erreurListe) throw new Error("Lecture de la liste de prix impossible : réessayez.");
+    const sansListe = !count;
 
     const { data: blob, error: downloadError } = await admin.storage.from(SERIES_BUCKET).download(serie.path);
     if (downloadError || !blob) throw new Error("Série de prix introuvable : déposez-la à nouveau.");
@@ -142,14 +145,25 @@ export async function runEstimate(
       throw new Error("Aucune position avec une quantité dans ce fichier : vérifiez les colonnes « Désignation » et « Quantité ».");
     }
 
-    if (!process.env.ANTHROPIC_API_KEY && rapprocher === matchPositions) {
+    if (!sansListe && !process.env.ANTHROPIC_API_KEY && rapprocher === matchPositions) {
       await setError("Clé API Anthropic manquante : le rapprochement avec la bibliothèque est impossible.");
       return { skipped: "Clé API Anthropic manquante.", positions: lu.positions.length };
     }
 
-    const library = await loadPriceItems(admin, companyId);
-    const result = await rapprocher(lu.positions, library, deadline);
-    if (result.failed === result.chunks) throw new Error(result.errors[0] ?? "Échec du rapprochement.");
+    const result: Awaited<ReturnType<typeof matchPositions>> = sansListe
+      ? {
+          // Tous sans prix, sans rapprochement : aucun appel à l'IA.
+          positions: lu.positions.map((p) => ({ ...p, unit_price: null, total: null, confidence: null, matched_item_id: null, item_label: null })),
+          usage: { input: 0, output: 0 },
+          model: null as unknown as string,
+          errors: [],
+          chunks: 0,
+          failed: 0,
+          timedOut: 0,
+          libraryTruncated: false,
+        }
+      : await rapprocher(lu.positions, await loadPriceItems(admin, companyId), deadline);
+    if (!sansListe && result.failed === result.chunks) throw new Error(result.errors[0] ?? "Échec du rapprochement.");
     // Les prix saisis à la main du chiffrage d'avant, encore entier : repris sur les mêmes postes.
     const { data: avant } = await admin.from("estimates").select("positions").eq("id", estimateId).maybeSingle();
     const reprise = reprendreLesPrixSaisis(((avant?.positions ?? []) as unknown as EstimatePosition[]) ?? [], result.positions);
@@ -163,7 +177,7 @@ export async function runEstimate(
         positions: reprise.positions as unknown as NonNullable<Json>,
         total: estimateTotal(reprise.positions),
         truncated,
-        model: result.model ?? ESTIMATE_MODEL,
+        model: sansListe ? null : (result.model ?? ESTIMATE_MODEL),
         input_tokens: result.usage.input,
         output_tokens: result.usage.output,
         error: null,
@@ -192,6 +206,8 @@ export async function runEstimate(
       // Les prix saisis à la main avant : repris sur les mêmes postes, ou à revoir.
       reprisALaMain: reprise.repris,
       aRevoir: reprise.aRevoir,
+      // Aucune liste de prix : tous les postes sans prix, aucun appel à l'IA.
+      ...(sansListe ? { sansListeDePrix: true } : {}),
     };
   } catch (e) {
     await setError((e as Error).message);

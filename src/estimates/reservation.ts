@@ -9,6 +9,9 @@ import type { Database } from "@/lib/database.types";
 
 type Client = SupabaseClient<Database>;
 
+/** Tour 13, 1 : l'entreprise n'a pas de liste de prix ; le bordereau se remplit des prix tapés à la main. */
+export const SANS_LISTE_DE_PRIX = "Aucune liste de prix pour cette entreprise : tapez vos prix dans l'offre.";
+
 export const CHIFFRAGE_EN_COURS = "Un chiffrage est déjà en cours pour cette entreprise : attendez sa fin.";
 const OFFRE_DEPOSEE = "L'offre est déposée : son chiffrage ne se modifie plus.";
 const DELAI_PASSE = "Le délai d'offre est passé : le chiffrage ne se relance plus.";
@@ -87,6 +90,35 @@ export function texteDuDernierEchec(e: { status: string; error?: string | null; 
   return `${DERNIER_ECHEC}${raison}. Le chiffrage affiché est celui de ${nom !== null ? `« ${nom} »` : "la série d'avant"}.`;
 }
 
+/**
+ * Tour 13, 2 : l'échec d'un chiffrage pour l'écran — une seule phrase (sans double point), si une relance peut réussir, et sinon
+ * ce qu'il faut faire à la place. null : pas d'échec.
+ */
+export type EchecDuChiffrage = { phrase: string; relancable: boolean; aFaire: string | null };
+
+// Les échecs qu'une relance ne guérit pas, et ce qu'il faut faire à la place (dans l'ordre : le premier qui convient).
+const NON_RELANCABLES: [RegExp, string][] = [
+  [/offre est déposée/i, "L'offre est déposée : son chiffrage ne se change plus."],
+  [/délai d'offre est passé/i, "Le délai d'offre est passé : le chiffrage ne se relance plus."],
+  [/aucune position avec une quantité/i, "Déposez une série de prix qui a les colonnes « Désignation » et « Quantité »."],
+  [/dépasse 20 Mo/i, "Déposez un fichier plus léger (20 Mo au plus)."],
+  [/(fichier|série de prix) (gardée )?introuvable|n'est plus gardée|aucune série de prix à chiffrer/i, "Déposez de nouveau la série de prix."],
+  [/illisible|ne se lit pas|format non pris en charge|\bpdf\b|ancien format|\.xls\b|ne se remplit pas/i, "Déposez la série de prix au format Excel (.xlsx), lisible."],
+  [/clé api anthropic manquante/i, "Le rapprochement automatique n'est pas disponible : tapez vos prix dans l'offre."],
+];
+
+/** La raison seule d'un échec gardé (sans le début « Le dernier chiffrage a échoué : », sans point final). */
+const raisonSeule = (error: string) => error.trim().replace(/^le dernier chiffrage a échoué\s*:\s*/i, "").replace(/[ .]+$/, "");
+
+/** L'échec d'un chiffrage, dit une fois (la phrase de la base pour un chiffrage resté « terminé »), relançable ou non. */
+export function echecDuChiffrage(e: { status: string; error?: string | null; file_name?: string | null; serie?: string | null }): EchecDuChiffrage | null {
+  if ((e.status !== "done" && e.status !== "error") || !e.error?.trim()) return null;
+  const raison = raisonSeule(e.error);
+  const phrase = e.status === "done" ? texteDuDernierEchec(e)! : `Le chiffrage a échoué : ${raison}.`;
+  const non = NON_RELANCABLES.find(([re]) => re.test(raison));
+  return non ? { phrase, relancable: false, aFaire: non[1] } : { phrase, relancable: true, aFaire: null };
+}
+
 /** Le texte de l'écran pour un chiffrage : en cours, bloqué, ou terminé après un échec (texteDuDernierEchec) ; null sinon. */
 export function texteDuChiffrage(
   e: { status: string; error?: string | null; updated_at: string; reserve_le?: string | null; file_name?: string | null; serie?: string | null },
@@ -95,7 +127,7 @@ export function texteDuChiffrage(
 ): string | null {
   const etat = etatDuChiffrage(e, delaiMs, maintenant);
   if (etat === "termine_dernier_echec") return texteDuDernierEchec(e);
-  if (etat === "erreur") return e.error?.trim() ? `Échec du chiffrage : ${e.error.trim()}` : "Échec du chiffrage : relancez-le.";
+  if (etat === "erreur") return e.error?.trim() ? echecDuChiffrage(e)!.phrase : "Le chiffrage a échoué : relancez-le.";
   return TEXTE_ETAT[etat] ?? null;
 }
 

@@ -37,6 +37,8 @@ export type LettreAImprimer = {
   name: string | null;
   address: string | null;
   civilite?: string | null;
+  /** Déjà postée (une réimpression) : la formule d'appel d'avant, la lettre sort telle qu'elle est partie. */
+  partie?: boolean;
   /** La commune du chantier : jamais prise pour le nom du destinataire dans « Monsieur X, ». */
   communes?: string[];
   texte: string;
@@ -124,7 +126,15 @@ export async function lettresDuPdf(
     }
     const texte = texteDeLaLettre(d.content);
     if (!d.companies || !texte.trim()) continue;
-    sortie.push({ company: d.companies, name: d.recipient_name, address: d.recipient_address, civilite: civilites.get(d.id) ?? null, communes: communeDe(d.projects), texte });
+    sortie.push({
+      company: d.companies,
+      name: d.recipient_name,
+      address: d.recipient_address,
+      civilite: civilites.get(d.id) ?? null,
+      partie: d.status === "envoye" || Boolean(d.sent_at),
+      communes: communeDe(d.projects),
+      texte,
+    });
   }
   return { lettres: sortie, refusees };
 }

@@ -255,8 +255,8 @@ export type Lancement = { projectId: string; companyId: string; serieId: string;
 /**
  * Le chiffrage tout seul, après la lecture du dossier ou le choix d'une série : pour chaque entreprise dont l'offre de ce
  * chantier est en préparation, sur SA série (20261116250000 : chaque entreprise choisit la sienne ; tout seul, seulement s'il
- * n'y a qu'une série lisible, ou si elle a choisi). Jamais : une offre déposée, écartée ou partie ; un délai d'offre passé ; une
- * entreprise sans bibliothèque de prix ; une série déjà chiffrée pour elle ; un chiffrage en cours ; une deuxième fois pour la
+ * n'y a qu'une série lisible, ou si elle a choisi) ; une entreprise sans liste de prix aussi (lue sans appel à l'IA, tous ses
+ * postes sans prix). Jamais : une offre déposée, écartée ou partie ; un délai d'offre passé ; une série déjà chiffrée pour elle ; un chiffrage en cours ; une deuxième fois pour la
  * même entreprise et la même série (une tâche lancée toute seule l'a déjà été, réussie ou non). Le chiffrage est réservé AVANT
  * le départ de la tâche (deux lectures de dossier en même temps : une seule réservation passe). Au plus
  * MAX_CHIFFRAGES_TOUT_SEULS d'un coup ; les autres entreprises sont rendues (« à chiffrer à la main »). lancer : startJob (les
@@ -322,16 +322,8 @@ export async function chiffrerLesOffres(
     // Déjà chiffrée sur cette série : rien (tout seul) ; par « Choisir la série », seulement si ce chiffrage a abouti sans
     // échec ; « Relancer le chiffrage » : toujours. Un chiffrage en cours : la base refuse la réservation.
     if (!entreprise && deja && deja.source_empreinte === serie.empreinte && (!geste || (deja.status === "done" && !deja.error))) continue;
-    // Une bibliothèque de prix vide : rien à rapprocher (la page de l'offre le dit).
-    const { count, error: erreurPrix } = await admin.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", o.company_id);
-    if (erreurPrix) {
-      refus = LECTURE_IMPOSSIBLE;
-      continue;
-    }
-    if (!count) {
-      refus = "Bibliothèque de prix vide : ajoutez d'abord les prix de l'entreprise (fiche de l'entreprise).";
-      continue;
-    }
+    // Une entreprise sans liste de prix est chiffrée aussi (tour 13, 1) : le fichier est lu, sans appel à l'IA, et tous les
+    // postes sortent sans prix, à taper dans l'offre.
     if (lances >= MAX_CHIFFRAGES_TOUT_SEULS) {
       aLaMain.push(o.company_id);
       continue;

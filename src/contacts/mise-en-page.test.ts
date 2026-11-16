@@ -129,11 +129,14 @@ test("formule d'appel : la civilité du nom, sinon « Madame, Monsieur, » reste
   ]) {
     assert.equal(formuleDAppel(nom), null, nom);
   }
-  // Avec la civilité enregistrée : un nom plausible seulement (ni société, ni prénom seul, ni la commune du chantier).
+  // Avec la civilité enregistrée, règle d'avant (une lettre déjà partie) : un nom plausible seulement (ni société, ni prénom
+  // seul, ni la commune du chantier). Tour 13 : la civilité choisie vaut quand même, seule (« Madame, »).
   for (const [nom, civ] of [["BRICOLAGE", "monsieur"], ["Bricolage Muller", "madame"], ["Hoirie Dupont", "madame"], ["Commune", "monsieur"], ["Gérance Rochat", "madame"], ["Régie du Rhône", "monsieur"], ["Dupont Martin Favre", "madame"]] as const) {
-    assert.equal(formuleDAppel(nom, civ), null, `${nom} (${civ})`);
+    assert.equal(formuleDAppel(nom, civ, [], { choixDuPatron: false }), null, `${nom} (${civ})`);
+    assert.equal(formuleDAppel(nom, civ), civ === "madame" ? "Madame," : "Monsieur,", `${nom} (${civ}), choisie`);
   }
-  assert.equal(formuleDAppel("Pully", "monsieur", ["Pully"]), null, "la commune du chantier");
+  assert.equal(formuleDAppel("Pully", "monsieur", ["Pully"], { choixDuPatron: false }), null, "la commune du chantier");
+  assert.equal(formuleDAppel("Pully", "monsieur", ["Pully"]), "Monsieur,", "la commune du chantier : la civilité seule");
   assert.equal(formuleDAppel("M. Pully", null, ["pully"]), null);
   assert.equal(formuleDAppel("Rochat", "madame", ["Pully"]), "Madame Rochat,");
   // La civilité enregistrée prime : même règle pour le nom ; une civilité contraire ou inconnue : rien.
@@ -141,9 +144,11 @@ test("formule d'appel : la civilité du nom, sinon « Madame, Monsieur, » reste
   assert.equal(formuleDAppel("Anne DUPONT", "Madame"), "Madame DUPONT,");
   assert.equal(formuleDAppel("Mme Dupont", "madame"), "Madame Dupont,");
   assert.equal(formuleDAppel("M. Dupont", "madame"), null);
-  assert.equal(formuleDAppel("Anne Dupont", "madame"), null);
+  assert.equal(formuleDAppel("Anne Dupont", "madame"), "Madame Dupont,", "tour 13 : prénom puis nom, la civilité choisie");
+  assert.equal(formuleDAppel("Anne Dupont", "madame", [], { choixDuPatron: false }), null);
   assert.equal(formuleDAppel("Dupont", "maître"), null);
-  assert.equal(formuleDAppel("Dupont SA", "monsieur"), null);
+  assert.equal(formuleDAppel("Dupont SA", "monsieur"), "Monsieur,", "tour 13 : une société, la civilité choisie seule");
+  assert.equal(formuleDAppel("Dupont SA", "monsieur", [], { choixDuPatron: false }), null);
   assert.equal(formuleDAppel("Dupont", null), null);
   assert.deepEqual(appliquerFormule(["Madame, Monsieur,", "Texte."], "M. Jean DUPONT"), ["Monsieur DUPONT,", "Texte."]);
   assert.deepEqual(appliquerFormule(["Madame, Monsieur,", "Texte."], "Dupont", "madame"), ["Madame Dupont,", "Texte."]);
@@ -222,4 +227,21 @@ test("objet d'une lettre d'un seul tenant : coupé après « n° 4. », « du 12
   const t = "Objet : Mise à l'enquête n° 4. Nous avons vu votre projet. Nous vous proposons nos services.";
   const r = decouperLettre(t);
   assert.equal(sansBlancs([r.subject, ...r.paragraphs].join("")), sansBlancs(t));
+});
+
+test("tour 13, 3 : la civilité choisie vaut — « Claire Dupont » + Madame → « Madame Dupont, », et la politesse suit ; une première ligne retouchée reste", async () => {
+  const { appliquerFormule, avecLaCivilite } = await import("./mise-en-page");
+  assert.equal(formuleDAppel("Claire Dupont", "madame"), "Madame Dupont,");
+  assert.equal(formuleDAppel("Jean-Marc de Montmollin", "monsieur"), "Monsieur de Montmollin,");
+  assert.equal(formuleDAppel("Claire Dupont"), null, "sans civilité choisie : la règle d'avant, « Madame, Monsieur, » reste");
+  assert.equal(formuleDAppel("Claire Dupont", "madame", [], { choixDuPatron: false }), null, "une lettre déjà partie : la règle d'avant");
+  const lettre = ["Objet : [Essai] Villa", "Madame, Monsieur,", "Nous avons pris connaissance du projet.", "Veuillez agréer, Madame, Monsieur, nos salutations distinguées."];
+  assert.deepEqual(appliquerFormule(lettre, "Claire Dupont", "madame"), ["Objet : [Essai] Villa", "Madame Dupont,", "Nous avons pris connaissance du projet.", "Veuillez agréer, Madame, nos salutations distinguées."]);
+  // La première ligne retouchée par le patron (ce n'est plus « Madame, Monsieur, ») : rien n'est remplacé, ni la politesse.
+  const retouchee = ["Chère Madame,", "Nous avons pris connaissance du projet.", "Veuillez agréer, Madame, Monsieur, nos salutations distinguées."];
+  assert.deepEqual(appliquerFormule(retouchee, "Claire Dupont", "madame"), retouchee);
+  // L'e-mail : les séparations gardées, seules la formule et la politesse changent.
+  const email = "Madame, Monsieur,\n\nNous avons pris connaissance du projet.\n\nRecevez, Madame, Monsieur, nos meilleures salutations.";
+  assert.equal(avecLaCivilite(email, "Claire Dupont", "madame"), "Madame Dupont,\n\nNous avons pris connaissance du projet.\n\nRecevez, Madame, nos meilleures salutations.");
+  assert.equal(avecLaCivilite(email, "Claire Dupont", null), email, "sans civilité : inchangé");
 });

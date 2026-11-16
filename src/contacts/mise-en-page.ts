@@ -176,7 +176,45 @@ const douteux = (mot: string, communes: ReadonlySet<string>) =>
  * pour ce nom, et jamais tout en majuscules (« BRICOLAGE ») ni une société ou une commune. Jamais avec une virgule, une parenthèse, « née », « veuve »,
  * « c/o », « p.a. », un titre, une société, un couple ou la commune du chantier (communes).
  */
-export function formuleDAppel(nom: string | null | undefined, civilite?: string | null, communes: readonly string[] = []): string | null {
+export function formuleDAppel(
+  nom: string | null | undefined,
+  civilite?: string | null,
+  communes: readonly string[] = [],
+  /**
+   * La civilité choisie par le patron vaut toujours (tour 13, 3) : « Madame Dupont, » pour « Claire Dupont » (prénom puis nom,
+   * la façon normale d'écrire), sinon « Madame, » seul quand le nom ne se prête pas à « Madame <nom> » (une société, un
+   * couple…). false : la règle d'avant (une lettre déjà partie se réimprime telle qu'elle est partie).
+   */
+  { choixDuPatron = true }: { choixDuPatron?: boolean } = {},
+): string | null {
+  const stricte = formuleStricte(nom, civilite, communes);
+  if (stricte || !choixDuPatron) return stricte;
+  const enregistree = civilite?.trim() ? civiliteDuMot(civilite.trim()) : null;
+  if (!enregistree) return null;
+  const n = (nom ?? "").replace(/\s+/g, " ").trim();
+  // Une civilité contraire en tête du nom (« M. Dupont » et « Madame » choisi) : dans le doute, « Madame, Monsieur, » reste.
+  const enTete = civiliteDuMot(motsDuNom(n)[0] ?? "");
+  if (enTete && enTete !== enregistree) return null;
+  // « Claire Dupont », « Jean-Marc de Montmollin » : le dernier mot (avec sa particule) est le nom.
+  const mots = motsDuNom(n).filter((m, i) => !(i === 0 && civiliteDuMot(m)));
+  const lesCommunes = new Set(communes.map(net).filter(Boolean));
+  const pleins = mots.filter((m) => !PARTICULES.has(net(m)));
+  const prenomPuisNom =
+    !/[,()&+;]/.test(n) &&
+    pleins.length === 2 &&
+    !mots.some((m) => civiliteDuMot(m) || douteux(m, lesCommunes)) &&
+    pleins.every((m) => /^\p{Lu}\p{Ll}+(-\p{Lu}\p{Ll}+)*$/u.test(m));
+  if (prenomPuisNom) {
+    const fin = mots.length - 1;
+    let debut = fin;
+    while (debut > 0 && PARTICULES.has(net(mots[debut - 1]))) debut--;
+    return `${enregistree} ${mots.slice(debut).join(" ")},`;
+  }
+  return `${enregistree},`;
+}
+
+/** La règle d'avant le tour 13 : seulement quand le nom est sûr ; null sinon. */
+function formuleStricte(nom: string | null | undefined, civilite?: string | null, communes: readonly string[] = []): string | null {
   const n = (nom ?? "").replace(/\s+/g, " ").trim();
   if (!n || /[,()&+;]/.test(n)) return null;
   const lesCommunes = new Set(communes.map(net).filter(Boolean));
@@ -209,10 +247,50 @@ export function formuleDAppel(nom: string | null | undefined, civilite?: string 
   return `${civ} ${mots.slice(debut, fin + 1).join(" ")},`;
 }
 
-/** Remplace le paragraphe « Madame, Monsieur, » (seule formule générique remplacée) par la formule du destinataire. */
-export function appliquerFormule(paragraphes: string[], nom: string | null | undefined, civilite?: string | null, communes: readonly string[] = []): string[] {
-  const formule = formuleDAppel(nom, civilite, communes);
+const FORMULE_GENERIQUE = /^Madame,\s*Monsieur,$/;
+const POLITESSE = /(veuillez|recevez|agr[ée]er|salutations|considération|sentiments)/i;
+
+/**
+ * Remplace le paragraphe « Madame, Monsieur, » par la formule du destinataire, et « Madame, Monsieur » dans la formule de
+ * politesse qui suit (« Veuillez agréer, Madame, Monsieur, … » → « Veuillez agréer, Madame, … »). Seule la formule générique
+ * écrite par l'IA est remplacée : une première ligne retouchée par le patron (« Chère Madame, », « Bonjour Claire, ») n'est
+ * pas « Madame, Monsieur, » et reste telle quelle, sa politesse aussi. Rien n'est réécrit dans le texte gardé : c'est la mise
+ * en page (lettre par la poste, e-mail, aperçu).
+ */
+export function appliquerFormule(
+  paragraphes: string[],
+  nom: string | null | undefined,
+  civilite?: string | null,
+  communes: readonly string[] = [],
+  options: { choixDuPatron?: boolean } = {},
+): string[] {
+  const formule = formuleDAppel(nom, civilite, communes, options);
   if (!formule) return paragraphes;
-  const i = paragraphes.findIndex((p) => /^Madame,\s*Monsieur,$/.test(p.trim()));
-  return i < 0 ? paragraphes : paragraphes.map((p, j) => (j === i ? formule : p));
+  const i = paragraphes.findIndex((p) => FORMULE_GENERIQUE.test(p.trim()));
+  if (i < 0) return paragraphes;
+  // La civilité seule (« Madame » ou « Monsieur ») pour la politesse ; sans civilité sûre, la politesse ne change pas.
+  const civ = /^(Madame|Monsieur)\b/.exec(formule)?.[1] ?? null;
+  return paragraphes.map((p, j) => {
+    if (j === i) return formule;
+    if (j > i && civ && options.choixDuPatron !== false && POLITESSE.test(p)) return p.replace(/Madame,\s*Monsieur(?=[,.\s])/, civ);
+    return p;
+  });
+}
+
+/**
+ * Le texte d'un e-mail (ou d'une lettre écrite d'un seul bloc de paragraphes séparés par des lignes vides) mis en page selon la
+ * civilité du destinataire : appliquerFormule paragraphe par paragraphe, les séparations gardées telles quelles. Le texte
+ * gardé ne change pas.
+ */
+export function avecLaCivilite(texte: string, nom: string | null | undefined, civilite?: string | null, communes: readonly string[] = [], options: { choixDuPatron?: boolean } = {}): string {
+  const morceaux = texte.split(/(\n\s*\n)/);
+  const indices = morceaux.map((_, k) => k).filter((k) => k % 2 === 0);
+  const paragraphes = indices.map((k) => morceaux[k]);
+  const apres = appliquerFormule(paragraphes, nom, civilite, communes, options);
+  indices.forEach((k, n) => {
+    // Les blancs autour du paragraphe gardés : seule sa partie écrite change.
+    const avant = morceaux[k];
+    if (apres[n] !== avant) morceaux[k] = avant.replace(avant.trim(), apres[n].trim());
+  });
+  return morceaux.join("");
 }

@@ -121,7 +121,8 @@ test("bordereau rempli : seules les cases de prix prévues changent ; le compte 
     ["E9", "La case contient déjà une valeur de l'adjudicateur."],
   ]);
   assert.deepEqual(r.feuilles, ["Feuille « Page de garde » : non lue, en-tête non reconnu (il faut « Désignation » et « Quantité »)."]);
-  assert.equal(r.resume, "2 prix mis, 3 cases laissées vides, 2 cases déjà remplies par l'adjudicateur, 1 à vérifier");
+  // Tour 13, 4 : la ligne non lue comme un poste est comptée à part, jamais avec les cases laissées vides.
+  assert.equal(r.resume, "2 prix mis, 2 cases laissées vides, 2 cases déjà remplies par l'adjudicateur, 1 ligne non lue comme un poste (masquée, sans quantité…), 1 à vérifier");
   assert.equal(r.conseil, CONSEIL);
   assert.equal(r.conseil, "Ouvrez le fichier dans Excel, relisez, enregistrez, puis déposez : les totaux se recalculent à l'ouverture.");
 

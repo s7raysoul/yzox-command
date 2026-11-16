@@ -18,7 +18,18 @@ import { texteComparable, type EstimatePosition, type LectureBordereau } from ".
  *  pourquoi le relire. */
 export type CaseMise = { feuille: string; case: string; position: string | null; designation: string; prix: number; article: string | null; aVerifier: string | null };
 /** Une case laissée vide (jamais zéro), ou déjà remplie par l'adjudicateur, et la raison, en clair. */
-export type CaseVide = { feuille: string; case: string | null; position: string | null; designation: string; raison: string };
+export type CaseVide = {
+  feuille: string;
+  case: string | null;
+  position: string | null;
+  designation: string;
+  raison: string;
+  /**
+   * Tour 13, 4 : une ligne qui ne se lit pas comme un poste chiffré (masquée, sans quantité…), pas un poste lu : comptée à part
+   * (« 1 ligne non lue »), jamais avec les postes laissés vides.
+   */
+  nonLue?: true;
+};
 
 export type BordereauRempli = {
   /** Le classeur rempli ; null : rien n'est rendu (raison). */
@@ -479,10 +490,15 @@ function marques(classeur: Classeur): number {
 
 function resumer(mis: CaseMise[], vides: CaseVide[], deja: CaseVide[], totaux: CaseVide[] = []): string {
   const k = mis.filter((m) => m.aVerifier).length;
+  // Tour 13, 4 : les postes lus d'un côté (prix mis + laissés vides + déjà remplis = les postes), les lignes non lues à part.
+  const videsPostes = vides.filter((v) => !v.nonLue).length;
+  const dejaPostes = deja.filter((d) => !d.nonLue).length;
+  const nonLues = vides.length - videsPostes + (deja.length - dejaPostes);
   return [
     `${mis.length} prix mis`,
-    `${vides.length} ${vides.length > 1 ? "cases laissées vides" : "case laissée vide"}`,
-    ...(deja.length > 0 ? [`${deja.length} ${deja.length > 1 ? "cases déjà remplies" : "case déjà remplie"} par l'adjudicateur`] : []),
+    `${videsPostes} ${videsPostes > 1 ? "cases laissées vides" : "case laissée vide"}`,
+    ...(dejaPostes > 0 ? [`${dejaPostes} ${dejaPostes > 1 ? "cases déjà remplies" : "case déjà remplie"} par l'adjudicateur`] : []),
+    ...(nonLues > 0 ? [`${nonLues} ${nonLues > 1 ? "lignes non lues comme des postes (masquées, sans quantité…)" : "ligne non lue comme un poste (masquée, sans quantité…)"}`] : []),
     ...(totaux.length > 0 ? [`${totaux.length} ${totaux.length > 1 ? "lignes de total, jamais remplies" : "ligne de total, jamais remplie"}`] : []),
     ...(k > 0 ? [`${k} à vérifier`] : []),
   ].join(", ");
@@ -802,8 +818,8 @@ export function remplirBordereau({
     const contenu = f && n.case_prix ? contenuDe(reCase(f.p, n.case_prix).exec(f.xml)?.[0] ?? null, f.p, textes) : "vide";
     const ligne = { feuille: n.feuille, case: n.case_prix, position: n.position, designation: n.designation };
     if (n.raison.startsWith("Ligne de total")) lignesDeTotal.push({ ...ligne, raison: n.raison });
-    else if (contenu === "vide") vides.push({ ...ligne, raison: n.raison });
-    else dejaRemplies.push({ ...ligne, raison: contenu === "formule" ? CASE.formule : CASE.remplie });
+    else if (contenu === "vide") vides.push({ ...ligne, raison: n.raison, nonLue: true });
+    else dejaRemplies.push({ ...ligne, raison: contenu === "formule" ? CASE.formule : CASE.remplie, nonLue: true });
   }
 
   const resume = resumer(mis, vides, dejaRemplies, lignesDeTotal);
