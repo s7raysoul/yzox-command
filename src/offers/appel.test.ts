@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LIBELLES_RESULTAT, PAS_JOINT_DANS_LA_BASE, noterAppel } from "./appel";
+import { LIBELLES_RESULTAT, noterAppel } from "./appel";
 
 // « J'ai appelé » (lot 4), avec un faux client : aucune base, aucun envoi.
 
@@ -51,7 +51,8 @@ test("j'ai appelé : la lettre sort de « à faire », par téléphone, avec le 
   for (const [resultat, date, attendu] of cas) {
     const l = lettre();
     const { client, ecrits } = fauxClient(l);
-    const r = await noterAppel(client, "d1", { resultat, date }, AUJOURDHUI);
+    // « Messagerie » : l'ancienne règle (base sans pas_joint) ; avec la migration, voir le test « pas joint ».
+    const r = await noterAppel(client, "d1", { resultat, date }, AUJOURDHUI, { pasJoint: resultat !== "messagerie" });
     assert.equal(r.error, undefined, resultat);
     assert.equal(ecrits.length, 1, "une seule écriture");
     assert.deepEqual([l.status, l.sent_via, typeof l.sent_at], ["envoye", "telephone", "string"]);
@@ -95,12 +96,11 @@ test("j'ai appelé : la lettre est passée à la poste entre la lecture et l'éc
 });
 
 test("pas joint (migration 20261116140000) : « Messagerie » et « Personne n'a répondu » ne notent pas la lettre partie ; le rappel seulement", async () => {
-  assert.equal(PAS_JOINT_DANS_LA_BASE, false, "la base refuse encore la valeur : l'ancienne règle vaut");
   assert.equal(LIBELLES_RESULTAT.pas_joint, "Personne n'a répondu");
   for (const resultat of ["messagerie", "pas_joint"]) {
     const l = lettre({ status: "pret" });
     const { client, ecrits } = fauxClient(l);
-    const r = await noterAppel(client, "d1", { resultat }, AUJOURDHUI, { pasJoint: true });
+    const r = await noterAppel(client, "d1", { resultat }, AUJOURDHUI);
     assert.equal(r.error, undefined, resultat);
     assert.deepEqual(ecrits.length, 1);
     assert.deepEqual([l.status, l.sent_at, l.sent_via ?? null], ["pret", null, null], `${resultat} : la lettre reste à faire`);
@@ -109,11 +109,42 @@ test("pas joint (migration 20261116140000) : « Messagerie » et « Personne n'a
   }
   // Une lettre passée à la poste pendant l'appel : rien n'est noté.
   const poste = lettre({ channel: "courrier" });
-  assert.equal((await noterAppel(fauxClient(poste).client, "d1", { resultat: "pas_joint" }, AUJOURDHUI, { pasJoint: true })).error, "Cette lettre ne part pas par téléphone.");
-  // Tant que la base n'a pas la valeur : « Personne n'a répondu » suit l'ancienne règle de « Messagerie » (noté parti, en attente).
+  assert.equal((await noterAppel(fauxClient(poste).client, "d1", { resultat: "pas_joint" }, AUJOURDHUI)).error, "Cette lettre ne part pas par téléphone.");
+  // Une base sans la migration refuse la valeur (23514) : rien n'est écrit par l'essai, l'ancienne règle vaut (noté parti).
   const avant = lettre();
-  await noterAppel(fauxClient(avant).client, "d1", { resultat: "pas_joint" }, AUJOURDHUI);
+  const { client: base, ecrits } = fauxClient(avant);
+  const refuse = base as unknown as { from: (t: string) => Record<string, (...a: unknown[]) => unknown> };
+  const from = refuse.from.bind(refuse);
+  refuse.from = (t: string) => {
+    const b = from(t);
+    const update = b.update;
+    b.update = (v: unknown) => {
+      if ((v as { outcome?: string }).outcome === "pas_joint") {
+        const rate = { eq: () => rate, in: () => rate, is: () => rate, select: async () => ({ data: null, error: { code: "23514", message: "offer_drafts_outcome_check" } }) };
+        return rate;
+      }
+      return update(v);
+    };
+    return b;
+  };
+  const r = await noterAppel(base, "d1", { resultat: "pas_joint" }, AUJOURDHUI);
+  assert.equal(r.error, undefined);
   assert.deepEqual([avant.status, avant.outcome, avant.next_action_on], ["envoye", "en_attente", "2026-11-18"]);
+  assert.equal(ecrits.length, 1, "une seule écriture, celle de l'ancienne règle");
+  // Une autre erreur de la base : rien n'est noté, pas de repli.
+  const panne = lettre();
+  const p = fauxClient(panne).client as unknown as { from: (t: string) => Record<string, (...a: unknown[]) => unknown> };
+  const fromP = p.from.bind(p);
+  p.from = (t: string) => {
+    const b = fromP(t);
+    b.update = () => {
+      const rate = { eq: () => rate, in: () => rate, is: () => rate, select: async () => ({ data: null, error: { code: "XX000", message: "panne" } }) };
+      return rate;
+    };
+    return b;
+  };
+  assert.match((await noterAppel(p as never, "d1", { resultat: "messagerie" }, AUJOURDHUI)).error ?? "", /^Enregistrement impossible/);
+  assert.deepEqual([panne.status, panne.sent_at], ["brouillon", null]);
 });
 
 test("j'ai appelé : une date proposée qui tombe un samedi ou un dimanche avance au lundi ; une date choisie reste", async () => {

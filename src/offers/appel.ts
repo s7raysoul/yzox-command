@@ -30,12 +30,12 @@ export const LIBELLES_RESULTAT: Record<ResultatAppel, string> = {
 const REPONSE: Record<ResultatAppel, CallResponse> = { repondu: "interesse", messagerie: "injoignable", pas_joint: "injoignable", rappeler: "rappeler", pas_interesse: "pas_interesse" };
 
 /**
- * Le résultat « pas_joint » (migration 20261116140000 de l'agent de la base, pas encore appliquée) : « Messagerie » et
- * « Personne n'a répondu » ne notent plus la lettre partie ; elle reste à faire, le chantier reste « Gardé », le rappel sort
- * dans « À relancer ». Tant que la base refuse la valeur (contrainte offer_drafts_outcome_check), l'ancienne règle vaut
- * (noté parti, en attente, rappel dans deux jours). À passer à true avec la migration.
+ * Le résultat « pas_joint » (migration 20261116140000) : « Messagerie » et « Personne n'a répondu » ne notent plus la lettre
+ * partie ; elle reste à faire, le chantier reste « Gardé », le rappel sort dans « À relancer ». Une base qui n'a pas encore la
+ * migration refuse la valeur (contrainte offer_drafts_outcome_check, code 23514) : l'ancienne règle vaut alors (noté parti, en
+ * attente, rappel dans deux jours), sans rien perdre.
  */
-export const PAS_JOINT_DANS_LA_BASE = false;
+const REFUS_DE_LA_CONTRAINTE = "23514";
 
 /**
  * Note l'appel d'une lettre par téléphone : seulement une lettre par téléphone encore à faire (brouillon ou prête, jamais
@@ -47,7 +47,7 @@ export async function noterAppel(
   draftId: string,
   { resultat, date }: { resultat: unknown; date?: unknown },
   aujourdhui = todayZurich(),
-  { pasJoint = PAS_JOINT_DANS_LA_BASE }: { pasJoint?: boolean } = {},
+  { pasJoint = true }: { /** false : l'ancienne règle, sans essayer pas_joint. */ pasJoint?: boolean } = {},
 ): Promise<{ error?: string; message?: string; projectId?: string }> {
   if (typeof resultat !== "string" || !(RESULTATS_APPEL as readonly string[]).includes(resultat)) return { error: "Choisissez comment s'est passé l'appel." };
   // « Rappeler le … » : les mêmes bornes qu'une date de relance (de demain à six mois).
@@ -83,10 +83,13 @@ export async function noterAppel(
       .in("status", ["brouillon", "pret"])
       .is("sent_at", null)
       .select("id");
-    if (noteError) return { error: "Enregistrement impossible : l'appel n'est pas noté. Réessayez." };
-    if (!note?.length) return { error: "La lettre a changé entre-temps : rechargez la page." };
-    const jour = prochaine ? shortDate(prochaine, aujourdhui) : null;
-    return { message: jour ? `Appel noté : pas joint. Rappel le ${jour}${jour.endsWith(".") ? "" : "."}` : "Appel noté : pas joint.", projectId: d.project_id };
+    if (noteError?.code !== REFUS_DE_LA_CONTRAINTE) {
+      if (noteError) return { error: "Enregistrement impossible : l'appel n'est pas noté. Réessayez." };
+      if (!note?.length) return { error: "La lettre a changé entre-temps : rechargez la page." };
+      const jour = prochaine ? shortDate(prochaine, aujourdhui) : null;
+      return { message: jour ? `Appel noté : pas joint. Rappel le ${jour}${jour.endsWith(".") ? "" : "."}` : "Appel noté : pas joint.", projectId: d.project_id };
+    }
+    // Base sans la migration : rien n'a été écrit ; l'ancienne règle ci-dessous.
   }
   const { data: ecrit, error: ecritError } = await supabase
     .from("offer_drafts")
