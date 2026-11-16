@@ -6,7 +6,7 @@ import { useSyncExternalStore } from "react";
 // le chiffrage (demandé au développeur), elle est gardée dans ce navigateur seulement. Une lecture impossible (navigation
 // privée, stockage bloqué) : comme jamais téléchargé ; rien ne casse.
 
-const cle = (estimateId: string) => `erigo:bordereau-telecharge:${estimateId}`;
+const cle = (estimateId: string) => `bordereau-telecharge:${estimateId}`;
 const ecouteurs = new Set<() => void>();
 
 /** Note le téléchargement du bordereau rempli de ce chiffrage (maintenant). */
