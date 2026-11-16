@@ -362,3 +362,30 @@ test("D3 : touchée pendant la rédaction (date changée), ou plus gardée : rie
   assert.deepEqual(await createDraft(fauxClient(vide), P, C, null, { siGarde: true, reecrire: { updatedAt: LE }, rediger: r3.rediger }), { skipped: true });
   assert.equal(vide.offer_drafts.length, 0);
 });
+
+test("M2 : « Régénérer » une lettre au destinataire corrigé à la main garde nom, civilité, adresse, e-mail et canal tels quels ; seul le texte change", async () => {
+  const corrigee = enquete(false);
+  corrigee.offer_drafts.push({
+    id: "d1",
+    project_id: P,
+    company_id: C,
+    kind: "prise_de_contact",
+    status: "brouillon",
+    sent_at: null,
+    send_error: null,
+    channel: "courrier",
+    recipient_name: "[Essai] Requérant choisi",
+    recipient_civilite: "madame",
+    recipient_address: "[Essai] Route 1\n1700 Fribourg",
+    recipient_email: null,
+    recipient_phone: null,
+    destinataire_corrige_le: "2026-11-16T09:00:00.000Z",
+    content: { email_body: "[Essai] Ancien texte" },
+  });
+  const avant = structuredClone(corrigee.offer_drafts[0]);
+  assert.deepEqual(await createDraft(fauxClient(corrigee), P, C, null, { rediger: redaction().rediger }), {});
+  const d = corrigee.offer_drafts[0];
+  const destinataire = (l: Record<string, unknown>) => [l.channel, l.recipient_name, l.recipient_civilite, l.recipient_address, l.recipient_email, l.recipient_phone, l.destinataire_corrige_le];
+  assert.deepEqual(destinataire(d), destinataire(avant), "le destinataire corrigé ne bouge pas (l'architecte a pourtant un e-mail)");
+  assert.deepEqual(d.content, { questions: ["[Essai] Nouvelle"] }, "le texte, lui, est refait");
+});

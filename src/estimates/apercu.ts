@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { formatQuantity } from "./numbers";
-import type { ColonneLue, EstimatePosition, LectureBordereau } from "./positions";
+import { ditUnSecondPrix, type ColonneLue, type EstimatePosition, type LectureBordereau } from "./positions";
 import type { BordereauRempli } from "./remplir";
 
 // L'aperçu du bordereau (lot 4, relecture du 16.11.2026) : ce que l'application a compris du fichier de l'adjudicateur, montré
@@ -65,6 +65,11 @@ export type FeuilleApercu = {
   /** Deux postes au plus dont le montant ne se calcule pas avec le prix (ligne, numéro, désignation, formule ou montant vide). */
   fautifs: { ligne: number; numero: string | null; designation: string; formuleMontant: string | null }[];
   douteux: string[];
+  /**
+   * M8 : les alertes « deux prix par poste » de la feuille (aussi dans douteux, dans le même ordre), pour que l'écran les
+   * place sans les reconnaître à leurs mots ; hors de l'empreinte (elles ne disent rien de plus que douteux).
+   */
+  alertesDeuxPrix: string[];
 };
 
 export type ApercuBordereau = {
@@ -176,8 +181,6 @@ function titreDuChapitre(context: string | null): string {
 /** Le rang d'une colonne d'après sa lettre (A : 1, Z : 26, AA : 27). */
 const rangDeLettre = (lettre: string) => [...lettre.toUpperCase()].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
 
-/** « Pose », « MO », « Main-d'œuvre » : une colonne de second prix par poste, juste après le prix. */
-const SECOND_PRIX = /^(pose|mo|m\.\s?o\.?|main[\s-]*d['’]?\s*(œ|oe)uvre)$/i;
 
 /**
  * L'en-tête qui suit la colonne du prix, ou la sous-ligne d'en-tête au-dessus de la colonne du prix ou de la suivante, s'il dit
@@ -188,8 +191,8 @@ function secondPrixApres(prix: ColonneLue | null, entetes: readonly ColonneLue[]
   const rang = rangDeLettre(prix.lettre);
   const texteDe = (c: ColonneLue | undefined) => c?.entete.trim().replace(/\s+/g, " ") ?? "";
   const enTete = texteDe(entetes.find((e) => rangDeLettre(e.lettre) === rang + 1));
-  if (SECOND_PRIX.test(enTete)) return `une colonne « ${enTete} » suit le prix : vérifiez qu'il n'y a pas deux prix par poste.`;
-  const dessous = sousLigne.map(texteDe).find((t, i) => SECOND_PRIX.test(t) && [rang, rang + 1].includes(rangDeLettre(sousLigne[i].lettre)));
+  if (ditUnSecondPrix(enTete)) return `une colonne « ${enTete} » suit le prix : vérifiez qu'il n'y a pas deux prix par poste.`;
+  const dessous = sousLigne.map(texteDe).find((t, i) => ditUnSecondPrix(t) && [rang, rang + 1].includes(rangDeLettre(sousLigne[i].lettre)));
   return dessous ? `la sous-ligne d'en-tête dit « ${dessous} » au-dessus du prix : vérifiez qu'il n'y a pas deux prix par poste.` : null;
 }
 
@@ -243,7 +246,16 @@ export function jsonCanonique(v: unknown): string {
 
 /** L'empreinte (sha256) d'un aperçu sans son empreinte, sur sa forme canonique (clés triées). */
 function empreinteDe(apercu: Omit<ApercuBordereau, "empreinte">): string {
-  return createHash("sha256").update(jsonCanonique(apercu)).digest("hex");
+  // alertesDeuxPrix redit des phrases déjà dans douteux (pour l'écran, à part) : hors de l'empreinte, qui ne change pas.
+  const sansAlertes = {
+    ...apercu,
+    feuilles: apercu.feuilles.map((f) => {
+      const copie: Partial<FeuilleApercu> = { ...f };
+      delete copie.alertesDeuxPrix;
+      return copie;
+    }),
+  };
+  return createHash("sha256").update(jsonCanonique(sansAlertes)).digest("hex");
 }
 
 /**
@@ -269,6 +281,17 @@ export function apercuBordereau(lecture: LectureBordereau, postes: readonly Esti
     const montre = (p: EstimatePosition): PosteApercu => (ouvre(p) ? { ...posteApercu(p), chapitre: titreDuChapitre(p.context) } : posteApercu(p));
     const nonLus = lecture.nonLus.filter((n) => n.feuille === f.nom && n.feuille_rang === f.rang).length;
     const c = f.colonnes;
+    // M8 : les alertes « deux prix par poste » (le oui reste possible), à part : la colonne qui suit le prix ou la sous-ligne
+    // (« Prix unitaire | Pose | Montant », « P.U. | MO | Total ») ; une ligne plus bas qui dit « Fourniture | Pose » (S5).
+    const alertesDeuxPrix =
+      f.lue && f.remplissable === true
+        ? [
+            secondPrixApres(c?.prix ?? null, f.entete?.textes ?? [], f.entete?.sousLigne ?? []),
+            ...(f.lignesDeuxPrix ?? []).map(
+              (l) => `la ligne ${l.ligne} dit ${l.textes.map((t) => `« ${t.entete} »`).join(" · ")} au-dessus de la colonne du prix : vérifiez qu'il n'y a pas deux prix par poste avant de répondre oui.`,
+            ),
+          ].filter((x): x is string => x !== null)
+        : [];
     return {
       nom: f.nom,
       rang: f.rang,
@@ -295,20 +318,8 @@ export function apercuBordereau(lecture: LectureBordereau, postes: readonly Esti
         .filter((p) => p.montant_hors_prix)
         .slice(0, 2)
         .map((p) => ({ ligne: p.row, numero: p.position, designation: clip(p.designation, DESIGNATION_MAX), formuleMontant: p.formule_total ?? null })),
-      douteux: f.lue
-        ? [
-            ...douteuxDe(siens, nonLus, f.douteux ?? [], f.montants ?? null, c?.prix?.entete ?? null),
-            // Le oui reste possible : seulement une alerte (« Prix unitaire | Pose | Montant », « P.U. | MO | Total »).
-            ...(f.remplissable === true ? [secondPrixApres(c?.prix ?? null, f.entete?.textes ?? [], f.entete?.sousLigne ?? [])].filter((x): x is string => x !== null) : []),
-            // S5 : une ligne plus bas qui dit « Fourniture | Pose » au-dessus du prix (montrée avec la feuille).
-            ...(f.remplissable === true
-              ? (f.lignesDeuxPrix ?? []).map(
-                  (l) =>
-                    `la ligne ${l.ligne} dit ${l.textes.map((t) => `« ${t.entete} »`).join(" · ")} au-dessus de la colonne du prix : vérifiez qu'il n'y a pas deux prix par poste avant de répondre oui.`,
-                )
-              : []),
-          ]
-        : [],
+      douteux: f.lue ? [...douteuxDe(siens, nonLus, f.douteux ?? [], f.montants ?? null, c?.prix?.entete ?? null), ...alertesDeuxPrix] : [],
+      alertesDeuxPrix,
     };
   });
   const douteux = [

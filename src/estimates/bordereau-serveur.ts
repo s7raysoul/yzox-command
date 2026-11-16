@@ -120,6 +120,9 @@ const avertirDe = (c: EtatDuBordereau) => {
 
 const SERIE_PLUS_GARDEE = "La série de prix chiffrée n'est plus gardée : déposez-la à nouveau, puis relancez le chiffrage.";
 
+/** M7 : « Garder celle-ci » sur une série déjà chiffrée sans échec pour l'entreprise. */
+export const DEJA_CHIFFREE = "Série choisie : son chiffrage est déjà fait.";
+
 export const AUTRE_SERIE = "Ce chiffrage est celui d'une autre série que celle que vous avez choisie : relancez le chiffrage.";
 
 /**
@@ -387,7 +390,16 @@ export async function choisirEtChiffrer(
   const lancement = await chiffrerLesOffres(admin, projectId, lancer, Date.now(), { geste: true, seulement: companyId }).catch((e) => journalDuChiffrage("Choisir la série", e));
   if (!lancement || lancement.echecs > 0) return { error: "Série choisie, mais le chiffrage n'a pas pu partir : relancez-le depuis la page de l'offre." };
   const { lances, aLaMain } = lancement;
-  if (lances === 0 && aLaMain.length === 0) return { message: `Série choisie. ${lancement.refus ?? "Aucune offre en préparation n'est à chiffrer pour l'instant."}` };
+  if (lances === 0 && aLaMain.length === 0) {
+    if (lancement.refus) return { message: `Série choisie. ${lancement.refus}` };
+    // M7 : rien n'est parti parce que cette série est déjà chiffrée sans échec pour cette entreprise : c'est dit.
+    const [{ data: chiffrage }, { data: choisie }] = await Promise.all([
+      admin.from("estimates").select("status, error, source_empreinte, serie_id").eq("project_id", projectId).eq("company_id", companyId).maybeSingle(),
+      admin.from("dossier_series").select("empreinte").eq("id", serieId).maybeSingle(),
+    ]);
+    const dejaFait = chiffrage?.status === "done" && !chiffrage.error && choisie !== null && chiffrage.source_empreinte === choisie.empreinte;
+    return { message: dejaFait ? DEJA_CHIFFREE : "Série choisie. Aucune offre en préparation n'est à chiffrer pour l'instant." };
+  }
   return {
     message: [
       lances > 0 ? "Série choisie : le chiffrage est lancé." : "Série choisie.",

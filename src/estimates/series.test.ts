@@ -86,9 +86,11 @@ test("S3 : chaque entreprise sa série — choisir pour B ne relance pas A (son 
   assert.deepEqual(lances.map((l) => [l.companyId, l.serieId]), [["B", "lot2"]], "seulement B ; A n'est pas relancée");
   assert.deepEqual(tables.estimates.find((e) => e.company_id === "A")?.status, "done");
   // A choisit son dépôt : deux lots, deux séries choisies.
+  // M7 : déjà chiffrée sans échec sur cette série : rien à refaire, et c'est dit.
   assert.deepEqual(await choisirEtChiffrer(c, c, { projectId: "p1", serieId: "depotA", companyId: "A", lancer: async (p) => void lances.push(p) }), {
-    message: "Série choisie. Aucune offre en préparation n'est à chiffrer pour l'instant.",
-  }, "déjà chiffrée sans échec sur cette série : rien à refaire");
+    message: "Série choisie : son chiffrage est déjà fait.",
+  });
+  assert.equal(lances.length, 1, "rien de relancé pour A");
   assert.deepEqual((tables.dossier_series_choix ?? []).map((x) => [x.company_id, x.serie_id]).sort(), [["A", "depotA"], ["B", "lot2"]]);
   // Une offre d'une autre entreprise que celle visée : refusée.
   assert.deepEqual(await choisirEtChiffrer(c, c, { projectId: "p1", serieId: "lot2", companyId: "Z", lancer: async () => undefined }), { error: "Offre introuvable : rechargez la page." });
@@ -122,4 +124,26 @@ test("M4 : relancer un chiffrage reprend les prix saisis à la main sur le même
   const r = reprendreLesPrixSaisis(avant, apres);
   assert.deepEqual([r.repris, r.aRevoir], [1, 1]);
   assert.deepEqual(r.positions.map((p) => [p.unit_price, p.edited ?? false, p.total]), [[41, true, 82], [null, false, null], [58, false, null]]);
+});
+
+test("M7 : « Garder celle-ci » : déjà chiffrée sans échec, « son chiffrage est déjà fait » ; après un échec, relancée ; sans offre en préparation, l'ancien texte", async () => {
+  const { choisirEtChiffrer, DEJA_CHIFFREE } = await import("./bordereau-serveur");
+  const monde = (estimate: Ligne, status = "brouillon") => {
+    const tables: Record<string, Ligne[]> = {
+      dossier_series: [{ id: "s1", project_id: "p1", empreinte: "a".repeat(64), path: "x", name: "S (Essai).xlsx", lisible: true, deposee_le: "2026-11-16T08:00:00.000Z" }],
+      offer_drafts: [{ project_id: "p1", kind: "offre", company_id: "A", status, depose_le: null }],
+      estimates: [{ id: "e1", project_id: "p1", company_id: "A", source_empreinte: "a".repeat(64), status: "done", error: null, updated_at: "t0", serie_id: "s1", ...estimate }],
+      price_items: [{ id: "i1", company_id: "A" }],
+      projects: [{ id: "p1", offer_deadline: "2099-01-01T00:00:00.000Z" }],
+      jobs: [],
+    };
+    return clientEssai(tables) as never;
+  };
+  const lancer = async () => undefined;
+  const fait = monde({});
+  assert.deepEqual(await choisirEtChiffrer(fait, fait, { projectId: "p1", serieId: "s1", companyId: "A", lancer }), { message: DEJA_CHIFFREE });
+  const echec = monde({ error: "Erreur du service d'IA (529) : réessayez." });
+  assert.deepEqual(await choisirEtChiffrer(echec, echec, { projectId: "p1", serieId: "s1", companyId: "A", lancer }), { message: "Série choisie : le chiffrage est lancé." });
+  const ecartee = monde({ source_empreinte: "b".repeat(64) }, "ignore");
+  assert.deepEqual(await choisirEtChiffrer(ecartee, ecartee, { projectId: "p1", serieId: "s1", companyId: "A", lancer }), { message: "Série choisie. Aucune offre en préparation n'est à chiffrer pour l'instant." });
 });
