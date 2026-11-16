@@ -217,6 +217,26 @@ isOneToOne: false
       referencedColumns: ["company_id"]
     }
                   ]
+                },"company_quote_domains_anciens": {
+                  Row: {
+                    "company_id": string,"domaine": string,"retire_le": string,"verifie_le": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_id": string,"domaine": string,"retire_le"?: string,"verifie_le": string
+                  }
+                  Update: {
+                    "company_id"?: string,"domaine"?: string,"retire_le"?: string,"verifie_le"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "company_quote_domains_anciens_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"company_signatures": {
                   Row: {
                     "company_id": string,"png": string,"presign_quotes": boolean,"signer_name": string,"updated_at": string,"updated_by": string | null

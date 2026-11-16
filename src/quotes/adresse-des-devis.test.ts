@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
+import { ouvrirBaseSimulee, URL_SIMULEE, type BaseSimulee } from "@/test/base-simulee";
 import { espaceDeLHote, type EspaceDeLHote } from "@/lib/hotes";
 import { ACCEPT_LINK_INVALID, acceptQuote, acceptView, adresseDuDevis, hashAcceptToken, sentPdf } from "./accept";
 import { debutDesLiensClient, devisPermisIci, entrepriseDuDomaine } from "./adresse-des-devis";
 
-// Page du client et liens du devis selon l'hôte, avec une base simulée en mémoire : chaque requête de la clé de service est
-// interceptée (globalThis.fetch), rien ne sort de la machine, rien n'est écrit nulle part.
+// Page du client et liens du devis selon l'hôte, avec une base simulée en mémoire (src/test/base-simulee.ts) : rien ne sort
+// de la machine, rien n'est écrit nulle part.
 
 const A = "00000000-0000-4000-8000-00000000000a";
 const B = "00000000-0000-4000-8000-00000000000b";
@@ -36,63 +37,25 @@ function devis(id: string, companyId: string, jeton: string, nom: string) {
   };
 }
 
-type Ligne = Record<string, unknown>;
-let tables: Record<string, Ligne[]>;
-/** Colonnes inconnues de la base simulée (migration pas encore appliquée) : toute requête qui les nomme échoue. */
-let colonnesAbsentes: string[];
+let base: BaseSimulee;
 let ecritures: string[];
-const fetchAvant = globalThis.fetch;
-
-function filtrer(lignes: Ligne[], params: URLSearchParams) {
-  return lignes.filter((ligne) =>
-    [...params].every(([cle, valeur]) => {
-      if (["select", "limit", "order", "or", "offset"].includes(cle)) return true;
-      if (valeur.startsWith("eq.")) return String(ligne[cle]) === valeur.slice(3);
-      if (valeur.startsWith("neq.")) return String(ligne[cle]) !== valeur.slice(4);
-      if (valeur === "is.null") return ligne[cle] == null;
-      if (valeur === "not.is.null") return ligne[cle] != null;
-      throw new Error(`filtre non simulé : ${cle}=${valeur}`);
-    }),
-  );
-}
 
 beforeEach(() => {
-  process.env.NEXT_PUBLIC_SUPABASE_URL = "http://base-simulee.invalid";
+  process.env.NEXT_PUBLIC_SUPABASE_URL = URL_SIMULEE;
   process.env.SUPABASE_SECRET_KEY = "cle-simulee";
   process.env.APP_URL = APP;
   delete process.env.APP_HOSTS;
-  tables = {
+  base = ouvrirBaseSimulee({
     quotes: [devis("qa", A, JETON_A, "Entreprise A"), devis("qb", B, JETON_B, "Entreprise B")],
     companies: [
       { id: A, quote_domain: "devis.entreprise-a.ch", quote_domain_verified_at: "2026-11-16T10:00:00Z" },
       { id: B, quote_domain: "devis.entreprise-b.ch", quote_domain_verified_at: null },
     ],
-  };
-  colonnesAbsentes = [];
-  ecritures = [];
-  globalThis.fetch = (async (entree: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(typeof entree === "string" ? entree : entree instanceof URL ? entree.href : entree.url);
-    const methode = (init?.method ?? "GET").toUpperCase();
-    if (url.hostname !== "base-simulee.invalid") throw new Error(`appel réel refusé : ${url.href}`);
-    if (methode !== "GET" && methode !== "HEAD") {
-      ecritures.push(`${methode} ${url.pathname}`);
-      return new Response("[]", { status: 201, headers: { "Content-Type": "application/json" } });
-    }
-    const table = url.pathname.replace("/rest/v1/", "");
-    const demande = `${url.searchParams.get("select") ?? ""} ${[...url.searchParams.keys()].join(" ")}`;
-    const absente = colonnesAbsentes.find((c) => demande.includes(c));
-    if (absente) {
-      return new Response(JSON.stringify({ code: "42703", message: `column companies.${absente} does not exist` }), { status: 400, headers: { "Content-Type": "application/json" } });
-    }
-    const lignes = filtrer(tables[table] ?? [], url.searchParams);
-    if (methode === "HEAD") return new Response(null, { status: 200, headers: { "Content-Range": `*/${lignes.length}` } });
-    return new Response(JSON.stringify(lignes), { status: 200, headers: { "Content-Type": "application/json" } });
-  }) as typeof fetch;
+  });
+  ecritures = base.ecritures;
 });
 
-afterEach(() => {
-  globalThis.fetch = fetchAvant;
-});
+afterEach(() => base.fermer());
 
 test("page du client : sur l'adresse de l'application, tout jeton s'ouvre (les liens déjà envoyés marchent)", async () => {
   for (const [jeton, nom] of [[JETON_A, "Entreprise A"], [JETON_B, "Entreprise B"]]) {
@@ -115,14 +78,14 @@ test("page du client : sur l'adresse vérifiée d'une entreprise, seuls ses devi
 
 test("lien remplacé (renvoi depuis) : l'entreprise n'apparaît sur un hôte client que si c'est le sien", async () => {
   const ancien = "C".repeat(43);
-  tables.quote_sent_tokens = [{ quote_id: "qa", accept_token_hash: hashAcceptToken(ancien) }];
+  base.tables.quote_sent_tokens = [{ quote_id: "qa", accept_token_hash: hashAcceptToken(ancien) }];
   assert.equal((await acceptView(ancien, application)).company?.name, "Entreprise A");
   assert.equal((await acceptView(ancien, hoteA)).company?.name, "Entreprise A");
   assert.deepEqual(await acceptView(ancien, inconnu), { state: "invalid", company: null, number: null });
 });
 
 test("PDF et signature : refusés pour le devis d'une autre entreprise sur un hôte client, rien n'est écrit", async () => {
-  tables.quote_sent_pdfs = [{ quote_id: "qb", accept_token_hash: hashAcceptToken(JETON_B), file_name: "devis.pdf", pdf: "\\x25504446" }];
+  base.tables.quote_sent_pdfs = [{ quote_id: "qb", accept_token_hash: hashAcceptToken(JETON_B), file_name: "devis.pdf", pdf: "\\x25504446" }];
   assert.equal(await sentPdf(JETON_B, hoteA), null);
   assert.equal((await sentPdf(JETON_B, application))?.fileName, "devis.pdf");
   const signe = await acceptQuote(JETON_B, { name: "Client Essai", agreed: true, signature: "", options: "[]", ip: null, userAgent: null }, hoteA);
@@ -137,7 +100,7 @@ test("contrôle de l'hôte : application toujours, domaine vérifié pour son en
   assert.equal(await entrepriseDuDomaine("devis.entreprise-b.ch"), null);
   // Forme fausse : aucune lecture.
   assert.equal(await entrepriseDuDomaine("DEVIS.entreprise-a.ch"), null);
-  colonnesAbsentes = ["quote_domain"];
+  base.absentes = ["quote_domain"];
   assert.equal(await devisPermisIci(A, hoteA), false);
   // Sur l'adresse de l'application, la page ne lit pas ces colonnes : elle marche avant la migration.
   assert.equal((await acceptView(JETON_A, application)).state, "open");
@@ -146,14 +109,30 @@ test("contrôle de l'hôte : application toujours, domaine vérifié pour son en
 test("adresse du lien : domaine vérifié, sinon l'adresse de l'application (domaine en attente, aucun, colonnes absentes)", async () => {
   assert.equal(await adresseDuDevis(A, JETON_A), `https://devis.entreprise-a.ch/devis/accepter/${JETON_A}`);
   assert.equal(await adresseDuDevis(B, JETON_B), `${APP}/devis/accepter/${JETON_B}`);
-  tables.companies.push({ id: "c", quote_domain: null, quote_domain_verified_at: null });
+  base.tables.companies.push({ id: "c", quote_domain: null, quote_domain_verified_at: null });
   assert.equal(await debutDesLiensClient("c"), APP);
   assert.equal(await debutDesLiensClient("inconnue"), APP);
-  colonnesAbsentes = ["quote_domain"];
+  base.absentes = ["quote_domain"];
   assert.equal(await adresseDuDevis(A, JETON_A), `${APP}/devis/accepter/${JETON_A}`);
 });
 
 test("sans APP_URL : tout hôte est l'application, comme avant", () => {
   const espace: EspaceDeLHote = espaceDeLHote("devis.entreprise-a.ch", {});
   assert.deepEqual(espace, { type: "application" });
+});
+
+test("G1 : un ancien domaine vérifié de l'entreprise ouvre encore ses devis ; jamais ceux d'une autre", async () => {
+  // A a changé de domaine : devis.ancien-a.ch était vérifié, la base l'a gardé parmi ses anciens domaines.
+  base.tables.company_quote_domains_anciens = [{ domaine: "devis.ancien-a.ch", company_id: A, verifie_le: "2026-10-01T10:00:00Z", retire_le: "2026-11-16T09:00:00Z" }];
+  const ancien = espaceDeLHote("devis.ancien-a.ch", env);
+  assert.equal((await acceptView(JETON_A, ancien)).state, "open");
+  assert.deepEqual(await acceptView(JETON_B, ancien), { state: "invalid", company: null, number: null });
+  // A a retiré son domaine (plus aucun domaine courant) : l'ancien vaut encore.
+  base.tables.companies[0].quote_domain = null;
+  base.tables.companies[0].quote_domain_verified_at = null;
+  base.tables.company_quote_domains_anciens.push({ domaine: "devis.entreprise-a.ch", company_id: A, verifie_le: "2026-11-16T10:00:00Z", retire_le: "2026-11-16T11:00:00Z" });
+  assert.equal((await acceptView(JETON_A, hoteA)).state, "open");
+  // Table absente (migration pas encore là) : comme vide, jamais une page cassée.
+  base.absentes = ["company_quote_domains_anciens"];
+  assert.deepEqual(await acceptView(JETON_A, ancien), { state: "invalid", company: null, number: null });
 });

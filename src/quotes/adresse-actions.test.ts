@@ -1,0 +1,88 @@
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, test } from "node:test";
+import { createClient } from "@supabase/supabase-js";
+import type { Database } from "@/lib/database.types";
+import { ouvrirBaseSimulee, URL_SIMULEE, type BaseSimulee } from "@/test/base-simulee";
+import { ADMIN_SEULEMENT, enregistrer, lire, verifier, type Contexte } from "./adresse-actions";
+
+// Actions de l'adresse des devis, avec une base simulée (src/test/base-simulee.ts) : la « session » et la clé de service
+// parlent à la même base en mémoire ; aucun appel réel, aucune vérification réseau (l'appel est remplacé).
+
+const A = "00000000-0000-4000-8000-00000000000a";
+const B = "00000000-0000-4000-8000-00000000000b";
+let base: BaseSimulee;
+
+function contexte(estAdmin: boolean): Contexte {
+  return { supabase: createClient<Database>(URL_SIMULEE, "cle-de-session", { auth: { persistSession: false } }), estAdmin };
+}
+
+function devisOuvert(id: string, sentAt: string) {
+  return { id, company_id: A, status: "done", sent_channel: "email", sent_at: sentAt, accepted_at: null, outcome: null, accept_until: "2099-12-31" };
+}
+
+beforeEach(() => {
+  process.env.NEXT_PUBLIC_SUPABASE_URL = URL_SIMULEE;
+  process.env.SUPABASE_SECRET_KEY = "cle-simulee";
+  process.env.APP_URL = "https://app.exemple.ch";
+  base = ouvrirBaseSimulee({
+    companies: [
+      { id: A, name: "FS Carrelage", legal_name: null, quote_domain: "devis.a.ch", quote_domain_verified_at: "2026-11-10T10:00:00Z" },
+      { id: B, name: "Menuiserie B", legal_name: null, quote_domain: null, quote_domain_verified_at: null },
+    ],
+    quotes: [devisOuvert("q1", "2026-11-12T08:00:00Z"), devisOuvert("q2", "2026-11-13T08:00:00Z"), devisOuvert("q0", "2026-11-01T08:00:00Z")],
+  });
+});
+
+afterEach(() => base.fermer());
+
+test("droits : un membre lit l'état avec la phrase qui dit pourquoi il ne peut pas le changer ; il n'écrit rien", async () => {
+  const membre = contexte(false);
+  const lu = await lire(membre, A);
+  assert.equal(lu.adresse?.etat, "branche");
+  assert.equal(lu.adresse?.peutModifier, false);
+  assert.equal(lu.adresse?.phraseDroits, ADMIN_SEULEMENT);
+  assert.equal((await enregistrer(membre, A, "devis.autre-a.ch", { confirme: true })).error, ADMIN_SEULEMENT);
+  assert.equal((await enregistrer(membre, A, "")).error, ADMIN_SEULEMENT);
+  assert.equal((await verifier(membre, A, async () => ({ echec: "dns" }))).error, ADMIN_SEULEMENT);
+  assert.deepEqual(base.ecritures, []);
+  const admin = await lire(contexte(true), A);
+  assert.equal(admin.adresse?.peutModifier, true);
+  assert.equal(admin.adresse?.phraseDroits, null);
+});
+
+test("G1 : changer ou retirer un domaine branché avec des devis ouverts rend d'abord un avertissement qui les compte", async () => {
+  const admin = contexte(true);
+  for (const saisie of ["devis.autre-a.ch", ""]) {
+    const r = await enregistrer(admin, A, saisie);
+    assert.equal(r.avertissement?.devisOuverts, 2, saisie);
+    assert.match(r.avertissement!.phrase, /2 devis encore ouverts sont partis avec devis\.a\.ch/);
+    assert.match(r.avertissement!.phrase, /ne retirez pas ce domaine de Netlify/);
+    assert.equal(r.modifie, undefined);
+  }
+  assert.deepEqual(base.ecritures, []);
+  // Confirmé : enregistré, et le message rappelle que les anciens liens marchent encore.
+  const confirme = await enregistrer(admin, A, "devis.autre-a.ch", { confirme: true });
+  assert.equal(confirme.modifie, true);
+  assert.equal(confirme.adresse?.etat, "en-attente");
+  assert.match(confirme.message!, /Les liens déjà partis avec devis\.a\.ch continuent de marcher/);
+  assert.equal(base.ecritures.length, 2, "le domaine, puis la date remise à nul (la base simulée n'a pas de déclencheur)");
+});
+
+test("G1 : sans devis ouvert, ou pour un domaine pas encore branché, pas d'avertissement", async () => {
+  base.tables.quotes = [devisOuvert("q0", "2026-11-01T08:00:00Z")];
+  const admin = contexte(true);
+  assert.equal((await enregistrer(admin, A, "devis.autre-a.ch")).modifie, true);
+  // Domaine en attente (jamais vérifié) : aucun lien n'est parti avec lui.
+  base.tables.quotes = [devisOuvert("q1", "2026-11-17T08:00:00Z")];
+  assert.equal((await enregistrer(admin, A, "devis.encore-autre-a.ch")).modifie, true);
+});
+
+test("G1 : un ancien domaine d'une autre entreprise ne peut pas être pris", async () => {
+  base.tables.company_quote_domains_anciens = [{ domaine: "devis.ancien-a.ch", company_id: A, verifie_le: "2026-10-01T10:00:00Z", retire_le: "2026-11-01T10:00:00Z" }];
+  const r = await enregistrer(contexte(true), B, "devis.ancien-a.ch");
+  assert.match(r.error!, /déjà/);
+  assert.deepEqual(base.ecritures, []);
+  // La même entreprise peut reprendre son ancien domaine.
+  base.tables.quotes = [];
+  assert.equal((await enregistrer(contexte(true), A, "devis.ancien-a.ch")).modifie, true);
+});

@@ -60,12 +60,53 @@ export async function entrepriseDuDomaine(hote: string): Promise<string | null> 
 }
 
 /**
+ * Entreprise dont cet hôte a été une adresse des devis vérifiée (table company_quote_domains_anciens, écrite par la base
+ * quand un domaine vérifié est changé ou retiré, lue par le serveur seulement) ; null sinon, table absente comprise.
+ */
+export async function entrepriseDUnAncienDomaine(hote: string): Promise<string | null> {
+  try {
+    const { data, error } = await createAdminClient().from("company_quote_domains_anciens").select("company_id").eq("domaine", hote).maybeSingle();
+    if (error) {
+      console.error(`Hôte ${hote} : anciens domaines non lus`, error.message);
+      return null;
+    }
+    return data?.company_id ?? null;
+  } catch (e) {
+    console.error(`Hôte ${hote} : anciens domaines non lus`, e);
+    return null;
+  }
+}
+
+/**
  * Un devis de cette entreprise peut-il être montré, ou servir, sur l'hôte de la requête ? Sur un hôte de l'application :
- * toujours (les liens déjà envoyés continuent de marcher). Sur un hôte client : seulement si c'est l'adresse des devis
- * vérifiée de cette entreprise. `espace` : celui de la requête en cours, s'il n'est pas donné.
+ * toujours. Sur un hôte client : si c'est l'adresse des devis vérifiée de cette entreprise, ou un de ses anciens domaines
+ * vérifiés (les liens déjà envoyés avec un domaine changé ou retiré continuent de marcher, tant que le domaine mène encore
+ * au site). `espace` : celui de la requête en cours, s'il n'est pas donné.
  */
 export async function devisPermisIci(companyId: string, espace?: EspaceDeLHote): Promise<boolean> {
   const ici = espace ?? (await espaceDeLaRequete());
   if (ici.type === "application") return true;
-  return ici.hote !== null && (await entrepriseDuDomaine(ici.hote)) === companyId;
+  if (ici.hote === null) return false;
+  if ((await entrepriseDuDomaine(ici.hote)) === companyId) return true;
+  return (await entrepriseDUnAncienDomaine(ici.hote)) === companyId;
+}
+
+/**
+ * Devis encore ouverts de l'entreprise partis depuis `depuis` (date de vérification du domaine actuel) : envoyés par
+ * e-mail ou par un lien, ni signés, ni perdus, encore valables. Approximation : le domaine du lien n'est pas gardé sur le
+ * devis ; tout lien parti après la vérification est parti avec ce domaine. 0 si la lecture échoue.
+ */
+export async function devisOuvertsDepuis(companyId: string, depuis: string, aujourdhui: string): Promise<number> {
+  const { count, error } = await createAdminClient()
+    .from("quotes")
+    .select("id", { count: "exact", head: true })
+    .eq("company_id", companyId)
+    .eq("status", "done")
+    .in("sent_channel", ["email", "lien"])
+    .gte("sent_at", depuis)
+    .is("accepted_at", null)
+    .or("outcome.is.null,outcome.neq.perdu")
+    .gte("accept_until", aujourdhui);
+  if (error) console.error(`Entreprise ${companyId} : devis ouverts non comptés`, error.message);
+  return count ?? 0;
 }
