@@ -213,7 +213,7 @@ test("relecture complète : écrit, la vue retrouve la prévision, la remise ren
   const r = await run(tables);
   assert.equal(r.code, 0, r.logs);
   assert.match(r.logs, /Base lue : 127\.0\.0\.1:54321/);
-  assert.match(r.logs, /le bouton « Préparer les brouillons » d'« À valider » peut en préparer/);
+  assert.match(r.logs, /aucune lettre ne se prépare sans « Garder »/);
   assert.match(r.logs, /⚠ Menuiserie a déjà sur ce chantier : une offre \(brouillon\)/);
   assert.match(r.logs, /La vue retrouve exactement la prévision/);
   assert.deepEqual(tables.project_analyses.find((a) => a.project_id === P(1))!.trades, REPONSES[P(1)].trades);

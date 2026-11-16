@@ -7,6 +7,7 @@ import { ADMIN_ONLY, isAdmin, requireUser } from "@/lib/auth";
 import { copyDossierPlans } from "@/dossiers/plans";
 import { MAX_DOSSIER_FILES, isDossierUpload } from "@/dossiers/process";
 import { startJob, type JobType } from "@/jobs/run";
+import { gardePourEntreprise } from "@/offers/create";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { MAX_QUOTE_COMPANIES, planFolder } from "@/quotes/limits";
 import { resolveQuoteSite } from "@/quotes/site";
@@ -35,11 +36,19 @@ export async function startCollect() {
   return start("daily", {});
 }
 
-export async function startDraftsBatch() {
-  return start("drafts", {});
-}
-
+/**
+ * « Préparer la lettre », « Préparer l'offre », « Régénérer » : une entreprise, un chantier. Une lettre ou une offre ne naît que
+ * d'un chantier gardé pour cette entreprise (décision du patron, 15.11.2026) ; régénérer celle qui existe déjà (pas mise de
+ * côté) reste possible.
+ */
 export async function startDraft(projectId: string, companyId: string) {
+  if (!UUID_RE.test(String(projectId)) || !UUID_RE.test(String(companyId))) return { error: "Chantier ou entreprise introuvable." };
+  const { supabase } = await requireUser();
+  const { data: existante, error } = await supabase.from("offer_drafts").select("status").eq("project_id", projectId).eq("company_id", companyId).maybeSingle();
+  if (error) return { error: "Lecture impossible : réessayez." };
+  if (!(existante && existante.status !== "ignore") && !(await gardePourEntreprise(supabase, projectId, companyId))) {
+    return { error: "Gardez d'abord ce chantier pour cette entreprise : sa lettre se prépare alors d'elle-même." };
+  }
   return start("draft", { projectId, companyId });
 }
 
@@ -293,14 +302,8 @@ function describe(type: string, result: Record<string, unknown> | null) {
     const started = ((result.started ?? []) as string[]).length;
     return `Collecte lancée pour ${started} sources en parallèle : les résultats apparaissent dans quelques minutes.`;
   }
-  if (type === "drafts" && Array.isArray(result.started)) {
-    return `Préparation lancée pour ${result.started.length} entreprises : les brouillons arrivent dans quelques minutes.`;
-  }
-  if (type === "drafts") {
-    const { created = 0, remaining = 0 } = result as { created?: number; remaining?: number };
-    if (created === 0) return "Aucun nouveau projet très pertinent à préparer.";
-    return `${created} brouillon${created > 1 ? "s" : ""} préparé${created > 1 ? "s" : ""}.${remaining > 0 ? ` ${remaining} autres au prochain clic.` : ""}`;
-  }
+  // Brouillons d'office : plus jamais (une tâche restée en file le dit).
+  if (type === "drafts") return typeof result.skipped === "string" ? result.skipped : "Plus de brouillons d'office.";
   if (type === "followups") {
     const { created = 0, createdGranted = 0, remaining = 0, errors = [], skipped } = result as {
       created?: number;

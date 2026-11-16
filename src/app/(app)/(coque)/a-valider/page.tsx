@@ -40,7 +40,6 @@ import { FeuVert } from "./feu-vert";
 import { FollowUpItem } from "./followup-item";
 import { FollowUpsButton } from "./followups-button";
 import { LetterCard, type Letter, type LetterGesture } from "./letter-card";
-import { PrepareButton } from "./prepare-button";
 import { ENVOI_EN_COURS, etatEnvoi, texteEnvoi } from "@/offers/texte-envoi";
 
 export const metadata: Metadata = { title: "À valider" };
@@ -438,7 +437,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
                 title={choix ? `Rien à valider pour ${choix.short}` : "Rien à valider pour l'instant"}
                 action={choix ? <LienToutes /> : undefined}
               >
-                « Préparer les brouillons » rédige ceux de la semaine pour les projets très pertinents.
+                Une lettre se prépare quand vous gardez un chantier, sur sa page ou dans Nouveau.
               </EmptyState>
             )}
           </Panel>
@@ -718,13 +717,6 @@ async function EnTeteAValider({
       <PageCartouche
         title="À valider"
         label="À valider en chiffres"
-        actionsInline
-        // Au téléphone, le message de la tâche passe à la ligne sous le bouton au lieu d'élargir la rangée du titre.
-        actions={
-          <div className="max-sm:w-min">
-            <PrepareButton />
-          </div>
-        }
         meta={
           <>
             <Link

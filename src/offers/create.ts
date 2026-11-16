@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { validDocuments } from "@/documents/expiring";
 import type { Database, Json } from "@/lib/database.types";
-import { decisionPour, parChantier, type LigneTri } from "@/triage/decisions-lues";
+import { decisionPour, type LigneTri } from "@/triage/decisions-lues";
 import { draftOffer, type OfferKind } from "./draft";
 import { ENVOI_EN_COURS, etatEnvoi } from "./texte-envoi";
 
@@ -148,95 +148,4 @@ export async function createDraft(
       error: e instanceof Anthropic.APIError ? `Erreur du service d'IA (${e.status ?? "réseau"}) : réessayez.` : (e as Error).message,
     };
   }
-}
-
-/**
- * Brouillons préparés automatiquement chaque matin : chaque opportunité vaudoise pertinente ou très pertinente
- * (choix de l'utilisateur du 28.10.2026). Les autres cantons restent disponibles à la demande.
- */
-export const AUTO_DRAFTS = { cantons: ["VD"], minScore: 2, sinceDays: 3 };
-
-const CHUNK = 200;
-
-type PrepareOptions = {
-  perCompany?: number;
-  maxTotal?: number;
-  sinceDays?: number;
-  concurrency?: number;
-  minScore?: number;
-  cantons?: string[];
-  companyId?: string;
-};
-
-/**
- * Prépare les brouillons des projets pertinents récents qui n'en ont pas encore, pour remplir la page « À valider » ;
- * jamais pour un projet écarté ou reporté au tri, ni pour un projet déjà confié à un message commun.
- */
-export async function prepareTopDrafts(
-  supabase: SupabaseClient<Database>,
-  userId: string | null,
-  { perCompany = 2, maxTotal = 6, sinceDays = 7, concurrency = 3, minScore = 3, cantons, companyId }: PrepareOptions = {},
-) {
-  const since = new Date(Date.now() - sinceDays * 86_400_000).toISOString().slice(0, 10);
-  let companiesQuery = supabase.from("companies").select("id").eq("is_active", true);
-  if (companyId) companiesQuery = companiesQuery.eq("id", companyId);
-  const { data: companies } = await companiesQuery;
-  const todo: { projectId: string; companyId: string }[] = [];
-
-  for (const company of companies ?? []) {
-    let matchesQuery = supabase
-      .from("project_matches")
-      .select("project_id")
-      .eq("company_id", company.id)
-      .gte("score", minScore)
-      .gte("published_on", since)
-      // Communes prioritaires de l'entreprise d'abord, puis les plus pertinents et les plus récents.
-      .order("priority", { ascending: false })
-      .order("score", { ascending: false })
-      .order("published_on", { ascending: false })
-      .limit(500);
-    if (cantons) matchesQuery = matchesQuery.in("canton", cantons);
-    const { data: matches } = await matchesQuery;
-    const ids = [...new Set((matches ?? []).flatMap((m) => (m.project_id ? [m.project_id] : [])))];
-
-    // Brouillons existants des seuls projets candidats : une lecture de tous les brouillons de l'entreprise
-    // serait tronquée à 1000 lignes et ferait régénérer des brouillons déjà envoyés. Même lecture pour le tri (décisions par
-    // entreprise : écartés ou reportés pour elle) et les messages communs actifs (tout statut sauf « ignore »).
-    const done = new Set<string>();
-    for (let i = 0; i < ids.length; i += CHUNK) {
-      const chunk = ids.slice(i, i + CHUNK);
-      const [drafts, triage, contacts] = await Promise.all([
-        supabase.from("offer_drafts").select("project_id").eq("company_id", company.id).in("project_id", chunk),
-        supabase.from("project_company_triage").select("project_id, company_id, decision, cochees").in("project_id", chunk),
-        supabase.from("project_contacts").select("project_id").neq("status", "ignore").in("project_id", chunk),
-      ]);
-      if (drafts.error) throw new Error(`Lecture des brouillons impossible : ${drafts.error.message}`);
-      if (triage.error) throw new Error(`Lecture du tri impossible : ${triage.error.message}`);
-      if (contacts.error) throw new Error(`Lecture des messages communs impossible : ${contacts.error.message}`);
-      for (const d of [...(drafts.data ?? []), ...(contacts.data ?? [])]) done.add(d.project_id);
-      // Écarté ou reporté pour cette entreprise (sa décision, sinon celle de tout le chantier) : pas de brouillon pour elle.
-      for (const [projectId, lignes] of parChantier((triage.data ?? []) as LigneTri[])) {
-        const pour = decisionPour(lignes, company.id)?.decision;
-        if (pour === "ecarter" || pour === "plus_tard") done.add(projectId);
-      }
-    }
-    for (const projectId of ids.filter((id) => !done.has(id)).slice(0, perCompany)) {
-      todo.push({ projectId, companyId: company.id });
-    }
-  }
-
-  // Quelques rédactions en parallèle pour que le passage ne dure pas trop longtemps.
-  let created = 0;
-  const errors: string[] = [];
-  const queue = todo.slice(0, maxTotal);
-  await Promise.all(
-    Array.from({ length: concurrency }, async () => {
-      for (let item = queue.shift(); item; item = queue.shift()) {
-        const result = await createDraft(supabase, item.projectId, item.companyId, userId, { onlyNew: true });
-        if (result.error) errors.push(result.error);
-        else if (!result.skipped) created++;
-      }
-    }),
-  );
-  return { created, errors, remaining: Math.max(0, todo.length - maxTotal) };
 }
