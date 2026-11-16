@@ -34,3 +34,11 @@ test("le refus dit où corriger : le texte écrit, ou la signature de la fiche ;
   assert.equal(refusDesCrochets(ecritsDeLaRelance("Relance", "Pour accepter : [lien d'acceptation]"), null), null);
   assert.equal(refusDesCrochets(ecritsDeLaRelance("Relance", "Bonjour [Nom]"), null), CROCHET_RESTANT);
 });
+
+test("la marque [Essai] : jamais d'exception, la phrase dit que c'est une lettre d'essai", async () => {
+  const { CROCHET_ESSAI, refusDesCrochets } = await import("./crochets");
+  assert.equal(refusDesCrochets(["[Essai] Objet", "Texte"]), CROCHET_ESSAI);
+  assert.equal(refusDesCrochets(["Objet", "Texte [Téléphone] et [ essai ]"]), CROCHET_ESSAI);
+  assert.equal(refusDesCrochets(["Objet", "Texte"], "[Essai] Entreprise"), CROCHET_ESSAI);
+  assert.equal(CROCHET_ESSAI, "Ce texte porte la marque [Essai] : une lettre d'essai ne part pas.");
+});

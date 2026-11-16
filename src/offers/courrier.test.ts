@@ -99,7 +99,7 @@ test("« Mettre au courrier à poster » refusé : lettre par e-mail, adresse in
     // Tout crochet est un passage à compléter (comme la base, 20261116160000) : refusé avec le même message.
     [{ content: { cover_letter: "Madame, Monsieur,\n\nNous vous proposons nos services.\n\n[Nom du signataire], [Fonction]" } }, "Remplacez d'abord les « [à compléter] » de la lettre."],
     // « [Essai] » n'est pas un passage pour la base, mais rien ne part avec un crochet : le refus de dernier recours.
-    [{ content: { cover_letter: "Madame, Monsieur,\n\n[Essai] Nous vous proposons nos services." } }, "Il reste un passage entre crochets dans le texte : complétez-le ou retirez-le avant d'envoyer."],
+    [{ content: { cover_letter: "Madame, Monsieur,\n\n[Essai] Nous vous proposons nos services." } }, "Ce texte porte la marque [Essai] : une lettre d'essai ne part pas."],
   ] as [Ligne, string][]) {
     const tables = lettre(autre);
     const avant = structuredClone(tables);
