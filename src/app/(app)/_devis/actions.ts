@@ -23,6 +23,7 @@ import { avecPrix, corrigerLesPostes, enOption, reglerLeDevis, sansLePoste } fro
 import type { PourCeDevis } from "@/quotes/pour-ce-devis";
 import { lirePrixDeLEntreprise, meilleursPrix, type PrixPropose } from "@/quotes/propositions-prix";
 import { abandonQuoteSend, confirmQuoteSent, resendQuote } from "@/quotes/send";
+import { preparerRelance } from "@/quotes/relance";
 import { resolveQuoteSite } from "@/quotes/site";
 import { creerDevisVide, type DevisVide } from "@/quotes/vide";
 
@@ -247,4 +248,18 @@ export async function annulerLAbandonDuDevis(quoteId: string, avant: AvantAbando
   rafraichir(r.companyId, String(quoteId));
   revalidatePath("/suivi");
   return { message: "Le devis revient parmi les devis en cours." };
+}
+
+/**
+ * « Relancer » : prépare la relance d'un devis envoyé (texte fixe, aucun appel à l'IA), sans rien envoyer. Elle attend dans
+ * À valider ; l'envoi reste le geste validé de sendFollowUp (réservation, refus des crochets). Une relance déjà à valider
+ * pour ce devis est rendue telle quelle.
+ */
+export async function preparerLaRelance(quoteId: string): Promise<ResultatDevis & { followUpId?: string }> {
+  const { supabase } = await requireUser();
+  const r = await preparerRelance(supabase, String(quoteId));
+  if ("error" in r) return { error: r.error };
+  rafraichir(r.companyId, String(quoteId));
+  revalidatePath("/a-valider");
+  return { message: "Relance préparée : relisez-la, puis envoyez-la.", followUpId: r.followUpId };
 }
