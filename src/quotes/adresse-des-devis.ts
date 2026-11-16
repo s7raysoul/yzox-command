@@ -5,8 +5,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { adresseDesLiens, nettoyerDomaine } from "./domaine";
 
 // Adresse des devis d'une entreprise, côté serveur : début des liens envoyés au client, et contrôle de l'hôte sur la page du
-// client et ses fichiers. Tient si les colonnes quote_domain et quote_domain_verified_at manquent encore à la base : les liens
-// partent alors avec l'adresse de l'application et un hôte client ne montre que la page neutre, jamais une page cassée.
+// client et ses fichiers. Tient si la migration manque encore (colonnes quote_domain et quote_domain_verified_at, table
+// company_quote_domains_anciens) : les liens partent alors avec l'adresse de l'application, et sur un hôte client la page
+// du devis reste la page neutre, sans erreur. Sans APP_URL, aucun lien ne part avec le domaine d'une entreprise.
 
 /** Adresse de l'application : APP_URL en production, l'adresse de la requête en local (à défaut http://localhost:3000). */
 export async function adresseDeLApplication() {

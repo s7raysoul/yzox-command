@@ -1,5 +1,5 @@
 import { domainToASCII, domainToUnicode } from "node:url";
-import { estHoteDeLApplication } from "@/lib/hotes";
+import { estHoteDeLApplication, hoteDeLAppUrl, variablesDesHotes, type VariablesHotes } from "@/lib/hotes";
 
 // Adresse des devis d'une entreprise (companies.quote_domain) : nettoyage de la saisie, adresse des liens envoyés au client
 // et état en mots simples. Module pur (aucune lecture), testé dans domaine.test.ts.
@@ -60,27 +60,38 @@ export function nettoyerDomaine(saisie: string): DomaineNettoye {
 /** Colonnes de l'adresse des devis d'une entreprise. */
 export type ColonnesDomaine = { quote_domain: string | null; quote_domain_verified_at: string | null };
 
-/** Domaine à mettre dans les liens du client : seulement s'il est vérifié et toujours de bonne forme ; null sinon. */
-export function domaineBranche(ligne: ColonnesDomaine | null | undefined): string | null {
+/** Phrase d'un domaine vérifié qui ne sert pas, faute d'APP_URL sur le serveur. */
+export const SANS_APP_URL =
+  "l'adresse de l'application (APP_URL) n'est pas réglée sur le serveur : sans elle, ce domaine montrerait toute l'application. Vos liens partent avec l'adresse de l'application.";
+
+/**
+ * Domaine à mettre dans les liens du client : seulement s'il est vérifié, toujours de bonne forme, et si APP_URL est réglée
+ * (sans elle, le proxy ne ferme pas les domaines des entreprises : aucun lien ne doit y partir) ; null sinon.
+ */
+export function domaineBranche(ligne: ColonnesDomaine | null | undefined, env: VariablesHotes = variablesDesHotes()): string | null {
   const stocke = ligne?.quote_domain;
-  if (!stocke || !ligne.quote_domain_verified_at) return null;
+  if (!stocke || !ligne.quote_domain_verified_at || !hoteDeLAppUrl(env)) return null;
   const propre = nettoyerDomaine(stocke);
   return "domaine" in propre && propre.domaine === stocke ? stocke : null;
 }
 
 /** Début des liens envoyés au client : https://<domaine vérifié>, sinon l'adresse de l'application (`repli`). */
-export function adresseDesLiens(ligne: ColonnesDomaine | null | undefined, repli: string) {
-  const domaine = domaineBranche(ligne);
+export function adresseDesLiens(ligne: ColonnesDomaine | null | undefined, repli: string, env: VariablesHotes = variablesDesHotes()) {
+  const domaine = domaineBranche(ligne, env);
   return domaine ? `https://${domaine}` : repli;
 }
 
 export type EtatAdresse = "sans-domaine" | "en-attente" | "branche";
 
 /** État de l'adresse des devis, avec la phrase à afficher sur la carte de l'entreprise. */
-export function etatDeLAdresse(ligne: ColonnesDomaine | null | undefined): { etat: EtatAdresse; domaine: string | null; phrase: string } {
+export function etatDeLAdresse(
+  ligne: ColonnesDomaine | null | undefined,
+  env: VariablesHotes = variablesDesHotes(),
+): { etat: EtatAdresse; domaine: string | null; phrase: string } {
   const domaine = ligne?.quote_domain ?? null;
   if (!domaine) return { etat: "sans-domaine", domaine: null, phrase: "Pas de domaine : vos liens partent avec l'adresse de l'application." };
-  if (!domaineBranche(ligne)) {
+  if (ligne?.quote_domain_verified_at && !hoteDeLAppUrl(env)) return { etat: "en-attente", domaine, phrase: `En attente : ${SANS_APP_URL}` };
+  if (!domaineBranche(ligne, env)) {
     return {
       etat: "en-attente",
       domaine,

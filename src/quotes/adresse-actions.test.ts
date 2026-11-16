@@ -137,3 +137,22 @@ test("M3 : un domaine saisi sans vérification par une autre entreprise est dit 
   assert.match(refus.error!, /devis\.a\.ch est déjà l'adresse des devis de Menuiserie B/);
   assert.equal(refus.reprise, undefined);
 });
+
+test("M4 : sans APP_URL, la vérification refuse sans aucun appel", async () => {
+  base.tables.companies[1].quote_domain = "devis.b.ch";
+  const avant = process.env.APP_URL;
+  delete process.env.APP_URL;
+  // Sans APP_URL, l'adresse de l'application se lit dans la requête : donnée ici.
+  let appels = 0;
+  try {
+    const r = await verifier({ ...contexte(true), adresseDeLApplication: async () => "http://localhost:3101" }, B, async () => {
+      appels += 1;
+      return { echec: "dns" };
+    });
+    assert.match(r.error!, /La vérification est impossible : l'adresse de l'application \(APP_URL\) n'est pas réglée/);
+  } finally {
+    process.env.APP_URL = avant;
+  }
+  assert.equal(appels, 0);
+  assert.equal(base.tables.companies[1].quote_domain_verified_at, null);
+});

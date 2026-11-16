@@ -39,29 +39,31 @@ test("domaine saisi : refusé en clair (forme, port, IP, adresse locale, adresse
   }
 });
 
+const ENV = { APP_URL: "https://app.exemple.ch" };
+
 test("adresse des liens : domaine vérifié, sinon l'adresse de l'application", () => {
   const repli = "https://app.exemple.ch";
-  assert.equal(adresseDesLiens(null, repli), repli);
-  assert.equal(adresseDesLiens({ quote_domain: null, quote_domain_verified_at: null }, repli), repli);
-  assert.equal(adresseDesLiens({ quote_domain: "devis.exemple.ch", quote_domain_verified_at: null }, repli), repli);
-  assert.equal(adresseDesLiens({ quote_domain: "devis.exemple.ch", quote_domain_verified_at: "2026-11-16T10:00:00Z" }, repli), "https://devis.exemple.ch");
+  assert.equal(adresseDesLiens(null, repli, ENV), repli);
+  assert.equal(adresseDesLiens({ quote_domain: null, quote_domain_verified_at: null }, repli, ENV), repli);
+  assert.equal(adresseDesLiens({ quote_domain: "devis.exemple.ch", quote_domain_verified_at: null }, repli, ENV), repli);
+  assert.equal(adresseDesLiens({ quote_domain: "devis.exemple.ch", quote_domain_verified_at: "2026-11-16T10:00:00Z" }, repli, ENV), "https://devis.exemple.ch");
   // Une valeur stockée de mauvaise forme n'entre jamais dans un lien.
-  assert.equal(adresseDesLiens({ quote_domain: "Devis.Exemple.ch/x", quote_domain_verified_at: "2026-11-16T10:00:00Z" }, repli), repli);
-  assert.equal(domaineBranche({ quote_domain: "localhost", quote_domain_verified_at: "2026-11-16T10:00:00Z" }), null);
+  assert.equal(adresseDesLiens({ quote_domain: "Devis.Exemple.ch/x", quote_domain_verified_at: "2026-11-16T10:00:00Z" }, repli, ENV), repli);
+  assert.equal(domaineBranche({ quote_domain: "localhost", quote_domain_verified_at: "2026-11-16T10:00:00Z" }, ENV), null);
 });
 
 test("état de l'adresse : pas de domaine, en attente, branché, avec la phrase à afficher", () => {
-  assert.deepEqual(etatDeLAdresse({ quote_domain: null, quote_domain_verified_at: null }), {
+  assert.deepEqual(etatDeLAdresse({ quote_domain: null, quote_domain_verified_at: null }, ENV), {
     etat: "sans-domaine",
     domaine: null,
     phrase: "Pas de domaine : vos liens partent avec l'adresse de l'application.",
   });
-  assert.deepEqual(etatDeLAdresse({ quote_domain: "devis.exemple.ch", quote_domain_verified_at: null }), {
+  assert.deepEqual(etatDeLAdresse({ quote_domain: "devis.exemple.ch", quote_domain_verified_at: null }, ENV), {
     etat: "en-attente",
     domaine: "devis.exemple.ch",
     phrase: "En attente : devis.exemple.ch n'est pas encore vérifié. Vos liens partent avec l'adresse de l'application.",
   });
-  assert.deepEqual(etatDeLAdresse({ quote_domain: "devis.exemple.ch", quote_domain_verified_at: "2026-11-16T10:00:00Z" }), {
+  assert.deepEqual(etatDeLAdresse({ quote_domain: "devis.exemple.ch", quote_domain_verified_at: "2026-11-16T10:00:00Z" }, ENV), {
     etat: "branche",
     domaine: "devis.exemple.ch",
     phrase: "Branché : vos liens partent avec devis.exemple.ch.",
@@ -87,4 +89,16 @@ test("M2 : un caractère qui se changerait en un autre est refusé, jamais trans
   // Accent écrit en deux caractères (e + accent) : la même chose, une fois recomposé.
   assert.deepEqual(nettoyerDomaine("devis.bu\u0308cher.ch"), { domaine: "devis.xn--bcher-kva.ch", converti: "devis.bücher.ch" });
   assert.deepEqual(nettoyerDomaine("devis.xn--bcher-kva.ch"), { domaine: "devis.xn--bcher-kva.ch" });
+});
+
+test("M4 : sans APP_URL, aucun lien ne part avec le domaine d'une entreprise, et l'état le dit", () => {
+  const verifie = { quote_domain: "devis.exemple.ch", quote_domain_verified_at: "2026-11-16T10:00:00Z" };
+  for (const env of [{}, { APP_URL: "" }, { APP_URL: "http://[bad" }]) {
+    assert.equal(adresseDesLiens(verifie, "https://app.netlify.app", env), "https://app.netlify.app");
+    assert.equal(domaineBranche(verifie, env), null);
+    const etat = etatDeLAdresse(verifie, env);
+    assert.equal(etat.etat, "en-attente");
+    assert.match(etat.phrase, /APP_URL\) n'est pas réglée sur le serveur/);
+  }
+  assert.equal(adresseDesLiens(verifie, "https://app.netlify.app", ENV), "https://devis.exemple.ch");
 });

@@ -2,9 +2,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { todayZurich } from "@/lib/format";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { hoteDeLAppUrl } from "@/lib/hotes";
 import { UUID_RE } from "@/lib/validation";
 import { adresseDeLApplication, devisOuvertsDepuis } from "./adresse-des-devis";
-import { adresseDesLiens, domaineBranche, etatDeLAdresse, nettoyerDomaine, type ColonnesDomaine, type EtatAdresse } from "./domaine";
+import { adresseDesLiens, domaineBranche, etatDeLAdresse, nettoyerDomaine, SANS_APP_URL, type ColonnesDomaine, type EtatAdresse } from "./domaine";
 import { appelHttps, messageDEchec, verifierDomaine, type Appeleur } from "./verification-domaine";
 
 // Adresse des devis d'une entreprise (carte de l'entreprise) : lire l'état, enregistrer le domaine, le vérifier. Logique des
@@ -13,8 +14,11 @@ import { appelHttps, messageDEchec, verifierDomaine, type Appeleur } from "./ver
 // clients, comme les autres réglages de la vitrine). Le domaine s'écrit avec la session (règles d'accès de companies), la
 // date de vérification avec la clé de service seulement, après une vérification réussie.
 
-/** Ce que l'action sait de celui qui la lance. */
-export type Contexte = { supabase: SupabaseClient<Database>; estAdmin: boolean };
+/**
+ * Ce que l'action sait de celui qui la lance. `adresseDeLApplication` : lue dans la requête par défaut (APP_URL, sinon
+ * l'adresse de la requête) ; donnée dans les tests.
+ */
+export type Contexte = { supabase: SupabaseClient<Database>; estAdmin: boolean; adresseDeLApplication?: () => Promise<string> };
 
 /** État de l'adresse des devis, prêt à afficher. */
 export type AdresseDesDevis = {
@@ -67,7 +71,7 @@ const ILLISIBLE = "L'adresse des devis n'a pas pu être lue. Réessayez.";
 async function decrire(ctx: Contexte, ligne: ColonnesDomaine): Promise<AdresseDesDevis> {
   return {
     ...etatDeLAdresse(ligne),
-    adresseDesLiens: adresseDesLiens(ligne, await adresseDeLApplication()),
+    adresseDesLiens: adresseDesLiens(ligne, await (ctx.adresseDeLApplication ?? adresseDeLApplication)()),
     verifieeLe: domaineBranche(ligne) ? ligne.quote_domain_verified_at : null,
     peutModifier: ctx.estAdmin,
     phraseDroits: ctx.estAdmin ? null : ADMIN_SEULEMENT,
@@ -213,6 +217,8 @@ export async function verifier(ctx: Contexte, companyId: string, appeler: Appele
   const propre = nettoyerDomaine(domaine);
   if ("error" in propre || propre.domaine !== domaine) return avec({ error: "error" in propre ? propre.error : ILLISIBLE });
 
+  // Sans APP_URL, le proxy ne ferme pas les domaines des entreprises : aucun domaine ne se vérifie.
+  if (!hoteDeLAppUrl()) return avec({ error: `La vérification est impossible : ${SANS_APP_URL}` });
   const resultat = await verifierDomaine(domaine, appeler);
   if (!resultat.ok) return avec({ error: messageDEchec(domaine, resultat.raison) });
 
