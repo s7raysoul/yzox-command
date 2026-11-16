@@ -137,7 +137,14 @@ function Apercu({ d }: { d: Extract<DonneesBordereau, { sorte: "apercu" }> }) {
 
 // ——— Une feuille ———
 
-type Ligne = { sorte: "poste"; poste: PosteApercu; ligne: number | null } | { sorte: "chapitre"; titre: string; ligne: number | null } | { sorte: "saut"; n: number | null };
+type Ligne =
+  | { sorte: "poste"; poste: PosteApercu; ligne: number | null }
+  | { sorte: "chapitre"; titre: string; ligne: number | null }
+  | { sorte: "saut"; n: number | null }
+  | { sorte: "deuxPrix"; ligne: number; texte: string };
+
+/** « E « Fourniture » · F « Pose » » : les textes d'une ligne à deux prix, sous leur lettre. */
+const texteDeuxPrix = (l: FeuilleApercu["lignesDeuxPrix"][number]) => l.textes.map((t) => `${t.lettre} « ${t.entete} »`).join(" · ");
 
 /** Les postes montrés, dans l'ordre du fichier, avec le titre de chapitre au-dessus de son premier poste et « … » entre deux trous. */
 function lignesDeLExtrait(f: FeuilleApercu): Ligne[] {
@@ -152,6 +159,13 @@ function lignesDeLExtrait(f: FeuilleApercu): Ligne[] {
     if (p.chapitre) out.push({ sorte: "chapitre", titre: p.chapitre, ligne: null });
     out.push({ sorte: "poste", poste: p, ligne });
     avant = ligne;
+  }
+  // Les lignes « Fourniture | Pose » trouvées plus bas que l'en-tête (étape 13) : à leur place, entre les postes montrés.
+  for (const d of [...(f.lignesDeuxPrix ?? [])].sort((a, b) => a.ligne - b.ligne)) {
+    const ici = out.findIndex((l) => (l.sorte === "poste" || l.sorte === "chapitre") && l.ligne !== null && l.ligne > d.ligne);
+    const ligne: Ligne = { sorte: "deuxPrix", ligne: d.ligne, texte: `Plus bas, ligne ${d.ligne} : ${texteDeuxPrix(d)}` };
+    if (ici < 0) out.push(ligne);
+    else out.splice(ici, 0, ligne);
   }
   // Des postes non montrés après le dernier : un saut aussi.
   const montres = out.filter((l) => l.sorte === "poste").length;
@@ -246,6 +260,13 @@ function Extrait({ f, prevision }: { f: FeuilleApercu; prevision: PrevisionFeuil
                     {l.titre}
                   </td>
                 </tr>
+              ) : l.sorte === "deuxPrix" ? (
+                <tr key={`d${i}`} className="border-t border-filet bg-presse-fond">
+                  <td className="px-2 py-1.5 text-right text-presse tabular-nums">{l.ligne}</td>
+                  <td colSpan={6} className="px-2 py-1.5 font-semibold text-presse">
+                    {l.texte}
+                  </td>
+                </tr>
               ) : (
                 <tr key={`p${i}`} className="border-t border-filet align-top">
                   <td className="px-2 py-2 text-right text-encre-2 tabular-nums">{l.ligne ?? ""}</td>
@@ -288,6 +309,13 @@ function Extrait({ f, prevision }: { f: FeuilleApercu; prevision: PrevisionFeuil
                     {l.titre}
                   </td>
                 </tr>
+              ) : l.sorte === "deuxPrix" ? (
+                <tr key={`d${i}`} className="border-t border-filet bg-presse-fond">
+                  <td className="px-2 py-1.5 text-right text-presse tabular-nums">{l.ligne}</td>
+                  <td colSpan={2} className="px-2 py-1.5 font-semibold text-presse">
+                    {l.texte}
+                  </td>
+                </tr>
               ) : (
                 <tr key={`p${i}`} className="border-t border-filet align-top">
                   <td className="px-2 py-2 text-right text-encre-2 tabular-nums">{l.ligne ?? ""}</td>
@@ -309,12 +337,16 @@ function Extrait({ f, prevision }: { f: FeuilleApercu; prevision: PrevisionFeuil
 }
 
 function AvantDeDireOui({ f, autres }: { f: FeuilleApercu; autres: FeuilleApercu[] }) {
+  const deuxPrix = (t: string) => /deux prix par poste/.test(t);
+  const majuscule = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
   const items = [
+    // La phrase du développeur pour une ligne « Fourniture | Pose » plus bas que l'en-tête : en tête (étape 13).
+    ...f.douteux.filter(deuxPrix).map((t) => ({ t: majuscule(t), s: null as string | null })),
     ...f.fautifs.map((p) => ({
       t: `Ligne ${p.ligne}${p.numero ? ` (${p.numero})` : ""} : le montant ne se calcule pas avec le prix`,
       s: `${p.designation} · montant : ${p.formuleMontant ? `=${p.formuleMontant}` : "vide"}. Le prix n'y sera pas mis.`,
     })),
-    ...f.douteux.map((t) => ({ t, s: null as string | null })),
+    ...f.douteux.filter((t) => !deuxPrix(t)).map((t) => ({ t: majuscule(t), s: null as string | null })),
     ...autres.map((x) => ({ t: `Feuille « ${x.nom} » : ${x.raison ?? (x.lue ? "elle ne se remplit pas." : "non lue.")}`, s: "Rien n'y sera écrit." })),
   ];
   if (items.length === 0) return null;
