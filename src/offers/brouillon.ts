@@ -5,7 +5,7 @@ import { PAS_PAR_EMAIL } from "./canal";
 import type { OfferContent } from "./draft";
 import { commonMessageBlocker, confirmerEnvoi, sendSavedDraft, type Transport } from "./send";
 import { ENVOI_EN_COURS, envoiNonConfirme, etatEnvoi } from "./texte-envoi";
-import { memeInstant, type EtatLu } from "./etat-lu";
+import { LETTRE_CHANGEE_EDITEUR, memeInstant, type EtatLu } from "./etat-lu";
 import { dateEncorePrevue, relanceProposee } from "./relance";
 import { empreinteLettre } from "./empreinte";
 
@@ -33,8 +33,7 @@ export function refusMarquee(d: { status: string; send_error: string | null; sen
 
 export const POSTEE = "Cette lettre est postée : elle ne se modifie plus.";
 const CHANGEE = "Cette offre a changé depuis l'ouverture de cette page : rechargez.";
-/** La lettre a changé depuis que l'éditeur l'a lue (complétée par la carte, destinataire corrigé, retouchée ailleurs). */
-export const LETTRE_CHANGEE_EDITEUR = "La lettre a changé entre-temps : rechargez.";
+export { LETTRE_CHANGEE_EDITEUR };
 const PARTIE = "Cette offre vient de partir : rechargez la page.";
 const DISPARUE = "Cette offre n'existe plus (le chantier a été remis à trier entre-temps) : rien n'est enregistré.";
 

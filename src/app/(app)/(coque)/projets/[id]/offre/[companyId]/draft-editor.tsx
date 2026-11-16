@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Field, FormMessage, inputClass, labelClass, selectClass, textareaClass } from "@/components/ui/field";
 import type { OfferContent, OfferKind } from "@/offers/draft";
-import { suivreEtatLu, type EtatLu } from "@/offers/etat-lu";
+import { LETTRE_CHANGEE_EDITEUR, suivreEtatLu, type EtatLu } from "@/offers/etat-lu";
 import type { DraftActionState } from "../actions";
 
 /** Événement de la page quand la lettre entre dans « Courrier à poster » (courrier-bouton.tsx). */
@@ -229,12 +229,58 @@ export function DraftEditor({
         )}
       </div>
       )}
-      {state?.error && <FormMessage>{state.error}</FormMessage>}
+      {state?.error === LETTRE_CHANGEE_EDITEUR ? (
+        <LettreChangee key={state.error} />
+      ) : (
+        state?.error && <FormMessage>{state.error}</FormMessage>
+      )}
       {!sendFrom && !parCourrier && (
         <p className="text-small text-muted">
           Pour envoyer directement depuis l&apos;application, configurez l&apos;envoi des e-mails dans la fiche de l&apos;entreprise.
         </p>
       )}
     </form>
+  );
+}
+
+/**
+ * La lettre a changé ailleurs : rien n'est enregistré. Le texte tapé est encore dans les champs ; « Copier mon texte » le met
+ * dans le presse-papiers, et « Recharger la page » n'apparaît qu'ensuite (un rechargement perdrait ce texte).
+ */
+function LettreChangee() {
+  const [copie, setCopie] = useState<"non" | "oui" | "rate">("non");
+  return (
+    <div className="space-y-2">
+      <FormMessage>{LETTRE_CHANGEE_EDITEUR}</FormMessage>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          size="sm"
+          onClick={async (e) => {
+            const form = e.currentTarget.closest("form");
+            const textes = form
+              ? Array.from(form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input[name="email_subject"], textarea'))
+                  .map((f) => f.value.trim())
+                  .filter(Boolean)
+              : [];
+            try {
+              await navigator.clipboard.writeText(textes.join("\n\n"));
+              setCopie("oui");
+            } catch {
+              setCopie("rate");
+            }
+          }}
+        >
+          Copier mon texte
+        </Button>
+        {copie !== "non" && (
+          <Button type="button" size="sm" variant="secondary" onClick={() => window.location.reload()}>
+            Recharger la page
+          </Button>
+        )}
+        {copie === "oui" && <span className="text-small text-success">Texte copié : collez-le après le rechargement.</span>}
+        {copie === "rate" && <span className="text-small text-danger">Copie impossible : sélectionnez votre texte et copiez-le à la main avant de recharger.</span>}
+      </div>
+    </div>
   );
 }

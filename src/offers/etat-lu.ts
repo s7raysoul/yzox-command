@@ -1,10 +1,11 @@
 // L'état d'une offre lu par l'éditeur (module pur, lu par le serveur comme par le navigateur).
 
 /**
- * Ce qui dit qu'une offre est partie ou en train de partir, lu à l'ouverture de l'éditeur : son statut et sa date d'envoi (la
- * marque, elle, n'est jamais lue sur une offre que l'éditeur peut écrire). Tout envoi, d'ici ou d'ailleurs, change au moins
- * l'un des deux : un ancien onglet est refusé. La date de modification n'y entre pas : « Responsable », un enregistrement suivi
- * d'un envoi refusé, une retouche faite ailleurs ne bloquent plus l'éditeur (le dernier enregistrement l'emporte).
+ * Ce que l'éditeur a lu à l'ouverture. Son statut et sa date d'envoi disent si l'offre est partie ou en train de partir (la
+ * marque, elle, n'est jamais lue sur une offre que l'éditeur peut écrire) : tout envoi, d'ici ou d'ailleurs, change au moins
+ * l'un des deux, et un ancien onglet est refusé. L'empreinte dit le texte, le destinataire et la façon de partir lus : une
+ * lettre complétée par la carte, corrigée ou retouchée ailleurs depuis l'ouverture est refusée (rien n'est écrasé, lot 4). La
+ * date de modification n'y entre pas : « Responsable », une relance posée ou un envoi refusé ne bloquent pas l'éditeur.
  */
 export type EtatLu = {
   statut: string;
@@ -27,3 +28,10 @@ export function suivreEtatLu(courant: EtatLu, resultat: { error?: string; messag
 export function memeInstant(a: string | null, b: string | null) {
   return a === null || b === null ? a === b : Date.parse(a) === Date.parse(b);
 }
+
+/**
+ * Refus d'enregistrer : la lettre a changé depuis que l'éditeur l'a lue. Rien n'est enregistré ; le texte tapé reste dans la
+ * page tant qu'elle n'est pas rechargée (l'éditeur propose de le copier avant).
+ */
+export const LETTRE_CHANGEE_EDITEUR =
+  "La lettre a changé entre-temps (complétée ou corrigée ailleurs) : rien n'est enregistré. Copiez d'abord votre texte si vous voulez le garder, puis rechargez la page.";
