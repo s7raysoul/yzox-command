@@ -16,14 +16,13 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { titreAffiche } from "@/chantiers/aujourdhui";
 import { lienChantier, nomLigne, titreEtat } from "@/chantiers/chantiers";
-import { chercher, FAMILLES, lireChantier, rechercheValable, type ChantierLu, type Famille, type ResultatRecherche } from "@/chantiers/lecture";
+import { FAMILLES, lireChantier, rechercheValable, type ChantierLu, type Famille } from "@/chantiers/lecture";
+import { chercherPour, type FamilleLue, type Resultat } from "@/chantiers/lecture-recherche";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
 import { requireUser } from "@/lib/auth";
-import { CANTON_CODES, CANTONS } from "@/lib/referentiels";
 import { BoutonLien } from "@/kit/bouton";
 import { Carte, LienCarte } from "@/kit/carte";
 import { EtatVide } from "@/kit/etat-vide";
@@ -32,15 +31,16 @@ import { LigneSuivi } from "@/kit/ligne-suivi";
 import { ChampChercher } from "./champ-chercher";
 import {
   adresseChercher,
-  cantonCherche,
+  compteurFamille,
   detailEnClair,
-  garderPour,
   LIMITE,
   LIMITE_PLUS,
   lienResultat,
   nomsEntreprises,
   objetLettre,
   ouverture,
+  resteAVoir,
+  resteFamille,
   rienTrouve,
   sorteLettre,
   texteCherche,
@@ -82,28 +82,30 @@ function Outils({ outils }: { outils: Outil[] }) {
 }
 
 type Lecture =
-  | { ok: true; groupes: Record<Famille, ResultatRecherche[]>; pleines: Set<Famille>; devisIllisibles: boolean; chantiers: Map<string, ChantierLu | null>; entrepriseDesDevis: Map<string, string> }
+  | {
+      ok: true;
+      groupes: Record<Famille, FamilleLue>;
+      devisIllisibles: boolean;
+      chantiers: Map<string, ChantierLu | null>;
+      entrepriseDesDevis: Map<string, string>;
+    }
   | { ok: false };
 
 /**
- * Les résultats, l'étape de chaque chantier trouvé (lue à part, en parallèle) et l'entreprise du dernier devis de chaque client.
- * Avec une entreprise choisie, la base est lue plus loin (20 par famille) pour que le filtre des clients, lettres et devis
- * (garderPour) n'en laisse pas de côté ; seules les lignes gardées sont montrées.
+ * Les résultats pour l'entreprise choisie (la base filtre clients, lettres et devis avant le classement, et rend le total de
+ * chaque famille), l'étape de chaque chantier trouvé, et l'entreprise du dernier devis de chaque client.
  */
-async function lire(texte: string, limite: number, entreprise: string | null, canton: string | null): Promise<Lecture> {
+async function lire(texte: string, limite: number, entreprise: string | null): Promise<Lecture> {
   const { supabase } = await requireUser();
-  // Un filtre fait à l'écran (entreprise, canton) lit plus loin, pour ne pas laisser de côté ce qui existe.
-  const lue = entreprise || canton ? LIMITE_PLUS : limite;
-  let groupes: Record<Famille, ResultatRecherche[]>;
-  let pleines: Set<Famille>;
+  let groupes: Record<Famille, FamilleLue>;
   try {
-    ({ groupes, pleines } = garderPour(await chercher(supabase, texte, lue), entreprise, limite, lue, canton));
+    groupes = await chercherPour(supabase, texte, limite, entreprise ? [entreprise] : null);
   } catch (error) {
     console.error("Chercher : recherche", error);
     return { ok: false };
   }
-  const projets = groupes.chantier.map((r) => r.projectId ?? r.id);
-  const clients = groupes.client.map((r) => r.id);
+  const projets = groupes.chantier.lignes.map((r) => r.projectId ?? r.id);
+  const clients = groupes.client.lignes.map((r) => r.id);
   const [lus, devis] = await Promise.all([
     // Une ligne illisible garde le résultat tel que la recherche le rend (sans étape) : jamais une étape devinée.
     Promise.all(projets.map((id) => lireChantier(supabase, id, entreprise ? [entreprise] : null).catch(() => null))),
@@ -114,7 +116,6 @@ async function lire(texte: string, limite: number, entreprise: string | null, ca
   return {
     ok: true,
     groupes,
-    pleines,
     // Les devis des clients n'ont pas pu être lus : leurs lignes restent, sans lien, et la carte le dit.
     devisIllisibles: Boolean(devis.error),
     chantiers: new Map(projets.map((id, i) => [id, lus[i]])),
@@ -125,12 +126,11 @@ async function lire(texte: string, limite: number, entreprise: string | null, ca
 export default async function ChercherPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string | string[]; plus?: string | string[]; canton?: string | string[] }>;
+  searchParams: Promise<{ q?: string | string[]; plus?: string | string[] }>;
 }) {
   const recherche = await searchParams;
   const texte = texteCherche(recherche.q);
   const plus = recherche.plus === "1";
-  const canton = cantonCherche(recherche.canton, CANTON_CODES);
   const valable = rechercheValable(texte);
 
   return (
@@ -139,7 +139,7 @@ export default async function ChercherPage({
       <h1 className="px-1 pt-1 text-titre lg:pt-0">Chercher</h1>
       <ChampChercher depart={texte} className="lg:max-w-[640px]" />
       {valable ? (
-        <Resultats texte={texte} plus={plus} canton={canton} />
+        <Resultats texte={texte} plus={plus} />
       ) : (
         <>
           {texte && <p className="px-1 text-courant text-encre-2">Tapez au moins deux lettres.</p>}
@@ -157,12 +157,12 @@ export default async function ChercherPage({
   );
 }
 
-async function Resultats({ texte, plus, canton }: { texte: string; plus: boolean; canton: string | null }) {
+async function Resultats({ texte, plus }: { texte: string; plus: boolean }) {
   const limite = plus ? LIMITE_PLUS : LIMITE;
   const [choix, lecture] = await Promise.all([getChoix(), getLectureEntreprises()]);
   const noms = new Map(lecture.actives.map((e) => [e.id, nomCourt({ name: e.name, short_name: e.short_name })]));
   const entrepriseChoisie = choix ? (noms.get(choix.id) ?? null) : null;
-  const lu = await lire(texte, limite, choix?.id ?? null, canton);
+  const lu = await lire(texte, limite, choix?.id ?? null);
 
   if (!lu.ok) {
     return (
@@ -171,7 +171,7 @@ async function Resultats({ texte, plus, canton }: { texte: string; plus: boolean
           icone={SearchX}
           titre="La recherche n'a pas abouti"
           action={
-            <BoutonLien href={adresseChercher(texte, plus, canton)} variante="secondaire">
+            <BoutonLien href={adresseChercher(texte, plus)} variante="secondaire">
               Réessayer
             </BoutonLien>
           }
@@ -183,38 +183,24 @@ async function Resultats({ texte, plus, canton }: { texte: string; plus: boolean
   }
 
   const { groupes } = lu;
-  // Une commune venue de la recherche rapide garde son canton : on le dit, et on peut l'enlever.
-  const noteCanton = canton ? (
-    <p className="px-1 text-courant text-encre-2">
-      {"Chantiers du canton de "}
-      <b className="font-bold text-encre">{CANTONS.find((c) => c.code === canton)?.label ?? canton}</b>
-      {" seulement. "}
-      <Link href={adresseChercher(texte, plus)} className="font-bold text-action-texte underline">
-        Tous les cantons
-      </Link>
-    </p>
-  ) : null;
   if (rienTrouve(groupes)) {
     return (
-      <div className="space-y-3.5">
-        {noteCanton}
-        <Carte className="lg:max-w-[640px]">
-          <EtatVide icone={SearchX} titre={`Rien pour « ${texte} »`}>
-            Essayez une commune, le nom d&apos;un bureau ou d&apos;un client, ou un numéro de devis.
-          </EtatVide>
-        </Carte>
-      </div>
+      <Carte className="lg:max-w-[640px]">
+        <EtatVide icone={SearchX} titre={`Rien pour « ${texte} »`}>
+          {entrepriseChoisie
+            ? `Rien pour ${entrepriseChoisie}. Essayez une commune, un bureau, un client, ou choisissez « Toutes » en haut.`
+            : "Essayez une commune, le nom d'un bureau ou d'un client, ou un numéro de devis."}
+        </EtatVide>
+      </Carte>
     );
   }
 
-  const familles = FAMILLES.filter((f) => groupes[f].length > 0);
-  const pleine = (f: Famille) => lu.pleines.has(f);
+  const familles = FAMILLES.filter((f) => groupes[f].lignes.length > 0);
 
   return (
     <div className="space-y-3.5 lg:space-y-5">
       {/* On sait toujours pour qui on regarde : clients, lettres et devis de l'entreprise choisie ; les chantiers de toutes, avec
           leur étape pour elle. */}
-      {noteCanton}
       {entrepriseChoisie && (
         <p className="px-1 text-courant text-encre-2">
           Clients, lettres et devis de <b className="font-bold text-encre">{entrepriseChoisie}</b>. Les chantiers sont tous là, avec leur étape pour elle.
@@ -227,8 +213,8 @@ async function Resultats({ texte, plus, canton }: { texte: string; plus: boolean
           .map((colonne) => (
             <div key={colonne[0]} className="flex min-w-0 flex-col gap-3.5 lg:gap-5">
               {colonne.map((f) => (
-                <Carte key={f} titre={TITRES[f]}>
-                  {groupes[f].map((r) => (
+                <Carte key={f} titre={TITRES[f]} compteur={compteurFamille(groupes[f].lignes.length, groupes[f].total)}>
+                  {groupes[f].lignes.map((r) => (
                     <LigneResultat key={`${f}:${r.id}`} r={r} lu={lu} noms={noms} entrepriseChoisie={entrepriseChoisie} />
                   ))}
                   {f === "client" && lu.devisIllisibles && (
@@ -236,19 +222,17 @@ async function Resultats({ texte, plus, canton }: { texte: string; plus: boolean
                       Les devis de ces clients n&apos;ont pas pu être ouverts. Rechargez la page pour réessayer.
                     </p>
                   )}
-                  {pleine(f) && (
-                    <p className="px-[18px] pt-1 pb-2 text-second text-encre-2">
-                      {plus ? `Seuls les ${limite} premiers sont montrés : ajoutez un mot pour préciser.` : "Il y en a peut-être d'autres."}
-                    </p>
+                  {groupes[f].total > groupes[f].lignes.length && (
+                    <p className="px-[18px] pt-1 pb-2 text-second text-encre-2">{resteFamille(groupes[f].lignes.length, groupes[f].total, plus)}</p>
                   )}
                 </Carte>
               ))}
             </div>
           ))}
       </div>
-      {!plus && lu.pleines.size > 0 && (
+      {!plus && resteAVoir(groupes) && (
         <Carte className="lg:max-w-[640px]">
-          <LienCarte href={adresseChercher(texte, true, canton)} scroll={false}>
+          <LienCarte href={adresseChercher(texte, true)} scroll={false}>
             Voir plus de résultats
           </LienCarte>
         </Carte>
@@ -263,7 +247,7 @@ function LigneResultat({
   noms,
   entrepriseChoisie,
 }: {
-  r: ResultatRecherche;
+  r: Resultat;
   lu: Extract<Lecture, { ok: true }>;
   noms: Map<string, string>;
   entrepriseChoisie: string | null;

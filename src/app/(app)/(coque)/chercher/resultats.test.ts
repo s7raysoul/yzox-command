@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ResultatRecherche } from "@/chantiers/lecture";
-import { adresseChercher, cantonCherche, detailEnClair, famillePleine, garderPour, lienResultat, objetLettre, nomsEntreprises, ouverture, proposerPlus, texteAReprendre, rienTrouve, sorteLettre, texteCherche } from "./resultats";
+import { adresseChercher, compteurFamille, detailEnClair, lienResultat, objetLettre, nomsEntreprises, ouverture, resteAVoir, resteFamille, texteAReprendre, rienTrouve, sorteLettre, texteCherche } from "./resultats";
 
 // Chercher (lot 7a) : textes, adresses et liens des résultats. Aucun total n'est inventé : une famille pleine dit seulement
 // qu'il y en a peut-être d'autres.
@@ -38,16 +38,6 @@ test("le détail de la base se lit comme une phrase, sans points médians", () =
   assert.equal(detailEnClair(null), null);
 });
 
-test("une famille pleine propose d'en voir plus ; rien trouvé quand toutes sont vides", () => {
-  const vide = { chantier: [], architecte: [], client: [], lettre: [], devis: [] };
-  assert.equal(rienTrouve(vide), true);
-  assert.equal(proposerPlus(vide, 6), false);
-  const pleine = { ...vide, architecte: [1, 2, 3, 4, 5, 6] };
-  assert.equal(famillePleine(pleine.architecte, 6), true);
-  assert.equal(proposerPlus(pleine, 6), true);
-  assert.equal(rienTrouve(pleine), false);
-});
-
 test("les noms courts connus seulement, dans l'ordre ; une entreprise inconnue n'est pas devinée", () => {
   const noms = new Map([
     ["a", "Chauffage"],
@@ -79,26 +69,6 @@ test("la sorte d'une lettre en un mot", () => {
   assert.equal(sorteLettre("message_commun"), "Message commun");
 });
 
-test("avec une entreprise : clients, lettres et devis des autres retirés, chantiers gardés ; une famille lue jusqu'au bout est pleine", () => {
-  const groupes = {
-    chantier: [r("chantier", { id: "c1" }), r("chantier", { id: "c2" })],
-    architecte: [r("architecte")],
-    client: [r("client", { id: "k1", entreprises: ["e1", "e2"] }), r("client", { id: "k2", entreprises: ["e2"] })],
-    lettre: [r("lettre", { id: "l1", entreprises: ["e2"] })],
-    devis: Array.from({ length: 20 }, (_, i) => r("devis", { id: `d${i}`, entreprises: [i % 2 ? "e1" : "e2"] })),
-  };
-  const pour = garderPour(groupes, "e1", 6, 20);
-  assert.deepEqual(pour.groupes.client.map((x) => x.id), ["k1"]);
-  assert.deepEqual(pour.groupes.lettre, []);
-  assert.equal(pour.groupes.chantier.length, 2);
-  assert.equal(pour.groupes.devis.length, 6);
-  assert.deepEqual([...pour.pleines], ["devis"]);
-  // Toutes : rien n'est retiré.
-  const toutes = garderPour(groupes, null, 6, 6);
-  assert.equal(toutes.groupes.lettre.length, 1);
-  assert.deepEqual([...toutes.pleines].sort(), ["devis"]);
-});
-
 test("l'objet d'une lettre sans « Offre – » devant", () => {
   assert.equal(objetLettre("Offre – Rénovation du CID de Malley"), "Rénovation du CID de Malley");
   assert.equal(objetLettre("Lettre : agrandissement"), "Agrandissement");
@@ -121,18 +91,16 @@ test("pas de flèche sans lien : un client dont le devis n'a pas été lu, un de
   assert.deepEqual(ouverture("/architectes/a1"), { href: "/architectes/a1", fleche: true });
 });
 
-test("une commune garde son canton : Cressier NE n'est pas Cressier FR", () => {
-  assert.equal(adresseChercher("Cressier", false, "NE"), "/chercher?q=Cressier&canton=NE");
-  assert.equal(adresseChercher("Cressier", true, "NE"), "/chercher?q=Cressier&canton=NE&plus=1");
-  assert.equal(cantonCherche("ne", ["VD", "FR", "GE", "NE"]), "NE");
-  assert.equal(cantonCherche("ZH", ["VD", "FR", "GE", "NE"]), null);
-  const groupes = {
-    chantier: [r("chantier", { id: "ne", canton: "NE" }), r("chantier", { id: "fr", canton: "FR" })],
-    architecte: [],
-    client: [],
-    lettre: [],
-    devis: [],
-  };
-  assert.deepEqual(garderPour(groupes, null, 6, 20, "NE").groupes.chantier.map((x) => x.id), ["ne"]);
-  assert.equal(garderPour(groupes, null, 6, 20).groupes.chantier.length, 2);
+test("chaque famille dit son vrai total : « 6 sur 57 », « Et 51 autres », et « Voir plus » seulement s'il en reste", () => {
+  assert.equal(compteurFamille(6, 57), "6 sur 57");
+  assert.equal(compteurFamille(4, 4), "4");
+  assert.equal(resteFamille(6, 57, false), "Et 51 autres.");
+  assert.equal(resteFamille(20, 21, true), "Et 1 autre : ajoutez un mot pour préciser.");
+  const vide = { chantier: { lignes: [], total: 0 }, architecte: { lignes: [], total: 0 }, client: { lignes: [], total: 0 }, lettre: { lignes: [], total: 0 }, devis: { lignes: [], total: 0 } };
+  assert.equal(rienTrouve(vide), true);
+  assert.equal(resteAVoir(vide), false);
+  const complet = { ...vide, devis: { lignes: [r("devis"), r("devis")], total: 2 } };
+  assert.equal(rienTrouve(complet), false);
+  assert.equal(resteAVoir(complet), false);
+  assert.equal(resteAVoir({ ...vide, chantier: { lignes: [r("chantier")], total: 57 } }), true);
 });

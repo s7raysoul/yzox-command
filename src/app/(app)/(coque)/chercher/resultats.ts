@@ -1,8 +1,8 @@
 import type { Famille, ResultatRecherche } from "@/chantiers/lecture";
 
-// Chercher (lot 7a) : ce que l'écran fait des résultats de la recherche générale (recherche_generale, src/chantiers/lecture.ts).
-// Module pur : les textes, les liens et ce qu'on dit quand une famille est pleine. Aucun nombre n'est calculé ici : l'écran ne
-// montre que les lignes rendues par la lecture (jamais un total qu'elle ne donne pas).
+// Chercher (lot 7a) : ce que l'écran fait des résultats de la recherche générale (recherche_generale avec p_companies,
+// src/chantiers/lecture-recherche.ts). Module pur : les textes, les liens, et les nombres que la base rend (le total de chaque
+// famille, « 6 sur 57 ») ; aucun n'est calculé ici.
 
 /** Résultats par famille au premier passage, puis avec « Voir plus de résultats » (la base en rend 20 au plus). */
 export const LIMITE = 6;
@@ -14,23 +14,13 @@ export function texteCherche(valeur: string | string[] | undefined): string {
   return (brut ?? "").slice(0, 100).replace(/\s+/g, " ").trim();
 }
 
-/**
- * L'adresse de l'écran pour un texte (vide : l'écran des outils) ; plus : la seconde lecture, plus longue ; canton : les
- * chantiers de ce canton seulement (une commune trouvée par la recherche rapide : Cressier NE n'est pas Cressier FR).
- */
-export function adresseChercher(texte: string, plus = false, canton: string | null = null): string {
+/** L'adresse de l'écran pour un texte (vide : l'écran des outils) ; plus : la seconde lecture, plus longue. */
+export function adresseChercher(texte: string, plus = false): string {
   const q = texte.replace(/\s+/g, " ").trim();
   if (!q) return "/chercher";
   const params = new URLSearchParams({ q });
-  if (canton) params.set("canton", canton);
   if (plus) params.set("plus", "1");
   return `/chercher?${params.toString()}`;
-}
-
-/** Le canton lu dans l'adresse : un des quatre codes connus, sinon rien (jamais deviné). */
-export function cantonCherche(valeur: string | string[] | undefined, connus: readonly string[]): string | null {
-  const brut = (Array.isArray(valeur) ? valeur[0] : valeur)?.trim().toUpperCase();
-  return brut && connus.includes(brut) ? brut : null;
 }
 
 /** Titres des familles, dans l'ordre où la base les rend. */
@@ -49,21 +39,6 @@ export function detailEnClair(detail: string | null | undefined): string | null 
     .map((p) => p.trim())
     .filter(Boolean);
   return parties.length > 0 ? parties.join(", ") : null;
-}
-
-/** Une famille pleine (autant de lignes que la limite) : il y en a peut-être d'autres, la base ne dit pas combien. */
-export function famillePleine(lignes: readonly unknown[], limite: number): boolean {
-  return lignes.length >= limite;
-}
-
-/** Au moins une famille est pleine au premier passage : l'écran propose d'en voir plus. */
-export function proposerPlus(groupes: Record<Famille, readonly unknown[]>, limite: number): boolean {
-  return Object.values(groupes).some((lignes) => famillePleine(lignes, limite));
-}
-
-/** Aucune ligne dans aucune famille. */
-export function rienTrouve(groupes: Record<Famille, readonly unknown[]>): boolean {
-  return Object.values(groupes).every((lignes) => lignes.length === 0);
 }
 
 /** Les noms courts d'entreprises connus, dans l'ordre des identifiants ; une entreprise inconnue (inactive) n'est pas devinée. */
@@ -109,34 +84,6 @@ export function sorteLettre(sorte: string | null): string {
   return sorte === "offre" ? "Offre" : sorte === "message_commun" ? "Message commun" : "Lettre";
 }
 
-/** Familles qui appartiennent à une entreprise (par la lettre ou le devis) : avec une entreprise choisie, seules les siennes. */
-const FAMILLES_D_ENTREPRISE: readonly Famille[] = ["client", "lettre", "devis"];
-
-/**
- * Les résultats pour l'entreprise choisie, chaque famille ramenée à `limite` lignes, et les familles « pleines » (il y en a
- * peut-être d'autres). Avec une entreprise : clients, lettres et devis d'autres entreprises sont retirés (chaque entreprise à
- * part) ; les chantiers restent tous (leur étape dit « Pas pour … »), sauf ceux d'un autre canton quand un canton est demandé. `lue` : la limite demandée à la base ; une famille qui
- * l'a atteinte est pleine, même après le filtre (la base n'a peut-être pas tout rendu). Toutes : rien n'est retiré.
- */
-export function garderPour<R extends Pick<ResultatRecherche, "famille" | "entreprises" | "canton">>(
-  groupes: Record<Famille, R[]>,
-  entreprise: string | null,
-  limite: number,
-  lue: number,
-  canton: string | null = null,
-): { groupes: Record<Famille, R[]>; pleines: Set<Famille> } {
-  const pleines = new Set<Famille>();
-  const sortie = {} as Record<Famille, R[]>;
-  for (const f of Object.keys(groupes) as Famille[]) {
-    let lignes = entreprise && FAMILLES_D_ENTREPRISE.includes(f) ? groupes[f].filter((r) => r.entreprises.includes(entreprise)) : groupes[f];
-    // Un canton demandé (commune de la recherche rapide) : les chantiers de ce canton seulement.
-    if (canton && f === "chantier") lignes = lignes.filter((r) => r.canton === canton);
-    if (lignes.length > limite || groupes[f].length >= lue) pleines.add(f);
-    sortie[f] = lignes.slice(0, limite);
-  }
-  return { groupes: sortie, pleines };
-}
-
 /** L'objet d'une lettre sans sa sorte répétée devant (« Offre – Rénovation du CID » : « Rénovation du CID ») : la ligne grise la dit. */
 export function objetLettre(titre: string): string {
   const objet = titre.replace(/^\s*(offre|lettre|message)\s*[–—:-]\s*/i, "").trim();
@@ -154,4 +101,26 @@ export function texteAReprendre(depart: string, envoye: string): string | null {
 /** Ce qu'une ligne ouvre : son lien et sa flèche ensemble ; sans lien (devis illisible, entreprise inconnue), ni l'un ni l'autre. */
 export function ouverture(href: string | null | undefined): { href?: string; fleche: boolean } {
   return href ? { href, fleche: true } : { fleche: false };
+}
+
+/** Le compteur d'une famille : « 6 sur 57 » quand toutes ne sont pas montrées, sinon le nombre. */
+export function compteurFamille(montrees: number, total: number): string {
+  return total > montrees ? `${montrees} sur ${total}` : String(total);
+}
+
+/** Sous une famille coupée : ce qu'il reste, et comment le voir. */
+export function resteFamille(montrees: number, total: number, plus: boolean): string {
+  const reste = total - montrees;
+  const autres = `${reste} ${reste > 1 ? "autres" : "autre"}`;
+  return plus ? `Et ${autres} : ajoutez un mot pour préciser.` : `Et ${autres}.`;
+}
+
+/** Une famille au moins a plus de résultats que montrés : l'écran propose d'en voir plus. */
+export function resteAVoir(groupes: Record<Famille, { lignes: readonly unknown[]; total: number }>): boolean {
+  return Object.values(groupes).some((g) => g.total > g.lignes.length);
+}
+
+/** Aucune ligne dans aucune famille. */
+export function rienTrouve(groupes: Record<Famille, { lignes: readonly unknown[] }>): boolean {
+  return Object.values(groupes).every((g) => g.lignes.length === 0);
 }
