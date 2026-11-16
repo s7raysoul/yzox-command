@@ -60,3 +60,20 @@ export function notesUniques(notes: readonly string[]): string[] {
   }
   return sortie;
 }
+
+/**
+ * La signature apparaît deux fois (étape 7, vérificateur) : une lettre de l'ancien format finit son e-mail par les crochets
+ * de la signature, que la carte a remplis (« Jean Exemple, Gérant, 021… »), puis l'e-mail ajoute le bloc de signature. Vrai
+ * quand la fin du texte porte la première ligne du bloc (le signataire) et au moins une des suivantes. Rien n'est corrigé ici.
+ */
+export function signatureEnDouble(corps: string, signature: string): boolean {
+  const lignes = signature
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lignes.length < 2) return false;
+  const fin = corps.trim().slice(-240);
+  if (!fin.includes(lignes[0])) return false;
+  const apres = fin.slice(fin.lastIndexOf(lignes[0]));
+  return lignes.slice(1, 4).some((l) => l.length >= 3 && apres.includes(l));
+}

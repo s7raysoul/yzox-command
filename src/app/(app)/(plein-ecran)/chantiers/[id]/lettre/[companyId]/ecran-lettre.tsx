@@ -81,6 +81,8 @@ export type DonneesLettre =
       relanceSuspens: { id: string; etat: "en_cours" | "non_confirme" } | null;
       appeler: { label: string; href: string } | null;
       aVerifier: string[];
+      /** Le texte de l'e-mail finit par la signature que le bloc ajoute déjà (signatureEnDouble). */
+      signatureDouble: boolean;
       wordHref: string;
       envoi: { le: string | null; poste: boolean; appel: boolean; relance: string | null; visite: string | null; reponse: string | null } | null;
       enSuspens: { etat: "en_cours" | "non_confirme"; destinataire: string | null; reserveLe: string | null } | null;
@@ -341,7 +343,8 @@ function EcranOuvert({ d }: { d: Lettre }) {
         montrer(r.error, { duree: 8000 });
         return;
       }
-      montrer("Elle est dans les lettres à imprimer.", { voir: avecRetour("/lettres-a-imprimer", ici) });
+      // Le bouton du bas devient « Voir les lettres à imprimer » : le message ne double pas ce lien.
+      montrer("Mise à la poste.");
       router.refresh();
     });
   }
@@ -362,7 +365,8 @@ function EcranOuvert({ d }: { d: Lettre }) {
         ),
         // Le nombre est celui de la base (draft_readiness) : pour un e-mail, seulement ce qui bloque l'e-mail ; la lettre à
         // imprimer garde son propre compte, repliée dessous.
-        note: premierTrou ? (parEmail ? "Dans l'e-mail : touchez un passage surligné, ou ce bouton." : "Touchez un passage surligné dans la lettre, ou ce bouton.") : null,
+        // La base compte des passages, mais leur lecture (draft_holes) n'a rien rendu : on le dit, le bouton reste inerte.
+        note: premierTrou ? (parEmail ? "Dans l'e-mail : touchez un passage surligné, ou ce bouton." : "Touchez un passage surligné dans la lettre, ou ce bouton.") : "Lecture impossible : rechargez la page.",
       };
     }
     if (!d.pret && !parTel) return { noeud: null, note: null };
@@ -376,7 +380,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
               Voir les lettres à imprimer
             </BoutonLien>
           ),
-          note: "Elle attend dans « Lettres à imprimer ».",
+          note: "Imprimez-la avec les autres, puis dites « C'est posté ».",
         };
       return {
         noeud: (
@@ -513,7 +517,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
           <span className="font-semibold">{repris}</span>
         </p>
       )}
-      {ouverte && !d.marquee && carteIncomplete && d.deCarte.length > 0 && (
+      {ouverte && !d.marquee && !corriger && carteIncomplete && d.deCarte.length > 0 && (
         <div className="mx-3 mt-3 rounded-tuile bg-carte-2 px-4 py-3 text-courant lg:mx-0">
           <p>
             <b className="font-bold">{`${d.deCarte.length} ${d.deCarte.length > 1 ? "passages viennent" : "passage vient"} ${deNom(d.entreprise.court)}`}</b>
@@ -584,7 +588,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
               </div>
             )}
             <div className="lg:hidden">
-              <AVerifier notes={d.aVerifier} />
+              <AVerifier notes={d.aVerifier} signatureDouble={d.signatureDouble && peutModifier ? () => setCorriger(true) : null} />
             </div>
           </div>
           <aside className="hidden min-w-0 lg:order-2 lg:sticky lg:top-4 lg:flex lg:flex-col lg:gap-3.5">
@@ -595,7 +599,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
               </Carte>
             )}
             <AQui d={d} onModifier={peutModifier ? () => setModifier("actuel") : null} />
-            <AVerifier notes={d.aVerifier} />
+            <AVerifier notes={d.aVerifier} signatureDouble={d.signatureDouble && peutModifier ? () => setCorriger(true) : null} />
           </aside>
         </div>
       </div>
@@ -733,6 +737,9 @@ function EcranOuvert({ d }: { d: Lettre }) {
 function AQui({ d, onModifier }: { d: Lettre; onModifier: (() => void) | null }) {
   const r = d.destinataire;
   const canal = d.canal ?? (r.email ? "email" : null);
+  // Sans nom, l'adresse (ou le numéro) qui servira est le destinataire : jamais « Destinataire à trouver » quand elle est là.
+  const contact = canal === "telephone" ? r.telephone : canal === "courrier" ? null : r.email;
+  const sansNom = !r.nom && Boolean(contact);
   const comment =
     canal === "courrier"
       ? { icone: MapPin, texte: "Par la poste", detail: r.adresse.join(", ") || "Adresse à compléter" }
@@ -755,7 +762,7 @@ function AQui({ d, onModifier }: { d: Lettre; onModifier: (() => void) | null })
       <div className="flex items-start gap-3.5 px-[18px] py-2.5">
         <Building2 aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-encre-2" />
         <div className="min-w-0 text-courant [overflow-wrap:anywhere]">
-          <p className="font-semibold">{r.nom ?? "Destinataire à trouver"}</p>
+          <p className="font-semibold">{r.nom ?? contact ?? "Destinataire à trouver"}</p>
           {r.role && <p className="text-second text-encre-2">{r.role}</p>}
         </div>
       </div>
@@ -765,7 +772,7 @@ function AQui({ d, onModifier }: { d: Lettre; onModifier: (() => void) | null })
           <div className="min-w-0 text-courant [overflow-wrap:anywhere]">
             <p className="font-semibold">{comment.texte}</p>
             <p className="text-second text-encre-2">
-              {comment.detail}
+              {sansNom ? (canal === "email" ? "À l'adresse ci-dessus" : "Au numéro ci-dessus") : comment.detail}
               {canal === "email" && (d.envoiDirect ? " · part depuis l'application" : " · part par votre messagerie")}
             </p>
           </div>
@@ -775,19 +782,31 @@ function AQui({ d, onModifier }: { d: Lettre; onModifier: (() => void) | null })
   );
 }
 
-function AVerifier({ notes: brutes }: { notes: string[] }) {
+function AVerifier({ notes: brutes, signatureDouble = null }: { notes: string[]; /** La signature en double : le geste qui la corrige. */ signatureDouble?: (() => void) | null }) {
   // Trois notes au plus, sans répétition ; le reste replié (D3).
   const notes = notesUniques(brutes);
-  if (notes.length === 0) return null;
+  if (notes.length === 0 && !signatureDouble) return null;
   const premieres = notes.slice(0, 3);
   const autres = notes.slice(3);
+  const total = notes.length + (signatureDouble ? 1 : 0);
   return (
-    <details className="group/repli mx-3 mt-3 rounded-carte bg-carte shadow-carte lg:mx-0 lg:mt-0">
+    // Ouvert d'office quand la signature apparaît deux fois : c'est un défaut de ce qui part, pas une note de l'analyse.
+    <details open={signatureDouble ? true : undefined} className="group/repli mx-3 mt-3 rounded-carte bg-carte shadow-carte lg:mx-0 lg:mt-0">
       <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-carte px-[18px] py-3 text-titre-carte font-bold hover:bg-carte-2/60 [&::-webkit-details-marker]:hidden">
-        <span className="min-w-0 flex-1">{`À vérifier (${notes.length})`}</span>
+        <span className="min-w-0 flex-1">{`À vérifier (${total})`}</span>
         <ChevronDown aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2 transition-transform group-open/repli:rotate-180 motion-reduce:transition-none" />
       </summary>
-      <p className="px-[18px] text-second text-encre-2">Notes de l&apos;analyse, pour vous : elles ne partent pas.</p>
+      {signatureDouble && (
+        <div className="mx-3.5 mb-2 rounded-tuile bg-presse-fond px-4 py-3 text-courant text-presse">
+          <p className="font-semibold">La signature apparaît deux fois : retirez-la du texte.</p>
+          <p className="text-second">Le bloc de signature s&apos;ajoute déjà sous l&apos;e-mail.</p>
+          <button type="button" onClick={signatureDouble} className="inline-flex min-h-12 items-center gap-2 font-bold underline underline-offset-4">
+            <PenLine aria-hidden className="size-[18px]" />
+            Corriger le texte
+          </button>
+        </div>
+      )}
+      {notes.length > 0 && <p className="px-[18px] text-second text-encre-2">Notes de l&apos;analyse, pour vous : elles ne partent pas.</p>}
       <ul className="list-disc px-[18px] pt-1.5 pb-2 pl-9 text-second leading-normal text-encre-2 marker:text-encre-3">
         {premieres.map((n, i) => (
           <li key={i} className="mb-1">
@@ -1129,13 +1148,17 @@ function CorrigerTexte({ d, onFermer, onFait }: { d: Lettre; onFermer: () => voi
   // L'état de la lettre relu à l'ouverture de la correction (lireEtatDeLaLettre), renvoyé tel quel à l'enregistrement. S'il ne
   // porte pas l'empreinte de la lettre affichée, elle a changé depuis l'ouverture de la page : on le dit avant toute saisie.
   const [lu, setLu] = useState<EtatLu | null>(null);
+  // L'empreinte de la lettre au moment où la correction s'ouvre, figée : une page relue entre-temps (la carte reportée dans la
+  // lettre) change c.empreinte, et le texte tapé avant ne doit jamais remettre l'ancien (étape 7, relecteur).
+  const [empreinteOuverture] = useState(c.empreinte);
+  const changeeEntreTemps = c.empreinte !== empreinteOuverture;
   useEffect(() => {
     let actif = true;
     lireEtatDeLaLettre(d.draftId)
       .then((r) => {
         if (!actif) return;
         if ("error" in r) setErreur(r.error);
-        else if (r.empreinte !== c.empreinte) {
+        else if (r.empreinte !== empreinteOuverture) {
           setErreur(LETTRE_CHANGEE);
           setChangee(true);
         } else setLu(r);
@@ -1146,7 +1169,7 @@ function CorrigerTexte({ d, onFermer, onFait }: { d: Lettre; onFermer: () => voi
     return () => {
       actif = false;
     };
-  }, [d.draftId, c.empreinte]);
+  }, [d.draftId, empreinteOuverture]);
 
   const champs: { cle: "email_subject" | "email_body" | "cover_letter"; avant: string; apres: string }[] = [
     { cle: "email_subject", avant: c.objet, apres: objet },
@@ -1160,7 +1183,7 @@ function CorrigerTexte({ d, onFermer, onFait }: { d: Lettre; onFermer: () => voi
       onFermer();
       return;
     }
-    if (!lu) return;
+    if (!lu || changeeEntreTemps) return;
     // L'état lu et les seuls textes corrigés : sans statut ni destinataire, ils ne changent pas (saveDraft, intent « save »).
     const form = new FormData();
     form.set("statut_lu", lu.statut);
@@ -1232,10 +1255,10 @@ function CorrigerTexte({ d, onFermer, onFait }: { d: Lettre; onFermer: () => voi
       ) : (
         zone("corriger-corps", "Ce que vous direz", corps, setCorps)
       )}
-      {erreur && (
+      {(erreur || changeeEntreTemps) && (
         <div role="alert" className="rounded-tuile bg-presse-fond px-4 py-3 text-courant text-presse">
-          <p className="font-semibold">{changee ? "La lettre a changé entre-temps (complétée par la carte, ou corrigée ailleurs)." : erreur}</p>
-          {changee && (
+          <p className="font-semibold">{changee || changeeEntreTemps ? "La lettre a changé entre-temps (complétée par la carte, ou corrigée ailleurs)." : erreur}</p>
+          {(changee || changeeEntreTemps) && (
             <>
               <p className="mt-1 text-second">Copiez votre texte avant de recharger : vous pourrez le recoller dans la lettre à jour.</p>
               <div className="mt-2 flex flex-wrap gap-2">
@@ -1257,7 +1280,7 @@ function CorrigerTexte({ d, onFermer, onFait }: { d: Lettre; onFermer: () => voi
           )}
         </div>
       )}
-      {!changee && (
+      {!changee && !changeeEntreTemps && (
         <div className="flex flex-wrap items-center gap-2">
           <Bouton icone={Check} onClick={enregistrer} enCours={pending} disabled={!lu}>
             Enregistrer le texte

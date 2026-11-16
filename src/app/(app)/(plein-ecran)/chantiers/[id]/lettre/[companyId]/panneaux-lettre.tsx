@@ -324,7 +324,7 @@ export function PanneauAppel({ ouvert, draftId, qui, jour, onFermer, onFait }: {
         r2 = { error: "pas de réseau" };
       }
       if (r2?.error) {
-        onFait(`Appel noté (il a répondu), mais ${c.suite === "visite" ? "la visite" : "la demande de devis"} n'a pas pu s'écrire : notez-la sur la page du chantier, dans « Sa réponse ».`);
+        onFait(`Appel noté (il a répondu), mais ${c.suite === "visite" ? "la visite" : "la demande de devis"} n'a pas pu s'écrire : sur la page du chantier, touchez « Changer » sous l'appel.`);
         return;
       }
       onFait(

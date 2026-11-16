@@ -740,8 +740,15 @@ function PourVosEntreprises({
         const e = ligne?.entreprisesChantier.find((x) => x.id === cid);
         const pourquoi = e?.nonCochee && e.nonCochee !== "peu_pertinente" ? NON_COCHEES[e.nonCochee] : null;
         const connue = Boolean(d && ligne?.lettre?.id === d.id);
+        // Un appel n'est pas une lettre partie (étape 7) : « Appel : il a répondu » ; une offre déposée le dit avec sa date.
+        const appel = Boolean(d && d.status === "envoye" && d.sent_via === "telephone");
+        const quoi = appel ? "Appel" : offre ? "Offre" : "Lettre";
         const statut = d
-          ? d.status === "envoye" && d.contact_id
+          ? d.depose_le
+            ? `Déposée le ${shortDate(d.depose_le, jour)}`
+            : appel
+              ? (REPONSE_APPEL[d.outcome ?? ""] ?? "à rappeler")
+              : d.status === "envoye" && d.contact_id
             ? "Partie avec la lettre commune"
             : d.status === "envoye" && d.channel === "courrier" && d.sent_at
               ? `Postée le ${shortDate(d.sent_at, jour)}`
@@ -770,7 +777,7 @@ function PourVosEntreprises({
               <>
                 {/* « Offre à compléter : il manque … » ; « Offre : en rédaction » ; la date de mise à jour à part, en gris. */}
                 <p className="mt-1 text-second font-bold text-action-texte">
-                  {statut.startsWith("À compléter") ? `${offre ? "Offre" : "Lettre"} à${statut.slice(1)}` : `${offre ? "Offre" : "Lettre"} : ${statut.toLowerCase()}`}
+                  {statut.startsWith("À compléter") ? `${quoi} à${statut.slice(1)}` : `${quoi} : ${statut.toLowerCase()}`}
                 </p>
                 <p className="text-second text-encre-2">{`Mise à jour ${relativeDateTime(d!.updated_at, jour)}`}</p>
               </>
@@ -778,7 +785,7 @@ function PourVosEntreprises({
             <div className="mt-1">
               {d && d.status !== "ignore" ? (
                 <Link href={lienOffre(cid)} className="inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
-                  {offre ? "Ouvrir l'offre" : "Ouvrir la lettre"}
+                  {offre ? "Ouvrir l'offre" : appel ? "Voir l'appel" : "Ouvrir la lettre"}
                 </Link>
               ) : !d && redigees.has(cid) ? (
                 <p className="inline-flex min-h-12 items-center text-courant font-semibold text-encre-2">{offre ? "L'offre se rédige…" : "La lettre se rédige…"}</p>
@@ -1023,3 +1030,6 @@ function Decision({
 function jourLongPastille(jour: string) {
   return new Intl.DateTimeFormat("fr-CH", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${jour}T00:00:00Z`)).replace(/ 1 /, " 1er ");
 }
+
+/** Ce qu'un appel a donné, en mots (le suivi de la lettre par téléphone). */
+const REPONSE_APPEL: Record<string, string> = { reponse: "il a répondu", visite: "une visite", devis: "devis envoyé", gagne: "gagné", perdu: "pas intéressé", pas_joint: "personne n'a répondu", en_attente: "à rappeler" };

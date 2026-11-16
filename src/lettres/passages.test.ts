@@ -19,3 +19,13 @@ test("un passage double : ce que la carte sait se préremplit, le reste se dit",
 test("les notes à vérifier, sans répétition", () => {
   assert.deepEqual(notesUniques(["Vérifier la date.", "vérifier la date", " ", "Autre"]), ["Vérifier la date.", "Autre"]);
 });
+
+test("la signature en double : la fin du texte reprend le bloc de signature", async () => {
+  const { signatureEnDouble } = await import("./passages");
+  const bloc = "Jean Exemple\nGérant\nExemple Sàrl\n021 000 00 00";
+  assert.equal(signatureEnDouble("Avec nos salutations distinguées. Jean Exemple, Gérant, 021 000 00 00", bloc), true);
+  assert.equal(signatureEnDouble("Avec nos salutations distinguées,\n\nJean Exemple\nGérant", bloc), true);
+  assert.equal(signatureEnDouble("Avec nos salutations distinguées,", bloc), false);
+  // Le nom seul, dans le texte (« Jean Exemple vous propose… ») : pas une signature.
+  assert.equal(signatureEnDouble("Jean Exemple vous propose une visite. Avec nos salutations distinguées,", bloc), false);
+});

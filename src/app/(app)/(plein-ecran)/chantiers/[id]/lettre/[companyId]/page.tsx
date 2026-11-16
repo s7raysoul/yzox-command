@@ -15,6 +15,7 @@ import { signatureBlock } from "@/offers/emails";
 import { lireTrou, type Trou } from "@/offers/holes";
 import { aideMemoireDe } from "@/offers/draft";
 import { empreinteLettre } from "@/offers/empreinte";
+import { signatureEnDouble } from "@/lettres/passages";
 import { lienDeMessagerieLettre, relancerLettre } from "@/app/(app)/_lettres/actions";
 import { ENVOI_EN_COURS, etatEnvoi } from "@/offers/texte-envoi";
 import { CHAMPS_REPRIS, champCarteDuTrou, LIBELLES_CHAMP_LETTRE, lireTrace } from "@/offers/carte-lettres";
@@ -193,6 +194,8 @@ export default async function LettrePage({ params, searchParams }: Params) {
     relanceSuspens: relanceLue && "envoiEnSuspens" in relanceLue ? (relanceLue.envoiEnSuspens ?? null) : null,
     appeler: tel?.type === "tel" ? { label: tel.label, href: tel.href } : null,
     aVerifier: [...contenu.internal_notes, ...contenu.missing_info].filter((n) => n.trim()),
+    // Une lettre de l'ancien format dont la carte a rempli la signature en fin de texte : elle apparaît deux fois (étape 7).
+    signatureDouble: (canal === "email" || canal === null) && ouverte && signatureEnDouble(contenu.email_body, signatureBlock(company)),
     wordHref: `/api/offres/${draft.id}/docx`,
     envoi:
       draft.sent_at && !enSuspens
