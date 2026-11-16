@@ -470,3 +470,15 @@ test("écarter une offre déposée : refusé, « retirez d'abord le dépôt » ;
   assert.deepEqual(await ecarterBrouillon(client, ID), { error: OFFRE_DEPOSEE_ECARTER });
   assert.equal(pendant[0].status, "pret");
 });
+
+test("« Corriger le texte » d'un autre écran : seulement le texte et l'état lu ; le statut et le destinataire ne bougent pas", async () => {
+  const lignes = [offre({ status: "pret", content: { email_subject: "(Essai) Objet", email_body: "(Essai) Ancien texte", questions: [] } })];
+  const lu = etatDe(lignes[0]);
+  const f = formulaire({ statut_lu: lu.statut, envoye_le: lu.envoyeLe ?? "", contenu_lu: lu.empreinte ?? "", intent: "save", email_body: "(Essai) Texte corrigé" });
+  const r = await enregistrerBrouillon(fauxClient(lignes), ID, f);
+  assert.equal(r.resultat?.message, "Enregistré.");
+  assert.deepEqual([lignes[0].status, lignes[0].recipient_email, (lignes[0].content as { email_body: string }).email_body], ["pret", "essai@example.invalid", "(Essai) Texte corrigé"]);
+  // L'état rendu sert au prochain enregistrement.
+  const f2 = formulaire({ statut_lu: r.resultat!.lu!.statut, envoye_le: "", contenu_lu: r.resultat!.lu!.empreinte!, intent: "save", email_body: "(Essai) Encore" });
+  assert.equal((await enregistrerBrouillon(fauxClient(lignes), ID, f2)).resultat?.message, "Enregistré.");
+});

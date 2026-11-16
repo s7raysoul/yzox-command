@@ -116,7 +116,8 @@ export async function enregistrerBrouillon(
       .map((q) => q.trim())
       .filter(Boolean);
   }
-  const formStatus = String(formData.get("status") ?? "brouillon");
+  // Statut absent (« Corriger le texte » d'un autre écran) : celui de la lettre reste.
+  const formStatus = formData.has("status") ? String(formData.get("status")) : draft.status;
   // Un brouillon jamais parti qu'on envoie reste ouvert jusqu'à l'e-mail : draft_readiness le juge avant l'envoi.
   const statusDemande = STATUSES.includes(formStatus) ? (sending && !draft.sent_at && formStatus === "envoye" ? "pret" : formStatus) : "brouillon";
   // Une lettre par la poste n'est « prête » que par « Mettre au courrier à poster » (refusCourrier), et ne se note partie que
@@ -135,7 +136,8 @@ export async function enregistrerBrouillon(
   // délai d'offre quand elle tombe avant, jamais avant demain ; une date déjà prévue reste.
   const via = draft.channel === "telephone" ? "telephone" : "messagerie";
   const nextAction = dateEncorePrevue(draft.next_action_on) ? {} : { next_action_on: relanceProposee(via, draft.projects) };
-  const garderEmail = courrier && !formData.has("recipient_email");
+  // Destinataire absent du formulaire (une lettre par la poste, ou « Corriger le texte » d'un autre écran) : il ne change pas.
+  const garderEmail = !formData.has("recipient_email");
 
   const { data: ecrit, error } = await memeDate(
     supabase
@@ -143,7 +145,6 @@ export async function enregistrerBrouillon(
       .update({
         content: content as unknown as NonNullable<Json>,
         status,
-        // Une lettre par la poste n'a pas de champ « Destinataire » e-mail : son adresse e-mail (vide) ne change pas.
         ...(garderEmail ? {} : { recipient_email: recipient }),
         ...(markedSent ? { sent_at: now, ...(draft.outcome ? {} : { outcome: "en_attente", outcome_updated_at: now }), ...nextAction } : {}),
       })

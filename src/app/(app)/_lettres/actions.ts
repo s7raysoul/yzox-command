@@ -11,6 +11,8 @@ import { noterPostee } from "@/offers/courrier";
 import { lienDeMessagerie, noterOuverteMessagerie } from "@/offers/messagerie";
 import { envoyerRelanceDeLaLettre, relanceDeLaLettre, type EtatRelance } from "@/offers/relancer";
 import { companiesWithMail } from "@/mail/send";
+import { empreinteLettre } from "@/offers/empreinte";
+import type { EtatLu } from "@/offers/etat-lu";
 import { corrigerDestinataire, type SaisieDestinataire } from "@/offers/destinataire";
 import { bornesRelance, dateEncorePrevue, relanceDetaillee } from "@/offers/relance";
 
@@ -178,4 +180,19 @@ export async function relancerLettre(draftId: string, geste?: { envoyer: string 
   }
   const regles = await companiesWithMail();
   return relanceDeLaLettre(supabase, draftId, (id) => regles.has(id));
+}
+
+/**
+ * L'état lu d'une lettre, pour « Corriger le texte » : statut, date d'envoi et empreinte (texte, destinataire, façon de partir).
+ * À renvoyer tel quel à saveDraft (projets/[id]/offre/actions.ts) dans les champs statut_lu, envoye_le et contenu_lu, avec
+ * intent « save » et seulement les textes corrigés ; sans status ni recipient_email, ils ne changent pas. Une lettre complétée
+ * ou corrigée ailleurs entre-temps est refusée (« La lettre a changé entre-temps… ») ; l'état rendu par saveDraft (lu) sert
+ * au prochain enregistrement.
+ */
+export async function lireEtatDeLaLettre(draftId: string): Promise<EtatLu | { error: string }> {
+  if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable." };
+  const { supabase } = await requireUser();
+  const { data } = await supabase.from("offer_drafts").select("status, sent_at, content, recipient_email, channel").eq("id", draftId).maybeSingle();
+  if (!data) return { error: "Lettre introuvable." };
+  return { statut: data.status, envoyeLe: data.sent_at, empreinte: empreinteLettre(data) };
 }
