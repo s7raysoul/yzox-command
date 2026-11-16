@@ -30,7 +30,7 @@ export type LettreAImprimer = {
   finEnquete: string | null;
 };
 
-export function LettresAImprimer({ lettres, pour }: { lettres: LettreAImprimer[]; pour: string | null }) {
+export function LettresAImprimer({ lettres, pour, retour }: { lettres: LettreAImprimer[]; pour: string | null; retour: { href: string; label: string } }) {
   const router = useRouter();
   const montrer = useMessage();
   const [imprime, setImprime] = useState(false);
@@ -98,7 +98,7 @@ export function LettresAImprimer({ lettres, pour }: { lettres: LettreAImprimer[]
 
   return (
     <>
-      <EnTeteSousPage retour={{ href: "/", label: "Aujourd'hui" }} titre="Lettres à imprimer" />
+      <EnTeteSousPage retour={retour} titre="Lettres à imprimer" />
       <div className="px-5 pt-2.5">
         <h1 className="text-titre">{n > 0 ? `${n} lettre${n > 1 ? "s" : ""} à poster` : "Lettres à imprimer"}</h1>
         <p className="mt-1.5 text-[18px] leading-[1.4] font-medium text-pretty">
@@ -106,7 +106,9 @@ export function LettresAImprimer({ lettres, pour }: { lettres: LettreAImprimer[]
             ? "Rien à imprimer pour l'instant."
             : imprime
               ? "Imprimées ? Une fois à la poste, dites-le ici."
-              : `Un seul PDF pour ${n > 1 ? `les ${n}` : "elle"}, à glisser dans des enveloppes à fenêtre à droite.`}
+              : n > 1
+                ? `Un seul PDF pour les ${n}, à glisser dans des enveloppes à fenêtre à droite.`
+                : "Le PDF de la lettre, à glisser dans une enveloppe à fenêtre à droite."}
         </p>
         <p className="mt-1.5 text-second text-encre-2">{pour ? `Pour ${pour}` : "Pour toutes vos entreprises"}</p>
       </div>
@@ -142,20 +144,29 @@ export function LettresAImprimer({ lettres, pour }: { lettres: LettreAImprimer[]
         <BarreActions
           className="min-[760px]:right-[calc(50%-380px)] min-[760px]:left-[calc(50%-380px)] lg:right-[calc((100%-var(--menu-largeur)-760px)/2)] lg:left-[calc(var(--menu-largeur)+(100%-var(--menu-largeur)-760px)/2)]"
           principal={
+            // « C'est posté » toujours là (G8) : après un rechargement, ou des lettres imprimées ailleurs, il reste à portée ;
+            // « Imprimer » (ou « Réimprimer ») à côté.
             imprime ? (
               <div className="flex flex-col gap-1">
                 <Bouton large icone={Check} onClick={() => setConfirmer(true)} enCours={pending}>
                   C&apos;est posté
                 </Bouton>
-                <a href={pdf} target="_blank" rel="noreferrer" className="inline-flex min-h-12 items-center justify-center text-[15px] font-bold text-action-texte hover:underline">
+                <a href={pdf} target="_blank" rel="noreferrer" className="inline-flex min-h-12 items-center justify-center gap-2 text-[15px] font-bold text-action-texte hover:underline">
+                  <Printer aria-hidden className="size-[18px]" />
                   Réimprimer le PDF
                 </a>
               </div>
             ) : (
-              <a href={pdf} target="_blank" rel="noreferrer" onClick={() => setImprime(true)} className={boutonClass({ large: true })}>
-                <Printer aria-hidden />
-                {n > 1 ? `Imprimer les ${n} (un seul PDF)` : "Imprimer la lettre (PDF)"}
-              </a>
+              <div className="flex flex-col gap-1">
+                <a href={pdf} target="_blank" rel="noreferrer" onClick={() => setImprime(true)} className={boutonClass({ large: true })}>
+                  <Printer aria-hidden />
+                  {n > 1 ? `Imprimer les ${n} (un seul PDF)` : "Imprimer la lettre (PDF)"}
+                </a>
+                <button type="button" onClick={() => setConfirmer(true)} disabled={pending} className="inline-flex min-h-12 items-center justify-center gap-2 text-[15px] font-bold text-action-texte hover:underline disabled:opacity-45">
+                  <Check aria-hidden className="size-[18px]" />
+                  {n > 1 ? "Déjà imprimées : c'est posté" : "Déjà imprimée : c'est posté"}
+                </button>
+              </div>
             )
           }
         />

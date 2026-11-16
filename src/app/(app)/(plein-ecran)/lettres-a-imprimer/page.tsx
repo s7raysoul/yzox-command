@@ -5,6 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { displayHeading } from "@/lib/sentence-case";
 import { verifierLettresAuCourrier, type LettreLue } from "@/offers/courrier";
 import { localityOf } from "@/app/(app)/tri/labels";
+import { nomRetour, retourSur } from "@/lettres/retour";
 import { LettresAImprimer, type LettreAImprimer } from "./lettres";
 
 // « Lettres à imprimer » (lot 4, captures 16 et 16b) : à la place de l'ancien « Courrier à poster » (tri/courrier, qui mène
@@ -17,7 +18,10 @@ export const metadata: Metadata = { title: "Lettres à imprimer" };
 // Au-delà, la route PDF refuse la demande : les lettres suivantes s'impriment une fois celles-ci postées.
 const MAX_LETTRES = 100;
 
-export default async function LettresAImprimerPage() {
+export default async function LettresAImprimerPage({ searchParams }: { searchParams: Promise<{ retour?: string | string[] }> }) {
+  // La flèche ramène d'où l'on vient (G12) : la lettre qui y a mené, sinon Aujourd'hui.
+  const chemin = retourSur((await searchParams).retour);
+  const retour = chemin ? { href: chemin, label: nomRetour(chemin) } : { href: "/", label: "Aujourd'hui" };
   const [{ supabase }, appareil] = await Promise.all([requireUser(), getEntrepriseAppareil()]);
   const lireCommunes = (entreprise: string | null) => {
     let q = supabase
@@ -77,5 +81,5 @@ export default async function LettresAImprimerPage() {
       };
     }),
   ];
-  return <LettresAImprimer lettres={lettres} pour={choix?.short ?? null} />;
+  return <LettresAImprimer lettres={lettres} pour={choix?.short ?? null} retour={retour} />;
 }
