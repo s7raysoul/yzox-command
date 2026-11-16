@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClock, CalendarDays, FileText, MessageCircle, X } from "lucide-react";
+import { CalendarClock, CalendarDays, FileText, MessageCircle, Phone, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { addDays } from "@/documents/status";
@@ -9,10 +9,13 @@ import { cn } from "@/kit/cn";
 import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import { updateOutcome } from "@/app/(app)/(coque)/suivi/actions";
+import { deNom } from "@/lettres/mots";
 
 // « Sa réponse ? » et la relance d'une lettre partie (lot 4, captures 08, 09, 09b) : la réponse se note en deux appuis (le
 // choix, puis « Noter »), avec le suivi existant (updateOutcome : résultat, note, prochaine action) ; la date de relance se
 // change d'un appui. Rien ne part chez un tiers : c'est le suivi de l'équipe.
+// Étape 4 : une visite notée se dit « Visite mercredi 18 novembre » (G5) ; un appel se dit comme un appel (« L'appel du
+// 16 novembre : il a répondu », « Rappeler le jeudi 19 novembre » : G6), jamais comme une lettre envoyée.
 
 type Choix = { code: "reponse" | "visite" | "perdu"; titre: string; icone: typeof MessageCircle; note?: string; devis?: boolean };
 
@@ -43,7 +46,10 @@ export function SaReponse({
   outcome,
   note,
   montant,
+  appel,
 }: {
+  /** Un appel (lettre par téléphone) : la date de l'appel en clair (« 16 novembre »), ou null si elle manque. */
+  appel?: string | null;
   draftId: string;
   nom: string;
   jour: string;
@@ -62,6 +68,18 @@ export function SaReponse({
   const [pending, startTransition] = useTransition();
   const repondu = outcome !== null && outcome !== "en_attente";
   const jours = [1, 2, 3, 7].map((n) => addDays(jour, n));
+  const parAppel = appel !== undefined;
+  const choix_ = parAppel ? CHOIX.map((c) => (c.titre === "Il a répondu" ? { ...c, titre: "Il a répondu, à suivre" } : c)) : CHOIX;
+  const libelle = (LIBELLES[outcome ?? ""] ?? outcome ?? "").toLowerCase();
+  const visite = outcome === "visite";
+  const IconeReponse = visite ? CalendarDays : parAppel ? Phone : MessageCircle;
+  const titreReponse = visite
+    ? relance
+      ? `Visite ${jourLong(relance)}`
+      : "Visite, date à fixer"
+    : parAppel
+      ? `L'appel${appel ? ` du ${appel}` : ""} : ${libelle}`
+      : `Sa réponse : ${libelle}`;
 
   function enregistrer(champs: { outcome: string; next_action_on: string | null; outcome_note: string | null }, apres: string, voir?: string) {
     const form = new FormData();
@@ -96,7 +114,7 @@ export function SaReponse({
     } else if (choix.devis) {
       enregistrer({ outcome: "reponse", next_action_on: null, outcome_note: n }, "Demande de devis notée : le devis sur plans se fait depuis « Nouveau devis ».", "/devis/nouveau");
     } else {
-      enregistrer({ outcome: choix.code, next_action_on: null, outcome_note: n }, choix.code === "perdu" ? "Noté : pas intéressé. La relance est retirée." : "Réponse notée. La relance est retirée.");
+      enregistrer({ outcome: choix.code, next_action_on: null, outcome_note: n }, choix.code === "perdu" ? `Noté : pas intéressé. ${parAppel ? "Le rappel est retiré." : "La relance est retirée."}` : `Réponse notée. ${parAppel ? "Le rappel est retiré." : "La relance est retirée."}`);
     }
   }
 
@@ -111,14 +129,12 @@ export function SaReponse({
     <>
       {repondu ? (
         <div className="flex items-start gap-3.5 border-t border-filet px-[18px] py-2.5">
-          <MessageCircle aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-encre-2" />
+          <IconeReponse aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-encre-2" />
           <div className="min-w-0 flex-1 text-courant">
-            <p className="font-semibold">{`Sa réponse : ${(LIBELLES[outcome ?? ""] ?? outcome ?? "").toLowerCase()}`}</p>
-            {(note || relance) && (
-              <p className="text-second text-encre-2">{[note, outcome === "visite" && relance ? `le ${jourLong(relance)}` : null].filter(Boolean).join(" · ")}</p>
-            )}
+            <p className="font-semibold">{titreReponse}</p>
+            {note && note.toLowerCase() !== libelle && <p className="text-second text-encre-2">{note}</p>}
           </div>
-          <button type="button" onClick={() => ouvrir(CHOIX[0])} className="inline-flex min-h-12 shrink-0 items-center text-[15px] font-bold text-action-texte hover:underline">
+          <button type="button" onClick={() => ouvrir(choix_[0])} className="inline-flex min-h-12 shrink-0 items-center text-[15px] font-bold text-action-texte hover:underline">
             Changer
           </button>
         </div>
@@ -127,7 +143,7 @@ export function SaReponse({
           <div className="flex items-start gap-3.5 border-t border-filet px-[18px] py-2.5">
             <CalendarClock aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-encre-2" />
             <div className="min-w-0 flex-1 text-courant">
-              <p className="font-semibold">{relance ? `Relancer le ${jourLong(relance)}` : "Pas de relance prévue"}</p>
+              <p className="font-semibold">{relance ? `${parAppel ? "Rappeler" : "Relancer"} le ${jourLong(relance)}` : parAppel ? "Pas de rappel prévu" : "Pas de relance prévue"}</p>
             </div>
             <button
               type="button"
@@ -144,7 +160,7 @@ export function SaReponse({
             <p className="text-courant font-bold">Sa réponse ?</p>
             <p className="text-second text-encre-2">Un appui, puis « Noter ».</p>
             <div className="mt-2 grid grid-cols-2 gap-2">
-              {CHOIX.map((c) => (
+              {choix_.map((c) => (
                 <button
                   key={c.titre}
                   type="button"
@@ -171,13 +187,13 @@ export function SaReponse({
           <div className="flex flex-col gap-3">
             {repondu && (
               <div className="grid grid-cols-2 gap-2">
-                {CHOIX.map((c) => (
+                {choix_.map((c) => (
                   <button
                     key={c.titre}
                     type="button"
-                    aria-pressed={c === choix}
+                    aria-pressed={c.titre === choix.titre}
                     onClick={() => setChoix(c)}
-                    className={cn("min-h-12 rounded-full px-3 text-[15px] font-bold", c === choix ? "bg-encre text-fond" : "shadow-[inset_0_0_0_1.5px_var(--filet-fort)]")}
+                    className={cn("min-h-12 rounded-full px-3 text-[15px] font-bold", c.titre === choix.titre ? "bg-encre text-fond" : "shadow-[inset_0_0_0_1.5px_var(--filet-fort)]")}
                   >
                     {c.titre}
                   </button>
@@ -218,7 +234,13 @@ export function SaReponse({
         )}
       </Panneau>
 
-      <Panneau ouvert={dateRelance !== null} onFermer={() => setDateRelance(null)} verrouille={pending} titre="Relancer quand ?" intro={`La lettre de ${nom}. Le jour venu, la relance apparaît dans Aujourd'hui.`}>
+      <Panneau
+        ouvert={dateRelance !== null}
+        onFermer={() => setDateRelance(null)}
+        verrouille={pending}
+        titre={parAppel ? "Rappeler quand ?" : "Relancer quand ?"}
+        intro={parAppel ? `L'appel pour ${nom}. Le jour venu, le rappel apparaît dans Aujourd'hui.` : `La lettre ${deNom(nom)}. Le jour venu, la relance apparaît dans Aujourd'hui.`}
+      >
         {dateRelance !== null && (
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap gap-2">
@@ -237,8 +259,8 @@ export function SaReponse({
                 {erreur}
               </p>
             )}
-            <Bouton large onClick={() => enregistrer({ outcome: outcome ?? "en_attente", next_action_on: dateRelance, outcome_note: note }, `Relance prévue le ${jourLong(dateRelance)}.`)} enCours={pending}>
-              {`Relancer le ${jourCourt(dateRelance)}`}
+            <Bouton large onClick={() => enregistrer({ outcome: outcome ?? "en_attente", next_action_on: dateRelance, outcome_note: note }, `${parAppel ? "Rappel prévu" : "Relance prévue"} le ${jourLong(dateRelance)}.`)} enCours={pending}>
+              {`${parAppel ? "Rappeler" : "Relancer"} le ${jourCourt(dateRelance)}`}
             </Bouton>
           </div>
         )}

@@ -739,7 +739,7 @@ export const RAISONS_ECART: Record<string, string> = {
 /** Le geste principal de la page d'un chantier, en bas : celui qui fait l'étape suivante, avec les mots d'Aujourd'hui. */
 export type ActionSuivante =
   | { sorte: "decider" }
-  | { sorte: "ouvrir"; libelle: string; href: string; icone: "lettre" | "offre" | "relance" | "devis" }
+  | { sorte: "ouvrir"; libelle: string; href: string; icone: "lettre" | "offre" | "relance" | "devis" | "appel" }
   | { sorte: "preparer"; libelle: string; companyId: string; href: string }
   | { sorte: "poste"; contactId: string }
   | { sorte: "redaction"; libelle: string }

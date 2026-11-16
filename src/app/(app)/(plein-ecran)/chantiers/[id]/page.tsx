@@ -1,4 +1,4 @@
-import { Building2, CalendarClock, ExternalLink, FilePlus2, FileText, Hammer, Mail, MapPin, Phone, Send, UserRound, Users } from "lucide-react";
+import { Building2, CalendarClock, CalendarDays, ExternalLink, FilePlus2, FileText, Hammer, Mail, MapPin, Phone, Send, UserRound, Users } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Fragment } from "react";
@@ -275,7 +275,24 @@ export default async function ChantierPage({ params, searchParams }: Params) {
     !offre && ligne?.etape === "contacte"
       ? fiche.brouillons.find((d) => d.kind === "prise_de_contact" && (d.status === "envoye" || d.sent_at !== null) && !envoiEnSuspens(d) && !d.group_member && (!d.outcome || d.outcome === "en_attente"))
       : undefined;
-  const actionVue: typeof action = lettrePartie && action?.sorte === "ouvrir" ? { sorte: "ouvrir", libelle: "Noter sa réponse", href: "#sa-reponse", icone: "lettre" } : action;
+  // La lettre partie (ou l'appel fait) et sa réponse, s'il y en a une : une visite se dit « Visite mercredi 18 novembre » (G5),
+  // un appel « Rappeler le … » (G6).
+  const suiviLettre =
+    !offre && ligne?.etape === "contacte"
+      ? fiche.brouillons.find((d) => d.kind === "prise_de_contact" && (d.status === "envoye" || d.sent_at !== null) && !envoiEnSuspens(d) && !d.group_member)
+      : undefined;
+  const parAppel = suiviLettre?.sent_via === "telephone";
+  const repondu = suiviLettre && suiviLettre.outcome && suiviLettre.outcome !== "en_attente" && suiviLettre.outcome !== "pas_joint" && suiviLettre.outcome !== "perdu";
+  // Le geste du bas : noter la réponse (un appel : noter le rappel, avec le téléphone, jamais l'enveloppe) ; une réponse notée
+  // (il a répondu, une visite) : faire le devis, plutôt qu'« Ouvrir le suivi » qui doublait « Voir la lettre envoyée ».
+  const actionVue: typeof action =
+    action?.sorte === "ouvrir" && action.icone !== "relance"
+      ? lettrePartie
+        ? { sorte: "ouvrir", libelle: parAppel ? "Noter le rappel" : "Noter sa réponse", href: "#sa-reponse", icone: parAppel ? "appel" : "lettre" }
+        : repondu
+          ? { sorte: "ouvrir", libelle: "Faire le devis", href: `/devis/nouveau?projet=${id}`, icone: "devis" }
+          : action
+      : action;
   const relancer = lettrePartie && ligne && (ligne.relanceAFaire || ligne.blocage === "relance_due") ? "/a-valider" : null;
 
   const nomsLigne = ligne ? listeNoms(ligne.entreprises) : "";
@@ -290,9 +307,11 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   // Lot 13 : l'étape « Gardé » ne vient que d'une décision « garder », ou d'une lettre partie sans confirmation (sous-état
   // envoi_en_cours) ; une lettre préparée seule ne la fait jamais. Sans décision, un chantier contacté montre « Gardé » sauté.
   const envoiEnCours = ligne?.sousEtat === "envoi_en_cours";
+  // Un appel d'offres dont l'offre est déposée a fait son contact (D8) : « Contacté » n'est pas un oubli.
+  const offreDeposee = offre && fiche.brouillons.some((d) => d.kind === "offre" && d.depose_le);
   const faits = {
     garde: decisionVue?.decision === "garder" || envoiEnCours,
-    contacte: envoye,
+    contacte: envoye || offreDeposee,
   };
   const prog = ligne ? progression(ligne, decision, faits) : null;
   // Contacté pour la base, mais le seul envoi n'est pas confirmé : la phrase le dit (« Envoi en cours… », puis « Envoi non
@@ -358,10 +377,16 @@ export default async function ChantierPage({ params, searchParams }: Params) {
           </p>
         )}
         {/* Le délai en pastille seulement quand il presse (deux jours au plus) ; sinon il est dit dans « Le chantier ». */}
-        {delai?.presse && (
-          <Pastille ton="presse" icone={CalendarClock} className="mt-3 whitespace-normal py-1.5 text-left">
-            {insecable(delai.texte)}
+        {suiviLettre?.outcome === "visite" && suiviLettre.next_action_on ? (
+          <Pastille ton={delai?.presse ? "presse" : "neutre"} icone={CalendarDays} className="mt-3 whitespace-normal py-1.5 text-left">
+            {insecable(`Visite ${jourLongPastille(suiviLettre.next_action_on)}`)}
           </Pastille>
+        ) : (
+          delai?.presse && (
+            <Pastille ton="presse" icone={CalendarClock} className="mt-3 whitespace-normal py-1.5 text-left">
+              {insecable(parAppel && suiviLettre?.next_action_on && /^Relancer/.test(delai.texte) ? `Rappeler le ${jourLongPastille(suiviLettre.next_action_on)}` : delai.texte)}
+            </Pastille>
+          )
         )}
       </div>
       {prog && <ProgressionChantier etape={prog.etape} arret={prog.arret} sautees={prog.sautees} className="mt-2" />}
@@ -498,9 +523,13 @@ function LeChantier({ ligne, fiche, noms, offre, garde: gardeDecide }: { ligne: 
   const ou = adresseEtLieu(projet.address, projet.commune, projet.canton);
   const concernees = (ligne?.entreprisesChantier ?? []).filter((e) => e.active && noms.has(e.id));
   const pour = new Set(ligne?.entreprises ?? []);
+  // Une offre déposée n'est plus « à rendre » (G10) : la ligne du délai ne s'affiche plus.
+  const deposee = offre && fiche.brouillons.some((d) => d.kind === "offre" && d.depose_le);
   const quand = offre
     ? projet.offer_deadline
-      ? `Offre à rendre au plus tard le ${longDateTime(projet.offer_deadline)}`
+      ? deposee
+        ? null
+        : `Offre à rendre au plus tard le ${longDateTime(projet.offer_deadline)}`
       : null
     : projet.inquiry_end
       ? `Enquête publique jusqu'au ${jourMois(projet.inquiry_end) ?? projet.inquiry_end}`
@@ -989,3 +1018,8 @@ function Decision({
   );
 }
 
+
+/** « mercredi 18 novembre » (une date AAAA-MM-JJ). */
+function jourLongPastille(jour: string) {
+  return new Intl.DateTimeFormat("fr-CH", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${jour}T00:00:00Z`)).replace(/ 1 /, " 1er ");
+}

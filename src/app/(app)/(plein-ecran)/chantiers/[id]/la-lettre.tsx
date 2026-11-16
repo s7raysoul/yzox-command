@@ -6,6 +6,8 @@ import { longDate } from "@/lib/format";
 import { canalDeLaLettre, departDeLaLettre } from "@/offers/canal";
 import { envoiEnSuspens } from "@/offers/texte-envoi";
 import { Carte } from "@/kit/carte";
+import { deNom } from "@/lettres/mots";
+import { avecRetour } from "@/lettres/retour";
 import type { Fiche } from "./lectures";
 import { SaReponse } from "./sa-reponse";
 
@@ -51,7 +53,7 @@ function UneLettre({ nom, d, redigee, href, ligne, jour }: { nom: string; d: Bro
   if (!d || d.status === "preparation") {
     if (!redigee && !d) return null;
     return (
-      <Carte titre={`La lettre de ${nom}`} id="la-lettre" className="scroll-mt-20">
+      <Carte titre={`La lettre ${deNom(nom)}`} id="la-lettre" className="scroll-mt-20">
         <div className="px-[18px] pb-3.5">
           <p className="flex items-center gap-2 text-courant font-semibold" aria-live="polite">
             <span aria-hidden className="flex gap-1">
@@ -73,8 +75,28 @@ function UneLettre({ nom, d, redigee, href, ligne, jour }: { nom: string; d: Bro
   if (partie) {
     const poste = d.sent_via === "courrier" || canal === "courrier";
     const quand = d.sent_at ? longDate(d.sent_at) : null;
+    // Un appel n'est pas une lettre (G6) : « L'appel du 16 novembre : il a répondu », « Rappeler le … », sans « Voir la lettre
+    // envoyée » (rien n'a été envoyé).
+    if (d.sent_via === "telephone") {
+      const jourAppel = quand?.replace(/ \d{4}$/, "") ?? null;
+      const attente = !d.outcome || d.outcome === "en_attente";
+      return (
+        <Carte titre={`L'appel pour ${nom}`} id="la-lettre" className="scroll-mt-20">
+          {attente && (
+            <div className="flex items-start gap-3.5 px-[18px] pb-2.5">
+              <Phone aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-encre-2" />
+              <div className="min-w-0 text-courant [overflow-wrap:anywhere]">
+                <p className="font-semibold">{`L'appel${jourAppel ? ` du ${jourAppel}` : ""} : pas encore de réponse`}</p>
+                {depart && <p className="text-second text-encre-2">{depart.replace(/^Par téléphone : /, "Au ")}</p>}
+              </div>
+            </div>
+          )}
+          <SaReponse draftId={d.id} nom={nom} jour={jour} relance={d.next_action_on} outcome={d.outcome} note={d.outcome_note} montant={d.outcome_amount} appel={jourAppel} />
+        </Carte>
+      );
+    }
     return (
-      <Carte titre={`La lettre de ${nom}`} id="la-lettre" className="scroll-mt-20">
+      <Carte titre={`La lettre ${deNom(nom)}`} id="la-lettre" className="scroll-mt-20">
         <div className="flex items-start gap-3.5 px-[18px] pb-2.5">
           <Check aria-hidden className="mt-0.5 size-5 shrink-0 stroke-[2.6] text-action-texte" />
           <div className="min-w-0 text-courant [overflow-wrap:anywhere]">
@@ -101,7 +123,7 @@ function UneLettre({ nom, d, redigee, href, ligne, jour }: { nom: string; d: Bro
   const auCourrier = canal === "courrier" && d.status === "pret";
   const manque = ligne.lettre?.id === d.id ? manquesEnClair(ligne.lettre.manques) : null;
   return (
-    <Carte titre={`La lettre de ${nom}`} id="la-lettre" className="scroll-mt-20">
+    <Carte titre={`La lettre ${deNom(nom)}`} id="la-lettre" className="scroll-mt-20">
       <div className="flex items-start gap-3.5 px-[18px] py-2">
         <Icone aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-encre-2" />
         <div className="min-w-0 text-courant [overflow-wrap:anywhere]">
@@ -110,7 +132,7 @@ function UneLettre({ nom, d, redigee, href, ligne, jour }: { nom: string; d: Bro
         </div>
       </div>
       {auCourrier ? (
-        <Link href="/lettres-a-imprimer" className="flex min-h-12 items-center gap-2 px-[18px] text-courant font-bold text-action-texte hover:underline">
+        <Link href={ligne.projectId ? avecRetour("/lettres-a-imprimer", `/chantiers/${ligne.projectId}`) : "/lettres-a-imprimer"} className="flex min-h-12 items-center gap-2 px-[18px] text-courant font-bold text-action-texte hover:underline">
           <Printer aria-hidden className="size-5" />
           Voir les lettres à imprimer
         </Link>

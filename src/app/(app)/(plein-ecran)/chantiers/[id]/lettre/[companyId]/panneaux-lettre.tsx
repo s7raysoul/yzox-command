@@ -7,8 +7,9 @@ import { Bouton } from "@/kit/bouton";
 import { cn } from "@/kit/cn";
 import { Panneau } from "@/kit/panneau";
 import type { ResultatAppel } from "@/offers/appel";
-import { LIBELLES_APPEL_ECRAN as LIBELLES_RESULTAT, RESULTATS_APPEL_ECRAN as RESULTATS_APPEL } from "@/lettres/appel-ecran";
+import { LIBELLES_APPEL_ECRAN as LIBELLES_RESULTAT } from "@/lettres/appel-ecran";
 import { corrigerDestinataireLettre, noterAppelLettre, relanceProposeePour } from "@/app/(app)/_lettres/actions";
+import { updateOutcome } from "@/app/(app)/(coque)/suivi/actions";
 
 // Les panneaux de l'écran « La lettre » branchés à l'étape 2 du lot 4 : la date de relance proposée et modifiable (avant
 // « Oui, elle est partie », l'envoi direct, « C'est posté »), « Modifier » le destinataire et la façon de partir, « Comment
@@ -257,27 +258,45 @@ function Champ({ id, label, valeur, onChange, exemple, type = "text", auto }: { 
   );
 }
 
-/** « Comment s'est passé l'appel ? » (noterAppelLettre) : les quatre résultats du suivi des appels ; « Rappeler le … » avec sa date. */
+/**
+ * « Comment s'est passé l'appel ? » (G6) : d'abord ce qu'il a répondu (une visite, une demande de devis, pas intéressé, « il a
+ * répondu, à suivre »), puis s'il n'a pas été joint (messagerie, personne n'a répondu, rappeler le …). Une visite et une demande
+ * de devis s'écrivent en deux temps enchaînés : l'appel noté (noterAppelLettre, « il a répondu »), puis la réponse dans le suivi
+ * (updateOutcome, comme « Sa réponse » de la page du chantier). Si la seconde écriture échoue, le message le dit.
+ */
+type ChoixAppel = { cle: string; titre: string; detail: string; resultat: ResultatAppel; suite?: "visite" | "devis" };
+
+const REPONDU: readonly ChoixAppel[] = [
+  { cle: "visite", titre: "Une visite", detail: "Choisissez le jour : il se note dans le suivi", resultat: "repondu", suite: "visite" },
+  { cle: "devis", titre: "Demande de devis", detail: "Le devis sur plans se fait ensuite depuis « Nouveau devis »", resultat: "repondu", suite: "devis" },
+  { cle: "pas_interesse", titre: LIBELLES_RESULTAT.pas_interesse, detail: "Le chantier se ferme pour cette entreprise", resultat: "pas_interesse" },
+  { cle: "repondu", titre: "Il a répondu, à suivre", detail: "Le suivi continue : nouvelle étape dans 3 jours", resultat: "repondu" },
+];
+
+const PAS_JOINT: readonly ChoixAppel[] = [
+  { cle: "messagerie", titre: LIBELLES_RESULTAT.messagerie, detail: "Vous avez laissé un message : rappel dans 2 jours", resultat: "messagerie" },
+  { cle: "pas_joint", titre: LIBELLES_RESULTAT.pas_joint, detail: "Personne n'a décroché : rappel dans 2 jours", resultat: "pas_joint" },
+  { cle: "rappeler", titre: LIBELLES_RESULTAT.rappeler, detail: "À la date que vous choisissez", resultat: "rappeler" },
+];
+
+/** Les résultats proposés couvrent bien ceux de l'action (test) : aucun n'est oublié. */
+export const RESULTATS_PROPOSES: readonly ResultatAppel[] = [...new Set([...REPONDU, ...PAS_JOINT].map((c) => c.resultat))];
+
 export function PanneauAppel({ ouvert, draftId, qui, jour, onFermer, onFait }: { ouvert: boolean; draftId: string; qui: string; jour: string; onFermer: () => void; onFait: (message: string) => void }) {
-  const [resultat, setResultat] = useState<ResultatAppel | null>(null);
+  const [choix, setChoix] = useState<ChoixAppel | null>(null);
   const [date, setDate] = useState(addDays(jour, 2));
+  const [visite, setVisite] = useState("");
   const [erreur, setErreur] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const jours = [1, 2, 3, 7].map((n) => addDays(jour, n));
-  const detail: Record<ResultatAppel, string> = {
-    repondu: "Le suivi continue : nouvelle étape dans 3 jours",
-    messagerie: "Vous avez laissé un message : rappel dans 2 jours",
-    pas_joint: "Personne n'a décroché : rappel dans 2 jours",
-    rappeler: "À la date que vous choisissez",
-    pas_interesse: "Le chantier se ferme pour cette entreprise",
-  };
 
   function noter() {
-    if (!resultat) return;
+    if (!choix) return;
+    const c = choix;
     startTransition(async () => {
       let r;
       try {
-        r = await noterAppelLettre(draftId, resultat, resultat === "rappeler" ? date : null);
+        r = await noterAppelLettre(draftId, c.resultat, c.resultat === "rappeler" ? date : null);
       } catch {
         r = { error: "Pas de réseau : rien n'a été noté. Réessayez." };
       }
@@ -285,43 +304,81 @@ export function PanneauAppel({ ouvert, draftId, qui, jour, onFermer, onFait }: {
         setErreur(r.error);
         return;
       }
-      onFait(r.message ?? "Appel noté.");
+      if (!c.suite) {
+        onFait(r.message ?? "Appel noté.");
+        return;
+      }
+      // La réponse dans le suivi, juste après l'appel noté.
+      const form = new FormData();
+      form.set("outcome", c.suite === "visite" ? "visite" : "reponse");
+      form.set("next_action_on", c.suite === "visite" ? visite : "");
+      form.set("outcome_note", c.suite === "devis" ? "Demande de devis" : "");
+      form.set("outcome_amount", "");
+      let r2;
+      try {
+        r2 = await updateOutcome(draftId, null, form);
+      } catch {
+        r2 = { error: "pas de réseau" };
+      }
+      if (r2?.error) {
+        onFait(`Appel noté (il a répondu), mais ${c.suite === "visite" ? "la visite" : "la demande de devis"} n'a pas pu s'écrire : notez-la sur la page du chantier, dans « Sa réponse ».`);
+        return;
+      }
+      onFait(
+        c.suite === "visite"
+          ? visite
+            ? `Appel noté : visite ${jourLong(visite)}.`
+            : "Appel noté : une visite, date à fixer."
+          : "Appel noté : demande de devis. Le devis sur plans se fait depuis « Nouveau devis ».",
+      );
     });
   }
+
+  const option = (c: ChoixAppel) => (
+    <button
+      key={c.cle}
+      type="button"
+      aria-pressed={choix?.cle === c.cle}
+      onClick={() => {
+        setChoix(c);
+        setErreur(null);
+      }}
+      className={cn(
+        "flex min-h-14 flex-col items-start justify-center rounded-tuile px-4 py-2 text-left text-[17px] font-semibold",
+        choix?.cle === c.cle ? "bg-encre text-fond" : "text-encre shadow-[inset_0_0_0_1.5px_var(--filet-fort)]",
+      )}
+    >
+      {c.titre}
+      <span className={cn("text-second font-medium", choix?.cle === c.cle ? "text-fond" : "text-encre-2")}>{c.detail}</span>
+    </button>
+  );
+
+  const pastille = (actif: boolean, texte: string, onClick: () => void) => (
+    <button key={texte} type="button" aria-pressed={actif} onClick={onClick} className={cn("min-h-12 rounded-full px-4 text-[16px] font-semibold", actif ? "bg-encre text-fond" : "shadow-[inset_0_0_0_1.5px_var(--filet-fort)]")}>
+      {texte}
+    </button>
+  );
 
   return (
     <Panneau ouvert={ouvert} onFermer={onFermer} verrouille={pending} titre="Comment s'est passé l'appel ?" intro={`Avec ${qui}.`}>
       <div className="flex flex-col gap-2">
-        {RESULTATS_APPEL.map((code) => (
-          <button
-            key={code}
-            type="button"
-            aria-pressed={resultat === code}
-            onClick={() => setResultat(code)}
-            className={cn(
-              "flex min-h-14 flex-col items-start justify-center rounded-tuile px-4 py-2 text-left text-[17px] font-semibold",
-              resultat === code ? "bg-encre text-fond" : "text-encre shadow-[inset_0_0_0_1.5px_var(--filet-fort)]",
-            )}
-          >
-            {LIBELLES_RESULTAT[code]}
-            <span className={cn("text-second font-medium", resultat === code ? "text-fond" : "text-encre-2")}>{detail[code]}</span>
-          </button>
-        ))}
-        {resultat === "rappeler" && (
+        <p className="px-1 text-second font-bold text-encre-2">Il a répondu</p>
+        {REPONDU.map(option)}
+        {choix?.suite === "visite" && (
           <div className="flex flex-wrap gap-2 pt-1">
-            {jours.map((j) => (
-              <button key={j} type="button" aria-pressed={date === j} onClick={() => setDate(j)} className={cn("min-h-12 rounded-full px-4 text-[16px] font-semibold", date === j ? "bg-encre text-fond" : "shadow-[inset_0_0_0_1.5px_var(--filet-fort)]")}>
-                {jourCourt(j)}
-              </button>
-            ))}
+            {pastille(visite === "", "Pas encore de date", () => setVisite(""))}
+            {jours.map((j) => pastille(visite === j, jourCourt(j), () => setVisite(j)))}
           </div>
         )}
+        <p className="mt-2 px-1 text-second font-bold text-encre-2">Pas joint</p>
+        {PAS_JOINT.map(option)}
+        {choix?.resultat === "rappeler" && <div className="flex flex-wrap gap-2 pt-1">{jours.map((j) => pastille(date === j, jourCourt(j), () => setDate(j)))}</div>}
         {erreur && (
           <p role="alert" className="text-second font-semibold text-erreur">
             {erreur}
           </p>
         )}
-        <Bouton large onClick={noter} enCours={pending} disabled={!resultat} className="mt-1">
+        <Bouton large onClick={noter} enCours={pending} disabled={!choix} className="mt-1">
           Noter l&apos;appel
         </Bouton>
       </div>
