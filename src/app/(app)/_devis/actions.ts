@@ -19,7 +19,7 @@ import {
 import { abandonnerDevis, annulerAbandon, type AvantAbandon } from "@/quotes/abandon";
 import { copierDevis } from "@/quotes/copie";
 import { lireLesDevisParEtat, type DevisParEtat } from "@/quotes/par-etat";
-import { avecPrix, corrigerLesPostes, enOption, reglerLeDevis, sansLePoste } from "@/quotes/postes";
+import { avecPrix, avecReponse, corrigerLesPostes, ecarterQuestion, enOption, reglerLeDevis, sansLePoste } from "@/quotes/postes";
 import type { PourCeDevis } from "@/quotes/pour-ce-devis";
 import { lirePrixDeLEntreprise, meilleursPrix, type PrixPropose } from "@/quotes/propositions-prix";
 import { abandonQuoteSend, confirmQuoteSent, resendQuote } from "@/quotes/send";
@@ -304,4 +304,31 @@ export async function marquerQuestionTraitee(messageId: string): Promise<Resulta
   revalidatePath("/");
   if (r.quoteId) revalidatePath(lienDuDevis(r.quoteId));
   return { message: "Question notée comme traitée." };
+}
+
+/**
+ * Répondre à la question de l'IA sur un poste (« L'IA a 3 questions ») : `choix` est le rang de la réponse choisie ; la
+ * quantité et/ou l'article du poste en découlent, la question disparaît. Comme toute correction : nouvelle version,
+ * avertissement pour un devis chez le client (confirmeCorrection).
+ */
+export async function repondreALaQuestion(
+  quoteId: string,
+  input: { version: number; poste: number; choix: number; confirmeCorrection?: boolean },
+): Promise<ResultatDevis> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(String(quoteId))) return { error: "Devis introuvable." };
+  const r = await corrigerLesPostes(supabase, quoteId, input?.version, (positions) => avecReponse(positions, input?.poste, input?.choix), {
+    confirme: input?.confirmeCorrection === true,
+  });
+  if (!r.error) rafraichir(r.companyId, quoteId);
+  return { error: r.error, message: r.message, aConfirmer: r.aConfirmer };
+}
+
+/** « Ignorer la question » : elle disparaît, rien d'autre ne change (ni version, ni avertissement). */
+export async function ignorerLaQuestion(quoteId: string, input: { version: number; poste: number }): Promise<ResultatDevis> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(String(quoteId))) return { error: "Devis introuvable." };
+  const r = await ecarterQuestion(supabase, quoteId, input?.version, input?.poste);
+  if (!r.error) rafraichir(r.companyId, quoteId);
+  return { error: r.error, message: r.message };
 }

@@ -67,6 +67,29 @@ export function enOption(positions: QuotePosition[], poste: unknown, prix?: unkn
   };
 }
 
+/**
+ * Répondre à la question de l'IA sur un poste : le choix donne la quantité, ou l'article de la bibliothèque (son prix et sa
+ * désignation d'article), ou les deux ; la question disparaît, le poste est marqué corrigé.
+ */
+export function avecReponse(positions: QuotePosition[], poste: unknown, choix: unknown): Issue {
+  const i = lePoste(positions, poste);
+  if (i === null) return { error: "Poste introuvable : rechargez la page." };
+  const p = positions[i];
+  const c = typeof choix === "number" && Number.isInteger(choix) ? p.question?.choix[choix] : undefined;
+  if (!p.question || !c) return { error: "Cette question n'existe plus : rechargez la page." };
+  const quantite = c.quantite ?? p.quantity;
+  const prix = c.article ? c.article.unit_price : p.unit_price;
+  const suivant: QuotePosition = {
+    ...p,
+    quantity: quantite,
+    ...(c.article ? { matched_item_id: c.article.id, item_label: c.article.designation, unit_price: prix } : {}),
+    total: quoteLineTotal(quantite, prix),
+    edited: true,
+  };
+  delete suivant.question;
+  return { positions: positions.map((x, j) => (j === i ? suivant : x)), message: "Réponse enregistrée." };
+}
+
 type Ecriture = { positions?: QuotePosition[]; colonnes?: ColonnesPropres; message: string } | { error: string };
 
 /**
@@ -148,4 +171,35 @@ export function reglerLeDevis(
     },
     confirme,
   );
+}
+
+/**
+ * « Ignorer la question » : elle disparaît, rien d'autre ne change ; ni nouvelle version ni avertissement (le client ne
+ * voit jamais les questions). Seulement la version que l'écran a lue, jamais un devis signé.
+ */
+export async function ecarterQuestion(supabase: SupabaseClient<Database>, quoteId: string, version: unknown, poste: unknown) {
+  if (!Number.isInteger(version)) return { error: "Devis illisible : rechargez la page." };
+  const { data: quote } = await supabase.from("quotes").select("company_id, status, version, positions, accepted_at").eq("id", quoteId).maybeSingle();
+  if (!quote || quote.status !== "done") return { error: "Devis introuvable." };
+  if (estSigne(quote)) return { error: DEVIS_SIGNE };
+  if (quote.version !== version) return { error: DEVIS_CHANGE };
+  const positions = readPositions(quote.positions);
+  const i = lePoste(positions, poste);
+  if (i === null || !positions[i].question) return { error: "Cette question n'existe plus : rechargez la page." };
+  const sans = positions.map((p, j) => {
+    if (j !== i) return p;
+    const { question: _question, ...reste } = p;
+    void _question;
+    return reste;
+  });
+  const { data: saved, error } = await supabase
+    .from("quotes")
+    .update({ positions: sans as unknown as NonNullable<Json> })
+    .eq("id", quoteId)
+    .eq("status", "done")
+    .eq("version", quote.version)
+    .select("id");
+  if (error) return { error: refusDeLaBase(error) ?? "Enregistrement impossible. Réessayez." };
+  if (!saved?.length) return { error: DEVIS_CHANGE };
+  return { message: "Question ignorée.", companyId: quote.company_id };
 }
