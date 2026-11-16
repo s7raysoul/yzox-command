@@ -162,7 +162,9 @@ function lignesDeLExtrait(f: FeuilleApercu): Ligne[] {
   }
   // Les lignes « Fourniture | Pose » trouvées plus bas que l'en-tête (étape 13) : à leur place, entre les postes montrés.
   for (const d of [...(f.lignesDeuxPrix ?? [])].sort((a, b) => a.ligne - b.ligne)) {
-    const ici = out.findIndex((l) => (l.sorte === "poste" || l.sorte === "chapitre") && l.ligne !== null && l.ligne > d.ligne);
+    let ici = out.findIndex((l) => l.sorte === "poste" && l.ligne !== null && l.ligne > d.ligne);
+    // Avant le titre de chapitre qui précède ce poste (le titre est plus bas que la ligne à deux prix).
+    while (ici > 0 && out[ici - 1].sorte === "chapitre") ici--;
     const ligne: Ligne = { sorte: "deuxPrix", ligne: d.ligne, texte: `Plus bas, ligne ${d.ligne} : ${texteDeuxPrix(d)}` };
     if (ici < 0) out.push(ligne);
     else out.splice(ici, 0, ligne);
