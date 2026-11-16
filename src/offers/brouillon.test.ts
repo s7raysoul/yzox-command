@@ -4,6 +4,7 @@ import { confirmerNonConfirmee, ecarterBrouillon, enregistrerBrouillon, renvoyer
 import type { Transport } from "./send";
 import { suivreEtatLu, type EtatLu } from "./etat-lu";
 import { ENVOI_EN_COURS } from "./texte-envoi";
+import { empreinteLettre } from "./empreinte";
 
 // L'éditeur d'une offre et les gestes du bandeau, avec un faux client (base en mémoire) et un faux transport : aucun e-mail
 // ne part jamais d'un test. Une offre marquée « Envoi en cours » ne s'écrit ni ne part par l'éditeur (relecture 6, A1).
@@ -104,7 +105,12 @@ function formulaire(champs: Record<string, string>) {
 
 /** Le formulaire tel que l'éditeur l'envoie : avec le statut et la date d'envoi lus à l'ouverture. */
 function ouvert(l: Ligne, champs: Record<string, string>) {
-  return formulaire({ statut_lu: String(l.status), envoye_le: (l.sent_at as string | null) ?? "", ...champs });
+  return formulaire({ statut_lu: String(l.status), envoye_le: (l.sent_at as string | null) ?? "", contenu_lu: empreinteDe(l), ...champs });
+}
+
+/** L'empreinte que la page donne à l'éditeur (texte, destinataire, façon de partir lus). */
+function empreinteDe(l: Ligne) {
+  return empreinteLettre({ content: l.content, recipient_email: (l.recipient_email as string | null) ?? null, channel: (l.channel as string | null) ?? null });
 }
 
 function transport(): { envoyer: Transport; envois: string[] } {
@@ -209,11 +215,12 @@ test("ancien onglet : l'offre est partie depuis l'ouverture, « Prêt » puis «
   assert.equal(sans.resultat?.error, "Cette offre a changé depuis l'ouverture de cette page : rechargez.");
 });
 
-test("offre retouchée ailleurs entre la lecture et l'écriture : le dernier enregistrement l'emporte ; offre supprimée : on dit qu'elle n'existe plus", async () => {
+test("offre retouchée ailleurs entre la lecture et l'écriture : rien n'est écrasé (lot 4, point 11) ; offre supprimée : on dit qu'elle n'existe plus", async () => {
   const lignes = [offre()];
+  const form = ouvert(lignes[0], { intent: "save", status: "pret", email_subject: "[Essai] Ici" });
   const retouche = fauxClient(lignes, () => Object.assign(lignes[0], { updated_at: "2026-11-15T09:30:00.000Z", content: { email_subject: "[Essai] Ailleurs", email_body: "[Essai] Ailleurs", questions: [] } }));
-  assert.equal((await enregistrerBrouillon(retouche, ID, ouvert(lignes[0], { intent: "save", status: "pret", email_subject: "[Essai] Ici" }))).resultat?.message, "Enregistré.");
-  assert.equal((lignes[0].content as { email_subject: string }).email_subject, "[Essai] Ici");
+  assert.match((await enregistrerBrouillon(retouche, ID, form)).resultat?.error ?? "", /rechargez/);
+  assert.equal((lignes[0].content as { email_subject: string }).email_subject, "[Essai] Ailleurs", "la retouche d'ailleurs reste");
   const disparue = [offre()];
   const client = fauxClient(disparue, () => disparue.splice(0, 1));
   assert.match((await enregistrerBrouillon(client, ID, ouvert(disparue[0], { intent: "save", status: "pret" }))).resultat?.error ?? "", /^Cette offre n'existe plus/);
@@ -233,8 +240,8 @@ test("écarter : seulement un brouillon ouvert, jamais une offre partie entre la
 // l'ouverture et renouvelé par les écritures de l'onglet ; plus la date de modification.
 
 /** Le formulaire tel que l'éditeur l'envoie avec l'état qu'il tient (figé, ou renouvelé par sa dernière écriture). */
-const avecEtat = (lu: EtatLu, champs: Record<string, string>) => formulaire({ statut_lu: lu.statut, envoye_le: lu.envoyeLe ?? "", ...champs });
-const etatDe = (l: Ligne): EtatLu => ({ statut: String(l.status), envoyeLe: (l.sent_at as string | null) ?? null });
+const avecEtat = (lu: EtatLu, champs: Record<string, string>) => formulaire({ statut_lu: lu.statut, envoye_le: lu.envoyeLe ?? "", contenu_lu: lu.empreinte ?? "", ...champs });
+const etatDe = (l: Ligne): EtatLu => ({ statut: String(l.status), envoyeLe: (l.sent_at as string | null) ?? null, empreinte: empreinteDe(l) });
 /** « Responsable » changé dans la colonne de droite : la ligne est modifiée (le déclencheur renouvelle sa date). */
 const responsable = (l: Ligne) => Object.assign(l, { assigned_to: "u-essai", updated_at: "2026-11-15T09:45:00.000Z" });
 const A = { recipient_email: "essai@example.invalid" };
@@ -275,7 +282,7 @@ test("deux enregistrements de suite : passent ; l'état figé suit le statut éc
   const lignes = [offre({ status: "brouillon" })];
   let lu = etatDe(lignes[0]);
   const premier = await enregistrerBrouillon(fauxClient(lignes), ID, avecEtat(lu, { intent: "save", status: "pret", ...A }));
-  assert.deepEqual(premier.resultat?.lu, { statut: "pret", envoyeLe: null });
+  assert.deepEqual(premier.resultat?.lu, { statut: "pret", envoyeLe: null, empreinte: empreinteDe(lignes[0]) }, "l'empreinte rendue est celle de la lettre écrite");
   lu = suivreEtatLu(lu, premier.resultat);
   const second = await enregistrerBrouillon(fauxClient(lignes), ID, avecEtat(lu, { intent: "save", status: "brouillon", ...A }));
   assert.equal(second.resultat?.message, "Enregistré.");
@@ -290,7 +297,7 @@ test("« Valider et envoyer » refusé pour un « [à compléter] », correction
   try {
     const refuse = await enregistrerBrouillon(fauxClient(lignes), ID, avecEtat(lu, { intent: "send", status: "pret", email_body: "[à compléter]", ...A }), { envoyer: t.envoyer });
     assert.match(refuse.resultat?.error ?? "", /^Ce brouillon ne peut plus partir/);
-    assert.deepEqual(refuse.resultat?.lu, { statut: "pret", envoyeLe: null }, "le texte enregistré (statut « Prêt ») est l'état que l'onglet renverra");
+    assert.deepEqual(refuse.resultat?.lu, { statut: "pret", envoyeLe: null, empreinte: empreinteDe(lignes[0]) }, "le texte enregistré (statut « Prêt ») est l'état que l'onglet renverra");
     lu = suivreEtatLu(lu, refuse.resultat);
   } finally {
     pretPourEnvoi = true;
@@ -308,7 +315,7 @@ test("panne du serveur d'envoi (réservation relâchée), puis nouvel essai : pa
   };
   const rate = await enregistrerBrouillon(fauxClient(lignes), ID, avecEtat(lu, { intent: "send", status: "pret", ...A }), { envoyer: panne });
   assert.equal(rate.resultat?.error, "Envoi impossible : serveur injoignable");
-  assert.deepEqual(rate.resultat?.lu, { statut: "pret", envoyeLe: null });
+  assert.deepEqual(rate.resultat?.lu, { statut: "pret", envoyeLe: null, empreinte: empreinteDe(lignes[0]) });
   lu = suivreEtatLu(lu, rate.resultat);
   const t = transport();
   assert.deepEqual((await enregistrerBrouillon(fauxClient(lignes), ID, avecEtat(lu, { intent: "send", status: "pret", ...A }), { envoyer: t.envoyer })).resultat, { message: "Envoyé à essai@example.invalid." });
@@ -422,4 +429,31 @@ test("« Envoyé » marqué à la main : la même règle de relance que tout env
   const prevue = [offre({ projects: projet, next_action_on: addDays(auj, 20) })];
   await enregistrerBrouillon(fauxClient(prevue), ID, ouvert(prevue[0], { status: "envoye" }));
   assert.equal(prevue[0].next_action_on, addDays(auj, 20));
+});
+
+test("ancien éditeur : la lettre complétée par la carte ou dont le destinataire a été corrigé depuis l'ouverture n'est pas remise à l'ancien texte (point 11)", async () => {
+  const { LETTRE_CHANGEE_EDITEUR } = await import("./brouillon");
+  const lignes = [offre({ status: "brouillon", content: { email_subject: "[Essai] Objet", email_body: "Nous sommes [à compléter : raison sociale].", questions: [] } })];
+  const lu = etatDe(lignes[0]);
+  // Le report de la carte écrit la lettre après l'ouverture de l'onglet.
+  Object.assign(lignes[0], { content: { email_subject: "[Essai] Objet", email_body: "Nous sommes [Essai] Lettres SA.", questions: [] }, updated_at: "2026-11-16T09:00:00.000Z" });
+  const r = await enregistrerBrouillon(fauxClient(lignes), ID, avecEtat(lu, { intent: "save", status: "brouillon", email_body: "Nous sommes [à compléter : raison sociale].", ...A }));
+  assert.deepEqual(r.resultat, { error: LETTRE_CHANGEE_EDITEUR });
+  assert.equal((lignes[0].content as { email_body: string }).email_body, "Nous sommes [Essai] Lettres SA.");
+  // Le destinataire corrigé ailleurs : refusé de même.
+  const autres = [offre({ status: "brouillon" })];
+  const lu2 = etatDe(autres[0]);
+  Object.assign(autres[0], { recipient_email: "corrige@example.invalid" });
+  assert.deepEqual((await enregistrerBrouillon(fauxClient(autres), ID, avecEtat(lu2, { intent: "save", status: "brouillon", ...A }))).resultat, { error: LETTRE_CHANGEE_EDITEUR });
+  assert.equal(autres[0].recipient_email, "corrige@example.invalid");
+  // Formulaire sans empreinte (onglet d'avant cette version) : refusé, rien d'écrit.
+  const sans = formulaire({ statut_lu: "brouillon", envoye_le: "", intent: "save", status: "brouillon" });
+  assert.deepEqual((await enregistrerBrouillon(fauxClient(autres), ID, sans)).resultat, { error: LETTRE_CHANGEE_EDITEUR });
+});
+
+test("ancien éditeur : « Responsable », une relance posée ailleurs ne bloquent pas l'enregistrement (l'empreinte ne suit que le texte, le destinataire, le canal)", async () => {
+  const lignes = [offre()];
+  const lu = etatDe(lignes[0]);
+  Object.assign(lignes[0], { assigned_to: "u-essai", next_action_on: "2026-12-01", updated_at: "2026-11-16T10:00:00.000Z" });
+  assert.equal((await enregistrerBrouillon(fauxClient(lignes), ID, avecEtat(lu, { intent: "save", status: "pret", ...A }))).resultat?.message, "Enregistré.");
 });

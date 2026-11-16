@@ -6,7 +6,13 @@
  * l'un des deux : un ancien onglet est refusé. La date de modification n'y entre pas : « Responsable », un enregistrement suivi
  * d'un envoi refusé, une retouche faite ailleurs ne bloquent plus l'éditeur (le dernier enregistrement l'emporte).
  */
-export type EtatLu = { statut: string; envoyeLe: string | null };
+export type EtatLu = {
+  statut: string;
+  envoyeLe: string | null;
+  /** L'empreinte du texte, du destinataire et de la façon de partir lus (src/offers/empreinte.ts) : une lettre complétée ou
+   *  corrigée ailleurs depuis l'ouverture n'est pas écrasée. */
+  empreinte?: string;
+};
 
 /**
  * L'état que l'éditeur renverra au prochain enregistrement : celui lu à l'ouverture de la page, figé (un rafraîchissement venu
