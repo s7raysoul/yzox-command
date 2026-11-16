@@ -3,6 +3,8 @@ import type { Database } from "@/lib/database.types";
 import { shortDate, todayZurich } from "@/lib/format";
 import { refusCourrier } from "./canal";
 import { refusDesCrochets } from "./crochets";
+import { refusCarteAuDepart } from "@/companies/carte-depart";
+import type { FicheCarte } from "@/companies/carte";
 import { dateEncorePrevue, relanceChoisie, relanceProposee } from "./relance";
 import { draftBlockers, type ReadinessRow } from "./readiness";
 import { commonMessageBlocker } from "./send";
@@ -75,6 +77,17 @@ async function refusFenetre(supabase: Client, draftId: string): Promise<string |
 export async function refusDuCourrier(supabase: Client, l: LettreLue | null): Promise<string | null> {
   const r = refus(l);
   if (r || !l) return r ?? "Lettre introuvable.";
+  // L'en-tête et la signature viennent de la carte de l'entreprise : sans adresse, moyen de la joindre, signataire et fonction,
+  // la lettre ne va ni au courrier ni à l'impression (S3).
+  const { data: fiche, error: erreurFiche } = await supabase
+    .from("companies")
+    .select("name, short_name, legal_name, address, base_locality, phone, email, signatory_name, signatory_role, signature, activity_description, cfc_codes, website")
+    .eq("id", l.company_id)
+    .maybeSingle();
+  if (erreurFiche) return "Lecture de la carte de l'entreprise impossible : réessayez.";
+  if (!fiche) return "Entreprise introuvable.";
+  const carte = refusCarteAuDepart(fiche as unknown as FicheCarte, "courrier");
+  if (carte) return carte;
   const fenetre = await refusFenetre(supabase, l.id);
   if (fenetre) return fenetre;
   return commonMessageBlocker(supabase, l.project_id, l.company_id);

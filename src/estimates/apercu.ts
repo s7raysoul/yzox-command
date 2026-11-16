@@ -3,12 +3,23 @@ import { formatQuantity } from "./numbers";
 import type { ColonneLue, EstimatePosition, LectureBordereau } from "./positions";
 
 // L'aperçu du bordereau (lot 4, relecture du 16.11.2026) : ce que l'application a compris du fichier de l'adjudicateur, montré
-// au patron AVANT qu'un prix y soit écrit. L'application propose, le patron confirme : remplirBordereau exige la confirmation de
-// cet aperçu-là (son empreinte) ; si l'aperçu change (autre lecture, autre fichier, autres postes), la confirmation ne vaut plus.
-// Module pur : rien n'est lu ni écrit ailleurs que dans la lecture et les postes gardés avec le chiffrage.
+// au patron AVANT qu'un prix y soit écrit. L'application propose, le patron confirme feuille par feuille ; la confirmation est
+// gardée avec le chiffrage (estimates.confirmation : par feuille, oui ou non, qui, quand ; l'empreinte de l'aperçu confirmé ; la
+// date de la lecture du chiffrage), jamais reçue d'une requête. remplirBordereau la lit telle que la base la garde ; si l'aperçu
+// change (autre lecture, autre fichier, autres postes) ou si le chiffrage est refait, elle ne vaut plus. Module pur.
 
-/** Un poste tel que l'aperçu le montre : numéro, désignation, quantité, unité, et la case qui recevra son prix. */
-export type PosteApercu = { numero: string | null; designation: string; quantite: number; unite: string | null; case: string | null };
+/**
+ * Un poste tel que l'aperçu le montre : numéro, désignation, quantité, unité, la case qui recevra son prix, et la formule du
+ * montant de l'adjudicateur sur sa ligne (« C8*E8 », ou null).
+ */
+export type PosteApercu = {
+  numero: string | null;
+  designation: string;
+  quantite: number;
+  unite: string | null;
+  case: string | null;
+  formuleMontant: string | null;
+};
 
 export type FeuilleApercu = {
   nom: string;
@@ -17,9 +28,12 @@ export type FeuilleApercu = {
   /** La feuille peut recevoir des prix (sinon raison). */
   remplissable: boolean;
   raison: string | null;
-  /** La ligne d'en-tête retenue (1 pour la première) et ses textes, tels qu'ils sont écrits. */
+  /** La ligne d'en-tête retenue (1 pour la première) et ses textes, tels qu'ils sont écrits ; la sous-ligne d'en-tête lue. */
   ligneEntete: number | null;
   entetes: ColonneLue[];
+  sousLigne: ColonneLue[];
+  /** Les montants de l'adjudicateur : des formules, une colonne sans formule, ou pas de colonne de montant. */
+  montants: "formules" | "sans_formule" | "sans_colonne" | null;
   /** La colonne où iront les prix (lettre et en-tête exact). */
   prix: ColonneLue | null;
   position: ColonneLue | null;
@@ -27,10 +41,13 @@ export type FeuilleApercu = {
   quantite: ColonneLue | null;
   unite: ColonneLue | null;
   montant: ColonneLue | null;
-  /** Le nombre de postes, les cinq premiers, les deux derniers (après les cinq premiers). */
+  /** Le nombre de postes, les cinq premiers, le premier de chaque chapitre (en plus), les deux derniers (après les cinq premiers). */
   postes: number;
   premiers: PosteApercu[];
+  chapitres: PosteApercu[];
   derniers: PosteApercu[];
+  /** Deux postes au plus dont le montant ne se calcule pas avec le prix (ligne, numéro, désignation, formule ou montant vide). */
+  fautifs: { ligne: number; numero: string | null; designation: string; formuleMontant: string | null }[];
   douteux: string[];
 };
 
@@ -47,11 +64,68 @@ export type ApercuBordereau = {
 
 /** La réponse du patron pour une feuille : « Oui, c'est la bonne colonne » ou « Non, ce n'est pas ça ». */
 export type ReponseFeuille = "oui" | "non";
+/** Une réponse gardée : la feuille (rang et nom), oui ou non, qui (son identifiant), quand. */
+export type ReponseGardee = { rang: number; nom: string; reponse: ReponseFeuille; par: string | null; le: string };
 /**
- * La confirmation du patron (décision du 16.11.2026, « Oui, je confirme d'abord ») : l'empreinte de l'aperçu qu'il a vu, et sa
- * réponse pour chaque feuille qui peut recevoir des prix (rang de la feuille). Qui et quand seront gardés avec le chiffrage.
+ * La confirmation du patron (décision du 16.11.2026, « Oui, je confirme d'abord »), telle que la base la garde dans
+ * estimates.confirmation : l'empreinte de l'aperçu confirmé, la date de la lecture du chiffrage confirmé (lecture.lue_le ;
+ * un nouveau chiffrage en a une autre), et une réponse par feuille.
  */
-export type ConfirmationApercu = { empreinte: string; feuilles: { rang: number; reponse: ReponseFeuille }[] };
+export type ConfirmationApercu = { version: 1; empreinte: string; lecture_lue_le: string | null; feuilles: ReponseGardee[] };
+
+/** La confirmation gardée, relue sans confiance (jsonb) ; null si elle n'a pas la forme attendue. */
+export function confirmationLue(v: unknown): ConfirmationApercu | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const c = v as Record<string, unknown>;
+  if (c.version !== 1 || typeof c.empreinte !== "string" || !/^[0-9a-f]{64}$/.test(c.empreinte)) return null;
+  if (c.lecture_lue_le !== null && typeof c.lecture_lue_le !== "string") return null;
+  if (!Array.isArray(c.feuilles) || c.feuilles.length > 200) return null;
+  const feuilles: ReponseGardee[] = [];
+  for (const f of c.feuilles) {
+    const r = (f ?? {}) as Record<string, unknown>;
+    if (!Number.isInteger(r.rang) || typeof r.nom !== "string" || (r.reponse !== "oui" && r.reponse !== "non") || typeof r.le !== "string") return null;
+    if (r.par !== null && typeof r.par !== "string") return null;
+    // Une feuille n'a qu'une réponse : deux réponses pour la même feuille, la confirmation n'est pas lisible.
+    if (feuilles.some((x) => x.rang === r.rang)) return null;
+    feuilles.push({ rang: r.rang as number, nom: r.nom, reponse: r.reponse, par: (r.par as string | null) ?? null, le: r.le });
+  }
+  return { version: 1, empreinte: c.empreinte, lecture_lue_le: (c.lecture_lue_le as string | null) ?? null, feuilles };
+}
+
+/** La confirmation vaut-elle pour cet aperçu et cette lecture (même aperçu, même chiffrage) ? */
+export function confirmationValable(c: ConfirmationApercu | null, apercu: ApercuBordereau, lecture: LectureBordereau): c is ConfirmationApercu {
+  return c !== null && c.empreinte === apercu.empreinte && c.lecture_lue_le === (lecture.lue_le ?? null);
+}
+
+/**
+ * La confirmation avec une réponse de plus (ou remplacée, pour cette feuille) : repart de zéro si celle d'avant ne vaut plus
+ * pour cet aperçu et ce chiffrage. null si la feuille ne peut pas recevoir de prix (rien à confirmer).
+ */
+export function avecReponse(
+  avant: ConfirmationApercu | null,
+  apercu: ApercuBordereau,
+  lecture: LectureBordereau,
+  reponse: { rang: number; reponse: ReponseFeuille; par: string | null; le: string },
+): ConfirmationApercu | null {
+  const feuille = apercu.feuilles.find((f) => f.rang === reponse.rang && f.remplissable);
+  if (!feuille) return null;
+  const base = confirmationValable(avant, apercu, lecture) ? avant.feuilles.filter((f) => f.rang !== reponse.rang) : [];
+  return {
+    version: 1,
+    empreinte: apercu.empreinte,
+    lecture_lue_le: lecture.lue_le ?? null,
+    feuilles: [...base, { rang: feuille.rang, nom: feuille.nom, reponse: reponse.reponse, par: reponse.par, le: reponse.le }].sort((a, b) => a.rang - b.rang),
+  };
+}
+
+/** Les feuilles qui peuvent recevoir des prix et attendent encore une réponse (rien n'est rempli tant qu'il en reste). */
+export function feuillesSansReponse(c: ConfirmationApercu | null, apercu: ApercuBordereau, lecture: LectureBordereau): FeuilleApercu[] {
+  const valable = confirmationValable(c, apercu, lecture) ? c : null;
+  return apercu.feuilles.filter((f) => f.remplissable && !valable?.feuilles.some((r) => r.rang === f.rang));
+}
+
+/** Ce que l'aperçu dit, à côté du oui, de la suite (les prix ne font pas partie de ce qui est confirmé). */
+export const PRIX_APRES_LE_OUI = "Les prix que vous corrigez ensuite partent sans nouvelle confirmation : relisez le compte rendu.";
 
 /** Les deux réponses, telles que l'écran les écrit. */
 export const REPONSES: Record<ReponseFeuille, string> = { oui: "Oui, c'est la bonne colonne", non: "Non, ce n'est pas ça" };
@@ -64,11 +138,20 @@ const clip = (t: string, max: number) => (t.length > max ? `${t.slice(0, max - 1
 const nombre = (n: number, un: string, plusieurs: string) => `${n} ${n > 1 ? plusieurs : un}`;
 
 function posteApercu(p: EstimatePosition): PosteApercu {
-  return { numero: p.position, designation: clip(p.designation, DESIGNATION_MAX), quantite: p.quantity, unite: p.unit, case: p.case_prix ?? null };
+  return {
+    numero: p.position,
+    designation: clip(p.designation, DESIGNATION_MAX),
+    quantite: p.quantity,
+    unite: p.unit,
+    case: p.case_prix ?? null,
+    formuleMontant: p.formule_total ?? null,
+  };
 }
 
+const CHAPITRES_MAX = 20;
+
 /** Ce qui est douteux sur une feuille lue, d'après ses postes et ses lignes non chiffrées. */
-function douteuxDe(postes: EstimatePosition[], nonLus: number, lecture: string[]): string[] {
+function douteuxDe(postes: EstimatePosition[], nonLus: number, lecture: string[], montants: FeuilleApercu["montants"], enteteDuPrix: string | null): string[] {
   const compte = (f: (p: EstimatePosition) => boolean) => postes.filter(f).length;
   const valide = compte((p) => p.case_validee === true);
   const verrouillees = compte((p) => p.case_verrouillee === true);
@@ -76,21 +159,48 @@ function douteuxDe(postes: EstimatePosition[], nonLus: number, lecture: string[]
   const remplies = compte((p) => p.etat_case_prix === "nombre" || p.etat_case_prix === "texte" || p.etat_case_prix === "formule");
   const deuxLignes = compte((p) => p.deux_lignes === true);
   const sansUnite = compte((p) => !p.unit);
+  const horsPrix = compte((p) => p.montant_hors_prix === true);
   return [
     ...lecture,
+    ...(montants === "sans_formule" || montants === "sans_colonne"
+      ? [
+          // Ce qu'il faut faire : la case du dernier poste, sous l'en-tête retenu.
+          (() => {
+            const derniere = [...postes].reverse().find((p) => p.case_prix)?.case_prix;
+            return derniere && enteteDuPrix
+              ? `ce fichier ne calcule pas les montants : ouvrez le fichier et vérifiez que la case ${derniere} est bien sous « ${enteteDuPrix} ».`
+              : "ce fichier ne calcule pas les montants : ouvrez le fichier et vérifiez la colonne du prix jusqu'au dernier poste.";
+          })(),
+        ]
+      : []),
+    ...(horsPrix > 0 ? [`${nombre(horsPrix, "poste dont le montant ne se calcule pas", "postes dont le montant ne se calcule pas")} avec la case du prix : jamais rempli${horsPrix > 1 ? "s" : ""}.`] : []),
     ...(valide > 0 ? ["l'adjudicateur limite les valeurs de cette colonne : un prix hors des valeurs permises n'est pas écrit."] : []),
     ...(verrouillees > 0 ? [`${nombre(verrouillees, "case de prix verrouillée", "cases de prix verrouillées")} par l'adjudicateur : laissée${verrouillees > 1 ? "s" : ""} vide${verrouillees > 1 ? "s" : ""}.`] : []),
     ...(masquees > 0 ? [`${nombre(masquees, "case de prix sur une colonne masquée", "cases de prix sur une colonne masquée")} : jamais remplie${masquees > 1 ? "s" : ""}.`] : []),
     ...(remplies > 0 ? [`${nombre(remplies, "case de prix déjà remplie", "cases de prix déjà remplies")} par l'adjudicateur : jamais touchée${remplies > 1 ? "s" : ""}.`] : []),
     ...(deuxLignes > 0 ? [`${nombre(deuxLignes, "poste écrit", "postes écrits")} sur deux lignes : à remplir par vous.`] : []),
-    ...(sansUnite > 0 ? [`${nombre(sansUnite, "poste sans unité", "postes sans unité")} : leur prix n'est pas écrit (l'unité ne peut pas être vérifiée).`] : []),
+    ...(sansUnite > 0
+      ? [`${nombre(sansUnite, "poste sans unité", "postes sans unité")} : le prix de l'article n'y est pas écrit (l'unité ne peut pas être vérifiée) ; un prix que vous saisissez vous-même est écrit, et signalé à vérifier.`]
+      : []),
     ...(nonLus > 0 ? [`${nombre(nonLus, "ligne ne se lit pas", "lignes ne se lisent pas")} comme un poste chiffré : laissée${nonLus > 1 ? "s" : ""} vide${nonLus > 1 ? "s" : ""}, la liste est dans le compte rendu.`] : []),
   ];
 }
 
-/** L'empreinte (sha256) d'un aperçu sans son empreinte. */
+/** Le JSON d'une valeur, ses clés triées à chaque niveau : le même, qu'elle vienne de la mémoire ou d'un jsonb (clés réordonnées). */
+export function jsonCanonique(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map((x) => (x === undefined ? "null" : jsonCanonique(x))).join(",")}]`;
+  if (v && typeof v === "object") {
+    const entrees = Object.entries(v as Record<string, unknown>)
+      .filter(([, x]) => x !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entrees.map(([k, x]) => `${JSON.stringify(k)}:${jsonCanonique(x)}`).join(",")}}`;
+  }
+  return JSON.stringify(v ?? null);
+}
+
+/** L'empreinte (sha256) d'un aperçu sans son empreinte, sur sa forme canonique (clés triées). */
 function empreinteDe(apercu: Omit<ApercuBordereau, "empreinte">): string {
-  return createHash("sha256").update(JSON.stringify(apercu)).digest("hex");
+  return createHash("sha256").update(jsonCanonique(apercu)).digest("hex");
 }
 
 /**
@@ -103,6 +213,10 @@ export function apercuBordereau(lecture: LectureBordereau, postes: readonly Esti
     const siens = postes.filter((p) => p.feuille === f.nom && (p.feuille_rang ?? f.rang) === f.rang);
     const premiers = siens.slice(0, PREMIERS);
     const derniers = siens.slice(Math.max(PREMIERS, siens.length - DERNIERS));
+    // Le premier poste après chaque changement de chapitre (hors des cinq premiers et des deux derniers) : c'est là qu'une
+    // colonne change le plus souvent.
+    const montres = new Set([...premiers, ...derniers]);
+    const chapitres = siens.filter((p, i) => i > 0 && (p.context ?? "") !== (siens[i - 1].context ?? "") && !montres.has(p)).slice(0, CHAPITRES_MAX);
     const nonLus = lecture.nonLus.filter((n) => n.feuille === f.nom && n.feuille_rang === f.rang).length;
     const c = f.colonnes;
     return {
@@ -112,7 +226,9 @@ export function apercuBordereau(lecture: LectureBordereau, postes: readonly Esti
       remplissable: f.lue && f.remplissable === true,
       raison: f.raison,
       ligneEntete: f.entete?.ligne ?? null,
-      entetes: f.entete?.textes ?? [],
+      entetes: (f.entete?.textes ?? []).map((c) => ({ lettre: c.lettre, entete: c.entete })),
+      sousLigne: (f.entete?.sousLigne ?? []).map((c) => ({ lettre: c.lettre, entete: c.entete })),
+      montants: f.montants ?? null,
       prix: c?.prix ?? null,
       position: c?.position ?? null,
       designation: c?.designation ?? null,
@@ -121,8 +237,13 @@ export function apercuBordereau(lecture: LectureBordereau, postes: readonly Esti
       montant: c?.montant ?? null,
       postes: siens.length,
       premiers: premiers.map(posteApercu),
+      chapitres: chapitres.map(posteApercu),
       derniers: derniers.map(posteApercu),
-      douteux: f.lue ? douteuxDe(siens, nonLus, f.douteux ?? []) : [],
+      fautifs: siens
+        .filter((p) => p.montant_hors_prix)
+        .slice(0, 2)
+        .map((p) => ({ ligne: p.row, numero: p.position, designation: clip(p.designation, DESIGNATION_MAX), formuleMontant: p.formule_total ?? null })),
+      douteux: f.lue ? douteuxDe(siens, nonLus, f.douteux ?? [], f.montants ?? null, c?.prix?.entete ?? null) : [],
     };
   });
   const douteux = [
@@ -142,7 +263,7 @@ export function apercuBordereau(lecture: LectureBordereau, postes: readonly Esti
 
 const colonneEnTexte = (c: ColonneLue | null) => (c ? `${c.lettre} « ${c.entete} »` : "—");
 const posteEnTexte = (p: PosteApercu) =>
-  `${p.numero ?? "(sans n°)"} · ${p.designation} · ${formatQuantity(p.quantite)}${p.unite ? ` ${p.unite}` : " (sans unité)"} → ${p.case ?? "aucune case"}`;
+  `${p.numero ?? "(sans n°)"} · ${p.designation} · ${formatQuantity(p.quantite)}${p.unite ? ` ${p.unite}` : " (sans unité)"} → ${p.case ?? "aucune case"}${p.formuleMontant ? ` (montant : =${p.formuleMontant})` : ""}`;
 
 /** L'aperçu en texte, tel que le patron le lit avant de confirmer. */
 export function apercuEnTexte(a: ApercuBordereau): string {
@@ -155,6 +276,7 @@ export function apercuEnTexte(a: ApercuBordereau): string {
     lignes.push(`Feuille « ${f.nom} » : ${nombre(f.postes, "poste", "postes")}${f.remplissable ? "" : ", NE SERA PAS REMPLIE"}`);
     if (f.raison) lignes.push(`  Pourquoi : ${f.raison}`);
     lignes.push(`  En-tête retenu, ligne ${f.ligneEntete} : ${f.entetes.map(colonneEnTexte).join(" · ")}`);
+    if (f.sousLigne.length > 0) lignes.push(`  Sous l'en-tête, ligne ${(f.ligneEntete ?? 0) + 1} : ${f.sousLigne.map(colonneEnTexte).join(" · ")}`);
     lignes.push(
       f.prix && f.remplissable
         ? `  Les prix iront dans la colonne ${colonneEnTexte(f.prix)}. « ${REPONSES.oui} » ou « ${REPONSES.non} » ?`
@@ -164,14 +286,21 @@ export function apercuEnTexte(a: ApercuBordereau): string {
       `  Colonnes reconnues : position ${colonneEnTexte(f.position)}, désignation ${colonneEnTexte(f.designation)}, quantité ${colonneEnTexte(f.quantite)}, unité ${colonneEnTexte(f.unite)}, montant ${colonneEnTexte(f.montant)}.`,
     );
     if (f.premiers.length > 0) lignes.push("  Premiers postes :", ...f.premiers.map((p) => `    ${posteEnTexte(p)}`));
+    if (f.chapitres.length > 0) lignes.push("  Premier poste de chaque chapitre suivant :", ...f.chapitres.map((p) => `    ${posteEnTexte(p)}`));
     if (f.derniers.length > 0) lignes.push("  Derniers postes :", ...f.derniers.map((p) => `    ${posteEnTexte(p)}`));
+    if (f.fautifs.length > 0) {
+      lignes.push(
+        "  Postes dont le montant ne se calcule pas avec le prix :",
+        ...f.fautifs.map((p) => `    ligne ${p.ligne} · ${p.numero ?? "(sans n°)"} · ${p.designation} · ${p.formuleMontant ? `montant : =${p.formuleMontant}` : "montant vide"}`),
+      );
+    }
     if (f.douteux.length > 0) lignes.push("  À vérifier :", ...f.douteux.map((d) => `    – ${d}`));
     lignes.push("");
   }
   if (a.douteux.length > 0) lignes.push("Pour tout le fichier :", ...a.douteux.map((d) => `  – ${d}`), "");
   lignes.push(
     a.remplissable
-      ? "Pour chaque feuille : « Oui, c'est la bonne colonne » ou « Non, ce n'est pas ça » (alors cette feuille n'est pas remplie). Rien n'est rempli sans votre oui."
+      ? `Pour chaque feuille : « Oui, c'est la bonne colonne » ou « Non, ce n'est pas ça » (alors cette feuille n'est pas remplie). Rien n'est rempli sans votre oui. ${PRIX_APRES_LE_OUI}`
       : "Rien ne sera rempli dans ce fichier.",
   );
   return lignes.join("\n");

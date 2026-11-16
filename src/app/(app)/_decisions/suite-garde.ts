@@ -32,9 +32,9 @@ export function texteSuiteGarde(suite: SuiteGarde | null | undefined): string | 
     case "existe":
       return "La lettre existe déjà : elle n'est pas refaite.";
     case "reecrite":
-      return "La lettre existante n'avait jamais été relue : elle est réécrite avec la nouvelle mise en forme.";
+      return "La lettre existante n'avait jamais été modifiée : elle est réécrite avec la nouvelle mise en forme.";
     case "offre_reecrite":
-      return "L'offre existante n'avait jamais été relue : elle est réécrite avec la nouvelle mise en forme.";
+      return "L'offre existante n'avait jamais été modifiée : elle est réécrite avec la nouvelle mise en forme.";
     case "deja_ecrit":
       return "Ces entreprises ont déjà écrit pour ce chantier : aucune nouvelle lettre.";
     case "echec":

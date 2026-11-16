@@ -26,7 +26,7 @@ import { messageAnnulation, messageVisa } from "@/triage/liasses";
 import { decisionPour, type LigneTri } from "@/triage/decisions-lues";
 import { depuisDeLaChaine, lettresDuGarder, planLettres, redactionsEnCours, resumeLettres, type Reprise } from "@/triage/lettres";
 import { suiteDesLettres, texteSuiteGarde, type SuiteGarde } from "../../_decisions/suite-garde";
-import { jamaisTouchee } from "@/offers/reecriture";
+import { entreprisesAReecrire, lancerLesReecritures } from "@/offers/reecriture";
 
 // Décisions du tri des chantiers, une par entreprise (décision du patron, 15.11.2026) : garder, écarter, plus tard, pour les
 // entreprises données, et annuler un geste. Toutes passent par les fonctions de la base (src/triage/gestes.ts : tri_decider,
@@ -210,8 +210,8 @@ export async function keepProject(projectId: string, companyIds: string[], optio
   const notice = await concurrentNotice(supabase, r, user.id);
 
   if (project.kind === "appel_offres") {
-    // Une offre jamais relue de l'ancienne version, déjà là pour l'entreprise : réécrite une fois (décision du 16.11.2026).
-    const reecrites = r.inchange ? 0 : await reecrireLesJamaisRelues(supabase, projectId, ids, user.id);
+    // Une offre jamais modifiée de l'ancienne version, déjà là pour l'entreprise : réécrite une fois (décision du 16.11.2026).
+    const reecrites = r.inchange ? 0 : await reecrireLesJamaisModifiees(supabase, projectId, ids, user.id);
     revalidateTriage(projectId);
     const suite: SuiteGarde = reecrites > 0 ? "offre_reecrite" : "offre";
     return { tender: true, undo, ...portee, suite, message: notice ?? `Gardé : ${reecrites > 0 ? texteSuiteGarde(suite)!.replace(/^L/, "l") : "l'offre est à préparer."}` };
@@ -271,10 +271,9 @@ export async function keepProject(projectId: string, companyIds: string[], optio
       echecs++;
     }
   }
-  // Une lettre jamais relue de l'ancienne version, déjà là pour l'entreprise : réécrite une fois avec la consigne actuelle
+  // Une lettre jamais modifiée de l'ancienne version, déjà là pour l'entreprise : réécrite une fois avec la consigne actuelle
   // (décision du patron du 16.11.2026), par la même tâche de rédaction ; une lettre touchée n'est jamais réécrite.
-  const existantes = ids.filter((id) => plan.get(id) === "existe" && !redigees.has(id));
-  const reecrites = r.inchange || existantes.length === 0 ? 0 : await reecrireLesJamaisRelues(supabase, projectId, existantes, user.id);
+  const reecrites = await reecrireLesJamaisModifiees(supabase, projectId, entreprisesAReecrire(ids, plan, redigees, r.inchange), user.id);
   const resume = suiteDesLettres(resumeLettres(plan, lancees, echecs, Boolean(architecte.data?.email)));
   const suite: SuiteGarde = reecrites > 0 && resume === "existe" ? "reecrite" : resume;
   revalidateTriage(projectId);
@@ -426,30 +425,11 @@ async function lettresDuGeste(supabase: Client, projectId: string, geste: string
   };
 }
 
-/**
- * « Garder » : les lettres et offres de ces entreprises sur ce chantier qui n'ont jamais été touchées et sont de l'ancienne
- * version (jamaisTouchee) sont réécrites, chacune par une tâche « draft » (reecrire, avec la date d'enregistrement lue ici) ;
- * la tâche revérifie tout avant d'écrire. Une lecture manquée : rien n'est lancé. Rend le nombre de réécritures lancées.
- */
-async function reecrireLesJamaisRelues(supabase: Client, projectId: string, companyIds: readonly string[], userId: string): Promise<number> {
+/** « Garder » : les lettres jamais touchées de ces entreprises, réécrites (src/offers/reecriture.ts), sauf rédaction déjà en cours. */
+async function reecrireLesJamaisModifiees(supabase: Client, projectId: string, companyIds: readonly string[], userId: string): Promise<number> {
   if (companyIds.length === 0) return 0;
-  const [{ data, error }, { data: enCours }] = await Promise.all([
-    supabase.from("offer_drafts").select("*").eq("project_id", projectId).in("company_id", [...companyIds]),
-    supabase.from("jobs").select("payload, created_at, started_at").eq("type", "draft").in("status", ["queued", "running"]).eq("payload->>projectId", projectId),
-  ]);
-  if (error) return 0;
-  const redigees = redactionsEnCours(enCours ?? [], Date.now());
-  let n = 0;
-  for (const b of data ?? []) {
-    if (!jamaisTouchee(b) || redigees.has(b.company_id)) continue;
-    try {
-      await startJob("draft", { projectId, companyId: b.company_id, reecrire: true, lu: b.updated_at }, userId);
-      n++;
-    } catch (e) {
-      console.error("Garder : réécriture de la lettre impossible", { projectId, companyId: b.company_id, erreur: (e as Error).message });
-    }
-  }
-  return n;
+  const { data: enCours } = await supabase.from("jobs").select("payload, created_at, started_at").eq("type", "draft").in("status", ["queued", "running"]).eq("payload->>projectId", projectId);
+  return lancerLesReecritures(supabase, projectId, companyIds, (p) => startJob("draft", p, userId), redactionsEnCours(enCours ?? [], Date.now()));
 }
 
 /**

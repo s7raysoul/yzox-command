@@ -75,7 +75,17 @@ export const entete = (r = 1, cols = ["Pos.", "Désignation", "Quantité", "Unit
 export const poste = (r: number, plus = "", designation = `[Essai] Poste ${r}`) =>
   ligne(r, texte(`A${r}`, `1.${r}`) + texte(`B${r}`, designation) + nombre(`C${r}`, 3) + texte(`D${r}`, "m2") + plus);
 
-/** Pour les tests : le patron confirme l'aperçu, « Oui, c'est la bonne colonne » pour chaque feuille qui peut recevoir des prix. */
-export function confirmerTout(apercu: { empreinte: string; feuilles: { rang: number; remplissable: boolean }[] }) {
-  return { empreinte: apercu.empreinte, feuilles: apercu.feuilles.filter((f) => f.remplissable).map((f) => ({ rang: f.rang, reponse: "oui" as const })) };
+/** Pour les tests : le patron confirme l'aperçu, « Oui, c'est la bonne colonne » pour chaque feuille qui peut recevoir des prix,
+ *  comme la base le garderait (estimates.confirmation). */
+export function confirmerTout(
+  apercu: { empreinte: string; feuilles: { rang: number; nom: string; remplissable: boolean }[] },
+  lecture: { lue_le?: string } | null,
+  reponse: (rang: number) => "oui" | "non" = () => "oui",
+) {
+  return {
+    version: 1 as const,
+    empreinte: apercu.empreinte,
+    lecture_lue_le: lecture?.lue_le ?? null,
+    feuilles: apercu.feuilles.filter((f) => f.remplissable).map((f) => ({ rang: f.rang, nom: f.nom, reponse: reponse(f.rang), par: "essai", le: "2026-11-16T10:00:00.000Z" })),
+  };
 }

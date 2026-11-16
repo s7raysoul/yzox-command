@@ -35,7 +35,7 @@ test("lien de messagerie : fabriqué côté serveur, refusé s'il reste un croch
     content,
     recipient_email: "bureau@example.invalid",
     projects: { id: "p1", title: "(Essai) Villa", description: null },
-    companies: { id: "c1", name: "(Essai) Entreprise", legal_name: null, signature: null, signatory_name: null, signatory_role: null, phone: null, website: null },
+    companies: { id: "c1", name: "(Essai) Entreprise", legal_name: null, signature: null, signatory_name: "(Essai) Jean", signatory_role: "Directeur (Essai)", phone: "026 000 00 00", email: "essai@example.invalid", address: null, website: null },
   });
   const client = (d: unknown) =>
     ({

@@ -72,7 +72,8 @@ function fauxClient(brouillons: Ligne[], avantPremiereModif?: () => void) {
 }
 
 const PROJET = { id: "p1", kind: "appel_offres", title: "(Essai) Salle", description: null };
-const ENTREPRISE = { id: "c1", name: "(Essai) Entreprise", signature: null, signatory_name: null };
+// Une carte complète (l'en-tête et la signature viennent d'elle) : sinon la lettre ne part pas (S3).
+const ENTREPRISE = { id: "c1", name: "(Essai) Entreprise", signature: null, signatory_name: "(Essai) Jean", address: "(Essai) Rue de l'Essai 1\n1700 Fribourg", phone: "026 000 00 00", email: "essai@example.invalid", signatory_role: "Directeur (Essai)" };
 const RESERVEE = "2026-11-01T09:00:00.000Z";
 
 function offre(extra: Ligne = {}): Ligne {

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { avecLecture, parsePositionsDuClasseur, type EstimatePosition, type LectureBordereau } from "./positions";
+import { parsePositionsDuClasseur, type EstimatePosition, type LectureBordereau } from "./positions";
 import { readWorkbook } from "./sheet";
 
 // Lire un bordereau pour le chiffrer (lot 4) : les postes de toutes ses feuilles, et la lecture entière, gardée avec le
@@ -27,6 +27,8 @@ export async function lireBordereau(data: Uint8Array, nom: string): Promise<{ po
     tronque: lu.truncated,
     ...(lu.nonLusTronque ? { nonLusTronque: true } : {}),
     ...(lu.coupe ? { coupe: true } : {}),
+    lue_le: new Date().toISOString(),
   };
-  return { positions: lu.positions.length > 0 ? avecLecture(lu.positions, lecture) : [], lecture, skipped: lu.skipped };
+  // La lecture est gardée dans sa colonne (estimates.lecture), plus sur le premier poste (base 20261116170000).
+  return { positions: lu.positions, lecture, skipped: lu.skipped };
 }

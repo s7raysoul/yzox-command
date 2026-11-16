@@ -421,3 +421,106 @@ test("carte complète et lettre au format réel de l'IA (« [Nom du signataire] 
 
 const crochetsDe = (t: string) => passagesACompleter(t).map((m) => m.jeton);
 
+
+test("rel6 : neuf phrases d'un tiers (relecture du 16.11.2026) restent à compléter avec la liste fermée", () => {
+  const t = (champ: "localite" | "email" | "telephone", avant: string) => champCarteDuTrou({ champ_fiche: champ, zone: "corps" }, avant, ["Essai Carrelages"]);
+  for (const [champ, avant] of [
+    ["localite", "Votre fournisseur actuel, établi à "],
+    ["localite", "Notre partenaire carreleur, installé à "],
+    ["localite", "Le sous-traitant retenu, basé à "],
+    ["localite", "Notre bureau d'études partenaire, situé à "],
+    ["localite", "Votre gérant, M. Favre, est basé à "],
+    ["localite", "Notre entreprise a visité votre villa à "],
+    ["email", "Pourriez-vous nous communiquer votre e-mail : "],
+    ["telephone", "Pour toute question : l'architecte au "],
+    ["telephone", "Pour toute question concernant votre dossier, votre notaire au "],
+  ] as const) {
+    assert.equal(t(champ, avant), null, avant);
+  }
+});
+
+// « nous joindre au [téléphone] », « nous appeler au [téléphone] » : le numéro de l'entreprise, quel que soit le sujet de la
+// phrase (décision de l'orchestrateur, confirmée par le relecteur, 16.11.2026).
+test("« Votre voisin souhaite nous joindre au », « Votre locataire peut nous appeler au » : le téléphone de l'entreprise", () => {
+  const t = (avant: string) => champCarteDuTrou({ champ_fiche: "telephone", zone: "corps" }, avant);
+  assert.equal(t("Votre voisin souhaite nous joindre au "), "telephone");
+  assert.equal(t("Votre locataire peut nous appeler au "), "telephone");
+});
+
+// Point 12 (designer, étape 8) : le report de la carte ne touche pas une lettre « jamais touchée » qui sera réécrite au
+// « Garder » (chantier pas gardé pour l'entreprise), ni pendant sa réécriture ; sinon il se fait comme avant.
+function clientGarder(lettre: Record<string, unknown>, { garde, reecriture, vieille = false }: { garde: boolean; reecriture: boolean; vieille?: boolean }) {
+  const tables: Record<string, Record<string, unknown>[]> = {
+    offer_drafts: [lettre],
+    companies: [{ id: "c1", ...CARTE }],
+    project_company_triage: garde ? [{ project_id: "p1", company_id: "c1", decision: "garder", cochees: [] }] : [],
+    jobs: reecriture ? [{ type: "draft", status: "queued", payload: { projectId: "p1", companyId: "c1", reecrire: true }, created_at: new Date(Date.now() - (vieille ? 3600_000 : 60_000)).toISOString(), started_at: null }] : [],
+  };
+  const ecrits: unknown[] = [];
+  return {
+    ecrits,
+    client: {
+      rpc: async () => ({ data: trousDe(lettre.content as OfferContent, CHAMPS), error: null }),
+      from(table: string) {
+        const filtres: ((l: Record<string, unknown>) => boolean)[] = [];
+        let valeurs: Record<string, unknown> | null = null;
+        const champ = (l: Record<string, unknown>, k: string) => (k.startsWith("payload->>") ? (l.payload as Record<string, unknown>)[k.slice(10)] : l[k]);
+        const b = {
+          select: () => b,
+          update: (v: Record<string, unknown>) => ((valeurs = v), b),
+          eq: (k: string, v: unknown) => (filtres.push((l) => champ(l, k) === v), b),
+          in: (k: string, v: unknown[]) => (filtres.push((l) => v.includes(l[k])), b),
+          is: (k: string, v: unknown) => (filtres.push((l) => (l[k] ?? null) === v), b),
+          or: () => b,
+          then: (r: (x: unknown) => unknown) => {
+            const vises = (tables[table] ?? []).filter((l) => filtres.every((f) => f(l)));
+            if (valeurs) {
+              for (const l of vises) {
+                ecrits.push(valeurs);
+                Object.assign(l, valeurs);
+              }
+            }
+            return Promise.resolve({ data: vises.map((l) => ({ ...l })), error: null }).then(r);
+          },
+        };
+        return b;
+      },
+    } as never,
+  };
+}
+const jamaisTouchee = () => ({
+  id: "d1",
+  project_id: "p1",
+  company_id: "c1",
+  kind: "prise_de_contact",
+  status: "brouillon",
+  channel: "email",
+  sent_at: null,
+  send_error: null,
+  content: structuredClone(LETTRE),
+  created_at: "2026-11-10T06:00:00.000000+00:00",
+  updated_at: "2026-11-10T06:00:00.000000+00:00",
+  repris_de_la_carte: [],
+});
+
+test("point 12 : lettre jamais touchée d'un chantier pas gardé → le report ne la touche pas (elle sera réécrite au « Garder »)", async () => {
+  const lettre = jamaisTouchee();
+  const { client, ecrits } = clientGarder(lettre, { garde: false, reecriture: false });
+  const r = await reporterCarteDansLettres(client, { companyId: "c1" });
+  assert.deepEqual([r.total, r.enAttente], [0, [{ draftId: "d1", raison: "a_reecrire_au_garder" }]]);
+  assert.deepEqual(ecrits, []);
+  assert.deepEqual(lettre.content, LETTRE);
+});
+
+test("point 12 : chantier gardé, réécriture en file → le report attend ; gardé sans réécriture, ou lettre déjà touchée → le report se fait", async () => {
+  const enCours = clientGarder(jamaisTouchee(), { garde: true, reecriture: true });
+  const r1 = await reporterCarteDansLettres(enCours.client, { draftId: "d1" });
+  assert.deepEqual([r1.total, r1.enAttente], [0, [{ draftId: "d1", raison: "reecriture_en_cours" }]]);
+  // Une réécriture restée en file plus de 20 minutes (fonction coupée) : le report ne l'attend plus.
+  const bloquee = clientGarder(jamaisTouchee(), { garde: true, reecriture: true, vieille: true });
+  assert.equal((await reporterCarteDansLettres(bloquee.client, { draftId: "d1" })).total, 8);
+  const garde = clientGarder(jamaisTouchee(), { garde: true, reecriture: false });
+  assert.equal((await reporterCarteDansLettres(garde.client, { draftId: "d1" })).total, 8);
+  const touchee = clientGarder({ ...jamaisTouchee(), updated_at: "2026-11-11T08:00:00.000000+00:00" }, { garde: false, reecriture: false });
+  assert.equal((await reporterCarteDansLettres(touchee.client, { companyId: "c1" })).total, 8);
+});

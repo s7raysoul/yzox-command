@@ -37,3 +37,40 @@ test("geocodeLocality : la position seulement si le résultat est la localité s
     globalThis.fetch = avant;
   }
 });
+
+test("rel6 geo : le nom entier de la localité, « St- » = « Saint- », pas un nom contenu dans un autre, pas un autre canton", () => {
+  const cas: [string, string, boolean][] = [
+    ["1213 Petit-Lancy", "Lancy", false],
+    ["1804 Corsier-sur-Vevey", "Vevey", false],
+    ["1884 Villars-sur-Ollon", "Villars", false],
+    ["1635 La Tour-de-Trême", "Bulle", false],
+    ["1880 Bexon", "Bex", false],
+    ["1162 St-Prex", "Saint-Prex", true],
+    ["Saint-Prex (VD)", "St-Prex", true],
+    ["1450 Ste-Croix", "Sainte-Croix", true],
+    ["2300 La Chaux-de-Fonds", "La Chaux de Fonds", true],
+    ["2300 La Chaux-de-Fonds", "Chaux-de-Fonds", true],
+    ["1950 Sion", "Sion VS", true],
+    ["Sion (VS)", "Sion VS", true],
+    ["1000 Lausanne 26", "Lausanne", true],
+    ["1246 Corsier GE", "Corsier VD", false],
+    ["Corsier (GE)", "Corsier", true],
+    ["1630 Bulle", "1630", true],
+    ["1630 Bulle", "1631", false],
+  ];
+  for (const [label, saisie, attendu] of cas) assert.equal(libelleCorrespond(label, saisie), attendu, `${label} / ${saisie}`);
+});
+
+test("tour 8 : un nom bilingue avec une barre vaut pour chacun de ses noms ; un nom traduit sans barre demande le numéro postal", () => {
+  assert.equal(libelleCorrespond("2502 Biel/Bienne", "Bienne"), true);
+  assert.equal(libelleCorrespond("2502 Biel/Bienne", "Biel"), true);
+  assert.equal(libelleCorrespond("Biel/Bienne (BE)", "Bienne"), true);
+  assert.equal(libelleCorrespond("Murten (FR)", "Morat"), false, "« Morat » / « Murten » : sans barre, le numéro postal");
+  assert.equal(libelleCorrespond("3280 Murten", "3280 Morat"), true, "le numéro postal suffit");
+  assert.equal(libelleCorrespond("Biel/Bienne (BE)", "Bienne VD"), false, "pas un autre canton, quand le résultat le dit");
+});
+
+test("M1 : « Biel/Bienne » tapé tel quel correspond au résultat « Biel/Bienne »", () => {
+  assert.equal(libelleCorrespond("Biel/Bienne", "Biel/Bienne"), true);
+  assert.equal(libelleCorrespond("2502 Biel/Bienne", "Biel/Bienne"), true);
+});

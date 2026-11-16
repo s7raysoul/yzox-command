@@ -1,6 +1,6 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { NOM_APPLICATION } from "@/brand/nom";
-import { apercuBordereau, type ConfirmationApercu } from "./apercu";
+import { apercuBordereau, confirmationValable, type ConfirmationApercu } from "./apercu";
 import { empreinteFichier, nomDuFichier } from "./lecture";
 import { normalizeUnit, prixExact } from "./numbers";
 import { texteComparable, type EstimatePosition, type LectureBordereau } from "./positions";
@@ -14,7 +14,9 @@ import { texteComparable, type EstimatePosition, type LectureBordereau } from ".
 // octet. Aucune remarque, aucun nom de l'application dans le fichier rendu : c'est le patron qui le dépose.
 
 /** Une case remplie : le poste, la case, le prix mis, et pourquoi le relire. */
-export type CaseMise = { feuille: string; case: string; position: string | null; designation: string; prix: number; aVerifier: string | null };
+/** Une case remplie : le poste, la case, le prix mis, l'article de la bibliothèque d'où il vient (null : saisi à la main), et
+ *  pourquoi le relire. */
+export type CaseMise = { feuille: string; case: string; position: string | null; designation: string; prix: number; article: string | null; aVerifier: string | null };
 /** Une case laissée vide (jamais zéro), ou déjà remplie par l'adjudicateur, et la raison, en clair. */
 export type CaseVide = { feuille: string; case: string | null; position: string | null; designation: string; raison: string };
 
@@ -29,6 +31,8 @@ export type BordereauRempli = {
   vides: CaseVide[];
   /** Les cases que l'adjudicateur a déjà remplies (une formule, un texte, un nombre) : jamais touchées. */
   dejaRemplies: CaseVide[];
+  /** Les lignes de total (« Sous-total… », « Total intermédiaire ») : jamais remplies, dites à part des cases laissées vides. */
+  lignesDeTotal: CaseVide[];
   /** Les feuilles non lues, ou lues sans pouvoir y mettre de prix : « Feuille « Descriptif » : non lue, en-tête non reconnu. » */
   feuilles: string[];
   /** « 41 prix mis, 5 cases laissées vides, 3 cases déjà remplies par l'adjudicateur, 2 à vérifier ». */
@@ -52,7 +56,7 @@ export const RAISONS = {
   sansReference: "Une feuille du bordereau a des cases sans adresse (fichier produit par un autre logiciel) : il ne se remplit pas sans risque. Servez-vous de la feuille de travail (Aide au chiffrage).",
   relancer: "Relancez le chiffrage de ce bordereau.",
   aConfirmer: "Confirmez d'abord ce que l'application a compris du bordereau (l'aperçu) : rien n'est rempli.",
-  apercuChange: "Ce que l'application a compris du bordereau a changé depuis votre confirmation : relisez l'aperçu et confirmez à nouveau. Rien n'est rempli.",
+  apercuChange: "Ce que l'application a compris du bordereau a changé depuis votre confirmation (ou le chiffrage a été refait) : relisez l'aperçu et confirmez à nouveau. Rien n'est rempli.",
   sansReponse: (feuille: string) => `Répondez pour la feuille « ${feuille} » (« Oui, c'est la bonne colonne » ou « Non, ce n'est pas ça ») : rien n'est rempli.`,
   coupe: "Le bordereau a des cases au-delà de la ligne 20 000 ou de la 60ᵉ colonne : il n'a été lu qu'en partie, rien n'est rempli. Servez-vous de la feuille de travail (Aide au chiffrage).",
   autreFichier: "Ce n'est pas le fichier qui a été chiffré : relancez le chiffrage sur ce fichier.",
@@ -82,9 +86,14 @@ const CASE = {
   tropPetit: "Prix plus petit que 0,0001 : à vérifier et à remplir par vous.",
   feuilleNonRemplie: "Feuille non remplie (la raison est dite avec la feuille) : à remplir par vous.",
   feuilleRefusee: "Vous avez répondu « Non, ce n'est pas ça » pour cette feuille : à remplir par vous.",
+  saisiSansUnite: "Prix saisi à la main : unité non contrôlée.",
+  repris: "Repris d'un chiffrage précédent.",
   validation: "L'adjudicateur limite les valeurs de cette case : ce prix n'y est pas permis, à vérifier et à remplir par vous.",
   validationIllisible: "L'adjudicateur limite les valeurs de cette case d'une façon que l'application ne lit pas : à remplir par vous.",
 } as const;
+/** Le montant de l'adjudicateur ne se calcule pas avec la case du prix (colonne décalée ?) : le prix n'est pas écrit. */
+const montantHorsPrix = (formule: string | null | undefined) =>
+  `Le montant de l'adjudicateur ne se calcule pas avec cette case (${formule ? `formule « =${formule} »` : "montant vide"}) : à remplir par vous.`;
 /** L'unité de l'article de la bibliothèque n'est pas sûrement celle du bordereau : le prix n'est pas écrit. */
 const uniteDifferente = (bordereau: string | null, bibliotheque: string | null | undefined) =>
   `Unité différente : à vérifier (bordereau : ${bordereau?.trim() || "aucune"}, bibliothèque : ${bibliotheque?.trim() || "inconnue"}). À remplir par vous.`;
@@ -464,12 +473,13 @@ function marques(classeur: Classeur): number {
   return Object.values(classeur).reduce((n, data) => n + (Buffer.from(data).toString("latin1").match(re)?.length ?? 0), 0);
 }
 
-function resumer(mis: CaseMise[], vides: CaseVide[], deja: CaseVide[]): string {
+function resumer(mis: CaseMise[], vides: CaseVide[], deja: CaseVide[], totaux: CaseVide[] = []): string {
   const k = mis.filter((m) => m.aVerifier).length;
   return [
     `${mis.length} prix mis`,
     `${vides.length} ${vides.length > 1 ? "cases laissées vides" : "case laissée vide"}`,
     ...(deja.length > 0 ? [`${deja.length} ${deja.length > 1 ? "cases déjà remplies" : "case déjà remplie"} par l'adjudicateur`] : []),
+    ...(totaux.length > 0 ? [`${totaux.length} ${totaux.length > 1 ? "lignes de total, jamais remplies" : "ligne de total, jamais remplie"}`] : []),
     ...(k > 0 ? [`${k} à vérifier`] : []),
   ].join(", ");
 }
@@ -528,6 +538,7 @@ export function remplirBordereau({
     mis: [],
     vides: [],
     dejaRemplies: [],
+    lignesDeTotal: [],
     feuilles: [],
     resume: "Rien n'est rempli.",
     recalcul: false,
@@ -548,11 +559,14 @@ export function remplirBordereau({
   // Le patron a confirmé ce que l'application a compris, et c'est encore cela.
   if (!confirmation) return refus(RAISONS.aConfirmer);
   const apercu = apercuBordereau(lecture, postes);
-  if (confirmation.empreinte !== apercu.empreinte) return refus(RAISONS.apercuChange);
+  // La confirmation gardée vaut pour cet aperçu et ce chiffrage (la même lecture) ; une feuille n'a qu'une réponse.
+  if (!confirmationValable(confirmation, apercu, lecture)) return refus(RAISONS.apercuChange);
+  const reponses = Array.isArray(confirmation.feuilles) ? confirmation.feuilles : [];
+  if (new Set(reponses.map((r) => r.rang)).size !== reponses.length) return refus(RAISONS.apercuChange);
   // Une réponse pour chaque feuille qui peut recevoir des prix ; « Non, ce n'est pas ça » : cette feuille n'est pas remplie.
   const refusees = new Set<string>();
   for (const f of apercu.feuilles.filter((x) => x.remplissable)) {
-    const reponse = (Array.isArray(confirmation.feuilles) ? confirmation.feuilles : []).find((r) => r.rang === f.rang)?.reponse;
+    const reponse = reponses.find((r) => r.rang === f.rang)?.reponse;
     if (reponse !== "oui" && reponse !== "non") return refus(RAISONS.sansReponse(f.nom));
     if (reponse === "non") refusees.add(f.nom);
   }
@@ -664,13 +678,17 @@ export function remplirBordereau({
       continue;
     }
     // L'unité de l'article de la bibliothèque, gardée au rapprochement, doit être celle du bordereau (un prix au m n'est pas un
-    // prix au m2). Un prix saisi à la main l'a été en voyant l'unité du bordereau.
-    if (!p.edited) {
-      const u = normalizeUnit(p.unit);
-      if (!u || u !== normalizeUnit(p.item_unit)) {
-        vide(uniteDifferente(p.unit, p.item_unit));
-        continue;
-      }
+    // prix au m2). Un prix saisi à la main l'a été en voyant l'unité du bordereau : écrit, mais signalé à vérifier.
+    const u = normalizeUnit(p.unit);
+    const uniteSure = Boolean(u) && u === normalizeUnit(p.item_unit);
+    if (!p.edited && !uniteSure) {
+      vide(uniteDifferente(p.unit, p.item_unit));
+      continue;
+    }
+    // Le montant de l'adjudicateur doit se calculer avec la case du prix (sinon la colonne a peut-être changé).
+    if (p.montant_hors_prix) {
+      vide(montantHorsPrix(p.formule_total));
+      continue;
     }
     // L'état noté à la lecture d'abord : seule une case vide se remplit.
     if (p.case_masquee) {
@@ -716,20 +734,39 @@ export function remplirBordereau({
       (refuse.deja ? dejaRemplies : vides).push({ ...base, case: p.case_prix, raison: refuse.raison });
       continue;
     }
-    mis.push({ ...base, case: p.case_prix, prix, aVerifier: prix === 0 ? CASE.zeroSaisi : p.confidence === "moyenne" && !p.edited ? MOYENNE : null });
+    mis.push({
+      ...base,
+      case: p.case_prix,
+      prix,
+      // L'article de la bibliothèque d'où vient le prix ; un prix modifié à la main n'en vient plus.
+      article: p.edited ? null : (p.item_label ?? null),
+      aVerifier:
+        prix === 0
+          ? CASE.zeroSaisi
+          : p.edited && !uniteSure
+            ? CASE.saisiSansUnite
+            : p.prix_repris
+              ? CASE.repris
+              : p.confidence === "moyenne" && !p.edited
+                ? MOYENNE
+                : null,
+    });
   }
-  // Les lignes de poste que la lecture n'a pas chiffrées : laissées vides, ou déjà remplies par l'adjudicateur (formule, valeur).
+  // Les lignes de poste que la lecture n'a pas chiffrées : laissées vides, ou déjà remplies par l'adjudicateur (formule, valeur) ;
+  // les lignes de total à part.
+  const lignesDeTotal: CaseVide[] = [];
   for (const n of lecture.nonLus) {
     const info = feuilles.get(n.feuille);
     const f = info && n.case_prix ? retouche(info.chemin) : null;
     const contenu = f && n.case_prix ? contenuDe(reCase(f.p, n.case_prix).exec(f.xml)?.[0] ?? null, f.p, textes) : "vide";
     const ligne = { feuille: n.feuille, case: n.case_prix, position: n.position, designation: n.designation };
-    if (contenu === "vide") vides.push({ ...ligne, raison: n.raison });
+    if (n.raison.startsWith("Ligne de total")) lignesDeTotal.push({ ...ligne, raison: n.raison });
+    else if (contenu === "vide") vides.push({ ...ligne, raison: n.raison });
     else dejaRemplies.push({ ...ligne, raison: contenu === "formule" ? CASE.formule : CASE.remplie });
   }
 
-  const resume = resumer(mis, vides, dejaRemplies);
-  if (mis.length === 0) return { ...refus(RAISONS.aucun), vides, dejaRemplies, feuilles: feuillesDites, resume };
+  const resume = resumer(mis, vides, dejaRemplies, lignesDeTotal);
+  if (mis.length === 0) return { ...refus(RAISONS.aucun), vides, dejaRemplies, lignesDeTotal, feuilles: feuillesDites, resume };
 
   // 3. Seules les feuilles retouchées et workbook.xml changent ; toutes les autres parties sont reprises telles quelles.
   const touchees = new Set(mis.map((m) => feuilles.get(m.feuille)!.chemin));
@@ -752,6 +789,7 @@ export function remplirBordereau({
     mis,
     vides,
     dejaRemplies,
+    lignesDeTotal,
     feuilles: feuillesDites,
     resume,
     recalcul: wb !== null,

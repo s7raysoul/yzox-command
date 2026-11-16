@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { applyPrices, type EstimatePosition } from "@/estimates/positions";
 import { CHIFFRAGE_REFAIT, lirePrixSaisis } from "@/estimates/saisie";
+import { OFFRE_DEPOSEE_CHIFFRAGE, offreDeposee } from "@/estimates/run";
 import type { Json } from "@/lib/database.types";
 import { requireUser } from "@/lib/auth";
 import { UUID_RE } from "@/lib/validation";
@@ -16,11 +17,13 @@ export async function updateEstimatePrices(estimateId: string, _prev: ActionResu
 
   const { data: estimate } = await supabase
     .from("estimates")
-    .select("project_id, status, positions, updated_at")
+    .select("project_id, company_id, status, positions, updated_at")
     .eq("id", estimateId)
     .maybeSingle();
   if (!estimate) return { error: "Chiffrage introuvable." };
   if (estimate.status !== "done") return { error: "Le chiffrage n'est pas terminé." };
+  // Une offre déposée : son chiffrage ne se modifie plus (la base le refuse aussi, 55000).
+  if (await offreDeposee(supabase, estimate.project_id, estimate.company_id)) return { error: OFFRE_DEPOSEE_CHIFFRAGE };
   const positions = (estimate.positions ?? []) as unknown as EstimatePosition[];
 
   // Champs « price_<feuille>-<ligne> » (vide = position sans prix ; sinon un montant positif en CHF, 4 décimales au plus) et
@@ -35,7 +38,7 @@ export async function updateEstimatePrices(estimateId: string, _prev: ActionResu
     .eq("id", estimateId)
     .eq("updated_at", estimate.updated_at)
     .select("id");
-  if (error) return { error: "Enregistrement impossible." };
+  if (error) return { error: error.code === "55000" ? OFFRE_DEPOSEE_CHIFFRAGE : "Enregistrement impossible." };
   if (!ecrit?.length) return { error: CHIFFRAGE_REFAIT };
 
   revalidatePath(`/projets/${estimate.project_id}`);

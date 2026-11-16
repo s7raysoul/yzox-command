@@ -102,12 +102,15 @@ export async function enregistrerCarte(
   const colonnes: TablesUpdate<"companies"> = { ...lu.colonnes };
   // La zone d'intervention : dite après l'enregistrement, trouvée ou non.
   let zone: string | null = null;
-  if (lu.localite && !fiche.base_locality?.trim()) {
-    const position = await geocoder(lu.localite).catch(() => null);
-    Object.assign(colonnes, { base_locality: lu.localite, base_east: position?.east ?? null, base_north: position?.north ?? null, base_label: position?.label ?? null });
+  // La localité de base est cherchée quand elle est remplie par la carte, et de nouveau à chaque enregistrement tant que sa
+  // position est vide (une recherche manquée n'est jamais définitive).
+  const aChercher = lu.localite && !fiche.base_locality?.trim() ? lu.localite : fiche.base_locality?.trim() && fiche.base_east === null ? fiche.base_locality.trim() : null;
+  if (aChercher) {
+    const position = await geocoder(aChercher).catch(() => null);
+    Object.assign(colonnes, { base_locality: aChercher, base_east: position?.east ?? null, base_north: position?.north ?? null, base_label: position?.label ?? null });
     zone = position
       ? `Zone centrée sur : ${position.label}.`
-      : `« ${lu.localite} » n'a pas été trouvée sur la carte : la zone d'intervention n'est pas calculée (vérifiez l'orthographe de la localité).`;
+      : `« ${aChercher} » n'a pas été trouvée sur la carte : la zone d'intervention n'est pas calculée (vérifiez l'orthographe de la localité, ou saisissez le numéro postal).`;
   }
   if (Object.keys(colonnes).length > 0) {
     const { error: ecrit } = await supabase.from("companies").update(colonnes).eq("id", companyId);

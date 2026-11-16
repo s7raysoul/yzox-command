@@ -8,6 +8,8 @@ import { draftBlockers, trousQuiRetiennent, type DraftBlocker, type ReadinessRow
 import { ENVOI_EN_COURS, envoiEnSuspens, etatEnvoi } from "./texte-envoi";
 import { PAS_PAR_EMAIL } from "./canal";
 import { refusDesCrochets, textesQuiPartent } from "./crochets";
+import { refusCarteAuDepart } from "@/companies/carte-depart";
+import type { FicheCarte } from "@/companies/carte";
 import { dateEncorePrevue, relanceChoisie, relanceProposee } from "./relance";
 
 export { ENVOI_EN_COURS, envoiNonConfirme, etatEnvoi, TEXTE_NON_CONFIRME } from "./texte-envoi";
@@ -178,6 +180,10 @@ export async function sendSavedDraft(
   if (!email) return { error: "Aucune question à envoyer." };
   // Refus de dernier recours : un crochet resté dans ce qui part (ce que l'application ou le patron a écrit, et la signature de
   // la fiche), quoi qu'en dise la base ; jamais sur le titre officiel repris dans l'objet des questions.
+  // Une lettre : le bloc de signature vient de la carte de l'entreprise ; une carte sans signataire, fonction, téléphone ou
+  // e-mail donnerait une signature vide (S3).
+  const carte = draft.kind === "prise_de_contact" ? refusCarteAuDepart(draft.companies as unknown as FicheCarte, "email") : null;
+  if (carte) return { error: carte };
   const crochets = refusDesCrochets(textesQuiPartent(draft.kind, "email", draft.content as unknown as OfferContent), signatureBlock(draft.companies));
   if (crochets) return { error: crochets };
 
