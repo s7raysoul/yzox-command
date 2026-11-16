@@ -190,6 +190,7 @@ export async function sendQuote(
   } catch (e) {
     const message = (e as Error).message;
     await createAdminClient().from("quotes").update({ send_error: message }).eq("id", quote.id);
+    if ((e as { adresseRefusee?: unknown }).adresseRefusee === true) return { error: `${message} Corrigez l'adresse du destinataire.`, written: true };
     return { error: `Envoi impossible : ${message}`, written: true };
   }
 

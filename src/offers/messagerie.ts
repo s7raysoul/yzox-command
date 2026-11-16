@@ -2,9 +2,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { contactMailto } from "@/contacts/content";
 import type { Database } from "@/lib/database.types";
 import { PAS_PAR_EMAIL } from "./canal";
-import { CROCHET_RESTANT, crochetsRestants } from "./crochets";
+import { refusDesCrochets, textesQuiPartent } from "./crochets";
 import type { OfferContent, OfferKind } from "./draft";
-import { outgoingEmail } from "./emails";
+import { outgoingEmail, signatureBlock } from "./emails";
 import { draftSendBlocker } from "./send";
 
 // « Ouverte dans la messagerie le … » (lot 4) : la lettre ouverte dans la messagerie du patron, pas encore dite partie, passe
@@ -51,7 +51,8 @@ export async function lienDeMessagerie(
   if (bloque) return { error: bloque };
   const email = outgoingEmail(d.kind as OfferKind, d.content as unknown as OfferContent, d.projects, d.companies);
   if (!email) return { error: "Aucune question à envoyer." };
-  if (crochetsRestants(email.subject, email.text).length > 0) return { error: CROCHET_RESTANT };
+  const crochets = refusDesCrochets(textesQuiPartent(d.kind, "email", d.content as unknown as OfferContent), signatureBlock(d.companies));
+  if (crochets) return { error: crochets };
   const link = contactMailto(d.recipient_email, email.subject, email.text);
   return { href: link.href, copyText: link.full ? null : email.text };
 }

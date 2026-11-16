@@ -1,0 +1,98 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { ENVOI_EN_COURS } from "@/offers/texte-envoi";
+import { RELANCE_INCERTAINE, confirmFollowUpSent, sendFollowUp } from "./send";
+
+// Relances : réservées avant l'e-mail (lot 4), comme les lettres. Faux client et faux transport : aucun e-mail réel.
+
+type Ligne = Record<string, unknown>;
+const ENTREPRISE = { id: "c1", name: "(Essai) Entreprise", legal_name: null, signature: null, signatory_name: null, signatory_role: null, phone: null, website: null };
+
+function fauxClient(lignes: Ligne[]) {
+  return {
+    from(table: string) {
+      const filtres: ((l: Ligne) => boolean)[] = [];
+      let valeurs: Ligne | null = null;
+      const vises = () => (table === "follow_ups" ? lignes : []).filter((l) => filtres.every((f) => f(l)));
+      const b = {
+        select: () => b,
+        update: (v: Ligne) => ((valeurs = v), b),
+        eq: (k: string, v: unknown) => (filtres.push((l) => l[k] === v), b),
+        maybeSingle: async () => ({ data: vises()[0] ? { ...vises()[0] } : null, error: null }),
+        then: (r: (x: unknown) => unknown) => {
+          const v = vises();
+          if (valeurs) for (const l of v) Object.assign(l, valeurs);
+          return Promise.resolve({ data: v.map((l) => ({ id: l.id })), error: null }).then(r);
+        },
+      };
+      return b;
+    },
+  } as never;
+}
+
+const relance = (plus: Ligne = {}): Ligne => ({
+  id: "f1",
+  status: "a_valider",
+  sent_at: null,
+  send_error: null,
+  subject: "Relance (Essai)",
+  body: "Madame, Monsieur,\n\nNous revenons vers vous.",
+  recipient_email: "bureau@example.invalid",
+  draft_id: "d1",
+  quote_id: null,
+  offer_drafts: { status: "envoye", channel: "email", sent_via: "app", companies: ENTREPRISE },
+  quotes: null,
+  ...plus,
+});
+
+test("relance réservée avant l'e-mail : deux appuis en même temps, un seul e-mail ; la date d'envoi est celle de la réservation", async () => {
+  const lignes = [relance()];
+  let envois = 0;
+  const transport = (async () => {
+    envois++;
+    // Pendant l'envoi, un second appui : la relance n'est plus à valider, rien ne repart.
+    if (envois === 1) assert.deepEqual(await sendFollowUp(fauxClient(lignes), "f1", { envoyer: transport }), { error: "Un envoi de cette relance est déjà en cours : rien n'est reparti." });
+    return "id";
+  }) as never;
+  assert.deepEqual(await sendFollowUp(fauxClient(lignes), "f1", { envoyer: transport }), { message: "Relance envoyée à bureau@example.invalid." });
+  assert.equal(envois, 1);
+  assert.deepEqual([lignes[0].status, lignes[0].send_error, typeof lignes[0].sent_at], ["envoye", null, "string"]);
+});
+
+test("relance : une erreur « avant » la remet à valider avec l'erreur ; « incertaine » garde la marque, puis « Oui, elle est partie » ou « Renvoyer »", async () => {
+  const avant = [relance()];
+  const refuse = (async () => {
+    throw Object.assign(new Error("Invalid login"), { code: "EAUTH", moment: "avant" });
+  }) as never;
+  assert.deepEqual(await sendFollowUp(fauxClient(avant), "f1", { envoyer: refuse }), { error: "Envoi impossible : Invalid login" });
+  assert.deepEqual([avant[0].status, avant[0].sent_at, avant[0].send_error], ["a_valider", null, "Invalid login"]);
+
+  const incertaine = [relance()];
+  const coupe = (async () => {
+    throw Object.assign(new Error("Connection closed"), { code: "ECONNECTION", moment: "incertain" });
+  }) as never;
+  assert.deepEqual(await sendFollowUp(fauxClient(incertaine), "f1", { envoyer: coupe }), { error: RELANCE_INCERTAINE });
+  assert.deepEqual([incertaine[0].status, incertaine[0].send_error], ["envoye", ENVOI_EN_COURS]);
+  // Moins de cinq minutes : ni confirmation, ni renvoi, ni nouvel envoi.
+  assert.match((await confirmFollowUpSent(fauxClient(incertaine), "f1")).error ?? "", /encore en cours/);
+  assert.match((await sendFollowUp(fauxClient(incertaine), "f1", { envoyer: coupe })).error ?? "", /déjà en cours/);
+  // Plus vieille : « Renvoyer » part une fois ; « Oui, elle est partie » note l'envoi à la date de la réservation.
+  incertaine[0].sent_at = new Date(Date.now() - 3600_000).toISOString();
+  let envois = 0;
+  assert.deepEqual(await sendFollowUp(fauxClient(incertaine), "f1", { renvoi: true, envoyer: (async () => void envois++) as never }), { message: "Relance envoyée à bureau@example.invalid." });
+  assert.equal(envois, 1);
+  assert.equal(incertaine[0].send_error, null);
+  const autre = [relance({ status: "envoye", send_error: ENVOI_EN_COURS, sent_at: "2026-11-01T09:00:00.000Z" })];
+  assert.deepEqual(await confirmFollowUpSent(fauxClient(autre), "f1"), { message: "Envoi noté." });
+  assert.deepEqual([autre[0].send_error, autre[0].sent_at], [null, "2026-11-01T09:00:00.000Z"]);
+});
+
+test("relance : adresse refusée par le serveur, la phrase de la relance (pas celle de la lettre)", async () => {
+  const { ADRESSE_REFUSEE } = await import("@/mail/send");
+  const lignes = [relance()];
+  const refuse = (async () => {
+    throw Object.assign(new Error(ADRESSE_REFUSEE), { code: "EENVELOPE", moment: "avant", adresseRefusee: true });
+  }) as never;
+  assert.deepEqual(await sendFollowUp(fauxClient(lignes), "f1", { envoyer: refuse }), { error: `${ADRESSE_REFUSEE} Corrigez l'adresse du destinataire.` });
+  assert.equal(lignes[0].status, "a_valider");
+});

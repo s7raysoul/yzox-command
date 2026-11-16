@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { refusDesCrochets } from "./crochets";
 import { readContactContent } from "@/contacts/content";
 import type { Database } from "@/lib/database.types";
 import { verifierLettresAuCourrier, type LettreLue } from "./courrier";
@@ -107,6 +108,12 @@ export async function lettresDuPdf(
   for (const c of communs) {
     const texte = readContactContent(c.content).cover_letter;
     if (!c.companies || !texte.trim()) continue;
+    // Refus de dernier recours : un crochet resté dans la lettre d'un ancien message commun (« [Nom du signataire] »).
+    const crochets = refusDesCrochets([texte]);
+    if (crochets) {
+      refusees.push({ id: c.id, raison: crochets });
+      continue;
+    }
     sortie.push({ company: c.companies, name: c.recipient_name, address: c.recipient_address, communes: communeDe(c.projects), texte });
   }
   for (const d of parEntreprise) {

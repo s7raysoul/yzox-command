@@ -1,8 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { contactMailto } from "@/contacts/content";
-import { sendFollowUp } from "@/followups/send";
+import { confirmFollowUpSent, sendFollowUp } from "@/followups/send";
 import type { Database } from "@/lib/database.types";
-import { CROCHET_RESTANT, crochetsRestants } from "./crochets";
+import { ACCEPT_LINK_MARKER } from "@/quotes/email";
+import { ecritsDeLaRelance, refusDesCrochets } from "./crochets";
+import { ENVOI_EN_COURS, etatEnvoi } from "./texte-envoi";
 import { signatureBlock } from "./emails";
 
 // Relancer depuis l'écran de la lettre (lot 4) : la relance proposée (follow_ups à valider, écrite par la tâche du matin), puis,
@@ -33,6 +35,11 @@ export type EtatRelance = {
   raison: string | null;
   /** L'envoi n'est pas réglé pour l'entreprise : le lien pour l'ouvrir dans la messagerie (puis « Oui, elle est partie »). */
   lienMessagerie: { href: string; copyText: string | null } | null;
+  /**
+   * Une relance réservée dont l'envoi n'est pas confirmé : « en_cours » (moins de cinq minutes, aucun geste) ou « non_confirme »
+   * (« Oui, elle est partie » : { confirmer } ; « Renvoyer » : { renvoyer }) ; null sinon.
+   */
+  envoiEnSuspens: { id: string; etat: "en_cours" | "non_confirme" } | null;
 };
 
 export const PAS_PAR_EMAIL_RELANCE = "Cette lettre est partie par la poste ou par téléphone : relancez par courrier ou par téléphone, pas par e-mail.";
@@ -54,23 +61,56 @@ export async function relanceDeLaLettre(supabase: Client, draftId: string, envoi
   if (error) return { error: "Lecture de la relance impossible : réessayez." };
   const relance = f ? { id: f.id, objet: f.subject, texte: f.body, destinataire: f.recipient_email, raison: f.reason, proposeeLe: f.created_at } : null;
   let lienMessagerie: EtatRelance["lienMessagerie"] = null;
-  if (relance && parEmail && d.companies && !envoiRegle(d.company_id) && crochetsRestants(relance.objet, relance.texte).length === 0) {
+  if (relance && parEmail && d.companies && !envoiRegle(d.company_id) && !refusDesCrochets(ecritsDeLaRelance(relance.objet, relance.texte, ACCEPT_LINK_MARKER), signatureBlock(d.companies))) {
     // Comme sendFollowUp : le texte, puis la signature de l'entreprise.
     const texte = `${relance.texte}\n\n${signatureBlock(d.companies)}`;
     const lien = contactMailto(relance.destinataire, relance.objet, texte);
     lienMessagerie = { href: lien.href, copyText: lien.full ? null : texte };
   }
-  return { relance, relanceLe: d.next_action_on, parEmail, raison: parEmail ? null : PAS_PAR_EMAIL_RELANCE, lienMessagerie };
+  const { data: suspens } = await supabase
+    .from("follow_ups")
+    .select("id, status, sent_at, send_error")
+    .eq("draft_id", draftId)
+    .eq("status", "envoye")
+    .eq("send_error", ENVOI_EN_COURS)
+    .limit(1)
+    .maybeSingle();
+  const etat = suspens ? etatEnvoi(suspens) : null;
+  const envoiEnSuspens = suspens && etat ? { id: suspens.id, etat } : null;
+  return { relance, relanceLe: d.next_action_on, parEmail, raison: parEmail ? null : PAS_PAR_EMAIL_RELANCE, lienMessagerie, envoiEnSuspens };
 }
 
 /**
- * Envoie la relance proposée de cette lettre, sur un geste confirmé, par sendFollowUp (ses refus valent : déjà partie,
- * écartée, caduque, lettre par la poste, sans destinataire). Refusée aussi quand la relance n'est pas celle de cette lettre ou
- * garde un crochet.
+ * Envoie la relance proposée de cette lettre, sur un geste confirmé, par sendFollowUp (réservée avant l'e-mail ; ses refus
+ * valent : déjà partie, écartée, caduque, lettre par la poste, sans destinataire). Refusée aussi quand la relance n'est pas
+ * celle de cette lettre ou garde un crochet. « renvoyer » / « confirmer » : une relance dont l'envoi n'est pas confirmé.
  */
-export async function envoyerRelanceDeLaLettre(supabase: Client, draftId: string, followUpId: string): Promise<{ error?: string; message?: string }> {
-  const { data: f } = await supabase.from("follow_ups").select("id, draft_id, subject, body, status").eq("id", followUpId).maybeSingle();
+export async function envoyerRelanceDeLaLettre(
+  supabase: Client,
+  draftId: string,
+  followUpId: string,
+  geste: "envoyer" | "renvoyer" | "confirmer" = "envoyer",
+): Promise<{ error?: string; message?: string }> {
+  const { data: f } = await supabase.from("follow_ups").select("id, draft_id").eq("id", followUpId).maybeSingle();
   if (!f || f.draft_id !== draftId) return { error: "Relance introuvable." };
-  if (crochetsRestants(f.subject, f.body).length > 0) return { error: CROCHET_RESTANT };
-  return sendFollowUp(supabase, followUpId);
+  // « Oui, elle est partie » : rien ne part.
+  if (geste === "confirmer") return confirmFollowUpSent(supabase, followUpId);
+  const crochets = await refusCrochetsDeLaRelance(supabase, followUpId);
+  if (crochets) return { error: crochets };
+  return sendFollowUp(supabase, followUpId, { renvoi: geste === "renvoyer" });
+}
+
+/**
+ * Le refus des crochets pour une relance (lettre ou devis) : son objet, son texte (sans le repère du lien d'acceptation) et la
+ * signature de la fiche de l'entreprise, ce que sendFollowUp enverrait ; null : rien ne s'y oppose.
+ */
+export async function refusCrochetsDeLaRelance(supabase: Client, followUpId: string): Promise<string | null> {
+  const { data: f } = await supabase
+    .from("follow_ups")
+    .select("subject, body, offer_drafts(companies(*)), quotes(companies(*))")
+    .eq("id", followUpId)
+    .maybeSingle();
+  if (!f) return null;
+  const company = f.offer_drafts?.companies ?? f.quotes?.companies ?? null;
+  return refusDesCrochets(ecritsDeLaRelance(f.subject, f.body, ACCEPT_LINK_MARKER), company ? signatureBlock(company) : null);
 }

@@ -522,7 +522,9 @@ test("textes : messages communs prêts sans trou, courrier, relances et document
   assert.equal(messageSansTrou("email", net), true);
   assert.equal(messageSansTrou("courrier", net), false);
   assert.equal(messageSansTrou("courrier", troue), true);
-  assert.equal(messageSansTrou("telephone", { call_script: "Bonjour [nom du chantier]" }), true);
+  // Tout crochet compte (migration 20261116160000), sauf « [Essai] », « [sic] » et une référence chiffrée.
+  assert.equal(messageSansTrou("telephone", { call_script: "Bonjour [nom du chantier]" }), false);
+  assert.equal(messageSansTrou("telephone", { call_script: "Bonjour, voir note [1]" }), true);
   assert.equal(messageSansTrou("telephone", { call_script: "Bonjour [a completer]" }), false);
   assert.equal(messageSansTrou("telephone", { call_script: "Bonjour [à compléter]" }), false);
   const messages = [

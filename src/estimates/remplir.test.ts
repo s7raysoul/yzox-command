@@ -5,7 +5,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { NOM_APPLICATION } from "@/brand/nom";
 import { bordereauDEssai, classeurXml, entete, feuilleXml, ligne, nombre, poste, texte } from "./bordereau-essai";
 import { empreinteFichier, lireBordereau } from "./lecture";
-import { lectureDu, type EstimatePosition, type LectureBordereau } from "./positions";
+import { colonnesDePrix, lectureDu, type EstimatePosition, type LectureBordereau } from "./positions";
 import { CONSEIL, RAISONS, remplirBordereau } from "./remplir";
 
 // Remplir le bordereau de l'adjudicateur (lot 4) : seulement le fichier chiffré, seulement des lignes revérifiées, seulement
@@ -178,19 +178,22 @@ test("S1 (T5, T20, T21) : quantités illisibles, feuille non reconnue, récapitu
   assert.deepEqual([coupe.fichier, coupe.raison], [null, RAISONS.tronque]);
 });
 
-test("S2 (T10) : un prix à 0 ou arrondi à 0 laisse la case vide ; à 0 saisi par le patron, il est mis et signalé", async () => {
-  const f = une(feuilleXml(entete() + poste(2) + poste(3) + poste(4) + poste(5) + poste(6)));
-  const valeurs = [0, 0.004, 1e21, 12.345, 0];
+test("S2 (T10), A4 : un prix à 0 laisse la case vide ; le prix exact (jusqu'à 4 décimales) est écrit ; à 0 saisi par le patron, il est mis et signalé", async () => {
+  const f = une(feuilleXml(entete() + poste(2) + poste(3) + poste(4) + poste(5) + poste(6) + poste(7) + poste(8)));
+  const valeurs = [0, 0.004, 1e21, 12.345, 0, 0.024, 0.00004];
   const r = await remplir(f, (p) => ({ unit_price: valeurs[p.row - 2], confidence: "haute", ...(p.row === 6 ? { edited: true } : {}) }));
   assert.deepEqual(r.mis.map((m) => [m.case, m.prix, m.aVerifier]), [
-    ["E5", 12.35, null],
+    ["E3", 0.004, null],
+    ["E5", 12.345, null],
     ["E6", 0, "Prix à 0 saisi par vous."],
+    ["E7", 0.024, null],
   ]);
   assert.deepEqual(r.vides.map((v) => [v.case, v.raison]), [
     ["E2", "Sans prix : à chiffrer par vous."],
-    ["E3", "Sans prix : à chiffrer par vous."],
     ["E4", "Prix hors limites : à vérifier et à remplir par vous."],
+    ["E8", "Prix plus petit que 0,0001 : à vérifier et à remplir par vous."],
   ]);
+  assert.equal(caseXml(r.fichier!, "E7"), '<c r="E7"><v>0.024</v></c>', "jamais arrondi au centime");
   assert.equal(caseXml(r.fichier!, "E2"), undefined, "jamais <v>0</v> pour un prix de la bibliothèque");
 });
 
@@ -222,7 +225,9 @@ test("S4 (T3, T4) : jamais un total pour le prix unitaire ; deux colonnes candid
   assert.deepEqual([(await colonne(["Pos.", "Désignation", "Qté", "Unité", "P.U.", "Prix tot."])).prix, (await colonne(["Pos.", "Désignation", "Qté", "Unité", "P.U.", "Prix tot."])).montant], ["E2", "F2"]);
   assert.deepEqual((await colonne(["Pos.", "Désignation", "Qté", "Unité", "Prix", "Prix tot."])).prix, "E2");
   assert.deepEqual((await colonne(["Pos.", "Désignation", "Qté", "Unité", "Prix CHF", "Rabais", "Prix net"])).prix, "E2");
-  assert.deepEqual((await colonne(["Pos", "Bezeichnung", "Menge", "Einheit", "EP", "GP"])).prix, "E2");
+  // « EP » seul (épaisseur ? Einheitspreis ?) : dans le doute, aucune colonne ; « E.P. » est le prix unitaire.
+  assert.deepEqual((await colonne(["Pos", "Bezeichnung", "Menge", "Einheit", "EP", "GP"])).prix, null);
+  assert.deepEqual((await colonne(["Pos", "Bezeichnung", "Menge", "Einheit", "E.P.", "G.P."])).prix, "E2");
   assert.equal((await colonne(["Pos.", "Désignation", "Qté", "Unité", "Prix tot."])).prix, null, "un total seul n'est jamais le prix unitaire");
   const deux = await colonne(["Pos.", "Désignation", "Qté", "Unité", "Prix unitaire variante", "Prix unitaire"]);
   assert.equal(deux.prix, null);
@@ -399,4 +404,82 @@ test("1 500 postes : rempli d'un coup, en un temps raisonnable", async () => {
   const r = remplirBordereau({ fichier: f, nom: "serie.xlsx", postes, lecture });
   assert.equal(r.mis.length, 1500);
   assert.ok(Date.now() - t0 < 20_000, `${Date.now() - t0} ms`);
+});
+
+// Relecture du 16.11.2026, quatrième tour (rel4 : R1 à R14).
+const P = (r: number, pos: string, des: string, q: string | number, u: string, plus = "") =>
+  ligne(r, texte(`A${r}`, pos) + texte(`B${r}`, des) + (typeof q === "number" ? nombre(`C${r}`, q) : q ? texte(`C${r}`, q) : "") + (u ? texte(`D${r}`, u) : "") + plus);
+
+test("A1 (R2, R3, R14) : le prix n'est jamais écrit dans l'unité, l'épaisseur ou un poids unitaire", async () => {
+  const r2 = await remplir(une(feuilleXml(entete(1, ["Pos.", "Désignation", "Quantité", "Unit.", "Prix", "Montant"]) + P(2, "1.1", "(Essai) Installation", "fft", "") + P(3, "1.2", "(Essai) Chape", 10, "m2"))));
+  assert.deepEqual(r2.mis.map((m) => m.case), ["E2", "E3"]);
+  const r3 = await remplir(une(feuilleXml(entete(1, ["Pos.", "Désignation", "Ep.", "Quantité", "Unité", "Prix", "Montant"]) + ligne(2, texte("A2", "1.1") + texte("B2", "(Essai) Isolation") + nombre("D2", 10) + texte("E2", "m2")))));
+  assert.deepEqual(r3.mis.map((m) => m.case), ["F2"]);
+  const r14 = await remplir(une(feuilleXml(entete(1, ["Pos.", "Désignation", "Quantité", "Unité", "Poids unitaire", "Prix", "Montant"]) + ligne(2, texte("A2", "211.1") + texte("B2", "(Essai) Armature") + nombre("C2", 1200) + texte("D2", "kg")))), () => ({ unit_price: 2.4, confidence: "haute" }));
+  assert.deepEqual(r14.mis.map((m) => [m.case, m.prix]), [["F2", 2.4]]);
+  for (const [cols, attendu] of [
+    [["Unité", "Prix"], 3],
+    [["Unit", "Prix"], 3],
+    [["Ep. mm", "Prix"], 3],
+    [["Poids unitaire (kg)", "Prix"], 3],
+    [["Surface unitaire", "Prix"], 3],
+    [["P.U. HT"], 2],
+    [["Prix unitaire CHF"], 2],
+    [["Prix (CHF/u)"], 2],
+    [["Px unit."], null],
+    [["CHF/unité"], null],
+    [["Preis"], null],
+    [["Montant unitaire"], null],
+  ] as [string[], number | null][]) {
+    const entetes = ["Désignation", "Quantité", ...cols];
+    assert.equal(colonnesDePrix(entetes, [0, 1, ...(cols[0] === "Unité" || cols[0] === "Unit" ? [2] : [])]).prix, attendu, cols.join(" | "));
+  }
+  // Bon sens au remplissage : une colonne visée pleine d'unités est refusée, même si la lecture l'avait prise.
+  const f = une(feuilleXml(entete() + P(2, "1.1", "(Essai) Chape", 3, "m2", texte("E2", "m2"))));
+  const { postes, lecture } = await chiffrer(f);
+  const r = remplirBordereau({ fichier: f, nom: "serie.xlsx", postes: postes.map((p) => ({ ...p, etat_case_prix: "vide" as const })), lecture });
+  assert.deepEqual([r.fichier, r.raison], [null, RAISONS.colonneDUnites]);
+});
+
+test("A2, A3, A5 (R1, R5, R10, R11, R12) : aucun poste ne disparaît ; formules et erreurs de l'adjudicateur jamais comptées vides ni écrasées", async () => {
+  const r1 = await remplir(une(feuilleXml(entete() + P(2, "271.101", "Montant métallique CW 50", 120, "m") + P(3, "271.102", "Report de cote (essai)", 1, "pce") + P(4, "271.103", "Total des raccords (essai)", 5, "pce") + ligne(5, texte("B5", "Total CFC 271")))));
+  assert.deepEqual(r1.mis.map((m) => m.case), ["E2", "E3", "E4"], "un poste qui commence par « Montant », « Report », « Total »");
+  const r5 = await remplir(une(feuilleXml(entete() + P(2, "1.1", "(Essai) Chape", 3, "m2") + P(3, "12", "(Essai) Joint selon besoin", "", "m") + P(4, "3a", "(Essai) Variante", "", "m2"))));
+  assert.deepEqual(r5.vides.map((v) => [v.case, v.raison]), [
+    ["E3", "Sans quantité (« p.m. ») : à chiffrer par vous."],
+    ["E4", "Sans quantité (« p.m. ») : à chiffrer par vous."],
+  ]);
+  const r10 = await remplir(une(feuilleXml(entete() + P(2, "1.1", "(Essai) A", 3, "m2") + P(3, "1.2", "(Essai) B", "", "m2", '<c r="E3"><f>0</f><v>0</v></c>') + P(4, "1.3", "(Essai) C", 2, "m2", texte("E4", "inclus")) + P(5, "1.4", "(Essai) D", "selon besoin", "m2", '<c r="E5"><f>1+1</f><v>2</v></c>'))));
+  assert.deepEqual(r10.vides, [], "aucune formule comptée « laissée vide »");
+  assert.deepEqual(r10.dejaRemplies.map((v) => [v.case, v.raison]).sort(), [
+    ["E3", "La case contient une formule de l'adjudicateur."],
+    ["E4", "La case contient déjà une valeur de l'adjudicateur."],
+    ["E5", "La case contient une formule de l'adjudicateur."],
+  ]);
+  const r11 = await remplir(une(feuilleXml(entete() + P(2, "1.1", "(Essai) A", 3, "m2", '<c r="E2" t="e"><v>#N/A</v></c>'))));
+  assert.deepEqual([r11.fichier, r11.dejaRemplies.map((v) => v.case)], [null, ["E2"]], "une erreur tapée à la main n'est pas une case vide");
+  const r12 = await remplir(une(feuilleXml(entete() + P(2, "1.1", "(Essai) Moins-value", -2, "m2") + P(3, "1.2", "(Essai) Forfait", "1 forfait", "") + P(4, "1.3", "(Essai) Ens", "ens.", "") + P(5, "1.4", "(Essai) Divers et imprévus", 5, "%"))));
+  assert.deepEqual(r12.mis.map((m) => m.case), ["E3", "E4"]);
+  assert.deepEqual(r12.vides.map((v) => [v.case, v.raison]), [
+    ["E2", "Quantité négative (moins-value) : à chiffrer par vous."],
+    ["E5", "Poste en pourcentage : à chiffrer par vous."],
+  ]);
+});
+
+test("A5 (R6, R7, R8, R9, R13) : rPh, <si/>, typographie, formule de désignation, deux feuilles identiques ; liste des lignes non lues bornée", async () => {
+  const sst = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="3" uniqueCount="3"><si/><si><r><t>(Essai) Chape </t></r><r><rPr><b/></rPr><t>ciment</t></r><rPh sb="0" eb="1"><t>XX</t></rPh></si><si><t>m2</t></si></sst>`;
+  const r8 = await remplir(une(feuilleXml(entete() + ligne(2, texte("A2", "1.1") + '<c r="B2" t="s"><v>1</v></c>' + nombre("C2", 3) + '<c r="D2" t="s"><v>2</v></c>' + '<c r="E2" t="s"><v>0</v></c>')), { sst }));
+  assert.deepEqual([r8.raison, r8.mis.map((m) => m.case)], [null, ["E2"]], "l'annotation phonétique ne fait pas refuser le fichier ; <si/> est une case vide");
+  const r6 = await remplir(une(feuilleXml(entete() + ligne(2, '<c r="A2"><v>281.1</v></c>' + texte("B2", "(Essai) Chape") + nombre("C2", 3) + texte("D2", "m2")) + ligne(3, '<c r="A3"><v>281.10000000000002</v></c>' + texte("B3", "(Essai) Chape b") + nombre("C3", 3) + texte("D3", "m2")))));
+  assert.deepEqual(r6.mis.map((m) => m.case), ["E2", "E3"]);
+  const r7 = await remplir(une(feuilleXml(entete() + ligne(2, texte("A2", "1.1") + '<c r="B2" t="inlineStr"><is><t xml:space="preserve">(Essai) Pose d’un  joint&#10;souple : l&apos;ouvrage _x000D_ fin</t></is></c>' + nombre("C2", 3) + texte("D2", "m2")))));
+  assert.deepEqual(r7.mis.map((m) => m.case), ["E2"]);
+  const r9 = await remplir(une(feuilleXml(entete() + ligne(2, texte("A2", "1.1") + '<c r="B2" t="str"><f>"(Essai) "&amp;"Chape"</f><v>(Essai) Chape</v></c>' + nombre("C2", 3) + texte("D2", "m2")))));
+  assert.deepEqual(r9.mis.map((m) => m.case), ["E2"]);
+  const s = feuilleXml(entete() + P(2, "1.1", "(Essai) Chape", 3, "m2"));
+  const r13 = await remplir(classeurXml([{ nom: "Lot A", fichier: "sheet1.xml", xml: s }, { nom: "Lot B", fichier: "sheet2.xml", xml: s }]), (p) => ({ unit_price: p.feuille === "Lot A" ? 11 : 22, confidence: "haute" }));
+  assert.deepEqual(r13.mis.map((m) => `${m.feuille}!${m.case}=${m.prix}`), ["Lot A!E2=11", "Lot B!E2=22"]);
+  // Plus de MAX_NON_LUS lignes non lues : refus clair.
+  const { postes, lecture } = await chiffrer(une(feuilleXml(entete() + P(2, "1.1", "(Essai) Chape", 3, "m2"))));
+  assert.equal(remplirBordereau({ fichier: une(feuilleXml(entete() + P(2, "1.1", "(Essai) Chape", 3, "m2"))), nom: "serie.xlsx", postes, lecture: { ...lecture, nonLusTronque: true } }).raison, RAISONS.nonLusTronque);
 });

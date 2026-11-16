@@ -162,3 +162,15 @@ function withDrafts(client: never, drafts: Record<string, unknown>[]) {
     },
   } as never;
 }
+
+test("carte complète : téléphone, e-mail, signataire, fonction et localité ; la raison sociale et l'adresse, à part, pour la poste", async () => {
+  const pleine = { ...entreprise(A, "[Essai] A"), phone: "026 000 00 00", email: "a@example.invalid", signatory_name: "[Essai] Jean", signatory_role: "Directeur", base_locality: "Bulle" };
+  const e = await etatCarte(fauxClient([pleine]).client, A);
+  assert.deepEqual([e?.complete, e?.essentiels, e?.pourLaPoste], [true, [], ["legal_name", "address", "npa_localite"]]);
+  const sansFonction = await etatCarte(fauxClient([{ ...pleine, signatory_role: null }]).client, A);
+  assert.deepEqual([sansFonction?.complete, sansFonction?.essentiels], [false, ["fonction"]]);
+  const vide = await etatCarte(fauxClient([entreprise(A, "[Essai] A")]).client, A);
+  assert.deepEqual(vide?.essentiels, ["telephone", "email", "signataire", "fonction", "localite"]);
+  const postale = await etatCarte(fauxClient([{ ...pleine, legal_name: "[Essai] A SA", address: "Rue de l'Essai 1\n1630 Bulle" }]).client, A);
+  assert.deepEqual(postale?.pourLaPoste, []);
+});

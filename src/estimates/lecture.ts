@@ -25,6 +25,7 @@ export async function lireBordereau(data: Uint8Array, nom: string): Promise<{ po
     feuilles: lu.feuilles,
     nonLus: lu.nonLus,
     tronque: lu.truncated,
+    ...(lu.nonLusTronque ? { nonLusTronque: true } : {}),
   };
   return { positions: lu.positions.length > 0 ? avecLecture(lu.positions, lecture) : [], lecture, skipped: lu.skipped };
 }

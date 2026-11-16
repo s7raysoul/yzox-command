@@ -7,6 +7,7 @@ import { sendCompanyEmail } from "@/mail/send";
 import { signatureBlock } from "@/offers/emails";
 import { fillAcceptLink } from "@/quotes/email";
 import { followUpAcceptUrl } from "@/quotes/signals";
+import { ENVOI_EN_COURS, etatEnvoi } from "@/offers/texte-envoi";
 
 /** Jours entre une relance envoyée et la prochaine action de son envoi ou de son devis. */
 const AFTER_FOLLOWUP_DAYS = 7;
@@ -15,7 +16,7 @@ async function readFollowUp(supabase: SupabaseClient<Database>, followUpId: stri
   const { data } = await supabase
     .from("follow_ups")
     .select(
-      "status, subject, body, recipient_email, draft_id, quote_id, offer_drafts(status, channel, sent_via, companies(*)), quotes(sent_at, outcome, replied_at, companies(*))",
+      "status, sent_at, send_error, subject, body, recipient_email, draft_id, quote_id, offer_drafts(status, channel, sent_via, companies(*)), quotes(sent_at, outcome, replied_at, companies(*))",
     )
     .eq("id", followUpId)
     .maybeSingle();
@@ -45,19 +46,22 @@ function followUpBlocker(followUp: Awaited<ReturnType<typeof readFollowUp>>) {
 /**
  * Écritures d'une relance partie : statut « envoyée », puis le suivi reprend une semaine plus tard (colonne de suivi
  * modifiable par l'équipe, devis compris). onlyPending : seulement si elle est encore à valider (envoi noté depuis la
- * messagerie, qu'un second toucher ne note pas deux fois). Renvoie la prochaine action, ou null si rien n'a changé.
+ * messagerie, qu'un second toucher ne note pas deux fois) ; reserveLe : seulement notre réservation (sa date, sa marque), dont
+ * la date reste celle de l'envoi. Renvoie la prochaine action, ou null si rien n'a changé.
  */
 async function recordSent(
   supabase: SupabaseClient<Database>,
   followUpId: string,
   followUp: { draft_id: string | null; quote_id: string | null },
   onlyPending: boolean,
+  reserveLe?: string,
 ) {
   const update = supabase
     .from("follow_ups")
-    .update({ status: "envoye", sent_at: new Date().toISOString(), send_error: null })
+    .update({ status: "envoye", sent_at: reserveLe ?? new Date().toISOString(), send_error: null })
     .eq("id", followUpId);
-  const { data, error } = await (onlyPending ? update.eq("status", "a_valider") : update).select("id");
+  const filtre = reserveLe ? update.eq("sent_at", reserveLe).eq("send_error", ENVOI_EN_COURS) : onlyPending ? update.eq("status", "a_valider") : update;
+  const { data, error } = await filtre.select("id");
   if (error || !data?.length) return null;
   const next_action_on = addDays(todayZurich(), AFTER_FOLLOWUP_DAYS);
   if (followUp.draft_id) await supabase.from("offer_drafts").update({ next_action_on }).eq("id", followUp.draft_id);
@@ -65,32 +69,86 @@ async function recordSent(
   return next_action_on;
 }
 
-/** Envoie une relance telle qu'elle est enregistrée, depuis l'adresse de l'entreprise, puis la marque comme envoyée. */
+/** Erreur du serveur d'envoi après qu'il a peut-être reçu la relance : la marque reste, le patron vérifie avant de renvoyer. */
+export const RELANCE_INCERTAINE =
+  "Le serveur d'envoi a répondu une erreur après avoir peut-être reçu la relance : vérifiez la copie dans votre boîte, puis répondez « Oui, elle est partie » ou « Renvoyer ». Rien n'est reparti.";
+
+/**
+ * Envoie une relance telle qu'elle est enregistrée, depuis l'adresse de l'entreprise, puis la marque comme envoyée. Elle est
+ * réservée avant l'e-mail, comme une lettre (src/offers/send.ts) : « envoyée », datée, avec la marque « Envoi en cours »,
+ * seulement si elle est encore à valider (deux appuis en même temps : un seul e-mail). Une erreur « avant » (rien n'a pu
+ * partir) la remet à valider, avec l'erreur ; une erreur « incertaine » garde la marque (« Envoi non confirmé » : « Oui, elle
+ * est partie » ou « Renvoyer »). renvoi : « Renvoyer » une relance dont l'envoi n'a jamais été confirmé (plus de cinq minutes).
+ */
 export async function sendFollowUp(
   supabase: SupabaseClient<Database>,
   followUpId: string,
+  {
+    renvoi = false,
+    envoyer = sendCompanyEmail,
+  }: { renvoi?: boolean; /** Le transport de l'e-mail ; les tests en passent un faux, jamais un envoi réel. */ envoyer?: typeof sendCompanyEmail } = {},
 ): Promise<{ error?: string; message?: string }> {
   const followUp = await readFollowUp(supabase, followUpId);
-  const blocker = followUpBlocker(followUp);
+  const lu = followUp;
+  const etat = lu ? etatEnvoi(lu) : null;
+  if (renvoi && etat !== "non_confirme") return { error: etat === "en_cours" ? "Un envoi de cette relance est en cours : attendez quelques minutes. Rien n'est reparti." : "Cette relance n'attend plus de confirmation : rechargez la page." };
+  if (!renvoi && etat) return { error: etat === "en_cours" ? "Un envoi de cette relance est déjà en cours : rien n'est reparti." : "Envoi non confirmé : vérifiez la copie dans votre boîte, puis répondez « Oui, elle est partie » ou « Renvoyer ». Rien n'est reparti." };
+  const blocker = renvoi && followUp ? followUpBlocker({ ...followUp, status: "a_valider" }) : followUpBlocker(followUp);
   const company = followUp?.offer_drafts?.companies ?? followUp?.quotes?.companies;
   const to = followUp?.recipient_email;
   if (blocker || !followUp || !company || !to) return { error: blocker ?? "Relance introuvable." };
 
+  // La réservation, avant l'e-mail : seulement si la relance est encore telle qu'elle a été lue (à valider ; pour un renvoi,
+  // la même date et la marque).
+  const reserveLe = new Date().toISOString();
+  const reservation = supabase.from("follow_ups").update({ status: "envoye", sent_at: reserveLe, send_error: ENVOI_EN_COURS }).eq("id", followUpId);
+  const { data: reserve, error: reserveError } = await (renvoi
+    ? reservation.eq("status", "envoye").eq("send_error", ENVOI_EN_COURS).eq("sent_at", lu!.sent_at!)
+    : reservation.eq("status", "a_valider")
+  ).select("id");
+  if (reserveError) return { error: "Enregistrement impossible : réessayez. Rien n'est parti." };
+  if (!reserve?.length) return { error: "La relance a changé entre-temps (un envoi est peut-être parti) : rechargez la page. Rien n'est parti." };
+
   // Relance d'un devis : le repère devient le lien de l'espace client, ou disparaît si ce lien ne permet plus d'accepter.
   const body = followUp.quote_id ? fillAcceptLink(followUp.body, await followUpAcceptUrl(followUp.quote_id)) : followUp.body;
   try {
-    await sendCompanyEmail(company.id, {
+    await envoyer(company.id, {
       to,
       subject: followUp.subject,
       text: `${body}\n\n${signatureBlock(company)}`,
     });
   } catch (e) {
     const message = (e as Error).message;
-    await supabase.from("follow_ups").update({ send_error: message }).eq("id", followUpId);
+    // Peut-être reçue par le serveur : la marque reste, jamais un second envoi sans vérifier.
+    if ((e as { moment?: unknown }).moment === "incertain") return { error: RELANCE_INCERTAINE };
+    // Rien n'est parti : la réservation est relâchée (seulement la nôtre), la relance redevient à valider avec l'erreur. Un
+    // renvoi garde la marque de l'envoi d'avant, jamais confirmé.
+    await supabase
+      .from("follow_ups")
+      .update(renvoi ? { sent_at: lu!.sent_at!, send_error: ENVOI_EN_COURS } : { status: "a_valider", sent_at: null, send_error: message })
+      .eq("id", followUpId)
+      .eq("sent_at", reserveLe)
+      .eq("send_error", ENVOI_EN_COURS);
+    if ((e as { adresseRefusee?: unknown }).adresseRefusee === true) return { error: `${message} Corrigez l'adresse du destinataire.` };
     return { error: `Envoi impossible : ${message}` };
   }
-  await recordSent(supabase, followUpId, followUp, false);
+  await recordSent(supabase, followUpId, followUp, false, reserveLe);
   return { message: `Relance envoyée à ${to}.` };
+}
+
+/**
+ * « Oui, elle est partie » pour une relance dont l'envoi n'a jamais été confirmé (la copie est dans la boîte) : notée envoyée
+ * à la date de la réservation. Refusée pendant un envoi en cours (moins de cinq minutes) et pour une relance sans la marque.
+ */
+export async function confirmFollowUpSent(supabase: SupabaseClient<Database>, followUpId: string): Promise<{ error?: string; message?: string }> {
+  const followUp = await readFollowUp(supabase, followUpId);
+  const lu = followUp;
+  const etat = lu ? etatEnvoi(lu) : null;
+  if (etat === "en_cours") return { error: "L'envoi est encore en cours : attendez quelques minutes avant de confirmer." };
+  if (etat !== "non_confirme" || !lu?.sent_at) return { error: "Cette relance n'attend plus de confirmation : rechargez la page." };
+  const nextActionOn = await recordSent(supabase, followUpId, followUp!, false, lu.sent_at);
+  if (!nextActionOn) return { error: "Cette relance n'attend plus de confirmation : rechargez la page." };
+  return { message: "Envoi noté." };
 }
 
 /**

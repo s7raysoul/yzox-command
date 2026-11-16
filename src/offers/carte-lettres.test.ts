@@ -364,3 +364,54 @@ test("qui est basé, à qui est le numéro : seulement l'entreprise elle-même (
   assert.equal(t("telephone", "Pour toute question : "), "telephone");
   assert.equal(t("signataire", "Votre interlocuteur : "), "signataire");
 });
+
+test("qui est basé (rel4, t3) : au présent, et le sujet est l'entreprise ; dans le doute, le trou reste", () => {
+  const noms = ["Essai Carrelages", "Essai Carrelages Sàrl"];
+  const t = (champ: "localite" | "telephone" | "email", avant: string) => champCarteDuTrou({ champ_fiche: champ, zone: "corps" }, avant, noms);
+  for (const avant of ["Madame, Monsieur,\n\nNous sommes basés à ", "Fondée en 1990, nous sommes basés à ", "Essai Carrelages Sàrl, basée à ", "Essai Carrelages, entreprise de carrelage basée à ", "Notre fournisseur : nous sommes installés à ", "Notre atelier se trouve à "]) {
+    assert.equal(t("localite", avant), "localite", avant);
+  }
+  for (const avant of ["Notre client, basé à ", "La société mère, basée à ", "Nous travaillons avec un partenaire basé à ", "Jusqu'en 2020, nous étions basés à ", "Nous sommes, comme votre architecte, basés à ", "Nous sommes heureux de collaborer avec Essai Carrelages, basée à ", "Nous et notre sous-traitant, basé à "]) {
+    assert.equal(t("localite", avant), null, avant);
+  }
+  assert.equal(t("telephone", "Vous pouvez nous joindre au "), "telephone");
+  assert.equal(t("telephone", "N'hésitez pas à nous contacter au "), "telephone");
+  // Laissés vides, dans le doute (un tiers ou « votre » dans la phrase) : à compléter à la main.
+  for (const avant of ["Votre architecte peut nous joindre au ", "Pour toute question sur vos travaux, vous pouvez nous joindre au "]) assert.equal(t("telephone", avant), null, avant);
+});
+
+test("report de la carte : « [Nom du signataire] » de la signature (relié par la base) est rempli après l'enregistrement de la carte", () => {
+  const content = { ...LETTRE, email_body: "Madame, Monsieur,\n\nTexte.\n\nMeilleures salutations\n[Nom du signataire]" };
+  const trous = [{ champ: "email_body" as const, indice: null, rang: 1, ordre: 1, jeton: "[Nom du signataire]", libelle: "Nom du signataire", contexte: "", champ_fiche: "signataire" as const, zone: "signature" as const }];
+  const r = reporterCarte(content, trous, CARTE);
+  assert.deepEqual(r.repris.map((x) => x.champ), ["signataire"]);
+  assert.ok(r.content.email_body.endsWith("Meilleures salutations\n[Essai] Jean Exemple"));
+});
+
+test("carte complète et lettre au format réel de l'IA (« [Nom du signataire] », « [Fonction] », « [Téléphone] » en signature) : 0 passage restant, trace à trois entrées", async () => {
+  const content = {
+    ...LETTRE,
+    email_subject: "Villa à Bulle",
+    email_body: "Madame, Monsieur,\n\nNous avons vu votre projet de villa.\n\nMeilleures salutations\n\n[Nom du signataire]\n[Fonction]\n[Téléphone]",
+    cover_letter: "Objet : Villa\n\nMadame, Monsieur,\n\nTexte.\n\nVeuillez agréer nos salutations distinguées.\n\n[Nom du signataire]\n[Fonction]\n[Téléphone]",
+  };
+  const lettre = { id: "d1", company_id: "c1", kind: "prise_de_contact", status: "brouillon", channel: "email", sent_at: null, send_error: null, content, updated_at: "t1", repris_de_la_carte: [] as unknown };
+  // Ce que la base rend pour cette lettre (content_holes, 20261116160000, relevé sur la base locale).
+  const ligneDeLaBase = (champ: "email_body" | "cover_letter", rang: number, jeton: string, champ_fiche: string) => ({ champ, indice: null, rang, ordre: rang, jeton, libelle: jeton.slice(1, -1), contexte: "", champ_fiche, zone: "signature" });
+  const trous = (["email_body", "cover_letter"] as const).flatMap((c) => [ligneDeLaBase(c, 1, "[Nom du signataire]", "signataire"), ligneDeLaBase(c, 2, "[Fonction]", "fonction"), ligneDeLaBase(c, 3, "[Téléphone]", "telephone")]);
+  const { client } = clientTrace([lettre]);
+  (client as unknown as { rpc: unknown }).rpc = async () => ({ data: trous, error: null });
+  const r = await reporterCarteDansLettres(client, { draftId: "d1" }, new Date("2026-11-16T10:00:00.000Z"));
+  assert.equal(r.total, 6);
+  const apres = lettre.content as typeof content;
+  for (const texte of [apres.email_body, apres.cover_letter]) assert.deepEqual(crochetsDe(texte), [], texte);
+  assert.deepEqual((lettre.repris_de_la_carte as { champ: string }[]).map((t) => t.champ), ["signataire", "fonction", "telephone"]);
+});
+
+const crochetsDe = (t: string) => [...t.matchAll(new RegExp(PLACEHOLDER_RE.source, PLACEHOLDER_RE.flags))].map((m) => m[0]);
+
+test("« Entreprise de carrelage basée à » en tête de phrase : la localité de l'entreprise ; avec un article ou un autre nom avant : non", () => {
+  const t = (avant: string) => champCarteDuTrou({ champ_fiche: "localite", zone: "corps" }, avant);
+  for (const avant of ["Madame, Monsieur,\n\nEntreprise de carrelage basée à ", "Merci. Société de construction établie à ", "PME de carrelage installée à ", "Entreprise basée à "]) assert.equal(t(avant), "localite", avant);
+  for (const avant of ["L'entreprise générale basée à ", "Votre entreprise basée à ", "Une entreprise concurrente basée à ", "La société mère, basée à ", "Merci à l'entreprise de carrelage basée à "]) assert.equal(t(avant), null, avant);
+});

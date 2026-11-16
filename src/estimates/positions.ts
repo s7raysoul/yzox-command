@@ -62,7 +62,12 @@ export type LectureBordereau = {
   feuilles: FeuilleLue[];
   nonLus: PosteNonLu[];
   tronque: boolean;
+  /** Plus de MAX_NON_LUS lignes non chiffrées : la liste est coupée, rien ne se remplit. */
+  nonLusTronque?: boolean;
 };
+
+/** Au-delà, la liste des lignes non chiffrées est coupée (et le bordereau ne se remplit pas). */
+export const MAX_NON_LUS = 2000;
 
 /** La lecture gardée avec le chiffrage ; null pour un chiffrage d'avant la lecture fidèle (à relancer). */
 export function lectureDu(postes: readonly EstimatePosition[]): LectureBordereau | null {
@@ -89,20 +94,29 @@ const POSITION_COLUMNS: ColumnSpec[] = [
   { key: "unit", label: "Unité", pattern: UNIT },
 ];
 
-// La colonne du prix unitaire (relecture du 16.11.2026) : jamais un total ni un montant ; un en-tête explicite (« unitaire »,
-// « PU », « P.U. », « EP », « Einheitspreis ») d'abord, « Prix » seul sinon ; deux candidates : aucune (rien n'est rempli).
-const COLONNE_TOTAL = /\b(tot|total|totaux|montant|net|gp|gesamtpreis|betrag|global)\b/;
-const PRIX_EXPLICITE = /\b(unitaire|unit|p u|pu|e p|ep|einheitspreis)\b/;
+// La colonne du prix unitaire (relectures du 16.11.2026) : un en-tête qui COMMENCE par un mot de prix (« prix », « pu »,
+// « p.u. », « e.p. », « einheitspreis ») ; jamais « unit », « ep » ou « unitaire » seuls (« Unit. » est l'unité, « Ep. »
+// l'épaisseur, « Poids unitaire » un poids) ; jamais un total ni un montant ; jamais une colonne déjà reconnue (position,
+// désignation, quantité, unité). Un en-tête explicite (« prix unitaire », « P.U. », « E.P. ») passe avant « Prix » seul ;
+// plusieurs candidates : aucune, et la raison est dite.
+const COLONNE_TOTAL = /\b(tot|total|totaux|montant|gp|g p|gesamtpreis|betrag|global)\b/;
+const PRIX_EXPLICITE = /^(prix unitaire|prix unit|prix par unite|pu|p u|e p|einheitspreis)\b/;
 const PRIX_SEUL = /^prix\b/;
-const MONTANT = /^(montant|prix total|prix tot|total|prix global|gesamtpreis|gp|betrag)\b/;
+const NET = /\bnet\b/;
+const MONTANT = /^(montant|prix total|prix tot|total|prix global|gesamtpreis|gp|g p|betrag)\b/;
 
-/** Les colonnes du prix unitaire et du montant d'une ligne d'en-tête ; ambigu : les en-têtes candidats. */
-export function colonnesDePrix(entete: readonly string[]): { prix: number | null; montant: number | null; ambigu: string[] | null } {
+/**
+ * Les colonnes du prix unitaire et du montant d'une ligne d'en-tête ; ambigu : les en-têtes candidats (plusieurs) ; prises :
+ * les colonnes déjà reconnues (position, désignation, quantité, unité), jamais candidates.
+ */
+export function colonnesDePrix(entete: readonly string[], prises: readonly number[] = []): { prix: number | null; montant: number | null; ambigu: string[] | null } {
   const cases = entete.map((c, i, all) => (i > 0 && c && c === all[i - 1] ? "" : normalizeHeader(c)));
-  const indices = (re: RegExp) => cases.flatMap((c, i) => (c && re.test(c) && !COLONNE_TOTAL.test(c) ? [i] : []));
-  let candidats = indices(PRIX_EXPLICITE);
-  if (candidats.length === 0) candidats = indices(PRIX_SEUL);
-  const montant = cases.findIndex((c, i) => c && MONTANT.test(c) && !candidats.includes(i));
+  const libres = (i: number) => !prises.includes(i);
+  const indices = (re: RegExp, sansNet: boolean) => cases.flatMap((c, i) => (c && libres(i) && re.test(c) && !COLONNE_TOTAL.test(c) && !(sansNet && NET.test(c)) ? [i] : []));
+  // Un prix unitaire net (« PU net ») est un prix unitaire ; « Prix net » seul est un montant.
+  let candidats = indices(PRIX_EXPLICITE, false);
+  if (candidats.length === 0) candidats = indices(PRIX_SEUL, true);
+  const montant = cases.findIndex((c, i) => c && libres(i) && MONTANT.test(c) && !candidats.includes(i));
   if (candidats.length > 1) return { prix: null, montant: montant >= 0 ? montant : null, ambigu: candidats.map((i) => entete[i]) };
   return { prix: candidats[0] ?? null, montant: montant >= 0 ? montant : null, ambigu: null };
 }
@@ -204,7 +218,7 @@ export function parsePositions(rows: Table) {
 /** Texte comparable d'une case (revérification) : blancs réduits, 2000 caractères au plus. */
 export const texteComparable = (t: string) => t.replace(/\s+/g, " ").trim().slice(0, 2000);
 
-type LectureClasseur = { positions: EstimatePosition[]; nonLus: PosteNonLu[]; feuilles: FeuilleLue[]; skipped: number; truncated: boolean };
+type LectureClasseur = { positions: EstimatePosition[]; nonLus: PosteNonLu[]; feuilles: FeuilleLue[]; skipped: number; truncated: boolean; nonLusTronque: boolean };
 
 /**
  * Les postes d'une feuille du bordereau (lecture fidèle). Comme parsePositions, et en plus : la case du prix et du montant de
@@ -241,7 +255,8 @@ function lireFeuilleDuClasseur(feuille: Feuille, header: { row: number; columns:
       }
       continue;
     }
-    if (SUMMARY_ROW.test(designation)) continue;
+    // Une ligne de total n'a ni numéro, ni quantité, ni unité (« Montant métallique CW 50 », 120 m, est un poste).
+    if (SUMMARY_ROW.test(designation) && !position && !quantityText && !unitLue) continue;
     if (feuille.ligneMasquee(r + 1) && (quantityText || NUMERO_ARTICLE.test(position))) {
       nonLu(r + 1, position, designation, unitLue, "Ligne masquée par l'adjudicateur : jamais remplie.");
       continue;
@@ -271,7 +286,8 @@ function lireFeuilleDuClasseur(feuille: Feuille, header: { row: number; columns:
           continue;
         }
       }
-      if (NUMERO_ARTICLE.test(position) && unitLue) nonLu(r + 1, position, designation, unitLue, "Sans quantité (« p.m. ») : à chiffrer par vous.");
+      // Une désignation et une unité sans quantité : un poste « p.m. », quel que soit son numéro (« 12 », « 3a », « 281.100 »).
+      if (unitLue) nonLu(r + 1, position, designation, unitLue, "Sans quantité (« p.m. ») : à chiffrer par vous.");
       // Titre de chapitre (ou début d'un texte de position sur plusieurs lignes).
       if (lastWasPosition) context = [];
       context = [...context, clip(position ? `${position} ${designation}` : designation, MAX_CONTEXT)].slice(-3);
@@ -282,7 +298,22 @@ function lireFeuilleDuClasseur(feuille: Feuille, header: { row: number; columns:
     const { quantity, unit } = lireQuantite(quantityText, unitLue || null);
     if (quantity === null || Number.isNaN(quantity) || quantity <= 0) {
       skipped++;
-      nonLu(r + 1, position, designation, unitLue, Number.isNaN(quantity) ? `Quantité « ${clip(quantityText, 20)} » : à chiffrer par vous.` : "Quantité nulle : à chiffrer par vous.");
+      nonLu(
+        r + 1,
+        position,
+        designation,
+        unitLue,
+        quantity === null || Number.isNaN(quantity)
+          ? `Quantité « ${clip(quantityText, 20)} » : à chiffrer par vous.`
+          : quantity < 0
+            ? "Quantité négative (moins-value) : à chiffrer par vous."
+            : "Quantité nulle : à chiffrer par vous.",
+      );
+      continue;
+    }
+    // Un poste en pourcentage (« divers et imprévus, 5 % ») : son prix n'est pas un prix unitaire, jamais rempli.
+    if (unit && /^%$|^pour ?cent/i.test(unit.trim())) {
+      nonLu(r + 1, position, designation, unitLue, "Poste en pourcentage : à chiffrer par vous.");
       continue;
     }
     if (deja + positions.length >= MAX_POSITIONS) {
@@ -315,7 +346,7 @@ function lireFeuilleDuClasseur(feuille: Feuille, header: { row: number; columns:
  * feuille qui contient des données.
  */
 export function parsePositionsDuClasseur(feuilles: Feuille[]): LectureClasseur {
-  const lu: LectureClasseur = { positions: [], nonLus: [], feuilles: [], skipped: 0, truncated: false };
+  const lu: LectureClasseur = { positions: [], nonLus: [], feuilles: [], skipped: 0, truncated: false, nonLusTronque: false };
   let premiereErreur: string | null = null;
   let lues = 0;
   for (const feuille of feuilles) {
@@ -343,7 +374,7 @@ export function parsePositionsDuClasseur(feuilles: Feuille[]): LectureClasseur {
       continue;
     }
     lues++;
-    const { prix, montant, ambigu } = colonnesDePrix(feuille.rows[header.row] ?? []);
+    const { prix, montant, ambigu } = colonnesDePrix(feuille.rows[header.row] ?? [], Object.values(header.columns));
     const f = lireFeuilleDuClasseur(feuille, header, prix, montant, lu.positions.length);
     etat(
       true,
@@ -355,6 +386,10 @@ export function parsePositionsDuClasseur(feuilles: Feuille[]): LectureClasseur {
     );
     lu.positions.push(...f.positions);
     lu.nonLus.push(...f.nonLus);
+    if (lu.nonLus.length > MAX_NON_LUS) {
+      lu.nonLus = lu.nonLus.slice(0, MAX_NON_LUS);
+      lu.nonLusTronque = true;
+    }
     lu.skipped += f.skipped;
     if (f.truncated) lu.truncated = true;
   }

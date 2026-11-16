@@ -22,8 +22,14 @@ export type Trou = {
   zone?: ZoneTrou | null;
 };
 
-/** Même motif que content_holes (§ 3.6) : « [à compléter] », « [à compléter : effectif engagé] ». */
-export const PLACEHOLDER_RE = /\[\s*[àaÀA]\s+compl[éeÉE]ter[^\]\n]*\]?/gi;
+/**
+ * Même motif que content_holes (migration 20261116160000, « tout crochet compte ») : un passage à compléter est tout crochet
+ * qui reste dans un texte qui part, quelle que soit sa forme (« [à compléter : effectif engagé] », « [Téléphone] »,
+ * « [e-mail à compléter] », « [Nom, fonction, téléphone – à compléter] », « [] ») ; sauf « [Essai] », « [sic] » et une
+ * référence chiffrée (« [1] », « [2, 3] », « [4–6] »). Un crochet se ferme sur la même ligne (200 caractères au plus) ;
+ * « [à compléter » sans fin compte encore. Le jeton et son rang sont ceux que la base rend : remplir et reporter suivent.
+ */
+export const PLACEHOLDER_RE = /\[\s*[àaÀA]\s+compl[éeÉE]ter[^\]\n]*\]?|\[(?!\s*(?:essai|sic|\d+(?:\s*[,;–-]\s*\d+)*)\s*\])[^\[\]\n]{0,200}\]/gi;
 
 /** Textes qui sortent pour cette sorte (même liste que content_texts) : offre → cover_letter, approach, references_intro,
  *  documents_checklist, questions ; prise de contact → email_subject, email_body, cover_letter. */
