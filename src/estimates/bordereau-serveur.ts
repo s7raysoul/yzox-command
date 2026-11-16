@@ -120,7 +120,12 @@ export async function apercuDuChiffrage(supabase: Client, admin: Client, estimat
   const prevision: PrevisionApercu =
     "error" in serie
       ? { raison: serie.error, feuilles: [] }
-      : previsionDe(e.apercu, remplirBordereau({ fichier: serie.fichier, nom: serie.nom, postes: e.postes, lecture: e.lecture, confirmation: null, aBlanc: true }));
+      : previsionDe(
+          e.apercu,
+          // Les réponses déjà données comptent : une feuille « Non » ne reçoit rien (S-2).
+          remplirBordereau({ fichier: serie.fichier, nom: serie.nom, postes: e.postes, lecture: e.lecture, confirmation: valable, aBlanc: true }),
+          valable?.feuilles ?? [],
+        );
   return {
     prevision,
     estimateId,

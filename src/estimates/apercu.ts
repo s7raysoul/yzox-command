@@ -355,16 +355,27 @@ export type PrevisionFeuille = {
   lignesDeTotal: number;
   /** Les cases des postes montrés (premiers, chapitres, derniers), par case (« E12 »). */
   cases: Record<string, PrevisionCase>;
+  /** La réponse déjà donnée pour cette feuille (et qui vaut encore), ou null. */
+  reponse: ReponseFeuille | null;
+  /**
+   * Ce qui se dit pour toute la feuille, ou null : « Vous avez répondu non : rien n'y sera écrit. » ; « Répondez non pour cette
+   * feuille : sa colonne contient des unités. » ; « Rien n'y sera écrit : <raison>. » (feuille qui ne reçoit pas de prix).
+   */
+  phrase: string | null;
 };
+
+export const PHRASE_FEUILLE_REFUSEE = "Vous avez répondu non : rien n'y sera écrit.";
+export const PHRASE_COLONNE_A_UNITES = "Répondez non pour cette feuille : sa colonne contient des unités.";
 
 /** La prévision de l'aperçu : raison (null : rien n'empêche le remplissage), et par feuille. */
 export type PrevisionApercu = { raison: string | null; feuilles: PrevisionFeuille[] };
 
 /**
- * La prévision pour l'aperçu, d'après le remplissage à blanc (remplirBordereau, aBlanc : toutes les feuilles comme si le patron
- * disait « oui », les mêmes contrôles case par case, aucun fichier). Module pur.
+ * La prévision pour l'aperçu, d'après le remplissage à blanc (remplirBordereau, aBlanc : les réponses déjà données, « oui »
+ * pour les feuilles sans réponse, les mêmes contrôles case par case, aucun fichier). reponses : celles qui valent encore pour
+ * cet aperçu (celles passées au remplissage à blanc). Module pur.
  */
-export function previsionDe(apercu: ApercuBordereau, aBlanc: BordereauRempli): PrevisionApercu {
+export function previsionDe(apercu: ApercuBordereau, aBlanc: BordereauRempli, reponses: readonly ReponseGardee[] = []): PrevisionApercu {
   const raison = aBlanc.mis.length === 0 ? aBlanc.raison : null;
   return {
     raison,
@@ -380,7 +391,16 @@ export function previsionDe(apercu: ApercuBordereau, aBlanc: BordereauRempli): P
       for (const d of deja) if (d.case && montrees.has(d.case) && !cases[d.case]) cases[d.case] = { case: d.case, deja: d.raison };
       // Un refus du fichier entier (autre fichier, colonne pleine d'unités…) : chaque case montrée le dit.
       if (raison) for (const c of montrees) cases[c] ??= { case: c, vide: raison };
-      return { rang: f.rang, nom: f.nom, recevront: mis.length, resterontVides: vides.length, dejaRemplies: deja.length, lignesDeTotal: de(aBlanc.lignesDeTotal).length, cases };
+      const reponse = reponses.find((r) => r.rang === f.rang)?.reponse ?? null;
+      const phrase =
+        reponse === "non" && f.remplissable
+          ? PHRASE_FEUILLE_REFUSEE
+          : (aBlanc.colonnesAUnites ?? []).some((c) => c.feuille === f.nom)
+            ? PHRASE_COLONNE_A_UNITES
+            : !f.remplissable
+              ? `Rien n'y sera écrit${f.raison ? ` : ${f.raison.replace(/[.\s]+$/, "")}` : ""}.`
+              : null;
+      return { rang: f.rang, nom: f.nom, recevront: mis.length, resterontVides: vides.length, dejaRemplies: deja.length, lignesDeTotal: de(aBlanc.lignesDeTotal).length, cases, reponse, phrase };
     }),
   };
 }
