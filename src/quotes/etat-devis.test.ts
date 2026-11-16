@@ -65,3 +65,10 @@ test("relancer sans e-mail : « L'appeler » seulement avec un numéro utilisabl
   assert.equal(lienTelephone(""), null);
   assert.equal(lienTelephone(null), null);
 });
+
+test("un seul mot : « Il manque 1 prix » dans la liste des devis, comme sur la page du devis et le rail", async () => {
+  const { etatLigneDevis } = await import("./etat-devis");
+  const { motBlocage } = await import("@/chantiers/aujourdhui");
+  assert.equal(etatLigneDevis({ etat: "a_finir", aFinir: "prix_manquant", questions: 0, prixManquants: 1 } as never, "2026-11-17").texte, "Il manque 1 prix");
+  assert.equal(motBlocage({ blocage: "prix_manquant", prixManquants: 2 } as never), "Il manque 2 prix");
+});

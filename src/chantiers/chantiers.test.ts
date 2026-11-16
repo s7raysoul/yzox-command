@@ -137,7 +137,7 @@ test("contacté : ce qui est parti et quand, la relance ; devis : son état", ()
   assert.deepEqual(etatContacte(ligne({ etape: "contacte", relanceAFaire: true }), JOUR).relance, { texte: "Relance à faire", ton: "presse" });
   const devis = (statut: "pret" | "a_completer" | "lu") => ligne({ etape: "devis", devis: { numero: "2026-001", statut, ht: 100, ttc: null, prixManquants: 2 } });
   assert.equal(etatDevis(devis("pret"), JOUR).texte, "Prêt à envoyer");
-  assert.equal(etatDevis(devis("a_completer"), JOUR).texte, "2 prix à compléter");
+  assert.equal(etatDevis(devis("a_completer"), JOUR).texte, "Il manque 2 prix");
   // Lot 4 : une offre déposée attend la décision (jamais « Devis en cours »).
   assert.match(etatDevis({ ...devis("pret"), devis: null, sousEtat: "offre_deposee", entreLe: "2026-01-02T10:00:00Z" } as Parameters<typeof etatDevis>[0], JOUR).texte, /^Offre déposée le .+, en attente de la décision$/);
   assert.equal(etatDevis(devis("lu"), JOUR).texte, "Ouvert par le client");

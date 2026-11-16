@@ -11,7 +11,7 @@ import {
   manquesEnClair,
   motBlocage,
   nomClient,
-  prixACompleter,
+  ilManquePrix,
 } from "./aujourdhui";
 import { ETAPES, HORS_RAIL, type Etape, type HorsRail, type LigneChantier } from "./rail";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
@@ -558,7 +558,7 @@ export function etatContacte(l: LigneChantier, aujourdhui: string): { parti: str
   return { parti, relance: l.blocage === "relance_a_dater" ? { texte: "Pas de date de relance", ton: "bloque" } : null };
 }
 
-/** Un devis : son état en clair (« Prêt à envoyer », « 1 prix à compléter », « Envoyé le 12 novembre », « Ouvert par le client »). */
+/** Un devis : son état en clair (« Prêt à envoyer », « Il manque 1 prix », « Envoyé le 12 novembre », « Ouvert par le client »). */
 export function etatDevis(l: LigneChantier, aujourdhui: string): { texte: string; ton: Ton } {
   const d = l.devis;
   const statut = d?.statut ?? (l.sousEtat as string | null);
@@ -569,7 +569,7 @@ export function etatDevis(l: LigneChantier, aujourdhui: string): { texte: string
     case "erreur_lecture":
       return { texte: "La lecture des plans a échoué", ton: "bloque" };
     case "a_completer":
-      return { texte: prixACompleter(Math.max(1, d?.prixManquants ?? l.prixManquants)), ton: "presse" };
+      return { texte: ilManquePrix(Math.max(1, d?.prixManquants ?? l.prixManquants)), ton: "presse" };
     case "pret":
       return { texte: "Prêt à envoyer", ton: "presse" };
     // Migration 20261117210000 : corrigé depuis l'envoi (le lien du client ne vaut plus), ou e-mail pas encore confirmé.

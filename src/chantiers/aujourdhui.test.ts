@@ -218,7 +218,7 @@ test("phrase du matin : ce qui presse et ce qui est prêt est en gras ; sans l'e
   assert.deepEqual(phrases.map((p) => p.filter((m) => m.fort).map((m) => m.texte)), [["1 offre"], ["2 nouveaux chantiers"], ["2 lettres"]]);
   const seules = phraseDuMatin({ jour: JOUR, chiffres: { ...ZERO, devisACompleter: 1, enAttenteInfos: 2 }, aRelire: null, enAttente: null });
   assert.deepEqual(seules.map((p) => Boolean(p.secondaire)), [false, true]);
-  assert.equal(texteDe(seules), "2 lettres et offres sont bloquées : il manque à qui écrire ou une information. 1 devis a 1 prix à compléter.");
+  assert.equal(texteDe(seules), "2 lettres et offres sont bloquées : il manque à qui écrire ou une information. Il manque 1 prix à 1 devis.");
 });
 
 test("phrase du matin : pas de phrase pour un zéro, singuliers justes", () => {
@@ -226,7 +226,7 @@ test("phrase du matin : pas de phrase pour un zéro, singuliers justes", () => {
   assert.equal(phrase({ enAttenteInfos: 1 }, { enAttente: { lettres: 1, offres: 0 } }), "1 lettre est bloquée : il manque à qui écrire ou une information.");
   assert.equal(phrase({ devisAEnvoyer: 1 }, { clientDevisAEnvoyer: "[Essai] Marie Exemple" }), "Le devis de [Essai] Marie Exemple attend d'être envoyé.");
   assert.equal(phrase({ devisAEnvoyer: 3 }), "3 devis attendent d'être envoyés.");
-  assert.equal(phrase({ devisACompleter: 1 }, { devisACompleter: { client: null, prix: 2 } }), "1 devis a 2 prix à compléter.");
+  assert.equal(phrase({ devisACompleter: 1 }, { devisACompleter: { client: null, prix: 2 } }), "Il manque 2 prix à 1 devis.");
   assert.equal(phrase({ relances: 2 }), "2 relances sont à faire.");
   assert.equal(phrase({ questionsAEnvoyer: 2, questionsProchainDelai: "2026-11-16" }), "Les questions de 2 offres sont à poser, les premières d'ici demain.");
   assert.equal(phrase({ questionsAEnvoyer: 1, questionsProchainDelai: null }), "Les questions d'une offre sont prêtes à poser.");
@@ -259,8 +259,8 @@ test("mots des blocages : les mêmes partout", () => {
   assert.equal(motBlocage({ blocage: "sans_destinataire", prixManquants: 0 }), "Il manque à qui écrire");
   assert.equal(motBlocage({ blocage: "infos_manquantes", prixManquants: 0 }), "Il manque des informations");
   assert.equal(motBlocage({ blocage: "fiche_incomplete", prixManquants: 0 }), "Il manque vos coordonnées");
-  assert.equal(motBlocage({ blocage: "prix_manquant", prixManquants: 1 }), "1 prix à compléter");
-  assert.equal(motBlocage({ blocage: "prix_manquant", prixManquants: 3 }), "3 prix à compléter");
+  assert.equal(motBlocage({ blocage: "prix_manquant", prixManquants: 1 }), "Il manque 1 prix");
+  assert.equal(motBlocage({ blocage: "prix_manquant", prixManquants: 3 }), "Il manque 3 prix");
   assert.equal(motBlocage({ blocage: null, prixManquants: 0 }), null);
   assert.equal(montantProvisoire("CHF 136.80", true), "CHF 136.80 HT pour l'instant");
   assert.equal(montantProvisoire("CHF 136.80", false), "CHF 136.80 HT");
@@ -573,6 +573,6 @@ test("phrase du matin : les devis de la lecture par état, « Est-il parti ? » 
   const texte = phrase({ devisAEnvoyer: 9, devisACompleter: 9 }, { devis: d });
   assert.match(texte, /Le devis de Jean-Pierre Kuntzer est-il parti \? Confirmez-le\./);
   assert.match(texte, /Le devis de \[Essai\] Marie attend d'être envoyé\./);
-  assert.match(texte, /1 devis a 2 prix à compléter\./);
+  assert.match(texte, /Il manque 2 prix à 1 devis\./);
   assert.doesNotMatch(texte, /9 devis/);
 });

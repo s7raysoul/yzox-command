@@ -189,15 +189,15 @@ export function motBlocage(l: Pick<LigneChantier, "blocage" | "prixManquants"> &
     case "fiche_incomplete":
       return "Il manque vos coordonnées";
     case "prix_manquant":
-      return prixACompleter(Math.max(1, l.prixManquants));
+      return ilManquePrix(Math.max(1, l.prixManquants));
     default:
       return BLOCAGES[l.blocage];
   }
 }
 
-/** « 1 prix à compléter », « 3 prix à compléter » : les mêmes mots partout (phrase, lignes, tuiles). */
-export function prixACompleter(n: number) {
-  return `${n} prix à compléter`;
+/** « Il manque 1 prix », « Il manque 3 prix » (lot 5, maquette validée) : les mêmes mots partout (lignes, tuiles, page du devis). */
+export function ilManquePrix(n: number) {
+  return `Il manque ${n} prix`;
 }
 
 /** Le montant d'un devis qui attend encore un prix : « CHF 136.80 HT pour l'instant ». */
@@ -461,14 +461,15 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
     const n = devisACompleter;
     const seul = n === 1 ? (dv ? dv.completer : d.devisACompleter) : null;
     const client = nomClient(seul?.client);
-    const prix = prixACompleter(Math.max(1, seul?.prix ?? 1));
+    const prix = Math.max(1, seul?.prix ?? 1);
+    // « Il manque 1 prix au devis de Kuntzer. » : les mots de la page du devis et de la liste (lot 5).
     phrases.push(
       secondaire(
         n > 1
-          ? [{ texte: `${nombreDebut(n)} devis`, fort: true }, { texte: " ont des prix à compléter." }]
+          ? [{ texte: "Il manque des prix à " }, { texte: `${n} devis`, fort: true }, { texte: "." }]
           : client
-            ? [{ texte: "Le devis de " }, { texte: client, fort: true, nom: true }, { texte: ` a ${prix}.` }]
-            : [{ texte: "1 devis", fort: true }, { texte: ` a ${prix}.` }],
+            ? [{ texte: `Il manque ${prix} prix au devis de ` }, { texte: client, fort: true, nom: true }, { texte: "." }]
+            : [{ texte: `Il manque ${prix} prix à ` }, { texte: "1 devis", fort: true }, { texte: "." }],
       ),
     );
   }

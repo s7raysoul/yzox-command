@@ -831,7 +831,7 @@ function PourVosEntreprises({
             {fiche.devis
               .filter((q) => q.company_id === cid)
               .map((q) => (
-                // Le devis de la ligne dit ce que dit la base (« 1 prix à compléter ») ; un autre, seulement s'il est parti.
+                // Le devis de la ligne dit ce que dit la base (« Il manque 1 prix ») ; un autre, seulement s'il est parti.
                 <p key={q.id} className="mt-1 text-second font-bold text-action-texte">{`Devis n° ${q.number} : ${(ligne?.quoteId === q.id && ligne ? etatDevis(ligne, jour).texte : STATUT_DEVIS(q)).toLowerCase()}`}</p>
               ))}
             {d && etatEnvoi(d) ? (

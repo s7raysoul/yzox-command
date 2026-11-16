@@ -340,7 +340,7 @@ export function TuileDevis({ l, href, qui, montant }: { l: LigneChantier; href: 
         titre={nomDevis(l).lieu}
         sousTitre={
           <>
-            {/* Le même texte que la carte du téléphone : « 1 prix à compléter · CHF 136.80 HT pour l'instant ». */}
+            {/* Le même texte que la carte du téléphone : « Il manque 1 prix · CHF 136.80 HT pour l'instant ». */}
             {(blocage || montant) && (
               <span className="block">
                 {blocage && <span className="font-bold text-presse">{blocage}</span>}

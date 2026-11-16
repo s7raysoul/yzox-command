@@ -18,7 +18,7 @@ import {
   montantProvisoire,
   motBlocage,
   nomClient,
-  prixACompleter,
+  ilManquePrix,
   rappelEnClair,
   texteCollecte,
   titreAffiche,
@@ -253,9 +253,9 @@ export function aFaire(vue: { devis: LigneChantier[]; questions: LigneChantier[]
       icone: "devis",
       // Le lieu, puis « devis n° … », puis le client (nomDevis : une seule forme partout).
       titre: nomDevis(l).lieu,
-      etat: aCompleter ? prixACompleter(Math.max(1, l.devis?.prixManquants ?? l.prixManquants)) : "Pas envoyé",
+      etat: aCompleter ? ilManquePrix(Math.max(1, l.devis?.prixManquants ?? l.prixManquants)) : "Pas envoyé",
       sousTitre: [majuscule(nomDevis(l).suite), detail(l)].filter(Boolean).join(", "),
-      // « 1 prix à compléter · CHF 136.80 HT pour l'instant » : le hors taxe (décision 7g), dit provisoire tant qu'un prix manque.
+      // « Il manque 1 prix · CHF 136.80 HT pour l'instant » : le hors taxe (décision 7g), dit provisoire tant qu'un prix manque.
       montant: l.devis?.ht != null ? montantProvisoire(formatChf(l.devis.ht), aCompleter) : undefined,
       presse: true,
       href: lienDevis(l),

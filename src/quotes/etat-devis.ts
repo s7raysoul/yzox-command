@@ -83,7 +83,7 @@ export function etatLigneDevis(l: LigneDevis, jour: string): { texte: string; to
       case "a_renvoyer":
         return { texte: MOT_CORRIGE, ton: "presse" };
       case "prix_manquant":
-        return { texte: `${l.prixManquants} prix à compléter`, ton: "presse" };
+        return { texte: `Il manque ${Math.max(1, l.prixManquants)} prix`, ton: "presse" };
       default:
         return { texte: "Prêt à envoyer", ton: "presse" };
     }
