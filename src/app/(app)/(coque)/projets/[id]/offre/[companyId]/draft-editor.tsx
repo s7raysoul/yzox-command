@@ -56,9 +56,13 @@ export function DraftEditor({
   // un refus) ne le remplace jamais, sinon un ancien onglet passerait la garde et remettrait « Prêt » une offre partie. Seule
   // une écriture de cet onglet le renouvelle, avec l'état que renvoie le serveur (suivreEtatLu).
   const [lu, setLu] = useState<EtatLu>(() => ({ statut: status, envoyeLe: sentAt, empreinte }));
+  // Le texte tapé quand la lettre a changé ailleurs : gardé tel qu'il a été envoyé, pour « Copier mon texte » (même si la page
+  // se met à jour entre-temps).
+  const [texteTape, setTexteTape] = useState("");
   const [state, formAction, pending] = useActionState(async (precedent: DraftActionState, formData: FormData) => {
     const resultat = await action(precedent, formData);
     setLu((courant) => suivreEtatLu(courant, resultat));
+    if (resultat?.error === LETTRE_CHANGEE_EDITEUR) setTexteTape(texteDuFormulaire(formData));
     return resultat;
   }, null);
   // Bouton cliqué, pour afficher la roue sur le bon bouton pendant l'action.
@@ -230,7 +234,7 @@ export function DraftEditor({
       </div>
       )}
       {state?.error === LETTRE_CHANGEE_EDITEUR ? (
-        <LettreChangee key={state.error} />
+        <LettreChangee texte={texteTape} />
       ) : (
         state?.error && <FormMessage>{state.error}</FormMessage>
       )}
@@ -243,11 +247,20 @@ export function DraftEditor({
   );
 }
 
+/** Les textes de la lettre tels que le formulaire les a envoyés (objet, e-mail, lettre, démarche, questions…), dans l'ordre. */
+export function texteDuFormulaire(formData: FormData): string {
+  return ["email_subject", "email_body", "cover_letter", "approach", "references_intro", "questions", "follow_up"]
+    .map((champ) => formData.get(champ))
+    .filter((v): v is string => typeof v === "string" && v.trim() !== "")
+    .map((v) => v.trim())
+    .join("\n\n");
+}
+
 /**
- * La lettre a changé ailleurs : rien n'est enregistré. Le texte tapé est encore dans les champs ; « Copier mon texte » le met
- * dans le presse-papiers, et « Recharger la page » n'apparaît qu'ensuite (un rechargement perdrait ce texte).
+ * La lettre a changé ailleurs : rien n'est enregistré. Le texte tapé (gardé au refus) se copie avec « Copier mon texte », et
+ * « Recharger la page » n'apparaît qu'ensuite (un rechargement perdrait ce texte).
  */
-function LettreChangee() {
+function LettreChangee({ texte }: { texte: string }) {
   const [copie, setCopie] = useState<"non" | "oui" | "rate">("non");
   return (
     <div className="space-y-2">
@@ -256,15 +269,9 @@ function LettreChangee() {
         <Button
           type="button"
           size="sm"
-          onClick={async (e) => {
-            const form = e.currentTarget.closest("form");
-            const textes = form
-              ? Array.from(form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input[name="email_subject"], textarea'))
-                  .map((f) => f.value.trim())
-                  .filter(Boolean)
-              : [];
+          onClick={async () => {
             try {
-              await navigator.clipboard.writeText(textes.join("\n\n"));
+              await navigator.clipboard.writeText(texte);
               setCopie("oui");
             } catch {
               setCopie("rate");
