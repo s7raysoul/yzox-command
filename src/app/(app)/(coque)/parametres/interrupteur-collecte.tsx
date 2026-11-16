@@ -115,7 +115,7 @@ export function InterrupteurCollecte({
         <ul className="mt-1 list-disc space-y-1 pl-5 text-second text-encre-2">
           <li>Arrêtée, la recherche des chantiers et le tri s&apos;arrêtent, comme la recherche des e-mails des architectes : une lettre sans adresse se complète alors à la main.</li>
           <li>Les rappels de délais des chantiers gardés continuent.</li>
-          <li>« Lancer la collecte », plus bas, reste possible à tout moment.</li>
+          <li>« Lancer la collecte », dans « Collecte des chantiers », reste possible à tout moment.</li>
         </ul>
       </details>
       {/* Zone d'annonce toujours présente (jamais masquée) : le lecteur d'écran lit le message quand il y arrive. */}
