@@ -524,11 +524,15 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
         <div className="px-3.5 pb-3">
           {/* Déjà téléchargé (étape 14, point 10) : la trace, et le bouton n'est plus le principal (le dépôt de l'offre l'est). */}
           {telecharge && <p className="pb-1.5 text-courant font-semibold text-action-texte">{telecharge.trace}</p>}
-          <Link href={`/chantiers/${d.projectId}/offre/${d.companyId}/bordereau-rempli`} className={boutonClass({ large: true, variante: telecharge || fige ? "secondaire" : "principal" })}>
+          {/* Pleine largeur au téléphone ; à sa taille sur ordinateur (vu au navigateur : 1 100 px de large à 1440). */}
+          <Link
+            href={`/chantiers/${d.projectId}/offre/${d.companyId}/bordereau-rempli`}
+            className={boutonClass({ large: true, variante: telecharge || fige ? "secondaire" : "principal", className: "lg:w-auto lg:px-8" })}
+          >
             <TableProperties aria-hidden />
             {fige || telecharge ? "Voir le bordereau rempli" : "Remplir le bordereau de l'adjudicateur"}
           </Link>
-          <p className="pt-1.5 text-center text-second text-encre-2">{fige ? "Offre déposée : il se lit seulement." : "Vous confirmez d'abord, feuille par feuille, où iront vos prix."}</p>
+          <p className="pt-1.5 text-center text-second text-encre-2 lg:text-left">{fige ? "Offre déposée : il se lit seulement." : "Vous confirmez d'abord, feuille par feuille, où iront vos prix."}</p>
         </div>
       )}
       {/* Chiffrage à refaire sur un bordereau déjà chiffré : la zone de dépôt revient sous la raison. */}
