@@ -1,4 +1,5 @@
 import { domainToASCII, domainToUnicode } from "node:url";
+import { NOM_APPLICATION } from "@/brand/nom";
 import { estHoteDeLApplication, hoteDeLAppUrl, variablesDesHotes, type VariablesHotes } from "@/lib/hotes";
 
 // Adresse des devis d'une entreprise (companies.quote_domain) : nettoyage de la saisie, adresse des liens envoyés au client
@@ -12,9 +13,9 @@ const FINS_RESERVEES = ["localhost", "local", "internal", "intranet", "lan", "ho
 
 /**
  * Noms réservés à l'application, les mêmes que la base (contrôle companies_quote_domain_reserve_check, migration
- * 20261117100000) : le nom et tous ses sous-domaines.
+ * 20261117100000 : localhost, netlify.app et le domaine .ch du nom de l'application) : le nom et tous ses sous-domaines.
  */
-export const NOMS_RESERVES = ["localhost", "netlify.app", "erigo.ch"];
+export const NOMS_RESERVES = ["localhost", "netlify.app", `${NOM_APPLICATION.toLowerCase()}.ch`];
 
 /**
  * `converti` : la saisie avec ses accents, quand le domaine enregistré est sa forme internet (« xn--… ») ; à montrer avant
