@@ -329,3 +329,38 @@ test("trace lue sans confiance ; sans doublon ; le message après l'enregistreme
   assert.equal(texteLettresCompletees("erreur", undefined)?.tone, "warning");
   for (const [n, k] of [[undefined, undefined], ["0", "0"], ["2", "5"], ["abc", "1"], ["-1", "1"], ["1.5", "1"]]) assert.equal(texteLettresCompletees(n, k), null);
 });
+
+test("qui est basé, à qui est le numéro : seulement l'entreprise elle-même (relecture du 16.11.2026, filet2)", () => {
+  type T = Parameters<typeof champCarteDuTrou>[0];
+  const t = (champ_fiche: T["champ_fiche"], avant: string, noms: string[] = []) => champCarteDuTrou({ champ_fiche, zone: "corps" }, avant, noms);
+  for (const [champ, avant] of [
+    ["localite", "Notre client, basé à "],
+    ["localite", "Votre fournisseur actuel, établi à "],
+    ["localite", "Notre partenaire carreleur, installé à "],
+    ["localite", "Le sous-traitant retenu, basé à "],
+    ["localite", "Notre bureau d'études partenaire, situé à "],
+    ["localite", "Votre gérant, M. Favre, est basé à "],
+    ["localite", "La société mère, basée à "],
+    ["localite", "Notre entreprise a visité votre villa à "],
+    ["email", "Pourriez-vous nous communiquer votre e-mail : "],
+    ["email", "Merci de nous transmettre le courriel de M. Rossier : "],
+    ["telephone", "Votre voisin souhaite nous joindre au "],
+    ["telephone", "Votre locataire peut nous appeler au "],
+    ["telephone", "Vous pouvez nous joindre sur le chantier au "],
+    ["telephone", "Pour toute question : l'architecte au "],
+    ["telephone", "Pour toute question concernant votre dossier, votre notaire au "],
+    ["raison_sociale", "Votre concurrent et nous sommes "],
+  ] as const) {
+    assert.equal(t(champ, avant), null, avant);
+  }
+  assert.equal(t("localite", "Notre entreprise, basée à "), "localite");
+  assert.equal(t("localite", "Notre entreprise est basée à "), "localite");
+  assert.equal(t("localite", "Nous sommes basés à "), "localite");
+  assert.equal(t("localite", "Nous sommes [à compléter : raison sociale], entreprise de construction basée à "), "localite");
+  assert.equal(t("localite", "Nous sommes [Essai] Lettres SA, entreprise de carrelage établie à ", ["[Essai] Lettres SA"]), "localite");
+  assert.equal(t("localite", "[Essai] Lettres SA, basée à ", ["[Essai] Lettres SA"]), "localite");
+  assert.equal(t("localite", "[Essai] Autre SA, basée à ", ["[Essai] Lettres SA"]), null, "une autre entreprise");
+  assert.equal(t("telephone", "Merci de nous indiquer votre numéro, nous vous appellerons. Notre numéro : "), "telephone");
+  assert.equal(t("telephone", "Pour toute question : "), "telephone");
+  assert.equal(t("signataire", "Votre interlocuteur : "), "signataire");
+});

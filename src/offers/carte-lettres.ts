@@ -57,7 +57,14 @@ const sansAccents = (s: string) =>
 // le chantier ou un tiers). Phrase sans accents ni majuscules, les autres trous écrits « […] ».
 const SIGNES_POSITIFS: Partial<Record<ChampLettre, RegExp[]>> = {
   raison_sociale: [/\bnous sommes\s*$/, /\bnotre (entreprise|societe|maison)\s*,?\s*$/, /\bau nom de\s*$/],
-  localite: [/\b(basee?s?|etablie?s?|installee?s?)\s+a\s*$/, /\bnotre (siege|atelier|depot|bureau|entreprise|societe)\b[^.]{0,30}\ba\s*$/],
+  // Qui est basé : « nous », « notre entreprise », « notre société », ou l'entreprise (« [raison sociale], entreprise de … »),
+  // collé au verbe, sans autre nom entre eux (« Notre client, basé à » reste vide). Le nom de l'entreprise : SIGNES_DU_NOM.
+  localite: [
+    /(?:^|[,;:]\s*)(?:nous(?: sommes| etions)?|notre (?:entreprise|societe|maison)(?:\s*,)?(?: est| etant)?)\s+(?:basee?s?|etablie?s?|installee?s?)\s+a\s*$/,
+    /^(?:nous sommes\s+)?\[…\]\s*,\s*(?:une |l')?entreprise\b[^,.[\]]{0,40}\s(?:basee?s?|etablie?s?|installee?s?)\s+a\s*$/,
+    /(?:^|[,;:]\s*)notre (?:siege|atelier|depot)(?: est| se trouve)? a\s*$/,
+    /(?:^|[,;:]\s*)nos (?:bureaux|ateliers)(?: sont| se trouvent)? a\s*$/,
+  ],
   telephone: [
     /\bnous (joindre|contacter|atteindre|appeler|telephoner)\s+(au|par telephone au)\s*:?\s*$/,
     /\bnous sommes joignables?\s+au\s*:?\s*$/,
@@ -74,6 +81,16 @@ const SIGNES_POSITIFS: Partial<Record<ChampLettre, RegExp[]>> = {
   npa_localite: [/\bnotre adresse\s*:?\s*\[…\],?\s*$/],
   signataire: [/\b(votre (interlocuteur|interlocutrice|contact|personne de contact)|le soussigne|la soussignee)\s*:?\s*$/],
 };
+/** « [Le nom de l'entreprise], basée à » : la localité, quand la phrase nomme l'entreprise elle-même. */
+function signesDuNom(noms: readonly string[]): RegExp[] {
+  return noms
+    .map((n) => sansAccents(n).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .filter((n) => n.length >= 2)
+    .map((n) => new RegExp(`(?:^|[,;:]\\s*)(?:nous sommes\\s+)?${n}\\s*,?\\s*(?:(?:une |l')?entreprise\\b[^,.[\\]]{0,40}\\s)?(?:est\\s+)?(?:basee?s?|etablie?s?|installee?s?)\\s+a\\s*$`));
+}
+// Quelqu'un d'autre dans la phrase (« votre e-mail », « votre voisin souhaite nous joindre au », « leur numéro ») : jamais
+// l'entreprise. Sauf pour le signataire, que la lettre présente au destinataire (« Votre interlocuteur : »).
+const AUTRUI = /\b(votre|vos|leur|leurs)\b/;
 // Un tiers ou le chantier nommé dans la phrase : le trou reste, même avec un signe positif plus loin.
 const TIERS = /\b(architectes?|ingenieurs?|maitre d'ouvrage|maitre de l'ouvrage|proprietaires?|requerants?|gerance|regie|chantier|parcelle|villa|maison|immeuble|projet|travaux|sur place)\b/;
 
@@ -94,6 +111,8 @@ export function phraseAvant(avant: string): string {
 export function champCarteDuTrou(
   trou: Pick<Trou, "champ_fiche"> & Partial<Pick<Trou, "contexte" | "zone" | "libelle">>,
   avant?: string | null,
+  /** Les noms de l'entreprise (nom court, raison sociale) : « [nom], basée à ». */
+  noms: readonly string[] = [],
 ): ChampLettre | null {
   const champ = trou.champ_fiche;
   if (!champ) return null;
@@ -102,7 +121,9 @@ export function champCarteDuTrou(
   if (trou.zone === "signature") return champ;
   const phrase = phraseAvant(avant ?? trou.contexte ?? "");
   if (TIERS.test(phrase)) return null;
-  return (SIGNES_POSITIFS[champ] ?? []).some((re) => re.test(phrase)) ? champ : null;
+  if (champ !== "signataire" && AUTRUI.test(phrase)) return null;
+  const signes = [...(SIGNES_POSITIFS[champ] ?? []), ...(champ === "localite" ? signesDuNom(noms) : [])];
+  return signes.some((re) => re.test(phrase)) ? champ : null;
 }
 
 /**
@@ -157,7 +178,7 @@ export function reporterCarte(content: OfferContent, trous: readonly Trou[], fic
   let courant = content;
   const repris: Repris[] = [];
   for (const trou of parTexte) {
-    const champ = champCarteDuTrou(trou, texteAvantLeTrou(courant, trou));
+    const champ = champCarteDuTrou(trou, texteAvantLeTrou(courant, trou), [fiche.name, fiche.legal_name ?? ""]);
     if (!champ || !CHAMPS_REPRIS.includes(champ)) continue;
     const valeur = valeurPourLettre(champ, fiche);
     if (!valeur) continue;
