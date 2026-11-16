@@ -99,3 +99,21 @@ export function ficheSansLaCarte(fiche: TablesInsert<"companies">): TablesUpdate
   for (const champ of CHAMPS_DE_LA_CARTE) delete copie[champ];
   return copie as TablesUpdate<"companies">;
 }
+
+/**
+ * Où revenir après l'enregistrement de la fiche : sur la page de l'entreprise, avec de quoi dire « Fiche enregistrée » et,
+ * s'il y en a, combien de lettres en préparation ont repris ses informations (ou que ce report a échoué).
+ */
+export function adresseApresEnregistrement(companyId: string, report: { error?: unknown; total: number; lettres: readonly unknown[] } | null): string {
+  const page = `/entreprises/${companyId}`;
+  if (report?.error) return `${page}?reprises=erreur`;
+  if (report && report.total > 0) return `${page}?reprises=${report.total}&lettres=${report.lettres.length}`;
+  return `${page}?enregistree=1`;
+}
+
+/** Le message montré à l'arrivée sur la page de l'entreprise, d'après son adresse ; null s'il n'y a rien à dire. */
+export function messageApresEnregistrement(params: { enregistree?: string | string[]; reprises?: string | string[]; lettres?: string | string[] }, texteReprises: string | null): string | null {
+  if (texteReprises) return texteReprises;
+  const e = Array.isArray(params.enregistree) ? params.enregistree[0] : params.enregistree;
+  return e === "1" ? "Fiche enregistrée." : null;
+}

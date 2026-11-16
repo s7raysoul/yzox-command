@@ -10,8 +10,6 @@ import { Ligne } from "@/kit/ligne";
 import { Pastille } from "@/kit/pastille";
 import { requireUser } from "@/lib/auth";
 import { CFC_LABELS } from "@/lib/referentiels";
-import { texteLettresCompletees } from "@/offers/carte-lettres";
-import { MessageArrivee } from "@/app/(app)/_outils/message-arrivee";
 
 export const metadata: Metadata = { title: "Entreprises" };
 
@@ -28,12 +26,10 @@ function resumeMetiers(codes: readonly string[]): string {
 
 /**
  * Entreprises (lot 7b) : une ligne par entreprise du groupe (icône du métier, nom, métiers et cantons) qui ouvre sa page.
- * Après l'enregistrement d'une fiche, un message dit combien de lettres en préparation ont repris ses coordonnées.
+ * L'enregistrement d'une fiche ramène sur la page de l'entreprise, qui le dit.
  */
-export default async function CompaniesPage({ searchParams }: { searchParams: Promise<{ reprises?: string | string[]; lettres?: string | string[] }> }) {
+export default async function CompaniesPage() {
   const { supabase } = await requireUser();
-  const params = await searchParams;
-  const completees = texteLettresCompletees(params.reprises, params.lettres);
   const { data: companies, error } = await supabase.from("companies").select("id, name, short_name, cfc_codes, cantons, is_active").order("name");
   if (error) throw new Error(`Entreprises : lecture impossible : ${error.message}`);
   const liste = companies ?? [];
@@ -41,7 +37,6 @@ export default async function CompaniesPage({ searchParams }: { searchParams: Pr
 
   return (
     <div className="space-y-3.5 lg:max-w-[760px] lg:space-y-5">
-      <MessageArrivee texte={completees?.texte ?? null} duree={8000} />
       <div className="flex flex-col gap-3 px-1 pt-1 sm:flex-row sm:items-end sm:justify-between lg:pt-0">
         <div>
           <h1 className="text-titre">Entreprises</h1>

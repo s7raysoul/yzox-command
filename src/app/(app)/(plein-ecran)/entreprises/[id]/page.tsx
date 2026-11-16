@@ -19,7 +19,10 @@ import { mailSettingsSummary } from "@/mail/send";
 import { LOGO_BUCKET } from "@/quotes/limits";
 import { pngDataUrl, signerMatches } from "@/quotes/presign";
 import { lireCarte } from "@/app/(app)/_carte/lecture";
+import { MessageArrivee } from "@/app/(app)/_outils/message-arrivee";
 import { OuvrirAncre } from "@/app/(app)/_outils/ouvrir-ancre";
+import { texteLettresCompletees } from "@/offers/carte-lettres";
+import { messageApresEnregistrement } from "@/app/(app)/(coque)/entreprises/fiche-formulaire";
 import { deleteCompany, updateCompany } from "@/app/(app)/(coque)/entreprises/actions";
 import { CompanyForm } from "@/app/(app)/(coque)/entreprises/company-form";
 import { DeleteCompanyButton } from "@/app/(app)/(coque)/entreprises/delete-button";
@@ -53,8 +56,16 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
  * page que voient les clients (logo, lettres, couleur, signature), les documents, et la suppression tout en bas. Mêmes
  * lectures et mêmes actions qu'avant ; les anciens liens (#documents, #administratif, #envoi, #vitrine…) ouvrent leur bloc.
  */
-export default async function EditCompanyPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
+export default async function EditCompanyPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ enregistree?: string | string[]; reprises?: string | string[]; lettres?: string | string[] }>;
+}) {
+  const [{ id }, retour] = await Promise.all([params, searchParams]);
+  // Après « Enregistrer la fiche » : « Fiche enregistrée », et les lettres en préparation qui ont repris ses informations.
+  const message = messageApresEnregistrement(retour, texteLettresCompletees(retour.reprises, retour.lettres)?.texte ?? null);
   const company = await loadCompany(id);
   if (!company) notFound();
   const { supabase, user } = await requireUser();
@@ -101,6 +112,7 @@ export default async function EditCompanyPage({ params }: { params: Promise<{ id
   return (
     <>
       <OuvrirAncre />
+      <MessageArrivee texte={message} duree={8000} />
       <EnTeteSousPage retour={{ href: "/entreprises", label: "Entreprises", arriere: true }} titre="Entreprise" />
       <div className="flex items-center gap-3.5 px-5 pt-2.5">
         <PastilleRonde>

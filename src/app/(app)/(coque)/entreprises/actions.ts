@@ -7,7 +7,7 @@ import { geocodeLocality } from "@/lib/geocode";
 import { LOGO_BUCKET } from "@/quotes/limits";
 import { UUID_RE } from "@/lib/validation";
 import { reporterCarteDansLettres } from "@/offers/carte-lettres";
-import { ficheSansLaCarte, parseCompany } from "./fiche-formulaire";
+import { adresseApresEnregistrement, ficheSansLaCarte, parseCompany } from "./fiche-formulaire";
 import { supprimerEntreprise } from "./suppression";
 
 export type CompanyFormState = { error?: string };
@@ -48,14 +48,12 @@ export async function updateCompany(
   // Les champs de la carte (coordonnées, raison sociale, qui signe) ne sont jamais écrits ici : seule la carte les change.
   const { error } = await supabase.from("companies").update({ ...ficheSansLaCarte(company), ...position }).eq("id", id);
   if (error) return { error: "L'enregistrement a échoué. Réessayez." };
-  // La carte se reporte dans les lettres en préparation de l'entreprise (accord du patron du 16.11.2026) ; la liste des
-  // entreprises dit combien de lettres ont été complétées, ou que le report a échoué.
+  // La carte se reporte dans les lettres en préparation de l'entreprise (accord du patron du 16.11.2026). Retour sur la page de
+  // l'entreprise, qui dit « Fiche enregistrée » et combien de lettres ont été complétées, ou que le report a échoué.
   const report = UUID_RE.test(id) ? await reporterCarteDansLettres(supabase, { companyId: id }) : null;
 
   revalidatePath("/", "layout");
-  if (report?.error) redirect("/entreprises?reprises=erreur");
-  if (report && report.total > 0) redirect(`/entreprises?reprises=${report.total}&lettres=${report.lettres.length}`);
-  redirect("/entreprises");
+  redirect(adresseApresEnregistrement(id, report));
 }
 
 /**

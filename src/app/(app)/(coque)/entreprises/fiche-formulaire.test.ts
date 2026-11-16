@@ -52,3 +52,14 @@ test("le formulaire de la fiche n'envoie aucun champ de la carte ; celui de la c
   const creation = renderToString(createElement(CompanyForm, { action: async () => ({}), submitLabel: "Ajouter" }));
   for (const champ of CHAMPS_DE_LA_CARTE) assert.ok(creation.includes(`name="${champ}"`), `la création demande ${champ}`);
 });
+
+test("après l'enregistrement de la fiche : retour sur la page de l'entreprise, qui le dit", async () => {
+  const { adresseApresEnregistrement, messageApresEnregistrement } = await import("./fiche-formulaire");
+  assert.equal(adresseApresEnregistrement("abc", null), "/entreprises/abc?enregistree=1");
+  assert.equal(adresseApresEnregistrement("abc", { total: 0, lettres: [] }), "/entreprises/abc?enregistree=1");
+  assert.equal(adresseApresEnregistrement("abc", { total: 3, lettres: [1, 2] }), "/entreprises/abc?reprises=3&lettres=2");
+  assert.equal(adresseApresEnregistrement("abc", { error: "x", total: 0, lettres: [] }), "/entreprises/abc?reprises=erreur");
+  assert.equal(messageApresEnregistrement({ enregistree: "1" }, null), "Fiche enregistrée.");
+  assert.equal(messageApresEnregistrement({}, null), null);
+  assert.equal(messageApresEnregistrement({ reprises: "3", lettres: "2" }, "Fiche enregistrée. 3 informations reprises dans 2 lettres en préparation."), "Fiche enregistrée. 3 informations reprises dans 2 lettres en préparation.");
+});
