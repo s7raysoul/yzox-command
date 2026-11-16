@@ -60,13 +60,9 @@ export function MemberRow({ member, isSelf, canManage }: { member: MemberView; i
     });
   }
 
-  const etat = member.pending ? (
-    <Pastille ton="presse">Invitation envoyée</Pastille>
-  ) : member.role === "admin" ? (
-    <Pastille ton="action" icone={ShieldCheck}>
-      {ROLES.admin}
-    </Pastille>
-  ) : undefined;
+  // Le rôle se lit sous l'e-mail, en mots : à droite, une pastille prenait la place de l'e-mail au téléphone. La pastille reste
+  // pour l'invitation en attente, qui demande un geste.
+  const etat = member.pending ? <Pastille ton="presse">Invitation envoyée</Pastille> : undefined;
 
   return (
     <>
@@ -74,6 +70,16 @@ export function MemberRow({ member, isSelf, canManage }: { member: MemberView; i
         pastille={initiales(member.name)}
         titre={isSelf ? `${member.name} (vous)` : member.name}
         sousTitre={member.email ?? member.status ?? undefined}
+        detail={
+          member.role === "admin" ? (
+            <span className="inline-flex items-center gap-1 text-action-texte">
+              <ShieldCheck aria-hidden className="size-4 shrink-0 stroke-2" />
+              {ROLES.admin}
+            </span>
+          ) : (
+            <span className="font-medium text-encre-2">{ROLES.membre}</span>
+          )
+        }
         onClick={peutOuvrir ? ouvrir : undefined}
         etat={etat}
         fleche={peutOuvrir}

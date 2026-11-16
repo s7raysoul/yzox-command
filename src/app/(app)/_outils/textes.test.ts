@@ -24,9 +24,11 @@ test("phraseArchitectes : le total et ceux avec e-mail, avec ou sans recherche",
   assert.equal(phraseArchitectes(0, 0, "zzz"), "Aucun bureau pour « zzz ».");
 });
 
-test("ligneArchitecte : la localité puis l'e-mail, ou qu'il manque", () => {
+test("ligneArchitecte : la localité puis l'e-mail quand il est connu, rien sinon", () => {
   assert.equal(ligneArchitecte("Bulle", "info@b.ch"), "Bulle, info@b.ch");
-  assert.equal(ligneArchitecte(null, null), "e-mail pas connu");
+  assert.equal(ligneArchitecte("Bulle", null), "Bulle");
+  assert.equal(ligneArchitecte(null, "info@b.ch"), "info@b.ch");
+  assert.equal(ligneArchitecte(null, null), null);
 });
 
 test("phraseCoupee : seulement quand la liste est coupée", () => {

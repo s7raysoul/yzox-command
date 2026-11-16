@@ -1,6 +1,6 @@
 "use client";
 
-import { Pencil } from "lucide-react";
+import { Pencil, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { startTransition, useActionState, useState } from "react";
 import { Bouton } from "@/kit/bouton";
@@ -32,18 +32,20 @@ export function ContactForm({ architectId, nom, email, website, phone }: { archi
     return rendu;
   }, null);
 
+  // Rien de connu : le bouton dit qu'on ajoute, pas qu'on corrige.
+  const connu = Boolean(email || website || phone);
   return (
     <>
       <Bouton
         variante="secondaire"
         taille="compacte"
-        icone={Pencil}
+        icone={connu ? Pencil : Plus}
         onClick={() => {
           setCle((k) => k + 1);
           setOuvert(true);
         }}
       >
-        Modifier
+        {connu ? "Modifier" : "Ajouter un contact"}
       </Bouton>
       <Panneau ouvert={ouvert} onFermer={() => setOuvert(false)} verrouille={pending} titre={`Joindre ${nom}`} intro="Ce que vous savez mieux que la recherche sur le web.">
         <form

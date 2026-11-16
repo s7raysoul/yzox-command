@@ -89,7 +89,7 @@ export default async function ArchitectPage({ params }: { params: Promise<{ id: 
   const projets = projects ?? [];
   const envois = sent ?? [];
   const chiffres: { label: string; valeur: number }[] = [
-    { label: "pertinents en 3 mois", valeur: architect.relevant_90d ?? 0 },
+    { label: "chantiers en 3 mois", valeur: architect.relevant_90d ?? 0 },
     { label: "réponses", valeur: architect.replies ?? 0 },
     { label: "gagnés", valeur: architect.won ?? 0 },
   ];
@@ -150,7 +150,8 @@ export default async function ArchitectPage({ params }: { params: Promise<{ id: 
           <dl className="grid grid-cols-3 gap-2 px-3.5 pb-2">
             {chiffres.map((c) => (
               // Le chiffre en gros au-dessus de son libellé ; dans le code, le libellé d'abord (ordre d'une liste de définitions).
-              <div key={c.label} className="flex flex-col-reverse rounded-tuile bg-carte-2 px-3 py-2.5">
+              // justify-end : en colonne inversée, le chiffre reste en haut de chaque tuile, même quand un libellé tient sur deux lignes.
+              <div key={c.label} className="flex flex-col-reverse justify-end rounded-tuile bg-carte-2 px-3 py-2.5">
                 <dt className="text-second text-encre-2">{c.label}</dt>
                 <dd className="text-titre-carte font-bold">{formatCount(c.valeur)}</dd>
               </div>

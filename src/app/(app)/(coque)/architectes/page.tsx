@@ -8,7 +8,7 @@ import { EtatVide } from "@/kit/etat-vide";
 import { Ligne } from "@/kit/ligne";
 import { requireUser } from "@/lib/auth";
 import { BoutonTache } from "@/app/(app)/_outils/bouton-tache";
-import { ligneArchitecte, phraseArchitectes, phraseCoupee } from "@/app/(app)/_outils/textes";
+import { compte, ligneArchitecte, phraseArchitectes, phraseCoupee } from "@/app/(app)/_outils/textes";
 import { startArchitects } from "../jobs-actions";
 
 export const metadata: Metadata = { title: "Architectes" };
@@ -80,8 +80,9 @@ export default async function ArchitectsPage({ searchParams }: { searchParams: P
                   pastille={<Building2 />}
                   titre={a.name}
                   titreSurDeuxLignes
-                  sousTitre={ligneArchitecte(localityOf(a.address), a.email)}
-                  chiffre={a.relevant_90d ? a.relevant_90d : undefined}
+                  sousTitre={ligneArchitecte(localityOf(a.address), a.email) ?? undefined}
+                  // « 6 chantiers / en 3 mois » : le nombre dit ce qu'il compte, sans légende à chercher ailleurs.
+                  chiffre={a.relevant_90d ? compte(a.relevant_90d, "chantier", "chantiers") : undefined}
                   sousChiffre={a.relevant_90d ? "en 3 mois" : undefined}
                 />
               ))}

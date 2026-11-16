@@ -32,10 +32,12 @@ export function phraseArchitectes(total: number, avecEmail: number, recherche: s
   return `${compte(total, "bureau", "bureaux")}, dont ${formatCount(avecEmail)} avec e-mail.`;
 }
 
-/** Sous le nom d'un bureau : sa localité et son e-mail, ou que l'e-mail manque. */
-export function ligneArchitecte(localite: string | null, email: string | null): string {
-  const contact = email ?? "e-mail pas connu";
-  return localite ? `${localite}, ${contact}` : contact;
+/**
+ * Sous le nom d'un bureau : sa localité, et son e-mail quand on le connaît. L'e-mail manque pour presque tous les bureaux : le
+ * redire sur chaque ligne noierait les rares qui l'ont (le total « dont 2 avec e-mail » est dit en tête). null : rien à dire.
+ */
+export function ligneArchitecte(localite: string | null, email: string | null): string | null {
+  return [localite, email].filter(Boolean).join(", ") || null;
 }
 
 /** « Les 200 premiers sur 416 » quand la liste est coupée ; null sinon. */
