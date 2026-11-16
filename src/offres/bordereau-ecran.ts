@@ -41,3 +41,14 @@ export function texteSerie(s: SerieVue, toutes: readonly SerieVue[], dateCourte:
       : `L'application la lit, mais ne peut pas y écrire les prix${s.raison ? ` : ${s.raison.replace(/^./, (c) => c.toLowerCase())}` : "."}`;
   return { quand, quoi };
 }
+
+/**
+ * La relance d'une lettre postée ou d'un appel (étape 14, G3) : les suites proposées sur la lettre, selon ce qu'on sait.
+ * « appeler » : un numéro est connu ; « deuxiemeLettre » : seulement quand le serveur sait la préparer (sinon rien de mort).
+ */
+export function suitesDeRelance(l: { parEmail: boolean; reponse: string | null; telephone: string | null; deuxiemeLettrePossible: boolean }): ("appeler" | "deuxiemeLettre")[] {
+  if (l.parEmail) return [];
+  // Une réponse notée (sauf « personne n'a répondu ») : plus de relance.
+  if (l.reponse && l.reponse !== "pas_joint" && l.reponse !== "en_attente") return [];
+  return [...(l.telephone?.trim() ? (["appeler"] as const) : []), ...(l.deuxiemeLettrePossible ? (["deuxiemeLettre"] as const) : [])];
+}

@@ -278,6 +278,16 @@ export default async function LettrePage({ params, searchParams }: Params) {
             // Une visite notée : sa date, à la place de la relance (G5).
             visite: draft.outcome === "visite" ? (draft.next_action_on ? jourLong(draft.next_action_on) : "") : null,
             reponse: draft.outcome && draft.outcome !== "en_attente" ? draft.outcome : null,
+            // « Sa réponse ? » sur la lettre aussi (étape 14, G3), avec le suivi existant (SaReponse : updateOutcome).
+            suivi: {
+              jour: today,
+              relance: draft.next_action_on,
+              outcome: draft.outcome,
+              note: draft.outcome_note,
+              montant: draft.outcome_amount,
+              telephone: draft.recipient_phone?.trim() || null,
+              aideMemoire: aideMemoireDe(draft.content),
+            },
           }
         : null,
     enSuspens: enSuspens ? { etat: enSuspens, destinataire: draft.recipient_email, reserveLe: draft.sent_at } : null,

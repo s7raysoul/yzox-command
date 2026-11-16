@@ -16,3 +16,12 @@ test("étape 14 (2) : une série dit quand elle est arrivée, si elle est la plu
   assert.deepEqual(texteSerie(a, [a, b], jour), { quand: "Reçue le 15 nov. · celle du chiffrage affiché", quoi: "Ses prix peuvent être remplis par l'application." });
   assert.deepEqual(texteSerie(b, [a, b], jour), { quand: "Reçue le 16 nov. · la plus récente", quoi: "L'application la lit, mais ne peut pas y écrire les prix : deux prix par poste." });
 });
+
+test("étape 14 (4) : une lettre postée sans réponse propose de l'appeler quand le numéro est connu ; jamais un geste mort", async () => {
+  const { suitesDeRelance } = await import("./bordereau-ecran");
+  assert.deepEqual(suitesDeRelance({ parEmail: false, reponse: null, telephone: "021 000 00 00", deuxiemeLettrePossible: false }), ["appeler"]);
+  assert.deepEqual(suitesDeRelance({ parEmail: false, reponse: "pas_joint", telephone: "021 000 00 00", deuxiemeLettrePossible: true }), ["appeler", "deuxiemeLettre"]);
+  assert.deepEqual(suitesDeRelance({ parEmail: false, reponse: null, telephone: null, deuxiemeLettrePossible: false }), []);
+  assert.deepEqual(suitesDeRelance({ parEmail: false, reponse: "visite", telephone: "021", deuxiemeLettrePossible: true }), []);
+  assert.deepEqual(suitesDeRelance({ parEmail: true, reponse: null, telephone: "021", deuxiemeLettrePossible: true }), []);
+});
