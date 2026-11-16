@@ -67,7 +67,8 @@ function avantLaReservation(client: never, changement: () => void) {
 }
 
 const PROJET = { id: "p1", kind: "enquete", title: "(Essai) Villa", description: null };
-const ENTREPRISE = { id: "c1", name: "(Essai) Entreprise", signature: null, signatory_name: null };
+// Une carte complète (l'en-tête et la signature viennent d'elle) : sinon la lettre ne part pas (S3).
+const ENTREPRISE = { id: "c1", name: "(Essai) Entreprise", signature: null, signatory_name: "(Essai) Jean", address: "(Essai) Rue de l'Essai 1\n1700 Fribourg", phone: "026 000 00 00", email: "essai@example.invalid", signatory_role: "Directeur (Essai)" };
 
 function brouillon(): Ligne {
   return {
@@ -573,4 +574,13 @@ test("crochets : dans la signature de la fiche, le message dit de corriger la ca
   const r = await sendSavedDraft(fauxClient(offre), "d1", { envoyer: async (_c, e) => void envois.push(e.subject) });
   assert.equal(r.error, undefined);
   assert.deepEqual(envois, ["Questions — École de l'Essai [Lot 3] Carrelage"]);
+});
+
+test("S3 : une lettre par e-mail dont la carte n'a pas de quoi signer (signataire, fonction, téléphone, e-mail) ne part pas ; rien n'est réservé", async () => {
+  const lignes: Ligne[] = [{ ...brouillon(), companies: { ...ENTREPRISE, signatory_name: null, phone: null } }];
+  let envois = 0;
+  const r = await sendSavedDraft(fauxClient(lignes), "d1", { envoyer: async () => void envois++ });
+  assert.deepEqual(r, { error: "Il manque le signataire et le téléphone de (Essai) Entreprise pour la signature de l'e-mail : remplissez la carte de l'entreprise." });
+  assert.equal(envois, 0);
+  assert.deepEqual([lignes[0].status, lignes[0].sent_at], ["pret", null]);
 });

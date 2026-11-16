@@ -5,6 +5,7 @@ import { UUID_RE } from "@/lib/validation";
 import { DOSSIER_MODEL, extractDossier } from "./extract";
 import { prepareDocuments } from "./files";
 import { keepDossierPlans } from "./plans";
+import { chiffrerLesOffres, garderSeries } from "@/estimates/series";
 
 export const DOSSIER_BUCKET = "dossiers";
 export const MAX_DOSSIER_FILES = 100;
@@ -30,7 +31,13 @@ export function isDossierUpload(projectId: string, path: string) {
  * Lit un dossier déposé dans le stockage, établit la fiche avec l'IA, puis supprime les fichiers : seuls la fiche, la liste
  * des fichiers lus et une copie des PDF et images (plans pour les devis, gardés 120 jours) sont conservés.
  */
-export async function processDossier(projectId: string, paths: string[], userId: string | null) {
+export async function processDossier(
+  projectId: string,
+  paths: string[],
+  userId: string | null,
+  /** Lance le chiffrage d'une offre (startJob « estimate ») ; absent : rien n'est lancé. */
+  { chiffrer }: { chiffrer?: (payload: { projectId: string; companyId: string; serieId: string }) => Promise<unknown> } = {},
+) {
   const supabase = createAdminClient();
   const storage = supabase.storage.from(DOSSIER_BUCKET);
   // Contrôle refait ici : la suppression finale utilise la clé de service.
@@ -52,9 +59,11 @@ export async function processDossier(projectId: string, paths: string[], userId:
         return { name: path.split("/").pop()!, data: new Uint8Array(await data.arrayBuffer()) };
       }),
     );
-    const { documents, reports, plans } = await prepareDocuments(uploads);
+    const { documents, reports, plans, series } = await prepareDocuments(uploads);
     // Copiés avant la suppression des fichiers déposés, même si le dossier se révèle illisible pour l'IA.
     await keepDossierPlans(supabase, projectId, plans).catch((e) => console.error("Plans du dossier non gardés :", e));
+    // Les séries de prix du dossier, gardées pour le chiffrage et le bordereau (une fois par empreinte).
+    const gardees = await garderSeries(supabase, projectId, series, userId).catch((e) => (console.error("Séries de prix non gardées :", (e as Error).message), []));
     const base = { project_id: projectId, files: reports as unknown as NonNullable<Json>, model: DOSSIER_MODEL, uploaded_by: userId };
 
     if (documents.length === 0) {
@@ -86,7 +95,19 @@ export async function processDossier(projectId: string, paths: string[], userId:
           output_tokens: result.usage.output,
         })
         .eq("project_id", projectId);
-      return { files: reports.length, read: documents.length };
+      // Le chiffrage tout seul : une fois par série et par entreprise dont l'offre est en préparation (jamais déposée).
+      const chiffrages = chiffrer
+        ? await chiffrerLesOffres(supabase, projectId, chiffrer).catch((e) => (console.error("Chiffrage non lancé :", (e as Error).message), { lances: 0, aLaMain: [] as string[], echecs: 0 }))
+        : { lances: 0, aLaMain: [] as string[], echecs: 0 };
+      return {
+        files: reports.length,
+        read: documents.length,
+        series: gardees.length,
+        ...(gardees.length === 0 ? { sansSerie: "Le dossier ne contient pas de série de prix." } : {}),
+        chiffrages: chiffrages.lances,
+        // Au-delà de cinq chiffrages lancés tout seuls : l'écran propose « Chiffrer pour <entreprise> ».
+        aChiffrerALaMain: chiffrages.aLaMain,
+      };
     } catch (e) {
       const message =
         e instanceof Anthropic.APIError ? `Erreur du service d'IA (${e.status ?? "réseau"}) : réessayez.` : (e as Error).message;

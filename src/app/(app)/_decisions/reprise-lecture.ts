@@ -93,6 +93,10 @@ export async function lireLignesReprise(supabase: Client, ids: readonly string[]
   ]);
   if (taches.error) throw new Error(`Lecture impossible : ${taches.error.message}`);
   const lesBrouillons = (brouillons as unknown as Ligne[]).filter((b) => pour === null || b.company_id === pour);
+  // Le nom des entreprises dont l'offre est déposée : le refus le dit (« L'offre de MS Charpente est déposée »).
+  const deposees = [...new Set(lesBrouillons.filter((b) => b.depose_le).map((b) => String(b.company_id)))];
+  const { data: noms } = deposees.length > 0 ? await supabase.from("companies").select("id, name, short_name").in("id", deposees) : { data: [] };
+  const nomDe = new Map((noms ?? []).map((c) => [c.id, c.short_name?.trim() || c.name]));
   const idsBrouillons = lesBrouillons.map((b) => b.id);
   const relances = await parTranches(idsBrouillons, (t) => supabase.from("follow_ups").select("draft_id").in("draft_id", t));
   const brouillonDe = new Map(lesBrouillons.map((b) => [b.id, b.project_id]));
@@ -125,7 +129,7 @@ export async function lireLignesReprise(supabase: Client, ids: readonly string[]
         decisions: vues.map(decisionSignature),
         pour,
         refusPortee: refus ?? (partage ? REFUS_MESSAGE_COMMUN : null),
-        brouillons: b.map((x) => ({ id: x.id, kind: String(x.kind), status: String(x.status), sent_at: (x.sent_at as string | null) ?? null, updated_at: String(x.updated_at), send_error: (x.send_error as string | null) ?? null, channel: (x.channel as string | null) ?? null, depose_le: (x.depose_le as string | null) ?? null })),
+        brouillons: b.map((x) => ({ id: x.id, kind: String(x.kind), status: String(x.status), sent_at: (x.sent_at as string | null) ?? null, updated_at: String(x.updated_at), send_error: (x.send_error as string | null) ?? null, channel: (x.channel as string | null) ?? null, depose_le: (x.depose_le as string | null) ?? null, entreprise: nomDe.get(String(x.company_id)) ?? null })),
         messages: m.map((x) => ({ id: x.id, status: String(x.status), sent_at: (x.sent_at as string | null) ?? null, updated_at: String(x.updated_at) })),
         devis: (devis as { project_id: string | null; company_id: string | null }[]).filter((q) => q.project_id === id && (pour === null || q.company_id === pour)).length,
         relances: (relances as { draft_id: string | null }[]).filter((r) => brouillonDe.get(r.draft_id ?? "") === id).length,

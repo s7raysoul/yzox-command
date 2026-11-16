@@ -1,0 +1,55 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { apercuDuChiffrage, choisirEtChiffrer, compteRenduDuChiffrage, confirmerUneFeuille, type ApercuLu } from "@/estimates/bordereau-serveur";
+import type { ReponseFeuille } from "@/estimates/apercu";
+import type { BordereauRempli } from "@/estimates/remplir";
+import { startJob } from "@/jobs/run";
+import { requireUser } from "@/lib/auth";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { UUID_RE } from "@/lib/validation";
+
+// Les gestes du bordereau pour l'écran de l'offre (lot 4). Mêmes droits que l'équipe : le chiffrage et la série sont lus avec la
+// session ; le chantier et l'entreprise sont vérifiés côté serveur ; la confirmation est relue dans la base à chaque fois.
+
+/** Choisir la série de prix à chiffrer quand le dossier en a plusieurs, puis lancer le chiffrage des offres en préparation. */
+export async function choisirSerie(projectId: string, serieId: string): Promise<{ error?: string; message?: string }> {
+  const { supabase, user } = await requireUser();
+  if (!UUID_RE.test(projectId) || !UUID_RE.test(serieId)) return { error: "Série introuvable : rechargez la page." };
+  const r = await choisirEtChiffrer(supabase, createAdminClient(), { projectId, serieId, lancer: (p) => startJob("estimate", p, user.id) });
+  revalidatePath(`/projets/${projectId}`);
+  return r;
+}
+
+/** L'aperçu du bordereau d'un chiffrage, feuille par feuille, avec ce qui est déjà confirmé. */
+export async function lireApercuDuBordereau(estimateId: string): Promise<ApercuLu | { error: string }> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(estimateId)) return { error: "Chiffrage introuvable : rechargez la page." };
+  return apercuDuChiffrage(supabase, estimateId);
+}
+
+/**
+ * « Oui, c'est la bonne colonne » / « Non, ce n'est pas ça » pour une feuille (son rang), pour l'aperçu lu (son empreinte).
+ * Gardé avec le chiffrage : qui, quand. Rend les feuilles qui attendent encore une réponse.
+ */
+export async function confirmerFeuille(
+  estimateId: string,
+  feuille: number,
+  reponse: ReponseFeuille,
+  empreinteVue: string,
+): Promise<{ error: string } | { reste: string[] }> {
+  const { supabase, user } = await requireUser();
+  if (!UUID_RE.test(estimateId)) return { error: "Chiffrage introuvable : rechargez la page." };
+  const r = await confirmerUneFeuille(supabase, estimateId, { rang: feuille, reponse, empreinteVue, par: user.id });
+  return r;
+}
+
+/**
+ * Le compte rendu du remplissage (ce qui sera écrit, laissé vide, déjà rempli), pour l'écran, sans le fichier ; lu : la date
+ * du chiffrage, à passer à la route du fichier (/api/estimations/<id>/bordereau?lu=…).
+ */
+export async function lireCompteRenduDuBordereau(estimateId: string): Promise<{ error: string } | (Omit<BordereauRempli, "fichier"> & { lu: string })> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(estimateId)) return { error: "Chiffrage introuvable : rechargez la page." };
+  return compteRenduDuChiffrage(supabase, createAdminClient(), estimateId);
+}

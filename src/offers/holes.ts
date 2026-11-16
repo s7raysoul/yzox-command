@@ -42,7 +42,7 @@ export function crochetsDuTexte(texte: string | null | undefined): Crochet[] {
 }
 
 /** « [Essai] » : la marque des essais (pas un passage pour la base ; rien ne part avec elle, src/offers/crochets.ts). */
-export const estMarqueEssai = (c: Crochet) => c.ferme && /^\s*essai\s*$/i.test(c.dedans);
+export const estMarqueEssai = (c: Crochet) => c.ferme && /^[^\S\uFEFF]*essai[^\S\uFEFF]*$/i.test(c.dedans);
 
 /**
  * Ce qui ne compte pas comme passage à compléter, comme la base (20261116190000) : « [ » seul ou « [ ] » vide, et, fermés,
@@ -50,10 +50,14 @@ export const estMarqueEssai = (c: Crochet) => c.ferme && /^\s*essai\s*$/i.test(c
  * « [texte](adresse) ». Tout le reste compte : « [à compléter : effectif engagé] », « [Téléphone] », « [e-mail à compléter] »,
  * « [à compléter » sans fin.
  */
+const COUPURE = /^[^\S\uFEFF]*(…|\.\.\.)[^\S\uFEFF]*$/;
+const SIC = /^[^\S\uFEFF]*sic[^\S\uFEFF]*!?[^\S\uFEFF]*$/i;
+const RENVOI = /^[^\S\uFEFF]*[0-9]+([^\S\uFEFF]*[,;–-][^\S\uFEFF]*[0-9]+)*[^\S\uFEFF]*$/;
 export function horsPassage(c: Crochet): boolean {
-  if (/^\s*$/.test(c.dedans)) return true;
+  // « \s » comme dans la base : sans U+FEFF (PostgreSQL ne le compte pas comme un blanc, JavaScript si).
+  if (/^[^\S\uFEFF]*$/.test(c.dedans)) return true;
   if (!c.ferme) return false;
-  return c.lien || /^\s*(…|\.\.\.)\s*$/.test(c.dedans) || /^\s*sic\s*!?\s*$/i.test(c.dedans) || /^\s*[0-9]+(\s*[,;–-]\s*[0-9]+)*\s*$/.test(c.dedans) || estMarqueEssai(c);
+  return c.lien || COUPURE.test(c.dedans) || SIC.test(c.dedans) || RENVOI.test(c.dedans) || estMarqueEssai(c);
 }
 
 /** Les passages à compléter d'un texte (les jetons et leur rang sont ceux que la base rend : remplir et reporter suivent). */

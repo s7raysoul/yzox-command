@@ -82,7 +82,27 @@ export type Feuille = {
   coupee: boolean;
   infoCase: (ligne: number, colonne: number) => InfoCase;
   ligneMasquee: (ligne: number) => boolean;
+  /** La formule de la case (« C8*E8 », formule partagée traduite) ; null sans formule. */
+  formuleCase: (ligne: number, colonne: number) => string | null;
+  /** Le nombre de colonnes que couvre la case (fusion de cellules vers la droite) ; 1 sans fusion. */
+  largeurCase: (ligne: number, colonne: number) => number;
 };
+
+function formuleDe(sheet: ExcelJS.Worksheet, ligne: number, colonne: number): string | null {
+  const f = (sheet.getCell(ligne, colonne) as unknown as { formula?: unknown }).formula;
+  return typeof f === "string" && f.trim() !== "" ? f.trim() : null;
+}
+
+function largeurDe(sheet: ExcelJS.Worksheet, ligne: number, colonne: number): number {
+  const maitre = sheet.getCell(ligne, colonne);
+  let n = 1;
+  for (let c = colonne + 1; c <= MAX_COLUMNS; c++) {
+    const suivante = sheet.getCell(ligne, c);
+    if (!suivante.isMerged || suivante.master.address !== maitre.address) break;
+    n++;
+  }
+  return n;
+}
 
 /** « E12 » pour la ligne 12, colonne 5 (1 pour A). */
 export function referenceCase(ligne: number, colonne: number) {
@@ -127,6 +147,8 @@ export async function readWorkbook(data: Uint8Array, fileName: string): Promise<
       ...tableDe(sheet),
       infoCase: (l, c) => infoDe(sheet, l, c),
       ligneMasquee: (l) => sheet.getRow(l).hidden === true,
+      formuleCase: (l, c) => formuleDe(sheet, l, c),
+      largeurCase: (l, c) => largeurDe(sheet, l, c),
     }));
   }
   const rows = await readTable(data, fileName);
@@ -138,6 +160,8 @@ export async function readWorkbook(data: Uint8Array, fileName: string): Promise<
       rows,
       coupee: false,
       ligneMasquee: () => false,
+      formuleCase: () => null,
+      largeurCase: () => 1,
       infoCase: (l, c) => {
         const texte = rows[l - 1]?.[c - 1] ?? "";
         return { etat: texte === "" ? "vide" : "texte", verrouillee: false };

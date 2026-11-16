@@ -179,3 +179,13 @@ test("carte complète : téléphone, e-mail, signataire, fonction et localité ;
   const postale = await etatCarte(fauxClient([{ ...pleine, legal_name: "[Essai] A SA", address: "Rue de l'Essai 1\n1630 Bulle" }]).client, A);
   assert.deepEqual(postale?.pourLaPoste, []);
 });
+
+test("géolocalisation : une localité gardée sans position est cherchée de nouveau à chaque enregistrement de la carte", async () => {
+  const sansPosition = { ...entreprise(A, "[Essai] A"), base_locality: "Bulle", base_east: null };
+  const { client, ecritures } = fauxClient([sansPosition]);
+  const demandes: string[] = [];
+  const r = await enregistrerCarte(client, A, { phone: "026 000 00 00" }, { geocoder: (async (t: string) => (demandes.push(t), { east: 2571000, north: 1163000, label: "1630 Bulle" })) as never });
+  assert.deepEqual(demandes, ["Bulle"]);
+  assert.match(r.message ?? "", /Zone centrée sur : 1630 Bulle\./);
+  assert.deepEqual([ecritures[0].valeurs.base_east, ecritures[0].valeurs.base_label], [2571000, "1630 Bulle"]);
+});

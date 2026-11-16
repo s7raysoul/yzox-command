@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { destinataireDuWordSelonCanal } from "@/offers/canal";
 import { buildOfferDocx } from "@/offers/docx";
 import type { OfferContent, OfferKind } from "@/offers/draft";
+import { noterExportWord } from "@/offers/reecriture";
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ draftId: string }> }) {
   const { draftId } = await params;
@@ -29,6 +30,8 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     destinataire: destinataireDuWordSelonCanal(draft),
   });
 
+  // Un export en Word compte comme une retouche : une lettre jamais touchée n'est plus réécrite au « Garder ».
+  await noterExportWord(supabase, draftId).catch(() => undefined);
   const title = (draft.projects.title ?? draft.projects.description ?? "projet").slice(0, 60);
   const filename = `${kind === "offre" ? "Offre" : "Prise de contact"} - ${draft.companies.name} - ${title}.docx`.replace(/[\\/:*?"<>|]/g, "-");
   return new Response(new Uint8Array(buffer), {

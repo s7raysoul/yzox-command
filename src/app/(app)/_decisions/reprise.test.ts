@@ -293,3 +293,11 @@ test("« Remettre à trier » refusé quand une offre de la portée est déposé
   // Sans dépôt, la même offre prête se supprime comme avant.
   assert.equal(bilanReprise(base({ brouillons: [brouillon("o1", "offre", "pret")] }), null).ok, true);
 });
+
+test("« Remettre à trier » pour tout le chantier : le refus nomme l'entreprise dont l'offre est déposée", async () => {
+  const { offreDeposeeDe, OFFRE_DEPOSEE } = await import("./reprise");
+  const deposee = { ...brouillon("o2", "offre", "pret"), depose_le: "2026-11-16T08:00:00.000Z", entreprise: "MS Charpente" };
+  const r = bilanReprise(base({ brouillons: [brouillon("o1", "offre", "pret"), deposee] }), null);
+  assert.deepEqual(r, { ok: false, raison: "refus", message: "L'offre de MS Charpente est déposée : retirez d'abord le dépôt." });
+  assert.equal(offreDeposeeDe(null), OFFRE_DEPOSEE);
+});

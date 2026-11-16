@@ -3,6 +3,8 @@ import { contactMailto } from "@/contacts/content";
 import type { Database } from "@/lib/database.types";
 import { PAS_PAR_EMAIL } from "./canal";
 import { refusDesCrochets, textesQuiPartent } from "./crochets";
+import { refusCarteAuDepart } from "@/companies/carte-depart";
+import type { FicheCarte } from "@/companies/carte";
 import type { OfferContent, OfferKind } from "./draft";
 import { outgoingEmail, signatureBlock } from "./emails";
 import { draftSendBlocker } from "./send";
@@ -51,6 +53,8 @@ export async function lienDeMessagerie(
   if (bloque) return { error: bloque };
   const email = outgoingEmail(d.kind as OfferKind, d.content as unknown as OfferContent, d.projects, d.companies);
   if (!email) return { error: "Aucune question à envoyer." };
+  const carte = d.kind === "prise_de_contact" ? refusCarteAuDepart(d.companies as unknown as FicheCarte, "email") : null;
+  if (carte) return { error: carte };
   const crochets = refusDesCrochets(textesQuiPartent(d.kind, "email", d.content as unknown as OfferContent), signatureBlock(d.companies));
   if (crochets) return { error: crochets };
   const link = contactMailto(d.recipient_email, email.subject, email.text);

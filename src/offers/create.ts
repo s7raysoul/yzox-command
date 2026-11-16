@@ -30,7 +30,7 @@ type DraftOptions = {
    */
   siGarde?: boolean;
   /**
-   * Réécriture au « Garder » d'une lettre jamais relue de l'ancienne version (décision du patron du 16.11.2026) : seulement si
+   * Réécriture au « Garder » d'une lettre jamais modifiée de l'ancienne version (décision du patron du 16.11.2026) : seulement si
    * elle existe, n'a jamais été touchée (jamaisTouchee) et porte encore la date d'enregistrement lue au geste (updatedAt) ;
    * l'écriture elle-même ne passe que si cette date n'a pas bougé pendant la rédaction. Sinon rien (skipped).
    */

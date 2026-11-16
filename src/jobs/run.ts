@@ -9,6 +9,7 @@ import { runDigest } from "@/digest/send";
 import { cleanupDossierPlans } from "@/dossiers/plans";
 import { processDossier } from "@/dossiers/process";
 import { runEstimate } from "@/estimates/run";
+import { nettoyerSeries } from "@/estimates/series";
 import { runFollowUps } from "@/followups/run";
 import type { Json } from "@/lib/database.types";
 import { geocodeMissingCompanies } from "@/lib/geocode";
@@ -25,6 +26,12 @@ type Payload = {
   companyId?: string;
   paths?: string[];
   path?: string;
+  /** « estimate » d'une série gardée (dossier_series) : lue sans être supprimée. */
+  serieId?: string;
+  /** « estimate » : la réservation posée avant le départ (la date d'enregistrement du chiffrage « en cours »). */
+  reserveLe?: string;
+  /** « estimate » lancé tout seul après la lecture du dossier (une fois par entreprise et par série). */
+  auto?: boolean;
   sources?: SourceCode[];
   architectId?: string;
   quoteId?: string;
@@ -35,7 +42,7 @@ type Payload = {
    */
   nouveau?: boolean;
   /**
-   * « draft » lancée par « Garder » pour réécrire une lettre jamais relue de l'ancienne version (lu : sa date d'enregistrement
+   * « draft » lancée par « Garder » pour réécrire une lettre jamais modifiée de l'ancienne version (lu : sa date d'enregistrement
    * au geste) : seulement si elle n'a toujours pas été touchée, et si le chantier est encore gardé pour l'entreprise.
    */
   reecrire?: boolean;
@@ -116,7 +123,9 @@ export async function executeJob(
         break;
       }
       case "dossier":
-        result = await processDossier(payload.projectId!, payload.paths ?? [], job.created_by);
+        result = await processDossier(payload.projectId!, payload.paths ?? [], job.created_by, {
+          chiffrer: (p) => lancer("estimate", p, job.created_by),
+        });
         break;
       case "draft": {
         // « Garder » : la lettre de l'entreprise, si elle n'en a pas encore et si le chantier est toujours gardé pour elle.
@@ -127,7 +136,7 @@ export async function executeJob(
           result = { projectId: payload.projectId, companyId: payload.companyId, ...(skipped ? { skipped: true } : {}), ...(id ? { draftId: id } : {}) };
           break;
         }
-        // « Garder » d'une lettre jamais relue de l'ancienne version : réécrite une fois avec la consigne actuelle. Le résultat la
+        // « Garder » d'une lettre jamais modifiée de l'ancienne version : réécrite une fois avec la consigne actuelle. Le résultat la
         // nomme lettreReecrite (jamais draftId : « Annuler » ne retire que les lettres nées d'un « Garder », pas celle-ci).
         if (payload.reecrire) {
           const lu = typeof payload.lu === "string" ? payload.lu : "";
@@ -173,6 +182,8 @@ export async function executeJob(
         const quotes = await cleanupQuotes(supabase).catch(() => null);
         // Plans gardés des dossiers d'appel d'offres : supprimés après 120 jours, ou dès que leur projet n'existe plus.
         const dossierPlans = await cleanupDossierPlans(supabase).catch(() => null);
+        // Séries de prix gardées depuis plus de 120 jours (sauf celle d'une offre encore en préparation) : lignes puis fichiers.
+        const series = await nettoyerSeries(supabase).catch(() => null);
         result = {
           ...traceDuMatin(decision),
           ...(alerte ? { alerte } : {}),
@@ -180,6 +191,7 @@ export async function executeJob(
           geocoded: geocoded?.updated ?? null,
           quotes,
           dossierPlans,
+          series,
         };
         break;
       }
@@ -214,7 +226,7 @@ export async function executeJob(
         // Aide au chiffrage : série de prix rapprochée de la bibliothèque de prix de l'entreprise.
         result = await runEstimate(
           supabase,
-          { projectId: payload.projectId!, companyId: payload.companyId!, path: payload.path! },
+          { projectId: payload.projectId!, companyId: payload.companyId!, path: payload.path, serieId: payload.serieId, reserveLe: payload.reserveLe },
           job.created_by,
         );
         break;

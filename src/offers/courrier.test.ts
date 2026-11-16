@@ -81,6 +81,26 @@ const lettre = (autre: Ligne = {}): Tables => ({
     },
   ],
   project_contacts: [],
+  // La carte de l'entreprise : l'en-tête et la signature de la lettre viennent d'elle (S3).
+  companies: [{ id: "c1", name: "(Essai) Entreprise", address: "(Essai) Rue de l'Essai 1\n1700 Fribourg", phone: "026 000 00 00", email: "essai@example.invalid", signatory_name: "(Essai) Jean", signatory_role: "Directeur (Essai)" }],
+});
+
+test("S3 : carte sans adresse ni signataire : la lettre ne va pas au courrier, le refus dit ce qui manque et renvoie à la carte", async () => {
+  for (const [carte, erreur] of [
+    [{ address: null }, "Il manque l'adresse de (Essai) Entreprise pour l'en-tête de la lettre : remplissez la carte de l'entreprise."],
+    [{ address: "(Essai) Rue de l'Essai 1" }, "Il manque le numéro postal et la localité de (Essai) Entreprise pour l'en-tête de la lettre : remplissez la carte de l'entreprise."],
+    [{ signatory_name: null, signatory_role: null }, "Il manque le signataire et la fonction du signataire de (Essai) Entreprise pour la signature de la lettre : remplissez la carte de l'entreprise."],
+    [{ phone: null, email: null, signatory_role: null }, "Il manque un téléphone ou un e-mail et la fonction du signataire de (Essai) Entreprise pour l'en-tête et la signature de la lettre : remplissez la carte de l'entreprise."],
+  ] as [Ligne, string][]) {
+    const tables = lettre();
+    Object.assign(tables.companies[0], carte);
+    assert.deepEqual(await mettreAuCourrier(fauxClient(tables), "d1"), { error: erreur });
+    assert.equal(tables.offer_drafts[0].status, "brouillon");
+  }
+  // Un téléphone seul suffit pour joindre l'entreprise.
+  const tel = lettre();
+  Object.assign(tel.companies[0], { email: null });
+  assert.equal((await mettreAuCourrier(fauxClient(tel), "d1")).message, "Ajoutée au courrier à poster.");
 });
 
 test("« Mettre au courrier à poster » : la lettre complète devient prête ; deux fois : déjà dedans", async () => {

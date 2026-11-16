@@ -24,8 +24,8 @@ test("une lettre par entreprise : plusieurs entreprises, plusieurs lettres, chac
   assert.equal(suiteDesLettres({ sorte: "en_partie", prepare: 1, echecs: 1 }), "en_partie");
 });
 
-test("D3 : le message du « Garder » dit qu'une lettre ou une offre jamais relue est réécrite", async () => {
+test("D3 : le message du « Garder » dit qu'une lettre ou une offre jamais modifiée est réécrite", async () => {
   const { texteSuiteGarde } = await import("./suite-garde");
-  assert.equal(texteSuiteGarde("reecrite"), "La lettre existante n'avait jamais été relue : elle est réécrite avec la nouvelle mise en forme.");
-  assert.equal(texteSuiteGarde("offre_reecrite"), "L'offre existante n'avait jamais été relue : elle est réécrite avec la nouvelle mise en forme.");
+  assert.equal(texteSuiteGarde("reecrite"), "La lettre existante n'avait jamais été modifiée : elle est réécrite avec la nouvelle mise en forme.");
+  assert.equal(texteSuiteGarde("offre_reecrite"), "L'offre existante n'avait jamais été modifiée : elle est réécrite avec la nouvelle mise en forme.");
 });

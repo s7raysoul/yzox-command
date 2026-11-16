@@ -5,7 +5,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { NOM_APPLICATION } from "@/brand/nom";
 import { bordereauDEssai, classeurXml, confirmerTout, entete, feuilleXml, ligne, nombre, poste, texte } from "./bordereau-essai";
 import { empreinteFichier, lireBordereau } from "./lecture";
-import { colonnesDePrix, lectureDu, type EstimatePosition, type LectureBordereau } from "./positions";
+import { colonnesDePrix, type EstimatePosition, type LectureBordereau } from "./positions";
 import { apercuBordereau } from "./apercu";
 import { CONSEIL, RAISONS, remplirBordereau } from "./remplir";
 
@@ -17,7 +17,7 @@ type Prix = Partial<EstimatePosition>;
 
 /** Comme le patron : confirme l'aperçu de cette lecture et de ces postes, puis remplit. */
 const confirme = (a: Omit<Parameters<typeof remplirBordereau>[0], "confirmation">) =>
-  remplirBordereau({ ...a, confirmation: a.lecture ? confirmerTout(apercuBordereau(a.lecture, a.postes)) : null });
+  remplirBordereau({ ...a, confirmation: a.lecture ? confirmerTout(apercuBordereau(a.lecture, a.postes), a.lecture) : null });
 
 /** Lit le classeur comme le chiffrage, puis pose des prix comme après le rapprochement (par défaut : 10, confiance haute). */
 async function chiffrer(data: Uint8Array, nom = "serie.xlsx", prix: (p: EstimatePosition) => Prix = () => ({ unit_price: 10, confidence: "haute" })) {
@@ -103,7 +103,7 @@ const PRIX_ESSAI: Record<string, Prix> = {
 test("bordereau rempli : seules les cases de prix prévues changent ; le compte rendu dit tout ce qui n'est pas rempli", async () => {
   const origine = await bordereauDEssai();
   const { postes, lecture } = await chiffrer(origine, "x.xlsx", (p) => PRIX_ESSAI[p.position ?? ""] ?? {});
-  assert.equal(lectureDu(postes)?.fichier.empreinte, empreinteFichier(origine), "la lecture est gardée sur le premier poste");
+  assert.equal(lecture.fichier.empreinte, empreinteFichier(origine), "la lecture garde l'empreinte du fichier");
   const r = confirme({ fichier: origine, nom: "Dossier AO.zip › Soumission/Série de prix CFC 281.xlsx", postes, lecture });
   assert.equal(r.raison, null);
   assert.equal(r.nom, "Série de prix CFC 281.xlsx", "le nom du fichier d'origine");

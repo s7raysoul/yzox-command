@@ -5,6 +5,9 @@ import type { Database, Json } from "@/lib/database.types";
 import type { OfferContent } from "./draft";
 import { lireTrou, remplirTrou, texteAvantLeTrou, type Trou } from "./holes";
 import { ENVOI_EN_COURS } from "./texte-envoi";
+import { gardePourEntreprise } from "./create";
+import { jamaisTouchee } from "./reecriture";
+import { REDACTION_RECENTE_MS } from "@/triage/lettres";
 
 // Les coordonnées de l'entreprise ne sont plus des trous (lot 4) : pour chaque « [à compléter] » relié à la carte de
 // l'entreprise, la valeur de la fiche est écrite dans le texte ENREGISTRÉ de la lettre (ce qui part est ce qui est enregistré :
@@ -288,7 +291,39 @@ const colonneAbsente = (e: { code?: string; message?: string } | null) => !!e &&
 
 const COLONNES_FICHE = "name, short_name, legal_name, address, base_locality, phone, email, signatory_name, signatory_role, signature, activity_description, cfc_codes, website";
 
-export type ReportDansLettres = { lettres: { draftId: string; companyId: string; repris: Repris[]; trace: TraceReprise[] }[]; total: number; error?: string };
+export type ReportDansLettres = {
+  lettres: { draftId: string; companyId: string; repris: Repris[]; trace: TraceReprise[] }[];
+  total: number;
+  /** Les lettres jamais touchées laissées telles quelles : réécrites au « Garder » (ou pendant leur réécriture), avec la carte. */
+  enAttente?: { draftId: string; raison: "a_reecrire_au_garder" | "reecriture_en_cours" }[];
+  error?: string;
+};
+
+/** Ce que l'écran dit d'une lettre laissée telle quelle par le report. */
+export const TEXTE_EN_ATTENTE: Record<NonNullable<ReportDansLettres["enAttente"]>[number]["raison"], string> = {
+  a_reecrire_au_garder: "Cette lettre sera réécrite quand vous garderez le chantier, avec la carte de l'entreprise.",
+  reecriture_en_cours: "La lettre est en cours de réécriture : la carte y sera reportée ensuite.",
+};
+
+/**
+ * Le report attend-il pour cette lettre ? Une lettre jamais touchée (jamaisTouchee) d'un chantier qui n'est pas gardé pour
+ * cette entreprise sera réécrite au « Garder » : le report ne la touche pas (elle resterait sinon « touchée », jamais réécrite) ;
+ * d'un chantier gardé dont la réécriture est en file ou en cours : le report attend sa fin. Sinon : null, le report se fait.
+ */
+async function reportEnAttente(supabase: Client, d: { project_id: string; company_id: string } & Parameters<typeof jamaisTouchee>[0], maintenant = Date.now()) {
+  if (!jamaisTouchee(d)) return null;
+  if (!(await gardePourEntreprise(supabase, d.project_id, d.company_id))) return "a_reecrire_au_garder" as const;
+  const { data: taches } = await supabase
+    .from("jobs")
+    .select("payload, created_at, started_at")
+    .eq("type", "draft")
+    .in("status", ["queued", "running"])
+    .eq("payload->>projectId", d.project_id)
+    .eq("payload->>companyId", d.company_id);
+  // Une réécriture restée « en file » ou « en cours » plus de 20 minutes (fonction coupée) ne bloque pas le report pour toujours.
+  const recente = (t: { created_at: string; started_at: string | null }) => maintenant - Date.parse(t.started_at ?? t.created_at) < REDACTION_RECENTE_MS;
+  return (taches ?? []).some((t) => (t.payload as { reecrire?: unknown } | null)?.reecrire === true && recente(t)) ? ("reecriture_en_cours" as const) : null;
+}
 
 const COLONNES_LETTRE = "id, company_id, kind, status, channel, sent_at, send_error, content, updated_at";
 
@@ -303,9 +338,25 @@ export async function reporterCarteDansLettres(supabase: Client, cible: { compan
     const q = supabase.from("offer_drafts").select(colonnes).in("status", ["brouillon", "pret"]).is("sent_at", null);
     return "companyId" in cible ? q.eq("company_id", cible.companyId) : q.eq("id", cible.draftId);
   };
-  type Lue = { id: string; company_id: string; kind: string; status: string; channel: string | null; sent_at: string | null; send_error: string | null; content: Json; updated_at: string; repris_de_la_carte?: Json };
+  type Lue = {
+    id: string;
+    project_id: string;
+    company_id: string;
+    kind: string;
+    status: string;
+    channel: string | null;
+    sent_at: string | null;
+    send_error: string | null;
+    content: Json;
+    created_at: string;
+    updated_at: string;
+    repris_de_la_carte?: Json;
+  };
   let avecTrace = true;
-  let lu = await lire(`${COLONNES_LETTRE}, repris_de_la_carte`);
+  // Toute la ligne : la règle « jamais touchée » lit aussi l'envoi, le dépôt, l'attribution et le suivi.
+  let lu = await lire("*");
+  // Sans la colonne de la trace (base pas encore à jour), la ligne entière ne la porte pas : le report se fait sans trace.
+  if (!lu.error && (lu.data ?? []).some((l) => (l as { repris_de_la_carte?: unknown }).repris_de_la_carte === undefined)) avecTrace = false;
   if (colonneAbsente(lu.error)) {
     avecTrace = false;
     lu = await lire(COLONNES_LETTRE);
@@ -319,9 +370,16 @@ export async function reporterCarteDansLettres(supabase: Client, cible: { compan
   const ficheDe = new Map((fiches ?? []).map((f) => [f.id, f as unknown as FicheCarte]));
   const le = maintenant.toISOString();
   const lettres: ReportDansLettres["lettres"] = [];
+  const enAttente: NonNullable<ReportDansLettres["enAttente"]> = [];
   for (const d of ouvertes) {
     const fiche = ficheDe.get(d.company_id);
     if (!fiche) continue;
+    // Une lettre jamais touchée qui sera réécrite (au « Garder », ou en ce moment) : le report attend.
+    const attente = d.project_id && d.created_at ? await reportEnAttente(supabase, d as never) : null;
+    if (attente) {
+      enAttente.push({ draftId: d.id, raison: attente });
+      continue;
+    }
     const { data: lignes, error: trousError } = await supabase.rpc("draft_holes", { p_draft: d.id });
     if (trousError) continue;
     const trous = (lignes ?? []).flatMap((l) => {
@@ -344,7 +402,7 @@ export async function reporterCarteDansLettres(supabase: Client, cible: { compan
     if (ecritError || !ecrit?.length) continue;
     lettres.push({ draftId: d.id, companyId: d.company_id, repris, trace: avecTrace ? trace : [] });
   }
-  return { lettres, total: lettres.reduce((n, l) => n + l.repris.length, 0) };
+  return { lettres, total: lettres.reduce((n, l) => n + l.repris.length, 0), ...(enAttente.length > 0 ? { enAttente } : {}) };
 }
 
 /** Ce qui a été repris de la carte dans cette lettre, pour l'écran (le plus ancien d'abord) ; vide tant que rien ne l'a été. */

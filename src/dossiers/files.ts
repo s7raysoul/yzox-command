@@ -111,6 +111,8 @@ export async function prepareDocuments(uploads: RawFile[]) {
   const reports: FileReport[] = [];
   const documents: DossierDocument[] = [];
   const plans: DossierPlanFile[] = [];
+  // Les fichiers qui peuvent être une série de prix (gardés à part : src/estimates/series.ts).
+  const series: RawFile[] = [];
 
   for (const file of expandZips(uploads, reports)) {
     const size = file.data.length;
@@ -134,6 +136,7 @@ export async function prepareDocuments(uploads: RawFile[]) {
     }
     reports.push(report);
     if ((PLAN_EXTENSIONS as readonly string[]).includes(ext)) plans.push({ ...file, report });
+    if (["xlsx", "xlsm", "xls", "csv", "pdf"].includes(ext)) series.push(file);
   }
-  return { documents, reports, plans };
+  return { documents, reports, plans, series };
 }
