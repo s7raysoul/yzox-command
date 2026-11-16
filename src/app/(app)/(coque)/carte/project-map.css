@@ -97,41 +97,6 @@
   font-weight: 500;
 }
 
-.project-map .map-popup-score[data-score="3"] {
-  color: var(--encre);
-  font-weight: 600;
-}
-
-.project-map .map-popup-score[data-score="2"] {
-  color: var(--encre-2);
-}
-
-.project-map .map-popup-bars {
-  display: inline-flex;
-  align-items: flex-end;
-  gap: 3px;
-  height: 14px;
-}
-
-.project-map .map-popup-bars > span {
-  width: 4px;
-  border-radius: 1.5px;
-  background: var(--filet-fort);
-}
-
-.project-map .map-popup-bars > span:nth-child(1) {
-  height: 6px;
-}
-.project-map .map-popup-bars > span:nth-child(2) {
-  height: 10px;
-}
-.project-map .map-popup-bars > span:nth-child(3) {
-  height: 14px;
-}
-
-.project-map .map-popup-bars > span.is-on {
-  background: var(--action-texte);
-}
 
 .project-map .map-popup-title {
   color: var(--encre);

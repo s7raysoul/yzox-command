@@ -8,10 +8,10 @@ import { formatCount } from "@/estimates/numbers";
 import { requireUser } from "@/lib/auth";
 import { todayZurich } from "@/lib/format";
 import { CANTON_CODES, CANTONS } from "@/lib/referentiels";
-import { displayHeading } from "@/lib/sentence-case";
 import { lv95ToWgs84 } from "@/lib/swiss-coords";
 import { UUID_RE } from "@/lib/validation";
-import { cantonMarks, communeMarks, toTuple, topCommunes, type AreaMark, type MapPoint } from "@/map/territory";
+import { topCommunes, type AreaMark } from "@/map/territory";
+import { ETAPES } from "@/chantiers/rail";
 import { BoutonLien } from "@/kit/bouton";
 import { Carte } from "@/kit/carte";
 import { EtatVide } from "@/kit/etat-vide";
@@ -19,6 +19,7 @@ import { EntrepriseLien } from "@/app/(app)/shell/entreprise-choix";
 import { CarteEtCommunes } from "./carte-et-communes";
 import { FiltresCarte } from "./filtres";
 import { phraseCarte, phraseFiltres } from "./phrases";
+import { lirePoint, marquesCantons, marquesCommunes, versTuple } from "./points";
 import type { MapBase, MapFocus } from "./types";
 
 export const metadata: Metadata = { title: "Carte" };
@@ -42,9 +43,19 @@ const PAGE = 1000;
 
 type SearchParams = Record<string, string | string[] | undefined>;
 type Supabase = Awaited<ReturnType<typeof requireUser>>["supabase"];
-type PointArgs = { p_since: string; p_min_score: number; p_canton?: string; p_kind?: string; p_limit: number; p_company?: string };
+/**
+ * Arguments de la nouvelle map_points (20261117300000) : p_companies toujours envoyé, null pour toutes (un appel sans lui irait à
+ * l'ancienne fonction, celle du score de 1 à 3).
+ */
+type PointArgs = { p_since: string; p_companies: string[]; p_canton?: string; p_kind?: string; p_note_min?: number; p_liste?: string };
 /** lien : l'entreprise de l'adresse (« toutes » ou une active), gardée dans les liens ; sans lien, le choix de l'appareil. */
-type Filters = { lien?: string; type?: string; canton?: string; periode?: string; tous?: string };
+type Filters = { lien?: string; type?: string; canton?: string; periode?: string; note?: string; etape?: string };
+
+/** Notes proposées en filtre : toutes (par défaut, rien n'est caché), 4 et 5, 5 seulement. */
+const NOTES = [
+  { code: "4", texte: "4 et 5" },
+  { code: "5", texte: "5 seulement" },
+] as const;
 
 function first(value: string | string[] | undefined) {
   return (Array.isArray(value) ? value[0] : value)?.trim() || undefined;
@@ -54,7 +65,7 @@ function filterHref(current: Filters, change: Filters) {
   const params = new URLSearchParams();
   const next = { ...current, ...change };
   if (next.lien) params.set("entreprise", next.lien);
-  for (const key of ["tous", "type", "canton", "periode"] as const) {
+  for (const key of ["type", "canton", "etape", "note", "periode"] as const) {
     if (next[key]) params.set(key, next[key]);
   }
   const query = params.toString();
@@ -90,10 +101,10 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
   const canton = rawCanton && CANTON_CODES.includes(rawCanton) ? rawCanton : undefined;
   const rawKind = first(params.type);
   const kind = KINDS.some((k) => k.code === rawKind) ? rawKind : undefined;
-  const withPossible = Boolean(first(params.tous));
-  const minScore = withPossible ? 1 : 2;
-
-  const pointArgs: PointArgs = { p_since: since, p_min_score: minScore, p_canton: canton, p_kind: kind, p_limit: MAX_POINTS };
+  const rawNote = first(params.note);
+  const note = NOTES.find((n) => n.code === rawNote)?.code;
+  const rawEtape = first(params.etape);
+  const etape = ETAPES.find((e) => e.code === rawEtape)?.code;
   // Entreprise montrée : celle du lien (?entreprise=), sinon celle de l'appareil, validées par la lecture des entreprises (une
   // inconnue n'arrive pas jusqu'à map_points) ; autour d'un chantier, toujours toutes, comme « Autour, ce mois-ci » de la fiche.
   const [actives, choix, basesResult, aroundResult] = await Promise.all([
@@ -111,47 +122,35 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
   const sansBase = { base_locality: null, base_label: null, base_east: null, base_north: null, radius_km: null };
   const company = choisie ? { ...choisie, ...(basesResult.data?.find((c) => c.id === choisie.id) ?? sansBase) } : undefined;
 
-  // Projets sans coordonnées (appels d'offres simap), comptés comme avant : publiés sur la période, mêmes filtres ; lus en même
-  // temps que les points.
-  let missingQuery;
-  if (company) {
-    missingQuery = supabase
-      .from("project_matches")
-      .select("project_id", { count: "exact", head: true })
-      .eq("company_id", company.id)
-      .gte("score", minScore)
-      .gte("published_on", since);
-  } else {
-    missingQuery = supabase.from("projects").select("id", { count: "exact", head: true }).gte("published_on", since).is("lat", null);
-  }
+  // Avis sans position (appels d'offres simap) publiés sur la période, de ce canton et de cette sorte : ils ne peuvent pas être
+  // sur la carte. Comptés pour toutes les entreprises (la base ne range pas par entreprise un avis qu'elle ne place pas).
+  let missingQuery = supabase.from("projects").select("id", { count: "exact", head: true }).gte("published_on", since).is("lat", null);
   if (canton) missingQuery = missingQuery.eq("canton", canton);
   if (kind) missingQuery = missingQuery.eq("kind", kind);
-  const [pointsResult, missing] = await Promise.all([loadPoints(supabase, { ...pointArgs, p_company: company?.id }), missingQuery]);
+  const pointArgs: PointArgs = {
+    p_since: since,
+    // Toutes : null envoyé de force (formes-recherche.md) ; jamais omis.
+    p_companies: (company ? [company.id] : null) as unknown as string[],
+    p_canton: canton,
+    p_kind: kind,
+    p_note_min: note ? Number(note) : undefined,
+    p_liste: etape,
+  };
+  const [pointsResult, missing] = await Promise.all([loadPoints(supabase, pointArgs), missingQuery]);
   if (pointsResult.error) throw new Error(`Lecture de la carte impossible : ${pointsResult.error.message}`);
 
-  const points: MapPoint[] = (pointsResult.data ?? []).map((row) => ({
-    id: row.id,
-    heading: displayHeading({ title: row.heading, description: null, nature: null, commune: row.commune }, { max: 120 }),
-    commune: row.commune,
-    canton: row.canton,
-    kind: row.kind,
-    lat: round(row.lat),
-    lon: round(row.lon),
-    score: row.score ?? null,
-    windowEnd: row.window_end ?? null,
-  }));
+  const points = (pointsResult.data ?? []).map(lirePoint);
   const shown = points.length;
-  // Avec une entreprise, le décompte compte toutes ses correspondances : celles sans position sont la différence.
-  const withoutPosition = company ? Math.max(0, (missing.count ?? 0) - shown) : (missing.count ?? 0);
+  const withoutPosition = missing.count ?? 0;
   const truncated = shown >= MAX_POINTS;
-  const communes = communeMarks(points, today).map(roundMark);
-  const cantons = cantonMarks(points, today).map(roundMark);
+  const communes = marquesCommunes(points, today).map(roundMark);
+  const cantons = marquesCantons(points, today).map(roundMark);
   const active = topCommunes(communes);
 
   const around = aroundResult?.data;
   const focus: MapFocus | null = around?.lat != null && around.lon != null ? { lat: around.lat, lon: around.lon } : null;
 
-  const filters: Filters = { lien: lien ?? undefined, type: kind, canton, periode: days === DEFAULT_PERIOD ? undefined : String(days), tous: withPossible ? "1" : undefined };
+  const filters: Filters = { lien: lien ?? undefined, type: kind, canton, periode: days === DEFAULT_PERIOD ? undefined : String(days), note, etape };
   const position = company?.base_east != null && company.base_north != null ? lv95ToWgs84(company.base_east, company.base_north) : null;
   const base: MapBase | null =
     company && position
@@ -160,7 +159,7 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
   const kindLabel = KINDS.find((k) => k.code === kind)?.label;
   const cantonLabel = CANTONS.find((c) => c.code === canton)?.label;
   // L'entreprise n'est pas un filtre de la page (choix de l'appareil ou lien) : elle ne compte pas.
-  const activeFilters = [kind, canton, days !== DEFAULT_PERIOD ? days : null].filter(Boolean).length;
+  const activeFilters = [kind, canton, etape, note, days !== DEFAULT_PERIOD ? days : null].filter(Boolean).length;
   const groupes = [
     {
       label: "Sorte",
@@ -174,6 +173,20 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
       choix: [
         { href: filterHref(filters, { canton: undefined }), texte: "Tous", pris: !canton },
         ...CANTONS.map((c) => ({ href: filterHref(filters, { canton: c.code }), texte: c.label, pris: canton === c.code })),
+      ],
+    },
+    {
+      label: "Étape",
+      choix: [
+        { href: filterHref(filters, { etape: undefined }), texte: "Toutes", pris: !etape },
+        ...ETAPES.map((e) => ({ href: filterHref(filters, { etape: e.code }), texte: e.pluriel, pris: etape === e.code })),
+      ],
+    },
+    {
+      label: "Note",
+      choix: [
+        { href: filterHref(filters, { note: undefined }), texte: "Toutes", pris: !note },
+        ...NOTES.map((n) => ({ href: filterHref(filters, { note: n.code }), texte: n.texte, pris: note === n.code })),
       ],
     },
     {
@@ -197,21 +210,11 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
           )}
           {aroundId && sansAutour ? " (autour de ce chantier : toutes les entreprises)" : ""}
         </p>
-        <p className="mt-2 text-courant font-semibold text-encre">{phraseCarte(shown, days, withPossible && Boolean(company))}</p>
+        <p className="mt-2 text-courant font-semibold text-encre">{phraseCarte(shown, days)}</p>
       </header>
       {!aroundId && lien && <EntrepriseLien lien={lien} sansLien={filterHref(filters, { lien: undefined })} />}
 
       <FiltresCarte groupes={groupes} actifs={activeFilters} phrase={phraseFiltres(kindLabel, cantonLabel, days)} />
-
-      {company && (
-        <Link
-          href={filterHref(filters, { tous: withPossible ? undefined : "1" })}
-          scroll={false}
-          className="inline-flex min-h-12 items-center px-1 text-courant font-bold text-action-texte hover:underline"
-        >
-          {withPossible ? "Ne montrer que les chantiers pour vous" : "Montrer aussi ceux « peut-être pour vous »"}
-        </Link>
-      )}
 
       {company && !base && company.radius_km ? (
         <p className="flex items-start gap-2 rounded-tuile bg-presse-fond px-4 py-3 text-courant text-presse">
@@ -254,14 +257,14 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
                     Voir tous les cantons
                   </BoutonLien>
                 )}
-                {company && !withPossible && kind !== "appel_offres" && (
-                  <BoutonLien href={filterHref(filters, { tous: "1" })} variante="secondaire" taille="compacte">
-                    Montrer aussi ceux « peut-être pour vous »
+                {(note || etape) && (
+                  <BoutonLien href={filterHref(filters, { note: undefined, etape: undefined })} variante="secondaire" taille="compacte">
+                    Toutes les notes et toutes les étapes
                   </BoutonLien>
                 )}
                 {company && (
                   // Même carte pour toutes les entreprises, par le lien : le choix de l'appareil ne change pas.
-                  <BoutonLien href={filterHref(filters, { lien: LIEN_TOUTES, tous: undefined })} variante="discret" taille="compacte">
+                  <BoutonLien href={filterHref(filters, { lien: LIEN_TOUTES })} variante="discret" taille="compacte">
                     Voir toutes les entreprises
                   </BoutonLien>
                 )}
@@ -274,7 +277,7 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
           </EtatVide>
         </Carte>
       ) : (
-        <CarteEtCommunes data={{ points: points.map(toTuple), communes, cantons }} base={base} focus={focus} today={today} days={days} communes={active} entreprise={lien ?? null} />
+        <CarteEtCommunes data={{ points: points.map(versTuple), communes, cantons }} base={base} focus={focus} today={today} days={days} communes={active} entreprise={lien ?? null} />
       )}
 
       <div className="space-y-1 px-1 text-second text-encre-2">

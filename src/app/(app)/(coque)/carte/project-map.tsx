@@ -7,8 +7,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { formatCount } from "@/estimates/numbers";
 import { shortDate } from "@/lib/format";
 import { CANTONS } from "@/lib/referentiels";
-import { communePlace, fromTuple, pointTone, spreadMarks, type AreaMark, type MapPoint } from "@/map/territory";
+import { communePlace, spreadMarks, type AreaMark } from "@/map/territory";
 import { useAffichage } from "@/app/(app)/shell/coque";
+import { titreChantier } from "./actions";
+import { depuisTuple, etatPoint, notePoint, tonPoint, type PointCarte } from "./points";
 import type { MapBase, MapData, MapFocus } from "./types";
 
 // Carte nationale grise de swisstopo (WMTS, projection web) : utilisation libre avec la mention « © swisstopo ».
@@ -26,12 +28,10 @@ const MARK_SIZE = 32;
 // 36 px entre deux marques, plus 1 px : Leaflet pose chaque marque au pixel entier, ce qui peut rapprocher deux centres.
 const MARK_SPACING = 37;
 
-// Mêmes mots que la légende : 3 et 2 « pour vous », 1 « peut-être ».
-const SCORE_LABELS: Record<number, string> = { 3: "Très bien pour vous", 2: "Pour vous", 1: "Peut-être pour vous" };
 const KIND_LABELS: Record<string, string> = { enquete: "Mise à l'enquête", appel_offres: "Appel d'offres" };
 const CANTON_NAMES: Record<string, string> = Object.fromEntries(CANTONS.map((c) => [c.code, c.label]));
-// Ordre de dessin : les points qui ferment d'ici 7 jours (orangés) par-dessus les autres.
-const TONE_ORDER = { faint: 0, ink: 1, signal: 2 } as const;
+// Ordre de dessin : ce qui est sorti des listes dessous, ce qui ferme d'ici 7 jours (orangé) par-dessus tout.
+const TONE_ORDER = { sorti: 0, faible: 1, fort: 2, presse: 3 } as const;
 
 type Level = "cantons" | "communes" | "points";
 
@@ -42,22 +42,25 @@ function element(tag: string, className: string, text?: string) {
   return node;
 }
 
-/** Contenu de la bulle construit avec des nœuds DOM : les textes des sources ne sont jamais interprétés comme du HTML. */
-function popupContent({ id, heading, commune, canton, kind, score, windowEnd }: MapPoint, today: string) {
+/**
+ * Contenu de la bulle construit avec des nœuds DOM (les textes des sources ne sont jamais lus comme du HTML) : la note et
+ * l'étape (« Noté 4/5, Gardé »), le titre du chantier (lu à l'ouverture : map_points ne le rend pas), la commune, la sorte, la
+ * fin, et « Ouvrir le chantier ».
+ */
+function popupContent({ id, commune, canton, kind, note, etape, horsRail, fin }: PointCarte, today: string) {
   const root = element("div", "map-popup");
+  const etat = etatPoint({ etape, horsRail });
+  root.append(element("p", "map-popup-score", [notePoint(note), etat].filter(Boolean).join(", ")));
 
-  // Score en barres, comme dans les listes (3 barres remplies pour « Très pertinent »).
-  if (score != null && SCORE_LABELS[score]) {
-    const row = element("p", "map-popup-score");
-    row.dataset.score = String(score);
-    const bars = element("span", "map-popup-bars");
-    bars.setAttribute("aria-hidden", "true");
-    for (let level = 1; level <= 3; level++) bars.append(element("span", level <= score ? "is-on" : ""));
-    row.append(bars, SCORE_LABELS[score]);
-    root.append(row);
-  }
-
-  root.append(element("p", "map-popup-title", heading));
+  const titre = element("p", "map-popup-title", `${KIND_LABELS[kind] ?? "Chantier"}${commune ? ` à ${commune}` : ""}`);
+  root.append(titre);
+  void titreChantier(id)
+    .then((t) => {
+      if (t) titre.textContent = t;
+    })
+    .catch(() => {
+      // Lecture manquée : la bulle garde la sorte et la commune.
+    });
 
   const meta = element("div", "map-popup-meta");
   const place = commune ? communePlace(commune, canton) : canton;
@@ -65,9 +68,9 @@ function popupContent({ id, heading, commune, canton, kind, score, windowEnd }: 
   if (KIND_LABELS[kind]) meta.append(element("span", "map-popup-tag", KIND_LABELS[kind]));
   root.append(meta);
 
-  if (windowEnd && windowEnd >= today) {
+  if (fin && fin >= today) {
     const label = kind === "appel_offres" ? "Délai d'offre" : "Fin d'enquête";
-    root.append(element("p", "map-popup-date", `${label} : ${shortDate(windowEnd, today)}`));
+    root.append(element("p", "map-popup-date", `${label} : ${shortDate(fin, today)}`));
   }
 
   const link = element("a", "map-popup-link", "Ouvrir le chantier") as HTMLAnchorElement;
@@ -158,8 +161,9 @@ export default function ProjectMap({
     const styles = getComputedStyle(document.documentElement);
     const color = (name: string) => styles.getPropertyValue(name).trim();
     const ink = color("--encre");
-    // Un chantier qui ferme d'ici 7 jours (ton « signal ») est orangé et plus grand, comme ce qui presse partout ailleurs.
-    const tones = { signal: color("--presse-point"), ink, faint: color("--encre-3") };
+    // Ferme d'ici 7 jours : orangé et plus grand, comme ce qui presse partout ailleurs ; noté 4 ou 5 : encre ; 3 ou moins, ou
+    // pas encore noté : gris ; sorti des listes (écarté, perdu, délai passé…) : gris clair.
+    const tones = { presse: color("--presse-point"), fort: ink, faible: color("--encre-3"), sorti: color("--filet-fort") };
     const surface = color("--carte");
     const fg = color("--encre");
 
@@ -173,16 +177,14 @@ export default function ProjectMap({
       attribution: '© <a href="https://www.swisstopo.admin.ch" target="_blank" rel="noreferrer">swisstopo</a>',
     }).addTo(map);
 
-    // Points teintés par urgence : encre de rayon 5 au filet surface de 2 px (pertinent qui ferme d'ici 7 jours), encre
-    // (pertinent), gris (possible ou non classé), en opacité pleine avec un filet surface ; anneau pour un appel d'offres,
-    // plein pour une enquête.
-    const points = data.points.map(fromTuple);
+    // Points teintés (tonPoint) ; anneau pour un appel d'offres, plein pour une enquête.
+    const points = data.points.map(depuisTuple);
     const pointLayer = L.layerGroup();
     const bounds = L.latLngBounds([]);
-    const toned = points.map((p) => ({ p, tone: pointTone(p, today) })).sort((a, b) => TONE_ORDER[a.tone] - TONE_ORDER[b.tone]);
+    const toned = points.map((p) => ({ p, tone: tonPoint(p, today) })).sort((a, b) => TONE_ORDER[a.tone] - TONE_ORDER[b.tone]);
     for (const { p, tone } of toned) {
       const tender = p.kind === "appel_offres";
-      const soon = tone === "signal";
+      const soon = tone === "presse";
       const fill = tones[tone];
       L.circleMarker([p.lat, p.lon], {
         radius: soon ? 5 : 4,
@@ -331,11 +333,15 @@ function MapLegend({ level, days, base }: { level: Level; days: number; base: Ma
             </span>
             <span className={item}>
               <span className="size-2.5 rounded-full bg-encre ring-1 ring-carte" aria-hidden />
-              Pour vous
+              Noté 4 ou 5
             </span>
             <span className={item}>
               <span className="size-2.5 rounded-full bg-encre-3 ring-1 ring-carte" aria-hidden />
-              Peut-être pour vous
+              Noté 3 ou moins, ou pas encore noté
+            </span>
+            <span className={item}>
+              <span className="size-2.5 rounded-full bg-filet-fort ring-1 ring-carte" aria-hidden />
+              Écarté, perdu ou fermé
             </span>
             <span className={item}>
               <span className="size-2.5 rounded-full border-2 border-encre bg-carte" aria-hidden />
