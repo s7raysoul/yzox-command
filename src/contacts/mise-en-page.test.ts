@@ -78,7 +78,6 @@ test("formule d'appel : la civilité du nom, sinon « Madame, Monsieur, » reste
   for (const nom of [
     "M. Jean Dupont",
     "Monsieur Jean de Montmollin",
-    "M. Jean DE MONTMOLLIN",
     "[Essai] Jean Exemple",
     "Bureau d'architectes SA",
     "M. Dupont SA",
@@ -94,6 +93,46 @@ test("formule d'appel : la civilité du nom, sinon « Madame, Monsieur, » reste
   ]) {
     assert.equal(formuleDAppel(nom), null, String(nom));
   }
+  assert.equal(formuleDAppel("M. Jean DE MONTMOLLIN"), "Monsieur DE MONTMOLLIN,", "la particule suit le nom");
+  assert.equal(formuleDAppel("M. de Montmollin"), "Monsieur de Montmollin,");
+  // Relecture du 16.11.2026 : état civil, tiers, un seul mot en majuscules, un prénom seul, une société ou un titre.
+  for (const nom of [
+    "Mme Dupont née Martin",
+    "Mme Dupont née MARTIN",
+    "Mme veuve Dupont",
+    "Mme Vve DUPONT",
+    "Mme Dupont c/o Martin",
+    "Mme Dupont p.a. Gérance",
+    "M. BRICOLAGE",
+    "M. CFF",
+    "Mme MARIE",
+    "M. Pierre",
+    "M. Jean-Pierre",
+    "Mme Marie-Claire",
+    "M. Dupont-Immobilier",
+    "M. Dupont-SA",
+    "M. Dupont Immobilier",
+    "M. DUPONT FILS",
+    "M. Dr DUPONT",
+    "M. Prof. DUPONT",
+    "M. le Syndic",
+    "M. Dupont, architecte",
+    "M. Dupont (architecte)",
+    "M. ou Mme Dupont",
+    "MM. Dupont",
+    "Messieurs Dupont",
+    "M. GÉRANCE",
+    "Hoirie Dupont",
+  ]) {
+    assert.equal(formuleDAppel(nom), null, nom);
+  }
+  // Avec la civilité enregistrée : un nom plausible seulement (ni société, ni prénom seul, ni la commune du chantier).
+  for (const [nom, civ] of [["BRICOLAGE", "monsieur"], ["Bricolage Muller", "madame"], ["Hoirie Dupont", "madame"], ["Commune", "monsieur"], ["Jean", "monsieur"], ["Gérance Rochat", "madame"], ["Régie du Rhône", "monsieur"], ["Dupont Martin Favre", "madame"]] as const) {
+    assert.equal(formuleDAppel(nom, civ), null, `${nom} (${civ})`);
+  }
+  assert.equal(formuleDAppel("Pully", "monsieur", ["Pully"]), null, "la commune du chantier");
+  assert.equal(formuleDAppel("M. Pully", null, ["pully"]), null);
+  assert.equal(formuleDAppel("Rochat", "madame", ["Pully"]), "Madame Rochat,");
   // La civilité enregistrée prime : même règle pour le nom ; une civilité contraire ou inconnue : rien.
   assert.equal(formuleDAppel("Dupont", "madame"), "Madame Dupont,");
   assert.equal(formuleDAppel("Anne DUPONT", "Madame"), "Madame DUPONT,");

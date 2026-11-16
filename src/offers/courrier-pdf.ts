@@ -31,7 +31,20 @@ export type SocieteDeLaLettre = {
   logo_path: string | null;
 };
 
-export type LettreAImprimer = { company: SocieteDeLaLettre; name: string | null; address: string | null; civilite?: string | null; texte: string };
+export type LettreAImprimer = {
+  company: SocieteDeLaLettre;
+  name: string | null;
+  address: string | null;
+  civilite?: string | null;
+  /** La commune du chantier : jamais prise pour le nom du destinataire dans « Monsieur X, ». */
+  communes?: string[];
+  texte: string;
+};
+
+const communeDe = (p: unknown) => {
+  const c = (p as { commune?: unknown } | null)?.commune;
+  return typeof c === "string" && c.trim() ? [c.trim()] : [];
+};
 
 /** Le texte de la lettre d'une lettre par entreprise (OfferContent.cover_letter). */
 function texteDeLaLettre(content: unknown) {
@@ -52,7 +65,7 @@ export async function lettresDuPdf(
     ids.length > 0
       ? supabase
           .from("project_contacts")
-          .select(`id, status, project_id, company_ids, recipient_name, recipient_address, content, ${SOCIETE}`)
+          .select(`id, status, project_id, company_ids, recipient_name, recipient_address, content, projects(commune), ${SOCIETE}`)
           .in("id", [...ids])
           .in("status", PRINTABLE)
       : Promise.resolve({ data: [], error: null }),
@@ -60,7 +73,7 @@ export async function lettresDuPdf(
       ? supabase
           .from("offer_drafts")
           .select(
-            `id, kind, status, channel, recipient_name, recipient_address, recipient_email, sent_at, send_error, content, project_id, company_id, ${SOCIETE}`,
+            `id, kind, status, channel, recipient_name, recipient_address, recipient_email, sent_at, send_error, content, project_id, company_id, projects(commune), ${SOCIETE}`,
           )
           .in("id", [...lettres])
           .eq("kind", "prise_de_contact")
@@ -94,7 +107,7 @@ export async function lettresDuPdf(
   for (const c of communs) {
     const texte = readContactContent(c.content).cover_letter;
     if (!c.companies || !texte.trim()) continue;
-    sortie.push({ company: c.companies, name: c.recipient_name, address: c.recipient_address, texte });
+    sortie.push({ company: c.companies, name: c.recipient_name, address: c.recipient_address, communes: communeDe(c.projects), texte });
   }
   for (const d of parEntreprise) {
     const raison = verdicts.get(d.id) ?? (dejaDansUnCommun(d.project_id, d.company_id) ? "Un message commun de ce chantier est déjà dans ce courrier." : null);
@@ -104,7 +117,7 @@ export async function lettresDuPdf(
     }
     const texte = texteDeLaLettre(d.content);
     if (!d.companies || !texte.trim()) continue;
-    sortie.push({ company: d.companies, name: d.recipient_name, address: d.recipient_address, civilite: civilites.get(d.id) ?? null, texte });
+    sortie.push({ company: d.companies, name: d.recipient_name, address: d.recipient_address, civilite: civilites.get(d.id) ?? null, communes: communeDe(d.projects), texte });
   }
   return { lettres: sortie, refusees };
 }

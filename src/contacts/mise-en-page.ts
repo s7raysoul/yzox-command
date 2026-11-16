@@ -113,24 +113,58 @@ export function decouperLettre(texte: string): { subject: string | null; paragra
 // (offer_drafts.recipient_civilite).
 const CIVILITE_MOT: Record<string, "Monsieur" | "Madame"> = { m: "Monsieur", monsieur: "Monsieur", mme: "Madame", madame: "Madame" };
 const civiliteDuMot = (mot: string) => CIVILITE_MOT[mot.toLowerCase().replace(/\.$/, "")] ?? null;
-// Un nom qui n'est pas celui d'une personne seule : une société, un couple, plusieurs destinataires.
-const PAS_UNE_PERSONNE_RE = /(^|[\s,(])(sa|s\.a\.|sàrl|sarl|s\.à\s?r\.l\.|ag|gmbh|snc|sas|sàrl\.|et|und|&|\/)(?=$|[\s,).])/iu;
-const tout_en_majuscules = (mot: string) => {
+const net = (mot: string) =>
+  mot
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[.']+$/g, "");
+// Plusieurs destinataires, un tiers, une société, une collectivité, un titre : la formule générique reste.
+const MOTS_DOUTEUX = new Set([
+  // plusieurs personnes, un tiers, l'état civil
+  "et", "ou", "und", "messieurs", "mm", "mesdames", "mmes", "nee", "veuve", "vve", "chez", "c/o", "p.a", "pa", "hoirie", "heritiers", "succession", "famille",
+  // titres
+  "dr", "prof", "me", "maitre", "ing", "abbe", "pere", "le", "la",
+  // sociétés et collectivités
+  "sa", "s.a", "sarl", "s.a.r.l", "ag", "gmbh", "snc", "sas", "cie", "fils", "freres", "immobilier", "immobiliere", "immobiliers", "gerance", "regie",
+  "bureau", "architecte", "architectes", "architecture", "ingenieur", "ingenieurs", "atelier", "construction", "constructions", "entreprise", "fondation",
+  "association", "commune", "ville", "municipalite", "canton", "etat", "ppe", "copropriete", "syndic", "administration", "services", "groupe", "holding",
+  "consortium", "cff", "sig", "bricolage",
+]);
+// Prénoms courants : « M. Pierre » n'est pas un nom de famille (dans le doute, formule générique).
+const PRENOMS = new Set(
+  ("jean pierre paul jacques michel andre philippe alain daniel claude francois patrick nicolas olivier christophe laurent eric stephane " +
+    "thierry pascal david marc luc yves bernard gerard louis henri charles antoine julien thomas sebastien vincent frederic fabrice " +
+    "marie anne claire sophie isabelle catherine nathalie christine sandrine valerie sylvie martine francoise monique nicole " +
+    "brigitte chantal dominique elisabeth helene laura julie sarah emilie caroline florence pascale corinne")
+    .split(" "),
+);
+const PARTICULES = new Set(["de", "du", "des", "d", "della", "von", "van", "der"]);
+
+const motsDuNom = (n: string) => n.split(/\s+/).filter(Boolean);
+const enMajuscules = (mot: string) => {
   const lettres = mot.replace(/[^\p{L}]/gu, "");
   return lettres.length >= 2 && lettres === lettres.toLocaleUpperCase("fr-CH") && lettres !== lettres.toLocaleLowerCase("fr-CH");
 };
+const estPrenom = (mot: string) => mot.split("-").every((p) => PRENOMS.has(net(p)) || /^\p{L}\.?$/u.test(p));
+const douteux = (mot: string, communes: ReadonlySet<string>) =>
+  mot
+    .split(/[-/]/)
+    .some((p) => MOTS_DOUTEUX.has(net(p)) || communes.has(net(p))) || communes.has(net(mot));
 
 /**
  * La formule d'appel pour ce destinataire : « Monsieur Dupont, » ou « Madame Dupont, » seulement quand c'est sûr ; null sinon
- * (« Madame, Monsieur, » reste). La civilité : celle enregistrée (civilite, « monsieur » ou « madame »), qui prime, sinon celle en
- * tête du nom ; jamais deux civilités. Le nom de famille : le seul mot après la civilité (« M. Dupont »), ou le seul mot tout en
- * majuscules (« M. Jean DUPONT » → « Monsieur DUPONT, ») ; plusieurs mots sans repère (« Jean Dupont »), une société (SA,
- * Sàrl…), « et », « & » : null.
+ * (« Madame, Monsieur, » reste). La civilité : celle enregistrée (« monsieur » ou « madame »), qui prime, sinon celle en tête
+ * du nom ; jamais deux civilités. Le nom : deux mots au plus hors particule ; un seul mot qui n'est ni tout en majuscules
+ * (« M. BRICOLAGE »), ni un prénom (« M. Pierre »), ni une société ou une commune ; ou, avec un prénom, le seul mot tout en
+ * majuscules (« M. Jean DUPONT » → « Monsieur DUPONT, »). Jamais avec une virgule, une parenthèse, « née », « veuve »,
+ * « c/o », « p.a. », un titre, une société, un couple ou la commune du chantier (communes).
  */
-export function formuleDAppel(nom: string | null | undefined, civilite?: string | null): string | null {
+export function formuleDAppel(nom: string | null | undefined, civilite?: string | null, communes: readonly string[] = []): string | null {
   const n = (nom ?? "").replace(/\s+/g, " ").trim();
-  if (!n || PAS_UNE_PERSONNE_RE.test(n)) return null;
-  let mots = n.split(" ");
+  if (!n || /[,()&+;]/.test(n)) return null;
+  const lesCommunes = new Set(communes.map(net).filter(Boolean));
+  let mots = motsDuNom(n);
   const enregistree = civilite?.trim() ? civiliteDuMot(civilite.trim()) : null;
   if (civilite?.trim() && !enregistree) return null;
   const duNom = civiliteDuMot(mots[0]);
@@ -138,16 +172,29 @@ export function formuleDAppel(nom: string | null | undefined, civilite?: string 
   if (enregistree && duNom && enregistree !== duNom) return null;
   const civ = enregistree ?? duNom;
   if (!civ || mots.length === 0) return null;
-  // Deux civilités (« Monsieur Madame Dupont ») : on ne choisit pas.
-  if (mots.some((m) => civiliteDuMot(m))) return null;
-  if (mots.length === 1) return /\p{L}{2,}/u.test(mots[0]) ? `${civ} ${mots[0]},` : null;
-  const capitales = mots.filter(tout_en_majuscules);
-  return capitales.length === 1 ? `${civ} ${capitales[0]},` : null;
+  if (mots.some((m) => civiliteDuMot(m) || douteux(m, lesCommunes))) return null;
+  const pleins = mots.filter((m) => !PARTICULES.has(net(m)));
+  if (pleins.length === 0 || pleins.length > 2) return null;
+  if (pleins.length === 1) {
+    const [mot] = pleins;
+    if (!/\p{L}{2,}/u.test(mot) || enMajuscules(mot) || estPrenom(mot)) return null;
+    return `${civ} ${mots.join(" ")},`;
+  }
+  // Deux mots : un prénom (ou une initiale) et un nom tout en majuscules.
+  const capitales = pleins.filter(enMajuscules);
+  if (capitales.length !== 1) return null;
+  const autre = pleins.find((m) => m !== capitales[0])!;
+  if (!estPrenom(autre) && !/^\p{Lu}[\p{Ll}-]+$/u.test(autre)) return null;
+  // La particule qui précède le nom le suit (« M. Jean DE MONTMOLLIN » → « Monsieur DE MONTMOLLIN, »).
+  const fin = mots.indexOf(capitales[0]);
+  let debut = fin;
+  while (debut > 0 && PARTICULES.has(net(mots[debut - 1]))) debut--;
+  return `${civ} ${mots.slice(debut, fin + 1).join(" ")},`;
 }
 
 /** Remplace le paragraphe « Madame, Monsieur, » (seule formule générique remplacée) par la formule du destinataire. */
-export function appliquerFormule(paragraphes: string[], nom: string | null | undefined, civilite?: string | null): string[] {
-  const formule = formuleDAppel(nom, civilite);
+export function appliquerFormule(paragraphes: string[], nom: string | null | undefined, civilite?: string | null, communes: readonly string[] = []): string[] {
+  const formule = formuleDAppel(nom, civilite, communes);
   if (!formule) return paragraphes;
   const i = paragraphes.findIndex((p) => /^Madame,\s*Monsieur,$/.test(p.trim()));
   return i < 0 ? paragraphes : paragraphes.map((p, j) => (j === i ? formule : p));
