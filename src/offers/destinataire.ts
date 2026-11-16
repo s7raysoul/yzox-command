@@ -102,7 +102,9 @@ export async function corrigerDestinataire(supabase: Client, draftId: string, sa
   const enBrouillon = sortDuCourrier || changeDeCanal;
   const { data: ecrit, error: ecritError } = await supabase
     .from("offer_drafts")
-    .update({ ...lu.colonnes, ...(enBrouillon ? { status: "brouillon" } : {}) })
+    // Une autre façon de partir : la marque « ouverte dans la messagerie » tombe dans la même écriture (sinon une lettre
+    // passée par la poste n'arriverait jamais aux « Lettres à imprimer »).
+    .update({ ...lu.colonnes, ...(enBrouillon ? { status: "brouillon" } : {}), ...(changeDeCanal ? { ouverte_messagerie_le: null } : {}) })
     .eq("id", draftId)
     .eq("updated_at", d.updated_at)
     .in("status", ["brouillon", "pret"])

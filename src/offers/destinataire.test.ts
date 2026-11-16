@@ -70,12 +70,12 @@ test("correction : tout changement de façon de partir repasse la lettre en brou
   // Prête par e-mail, passée à la poste : brouillon (jamais au courrier à poster sans « Mettre à la poste »).
   const e = fauxClient(lettre({ status: "pret", channel: "email", recipient_email: "a@example.invalid" }));
   const r = await corrigerDestinataire(e.client, "d1", { canal: "courrier" });
-  assert.deepEqual(e.ecrits, [{ channel: "courrier", status: "brouillon" }]);
+  assert.deepEqual(e.ecrits, [{ channel: "courrier", status: "brouillon", ouverte_messagerie_le: null }], "la marque « ouverte dans la messagerie » tombe");
   assert.match(r.message ?? "", /de nouveau un brouillon/);
   // Brouillon par la poste, passé au téléphone : brouillon.
   const t = fauxClient(lettre({ recipient_phone: "026 000 00 00" }));
   await corrigerDestinataire(t.client, "d1", { canal: "telephone" });
-  assert.deepEqual(t.ecrits, [{ channel: "telephone", status: "brouillon" }]);
+  assert.deepEqual(t.ecrits, [{ channel: "telephone", status: "brouillon", ouverte_messagerie_le: null }]);
   // Prête par e-mail, l'adresse e-mail corrigée sans changer de canal : reste prête.
   const m = fauxClient(lettre({ status: "pret", channel: "email", recipient_email: "a@example.invalid" }));
   assert.deepEqual(await corrigerDestinataire(m.client, "d1", { email: "b@example.invalid", canal: "email" }), { message: "Destinataire corrigé." });

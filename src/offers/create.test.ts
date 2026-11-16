@@ -277,3 +277,10 @@ test("lettre par la poste : postée, elle ne se régénère pas ; au courrier, e
   assert.deepEqual(await createDraft(fauxClient(auCourrier), P, C, null, { rediger: redaction().rediger }), {});
   assert.deepEqual([auCourrier.offer_drafts[0].channel, auCourrier.offer_drafts[0].recipient_email], ["courrier", null]);
 });
+
+test("régénérer : le nouveau texte n'est ni « ouvert dans la messagerie », ni complété par la carte (trace vidée)", async () => {
+  const tables = base({ status: "pret", sent_at: null, ouverte_messagerie_le: "2026-11-15T08:00:00.000Z", repris_de_la_carte: [{ champ: "email", libelle: "e-mail", valeur: "a@example.invalid", le: "t" }] });
+  const r = redaction();
+  assert.deepEqual(await createDraft(fauxClient(tables), P, C, null, { rediger: r.rediger }), {});
+  assert.deepEqual([tables.offer_drafts[0].ouverte_messagerie_le, tables.offer_drafts[0].repris_de_la_carte], [null, []]);
+});
