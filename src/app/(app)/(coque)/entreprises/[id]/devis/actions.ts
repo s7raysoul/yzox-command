@@ -10,12 +10,13 @@ import type { Json } from "@/lib/database.types";
 import { formatDate } from "@/lib/format";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID_RE, isEmail } from "@/lib/validation";
-import { MAX_QUOTE_OPTIONS, MAX_QUOTE_POSITIONS, quoteLineTotal, quoteTotals, type QuotePosition } from "@/quotes/positions";
+import { MAX_QUOTE_OPTIONS, MAX_QUOTE_POSITIONS, quoteLineTotal, quoteTotals, remiseDuDevis, type QuotePosition } from "@/quotes/positions";
 import { DEVIS_SIGNE, DEVIS_SIGNE_SUPPRESSION, estSigne, refusDeLaBase, type PosteSansPrix } from "@/quotes/garde-envoi";
 import { ENVOI_A_CONFIRMER } from "@/quotes/postes";
 import { markQuoteSent, sendQuote, shareQuote } from "@/quotes/send";
 import { followUpAcceptUrl } from "@/quotes/signals";
 import { copierDevis } from "@/quotes/copie";
+import { avertissementCorrection } from "@/quotes/corriger-envoye";
 import { resolveQuoteSite } from "@/quotes/site";
 import { isPlanFolder, removePlanFolder } from "@/quotes/storage";
 
@@ -25,6 +26,7 @@ const MAX_AMOUNT = 1_000_000_000;
 const CONFLICT =
   "Le devis a été modifié entre-temps par un autre membre de l'équipe : vos modifications n'ont pas été enregistrées. Rechargez la page.";
 const UNREADABLE = "Postes illisibles : rechargez la page.";
+const SANS_CONFIRMATION_BIBLIOTHEQUE = "Confirmez d'abord : ce prix n'a pas été repris dans la bibliothèque.";
 
 /** Désignation raccourcie pour un message d'erreur. */
 function short(text: string) {
@@ -54,7 +56,7 @@ export async function saveQuote(quoteId: string, _prev: ActionResult, formData: 
 
   const { data: quote } = await supabase
     .from("quotes")
-    .select("company_id, status, version, positions, title, client_name, client_email, client_address, accepted_at")
+    .select("company_id, status, version, positions, title, client_name, client_email, client_address, accepted_at, sent_at, sent_version, sent_channel, discount_kind, discount_value, cash_discount_percent, cash_discount_days")
     .eq("id", quoteId)
     .maybeSingle();
   if (!quote) return { error: "Devis introuvable." };
@@ -178,6 +180,11 @@ export async function saveQuote(quoteId: string, _prev: ActionResult, formData: 
     (clientEmail || null) !== quote.client_email ||
     !sameAddress(clientAddress, quote.client_address);
 
+  // Devis chez le client, pas signé : une correction de ce qu'il voit seulement après l'avertissement, confirmé par l'écran
+  // (champ confirme_correction) ; le lien reçu ne vaudra plus, le devis repartira avec le même numéro (« corriger puis renvoyer »).
+  const avertissement = content ? avertissementCorrection(quote) : null;
+  if (avertissement && formData.get("confirme_correction") !== "1") return { error: avertissement };
+
   // Mise à jour conditionnelle : rien n'est écrit si quelqu'un a enregistré une autre version entre-temps. Le téléphone seul
   // (ni sur le PDF ni sur la page du client) garde la version : le lien envoyé et l'acceptation restent valables.
   const { data: saved, error } = await supabase
@@ -191,7 +198,7 @@ export async function saveQuote(quoteId: string, _prev: ActionResult, formData: 
             client_email: clientEmail || null,
             client_phone: clientPhone || null,
             positions: positions as unknown as NonNullable<Json>,
-            total: quoteTotals(positions).net,
+            total: quoteTotals(positions, new Set(), remiseDuDevis(quote)).net,
             version: version + 1,
           }
         : { client_phone: clientPhone || null },
@@ -253,10 +260,12 @@ function priceNotes(notes: string | null, line: string) {
  */
 export async function savePriceToLibrary(
   quoteId: string,
-  input: { index: number; version: number; libraryPrice: number | null },
+  input: { index: number; version: number; libraryPrice: number | null; confirme: true },
 ): Promise<{ error?: string; message?: string }> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
+  // Le geste du patron, prix par prix : jamais sans la confirmation explicite de l'écran (décision du 17.11.2026).
+  if (input?.confirme !== true) return { error: SANS_CONFIRMATION_BIBLIOTHEQUE };
   const index = Number(input?.index);
   const version = Number(input?.version);
   const shown = input?.libraryPrice === null ? null : Number(input?.libraryPrice);

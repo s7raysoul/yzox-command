@@ -12,7 +12,7 @@ import { Notice } from "@/components/ui/notice";
 import { Panel } from "@/components/ui/panel";
 import { formatAmount, parseSwissNumber, round2 } from "@/estimates/numbers";
 import { prixEcrit } from "@/quotes/ecriture";
-import { MAX_QUOTE_POSITIONS, VAT_RATE, quoteLineTotal, quoteTotals, type QuotePosition } from "@/quotes/positions";
+import { MAX_QUOTE_POSITIONS, VAT_RATE, quoteLineTotal, quoteTotals, type QuotePosition, type Remise } from "@/quotes/positions";
 import { duplicateQuote, savePriceToLibrary, saveQuote } from "../actions";
 import { SendQuoteDialog } from "./send-quote-dialog";
 import { SiteRow, type QuoteSiteRowData } from "./site-row";
@@ -54,6 +54,8 @@ export type SendSetup = {
   number: string;
   pdfCompanyName: string;
   lock: string | null;
+  /** Avertissement avant de corriger un devis déjà chez le client (avertissementCorrection) ; null sinon. */
+  correction: string | null;
 };
 
 /**
@@ -75,6 +77,8 @@ type Props = {
   clientPhone: string | null;
   site: QuoteSiteRowData;
   positions: EditorPosition[];
+  /** Rabais et escompte du devis : le total en direct les applique, comme le serveur à l'enregistrement. */
+  remise: Remise;
   send: SendSetup;
 };
 
@@ -165,7 +169,7 @@ export function QuoteEditor(props: Props) {
       setLibraryResult(null);
       setLibraryIndex(index);
       startLibrary(async () => {
-        const result = await savePriceToLibrary(props.quoteId, { index, version: props.version, libraryPrice });
+        const result = await savePriceToLibrary(props.quoteId, { index, version: props.version, libraryPrice, confirme: true });
         setLibraryResult(result);
         if (!result.error) router.refresh();
       });
@@ -188,6 +192,7 @@ function EditorForm({
   clientPhone,
   site,
   positions,
+  remise,
   send,
   state,
   formAction,
@@ -236,7 +241,11 @@ function EditorForm({
     return frozen && row.origin !== null ? { ...line, total: frozen.lineTotals[row.origin] ?? line.total } : line;
   });
   // Total du devis de base : les options n'y entrent pas, le client les ajoute en ligne.
-  const live = quoteTotals(lines.map((l, i) => ({ total: l.total, unit_price: l.unitPrice, option: rows[i].option })));
+  const live = quoteTotals(
+    lines.map((l, i) => ({ total: l.total, unit_price: l.unitPrice, option: rows[i].option })),
+    new Set(),
+    remise,
+  );
   const totals = frozen ? { ...live, net: frozen.net, vat: frozen.vat, gross: frozen.gross } : live;
   const missing = lines.filter((l, i) => l.missing && !rows[i].option).length;
   const optionCount = rows.filter((r) => r.option).length;
@@ -314,6 +323,11 @@ function EditorForm({
       onSubmit={(e) => {
         e.preventDefault();
         const formData = new FormData(e.currentTarget);
+        // Devis chez le client : « Corriger, puis le renvoyer », ou rien n'est enregistré (le serveur l'exige aussi).
+        if (send.correction) {
+          if (!confirm(`${send.correction}\n\nCorriger, puis le renvoyer ?`)) return;
+          formData.set("confirme_correction", "1");
+        }
         library.clear();
         startTransition(() => formAction(formData));
       }}

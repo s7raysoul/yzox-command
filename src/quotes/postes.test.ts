@@ -70,3 +70,25 @@ test("corriger les postes : nouvelle version et total HT recalculé ; version p�
   assert.equal(signe.version, 3);
   assert.deepEqual(await corrigerLesPostes(fauxClient(devis(), { quote_id: "q1" }), "q1", 3, (p) => sansLePoste(p, 1)), { error: ENVOI_A_CONFIRMER });
 });
+
+test("pour ce devis : rabais écrit, total HT recalculé avec lui, nouvelle version ; devis signé refusé", async () => {
+  const { reglerLeDevis } = await import("./postes");
+  const d = devis({ positions: [poste("A", 100), poste("B", 50)] });
+  assert.deepEqual(await reglerLeDevis(fauxClient(d), "q1", 3, { rabais: { sorte: "pourcent", valeur: 10 }, introduction: "Bonjour (Essai)" }), { message: "Devis mis à jour.", companyId: "c1" });
+  assert.deepEqual([d.discount_kind, d.discount_value, d.intro_text, d.total, d.version], ["pourcent", 10, "Bonjour (Essai)", 270, 4]);
+  assert.deepEqual(await reglerLeDevis(fauxClient(devis()), "q1", 3, { rabais: { sorte: "pourcent", valeur: 500 } }), { error: "Un rabais ne dépasse pas 100 %." });
+  assert.deepEqual(await reglerLeDevis(fauxClient(devis({ accepted_at: "2026-11-10T10:00:00Z" })), "q1", 3, { introduction: "x" }), { error: DEVIS_SIGNE });
+});
+
+test("corriger un devis chez le client : refusé sans la confirmation (avertissement rendu), écrit avec elle", async () => {
+  const chez = () => devis({ sent_at: "2026-11-16T10:00:00Z", sent_version: 3, sent_channel: "email" });
+  const d1 = chez();
+  const r = await corrigerLesPostes(fauxClient(d1), "q1", 3, (p) => avecPrix(p, 1, "5"));
+  assert.equal(r.aConfirmer, true);
+  assert.match(r.error ?? "", /^Ce devis est chez le client/);
+  assert.equal(d1.version, 3);
+  const d2 = chez();
+  assert.deepEqual(await corrigerLesPostes(fauxClient(d2), "q1", 3, (p) => avecPrix(p, 1, "5"), { confirme: true }), { message: "Prix enregistré.", companyId: "c1" });
+  // Même devis, même numéro ; nouvelle version, que l'envoi suivant datera du jour où il part.
+  assert.equal(d2.version, 4);
+});

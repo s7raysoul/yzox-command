@@ -4,6 +4,9 @@ import { round2 } from "@/estimates/numbers";
 import { quoteDocument } from "@/quotes/document";
 import { optionsNet, parseChosenOptions, quoteLineTotal, quoteOptions, quoteTotals, readPositions, round05, type QuotePosition } from "@/quotes/positions";
 
+/** Les totaux d'avant la deuxième vague (sans remise : travaux = HT, ni rabais ni escompte). */
+const avant = ({ net, vat, gross, missing }: { net: number; vat: number; gross: number; missing: number }) => ({ net, vat, gross, missing });
+
 function position(quantity: number, unitPrice: number | null, total: number | null): QuotePosition {
   return {
     cfc: null,
@@ -42,7 +45,7 @@ test("postes lus : chaque total est recalculé, un total enregistré avec un aut
 
 test("totaux du devis 2026-002 : hors TVA = somme des lignes affichées, TVA aux 5 centimes", () => {
   const positions = readPositions(STORED_2026_002);
-  const totals = quoteTotals(positions);
+  const totals = avant(quoteTotals(positions));
   assert.equal(totals.net, round2(positions.reduce((sum, p) => sum + (p.total ?? 0), 0)));
   assert.deepEqual(totals, { net: 18980.26, vat: 1537.4, gross: 20517.66, missing: 0 });
 });
@@ -50,7 +53,7 @@ test("totaux du devis 2026-002 : hors TVA = somme des lignes affichées, TVA aux
 test("TVA arrondie aux 5 centimes ; poste sans prix hors du total", () => {
   assert.equal(round05(81.0405), 81.05);
   assert.equal(round05(81.024), 81);
-  const totals = quoteTotals(readPositions([position(1, 1000.5, null), position(2, null, null)]));
+  const totals = avant(quoteTotals(readPositions([position(1, 1000.5, null), position(2, null, null)])));
   assert.deepEqual(totals, { net: 1000.5, vat: 81.05, gross: 1081.55, missing: 1 });
 });
 
@@ -89,8 +92,8 @@ const WITH_OPTIONS = readPositions([
 ]);
 
 test("options : hors du total du devis de base, ajoutées seulement si le client les coche", () => {
-  assert.deepEqual(quoteTotals(WITH_OPTIONS), { net: 1100.5, vat: 89.15, gross: 1189.65, missing: 0 });
-  assert.deepEqual(quoteTotals(WITH_OPTIONS, new Set([1])), { net: 1550.5, vat: 125.6, gross: 1676.1, missing: 0 });
+  assert.deepEqual(avant(quoteTotals(WITH_OPTIONS)), { net: 1100.5, vat: 89.15, gross: 1189.65, missing: 0 });
+  assert.deepEqual(avant(quoteTotals(WITH_OPTIONS, new Set([1]))), { net: 1550.5, vat: 125.6, gross: 1676.1, missing: 0 });
   // Un rang qui n'est pas une option ne change rien : un poste de base est toujours compté une fois.
   assert.deepEqual(quoteTotals(WITH_OPTIONS, new Set([0, 2])), quoteTotals(WITH_OPTIONS));
   assert.equal(quoteTotals(WITH_OPTIONS, new Set([1, 3])).net, 2363);

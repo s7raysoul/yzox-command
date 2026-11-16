@@ -1,3 +1,6 @@
+import { formatAmount } from "@/estimates/numbers";
+import { pourcentEcrit } from "./positions";
+
 // Fautes d'écriture corrigées à l'affichage chez le client (page du devis, aperçu, PDF, e-mails), module pur. Accord du
 // patron du 17.11.2026, sur ces points seulement : « m2 » écrit « m² », le tiret laissé après le nom du client, le point à
 // la fin du titre (les montants s'écrivent déjà « 17.10 », formatAmount). Ce qui est enregistré ne change pas.
@@ -26,4 +29,14 @@ export function titreDuDevis(title: string): string {
  */
 export function prixEcrit(value: number): string {
   return Math.abs(Math.round(value * 100) / 100 - value) < 1e-9 ? value.toFixed(2) : String(value);
+}
+
+/** « Rabais 5 % » (pour cent) ou « Rabais » (montant) : la ligne du rabais chez le client, sur le PDF et dans l'Excel. */
+export function libelleRabais(rabais: { sorte: "pourcent" | "montant"; valeur: number }): string {
+  return rabais.sorte === "pourcent" ? `Rabais ${pourcentEcrit(rabais.valeur)}` : "Rabais";
+}
+
+/** « Escompte 2 % si payé dans les 10 jours : CHF 2'222.95 » (maquette du 17.11.2026, écrans 24b et 34b). */
+export function phraseEscompte(escompte: { pourcent: number; jours: number; apres: number }): string {
+  return `Escompte ${pourcentEcrit(escompte.pourcent)} si payé dans les ${escompte.jours} jour${escompte.jours > 1 ? "s" : ""} : CHF ${formatAmount(escompte.apres)}`;
 }

@@ -1,6 +1,7 @@
 import ExcelJS from "exceljs";
 import { VAT_RATE } from "./positions";
 import type { QuoteDocument } from "./document";
+import { libelleRabais, phraseEscompte } from "./ecriture";
 
 const HEADERS = ["CFC", "Désignation", "Quantité", "Unité", "Prix unitaire CHF", "Total CHF"];
 const AMOUNT = "#,##0.00";
@@ -48,6 +49,11 @@ export async function buildQuoteXlsx(doc: QuoteDocument) {
   sheet.addRow([`Devis n° ${doc.number}`]).font = { bold: true, size: 13 };
   sheet.addRow([`Chantier : ${doc.title}`]);
   sheet.addRow([doc.validUntil]).font = { color: { argb: "FF57606A" } };
+  // Introduction propre au devis, au-dessus des postes ; sans elle, rien.
+  if (doc.intro) {
+    sheet.addRow([]);
+    sheet.addRow(["", doc.intro]).getCell(2).alignment = { wrapText: true, vertical: "top" };
+  }
   if (doc.totals.missing > 0) {
     const legend = sheet.addRow([`Lignes en jaune : ${doc.totals.missing} poste${doc.totals.missing > 1 ? "s" : ""} à chiffrer, non compris dans le total.`]);
     legend.font = { italic: true, color: { argb: "FF9A3412" } };
@@ -79,8 +85,26 @@ export async function buildQuoteXlsx(doc: QuoteDocument) {
   const last = sheet.lastRow?.number ?? header.number;
   const sum = last >= first ? `SUM(F${first}:F${last})` : "0";
 
+  // Rabais (deuxième vague) : « Total des travaux », la ligne du rabais, puis le HT ; sans rabais, rien de plus qu'avant.
+  const rabais = doc.remise.rabais;
+  let netFormula = sum;
+  let firstTotal: ExcelJS.Row | null = null;
+  if (rabais) {
+    const travaux = sheet.addRow(["", "Total des travaux"]);
+    travaux.getCell(6).value = amount(sum, doc.totals.travaux);
+    const ligneRabais = sheet.addRow(["", libelleRabais(rabais)]);
+    // Pour cent des travaux arrondi aux 5 centimes, ou montant tapé ; jamais plus que les travaux (quoteTotals).
+    const t = `F${travaux.number}`;
+    ligneRabais.getCell(6).value = amount(
+      rabais.sorte === "pourcent" ? `-MIN(MAX(${t},0),ROUND(${t}*${rabais.valeur}/100*20,0)/20)` : `-MIN(MAX(${t},0),${rabais.valeur})`,
+      -doc.totals.rabais,
+    );
+    for (const row of [travaux, ligneRabais]) row.getCell(6).numFmt = AMOUNT;
+    netFormula = `F${travaux.number}+F${ligneRabais.number}`;
+    firstTotal = travaux;
+  }
   const net = sheet.addRow(["", "Total hors TVA"]);
-  net.getCell(6).value = amount(sum, doc.totals.net);
+  net.getCell(6).value = amount(netFormula, doc.totals.net);
   const vat = sheet.addRow(["", `TVA ${(VAT_RATE * 100).toFixed(1)} %`]);
   // TVA arrondie aux 5 centimes, comme dans l'application.
   vat.getCell(6).value = amount(`ROUND(F${net.number}*${VAT_RATE}*20,0)/20`, doc.totals.vat);
@@ -88,7 +112,9 @@ export async function buildQuoteXlsx(doc: QuoteDocument) {
   gross.getCell(6).value = amount(`F${net.number}+F${vat.number}`, doc.totals.gross);
   gross.font = { bold: true };
   for (const row of [net, vat, gross]) row.getCell(6).numFmt = AMOUNT;
-  net.eachCell({ includeEmpty: true }, (cell) => (cell.border = { top: { style: "thin" } }));
+  (firstTotal ?? net).eachCell({ includeEmpty: true }, (cell) => (cell.border = { top: { style: "thin" } }));
+  // Escompte : écrit sous le total, sans le changer.
+  if (doc.totals.escompte) sheet.addRow(["", phraseEscompte(doc.totals.escompte)]).getCell(2).alignment = { wrapText: true, vertical: "top" };
 
   // Options : bloc à part, hors du total ; le client les choisit en acceptant le devis en ligne.
   if (doc.options.length > 0) {
@@ -116,10 +142,11 @@ export async function buildQuoteXlsx(doc: QuoteDocument) {
     optionsTotal.eachCell({ includeEmpty: true }, (cell) => (cell.border = { top: { style: "thin" } }));
   }
 
-  if (doc.paymentTerms) {
+  if (doc.paymentTerms || doc.terms) {
     sheet.addRow([]);
-    // Dans la colonne de la désignation, la plus large : un texte long passe à la ligne au lieu de déborder.
-    sheet.addRow(["", doc.paymentTerms]).getCell(2).alignment = { wrapText: true, vertical: "top" };
+    // Dans la colonne de la désignation, la plus large : un texte long passe à la ligne au lieu de déborder. Les conditions
+    // propres au devis suivent celles de la fiche.
+    for (const text of [doc.paymentTerms, doc.terms]) if (text) sheet.addRow(["", text]).getCell(2).alignment = { wrapText: true, vertical: "top" };
   }
 
   if (doc.signatory.length > 0) {

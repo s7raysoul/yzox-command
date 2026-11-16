@@ -51,7 +51,7 @@ async function totalsByLabel(buffer: Buffer) {
 test("Excel d'une version acceptée : les montants signés en valeurs, sans formule qui les recalcule", async () => {
   const printed = quoteDocument(COMPANY, QUOTE, null);
   const accepted = { version: 0, accepted_at: "2026-11-01T00:15:01Z", accepted_version: 0, accepted_net: 18980.25, accepted_gross: 20517.65, outcome_amount: 18980.25, total: 18980.25, positions: POSITIONS };
-  const doc = { ...printed, positions: displayPositions(accepted), totals: { net: 18980.25, vat: 1537.4, gross: 20517.65, missing: 0 }, frozen: true };
+  const doc = { ...printed, positions: displayPositions(accepted), totals: { travaux: 18980.25, rabais: 0, net: 18980.25, vat: 1537.4, gross: 20517.65, escompte: null, missing: 0 }, frozen: true };
   const cells = await totalsByLabel(await buildQuoteXlsx(doc));
   assert.equal(cells.get("Façon de rives"), 1283.34);
   assert.equal(cells.get("Total hors TVA"), 18980.25);
@@ -68,4 +68,20 @@ test("Excel d'un devis non accepté : des formules, un prix complété met tout 
   // Le résultat en cache est le recalcul de la ligne (règle d'arrondi unique), le même que la formule.
   assert.equal(line.result, 1283.35);
   assert.match((cells.get("Total hors TVA") as ExcelJS.CellFormulaValue).formula, /^SUM\(F\d+:F\d+\)$/);
+});
+
+test("Excel avec rabais et escompte : travaux, rabais, HT par formules, mêmes montants que l'application ; sans eux, rien de plus", async () => {
+  const avec = quoteDocument(COMPANY, { ...QUOTE, discount_kind: "pourcent", discount_value: 5, cash_discount_percent: 2, cash_discount_days: 10, intro_text: "Introduction (Essai)", terms_text: "Acompte (Essai)" }, null);
+  const cells = await totalsByLabel(await buildQuoteXlsx(avec));
+  assert.equal((cells.get("Total des travaux") as ExcelJS.CellFormulaValue).result, avec.totals.travaux);
+  const rabais = cells.get("Rabais 5 %") as ExcelJS.CellFormulaValue;
+  assert.match(rabais.formula, /^-MIN\(MAX\(F\d+,0\),ROUND\(F\d+\*5\/100\*20,0\)\/20\)$/);
+  assert.equal(rabais.result, -avec.totals.rabais);
+  assert.match((cells.get("Total hors TVA") as ExcelJS.CellFormulaValue).formula, /^F\d+\+F\d+$/);
+  assert.ok([...cells.keys()].some((k) => k.startsWith("Escompte 2 % si payé dans les 10 jours : CHF ")));
+  assert.ok(cells.has("Introduction (Essai)") && cells.has("Acompte (Essai)"));
+
+  const sans = await totalsByLabel(await buildQuoteXlsx(quoteDocument(COMPANY, QUOTE, null)));
+  assert.equal(sans.has("Total des travaux"), false);
+  assert.equal([...sans.keys()].some((k) => k.startsWith("Rabais") || k.startsWith("Escompte")), false);
 });

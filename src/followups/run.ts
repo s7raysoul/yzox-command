@@ -72,7 +72,7 @@ async function quoteCandidates(admin: Admin): Promise<Candidate[]> {
   for (let from = 0; ; from += 1000) {
     const { data, error } = await admin
       .from("quotes")
-      .select("id, sent_at, last_viewed_at")
+      .select("id, sent_at, last_viewed_at, version, sent_version")
       .eq("outcome", "devis")
       .lt("sent_at", viewedSince)
       .is("replied_at", null)
@@ -82,6 +82,8 @@ async function quoteCandidates(admin: Admin): Promise<Candidate[]> {
       .range(from, from + 999);
     if (error) throw new Error(error.message);
     for (const q of data ?? []) {
+      // Corrigé depuis l'envoi : il est à renvoyer, pas à relancer (« corriger puis renvoyer »).
+      if (q.sent_version !== q.version) continue;
       const sentAt = Date.parse(q.sent_at!);
       if (sentAt < since || (q.last_viewed_at !== null && Date.parse(q.last_viewed_at) >= sentAt)) ids.push(q.id);
     }

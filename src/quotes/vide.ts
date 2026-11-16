@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { projectHeading } from "@/lib/format";
 import { isEmail, UUID_RE } from "@/lib/validation";
+import { creerClient, type ClientSaisi } from "./carnet";
 import { titreDuDevis } from "./ecriture";
 
 // Devis sans plans (décision du patron du 17.11.2026) : le patron part d'un devis vide et tape ou dicte ses postes ; les
@@ -18,6 +19,10 @@ export type DevisVide = {
   clientAddress?: string;
   /** Chantier de l'application auquel le devis est relié (facultatif). */
   projectId?: string;
+  /** Client du carnet : ses nom, e-mail, téléphone et adresse sont copiés sur le devis, qui lui est rattaché. */
+  clientId?: string;
+  /** Nouveau client tapé en créant le devis : sa fiche est créée dans le carnet, puis comme clientId. */
+  nouveauClient?: ClientSaisi;
 };
 
 function texte(value: unknown) {
@@ -32,6 +37,21 @@ export async function creerDevisVide(
 ): Promise<{ error: string } | { quoteId: string; companyId: string; projectId: string | null }> {
   const companyId = texte(input?.companyId);
   if (!UUID_RE.test(companyId)) return { error: "Choisissez l'entreprise qui fait le devis." };
+  // Client du carnet, existant ou créé ici : ce qu'il a dans sa fiche est la copie que portera le devis.
+  let clientId: string | null = null;
+  if (input.nouveauClient) {
+    const cree = await creerClient(supabase, userId, input.nouveauClient);
+    if ("error" in cree) return cree;
+    clientId = cree.clientId;
+  } else if (input.clientId) {
+    if (!UUID_RE.test(input.clientId)) return { error: "Client introuvable." };
+    clientId = input.clientId;
+  }
+  if (clientId) {
+    const { data: fiche } = await supabase.from("clients").select("name, email, phone, address").eq("id", clientId).maybeSingle();
+    if (!fiche) return { error: "Client introuvable." };
+    input = { ...input, clientName: fiche.name, clientEmail: fiche.email ?? "", clientPhone: fiche.phone ?? "", clientAddress: fiche.address ?? "" };
+  }
   const clientName = texte(input.clientName).replace(/\s+/g, " ");
   const clientEmail = texte(input.clientEmail);
   const clientPhone = texte(input.clientPhone).replace(/\s+/g, " ");
@@ -71,6 +91,7 @@ export async function creerDevisVide(
       total: 0,
       status: "done",
       project_id: project ? project.id : null,
+      client_id: clientId,
       created_by: userId,
     })
     .select("id")

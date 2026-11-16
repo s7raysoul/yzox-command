@@ -1,9 +1,9 @@
 import { Document, Font, Image, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
 import { formatAmount, formatQuantity } from "@/estimates/numbers";
 import { uniteDuClient } from "./ecriture";
+import { ligneEscompte, lignesDesTotaux, montantEcrit } from "./lignes-totaux";
 import type { QuoteDocument } from "./document";
 import { CLIENT_BLOCK, PAGE_PADDING_TOP, PAGE_PADDING_X } from "./pdf-layout";
-import { VAT_RATE } from "./positions";
 
 // Devis en PDF (A4) : en-tête de l'entreprise avec son logo, client, numéro, chantier et validité, postes, totaux,
 // conditions de paiement et signataire (avec sa signature d'avance si le devis est signé à l'envoi).
@@ -74,6 +74,10 @@ const styles = StyleSheet.create({
   optionsTitle: { fontFamily: "Helvetica-Bold", fontSize: 11, marginBottom: 2 },
   optionsTotal: { marginLeft: "auto", width: 230, marginTop: 4 },
   terms: { marginTop: 16, fontSize: 9, lineHeight: 1.35 },
+  // Deuxième vague : introduction au-dessus des postes, escompte sous le total, conditions du devis sous celles de la fiche.
+  intro: { fontSize: 9, lineHeight: 1.35, marginBottom: 12 },
+  escompte: { marginTop: 6, textAlign: "right" },
+  termsMore: { marginTop: 2, fontSize: 9, lineHeight: 1.35 },
   signature: { marginTop: 36, marginLeft: "auto", width: 230 },
   // Calée à gauche sous « Pour {entreprise} », comme le logo au-dessus du nom.
   presign: { maxWidth: 180, maxHeight: 40, objectFit: "contain", objectPositionX: 0, marginTop: 6, marginBottom: 4 },
@@ -113,6 +117,7 @@ function QuotePdf({ doc }: { doc: QuoteDocument }) {
         <Text style={styles.title}>Devis n° {doc.number}</Text>
         <Text style={styles.subtitle}>Chantier : {pdfText(doc.title)}</Text>
         <Text style={styles.validity}>{pdfText(doc.validUntil)}</Text>
+        {doc.intro && <Text style={styles.intro}>{pdfText(doc.intro)}</Text>}
 
         <View style={styles.head}>
           <Text style={styles.cfc}>CFC</Text>
@@ -138,19 +143,18 @@ function QuotePdf({ doc }: { doc: QuoteDocument }) {
         ))}
 
         <View style={styles.totals} wrap={false}>
-          <View style={styles.totalRow}>
-            <Text>Total hors TVA</Text>
-            <Text>{formatAmount(totals.net)}</Text>
-          </View>
-          <View style={styles.totalRow}>
-            <Text>TVA {(VAT_RATE * 100).toFixed(1)} %</Text>
-            <Text>{formatAmount(totals.vat)}</Text>
-          </View>
+          {lignesDesTotaux(totals, doc.remise).map((l) => (
+            <View key={l.libelle} style={styles.totalRow}>
+              <Text>{pdfText(l.libelle)}</Text>
+              <Text>{pdfText(montantEcrit(l.montant))}</Text>
+            </View>
+          ))}
           <View style={styles.grand}>
             <Text>{doc.options.length > 0 ? "Total sans option, TVA comprise CHF" : "Total TVA comprise CHF"}</Text>
             <Text>{formatAmount(totals.gross)}</Text>
           </View>
         </View>
+        {ligneEscompte(totals) && <Text style={styles.escompte}>{pdfText(ligneEscompte(totals)!)}</Text>}
         {totals.missing > 0 && (
           <Text style={styles.note}>
             Total sans {totals.missing === 1 ? "le poste" : `les ${totals.missing} postes`} au prix manquant.
@@ -182,6 +186,7 @@ function QuotePdf({ doc }: { doc: QuoteDocument }) {
           </View>
         )}
         {doc.paymentTerms && <Text style={styles.terms}>{pdfText(doc.paymentTerms)}</Text>}
+        {doc.terms && <Text style={doc.paymentTerms ? styles.termsMore : styles.terms}>{pdfText(doc.terms)}</Text>}
 
         {doc.signatory.length > 0 && (
           <View style={styles.signature} wrap={false}>

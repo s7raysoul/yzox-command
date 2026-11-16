@@ -5,8 +5,21 @@ import { after } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID_RE } from "@/lib/validation";
+import {
+  chercherClients,
+  creerClient,
+  lireFicheClient,
+  modifierClient,
+  rattacherAuCarnet,
+  reprendreArchitecte,
+  type ArchitecteConnu,
+  type ClientSaisi,
+  type FicheDuCarnet,
+} from "@/quotes/carnet";
 import { copierDevis } from "@/quotes/copie";
-import { avecPrix, corrigerLesPostes, enOption, sansLePoste } from "@/quotes/postes";
+import { lireLesDevisParEtat, type DevisParEtat } from "@/quotes/par-etat";
+import { avecPrix, corrigerLesPostes, enOption, reglerLeDevis, sansLePoste } from "@/quotes/postes";
+import type { PourCeDevis } from "@/quotes/pour-ce-devis";
 import { lirePrixDeLEntreprise, meilleursPrix, type PrixPropose } from "@/quotes/propositions-prix";
 import { abandonQuoteSend, confirmQuoteSent, resendQuote } from "@/quotes/send";
 import { resolveQuoteSite } from "@/quotes/site";
@@ -15,7 +28,11 @@ import { creerDevisVide, type DevisVide } from "@/quotes/vide";
 // Actions serveur du devis pour les écrans v4 (lot 5). Chacune relit le devis avec la session de l'équipe et rend
 // { error } ou { message } ; aucune ne redirige. Les anciens écrans gardent leurs actions (entreprises/[id]/devis/actions.ts).
 
-export type ResultatDevis = { error?: string; message?: string };
+/**
+ * `aConfirmer` : le devis est chez le client ; `error` porte l'avertissement à montrer (« Ce devis est chez le client… ») et
+ * l'écran rappelle la même action avec `confirmeCorrection: true` si le patron choisit « Corriger, puis le renvoyer ».
+ */
+export type ResultatDevis = { error?: string; message?: string; aConfirmer?: boolean };
 
 function rafraichir(companyId: string | undefined, quoteId: string) {
   if (companyId) {
@@ -27,30 +44,30 @@ function rafraichir(companyId: string | undefined, quoteId: string) {
 }
 
 /** Poste sans prix, première issue : donner son prix. `poste` : rang du poste dans le devis ; `version` : celle de l'écran. */
-export async function donnerLePrix(quoteId: string, input: { version: number; poste: number; prix: string }): Promise<ResultatDevis> {
+export async function donnerLePrix(quoteId: string, input: { version: number; poste: number; prix: string; confirmeCorrection?: boolean }): Promise<ResultatDevis> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(String(quoteId))) return { error: "Devis introuvable." };
-  const r = await corrigerLesPostes(supabase, quoteId, input?.version, (positions) => avecPrix(positions, input?.poste, input?.prix));
+  const r = await corrigerLesPostes(supabase, quoteId, input?.version, (positions) => avecPrix(positions, input?.poste, input?.prix), { confirme: input?.confirmeCorrection === true });
   if (!r.error) rafraichir(r.companyId, quoteId);
-  return { error: r.error, message: r.message };
+  return { error: r.error, message: r.message, aConfirmer: r.aConfirmer };
 }
 
 /** Poste sans prix, deuxième issue : le retirer du devis. */
-export async function retirerLePoste(quoteId: string, input: { version: number; poste: number }): Promise<ResultatDevis> {
+export async function retirerLePoste(quoteId: string, input: { version: number; poste: number; confirmeCorrection?: boolean }): Promise<ResultatDevis> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(String(quoteId))) return { error: "Devis introuvable." };
-  const r = await corrigerLesPostes(supabase, quoteId, input?.version, (positions) => sansLePoste(positions, input?.poste));
+  const r = await corrigerLesPostes(supabase, quoteId, input?.version, (positions) => sansLePoste(positions, input?.poste), { confirme: input?.confirmeCorrection === true });
   if (!r.error) rafraichir(r.companyId, quoteId);
-  return { error: r.error, message: r.message };
+  return { error: r.error, message: r.message, aConfirmer: r.aConfirmer };
 }
 
 /** Poste sans prix, troisième issue : en faire une option, au choix du client ; une option est toujours chiffrée (`prix`). */
-export async function faireUneOption(quoteId: string, input: { version: number; poste: number; prix?: string }): Promise<ResultatDevis> {
+export async function faireUneOption(quoteId: string, input: { version: number; poste: number; prix?: string; confirmeCorrection?: boolean }): Promise<ResultatDevis> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(String(quoteId))) return { error: "Devis introuvable." };
-  const r = await corrigerLesPostes(supabase, quoteId, input?.version, (positions) => enOption(positions, input?.poste, input?.prix));
+  const r = await corrigerLesPostes(supabase, quoteId, input?.version, (positions) => enOption(positions, input?.poste, input?.prix), { confirme: input?.confirmeCorrection === true });
   if (!r.error) rafraichir(r.companyId, quoteId);
-  return { error: r.error, message: r.message };
+  return { error: r.error, message: r.message, aConfirmer: r.aConfirmer };
 }
 
 /**
@@ -129,4 +146,81 @@ export async function proposerDesPrix(companyId: string, texte: string, limite =
   const { supabase } = await requireUser();
   if (!UUID_RE.test(String(companyId)) || typeof texte !== "string" || texte.trim().length < 2) return { prix: [] };
   return { prix: meilleursPrix(await lirePrixDeLEntreprise(supabase, companyId), texte.slice(0, 200), limite) };
+}
+
+/**
+ * « Pour ce devis » : rabais (pour cent ou montant), escompte (pour cent, délai en jours), introduction, conditions propres,
+ * validité en jours. Une clé absente ne change rien, `null` retire. Nouvelle version (comme toute correction de ce que voit
+ * le client), total recalculé ; refusé pour un devis signé ou pendant un envoi en suspens.
+ */
+export async function reglerCeDevis(quoteId: string, input: { version: number; confirmeCorrection?: boolean } & PourCeDevis): Promise<ResultatDevis> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(String(quoteId))) return { error: "Devis introuvable." };
+  const { version, confirmeCorrection, ...reglages } = input ?? { version: NaN };
+  const r = await reglerLeDevis(supabase, quoteId, version, reglages, { confirme: confirmeCorrection === true });
+  if (!r.error) rafraichir(r.companyId, quoteId);
+  return { error: r.error, message: r.message, aConfirmer: r.aConfirmer };
+}
+
+// ——— Carnet de clients (deuxième vague) ———
+
+/**
+ * Recherche pendant la frappe du nom d'un client : les fiches du carnet, puis les architectes connus pas encore repris
+ * (« reprendreUnArchitecte » en fait un client). Lecture seule.
+ */
+export async function chercherDesClients(texte: string, limite = 8): Promise<{ clients: FicheDuCarnet[]; architectes: ArchitecteConnu[] }> {
+  const { supabase } = await requireUser();
+  return chercherClients(supabase, String(texte ?? ""), limite);
+}
+
+/** Nouvelle fiche du carnet (nom obligatoire ; e-mail, téléphone, adresse, sorte, notes facultatifs). */
+export async function creerUnClient(input: ClientSaisi): Promise<ResultatDevis & { clientId?: string }> {
+  const { supabase, user } = await requireUser();
+  const r = await creerClient(supabase, user.id, input);
+  if ("error" in r) return { error: r.error };
+  revalidatePath("/clients");
+  return { message: "Client ajouté au carnet.", clientId: r.clientId };
+}
+
+/** Modifie une fiche ; une clé absente ne change rien. Les devis déjà faits gardent le client tel qu'il les a reçus. */
+export async function modifierUnClient(clientId: string, input: ClientSaisi): Promise<ResultatDevis> {
+  const { supabase } = await requireUser();
+  const r = await modifierClient(supabase, String(clientId), input);
+  if (r.error) return r;
+  revalidatePath("/clients");
+  return { message: "Fiche enregistrée." };
+}
+
+/** Fait d'un architecte connu un client du carnet (une seule fois : sinon sa fiche existante). */
+export async function reprendreUnArchitecte(architectId: string): Promise<ResultatDevis & { clientId?: string }> {
+  const { supabase, user } = await requireUser();
+  const r = await reprendreArchitecte(supabase, user.id, String(architectId));
+  if ("error" in r) return { error: r.error };
+  revalidatePath("/clients");
+  return { message: "Architecte repris dans le carnet.", clientId: r.clientId };
+}
+
+/** La fiche d'un client et ses devis (rattachés au carnet), de l'entreprise choisie (`companyId`) ou de toutes (null). */
+export async function lireUnClient(clientId: string, companyId: string | null = null) {
+  const { supabase } = await requireUser();
+  return lireFicheClient(supabase, String(clientId), companyId);
+}
+
+/** Rattache un devis existant (client en texte) à une fiche du carnet ; ce que le client a reçu ne change pas. */
+export async function rattacherLeDevis(quoteId: string, clientId: string): Promise<ResultatDevis> {
+  const { supabase } = await requireUser();
+  const r = await rattacherAuCarnet(supabase, String(quoteId), String(clientId));
+  if (r.error) return { error: r.error };
+  rafraichir(r.companyId, String(quoteId));
+  return { message: "Devis rattaché au client." };
+}
+
+/**
+ * Les devis rangés par état (À finir, À relancer, Envoyés, Signés, Perdus) et leurs nombres, d'une seule lecture : pour
+ * l'entreprise choisie (`companyId`) ou pour toutes (null). La même lecture pour l'étape Devis de Chantiers et la carte
+ * « Vos devis » de l'accueil : les mêmes nombres. Les pages serveur peuvent aussi appeler lireLesDevisParEtat directement.
+ */
+export async function lireLesDevis(companyId: string | null = null): Promise<DevisParEtat> {
+  const { supabase } = await requireUser();
+  return lireLesDevisParEtat(supabase, { companyId: companyId && UUID_RE.test(companyId) ? companyId : null });
 }

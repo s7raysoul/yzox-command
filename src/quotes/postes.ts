@@ -1,8 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseSwissNumber } from "@/estimates/numbers";
 import type { Database, Json } from "@/lib/database.types";
+import { avertissementCorrection } from "./corriger-envoye";
 import { DEVIS_SIGNE, estSigne, refusDeLaBase } from "./garde-envoi";
-import { quoteLineTotal, quoteTotals, readPositions, type QuotePosition } from "./positions";
+import { quoteLineTotal, quoteTotals, readPositions, remiseDuDevis, type QuotePosition } from "./positions";
+import { lirePourCeDevis, type ColonnesPropres, type PourCeDevis } from "./pour-ce-devis";
 
 // Les trois issues d'un poste sans prix (décision du patron du 17.11.2026), et l'écriture commune d'une correction des
 // postes : version relue, devis signé refusé, envoi en suspens refusé, totaux recalculés ici (jamais ceux du navigateur).
@@ -65,30 +67,49 @@ export function enOption(positions: QuotePosition[], poste: unknown, prix?: unkn
   };
 }
 
+type Ecriture = { positions?: QuotePosition[]; colonnes?: ColonnesPropres; message: string } | { error: string };
+
 /**
- * Applique une correction des postes au devis, lu avec la session de l'équipe : seulement la version que l'écran a lue,
- * jamais un devis signé, ni pendant un envoi en suspens. Nouvelle version (le lien déjà envoyé ne vaut plus pour elle,
- * comme après « Enregistrer »), total HT recalculé.
+ * Écrit une correction de ce que voit le client (postes, ou rabais, escompte, introduction, conditions, validité), lue avec
+ * la session de l'équipe : seulement la version que l'écran a lue, jamais un devis signé, ni pendant un envoi en suspens.
+ * Nouvelle version (le lien déjà envoyé ne vaut plus pour elle, comme après « Enregistrer »), total HT recalculé ici avec le
+ * rabais en vigueur après la correction.
  */
-export async function corrigerLesPostes(
+async function ecrireLeDevis(
   supabase: SupabaseClient<Database>,
   quoteId: string,
   version: unknown,
-  corriger: (positions: QuotePosition[]) => Issue,
-): Promise<{ error?: string; message?: string; companyId?: string }> {
+  corriger: (quote: { positions: QuotePosition[] }) => Ecriture,
+  confirme: boolean,
+): Promise<{ error?: string; message?: string; companyId?: string; aConfirmer?: boolean }> {
   if (!Number.isInteger(version)) return { error: "Devis illisible : rechargez la page." };
-  const { data: quote } = await supabase.from("quotes").select("company_id, status, version, positions, accepted_at").eq("id", quoteId).maybeSingle();
+  const { data: quote } = await supabase
+    .from("quotes")
+    .select("company_id, status, version, positions, accepted_at, sent_at, sent_version, sent_channel, discount_kind, discount_value, cash_discount_percent, cash_discount_days")
+    .eq("id", quoteId)
+    .maybeSingle();
   if (!quote) return { error: "Devis introuvable." };
   if (quote.status !== "done") return { error: "Le devis n'est pas prêt." };
   if (estSigne(quote)) return { error: DEVIS_SIGNE };
   if (quote.version !== version) return { error: DEVIS_CHANGE };
   const { data: reservation } = await supabase.from("quote_send_reservations").select("quote_id").eq("quote_id", quoteId).maybeSingle();
   if (reservation) return { error: ENVOI_A_CONFIRMER };
-  const issue = corriger(readPositions(quote.positions));
+  // Devis chez le client (pas signé) : corrigé seulement après l'avertissement (« Corriger, puis le renvoyer »), dit par
+  // l'écran et confirmé ici ; le lien reçu ne vaudra plus, le devis repartira avec le même numéro.
+  const avertissement = avertissementCorrection(quote);
+  if (avertissement && !confirme) return { error: avertissement, aConfirmer: true };
+  const issue = corriger({ positions: readPositions(quote.positions) });
   if ("error" in issue) return issue;
+  const positions = issue.positions ?? readPositions(quote.positions);
+  const apres = { ...quote, ...(issue.colonnes ?? {}) } as Parameters<typeof remiseDuDevis>[0];
   const { data: saved, error } = await supabase
     .from("quotes")
-    .update({ positions: issue.positions as unknown as NonNullable<Json>, total: quoteTotals(issue.positions).net, version: quote.version + 1 })
+    .update({
+      ...(issue.colonnes ?? {}),
+      ...(issue.positions ? { positions: issue.positions as unknown as NonNullable<Json> } : {}),
+      total: quoteTotals(positions, new Set(), remiseDuDevis(apres)).net,
+      version: quote.version + 1,
+    })
     .eq("id", quoteId)
     .eq("status", "done")
     .eq("version", quote.version)
@@ -96,4 +117,35 @@ export async function corrigerLesPostes(
   if (error) return { error: refusDeLaBase(error) ?? "Enregistrement impossible. Réessayez." };
   if (!saved?.length) return { error: DEVIS_CHANGE };
   return { message: issue.message, companyId: quote.company_id };
+}
+
+/** Applique une correction des postes (donner un prix, retirer un poste, en faire une option) : voir ecrireLeDevis. */
+export function corrigerLesPostes(
+  supabase: SupabaseClient<Database>,
+  quoteId: string,
+  version: unknown,
+  corriger: (positions: QuotePosition[]) => Issue,
+  { confirme = false }: { confirme?: boolean } = {},
+) {
+  return ecrireLeDevis(supabase, quoteId, version, ({ positions }) => corriger(positions), confirme);
+}
+
+/** « Pour ce devis » : rabais, escompte, introduction, conditions propres, validité (lirePourCeDevis) ; voir ecrireLeDevis. */
+export function reglerLeDevis(
+  supabase: SupabaseClient<Database>,
+  quoteId: string,
+  version: unknown,
+  input: PourCeDevis,
+  { confirme = false }: { confirme?: boolean } = {},
+) {
+  return ecrireLeDevis(
+    supabase,
+    quoteId,
+    version,
+    () => {
+      const lu = lirePourCeDevis(input ?? {});
+      return "error" in lu ? lu : { colonnes: lu.colonnes, message: "Devis mis à jour." };
+    },
+    confirme,
+  );
 }

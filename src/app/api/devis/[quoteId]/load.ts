@@ -42,7 +42,7 @@ export async function readQuoteDocument(
   const { data: quote } = await supabase
     .from("quotes")
     .select(
-      `id, company_id, status, version, number, title, client_name, client_address, client_email, positions, total, created_at, sent_at, sent_version, sent_channel, accept_token_hash, accept_until, outcome, outcome_amount, quoted_at, accepted_at, accepted_version, accepted_net, accepted_gross, companies(${QUOTE_COMPANY_COLUMNS}, signature)`,
+      `id, company_id, status, version, number, title, client_name, client_address, client_email, positions, total, created_at, discount_kind, discount_value, cash_discount_percent, cash_discount_days, intro_text, terms_text, validity_days, sent_at, sent_version, sent_channel, accept_token_hash, accept_until, outcome, outcome_amount, quoted_at, accepted_at, accepted_version, accepted_net, accepted_gross, companies(${QUOTE_COMPANY_COLUMNS}, signature)`,
     )
     .eq("id", quoteId)
     .maybeSingle();

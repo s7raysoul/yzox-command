@@ -1,0 +1,193 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/lib/database.types";
+import { todayZurich } from "@/lib/format";
+import { UUID_RE } from "@/lib/validation";
+import { quoteAmounts } from "./amounts";
+import { nomDuClient, titreDuDevis } from "./ecriture";
+import { etatReservation } from "./envoi-reserve";
+import { QUOTE_STALE_MS } from "./limits";
+import { postesSansPrix } from "./garde-envoi";
+
+// Les devis rangés par état (décision du patron du 17.11.2026 : « les devis vivent dans Chantiers, étape Devis ») : une seule
+// lecture qui rend les listes et leurs nombres, pour l'entreprise choisie ou pour toutes. Un seul mot par état, partout :
+// À finir, À relancer, Envoyés, Signés, Perdus. Les règles sont celles du rail des chantiers (chantiers_rail_partiel, devis :
+// signé, perdu, relance due), plus « corrigé depuis l'envoi » et « envoi en suspens », rangés À finir (formes-base.md, f et g).
+
+export const ETATS_DES_DEVIS = ["a_finir", "a_relancer", "envoye", "signe", "perdu"] as const;
+export type EtatDuDevis = (typeof ETATS_DES_DEVIS)[number];
+
+/** Le mot de chaque état, le même partout (listes, carte « Vos devis » de l'accueil, étape Devis). */
+export const MOTS_DES_ETATS: Record<EtatDuDevis, string> = {
+  a_finir: "À finir",
+  a_relancer: "À relancer",
+  envoye: "Envoyés",
+  signe: "Signés",
+  perdu: "Perdus",
+};
+
+type Lu = {
+  status: string;
+  created_at: string;
+  version: number;
+  sent_at: string | null;
+  sent_version: number | null;
+  outcome: string | null;
+  accepted_at: string | null;
+  accepted_version: number | null;
+  next_action_on: string | null;
+};
+
+/**
+ * L'état d'un devis. `reserve` : un e-mail du devis est en route ou attend sa confirmation ; `relanceAValider` : une relance
+ * préparée attend dans À valider. Miroir du rail : signé = « gagné » ou signé en ligne dans la version envoyée.
+ */
+export function etatDuDevis(q: Lu, jour: string, { reserve = false, relanceAValider = false } = {}): EtatDuDevis {
+  if (q.outcome === "gagne" || (q.accepted_at !== null && q.accepted_version === q.sent_version)) return "signe";
+  if (q.outcome === "perdu") return "perdu";
+  const parti = q.status === "done" && q.sent_at !== null && q.sent_version === q.version && !reserve;
+  if (!parti) return "a_finir";
+  return (q.next_action_on !== null && q.next_action_on <= jour) || relanceAValider ? "a_relancer" : "envoye";
+}
+
+/** Une ligne des listes : de quoi l'afficher et l'ouvrir (le devis lui-même). */
+export type LigneDevis = {
+  id: string;
+  companyId: string;
+  number: string;
+  titre: string;
+  client: string | null;
+  lieu: string | null;
+  /** Le total TVA comprise, celui que le client lit (montants signés pour une version signée). */
+  montantTTC: number | null;
+  etat: EtatDuDevis;
+  /** Ce qui retient un devis À finir, le premier qui s'applique ; null ailleurs. */
+  aFinir: "lecture" | "echec_lecture" | "envoi_en_cours" | "envoi_non_confirme" | "a_renvoyer" | "prix_manquant" | "pret" | null;
+  prixManquants: number;
+  creeLe: string;
+  envoyeLe: string | null;
+  canal: string | null;
+  consulte: boolean;
+  questions: number;
+  relanceLe: string | null;
+  signeLe: string | null;
+  signePar: string | null;
+  perduLe: string | null;
+};
+
+export type DevisParEtat = {
+  listes: Record<EtatDuDevis, LigneDevis[]>;
+  nombres: Record<EtatDuDevis, number> & { questions: number; envoisAConfirmer: number };
+};
+
+const COLONNES =
+  "id, company_id, number, title, client_name, client_address, status, created_at, version, positions, total, sent_at, sent_version, sent_channel, outcome, outcome_updated_at, outcome_amount, accepted_at, accepted_version, accepted_name, accepted_net, accepted_gross, next_action_on, first_viewed_at, discount_kind, discount_value, cash_discount_percent, cash_discount_days, projects(commune)" as const;
+
+// Localité d'une adresse « Chemin des Vignes 4, 2022 Bevaix » (comme la page du client).
+const LOCALITE = /(?:^|[\s,])(?:CH-)?[1-9]\d{3}\s+([^,\n]+)$/;
+
+function trier(listes: Record<EtatDuDevis, LigneDevis[]>) {
+  const date = (v: string | null) => v ?? "";
+  listes.a_finir.sort((a, b) => date(b.creeLe).localeCompare(date(a.creeLe)));
+  listes.a_relancer.sort((a, b) => date(a.relanceLe).localeCompare(date(b.relanceLe)) || date(a.envoyeLe).localeCompare(date(b.envoyeLe)));
+  listes.envoye.sort((a, b) => date(b.envoyeLe).localeCompare(date(a.envoyeLe)));
+  listes.signe.sort((a, b) => date(b.signeLe).localeCompare(date(a.signeLe)));
+  listes.perdu.sort((a, b) => date(b.perduLe).localeCompare(date(a.perduLe)));
+}
+
+/**
+ * Tous les devis, rangés par état, de l'entreprise choisie (`companyId`) ou de toutes (null), lus avec la session de
+ * l'équipe : listes et nombres d'une seule lecture. `maintenant` : pour les tests.
+ */
+export async function lireLesDevisParEtat(
+  supabase: SupabaseClient<Database>,
+  { companyId = null, maintenant = new Date() }: { companyId?: string | null; maintenant?: Date } = {},
+): Promise<DevisParEtat> {
+  const jour = todayZurich(maintenant);
+  const page = (de: number) => {
+    const q = supabase.from("quotes").select(COLONNES).order("created_at", { ascending: false }).order("id").range(de, de + 999);
+    return companyId && UUID_RE.test(companyId) ? q.eq("company_id", companyId) : q;
+  };
+  const lus: NonNullable<Awaited<ReturnType<typeof page>>["data"]> = [];
+  for (let de = 0; de < 20_000; de += 1000) {
+    const { data, error } = await page(de);
+    if (error || !data) break;
+    lus.push(...data);
+    if (data.length < 1000) break;
+  }
+  const ids = lus.map((q) => q.id);
+  const reserves = new Map<string, string>();
+  const relances = new Set<string>();
+  const questions = new Map<string, number>();
+  for (let i = 0; i < ids.length; i += 200) {
+    const lot = ids.slice(i, i + 200);
+    const [r, f, m] = await Promise.all([
+      supabase.from("quote_send_reservations").select("quote_id, reserved_at").in("quote_id", lot),
+      supabase.from("follow_ups").select("quote_id").eq("status", "a_valider").in("quote_id", lot),
+      supabase.from("quote_messages").select("quote_id").is("handled_at", null).in("quote_id", lot),
+    ]);
+    for (const x of r.data ?? []) reserves.set(x.quote_id, x.reserved_at);
+    for (const x of f.data ?? []) if (x.quote_id) relances.add(x.quote_id);
+    for (const x of m.data ?? []) questions.set(x.quote_id, (questions.get(x.quote_id) ?? 0) + 1);
+  }
+
+  const listes: Record<EtatDuDevis, LigneDevis[]> = { a_finir: [], a_relancer: [], envoye: [], signe: [], perdu: [] };
+  for (const q of lus) {
+    const reserveLe = reserves.get(q.id) ?? null;
+    const etat = etatDuDevis(q, jour, { reserve: reserveLe !== null, relanceAValider: relances.has(q.id) });
+    const manquants = q.status === "done" ? postesSansPrix(q.positions).length : 0;
+    const echoue = q.status === "error" || (q.status === "processing" && maintenant.getTime() - Date.parse(q.created_at) > QUOTE_STALE_MS);
+    const suspens = reserveLe ? etatReservation({ reservedAt: reserveLe }, maintenant.getTime()) : null;
+    const aFinir: LigneDevis["aFinir"] =
+      etat !== "a_finir"
+        ? null
+        : echoue
+          ? "echec_lecture"
+          : q.status === "processing"
+            ? "lecture"
+            : suspens === "en_cours"
+              ? "envoi_en_cours"
+              : suspens === "non_confirme"
+                ? "envoi_non_confirme"
+                : q.sent_at && q.sent_version !== q.version
+                  ? "a_renvoyer"
+                  : manquants > 0
+                    ? "prix_manquant"
+                    : "pret";
+    const adresse = (q.client_address ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    listes[etat].push({
+      id: q.id,
+      companyId: q.company_id,
+      number: q.number,
+      titre: titreDuDevis(q.title),
+      client: nomDuClient(q.client_name) || null,
+      lieu: q.projects?.commune?.trim() || adresse.map((l) => LOCALITE.exec(l)?.[1].trim()).findLast(Boolean) || null,
+      montantTTC: q.status === "done" ? quoteAmounts(q).gross : null,
+      etat,
+      aFinir,
+      prixManquants: manquants,
+      creeLe: q.created_at,
+      envoyeLe: q.sent_at,
+      canal: q.sent_channel,
+      consulte: q.first_viewed_at !== null,
+      questions: questions.get(q.id) ?? 0,
+      relanceLe: etat === "a_relancer" || etat === "envoye" ? q.next_action_on : null,
+      signeLe: etat === "signe" ? (q.accepted_at ?? q.outcome_updated_at) : null,
+      signePar: etat === "signe" ? q.accepted_name : null,
+      perduLe: etat === "perdu" ? q.outcome_updated_at : null,
+    });
+  }
+  trier(listes);
+  const enCours = [...listes.a_finir, ...listes.a_relancer, ...listes.envoye];
+  return {
+    listes,
+    nombres: {
+      a_finir: listes.a_finir.length,
+      a_relancer: listes.a_relancer.length,
+      envoye: listes.envoye.length,
+      signe: listes.signe.length,
+      perdu: listes.perdu.length,
+      questions: enCours.filter((l) => l.questions > 0).length,
+      envoisAConfirmer: listes.a_finir.filter((l) => l.aFinir === "envoi_non_confirme").length,
+    },
+  };
+}

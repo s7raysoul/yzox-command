@@ -27,8 +27,9 @@ import { hasClientLink, isToSign, sentLabel } from "@/quotes/channel";
 import { coupeGeometry, coupeLayers, hasCoupe } from "@/quotes/coupe";
 import { quoteEmail } from "@/quotes/email";
 import { QUOTE_STALE_MS, SITN_PLAN_NAME } from "@/quotes/limits";
-import { readPositions, type QuotePosition } from "@/quotes/positions";
+import { readPositions, remiseDuDevis, type QuotePosition } from "@/quotes/positions";
 import { signerMatches } from "@/quotes/presign";
+import { avertissementCorrection } from "@/quotes/corriger-envoye";
 import { linkSendLock, quoteSendPending } from "@/quotes/send";
 import { pickQuoteSite } from "@/quotes/site";
 import { clientLabel } from "@/today/rules";
@@ -77,7 +78,7 @@ const readQuote = cache(async (id: string, quoteId: string) => {
     supabase
       .from("quotes")
       .select(
-        "id, company_id, number, title, client_name, client_address, client_email, client_phone, site_lat, site_lon, site_label, show_site, description, files, status, error, positions, total, remarks, version, created_at, sent_at, sent_version, sent_to, sent_channel, send_error, group_id, accept_token_hash, accept_until, accepted_at, accepted_name, accepted_version, accepted_net, accepted_gross, outcome, outcome_amount, outcome_updated_at, view_count, first_viewed_at, last_viewed_at, pdf_download_count, pdf_downloaded_at, views_tracked_since, projects(id, title, description, nature, lat, lon, address, commune, canton, project_analyses(summary))",
+        "id, company_id, number, title, client_name, client_address, client_email, client_phone, site_lat, site_lon, site_label, show_site, description, files, status, error, positions, total, remarks, version, created_at, sent_at, sent_version, sent_to, sent_channel, send_error, group_id, accept_token_hash, accept_until, accepted_at, accepted_name, accepted_version, accepted_net, accepted_gross, outcome, outcome_amount, outcome_updated_at, discount_kind, discount_value, cash_discount_percent, cash_discount_days, view_count, first_viewed_at, last_viewed_at, pdf_download_count, pdf_downloaded_at, views_tracked_since, projects(id, title, description, nature, lat, lon, address, commune, canton, project_analyses(summary))",
       )
       .eq("id", quoteId)
       .maybeSingle(),
@@ -130,7 +131,7 @@ export default async function QuotePage({
       ? supabase
           .from("quotes")
           .select(
-            "id, company_id, number, status, positions, total, version, created_at, sent_at, accepted_at, accepted_version, accepted_net, accepted_gross, outcome_amount, companies(name)",
+            "id, company_id, number, status, positions, total, version, created_at, sent_at, accepted_at, accepted_version, accepted_net, accepted_gross, outcome_amount, discount_kind, discount_value, cash_discount_percent, cash_discount_days, companies(name)",
           )
           .eq("group_id", quote.group_id)
           .neq("id", quote.id)
@@ -468,6 +469,7 @@ export default async function QuotePage({
             clientPhone={quote.client_phone}
             site={site}
             positions={positions}
+            remise={remiseDuDevis(quote)}
             send={{
               companyId: company.id,
               from: mail?.smtp_user ?? null,
@@ -481,6 +483,7 @@ export default async function QuotePage({
               number: quote.number,
               pdfCompanyName: company.legal_name ?? company.name,
               lock: linkSendLock(quote),
+              correction: avertissementCorrection(quote),
             }}
           />
         </>

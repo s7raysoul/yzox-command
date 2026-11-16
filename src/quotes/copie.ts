@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/lib/database.types";
-import { quoteTotals, readPositions } from "./positions";
+import { quoteTotals, readPositions, remiseDuDevis } from "./positions";
 
 // Copie d'un devis prêt : le moyen de corriger un devis signé (décision du patron du 17.11.2026 : le client signe la copie)
 // et le « Dupliquer » des anciens écrans (une variante). Même contenu, nouveau numéro attribué par la base, sans envoi, sans
@@ -9,7 +9,7 @@ import { quoteTotals, readPositions } from "./positions";
 type Client = SupabaseClient<Database>;
 
 const COLONNES =
-  "id, company_id, status, title, client_name, client_address, client_email, client_phone, description, files, positions, remarks, project_id, show_site, site_lat, site_lon, site_label, site_located_at";
+  "id, company_id, status, title, client_name, client_address, client_email, client_phone, description, files, positions, remarks, project_id, show_site, site_lat, site_lon, site_label, site_located_at, client_id, discount_kind, discount_value, cash_discount_percent, cash_discount_days, intro_text, terms_text, validity_days";
 
 /**
  * Crée la copie avec la session de l'équipe (`supabase`) ; le lieu déjà localisé est recopié avec la clé de service (`admin`,
@@ -42,7 +42,16 @@ export async function copierDevis(
       files: quote.files,
       positions: positions as unknown as NonNullable<Json>,
       remarks: quote.remarks,
-      total: quoteTotals(positions).net,
+      total: quoteTotals(positions, new Set(), remiseDuDevis(quote)).net,
+      // Ce que le devis a en propre (rabais, escompte, introduction, conditions, validité) et sa fiche du carnet suivent.
+      client_id: quote.client_id,
+      discount_kind: quote.discount_kind,
+      discount_value: quote.discount_value,
+      cash_discount_percent: quote.cash_discount_percent,
+      cash_discount_days: quote.cash_discount_days,
+      intro_text: quote.intro_text,
+      terms_text: quote.terms_text,
+      validity_days: quote.validity_days,
       project_id: quote.project_id,
       show_site: quote.show_site,
       copied_from: quote.id,
