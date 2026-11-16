@@ -255,7 +255,17 @@ export default async function LettrePage({ params, searchParams }: Params) {
         [...contenu.internal_notes, ...contenu.missing_info].filter((n) => n.trim()),
         {
           textes: [contenu.email_subject, contenu.email_body, contenu.cover_letter],
-          carte: { telephone: company.phone, email: company.email, signataire: company.signatory_name, fonction: company.signatory_role, localite: company.base_locality, adresse: company.address },
+          carte: {
+            telephone: company.phone,
+            email: company.email,
+            signataire: company.signatory_name,
+            fonction: company.signatory_role,
+            localite: company.base_locality,
+            adresse: company.address,
+            // La raison sociale remplie sur la carte ferme la note qui la demandait (étape 14, N2).
+            raisonSociale: company.legal_name,
+          },
+          partie: Boolean(draft.sent_at),
           destinataire: { email: draft.recipient_email, nom: draft.recipient_name, adresse: draft.recipient_address, telephone: draft.recipient_phone },
         },
       ),
