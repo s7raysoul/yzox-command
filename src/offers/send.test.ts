@@ -497,3 +497,20 @@ test("réservation : la date de modification est lue par l'envoi lui-même, jama
   assert.equal((await sendSavedDraft(fauxClient(lignes), "d1", { envoyer: t.envoyer })).error, undefined);
   assert.equal(t.envois.length, 1);
 });
+
+test("relance choisie, envoi « incertain » puis « Oui, il est parti » : la date choisie reste", async () => {
+  const { ENVOI_INCERTAIN } = await import("./send");
+  const { todayZurich } = await import("@/lib/format");
+  const choisie = addDays(todayZurich(), 30);
+  const lignes = [brouillon()];
+  const coupe: Transport = async () => {
+    throw Object.assign(new Error("Connection closed unexpectedly"), { code: "ECONNECTION", moment: "incertain" });
+  };
+  assert.deepEqual(await sendSavedDraft(fauxClient(lignes), "d1", { envoyer: coupe, relance: choisie }), { error: ENVOI_INCERTAIN });
+  assert.equal(lignes[0].next_action_on, choisie, "gardée sur la réservation");
+  assert.equal(lignes[0].send_error, ENVOI_EN_COURS);
+  // Plus de cinq minutes après : « Oui, il est parti ».
+  lignes[0].sent_at = new Date(Date.now() - 3600_000).toISOString();
+  assert.deepEqual(await confirmerEnvoi(fauxClient(lignes), "d1"), { message: "Envoi noté." });
+  assert.deepEqual([lignes[0].status, lignes[0].send_error, lignes[0].next_action_on], ["envoye", null, choisie]);
+});

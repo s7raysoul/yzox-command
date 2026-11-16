@@ -409,3 +409,17 @@ test("lettre par la poste déjà postée : enregistrer ne change ni son statut n
   assert.equal(resultat?.error, POSTEE);
   assert.deepEqual(lignes[0], avant, "ni statut, ni texte, ni suivi");
 });
+
+test("« Envoyé » marqué à la main : la même règle de relance que tout envoi (la veille de la fin de l'enquête) ; une date déjà prévue reste", async () => {
+  const { addDays } = await import("@/documents/status");
+  const { todayZurich } = await import("@/lib/format");
+  const auj = todayZurich();
+  const projet = { ...PROJET, kind: "enquete", inquiry_end: addDays(auj, 4), offer_deadline: null };
+  const lignes = [offre({ projects: projet })];
+  const r = await enregistrerBrouillon(fauxClient(lignes), ID, ouvert(lignes[0], { status: "envoye" }));
+  assert.equal(r.resultat?.error, undefined);
+  assert.deepEqual([lignes[0].status, lignes[0].next_action_on], ["envoye", addDays(auj, 3)], "la veille de la fin de l'enquête, pas dix jours");
+  const prevue = [offre({ projects: projet, next_action_on: addDays(auj, 20) })];
+  await enregistrerBrouillon(fauxClient(prevue), ID, ouvert(prevue[0], { status: "envoye" }));
+  assert.equal(prevue[0].next_action_on, addDays(auj, 20));
+});

@@ -90,11 +90,13 @@ export async function noterAppelLettre(draftId: string, resultat: ResultatAppel,
  * l'application ou la messagerie, poste, téléphone), et les bornes d'une date choisie (de demain à six mois). La date choisie
  * se passe ensuite à l'envoi (sendDraftFromList, markDraftSent, noterPosteeLettre).
  */
-export async function relanceProposeePour(draftId: string): Promise<{ date: string; min: string; max: string } | { error: string }> {
+export async function relanceProposeePour(draftId: string): Promise<{ date: string; min: string; max: string; dejaPrevue?: boolean } | { error: string }> {
   if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable." };
   const { supabase } = await requireUser();
-  const { data, error } = await supabase.from("offer_drafts").select("channel, projects(kind, offer_deadline, inquiry_end)").eq("id", draftId).maybeSingle();
+  const { data, error } = await supabase.from("offer_drafts").select("channel, next_action_on, projects(kind, offer_deadline, inquiry_end)").eq("id", draftId).maybeSingle();
   if (error || !data) return { error: "Lettre introuvable." };
+  // Une date déjà prévue reste à l'envoi si aucune autre n'est choisie (recordSent, noterPostee) : c'est elle qui est proposée.
+  if (data.next_action_on) return { date: data.next_action_on, ...bornesRelance(), dejaPrevue: true };
   const via = data.channel === "courrier" ? "courrier" : data.channel === "telephone" ? "telephone" : "app";
   return { date: relanceProposee(via, data.projects), ...bornesRelance() };
 }

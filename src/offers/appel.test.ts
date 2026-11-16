@@ -68,8 +68,28 @@ test("j'ai appelé refusé : pas une lettre par téléphone, déjà notée, date
   };
   assert.equal(await essai(lettre({ channel: "courrier" }), { resultat: "repondu" }), "Cette lettre ne part pas par téléphone.");
   assert.equal(await essai(lettre({ status: "envoye", sent_at: "x" }), { resultat: "repondu" }), "L'appel de cette lettre est déjà noté.");
-  assert.equal(await essai(lettre(), { resultat: "rappeler" }), "Choisissez une date à partir d'aujourd'hui.");
+  // « Rappeler le » : les bornes de la relance, de demain à six mois.
+  const RAPPEL = "Choisissez la date du rappel, entre demain et dans 180 jours.";
+  assert.equal(await essai(lettre(), { resultat: "rappeler" }), RAPPEL);
+  assert.equal(await essai(lettre(), { resultat: "rappeler", date: AUJOURDHUI }), RAPPEL);
+  assert.equal(await essai(lettre(), { resultat: "rappeler", date: "2027-06-01" }), RAPPEL);
+  assert.equal(await essai(lettre(), { resultat: "rappeler", date: "pas une date" }), RAPPEL);
   assert.equal(await essai(lettre(), { resultat: "autre" }), "Choisissez comment s'est passé l'appel.");
   assert.equal(await essai(lettre(), { resultat: "repondu" }, { window_closed_on: "2026-11-10" }), "L'enquête est close : l'appel n'est plus à faire.");
   assert.match((await essai(lettre(), { resultat: "repondu" }, {}, [{ id: "m1", project_id: "p1", status: "pret", company_ids: ["c1"] }])) ?? "", /message commun/);
+});
+
+test("j'ai appelé : la lettre est passée à la poste entre la lecture et l'écriture, rien n'est noté", async () => {
+  const l = lettre();
+  const { client, ecrits } = fauxClient(l);
+  // Une correction du destinataire change la façon de partir pendant la vérification (draft_readiness).
+  const c = client as unknown as { rpc: () => Promise<unknown> };
+  const rpc = c.rpc;
+  c.rpc = () => {
+    l.channel = "courrier";
+    return rpc();
+  };
+  assert.deepEqual(await noterAppel(client, "d1", { resultat: "repondu" }, AUJOURDHUI), { error: "La lettre a changé entre-temps : rechargez la page." });
+  assert.deepEqual([l.status, l.sent_at, l.channel], ["brouillon", null, "courrier"]);
+  assert.equal(ecrits.length, 1, "l'écriture tentée n'a touché aucune ligne");
 });

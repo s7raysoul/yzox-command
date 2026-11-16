@@ -3,6 +3,7 @@ import { callFollowUp, type CallResponse } from "@/contacts/send";
 import type { Database } from "@/lib/database.types";
 import { shortDate, todayZurich } from "@/lib/format";
 import { draftBlockers, type ReadinessRow } from "./readiness";
+import { RELANCE_MAX_JOURS, relanceChoisie } from "./relance";
 import { commonMessageBlocker } from "./send";
 import { ENVOI_EN_COURS } from "./texte-envoi";
 
@@ -39,6 +40,11 @@ export async function noterAppel(
   aujourdhui = todayZurich(),
 ): Promise<{ error?: string; message?: string; projectId?: string }> {
   if (typeof resultat !== "string" || !(RESULTATS_APPEL as readonly string[]).includes(resultat)) return { error: "Choisissez comment s'est passé l'appel." };
+  // « Rappeler le … » : les mêmes bornes qu'une date de relance (de demain à six mois).
+  if (resultat === "rappeler") {
+    const choisie = relanceChoisie(date, aujourdhui);
+    if ("error" in choisie || !choisie.date) return { error: `Choisissez la date du rappel, entre demain et dans ${RELANCE_MAX_JOURS} jours.` };
+  }
   const suivi = callFollowUp(REPONSE[resultat as ResultatAppel], typeof date === "string" ? date : null, aujourdhui);
   if ("error" in suivi) return { error: suivi.error };
 
@@ -68,6 +74,8 @@ export async function noterAppel(
       ...(suivi.note ? { outcome_note: suivi.note } : {}),
     })
     .eq("id", draftId)
+    // Toujours une lettre par téléphone au moment d'écrire (une correction du destinataire a pu changer sa façon de partir).
+    .eq("channel", "telephone")
     .in("status", ["brouillon", "pret"])
     .is("sent_at", null)
     .select("id");

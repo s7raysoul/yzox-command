@@ -1,14 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { addDays } from "@/documents/status";
-import { FOLLOWUP_DAYS } from "@/followups/config";
 import type { Database, Json } from "@/lib/database.types";
-import { todayZurich } from "@/lib/format";
 import { UUID_RE, isEmail } from "@/lib/validation";
 import { PAS_PAR_EMAIL } from "./canal";
 import type { OfferContent } from "./draft";
 import { commonMessageBlocker, confirmerEnvoi, sendSavedDraft, type Transport } from "./send";
 import { ENVOI_EN_COURS, envoiNonConfirme, etatEnvoi } from "./texte-envoi";
 import { memeInstant, type EtatLu } from "./etat-lu";
+import { relanceProposee } from "./relance";
 
 // Le cœur des actions de l'éditeur d'une offre (enregistrer, envoyer, écarter) et des deux gestes du bandeau (« Renvoyer »,
 // « Oui, il est parti »), sans Next : les actions serveur (projets/[id]/offre/actions.ts) les appellent puis revalident les
@@ -68,7 +66,7 @@ export async function enregistrerBrouillon(
   if (!UUID_RE.test(draftId)) return { resultat: { error: "Brouillon introuvable." }, projectId: null };
   const { data: draft } = await supabase
     .from("offer_drafts")
-    .select("project_id, company_id, kind, channel, content, status, sent_at, send_error, outcome, next_action_on")
+    .select("project_id, company_id, kind, channel, content, status, sent_at, send_error, outcome, next_action_on, projects(kind, offer_deadline, inquiry_end)")
     .eq("id", draftId)
     .maybeSingle();
   if (!draft) return { resultat: { error: DISPARUE }, projectId: null };
@@ -125,7 +123,10 @@ export async function enregistrerBrouillon(
     const blocker = await commonMessageBlocker(supabase, draft.project_id, draft.company_id);
     if (blocker) return { resultat: { error: blocker }, projectId: null };
   }
-  const nextAction = draft.next_action_on ? {} : { next_action_on: addDays(todayZurich(), FOLLOWUP_DAYS) };
+  // La même règle de relance que tous les envois (src/offers/relance.ts) : dix jours, la veille de la fin de l'enquête ou du
+  // délai d'offre quand elle tombe avant, jamais avant demain ; une date déjà prévue reste.
+  const via = draft.channel === "telephone" ? "telephone" : "messagerie";
+  const nextAction = draft.next_action_on ? {} : { next_action_on: relanceProposee(via, draft.projects) };
 
   const { data: ecrit, error } = await memeDate(
     supabase

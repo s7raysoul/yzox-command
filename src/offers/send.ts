@@ -220,6 +220,11 @@ export async function sendSavedDraft(
     // reste (« Envoi non confirmé », avec « Oui, il est parti » ou « Renvoyer ») ; jamais un second envoi sans vérifier.
     if ((e as { moment?: unknown }).moment === "incertain") {
       console.error("Envoi d'une offre : erreur après l'envoi possible, marque gardée", { draftId });
+      // La date de relance choisie à l'envoi est gardée sur la réservation : « Oui, il est parti » la retrouve (une date déjà
+      // posée reste, recordSent). Seulement notre réservation (sa date, sa marque).
+      if (choisie.date) {
+        await supabase.from("offer_drafts").update({ next_action_on: choisie.date }).eq("id", draftId).eq("sent_at", reserveLe).eq("send_error", ENVOI_EN_COURS);
+      }
       return { error: ENVOI_INCERTAIN };
     }
     // Rien n'est parti : la réservation est relâchée (seulement la nôtre, reconnue à sa marque et à sa date). Un renvoi d'une
