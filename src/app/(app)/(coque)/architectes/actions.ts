@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { REPORT_RATE, reporterLEmail } from "@/architects/recipients";
+import { REPORT_RATE, phraseCorriges, reporterLEmail } from "@/architects/recipients";
 import { isSafePublicUrl } from "@/architects/safe-url";
 import { requireUser } from "@/lib/auth";
 import { UUID_RE, isEmail } from "@/lib/validation";
@@ -38,14 +38,16 @@ export async function updateArchitect(architectId: string, _prev: FormState, for
   if (error) return { error: "Enregistrement impossible." };
 
   // L'e-mail est enregistré : un report raté dans les lettres ne fait pas planter la page, il est dit (refait au matin).
-  const { filled, rate } = email ? await reporterLEmail(supabase, architectId) : { filled: 0, rate: false };
+  const { filled, corriges, rate } = email ? await reporterLEmail(supabase, architectId) : { filled: 0, corriges: 0, rate: false };
   revalidatePath(`/architectes/${architectId}`);
   revalidatePath("/architectes");
   if (filled > 0) revalidatePath("/a-valider");
   if (rate) return { message: REPORT_RATE };
-  return {
-    message: filled > 0 ? `Enregistré. ${filled} brouillon${filled > 1 ? "s" : ""} complété${filled > 1 ? "s" : ""}.` : "Enregistré.",
-  };
+  const completes = filled > 0 ? `${filled} brouillon${filled > 1 ? "s" : ""} complété${filled > 1 ? "s" : ""}.` : null;
+  // Les lettres dont le patron avait corrigé le destinataire à la main : jamais changées, et c'est dit.
+  const corrigees = phraseCorriges(corriges);
+  if (corrigees) return { message: ["E-mail enregistré.", completes, corrigees].filter(Boolean).join(" ") };
+  return { message: completes ? `Enregistré. ${completes}` : "Enregistré." };
 }
 
 /** Notes internes de l'équipe sur un bureau (contacts, habitudes, chantiers communs). */

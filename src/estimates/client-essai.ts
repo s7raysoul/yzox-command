@@ -34,6 +34,10 @@ export function clientEssai(tables: Record<string, Ligne[]>, fichiers: Record<st
         const projet = (tables.projects ?? []).find((x) => x.id === p);
         if (!projet) return { data: null, error: { code: "P0002", message: "introuvable" } };
         if (projet.offer_deadline && Date.parse(projet.offer_deadline as string) <= client.maintenantEssai) return { data: false, error: null };
+        // 20261116250000 : l'entreprise a choisi une série : on ne chiffre que celle-là.
+        const choix = (tables.dossier_series_choix ?? []).find((x) => x.project_id === p && x.company_id === c);
+        const choisie = choix ? (tables.dossier_series ?? []).find((x) => x.id === choix.serie_id) : undefined;
+        if (emp !== null && choisie && choisie.empreinte !== emp) return { data: false, error: null };
         const e = (tables.estimates ??= []).find((x) => x.project_id === p && x.company_id === c);
         // 20261116220000 : jugé sur la marque de la réservation (reserve_le), sinon la date d'enregistrement ; source_empreinte
         // n'est plus touchée, la marque porte l'empreinte demandée.
@@ -45,6 +49,21 @@ export function clientEssai(tables: Record<string, Ligne[]>, fichiers: Record<st
         return { data: true, error: null };
       }
       if (nom === "chiffrage_delai") return { data: "00:15:00", error: null };
+      // serie_choisir (20261116250000) : un choix par chantier et par entreprise ; p_serie nul : retiré ; refus pour une offre
+      // déposée (55000) ou une série d'un autre chantier (P0002).
+      if (nom === "serie_choisir") {
+        const { p_project: p, p_company: c, p_serie: serie } = args;
+        if ((tables.offer_drafts ?? []).some((d) => d.project_id === p && d.company_id === c && d.kind === "offre" && d.depose_le)) {
+          return { data: null, error: { code: "55000", message: "L'offre est déposée : son chiffrage ne se relance plus." } };
+        }
+        const choix = (tables.dossier_series_choix ??= []);
+        tables.dossier_series_choix = choix.filter((x) => !(x.project_id === p && x.company_id === c));
+        if (serie === null || serie === undefined) return { data: { project: p, company: c, serie: null, retire: choix.length !== tables.dossier_series_choix.length }, error: null };
+        if (!(tables.dossier_series ?? []).some((s) => s.id === serie && s.project_id === p)) return { data: null, error: { code: "P0002", message: "série introuvable pour ce chantier" } };
+        const le = new Date(client.maintenantEssai).toISOString();
+        tables.dossier_series_choix.push({ project_id: p, company_id: c, serie_id: serie, choisie_le: le });
+        return { data: { project: p, company: c, serie, choisie_le: le }, error: null };
+      }
       if (nom === "dossier_series_orphelins") {
         const nommes = new Set((tables.dossier_series ?? []).map((s) => s.path));
         return { data: Object.keys(fichiers).filter((f) => f.startsWith("dossier-series/") && !nommes.has(f)).map((path) => ({ path, project_id: path.split("/")[1], depose_le: null })), error: null };

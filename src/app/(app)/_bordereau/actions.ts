@@ -12,11 +12,15 @@ import { UUID_RE } from "@/lib/validation";
 // Les gestes du bordereau pour l'écran de l'offre (lot 4). Mêmes droits que l'équipe : le chiffrage et la série sont lus avec la
 // session ; le chantier et l'entreprise sont vérifiés côté serveur ; la confirmation est relue dans la base à chaque fois.
 
-/** Choisir la série de prix à chiffrer quand le dossier en a plusieurs, puis lancer le chiffrage des offres en préparation. */
-export async function choisirSerie(projectId: string, serieId: string): Promise<{ error?: string; message?: string }> {
+/**
+ * Choisir la série de prix à chiffrer pour une entreprise (chaque entreprise choisit la sienne : un appel d'offres à plusieurs
+ * lots), puis lancer le chiffrage de cette entreprise seulement.
+ */
+export async function choisirSerie(projectId: string, serieId: string, companyId: string): Promise<{ error?: string; message?: string }> {
   const { supabase, user } = await requireUser();
   if (!UUID_RE.test(projectId) || !UUID_RE.test(serieId)) return { error: "Série introuvable : rechargez la page." };
-  const r = await choisirEtChiffrer(supabase, createAdminClient(), { projectId, serieId, lancer: (p) => startJob("estimate", p, user.id) });
+  if (typeof companyId !== "string" || !UUID_RE.test(companyId)) return { error: "Entreprise introuvable : rechargez la page." };
+  const r = await choisirEtChiffrer(supabase, createAdminClient(), { projectId, serieId, companyId, lancer: (p) => startJob("estimate", p, user.id) });
   revalidatePath(`/projets/${projectId}`);
   return r;
 }

@@ -1,6 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
-import { longDateTime } from "@/lib/format";
 
 // Un seul chiffrage à la fois par chantier et par entreprise (relecture du 16.11.2026). La réservation est faite par la base
 // (chiffrage_reserver, migration 20261116210000) : sous verrou, elle refuse une offre déposée, un délai d'offre passé et un
@@ -13,6 +12,8 @@ type Client = SupabaseClient<Database>;
 export const CHIFFRAGE_EN_COURS = "Un chiffrage est déjà en cours pour cette entreprise : attendez sa fin.";
 const OFFRE_DEPOSEE = "L'offre est déposée : son chiffrage ne se modifie plus.";
 const DELAI_PASSE = "Le délai d'offre est passé : le chiffrage ne se relance plus.";
+/** La base a refusé : l'entreprise a choisi une autre série que celle à chiffrer. */
+export const AUTRE_SERIE_CHOISIE = "Cette entreprise a choisi une autre série de prix : choisissez d'abord celle-ci, ou relancez le chiffrage sur la série choisie.";
 
 /** La réservation : le chiffrage, la marque posée par la réservation (reserve_le), et son état d'avant (null : il n'existait pas). */
 export type Reservation = { estimateId: string; reserveLe: string; avant: { status: string; error: string | null } | null };
@@ -72,22 +73,23 @@ export function dateDuChiffrageReussi(e: { lue_le?: string | null; lecture?: unk
 }
 
 /**
- * S-1 : un chiffrage resté « terminé » après un échec le dit en tête : « Le dernier chiffrage a échoué : <raison>. Ce tableau
- * est celui de <fichier>, chiffré le <date>. » (la date du chiffrage réussi : dateDuChiffrageReussi). null : pas d'échec gardé.
+ * S-1 : un chiffrage resté « terminé » après un échec le dit en tête, dans la phrase de la base (lettres_et_offres.
+ * bordereau_raison, 20261116230000), mot pour mot : « Le dernier chiffrage a échoué : <raison>. Le chiffrage affiché est celui
+ * de « <série> ». » (série : le nom de la série chiffrée, sinon le fichier, entre guillemets ; sinon « la série d'avant »). La date du chiffrage
+ * réussi se dit à part (dateDuChiffrageReussi). null : pas d'échec gardé.
  */
-export function texteDuDernierEchec(e: { status: string; error?: string | null; file_name?: string | null; lue_le?: string | null; lecture?: unknown }): string | null {
+export function texteDuDernierEchec(e: { status: string; error?: string | null; file_name?: string | null; serie?: string | null }): string | null {
   if (e.status !== "done" || !e.error?.trim()) return null;
-  // Une ligne d'avant ce tour (le début déjà gardé dans error) : jamais deux fois.
-  const brut = e.error.trim();
-  const raison = (brut.startsWith(DERNIER_ECHEC.trim()) ? brut.slice(DERNIER_ECHEC.trim().length) : brut).trim().replace(/[.\s]+$/, "");
-  const fichier = e.file_name?.trim() ? `« ${e.file_name.trim()} »` : "l'ancien fichier";
-  const le = longDateTime(dateDuChiffrageReussi(e));
-  return `${DERNIER_ECHEC}${raison}. Ce tableau est celui de ${fichier}${le ? `, chiffré le ${le}` : ""}.`;
+  // Comme la base (d6b7970) : le début d'une ancienne ligne ôté (sans tenir compte des majuscules), puis rtrim(…, ' .') ; le
+  // nom de la série (sinon le fichier) entre guillemets, sinon « la série d'avant ».
+  const raison = e.error.trim().replace(/^le dernier chiffrage a échoué\s*:\s*/i, "").replace(/[ .]+$/, "");
+  const nom = e.serie ?? (e.file_name?.trim() || null);
+  return `${DERNIER_ECHEC}${raison}. Le chiffrage affiché est celui de ${nom !== null ? `« ${nom} »` : "la série d'avant"}.`;
 }
 
 /** Le texte de l'écran pour un chiffrage : en cours, bloqué, ou terminé après un échec (texteDuDernierEchec) ; null sinon. */
 export function texteDuChiffrage(
-  e: { status: string; error?: string | null; updated_at: string; reserve_le?: string | null; file_name?: string | null; lue_le?: string | null; lecture?: unknown },
+  e: { status: string; error?: string | null; updated_at: string; reserve_le?: string | null; file_name?: string | null; serie?: string | null },
   delaiMs: number | null,
   maintenant = Date.now(),
 ): string | null {
@@ -101,20 +103,33 @@ export function texteDuChiffrage(
  * Réserve le chiffrage de cette entreprise sur ce chantier par la base (chiffrage_reserver). Rend la réservation (la date
  * qu'elle a posée), ou un refus en clair : offre déposée, délai d'offre passé, chiffrage déjà en cours.
  */
-export async function reserverChiffrage(client: Client, projectId: string, companyId: string): Promise<Reservation | { error: string }> {
+export async function reserverChiffrage(
+  client: Client,
+  projectId: string,
+  companyId: string,
+  /**
+   * L'empreinte (sha256) de la série qui va être chiffrée : la base refuse si l'entreprise a choisi une autre série
+   * (20261116250000) ; deux protections valent mieux qu'une. null : une tâche d'avant, sans série connue.
+   */
+  serieEmpreinte: string | null = null,
+): Promise<Reservation | { error: string }> {
   const { data: avant, error: lecture } = await client.from("estimates").select("id, status, error").eq("project_id", projectId).eq("company_id", companyId).maybeSingle();
   if (lecture) return { error: "Lecture du chiffrage impossible : réessayez." };
-  // Sans empreinte de série : celle du chiffrage d'avant reste, jusqu'à la fin réussie du nouveau.
-  const { data: ok, error } = await client.rpc("chiffrage_reserver", { p_project: projectId, p_company: companyId });
+  const { data: ok, error } = await client.rpc("chiffrage_reserver", { p_project: projectId, p_company: companyId, ...(serieEmpreinte ? { p_serie_empreinte: serieEmpreinte } : {}) });
   if (error) return { error: error.code === "P0002" ? "Projet ou entreprise introuvable." : "Enregistrement impossible : réessayez." };
   if (!ok) {
     // Ce que la base a refusé, dit en clair (elle a vérifié sous verrou ; relu ici pour le mot juste).
-    const [{ data: offre }, { data: projet }] = await Promise.all([
+    const [{ data: offre }, { data: projet }, { data: choix }] = await Promise.all([
       client.from("offer_drafts").select("depose_le").eq("project_id", projectId).eq("company_id", companyId).eq("kind", "offre").maybeSingle(),
       client.from("projects").select("offer_deadline").eq("id", projectId).maybeSingle(),
+      client.from("dossier_series_choix").select("serie_id").eq("project_id", projectId).eq("company_id", companyId).maybeSingle(),
     ]);
     if (offre?.depose_le) return { error: OFFRE_DEPOSEE };
     if (projet?.offer_deadline && Date.parse(projet.offer_deadline) <= Date.now()) return { error: DELAI_PASSE };
+    if (serieEmpreinte && choix?.serie_id) {
+      const { data: choisie } = await client.from("dossier_series").select("empreinte").eq("id", choix.serie_id).maybeSingle();
+      if (choisie && choisie.empreinte !== serieEmpreinte) return { error: AUTRE_SERIE_CHOISIE };
+    }
     return { error: CHIFFRAGE_EN_COURS };
   }
   // La marque de la réservation : reserve_le, posée par la base (20261116220000) ; les écritures de la tâche ne valent que sur elle.

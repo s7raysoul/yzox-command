@@ -39,7 +39,7 @@ const prixSaisi = (row: number, plus: Partial<EstimatePosition> = {}): EstimateP
 async function monde(plus: { estimates?: Ligne[]; offres?: Ligne[]; projet?: Ligne } = {}) {
   const fichier = await bordereauDEssai();
   const tables: Record<string, Ligne[]> = {
-    dossier_series: [{ id: "s1", project_id: P, path: "dossier-series/p1/u/serie.xlsx", name: "Série (Essai).xlsx", empreinte: "e".repeat(64), lisible: true, raison: null, choisie: false }],
+    dossier_series: [{ id: "s1", project_id: P, path: "dossier-series/p1/u/serie.xlsx", name: "Série (Essai).xlsx", empreinte: "e".repeat(64), lisible: true, raison: null, deposee_le: "2026-11-16T08:00:00.000Z" }],
     estimates: plus.estimates ?? [{ id: "e1", project_id: P, company_id: C, status: "done", error: null, positions: [prixSaisi(5)], total: 5400, updated_at: "t0", source_empreinte: "ancienne" }],
     offer_drafts: plus.offres ?? [{ project_id: P, company_id: C, kind: "offre", status: "brouillon", depose_le: null }],
     price_items: [{ id: "i1", company_id: C, cfc: "281", designation: "[Essai] Chape", unit: "m2", unit_price: 38 }],
@@ -210,12 +210,23 @@ test("S-e : chiffrage tout seul réservé avant de partir ; une fois par entrepr
   assert.equal((await chiffrerLesOffres(passe.admin, P, lancer)).lances, 0);
 });
 
-test("choisir la série : une seule choisie par chantier ; une série d'un autre chantier est refusée", async () => {
+test("choisir la série : un choix par chantier et par entreprise (serie_choisir) ; une série d'un autre chantier est refusée ; retirer", async () => {
   const { admin, tables } = await monde();
-  tables.dossier_series.push({ id: "s2", project_id: P, empreinte: "f".repeat(64), path: "y", name: "t.xlsx", lisible: true, choisie: false });
-  assert.deepEqual(await choisirLaSerie(admin, P, "s2"), {});
-  assert.deepEqual(tables.dossier_series.map((s) => s.choisie), [false, true]);
-  assert.deepEqual(await choisirLaSerie(admin, "p2", "s2"), { error: "Série introuvable : rechargez la page." });
+  tables.dossier_series.push({ id: "s2", project_id: P, empreinte: "f".repeat(64), path: "y", name: "t.xlsx", lisible: true, deposee_le: "2026-11-16T09:00:00.000Z" });
+  assert.deepEqual(await choisirLaSerie(admin, P, "s2", C), {});
+  assert.deepEqual(await choisirLaSerie(admin, P, "s1", "c2"), {});
+  assert.deepEqual(
+    (tables.dossier_series_choix ?? []).map((x) => [x.company_id, x.serie_id]),
+    [
+      [C, "s2"],
+      ["c2", "s1"],
+    ],
+    "deux entreprises, deux séries",
+  );
+  assert.deepEqual(await choisirLaSerie(admin, "p2", "s2", C), { error: "Série introuvable : rechargez la page." });
+  assert.deepEqual(await choisirLaSerie(admin, P, null, C), {});
+  assert.deepEqual((tables.dossier_series_choix ?? []).map((x) => x.company_id), ["c2"], "le choix de C retiré, celui de c2 reste");
+  assert.ok(!tables.dossier_series.some((x) => "choisie" in x), "plus rien n'est écrit sur dossier_series");
 });
 
 test("S4 : après un échec, « Relancer le chiffrage » (un geste du patron) relance vraiment, même une série déjà tentée", async () => {
@@ -262,9 +273,8 @@ test("nettoyage du matin : les fichiers de séries qu'aucune ligne ne nomme sont
   assert.deepEqual(Object.keys(client.fichiers), ["dossier-series/p1/u/serie.xlsx"]);
 });
 
-test("S-1 : un échec après un chiffrage réussi se dit en tête, avec le fichier et la date du tableau montré (celle du chiffrage réussi)", async () => {
+test("S-1 / point 6 : un échec après un chiffrage réussi se dit en tête, dans la phrase de la base ; la date du tableau montré, à part, est celle du chiffrage réussi", async () => {
   const { texteDuDernierEchec, texteDuChiffrage, dateDuChiffrageReussi } = await import("./reservation");
-  const { longDateTime } = await import("@/lib/format");
   const { admin, tables } = await monde({ estimates: [] });
   await runEstimate(admin, { projectId: P, companyId: C, serieId: "s1" }, null, { rapprocher: rapprochementEssai });
   const e = tables.estimates[0] as Record<string, unknown> & { status: string; error: string | null; updated_at: string; file_name: string; lecture: { lue_le: string } };
@@ -274,29 +284,26 @@ test("S-1 : un échec après un chiffrage réussi se dit en tête, avec le fichi
   // Le nouveau chiffrage échoue : le tableau reste celui du chiffrage réussi, et la page le dit.
   await assert.rejects(runEstimate(admin, { projectId: P, companyId: C, serieId: "s1" }, null, { rapprocher: enPanne }), /529/);
   assert.notEqual(e.updated_at, avant, "la date d'enregistrement a bougé avec l'échec : ce n'est pas celle du tableau");
-  assert.equal(dateDuChiffrageReussi(e), lueLe);
-  const attendu = `Le dernier chiffrage a échoué : Erreur du service d'IA (529) : réessayez. Ce tableau est celui de « Série (Essai).xlsx », chiffré le ${longDateTime(lueLe)}.`;
+  assert.equal(dateDuChiffrageReussi(e), lueLe, "la date du chiffrage réussi, dite à part");
+  // La phrase de la base (lettres_et_offres.bordereau_raison, 20261116230000), mot pour mot : une seule phrase pour un échec.
+  const attendu = "Le dernier chiffrage a échoué : Erreur du service d'IA (529) : réessayez. Le chiffrage affiché est celui de « Série (Essai).xlsx ».";
   assert.equal(texteDuDernierEchec(e), attendu);
   assert.equal(texteDuChiffrage(e, 15 * 60_000), attendu, "la même phrase pour les nouveaux écrans");
   assert.equal(attendu.split("Le dernier chiffrage a échoué").length, 2, "le début n'est jamais doublé");
-  // Une ligne d'avant (le début déjà gardé dans error) : dit une seule fois aussi.
+  // Une ligne d'avant (le début déjà gardé dans error) : dit une seule fois aussi ; le nom de la série passe avant le fichier.
   assert.equal(texteDuDernierEchec({ ...e, error: `Le dernier chiffrage a échoué : ${e.error}` }), attendu);
+  assert.equal(texteDuDernierEchec({ ...e, serie: "Série du dossier (Essai)" }), attendu.replace("« Série (Essai).xlsx ».", "« Série du dossier (Essai) »."));
+  assert.equal(texteDuDernierEchec({ ...e, error: `le dernier chiffrage a ÉCHOUÉ: ${e.error}` }), attendu.replace("le dernier chiffrage a ÉCHOUÉ: ", ""), "comme la base, sans tenir compte des majuscules");
+  assert.equal(texteDuDernierEchec({ status: "done", error: "Bibliothèque de prix vide. " }), "Le dernier chiffrage a échoué : Bibliothèque de prix vide. Le chiffrage affiché est celui de la série d'avant.");
   // Un nouveau chiffrage réussi vide le message (lettres_et_offres éteint « dernier_echec », 20261116230000).
   await runEstimate(admin, { projectId: P, companyId: C, serieId: "s1" }, null, { rapprocher: rapprochementEssai });
   assert.deepEqual([e.status, e.error, texteDuDernierEchec(e)], ["done", null, null], "réussi → échec → réussi : plus de message");
-  // La lecture de la page (lue_le seul, sans la lecture entière) donne la même date.
-  assert.equal(texteDuDernierEchec({ status: "done", error: "Le dernier chiffrage a échoué : Erreur du service d'IA (529) : réessayez.", file_name: "Série (Essai).xlsx", lue_le: lueLe }), attendu);
-  // Sans lecture gardée (chiffrage d'avant) : la phrase sans la date.
-  assert.equal(
-    texteDuDernierEchec({ status: "done", error: "Le dernier chiffrage a échoué : Bibliothèque de prix vide.", file_name: "a.xlsx" }),
-    "Le dernier chiffrage a échoué : Bibliothèque de prix vide. Ce tableau est celui de « a.xlsx ».",
-  );
 });
 
 test("M-3 : deux séries sans choix se disent ; une lecture ratée n'est jamais déguisée ; une exception du lancement est notée au journal", async () => {
   const { LECTURE_IMPOSSIBLE } = await import("./series");
   const deux = await monde();
-  deux.tables.dossier_series.push({ id: "s2", project_id: P, path: "x", name: "b.xlsx", empreinte: "f".repeat(64), lisible: true, choisie: false });
+  deux.tables.dossier_series.push({ id: "s2", project_id: P, path: "x", name: "b.xlsx", empreinte: "f".repeat(64), lisible: true, deposee_le: "2026-11-16T09:00:00.000Z" });
   const lancer = async () => undefined;
   assert.deepEqual(await relancerUnChiffrage(deux.admin, deux.admin, { projectId: P, companyId: C, lancer }), {
     error: "Deux séries de prix dans le dossier : choisissez d'abord laquelle chiffrer.",
@@ -335,4 +342,49 @@ test("M-3 : deux séries sans choix se disent ; une lecture ratée n'est jamais 
     console.error = avant;
   }
   assert.deepEqual(journal, [["Chiffrage non lancé", { geste: "Relancer le chiffrage", classe: "TypeError", code: "ECONNRESET" }]]);
+});
+
+test("tour 12, point 1 : chaque réservation porte l'empreinte de la série ; la base refuse une autre série que la choisie, et c'est dit en clair", async () => {
+  const { AUTRE_SERIE_CHOISIE } = await import("./reservation");
+  const { client, admin, tables } = await monde({ estimates: [] });
+  tables.dossier_series.push({ id: "s2", project_id: P, path: "y", name: "Autre (Essai).xlsx", empreinte: "f".repeat(64), lisible: true, deposee_le: "2026-11-16T09:00:00.000Z" });
+  (tables as Record<string, Ligne[]>).dossier_series_choix = [{ project_id: P, company_id: C, serie_id: "s1", choisie_le: "2026-11-16T09:30:00.000Z" }];
+  // Le chiffrage tout seul : sur la série choisie, avec son empreinte.
+  const lances: Ligne[] = [];
+  assert.equal((await chiffrerLesOffres(admin, P, async (p) => void lances.push(p))).lances, 1);
+  assert.deepEqual(client.rpcs.filter((x) => x.nom === "chiffrage_reserver").map((x) => x.args), [{ p_project: P, p_company: C, p_serie_empreinte: "e".repeat(64) }]);
+  // Une réservation pour une autre série que la choisie : refusée par la base, dite en clair, rien de réservé.
+  tables.estimates = [];
+  assert.deepEqual(await reserverChiffrage(admin, P, C, "f".repeat(64)), { error: AUTRE_SERIE_CHOISIE });
+  assert.equal(tables.estimates.length, 0);
+  assert.ok("reserveLe" in (await reserverChiffrage(admin, P, C, "e".repeat(64))));
+});
+
+test("tour 12, point 1 : le dépôt à part est lu, gardé et devient le choix de l'entreprise ; sa réservation porte son empreinte", async () => {
+  const { garderEtChoisirLeDepot } = await import("./series");
+  const { client, admin, tables } = await monde({ estimates: [] });
+  const depot = `${P}/chiffrage/00000000-0000-4000-8000-000000000001/depot.xlsx`;
+  client.fichiers[depot] = await bordereauDEssai();
+  // Une autre entreprise du chantier a choisi la série du dossier : son choix ne bouge pas.
+  (tables as Record<string, Ligne[]>).dossier_series_choix = [{ project_id: P, company_id: "c2", serie_id: "s1", choisie_le: "2026-11-16T09:00:00.000Z" }];
+  const r = await garderEtChoisirLeDepot(admin, P, C, depot, "u1");
+  assert.ok("serieId" in r, JSON.stringify(r));
+  // Gardé dans dossier_series, avec l'empreinte du fichier déposé.
+  const gardee = tables.dossier_series.find((s) => s.id === r.serieId);
+  assert.ok(gardee && gardee.lisible === true && gardee.empreinte === r.empreinte && /^[0-9a-f]{64}$/.test(r.empreinte));
+  assert.deepEqual(
+    (tables.dossier_series_choix ?? []).map((x) => [x.company_id, x.serie_id]).sort(),
+    [
+      [C, r.serieId],
+      ["c2", "s1"],
+    ].sort(),
+  );
+  assert.equal(depot in client.fichiers, false, "le dépôt est retiré");
+  assert.ok("reserveLe" in (await reserverChiffrage(admin, P, C, r.empreinte)));
+  // Un fichier qui ne se lit pas : le vrai message, rien de choisi.
+  const illisible = `${P}/chiffrage/00000000-0000-4000-8000-000000000002/x.xlsx`;
+  client.fichiers[illisible] = new Uint8Array([1, 2, 3]);
+  const refus = await garderEtChoisirLeDepot(admin, P, "c3", illisible, "u1");
+  assert.ok("error" in refus && /illisible/i.test(refus.error), JSON.stringify(refus));
+  assert.ok(!(tables.dossier_series_choix ?? []).some((x) => x.company_id === "c3"));
 });

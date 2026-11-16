@@ -470,3 +470,44 @@ test("point 12 : un prix tapé par le patron sur un poste dont l'unité est lue 
   );
   assert.match(r.resume, /1 à vérifier/);
 });
+
+/** Le classeur N2 du relecteur (relecture 10) : « Fourniture | Pose » cinq lignes sous l'en-tête, montant vide, 30 postes, une
+ *  ligne masquée, deux feuilles. */
+function classeurN2() {
+  const P = (r: number) => ligne(r, texte(`A${r}`, `2.${r}`) + texte(`B${r}`, `[Essai] Poste ${r}`) + nombre(`C${r}`, 2) + texte(`D${r}`, "m2"));
+  const h = ligne(1, ["Pos.", "Désignation", "Quantité", "Unité", "Prix unitaire", "", "Montant"].map((c, i) => (c ? texte(`${String.fromCharCode(65 + i)}1`, c) : "")).join(""));
+  let rows = h + ligne(2, texte("B2", "[Essai] Chapitre 1 Maçonnerie"));
+  for (let r = 3; r <= 5; r++) rows += P(r);
+  rows += ligne(6, texte("E6", "Fourniture") + texte("F6", "Pose"));
+  rows += ligne(7, texte("B7", "[Essai] Chapitre 2 Carrelage"));
+  for (let r = 8; r <= 36; r++) rows += r === 20 ? ligne(r, texte(`A${r}`, `2.${r}`) + texte(`B${r}`, `[Essai] Poste ${r}`) + nombre(`C${r}`, 2) + texte(`D${r}`, "m2"), ' hidden="1"') : P(r);
+  let b = entete(1);
+  for (let r = 2; r <= 4; r++) b += posteF(r, formule(`F${r}`, `C${r}*E${r}`));
+  return classeurXml([
+    { nom: "Lot 1", fichier: "sheet1.xml", xml: feuilleXml(rows) },
+    { nom: "Lot 2", fichier: "sheet2.xml", xml: feuilleXml(b) },
+  ]);
+}
+
+test("S5 (classeur N2) : « Fourniture | Pose » loin sous l'en-tête : alerte, ligne montrée et dans l'empreinte ; rien n'est rempli sans un oui donné en la voyant", async () => {
+  const data = classeurN2();
+  const { postes, lecture } = await lire(data);
+  const apercu = apercuBordereau(lecture, postes);
+  const f = apercu.feuilles[0];
+  assert.deepEqual(f.lignesDeuxPrix, [{ ligne: 6, textes: [{ lettre: "E", entete: "Fourniture" }, { lettre: "F", entete: "Pose" }] }]);
+  assert.ok(f.douteux.includes("la ligne 6 dit « Fourniture » · « Pose » au-dessus de la colonne du prix : vérifiez qu'il n'y a pas deux prix par poste avant de répondre oui."), JSON.stringify(f.douteux));
+  assert.match(apercuEnTexte(apercu), /Plus bas, ligne 6 : E « Fourniture » · F « Pose »/);
+  assert.equal(apercu.feuilles[1].lignesDeuxPrix.length, 0, "Lot 2 : rien");
+  // Un oui donné sur un aperçu qui ne montrait pas la ligne (même lecture, sans elle) ne vaut pas : rien n'est rempli.
+  const sansLaLigne = structuredClone(lecture);
+  delete sansLaLigne.feuilles[0].lignesDeuxPrix;
+  const ancien = apercuBordereau(sansLaLigne, postes);
+  assert.notEqual(ancien.empreinte, apercu.empreinte, "la ligne entre dans l'empreinte");
+  const refuse = remplirBordereau({ fichier: data, nom: "serie.xlsx", postes, lecture, confirmation: confirmerTout(ancien, lecture) });
+  assert.deepEqual([refuse.fichier, refuse.raison], [null, RAISONS.apercuChange]);
+  // Le oui donné en la voyant : la feuille est remplie ; le non : rien sur elle.
+  const oui = remplirBordereau({ fichier: data, nom: "serie.xlsx", postes, lecture, confirmation: confirmerTout(apercu, lecture) });
+  assert.ok(oui.fichier && oui.mis.some((m) => m.feuille === "Lot 1"));
+  const non = remplirBordereau({ fichier: data, nom: "serie.xlsx", postes, lecture, confirmation: confirmerTout(apercu, lecture, (r) => (r === 1 ? "non" : "oui")) });
+  assert.deepEqual([...new Set(non.mis.map((m) => m.feuille))], ["Lot 2"]);
+});

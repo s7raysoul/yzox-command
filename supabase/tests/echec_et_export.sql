@@ -60,9 +60,11 @@ end;
 $$;
 -- La boucle d'avant : une série plus récente, choisie, puis l'essai échoue de nouveau : l'échec se dit d'abord.
 reset role;
-insert into public.dossier_series (id, project_id, path, name, empreinte, taille, format, lisible, remplissable, choisie, deposee_le) values
+insert into public.dossier_series (id, project_id, path, name, empreinte, taille, format, lisible, remplissable, deposee_le) values
   ('00000000-0000-4000-8000-0000000ed102', '00000000-0000-4000-8000-00000000e101', 'dossier-series/00000000-0000-4000-8000-00000000e101/b/[Essai] s2.xlsx',
-   '[Essai] s2.xlsx', repeat('2', 64), 1, 'xlsx', true, true, true, now());
+   '[Essai] s2.xlsx', repeat('2', 64), 1, 'xlsx', true, true, now());
+insert into public.dossier_series_choix (project_id, company_id, serie_id)
+values ('00000000-0000-4000-8000-00000000e101', '00000000-0000-4000-8000-00000000e1a0', '00000000-0000-4000-8000-0000000ed102');
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"e5ad0000-0000-4000-8000-00000000fd01","role":"authenticated"}', true) \g /dev/null
 do $$

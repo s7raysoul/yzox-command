@@ -120,7 +120,7 @@ Pour une PRISE DE CONTACT (mise à l'enquête) :
 - cover_letter : version courrier postal du même message, un peu plus développée.
 - follow_up : quand et comment relancer, en une ou deux phrases (par exemple après la fin de l'enquête ou à la délivrance du permis).
 - approach, references_intro : vides ou une phrase si utile ; documents_checklist et questions : listes vides.
-- aide_memoire : aide-mémoire pour appeler l'architecte ou le maître d'ouvrage, à la place de la lettre à lire, jamais envoyé : points : trois points courts, une phrase chacun (qui nous sommes, pourquoi ce chantier, ce que nous proposons), à la première personne du pluriel (« Nous sommes… ») et faciles à dire à voix haute, sans numéro de dossier ni référence administrative ; question : la question à poser à la fin de l'appel, dans les mêmes mots.`;
+- aide_memoire : aide-mémoire pour appeler l'architecte ou le maître d'ouvrage, à la place de la lettre à lire, jamais envoyé : points : trois points courts, une phrase chacun (qui nous sommes, pourquoi ce chantier, ce que nous proposons), à la première personne du pluriel (« Nous sommes… ») et faciles à dire à voix haute, sans numéro de dossier ni référence administrative ; question : la question à poser à la fin de l'appel, dans les mêmes mots. L'aide-mémoire se dit à voix haute : jamais de crochet ni de passage à compléter dedans ; si le nom de l'entreprise manque, dis « notre entreprise ».`;
 
 type Company = Tables<"companies">;
 type Project = Tables<"projects">;

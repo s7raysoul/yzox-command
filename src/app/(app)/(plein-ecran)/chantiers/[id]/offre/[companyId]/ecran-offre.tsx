@@ -495,7 +495,7 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
       )}
       {avis}
       {relancer && <RelancerLeChiffrage projectId={d.projectId} companyId={d.companyId} />}
-      {choisirDabord && !fige && d.series.length > 0 && <ChoisirLaSerie projectId={d.projectId} series={d.series} pour={d.entreprise.court} />}
+      {choisirDabord && !fige && d.series.length > 0 && <ChoisirLaSerie projectId={d.projectId} companyId={d.companyId} series={d.series} pour={d.entreprise.court} />}
       {remplir && (
         <div className="px-3.5 pb-3">
           <Link href={`/chantiers/${d.projectId}/offre/${d.companyId}/bordereau-rempli`} className={boutonClass({ large: true })}>
@@ -601,7 +601,7 @@ function RelancerLeChiffrage({ projectId, companyId }: { projectId: string; comp
 }
 
 /** « Choisir la série » quand le dossier en a plusieurs (choisirSerie du développeur) : la choisie est chiffrée ensuite. */
-function ChoisirLaSerie({ projectId, series, pour }: { projectId: string; series: DonneesOffre["series"]; pour: string }) {
+function ChoisirLaSerie({ projectId, companyId, series, pour }: { projectId: string; companyId: string; series: DonneesOffre["series"]; pour: string }) {
   const router = useRouter();
   const montrer = useMessage();
   const [pending, startTransition] = useTransition();
@@ -630,7 +630,8 @@ function ChoisirLaSerie({ projectId, series, pour }: { projectId: string; series
                 startTransition(async () => {
                   let r;
                   try {
-                    r = await choisirSerie(projectId, s.id);
+                    // Le choix vaut pour cette entreprise seule (étape 13) ; le message de l'action, tel quel.
+                    r = await choisirSerie(projectId, s.id, companyId);
                   } catch {
                     r = { error: "Pas de réseau : rien n'a été choisi. Réessayez." };
                   }
@@ -639,7 +640,7 @@ function ChoisirLaSerie({ projectId, series, pour }: { projectId: string; series
                 });
               }}
             >
-              {/* Le choix vaut aujourd'hui pour tout le chantier ; le bouton dit pour qui il est fait (étape 12). */}
+              {/* Le choix vaut pour cette entreprise seule (étape 13) ; le bouton dit pour qui. */}
               {`${s.chiffree ? "Garder celle-ci" : "Chiffrer celle-ci"} pour ${pour}`}
             </Bouton>
           )}
