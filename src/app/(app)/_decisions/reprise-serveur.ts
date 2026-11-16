@@ -2,9 +2,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { lireChantier } from "@/chantiers/lecture";
 import type { Liste } from "@/chantiers/rail";
 import type { Database } from "@/lib/database.types";
-import { annulerGesteTri } from "@/triage/gestes";
+import { retirerDecisionTri } from "@/triage/gestes";
 import { appliquerReprise, bilanReprise, BROUILLONS_SUPPRIMABLES, MESSAGES_SUPPRIMABLES, type Annonce } from "./reprise";
-import { lireLignesReprise, type LigneDecision } from "./reprise-lecture";
+import { lireLignesReprise } from "./reprise-lecture";
 
 // Le cœur de « Remettre à trier », côté serveur, avec le client donné. Module ordinaire (pas une action) : seule l'action
 // remettreATrier (actions.ts, qui vérifie l'utilisateur et l'entreprise) l'appelle ; les tests lui passent un faux client.
@@ -14,50 +14,16 @@ type Client = SupabaseClient<Database>;
 /** Où est le chantier après une remise à trier : la liste relue (étape ou état hors du rail), ou null s'il n'est plus sur aucune. */
 export type ApresReprise = { error: string } | { liste: Liste | null; relu: boolean };
 
-/** Au-delà, une boucle : on s'arrête (chaque geste défait peut en remettre un plus ancien de la même entreprise). */
-const MAX_GESTES = 12;
-
 /**
- * Défait les décisions de la portée : geste par geste, du plus récent au plus ancien, par la base (tri_annuler_geste) ; puis,
- * pour tout le groupe, la décision d'avant la v4.0 encore en place (pour tout le chantier) par l'ancien chemin, seulement s'il
- * ne reste aucune décision par entreprise (la base refuse sinon). Pour une entreprise : jamais un geste qui vaut aussi pour
- * d'autres, jamais une mise de côté en bloc, jamais une décision pour tout le chantier (le bilan les a déjà refusés ; si une
- * décision d'avant, revenue en chemin, est de cette sorte, on s'arrête là).
+ * Défait les décisions de la portée en une fois, par la base (tri_retirer_decision) : pour une entreprise (pour), sa décision
+ * seule, même venue d'une mise de côté en bloc ou d'une décision pour tout le chantier (les autres entreprises gardent la leur,
+ * copiée) ; pour tout le groupe (null), toutes. Rien à retirer (quelqu'un a retrié entre-temps) : retrie. n : 1 si fait.
  */
 export async function defaireDecisions(supabase: Client, projectId: string, pour: string | null): Promise<{ n: number; erreur: boolean; retrie?: boolean }> {
-  let n = 0;
-  for (let i = 0; i < MAX_GESTES; i++) {
-    const { data, error } = await supabase
-      .from("project_company_triage")
-      .select("project_id, company_id, decision, cochees, liasse, geste, origine, decided_at")
-      .eq("project_id", projectId);
-    if (error) return { n, erreur: true };
-    const lignes = (data ?? []) as unknown as LigneDecision[];
-    const vues = lignes
-      .filter((l) => l.origine === "entreprise" && (pour === null || l.company_id === pour))
-      .sort((a, b) => Date.parse(b.decided_at) - Date.parse(a.decided_at));
-    const derniere = vues[0];
-    if (!derniere) {
-      if (pour !== null) return lignes.some((l) => l.company_id === pour || l.company_id === null) ? { n, erreur: true } : { n, erreur: false, retrie: n === 0 };
-      if (lignes.length === 0) return { n, erreur: false, retrie: n === 0 };
-      // Tout le groupe : la décision de l'ancien chemin (pour tout le chantier) se défait par lui ; la base recopie l'effacement.
-      const { data: resume, error: lu } = await supabase.from("project_triage").select("decided_at").eq("project_id", projectId).maybeSingle();
-      if (lu || !resume) return { n, erreur: true };
-      const { data: efface, error: e } = await supabase.from("project_triage").delete().eq("project_id", projectId).eq("decided_at", resume.decided_at).select("project_id");
-      if (e) console.error("Remettre à trier : décision de l'ancien chemin", { projectId, code: e.code });
-      if (e || !efface?.length) return { n, erreur: true };
-      return { n: n + 1, erreur: false };
-    }
-    if (derniere.liasse !== null) return { n, erreur: true };
-    if (pour !== null && lignes.some((l) => l.geste === derniere.geste && l.company_id !== pour)) return { n, erreur: true };
-    const r = await annulerGesteTri(supabase, derniere.geste);
-    if (!r.ok) {
-      console.error("Remettre à trier : geste refusé par la base", { projectId, code: r.code });
-      return { n, erreur: r.code !== "P0002", retrie: r.code === "P0002" && n === 0 };
-    }
-    n++;
-  }
-  return { n, erreur: true };
+  const r = await retirerDecisionTri(supabase, projectId, pour);
+  if (r.ok) return { n: 1, erreur: false };
+  console.error("Remettre à trier : retrait refusé par la base", { projectId, code: r.code });
+  return { n: 0, erreur: r.code !== "P0002", retrie: r.code === "P0002" };
 }
 
 /** Supprime les lignes données une par une, à la date de modification relue ; rend le nombre supprimé (une erreur arrête). */

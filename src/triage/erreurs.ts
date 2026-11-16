@@ -12,6 +12,7 @@ export const INTROUVABLE = "Ce chantier ou cette entreprise n'existe plus : rech
 export const ETAT = "Ce chantier ne le permet pas dans son état actuel : rechargez la page.";
 export const IMPOSSIBLE = "Ce geste n'est pas possible : rechargez la page.";
 export const ECHEC = "Enregistrement impossible : réessayez.";
+export const RESTE = "Une lettre est déjà partie (ou en cours d'envoi), ou un message commun ou un devis existe : la décision reste.";
 
 /** Refus connus (texte de la base → phrase pour le patron). La base les écrit avec ces mots-là (raise exception). */
 const CONNUS: { debut: string; phrase: string }[] = [
@@ -31,6 +32,9 @@ const CONNUS: { debut: string; phrase: string }[] = [
   { debut: "chantier introuvable", phrase: "Ce chantier n'existe plus : rechargez la page." },
   { debut: "entreprise introuvable", phrase: "Cette entreprise n'existe plus : rechargez la page." },
   { debut: "visa introuvable", phrase: RIEN_A_ANNULER },
+  // tri_retirer_decision (« Annuler pour ce chantier », « Remettre à trier »).
+  { debut: "Ce chantier a déjà une lettre envoyée, un message commun ou un devis", phrase: RESTE },
+  { debut: "rien à retirer", phrase: "Rien à remettre à trier : ce chantier n'a plus de décision." },
   // Le garde-fou de l'ancien chemin écrit déjà une phrase pour le patron.
   { debut: "Ce chantier a des décisions prises pour une seule entreprise", phrase: "Ce chantier a des décisions prises pour une seule entreprise : annulez-les d'abord." },
 ];

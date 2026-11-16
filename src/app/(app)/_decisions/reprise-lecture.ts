@@ -50,37 +50,21 @@ export type LigneDecision = {
   decided_at: string;
 };
 
-export const REFUS_VISA =
-  "Ce chantier a été mis de côté en bloc avec d'autres : il ne peut pas être remis à trier seul pour l'instant (« Annuler » juste après la mise de côté les remet tous à trier).";
-export const REFUS_TOUT_LE_CHANTIER = "Cette décision vaut pour tout le chantier : choisissez « Toutes » en haut de l'écran pour le remettre à trier.";
-export const REFUS_GESTE_PARTAGE = "Cette décision a été prise en même temps pour d'autres entreprises : choisissez « Toutes » en haut de l'écran pour le remettre à trier.";
 export const REFUS_MESSAGE_COMMUN = "Une lettre commune à plusieurs entreprises existe pour ce chantier : choisissez « Toutes » en haut de l'écran pour le remettre à trier.";
 
 /**
- * Les décisions qu'une remise à trier défait pour cette portée, et ce qui l'en empêche (module pur) :
- * - pour une entreprise : sa ligne à elle ; sans ligne à elle, la ligne pour tout le chantier si elle la concerne ; refusé dès
- *   qu'une ligne pour tout le chantier existe (elle vaut pour toutes, et resterait sous la sienne), et quand son geste vaut pour
- *   d'autres entreprises (« Annuler » défait le geste entier) ;
- * - pour tout le groupe : toutes les lignes du chantier ;
- * - toujours refusé : une mise de côté en bloc de la v4.0 (défaire ce visa toucherait les autres chantiers).
+ * Les décisions qu'une remise à trier défait pour cette portée (module pur) : pour une entreprise, celle qui vaut pour elle
+ * (sa ligne, sinon la ligne pour tout le chantier si elle la concerne) ; pour tout le groupe, toutes les lignes du chantier.
+ * La base retire exactement celles-là (tri_retirer_decision), même mises de côté en bloc avec d'autres chantiers, même prises
+ * pour plusieurs entreprises d'un geste ou pour tout le chantier : plus de refus pour ces cas.
  */
 export function decisionsDeLaPortee(toutes: readonly LigneDecision[], pour: string | null): { vues: LigneDecision[]; refus: string | null } {
-  let vues: LigneDecision[];
-  let refus: string | null = null;
-  if (pour === null) vues = [...toutes];
-  else {
-    const sienne = toutes.find((l) => l.company_id === pour);
-    const chantier = toutes.find((l) => l.company_id === null);
-    const chantierLaConcerne = chantier && !(chantier.decision === "garder" && (chantier.cochees ?? []).length > 0 && !(chantier.cochees ?? []).includes(pour));
-    vues = sienne ? [sienne] : chantierLaConcerne ? [chantier] : [];
-    // Une décision pour tout le chantier reste en dessous de la sienne : défaite pour elle seule, l'entreprise retomberait sur
-    // celle-là (écarté, ou « non retenue »), jamais « à trier ». Elle se défait pour tout le groupe.
-    if (vues.length > 0 && chantier) refus = REFUS_TOUT_LE_CHANTIER;
-    else if (sienne && sienne.origine !== "entreprise") refus = REFUS_TOUT_LE_CHANTIER;
-    else if (sienne && toutes.some((l) => l.geste === sienne.geste && l.company_id !== pour)) refus = REFUS_GESTE_PARTAGE;
-  }
-  if (vues.some((l) => l.origine === "entreprise" && l.liasse !== null)) refus = REFUS_VISA;
-  return { vues, refus };
+  if (pour === null) return { vues: [...toutes], refus: null };
+  const sienne = toutes.find((l) => l.company_id === pour);
+  if (sienne) return { vues: [sienne], refus: null };
+  const chantier = toutes.find((l) => l.company_id === null);
+  const laConcerne = chantier && !(chantier.decision === "garder" && (chantier.cochees ?? []).length > 0 && !(chantier.cochees ?? []).includes(pour));
+  return { vues: laConcerne ? [chantier] : [], refus: null };
 }
 
 /** Lit une table pour des chantiers, tranche par tranche ; une erreur lève (jamais une liste à moitié lue prise pour entière). */

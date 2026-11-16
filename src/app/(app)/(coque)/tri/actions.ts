@@ -9,7 +9,7 @@ import type { Database, Tables } from "@/lib/database.types";
 import { clockLabel, todayZurich, zurichNowTime } from "@/lib/format";
 import { UUID_RE, isIsoDay } from "@/lib/validation";
 import { phraseErreurTri } from "@/triage/erreurs";
-import { annulerGesteTri, deciderTri, mettreDeCoteTri, type Decide } from "@/triage/gestes";
+import { annulerGesteTri, deciderTri, mettreDeCoteTri, retirerDecisionTri, texteLettresRendues, type Decide } from "@/triage/gestes";
 import { messageAnnulation, messageVisa } from "@/triage/liasses";
 import { decisionPour, type LigneTri } from "@/triage/decisions-lues";
 import { depuisDeLaChaine, lettresDuGarder, planLettres, redactionsEnCours, resumeLettres, type Reprise } from "@/triage/lettres";
@@ -657,6 +657,27 @@ export async function undoSavedDecision(projectId: string): Promise<{ error?: st
   }
   revalidateTriage(projectId);
   return { error: "Trop de décisions sur ce chantier : rechargez la page et recommencez." };
+}
+
+/**
+ * « Annuler pour ce chantier » (registre) : retire la décision de ce chantier pour l'entreprise montrée (null : pour tout le
+ * groupe), même s'il a été mis de côté en bloc avec d'autres (tri_retirer_decision) : il redevient à trier pour elle, le visa
+ * garde ses autres chantiers. Le message dit les lettres remises en préparation ; un refus (lettre partie, message commun,
+ * devis) se dit en clair.
+ */
+export async function retirerDecision(projectId: string, entreprise: string | null): Promise<{ error?: string; message?: string }> {
+  const { supabase } = await requireUser();
+  if (typeof projectId !== "string" || !UUID_RE.test(projectId)) return { error: "Chantier introuvable." };
+  if (entreprise !== null && (typeof entreprise !== "string" || !UUID_RE.test(entreprise))) return { error: "Entreprise introuvable." };
+  const r = await retirerDecisionTri(supabase, projectId, entreprise);
+  revalidateTriage(projectId);
+  if (!r.ok) return { error: r.error };
+  let pour = "pour tout le groupe";
+  if (entreprise) {
+    const { data } = await supabase.from("companies").select("name").eq("id", entreprise).maybeSingle();
+    pour = data?.name ? `pour ${data.name}` : "pour cette entreprise";
+  }
+  return { message: [`Remis à trier ${pour}.`, texteLettresRendues(r.brouillonsRendus)].filter(Boolean).join(" ") };
 }
 
 // Pages qui comptent les chantiers du Tri : la pile et ses liasses, la pastille, le registre de Projets, les choses à faire.

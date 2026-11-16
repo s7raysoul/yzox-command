@@ -74,3 +74,22 @@ test("une réponse abîmée n'est jamais prise pour un geste écrit", () => {
     lignes: [{ companyId: A, decision: "garder", avant: { pour: "chantier", decision: "non_retenue", decidedBy: null, decidedAt: "y" }, brouillonsEcartes: 0 }],
   });
 });
+
+test("retirer la décision d'un chantier (registre, « Remettre à trier ») : tri_retirer_decision ; le refus 55000 en clair", async () => {
+  const { retirerDecisionTri, texteLettresRendues } = await import("./gestes");
+  const { RESTE } = await import("./erreurs");
+  const ok = client({ data: { retirees: [{ entreprise: A }], recopiees: 2, brouillons_rendus: 1 } });
+  assert.deepEqual(await retirerDecisionTri(ok.c, P, A), { ok: true, retirees: 1, recopiees: 2, brouillonsRendus: 1 });
+  assert.deepEqual(ok.appels[0], { nom: "tri_retirer_decision", args: { p_projet: P, p_entreprise: A } });
+  const tout = client({ data: { retirees: [], recopiees: 0, brouillons_rendus: 0 } });
+  await retirerDecisionTri(tout.c, P, null);
+  assert.deepEqual(tout.appels[0].args, { p_projet: P }, "pour tout le groupe : sans entreprise");
+  const refus = client({ error: { code: "55000", message: "Ce chantier a déjà une lettre envoyée, un message commun ou un devis pour cette entreprise : sa décision reste." } });
+  assert.deepEqual(await retirerDecisionTri(refus.c, P, A), { ok: false, error: RESTE, code: "55000" });
+  const rien = client({ error: { code: "P0002", message: "rien à retirer : aucune décision pour cette entreprise sur ce chantier" } });
+  const r = await retirerDecisionTri(rien.c, P, A);
+  assert.equal(!r.ok && r.error, "Rien à remettre à trier : ce chantier n'a plus de décision.");
+  assert.equal(texteLettresRendues(1), "1 lettre remise en préparation.");
+  assert.equal(texteLettresRendues(2), "2 lettres remises en préparation.");
+  assert.equal(texteLettresRendues(0), null);
+});

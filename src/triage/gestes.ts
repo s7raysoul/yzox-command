@@ -117,3 +117,29 @@ export async function mettreDeCoteTri(
   const r = (data ?? {}) as Record<string, unknown>;
   return { ok: true, liasse: texte(r.liasse), n: Number(r.n) || 0, lignes: Number(r.lignes) || 0, ignores: Number(r.ignores) || 0 };
 }
+
+export type Retrait = { ok: true; retirees: number; recopiees: number; brouillonsRendus: number };
+
+/**
+ * Retire la décision d'une entreprise sur un seul chantier (null : de toutes ses entreprises), même mis de côté en bloc avec
+ * d'autres (tri_retirer_decision, migration 20261115220000) : le chantier redevient à trier pour elle ; les lettres que cette
+ * décision avait mises de côté reviennent (brouillonsRendus). Refus 55000 (une lettre partie, un message commun, un devis)
+ * dit en clair.
+ */
+export async function retirerDecisionTri(supabase: Client, projectId: string, entreprise: string | null): Promise<Retrait | Refus> {
+  const { data, error } = await supabase.rpc("tri_retirer_decision", { p_projet: projectId, ...(entreprise ? { p_entreprise: entreprise } : {}) });
+  if (error) return { ok: false, error: phraseErreurTri(error, "decider"), code: error.code ?? null };
+  const r = (data ?? {}) as Record<string, unknown>;
+  return {
+    ok: true,
+    retirees: Array.isArray(r.retirees) ? r.retirees.length : 0,
+    recopiees: Number(r.recopiees) || 0,
+    brouillonsRendus: Number(r.brouillons_rendus) || 0,
+  };
+}
+
+/** « 1 lettre remise en préparation. » ; rien sans lettre rendue. */
+export function texteLettresRendues(n: number): string | null {
+  if (n <= 0) return null;
+  return n === 1 ? "1 lettre remise en préparation." : `${n} lettres remises en préparation.`;
+}
