@@ -40,7 +40,15 @@ export function reprendreLesPrixSaisis(avant: readonly EstimatePosition[], apres
     saisis.delete(clePoste(p));
     repris++;
     // Marqué : le compte rendu le met dans « à vérifier » (« Repris d'un chiffrage précédent »).
-    return { ...p, unit_price: a.unit_price, total: lineTotal(p.quantity, a.unit_price), edited: true, prix_repris: true };
+    // Une autre quantité que celle du chiffrage précédent : dite dans « à vérifier » (« quantité : 1 → 2 »).
+    return {
+      ...p,
+      unit_price: a.unit_price,
+      total: lineTotal(p.quantity, a.unit_price),
+      edited: true,
+      prix_repris: true,
+      ...(a.quantity !== p.quantity ? { quantite_avant: a.quantity } : {}),
+    };
   });
   return { positions, repris, aRevoir: saisis.size };
 }

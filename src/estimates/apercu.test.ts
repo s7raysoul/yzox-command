@@ -372,6 +372,18 @@ test("S-a (rel7 t3, N et N2) : « Fourniture | Pose » sous l'en-tête (texte so
 test("S-c : un prix saisi repris d'un chiffrage précédent est écrit et sort dans « à vérifier »", async () => {
   const { r } = await remplir(F(entete() + poste(2)), (p) => ({ unit_price: 41, edited: true, prix_repris: true, item_unit: p.unit }));
   assert.deepEqual(r.mis.map((m) => [m.case, m.prix, m.aVerifier]), [["E2", 41, "Repris d'un chiffrage précédent."]]);
+  // M3 : repris pour une autre quantité, c'est dit.
+  const autre = await remplir(F(entete() + poste(2)), (p) => ({ unit_price: 41, edited: true, prix_repris: true, quantite_avant: 1, item_unit: p.unit }));
+  assert.deepEqual(autre.r.mis.map((m) => m.aVerifier), ["Repris d'un chiffrage précédent (quantité : 1 → 3)."]);
+});
+
+test("M3 : un prix retapé par le patron n'est plus « repris » ; un prix laissé tel quel le reste", async () => {
+  const { applyPrices } = await import("./positions");
+  const repris = { row: 2, feuille: "CFC 271", position: "1.1", designation: "[Essai] Chape", context: null, quantity: 3, unit: "m2", matched_item_id: null, item_label: null, unit_price: 41, total: 123, confidence: null, note: null, edited: true, prix_repris: true, quantite_avant: 1 } as EstimatePosition;
+  const [retape] = applyPrices([repris], new Map([[0, 45]])).positions;
+  assert.deepEqual([retape.unit_price, retape.edited, retape.prix_repris, retape.quantite_avant], [45, true, undefined, undefined]);
+  const [garde] = applyPrices([repris], new Map([[0, 41]])).positions;
+  assert.deepEqual([garde.prix_repris, garde.quantite_avant], [true, 1]);
 });
 
 test("N2 : une sous-ligne d'en-tête séparée par une ligne vide est dite à son vrai numéro de ligne", async () => {

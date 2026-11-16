@@ -143,6 +143,13 @@ test("S-b / S-c : un chiffrage réussi remplace les postes à la fin seulement ;
   assert.equal(tables.estimates[0].status, "done");
 });
 
+test("M3 : un prix saisi repris pour une autre quantité garde la quantité d'avant (dite dans « à vérifier »)", () => {
+  const r = reprendreLesPrixSaisis([prixSaisi(14, { quantity: 100 })], [prixSaisi(14, { unit_price: 38, edited: false })]);
+  assert.deepEqual([r.repris, r.positions[0].unit_price, r.positions[0].quantite_avant, r.positions[0].total], [1, 45, 100, 5400]);
+  const meme = reprendreLesPrixSaisis([prixSaisi(14)], [prixSaisi(14, { unit_price: 38, edited: false })]);
+  assert.equal("quantite_avant" in meme.positions[0], false);
+});
+
 test("S-c (rel7 t4) : un prix saisi n'est pas repris sur un poste dont l'unité, le numéro ou la désignation a changé", () => {
   for (const autre of [{ unit: "m3", quantity: 6 }, { position: "281.101" }, { designation: "[Essai] Chape ciment 80 mm" }, { unit: null }]) {
     const r = reprendreLesPrixSaisis([prixSaisi(14)], [prixSaisi(14, { unit_price: 300, edited: false, ...autre })]);

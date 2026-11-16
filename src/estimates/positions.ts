@@ -28,8 +28,10 @@ export type EstimatePosition = {
   note: string | null;
   /** Prix modifié à la main après le rapprochement. */
   edited?: boolean;
-  /** Prix saisi à la main repris d'un chiffrage précédent (même poste, même unité) : à vérifier. */
+  /** Prix saisi à la main repris d'un chiffrage précédent (même poste, même unité) : à vérifier. Effacé quand le prix est retapé. */
   prix_repris?: boolean;
+  /** Le prix repris l'était pour une autre quantité (celle du chiffrage précédent) : dit dans « à vérifier ». */
+  quantite_avant?: number;
   // Où est le poste dans le fichier de l'adjudicateur (lecture fidèle, pour remplir son bordereau sans rien abîmer) :
   /** Nom et rang (1 pour la première) de la feuille. */
   feuille?: string;
@@ -641,8 +643,15 @@ export function applyPrices(positions: EstimatePosition[], prices: Map<number, n
   const updated = positions.map((p, i) => {
     if (!prices.has(i)) return { ...p, total: lineTotal(p.quantity, p.unit_price) };
     const unitPrice = prices.get(i) ?? null;
-    const edited = p.edited || unitPrice !== p.unit_price;
-    return { ...p, unit_price: unitPrice, total: lineTotal(p.quantity, unitPrice), ...(edited ? { edited: true } : {}) };
+    const change = unitPrice !== p.unit_price;
+    const edited = p.edited || change;
+    // Un prix retapé par le patron n'est plus « repris d'un chiffrage précédent » (M3).
+    const suite: EstimatePosition = { ...p, unit_price: unitPrice, total: lineTotal(p.quantity, unitPrice), ...(edited ? { edited: true } : {}) };
+    if (change) {
+      delete suite.prix_repris;
+      delete suite.quantite_avant;
+    }
+    return suite;
   });
   return { positions: updated, total: estimateTotal(updated) };
 }

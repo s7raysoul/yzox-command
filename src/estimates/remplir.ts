@@ -2,7 +2,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { NOM_APPLICATION } from "@/brand/nom";
 import { apercuBordereau, confirmationValable, type ConfirmationApercu } from "./apercu";
 import { empreinteFichier, nomDuFichier } from "./lecture";
-import { normalizeUnit, prixExact } from "./numbers";
+import { formatQuantity, normalizeUnit, prixExact } from "./numbers";
 import { texteComparable, type EstimatePosition, type LectureBordereau } from "./positions";
 
 // Remplir le bordereau de l'adjudicateur avec les prix de l'entreprise (lot 4, accord du patron du 16.11.2026), module pur.
@@ -755,7 +755,9 @@ export function remplirBordereau({
           : p.edited && !uniteSure
             ? CASE.saisiSansUnite
             : p.prix_repris
-              ? CASE.repris
+              ? typeof p.quantite_avant === "number" && p.quantite_avant !== p.quantity
+                ? `Repris d'un chiffrage précédent (quantité : ${formatQuantity(p.quantite_avant)} → ${formatQuantity(p.quantity)}).`
+                : CASE.repris
               : p.confidence === "moyenne" && !p.edited
                 ? MOYENNE
                 : null,
