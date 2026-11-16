@@ -6,6 +6,7 @@ import { masquerAdresses, sendCompanyEmail } from "@/mail/send";
 import { refusDesCrochets } from "@/offers/crochets";
 import { signatureBlock } from "@/offers/emails";
 import { ENVOI_EN_COURS, etatEnvoi } from "@/offers/texte-envoi";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 // Répondre par e-mail à la question qu'un client a posée sur la page de son devis (troisième vague). Préparée par le patron,
 // gardée dans quote_message_replies, puis envoyée seulement par son geste, par le chemin protégé des lettres et des
@@ -80,9 +81,15 @@ export async function envoyerReponse(
   supabase: Client,
   userId: string,
   replyId: string,
-  { envoyer = sendCompanyEmail as Transport, ouvert = reponsesOuvertes() }: { envoyer?: Transport; ouvert?: boolean } = {},
+  {
+    envoyer = sendCompanyEmail as Transport,
+    ouvert = reponsesOuvertes(),
+    admin,
+  }: { envoyer?: Transport; ouvert?: boolean; /** Clé de service (la seule qui note une réponse partie) ; les tests en passent une fausse. */ admin?: Client } = {},
 ): Promise<{ error?: string; message?: string }> {
   if (!ouvert) return { error: REPONSES_ETEINTES };
+  // État, date et erreur d'envoi : écrits par le serveur seulement (la base refuse la session de l'équipe, 42501).
+  const serveur = admin ?? createAdminClient();
   if (!UUID_RE.test(replyId)) return { error: "Réponse introuvable." };
   const { data: r } = await supabase.from("quote_message_replies").select("id, message_id, body, recipient_email, status, sent_at, send_error").eq("id", replyId).maybeSingle();
   if (!r) return { error: "Réponse introuvable." };
@@ -98,7 +105,7 @@ export async function envoyerReponse(
   const email = emailDeReponse({ number: m.quotes.number, question: m.body, poseeLe: m.created_at, reponse: r.body, signature });
 
   const reserveLe = new Date().toISOString();
-  const { data: reserve, error: reserveError } = await supabase
+  const { data: reserve, error: reserveError } = await serveur
     .from("quote_message_replies")
     .update({ status: "envoye", sent_at: reserveLe, send_error: ENVOI_EN_COURS })
     .eq("id", replyId)
@@ -113,23 +120,23 @@ export async function envoyerReponse(
     if ((e as { moment?: unknown }).moment === "incertain") {
       return { error: `Le serveur d'envoi a répondu une erreur après avoir peut-être reçu la réponse : vérifiez la copie dans votre boîte, puis répondez « Oui, elle est partie ». Rien n'est reparti. Réponse du serveur : ${masquerAdresses(message)}` };
     }
-    await supabase.from("quote_message_replies").update({ status: "a_valider", sent_at: null, send_error: message }).eq("id", replyId).eq("sent_at", reserveLe);
+    await serveur.from("quote_message_replies").update({ status: "a_valider", sent_at: null, send_error: message }).eq("id", replyId).eq("sent_at", reserveLe);
     if ((e as { adresseRefusee?: unknown }).adresseRefusee === true) return { error: `${message} Corrigez l'adresse du client.` };
     return { error: `La réponse n'est pas partie : ${message}` };
   }
-  await supabase.from("quote_message_replies").update({ send_error: null }).eq("id", replyId).eq("sent_at", reserveLe);
+  await serveur.from("quote_message_replies").update({ send_error: null }).eq("id", replyId).eq("sent_at", reserveLe);
   await marquerTraitee(supabase, userId, r.message_id);
   return { message: `Réponse envoyée à ${r.recipient_email}.` };
 }
 
 /** « Oui, elle est partie » : une réponse dont l'envoi n'a jamais été confirmé (plus de cinq minutes) est notée partie. */
-export async function confirmerReponse(supabase: Client, userId: string, replyId: string): Promise<{ error?: string; message?: string }> {
+export async function confirmerReponse(supabase: Client, userId: string, replyId: string, admin?: Client): Promise<{ error?: string; message?: string }> {
   if (!UUID_RE.test(replyId)) return { error: "Réponse introuvable." };
   const { data: r } = await supabase.from("quote_message_replies").select("id, message_id, status, sent_at, send_error").eq("id", replyId).maybeSingle();
   if (!r) return { error: "Réponse introuvable." };
   const etat = etatEnvoi(r);
   if (etat !== "non_confirme") return { error: etat === "en_cours" ? "L'envoi est encore en cours : attendez quelques minutes avant de confirmer." : "Cette réponse n'attend pas de confirmation : rechargez la page." };
-  await supabase.from("quote_message_replies").update({ send_error: null }).eq("id", replyId).eq("sent_at", r.sent_at!);
+  await (admin ?? createAdminClient()).from("quote_message_replies").update({ send_error: null }).eq("id", replyId).eq("sent_at", r.sent_at!);
   await marquerTraitee(supabase, userId, r.message_id);
   return { message: "Réponse notée comme partie." };
 }
