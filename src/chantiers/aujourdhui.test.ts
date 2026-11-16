@@ -485,3 +485,15 @@ test("la fin d'enquête sur chaque ligne : « Fin d'enquête ven. 20 nov. », or
   assert.equal(finEnqueteCourte({ sorte: "enquete", finEnquete: "2026-11-10" }, "2026-11-16"), null);
   assert.equal(finEnqueteCourte({ sorte: "appel_offres", finEnquete: null }, "2026-11-16"), null);
 });
+
+test("phrase courte de l'accueil (G14) : le premier jour, la première famille, deux phrases au plus, sans les notes", () => {
+  const lettres = { lettres_a_relire: 2, est_elle_partie: 0, offres_a_preparer: 1, lettres_a_imprimer: 3, a_relancer: 0 };
+  assert.equal(
+    phrase(
+      { offresARendre: 15, offresADecider: 15, aTrier: 1320, nouveauParNote: { 5: 458, 4: 443, 3: 80 }, nouveauSansNote: 339 } as Partial<ChiffresDuJour>,
+      { joursADecider: [...Array(11).fill("2026-11-15"), "2026-11-16", ...Array(3).fill("2026-11-17")], lettres, court: true },
+    ),
+    "11 appels d'offres ferment aujourd'hui. 2 lettres à relire.",
+  );
+  assert.equal(phrase({ aTrier: 12 }, { lettres: null, court: true }), "12 nouveaux chantiers sont à trier.");
+});

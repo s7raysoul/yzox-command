@@ -63,3 +63,13 @@ test("l'attestation qui expire, dite en une ligne", () => {
   assert.match(texteAttestation({ libelle: "Attestation des impôts", nom_court: "Carrelage", valable_jusquau: "2026-11-30", raison: "dans_30_jours" }, "2026-11-16"), /^Attestation des impôts de Carrelage expire le 30 nov/);
   assert.match(texteAttestation({ libelle: "Assurance RC", nom_court: "Uniform", valable_jusquau: "2026-11-01", raison: "expiree" }, "2026-11-16"), /^Assurance RC d'Uniform : expirée depuis le 1/);
 });
+
+test("comment part une lettre à relire (G15), et un appel ne s'appelle pas « Lettre à relire »", async () => {
+  const { commentPart, titreFamille, detailFamille } = await import("./vos-lettres");
+  assert.deepEqual(commentPart("telephone"), { mot: "À appeler", sorte: "telephone" });
+  assert.deepEqual(commentPart("courrier"), { mot: "À poster", sorte: "courrier" });
+  assert.deepEqual(commentPart(null), { mot: "À envoyer", sorte: "email" });
+  const appel = { famille: "lettres_a_relire", canal: "telephone", commune: "Essai", manque: [] } as unknown as Parameters<typeof titreFamille>[1][number];
+  assert.equal(titreFamille("lettres_a_relire", [appel]), "Appel à préparer");
+  assert.equal(detailFamille("lettres_a_relire", [appel], "2026-11-16"), "Essai · prêt à partir");
+});

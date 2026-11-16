@@ -94,7 +94,9 @@ const pluriel = (n: number, un: string, plusieurs: string) => (n > 1 ? plusieurs
 /** Le titre d'une famille sur la carte : « Offre à préparer : Montreux » pour une seule offre, sinon le nom de la famille. */
 export function titreFamille(famille: Famille, lignes: readonly LigneLettres[]): string {
   if (famille === "offres_a_preparer" && lignes.length === 1) return `Offre à préparer${lignes[0].commune ? ` : ${lignes[0].commune}` : ""}`;
-  if (famille === "lettres_a_relire" && lignes.length === 1) return "Lettre à relire";
+  // Un appel n'est pas une lettre (G15).
+  if (famille === "lettres_a_relire" && lignes.length === 1) return lignes[0].canal === "telephone" ? "Appel à préparer" : "Lettre à relire";
+  if (famille === "lettres_a_relire" && lignes.every((l) => l.canal === "telephone")) return "Appels à préparer";
   if (famille === "lettres_a_imprimer" && lignes.length === 1) return "Lettre à imprimer";
   return TITRES_FAMILLE[famille];
 }
@@ -106,7 +108,8 @@ export function detailFamille(famille: Famille, lignes: readonly LigneLettres[],
   switch (famille) {
     case "lettres_a_relire": {
       const aCompleter = lignes.filter((l) => (l.manque ?? []).length > 0).length;
-      return [lieux, aCompleter > 0 ? `${aCompleter} à compléter` : "prêtes à partir"].filter(Boolean).join(" · ");
+      const pret = lignes.every((l) => l.canal === "telephone") ? (lignes.length > 1 ? "prêts" : "prêt") : lignes.length > 1 ? "prêtes" : "prête";
+      return [lieux, aCompleter > 0 ? `${aCompleter} à compléter` : `${pret} à partir`].filter(Boolean).join(" · ");
     }
     case "est_elle_partie": {
       const l = lignes[0];
@@ -132,7 +135,7 @@ export function detailFamille(famille: Famille, lignes: readonly LigneLettres[],
         .join(" · ");
     }
     case "lettres_a_imprimer":
-      return lignes.length > 1 ? `Un seul PDF pour les ${lignes.length}` : [lignes[0].commune, "un seul PDF"].filter(Boolean).join(" · ");
+      return lignes.length > 1 ? `Un seul PDF pour les ${lignes.length}` : [lignes[0].commune, "à imprimer, puis poster"].filter(Boolean).join(" · ");
     case "a_relancer": {
       const l = lignes[0];
       const depuis = l.depose_le ?? l.envoye_le;
@@ -169,6 +172,20 @@ export function phraseLettres(n: Record<Famille, number>): { fort: string; suite
   const [premier, ...reste] = parts;
   const suite = reste.length === 0 ? "." : reste.length === 1 ? ` et ${reste[0]}.` : `, ${reste.slice(0, -1).join(", ")} et ${reste[reste.length - 1]}.`;
   return { fort: premier.charAt(0).toUpperCase() + premier.slice(1), suite };
+}
+
+/** La phrase courte de l'accueil (G14) : la première famille seulement (« 2 lettres à relire. ») ; la carte dit les autres. */
+export function phraseLettresCourte(n: Record<Famille, number>): { fort: string; suite: string } | null {
+  const p = phraseLettres(n);
+  if (!p) return null;
+  return { fort: p.fort, suite: "." };
+}
+
+/** Comment part une lettre (G15) : un mot, et la sorte d'icône (l'écran choisit l'icône). */
+export function commentPart(canal: string | null): { mot: string; sorte: "email" | "courrier" | "telephone" } {
+  if (canal === "courrier") return { mot: "À poster", sorte: "courrier" };
+  if (canal === "telephone") return { mot: "À appeler", sorte: "telephone" };
+  return { mot: "À envoyer", sorte: "email" };
 }
 
 /** « L'attestation des impôts de FS Carrelage expire le 30 novembre » ; « est expirée depuis le … » ; null sans attestation. */

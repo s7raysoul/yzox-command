@@ -148,17 +148,22 @@ export default async function AujourdhuiPage() {
   const clients = clientsAFaire(vue.clients, jour, noms);
 
   const phrases = phraseDuMatin(
-    donneesPhrase(jour, c, vue, { entreprise: entrepriseChoisie, lettres: lettres ? nombresParFamille(lettres) : null }),
+    // La phrase courte (G14) : ce qui presse aujourd'hui, deux phrases au plus ; les notes de Nouveau sont dans son bloc.
+    { ...donneesPhrase(jour, c, vue, { entreprise: entrepriseChoisie, lettres: lettres ? nombresParFamille(lettres) : null }), court: true },
   );
   // Les lettres (prêtes, bloquées) et les relances sont dans « Vos lettres et offres » quand elle a été lue : « À relire et
   // envoyer » ne garde que les clients, les devis et les questions (jamais deux nombres pour les mêmes lettres).
-  const tousItems = aFaire(vue, jour, noms);
+  // Une offre déjà dans « Vos lettres et offres » (offres à préparer) n'apparaît pas une seconde fois par ses questions (G13).
+  const offresSurLaCarte = new Set((lettres ?? []).filter((l) => l.famille === "offres_a_preparer").map((l) => l.project_id));
+  const questionsVues = lettres ? vue.questions.filter((l) => !l.projectId || !offresSurLaCarte.has(l.projectId)) : vue.questions;
+  const questionsRetirees = vue.questions.length - questionsVues.length;
+  const tousItems = aFaire({ ...vue, questions: questionsVues }, jour, noms);
   const items = lettres ? tousItems.filter((a) => a.icone !== "pret" && a.icone !== "relance") : tousItems;
   const manquesLu = manquesDesBloquees(vue.enAttente);
   // Sous « 9 lettres et offres bloquées » : la phrase qui la relie à la bannière des Gardés (« Dont 5 offres qui attendent vos
   // coordonnées… »), B3.
   const manques = detailBloquees(vue.enAttente);
-  const prets = lettres ? c.devisAEnvoyer + c.devisACompleter + c.questionsAEnvoyer : pretsDesChiffres(c);
+  const prets = lettres ? c.devisAEnvoyer + c.devisACompleter + Math.max(0, c.questionsAEnvoyer - questionsRetirees) : pretsDesChiffres(c);
   const bloquees = lettres ? 0 : c.enAttenteInfos;
   // « Aussi à faire » : l'attestation qui expire le plus tôt, en une ligne (attestations_a_renouveler) ; lecture manquée : les
   // rappels d'avant (documents) restent.
@@ -232,7 +237,7 @@ export default async function AujourdhuiPage() {
               href={(id) => `/chantiers?etape=nouveau&entreprise=${id}`}
               className="px-1"
             />
-            <CarteATrier jour={jour} aTrier={c.aTrier} nouveau={c.etapes.nouveau} aDecider={c.offresADecider} lignes={aTrier} />
+            <CarteATrier jour={jour} aTrier={c.aTrier} nouveau={c.etapes.nouveau} aDecider={c.offresADecider} lignes={aTrier} notes={enNotes} />
             <VosChantiers chiffres={c} detail={detail} />
             <AussiAFaire gestes={gestes} erreur={rappels === null} sansCoordonnees={sansCoordonnees} attestation={attestations === null ? undefined : attestation} />
           </div>

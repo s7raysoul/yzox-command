@@ -1,5 +1,5 @@
 import { appartient, BLOCAGES, ETAPES, type ChiffresDuJour, type Etape, type Groupe, type LigneChantier, type Manques } from "./rail";
-import { phraseLettres, type Famille } from "@/lettres/vos-lettres";
+import { phraseLettres, phraseLettresCourte, type Famille } from "@/lettres/vos-lettres";
 import type { PageChantiers } from "./lecture";
 
 // Écran Aujourd'hui (module pur) : la phrase du matin et le rangement des lignes d'une seule lecture de chantiers_page (le rail,
@@ -254,6 +254,12 @@ export type DonneesPhrase = {
    * différents pour les mêmes lettres). null ou absent : la phrase d'avant.
    */
   lettres?: Record<Famille, number> | null;
+  /**
+   * La phrase courte de l'accueil (étape 4, G14) : ce qui presse aujourd'hui, en deux phrases au plus (deux lignes au
+   * téléphone) ; le premier jour seulement pour les délais, la première famille de lettres, et les notes de Nouveau laissées
+   * au bloc Nouveau. Mêmes lectures, mêmes nombres.
+   */
+  court?: boolean;
 };
 
 /**
@@ -266,6 +272,7 @@ function parJours(
   jours: readonly (string | null)[] | undefined,
   aujourdhui: string,
   mots: { feminin: boolean; un: string; plusieurs: string; verbeUn: string; verbePlusieurs: string },
+  premierJourSeul = false,
 ): Morceau[] {
   const nom = (k: number) => (k > 1 ? mots.plusieurs : mots.un);
   const lisibles = (jours ?? []).filter((j): j is string => estJour(j) && (ecartJours(aujourdhui, j) ?? -1) >= 0);
@@ -279,7 +286,7 @@ function parJours(
     { texte: `${nombreDebut(n1, mots.feminin)} ${nom(n1)}`, fort: true },
     { texte: ` ${n1 > 1 ? mots.verbePlusieurs : mots.verbeUn} ${jourRelatif(premier, aujourdhui)}` },
   ];
-  for (const [jour, k] of suite) morceaux.push({ texte: `, ${nombreEnLettres(k, mots.feminin)} ${jourRelatif(jour, aujourdhui)}` });
+  if (!premierJourSeul) for (const [jour, k] of suite) morceaux.push({ texte: `, ${nombreEnLettres(k, mots.feminin)} ${jourRelatif(jour, aujourdhui)}` });
   return morceaux;
 }
 
@@ -293,15 +300,22 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
   const c = d.chiffres;
   const phrases: Phrase[] = [];
 
+  const court = d.court === true;
   if (c.offresADecider > 0) {
     phrases.push([
-      ...parJours(c.offresADecider, d.joursADecider, d.jour, {
-        feminin: false,
-        un: "appel d'offres à décider",
-        plusieurs: "appels d'offres à décider",
-        verbeUn: "ferme",
-        verbePlusieurs: "ferment",
-      }),
+      ...parJours(
+        c.offresADecider,
+        d.joursADecider,
+        d.jour,
+        {
+          feminin: false,
+          un: court ? "appel d'offres" : "appel d'offres à décider",
+          plusieurs: court ? "appels d'offres" : "appels d'offres à décider",
+          verbeUn: "ferme",
+          verbePlusieurs: "ferment",
+        },
+        court,
+      ),
       { texte: "." },
     ]);
   }
@@ -309,7 +323,7 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
   const aRendre = c.offresGardeesARendre;
   if (aRendre > 0) {
     phrases.push([
-      ...parJours(aRendre, d.joursARendre, d.jour, { feminin: true, un: "offre", plusieurs: "offres", verbeUn: "est à rendre", verbePlusieurs: "sont à rendre" }),
+      ...parJours(aRendre, d.joursARendre, d.jour, { feminin: true, un: "offre", plusieurs: "offres", verbeUn: "est à rendre", verbePlusieurs: "sont à rendre" }, court),
       { texte: "." },
     ]);
   }
@@ -327,7 +341,8 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
 
   // Lot 13 : Nouveau se dit en notes (« Nouveau : 456 notés 5, … ») ; sans nombres par note, comme avant. Les arrivés du matin
   // ne sont pas dits ici : la ligne sous la date les dit, avec la phrase du développeur (phraseNouveautes, une seule source).
-  const enNotes = phraseNouveauEnNotes({ ...nombresNouveau(c), matin: 0 });
+  // En phrase courte, les notes de Nouveau restent dans le bloc Nouveau : seulement « N nouveaux chantiers sont à trier ».
+  const enNotes = court ? null : phraseNouveauEnNotes({ ...nombresNouveau(c), matin: 0 });
   if (enNotes) phrases.push(enNotes);
   else if (c.aTrier > 0) {
     const n = c.aTrier;
@@ -337,7 +352,7 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
     ]);
   }
 
-  const lettres = d.lettres ? phraseLettres(d.lettres) : null;
+  const lettres = d.lettres ? (court ? phraseLettresCourte(d.lettres) : phraseLettres(d.lettres)) : null;
   if (lettres) phrases.push([{ texte: lettres.fort, fort: true }, { texte: lettres.suite }]);
   if (!d.lettres && c.aRelire > 0) {
     const n = c.aRelire;
@@ -404,6 +419,13 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
   if (principales.length > 0 && principales.length < phrases.length) {
     const urgentes = phrases.filter((p) => p.secondaire && p.urgente);
     phrases.splice(0, phrases.length, ...principales, ...urgentes);
+  }
+
+  // Phrase courte : deux phrases au plus, ce qui presse d'abord (l'ordre ci-dessus) ; « N nouveaux chantiers » ne passe
+  // devant les lettres que s'il n'y a rien d'autre.
+  if (court && phrases.length > 2) {
+    const sansNouveau = phrases.filter((p) => !p.some((m) => /nouveaux? chantiers?/.test(m.texte)));
+    phrases.splice(0, phrases.length, ...(sansNouveau.length >= 2 ? sansNouveau : phrases).slice(0, 2));
   }
 
   let resultat: Phrase[];

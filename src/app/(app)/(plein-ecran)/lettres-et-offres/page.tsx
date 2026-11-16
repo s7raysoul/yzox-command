@@ -1,4 +1,4 @@
-import { FileText } from "lucide-react";
+import { FileText, Mail, MapPin, Phone } from "lucide-react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getChoix } from "@/companies/choix-serveur";
@@ -9,7 +9,10 @@ import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
 import { EtatVide } from "@/kit/etat-vide";
 import { Ligne } from "@/kit/ligne";
 import { lireLettresEtOffres } from "@/lettres/lecture";
-import { detailFamille, detailLigne, estFamille, lienLigne, parFamille, TITRES_FAMILLE, titreLigne } from "@/lettres/vos-lettres";
+import { commentPart, detailFamille, detailLigne, estFamille, lienLigne, parFamille, TITRES_FAMILLE, titreLigne } from "@/lettres/vos-lettres";
+import { Pastille } from "@/kit/pastille";
+
+const ICONES_CANAL = { email: Mail, courrier: MapPin, telephone: Phone } as const;
 
 // La liste courte d'une famille de « Vos lettres et offres » (lot 4) : ses lignes, la plus urgente d'abord, chacune menant à sa
 // lettre ou à son offre. La même lecture que la carte de l'accueil (lettres_et_offres), pour l'entreprise choisie en haut.
@@ -26,11 +29,13 @@ export default async function LettresEtOffresPage({ searchParams }: { searchPara
   const jour = todayZurich();
   const groupe = lues ? parFamille(lues).find((g) => g.famille === famille) : undefined;
   const lignes = groupe?.lignes ?? [];
+  // Un appel ne s'appelle pas « Lettre à relire » (G15).
+  const appels = famille === "lettres_a_relire" && lignes.length > 0 && lignes.every((l) => l.canal === "telephone");
   return (
     <>
       <EnTeteSousPage retour={{ href: "/", label: "Aujourd'hui" }} titre="Vos lettres et offres" />
       <div className="px-5 pt-2.5">
-        <h1 className="text-titre">{TITRES_FAMILLE[famille]}</h1>
+        <h1 className="text-titre">{appels ? (lignes.length > 1 ? "Appels à préparer" : "Appel à préparer") : TITRES_FAMILLE[famille]}</h1>
         {lignes.length > 0 && <p className="mt-1.5 text-[18px] leading-[1.4] font-medium">{`${lignes.length} · ${detailFamille(famille, lignes, jour)}`}</p>}
         <p className="mt-1.5 text-second text-encre-2">{choix ? `Pour ${choix.short}` : "Pour toutes vos entreprises"}</p>
       </div>
@@ -49,7 +54,22 @@ export default async function LettresEtOffresPage({ searchParams }: { searchPara
           <Carte className="[&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
             {lignes.map((l) => {
               const t = titreLigne(l);
-              return <Ligne key={l.draft_id} pastille={<FileText />} titre={t.titre} titreSurDeuxLignes sousTitre={detailLigne(famille, l, jour) || undefined} sousTitreEntier href={lienLigne(l)} fleche />;
+              // Une lettre à relire dit comment elle part, avec une icône et un mot (G15) : « À envoyer », « À poster », « À appeler ».
+              const part = famille === "lettres_a_relire" && l.kind !== "offre" ? commentPart(l.canal) : null;
+              const Icone = part ? ICONES_CANAL[part.sorte] : FileText;
+              return (
+                <Ligne
+                  key={l.draft_id}
+                  pastille={<Icone />}
+                  titre={t.titre}
+                  titreSurDeuxLignes
+                  sousTitre={detailLigne(famille, l, jour) || undefined}
+                  sousTitreEntier
+                  etat={part ? <Pastille ton={part.sorte === "telephone" ? "action" : "neutre"}>{part.mot}</Pastille> : undefined}
+                  href={lienLigne(l)}
+                  fleche
+                />
+              );
             })}
           </Carte>
         )}
