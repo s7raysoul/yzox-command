@@ -44,7 +44,7 @@ export default async function BordereauPage({ params }: { params: Promise<{ id: 
           estimateId={e.id}
           updatedAt={e.updated_at}
           total={e.total}
-          rows={postes.map((p) => ({ row: p.row, position: p.position, designation: p.designation, context: null, quantity: p.quantity, unit: p.unit, itemLabel: p.itemLabel, unitPrice: p.unitPrice, total: p.total, confidence: p.confidence, note: null, edited: p.edited }))}
+          rows={postes.map((p) => ({ cle: p.cle, row: p.row, position: p.position, designation: p.designation, context: null, quantity: p.quantity, unit: p.unit, itemLabel: p.itemLabel, unitPrice: p.unitPrice, total: p.total, confidence: p.confidence, note: null, edited: p.edited }))}
         />
       </fieldset>
     </>

@@ -1,4 +1,4 @@
-import { PLACEHOLDER_RE } from "@/offers/holes";
+import { passagesACompleter } from "@/offers/holes";
 
 // L'écran « La lettre » (lot 4) montre la lettre telle qu'elle partira, avec ses « [à compléter] » à toucher sur place. Ce
 // module pur découpe un texte en morceaux : du texte, et des passages à compléter qui portent leur rang dans le champ entier
@@ -7,9 +7,9 @@ import { PLACEHOLDER_RE } from "@/offers/holes";
 
 export type Morceau = { sorte: "texte"; texte: string } | { sorte: "trou"; jeton: string; rang: number };
 
-/** Les jetons « [à compléter …] » d'un texte, dans l'ordre, avec leur position (copie du motif global). */
+/** Les passages à compléter d'un texte, dans l'ordre, avec leur position (la règle de la base : passagesACompleter). */
 function jetons(texte: string) {
-  return [...texte.matchAll(new RegExp(PLACEHOLDER_RE.source, PLACEHOLDER_RE.flags))].map((m) => ({ jeton: m[0], at: m.index }));
+  return passagesACompleter(texte);
 }
 
 /**

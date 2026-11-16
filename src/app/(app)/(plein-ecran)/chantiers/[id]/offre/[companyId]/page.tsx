@@ -126,6 +126,7 @@ export default async function OffrePage({ params, searchParams }: Params) {
       : null;
   const ancienHref = `/projets/${id}/offre/${companyId}?retour=chantier${depuis ? `&depuis=${encodeURIComponent(depuis)}` : ""}`;
   const lignesTableau: EstimateRow[] = postes.map((p) => ({
+    cle: p.cle,
     row: p.row,
     position: p.position,
     designation: p.designation,
