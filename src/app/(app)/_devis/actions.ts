@@ -24,6 +24,8 @@ import type { PourCeDevis } from "@/quotes/pour-ce-devis";
 import { lirePrixDeLEntreprise, meilleursPrix, type PrixPropose } from "@/quotes/propositions-prix";
 import { abandonQuoteSend, confirmQuoteSent, resendQuote } from "@/quotes/send";
 import { preparerRelance } from "@/quotes/relance";
+import { confirmerReponse, envoyerReponse, marquerTraitee, preparerReponse } from "@/quotes/reponses";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { resolveQuoteSite } from "@/quotes/site";
 import { creerDevisVide, type DevisVide } from "@/quotes/vide";
 
@@ -262,4 +264,44 @@ export async function preparerLaRelance(quoteId: string): Promise<ResultatDevis 
   rafraichir(r.companyId, String(quoteId));
   revalidatePath("/a-valider");
   return { message: "Relance préparée : relisez-la, puis envoyez-la.", followUpId: r.followUpId };
+}
+
+// ——— Questions des clients (troisième vague) ———
+
+/** Prépare (ou change) la réponse à la question d'un client ; rien ne part. */
+export async function preparerLaReponse(messageId: string, texte: string): Promise<ResultatDevis & { replyId?: string }> {
+  const { supabase, user } = await requireUser();
+  const r = await preparerReponse(supabase, user.id, String(messageId), texte);
+  if ("error" in r) return { error: r.error };
+  rafraichir(r.companyId, r.quoteId);
+  return { message: "Réponse gardée.", replyId: r.replyId };
+}
+
+/**
+ * Envoie la réponse préparée, après le geste du patron, par le chemin protégé (réservation, refus des crochets). ÉTEINT
+ * tant que REPONSES_AUX_CLIENTS ne vaut pas « 1 » (accord du patron) : la réponse reste gardée, le refus le dit.
+ */
+export async function repondreAuClient(replyId: string): Promise<ResultatDevis> {
+  const { supabase, user } = await requireUser();
+  const r = await envoyerReponse(supabase, user.id, String(replyId));
+  revalidatePath("/");
+  return r;
+}
+
+/** « Oui, elle est partie » pour une réponse dont l'envoi n'a jamais été confirmé. */
+export async function confirmerLaReponse(replyId: string): Promise<ResultatDevis> {
+  const { supabase, user } = await requireUser();
+  const r = await confirmerReponse(supabase, user.id, String(replyId));
+  revalidatePath("/");
+  return r;
+}
+
+/** « Question traitée » : le patron a répondu autrement ; la question quitte les choses à faire. */
+export async function marquerQuestionTraitee(messageId: string): Promise<ResultatDevis> {
+  const { supabase, user } = await requireUser();
+  const r = await marquerTraitee(supabase, user.id, String(messageId));
+  if (r.error) return { error: r.error };
+  revalidatePath("/");
+  if (r.quoteId) revalidatePath(lienDuDevis(r.quoteId));
+  return { message: "Question notée comme traitée." };
 }
