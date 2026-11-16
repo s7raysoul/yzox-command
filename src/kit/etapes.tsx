@@ -45,7 +45,9 @@ export function RailEtapes({ nombres, choisie, lien, onChoisir, className }: Rai
             <span
               aria-hidden
               className={cn(
-                "grid size-12 place-items-center rounded-full border-3 border-carte text-lg font-extrabold [&_svg]:size-5 [&_svg]:stroke-2",
+                "grid size-12 place-items-center rounded-full border-3 border-carte font-extrabold [&_svg]:size-5 [&_svg]:stroke-2",
+                // Quatre chiffres (« 1317 » avis dans Nouveau, lot 13) tiennent dans le rond : un corps un peu plus petit.
+                nombre >= 1000 ? "text-[15px] tracking-tight" : "text-lg",
                 pris
                   ? plein
                     ? "bg-encre text-fond"

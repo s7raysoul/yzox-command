@@ -37,7 +37,7 @@ import { placerLignes } from "./places";
 import { avisPortee, entreprisesDuGeste, pourMessage, pourQui } from "./regle";
 import { texteSuiteGarde, type SuiteGarde } from "./suite-garde";
 import { texteApresReprise, texteConfirmation, texteSuppression, type Reprise } from "./reprise";
-import { raisonDe } from "./raison";
+import { entreprisesParNote, proposeesPourGarder, raisonDe } from "./raison";
 
 // Module commun des décisions (lot 3) : les gestes d'Aujourd'hui (cartes du téléphone et colonnes de l'ordinateur, rendues
 // toutes deux, une seule visible), de la liste des chantiers par étape (/chantiers) et de la page d'un chantier
@@ -118,6 +118,8 @@ type Contexte = {
   nomsLigne: (ids: readonly string[]) => string;
   /** Les entreprises que « Garder » coche d'office pour cette ligne (celles que la base coche). */
   cochees: (ligne: LigneChantier) => string[];
+  /** L'entreprise choisie en haut de l'écran (sa note se lit sur chaque ligne) ; null : toutes. */
+  idChoisie: string | null;
   /** L'erreur de la dernière décision de cette ligne (dite sur la ligne même). */
   erreurDe: (cle: string) => string | null;
 };
@@ -415,12 +417,17 @@ export function Decisions({
   const garder = useCallback<Contexte["garder"]>(
     (ligne, index, liste) => {
       if (!appuiPermis(ligne.cle)) return;
+      // « Toutes » (lot 13) : le panneau s'ouvre toujours, les entreprises notées 4 ou 5 cochées d'avance (aucune : rien n'est
+      // coché, il demande pour qui) ; chacune y est écrite avec sa note. Une entreprise choisie : gardé pour elle seule.
+      if (!idEntrepriseChoisie && ligne.notes.length > 0) {
+        return setAChanger({ mode: "garder", ligne, index, liste, coches: proposeesPourGarder(ligne, connues), avant: null });
+      }
       const ids = cochees(ligne);
       // Personne n'est coché d'office (cas rare) : on demande pour qui.
       if (ids.length === 0) return setAChanger({ mode: "garder", ligne, index, liste, coches: [], avant: null });
       garderPour(ligne, index, liste, ids);
     },
-    [appuiPermis, cochees, garderPour],
+    [appuiPermis, cochees, connues, garderPour, idEntrepriseChoisie],
   );
 
   const ecarter = useCallback<Contexte["ecarter"]>(
@@ -774,9 +781,10 @@ export function Decisions({
       noms,
       nomsLigne,
       cochees,
+      idChoisie: idEntrepriseChoisie,
       erreurDe: (cle) => erreurs.get(cle) ?? null,
     }),
-    [affichees, garder, ecarter, plusTardDirect, plusTardPossible, changer, enPlace, reprendre, reprises, mettreDeCote, noms, nomsLigne, cochees, erreurs],
+    [affichees, garder, ecarter, plusTardDirect, plusTardPossible, changer, enPlace, reprendre, reprises, mettreDeCote, noms, nomsLigne, cochees, idEntrepriseChoisie, erreurs],
   );
 
   const l = aEcarter?.ligne;
@@ -854,10 +862,11 @@ export function Decisions({
           setAChanger(null);
         }}
         titre={aChanger ? `Garder ${nomDe(aChanger.ligne)} pour` : "Garder pour"}
-        intro="Cochez les entreprises qui gardent ce chantier : chacune aura sa propre lettre, à son nom."
+        intro={introGarder(aChanger)}
       >
         <div className="flex flex-col gap-1">
-          {entreprises.map((e) => {
+          {/* Les mieux notées d'abord, chacune avec sa note (lot 13). */}
+          {entreprisesParNote(entreprises, aChanger?.ligne).map((e) => {
             const coche = Boolean(aChanger?.coches.includes(e.id));
             const raison = raisonDe(aChanger?.ligne, e.id, envoisEnSuspens);
             return (
@@ -1104,3 +1113,13 @@ function texteGarde(ligne: LigneChantier, noms: string, suite?: SuiteGarde | nul
   const apres = texteSuiteGarde(suite ?? (ligne.sorte === "appel_offres" ? "offre" : null));
   return `${nomDe(ligne)} gardé${noms ? ` pour ${noms}` : ""}.${apres ? ` ${apres}` : ""}`;
 }
+
+/** La phrase du panneau « Garder pour » : ce qui est coché d'avance, et pourquoi (lot 13 : les notes 4 et 5). */
+function introGarder(a: { mode: "changer" | "garder"; ligne: LigneChantier; coches: string[]; avant: unknown } | null): string {
+  const lettre = "Chacune aura sa propre lettre, à son nom.";
+  if (!a || a.mode === "changer" || a.ligne.notes.length === 0) return `Cochez les entreprises qui gardent ce chantier : ${lettre.charAt(0).toLowerCase()}${lettre.slice(1)}`;
+  return a.coches.length > 0
+    ? `Les entreprises notées 4 ou 5 sont cochées. ${lettre}`
+    : `Aucune entreprise n'est notée 4 ou 5 pour ce chantier : choisissez pour qui le garder. ${lettre}`;
+}
+

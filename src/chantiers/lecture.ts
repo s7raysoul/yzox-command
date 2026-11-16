@@ -49,7 +49,8 @@ export async function lirePage(
     liste = null,
     limite = LIGNES_PAR_PAGE,
     apres = 0,
-  }: { entreprises?: ChoixEntreprises; liste?: Liste | null; limite?: number; apres?: number } = {},
+    noteMin = null,
+  }: { entreprises?: ChoixEntreprises; liste?: Liste | null; limite?: number; apres?: number; noteMin?: number | null } = {},
 ): Promise<PageChantiers> {
   const parPage = Math.min(Math.max(0, Math.floor(limite)), LIGNES_MAX);
   const depart = Math.max(0, Math.floor(apres));
@@ -58,6 +59,8 @@ export async function lirePage(
     p_liste: liste ?? undefined,
     p_limite: parPage,
     p_apres: depart,
+    // Lot 13 : Nouveau sans les avis notés sous ce seuil (un avis sans note reste) ; null : tout.
+    p_note_min: noteMin ?? undefined,
   });
   if (error) throw new Error(`Lecture des chantiers impossible : ${error.message}`);
   const page = (data ?? {}) as { jour?: unknown; chiffres?: unknown; total?: unknown; lignes?: unknown; suite?: unknown };
@@ -83,6 +86,37 @@ export async function lirePage(
     lignes: (page.lignes as LigneBrute[]).map(lireLigne),
     suite: page.suite,
   };
+}
+
+/** Une liste sans les nombres du jour (p_chiffres = false) : une étape 2 à 5 ou hors du rail ne lit pas Nouveau. */
+export type ListeLue = { jour: string; liste: Liste; total: number; apres: number; lignes: LigneChantier[]; suite: boolean };
+
+/**
+ * Les lignes d'une liste seules, sans les nombres du jour : la base ne parcourt pas Nouveau pour une étape 2 à 5 (40 à 60 ms).
+ * Mêmes garde-fous que lirePage (une réponse coupée lève une erreur).
+ */
+export async function lireListe(
+  client: Client,
+  { entreprises, liste, limite = LIGNES_PAR_PAGE, apres = 0, noteMin = null }: { entreprises?: ChoixEntreprises; liste: Liste; limite?: number; apres?: number; noteMin?: number | null },
+): Promise<ListeLue> {
+  const parPage = Math.min(Math.max(0, Math.floor(limite)), LIGNES_MAX);
+  const depart = Math.max(0, Math.floor(apres));
+  const { data, error } = await client.rpc("chantiers_page", {
+    p_companies: companies(entreprises),
+    p_liste: liste,
+    p_limite: parPage,
+    p_apres: depart,
+    p_note_min: noteMin ?? undefined,
+    p_chiffres: false,
+  });
+  if (error) throw new Error(`Lecture des chantiers impossible : ${error.message}`);
+  const page = (data ?? {}) as { jour?: unknown; total?: unknown; lignes?: unknown; suite?: unknown };
+  if (typeof page.jour !== "string" || typeof page.total !== "number" || !Array.isArray(page.lignes) || typeof page.suite !== "boolean") {
+    throw new Error("Lecture des chantiers impossible : réponse incomplète.");
+  }
+  const attendues = Math.max(0, Math.min(parPage, page.total - depart));
+  if (page.lignes.length !== attendues) throw new Error(`Lecture des chantiers coupée : ${page.lignes.length} lignes reçues sur ${attendues} annoncées.`);
+  return { jour: page.jour, liste, total: page.total, apres: depart, lignes: (page.lignes as LigneBrute[]).map(lireLigne), suite: page.suite };
 }
 
 /** Les nombres du jour seuls (pastilles), pour un choix d'entreprises. */
@@ -213,40 +247,27 @@ export type ChantierLu = {
 };
 
 /**
- * La ligne d'un chantier (« p:<projet> ») : chantiers_rail dit dans quelle liste il est (une seule lecture, filtrée sur le
- * projet), puis chantiers_page lit cette liste jusqu'à la ligne (titre court, lots, entreprises concernées ne sont calculés
- * que là). Avec une entreprise choisie que le chantier ne concerne pas, la lecture se refait pour toutes les entreprises.
- * null : le chantier n'est sur aucune liste (projet inconnu, ou sorti des listes).
- *
- * À remplacer par une lecture directe quand chantiers_page saura viser un projet (demande faite à la base).
+ * La ligne d'un chantier (« p:<projet> »), lue directement (p_cle, lot 13 : une lecture, sans liste ni nombres). Avec une
+ * entreprise choisie que le chantier ne concerne pas, la lecture se refait pour toutes les entreprises. null : le chantier
+ * n'est sur aucune liste (projet inconnu, ou sorti des listes).
  */
 export async function lireChantier(client: Client, projectId: string, entreprises: ChoixEntreprises): Promise<ChantierLu | null> {
   const cle = `p:${projectId}`;
   const pour = async (choix: ChoixEntreprises): Promise<Omit<ChantierLu, "horsChoix"> | null> => {
-    const { data, error } = await client.rpc("chantiers_rail", { p_companies: companies(choix) }).eq("project_id", projectId).limit(1);
+    const { data, error } = await client.rpc("chantiers_page", { p_companies: companies(choix), p_cle: cle, p_chiffres: false });
     if (error) throw new Error(`Lecture du chantier impossible : ${error.message}`);
-    const brute = (data ?? [])[0] as unknown as LigneBrute | undefined;
+    const page = (data ?? {}) as { jour?: unknown; lignes?: unknown };
+    if (typeof page.jour !== "string" || !Array.isArray(page.lignes)) throw new Error("Lecture du chantier impossible : réponse incomplète.");
+    const brute = (page.lignes as LigneBrute[]).find((l) => l.cle === cle);
     if (!brute) return null;
-    const liste = (brute.etape ?? brute.hors_rail) as Liste | null;
+    const ligne = lireLigne(brute);
+    const liste = (ligne.etape ?? ligne.horsRail) as Liste | null;
     if (!liste) return null;
-    let apres = 0;
-    for (let tour = 0; tour < PAGES_MAX; tour++) {
-      const page = await lirePage(client, { entreprises: choix, liste, limite: LIGNES_MAX, apres });
-      const ligne = page.lignes.find((l) => l.cle === cle);
-      if (ligne) return { jour: page.jour, ligne, liste };
-      if (!page.suite) break;
-      apres += page.lignes.length;
-    }
-    // Pas trouvée dans sa liste (elle a bougé entre les deux lectures) : la ligne du rail, sans ce que seule la page rend.
-    return { jour: await jourDeLaBase(client, choix), ligne: lireLigne(brute), liste };
+    return { jour: page.jour, ligne, liste };
   };
   const choisie = await pour(entreprises);
   if (choisie) return { ...choisie, horsChoix: false };
   if (!entreprises || entreprises.length === 0) return null;
   const toutes = await pour(null);
   return toutes ? { ...toutes, horsChoix: true } : null;
-}
-
-async function jourDeLaBase(client: Client, entreprises: ChoixEntreprises) {
-  return (await lirePage(client, { entreprises, liste: "signe", limite: 0 })).jour;
 }

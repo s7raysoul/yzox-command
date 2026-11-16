@@ -29,8 +29,8 @@ function fauxClient(tables: Tables, avant?: (table: string, tables: Tables) => v
         return Promise.resolve({ data: { n: vises.length, deja: 0, brouillons_rendus: 0, chantiers: [P] }, error: null });
       }
       // Relecture du chantier (lireChantier) : il n'est sur aucune liste dans cette base en mémoire.
-      const r = { eq: () => r, limit: () => Promise.resolve({ data: [], error: null }) };
-      return r;
+      // Relecture directe du chantier (chantiers_page, p_cle) : il n'est sur aucune liste dans cette base en mémoire.
+      return Promise.resolve({ data: { jour: "2026-11-15", chiffres: null, lignes: [] }, error: null });
     },
     from(table: string) {
       const filtres: ((l: Ligne) => boolean)[] = [];

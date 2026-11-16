@@ -5,12 +5,13 @@ import { useRouter } from "next/navigation";
 import { Fragment, useState, useTransition } from "react";
 import { delaiCourt, ecartJours, jourMois, jourRelatif, lotsEnClair, motBlocage, MOTS_GROUPE, titreAffiche } from "@/chantiers/aujourdhui";
 import { lignesDevis, nomDevis } from "@/chantiers/chantiers";
-import type { LigneChantier } from "@/chantiers/rail";
+import type { LigneChantier, NoteCle } from "@/chantiers/rail";
 import { Bouton } from "@/kit/bouton";
 import { BoutonCarte, Carte, LienCarte } from "@/kit/carte";
 import { EtatVide } from "@/kit/etat-vide";
 import { Ligne } from "@/kit/ligne";
 import { LigneADecider } from "@/kit/ligne-a-decider";
+import { NoteChoisie, ResumeNotes } from "@/kit/notes";
 import { SousTitreGroupe, Tuile } from "@/kit/tuile";
 import { ICONES_A_FAIRE, titreBloquees, type AFaire } from "./cartes";
 import { useDecisions, type Groupe, type ListeDecidable } from "../../_decisions/decisions";
@@ -79,11 +80,17 @@ export function LignesADecider({
   avecDelai,
   surTuile = false,
   depuis = "accueil",
+  groupes = "echeance",
+  parNote = null,
 }: {
   jour: string;
   lignes: LigneChantier[];
   max: number | "toutes";
   liste: ListeDecidable;
+  /** Titres de groupe : par échéance (Aujourd'hui), ou par note (Nouveau, trié par note : « 456 avis notés 5 »). */
+  groupes?: "echeance" | "note";
+  /** Le nombre d'avis de chaque note (chiffres.nouveau_par_note), pour les titres de groupe par note. */
+  parNote?: Record<NoteCle, number> | null;
   /** Appels d'offres : le délai d'offre en gras à droite, et le lot quand il n'y a pas de titre court. */
   avecDelai: boolean;
   /** Ordinateur : chaque ligne sur une tuile grise, sans titres de groupe. */
@@ -91,9 +98,11 @@ export function LignesADecider({
   /** D'où l'on ouvre la page du chantier (son retour y mène) : « accueil », ou la liste « chantiers:nouveau ». */
   depuis?: string;
 }) {
-  const { affichees, garder, ecarter, nomsLigne, cochees, erreurDe } = useDecisions();
+  const { affichees, garder, ecarter, nomsLigne, cochees, erreurDe, idChoisie } = useDecisions();
   const vues = affichees(lignes, max, liste);
-  const echeances = vues.map(({ ligne }) => (avecDelai || surTuile ? null : echeanceDe(ligne, jour)));
+  const echeances = vues.map(({ ligne }) =>
+    groupes === "note" ? (surTuile ? null : titreNote(ligne.noteTri, parNote)) : avecDelai || surTuile ? null : echeanceDe(ligne, jour),
+  );
   return vues.map(({ ligne, enPlace }, index) => {
     const ech = echeances[index];
     const titreGroupe = ech && ech.texte !== echeances[index - 1]?.texte ? ech : null;
@@ -103,17 +112,31 @@ export function LignesADecider({
     const ao = ligne.sorte === "appel_offres";
     const delai = avecDelai || ao ? delaiCourt(ligne, jour) : null;
     const objetBrut = avecDelai || ao ? ligne.titreCourt?.trim() || lotsEnClair(ligne.lots) || ligne.titre : titreAffiche(ligne);
-    const objet = ao && !avecDelai ? `Appel d'offres : ${objetBrut ?? ""}` : objetBrut;
+    const objetTexte = ao && !avecDelai ? `Appel d'offres : ${objetBrut ?? ""}` : objetBrut;
+    // Repères du lot 13 : se termine bientôt (quand le délai n'est pas déjà dit à droite), arrivé ce matin.
+    const reperes = [ligne.nouveauDuMatin ? "Arrivé ce matin" : null, ligne.finProche && !delai ? "Se termine bientôt" : null].filter(Boolean);
+    const objet =
+      reperes.length > 0 ? (
+        <>
+          <span className="font-semibold text-presse">{reperes.join(" · ")}</span>
+          {objetTexte ? ` · ${objetTexte}` : null}
+        </>
+      ) : (
+        objetTexte
+      );
+    // La note de chaque entreprise (lot 13) : celle de l'entreprise choisie et sa raison ; avec « Toutes », les mieux notées.
+    const notes =
+      ligne.notes.length === 0 ? null : idChoisie ? <NoteChoisie note={ligne.notes.find((n) => n.entreprise === idChoisie) ?? null} /> : <ResumeNotes notes={ligne.notes} />;
     const corps = (
       <LigneADecider
         lieu={lieu}
         canton={ligne.canton}
         delai={delai ? { texte: delai, presse: avecDelai } : null}
         objet={objet}
-        entreprises={enPlace?.decision === "garde" ? (qui ? `Pour ${qui}` : null) : qui || null}
+        entreprises={enPlace?.decision === "garde" ? (qui ? `Pour ${qui}` : null) : (notes ?? (qui || null))}
         href={ligne.projectId ? `/chantiers/${ligne.projectId}?depuis=${depuis}` : undefined}
         ecarter={{ label: `Écarter ${lieu}`, onClick: () => ecarter(ligne, index, liste) }}
-        garder={{ label: `Garder ${lieu}${qui ? ` pour ${qui}` : ""}`, onClick: () => garder(ligne, index, liste) }}
+        garder={{ label: `Garder ${lieu}${qui && (idChoisie || ligne.notes.length === 0) ? ` pour ${qui}` : ""}`, onClick: () => garder(ligne, index, liste) }}
         decision={enPlace?.decision ?? null}
         enCours={enPlace?.enCours ?? false}
         apresDecision={enPlace?.decision === "garde" && enPlace.pile.length > 0 && !enPlace.enCours ? <Changer cle={ligne.cle} lieu={lieu} /> : undefined}
@@ -367,3 +390,11 @@ export function LectureImpossible({ titre, texte }: { titre: string; texte: stri
     </Carte>
   );
 }
+
+/** Titre de groupe d'une liste triée par note : « 456 avis notés 5 », « Pas encore notés ». */
+function titreNote(note: number | null, parNote: Record<NoteCle, number> | null): { texte: string; presse: boolean } {
+  if (note === null) return { texte: "Pas encore notés", presse: false };
+  const n = parNote?.[String(note) as NoteCle];
+  return { texte: n === undefined ? `Notés ${note}` : `${n} avis noté${n > 1 ? "s" : ""} ${note}`, presse: false };
+}
+

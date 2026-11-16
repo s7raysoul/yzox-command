@@ -70,6 +70,10 @@ function ligne(extra: Partial<LigneChantier> = {}, listes: Liste[] = ["nouveau"]
     entreprisesChantier: [],
     pertinenceMax: null,
     messageClient: null,
+    noteTri: null,
+    finProche: false,
+    nouveauDuMatin: false,
+    notes: [],
     ...extra,
   };
 }

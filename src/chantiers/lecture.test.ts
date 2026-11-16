@@ -89,6 +89,7 @@ test("lirePage : une lecture donne les nombres et les lignes de la liste", async
     p_liste: "devis_a_completer",
     p_limite: 300,
     p_apres: 0,
+    p_note_min: undefined,
   });
   assert.equal(page.jour, "2026-11-15", "le jour vient de la base");
   assert.equal(page.chiffres.devisACompleter, 1);
@@ -220,34 +221,30 @@ test("lireJusqua : 50 lignes demandées, une seule lecture qui dit s'il en reste
   assert.equal(page.suite, true);
 });
 
-test("lireChantier : la liste vient du rail, la ligne de chantiers_page ; hors du choix, relue pour toutes", async () => {
-  const brute = { ...LIGNE, cle: "p:p1", project_id: "p1", quote_id: null, etape: "garde", rang: 2, listes: ["garde"], sorte: "enquete" };
-  const page = { jour: "2026-11-15", chiffres: CHIFFRES, total: 1, apres: 0, suite: false, lignes: [{ ...brute, titre_court: "[Essai] Villa" }] };
-  const { client, appels } = clientPages([page], [brute]);
+test("lireChantier : une lecture directe par sa clé (p_cle, sans nombres) ; hors du choix, relue pour toutes", async () => {
+  const brute = { ...LIGNE, cle: "p:p1", project_id: "p1", quote_id: null, etape: "garde", rang: 2, listes: ["garde"], sorte: "enquete", titre_court: "[Essai] Villa" };
+  const appels: { fn: string; args: Record<string, unknown> }[] = [];
+  let tour = 0;
+  const client = {
+    rpc(fn: string, args: Record<string, unknown>) {
+      appels.push({ fn, args });
+      // Rien pour l'entreprise choisie au premier tour, puis trouvé pour toutes.
+      const lignes = args.p_companies && tour++ === 0 ? [] : [brute];
+      return Promise.resolve({ data: { jour: "2026-11-15", chiffres: null, lignes }, error: null });
+    },
+  } as unknown as SupabaseClient<Database>;
   const lu = await lireChantier(client, "p1", null);
   assert.equal(lu?.liste, "garde");
   assert.equal(lu?.ligne.titreCourt, "[Essai] Villa");
   assert.equal(lu?.horsChoix, false);
-  assert.deepEqual([appels[0].fn, appels[1].fn, appels[1].args.p_liste], ["chantiers_rail", "chantiers_page", "garde"]);
-
-  // Rien pour l'entreprise choisie, puis trouvé pour toutes.
-  let tour = 0;
-  const appels2: string[] = [];
-  const client2 = {
-    rpc(fn: string, args: Record<string, unknown>) {
-      appels2.push(`${fn}:${args.p_companies ? "choix" : "toutes"}`);
-      if (fn === "chantiers_rail") {
-        const data = tour++ === 0 ? [] : [brute];
-        const suite = { eq: () => suite, limit: () => Promise.resolve({ data, error: null }) };
-        return suite;
-      }
-      return Promise.resolve({ data: page, error: null });
-    },
-  } as unknown as SupabaseClient<Database>;
-  const hors = await lireChantier(client2, "p1", ["00000000-0000-4000-8000-0000000000e1"]);
+  assert.deepEqual(appels[0], { fn: "chantiers_page", args: { p_companies: undefined, p_cle: "p:p1", p_chiffres: false } });
+  appels.length = 0;
+  const hors = await lireChantier(client, "p1", ["00000000-0000-4000-8000-0000000000e1"]);
   assert.equal(hors?.horsChoix, true);
-  assert.deepEqual(appels2, ["chantiers_rail:choix", "chantiers_rail:toutes", "chantiers_page:toutes"]);
-
-  const { client: vide } = clientPages([page], []);
+  assert.deepEqual(
+    appels.map((a) => (a.args.p_companies ? "choix" : "toutes")),
+    ["choix", "toutes"],
+  );
+  const vide = { rpc: () => Promise.resolve({ data: { jour: "2026-11-15", chiffres: null, lignes: [] }, error: null }) } as unknown as SupabaseClient<Database>;
   assert.equal(await lireChantier(vide, "p1", null), null);
 });

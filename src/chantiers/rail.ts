@@ -144,6 +144,10 @@ export const LISTES = [
   "relances",
   "offres_gardees_a_rendre",
   "messages_clients",
+  // Lot 13 : avis encore à trier pour au moins une entreprise, fin proche (7 jours), arrivés à la collecte du matin.
+  "encore_a_trier",
+  "fin_proche",
+  "nouveaux_du_matin",
   ...ETAPES.map((e) => e.code),
   ...(Object.keys(HORS_RAIL) as HorsRail[]),
 ] as const;
@@ -228,9 +232,29 @@ export type LigneChantier = {
    * (instant ISO), et le devis à ouvrir (celui du plus ancien). Jamais le texte. Nul si aucun.
    */
   messageClient: { nombre: number; depuis: string; devisId: string } | null;
+  /** Note qui range la ligne (0 à 5 ; la meilleure des entreprises choisies) ; null : pas encore notée. */
+  noteTri: number | null;
+  /** Se termine bientôt (fin d'enquête ou délai d'offre dans les 7 jours). */
+  finProche: boolean;
+  /** Arrivé à la collecte du matin. */
+  nouveauDuMatin: boolean;
+  /** La note de chaque entreprise active (ordre des noms), avec sa raison en mots simples ; vide sur une ligne lue sans elle. */
+  notes: NoteEntreprise[];
 };
 
 /** Ligne brute de chantiers_rail (les types générés disent tout non nul : la fonction rend des nuls). */
+/** La note d'une entreprise pour un avis (barème du patron : 5 métier sûr ou lot officiel … 0 rien). */
+export type NoteEntreprise = {
+  entreprise: string;
+  nomCourt: string;
+  note: number | null;
+  raison: string | null;
+  horsZone: boolean;
+  /** L'entreprise n'est pas dans le choix de l'écran (montrée pour mémoire). */
+  horsChoix: boolean;
+  choisie: boolean;
+};
+
 export type LigneBrute = {
   cle: string;
   project_id: string | null;
@@ -292,6 +316,10 @@ export type LigneBrute = {
   messages_clients?: number | null;
   message_client_depuis?: string | null;
   message_client_devis?: string | null;
+  note_tri?: number | null;
+  fin_proche?: boolean | null;
+  nouveau_du_matin?: boolean | null;
+  notes?: unknown;
 };
 
 const CODES_ETAPES = new Set<string>(ETAPES.map((e) => e.code));
@@ -383,7 +411,35 @@ export function lireLigne(row: LigneBrute): LigneChantier {
       row.message_client === true
         ? lireMessageClient(row.messages_clients, row.message_client_depuis, row.message_client_devis)
         : null,
+    noteTri: lireNote(row.note_tri),
+    finProche: row.fin_proche === true,
+    nouveauDuMatin: row.nouveau_du_matin === true,
+    notes: lireNotes(row.notes),
   };
+}
+
+/** Une note de 0 à 5 ; null si absente ; autre chose : erreur (jamais devinée). */
+function lireNote(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 5) throw new Error(`chantiers_page : note abîmée « ${String(value)} »`);
+  return value;
+}
+
+function lireNotes(value: unknown): NoteEntreprise[] {
+  if (value === null || value === undefined) return [];
+  if (!Array.isArray(value)) throw new Error("chantiers_page : notes abîmées");
+  return value.map((n: Record<string, unknown>) => {
+    if (typeof n.entreprise !== "string" || typeof n.nom_court !== "string") throw new Error("chantiers_page : note sans entreprise");
+    return {
+      entreprise: n.entreprise,
+      nomCourt: n.nom_court,
+      note: lireNote(n.note),
+      raison: typeof n.raison === "string" && n.raison.trim() ? n.raison.trim() : null,
+      horsZone: n.hors_zone === true,
+      horsChoix: n.hors_choix === true,
+      choisie: n.choisie === true,
+    };
+  });
 }
 
 const STATUTS = new Set<string>(STATUTS_DEVIS);
@@ -508,7 +564,34 @@ export type ChiffresDuJour = {
   groupes: { groupe: Groupe; n: number; prochaineEcheance: string | null }[];
   etapes: Record<Etape, number>;
   horsRail: Record<HorsRail, number>;
+  /**
+   * Lot 13 : Nouveau réparti par note (« 5 » à « 0 ») et les avis sans note (leur somme = etapes.nouveau) ; null si la base ne
+   * les donne pas (lecture d'avant le lot 13 : l'écran ne les invente pas).
+   */
+  nouveauParNote: Record<NoteCle, number> | null;
+  nouveauSansNote: number;
+  /** Se terminent dans les 7 jours ; arrivés à la collecte du matin (et leur répartition par note). */
+  finProche: number;
+  nouveauxDuMatin: number;
+  nouveauxDuMatinParNote: Record<NoteCle, number> | null;
+  /** Le filtre de note appliqué à la lecture (null : tout). */
+  noteMin: number | null;
+  /** Instant de la collecte complète du matin, ou null. */
+  derniereCollecte: string | null;
 };
+
+export const NOTES = ["5", "4", "3", "2", "1", "0"] as const;
+export type NoteCle = (typeof NOTES)[number];
+
+function parNote(value: unknown, what: string): Record<NoteCle, number> | null {
+  if (value === null || value === undefined) return null;
+  const o = value as Record<string, unknown>;
+  return Object.fromEntries(NOTES.map((n) => [n, entier(o[n], `${what}.${n}`)])) as Record<NoteCle, number>;
+}
+
+function entierOuZero(value: unknown, what: string): number {
+  return value === null || value === undefined ? 0 : entier(value, what);
+}
 
 function entier(value: unknown, what: string): number {
   if (typeof value !== "number" || !Number.isInteger(value) || value < 0) throw new Error(`chantiers_page : ${what} manquant`);
@@ -557,6 +640,13 @@ export function lireChiffres(json: unknown): ChiffresDuJour {
     horsRail: Object.fromEntries(
       (Object.keys(HORS_RAIL) as HorsRail[]).map((h) => [h, entier(hors[h], `hors_rail.${h}`)]),
     ) as Record<HorsRail, number>,
+    nouveauParNote: parNote(o.nouveau_par_note, "nouveau_par_note"),
+    nouveauSansNote: entierOuZero(o.nouveau_sans_note, "nouveau_sans_note"),
+    finProche: entierOuZero(o.fin_proche, "fin_proche"),
+    nouveauxDuMatin: entierOuZero(o.nouveaux_du_matin, "nouveaux_du_matin"),
+    nouveauxDuMatinParNote: parNote(o.nouveaux_du_matin_par_note, "nouveaux_du_matin_par_note"),
+    noteMin: o.note_min === null || o.note_min === undefined ? null : entier(o.note_min, "note_min"),
+    derniereCollecte: instantOuNul(o.derniere_collecte, "derniere_collecte"),
   };
 }
 

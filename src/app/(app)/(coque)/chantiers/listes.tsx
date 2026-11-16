@@ -7,18 +7,18 @@ import { actionGarde, aRendre, bannieresGarde, echeanceLigne, etatContacte, beso
 import { texteEnvoi } from "@/offers/texte-envoi";
 import type { EtatsEnvoi } from "@/chantiers/envois-suspens";
 import { majuscule, montantProvisoire, titreAffiche } from "@/chantiers/aujourdhui";
-import { appartient, type Etape, type LigneChantier } from "@/chantiers/rail";
+import { appartient, type Etape, type LigneChantier, type NoteCle } from "@/chantiers/rail";
 import { formatChf } from "@/offers/outcomes";
 import { Bouton } from "@/kit/bouton";
 import { cn } from "@/kit/cn";
-import { BoutonCarte, Carte } from "@/kit/carte";
+import { BoutonCarte, Carte, LienCarte } from "@/kit/carte";
 import { OptionLien, Panneau } from "@/kit/panneau";
 import { LigneSuivi, type LigneSuiviProps } from "@/kit/ligne-suivi";
 import { RailEtapes } from "@/kit/etapes";
 import { useDepliee } from "@/kit/memoire-liste";
-import { useDecisions, type Groupe } from "../../_decisions/decisions";
+import { useDecisions } from "../../_decisions/decisions";
 import type { Reprise } from "../../_decisions/reprise";
-import { LigneEnBloc, LignesADecider } from "../_aujourdhui/a-trier";
+import { LignesADecider } from "../_aujourdhui/a-trier";
 
 // Listes de la page Chantiers (lot 3), rendues dans le fournisseur des décisions : Nouveau (les mêmes lignes et les mêmes
 // gestes qu'Aujourd'hui), Gardé à Signé (une ligne qui dit ce qui est prêt ou ce qui bloque), et les listes hors des étapes
@@ -65,11 +65,6 @@ export function proprietesSuivi(l: LigneChantier, etape: Etape, jour: string, no
   }
 }
 
-/** Chantiers à trier pas encore montrés : ceux de la lecture, moins les lignes décidées restées en place et celles montrées. */
-function resteATrier(aTrier: readonly LigneChantier[], vues: readonly { ligne: LigneChantier; enPlace: unknown }[]) {
-  const posees = new Set(vues.filter((v) => v.enPlace).map((v) => v.ligne.cle));
-  return Math.max(0, aTrier.filter((l) => !posees.has(l.cle)).length - vues.filter((v) => !v.enPlace).length);
-}
 
 /** Lignes d'une étape suivie (Gardé à Signé), par paquets de 20. */
 export function LignesSuivies({
@@ -225,81 +220,59 @@ export function RailChantiers({
   return <RailEtapes nombres={ajustes} choisie={choisie} lien={(i) => liens[i]} className={className} />;
 }
 
+/** « Voir la suite » d'une liste lue par pages dans l'adresse (?n=) : le nombre qui reste, jamais un nombre inventé. */
+export type SuiteNouveau = { href: string; reste: number } | null;
+
 /**
- * Nouveau, au téléphone : les appels d'offres à décider (tous), puis les chantiers à trier (par paquets de 20), avec les gestes
- * d'Aujourd'hui, puis la ligne des chantiers à mettre de côté en bloc. Les nombres des cartes sont ceux de la lecture.
+ * Nouveau (lot 13 : tout montré, trié par note), au téléphone : tous les avis, les mieux notés d'abord, avec un titre par note
+ * (« 456 avis notés 5 ») et la note de chaque entreprise sur chaque ligne ; ✕ ✓ comme partout. Lu par pages de 50 dans
+ * l'adresse (« Voir la suite » : ?n=), ce qui garde la liste dépliée et sa position au retour d'un chantier. Le compteur de
+ * la carte est le nombre d'avis de la liste (filtre compris).
  */
 export function ListeNouveau({
   jour,
-  aDecider,
-  aTrier,
-  nombreADecider,
-  nombreATrier,
-  groupes,
+  lignes,
+  total,
+  parNote,
+  suite,
   vide,
 }: {
   jour: string;
-  aDecider: LigneChantier[];
-  aTrier: LigneChantier[];
-  nombreADecider: number;
-  nombreATrier: number;
-  groupes: Groupe[];
-  /** Ce qui s'affiche quand il n'y a plus rien (ni ligne relue, ni ligne décidée restée en place). */
+  lignes: LigneChantier[];
+  total: number;
+  parNote: Record<NoteCle, number> | null;
+  suite: SuiteNouveau;
   vide: React.ReactNode;
 }) {
-  const { affichees } = useDecisions();
-  const [montrees, voirLaSuite] = useDepliee("a-trier", PAQUET);
-  const vues = affichees(aTrier, montrees, "trier");
-  const reste = resteATrier(aTrier, vues);
-  // Une ligne décidée reste à sa place tant que son message est là, même si la liste relue est vide.
-  const decider = affichees(aDecider, "toutes", "decider");
-  // Les nombres des cartes : ceux de la lecture, moins les lignes décidées encore tenues à leur place (elles ne comptent plus).
-  const { tenues } = useDecisions();
-  const compteDecider = nombreADecider - aDecider.filter((l) => tenues.has(l.cle)).length;
-  const compteTrier = nombreATrier - aTrier.filter((l) => tenues.has(l.cle)).length;
-  if (nombreADecider === 0 && nombreATrier === 0 && decider.length === 0 && vues.length === 0 && groupes.length === 0) return vide;
+  const { affichees, tenues } = useDecisions();
+  const vues = affichees(lignes, "toutes", "trier");
+  if (total === 0 && vues.length === 0) return vide;
+  const compte = total - lignes.filter((l) => tenues.has(l.cle)).length;
   return (
-    <>
-      {(nombreADecider > 0 || decider.length > 0) && (
-        <Carte ton="presse" titre="Appels d'offres qui ferment bientôt" compteur={compteDecider}>
-          <LignesADecider jour={jour} lignes={aDecider} max="toutes" liste="decider" avecDelai depuis="chantiers:nouveau" />
-        </Carte>
+    <Carte titre="Nouveau" compteur={compte}>
+      <LignesADecider jour={jour} lignes={lignes} max="toutes" liste="trier" avecDelai={false} groupes="note" parNote={parNote} depuis="chantiers:nouveau" />
+      {suite && (
+        <LienCarte href={suite.href} replace scroll={false}>
+          {suite.reste > PAQUET_NOUVEAU ? `Voir la suite (${PAQUET_NOUVEAU} de plus sur ${suite.reste})` : texteSuite(suite.reste)}
+        </LienCarte>
       )}
-      {(nombreATrier > 0 || vues.length > 0 || groupes.length > 0) && (
-        <Carte titre="À trier" compteur={compteTrier}>
-          <LignesADecider jour={jour} lignes={aTrier} max={montrees} liste="trier" avecDelai={false} depuis="chantiers:nouveau" />
-          {reste > 0 && <BoutonCarte onClick={voirLaSuite}>{texteSuite(reste)}</BoutonCarte>}
-          {nombreATrier === 0 && vues.length === 0 && <p className="px-[18px] pt-1 pb-2 text-courant text-encre-2">Tout est trié un par un.</p>}
-          <LigneEnBloc groupes={groupes} />
-        </Carte>
-      )}
-    </>
+    </Carte>
   );
 }
 
-/** Colonne Nouveau de l'ordinateur : les mêmes listes, sur des tuiles. */
-export function ColonneNouveau({ jour, aDecider, aTrier, groupes }: { jour: string; aDecider: LigneChantier[]; aTrier: LigneChantier[]; groupes: Groupe[] }) {
-  const { affichees } = useDecisions();
-  const [montrees, voirLaSuite] = useDepliee("a-trier:colonne", PAQUET);
-  const vues = affichees(aTrier, montrees, "trier");
-  const reste = resteATrier(aTrier, vues);
-  const decider = affichees(aDecider, "toutes", "decider");
+/** Avis ajoutés à chaque « Voir la suite » de Nouveau. */
+const PAQUET_NOUVEAU = 50;
+
+/** Colonne Nouveau de l'ordinateur : les mêmes avis, sur des tuiles, avec la même suite. */
+export function ColonneNouveau({ jour, lignes, suite }: { jour: string; lignes: LigneChantier[]; suite: SuiteNouveau }) {
   return (
     <>
-      {decider.length > 0 && (
-        <>
-          <p className="px-1.5 pt-1 text-second font-bold text-presse">Appels d&apos;offres qui ferment bientôt</p>
-          <LignesADecider jour={jour} lignes={aDecider} max="toutes" liste="decider" avecDelai surTuile depuis="chantiers:nouveau" />
-        </>
+      <LignesADecider jour={jour} lignes={lignes} max="toutes" liste="trier" avecDelai={false} surTuile groupes="note" depuis="chantiers:nouveau" />
+      {suite && (
+        <LienCarte href={suite.href} replace scroll={false} className="min-h-12 justify-start px-1.5 text-[15px]">
+          {suite.reste > PAQUET_NOUVEAU ? `Voir la suite (${PAQUET_NOUVEAU} de plus)` : texteSuite(suite.reste)}
+        </LienCarte>
       )}
-      {vues.length > 0 && decider.length > 0 && <p className="px-1.5 pt-2 text-second font-bold text-encre-2">À trier</p>}
-      <LignesADecider jour={jour} lignes={aTrier} max={montrees} liste="trier" avecDelai={false} surTuile depuis="chantiers:nouveau" />
-      {reste > 0 && (
-        <BoutonCarte onClick={voirLaSuite} className="min-h-12 justify-start px-1.5 text-[15px]">
-          {texteSuite(reste)}
-        </BoutonCarte>
-      )}
-      <LigneEnBloc groupes={groupes} surTuile />
     </>
   );
 }
