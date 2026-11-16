@@ -76,8 +76,8 @@ export async function runEstimate(
   // La réservation : celle posée avant le départ de la tâche, ou la nôtre. Un autre chiffrage en cours : rien n'est touché.
   let reservation: Reservation;
   if (reserveLe) {
-    const { data: e } = await admin.from("estimates").select("id, status, updated_at").eq("project_id", projectId).eq("company_id", companyId).maybeSingle();
-    if (!e || e.status !== "processing" || e.updated_at !== reserveLe) {
+    const { data: e } = await admin.from("estimates").select("id, status, reserve_le").eq("project_id", projectId).eq("company_id", companyId).maybeSingle();
+    if (!e || e.status !== "processing" || e.reserve_le !== reserveLe) {
       await retirerLeDepot();
       return { skipped: "Ce chiffrage a été remplacé par un autre : rien n'est changé." };
     }
@@ -100,7 +100,7 @@ export async function runEstimate(
       .from("estimates")
       .update({ status: precedent ? "done" : "error", error: precedent ? `${DERNIER_ECHEC}${message}` : message })
       .eq("id", estimateId)
-      .eq("updated_at", reservation.reserveLe);
+      .eq("reserve_le", reservation.reserveLe);
   };
 
   try {
@@ -174,7 +174,7 @@ export async function runEstimate(
         created_by: userId,
       })
       .eq("id", estimateId)
-      .eq("updated_at", reservation.reserveLe)
+      .eq("reserve_le", reservation.reserveLe)
       .select("id");
     if (saveError) throw new Error(saveError.code === "55000" ? OFFRE_DEPOSEE_CHIFFRAGE : "Enregistrement du chiffrage impossible.");
     if (!ecrit?.length) return { skipped: "Ce chiffrage a été remplacé par un autre : rien n'est changé." };

@@ -14,22 +14,38 @@ export const CHIFFRAGE_EN_COURS = "Un chiffrage est déjà en cours pour cette e
 const OFFRE_DEPOSEE = "L'offre est déposée : son chiffrage ne se modifie plus.";
 const DELAI_PASSE = "Le délai d'offre est passé : le chiffrage ne se relance plus.";
 
-/**
- * Le délai après lequel la base tient un chiffrage resté « en cours » pour bloqué (chiffrage_reserver : 15 minutes). Copié ici
- * seulement pour le dire à l'écran (etatDuChiffrage) ; c'est la base qui décide de la réservation.
- */
-export const DELAI_DE_LA_BASE_MS = 15 * 60_000;
-
-/** La réservation : le chiffrage, la date posée par la réservation, et son état d'avant (null : il n'existait pas). */
+/** La réservation : le chiffrage, la marque posée par la réservation (reserve_le), et son état d'avant (null : il n'existait pas). */
 export type Reservation = { estimateId: string; reserveLe: string; avant: { status: string; error: string | null } | null };
 
 /**
- * L'état d'un chiffrage pour l'écran : en cours ; bloqué (resté « en cours » au-delà du délai de la base : « Chiffrage bloqué :
- * relancez-le. ») ; terminé ; terminé mais le dernier chiffrage a échoué (l'ancien reste utilisable, error dit l'échec) ; erreur.
+ * Le délai après lequel la base tient un chiffrage resté « en cours » pour bloqué, lu dans la base (chiffrage_delai(), migration
+ * 20261116220000 : le seul délai, jamais recopié ici), en millisecondes ; null si la lecture manque (rien n'est dit « bloqué »).
+ */
+export async function lireDelaiDuChiffrage(client: Client): Promise<number | null> {
+  const { data, error } = await client.rpc("chiffrage_delai");
+  if (error || typeof data !== "string") return null;
+  return intervalleEnMs(data);
+}
+
+/** Un intervalle de Postgres (« 00:15:00 », « 1 day 02:00:00 », « 00:00:30.5 ») en millisecondes ; null s'il ne se lit pas. */
+export function intervalleEnMs(t: string): number | null {
+  const m = /^(?:(\d+) days? )?(\d+):(\d{2}):(\d{2}(?:\.\d+)?)$/.exec(t.trim());
+  if (!m) return null;
+  return ((Number(m[1] ?? 0) * 24 + Number(m[2])) * 3600 + Number(m[3]) * 60 + Number(m[4])) * 1000;
+}
+
+/**
+ * L'état d'un chiffrage pour l'écran : en cours ; bloqué (resté « en cours » au-delà du délai de la base, compté depuis sa
+ * réservation : « Chiffrage bloqué : relancez-le. ») ; terminé ; terminé mais le dernier chiffrage a échoué (l'ancien reste
+ * utilisable, error dit l'échec) ; erreur. delaiMs : lireDelaiDuChiffrage (null : jamais « bloqué »).
  */
 export type EtatDuChiffrage = "en_cours" | "bloque" | "termine" | "termine_dernier_echec" | "erreur";
-export function etatDuChiffrage(e: { status: string; error?: string | null; updated_at: string }, maintenant = Date.now()): EtatDuChiffrage {
-  if (e.status === "processing") return maintenant - Date.parse(e.updated_at) < DELAI_DE_LA_BASE_MS ? "en_cours" : "bloque";
+export function etatDuChiffrage(
+  e: { status: string; error?: string | null; updated_at: string; reserve_le?: string | null },
+  delaiMs: number | null,
+  maintenant = Date.now(),
+): EtatDuChiffrage {
+  if (e.status === "processing") return delaiMs !== null && maintenant - Date.parse(e.reserve_le ?? e.updated_at) >= delaiMs ? "bloque" : "en_cours";
   if (e.status === "done") return e.error ? "termine_dernier_echec" : "termine";
   return "erreur";
 }
@@ -67,10 +83,11 @@ export function texteDuDernierEchec(e: { status: string; error?: string | null; 
 
 /** Le texte de l'écran pour un chiffrage : en cours, bloqué, ou terminé après un échec (texteDuDernierEchec) ; null sinon. */
 export function texteDuChiffrage(
-  e: { status: string; error?: string | null; updated_at: string; file_name?: string | null; lue_le?: string | null; lecture?: unknown },
+  e: { status: string; error?: string | null; updated_at: string; reserve_le?: string | null; file_name?: string | null; lue_le?: string | null; lecture?: unknown },
+  delaiMs: number | null,
   maintenant = Date.now(),
 ): string | null {
-  const etat = etatDuChiffrage(e, maintenant);
+  const etat = etatDuChiffrage(e, delaiMs, maintenant);
   if (etat === "termine_dernier_echec") return texteDuDernierEchec(e);
   if (etat === "erreur") return e.error?.trim() ? `Échec du chiffrage : ${e.error.trim()}` : "Échec du chiffrage : relancez-le.";
   return TEXTE_ETAT[etat] ?? null;
@@ -96,9 +113,10 @@ export async function reserverChiffrage(client: Client, projectId: string, compa
     if (projet?.offer_deadline && Date.parse(projet.offer_deadline) <= Date.now()) return { error: DELAI_PASSE };
     return { error: CHIFFRAGE_EN_COURS };
   }
-  const { data: e } = await client.from("estimates").select("id, status, updated_at").eq("project_id", projectId).eq("company_id", companyId).maybeSingle();
-  if (!e || e.status !== "processing") return { error: CHIFFRAGE_EN_COURS };
-  return { estimateId: e.id, reserveLe: e.updated_at, avant: avant ? { status: avant.status, error: avant.error } : null };
+  // La marque de la réservation : reserve_le, posée par la base (20261116220000) ; les écritures de la tâche ne valent que sur elle.
+  const { data: e } = await client.from("estimates").select("id, status, reserve_le").eq("project_id", projectId).eq("company_id", companyId).maybeSingle();
+  if (!e || e.status !== "processing" || !e.reserve_le) return { error: CHIFFRAGE_EN_COURS };
+  return { estimateId: e.id, reserveLe: e.reserve_le, avant: avant ? { status: avant.status, error: avant.error } : null };
 }
 
 /**
@@ -109,5 +127,5 @@ export async function reserverChiffrage(client: Client, projectId: string, compa
 export async function rendreLaReservation(client: Client, r: Reservation, message: string) {
   // Un chiffrage d'avant resté bloqué « en cours » ne le redevient pas : il dit l'échec.
   const etat = r.avant && r.avant.status !== "processing" ? r.avant : { status: "error", error: message };
-  await client.from("estimates").update(etat).eq("id", r.estimateId).eq("updated_at", r.reserveLe).eq("status", "processing");
+  await client.from("estimates").update(etat).eq("id", r.estimateId).eq("reserve_le", r.reserveLe).eq("status", "processing");
 }

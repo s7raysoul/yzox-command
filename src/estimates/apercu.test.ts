@@ -415,3 +415,17 @@ test("M4 : une colonne « Pose » ou « MO » juste après le prix : une alerte 
   const sans = await remplir(F(rows));
   assert.ok(!sans.apercu.feuilles[0].douteux.some((d) => /suit le prix/.test(d)));
 });
+
+test("M-5 : l'alerte « Pose / MO » regarde aussi la sous-ligne d'en-tête (au-dessus du prix ou de la colonne suivante)", async () => {
+  let rows = H(1, ["Pos.", "Désignation", "Quantité", "Unité", "Prix unitaire", "Remarque", "Montant"]);
+  for (let r = 2; r <= 3; r++) rows += posteF(r, formule(`G${r}`, `C${r}*E${r}`));
+  const { postes, lecture } = await lire(F(rows));
+  assert.ok(!apercuBordereau(lecture, postes).feuilles[0].douteux.some((d) => /deux prix par poste/.test(d)), "« Remarque » : rien");
+  // Une sous-ligne « Pose » lue sous l'en-tête (une lecture qui l'a gardée sans refuser la feuille) : l'alerte le dit.
+  for (const [lettre, mot] of [["F", "Pose"], ["E", "MO"]] as const) {
+    const avec = structuredClone(lecture);
+    avec.feuilles[0].entete = { ...avec.feuilles[0].entete!, sousLigne: [{ lettre, entete: mot }], ligneSousLigne: 2 };
+    const f = apercuBordereau(avec, postes).feuilles[0];
+    assert.ok(f.douteux.includes(`la sous-ligne d'en-tête dit « ${mot} » au-dessus du prix : vérifiez qu'il n'y a pas deux prix par poste.`), JSON.stringify(f.douteux));
+  }
+});

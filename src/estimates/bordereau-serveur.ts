@@ -20,7 +20,7 @@ import {
 import { lectureDuChiffrage, type EstimatePosition } from "./positions";
 import { remplirBordereau, type BordereauRempli } from "./remplir";
 import { OFFRE_DEPOSEE_CHIFFRAGE, offreDeposee } from "./run";
-import { etatDuChiffrage, texteDuDernierEchec, dateDuChiffrageReussi, type EtatDuChiffrage } from "./reservation";
+import { dateDuChiffrageReussi, etatDuChiffrage, lireDelaiDuChiffrage, texteDuDernierEchec, type EtatDuChiffrage } from "./reservation";
 import { SERIES_BUCKET, chiffrerLesOffres, choisirLaSerie, lireSerieRetenue, type Lancement } from "./series";
 
 // Le bordereau côté serveur (lot 4) : l'aperçu d'un chiffrage, la réponse du patron feuille par feuille, gardée avec le
@@ -43,6 +43,7 @@ type ChiffrageLu = {
   serie_id: string | null;
   source?: string | null;
   error?: string | null;
+  reserve_le?: string | null;
   file_name?: string | null;
   updated_at: string;
 };
@@ -121,9 +122,10 @@ export type EtatDuBordereau = {
 };
 
 async function etatDuBordereau(admin: Client, c: ChiffrageLu): Promise<EtatDuBordereau> {
-  const [{ data: chiffree }, retenue] = await Promise.all([
+  const [{ data: chiffree }, retenue, delaiMs] = await Promise.all([
     c.serie_id ? admin.from("dossier_series").select("id, name, deposee_le, project_id").eq("id", c.serie_id).maybeSingle() : Promise.resolve({ data: null }),
     lireSerieRetenue(admin, c.project_id),
+    lireDelaiDuChiffrage(admin),
   ]);
   const serieChiffree =
     chiffree && chiffree.project_id === c.project_id
@@ -139,7 +141,7 @@ async function etatDuBordereau(admin: Client, c: ChiffrageLu): Promise<EtatDuBor
         ? retenue.refus
         : null;
   return {
-    etat: etatDuChiffrage({ status: c.status, error: c.error ?? null, updated_at: c.updated_at }),
+    etat: etatDuChiffrage({ status: c.status, error: c.error ?? null, updated_at: c.updated_at, reserve_le: c.reserve_le ?? null }, delaiMs),
     dernierEchec: texteDuDernierEchec({ status: c.status, error: c.error ?? null, file_name: c.file_name ?? null, lecture: c.lecture }),
     serieChiffree,
     serieRetenue,

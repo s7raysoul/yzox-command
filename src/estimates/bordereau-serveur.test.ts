@@ -20,6 +20,8 @@ function fauxClient(tables: Record<string, Ligne[]>, fichiers: Record<string, Ui
     // (YZ003) ou pas prêt ; une réponse par feuille, la dernière remplace ; une autre empreinte ou une autre lecture repart de
     // zéro ; la date du chiffrage ne change pas.
     rpc: async (nom: string, a: { p_estimate: string; p_feuille: number; p_reponse: string; p_empreinte: string; p_lu: string }) => {
+      // Le délai de la base (chiffrage_delai, 20261116220000).
+      if (nom === "chiffrage_delai") return { data: "00:15:00", error: null };
       assert.equal(nom, "bordereau_confirmer");
       const e = (tables.estimates ?? []).find((x) => x.id === a.p_estimate);
       if (!e) return { data: null, error: { code: "P0002", message: "chiffrage introuvable" } };

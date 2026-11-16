@@ -167,12 +167,18 @@ const rangDeLettre = (lettre: string) => [...lettre.toUpperCase()].reduce((n, c)
 /** « Pose », « MO », « Main-d'œuvre » : une colonne de second prix par poste, juste après le prix. */
 const SECOND_PRIX = /^(pose|mo|m\.\s?o\.?|main[\s-]*d['’]?\s*(œ|oe)uvre)$/i;
 
-/** L'en-tête qui suit la colonne du prix, s'il dit un second prix (« Pose », « MO ») : la phrase d'alerte, sinon null. */
-function secondPrixApres(prix: ColonneLue | null, entetes: readonly ColonneLue[]): string | null {
+/**
+ * L'en-tête qui suit la colonne du prix, ou la sous-ligne d'en-tête au-dessus de la colonne du prix ou de la suivante, s'il dit
+ * un second prix (« Pose », « MO ») : la phrase d'alerte, sinon null.
+ */
+function secondPrixApres(prix: ColonneLue | null, entetes: readonly ColonneLue[], sousLigne: readonly ColonneLue[] = []): string | null {
   if (!prix) return null;
-  const suivante = entetes.find((e) => rangDeLettre(e.lettre) === rangDeLettre(prix.lettre) + 1);
-  const t = suivante?.entete.trim().replace(/\s+/g, " ") ?? "";
-  return SECOND_PRIX.test(t) ? `une colonne « ${t} » suit le prix : vérifiez qu'il n'y a pas deux prix par poste.` : null;
+  const rang = rangDeLettre(prix.lettre);
+  const texteDe = (c: ColonneLue | undefined) => c?.entete.trim().replace(/\s+/g, " ") ?? "";
+  const enTete = texteDe(entetes.find((e) => rangDeLettre(e.lettre) === rang + 1));
+  if (SECOND_PRIX.test(enTete)) return `une colonne « ${enTete} » suit le prix : vérifiez qu'il n'y a pas deux prix par poste.`;
+  const dessous = sousLigne.map(texteDe).find((t, i) => SECOND_PRIX.test(t) && [rang, rang + 1].includes(rangDeLettre(sousLigne[i].lettre)));
+  return dessous ? `la sous-ligne d'en-tête dit « ${dessous} » au-dessus du prix : vérifiez qu'il n'y a pas deux prix par poste.` : null;
 }
 
 /** Ce qui est douteux sur une feuille lue, d'après ses postes et ses lignes non chiffrées. */
@@ -273,7 +279,7 @@ export function apercuBordereau(lecture: LectureBordereau, postes: readonly Esti
         ? [
             ...douteuxDe(siens, nonLus, f.douteux ?? [], f.montants ?? null, c?.prix?.entete ?? null),
             // Le oui reste possible : seulement une alerte (« Prix unitaire | Pose | Montant », « P.U. | MO | Total »).
-            ...(f.remplissable === true ? [secondPrixApres(c?.prix ?? null, f.entete?.textes ?? [])].filter((x): x is string => x !== null) : []),
+            ...(f.remplissable === true ? [secondPrixApres(c?.prix ?? null, f.entete?.textes ?? [], f.entete?.sousLigne ?? [])].filter((x): x is string => x !== null) : []),
           ]
         : [],
     };
