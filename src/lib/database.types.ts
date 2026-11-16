@@ -1404,7 +1404,7 @@ isOneToOne: true
 { Args: { "p_companies"?: (string)[],"p_depuis"?: string,"p_note_min"?: number }; Returns: Json
                            },
 "chantiers_page":
-{ Args: { "p_apres"?: number,"p_chiffres"?: boolean,"p_cle"?: string,"p_companies"?: (string)[],"p_depuis"?: string,"p_limite"?: number,"p_liste"?: string,"p_note_min"?: number }; Returns: Json
+{ Args: { "p_apres"?: number,"p_apres_cle"?: string,"p_chiffres"?: boolean,"p_cle"?: string,"p_companies"?: (string)[],"p_depuis"?: string,"p_limite"?: number,"p_liste"?: string,"p_note_min"?: number }; Returns: Json
                            },
 "chantiers_rail":
 { Args: { "p_companies"?: (string)[] }; Returns: {
@@ -1428,12 +1428,12 @@ isOneToOne: true
 { Args: { "value": string }; Returns: string
                            },
 "content_holes":
-{ Args: { "p_content": Json,"p_kind": string }; Returns: {
+{ Args: { "p_canal"?: string,"p_content": Json,"p_kind": string }; Returns: {
               "champ": string,"champ_fiche": string,"contexte": string,"indice": number,"jeton": string,"libelle": string,"ordre": number,"rang": number
             }[]
                            },
 "content_texts":
-{ Args: { "p_content": Json,"p_kind": string }; Returns: {
+{ Args: { "p_canal"?: string,"p_content": Json,"p_kind": string }; Returns: {
               "champ": string,"indice": number,"ord_champ": number,"texte": string
             }[]
                            },
@@ -1599,7 +1599,7 @@ isOneToOne: true
 { Args: { "p_entreprise": string,"p_note": number }; Returns: Json
                            },
 "tri_decider":
-{ Args: { "p_company_ids": (string)[],"p_decision": string,"p_note"?: string,"p_project_id": string,"p_reason"?: string,"p_snooze_permit"?: boolean,"p_snooze_until"?: string }; Returns: Json
+{ Args: { "p_company_ids": (string)[],"p_decision": string,"p_note"?: string,"p_project_id": string,"p_reason"?: string,"p_sans_ecraser"?: boolean,"p_snooze_permit"?: boolean,"p_snooze_until"?: string }; Returns: Json
                            },
 "tri_decision_de":
 { Args: { "p_company_id": string,"p_project_id": string }; Returns: {
@@ -1608,6 +1608,11 @@ isOneToOne: true
                            },
 "tri_ecarter_sous_note":
 { Args: { "p_empreinte": string,"p_entreprise": string,"p_note": number }; Returns: Json
+                           },
+"tri_ecarts_en_bloc":
+{ Args: { "p_entreprise"?: string,"p_jours"?: number }; Returns: {
+              "decide_le": string,"decide_par": string,"decide_par_nom": string,"entreprise": string,"geste": string,"n": number,"note": number,"restants": number
+            }[]
                            },
 "tri_empreinte_cibles":
 { Args: { "p_brouillons": (string)[],"p_notes": (number)[],"p_projets": (string)[] }; Returns: string
@@ -1625,6 +1630,9 @@ isOneToOne: true
                            },
 "tri_recopier":
 { Args: { "p_origine": string,"r": Omit<Database["public"]['Tables']["project_triage"]['Row'], Database["public"]['Tables']["project_triage"]['ComputedFields']> }; Returns: undefined
+                           },
+"tri_report_echu":
+{ Args: { "p_au_permis": boolean,"p_decision": string,"p_project_id": string,"p_snooze_until": string }; Returns: boolean
                            },
 "tri_resumer":
 { Args: { "p_project_id": string }; Returns: undefined

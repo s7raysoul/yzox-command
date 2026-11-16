@@ -22,7 +22,7 @@ begin
     'déclencheur de recopie';
   assert (select reloptions @> array['security_invoker=true'] from pg_class where oid = 'public.tri_par_entreprise'::regclass),
     'tri_par_entreprise : security_invoker';
-  assert not has_function_privilege('anon', 'public.tri_decider(uuid, uuid[], text, text, text, date, boolean)', 'execute'), 'anon : tri_decider';
+  assert not has_function_privilege('anon', 'public.tri_decider(uuid, uuid[], text, text, text, date, boolean, boolean)', 'execute'), 'anon : tri_decider';
   assert not has_function_privilege('anon', 'public.tri_annuler_geste(uuid)', 'execute'), 'anon : tri_annuler_geste';
   assert not has_function_privilege('anon', 'public.tri_mettre_de_cote(text, uuid[], uuid[])', 'execute'), 'anon : tri_mettre_de_cote';
   -- Les fonctions internes ne s'appellent pas de l'extérieur, même par l'équipe ; les écritures, si.
@@ -31,7 +31,7 @@ begin
   assert not has_function_privilege('authenticated', 'public.tri_verrouiller(uuid[])', 'execute'), 'équipe : tri_verrouiller';
   assert not has_function_privilege('service_role', 'public.tri_resumer(uuid)', 'execute'), 'serveur : tri_resumer';
   -- Les écritures exigent un membre connecté : la clé de service n'y a pas droit.
-  assert not has_function_privilege('service_role', 'public.tri_decider(uuid, uuid[], text, text, text, date, boolean)', 'execute'), 'serveur : tri_decider';
+  assert not has_function_privilege('service_role', 'public.tri_decider(uuid, uuid[], text, text, text, date, boolean, boolean)', 'execute'), 'serveur : tri_decider';
   assert not has_function_privilege('service_role', 'public.tri_mettre_de_cote(text, uuid[], uuid[])', 'execute'), 'serveur : tri_mettre_de_cote';
   assert not has_function_privilege('service_role', 'public.tri_annuler_geste(uuid)', 'execute'), 'serveur : tri_annuler_geste';
   -- La table se lit par l'équipe, ne s'écrit pas directement ; rien pour les visiteurs, ni sur la table ni sur la vue.
@@ -56,13 +56,13 @@ begin
     and not has_table_privilege('authenticated', 'public.tri_par_entreprise', 'delete')
     and not has_table_privilege('authenticated', 'public.tri_par_entreprise', 'truncate'), 'vue de la file : lecture seule';
   assert (select bool_and(prosecdef and proconfig @> array['search_path=""']) from pg_proc
-          where oid in ('public.tri_decider(uuid, uuid[], text, text, text, date, boolean)'::regprocedure,
+          where oid in ('public.tri_decider(uuid, uuid[], text, text, text, date, boolean, boolean)'::regprocedure,
             'public.tri_mettre_de_cote(text, uuid[], uuid[])'::regprocedure, 'public.tri_annuler_geste(uuid)'::regprocedure)),
     'écritures : security definer, search_path vide';
   assert exists (select 1 from pg_trigger where tgrelid = 'public.project_triage'::regclass and tgname = 'project_triage_verrou'
                  and (tgtype & 2) = 2), 'verrou du chantier : déclencheur BEFORE';
   assert not has_function_privilege('anon', 'public.chantiers_rail(uuid[])', 'execute'), 'anon : chantiers_rail';
-  assert has_function_privilege('authenticated', 'public.tri_decider(uuid, uuid[], text, text, text, date, boolean)', 'execute'), 'équipe : tri_decider';
+  assert has_function_privilege('authenticated', 'public.tri_decider(uuid, uuid[], text, text, text, date, boolean, boolean)', 'execute'), 'équipe : tri_decider';
   -- Les colonnes d'avant gardent leur ordre ; deux s'ajoutent en fin.
   assert (select string_agg(x, ',' order by o) from unnest(
             (select proargnames from pg_proc where oid = 'public.chantiers_rail(uuid[])'::regprocedure)) with ordinality t(x, o) where o > 55)
