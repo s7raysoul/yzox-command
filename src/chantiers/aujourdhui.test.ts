@@ -446,3 +446,15 @@ test("préposition devant un nom court : élidée devant une voyelle ou un h, m�
   assert.equal(prepositionDe("Menuiserie"), "de ");
   assert.equal(deNom("Uniform"), "d'Uniform");
 });
+
+test("lot 13 : la phrase du matin parle en notes (les nouveaux du matin notés 4 ou 5, sinon Nouveau par note)", async () => {
+  const { phraseNouveauEnNotes, parNoteEnClair } = await import("./aujourdhui");
+  const par = { "5": 456, "4": 443, "3": 80, "2": 8, "1": 99, "0": 231 };
+  const etapes = { ...ZERO.etapes, nouveau: 1317 };
+  assert.equal(parNoteEnClair(par), "456 notés 5, 443 notés 4, 80 notés 3, 338 en dessous");
+  assert.equal(parNoteEnClair({ ...par, "5": 1, "3": 0 }), "1 noté 5, 443 notés 4, 338 en dessous");
+  assert.equal(texteDe([phraseNouveauEnNotes({ etapes, nouveauParNote: par, nouveauxDuMatin: 0, nouveauxDuMatinParNote: null })!]), "Nouveau : 456 notés 5, 443 notés 4, 80 notés 3, 338 en dessous.");
+  const matin = { "5": 7, "4": 5, "3": 1, "2": 0, "1": 2, "0": 0 };
+  assert.equal(texteDe([phraseNouveauEnNotes({ etapes, nouveauParNote: par, nouveauxDuMatin: 15, nouveauxDuMatinParNote: matin })!]), "12 nouveaux avis notés 4 ou 5 ce matin, 1317 en tout.");
+  assert.equal(phraseNouveauEnNotes({ etapes: ZERO.etapes, nouveauParNote: par, nouveauxDuMatin: 0, nouveauxDuMatinParNote: null }), null);
+});

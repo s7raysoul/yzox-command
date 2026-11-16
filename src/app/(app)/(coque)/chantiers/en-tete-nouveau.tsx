@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { notes } from "@/chantiers/aujourdhui";
 import { NOTES, type ChiffresDuJour, type NoteCle } from "@/chantiers/rail";
 import { cn } from "@/kit/cn";
 
@@ -23,12 +24,12 @@ export function lienNouveau({ note, a = 0, n = PAR_PAGE }: { note: number | null
 export function groupesParNote(par: Record<NoteCle, number>, sansNote: number) {
   const dessous = par["2"] + par["1"] + par["0"];
   const groupes = [
-    { cle: "5", texte: `${par["5"]} notés 5`, n: par["5"], noteMin: 5, depart: 0 },
-    { cle: "4", texte: `${par["4"]} notés 4`, n: par["4"], noteMin: 4, depart: par["5"] },
-    { cle: "3", texte: `${par["3"]} notés 3`, n: par["3"], noteMin: 3, depart: par["5"] + par["4"] },
+    { cle: "5", texte: notes(par["5"], 5), n: par["5"], noteMin: 5, depart: 0 },
+    { cle: "4", texte: notes(par["4"], 4), n: par["4"], noteMin: 4, depart: par["5"] },
+    { cle: "3", texte: notes(par["3"], 3), n: par["3"], noteMin: 3, depart: par["5"] + par["4"] },
     { cle: "dessous", texte: `${dessous} en dessous`, n: dessous, noteMin: 0, depart: par["5"] + par["4"] + par["3"] },
   ];
-  if (sansNote > 0) groupes.push({ cle: "sans", texte: `${sansNote} pas encore notés`, n: sansNote, noteMin: -1, depart: par["5"] + par["4"] + par["3"] + dessous });
+  if (sansNote > 0) groupes.push({ cle: "sans", texte: `${sansNote} pas encore noté${sansNote > 1 ? "s" : ""}`, n: sansNote, noteMin: -1, depart: par["5"] + par["4"] + par["3"] + dessous });
   return groupes;
 }
 
@@ -56,10 +57,12 @@ export function EnTeteNouveau({ chiffres, noteMin, depart, entreprise }: { chiff
         {groupes.map((g, i) => {
           // Un groupe que le filtre cache mène à la liste entière, à sa place.
           const visible = !noteMin || g.noteMin >= noteMin || g.noteMin === -1;
+          // Avec un filtre, les avis sans note suivent directement les notes gardées.
+          const a = g.cle === "sans" && noteMin ? NOTES.filter((n) => Number(n) >= noteMin).reduce((t, n) => t + par[n], 0) : g.depart;
           return (
             <li key={g.cle} className="flex items-center gap-x-1 whitespace-nowrap">
               {g.n > 0 ? (
-                <Link href={lienNouveau({ note: visible ? noteMin : null, a: g.depart }, entreprise)} className="inline-flex min-h-12 items-center px-1 font-bold text-encre underline-offset-4 hover:underline">
+                <Link href={lienNouveau({ note: visible ? noteMin : null, a }, entreprise)} className="inline-flex min-h-12 items-center px-1 font-bold text-encre underline-offset-4 hover:underline">
                   {g.texte}
                 </Link>
               ) : (
@@ -90,16 +93,17 @@ export function EnTeteNouveau({ chiffres, noteMin, depart, entreprise }: { chiff
         })}
       </nav>
       {noteMin && caches > 0 && (
-        <p role="status" className="rounded-tuile bg-presse-fond px-3.5 py-2 text-courant font-semibold text-presse">
-          {`${caches} avis sous la note ${noteMin} ne sont pas affichés · `}
-          <Link href={lienNouveau({ note: null }, entreprise)} className="inline-flex min-h-12 items-center underline underline-offset-4">
+        // Un filtre n'a rien d'urgent : ton neutre, et « Tout voir » à côté (ou dessous au téléphone), sans point qui traîne.
+        <p role="status" className="flex flex-wrap items-center justify-between gap-x-3 rounded-tuile bg-carte px-3.5 py-1 text-courant font-semibold text-encre shadow-carte">
+          <span className="py-2">{`${caches} avis sous la note ${noteMin} ne sont pas affichés`}</span>
+          <Link href={lienNouveau({ note: null }, entreprise)} className="inline-flex min-h-12 items-center font-bold text-action-texte underline underline-offset-4">
             Tout voir
           </Link>
         </p>
       )}
       {depart > 0 && (
-        <p className="text-courant text-encre-2">
-          {`La liste commence au ${depart + 1}e avis · `}
+        <p className="flex flex-wrap items-center gap-x-3 text-courant text-encre-2">
+          <span>{`La liste commence au ${depart + 1}e avis`}</span>
           <Link href={lienNouveau({ note: noteMin }, entreprise)} className="inline-flex min-h-12 items-center font-bold text-action-texte underline-offset-4 hover:underline">
             Revenir au début
           </Link>

@@ -11,14 +11,16 @@ export function raisonDe(
   envoisEnSuspens: Readonly<Record<string, "en_cours" | "non_confirme">> = {},
 ): { texte: string | undefined; bloquee: boolean } {
   const e = ligne?.entreprisesChantier.find((x) => x.id === id);
-  if (!e) return { texte: undefined, bloquee: false };
+  // Lot 13 : sa note sur 5 et sa raison, telles que la base les écrit (plus de « Très pertinent »). Toutes les entreprises
+  // actives ont une note, même celles que l'ancien tri ne comptait pas pour ce chantier.
+  const note = ligne?.notes?.find((n) => n.entreprise === id);
+  const texteNote = note ? (note.note === null ? "Pas encore notée" : `Note ${note.note}/5${note.raison ? ` : ${note.raison}` : ""}`) : undefined;
+  if (!e) return { texte: texteNote, bloquee: false };
   // Son offre est seulement réservée (pas confirmée) : on le dit tel quel ; elle reste non cochable (pas de seconde lettre).
   const suspens = e.nonCochee === "deja_envoye" && ligne?.projectId ? envoisEnSuspens[`${ligne.projectId}:${id}`] : undefined;
   if (suspens) return { texte: texteEnvoi(suspens) ?? undefined, bloquee: true };
   if (e.nonCochee && e.nonCochee !== "peu_pertinente" && e.nonCochee !== "hors_metier") return { texte: NON_COCHEES[e.nonCochee], bloquee: e.nonCochee === "deja_envoye" };
-  // Lot 13 : sa note sur 5 et sa raison, telles que la base les écrit (plus de « Très pertinent »).
-  const note = ligne?.notes?.find((n) => n.entreprise === id);
-  if (note) return { texte: note.note === null ? "Pas encore notée" : `Note ${note.note}/5${note.raison ? ` : ${note.raison}` : ""}`, bloquee: false };
+  if (texteNote) return { texte: texteNote, bloquee: false };
   if (e.nonCochee === "hors_metier") return { texte: NON_COCHEES[e.nonCochee], bloquee: false };
   return { texte: e.pertinence ? PERTINENCES[e.pertinence] : undefined, bloquee: false };
 }

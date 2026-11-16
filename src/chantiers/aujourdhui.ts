@@ -524,10 +524,15 @@ export function phraseNouveauEnNotes(c: Pick<ChiffresDuJour, "etapes" | "nouveau
   return [{ texte: "Nouveau : ", fort: false }, { texte: `${parNoteEnClair(par)}.`, fort: true }];
 }
 
+/** « 1 noté 5 », « 456 notés 5 ». */
+export function notes(n: number, note: number) {
+  return `${n} noté${n > 1 ? "s" : ""} ${note}`;
+}
+
 /** « 456 notés 5, 443 notés 4, 80 notés 3, 338 en dessous » (les notes absentes ne sont pas dites). */
 export function parNoteEnClair(par: Record<"5" | "4" | "3" | "2" | "1" | "0", number>) {
   const dessous = par["2"] + par["1"] + par["0"];
-  return [par["5"] ? `${par["5"]} notés 5` : null, par["4"] ? `${par["4"]} notés 4` : null, par["3"] ? `${par["3"]} notés 3` : null, dessous ? `${dessous} en dessous` : null]
+  return [par["5"] ? notes(par["5"], 5) : null, par["4"] ? notes(par["4"], 4) : null, par["3"] ? notes(par["3"], 3) : null, dessous ? `${dessous} en dessous` : null]
     .filter(Boolean)
     .join(", ");
 }
