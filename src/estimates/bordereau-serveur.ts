@@ -102,14 +102,21 @@ export type ApercuLu = {
   /** S-3 : l'état du chiffrage, le dernier échec, la série chiffrée et la retenue (autreSerie : la route refuse le fichier). */
   chiffrage: EtatDuBordereau;
   /**
-   * La phrase à mettre en tête de l'écran, ou null : la série chiffrée n'est pas la retenue (chiffrage.autreSerie : le fichier
-   * ne sera pas rempli), sinon le dernier chiffrage a échoué (chiffrage.dernierEchec : le tableau montré est l'ancien).
+   * Les phrases à mettre en tête de l'écran, toutes, dans cet ordre (vide : rien) : la série chiffrée n'est pas la retenue, ou
+   * une plus récente est arrivée (chiffrage.autreSerie : le fichier ne sera pas rempli) ; le dernier chiffrage a échoué
+   * (chiffrage.dernierEchec : le tableau montré est l'ancien). L'écran les montre toutes.
    */
+  avertissements: string[];
+  /** La première des avertissements (gardée pour l'écran déjà construit) ; null : aucune. Préférer avertissements. */
   avertissement: string | null;
 };
 
-/** La phrase de tête de l'aperçu et du compte rendu (avertissement) : d'abord une autre série, puis le dernier échec. */
-const avertissementDe = (c: EtatDuBordereau) => c.autreSerie ?? c.dernierEchec ?? null;
+/** Les phrases de tête de l'aperçu et du compte rendu : l'autre série (ou la plus récente), puis le dernier échec, les deux. */
+const avertissementsDe = (c: EtatDuBordereau) => [c.autreSerie, c.dernierEchec].filter((x): x is string => typeof x === "string" && x !== "");
+const avertirDe = (c: EtatDuBordereau) => {
+  const avertissements = avertissementsDe(c);
+  return { avertissements, avertissement: avertissements[0] ?? null };
+};
 
 const SERIE_PLUS_GARDEE = "La série de prix chiffrée n'est plus gardée : déposez-la à nouveau, puis relancez le chiffrage.";
 
@@ -129,25 +136,33 @@ export type EtatDuBordereau = {
   autreSerie: string | null;
 };
 
+export const SERIE_PLUS_RECENTE = "Une série de prix plus récente est arrivée : choisissez laquelle chiffrer.";
+
 async function etatDuBordereau(admin: Client, c: ChiffrageLu): Promise<EtatDuBordereau> {
-  const [{ data: chiffree }, retenue, delaiMs] = await Promise.all([
-    c.serie_id ? admin.from("dossier_series").select("id, name, deposee_le, project_id").eq("id", c.serie_id).maybeSingle() : Promise.resolve({ data: null }),
+  const [{ data: series }, retenue, delaiMs] = await Promise.all([
+    admin.from("dossier_series").select("id, name, lisible, choisie, choisie_le, deposee_le, project_id").eq("project_id", c.project_id),
     lireSerieRetenue(admin, c.project_id),
     lireDelaiDuChiffrage(admin),
   ]);
-  const serieChiffree =
-    chiffree && chiffree.project_id === c.project_id
-      ? { id: chiffree.id, nom: chiffree.name, deposeeLe: chiffree.deposee_le ?? null, chiffreeLe: dateDuChiffrageReussi({ lecture: c.lecture }) }
-      : null;
+  const chiffree = (series ?? []).find((x) => x.id === c.serie_id) ?? null;
+  const serieChiffree = chiffree
+    ? { id: chiffree.id, nom: chiffree.name, deposeeLe: chiffree.deposee_le ?? null, chiffreeLe: dateDuChiffrageReussi({ lecture: c.lecture }) }
+    : null;
   const serieRetenue = "serie" in retenue ? { id: retenue.serie.id, nom: retenue.serie.name } : null;
-  // La série chiffrée n'est pas la retenue : une autre choisie depuis, ou plusieurs séries sans choix (sauf un dépôt à part du
-  // patron, qui est son choix tant qu'aucune série n'a été choisie).
+  // La même règle que la base (lettres_et_offres, « plus récente ») : une série lisible du chantier déposée après le choix de la
+  // série chiffrée (ou après son dépôt, si elle n'a pas été choisie) : un rectificatif peut-être, le patron choisit d'abord.
+  const depuis = chiffree ? Date.parse(chiffree.choisie ? (chiffree.choisie_le ?? chiffree.deposee_le) : chiffree.deposee_le) : NaN;
+  const plusRecente = chiffree !== null && (series ?? []).some((x) => x.lisible && x.id !== chiffree.id && Date.parse(x.deposee_le) > depuis);
+  // La série chiffrée n'est pas la retenue : une autre choisie depuis ; une série plus récente arrivée (même après un dépôt à
+  // part) ; ou plusieurs séries sans choix (sauf un dépôt à part du patron, s'il n'existe aucune série plus récente que lui).
   const autreSerie =
     serieRetenue && serieRetenue.id !== c.serie_id
       ? AUTRE_SERIE
-      : !serieRetenue && "refus" in retenue && c.source !== "depot"
-        ? retenue.refus
-        : null;
+      : plusRecente
+        ? SERIE_PLUS_RECENTE
+        : !serieRetenue && "refus" in retenue && c.source !== "depot"
+          ? retenue.refus
+          : null;
   return {
     etat: etatDuChiffrage({ status: c.status, error: c.error ?? null, updated_at: c.updated_at, reserve_le: c.reserve_le ?? null }, delaiMs),
     dernierEchec: texteDuDernierEchec({ status: c.status, error: c.error ?? null, file_name: c.file_name ?? null, lecture: c.lecture }),
@@ -188,7 +203,7 @@ export async function apercuDuChiffrage(supabase: Client, admin: Client, estimat
   return {
     prevision,
     chiffrage,
-    avertissement: avertissementDe(chiffrage),
+    ...avertirDe(chiffrage),
     estimateId,
     apercu: e.apercu,
     texte: apercuEnTexte(e.apercu),
@@ -274,12 +289,12 @@ export async function compteRenduDuChiffrage(
   supabase: Client,
   admin: Client,
   estimateId: string,
-): Promise<{ error: string } | (Omit<BordereauRempli, "fichier"> & { lu: string; chiffrage: EtatDuBordereau; avertissement: string | null })> {
+): Promise<{ error: string } | (Omit<BordereauRempli, "fichier"> & { lu: string; chiffrage: EtatDuBordereau; avertissements: string[]; avertissement: string | null })> {
   const r = await remplirDuChiffrage(supabase, admin, estimateId);
   if ("error" in r) return { error: r.error };
   const compteRendu: Partial<BordereauRempli> = { ...r.rempli };
   delete compteRendu.fichier;
-  return { ...(compteRendu as Omit<BordereauRempli, "fichier">), lu: r.lu, chiffrage: r.chiffrage, avertissement: avertissementDe(r.chiffrage) };
+  return { ...(compteRendu as Omit<BordereauRempli, "fichier">), lu: r.lu, chiffrage: r.chiffrage, ...avertirDe(r.chiffrage) };
 }
 
 /**
