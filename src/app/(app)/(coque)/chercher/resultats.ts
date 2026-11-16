@@ -137,3 +137,8 @@ export function objetLettre(titre: string): string {
 export function texteAReprendre(depart: string, envoye: string): string | null {
   return texteCherche(depart) === texteCherche(envoye) ? null : depart;
 }
+
+/** Ce qu'une ligne ouvre : son lien et sa flèche ensemble ; sans lien (devis illisible, entreprise inconnue), ni l'un ni l'autre. */
+export function ouverture(href: string | null | undefined): { href?: string; fleche: boolean } {
+  return href ? { href, fleche: true } : { fleche: false };
+}

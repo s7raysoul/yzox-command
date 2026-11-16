@@ -36,6 +36,7 @@ import {
   lienResultat,
   nomsEntreprises,
   objetLettre,
+  ouverture,
   rienTrouve,
   sorteLettre,
   texteCherche,
@@ -76,7 +77,7 @@ function Outils({ outils }: { outils: Outil[] }) {
 }
 
 type Lecture =
-  | { ok: true; groupes: Record<Famille, ResultatRecherche[]>; pleines: Set<Famille>; chantiers: Map<string, ChantierLu | null>; entrepriseDesDevis: Map<string, string> }
+  | { ok: true; groupes: Record<Famille, ResultatRecherche[]>; pleines: Set<Famille>; devisIllisibles: boolean; chantiers: Map<string, ChantierLu | null>; entrepriseDesDevis: Map<string, string> }
   | { ok: false };
 
 /**
@@ -100,12 +101,16 @@ async function lire(texte: string, limite: number, entreprise: string | null): P
   const [lus, devis] = await Promise.all([
     // Une ligne illisible garde le résultat tel que la recherche le rend (sans étape) : jamais une étape devinée.
     Promise.all(projets.map((id) => lireChantier(supabase, id, entreprise ? [entreprise] : null).catch(() => null))),
-    clients.length > 0 ? supabase.from("quotes").select("id, company_id").in("id", clients) : Promise.resolve({ data: [] as { id: string; company_id: string }[] }),
+    clients.length > 0
+      ? supabase.from("quotes").select("id, company_id").in("id", clients)
+      : Promise.resolve({ data: [] as { id: string; company_id: string }[], error: null }),
   ]);
   return {
     ok: true,
     groupes,
     pleines,
+    // Les devis des clients n'ont pas pu être lus : leurs lignes restent, sans lien, et la carte le dit.
+    devisIllisibles: Boolean(devis.error),
     chantiers: new Map(projets.map((id, i) => [id, lus[i]])),
     entrepriseDesDevis: new Map((devis.data ?? []).map((d) => [d.id, d.company_id])),
   };
@@ -200,6 +205,11 @@ async function Resultats({ texte, plus }: { texte: string; plus: boolean }) {
                   {groupes[f].map((r) => (
                     <LigneResultat key={`${f}:${r.id}`} r={r} lu={lu} noms={noms} entrepriseChoisie={entrepriseChoisie} />
                   ))}
+                  {f === "client" && lu.devisIllisibles && (
+                    <p role="status" className="px-[18px] pt-1 pb-2 text-second font-semibold text-erreur">
+                      Les devis de ces clients n&apos;ont pas pu être ouverts. Rechargez la page pour réessayer.
+                    </p>
+                  )}
                   {pleine(f) && (
                     <p className="px-[18px] pt-1 pb-2 text-second text-encre-2">
                       {plus ? `Seuls les ${limite} premiers sont montrés : ajoutez un mot pour préciser.` : "Il y en a peut-être d'autres."}
@@ -254,7 +264,7 @@ function LigneResultat({
       return <LigneSuivi lieu={r.titre || "Chantier"} canton={r.canton} objet={detailEnClair(r.detail)} href={lienResultat(r)} />;
     }
     case "architecte":
-      return <Ligne pastille={<Building2 />} titre={r.titre} titreSurDeuxLignes sousTitre={detailEnClair(r.detail)} sousTitreLong href={lienResultat(r) ?? undefined} fleche />;
+      return <Ligne pastille={<Building2 />} titre={r.titre} titreSurDeuxLignes sousTitre={detailEnClair(r.detail)} sousTitreLong {...ouverture(lienResultat(r))} />;
     case "client":
       return (
         <Ligne
@@ -263,8 +273,7 @@ function LigneResultat({
           titre={r.titre.replace(/\s*[-–—]\s*$/, "") || r.titre}
           titreSurDeuxLignes
           sousTitre={[detailEnClair(r.detail), entrepriseChoisie ? null : nomsEntreprises(r.entreprises, noms)].filter(Boolean).join(", ")}
-          href={lienResultat(r, lu.entrepriseDesDevis.get(r.id) ?? null) ?? undefined}
-          fleche
+          {...ouverture(lienResultat(r, lu.entrepriseDesDevis.get(r.id) ?? null))}
         />
       );
     case "lettre":
@@ -275,8 +284,7 @@ function LigneResultat({
           titreSurDeuxLignes
           sousTitreLong
           sousTitre={[sorteLettre(r.sorte), entrepriseChoisie ? null : nomsEntreprises(r.entreprises, noms), detailEnClair(r.detail)].filter(Boolean).join(", ")}
-          href={lienResultat(r) ?? undefined}
-          fleche
+          {...ouverture(lienResultat(r))}
         />
       );
     case "devis":
@@ -287,8 +295,7 @@ function LigneResultat({
           titreSurDeuxLignes
           sousTitreLong
           sousTitre={[detailEnClair(r.detail), entrepriseChoisie ? null : nomsEntreprises(r.entreprises, noms)].filter(Boolean).join(", ")}
-          href={lienResultat(r) ?? undefined}
-          fleche
+          {...ouverture(lienResultat(r))}
         />
       );
   }

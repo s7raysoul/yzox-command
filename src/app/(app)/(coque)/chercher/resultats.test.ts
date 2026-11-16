@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ResultatRecherche } from "@/chantiers/lecture";
-import { adresseChercher, detailEnClair, famillePleine, garderPour, lienResultat, objetLettre, nomsEntreprises, proposerPlus, texteAReprendre, rienTrouve, sorteLettre, texteCherche } from "./resultats";
+import { adresseChercher, detailEnClair, famillePleine, garderPour, lienResultat, objetLettre, nomsEntreprises, ouverture, proposerPlus, texteAReprendre, rienTrouve, sorteLettre, texteCherche } from "./resultats";
 
 // Chercher (lot 7a) : textes, adresses et liens des résultats. Aucun total n'est inventé : une famille pleine dit seulement
 // qu'il y en a peut-être d'autres.
@@ -113,4 +113,10 @@ test("le champ reprend le texte de l'adresse quand elle change d'ailleurs, jamai
   assert.equal(texteAReprendre("Renens", "  Renens "), null);
   // Retour aux outils (adresse vide) depuis une recherche.
   assert.equal(texteAReprendre("", "Renens"), "");
+});
+
+test("pas de flèche sans lien : un client dont le devis n'a pas été lu, un devis sans entreprise", () => {
+  assert.deepEqual(ouverture(lienResultat(r("client", { id: "q1" }))), { fleche: false });
+  assert.deepEqual(ouverture(lienResultat(r("devis", { id: "q2" }))), { fleche: false });
+  assert.deepEqual(ouverture("/architectes/a1"), { href: "/architectes/a1", fleche: true });
 });
