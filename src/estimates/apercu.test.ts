@@ -281,7 +281,9 @@ test("S1 : le premier poste de chaque chapitre est montré en plus des cinq prem
   const { postes, lecture } = await lire(F(rows));
   const a = apercuBordereau(lecture, postes);
   assert.deepEqual(a.feuilles[0].chapitres.map((p) => p.case), ["E11"]);
-  assert.match(apercuEnTexte(a), /Premier poste de chaque chapitre suivant :\n {4}1\.11/);
+  // Point 15 (a) : le titre du chapitre de chaque premier poste de chapitre.
+  assert.deepEqual(a.feuilles[0].chapitres.map((p) => p.chapitre), ["[Essai] Chapitre 2"]);
+  assert.match(apercuEnTexte(a), /Premier poste de chaque chapitre suivant :\n {4}Chapitre « \[Essai\] Chapitre 2 » :\n {6}1\.11/);
 });
 
 test("S2 (rel6 t1, T2) : « Prix unitaire » fusionné sur E1:F1, « Fourniture » / « Pose » dessous → la feuille n'est pas remplie, la sous-ligne est montrée", async () => {
@@ -370,4 +372,34 @@ test("S-a (rel7 t3, N et N2) : « Fourniture | Pose » sous l'en-tête (texte so
 test("S-c : un prix saisi repris d'un chiffrage précédent est écrit et sort dans « à vérifier »", async () => {
   const { r } = await remplir(F(entete() + poste(2)), (p) => ({ unit_price: 41, edited: true, prix_repris: true, item_unit: p.unit }));
   assert.deepEqual(r.mis.map((m) => [m.case, m.prix, m.aVerifier]), [["E2", 41, "Repris d'un chiffrage précédent."]]);
+});
+
+test("N2 : une sous-ligne d'en-tête séparée par une ligne vide est dite à son vrai numéro de ligne", async () => {
+  const h = ligne(1, ["Pos.", "Désignation", "Quantité", "Unité", "Prix unitaire"].map((c, i) => texte(`${String.fromCharCode(65 + i)}1`, c)).join("") + `<c r="F1"/>` + texte("G1", "Montant")) + ligne(3, texte("E3", "Fourniture") + texte("F3", "Pose"));
+  let rows = h;
+  for (let r = 4; r <= 6; r++) rows += posteF(r, formule(`G${r}`, `C${r}*(E${r}+F${r})`));
+  const { apercu } = await remplir(F(feuilleXml(rows, '<mergeCells count="1"><mergeCell ref="E1:F1"/></mergeCells>')));
+  assert.equal(apercu.feuilles[0].ligneSousLigne, 3);
+  assert.match(apercuEnTexte(apercu), /Sous l'en-tête, ligne 3 : E « Fourniture » · F « Pose »/);
+});
+
+test("M4 : une colonne « Pose » ou « MO » juste après le prix : une alerte dans l'aperçu, le oui reste possible", async () => {
+  for (const [prix, seconde, total] of [
+    ["Prix unitaire", "Pose", "Montant"],
+    ["P.U.", "MO", "Total"],
+  ]) {
+    let rows = H(1, ["Pos.", "Désignation", "Quantité", "Unité", prix, seconde, total]);
+    for (let r = 2; r <= 4; r++) rows += posteF(r, formule(`G${r}`, `C${r}*E${r}`));
+    const { apercu, r } = await remplir(F(rows));
+    const f = apercu.feuilles[0];
+    assert.equal(f.prix?.lettre, "E", prix);
+    assert.ok(f.remplissable, `${prix} | ${seconde} : le oui reste possible`);
+    assert.ok(f.douteux.includes(`une colonne « ${seconde} » suit le prix : vérifiez qu'il n'y a pas deux prix par poste.`), JSON.stringify(f.douteux));
+    assert.deepEqual(r.mis.map((m) => m.case), ["E2", "E3", "E4"]);
+  }
+  // Sans colonne « Pose » : aucune alerte.
+  let rows = H(1, ["Pos.", "Désignation", "Quantité", "Unité", "Prix unitaire", "Montant"]);
+  for (let r = 2; r <= 3; r++) rows += posteF(r, formule(`F${r}`, `C${r}*E${r}`));
+  const sans = await remplir(F(rows));
+  assert.ok(!sans.apercu.feuilles[0].douteux.some((d) => /suit le prix/.test(d)));
 });

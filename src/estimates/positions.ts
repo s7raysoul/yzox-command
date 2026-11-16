@@ -74,7 +74,7 @@ export type FeuilleLue = {
   lue: boolean;
   raison: string | null;
   /** sousLigne : les textes de la ligne juste sous l'en-tête, au-dessus des colonnes du prix ou du montant (« Fourniture »). */
-  entete?: { ligne: number; textes: ColonneLue[]; sousLigne?: ColonneLue[] };
+  entete?: { ligne: number; textes: ColonneLue[]; sousLigne?: ColonneLue[]; /** Le numéro de la ligne de la sous-ligne (une ligne vide peut la séparer de l'en-tête). */ ligneSousLigne?: number };
   /** Les montants de l'adjudicateur : des formules, une colonne sans formule, ou pas de colonne de montant. */
   montants?: "formules" | "sans_formule" | "sans_colonne";
   colonnes?: ColonnesLues;
@@ -527,6 +527,8 @@ export function parsePositionsDuClasseur(feuilles: Feuille[]): LectureClasseur {
     // qui porte des textes au-dessus des colonnes du prix ou du montant (sans quantité).
     // La sous-ligne : cherchée sur les trois lignes sous l'en-tête (une ligne vide peut les séparer), jusqu'au premier poste.
     let sous: string[] = [];
+    // Le numéro de la ligne de la sous-ligne (1 pour la première), tel que le patron le voit dans Excel.
+    let ligneSous: number | null = null;
     for (let k = 1; k <= 3; k++) {
       const r = feuille.rows[header.row + k] ?? [];
       if (!r.some((c) => (c ?? "").trim())) continue;
@@ -534,6 +536,7 @@ export function parsePositionsDuClasseur(feuilles: Feuille[]): LectureClasseur {
       // Un poste (une quantité en chiffres) : plus de sous-ligne après.
       if (qte && !Number.isNaN(Number(qte.replace(/['’\s]/g, "").replace(",", ".")))) break;
       sous = r;
+      ligneSous = header.row + k + 1;
       break;
     }
     const texteSur = (i: number | null) => (i === null ? "" : (sous[i] ?? "").trim());
@@ -591,7 +594,7 @@ export function parsePositionsDuClasseur(feuilles: Feuille[]): LectureClasseur {
       entete: {
         ligne: header.row + 1,
         textes: ligneEntete.flatMap((t, i) => (t ? [{ lettre: lettreDe(i), entete: t }] : [])),
-        ...(sousLigne.length > 0 ? { sousLigne } : {}),
+        ...(sousLigne.length > 0 ? { sousLigne, ...(ligneSous !== null ? { ligneSousLigne: ligneSous } : {}) } : {}),
       },
       montants,
       colonnes,

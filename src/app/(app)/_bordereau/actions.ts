@@ -33,11 +33,14 @@ export async function relancerLeChiffrage(projectId: string, companyId: string):
   return r;
 }
 
-/** L'aperçu du bordereau d'un chiffrage, feuille par feuille, avec ce qui est déjà confirmé. */
+/**
+ * L'aperçu du bordereau d'un chiffrage, feuille par feuille, avec ce qui est déjà confirmé ; et, à part (prevision), ce qui ira
+ * dans chaque case montrée et le compte des cases par feuille.
+ */
 export async function lireApercuDuBordereau(estimateId: string): Promise<ApercuLu | { error: string }> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(estimateId)) return { error: "Chiffrage introuvable : rechargez la page." };
-  return apercuDuChiffrage(supabase, estimateId);
+  return apercuDuChiffrage(supabase, createAdminClient(), estimateId);
 }
 
 /**

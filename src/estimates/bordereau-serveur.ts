@@ -8,7 +8,9 @@ import {
   confirmationLue,
   confirmationValable,
   feuillesSansReponse,
+  previsionDe,
   type ApercuBordereau,
+  type PrevisionApercu,
   type ConfirmationApercu,
   type ReponseFeuille,
   type ReponseGardee,
@@ -75,17 +77,41 @@ export type ApercuLu = {
   /** Chaque feuille qui peut recevoir des prix a sa réponse : le fichier peut être rempli. */
   pret: boolean;
   prixApresLeOui: string;
+  /**
+   * Ce qui ira dans chaque case montrée (le prix, ou la raison de la laisser vide) et, par feuille, combien de cases recevront
+   * un prix, resteront vides, sont déjà remplies par l'adjudicateur. À part de l'aperçu : elle n'entre pas dans l'empreinte
+   * confirmée (les prix peuvent encore changer).
+   */
+  prevision: PrevisionApercu;
 };
 
-/** L'aperçu d'un chiffrage, avec ce qui est déjà confirmé. */
-export async function apercuDuChiffrage(supabase: Client, estimateId: string): Promise<ApercuLu | { error: string }> {
+const SERIE_PLUS_GARDEE = "La série de prix chiffrée n'est plus gardée : déposez-la à nouveau, puis relancez le chiffrage.";
+
+/** La série gardée d'un chiffrage (lue avec le client de service), ou la phrase qui dit pourquoi elle manque. */
+async function serieDuChiffrage(admin: Client, c: ChiffrageLu): Promise<{ error: string } | { fichier: Uint8Array; nom: string }> {
+  if (!c.serie_id) return { error: SERIE_PLUS_GARDEE };
+  const { data: serie } = await admin.from("dossier_series").select("path, name, project_id").eq("id", c.serie_id).maybeSingle();
+  if (!serie || serie.project_id !== c.project_id) return { error: SERIE_PLUS_GARDEE };
+  const { data: blob, error } = await admin.storage.from(SERIES_BUCKET).download(serie.path);
+  if (error || !blob) return { error: "La série de prix gardée est introuvable : déposez-la à nouveau." };
+  return { fichier: new Uint8Array(await blob.arrayBuffer()), nom: serie.name };
+}
+
+/** L'aperçu d'un chiffrage, avec ce qui est déjà confirmé, et ce qui ira dans chaque case montrée (remplissage à blanc). */
+export async function apercuDuChiffrage(supabase: Client, admin: Client, estimateId: string): Promise<ApercuLu | { error: string }> {
   const c = await lireChiffrage(supabase, estimateId);
   if (!c) return { error: CHIFFRAGE_INTROUVABLE };
   const e = etatDe(c);
   if ("error" in e) return { error: e.error! };
   const valable = confirmationValable(e.confirmation, e.apercu, e.lecture) ? e.confirmation : null;
   const sans = feuillesSansReponse(valable, e.apercu, e.lecture);
+  const serie = await serieDuChiffrage(admin, c);
+  const prevision: PrevisionApercu =
+    "error" in serie
+      ? { raison: serie.error, feuilles: [] }
+      : previsionDe(e.apercu, remplirBordereau({ fichier: serie.fichier, nom: serie.nom, postes: e.postes, lecture: e.lecture, confirmation: null, aBlanc: true }));
   return {
+    prevision,
     estimateId,
     apercu: e.apercu,
     texte: apercuEnTexte(e.apercu),
@@ -163,12 +189,9 @@ export async function remplirDuChiffrage(
   if (e.apercu.remplissable && sans.length > 0) {
     return { error: `Répondez d'abord pour ${sans.length > 1 ? "les feuilles" : "la feuille"} ${sans.map((f) => `« ${f.nom} »`).join(", ")} : rien n'est rempli.`, statut: 409 };
   }
-  if (!c.serie_id) return { error: "La série de prix chiffrée n'est plus gardée : déposez-la à nouveau, puis relancez le chiffrage.", statut: 409 };
-  const { data: serie } = await admin.from("dossier_series").select("path, name, project_id").eq("id", c.serie_id).maybeSingle();
-  if (!serie || serie.project_id !== c.project_id) return { error: "La série de prix chiffrée n'est plus gardée : déposez-la à nouveau, puis relancez le chiffrage.", statut: 409 };
-  const { data: blob, error } = await admin.storage.from(SERIES_BUCKET).download(serie.path);
-  if (error || !blob) return { error: "La série de prix gardée est introuvable : déposez-la à nouveau.", statut: 409 };
-  const rempli = remplirBordereau({ fichier: new Uint8Array(await blob.arrayBuffer()), nom: serie.name, postes: e.postes, lecture: e.lecture, confirmation: e.confirmation });
+  const serie = await serieDuChiffrage(admin, c);
+  if ("error" in serie) return { error: serie.error, statut: 409 };
+  const rempli = remplirBordereau({ fichier: serie.fichier, nom: serie.nom, postes: e.postes, lecture: e.lecture, confirmation: e.confirmation });
   return { rempli, lu: c.updated_at };
 }
 
