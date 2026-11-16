@@ -67,14 +67,44 @@ test("objet : « Objet : Monsieur Dupont, villa… » d'une lettre bien écrite 
 });
 
 test("formule d'appel : la civilité du nom, sinon « Madame, Monsieur, » reste", () => {
-  assert.equal(formuleDAppel("M. Jean Dupont"), "Monsieur Dupont,");
-  assert.equal(formuleDAppel("Monsieur Jean de Montmollin"), "Monsieur de Montmollin,");
-  assert.equal(formuleDAppel("Mme Anne Dupont"), "Madame Dupont,");
+  // Un seul mot après la civilité, ou un seul mot tout en majuscules.
+  assert.equal(formuleDAppel("M. Dupont"), "Monsieur Dupont,");
   assert.equal(formuleDAppel("Madame Dupont"), "Madame Dupont,");
-  for (const nom of ["[Essai] Jean Exemple", "Bureau d'architectes SA", "M. et Mme Dupont", "Monsieur & Madame Dupont", "", null]) {
+  assert.equal(formuleDAppel("Mme Dupont-Rossier"), "Madame Dupont-Rossier,");
+  assert.equal(formuleDAppel("M. Jean DUPONT"), "Monsieur DUPONT,");
+  assert.equal(formuleDAppel("M. J. DUPONT"), "Monsieur DUPONT,");
+  assert.equal(formuleDAppel("Madame Anne GÉRARD"), "Madame GÉRARD,");
+  // Dans le doute : « Madame, Monsieur, » reste.
+  for (const nom of [
+    "M. Jean Dupont",
+    "Monsieur Jean de Montmollin",
+    "M. Jean DE MONTMOLLIN",
+    "[Essai] Jean Exemple",
+    "Bureau d'architectes SA",
+    "M. Dupont SA",
+    "Monsieur Dupont Sàrl",
+    "M. et Mme Dupont",
+    "Monsieur & Madame Dupont",
+    "Monsieur Madame Dupont",
+    "M. Mme Dupont",
+    "Monsieur",
+    "M. J.",
+    "",
+    null,
+  ]) {
     assert.equal(formuleDAppel(nom), null, String(nom));
   }
-  assert.deepEqual(appliquerFormule(["Madame, Monsieur,", "Texte."], "M. Jean Dupont"), ["Monsieur Dupont,", "Texte."]);
+  // La civilité enregistrée prime : même règle pour le nom ; une civilité contraire ou inconnue : rien.
+  assert.equal(formuleDAppel("Dupont", "madame"), "Madame Dupont,");
+  assert.equal(formuleDAppel("Anne DUPONT", "Madame"), "Madame DUPONT,");
+  assert.equal(formuleDAppel("Mme Dupont", "madame"), "Madame Dupont,");
+  assert.equal(formuleDAppel("M. Dupont", "madame"), null);
+  assert.equal(formuleDAppel("Anne Dupont", "madame"), null);
+  assert.equal(formuleDAppel("Dupont", "maître"), null);
+  assert.equal(formuleDAppel("Dupont SA", "monsieur"), null);
+  assert.equal(formuleDAppel("Dupont", null), null);
+  assert.deepEqual(appliquerFormule(["Madame, Monsieur,", "Texte."], "M. Dupont"), ["Monsieur Dupont,", "Texte."]);
+  assert.deepEqual(appliquerFormule(["Madame, Monsieur,", "Texte."], "Dupont", "madame"), ["Madame Dupont,", "Texte."]);
   // Seule la formule générique change ; une autre formule et le reste du texte restent.
   assert.deepEqual(appliquerFormule(["Mesdames, Messieurs,", "Madame, Monsieur, encore."], "M. Jean Dupont"), ["Mesdames, Messieurs,", "Madame, Monsieur, encore."]);
   assert.deepEqual(appliquerFormule(["Madame, Monsieur,"], "Bureau SA"), ["Madame, Monsieur,"]);

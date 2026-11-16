@@ -31,7 +31,7 @@ export type SocieteDeLaLettre = {
   logo_path: string | null;
 };
 
-export type LettreAImprimer = { company: SocieteDeLaLettre; name: string | null; address: string | null; texte: string };
+export type LettreAImprimer = { company: SocieteDeLaLettre; name: string | null; address: string | null; civilite?: string | null; texte: string };
 
 /** Le texte de la lettre d'une lettre par entreprise (OfferContent.cover_letter). */
 function texteDeLaLettre(content: unknown) {
@@ -78,6 +78,13 @@ export async function lettresDuPdf(
     const d = (brouillons ?? []).find((x) => x.id === id);
     return d ? [d] : [];
   });
+  // La civilité enregistrée du destinataire (offer_drafts.recipient_civilite), lue à part : tant que la colonne manque (base pas
+  // encore à jour), la formule d'appel se lit dans le nom seul, et le PDF sort quand même.
+  const civilites = new Map<string, string | null>();
+  if (parEntreprise.length > 0) {
+    const { data: civ, error: erreurCiv } = await supabase.from("offer_drafts").select("id, recipient_civilite").in("id", parEntreprise.map((d) => d.id));
+    if (!erreurCiv) for (const c of (civ ?? []) as { id: string; recipient_civilite?: string | null }[]) civilites.set(c.id, c.recipient_civilite ?? null);
+  }
   const verdicts = await verifierLettresAuCourrier(supabase, parEntreprise as unknown as LettreLue[]);
   const refusees: { id: string; raison: string }[] = [];
   const dejaDansUnCommun = (projet: string, entreprise: string) =>
@@ -97,7 +104,7 @@ export async function lettresDuPdf(
     }
     const texte = texteDeLaLettre(d.content);
     if (!d.companies || !texte.trim()) continue;
-    sortie.push({ company: d.companies, name: d.recipient_name, address: d.recipient_address, texte });
+    sortie.push({ company: d.companies, name: d.recipient_name, address: d.recipient_address, civilite: civilites.get(d.id) ?? null, texte });
   }
   return { lettres: sortie, refusees };
 }

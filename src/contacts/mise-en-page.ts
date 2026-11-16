@@ -109,32 +109,45 @@ export function decouperLettre(texte: string): { subject: string | null; paragra
   return { subject, paragraphs: paragraphes.flatMap(couperLongs) };
 }
 
-const CIVILITES: [RegExp, "Monsieur" | "Madame"][] = [
-  [/^(monsieur|m\.)\s+/i, "Monsieur"],
-  [/^(madame|mme\.?)\s+/i, "Madame"],
-];
+// Les civilités reconnues, en tête du nom (« M. », « Monsieur », « Mme », « Madame ») ou enregistrées à part
+// (offer_drafts.recipient_civilite).
+const CIVILITE_MOT: Record<string, "Monsieur" | "Madame"> = { m: "Monsieur", monsieur: "Monsieur", mme: "Madame", madame: "Madame" };
+const civiliteDuMot = (mot: string) => CIVILITE_MOT[mot.toLowerCase().replace(/\.$/, "")] ?? null;
+// Un nom qui n'est pas celui d'une personne seule : une société, un couple, plusieurs destinataires.
+const PAS_UNE_PERSONNE_RE = /(^|[\s,(])(sa|s\.a\.|sàrl|sarl|s\.à\s?r\.l\.|ag|gmbh|snc|sas|sàrl\.|et|und|&|\/)(?=$|[\s,).])/iu;
+const tout_en_majuscules = (mot: string) => {
+  const lettres = mot.replace(/[^\p{L}]/gu, "");
+  return lettres.length >= 2 && lettres === lettres.toLocaleUpperCase("fr-CH") && lettres !== lettres.toLocaleLowerCase("fr-CH");
+};
 
 /**
- * La formule d'appel pour ce destinataire : « Monsieur Dupont, » ou « Madame Dupont, » quand son nom commence par sa civilité
- * (« M. Jean Dupont », « Madame Anne Dupont ») ; null sinon (un bureau, un couple, un nom sans civilité : « Madame, Monsieur, »
- * reste). Le nom de famille : ce qui suit le prénom (« Jean de Montmollin » → « de Montmollin »).
+ * La formule d'appel pour ce destinataire : « Monsieur Dupont, » ou « Madame Dupont, » seulement quand c'est sûr ; null sinon
+ * (« Madame, Monsieur, » reste). La civilité : celle enregistrée (civilite, « monsieur » ou « madame »), qui prime, sinon celle en
+ * tête du nom ; jamais deux civilités. Le nom de famille : le seul mot après la civilité (« M. Dupont »), ou le seul mot tout en
+ * majuscules (« M. Jean DUPONT » → « Monsieur DUPONT, ») ; plusieurs mots sans repère (« Jean Dupont »), une société (SA,
+ * Sàrl…), « et », « & » : null.
  */
-export function formuleDAppel(nom: string | null | undefined): string | null {
+export function formuleDAppel(nom: string | null | undefined, civilite?: string | null): string | null {
   const n = (nom ?? "").replace(/\s+/g, " ").trim();
-  if (!n || /\bet\b|&|\//i.test(n)) return null;
-  for (const [re, civilite] of CIVILITES) {
-    if (!re.test(n)) continue;
-    const mots = n.replace(re, "").split(" ").filter(Boolean);
-    if (mots.length === 0) return null;
-    const famille = mots.length > 1 ? mots.slice(1).join(" ") : mots[0];
-    return `${civilite} ${famille},`;
-  }
-  return null;
+  if (!n || PAS_UNE_PERSONNE_RE.test(n)) return null;
+  let mots = n.split(" ");
+  const enregistree = civilite?.trim() ? civiliteDuMot(civilite.trim()) : null;
+  if (civilite?.trim() && !enregistree) return null;
+  const duNom = civiliteDuMot(mots[0]);
+  if (duNom) mots = mots.slice(1);
+  if (enregistree && duNom && enregistree !== duNom) return null;
+  const civ = enregistree ?? duNom;
+  if (!civ || mots.length === 0) return null;
+  // Deux civilités (« Monsieur Madame Dupont ») : on ne choisit pas.
+  if (mots.some((m) => civiliteDuMot(m))) return null;
+  if (mots.length === 1) return /\p{L}{2,}/u.test(mots[0]) ? `${civ} ${mots[0]},` : null;
+  const capitales = mots.filter(tout_en_majuscules);
+  return capitales.length === 1 ? `${civ} ${capitales[0]},` : null;
 }
 
 /** Remplace le paragraphe « Madame, Monsieur, » (seule formule générique remplacée) par la formule du destinataire. */
-export function appliquerFormule(paragraphes: string[], nom: string | null | undefined): string[] {
-  const formule = formuleDAppel(nom);
+export function appliquerFormule(paragraphes: string[], nom: string | null | undefined, civilite?: string | null): string[] {
+  const formule = formuleDAppel(nom, civilite);
   if (!formule) return paragraphes;
   const i = paragraphes.findIndex((p) => /^Madame,\s*Monsieur,$/.test(p.trim()));
   return i < 0 ? paragraphes : paragraphes.map((p, j) => (j === i ? formule : p));
