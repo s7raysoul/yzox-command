@@ -30,7 +30,6 @@ const LETTRE_CHANGEE = "La lettre a changé entre-temps : rechargez.";
 import { ChoixRelance, PanneauAppel, PanneauDestinataire } from "./panneaux-lettre";
 import { markFollowUpSent, saveFollowUp } from "@/app/(app)/(coque)/a-valider/followup-actions";
 import { ReecriteUneFois, ReecritureEnCours } from "../../reecriture";
-import { phraseAttenteDeLaCarte } from "@/lettres/textes-attente";
 import { EnvoiNonConfirme } from "@/app/(app)/(coque)/projets/[id]/offre/envoi-non-confirme";
 import { mettreLettreAuCourrier } from "@/app/(app)/(coque)/tri/courrier-lettres";
 
@@ -78,6 +77,10 @@ export type DonneesLettre =
       messagerieRefus: string | null;
       /** La carte de l'entreprise retient le départ (étape 10) : le refus en clair, et si c'est l'en-tête (la poste) qui manque. */
       carteRetient: { texte: string; poste: boolean } | null;
+      /** Lettre de l'ancienne version, jamais modifiée, d'un chantier pas encore gardé : réécrite au « Garder » (N1). */
+      attenteAuGarder: boolean;
+      /** Les phrases du développeur (TEXTE_EN_ATTENTE), lues côté serveur. */
+      textesAttente: Record<"a_reecrire_au_garder" | "reecriture_en_cours", string>;
       /** L'aide-mémoire d'un appel (aideMemoireDe) ; null : lettre écrite avant, ou pas par téléphone. */
       aideMemoire: { points: string[]; question: string } | null;
       /** La relance proposée d'une lettre partie par e-mail (relancerLettre) ; l'envoi passe par À valider. */
@@ -603,9 +606,9 @@ function EcranOuvert({ d }: { d: Lettre }) {
       )}
       {/* Une lettre de l'ancienne version, jamais modifiée, d'un chantier pas encore gardé : la carte ne la touche pas, elle sera
           réécrite au « Garder » (étape 10, N1). Dit une fois, en haut ; la compléter à la main empêcherait la réécriture. */}
-      {ouverte && !d.reecriture.enCours && d.carte?.enAttente[d.draftId]?.raison === "a_reecrire_au_garder" && (
+      {ouverte && !d.reecriture.enCours && d.attenteAuGarder && (
         <p role="status" className="mx-3 mt-3 rounded-tuile bg-carte-2 px-4 py-3 text-courant lg:mx-0">
-          {d.carte.enAttente[d.draftId].texte}
+          {d.textesAttente.a_reecrire_au_garder}
         </p>
       )}
       {d.reecriture.enCours && <ReecritureEnCours className="mx-3 mt-3 rounded-tuile bg-carte-2 px-4 py-3 text-courant font-semibold lg:mx-0" />}
@@ -808,12 +811,11 @@ function EcranOuvert({ d }: { d: Lettre }) {
           const sous = phraseSousLaSignature(r.valeurs, d.carte?.signature ?? null) ? ` ${phraseSousLaSignature(r.valeurs, d.carte?.signature ?? null)}` : "";
           // Les lettres jamais modifiées que la carte ne touche pas (étape 10, N1) : celle-ci le dit à sa place ; les autres, en
           // une phrase.
-          const attente = d.carte?.enAttente ?? {};
-          const ici = attente[d.draftId] ?? null;
-          const ensuite = [ici?.texte ?? null, phraseAttenteDeLaCarte(attente, d.draftId)].filter(Boolean).join(" ");
+          const attendIci = r.enAttente?.lettreOuverteEnAttente ? d.textesAttente[r.enAttente.lettreOuverteEnAttente] : null;
+          const ensuite = [attendIci, r.enAttente?.phrase ?? null].filter(Boolean).join(" ");
           const plus = ensuite ? ` ${ensuite}` : "";
-          if (!ici && r.reprisDansLaLettre && r.reprisDansLaLettre.length > 0) setRepris(`${reprisDe(d.entreprise.court, r.reprisDansLaLettre) ?? ""}${sous}${plus}`.trim());
-          else if (!ici && r.reprisDansLaLettre === undefined && r.repris > 0 && libelles.length > 0) {
+          if (!attendIci && r.reprisDansLaLettre && r.reprisDansLaLettre.length > 0) setRepris(`${reprisDe(d.entreprise.court, r.reprisDansLaLettre) ?? ""}${sous}${plus}`.trim());
+          else if (!attendIci && r.reprisDansLaLettre === undefined && r.repris > 0 && libelles.length > 0) {
             setRepris(`${reprisDe(d.entreprise.court, libelles.map((l) => ({ libelle: l }) as Repris)) ?? ""}${sous}${plus}`.trim());
           } else montrer(`${texteCarteEnregistree(deNom(d.entreprise.court), null, r.valeurs, d.carte?.signature ?? null)}${plus}`, ensuite ? { duree: 8000 } : undefined);
           router.refresh();

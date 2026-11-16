@@ -18,13 +18,7 @@ export async function lireLettresEtOffres(supabase: Client, entreprises: readonl
     return null;
   }
   // Les types générés disent toutes les colonnes non nulles : la ligne est relue telle que la base la rend (LigneLettres).
-  const lignes = (data ?? []) as unknown as LigneLettres[];
-  // La relance d'un devis (« Est-elle partie ? », étape 10) se dit avec le numéro du devis, lu à part (la ligne porte quote_id).
-  const devis = [...new Set(lignes.flatMap((l) => (l.partie_sorte === "relance_devis" && l.quote_id ? [l.quote_id] : [])))];
-  if (devis.length === 0) return lignes;
-  const { data: quotes } = await supabase.from("quotes").select("id, number").in("id", devis);
-  const numero = new Map((quotes ?? []).map((q) => [q.id, q.number]));
-  return lignes.map((l) => (l.quote_id && numero.has(l.quote_id) ? { ...l, numero_devis: numero.get(l.quote_id) ?? null } : l));
+  return (data ?? []) as unknown as LigneLettres[];
 }
 
 /** Les attestations à renouveler (expirées, dans les 30 jours, ou avant la remise d'une offre) ; null si la lecture a échoué. */
