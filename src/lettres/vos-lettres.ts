@@ -6,12 +6,19 @@ import { deNom } from "./mots";
 // compte avec les mêmes nombres. Une famille vide ne s'affiche pas ; un appui sur une famille d'une seule ligne mène droit à
 // elle, sinon à la liste courte de ses lignes.
 
+/**
+ * Une ligne de lettres_et_offres. Les types générés disent toutes les colonnes non nulles, à tort : chaque famille ne remplit
+ * que les siennes (passages_lettre, bordereau et bordereau_raison pour une offre ; relire_sorte pour « Lettres à relire » ;
+ * partie_sorte pour « Est-elle partie ? ») ; ici, elles sont dites telles que la base les rend.
+ */
 export type LigneLettres = {
   famille: string;
   famille_ordre: number;
   rang: number;
-  draft_id: string;
-  project_id: string;
+  /** Vide pour une relance de devis (« Est-elle partie ? », partie_sorte = 'relance_devis') : ce n'est pas une lettre. */
+  draft_id: string | null;
+  /** Vide pour la relance d'un devis sans chantier. */
+  project_id: string | null;
   company_id: string;
   nom_court: string | null;
   commune: string | null;
@@ -24,21 +31,40 @@ export type LigneLettres = {
   remise: string | null;
   prix_sans_valeur: number | null;
   pieces_manquantes: number | null;
+  pieces: string[] | null;
   envoye_le: string | null;
   depose_le: string | null;
   relance_le: string | null;
   relance_proposee: boolean | null;
-  /** Les passages de la lettre (Word, ou d'accompagnement d'une offre) selon la base (holes_lettre) ; migration 160000. */
-  passages_lettre?: number | null;
-  /** L'état du bordereau d'une offre et sa raison en clair (migration 20261116170000). */
-  bordereau?: string | null;
-  bordereau_raison?: string | null;
-  /** « appel » ou « lettre », pour une ligne de « Lettres à relire » (migration 20261116180000). */
-  relire_sorte?: string | null;
+  /** Les passages de la lettre (Word, ou d'accompagnement d'une offre) selon la base (holes_lettre). */
+  passages_lettre: number | null;
+  /** L'état du bordereau d'une offre et sa raison en clair. */
+  bordereau: string | null;
+  bordereau_raison: string | null;
+  /** « appel » ou « lettre », pour une ligne de « Lettres à relire ». */
+  relire_sorte: string | null;
+  /**
+   * « relance » : une relance réservée dont l'envoi n'est pas confirmé, dans « Est-elle partie ? » (sinon la lettre) ;
+   * « relance_devis » : la relance d'un devis (quote_id rempli, draft_id vide).
+   */
+  partie_sorte: string | null;
+  /** Le devis d'une relance de devis (sinon vide). */
+  quote_id?: string | null;
+  /** Son numéro (« 2026-001 »), relu à part (lireLettresEtOffres) ; absent : on ne le dit pas. */
+  numero_devis?: string | null;
 };
 
-/** Un appel (lettre par téléphone), d'après la base quand elle le dit, sinon d'après le canal. */
-const estAppel = (l: Pick<LigneLettres, "canal" | "relire_sorte">) => (l.relire_sorte ? l.relire_sorte === "appel" : l.canal === "telephone");
+/** Une ligne « Est-elle partie ? » qui parle d'une relance, pas de la lettre. */
+const estRelance = (l: { partie_sorte?: string | null }) => l.partie_sorte === "relance";
+
+/** Une ligne « Est-elle partie ? » qui parle de la relance d'un devis : pas une lettre, pas d'écran de lettre. */
+export const estRelanceDevis = (l: { partie_sorte?: string | null }) => l.partie_sorte === "relance_devis";
+
+/** La clé d'une ligne (une relance de devis n'a pas de lettre). */
+export const cleLigne = (l: Pick<LigneLettres, "famille" | "draft_id"> & { quote_id?: string | null }) => `${l.famille}:${l.draft_id ?? `devis-${l.quote_id ?? ""}`}`;
+
+/** Un appel (lettre par téléphone), d'après la base (relire_sorte). */
+const estAppel = (l: Pick<LigneLettres, "relire_sorte">) => l.relire_sorte === "appel";
 
 export const FAMILLES = ["lettres_a_relire", "est_elle_partie", "offres_a_preparer", "lettres_a_imprimer", "a_relancer"] as const;
 export type Famille = (typeof FAMILLES)[number];
@@ -75,17 +101,22 @@ export function nombresParFamille(lignes: readonly LigneLettres[]): Record<Famil
 }
 
 /** L'adresse d'une ligne : la lettre, l'offre (ou « Elle est partie ? » sur la lettre), les lettres à imprimer, les relances. */
-export function lienLigne(l: Pick<LigneLettres, "famille" | "kind" | "project_id" | "company_id">): string {
+export function lienLigne(l: Pick<LigneLettres, "famille" | "kind" | "project_id" | "company_id"> & Partial<Pick<LigneLettres, "partie_sorte">>): string {
   const offre = l.kind === "offre";
   const ecran = `/chantiers/${l.project_id}/${offre ? "offre" : "lettre"}/${l.company_id}?depuis=accueil`;
   switch (l.famille) {
     case "est_elle_partie":
-      return offre ? ecran : `${ecran}&partie=1`;
+      // La relance d'un devis (étape 10) : elle se confirme dans les relances « pas encore parties » (« Oui, elle est partie » /
+      // « Renvoyer ») ; aucun écran de lettre.
+      if (estRelanceDevis(l)) return "/a-valider?vue=relances#relances";
+      // Une relance : l'écran de la lettre pose lui-même « La relance : est-elle partie ? » ; jamais la question de la lettre.
+      return offre || estRelance(l) ? ecran : `${ecran}&partie=1`;
     case "lettres_a_imprimer":
       return "/lettres-a-imprimer";
     case "a_relancer":
-      // Le chemin existant des relances (À valider) : la relance d'une lettre n'a pas encore d'écran à elle.
-      return "/a-valider";
+      // Étape 9 (N6) : la relance d'une lettre se lit, se corrige et part sur l'écran de la lettre ; celle d'une offre reste sur
+      // le chemin existant des relances (À valider).
+      return offre ? "/a-valider" : ecran;
     default:
       return ecran;
   }
@@ -94,7 +125,7 @@ export function lienLigne(l: Pick<LigneLettres, "famille" | "kind" | "project_id
 /** L'adresse d'une famille : sa seule ligne, sinon la liste courte de ses lignes. */
 export function lienFamille(famille: Famille, lignes: readonly LigneLettres[]): string {
   if (famille === "lettres_a_imprimer") return "/lettres-a-imprimer";
-  if (famille === "a_relancer") return "/a-valider";
+  if (famille === "a_relancer" && lignes.some((l) => l.kind === "offre")) return lignes.length === 1 ? "/a-valider" : `/lettres-et-offres?famille=a_relancer`;
   if (lignes.length === 1) return lienLigne(lignes[0]);
   return `/lettres-et-offres?famille=${famille}`;
 }
@@ -108,7 +139,15 @@ export function titreFamille(famille: Famille, lignes: readonly LigneLettres[]):
   if (famille === "lettres_a_relire" && lignes.length === 1) return estAppel(lignes[0]) ? "Appel à préparer" : "Lettre à relire";
   if (famille === "lettres_a_relire" && lignes.every(estAppel)) return "Appels à préparer";
   if (famille === "lettres_a_imprimer" && lignes.length === 1) return "Lettre à imprimer";
+  if (famille === "est_elle_partie" && lignes.length === 1 && estRelance(lignes[0])) return "Relance : est-elle partie ?";
+  if (famille === "est_elle_partie" && lignes.length === 1 && estRelanceDevis(lignes[0])) return titreRelanceDevis(lignes[0]);
+  if (famille === "est_elle_partie" && lignes.every(estRelanceDevis)) return "Relances de devis : sont-elles parties ?";
   return TITRES_FAMILLE[famille];
+}
+
+/** « Relance du devis n° 2026-001 : est-elle partie ? » (sans numéro lu : « Relance du devis : est-elle partie ? »). */
+export function titreRelanceDevis(l: Pick<LigneLettres, "numero_devis">): string {
+  return `Relance du devis${l.numero_devis ? ` n° ${l.numero_devis}` : ""} : est-elle partie ?`;
 }
 
 /** La ligne sous le titre d'une famille, avec les colonnes de la lecture (jamais un nombre d'ailleurs). */
@@ -125,6 +164,8 @@ export function detailFamille(famille: Famille, lignes: readonly LigneLettres[],
     case "est_elle_partie": {
       const l = lignes[0];
       if (lignes.length > 1) return lieux;
+      if (estRelance(l)) return [l.commune, "relance, envoi non confirmé"].filter(Boolean).join(" · ");
+      if (estRelanceDevis(l)) return [l.nom_court, l.commune, "relance du devis, envoi non confirmé"].filter(Boolean).join(" · ");
       if (l.envoi_non_confirme) return [l.commune, "envoi non confirmé"].filter(Boolean).join(" · ");
       return [l.commune, l.ouverte_le ? `ouverte dans la messagerie le ${shortDate(l.ouverte_le, aujourdhui)}` : null].filter(Boolean).join(" · ");
     }
@@ -173,10 +214,15 @@ export function titreLigne(l: LigneLettres): { titre: string; detail: string } {
  * La phrase du haut, avec les mêmes nombres que la carte : « 2 lettres à relire, 1 offre à préparer, 3 lettres à imprimer et 1
  * relance. » ; null s'il n'y a rien. Le premier morceau en gras.
  */
-export function phraseLettres(n: Record<Famille, number>): { fort: string; suite: string } | null {
+export function phraseLettres(n: Record<Famille, number>, appels = 0, devis = 0): { fort: string; suite: string } | null {
   const parts: string[] = [];
-  if (n.lettres_a_relire) parts.push(`${n.lettres_a_relire} ${pluriel(n.lettres_a_relire, "lettre", "lettres")} à relire`);
-  if (n.est_elle_partie) parts.push(`${n.est_elle_partie} ${pluriel(n.est_elle_partie, "lettre peut-être partie", "lettres peut-être parties")}`);
+  // Que des appels parmi les lettres à relire (étape 10) : « 1 appel à préparer », jamais « 1 lettre à relire ».
+  const queDesAppels = n.lettres_a_relire > 0 && appels >= n.lettres_a_relire;
+  if (n.lettres_a_relire) parts.push(queDesAppels ? `${n.lettres_a_relire} ${pluriel(n.lettres_a_relire, "appel", "appels")} à préparer` : `${n.lettres_a_relire} ${pluriel(n.lettres_a_relire, "lettre", "lettres")} à relire`);
+  // Les relances de devis de « Est-elle partie ? » ne sont pas des lettres (étape 10) : dites à part.
+  const lettresPeutEtre = n.est_elle_partie - devis;
+  if (lettresPeutEtre > 0) parts.push(`${lettresPeutEtre} ${pluriel(lettresPeutEtre, "lettre peut-être partie", "lettres peut-être parties")}`);
+  if (devis > 0) parts.push(`${devis} ${pluriel(devis, "relance de devis peut-être partie", "relances de devis peut-être parties")}`);
   if (n.offres_a_preparer) parts.push(`${n.offres_a_preparer} ${pluriel(n.offres_a_preparer, "offre", "offres")} à préparer`);
   if (n.lettres_a_imprimer) parts.push(`${n.lettres_a_imprimer} ${pluriel(n.lettres_a_imprimer, "lettre", "lettres")} à imprimer`);
   if (n.a_relancer) parts.push(`${n.a_relancer} ${pluriel(n.a_relancer, "relance", "relances")}`);
@@ -190,14 +236,16 @@ export function phraseLettres(n: Record<Famille, number>): { fort: string; suite
  * La phrase courte de l'accueil (G14) : la première famille (« 2 lettres à relire ») et, s'il y en a, l'offre à préparer
  * (étape 7 : « 2 lettres à relire et 1 offre à préparer. ») ; la carte dit les autres.
  */
-export function phraseLettresCourte(n: Record<Famille, number>): { fort: string; suite: string } | null {
-  const p = phraseLettres(n);
+export function phraseLettresCourte(n: Record<Famille, number>, appels = 0, devis = 0): { fort: string; suite: string } | null {
+  const p = phraseLettres(n, appels, devis);
+  const queDesAppels = n.lettres_a_relire > 0 && appels >= n.lettres_a_relire;
   if (!p) return null;
   const offres = n.offres_a_preparer;
   const premiereEstOffre = !n.lettres_a_relire && !n.est_elle_partie && offres > 0;
   // Des lettres à relire et des offres : « 2 lettres et 1 offre à préparer » (deux lignes au plus au téléphone).
   if (offres > 0 && n.lettres_a_relire > 0) {
-    return { fort: `${n.lettres_a_relire} ${pluriel(n.lettres_a_relire, "lettre", "lettres")}`, suite: ` et ${offres} ${pluriel(offres, "offre", "offres")} à préparer.` };
+    const mot = queDesAppels ? pluriel(n.lettres_a_relire, "appel", "appels") : pluriel(n.lettres_a_relire, "lettre", "lettres");
+    return { fort: `${n.lettres_a_relire} ${mot}`, suite: ` et ${offres} ${pluriel(offres, "offre", "offres")} à préparer.` };
   }
   if (offres > 0 && !premiereEstOffre) return { fort: p.fort, suite: ` et ${offres} ${pluriel(offres, "offre", "offres")} à préparer.` };
   return { fort: p.fort, suite: "." };

@@ -58,6 +58,8 @@ const ZERO: ChiffresDuJour = {
   horsRail: { perdu: 0, delai_passe: 0, mis_de_cote: 0, ecarte: 0, plus_tard: 0, en_bloc: 0, hors_metier: 0, clos: 0, reserve: 0 },
   nouveauParNote: null,
   nouveauSansNote: 0,
+  offresADeciderParNote: null,
+  offresADeciderSansNote: 0,
   finProche: 0,
   nouveauxDuMatin: 0,
   nouveauxDuMatinParNote: null,
@@ -537,4 +539,24 @@ test("étape 7 : les relances des devis et des messages communs restent quand «
   );
   assert.match(texte, /2 devis sont à relancer\./);
   assert.match(texte, /1 relance de message commun est à faire\./);
+});
+
+test("étape 10 : avec une entreprise choisie, les appels d'offres à décider disent combien sont bien notés pour elle", () => {
+  const parNote = { "5": 1, "4": 1, "3": 3, "2": 2, "1": 1, "0": 1 } as const;
+  assert.equal(
+    phrase({ offresARendre: 9, offresADecider: 9, offresADeciderParNote: parNote }, { entreprise: "Carrelage", court: true, joursADecider: Array(9).fill(JOUR) }),
+    "Carrelage : 9 appels d'offres ferment aujourd'hui, dont 2 bien notés.",
+  );
+  // En « Toutes » : la phrase d'avant.
+  assert.equal(phrase({ offresARendre: 9, offresADecider: 9, offresADeciderParNote: parNote }, { court: true, joursADecider: Array(9).fill(JOUR) }), "9 appels d'offres ferment aujourd'hui.");
+  const aucun = { "5": 0, "4": 0, "3": 1, "2": 0, "1": 0, "0": 0 } as const;
+  assert.equal(phrase({ offresARendre: 1, offresADecider: 1, offresADeciderParNote: aucun }, { entreprise: "Carrelage", court: true, joursADecider: [JOUR] }), "Carrelage : 1 appel d'offres ferme aujourd'hui, pas bien noté.");
+});
+
+test("étape 10 : sur plusieurs jours, « dont … bien notés » porte sur le total, dit d'ici après-demain", () => {
+  const parNote = { "5": 0, "4": 1, "3": 1, "2": 1, "1": 0, "0": 0 } as const;
+  assert.equal(
+    phrase({ offresARendre: 3, offresADecider: 3, offresADeciderParNote: parNote }, { entreprise: "Carrelage", court: true, joursADecider: ["2026-11-16", "2026-11-17", "2026-11-17"] }),
+    "Carrelage : 3 appels d'offres ferment d'ici après-demain, dont 1 bien noté.",
+  );
 });

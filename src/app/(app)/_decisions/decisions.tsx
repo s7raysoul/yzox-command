@@ -147,6 +147,11 @@ type Contexte = {
   idChoisie: string | null;
   /** L'erreur de la dernière décision de cette ligne (dite sur la ligne même). */
   erreurDe: (cle: string) => string | null;
+  /**
+   * Les lettres qui se préparent après un « Garder » fait sur cet écran (étape 9, N13) : leur chantier et son nom, pour que
+   * l'accueil les dise tout de suite, sans rechargement, jusqu'à ce que la lecture les montre.
+   */
+  lettresQuiSePreparent: readonly { projectId: string; nom: string }[];
 };
 
 const Contexte = createContext<Contexte | null>(null);
@@ -229,6 +234,7 @@ export function Decisions({
   const [devis, setDevis] = useState<LigneChantier | null>(null);
   const [enCours, setEnCours] = useState(false);
   const [reprises, setReprises] = useState<Set<string>>(new Set());
+  const [preparees, setPreparees] = useState<{ projectId: string; nom: string }[]>([]);
   // Annonce discrète pour les lecteurs d'écran (zone polie) ; les gestes disent maintenant tout par leur message, à la réponse.
   const [annonce] = useState<{ n: number; texte: string } | null>(null);
   const [aReprendre, setAReprendre] = useState<{ ligne: LigneChantier; reprise: Reprise } | null>(null);
@@ -305,16 +311,17 @@ export function Decisions({
    * impossible : … »), la décision tient.
    */
   const annulerLigne = useCallback(
-    (place: { ligne: LigneChantier; liste: ListeDecidable; index: number }, pileDepart: Pas<TriageUndo>[], jetonDepart: number): Promise<{ error?: string } | undefined> => {
+    (place: { ligne: LigneChantier; liste: ListeDecidable; index: number }, pileDepart: Pas<TriageUndo>[], jetonDepart: number): Promise<{ error?: string; voir?: string } | undefined> => {
       const cle = place.ligne.cle;
       // Une fonction interne qui se rappelle elle-même pour le « Annuler » du reste.
-      const etape = async (pile: Pas<TriageUndo>[], jeton: number): Promise<{ error?: string } | undefined> => {
+      const etape = async (pile: Pas<TriageUndo>[], jeton: number): Promise<{ error?: string; voir?: string } | undefined> => {
         const r = await annulerPile(pile, (u) => undoDecision(u));
         if (r.etat === "a_trier") {
           retirerSi(cle, jeton);
           return undefined;
         }
-        if (r.etat === "intact") return { error: r.erreur };
+        // Refusé parce qu'une offre est déposée : « Voir » mène au chantier, d'où l'offre se rouvre pour retirer le dépôt.
+        if (r.etat === "intact") return { error: r.erreur, voir: refusDuDepot(r.erreur) ? lienDuDepot(place.ligne) : undefined };
         const tient = r.reste.at(-1)!;
         const j = ++jetons.current;
         poser({ ...place, decision: "garde", entreprises: tient.entreprises, pile: r.reste, jeton: j, enCours: false });
@@ -408,7 +415,13 @@ export function Decisions({
         ecrire: () => garderChantier(projectId, ids, optionsGeste(ligne, ids)),
         // Sur la page du chantier, la carte « La lettre de … » dit déjà « Elle s'écrit… » : le message reste court (il ne la
         // couvre pas longtemps, et ne la répète pas).
-        texteApres: (r) => texteGarde(ligne, noms(r.entreprises ?? ids), r.suite, liste === "page"),
+        texteApres: (r) => {
+          // Une lettre se prépare (N13) : l'accueil la dit tout de suite.
+          if (r.suite === "lettre_architecte" || r.suite === "lettres_architecte" || r.suite === "sans_destinataire" || r.suite === "lettres_sans_destinataire") {
+            setPreparees((p) => (p.some((x) => x.projectId === projectId) ? p : [...p, { projectId, nom: nomDe(ligne) }]));
+          }
+          return texteGarde(ligne, noms(r.entreprises ?? ids), r.suite, liste === "page");
+        },
         motsAttendus: ["Gardé"],
         geste: `Garder ${nomDe(ligne)}`,
         // La carte de l'entreprise après le geste, jamais avant (lot 4) : « Garder » reste un seul appui.
@@ -489,7 +502,7 @@ export function Decisions({
       if ("error" in r) {
         const texte = `${nomDe(ligne)} n'a pas été remis à trier : ${r.error}`;
         direErreur(cle, texte);
-        montrer(texte);
+        montrer(texte, refusDuDepot(r.error) ? { voir: lienDuDepot(ligne), duree: 8000 } : undefined);
       } else {
         montrer(texteApresReprise(nomDe(ligne), r));
       }
@@ -743,8 +756,9 @@ export function Decisions({
       decidable,
       idChoisie: idEntrepriseChoisie,
       erreurDe: (cle) => erreurs.get(cle) ?? null,
+      lettresQuiSePreparent: preparees,
     }),
-    [affichees, garder, ecarter, plusTardDirect, plusTardPossible, changer, enPlace, reprendre, reprises, noms, nomsLigne, cochees, decidable, idEntrepriseChoisie, erreurs],
+    [affichees, garder, ecarter, plusTardDirect, plusTardPossible, changer, enPlace, reprendre, reprises, noms, nomsLigne, cochees, decidable, idEntrepriseChoisie, erreurs, preparees],
   );
 
   const l = aEcarter?.ligne;
@@ -995,4 +1009,15 @@ function CochesEcart({
       })}
     </div>
   );
+}
+
+/** Le refus d'un geste parce qu'une offre est déposée (« …retirez d'abord le dépôt »), dit par la base ou l'action. */
+function refusDuDepot(erreur: string | null | undefined): boolean {
+  return typeof erreur === "string" && /retirez d'abord le dépôt/.test(erreur);
+}
+
+/** Où retirer le dépôt : l'offre de la seule entreprise du chantier, sinon la page du chantier (qui mène à chaque offre). */
+function lienDuDepot(ligne: LigneChantier): string | undefined {
+  if (!ligne.projectId) return undefined;
+  return ligne.entreprises.length === 1 ? `/chantiers/${ligne.projectId}/offre/${ligne.entreprises[0]}` : `/chantiers/${ligne.projectId}`;
 }

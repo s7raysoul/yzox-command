@@ -38,7 +38,7 @@ export default async function BordereauPage({ params }: { params: Promise<{ id: 
       {/* Le tableau de l'ancienne fiche écrit en 12 et 13 px : ici, rien sous 14 px (étape 7). */}
       <fieldset
         disabled={fige}
-        className="au-moins-14 min-w-0 px-3 pt-4"
+        className={fige ? "lecture-seule au-moins-14 min-w-0 px-3 pt-4" : "au-moins-14 min-w-0 px-3 pt-4"}
       >
         <EstimateTable
           estimateId={e.id}

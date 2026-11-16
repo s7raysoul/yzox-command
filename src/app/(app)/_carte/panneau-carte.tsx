@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown } from "lucide-react";
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import type { ChampCarte } from "@/companies/carte";
 import { Bouton } from "@/kit/bouton";
 import { Panneau } from "@/kit/panneau";
@@ -90,6 +90,23 @@ export function PanneauCarte({
     setErreur(null);
   }
   const v = valeurs ?? carte?.valeurs ?? null;
+  // Ouverte pour la poste (N11) : la partie « Pour les lettres par la poste » vient sous les yeux, la rue prête à saisir
+  // quand elle manque.
+  const partiePoste = useRef<HTMLDetailsElement>(null);
+  const ouverte = Boolean(carte);
+  const rueManque = !carte?.valeurs.address?.trim();
+  // Seulement quand la partie de la poste a vraiment un manque : sinon la carte reste en haut (le signataire, par exemple).
+  const posteManque = rueManque || !carte?.valeurs.legal_name?.trim();
+  useEffect(() => {
+    if (!ouverte || !poste || !posteManque) return;
+    const t = window.setTimeout(() => {
+      const el = partiePoste.current;
+      if (!el) return;
+      el.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      if (rueManque) el.querySelector<HTMLInputElement>('input[autocomplete="address-line1"]')?.focus({ preventScroll: true });
+    }, 350);
+    return () => window.clearTimeout(t);
+  }, [ouverte, poste, posteManque, rueManque]);
 
   function enregistrer() {
     if (!carte || !v) return;
@@ -150,7 +167,7 @@ export function PanneauCarte({
           {CHAMPS_EMAIL.map((c) => (
             <ChampSaisie key={c.cle} c={c} valeur={v[c.cle]} onChange={(x) => setValeurs({ ...v, [c.cle]: x })} />
           ))}
-          <details open={poste || undefined} className="group/poste -mx-1 rounded-[14px] px-1">
+          <details ref={partiePoste} open={poste || undefined} className="group/poste -mx-1 rounded-[14px] px-1">
             <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 rounded-[14px] px-1 text-courant font-bold text-encre hover:bg-carte-2/60 [&::-webkit-details-marker]:hidden">
               <span className="min-w-0 flex-1">
                 Pour les lettres par la poste

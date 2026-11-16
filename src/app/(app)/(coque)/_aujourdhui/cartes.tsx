@@ -70,8 +70,11 @@ export function PhraseDuMatin({ jour, phrases, collecte, nouveautes }: { jour: s
   const morceaux = (p: Phrase, fort: string) =>
     p.map((m, j) =>
       m.entreprise ? (
-        <span key={j} className="font-extrabold">
-          {insecable(m.texte)}
+        // L'entreprise choisie : au téléphone, sur sa petite ligne au-dessus (la phrase garde ses deux lignes, G14) ; sur
+        // ordinateur, en tête de la phrase (« Essai Ergonome : … »).
+        <span key={j}>
+          <span className="block text-courant font-extrabold lg:hidden">{m.texte.replace(/\s*:\s*$/, "")}</span>
+          <span className="hidden font-extrabold lg:inline">{insecable(m.texte)}</span>
         </span>
       ) : m.fort ? (
         <b key={j} className={fort}>
@@ -105,7 +108,8 @@ export function PhraseDuMatin({ jour, phrases, collecte, nouveautes }: { jour: s
       <h1
         className={cn(
           "mt-1.5 max-w-[38ch] font-medium text-encre text-pretty lg:text-[28px] lg:leading-[1.28] xl:text-[30px]",
-          principales.map((p) => p.map((m) => m.texte).join("")).join(" ").length > 60 ? "text-[19px] leading-[1.32]" : "text-phrase",
+          // La longueur sans le nom de l'entreprise, qui est sur sa ligne au téléphone.
+          principales.map((p) => p.filter((m) => !m.entreprise).map((m) => m.texte).join("")).join(" ").length > 60 ? "text-[19px] leading-[1.32]" : "text-phrase",
         )}
       >
         {principales.map((p, i) => (

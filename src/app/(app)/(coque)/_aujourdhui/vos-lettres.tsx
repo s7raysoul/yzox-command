@@ -1,7 +1,8 @@
 import { FileText, Mail, MailQuestion, Printer, Repeat, type LucideIcon } from "lucide-react";
 import { Carte } from "@/kit/carte";
 import { Ligne } from "@/kit/ligne";
-import { detailFamille, lienFamille, parFamille, titreFamille, type Famille, type LigneLettres } from "@/lettres/vos-lettres";
+import { commentPart, detailFamille, lienFamille, parFamille, titreFamille, type Famille, type LigneLettres } from "@/lettres/vos-lettres";
+import { Pastille } from "@/kit/pastille";
 
 // « Vos lettres et offres » (lot 4, capture 14 de la maquette, variante 1) : une ligne par famille non vide, son nombre (le
 // nombre de ses lignes dans lettres_et_offres) à droite, ce qu'elle contient dessous ; un appui mène à sa seule ligne ou à la
@@ -48,7 +49,13 @@ export function CarteVosLettres({ lignes, jour }: { lignes: LigneLettres[] | nul
             titreSurDeuxLignes
             sousTitre={detailFamille(famille, l, jour)}
             sousTitreEntier
-            chiffre={l.length}
+            // Une lettre à relire seule dit comment elle part, comme dans la liste (G15) : « À envoyer », « À poster », « À appeler ».
+            chiffre={famille === "lettres_a_relire" && l.length === 1 ? undefined : l.length}
+            etat={
+              famille === "lettres_a_relire" && l.length === 1 ? (
+                <Pastille ton={l[0].relire_sorte === "appel" ? "action" : "neutre"}>{commentPart(l[0].relire_sorte === "appel" ? "telephone" : l[0].canal).mot}</Pastille>
+              ) : undefined
+            }
             href={lienFamille(famille, l)}
             fleche
           />

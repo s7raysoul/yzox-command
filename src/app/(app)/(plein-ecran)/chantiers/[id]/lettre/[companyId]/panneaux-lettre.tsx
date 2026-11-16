@@ -7,7 +7,7 @@ import { Bouton } from "@/kit/bouton";
 import { cn } from "@/kit/cn";
 import { Panneau } from "@/kit/panneau";
 import type { ResultatAppel } from "@/offers/appel";
-import { LIBELLES_APPEL_ECRAN as LIBELLES_RESULTAT } from "@/lettres/appel-ecran";
+import { jourOuvrable, LIBELLES_APPEL_ECRAN as LIBELLES_RESULTAT } from "@/lettres/appel-ecran";
 import { corrigerDestinataireLettre, noterAppelLettre, relanceProposeePour } from "@/app/(app)/_lettres/actions";
 import { updateOutcome } from "@/app/(app)/(coque)/suivi/actions";
 
@@ -136,9 +136,10 @@ export function PanneauDestinataire({
   canal: Canal | null;
   /** La façon de partir choisie d'office à l'ouverture (« Par la poste » après une adresse refusée). */
   canalPropose?: Canal | null;
-  brut: { nom: string; adresse: string; telephone: string; email: string };
+  brut: { nom: string; adresse: string; telephone: string; email: string; civilite: string };
   onFermer: () => void;
-  onFait: (message: string) => void;
+  /** Le message, et la façon de partir enregistrée (pour ouvrir la carte quand la poste demande ce qui lui manque). */
+  onFait: (message: string, canal: Canal | null) => void;
 }) {
   const [v, setV] = useState(brut);
   const [c, setC] = useState<Canal | null>(canal);
@@ -161,6 +162,8 @@ export function PanneauDestinataire({
     if (v.adresse !== brut.adresse) saisie.adresse = v.adresse;
     if (v.telephone !== brut.telephone) saisie.telephone = v.telephone;
     if (v.email !== brut.email) saisie.email = v.email;
+    // La civilité (étape 9, N10) : seulement pour la poste, « monsieur », « madame », ou vide (on ne sait pas).
+    if (c === "courrier" && v.civilite !== brut.civilite) saisie.civilite = v.civilite;
     if (c && c !== canal) saisie.canal = c;
     if (Object.keys(saisie).length === 0) {
       onFermer();
@@ -177,7 +180,17 @@ export function PanneauDestinataire({
         setErreur(r.error);
         return;
       }
-      onFait(r.message ?? "Destinataire corrigé.");
+      // La formule d'appel que la lettre imprimée aura : « La lettre commencera par : Monsieur Dupont, ».
+      // Une civilité choisie, mais un nom dont on ne sait pas lequel est le nom de famille : la formule reste « Madame,
+      // Monsieur, » ; on dit comment l'écrire pour l'avoir.
+      const generique = r.formule && /^Madame, Monsieur,?$/.test(r.formule.trim());
+      const mots = v.nom.trim().split(/\s+/).filter(Boolean);
+      const famille = mots.length >= 2 ? mots[mots.length - 1].toLocaleUpperCase("fr-CH") : null;
+      const conseil =
+        generique && c === "courrier" && v.civilite && famille
+          ? `Pour « ${v.civilite === "madame" ? "Madame" : "Monsieur"} ${famille}, », écrivez le nom de famille en majuscules : « ${[...mots.slice(0, -1), famille].join(" ")} ».`
+          : null;
+      onFait([r.message ?? "Destinataire corrigé.", r.formule ? `La lettre commencera par : ${r.formule}` : null, conseil].filter(Boolean).join(" "), c);
     });
   }
 
@@ -229,6 +242,30 @@ export function PanneauDestinataire({
         {(c === "email" || c === null) && <Champ id="dest-email" label="E-mail" type="email" valeur={v.email} onChange={(x) => setV({ ...v, email: x })} exemple="bureau@…" auto="email" />}
         {c === "telephone" && <Champ id="dest-tel" label="Téléphone" type="tel" valeur={v.telephone} onChange={(x) => setV({ ...v, telephone: x })} exemple="032 000 00 00" auto="tel" />}
         {c === "courrier" && (
+          <fieldset>
+            <legend className="px-1 pb-1.5 text-second font-semibold text-encre-2">Civilité, pour « Madame » ou « Monsieur » en tête de lettre</legend>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  ["madame", "Madame"],
+                  ["monsieur", "Monsieur"],
+                  ["", "Je ne sais pas"],
+                ] as const
+              ).map(([valeur, mot]) => (
+                <button
+                  key={mot}
+                  type="button"
+                  aria-pressed={v.civilite === valeur}
+                  onClick={() => setV({ ...v, civilite: valeur })}
+                  className={cn("min-h-12 rounded-tuile px-2 text-[15px] font-semibold", v.civilite === valeur ? "bg-encre text-fond" : "text-encre-2 shadow-[inset_0_0_0_1.5px_var(--filet)]")}
+                >
+                  {mot}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+        )}
+        {c === "courrier" && (
           <div className="flex flex-col gap-1">
             <label htmlFor="dest-adresse" className="px-1 text-second font-semibold text-encre-2">
               Adresse
@@ -277,8 +314,8 @@ const REPONDU: readonly ChoixAppel[] = [
 ];
 
 const PAS_JOINT: readonly ChoixAppel[] = [
-  { cle: "messagerie", titre: LIBELLES_RESULTAT.messagerie, detail: "Vous avez laissé un message : rappel dans 2 jours", resultat: "messagerie" },
-  { cle: "pas_joint", titre: LIBELLES_RESULTAT.pas_joint, detail: "Personne n'a décroché : rappel dans 2 jours", resultat: "pas_joint" },
+  { cle: "messagerie", titre: LIBELLES_RESULTAT.messagerie, detail: "Vous avez laissé un message : à rappeler le …", resultat: "messagerie" },
+  { cle: "pas_joint", titre: LIBELLES_RESULTAT.pas_joint, detail: "Personne n'a décroché : à rappeler le …", resultat: "pas_joint" },
   { cle: "rappeler", titre: LIBELLES_RESULTAT.rappeler, detail: "À la date que vous choisissez", resultat: "rappeler" },
 ];
 
@@ -337,6 +374,9 @@ export function PanneauAppel({ ouvert, draftId, qui, jour, onFermer, onFait }: {
     });
   }
 
+  // La date du rappel, en clair (N7) : celle que le serveur posera (deux jours, jamais un week-end).
+  const rappelPropose = jourLong(jourOuvrable(addDays(jour, 2)));
+  const detailDe = (c: ChoixAppel) => c.detail.replace("à rappeler le …", `à rappeler le ${rappelPropose}`);
   const option = (c: ChoixAppel) => (
     <button
       key={c.cle}
@@ -352,7 +392,7 @@ export function PanneauAppel({ ouvert, draftId, qui, jour, onFermer, onFait }: {
       )}
     >
       {c.titre}
-      <span className={cn("text-second font-medium", choix?.cle === c.cle ? "text-fond" : "text-encre-2")}>{c.detail}</span>
+      <span className={cn("text-second font-medium", choix?.cle === c.cle ? "text-fond" : "text-encre-2")}>{detailDe(c)}</span>
     </button>
   );
 

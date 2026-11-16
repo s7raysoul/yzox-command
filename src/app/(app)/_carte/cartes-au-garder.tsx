@@ -8,6 +8,7 @@ import { lireCarte, type CarteLue } from "./lecture";
 import { deNom } from "@/lettres/mots";
 import { CHAMPS_CARTE_EMAIL, PanneauCarte } from "./panneau-carte";
 import { texteCarteEnregistree } from "./textes";
+import { phraseAttenteDeLaCarte } from "@/lettres/textes-attente";
 
 // La carte de l'entreprise au premier « Garder » (lot 4, décision du patron du 16.11.2026) : « Garder » s'écrit tout de suite,
 // d'un seul appui ; ensuite, pour chaque entreprise gardée dont la carte est incomplète, le panneau « La carte de … » s'ouvre,
@@ -91,7 +92,9 @@ export function CartesAuGarder({ demande }: { demande: { ids: string[]; numero: 
         if (!courante) return;
         // Seuls les champs montrés d'abord comptent ici (ceux qui signent un e-mail) : l'adresse attend la première lettre postale.
         const reste = texteManquesCarte(r.manquesRestants.filter((m) => CHAMPS_CARTE_EMAIL.includes(m)));
-        montrer(texteCarteEnregistree(deNom(courante.court), reste, r.valeurs));
+        // Les lettres plus anciennes que la carte ne touche pas (étape 10, N1), en une phrase.
+        const attente = phraseAttenteDeLaCarte(courante.enAttente);
+        montrer([texteCarteEnregistree(deNom(courante.court), reste, r.valeurs, courante.signature), attente].filter(Boolean).join(" "), attente ? { duree: 8000 } : undefined);
         suivante();
       }}
     />

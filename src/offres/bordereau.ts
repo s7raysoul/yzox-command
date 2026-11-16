@@ -46,6 +46,8 @@ export function resumeBordereau(postes: readonly PosteVu[], total: number | null
   return {
     postes: postes.length,
     avecPrix,
+    // Les postes rapprochés d'un article de votre bibliothèque (les autres prix sont saisis à la main) (N22).
+    bibliotheque: postes.filter((p) => p.itemLabel !== null).length,
     sansPrix: postes.length - avecPrix,
     aVerifier: postes.filter((p) => p.unitPrice !== null && p.confidence === "faible" && !p.edited).length,
     total: total ?? 0,
@@ -53,9 +55,15 @@ export function resumeBordereau(postes: readonly PosteVu[], total: number | null
 }
 
 /** « 5 prix et 2 pièces » ; « rien » s'il ne reste rien (colonnes prix_sans_valeur et pieces_manquantes de la lecture). */
-export function texteReste(prix: number, pieces: number): string | null {
-  const parts = [prix > 0 ? `${prix} prix` : null, pieces > 0 ? `${pieces} ${pieces > 1 ? "pièces" : "pièce"}` : null].filter(Boolean);
-  return parts.length === 0 ? null : parts.join(" et ");
+export function texteReste(prix: number, pieces: number, passages = 0): string | null {
+  const parts = [
+    prix > 0 ? `${prix} prix` : null,
+    pieces > 0 ? `${pieces} ${pieces > 1 ? "pièces" : "pièce"}` : null,
+    // Les passages de la lettre d'accompagnement (G9) : « 2 prix, 4 pièces et 1 passage dans la lettre ».
+    passages > 0 ? `${passages} ${passages > 1 ? "passages" : "passage"} dans la lettre` : null,
+  ].filter((p): p is string => Boolean(p));
+  if (parts.length === 0) return null;
+  return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} et ${parts[parts.length - 1]}`;
 }
 
 /**
