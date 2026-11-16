@@ -1,4 +1,4 @@
-import { domainToASCII } from "node:url";
+import { domainToASCII, domainToUnicode } from "node:url";
 import { estHoteDeLApplication } from "@/lib/hotes";
 
 // Adresse des devis d'une entreprise (companies.quote_domain) : nettoyage de la saisie, adresse des liens envoyés au client
@@ -10,20 +10,36 @@ export const EXEMPLE_DOMAINE = "devis.mon-entreprise.ch";
 /** Fins d'adresse qui ne mènent jamais à un site public : refusées d'emblée. */
 const FINS_RESERVEES = ["localhost", "local", "internal", "intranet", "lan", "home", "corp", "test", "example", "invalid", "onion", "home.arpa"];
 
-export type DomaineNettoye = { domaine: string } | { error: string };
+/**
+ * Noms réservés à l'application, les mêmes que la base (contrôle companies_quote_domain_reserve_check, migration
+ * 20261117100000) : le nom et tous ses sous-domaines.
+ */
+export const NOMS_RESERVES = ["localhost", "netlify.app", "erigo.ch"];
 
 /**
- * Domaine saisi, nettoyé : minuscules, sans « https:// », sans chemin, sans point final, accents convertis (forme « xn-- »).
- * Refusé en clair : un format faux, un port, une adresse IP, une adresse locale, l'adresse de l'application.
+ * `converti` : la saisie avec ses accents, quand le domaine enregistré est sa forme internet (« xn--… ») ; à montrer avant
+ * d'enregistrer.
+ */
+export type DomaineNettoye = { domaine: string; converti?: string } | { error: string };
+
+/**
+ * Domaine saisi, nettoyé : minuscules, sans « https:// », sans chemin, sans point final ; un nom à accents est converti dans
+ * sa forme internet (« xn--… », rendue dans `converti`). Refusé en clair : un format faux, un port, une adresse IP, une
+ * adresse locale, un nom réservé à l'application, un caractère qui se changerait en un autre (« ⓔ » en « e »).
  */
 export function nettoyerDomaine(saisie: string): DomaineNettoye {
-  let texte = String(saisie ?? "").trim().toLowerCase();
+  let texte = String(saisie ?? "").trim().normalize("NFC").toLowerCase();
   if (!texte) return { error: `Indiquez une adresse, par exemple ${EXEMPLE_DOMAINE}.` };
   texte = texte.replace(/^[a-z][a-z0-9+.-]*:\/\//, "").split(/[/?#]/)[0].replace(/\.$/, "");
   if (texte.includes("@")) return { error: `Écrivez seulement le nom du site, par exemple ${EXEMPLE_DOMAINE}.` };
   if (/:\d*$/.test(texte)) return { error: `Sans numéro de port : seulement le nom, par exemple ${EXEMPLE_DOMAINE}.` };
   if (/^[\d.]+$/.test(texte) || texte.startsWith("[")) return { error: `Une adresse IP ne convient pas : indiquez un nom, par exemple ${EXEMPLE_DOMAINE}.` };
   const domaine = domainToASCII(texte);
+  // Un nom qui ne se relit pas tel qu'il a été écrit contient un caractère remplacé en silence (ⓔ, lettres pleine chasse…).
+  const ascii = /^[\x00-\x7f]*$/.test(texte);
+  if (!ascii && domaine && domainToUnicode(domaine) !== texte) {
+    return { error: "Cette adresse contient un caractère spécial qui serait remplacé par un autre : écrivez-la avec des lettres ordinaires (les accents sont permis)." };
+  }
   const morceaux = domaine.split(".");
   const formeJuste =
     domaine.length > 0 &&
@@ -35,10 +51,10 @@ export function nettoyerDomaine(saisie: string): DomaineNettoye {
   if (FINS_RESERVEES.some((fin) => domaine === fin || domaine.endsWith(`.${fin}`))) {
     return { error: "Cette adresse ne mène pas à un site public : choisissez l'adresse internet de l'entreprise." };
   }
-  if (estHoteDeLApplication(domaine) || domaine === "netlify.app" || domaine.endsWith(".netlify.app")) {
-    return { error: `C'est l'adresse de l'application : choisissez une adresse propre à l'entreprise, par exemple ${EXEMPLE_DOMAINE}.` };
+  if (estHoteDeLApplication(domaine) || NOMS_RESERVES.some((nom) => domaine === nom || domaine.endsWith(`.${nom}`))) {
+    return { error: `Cette adresse est réservée à l'application : choisissez une adresse propre à l'entreprise, par exemple ${EXEMPLE_DOMAINE}.` };
   }
-  return { domaine };
+  return ascii ? { domaine } : { domaine, converti: texte };
 }
 
 /** Colonnes de l'adresse des devis d'une entreprise. */

@@ -86,3 +86,21 @@ test("G1 : un ancien domaine d'une autre entreprise ne peut pas être pris", asy
   base.tables.quotes = [];
   assert.equal((await enregistrer(contexte(true), A, "devis.ancien-a.ch")).modifie, true);
 });
+
+test("M2 : les refus de la base sont traduits (23514 forme ou nom réservé, 23505 déjà pris) ; un nom à accents se confirme", async () => {
+  base.tables.quotes = [];
+  const admin = contexte(true);
+  base.refuser = () => ({ code: "23514", message: "new row violates check constraint companies_quote_domain_reserve_check" });
+  assert.match((await enregistrer(admin, B, "devis.b.ch")).error!, /La base refuse devis\.b\.ch : ce n'est pas un nom d'hôte valable, ou il est réservé/);
+  base.refuser = () => ({ code: "23505", message: "duplicate key value violates unique constraint companies_quote_domain_key" });
+  assert.match((await enregistrer(admin, B, "devis.b.ch")).error!, /déjà l'adresse des devis d'une autre entreprise/);
+  base.refuser = () => null;
+  // Nom à accents : la forme internet est montrée, rien n'est écrit avant la confirmation.
+  const avant = base.ecritures.length;
+  const r = await enregistrer(admin, B, "devis.bücher.ch");
+  assert.match(r.avertissement!.phrase, /devis\.bücher\.ch s'écrit devis\.xn--bcher-kva\.ch sur internet/);
+  assert.equal(base.ecritures.length, avant);
+  assert.equal((await enregistrer(admin, B, "devis.bücher.ch", { confirme: true })).adresse?.domaine, "devis.xn--bcher-kva.ch");
+  // Un nom réservé ne va même pas jusqu'à la base.
+  assert.match((await enregistrer(admin, B, "devis.erigo.ch")).error!, /réservée à l'application/);
+});

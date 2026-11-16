@@ -8,7 +8,6 @@ test("domaine saisi : nettoyé (minuscules, sans https:// ni chemin ni point fin
   juste("  HTTPS://Devis.FS-Carrelage.ch/devis/accepter?x=1#y ", "devis.fs-carrelage.ch");
   juste("http://devis.exemple.ch/", "devis.exemple.ch");
   juste("devis.exemple.ch.", "devis.exemple.ch");
-  juste("devis.menuiserie-zürich.ch", "devis.xn--menuiserie-zrich-uzb.ch");
   juste("fs-carrelage.ch", "fs-carrelage.ch");
 });
 
@@ -29,11 +28,11 @@ test("domaine saisi : refusé en clair (forme, port, IP, adresse locale, adresse
   refus("[::1]", /adresse IP/);
   refus("localhost", /bonne forme/);
   for (const local of ["devis.localhost", "serveur.local", "nas.home.arpa", "app.internal", "site.test", "x.example"]) refus(local, /site public/);
-  refus("erigo-app.netlify.app", /adresse de l'application/);
+  refus("erigo-app.netlify.app", /réservée à l'application/);
   const avant = process.env.APP_URL;
   process.env.APP_URL = "https://app.exemple.ch";
   try {
-    refus("App.Exemple.ch", /adresse de l'application/);
+    refus("App.Exemple.ch", /réservée à l'application/);
   } finally {
     if (avant === undefined) delete process.env.APP_URL;
     else process.env.APP_URL = avant;
@@ -67,4 +66,25 @@ test("état de l'adresse : pas de domaine, en attente, branché, avec la phrase 
     domaine: "devis.exemple.ch",
     phrase: "Branché : vos liens partent avec devis.exemple.ch.",
   });
+});
+
+test("M2 : noms réservés comme la base (localhost, netlify.app, erigo.ch et sous-domaines), en clair", () => {
+  for (const reserve of ["erigo.ch", "devis.erigo.ch", "ERIGO.ch.", "https://devis.erigo.ch/x", "netlify.app", "site.netlify.app", "a.b.localhost"]) {
+    const r = nettoyerDomaine(reserve);
+    assert.ok("error" in r && /réservée à l'application|site public/.test(r.error), reserve);
+  }
+  // Ressemble sans l'être : accepté.
+  assert.deepEqual(nettoyerDomaine("devis.erigo-carrelage.ch"), { domaine: "devis.erigo-carrelage.ch" });
+});
+
+test("M2 : un caractère qui se changerait en un autre est refusé, jamais transformé en silence ; les accents sont convertis et montrés", () => {
+  for (const trompeur of ["ⓔrigo.ch", "ｄevis.exemple.ch", "devis.exemple.ｃｈ", "devis.e\u0301xemple\u00ad.ch", "ﬁ.exemple.ch"]) {
+    const r = nettoyerDomaine(trompeur);
+    assert.ok("error" in r, trompeur);
+    assert.match(r.error, /caractère spécial/, trompeur);
+  }
+  assert.deepEqual(nettoyerDomaine("devis.menuiserie-zürich.ch"), { domaine: "devis.xn--menuiserie-zrich-uzb.ch", converti: "devis.menuiserie-zürich.ch" });
+  // Accent écrit en deux caractères (e + accent) : la même chose, une fois recomposé.
+  assert.deepEqual(nettoyerDomaine("devis.bu\u0308cher.ch"), { domaine: "devis.xn--bcher-kva.ch", converti: "devis.bücher.ch" });
+  assert.deepEqual(nettoyerDomaine("devis.xn--bcher-kva.ch"), { domaine: "devis.xn--bcher-kva.ch" });
 });

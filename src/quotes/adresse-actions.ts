@@ -99,10 +99,14 @@ export async function enregistrer(
 
   const saisie = String(domaine ?? "").trim();
   let nouveau: string | null = null;
+  const avertissements: string[] = [];
   if (saisie) {
     const propre = nettoyerDomaine(saisie);
     if ("error" in propre) return avec({ error: propre.error });
     nouveau = propre.domaine;
+    if (propre.converti) {
+      avertissements.push(`${propre.converti} s'écrit ${nouveau} sur internet : c'est cette forme qui sera enregistrée, et c'est elle qu'il faut ajouter chez l'hébergeur du domaine et sur Netlify.`);
+    }
   }
   if (actuelle.quote_domain === nouveau) return avec({ message: "Rien n'a changé." });
 
@@ -120,23 +124,23 @@ export async function enregistrer(
   // Le domaine actuel est branché : les devis encore ouverts partis avec lui gardent ce lien. Ils continuent de marcher
   // (ancien domaine vérifié) tant que le domaine mène au site : on le dit, et on demande de confirmer.
   const branche = domaineBranche(actuelle);
-  if (branche && !options.confirme) {
-    const ouverts = await devisOuvertsDepuis(companyId, actuelle.quote_domain_verified_at!, todayZurich());
+  if (!options.confirme) {
+    const ouverts = branche ? await devisOuvertsDepuis(companyId, actuelle.quote_domain_verified_at!, todayZurich()) : 0;
     if (ouverts > 0) {
       const devis = ouverts === 1 ? "1 devis encore ouvert est parti" : `${ouverts} devis encore ouverts sont partis`;
-      return avec({
-        avertissement: {
-          devisOuverts: ouverts,
-          phrase:
-            `${devis} avec ${branche}. Leurs liens continueront de marcher tant que ${branche} reste branché sur Netlify : ` +
-            `ne retirez pas ce domaine de Netlify. Confirmez pour ${nouveau ? `passer à ${nouveau}` : "retirer l'adresse"}.`,
-        },
-      });
+      avertissements.push(
+        `${devis} avec ${branche}. Leurs liens continueront de marcher tant que ${branche} reste branché sur Netlify : ne retirez pas ce domaine de Netlify.`,
+      );
+    }
+    if (avertissements.length > 0) {
+      const suite = `Confirmez pour ${nouveau ? `enregistrer ${nouveau}` : "retirer l'adresse"}.`;
+      return avec({ avertissement: { devisOuverts: ouverts, phrase: `${avertissements.join(" ")} ${suite}` } });
     }
   }
 
   const { data: enregistre, error } = await ctx.supabase.from("companies").update({ quote_domain: nouveau }).eq("id", companyId).select(COLONNES);
   if (error?.code === "23505") return avec({ error: pris });
+  if (error?.code === "23514") return avec({ error: `La base refuse ${nouveau} : ce n'est pas un nom d'hôte valable, ou il est réservé à l'application.` });
   if (error) return avec({ error: "Enregistrement impossible. Réessayez." });
   if (!enregistre?.length) return { error: INTROUVABLE };
   let ligne = enregistre[0];
