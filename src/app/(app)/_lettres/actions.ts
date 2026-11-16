@@ -7,6 +7,8 @@ import { enregistrerCarte, etatCarte, manquesDesCartes, type CarteEnregistree, t
 import type { SaisieCarte } from "@/companies/carte";
 import { reporterCarteDansLettres, texteRepris, type Repris } from "@/offers/carte-lettres";
 import { noterAppel, type ResultatAppel } from "@/offers/appel";
+import { noterPostee } from "@/offers/courrier";
+import { bornesRelance, relanceProposee } from "@/offers/relance";
 
 // Les actions serveur du lot 4 (la lettre et l'offre), appelées par les écrans du designer. Chacune vérifie la session et ses
 // paramètres, appelle un module sans Next (testé avec un faux client), puis revalide. Rien n'est envoyé à un tiers ici.
@@ -70,6 +72,29 @@ export async function noterAppelLettre(draftId: string, resultat: ResultatAppel,
   if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable." };
   const { supabase } = await requireUser();
   const r = await noterAppel(supabase, draftId, { resultat, date });
+  if (!r.error) revaliderLettres();
+  return { error: r.error, message: r.message };
+}
+
+/**
+ * La date de relance proposée avant l'envoi (src/offers/relance.ts), selon la façon de partir de la lettre (e-mail depuis
+ * l'application ou la messagerie, poste, téléphone), et les bornes d'une date choisie (de demain à six mois). La date choisie
+ * se passe ensuite à l'envoi (sendDraftFromList, markDraftSent, noterPosteeLettre).
+ */
+export async function relanceProposeePour(draftId: string): Promise<{ date: string; min: string; max: string } | { error: string }> {
+  if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable." };
+  const { supabase } = await requireUser();
+  const { data, error } = await supabase.from("offer_drafts").select("channel, projects(kind, offer_deadline, inquiry_end)").eq("id", draftId).maybeSingle();
+  if (error || !data) return { error: "Lettre introuvable." };
+  const via = data.channel === "courrier" ? "courrier" : data.channel === "telephone" ? "telephone" : "app";
+  return { date: relanceProposee(via, data.projects), ...bornesRelance() };
+}
+
+/** « Oui, postée » d'une lettre par la poste, avec la date de relance choisie (absente : la date proposée). */
+export async function noterPosteeLettre(draftId: string, relance?: string | null): Promise<{ error?: string; message?: string }> {
+  if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable." };
+  const { supabase } = await requireUser();
+  const r = await noterPostee(supabase, draftId, relance);
   if (!r.error) revaliderLettres();
   return { error: r.error, message: r.message };
 }

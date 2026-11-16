@@ -1,6 +1,4 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { addDays } from "@/documents/status";
-import { FOLLOWUP_DAYS } from "@/followups/config";
 import type { Database } from "@/lib/database.types";
 import { shortDate, todayZurich } from "@/lib/format";
 import { sendCompanyEmail } from "@/mail/send";
@@ -9,6 +7,7 @@ import { outgoingEmail } from "./emails";
 import { draftBlockers, type DraftBlocker, type ReadinessRow } from "./readiness";
 import { ENVOI_EN_COURS, envoiEnSuspens, etatEnvoi } from "./texte-envoi";
 import { PAS_PAR_EMAIL } from "./canal";
+import { relanceChoisie, relanceProposee } from "./relance";
 
 export { ENVOI_EN_COURS, envoiNonConfirme, etatEnvoi, TEXTE_NON_CONFIRME } from "./texte-envoi";
 
@@ -93,10 +92,12 @@ async function recordSent(
   draftId: string,
   draft: { outcome: string | null; next_action_on: string | null },
   mode: { apresEnvoi: string } | "ouvert" | { reserveLe: string },
+  relance: { proposee: string; choisie?: string | null },
 ) {
   const now = new Date().toISOString();
   const envoyeLe = typeof mode === "object" && "reserveLe" in mode ? mode.reserveLe : now;
-  const nextActionOn = draft.next_action_on ?? addDays(todayZurich(new Date(envoyeLe)), FOLLOWUP_DAYS);
+  // La date choisie par le patron au moment de l'envoi, sinon celle déjà posée, sinon la date proposée (src/offers/relance.ts).
+  const nextActionOn = relance.choisie ?? draft.next_action_on ?? relance.proposee;
   const update = supabase
     .from("offer_drafts")
     .update({
@@ -104,7 +105,7 @@ async function recordSent(
       sent_at: envoyeLe,
       send_error: null,
       ...(draft.outcome ? {} : { outcome: "en_attente", outcome_updated_at: now }),
-      ...(draft.next_action_on ? {} : { next_action_on: nextActionOn }),
+      ...(draft.next_action_on && !relance.choisie ? {} : { next_action_on: nextActionOn }),
     })
     .eq("id", draftId);
   const filtre =
@@ -137,8 +138,14 @@ export type Transport = (companyId: string, email: { to: string; subject: string
 export async function sendSavedDraft(
   supabase: SupabaseClient<Database>,
   draftId: string,
-  { resend = false, envoyer = sendCompanyEmail as Transport }: { resend?: boolean; envoyer?: Transport } = {},
+  {
+    resend = false,
+    envoyer = sendCompanyEmail as Transport,
+    relance,
+  }: { resend?: boolean; envoyer?: Transport; /** Date de relance choisie à l'envoi (relanceChoisie) ; absente : proposée. */ relance?: string | null } = {},
 ): Promise<{ error?: string; message?: string }> {
+  const choisie = relanceChoisie(relance);
+  if ("error" in choisie) return { error: choisie.error };
   const { data: draft } = await supabase
     .from("offer_drafts")
     .select("kind, status, channel, sent_at, send_error, content, recipient_email, project_id, company_id, outcome, next_action_on, projects(*), companies(*)")
@@ -231,7 +238,7 @@ export async function sendSavedDraft(
     }
     return { error: `Envoi impossible : ${message}` };
   }
-  const noteLe = await recordSent(supabase, draftId, draft, { apresEnvoi: reserveLe });
+  const noteLe = await recordSent(supabase, draftId, draft, { apresEnvoi: reserveLe }, { proposee: relanceProposee("app", draft.projects), choisie: choisie.date });
   if (!noteLe) {
     console.error("Envoi d'une offre : e-mail parti, enregistrement impossible", { draftId });
     return { error: `L'e-mail est parti à ${draft.recipient_email}, mais l'envoi n'a pas pu être noté : l'offre a peut-être été retirée entre-temps. Vérifiez ce chantier.` };
@@ -245,12 +252,18 @@ export async function sendSavedDraft(
  * (moins de cinq minutes) et pour une offre qui ne porte plus la marque.
  */
 export async function confirmerEnvoi(supabase: SupabaseClient<Database>, draftId: string): Promise<{ error?: string; message?: string }> {
-  const { data: draft } = await supabase.from("offer_drafts").select("status, sent_at, send_error, outcome, next_action_on").eq("id", draftId).maybeSingle();
+  const { data: draft } = await supabase
+    .from("offer_drafts")
+    .select("status, sent_at, send_error, outcome, next_action_on, projects(kind, offer_deadline, inquiry_end)")
+    .eq("id", draftId)
+    .maybeSingle();
   if (!draft) return { error: "Offre introuvable." };
   const etat = etatEnvoi(draft);
   if (etat === "en_cours") return { error: "L'envoi est encore en cours : attendez quelques minutes avant de confirmer." };
   if (etat !== "non_confirme" || !draft.sent_at) return { error: "Cette offre n'attend plus de confirmation : rechargez la page." };
-  const noteLe = await recordSent(supabase, draftId, draft, { reserveLe: draft.sent_at });
+  // La relance se compte depuis la réservation, qui reste la date d'envoi.
+  const proposee = relanceProposee("app", draft.projects, todayZurich(), todayZurich(new Date(draft.sent_at)));
+  const noteLe = await recordSent(supabase, draftId, draft, { reserveLe: draft.sent_at }, { proposee });
   if (!noteLe) return { error: "Cette offre n'attend plus de confirmation : rechargez la page." };
   return { message: "Envoi noté." };
 }
@@ -259,10 +272,16 @@ export async function confirmerEnvoi(supabase: SupabaseClient<Database>, draftId
  * Envoi noté sans passer par l'application (messagerie du patron, « Oui, il est parti ») : mêmes écritures que
  * sendSavedDraft après l'e-mail. L'appelant vérifie d'abord draftSendBlocker.
  */
-export async function recordDraftSent(supabase: SupabaseClient<Database>, draftId: string): Promise<{ error?: string; message?: string }> {
-  const { data: draft } = await supabase.from("offer_drafts").select("outcome, next_action_on").eq("id", draftId).maybeSingle();
+export async function recordDraftSent(
+  supabase: SupabaseClient<Database>,
+  draftId: string,
+  relance?: string | null,
+): Promise<{ error?: string; message?: string }> {
+  const choisie = relanceChoisie(relance);
+  if ("error" in choisie) return { error: choisie.error };
+  const { data: draft } = await supabase.from("offer_drafts").select("outcome, next_action_on, projects(kind, offer_deadline, inquiry_end)").eq("id", draftId).maybeSingle();
   if (!draft) return { error: "Brouillon introuvable." };
-  const nextActionOn = await recordSent(supabase, draftId, draft, "ouvert");
+  const nextActionOn = await recordSent(supabase, draftId, draft, "ouvert", { proposee: relanceProposee("messagerie", draft.projects), choisie: choisie.date });
   if (!nextActionOn) return { error: "Enregistrement impossible : ce brouillon est peut-être déjà noté comme parti." };
   const day = shortDate(nextActionOn) ?? nextActionOn;
   return { message: `Envoi noté. Prochaine action le ${day}${day.endsWith(".") ? "" : "."}` };
