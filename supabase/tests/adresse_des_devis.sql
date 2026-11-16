@@ -9,8 +9,10 @@ begin;
 set local client_min_messages = warning;
 
 insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data) values
-  ('e5ae0000-0000-4000-8000-00000000fd01', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'essai-adresse-devis@exemple.local', '{"full_name":"[Essai] Membre"}');
-update public.profiles set role = 'membre' where id = 'e5ae0000-0000-4000-8000-00000000fd01';
+  ('e5ae0000-0000-4000-8000-00000000fd01', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'essai-adresse-devis@exemple.local', '{"full_name":"[Essai] Administrateur"}');
+-- Un administrateur : depuis 20261117120000, seul un administrateur règle le domaine des devis (le membre refusé :
+-- supabase/tests/adresse_des_devis_admin.sql). La date reste au serveur, même pour lui.
+update public.profiles set role = 'admin' where id = 'e5ae0000-0000-4000-8000-00000000fd01';
 insert into public.companies (id, name, short_name, cfc_codes, cantons, is_active) values
   ('00000000-0000-4000-8000-00000000fda0', '[Essai] Adresse A', '[Essai] A', '{9991}', '{VD}', true),
   ('00000000-0000-4000-8000-00000000fdb0', '[Essai] Adresse B', '[Essai] B', '{9991}', '{VD}', true);
