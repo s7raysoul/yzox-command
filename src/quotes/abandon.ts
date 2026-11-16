@@ -1,0 +1,59 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/lib/database.types";
+import { isIsoDay, UUID_RE } from "@/lib/validation";
+import { DEVIS_SIGNE, estSigne } from "./garde-envoi";
+import { ENVOI_A_CONFIRMER } from "./postes";
+
+// « Abandonner ce devis » sur un devis envoyé (troisième vague) : il est classé perdu, avec une raison facultative
+// (quotes.lost_reason, interne), sans toucher la note ni le montant du suivi (ce que faisait updateQuoteOutcome). Plus de
+// relance (prochaine action retirée). « Annuler » remet exactement ce qui était là. Un devis signé ne s'abandonne pas.
+
+type Client = SupabaseClient<Database>;
+
+/** Ce qu'il faut rendre à annulerLAbandon pour « Annuler ». */
+export type AvantAbandon = { outcome: string | null; date: string | null; raison: string | null; prochaine: string | null };
+
+const RESULTATS = ["en_attente", "reponse", "visite", "devis"];
+
+export async function abandonnerDevis(supabase: Client, quoteId: string, raison?: string | null): Promise<{ error: string } | { avant: AvantAbandon; companyId: string }> {
+  if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
+  const texte = typeof raison === "string" ? raison.replace(/\s+/g, " ").trim() : "";
+  if (texte.length > 500) return { error: "La raison est trop longue (500 caractères au maximum)." };
+  const { data: q } = await supabase
+    .from("quotes")
+    .select("company_id, status, outcome, outcome_updated_at, lost_reason, next_action_on, accepted_at")
+    .eq("id", quoteId)
+    .maybeSingle();
+  if (!q) return { error: "Devis introuvable." };
+  if (estSigne(q) || q.outcome === "gagne") return { error: DEVIS_SIGNE };
+  if (q.outcome === "perdu") return { error: "Ce devis est déjà classé perdu." };
+  const { data: reservation } = await supabase.from("quote_send_reservations").select("quote_id").eq("quote_id", quoteId).maybeSingle();
+  if (reservation) return { error: ENVOI_A_CONFIRMER };
+  const ecrire = supabase
+    .from("quotes")
+    .update({ outcome: "perdu", outcome_updated_at: new Date().toISOString(), lost_reason: texte || null, next_action_on: null })
+    .eq("id", quoteId)
+    .is("accepted_at", null);
+  const { data, error } = await (q.outcome === null ? ecrire.is("outcome", null) : ecrire.eq("outcome", q.outcome)).select("id");
+  if (error) return { error: "Enregistrement impossible. Réessayez." };
+  if (!data?.length) return { error: "Ce devis a changé entre-temps : rechargez la page." };
+  return { avant: { outcome: q.outcome, date: q.outcome_updated_at, raison: q.lost_reason, prochaine: q.next_action_on }, companyId: q.company_id };
+}
+
+/** « Annuler » : le devis reprend son résultat, sa date, sa raison et sa prochaine action d'avant, s'il est toujours perdu. */
+export async function annulerAbandon(supabase: Client, quoteId: string, avant: AvantAbandon): Promise<{ error: string } | { companyId: string }> {
+  if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
+  if (!avant || (avant.outcome !== null && !RESULTATS.includes(avant.outcome))) return { error: "Annulation impossible." };
+  if (avant.date !== null && Number.isNaN(Date.parse(avant.date))) return { error: "Annulation impossible." };
+  if (avant.prochaine !== null && !isIsoDay(avant.prochaine)) return { error: "Annulation impossible." };
+  if (avant.raison !== null && (typeof avant.raison !== "string" || avant.raison.length > 500)) return { error: "Annulation impossible." };
+  const { data, error } = await supabase
+    .from("quotes")
+    .update({ outcome: avant.outcome, outcome_updated_at: avant.date, lost_reason: avant.raison, next_action_on: avant.prochaine })
+    .eq("id", quoteId)
+    .eq("outcome", "perdu")
+    .select("company_id");
+  if (error) return { error: "Annulation impossible : réessayez." };
+  if (!data?.length) return { error: "Ce devis a changé entre-temps : rien n'a été annulé." };
+  return { companyId: data[0].company_id };
+}

@@ -4,27 +4,26 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { checkPriceItem } from "@/estimates/library";
-import { formatAmount, normalizeUnit, parseSwissNumber } from "@/estimates/numbers";
+import { formatAmount } from "@/estimates/numbers";
 import { requireUser } from "@/lib/auth";
 import type { Json } from "@/lib/database.types";
 import { formatDate } from "@/lib/format";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { UUID_RE, isEmail } from "@/lib/validation";
-import { MAX_QUOTE_OPTIONS, MAX_QUOTE_POSITIONS, quoteLineTotal, quoteTotals, remiseDuDevis, type QuotePosition } from "@/quotes/positions";
-import { DEVIS_SIGNE, DEVIS_SIGNE_SUPPRESSION, estSigne, refusDeLaBase, type PosteSansPrix } from "@/quotes/garde-envoi";
-import { ENVOI_A_CONFIRMER } from "@/quotes/postes";
+import { UUID_RE } from "@/lib/validation";
+import type { QuotePosition } from "@/quotes/positions";
+import { DEVIS_SIGNE_SUPPRESSION, estSigne, refusDeLaBase, type PosteSansPrix } from "@/quotes/garde-envoi";
 import { markQuoteSent, sendQuote, shareQuote } from "@/quotes/send";
 import { followUpAcceptUrl } from "@/quotes/signals";
 import { copierDevis } from "@/quotes/copie";
-import { avertissementCorrection } from "@/quotes/corriger-envoye";
+import { enregistrerDevis, unitKey } from "@/quotes/enregistrer";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
+import { retourApresSuppression } from "@/quotes/retour";
 import { resolveQuoteSite } from "@/quotes/site";
 import { isPlanFolder, removePlanFolder } from "@/quotes/storage";
 
-type ActionResult = { error?: string; message?: string } | null;
+/** `version` : celle que l'enregistrement a écrite ; `conflit` : la version envoyée n'était plus la bonne ; `aConfirmer` : devis chez le client. */
+type ActionResult = { error?: string; message?: string; version?: number; conflit?: boolean; aConfirmer?: boolean } | null;
 
-const MAX_AMOUNT = 1_000_000_000;
-const CONFLICT =
-  "Le devis a été modifié entre-temps par un autre membre de l'équipe : vos modifications n'ont pas été enregistrées. Rechargez la page.";
 const UNREADABLE = "Postes illisibles : rechargez la page.";
 const SANS_CONFIRMATION_BIBLIOTHEQUE = "Confirmez d'abord : ce prix n'a pas été repris dans la bibliothèque.";
 
@@ -33,188 +32,23 @@ function short(text: string) {
   return text.length > 60 ? `${text.slice(0, 59)}…` : text;
 }
 
-/** Adresse comparable : le navigateur envoie les retours à la ligne en CRLF, une adresse copiée peut les avoir en LF. */
-function sameAddress(a: string | null, b: string | null) {
-  const flat = (value: string | null) => (value ?? "").replace(/\r\n?/g, "\n").trim();
-  return flat(a) === flat(b);
-}
-
-/** Unité comparable : forme commune si elle est connue (m² = m2), sinon le texte en minuscules ; vide sans unité. */
-function unitKey(unit: string | null | undefined) {
-  return normalizeUnit(unit) ?? (unit ?? "").toLowerCase().replace(/\s+/g, " ").trim();
-}
 
 /**
- * Enregistre le devis corrigé dans l'éditeur. Les lignes lues par l'IA gardent ce que le navigateur ne peut pas changer
- * (CFC, unité, article de la bibliothèque, source, note) ; les totaux sont recalculés ici. Une nouvelle adresse du client
- * est localisée tout de suite pour la vue aérienne (5 s au plus, sans faire échouer l'enregistrement). Le téléphone du
- * client, interne à l'équipe, s'enregistre seul sans nouvelle version quand rien d'autre ne change.
+ * Enregistre le devis corrigé (ancien écran et enregistrement tout seul de la page v4) : le cœur est enregistrerDevis
+ * (src/quotes/enregistrer.ts : contrôles, version, article de la bibliothèque d'un poste, unité, totaux) ; ici, la session,
+ * la localisation d'une nouvelle adresse du client (5 s au plus, sans faire échouer l'enregistrement) et les pages à
+ * rafraîchir. Rend la version écrite (`version`), ou `conflit` quand la version envoyée n'est plus la bonne.
  */
 export async function saveQuote(quoteId: string, _prev: ActionResult, formData: FormData): Promise<ActionResult> {
   const { supabase } = await requireUser();
-  if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
-
-  const { data: quote } = await supabase
-    .from("quotes")
-    .select("company_id, status, version, positions, title, client_name, client_email, client_address, accepted_at, sent_at, sent_version, sent_channel, discount_kind, discount_value, cash_discount_percent, cash_discount_days")
-    .eq("id", quoteId)
-    .maybeSingle();
-  if (!quote) return { error: "Devis introuvable." };
-  if (quote.status !== "done") return { error: "Le devis n'est pas prêt." };
-  // Devis signé : verrouillé (décision du patron du 17.11.2026) ; la base refuse aussi (YZ010).
-  if (estSigne(quote)) return { error: DEVIS_SIGNE };
-  const { data: reservation } = await supabase.from("quote_send_reservations").select("quote_id").eq("quote_id", quoteId).maybeSingle();
-  if (reservation) return { error: ENVOI_A_CONFIRMER };
-  // Les lignes renvoient aux postes de la version ouverte dans le navigateur : une autre version les aurait décalés.
-  const version = Number(formData.get("version"));
-  if (!Number.isInteger(version) || version !== quote.version) return { error: CONFLICT };
-
-  const title = String(formData.get("title") ?? "").trim();
-  const clientName = String(formData.get("client_name") ?? "").trim();
-  const clientAddress = String(formData.get("client_address") ?? "").trim();
-  const clientEmail = String(formData.get("client_email") ?? "").trim();
-  const clientPhone = String(formData.get("client_phone") ?? "").replace(/\s+/g, " ").trim();
-  if (!title) return { error: "Indiquez le chantier." };
-  if (title.length > 200) return { error: "Le nom du chantier est trop long (200 caractères au maximum)." };
-  if (clientName.length > 200) return { error: "Le nom du client est trop long (200 caractères au maximum)." };
-  if (clientAddress.length > 500) return { error: "L'adresse du client est trop longue (500 caractères au maximum)." };
-  if (clientEmail.length > 320) return { error: "L'e-mail du client est trop long (320 caractères au maximum)." };
-  if (clientEmail && !isEmail(clientEmail)) return { error: "L'e-mail du client n'est pas valide." };
-  // Même bornes que la contrainte SQL, avec au moins un chiffre : le numéro sert au bouton « Appeler » de l'accueil.
-  if (clientPhone && (clientPhone.length < 3 || clientPhone.length > 40 || !/\d/.test(clientPhone))) return { error: "Numéro de téléphone non valable." };
-
-  let lines: unknown;
-  try {
-    lines = JSON.parse(String(formData.get("positions") ?? ""));
-  } catch {
-    return { error: UNREADABLE };
-  }
-  if (!Array.isArray(lines)) return { error: UNREADABLE };
-  if (lines.length > MAX_QUOTE_POSITIONS) return { error: `${MAX_QUOTE_POSITIONS} postes au maximum.` };
-
-  const stored = (Array.isArray(quote.positions) ? quote.positions : []) as unknown as QuotePosition[];
-  const used = new Set<number>();
-  const positions: QuotePosition[] = [];
-  // Contenu vu par le client (PDF, page du lien) : ligne ajoutée, retirée, déplacée ou modifiée, ou en-tête changé.
-  let content = lines.length !== stored.length;
-  for (const [index, raw] of lines.entries()) {
-    if (!raw || typeof raw !== "object") return { error: UNREADABLE };
-    const line = raw as Record<string, unknown>;
-    const designation = String(line.designation ?? "").trim();
-    const cfc = String(line.cfc ?? "").trim();
-    const unit = String(line.unit ?? "").trim();
-    if (!designation) return { error: `La ligne ${index + 1} n'a pas de désignation : complétez le champ en rouge.` };
-    if (designation.length > 500) return { error: `La désignation de la ligne ${index + 1} est trop longue (500 caractères au maximum).` };
-    if (cfc.length > 30) return { error: `Le code CFC de la ligne ${index + 1} est trop long (30 caractères au maximum).` };
-    if (unit.length > 20) return { error: `L'unité de la ligne ${index + 1} est trop longue (20 caractères au maximum).` };
-
-    const quantity = parseSwissNumber(String(line.quantity ?? ""));
-    if (quantity === null || !Number.isFinite(quantity) || quantity <= 0 || quantity > MAX_AMOUNT) {
-      return { error: `Quantité invalide pour « ${short(designation)} » : indiquez un nombre, par exemple 12.5.` };
-    }
-    // Prix vide : prix manquant.
-    const price = parseSwissNumber(String(line.unit_price ?? ""));
-    if (price !== null && (!Number.isFinite(price) || price < 0 || price > MAX_AMOUNT)) {
-      return { error: `Prix invalide pour « ${short(designation)} » : indiquez un montant en CHF, par exemple 45.50.` };
-    }
-    // Option : proposée au choix du client sur la page du lien, hors du total ; il doit savoir ce qu'elle coûte.
-    const option = line.option === true;
-    if (option && price === null) {
-      return { error: `L'option « ${short(designation)} » n'a pas de prix : une option proposée au client est toujours chiffrée.` };
-    }
-
-    if (line.origin === null || line.origin === undefined) {
-      content = true;
-      positions.push({
-        cfc: cfc || null,
-        designation,
-        quantity,
-        unit: unit || null,
-        matched_item_id: null,
-        item_label: null,
-        unit_price: price,
-        total: quoteLineTotal(quantity, price),
-        confidence: null,
-        source: null,
-        note: null,
-        edited: true,
-        ...(option ? { option: true } : {}),
-      });
-      continue;
-    }
-    const origin = line.origin;
-    if (typeof origin !== "number" || !Number.isInteger(origin) || origin < 0 || origin >= stored.length || used.has(origin)) {
-      return { error: UNREADABLE };
-    }
-    used.add(origin);
-    const before = stored[origin];
-    // Poste lu sur les plans : CFC et unité restent ceux de la lecture. Poste ajouté à la main (sans confiance) : modifiables.
-    const manual = before.confidence === null;
-    const nextCfc = manual ? cfc || null : before.cfc;
-    const nextUnit = manual ? unit || null : before.unit;
-    const changed =
-      designation !== before.designation || quantity !== before.quantity || price !== before.unit_price || nextCfc !== before.cfc || nextUnit !== before.unit;
-    if (changed || origin !== index || option !== Boolean(before.option)) content = true;
-    // Autre unité : l'article de la bibliothèque ne correspond plus au poste, son prix ne doit pas être remplacé par celui-ci.
-    const unlinked = unitKey(nextUnit) !== unitKey(before.unit);
-    positions.push({
-      cfc: nextCfc,
-      designation,
-      quantity,
-      unit: nextUnit,
-      matched_item_id: unlinked ? null : before.matched_item_id,
-      item_label: unlinked ? null : before.item_label,
-      unit_price: price,
-      total: quoteLineTotal(quantity, price),
-      confidence: before.confidence,
-      source: before.source,
-      note: before.note,
-      edited: Boolean(before.edited) || changed,
-      ...(option ? { option: true } : {}),
-    });
-  }
-  if (positions.filter((p) => p.option).length > MAX_QUOTE_OPTIONS) return { error: `${MAX_QUOTE_OPTIONS} options au maximum par devis.` };
-  content ||=
-    title !== quote.title ||
-    (clientName || null) !== quote.client_name ||
-    (clientEmail || null) !== quote.client_email ||
-    !sameAddress(clientAddress, quote.client_address);
-
-  // Devis chez le client, pas signé : une correction de ce qu'il voit seulement après l'avertissement, confirmé par l'écran
-  // (champ confirme_correction) ; le lien reçu ne vaudra plus, le devis repartira avec le même numéro (« corriger puis renvoyer »).
-  const avertissement = content ? avertissementCorrection(quote) : null;
-  if (avertissement && formData.get("confirme_correction") !== "1") return { error: avertissement };
-
-  // Mise à jour conditionnelle : rien n'est écrit si quelqu'un a enregistré une autre version entre-temps. Le téléphone seul
-  // (ni sur le PDF ni sur la page du client) garde la version : le lien envoyé et l'acceptation restent valables.
-  const { data: saved, error } = await supabase
-    .from("quotes")
-    .update(
-      content
-        ? {
-            title,
-            client_name: clientName || null,
-            client_address: clientAddress || null,
-            client_email: clientEmail || null,
-            client_phone: clientPhone || null,
-            positions: positions as unknown as NonNullable<Json>,
-            total: quoteTotals(positions, new Set(), remiseDuDevis(quote)).net,
-            version: version + 1,
-          }
-        : { client_phone: clientPhone || null },
-    )
-    .eq("id", quoteId)
-    .eq("status", "done")
-    .eq("version", version)
-    .select("id");
-  if (error) return { error: refusDeLaBase(error) ?? "Enregistrement impossible. Réessayez." };
-  if (!saved?.length) return { error: CONFLICT };
+  const r = await enregistrerDevis(supabase, quoteId, formData);
+  if ("error" in r) return r;
   // Clé de service : seule elle écrit la position. Une adresse vidée efface l'ancienne position.
-  if (!sameAddress(clientAddress, quote.client_address)) await resolveQuoteSite(createAdminClient(), quoteId, { force: true, timeoutMs: 5000 });
-
-  revalidatePath(`/entreprises/${quote.company_id}/devis/${quoteId}`);
-  revalidatePath(`/entreprises/${quote.company_id}/devis`);
-  return { message: "Devis enregistré." };
+  if (r.adresseChangee) await resolveQuoteSite(createAdminClient(), quoteId, { force: true, timeoutMs: 5000 });
+  revalidatePath(`/entreprises/${r.companyId}/devis/${quoteId}`);
+  revalidatePath(`/entreprises/${r.companyId}/devis`);
+  revalidatePath(lienDuDevis(quoteId));
+  return { message: "Devis enregistré.", version: r.version };
 }
 
 /** Localise à nouveau l'adresse enregistrée du client (bouton de la ligne « Lieu des travaux »). */
@@ -464,8 +298,12 @@ export async function duplicateQuote(quoteId: string): Promise<{ error?: string 
   redirect(`/entreprises/${copie.companyId}/devis/${copie.quoteId}`);
 }
 
-/** Supprime le devis, puis les plans encore dans le stockage (lecture en cours ou interrompue). */
-export async function deleteQuote(quoteId: string): Promise<{ error?: string }> {
+/**
+ * Supprime le devis, puis les plans encore dans le stockage (lecture en cours ou interrompue). `retour` : absent, l'ancien
+ * écran (redirection vers la liste des devis de l'entreprise) ; null, aucune redirection (l'écran v4 mène lui-même où il
+ * veut, la réponse dit « Devis supprimé. ») ; une adresse de l'application, la redirection vers elle.
+ */
+export async function deleteQuote(quoteId: string, retour?: string | null): Promise<{ error?: string; message?: string }> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
   const { data: quote } = await supabase.from("quotes").select("company_id, plans_folder, project_id, accepted_at").eq("id", quoteId).maybeSingle();
@@ -485,5 +323,8 @@ export async function deleteQuote(quoteId: string): Promise<{ error?: string }> 
   revalidatePath("/suivi");
   revalidatePath("/");
   if (quote.project_id) revalidatePath(`/projets/${quote.project_id}`);
-  redirect(`/entreprises/${quote.company_id}/devis`);
+  if (quote.project_id) revalidatePath(`/chantiers/${quote.project_id}`);
+  revalidatePath("/chantiers");
+  if (retour === null) return { message: "Devis supprimé." };
+  redirect(retourApresSuppression(retour) ?? `/entreprises/${quote.company_id}/devis`);
 }
