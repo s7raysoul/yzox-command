@@ -43,6 +43,7 @@ import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
 import { ProgressionChantier } from "@/kit/etapes";
 import { NoteChiffre, notesTriees } from "@/kit/notes";
 import { Pastille } from "@/kit/pastille";
+import { lireReecritureDeLaLettre } from "@/app/(app)/_lettres/actions";
 import { Repli } from "@/kit/repli";
 import { Decisions, type EntrepriseCourte } from "@/app/(app)/_decisions/decisions";
 import { LieuEntete } from "@/app/(app)/(coque)/projets/[id]/lieu-entete";
@@ -192,7 +193,18 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   ]);
   const redigees = redactions === "illisible" ? new Set<string>() : redactions.enCours;
   const echouees = redactions === "illisible" ? new Set<string>() : redactions.echouees;
+  const reecritures = redactions === "illisible" ? new Set<string>() : redactions.reecritures;
   if (!fiche) notFound();
+  // Les lettres réécrites au « Garder » (lireReecritureDeLaLettre du développeur), pour le dire une fois.
+  const reecrites = new Map<string, { le: string; texte: string }>();
+  await Promise.all(
+    fiche.brouillons
+      .filter((b) => b.kind === "prise_de_contact" && (b.status === "brouillon" || b.status === "pret"))
+      .map(async (b) => {
+        const r = await lireReecritureDeLaLettre(b.id).catch(() => null);
+        if (r && "le" in r) reecrites.set(b.id, { le: r.le, texte: r.texte });
+      }),
+  );
 
   const ligne = lu?.ligne ?? null;
   // La décision que la page montre : celle de l'entreprise choisie (lectures.ts), sinon, en « Toutes », celle tirée de
@@ -395,7 +407,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
         {/* Lot 4 : la lettre de chaque entreprise en tête d'un chantier gardé ou contacté (elle s'écrit, elle est là, elle est
             partie, sa réponse). Les offres gardent leur carte « Les offres » plus bas. */}
         {!offre && ligne && (ligne.etape === "garde" || ligne.etape === "contacte") && (
-          <LaLettre ligne={ligne} fiche={fiche} noms={court} redigees={redigees} lienLettre={lienOffre} jour={jour} />
+          <LaLettre ligne={ligne} fiche={fiche} noms={court} redigees={redigees} lienLettre={lienOffre} jour={jour} reecritures={reecritures} reecrites={reecrites} />
         )}
         <LeChantier ligne={ligne} fiche={fiche} noms={court} offre={offre} garde={decisionVue?.decision === "garder"} />
         <NotesParEntreprise ligne={ligne} />
@@ -431,7 +443,17 @@ export default async function ChantierPage({ params, searchParams }: Params) {
         </Repli>
         <DetailsAvis fiche={fiche} offre={offre} jour={jour} projectId={id} />
         {decisionVue && ligne && (
-          <Decision d={decisionVue} parEntreprise={parEntreprise} noms={court} ligne={ligne} jour={jour} aReprendre={aReprendre} refus={refusReprise} />
+          <Decision
+            d={decisionVue}
+            parEntreprise={parEntreprise}
+            noms={court}
+            ligne={ligne}
+            jour={jour}
+            aReprendre={aReprendre}
+            refus={refusReprise}
+            // « …retirez d'abord le dépôt » : le lien vers l'offre déposée, pour le faire.
+            lienRefus={refusReprise && /retirez d'abord le dépôt/.test(refusReprise) ? (fiche.brouillons.find((b) => b.kind === "offre" && b.depose_le) ? lienOffre(fiche.brouillons.find((b) => b.kind === "offre" && b.depose_le)!.company_id) : null) : null}
+          />
         )}
       </div>
 
@@ -982,6 +1004,7 @@ function Decision({
   jour,
   aReprendre,
   refus,
+  lienRefus = null,
 }: {
   d: NonNullable<Fiche["decision"]> | DecisionDuChantier;
   /** « Toutes » : la décision de chaque entreprise (tout le chantier : entreprise nulle) ; vide avec une entreprise choisie. */
@@ -991,6 +1014,8 @@ function Decision({
   jour: string;
   aReprendre: Reprise | null;
   refus: string | null;
+  /** Où agir pour lever le refus (l'offre déposée). */
+  lienRefus?: string | null;
 }) {
   const quand = d.decided_at ? shortDate(d.decided_at, jour) : null;
   const texte =
@@ -1020,6 +1045,11 @@ function Decision({
         {/* Gardé : « Remettre à trier » à part (le bouton principal fait l'étape suivante) ; ailleurs, c'est le bouton principal. */}
         {d.decision === "garder" && ligne.etape === "garde" && aReprendre && <RemettreATrier ligne={ligne} aReprendre={aReprendre} />}
         {refus && <p className={cn("text-second", refus.startsWith("Ce qu'on peut") ? "font-semibold text-erreur" : "text-encre-2")}>{refus}</p>}
+        {refus && lienRefus && (
+          <Link href={lienRefus} className="inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
+            Ouvrir l&apos;offre déposée
+          </Link>
+        )}
       </div>
     </Carte>
   );

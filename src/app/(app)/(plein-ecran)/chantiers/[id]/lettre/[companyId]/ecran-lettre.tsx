@@ -28,6 +28,7 @@ import type { EtatLu } from "@/offers/etat-lu";
 
 const LETTRE_CHANGEE = "La lettre a changé entre-temps : rechargez.";
 import { ChoixRelance, PanneauAppel, PanneauDestinataire } from "./panneaux-lettre";
+import { ReecriteUneFois, ReecritureEnCours } from "../../reecriture";
 import { EnvoiNonConfirme } from "@/app/(app)/(coque)/projets/[id]/offre/envoi-non-confirme";
 import { mettreLettreAuCourrier } from "@/app/(app)/(coque)/tri/courrier-lettres";
 
@@ -77,6 +78,8 @@ export type DonneesLettre =
       aideMemoire: { points: string[]; question: string } | null;
       /** La relance proposée d'une lettre partie par e-mail (relancerLettre) ; l'envoi passe par À valider. */
       relance: { objet: string; texte: string; le: string | null } | null;
+      /** La réécriture au « Garder » : en cours, ou faite (moment et texte). */
+      reecriture: { enCours: boolean; faite: { le: string; texte: string } | null };
       /** La relance réservée dont l'envoi n'est pas confirmé ; null sinon. */
       relanceSuspens: { id: string; etat: "en_cours" | "non_confirme" } | null;
       appeler: { label: string; href: string } | null;
@@ -245,7 +248,8 @@ function EcranOuvert({ d }: { d: Lettre }) {
   // passages de l'entreprise changent ; action du développeur), et l'écran dit ce qui a été repris.
   const reportFait = useRef(false);
   useEffect(() => {
-    if (reportFait.current || !ouverte || d.marquee || !d.carte?.complete || d.deCarte.length === 0) return;
+    // Pendant une réécriture au « Garder », jamais : toucher la lettre l'annulerait (elle n'écrit que sur une lettre intacte).
+    if (reportFait.current || !ouverte || d.marquee || d.reecriture.enCours || !d.carte?.complete || d.deCarte.length === 0) return;
     reportFait.current = true;
     void reporterCarteDansLaLettre(d.draftId)
       .then((r) => {
@@ -254,7 +258,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
         router.refresh();
       })
       .catch(() => undefined);
-  }, [d.carte?.complete, d.deCarte.length, d.draftId, d.entreprise.court, d.marquee, ouverte, router]);
+  }, [d.carte?.complete, d.deCarte.length, d.draftId, d.entreprise.court, d.marquee, d.reecriture.enCours, ouverte, router]);
 
   /** Un passage touché : celui de l'entreprise mène à sa carte tant qu'elle est incomplète ; les autres se complètent sur place. */
   const ouvrirTrou = (t: Trou) => {
@@ -510,6 +514,10 @@ function EcranOuvert({ d }: { d: Lettre }) {
         <div className="mx-3 mt-3">
           <EnvoiNonConfirme draftId={d.draftId} nom={d.entreprise.court} etat={d.enSuspens.etat} destinataire={d.enSuspens.destinataire} reserveLe={d.enSuspens.reserveLe} />
         </div>
+      )}
+      {d.reecriture.enCours && <ReecritureEnCours className="mx-3 mt-3 rounded-tuile bg-carte-2 px-4 py-3 text-courant font-semibold lg:mx-0" />}
+      {!d.reecriture.enCours && d.reecriture.faite && (
+        <ReecriteUneFois draftId={d.draftId} le={d.reecriture.faite.le} texte={d.reecriture.faite.texte} className="mx-3 mt-3 px-1 text-second text-encre-2 lg:mx-0" />
       )}
       {repris && (
         <p role="status" className="mx-3 mt-3 flex items-start gap-2.5 rounded-tuile bg-action-douce px-4 py-3 text-courant text-action-texte lg:mx-0">

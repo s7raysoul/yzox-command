@@ -16,7 +16,8 @@ import { lireTrou, type Trou } from "@/offers/holes";
 import { aideMemoireDe } from "@/offers/draft";
 import { empreinteLettre } from "@/offers/empreinte";
 import { signatureEnDouble } from "@/lettres/passages";
-import { lienDeMessagerieLettre, relancerLettre } from "@/app/(app)/_lettres/actions";
+import { lienDeMessagerieLettre, lireReecritureDeLaLettre, relancerLettre } from "@/app/(app)/_lettres/actions";
+import { etatRedactions } from "../../redactions";
 import { ENVOI_EN_COURS, etatEnvoi } from "@/offers/texte-envoi";
 import { CHAMPS_REPRIS, champCarteDuTrou, LIBELLES_CHAMP_LETTRE, lireTrace } from "@/offers/carte-lettres";
 import { lireCarte } from "@/app/(app)/_carte/lecture";
@@ -134,11 +135,10 @@ export default async function LettrePage({ params, searchParams }: Params) {
     return champ && CHAMPS_REPRIS.includes(champ) ? [{ ordre: t.ordre, champ, libelle: LIBELLES_CHAMP_LETTRE[champ] }] : [];
   });
   const readiness = readinessLu?.data?.[0];
-  // Migration 20261116160000 (base locale) : holes_depart, ce qui retient le départ (pour un e-mail, l'objet et le texte de
-  // l'e-mail seulement) ; holes_lettre, les passages de la lettre Word. Absents (base plus ancienne) : holes, comme avant.
-  const parDepart = readiness as unknown as { holes_depart?: number | null; holes_lettre?: number | null } | undefined;
-  const trousDepart = parDepart?.holes_depart ?? readiness?.holes ?? 0;
-  const trousLettre = parDepart?.holes_lettre ?? null;
+  // holes_depart : ce qui retient le départ (pour un e-mail, l'objet et le texte de l'e-mail seulement) ; holes_lettre : les
+  // passages de la lettre Word.
+  const trousDepart = readiness?.holes_depart ?? 0;
+  const trousLettre = readiness?.holes_lettre ?? null;
   // La lettre postale telle que le PDF la met en page (même découpe : en-tête, destinataire, lieu et date, objet, paragraphes,
   // signature) ; elle est lue, jamais réécrite.
   const postale = letterDocument(company, { name: draft.recipient_name, address: draft.recipient_address }, contenu.cover_letter, null, new Date());
@@ -154,6 +154,10 @@ export default async function LettrePage({ params, searchParams }: Params) {
   // reste sur l'ancien chemin (À valider) pour l'instant.
   const partieParEmail = draft.sent_at && !enSuspens && draft.sent_via !== "courrier" && draft.sent_via !== "telephone" && canal !== "courrier" && canal !== "telephone";
   const relanceLue = partieParEmail ? await relancerLettre(draft.id).catch(() => null) : null;
+  // La réécriture au « Garder » (décision du 16.11.2026) : en cours (dernière tâche « draft » de l'entreprise, reecrire), ou
+  // faite (lireReecritureDeLaLettre) ; dite sur la lettre comme sur la page du chantier.
+  const [enCours, reecrite] = await Promise.all([reecritureEnCours(supabase, id, companyId), ouverte ? lireReecritureDeLaLettre(draft.id).catch(() => null) : null]);
+  const reecriture = { enCours, faite: reecrite && "le" in reecrite ? { le: reecrite.le, texte: reecrite.texte } : null };
   const relance = relanceLue && "relance" in relanceLue && relanceLue.relance ? { objet: relanceLue.relance.objet, texte: relanceLue.relance.texte, le: relanceLue.relanceLe ? longDate(relanceLue.relanceLe) : null } : null;
 
   const donnees: DonneesLettre = {
@@ -190,6 +194,7 @@ export default async function LettrePage({ params, searchParams }: Params) {
     messagerieRefus: lien && "error" in lien ? lien.error : null,
     aideMemoire: canal === "telephone" ? aideMemoireDe(draft.content) : null,
     relance,
+    reecriture,
     // Une relance réservée dont l'envoi n'est pas confirmé (relancerLettre) : « Envoi en cours… », ou « est-elle partie ? ».
     relanceSuspens: relanceLue && "envoiEnSuspens" in relanceLue ? (relanceLue.envoiEnSuspens ?? null) : null,
     appeler: tel?.type === "tel" ? { label: tel.label, href: tel.href } : null,
@@ -244,4 +249,17 @@ export default async function LettrePage({ params, searchParams }: Params) {
 /** « mercredi 18 novembre ». */
 function jourLong(jour: string) {
   return new Intl.DateTimeFormat("fr-CH", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${jour}T00:00:00Z`)).replace(/ 1 /, " 1er ");
+}
+
+/** La lettre de cette entreprise se réécrit-elle au « Garder » (sa dernière tâche « draft », reecrire, en cours) ? */
+async function reecritureEnCours(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], projectId: string, companyId: string): Promise<boolean> {
+  const { data } = await supabase
+    .from("jobs")
+    .select("payload, status, created_at, started_at")
+    .eq("type", "draft")
+    .eq("payload->>projectId", projectId)
+    .eq("payload->>companyId", companyId)
+    .order("created_at", { ascending: false })
+    .limit(5);
+  return etatRedactions(data ?? [], Date.now()).reecritures.has(companyId);
 }

@@ -6,7 +6,8 @@ import { REDACTION_RECENTE_MS } from "@/triage/lettres";
 
 export type TacheRedaction = { payload: unknown; status: string; created_at: string; started_at: string | null; error?: string | null };
 
-export type EtatRedactions = { enCours: Set<string>; echouees: Set<string> };
+/** reecritures : parmi enCours, les lettres existantes réécrites au « Garder » avec la nouvelle mise en forme (payload.reecrire). */
+export type EtatRedactions = { enCours: Set<string>; echouees: Set<string>; reecritures: Set<string> };
 
 export function etatRedactions(taches: readonly TacheRedaction[], maintenant: number): EtatRedactions {
   const derniere = new Map<string, TacheRedaction>();
@@ -18,11 +19,14 @@ export function etatRedactions(taches: readonly TacheRedaction[], maintenant: nu
   }
   const enCours = new Set<string>();
   const echouees = new Set<string>();
+  const reecritures = new Set<string>();
   for (const [id, t] of derniere) {
-    if ((t.status === "queued" || t.status === "running") && maintenant - Date.parse(t.started_at ?? t.created_at) < REDACTION_RECENTE_MS) enCours.add(id);
-    else if (t.status === "error") echouees.add(id);
+    if ((t.status === "queued" || t.status === "running") && maintenant - Date.parse(t.started_at ?? t.created_at) < REDACTION_RECENTE_MS) {
+      enCours.add(id);
+      if ((t.payload as { reecrire?: unknown } | null)?.reecrire === true) reecritures.add(id);
+    } else if (t.status === "error") echouees.add(id);
   }
-  return { enCours, echouees };
+  return { enCours, echouees, reecritures };
 }
 
 /** Délais entre deux relectures de la page pendant une rédaction : 5 s, puis 10 s, puis 30 s (jamais 240 relectures). */

@@ -10,6 +10,7 @@ import { deNom } from "@/lettres/mots";
 import { avecRetour } from "@/lettres/retour";
 import type { Fiche } from "./lectures";
 import { SaReponse } from "./sa-reponse";
+import { ReecriteUneFois, ReecritureEnCours } from "./reecriture";
 
 // « La lettre » sur la page d'un chantier gardé ou contacté (lot 4, captures 03, 04, 08, 09) : pour chaque entreprise, sa lettre
 // qui s'écrit (elle apparaît d'elle-même : la barre du bas relit la page pendant la rédaction), puis sa lettre prête (à qui,
@@ -27,6 +28,8 @@ export function LaLettre({
   redigees,
   lienLettre,
   jour,
+  reecritures = new Set(),
+  reecrites = new Map(),
 }: {
   ligne: LigneChantier;
   fiche: Fiche;
@@ -34,6 +37,10 @@ export function LaLettre({
   redigees: ReadonlySet<string>;
   lienLettre: (companyId: string) => string;
   jour: string;
+  /** Les entreprises dont la lettre se réécrit au « Garder » (tâche en cours). */
+  reecritures?: ReadonlySet<string>;
+  /** Les lettres réécrites (id → moment, et le texte du développeur). */
+  reecrites?: ReadonlyMap<string, { le: string; texte: string }>;
 }) {
   const brouillon = new Map(fiche.brouillons.filter((d) => d.kind === "prise_de_contact" && d.status !== "ignore" && !d.group_member).map((d) => [d.company_id, d]));
   // Les entreprises gardées d'abord (ordre de la ligne), puis celles qui ont une lettre sans être sur la ligne.
@@ -42,13 +49,41 @@ export function LaLettre({
   return (
     <>
       {ids.map((cid) => (
-        <UneLettre key={cid} nom={noms.get(cid) ?? "l'entreprise"} d={brouillon.get(cid) ?? null} redigee={redigees.has(cid)} href={lienLettre(cid)} ligne={ligne} jour={jour} />
+        <UneLettre
+          key={cid}
+          nom={noms.get(cid) ?? "l'entreprise"}
+          d={brouillon.get(cid) ?? null}
+          redigee={redigees.has(cid)}
+          reecriture={reecritures.has(cid)}
+          reecrite={brouillon.get(cid) ? (reecrites.get(brouillon.get(cid)!.id) ?? null) : null}
+          href={lienLettre(cid)}
+          ligne={ligne}
+          jour={jour}
+        />
       ))}
     </>
   );
 }
 
-function UneLettre({ nom, d, redigee, href, ligne, jour }: { nom: string; d: Brouillon | null; redigee: boolean; href: string; ligne: LigneChantier; jour: string }) {
+function UneLettre({
+  nom,
+  d,
+  redigee,
+  reecriture,
+  reecrite,
+  href,
+  ligne,
+  jour,
+}: {
+  nom: string;
+  d: Brouillon | null;
+  redigee: boolean;
+  reecriture: boolean;
+  reecrite: { le: string; texte: string } | null;
+  href: string;
+  ligne: LigneChantier;
+  jour: string;
+}) {
   // La lettre s'écrit : trois points, et la promesse qu'elle viendra d'elle-même.
   if (!d || d.status === "preparation") {
     if (!redigee && !d) return null;
@@ -124,6 +159,9 @@ function UneLettre({ nom, d, redigee, href, ligne, jour }: { nom: string; d: Bro
   const manque = ligne.lettre?.id === d.id ? manquesEnClair(ligne.lettre.manques) : null;
   return (
     <Carte titre={`La lettre ${deNom(nom)}`} id="la-lettre" className="scroll-mt-20">
+      {/* Réécrite au « Garder » avec la nouvelle mise en forme : pendant, puis une fois après (décision du 16.11.2026). */}
+      {reecriture && <ReecritureEnCours className="px-[18px] pb-1 text-second font-semibold text-encre-2" />}
+      {!reecriture && reecrite && <ReecriteUneFois draftId={d.id} le={reecrite.le} texte={reecrite.texte} className="px-[18px] pb-1 text-second text-encre-2" />}
       <div className="flex items-start gap-3.5 px-[18px] py-2">
         <Icone aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-encre-2" />
         <div className="min-w-0 text-courant [overflow-wrap:anywhere]">
