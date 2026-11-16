@@ -45,8 +45,16 @@ export type ApercuBordereau = {
   empreinte: string;
 };
 
-/** La confirmation du patron : l'empreinte de l'aperçu qu'il a vu (qui et quand seront gardés avec le chiffrage). */
-export type ConfirmationApercu = { empreinte: string };
+/** La réponse du patron pour une feuille : « Oui, c'est la bonne colonne » ou « Non, ce n'est pas ça ». */
+export type ReponseFeuille = "oui" | "non";
+/**
+ * La confirmation du patron (décision du 16.11.2026, « Oui, je confirme d'abord ») : l'empreinte de l'aperçu qu'il a vu, et sa
+ * réponse pour chaque feuille qui peut recevoir des prix (rang de la feuille). Qui et quand seront gardés avec le chiffrage.
+ */
+export type ConfirmationApercu = { empreinte: string; feuilles: { rang: number; reponse: ReponseFeuille }[] };
+
+/** Les deux réponses, telles que l'écran les écrit. */
+export const REPONSES: Record<ReponseFeuille, string> = { oui: "Oui, c'est la bonne colonne", non: "Non, ce n'est pas ça" };
 
 const PREMIERS = 5;
 const DERNIERS = 2;
@@ -147,7 +155,11 @@ export function apercuEnTexte(a: ApercuBordereau): string {
     lignes.push(`Feuille « ${f.nom} » : ${nombre(f.postes, "poste", "postes")}${f.remplissable ? "" : ", NE SERA PAS REMPLIE"}`);
     if (f.raison) lignes.push(`  Pourquoi : ${f.raison}`);
     lignes.push(`  En-tête retenu, ligne ${f.ligneEntete} : ${f.entetes.map(colonneEnTexte).join(" · ")}`);
-    lignes.push(f.prix && f.remplissable ? `  Les prix iront dans la colonne ${colonneEnTexte(f.prix)}.` : "  Aucun prix ne sera écrit sur cette feuille.");
+    lignes.push(
+      f.prix && f.remplissable
+        ? `  Les prix iront dans la colonne ${colonneEnTexte(f.prix)}. « ${REPONSES.oui} » ou « ${REPONSES.non} » ?`
+        : "  Aucun prix ne sera écrit sur cette feuille.",
+    );
     lignes.push(
       `  Colonnes reconnues : position ${colonneEnTexte(f.position)}, désignation ${colonneEnTexte(f.designation)}, quantité ${colonneEnTexte(f.quantite)}, unité ${colonneEnTexte(f.unite)}, montant ${colonneEnTexte(f.montant)}.`,
     );
@@ -157,6 +169,10 @@ export function apercuEnTexte(a: ApercuBordereau): string {
     lignes.push("");
   }
   if (a.douteux.length > 0) lignes.push("Pour tout le fichier :", ...a.douteux.map((d) => `  – ${d}`), "");
-  lignes.push(a.remplissable ? "Si c'est juste : « Oui, remplir le bordereau »." : "Rien ne sera rempli dans ce fichier.");
+  lignes.push(
+    a.remplissable
+      ? "Pour chaque feuille : « Oui, c'est la bonne colonne » ou « Non, ce n'est pas ça » (alors cette feuille n'est pas remplie). Rien n'est rempli sans votre oui."
+      : "Rien ne sera rempli dans ce fichier.",
+  );
   return lignes.join("\n");
 }

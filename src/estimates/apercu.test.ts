@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { apercuBordereau, apercuEnTexte } from "./apercu";
-import { bordereauDEssai, classeurXml, entete, feuilleXml, ligne, nombre, poste, texte } from "./bordereau-essai";
+import { bordereauDEssai, classeurXml, confirmerTout, entete, feuilleXml, ligne, nombre, poste, texte } from "./bordereau-essai";
 import { lireBordereau } from "./lecture";
 import { colonnesDePrix, type EstimatePosition } from "./positions";
 import { RAISONS, remplirBordereau } from "./remplir";
@@ -21,7 +21,7 @@ async function lire(data: Uint8Array, prix: (p: EstimatePosition) => Prix = parD
 async function remplir(data: Uint8Array, prix: (p: EstimatePosition) => Prix = parDefaut, nom = "serie.xlsx") {
   const { postes, lecture } = await lire(data, prix, nom);
   const apercu = apercuBordereau(lecture, postes);
-  return { apercu, r: remplirBordereau({ fichier: data, nom, postes, lecture, confirmation: { empreinte: apercu.empreinte } }) };
+  return { apercu, r: remplirBordereau({ fichier: data, nom, postes, lecture, confirmation: confirmerTout(apercu) }) };
 }
 const F = (lignes: string, nom = "CFC 271") => classeurXml([{ nom, fichier: "sheet1.xml", xml: lignes.startsWith("<?xml") ? lignes : feuilleXml(lignes) }]);
 const H = (r: number, cols: string[], depuis = 0) => ligne(r, cols.map((c, i) => texte(`${String.fromCharCode(65 + depuis + i)}${r}`, c)).join(""));
@@ -50,7 +50,7 @@ test("aperçu : par feuille, l'en-tête retenu tel quel, la colonne des prix, le
   assert.match(t, /Feuille « CFC 281 » : 5 postes\n/);
   assert.match(t, /Les prix iront dans la colonne E « Prix unitaire »\./);
   assert.match(t, /281\.100 · \[Essai\] Chape ciment 60 mm · 120 m2 → E5/);
-  assert.match(t, /Oui, remplir le bordereau/);
+  assert.match(t, /Rien n'est rempli sans votre oui\./);
 });
 
 test("aperçu : sept postes et plus, les deux derniers ; un prix changé ne change pas l'aperçu, une case changée oui", async () => {
@@ -67,9 +67,9 @@ test("confirmation exigée : sans elle, ou pour un autre aperçu, rien n'est rem
   const data = F(entete() + poste(2));
   const { postes, lecture } = await lire(data);
   assert.equal(remplirBordereau({ fichier: data, nom: "x.xlsx", postes, lecture, confirmation: null }).raison, RAISONS.aConfirmer);
-  assert.equal(remplirBordereau({ fichier: data, nom: "x.xlsx", postes, lecture, confirmation: { empreinte: "0".repeat(64) } }).raison, RAISONS.apercuChange);
+  assert.equal(remplirBordereau({ fichier: data, nom: "x.xlsx", postes, lecture, confirmation: { empreinte: "0".repeat(64), feuilles: [{ rang: 1, reponse: "oui" }] } }).raison, RAISONS.apercuChange);
   // Confirmé, puis la lecture gardée change (une autre colonne de prix) : la confirmation ne vaut plus.
-  const confirmation = { empreinte: apercuBordereau(lecture, postes).empreinte };
+  const confirmation = confirmerTout(apercuBordereau(lecture, postes));
   const autres = postes.map((p) => ({ ...p, case_prix: "F2" }));
   assert.equal(remplirBordereau({ fichier: data, nom: "x.xlsx", postes: autres, lecture, confirmation }).raison, RAISONS.apercuChange);
   assert.deepEqual(remplirBordereau({ fichier: data, nom: "x.xlsx", postes, lecture, confirmation }).mis.map((m) => m.case), ["E2"]);
@@ -212,4 +212,28 @@ test("B9 : deux tableaux côte à côte → feuille non remplie, raison dite", a
   const { r } = await remplir(F(deux));
   assert.equal(r.fichier, null);
   assert.match(r.raison ?? "", /deux tableaux côte à côte/);
+});
+
+test("D1 : une réponse par feuille ; « Non, ce n'est pas ça » → cette feuille n'est pas remplie, le compte rendu le dit ; sans réponse, rien", async () => {
+  const deux = classeurXml([
+    { nom: "CFC 281", fichier: "sheet1.xml", xml: feuilleXml(entete() + poste(2)) },
+    { nom: "CFC 282", fichier: "sheet2.xml", xml: feuilleXml(entete() + poste(2)) },
+  ]);
+  const { postes, lecture } = await lire(deux);
+  const apercu = apercuBordereau(lecture, postes);
+  const avec = (reponses: ("oui" | "non" | null)[]) => ({
+    empreinte: apercu.empreinte,
+    feuilles: reponses.flatMap((reponse, i) => (reponse ? [{ rang: i + 1, reponse }] : [])),
+  });
+  const r = remplirBordereau({ fichier: deux, nom: "x.xlsx", postes, lecture, confirmation: avec(["oui", "non"]) });
+  assert.deepEqual(r.mis.map((m) => [m.feuille, m.case]), [["CFC 281", "E2"]]);
+  assert.deepEqual(r.vides.map((v) => [v.feuille, v.raison]), [["CFC 282", "Vous avez répondu « Non, ce n'est pas ça » pour cette feuille : à remplir par vous."]]);
+  assert.ok(r.feuilles.includes("Feuille « CFC 282 » : vous avez répondu « Non, ce n'est pas ça », rien n'est rempli sur cette feuille."));
+  // La feuille refusée reste telle quelle dans le fichier rendu.
+  assert.ok(r.fichier);
+  assert.equal(remplirBordereau({ fichier: deux, nom: "x.xlsx", postes, lecture, confirmation: avec(["oui", null]) }).raison, RAISONS.sansReponse("CFC 282"));
+  const non = remplirBordereau({ fichier: deux, nom: "x.xlsx", postes, lecture, confirmation: avec(["non", "non"]) });
+  assert.equal(non.fichier, null);
+  assert.equal(non.raison, RAISONS.aucun);
+  assert.match(apercuEnTexte(apercu), /« Oui, c'est la bonne colonne » ou « Non, ce n'est pas ça » \?/);
 });

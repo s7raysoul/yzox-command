@@ -74,3 +74,8 @@ export const entete = (r = 1, cols = ["Pos.", "Désignation", "Quantité", "Unit
 /** Un poste ordinaire sur la ligne r : n° 1.r, « [Essai] Poste r », 3 m2 (et des cases en plus). */
 export const poste = (r: number, plus = "", designation = `[Essai] Poste ${r}`) =>
   ligne(r, texte(`A${r}`, `1.${r}`) + texte(`B${r}`, designation) + nombre(`C${r}`, 3) + texte(`D${r}`, "m2") + plus);
+
+/** Pour les tests : le patron confirme l'aperçu, « Oui, c'est la bonne colonne » pour chaque feuille qui peut recevoir des prix. */
+export function confirmerTout(apercu: { empreinte: string; feuilles: { rang: number; remplissable: boolean }[] }) {
+  return { empreinte: apercu.empreinte, feuilles: apercu.feuilles.filter((f) => f.remplissable).map((f) => ({ rang: f.rang, reponse: "oui" as const })) };
+}

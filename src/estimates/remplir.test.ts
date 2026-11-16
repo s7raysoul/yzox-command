@@ -3,7 +3,7 @@ import { test } from "node:test";
 import ExcelJS from "exceljs";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { NOM_APPLICATION } from "@/brand/nom";
-import { bordereauDEssai, classeurXml, entete, feuilleXml, ligne, nombre, poste, texte } from "./bordereau-essai";
+import { bordereauDEssai, classeurXml, confirmerTout, entete, feuilleXml, ligne, nombre, poste, texte } from "./bordereau-essai";
 import { empreinteFichier, lireBordereau } from "./lecture";
 import { colonnesDePrix, lectureDu, type EstimatePosition, type LectureBordereau } from "./positions";
 import { apercuBordereau } from "./apercu";
@@ -17,7 +17,7 @@ type Prix = Partial<EstimatePosition>;
 
 /** Comme le patron : confirme l'aperçu de cette lecture et de ces postes, puis remplit. */
 const confirme = (a: Omit<Parameters<typeof remplirBordereau>[0], "confirmation">) =>
-  remplirBordereau({ ...a, confirmation: a.lecture ? { empreinte: apercuBordereau(a.lecture, a.postes).empreinte } : null });
+  remplirBordereau({ ...a, confirmation: a.lecture ? confirmerTout(apercuBordereau(a.lecture, a.postes)) : null });
 
 /** Lit le classeur comme le chiffrage, puis pose des prix comme après le rapprochement (par défaut : 10, confiance haute). */
 async function chiffrer(data: Uint8Array, nom = "serie.xlsx", prix: (p: EstimatePosition) => Prix = () => ({ unit_price: 10, confidence: "haute" })) {

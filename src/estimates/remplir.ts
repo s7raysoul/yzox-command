@@ -53,6 +53,7 @@ export const RAISONS = {
   relancer: "Relancez le chiffrage de ce bordereau.",
   aConfirmer: "Confirmez d'abord ce que l'application a compris du bordereau (l'aperçu) : rien n'est rempli.",
   apercuChange: "Ce que l'application a compris du bordereau a changé depuis votre confirmation : relisez l'aperçu et confirmez à nouveau. Rien n'est rempli.",
+  sansReponse: (feuille: string) => `Répondez pour la feuille « ${feuille} » (« Oui, c'est la bonne colonne » ou « Non, ce n'est pas ça ») : rien n'est rempli.`,
   coupe: "Le bordereau a des cases au-delà de la ligne 20 000 ou de la 60ᵉ colonne : il n'a été lu qu'en partie, rien n'est rempli. Servez-vous de la feuille de travail (Aide au chiffrage).",
   autreFichier: "Ce n'est pas le fichier qui a été chiffré : relancez le chiffrage sur ce fichier.",
   tronque: "Le bordereau dépasse 1 500 postes : il n'a été lu qu'en partie, rien n'est rempli. Servez-vous de la feuille de travail (Aide au chiffrage).",
@@ -80,6 +81,7 @@ const CASE = {
   doublon: "Case déjà visée par un autre poste.",
   tropPetit: "Prix plus petit que 0,0001 : à vérifier et à remplir par vous.",
   feuilleNonRemplie: "Feuille non remplie (la raison est dite avec la feuille) : à remplir par vous.",
+  feuilleRefusee: "Vous avez répondu « Non, ce n'est pas ça » pour cette feuille : à remplir par vous.",
   validation: "L'adjudicateur limite les valeurs de cette case : ce prix n'y est pas permis, à vérifier et à remplir par vous.",
   validationIllisible: "L'adjudicateur limite les valeurs de cette case d'une façon que l'application ne lit pas : à remplir par vous.",
 } as const;
@@ -545,7 +547,15 @@ export function remplirBordereau({
   if (lecture.coupe) return refus(RAISONS.coupe);
   // Le patron a confirmé ce que l'application a compris, et c'est encore cela.
   if (!confirmation) return refus(RAISONS.aConfirmer);
-  if (confirmation.empreinte !== apercuBordereau(lecture, postes).empreinte) return refus(RAISONS.apercuChange);
+  const apercu = apercuBordereau(lecture, postes);
+  if (confirmation.empreinte !== apercu.empreinte) return refus(RAISONS.apercuChange);
+  // Une réponse pour chaque feuille qui peut recevoir des prix ; « Non, ce n'est pas ça » : cette feuille n'est pas remplie.
+  const refusees = new Set<string>();
+  for (const f of apercu.feuilles.filter((x) => x.remplissable)) {
+    const reponse = (Array.isArray(confirmation.feuilles) ? confirmation.feuilles : []).find((r) => r.rang === f.rang)?.reponse;
+    if (reponse !== "oui" && reponse !== "non") return refus(RAISONS.sansReponse(f.nom));
+    if (reponse === "non") refusees.add(f.nom);
+  }
   const classeur = deplier(fichier);
   if (classeur === "trop") return refus(RAISONS.trop);
   if (!classeur) return refus(RAISONS.illisible);
@@ -553,7 +563,10 @@ export function remplirBordereau({
   const feuilles = feuillesDu(classeur);
   if (feuilles.size === 0) return refus(RAISONS.illisible);
 
-  const feuillesDites = lecture.feuilles.filter((f) => f.raison).map((f) => `Feuille « ${f.nom} » : ${f.raison}`);
+  const feuillesDites = [
+    ...lecture.feuilles.filter((f) => f.raison).map((f) => `Feuille « ${f.nom} » : ${f.raison}`),
+    ...[...refusees].map((nom) => `Feuille « ${nom} » : vous avez répondu « Non, ce n'est pas ça », rien n'est rempli sur cette feuille.`),
+  ];
   const nonRemplies = new Set(lecture.feuilles.filter((f) => f.lue && f.remplissable !== true).map((f) => f.nom));
   if (!postes.some((p) => p.case_prix)) {
     const raisonnee = lecture.feuilles.find((f) => f.lue && f.raison);
@@ -599,7 +612,8 @@ export function remplirBordereau({
   // Bon sens : sur les lignes de poste, la colonne visée ne contient que des cases vides, des nombres ou des formules ; une
   // unité (« m2 », « pce ») y dit que ce n'est pas la colonne du prix.
   for (const p of postes) {
-    const info = p.case_prix ? feuilles.get(p.feuille ?? "") : undefined;
+    // Une feuille refusée par le patron n'est pas lue pour ce contrôle : elle ne reçoit rien.
+    const info = p.case_prix && !refusees.has(p.feuille ?? "") ? feuilles.get(p.feuille ?? "") : undefined;
     const f = info ? retouche(info.chemin) : null;
     if (!f || !p.case_prix) continue;
     const texte = texteDeCase(reCase(f.p, p.case_prix).exec(f.xml)?.[0] ?? null, f.p, textes).trim();
@@ -619,8 +633,8 @@ export function remplirBordereau({
       p.etat_case_prix === "formule" || p.etat_case_prix === "nombre" || p.etat_case_prix === "texte"
         ? dejaRemplies.push({ ...base, case: p.case_prix ?? null, raison: p.etat_case_prix === "formule" ? CASE.formule : CASE.remplie })
         : vides.push({ ...base, case: p.case_prix ?? null, raison });
-    if (!p.case_prix || nonRemplies.has(feuille)) {
-      vide(nonRemplies.has(feuille) ? CASE.feuilleNonRemplie : CASE.sansColonne);
+    if (!p.case_prix || nonRemplies.has(feuille) || refusees.has(feuille)) {
+      vide(refusees.has(feuille) ? CASE.feuilleRefusee : nonRemplies.has(feuille) ? CASE.feuilleNonRemplie : CASE.sansColonne);
       continue;
     }
     if (p.deux_lignes) {
