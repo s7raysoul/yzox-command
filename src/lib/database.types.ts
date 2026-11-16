@@ -1540,6 +1540,9 @@ isOneToOne: true
               "canton": string,"commune": string,"heading": string,"id": string,"kind": string,"lat": number,"lon": number,"score": number,"window_end": string
             }[]
                            },
+"note_code_batiment":
+{ Args: { "p_lot": string }; Returns: string
+                           },
 "note_codes_larges":
 { Args: Record<PropertyKey, never>; Returns: (string)[]
                            },
@@ -1559,6 +1562,22 @@ isOneToOne: true
 "note_lots_larges":
 { Args: Record<PropertyKey, never>; Returns: (string)[]
                            },
+"note_metier":
+{ Args: { "p_code": string }; Returns: {
+              "code": string,"genre": string,"libelle": string,"nom": string,"partitif": string
+            }[]
+                           },
+"note_metiers":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "code": string,"genre": string,"libelle": string,"nom": string,"partitif": string
+            }[]
+                           },
+"note_partitif_sous":
+{ Args: { "p_codes": (string)[],"p_large": string }; Returns: string
+                           },
+"note_pas_de":
+{ Args: { "p_genre": string,"p_nom": string }; Returns: string
+                           },
 "note_raison":
 { Args: { "p_prefixe": string,"p_texte0": string }; Returns: string
                            },
@@ -1568,11 +1587,17 @@ isOneToOne: true
 "note_raison_degres":
 { Args: Record<PropertyKey, never>; Returns: string
                            },
+"note_raison_large":
+{ Args: { "p_code": string,"p_codes": (string)[] }; Returns: string
+                           },
 "note_raison_lot":
 { Args: { "p_lot": string,"p_suite": string,"p_suite_courte"?: string }; Returns: string
                            },
 "note_raison_texte":
 { Args: { "p_texte": string }; Returns: string
+                           },
+"note_raison_voisin":
+{ Args: { "p_code": string,"p_codes": (string)[],"p_texte": string }; Returns: string
                            },
 "notes_des_chantiers":
 { Args: { "p_entreprises"?: (string)[],"p_projets": (string)[] }; Returns: {
