@@ -75,7 +75,7 @@ export async function runEstimate(
     }
     reservation = { estimateId: e.id, reserveLe, avant: null };
   } else {
-    const r = await reserverChiffrage(admin, projectId, companyId, userId);
+    const r = await reserverChiffrage(admin, projectId, companyId);
     if ("error" in r) {
       await retirerLeDepot();
       return { skipped: r.error };
@@ -83,9 +83,16 @@ export async function runEstimate(
     reservation = r;
   }
   const estimateId = reservation.estimateId;
-  // L'échec ne change que l'état et son message, et seulement sur notre réservation.
+  // L'échec ne change que l'état et son message, et seulement sur notre réservation. Un chiffrage précédent terminé (des postes)
+  // reste utilisable : « terminé », le message du dernier échec gardé à part dans error (S4) ; sans chiffrage précédent : « erreur ».
   const setError = async (message: string) => {
-    await admin.from("estimates").update({ status: "error", error: message }).eq("id", estimateId).eq("updated_at", reservation.reserveLe);
+    const { data: e } = await admin.from("estimates").select("positions").eq("id", estimateId).maybeSingle();
+    const precedent = Array.isArray(e?.positions) && e.positions.length > 0;
+    await admin
+      .from("estimates")
+      .update({ status: precedent ? "done" : "error", error: precedent ? `Le dernier chiffrage a échoué : ${message}` : message })
+      .eq("id", estimateId)
+      .eq("updated_at", reservation.reserveLe);
   };
 
   try {

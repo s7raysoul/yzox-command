@@ -4,9 +4,10 @@ import { bordereauDEssai } from "./bordereau-essai";
 import { clientEssai } from "./client-essai";
 import type { matchPositions } from "./match";
 import type { EstimatePosition } from "./positions";
-import { CHIFFRAGE_EN_COURS, reserverChiffrage } from "./reservation";
+import { CHIFFRAGE_EN_COURS, DELAI_DE_LA_BASE_MS, TEXTE_ETAT, etatDuChiffrage, rendreLaReservation, reserverChiffrage } from "./reservation";
 import { reprendreLesPrixSaisis, runEstimate } from "./run";
-import { MAX_CHIFFRAGES_TOUT_SEULS, chiffrerLesOffres, choisirLaSerie, garderSeries, lireSerie, nomDeSerie } from "./series";
+import { relancerUnChiffrage } from "./bordereau-serveur";
+import { MAX_CHIFFRAGES_TOUT_SEULS, chiffrerLesOffres, choisirLaSerie, garderSeries, lireSerie, nettoyerSeries, nomDeSerie } from "./series";
 
 // Le chiffrage (relecture du 16.11.2026, tour 8 : S-b, S-c, S-d, S-e, M-2) : un seul à la fois, réservé avant de partir ; les
 // prix saisis à la main ne se perdent jamais ; le chiffrage tout seul est borné. Faux client, fausse rédaction : aucune base,
@@ -62,32 +63,76 @@ const rapprochementEssai = (async (positions: EstimatePosition[]) => ({
   libraryTruncated: false,
 })) as unknown as typeof matchPositions;
 
-test("S-b : l'IA en panne ne fait perdre aucun prix saisi : l'ancien chiffrage reste entier, seuls l'état et son message changent", async () => {
+test("S-b / S4 : l'IA en panne ne fait perdre aucun prix saisi : l'ancien chiffrage reste entier et utilisable, le message de l'échec à part", async () => {
   const { admin, tables } = await monde();
   const avant = structuredClone(tables.estimates[0].positions);
   await assert.rejects(runEstimate(admin, { projectId: P, companyId: C, serieId: "s1" }, null, { rapprocher: enPanne }), /529/);
   const e = tables.estimates[0];
-  assert.deepEqual([e.status, e.error], ["error", "Erreur du service d'IA (529) : réessayez."]);
+  assert.deepEqual([e.status, e.error], ["done", "Le dernier chiffrage a échoué : Erreur du service d'IA (529) : réessayez."]);
+  assert.equal(etatDuChiffrage(e as { status: string; error: string; updated_at: string }), "termine_dernier_echec");
   assert.deepEqual(e.positions, avant, "les postes et le prix saisi sont là");
-  assert.equal(e.total, 5400);
+  assert.deepEqual([e.total, e.source_empreinte], [5400, "ancienne"]);
+  // Sans chiffrage d'avant : « erreur », le message tel quel.
+  const vide = await monde({ estimates: [] });
+  await assert.rejects(runEstimate(vide.admin, { projectId: P, companyId: C, serieId: "s1" }, null, { rapprocher: enPanne }), /529/);
+  assert.deepEqual([vide.tables.estimates[0].status, vide.tables.estimates[0].error], ["error", "Erreur du service d'IA (529) : réessayez."]);
 });
 
-test("S-b : un seul chiffrage à la fois ; un chiffrage resté bloqué (plus de 20 minutes) peut être remplacé", async () => {
-  const { admin, tables } = await monde();
-  const r1 = await reserverChiffrage(admin, P, C, null, Date.parse("2026-11-16T10:00:30.000Z"));
+test("S-b : un seul chiffrage à la fois, réservé par la base (chiffrage_reserver) ; un chiffrage resté bloqué plus de 15 minutes peut être remplacé", async () => {
+  const { client, admin, tables } = await monde();
+  const r1 = await reserverChiffrage(admin, P, C);
   assert.ok("reserveLe" in r1);
-  assert.deepEqual(await reserverChiffrage(admin, P, C, null, Date.parse("2026-11-16T10:05:00.000Z")), { error: CHIFFRAGE_EN_COURS });
+  assert.deepEqual(client.rpcs.at(-1), { nom: "chiffrage_reserver", args: { p_project: P, p_company: C } }, "sans empreinte : celle du chiffrage d'avant reste");
+  assert.equal(tables.estimates[0].source_empreinte, "ancienne");
+  assert.deepEqual(r1.avant, { status: "done", error: null });
+  assert.deepEqual(await reserverChiffrage(admin, P, C), { error: CHIFFRAGE_EN_COURS });
   // La tâche d'un autre chiffrage, arrivée sans la réservation : elle ne touche à rien.
   const r = await runEstimate(admin, { projectId: P, companyId: C, serieId: "s1", reserveLe: "autre" }, null, { rapprocher: rapprochementEssai });
   assert.deepEqual(r, { skipped: "Ce chiffrage a été remplacé par un autre : rien n'est changé." });
   assert.equal(tables.estimates[0].status, "processing");
-  // Bloqué depuis plus de 20 minutes : une nouvelle réservation passe.
-  assert.ok("reserveLe" in (await reserverChiffrage(admin, P, C, null, Date.parse("2026-11-16T10:30:00.000Z"))));
+  // L'écran : en cours, puis bloqué au-delà du délai de la base.
+  const e = tables.estimates[0] as { status: string; updated_at: string };
+  assert.equal(etatDuChiffrage(e, Date.parse(e.updated_at) + 14 * 60_000), "en_cours");
+  assert.equal(etatDuChiffrage(e, Date.parse(e.updated_at) + DELAI_DE_LA_BASE_MS), "bloque");
+  assert.equal(TEXTE_ETAT.bloque, "Chiffrage bloqué : relancez-le.");
+  // Bloqué depuis plus de 15 minutes : une nouvelle réservation passe, et l'ancienne tâche n'écrit plus rien.
+  client.maintenantEssai += 20 * 60_000;
+  const r2 = await reserverChiffrage(admin, P, C);
+  assert.ok("reserveLe" in r2 && r2.reserveLe !== r1.reserveLe);
+  assert.deepEqual(await runEstimate(admin, { projectId: P, companyId: C, serieId: "s1", reserveLe: r1.reserveLe }, null, { rapprocher: rapprochementEssai }), {
+    skipped: "Ce chiffrage a été remplacé par un autre : rien n'est changé.",
+  });
+});
+
+test("réservation refusée par la base : offre déposée, délai d'offre passé, chacun dit en clair", async () => {
+  const deposee = await monde({ offres: [{ project_id: P, company_id: C, kind: "offre", status: "pret", depose_le: "2026-11-16T08:00:00.000Z" }] });
+  assert.deepEqual(await reserverChiffrage(deposee.admin, P, C), { error: "L'offre est déposée : son chiffrage ne se modifie plus." });
+  const passe = await monde({ projet: { offer_deadline: "2026-11-01T00:00:00.000Z" } });
+  assert.deepEqual(await reserverChiffrage(passe.admin, P, C), { error: "Le délai d'offre est passé : le chiffrage ne se relance plus." });
+  assert.deepEqual([deposee.tables.estimates[0].status, passe.tables.estimates[0].status], ["done", "done"], "rien n'est réservé");
+});
+
+test("rendre la réservation : l'ancien chiffrage reprend son état, sans rien d'autre écrit (ni confirmation, ni empreinte, ni lecture)", async () => {
+  const { client, admin, tables } = await monde();
+  Object.assign(tables.estimates[0], { confirmation: { version: 1 }, lecture: { version: 2 } });
+  const r = await reserverChiffrage(admin, P, C);
+  assert.ok("reserveLe" in r);
+  const avant = client.ecritures.length;
+  await rendreLaReservation(admin, r, "La tâche n'a pas pu partir : réessayez.");
+  assert.deepEqual(client.ecritures.slice(avant).map((x) => Object.keys(x.valeurs).sort()), [["error", "status"]]);
+  const e = tables.estimates[0];
+  assert.deepEqual([e.status, e.error, e.source_empreinte, e.confirmation, e.lecture], ["done", null, "ancienne", { version: 1 }, { version: 2 }]);
+  // Une ligne née de la réservation dit l'échec.
+  const vide = await monde({ estimates: [] });
+  const r2 = await reserverChiffrage(vide.admin, P, C);
+  assert.ok("reserveLe" in r2 && r2.avant === null);
+  await rendreLaReservation(vide.admin, r2, "La tâche n'a pas pu partir : réessayez.");
+  assert.deepEqual([vide.tables.estimates[0].status, vide.tables.estimates[0].error], ["error", "La tâche n'a pas pu partir : réessayez."]);
 });
 
 test("S-b / S-c : un chiffrage réussi remplace les postes à la fin seulement ; le prix saisi est repris sur le même poste et marqué", async () => {
   const { admin, tables } = await monde();
-  const r = await reserverChiffrage(admin, P, C, null);
+  const r = await reserverChiffrage(admin, P, C);
   assert.ok("reserveLe" in r);
   assert.equal((tables.estimates[0].positions as unknown[]).length, 1, "la réservation ne vide rien");
   const fin = await runEstimate(admin, { projectId: P, companyId: C, serieId: "s1", reserveLe: r.reserveLe }, null, { rapprocher: rapprochementEssai });
@@ -158,4 +203,48 @@ test("choisir la série : une seule choisie par chantier ; une série d'un autre
   assert.deepEqual(await choisirLaSerie(admin, P, "s2"), {});
   assert.deepEqual(tables.dossier_series.map((s) => s.choisie), [false, true]);
   assert.deepEqual(await choisirLaSerie(admin, "p2", "s2"), { error: "Série introuvable : rechargez la page." });
+});
+
+test("S4 : après un échec, « Relancer le chiffrage » (un geste du patron) relance vraiment, même une série déjà tentée", async () => {
+  const { admin, tables } = await monde();
+  const lances: Ligne[] = [];
+  const lancer = async (p: Ligne) => {
+    lances.push(p);
+    tables.jobs.push({ type: "estimate", payload: p });
+  };
+  // Tout seul : une fois, puis l'échec (l'ancien chiffrage reste utilisable).
+  assert.equal((await chiffrerLesOffres(admin, P, lancer)).lances, 1);
+  Object.assign(tables.estimates[0], { status: "done", error: "Le dernier chiffrage a échoué : Erreur du service d'IA (529) : réessayez.", updated_at: "t1" });
+  assert.equal((await chiffrerLesOffres(admin, P, lancer)).lances, 0, "tout seul : une fois par série");
+  assert.deepEqual(await relancerUnChiffrage(admin, admin, { projectId: P, companyId: C, lancer }), { message: "Le chiffrage est relancé." });
+  assert.equal(lances.length, 2);
+  assert.equal(tables.estimates[0].status, "processing");
+  // Une deuxième fois tout de suite : la base refuse (un chiffrage en cours), dit en clair.
+  assert.deepEqual(await relancerUnChiffrage(admin, admin, { projectId: P, companyId: C, lancer }), { error: CHIFFRAGE_EN_COURS });
+  // « Choisir la série » relance aussi une série déjà tentée qui a échoué, pas un chiffrage abouti sans échec sur elle.
+  Object.assign(tables.estimates[0], { status: "error", error: "Échec.", updated_at: "t2", source_empreinte: "e".repeat(64) });
+  assert.equal((await chiffrerLesOffres(admin, P, lancer, Date.now(), { geste: true })).lances, 1);
+  Object.assign(tables.estimates[0], { status: "done", error: null, updated_at: "t3" });
+  assert.equal((await chiffrerLesOffres(admin, P, lancer, Date.now(), { geste: true })).lances, 0);
+});
+
+test("aucune entreprise sans bibliothèque de prix n'est chiffrée, ni tout seul ni par un geste ; le refus le dit", async () => {
+  const { admin, tables } = await monde({ estimates: [] });
+  tables.price_items = [];
+  const lances: Ligne[] = [];
+  const lancer = async (p: Ligne) => void lances.push(p);
+  assert.equal((await chiffrerLesOffres(admin, P, lancer)).lances, 0);
+  assert.equal((await chiffrerLesOffres(admin, P, lancer, Date.now(), { geste: true })).lances, 0);
+  assert.deepEqual(await relancerUnChiffrage(admin, admin, { projectId: P, companyId: C, lancer }), {
+    error: "Bibliothèque de prix vide : ajoutez d'abord les prix de l'entreprise (fiche de l'entreprise).",
+  });
+  assert.deepEqual([lances.length, tables.estimates.length], [0, 0], "rien de lancé, rien de réservé");
+});
+
+test("nettoyage du matin : les fichiers de séries qu'aucune ligne ne nomme sont retirés du stockage, les autres restent", async () => {
+  const { client, admin } = await monde();
+  client.fichiers["dossier-series/p-supprime/u/serie.xlsx"] = new Uint8Array([1]);
+  const r = await nettoyerSeries(admin);
+  assert.deepEqual(r, { supprimees: 0, orphelins: 1 });
+  assert.deepEqual(Object.keys(client.fichiers), ["dossier-series/p1/u/serie.xlsx"]);
 });

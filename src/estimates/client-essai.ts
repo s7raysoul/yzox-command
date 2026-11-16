@@ -22,7 +22,32 @@ export function clientEssai(tables: Record<string, Ligne[]>, fichiers: Record<st
         remove: async (ps: string[]) => (ps.forEach((p) => delete fichiers[p]), { error: null }),
       }),
     },
-    rpc: async () => ({ data: [], error: null }),
+    rpcs: [] as { nom: string; args: Ligne }[],
+    // chiffrage_reserver (migration 20261116210000), imitée : refus pour une offre déposée, un délai d'offre passé, un chiffrage
+    // en cours depuis moins de 15 minutes (l'heure de l'essai : maintenantEssai) ; sinon « en cours », sans message, nouvelle date.
+    // dossier_series_orphelins : les fichiers sous dossier-series/ qu'aucune ligne ne nomme. Les autres : rien.
+    rpc: async (nom: string, args: Ligne = {}) => {
+      client.rpcs.push({ nom, args });
+      if (nom === "chiffrage_reserver") {
+        const { p_project: p, p_company: c, p_serie_empreinte: emp = null } = args;
+        if ((tables.offer_drafts ?? []).some((d) => d.project_id === p && d.company_id === c && d.kind === "offre" && d.depose_le)) return { data: false, error: null };
+        const projet = (tables.projects ?? []).find((x) => x.id === p);
+        if (!projet) return { data: null, error: { code: "P0002", message: "introuvable" } };
+        if (projet.offer_deadline && Date.parse(projet.offer_deadline as string) <= client.maintenantEssai) return { data: false, error: null };
+        const e = (tables.estimates ??= []).find((x) => x.project_id === p && x.company_id === c);
+        if (e && e.status === "processing" && client.maintenantEssai - Date.parse(e.updated_at as string) < 15 * 60_000) return { data: false, error: null };
+        if (e) Object.assign(e, { status: "processing", error: null, source_empreinte: emp ?? e.source_empreinte, updated_at: tic() });
+        else tables.estimates.push({ id: `id-${tables.estimates.length + 1}`, project_id: p, company_id: c, status: "processing", error: null, positions: [], source_empreinte: emp, updated_at: tic() });
+        return { data: true, error: null };
+      }
+      if (nom === "dossier_series_orphelins") {
+        const nommes = new Set((tables.dossier_series ?? []).map((s) => s.path));
+        return { data: Object.keys(fichiers).filter((f) => f.startsWith("dossier-series/") && !nommes.has(f)).map((path) => ({ path, project_id: path.split("/")[1], depose_le: null })), error: null };
+      }
+      return { data: [], error: null };
+    },
+    /** L'heure de la base pour l'essai (les dates d'enregistrement sont le 16.11.2026 vers 10 h 00). */
+    maintenantEssai: Date.parse("2026-11-16T10:01:00.000Z"),
     from(table: string) {
       const filtres: ((l: Ligne) => boolean)[] = [];
       let mode: "lire" | "modifier" | "inserer" | "supprimer" = "lire";
