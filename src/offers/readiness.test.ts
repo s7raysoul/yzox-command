@@ -351,3 +351,13 @@ test("« Il manque » selon le canal (270000) : le texte de la lettre, ce qu'il 
   assert.ok(feuVert([{ ...prete, canal: "email" }], [entreprise], new Set()).some((i) => i.key === "envoi-direct"));
   assert.ok(!feuVert([{ ...prete, canal: "courrier" }], [entreprise], new Set()).some((i) => i.key === "envoi-direct"));
 });
+
+test("holes_depart : ce qui retient le départ ; une lettre par e-mail dont seule la lettre Word a un trou n'est pas « à trous » ; repli sur holes", async () => {
+  const { trousQuiRetiennent, lettreBlockers } = await import("./readiness");
+  assert.equal(trousQuiRetiennent({ holes: 2, holes_depart: 0 }), 0);
+  assert.equal(trousQuiRetiennent({ holes: 2, holes_depart: 1 }), 1);
+  assert.equal(trousQuiRetiennent({ holes: 2 }), 2, "base d'avant : holes");
+  assert.equal(trousQuiRetiennent({ holes: 2, holes_depart: null }), 2);
+  const prete = { ...contact(0, 1), holes_depart: 0, letter_ready: false, empty_text: false } as ReadinessRow;
+  assert.equal(lettreBlockers(prete).some((c) => c.cause === "texte"), false, "le trou de la lettre Word ne retient pas l'e-mail");
+});

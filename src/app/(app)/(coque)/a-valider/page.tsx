@@ -25,7 +25,7 @@ import { canalDeLaLettre, departDeLaLettre, enveloppeHorsEmail, gesteHorsEmail }
 import type { OfferContent, OfferKind } from "@/offers/draft";
 import { ecritsDeLaRelance, refusDesCrochets, textesQuiPartent } from "@/offers/crochets";
 import { outgoingEmail, signatureBlock } from "@/offers/emails";
-import { feuVert, feuilleHref, ficheHref, missingLine, phraseFeuille, phraseWord, trousHref, trousLabel, type ReadinessRow } from "@/offers/readiness";
+import { feuVert, feuilleHref, ficheHref, missingLine, phraseFeuille, phraseWord, trousHref, trousLabel, trousQuiRetiennent, type ReadinessRow } from "@/offers/readiness";
 import { sentLabel } from "@/quotes/channel";
 import { ACCEPT_LINK_MARKER, fillAcceptLink } from "@/quotes/email";
 import { followUpAcceptUrl } from "@/quotes/signals";
@@ -265,7 +265,8 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
     const horsEmail = canal === "courrier" || canal === "telephone";
     const lignes = horsEmail ? enveloppeHorsEmail(d) : null;
     // Lettre par la poste : seuls comptent les trous de la lettre (l'e-mail ne partira pas).
-    const trous = canal === "courrier" ? placeholderCount(content.cover_letter) : row.holes;
+    // Les passages qui retiennent le départ (holes_depart) ; sans eux (base d'avant), pour la poste, ceux de la lettre seule.
+    const trous = typeof row.holes_depart === "number" ? row.holes_depart : canal === "courrier" ? placeholderCount(content.cover_letter) : row.holes;
     // L'enveloppe d'une lettre vivante sans adresse dit déjà « Destinataire à trouver » : la ligne « Il manque » ne le répète pas.
     const line = missingLine({ ...row, canal }, { projectId: d.project_id, companyId: d.company_id, enveloppe: (vivante && !d.recipient_email?.trim()) || horsEmail });
 
@@ -364,7 +365,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
       : view === "questions"
         ? row.questions_ready && !row.letter_ready
         : view === "trous"
-          ? row.holes > 0 && canLeave(row)
+          ? trousQuiRetiennent(row) > 0 && canLeave(row)
           : view === null;
   const shown = letters.filter((l) => inView(l.row));
   // Lettres groupées par entreprise (entreprises par nom) ; dans chacune, prêtes, puis questions prêtes, puis les autres,
@@ -728,8 +729,8 @@ async function EnTeteAValider({
   const feuVertItems = feuVert(rows, companies, withMail, { trous: counts.profile_holes, lettres: counts.profile_holes_drafts, entreprise });
   const draftsLettres = mine ? rows.filter((r) => r.letter_ready).length : counts.drafts_letters_ready;
   const draftsQuestions = mine ? rows.filter((r) => r.questions_ready && !r.letter_ready).length : counts.drafts_questions_ready;
-  const draftsHoles = mine ? rows.filter(canLeave).reduce((sum, r) => sum + r.holes, 0) : counts.drafts_holes;
-  const draftsWithHoles = mine ? rows.filter((r) => canLeave(r) && r.holes > 0).length : counts.drafts_with_holes;
+  const draftsHoles = mine ? rows.filter(canLeave).reduce((sum, r) => sum + trousQuiRetiennent(r), 0) : counts.drafts_holes;
+  const draftsWithHoles = mine ? rows.filter((r) => canLeave(r) && trousQuiRetiennent(r) > 0).length : counts.drafts_with_holes;
   const lettresPretes = draftsLettres + counts.contacts_ready_clean;
   const trous = draftsHoles + counts.contacts_holes;
   const lettresTrouees = draftsWithHoles + counts.contacts_with_holes;

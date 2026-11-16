@@ -186,7 +186,9 @@ export default async function OfferPage({
   });
   const readiness = readinessRead?.data?.[0];
   const vivante = Boolean(readiness && !readiness.window_closed_on && !readiness.common_message);
-  const holeCount = vivante && readiness ? (parCourrier ? placeholderCount(content?.cover_letter) : readiness.holes) : 0;
+  // Les passages qui retiennent le départ (holes_depart) ; sans eux (base d'avant), pour la poste, ceux de la lettre seule.
+  const trousDepart = (readiness as { holes_depart?: number | null } | undefined)?.holes_depart;
+  const holeCount = vivante && readiness ? (typeof trousDepart === "number" ? trousDepart : parCourrier ? placeholderCount(content?.cover_letter) : readiness.holes) : 0;
   // Adresse de cette page, avec ou sans le mode « trou par trou » ; depuis et liste gardés pour le retour.
   const pageHref = (withHoles: boolean) => {
     const query = new URLSearchParams();

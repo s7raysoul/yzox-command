@@ -4,7 +4,7 @@ import { shortDate, todayZurich } from "@/lib/format";
 import { sendCompanyEmail } from "@/mail/send";
 import type { OfferContent, OfferKind } from "./draft";
 import { outgoingEmail, signatureBlock } from "./emails";
-import { draftBlockers, type DraftBlocker, type ReadinessRow } from "./readiness";
+import { draftBlockers, trousQuiRetiennent, type DraftBlocker, type ReadinessRow } from "./readiness";
 import { ENVOI_EN_COURS, envoiEnSuspens, etatEnvoi } from "./texte-envoi";
 import { PAS_PAR_EMAIL } from "./canal";
 import { refusDesCrochets, textesQuiPartent } from "./crochets";
@@ -48,7 +48,7 @@ function blockerText(blocker: DraftBlocker, row: ReadinessRow) {
       return "il manque le destinataire.";
     case "texte":
       // Prise de contact : sa lettre (e-mail et courrier) ne part qu'à zéro trou ; une offre n'envoie que ses questions.
-      if (kind === "prise_de_contact" && row.holes > 0) return holesText(row.holes);
+      if (kind === "prise_de_contact" && trousQuiRetiennent(row) > 0) return holesText(trousQuiRetiennent(row));
       if (blocker.placeholders > 0) {
         return `il reste ${blocker.placeholders} passage${blocker.placeholders > 1 ? "s" : ""} à compléter dans le texte.`;
       }
@@ -69,7 +69,7 @@ export async function draftSendBlocker(supabase: SupabaseClient<Database>, draft
     const first = draftBlockers(row)[0];
     if (first) return `Ce brouillon ne peut plus partir : ${blockerText(first, row)}`;
     // Prise de contact à l'e-mail complet dont le courrier garde un trou : sendable est faux sans cause d'envoi.
-    if (!row.sendable) return `Ce brouillon ne peut plus partir : ${row.holes > 0 ? holesText(row.holes) : "il n'est pas prêt."}`;
+    if (!row.sendable) return `Ce brouillon ne peut plus partir : ${trousQuiRetiennent(row) > 0 ? holesText(trousQuiRetiennent(row)) : "il n'est pas prêt."}`;
     return null;
   }
   // Aucune ligne : le brouillon n'est plus ouvert (draft_readiness ne lit que « brouillon » et « prêt »).

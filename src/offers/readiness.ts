@@ -20,6 +20,11 @@ export type ReadinessRow = {
   window_closed_on: string | null;
   common_message: boolean;
   holes: number;
+  /**
+   * Les passages qui empêchent le départ par le canal choisi (draft_readiness.holes_depart, base du lot 4) : une lettre par
+   * e-mail dont seule la lettre Word a un trou part quand même. Absente (base d'avant) : holes (trousQuiRetiennent).
+   */
+  holes_depart?: number | null;
   fiche_manques: number;
   questions_ready: boolean;
   letter_ready: boolean;
@@ -80,15 +85,21 @@ export function primaryBlocker(row: ReadinessRow): DraftBlocker | null {
  * offre) ; [] si la lettre est prête. La ligne ne dit pas si la lettre d'une offre est vide : c'est la seule cause qui reste
  * quand aucune autre n'explique letter_ready faux.
  */
+/** Les passages qui retiennent le départ : holes_depart, avec un repli sur holes tant que la base ne la rend pas. */
+export function trousQuiRetiennent(row: Pick<ReadinessRow, "holes" | "holes_depart">): number {
+  return typeof row.holes_depart === "number" ? row.holes_depart : row.holes;
+}
+
 export function lettreBlockers(row: ReadinessRow): LettreBlocker[] {
   if (row.letter_ready) return [];
+  const holes = trousQuiRetiennent(row);
   const causes: LettreBlocker[] = [];
   if (row.window_closed_on) causes.push({ cause: "fenetre", closedOn: row.window_closed_on });
   if (row.common_message) causes.push({ cause: "message_commun" });
   const contact = row.kind === "prise_de_contact";
   if (contact && row.missing_recipient) causes.push({ cause: "destinataire" });
-  const empty = contact ? row.empty_text : causes.length === 0 && row.holes === 0 && row.fiche_manques === 0;
-  if (row.holes > 0 || empty) causes.push({ cause: "texte", placeholders: row.holes, empty });
+  const empty = contact ? row.empty_text : causes.length === 0 && holes === 0 && row.fiche_manques === 0;
+  if (holes > 0 || empty) causes.push({ cause: "texte", placeholders: holes, empty });
   if (!contact && row.fiche_manques > 0) causes.push({ cause: "fiche", manques: row.fiche_manques });
   return causes;
 }
@@ -270,7 +281,7 @@ export function feuVert(
   const texts = fixable.filter((r) => has(r, "texte"));
   if (texts.length > 0) {
     const { detail, unblocked } = outcomeDetail(texts, "texte");
-    const allHoles = texts.every((r) => r.holes > 0);
+    const allHoles = texts.every((r) => trousQuiRetiennent(r) > 0);
     const n = texts.length;
     items.push({
       key: "trous",
@@ -280,7 +291,7 @@ export function feuVert(
       detail,
       touched: n,
       unblocked,
-      links: texts.map((r) => ({ label: draftLabel(r, byId), href: r.holes > 0 ? trousHref(r) : draftHref(r, "texte") })),
+      links: texts.map((r) => ({ label: draftLabel(r, byId), href: trousQuiRetiennent(r) > 0 ? trousHref(r) : draftHref(r, "texte") })),
     });
   }
 
