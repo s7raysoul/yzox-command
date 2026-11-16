@@ -5,7 +5,7 @@
 -- Attention, données : le canal et le destinataire écrits depuis la mise à jour dans ces colonnes sont perdus (l'e-mail,
 -- recipient_email, reste). À passer seulement APRÈS avoir republié un code qui ne les lit ni ne les écrit.
 --
--- Ordre pour défaire toute la v4.0 : ce script d'abord, puis 20261115220000, 20261115210000, 20261115200000,
+-- Ordre pour défaire toute la v4.0 : 20261115250000, 20261115240000, puis ce script, puis 20261115220000, 20261115210000, 20261115200000,
 -- 20261115190000, 20261115180000, 20261115170000, 20261115160000, 20261115150000, 20261115140000, 20261115120000,
 -- 20261115110000, 20261115100000. Lancé quand une migration plus récente est en place, il s'arrête sur une erreur claire,
 -- sans rien changer.
