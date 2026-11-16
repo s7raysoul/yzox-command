@@ -161,6 +161,9 @@ function reprisDe(court: string, repris: readonly Repris[]): string | null {
  * lettre), et « Sa réponse ? » (le suivi existant, comme sur la page du chantier). Rien ne part chez un tiers d'ici.
  */
 function SuiteLettrePartie({ d }: { d: Lettre }) {
+  const router = useRouter();
+  const montrer = useMessage();
+  const [appel, setAppel] = useState(false);
   const e = d.envoi;
   if (!e) return null;
   const suites = suitesDeRelance({ parEmail: !e.poste && !e.appel, reponse: e.reponse, telephone: e.suivi.telephone, deuxiemeLettrePossible: false });
@@ -185,8 +188,24 @@ function SuiteLettrePartie({ d }: { d: Lettre }) {
                 {a.question && <p className="pt-1 font-semibold">{a.question}</p>}
               </div>
             )}
-            <p className="text-second text-encre-2">Ensuite, notez sa réponse ci-dessous.</p>
+            {/* L'appel de relance se note (noterAppelDeRelanceLettre) : la lettre ne change pas, le suivi oui. */}
+            <Bouton large variante="secondaire" icone={Phone} onClick={() => setAppel(true)}>
+              J&apos;ai appelé
+            </Bouton>
           </div>
+          <PanneauAppel
+            ouvert={appel}
+            draftId={d.draftId}
+            qui={d.destinataire.nom ?? "l'architecte"}
+            jour={e.suivi.jour}
+            relance
+            onFermer={() => setAppel(false)}
+            onFait={(m) => {
+              setAppel(false);
+              montrer(m);
+              router.refresh();
+            }}
+          />
         </Carte>
       )}
       <Carte titre="Sa réponse ?">

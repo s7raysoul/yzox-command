@@ -20,7 +20,7 @@ import { lireTrou, type Trou } from "@/offers/holes";
 import { aideMemoireDe } from "@/offers/draft";
 import { empreinteLettre } from "@/offers/empreinte";
 import { coordonneesDansLeTexte, notesEncoreVraies, retirerSignatureDouble } from "@/lettres/passages";
-import { lienDeMessagerieLettre, lireReecritureDeLaLettre, relancerLettre } from "@/app/(app)/_lettres/actions";
+import { lienDeMessagerieLettre, lireAppelDeRelanceLettre, lireReecritureDeLaLettre, relancerLettre } from "@/app/(app)/_lettres/actions";
 import { etatRedactions } from "../../redactions";
 import { ENVOI_EN_COURS, etatEnvoi } from "@/offers/texte-envoi";
 import { CHAMPS_REPRIS, champCarteDuTrou, LIBELLES_CHAMP_LETTRE, lireTrace, TEXTE_EN_ATTENTE } from "@/offers/carte-lettres";
@@ -184,6 +184,8 @@ export default async function LettrePage({ params, searchParams }: Params) {
   // Une lettre de l'ancienne version, jamais modifiée, d'un chantier pas encore gardé pour l'entreprise : la carte ne la touche
   // pas, elle sera réécrite au « Garder » (règles du développeur : jamaisTouchee, gardePourEntreprise).
   const attenteAuGarder = ouverte && jamaisTouchee(draft as unknown as LettreLue) ? !(await gardePourEntreprise(supabase, project.id, company.id)) : false;
+  // L'appel de relance d'une lettre partie (postée, envoyée, ou un premier appel) : lireAppelDeRelanceLettre du développeur.
+  const appelDeRelance = draft.sent_at ? await lireAppelDeRelanceLettre(draft.id).catch(() => null) : null;
   const partieParEmail = draft.sent_at && !enSuspens && draft.sent_via !== "courrier" && draft.sent_via !== "telephone" && canal !== "courrier" && canal !== "telephone";
   const relanceLue = partieParEmail ? await relancerLettre(draft.id).catch(() => null) : null;
   // La réécriture au « Garder » (décision du 16.11.2026) : en cours (dernière tâche « draft » de l'entreprise, reecrire), ou
@@ -299,8 +301,9 @@ export default async function LettrePage({ params, searchParams }: Params) {
               outcome: draft.outcome,
               note: draft.outcome_note,
               montant: draft.outcome_amount,
-              telephone: draft.recipient_phone?.trim() || null,
-              aideMemoire: aideMemoireDe(draft.content),
+              // « L'appeler » (étape 14) : le numéro (du destinataire, sinon de l'architecte) et l'aide-mémoire, lus par le développeur.
+              telephone: appelDeRelance && !("error" in appelDeRelance) ? appelDeRelance.telephone : null,
+              aideMemoire: appelDeRelance && !("error" in appelDeRelance) ? appelDeRelance.aideMemoire : null,
             },
           }
         : null,

@@ -8,7 +8,7 @@ import { cn } from "@/kit/cn";
 import { Panneau } from "@/kit/panneau";
 import type { ResultatAppel } from "@/offers/appel";
 import { jourOuvrable, LIBELLES_APPEL_ECRAN as LIBELLES_RESULTAT } from "@/lettres/appel-ecran";
-import { corrigerDestinataireLettre, noterAppelLettre, relanceProposeePour } from "@/app/(app)/_lettres/actions";
+import { corrigerDestinataireLettre, noterAppelDeRelanceLettre, noterAppelLettre, relanceProposeePour } from "@/app/(app)/_lettres/actions";
 import { updateOutcome } from "@/app/(app)/(coque)/suivi/actions";
 
 // Les panneaux de l'écran « La lettre » branchés à l'étape 2 du lot 4 : la date de relance proposée et modifiable (avant
@@ -318,7 +318,24 @@ const PAS_JOINT: readonly ChoixAppel[] = [
 /** Les résultats proposés couvrent bien ceux de l'action (test) : aucun n'est oublié. */
 export const RESULTATS_PROPOSES: readonly ResultatAppel[] = [...new Set([...REPONDU, ...PAS_JOINT].map((c) => c.resultat))];
 
-export function PanneauAppel({ ouvert, draftId, qui, jour, onFermer, onFait }: { ouvert: boolean; draftId: string; qui: string; jour: string; onFermer: () => void; onFait: (message: string) => void }) {
+export function PanneauAppel({
+  ouvert,
+  draftId,
+  qui,
+  jour,
+  onFermer,
+  onFait,
+  relance = false,
+}: {
+  ouvert: boolean;
+  draftId: string;
+  qui: string;
+  jour: string;
+  onFermer: () => void;
+  onFait: (message: string) => void;
+  /** L'appel de relance d'une lettre déjà partie (étape 14) : noté par noterAppelDeRelanceLettre, la lettre ne change pas. */
+  relance?: boolean;
+}) {
   const [choix, setChoix] = useState<ChoixAppel | null>(null);
   const [date, setDate] = useState(addDays(jour, 2));
   const [visite, setVisite] = useState("");
@@ -332,7 +349,7 @@ export function PanneauAppel({ ouvert, draftId, qui, jour, onFermer, onFait }: {
     startTransition(async () => {
       let r;
       try {
-        r = await noterAppelLettre(draftId, c.resultat, c.resultat === "rappeler" ? date : null);
+        r = await (relance ? noterAppelDeRelanceLettre : noterAppelLettre)(draftId, c.resultat, c.resultat === "rappeler" ? date : null);
       } catch {
         r = { error: "Pas de réseau : rien n'a été noté. Réessayez." };
       }
