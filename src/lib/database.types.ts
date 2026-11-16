@@ -1524,6 +1524,9 @@ isOneToOne: true
 "note_raison":
 { Args: { "p_prefixe": string,"p_texte0": string }; Returns: string
                            },
+"note_raison_coupe":
+{ Args: { "p_max": number,"p_texte": string }; Returns: string
+                           },
 "note_raison_degres":
 { Args: Record<PropertyKey, never>; Returns: string
                            },

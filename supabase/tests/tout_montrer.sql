@@ -570,11 +570,11 @@ begin
   assert (select bool_and((v_compte -> 'par_note' ->> k)::int = (v_avant -> 'nouveau_par_note' ->> k)::int) from unnest(array['0', '1', '2']) k),
     'compter : comme la répartition de Nouveau';
 
-  -- Une empreinte qui n'est pas celle de l'ensemble : refusé (40001), rien d'écrit.
+  -- Une empreinte qui n'est pas celle de l'ensemble : refusé (YZ001, jamais 40001 que l'API relancerait), rien d'écrit.
   begin
     perform public.tri_ecarter_sous_note(c, 3, md5('autre chose'));
     assert false, 'empreinte fausse';
-  exception when serialization_failure then null;
+  exception when sqlstate 'YZ001' then null;
   end;
   assert not exists (select 1 from public.project_company_triage where company_id = c and decision = 'ecarter'), 'refusé : rien d''écrit';
   begin
@@ -690,7 +690,7 @@ begin
   begin
     perform public.tri_ecarter_sous_note('00000000-0000-4000-8000-0000000031c0', 3, current_setting('essai.empreinte'));
     assert false, 'liste changée';
-  exception when serialization_failure then
+  exception when sqlstate 'YZ001' then
     assert sqlerrm = 'La liste a changé : relisez le nombre avant d''écarter.', sqlerrm;
   end;
   assert not exists (select 1 from public.project_company_triage where company_id = '00000000-0000-4000-8000-0000000031c0' and decision = 'ecarter'),
