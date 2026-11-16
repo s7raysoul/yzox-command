@@ -63,6 +63,11 @@ export function motDuDevisDeChantier(q: {
   return q.sent_at ? "Envoyé" : "À finir";
 }
 
+/** La phrase d'un devis perdu sur sa page : abandonné ou pas retenu, avec sa raison quand elle est connue (interne). */
+export function phrasePerdu(envoye: boolean, raison: string | null) {
+  return `${envoye ? "Classé perdu" : "Abandonné : classé perdu"}${raison ? `. Raison : ${raison.replace(/[.\s]+$/, "")}` : ""}.`;
+}
+
 /** Ce que dit une ligne de devis, en couleur : ce qui le retient, ou ce que le client en a fait (un mot par état). */
 export function etatLigneDevis(l: LigneDevis, jour: string): { texte: string; ton: "pret" | "presse" | "bloque" | "neutre" } {
   const le = (iso: string | null) => (iso ? (shortDate(iso, jour) ?? "") : "");
@@ -87,7 +92,7 @@ export function etatLigneDevis(l: LigneDevis, jour: string): { texte: string; to
   if (l.etat === "a_relancer") return { texte: `Envoyé le ${le(l.envoyeLe)}, pas de réponse`, ton: "presse" };
   if (l.etat === "envoye") return l.consulte ? { texte: "Ouvert par le client", ton: "pret" } : { texte: `Envoyé le ${le(l.envoyeLe)}`, ton: "neutre" };
   if (l.etat === "signe") return { texte: `Signé le ${le(l.signeLe)}${l.signePar ? ` par ${l.signePar}` : ""}`, ton: "pret" };
-  return { texte: l.perduLe ? `Perdu le ${le(l.perduLe)}` : "Perdu", ton: "neutre" };
+  return { texte: [l.perduLe ? `Perdu le ${le(l.perduLe)}` : "Perdu", l.raisonPerte].filter(Boolean).join(" · "), ton: "neutre" };
 }
 
 

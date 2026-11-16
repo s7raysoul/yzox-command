@@ -49,3 +49,11 @@ test("le message d'un lien de devis partagé (envoi par un lien, lien redonné)"
   const { texteDuLien } = await import("./etat-devis");
   assert.equal(texteDuLien("2026-001", 147.9, "https://x/devis/accepter/a"), "Bonjour, voici notre devis n° 2026-001 (CHF 147.90 TVA comprise). Vous pouvez le lire et le signer ici : https://x/devis/accepter/a");
 });
+
+test("la raison d'un abandon : sur la page du devis perdu et dans la liste", async () => {
+  const { phrasePerdu, etatLigneDevis } = await import("./etat-devis");
+  assert.equal(phrasePerdu(true, "Trop cher"), "Classé perdu. Raison : Trop cher.");
+  assert.equal(phrasePerdu(false, null), "Abandonné : classé perdu.");
+  const l = { etat: "perdu", aFinir: null, questions: 0, perduLe: "2026-11-06T10:00:00Z", raisonPerte: "Pas de réponse" } as never;
+  assert.equal(etatLigneDevis(l, "2026-11-17").texte, "Perdu le 6 nov. · Pas de réponse");
+});

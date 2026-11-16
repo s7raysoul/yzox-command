@@ -68,6 +68,8 @@ export type DevisServeur = {
   entreprisePar: { validiteJours: number; paiement: string | null };
   /** Fiche du carnet de clients à laquelle le devis est rattaché, sinon null (client en texte seulement). */
   clientId: string | null;
+  /** Raison d'un abandon (quotes.lost_reason, interne : jamais chez le client), sur un devis perdu ; sinon null. */
+  raisonPerte: string | null;
 };
 
 /** Ce qu'il faut pour envoyer et suivre (étape 4). */

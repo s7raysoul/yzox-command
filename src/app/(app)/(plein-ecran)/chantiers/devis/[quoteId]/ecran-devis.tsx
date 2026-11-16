@@ -19,7 +19,7 @@ import { Option, OptionLien, Panneau } from "@/kit/panneau";
 import { Pastille } from "@/kit/pastille";
 import { Repli } from "@/kit/repli";
 import { nomDuClient } from "@/quotes/ecriture";
-import { MOT_CORRIGE, MOT_ENVOI_A_CONFIRMER, MOTS_ETAT, remarqueLisible } from "@/quotes/etat-devis";
+import { MOT_CORRIGE, MOT_ENVOI_A_CONFIRMER, MOTS_ETAT, phrasePerdu, remarqueLisible } from "@/quotes/etat-devis";
 import type { EtatDuDevis as EtatDevis } from "@/quotes/par-etat";
 import { enregistrerLeDevis } from "./actions";
 import { PanneauPoste } from "./panneau-poste";
@@ -300,7 +300,7 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
     if (devis.status === "processing") return "L'IA lit les plans : les postes arrivent ici d'eux-mêmes.";
     if (devis.status === "error") return `La lecture des plans a échoué : ${devis.echec}.`;
     if (etat === "signe") return devis.acceptedAt ? `Signé le ${longDate(devis.acceptedAt)}${devis.acceptedName ? ` par ${devis.acceptedName}` : ""}.` : "Noté signé.";
-    if (etat === "perdu") return devis.sentAt ? "Classé perdu." : "Abandonné : classé perdu.";
+    if (etat === "perdu") return phrasePerdu(Boolean(devis.sentAt), devis.raisonPerte);
     if (envoi.enSuspens) return `${MOT_ENVOI_A_CONFIRMER} : ${envoi.enSuspens.etat === "en_cours" ? "l'e-mail est en route." : "la messagerie ne l'a pas confirmé, est-il parti ?"}`;
     if (modifie) return `${MOT_CORRIGE} : l'ancien lien du client ne vaut plus. Renvoyez-le, il garde son numéro.`;
     if (etat === "a_relancer") return `Envoyé le ${longDate(devis.sentAt)}, pas de réponse : à relancer.`;
