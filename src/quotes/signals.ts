@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { alertTeam } from "@/push/send";
 import { adresseDuDevis, quoteByToken, usableQuote } from "./accept";
 import { devisPermisIci } from "./adresse-des-devis";
+import { lienDuDevis } from "./lien-du-devis";
 
 // Signaux d'intérêt du client sur un devis envoyé (consultations de l'espace client, téléchargements du PDF) et jeton du
 // lien gardé chiffré pour les relances. Écrits avec la clé de service à partir du jeton seulement. Serveur seulement.
@@ -49,7 +50,7 @@ export async function recordQuoteSignal(token: string, kind: "page" | "pdf") {
     await alertTeam(admin, {
       title: `${client} consulte le devis n° ${found.quote.number}`.slice(0, 120),
       body: (data.views > 1 ? `${found.quote.title}, consulté ${data.views} fois` : `${found.quote.title}, première consultation`).slice(0, 200),
-      url: `/entreprises/${found.quote.company_id}/devis/${found.quote.id}`,
+      url: lienDuDevis(found.quote.id),
       tag: `devis-vue-${found.quote.id}`,
     });
   } catch (e) {

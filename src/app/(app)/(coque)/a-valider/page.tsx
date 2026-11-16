@@ -44,6 +44,7 @@ import { FollowUpsButton } from "./followups-button";
 import { RelanceEnSuspens } from "./followup-suspens";
 import { LetterCard, type Letter, type LetterGesture } from "./letter-card";
 import { ENVOI_EN_COURS, etatEnvoi, texteEnvoi } from "@/offers/texte-envoi";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 
 export const metadata: Metadata = { title: "À valider" };
 
@@ -539,7 +540,7 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
                     const quote = f.quotes;
                     const companyId = draft?.company_id ?? quote?.company_id;
                     const title = quote ? quote.title : draft?.projects ? displayHeading(draft.projects, { fallback: "Projet" }) : "Projet";
-                    const href = quote ? `/entreprises/${quote.company_id}/devis/${f.quote_id}` : draft ? `/projets/${draft.project_id}/offre/${draft.company_id}?depuis=a-valider` : "/a-valider";
+                    const href = quote && f.quote_id ? lienDuDevis(f.quote_id, "a-valider") : draft ? `/projets/${draft.project_id}/offre/${draft.company_id}?depuis=a-valider` : "/a-valider";
                     return (
                       <RelanceEnSuspens key={f.id} followUpId={f.id} etat={etatEnvoi(f) ?? "en_cours"} recipient={f.recipient_email}>
                         <Link href={href} className="line-clamp-2 font-medium text-fg hover:text-accent hover:underline">
@@ -569,8 +570,8 @@ export default async function ToValidatePage({ searchParams }: { searchParams: P
                   const company = companyId ? companyById.get(companyId) : undefined;
                   const badge = reasonBadge(f.reason, draft?.sent_at ?? quote?.sent_at, draft?.projects?.decision_on, !!quote);
                   const title = quote ? quote.title : draft?.projects ? displayHeading(draft.projects, { fallback: "Projet" }) : "Projet";
-                  const href = quote
-                    ? `/entreprises/${quote.company_id}/devis/${f.quote_id}`
+                  const href = quote && f.quote_id
+                    ? lienDuDevis(f.quote_id, "a-valider")
                     : draft
                       ? `/projets/${draft.project_id}/offre/${draft.company_id}?depuis=a-valider`
                       : "/a-valider";

@@ -7,14 +7,13 @@ import { formatAmount, round2 } from "@/estimates/numbers";
 import type { Database } from "@/lib/database.types";
 import type { EspaceDeLHote } from "@/lib/hotes";
 import { formatDate, formatDateTime, todayZurich } from "@/lib/format";
-import { siteUrl } from "@/lib/site-url";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isEmail } from "@/lib/validation";
 import { mailSettingsSummary, sendCompanyEmail } from "@/mail/send";
 import { signatureBlock } from "@/offers/emails";
 import { nextQuoteMilestones } from "@/offers/outcomes";
 import { alertTeam } from "@/push/send";
-import { debutDesLiensClient, devisPermisIci } from "./adresse-des-devis";
+import { adresseDeLApplication, debutDesLiensClient, devisPermisIci } from "./adresse-des-devis";
 import { ambianceFor, type Ambiance } from "./ambiance";
 import { titreDuDevis } from "./ecriture";
 import { displayPositions, quoteAmounts } from "./amounts";
@@ -26,6 +25,7 @@ import { parseChosenOptions, quoteOptions, quoteTotals, readPositions, remiseDuD
 import { pngDataUrl, readSentPresign } from "./presign";
 import { parseSignature, proofHash, sha256Hex } from "./signature";
 import { pickQuoteSite, type QuoteSite } from "./site";
+import { lienDuDevis } from "./lien-du-devis";
 
 // Acceptation d'un devis en ligne par le client, depuis le lien personnel de l'e-mail d'envoi ou du lien de signature partagé
 // par le patron (WhatsApp, SMS). Le lien porte un jeton
@@ -532,7 +532,7 @@ function optionsClause(options: ChosenOption[]) {
 
 /** Lien vers la page du devis dans l'application, pour les e-mails et alertes de l'équipe. */
 async function quoteAppLink(quote: { id: string; company_id: string }) {
-  return `${(await siteUrl()) || "http://localhost:3000"}/entreprises/${quote.company_id}/devis/${quote.id}`;
+  return `${await adresseDeLApplication()}${lienDuDevis(quote.id)}`;
 }
 
 /** E-mail à la boîte d'envoi de l'entreprise ; sans réglages d'envoi, l'acceptation se voit seulement dans l'application. */

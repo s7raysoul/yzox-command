@@ -34,6 +34,7 @@ import { buildWall, isWallGap, type WallRow, type WallWin } from "@/stats/wall";
 import { longWeekday, startChoices } from "@/today/rules";
 import { Signatures, type SignatureBlock } from "./signatures";
 import { ClientQuestion, WorksStart } from "./start-sheet";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 
 type Client = SupabaseClient<Database>;
 
@@ -123,7 +124,7 @@ async function quoteWin(supabase: Client, id: string): Promise<Win | string | nu
       .limit(2),
   ]);
   if (!quote?.companies) return null;
-  const href = `/entreprises/${quote.company_id}/devis/${quote.id}`;
+  const href = lienDuDevis(quote.id);
   if (quote.outcome !== "gagne") return href;
 
   const online = quote.accepted_at !== null;
