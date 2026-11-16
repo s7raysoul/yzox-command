@@ -14,6 +14,7 @@ import { communePlace } from "@/map/territory";
 import { useEntreprise } from "./entreprise-choix";
 import { ALL_PAGES, ENTREPRISE_KEYWORDS, PASSWORD_ITEM, QUICK_ACTIONS, type NavItem } from "./nav";
 import { searchEverything, type CommuneHit, type ProjectHit, type QuoteHit, type SearchResults } from "./search-actions";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 
 const DEBOUNCE_MS = 200;
 
@@ -207,7 +208,7 @@ function PaletteBody({ onDone, depart = "" }: { onDone: () => void; depart?: str
       kind: "commune" as const,
       commune,
     })),
-    ...quotes.map((quote) => ({ id: `${baseId}-d-${quote.id}`, href: `/entreprises/${quote.companyId}/devis/${quote.id}`, kind: "quote" as const, quote })),
+    ...quotes.map((quote) => ({ id: `${baseId}-d-${quote.id}`, href: lienDuDevis(quote.id, "recherche"), kind: "quote" as const, quote })),
     ...projects.map((project) => ({ id: `${baseId}-r-${project.id}`, href: `/chantiers/${project.id}?depuis=recherche`, kind: "project" as const, project })),
     ...(showAllProjects ? [{ id: `${baseId}-all`, href: allProjectsHref(term, Boolean(choix)), kind: "all-projects" as const }] : []),
     // En dernier, après les résultats : changer le filtre de tout l'appareil n'est jamais l'effet d'Entrée sur une recherche.

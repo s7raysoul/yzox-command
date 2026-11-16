@@ -1,12 +1,13 @@
 import { revalidatePath } from "next/cache";
 import { formatDateTime, todayZurich } from "@/lib/format";
-import { siteUrl } from "@/lib/site-url";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isEmail } from "@/lib/validation";
 import { mailSettingsSummary, sendCompanyEmail } from "@/mail/send";
 import { alertTeam } from "@/push/send";
 import { ACCEPT_LINK_INVALID, quoteByToken, replacedQuoteByToken, usableQuote, type TokenQuote } from "./accept";
+import { adresseDeLApplication, devisPermisIci } from "./adresse-des-devis";
 import { MESSAGE_MAX, PHONE_MAX } from "./client-space-rules";
+import { lienDuDevis } from "./lien-du-devis";
 
 // Messages du client depuis l'espace du devis (page publique) : une question, ou une demande de nouvelle version quand le
 // lien ne vaut plus. Enregistrés avec la clé de service à partir du jeton seulement ; la base refuse plus de 5 messages
@@ -45,7 +46,8 @@ function companyName(quote: TokenQuote) {
 export async function sendClientMessage(token: string, kind: ClientMessageKind, input: { body: string; phone: string }): Promise<Result> {
   const current = await quoteByToken(token);
   const quote = current ?? (kind === "nouvelle_version" ? await replacedQuoteByToken(token) : null);
-  if (!quote) return { error: ACCEPT_LINK_INVALID };
+  // Sur l'adresse des devis d'une entreprise, seuls ses devis reçoivent un message (même règle que la page).
+  if (!quote || !(await devisPermisIci(quote.company_id))) return { error: ACCEPT_LINK_INVALID };
   // Lien d'un envoi remplacé : le devis n'est jamais lisible par ce lien, même si le nouvel envoi est encore valable.
   const usable = current ? usableQuote(quote) : null;
   if (kind === "question" && !usable) return { error: ACCEPT_LINK_INVALID };
@@ -124,7 +126,8 @@ async function notifyCompany(quote: TokenQuote, kind: ClientMessageKind, body: s
       kind === "question"
         ? `${client} pose une question sur le devis n° ${quote.number} (${quote.title}), le ${formatDateTime(at)} :`
         : `${client} demande une nouvelle version du devis n° ${quote.number} (${quote.title}), le ${formatDateTime(at)} : le lien reçu n'est plus valable.`;
-    const link = `${(await siteUrl()) || "http://localhost:3000"}/entreprises/${quote.company_id}/devis/${quote.id}`;
+    // Lien pour l'équipe : toujours l'adresse de l'application, même quand le client écrit depuis l'adresse de son entreprise.
+    const link = `${await adresseDeLApplication()}${lienDuDevis(quote.id)}`;
     await sendCompanyEmail(quote.company_id, {
       to: mail.smtp_user,
       replyTo,
@@ -146,7 +149,7 @@ async function alertTeamOf(quote: TokenQuote, kind: ClientMessageKind, body: str
   await alertTeam(createAdminClient(), {
     title: subjectOf(quote, kind).slice(0, 120),
     body: (excerpt ? (excerpt.length > 140 ? `${excerpt.slice(0, 139)}…` : excerpt) : quote.title).slice(0, 200),
-    url: `/entreprises/${quote.company_id}/devis/${quote.id}`,
+    url: lienDuDevis(quote.id),
     tag: `devis-message-${quote.id}`,
   });
 }

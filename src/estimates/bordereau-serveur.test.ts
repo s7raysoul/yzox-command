@@ -351,3 +351,51 @@ test("point 6 : le compte rendu se fait sans fabriquer le fichier, et dit exacte
   const blanc = await remplirDuChiffrage(client, client, ID, undefined, { fabriquer: false });
   assert.ok("rempli" in blanc && blanc.rempli.fichier === null);
 });
+
+test("M6 : le compte rendu passe aussi la garde « marque » : il ne promet jamais un fichier que le vrai remplissage refuserait", async () => {
+  const { remplirBordereau, RAISONS } = await import("./remplir");
+  const { confirmerTout } = await import("./bordereau-essai");
+  const { estimate, fichier } = await monde();
+  const lecture = estimate.lecture as never;
+  const postes = estimate.positions as never;
+  const confirmation = confirmerTout(apercuBordereau(lecture, postes), lecture);
+  // Un fichier rendu qui gagnerait une mention de l'application (simulé : la sortie en compte une de plus).
+  let n = 0;
+  const gagne = () => n++;
+  const blanc = remplirBordereau({ fichier, nom: "x.xlsx", postes, lecture, confirmation, aBlanc: true, compterMarques: gagne });
+  n = 0;
+  const vrai = remplirBordereau({ fichier, nom: "x.xlsx", postes, lecture, confirmation, compterMarques: gagne });
+  assert.deepEqual([vrai.fichier, vrai.raison], [null, RAISONS.marque]);
+  assert.deepEqual([blanc.fichier, blanc.raison, blanc.mis.length], [null, RAISONS.marque, 0], "le compte rendu dit le même refus");
+});
+
+test("point 2 : un bordereau chiffré avant la détection élargie est prévenu aussi — les lignes « Fourniture | Pose » relues depuis le fichier ; un oui donné sans les voir ne vaut plus", async () => {
+  const { reponseDuBordereau, jetonLu } = await import("./bordereau-serveur");
+  const { classeurXml: cx, feuilleXml: fx, ligne: lg, texte: tx, entete: et, poste: po } = await import("./bordereau-essai");
+  let rows = et() + lg(2, tx("B2", "[Essai] Chapitre 1")) + po(3) + po(4) + lg(5, tx("E5", "Livraison") + tx("F5", "Montage"));
+  for (let r = 6; r <= 9; r++) rows += po(r);
+  const fichier = cx([{ nom: "CFC 281", fichier: "sheet1.xml", xml: fx(rows) }]);
+  const lu = await lireBordereau(fichier, "Série (Essai).xlsx");
+  // La lecture gardée par un chiffrage d'avant : sans ces lignes (l'ancienne détection ne voyait pas « Livraison | Montage »).
+  const ancienne = structuredClone(lu.lecture);
+  for (const f of ancienne.feuilles) delete f.lignesDeuxPrix;
+  const positions = lu.positions.map((p) => ({ ...p, unit_price: 10, confidence: "haute" as const, item_unit: p.unit }));
+  const estimate = { id: ID, project_id: "p1", company_id: "c1", status: "done", positions, lecture: ancienne, confirmation: null, serie_id: "s1", updated_at: "t1", projects: { id: "p1" }, companies: { id: "c1" } };
+  const tables = {
+    estimates: [estimate],
+    offer_drafts: [{ project_id: "p1", company_id: "c1", kind: "offre", depose_le: null }],
+    dossier_series: [{ id: "s1", project_id: "p1", path: "dossier-series/p1/u/serie.xlsx", name: "Série (Essai).xlsx", lisible: true, deposee_le: "2026-11-16T08:00:00.000Z" }],
+  };
+  const client = fauxClient(tables, { "dossier-series/p1/u/serie.xlsx": fichier }) as never;
+  const a = await apercuDuChiffrage(client, client, ID);
+  assert.ok(!("error" in a));
+  assert.deepEqual(a.apercu.feuilles[0].lignesDeuxPrix.map((l) => l.ligne), [5], "relue depuis le fichier");
+  assert.equal(a.apercu.feuilles[0].alertesDeuxPrix.length, 1);
+  const vieil = apercuBordereau(ancienne, positions);
+  assert.notEqual(a.apercu.empreinte, vieil.empreinte);
+  // Un oui donné sur l'aperçu d'avant (sans la ligne) : refusé, l'aperçu a changé.
+  assert.deepEqual(await confirmerUneFeuille(client, ID, { rang: 1, reponse: "oui", empreinteVue: vieil.empreinte, par: "u1", admin: client }), { error: APERCU_CHANGE });
+  // Le oui donné en voyant la ligne : le fichier part.
+  assert.deepEqual(await confirmerUneFeuille(client, ID, { rang: 1, reponse: "oui", empreinteVue: a.apercu.empreinte, par: "u1", admin: client }), { reste: [] });
+  assert.equal((await reponseDuBordereau({ connecte: true, supabase: client, admin: client, estimateId: ID, lu: jetonLu(estimate) })).status, 200);
+});
