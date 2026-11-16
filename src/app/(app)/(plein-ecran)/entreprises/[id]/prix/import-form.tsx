@@ -2,9 +2,9 @@
 
 import { Upload } from "lucide-react";
 import { useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/components/ui/cn";
-import { Field, FormMessage, checkClass, fileClass } from "@/components/ui/field";
+import { Bouton } from "@/kit/bouton";
+import { Avis } from "@/app/(app)/_outils/avis";
+import { CaseLigne } from "@/app/(app)/_outils/champs";
 import { storageName } from "@/lib/storage-name";
 import { createClient } from "@/lib/supabase/client";
 import { importPriceItems } from "./actions";
@@ -36,7 +36,7 @@ export function ImportForm({ companyId }: { companyId: string }) {
       return setError(extension === "xls" ? "Ancien format Excel (.xls) : enregistrez le fichier au format .xlsx." : "Format non accepté : Excel (.xlsx) ou CSV.");
     }
     if (file.size > MAX_BYTES) return setError("Le fichier dépasse 5 Mo.");
-    if (replace && !confirm("Remplacer toute la bibliothèque de prix de cette entreprise par le contenu du fichier ?")) return;
+    if (replace && !confirm("Remplacer toute la liste de prix de cette entreprise par le contenu du fichier ?")) return;
 
     setBusy(true);
     const path = `prix/${companyId}/${crypto.randomUUID()}/${storageName(file.name)}`;
@@ -55,24 +55,30 @@ export function ImportForm({ companyId }: { companyId: string }) {
   }
 
   return (
-    <form ref={form} onSubmit={submit} className="max-w-2xl space-y-5">
-      <Field label="Fichier Excel ou CSV">
-        <input name="file" type="file" required accept=".xlsx,.csv" className={fileClass} />
-      </Field>
-      <label className="flex min-h-10 cursor-pointer items-start gap-3">
-        <input name="replace" type="checkbox" className={cn(checkClass, "mt-1")} />
-        <span>
-          <span className="block font-medium text-fg">Remplacer la bibliothèque</span>
-          <span className="block text-small text-muted">
-            Sans cette option, les lignes sont ajoutées à la bibliothèque (une ligne identique à un prix existant n&apos;est pas ajoutée deux fois).
-          </span>
-        </span>
-      </label>
-      <Button type="submit" variant="primary" loading={busy} icon={<Upload aria-hidden />}>
+    <form ref={form} onSubmit={submit} className="space-y-4">
+      <div>
+        <label htmlFor="prix-fichier" className="mx-1 mb-1.5 block text-second font-semibold text-encre-2">
+          Fichier Excel ou CSV
+        </label>
+        <input
+          id="prix-fichier"
+          name="file"
+          type="file"
+          required
+          accept=".xlsx,.csv"
+          className="block w-full min-w-0 text-courant text-encre file:mr-3 file:min-h-12 file:cursor-pointer file:rounded-full file:border-0 file:bg-carte-2 file:px-[18px] file:text-courant file:font-bold file:text-encre"
+        />
+      </div>
+      <CaseLigne
+        name="replace"
+        label="Remplacer toute la liste"
+        aide="Sans cette case, les lignes s'ajoutent à la liste (une ligne identique à un prix existant n'est pas ajoutée deux fois)."
+      />
+      {message && <Avis ton="fait">{message}</Avis>}
+      {error && <Avis ton="erreur">{error}</Avis>}
+      <Bouton type="submit" large enCours={busy} icone={Upload}>
         {busy ? "Import…" : "Importer"}
-      </Button>
-      {message && <FormMessage tone="success">{message}</FormMessage>}
-      {error && <FormMessage>{error}</FormMessage>}
+      </Bouton>
     </form>
   );
 }

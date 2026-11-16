@@ -2,11 +2,11 @@
 
 import { ImageUp, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { FormMessage } from "@/components/ui/field";
+import { Bouton } from "@/kit/bouton";
+import { Avis } from "@/app/(app)/_outils/avis";
 import { createClient } from "@/lib/supabase/client";
 import { LOGO_BUCKET, MAX_LOGO_BYTES } from "@/quotes/limits";
-import { removeLogo, saveLogo } from "../logo-actions";
+import { removeLogo, saveLogo } from "@/app/(app)/(coque)/entreprises/logo-actions";
 
 /** Format d'après les premiers octets (un fichier renommé en .png ne trompe pas le PDF) ; null si ni PNG ni JPEG. */
 async function logoFormat(file: File) {
@@ -66,38 +66,29 @@ export function LogoUpload({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {hasLogo &&
         (previewUrl ? (
           // Fond blanc dans les deux modes : le logo est vu comme sur le devis imprimé.
-          <div className="inline-flex max-w-full rounded-row bg-white p-3 ring-1 ring-line ring-inset">
+          <div className="inline-flex max-w-full rounded-[12px] bg-white p-3 ring-1 ring-filet ring-inset">
             {/* Lien signé temporaire du stockage privé : pas d'optimisation d'image pour lui. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={previewUrl} alt={`Logo de ${companyName}`} className="block h-auto max-h-16 w-auto max-w-full object-contain" />
           </div>
         ) : (
-          <p className="text-small text-muted">Aperçu indisponible pour le moment.</p>
+          <p className="text-second text-encre-2">Aperçu indisponible pour le moment.</p>
         ))}
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button
-          icon={<ImageUp aria-hidden />}
-          loading={busy === "upload"}
-          disabled={busy !== null}
-          onClick={() => input.current?.click()}
-        >
-          {busy === "upload" ? "Envoi…" : hasLogo ? "Remplacer" : "Ajouter un logo"}
-        </Button>
+        <Bouton variante="secondaire" taille="compacte" icone={ImageUp} enCours={busy === "upload"} disabled={busy !== null && busy !== "upload"} onClick={() => input.current?.click()}>
+          {busy === "upload" ? "Envoi…" : hasLogo ? "Remplacer le logo" : "Ajouter un logo"}
+        </Bouton>
         {hasLogo && (
-          <Button variant="ghost" icon={<Trash2 aria-hidden />} loading={busy === "remove"} disabled={busy !== null} onClick={remove}>
+          <Bouton variante="discret" taille="compacte" icone={Trash2} enCours={busy === "remove"} disabled={busy !== null && busy !== "remove"} onClick={remove}>
             {busy === "remove" ? "Retrait…" : "Retirer"}
-          </Button>
+          </Bouton>
         )}
-        {message && !busy && (
-          <span role="status" className="text-small text-success">
-            {message}
-          </span>
-        )}
+
         <input
           ref={input}
           type="file"
@@ -112,7 +103,8 @@ export function LogoUpload({
         />
       </div>
 
-      {error && <FormMessage>{error}</FormMessage>}
+      {message && !busy && <Avis ton="fait">{message}</Avis>}
+      {error && <Avis ton="erreur">{error}</Avis>}
     </div>
   );
 }

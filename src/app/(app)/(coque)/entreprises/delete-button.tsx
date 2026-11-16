@@ -3,29 +3,31 @@
 import { Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useFormStatus } from "react-dom";
-import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
+import { Bouton } from "@/kit/bouton";
+import { Panneau } from "@/kit/panneau";
 
-/** Suppression d'une entreprise, après confirmation dans une fenêtre. */
+/** Suppression d'une entreprise (deleteCompany, telle quelle), après confirmation dans un panneau. */
 export function DeleteCompanyButton({ action, name }: { action: () => Promise<void>; name: string }) {
   const [open, setOpen] = useState(false);
 
   return (
     <>
-      <Button variant="danger" icon={<Trash2 aria-hidden />} onClick={() => setOpen(true)}>
+      <Bouton variante="secondaire" taille="compacte" icone={Trash2} onClick={() => setOpen(true)}>
         Supprimer l&apos;entreprise
-      </Button>
-      <Dialog
-        open={open}
-        onClose={() => setOpen(false)}
-        title={`Supprimer « ${name} » ?`}
-        description="Ses offres, ses documents, ses prix, ses chiffrages, ses devis et son logo sont aussi effacés. Cette action est définitive."
+      </Bouton>
+      <Panneau
+        ouvert={open}
+        onFermer={() => setOpen(false)}
+        titre={`Supprimer « ${name} » ?`}
+        intro="Ses lettres et offres, ses documents, ses prix, ses chiffrages, ses devis et son logo sont aussi effacés. C'est définitif."
       >
-        <form action={action} className="flex flex-col-reverse gap-2 p-5 sm:flex-row sm:justify-end">
-          <Button onClick={() => setOpen(false)}>Annuler</Button>
+        <form action={action} className="flex flex-col gap-2.5">
           <ConfirmButton />
+          <Bouton variante="secondaire" large onClick={() => setOpen(false)}>
+            Garder l&apos;entreprise
+          </Bouton>
         </form>
-      </Dialog>
+      </Panneau>
     </>
   );
 }
@@ -33,8 +35,8 @@ export function DeleteCompanyButton({ action, name }: { action: () => Promise<vo
 function ConfirmButton() {
   const { pending } = useFormStatus();
   return (
-    <Button type="submit" variant="danger" loading={pending}>
+    <Bouton type="submit" variante="encre" large icone={Trash2} enCours={pending}>
       {pending ? "Suppression…" : "Supprimer définitivement"}
-    </Button>
+    </Bouton>
   );
 }

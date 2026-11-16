@@ -1,9 +1,9 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/components/ui/cn";
-import { Field, FormMessage, inputClass } from "@/components/ui/field";
+import { Bouton } from "@/kit/bouton";
+import { Champ } from "@/kit/champ";
+import { Avis } from "@/app/(app)/_outils/avis";
 import { formatAmount, formatPercent, formatQuantity, indexPrice, parsePercent } from "@/estimates/numbers";
 import { indexPriceItems } from "./actions";
 
@@ -50,33 +50,30 @@ export function IndexForm({
   }
 
   return (
-    <form ref={form} onSubmit={submit} className="max-w-2xl space-y-5">
-      <Field
-        label="Variation (%)"
-        hint="Par exemple l'évolution annuelle de l'indice suisse des prix de la construction (OFS) pour votre région."
-      >
-        {/* Clavier texte (pas inputMode decimal) : le clavier décimal des téléphones n'a pas de signe moins. */}
-        <input
-          name="percent"
-          required
-          maxLength={10}
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          placeholder="2.5"
-          autoComplete="off"
-          className={cn(inputClass, "tabular-nums sm:max-w-48")}
-        />
-      </Field>
-      <p className="text-small text-muted tabular-nums" aria-live="polite">
+    <form ref={form} onSubmit={submit} className="space-y-4">
+      {/* Clavier texte (pas inputMode decimal) : le clavier décimal des téléphones n'a pas de signe moins. */}
+      <Champ
+        label="Hausse ou baisse (%)"
+        name="percent"
+        required
+        maxLength={10}
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        placeholder="2.5"
+        autoComplete="off"
+        aide="Par exemple l'évolution de l'indice suisse des prix de la construction (OFS) pour votre région. Une baisse : « -1.5 »."
+        data-autofocus
+      />
+      <p className="px-1 text-second text-encre-2" aria-live="polite">
         {percent != null && first
           ? `${concerned} (${formatPercent(percent)}). Par exemple « ${name} » : CHF ${formatAmount(first.unit_price)} deviendra CHF ${formatAmount(indexPrice(first.unit_price, percent))}.`
           : `${concerned}.`}
       </p>
-      <Button type="submit" loading={pending}>
-        {pending ? "Mise à jour…" : "Appliquer"}
-      </Button>
-      {message && <FormMessage tone="success">{message}</FormMessage>}
-      {error && <FormMessage>{error}</FormMessage>}
+      {message && <Avis ton="fait">{message}</Avis>}
+      {error && <Avis ton="erreur">{error}</Avis>}
+      <Bouton type="submit" large enCours={pending}>
+        {pending ? "Mise à jour…" : "Appliquer à tous les prix"}
+      </Bouton>
     </form>
   );
 }

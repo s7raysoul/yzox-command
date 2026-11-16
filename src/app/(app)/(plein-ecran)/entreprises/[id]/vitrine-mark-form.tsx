@@ -4,11 +4,15 @@ import { Check, Eraser } from "lucide-react";
 import { startTransition, useActionState, useId, useState } from "react";
 import type { Material } from "@/brand/material";
 import { brandColorError, cleanMarkLetters, normalizeHex } from "@/brand/mark";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/components/ui/cn";
-import { FormMessage, inputClass, labelClass } from "@/components/ui/field";
 import { Sceau } from "@/components/ui/sceau";
-import type { MarkFormState } from "../vitrine-actions";
+import { Bouton } from "@/kit/bouton";
+import { cn } from "@/kit/cn";
+import { Avis } from "@/app/(app)/_outils/avis";
+import type { MarkFormState } from "@/app/(app)/(coque)/entreprises/vitrine-actions";
+
+// Boîte et libellé d'un champ v4 (kit/champ.tsx), ici à côté d'un aperçu : le libellé se pose à part.
+const inputClass = "min-h-13 w-full min-w-0 rounded-champ border-2 border-filet-fort bg-carte px-4 text-[17px] text-encre placeholder:text-encre-3 transition-colors focus:border-encre focus-visible:outline-none aria-invalid:border-erreur";
+const labelClass = "mx-1 block text-second font-semibold text-encre-2";
 
 // Encre noire des boutons du devis quand aucune couleur n'est choisie (valeur par défaut de la portée .vitrine).
 const DEFAULT_INK = "#17191c";
@@ -50,12 +54,12 @@ export function VitrineMarkForm({
         startTransition(() => formAction(formData));
       }}
       noValidate
-      className="space-y-5"
+      className="space-y-4"
     >
-      <fieldset disabled={pending} className="grid gap-5 sm:grid-cols-2">
+      <fieldset disabled={pending} className="grid gap-4 sm:grid-cols-2">
         <div className="min-w-0">
           <label htmlFor={lettersId} className={labelClass}>
-            Lettres du sceau
+            Lettres
           </label>
           <div className="mt-1.5 flex items-center gap-3">
             <Sceau letters={cleanMarkLetters(lettersValue) ?? defaultLetters} material={material} size={40} />
@@ -73,14 +77,14 @@ export function VitrineMarkForm({
               className={cn(inputClass, "tabular-nums")}
             />
           </div>
-          <p id={lettersHintId} className="mt-1.5 text-small text-muted">
-            1 à 4 lettres. Par défaut : {defaultLetters}.
+          <p id={lettersHintId} className="mx-1 mt-1.5 text-second text-encre-2">
+            1 à 4 lettres. Sans choix : {defaultLetters}.
           </p>
         </div>
 
         <div className="min-w-0">
           <label htmlFor={colorId} className={labelClass}>
-            Couleur des boutons de vos devis<span className="font-normal text-muted"> (facultatif)</span>
+            Couleur des boutons (facultatif)
           </label>
           <div className="mt-1.5 flex items-center gap-3">
             <input
@@ -88,7 +92,7 @@ export function VitrineMarkForm({
               aria-label="Choisir la couleur dans le nuancier"
               value={(color ?? DEFAULT_INK).toLowerCase()}
               onChange={(e) => setHex(e.target.value.toUpperCase())}
-              className="h-(--control-h) w-12 shrink-0 cursor-pointer rounded-control border border-line-strong bg-surface p-1 [&::-moz-color-swatch]:rounded-[6px] [&::-moz-color-swatch]:border-0 [&::-webkit-color-swatch]:rounded-[6px] [&::-webkit-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0"
+              className="h-13 w-13 shrink-0 cursor-pointer rounded-champ border-2 border-filet-fort bg-carte p-1 [&::-moz-color-swatch]:rounded-[6px] [&::-moz-color-swatch]:border-0 [&::-webkit-color-swatch]:rounded-[6px] [&::-webkit-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0"
             />
             <input
               id={colorId}
@@ -105,32 +109,28 @@ export function VitrineMarkForm({
             />
           </div>
           {colorError ? (
-            <p id={colorHintId} role="alert" className="mt-1.5 text-small text-danger">
+            <p id={colorHintId} role="alert" className="mx-1 mt-1.5 text-second font-semibold text-erreur">
               {colorError}
             </p>
           ) : (
-            <p id={colorHintId} className="mt-1.5 text-small text-muted">
-              Par défaut : encre noire.
+            <p id={colorHintId} className="mx-1 mt-1.5 text-second text-encre-2">
+              Sans choix : encre noire.
             </p>
           )}
         </div>
       </fieldset>
 
-      {state?.error && !pending && <FormMessage>{state.error}</FormMessage>}
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        {/* Secondaire et nommé : au téléphone, le principal « Enregistrer » collé en bas de l'écran est celui de la fiche. */}
-        <Button type="submit" loading={pending} icon={<Check aria-hidden />} className="max-sm:w-full">
-          {pending ? "Enregistrement…" : "Enregistrer le sceau et la couleur"}
-        </Button>
+      {state?.error && !pending && <Avis ton="erreur">{state.error}</Avis>}
+      {state?.message && !pending && <Avis ton="fait">{state.message}</Avis>}
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+        {/* Secondaire et nommé : « Enregistrer la fiche », collé en bas, est un autre formulaire. */}
+        <Bouton type="submit" variante="secondaire" taille="compacte" enCours={pending} icone={Check}>
+          {pending ? "Enregistrement…" : "Enregistrer les lettres et la couleur"}
+        </Bouton>
         {hex && (
-          <Button icon={<Eraser aria-hidden />} disabled={pending} onClick={() => setHex("")} className="max-sm:w-full">
-            Rétablir l&apos;encre noire
-          </Button>
-        )}
-        {state?.message && !pending && (
-          <span role="status" className="text-small text-success">
-            {state.message}
-          </span>
+          <Bouton variante="discret" taille="compacte" icone={Eraser} disabled={pending} onClick={() => setHex("")}>
+            Revenir à l&apos;encre noire
+          </Bouton>
         )}
       </div>
     </form>

@@ -2,12 +2,14 @@
 
 import { Plus, Upload } from "lucide-react";
 import { useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Field, FormMessage, fileClass, inputClass, selectClass, textareaClass } from "@/components/ui/field";
+import { Bouton } from "@/kit/bouton";
+import { Champ, ZoneTexte } from "@/kit/champ";
+import { Avis } from "@/app/(app)/_outils/avis";
+import { Choix } from "@/app/(app)/_outils/champs";
 import { DOC_TYPES } from "@/documents/types";
 import { storageName } from "@/lib/storage-name";
 import { createClient } from "@/lib/supabase/client";
-import { saveCompanyDocument } from "../document-actions";
+import { saveCompanyDocument } from "@/app/(app)/(coque)/entreprises/document-actions";
 
 const ACCEPT = ".pdf,.jpg,.jpeg,.png,.webp,.heic,.heif";
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -71,76 +73,70 @@ export function DocumentUpload({ companyId }: { companyId: string }) {
 
   if (!open) {
     return (
-      <div className="flex flex-wrap items-center gap-3">
-        <Button icon={<Plus aria-hidden />} onClick={() => setOpen(true)}>
+      <div className="space-y-2">
+        <Bouton variante="secondaire" taille="compacte" icone={Plus} onClick={() => setOpen(true)}>
           Ajouter un document
-        </Button>
-        {message && (
-          <span role="status" className="text-small text-success">
-            {message}
-          </span>
-        )}
+        </Bouton>
+        {message && <Avis ton="fait">{message}</Avis>}
       </div>
     );
   }
 
   return (
-    <form ref={form} onSubmit={submit} className="space-y-5 rounded-row border border-line bg-surface-2 p-4 lg:p-5">
+    <form ref={form} onSubmit={submit} className="space-y-4 rounded-tuile bg-carte-2 p-4">
       <div>
-        <h3 className="font-display text-section text-fg">Nouveau document</h3>
-        <p className="mt-0.5 text-small text-muted">
-          Uniquement les attestations de l&apos;entreprise (pas de fiches de salaire ni de données personnelles). PDF ou photo, 10 Mo au maximum.
+        <h3 className="text-courant font-bold">Nouveau document</h3>
+        <p className="mt-0.5 text-second text-encre-2">
+          Seulement les attestations de l&apos;entreprise (ni fiche de salaire, ni donnée personnelle). PDF ou photo, 10 Mo au plus.
         </p>
       </div>
-      <Field label="Fichier">
-        <input name="file" type="file" required accept={ACCEPT} className={fileClass} />
-      </Field>
-      <div className="grid gap-5 sm:grid-cols-2">
-        <Field label="Type de document">
-          <select name="doc_type" required defaultValue="" className={selectClass}>
-            <option value="" disabled>
-              Choisir…
-            </option>
-            {DOC_TYPES.map((t) => (
-              <option key={t.code} value={t.code}>
-                {t.label}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Libellé" optional>
-          <input name="label" maxLength={200} placeholder="Ex. Attestation AVS 2026" className={inputClass} />
-        </Field>
-        <Field label="Délivré le">
-          <input name="issued_on" type="date" className={inputClass} />
-        </Field>
-        <Field label="Valable jusqu'au" hint="Vide si l'attestation n'a pas d'échéance.">
-          <input name="expires_on" type="date" className={inputClass} />
-        </Field>
+      <div>
+        <label htmlFor="document-fichier" className="mx-1 mb-1.5 block text-second font-semibold text-encre-2">
+          Fichier
+        </label>
+        <input
+          id="document-fichier"
+          name="file"
+          type="file"
+          required
+          accept={ACCEPT}
+          className="block w-full min-w-0 text-courant text-encre file:mr-3 file:min-h-12 file:cursor-pointer file:rounded-full file:border-0 file:bg-carte file:px-[18px] file:text-courant file:font-bold file:text-encre"
+        />
       </div>
-      <Field label="Notes" optional>
-        <textarea name="notes" rows={2} maxLength={2000} className={textareaClass} />
-      </Field>
-      {error && <FormMessage>{error}</FormMessage>}
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" variant="primary" loading={busy} icon={<Upload aria-hidden />}>
+      <Choix label="Sorte de document" name="doc_type" required defaultValue="">
+        <option value="" disabled>
+          Choisir
+        </option>
+        {DOC_TYPES.map((t) => (
+          <option key={t.code} value={t.code}>
+            {t.label}
+          </option>
+        ))}
+      </Choix>
+      <Champ label="Nom (facultatif)" name="label" maxLength={200} placeholder="Attestation AVS 2026" />
+      <div className="grid grid-cols-2 gap-3">
+        <Champ label="Délivré le" name="issued_on" type="date" />
+        <Champ label="Valable jusqu'au" name="expires_on" type="date" />
+      </div>
+      <p className="-mt-2 px-1 text-second text-encre-2">« Valable jusqu&apos;au » vide : l&apos;attestation n&apos;a pas d&apos;échéance.</p>
+      <ZoneTexte label="Notes (facultatif)" name="notes" rows={2} maxLength={2000} className="[&_textarea]:min-h-20" />
+      {error && <Avis ton="erreur">{error}</Avis>}
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <Bouton type="submit" taille="compacte" enCours={busy} icone={Upload}>
           {busy ? "Envoi…" : "Enregistrer le document"}
-        </Button>
-        <Button
-          variant="ghost"
+        </Bouton>
+        <Bouton
+          variante="discret"
+          taille="compacte"
           onClick={() => {
             setOpen(false);
             setError(null);
           }}
         >
           Fermer
-        </Button>
-        {message && !busy && (
-          <span role="status" className="text-small text-success">
-            {message}
-          </span>
-        )}
+        </Bouton>
       </div>
+      {message && !busy && <Avis ton="fait">{message}</Avis>}
     </form>
   );
 }

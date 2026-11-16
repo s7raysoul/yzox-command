@@ -2,14 +2,17 @@
 
 import { MailCheck } from "lucide-react";
 import { startTransition, useActionState } from "react";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/components/ui/cn";
-import { Field, FormMessage, inputClass } from "@/components/ui/field";
+import { Bouton } from "@/kit/bouton";
+import { Champ } from "@/kit/champ";
+import { RetourAction } from "@/app/(app)/_outils/avis";
 import type { MailSettingsState } from "./mail-actions";
 
 type Summary = { smtp_host: string; smtp_port: number; smtp_user: string; from_name: string | null; verified_at: string | null } | null;
 
-/** Boîte e-mail d'envoi (Infomaniak) : adresse, nom affiché, mot de passe et serveur, vérifiés à l'enregistrement. */
+/**
+ * Boîte d'envoi des e-mails (Infomaniak) d'une entreprise : adresse, nom affiché, mot de passe, et le serveur (rarement à
+ * changer). Même action qu'avant (saveMailSettings) : elle enregistre puis essaie la connexion, sans envoyer d'e-mail.
+ */
 export function MailSettingsForm({
   summary,
   defaultEmail,
@@ -26,43 +29,36 @@ export function MailSettingsForm({
   return (
     <form
       action={formAction}
+      // Soumission manuelle : React ne vide pas le formulaire quand l'essai de connexion échoue.
       onSubmit={(e) => {
         e.preventDefault();
         const formData = new FormData(e.currentTarget);
         startTransition(() => formAction(formData));
       }}
-      className="space-y-5"
+      className="space-y-4 px-[18px] pb-2"
     >
-      <div className="grid gap-5 sm:grid-cols-2">
-        <Field label="Adresse e-mail d'envoi">
-          <input name="smtp_user" type="email" required defaultValue={summary?.smtp_user ?? defaultEmail ?? ""} className={inputClass} />
-        </Field>
-        <Field label="Nom affiché" hint="Nom que voit le destinataire.">
-          <input name="from_name" defaultValue={summary?.from_name ?? defaultName} className={inputClass} />
-        </Field>
-        <Field
-          label="Mot de passe de la boîte e-mail"
-          hint={`${summary ? "Laissez vide pour garder le mot de passe actuel. " : ""}Chiffré avant d'être enregistré, jamais réaffiché. Avec la double authentification Infomaniak, utilisez un mot de passe d'application.`}
-        >
-          <input name="smtp_password" type="password" autoComplete="new-password" className={inputClass} />
-        </Field>
-        <div className="grid grid-cols-[minmax(0,1fr)_6.5rem] gap-3">
-          <Field label="Serveur">
-            <input name="smtp_host" defaultValue={summary?.smtp_host ?? "mail.infomaniak.com"} className={inputClass} />
-          </Field>
-          <Field label="Port">
-            <input name="smtp_port" type="number" defaultValue={summary?.smtp_port ?? 465} className={cn(inputClass, "tabular-nums")} />
-          </Field>
+      <Champ label="Adresse e-mail d'envoi" name="smtp_user" type="email" inputMode="email" required autoComplete="off" defaultValue={summary?.smtp_user ?? defaultEmail ?? ""} />
+      <Champ label="Nom affiché" name="from_name" autoComplete="off" defaultValue={summary?.from_name ?? defaultName} aide="Le nom que voit la personne qui reçoit l'e-mail." />
+      <Champ
+        label="Mot de passe de la boîte"
+        name="smtp_password"
+        type="password"
+        autoComplete="new-password"
+        aide={`${summary ? "Vide : le mot de passe actuel est gardé. " : ""}Chiffré, jamais réaffiché. Avec la double authentification d'Infomaniak, prenez un mot de passe d'application.`}
+      />
+      <details className="group/serveur">
+        <summary className="-mx-1 inline-flex min-h-12 cursor-pointer list-none items-center rounded-full px-1 text-second font-bold text-action-texte hover:underline [&::-webkit-details-marker]:hidden">
+          Serveur et port
+        </summary>
+        <div className="mt-2 grid grid-cols-[minmax(0,1fr)_7rem] gap-3">
+          <Champ label="Serveur" name="smtp_host" autoComplete="off" defaultValue={summary?.smtp_host ?? "mail.infomaniak.com"} />
+          <Champ label="Port" name="smtp_port" type="number" inputMode="numeric" defaultValue={summary?.smtp_port ?? 465} />
         </div>
-      </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" loading={pending} icon={<MailCheck aria-hidden />} className="max-sm:w-full">
-          {pending ? "Vérification…" : "Enregistrer et vérifier"}
-        </Button>
-        <p className="text-small text-muted max-sm:hidden">Un essai de connexion est fait à chaque enregistrement.</p>
-      </div>
-      {state?.message && !pending && <FormMessage tone="success">{state.message}</FormMessage>}
-      {state?.error && !pending && <FormMessage>{state.error}</FormMessage>}
+      </details>
+      <RetourAction etat={state} enCours={pending} />
+      <Bouton type="submit" variante="secondaire" taille="compacte" icone={MailCheck} enCours={pending}>
+        {pending ? "Vérification…" : "Enregistrer et vérifier la connexion"}
+      </Bouton>
     </form>
   );
 }

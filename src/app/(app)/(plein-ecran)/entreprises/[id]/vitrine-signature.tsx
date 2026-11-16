@@ -1,13 +1,14 @@
 "use client";
 
-import { Check, Info, PenLine, ShieldCheck, Trash2, TriangleAlert } from "lucide-react";
+import { Check, PenLine, Trash2 } from "lucide-react";
+import Link from "next/link";
 import { useState, useTransition } from "react";
 import { SignaturePad } from "@/app/devis/accepter/[token]/signature-pad";
-import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
-import { FormMessage, checkClass } from "@/components/ui/field";
-import { Notice } from "@/components/ui/notice";
-import { removeCompanySignature, saveCompanySignature, setPresignQuotes } from "../vitrine-actions";
+import { Bouton } from "@/kit/bouton";
+import { Panneau } from "@/kit/panneau";
+import { Avis } from "@/app/(app)/_outils/avis";
+import { CaseLigne } from "@/app/(app)/_outils/champs";
+import { removeCompanySignature, saveCompanySignature, setPresignQuotes } from "@/app/(app)/(coque)/entreprises/vitrine-actions";
 
 /**
  * Signature manuscrite de l'entreprise : signataire de la fiche (null s'il manque), droit d'enregistrer (administrateurs),
@@ -18,6 +19,8 @@ export type VitrineSignatureData = {
   companyId: string;
   signatory: string | null;
   canEdit: boolean;
+  /** La carte de l'entreprise, où se dit qui signe. */
+  carteHref: string;
   signature: { src: string; signer: string; presignQuotes: boolean; matches: boolean } | null;
   others: { id: string; name: string }[];
 };
@@ -29,7 +32,7 @@ const PAD_NAME = "signature-entreprise";
 const INTRO_ID = "signature-entreprise-intro";
 
 /** Sous-bloc « Signature manuscrite » de la vitrine (ancre #signature). */
-export function VitrineSignature({ companyId, signatory, canEdit, signature, others }: VitrineSignatureData) {
+export function VitrineSignature({ companyId, signatory, canEdit, carteHref, signature, others }: VitrineSignatureData) {
   const [tracing, setTracing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [result, setResult] = useState<ActionResult>(null);
@@ -67,35 +70,35 @@ export function VitrineSignature({ companyId, signatory, canEdit, signature, oth
   return (
     <div className="space-y-4">
       {signatory === null && (
-        <Notice icon={<Info aria-hidden />}>
-          Indiquez d&apos;abord la personne habilitée à signer (
-          <a href="#administratif" className="font-medium text-accent hover:underline">
-            Renseignements administratifs
-          </a>
-          ).
-        </Notice>
+        <Avis>
+          Indiquez d&apos;abord qui signe, sur{" "}
+          <Link href={carteHref} className="underline">
+            la carte de l&apos;entreprise
+          </Link>
+          .
+        </Avis>
       )}
 
       {signature && !tracing && (
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:gap-4">
           {/* Plaque blanche dans les deux modes : la signature est vue comme sur le devis. */}
-          <div className="inline-flex w-fit max-w-full rounded-row bg-white p-2 ring-1 ring-line ring-inset">
+          <div className="inline-flex w-fit max-w-full rounded-[12px] bg-white p-2 ring-1 ring-filet ring-inset">
             {/* Image en data URL lue dans la base : pas d'optimisation d'image pour elle. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={signature.src} alt={`Signature de ${signature.signer}`} className="block h-16 w-auto max-w-full object-contain" />
           </div>
-          <p className="text-small text-muted">Signée par {signature.signer}</p>
+          <p className="text-second text-encre-2">Signée par {signature.signer}</p>
         </div>
       )}
 
       {signature && signatory !== null && !signature.matches && (
-        <Notice tone="warning" icon={<TriangleAlert aria-hidden />}>
-          La signature enregistrée est celle de {signature.signer} ; le signataire est maintenant {signatory}. Tracez-la à nouveau.
-        </Notice>
+        <Avis ton="attention">
+          La signature enregistrée est celle de {signature.signer} ; c&apos;est maintenant {signatory} qui signe. Tracez-la à nouveau.
+        </Avis>
       )}
 
       {!canEdit && signatory !== null && (
-        <Notice icon={<ShieldCheck aria-hidden />}>Seul un administrateur peut enregistrer la signature.</Notice>
+        <Avis>Seul un administrateur peut enregistrer la signature.</Avis>
       )}
 
       {showPad && (
@@ -114,50 +117,42 @@ export function VitrineSignature({ companyId, signatory, canEdit, signature, oth
       {canEdit && signature && !tracing && (
         <div className="space-y-3">
           {signature.matches && (
-            <label className="flex min-h-10 cursor-pointer items-center gap-3">
-              <input type="checkbox" checked={presign} disabled={pending} onChange={(e) => togglePresign(e.target.checked)} className={checkClass} />
-              <span className="text-fg">Signer d&apos;avance les devis envoyés</span>
-            </label>
+            <CaseLigne label="Signer d'avance les devis envoyés" checked={presign} disabled={pending} onChange={(e) => togglePresign(e.target.checked)} />
           )}
-          <div className="flex flex-col gap-2 sm:flex-row">
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
             {signatory !== null && (
-              <Button
-                icon={<PenLine aria-hidden />}
+              <Bouton
+                variante="secondaire"
+                taille="compacte"
+                icone={PenLine}
                 disabled={pending}
                 onClick={() => {
                   setResult(null);
                   setTracing(true);
                 }}
-                className="max-sm:w-full"
               >
                 Tracer à nouveau
-              </Button>
+              </Bouton>
             )}
-            <Button variant="danger" icon={<Trash2 aria-hidden />} disabled={pending} onClick={() => setConfirming(true)} className="max-sm:w-full">
+            <Bouton variante="discret" taille="compacte" icone={Trash2} disabled={pending} onClick={() => setConfirming(true)}>
               Supprimer la signature
-            </Button>
+            </Bouton>
           </div>
-          <Dialog
-            open={confirming}
-            onClose={() => setConfirming(false)}
-            locked={pending}
-            title="Supprimer la signature ?"
-            description="Les devis déjà envoyés la gardent."
-          >
-            <div className="flex flex-col-reverse gap-2 p-5 sm:flex-row sm:justify-end">
-              <Button onClick={() => setConfirming(false)} disabled={pending}>
-                Annuler
-              </Button>
-              <Button variant="danger" loading={pending} onClick={remove}>
+          <Panneau ouvert={confirming} onFermer={() => setConfirming(false)} verrouille={pending} titre="Supprimer la signature ?" intro="Les devis déjà envoyés la gardent.">
+            <div className="flex flex-col gap-2.5">
+              <Bouton variante="encre" large icone={Trash2} enCours={pending} onClick={remove}>
                 {pending ? "Suppression…" : "Supprimer la signature"}
-              </Button>
+              </Bouton>
+              <Bouton variante="secondaire" large disabled={pending} onClick={() => setConfirming(false)}>
+                Garder la signature
+              </Bouton>
             </div>
-          </Dialog>
+          </Panneau>
         </div>
       )}
 
-      {result?.error && !pending && <FormMessage>{result.error}</FormMessage>}
-      {result?.message && !pending && <FormMessage tone="success">{result.message}</FormMessage>}
+      {result?.error && !pending && <Avis ton="erreur">{result.error}</Avis>}
+      {result?.message && !pending && <Avis ton="fait">{result.message}</Avis>}
     </div>
   );
 }
@@ -196,7 +191,7 @@ function SignatureForm({
 
   return (
     <form onSubmit={submit} noValidate className="space-y-4">
-      <p id={INTRO_ID} className="max-w-[60ch] text-fg-2">
+      <p id={INTRO_ID} className="max-w-[60ch] text-courant text-encre-2">
         Signez une fois avec le doigt : votre signature figurera sur les devis envoyés, à côté de celle du client.
       </p>
       {/* L'aide du cadre est écrite pour le client : ici, le cadre est décrit par le texte ci-dessus. */}
@@ -205,24 +200,21 @@ function SignatureForm({
       </div>
       {others.length > 0 && (
         <fieldset className="min-w-0" disabled={pending}>
-          <legend className="mb-1 text-small font-medium text-fg-2">Utiliser aussi pour :</legend>
+          <legend className="mb-1 px-1 text-second font-bold text-encre-2">Utiliser aussi pour</legend>
           {others.map((other) => (
-            <label key={other.id} className="flex min-h-10 cursor-pointer items-center gap-3">
-              <input type="checkbox" name="also_for" value={other.id} defaultChecked className={checkClass} />
-              <span className="text-fg">{other.name}</span>
-            </label>
+            <CaseLigne key={other.id} name="also_for" value={other.id} defaultChecked label={other.name} />
           ))}
         </fieldset>
       )}
-      {error && !pending && <FormMessage>{error}</FormMessage>}
+      {error && !pending && <Avis ton="erreur">{error}</Avis>}
       <div className="flex flex-col gap-2 sm:flex-row">
-        <Button type="submit" variant="primary" icon={<Check aria-hidden />} loading={pending} className="max-sm:w-full">
+        <Bouton type="submit" variante="secondaire" taille="compacte" icone={Check} enCours={pending}>
           {pending ? "Enregistrement…" : "Enregistrer la signature"}
-        </Button>
+        </Bouton>
         {retrace && (
-          <Button variant="ghost" disabled={pending} onClick={onCancel} className="max-sm:w-full">
+          <Bouton variante="discret" taille="compacte" disabled={pending} onClick={onCancel}>
             Annuler
-          </Button>
+          </Bouton>
         )}
       </div>
     </form>

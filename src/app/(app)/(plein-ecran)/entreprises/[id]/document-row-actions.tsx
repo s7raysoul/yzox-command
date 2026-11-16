@@ -2,8 +2,8 @@
 
 import { Download, Trash2 } from "lucide-react";
 import { useState, useTransition } from "react";
-import { Button } from "@/components/ui/button";
-import { deleteCompanyDocument, getDocumentUrl } from "../document-actions";
+import { Bouton } from "@/kit/bouton";
+import { deleteCompanyDocument, getDocumentUrl } from "@/app/(app)/(coque)/entreprises/document-actions";
 
 /** Télécharger (lien signé de 60 secondes créé au clic) et supprimer un document. */
 export function DocumentRowActions({ documentId, name }: { documentId: string; name: string }) {
@@ -34,32 +34,17 @@ export function DocumentRowActions({ documentId, name }: { documentId: string; n
   }
 
   return (
-    <div className="flex shrink-0 flex-col gap-1 sm:items-end">
-      <div className="flex items-center gap-1">
-        <Button
-          size="sm"
-          icon={<Download aria-hidden />}
-          onClick={download}
-          disabled={pending}
-          loading={busy === "download"}
-          aria-label={`Télécharger « ${name} »`}
-        >
+    <div className="flex flex-col gap-1.5 pl-[58px]">
+      <div className="flex flex-wrap items-center gap-2">
+        <Bouton variante="secondaire" taille="compacte" icone={Download} onClick={download} disabled={pending && busy !== "download"} enCours={busy === "download"} aria-label={`Télécharger « ${name} »`}>
           {busy === "download" ? "Ouverture…" : "Télécharger"}
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          icon={<Trash2 aria-hidden />}
-          onClick={remove}
-          disabled={pending}
-          loading={busy === "delete"}
-          aria-label={`Supprimer « ${name} »`}
-        >
+        </Bouton>
+        <Bouton variante="discret" taille="compacte" icone={Trash2} onClick={remove} disabled={pending && busy !== "delete"} enCours={busy === "delete"} aria-label={`Supprimer « ${name} »`}>
           {busy === "delete" ? "Suppression…" : "Supprimer"}
-        </Button>
+        </Bouton>
       </div>
       {error && (
-        <p role="alert" className="text-small text-danger">
+        <p role="alert" className="text-second font-semibold text-erreur">
           {error}
         </p>
       )}
