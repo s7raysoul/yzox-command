@@ -189,3 +189,37 @@ test("géolocalisation : une localité gardée sans position est cherchée de no
   assert.match(r.message ?? "", /Zone centrée sur : 1630 Bulle\./);
   assert.deepEqual([ecritures[0].valeurs.base_east, ecritures[0].valeurs.base_label], [2571000, "1630 Bulle"]);
 });
+
+test("point 13 : la carte enregistrée rend les lettres qu'elle n'a pas touchées (nombre, phrase, raison de la lettre ouverte)", async () => {
+  const intacte = (id: string) => ({
+    id,
+    company_id: A,
+    project_id: `p-${id}`,
+    kind: "prise_de_contact",
+    status: "brouillon",
+    channel: "email",
+    sent_at: null,
+    send_error: null,
+    created_at: "2026-11-10T06:00:00.000000+00:00",
+    updated_at: "2026-11-10T06:00:00.000000+00:00",
+    content: { email_subject: "[Essai] Objet", email_body: "Vous pouvez nous joindre au [à compléter : téléphone].", cover_letter: "" },
+    repris_de_la_carte: [],
+  });
+  const D1 = "00000000-0000-4000-8000-0000000000d1";
+  const D2 = "00000000-0000-4000-8000-0000000000d2";
+  const D3 = "00000000-0000-4000-8000-0000000000d3";
+  const lettres = [intacte(D1), intacte(D2), intacte(D3)];
+  // Aucun chantier gardé : les trois attendent le « Garder » ; aucune n'est écrite.
+  const r = await enregistrerCarte(withDrafts(fauxClient([entreprise(A, "[Essai] A")]).client, lettres), A, { phone: "026 000 00 00" }, { lettreOuverte: D1 });
+  assert.equal(r.repris, 0);
+  assert.deepEqual(r.enAttente, {
+    nombre: 2,
+    phrase: "2 lettres plus anciennes seront réécrites quand vous garderez leur chantier.",
+    lettres: [D1, D2, D3].map((draftId) => ({ draftId, raison: "a_reecrire_au_garder" })),
+    lettreOuverteEnAttente: "a_reecrire_au_garder",
+  });
+  assert.ok(lettres.every((l) => l.content.email_body.includes("[à compléter : téléphone]")));
+  // Rien qui attende : nombre 0, phrase null.
+  const sans = await enregistrerCarte(withDrafts(fauxClient([entreprise(A, "[Essai] A")]).client, []), A, { phone: "026 000 00 01" });
+  assert.deepEqual(sans.enAttente, { nombre: 0, phrase: null, lettres: [] });
+});

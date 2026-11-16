@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, TablesUpdate } from "@/lib/database.types";
 import { geocodeLocality } from "@/lib/geocode";
 import { UUID_RE } from "@/lib/validation";
-import { lireReprisDeLaCarte, reporterCarteDansLettres, type Repris, type TraceReprise } from "@/offers/carte-lettres";
+import { lireReprisDeLaCarte, phraseEnAttente, reporterCarteDansLettres, type LettreEnAttente, type Repris, type TraceReprise } from "@/offers/carte-lettres";
 import { manquesCarte, validerCarte, type ChampCarte, type FicheCarte, type SaisieCarte } from "./carte";
 import { manquesFiche, type ManqueFiche } from "./fiche";
 
@@ -22,6 +22,12 @@ export type CarteEnregistree = {
   /** Avec lettreOuverte : ce qui vient d'être repris dans cette lettre (vide si rien), et tout ce qui y a été repris jusqu'ici. */
   reprisDansLaLettre?: Repris[];
   traceDeLaLettre?: TraceReprise[];
+  /**
+   * Les lettres jamais modifiées que la carte n'a pas touchées (réécrites au « Garder », ou en cours de réécriture), avec la
+   * raison de chacune ; nombre et phrase : les autres que la lettre ouverte (phraseEnAttente ; null : aucune). La lettre ouverte,
+   * si elle attend : sa raison dans lettreOuverteEnAttente (phrase : TEXTE_EN_ATTENTE).
+   */
+  enAttente?: { nombre: number; phrase: string | null; lettres: LettreEnAttente[]; lettreOuverteEnAttente?: LettreEnAttente["raison"] };
 };
 
 /** Ce qui manque encore à la carte de chaque entreprise active (pour l'écran). */
@@ -121,8 +127,10 @@ export async function enregistrerCarte(
   let reportRate = false;
   const ouverte = typeof lettreOuverte === "string" && UUID_RE.test(lettreOuverte) ? lettreOuverte : null;
   let reprisDansLaLettre: Repris[] = [];
+  let attente: LettreEnAttente[] = [];
   {
     const r = await reporterCarteDansLettres(supabase, { companyId });
+    attente = r.enAttente ?? [];
     repris += r.total;
     lettres += r.lettres.length;
     reportRate ||= !!r.error;
@@ -142,5 +150,12 @@ export async function enregistrerCarte(
   ]
     .filter(Boolean)
     .join(" ");
-  return { message, manques, repris, ...pourLaLettre };
+  const ouverteAttend = ouverte ? attente.find((a) => a.draftId === ouverte)?.raison : undefined;
+  const enAttente = {
+    nombre: attente.filter((a) => a.draftId !== ouverte).length,
+    phrase: phraseEnAttente(attente, ouverte ?? undefined),
+    lettres: attente,
+    ...(ouverteAttend ? { lettreOuverteEnAttente: ouverteAttend } : {}),
+  };
+  return { message, manques, repris, ...pourLaLettre, enAttente };
 }

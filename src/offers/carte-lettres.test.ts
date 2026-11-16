@@ -524,3 +524,18 @@ test("point 12 : chantier gardé, réécriture en file → le report attend ; ga
   const touchee = clientGarder({ ...jamaisTouchee(), updated_at: "2026-11-11T08:00:00.000000+00:00" }, { garde: false, reecriture: false });
   assert.equal((await reporterCarteDansLettres(touchee.client, { companyId: "c1" })).total, 8);
 });
+
+test("point 13 : la phrase des lettres laissées telles quelles par la carte (sauf la lettre ouverte)", async () => {
+  const { phraseEnAttente } = await import("./carte-lettres");
+  assert.equal(phraseEnAttente(undefined), null);
+  assert.equal(phraseEnAttente([{ draftId: "d1", raison: "a_reecrire_au_garder" }], "d1"), null);
+  assert.equal(phraseEnAttente([{ draftId: "d1", raison: "a_reecrire_au_garder" }]), "1 lettre plus ancienne sera réécrite quand vous garderez son chantier.");
+  assert.equal(
+    phraseEnAttente([
+      { draftId: "d1", raison: "a_reecrire_au_garder" },
+      { draftId: "d2", raison: "a_reecrire_au_garder" },
+      { draftId: "d3", raison: "reecriture_en_cours" },
+    ]),
+    "2 lettres plus anciennes seront réécrites quand vous garderez leur chantier. 1 lettre est en cours de réécriture : la carte y sera reportée ensuite.",
+  );
+});
