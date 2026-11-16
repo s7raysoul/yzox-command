@@ -13,13 +13,14 @@ begin
   assert to_regprocedure('public.tri_decider(uuid, uuid[], text, text, text, date, boolean, boolean, jsonb)') is not null
     and to_regprocedure('public.tri_decider(uuid, uuid[], text, text, text, date, boolean)') is null
     and to_regprocedure('public.tri_decider(uuid, uuid[], text, text, text, date, boolean, boolean)') is null, 'tri_decider : une seule signature';
-  assert to_regprocedure('public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text)') is not null
-    and to_regprocedure('public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz)') is null,
-    'chantiers_page : une seule signature';
+  assert to_regprocedure('public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text, text[], text, text)') is not null
+    and to_regprocedure('public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz)') is null
+    and to_regprocedure('public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text)') is null,
+    'chantiers_page : une seule signature (20261117300000 : douze paramètres)';
   assert has_function_privilege('authenticated', 'public.tri_ecarts_en_bloc(uuid, integer)', 'execute')
     and not has_function_privilege('anon', 'public.tri_ecarts_en_bloc(uuid, integer)', 'execute'), 'tri_ecarts_en_bloc : l''équipe';
   assert not has_function_privilege('anon', 'public.tri_decider(uuid, uuid[], text, text, text, date, boolean, boolean, jsonb)', 'execute')
-    and not has_function_privilege('anon', 'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text)', 'execute'),
+    and not has_function_privilege('anon', 'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text, text[], text, text)', 'execute'),
     'pas de droits pour anon';
 end;
 $$;
