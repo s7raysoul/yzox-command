@@ -77,8 +77,10 @@ export async function lireReprisDeLaLettre(draftId: string): Promise<{ trace: Tr
 }
 
 /**
- * « J'ai appelé » (lettre par téléphone) : resultat « repondu », « messagerie », « rappeler » (avec date AAAA-MM-JJ, à partir
- * d'aujourd'hui) ou « pas_interesse ». La lettre sort de « à faire », le suivi et la prochaine action suivent.
+ * « J'ai appelé » (lettre par téléphone) : resultat « repondu », « messagerie », « pas_joint » (personne n'a répondu),
+ * « rappeler » (avec date AAAA-MM-JJ, de demain à six mois) ou « pas_interesse ». La lettre sort de « à faire », le suivi et la
+ * prochaine action suivent. Avec la migration 20261116140000 (PAS_JOINT_DANS_LA_BASE), « messagerie » et « pas_joint » ne la
+ * notent plus partie : elle reste à faire, le rappel sort dans « À relancer ».
  */
 export async function noterAppelLettre(draftId: string, resultat: ResultatAppel, date?: string | null): Promise<{ error?: string; message?: string }> {
   if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable." };

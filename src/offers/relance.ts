@@ -30,6 +30,12 @@ const weekEnd = (jour: string) => {
   return j === 0 || j === 6;
 };
 
+/** Un jour proposé qui tombe un samedi ou un dimanche avance au lundi. */
+export function auJourOuvrable(jour: string): string {
+  const j = jourDeLaSemaine(jour);
+  return j === 6 ? addDays(jour, 2) : j === 0 ? addDays(jour, 1) : jour;
+}
+
 /**
  * La date de relance proposée pour un envoi fait aujourd'hui (à Zurich) ou le jour envoyeLe, par ce moyen. Jamais un samedi
  * ni un dimanche : elle recule au vendredi d'avant quand c'est la fin de l'enquête (ou du délai d'offre) qui la borne, elle
@@ -45,8 +51,7 @@ export function relanceProposee(via: SendVia, p: Fenetre | null | undefined, auj
     jour = borneeParLaFin ? addDays(jour, j === 6 ? -1 : -2) : addDays(jour, j === 6 ? 2 : 1);
   }
   if (jour < demain) jour = demain;
-  if (weekEnd(jour)) jour = addDays(jour, jourDeLaSemaine(jour) === 6 ? 2 : 1);
-  return jour;
+  return auJourOuvrable(jour);
 }
 
 /** Les bornes d'une date de relance choisie : de demain à six mois. */
