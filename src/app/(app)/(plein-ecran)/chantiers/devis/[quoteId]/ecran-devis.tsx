@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, Check, ChevronRight, CircleAlert, Contact, Copy, ReceiptText, Ellipsis, Eye, FileDown, FileSpreadsheet, LoaderCircle, Lock, MapPin, Plus, Repeat, Sparkles, Trash2, UserRound } from "lucide-react";
+import { Archive, Check, ChevronRight, CircleAlert, Contact, Copy, Ellipsis, Eye, FileDown, FileSpreadsheet, LoaderCircle, Lock, MapPin, Plus, ReceiptText, Repeat, Share2, Sparkles, Trash2, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { copierLeDevis, preparerLaRelance } from "@/app/(app)/_devis/actions";
@@ -24,7 +24,7 @@ import type { EtatDuDevis as EtatDevis } from "@/quotes/par-etat";
 import { enregistrerLeDevis } from "./actions";
 import { PanneauPoste } from "./panneau-poste";
 import { aEnregistrer, depuisServeur, lu, photoInitiale, posteVide, probleme, quantiteEnClair, totalLigne, totaux, type Client, type Poste } from "./postes";
-import { BandeauEnSuspens, CarteChezLeClient, PanneauEnvoi, PanneauPrixManquant, PanneauRelance, premierSansPrix, RAISONS_ABANDON, useAbandon } from "./envoi";
+import { BandeauEnSuspens, CarteChezLeClient, PanneauRedonnerLien, PanneauEnvoi, PanneauPrixManquant, PanneauRelance, premierSansPrix, RAISONS_ABANDON, useAbandon } from "./envoi";
 import { PanneauRattacher } from "@/app/(app)/_carnet/rattacher";
 import { CartePourCeDevis, PanneauPourCeDevis, type Executer } from "./pour-ce-devis";
 import type { DevisServeur, EnvoiServeur } from "./types";
@@ -79,7 +79,7 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
   const [titre, setTitre] = useState(devis.titre);
   const [enregistrement, setEnregistrement] = useState<EtatEnregistrement>({ sorte: "enregistre" });
   const [ouvert, setOuvert] = useState<{ cle: string; prix: boolean } | null>(null);
-  const [panneau, setPanneau] = useState<null | "client" | "menu" | "supprimer" | "envoi" | "prix" | "relance" | "abandon" | "pour_ce_devis" | "rattacher">(
+  const [panneau, setPanneau] = useState<null | "client" | "menu" | "supprimer" | "envoi" | "prix" | "relance" | "abandon" | "pour_ce_devis" | "rattacher" | "lien">(
     ouvrirRelance && envoi.relance ? "relance" : null,
   );
   const abandon = useAbandon(devis);
@@ -369,7 +369,7 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
           </Carte>
         )}
 
-        <CarteChezLeClient devis={devis} envoi={envoi} email={client.email.trim() || devis.sentTo || ""} telephone={client.telephone} />
+        <CarteChezLeClient onRedonnerLien={() => setPanneau("lien")} devis={devis} envoi={envoi} email={client.email.trim() || devis.sentTo || ""} telephone={client.telephone} />
 
         <Carte titre="Postes" compteur={postes.length || undefined} className="[&>[data-poste]+[data-poste]]:border-t [&>[data-poste]+[data-poste]]:border-filet">
           {postes.length === 0 && devis.status === "done" && (
@@ -584,6 +584,9 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
             <Option icone={FileDown} titre="Télécharger le PDF" detail={devis.sentAt ? "Daté du jour de son envoi" : "Daté d'aujourd'hui tant qu'il n'est pas parti"} onClick={() => window.open(`/api/devis/${devis.id}/pdf`, "_blank")} />
           )}
           {devis.status === "done" && <Option icone={FileSpreadsheet} titre="Télécharger en Excel" onClick={() => window.open(`/api/devis/${devis.id}/xlsx`, "_blank")} />}
+          {devis.sentAt && devis.sentChannel !== "main_propre" && (
+            <Option icone={Share2} titre="Redonner le lien au client" detail="Le même lien que celui qu'il a reçu : copier, WhatsApp, SMS" onClick={() => setPanneau("lien")} />
+          )}
           {devis.status === "done" && <Option icone={Copy} titre="En faire une copie" detail="Un nouveau devis, nouveau numéro : pour corriger un devis signé, ou repartir de celui-ci" disabled={enCours} onClick={() => demarrer(() => copier())} />}
           {(etat === "a_finir" || etat === "envoye" || etat === "a_relancer") && !envoi.enSuspens && (
             <Option icone={Archive} titre="Abandonner ce devis" detail="Il sera classé perdu ; « Annuler » le remet" onClick={() => setPanneau("abandon")} />
@@ -617,6 +620,7 @@ export function EcranDevis({ devis, envoi, nouveau, ouvrirRelance = false }: { d
 
       {/* L'envoi : le prix manquant d'abord, puis la manière. */}
       <PanneauPrixManquant ouvert={panneau === "prix"} onFermer={() => setPanneau(null)} quoteId={devis.id} poste={premierSansPrix(postes)} version={() => version.current} executer={executer} apres={apres} />
+      <PanneauRedonnerLien ouvert={panneau === "lien"} onFermer={() => setPanneau(null)} devis={devis} total={t.gross} />
       <PanneauRattacher ouvert={panneau === "rattacher"} onFermer={() => setPanneau(null)} quoteId={devis.id} client={client} apres={apres} />
       <PanneauPourCeDevis ouvert={panneau === "pour_ce_devis"} onFermer={() => setPanneau(null)} devis={devis} postes={postes} version={() => version.current} executer={executer} apres={apres} />
       <PanneauEnvoi

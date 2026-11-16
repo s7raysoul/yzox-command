@@ -1,3 +1,4 @@
+import { formatAmount } from "@/estimates/numbers";
 import { shortDate } from "@/lib/format";
 import type { DevisDuMatin } from "@/chantiers/aujourdhui";
 import type { DevisParEtat, EtatDuDevis, LigneDevis } from "./par-etat";
@@ -108,4 +109,9 @@ export function devisDuMatin(p: DevisParEtat): DevisDuMatin {
     aConfirmer: p.nombres.envoisAConfirmer,
     clientAConfirmer: aConfirmer.length === 1 ? aConfirmer[0].client : null,
   };
+}
+
+/** Le message qui accompagne un lien de devis partagé (envoi par un lien, lien redonné : WhatsApp, SMS, copier). */
+export function texteDuLien(numero: string, totalTTC: number, lien: string) {
+  return `Bonjour, voici notre devis n° ${numero}${totalTTC ? ` (CHF ${formatAmount(totalTTC)} TVA comprise)` : ""}. Vous pouvez le lire et le signer ici : ${lien}`;
 }

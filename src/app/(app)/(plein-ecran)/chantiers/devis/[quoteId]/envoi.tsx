@@ -3,11 +3,10 @@
 import { CalendarDays, CircleAlert, Copy, Eye, Mail, MailQuestion, MessageCircle, Phone, Printer, Repeat, Send, Share2, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { abandonnerLEnvoi, abandonnerUnDevisEnvoye, confirmerLaReponse, marquerQuestionTraitee, preparerLaReponse, repondreAuClient, annulerLAbandonDuDevis, confirmerLEnvoi, donnerLePrix, faireUneOption, renvoyerLeDevis, retirerLePoste } from "@/app/(app)/_devis/actions";
+import { abandonnerLEnvoi, abandonnerUnDevisEnvoye, redonnerLeLien, confirmerLaReponse, marquerQuestionTraitee, preparerLaReponse, repondreAuClient, annulerLAbandonDuDevis, confirmerLEnvoi, donnerLePrix, faireUneOption, renvoyerLeDevis, retirerLePoste } from "@/app/(app)/_devis/actions";
 import { markQuoteSentAction, sendQuoteAction, shareQuoteAction } from "@/app/(app)/(coque)/entreprises/[id]/devis/actions";
 import { confirmFollowUpAction, ignoreFollowUp, resendFollowUpAction, sendFollowUpAction } from "@/app/(app)/(coque)/a-valider/followup-actions";
 import { updateQuoteOutcome } from "@/app/(app)/(coque)/suivi/actions";
-import { formatAmount } from "@/estimates/numbers";
 import { longDate, longDateTime } from "@/lib/format";
 import { texteRenvoi } from "@/offers/texte-envoi";
 import { Bouton, BoutonLien } from "@/kit/bouton";
@@ -17,6 +16,7 @@ import { useMessage } from "@/kit/message";
 import { Option, OptionLien, Panneau } from "@/kit/panneau";
 import { lu, quantiteEnClair, type Poste } from "./postes";
 import type { Executer } from "./pour-ce-devis";
+import { texteDuLien } from "@/quotes/etat-devis";
 import type { DevisServeur, EnvoiServeur } from "./types";
 
 // L'envoi d'un devis et ce qui suit (lot 5, maquette écrans 17 à 30), branchés sur les actions d'aujourd'hui et celles du
@@ -112,7 +112,6 @@ export function PanneauEnvoi({
   version: () => number;
   apres: (message: string) => void;
 }) {
-  const montrer = useMessage();
   const [vue, setVue] = useState<"maniere" | "email" | "lien" | "main_propre">("maniere");
   const [a, setA] = useState(client.email);
   const [objet, setObjet] = useState(envoi.propose.objet);
@@ -201,40 +200,12 @@ export function PanneauEnvoi({
   }
 
   if (vue === "lien") {
-    const texte = `Bonjour, voici notre devis n° ${devis.numero}${total ? ` (CHF ${formatAmount(total)} TVA comprise)` : ""}. Vous pouvez le lire et le signer ici : ${lien ?? ""}`;
+    const texte = texteDuLien(devis.numero, total, lien ?? "");
     return (
       <Panneau ouvert={ouvert} onFermer={fermer} verrouille={enCours} titre={lien ? "Le lien est prêt" : "Par un lien à partager"} intro={lien ? `Envoyez-le à ${qui} comme vous voulez. Il y lira le devis, pourra poser une question et le signer au doigt.` : undefined}>
         {lien ? (
           <div className="flex flex-col gap-2.5">
-            <p className="overflow-hidden rounded-tuile bg-carte-2 px-4 py-3 text-second text-ellipsis whitespace-nowrap text-encre-2">{lien}</p>
-            <div className="grid grid-cols-2 gap-2">
-              <BoutonLien href={`https://wa.me/?text=${encodeURIComponent(texte)}`} target="_blank" rel="noreferrer" icone={MessageCircle} taille="compacte">
-                WhatsApp
-              </BoutonLien>
-              <BoutonLien href={`sms:?&body=${encodeURIComponent(texte)}`} icone={MessageCircle} taille="compacte">
-                SMS
-              </BoutonLien>
-            </div>
-            <Bouton
-              large
-              variante="secondaire"
-              icone={Copy}
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(lien);
-                  montrer("Lien copié.");
-                } catch {
-                  montrer("Copie impossible : touchez le lien et copiez-le à la main.");
-                }
-              }}
-            >
-              Copier le lien
-            </Bouton>
-            {typeof navigator !== "undefined" && "share" in navigator && (
-              <Bouton large variante="discret" icone={Share2} onClick={() => navigator.share({ text: texte }).catch(() => undefined)}>
-                Partager autrement
-              </Bouton>
-            )}
+            <PartagerLeLien lien={lien} texte={texte} />
             <p className="text-second text-encre-2">Le devis est noté « Envoyé » aujourd&apos;hui.</p>
             <Bouton large onClick={fermer}>
               C&apos;est envoyé
@@ -319,6 +290,78 @@ export function PanneauEnvoi({
         <Option icone={Printer} titre="Remis en main propre" detail="Vous imprimez le PDF ; il signe sur le papier" onClick={() => setVue("main_propre")} />
         <div className="mt-2">{date}</div>
         <OptionLien icone={Eye} titre="Voir comme le client" detail="Rien n'est compté ni envoyé" href={`/apercu/devis/${devis.id}`} />
+      </div>
+    </Panneau>
+  );
+}
+
+/** Partager un lien de devis : le lien, WhatsApp, SMS, copier, et le partage du téléphone quand il existe. */
+function PartagerLeLien({ lien, texte }: { lien: string; texte: string }) {
+  const montrer = useMessage();
+  return (
+    <>
+      <p className="overflow-hidden rounded-tuile bg-carte-2 px-4 py-3 text-second text-ellipsis whitespace-nowrap text-encre-2">{lien}</p>
+      <div className="grid grid-cols-2 gap-2">
+        <BoutonLien href={`https://wa.me/?text=${encodeURIComponent(texte)}`} target="_blank" rel="noreferrer" icone={MessageCircle} taille="compacte">
+          WhatsApp
+        </BoutonLien>
+        <BoutonLien href={`sms:?&body=${encodeURIComponent(texte)}`} icone={MessageCircle} taille="compacte">
+          SMS
+        </BoutonLien>
+      </div>
+      <Bouton
+        large
+        variante="secondaire"
+        icone={Copy}
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(lien);
+            montrer("Lien copié.");
+          } catch {
+            montrer("Copie impossible : touchez le lien et copiez-le à la main.");
+          }
+        }}
+      >
+        Copier le lien
+      </Bouton>
+      {typeof navigator !== "undefined" && "share" in navigator && (
+        <Bouton large variante="discret" icone={Share2} onClick={() => navigator.share({ text: texte }).catch(() => undefined)}>
+          Partager autrement
+        </Bouton>
+      )}
+    </>
+  );
+}
+
+/**
+ * « Redonner le lien au client » : le même lien que celui qu'il a déjà reçu (redonnerLeLien, jamais un nouveau : il couperait
+ * le premier). Demandé à l'ouverture ; un refus (pas parti, remis en main propre, corrigé, perdu, délai passé) se dit en clair.
+ */
+export function PanneauRedonnerLien({ ouvert, onFermer, devis, total }: { ouvert: boolean; onFermer: () => void; devis: DevisServeur; total: number }) {
+  const [lu, setLu] = useState<{ url?: string; error?: string; message?: string } | null>(null);
+  const [demande, setDemande] = useState(false);
+  if (ouvert && !demande) {
+    setDemande(true);
+    void redonnerLeLien(devis.id)
+      .then(setLu)
+      .catch(() => setLu({ error: "Pas de réseau : réessayez dans un instant." }));
+  }
+  const fermer = () => {
+    setDemande(false);
+    setLu(null);
+    onFermer();
+  };
+  return (
+    <Panneau ouvert={ouvert} onFermer={fermer} titre="Redonner le lien au client" intro={lu?.url ? lu.message : undefined}>
+      <div className="flex flex-col gap-2.5">
+        {!lu && <p className="text-courant text-encre-2">Un instant : le lien est relu…</p>}
+        {lu?.error && (
+          <p role="alert" className="flex items-start gap-1.5 text-courant font-semibold text-erreur">
+            <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0 stroke-2" />
+            {lu.error}
+          </p>
+        )}
+        {lu?.url && <PartagerLeLien lien={lu.url} texte={texteDuLien(devis.numero, total, lu.url)} />}
       </div>
     </Panneau>
   );
@@ -508,7 +551,20 @@ function Question({ m, email, telephone, ouvertes }: { m: EnvoiServeur["messages
   );
 }
 
-export function CarteChezLeClient({ devis, envoi, email, telephone }: { devis: DevisServeur; envoi: EnvoiServeur; email: string; telephone: string }) {
+export function CarteChezLeClient({
+  devis,
+  envoi,
+  email,
+  telephone,
+  onRedonnerLien,
+}: {
+  devis: DevisServeur;
+  envoi: EnvoiServeur;
+  email: string;
+  telephone: string;
+  /** « Redonner le lien au client » (devis parti par e-mail ou par un lien). */
+  onRedonnerLien: () => void;
+}) {
   if (!devis.sentAt) return null;
   const questions = envoi.messages;
   return (
@@ -537,6 +593,13 @@ export function CarteChezLeClient({ devis, envoi, email, telephone }: { devis: D
           </li>
         )}
       </ol>
+      {(devis.sentChannel === "email" || devis.sentChannel === "lien") && devis.outcome !== "perdu" && (
+        <div className="px-[18px] pb-3">
+          <Bouton variante="secondaire" taille="compacte" icone={Share2} onClick={onRedonnerLien}>
+            Redonner le lien au client
+          </Bouton>
+        </div>
+      )}
       {questions.length > 0 && (
         <div className="border-t border-filet px-[18px] pt-3 pb-3">
           <p className="text-courant font-bold">{questions.length === 1 ? "Sa question" : `Ses ${questions.length} messages`}</p>

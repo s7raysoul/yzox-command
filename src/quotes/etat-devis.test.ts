@@ -44,3 +44,8 @@ test("« Corrigé, à renvoyer » et « Envoi à confirmer » : les mêmes mots 
   assert.equal(motDuDevisDeChantier({ status: "done", sent_at: "2026-11-10T09:00:00Z", accepted_at: null, outcome: "devis", version: 2, sent_version: 1 }), MOT_CORRIGE);
   assert.equal(motDuDevisDeChantier({ status: "done", sent_at: null, accepted_at: null, outcome: null }), "À finir");
 });
+
+test("le message d'un lien de devis partagé (envoi par un lien, lien redonné)", async () => {
+  const { texteDuLien } = await import("./etat-devis");
+  assert.equal(texteDuLien("2026-001", 147.9, "https://x/devis/accepter/a"), "Bonjour, voici notre devis n° 2026-001 (CHF 147.90 TVA comprise). Vous pouvez le lire et le signer ici : https://x/devis/accepter/a");
+});
