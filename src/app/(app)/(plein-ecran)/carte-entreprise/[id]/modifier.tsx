@@ -26,7 +26,7 @@ export function ModifierCarte({ carte }: { carte: CarteLue }) {
         onFermer={() => setOuvert(false)}
         onEnregistree={(r) => {
           setOuvert(false);
-          montrer(texteCarteEnregistree(deNom(carte.court), texteManquesCarte(r.manquesRestants), r.valeurs));
+          montrer(texteCarteEnregistree(deNom(carte.court), texteManquesCarte(r.manquesRestants), r.valeurs, carte.signature));
           router.refresh();
         }}
       />

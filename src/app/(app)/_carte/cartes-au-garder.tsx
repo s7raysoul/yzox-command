@@ -91,7 +91,7 @@ export function CartesAuGarder({ demande }: { demande: { ids: string[]; numero: 
         if (!courante) return;
         // Seuls les champs montrés d'abord comptent ici (ceux qui signent un e-mail) : l'adresse attend la première lettre postale.
         const reste = texteManquesCarte(r.manquesRestants.filter((m) => CHAMPS_CARTE_EMAIL.includes(m)));
-        montrer(texteCarteEnregistree(deNom(courante.court), reste, r.valeurs));
+        montrer(texteCarteEnregistree(deNom(courante.court), reste, r.valeurs, courante.signature));
         suivante();
       }}
     />

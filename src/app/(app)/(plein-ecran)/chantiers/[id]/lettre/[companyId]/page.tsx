@@ -15,13 +15,14 @@ import { signatureBlock } from "@/offers/emails";
 import { lireTrou, type Trou } from "@/offers/holes";
 import { aideMemoireDe } from "@/offers/draft";
 import { empreinteLettre } from "@/offers/empreinte";
-import { signatureEnDouble } from "@/lettres/passages";
+import { coordonneesDansLeTexte, notesEncoreVraies, retirerSignatureDouble } from "@/lettres/passages";
 import { lienDeMessagerieLettre, lireReecritureDeLaLettre, relancerLettre } from "@/app/(app)/_lettres/actions";
 import { etatRedactions } from "../../redactions";
 import { ENVOI_EN_COURS, etatEnvoi } from "@/offers/texte-envoi";
 import { CHAMPS_REPRIS, champCarteDuTrou, LIBELLES_CHAMP_LETTRE, lireTrace } from "@/offers/carte-lettres";
 import { lireCarte } from "@/app/(app)/_carte/lecture";
 import { deNom } from "@/lettres/mots";
+import { nomRetour, retourSur } from "@/lettres/retour";
 import { EcranLettre, type DonneesLettre } from "./ecran-lettre";
 
 // « La lettre » (lot 4, maquette validée par le patron le 16.11.2026, captures 05 à 07, 10, 11, 12, 20) : un seul écran,
@@ -31,7 +32,7 @@ import { EcranLettre, type DonneesLettre } from "./ecran-lettre";
 // ce qui part chez un tiers : l'écran lit les textes et appelle les actions existantes (fillHole, markDraftSent,
 // sendDraftFromList, mettreLettreAuCourrier). Les offres d'appel d'offres gardent l'ancien éditeur (étape suivante).
 
-type Params = { params: Promise<{ id: string; companyId: string }>; searchParams: Promise<{ depuis?: string | string[] }> };
+type Params = { params: Promise<{ id: string; companyId: string }>; searchParams: Promise<{ depuis?: string | string[]; retour?: string | string[] }> };
 
 /** Contenu d'une lettre, champs absents remplacés par du vide (comme l'ancien éditeur). */
 function lireContenu(json: unknown): OfferContent {
@@ -97,7 +98,9 @@ export default async function LettrePage({ params, searchParams }: Params) {
   const court = nomCourt({ name: company.name, short_name: company.short_name });
   const lieu = communePropre(project.commune) || displayHeading(project, { fallback: "Chantier" });
   const suiteChantier = depuis ? `?depuis=${encodeURIComponent(depuis)}` : "";
-  const retour = { href: `/chantiers/${id}${suiteChantier}`, label: "le chantier" };
+  // Ouverte depuis une liste (« Lettres à relire ») : la flèche y ramène (étape 9, N19) ; sinon, le chantier.
+  const cheminRetour = retourSur(recherche.retour);
+  const retour = cheminRetour ? { href: cheminRetour, label: nomRetour(cheminRetour) } : { href: `/chantiers/${id}${suiteChantier}`, label: "le chantier" };
   const ancien = `/projets/${id}/offre/${companyId}?retour=chantier${depuis ? `&depuis=${encodeURIComponent(depuis)}` : ""}`;
 
   const base = {
@@ -152,13 +155,31 @@ export default async function LettrePage({ params, searchParams }: Params) {
   const lien = ouverte && parEmail && !envoiDirect && destinataireEmail && readiness?.sendable ? await lienDeMessagerieLettre(draft.id) : null;
   // La relance proposée d'une lettre partie par e-mail (relancerLettre, sans geste) : son texte et sa date. Le geste d'envoi
   // reste sur l'ancien chemin (À valider) pour l'instant.
+  // Une lettre de l'ancien format dont la carte a rempli la signature en fin de texte : elle apparaît deux fois (étapes 7 et
+  // 9) ; ce que « Retirer la signature en double » retirerait, et le texte qui resterait.
+  const signatureDouble = (canal === "email" || canal === null) && ouverte ? retirerSignatureDouble(contenu.email_body, signatureBlock(company)) : null;
   const partieParEmail = draft.sent_at && !enSuspens && draft.sent_via !== "courrier" && draft.sent_via !== "telephone" && canal !== "courrier" && canal !== "telephone";
   const relanceLue = partieParEmail ? await relancerLettre(draft.id).catch(() => null) : null;
   // La réécriture au « Garder » (décision du 16.11.2026) : en cours (dernière tâche « draft » de l'entreprise, reecrire), ou
   // faite (lireReecritureDeLaLettre) ; dite sur la lettre comme sur la page du chantier.
   const [enCours, reecrite] = await Promise.all([reecritureEnCours(supabase, id, companyId), ouverte ? lireReecritureDeLaLettre(draft.id).catch(() => null) : null]);
   const reecriture = { enCours, faite: reecrite && "le" in reecrite ? { le: reecrite.le, texte: reecrite.texte } : null };
-  const relance = relanceLue && "relance" in relanceLue && relanceLue.relance ? { objet: relanceLue.relance.objet, texte: relanceLue.relance.texte, le: relanceLue.relanceLe ? longDate(relanceLue.relanceLe) : null } : null;
+  // La relance proposée, à lire, corriger et envoyer ici (étape 9, N6) : par l'application quand l'envoi est réglé pour
+  // l'entreprise (relancerLettre, réservée contre le double envoi), sinon par la messagerie (lienMessagerie, puis « Oui »).
+  const relance =
+    relanceLue && "relance" in relanceLue && relanceLue.relance
+      ? {
+          id: relanceLue.relance.id,
+          objet: relanceLue.relance.objet,
+          texte: relanceLue.relance.texte,
+          destinataire: relanceLue.relance.destinataire,
+          le: relanceLue.relanceLe ? longDate(relanceLue.relanceLe) : null,
+          parEmail: relanceLue.parEmail,
+          raison: relanceLue.raison,
+          direct: relanceLue.parEmail && !relanceLue.lienMessagerie && Boolean(reglage) ? { de: reglage?.smtp_user ?? null } : null,
+          lienMessagerie: relanceLue.lienMessagerie,
+        }
+      : null;
 
   const donnees: DonneesLettre = {
     ...base,
@@ -195,12 +216,30 @@ export default async function LettrePage({ params, searchParams }: Params) {
     aideMemoire: canal === "telephone" ? aideMemoireDe(draft.content) : null,
     relance,
     reecriture,
+    // « Personne n'a répondu » (N3) : l'appel manqué, et le rappel à sa date.
+    appelManque:
+      canal === "telephone" && draft.outcome === "pas_joint"
+        ? { le: draft.outcome_updated_at ? longDate(draft.outcome_updated_at) : null, rappel: draft.next_action_on ? jourLong(draft.next_action_on) : null }
+        : null,
     // Une relance réservée dont l'envoi n'est pas confirmé (relancerLettre) : « Envoi en cours… », ou « est-elle partie ? ».
     relanceSuspens: relanceLue && "envoiEnSuspens" in relanceLue ? (relanceLue.envoiEnSuspens ?? null) : null,
     appeler: tel?.type === "tel" ? { label: tel.label, href: tel.href } : null,
-    aVerifier: [...contenu.internal_notes, ...contenu.missing_info].filter((n) => n.trim()),
-    // Une lettre de l'ancien format dont la carte a rempli la signature en fin de texte : elle apparaît deux fois (étape 7).
-    signatureDouble: (canal === "email" || canal === null) && ouverte && signatureEnDouble(contenu.email_body, signatureBlock(company)),
+    // Les notes de l'analyse encore vraies (étape 9, N2) : ni celles que la carte ou le destinataire couvrent, ni celles qui
+    // citent un passage déjà complété ; et, quand l'e-mail reprend le téléphone ou l'e-mail de la carte, une note qui le dit.
+    aVerifier: [
+      ...notesEncoreVraies(
+        [...contenu.internal_notes, ...contenu.missing_info].filter((n) => n.trim()),
+        {
+          textes: [contenu.email_subject, contenu.email_body, contenu.cover_letter],
+          carte: { telephone: company.phone, email: company.email, signataire: company.signatory_name, fonction: company.signatory_role, localite: company.base_locality, adresse: company.address },
+          destinataire: { email: draft.recipient_email, nom: draft.recipient_name, adresse: draft.recipient_address, telephone: draft.recipient_phone },
+        },
+      ),
+      ...((canal === "email" || canal === null) && coordonneesDansLeTexte(signatureDouble?.texte ?? contenu.email_body, { telephone: company.phone, email: company.email })
+        ? ["Vos coordonnées sont déjà sous la signature : vous pouvez les retirer du texte."]
+        : []),
+    ],
+    signatureDouble,
     wordHref: `/api/offres/${draft.id}/docx`,
     envoi:
       draft.sent_at && !enSuspens
@@ -237,6 +276,7 @@ export default async function LettrePage({ params, searchParams }: Params) {
       fonction: company.signatory_role,
     },
     brut: {
+      civilite: (draft as { recipient_civilite?: string | null }).recipient_civilite ?? "",
       nom: draft.recipient_name ?? "",
       adresse: draft.recipient_address ?? "",
       telephone: draft.recipient_phone ?? "",

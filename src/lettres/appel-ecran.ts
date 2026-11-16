@@ -13,3 +13,12 @@ export const LIBELLES_APPEL_ECRAN: Record<ResultatAppel, string> = {
   rappeler: "Rappeler le…",
   pas_interesse: "Pas intéressé",
 };
+
+/** Un jour proposé qui tombe un samedi ou un dimanche avance au lundi : la même règle que le serveur (auJourOuvrable). */
+export function jourOuvrable(jour: string): string {
+  const d = new Date(`${jour}T12:00:00Z`);
+  const j = d.getUTCDay();
+  if (j !== 6 && j !== 0) return jour;
+  d.setUTCDate(d.getUTCDate() + (j === 6 ? 2 : 1));
+  return d.toISOString().slice(0, 10);
+}

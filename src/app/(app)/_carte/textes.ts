@@ -1,13 +1,37 @@
 import type { ChampCarte } from "@/companies/carte";
+import { joinFr } from "@/app/(app)/tri/labels";
 
-// Ce que dit le message après « Enregistrer la carte » (lot 4, étape 4, G3), module pur : avec l'élision (« Carte d'Uniform »),
-// et, quand c'est vrai, que le téléphone, l'e-mail et le signataire se mettent sous la signature (signatureBlock les écrit
-// sous chaque e-mail et chaque lettre).
+// Ce que dit le message après « Enregistrer la carte » (lot 4, G3 ; étape 9, N5), module pur : avec l'élision (« Carte
+// d'Uniform »), et ce que le bloc de signature contient vraiment. Le bloc (signatureBlock, src/offers/emails.ts) est la
+// signature écrite à la main de l'entreprise quand elle en a une ; sinon le signataire, sa fonction, la raison sociale, le
+// téléphone et le site : jamais l'e-mail. On le lit, on ne le suppose pas.
+
+/** Ce que le bloc de signature porte, parmi ce que la carte vient d'enregistrer : « le signataire, sa fonction et le téléphone ». */
+export function ceQuiEstSousLaSignature(valeurs: Partial<Record<ChampCarte, string>>, signatureEcrite: string | null | undefined): string[] {
+  const v = (c: ChampCarte) => valeurs[c]?.trim() || "";
+  const champs: [ChampCarte, string][] = [
+    ["signatory_name", "le signataire"],
+    ["signatory_role", "sa fonction"],
+    ["phone", "le téléphone"],
+    ["email", "l'e-mail"],
+  ];
+  const ecrite = signatureEcrite?.trim();
+  if (ecrite) return champs.filter(([c]) => v(c) && ecrite.includes(v(c))).map(([, mot]) => mot);
+  return champs.filter(([c]) => c !== "email" && v(c)).map(([, mot]) => mot);
+}
+
+/** La phrase « Le signataire, sa fonction et le téléphone sont sous la signature. » ; vide s'il n'y a rien. */
+export function phraseSousLaSignature(valeurs: Partial<Record<ChampCarte, string>>, signatureEcrite: string | null | undefined): string {
+  const mots = ceQuiEstSousLaSignature(valeurs, signatureEcrite);
+  if (mots.length === 0) return "";
+  const liste = joinFr(mots);
+  return `${liste.charAt(0).toUpperCase()}${liste.slice(1)} ${mots.length > 1 ? "sont" : "est"} sous la signature.`;
+}
 
 /** deCourt : « d'Uniform », « de Chauffage » (deNom) ; reste : les champs qui manquent encore, en mots, ou null. */
-export function texteCarteEnregistree(deCourt: string, reste: string | null, valeurs: Partial<Record<ChampCarte, string>>): string {
+export function texteCarteEnregistree(deCourt: string, reste: string | null, valeurs: Partial<Record<ChampCarte, string>>, signatureEcrite: string | null = null): string {
   const carte = `Carte ${deCourt} enregistrée`;
   if (reste) return `${carte}. Il manque encore ${reste}.`;
-  const sous = Boolean(valeurs.phone?.trim() && valeurs.email?.trim() && valeurs.signatory_name?.trim());
-  return `${carte} : ses lettres seront signées avec.${sous ? " Téléphone, e-mail et signataire sont sous la signature." : ""}`;
+  const sous = phraseSousLaSignature(valeurs, signatureEcrite);
+  return `${carte} : ses lettres seront signées avec.${sous ? ` ${sous}` : ""}`;
 }

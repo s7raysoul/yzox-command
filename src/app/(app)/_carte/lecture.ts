@@ -17,6 +17,8 @@ export type CarteLue = {
   complete: boolean;
   manques: ChampCarte[];
   valeurs: Record<ChampCarte, string>;
+  /** La signature écrite à la main de l'entreprise (elle remplace le bloc construit), ou null. */
+  signature: string | null;
 };
 
 const COLONNES = "id, name, short_name, legal_name, address, base_locality, phone, email, signatory_name, signatory_role, signature, website";
@@ -28,5 +30,5 @@ export async function lireCarte(companyId: string): Promise<CarteLue | { error: 
   if (error || !data || !etat) return { error: "Lecture de la carte impossible : réessayez." };
   const fiche = data as unknown as FicheCarte;
   const valeurs = Object.fromEntries(CHAMPS_CARTE.map((c) => [c, valeurCarte(fiche, c) ?? ""])) as Record<ChampCarte, string>;
-  return { companyId, nom: data.legal_name?.trim() || data.name, court: nomCourt({ name: data.name, short_name: data.short_name }), complete: etat.complete, manques: etat.manques, valeurs };
+  return { companyId, nom: data.legal_name?.trim() || data.name, court: nomCourt({ name: data.name, short_name: data.short_name }), complete: etat.complete, manques: etat.manques, valeurs, signature: (data as { signature?: string | null }).signature?.trim() || null };
 }
