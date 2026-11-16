@@ -559,7 +559,7 @@ test("adresse refusée par le serveur : la lettre n'est pas notée partie, l'éc
   const refuse: Transport = async () => {
     throw Object.assign(new Error(ADRESSE_REFUSEE), { code: "EENVELOPE", moment: "avant", adresseRefusee: true });
   };
-  assert.deepEqual(await sendSavedDraft(fauxClient(lignes), "d1", { envoyer: refuse }), { error: ADRESSE_REFUSEE });
+  assert.deepEqual(await sendSavedDraft(fauxClient(lignes), "d1", { envoyer: refuse }), { error: `${ADRESSE_REFUSEE} Corrigez l'adresse ou passez par la poste.` });
   assert.deepEqual([lignes[0].status, lignes[0].sent_at, lignes[0].send_error], ["pret", null, ADRESSE_REFUSEE]);
 });
 

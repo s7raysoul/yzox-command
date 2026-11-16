@@ -34,7 +34,10 @@ test("adresse refusée : le destinataire refusé, même avec la copie cachée ac
   });
   const e = erreurDEnvoi(tous, "bureau@example.invalid") as Error & { moment?: string; adresseRefusee?: boolean };
   assert.deepEqual([e.message, e.moment, e.adresseRefusee], [ADRESSE_REFUSEE, "avant", true]);
-  assert.equal(ADRESSE_REFUSEE, "La lettre n'est pas partie : l'adresse a été refusée. Corrigez l'adresse ou passez par la poste.");
+  assert.equal(ADRESSE_REFUSEE, "L'e-mail n'est pas parti : l'adresse a été refusée.");
+  // Domaine avec accent : l'enveloppe le porte en punycode.
+  assert.equal(adresseRefusee(["bureau@xn--mller-kva.ch"], "Bureau@Müller.ch"), true);
+  assert.equal(adresseRefusee(["<bureau@example.invalid>"], "bureau@example.invalid"), true);
 });
 
 test("erreur d'envoi : toute adresse e-mail du texte du serveur est remplacée par « [adresse] » ; le moment ne change pas", async () => {
