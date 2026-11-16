@@ -42,6 +42,12 @@ export type FeuilleApercu = {
   sousLigne: ColonneLue[];
   /** Le numéro de la ligne de la sous-ligne d'en-tête lue (null : aucune, ou lecture d'avant). */
   ligneSousLigne: number | null;
+  /**
+   * S5 : les lignes plus bas, qui ne sont pas des postes, où « Fourniture », « Pose », « MO »… sont écrits au-dessus de la
+   * colonne du prix ou de la suivante (trois au plus). Elles entrent dans l'empreinte : le oui de la feuille est donné en les
+   * voyant.
+   */
+  lignesDeuxPrix: { ligne: number; textes: ColonneLue[] }[];
   /** Les montants de l'adjudicateur : des formules, une colonne sans formule, ou pas de colonne de montant. */
   montants: "formules" | "sans_formule" | "sans_colonne" | null;
   /** La colonne où iront les prix (lettre et en-tête exact). */
@@ -273,6 +279,7 @@ export function apercuBordereau(lecture: LectureBordereau, postes: readonly Esti
       entetes: (f.entete?.textes ?? []).map((c) => ({ lettre: c.lettre, entete: c.entete })),
       sousLigne: (f.entete?.sousLigne ?? []).map((c) => ({ lettre: c.lettre, entete: c.entete })),
       ligneSousLigne: f.entete?.sousLigne?.length ? (f.entete.ligneSousLigne ?? null) : null,
+      lignesDeuxPrix: (f.lignesDeuxPrix ?? []).map((l) => ({ ligne: l.ligne, textes: l.textes.map((t) => ({ lettre: t.lettre, entete: t.entete })) })),
       montants: f.montants ?? null,
       prix: c?.prix ?? null,
       position: c?.position ?? null,
@@ -293,6 +300,13 @@ export function apercuBordereau(lecture: LectureBordereau, postes: readonly Esti
             ...douteuxDe(siens, nonLus, f.douteux ?? [], f.montants ?? null, c?.prix?.entete ?? null),
             // Le oui reste possible : seulement une alerte (« Prix unitaire | Pose | Montant », « P.U. | MO | Total »).
             ...(f.remplissable === true ? [secondPrixApres(c?.prix ?? null, f.entete?.textes ?? [], f.entete?.sousLigne ?? [])].filter((x): x is string => x !== null) : []),
+            // S5 : une ligne plus bas qui dit « Fourniture | Pose » au-dessus du prix (montrée avec la feuille).
+            ...(f.remplissable === true
+              ? (f.lignesDeuxPrix ?? []).map(
+                  (l) =>
+                    `la ligne ${l.ligne} dit ${l.textes.map((t) => `« ${t.entete} »`).join(" · ")} au-dessus de la colonne du prix : vérifiez qu'il n'y a pas deux prix par poste avant de répondre oui.`,
+                )
+              : []),
           ]
         : [],
     };
@@ -328,6 +342,7 @@ export function apercuEnTexte(a: ApercuBordereau): string {
     if (f.raison) lignes.push(`  Pourquoi : ${f.raison}`);
     lignes.push(`  En-tête retenu, ligne ${f.ligneEntete} : ${f.entetes.map(colonneEnTexte).join(" · ")}`);
     if (f.sousLigne.length > 0) lignes.push(`  Sous l'en-tête${f.ligneSousLigne ? `, ligne ${f.ligneSousLigne}` : ""} : ${f.sousLigne.map(colonneEnTexte).join(" · ")}`);
+    for (const l of f.lignesDeuxPrix) lignes.push(`  Plus bas, ligne ${l.ligne} : ${l.textes.map(colonneEnTexte).join(" · ")}`);
     lignes.push(
       f.prix && f.remplissable
         ? `  Les prix iront dans la colonne ${colonneEnTexte(f.prix)}. « ${REPONSES.oui} » ou « ${REPONSES.non} » ?`
