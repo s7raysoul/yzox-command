@@ -72,7 +72,7 @@ export async function lireFiche(id: string, entreprise?: string | null) {
       .eq("project_id", id),
     supabase
       .from("quotes")
-      .select("id, company_id, number, title, client_name, status, created_at, sent_at, accepted_at, outcome")
+      .select("id, company_id, number, title, client_name, status, created_at, sent_at, accepted_at, outcome, version, sent_version")
       .eq("project_id", id)
       .order("created_at", { ascending: false })
       .limit(50),

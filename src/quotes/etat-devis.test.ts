@@ -30,3 +30,17 @@ test("remarque de l'IA lisible : sans reste technique", () => {
   assert.equal(remarqueLisible("Vérifier nb d'étages. ```Wait```"), "Vérifier nb d'étages.");
   assert.equal(remarqueLisible(null), "");
 });
+
+test("« Corrigé, à renvoyer » et « Envoi à confirmer » : les mêmes mots dans la liste, sur le rail et sur la page d'un chantier", async () => {
+  const { etatLigneDevis, motDuDevisDeChantier, MOT_CORRIGE, MOT_ENVOI_A_CONFIRMER } = await import("./etat-devis");
+  const { etatDevis } = await import("@/chantiers/chantiers");
+  const ligne = (aFinir: string) => ({ etat: "a_finir", aFinir, questions: 0, prixManquants: 0 }) as never;
+  assert.equal(etatLigneDevis(ligne("a_renvoyer"), "2026-11-17").texte, MOT_CORRIGE);
+  assert.equal(etatLigneDevis(ligne("envoi_non_confirme"), "2026-11-17").texte, MOT_ENVOI_A_CONFIRMER);
+  assert.equal(etatLigneDevis(ligne("envoi_en_cours"), "2026-11-17").texte, MOT_ENVOI_A_CONFIRMER);
+  const rail = (statut: string) => etatDevis({ devis: { numero: "2026-001", statut, ht: 1, ttc: null, prixManquants: 0 }, sousEtat: statut, entreLe: null, prixManquants: 0, blocage: null } as never, "2026-11-17").texte;
+  assert.equal(rail("a_renvoyer"), MOT_CORRIGE);
+  assert.equal(rail("envoi_en_suspens"), MOT_ENVOI_A_CONFIRMER);
+  assert.equal(motDuDevisDeChantier({ status: "done", sent_at: "2026-11-10T09:00:00Z", accepted_at: null, outcome: "devis", version: 2, sent_version: 1 }), MOT_CORRIGE);
+  assert.equal(motDuDevisDeChantier({ status: "done", sent_at: null, accepted_at: null, outcome: null }), "À finir");
+});

@@ -38,6 +38,30 @@ export function remarqueLisible(texte: string | null | undefined): string {
     .trim();
 }
 
+/**
+ * Les mots de deux états d'un devis à finir, les mêmes que le rail des chantiers (chantiers.ts, etatDevis : statuts
+ * « a_renvoyer » et « envoi_en_suspens ») : la liste des devis, « Vos devis », la page d'un chantier et la page du devis.
+ */
+export const MOT_CORRIGE = "Corrigé, à renvoyer";
+export const MOT_ENVOI_A_CONFIRMER = "Envoi à confirmer";
+
+/** Le mot d'un devis sur la page de son chantier (sans la ligne du rail) : statut, corrigé depuis l'envoi, issue. */
+export function motDuDevisDeChantier(q: {
+  status: string;
+  sent_at: string | null;
+  accepted_at: string | null;
+  outcome: string | null;
+  version?: number | null;
+  sent_version?: number | null;
+}) {
+  if (q.status === "error") return "Échec de la lecture";
+  if (q.status === "processing") return "Lecture des plans en cours";
+  if (q.accepted_at || q.outcome === "gagne") return "Signé";
+  if (q.outcome === "perdu") return "Perdu";
+  if (q.sent_at && q.version != null && q.sent_version != null && q.sent_version !== q.version) return MOT_CORRIGE;
+  return q.sent_at ? "Envoyé" : "À finir";
+}
+
 /** Ce que dit une ligne de devis, en couleur : ce qui le retient, ou ce que le client en a fait (un mot par état). */
 export function etatLigneDevis(l: LigneDevis, jour: string): { texte: string; ton: "pret" | "presse" | "bloque" | "neutre" } {
   const le = (iso: string | null) => (iso ? (shortDate(iso, jour) ?? "") : "");
@@ -48,11 +72,10 @@ export function etatLigneDevis(l: LigneDevis, jour: string): { texte: string; to
       case "echec_lecture":
         return { texte: "La lecture des plans a échoué", ton: "bloque" };
       case "envoi_en_cours":
-        return { texte: "Envoi en cours…", ton: "neutre" };
       case "envoi_non_confirme":
-        return { texte: "Est-il parti ? À confirmer", ton: "presse" };
+        return { texte: MOT_ENVOI_A_CONFIRMER, ton: "presse" };
       case "a_renvoyer":
-        return { texte: "Corrigé, pas encore renvoyé", ton: "presse" };
+        return { texte: MOT_CORRIGE, ton: "presse" };
       case "prix_manquant":
         return { texte: `${l.prixManquants} prix à compléter`, ton: "presse" };
       default:

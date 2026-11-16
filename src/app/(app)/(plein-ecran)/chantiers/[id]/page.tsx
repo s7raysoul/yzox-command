@@ -1,5 +1,5 @@
-import { adresseNouveauDevis } from "@/quotes/etat-devis";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
+import { adresseNouveauDevis, motDuDevisDeChantier } from "@/quotes/etat-devis";
 import { Building2, CalendarClock, CalendarDays, ExternalLink, FilePlus2, FileText, Hammer, Mail, MapPin, Phone, Send, UserRound, Users } from "lucide-react";
 import { deNom } from "@/lettres/mots";
 import type { Metadata } from "next";
@@ -881,8 +881,8 @@ function PourVosEntreprises({
 }
 
 // Hors de la ligne, on ne sait pas s'il manque des prix : « À finir », jamais « prêt ». Un mot par état (lot 5).
-const STATUT_DEVIS = (q: { status: string; sent_at: string | null; accepted_at: string | null; outcome: string | null }) =>
-  q.status === "error" ? "Échec de la lecture" : q.status === "processing" ? "Lecture des plans en cours" : q.accepted_at ? "Signé" : q.outcome === "perdu" ? "Perdu" : q.sent_at ? "Envoyé" : "À finir";
+const STATUT_DEVIS = (q: { status: string; sent_at: string | null; accepted_at: string | null; outcome: string | null; version?: number | null; sent_version?: number | null }) =>
+  motDuDevisDeChantier(q);
 
 /** Les devis sur plans établis depuis ce chantier, et en faire un nouveau. */
 function Devis({ fiche, noms, jour, projectId }: { fiche: Fiche; noms: Map<string, string>; jour: string; projectId: string }) {
