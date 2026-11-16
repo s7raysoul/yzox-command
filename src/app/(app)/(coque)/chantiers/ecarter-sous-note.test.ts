@@ -18,3 +18,9 @@ test("Écartés : combien d'avis encore écartés par le geste, et « Annuler »
   assert.equal(texteRestants({ n: 654, restants: 640 }), "640 avis encore écartés sur 654");
   assert.equal(texteAnnuler(640), "Annuler : remettre 640 avis à trier");
 });
+
+test("le panneau dit comment annuler avant le geste", async () => {
+  const { TEXTE_ANNULER_ECART } = await import("./ecarter-sous-note");
+  assert.match(TEXTE_ANNULER_ECART, /20 secondes/);
+  assert.match(TEXTE_ANNULER_ECART, /Autres listes › Écartés/);
+});

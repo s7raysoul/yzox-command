@@ -41,6 +41,7 @@ import { lireLignesReprise } from "../../_decisions/reprise-lecture";
 import { LignesADecider } from "../_aujourdhui/a-trier";
 import { EcartsEnBloc } from "./ecarter-sous-note";
 import { NouveauParEntreprise } from "./par-entreprise";
+import { BarreCollee } from "./barre-collee";
 import { lireEcartsEnBloc, type EcartEnBloc } from "@/triage/sous-note";
 import { AutresListesTelephone, ColonneNouveau, LignesAutres, LignesSuivies, ListeNouveau, NombreEtape, RailChantiers, type SuiteNouveau } from "./listes";
 import { cleDemandee, departDepuisNote, EnTeteNouveau, lienNouveau as lienNouveauBrut, noteDeDepart, NOUVEAU_MAX, positionValable, pourDe, suiteNouveau as suiteNouveau_ } from "./en-tete-nouveau";
@@ -335,6 +336,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
             className="px-1 lg:max-w-[760px] lg:px-0 xl:max-w-none"
           />
         )}
+        {surNouveau && <BarreCollee pour={nomChoisi ? (actives.find((e) => e.id === idChoisi)?.name ?? nomChoisi) : "toutes vos entreprises"} />}
         {!autre && (etape === "nouveau" || !etapeDemandee) && (
           <EnTeteNouveau
             chiffres={lu?.sansFiltre ?? c}
@@ -342,6 +344,10 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
             depart={depart}
             reprise={Boolean(apresCle)}
             plage={plage}
+            proposees={parEntreprise.flatMap((l) => {
+              const e = entreprises.find((x) => x.id === l.id);
+              return e ? [{ id: e.id, nom: e.nom ?? e.court, court: e.court, sousTrois: l.sousTrois }] : [];
+            })}
             entreprise={lien}
             choisie={(() => {
               const e = idChoisi ? entreprises.find((x) => x.id === idChoisi) : undefined;

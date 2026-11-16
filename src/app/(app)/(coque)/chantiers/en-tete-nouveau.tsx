@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notes } from "@/chantiers/aujourdhui";
 import { NOTES, type ChiffresDuJour, type NoteCle } from "@/chantiers/rail";
 import { cn } from "@/kit/cn";
-import { EcarterSousNote, type EntrepriseDuGeste } from "./ecarter-sous-note";
+import { EcarterSousNote, type EntrepriseDuGeste, type EntrepriseProposee } from "./ecarter-sous-note";
 
 // En-tête de Nouveau (lot 13, « tout montrer, trié par note ») : combien d'avis à chaque note, chaque groupe menant à sa part
 // de la liste (sa position dans la liste triée), et le filtre que le patron choisit lui-même (« Tout » par défaut, « 4 et
@@ -150,6 +150,7 @@ export function EnTeteNouveau({
   choisie,
   reprise = false,
   plage = null,
+  proposees = [],
 }: {
   chiffres: ChiffresDuJour;
   noteMin: 3 | 4 | null;
@@ -161,6 +162,8 @@ export function EnTeteNouveau({
   entreprise: string | null;
   /** L'entreprise affichée (null : toutes) : « Écarter les avis notés 2 ou moins… » ne vaut que pour une entreprise. */
   choisie: EntrepriseDuGeste | null;
+  /** En « Toutes » : les entreprises que le panneau du geste en bloc propose, avec leurs avis notés 2 ou moins. */
+  proposees?: readonly EntrepriseProposee[];
 }) {
   const par = chiffres.nouveauParNote;
   if (!par) return null;
@@ -224,7 +227,7 @@ export function EnTeteNouveau({
         })}
       </nav>
       {/* Étape 2 : discret, à côté du filtre. En « Toutes », le panneau demande de choisir une entreprise. */}
-      {chiffres.etapes.nouveau > 0 && <EcarterSousNote key={choisie?.id ?? "toutes"} choisie={choisie} />}
+      {chiffres.etapes.nouveau > 0 && <EcarterSousNote key={choisie?.id ?? "toutes"} choisie={choisie} proposees={proposees} />}
       </div>
       {noteMin && caches > 0 && (
         // Un filtre n'a rien d'urgent : ton neutre, et « Tout voir » à côté (ou dessous au téléphone), sans point qui traîne.

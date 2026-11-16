@@ -11,21 +11,23 @@ import { Panneau } from "@/kit/panneau";
 import { ECART_INCERTAIN, type Compte, type EcartEnBloc, type Refus } from "@/triage/sous-note";
 import { annulerEcartSousNote, compterEcartSousNote, ecarterSousNoteAction, verifierEcartSousNote } from "../../_decisions/sous-note-actions";
 
-// « Écarter les avis notés 2 ou moins… » (lot 13, étape 2) : pour l'entreprise choisie en haut seulement. Le panneau dit
+// « Écarter les avis notés 2 ou moins… » (lot 13, étape 2) : pour une seule entreprise, celle choisie en haut ou, en « Toutes »,
+// celle touchée dans le panneau (chacune avec son nombre d'avis notés 2 ou moins ; jamais tout le groupe d'un coup). Le panneau dit
 // d'abord combien d'avis, par note, et combien de lettres en préparation seraient mises de côté ; le bouton écarte exactement
 // cet ensemble (empreinte du compte) ; si la liste a changé entre-temps, il le dit et relit le nombre. Après : un message
 // « 654 avis écartés pour Carrelage · Annuler », qui reste 20 secondes ; le geste s'annule aussi depuis Autres listes › Écartés.
 
 export type EntrepriseDuGeste = { id: string; nom: string; court: string };
+/** En « Toutes » : une entreprise proposée dans le panneau, avec ses avis notés 2 ou moins (sous 3) dans Nouveau. */
+export type EntrepriseProposee = EntrepriseDuGeste & { sousTrois: number };
 
 /** Les seuils, dits comme le patron les lit : « notés 2 ou moins » = sous 3. */
 const SEUILS = [
   { note: 1, texte: "0" },
   { note: 2, texte: "1 ou moins" },
   { note: 3, texte: "2 ou moins" },
-  { note: 4, texte: "3 ou moins" },
-  { note: 5, texte: "4 ou moins" },
 ] as const;
+// Seulement sous 3 (ergonome, 16.11.2026) : écarter d'un geste des avis notés 3 ou 4, c'est jeter des chantiers possibles.
 
 /** Le seuil que le bouton annonce, et sur lequel le panneau s'ouvre toujours : « notés 2 ou moins » (sous 3). */
 export const SEUIL_ANNONCE = 3;
@@ -44,7 +46,13 @@ export function repartition(parNote: Record<string, number>) {
     .join(", ");
 }
 
-export function EcarterSousNote({ choisie }: { choisie: EntrepriseDuGeste | null }) {
+/** Ce que le panneau dit pour annuler, avant le geste. */
+export const TEXTE_ANNULER_ECART = "Vous pourrez annuler pendant 20 secondes, ou plus tard dans Autres listes › Écartés.";
+
+export function EcarterSousNote({ choisie: choisieEnHaut, proposees = [] }: { choisie: EntrepriseDuGeste | null; proposees?: readonly EntrepriseProposee[] }) {
+  // En « Toutes », l'entreprise touchée dans le panneau (oubliée à chaque ouverture).
+  const [prise, setPrise] = useState<EntrepriseDuGeste | null>(null);
+  const choisie = choisieEnHaut ?? prise;
   const router = useRouter();
   const montrer = useMessage();
   const [ouvert, setOuvert] = useState(false);
@@ -59,13 +67,13 @@ export function EcarterSousNote({ choisie }: { choisie: EntrepriseDuGeste | null
   // Numéro du dernier compte demandé : la réponse d'un compte périmé (deux seuils touchés vite) est ignorée.
   const dernierCompte = useRef(0);
   const compter = useCallback(
-    async (note: number, avis: string | null = null) => {
-      if (!choisie) return;
+    async (note: number, avis: string | null = null, pour: EntrepriseDuGeste | null = choisie) => {
+      if (!pour) return;
       const numero = ++dernierCompte.current;
       setLecture(true);
       setCompte(null);
       setErreur(avis);
-      const r = await compterEcartSousNote(choisie.id, note).catch(() => ({ ok: false as const, error: "La lecture n'a pas abouti : réessayez.", code: null }));
+      const r = await compterEcartSousNote(pour.id, note).catch(() => ({ ok: false as const, error: "La lecture n'a pas abouti : réessayez.", code: null }));
       if (numero !== dernierCompte.current) return;
       setLecture(false);
       if (r.ok) setCompte(r);
@@ -79,7 +87,17 @@ export function EcarterSousNote({ choisie }: { choisie: EntrepriseDuGeste | null
     setOuvert(true);
     setSeuil(SEUIL_ANNONCE);
     setIncertain(false);
-    void compter(SEUIL_ANNONCE);
+    setErreur(null);
+    setCompte(null);
+    setPrise(null);
+    if (choisieEnHaut) void compter(SEUIL_ANNONCE, null, choisieEnHaut);
+  }
+
+  function prendre(e: EntrepriseDuGeste) {
+    setPrise(e);
+    setSeuil(SEUIL_ANNONCE);
+    setIncertain(false);
+    void compter(SEUIL_ANNONCE, null, e);
   }
 
   function choisirSeuil(note: number) {
@@ -144,10 +162,36 @@ export function EcarterSousNote({ choisie }: { choisie: EntrepriseDuGeste | null
         titre={choisie ? `Écarter des avis pour ${choisie.court} ?` : "Écarter des avis ?"}
         intro={
           choisie
-            ? `Pour ${choisie.nom}. Ils ne seront plus dans Nouveau pour elle. Les autres entreprises ne changent pas. Vous pouvez annuler.`
-            : "Ce geste vaut pour une seule entreprise : choisissez-la d'abord en haut de l'écran (Carrelage, Plâtrerie…)."
+            ? `Pour ${choisie.nom}. Ils ne seront plus dans Nouveau pour elle. Les autres entreprises ne changent pas. ${TEXTE_ANNULER_ECART}`
+            : proposees.length > 0
+              ? "Ce geste vaut pour une seule entreprise à la fois. Choisissez-la :"
+              : "Ce geste vaut pour une seule entreprise : choisissez-la d'abord en haut de l'écran (Carrelage, Plâtrerie…)."
         }
       >
+        {!choisieEnHaut && proposees.length > 0 && (
+          // En « Toutes » : les entreprises en boutons, avec leurs avis notés 2 ou moins ; celle touchée reste marquée.
+          <fieldset className={cn(prise && "mb-3")}>
+            <legend className="sr-only">Pour quelle entreprise</legend>
+            <div className="grid grid-cols-2 gap-2">
+              {proposees.map((e) => (
+                <button
+                  key={e.id}
+                  type="button"
+                  aria-pressed={prise?.id === e.id}
+                  disabled={ecriture}
+                  onClick={() => prendre(e)}
+                  className={cn(
+                    "flex min-h-12 flex-col items-start justify-center rounded-tuile px-3 py-1.5 text-left",
+                    prise?.id === e.id ? "bg-encre text-fond" : "text-encre shadow-[inset_0_0_0_1.5px_var(--filet-fort)] hover:bg-carte-2",
+                  )}
+                >
+                  <span className="text-courant leading-tight font-bold">{e.court}</span>
+                  <span className={cn("text-second leading-tight", prise?.id === e.id ? "text-fond" : "text-encre-2")}>{`${e.sousTrois} ${texteSeuil(SEUIL_ANNONCE)}`}</span>
+                </button>
+              ))}
+            </div>
+          </fieldset>
+        )}
         {choisie && (
           <div className="flex flex-col gap-3">
             <fieldset>
@@ -203,7 +247,8 @@ export function EcarterSousNote({ choisie }: { choisie: EntrepriseDuGeste | null
               </p>
             )}
             {compte && compte.total > 0 && (
-              <Bouton large variante="encre" icone={FileX} enCours={ecriture} onClick={() => void ecarter()}>
+              // Moins voyant que les gestes de chaque jour : un contour, pas un aplat noir.
+              <Bouton large variante="secondaire" icone={FileX} enCours={ecriture} onClick={() => void ecarter()}>
                 {ecriture ? "Écart en cours…" : `Écarter ces ${compte.total} avis`}
               </Bouton>
             )}
