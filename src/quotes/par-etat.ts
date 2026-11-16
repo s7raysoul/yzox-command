@@ -75,6 +75,11 @@ export type LigneDevis = {
 };
 
 export type DevisParEtat = {
+  /**
+   * La lecture a manqué (base injoignable, droit refusé) : les listes sont incomplètes ou vides ; l'écran le dit au lieu
+   * de montrer « aucun devis ». null : tout a été lu.
+   */
+  erreur: string | null;
   listes: Record<EtatDuDevis, LigneDevis[]>;
   nombres: Record<EtatDuDevis, number> & { questions: number; envoisAConfirmer: number };
 };
@@ -108,9 +113,13 @@ export async function lireLesDevisParEtat(
     return companyId && UUID_RE.test(companyId) ? q.eq("company_id", companyId) : q;
   };
   const lus: NonNullable<Awaited<ReturnType<typeof page>>["data"]> = [];
+  let manque = false;
   for (let de = 0; de < 20_000; de += 1000) {
     const { data, error } = await page(de);
-    if (error || !data) break;
+    if (error || !data) {
+      manque = true;
+      break;
+    }
     lus.push(...data);
     if (data.length < 1000) break;
   }
@@ -125,6 +134,7 @@ export async function lireLesDevisParEtat(
       supabase.from("follow_ups").select("quote_id").eq("status", "a_valider").in("quote_id", lot),
       supabase.from("quote_messages").select("quote_id").is("handled_at", null).in("quote_id", lot),
     ]);
+    if (r.error || f.error || m.error) manque = true;
     for (const x of r.data ?? []) reserves.set(x.quote_id, x.reserved_at);
     for (const x of f.data ?? []) if (x.quote_id) relances.add(x.quote_id);
     for (const x of m.data ?? []) questions.set(x.quote_id, (questions.get(x.quote_id) ?? 0) + 1);
@@ -179,6 +189,7 @@ export async function lireLesDevisParEtat(
   trier(listes);
   const enCours = [...listes.a_finir, ...listes.a_relancer, ...listes.envoye];
   return {
+    erreur: manque ? "Les devis n'ont pas pu être lus en entier : rechargez la page." : null,
     listes,
     nombres: {
       a_finir: listes.a_finir.length,

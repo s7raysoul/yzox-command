@@ -90,3 +90,25 @@ test("lecture par état : listes et nombres d'une seule lecture, par entreprise 
   const seule = await lireLesDevisParEtat(fausseBase(tables).client, { companyId: C1, maintenant: new Date("2026-11-17T09:00:00Z") });
   assert.deepEqual(seule.nombres, { a_finir: 1, a_relancer: 1, envoye: 1, signe: 0, perdu: 0, questions: 1, envoisAConfirmer: 0 });
 });
+
+test("lecture par état : une lecture manquée est dite (erreur), jamais prise pour « aucun devis »", async () => {
+  const enPanne = {
+    from() {
+      const b = {
+        select: () => b,
+        order: () => b,
+        range: () => b,
+        eq: () => b,
+        in: () => b,
+        is: () => b,
+        then: (r: (x: unknown) => unknown) => Promise.resolve({ data: null, error: { message: "panne (Essai)" } }).then(r),
+      };
+      return b;
+    },
+  } as never;
+  const r = await lireLesDevisParEtat(enPanne, { maintenant: new Date("2026-11-17T09:00:00Z") });
+  assert.equal(r.erreur, "Les devis n'ont pas pu être lus en entier : rechargez la page.");
+  assert.equal(r.nombres.a_finir, 0);
+  const { client } = fausseBase({ quotes: [] });
+  assert.equal((await lireLesDevisParEtat(client)).erreur, null);
+});
