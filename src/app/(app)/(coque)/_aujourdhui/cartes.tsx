@@ -1,5 +1,6 @@
 import { CalendarCheck, ChevronRight, Clock, CloudOff, FileText, FileWarning, Hourglass, Mail, MessageCircleQuestion, PenLine, Repeat, ShieldAlert, Split, type LucideIcon } from "lucide-react";
 import Link from "next/link";
+import { cn } from "@/kit/cn";
 import {
   dIci,
   delaiCourt,
@@ -100,7 +101,13 @@ export function PhraseDuMatin({ jour, phrases, collecte, nouveautes }: { jour: s
         </Link>
       )}
       {/* Le titre de la page. Les décisions sont annoncées par le message de retour, pas par une relecture de toute la phrase. */}
-      <h1 className="mt-1.5 max-w-[38ch] text-phrase font-medium text-encre text-pretty lg:text-[28px] lg:leading-[1.28] xl:text-[30px]">
+      {/* Deux lignes au plus au téléphone (G14) : une phrase longue (deux sujets, dont l'offre à préparer) y prend 19 px. */}
+      <h1
+        className={cn(
+          "mt-1.5 max-w-[38ch] font-medium text-encre text-pretty lg:text-[28px] lg:leading-[1.28] xl:text-[30px]",
+          principales.map((p) => p.map((m) => m.texte).join("")).join(" ").length > 60 ? "text-[19px] leading-[1.32]" : "text-phrase",
+        )}
+      >
         {principales.map((p, i) => (
           <span key={i}>
             {i > 0 && " "}
@@ -336,14 +343,28 @@ const AUSSI: Partial<Record<Geste["kind"], LucideIcon>> = {
  * relu par le client, devis sans suite, part manquante d'un devis groupé, fiche à remplir, documents à renouveler). erreur :
  * le plan du jour n'a pas pu être lu (on le dit, on ne fait pas croire qu'il n'y a rien).
  */
-export function AussiAFaire({ gestes, erreur, sansCoordonnees }: { gestes: readonly Geste[]; erreur: boolean; sansCoordonnees: boolean }) {
+export function AussiAFaire({
+  gestes,
+  erreur,
+  sansCoordonnees,
+  attestation,
+}: {
+  gestes: readonly Geste[];
+  erreur: boolean;
+  sansCoordonnees: boolean;
+  /**
+   * Lot 4 : l'attestation qui expire (attestations_a_renouveler), en une ligne ; donnée (même nulle : rien n'expire), elle
+   * remplace les rappels « documents » de l'ancien calcul. undefined : lecture manquée, les rappels d'avant restent.
+   */
+  attestation?: { texte: string; href: string } | null;
+}) {
   // « Complétez les coordonnées » fait doublon avec la ligne des lettres bloquées qui le disent déjà (même endroit) : pas ici.
   const lignes = gestes
-    .filter((g) => AUSSI[g.kind] && !(sansCoordonnees && g.kind === "mise_en_route"))
+    .filter((g) => AUSSI[g.kind] && !(sansCoordonnees && g.kind === "mise_en_route") && !(attestation !== undefined && g.kind === "documents"))
     .map((g) => ({ g, ...rappelEnClair(g.kind, g.title, g.detail, g.companies.map((c) => c.name)) }));
-  if (!erreur && lignes.length === 0) return null;
+  if (!erreur && lignes.length === 0 && !attestation) return null;
   // Un seul rappel sans urgence (coordonnées à compléter, devis sans suite) : une ligne seule, sous son titre.
-  if (!erreur && lignes.length === 1 && (lignes[0].g.kind === "mise_en_route" || lignes[0].g.kind === "sans_suite")) {
+  if (!erreur && !attestation && lignes.length === 1 && (lignes[0].g.kind === "mise_en_route" || lignes[0].g.kind === "sans_suite")) {
     const { g, titre } = lignes[0];
     const Icone = AUSSI[g.kind]!;
     return (
@@ -364,6 +385,7 @@ export function AussiAFaire({ gestes, erreur, sansCoordonnees }: { gestes: reado
         const Icone = AUSSI[g.kind]!;
         return <Ligne key={g.key} pastille={<Icone />} titre={titre} titreSurDeuxLignes sousTitre={detail ?? undefined} sousTitreEntier href={lienGeste(g)} fleche />;
       })}
+      {attestation && <Ligne pastille={<ShieldAlert />} titre={attestation.texte} titreSurDeuxLignes href={attestation.href} fleche />}
     </Carte>
   );
 }

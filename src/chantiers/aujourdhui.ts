@@ -1,4 +1,5 @@
 import { appartient, BLOCAGES, ETAPES, type ChiffresDuJour, type Etape, type Groupe, type LigneChantier, type Manques } from "./rail";
+import { phraseLettres, phraseLettresCourte, type Famille } from "@/lettres/vos-lettres";
 import type { PageChantiers } from "./lecture";
 
 // Écran Aujourd'hui (module pur) : la phrase du matin et le rangement des lignes d'une seule lecture de chantiers_page (le rail,
@@ -247,6 +248,23 @@ export type DonneesPhrase = {
   clients?: { n: number; nom: string | null } | null;
   /** Ce qui manque aux lettres bloquées, en clair (manquesDesBloquees) ; sinon « à qui écrire ou une information ». */
   manquesBloquees?: string | null;
+  /**
+   * Lot 4 : les nombres des familles de « Vos lettres et offres » (lettres_et_offres, une seule lecture). Donnés, la phrase des
+   * lettres compte avec eux (les lettres prêtes, bloquées et les relances du rail ne sont plus dites à part : deux nombres
+   * différents pour les mêmes lettres). null ou absent : la phrase d'avant.
+   */
+  lettres?: Record<Famille, number> | null;
+  /**
+   * Étape 7 : quand « Vos lettres et offres » est lue, les relances du rail qu'elle ne compte pas (devis, messages communs) et
+   * les questions des offres qui n'y sont pas déjà : les mêmes lignes que la liste « À relire et envoyer » (vueHorsLettres).
+   */
+  horsLettres?: { relancesDevis: number; relancesAutres: number; questions: number; questionsProchain: string | null; communeQuestions: string | null } | null;
+  /**
+   * La phrase courte de l'accueil (étape 4, G14) : ce qui presse aujourd'hui, en deux phrases au plus (deux lignes au
+   * téléphone) ; le premier jour seulement pour les délais, la première famille de lettres, et les notes de Nouveau laissées
+   * au bloc Nouveau. Mêmes lectures, mêmes nombres.
+   */
+  court?: boolean;
 };
 
 /**
@@ -259,6 +277,7 @@ function parJours(
   jours: readonly (string | null)[] | undefined,
   aujourdhui: string,
   mots: { feminin: boolean; un: string; plusieurs: string; verbeUn: string; verbePlusieurs: string },
+  premierJourSeul = false,
 ): Morceau[] {
   const nom = (k: number) => (k > 1 ? mots.plusieurs : mots.un);
   const lisibles = (jours ?? []).filter((j): j is string => estJour(j) && (ecartJours(aujourdhui, j) ?? -1) >= 0);
@@ -272,7 +291,7 @@ function parJours(
     { texte: `${nombreDebut(n1, mots.feminin)} ${nom(n1)}`, fort: true },
     { texte: ` ${n1 > 1 ? mots.verbePlusieurs : mots.verbeUn} ${jourRelatif(premier, aujourdhui)}` },
   ];
-  for (const [jour, k] of suite) morceaux.push({ texte: `, ${nombreEnLettres(k, mots.feminin)} ${jourRelatif(jour, aujourdhui)}` });
+  if (!premierJourSeul) for (const [jour, k] of suite) morceaux.push({ texte: `, ${nombreEnLettres(k, mots.feminin)} ${jourRelatif(jour, aujourdhui)}` });
   return morceaux;
 }
 
@@ -286,15 +305,22 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
   const c = d.chiffres;
   const phrases: Phrase[] = [];
 
+  const court = d.court === true;
   if (c.offresADecider > 0) {
     phrases.push([
-      ...parJours(c.offresADecider, d.joursADecider, d.jour, {
-        feminin: false,
-        un: "appel d'offres à décider",
-        plusieurs: "appels d'offres à décider",
-        verbeUn: "ferme",
-        verbePlusieurs: "ferment",
-      }),
+      ...parJours(
+        c.offresADecider,
+        d.joursADecider,
+        d.jour,
+        {
+          feminin: false,
+          un: court ? "appel d'offres" : "appel d'offres à décider",
+          plusieurs: court ? "appels d'offres" : "appels d'offres à décider",
+          verbeUn: "ferme",
+          verbePlusieurs: "ferment",
+        },
+        court,
+      ),
       { texte: "." },
     ]);
   }
@@ -302,7 +328,7 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
   const aRendre = c.offresGardeesARendre;
   if (aRendre > 0) {
     phrases.push([
-      ...parJours(aRendre, d.joursARendre, d.jour, { feminin: true, un: "offre", plusieurs: "offres", verbeUn: "est à rendre", verbePlusieurs: "sont à rendre" }),
+      ...parJours(aRendre, d.joursARendre, d.jour, { feminin: true, un: "offre", plusieurs: "offres", verbeUn: "est à rendre", verbePlusieurs: "sont à rendre" }, court),
       { texte: "." },
     ]);
   }
@@ -320,7 +346,8 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
 
   // Lot 13 : Nouveau se dit en notes (« Nouveau : 456 notés 5, … ») ; sans nombres par note, comme avant. Les arrivés du matin
   // ne sont pas dits ici : la ligne sous la date les dit, avec la phrase du développeur (phraseNouveautes, une seule source).
-  const enNotes = phraseNouveauEnNotes({ ...nombresNouveau(c), matin: 0 });
+  // En phrase courte, les notes de Nouveau restent dans le bloc Nouveau : seulement « N nouveaux chantiers sont à trier ».
+  const enNotes = court ? null : phraseNouveauEnNotes({ ...nombresNouveau(c), matin: 0 });
   if (enNotes) phrases.push(enNotes);
   else if (c.aTrier > 0) {
     const n = c.aTrier;
@@ -330,22 +357,28 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
     ]);
   }
 
-  if (c.aRelire > 0) {
+  const lettres = d.lettres ? (court ? phraseLettresCourte(d.lettres) : phraseLettres(d.lettres)) : null;
+  if (lettres) phrases.push([{ texte: lettres.fort, fort: true }, { texte: lettres.suite }]);
+  if (!d.lettres && c.aRelire > 0) {
     const n = c.aRelire;
     phrases.push([{ texte: majuscule(lettresEtOffres(n, d.aRelire)), fort: true }, { texte: ` ${n > 1 ? "sont prêtes" : "est prête"} à relire et envoyer.` }]);
   }
 
-  if (c.questionsAEnvoyer > 0) {
-    const n = c.questionsAEnvoyer;
-    const quand = dIci(c.questionsProchainDelai, d.jour);
-    const qui = n === 1 ? (d.communeQuestions ? `Les questions pour l'offre de ${d.communeQuestions}` : "Les questions d'une offre") : `Les questions de ${n} offres`;
+  const hl = d.lettres ? (d.horsLettres ?? null) : null;
+  const nQuestions = hl ? hl.questions : c.questionsAEnvoyer;
+  const prochainQuestions = hl ? hl.questionsProchain : c.questionsProchainDelai;
+  if (nQuestions > 0) {
+    const n = nQuestions;
+    const quand = dIci(prochainQuestions, d.jour);
+    const commune = hl ? hl.communeQuestions : d.communeQuestions;
+    const qui = n === 1 ? (commune ? `Les questions pour l'offre de ${commune}` : "Les questions d'une offre") : `Les questions de ${n} offres`;
     const suite = !quand ? " sont prêtes à poser." : n === 1 ? ` sont à poser ${quand}.` : ` sont à poser, les premières ${quand}.`;
     const phrase = secondaire([{ texte: qui }, { texte: suite }]);
-    phrase.urgente = (ecartJours(d.jour, c.questionsProchainDelai) ?? 99) <= 2;
+    phrase.urgente = (ecartJours(d.jour, prochainQuestions) ?? 99) <= 2;
     phrases.push(phrase);
   }
 
-  if (c.enAttenteInfos > 0) {
+  if (!d.lettres && c.enAttenteInfos > 0) {
     const n = c.enAttenteInfos;
     phrases.push(
       secondaire([
@@ -384,9 +417,18 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
     );
   }
 
-  if (c.relances > 0) {
+  if (!d.lettres && c.relances > 0) {
     const n = c.relances;
     phrases.push(secondaire([{ texte: `${nombreDebut(n, true)} relance${n > 1 ? "s" : ""} ${n > 1 ? "sont" : "est"} à faire.` }]));
+  }
+  // Les relances que « Vos lettres et offres » ne compte pas (devis, messages communs) restent dites (étape 7).
+  if (hl && hl.relancesDevis > 0) {
+    const n = hl.relancesDevis;
+    phrases.push(secondaire([{ texte: `${nombreDebut(n)} devis`, fort: true }, { texte: ` ${n > 1 ? "sont" : "est"} à relancer.` }]));
+  }
+  if (hl && hl.relancesAutres > 0) {
+    const n = hl.relancesAutres;
+    phrases.push(secondaire([{ texte: `${nombreDebut(n, true)} relance${n > 1 ? "s" : ""} de message commun ${n > 1 ? "sont" : "est"} à faire.` }]));
   }
 
   // Quand il y a l'essentiel, la suite n'est pas répétée (les cartes juste dessous la disent), sauf ce qui presse vraiment et ne
@@ -395,6 +437,13 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
   if (principales.length > 0 && principales.length < phrases.length) {
     const urgentes = phrases.filter((p) => p.secondaire && p.urgente);
     phrases.splice(0, phrases.length, ...principales, ...urgentes);
+  }
+
+  // Phrase courte : deux phrases au plus, ce qui presse d'abord (l'ordre ci-dessus) ; « N nouveaux chantiers » ne passe
+  // devant les lettres que s'il n'y a rien d'autre.
+  if (court && phrases.length > 2) {
+    const sansNouveau = phrases.filter((p) => !p.some((m) => /nouveaux? chantiers?/.test(m.texte)));
+    phrases.splice(0, phrases.length, ...(sansNouveau.length >= 2 ? sansNouveau : phrases).slice(0, 2));
   }
 
   let resultat: Phrase[];
@@ -465,12 +514,32 @@ export function rangerAujourdhui(page: Pick<PageChantiers, "lignes" | "suite">):
 }
 
 /** Les données de la phrase, tirées des chiffres et des lignes de la même lecture. */
+/**
+ * Les lignes du rail que « Vos lettres et offres » ne montre pas déjà (étape 7) : les relances des devis et des messages
+ * communs (la famille « À relancer » ne compte que les lettres et les offres), et les questions des offres qui ne sont pas
+ * dans « Offres à préparer ». Une seule lecture : la liste « À relire et envoyer » et la phrase du haut comptent ces lignes-là.
+ */
+export function vueHorsLettres(
+  vue: Pick<VueAujourdhui, "relances" | "questions">,
+  lignes: readonly { famille: string; project_id: string }[],
+): { relances: LigneChantier[]; questions: LigneChantier[] } {
+  const aRelancer = new Set(lignes.filter((l) => l.famille === "a_relancer").map((l) => l.project_id));
+  const offres = new Set(lignes.filter((l) => l.famille === "offres_a_preparer").map((l) => l.project_id));
+  return {
+    // Un devis se relance à part (sa ligne porte quoteId) ; une lettre ou une offre déjà dans « À relancer » n'est pas répétée.
+    relances: vue.relances.filter((l) => Boolean(l.quoteId) || !l.projectId || !aRelancer.has(l.projectId)),
+    questions: vue.questions.filter((l) => !l.projectId || !offres.has(l.projectId)),
+  };
+}
+
 export function donneesPhrase(
   jour: string,
   chiffres: ChiffresDuJour,
   vue: VueAujourdhui,
-  autres: { entreprise?: string | null } = {},
+  autres: { entreprise?: string | null; lettres?: Record<Famille, number> | null; lignesLettres?: readonly { famille: string; project_id: string }[] | null } = {},
 ): DonneesPhrase {
+  const hors = autres.lignesLettres ? vueHorsLettres(vue, autres.lignesLettres) : null;
+  const prochain = hors ? (hors.questions.map((l) => l.questions).filter((j): j is string => Boolean(j)).sort()[0] ?? null) : null;
   const aEnvoyer = vue.devis.filter((l) => appartient(l, "devis_a_envoyer"));
   const aCompleter = vue.devis.filter((l) => appartient(l, "devis_a_completer"));
   return {
@@ -486,6 +555,16 @@ export function donneesPhrase(
     devisACompleter: aCompleter.length === 1 ? { client: aCompleter[0].client, prix: aCompleter[0].prixManquants } : null,
     clients: chiffres.messagesClients > 0 ? { n: chiffres.messagesClients, nom: vue.clients.length === 1 ? nomClient(vue.clients[0].client) : null } : null,
     manquesBloquees: manquesDesBloquees(vue.enAttente),
+    lettres: autres.lettres ?? null,
+    horsLettres: hors
+      ? {
+          relancesDevis: hors.relances.filter((l) => l.quoteId).length,
+          relancesAutres: hors.relances.filter((l) => !l.quoteId).length,
+          questions: hors.questions.length,
+          questionsProchain: prochain,
+          communeQuestions: hors.questions.length === 1 ? hors.questions[0].commune : null,
+        }
+      : null,
   };
 }
 
@@ -613,7 +692,11 @@ export function lienLettre(l: Pick<LigneChantier, "projectId" | "lettre" | "entr
   if (!l.projectId) return null;
   if (!l.lettre) return `/chantiers/${l.projectId}?depuis=accueil`;
   if (l.lettre.sorte === "message_commun") return `/projets/${l.projectId}/contact`;
-  return l.entreprises[0] ? `/projets/${l.projectId}/offre/${l.entreprises[0]}` : `/chantiers/${l.projectId}?depuis=accueil`;
+  if (!l.entreprises[0]) return `/chantiers/${l.projectId}?depuis=accueil`;
+  // Une lettre de prise de contact s'ouvre sur l'écran « La lettre » (lot 4) ; une offre garde l'ancien éditeur pour l'instant.
+  if (l.lettre.sorte === "prise_de_contact") return `/chantiers/${l.projectId}/lettre/${l.entreprises[0]}?depuis=accueil`;
+  // Lot 4 : une offre d'appel d'offres s'ouvre sur l'écran « L'offre » (l'ancien éditeur reste dans « ⋯ »).
+  return `/chantiers/${l.projectId}/offre/${l.entreprises[0]}?depuis=accueil`;
 }
 
 /** Entreprises que « Garder » coche d'office : celles que la base coche (cochee), et elle seule en décide. */

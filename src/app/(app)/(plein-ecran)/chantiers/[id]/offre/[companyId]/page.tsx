@@ -1,0 +1,221 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { cache } from "react";
+import { communePropre } from "@/chantiers/chantiers";
+import { nomCourt } from "@/companies/nom-court";
+import type { FileReport } from "@/dossiers/files";
+import type { DossierExtraction } from "@/dossiers/schema";
+import type { EstimatePosition } from "@/estimates/positions";
+import { requireUser } from "@/lib/auth";
+import { todayZurich } from "@/lib/format";
+import { displayHeading } from "@/lib/sentence-case";
+import { UUID_RE } from "@/lib/validation";
+import { mailSettingsSummary } from "@/mail/send";
+import type { OfferContent } from "@/offers/draft";
+import { outgoingEmail } from "@/offers/emails";
+import { etatEnvoi } from "@/offers/texte-envoi";
+import { lienDeMessagerieLettre } from "@/app/(app)/_lettres/actions";
+import { lireLettresEtOffres } from "@/lettres/lecture";
+import { deNom } from "@/lettres/mots";
+import { postesVus, resumeBordereau } from "@/offres/bordereau";
+import { DossierFiche } from "@/app/(app)/(coque)/projets/[id]/dossier-fiche";
+import { DossierUpload } from "@/app/(app)/(coque)/projets/[id]/dossier-upload";
+import { EstimateTable, type EstimateRow } from "@/app/(app)/(coque)/projets/[id]/estimate-table";
+import { EstimateUpload } from "@/app/(app)/(coque)/projets/[id]/estimate-upload";
+import type { AttestationVue } from "@/app/(app)/_offre/attestations";
+import { etatAttestation } from "@/offres/bordereau";
+import { lireTrou, type Trou } from "@/offers/holes";
+import { EcranOffre, type DonneesOffre } from "./ecran-offre";
+
+// « L'offre » (lot 4, captures 22 à 27 de la maquette validée ; décisions du patron du 16.11.2026) : au même endroit et avec la
+// même allure que « La lettre », pour une offre d'appel d'offres. D'abord le délai et ce qui reste (la ligne « offres à
+// préparer » de lettres_et_offres : les mêmes nombres que l'accueil) ; puis le dossier (dépôt et lecture tels qu'ils existent),
+// le bordereau à chiffrer (l'aide au chiffrage existante : un prix changé ici ne vaut que pour cette offre, jamais pour la
+// bibliothèque de prix), les pièces (attestations de l'entreprise, références), la lettre d'accompagnement et les questions
+// (repliées) ; en bas, « Offre déposée ». Le fichier de l'adjudicateur rempli viendra du développeur : sa place est gardée, sans
+// bouton. L'ancien éditeur reste dans « ⋯ ».
+
+type Params = { params: Promise<{ id: string; companyId: string }>; searchParams: Promise<{ depuis?: string | string[] }> };
+
+const lire = cache(async (id: string, companyId: string) => {
+  if (!UUID_RE.test(id) || !UUID_RE.test(companyId)) return null;
+  const { supabase } = await requireUser();
+  const [{ data: project }, { data: company }, { data: draft }] = await Promise.all([
+    supabase.from("projects").select("*").eq("id", id).maybeSingle(),
+    supabase.from("companies").select("*").eq("id", companyId).maybeSingle(),
+    supabase.from("offer_drafts").select("*").eq("project_id", id).eq("company_id", companyId).maybeSingle(),
+  ]);
+  return project && company ? { supabase, project, company, draft } : null;
+});
+
+export async function generateMetadata({ params }: Params): Promise<Metadata> {
+  const { id, companyId } = await params;
+  const lu = await lire(id, companyId);
+  if (!lu) return { title: "Page introuvable" };
+  return { title: `Offre ${deNom(nomCourt({ name: lu.company.name, short_name: lu.company.short_name }))}` };
+}
+
+/** « mardi 15 décembre à 12 h » (heure de Zurich) ; sans heure à minuit. */
+function remiseEnClair(iso: string | null): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  const jour = new Intl.DateTimeFormat("fr-CH", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Zurich" }).format(d).replace(/ 1 /, " 1er ");
+  const [h, m] = new Intl.DateTimeFormat("fr-CH", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Europe/Zurich" }).format(d).split(":").map(Number);
+  if (h === 0 && m === 0) return jour;
+  return `${jour} à ${h} h${m ? ` ${String(m).padStart(2, "0")}` : ""}`;
+}
+
+function lireContenu(json: unknown): OfferContent {
+  const c = (json && typeof json === "object" && !Array.isArray(json) ? json : {}) as Partial<Record<keyof OfferContent, unknown>>;
+  const texte = (v: unknown) => (typeof v === "string" ? v : "");
+  const liste = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+  return {
+    email_subject: texte(c.email_subject),
+    email_body: texte(c.email_body),
+    cover_letter: texte(c.cover_letter),
+    approach: texte(c.approach),
+    references_intro: texte(c.references_intro),
+    documents_checklist: Array.isArray(c.documents_checklist) ? (c.documents_checklist as OfferContent["documents_checklist"]) : [],
+    questions: liste(c.questions),
+    follow_up: texte(c.follow_up),
+    internal_notes: liste(c.internal_notes),
+    missing_info: liste(c.missing_info),
+  };
+}
+
+export default async function OffrePage({ params, searchParams }: Params) {
+  const [{ id, companyId }, recherche] = await Promise.all([params, searchParams]);
+  const depuis = (Array.isArray(recherche.depuis) ? recherche.depuis[0] : recherche.depuis) ?? null;
+  const lu = await lire(id, companyId);
+  if (!lu) notFound();
+  const { supabase, project, company, draft } = lu;
+  // Une lettre de prise de contact a son propre écran (« La lettre ») : celui-ci n'est que pour les appels d'offres.
+  if (project.kind !== "appel_offres") notFound();
+
+  const today = todayZurich();
+  const court = nomCourt({ name: company.name, short_name: company.short_name });
+  const remiseJour = project.offer_deadline ? todayZurich(new Date(project.offer_deadline)) : null;
+  const [lignes, { data: dossier }, { data: estimations }, attestationsLues, { data: references }, reglage] = await Promise.all([
+    lireLettresEtOffres(supabase, [companyId]),
+    supabase.from("tender_dossiers").select("*").eq("project_id", id).maybeSingle(),
+    supabase.from("estimates").select("*").eq("project_id", id).eq("company_id", companyId).order("updated_at", { ascending: false }).limit(1),
+    supabase.rpc("attestations_de", { p_entreprise: companyId, ...(remiseJour ? { p_date: remiseJour } : {}) }),
+    supabase.from("company_references").select("id, objet, maitre_ouvrage, lieu, annee, volume").eq("company_id", companyId).order("ordre").order("annee", { ascending: false }).limit(20),
+    draft ? mailSettingsSummary(company.id) : null,
+  ]);
+  // Les passages à compléter de la lettre d'accompagnement (G9), lus par la base (draft_holes), tant que l'offre est ouverte.
+  const ouverte = draft && (draft.status === "brouillon" || draft.status === "pret") && !draft.depose_le;
+  const { data: trousLus } = ouverte ? await supabase.rpc("draft_holes", { p_draft: draft.id }) : { data: null };
+  const trous = (trousLus ?? []).flatMap((row): Trou[] => {
+    const t = lireTrou(row);
+    return t && t.champ === "cover_letter" ? [t] : [];
+  });
+  const ligne = lignes?.find((l) => l.famille === "offres_a_preparer" && l.project_id === id) ?? null;
+  const estimation = estimations?.[0] ?? null;
+  const postes = estimation?.status === "done" ? postesVus((estimation.positions ?? []) as unknown as EstimatePosition[]) : [];
+  const contenu = draft ? lireContenu(draft.content) : null;
+  const questions = draft && contenu ? outgoingEmail("offre", contenu, project, company) : null;
+  // Le serveur n'envoie qu'à recipient_email (jamais à l'adresse de l'avis) : l'écran ne propose rien d'autre.
+  const destinataire = draft?.recipient_email?.trim() || null;
+  // Les questions, avec l'avis de la base (lienDeMessagerieLettre : draftSendBlocker, crochets) ; rien pendant un envoi en
+  // cours ou non confirmé (elles pourraient partir deux fois).
+  const suspensQuestions = draft ? etatEnvoi(draft) : null;
+  const lienQuestions =
+    draft && questions && destinataire && !suspensQuestions && (contenu?.questions.length ?? 0) > 0 && !(draft.status === "envoye" && !suspensQuestions)
+      ? await lienDeMessagerieLettre(draft.id)
+      : null;
+  const ancienHref = `/projets/${id}/offre/${companyId}?retour=chantier${depuis ? `&depuis=${encodeURIComponent(depuis)}` : ""}`;
+  const lignesTableau: EstimateRow[] = postes.map((p) => ({
+    row: p.row,
+    position: p.position,
+    designation: p.designation,
+    context: null,
+    quantity: p.quantity,
+    unit: p.unit,
+    itemLabel: p.itemLabel,
+    unitPrice: p.unitPrice,
+    total: p.total,
+    confidence: p.confidence,
+    note: null,
+    edited: p.edited,
+  }));
+  const [{ count: prixBibliotheque }, { data: demandeesLues }] = await Promise.all([
+    supabase.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", companyId),
+    // Les attestations demandées dans chaque offre (la base) : « N sur M » ne compte qu'elles ; les autres documents à part.
+    supabase.rpc("attestations_demandees"),
+  ]);
+  const demandees = new Set(((demandeesLues ?? []) as { sorte: string }[]).map((x) => x.sorte));
+
+  const donnees: DonneesOffre = {
+    projectId: id,
+    companyId,
+    lieu: communePropre(project.commune) || displayHeading(project, { fallback: "Chantier" }),
+    objet: displayHeading(project, { fallback: "Appel d'offres", max: 140 }),
+    entreprise: { nom: company.legal_name ?? company.name, court },
+    retour: { href: `/chantiers/${id}${depuis ? `?depuis=${encodeURIComponent(depuis)}` : ""}`, label: "le chantier" },
+    ancienHref,
+    draftId: draft?.id ?? null,
+    statut: draft?.status ?? null,
+    remise: remiseEnClair(project.offer_deadline),
+    // Les nombres de la ligne « offres à préparer » (lettres_et_offres) : jamais recalculés ici.
+    reste: ligne ? { prix: ligne.prix_sans_valeur ?? 0, pieces: ligne.pieces_manquantes ?? 0, piecesCodes: (ligne as unknown as { pieces?: string[] }).pieces ?? [] } : null,
+    // L'état du bordereau et sa raison en clair, de la même lecture (lettres_et_offres) ; jamais recalculés ici.
+    bordereauEtat: ligne?.bordereau ?? null,
+    bordereauRaison: ligne?.bordereau_raison ?? null,
+    depot: draft?.depose_le ? { le: draft.depose_le, par: draft.depose_par } : null,
+    dossier: dossier ? { statut: dossier.status, maj: dossier.updated_at, erreur: dossier.error } : null,
+    bordereau: estimation
+      ? {
+          id: estimation.id,
+          statut: estimation.status,
+          fichier: estimation.file_name,
+          erreur: estimation.error,
+          tronque: estimation.truncated,
+          resume: resumeBordereau(postes, estimation.total),
+          sansPrix: postes.filter((p) => p.unitPrice === null).slice(0, 30),
+          lu: estimation.updated_at,
+        }
+      : null,
+    // N sur M de la base : M les attestations demandées, N celles qui ne manquent pas (pieces_manquantes de lettres_et_offres ;
+    // une offre déposée n'a plus de ligne : on compte alors les mêmes états, sur les mêmes lignes).
+    piecesDemandees: demandees.size,
+    piecesManquantes: ligne ? (ligne.pieces_manquantes ?? 0) : null,
+    sortesDemandees: [...demandees],
+    attestations: ((attestationsLues.data ?? []) as { sorte: string; libelle: string; etat: string; document_id: string | null; fichier: string | null; valable_jusquau: string | null }[]).map(
+      (a): AttestationVue => ({ sorte: a.sorte, libelle: a.libelle, etat: etatAttestation(a.etat), documentId: a.document_id, fichier: a.fichier, valableJusquau: a.valable_jusquau }),
+    ),
+    references: (references ?? []).map((r) => ({ id: r.id, objet: r.objet, detail: [r.maitre_ouvrage, r.lieu, r.annee, r.volume].filter(Boolean).join(" · ") })),
+    lettre: contenu?.cover_letter ?? "",
+    trous,
+    valeursFiche: { signatory_name: company.signatory_name, phone: company.phone, email: company.email, base_locality: company.base_locality },
+    connu: { localite: company.base_locality, telephone: company.phone, email: company.email, signataire: company.signatory_name, fonction: company.signatory_role },
+    questions: contenu?.questions ?? [],
+    questionsParties: draft?.status === "envoye" && !etatEnvoi(draft) ? (draft.sent_at ?? null) : null,
+    questionsSuspens: suspensQuestions,
+    questionsSansAdresse: Boolean(draft && !destinataire && (contenu?.questions.length ?? 0) > 0 && draft.status !== "envoye"),
+    questionsRefus: lienQuestions && "error" in lienQuestions ? lienQuestions.error : null,
+    questionsEnvoi:
+      destinataire && lienQuestions && "href" in lienQuestions
+        ? reglage
+          ? { direct: true, de: reglage.smtp_user ?? null, mailto: null, copyText: null, a: destinataire }
+          : { direct: false, de: null, mailto: lienQuestions.href, copyText: lienQuestions.copyText, a: destinataire }
+        : null,
+    wordHref: draft ? `/api/offres/${draft.id}/docx` : null,
+    prixBibliotheque: prixBibliotheque ?? 0,
+    today,
+  };
+
+  return (
+    <EcranOffre
+      donnees={donnees}
+      dossierLu={
+        dossier?.status === "done" && dossier.extraction ? (
+          <DossierFiche fiche={dossier.extraction as unknown as DossierExtraction} files={(dossier.files ?? []) as unknown as FileReport[]} today={today} />
+        ) : null
+      }
+      deposerDossier={<DossierUpload projectId={id} replace={Boolean(dossier)} />}
+      deposerBordereau={<EstimateUpload projectId={id} companies={[{ id: company.id, name: company.name, priceCount: prixBibliotheque ?? 0 }]} selectedId={company.id} />}
+      tableau={estimation?.status === "done" ? <EstimateTable estimateId={estimation.id} updatedAt={estimation.updated_at} total={estimation.total} rows={lignesTableau} /> : null}
+    />
+  );
+}

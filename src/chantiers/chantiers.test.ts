@@ -138,6 +138,8 @@ test("contacté : ce qui est parti et quand, la relance ; devis : son état", ()
   const devis = (statut: "pret" | "a_completer" | "lu") => ligne({ etape: "devis", devis: { numero: "2026-001", statut, ht: 100, ttc: null, prixManquants: 2 } });
   assert.equal(etatDevis(devis("pret"), JOUR).texte, "Prêt, pas envoyé");
   assert.equal(etatDevis(devis("a_completer"), JOUR).texte, "2 prix à compléter");
+  // Lot 4 : une offre déposée attend la décision (jamais « Devis en cours »).
+  assert.match(etatDevis({ ...devis("pret"), devis: null, sousEtat: "offre_deposee", entreLe: "2026-01-02T10:00:00Z" } as Parameters<typeof etatDevis>[0], JOUR).texte, /^Offre déposée le .+, en attente de la décision$/);
   assert.equal(etatDevis(devis("lu"), JOUR).texte, "Lu par le client");
 });
 

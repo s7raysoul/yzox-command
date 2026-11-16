@@ -22,7 +22,7 @@ type Company = { id: string; name: string; priceCount: number };
 
 /**
  * Choix de l'entreprise et dépôt de la série de prix : le fichier va directement dans le stockage,
- * puis une tâche de fond le lit et rapproche les positions de la bibliothèque de prix.
+ * puis une tâche de fond le lit et rapproche les postes de la bibliothèque de prix.
  */
 export function EstimateUpload({ projectId, companies, selectedId }: { projectId: string; companies: Company[]; selectedId: string }) {
   const router = useRouter();
@@ -74,8 +74,10 @@ export function EstimateUpload({ projectId, companies, selectedId }: { projectId
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-4 sm:grid-cols-[minmax(0,16rem)_minmax(0,1fr)] sm:items-end">
-        <Field label="Entreprise">
+      <div className={companies.length > 1 ? "grid gap-4 sm:grid-cols-[minmax(0,16rem)_minmax(0,1fr)] sm:items-end" : "grid gap-4"}>
+        {/* Une seule entreprise (l'écran de son offre) : pas de menu « Entreprise » (étape 4, D6). */}
+        {companies.length > 1 && (
+          <Field label="Entreprise">
           <select
             value={company.id}
             disabled={busy}
@@ -94,7 +96,8 @@ export function EstimateUpload({ projectId, companies, selectedId }: { projectId
               </option>
             ))}
           </select>
-        </Field>
+          </Field>
+        )}
         {company.priceCount > 0 && (
           <Field label="Série de prix de l'appel d'offres">
             <input
@@ -125,7 +128,7 @@ export function EstimateUpload({ projectId, companies, selectedId }: { projectId
       ) : (
         <>
           <p className="text-small text-muted">
-            Excel (.xlsx, .xlsm) ou CSV, 20 Mo au maximum, avec les colonnes « Désignation » et « Quantité » (et si possible « Position » et « Unité »).
+            Excel (.xlsx, .xlsm) ou CSV, 20 Mo au maximum, avec les colonnes « Désignation » et « Quantité » (et si possible le numéro du poste et l&apos;unité).
             Fichiers CAN/SIA 451 (.01S…) non pris en charge : exportez en Excel. Le fichier est supprimé dès qu&apos;il a été lu.
           </p>
           <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
