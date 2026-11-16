@@ -67,10 +67,13 @@ test("objet : « Objet : Monsieur Dupont, villa… » d'une lettre bien écrite 
 });
 
 test("formule d'appel : la civilité du nom, sinon « Madame, Monsieur, » reste", () => {
-  // Un seul mot après la civilité, ou un seul mot tout en majuscules.
-  assert.equal(formuleDAppel("M. Dupont"), "Monsieur Dupont,");
-  assert.equal(formuleDAppel("Madame Dupont"), "Madame Dupont,");
-  assert.equal(formuleDAppel("Mme Dupont-Rossier"), "Madame Dupont-Rossier,");
+  // Un prénom et le nom tout en majuscules ; un seul mot après la civilité ne suffit pas (« M. Kevin », « M. Dupont » : on ne
+  // sait pas lequel est le nom de famille), sauf civilité saisie.
+  for (const nom of ["M. Dupont", "Madame Dupont", "Mme Dupont-Rossier", "M. Kevin", "M. Luca", "M. de Montmollin"]) assert.equal(formuleDAppel(nom), null, nom);
+  assert.equal(formuleDAppel("Dupont", "monsieur"), "Monsieur Dupont,");
+  assert.equal(formuleDAppel("Dupont-Rossier", "madame"), "Madame Dupont-Rossier,");
+  assert.equal(formuleDAppel("M. Jean-Marc DUPONT"), "Monsieur DUPONT,");
+  assert.equal(formuleDAppel("M. J.-M. DUPONT"), "Monsieur DUPONT,");
   assert.equal(formuleDAppel("M. Jean DUPONT"), "Monsieur DUPONT,");
   assert.equal(formuleDAppel("M. J. DUPONT"), "Monsieur DUPONT,");
   assert.equal(formuleDAppel("Madame Anne GÉRARD"), "Madame GÉRARD,");
@@ -94,7 +97,7 @@ test("formule d'appel : la civilité du nom, sinon « Madame, Monsieur, » reste
     assert.equal(formuleDAppel(nom), null, String(nom));
   }
   assert.equal(formuleDAppel("M. Jean DE MONTMOLLIN"), "Monsieur DE MONTMOLLIN,", "la particule suit le nom");
-  assert.equal(formuleDAppel("M. de Montmollin"), "Monsieur de Montmollin,");
+  assert.equal(formuleDAppel("de Montmollin", "monsieur"), "Monsieur de Montmollin,");
   // Relecture du 16.11.2026 : état civil, tiers, un seul mot en majuscules, un prénom seul, une société ou un titre.
   for (const nom of [
     "Mme Dupont née Martin",
@@ -127,7 +130,7 @@ test("formule d'appel : la civilité du nom, sinon « Madame, Monsieur, » reste
     assert.equal(formuleDAppel(nom), null, nom);
   }
   // Avec la civilité enregistrée : un nom plausible seulement (ni société, ni prénom seul, ni la commune du chantier).
-  for (const [nom, civ] of [["BRICOLAGE", "monsieur"], ["Bricolage Muller", "madame"], ["Hoirie Dupont", "madame"], ["Commune", "monsieur"], ["Jean", "monsieur"], ["Gérance Rochat", "madame"], ["Régie du Rhône", "monsieur"], ["Dupont Martin Favre", "madame"]] as const) {
+  for (const [nom, civ] of [["BRICOLAGE", "monsieur"], ["Bricolage Muller", "madame"], ["Hoirie Dupont", "madame"], ["Commune", "monsieur"], ["Gérance Rochat", "madame"], ["Régie du Rhône", "monsieur"], ["Dupont Martin Favre", "madame"]] as const) {
     assert.equal(formuleDAppel(nom, civ), null, `${nom} (${civ})`);
   }
   assert.equal(formuleDAppel("Pully", "monsieur", ["Pully"]), null, "la commune du chantier");
@@ -142,7 +145,7 @@ test("formule d'appel : la civilité du nom, sinon « Madame, Monsieur, » reste
   assert.equal(formuleDAppel("Dupont", "maître"), null);
   assert.equal(formuleDAppel("Dupont SA", "monsieur"), null);
   assert.equal(formuleDAppel("Dupont", null), null);
-  assert.deepEqual(appliquerFormule(["Madame, Monsieur,", "Texte."], "M. Dupont"), ["Monsieur Dupont,", "Texte."]);
+  assert.deepEqual(appliquerFormule(["Madame, Monsieur,", "Texte."], "M. Jean DUPONT"), ["Monsieur DUPONT,", "Texte."]);
   assert.deepEqual(appliquerFormule(["Madame, Monsieur,", "Texte."], "Dupont", "madame"), ["Madame Dupont,", "Texte."]);
   // Seule la formule générique change ; une autre formule et le reste du texte restent.
   assert.deepEqual(appliquerFormule(["Mesdames, Messieurs,", "Madame, Monsieur, encore."], "M. Jean Dupont"), ["Mesdames, Messieurs,", "Madame, Monsieur, encore."]);
@@ -205,4 +208,18 @@ test("découpage : après « nombre + point » quand ce n'est ni une date ni un 
     const x = `Madame, Monsieur, ${Array.from({ length: 30 }, () => `Voir ${avant} Ensuite`).join(" ")}`;
     assert.ok(decouperLettre(x).paragraphs.every((p) => !p.startsWith("Ensuite")), avant);
   }
+});
+
+test("objet d'une lettre d'un seul tenant : coupé après « n° 4. », « du 12.11.2026. », « art. 12. », jamais devant un mois ni après une abréviation (coupe.mts)", () => {
+  const objet = (t: string) => decouperLettre(t).subject;
+  assert.equal(objet("Objet : Mise à l'enquête n° 4. Nous avons vu votre projet. Nous vous proposons nos services."), "Objet : Mise à l'enquête n° 4.");
+  assert.equal(objet("Objet : Mise à l'enquête FAO n° 45 du 12.11.2026. Nous avons vu votre projet."), "Objet : Mise à l'enquête FAO n° 45 du 12.11.2026.");
+  assert.equal(objet("Objet : Construction d'une villa, art. 12. Nous avons vu."), "Objet : Construction d'une villa, art. 12.");
+  assert.equal(objet("Objet : Mise à l'enquête du 12. Novembre 2026, villa. Nous avons vu votre projet."), "Objet : Mise à l'enquête du 12. Novembre 2026, villa.");
+  assert.equal(objet("Objet : Rénovation de la ferme, St. Gallen. Nous avons vu."), "Objet : Rénovation de la ferme, St. Gallen.");
+  assert.equal(objet("Objet : Agrandissement Dr. Favre. Nous avons vu votre projet."), "Objet : Agrandissement Dr. Favre.");
+  // Aucun caractère perdu.
+  const t = "Objet : Mise à l'enquête n° 4. Nous avons vu votre projet. Nous vous proposons nos services.";
+  const r = decouperLettre(t);
+  assert.equal(sansBlancs([r.subject, ...r.paragraphs].join("")), sansBlancs(t));
 });

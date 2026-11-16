@@ -24,17 +24,22 @@ const ABREVIATIONS = new Set(["m", "mm", "mme", "mmes", "mlle", "dr", "pr", "me"
 // d'alinéa, de chiffre ou de page (« art. 12. », « n° 4. », « p. 3. »).
 const AVANT_UN_NUMERO = new Set(["le", "du", "au", "des", "dès", "des", "jusqu'au", "art", "al", "n", "no", "n°", "nr", "p", "pp", "page", "pages", "ch", "chiffre", "let", "lettre", "cf", "vol", "fig", "chap", "chapitre", "point", "section", "ss", "§"]);
 
+const MOIS = /^\s+(janvier|f[ée]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[ée]cembre|januar|februar|m[äa]rz|april|juni|juli|august|oktober|dezember)\b/i;
+
 /**
  * La coupure après ce point est-elle une vraie fin de phrase ? Pas après une abréviation ni une initiale ; après un nombre,
  * seulement quand ce n'est ni une date ni un numéro (« ch. des Vignes 3. Nous », « … en 2026. Nous » se coupent ; « le 12. »,
  * « art. 12. », « n° 4. » non).
  */
-function finDePhrase(texte: string, point: number): boolean {
+function finDePhrase(texte: string, point: number, objet = false): boolean {
   if (texte[point] !== ".") return true;
   const avant = texte.slice(0, point);
   const mot = /([\p{L}\p{N}°]+)$/u.exec(avant)?.[1] ?? "";
   if (mot === "") return true;
   if (/^\p{N}+$/u.test(mot)) {
+    // Dans l'objet (une ligne courte) : un nombre suivi d'un point et d'une majuscule finit la phrase (« n° 4. Nous »,
+    // « du 12.11.2026. Nous », « art. 12. Nous »), sauf devant un mois (« du 12. Novembre »).
+    if (objet) return !MOIS.test(texte.slice(point + 1));
     const precedent = /([\p{L}\p{N}°§']+)\.?\s*$/u.exec(avant.slice(0, avant.length - mot.length))?.[1] ?? "";
     return precedent !== "" && !AVANT_UN_NUMERO.has(precedent.toLowerCase()) && !/^\p{N}+$/u.test(precedent);
   }
@@ -87,7 +92,7 @@ function coupureDeLObjet(subject: string): number | null {
   for (const m of subject.matchAll(FIN_DE_PHRASE_RE)) {
     const point = m.index + m[0].search(/[.!?]/);
     const suite = m.index + m[0].length;
-    if (point > apresObjet && suite < subject.length && finDePhrase(subject, point)) return suite;
+    if (point > apresObjet && suite < subject.length && finDePhrase(subject, point, true)) return suite;
   }
   return null;
 }
@@ -149,22 +154,15 @@ const MOTS_DOUTEUX = new Set([
   "association", "commune", "ville", "municipalite", "canton", "etat", "ppe", "copropriete", "syndic", "administration", "services", "groupe", "holding",
   "consortium", "cff", "sig", "bricolage",
 ]);
-// Prénoms courants : « M. Pierre » n'est pas un nom de famille (dans le doute, formule générique).
-const PRENOMS = new Set(
-  ("jean pierre paul jacques michel andre philippe alain daniel claude francois patrick nicolas olivier christophe laurent eric stephane " +
-    "thierry pascal david marc luc yves bernard gerard louis henri charles antoine julien thomas sebastien vincent frederic fabrice " +
-    "marie anne claire sophie isabelle catherine nathalie christine sandrine valerie sylvie martine francoise monique nicole " +
-    "brigitte chantal dominique elisabeth helene laura julie sarah emilie caroline florence pascale corinne")
-    .split(" "),
-);
 const PARTICULES = new Set(["de", "du", "des", "d", "della", "von", "van", "der"]);
 
 const motsDuNom = (n: string) => n.split(/\s+/).filter(Boolean);
 const enMajuscules = (mot: string) => {
+  // Des initiales (« J.-M. ») ne sont pas un nom en majuscules.
+  if (!/\p{L}{2,}/u.test(mot)) return false;
   const lettres = mot.replace(/[^\p{L}]/gu, "");
   return lettres.length >= 2 && lettres === lettres.toLocaleUpperCase("fr-CH") && lettres !== lettres.toLocaleLowerCase("fr-CH");
 };
-const estPrenom = (mot: string) => mot.split("-").every((p) => PRENOMS.has(net(p)) || /^\p{L}\.?$/u.test(p));
 const douteux = (mot: string, communes: ReadonlySet<string>) =>
   mot
     .split(/[-/]/)
@@ -173,9 +171,9 @@ const douteux = (mot: string, communes: ReadonlySet<string>) =>
 /**
  * La formule d'appel pour ce destinataire : « Monsieur Dupont, » ou « Madame Dupont, » seulement quand c'est sûr ; null sinon
  * (« Madame, Monsieur, » reste). La civilité : celle enregistrée (« monsieur » ou « madame »), qui prime, sinon celle en tête
- * du nom ; jamais deux civilités. Le nom : deux mots au plus hors particule ; un seul mot qui n'est ni tout en majuscules
- * (« M. BRICOLAGE »), ni un prénom (« M. Pierre »), ni une société ou une commune ; ou, avec un prénom, le seul mot tout en
- * majuscules (« M. Jean DUPONT » → « Monsieur DUPONT, »). Jamais avec une virgule, une parenthèse, « née », « veuve »,
+ * du nom ; jamais deux civilités. Le nom : deux mots au plus hors particule ; un prénom (ou une initiale) et le seul mot
+ * tout en majuscules (« M. Jean DUPONT » → « Monsieur DUPONT, ») ; un seul mot (« Dupont ») seulement avec la civilité saisie
+ * pour ce nom, et jamais tout en majuscules (« BRICOLAGE ») ni une société ou une commune. Jamais avec une virgule, une parenthèse, « née », « veuve »,
  * « c/o », « p.a. », un titre, une société, un couple ou la commune du chantier (communes).
  */
 export function formuleDAppel(nom: string | null | undefined, civilite?: string | null, communes: readonly string[] = []): string | null {
@@ -194,15 +192,16 @@ export function formuleDAppel(nom: string | null | undefined, civilite?: string 
   const pleins = mots.filter((m) => !PARTICULES.has(net(m)));
   if (pleins.length === 0 || pleins.length > 2) return null;
   if (pleins.length === 1) {
+    // Un seul mot : « M. Dupont » ne se distingue pas de « M. Kevin » ; seulement quand la civilité a été saisie pour ce nom.
     const [mot] = pleins;
-    if (!/\p{L}{2,}/u.test(mot) || enMajuscules(mot) || estPrenom(mot)) return null;
+    if (!enregistree || !/\p{L}{2,}/u.test(mot) || enMajuscules(mot)) return null;
     return `${civ} ${mots.join(" ")},`;
   }
-  // Deux mots : un prénom (ou une initiale) et un nom tout en majuscules.
+  // Deux mots : un prénom (ou une initiale) et le nom tout en majuscules (« M. Jean DUPONT »).
   const capitales = pleins.filter(enMajuscules);
   if (capitales.length !== 1) return null;
   const autre = pleins.find((m) => m !== capitales[0])!;
-  if (!estPrenom(autre) && !/^\p{Lu}[\p{Ll}-]+$/u.test(autre)) return null;
+  if (!/^\p{Lu}\p{Ll}+(-\p{Lu}\p{Ll}+)*$/u.test(autre) && !/^(\p{Lu}\.-?)+$/u.test(autre)) return null;
   // La particule qui précède le nom le suit (« M. Jean DE MONTMOLLIN » → « Monsieur DE MONTMOLLIN, »).
   const fin = mots.indexOf(capitales[0]);
   let debut = fin;
