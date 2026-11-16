@@ -85,6 +85,7 @@ export function EcranDevis({ devis, envoi, nouveau }: { devis: DevisServeur; env
   const [aFaireApres, setAFaireApres] = useState<null | (() => void)>(null);
   // L'avertissement rendu par le serveur (aConfirmer) ; sans lui, celui lu au chargement (devis.avertissement).
   const [texteAvertissement, setTexteAvertissement] = useState<string | null>(null);
+  const [tour, setTour] = useState(0);
   const [enCours, demarrer] = useTransition();
 
   const version = useRef(devis.version);
@@ -123,6 +124,15 @@ export function EcranDevis({ devis, envoi, nouveau }: { devis: DevisServeur; env
     fd.set("positions", JSON.stringify(a.positions));
     const r = await enregistrerLeDevis(devis.id, fd).catch(() => ({ error: "Pas de réseau : rien n'est perdu à l'écran, réessayez." }) as { error: string; version?: number });
     enVol.current = false;
+    // Le serveur demande d'abord (devis chez le client, corriger-envoye.ts) : la même feuille, puis le même enregistrement,
+    // confirmé.
+    if (r.error && /^Ce devis (est chez le client|a été remis au client)\./.test(r.error)) {
+      setEnregistrement({ sorte: "a_corriger", texte: "Pas encore enregistré : répondez d'abord à la question sur le devis envoyé." });
+      setTexteAvertissement(r.error);
+      // La réponse « Corriger » relance l'enregistrement par l'effet ci-dessous (un tour de plus), confirmé.
+      setAFaireApres(() => () => setTour((n) => n + 1));
+      return;
+    }
     if (r.error || r.version === undefined) {
       setEnregistrement({ sorte: "erreur", texte: r.error ?? "Enregistrement impossible. Réessayez." });
       return;
@@ -142,7 +152,7 @@ export function EcranDevis({ devis, envoi, nouveau }: { devis: DevisServeur; env
     if (a.photo === photo && !a.bloquant) return;
     const t = setTimeout(() => void sauver(), DELAI_ENREGISTREMENT);
     return () => clearTimeout(t);
-  }, [postes, client, titre, verrouille, sauver, photo]);
+  }, [postes, client, titre, verrouille, sauver, photo, tour]);
 
   // Ne pas quitter la page avec un changement pas encore parti.
   useEffect(() => {
@@ -249,7 +259,7 @@ export function EcranDevis({ devis, envoi, nouveau }: { devis: DevisServeur; env
     if (etat === "signe") return devis.acceptedAt ? `Signé le ${longDate(devis.acceptedAt)}${devis.acceptedName ? ` par ${devis.acceptedName}` : ""}.` : "Noté signé.";
     if (etat === "perdu") return devis.sentAt ? "Classé perdu." : "Abandonné : classé perdu.";
     if (envoi.enSuspens) return envoi.enSuspens.etat === "en_cours" ? "L'e-mail est en route." : "L'e-mail n'a pas été confirmé : est-il parti ?";
-    if (modifie) return "Corrigé depuis l'envoi : à renvoyer au client, son ancien lien ne vaut plus.";
+    if (modifie) return "Corrigé, pas encore renvoyé : l'ancien lien du client ne vaut plus. Renvoyez-le, il garde son numéro.";
     if (etat === "a_relancer") return `Envoyé le ${longDate(devis.sentAt)}, pas de réponse : à relancer.`;
     if (etat === "envoye") return `Envoyé le ${longDate(devis.sentAt)}${devis.viewCount > 0 ? ", ouvert par le client" : ""}.`;
     if (postes.length === 0) return "Pas encore de poste : ajoutez le premier.";
@@ -273,7 +283,7 @@ export function EcranDevis({ devis, envoi, nouveau }: { devis: DevisServeur; env
         </p>
         <div className="mt-2.5 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
           <Pastille ton={etat === "a_finir" || etat === "a_relancer" ? "presse" : etat === "perdu" ? "neutre" : "action"} icone={etat === "signe" ? Lock : undefined}>
-            {MOTS_ETAT[etat].un}
+            {modifie && etat === "a_finir" ? "Corrigé, à renvoyer" : MOTS_ETAT[etat].un}
           </Pastille>
           <span className="text-courant">{phrase}</span>
           {!verrouille && <IndicateurEnregistrement etat={enregistrement} onReessayer={() => void sauver()} />}
@@ -410,6 +420,7 @@ export function EcranDevis({ devis, envoi, nouveau }: { devis: DevisServeur; env
             </div>
             <ActionPrincipale
               etat={etat}
+              renvoyer={modifie}
               verrouille={verrouille}
               enCours={enCours || abandon.enCours}
               enregistrement={enregistrement.sorte === "en_cours"}
@@ -647,6 +658,7 @@ function LignePoste({ poste, rang, verrouille, onOuvrir }: { poste: Poste; rang:
 /** Le bouton de la barre : envoyer (étape 4 : sur cette page), sinon le geste de l'état. */
 function ActionPrincipale({
   etat,
+  renvoyer,
   verrouille,
   enCours,
   enregistrement,
@@ -657,6 +669,8 @@ function ActionPrincipale({
   copier,
 }: {
   etat: EtatDevis;
+  /** Corrigé depuis l'envoi : il repart au client, avec le même numéro. */
+  renvoyer: boolean;
   verrouille: boolean;
   enCours: boolean;
   enregistrement: boolean;
@@ -684,7 +698,7 @@ function ActionPrincipale({
     if (verrouille) return null;
     return (
       <Bouton enCours={enCours || enregistrement} onClick={envoyer} className="px-[18px]">
-        Envoyer au client
+        {renvoyer ? "Renvoyer au client" : "Envoyer au client"}
       </Bouton>
     );
   }

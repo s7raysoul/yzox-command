@@ -55,7 +55,7 @@ export function etatLigneDevis(l: LigneDevis, jour: string): { texte: string; to
       case "envoi_non_confirme":
         return { texte: "Est-il parti ? À confirmer", ton: "presse" };
       case "a_renvoyer":
-        return { texte: "Corrigé : à renvoyer au client", ton: "presse" };
+        return { texte: "Corrigé, pas encore renvoyé", ton: "presse" };
       case "prix_manquant":
         return { texte: `${l.prixManquants} prix à compléter`, ton: "presse" };
       default:
