@@ -310,9 +310,9 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
           />
         </header>
 
-        {/* Le sélecteur : au téléphone et sur ordinateur moyen, toujours ; sur ordinateur large, seulement hors des étapes (les
-            colonnes portent déjà les nombres). */}
-        <div className={cn("flex flex-col gap-3 lg:max-w-[760px]", !autre && "xl:hidden")}>
+        {/* Le sélecteur des étapes, partout : sur ordinateur large aussi, en bandeau compact au-dessus de la liste Nouveau pleine
+            largeur ou du tableau de Gardé à Signé (ergonome, 16.11.2026). */}
+        <div className="flex flex-col gap-3 lg:max-w-[760px]">
           {/* py-1! : la carte a py-2 d'office ; ici, plus serrée (de la place pour deux lignes de liste au téléphone). */}
           <Carte as="div" className="py-1!">
             <RailChantiers
@@ -373,10 +373,12 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
           />
         ) : (
           <>
-            <div className="flex flex-col gap-3.5 lg:max-w-[760px] lg:gap-5 xl:hidden">
+            {/* Nouveau : la même liste partout, pleine largeur sur ordinateur large (une rangée par avis). Gardé à Signé : la liste de
+                l'étape jusqu'à l'ordinateur moyen, le tableau de ces quatre étapes sur ordinateur large. */}
+            <div className={cn("flex flex-col gap-3.5 lg:max-w-[760px] lg:gap-5", etape === "nouveau" ? "xl:max-w-none" : "xl:hidden")}>
               <ListeEtape etape={etape} jour={jour} page={page} suite={suiteNouveau} envois={envois} entreprisesDesLettres={entreprisesDesLettres} />
             </div>
-            <Tableau jour={jour} page={page} suite={suiteNouveau} choisie={etapeDemandee ? indexEtape : undefined} envois={envois} entreprisesDesLettres={entreprisesDesLettres} />
+            {etape !== "nouveau" && <Tableau jour={jour} page={page} suite={suiteNouveau} choisie={indexEtape} envois={envois} entreprisesDesLettres={entreprisesDesLettres} />}
           </>
         )}
       </div>
@@ -540,6 +542,7 @@ function Tableau({ jour, page, suite, choisie, envois, entreprisesDesLettres }: 
       className="hidden xl:block"
       defile
       egales
+      sansNouveau
       choisie={choisie}
       colonnes={[
         {

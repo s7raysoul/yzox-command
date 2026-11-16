@@ -303,7 +303,7 @@ export function ListeNouveau({
   return (
     // Au téléphone, la carte commence plus près de son titre : deux lignes de liste visibles sans défiler (390 × 844).
     <Carte id="liste-nouveau" titre="Nouveau" compteur={compte} className="max-lg:pt-1! scroll-mt-4">
-      <LignesADecider jour={jour} lignes={lignes} max="toutes" liste="trier" avecDelai={false} groupes="note" parNote={parNote} depuis="chantiers:nouveau" />
+      <LignesADecider jour={jour} lignes={lignes} max="toutes" liste="trier" avecDelai={false} groupes="note" parNote={parNote} depuis="chantiers:nouveau" rangee />
       {suite && (
         <LienCarte href={suite.href} replace scroll={false} onClick={suite.repli ? poserRepli : undefined}>
           {texteSuiteNouveau(suite.reste, true)}

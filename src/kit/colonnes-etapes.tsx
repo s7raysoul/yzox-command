@@ -26,9 +26,12 @@ export function ColonnesEtapes({
   defile = false,
   egales = false,
   choisie,
+  sansNouveau = false,
   className,
 }: {
   colonnes: readonly [Colonne, Colonne, Colonne, Colonne, Colonne];
+  /** Sans la colonne Nouveau (page Chantiers, ordinateur large : Nouveau a sa liste pleine largeur, le tableau ne montre que Gardé à Signé). */
+  sansNouveau?: boolean;
   defile?: boolean;
   /** Colonnes de largeurs proches (150 px au moins ; Nouveau et Gardés un peu plus larges ; sans défiler dès 1280 px d'écran) : la page Chantiers, où chaque étape peut être pleine. */
   egales?: boolean;
@@ -38,8 +41,9 @@ export function ColonnesEtapes({
   return (
     // Région focalisable : au clavier, les flèches font défiler le tableau quand il dépasse.
     <div role="region" aria-label="Chantiers par étape" tabIndex={0} className={cn("-mx-1 overflow-x-auto px-1 pb-2", className)}>
-    <div className="grid min-h-0 gap-3.5" style={{ gridTemplateColumns: pistes(colonnes, egales) }}>
+    <div className="grid min-h-0 gap-3.5" style={{ gridTemplateColumns: pistes(colonnes, egales, sansNouveau) }}>
       {ETAPES.map((etape, i) => {
+        if (sansNouveau && i === 0) return null;
         const colonne = colonnes[i];
         const Icone = etape.icone;
         // Lot 13 : une colonne vide se réduit à son titre et à son nombre ; la place va aux colonnes remplies (Nouveau d'abord).
@@ -93,9 +97,11 @@ const REDUITE = "minmax(128px,128px)";
  * Les largeurs des cinq colonnes. Remplies : celles de la maquette (Nouveau et Gardés plus larges ; egales : Nouveau prend la
  * place, les autres ont des largeurs proches, sans défiler dès 1280 px d'écran). Vides : réduites (REDUITE), et la place libérée revient aux colonnes remplies.
  */
-export function pistes(colonnes: readonly Colonne[], egales: boolean): string {
+export function pistes(colonnes: readonly Colonne[], egales: boolean, sansNouveau = false): string {
   const pleines = egales
     ? ["minmax(246px,2fr)", "minmax(230px,1.2fr)", "minmax(150px,1fr)", "minmax(150px,1fr)", "minmax(150px,1fr)"]
     : ["minmax(252px,1.55fr)", "minmax(180px,1.15fr)", "minmax(150px,.75fr)", "minmax(170px,1fr)", "minmax(150px,.75fr)"];
-  return colonnes.map((c, i) => (c.contenu ? pleines[i] : REDUITE)).join(" ");
+  return colonnes
+    .flatMap((c, i) => (sansNouveau && i === 0 ? [] : [c.contenu ? (sansNouveau ? "minmax(200px,1fr)" : pleines[i]) : REDUITE]))
+    .join(" ");
 }

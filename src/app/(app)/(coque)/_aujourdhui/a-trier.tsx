@@ -75,6 +75,7 @@ export function LignesADecider({
   depuis = "accueil",
   groupes = "echeance",
   parNote = null,
+  rangee = false,
 }: {
   jour: string;
   lignes: LigneChantier[];
@@ -90,6 +91,8 @@ export function LignesADecider({
   surTuile?: boolean;
   /** D'où l'on ouvre la page du chantier (son retour y mène) : « accueil », ou la liste « chantiers:nouveau ». */
   depuis?: string;
+  /** Ordinateur large : chaque ligne en une rangée (liste Nouveau pleine largeur). */
+  rangee?: boolean;
 }) {
   const { affichees, garder, ecarter, nomsLigne, cochees, erreurDe, idChoisie, decidable } = useDecisions();
   const lienEntreprise = useEntrepriseDuLien();
@@ -153,6 +156,7 @@ export function LignesADecider({
         // Toutes les entreprises ont déjà décidé : pas de ✕ ✓ (jamais un écart qui remplacerait leurs décisions).
         sansGeste={!enPlace && !decidable(ligne) ? "Toutes ont décidé" : null}
         surTuile={surTuile}
+        rangee={rangee}
         className={surTuile ? "rounded-tuile bg-carte-2 px-3" : undefined}
       />
     );
