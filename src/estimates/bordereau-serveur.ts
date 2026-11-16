@@ -21,7 +21,7 @@ import { lectureDuChiffrage, type EstimatePosition, type LectureBordereau } from
 import { lireBordereau } from "./lecture";
 import { remplirBordereau, type BordereauRempli } from "./remplir";
 import { OFFRE_DEPOSEE_CHIFFRAGE, offreDeposee } from "./run";
-import { SANS_LISTE_DE_PRIX, dateDuChiffrageReussi, etatDuChiffrage, lireDelaiDuChiffrage, texteDuDernierEchec, type EtatDuChiffrage } from "./reservation";
+import { SANS_LISTE_DE_PRIX, dateDuChiffrageReussi, echecDuChiffrage, type EchecDuChiffrage, etatDuChiffrage, lireDelaiDuChiffrage, texteDuDernierEchec, type EtatDuChiffrage } from "./reservation";
 import { LECTURE_IMPOSSIBLE, SERIES_BUCKET, chiffrerLesOffres, choisirLaSerie, lireSeriesEtChoix, serieRetenuePour, type Lancement } from "./series";
 
 // Le bordereau côté serveur (lot 4) : l'aperçu d'un chiffrage, la réponse du patron feuille par feuille, gardée avec le
@@ -138,6 +138,8 @@ export type EtatDuBordereau = {
   serieChiffree: { id: string; nom: string; deposeeLe: string | null; chiffreeLe: string | null } | null;
   serieRetenue: { id: string; nom: string } | null;
   autreSerie: string | null;
+  /** Tour 13, 2 : l'échec du dernier chiffrage, dit une fois, relançable ou non (et ce qu'il faut faire à la place) ; null sinon. */
+  echec: EchecDuChiffrage | null;
   /** Tour 13, 1 : l'entreprise n'a aucune liste de prix (tous les postes sans prix, à taper dans l'offre) : la phrase ; sinon null. */
   sansListeDePrix: string | null;
 };
@@ -180,6 +182,7 @@ async function etatDuBordereau(admin: Client, c: ChiffrageLu): Promise<EtatDuBor
     serieChiffree,
     serieRetenue,
     autreSerie,
+    echec: echecDuChiffrage({ status: c.status, error: c.error ?? null, file_name: c.file_name ?? null, serie: chiffree?.name ?? null }),
     sansListeDePrix: prix === 0 ? SANS_LISTE_DE_PRIX : null,
   };
 }

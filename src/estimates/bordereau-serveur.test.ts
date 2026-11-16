@@ -270,6 +270,7 @@ test("S-3 : après un échec sur une autre série choisie, l'aperçu et le compt
     serieChiffree: { id: "s1", nom: "Série (Essai).xlsx", deposeeLe: "2026-11-16T08:00:00.000Z", chiffreeLe: (estimate.lecture as { lue_le: string }).lue_le },
     serieRetenue: { id: "s1", nom: "Série (Essai).xlsx" },
     autreSerie: null,
+    echec: null,
     sansListeDePrix: null,
   });
   assert.equal((await reponseDuBordereau({ connecte: true, supabase: client, admin: client, estimateId: ID, lu: jetonLu(estimate) })).status, 200);

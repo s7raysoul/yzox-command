@@ -446,3 +446,33 @@ test("point 1 : un dépôt pour une entreprise sans offre est refusé avant d'ê
   Object.assign(client, { rpc });
   assert.deepEqual(await choisirLaSerie(admin, P, null, "c9"), {}, "retirer passe toujours, même sans offre");
 });
+
+test("tour 13, 2 : l'échec dit une fois, sans double point, et s'il peut réussir à la relance ; sinon ce qu'il faut faire", async () => {
+  const { echecDuChiffrage } = await import("./reservation");
+  // Une relance peut réussir : le service d'IA, l'enregistrement, le départ de la tâche.
+  for (const error of ["Erreur du service d'IA (529) : réessayez.", "Enregistrement du chiffrage impossible.", "Le chiffrage n'a pas pu démarrer : réessayez.", "Échec du rapprochement."]) {
+    const r = echecDuChiffrage({ status: "error", error });
+    assert.equal(r?.relancable, true, error);
+    assert.ok(!/\.\./.test(r!.phrase) && r!.phrase.split("échoué").length === 2, r!.phrase);
+  }
+  // Une relance échouerait encore : la phrase de ce qu'il faut faire.
+  for (const [error, aFaire] of [
+    ["Aucune position avec une quantité dans ce fichier : vérifiez les colonnes « Désignation » et « Quantité ».", "Déposez une série de prix qui a les colonnes « Désignation » et « Quantité »."],
+    ["Le fichier dépasse 20 Mo.", "Déposez un fichier plus léger (20 Mo au plus)."],
+    ["Fichier introuvable : déposez-le à nouveau.", "Déposez de nouveau la série de prix."],
+    ["Série de prix introuvable : déposez-la à nouveau.", "Déposez de nouveau la série de prix."],
+    ["Fichier Excel illisible : enregistrez-le de nouveau.", "Déposez la série de prix au format Excel (.xlsx), lisible."],
+    ["L'offre est déposée : son chiffrage ne se modifie plus.", "L'offre est déposée : son chiffrage ne se change plus."],
+  ] as const) {
+    const r = echecDuChiffrage({ status: "error", error });
+    assert.deepEqual([r?.relancable, r?.aFaire], [false, aFaire], error);
+    assert.equal(r?.phrase, `Le chiffrage a échoué : ${error.replace(/[ .]+$/, "")}.`, "une seule phrase, un seul point");
+  }
+  // Un chiffrage resté « terminé » : la phrase de la base, une fois.
+  assert.deepEqual(echecDuChiffrage({ status: "done", error: "Le fichier dépasse 20 Mo.", serie: "S (Essai).xlsx" }), {
+    phrase: "Le dernier chiffrage a échoué : Le fichier dépasse 20 Mo. Le chiffrage affiché est celui de « S (Essai).xlsx ».",
+    relancable: false,
+    aFaire: "Déposez un fichier plus léger (20 Mo au plus).",
+  });
+  assert.equal(echecDuChiffrage({ status: "done", error: null }), null);
+});
