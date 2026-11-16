@@ -25,18 +25,18 @@ function revaliderLettres() {
 
 /**
  * La carte de l'entreprise : enregistre les champs reçus (raison sociale, adresse, « NPA localité », téléphone, e-mail,
- * signataire et sa fonction ; absents : inchangés ; vides : effacés), en option les mêmes signataire, fonction et téléphone pour
- * toutes les entreprises actives, puis les reporte dans les lettres en préparation. Rend ce qui manque encore par entreprise ;
+ * signataire et sa fonction ; absents : inchangés ; vides : effacés), pour cette entreprise seule (chaque entreprise a sa
+ * propre carte), puis les reporte dans ses lettres en préparation. Rend ce qui manque encore par entreprise ;
  * avec lettreOuverte, aussi ce qui vient d'être repris dans cette lettre (reprisDansLaLettre) et toute sa trace.
  */
 export async function enregistrerCarteEntreprise(
   companyId: string,
   saisie: SaisieCarte,
-  options?: { memePourToutes?: boolean; /** La lettre ouverte à l'écran : rend aussi reprisDansLaLettre et traceDeLaLettre. */ lettreOuverte?: string },
+  options?: { /** La lettre ouverte à l'écran : rend aussi reprisDansLaLettre et traceDeLaLettre. */ lettreOuverte?: string },
 ): Promise<CarteEnregistree> {
   const { supabase } = await requireUser();
   const lettreOuverte = typeof options?.lettreOuverte === "string" && UUID_RE.test(options.lettreOuverte) ? options.lettreOuverte : undefined;
-  const r = await enregistrerCarte(supabase, companyId, saisie, { memePourToutes: options?.memePourToutes === true, lettreOuverte });
+  const r = await enregistrerCarte(supabase, companyId, saisie, { lettreOuverte });
   if (!r.error) revaliderLettres();
   return r;
 }
