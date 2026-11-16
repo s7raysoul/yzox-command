@@ -116,28 +116,45 @@ test("carte vide : rien n'est repris, le contenu est rendu tel quel ; un champ v
   assert.match(sansEmail.content.email_body, /par e-mail à \[à compléter : e-mail\]\./);
 });
 
-test("quel trou demande la carte : seulement ce que la base relie ; dans le doute, le trou reste", () => {
+test("quel trou demande la carte : la base relie, et hors de la signature il faut un signe positif juste avant ; jamais dans l'objet", () => {
   type T = Parameters<typeof champCarteDuTrou>[0];
-  const t = (champ_fiche: T["champ_fiche"], extra: Partial<T> = {}) => champCarteDuTrou({ champ_fiche, contexte: "", zone: "corps", ...extra });
-  // Relié par la base : repris.
-  assert.equal(t("raison_sociale", { libelle: "Raison sociale" }), "raison_sociale");
-  assert.equal(t("telephone", { contexte: "Vous pouvez nous joindre au " }), "telephone");
-  assert.equal(t("email", { contexte: "ou écrivez-nous à l'adresse " }), "email", "« l'adresse » après « écrire » : l'e-mail (la base)");
-  assert.equal(t("adresse", { libelle: "adresse", zone: "signature" }), "adresse");
-  assert.equal(t("localite", { libelle: "ville", zone: "signature" }), "localite");
-  // Pas relié par la base : jamais, quel que soit le libellé (« adresse », « ville » du chantier dans le corps).
-  for (const libelle of ["adresse", "ville", "localité", "numéro postal", "fonction", "raison sociale", "corps de métier", "effectif engagé"]) {
-    assert.equal(t(null, { libelle }), null, libelle);
-    assert.equal(t(null, { libelle, zone: "signature" }), null, `${libelle} (signature)`);
+  const t = (champ_fiche: T["champ_fiche"], avant: string, zone: T["zone"] = "corps") => champCarteDuTrou({ champ_fiche, zone }, avant);
+  // Les exemples du relecteur (16.11.2026) : tous restent à compléter.
+  for (const [champ, avant, zone] of [
+    ["localite", "Objet : Mise à l'enquête n° 45 à ", "objet"],
+    ["localite", "Mise à l'enquête à ", "objet"],
+    ["localite", "Madame, Monsieur,\n\nNous avons vu la mise à l'enquête de votre villa à ", "corps"],
+    ["localite", "Nous avons vu le dossier. Les travaux à ", "corps"],
+    ["localite", "Merci. Rendez-vous sur place à ", "corps"],
+    ["localite", "Le chantier de votre maison, rue du Lac 12, à ", "corps"],
+    ["localite", "Votre immeuble de ", "corps"],
+    ["localite", "Le projet sis à [à compléter : adresse], commune de ", "corps"],
+    ["telephone", "Pour joindre le maître d'ouvrage, M. Dupont, au ", "corps"],
+    ["telephone", "Pour joindre le maître d'ouvrage au ", "corps"],
+    ["telephone", "Rendez-vous avec votre ingénieur, joignable au ", "corps"],
+    ["telephone", "Vous pouvez nous joindre au ", "objet"],
+    ["raison_sociale", "L'entreprise ", "corps"],
+    ["adresse", "Le terrain sis ", "corps"],
+    ["fonction", "Notre directeur, ", "corps"],
+  ] as const) {
+    assert.equal(t(champ, avant, zone), null, avant);
   }
-  assert.equal(t(null), null);
-  // Filet plus étroit que la base, hors de la signature : ce qui précède parle du chantier ou d'un tiers.
-  assert.equal(t("telephone", { contexte: "Téléphone de l'architecte : " }), null);
-  assert.equal(t("localite", { libelle: "localité", contexte: "la parcelle située à " }), null);
-  assert.equal(t("raison_sociale", { libelle: "raison sociale", contexte: "au nom du maître d'ouvrage, " }), null);
-  assert.equal(t("adresse", { contexte: "le projet situé à l'adresse " }), null);
-  // Dans la signature, la base relie sans crainte.
-  assert.equal(t("telephone", { contexte: "Tél. : ", zone: "signature" }), "telephone");
+  // À remplir : la phrase parle de l'entreprise.
+  assert.equal(t("localite", "Madame, Monsieur,\n\nNotre entreprise, basée à "), "localite");
+  assert.equal(t("localite", "Nous sommes [à compléter : raison sociale], entreprise de construction basée à "), "localite");
+  assert.equal(t("telephone", "Vous pouvez nous joindre au "), "telephone");
+  assert.equal(t("email", "Vous pouvez nous joindre au [à compléter : téléphone] ou par e-mail à "), "email");
+  assert.equal(t("telephone", "Merci. Pour toute question : "), "telephone");
+  assert.equal(t("email", "Pour toute question : [à compléter : téléphone], "), "email");
+  assert.equal(t("raison_sociale", "Nous sommes "), "raison_sociale");
+  assert.equal(t("signataire", "Merci. Votre interlocuteur : "), "signataire");
+  // Dans la signature, le lien de la base suffit ; sans lien, jamais.
+  assert.equal(t("adresse", "Veuillez agréer nos salutations.\n", "signature"), "adresse");
+  assert.equal(t("fonction", "Veuillez agréer nos salutations.\nJean Martin\n", "signature"), "fonction");
+  assert.equal(t(null, "Vous pouvez nous joindre au "), null);
+  assert.equal(t(null, "Cordialement,\n", "signature"), null);
+  // Le contexte de la base sert quand le texte manque.
+  assert.equal(champCarteDuTrou({ champ_fiche: "telephone", zone: "corps", contexte: "Vous pouvez nous joindre au " }), "telephone");
 });
 
 test("seules les lettres pas parties se complètent : ni partie, ni en cours d'envoi, ni postée, ni au courrier à poster", () => {
@@ -311,4 +328,39 @@ test("trace lue sans confiance ; sans doublon ; le message après l'enregistreme
   assert.deepEqual(texteLettresCompletees("1", "1"), { tone: "success", texte: "Fiche enregistrée. 1 information reprise dans 1 lettre en préparation." });
   assert.equal(texteLettresCompletees("erreur", undefined)?.tone, "warning");
   for (const [n, k] of [[undefined, undefined], ["0", "0"], ["2", "5"], ["abc", "1"], ["-1", "1"], ["1.5", "1"]]) assert.equal(texteLettresCompletees(n, k), null);
+});
+
+test("qui est basé, à qui est le numéro : seulement l'entreprise elle-même (relecture du 16.11.2026, filet2)", () => {
+  type T = Parameters<typeof champCarteDuTrou>[0];
+  const t = (champ_fiche: T["champ_fiche"], avant: string, noms: string[] = []) => champCarteDuTrou({ champ_fiche, zone: "corps" }, avant, noms);
+  for (const [champ, avant] of [
+    ["localite", "Notre client, basé à "],
+    ["localite", "Votre fournisseur actuel, établi à "],
+    ["localite", "Notre partenaire carreleur, installé à "],
+    ["localite", "Le sous-traitant retenu, basé à "],
+    ["localite", "Notre bureau d'études partenaire, situé à "],
+    ["localite", "Votre gérant, M. Favre, est basé à "],
+    ["localite", "La société mère, basée à "],
+    ["localite", "Notre entreprise a visité votre villa à "],
+    ["email", "Pourriez-vous nous communiquer votre e-mail : "],
+    ["email", "Merci de nous transmettre le courriel de M. Rossier : "],
+    ["telephone", "Votre voisin souhaite nous joindre au "],
+    ["telephone", "Votre locataire peut nous appeler au "],
+    ["telephone", "Vous pouvez nous joindre sur le chantier au "],
+    ["telephone", "Pour toute question : l'architecte au "],
+    ["telephone", "Pour toute question concernant votre dossier, votre notaire au "],
+    ["raison_sociale", "Votre concurrent et nous sommes "],
+  ] as const) {
+    assert.equal(t(champ, avant), null, avant);
+  }
+  assert.equal(t("localite", "Notre entreprise, basée à "), "localite");
+  assert.equal(t("localite", "Notre entreprise est basée à "), "localite");
+  assert.equal(t("localite", "Nous sommes basés à "), "localite");
+  assert.equal(t("localite", "Nous sommes [à compléter : raison sociale], entreprise de construction basée à "), "localite");
+  assert.equal(t("localite", "Nous sommes [Essai] Lettres SA, entreprise de carrelage établie à ", ["[Essai] Lettres SA"]), "localite");
+  assert.equal(t("localite", "[Essai] Lettres SA, basée à ", ["[Essai] Lettres SA"]), "localite");
+  assert.equal(t("localite", "[Essai] Autre SA, basée à ", ["[Essai] Lettres SA"]), null, "une autre entreprise");
+  assert.equal(t("telephone", "Merci de nous indiquer votre numéro, nous vous appellerons. Notre numéro : "), "telephone");
+  assert.equal(t("telephone", "Pour toute question : "), "telephone");
+  assert.equal(t("signataire", "Votre interlocuteur : "), "signataire");
 });

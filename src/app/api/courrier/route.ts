@@ -44,7 +44,7 @@ export async function GET(request: NextRequest) {
     const company = lettre.company;
     const path = company.logo_path ?? "";
     if (!logos.has(path)) logos.set(path, loadLogo(supabase, company.logo_path));
-    letters.push(letterDocument(company, { name: lettre.name, address: lettre.address, civilite: lettre.civilite }, lettre.texte, await logos.get(path)!, now));
+    letters.push(letterDocument(company, { name: lettre.name, address: lettre.address, civilite: lettre.civilite, communes: lettre.communes }, lettre.texte, await logos.get(path)!, now));
   }
   if (letters.length === 0 && choisies.refusees.length > 0) {
     return NextResponse.json({ error: `Aucune lettre à imprimer : ${choisies.refusees[0].raison}` }, { status: 409 });

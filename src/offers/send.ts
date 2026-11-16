@@ -7,7 +7,8 @@ import { outgoingEmail } from "./emails";
 import { draftBlockers, type DraftBlocker, type ReadinessRow } from "./readiness";
 import { ENVOI_EN_COURS, envoiEnSuspens, etatEnvoi } from "./texte-envoi";
 import { PAS_PAR_EMAIL } from "./canal";
-import { relanceChoisie, relanceProposee } from "./relance";
+import { CROCHET_RESTANT, crochetsRestants } from "./crochets";
+import { dateEncorePrevue, relanceChoisie, relanceProposee } from "./relance";
 
 export { ENVOI_EN_COURS, envoiNonConfirme, etatEnvoi, TEXTE_NON_CONFIRME } from "./texte-envoi";
 
@@ -72,8 +73,10 @@ export async function draftSendBlocker(supabase: SupabaseClient<Database>, draft
     return null;
   }
   // Aucune ligne : le brouillon n'est plus ouvert (draft_readiness ne lit que « brouillon » et « prêt »).
-  const { data: draft } = await supabase.from("offer_drafts").select("status").eq("id", draftId).maybeSingle();
+  // Une offre déposée (offre_deposer) n'y est plus non plus : elle n'est pas écartée.
+  const { data: draft } = await supabase.from("offer_drafts").select("status, depose_le").eq("id", draftId).maybeSingle();
   if (!draft) return "Brouillon introuvable.";
+  if (draft.depose_le) return "Cette offre est déposée.";
   return draft.status === "envoye" ? "Ce brouillon est déjà parti." : "Ce brouillon a été écarté.";
 }
 
@@ -97,7 +100,9 @@ async function recordSent(
   const now = new Date().toISOString();
   const envoyeLe = typeof mode === "object" && "reserveLe" in mode ? mode.reserveLe : now;
   // La date choisie par le patron au moment de l'envoi, sinon celle déjà posée, sinon la date proposée (src/offers/relance.ts).
-  const nextActionOn = relance.choisie ?? draft.next_action_on ?? relance.proposee;
+  // Une date déjà prévue mais passée ne compte plus (dateEncorePrevue).
+  const prevue = dateEncorePrevue(draft.next_action_on);
+  const nextActionOn = relance.choisie ?? prevue ?? relance.proposee;
   const update = supabase
     .from("offer_drafts")
     .update({
@@ -105,7 +110,7 @@ async function recordSent(
       sent_at: envoyeLe,
       send_error: null,
       ...(draft.outcome ? {} : { outcome: "en_attente", outcome_updated_at: now }),
-      ...(draft.next_action_on && !relance.choisie ? {} : { next_action_on: nextActionOn }),
+      ...(prevue && !relance.choisie ? {} : { next_action_on: nextActionOn }),
     })
     .eq("id", draftId);
   const filtre =
@@ -171,6 +176,8 @@ export async function sendSavedDraft(
 
   const email = outgoingEmail(draft.kind as OfferKind, draft.content as unknown as OfferContent, draft.projects, draft.companies);
   if (!email) return { error: "Aucune question à envoyer." };
+  // Refus de dernier recours : un crochet resté dans ce qui part exactement (objet, texte, signature), quoi qu'en dise la base.
+  if (crochetsRestants(email.subject, email.text).length > 0) return { error: CROCHET_RESTANT };
 
   const reserveLe = new Date().toISOString();
   // L'état lu au départ, gardé à part : la réservation ne prend que si l'offre l'a encore (statut ET date d'envoi, nulle ou
@@ -249,6 +256,8 @@ export async function sendSavedDraft(
       console.error("Envoi d'une offre : renvoi impossible, le premier envoi reste non confirmé", { draftId });
       return { error: `Envoi impossible : ${message}. L'offre reste « Envoi non confirmé » : vérifiez la copie dans votre boîte avant de réessayer.` };
     }
+    // L'adresse refusée par le serveur (src/mail/send.ts) : la phrase telle quelle, la lettre n'est pas partie.
+    if ((e as { adresseRefusee?: unknown }).adresseRefusee === true) return { error: message };
     return { error: `Envoi impossible : ${message}` };
   }
   const noteLe = await recordSent(supabase, draftId, draft, { apresEnvoi: reserveLe }, { proposee: relanceProposee("app", draft.projects), choisie: choisie.date });

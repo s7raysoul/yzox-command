@@ -52,7 +52,7 @@ const lettre = (extra: Record<string, unknown> = {}) => ({ id: "d1", kind: "pris
 
 test("correction : écrite sur une lettre en préparation ; au courrier, la lettre en sort ; partie, refusée ; une offre ne change que son e-mail", async () => {
   const a = fauxClient(lettre());
-  assert.deepEqual(await corrigerDestinataire(a.client, "d1", { nom: "[Essai] Autre nom" }), { message: "Destinataire corrigé." });
+  assert.deepEqual(await corrigerDestinataire(a.client, "d1", { nom: "[Essai] Autre nom" }), { message: "Destinataire corrigé.", formule: "Madame, Monsieur," });
   assert.deepEqual(a.ecrits, [{ recipient_name: "[Essai] Autre nom" }]);
   const c = fauxClient(lettre({ status: "pret" }));
   const r = await corrigerDestinataire(c.client, "d1", { adresse: "[Essai] Chemin 2, 1630 Bulle" });
@@ -70,14 +70,41 @@ test("correction : tout changement de façon de partir repasse la lettre en brou
   // Prête par e-mail, passée à la poste : brouillon (jamais au courrier à poster sans « Mettre à la poste »).
   const e = fauxClient(lettre({ status: "pret", channel: "email", recipient_email: "a@example.invalid" }));
   const r = await corrigerDestinataire(e.client, "d1", { canal: "courrier" });
-  assert.deepEqual(e.ecrits, [{ channel: "courrier", status: "brouillon" }]);
+  assert.deepEqual(e.ecrits, [{ channel: "courrier", status: "brouillon", ouverte_messagerie_le: null }], "la marque « ouverte dans la messagerie » tombe");
   assert.match(r.message ?? "", /de nouveau un brouillon/);
   // Brouillon par la poste, passé au téléphone : brouillon.
   const t = fauxClient(lettre({ recipient_phone: "026 000 00 00" }));
   await corrigerDestinataire(t.client, "d1", { canal: "telephone" });
-  assert.deepEqual(t.ecrits, [{ channel: "telephone", status: "brouillon" }]);
+  assert.deepEqual(t.ecrits, [{ channel: "telephone", status: "brouillon", ouverte_messagerie_le: null }]);
   // Prête par e-mail, l'adresse e-mail corrigée sans changer de canal : reste prête.
   const m = fauxClient(lettre({ status: "pret", channel: "email", recipient_email: "a@example.invalid" }));
-  assert.deepEqual(await corrigerDestinataire(m.client, "d1", { email: "b@example.invalid", canal: "email" }), { message: "Destinataire corrigé." });
-  assert.deepEqual(m.ecrits, [{ recipient_email: "b@example.invalid", channel: "email" }]);
+  assert.deepEqual(await corrigerDestinataire(m.client, "d1", { email: "b@example.invalid", canal: "email" }), { message: "Destinataire corrigé.", formule: "Madame, Monsieur," });
+  assert.deepEqual(m.ecrits, [{ recipient_email: "b@example.invalid", channel: "email", ouverte_messagerie_le: null }], "l'adresse change : la marque « ouverte dans la messagerie » tombe");
+  // Même adresse, même canal : la marque reste.
+  const meme = fauxClient(lettre({ status: "pret", channel: "email", recipient_email: "b@example.invalid" }));
+  await corrigerDestinataire(meme.client, "d1", { email: "b@example.invalid", nom: "[Essai] Autre" });
+  assert.equal("ouverte_messagerie_le" in meme.ecrits[0], false);
+});
+
+test("civilité : « monsieur », « madame » ou vide ; un nom corrigé sans civilité l'efface ; la formule calculée est rendue ; jamais pour une offre", async () => {
+  const a = fauxClient(lettre({ recipient_name: "Dupont" }));
+  assert.deepEqual(await corrigerDestinataire(a.client, "d1", { civilite: "Madame" }), { message: "Destinataire corrigé.", formule: "Madame Dupont," });
+  assert.deepEqual(a.ecrits, [{ recipient_civilite: "madame" }]);
+  // Effacée (vide ou null) : la formule générique.
+  assert.deepEqual((await corrigerDestinataire(a.client, "d1", { civilite: "" })).formule, "Madame, Monsieur,");
+  assert.equal(a.ecrits[1].recipient_civilite, null);
+  // Valeur inconnue : refusée, sans la répéter.
+  const r = await corrigerDestinataire(a.client, "d1", { civilite: "Maître" });
+  assert.deepEqual(r, { error: "Civilité : « Monsieur », « Madame », ou rien." });
+  assert.equal(a.ecrits.length, 2);
+  // Un nom corrigé sans civilité : celle de l'ancien nom tombe.
+  const b = fauxClient(lettre({ recipient_name: "Dupont", recipient_civilite: "monsieur" }));
+  assert.deepEqual(await corrigerDestinataire(b.client, "d1", { nom: "[Essai] Bureau Rochat" }), { message: "Destinataire corrigé.", formule: "Madame, Monsieur," });
+  assert.deepEqual(b.ecrits, [{ recipient_name: "[Essai] Bureau Rochat", recipient_civilite: null }]);
+  // Le nom et la civilité ensemble.
+  const c = fauxClient(lettre({ recipient_name: "Dupont", recipient_civilite: "monsieur" }));
+  assert.equal((await corrigerDestinataire(c.client, "d1", { nom: "Rochat", civilite: "madame" })).formule, "Madame Rochat,");
+  // Une offre : seule l'adresse e-mail se corrige.
+  const o = fauxClient(lettre({ kind: "offre", channel: null }));
+  assert.deepEqual(await corrigerDestinataire(o.client, "d1", { civilite: "madame" }), { error: "Pour une offre, seule l'adresse e-mail de l'adjudicateur se corrige." });
 });

@@ -36,22 +36,50 @@ export function auJourOuvrable(jour: string): string {
   return j === 6 ? addDays(jour, 2) : j === 0 ? addDays(jour, 1) : jour;
 }
 
+/** La date de relance proposée, et la fin de l'enquête (ou du délai d'offre) quand c'est elle qui la décide (« l'enquête se
+ *  termine le … » à l'écran) ; finLe null sinon. */
+export type RelanceDetaillee = { date: string; finLe: string | null };
+
 /**
  * La date de relance proposée pour un envoi fait aujourd'hui (à Zurich) ou le jour envoyeLe, par ce moyen. Jamais un samedi
  * ni un dimanche : elle recule au vendredi d'avant quand c'est la fin de l'enquête (ou du délai d'offre) qui la borne, elle
- * avance au lundi sinon ; toujours à partir de demain (demain un samedi : lundi). Une date choisie à la main reste libre.
+ * avance au lundi sinon ; toujours à partir de demain (demain un samedi : lundi). Mais quand la fin n'est pas passée et qu'il
+ * ne reste aucun jour ouvrable entre demain et sa veille, demain est proposé, même un samedi (un lundi d'après serait trop
+ * tard). Les jours fériés ne sont pas pris en compte. Une date choisie à la main reste libre.
  */
-export function relanceProposee(via: SendVia, p: Fenetre | null | undefined, aujourdhui = todayZurich(), envoyeLe = aujourdhui): string {
+export function relanceDetaillee(via: SendVia, p: Fenetre | null | undefined, aujourdhui = todayZurich(), envoyeLe = aujourdhui): RelanceDetaillee {
   const fin = finDeFenetre(p);
   const demain = addDays(aujourdhui, 1);
+  if (fin !== null && fin >= demain) {
+    const veille = addDays(fin, -1);
+    let ouvrable = false;
+    for (let j = demain; j <= veille; j = addDays(j, 1)) if (!weekEnd(j)) ouvrable = true;
+    if (!ouvrable) return { date: demain, finLe: fin };
+  }
   let jour = nextActionAfterSend({ via, sentDay: envoyeLe, windowEnd: fin, today: aujourdhui });
-  const borneeParLaFin = fin !== null && jour === addDays(fin, -1);
+  let borneeParLaFin = fin !== null && jour === addDays(fin, -1);
+  const vendrediDAvant = (j: string) => addDays(j, jourDeLaSemaine(j) === 6 ? -1 : -2);
   if (weekEnd(jour)) {
-    const j = jourDeLaSemaine(jour);
-    jour = borneeParLaFin ? addDays(jour, j === 6 ? -1 : -2) : addDays(jour, j === 6 ? 2 : 1);
+    const lundi = auJourOuvrable(jour);
+    // Le lundi atteindrait la veille de la fin, ou la fin : on recule au vendredi d'avant (la fin borne la date).
+    if (borneeParLaFin || (fin !== null && fin >= demain && lundi >= addDays(fin, -1))) {
+      jour = vendrediDAvant(jour);
+      borneeParLaFin = fin !== null;
+    } else jour = lundi;
   }
   if (jour < demain) jour = demain;
-  return auJourOuvrable(jour);
+  jour = auJourOuvrable(jour);
+  return { date: jour, finLe: borneeParLaFin && fin !== null && jour < fin ? fin : null };
+}
+
+/** La date de relance proposée (relanceDetaillee). */
+export function relanceProposee(via: SendVia, p: Fenetre | null | undefined, aujourdhui = todayZurich(), envoyeLe = aujourdhui): string {
+  return relanceDetaillee(via, p, aujourdhui, envoyeLe).date;
+}
+
+/** Une date déjà prévue qui vaut encore : à partir de demain ; passée (ou aujourd'hui), elle ne compte plus. */
+export function dateEncorePrevue(prevue: string | null | undefined, aujourdhui = todayZurich()): string | null {
+  return prevue && prevue >= addDays(aujourdhui, 1) ? prevue : null;
 }
 
 /** Les bornes d'une date de relance choisie : de demain à six mois. */

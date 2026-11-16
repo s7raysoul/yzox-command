@@ -2,8 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/lib/database.types";
 import { PRICE_BUCKET, loadPriceItems } from "./library";
 import { ESTIMATE_MODEL, matchPositions } from "./match";
-import { estimateTotal, parsePositions } from "./positions";
-import { readTable } from "./sheet";
+import { lireBordereau } from "./lecture";
+import { estimateTotal } from "./positions";
 
 type Admin = SupabaseClient<Database>;
 
@@ -58,7 +58,10 @@ export async function runEstimate(
     if (downloadError || !blob) throw new Error("Fichier introuvable : déposez-le à nouveau.");
     if (blob.size > MAX_ESTIMATE_FILE_BYTES) throw new Error("Le fichier dépasse 20 Mo.");
 
-    const parsed = parsePositions(await readTable(new Uint8Array(await blob.arrayBuffer()), fileName));
+    // Toutes les feuilles, avec la case du prix de chaque poste et la lecture entière, gardée sur le premier poste (pour
+    // remplir ensuite ce bordereau-là, et lui seul, en disant tout ce qui n'est pas rempli).
+    const lu = await lireBordereau(new Uint8Array(await blob.arrayBuffer()), fileName);
+    const parsed = { positions: lu.positions, skipped: lu.skipped, truncated: lu.lecture.tronque, lecture: lu.lecture };
     if (parsed.positions.length === 0) {
       throw new Error("Aucune position avec une quantité dans ce fichier : vérifiez les colonnes « Désignation » et « Quantité ».");
     }
@@ -92,6 +95,8 @@ export async function runEstimate(
       positions: result.positions.length,
       matched: result.positions.filter((p) => p.unit_price !== null).length,
       skippedRows: parsed.skipped,
+      // Lignes de poste non chiffrées (sans quantité, quantité illisible, masquées…) : gardées avec la lecture, à chiffrer à la main.
+      nonLus: parsed.lecture.nonLus.length,
       truncated,
       failedChunks: result.failed,
       libraryTruncated: result.libraryTruncated,

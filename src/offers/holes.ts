@@ -102,6 +102,15 @@ function texteDe(content: OfferContent, champ: TrouChamp, indice: number | null)
   return { texte: content[champ], ecrire: (t) => ({ ...content, [champ]: t }) };
 }
 
+/** Le texte qui précède le trou (son rang-ième jeton) dans son texte ; null si le jeton n'y est plus. */
+export function texteAvantLeTrou(content: OfferContent, trou: Pick<Trou, "champ" | "indice" | "rang" | "jeton">): string | null {
+  const t = texteDe(content, trou.champ, trou.indice);
+  if (!t) return null;
+  const j = jetons(t.texte)[trou.rang - 1];
+  if (!j || j.jeton !== trou.jeton) return null;
+  return t.texte.slice(0, j.at);
+}
+
 /**
  * Remplace le rang-ième jeton du texte désigné (champ, indice ; pour documents_checklist, la clé item) par valeur.trim() ;
  * avec retirer (trou de signature seulement), retire le jeton et les blancs qui le précèdent. null si ce jeton n'y est plus

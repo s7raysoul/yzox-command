@@ -20,13 +20,29 @@ const FIN_DE_PHRASE_RE = /[.!?]["»”)\]]*(\s+)(?=[«"“(]?[A-ZÀ-ÖØ-Ý])/gu
 // Ce qui précède un point sans finir une phrase : abréviations courantes, initiales, nombres (« le 12. », « 5 m. »).
 const ABREVIATIONS = new Set(["m", "mm", "mme", "mmes", "mlle", "dr", "pr", "me", "ch", "rte", "av", "bd", "ex", "etc", "n", "no", "n°", "art", "al", "cf", "env", "tél", "tel", "réf", "ref", "st", "ste", "vol", "chap", "p", "pp", "fig", "min", "max", "sàrl", "sa"]);
 
-/** La coupure après ce point est-elle une vraie fin de phrase ? (pas après une abréviation, une initiale ni un nombre). */
-function finDePhrase(texte: string, point: number): boolean {
+// Ce qui précède un nombre suivi d'un point quand ce n'est pas une fin de phrase : une date (« le 12. »), un numéro d'article,
+// d'alinéa, de chiffre ou de page (« art. 12. », « n° 4. », « p. 3. »).
+const AVANT_UN_NUMERO = new Set(["le", "du", "au", "des", "dès", "des", "jusqu'au", "art", "al", "n", "no", "n°", "nr", "p", "pp", "page", "pages", "ch", "chiffre", "let", "lettre", "cf", "vol", "fig", "chap", "chapitre", "point", "section", "ss", "§"]);
+
+const MOIS = /^\s+(janvier|f[ée]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[ée]cembre|januar|februar|m[äa]rz|april|juni|juli|august|oktober|dezember)\b/i;
+
+/**
+ * La coupure après ce point est-elle une vraie fin de phrase ? Pas après une abréviation ni une initiale ; après un nombre,
+ * seulement quand ce n'est ni une date ni un numéro (« ch. des Vignes 3. Nous », « … en 2026. Nous » se coupent ; « le 12. »,
+ * « art. 12. », « n° 4. » non).
+ */
+function finDePhrase(texte: string, point: number, objet = false): boolean {
   if (texte[point] !== ".") return true;
   const avant = texte.slice(0, point);
   const mot = /([\p{L}\p{N}°]+)$/u.exec(avant)?.[1] ?? "";
   if (mot === "") return true;
-  if (/^\p{N}+$/u.test(mot)) return false;
+  if (/^\p{N}+$/u.test(mot)) {
+    // Dans l'objet (une ligne courte) : un nombre suivi d'un point et d'une majuscule finit la phrase (« n° 4. Nous »,
+    // « du 12.11.2026. Nous », « art. 12. Nous »), sauf devant un mois (« du 12. Novembre »).
+    if (objet) return !MOIS.test(texte.slice(point + 1));
+    const precedent = /([\p{L}\p{N}°§']+)\.?\s*$/u.exec(avant.slice(0, avant.length - mot.length))?.[1] ?? "";
+    return precedent !== "" && !AVANT_UN_NUMERO.has(precedent.toLowerCase()) && !/^\p{N}+$/u.test(precedent);
+  }
   if (/^\p{L}$/u.test(mot)) return false;
   // « p. ex. » : le « ex » d'une abréviation en deux mots.
   return !ABREVIATIONS.has(mot.toLowerCase());
@@ -65,12 +81,19 @@ function couperLongs(paragraphe: string): string[] {
 /**
  * Où l'objet d'une lettre d'un seul tenant s'arrête : à la première formule d'appel après une fin de phrase (ou « : »), qui ne
  * suit pas directement « Objet : » (« Objet : Monsieur Dupont, villa. Madame, Monsieur, … » coupe avant « Madame ») ; sinon à
- * la première formule générique (« Madame, Monsieur, »), même sans point avant ; null : l'objet est toute la ligne.
+ * la première formule générique (« Madame, Monsieur, »), même sans point avant ; sinon à la première fin de phrase ; null :
+ * l'objet est toute la ligne.
  */
 function coupureDeLObjet(subject: string): number | null {
   const apresObjet = (/^objet\s*:\s*/i.exec(subject)?.[0].length ?? 0);
   for (const m of subject.matchAll(new RegExp(FORMULE_RE.source, "gu"))) if (m.index > apresObjet) return m.index;
   for (const m of subject.matchAll(FORMULE_SANS_POINT_RE)) if (m.index > apresObjet) return m.index;
+  // Sans formule d'appel : l'objet s'arrête à la première vraie fin de phrase (il ne reste pas tout en gras).
+  for (const m of subject.matchAll(FIN_DE_PHRASE_RE)) {
+    const point = m.index + m[0].search(/[.!?]/);
+    const suite = m.index + m[0].length;
+    if (point > apresObjet && suite < subject.length && finDePhrase(subject, point, true)) return suite;
+  }
   return null;
 }
 
@@ -113,24 +136,51 @@ export function decouperLettre(texte: string): { subject: string | null; paragra
 // (offer_drafts.recipient_civilite).
 const CIVILITE_MOT: Record<string, "Monsieur" | "Madame"> = { m: "Monsieur", monsieur: "Monsieur", mme: "Madame", madame: "Madame" };
 const civiliteDuMot = (mot: string) => CIVILITE_MOT[mot.toLowerCase().replace(/\.$/, "")] ?? null;
-// Un nom qui n'est pas celui d'une personne seule : une société, un couple, plusieurs destinataires.
-const PAS_UNE_PERSONNE_RE = /(^|[\s,(])(sa|s\.a\.|sàrl|sarl|s\.à\s?r\.l\.|ag|gmbh|snc|sas|sàrl\.|et|und|&|\/)(?=$|[\s,).])/iu;
-const tout_en_majuscules = (mot: string) => {
+const net = (mot: string) =>
+  mot
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[.']+$/g, "");
+// Plusieurs destinataires, un tiers, une société, une collectivité, un titre : la formule générique reste.
+const MOTS_DOUTEUX = new Set([
+  // plusieurs personnes, un tiers, l'état civil
+  "et", "ou", "und", "messieurs", "mm", "mesdames", "mmes", "nee", "veuve", "vve", "chez", "c/o", "p.a", "pa", "hoirie", "heritiers", "succession", "famille",
+  // titres
+  "dr", "prof", "me", "maitre", "ing", "abbe", "pere", "le", "la",
+  // sociétés et collectivités
+  "sa", "s.a", "sarl", "s.a.r.l", "ag", "gmbh", "snc", "sas", "cie", "fils", "freres", "immobilier", "immobiliere", "immobiliers", "gerance", "regie",
+  "bureau", "architecte", "architectes", "architecture", "ingenieur", "ingenieurs", "atelier", "construction", "constructions", "entreprise", "fondation",
+  "association", "commune", "ville", "municipalite", "canton", "etat", "ppe", "copropriete", "syndic", "administration", "services", "groupe", "holding",
+  "consortium", "cff", "sig", "bricolage",
+]);
+const PARTICULES = new Set(["de", "du", "des", "d", "della", "von", "van", "der"]);
+
+const motsDuNom = (n: string) => n.split(/\s+/).filter(Boolean);
+const enMajuscules = (mot: string) => {
+  // Des initiales (« J.-M. ») ne sont pas un nom en majuscules.
+  if (!/\p{L}{2,}/u.test(mot)) return false;
   const lettres = mot.replace(/[^\p{L}]/gu, "");
   return lettres.length >= 2 && lettres === lettres.toLocaleUpperCase("fr-CH") && lettres !== lettres.toLocaleLowerCase("fr-CH");
 };
+const douteux = (mot: string, communes: ReadonlySet<string>) =>
+  mot
+    .split(/[-/]/)
+    .some((p) => MOTS_DOUTEUX.has(net(p)) || communes.has(net(p))) || communes.has(net(mot));
 
 /**
  * La formule d'appel pour ce destinataire : « Monsieur Dupont, » ou « Madame Dupont, » seulement quand c'est sûr ; null sinon
- * (« Madame, Monsieur, » reste). La civilité : celle enregistrée (civilite, « monsieur » ou « madame »), qui prime, sinon celle en
- * tête du nom ; jamais deux civilités. Le nom de famille : le seul mot après la civilité (« M. Dupont »), ou le seul mot tout en
- * majuscules (« M. Jean DUPONT » → « Monsieur DUPONT, ») ; plusieurs mots sans repère (« Jean Dupont »), une société (SA,
- * Sàrl…), « et », « & » : null.
+ * (« Madame, Monsieur, » reste). La civilité : celle enregistrée (« monsieur » ou « madame »), qui prime, sinon celle en tête
+ * du nom ; jamais deux civilités. Le nom : deux mots au plus hors particule ; un prénom (ou une initiale) et le seul mot
+ * tout en majuscules (« M. Jean DUPONT » → « Monsieur DUPONT, ») ; un seul mot (« Dupont ») seulement avec la civilité saisie
+ * pour ce nom, et jamais tout en majuscules (« BRICOLAGE ») ni une société ou une commune. Jamais avec une virgule, une parenthèse, « née », « veuve »,
+ * « c/o », « p.a. », un titre, une société, un couple ou la commune du chantier (communes).
  */
-export function formuleDAppel(nom: string | null | undefined, civilite?: string | null): string | null {
+export function formuleDAppel(nom: string | null | undefined, civilite?: string | null, communes: readonly string[] = []): string | null {
   const n = (nom ?? "").replace(/\s+/g, " ").trim();
-  if (!n || PAS_UNE_PERSONNE_RE.test(n)) return null;
-  let mots = n.split(" ");
+  if (!n || /[,()&+;]/.test(n)) return null;
+  const lesCommunes = new Set(communes.map(net).filter(Boolean));
+  let mots = motsDuNom(n);
   const enregistree = civilite?.trim() ? civiliteDuMot(civilite.trim()) : null;
   if (civilite?.trim() && !enregistree) return null;
   const duNom = civiliteDuMot(mots[0]);
@@ -138,16 +188,30 @@ export function formuleDAppel(nom: string | null | undefined, civilite?: string 
   if (enregistree && duNom && enregistree !== duNom) return null;
   const civ = enregistree ?? duNom;
   if (!civ || mots.length === 0) return null;
-  // Deux civilités (« Monsieur Madame Dupont ») : on ne choisit pas.
-  if (mots.some((m) => civiliteDuMot(m))) return null;
-  if (mots.length === 1) return /\p{L}{2,}/u.test(mots[0]) ? `${civ} ${mots[0]},` : null;
-  const capitales = mots.filter(tout_en_majuscules);
-  return capitales.length === 1 ? `${civ} ${capitales[0]},` : null;
+  if (mots.some((m) => civiliteDuMot(m) || douteux(m, lesCommunes))) return null;
+  const pleins = mots.filter((m) => !PARTICULES.has(net(m)));
+  if (pleins.length === 0 || pleins.length > 2) return null;
+  if (pleins.length === 1) {
+    // Un seul mot : « M. Dupont » ne se distingue pas de « M. Kevin » ; seulement quand la civilité a été saisie pour ce nom.
+    const [mot] = pleins;
+    if (!enregistree || !/\p{L}{2,}/u.test(mot) || enMajuscules(mot)) return null;
+    return `${civ} ${mots.join(" ")},`;
+  }
+  // Deux mots : un prénom (ou une initiale) et le nom tout en majuscules (« M. Jean DUPONT »).
+  const capitales = pleins.filter(enMajuscules);
+  if (capitales.length !== 1) return null;
+  const autre = pleins.find((m) => m !== capitales[0])!;
+  if (!/^\p{Lu}\p{Ll}+(-\p{Lu}\p{Ll}+)*$/u.test(autre) && !/^(\p{Lu}\.-?)+$/u.test(autre)) return null;
+  // La particule qui précède le nom le suit (« M. Jean DE MONTMOLLIN » → « Monsieur DE MONTMOLLIN, »).
+  const fin = mots.indexOf(capitales[0]);
+  let debut = fin;
+  while (debut > 0 && PARTICULES.has(net(mots[debut - 1]))) debut--;
+  return `${civ} ${mots.slice(debut, fin + 1).join(" ")},`;
 }
 
 /** Remplace le paragraphe « Madame, Monsieur, » (seule formule générique remplacée) par la formule du destinataire. */
-export function appliquerFormule(paragraphes: string[], nom: string | null | undefined, civilite?: string | null): string[] {
-  const formule = formuleDAppel(nom, civilite);
+export function appliquerFormule(paragraphes: string[], nom: string | null | undefined, civilite?: string | null, communes: readonly string[] = []): string[] {
+  const formule = formuleDAppel(nom, civilite, communes);
   if (!formule) return paragraphes;
   const i = paragraphes.findIndex((p) => /^Madame,\s*Monsieur,$/.test(p.trim()));
   return i < 0 ? paragraphes : paragraphes.map((p, j) => (j === i ? formule : p));

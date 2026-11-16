@@ -5,8 +5,8 @@ import { PAS_PAR_EMAIL } from "./canal";
 import type { OfferContent } from "./draft";
 import { commonMessageBlocker, confirmerEnvoi, sendSavedDraft, type Transport } from "./send";
 import { ENVOI_EN_COURS, envoiNonConfirme, etatEnvoi } from "./texte-envoi";
-import { memeInstant, type EtatLu } from "./etat-lu";
-import { relanceProposee } from "./relance";
+import { LETTRE_CHANGEE_EDITEUR, memeInstant, type EtatLu } from "./etat-lu";
+import { dateEncorePrevue, relanceProposee } from "./relance";
 import { empreinteLettre } from "./empreinte";
 
 // Le cœur des actions de l'éditeur d'une offre (enregistrer, envoyer, écarter) et des deux gestes du bandeau (« Renvoyer »,
@@ -33,8 +33,7 @@ export function refusMarquee(d: { status: string; send_error: string | null; sen
 
 export const POSTEE = "Cette lettre est postée : elle ne se modifie plus.";
 const CHANGEE = "Cette offre a changé depuis l'ouverture de cette page : rechargez.";
-/** La lettre a changé depuis que l'éditeur l'a lue (complétée par la carte, destinataire corrigé, retouchée ailleurs). */
-export const LETTRE_CHANGEE_EDITEUR = "La lettre a changé entre-temps : rechargez.";
+export { LETTRE_CHANGEE_EDITEUR };
 const PARTIE = "Cette offre vient de partir : rechargez la page.";
 const DISPARUE = "Cette offre n'existe plus (le chantier a été remis à trier entre-temps) : rien n'est enregistré.";
 
@@ -117,7 +116,8 @@ export async function enregistrerBrouillon(
       .map((q) => q.trim())
       .filter(Boolean);
   }
-  const formStatus = String(formData.get("status") ?? "brouillon");
+  // Statut absent (« Corriger le texte » d'un autre écran) : celui de la lettre reste.
+  const formStatus = formData.has("status") ? String(formData.get("status")) : draft.status;
   // Un brouillon jamais parti qu'on envoie reste ouvert jusqu'à l'e-mail : draft_readiness le juge avant l'envoi.
   const statusDemande = STATUSES.includes(formStatus) ? (sending && !draft.sent_at && formStatus === "envoye" ? "pret" : formStatus) : "brouillon";
   // Une lettre par la poste n'est « prête » que par « Mettre au courrier à poster » (refusCourrier), et ne se note partie que
@@ -135,8 +135,9 @@ export async function enregistrerBrouillon(
   // La même règle de relance que tous les envois (src/offers/relance.ts) : dix jours, la veille de la fin de l'enquête ou du
   // délai d'offre quand elle tombe avant, jamais avant demain ; une date déjà prévue reste.
   const via = draft.channel === "telephone" ? "telephone" : "messagerie";
-  const nextAction = draft.next_action_on ? {} : { next_action_on: relanceProposee(via, draft.projects) };
-  const garderEmail = courrier && !formData.has("recipient_email");
+  const nextAction = dateEncorePrevue(draft.next_action_on) ? {} : { next_action_on: relanceProposee(via, draft.projects) };
+  // Destinataire absent du formulaire (une lettre par la poste, ou « Corriger le texte » d'un autre écran) : il ne change pas.
+  const garderEmail = !formData.has("recipient_email");
 
   const { data: ecrit, error } = await memeDate(
     supabase
@@ -144,7 +145,6 @@ export async function enregistrerBrouillon(
       .update({
         content: content as unknown as NonNullable<Json>,
         status,
-        // Une lettre par la poste n'a pas de champ « Destinataire » e-mail : son adresse e-mail (vide) ne change pas.
         ...(garderEmail ? {} : { recipient_email: recipient }),
         ...(markedSent ? { sent_at: now, ...(draft.outcome ? {} : { outcome: "en_attente", outcome_updated_at: now }), ...nextAction } : {}),
       })
@@ -186,8 +186,12 @@ export async function enregistrerBrouillon(
  * Pourquoi une offre ne s'écarte pas, en disant vrai : disparue, envoi en cours ou non confirmé, déjà partie, déjà écartée ;
  * null : elle est encore ouverte.
  */
-function refusEcarter(d: { status: string; sent_at: string | null; send_error: string | null } | null): string | null {
+/** Refus d'écarter une offre déposée (offre_deposer) : le dépôt se retire d'abord (offre_retirer_depot). */
+export const OFFRE_DEPOSEE_ECARTER = "L'offre de cette entreprise est déposée : retirez d'abord le dépôt.";
+
+function refusEcarter(d: { status: string; sent_at: string | null; send_error: string | null; depose_le?: string | null } | null): string | null {
   if (!d) return DISPARUE;
+  if (d.depose_le) return OFFRE_DEPOSEE_ECARTER;
   const marquee = refusMarquee(d);
   if (marquee) return marquee;
   if (d.status === "ignore") return "Déjà écartée.";
@@ -198,15 +202,18 @@ function refusEcarter(d: { status: string; sent_at: string | null; send_error: s
 /** Écarte un brouillon (il quitte « À valider » sans être envoyé) ; jamais une offre marquée. */
 export async function ecarterBrouillon(supabase: Client, draftId: string): Promise<Etat> {
   if (!UUID_RE.test(draftId)) return { error: "Brouillon introuvable." };
-  const { data: draft } = await supabase.from("offer_drafts").select("status, sent_at, send_error").eq("id", draftId).maybeSingle();
+  const { data: draft } = await supabase.from("offer_drafts").select("status, sent_at, send_error, depose_le").eq("id", draftId).maybeSingle();
   const avant = refusEcarter(draft);
   if (avant || !draft) return { error: avant ?? DISPARUE };
-  // Seulement un brouillon encore ouvert : jamais une offre partie (ni une offre déjà écartée).
-  const { data, error } = await memeErreur(supabase.from("offer_drafts").update({ status: "ignore" }).eq("id", draftId).in("status", ["brouillon", "pret"]), draft.send_error).select("id");
+  // Seulement un brouillon encore ouvert : jamais une offre partie, déjà écartée ou déposée entre-temps.
+  const { data, error } = await memeErreur(
+    supabase.from("offer_drafts").update({ status: "ignore" }).eq("id", draftId).in("status", ["brouillon", "pret"]).is("depose_le", null),
+    draft.send_error,
+  ).select("id");
   if (error) return { error: "Impossible d'écarter ce brouillon." };
   if (data?.length) return { message: "Écarté." };
   // Rien d'écrit : on relit l'offre pour dire ce qui s'est vraiment passé entre-temps.
-  const { data: apres } = await supabase.from("offer_drafts").select("status, sent_at, send_error").eq("id", draftId).maybeSingle();
+  const { data: apres } = await supabase.from("offer_drafts").select("status, sent_at, send_error, depose_le").eq("id", draftId).maybeSingle();
   return { error: refusEcarter(apres) ?? CHANGEE };
 }
 

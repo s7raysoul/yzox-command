@@ -71,8 +71,8 @@ function fauxClient(brouillons: Ligne[], avantPremiereModif?: () => void) {
   return client as never;
 }
 
-const PROJET = { id: "p1", kind: "appel_offres", title: "[Essai] Salle", description: null };
-const ENTREPRISE = { id: "c1", name: "[Essai] Entreprise", signature: null, signatory_name: null };
+const PROJET = { id: "p1", kind: "appel_offres", title: "(Essai) Salle", description: null };
+const ENTREPRISE = { id: "c1", name: "(Essai) Entreprise", signature: null, signatory_name: null };
 const RESERVEE = "2026-11-01T09:00:00.000Z";
 
 function offre(extra: Ligne = {}): Ligne {
@@ -82,7 +82,7 @@ function offre(extra: Ligne = {}): Ligne {
     status: "pret",
     sent_at: null,
     send_error: null,
-    content: { email_subject: "[Essai] Objet", email_body: "[Essai] Texte", questions: [] },
+    content: { email_subject: "(Essai) Objet", email_body: "(Essai) Texte", questions: [] },
     recipient_email: "essai@example.invalid",
     project_id: "p1",
     company_id: "c1",
@@ -122,7 +122,7 @@ test("éditeur pendant un envoi en cours : « Prêt » puis « Renvoyer » refus
   const lignes = [enCours()];
   const avant = { ...lignes[0] };
   const t = transport();
-  const { resultat } = await enregistrerBrouillon(fauxClient(lignes), ID, ouvert(lignes[0], { intent: "resend", status: "pret", email_body: "[Essai] Changé" }), { envoyer: t.envoyer });
+  const { resultat } = await enregistrerBrouillon(fauxClient(lignes), ID, ouvert(lignes[0], { intent: "resend", status: "pret", email_body: "(Essai) Changé" }), { envoyer: t.envoyer });
   assert.equal(resultat?.error, "Un envoi de cette offre est en cours : attendez qu'il se termine, rien n'est modifié.");
   assert.deepEqual(t.envois, []);
   assert.deepEqual(lignes[0], avant, "ni statut ni texte écrits");
@@ -217,10 +217,10 @@ test("ancien onglet : l'offre est partie depuis l'ouverture, « Prêt » puis «
 
 test("offre retouchée ailleurs entre la lecture et l'écriture : rien n'est écrasé (lot 4, point 11) ; offre supprimée : on dit qu'elle n'existe plus", async () => {
   const lignes = [offre()];
-  const form = ouvert(lignes[0], { intent: "save", status: "pret", email_subject: "[Essai] Ici" });
-  const retouche = fauxClient(lignes, () => Object.assign(lignes[0], { updated_at: "2026-11-15T09:30:00.000Z", content: { email_subject: "[Essai] Ailleurs", email_body: "[Essai] Ailleurs", questions: [] } }));
+  const form = ouvert(lignes[0], { intent: "save", status: "pret", email_subject: "(Essai) Ici" });
+  const retouche = fauxClient(lignes, () => Object.assign(lignes[0], { updated_at: "2026-11-15T09:30:00.000Z", content: { email_subject: "(Essai) Ailleurs", email_body: "(Essai) Ailleurs", questions: [] } }));
   assert.match((await enregistrerBrouillon(retouche, ID, form)).resultat?.error ?? "", /rechargez/);
-  assert.equal((lignes[0].content as { email_subject: string }).email_subject, "[Essai] Ailleurs", "la retouche d'ailleurs reste");
+  assert.equal((lignes[0].content as { email_subject: string }).email_subject, "(Essai) Ailleurs", "la retouche d'ailleurs reste");
   const disparue = [offre()];
   const client = fauxClient(disparue, () => disparue.splice(0, 1));
   assert.match((await enregistrerBrouillon(client, ID, ouvert(disparue[0], { intent: "save", status: "pret" }))).resultat?.error ?? "", /^Cette offre n'existe plus/);
@@ -302,7 +302,7 @@ test("« Valider et envoyer » refusé pour un « [à compléter] », correction
   } finally {
     pretPourEnvoi = true;
   }
-  const { resultat } = await enregistrerBrouillon(fauxClient(lignes), ID, avecEtat(lu, { intent: "send", status: "pret", email_body: "[Essai] Corrigé", ...A }), { envoyer: t.envoyer });
+  const { resultat } = await enregistrerBrouillon(fauxClient(lignes), ID, avecEtat(lu, { intent: "send", status: "pret", email_body: "(Essai) Corrigé", ...A }), { envoyer: t.envoyer });
   assert.deepEqual(resultat, { message: "Envoyé à essai@example.invalid." });
   assert.deepEqual(t.envois, ["essai@example.invalid"]);
 });
@@ -358,9 +358,9 @@ test("offre écartée ailleurs depuis l'ouverture (seul le statut change) : « E
 test("marque posée entre la lecture et l'écriture, statut et date intacts : rien n'est écrit (A, condition « non marquée »)", async () => {
   const lignes = [offre()];
   const client = fauxClient(lignes, () => (lignes[0].send_error = ENVOI_EN_COURS));
-  const { resultat } = await enregistrerBrouillon(client, ID, ouvert(lignes[0], { intent: "save", status: "brouillon", email_subject: "[Essai] Changé", ...A }));
+  const { resultat } = await enregistrerBrouillon(client, ID, ouvert(lignes[0], { intent: "save", status: "brouillon", email_subject: "(Essai) Changé", ...A }));
   assert.ok(resultat?.error);
-  assert.deepEqual([lignes[0].status, (lignes[0].content as { email_subject: string }).email_subject], ["pret", "[Essai] Objet"], "ni statut ni texte écrits");
+  assert.deepEqual([lignes[0].status, (lignes[0].content as { email_subject: string }).email_subject], ["pret", "(Essai) Objet"], "ni statut ni texte écrits");
 });
 
 // ——— Lettres par la poste (accord du 16.11.2026) : jamais d'e-mail, jamais « Prête » par l'éditeur ———
@@ -370,9 +370,9 @@ const parCourrier = (extra: Ligne = {}) =>
     status: "brouillon",
     channel: "courrier",
     recipient_email: null,
-    recipient_name: "[Essai] Requérant",
-    recipient_address: "[Essai] Route 1\n1700 Fribourg",
-    content: { email_subject: "[Essai] Objet", email_body: "[Essai] Texte", cover_letter: "[Essai] Lettre", questions: [] },
+    recipient_name: "(Essai) Requérant",
+    recipient_address: "(Essai) Route 1\n1700 Fribourg",
+    content: { email_subject: "(Essai) Objet", email_body: "(Essai) Texte", cover_letter: "(Essai) Lettre", questions: [] },
     ...extra,
   });
 
@@ -399,9 +399,9 @@ test("lettre par courrier : « Valider et envoyer » refusé côté serveur, rie
 
 test("lettre par courrier : l'éditeur l'enregistre en brouillon ; retouchée au courrier, elle en sort ; son e-mail ne change pas (point 1)", async () => {
   const lignes = [parCourrier({ status: "pret" })];
-  const { resultat } = await enregistrerBrouillon(fauxClient(lignes), ID, ouvert(lignes[0], { intent: "save", status: "pret", cover_letter: "[Essai] Retouchée" }));
+  const { resultat } = await enregistrerBrouillon(fauxClient(lignes), ID, ouvert(lignes[0], { intent: "save", status: "pret", cover_letter: "(Essai) Retouchée" }));
   assert.match(resultat?.message ?? "", /a quitté le courrier à poster/);
-  assert.deepEqual([lignes[0].status, (lignes[0].content as Ligne).cover_letter, lignes[0].recipient_email], ["brouillon", "[Essai] Retouchée", null]);
+  assert.deepEqual([lignes[0].status, (lignes[0].content as Ligne).cover_letter, lignes[0].recipient_email], ["brouillon", "(Essai) Retouchée", null]);
   // « Envoyé » demandé à la main : jamais pour une lettre par la poste (elle se note postée dans Courrier à poster).
   const autre = [parCourrier()];
   await enregistrerBrouillon(fauxClient(autre), ID, ouvert(autre[0], { intent: "save", status: "envoye" }));
@@ -412,7 +412,7 @@ test("lettre par la poste déjà postée : enregistrer ne change ni son statut n
   const { POSTEE } = await import("./brouillon");
   const lignes = [parCourrier({ status: "envoye", sent_at: "2026-11-12T08:00:00.000Z", sent_via: "courrier", next_action_on: "2026-11-22" })];
   const avant = structuredClone(lignes[0]);
-  const { resultat } = await enregistrerBrouillon(fauxClient(lignes), ID, ouvert(lignes[0], { intent: "save", status: "brouillon", cover_letter: "[Essai] Retouchée" }));
+  const { resultat } = await enregistrerBrouillon(fauxClient(lignes), ID, ouvert(lignes[0], { intent: "save", status: "brouillon", cover_letter: "(Essai) Retouchée" }));
   assert.equal(resultat?.error, POSTEE);
   assert.deepEqual(lignes[0], avant, "ni statut, ni texte, ni suivi");
 });
@@ -435,13 +435,13 @@ test("« Envoyé » marqué à la main : la même règle de relance que tout env
 
 test("ancien éditeur : la lettre complétée par la carte ou dont le destinataire a été corrigé depuis l'ouverture n'est pas remise à l'ancien texte (point 11)", async () => {
   const { LETTRE_CHANGEE_EDITEUR } = await import("./brouillon");
-  const lignes = [offre({ status: "brouillon", content: { email_subject: "[Essai] Objet", email_body: "Nous sommes [à compléter : raison sociale].", questions: [] } })];
+  const lignes = [offre({ status: "brouillon", content: { email_subject: "(Essai) Objet", email_body: "Nous sommes [à compléter : raison sociale].", questions: [] } })];
   const lu = etatDe(lignes[0]);
   // Le report de la carte écrit la lettre après l'ouverture de l'onglet.
-  Object.assign(lignes[0], { content: { email_subject: "[Essai] Objet", email_body: "Nous sommes [Essai] Lettres SA.", questions: [] }, updated_at: "2026-11-16T09:00:00.000Z" });
+  Object.assign(lignes[0], { content: { email_subject: "(Essai) Objet", email_body: "Nous sommes (Essai) Lettres SA.", questions: [] }, updated_at: "2026-11-16T09:00:00.000Z" });
   const r = await enregistrerBrouillon(fauxClient(lignes), ID, avecEtat(lu, { intent: "save", status: "brouillon", email_body: "Nous sommes [à compléter : raison sociale].", ...A }));
   assert.deepEqual(r.resultat, { error: LETTRE_CHANGEE_EDITEUR });
-  assert.equal((lignes[0].content as { email_body: string }).email_body, "Nous sommes [Essai] Lettres SA.");
+  assert.equal((lignes[0].content as { email_body: string }).email_body, "Nous sommes (Essai) Lettres SA.");
   // Le destinataire corrigé ailleurs : refusé de même.
   const autres = [offre({ status: "brouillon" })];
   const lu2 = etatDe(autres[0]);
@@ -458,4 +458,27 @@ test("ancien éditeur : « Responsable », une relance posée ailleurs ne bloque
   const lu = etatDe(lignes[0]);
   Object.assign(lignes[0], { assigned_to: "u-essai", next_action_on: "2026-12-01", updated_at: "2026-11-16T10:00:00.000Z" });
   assert.equal((await enregistrerBrouillon(fauxClient(lignes), ID, avecEtat(lu, { intent: "save", status: "pret", ...A }))).resultat?.message, "Enregistré.");
+});
+
+test("écarter une offre déposée : refusé, « retirez d'abord le dépôt » ; déposée entre la lecture et l'écriture : rien n'est écrit", async () => {
+  const { OFFRE_DEPOSEE_ECARTER } = await import("./brouillon");
+  const deposee = [offre({ kind: "offre", status: "pret", depose_le: "2026-11-15T10:00:00.000Z", depose_par: "simap" })];
+  assert.deepEqual(await ecarterBrouillon(fauxClient(deposee), ID), { error: OFFRE_DEPOSEE_ECARTER });
+  assert.equal(deposee[0].status, "pret");
+  const pendant = [offre({ kind: "offre", status: "pret", depose_le: null })];
+  const client = fauxClient(pendant, () => Object.assign(pendant[0], { depose_le: "2026-11-16T10:00:00.000Z" }));
+  assert.deepEqual(await ecarterBrouillon(client, ID), { error: OFFRE_DEPOSEE_ECARTER });
+  assert.equal(pendant[0].status, "pret");
+});
+
+test("« Corriger le texte » d'un autre écran : seulement le texte et l'état lu ; le statut et le destinataire ne bougent pas", async () => {
+  const lignes = [offre({ status: "pret", content: { email_subject: "(Essai) Objet", email_body: "(Essai) Ancien texte", questions: [] } })];
+  const lu = etatDe(lignes[0]);
+  const f = formulaire({ statut_lu: lu.statut, envoye_le: lu.envoyeLe ?? "", contenu_lu: lu.empreinte ?? "", intent: "save", email_body: "(Essai) Texte corrigé" });
+  const r = await enregistrerBrouillon(fauxClient(lignes), ID, f);
+  assert.equal(r.resultat?.message, "Enregistré.");
+  assert.deepEqual([lignes[0].status, lignes[0].recipient_email, (lignes[0].content as { email_body: string }).email_body], ["pret", "essai@example.invalid", "(Essai) Texte corrigé"]);
+  // L'état rendu sert au prochain enregistrement.
+  const f2 = formulaire({ statut_lu: r.resultat!.lu!.statut, envoye_le: "", contenu_lu: r.resultat!.lu!.empreinte!, intent: "save", email_body: "(Essai) Encore" });
+  assert.equal((await enregistrerBrouillon(fauxClient(lignes), ID, f2)).resultat?.message, "Enregistré.");
 });

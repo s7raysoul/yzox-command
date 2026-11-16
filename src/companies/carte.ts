@@ -11,9 +11,6 @@ import { ficheVide } from "./fiche";
 export const CHAMPS_CARTE = ["legal_name", "address", "npa_localite", "phone", "email", "signatory_name", "signatory_role"] as const;
 export type ChampCarte = (typeof CHAMPS_CARTE)[number];
 
-/** Les champs qu'on peut rendre identiques pour toutes les entreprises du groupe (« les mêmes pour toutes mes entreprises »). */
-export const CHAMPS_COMMUNS = ["signatory_name", "signatory_role", "phone"] as const;
-
 export const LIBELLES_CARTE: Record<ChampCarte, string> = {
   legal_name: "la raison sociale",
   address: "l'adresse",

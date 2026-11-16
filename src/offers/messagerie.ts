@@ -1,5 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { contactMailto } from "@/contacts/content";
 import type { Database } from "@/lib/database.types";
+import { PAS_PAR_EMAIL } from "./canal";
+import { CROCHET_RESTANT, crochetsRestants } from "./crochets";
+import type { OfferContent, OfferKind } from "./draft";
+import { outgoingEmail } from "./emails";
+import { draftSendBlocker } from "./send";
 
 // « Ouverte dans la messagerie le … » (lot 4) : la lettre ouverte dans la messagerie du patron, pas encore dite partie, passe
 // dans « Est-elle partie ? » (lettres_et_offres). La base pose la date (lettre_ouverte_messagerie, la première date gardée) ;
@@ -26,4 +32,26 @@ export async function noterOuverteMessagerie(
   }
   const r = (data ?? {}) as { ouverte_messagerie_le?: string | null; deja?: boolean };
   return { ouverteLe: r.ouverte_messagerie_le ?? null, deja: r.deja === true };
+}
+
+/**
+ * Le lien « Ouvrir dans ma messagerie » d'une lettre par e-mail ou des questions d'une offre, fabriqué ici (jamais à l'écran) :
+ * l'e-mail tel qu'il partirait (objet, texte, signature : outgoingEmail). Refusé, avec la raison, quand la lettre ne peut pas
+ * partir (draftSendBlocker : trous, fenêtre, message commun…), ne part pas par e-mail, ou garde un crochet. copyText : le texte
+ * à coller quand le lien ne peut porter que l'objet (trop long).
+ */
+export async function lienDeMessagerie(
+  supabase: Client,
+  draftId: string,
+): Promise<{ href: string; copyText: string | null } | { error: string }> {
+  const { data: d } = await supabase.from("offer_drafts").select("kind, channel, content, recipient_email, projects(*), companies(*)").eq("id", draftId).maybeSingle();
+  if (!d?.projects || !d.companies) return { error: "Lettre introuvable." };
+  if (d.channel && d.channel !== "email") return { error: PAS_PAR_EMAIL };
+  const bloque = await draftSendBlocker(supabase, draftId);
+  if (bloque) return { error: bloque };
+  const email = outgoingEmail(d.kind as OfferKind, d.content as unknown as OfferContent, d.projects, d.companies);
+  if (!email) return { error: "Aucune question à envoyer." };
+  if (crochetsRestants(email.subject, email.text).length > 0) return { error: CROCHET_RESTANT };
+  const link = contactMailto(d.recipient_email, email.subject, email.text);
+  return { href: link.href, copyText: link.full ? null : email.text };
 }

@@ -3,7 +3,7 @@ import { decouperAdresse, metiersEnMots, type FicheCarte } from "@/companies/car
 import { ficheVide } from "@/companies/fiche";
 import type { Database, Json } from "@/lib/database.types";
 import type { OfferContent } from "./draft";
-import { lireTrou, remplirTrou, type Trou } from "./holes";
+import { lireTrou, remplirTrou, texteAvantLeTrou, type Trou } from "./holes";
 import { ENVOI_EN_COURS } from "./texte-envoi";
 
 // Les coordonnées de l'entreprise ne sont plus des trous (lot 4) : pour chaque « [à compléter] » relié à la carte de
@@ -52,24 +52,78 @@ const sansAccents = (s: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-// Ce qui précède le trou et dit qu'il s'agit du chantier ou d'un tiers : le trou reste, même relié par la base (filet plus
-// étroit que la base : « Téléphone de l'architecte : [à compléter] », « la parcelle située à [à compléter : localité] »).
-const DIT_LE_CHANTIER = /\b(l'adresse|situee?s?|sise?s?|parcelle|chantier|projet|requerants?|architectes?|proprietaires?|maitre d'ouvrage|maitre de l'ouvrage|commune)\b[^.]{0,25}$/;
+// Hors de la signature, un trou que la base relie à la carte n'est rempli que si sa phrase dit, juste avant lui, qu'il parle de
+// l'entreprise (relecture du 16.11.2026 : « votre villa à [localité] », « joindre le maître d'ouvrage au [téléphone] » sont
+// le chantier ou un tiers). Phrase sans accents ni majuscules, les autres trous écrits « […] ».
+const SIGNES_POSITIFS: Partial<Record<ChampLettre, RegExp[]>> = {
+  raison_sociale: [/\bnous sommes\s*$/, /\bnotre (entreprise|societe|maison)\s*,?\s*$/, /\bau nom de\s*$/],
+  // Qui est basé : « nous », « notre entreprise », « notre société », ou l'entreprise (« [raison sociale], entreprise de … »),
+  // collé au verbe, sans autre nom entre eux (« Notre client, basé à » reste vide). Le nom de l'entreprise : SIGNES_DU_NOM.
+  localite: [
+    /(?:^|[,;:]\s*)(?:nous(?: sommes| etions)?|notre (?:entreprise|societe|maison)(?:\s*,)?(?: est| etant)?)\s+(?:basee?s?|etablie?s?|installee?s?)\s+a\s*$/,
+    /^(?:nous sommes\s+)?\[…\]\s*,\s*(?:une |l')?entreprise\b[^,.[\]]{0,40}\s(?:basee?s?|etablie?s?|installee?s?)\s+a\s*$/,
+    /(?:^|[,;:]\s*)notre (?:siege|atelier|depot)(?: est| se trouve)? a\s*$/,
+    /(?:^|[,;:]\s*)nos (?:bureaux|ateliers)(?: sont| se trouvent)? a\s*$/,
+  ],
+  telephone: [
+    /\bnous (joindre|contacter|atteindre|appeler|telephoner)\s+(au|par telephone au)\s*:?\s*$/,
+    /\bnous sommes joignables?\s+au\s*:?\s*$/,
+    /\bnotre (numero|telephone|numero de telephone)\s*:?\s*$/,
+    /^pour toute (question|information)\s*:\s*$/,
+  ],
+  email: [
+    /\bnous\b[^.]*\b(e-?mail|courriel)\s*(a|:)?\s*$/,
+    /\bnous (ecrire|contacter|joindre)\b[^.]{0,40}\b(a l'adresse|a|:)\s*$/,
+    /\bnotre (adresse e-?mail|e-?mail|courriel)\s*:?\s*$/,
+    /^pour toute (question|information)\s*:\s*\[…\],?\s*(ou\s*)?$/,
+  ],
+  adresse: [/\bnotre adresse\s*:?\s*$/],
+  npa_localite: [/\bnotre adresse\s*:?\s*\[…\],?\s*$/],
+  signataire: [/\b(votre (interlocuteur|interlocutrice|contact|personne de contact)|le soussigne|la soussignee)\s*:?\s*$/],
+};
+/** « [Le nom de l'entreprise], basée à » : la localité, quand la phrase nomme l'entreprise elle-même. */
+function signesDuNom(noms: readonly string[]): RegExp[] {
+  return noms
+    .map((n) => sansAccents(n).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .filter((n) => n.length >= 2)
+    .map((n) => new RegExp(`(?:^|[,;:]\\s*)(?:nous sommes\\s+)?${n}\\s*,?\\s*(?:(?:une |l')?entreprise\\b[^,.[\\]]{0,40}\\s)?(?:est\\s+)?(?:basee?s?|etablie?s?|installee?s?)\\s+a\\s*$`));
+}
+// Quelqu'un d'autre dans la phrase (« votre e-mail », « votre voisin souhaite nous joindre au », « leur numéro ») : jamais
+// l'entreprise. Sauf pour le signataire, que la lettre présente au destinataire (« Votre interlocuteur : »).
+const AUTRUI = /\b(votre|vos|leur|leurs)\b/;
+// Un tiers ou le chantier nommé dans la phrase : le trou reste, même avec un signe positif plus loin.
+const TIERS = /\b(architectes?|ingenieurs?|maitre d'ouvrage|maitre de l'ouvrage|proprietaires?|requerants?|gerance|regie|chantier|parcelle|villa|maison|immeuble|projet|travaux|sur place)\b/;
+
+/** La phrase qui précède le trou : depuis le dernier retour à la ligne ou la dernière fin de phrase (« M. » coupe aussi : dans le doute, moins de contexte, donc pas de signe). */
+export function phraseAvant(avant: string): string {
+  const ligne = avant.split("\n").pop() ?? "";
+  const morceaux = ligne.split(/[.!?…]["»”)]*\s+/);
+  return sansAccents(morceaux[morceaux.length - 1] ?? "").replace(/\[\s*a\s+completer[^\]]*\]/g, "[…]");
+}
 
 /**
- * Le champ de la carte que demande un trou, seulement quand la base le relie à la carte (content_holes.champ_fiche, qui ne
- * relie un libellé pouvant désigner le chantier, « adresse », « ville », « fonction », que dans la signature) ; null sinon : le
- * trou reste à compléter à la main. Aucune reconnaissance par libellé ici : la base décide. Un seul filet en plus, plus
- * étroit : ce qui précède le trou parle du chantier ou d'un tiers (« situé à », « l'architecte »…) hors de la signature.
+ * Le champ de la carte que demande un trou ; null dans le doute (le trou reste à compléter à la main). La base est la seule
+ * autorité sur le lien (content_holes.champ_fiche) : sans lui, jamais. Dans la zone « objet » : jamais. Dans la signature :
+ * le lien suffit. Ailleurs : il faut aussi, juste avant le trou, un signe que sa phrase parle de l'entreprise (« basée à »,
+ * « nous joindre au », « notre entreprise »…), sans tiers ni chantier nommé dans cette phrase. phrase : le texte qui précède
+ * le trou (texteAvantLeTrou) ; absente, son contexte.
  */
-export function champCarteDuTrou(trou: Pick<Trou, "champ_fiche"> & Partial<Pick<Trou, "contexte" | "zone" | "libelle">>): ChampLettre | null {
+export function champCarteDuTrou(
+  trou: Pick<Trou, "champ_fiche"> & Partial<Pick<Trou, "contexte" | "zone" | "libelle">>,
+  avant?: string | null,
+  /** Les noms de l'entreprise (nom court, raison sociale) : « [nom], basée à ». */
+  noms: readonly string[] = [],
+): ChampLettre | null {
   const champ = trou.champ_fiche;
   if (!champ) return null;
-  if (champ === "signature" || trou.zone === "signature") return champ;
-  const avant = sansAccents(trou.contexte ?? "");
-  // « écrivez-nous à l'adresse [à compléter] » : la base y lit l'e-mail (après « écrire », « contacter »…).
-  if (DIT_LE_CHANTIER.test(champ === "email" ? avant.replace(/l'adresse\s*$/, "") : avant)) return null;
-  return champ;
+  if (champ === "signature") return champ;
+  if (trou.zone === "objet") return null;
+  if (trou.zone === "signature") return champ;
+  const phrase = phraseAvant(avant ?? trou.contexte ?? "");
+  if (TIERS.test(phrase)) return null;
+  if (champ !== "signataire" && AUTRUI.test(phrase)) return null;
+  const signes = [...(SIGNES_POSITIFS[champ] ?? []), ...(champ === "localite" ? signesDuNom(noms) : [])];
+  return signes.some((re) => re.test(phrase)) ? champ : null;
 }
 
 /**
@@ -124,7 +178,7 @@ export function reporterCarte(content: OfferContent, trous: readonly Trou[], fic
   let courant = content;
   const repris: Repris[] = [];
   for (const trou of parTexte) {
-    const champ = champCarteDuTrou(trou);
+    const champ = champCarteDuTrou(trou, texteAvantLeTrou(courant, trou), [fiche.name, fiche.legal_name ?? ""]);
     if (!champ || !CHAMPS_REPRIS.includes(champ)) continue;
     const valeur = valeurPourLettre(champ, fiche);
     if (!valeur) continue;
