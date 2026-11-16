@@ -42,8 +42,9 @@ export async function enregistrerCarteEntreprise(
 }
 
 /**
- * La carte d'une entreprise est-elle complète (au premier « Garder », et dans la lettre) ? complete : signataire, téléphone,
- * e-mail et localité remplis (manquesFiche, la règle des compteurs) ; manques : tout ce qui manque encore à la carte.
+ * La carte d'une entreprise est-elle complète (au premier « Garder », et dans la lettre) ? complete : téléphone, e-mail,
+ * signataire, fonction et localité remplis (essentiels : ce qui en manque) ; pourLaPoste : ce qui ne manque que pour les lettres
+ * par la poste (raison sociale, adresse) ; manquesFiche : la règle des compteurs, inchangée ; manques : tout.
  */
 export async function lireEtatCarte(companyId: string): Promise<EtatCarte | { error: string }> {
   const { supabase } = await requireUser();

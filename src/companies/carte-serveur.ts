@@ -31,12 +31,31 @@ export async function manquesDesCartes(supabase: Client): Promise<ManquesEntrepr
   return (data ?? []).map((c) => ({ companyId: c.id, nom: c.name, manques: manquesCarte(c as unknown as FicheCarte) }));
 }
 
-export type EtatCarte = { companyId: string; nom: string; complete: boolean; manquesFiche: ManqueFiche[]; manques: ChampCarte[] };
+/** Ce qui rend la carte complète (décision du designer, lot 4) : ce que les lettres disent toujours. */
+export type EssentielCarte = "telephone" | "email" | "signataire" | "fonction" | "localite";
+
+export type EtatCarte = {
+  companyId: string;
+  nom: string;
+  /** Téléphone, e-mail, signataire, fonction et localité remplis. */
+  complete: boolean;
+  /** Ce qui manque parmi ces cinq, dans cet ordre. */
+  essentiels: EssentielCarte[];
+  /** Ce qui manque seulement pour les lettres par la poste (raison sociale, adresse, numéro postal et localité de l'adresse). */
+  pourLaPoste: ChampCarte[];
+  /** La règle des compteurs (day_counts : signataire, téléphone, e-mail, localité), inchangée. */
+  manquesFiche: ManqueFiche[];
+  /** Tout ce qui manque à la carte. */
+  manques: ChampCarte[];
+};
+
+const POUR_LA_POSTE: readonly ChampCarte[] = ["legal_name", "address", "npa_localite"];
 
 /**
- * La carte d'une entreprise est-elle complète (panneau « Garder », lettre) ? complete suit manquesFiche, la règle des
- * compteurs (signataire, téléphone, e-mail, localité : ce qui met des trous dans les lettres, day_counts) ; manques dit en plus
- * tout ce qui manque à la carte (raison sociale, adresse, fonction…). null : entreprise introuvable ou lecture manquée.
+ * La carte d'une entreprise est-elle complète (panneau « Garder », lettre) ? complete : téléphone, e-mail, signataire, fonction
+ * et localité remplis (la localité reste demandée d'office : elle sert dans le texte, « basée à … ») ; pourLaPoste : ce qui ne
+ * manque que pour une lettre par la poste (raison sociale, adresse), rangé à part. null : entreprise introuvable ou lecture
+ * manquée.
  */
 export async function etatCarte(supabase: Client, companyId: string): Promise<EtatCarte | null> {
   if (typeof companyId !== "string" || !UUID_RE.test(companyId)) return null;
@@ -44,7 +63,15 @@ export async function etatCarte(supabase: Client, companyId: string): Promise<Et
   if (error || !data) return null;
   const fiche = data as unknown as FicheCarte;
   const mf = manquesFiche(fiche);
-  return { companyId, nom: data.name, complete: mf.length === 0, manquesFiche: mf, manques: manquesCarte(fiche) };
+  const manques = manquesCarte(fiche);
+  const essentiels: EssentielCarte[] = [
+    ...(mf.includes("telephone") ? (["telephone"] as const) : []),
+    ...(mf.includes("email") ? (["email"] as const) : []),
+    ...(mf.includes("signataire") ? (["signataire"] as const) : []),
+    ...(manques.includes("signatory_role") ? (["fonction"] as const) : []),
+    ...(mf.includes("localite") ? (["localite"] as const) : []),
+  ];
+  return { companyId, nom: data.name, complete: essentiels.length === 0, essentiels, pourLaPoste: manques.filter((m) => POUR_LA_POSTE.includes(m)), manquesFiche: mf, manques };
 }
 
 /**
