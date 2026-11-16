@@ -49,3 +49,9 @@ test("alertes : le contrôle d'équipe vient avant le retrait d'un ancien abonne
   assert.ok(vientAvant(corps, "refusHorsEquipe(", "createAdminClient("), "contrôle avant la clé de service");
   assert.ok(vientAvant(corps, "if (refus) return", "createAdminClient("), "le refus s'arrête là");
 });
+
+test("agenda : le lien d'abonnement (tout l'agenda) n'est lu ou créé par la clé de service qu'après le contrôle d'équipe", () => {
+  const corps = corpsDeLaFonction("src/app/(app)/(coque)/agenda/page.tsx", "AgendaPage");
+  assert.ok(vientAvant(corps, "refusHorsEquipe(", "getCalendarToken("), "contrôle avant le jeton");
+  assert.match(corps, /refus \? null : getCalendarToken\(/, "refusé : aucun jeton");
+});
