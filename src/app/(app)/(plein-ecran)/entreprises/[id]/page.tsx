@@ -27,7 +27,7 @@ import { messageApresEnregistrement } from "@/app/(app)/(coque)/entreprises/fich
 import { deleteCompany, updateCompany } from "@/app/(app)/(coque)/entreprises/actions";
 import { CompanyForm } from "@/app/(app)/(coque)/entreprises/company-form";
 import { saveMailSettings } from "@/app/(app)/(coque)/entreprises/mail-actions";
-import { MailSettingsForm } from "@/app/(app)/(coque)/entreprises/mail-settings-form";
+import { BlocEnvoi } from "./bloc-envoi";
 import { BlocSuppression } from "./bloc-suppression";
 import { DocumentsSection } from "./documents-section";
 import { VitrineSection, vitrineChecklist, vitrineProgress } from "./vitrine-section";
@@ -184,10 +184,7 @@ export default async function EditCompanyPage({
 
         <h2 className="px-2 pt-5 text-titre-carte font-bold">Envoi, page des clients, documents</h2>
         <Repli id="envoi" titre="Envoi des e-mails" apercu={mailSummary ? (mailSummary.verified_at ? "Vérifié" : "Pas vérifié") : "À régler"}>
-          <p className="px-[18px] pb-3 text-second text-encre-2">
-            Les lettres et les offres validées partent de la boîte Infomaniak de l&apos;entreprise, avec une copie dans cette boîte.
-          </p>
-          <MailSettingsForm summary={mailSummary} defaultEmail={company.email} defaultName={company.legal_name ?? company.name} action={saveMailSettings.bind(null, company.id)} />
+          <BlocEnvoi admin={admin} summary={mailSummary} defaultEmail={company.email} defaultName={company.legal_name ?? company.name} action={saveMailSettings.bind(null, company.id)} />
         </Repli>
 
         <VitrineSection
