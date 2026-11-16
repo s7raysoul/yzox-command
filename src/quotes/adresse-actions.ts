@@ -44,13 +44,23 @@ export type ResultatAdresse = {
   error?: string;
   message?: string;
   avertissement?: { phrase: string; devisOuverts: number };
+  /**
+   * Le domaine est saisi, sans avoir été vérifié, sur la carte d'une autre entreprise (`entreprise` : son nom) : rien n'est
+   * écrit ; proposer de le reprendre (rappeler l'action avec `{ reprendre: true }`).
+   */
+  reprise?: { entreprise: string };
 };
 
-/** Options d'enregistrement. */
-export type OptionsEnregistrement = { confirme?: boolean };
+/**
+ * Options d'enregistrement. `confirme` : après un avertissement. `reprendre` : retirer le domaine de la carte de l'autre
+ * entreprise qui l'a saisi sans le vérifier, puis l'enregistrer ici.
+ */
+export type OptionsEnregistrement = { confirme?: boolean; reprendre?: boolean };
 
 export const ADMIN_SEULEMENT = "Seul un administrateur peut changer l'adresse des devis : c'est l'adresse que voient vos clients.";
 const COLONNES = "quote_domain, quote_domain_verified_at";
+/** Nom de l'entreprise tel que l'équipe le lit. */
+const nomDe = (e: { name: string; legal_name: string | null }) => e.legal_name ?? e.name;
 const INTROUVABLE = "Entreprise introuvable.";
 const ILLISIBLE = "L'adresse des devis n'a pas pu être lue. Réessayez.";
 
@@ -65,11 +75,11 @@ async function decrire(ctx: Contexte, ligne: ColonnesDomaine): Promise<AdresseDe
 }
 
 /** Adresse des devis de l'entreprise lue avec la session ; une erreur en clair sinon. */
-async function lireLigne(ctx: Contexte, companyId: string): Promise<{ ligne: ColonnesDomaine } | { error: string }> {
+async function lireLigne(ctx: Contexte, companyId: string): Promise<{ ligne: ColonnesDomaine; nom: string } | { error: string }> {
   if (!UUID_RE.test(String(companyId))) return { error: INTROUVABLE };
-  const { data, error } = await ctx.supabase.from("companies").select(COLONNES).eq("id", companyId).maybeSingle();
+  const { data, error } = await ctx.supabase.from("companies").select(`name, legal_name, ${COLONNES}`).eq("id", companyId).maybeSingle();
   if (error) return { error: ILLISIBLE };
-  return data ? { ligne: data } : { error: INTROUVABLE };
+  return data ? { ligne: { quote_domain: data.quote_domain, quote_domain_verified_at: data.quote_domain_verified_at }, nom: nomDe(data) } : { error: INTROUVABLE };
 }
 
 /** État de l'adresse des devis : pas de domaine, en attente, ou branché, avec la phrase à afficher et les droits. */
@@ -112,13 +122,29 @@ export async function enregistrer(
 
   const pris = `${nouveau} est déjà l'adresse des devis d'une autre entreprise : choisissez-en une autre.`;
   const admin = createAdminClient();
+  // Autre entreprise qui a saisi ce domaine sans le vérifier, à libérer si l'administrateur le reprend.
+  let aLiberer: string | null = null;
   if (nouveau) {
-    // Lu avec la clé de service : les règles d'accès peuvent cacher l'autre entreprise ou les anciens domaines.
-    const [{ data: autre }, { data: ancien }] = await Promise.all([
-      admin.from("companies").select("id").eq("quote_domain", nouveau).neq("id", companyId).limit(1),
-      admin.from("company_quote_domains_anciens").select("company_id").eq("domaine", nouveau).neq("company_id", companyId).limit(1),
+    // Lu avec la clé de service (les règles d'accès peuvent cacher l'autre entreprise ou les anciens domaines) ; seul le
+    // nom de l'entreprise en sort, pour un administrateur.
+    const [{ data: autres }, { data: anciens }] = await Promise.all([
+      admin.from("companies").select("id, name, legal_name, quote_domain_verified_at").eq("quote_domain", nouveau).neq("id", companyId).limit(1),
+      admin.from("company_quote_domains_anciens").select("company_id, companies(name, legal_name)").eq("domaine", nouveau).neq("company_id", companyId).limit(1),
     ]);
-    if (autre?.length || ancien?.length) return avec({ error: pris });
+    const ancien = anciens?.[0];
+    if (ancien) {
+      const nom = ancien.companies ? nomDe(ancien.companies) : "une autre entreprise";
+      return avec({ error: `${nouveau} a déjà servi aux devis de ${nom} : des liens envoyés y mènent encore. Choisissez une autre adresse.` });
+    }
+    const autre = autres?.[0];
+    if (autre?.quote_domain_verified_at) return avec({ error: `${nouveau} est déjà l'adresse des devis de ${nomDe(autre)} : choisissez-en une autre.` });
+    if (autre && !options.reprendre) {
+      return avec({
+        error: `${nouveau} est saisi sur la carte de ${nomDe(autre)}, sans avoir été vérifié : aucun lien n'est parti avec lui. Retirez-le de cette carte, ou reprenez-le ici.`,
+        reprise: { entreprise: nomDe(autre) },
+      });
+    }
+    if (autre) aLiberer = autre.id;
   }
 
   // Le domaine actuel est branché : les devis encore ouverts partis avec lui gardent ce lien. Ils continuent de marcher
@@ -136,6 +162,18 @@ export async function enregistrer(
       const suite = `Confirmez pour ${nouveau ? `enregistrer ${nouveau}` : "retirer l'adresse"}.`;
       return avec({ avertissement: { devisOuverts: ouverts, phrase: `${avertissements.join(" ")} ${suite}` } });
     }
+  }
+
+  if (aLiberer) {
+    // Seulement s'il n'a toujours pas été vérifié là-bas.
+    const { data: libere, error: refus } = await ctx.supabase
+      .from("companies")
+      .update({ quote_domain: null })
+      .eq("id", aLiberer)
+      .eq("quote_domain", nouveau!)
+      .is("quote_domain_verified_at", null)
+      .select("id");
+    if (refus || !libere?.length) return avec({ error: `${nouveau} n'a pas pu être repris : rechargez la page et réessayez.` });
   }
 
   const { data: enregistre, error } = await ctx.supabase.from("companies").update({ quote_domain: nouveau }).eq("id", companyId).select(COLONNES);
@@ -186,5 +224,6 @@ export async function verifier(ctx: Contexte, companyId: string, appeler: Appele
     .eq("quote_domain", domaine)
     .select(COLONNES);
   if (error || !pose?.length) return avec({ error: "La vérification a réussi, mais n'a pas pu être enregistrée : réessayez." });
-  return { modifie: true, adresse: await decrire(ctx, pose[0]), message: `Branché : vos liens partent avec ${domaine}.` };
+  // La vérification prouve que le domaine mène à ce site, pas qu'il est à cette entreprise : on dit pour qui il servira.
+  return { modifie: true, adresse: await decrire(ctx, pose[0]), message: `Branché : ${domaine} servira les devis de ${lu.nom}. Vos liens partent avec cette adresse.` };
 }

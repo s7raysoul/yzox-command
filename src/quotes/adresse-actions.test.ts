@@ -78,9 +78,9 @@ test("G1 : sans devis ouvert, ou pour un domaine pas encore branché, pas d'aver
 });
 
 test("G1 : un ancien domaine d'une autre entreprise ne peut pas être pris", async () => {
-  base.tables.company_quote_domains_anciens = [{ domaine: "devis.ancien-a.ch", company_id: A, verifie_le: "2026-10-01T10:00:00Z", retire_le: "2026-11-01T10:00:00Z" }];
+  base.tables.company_quote_domains_anciens = [{ domaine: "devis.ancien-a.ch", company_id: A, verifie_le: "2026-10-01T10:00:00Z", retire_le: "2026-11-01T10:00:00Z", companies: { name: "FS Carrelage", legal_name: null } }];
   const r = await enregistrer(contexte(true), B, "devis.ancien-a.ch");
-  assert.match(r.error!, /déjà/);
+  assert.match(r.error!, /devis\.ancien-a\.ch a déjà servi aux devis de FS Carrelage/);
   assert.deepEqual(base.ecritures, []);
   // La même entreprise peut reprendre son ancien domaine.
   base.tables.quotes = [];
@@ -103,4 +103,37 @@ test("M2 : les refus de la base sont traduits (23514 forme ou nom réservé, 235
   assert.equal((await enregistrer(admin, B, "devis.bücher.ch", { confirme: true })).adresse?.domaine, "devis.xn--bcher-kva.ch");
   // Un nom réservé ne va même pas jusqu'à la base.
   assert.match((await enregistrer(admin, B, "devis.erigo.ch")).error!, /réservée à l'application/);
+});
+
+test("M3 : la vérification réussie nomme l'entreprise pour qui le domaine servira", async () => {
+  process.env.ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
+  const { GET } = await import("@/app/verification-adresse-devis/route");
+  const { NextRequest } = await import("next/server");
+  base.tables.companies[1].quote_domain = "devis.b.ch";
+  // Le domaine mène au site : l'appel arrive à la route de vérification, sous ce nom (aucun réseau).
+  const r = await verifier(contexte(true), B, async (adresse) => {
+    const reponse = await GET(new NextRequest(adresse, { headers: { host: adresse.host } }));
+    return { statut: reponse.status, corps: await reponse.text() };
+  });
+  assert.equal(r.message, "Branché : devis.b.ch servira les devis de Menuiserie B. Vos liens partent avec cette adresse.");
+  assert.equal(r.adresse?.etat, "branche");
+});
+
+test("M3 : un domaine saisi sans vérification par une autre entreprise est dit en clair, avec son nom, et peut être repris", async () => {
+  base.tables.quotes = [];
+  base.tables.companies[0].quote_domain_verified_at = null;
+  const admin = contexte(true);
+  const r = await enregistrer(admin, B, "devis.a.ch");
+  assert.match(r.error!, /devis\.a\.ch est saisi sur la carte de FS Carrelage, sans avoir été vérifié/);
+  assert.deepEqual(r.reprise, { entreprise: "FS Carrelage" });
+  assert.deepEqual(base.ecritures, []);
+  const repris = await enregistrer(admin, B, "devis.a.ch", { reprendre: true });
+  assert.equal(repris.modifie, true);
+  assert.equal(base.tables.companies[0].quote_domain, null);
+  assert.equal(base.tables.companies[1].quote_domain, "devis.a.ch");
+  // Vérifié chez l'autre : refus, avec son nom, jamais de reprise.
+  base.tables.companies[1].quote_domain_verified_at = "2026-11-16T10:00:00Z";
+  const refus = await enregistrer(admin, A, "devis.a.ch", { reprendre: true, confirme: true });
+  assert.match(refus.error!, /devis\.a\.ch est déjà l'adresse des devis de Menuiserie B/);
+  assert.equal(refus.reprise, undefined);
 });
