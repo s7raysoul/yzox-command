@@ -28,6 +28,8 @@ export type EstimatePosition = {
   note: string | null;
   /** Prix modifié à la main après le rapprochement. */
   edited?: boolean;
+  /** Prix saisi à la main repris d'un chiffrage précédent (même poste, même unité) : à vérifier. */
+  prix_repris?: boolean;
   // Où est le poste dans le fichier de l'adjudicateur (lecture fidèle, pour remplir son bordereau sans rien abîmer) :
   /** Nom et rang (1 pour la première) de la feuille. */
   feuille?: string;
@@ -314,6 +316,8 @@ function lireFeuilleDuClasseur(feuille: Feuille, header: { row: number; columns:
       lastWasPosition = false;
       continue;
     }
+    // Une ligne de numéros de colonne (« 1 | 2 | 3 | 4 | 5 | 6 ») sous un en-tête : ni un poste, ni un titre.
+    if (ligneDeNumeros(row)) continue;
     const designation = cell(row, "designation").replace(/\s+/g, " ");
     const quantityText = cell(row, "quantity");
     const position = cell(row, "position");
@@ -414,6 +418,13 @@ function lireFeuilleDuClasseur(feuille: Feuille, header: { row: number; columns:
     lastWasPosition = true;
   }
   return { positions, nonLus, skipped, truncated, entetesRepetes, colonnesDifferentes };
+}
+
+/** Trois cases ou plus, toutes des petits nombres entiers qui se suivent (« 1, 2, 3, 4… ») : les numéros des colonnes. */
+function ligneDeNumeros(row: readonly string[]): boolean {
+  const cases = row.map((c) => (c ?? "").trim()).filter(Boolean);
+  if (cases.length < 3 || !cases.every((c) => /^\d{1,2}$/.test(c))) return false;
+  return cases.every((c, i) => i === 0 || Number(c) === Number(cases[i - 1]) + 1);
 }
 
 /** Le jeu de colonnes d'un en-tête (position, désignation, quantité, unité, prix, montant), comparable d'un en-tête à l'autre. */

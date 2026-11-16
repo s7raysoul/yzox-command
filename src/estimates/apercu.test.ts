@@ -338,3 +338,10 @@ test("M2 / M3 : un prix saisi à la main sur un poste sans unité est écrit et 
   const { r: r2 } = await remplir(F(entete() + poste(2)), (p) => ({ unit_price: 10, confidence: "haute", item_unit: p.unit, item_label: "[Essai] Chape ciment" }));
   assert.deepEqual(r2.mis.map((m) => m.article), ["[Essai] Chape ciment"]);
 });
+
+test("M-4 (rel7 t1, C) : une ligne de numéros de colonne « 1 | 2 | 3 | 4 | 5 | 6 » sous l'en-tête n'est pas un poste", async () => {
+  const numeros = ligne(2, [1, 2, 3, 4, 5, 6].map((v, i) => nombre(`${String.fromCharCode(65 + i)}2`, v)).join(""));
+  const lu = await lireBordereau(F(entete(1) + numeros + poste(3) + poste(4)), "x.xlsx");
+  assert.deepEqual(lu.positions.map((p) => p.row), [3, 4]);
+  assert.deepEqual(lu.lecture.nonLus, []);
+});
