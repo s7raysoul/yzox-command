@@ -50,8 +50,9 @@ export function sansEcraserDe(options: OptionsGeste | undefined) {
 export const DECIDE_ENTRE_TEMPS = "Cette entreprise a décidé entre-temps : rechargez.";
 
 /**
- * La décision en vigueur d'une entreprise sur un chantier (tri_decision_de) : null si aucune, ou si son « plus tard » est échu
- * (tri_report_echu, la règle de revenu). Une lecture manquée lève.
+ * La décision en vigueur d'une entreprise sur un chantier (tri_decision_de) : null si aucune, ou si son « plus tard » est revenu,
+ * c'est-à-dire si l'avis est de nouveau à trier pour elle (tri_a_trier : la seule règle, celle de la liste Nouveau).
+ * Une lecture manquée lève.
  */
 export async function decisionEnVigueur(supabase: Client, projectId: string, companyId: string): Promise<string | null> {
   const { data, error } = await supabase.rpc("tri_decision_de", { p_project_id: projectId, p_company_id: companyId });
@@ -59,14 +60,9 @@ export async function decisionEnVigueur(supabase: Client, projectId: string, com
   const ligne = (Array.isArray(data) ? data[0] : data) as { decision?: string | null; snooze_until?: string | null; snooze_until_permit?: boolean | null } | undefined;
   const decision = ligne?.decision ?? null;
   if (decision !== "plus_tard") return decision;
-  const { data: echu, error: echuError } = await supabase.rpc("tri_report_echu", {
-    p_project_id: projectId,
-    p_decision: decision,
-    p_snooze_until: ligne?.snooze_until ?? null,
-    p_au_permis: ligne?.snooze_until_permit === true,
-  } as never);
-  if (echuError) throw new Error(echuError.message);
-  return echu === true ? null : decision;
+  const { data: aTrier, error: aTrierError } = await supabase.rpc("tri_a_trier", { p_project_id: projectId, p_company_id: companyId });
+  if (aTrierError) throw new Error(aTrierError.message);
+  return aTrier === true ? null : decision;
 }
 
 /**
