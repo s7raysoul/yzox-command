@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { UUID_RE } from "@/lib/validation";
 import { quoteDetail, readChosenOptions } from "@/quotes/accept";
 import { displayPositions, isAcceptedVersion } from "@/quotes/amounts";
-import { hasClientLink } from "@/quotes/channel";
+import { dateDuDevis } from "@/quotes/date-du-devis";
 import { QUOTE_COMPANY_COLUMNS, quoteDocument, quoteFileName, type QuoteDocument } from "@/quotes/document";
 import { loadLogo } from "@/quotes/logo";
 import { optionsNet } from "@/quotes/positions";
@@ -30,8 +30,7 @@ function withAcceptedAmounts(doc: QuoteDocument, quote: Parameters<typeof displa
 
 /**
  * Devis prêt (lecture des plans terminée), lu avec le client donné (RLS de l'équipe) et mis en forme pour l'export.
- * Date imprimée : `date` (envoi en cours), sinon celle du dernier envoi par e-mail ou par un lien si cette version est celle
- * envoyée, sinon la création du devis. Version acceptée : les montants acceptés (withAcceptedAmounts).
+ * Date imprimée : `date` (envoi en cours), sinon celle de l'envoi de cette version, sinon aujourd'hui (dateDuDevis). Version acceptée : les montants acceptés (withAcceptedAmounts).
  * Signature d'avance : celle donnée, aucune par défaut, ou « auto » pour celle de l'entreprise aujourd'hui (export interne,
  * envoi signé), datée de `date` s'il y en a une ; elle est renvoyée avec le document pour être figée avec l'envoi.
  */
@@ -59,11 +58,11 @@ export async function readQuoteDocument(
       ? supabase.from("quote_acceptances").select("chosen_options").eq("quote_id", quote.id).eq("quote_version", quote.version).maybeSingle()
       : Promise.resolve({ data: null }),
   ]);
-  const presign = active && options.date ? { ...active, at: options.date.toISOString() } : active;
-  // Un devis remis en main propre ou modifié depuis l'envoi n'a pas de date d'envoi connue pour ce contenu ; un lien partagé
-  // porte, comme un e-mail, le PDF figé à la date de l'envoi.
-  const sentDate = hasClientLink(quote) && quote.sent_version === quote.version ? quote.sent_at : null;
-  const printed = quoteDocument(company, quote, logo, options.date ?? sentDate ?? undefined, presign);
+  // Date du devis (accord du patron du 17.11.2026) : `date` pour un envoi en cours, sinon le jour de l'envoi de cette version
+  // (e-mail, lien ou main propre), sinon aujourd'hui ; la même que l'aperçu (src/quotes/preview.ts), jamais la création.
+  const date = options.date ?? dateDuDevis(quote);
+  const presign = active ? { ...active, at: date.toISOString() } : active;
+  const printed = quoteDocument(company, quote, logo, date, presign);
   const doc = accepted ? withAcceptedAmounts(printed, quote, new Set(readChosenOptions(proof?.chosen_options).map((o) => o.index))) : printed;
   return { doc, fileName: (extension: "pdf" | "xlsx") => quoteFileName(doc.number, doc.companyName, doc.title, extension), quote, company, presign };
 }
