@@ -7,6 +7,7 @@ import { cn } from "@/components/ui/cn";
 import { requireUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID_RE } from "@/lib/validation";
+import { debutDesLiensClient } from "@/quotes/adresse-des-devis";
 import { iconePossible } from "@/quotes/icone";
 import { previewView } from "@/quotes/preview";
 import { resolveQuoteSite } from "@/quotes/site";
@@ -48,13 +49,20 @@ export default async function QuotePreviewPage({ params }: { params: Promise<{ q
   const preview = await readPreview(quoteId);
   if (!preview) notFound();
   const { view, companyId } = preview;
+  // Pour l'équipe seulement (cette bande n'est jamais dans l'espace du client) : l'adresse avec laquelle le lien partirait.
+  const debutDuLien = await debutDesLiensClient(companyId);
   return (
     <>
       <div className="vitrine border-b border-line bg-surface-2 text-small" style={vitrineStyle(view.company)}>
         <div className={cn(containerClass, "flex items-center justify-between gap-3 py-2")}>
           <p className="flex min-w-0 items-start gap-2 text-fg-2">
             <Eye aria-hidden className="mt-px size-4 shrink-0 text-muted" />
-            <span>Aperçu : votre client verra cette page. Rien n&apos;est compté ni envoyé.</span>
+            <span>
+              Aperçu : votre client verra cette page. Rien n&apos;est compté ni envoyé.{" "}
+              <span data-adresse-du-lien>
+                Son lien commencera par <span className="font-medium break-all text-fg">{debutDuLien}</span>.
+              </span>
+            </span>
           </p>
           <ButtonLink href={`/entreprises/${companyId}/devis/${quoteId}`} size="sm" icon={<ChevronLeft aria-hidden />}>
             Revenir au devis

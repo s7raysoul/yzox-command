@@ -51,3 +51,13 @@ export function cheminDevis(pathname: string): CheminDevis {
   }
   return { type: "lien-introuvable" };
 }
+
+/**
+ * Adresse de vérification d'une adresse des devis (route src/app/verification-adresse-devis/route.ts) : le serveur l'appelle
+ * sur le domaine saisi pour une entreprise et attend une réponse signée par l'application. Ouverte sur un hôte client, sans
+ * session ni lecture de la base.
+ */
+export const CHEMIN_VERIFICATION = "/verification-adresse-devis";
+
+/** Réponse de /robots.txt sur un hôte client : rien à indexer. */
+export const ROBOTS_CLIENT = "User-agent: *\nDisallow: /\n";

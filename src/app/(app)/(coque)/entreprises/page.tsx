@@ -1,127 +1,86 @@
-import { Building2, ChevronRight, Plus } from "lucide-react";
+import { Building2, Plus } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
-import { markLettersFor } from "@/brand/mark";
 import { materialFor } from "@/brand/material";
-import { Badge } from "@/components/ui/badge";
-import { ButtonLink } from "@/components/ui/button";
-import { EmptyState } from "@/components/ui/empty-state";
-import { Notice } from "@/components/ui/notice";
-import { Meta, MetaItem } from "@/components/ui/meta";
-import { Panel, listClass } from "@/components/ui/panel";
-import { Sceau } from "@/components/ui/sceau";
-import { Tag } from "@/components/ui/tag";
+import { nomCourt } from "@/companies/nom-court";
+import { BoutonLien } from "@/kit/bouton";
+import { Carte } from "@/kit/carte";
+import { EtatVide } from "@/kit/etat-vide";
+import { iconeDuMetier } from "@/kit/icone-entreprise";
+import { Ligne } from "@/kit/ligne";
+import { Pastille } from "@/kit/pastille";
 import { requireUser } from "@/lib/auth";
 import { CFC_LABELS } from "@/lib/referentiels";
-import { companiesWithMail } from "@/mail/send";
-import { texteLettresCompletees } from "@/offers/carte-lettres";
-import { PageHeader } from "../page-header";
-import { VitrineBadge, vitrineChecklist } from "./[id]/vitrine-section";
 
 export const metadata: Metadata = { title: "Entreprises" };
 
-// Métiers affichés par ligne ; le reste est résumé (« +3 »).
-const TRADES_SHOWN = 4;
+// Métiers nommés sous le nom ; le reste est compté (« et 3 autres »).
+const METIERS_MONTRES = 2;
 
-// Ligne cliquable alignée en haut (contenu sur plusieurs lignes).
-const companyRowClass = "flex min-w-0 items-start gap-4 px-5 py-4 transition-colors hover:bg-surface-2 lg:px-6";
+/** « Plâtrerie, Peinture intérieure et 3 autres » ; « Pas encore de métier » sans métier coché. */
+function resumeMetiers(codes: readonly string[]): string {
+  if (codes.length === 0) return "Pas encore de métier";
+  const noms = codes.map((code) => CFC_LABELS[code] ?? `CFC ${code}`);
+  const reste = noms.length - METIERS_MONTRES;
+  return reste > 0 ? `${noms.slice(0, METIERS_MONTRES).join(", ")} et ${reste} autre${reste > 1 ? "s" : ""}` : noms.join(", ");
+}
 
-export default async function CompaniesPage({ searchParams }: { searchParams: Promise<{ reprises?: string | string[]; lettres?: string | string[] }> }) {
+/**
+ * Entreprises (lot 7b) : une ligne par entreprise du groupe (icône du métier, nom court, nom de la société et cantons) qui ouvre
+ * sa page.
+ * L'enregistrement d'une fiche ramène sur la page de l'entreprise, qui le dit.
+ */
+export default async function CompaniesPage() {
   const { supabase } = await requireUser();
-  const params = await searchParams;
-  // Après l'enregistrement d'une fiche : combien de lettres en préparation ont repris ses coordonnées.
-  const completees = texteLettresCompletees(params.reprises, params.lettres);
-  const [{ data: companies }, { data: signatures }, withMail] = await Promise.all([
-    supabase
-      .from("companies")
-      .select("id, name, activity_description, cfc_codes, cantons, is_active, mark_letters, signatory_name, phone, email, uid_number, logo_path")
-      .order("name"),
-    supabase.from("company_signatures").select("company_id, signer_name"),
-    companiesWithMail(),
-  ]);
-  const signers = new Map((signatures ?? []).map((s) => [s.company_id, s.signer_name]));
-  // Lettres avec voisines (« FSC », « FSP ») : les mêmes sceaux que dans le reste de l'application.
-  const letters = markLettersFor(companies ?? []);
+  const { data: companies, error } = await supabase.from("companies").select("id, name, short_name, cfc_codes, cantons, is_active").order("name");
+  if (error) throw new Error(`Entreprises : lecture impossible : ${error.message}`);
+  const liste = companies ?? [];
+  const actives = liste.filter((c) => c.is_active).length;
 
   return (
-    <div className="space-y-8 lg:space-y-10">
-      <PageHeader
-        title="Entreprises"
-        description="Métiers, zones et coordonnées utilisés pour trier les projets et rédiger les offres."
-        actions={
-          <ButtonLink href="/entreprises/nouvelle" icon={<Plus aria-hidden />}>
+    <div className="space-y-3.5 lg:max-w-[760px] lg:space-y-5">
+      <div className="flex flex-col gap-3 px-1 pt-1 sm:flex-row sm:items-end sm:justify-between lg:pt-0">
+        <div>
+          <h1 className="text-titre">Entreprises</h1>
+          {liste.length > 0 && (
+            <p className="mt-1.5 text-second text-encre-2">
+              {actives === liste.length ? `${liste.length} entreprise${liste.length > 1 ? "s" : ""}` : `${actives} active${actives > 1 ? "s" : ""} sur ${liste.length}`}. Métiers, zone, prix et page des clients de chacune.
+            </p>
+          )}
+        </div>
+        {liste.length > 0 && (
+          <BoutonLien href="/entreprises/nouvelle" icone={Plus} variante="secondaire" taille="compacte">
             Ajouter une entreprise
-          </ButtonLink>
-        }
-      />
-
-      {completees && (
-        <Notice tone={completees.tone}>
-          {completees.texte}
-        </Notice>
-      )}
-
-      <Panel flush className="pt-2">
-        {companies && companies.length > 0 ? (
-          <ul className={listClass}>
-            {companies.map((c) => {
-              const trades = c.cfc_codes.map((code) => CFC_LABELS[code] ?? `CFC ${code}`);
-              const more = trades.length - TRADES_SHOWN;
-              return (
-                <li key={c.id}>
-                  <Link href={`/entreprises/${c.id}`} className={companyRowClass}>
-                    {/* Sceau carré de l'entreprise, à côté de son nom (jamais rond : il ne se confond pas avec un membre de l'équipe). */}
-                    <Sceau letters={letters.get(c.id) ?? "?"} material={materialFor(c.cfc_codes)} size={40} className="mt-0.5" />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
-                        <h2 className="min-w-0 truncate font-sans text-body font-medium text-fg">{c.name}</h2>
-                        <VitrineBadge checklist={vitrineChecklist(c, { signer: signers.get(c.id) ?? null, mail: withMail.has(c.id) })} />
-                        {!c.is_active && <Badge>Inactive</Badge>}
-                      </div>
-                      {c.activity_description && <p className="mt-0.5 line-clamp-2 text-small text-muted">{c.activity_description}</p>}
-                      {trades.length > 0 && (
-                        <div className="mt-2.5 flex flex-wrap gap-1.5">
-                          {trades.slice(0, TRADES_SHOWN).map((trade) => (
-                            <Tag key={trade} className="max-w-full">
-                              <span className="truncate">{trade}</span>
-                            </Tag>
-                          ))}
-                          {more > 0 && (
-                            <span title={trades.slice(TRADES_SHOWN).join(", ")}>
-                              <Tag>
-                                +{more}
-                                <span className="sr-only"> autres métiers</span>
-                              </Tag>
-                            </span>
-                          )}
-                        </div>
-                      )}
-                      <Meta className="mt-2.5">
-                        <MetaItem kind="place" title="Cantons">
-                          {c.cantons.join(", ")}
-                        </MetaItem>
-                      </Meta>
-                    </div>
-                    <ChevronRight className="mt-2.5 shrink-0 text-faint" aria-hidden />
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <EmptyState
-            icon={<Building2 aria-hidden />}
-            title="Aucune entreprise pour l'instant"
-            action={
-              <ButtonLink href="/entreprises/nouvelle" icon={<Plus aria-hidden />}>
-                Ajouter une entreprise
-              </ButtonLink>
-            }
-          >
-            Ajoutez les entreprises du groupe : leurs métiers et leurs cantons servent à trier les projets.
-          </EmptyState>
+          </BoutonLien>
         )}
-      </Panel>
+      </div>
+
+      <Carte>
+        {liste.length === 0 ? (
+          <EtatVide icone={Building2} titre="Pas encore d'entreprise" action={<BoutonLien href="/entreprises/nouvelle" icone={Plus}>Ajouter une entreprise</BoutonLien>}>
+            Ajoutez les entreprises du groupe : leurs métiers et leurs cantons servent à trier les chantiers.
+          </EtatVide>
+        ) : (
+          liste.map((c) => {
+            const Icone = iconeDuMetier(materialFor(c.cfc_codes));
+            const court = nomCourt(c);
+            return (
+              <Ligne
+                key={c.id}
+                href={`/entreprises/${c.id}`}
+                pastille={<Icone />}
+                titre={court}
+                // Sous le nom court (« Carrelage »), le vrai nom de la société (« FS Carrelage ») : le nom court seul ne dit pas de
+                // quelle société il s'agit. Ses métiers sont sur sa page ; une entreprise sans métier le dit ici.
+                sousTitre={court !== c.name ? c.name : resumeMetiers(c.cfc_codes)}
+                sousTitreLong
+                detail={c.cantons.join(", ")}
+                etat={!c.is_active ? <Pastille>Inactive</Pastille> : c.cfc_codes.length === 0 ? <Pastille ton="presse">Sans métier</Pastille> : undefined}
+                fleche
+              />
+            );
+          })
+        )}
+      </Carte>
     </div>
   );
 }

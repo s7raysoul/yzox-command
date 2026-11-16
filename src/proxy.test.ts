@@ -94,9 +94,12 @@ test("le proxy voit toute adresse sous /devis, images comprises, quelle que soit
   for (const chemin of ["/devis", "/devis/x", "/Devis/x.png", "/DEVIS/logo.jpg", "/devis/accepter/abc/x.webp", "/devis-x.svg", "/devis/accepter/" + "A".repeat(43) + "/icone"]) {
     assert.ok(filtre.test(chemin), chemin);
   }
-  // Et toujours rien de plus pour les images de l'équipe et les fichiers de Next.
-  for (const chemin of ["/icon.png", "/apple-icon.png", "/ambiance/x.jpg", "/_next/static/x.js"]) assert.equal(filtre.test(chemin), false, chemin);
-  assert.ok(filtre.test("/apple-touch-icon.png"));
+  // Les images de l'outil (public/) aussi : sur un hôte client, elles ne doivent jamais être servies. Seules les photos
+  // d'ambiance (montrées au client) et les fichiers de Next et de Netlify restent hors du proxy.
+  for (const chemin of ["/icon.png", "/apple-icon.png", "/icon-512.png", "/icon-maskable-512.png", "/plan/sans-vue.svg", "/tri/vide.svg", "/apple-touch-icon.png"]) {
+    assert.ok(filtre.test(chemin), chemin);
+  }
+  for (const chemin of ["/ambiance/carrelage.jpg", "/_next/static/x.js", "/_next/image", "/.netlify/functions/daily"]) assert.equal(filtre.test(chemin), false, chemin);
 });
 
 test("aucun segment dynamique au premier niveau des adresses (il attraperait /_lien-introuvable sans bruit)", () => {
@@ -137,4 +140,151 @@ test("le proxy n'importe, même indirectement, ni le client à clé secrète ni 
   }
   assert.ok(vus.has("lib/chemins-client.ts") && vus.has("quotes/jeton.ts"), "le graphe des imports suit bien les fichiers");
   for (const f of vus) assert.doesNotMatch(readFileSync(join(src, f), "utf8"), /createAdminClient|SUPABASE_SECRET_KEY|supabase\/admin/, f);
+});
+
+// Adresse des devis d'une entreprise (hôte client) : APP_URL réglée, tout autre hôte que ceux de l'application ne sert que le
+// lien d'un devis. Chaque essai pose ses variables et les remet ensuite.
+async function avecVariables<T>(variables: Record<string, string | undefined>, faire: () => Promise<T>) {
+  const avant = Object.fromEntries(Object.keys(variables).map((k) => [k, process.env[k]]));
+  for (const [k, v] of Object.entries(variables)) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  try {
+    return await faire();
+  } finally {
+    for (const [k, v] of Object.entries(avant)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}
+
+const APP = { APP_URL: "https://app.exemple.ch", APP_HOSTS: undefined, SITE_NAME: "yzox-command" };
+const JETON = "Ab9_-".repeat(8) + "xyz";
+/** Cookie de session Supabase envoyé par erreur sur un hôte client : il ne doit jamais être lu. */
+const COOKIE_SESSION = "sb-127-auth-token=base64-eyJhY2Nlc3NfdG9rZW4iOiJ4In0";
+
+/** Requête comme le navigateur l'envoie à l'hôte donné (l'hôte est dans l'adresse et dans l'en-tête host). */
+function requeteClient(chemin: string, init: { method?: string; headers?: Record<string, string> } = {}) {
+  return new NextRequest(`https://devis.exemple.ch${chemin}`, { method: init.method, headers: { host: "devis.exemple.ch", cookie: COOKIE_SESSION, ...init.headers } });
+}
+
+async function sansReseau<T>(faire: () => Promise<T>) {
+  const fetchAvant = globalThis.fetch;
+  let appels = 0;
+  globalThis.fetch = (async () => {
+    appels += 1;
+    throw new Error("aucun appel attendu");
+  }) as typeof fetch;
+  try {
+    const resultat = await faire();
+    assert.equal(appels, 0, "aucun appel à Supabase");
+    return resultat;
+  } finally {
+    globalThis.fetch = fetchAvant;
+  }
+}
+
+test("hôte client : accueil, connexion, /auth, /api, manifeste, service worker, images de l'outil et pages de l'équipe → page neutre", async () => {
+  await avecVariables(APP, () =>
+    sansReseau(async () => {
+      for (const chemin of ["/", "/login", "/auth/confirm", "/api/agenda.ics", "/manifest.webmanifest", "/sw.js", "/icon.png", "/apple-icon.png", "/icon-512.png", "/plan/sans-vue.svg", "/devis/nouveau", "/chantiers", "/kit", "/a-valider", "/_lien-introuvable", "/Devis/accepter/abc"]) {
+        for (const method of ["GET", "POST"]) {
+          const reponse = await proxy(requeteClient(chemin, { method }));
+          assert.equal(new URL(reponse.headers.get("x-middleware-rewrite")!).pathname, LIEN_INTROUVABLE, chemin);
+          assert.equal(transmis(reponse, ENTETE_ESPACE_CLIENT), "1", chemin);
+          assert.equal(reponse.headers.get("x-robots-tag"), "noindex, nofollow", chemin);
+          assert.equal(reponse.headers.get("location"), null, chemin);
+          assert.equal(reponse.headers.get("set-cookie"), null, chemin);
+        }
+      }
+    }),
+  );
+});
+
+test("hôte client : le lien d'un devis, ses fichiers et la vérification de l'adresse passent, sans session ni réseau", async () => {
+  await avecVariables(APP, () =>
+    sansReseau(async () => {
+      for (const chemin of [`/devis/accepter/${JETON}`, `/devis/accepter/${JETON}/pdf`, `/devis/accepter/${JETON}/vue`, `/devis/accepter/${JETON}/icone`, "/verification-adresse-devis"]) {
+        for (const method of ["GET", "POST"]) {
+          const reponse = await proxy(requeteClient(chemin, { method }));
+          assert.equal(reponse.status, 200, chemin);
+          assert.equal(reponse.headers.get("x-middleware-rewrite"), null, chemin);
+          assert.equal(reponse.headers.get("location"), null, chemin);
+          assert.equal(reponse.headers.get("set-cookie"), null, chemin);
+          assert.equal(reponse.headers.get("x-robots-tag"), "noindex, nofollow", chemin);
+          assert.equal(transmis(reponse, ENTETE_ESPACE_CLIENT), "1", chemin);
+        }
+      }
+    }),
+  );
+});
+
+test("hôte client : /robots.txt interdit tout, les icônes demandées d'office restent une réponse vide", async () => {
+  await avecVariables(APP, () =>
+    sansReseau(async () => {
+      const robots = await proxy(requeteClient("/robots.txt"));
+      assert.equal(robots.status, 200);
+      assert.equal(await robots.text(), "User-agent: *\nDisallow: /\n");
+      assert.equal(robots.headers.get("x-robots-tag"), "noindex, nofollow");
+      const icone = await proxy(requeteClient("/favicon.ico"));
+      assert.equal(icone.status, 404);
+      assert.equal(await icone.text(), "");
+      assert.equal(icone.headers.get("x-robots-tag"), "noindex, nofollow");
+    }),
+  );
+});
+
+test("G2 : x-forwarded-host annoncé par le visiteur sur le domaine d'une entreprise : page neutre, jamais l'application", async () => {
+  await avecVariables({ ...APP, NODE_ENV: "production" }, () =>
+    sansReseau(async () => {
+      for (const annonce of ["yzox-command.netlify.app", "foo.netlify.app", "127.0.0.1", "[::1]", "app.exemple.ch", "", "app.exemple.ch, devis.b.ch"]) {
+        for (const chemin of ["/login", "/", "/icon.png", "/manifest.webmanifest"]) {
+          const reponse = await proxy(new NextRequest(`https://devis.b.ch${chemin}`, { headers: { host: "devis.b.ch", "x-forwarded-host": annonce } }));
+          assert.equal(new URL(reponse.headers.get("x-middleware-rewrite")!).pathname, LIEN_INTROUVABLE, `${annonce} ${chemin}`);
+          assert.equal(reponse.headers.get("location"), null, `${annonce} ${chemin}`);
+        }
+      }
+      // Et l'inverse : sur l'adresse de l'application, annoncer un domaine d'entreprise ne mène qu'à la page neutre.
+      const inverse = await proxy(new NextRequest("https://yzox-command.netlify.app/login", { headers: { host: "yzox-command.netlify.app", "x-forwarded-host": "devis.b.ch" } }));
+      assert.equal(new URL(inverse.headers.get("x-middleware-rewrite")!).pathname, LIEN_INTROUVABLE);
+      // Derrière un serveur qui recopie le même hôte dans x-forwarded-host : l'hôte du client, en minuscules, sans port.
+      const derriere = await proxy(new NextRequest(`https://devis.b.ch/devis/accepter/${JETON}`, { headers: { host: "DEVIS.B.CH", "x-forwarded-host": "devis.b.ch:443" } }));
+      assert.equal(derriere.headers.get("x-middleware-rewrite"), null);
+      assert.equal(derriere.headers.get("x-robots-tag"), "noindex, nofollow");
+    }),
+  );
+});
+
+test("hôtes de l'application (APP_URL, le site Netlify et ses aperçus, APP_HOSTS, localhost hors production) : tout comme avant", async () => {
+  await avecVariables({ APP_URL: "https://app.exemple.ch/", APP_HOSTS: "erigo.exemple.ch, https://autre.exemple.ch", SITE_NAME: "yzox-command" }, async () => {
+    for (const hote of ["app.exemple.ch", "APP.exemple.ch:443", "localhost:3001", "127.0.0.1:3101", "yzox-command.netlify.app", "deploy-preview-12--yzox-command.netlify.app", "erigo.exemple.ch", "autre.exemple.ch"]) {
+      for (const xfh of [undefined, hote]) {
+        const headers: Record<string, string> = { host: hote, ...(xfh ? { "x-forwarded-host": xfh } : {}) };
+        const accueil = await proxy(new NextRequest("https://app.exemple.ch/", { headers }));
+        assert.equal(new URL(accueil.headers.get("location")!).pathname, "/login", hote);
+        assert.equal(accueil.headers.get("x-robots-tag"), null, hote);
+        // Images de public/ : servies comme avant, sans session ni redirection.
+        const image = await proxy(new NextRequest("https://app.exemple.ch/icon.png", { headers }));
+        assert.equal(image.status, 200, hote);
+        assert.equal(image.headers.get("x-middleware-rewrite"), null, hote);
+        assert.equal(image.headers.get("location"), null, hote);
+      }
+    }
+    // Une autre adresse Netlify n'est pas l'application.
+    const autre = await proxy(new NextRequest("https://foo.netlify.app/login", { headers: { host: "foo.netlify.app" } }));
+    assert.equal(new URL(autre.headers.get("x-middleware-rewrite")!).pathname, LIEN_INTROUVABLE);
+  });
+});
+
+test("APP_URL absente : tout hôte se comporte comme avant (l'équipe ne peut pas être enfermée dehors)", async () => {
+  await avecVariables({ APP_URL: undefined, APP_HOSTS: undefined }, async () => {
+    const accueil = await proxy(new NextRequest("https://devis.exemple.ch/", { headers: { host: "devis.exemple.ch" } }));
+    assert.equal(new URL(accueil.headers.get("location")!).pathname, "/login");
+    assert.equal(accueil.headers.get("x-robots-tag"), null);
+    const connexion = await proxy(new NextRequest("https://devis.exemple.ch/login", { headers: { host: "devis.exemple.ch" } }));
+    assert.equal(connexion.headers.get("x-middleware-rewrite"), null);
+    assert.equal(connexion.headers.get("location"), null);
+  });
 });

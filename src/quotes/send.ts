@@ -7,7 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { isEmail } from "@/lib/validation";
 import { mailSettingsSummary, sendCompanyEmail } from "@/mail/send";
 import { CLOSED_OUTCOMES } from "@/offers/outcomes";
-import { acceptUrl, newAcceptToken, storeSentPdf } from "./accept";
+import { adresseDuDevis, newAcceptToken, storeSentPdf } from "./accept";
 import { isAcceptedVersion } from "./amounts";
 import { hasLiveLink, type SentChannel } from "./channel";
 import { ACCEPT_LINK_MARKER } from "./email";
@@ -163,7 +163,7 @@ export async function sendQuote(
 
   // Lien d'acceptation propre à cet envoi, à la place du repère du message proposé (l'utilisateur a pu le retirer).
   const accept = newAcceptToken();
-  const url = await acceptUrl(accept.token);
+  const url = await adresseDuDevis(quote.company_id, accept.token);
   const text = body.replaceAll(ACCEPT_LINK_MARKER, url);
   // Même message en HTML : le repère devient un encadré avec le montant, la validité et le bouton du lien.
   const html = quoteEmailHtml(body, {
@@ -249,7 +249,7 @@ export async function shareQuote(
   const admin = createAdminClient();
   await Promise.all([storeSentPdf(quote.id, accept.hash, pdf, fileName("pdf")), storeAcceptToken(quote.id, accept.token, accept.hash)]);
   await Promise.all([storeSentPresign(admin, quote.id, accept.hash, presign), resolveQuoteSite(admin, quote.id)]);
-  return { url: await acceptUrl(accept.token), message: `Le devis est dans le suivi : à signer jusqu'au ${longDate(doc.validUntilDay)}.` };
+  return { url: await adresseDuDevis(quote.company_id, accept.token), message: `Le devis est dans le suivi : à signer jusqu'au ${longDate(doc.validUntilDay)}.` };
 }
 
 /**
