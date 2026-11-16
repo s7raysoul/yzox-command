@@ -25,8 +25,8 @@ declare
   f text;
 begin
   -- Lot 13 (20261115190000) : la page prend aussi p_note_min et p_cle, les nombres p_note_min.
-  foreach f in array array['public.chantiers_rail(uuid[])', 'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text)',
-    'public.chantiers_chiffres(uuid[], integer, timestamptz)', 'public.recherche_generale(text, integer)', 'public.cle_texte(text)',
+  foreach f in array array['public.chantiers_rail(uuid[])', 'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text, text[], text, text)',
+    'public.chantiers_chiffres(uuid[], integer, timestamptz)', 'public.recherche_generale(text, integer, uuid[])', 'public.cle_texte(text)',
     'public.jour_ou_nul(text)', 'public.rail_jours_delai_passe()', 'public.rail_fin_suivie(text, timestamptz, date, date, timestamptz)',
     'public.localite_adresse(text)'] loop
     assert to_regprocedure(f) is not null, format('%s existe', f);
@@ -47,17 +47,17 @@ begin
   assert to_regprocedure('public.chantiers_rail(date, uuid[])') is null and to_regprocedure('public.chantiers_page(date, uuid[], text, integer, integer)') is null
     and to_regprocedure('public.chantiers_chiffres(date, uuid[])') is null, 'plus de paramètre de jour';
   assert (select bool_and(provolatile = 's') from pg_proc where oid in ('public.chantiers_rail(uuid[])'::regprocedure,
-    'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text)'::regprocedure, 'public.chantiers_chiffres(uuid[], integer, timestamptz)'::regprocedure,
-    'public.recherche_generale(text, integer)'::regprocedure)), 'lectures stables';
+    'public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text, text[], text, text)'::regprocedure, 'public.chantiers_chiffres(uuid[], integer, timestamptz)'::regprocedure,
+    'public.recherche_generale(text, integer, uuid[])'::regprocedure)), 'lectures stables';
   -- Une seule signature par nom (appel nommé de PostgREST sans ambiguïté).
   assert (select count(*) from pg_proc where pronamespace = 'public'::regnamespace
           and proname in ('chantiers_rail', 'chantiers_page', 'chantiers_chiffres', 'recherche_generale', 'cle_texte', 'jour_ou_nul',
             'rail_jours_delai_passe', 'rail_fin_suivie', 'localite_adresse')) = 9, 'une signature par fonction';
-  assert pg_get_function_arguments('public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text)'::regprocedure)
-    = 'p_companies uuid[] DEFAULT NULL::uuid[], p_liste text DEFAULT NULL::text, p_limite integer DEFAULT 300, p_apres integer DEFAULT 0, p_note_min integer DEFAULT NULL::integer, p_cle text DEFAULT NULL::text, p_chiffres boolean DEFAULT true, p_depuis timestamp with time zone DEFAULT NULL::timestamp with time zone, p_apres_cle text DEFAULT NULL::text',
-    'chantiers_page : arguments (p_apres_cle depuis 20261115270000)';
-  assert pg_get_function_arguments('public.recherche_generale(text, integer)'::regprocedure)
-    = 'p_q text, p_limite integer DEFAULT 5', 'recherche_generale : arguments';
+  assert pg_get_function_arguments('public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text, text[], text, text)'::regprocedure)
+    = 'p_companies uuid[] DEFAULT NULL::uuid[], p_liste text DEFAULT NULL::text, p_limite integer DEFAULT 300, p_apres integer DEFAULT 0, p_note_min integer DEFAULT NULL::integer, p_cle text DEFAULT NULL::text, p_chiffres boolean DEFAULT true, p_depuis timestamp with time zone DEFAULT NULL::timestamp with time zone, p_apres_cle text DEFAULT NULL::text, p_cles text[] DEFAULT NULL::text[], p_commune text DEFAULT NULL::text, p_canton text DEFAULT NULL::text',
+    'chantiers_page : arguments (p_apres_cle depuis 20261115270000 ; p_cles, p_commune, p_canton depuis 20261117300000)';
+  assert pg_get_function_arguments('public.recherche_generale(text, integer, uuid[])'::regprocedure)
+    = 'p_q text, p_limite integer DEFAULT 5, p_companies uuid[] DEFAULT NULL::uuid[]', 'recherche_generale : arguments (p_companies depuis 20261117300000)';
 
   assert (select is_nullable = 'YES' and data_type = 'text' from information_schema.columns
           where table_schema = 'public' and table_name = 'companies' and column_name = 'short_name'), 'companies.short_name';

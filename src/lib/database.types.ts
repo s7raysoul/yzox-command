@@ -1646,7 +1646,7 @@ isOneToOne: true
 { Args: { "p_companies"?: (string)[],"p_depuis"?: string,"p_note_min"?: number }; Returns: Json
                            },
 "chantiers_page":
-{ Args: { "p_apres"?: number,"p_apres_cle"?: string,"p_chiffres"?: boolean,"p_cle"?: string,"p_companies"?: (string)[],"p_depuis"?: string,"p_limite"?: number,"p_liste"?: string,"p_note_min"?: number }; Returns: Json
+{ Args: { "p_apres"?: number,"p_apres_cle"?: string,"p_canton"?: string,"p_chiffres"?: boolean,"p_cle"?: string,"p_cles"?: (string)[],"p_commune"?: string,"p_companies"?: (string)[],"p_depuis"?: string,"p_limite"?: number,"p_liste"?: string,"p_note_min"?: number }; Returns: Json
                            },
 "chantiers_rail":
 { Args: { "p_companies"?: (string)[] }; Returns: {
@@ -1671,6 +1671,9 @@ isOneToOne: true
 { Args: Record<PropertyKey, never>; Returns: {
               "debut": string,"etat": string
             }[]
+                           },
+"commune_cle":
+{ Args: { "p_commune": string }; Returns: string
                            },
 "commune_key":
 { Args: { "value": string }; Returns: string
@@ -1770,6 +1773,10 @@ isOneToOne: true
 { Args: { "e": number,"n": number }; Returns: number
                            },
 "map_points":
+{ Args: { "p_canton"?: string,"p_companies": (string)[],"p_kind"?: string,"p_liste"?: string,"p_note_min"?: number,"p_since": string }; Returns: {
+              "canton": string,"commune": string,"etape": string,"fin": string,"hors_rail": string,"id": string,"kind": string,"lat": number,"lon": number,"note": number
+            }[]
+                           } |
 { Args: { "p_canton"?: string,"p_company"?: string,"p_kind"?: string,"p_limit"?: number,"p_min_score"?: number,"p_since": string }; Returns: {
               "canton": string,"commune": string,"heading": string,"id": string,"kind": string,"lat": number,"lon": number,"score": number,"window_end": string
             }[]
@@ -1867,8 +1874,8 @@ isOneToOne: true
 { Args: Record<PropertyKey, never>; Returns: number
                            },
 "recherche_generale":
-{ Args: { "p_limite"?: number,"p_q": string }; Returns: {
-              "canton": string,"company_ids": (string)[],"detail": string,"famille": string,"id": string,"project_id": string,"quand": string,"sorte": string,"titre": string
+{ Args: { "p_companies"?: (string)[],"p_limite"?: number,"p_q": string }; Returns: {
+              "canton": string,"commune": string,"company_ids": (string)[],"detail": string,"famille": string,"id": string,"project_id": string,"quand": string,"sorte": string,"titre": string,"total": number
             }[]
                            },
 "record_quote_signal":
