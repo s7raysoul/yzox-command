@@ -96,7 +96,7 @@ export async function startDossier(projectId: string, paths: string[]) {
 
 // Série de prix déjà déposée dans le stockage par le navigateur : <projet>/chiffrage/<uuid>/<nom du fichier>.
 export async function startEstimate(projectId: string, companyId: string, path: string) {
-  const { user } = await requireUser();
+  await requireUser();
   const [folder, kind, unique, name, ...rest] = String(path ?? "").split("/");
   const validPath =
     UUID_RE.test(projectId) &&
@@ -115,7 +115,7 @@ export async function startEstimate(projectId: string, companyId: string, path: 
   if (!UUID_RE.test(companyId)) result = { error: "Entreprise introuvable." };
   else if (await offreDeposee(admin, projectId, companyId)) result = { error: OFFRE_DEPOSEE_CHIFFRAGE };
   else {
-    const r = await reserverChiffrage(admin, projectId, companyId, user.id);
+    const r = await reserverChiffrage(admin, projectId, companyId);
     if ("error" in r) result = { error: r.error };
     else {
       result = await start("estimate", { projectId, companyId, path, reserveLe: r.reserveLe });

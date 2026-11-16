@@ -19,6 +19,7 @@ import { Tag } from "@/components/ui/tag";
 import type { FileReport } from "@/dossiers/files";
 import type { DossierExtraction } from "@/dossiers/schema";
 import type { EstimatePosition } from "@/estimates/positions";
+import { dateDuChiffrageReussi, texteDuDernierEchec } from "@/estimates/reservation";
 import { clePoste } from "@/estimates/saisie";
 import { requireUser } from "@/lib/auth";
 import { longDateTime, relativeDateTime, shortDate, todayZurich } from "@/lib/format";
@@ -343,7 +344,7 @@ export default async function ProjectPage({
           ),
           supabase
             .from("estimates")
-            .select("id, status, file_name, positions, total, truncated, error, updated_at")
+            .select("id, status, file_name, positions, total, truncated, error, updated_at, lue_le:lecture->>lue_le")
             .eq("project_id", project.id)
             .eq("company_id", estimateCompanyId)
             .maybeSingle()
@@ -359,6 +360,8 @@ export default async function ProjectPage({
           .then(({ data }) => data ?? [])
       : Promise.resolve([]),
   ]);
+  // S-1 : un chiffrage resté « terminé » après un échec le dit en tête, avec le fichier et la date du tableau montré.
+  const dernierEchec = estimate ? texteDuDernierEchec(estimate) : null;
   const sameSpotHeadings = new Map(sameSpot.map((p) => [p.id, displayHeading(p)]));
 
   const reference = officialReference(project);
@@ -657,9 +660,16 @@ export default async function ProjectPage({
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-small text-muted">
                   <MetaItem kind="reference">{estimate.file_name}</MetaItem>
                   <MetaItem kind="date">
-                    {estimate.status === "done" ? "Chiffré" : "Déposé"} {relativeDateTime(estimate.updated_at, zurichToday)}
+                    {/* Chiffré : la date du chiffrage réussi (sa lecture), jamais celle d'une tentative ratée. */}
+                    {estimate.status === "done" ? "Chiffré" : "Déposé"}{" "}
+                    {relativeDateTime(estimate.status === "done" ? (dateDuChiffrageReussi(estimate) ?? estimate.updated_at) : estimate.updated_at, zurichToday)}
                   </MetaItem>
                 </div>
+                {dernierEchec && (
+                  <Notice tone="danger" icon={<CircleAlert aria-hidden />}>
+                    {dernierEchec}
+                  </Notice>
+                )}
                 {estimate.truncated && (
                   <Notice tone="warning" icon={<TriangleAlert aria-hidden />}>
                     Fichier tronqué : une partie des positions n&apos;a pas été rapprochée.

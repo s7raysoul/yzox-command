@@ -7,6 +7,7 @@ import { Bouton } from "@/kit/bouton";
 import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import { ajouterReference, type SaisieReference } from "./actions";
+import { queNom } from "@/lettres/mots";
 
 // « Ajouter une référence » (étape 4, D9) : sur la carte de l'entreprise et sur l'écran de l'offre, une référence rangée
 // (company_references) en un panneau : ce qui a été fait (demandé), pour qui, où, quand, combien.
@@ -71,7 +72,7 @@ export function AjouterReference({ companyId, nom }: { companyId: string; nom: s
         onFermer={() => setOuvert(false)}
         verrouille={pending}
         titre="Ajouter une référence"
-        intro={`Un chantier que ${nom} a fait : il sera proposé dans ses offres.`}
+        intro={`Un chantier ${queNom(nom)} a fait : il sera proposé dans ses offres.`}
         pied={
           <div className="flex flex-col gap-1.5">
             {erreur && (

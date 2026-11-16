@@ -19,6 +19,13 @@ function fauxClient(tables: Tables, avant?: (table: string, tables: Tables) => v
   let crochetFait = false;
   const client = {
     rpc(nom: string, args: Record<string, unknown>) {
+      // lettre_exportee (20261116200000) : la date du premier export, posée par la base.
+      if (nom === "lettre_exportee") {
+        const d = (tables.offer_drafts ?? []).find((l) => l.id === args.p_draft);
+        if (d && !d.exportee_le) d.exportee_le = "2026-11-15T10:00:00.000Z";
+        gestes.push(`export:${String(args.p_draft)}`);
+        return Promise.resolve({ data: { draft: args.p_draft }, error: null });
+      }
       if (nom === "tri_retirer_decision") {
         const lignes = (tables.project_company_triage ??= []);
         const pour = (args.p_entreprise as string | undefined) ?? null;
@@ -73,6 +80,11 @@ function fauxClient(tables: Tables, avant?: (table: string, tables: Tables) => v
             return Promise.resolve({ data: vises, error: null }).then(resoudre);
           }
           if (mode === "inserer") {
+            // Le déclencheur offer_drafts_depot_garde (20261116200000) : une écriture directe du dépôt ou de la date d'export
+            // est refusée, et l'instruction entière avec elle (avant même la vérification des doublons).
+            if (table === "offer_drafts" && aInserer.some((n) => n.exportee_le || n.depose_le || n.depose_par || n.depose_manques || n.depose_by)) {
+              return Promise.resolve({ data: null, error: { code: "42501", message: "L'export d'une lettre ne se note que par « Exporter en Word »." } }).then(resoudre as never);
+            }
             const nouvelles = aInserer.filter((n) => !lignes.some((l) => l[cle] === n[cle]));
             lignes.push(...nouvelles.map((n) => ({ ...n })));
             return Promise.resolve({ data: nouvelles, error: null }).then(resoudre);
@@ -363,4 +375,18 @@ test("« Annuler la décision » de la fiche : le bilan de « Remettre à trier 
   const r = await remettreAvec(fauxClient(auCourrier).client, P, ANNONCE, null, sansRevalider);
   assert.deepEqual(r, { error: A_IMPRIMER });
   assert.equal(auCourrier.offer_drafts.length, 2, "rien n'est supprimé");
+});
+
+test("S2 : une lettre exportée en Word est remise sans sa date d'export (gardée par la base), puis notée par lettre_exportee ; aucune lettre n'est perdue", async () => {
+  const tables = base();
+  Object.assign(tables.offer_drafts[0], { exportee_le: "2026-11-14T08:00:00.000Z", depose_le: null, depose_par: null, depose_manques: null, depose_by: null });
+  const { client, gestes } = fauxClient(tables, (_t, t) => {
+    t.offer_drafts[1].updated_at = "2026-11-15T09:40:00.000Z";
+  });
+  const r = await remettreAvec(client, P, ANNONCE, null, sansRevalider);
+  assert.match("error" in r ? r.error : "", /a changé pendant l'opération/);
+  assert.deepEqual(tables.offer_drafts.map((d) => d.id).sort(), ["d1", "d2"], "d1 remise malgré son export");
+  assert.equal(tables.offer_drafts.find((d) => d.id === "d1")?.exportee_le, "2026-11-15T10:00:00.000Z", "notée de nouveau exportée, par la base");
+  assert.ok(gestes.includes("export:d1"));
+  assert.equal(gestes.includes("export:d2"), false, "d2 n'avait pas été exportée");
 });

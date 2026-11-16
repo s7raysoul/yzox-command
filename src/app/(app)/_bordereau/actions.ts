@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { apercuDuChiffrage, choisirEtChiffrer, compteRenduDuChiffrage, confirmerUneFeuille, type ApercuLu } from "@/estimates/bordereau-serveur";
+import { apercuDuChiffrage, choisirEtChiffrer, compteRenduDuChiffrage, confirmerUneFeuille, relancerUnChiffrage, type ApercuLu } from "@/estimates/bordereau-serveur";
 import type { ReponseFeuille } from "@/estimates/apercu";
 import type { BordereauRempli } from "@/estimates/remplir";
 import { startJob } from "@/jobs/run";
@@ -21,11 +21,26 @@ export async function choisirSerie(projectId: string, serieId: string): Promise<
   return r;
 }
 
-/** L'aperçu du bordereau d'un chiffrage, feuille par feuille, avec ce qui est déjà confirmé. */
+/**
+ * « Relancer le chiffrage » d'une entreprise sur la série retenue : relance pour de bon, même après un échec. Refus en clair :
+ * offre déposée, délai d'offre passé, chiffrage déjà en cours, bibliothèque de prix vide.
+ */
+export async function relancerLeChiffrage(projectId: string, companyId: string): Promise<{ error?: string; message?: string }> {
+  const { supabase, user } = await requireUser();
+  if (!UUID_RE.test(projectId) || !UUID_RE.test(companyId)) return { error: "Offre introuvable : rechargez la page." };
+  const r = await relancerUnChiffrage(supabase, createAdminClient(), { projectId, companyId, lancer: (p) => startJob("estimate", p, user.id) });
+  revalidatePath(`/projets/${projectId}`);
+  return r;
+}
+
+/**
+ * L'aperçu du bordereau d'un chiffrage, feuille par feuille, avec ce qui est déjà confirmé ; et, à part (prevision), ce qui ira
+ * dans chaque case montrée et le compte des cases par feuille.
+ */
 export async function lireApercuDuBordereau(estimateId: string): Promise<ApercuLu | { error: string }> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(estimateId)) return { error: "Chiffrage introuvable : rechargez la page." };
-  return apercuDuChiffrage(supabase, estimateId);
+  return apercuDuChiffrage(supabase, createAdminClient(), estimateId);
 }
 
 /**

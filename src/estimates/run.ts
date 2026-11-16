@@ -6,7 +6,7 @@ import { lireBordereau } from "./lecture";
 import { estimateTotal, lineTotal, type EstimatePosition } from "./positions";
 import { clePoste } from "./saisie";
 import { normalizeUnit } from "./numbers";
-import { reserverChiffrage, type Reservation } from "./reservation";
+import { DERNIER_ECHEC, reserverChiffrage, type Reservation } from "./reservation";
 import { SERIES_BUCKET, garderLeDepot } from "./series";
 
 type Admin = SupabaseClient<Database>;
@@ -40,7 +40,15 @@ export function reprendreLesPrixSaisis(avant: readonly EstimatePosition[], apres
     saisis.delete(clePoste(p));
     repris++;
     // Marqué : le compte rendu le met dans « à vérifier » (« Repris d'un chiffrage précédent »).
-    return { ...p, unit_price: a.unit_price, total: lineTotal(p.quantity, a.unit_price), edited: true, prix_repris: true };
+    // Une autre quantité que celle du chiffrage précédent : dite dans « à vérifier » (« quantité : 1 → 2 »).
+    return {
+      ...p,
+      unit_price: a.unit_price,
+      total: lineTotal(p.quantity, a.unit_price),
+      edited: true,
+      prix_repris: true,
+      ...(a.quantity !== p.quantity ? { quantite_avant: a.quantity } : {}),
+    };
   });
   return { positions, repris, aRevoir: saisis.size };
 }
@@ -75,7 +83,7 @@ export async function runEstimate(
     }
     reservation = { estimateId: e.id, reserveLe, avant: null };
   } else {
-    const r = await reserverChiffrage(admin, projectId, companyId, userId);
+    const r = await reserverChiffrage(admin, projectId, companyId);
     if ("error" in r) {
       await retirerLeDepot();
       return { skipped: r.error };
@@ -83,9 +91,16 @@ export async function runEstimate(
     reservation = r;
   }
   const estimateId = reservation.estimateId;
-  // L'échec ne change que l'état et son message, et seulement sur notre réservation.
+  // L'échec ne change que l'état et son message, et seulement sur notre réservation. Un chiffrage précédent terminé (des postes)
+  // reste utilisable : « terminé », le message du dernier échec gardé à part dans error (S4) ; sans chiffrage précédent : « erreur ».
   const setError = async (message: string) => {
-    await admin.from("estimates").update({ status: "error", error: message }).eq("id", estimateId).eq("updated_at", reservation.reserveLe);
+    const { data: e } = await admin.from("estimates").select("positions").eq("id", estimateId).maybeSingle();
+    const precedent = Array.isArray(e?.positions) && e.positions.length > 0;
+    await admin
+      .from("estimates")
+      .update({ status: precedent ? "done" : "error", error: precedent ? `${DERNIER_ECHEC}${message}` : message })
+      .eq("id", estimateId)
+      .eq("updated_at", reservation.reserveLe);
   };
 
   try {

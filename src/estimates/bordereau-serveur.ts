@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import {
@@ -8,7 +9,10 @@ import {
   confirmationLue,
   confirmationValable,
   feuillesSansReponse,
+  jsonCanonique,
+  previsionDe,
   type ApercuBordereau,
+  type PrevisionApercu,
   type ConfirmationApercu,
   type ReponseFeuille,
   type ReponseGardee,
@@ -34,7 +38,7 @@ type ChiffrageLu = {
   status: string;
   positions: unknown;
   lecture: unknown;
-  confirmation?: unknown;
+  confirmation: unknown;
   serie_id: string | null;
   updated_at: string;
 };
@@ -43,7 +47,7 @@ export const CHIFFRAGE_INTROUVABLE = "Chiffrage introuvable : rechargez la page.
 export const APERCU_CHANGE = "L'aperçu a changé depuis votre lecture : relisez-le, puis répondez à nouveau.";
 export const CHIFFRAGE_CHANGE = "Le chiffrage a changé entre-temps : rechargez la page.";
 export const RIEN_A_CONFIRMER = "Cette feuille ne reçoit pas de prix : rien à confirmer.";
-export const PRIX_CHANGES = "Les prix ont changé depuis le compte rendu : relisez-le.";
+export const PRIX_CHANGES = "Les prix ou vos réponses ont changé depuis le compte rendu : relisez-le.";
 
 /** Le chiffrage, lu avec les droits de la session (l'équipe) ; son chantier et son entreprise doivent exister. */
 async function lireChiffrage(supabase: Client, estimateId: string): Promise<ChiffrageLu | null> {
@@ -51,6 +55,15 @@ async function lireChiffrage(supabase: Client, estimateId: string): Promise<Chif
   const d = data as (ChiffrageLu & { projects: { id: string } | null; companies: { id: string } | null }) | null;
   if (!d || !d.projects || !d.companies) return null;
   return d;
+}
+
+/**
+ * Le jeton « lu » du compte rendu (M2) : la date du chiffrage ET l'empreinte de sa confirmation gardée, en 32 caractères
+ * hexadécimaux (rien à échapper dans une adresse). Un prix changé (nouvelle date) comme une réponse changée (« Non » après
+ * coup, autre confirmation) fait un autre jeton : le fichier n'est fabriqué que pour le compte rendu relu.
+ */
+export function jetonLu(c: { updated_at: string; confirmation?: unknown }): string {
+  return createHash("sha256").update(`${c.updated_at}\n${jsonCanonique(c.confirmation ?? null)}`).digest("hex").slice(0, 32);
 }
 
 /** L'aperçu, la lecture et la confirmation gardée d'un chiffrage terminé ; une erreur en clair sinon. */
@@ -75,17 +88,41 @@ export type ApercuLu = {
   /** Chaque feuille qui peut recevoir des prix a sa réponse : le fichier peut être rempli. */
   pret: boolean;
   prixApresLeOui: string;
+  /**
+   * Ce qui ira dans chaque case montrée (le prix, ou la raison de la laisser vide) et, par feuille, combien de cases recevront
+   * un prix, resteront vides, sont déjà remplies par l'adjudicateur. À part de l'aperçu : elle n'entre pas dans l'empreinte
+   * confirmée (les prix peuvent encore changer).
+   */
+  prevision: PrevisionApercu;
 };
 
-/** L'aperçu d'un chiffrage, avec ce qui est déjà confirmé. */
-export async function apercuDuChiffrage(supabase: Client, estimateId: string): Promise<ApercuLu | { error: string }> {
+const SERIE_PLUS_GARDEE = "La série de prix chiffrée n'est plus gardée : déposez-la à nouveau, puis relancez le chiffrage.";
+
+/** La série gardée d'un chiffrage (lue avec le client de service), ou la phrase qui dit pourquoi elle manque. */
+async function serieDuChiffrage(admin: Client, c: ChiffrageLu): Promise<{ error: string } | { fichier: Uint8Array; nom: string }> {
+  if (!c.serie_id) return { error: SERIE_PLUS_GARDEE };
+  const { data: serie } = await admin.from("dossier_series").select("path, name, project_id").eq("id", c.serie_id).maybeSingle();
+  if (!serie || serie.project_id !== c.project_id) return { error: SERIE_PLUS_GARDEE };
+  const { data: blob, error } = await admin.storage.from(SERIES_BUCKET).download(serie.path);
+  if (error || !blob) return { error: "La série de prix gardée est introuvable : déposez-la à nouveau." };
+  return { fichier: new Uint8Array(await blob.arrayBuffer()), nom: serie.name };
+}
+
+/** L'aperçu d'un chiffrage, avec ce qui est déjà confirmé, et ce qui ira dans chaque case montrée (remplissage à blanc). */
+export async function apercuDuChiffrage(supabase: Client, admin: Client, estimateId: string): Promise<ApercuLu | { error: string }> {
   const c = await lireChiffrage(supabase, estimateId);
   if (!c) return { error: CHIFFRAGE_INTROUVABLE };
   const e = etatDe(c);
   if ("error" in e) return { error: e.error! };
   const valable = confirmationValable(e.confirmation, e.apercu, e.lecture) ? e.confirmation : null;
   const sans = feuillesSansReponse(valable, e.apercu, e.lecture);
+  const serie = await serieDuChiffrage(admin, c);
+  const prevision: PrevisionApercu =
+    "error" in serie
+      ? { raison: serie.error, feuilles: [] }
+      : previsionDe(e.apercu, remplirBordereau({ fichier: serie.fichier, nom: serie.nom, postes: e.postes, lecture: e.lecture, confirmation: null, aBlanc: true }));
   return {
+    prevision,
     estimateId,
     apercu: e.apercu,
     texte: apercuEnTexte(e.apercu),
@@ -105,10 +142,7 @@ async function ecrireConfirmation(
   estimateId: string,
   { rang, reponse, empreinte, lu }: { rang: number; reponse: ReponseFeuille; empreinte: string; lu: string },
 ): Promise<{ error: string } | { confirmation: ConfirmationApercu | null }> {
-  const { data, error } = await (supabase.rpc as unknown as (nom: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { code?: string; message?: string } | null }>)(
-    "bordereau_confirmer",
-    { p_estimate: estimateId, p_feuille: rang, p_reponse: reponse, p_empreinte: empreinte, p_lu: lu },
-  );
+  const { data, error } = await supabase.rpc("bordereau_confirmer", { p_estimate: estimateId, p_feuille: rang, p_reponse: reponse, p_empreinte: empreinte, p_lu: lu });
   if (error) {
     if (error.code === "YZ003") return { error: CHIFFRAGE_CHANGE };
     if (error.code === "55000") return { error: /déposée/.test(error.message ?? "") ? OFFRE_DEPOSEE_CHIFFRAGE : "Le chiffrage n'est pas prêt : relancez-le avant de confirmer la colonne." };
@@ -151,28 +185,25 @@ export async function remplirDuChiffrage(
   supabase: Client,
   admin: Client,
   estimateId: string,
-  /** La date du chiffrage affiché avec le compte rendu : le fichier n'est fabriqué que si elle n'a pas changé. */
+  /** Le jeton du compte rendu affiché (jetonLu : date du chiffrage et confirmation) : le fichier n'est fabriqué que s'il n'a pas changé. */
   lu?: string,
 ): Promise<{ error: string; statut: number } | { rempli: BordereauRempli; lu: string }> {
   const c = await lireChiffrage(supabase, estimateId);
   if (!c) return { error: CHIFFRAGE_INTROUVABLE, statut: 404 };
-  if (lu !== undefined && lu !== c.updated_at) return { error: PRIX_CHANGES, statut: 409 };
+  if (lu !== undefined && lu !== jetonLu(c)) return { error: PRIX_CHANGES, statut: 409 };
   const e = etatDe(c);
   if ("error" in e) return { error: e.error!, statut: 409 };
   const sans = feuillesSansReponse(e.confirmation, e.apercu, e.lecture);
   if (e.apercu.remplissable && sans.length > 0) {
     return { error: `Répondez d'abord pour ${sans.length > 1 ? "les feuilles" : "la feuille"} ${sans.map((f) => `« ${f.nom} »`).join(", ")} : rien n'est rempli.`, statut: 409 };
   }
-  if (!c.serie_id) return { error: "La série de prix chiffrée n'est plus gardée : déposez-la à nouveau, puis relancez le chiffrage.", statut: 409 };
-  const { data: serie } = await admin.from("dossier_series").select("path, name, project_id").eq("id", c.serie_id).maybeSingle();
-  if (!serie || serie.project_id !== c.project_id) return { error: "La série de prix chiffrée n'est plus gardée : déposez-la à nouveau, puis relancez le chiffrage.", statut: 409 };
-  const { data: blob, error } = await admin.storage.from(SERIES_BUCKET).download(serie.path);
-  if (error || !blob) return { error: "La série de prix gardée est introuvable : déposez-la à nouveau.", statut: 409 };
-  const rempli = remplirBordereau({ fichier: new Uint8Array(await blob.arrayBuffer()), nom: serie.name, postes: e.postes, lecture: e.lecture, confirmation: e.confirmation });
-  return { rempli, lu: c.updated_at };
+  const serie = await serieDuChiffrage(admin, c);
+  if ("error" in serie) return { error: serie.error, statut: 409 };
+  const rempli = remplirBordereau({ fichier: serie.fichier, nom: serie.nom, postes: e.postes, lecture: e.lecture, confirmation: e.confirmation });
+  return { rempli, lu: jetonLu(c) };
 }
 
-/** Le compte rendu du remplissage, pour l'écran (sans le fichier), avec la date du chiffrage à renvoyer à la route (lu). */
+/** Le compte rendu du remplissage, pour l'écran (sans le fichier), avec le jeton à renvoyer à la route (lu : jetonLu). */
 export async function compteRenduDuChiffrage(supabase: Client, admin: Client, estimateId: string): Promise<{ error: string } | (Omit<BordereauRempli, "fichier"> & { lu: string })> {
   const r = await remplirDuChiffrage(supabase, admin, estimateId);
   if ("error" in r) return { error: r.error };
@@ -218,6 +249,30 @@ export async function reponseDuBordereau({
   });
 }
 
+/** Une exception du lancement : notée au journal (le geste, la classe et le code seulement, jamais le message), puis null. */
+function journalDuChiffrage(geste: string, e: unknown): null {
+  const code = e && typeof e === "object" && "code" in e ? String((e as { code: unknown }).code) : null;
+  console.error("Chiffrage non lancé", { geste, classe: e instanceof Error ? e.constructor.name : typeof e, code });
+  return null;
+}
+
+/**
+ * « Relancer le chiffrage » d'une entreprise sur la série retenue du chantier (relancerLeChiffrage) : un geste du patron, qui
+ * relance pour de bon, même après un échec ou une série déjà tentée (S4). L'offre est relue avec la session (l'équipe).
+ */
+export async function relancerUnChiffrage(
+  supabase: Client,
+  admin: Client,
+  { projectId, companyId, lancer }: { projectId: string; companyId: string; lancer: (p: Lancement) => Promise<unknown> },
+): Promise<{ error?: string; message?: string }> {
+  const { data: offre } = await supabase.from("offer_drafts").select("id").eq("project_id", projectId).eq("company_id", companyId).eq("kind", "offre").maybeSingle();
+  if (!offre) return { error: "Offre introuvable : rechargez la page." };
+  const r = await chiffrerLesOffres(admin, projectId, lancer, Date.now(), { entreprise: companyId }).catch((e) => journalDuChiffrage("Relancer le chiffrage", e));
+  if (!r || r.echecs > 0) return { error: "Le chiffrage n'a pas pu partir : réessayez." };
+  if (r.lances > 0) return { message: "Le chiffrage est relancé." };
+  return { error: r.refus ?? "Cette offre n'est plus en préparation : son chiffrage ne se relance pas." };
+}
+
 /**
  * Choisir la série à chiffrer (choisirSerie) : la série est relue avec la session (l'équipe), le choix écrit par le serveur,
  * puis le chiffrage des offres en préparation est lancé. « Série choisie. » seulement si ce qui devait partir est parti.
@@ -231,10 +286,11 @@ export async function choisirEtChiffrer(
   if (!serie || serie.project_id !== projectId) return { error: "Série introuvable : rechargez la page." };
   const choix = await choisirLaSerie(admin, projectId, serieId);
   if (choix.error) return { error: choix.error };
-  const lancement = await chiffrerLesOffres(admin, projectId, lancer).catch(() => null);
+  // Un geste du patron : il relance pour de bon, même une série déjà tentée (S4).
+  const lancement = await chiffrerLesOffres(admin, projectId, lancer, Date.now(), { geste: true }).catch((e) => journalDuChiffrage("Choisir la série", e));
   if (!lancement || lancement.echecs > 0) return { error: "Série choisie, mais le chiffrage n'a pas pu partir : relancez-le depuis la page de l'offre." };
   const { lances, aLaMain } = lancement;
-  if (lances === 0 && aLaMain.length === 0) return { message: "Série choisie. Aucune offre en préparation n'est à chiffrer pour l'instant." };
+  if (lances === 0 && aLaMain.length === 0) return { message: `Série choisie. ${lancement.refus ?? "Aucune offre en préparation n'est à chiffrer pour l'instant."}` };
   return {
     message: [
       lances > 0 ? `Série choisie : ${lances > 1 ? `${lances} chiffrages lancés` : "le chiffrage est lancé"}.` : "Série choisie.",

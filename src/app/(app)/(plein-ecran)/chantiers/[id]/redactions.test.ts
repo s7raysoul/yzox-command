@@ -21,3 +21,10 @@ test("relectures : arrêtées après 20 minutes, avec une dernière juste après
   assert.equal(plan.reduce((t, d) => t + d, 0), 20 * 60_000 + 5_000);
   assert.ok(plan.length < 45, `${plan.length} relectures, pas 240`);
 });
+
+test("étape 8 : une réécriture au « Garder » en cours se reconnaît (payload.reecrire)", () => {
+  const r = (companyId: string, status: string, reecrire: boolean) => ({ ...t(companyId, status, 1), payload: { projectId: "p1", companyId, reecrire } });
+  const e = etatRedactions([r("a", "running", true), r("b", "queued", false), r("c", "done", true)], MAINTENANT);
+  assert.deepEqual([...e.reecritures], ["a"]);
+  assert.deepEqual([...e.enCours].sort(), ["a", "b"]);
+});

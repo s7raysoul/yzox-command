@@ -164,7 +164,8 @@ export async function createDraft(
       if (reecrire && siGarde && !(await gardePourEntreprise(supabase, projectId, companyId))) return { skipped: true };
       let remplace = supabase.from("offer_drafts").update(ecrite).eq("id", existing.id).eq("status", existing.status);
       // Réécriture : seulement si personne n'a touché la lettre pendant la rédaction (même date d'enregistrement).
-      if (reecrire) remplace = remplace.eq("updated_at", existing.updated_at);
+      // Ni exportée en Word pendant la rédaction (la note d'export peut ne pas changer cette date) : le Word parti reste celui du texte.
+      if (reecrire) remplace = remplace.eq("updated_at", existing.updated_at).is("exportee_le", null);
       remplace = existing.sent_at === null ? remplace.is("sent_at", null) : remplace.eq("sent_at", existing.sent_at);
       remplace = existing.send_error === null ? remplace.is("send_error", null) : remplace.eq("send_error", existing.send_error);
       const { data: remplacee, error } = await remplace.select("id");

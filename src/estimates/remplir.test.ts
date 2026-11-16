@@ -445,7 +445,8 @@ test("A1 (R2, R3, R14) : le prix n'est jamais écrit dans l'unité, l'épaisseur
   const f = une(feuilleXml(entete() + P(2, "1.1", "(Essai) Chape", 3, "m2", texte("E2", "m2"))));
   const { postes, lecture } = await chiffrer(f);
   const r = confirme({ fichier: f, nom: "serie.xlsx", postes: postes.map((p) => ({ ...p, etat_case_prix: "vide" as const })), lecture });
-  assert.deepEqual([r.fichier, r.raison], [null, RAISONS.colonneDUnites]);
+  assert.deepEqual(r.fichier, null);
+  assert.match(r.raison ?? "", /^La colonne choisie pour le prix unitaire contient une unité \(« m2 », feuille « [^»]+ », case [A-Z]+\d+\) : ce n'est pas la bonne colonne/);
 });
 
 test("A2, A3, A5 (R1, R5, R10, R11, R12) : aucun poste ne disparaît ; formules et erreurs de l'adjudicateur jamais comptées vides ni écrasées", async () => {

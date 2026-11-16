@@ -1,5 +1,6 @@
 import { joinFr } from "@/app/(app)/tri/labels";
 import { valeurCarte, type FicheCarte } from "./carte";
+import { deNom } from "@/lettres/mots";
 
 // Ce que la carte de l'entreprise doit porter pour qu'une lettre parte (relecture du 16.11.2026, S3). Depuis le tour 8, le texte
 // de la lettre ne porte plus de coordonnées : l'en-tête et la signature viennent de la fiche. Une fiche vide donnerait donc
@@ -40,5 +41,5 @@ export function refusCarteAuDepart(fiche: FicheCarte & { short_name?: string | n
         : entete.length > 0
           ? "l'en-tête de la lettre"
           : "la signature de la lettre";
-  return `Il manque ${joinFr([...entete, ...signature])} de ${nom} pour ${ou} : remplissez la carte de l'entreprise.`;
+  return `Il manque ${joinFr([...entete, ...signature])} ${deNom(nom)} pour ${ou} : remplissez la carte de l'entreprise.`;
 }

@@ -58,7 +58,7 @@ export function MessageRetour({
 }
 
 /** Le geste qui se défait : il peut échouer (lever une erreur ou rendre { error }), et le message le dit. */
-type Annuler = () => void | { error?: string } | Promise<void | { error?: string }>;
+type Annuler = () => void | { error?: string; voir?: string } | Promise<void | { error?: string; voir?: string }>;
 type Options = {
   annuler?: Annuler;
   /**
@@ -285,16 +285,21 @@ export function ZoneMessages() {
   async function annuler(m: Message) {
     retirer(false);
     let echec: string | null = null;
+    let voir: string | undefined;
     try {
       const resultat = await m.annuler?.();
-      if (resultat && typeof resultat === "object" && resultat.error) echec = `Annulation impossible : ${resultat.error}`;
+      if (resultat && typeof resultat === "object" && resultat.error) {
+        echec = `Annulation impossible : ${resultat.error}`;
+        // Le refus dit où agir (« retirez d'abord le dépôt » : l'offre) : « Voir » y mène.
+        voir = resultat.voir;
+      }
     } catch {
       echec = "Annulation impossible. Vérifiez la connexion et réessayez.";
     }
     if (echec) {
       // La décision tient : l'écran retire ce qu'il gardait affiché en attendant (règle 3), puis le message le dit.
       m.onFin?.();
-      montrer(echec, { suivre: m.suivre });
+      montrer(echec, { suivre: m.suivre, voir });
     }
   }
 

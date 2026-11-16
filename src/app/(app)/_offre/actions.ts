@@ -83,7 +83,7 @@ export async function corrigerValidite(documentId: string, date: string | null):
   if (!data?.length) return { error: "Attestation introuvable : rechargez la page." };
   revalidatePath("/");
   revalidatePath(`/entreprises/${data[0].company_id}`);
-  return { message: date ? "Date de validité corrigée." : "Attestation sans date de fin." };
+  return { message: date ? "Date de validité corrigée." : "Date retirée : l'attestation est « Prête, date à vérifier »." };
 }
 
 export type SaisieReference = { objet: string; maitre_ouvrage?: string; lieu?: string; annee?: string; volume?: string };

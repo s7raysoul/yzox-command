@@ -16,14 +16,20 @@ test("consigne : pas de signature dans l'e-mail, des paragraphes, les libellés 
   assert.match(SYSTEM_PROMPT, /Sans signature ni coordonnées de l'entreprise .* le bloc de signature est ajouté automatiquement sous l'e-mail\./);
   assert.match(SYSTEM_PROMPT, /la formule d'appel seule sur sa ligne, puis des paragraphes séparés par une ligne vide, puis la formule de politesse seule/);
   // Des libellés que la base relie à la carte partout hors de l'objet (20261116190000) : remplis dès que la carte l'est.
-  for (const libelle of ["raison sociale", "adresse de l'entreprise", "localité de l'entreprise", "téléphone de l'entreprise", "e-mail de l'entreprise", "signataire", "fonction du signataire"]) {
+  for (const libelle of ["raison sociale", "localité de l'entreprise", "signataire", "fonction du signataire"]) {
     assert.ok(SYSTEM_PROMPT.includes(`[à compléter : ${libelle}]`), libelle);
   }
+  // Tour 9 : jamais le téléphone, l'e-mail ni l'adresse de l'entreprise dans le texte (ils sont sous la signature et dans
+  // l'en-tête) : la consigne ne propose plus leurs libellés ; la localité reste permise dans une phrase de présentation.
+  for (const libelle of ["adresse de l'entreprise", "téléphone de l'entreprise", "e-mail de l'entreprise"]) assert.ok(!SYSTEM_PROMPT.includes(`[à compléter : ${libelle}]`), libelle);
+  assert.match(SYSTEM_PROMPT, /Jamais le téléphone, l'e-mail ni l'adresse de l'entreprise dans email_body ni dans cover_letter, pas même dans une phrase/);
+  assert.match(SYSTEM_PROMPT, /ils sont sous la signature de l'e-mail et dans l'en-tête de la lettre/);
+  assert.match(SYSTEM_PROMPT, /La localité de l'entreprise peut figurer dans une phrase de présentation \(« entreprise basée à Bulle »\)/);
   assert.match(SYSTEM_PROMPT, /un seul renseignement par crochet ; jamais « \[Téléphone\] », « \[Nom du signataire\] » ni « \[Nom, fonction, téléphone – à compléter\] »/);
   // Tour 8 : la lettre postale non plus n'a ni en-tête, ni coordonnées, ni signature (elles viennent de la fiche) ; une
   // coordonnée seulement si une phrase doit vraiment la citer ; plus de phrase « coordonnées attendues » qui la contredise.
   assert.match(SYSTEM_PROMPT, /Ni email_body ni cover_letter n'ont d'en-tête, de coordonnées de l'entreprise ni de signature dans leur texte : l'en-tête et la signature viennent de la fiche de l'entreprise\./);
-  assert.match(SYSTEM_PROMPT, /Seulement si une phrase doit vraiment citer une coordonnée de l'entreprise/);
+  assert.match(SYSTEM_PROMPT, /Si une phrase cite la raison sociale, la localité, le signataire ou sa fonction/);
   assert.doesNotMatch(SYSTEM_PROMPT, /coordonnées de l'entreprise sont attendues/);
   assert.match(SYSTEM_PROMPT, /formule de politesse\), et rien sous la formule de politesse\./);
   // Le reste ne change pas : pas de prix, pas d'invention.

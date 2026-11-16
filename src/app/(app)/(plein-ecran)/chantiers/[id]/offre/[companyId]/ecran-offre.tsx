@@ -57,7 +57,7 @@ export type DonneesOffre = {
     fichier: string | null;
     erreur: string | null;
     tronque: boolean;
-    resume: { postes: number; avecPrix: number; sansPrix: number; aVerifier: number; total: number };
+    resume: { postes: number; avecPrix: number; bibliotheque: number; sansPrix: number; aVerifier: number; total: number };
     sansPrix: PosteVu[];
     /** La date d'enregistrement du chiffrage affiché (champ « lu » de updateEstimatePrices). */
     lu: string;
@@ -124,7 +124,7 @@ export function EcranOffre({
   const [retrait, setRetrait] = useState(false);
   const [trou, setTrou] = useState<Trou | null>(null);
   const [pending, startTransition] = useTransition();
-  const reste = d.reste ? texteReste(d.reste.prix, d.reste.pieces) : null;
+  const reste = d.reste ? texteReste(d.reste.prix, d.reste.pieces, d.trous.length) : null;
 
   function confirmerDepot() {
     if (!d.draftId) return;
@@ -369,7 +369,7 @@ export function EcranOffre({
 
       <Panneau ouvert={plus} onFermer={() => setPlus(false)} titre="L'offre">
         <div className="flex flex-col">
-          {d.draftId && <OptionLien icone={PenLine} href={d.ancienHref} titre="Modifier le texte" detail="Dans l'éditeur complet : lettre, organisation, références, questions" />}
+          {d.draftId && <OptionLien icone={PenLine} href={d.ancienHref} titre="L'éditeur complet" detail="Tous les textes de l'offre : lettre, organisation, références, questions" />}
           {d.wordHref && <OptionLien icone={FileDown} href={d.wordHref} prefetch={false} titre="Télécharger l'offre (Word)" detail="La lettre et le dossier de l'offre, à déposer vous-même" />}
         </div>
       </Panneau>
@@ -378,7 +378,7 @@ export function EcranOffre({
 }
 
 function BoutonDepot({ d, onClick }: { d: DonneesOffre; onClick: () => void }) {
-  const reste = d.reste ? texteReste(d.reste.prix, d.reste.pieces) : null;
+  const reste = d.reste ? texteReste(d.reste.prix, d.reste.pieces, d.trous.length) : null;
   return (
     <div className="flex w-full flex-col items-stretch gap-1">
       {/* Toujours le bouton plein (D7) : il dit ce qui reste dessous, sans avoir l'air désactivé. */}
@@ -443,10 +443,18 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
   const choisirDabord = d.bordereauEtat === "a_choisir";
   // L'offre déposée : la base refuse toute modification du chiffrage (migration 20261116170000) ; le bordereau se lit seulement.
   const fige = Boolean(d.depot);
+  // Un chiffrage d'avant la lecture fidèle (N8) : une seule phrase, qui dit quoi faire et où.
+  const avant = d.bordereauEtat === "a_relancer" && /^Chiffrage d'avant/.test(d.bordereauRaison ?? "");
   const avis = !fige && d.bordereauRaison && geste ? (
     <div className="mx-3.5 mb-3 rounded-tuile bg-presse-fond px-4 py-3 text-courant text-presse">
-      <p className="font-semibold">{d.bordereauRaison}</p>
-      <p className="mt-0.5 text-second">{geste}</p>
+      {avant ? (
+        <p className="font-semibold">Ce chiffrage date d&apos;avant : redéposez la série de prix (« Déposer », en haut) pour que l&apos;application puisse préparer le fichier à remplir.</p>
+      ) : (
+        <>
+          <p className="font-semibold">{d.bordereauRaison}</p>
+          <p className="mt-0.5 text-second">{geste}</p>
+        </>
+      )}
     </div>
   ) : null;
   return (
@@ -464,7 +472,7 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
       )}
       {avis}
       {/* Chiffrage à refaire sur un bordereau déjà chiffré : la zone de dépôt revient sous la raison. */}
-      {avis && b?.statut === "done" && d.bordereauEtat === "a_relancer" && <div className="px-[18px] pb-3">{deposer}</div>}
+      {avis && !avant && b?.statut === "done" && d.bordereauEtat === "a_relancer" && <div className="px-[18px] pb-3">{deposer}</div>}
       {(choisirDabord || fige) && (!b || b.statut !== "done") ? null : !b || b.statut !== "done" ? (
         <div className="px-[18px] pb-3">
           {b?.statut === "processing" && <p className="pb-2 text-courant font-semibold">Rapprochement avec votre bibliothèque de prix en cours.</p>}
@@ -482,7 +490,7 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
           {b.tronque && <p className="px-[18px] pb-2 text-second font-semibold text-presse">Fichier coupé : une partie des postes n&apos;a pas été rapprochée.</p>}
           {/* Au téléphone, l'avancement en trois nombres ; sur ordinateur, le tableau dit les siens (une seule fois). */}
           <div className="grid grid-cols-3 gap-2 px-3.5 pb-2 lg:hidden">
-            <Chiffre grand={`${b.resume.avecPrix}`} petit={`sur ${b.resume.postes} avec un prix`} />
+            <Chiffre grand={`${b.resume.avecPrix}`} petit={`sur ${b.resume.postes} avec un prix, dont ${b.resume.bibliotheque} de la bibliothèque`} />
             <Chiffre grand={`${b.resume.sansPrix}`} petit="sans prix" presse={b.resume.sansPrix > 0} />
             <Chiffre grand={`${b.resume.aVerifier}`} petit="à vérifier" />
           </div>
@@ -504,7 +512,7 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
           <div className="hidden px-3.5 pb-3 lg:block">
             {/* Déposée : le tableau se lit, ses champs et « Enregistrer les prix » sont désactivés. */}
             {fige ? (
-              <fieldset disabled className="min-w-0">
+              <fieldset disabled className="lecture-seule min-w-0">
                 {tableau}
               </fieldset>
             ) : (
@@ -582,6 +590,14 @@ function PostesSansPrix({ estimateId, lu, postes, total }: { estimateId: string;
                   placeholder="Prix CHF"
                   value={valeurs[p.cle] ?? ""}
                   onChange={(e) => setValeurs({ ...valeurs, [p.cle]: e.target.value })}
+                  // Entrée enregistre les prix saisis (étape 9, N12).
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.nativeEvent.isComposing && remplis.length > 0) {
+                      e.preventDefault();
+                      enregistrer();
+                    }
+                  }}
+                  enterKeyHint="done"
                   className="min-h-12 w-32 rounded-[12px] border-[1.5px] border-presse-point bg-carte px-3 text-right text-[16px] text-encre"
                 />
               </label>
@@ -671,7 +687,7 @@ function CarteLettreEtQuestions({ d, onTrou, onEnvoyer, onMessagerie }: { d: Don
           )}
           {d.draftId && (
             <Link href={d.ancienHref} className="inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
-              Modifier le texte
+              Corriger le texte
             </Link>
           )}
         </div>

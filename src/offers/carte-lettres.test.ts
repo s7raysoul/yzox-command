@@ -105,6 +105,7 @@ test("lettre aux 11 trous + carte remplie : 0 trou de coordonnées, le texte du 
   assert.equal(content.follow_up, LETTRE.follow_up);
   assert.equal(texteRepris(repris.length), "8 informations reprises de la carte de l'entreprise");
   assert.equal(texteReprisDe("MS Charpente", repris), "Repris de la carte de MS Charpente : raison sociale, localité, téléphone, e-mail et signataire.");
+  assert.equal(texteReprisDe("Uniform", repris), "Repris de la carte d'Uniform : raison sociale, localité, téléphone, e-mail et signataire.");
 });
 
 test("carte vide : rien n'est repris, le contenu est rendu tel quel ; un champ vide laisse son trou", () => {
@@ -523,4 +524,49 @@ test("point 12 : chantier gardé, réécriture en file → le report attend ; ga
   assert.equal((await reporterCarteDansLettres(garde.client, { draftId: "d1" })).total, 8);
   const touchee = clientGarder({ ...jamaisTouchee(), updated_at: "2026-11-11T08:00:00.000000+00:00" }, { garde: false, reecriture: false });
   assert.equal((await reporterCarteDansLettres(touchee.client, { companyId: "c1" })).total, 8);
+});
+
+test("point 13 : la phrase des lettres laissées telles quelles par la carte (sauf la lettre ouverte)", async () => {
+  const { phraseEnAttente } = await import("./carte-lettres");
+  assert.equal(phraseEnAttente(undefined), null);
+  assert.equal(phraseEnAttente([{ draftId: "d1", raison: "a_reecrire_au_garder" }], "d1"), null);
+  assert.equal(phraseEnAttente([{ draftId: "d1", raison: "a_reecrire_au_garder" }]), "1 lettre plus ancienne sera réécrite quand vous garderez son chantier.");
+  assert.equal(
+    phraseEnAttente([
+      { draftId: "d1", raison: "a_reecrire_au_garder" },
+      { draftId: "d2", raison: "a_reecrire_au_garder" },
+      { draftId: "d3", raison: "reecriture_en_cours" },
+    ]),
+    "2 lettres plus anciennes seront réécrites quand vous garderez leur chantier. 1 lettre est en cours de réécriture : la carte y sera reportée ensuite.",
+  );
+});
+
+test("point 10 : le report ne remplit jamais plus que la base — sans son lien (champ_fiche), rien ; avec, jamais un autre champ que le sien", async () => {
+  const { champCarteDuTrou, CHAMPS_REPRIS } = await import("./carte-lettres");
+  const avants = [
+    "Nous sommes basés à ",
+    "Entreprise de carrelage basée à ",
+    "Vous pouvez nous joindre au ",
+    "Vous pouvez aussi nous écrire à ",
+    "Notre adresse : ",
+    "Notre e-mail : ",
+    "Pour toute question : ",
+    "Veuillez agréer nos salutations.\n",
+    "Objet : ",
+    "",
+  ];
+  const libelles = [null, "raison sociale", "localité", "téléphone", "Téléphone de l'entreprise", "e-mail de l'entreprise", "adresse de l'entreprise", "Nom du signataire", "Fonction", "signataire", "à compléter"];
+  const zones = ["corps", "objet", "signature"] as const;
+  const champs = [null, ...CHAMPS_REPRIS, "signature"] as const;
+  let essais = 0;
+  for (const champ_fiche of champs)
+    for (const zone of zones)
+      for (const libelle of libelles)
+        for (const avant of avants) {
+          const r = champCarteDuTrou({ champ_fiche: champ_fiche as never, zone, libelle }, avant, ["[Essai] Entreprise"]);
+          essais++;
+          if (champ_fiche === null) assert.equal(r, null, `sans lien : ${zone} ${libelle} ${JSON.stringify(avant)}`);
+          else assert.ok(r === null || r === champ_fiche, `${champ_fiche} → ${r} (${zone}, ${libelle}, ${JSON.stringify(avant)})`);
+        }
+  assert.ok(essais > 1000);
 });

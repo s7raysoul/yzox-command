@@ -28,8 +28,10 @@ export type EstimatePosition = {
   note: string | null;
   /** Prix modifié à la main après le rapprochement. */
   edited?: boolean;
-  /** Prix saisi à la main repris d'un chiffrage précédent (même poste, même unité) : à vérifier. */
+  /** Prix saisi à la main repris d'un chiffrage précédent (même poste, même unité) : à vérifier. Effacé quand le prix est retapé. */
   prix_repris?: boolean;
+  /** Le prix repris l'était pour une autre quantité (celle du chiffrage précédent) : dit dans « à vérifier ». */
+  quantite_avant?: number;
   // Où est le poste dans le fichier de l'adjudicateur (lecture fidèle, pour remplir son bordereau sans rien abîmer) :
   /** Nom et rang (1 pour la première) de la feuille. */
   feuille?: string;
@@ -74,7 +76,7 @@ export type FeuilleLue = {
   lue: boolean;
   raison: string | null;
   /** sousLigne : les textes de la ligne juste sous l'en-tête, au-dessus des colonnes du prix ou du montant (« Fourniture »). */
-  entete?: { ligne: number; textes: ColonneLue[]; sousLigne?: ColonneLue[] };
+  entete?: { ligne: number; textes: ColonneLue[]; sousLigne?: ColonneLue[]; /** Le numéro de la ligne de la sous-ligne (une ligne vide peut la séparer de l'en-tête). */ ligneSousLigne?: number };
   /** Les montants de l'adjudicateur : des formules, une colonne sans formule, ou pas de colonne de montant. */
   montants?: "formules" | "sans_formule" | "sans_colonne";
   colonnes?: ColonnesLues;
@@ -527,6 +529,8 @@ export function parsePositionsDuClasseur(feuilles: Feuille[]): LectureClasseur {
     // qui porte des textes au-dessus des colonnes du prix ou du montant (sans quantité).
     // La sous-ligne : cherchée sur les trois lignes sous l'en-tête (une ligne vide peut les séparer), jusqu'au premier poste.
     let sous: string[] = [];
+    // Le numéro de la ligne de la sous-ligne (1 pour la première), tel que le patron le voit dans Excel.
+    let ligneSous: number | null = null;
     for (let k = 1; k <= 3; k++) {
       const r = feuille.rows[header.row + k] ?? [];
       if (!r.some((c) => (c ?? "").trim())) continue;
@@ -534,6 +538,7 @@ export function parsePositionsDuClasseur(feuilles: Feuille[]): LectureClasseur {
       // Un poste (une quantité en chiffres) : plus de sous-ligne après.
       if (qte && !Number.isNaN(Number(qte.replace(/['’\s]/g, "").replace(",", ".")))) break;
       sous = r;
+      ligneSous = header.row + k + 1;
       break;
     }
     const texteSur = (i: number | null) => (i === null ? "" : (sous[i] ?? "").trim());
@@ -591,7 +596,7 @@ export function parsePositionsDuClasseur(feuilles: Feuille[]): LectureClasseur {
       entete: {
         ligne: header.row + 1,
         textes: ligneEntete.flatMap((t, i) => (t ? [{ lettre: lettreDe(i), entete: t }] : [])),
-        ...(sousLigne.length > 0 ? { sousLigne } : {}),
+        ...(sousLigne.length > 0 ? { sousLigne, ...(ligneSous !== null ? { ligneSousLigne: ligneSous } : {}) } : {}),
       },
       montants,
       colonnes,
@@ -638,8 +643,15 @@ export function applyPrices(positions: EstimatePosition[], prices: Map<number, n
   const updated = positions.map((p, i) => {
     if (!prices.has(i)) return { ...p, total: lineTotal(p.quantity, p.unit_price) };
     const unitPrice = prices.get(i) ?? null;
-    const edited = p.edited || unitPrice !== p.unit_price;
-    return { ...p, unit_price: unitPrice, total: lineTotal(p.quantity, unitPrice), ...(edited ? { edited: true } : {}) };
+    const change = unitPrice !== p.unit_price;
+    const edited = p.edited || change;
+    // Un prix retapé par le patron n'est plus « repris d'un chiffrage précédent » (M3).
+    const suite: EstimatePosition = { ...p, unit_price: unitPrice, total: lineTotal(p.quantity, unitPrice), ...(edited ? { edited: true } : {}) };
+    if (change) {
+      delete suite.prix_repris;
+      delete suite.quantite_avant;
+    }
+    return suite;
   });
   return { positions: updated, total: estimateTotal(updated) };
 }

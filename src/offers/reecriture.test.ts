@@ -23,12 +23,13 @@ test("jamais touchée : date d'enregistrement exactement celle de la création, 
 });
 
 type Ligne = Record<string, unknown>;
-function faux(tables: Record<string, Ligne[]>, { exportee = "absente" }: { exportee?: "absente" | "ok" } = {}) {
+function faux(tables: Record<string, Ligne[]>, { exportee = "absente" }: { exportee?: "absente" | "ok" | "refus" } = {}) {
   const ecritures: Ligne[] = [];
   const client = {
     // lettre_exportee : absente d'une base d'avant 20261116200000 (PGRST202), sinon posée par la base.
     rpc: async (nom: string, a: { p_draft: string }) => {
       if (exportee === "absente") return { data: null, error: { code: "PGRST202", message: `function ${nom} not found` } };
+      if (exportee === "refus") return { data: null, error: { code: "42501", message: "réservé à l'équipe" } };
       ecritures.push({ rpc: nom, ...a });
       return { data: { draft: a.p_draft }, error: null };
     },
@@ -67,19 +68,27 @@ test("D3 : une lettre postée ou au courrier à poster n'est jamais « jamais to
   assert.equal(jamaisTouchee({ ...lettre, status: "pret" }), false, "au courrier à poster (prête, par la poste)");
 });
 
-test("R2 / B13 : un export en Word compte comme une retouche : par lettre_exportee (sans changer la date) ; sans elle, la date est reposée", async () => {
-  const { noterExportWord: noter } = await import("./reecriture");
+test("R2 / B13 / point 8 : un export en Word compte comme une retouche, par lettre_exportee seulement ; une erreur n'est jamais avalée", async () => {
+  const { noterExportWord } = await import("./reecriture");
   const avecLaBase = faux({ offer_drafts: [{ id: "d1", ...lettre }] }, { exportee: "ok" });
-  await noter(avecLaBase.client, "d1");
+  assert.deepEqual(await noterExportWord(avecLaBase.client, "d1"), { notee: true });
   assert.deepEqual(avecLaBase.ecritures, [{ rpc: "lettre_exportee", p_draft: "d1" }]);
   assert.equal(jamaisTouchee({ ...lettre, exportee_le: "2026-11-16T10:00:00.000Z" }), false, "une lettre exportée est touchée");
-  const { noterExportWord } = await import("./reecriture");
-  const f = faux({ offer_drafts: [{ id: "d1", ...lettre }] });
-  await noterExportWord(f.client, "d1");
-  assert.deepEqual(f.ecritures, [{ table: "offer_drafts", status: "brouillon" }]);
-  const g = faux({ offer_drafts: [{ id: "d1", ...lettre, updated_at: "2026-11-11T00:00:00.000000+00:00" }] });
-  await noterExportWord(g.client, "d1");
-  assert.deepEqual(g.ecritures, []);
+  // Une erreur de la base (fonction absente comprise) : dite et notée dans le journal ; plus jamais l'ancienne écriture.
+  const erreurs: unknown[] = [];
+  const avant = console.error;
+  console.error = (...a: unknown[]) => void erreurs.push(a);
+  try {
+    const f = faux({ offer_drafts: [{ id: "d1", ...lettre }] });
+    assert.deepEqual(await noterExportWord(f.client, "d1"), { notee: false, code: "PGRST202" });
+    assert.deepEqual(f.ecritures, [], "aucune écriture de remplacement");
+    const g = faux({ offer_drafts: [{ id: "d1", ...lettre }] }, { exportee: "refus" });
+    assert.deepEqual(await noterExportWord(g.client, "d1"), { notee: false, code: "42501" });
+  } finally {
+    console.error = avant;
+  }
+  assert.equal(erreurs.length, 2);
+  assert.match(JSON.stringify(erreurs[1]), /42501/);
 });
 
 test("keepProject (partie pure) : rien si le geste n'a rien changé ; jamais une entreprise dont la rédaction est en cours ; seulement le plan « existe »", async () => {

@@ -30,14 +30,16 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     destinataire: destinataireDuWordSelonCanal(draft),
   });
 
-  // Un export en Word compte comme une retouche : une lettre jamais touchée n'est plus réécrite au « Garder ».
-  await noterExportWord(supabase, draftId).catch(() => undefined);
+  // Un export en Word compte comme une retouche : une lettre jamais touchée n'est plus réécrite au « Garder ». Si la note n'a
+  // pas pu être posée, l'export part quand même, et la réponse le dit (en-tête X-Export-Note : l'écran peut l'afficher).
+  const note = await noterExportWord(supabase, draftId);
   const title = (draft.projects.title ?? draft.projects.description ?? "projet").slice(0, 60);
   const filename = `${kind === "offre" ? "Offre" : "Prise de contact"} - ${draft.companies.name} - ${title}.docx`.replace(/[\\/:*?"<>|]/g, "-");
   return new Response(new Uint8Array(buffer), {
     headers: {
       "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       "Content-Disposition": `attachment; filename="offre.docx"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+      ...(note.notee ? {} : { "X-Export-Note": `non-notee; code=${note.code.replace(/[^\w-]/g, "")}`, "Access-Control-Expose-Headers": "X-Export-Note" }),
     },
   });
 }

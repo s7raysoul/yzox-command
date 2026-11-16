@@ -2,7 +2,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { NOM_APPLICATION } from "@/brand/nom";
 import { apercuBordereau, confirmationValable, type ConfirmationApercu } from "./apercu";
 import { empreinteFichier, nomDuFichier } from "./lecture";
-import { normalizeUnit, prixExact } from "./numbers";
+import { formatQuantity, normalizeUnit, prixExact } from "./numbers";
 import { texteComparable, type EstimatePosition, type LectureBordereau } from "./positions";
 
 // Remplir le bordereau de l'adjudicateur avec les prix de l'entreprise (lot 4, accord du patron du 16.11.2026), module pur.
@@ -63,7 +63,8 @@ export const RAISONS = {
   tronque: "Le bordereau dépasse 1 500 postes : il n'a été lu qu'en partie, rien n'est rempli. Servez-vous de la feuille de travail (Aide au chiffrage).",
   colonne: "La colonne du prix unitaire est introuvable dans le bordereau : rien n'est rempli. Servez-vous de la feuille de travail (Aide au chiffrage).",
   nonLusTronque: "Le bordereau a trop de lignes qui ne se lisent pas comme des postes : rien n'est rempli. Servez-vous de la feuille de travail (Aide au chiffrage).",
-  colonneDUnites: "La colonne choisie pour le prix unitaire contient des unités (« m2 », « pce »…) : ce n'est pas la bonne colonne, rien n'est rempli. Servez-vous de la feuille de travail (Aide au chiffrage).",
+  colonneDUnites: (texte: string, feuille: string, cellule: string) =>
+    `La colonne choisie pour le prix unitaire contient une unité (« ${texte} », feuille « ${feuille} », case ${cellule}) : ce n'est pas la bonne colonne, rien n'est rempli. Servez-vous de la feuille de travail (Aide au chiffrage).`,
   aucun: "Aucun prix à mettre dans le bordereau.",
   marque: "Le fichier rendu contiendrait le nom de l'application : il n'est pas rendu.",
 } as const;
@@ -521,6 +522,7 @@ export function remplirBordereau({
   postes,
   lecture,
   confirmation,
+  aBlanc = false,
 }: {
   fichier: Uint8Array;
   nom: string;
@@ -529,6 +531,11 @@ export function remplirBordereau({
   lecture: LectureBordereau | null;
   /** La confirmation par le patron de l'aperçu (apercuBordereau) de cette lecture et de ces postes ; sans elle, rien n'est rempli. */
   confirmation: ConfirmationApercu | null;
+  /**
+   * À blanc, pour l'aperçu (avant le oui) : ce qui serait écrit si le patron répondait « oui » pour chaque feuille, avec les
+   * mêmes contrôles case par case ; aucun fichier n'est rendu (fichier : null), et la confirmation n'est pas demandée.
+   */
+  aBlanc?: boolean;
 }): BordereauRempli {
   const nomRendu = nomDuFichier(nom);
   const refus = (raison: string): BordereauRempli => ({
@@ -556,19 +563,21 @@ export function remplirBordereau({
   if (lecture.tronque) return refus(RAISONS.tronque);
   if (lecture.nonLusTronque) return refus(RAISONS.nonLusTronque);
   if (lecture.coupe) return refus(RAISONS.coupe);
-  // Le patron a confirmé ce que l'application a compris, et c'est encore cela.
-  if (!confirmation) return refus(RAISONS.aConfirmer);
-  const apercu = apercuBordereau(lecture, postes);
-  // La confirmation gardée vaut pour cet aperçu et ce chiffrage (la même lecture) ; une feuille n'a qu'une réponse.
-  if (!confirmationValable(confirmation, apercu, lecture)) return refus(RAISONS.apercuChange);
-  const reponses = Array.isArray(confirmation.feuilles) ? confirmation.feuilles : [];
-  if (new Set(reponses.map((r) => r.rang)).size !== reponses.length) return refus(RAISONS.apercuChange);
-  // Une réponse pour chaque feuille qui peut recevoir des prix ; « Non, ce n'est pas ça » : cette feuille n'est pas remplie.
+  // Le patron a confirmé ce que l'application a compris, et c'est encore cela (à blanc : rien n'est demandé, tout « oui »).
   const refusees = new Set<string>();
-  for (const f of apercu.feuilles.filter((x) => x.remplissable)) {
-    const reponse = reponses.find((r) => r.rang === f.rang)?.reponse;
-    if (reponse !== "oui" && reponse !== "non") return refus(RAISONS.sansReponse(f.nom));
-    if (reponse === "non") refusees.add(f.nom);
+  if (!aBlanc) {
+    if (!confirmation) return refus(RAISONS.aConfirmer);
+    const apercu = apercuBordereau(lecture, postes);
+    // La confirmation gardée vaut pour cet aperçu et ce chiffrage (la même lecture) ; une feuille n'a qu'une réponse.
+    if (!confirmationValable(confirmation, apercu, lecture)) return refus(RAISONS.apercuChange);
+    const reponses = Array.isArray(confirmation.feuilles) ? confirmation.feuilles : [];
+    if (new Set(reponses.map((r) => r.rang)).size !== reponses.length) return refus(RAISONS.apercuChange);
+    // Une réponse pour chaque feuille qui peut recevoir des prix ; « Non, ce n'est pas ça » : cette feuille n'est pas remplie.
+    for (const f of apercu.feuilles.filter((x) => x.remplissable)) {
+      const reponse = reponses.find((r) => r.rang === f.rang)?.reponse;
+      if (reponse !== "oui" && reponse !== "non") return refus(RAISONS.sansReponse(f.nom));
+      if (reponse === "non") refusees.add(f.nom);
+    }
   }
   const classeur = deplier(fichier);
   if (classeur === "trop") return refus(RAISONS.trop);
@@ -631,7 +640,7 @@ export function remplirBordereau({
     const f = info ? retouche(info.chemin) : null;
     if (!f || !p.case_prix) continue;
     const texte = texteDeCase(reCase(f.p, p.case_prix).exec(f.xml)?.[0] ?? null, f.p, textes).trim();
-    if (texte && TEXTE_D_UNITE.test(texte)) return refus(RAISONS.colonneDUnites);
+    if (texte && TEXTE_D_UNITE.test(texte)) return refus(RAISONS.colonneDUnites(texte.length > 20 ? `${texte.slice(0, 19)}…` : texte, p.feuille ?? "", p.case_prix));
   }
 
   // 2. Les prix, case par case.
@@ -746,7 +755,9 @@ export function remplirBordereau({
           : p.edited && !uniteSure
             ? CASE.saisiSansUnite
             : p.prix_repris
-              ? CASE.repris
+              ? typeof p.quantite_avant === "number" && p.quantite_avant !== p.quantity
+                ? `Repris d'un chiffrage précédent (quantité : ${formatQuantity(p.quantite_avant)} → ${formatQuantity(p.quantity)}).`
+                : CASE.repris
               : p.confidence === "moyenne" && !p.edited
                 ? MOYENNE
                 : null,
@@ -767,6 +778,8 @@ export function remplirBordereau({
 
   const resume = resumer(mis, vides, dejaRemplies, lignesDeTotal);
   if (mis.length === 0) return { ...refus(RAISONS.aucun), vides, dejaRemplies, lignesDeTotal, feuilles: feuillesDites, resume };
+  // À blanc : ce qui serait écrit, sans fabriquer le fichier.
+  if (aBlanc) return { ...refus(RAISONS.aucun), raison: null, mis, vides, dejaRemplies, lignesDeTotal, feuilles: feuillesDites, resume };
 
   // 3. Seules les feuilles retouchées et workbook.xml changent ; toutes les autres parties sont reprises telles quelles.
   const touchees = new Set(mis.map((m) => feuilles.get(m.feuille)!.chemin));

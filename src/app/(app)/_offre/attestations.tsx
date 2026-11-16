@@ -51,7 +51,7 @@ function dateLongue(jour: string) {
 function detail(a: AttestationVue, quand: string) {
   if (a.etat === "manque") return "Pas encore déposée";
   if (a.etat === "a_verifier") return "Sans date de validité sur le document";
-  if (!a.valableJusquau) return "Sans date de fin";
+  if (!a.valableJusquau) return "Sans date de validité sur le document";
   if (a.etat === "a_renouveler") return `Expire le ${dateLongue(a.valableJusquau)}, ${quand}`;
   return `Valable jusqu'au ${dateLongue(a.valableJusquau)}`;
 }
@@ -205,7 +205,7 @@ export function Attestations({ companyId, lignes, quand }: { companyId: string; 
               Valable jusqu&apos;au (sur le document)
             </label>
             <input id="validite-depot" type="date" value={date} onChange={(e) => setDate(e.target.value)} className="min-h-13 rounded-[14px] border-[1.5px] border-filet-fort bg-carte px-3.5 text-[17px] text-encre" />
-            <p className="px-1 text-second text-encre-2">Vide : sans date de fin.</p>
+            <p className="px-1 text-second text-encre-2">Laissée vide : l&apos;attestation sera « Prête, date à vérifier ».</p>
           </div>
           {erreur && (
             <p role="alert" className="text-second font-semibold text-erreur">
@@ -218,7 +218,7 @@ export function Attestations({ companyId, lignes, quand }: { companyId: string; 
         </div>
       </Panneau>
 
-      <Panneau ouvert={correction !== null} onFermer={() => setCorrection(null)} verrouille={pending} titre={correction ? `Validité : ${correction.libelle}` : "Validité"} intro="La date inscrite sur le document. Vide : sans date de fin.">
+      <Panneau ouvert={correction !== null} onFermer={() => setCorrection(null)} verrouille={pending} titre={correction ? `Validité : ${correction.libelle}` : "Validité"} intro="La date inscrite sur le document. Laissée vide : « Prête, date à vérifier ».">
         <div className="flex flex-col gap-3">
           <input aria-label="Valable jusqu'au" type="date" value={date} onChange={(e) => setDate(e.target.value)} className="min-h-13 rounded-[14px] border-[1.5px] border-filet-fort bg-carte px-3.5 text-[17px] text-encre" />
           {erreur && (

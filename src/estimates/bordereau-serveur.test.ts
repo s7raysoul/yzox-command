@@ -81,7 +81,7 @@ async function monde(deposee = false) {
 
 test("S3 : la réponse est gardée avec le chiffrage (qui, quand, l'aperçu lu) ; le fichier n'est rempli qu'une fois chaque feuille répondue", async () => {
   const { client, estimate, apercu } = await monde();
-  const avant = await apercuDuChiffrage(client, "e1");
+  const avant = await apercuDuChiffrage(client, client, "e1");
   assert.ok(!("error" in avant));
   assert.deepEqual([avant.pret, avant.sansReponse], [false, ["CFC 281", "CFC 282"]]);
   assert.deepEqual(await remplirDuChiffrage(client, client, "e1"), { error: "Répondez d'abord pour les feuilles « CFC 281 », « CFC 282 » : rien n'est rempli.", statut: 409 });
@@ -110,16 +110,70 @@ test("S3 : un nouveau chiffrage (une autre lecture) rend la confirmation caduque
   assert.deepEqual(await confirmerUneFeuille(d.client, "e1", { rang: 1, reponse: "oui", empreinteVue: d.apercu.empreinte, par: "u1" }), { error: OFFRE_DEPOSEE_CHIFFRAGE });
 });
 
-test("B1 : la forme de la confirmation est celle que garde la base (migration 20261116200000, si elle est dans cette branche)", async (t) => {
+/**
+ * La migration 20261116200000 : dans cette branche une fois fusionnée, sinon dans la branche de l'agent de la base
+ * (lettre-et-offre-base), lue par git. Aucune des deux (dépôt sans cette branche) : null.
+ */
+async function migration200000(): Promise<string | null> {
   const { existsSync, readFileSync } = await import("node:fs");
+  const { execFileSync } = await import("node:child_process");
   const chemin = "supabase/migrations/20261116200000_relecture_trois.sql";
-  if (!existsSync(chemin)) return t.skip("migration 20261116200000 pas encore dans cette branche");
-  const sql = readFileSync(chemin, "utf8");
-  assert.ok(sql.includes("create function public.bordereau_confirmer(p_estimate uuid, p_feuille integer, p_reponse text, p_empreinte text, p_lu timestamptz default null)"));
-  assert.ok(sql.includes("jsonb_build_object('version', 1, 'empreinte', p_empreinte, 'lecture_lue_le', v_lue_le, 'feuilles', v_feuilles)"));
-  assert.ok(sql.includes("jsonb_build_object('rang', p_feuille, 'nom', v_nom, 'reponse', p_reponse,"));
-  assert.ok(sql.includes("'par', (select auth.uid()), 'le', now()"));
-  assert.ok(sql.includes("raise exception 'Le chiffrage a été refait entre-temps : rechargez la page.' using errcode = 'YZ003'"));
+  if (existsSync(chemin)) return readFileSync(chemin, "utf8");
+  try {
+    return execFileSync("git", ["show", `lettre-et-offre-base:${chemin}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 16 * 1024 * 1024 });
+  } catch {
+    return null;
+  }
+}
+
+test("B1 : bordereau_confirmer rend la clé que le serveur lit (confirmation), dans la forme qu'il relit ; la date du chiffrage ne bouge pas", async (t) => {
+  const sql = await migration200000();
+  if (sql === null) return t.skip("migration 20261116200000 introuvable (ni dans cette branche, ni dans lettre-et-offre-base)");
+  const corps = sql.slice(sql.indexOf("create function public.bordereau_confirmer("), sql.indexOf("$$;", sql.indexOf("create function public.bordereau_confirmer(")));
+  assert.ok(corps.startsWith("create function public.bordereau_confirmer(p_estimate uuid, p_feuille integer, p_reponse text, p_empreinte text, p_lu timestamptz default null)"));
+  // La clé rendue : ecrireConfirmation lit data.confirmation.
+  assert.ok(corps.includes("return jsonb_build_object('estimate', p_estimate, 'confirmation', v_conf, 'updated_at', v_e.updated_at);"));
+  // Sa forme : celle que confirmationLue relit (version 1, empreinte, lecture_lue_le, une réponse par feuille : rang, nom,
+  // réponse, qui, quand).
+  assert.ok(corps.includes("v_conf := jsonb_build_object('version', 1, 'empreinte', p_empreinte, 'lecture_lue_le', v_lue_le, 'feuilles', v_feuilles);"));
+  assert.ok(corps.includes("jsonb_build_object('rang', p_feuille, 'nom', v_nom, 'reponse', p_reponse,"));
+  assert.ok(corps.includes("'par', (select auth.uid()), 'le', now()"));
+  assert.ok(corps.includes("raise exception 'Le chiffrage a été refait entre-temps : rechargez la page.' using errcode = 'YZ003'"));
+  // La date du chiffrage (la clé lu de l'écran) ne bouge pas quand seule la confirmation change.
+  const declencheur = sql.slice(sql.indexOf("create function public.estimates_updated_at()"), sql.indexOf("$$;", sql.indexOf("create function public.estimates_updated_at()")));
+  assert.ok(declencheur.includes("if (to_jsonb(new) - 'confirmation' - 'updated_at') = (to_jsonb(old) - 'confirmation' - 'updated_at') then\n    new.updated_at := old.updated_at;"));
+  // Et le serveur lit bien cette clé : une réponse sans « confirmation » n'est pas prise pour une confirmation.
+  const { client, apercu } = await monde();
+  const r = await confirmerUneFeuille(client, "e1", { rang: 1, reponse: "oui", empreinteVue: apercu.empreinte, par: "u1" });
+  assert.deepEqual(r, { reste: ["CFC 282"] });
+});
+
+test("point 15 : l'aperçu dit, case par case, le prix qui ira dans la case ou la raison de la laisser vide, et les comptes par feuille ; l'empreinte n'en dépend pas", async () => {
+  const { client, estimate, apercu } = await monde();
+  const a = await apercuDuChiffrage(client, client, "e1");
+  assert.ok(!("error" in a));
+  assert.equal(a.prevision.raison, null);
+  assert.deepEqual(
+    a.prevision.feuilles.map((f) => [f.nom, f.recevront, f.resterontVides, f.dejaRemplies, f.cases.E2]),
+    [
+      ["CFC 281", 1, 0, 0, { case: "E2", prix: 10, aVerifier: null }],
+      ["CFC 282", 1, 0, 0, { case: "E2", prix: 10, aVerifier: null }],
+    ],
+  );
+  // Un prix retiré sur une feuille : la case dit pourquoi elle restera vide ; l'aperçu confirmé (son empreinte) ne change pas.
+  const postes = estimate.positions as { feuille: string; unit_price: number | null }[];
+  postes.find((p) => p.feuille === "CFC 282")!.unit_price = null;
+  const b = await apercuDuChiffrage(client, client, "e1");
+  assert.ok(!("error" in b));
+  assert.equal(b.apercu.empreinte, apercu.empreinte);
+  assert.deepEqual([b.prevision.feuilles[1].recevront, b.prevision.feuilles[1].resterontVides, b.prevision.feuilles[1].cases.E2], [0, 1, { case: "E2", vide: "Sans prix : à chiffrer par vous." }]);
+  // Aucun fichier n'est fabriqué ni rien n'est écrit pour l'aperçu.
+  assert.deepEqual((client as unknown as { ecritures: unknown[] }).ecritures, []);
+  // La série plus gardée : l'aperçu reste lisible, la prévision dit pourquoi elle manque.
+  Object.assign(estimate, { serie_id: null });
+  const c = await apercuDuChiffrage(client, client, "e1");
+  assert.ok(!("error" in c));
+  assert.deepEqual(c.prevision, { raison: "La série de prix chiffrée n'est plus gardée : déposez-la à nouveau, puis relancez le chiffrage.", feuilles: [] });
 });
 
 // La route du fichier rempli et les actions de l'écran (B9) : leurs refus, ses en-têtes et le nom du fichier.
@@ -142,24 +196,33 @@ test("route du bordereau : 401 sans session, 404 pour un identifiant ou un chiff
   assert.equal(sansLu.headers.get("cache-control"), "no-store, private");
 });
 
-test("route du bordereau : 409 tant qu'une feuille attend sa réponse, ou si les prix ont changé depuis le compte rendu ; puis le fichier", async () => {
-  const { reponseDuBordereau, compteRenduDuChiffrage, PRIX_CHANGES } = await import("./bordereau-serveur");
+test("route du bordereau : 409 tant qu'une feuille attend sa réponse, ou si les prix ou les réponses ont changé depuis le compte rendu ; puis le fichier", async () => {
+  const { reponseDuBordereau, compteRenduDuChiffrage, jetonLu, PRIX_CHANGES } = await import("./bordereau-serveur");
   const { client, apercu, estimate } = await mondeRoute();
   const appel = (lu: string) => reponseDuBordereau({ connecte: true, supabase: client, admin: client, estimateId: ID, lu });
-  const attente = await appel("t1");
+  const attente = await appel(jetonLu(estimate));
   assert.equal(attente.status, 409);
   assert.match((await attente.json()).error, /Répondez d'abord pour les feuilles/);
   await confirmerUneFeuille(client, ID, { rang: 1, reponse: "oui", empreinteVue: apercu.empreinte, par: "u1" });
   await confirmerUneFeuille(client, ID, { rang: 2, reponse: "oui", empreinteVue: apercu.empreinte, par: "u1" });
   const cr = await compteRenduDuChiffrage(client, client, ID);
   assert.ok(!("error" in cr));
-  assert.equal(cr.lu, "t1", "la date à renvoyer à la route");
+  // M2 : le jeton couvre la date du chiffrage et la confirmation ; 32 caractères hexadécimaux, rien à échapper.
+  assert.match(cr.lu, /^[0-9a-f]{32}$/);
+  assert.equal(cr.lu, jetonLu(estimate));
   assert.equal("fichier" in cr, false, "le compte rendu ne porte pas le fichier");
+  // Une réponse changée après le compte rendu (la date du chiffrage ne bouge pas) : rien n'est fabriqué.
+  await confirmerUneFeuille(client, ID, { rang: 2, reponse: "non", empreinteVue: apercu.empreinte, par: "u1" });
+  assert.equal(estimate.updated_at, "t1");
+  const reponseChangee = await appel(cr.lu);
+  assert.deepEqual([reponseChangee.status, (await reponseChangee.json()).error], [409, PRIX_CHANGES]);
+  const cr2 = await compteRenduDuChiffrage(client, client, ID);
+  assert.ok(!("error" in cr2) && cr2.lu !== cr.lu);
   // Les prix changent après le compte rendu (une autre date) : rien n'est fabriqué.
   Object.assign(estimate, { updated_at: "t2" });
-  const change = await appel("t1");
+  const change = await appel(cr2.lu);
   assert.deepEqual([change.status, (await change.json()).error], [409, PRIX_CHANGES]);
-  const ok = await appel("t2");
+  const ok = await appel(jetonLu(estimate));
   assert.equal(ok.status, 200);
   assert.equal(ok.headers.get("content-type"), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
   assert.equal(ok.headers.get("content-disposition"), `attachment; filename="bordereau.xlsx"; filename*=UTF-8''${encodeURIComponent("Série (Essai).xlsx")}`);

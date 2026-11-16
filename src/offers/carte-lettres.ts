@@ -8,6 +8,7 @@ import { ENVOI_EN_COURS } from "./texte-envoi";
 import { gardePourEntreprise } from "./create";
 import { jamaisTouchee } from "./reecriture";
 import { REDACTION_RECENTE_MS } from "@/triage/lettres";
+import { deNom } from "@/lettres/mots";
 
 // Les coordonnées de l'entreprise ne sont plus des trous (lot 4) : pour chaque « [à compléter] » relié à la carte de
 // l'entreprise, la valeur de la fiche est écrite dans le texte ENREGISTRÉ de la lettre (ce qui part est ce qui est enregistré :
@@ -230,7 +231,7 @@ export function texteReprisDe(nomCourt: string, repris: readonly Repris[]): stri
   const libelles = [...new Set(repris.map((r) => r.libelle))];
   if (libelles.length === 0) return null;
   const liste = libelles.length === 1 ? libelles[0] : `${libelles.slice(0, -1).join(", ")} et ${libelles[libelles.length - 1]}`;
-  return `Repris de la carte de ${nomCourt} : ${liste}.`;
+  return `Repris de la carte ${deNom(nomCourt)} : ${liste}.`;
 }
 
 /**
@@ -304,6 +305,24 @@ export const TEXTE_EN_ATTENTE: Record<NonNullable<ReportDansLettres["enAttente"]
   a_reecrire_au_garder: "Cette lettre sera réécrite quand vous garderez le chantier, avec la carte de l'entreprise.",
   reecriture_en_cours: "La lettre est en cours de réécriture : la carte y sera reportée ensuite.",
 };
+
+export type LettreEnAttente = NonNullable<ReportDansLettres["enAttente"]>[number];
+
+/**
+ * Ce que l'écran dit, après l'enregistrement de la carte, des lettres laissées telles quelles (sauf celle ouverte à l'écran,
+ * qui a sa phrase à elle : TEXTE_EN_ATTENTE) : « 3 lettres plus anciennes seront réécrites quand vous garderez leur
+ * chantier. », « 1 lettre est en cours de réécriture : la carte y sera reportée ensuite. » ; null : aucune.
+ */
+export function phraseEnAttente(enAttente: readonly LettreEnAttente[] | undefined, sauf?: string): string | null {
+  const autres = (enAttente ?? []).filter((a) => a.draftId !== sauf);
+  const auGarder = autres.filter((a) => a.raison === "a_reecrire_au_garder").length;
+  const enCours = autres.filter((a) => a.raison === "reecriture_en_cours").length;
+  const phrases = [
+    auGarder === 0 ? null : auGarder === 1 ? "1 lettre plus ancienne sera réécrite quand vous garderez son chantier." : `${auGarder} lettres plus anciennes seront réécrites quand vous garderez leur chantier.`,
+    enCours === 0 ? null : enCours === 1 ? "1 lettre est en cours de réécriture : la carte y sera reportée ensuite." : `${enCours} lettres sont en cours de réécriture : la carte y sera reportée ensuite.`,
+  ].filter(Boolean);
+  return phrases.length > 0 ? phrases.join(" ") : null;
+}
 
 /**
  * Le report attend-il pour cette lettre ? Une lettre jamais touchée (jamaisTouchee) d'un chantier qui n'est pas gardé pour
