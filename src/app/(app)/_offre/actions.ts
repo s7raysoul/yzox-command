@@ -80,3 +80,33 @@ export async function corrigerValidite(documentId: string, date: string | null):
   revalidatePath(`/entreprises/${data[0].company_id}`);
   return { message: date ? "Date de validité corrigée." : "Attestation sans date de fin." };
 }
+
+export type SaisieReference = { objet: string; maitre_ouvrage?: string; lieu?: string; annee?: string; volume?: string };
+
+/**
+ * « Ajouter une référence » (étape 4, D9) : une référence rangée de l'entreprise (company_references), proposée dans ses offres.
+ * L'objet est demandé ; le reste est facultatif. Les bornes sont celles de la table (la base refuse aussi au-delà).
+ */
+export async function ajouterReference(companyId: string, saisie: SaisieReference): Promise<Resultat> {
+  if (typeof companyId !== "string" || !UUID_RE.test(companyId)) return { error: "Entreprise introuvable : rechargez la page." };
+  const net = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+  const objet = net(saisie?.objet, 300);
+  if (!objet) return { error: "Écrivez ce qui a été fait (par exemple « Rénovation de 24 salles de bains »)." };
+  const anneeTexte = net(saisie?.annee, 4);
+  const annee = anneeTexte ? Number(anneeTexte) : null;
+  if (anneeTexte && (!Number.isInteger(annee) || annee! < 1950 || annee! > 2100)) return { error: "L'année s'écrit en quatre chiffres, par exemple 2024." };
+  const { supabase, user } = await requireUser();
+  const { error } = await supabase.from("company_references").insert({
+    company_id: companyId,
+    objet,
+    maitre_ouvrage: net(saisie?.maitre_ouvrage, 200),
+    lieu: net(saisie?.lieu, 120),
+    annee,
+    volume: net(saisie?.volume, 200),
+    created_by: user.id,
+  });
+  if (error) return { error: error.code === "42501" ? "Ce geste est réservé à l'équipe : reconnectez-vous, puis réessayez." : "Enregistrement impossible : réessayez." };
+  revalidatePath(`/carte-entreprise/${companyId}`);
+  revalidatePath(`/entreprises/${companyId}`);
+  return { message: "Référence ajoutée : elle sera proposée dans les offres." };
+}

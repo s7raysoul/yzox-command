@@ -24,6 +24,7 @@ import { EstimateTable, type EstimateRow } from "@/app/(app)/(coque)/projets/[id
 import { EstimateUpload } from "@/app/(app)/(coque)/projets/[id]/estimate-upload";
 import type { AttestationVue } from "@/app/(app)/_offre/attestations";
 import { etatAttestation } from "@/offres/bordereau";
+import { lireTrou, type Trou } from "@/offers/holes";
 import { EcranOffre, type DonneesOffre } from "./ecran-offre";
 
 // « L'offre » (lot 4, captures 22 à 27 de la maquette validée ; décisions du patron du 16.11.2026) : au même endroit et avec la
@@ -102,6 +103,13 @@ export default async function OffrePage({ params, searchParams }: Params) {
     supabase.from("company_references").select("id, objet, maitre_ouvrage, lieu, annee, volume").eq("company_id", companyId).order("ordre").order("annee", { ascending: false }).limit(20),
     draft ? mailSettingsSummary(company.id) : null,
   ]);
+  // Les passages à compléter de la lettre d'accompagnement (G9), lus par la base (draft_holes), tant que l'offre est ouverte.
+  const ouverte = draft && (draft.status === "brouillon" || draft.status === "pret") && !draft.depose_le;
+  const { data: trousLus } = ouverte ? await supabase.rpc("draft_holes", { p_draft: draft.id }) : { data: null };
+  const trous = (trousLus ?? []).flatMap((row): Trou[] => {
+    const t = lireTrou(row);
+    return t && t.champ === "cover_letter" ? [t] : [];
+  });
   const ligne = lignes?.find((l) => l.famille === "offres_a_preparer" && l.project_id === id) ?? null;
   const estimation = estimations?.[0] ?? null;
   const postes = estimation?.status === "done" ? postesVus((estimation.positions ?? []) as unknown as EstimatePosition[]) : [];
@@ -156,6 +164,9 @@ export default async function OffrePage({ params, searchParams }: Params) {
     ),
     references: (references ?? []).map((r) => ({ id: r.id, objet: r.objet, detail: [r.maitre_ouvrage, r.lieu, r.annee, r.volume].filter(Boolean).join(" · ") })),
     lettre: contenu?.cover_letter ?? "",
+    trous,
+    valeursFiche: { signatory_name: company.signatory_name, phone: company.phone, email: company.email, base_locality: company.base_locality },
+    connu: { localite: company.base_locality, telephone: company.phone, email: company.email, signataire: company.signatory_name, fonction: company.signatory_role },
     questions: contenu?.questions ?? [],
     questionsParties: draft?.status === "envoye" && !etatEnvoi(draft) ? (draft.sent_at ?? null) : null,
     questionsEnvoi: questions && destinataire ? (reglage ? { direct: true, de: reglage.smtp_user ?? null, mailto: null, a: destinataire } : { direct: false, de: null, mailto: contactMailto(destinataire, questions.subject, questions.text).href, a: destinataire }) : null,

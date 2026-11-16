@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronDown, Ellipsis, FileDown, FileSpreadsheet, Mail, PenLine, Send } from "lucide-react";
+import { Check, ChevronDown, Ellipsis, FileDown, FileSpreadsheet, FolderOpen, Mail, PenLine, Send, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -20,10 +20,18 @@ import { markDraftSent, sendDraftFromList } from "@/app/(app)/(coque)/projets/[i
 import { updateEstimatePrices } from "@/app/(app)/(coque)/projets/[id]/estimate-actions";
 import { deposerOffre, retirerDepot } from "@/app/(app)/_offre/actions";
 import { Attestations, type AttestationVue } from "@/app/(app)/_offre/attestations";
+import type { Trou } from "@/offers/holes";
+import type { Connu } from "@/lettres/passages";
+import { avecRetour } from "@/lettres/retour";
+import { AjouterReference } from "@/app/(app)/_offre/ajouter-reference";
+import { CarteCtx, PanneauTrou, Paragraphes } from "../../lettre/[companyId]/ecran-lettre";
 
 // L'écran « L'offre » côté navigateur (lot 4) : le délai et ce qui reste, le dossier, le bordereau à chiffrer (au téléphone :
 // l'avancement, les postes sans prix à chiffrer sur place ; sur ordinateur : le tableau), les pièces, la lettre et les
 // questions repliées, et « Offre déposée » en bas. Chaque geste appelle une action existante ou une action mince de _offre/.
+// Étape 4 : le bordereau d'abord ; le dossier en une ligne courte au-dessus (G10) ; sur ordinateur, le tableau sur toute la
+// largeur et les pièces dessous (G11) ; les passages de la lettre d'accompagnement se complètent sur place (G9) ; « Retirer le
+// dépôt » demande confirmation (D5) ; « Offre déposée » n'a jamais l'air désactivé (D7).
 
 export type DonneesOffre = {
   projectId: string;
@@ -51,6 +59,10 @@ export type DonneesOffre = {
   attestations: AttestationVue[];
   references: { id: string; objet: string; detail: string }[];
   lettre: string;
+  /** Les passages à compléter de la lettre d'accompagnement (draft_holes, champ cover_letter). */
+  trous: Trou[];
+  valeursFiche: { signatory_name: string | null; phone: string | null; email: string | null; base_locality: string | null };
+  connu: Connu;
   questions: string[];
   questionsParties: string | null;
   questionsEnvoi: { direct: boolean; de: string | null; mailto: string | null; a: string } | null;
@@ -92,6 +104,8 @@ export function EcranOffre({
   const [facon, setFacon] = useState<string>("simap");
   const [envoyerQuestions, setEnvoyerQuestions] = useState(false);
   const [questionsParties, setQuestionsParties] = useState(false);
+  const [retrait, setRetrait] = useState(false);
+  const [trou, setTrou] = useState<Trou | null>(null);
   const [pending, startTransition] = useTransition();
   const reste = d.reste ? texteReste(d.reste.prix, d.reste.pieces) : null;
 
@@ -123,7 +137,8 @@ export function EcranOffre({
       } catch {
         r = { error: "Pas de réseau : rien n'a changé. Réessayez." };
       }
-      montrer(r.error ?? r.message ?? "Dépôt retiré.", r.error ? { duree: 8000 } : undefined);
+      setRetrait(false);
+      montrer(r.error ?? r.message ?? "Dépôt retiré : l'offre est de nouveau à préparer.", r.error ? { duree: 8000 } : undefined);
       router.refresh();
     });
   }
@@ -164,71 +179,72 @@ export function EcranOffre({
     <>
       <div className="lg:relative lg:left-1/2 lg:w-[min(1180px,calc(100vw-var(--menu-largeur,0px)-56px))] lg:-translate-x-1/2">
         <EnTeteSousPage retour={d.retour} titre="L'offre" action={<BoutonRond icone={Ellipsis} label="Plus : modifier le texte, Word" variante="flottant" onClick={() => setPlus(true)} />} />
-        <div className="px-5 pt-2.5">
-          <h1 className="text-titre [overflow-wrap:anywhere]">{d.lieu}</h1>
-          <p className="mt-1 text-second text-encre-2">
-            {"Offre "}
-            <b className="font-bold text-encre">{deNom(d.entreprise.nom)}</b>
-            {` · ${d.objet}`}
-          </p>
-          {d.depot ? (
-            <p className="mt-1.5 text-[17px] leading-[1.4] font-medium">
-              <b className="font-bold">{`Offre déposée le ${jourDit(d.depot.le)}`}</b>
-              {d.depot.par ? ` ${texteFacon(d.depot.par)}.` : "."}
+        {/* Sur ordinateur, « Offre déposée » à droite du titre : la page garde toute sa largeur pour le bordereau. */}
+        <div className="lg:flex lg:items-start lg:gap-7 lg:px-3">
+          <div className="min-w-0 px-5 pt-2.5 lg:flex-1 lg:px-2">
+            <h1 className="text-titre [overflow-wrap:anywhere]">{d.lieu}</h1>
+            <p className="mt-1 text-second text-encre-2">
+              {"Offre "}
+              <b className="font-bold text-encre">{deNom(d.entreprise.nom)}</b>
+              {` · ${d.objet}`}
             </p>
-          ) : (
-            <p className="mt-1.5 text-[17px] leading-[1.4] font-medium">
-              {d.remise ? (
-                <>
-                  {"Remise le "}
-                  <b className="font-bold">{d.remise}</b>.
-                </>
-              ) : (
-                "Délai de remise inconnu."
-              )}
-              {reste ? ` Encore à faire : ${reste}.` : d.reste ? " Rien ne manque dans l'application." : ""}
-            </p>
+            {d.depot ? (
+              <p className="mt-1.5 text-[17px] leading-[1.4] font-medium">
+                <b className="font-bold">{`Offre déposée le ${jourDit(d.depot.le)}`}</b>
+                {d.depot.par ? ` ${texteFacon(d.depot.par)}, en attente de la décision.` : ", en attente de la décision."}
+              </p>
+            ) : (
+              <p className="mt-1.5 text-[17px] leading-[1.4] font-medium">
+                {d.remise ? (
+                  <>
+                    {"Remise le "}
+                    <b className="font-bold">{d.remise}</b>.
+                  </>
+                ) : (
+                  "Délai de remise inconnu."
+                )}
+                {reste ? ` Encore à faire : ${reste}.` : d.reste ? " Rien ne manque dans l'application." : ""}
+              </p>
+            )}
+          </div>
+          {deposable && (
+            <Carte as="div" className="hidden shrink-0 px-3.5 py-3.5 lg:mt-3 lg:block lg:w-[380px]">
+              <BoutonDepot d={d} onClick={() => setDeposer(true)} />
+            </Carte>
           )}
         </div>
 
-        <div className="lg:mt-2 lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start lg:gap-7 lg:px-3">
-          <div className="flex min-w-0 flex-col gap-3 px-3 pt-3 lg:px-0">
-            {d.depot && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-tuile bg-action-douce px-4 py-2 text-courant text-action-texte">
-                <span className="flex items-center gap-2 py-2 font-semibold">
-                  <Check aria-hidden className="size-5 stroke-[2.6]" />
-                  {`Le chantier est rangé en « Devis » pour ${d.entreprise.court}.`}
-                </span>
-                <button type="button" onClick={retirer} disabled={pending} className="inline-flex min-h-12 items-center font-bold underline underline-offset-4 disabled:opacity-45">
-                  Retirer le dépôt
-                </button>
-              </div>
-            )}
-            <CarteDossier d={d} lu={dossierLu} deposer={deposerDossier} />
-            <CarteBordereau d={d} deposer={deposerBordereau} tableau={tableau} />
-            <div className="lg:hidden">
-              <CartePieces d={d} />
+        <div className="flex min-w-0 flex-col gap-3 px-3 pt-3 lg:mt-2">
+          {d.depot && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-tuile bg-action-douce px-4 py-2 text-courant text-action-texte">
+              <span className="flex items-center gap-2 py-2 font-semibold">
+                <Check aria-hidden className="size-5 stroke-[2.6]" />
+                {`Le chantier est rangé en « Devis » pour ${d.entreprise.court}.`}
+              </span>
+              <button type="button" onClick={() => setRetrait(true)} disabled={pending} className="inline-flex min-h-12 items-center font-bold underline underline-offset-4 disabled:opacity-45">
+                Retirer le dépôt
+              </button>
             </div>
-            <CarteLettreEtQuestions
-              d={d}
-              onEnvoyer={() => setEnvoyerQuestions(true)}
-              onMessagerie={() => window.setTimeout(() => setQuestionsParties(true), 1500)}
-            />
-          </div>
-          <aside className="hidden min-w-0 lg:sticky lg:top-4 lg:flex lg:flex-col lg:gap-3.5">
-            {deposable && (
-              <Carte as="div" className="px-3.5 py-3.5">
-                <BoutonDepot d={d} onClick={() => setDeposer(true)} />
-              </Carte>
-            )}
+          )}
+          <LigneDossier d={d} lu={dossierLu} deposer={deposerDossier} />
+          <CarteBordereau d={d} deposer={deposerBordereau} tableau={tableau} />
+          <div className="flex flex-col gap-3 lg:grid lg:grid-cols-2 lg:items-start lg:gap-3.5">
             <CartePieces d={d} />
-          </aside>
+            <div className="flex min-w-0 flex-col gap-3">
+              <CarteLettreEtQuestions
+                d={d}
+                onTrou={setTrou}
+                onEnvoyer={() => setEnvoyerQuestions(true)}
+                onMessagerie={() => window.setTimeout(() => setQuestionsParties(true), 1500)}
+              />
+            </div>
+          </div>
         </div>
         <div className="h-6" />
       </div>
 
       {deposable && (
-        <BarreActions className="min-[760px]:right-[calc(50%-380px)] min-[760px]:left-[calc(50%-380px)] lg:hidden" principal={<BoutonDepot d={d} onClick={() => setDeposer(true)} />} />
+          <BarreActions className="min-[760px]:right-[calc(50%-380px)] min-[760px]:left-[calc(50%-380px)] lg:hidden" principal={<BoutonDepot d={d} onClick={() => setDeposer(true)} />} />
       )}
 
       <Panneau ouvert={deposer} onFermer={() => setDeposer(false)} verrouille={pending} titre={d.depot ? "Corriger le dépôt" : "Offre déposée ?"} intro={`L'offre ${deNom(d.entreprise.court)} pour ${d.lieu}.`}>
@@ -237,6 +253,21 @@ export function EcranOffre({
             <p className="rounded-tuile bg-presse-fond px-4 py-3 text-courant text-presse">
               {`Il manquait encore ${reste} dans l'application. Si vous les avez complétés ailleurs, c'est en ordre : rien ne bloque.`}
             </p>
+          )}
+          {!d.depot && d.trous.length > 0 && (
+            <div className="rounded-tuile bg-presse-fond px-4 py-3 text-courant text-presse">
+              <p>{`La lettre d'accompagnement a encore ${d.trous.length > 1 ? `${d.trous.length} passages` : "un passage"} à compléter.`}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setDeposer(false);
+                  setTrou(d.trous[0]);
+                }}
+                className="inline-flex min-h-12 items-center font-bold underline underline-offset-4"
+              >
+                Le compléter maintenant
+              </button>
+            </div>
           )}
           <fieldset>
             <legend className="px-1 pb-1.5 text-second font-semibold text-encre-2">Remise</legend>
@@ -263,6 +294,34 @@ export function EcranOffre({
           </Bouton>
         </div>
       </Panneau>
+
+      <Panneau ouvert={retrait} onFermer={() => setRetrait(false)} verrouille={pending} titre="Retirer le dépôt ?" intro={`L'offre ${deNom(d.entreprise.court)} pour ${d.lieu}.`}>
+        <div className="flex flex-col gap-3">
+          <p className="rounded-tuile bg-carte-2 px-4 py-3 text-courant">L&apos;offre redevient « à préparer » et le chantier revient à l&apos;étape où il était. Rien n&apos;est envoyé ni effacé : le bordereau, les prix et la lettre restent.</p>
+          <Bouton large icone={Undo2} onClick={retirer} enCours={pending}>
+            Oui, retirer le dépôt
+          </Bouton>
+          <Bouton large variante="secondaire" disabled={pending} onClick={() => setRetrait(false)}>
+            Non, elle est déposée
+          </Bouton>
+        </div>
+      </Panneau>
+
+      {d.draftId && (
+        <PanneauTrou
+          cible={trou}
+          draftId={d.draftId}
+          valeursFiche={d.valeursFiche}
+          entreprise={d.entreprise.court}
+          connu={d.connu}
+          onFermer={() => setTrou(null)}
+          onFait={(texte) => {
+            setTrou(null);
+            montrer(texte);
+            router.refresh();
+          }}
+        />
+      )}
 
       <Panneau ouvert={envoyerQuestions} onFermer={() => setEnvoyerQuestions(false)} verrouille={pending} titre="Envoyer les questions ?" intro={d.questionsEnvoi ? `À ${d.questionsEnvoi.a}${d.questionsEnvoi.de ? `, de ${d.questionsEnvoi.de}` : ""}. L'e-mail partira tout de suite.` : undefined}>
         <div className="flex flex-col gap-2">
@@ -300,7 +359,8 @@ function BoutonDepot({ d, onClick }: { d: DonneesOffre; onClick: () => void }) {
   const reste = d.reste ? texteReste(d.reste.prix, d.reste.pieces) : null;
   return (
     <div className="flex w-full flex-col items-stretch gap-1">
-      <Bouton large variante={d.depot ? "secondaire" : reste ? "secondaire" : "principal"} icone={Check} onClick={onClick}>
+      {/* Toujours le bouton plein (D7) : il dit ce qui reste dessous, sans avoir l'air désactivé. */}
+      <Bouton large variante={d.depot ? "secondaire" : "principal"} icone={Check} onClick={onClick}>
         {d.depot ? "Corriger le dépôt" : "Offre déposée"}
       </Bouton>
       {!d.depot && <p className="text-center text-second text-encre-2">{reste ? `Encore ${reste}. Quand vous l'avez remise, dites-le ici.` : "Quand vous l'avez remise, dites-le ici."}</p>}
@@ -308,34 +368,42 @@ function BoutonDepot({ d, onClick }: { d: DonneesOffre; onClick: () => void }) {
   );
 }
 
-/** Le dossier de l'appel d'offres : le déposer, la lecture par l'IA, ce qu'elle en a tiré (l'existant de l'ancienne fiche). */
-function CarteDossier({ d, lu, deposer }: { d: DonneesOffre; lu: React.ReactNode; deposer: React.ReactNode }) {
+/**
+ * Le dossier de l'appel d'offres en une ligne courte (G10) : « Dossier : pas encore déposé — Déposer », puis « Dossier lu —
+ * Voir, remplacer ». Le dépôt (DossierUpload, l'action existante) et ce que l'analyse en a tiré s'ouvrent dessous ; jamais
+ * deux zones de dépôt ouvertes l'une sur l'autre (celle du bordereau reste seule ouverte). Replié une fois l'offre déposée.
+ */
+function LigneDossier({ d, lu, deposer }: { d: DonneesOffre; lu: React.ReactNode; deposer: React.ReactNode }) {
   const statut = d.dossier?.statut ?? null;
+  const etat =
+    statut === "done"
+      ? { texte: "Dossier lu", geste: "Voir, remplacer", ton: "text-encre" }
+      : statut === "processing"
+        ? { texte: "Dossier : lecture en cours", geste: "Voir", ton: "text-encre" }
+        : statut === "error"
+          ? { texte: "Dossier : la lecture n'a pas abouti", geste: "Redéposer", ton: "text-erreur" }
+          : { texte: "Dossier : pas encore déposé", geste: "Déposer", ton: "text-encre" };
   return (
-    <Carte titre={<span className="flex items-center gap-2">Le dossier{statut === "done" && <Pastille ton="action" icone={Check}>Lu</Pastille>}</span>}>
-      {statut === "done" ? (
-        <details className="group/repli">
-          <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between px-[18px] text-courant font-bold [&::-webkit-details-marker]:hidden">
-            Ce que l&apos;analyse en a tiré
-            <ChevronDown aria-hidden className="size-5 transition-transform group-open/repli:rotate-180" />
-          </summary>
-          <div className="px-[18px] pb-3">{lu}</div>
-          <div className="border-t border-filet px-[18px] py-3">{deposer}</div>
-        </details>
-      ) : (
-        <div className="px-[18px] pb-3">
-          {statut === "processing" && <p className="pb-2 text-courant font-semibold">Lecture du dossier en cours : la page se met à jour quand elle est finie.</p>}
-          {statut === "error" && <p className="pb-2 text-courant font-semibold text-erreur">{`La lecture du dossier n'a pas abouti${d.dossier?.erreur ? ` : ${d.dossier.erreur}` : ""}.`}</p>}
-          {statut === null && (
-            <ol className="list-decimal pb-2 pl-5 text-courant leading-normal">
-              <li>Téléchargez le dossier sur simap.ch, connecté à votre compte.</li>
-              <li>Déposez-le ici (le ZIP tel quel, ou les PDF) : l&apos;analyse en tire le délai, les critères et les pièces demandées.</li>
-            </ol>
-          )}
-          {deposer}
-        </div>
-      )}
-    </Carte>
+    <details className="group/dossier rounded-carte bg-carte shadow-carte">
+      <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-carte px-[18px] py-2 hover:bg-carte-2/60 [&::-webkit-details-marker]:hidden">
+        {statut === "done" ? <Check aria-hidden className="size-5 shrink-0 stroke-[2.6] text-action-texte" /> : <FolderOpen aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />}
+        <span className={cn("min-w-0 flex-1 text-courant font-semibold", etat.ton)}>{etat.texte}</span>
+        <span className="shrink-0 text-[15px] font-bold text-action-texte">{etat.geste}</span>
+        <ChevronDown aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2 transition-transform group-open/dossier:rotate-180 motion-reduce:transition-none" />
+      </summary>
+      <div className="px-[18px] pb-3">
+        {statut === "done" && <div className="pb-3">{lu}</div>}
+        {statut === "processing" && <p className="pb-2 text-courant">La page se met à jour quand la lecture est finie.</p>}
+        {statut === "error" && d.dossier?.erreur && <p className="pb-2 text-courant text-erreur">{d.dossier.erreur}</p>}
+        {statut === null && (
+          <ol className="list-decimal pb-2 pl-5 text-courant leading-normal">
+            <li>Téléchargez le dossier sur simap.ch, connecté à votre compte.</li>
+            <li>Déposez-le ici (le ZIP tel quel, ou les PDF) : l&apos;analyse en tire le délai, les critères et les pièces demandées.</li>
+          </ol>
+        )}
+        <div className={statut === "done" ? "border-t border-filet pt-3" : ""}>{deposer}</div>
+      </div>
+    </details>
   );
 }
 
@@ -506,7 +574,8 @@ function CartePieces({ d }: { d: DonneesOffre }) {
           </ul>
         )}
       </div>
-      <Link href={`/carte-entreprise/${d.companyId}`} className="flex min-h-12 items-center px-[18px] text-courant font-bold text-action-texte hover:underline">
+      <AjouterReference companyId={d.companyId} nom={d.entreprise.court} />
+      <Link href={avecRetour(`/carte-entreprise/${d.companyId}`, `/chantiers/${d.projectId}/offre/${d.companyId}`)} className="flex min-h-12 items-center px-[18px] text-courant font-bold text-action-texte hover:underline">
         {`La carte ${deNom(d.entreprise.court)}`}
       </Link>
     </Carte>
@@ -514,16 +583,27 @@ function CartePieces({ d }: { d: DonneesOffre }) {
 }
 
 /** La lettre d'accompagnement et les questions à l'adjudicateur, repliées ; les questions ne partent que sur un geste confirmé. */
-function CarteLettreEtQuestions({ d, onEnvoyer, onMessagerie }: { d: DonneesOffre; onEnvoyer: () => void; onMessagerie: () => void }) {
+function CarteLettreEtQuestions({ d, onTrou, onEnvoyer, onMessagerie }: { d: DonneesOffre; onTrou: (t: Trou) => void; onEnvoyer: () => void; onMessagerie: () => void }) {
+  const n = d.trous.length;
   return (
     <>
-      <details className="group/repli rounded-carte bg-carte shadow-carte">
+      {/* Ouverte d'office tant qu'un passage reste à compléter : il est surligné et se complète d'un appui (G9). */}
+      <details open={n > 0 || undefined} className="group/repli rounded-carte bg-carte shadow-carte">
         <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 px-[18px] py-3 text-titre-carte font-bold [&::-webkit-details-marker]:hidden">
           <span className="min-w-0 flex-1">La lettre d&apos;accompagnement</span>
+          {n > 0 && <Pastille ton="presse">{`${n} à compléter`}</Pastille>}
           <ChevronDown aria-hidden className="size-5 shrink-0 text-encre-2 transition-transform group-open/repli:rotate-180" />
         </summary>
         <div className="px-[18px] pb-3">
-          {d.lettre.trim() ? <p className="text-courant leading-[1.7] whitespace-pre-line">{d.lettre}</p> : <p className="text-courant text-encre-2">Pas encore écrite.</p>}
+          {d.lettre.trim() ? (
+            <div className="text-courant leading-[1.7]">
+              <CarteCtx value={new Set()}>
+                <Paragraphes texte={d.lettre} champ="cover_letter" trous={d.trous} onTrou={onTrou} />
+              </CarteCtx>
+            </div>
+          ) : (
+            <p className="text-courant text-encre-2">Pas encore écrite.</p>
+          )}
           {d.draftId && (
             <Link href={d.ancienHref} className="inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
               Modifier le texte

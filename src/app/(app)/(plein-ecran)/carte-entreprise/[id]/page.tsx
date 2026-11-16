@@ -11,15 +11,19 @@ import { lireCarte } from "@/app/(app)/_carte/lecture";
 import { Attestations, type AttestationVue } from "@/app/(app)/_offre/attestations";
 import { etatAttestation } from "@/offres/bordereau";
 import { ModifierCarte } from "./modifier";
+import { AjouterReference } from "@/app/(app)/_offre/ajouter-reference";
+import { nomRetour, retourSur } from "@/lettres/retour";
 
 // La carte de l'entreprise avec ses attestations (lot 4, capture 27) : ses coordonnées (qui signent ses lettres), ses
 // attestations déposées une fois (attestations_de à aujourd'hui : prête, à renouveler, manque ; « Déposer », « Remplacer »,
-// « Corriger la date »), et ses références rangées. Les références se saisissent sur la page de l'entreprise.
+// « Corriger la date »), et ses références rangées (« Ajouter une référence », étape 4). La flèche ramène d'où l'on vient
+// (l'offre qui y a mené, sinon la page de l'entreprise).
 
 export const metadata: Metadata = { title: "Carte de l'entreprise" };
 
-export default async function CarteEntreprisePage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
+export default async function CarteEntreprisePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ retour?: string | string[] }> }) {
+  const [{ id }, recherche] = await Promise.all([params, searchParams]);
+  const chemin = retourSur(recherche.retour);
   if (!UUID_RE.test(id)) notFound();
   const { supabase } = await requireUser();
   const [carte, { data: attestations }, { data: references }] = await Promise.all([
@@ -39,7 +43,7 @@ export default async function CarteEntreprisePage({ params }: { params: Promise<
   }));
   return (
     <>
-      <EnTeteSousPage retour={{ href: `/entreprises/${id}`, label: "l'entreprise" }} titre="Carte de l'entreprise" />
+      <EnTeteSousPage retour={chemin ? { href: chemin, label: nomRetour(chemin) } : { href: `/entreprises/${id}`, label: "l'entreprise" }} titre="Carte de l'entreprise" />
       <div className="px-5 pt-2.5">
         <h1 className="text-titre">{carte.court}</h1>
         <p className="mt-1.5 text-second text-encre-2">Coordonnées, signataire et attestations</p>
@@ -73,7 +77,8 @@ export default async function CarteEntreprisePage({ params }: { params: Promise<
               ))}
             </ul>
           )}
-          <Link href={`/entreprises/${id}`} className="flex min-h-12 items-center px-[18px] text-courant font-bold text-action-texte hover:underline">
+          <AjouterReference companyId={id} nom={carte.court} />
+          <Link href={`/entreprises/${id}`} className="flex min-h-12 items-center border-t border-filet px-[18px] text-courant font-bold text-action-texte hover:underline">
             {`La page ${deNom(carte.court)}`}
           </Link>
         </Carte>

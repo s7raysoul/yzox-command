@@ -480,6 +480,17 @@ const TITRES: Record<Exclude<Etape, "nouveau">, string> = {
   signe: "Signés",
 };
 
+/**
+ * Le titre d'une étape ; en Devis, une offre déposée n'est pas un « devis en cours » (étape 4, D10) : « Offres déposées »
+ * quand il n'y a qu'elles, « Devis et offres déposées » quand les deux se côtoient.
+ */
+function titreEtape(etape: Exclude<Etape, "nouveau">, lignes: readonly LigneChantier[]): string {
+  if (etape !== "devis") return TITRES[etape];
+  const offres = lignes.filter((l) => !l.devis && l.sousEtat === "offre_deposee").length;
+  if (offres === 0) return TITRES.devis;
+  return offres === lignes.length ? "Offres déposées" : "Devis et offres déposées";
+}
+
 /** La liste d'une étape, au téléphone et sur ordinateur moyen. */
 function ListeEtape({ etape, jour, page, suite, envois, entreprisesDesLettres }: { etape: Etape; jour: string; page: PageChantiers; suite: SuiteNouveau; envois: EtatsEnvoi; entreprisesDesLettres: Record<string, string> }) {
   const c = page.chiffres;
@@ -489,7 +500,7 @@ function ListeEtape({ etape, jour, page, suite, envois, entreprisesDesLettres }:
   }
   if (c.etapes[etape] === 0) return <Vide etape={etape} page={page} />;
   return (
-    <Carte titre={TITRES[etape]} compteur={c.etapes[etape]} className="[&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
+    <Carte titre={titreEtape(etape, lignes)} compteur={c.etapes[etape]} className="[&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
       {/* Une seule étape à l'écran, sans Nouveau : une ligne qu'on vient de décider s'y montre tout de suite. */}
       <LignesSuivies etape={etape} jour={jour} lignes={lignes} envois={envois} entreprisesDesLettres={entreprisesDesLettres} tenir={false} />
       <Coupee page={page} />

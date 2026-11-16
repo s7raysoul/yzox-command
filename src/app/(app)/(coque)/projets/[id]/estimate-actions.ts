@@ -23,7 +23,7 @@ export async function updateEstimatePrices(estimateId: string, _prev: ActionResu
   if (estimate.status !== "done") return { error: "Le chiffrage n'est pas terminé." };
   const positions = (estimate.positions ?? []) as unknown as EstimatePosition[];
 
-  // Champs « price_<index> » : vide = position sans prix ; sinon un montant positif en CHF.
+  // Champs « price_<index> » : vide = poste sans prix ; sinon un montant positif en CHF.
   const prices = new Map<number, number | null>();
   for (let i = 0; i < positions.length; i++) {
     const raw = formData.get(`price_${i}`);
@@ -31,7 +31,7 @@ export async function updateEstimatePrices(estimateId: string, _prev: ActionResu
     const price = parseSwissNumber(String(raw));
     if (price !== null && (Number.isNaN(price) || price < 0 || price > 1_000_000_000)) {
       const label = positions[i].position ?? `ligne ${positions[i].row}`;
-      return { error: `Prix invalide pour la position ${label} : indiquez un montant en CHF, par exemple 45.50.` };
+      return { error: `Prix invalide pour le poste ${label} : indiquez un montant en CHF, par exemple 45.50.` };
     }
     prices.set(i, price);
   }
