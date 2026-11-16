@@ -1520,7 +1520,7 @@ isOneToOne: true
                            },
 "content_holes":
 { Args: { "p_canal"?: string,"p_content": Json,"p_kind": string }; Returns: {
-              "champ": string,"champ_fiche": string,"contexte": string,"indice": number,"jeton": string,"libelle": string,"ordre": number,"rang": number,"zone": string
+              "bloque": string,"champ": string,"champ_fiche": string,"contexte": string,"indice": number,"jeton": string,"libelle": string,"ordre": number,"rang": number,"zone": string
             }[]
                            },
 "content_texts":
@@ -1547,12 +1547,12 @@ isOneToOne: true
                            },
 "draft_holes":
 { Args: { "p_draft"?: string }; Returns: {
-              "champ": string,"champ_fiche": string,"company_id": string,"contexte": string,"draft_id": string,"indice": number,"jeton": string,"libelle": string,"ordre": number,"project_id": string,"rang": number,"zone": string
+              "bloque": string,"champ": string,"champ_fiche": string,"company_id": string,"contexte": string,"draft_id": string,"indice": number,"jeton": string,"libelle": string,"ordre": number,"project_id": string,"rang": number,"zone": string
             }[]
                            },
 "draft_readiness":
 { Args: { "p_draft"?: string,"p_today": string }; Returns: {
-              "common_message": boolean,"company_id": string,"draft_id": string,"empty_text": boolean,"fiche_manques": number,"holes": number,"kind": string,"letter_ready": boolean,"missing_recipient": boolean,"placeholders": number,"project_id": string,"questions_ready": boolean,"sendable": boolean,"window_closed_on": string
+              "common_message": boolean,"company_id": string,"draft_id": string,"empty_text": boolean,"fiche_manques": number,"holes": number,"holes_depart": number,"holes_lettre": number,"kind": string,"letter_ready": boolean,"missing_recipient": boolean,"placeholders": number,"project_id": string,"questions_ready": boolean,"sendable": boolean,"window_closed_on": string
             }[]
                            },
 "index_price_items":
@@ -1575,7 +1575,7 @@ isOneToOne: true
                            },
 "lettres_et_offres":
 { Args: { "p_companies"?: (string)[] }; Returns: {
-              "bordereau": string,"canal": string,"commune": string,"company_id": string,"depose_le": string,"dossier": string,"draft_id": string,"envoi_non_confirme": boolean,"envoye_le": string,"envoye_par": string,"famille": string,"famille_ordre": number,"fiche_manques": number,"kind": string,"manque": (string)[],"nom_court": string,"ouverte_le": string,"pieces": (string)[],"pieces_manquantes": number,"prete": boolean,"prix_postes": number,"prix_sans_valeur": number,"project_id": string,"questions_parties": boolean,"rang": number,"relance_le": string,"relance_proposee": boolean,"relance_sorte": string,"remise": string,"resultat": string,"sans_destinataire": boolean,"texte_vide": boolean,"titre_court": string,"trous": number,"urgence": string
+              "bordereau": string,"canal": string,"commune": string,"company_id": string,"depose_le": string,"dossier": string,"draft_id": string,"envoi_non_confirme": boolean,"envoye_le": string,"envoye_par": string,"famille": string,"famille_ordre": number,"fiche_manques": number,"kind": string,"manque": (string)[],"nom_court": string,"ouverte_le": string,"passages_lettre": number,"pieces": (string)[],"pieces_manquantes": number,"prete": boolean,"prix_postes": number,"prix_sans_valeur": number,"project_id": string,"questions_parties": boolean,"rang": number,"relance_le": string,"relance_proposee": boolean,"relance_sorte": string,"remise": string,"resultat": string,"sans_destinataire": boolean,"texte_vide": boolean,"titre_court": string,"trous": number,"urgence": string
             }[]
                            },
 "localite_adresse":

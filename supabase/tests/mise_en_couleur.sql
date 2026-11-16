@@ -370,7 +370,9 @@ begin
     select 1 from public.draft_readiness(today)
     where sendable is distinct from case when kind = 'offre' then questions_ready else letter_ready end
   ), 'sendable = questions (offre) ou lettre (prise de contact)';
-  assert not exists (select 1 from public.draft_readiness(today) where letter_ready and (holes > 0 or fiche_manques > 0)), 'lettre prête : 0 trou, 0 manque';
+  -- 20261116160000 : « 0 trou » se juge sur les passages qui empêchent le départ (la lettre Word d'une lettre par e-mail
+  -- ne bloque que son impression).
+  assert not exists (select 1 from public.draft_readiness(today) where letter_ready and (holes_depart > 0 or fiche_manques > 0)), 'lettre prête : 0 trou, 0 manque';
   -- Envoi d'une offre : la définition de v3.3, recalculée ici (même ensemble de brouillons qui peuvent partir).
   assert not exists (
     select 1 from public.draft_readiness(today)
@@ -384,7 +386,9 @@ begin
   select * into r from public.draft_readiness(today, 'e5a30000-0000-4000-8000-000000000321');
   assert r.fiche_manques = 11 and r.holes = 0 and not r.letter_ready and r.questions_ready, format('fiche vide : %s manques', r.fiche_manques);
   select * into r from public.draft_readiness(today, 'e5a30000-0000-4000-8000-000000000322');
-  assert not r.sendable and not r.letter_ready and r.placeholders = 0 and r.holes = 1, 'prise de contact : e-mail complet, lettre trouée';
+  -- 20261116160000 : par e-mail, la lettre Word trouée ne bloque que son impression : l'e-mail complet peut partir.
+  assert r.sendable and r.letter_ready and r.placeholders = 0 and r.holes = 1 and r.holes_depart = 0 and r.holes_lettre = 1,
+    'prise de contact : e-mail complet, lettre trouée';
 
   -- Les 11 renseignements remplis (signataire seul suffit pour la ligne du signataire), sans destinataire : lettre prête.
   update public.companies set uid_number = 'CHE-000.000.000', address = 'Rue de l''Essai 1', phone = '021 000 00 00',

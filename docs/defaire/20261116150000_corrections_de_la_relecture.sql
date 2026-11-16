@@ -4,7 +4,7 @@
 -- décisions « Garder » de l'entreprise (origine 'entreprise') ; puis la migration quitte
 -- supabase_migrations.schema_migrations.
 --
--- Ordre : d'abord (la plus récente du lot 4), puis 20261116140000, 20261116130000, 20261116120000, 20261116110000,
+-- Ordre : après 20261116160000, puis 20261116140000, 20261116130000, 20261116120000, 20261116110000,
 -- 20261116100000. Quand : après avoir remis le code qui ne lit plus garde_ecrite ni l'état prete_sans_date.
 --
 --   en ligne : psql "<chaîne de connexion de la base>" -v ON_ERROR_STOP=1 -f docs/defaire/20261116150000_corrections_de_la_relecture.sql

@@ -634,7 +634,8 @@ $$;
 
 -- =====================================================================================================================
 -- 16. Fiche : E sans téléphone, avec une prise de contact dont la lettre attend le téléphone (« nous joindre au » : depuis
--- 20261116150000, un « téléphone » nu dans le corps n'est le téléphone de l'entreprise que si la phrase le dit).
+-- 20261116150000, un « téléphone » nu dans le corps n'est le téléphone de l'entreprise que si la phrase le dit ; dans le
+-- texte de l'e-mail depuis 20261116160000 : par e-mail, seuls l'objet et le texte de l'e-mail bloquent le départ).
 
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, published_on, created_at, inquiry_end)
 select 'e5a35000-0000-4000-8000-000000000116', 'vd_camac', '[Essai] entreprise 0116', 'enquete', 'VD', 'Essaiville',
@@ -644,7 +645,7 @@ update public.companies set phone = null where id = 'e5a35000-0000-4000-8000-000
 insert into public.offer_drafts (id, project_id, company_id, kind, status, recipient_email, content)
 values ('e5a35000-0000-4000-8000-000000000316', 'e5a35000-0000-4000-8000-000000000116', 'e5a35000-0000-4000-8000-000000000001',
   'prise_de_contact', 'brouillon', 'essai@exemple.local',
-  '{"email_subject": "Objet", "email_body": "Texte complet", "cover_letter": "Lettre, vous pouvez nous joindre au [à compléter : téléphone]"}');
+  '{"email_subject": "Objet", "email_body": "Texte complet, vous pouvez nous joindre au [à compléter : téléphone]", "cover_letter": "Lettre"}');
 
 do $$
 declare
