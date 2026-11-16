@@ -45,3 +45,11 @@ test("l'ancien langage ne revient pas à l'écran (liasses, sigles, trous, « à
   }
   assert.deepEqual(trouves, []);
 });
+
+test("Chercher : « Clients » juste après « Architectes » (la même ligne que l'écran du carnet des clients)", () => {
+  const page = lire("chercher/page.tsx");
+  const architectes = page.indexOf('href: "/architectes"');
+  const clients = page.indexOf('{ href: "/clients", titre: "Clients", detail: "Votre carnet : régies, architectes, particuliers", icone: Contact }');
+  assert.ok(architectes > 0 && clients > architectes);
+  assert.equal(page.slice(architectes, clients).split("href:").length, 2);
+});
