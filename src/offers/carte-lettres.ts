@@ -8,6 +8,7 @@ import { ENVOI_EN_COURS } from "./texte-envoi";
 import { gardePourEntreprise } from "./create";
 import { jamaisTouchee } from "./reecriture";
 import { REDACTION_RECENTE_MS } from "@/triage/lettres";
+import { deNom } from "@/lettres/mots";
 
 // Les coordonnées de l'entreprise ne sont plus des trous (lot 4) : pour chaque « [à compléter] » relié à la carte de
 // l'entreprise, la valeur de la fiche est écrite dans le texte ENREGISTRÉ de la lettre (ce qui part est ce qui est enregistré :
@@ -230,7 +231,7 @@ export function texteReprisDe(nomCourt: string, repris: readonly Repris[]): stri
   const libelles = [...new Set(repris.map((r) => r.libelle))];
   if (libelles.length === 0) return null;
   const liste = libelles.length === 1 ? libelles[0] : `${libelles.slice(0, -1).join(", ")} et ${libelles[libelles.length - 1]}`;
-  return `Repris de la carte de ${nomCourt} : ${liste}.`;
+  return `Repris de la carte ${deNom(nomCourt)} : ${liste}.`;
 }
 
 /**

@@ -34,3 +34,12 @@ test("par e-mail : le bloc de signature (signataire, fonction, téléphone, e-ma
   const vide: FicheCarte = { ...CARTE, address: null, phone: null, email: null, signatory_name: null, signatory_role: null };
   assert.match(refusCarteAuDepart(vide, "email") ?? "", /^Il manque le signataire, la fonction du signataire, le téléphone et l'e-mail de MS Charpente/);
 });
+
+test("point 14 : l'élision devant une voyelle ou un h (« d'Essai Ergonome », « d'Uniform »), la même que celle des écrans", () => {
+  assert.equal(
+    refusCarteAuDepart({ ...CARTE, short_name: "Essai Ergonome", address: null }, "courrier"),
+    "Il manque l'adresse d'Essai Ergonome pour l'en-tête de la lettre : remplissez la carte de l'entreprise.",
+  );
+  assert.match(refusCarteAuDepart({ ...CARTE, short_name: "Uniform", phone: null }, "email") ?? "", /le téléphone d'Uniform pour la signature de l'e-mail/);
+  assert.match(refusCarteAuDepart({ ...CARTE, short_name: "Hélios", phone: null }, "email") ?? "", /d'Hélios/);
+});

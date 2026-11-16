@@ -105,6 +105,7 @@ test("lettre aux 11 trous + carte remplie : 0 trou de coordonnées, le texte du 
   assert.equal(content.follow_up, LETTRE.follow_up);
   assert.equal(texteRepris(repris.length), "8 informations reprises de la carte de l'entreprise");
   assert.equal(texteReprisDe("MS Charpente", repris), "Repris de la carte de MS Charpente : raison sociale, localité, téléphone, e-mail et signataire.");
+  assert.equal(texteReprisDe("Uniform", repris), "Repris de la carte d'Uniform : raison sociale, localité, téléphone, e-mail et signataire.");
 });
 
 test("carte vide : rien n'est repris, le contenu est rendu tel quel ; un champ vide laisse son trou", () => {
