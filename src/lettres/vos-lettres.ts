@@ -6,6 +6,11 @@ import { deNom } from "./mots";
 // compte avec les mêmes nombres. Une famille vide ne s'affiche pas ; un appui sur une famille d'une seule ligne mène droit à
 // elle, sinon à la liste courte de ses lignes.
 
+/**
+ * Une ligne de lettres_et_offres. Les types générés disent toutes les colonnes non nulles, à tort : chaque famille ne remplit
+ * que les siennes (passages_lettre, bordereau et bordereau_raison pour une offre ; relire_sorte pour « Lettres à relire » ;
+ * partie_sorte pour « Est-elle partie ? ») ; ici, elles sont dites telles que la base les rend.
+ */
 export type LigneLettres = {
   famille: string;
   famille_ordre: number;
@@ -24,21 +29,27 @@ export type LigneLettres = {
   remise: string | null;
   prix_sans_valeur: number | null;
   pieces_manquantes: number | null;
+  pieces: string[] | null;
   envoye_le: string | null;
   depose_le: string | null;
   relance_le: string | null;
   relance_proposee: boolean | null;
-  /** Les passages de la lettre (Word, ou d'accompagnement d'une offre) selon la base (holes_lettre) ; migration 160000. */
-  passages_lettre?: number | null;
-  /** L'état du bordereau d'une offre et sa raison en clair (migration 20261116170000). */
-  bordereau?: string | null;
-  bordereau_raison?: string | null;
-  /** « appel » ou « lettre », pour une ligne de « Lettres à relire » (migration 20261116180000). */
-  relire_sorte?: string | null;
+  /** Les passages de la lettre (Word, ou d'accompagnement d'une offre) selon la base (holes_lettre). */
+  passages_lettre: number | null;
+  /** L'état du bordereau d'une offre et sa raison en clair. */
+  bordereau: string | null;
+  bordereau_raison: string | null;
+  /** « appel » ou « lettre », pour une ligne de « Lettres à relire ». */
+  relire_sorte: string | null;
+  /** « relance » : une relance réservée dont l'envoi n'est pas confirmé, dans « Est-elle partie ? » (sinon la lettre). */
+  partie_sorte: string | null;
 };
 
-/** Un appel (lettre par téléphone), d'après la base quand elle le dit, sinon d'après le canal. */
-const estAppel = (l: Pick<LigneLettres, "canal" | "relire_sorte">) => (l.relire_sorte ? l.relire_sorte === "appel" : l.canal === "telephone");
+/** Une ligne « Est-elle partie ? » qui parle d'une relance, pas de la lettre. */
+const estRelance = (l: { partie_sorte?: string | null }) => l.partie_sorte === "relance";
+
+/** Un appel (lettre par téléphone), d'après la base (relire_sorte). */
+const estAppel = (l: Pick<LigneLettres, "relire_sorte">) => l.relire_sorte === "appel";
 
 export const FAMILLES = ["lettres_a_relire", "est_elle_partie", "offres_a_preparer", "lettres_a_imprimer", "a_relancer"] as const;
 export type Famille = (typeof FAMILLES)[number];
@@ -75,12 +86,13 @@ export function nombresParFamille(lignes: readonly LigneLettres[]): Record<Famil
 }
 
 /** L'adresse d'une ligne : la lettre, l'offre (ou « Elle est partie ? » sur la lettre), les lettres à imprimer, les relances. */
-export function lienLigne(l: Pick<LigneLettres, "famille" | "kind" | "project_id" | "company_id">): string {
+export function lienLigne(l: Pick<LigneLettres, "famille" | "kind" | "project_id" | "company_id"> & Partial<Pick<LigneLettres, "partie_sorte">>): string {
   const offre = l.kind === "offre";
   const ecran = `/chantiers/${l.project_id}/${offre ? "offre" : "lettre"}/${l.company_id}?depuis=accueil`;
   switch (l.famille) {
     case "est_elle_partie":
-      return offre ? ecran : `${ecran}&partie=1`;
+      // Une relance : l'écran de la lettre pose lui-même « La relance : est-elle partie ? » ; jamais la question de la lettre.
+      return offre || estRelance(l) ? ecran : `${ecran}&partie=1`;
     case "lettres_a_imprimer":
       return "/lettres-a-imprimer";
     case "a_relancer":
@@ -108,6 +120,7 @@ export function titreFamille(famille: Famille, lignes: readonly LigneLettres[]):
   if (famille === "lettres_a_relire" && lignes.length === 1) return estAppel(lignes[0]) ? "Appel à préparer" : "Lettre à relire";
   if (famille === "lettres_a_relire" && lignes.every(estAppel)) return "Appels à préparer";
   if (famille === "lettres_a_imprimer" && lignes.length === 1) return "Lettre à imprimer";
+  if (famille === "est_elle_partie" && lignes.length === 1 && estRelance(lignes[0])) return "Relance : est-elle partie ?";
   return TITRES_FAMILLE[famille];
 }
 
@@ -125,6 +138,7 @@ export function detailFamille(famille: Famille, lignes: readonly LigneLettres[],
     case "est_elle_partie": {
       const l = lignes[0];
       if (lignes.length > 1) return lieux;
+      if (estRelance(l)) return [l.commune, "relance, envoi non confirmé"].filter(Boolean).join(" · ");
       if (l.envoi_non_confirme) return [l.commune, "envoi non confirmé"].filter(Boolean).join(" · ");
       return [l.commune, l.ouverte_le ? `ouverte dans la messagerie le ${shortDate(l.ouverte_le, aujourdhui)}` : null].filter(Boolean).join(" · ");
     }

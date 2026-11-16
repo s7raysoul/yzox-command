@@ -339,6 +339,8 @@ export function actionGarde(l: LigneChantier, aujourdhui: string): { texte: stri
   const presse = echeanceLigne(l, aujourdhui)?.presse ?? false;
   const neutre = (texte: string): { texte: string; ton: Ton } => ({ texte, ton: presse ? "presse" : "neutre" });
   if (l.blocage === "delai_passe") return { texte: "Délai manqué", ton: "presse" };
+  // « Personne n'a répondu » (migration 20261116190000) : un rappel à faire, à sa date ; jamais « à relire ».
+  if (l.sousEtat === "a_rappeler") return texteARappeler(l, aujourdhui);
   if (l.sousEtat === "a_poster") return { texte: "Lettre imprimée, à poster", ton: "pret" };
   const poste = lettreParLaPoste(l);
   if (poste) return { texte: MOTS_POSTE[poste], ton: "pret" };
@@ -422,6 +424,17 @@ export function lettreParLaPoste(l: Pick<LigneChantier, "lettre" | "brouillons">
   return m && (m.destinataire || m.fiche > 0 || m.texte > 0) ? null : "a_mettre";
 }
 
+/**
+ * « À rappeler demain », « À rappeler le 20 novembre » : un appel où personne n'a répondu (sous-état a_rappeler du rail), à
+ * sa date de rappel (relance_on) ; orange quand elle est passée ou que c'est aujourd'hui ; sans date : « À rappeler ».
+ */
+export function texteARappeler(l: Pick<LigneChantier, "relance">, aujourdhui: string): { texte: string; ton: Ton } {
+  const quand = quandCourt(l.relance, aujourdhui);
+  const ecart = ecartJours(aujourdhui, l.relance);
+  if (ecart !== null && ecart < 0) return { texte: "À rappeler, la date est passée", ton: "presse" };
+  return { texte: quand ? `À rappeler ${quand}` : "À rappeler", ton: ecart === 0 ? "presse" : "neutre" };
+}
+
 /** Les mots d'une lettre par la poste : jamais « Envoyer » ni « Relire » pour une lettre qui part par le courrier. */
 export const MOTS_POSTE = { a_mettre: "Mettre au courrier à poster", a_poster: "À poster" } as const;
 
@@ -470,6 +483,7 @@ export function etatGarde(l: LigneChantier, aujourdhui: string, avecDelai = true
   const ecart = offre ? ecartJours(aujourdhui, jourDelaiOffre(l)) : null;
   const pressant = ecart !== null && ecart <= 2;
   if (l.blocage === "delai_passe") return { texte: "Délai manqué", ton: "bloque" };
+  if (l.sousEtat === "a_rappeler") return texteARappeler(l, aujourdhui);
   const poste = lettreParLaPoste(l);
   if (poste) return { texte: MOTS_POSTE[poste], ton: "pret" };
   if (pretARelire(l)) return { texte: offre ? `Offre prête${rendre ? `, ${rendre}` : ""}` : "Lettre prête à relire", ton: "pret" };

@@ -30,8 +30,8 @@ export default async function LettresEtOffresPage({ searchParams }: { searchPara
   const groupe = lues ? parFamille(lues).find((g) => g.famille === famille) : undefined;
   const lignes = groupe?.lignes ?? [];
   // Un appel ne s'appelle pas « Lettre à relire » (G15).
-  // Un appel d'après la base (relire_sorte), comme partout ; sans elle, d'après le canal.
-  const estAppel = (l: (typeof lignes)[number]) => (l.relire_sorte ? l.relire_sorte === "appel" : l.canal === "telephone");
+  // Un appel d'après la base (relire_sorte), comme partout.
+  const estAppel = (l: (typeof lignes)[number]) => l.relire_sorte === "appel";
   const appels = famille === "lettres_a_relire" && lignes.length > 0 && lignes.every(estAppel);
   return (
     <>

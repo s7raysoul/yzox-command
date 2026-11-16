@@ -305,16 +305,17 @@ export function Decisions({
    * impossible : … »), la décision tient.
    */
   const annulerLigne = useCallback(
-    (place: { ligne: LigneChantier; liste: ListeDecidable; index: number }, pileDepart: Pas<TriageUndo>[], jetonDepart: number): Promise<{ error?: string } | undefined> => {
+    (place: { ligne: LigneChantier; liste: ListeDecidable; index: number }, pileDepart: Pas<TriageUndo>[], jetonDepart: number): Promise<{ error?: string; voir?: string } | undefined> => {
       const cle = place.ligne.cle;
       // Une fonction interne qui se rappelle elle-même pour le « Annuler » du reste.
-      const etape = async (pile: Pas<TriageUndo>[], jeton: number): Promise<{ error?: string } | undefined> => {
+      const etape = async (pile: Pas<TriageUndo>[], jeton: number): Promise<{ error?: string; voir?: string } | undefined> => {
         const r = await annulerPile(pile, (u) => undoDecision(u));
         if (r.etat === "a_trier") {
           retirerSi(cle, jeton);
           return undefined;
         }
-        if (r.etat === "intact") return { error: r.erreur };
+        // Refusé parce qu'une offre est déposée : « Voir » mène au chantier, d'où l'offre se rouvre pour retirer le dépôt.
+        if (r.etat === "intact") return { error: r.erreur, voir: refusDuDepot(r.erreur) ? lienDuDepot(place.ligne) : undefined };
         const tient = r.reste.at(-1)!;
         const j = ++jetons.current;
         poser({ ...place, decision: "garde", entreprises: tient.entreprises, pile: r.reste, jeton: j, enCours: false });
@@ -489,7 +490,7 @@ export function Decisions({
       if ("error" in r) {
         const texte = `${nomDe(ligne)} n'a pas été remis à trier : ${r.error}`;
         direErreur(cle, texte);
-        montrer(texte);
+        montrer(texte, refusDuDepot(r.error) ? { voir: lienDuDepot(ligne), duree: 8000 } : undefined);
       } else {
         montrer(texteApresReprise(nomDe(ligne), r));
       }
@@ -995,4 +996,15 @@ function CochesEcart({
       })}
     </div>
   );
+}
+
+/** Le refus d'un geste parce qu'une offre est déposée (« …retirez d'abord le dépôt »), dit par la base ou l'action. */
+function refusDuDepot(erreur: string | null | undefined): boolean {
+  return typeof erreur === "string" && /retirez d'abord le dépôt/.test(erreur);
+}
+
+/** Où retirer le dépôt : l'offre de la seule entreprise du chantier, sinon la page du chantier (qui mène à chaque offre). */
+function lienDuDepot(ligne: LigneChantier): string | undefined {
+  if (!ligne.projectId) return undefined;
+  return ligne.entreprises.length === 1 ? `/chantiers/${ligne.projectId}/offre/${ligne.entreprises[0]}` : `/chantiers/${ligne.projectId}`;
 }

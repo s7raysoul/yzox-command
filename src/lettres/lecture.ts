@@ -17,6 +17,7 @@ export async function lireLettresEtOffres(supabase: Client, entreprises: readonl
     console.error("Vos lettres et offres : lecture impossible", { code: error.code });
     return null;
   }
+  // Les types générés disent toutes les colonnes non nulles : la ligne est relue telle que la base la rend (LigneLettres).
   return (data ?? []) as unknown as LigneLettres[];
 }
 

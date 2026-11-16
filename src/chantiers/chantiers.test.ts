@@ -442,3 +442,11 @@ test("page d'un chantier : encore dans Nouveau alors qu'une entreprise a décid�
   assert.match(phraseEtat(l, "2026-11-16", "", null), /pas encore trié$/);
   assert.match(phraseEtat(l, "2026-11-16", "", { decision: "ecarter", raison: null, jusqua: null, permis: false }), /pas encore trié pour les autres entreprises$/);
 });
+
+test("étape 8 : « Personne n'a répondu » se dit « À rappeler le … », jamais « à relire »", async () => {
+  const { texteARappeler } = await import("./chantiers");
+  assert.deepEqual(texteARappeler({ relance: "2026-11-17" }, "2026-11-16"), { texte: "À rappeler demain", ton: "neutre" });
+  assert.deepEqual(texteARappeler({ relance: "2026-11-20" }, "2026-11-16"), { texte: "À rappeler le 20 novembre", ton: "neutre" });
+  assert.deepEqual(texteARappeler({ relance: "2026-11-16" }, "2026-11-16"), { texte: "À rappeler aujourd'hui", ton: "presse" });
+  assert.deepEqual(texteARappeler({ relance: null }, "2026-11-16"), { texte: "À rappeler", ton: "neutre" });
+});

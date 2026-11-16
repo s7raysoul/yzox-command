@@ -24,6 +24,12 @@ const ligne = (famille: string, rang: number, extra: Partial<LigneLettres> = {})
   depose_le: null,
   relance_le: null,
   relance_proposee: false,
+  pieces: null,
+  passages_lettre: null,
+  bordereau: null,
+  bordereau_raison: null,
+  relire_sorte: famille === "lettres_a_relire" ? "lettre" : null,
+  partie_sorte: null,
   ...extra,
 });
 
@@ -69,7 +75,7 @@ test("comment part une lettre à relire (G15), et un appel ne s'appelle pas « L
   assert.deepEqual(commentPart("telephone"), { mot: "À appeler", sorte: "telephone" });
   assert.deepEqual(commentPart("courrier"), { mot: "À poster", sorte: "courrier" });
   assert.deepEqual(commentPart(null), { mot: "À envoyer", sorte: "email" });
-  const appel = { famille: "lettres_a_relire", canal: "telephone", commune: "Essai", manque: [] } as unknown as Parameters<typeof titreFamille>[1][number];
+  const appel = { famille: "lettres_a_relire", canal: "telephone", relire_sorte: "appel", commune: "Essai", manque: [] } as unknown as Parameters<typeof titreFamille>[1][number];
   assert.equal(titreFamille("lettres_a_relire", [appel]), "Appel à préparer");
   assert.equal(detailFamille("lettres_a_relire", [appel], "2026-11-16"), "Essai · appel à préparer");
 });
@@ -87,4 +93,12 @@ test("étape 7 : la phrase courte dit aussi l'offre à préparer", async () => {
   const n = { lettres_a_relire: 2, est_elle_partie: 0, offres_a_preparer: 1, lettres_a_imprimer: 0, a_relancer: 0 };
   assert.deepEqual(phraseLettresCourte(n), { fort: "2 lettres", suite: " et 1 offre à préparer." });
   assert.deepEqual(phraseLettresCourte({ ...n, lettres_a_relire: 0 }), { fort: "1 offre à préparer", suite: "." });
+});
+
+test("étape 8 : une relance dans « Est-elle partie ? »", async () => {
+  const { titreFamille, detailFamille, lienLigne } = await import("./vos-lettres");
+  const l = { famille: "est_elle_partie", partie_sorte: "relance", kind: "prise_de_contact", project_id: "p", company_id: "c", commune: "Essai" } as unknown as Parameters<typeof titreFamille>[1][number];
+  assert.equal(titreFamille("est_elle_partie", [l]), "Relance : est-elle partie ?");
+  assert.equal(detailFamille("est_elle_partie", [l], "2026-11-16"), "Essai · relance, envoi non confirmé");
+  assert.equal(lienLigne(l), "/chantiers/p/lettre/c?depuis=accueil");
 });

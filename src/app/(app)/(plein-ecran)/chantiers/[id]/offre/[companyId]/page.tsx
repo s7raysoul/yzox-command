@@ -159,7 +159,7 @@ export default async function OffrePage({ params, searchParams }: Params) {
     statut: draft?.status ?? null,
     remise: remiseEnClair(project.offer_deadline),
     // Les nombres de la ligne « offres à préparer » (lettres_et_offres) : jamais recalculés ici.
-    reste: ligne ? { prix: ligne.prix_sans_valeur ?? 0, pieces: ligne.pieces_manquantes ?? 0, piecesCodes: (ligne as unknown as { pieces?: string[] }).pieces ?? [] } : null,
+    reste: ligne ? { prix: ligne.prix_sans_valeur ?? 0, pieces: ligne.pieces_manquantes ?? 0, piecesCodes: ligne.pieces ?? [] } : null,
     // L'état du bordereau et sa raison en clair, de la même lecture (lettres_et_offres) ; jamais recalculés ici.
     bordereauEtat: ligne?.bordereau ?? null,
     bordereauRaison: ligne?.bordereau_raison ?? null,
