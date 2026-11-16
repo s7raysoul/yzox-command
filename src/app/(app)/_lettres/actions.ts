@@ -9,6 +9,8 @@ import { lireReprisDeLaCarte, reporterCarteDansLettres, texteRepris, type Repris
 import { noterAppel, type ResultatAppel } from "@/offers/appel";
 import { noterPostee } from "@/offers/courrier";
 import { lienDeMessagerie, noterOuverteMessagerie } from "@/offers/messagerie";
+import { envoyerRelanceDeLaLettre, relanceDeLaLettre, type EtatRelance } from "@/offers/relancer";
+import { companiesWithMail } from "@/mail/send";
 import { corrigerDestinataire, type SaisieDestinataire } from "@/offers/destinataire";
 import { bornesRelance, dateEncorePrevue, relanceDetaillee } from "@/offers/relance";
 
@@ -157,4 +159,23 @@ export async function lienDeMessagerieLettre(draftId: string): Promise<{ href: s
   if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable." };
   const { supabase } = await requireUser();
   return lienDeMessagerie(supabase, draftId);
+}
+
+/**
+ * La relance d'une lettre partie, pour l'écran de la lettre. Sans geste : la relance proposée (son objet, son texte, son
+ * destinataire, la date de relance de la lettre), si elle peut partir par e-mail (jamais pour une lettre par la poste ou par
+ * téléphone), et, quand l'envoi n'est pas réglé, le lien pour l'ouvrir dans la messagerie (puis markFollowUpSent). Avec le
+ * geste confirmé { envoyer: followUpId } : elle part par le chemin existant des relances (src/followups/send.ts).
+ */
+export async function relancerLettre(draftId: string, geste?: { envoyer: string }): Promise<EtatRelance | { error?: string; message?: string }> {
+  if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable." };
+  const { supabase } = await requireUser();
+  if (geste) {
+    if (typeof geste.envoyer !== "string" || !UUID_RE.test(geste.envoyer)) return { error: "Relance introuvable." };
+    const r = await envoyerRelanceDeLaLettre(supabase, draftId, geste.envoyer);
+    if (!r.error) revaliderLettres();
+    return r;
+  }
+  const regles = await companiesWithMail();
+  return relanceDeLaLettre(supabase, draftId, (id) => regles.has(id));
 }
