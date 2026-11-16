@@ -267,6 +267,9 @@ export type DecisionLigne = {
   auPermis: boolean;
   decideLe: string | null;
   geste: string | null;
+  /** Écarter : son motif (code) et sa précision. */
+  motif: string | null;
+  precision: string | null;
   /**
    * « Plus tard » revenu (report échu, ou permis délivré) : ce n'est plus une décision, l'entreprise a de nouveau l'avis à
    * trier. Drapeau rendu par la base (à venir) ; absent : false.
@@ -491,6 +494,8 @@ function lireDecisions(value: unknown): DecisionLigne[] {
         decideLe: typeof d.decide_le === "string" ? d.decide_le : null,
         geste: typeof d.geste === "string" ? d.geste : null,
         revenu: d.revenu === true,
+        motif: typeof d.motif === "string" ? d.motif : null,
+        precision: typeof d.precision === "string" && d.precision.trim() ? d.precision.trim() : null,
       },
     ];
   });

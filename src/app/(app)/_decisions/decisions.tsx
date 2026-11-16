@@ -30,6 +30,7 @@ import {
   type TriageUndo,
 } from "../(coque)/tri/actions";
 import { garderChantier, remettreATrier } from "./actions";
+import { TOUTES_AVAIENT_DECIDE } from "@/triage/gestes";
 import { annulerPile, etatApresEchec, lettresANettoyer, pileApresChangement, planChangement, type Pas } from "./changer";
 import { placerLignes } from "./places";
 import { avisPortee, entreprisesDuGeste, pourMessage, pourQui, resteADecider, texteLaissees } from "./regle";
@@ -79,8 +80,8 @@ export type EnPlace = {
   aRetirer?: boolean;
 };
 /**
- * ecrites / laissees : rendus par tri_decider avec p_sans_ecraser (migration 270000) quand l'action du Tri les fait suivre
- * (paramètre demandé au développeur) ; absents, le message habituel vaut.
+ * ecrites / laissees : rendus par les actions du Tri (tri_decider avec p_sans_ecraser, migration 270000) pour un geste qui
+ * vise plusieurs entreprises ; entreprises = ecrites. Pour une seule entreprise : ecrites = elle, laissees = [].
  */
 type Resultat = TriageResult & { entreprises?: string[]; reseau?: boolean; suite?: SuiteGarde | null; ecrites?: string[]; laissees?: string[] };
 
@@ -344,6 +345,17 @@ export function Decisions({
       montrer(texte, { annuler, onFin: fin, voir: args.voir });
       void promesse.then((r) => {
         if (annule) return;
+        // Geste en « Toutes » écrit sans écraser, et toutes les entreprises avaient déjà décidé : rien n'a changé, ce n'est pas
+        // une erreur ; le message le dit (sans « Annuler » : rien à défaire) et la ligne reprend sa place après relecture.
+        if (!r.error && !r.undo && r.laissees?.length && !r.ecrites?.length) {
+          retirerSi(cle, jeton);
+          if (affiche) {
+            ignorerFin = true;
+            montrer(r.message ?? TOUTES_AVAIENT_DECIDE);
+          } else annoncer(r.message ?? TOUTES_AVAIENT_DECIDE);
+          router.refresh();
+          return;
+        }
         if (r.error || !r.undo) {
           retirerSi(cle, jeton);
           const erreur = r.error ?? "Enregistrement impossible : réessayez.";

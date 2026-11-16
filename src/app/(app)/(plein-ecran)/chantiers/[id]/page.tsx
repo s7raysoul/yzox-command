@@ -56,7 +56,7 @@ import { lireReprises } from "@/app/(app)/_decisions/reprise-lecture";
 import { etatRedactions, type EtatRedactions } from "./redactions";
 import { commentPart } from "./destinataires";
 import { repriseDe, type Reprise } from "@/app/(app)/_decisions/reprise";
-import { decisionPour, texteDecision } from "@/app/(app)/_decisions/decision-entreprise";
+import { decisionDuChantier, decisionPour, decisionsParEntreprise, texteDecision, type DecisionDuChantier } from "@/app/(app)/_decisions/decision-entreprise";
 
 // Page d'un chantier (lot 3, maquette D) : en haut, une phrase qui dit l'état en clair et la progression par étapes ; puis ce
 // qui se fait, où, pour quelles entreprises, quand ça ferme ; qui contacter ; la lettre ou l'offre de chaque entreprise ; les
@@ -186,6 +186,11 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   if (!fiche) notFound();
 
   const ligne = lu?.ligne ?? null;
+  // La décision que la page montre : celle de l'entreprise choisie (lectures.ts), sinon, en « Toutes », celle tirée de
+  // decisions[] de la ligne (revenu compris) ; plus l'ancien résumé project_triage, qui faisait paraître « pas trié » un
+  // chantier écarté par une seule entreprise.
+  const decisionVue = choix ? fiche.decision : decisionDuChantier(ligne);
+  const parEntreprise = choix ? [] : decisionsParEntreprise(ligne);
   const jour = lu?.jour ?? fiche.jour;
   const { projet } = fiche;
   const entreprises: EntrepriseCourte[] = lecture.actives.map((e) => ({ id: e.id, court: nomCourt({ name: e.name, short_name: e.short_name }), nom: e.name, material: e.material }));
@@ -197,8 +202,8 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   };
   const retour = retourDe(depuis, ligne);
   const offre = projet.kind === "appel_offres";
-  const decision: DecisionLue = fiche.decision
-    ? { decision: fiche.decision.decision, raison: fiche.decision.reason, jusqua: fiche.decision.snooze_until, permis: fiche.decision.snooze_until_permit }
+  const decision: DecisionLue = decisionVue
+    ? { decision: decisionVue.decision, raison: decisionVue.reason, jusqua: decisionVue.snooze_until, permis: decisionVue.snooze_until_permit }
     : null;
 
   // Les adresses des anciens écrans gardés (lettre, offre, message commun) : leur retour ramène ici (retour=chantier).
@@ -226,7 +231,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   const enRedaction = ligne?.etape === "garde" && !ligne.lettre && ligne.entreprises.some((c) => redigees.has(c));
   // « Remettre à trier » : proposé seulement si le serveur le juge possible (une décision du Tri, rien de parti ni d'engagé).
   // Une lecture manquée se dit à l'écran (carte « Décision ») : le bouton ne disparaît jamais en silence.
-  const lectureReprise = fiche.decision
+  const lectureReprise = decisionVue
     ? await lireReprises(supabase, [id], choix?.id ?? null).catch((error: unknown) => {
         console.error("Chantier : lecture de la remise à trier", { projectId: id, erreur: (error as Error).message });
         return "illisible" as const;
@@ -264,7 +269,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   // envoi_en_cours) ; une lettre préparée seule ne la fait jamais. Sans décision, un chantier contacté montre « Gardé » sauté.
   const envoiEnCours = ligne?.sousEtat === "envoi_en_cours";
   const faits = {
-    garde: fiche.decision?.decision === "garder" || envoiEnCours,
+    garde: decisionVue?.decision === "garder" || envoiEnCours,
     contacte: envoye,
   };
   const prog = ligne ? progression(ligne, decision, faits) : null;
@@ -281,7 +286,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
       return etat ? [[`${fiche.projet.id}:${d.company_id}`, etat] as const] : [];
     }),
   );
-  const sansDecision = ligne?.etape === "garde" && !envoiEnCours && !fiche.decision && !envoye && !fiche.message;
+  const sansDecision = ligne?.etape === "garde" && !envoiEnCours && !decisionVue && !envoye && !fiche.message;
   const pourquoiLa = sansDecision ? `${ligne?.sorte === "appel_offres" ? "Offre préparée" : "Lettre préparée"} automatiquement${nomsLigne ? ` pour ${nomsLigne}` : ""}, pas encore décidé` : null;
   const delai = ligne ? delaiEnClair(ligne, jour) : null;
   const choisie = choix ? (court.get(choix.id) ?? null) : null;
@@ -323,7 +328,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
       {prog && <ProgressionChantier etape={prog.etape} arret={prog.arret} sautees={prog.sautees} className="mt-2" />}
 
       <div className="flex flex-col gap-3.5 px-3 pt-5">
-        <LeChantier ligne={ligne} fiche={fiche} noms={court} offre={offre} />
+        <LeChantier ligne={ligne} fiche={fiche} noms={court} offre={offre} garde={decisionVue?.decision === "garder"} />
         <NotesParEntreprise ligne={ligne} />
         <QuiContacter fiche={fiche} offre={offre} client={ligne?.devis ? nomClient(ligne.client) : null} entreprise={choix?.id ?? null} noms={court} />
         <PourVosEntreprises
@@ -356,7 +361,9 @@ export default async function ChantierPage({ params, searchParams }: Params) {
           />
         </Repli>
         <DetailsAvis fiche={fiche} offre={offre} jour={jour} projectId={id} />
-        {fiche.decision && ligne && <Decision fiche={fiche} ligne={ligne} jour={jour} aReprendre={aReprendre} refus={refusReprise} />}
+        {decisionVue && ligne && (
+          <Decision d={decisionVue} parEntreprise={parEntreprise} noms={court} ligne={ligne} jour={jour} aReprendre={aReprendre} refus={refusReprise} />
+        )}
       </div>
 
       <OuvrirAncre />
@@ -439,7 +446,7 @@ function NotesParEntreprise({ ligne }: { ligne: LigneChantier | null }) {
 }
 
 /** Ce qui se fait, où, pour quelles entreprises, quand ça ferme : dans cet ordre, en mots courts. */
-function LeChantier({ ligne, fiche, noms, offre }: { ligne: LigneChantier | null; fiche: Fiche; noms: Map<string, string>; offre: boolean }) {
+function LeChantier({ ligne, fiche, noms, offre, garde: gardeDecide }: { ligne: LigneChantier | null; fiche: Fiche; noms: Map<string, string>; offre: boolean; garde: boolean }) {
   const { projet } = fiche;
   const fait = (ligne && titreAffiche(ligne)) || displayHeading(projet, { fallback: "Chantier" });
   const lots = ligne?.lots ?? [];
@@ -472,7 +479,7 @@ function LeChantier({ ligne, fiche, noms, offre }: { ligne: LigneChantier | null
         // En mots, pas en couleurs (M1) : pour qui le chantier est gardé, puis qui pourrait aussi.
         <Info icone={Users}>
           {(() => {
-            const decide = fiche.decision?.decision === "garder" || ligne?.sousEtat === "envoi_en_cours" || fiche.brouillons.some((d) => d.status === "envoye" && !envoiEnSuspens(d));
+            const decide = gardeDecide || ligne?.sousEtat === "envoi_en_cours" || fiche.brouillons.some((d) => d.status === "envoye" && !envoiEnSuspens(d));
             const principales = concernees.filter((e) => pour.has(e.id));
             const aussi = concernees.filter((e) => !principales.includes(e));
             const liste = (es: typeof concernees) => es.map((e) => noms.get(e.id)!).join(", ");
@@ -881,8 +888,24 @@ function DetailsAvis({ fiche, offre, jour, projectId }: { fiche: Fiche; offre: b
 }
 
 /** La décision enregistrée (qui la défait : « Remettre à trier » ; un chantier écarté ou reporté le fait par la barre). */
-function Decision({ fiche, ligne, jour, aReprendre, refus }: { fiche: Fiche; ligne: LigneChantier; jour: string; aReprendre: Reprise | null; refus: string | null }) {
-  const d = fiche.decision!;
+function Decision({
+  d,
+  parEntreprise,
+  noms,
+  ligne,
+  jour,
+  aReprendre,
+  refus,
+}: {
+  d: NonNullable<Fiche["decision"]> | DecisionDuChantier;
+  /** « Toutes » : la décision de chaque entreprise (tout le chantier : entreprise nulle) ; vide avec une entreprise choisie. */
+  parEntreprise: { entreprise: string | null; texte: string }[];
+  noms: Map<string, string>;
+  ligne: LigneChantier;
+  jour: string;
+  aReprendre: Reprise | null;
+  refus: string | null;
+}) {
   const quand = d.decided_at ? shortDate(d.decided_at, jour) : null;
   const texte =
     d.decision === "garder"
@@ -895,7 +918,16 @@ function Decision({ fiche, ligne, jour, aReprendre, refus }: { fiche: Fiche; lig
   return (
     <Carte titre="Décision">
       <div className="flex flex-col gap-2 px-[18px] pb-3">
-        <p className="text-courant text-encre">{texte}</p>
+        {/* « Toutes » avec des décisions par entreprise : chacune dite (jamais « pas trié » quand une seule a décidé). */}
+        {parEntreprise.length > 1 || (parEntreprise.length === 1 && parEntreprise[0].entreprise) ? (
+          <ul className="flex flex-col gap-1 text-courant text-encre">
+            {parEntreprise.map((x, i) => (
+              <li key={`${x.entreprise ?? "tout"}-${i}`}>{`${x.entreprise ? (noms.get(x.entreprise) ?? "Une entreprise") : "Tout le groupe"} : ${x.texte}`}</li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-courant text-encre">{texte}</p>
+        )}
         {d.note && <p className="text-second text-encre-2">{`« ${d.note} »`}</p>}
         {/* Gardé : « Remettre à trier » à part (le bouton principal fait l'étape suivante) ; ailleurs, c'est le bouton principal. */}
         {d.decision === "garder" && ligne.etape === "garde" && aReprendre && <RemettreATrier ligne={ligne} aReprendre={aReprendre} />}

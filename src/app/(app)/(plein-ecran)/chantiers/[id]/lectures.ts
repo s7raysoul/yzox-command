@@ -28,12 +28,13 @@ function estPrechargement(h: Headers) {
 
 /**
  * La décision du Tri que la page montre : avec une entreprise choisie, la sienne (sa ligne, sinon celle de tout le chantier ;
- * rien si le chantier est gardé pour d'autres) ; avec toutes, le résumé du chantier (project_triage, tenu par la base : gardé
- * dès qu'une entreprise le garde ; rien tant qu'une entreprise n'a pas décidé). Même forme que la ligne de project_triage.
+ * rien si le chantier est gardé pour d'autres) ; avec toutes, rien ici : la page la lit dans decisions[] de la ligne
+ * (decisionDuChantier). Même forme que l'ancienne ligne de project_triage.
  */
 async function lireDecision(supabase: SupabaseClient<Database>, id: string) {
   const choix = await getChoix();
-  if (!choix) return supabase.from("project_triage").select("decision, reason, note, snooze_until, snooze_until_permit, decided_at, company_ids").eq("project_id", id).maybeSingle();
+  // « Toutes » : la page lit decisions[] de la ligne (decisionDuChantier, revenu compris), plus l'ancien résumé project_triage.
+  if (!choix) return { data: null, error: null };
   const { data, error } = await supabase
     .from("project_company_triage")
     .select("project_id, company_id, decision, cochees, reason, note, snooze_until, snooze_until_permit, decided_at")

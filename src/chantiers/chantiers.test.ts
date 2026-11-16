@@ -433,3 +433,10 @@ test("lettre par la poste : « Mettre au courrier à poster », puis « À poste
   assert.equal(lettreParLaPoste(ligne({ etape: "garde", lettre: { id: "d1", sorte: "prise_de_contact", manques: MANQUES }, brouillons: [b("pret", "email")] })), null);
   assert.equal((actionSuivante(ligne({ etape: "garde", aRelire: true, lettre: { id: "d1", sorte: "prise_de_contact", manques: MANQUES }, brouillons: [b("pret", "email")] }), o) as { libelle: string }).libelle, "Relire la lettre");
 });
+
+test("page d'un chantier : encore dans Nouveau alors qu'une entreprise a décidé, la phrase dit que c'est pour les autres", async () => {
+  const { phraseEtat } = await import("./chantiers");
+  const l = ligne({ etape: "nouveau", sorte: "enquete" });
+  assert.match(phraseEtat(l, "2026-11-16", "", null), /pas encore trié$/);
+  assert.match(phraseEtat(l, "2026-11-16", "", { decision: "ecarter", raison: null, jusqua: null, permis: false }), /pas encore trié pour les autres entreprises$/);
+});

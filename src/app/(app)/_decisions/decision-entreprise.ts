@@ -57,3 +57,47 @@ export function texteDecision(d: DecisionEntreprise): string {
       return d.jusquAu && jourMois(d.jusquAu) ? `Reportée au ${jourMois(d.jusquAu)}` : "Reportée";
   }
 }
+
+/** La décision du chantier telle que la page d'un chantier la lit (même forme que l'ancienne ligne de project_triage). */
+export type DecisionDuChantier = {
+  decision: "garder" | "ecarter" | "plus_tard";
+  reason: string | null;
+  note: string | null;
+  snooze_until: string | null;
+  snooze_until_permit: boolean;
+  decided_at: string;
+  company_ids: string[];
+};
+
+/**
+ * « Toutes » : la décision du chantier d'après decisions[] de la ligne (revenu compris), au lieu de l'ancien résumé
+ * project_triage (qui ne dit « écarté » ou « plus tard » que si toutes les entreprises l'ont décidé). Gardé dès qu'une
+ * entreprise garde (pour celles qui gardent) ; sinon la décision la plus récente. null : rien n'est décidé (en vigueur).
+ */
+export function decisionDuChantier(ligne: Pick<LigneChantier, "decisions"> | null): DecisionDuChantier | null {
+  const enPlace = (ligne?.decisions ?? []).filter(decisionEnPlace);
+  if (enPlace.length === 0) return null;
+  const recente = (ds: typeof enPlace) => [...ds].sort((a, b) => Date.parse(b.decideLe ?? "") - Date.parse(a.decideLe ?? ""))[0];
+  const gardes = enPlace.filter((d) => d.decision === "garder");
+  if (gardes.length > 0) {
+    const ids = [...new Set(gardes.flatMap((d) => (d.entreprise ? [d.entreprise] : d.cochees)))];
+    return { decision: "garder", reason: null, note: null, snooze_until: null, snooze_until_permit: false, decided_at: recente(gardes).decideLe ?? "", company_ids: ids };
+  }
+  const d = recente(enPlace);
+  return {
+    decision: d.decision,
+    reason: d.motif,
+    note: d.precision,
+    snooze_until: d.jusquAu,
+    snooze_until_permit: d.auPermis,
+    decided_at: d.decideLe ?? "",
+    company_ids: d.entreprise ? [d.entreprise] : [],
+  };
+}
+
+/** « Toutes » : chaque décision en vigueur, pour qui (null : tout le chantier), dite en clair (« Écartée le 14 novembre »). */
+export function decisionsParEntreprise(ligne: Pick<LigneChantier, "decisions"> | null): { entreprise: string | null; texte: string }[] {
+  return (ligne?.decisions ?? [])
+    .filter(decisionEnPlace)
+    .map((d) => ({ entreprise: d.entreprise, texte: texteDecision({ decision: d.decision, decideLe: d.decideLe, jusquAu: d.jusquAu, auPermis: d.auPermis }) }));
+}

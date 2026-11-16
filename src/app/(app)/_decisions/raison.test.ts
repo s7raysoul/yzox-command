@@ -44,6 +44,8 @@ const decision = (entreprise: string | null, d: "garder" | "ecarter" | "plus_tar
   decideLe: "2026-11-12T09:30:00Z",
   geste: null,
   revenu: plus.revenu ?? false,
+  motif: null,
+  precision: null,
 });
 const partielle = {
   projectId: "p1",
@@ -92,4 +94,26 @@ test("le drapeau revenu de la base fait seul foi : sans lui, un report reste une
   assert.equal(decisionEnPlace({ revenu: true }), false);
   assert.equal(decisionEnPlace({ revenu: false }), true);
   assert.equal(decisionEnPlace({}), true);
+});
+
+test("page d'un chantier en « Toutes » : la décision vient de decisions[] (revenu compris), jamais « pas trié » si une seule a décidé", async () => {
+  const { decisionDuChantier, decisionsParEntreprise } = await import("./decision-entreprise");
+  const ecarte = { decisions: [{ ...decision("carrelage", "ecarter"), motif: "pas_notre_metier", precision: "loin" }] };
+  assert.deepEqual(decisionDuChantier(ecarte), {
+    decision: "ecarter",
+    reason: "pas_notre_metier",
+    note: "loin",
+    snooze_until: null,
+    snooze_until_permit: false,
+    decided_at: "2026-11-12T09:30:00Z",
+    company_ids: ["carrelage"],
+  });
+  assert.deepEqual(decisionsParEntreprise(ecarte), [{ entreprise: "carrelage", texte: "Écartée le 12 novembre" }]);
+  // Gardé dès qu'une entreprise garde, pour celles qui gardent.
+  const mixte = { decisions: [decision("carrelage", "ecarter"), decision("chauffage", "garder"), decision("platrerie", "garder")] };
+  assert.deepEqual(decisionDuChantier(mixte)?.company_ids, ["chauffage", "platrerie"]);
+  assert.equal(decisionDuChantier(mixte)?.decision, "garder");
+  // Un report revenu ne compte plus : rien de décidé.
+  assert.equal(decisionDuChantier({ decisions: [decision("chauffage", "plus_tard", { jusquAu: "2026-11-14", revenu: true })] }), null);
+  assert.equal(decisionDuChantier(null), null);
 });

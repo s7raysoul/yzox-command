@@ -607,15 +607,17 @@ export function phraseEtat(
 ): string {
   const offre = l.sorte === "appel_offres";
   if (l.etape === "nouveau") {
-    if (sansDelai) return [sorteEnClair(l), offre ? "pas encore décidé" : "pas encore trié"].filter(Boolean).join(", ");
+    // Encore dans Nouveau alors qu'une entreprise a décidé (« Toutes ») : c'est pour les autres qu'il reste à trier.
+    const pasEncore = (mot: string) => (decision ? `${mot} pour les autres entreprises` : mot);
+    if (sansDelai) return [sorteEnClair(l), pasEncore(offre ? "pas encore décidé" : "pas encore trié")].filter(Boolean).join(", ");
     if (offre) {
       const quand = quandCourt(jourDelaiOffre(l), aujourdhui);
       const h = heureDelaiOffre(l);
       const ferme = quand ? `ferme ${quand}${h ? (h === "avant minuit" ? " avant minuit" : ` à ${h}`) : ""}` : null;
-      return [sorteEnClair(l), ferme, "pas encore décidé"].filter(Boolean).join(", ");
+      return [sorteEnClair(l), ferme, pasEncore("pas encore décidé")].filter(Boolean).join(", ");
     }
     const fin = quandCourt(l.finEnquete, aujourdhui);
-    return [sorteEnClair(l), fin ? `fin de l'enquête ${fin}` : null, "pas encore trié"].filter(Boolean).join(", ");
+    return [sorteEnClair(l), fin ? `fin de l'enquête ${fin}` : null, pasEncore("pas encore trié")].filter(Boolean).join(", ");
   }
   if (l.etape === "garde") {
     const etat = etatGarde(l, aujourdhui, false).texte;

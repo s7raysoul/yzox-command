@@ -52,7 +52,7 @@ test("la portée vraie, dite par l'écran : « Pour <nom complet> », « pour <n
 });
 
 test("lot 13 : « Écarter » ou « Plus tard » en « Toutes » laisse la décision d'une entreprise qui a déjà décidé", () => {
-  const d = (entreprise: string | null, decision: "garder" | "ecarter" | "plus_tard") => ({ entreprise, decision, cochees: [], jusquAu: null, auPermis: false, decideLe: null, geste: null, revenu: false });
+  const d = (entreprise: string | null, decision: "garder" | "ecarter" | "plus_tard") => ({ entreprise, decision, cochees: [], jusquAu: null, auPermis: false, decideLe: null, geste: null, revenu: false, motif: null, precision: null });
   const partielle = { entreprisesChantier: LIGNE.entreprisesChantier, decisions: [d("a", "garder"), d("c", "plus_tard")] };
   assert.deepEqual(entreprisesDuGeste(partielle, CONNUES, null, "ecarter"), ["b"]);
   assert.deepEqual(entreprisesDuGeste(partielle, CONNUES, null, "plus_tard"), ["b"]);
