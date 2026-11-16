@@ -17,7 +17,7 @@ async function readFollowUp(supabase: SupabaseClient<Database>, followUpId: stri
   const { data } = await supabase
     .from("follow_ups")
     .select(
-      "status, sent_at, send_error, subject, body, recipient_email, draft_id, quote_id, offer_drafts(status, channel, sent_via, companies(*)), quotes(sent_at, outcome, replied_at, companies(*))",
+      "status, sent_at, send_error, subject, body, recipient_email, draft_id, quote_id, offer_drafts(status, channel, sent_via, companies(*)), quotes(sent_at, outcome, replied_at, version, sent_version, companies(*))",
     )
     .eq("id", followUpId)
     .maybeSingle();
@@ -39,6 +39,10 @@ function followUpBlocker(followUp: Awaited<ReturnType<typeof readFollowUp>>) {
   }
   if (quote && (!quote.sent_at || quote.outcome !== "devis" || quote.replied_at)) {
     return "Le devis n'attend plus de réponse du client : relance caduque.";
+  }
+  // Corrigé depuis l'envoi : le lien du client ne vaut plus, il faut renvoyer le devis avant de le relancer.
+  if (quote && quote.version !== undefined && quote.sent_version !== quote.version) {
+    return "Le devis a été corrigé depuis l'envoi : renvoyez-le au client avant de le relancer.";
   }
   if (!isEmail(followUp.recipient_email)) return "Indiquez une adresse de destinataire valide.";
   return null;

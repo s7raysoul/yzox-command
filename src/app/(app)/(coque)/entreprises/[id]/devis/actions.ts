@@ -16,6 +16,7 @@ import { ENVOI_A_CONFIRMER } from "@/quotes/postes";
 import { markQuoteSent, sendQuote, shareQuote } from "@/quotes/send";
 import { followUpAcceptUrl } from "@/quotes/signals";
 import { copierDevis } from "@/quotes/copie";
+import { avertissementCorrection } from "@/quotes/corriger-envoye";
 import { resolveQuoteSite } from "@/quotes/site";
 import { isPlanFolder, removePlanFolder } from "@/quotes/storage";
 
@@ -54,7 +55,7 @@ export async function saveQuote(quoteId: string, _prev: ActionResult, formData: 
 
   const { data: quote } = await supabase
     .from("quotes")
-    .select("company_id, status, version, positions, title, client_name, client_email, client_address, accepted_at, discount_kind, discount_value, cash_discount_percent, cash_discount_days")
+    .select("company_id, status, version, positions, title, client_name, client_email, client_address, accepted_at, sent_at, sent_version, sent_channel, discount_kind, discount_value, cash_discount_percent, cash_discount_days")
     .eq("id", quoteId)
     .maybeSingle();
   if (!quote) return { error: "Devis introuvable." };
@@ -177,6 +178,11 @@ export async function saveQuote(quoteId: string, _prev: ActionResult, formData: 
     (clientName || null) !== quote.client_name ||
     (clientEmail || null) !== quote.client_email ||
     !sameAddress(clientAddress, quote.client_address);
+
+  // Devis chez le client, pas signé : une correction de ce qu'il voit seulement après l'avertissement, confirmé par l'écran
+  // (champ confirme_correction) ; le lien reçu ne vaudra plus, le devis repartira avec le même numéro (« corriger puis renvoyer »).
+  const avertissement = content ? avertissementCorrection(quote) : null;
+  if (avertissement && formData.get("confirme_correction") !== "1") return { error: avertissement };
 
   // Mise à jour conditionnelle : rien n'est écrit si quelqu'un a enregistré une autre version entre-temps. Le téléphone seul
   // (ni sur le PDF ni sur la page du client) garde la version : le lien envoyé et l'acceptation restent valables.

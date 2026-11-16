@@ -119,3 +119,21 @@ test("R3 / C1 : le refus des crochets se fait dans sendFollowUp, sur le texte lu
   assert.equal(envois, 0, "rien n'est parti");
   assert.deepEqual([lettre[0].status, lettre[0].sent_at], ["a_valider", null], "rien n'est réservé");
 });
+
+test("relance d'un devis corrigé depuis l'envoi (« corriger puis renvoyer ») : refusée, rien ne part", async () => {
+  const lignes = [
+    relance({
+      draft_id: null,
+      quote_id: "q1",
+      offer_drafts: null,
+      quotes: { sent_at: "2026-11-02T10:00:00Z", outcome: "devis", replied_at: null, version: 4, sent_version: 3, companies: ENTREPRISE },
+    }),
+  ];
+  let envois = 0;
+  const transport = (async () => (envois++, "id")) as never;
+  assert.deepEqual(await sendFollowUp(fauxClient(lignes), "f1", { envoyer: transport }), {
+    error: "Le devis a été corrigé depuis l'envoi : renvoyez-le au client avant de le relancer.",
+  });
+  assert.equal(envois, 0);
+  assert.equal(lignes[0].status, "a_valider");
+});

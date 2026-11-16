@@ -54,6 +54,8 @@ export type SendSetup = {
   number: string;
   pdfCompanyName: string;
   lock: string | null;
+  /** Avertissement avant de corriger un devis déjà chez le client (avertissementCorrection) ; null sinon. */
+  correction: string | null;
 };
 
 /**
@@ -321,6 +323,11 @@ function EditorForm({
       onSubmit={(e) => {
         e.preventDefault();
         const formData = new FormData(e.currentTarget);
+        // Devis chez le client : « Corriger, puis le renvoyer », ou rien n'est enregistré (le serveur l'exige aussi).
+        if (send.correction) {
+          if (!confirm(`${send.correction}\n\nCorriger, puis le renvoyer ?`)) return;
+          formData.set("confirme_correction", "1");
+        }
         library.clear();
         startTransition(() => formAction(formData));
       }}

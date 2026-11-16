@@ -29,6 +29,7 @@ import { quoteEmail } from "@/quotes/email";
 import { QUOTE_STALE_MS, SITN_PLAN_NAME } from "@/quotes/limits";
 import { readPositions, remiseDuDevis, type QuotePosition } from "@/quotes/positions";
 import { signerMatches } from "@/quotes/presign";
+import { avertissementCorrection } from "@/quotes/corriger-envoye";
 import { linkSendLock, quoteSendPending } from "@/quotes/send";
 import { pickQuoteSite } from "@/quotes/site";
 import { clientLabel } from "@/today/rules";
@@ -482,6 +483,7 @@ export default async function QuotePage({
               number: quote.number,
               pdfCompanyName: company.legal_name ?? company.name,
               lock: linkSendLock(quote),
+              correction: avertissementCorrection(quote),
             }}
           />
         </>

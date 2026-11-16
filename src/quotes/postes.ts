@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseSwissNumber } from "@/estimates/numbers";
 import type { Database, Json } from "@/lib/database.types";
+import { avertissementCorrection } from "./corriger-envoye";
 import { DEVIS_SIGNE, estSigne, refusDeLaBase } from "./garde-envoi";
 import { quoteLineTotal, quoteTotals, readPositions, remiseDuDevis, type QuotePosition } from "./positions";
 import { lirePourCeDevis, type ColonnesPropres, type PourCeDevis } from "./pour-ce-devis";
@@ -79,11 +80,12 @@ async function ecrireLeDevis(
   quoteId: string,
   version: unknown,
   corriger: (quote: { positions: QuotePosition[] }) => Ecriture,
-): Promise<{ error?: string; message?: string; companyId?: string }> {
+  confirme: boolean,
+): Promise<{ error?: string; message?: string; companyId?: string; aConfirmer?: boolean }> {
   if (!Number.isInteger(version)) return { error: "Devis illisible : rechargez la page." };
   const { data: quote } = await supabase
     .from("quotes")
-    .select("company_id, status, version, positions, accepted_at, discount_kind, discount_value, cash_discount_percent, cash_discount_days")
+    .select("company_id, status, version, positions, accepted_at, sent_at, sent_version, sent_channel, discount_kind, discount_value, cash_discount_percent, cash_discount_days")
     .eq("id", quoteId)
     .maybeSingle();
   if (!quote) return { error: "Devis introuvable." };
@@ -92,6 +94,10 @@ async function ecrireLeDevis(
   if (quote.version !== version) return { error: DEVIS_CHANGE };
   const { data: reservation } = await supabase.from("quote_send_reservations").select("quote_id").eq("quote_id", quoteId).maybeSingle();
   if (reservation) return { error: ENVOI_A_CONFIRMER };
+  // Devis chez le client (pas signé) : corrigé seulement après l'avertissement (« Corriger, puis le renvoyer »), dit par
+  // l'écran et confirmé ici ; le lien reçu ne vaudra plus, le devis repartira avec le même numéro.
+  const avertissement = avertissementCorrection(quote);
+  if (avertissement && !confirme) return { error: avertissement, aConfirmer: true };
   const issue = corriger({ positions: readPositions(quote.positions) });
   if ("error" in issue) return issue;
   const positions = issue.positions ?? readPositions(quote.positions);
@@ -119,14 +125,27 @@ export function corrigerLesPostes(
   quoteId: string,
   version: unknown,
   corriger: (positions: QuotePosition[]) => Issue,
+  { confirme = false }: { confirme?: boolean } = {},
 ) {
-  return ecrireLeDevis(supabase, quoteId, version, ({ positions }) => corriger(positions));
+  return ecrireLeDevis(supabase, quoteId, version, ({ positions }) => corriger(positions), confirme);
 }
 
 /** « Pour ce devis » : rabais, escompte, introduction, conditions propres, validité (lirePourCeDevis) ; voir ecrireLeDevis. */
-export function reglerLeDevis(supabase: SupabaseClient<Database>, quoteId: string, version: unknown, input: PourCeDevis) {
-  return ecrireLeDevis(supabase, quoteId, version, () => {
-    const lu = lirePourCeDevis(input ?? {});
-    return "error" in lu ? lu : { colonnes: lu.colonnes, message: "Devis mis à jour." };
-  });
+export function reglerLeDevis(
+  supabase: SupabaseClient<Database>,
+  quoteId: string,
+  version: unknown,
+  input: PourCeDevis,
+  { confirme = false }: { confirme?: boolean } = {},
+) {
+  return ecrireLeDevis(
+    supabase,
+    quoteId,
+    version,
+    () => {
+      const lu = lirePourCeDevis(input ?? {});
+      return "error" in lu ? lu : { colonnes: lu.colonnes, message: "Devis mis à jour." };
+    },
+    confirme,
+  );
 }

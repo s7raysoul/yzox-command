@@ -196,6 +196,8 @@ export type AcceptView =
       /** Entreprise du devis quand le jeton est connu (devis modifié ou renvoyé depuis l'envoi, ou classé « Perdu ») ; null sinon. */
       company: AcceptCompany | null;
       number: string | null;
+      /** Le lien d'un envoi remplacé depuis par un nouvel envoi par e-mail ou par un lien (« corriger puis renvoyer »). */
+      nouvelleVersion?: boolean;
     }
   | {
       state: "open" | "accepted" | "expired";
@@ -292,7 +294,13 @@ export async function acceptView(token: string): Promise<AcceptView> {
   const admin = createAdminClient();
   if (!quote) {
     const replaced = await replacedQuoteByToken(token);
-    return { state: "invalid", company: replaced ? await companyCard(admin, replaced.companies) : null, number: replaced?.number ?? null };
+    return {
+      state: "invalid",
+      company: replaced ? await companyCard(admin, replaced.companies) : null,
+      number: replaced?.number ?? null,
+      // Un envoi plus récent, par e-mail ou par un lien, porte le devis : une nouvelle version a été envoyée.
+      nouvelleVersion: replaced ? hasClientLink(replaced) && replaced.sent_version === replaced.version : false,
+    };
   }
   const found = usableQuote(quote);
   if (!found) return { state: "invalid", company: await companyCard(admin, quote.companies), number: quote.number };
