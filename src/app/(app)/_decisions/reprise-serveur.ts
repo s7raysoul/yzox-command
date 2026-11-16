@@ -91,6 +91,8 @@ export async function remettreAvec(
             .eq("updated_at", l.updated_at)
             .eq("project_id", projectId)
             .is("sent_at", null)
+            // Une offre déposée entre la lecture et la suppression n'est jamais supprimée.
+            .is("depose_le", null)
             .in("status", [...BROUILLONS_SUPPRIMABLES])
             .select("id"),
         );
