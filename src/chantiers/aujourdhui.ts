@@ -613,7 +613,10 @@ export function lienLettre(l: Pick<LigneChantier, "projectId" | "lettre" | "entr
   if (!l.projectId) return null;
   if (!l.lettre) return `/chantiers/${l.projectId}?depuis=accueil`;
   if (l.lettre.sorte === "message_commun") return `/projets/${l.projectId}/contact`;
-  return l.entreprises[0] ? `/projets/${l.projectId}/offre/${l.entreprises[0]}` : `/chantiers/${l.projectId}?depuis=accueil`;
+  if (!l.entreprises[0]) return `/chantiers/${l.projectId}?depuis=accueil`;
+  // Une lettre de prise de contact s'ouvre sur l'écran « La lettre » (lot 4) ; une offre garde l'ancien éditeur pour l'instant.
+  if (l.lettre.sorte === "prise_de_contact") return `/chantiers/${l.projectId}/lettre/${l.entreprises[0]}?depuis=accueil`;
+  return `/projets/${l.projectId}/offre/${l.entreprises[0]}`;
 }
 
 /** Entreprises que « Garder » coche d'office : celles que la base coche (cochee), et elle seule en décide. */

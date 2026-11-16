@@ -1,0 +1,169 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { cache } from "react";
+import { communePropre } from "@/chantiers/chantiers";
+import { nomCourt } from "@/companies/nom-court";
+import { contactMailto } from "@/contacts/content";
+import { letterDocument } from "@/contacts/letters";
+import { requireUser } from "@/lib/auth";
+import { longDate, todayZurich } from "@/lib/format";
+import { displayHeading } from "@/lib/sentence-case";
+import { UUID_RE } from "@/lib/validation";
+import { mailSettingsSummary } from "@/mail/send";
+import { canalDeLaLettre, gesteHorsEmail } from "@/offers/canal";
+import type { OfferContent } from "@/offers/draft";
+import { outgoingEmail, signatureBlock } from "@/offers/emails";
+import { lireTrou, type Trou } from "@/offers/holes";
+import { ENVOI_EN_COURS, etatEnvoi } from "@/offers/texte-envoi";
+import { EcranLettre, type DonneesLettre } from "./ecran-lettre";
+
+// « La lettre » (lot 4, maquette validée par le patron le 16.11.2026, captures 05 à 07, 10, 11, 12, 20) : un seul écran,
+// en plein écran sous le chantier, pour une lettre de prise de contact d'une entreprise. En haut, à qui et comment elle part ;
+// dessous, la lettre telle qu'elle partira (le texte de l'e-mail, ou la lettre postale comme le PDF la met en page), avec ses
+// « [à compléter] » à toucher sur place ; un seul bouton en bas, qui dit ce qui reste puis fait le geste. Rien ne change de
+// ce qui part chez un tiers : l'écran lit les textes et appelle les actions existantes (fillHole, markDraftSent,
+// sendDraftFromList, mettreLettreAuCourrier). Les offres d'appel d'offres gardent l'ancien éditeur (étape suivante).
+
+type Params = { params: Promise<{ id: string; companyId: string }>; searchParams: Promise<{ depuis?: string | string[] }> };
+
+/** Contenu d'une lettre, champs absents remplacés par du vide (comme l'ancien éditeur). */
+function lireContenu(json: unknown): OfferContent {
+  const c = (json && typeof json === "object" && !Array.isArray(json) ? json : {}) as Partial<Record<keyof OfferContent, unknown>>;
+  const texte = (v: unknown) => (typeof v === "string" ? v : "");
+  const liste = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+  return {
+    email_subject: texte(c.email_subject),
+    email_body: texte(c.email_body),
+    cover_letter: texte(c.cover_letter),
+    approach: texte(c.approach),
+    references_intro: texte(c.references_intro),
+    documents_checklist: Array.isArray(c.documents_checklist) ? (c.documents_checklist as OfferContent["documents_checklist"]) : [],
+    questions: liste(c.questions),
+    follow_up: texte(c.follow_up),
+    internal_notes: liste(c.internal_notes),
+    missing_info: liste(c.missing_info),
+  };
+}
+
+const lire = cache(async (id: string, companyId: string) => {
+  if (!UUID_RE.test(id) || !UUID_RE.test(companyId)) return null;
+  const { supabase } = await requireUser();
+  const [{ data: project }, { data: company }, { data: draft }] = await Promise.all([
+    supabase.from("projects").select("*").eq("id", id).maybeSingle(),
+    supabase.from("companies").select("*").eq("id", companyId).maybeSingle(),
+    supabase.from("offer_drafts").select("*").eq("project_id", id).eq("company_id", companyId).maybeSingle(),
+  ]);
+  return project && company ? { supabase, project, company, draft } : null;
+});
+
+export async function generateMetadata({ params }: Params): Promise<Metadata> {
+  const { id, companyId } = await params;
+  const lu = await lire(id, companyId);
+  if (!lu) return { title: "Page introuvable" };
+  return { title: `Lettre de ${nomCourt({ name: lu.company.name, short_name: lu.company.short_name })}` };
+}
+
+/** Ce qui empêche la lettre de partir, dit en clair ; null si rien (ou s'il reste des passages à compléter : ils se disent à part). */
+function raisonBloquee(r: { missing_recipient: boolean; window_closed_on: string | null; common_message: boolean; empty_text: boolean } | undefined, canal: string | null): string | null {
+  if (!r) return null;
+  if (r.window_closed_on) return `L'enquête est close depuis le ${longDate(r.window_closed_on)} : cette lettre ne peut plus partir.`;
+  if (r.common_message) return "Une lettre commune à plusieurs entreprises couvre déjà ce chantier : celle-ci ne part pas.";
+  if (r.empty_text) return "La lettre est vide : écrivez-la dans « Modifier le texte ».";
+  if (r.missing_recipient) {
+    if (canal === "courrier") return "Il manque le nom ou l'adresse du destinataire.";
+    if (canal === "telephone") return "Il manque le numéro du destinataire.";
+    return "Il manque l'adresse e-mail du destinataire.";
+  }
+  return null;
+}
+
+export default async function LettrePage({ params, searchParams }: Params) {
+  const [{ id, companyId }, recherche] = await Promise.all([params, searchParams]);
+  const depuis = (Array.isArray(recherche.depuis) ? recherche.depuis[0] : recherche.depuis) ?? null;
+  const lu = await lire(id, companyId);
+  if (!lu) notFound();
+  const { supabase, project, company, draft } = lu;
+  // Une offre d'appel d'offres garde l'ancien éditeur pour l'instant : cette adresse n'est faite que pour les lettres.
+  if (project.kind === "appel_offres") notFound();
+
+  const today = todayZurich();
+  const court = nomCourt({ name: company.name, short_name: company.short_name });
+  const lieu = communePropre(project.commune) || displayHeading(project, { fallback: "Chantier" });
+  const suiteChantier = depuis ? `?depuis=${encodeURIComponent(depuis)}` : "";
+  const retour = { href: `/chantiers/${id}${suiteChantier}`, label: "le chantier" };
+  const ancien = `/projets/${id}/offre/${companyId}?retour=chantier${depuis ? `&depuis=${encodeURIComponent(depuis)}` : ""}`;
+
+  const base = {
+    projectId: id,
+    companyId,
+    lieu,
+    canton: project.canton,
+    objet: displayHeading(project, { fallback: "Chantier", max: 140 }),
+    finEnquete: project.inquiry_end ? longDate(project.inquiry_end) : null,
+    entreprise: { nom: company.legal_name ?? company.name, court },
+    retour,
+    ancienHref: ancien,
+  };
+
+  if (!draft) {
+    return <EcranLettre donnees={{ ...base, sorte: "absente" }} />;
+  }
+
+  const contenu = lireContenu(draft.content);
+  const canal = canalDeLaLettre(draft);
+  const ouverte = draft.status === "brouillon" || draft.status === "pret";
+  const [trousLus, readinessLu, reglage] = await Promise.all([
+    ouverte ? supabase.rpc("draft_holes", { p_draft: draft.id }) : null,
+    ouverte ? supabase.rpc("draft_readiness", { p_today: today, p_draft: draft.id }) : null,
+    canal === "email" || canal === null ? mailSettingsSummary(company.id) : null,
+  ]);
+  const trous = (trousLus?.data ?? []).flatMap((row): Trou[] => {
+    const t = lireTrou(row);
+    return t ? [t] : [];
+  });
+  const readiness = readinessLu?.data?.[0];
+  const email = outgoingEmail("prise_de_contact", contenu, project, company);
+  // La lettre postale telle que le PDF la met en page (même découpe : en-tête, destinataire, lieu et date, objet, paragraphes,
+  // signature) ; elle est lue, jamais réécrite.
+  const postale = letterDocument(company, { name: draft.recipient_name, address: draft.recipient_address }, contenu.cover_letter, null, new Date());
+  const enSuspens = etatEnvoi(draft);
+  const destinataireEmail = draft.recipient_email?.trim() || null;
+  const tel = canal === "telephone" ? gesteHorsEmail(draft, ancien) : null;
+
+  const donnees: DonneesLettre = {
+    ...base,
+    sorte: "lettre",
+    draftId: draft.id,
+    statut: draft.status,
+    canal,
+    destinataire: {
+      nom: draft.recipient_name?.trim() || project.architect?.trim() || null,
+      role: draft.recipient_kind === "architecte" || (!draft.recipient_kind && project.architect) ? "Architecte, auteur des plans" : draft.recipient_kind === "requerant" ? "Requérant" : draft.recipient_kind === "proprietaire" ? "Propriétaire" : null,
+      email: destinataireEmail,
+      telephone: draft.recipient_phone?.trim() || null,
+      adresse: (draft.recipient_address ?? "").split("\n").map((l) => l.trim()).filter(Boolean),
+    },
+    mail: { objet: contenu.email_subject, corps: contenu.email_body, signature: signatureBlock(company) },
+    postale: {
+      entete: { nom: postale.companyName, lignes: postale.companyLines },
+      destinataire: postale.recipientLines,
+      lieuDate: postale.place,
+      lettre: contenu.cover_letter,
+      signature: postale.signature,
+    },
+    trous,
+    valeursFiche: { signatory_name: company.signatory_name, phone: company.phone, email: company.email, base_locality: company.base_locality },
+    aCompleter: ouverte ? (readiness?.holes ?? trous.length) : 0,
+    pret: Boolean(readiness?.sendable),
+    bloquee: ouverte ? raisonBloquee(readiness, canal) : null,
+    envoiDirect: (canal === "email" || canal === null) && reglage && destinataireEmail ? { de: reglage.smtp_user ?? null } : null,
+    mailto: (canal === "email" || canal === null) && destinataireEmail && email ? contactMailto(destinataireEmail, email.subject, email.text).href : null,
+    appeler: tel?.type === "tel" ? { label: tel.label, href: tel.href } : null,
+    aVerifier: [...contenu.internal_notes, ...contenu.missing_info].filter((n) => n.trim()),
+    wordHref: `/api/offres/${draft.id}/docx`,
+    envoi: draft.sent_at && !enSuspens ? { le: longDate(draft.sent_at), poste: draft.sent_via === "courrier" || canal === "courrier", relance: draft.next_action_on ? longDate(draft.next_action_on) : null } : null,
+    enSuspens: enSuspens ? { etat: enSuspens, destinataire: draft.recipient_email, reserveLe: draft.sent_at } : null,
+    marquee: draft.send_error === ENVOI_EN_COURS,
+  };
+  return <EcranLettre donnees={donnees} />;
+}

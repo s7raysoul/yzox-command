@@ -217,7 +217,10 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   const suite = new URLSearchParams({ retour: "chantier", ...(depuis ? { depuis } : {}) }).toString();
   const message = fiche.message && fiche.message.status !== "ignore" ? fiche.message : null;
   const brouillonDe = new Map(fiche.brouillons.map((d) => [d.company_id, d]));
-  const lienOffre = (companyId: string) => `/projets/${id}/offre/${companyId}?${suite}`;
+  // Une lettre de prise de contact s'ouvre sur l'écran « La lettre » (lot 4), sous le chantier ; une offre d'appel d'offres
+  // garde l'ancien éditeur pour l'instant (étape suivante du lot 4). L'ancien écran de la lettre reste joignable depuis « Plus ».
+  const lienOffre = (companyId: string) =>
+    offre ? `/projets/${id}/offre/${companyId}?${suite}` : `/chantiers/${id}/lettre/${companyId}${depuis ? `?depuis=${encodeURIComponent(depuis)}` : ""}`;
   const lienMessage = `/projets/${id}/contact?${suite}`;
   const lettreHref = ligne
     ? ligne.lettre?.sorte === "message_commun" || (!ligne.lettre && message)

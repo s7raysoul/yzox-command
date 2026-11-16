@@ -394,6 +394,8 @@ test("ligne : titre court s'il existe, lots en clair, ce qui manque dit en clair
   const lettre = (sorte: "offre" | "prise_de_contact" | "message_commun") => ({ id: "x", sorte, manques: { destinataire: false, fiche: 0, texte: 0 } });
   assert.equal(lienLettre({ projectId: "p1", lettre: lettre("message_commun"), entreprises: [CHAUFFAGE] }), "/projets/p1/contact");
   assert.equal(lienLettre({ projectId: "p1", lettre: lettre("offre"), entreprises: [CHAUFFAGE] }), `/projets/p1/offre/${CHAUFFAGE}`);
+  // Lot 4 : une lettre de prise de contact s'ouvre sur l'écran « La lettre », sous le chantier.
+  assert.equal(lienLettre({ projectId: "p1", lettre: lettre("prise_de_contact"), entreprises: [CHAUFFAGE] }), `/chantiers/p1/lettre/${CHAUFFAGE}?depuis=accueil`);
   assert.equal(lienLettre({ projectId: "p1", lettre: null, entreprises: [] }), "/chantiers/p1?depuis=accueil");
 });
 
