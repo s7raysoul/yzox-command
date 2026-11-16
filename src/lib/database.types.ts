@@ -179,6 +179,44 @@ isOneToOne: true
       referencedColumns: ["company_id"]
     }
                   ]
+                },"company_quote_domains_anciens": {
+                  Row: {
+                    "company_id": string,"domaine": string,"retire_le": string,"verifie_le": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_id": string,"domaine": string,"retire_le"?: string,"verifie_le": string
+                  }
+                  Update: {
+                    "company_id"?: string,"domaine"?: string,"retire_le"?: string,"verifie_le"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "company_quote_domains_anciens_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "company_quote_domains_anciens_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "notes_par_entreprise"
+      referencedColumns: ["company_id"]
+    },{
+      foreignKeyName: "company_quote_domains_anciens_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "nouveaux_par_entreprise"
+      referencedColumns: ["company_id"]
+    },{
+      foreignKeyName: "company_quote_domains_anciens_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "project_matches"
+      referencedColumns: ["company_id"]
+    }
+                  ]
                 },"company_references": {
                   Row: {
                     "annee": number | null,"company_id": string,"contact": string | null,"created_at": string,"created_by": string | null,"id": string,"lieu": string | null,"maitre_ouvrage": string | null,"objet": string,"ordre": number,"updated_at": string,"volume": string | null
@@ -1859,6 +1897,9 @@ isOneToOne: true
                            },
 "project_overview":
 { Args: { "p_canton"?: string,"p_commune"?: string,"p_company"?: string,"p_etat"?: string,"p_kind"?: string,"p_limit"?: number,"p_q"?: string,"p_registre"?: boolean,"p_today": string,"p_view"?: string }; Returns: Json
+                           },
+"quote_domain_verrou":
+{ Args: { "p_domaine": string }; Returns: undefined
                            },
 "rail_fin_suivie":
 { Args: { "p_created_at": string,"p_inquiry_end": string,"p_kind": string,"p_offer_deadline": string,"p_published_on": string }; Returns: string
