@@ -80,15 +80,47 @@ export async function sendCompanyEmail(
   },
 ) {
   const { transport, settings } = await transportFor(companyId);
+  let info: { messageId: string; rejected?: unknown };
   try {
-    const info = await transport.sendMail(contenuEnvoi(settings, message));
-    return info.messageId;
+    info = await transport.sendMail(contenuEnvoi(settings, message));
   } catch (e) {
-    // Le moment de l'erreur (momentDeLErreur) accompagne l'erreur, inchangée : « avant », rien n'a pu partir ; « incertain »,
-    // le serveur a peut-être reçu l'e-mail (l'envoi ne doit pas se refaire sans vérifier).
-    if (e instanceof Error) Object.assign(e, { moment: momentDeLErreur(e) });
-    throw e;
+    throw erreurDEnvoi(e, message.to);
   }
+  // Le serveur a refusé le destinataire mais accepté la copie cachée : rien n'est parti chez le destinataire (accord du patron
+  // du 16.11.2026) ; l'envoi n'est jamais noté parti.
+  if (adresseRefusee(info.rejected, message.to)) throw adresseRefuseeErreur();
+  return info.messageId;
+}
+
+/** Le serveur d'envoi a refusé l'adresse du destinataire : rien n'est parti chez lui. */
+export const ADRESSE_REFUSEE = "La lettre n'est pas partie : l'adresse a été refusée. Corrigez l'adresse ou passez par la poste.";
+
+const adresseRefuseeErreur = () => Object.assign(new Error(ADRESSE_REFUSEE), { code: "EENVELOPE", moment: "avant" as const, adresseRefusee: true });
+
+/** Le destinataire est-il dans les adresses refusées par le serveur (nodemailer : rejected) ? */
+export function adresseRefusee(rejected: unknown, to: string): boolean {
+  const cible = to.trim().toLowerCase();
+  return Array.isArray(rejected) && rejected.some((a) => (typeof a === "string" ? a : (a as { address?: unknown })?.address)?.toString().trim().toLowerCase() === cible);
+}
+
+/** Toute adresse e-mail d'un texte d'erreur du serveur remplacée par « [adresse] » (jamais gardée ni affichée). */
+export function masquerAdresses(texte: string): string {
+  return texte.replace(/[^\s<>"'(),;:[\]]+@[^\s<>"'(),;:[\]]+/g, "[adresse]");
+}
+
+/**
+ * L'erreur d'un envoi, prête à être gardée et affichée : le moment de l'erreur (momentDeLErreur) l'accompagne (« avant », rien
+ * n'a pu partir ; « incertain », le serveur a peut-être reçu l'e-mail) ; le destinataire refusé donne ADRESSE_REFUSEE ; toute
+ * adresse e-mail du texte du serveur est masquée.
+ */
+export function erreurDEnvoi(e: unknown, to: string): unknown {
+  if (!(e instanceof Error)) return e;
+  if (adresseRefusee((e as { rejected?: unknown }).rejected, to)) return adresseRefuseeErreur();
+  const moment = momentDeLErreur(e);
+  e.message = masquerAdresses(e.message);
+  const avecReponse = e as Error & { response?: unknown };
+  if (typeof avecReponse.response === "string") avecReponse.response = masquerAdresses(avecReponse.response);
+  return Object.assign(e, { moment });
 }
 
 /**

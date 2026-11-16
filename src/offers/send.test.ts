@@ -552,3 +552,13 @@ test("crochet resté dans ce qui part (« [Nom du signataire] ») : rien ne part
   assert.equal(envois, 0);
   assert.deepEqual([lignes[0].status, lignes[0].sent_at, lignes[0].send_error ?? null], ["pret", null, null]);
 });
+
+test("adresse refusée par le serveur : la lettre n'est pas notée partie, l'écran dit la phrase telle quelle", async () => {
+  const { ADRESSE_REFUSEE } = await import("@/mail/send");
+  const lignes = [brouillon()];
+  const refuse: Transport = async () => {
+    throw Object.assign(new Error(ADRESSE_REFUSEE), { code: "EENVELOPE", moment: "avant", adresseRefusee: true });
+  };
+  assert.deepEqual(await sendSavedDraft(fauxClient(lignes), "d1", { envoyer: refuse }), { error: ADRESSE_REFUSEE });
+  assert.deepEqual([lignes[0].status, lignes[0].sent_at, lignes[0].send_error], ["pret", null, ADRESSE_REFUSEE]);
+});

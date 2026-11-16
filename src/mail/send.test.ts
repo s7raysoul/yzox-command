@@ -19,3 +19,30 @@ test("transport : les réglages d'avant le lot, connexion 15 s, ni délai d'accu
   assert.equal("greetingTimeout" in r, false, "l'accueil du serveur attend comme avant");
   assert.equal(reglagesTransport({ smtp_host: "h", smtp_port: 587, smtp_user: "u" }, "p").secure, false);
 });
+
+// Adresse refusée par le serveur d'envoi (accord du patron du 16.11.2026) : jamais noté parti, jamais d'adresse dans l'erreur.
+test("adresse refusée : le destinataire refusé, même avec la copie cachée acceptée, donne une erreur « avant » et la phrase pour le patron", async () => {
+  const { ADRESSE_REFUSEE, adresseRefusee, erreurDEnvoi } = await import("./send");
+  assert.equal(adresseRefusee(["Bureau@Example.invalid"], "bureau@example.invalid"), true, "casse et blancs indifférents");
+  assert.equal(adresseRefusee([{ address: "bureau@example.invalid" }], " bureau@example.invalid "), true);
+  assert.equal(adresseRefusee(["boite@example.invalid"], "bureau@example.invalid"), false, "seule la copie cachée refusée");
+  assert.equal(adresseRefusee(undefined, "bureau@example.invalid"), false);
+  // Tous refusés : nodemailer lève EENVELOPE avec la liste.
+  const tous = Object.assign(new Error("Can't send mail - all recipients were rejected: 550 5.1.1 <bureau@example.invalid>: Recipient address rejected"), {
+    code: "EENVELOPE",
+    rejected: ["bureau@example.invalid"],
+  });
+  const e = erreurDEnvoi(tous, "bureau@example.invalid") as Error & { moment?: string; adresseRefusee?: boolean };
+  assert.deepEqual([e.message, e.moment, e.adresseRefusee], [ADRESSE_REFUSEE, "avant", true]);
+  assert.equal(ADRESSE_REFUSEE, "La lettre n'est pas partie : l'adresse a été refusée. Corrigez l'adresse ou passez par la poste.");
+});
+
+test("erreur d'envoi : toute adresse e-mail du texte du serveur est remplacée par « [adresse] » ; le moment ne change pas", async () => {
+  const { erreurDEnvoi, masquerAdresses } = await import("./send");
+  assert.equal(masquerAdresses("550 5.7.1 <bureau@example.invalid>: refused for boite@example.invalid (x)"), "550 5.7.1 <[adresse]>: refused for [adresse] (x)");
+  const coupe = Object.assign(new Error("Connection closed by bureau@example.invalid"), { code: "ECONNECTION", response: "421 <bureau@example.invalid> busy" });
+  const e = erreurDEnvoi(coupe, "autre@example.invalid") as Error & { moment?: string; response?: string };
+  assert.deepEqual([e.message, e.response, e.moment], ["Connection closed by [adresse]", "421 <[adresse]> busy", "incertain"]);
+  const auth = erreurDEnvoi(Object.assign(new Error("Invalid login: 535 boite@example.invalid"), { code: "EAUTH" }), "x@example.invalid") as Error & { moment?: string };
+  assert.deepEqual([auth.message, auth.moment], ["Invalid login: 535 [adresse]", "avant"]);
+});

@@ -256,6 +256,8 @@ export async function sendSavedDraft(
       console.error("Envoi d'une offre : renvoi impossible, le premier envoi reste non confirmé", { draftId });
       return { error: `Envoi impossible : ${message}. L'offre reste « Envoi non confirmé » : vérifiez la copie dans votre boîte avant de réessayer.` };
     }
+    // L'adresse refusée par le serveur (src/mail/send.ts) : la phrase telle quelle, la lettre n'est pas partie.
+    if ((e as { adresseRefusee?: unknown }).adresseRefusee === true) return { error: message };
     return { error: `Envoi impossible : ${message}` };
   }
   const noteLe = await recordSent(supabase, draftId, draft, { apresEnvoi: reserveLe }, { proposee: relanceProposee("app", draft.projects), choisie: choisie.date });
