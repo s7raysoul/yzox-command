@@ -124,8 +124,10 @@ export async function noterPosteeLettre(draftId: string, relance?: string | null
  * Corrige le destinataire d'une lettre en préparation : nom, adresse (finissant par « NPA localité »), téléphone, e-mail
  * (absents : inchangés ; vides : effacés) et canal (« email », « courrier », « telephone ») quand les coordonnées le permettent.
  * Une lettre au courrier à poster en sort ; une lettre partie est refusée. Aucune valeur saisie dans un journal ni un message.
+ * civilite : « monsieur », « madame », ou vide (un nom corrigé sans civilité l'efface). formule : la formule d'appel de la
+ * lettre imprimée après correction (« Monsieur Dupont, » ou « Madame, Monsieur, »), à montrer avant l'impression.
  */
-export async function corrigerDestinataireLettre(draftId: string, saisie: SaisieDestinataire): Promise<{ error?: string; message?: string }> {
+export async function corrigerDestinataireLettre(draftId: string, saisie: SaisieDestinataire): Promise<{ error?: string; message?: string; formule?: string }> {
   if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable." };
   const { supabase } = await requireUser();
   const r = await corrigerDestinataire(supabase, draftId, saisie);
