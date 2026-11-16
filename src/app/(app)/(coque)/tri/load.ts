@@ -7,6 +7,7 @@ import { materialFor, type Material } from "@/components/ui/matiere";
 import { contactEmail, contactMailto, placeholderCount, readContactContent, sentTexts } from "@/contacts/content";
 import { resolveRecipient } from "@/contacts/resolve";
 import type { SendVia } from "@/contacts/next-action";
+import { MESSAGE_COMMUN_DEPUIS_L_APPLICATION } from "@/contacts/send";
 import type { Database, Tables } from "@/lib/database.types";
 import { analysisSummary, projectHeading, todayZurich } from "@/lib/format";
 import { officialReference, vaudFaoNumber } from "@/lib/references";
@@ -364,7 +365,8 @@ export async function loadReadyContacts(supabase: Client, mail?: Set<string>, en
         addressLines,
         missing: "aucun destinataire n'est connu.",
       }),
-      canSend: withMail.has(c.lead_company_id),
+      // Envoi direct des anciens messages communs fermé (lot 4) : jamais de bouton « Envoyer l'e-mail » sans issue.
+      canSend: MESSAGE_COMMUN_DEPUIS_L_APPLICATION && withMail.has(c.lead_company_id),
       mailto,
       copyText,
       callScript: content.call_script,

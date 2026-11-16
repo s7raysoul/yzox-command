@@ -1,9 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
-import { addDays } from "@/documents/status";
-import { FOLLOWUP_DAYS } from "@/followups/config";
 import { shortDate, todayZurich } from "@/lib/format";
 import { refusCourrier } from "./canal";
+import { relanceChoisie, relanceProposee } from "./relance";
 import { draftBlockers, type ReadinessRow } from "./readiness";
 import { commonMessageBlocker } from "./send";
 
@@ -131,7 +130,13 @@ export async function retirerDuCourrier(supabase: Client, draftId: string): Prom
  * destinataire » ne vaut pas pour une lettre par la poste, qui n'a pas d'e-mail). L'envoi est noté comme « Oui, il est
  * parti » (envoyée, suivi en attente, relance datée), et « par courrier », en une seule écriture.
  */
-export async function noterPostee(supabase: Client, draftId: string): Promise<{ error?: string; message?: string; projectId?: string }> {
+export async function noterPostee(
+  supabase: Client,
+  draftId: string,
+  relance?: string | null,
+): Promise<{ error?: string; message?: string; projectId?: string }> {
+  const choisie = relanceChoisie(relance);
+  if ("error" in choisie) return { error: choisie.error };
   const l = await lire(supabase, draftId);
   const r = refus(l);
   if (r) return { error: r };
@@ -140,9 +145,11 @@ export async function noterPostee(supabase: Client, draftId: string): Promise<{ 
   if (bloque) return { error: bloque };
   // L'envoi noté et la marque « par courrier » dans la même écriture (comme recordDraftSent : envoyée, suivi en attente,
   // relance datée), seulement si la lettre est encore au courrier, jamais partie.
-  const { data: suivi } = await supabase.from("offer_drafts").select("outcome, next_action_on").eq("id", draftId).maybeSingle();
+  const { data: suivi } = await supabase.from("offer_drafts").select("outcome, next_action_on, projects(kind, offer_deadline, inquiry_end)").eq("id", draftId).maybeSingle();
   const now = new Date().toISOString();
-  const nextActionOn = suivi?.next_action_on ?? addDays(todayZurich(), FOLLOWUP_DAYS);
+  // La relance : la date choisie, sinon celle déjà posée, sinon la règle de la poste (dix jours et trois de plus, ou la veille de
+  // la fin de l'enquête : src/offers/relance.ts).
+  const nextActionOn = choisie.date ?? suivi?.next_action_on ?? relanceProposee("courrier", suivi?.projects ?? null);
   const { data: ecrit, error } = await supabase
     .from("offer_drafts")
     .update({
@@ -151,7 +158,7 @@ export async function noterPostee(supabase: Client, draftId: string): Promise<{ 
       send_error: null,
       sent_via: "courrier",
       ...(suivi?.outcome ? {} : { outcome: "en_attente", outcome_updated_at: now }),
-      ...(suivi?.next_action_on ? {} : { next_action_on: nextActionOn }),
+      ...(suivi?.next_action_on && !choisie.date ? {} : { next_action_on: nextActionOn }),
     })
     .eq("id", draftId)
     .eq("status", "pret")

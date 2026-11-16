@@ -80,8 +80,36 @@ export async function sendCompanyEmail(
   },
 ) {
   const { transport, settings } = await transportFor(companyId);
-  const info = await transport.sendMail(contenuEnvoi(settings, message));
-  return info.messageId;
+  try {
+    const info = await transport.sendMail(contenuEnvoi(settings, message));
+    return info.messageId;
+  } catch (e) {
+    // Le moment de l'erreur (momentDeLErreur) accompagne l'erreur, inchangée : « avant », rien n'a pu partir ; « incertain »,
+    // le serveur a peut-être reçu l'e-mail (l'envoi ne doit pas se refaire sans vérifier).
+    if (e instanceof Error) Object.assign(e, { moment: momentDeLErreur(e) });
+    throw e;
+  }
+}
+
+/**
+ * Quand une erreur d'envoi est-elle arrivée ? « avant » : rien n'a pu partir (connexion impossible, identification refusée,
+ * destinataire ou message refusé par le serveur, chiffrement refusé) ; « incertain » : la connexion s'est coupée ou a répondu de
+ * travers en route, le serveur a peut-être déjà reçu l'e-mail. Toute erreur qu'on ne sait pas classer est « incertain ».
+ */
+export type MomentErreur = "avant" | "incertain";
+
+const AVANT = new Set(["EAUTH", "EENVELOPE", "EMESSAGE", "EDNS", "ETLS", "EREQUIRETLS"]);
+// Erreurs de la connexion elle-même, avant toute commande : délai de connexion, accueil jamais reçu, serveur introuvable ou
+// refusant la connexion.
+const CONNEXION_IMPOSSIBLE = /^(Connection timeout|Greeting never received)|\b(connect|getaddrinfo)\b|ECONNREFUSED|ENOTFOUND|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN/;
+
+export function momentDeLErreur(e: unknown): MomentErreur {
+  const err = (e ?? {}) as { code?: unknown; message?: unknown };
+  const code = typeof err.code === "string" ? err.code : null;
+  if (code && AVANT.has(code)) return "avant";
+  const message = typeof err.message === "string" ? err.message : "";
+  if ((code === "ECONNECTION" || code === "ETIMEDOUT" || code === "ESOCKET") && CONNEXION_IMPOSSIBLE.test(message)) return "avant";
+  return "incertain";
 }
 
 /** Ce qui part, exactement : expéditeur, destinataire, copie cachée, objet, texte (et le reste s'il y en a). Testé à part. */

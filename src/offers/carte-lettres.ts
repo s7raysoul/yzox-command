@@ -1,0 +1,277 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { decouperAdresse, metiersEnMots, type FicheCarte } from "@/companies/carte";
+import { ficheVide } from "@/companies/fiche";
+import type { Database, Json } from "@/lib/database.types";
+import type { OfferContent } from "./draft";
+import { lireTrou, remplirTrou, type Trou } from "./holes";
+import { ENVOI_EN_COURS } from "./texte-envoi";
+
+// Les coordonnées de l'entreprise ne sont plus des trous (lot 4) : pour chaque « [à compléter] » relié à la carte de
+// l'entreprise, la valeur de la fiche est écrite dans le texte ENREGISTRÉ de la lettre (ce qui part est ce qui est enregistré :
+// aucun remplacement caché au moment de l'envoi). Seuls ces jetons changent : aucun autre mot de la lettre. Jamais sur une
+// lettre partie, postée, en cours d'envoi ou au courrier à poster.
+
+type Client = SupabaseClient<Database>;
+
+/** Ce qu'un trou demande de la carte de l'entreprise. */
+export type ChampLettre =
+  | "raison_sociale"
+  | "adresse"
+  | "npa_localite"
+  | "localite"
+  | "telephone"
+  | "email"
+  | "signataire"
+  | "fonction"
+  | "activites"
+  | "metier"
+  | "site"
+  | "signature";
+
+export const LIBELLES_CHAMP_LETTRE: Record<ChampLettre, string> = {
+  raison_sociale: "raison sociale",
+  adresse: "adresse",
+  npa_localite: "numéro postal et localité",
+  localite: "localité",
+  telephone: "téléphone",
+  email: "e-mail",
+  signataire: "signataire",
+  fonction: "fonction du signataire",
+  activites: "activités",
+  metier: "corps de métier",
+  site: "site web",
+  signature: "signature",
+};
+
+const sansAccents = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[’']/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+
+// Ce qui précède le trou et dit qu'il s'agit du chantier ou d'un tiers : le trou reste, même relié par la base (filet plus
+// étroit que la base : « Téléphone de l'architecte : [à compléter] », « la parcelle située à [à compléter : localité] »).
+const DIT_LE_CHANTIER = /\b(l'adresse|situee?s?|sise?s?|parcelle|chantier|projet|requerants?|architectes?|proprietaires?|maitre d'ouvrage|maitre de l'ouvrage|commune)\b[^.]{0,25}$/;
+
+/**
+ * Le champ de la carte que demande un trou, seulement quand la base le relie à la carte (content_holes.champ_fiche, qui ne
+ * relie un libellé pouvant désigner le chantier, « adresse », « ville », « fonction », que dans la signature) ; null sinon : le
+ * trou reste à compléter à la main. Aucune reconnaissance par libellé ici : la base décide. Un seul filet en plus, plus
+ * étroit : ce qui précède le trou parle du chantier ou d'un tiers (« situé à », « l'architecte »…) hors de la signature.
+ */
+export function champCarteDuTrou(trou: Pick<Trou, "champ_fiche"> & Partial<Pick<Trou, "contexte" | "zone" | "libelle">>): ChampLettre | null {
+  const champ = trou.champ_fiche;
+  if (!champ) return null;
+  if (champ === "signature" || trou.zone === "signature") return champ;
+  const avant = sansAccents(trou.contexte ?? "");
+  // « écrivez-nous à l'adresse [à compléter] » : la base y lit l'e-mail (après « écrire », « contacter »…).
+  if (DIT_LE_CHANTIER.test(champ === "email" ? avant.replace(/l'adresse\s*$/, "") : avant)) return null;
+  return champ;
+}
+
+/**
+ * Ce que le report remplace (accord du patron du 16.11.2026, « Oui, dans les lettres pas parties ») : seuls les trous qui
+ * concernent l'entreprise elle-même : raison sociale, adresse (et numéro postal), localité, téléphone, e-mail, signataire et sa
+ * fonction. Activités, corps de métier, site web et signature restent à compléter à la main (hors de cet accord).
+ */
+export const CHAMPS_REPRIS: readonly ChampLettre[] = ["raison_sociale", "adresse", "npa_localite", "localite", "telephone", "email", "signataire", "fonction"];
+
+/** La valeur de la carte pour ce champ ; null si la fiche ne l'a pas. La signature n'a pas de valeur : son trou est retiré. */
+export function valeurPourLettre(champ: ChampLettre, fiche: FicheCarte): string | null {
+  const net = (v: string | null | undefined) => (ficheVide(v) ? null : v!.trim());
+  switch (champ) {
+    case "raison_sociale":
+      return net(fiche.legal_name) ?? net(fiche.name);
+    case "adresse": {
+      const { rue, npaLocalite } = decouperAdresse(fiche.address);
+      return [rue, npaLocalite].filter(Boolean).join(", ") || null;
+    }
+    case "npa_localite":
+      return decouperAdresse(fiche.address).npaLocalite;
+    case "localite":
+      return net(fiche.base_locality) ?? decouperAdresse(fiche.address).npaLocalite?.replace(/^(CH-)?\d{4}\s+/i, "") ?? null;
+    case "telephone":
+      return net(fiche.phone);
+    case "email":
+      return net(fiche.email);
+    case "signataire":
+      return net(fiche.signatory_name);
+    case "fonction":
+      return net(fiche.signatory_role);
+    case "activites":
+      return net(fiche.activity_description);
+    case "metier":
+      return metiersEnMots(fiche.cfc_codes);
+    case "site":
+      return net(fiche.website);
+    case "signature":
+      return null;
+  }
+}
+
+export type Repris = { champ: ChampLettre; libelle: string; valeur: string };
+
+/**
+ * Le report (module pur) : chaque trou relié à la carte (CHAMPS_REPRIS), dont la fiche a la valeur, est remplacé par elle ;
+ * rien d'autre ne bouge. Les trous d'un même texte sont remplis du dernier au premier (le rang des précédents ne bouge pas).
+ * Rend le contenu (inchangé si rien n'est repris) et ce qui a été repris, avec la valeur écrite.
+ */
+export function reporterCarte(content: OfferContent, trous: readonly Trou[], fiche: FicheCarte): { content: OfferContent; repris: Repris[] } {
+  const parTexte = [...trous].sort((a, b) => a.champ.localeCompare(b.champ) || (a.indice ?? -1) - (b.indice ?? -1) || b.rang - a.rang);
+  let courant = content;
+  const repris: Repris[] = [];
+  for (const trou of parTexte) {
+    const champ = champCarteDuTrou(trou);
+    if (!champ || !CHAMPS_REPRIS.includes(champ)) continue;
+    const valeur = valeurPourLettre(champ, fiche);
+    if (!valeur) continue;
+    const suivant = remplirTrou(courant, trou, valeur);
+    if (!suivant) continue;
+    courant = suivant;
+    repris.push({ champ, libelle: LIBELLES_CHAMP_LETTRE[champ], valeur });
+  }
+  return { content: courant, repris: repris.reverse() };
+}
+
+/** « 6 informations reprises de la carte de l'entreprise » ; null si rien n'a été repris. */
+export function texteRepris(n: number): string | null {
+  if (n <= 0) return null;
+  return n === 1 ? "1 information reprise de la carte de l'entreprise" : `${n} informations reprises de la carte de l'entreprise`;
+}
+
+/** « Repris de la carte de MS Charpente : raison sociale, téléphone et e-mail. » ; null si rien n'a été repris. */
+export function texteReprisDe(nomCourt: string, repris: readonly Repris[]): string | null {
+  const libelles = [...new Set(repris.map((r) => r.libelle))];
+  if (libelles.length === 0) return null;
+  const liste = libelles.length === 1 ? libelles[0] : `${libelles.slice(0, -1).join(", ")} et ${libelles[libelles.length - 1]}`;
+  return `Repris de la carte de ${nomCourt} : ${liste}.`;
+}
+
+/**
+ * Après l'enregistrement de la fiche (redirigé vers la liste des entreprises avec ?reprises=N&lettres=K, ou ?reprises=erreur) :
+ * « 6 informations reprises dans 2 lettres en préparation. » ; null si rien (ou des paramètres qui ne disent rien).
+ */
+export function texteLettresCompletees(reprises: unknown, lettres: unknown): { tone: "success" | "warning"; texte: string } | null {
+  const un = (v: unknown) => (Array.isArray(v) ? v[0] : v);
+  const r = un(reprises);
+  if (r === "erreur") return { tone: "warning", texte: "Fiche enregistrée, mais ses coordonnées n'ont pas pu être reprises dans les lettres en préparation : rouvrez une lettre pour réessayer." };
+  const n = Number(r);
+  const k = Number(un(lettres));
+  if (!Number.isInteger(n) || n <= 0 || n > 10000 || !Number.isInteger(k) || k <= 0 || k > n) return null;
+  const infos = n === 1 ? "1 information reprise" : `${n} informations reprises`;
+  return { tone: "success", texte: `Fiche enregistrée. ${infos} dans ${k === 1 ? "1 lettre" : `${k} lettres`} en préparation.` };
+}
+
+/** Une lettre qu'on peut encore compléter : en préparation, jamais partie, ni en cours d'envoi, ni au courrier à poster. */
+export function lettreACompleter(d: { status: string; sent_at: string | null; send_error: string | null; channel: string | null; kind: string }) {
+  if (d.status !== "brouillon" && d.status !== "pret") return false;
+  if (d.sent_at || d.send_error === ENVOI_EN_COURS) return false;
+  return !(d.kind === "prise_de_contact" && d.channel === "courrier" && d.status === "pret");
+}
+
+/** Ce qui a été repris de la carte dans une lettre, gardé avec elle (offer_drafts.repris_de_la_carte) : le champ, son libellé,
+ * la valeur écrite et le moment du report. */
+export type TraceReprise = Repris & { le: string };
+
+const CHAMPS_LETTRE = new Set(Object.keys(LIBELLES_CHAMP_LETTRE));
+
+/** La trace enregistrée, lue sans confiance (une entrée mal formée est ignorée). */
+export function lireTrace(json: unknown): TraceReprise[] {
+  if (!Array.isArray(json)) return [];
+  return json.flatMap((e) => {
+    if (!e || typeof e !== "object") return [];
+    const { champ, libelle, valeur, le } = e as Record<string, unknown>;
+    if (typeof champ !== "string" || !CHAMPS_LETTRE.has(champ) || typeof valeur !== "string" || typeof le !== "string") return [];
+    return [{ champ: champ as ChampLettre, libelle: typeof libelle === "string" ? libelle : LIBELLES_CHAMP_LETTRE[champ as ChampLettre], valeur, le }];
+  });
+}
+
+/** La trace après un report : l'ancienne, puis ce qui vient d'être repris, sans doublon (même champ et même valeur). */
+export function ajouterTrace(trace: readonly TraceReprise[], repris: readonly Repris[], le: string): TraceReprise[] {
+  const vus = new Set(trace.map((t) => `${t.champ}\u0000${t.valeur}`));
+  const sortie = [...trace];
+  for (const r of repris) {
+    const cle = `${r.champ}\u0000${r.valeur}`;
+    if (vus.has(cle)) continue;
+    vus.add(cle);
+    sortie.push({ champ: r.champ, libelle: r.libelle, valeur: r.valeur, le });
+  }
+  return sortie;
+}
+
+// La colonne repris_de_la_carte arrive par une migration de l'agent de la base : tant qu'elle manque (base pas encore à jour),
+// le report se fait sans garder la trace plutôt que d'échouer.
+const colonneAbsente = (e: { code?: string; message?: string } | null) => !!e && (e.code === "42703" || e.code === "PGRST204" || /repris_de_la_carte/.test(e.message ?? ""));
+
+const COLONNES_FICHE = "name, legal_name, address, base_locality, phone, email, signatory_name, signatory_role, signature, activity_description, cfc_codes, website";
+
+export type ReportDansLettres = { lettres: { draftId: string; companyId: string; repris: Repris[]; trace: TraceReprise[] }[]; total: number; error?: string };
+
+const COLONNES_LETTRE = "id, company_id, kind, status, channel, sent_at, send_error, content, updated_at";
+
+/**
+ * Reporte la carte de l'entreprise dans ses lettres en préparation (companyId), ou dans une seule (draftId). Chaque lettre est
+ * écrite seulement si elle est encore telle qu'elle a été lue (même date de modification, toujours à compléter) : une retouche
+ * ou un envoi entre-temps la laisse intacte. Ce qui est repris s'ajoute à la trace de la lettre (repris_de_la_carte, sans
+ * doublon), dans la même écriture. Rend, par lettre, ce qui vient d'être repris et toute la trace.
+ */
+export async function reporterCarteDansLettres(supabase: Client, cible: { companyId: string } | { draftId: string }, maintenant = new Date()): Promise<ReportDansLettres> {
+  const lire = (colonnes: string) => {
+    const q = supabase.from("offer_drafts").select(colonnes).in("status", ["brouillon", "pret"]).is("sent_at", null);
+    return "companyId" in cible ? q.eq("company_id", cible.companyId) : q.eq("id", cible.draftId);
+  };
+  type Lue = { id: string; company_id: string; kind: string; status: string; channel: string | null; sent_at: string | null; send_error: string | null; content: Json; updated_at: string; repris_de_la_carte?: Json };
+  let avecTrace = true;
+  let lu = await lire(`${COLONNES_LETTRE}, repris_de_la_carte`);
+  if (colonneAbsente(lu.error)) {
+    avecTrace = false;
+    lu = await lire(COLONNES_LETTRE);
+  }
+  if (lu.error) return { lettres: [], total: 0, error: "Lecture des lettres impossible : réessayez." };
+  const ouvertes = ((lu.data ?? []) as unknown as Lue[]).filter(lettreACompleter);
+  if (ouvertes.length === 0) return { lettres: [], total: 0 };
+  const ids = [...new Set(ouvertes.map((d) => d.company_id))];
+  const { data: fiches, error: ficheError } = await supabase.from("companies").select(`id, ${COLONNES_FICHE}`).in("id", ids);
+  if (ficheError) return { lettres: [], total: 0, error: "Lecture de la carte impossible : réessayez." };
+  const ficheDe = new Map((fiches ?? []).map((f) => [f.id, f as unknown as FicheCarte]));
+  const le = maintenant.toISOString();
+  const lettres: ReportDansLettres["lettres"] = [];
+  for (const d of ouvertes) {
+    const fiche = ficheDe.get(d.company_id);
+    if (!fiche) continue;
+    const { data: lignes, error: trousError } = await supabase.rpc("draft_holes", { p_draft: d.id });
+    if (trousError) continue;
+    const trous = (lignes ?? []).flatMap((l) => {
+      const t = lireTrou(l);
+      return t ? [t] : [];
+    });
+    if (trous.length === 0) continue;
+    const { content, repris } = reporterCarte(d.content as unknown as OfferContent, trous, fiche);
+    if (repris.length === 0) continue;
+    const trace = ajouterTrace(lireTrace(d.repris_de_la_carte), repris, le);
+    const { data: ecrit, error: ecritError } = await supabase
+      .from("offer_drafts")
+      .update({ content: content as unknown as NonNullable<Json>, ...(avecTrace ? { repris_de_la_carte: trace as unknown as NonNullable<Json> } : {}) })
+      .eq("id", d.id)
+      .eq("updated_at", d.updated_at)
+      .in("status", ["brouillon", "pret"])
+      .is("sent_at", null)
+      .or(`send_error.is.null,send_error.neq."${ENVOI_EN_COURS}"`)
+      .select("id");
+    if (ecritError || !ecrit?.length) continue;
+    lettres.push({ draftId: d.id, companyId: d.company_id, repris, trace: avecTrace ? trace : [] });
+  }
+  return { lettres, total: lettres.reduce((n, l) => n + l.repris.length, 0) };
+}
+
+/** Ce qui a été repris de la carte dans cette lettre, pour l'écran (le plus ancien d'abord) ; vide tant que rien ne l'a été. */
+export async function lireReprisDeLaCarte(supabase: Client, draftId: string): Promise<{ trace: TraceReprise[] } | { error: string }> {
+  const { data, error } = await supabase.from("offer_drafts").select("id, repris_de_la_carte").eq("id", draftId).maybeSingle();
+  if (colonneAbsente(error)) return { trace: [] };
+  if (error) return { error: "Lecture de la lettre impossible : réessayez." };
+  if (!data) return { error: "Lettre introuvable." };
+  return { trace: lireTrace(data.repris_de_la_carte) };
+}

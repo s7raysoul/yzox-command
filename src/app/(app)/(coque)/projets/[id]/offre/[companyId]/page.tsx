@@ -37,6 +37,7 @@ import { saveDraft } from "../actions";
 import { GenerateButton } from "../generate-button";
 import { MettreAuCourrierBouton } from "./courrier-bouton";
 import { DraftEditor } from "./draft-editor";
+import { empreinteLettre } from "@/offers/empreinte";
 import { TrousEditeur, type TrousFinal } from "./trous";
 
 // « À vérifier » : l'IA doute que la pièce soit exigée (draft.ts) ; le doute se lit au tireté et au triangle, comme partout.
@@ -373,6 +374,7 @@ export default async function OfferPage({
                 marquee={draft.send_error === ENVOI_EN_COURS}
                 parCourrier={parCourrier}
                 draftId={draft.id}
+                empreinte={empreinteLettre(draft)}
                 action={saveDraft.bind(null, draft.id)}
               />
             )}

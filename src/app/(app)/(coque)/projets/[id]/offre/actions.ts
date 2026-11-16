@@ -23,10 +23,10 @@ export async function saveDraft(draftId: string, _prev: DraftActionState, formDa
 }
 
 /** « Valider et envoyer » directement depuis la liste « À valider », sans ouvrir le brouillon. */
-export async function sendDraftFromList(draftId: string): Promise<DraftActionState> {
+export async function sendDraftFromList(draftId: string, relance?: string | null): Promise<DraftActionState> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(draftId)) return { error: "Brouillon introuvable." };
-  const result = await sendSavedDraft(supabase, draftId);
+  const result = await sendSavedDraft(supabase, draftId, { relance });
   revalidateDraft();
   return result;
 }
@@ -35,7 +35,7 @@ export async function sendDraftFromList(draftId: string): Promise<DraftActionSta
  * « Oui, il est parti » (retour de la messagerie, À valider) : l'envoi est noté comme sendSavedDraft le note après l'e-mail,
  * seulement si le brouillon peut encore partir (draft_readiness) et qu'aucun message commun ne le couvre.
  */
-export async function markDraftSent(draftId: string): Promise<DraftActionState> {
+export async function markDraftSent(draftId: string, relance?: string | null): Promise<DraftActionState> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(draftId)) return { error: "Brouillon introuvable." };
   const blocker = await draftSendBlocker(supabase, draftId);
@@ -49,7 +49,7 @@ export async function markDraftSent(draftId: string): Promise<DraftActionState> 
   if (marquee) return { error: marquee };
   const common = await commonMessageBlocker(supabase, draft.project_id, draft.company_id);
   if (common) return { error: common };
-  const result = await recordDraftSent(supabase, draftId);
+  const result = await recordDraftSent(supabase, draftId, relance);
   revalidatePath("/a-valider");
   revalidatePath("/suivi");
   revalidatePath("/", "layout");

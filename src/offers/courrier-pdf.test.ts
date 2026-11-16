@@ -107,3 +107,20 @@ test("jamais deux lettres au même destinataire pour le même chantier : la lett
   assert.deepEqual(r2.lettres.map((l) => l.texte), ["[Essai] Message m2"]);
   assert.match(r2.refusees[0]?.raison ?? "", /déjà dans ce courrier/);
 });
+
+test("la civilité enregistrée du destinataire va jusqu'au PDF ; sans la colonne (base pas à jour), le PDF sort quand même", async () => {
+  const tables = { project_contacts: [], offer_drafts: [lettre("d1", { recipient_civilite: "madame" }), lettre("d2")] };
+  const r = await lettresDuPdf(fauxClient(tables), [], ["d1", "d2"]);
+  assert.deepEqual(r.lettres.map((l) => l.civilite), ["madame", null]);
+  // La lecture de la civilité refusée (colonne absente) : les lettres sortent, sans civilité.
+  const client = fauxClient({ project_contacts: [], offer_drafts: [lettre("d1")] }) as unknown as { from: (t: string) => { select: (c?: string) => unknown } };
+  const from = client.from.bind(client);
+  client.from = (t: string) => {
+    const b = from(t);
+    const select = b.select.bind(b);
+    b.select = (c?: string) => (c === "id, recipient_civilite" ? { in: async () => ({ data: null, error: { code: "42703", message: "column does not exist" } }) } : select(c));
+    return b;
+  };
+  const sans = await lettresDuPdf(client as never, [], ["d1"]);
+  assert.deepEqual(sans.lettres.map((l) => [l.name, l.civilite]), [["[Essai] Destinataire d1", null]]);
+});
