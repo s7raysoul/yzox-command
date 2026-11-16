@@ -274,7 +274,7 @@ export default async function MapPage({ searchParams }: { searchParams: Promise<
           </EtatVide>
         </Carte>
       ) : (
-        <CarteEtCommunes data={{ points: points.map(toTuple), communes, cantons }} base={base} focus={focus} today={today} days={days} communes={active} />
+        <CarteEtCommunes data={{ points: points.map(toTuple), communes, cantons }} base={base} focus={focus} today={today} days={days} communes={active} entreprise={lien ?? null} />
       )}
 
       <div className="space-y-1 px-1 text-second text-encre-2">

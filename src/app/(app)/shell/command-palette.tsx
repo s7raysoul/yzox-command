@@ -8,6 +8,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Meta, MetaItem } from "@/components/ui/meta";
 import { Tag } from "@/components/ui/tag";
 import { gesteTrouve } from "@/companies/choix";
+import { adresseCommune } from "@/chantiers/commune";
 import { adresseChercher } from "../(coque)/chercher/resultats";
 import { shortDate } from "@/lib/format";
 import { communePlace } from "@/map/territory";
@@ -145,10 +146,12 @@ function communeLine(c: CommuneHit) {
   return communePlace(c.commune, c.canton);
 }
 
-/** Une commune : l'écran Chercher sur son nom (ses chantiers d'abord), à la place de l'ancienne liste de Projets. */
+/**
+ * Une commune : la liste de ses chantiers dans Chantiers, avec son canton (Cressier NE n'est pas Cressier FR), et son total
+ * (lot 7a, chantiers_page p_commune p_canton).
+ */
 function communeHref(c: CommuneHit) {
-  // « Carouge (GE) » se cherche « Carouge » : le canton n'est pas un mot du texte.
-  return adresseChercher(c.commune.replace(/\s*\([A-Z]{2}\)\s*$/, "") || c.commune);
+  return adresseCommune(c.commune, c.canton);
 }
 
 /** Texte comparable : minuscules, sans accents. */

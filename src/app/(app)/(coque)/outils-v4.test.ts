@@ -59,3 +59,20 @@ test("Chercher lit les étapes de tous les chantiers trouvés d'un coup (deux le
   assert.doesNotMatch(page, /lireChantier\(/);
   assert.match(page, /lireChantiers\(supabase, projets,/);
 });
+
+test("les liens d'une commune mènent à sa liste dans Chantiers, avec son canton (recherche rapide, Chercher, Carte, ancienne adresse)", () => {
+  const racine = fileURLToPath(new URL("../../../../", import.meta.url));
+  const palette = sansCommentaires("p.tsx", readFileSync(join(racine, "src/app/(app)/shell/command-palette.tsx"), "utf8"));
+  assert.match(palette, /return adresseCommune\(c\.commune, c\.canton\);/);
+  assert.match(sansCommentaires("p.tsx", lire("chercher/page.tsx")), /adresseCommune\(c\.commune, c\.canton\)/);
+  assert.match(sansCommentaires("p.tsx", lire("carte/carte-et-communes.tsx")), /adresseCommune\(nomCommune\(choisie\.label\), choisie\.key\.split\(":"\)\[0\], entreprise\)/);
+  // /projets?commune=…&canton=… mène à la liste de la commune, avant la règle sans canton (Chercher).
+  const config = readFileSync(join(racine, "next.config.ts"), "utf8");
+  const avecCanton = config.indexOf('{ type: "query", key: "canton" }');
+  const sansCanton = config.indexOf('destination: "/chercher?q=:commune"');
+  assert.ok(avecCanton > 0 && sansCanton > avecCanton);
+  // La page Chantiers ne fait que passer la main à la liste de la commune (ajout le plus petit, fichier commune.tsx à part).
+  const chantiers = lire("chantiers/page.tsx");
+  assert.equal(chantiers.match(/communeDemandee\(/g)?.length, 1);
+  assert.match(chantiers, /if \(communeVue\) return <ListeCommune /);
+});

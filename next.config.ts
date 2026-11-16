@@ -34,6 +34,17 @@ const nextConfig: NextConfig = {
         permanent: false,
         has: [{ type: "query", key: "q" }],
       },
+      // Une commune avec son canton : sa liste dans Chantiers (chantiers_page p_commune p_canton) ; sans canton, Chercher.
+      {
+        source: "/projets",
+        destination: "/chantiers",
+        permanent: false,
+        has: [
+          { type: "query", key: "commune" },
+          { type: "query", key: "canton" },
+        ],
+        missing: [{ type: "query", key: "q" }],
+      },
       {
         source: "/projets",
         destination: "/chercher?q=:commune",

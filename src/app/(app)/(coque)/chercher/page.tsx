@@ -19,6 +19,7 @@ import type { Metadata } from "next";
 import { titreAffiche } from "@/chantiers/aujourdhui";
 import { lienChantier, nomLigne, titreEtat } from "@/chantiers/chantiers";
 import { FAMILLES, rechercheValable, type Famille } from "@/chantiers/lecture";
+import { adresseCommune, communesCherchees } from "@/chantiers/commune";
 import { chercherPour, lireChantiers, type ChantierParCle, type FamilleLue, type Resultat } from "@/chantiers/lecture-recherche";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
@@ -219,6 +220,13 @@ async function Resultats({ texte, plus }: { texte: string; plus: boolean }) {
             <div key={colonne[0]} className="flex min-w-0 flex-col gap-3.5 lg:gap-5">
               {colonne.map((f) => (
                 <Carte key={f} titre={TITRES[f]} compteur={compteurFamille(groupes[f].lignes.length, groupes[f].total)}>
+                  {/* La commune tapée : la liste de tous ses chantiers, une par canton (Cressier NE, Cressier FR). */}
+                  {f === "chantier" &&
+                    communesCherchees(texte, groupes.chantier.lignes).map((c) => (
+                      <LienCarte key={`${c.canton}:${c.commune}`} href={adresseCommune(c.commune, c.canton)} className="justify-start px-[18px]">
+                        {`Tous les chantiers à ${c.commune} (${c.canton})`}
+                      </LienCarte>
+                    ))}
                   {groupes[f].lignes.map((r) => (
                     <LigneResultat key={`${f}:${r.id}`} r={r} lu={lu} noms={noms} entrepriseChoisie={entrepriseChoisie} />
                   ))}

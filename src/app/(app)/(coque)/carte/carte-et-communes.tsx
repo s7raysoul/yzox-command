@@ -2,7 +2,8 @@
 
 import { MapPin } from "lucide-react";
 import { useState } from "react";
-import { Carte } from "@/kit/carte";
+import { adresseCommune } from "@/chantiers/commune";
+import { Carte, LienCarte } from "@/kit/carte";
 import { LieuEtCanton, Ligne } from "@/kit/ligne";
 import type { AreaMark } from "@/map/territory";
 import { MapLoader } from "./map-loader";
@@ -21,6 +22,7 @@ export function CarteEtCommunes({
   today,
   days,
   communes,
+  entreprise = null,
 }: {
   data: MapData;
   base: MapBase | null;
@@ -28,8 +30,12 @@ export function CarteEtCommunes({
   today: string;
   days: number;
   communes: AreaMark[];
+  /** L'entreprise du lien de la carte (?entreprise=), gardée dans la liste d'une commune. */
+  entreprise?: string | null;
 }) {
   const [vers, setVers] = useState<{ lat: number; lon: number; cle: number } | null>(null);
+  // La commune touchée : la carte s'y rend, et sa liste complète (tous ses chantiers, Chantiers) se propose dessous.
+  const [choisie, setChoisie] = useState<AreaMark | null>(null);
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-5">
       <div className="min-w-0">
@@ -52,10 +58,18 @@ export function CarteEtCommunes({
                 sousTitreLong
                 chiffre={c.relevant}
                 sousChiffre={c.relevant > 1 ? "chantiers" : "chantier"}
-                onClick={() => setVers((v) => ({ lat: c.lat, lon: c.lon, cle: (v?.cle ?? 0) + 1 }))}
+                onClick={() => {
+                  setVers((v) => ({ lat: c.lat, lon: c.lon, cle: (v?.cle ?? 0) + 1 }));
+                  setChoisie(c);
+                }}
               />
             );
           })}
+          {choisie && (
+            <LienCarte href={adresseCommune(nomCommune(choisie.label), choisie.key.split(":")[0], entreprise)}>
+              {`Tous les chantiers à ${nomCommune(choisie.label)} (${choisie.key.split(":")[0]}), en liste`}
+            </LienCarte>
+          )}
         </Carte>
       )}
     </div>

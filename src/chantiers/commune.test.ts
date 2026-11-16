@@ -1,0 +1,43 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { adresseCommune, cleCommune, communeDemandee, communesCherchees, phraseCommune, titreCommune } from "./commune";
+
+// La liste d'une commune : toujours avec son canton (Cressier NE n'est pas Cressier FR).
+
+test("l'adresse d'une commune porte la commune et le canton ; « Carouge (GE) » s'écrit « Carouge »", () => {
+  assert.equal(adresseCommune("Cressier", "NE"), "/chantiers?commune=Cressier&canton=NE");
+  assert.equal(adresseCommune("Carouge (GE)", "GE"), "/chantiers?commune=Carouge&canton=GE");
+  assert.equal(adresseCommune("Cressier", "FR", "e1"), "/chantiers?commune=Cressier&canton=FR&entreprise=e1");
+});
+
+test("la commune et le canton se lisent ensemble, ou pas du tout", () => {
+  assert.deepEqual(communeDemandee("Cressier", "ne"), { commune: "Cressier", canton: "NE" });
+  assert.equal(communeDemandee("Cressier", undefined), null);
+  assert.equal(communeDemandee(undefined, "NE"), null);
+  assert.equal(communeDemandee("Cressier", "ZH"), null);
+  assert.equal(communeDemandee("  ", "NE"), null);
+});
+
+test("titre et phrase de la liste", () => {
+  assert.equal(titreCommune("Cressier", "NE"), "Chantiers à Cressier (NE)");
+  assert.equal(phraseCommune(0, 0), "Aucun chantier sur vos listes.");
+  assert.equal(phraseCommune(3, 3), "3 chantiers sur vos listes.");
+  assert.equal(phraseCommune(1, 12), "1 chantier sur vos listes, sur 12 avis publiés dans la commune.");
+});
+
+test("Chercher propose la liste de la commune tapée, une par canton", () => {
+  assert.equal(cleCommune("Marin-Epagnier"), cleCommune("Marin - Epagnier"));
+  assert.equal(cleCommune("Carouge (GE)"), "carouge");
+  const trouves = [
+    { commune: "Cressier", canton: "NE" },
+    { commune: "Cressier", canton: "FR" },
+    { commune: "Cressier", canton: "NE" },
+    { commune: "Le Landeron", canton: "NE" },
+    { commune: null, canton: "VD" },
+  ];
+  assert.deepEqual(communesCherchees("cressier", trouves), [
+    { commune: "Cressier", canton: "NE" },
+    { commune: "Cressier", canton: "FR" },
+  ]);
+  assert.deepEqual(communesCherchees("villa", trouves), []);
+});

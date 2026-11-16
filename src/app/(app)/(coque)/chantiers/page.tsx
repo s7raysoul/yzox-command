@@ -42,6 +42,8 @@ import { LignesADecider } from "../_aujourdhui/a-trier";
 import { EcartsEnBloc } from "./ecarter-sous-note";
 import { NouveauParEntreprise } from "./par-entreprise";
 import { BarreCollee } from "./barre-collee";
+import { ListeCommune } from "./commune";
+import { communeDemandee } from "@/chantiers/commune";
 import { lireEcartsEnBloc, type EcartEnBloc } from "@/triage/sous-note";
 import { AutresListesTelephone, ColonneNouveau, LignesAutres, LignesSuivies, ListeNouveau, NombreEtape, RailChantiers, type SuiteNouveau } from "./listes";
 import { cleDemandee, departDepuisNote, EnTeteNouveau, lienNouveau as lienNouveauBrut, noteDeDepart, NOUVEAU_MAX, positionValable, pourDe, suiteNouveau as suiteNouveau_ } from "./en-tete-nouveau";
@@ -70,6 +72,9 @@ type Recherche = {
   note?: string | string[];
   /** Lot 13 : Nouveau commence à cette position (le premier avis d'une note : « 443 notés 4 » mène à la position 456). */
   a?: string | string[];
+  /** Lot 7a : la liste d'une commune, toujours avec son canton (commune.tsx). */
+  commune?: string | string[];
+  canton?: string | string[];
 };
 
 /** Le filtre de note de l'adresse : 4 ou 3, sinon tout (null). Par défaut, tout est montré. */
@@ -140,6 +145,9 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   const etape: Etape = etapeDemandee ?? "nouveau";
   const idChoisi = entrepriseAffichee(lien, choix?.id ?? null);
   const entreprisesLues = idChoisi ? [idChoisi] : null;
+  // Lot 7a : ?commune=…&canton=… (Chercher, recherche rapide, Carte) : la liste de cette commune, à part (commune.tsx).
+  const communeVue = communeDemandee(un(recherche.commune), un(recherche.canton));
+  if (communeVue) return <ListeCommune supabase={supabase} {...communeVue} idChoisi={idChoisi} actives={actives} lien={lien} />;
   const n = nombreDemande(un(recherche.n));
 
   const noteMin = noteDemandee(un(recherche.note));
