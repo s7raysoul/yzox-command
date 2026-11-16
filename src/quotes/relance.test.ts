@@ -35,7 +35,7 @@ function fausseBase(tables: Record<string, Ligne[]>) {
 
 const devis = (plus: Ligne = {}): Ligne => ({
   id: Q, company_id: "c1", number: "2026-001", title: "Balcons (Essai).", status: "done", version: 2, sent_at: "2026-11-02T10:00:00Z", sent_version: 2,
-  sent_channel: "email", sent_subject: "Devis n° 2026-001 – Balcons (Essai)", sent_to: "client@example.invalid", client_email: null, outcome: "devis", replied_at: null, accepted_at: null, ...plus,
+  sent_channel: "email", sent_subject: "Devis n° 2026-001 – Balcons (Essai)", sent_to: "client@example.invalid", client_email: null, client_phone: null, outcome: "devis", replied_at: null, accepted_at: null, ...plus,
 });
 
 test("relance à la demande : le texte proposé, mot pour mot ; la ligne du lien devient le lien à l'envoi ; aucun crochet refusé", () => {
@@ -72,4 +72,15 @@ test("relance à la demande : refus en clair (pas parti, corrigé depuis, perdu,
   assert.match(await refus({ version: 3 }), /corrigé depuis l'envoi/);
   assert.match(await refus({ outcome: "perdu" }), /classé perdu/);
   assert.match(await refus({ sent_to: null, sent_channel: "lien" }), /par téléphone/);
+});
+
+test("relance sans e-mail connu : le refus rend le téléphone du client quand il existe (« L'appeler »)", async () => {
+  const sansEmail = { sent_to: null, sent_channel: "lien" };
+  assert.deepEqual(await preparerRelance(fausseBase({ quotes: [devis({ ...sansEmail, client_phone: " 079  555 22 33 " })], follow_ups: [] }), Q), {
+    error: "Aucune adresse e-mail pour ce client : relancez-le par téléphone.",
+    telephone: "079 555 22 33",
+  });
+  assert.deepEqual(await preparerRelance(fausseBase({ quotes: [devis(sansEmail)], follow_ups: [] }), Q), {
+    error: "Aucune adresse e-mail pour ce client : relancez-le par téléphone.",
+  });
 });

@@ -258,10 +258,11 @@ export async function annulerLAbandonDuDevis(quoteId: string, avant: AvantAbando
  * À valider ; l'envoi reste le geste validé de sendFollowUp (réservation, refus des crochets). Une relance déjà à valider
  * pour ce devis est rendue telle quelle.
  */
-export async function preparerLaRelance(quoteId: string): Promise<ResultatDevis & { followUpId?: string }> {
+export async function preparerLaRelance(quoteId: string): Promise<ResultatDevis & { followUpId?: string; telephone?: string }> {
   const { supabase } = await requireUser();
   const r = await preparerRelance(supabase, String(quoteId));
-  if ("error" in r) return { error: r.error };
+  // Sans e-mail : `telephone` (s'il est connu), pour que l'écran propose « L'appeler ».
+  if ("error" in r) return { error: r.error, telephone: r.telephone };
   rafraichir(r.companyId, String(quoteId));
   revalidatePath("/a-valider");
   return { message: "Relance préparée : relisez-la, puis envoyez-la.", followUpId: r.followUpId };
