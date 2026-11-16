@@ -423,3 +423,14 @@ test("point 3 : « Régénérer » pendant que le patron corrige le destinataire
   assert.deepEqual(await createDraft(fauxClient(retouche), P, C, null, { rediger: r2.rediger }), { error: TEXTE_RETOUCHE });
   assert.deepEqual(retouche.offer_drafts[0].content, { email_body: "[Essai] Retouché par le patron" });
 });
+
+test("point 4 : une offre dont l'e-mail a été changé à la main (marquée) le garde à « Régénérer » : l'adresse de l'adjudicateur ne revient pas", async () => {
+  const ao: Tables = base({ kind: "offre", status: "brouillon", sent_at: null, recipient_email: "choisi@example.invalid", destinataire_corrige_le: "2026-11-16T09:00:00.000Z" });
+  ao.follow_ups = [];
+  assert.deepEqual(await createDraft(fauxClient(ao), P, C, null, { rediger: redaction().rediger }), {});
+  assert.deepEqual([ao.offer_drafts[0].recipient_email, ao.offer_drafts[0].content], ["choisi@example.invalid", { questions: ["[Essai] Nouvelle"] }]);
+  // Sans marque : l'adresse de l'adjudicateur, comme avant.
+  const sans: Tables = base({ kind: "offre", status: "brouillon", sent_at: null, recipient_email: "ancien@example.invalid" });
+  assert.deepEqual(await createDraft(fauxClient(sans), P, C, null, { rediger: redaction().rediger }), {});
+  assert.equal(sans.offer_drafts[0].recipient_email, "essai@example.invalid");
+});
