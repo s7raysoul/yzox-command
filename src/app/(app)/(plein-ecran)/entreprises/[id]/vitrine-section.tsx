@@ -1,4 +1,4 @@
-import { Check, Circle } from "lucide-react";
+import { Check, ChevronRight, Circle } from "lucide-react";
 import Link from "next/link";
 import type { Material } from "@/brand/material";
 import { Sceau } from "@/components/ui/sceau";
@@ -20,7 +20,7 @@ const VITRINE_ITEMS = [
   { key: "phone", label: "Téléphone", ou: "carte" },
   { key: "email", label: "E-mail", ou: "carte" },
   { key: "uid", label: "Numéro IDE", ou: "#administratif" },
-  { key: "logo", label: "Logo", ou: "#logo", hint: "Sans logo, les lettres de l'entreprise figurent sur vos devis." },
+  { key: "logo", label: "Logo", ou: "#logo", hint: "Sans logo, les initiales de l'entreprise figurent sur vos devis." },
   { key: "signature", label: "Signature à la main", ou: "#signature" },
   { key: "mail", label: "Envoi des e-mails", ou: "#envoi" },
 ] as const;
@@ -121,11 +121,13 @@ export function VitrineSection({
                   <span aria-hidden className={fait ? "grid size-6 shrink-0 place-items-center rounded-full bg-action text-sur-action" : "grid size-6 shrink-0 place-items-center text-encre-3"}>
                     {fait ? <Check className="size-4 stroke-[3]" /> : <Circle className="size-5 stroke-2" />}
                   </span>
-                  <span className="min-w-0 text-courant">
+                  <span className="min-w-0 flex-1 text-courant">
                     <span className={fait ? "font-semibold" : "font-semibold text-encre-2"}>{item.label}</span>
                     <span className="sr-only">{fait ? " : fait" : " : à compléter"}</span>
                     {"hint" in item && !fait && <span className="block text-second text-encre-2">{item.hint}</span>}
                   </span>
+                  {/* Chaque point mène là où il se règle : la flèche le dit (sans elle, les ronds vides passaient pour des cases). */}
+                  <ChevronRight aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-encre-2" />
                 </Link>
               </li>
             );
@@ -145,11 +147,12 @@ export function VitrineSection({
         <section aria-labelledby="vitrine-sceau" className="space-y-3 border-t border-filet pt-4">
           <div>
             <h3 id="vitrine-sceau" className={SOUS_TITRE}>
-              Lettres et couleur
+              Initiales et couleur
             </h3>
-            <p className="mt-0.5 text-second text-encre-2">Les lettres remplacent le logo quand il n&apos;y en a pas ; la couleur est celle des boutons de la page du devis.</p>
-            {/* Lettres calculées : l'application distingue les voisines (« FSP »), la page du client garde les siennes (« FS »). */}
-            {letters !== appLetters && <p className="mt-1 text-second text-encre-2">Sur la page du client, les lettres sont « {letters} » tant qu&apos;elles ne sont pas choisies ici.</p>}
+            {/* « Initiales », jamais « lettres » : dans l'application, une lettre est le courrier envoyé à un architecte. */}
+            <p className="mt-0.5 text-second text-encre-2">Les initiales remplacent le logo quand il n&apos;y en a pas ; la couleur est celle des boutons de la page du devis.</p>
+            {/* Initiales calculées : l'application distingue les voisines (« FSP »), la page du client garde les siennes (« FS »). */}
+            {letters !== appLetters && <p className="mt-1 text-second text-encre-2">Sur la page du client, les initiales sont «&nbsp;{letters}&nbsp;» tant qu&apos;elles ne sont pas choisies ici.</p>}
           </div>
           <VitrineMarkForm action={saveCompanyMark.bind(null, companyId)} letters={savedLetters} defaultLetters={defaultLetters} material={material} brandColor={brandColor} />
         </section>

@@ -134,6 +134,8 @@ export default async function EditCompanyPage({
             href={carteHref}
             pastille={<IdCard />}
             titre="Carte de l'entreprise"
+            // Sur deux lignes : avec « À compléter » à droite, le titre ne tient pas sur une ligne au téléphone.
+            titreSurDeuxLignes
             sousTitre={manques ? `Il manque ${manques}` : "Coordonnées, qui signe, attestations, références"}
             sousTitreLong
             etat={carteLue ? <Pastille ton={carteLue.complete ? "action" : "presse"}>{carteLue.complete ? "Complète" : "À compléter"}</Pastille> : undefined}
@@ -144,6 +146,7 @@ export default async function EditCompanyPage({
             pastille={<Calculator />}
             titre="Prix"
             sousTitre={priceCount ? "Pour chiffrer les séries de prix et les devis" : "Pas encore de prix : importez votre liste"}
+            sousTitreLong
             chiffre={priceCount ? formatCount(priceCount) : undefined}
             fleche
           />
@@ -152,6 +155,7 @@ export default async function EditCompanyPage({
             pastille={<FileText />}
             titre="Devis sur plans"
             sousTitre={quoteCount ? "D'après des plans d'architecte" : "Déposez des plans : le devis se calcule avec vos prix"}
+            sousTitreLong
             chiffre={quoteCount ? formatCount(quoteCount) : undefined}
             fleche
           />
@@ -167,6 +171,8 @@ export default async function EditCompanyPage({
                 <Pastille ton="presse">À régler</Pastille>
               )
             }
+            // Mène au bloc « Envoi des e-mails » plus bas, qui s'ouvre (OuvrirAncre) : la flèche dit qu'on y va, comme les autres.
+            fleche
           />
         </Carte>
 

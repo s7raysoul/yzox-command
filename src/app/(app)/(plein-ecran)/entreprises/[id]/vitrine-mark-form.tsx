@@ -59,7 +59,7 @@ export function VitrineMarkForm({
       <fieldset disabled={pending} className="grid gap-4 sm:grid-cols-2">
         <div className="min-w-0">
           <label htmlFor={lettersId} className={labelClass}>
-            Lettres
+            Initiales
           </label>
           <div className="mt-1.5 flex items-center gap-3">
             <Sceau letters={cleanMarkLetters(lettersValue) ?? defaultLetters} material={material} size={40} />
@@ -78,7 +78,7 @@ export function VitrineMarkForm({
             />
           </div>
           <p id={lettersHintId} className="mx-1 mt-1.5 text-second text-encre-2">
-            1 à 4 lettres. Sans choix : {defaultLetters}.
+            1 à 4 lettres ou chiffres. Sans choix : {defaultLetters}.
           </p>
         </div>
 
@@ -100,7 +100,7 @@ export function VitrineMarkForm({
               maxLength={7}
               autoComplete="off"
               spellCheck={false}
-              placeholder="Encre noire"
+              placeholder="Noir"
               aria-describedby={colorHintId}
               aria-invalid={colorError ? true : undefined}
               value={hex}
@@ -114,7 +114,7 @@ export function VitrineMarkForm({
             </p>
           ) : (
             <p id={colorHintId} className="mx-1 mt-1.5 text-second text-encre-2">
-              Sans choix : encre noire.
+              Sans choix : noir.
             </p>
           )}
         </div>
@@ -125,11 +125,11 @@ export function VitrineMarkForm({
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         {/* Secondaire et nommé : « Enregistrer la fiche », collé en bas, est un autre formulaire. */}
         <Bouton type="submit" variante="secondaire" taille="compacte" enCours={pending} icone={Check}>
-          {pending ? "Enregistrement…" : "Enregistrer les lettres et la couleur"}
+          {pending ? "Enregistrement…" : "Enregistrer les initiales et la couleur"}
         </Bouton>
         {hex && (
           <Bouton variante="discret" taille="compacte" icone={Eraser} disabled={pending} onClick={() => setHex("")}>
-            Revenir à l&apos;encre noire
+            Revenir au noir
           </Bouton>
         )}
       </div>

@@ -26,7 +26,7 @@ export async function saveCompanyMark(companyId: string, _prev: MarkFormState, f
 
   const lettersInput = String(formData.get("mark_letters") ?? "").trim();
   const letters = lettersInput ? cleanMarkLetters(lettersInput) : null;
-  if (lettersInput && !letters) return { error: "Lettres non valables : 1 à 4 lettres ou chiffres." };
+  if (lettersInput && !letters) return { error: "Initiales non valables : 1 à 4 lettres ou chiffres." };
   const colorInput = String(formData.get("brand_color") ?? "").trim();
   const color = colorInput ? normalizeHex(colorInput) : null;
   if (colorInput) {
@@ -43,7 +43,7 @@ export async function saveCompanyMark(companyId: string, _prev: MarkFormState, f
   if (!saved?.length) return { error: "Entreprise introuvable." };
 
   revalidateVitrine(companyId);
-  return { message: "Sceau et couleur enregistrés." };
+  return { message: "Initiales et couleur enregistrées." };
 }
 
 /**
@@ -66,7 +66,7 @@ export async function saveCompanySignature(companyId: string, input: { signature
     .in("id", [companyId, ...others]);
   const signatory = companies?.find((c) => c.id === companyId)?.signatory_name?.replace(/\s+/g, " ").trim();
   if (!companies || signatory === undefined) return { error: "Entreprise introuvable." };
-  if (!signatory || signatory.length < 2) return { error: "Indiquez d'abord la personne habilitée à signer (Renseignements administratifs)." };
+  if (!signatory || signatory.length < 2) return { error: "Indiquez d'abord qui signe, sur la carte de l'entreprise." };
   const targets = companies.filter((c) => c.id === companyId || signerMatches(signatory, c.signatory_name)).map((c) => c.id);
 
   const png = `\\x${parsed.png.toString("hex")}`;

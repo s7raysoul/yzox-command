@@ -25,7 +25,8 @@ function resumeMetiers(codes: readonly string[]): string {
 }
 
 /**
- * Entreprises (lot 7b) : une ligne par entreprise du groupe (icône du métier, nom, métiers et cantons) qui ouvre sa page.
+ * Entreprises (lot 7b) : une ligne par entreprise du groupe (icône du métier, nom court, nom de la société et cantons) qui ouvre
+ * sa page.
  * L'enregistrement d'une fiche ramène sur la page de l'entreprise, qui le dit.
  */
 export default async function CompaniesPage() {
@@ -68,10 +69,12 @@ export default async function CompaniesPage() {
                 href={`/entreprises/${c.id}`}
                 pastille={<Icone />}
                 titre={court}
-                sousTitre={resumeMetiers(c.cfc_codes)}
+                // Sous le nom court (« Carrelage »), le vrai nom de la société (« FS Carrelage ») : le nom court seul ne dit pas de
+                // quelle société il s'agit. Ses métiers sont sur sa page ; une entreprise sans métier le dit ici.
+                sousTitre={court !== c.name ? c.name : resumeMetiers(c.cfc_codes)}
                 sousTitreLong
                 detail={c.cantons.join(", ")}
-                etat={c.is_active ? undefined : <Pastille>Inactive</Pastille>}
+                etat={!c.is_active ? <Pastille>Inactive</Pastille> : c.cfc_codes.length === 0 ? <Pastille ton="presse">Sans métier</Pastille> : undefined}
                 fleche
               />
             );
