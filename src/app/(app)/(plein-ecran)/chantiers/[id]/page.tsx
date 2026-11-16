@@ -681,7 +681,8 @@ function QuiContacter({
             {x.detail && <p>{x.detail}</p>}
             {(plusieurs || x.qui) && (
               <p className="text-second text-encre-2">
-                {[plusieurs ? `Lettre ${deNom(noms.get(x.entreprise) ?? "l'entreprise")}` : null, x.qui].filter(Boolean).join(" · ")}
+                {/* Un appel n'est pas une lettre (étape 10) : « Appel d'Essai Ergonome ». */}
+                {[plusieurs ? `${x.canal === "telephone" ? "Appel" : "Lettre"} ${deNom(noms.get(x.entreprise) ?? "l'entreprise")}` : null, x.qui].filter(Boolean).join(" · ")}
               </p>
             )}
           </Info>
