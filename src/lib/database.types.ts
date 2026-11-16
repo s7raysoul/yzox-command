@@ -1654,6 +1654,9 @@ isOneToOne: true
 "lettre_exportee":
 { Args: { "p_draft": string }; Returns: Json
                            },
+"lettre_exportee_remettre":
+{ Args: { "p_draft": string,"p_le": string }; Returns: Json
+                           },
 "lettre_ouverte_messagerie":
 { Args: { "p_draft": string,"p_ouverte"?: boolean }; Returns: Json
                            },
