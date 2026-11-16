@@ -406,6 +406,10 @@ test("M1 : un chiffrage en cours (ou un délai passé) refuse le dépôt à part
   assert.match((await refusAvantLeDepot(passe.admin, P, C)) ?? "", /^Le délai d'offre est passé : le chiffrage ne se relance plus\. Rien n'a été changé\.$/);
   // Refusé après coup (deux gestes en même temps) : la série gardée et choisie, c'est dit.
   assert.match(apresLeDepot(CHIFFRAGE_EN_COURS), /La série déposée est gardée et choisie pour cette entreprise/);
+  // Point 4 : seulement pour le refus « chiffrage en cours » ; tout autre refus rendu tel quel.
+  for (const autre of ["L'offre est déposée : son chiffrage ne se modifie plus.", "Le délai d'offre est passé : le chiffrage ne se relance plus.", "Enregistrement impossible : réessayez."]) {
+    assert.equal(apresLeDepot(autre), autre);
+  }
 });
 
 test("point 1 : un dépôt pour une entreprise sans offre est refusé avant d'être gardé ; refusé après coup, la série gardée par ce geste est retirée ; les refus de la base dits en clair", async () => {

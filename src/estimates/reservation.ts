@@ -165,8 +165,12 @@ export async function refusAvantLeDepot(client: Client, projectId: string, compa
   return null;
 }
 
-/** La réservation refusée après que le dépôt a été gardé et choisi (deux gestes en même temps) : c'est dit. */
-export const apresLeDepot = (refus: string) => `${refus} La série déposée est gardée et choisie pour cette entreprise : relancez le chiffrage une fois celui-ci terminé.`;
+/**
+ * La réservation refusée après que le dépôt a été gardé et choisi : quand c'est un chiffrage arrivé en cours entre-temps (deux
+ * gestes en même temps), la série gardée et choisie est dite ; tout autre refus est rendu tel quel.
+ */
+export const apresLeDepot = (refus: string) =>
+  refus === CHIFFRAGE_EN_COURS ? `${refus} La série déposée est gardée et choisie pour cette entreprise : relancez le chiffrage une fois celui-ci terminé.` : refus;
 
 /**
  * La tâche n'a pas pu partir : la réservation est rendue. Un chiffrage d'avant reprend son état ; une ligne créée par la
