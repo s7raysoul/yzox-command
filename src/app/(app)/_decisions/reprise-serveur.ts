@@ -133,7 +133,7 @@ export async function remettreAvec(
           const remisesIds = new Set((remises ?? []).map((r) => String(r.id)));
           for (const b of copies.brouillons) {
             if (!b.exportee_le || !remisesIds.has(String(b.id))) continue;
-            erreurs.push((await supabase.rpc("lettre_exportee" as never, { p_draft: String(b.id) } as never)).error);
+            erreurs.push((await supabase.rpc("lettre_exportee", { p_draft: String(b.id) })).error);
           }
           for (const b of copies.brouillons) {
             if (typeof b.contact_id !== "string") continue;

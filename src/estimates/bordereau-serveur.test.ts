@@ -196,24 +196,33 @@ test("route du bordereau : 401 sans session, 404 pour un identifiant ou un chiff
   assert.equal(sansLu.headers.get("cache-control"), "no-store, private");
 });
 
-test("route du bordereau : 409 tant qu'une feuille attend sa réponse, ou si les prix ont changé depuis le compte rendu ; puis le fichier", async () => {
-  const { reponseDuBordereau, compteRenduDuChiffrage, PRIX_CHANGES } = await import("./bordereau-serveur");
+test("route du bordereau : 409 tant qu'une feuille attend sa réponse, ou si les prix ou les réponses ont changé depuis le compte rendu ; puis le fichier", async () => {
+  const { reponseDuBordereau, compteRenduDuChiffrage, jetonLu, PRIX_CHANGES } = await import("./bordereau-serveur");
   const { client, apercu, estimate } = await mondeRoute();
   const appel = (lu: string) => reponseDuBordereau({ connecte: true, supabase: client, admin: client, estimateId: ID, lu });
-  const attente = await appel("t1");
+  const attente = await appel(jetonLu(estimate));
   assert.equal(attente.status, 409);
   assert.match((await attente.json()).error, /Répondez d'abord pour les feuilles/);
   await confirmerUneFeuille(client, ID, { rang: 1, reponse: "oui", empreinteVue: apercu.empreinte, par: "u1" });
   await confirmerUneFeuille(client, ID, { rang: 2, reponse: "oui", empreinteVue: apercu.empreinte, par: "u1" });
   const cr = await compteRenduDuChiffrage(client, client, ID);
   assert.ok(!("error" in cr));
-  assert.equal(cr.lu, "t1", "la date à renvoyer à la route");
+  // M2 : le jeton couvre la date du chiffrage et la confirmation ; 32 caractères hexadécimaux, rien à échapper.
+  assert.match(cr.lu, /^[0-9a-f]{32}$/);
+  assert.equal(cr.lu, jetonLu(estimate));
   assert.equal("fichier" in cr, false, "le compte rendu ne porte pas le fichier");
+  // Une réponse changée après le compte rendu (la date du chiffrage ne bouge pas) : rien n'est fabriqué.
+  await confirmerUneFeuille(client, ID, { rang: 2, reponse: "non", empreinteVue: apercu.empreinte, par: "u1" });
+  assert.equal(estimate.updated_at, "t1");
+  const reponseChangee = await appel(cr.lu);
+  assert.deepEqual([reponseChangee.status, (await reponseChangee.json()).error], [409, PRIX_CHANGES]);
+  const cr2 = await compteRenduDuChiffrage(client, client, ID);
+  assert.ok(!("error" in cr2) && cr2.lu !== cr.lu);
   // Les prix changent après le compte rendu (une autre date) : rien n'est fabriqué.
   Object.assign(estimate, { updated_at: "t2" });
-  const change = await appel("t1");
+  const change = await appel(cr2.lu);
   assert.deepEqual([change.status, (await change.json()).error], [409, PRIX_CHANGES]);
-  const ok = await appel("t2");
+  const ok = await appel(jetonLu(estimate));
   assert.equal(ok.status, 200);
   assert.equal(ok.headers.get("content-type"), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
   assert.equal(ok.headers.get("content-disposition"), `attachment; filename="bordereau.xlsx"; filename*=UTF-8''${encodeURIComponent("Série (Essai).xlsx")}`);

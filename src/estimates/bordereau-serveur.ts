@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import {
@@ -8,6 +9,7 @@ import {
   confirmationLue,
   confirmationValable,
   feuillesSansReponse,
+  jsonCanonique,
   previsionDe,
   type ApercuBordereau,
   type PrevisionApercu,
@@ -36,7 +38,7 @@ type ChiffrageLu = {
   status: string;
   positions: unknown;
   lecture: unknown;
-  confirmation?: unknown;
+  confirmation: unknown;
   serie_id: string | null;
   updated_at: string;
 };
@@ -45,7 +47,7 @@ export const CHIFFRAGE_INTROUVABLE = "Chiffrage introuvable : rechargez la page.
 export const APERCU_CHANGE = "L'aperçu a changé depuis votre lecture : relisez-le, puis répondez à nouveau.";
 export const CHIFFRAGE_CHANGE = "Le chiffrage a changé entre-temps : rechargez la page.";
 export const RIEN_A_CONFIRMER = "Cette feuille ne reçoit pas de prix : rien à confirmer.";
-export const PRIX_CHANGES = "Les prix ont changé depuis le compte rendu : relisez-le.";
+export const PRIX_CHANGES = "Les prix ou vos réponses ont changé depuis le compte rendu : relisez-le.";
 
 /** Le chiffrage, lu avec les droits de la session (l'équipe) ; son chantier et son entreprise doivent exister. */
 async function lireChiffrage(supabase: Client, estimateId: string): Promise<ChiffrageLu | null> {
@@ -53,6 +55,15 @@ async function lireChiffrage(supabase: Client, estimateId: string): Promise<Chif
   const d = data as (ChiffrageLu & { projects: { id: string } | null; companies: { id: string } | null }) | null;
   if (!d || !d.projects || !d.companies) return null;
   return d;
+}
+
+/**
+ * Le jeton « lu » du compte rendu (M2) : la date du chiffrage ET l'empreinte de sa confirmation gardée, en 32 caractères
+ * hexadécimaux (rien à échapper dans une adresse). Un prix changé (nouvelle date) comme une réponse changée (« Non » après
+ * coup, autre confirmation) fait un autre jeton : le fichier n'est fabriqué que pour le compte rendu relu.
+ */
+export function jetonLu(c: { updated_at: string; confirmation?: unknown }): string {
+  return createHash("sha256").update(`${c.updated_at}\n${jsonCanonique(c.confirmation ?? null)}`).digest("hex").slice(0, 32);
 }
 
 /** L'aperçu, la lecture et la confirmation gardée d'un chiffrage terminé ; une erreur en clair sinon. */
@@ -131,10 +142,7 @@ async function ecrireConfirmation(
   estimateId: string,
   { rang, reponse, empreinte, lu }: { rang: number; reponse: ReponseFeuille; empreinte: string; lu: string },
 ): Promise<{ error: string } | { confirmation: ConfirmationApercu | null }> {
-  const { data, error } = await (supabase.rpc as unknown as (nom: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { code?: string; message?: string } | null }>)(
-    "bordereau_confirmer",
-    { p_estimate: estimateId, p_feuille: rang, p_reponse: reponse, p_empreinte: empreinte, p_lu: lu },
-  );
+  const { data, error } = await supabase.rpc("bordereau_confirmer", { p_estimate: estimateId, p_feuille: rang, p_reponse: reponse, p_empreinte: empreinte, p_lu: lu });
   if (error) {
     if (error.code === "YZ003") return { error: CHIFFRAGE_CHANGE };
     if (error.code === "55000") return { error: /déposée/.test(error.message ?? "") ? OFFRE_DEPOSEE_CHIFFRAGE : "Le chiffrage n'est pas prêt : relancez-le avant de confirmer la colonne." };
@@ -177,12 +185,12 @@ export async function remplirDuChiffrage(
   supabase: Client,
   admin: Client,
   estimateId: string,
-  /** La date du chiffrage affiché avec le compte rendu : le fichier n'est fabriqué que si elle n'a pas changé. */
+  /** Le jeton du compte rendu affiché (jetonLu : date du chiffrage et confirmation) : le fichier n'est fabriqué que s'il n'a pas changé. */
   lu?: string,
 ): Promise<{ error: string; statut: number } | { rempli: BordereauRempli; lu: string }> {
   const c = await lireChiffrage(supabase, estimateId);
   if (!c) return { error: CHIFFRAGE_INTROUVABLE, statut: 404 };
-  if (lu !== undefined && lu !== c.updated_at) return { error: PRIX_CHANGES, statut: 409 };
+  if (lu !== undefined && lu !== jetonLu(c)) return { error: PRIX_CHANGES, statut: 409 };
   const e = etatDe(c);
   if ("error" in e) return { error: e.error!, statut: 409 };
   const sans = feuillesSansReponse(e.confirmation, e.apercu, e.lecture);
@@ -192,10 +200,10 @@ export async function remplirDuChiffrage(
   const serie = await serieDuChiffrage(admin, c);
   if ("error" in serie) return { error: serie.error, statut: 409 };
   const rempli = remplirBordereau({ fichier: serie.fichier, nom: serie.nom, postes: e.postes, lecture: e.lecture, confirmation: e.confirmation });
-  return { rempli, lu: c.updated_at };
+  return { rempli, lu: jetonLu(c) };
 }
 
-/** Le compte rendu du remplissage, pour l'écran (sans le fichier), avec la date du chiffrage à renvoyer à la route (lu). */
+/** Le compte rendu du remplissage, pour l'écran (sans le fichier), avec le jeton à renvoyer à la route (lu : jetonLu). */
 export async function compteRenduDuChiffrage(supabase: Client, admin: Client, estimateId: string): Promise<{ error: string } | (Omit<BordereauRempli, "fichier"> & { lu: string })> {
   const r = await remplirDuChiffrage(supabase, admin, estimateId);
   if ("error" in r) return { error: r.error };
