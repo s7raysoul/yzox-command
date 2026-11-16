@@ -20,6 +20,16 @@ test("transport : les réglages d'avant le lot, connexion 15 s, ni délai d'accu
   assert.equal(reglagesTransport({ smtp_host: "h", smtp_port: 587, smtp_user: "u" }, "p").secure, false);
 });
 
+test("transport : hors du port 465, STARTTLS exigé (le mot de passe ne part jamais en clair) ; rien ne change sur le 465", () => {
+  for (const port of [587, 25, 2525]) {
+    const r = reglagesTransport({ smtp_host: "smtp.example.invalid", smtp_port: port, smtp_user: "u@example.invalid" }, "p");
+    assert.equal(r.secure, false, `port ${port}`);
+    assert.equal((r as { requireTLS?: boolean }).requireTLS, true, `port ${port} : STARTTLS exigé`);
+    assert.equal("ignoreTLS" in r, false);
+  }
+  assert.equal("requireTLS" in reglagesTransport({ smtp_host: "mail.infomaniak.com", smtp_port: 465, smtp_user: "u" }, "p"), false);
+});
+
 // Adresse refusée par le serveur d'envoi (accord du patron du 16.11.2026) : jamais noté parti, jamais d'adresse dans l'erreur.
 test("adresse refusée : le destinataire refusé, même avec la copie cachée acceptée, donne une erreur « avant » et la phrase pour le patron", async () => {
   const { ADRESSE_REFUSEE, adresseRefusee, erreurDEnvoi } = await import("./send");

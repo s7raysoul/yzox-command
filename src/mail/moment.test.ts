@@ -28,3 +28,7 @@ test("incertain : connexion coupée ou réponse de travers en route, et toute er
   assert.equal(momentDeLErreur(erreur(undefined, "quelque chose")), "incertain");
   assert.equal(momentDeLErreur(null), "incertain");
 });
+
+test("STARTTLS exigé mais refusé par le serveur (ETLS) : « avant », aucun mot de passe n'est parti", () => {
+  assert.equal(momentDeLErreur(erreur("ETLS", "Error upgrading connection with STARTTLS: 502 5.5.1 STARTTLS non proposé")), "avant");
+});
