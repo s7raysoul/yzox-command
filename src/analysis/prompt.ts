@@ -48,7 +48,8 @@ Règles :
   - « grand » : immeuble, bâtiment public ou commercial, ensemble de logements.
 - is_relevant_work : false si le projet n'implique pas de travaux de bâtiment pour ces métiers (antenne de téléphonie, abattage d'arbres, enseigne, changement d'affectation sans travaux, travaux de génie civil ou de route uniquement). Dans ce cas, trades peut être vide.
 - summary : une phrase factuelle en français (25 mots maximum) qui dit ce qui va être fait et où, sans répéter le numéro de dossier.
-- Les descriptions sont parfois brèves : déduis ce qui est raisonnable, sans inventer de détails.`;
+- Les descriptions sont parfois brèves : déduis ce qui est raisonnable, sans inventer de détails.
+- Langue : tout ce que tu écris (summary, chaque reason) est en français, quelle que soit la langue de l'avis (allemand, italien, anglais…) : traduis, ne recopie jamais une phrase de l'avis dans sa langue (« Einbau Klimaanlage » → « installation d'une climatisation »). Garde tels quels les noms propres (personnes, sociétés, rues, communes, lieux-dits, noms de bâtiments) et les intitulés officiels des lots, au besoin entre guillemets.`;
 
 export const OUTPUT_SCHEMA = {
   type: "object",

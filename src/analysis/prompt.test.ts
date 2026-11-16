@@ -160,3 +160,12 @@ test("consigne : ventilation, climatisation, froid et pompe à chaleur air-air e
   assert.match(SYSTEM_PROMPT, /- Ventilation et climatisation : une ventilation \(monobloc, double flux, ventilation d'un parking ou d'une cuisine, désenfumage\), une climatisation, une production de froid ou une pompe à chaleur air-air se notent 24 \(chauffage, ventilation et climatisation\), jamais 23 seul ; 23 s'ajoute seulement pour l'alimentation électrique\. Une pompe à chaleur air-eau ou géothermique reste 24\./);
   assert.ok(CFC_CODES.includes("24") && CFC_CODES.includes("226"), "codes de la liste, aucun inventé");
 });
+
+test("consigne : tout texte de l'analyse est en français, quelle que soit la langue de l'avis (noms propres et lots tels quels)", () => {
+  assert.match(SYSTEM_PROMPT, /- Langue : tout ce que tu écris \(summary, chaque reason\) est en français, quelle que soit la langue de l'avis \(allemand, italien, anglais…\) : traduis, ne recopie jamais une phrase de l'avis dans sa langue/);
+  assert.match(SYSTEM_PROMPT, /« Einbau Klimaanlage » → « installation d'une climatisation »/);
+  assert.match(SYSTEM_PROMPT, /Garde tels quels les noms propres \(personnes, sociétés, rues, communes, lieux-dits, noms de bâtiments\) et les intitulés officiels des lots/);
+  // Les deux textes produits (le titre court de l'écran est tiré du résumé) restent dits « en français ».
+  assert.match(SYSTEM_PROMPT, /- reason : une justification courte et concrète tirée du texte \(10 mots maximum\), en français\./);
+  assert.match(SYSTEM_PROMPT, /- summary : une phrase factuelle en français/);
+});
