@@ -43,3 +43,9 @@ test("tâches : le contrôle d'équipe vient avant la clé de service (lancer un
     assert.ok(vientAvant(corps, "if (refus) return", "createAdminClient("), `${nom} : le refus s'arrête là`);
   }
 });
+
+test("alertes : le contrôle d'équipe vient avant le retrait d'un ancien abonnement par la clé de service", () => {
+  const corps = corpsDeLaFonction("src/app/(app)/parametres/alert-actions.ts", "savePushSubscription");
+  assert.ok(vientAvant(corps, "refusHorsEquipe(", "createAdminClient("), "contrôle avant la clé de service");
+  assert.ok(vientAvant(corps, "if (refus) return", "createAdminClient("), "le refus s'arrête là");
+});

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { requireUser } from "@/lib/auth";
+import { refusHorsEquipe } from "@/lib/equipe";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { pushConfigured, sendPush } from "@/push/send";
 
@@ -45,7 +46,10 @@ export async function savePushSubscription(subscription: Subscription): Promise<
   }
 
   // L'adresse identifie le navigateur : un abonnement laissé par un autre compte sur le même appareil (invisible
-  // pour vous) est retiré avec la clé de service, puis le vôtre est enregistré avec vos droits.
+  // pour vous) est retiré avec la clé de service, puis le vôtre est enregistré avec vos droits. Un compte hors de l'équipe
+  // ne retire rien (son enregistrement serait de toute façon refusé par la base).
+  const refus = await refusHorsEquipe(supabase, user.id);
+  if (refus) return { error: refus };
   const { error: cleanupError } = await createAdminClient().from("push_subscriptions").delete().eq("endpoint", endpoint);
   if (cleanupError) return { error: "Enregistrement impossible. Réessayez." };
   const userAgent = (await headers()).get("user-agent")?.slice(0, 500) ?? null;
