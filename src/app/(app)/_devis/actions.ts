@@ -24,6 +24,7 @@ import type { PourCeDevis } from "@/quotes/pour-ce-devis";
 import { lirePrixDeLEntreprise, meilleursPrix, type PrixPropose } from "@/quotes/propositions-prix";
 import { abandonQuoteSend, confirmQuoteSent, resendQuote } from "@/quotes/send";
 import { preparerRelance } from "@/quotes/relance";
+import { redonnerLien } from "@/quotes/redonner-lien";
 import { confirmerReponse, envoyerReponse, marquerTraitee, preparerReponse } from "@/quotes/reponses";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { resolveQuoteSite } from "@/quotes/site";
@@ -331,4 +332,16 @@ export async function ignorerLaQuestion(quoteId: string, input: { version: numbe
   const r = await ecarterQuestion(supabase, quoteId, input?.version, input?.poste);
   if (!r.error) rafraichir(r.companyId, quoteId);
   return { error: r.error, message: r.message };
+}
+
+/**
+ * « Redonner le lien au client » : le lien d'un devis déjà parti, le même que celui que le client a reçu (jamais un nouveau :
+ * il couperait le premier), par l'adresse des devis de l'entreprise, sans e-mail. Refus en clair : pas parti, remis en main
+ * propre, corrigé depuis l'envoi, perdu, délai passé.
+ */
+export async function redonnerLeLien(quoteId: string): Promise<ResultatDevis & { url?: string }> {
+  const { supabase } = await requireUser();
+  const r = await redonnerLien(supabase, String(quoteId));
+  if ("error" in r) return { error: r.error };
+  return { url: r.url, message: r.signe ? "Le lien du devis signé : le client y retrouve son acceptation." : "Le lien du devis, le même que celui déjà reçu par le client." };
 }
