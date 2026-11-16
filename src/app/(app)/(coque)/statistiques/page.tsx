@@ -1,498 +1,395 @@
-import { ChartNoAxesColumn, ChevronDown, MessageSquareText } from "lucide-react";
+import { Check, Handshake, MessageSquareText } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { companyMarksFrom, type CompanyMark } from "@/brand/company-marks-from";
-import { getChoix } from "@/companies/choix-serveur";
-import { ButtonLink } from "@/components/ui/button";
-import { cn } from "@/components/ui/cn";
-import { EmptyState } from "@/components/ui/empty-state";
-import { FormMessage } from "@/components/ui/field";
-import { FilterTabs } from "@/components/ui/filter-tabs";
-import { Meta } from "@/components/ui/meta";
-import { Montant } from "@/components/ui/montant";
-import { Mur, materialMask } from "@/components/ui/mur";
-import { Panel, listClass } from "@/components/ui/panel";
-import { Sceau } from "@/components/ui/sceau";
-import { Stat, StatGrid } from "@/components/ui/stat";
+import { lireChiffresDuJour } from "@/chantiers/lecture";
+import { lienListe } from "@/chantiers/chantiers";
+import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
+import { nomCourt } from "@/companies/nom-court";
 import { formatCount } from "@/estimates/numbers";
 import { requireUser } from "@/lib/auth";
-import type { Database } from "@/lib/database.types";
-import { formatRate, shortDate, todayZurich } from "@/lib/format";
+import { shortDate, todayZurich } from "@/lib/format";
 import { withOrigin } from "@/lib/origins";
 import { CANTONS, SOURCE_LABELS } from "@/lib/referentiels";
 import { displayHeading } from "@/lib/sentence-case";
-import { buildWall, companyLine, type WallWin } from "@/stats/wall";
-import { PageHeader } from "../page-header";
+import { formatChf } from "@/offers/outcomes";
+import { Carte } from "@/kit/carte";
+import { cn } from "@/kit/cn";
+import { EtatVide } from "@/kit/etat-vide";
+import { ETAPES, RailEtapes } from "@/kit/etapes";
+import { Ligne } from "@/kit/ligne";
+import { Repli } from "@/kit/repli";
+import {
+  adresseStats,
+  gainsDe,
+  ligneEntreprise,
+  nomPeriode,
+  parEntreprise,
+  PERIODE_PAR_DEFAUT,
+  PERIODES,
+  phraseGains,
+  taux,
+  totalGains,
+  totauxEnvoi,
+  type Gain,
+  type LigneEnvoi,
+  type Periode,
+} from "./chiffres";
 
 export const metadata: Metadata = { title: "Statistiques" };
 
-const PERIODS = [30, 90, 365] as const;
-const DEFAULT_PERIOD = 90;
-const LONGEST_PERIOD = PERIODS[PERIODS.length - 1];
-// Première année de l'application : le mur ne remonte pas plus loin.
-const FIRST_YEAR = 2025;
+// Première année de l'application : on ne remonte pas plus loin.
+const PREMIERE_ANNEE = 2025;
+const GAINS_MONTRES = 5;
 
-type StatRow = Database["public"]["Functions"]["outcome_stats"]["Returns"][number];
-type TopRow = Database["public"]["Functions"]["outcome_top"]["Returns"][number];
-type WallRowData = Database["public"]["Functions"]["won_wall"]["Returns"][number];
+const NOMS_CANTONS: Record<string, string> = Object.fromEntries(CANTONS.map((c) => [c.code, c.label]));
+// Les devis sur plans envoyés au client sont une source à part (code donné par outcome_stats).
+const NOMS_SOURCES: Record<string, string> = { ...SOURCE_LABELS, devis_plans: "Devis sur plans" };
+
 type Supabase = Awaited<ReturnType<typeof requireUser>>["supabase"];
 
-const CANTON_LABELS: Record<string, string> = Object.fromEntries(CANTONS.map((c) => [c.code, c.label]));
+// Statistiques (lot 7a). On y vient savoir combien on a gardé, contacté, signé, et ce qui a été gagné. De haut en bas : où en
+// sont les chantiers aujourd'hui (les cinq étapes, la même lecture que Chantiers), ce qui est gagné dans l'année (une affaire par
+// ligne), puis le chemin de l'envoi à la signature sur une période, et le détail replié. Tout suit l'entreprise choisie en haut,
+// sauf le détail, qui compare les entreprises et le dit.
 
-// Les devis sur plans envoyés au client sont comptés comme une source à part (code donné par outcome_stats).
-const STAT_SOURCE_LABELS: Record<string, string> = { ...SOURCE_LABELS, devis_plans: "Devis sur plans" };
-
-function plural(count: number, one: string, many: string) {
-  return `${formatCount(count)} ${count > 1 ? many : one}`;
-}
-
-/** Adresse de la page : l'année et la période gardées l'une avec l'autre, sans les valeurs par défaut. */
-function statsHref(year: number, days: number, currentYear: number) {
-  const params = new URLSearchParams();
-  if (year !== currentYear) params.set("annee", String(year));
-  if (days !== DEFAULT_PERIOD) params.set("periode", String(days));
-  const query = params.toString();
-  return query ? `/statistiques?${query}` : "/statistiques";
-}
-
-/** Compteurs calculés en base (fonctions SQL) : pas de limite de lignes. */
-async function loadStats(supabase: Supabase, days: number) {
-  const since = new Date(Date.now() - days * 86_400_000).toISOString();
-  return Promise.all([
-    supabase.rpc("outcome_stats", { p_since: since }),
-    supabase.rpc("outcome_top", { p_since: since, p_dimension: "commune", p_limit: 10 }),
-    supabase.rpc("outcome_top", { p_since: since, p_dimension: "architect", p_limit: 10 }),
-  ]);
-}
-
-/** Affaires gagnées de chaque année depuis la première (won_wall, mêmes règles que « Gagné en novembre ») : peu de lignes. */
-async function loadWalls(supabase: Supabase, years: number[]) {
-  const results = await Promise.all(years.map((year) => supabase.rpc("won_wall", { p_year: year })));
-  const error = results.some((r) => r.error);
-  return { error, byYear: new Map(years.map((year, i) => [year, results[i].data ?? []])) };
-}
-
-/** Titres des envois gagnés en titre de projet affiché (displayHeading) ; les devis gardent leur titre. */
-async function envoiHeadings(supabase: Supabase, rows: WallRowData[]) {
-  const ids = [...new Set(rows.filter((r) => r.kind === "envoi" && r.project_id).map((r) => r.project_id))];
-  if (ids.length === 0) return new Map<string, string>();
-  const { data } = await supabase.from("projects").select("id, title, description, nature, commune, project_analyses(summary)").in("id", ids);
-  return new Map((data ?? []).map((p) => [p.id, displayHeading(p)]));
-}
-
-function toWins(rows: WallRowData[], headings: Map<string, string>): WallWin[] {
-  return rows.map((r) => ({
-    month: r.month,
+/** Affaires gagnées d'une année (won_wall), titres des envois remis en titre de chantier. */
+async function lireGains(supabase: Supabase, annee: number): Promise<Gain[] | null> {
+  const { data, error } = await supabase.rpc("won_wall", { p_year: annee });
+  if (error) return null;
+  const ids = [...new Set((data ?? []).filter((r) => r.kind === "envoi" && r.project_id).map((r) => r.project_id))];
+  const titres = new Map<string, string>();
+  if (ids.length > 0) {
+    const { data: projets } = await supabase.from("projects").select("id, title, description, nature, commune, project_analyses(summary)").in("id", ids);
+    for (const p of projets ?? []) titres.set(p.id, displayHeading(p));
+  }
+  return (data ?? []).map((r) => ({
     kind: r.kind === "envoi" ? "envoi" : "devis",
     id: r.id,
     companyId: r.company_id,
     amount: Number(r.amount_ht),
     signed: r.signed,
     wonAt: r.won_at,
-    title: (r.kind === "envoi" && r.project_id ? headings.get(r.project_id) : null) ?? r.title,
+    title: (r.kind === "envoi" && r.project_id ? titres.get(r.project_id) : null) ?? r.title,
   }));
 }
 
-export default async function StatisticsPage({ searchParams }: { searchParams: Promise<{ periode?: string; annee?: string }> }) {
-  const { periode, annee } = await searchParams;
+/** L'instant d'il y a tant de jours (début de la période). */
+function instantIlYA(jours: number) {
+  return new Date(Date.now() - jours * 86_400_000).toISOString();
+}
+
+/** Les années où quelque chose a été gagné (pour les choix d'année), lues une fois. */
+async function anneesAvecGains(supabase: Supabase, annees: number[]): Promise<Set<number>> {
+  const lues = await Promise.all(annees.map((a) => supabase.rpc("won_wall", { p_year: a })));
+  return new Set(annees.filter((a, i) => (lues[i].data ?? []).length > 0));
+}
+
+export default async function StatistiquesPage({ searchParams }: { searchParams: Promise<{ periode?: string; annee?: string }> }) {
+  const { periode, annee: anneeLue } = await searchParams;
   const { supabase } = await requireUser();
-  const today = todayZurich();
-  const currentYear = Number(today.slice(0, 4));
-  const currentMonth = Number(today.slice(5, 7));
-  const days = PERIODS.find((p) => String(p) === periode) ?? DEFAULT_PERIOD;
-  // Année bornée de la première à l'année en cours ; toute autre valeur montre l'année en cours.
-  const asked = /^\d{4}$/.test(annee ?? "") ? Number(annee) : NaN;
-  const year = asked >= FIRST_YEAR && asked <= currentYear ? asked : currentYear;
-  const years = Array.from({ length: Math.max(1, currentYear - FIRST_YEAR + 1) }, (_, i) => currentYear - i);
+  const aujourdhui = todayZurich();
+  const anneeEnCours = Number(aujourdhui.slice(0, 4));
+  const jours: Periode = PERIODES.find((p) => String(p) === periode) ?? PERIODE_PAR_DEFAUT;
+  const demandee = /^\d{4}$/.test(anneeLue ?? "") ? Number(anneeLue) : NaN;
+  const annee = demandee >= PREMIERE_ANNEE && demandee <= anneeEnCours ? demandee : anneeEnCours;
+  const passees = Array.from({ length: Math.max(0, anneeEnCours - PREMIERE_ANNEE) }, (_, i) => anneeEnCours - 1 - i);
+  const depuis = instantIlYA(jours);
 
-  const [[{ data: stats, error }, { data: communes }, { data: architects }], walls, { data: companies }, choix] = await Promise.all([
-    loadStats(supabase, days),
-    loadWalls(supabase, years),
-    supabase.from("companies").select("id, name, mark_letters, cfc_codes, is_active").order("name"),
-    // Le choix de l'appareil ne filtre pas cette page : elle compare les entreprises, et le dit quand une est choisie.
+  const [choix, lecture, { data: entreprisesToutes }] = await Promise.all([
     getChoix(),
+    getLectureEntreprises(),
+    supabase.from("companies").select("id, name, short_name, is_active").order("name"),
   ]);
-  const marks = companyMarksFrom(companies ?? []);
-  const materials = new Map([...marks].map(([id, mark]) => [id, mark.material]));
+  const entreprise = choix?.id ?? null;
+  const [chiffres, gainsLus, avecGains, envoi, communes, architectes] = await Promise.all([
+    lireChiffresDuJour(supabase, { entreprises: entreprise ? [entreprise] : null }).catch((error: unknown) => {
+      console.error("Statistiques : étapes", error);
+      return null;
+    }),
+    lireGains(supabase, annee),
+    anneesAvecGains(supabase, passees),
+    supabase.rpc("outcome_stats", { p_since: depuis }),
+    supabase.rpc("outcome_top", { p_since: depuis, p_dimension: "commune", p_limit: 10 }),
+    supabase.rpc("outcome_top", { p_since: depuis, p_dimension: "architect", p_limit: 10 }),
+  ]);
 
-  const yearRows = walls.byYear.get(year) ?? [];
-  // En janvier et février, le mur de l'année précédente reste lisible, replié sous celui de l'année en cours.
-  const previousRows = year === currentYear && currentMonth <= 2 ? (walls.byYear.get(year - 1) ?? []) : [];
-  const headings = await envoiHeadings(supabase, [...yearRows, ...previousRows]);
-  const wins = toWins(yearRows, headings);
-  const wall = buildWall(wins, { currentMonth: year === currentYear ? currentMonth : 12, materials });
-  const previousWins = toWins(previousRows, headings);
-  // Onglets d'année seulement quand une année précédente a des gains.
-  const yearsWithWins = years.filter((y) => y === currentYear || y === year || (walls.byYear.get(y) ?? []).length > 0);
-  const showYearTabs = yearsWithWins.length > 1;
-
-  const rows = stats ?? [];
-  const companyNames = new Map((companies ?? []).map((c) => [c.id, c.name]));
-  const periodLabel = days === 365 ? "12 derniers mois" : `${days} derniers jours`;
-
-  const byDimension = (dimension: string, label: (key: string) => string) =>
-    rows
-      .filter((r) => r.dimension === dimension)
-      .map((r) => ({ ...r, label: label(r.key) }))
-      .sort((a, b) => a.label.localeCompare(b.label, "fr"));
-
-  // Chaque envoi a une seule source (devis sur plans compris) et un message commun n'y compte qu'une fois : la somme par
-  // source donne le total (par entreprise, chaque entreprise d'un message commun est comptée).
-  const totals = rows
-    .filter((r) => r.dimension === "source")
-    .reduce(
-      (acc, r) => ({ prepared: acc.prepared + r.prepared, sent: acc.sent + r.sent, replies: acc.replies + r.replies, won: acc.won + r.won, lost: acc.lost + r.lost }),
-      { prepared: 0, sent: 0, replies: 0, won: 0, lost: 0 },
-    );
-  // Les devis sur plans n'ont pas de canton : le tableau par canton le signale quand ses totaux s'en trouvent réduits.
-  const cantonRows = byDimension("canton", (code) => CANTON_LABELS[code] ?? code);
-  const cantonTotals = cantonRows.reduce((acc, r) => ({ prepared: acc.prepared + r.prepared, sent: acc.sent + r.sent }), { prepared: 0, sent: 0 });
-  const cantonNote =
-    cantonTotals.prepared !== totals.prepared || cantonTotals.sent !== totals.sent
-      ? "Les devis sur plans ne figurent pas dans ce tableau : ils ne sont rattachés à aucun canton."
-      : undefined;
+  const noms = new Map((entreprisesToutes ?? []).map((e) => [e.id, nomCourt({ name: e.name, short_name: e.short_name })]));
+  const nomChoisi = choix ? (lecture.actives.find((e) => e.id === choix.id)?.name ?? choix.name) : null;
+  const gains = gainsLus ? gainsDe(gainsLus, entreprise) : [];
+  const total = totalGains(gains);
+  const lignesEnvoi = (envoi.data ?? []) as LigneEnvoi[];
+  const t = totauxEnvoi(lignesEnvoi, entreprise);
+  const annees = [anneeEnCours, ...passees.filter((a) => avecGains.has(a) || a === annee)];
+  // Les devis sur plans n'ont pas de canton : le tableau par canton le dit quand ses totaux s'en trouvent réduits.
+  const parCanton = lignesEnvoi.filter((l) => l.dimension === "canton");
+  const tousEnvoi = totauxEnvoi(lignesEnvoi, null);
+  const cantonReduit =
+    parCanton.reduce((s, l) => s + l.prepared, 0) !== tousEnvoi.prepares || parCanton.reduce((s, l) => s + l.sent, 0) !== tousEnvoi.envoyes;
 
   return (
-    <div className="space-y-8 lg:space-y-10">
-      <PageHeader
-        title="Statistiques"
-        description={
-          choix ? (
+    <div className="space-y-3.5 lg:max-w-[1040px] lg:space-y-5">
+      <header className="px-1 pt-1 lg:pt-0">
+        <h1 className="text-titre">Statistiques</h1>
+        <p className="mt-0.5 text-courant text-encre-2">
+          {nomChoisi ? (
             <>
-              Ce qui est gagné cette année, puis le chemin de l&apos;envoi à la signature.
-              <span className="mt-1 block text-small">Cette page compare les entreprises{"\u00a0"}: elle les montre toujours toutes.</span>
+              {"Pour "}
+              <b className="font-bold text-encre">{nomChoisi}</b>
             </>
           ) : (
-            "Ce qui est gagné cette année, puis le chemin de l'envoi à la signature."
-          )
-        }
-      />
-
-      <Panel
-        title={`Le mur de ${year}`}
-        description={`Une assise par mois, une pierre par affaire gagnée. Contour plein\u00a0: signé en ligne ; tireté\u00a0: noté gagné à la main. Montants hors taxes.`}
-        flush
-      >
-        <div className="space-y-5 px-5 pt-2 pb-4 lg:px-6">
-          {showYearTabs && (
-            <FilterTabs
-              label="Choisir l'année"
-              tabs={yearsWithWins.map((y) => ({ href: statsHref(y, days, currentYear), label: String(y), active: y === year }))}
-            />
+            "Toutes les entreprises"
           )}
-          {walls.error && <FormMessage>Le mur n&apos;a pas pu être lu. Rechargez la page dans un instant.</FormMessage>}
-          {wins.length > 0 ? (
-            <Mur rows={wall} />
-          ) : (
-            !walls.error && (
-              <p className="text-body text-muted">
-                {year === currentYear ? "Rien encore cette année\u00a0: le mur monte avec vos signatures." : `Aucun chantier gagné en ${year}.`}
+        </p>
+      </header>
+
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-5">
+        {/* Où en sont les chantiers : la même lecture que la page Chantiers (chantiers_chiffres). */}
+        <Carte titre="Vos chantiers aujourd'hui" className="pb-3">
+          {chiffres ? (
+            <>
+              <RailEtapes nombres={ETAPES.map((e) => chiffres.etapes[e.cle])} lien={(i) => lienListe({ etape: ETAPES[i].cle })} className="px-3" />
+              <p className="px-[18px] pt-2 text-second text-encre-2">
+                {phraseHorsEtapes(chiffres.horsRail.ecarte, chiffres.horsRail.perdu)} Touchez une étape pour en voir la liste.
               </p>
-            )
+            </>
+          ) : (
+            <p className="px-[18px] pb-1 text-courant text-encre-2">Les étapes n&apos;ont pas pu être lues. Rechargez la page dans un instant.</p>
           )}
-        </div>
-        {wins.length > 0 && <WinList wins={wins} marks={marks} year={year} today={today} />}
-      </Panel>
+        </Carte>
 
-      {previousWins.length > 0 && (
-        <details className="group min-w-0 rounded-panel border border-line bg-surface">
-          <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-5 py-3 lg:px-6 [&::-webkit-details-marker]:hidden">
-            <h2 className="font-display text-panel text-fg">Le mur de {year - 1}</h2>
-            <ChevronDown className="shrink-0 text-muted transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden />
-          </summary>
-          <div className="border-t border-line px-5 py-4 lg:px-6">
-            <Mur rows={buildWall(previousWins, { currentMonth: 12, materials })} />
-          </div>
-        </details>
-      )}
+        {/* De l'envoi à la signature, sur la période choisie. */}
+        <Carte titre="De l'envoi à la signature" className="pb-4">
+          <Choix
+            label="Choisir la période"
+            choix={PERIODES.map((p) => ({ href: adresseStats(annee, p, anneeEnCours), texte: nomPeriode(p), pris: p === jours }))}
+          />
+          {envoi.error ? (
+            <p className="px-[18px] pt-2 text-courant text-encre-2">Ces nombres n&apos;ont pas pu être lus. Rechargez la page dans un instant.</p>
+          ) : (
+            <>
+              <dl className="grid grid-cols-2 gap-2.5 px-[18px] pt-3">
+                <Tuile nom="Préparés" valeur={t.prepares} />
+                <Tuile nom="Envoyés" valeur={t.envoyes} />
+                <Tuile nom="Réponses" valeur={t.reponses} note={`${taux(t.reponses, t.envoyes)} des envois`} />
+                <Tuile nom="Gagnés" valeur={t.gagnes} note={`${taux(t.gagnes, t.gagnes + t.perdus)} des affaires conclues`} />
+              </dl>
+              <p className="px-[18px] pt-2.5 text-second text-encre-2">Lettres, offres et devis sur plans préparés sur {nomPeriode(jours, true)}, et leur suite notée dans le suivi.</p>
+            </>
+          )}
+        </Carte>
+      </div>
 
-      <ByCompany companies={companies ?? []} marks={marks} wins={wins} year={year} past={year !== currentYear} />
+      {/* Ce qui est gagné dans l'année : une ligne par affaire (won_wall), le total en tête. */}
+      <Carte titre={`Gagné en ${annee}`} className="pb-2">
+        {annees.length > 1 && (
+          <Choix label="Choisir l'année" choix={annees.map((a) => ({ href: adresseStats(a, jours, anneeEnCours), texte: String(a), pris: a === annee }))} />
+        )}
+        {gainsLus === null ? (
+          <p className="px-[18px] py-2 text-courant text-encre-2">Les affaires gagnées n&apos;ont pas pu être lues. Rechargez la page dans un instant.</p>
+        ) : (
+          <>
+            <p className="px-[18px] pt-2 pb-1 text-courant font-semibold text-encre">{phraseGains(total.nombre, total.montant, annee, annee === anneeEnCours)}</p>
+            {!entreprise && total.nombre > 0 && (
+              <BarresEntreprises lignes={parEntreprise(gains, (entreprisesToutes ?? []).map((e) => ({ id: e.id, nom: noms.get(e.id) ?? e.name, active: e.is_active })))} />
+            )}
+            {gains.slice(0, GAINS_MONTRES).map((g) => (
+              <LigneGain key={`${g.kind}:${g.id}`} g={g} aujourdhui={aujourdhui} entreprise={entreprise ? null : (noms.get(g.companyId) ?? null)} />
+            ))}
+            {gains.length > GAINS_MONTRES && (
+              <details className="group/suite">
+                <summary className="flex min-h-12 cursor-pointer list-none items-center justify-center px-4 py-3 text-courant font-bold text-action-texte hover:underline group-open/suite:hidden [&::-webkit-details-marker]:hidden">
+                  {gains.length - GAINS_MONTRES > 1 ? `Voir les ${gains.length - GAINS_MONTRES} autres` : "Voir l'autre"}
+                </summary>
+                {gains.slice(GAINS_MONTRES).map((g) => (
+                  <LigneGain key={`${g.kind}:${g.id}`} g={g} aujourdhui={aujourdhui} entreprise={entreprise ? null : (noms.get(g.companyId) ?? null)} />
+                ))}
+              </details>
+            )}
+          </>
+        )}
+      </Carte>
 
-      <section aria-labelledby="envoi-signature" className="space-y-4">
-        <div>
-          <h2 id="envoi-signature" className="font-display text-panel text-fg">
-            De l&apos;envoi à la signature
-          </h2>
-          <p className="mt-0.5 text-small text-muted">
-            Brouillons préparés, envois et devis sur plans des {periodLabel}, avec la suite notée dans le suivi.
-          </p>
-        </div>
-        <FilterTabs
-          label="Choisir la période"
-          tabs={PERIODS.map((p) => ({ href: statsHref(year, p, currentYear), label: p === 365 ? "12 mois" : `${p} jours`, active: p === days }))}
-        />
-        {error && <FormMessage>Les statistiques n&apos;ont pas pu être lues. Rechargez la page dans un instant.</FormMessage>}
-        <StatGrid>
-          <Stat label="Préparés" value={totals.prepared} />
-          <Stat label="Envoyés" value={totals.sent} />
-          <Stat label="Réponses" value={totals.replies} hint={`Taux de réponse : ${formatRate(totals.replies, totals.sent)}`} />
-          <Stat label="Gagnés" value={totals.won} hint={`Taux de réussite : ${formatRate(totals.won, totals.won + totals.lost)}`} />
-        </StatGrid>
-      </section>
-
-      {rows.length === 0 ? (
-        !error && (
-          <Panel>
-            <EmptyState
-              icon={<ChartNoAxesColumn aria-hidden />}
-              title="Aucun brouillon sur la période"
-              action={
-                <>
-                  {days < LONGEST_PERIOD && (
-                    <ButtonLink href={statsHref(year, LONGEST_PERIOD, currentYear)} size="sm">
-                      Voir les 12 derniers mois
-                    </ButtonLink>
-                  )}
-                  <ButtonLink href="/a-valider" size="sm">
-                    Ouvrir « À valider »
-                  </ButtonLink>
-                </>
-              }
-            >
-              {days < LONGEST_PERIOD ? "Choisissez une période plus longue, ou préparez" : "Préparez"} les brouillons des projets pertinents depuis la
-              page « À valider ».
-            </EmptyState>
-          </Panel>
-        )
-      ) : (
-        // Les tableaux détaillés, repliés : seul un tableau défile en largeur, dans son cadre, jamais la page.
-        <details className="group min-w-0">
-          <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 rounded-panel border border-line bg-surface px-5 py-3 transition-colors hover:bg-surface-2 lg:px-6 [&::-webkit-details-marker]:hidden">
-            <h2 className="font-display text-panel text-fg">Détail par entreprise, par canton et par source</h2>
-            <ChevronDown className="shrink-0 text-muted transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden />
-          </summary>
-          <div className="mt-6 space-y-6 lg:mt-8 lg:space-y-8">
-            <StatsTable title="Par entreprise" column="Entreprise" rows={byDimension("company", (id) => companyNames.get(id) ?? "Entreprise")} />
-            <StatsTable title="Par canton" column="Canton" rows={cantonRows} note={cantonNote} />
-            <StatsTable title="Par source" column="Source" rows={byDimension("source", (code) => STAT_SOURCE_LABELS[code] ?? code)} />
-            <div className="grid items-start gap-6 lg:grid-cols-2 lg:gap-8">
-              <TopList title="Communes qui répondent le plus" rows={communes ?? []} />
-              <TopList title="Architectes qui répondent le plus" rows={architects ?? []} />
+      {/* Le détail compare les entreprises : il les montre toujours toutes, et le dit. */}
+      {!envoi.error && lignesEnvoi.length > 0 && (
+        <Repli titre="Le détail, entreprise par entreprise" apercu={nomPeriode(jours)}>
+          {entreprise && <p className="px-[18px] pb-2 text-second text-encre-2">Ce détail compare les entreprises : il les montre toutes.</p>}
+          <div className="space-y-5 pt-1">
+            <Tableau titre="Par entreprise" colonne="Entreprise" lignes={parDimension(lignesEnvoi, "company", (id) => noms.get(id) ?? "Entreprise")} />
+            <Tableau
+              titre="Par canton"
+              colonne="Canton"
+              lignes={parDimension(lignesEnvoi, "canton", (c) => NOMS_CANTONS[c] ?? c)}
+              note={cantonReduit ? "Les devis sur plans n'ont pas de canton : ils ne comptent pas dans ce tableau." : undefined}
+            />
+            <Tableau titre="Par source" colonne="Source" lignes={parDimension(lignesEnvoi, "source", (c) => NOMS_SOURCES[c] ?? c)} />
+            <div className="grid gap-5 lg:grid-cols-2">
+              <Classement titre="Communes qui répondent le plus" lignes={communes.data ?? []} />
+              <Classement titre="Architectes qui répondent le plus" lignes={architectes.data ?? []} />
             </div>
           </div>
-        </details>
+        </Repli>
       )}
 
-      <footer className="space-y-1 text-small text-muted">
-        <p>Taux de réponse : envois avec une réponse, une visite, un devis ou une affaire gagnée, sur le total des envois.</p>
-        <p>
-          Devis sur plans : seuls les devis envoyés sont comptés ; le devis part de chez vous, seules une réponse, une visite ou une affaire
-          gagnée comptent comme réponse.
-        </p>
-        <p>Taux de réussite : affaires gagnées sur les affaires conclues (gagnées et perdues).</p>
-      </footer>
+      <div className="space-y-1 px-1 pt-2 text-second text-encre-2">
+        <p>Réponses : envois qui ont reçu une réponse, une visite, un devis ou une affaire gagnée.</p>
+        <p>Devis sur plans : seuls ceux envoyés comptent ; une réponse, une visite ou une affaire gagnée y compte comme réponse.</p>
+        <p>Gagnés : affaires gagnées sur les affaires conclues (gagnées et perdues).</p>
+      </div>
     </div>
   );
 }
 
-/** Les gains de l'année sous le mur, les plus récents d'abord : les pierres ne sont pas des cibles, ces lignes le sont. */
-function WinList({ wins, marks, year, today }: { wins: WallWin[]; marks: Map<string, CompanyMark>; year: number; today: string }) {
-  const sorted = [...wins].sort((a, b) => b.wonAt.localeCompare(a.wonAt) || b.id.localeCompare(a.id));
+/** « Et 12 écartés, 3 perdus. » : ce qui est sorti des étapes, lu avec elles. */
+function phraseHorsEtapes(ecartes: number, perdus: number): string {
+  const parties = [ecartes > 0 && `${formatCount(ecartes)} ${ecartes > 1 ? "écartés" : "écarté"}`, perdus > 0 && `${formatCount(perdus)} ${perdus > 1 ? "perdus" : "perdu"}`].filter(Boolean);
+  return parties.length > 0 ? `Et ${parties.join(", ")}.` : "";
+}
+
+/** Choix en pilules (période, année) : des liens, celui de la page en encre. */
+function Choix({ label, choix }: { label: string; choix: { href: string; texte: string; pris: boolean }[] }) {
   return (
-    <div className="border-t border-line">
-      <h3 className="px-5 pt-4 pb-1 font-sans text-small font-medium text-muted lg:px-6">
-        {sorted.length > 1 ? `Les ${formatCount(sorted.length)} affaires gagnées en ${year}` : `L'affaire gagnée en ${year}`}
-      </h3>
-      <ul className={listClass}>
-        {sorted.map((win) => {
-          const mark = marks.get(win.companyId);
-          return (
-            <li key={`${win.kind}:${win.id}`}>
-              <Link
-                href={withOrigin(`/gagne/${win.kind}/${win.id}`, "statistiques")}
-                className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-x-3 px-5 py-3.5 transition-colors hover:bg-surface-2 sm:grid-cols-[1.5rem_minmax(0,1fr)_auto] lg:px-6"
-              >
-                {mark ? <Sceau letters={mark.letters} material={mark.material} size={24} className="mt-px" /> : <span />}
-                <span className="min-w-0">
-                  <span className="line-clamp-2 font-medium text-fg">{win.title}</span>
-                  <Meta className="mt-0.5">
-                    {mark && <span className="truncate">{mark.short}</span>}
-                    <span>
-                      {win.signed ? "Signé" : "Noté gagné"} le {shortDate(win.wonAt, today)}
-                    </span>
-                  </Meta>
-                </span>
-                <Montant value={win.amount} tax="HT" className="col-start-2 mt-1 text-fg sm:col-start-3 sm:row-start-1 sm:mt-0 sm:text-right" />
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
+    <nav aria-label={label} className="flex flex-wrap gap-2 px-[18px] pt-1">
+      {choix.map((c) => (
+        <Link
+          key={c.href}
+          href={c.href}
+          scroll={false}
+          aria-current={c.pris ? "page" : undefined}
+          className={cn(
+            "inline-flex min-h-11 items-center rounded-full px-4 text-second font-bold",
+            c.pris ? "bg-encre text-fond" : "bg-carte-2 text-encre hover:bg-filet",
+          )}
+        >
+          {c.texte}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+function Tuile({ nom, valeur, note }: { nom: string; valeur: number; note?: string }) {
+  return (
+    <div className="rounded-tuile bg-carte-2 px-3.5 py-3">
+      <dt className="text-second font-semibold text-encre-2">{nom}</dt>
+      <dd className="mt-0.5 text-[28px] leading-tight font-extrabold tracking-tight text-encre tabular-nums">{formatCount(valeur)}</dd>
+      {note && <dd className="mt-0.5 text-second text-encre-2">{note}</dd>}
     </div>
   );
 }
 
-/**
- * « Par entreprise » : les entreprises actives, et une inactive seulement si elle a gagné cette année ; barre hachurée de sa
- * matière, large en proportion de la plus grosse (rien à zéro).
- */
-function ByCompany({
-  companies,
-  marks,
-  wins,
-  year,
-  past,
-}: {
-  companies: { id: string; name: string; is_active: boolean }[];
-  marks: Map<string, CompanyMark>;
-  wins: WallWin[];
-  year: number;
-  /** Année passée : « Rien en 2025 » plutôt que « Rien encore cette année ». */
-  past: boolean;
-}) {
-  const totals = new Map<string, { count: number; amount: number }>();
-  for (const win of wins) {
-    const current = totals.get(win.companyId) ?? { count: 0, amount: 0 };
-    totals.set(win.companyId, { count: current.count + 1, amount: current.amount + win.amount });
-  }
-  const lines = companies
-    .filter((c) => c.is_active || totals.has(c.id))
-    .map((c) => ({ ...c, ...(totals.get(c.id) ?? { count: 0, amount: 0 }) }))
-    .sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name, "fr"));
-  if (lines.length === 0) return null;
-  const max = Math.max(0, ...lines.map((l) => l.amount));
-
+function BarresEntreprises({ lignes }: { lignes: ReturnType<typeof parEntreprise> }) {
   return (
-    <Panel title="Par entreprise" description={`Affaires gagnées en ${year}.`} flush>
-      <ul className={listClass}>
-        {lines.map((line) => {
-          const mark = marks.get(line.id);
-          const material = mark?.material ?? "generique";
-          return (
-            <li
-              key={line.id}
-              className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1 px-5 py-3.5 sm:grid-cols-[1.5rem_minmax(0,15rem)_minmax(0,1fr)_auto] sm:gap-x-4 lg:px-6"
-            >
-              {mark ? <Sceau letters={mark.letters} material={mark.material} size={24} className="row-start-1" /> : <span />}
-              <span className="col-start-2 row-start-1 truncate font-medium text-fg" title={line.name}>
-                {line.name}
-              </span>
-              <span className="col-start-2 row-start-2 text-small text-muted sm:col-start-4 sm:row-start-1 sm:text-right">
-                {past && line.count === 0 ? `Rien en ${year}` : companyLine(line.count, line.amount)}
-              </span>
-              {line.amount > 0 && max > 0 && (
-                // Hachure verte de la matière (le gagné est vert), même masque que les pierres du mur ; à 12 px de haut, elle se lit
-                // encore ; filet line-strong.
-                <span
-                  aria-hidden
-                  className="relative col-start-2 row-start-3 mt-1 block h-3 min-w-1.5 overflow-hidden rounded-[2px] border border-line-strong sm:col-start-3 sm:row-start-1 sm:mt-0"
-                  style={{ width: `${(line.amount / max) * 100}%` }}
-                >
-                  {material === "generique" ? (
-                    <span className="absolute inset-0 bg-success opacity-20" />
-                  ) : (
-                    <span className="absolute inset-0 bg-success" style={materialMask(material)} />
-                  )}
-                </span>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </Panel>
+    <ul className="space-y-2.5 px-[18px] pt-2 pb-3">
+      {lignes.map((l) => (
+        <li key={l.id}>
+          <p className="flex items-baseline justify-between gap-3 text-second">
+            <span className="min-w-0 truncate font-bold text-encre">{l.nom}</span>
+            <span className="shrink-0 text-encre-2 tabular-nums">{ligneEntreprise(l.nombre, l.montant)}</span>
+          </p>
+          <span aria-hidden className="mt-1 block h-2.5 overflow-hidden rounded-full bg-carte-2">
+            {l.part > 0 && <span className="block h-full rounded-full bg-action" style={{ width: `${Math.max(3, Math.round(l.part * 100))}%` }} />}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
-const NUMBER_COLUMNS = ["Préparés", "Envoyés", "Réponses", "Devis", "Gagnés", "Perdus", "Taux de réponse", "Taux de réussite", "Montant gagné"];
-
-/** Tableau par dimension ; au téléphone, il défile dans son cadre et la première colonne reste visible. */
-function StatsTable({
-  title,
-  column,
-  rows,
-  note,
-}: {
-  title: string;
-  column: string;
-  rows: (StatRow & { label: string })[];
-  /** Précision affichée sous le tableau. */
-  note?: string;
-}) {
+function LigneGain({ g, aujourdhui, entreprise }: { g: Gain; aujourdhui: string; entreprise: string | null }) {
+  const quand = `${g.signed ? "Signé en ligne" : "Noté gagné"} le ${shortDate(g.wonAt, aujourdhui)}`;
   return (
-    <Panel title={title} flush>
-      {rows.length === 0 ? (
-        <p className="px-5 pb-3 text-small text-muted lg:px-6">Aucun brouillon sur la période.</p>
+    <Ligne
+      pastille={g.signed ? <Handshake /> : <Check />}
+      titre={g.title}
+      sousTitre={entreprise ? `${quand}, ${entreprise}` : quand}
+      chiffre={formatChf(g.amount, { round: true })}
+      sousChiffre="hors taxes"
+      href={withOrigin(`/gagne/${g.kind}/${g.id}`, "statistiques")}
+    />
+  );
+}
+
+type LigneTableau = LigneEnvoi & { nom: string };
+
+function parDimension(lignes: readonly LigneEnvoi[], dimension: string, nom: (cle: string) => string): LigneTableau[] {
+  return lignes
+    .filter((l) => l.dimension === dimension)
+    .map((l) => ({ ...l, nom: nom(l.key) }))
+    .sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
+}
+
+const COLONNES = ["Préparés", "Envoyés", "Réponses", "Devis", "Gagnés", "Perdus", "Réponses en %", "Gagnés en %", "Montant gagné"];
+
+/** Un tableau du détail : il défile dans son cadre au téléphone (jamais la page), la première colonne reste visible. */
+function Tableau({ titre, colonne, lignes, note }: { titre: string; colonne: string; lignes: LigneTableau[]; note?: string }) {
+  return (
+    <section>
+      <h3 className="px-[18px] pb-1.5 text-courant font-bold text-encre">{titre}</h3>
+      {lignes.length === 0 ? (
+        <p className="px-[18px] text-second text-encre-2">Rien sur la période.</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[48rem] text-[15px] tabular-nums">
+          <table className="w-full min-w-[46rem] text-[15px] tabular-nums">
             <thead>
-              <tr className="border-y border-line bg-surface-2 text-left align-bottom text-small whitespace-nowrap text-muted xl:whitespace-normal">
-                <th scope="col" className="sticky left-0 bg-surface-2 py-2.5 pr-3 pl-5 font-medium lg:pl-6">
-                  {column}
+              <tr className="border-y border-filet bg-carte-2 text-left text-second whitespace-nowrap text-encre-2">
+                <th scope="col" className="sticky left-0 bg-carte-2 py-2.5 pr-3 pl-[18px] font-semibold">
+                  {colonne}
                 </th>
-                {NUMBER_COLUMNS.map((label, index) => (
-                  <th
-                    key={label}
-                    scope="col"
-                    className={cn("py-2.5 text-right font-medium", index === NUMBER_COLUMNS.length - 1 ? "pr-5 pl-3 lg:pr-6" : "px-3")}
-                  >
-                    {label}
+                {COLONNES.map((c, i) => (
+                  <th key={c} scope="col" className={cn("py-2.5 text-right font-semibold", i === COLONNES.length - 1 ? "pr-[18px] pl-3" : "px-3")}>
+                    {c}
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-line">
-              {rows.map((r) => (
-                <tr key={r.key}>
-                  <th scope="row" className="sticky left-0 max-w-56 truncate bg-surface py-3 pr-3 pl-5 text-left font-medium text-fg lg:pl-6">
-                    {r.label}
+            <tbody className="divide-y divide-filet">
+              {lignes.map((l) => (
+                <tr key={l.key}>
+                  <th scope="row" className="sticky left-0 max-w-52 truncate bg-carte py-3 pr-3 pl-[18px] text-left font-semibold text-encre">
+                    {l.nom}
                   </th>
-                  <td className="px-3 py-3 text-right text-fg-2">{formatCount(r.prepared)}</td>
-                  <td className="px-3 py-3 text-right text-fg-2">{formatCount(r.sent)}</td>
-                  <td className="px-3 py-3 text-right text-fg-2">{formatCount(r.replies)}</td>
-                  <td className="px-3 py-3 text-right text-fg-2">{formatCount(r.quotes)}</td>
-                  <td className={cn("px-3 py-3 text-right", r.won > 0 ? "font-medium text-success" : "text-fg-2")}>{formatCount(r.won)}</td>
-                  <td className="px-3 py-3 text-right text-fg-2">{formatCount(r.lost)}</td>
-                  <td className="px-3 py-3 text-right whitespace-nowrap text-fg-2">{formatRate(r.replies, r.sent)}</td>
-                  <td className="px-3 py-3 text-right whitespace-nowrap text-fg-2">{formatRate(r.won, r.won + r.lost)}</td>
-                  <td className="py-3 pr-5 pl-3 text-right text-fg lg:pr-6">
-                    <Montant value={Number(r.won_amount)} tax="HT" />
-                  </td>
+                  {[l.prepared, l.sent, l.replies, l.quotes, l.won, l.lost].map((n, i) => (
+                    <td key={i} className={cn("px-3 py-3 text-right", i === 4 && n > 0 ? "font-bold text-action-texte" : "text-encre-2")}>
+                      {formatCount(n)}
+                    </td>
+                  ))}
+                  <td className="px-3 py-3 text-right whitespace-nowrap text-encre-2">{taux(l.replies, l.sent)}</td>
+                  <td className="px-3 py-3 text-right whitespace-nowrap text-encre-2">{taux(l.won, l.won + l.lost)}</td>
+                  <td className="py-3 pr-[18px] pl-3 text-right whitespace-nowrap text-encre">{formatChf(Number(l.won_amount), { round: true })}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
-      {note && <p className="border-t border-line px-5 pt-3 pb-1 text-small text-muted lg:px-6">{note}</p>}
-    </Panel>
+      {note && <p className="px-[18px] pt-2 text-second text-encre-2">{note}</p>}
+    </section>
   );
 }
 
-function TopList({ title, rows }: { title: string; rows: TopRow[] }) {
+function Classement({ titre, lignes }: { titre: string; lignes: { key: string; replies: number; won: number; won_amount: number }[] }) {
   return (
-    <Panel title={title} flush>
-      {rows.length === 0 ? (
-        <EmptyState
-          icon={<MessageSquareText aria-hidden />}
-          title="Aucune réponse notée"
-          className="py-8"
-          action={
-            <ButtonLink href="/suivi" size="sm">
-              Ouvrir le suivi
-            </ButtonLink>
-          }
-        >
-          Notez les réponses reçues dans le suivi pour voir qui répond le plus.
-        </EmptyState>
+    <section>
+      <h3 className="px-[18px] pb-1 text-courant font-bold text-encre">{titre}</h3>
+      {lignes.length === 0 ? (
+        <EtatVide icone={MessageSquareText} titre="Aucune réponse notée" className="pt-3">
+          Notez les réponses reçues dans le suivi des devis pour voir qui répond le plus.
+        </EtatVide>
       ) : (
-        <ol className={listClass}>
-          {rows.map((r, i) => (
-            <li key={r.key} className="flex items-center justify-between gap-4 px-5 py-3 lg:px-6">
-              <div className="flex min-w-0 items-center gap-3">
-                <span className="w-5 shrink-0 text-right text-small text-muted tabular-nums">{i + 1}</span>
-                <p className="truncate font-medium text-fg">{r.key}</p>
-              </div>
-              <div className="shrink-0 text-right">
-                <p className="text-small text-fg-2 tabular-nums">
-                  {plural(r.won, "gagnée", "gagnées")}, {plural(r.replies, "réponse", "réponses")}
-                </p>
-                {r.won_amount > 0 && <Montant value={Number(r.won_amount)} tax="HT" size="s" className="block text-muted" />}
-              </div>
+        <ol>
+          {lignes.map((l, i) => (
+            <li key={l.key} className="flex items-center justify-between gap-3 px-[18px] py-2.5">
+              <span className="flex min-w-0 items-center gap-3">
+                <span className="w-6 shrink-0 text-right text-second font-semibold text-encre-2 tabular-nums">{i + 1}</span>
+                <span className="truncate text-courant font-semibold text-encre">{l.key}</span>
+              </span>
+              <span className="shrink-0 text-right text-second text-encre-2 tabular-nums">
+                {`${formatCount(l.won)} ${l.won > 1 ? "gagnées" : "gagnée"}, ${formatCount(l.replies)} ${l.replies > 1 ? "réponses" : "réponse"}`}
+              </span>
             </li>
           ))}
         </ol>
       )}
-    </Panel>
+    </section>
   );
 }
