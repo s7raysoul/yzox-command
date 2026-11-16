@@ -63,3 +63,22 @@ test("après l'enregistrement de la fiche : retour sur la page de l'entreprise, 
   assert.equal(messageApresEnregistrement({}, null), null);
   assert.equal(messageApresEnregistrement({ reprises: "3", lettres: "2" }, "Fiche enregistrée. 3 informations reprises dans 2 lettres en préparation."), "Fiche enregistrée. 3 informations reprises dans 2 lettres en préparation.");
 });
+
+test("« Annuler » sur la fiche d'une entreprise : jamais un lien vers la page déjà ouverte, un vrai retour à l'enregistré", () => {
+  const fiche = { id: "abc", name: "Essai", cfc_codes: ["271"], cantons: ["VD"], project_sizes: [], communes: [] } as unknown as Tables<"companies">;
+  const page = renderToString(createElement(CompanyForm, { company: fiche, action: async () => ({}), submitLabel: "Enregistrer la fiche" }));
+  // Un bouton, inactif tant que rien n'a changé ; aucun lien « Annuler » (vers /entreprises/abc, il garderait la saisie).
+  const bouton = page.match(/<button[^>]*data-annuler-fiche[^>]*>([^<]*)<\/button>/);
+  assert.ok(bouton, "un bouton « Annuler les changements »");
+  assert.equal(bouton[1], "Annuler les changements");
+  assert.match(bouton[0], / disabled=""/);
+  assert.match(bouton[0], /type="button"/);
+  assert.doesNotMatch(page, /<a [^>]*>Annuler<\/a>/);
+  // L'annulation remonte le formulaire avec une nouvelle clé : champs, cases, compteur des métiers, blocs et erreur repartent
+  // de ce qui est enregistré.
+  const source = readFileSync(join(process.cwd(), "src/app/(app)/(coque)/entreprises/company-form.tsx"), "utf8");
+  assert.match(source, /<FormulaireFiche key=\{cle\} \{\.\.\.props\} annule=\{cle > 0\} onAnnuler=\{\(\) => setCle\(\(k\) => k \+ 1\)\} \/>/);
+  // À la création, rien n'est encore enregistré : « Annuler » quitte vers la liste.
+  const creation = renderToString(createElement(CompanyForm, { action: async () => ({}), submitLabel: "Ajouter" }));
+  assert.match(creation, /<a [^>]*href="\/entreprises"[^>]*>Annuler<\/a>/);
+});

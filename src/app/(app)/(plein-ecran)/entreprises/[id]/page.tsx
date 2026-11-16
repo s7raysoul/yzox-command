@@ -177,7 +177,7 @@ export default async function EditCompanyPage({
         </Carte>
 
         <h2 className="px-2 pt-3 text-titre-carte font-bold">La fiche</h2>
-        <CompanyForm company={company} action={updateCompany.bind(null, company.id)} submitLabel="Enregistrer la fiche" carteHref={carteHref} annulerHref={`/entreprises/${company.id}`} />
+        <CompanyForm company={company} action={updateCompany.bind(null, company.id)} submitLabel="Enregistrer la fiche" carteHref={carteHref} />
 
         <h2 className="px-2 pt-5 text-titre-carte font-bold">Envoi, page des clients, documents</h2>
         <Repli id="envoi" titre="Envoi des e-mails" apercu={mailSummary ? (mailSummary.verified_at ? "Vérifié" : "Pas vérifié") : "À régler"}>

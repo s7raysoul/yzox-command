@@ -22,21 +22,35 @@ type Company = Tables<"companies">;
  * présentation, lettres, renseignements administratifs, réglages des devis. « Enregistrer » reste collé en bas de l'écran.
  * Les ancres (#metiers, #zone, #administratif…) ouvrent leur bloc (OuvrirAncre, posé par la page).
  */
-export function CompanyForm({
-  company,
-  action,
-  submitLabel,
-  carteHref,
-  annulerHref = "/entreprises",
-}: {
+type CompanyFormProps = {
   company?: Company;
   action: (state: CompanyFormState, formData: FormData) => Promise<CompanyFormState>;
   submitLabel: string;
   /** La carte de l'entreprise (fiche existante) : ses coordonnées se changent là, un lien y mène. */
   carteHref?: string;
+  /** Création : « Annuler » quitte vers cette adresse (rien n'est encore enregistré). */
   annulerHref?: string;
-}) {
+};
+
+export function CompanyForm(props: CompanyFormProps) {
+  // « Annuler les changements » : le formulaire repart de zéro (nouvelle clé) avec ce qui est enregistré, cases, compteur des
+  // métiers, blocs repliés et message d'erreur compris. Rien n'est envoyé.
+  const [cle, setCle] = useState(0);
+  return <FormulaireFiche key={cle} {...props} annule={cle > 0} onAnnuler={() => setCle((k) => k + 1)} />;
+}
+
+function FormulaireFiche({
+  company,
+  action,
+  submitLabel,
+  carteHref,
+  annulerHref = "/entreprises",
+  annule,
+  onAnnuler,
+}: CompanyFormProps & { annule: boolean; onAnnuler: () => void }) {
   const [state, formAction, pending] = useActionState(action, {});
+  // Quelque chose a changé depuis l'ouverture (ou la dernière annulation) : « Annuler les changements » devient possible.
+  const [modifie, setModifie] = useState(false);
   const creation = !company;
   const cantons = company?.cantons ?? CANTONS.map((c) => c.code);
   const sizes = company?.project_sizes ?? PROJECT_SIZES.map((s) => s.code);
@@ -58,6 +72,7 @@ export function CompanyForm({
         const formData = new FormData(e.currentTarget);
         startTransition(() => formAction(formData));
       }}
+      onChange={() => setModifie(true)}
       className="flex min-w-0 flex-col gap-3"
     >
       {/* Les coordonnées (raison sociale, adresse, téléphone, e-mail, qui signe) sont sur la carte de l'entreprise : la fiche ne
@@ -252,10 +267,30 @@ export function CompanyForm({
       {/* Collée en bas de l'écran tant que la fiche défile : on enregistre d'où l'on est. */}
       <div className="sticky bottom-0 z-10 -mx-3 mt-1 border-t border-filet bg-fond/95 px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-sm">
         {state.error && !pending && <Avis ton="erreur" className="mb-3">{state.error}</Avis>}
+        {/* Dit dans la barre elle-même (jamais caché par un message en bas de l'écran), jusqu'au prochain changement. */}
+        {annule && !modifie && (
+          <Avis ton="neutre" className="mb-3">
+            Changements annulés : la fiche est revenue à ce qui est enregistré.
+          </Avis>
+        )}
         <div className="flex items-center gap-2.5">
-          <Link href={annulerHref} className="flex min-h-12 shrink-0 items-center rounded-full px-4 text-courant font-bold text-action-texte hover:bg-carte-2">
-            Annuler
-          </Link>
+          {creation ? (
+            <Link href={annulerHref} className="flex min-h-12 shrink-0 items-center rounded-full px-4 text-courant font-bold text-action-texte hover:bg-carte-2">
+              Annuler
+            </Link>
+          ) : (
+            // Fiche existante : on reste sur la page, la fiche revient à ce qui est enregistré (jamais un lien vers la page déjà ouverte,
+            // qui garderait la saisie).
+            <button
+              type="button"
+              data-annuler-fiche
+              disabled={!modifie || pending}
+              onClick={onAnnuler}
+              className="flex min-h-12 shrink-0 items-center rounded-full px-4 text-left text-courant leading-tight font-bold text-action-texte hover:bg-carte-2 disabled:cursor-not-allowed disabled:text-encre-3 disabled:hover:bg-transparent"
+            >
+              Annuler les changements
+            </button>
+          )}
           <Bouton type="submit" enCours={pending} className="flex-1 sm:flex-none">
             {pending ? "Enregistrement…" : submitLabel}
           </Bouton>
