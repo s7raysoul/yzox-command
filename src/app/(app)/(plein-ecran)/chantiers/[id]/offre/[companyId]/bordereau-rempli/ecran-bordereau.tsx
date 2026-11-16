@@ -1,11 +1,11 @@
 "use client";
 
-import { Check, Download, FileSpreadsheet, FileText, Lock, PenLine, X } from "lucide-react";
+import { Check, Download, FileSpreadsheet, Lock, PenLine, RotateCw, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import type { ApercuLu } from "@/estimates/bordereau-serveur";
-import type { FeuilleApercu, PosteApercu, PrevisionCase, PrevisionFeuille } from "@/estimates/apercu";
+import type { ApercuLu, EtatDuBordereau } from "@/estimates/bordereau-serveur";
+import type { FeuilleApercu, PosteApercu, PrevisionCase, PrevisionFeuille, ReponseGardee } from "@/estimates/apercu";
 import type { BordereauRempli } from "@/estimates/remplir";
 import { formatAmount, formatQuantity } from "@/estimates/numbers";
 import { BarreActions } from "@/kit/barre-actions";
@@ -14,8 +14,7 @@ import { Carte } from "@/kit/carte";
 import { cn } from "@/kit/cn";
 import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
 import { useMessage } from "@/kit/message";
-import { Pastille } from "@/kit/pastille";
-import { confirmerFeuille } from "@/app/(app)/_bordereau/actions";
+import { confirmerFeuille, relancerLeChiffrage } from "@/app/(app)/_bordereau/actions";
 
 // « Voici où iront vos prix » (lot 4, étape 11), d'après la maquette corrigée (captures 40 à 46) : une feuille à la fois, la
 // colonne qui recevra les prix, un extrait du fichier tel qu'il est (en-têtes, sous-ligne, premiers postes, premier poste de
@@ -24,7 +23,10 @@ import { confirmerFeuille } from "@/app/(app)/_bordereau/actions";
 // chaque feuille a sa réponse : le compte rendu, puis « Télécharger le fichier ». Rien n'est calculé ici : tout vient des
 // actions du développeur (aperçu, prévision, réponses, compte rendu, route du fichier).
 
-type CompteRendu = Omit<BordereauRempli, "fichier"> & { lu: string };
+type CompteRendu = Omit<BordereauRempli, "fichier"> & { lu: string; chiffrage: EtatDuBordereau; avertissement: string | null };
+
+/** Une feuille qui demande une réponse, telle que le compte rendu la nomme (la lettre de sa colonne quand l'aperçu est lu). */
+type FeuilleNommee = { rang: number; nom: string; lettre: string | null };
 
 type Base = { projectId: string; companyId: string; offreHref: string; lieu: string; deposee: boolean };
 export type DonneesBordereau = Base &
@@ -34,23 +36,21 @@ export type DonneesBordereau = Base &
         sorte: "apercu";
         estimateId: string;
         travail: string;
-        lu: ApercuLu;
+        /** L'aperçu ; null quand la page n'a lu que le compte rendu (chaque feuille a sa réponse : un seul appel). */
+        lu: ApercuLu | null;
         compteRendu: CompteRendu | { error: string } | null;
+        /** Les réponses gardées et les feuilles qui en demandent une (de l'aperçu, ou de la confirmation gardée). */
+        reponses: ReponseGardee[];
+        feuillesNommees: FeuilleNommee[];
         feuilleDemandee: number | null;
       }
   );
-
-/** Ce que la prochaine version de l'aperçu peut ajouter (le développeur ajoute des champs, sans changer les signatures). */
-type ApercuPlus = ApercuLu & { serie?: { texte?: string | null } | null; avertissement?: string | null };
 
 const PHRASE_EXCEL = "Ouvrez-le dans Excel sur l'ordinateur, relisez, enregistrez, puis déposez : les totaux se recalculent à l'ouverture.";
 
 /** La réponse gardée, dite pour une offre déposée (elle ne se change plus). */
 const texteReponse = (r: "oui" | "non") =>
   r === "oui" ? "Oui, c'est la bonne colonne. Offre déposée : la réponse ne se change plus." : "Non : rien n'y est écrit. Offre déposée : la réponse ne se change plus.";
-
-/** La ligne d'une case (« E12 » → 12). */
-const ligneDe = (c: string | null | undefined) => (c ? Number(c.replace(/^[A-Z]+/i, "")) || null : null);
 
 /** La désignation courte du téléphone : coupée à un mot, jamais au milieu. */
 function court(t: string, n = 38) {
@@ -100,13 +100,15 @@ function FeuilleDeTravail({ href, pour }: { href: string; pour?: string }) {
 }
 
 function Apercu({ d }: { d: Extract<DonneesBordereau, { sorte: "apercu" }> }) {
-  const lu = d.lu as ApercuPlus;
+  // Chaque feuille a sa réponse : la page n'a lu que le compte rendu.
+  if (!d.lu) return <EcranCompteRendu d={d} />;
+  const lu = d.lu;
   const feuilles = aConfirmer(lu);
   const reponseDe = (rang: number) => lu.reponses.find((r) => r.rang === rang) ?? null;
   const sans = feuilles.filter((f) => !reponseDe(f.rang));
   const demandee = d.feuilleDemandee ? feuilles.find((f) => f.rang === d.feuilleDemandee) : undefined;
   // Ce qui vaut pour tout le fichier (lecture coupée, autre série chiffrée…), dit en tête.
-  const avertissements = [lu.serie?.texte ?? null, lu.avertissement ?? null, lu.prevision.raison, ...lu.apercu.douteux].filter((t): t is string => Boolean(t?.trim()));
+  const avertissements = [lu.avertissement, lu.prevision.raison, ...lu.apercu.douteux].filter((t): t is string => Boolean(t?.trim()));
   const unique = [...new Set(avertissements)];
   // Rien ne se remplit : la raison de l'action (ou de la feuille), et la feuille de travail sous son vrai nom.
   if (!lu.apercu.remplissable || feuilles.length === 0) {
@@ -126,12 +128,9 @@ function Apercu({ d }: { d: Extract<DonneesBordereau, { sorte: "apercu" }> }) {
       </div>
     );
   }
-  const courante = demandee ?? sans[0] ?? null;
-  return courante ? (
-    <EcranFeuille d={d} lu={lu} feuille={courante} feuilles={feuilles} avertissements={unique} />
-  ) : (
-    <EcranCompteRendu d={d} lu={lu} feuilles={feuilles} avertissements={unique} />
-  );
+  // Une offre déposée : sans feuille demandée, le compte rendu en lecture seule (même si une feuille n'avait pas de réponse).
+  const courante = demandee ?? (d.deposee ? null : (sans[0] ?? null));
+  return courante ? <EcranFeuille d={d} lu={lu} feuille={courante} feuilles={feuilles} avertissements={unique} /> : <EcranCompteRendu d={d} />;
 }
 
 // ——— Une feuille ———
@@ -142,12 +141,12 @@ type Ligne = { sorte: "poste"; poste: PosteApercu; ligne: number | null } | { so
 function lignesDeLExtrait(f: FeuilleApercu): Ligne[] {
   const vus = new Map<string, PosteApercu>();
   for (const p of [...f.premiers, ...f.chapitres, ...f.derniers]) vus.set(`${p.case ?? ""}|${p.numero ?? ""}|${p.designation}`, p);
-  const postes = [...vus.values()].sort((a, b) => (ligneDe(a.case) ?? 0) - (ligneDe(b.case) ?? 0));
+  const postes = [...vus.values()].sort((a, b) => a.ligne - b.ligne);
   const out: Ligne[] = [];
   let avant: number | null = null;
   for (const p of postes) {
-    const ligne = ligneDe(p.case);
-    if (avant !== null && ligne !== null && ligne - avant > 1 + (p.chapitre ? 1 : 0)) out.push({ sorte: "saut", n: null });
+    const ligne = p.ligne;
+    if (avant !== null && ligne - avant > 1 + (p.chapitre ? 1 : 0)) out.push({ sorte: "saut", n: null });
     if (p.chapitre) out.push({ sorte: "chapitre", titre: p.chapitre, ligne: null });
     out.push({ sorte: "poste", poste: p, ligne });
     avant = ligne;
@@ -340,7 +339,7 @@ function EcranFeuille({
   avertissements,
 }: {
   d: Extract<DonneesBordereau, { sorte: "apercu" }>;
-  lu: ApercuPlus;
+  lu: ApercuLu;
   feuille: FeuilleApercu;
   feuilles: FeuilleApercu[];
   avertissements: string[];
@@ -377,7 +376,9 @@ function EcranFeuille({
       }
       // « Non » : l'écran qui le dit (pas une impasse) quand d'autres feuilles attendent ; la dernière : droit au compte rendu,
       // qui le redit (« Vous avez répondu non : rien n'y est écrit »).
+      // L'adresse de la feuille d'abord (?feuille=) : au rechargement, c'est elle qui revient, avec sa réponse.
       if (r === "non" && suivante(f.rang)) {
+        router.replace(`${ici}?feuille=${f.rang}`);
         setNon(f.rang);
         router.refresh();
         return;
@@ -419,15 +420,27 @@ function EcranFeuille({
     );
   }
 
-  const boutons = d.deposee ? null : (
-    <div className="flex w-full flex-col gap-2">
-      <Bouton large icone={Check} onClick={() => repondre("oui")} enCours={pending}>
-        Oui, c&apos;est la bonne colonne
-      </Bouton>
-      <Bouton large variante="secondaire" icone={X} onClick={() => repondre("non")} disabled={pending}>
-        Non, ce n&apos;est pas ça
-      </Bouton>
-    </div>
+  // Ce qui se dit pour toute la feuille (prévision du développeur) : « Répondez non pour cette feuille : sa colonne contient des
+  // unités. », « Vous avez répondu non : rien n'y sera écrit. » ; quand la réponse conseillée est « non », c'est lui le principal.
+  const phrase = prevision?.phrase ?? null;
+  const nonConseille = Boolean(phrase && /^Répondez non/.test(phrase));
+  const oui = (
+    <Bouton key="oui" large variante={nonConseille ? "secondaire" : "principal"} icone={Check} onClick={() => repondre("oui")} enCours={pending && !nonConseille} disabled={pending && nonConseille}>
+      Oui, c&apos;est la bonne colonne
+    </Bouton>
+  );
+  const nonBouton = (
+    <Bouton key="non" large variante={nonConseille ? "principal" : "secondaire"} icone={X} onClick={() => repondre("non")} enCours={pending && nonConseille} disabled={pending && !nonConseille}>
+      Non, ce n&apos;est pas ça
+    </Bouton>
+  );
+  const boutons = d.deposee ? null : <div className="flex w-full flex-col gap-2">{nonConseille ? [nonBouton, oui] : [oui, nonBouton]}</div>;
+  // Déjà répondue : la suite (feuille sans réponse, ou le compte rendu), sans répondre de nouveau.
+  const apres = reponse ? suivante(f.rang) : null;
+  const continuer = reponse && !d.deposee && (
+    <Link href={apres ? `${ici}?feuille=${apres.rang}` : ici} className="inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
+      {apres ? "Garder ma réponse et passer à la feuille suivante" : "Garder ma réponse et voir le compte rendu"}
+    </Link>
   );
   const compte = prevision ? [prevision.recevront === 0 ? "aucune case ne recevra de prix" : `${prevision.recevront} ${prevision.recevront > 1 ? "cases recevront" : "case recevra"} un prix`, prevision.resterontVides === 0 ? "aucune ne restera vide" : `${prevision.resterontVides} ${prevision.resterontVides > 1 ? "resteront vides" : "restera vide"}`, prevision.dejaRemplies > 0 ? `${prevision.dejaRemplies} déjà ${prevision.dejaRemplies > 1 ? "remplies restent telles quelles" : "remplie reste telle quelle"}` : null].filter(Boolean).join(", ") : null;
   const montants = f.montants === "formules" ? "les montants se recalculent dans Excel" : f.montants === "sans_formule" ? "le fichier ne calcule pas les montants" : f.montants === "sans_colonne" ? "pas de colonne de montant" : null;
@@ -459,6 +472,8 @@ function EcranFeuille({
             </span>
             {`Feuille ${rang + 1} sur ${feuilles.length} · « ${f.nom} »`}
           </div>
+          {/* La phrase de la feuille, en tête : avant la colonne proposée, quand elle dit de répondre non. */}
+          {phrase && <p className="mx-3 mb-3 rounded-tuile bg-presse-fond px-4 py-3 text-courant font-semibold text-presse">{phrase}</p>}
           {f.prix && (
             <div className="mx-3 mb-3 flex items-start gap-3 rounded-tuile bg-action-douce px-3 py-3">
               <span className="flex size-11 shrink-0 items-center justify-center rounded-tuile bg-action text-[22px] font-extrabold text-sur-action">{f.prix.lettre}</span>
@@ -474,7 +489,6 @@ function EcranFeuille({
                   )}
                   {montants ? ` · ${montants}` : ""}
                 </p>
-                {reponse?.reponse === "non" && <p className="mt-1 text-second font-semibold text-presse">Vous avez répondu non : rien n&apos;y sera écrit.</p>}
               </div>
             </div>
           )}
@@ -494,6 +508,7 @@ function EcranFeuille({
               </Link>
             )}
             <div className="mt-3">{boutons}</div>
+            {continuer}
             {!d.deposee && <p className="mt-2 text-center text-second text-encre-2">Rien n&apos;est écrit avant votre oui.</p>}
             <p className="mt-2 border-t border-filet pt-2 text-second text-encre-2">{lu.prixApresLeOui}</p>
           </section>
@@ -505,6 +520,7 @@ function EcranFeuille({
                 Voir le compte rendu
               </Link>
             )}
+            {continuer}
             <p className="pt-1 text-second text-encre-2">{lu.prixApresLeOui}</p>
           </div>
         </div>
@@ -516,24 +532,17 @@ function EcranFeuille({
 
 // ——— Le compte rendu ———
 
-function EcranCompteRendu({
-  d,
-  lu,
-  feuilles,
-  avertissements,
-}: {
-  d: Extract<DonneesBordereau, { sorte: "apercu" }>;
-  lu: ApercuPlus;
-  feuilles: FeuilleApercu[];
-  avertissements: string[];
-}) {
+function EcranCompteRendu({ d }: { d: Extract<DonneesBordereau, { sorte: "apercu" }> }) {
   const router = useRouter();
   const montrer = useMessage();
   const [pending, startTransition] = useTransition();
   const [refus, setRefus] = useState<string | null>(null);
   const ici = `/chantiers/${d.projectId}/offre/${d.companyId}/bordereau-rempli`;
   const cr = d.compteRendu;
-  const nonLues = lu.apercu.feuilles.filter((x) => !(x.lue && x.remplissable));
+  const feuilles = d.feuillesNommees;
+  const reponseDe = (rang: number) => d.reponses.find((x) => x.rang === rang) ?? null;
+  // Une feuille à « non » : la feuille de travail est proposée (sous son vrai nom, jamais comme le fichier à remettre).
+  const unNon = feuilles.some((f) => reponseDe(f.rang)?.reponse === "non");
 
   function telecharger(c: CompteRendu) {
     setRefus(null);
@@ -565,12 +574,20 @@ function EcranCompteRendu({
   const reponses = (
     <Carte titre="Vos réponses" className="[&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
       {feuilles.map((f) => {
-        const r = lu.reponses.find((x) => x.rang === f.rang);
+        const r = reponseDe(f.rang);
         return (
           <div key={f.rang} data-ligne className="flex items-center gap-3 px-[18px] py-2">
             <div className="min-w-0 flex-1">
               <p className="text-courant font-semibold">{`« ${f.nom} »`}</p>
-              <p className="text-second text-encre-2">{r?.reponse === "oui" ? `Oui : colonne ${f.prix?.lettre ?? ""}` : r?.reponse === "non" ? "Non : rien n'y sera écrit" : "Sans réponse"}</p>
+              <p className="text-second text-encre-2">
+                {r?.reponse === "oui"
+                  ? `Oui${f.lettre ? ` : colonne ${f.lettre}` : ""}`
+                  : r?.reponse === "non"
+                    ? "Non : rien n'y sera écrit"
+                    : d.deposee
+                      ? "Cette feuille n'avait pas de réponse au moment du dépôt."
+                      : "Sans réponse"}
+              </p>
             </div>
             {!d.deposee && (
               <Link href={`${ici}?feuille=${f.rang}`} className="inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
@@ -587,14 +604,47 @@ function EcranCompteRendu({
     return (
       <div className="px-5 pt-2.5 lg:max-w-3xl">
         <h1 className="text-titre">Le compte rendu</h1>
-        <p className="mt-2 rounded-tuile bg-presse-fond px-4 py-3 text-courant font-semibold text-presse">{cr && "error" in cr ? cr.error : "Le compte rendu n'a pas pu être lu : rechargez la page."}</p>
+        {d.deposee && <Depose />}
+        <p className="mt-2 rounded-tuile bg-presse-fond px-4 py-3 text-courant font-semibold text-presse">
+          {cr && "error" in cr ? cr.error : d.deposee ? "Le compte rendu n'est pas complet : une feuille n'avait pas de réponse au moment du dépôt." : "Le compte rendu n'a pas pu être lu : rechargez la page."}
+        </p>
         <div className="mt-3">{reponses}</div>
         <FeuilleDeTravail href={d.travail} />
       </div>
     );
   }
+  // Le chiffrage est celui d'une autre série que la retenue (le développeur : chiffrage.autreSerie) : la route refuserait le
+  // fichier. Ni « Le bordereau est rempli » ni « Télécharger » : ce qui bloque, et le geste qui débloque.
+  if (cr.chiffrage.autreSerie) {
+    const phrases = [cr.chiffrage.autreSerie, cr.chiffrage.dernierEchec].filter((t): t is string => Boolean(t?.trim()));
+    return (
+      <div className="px-5 pt-2.5 lg:max-w-3xl">
+        <h1 className="text-titre">Le fichier ne sera pas rempli</h1>
+        <p className="mt-1 text-second text-encre-2 [overflow-wrap:anywhere]">{`${cr.nom} · ${d.lieu}`}</p>
+        {d.deposee && <Depose />}
+        <div className="mt-3 flex flex-col gap-2">
+          {phrases.map((t) => (
+            <p key={t} className="rounded-tuile bg-presse-fond px-4 py-3 text-courant font-semibold text-presse">
+              {t}
+            </p>
+          ))}
+        </div>
+        {cr.chiffrage.serieRetenue && <p className="mt-2 px-1 text-second text-encre-2">{`Série retenue : « ${cr.chiffrage.serieRetenue.nom} »${cr.chiffrage.serieChiffree ? ` · chiffrée : « ${cr.chiffrage.serieChiffree.nom} »` : ""}.`}</p>}
+        {!d.deposee && <RelancerIci projectId={d.projectId} companyId={d.companyId} />}
+        <Link href={d.offreHref} className="mt-1 inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
+          Revenir à l&apos;offre
+        </Link>
+        <div className="mt-3">{reponses}</div>
+        {unNon && <FeuilleDeTravail href={d.travail} pour="Pour les feuilles où vous avez répondu non : tous vos prix, poste par poste, à reporter vous-même." />}
+      </div>
+    );
+  }
   const aVerifier = cr.mis.filter((m) => m.aVerifier);
   const rien = cr.mis.length === 0;
+  // Ce qui vaut pour tout le fichier : le dernier échec (le tableau montré est l'ancien), dit une seule fois.
+  const avertissements = [cr.avertissement].filter((t): t is string => Boolean(t?.trim()));
+  // Les feuilles dont la colonne du prix contient des unités, si le compte rendu ne les nomme pas déjà.
+  const aUnites = (cr.colonnesAUnites ?? []).filter((c) => !cr.feuilles.some((t) => t.includes(`« ${c.feuille} »`)));
   const pos = (x: { position: string | null; designation: string }) => [x.position, x.designation].filter(Boolean).join(" · ");
   const telechargement = rien ? null : (
     <div className="flex w-full flex-col gap-1">
@@ -609,6 +659,7 @@ function EcranCompteRendu({
       <div className="px-5 pt-2.5">
         <h1 className="text-titre">{rien ? "Rien n'est rempli" : "Le bordereau est rempli"}</h1>
         <p className="mt-1 text-second text-encre-2 [overflow-wrap:anywhere]">{`${cr.nom} · ${d.lieu}`}</p>
+        {d.deposee && <Depose />}
       </div>
       {avertissements.map((a) => (
         <p key={a} className="mx-3 mt-3 rounded-tuile bg-presse-fond px-4 py-3 text-courant font-semibold text-presse lg:mx-5">
@@ -623,12 +674,16 @@ function EcranCompteRendu({
             <Nombre n={aVerifier.length} t="à vérifier" ton={aVerifier.length > 0 ? "presse" : "neutre"} />
           </section>
           {rien ? (
-            <>
-              <p className="rounded-tuile bg-presse-fond px-4 py-3 text-courant font-semibold text-presse">{cr.raison ?? "Aucun prix n'a pu être mis."}</p>
-              <FeuilleDeTravail href={d.travail} />
-            </>
+            <p className="rounded-tuile bg-presse-fond px-4 py-3 text-courant font-semibold text-presse">{cr.raison ?? "Aucun prix n'a pu être mis."}</p>
           ) : (
             <p className="rounded-tuile bg-action-douce px-4 py-3 text-courant text-action-texte">{PHRASE_EXCEL}</p>
+          )}
+          {/* Rien de rempli, ou une feuille à « non » : la feuille de travail, sous son vrai nom. */}
+          {(rien || unNon) && (
+            <FeuilleDeTravail
+              href={d.travail}
+              pour={rien ? undefined : "Pour les feuilles où vous avez répondu non : tous vos prix, poste par poste, à reporter vous-même. Ce n'est pas le fichier à remettre."}
+            />
           )}
           <Liste titre="À vérifier" ton="presse" lignes={aVerifier.map((m) => ({ cle: `${m.feuille}${m.case}`, t: pos(m), s: `${m.feuille} ${m.case} · ${formatAmount(m.prix)} · ${m.aVerifier ?? ""}` }))} />
           <Liste titre="Cases laissées vides" lignes={cr.vides.map((v, i) => ({ cle: `v${i}`, t: pos(v), s: `${v.feuille}${v.case ? ` ${v.case}` : ""} · ${v.raison}` }))} />
@@ -636,7 +691,10 @@ function EcranCompteRendu({
           <Liste titre="Lignes de total" lignes={cr.lignesDeTotal.map((v, i) => ({ cle: `t${i}`, t: pos(v), s: `${v.feuille}${v.case ? ` ${v.case}` : ""} · ${v.raison}` }))} />
           <Liste
             titre="Feuilles non remplies"
-            lignes={cr.feuilles.map((t, i) => ({ cle: `f${i}`, t, s: "Rien n'y est écrit." }))}
+            lignes={[
+              ...cr.feuilles.map((t, i) => ({ cle: `f${i}`, t, s: "Rien n'y est écrit." })),
+              ...aUnites.map((c) => ({ cle: `u${c.feuille}`, t: `« ${c.feuille} » : sa colonne du prix contient des unités (« ${c.texte} » en ${c.case}).`, s: "Rien n'y est écrit." })),
+            ]}
           />
           {cr.mis.length > 0 && (
             <details className="group rounded-carte bg-carte shadow-carte">
@@ -675,21 +733,49 @@ function EcranCompteRendu({
           )}
           {telechargement && <section className="hidden rounded-carte bg-carte p-4 shadow-carte lg:block">{telechargement}</section>}
           {reponses}
-          {nonLues.length > 0 && (
-            <p className="flex items-start gap-2 px-1 text-second text-encre-2">
-              <FileText aria-hidden className="mt-0.5 size-4 shrink-0" />
-              {`${nonLues.length > 1 ? "Feuilles" : "Feuille"} sans prix : ${nonLues.map((x) => `« ${x.nom} »`).join(", ")}.`}
-            </p>
-          )}
-          {d.deposee && (
-            <Pastille ton="neutre" icone={Lock}>
-              Offre déposée : lecture seule
-            </Pastille>
-          )}
         </div>
       </div>
       {telechargement && <BarreActions className="lg:hidden" principal={telechargement} />}
     </div>
+  );
+}
+
+/** L'offre déposée : tout se lit seulement. */
+function Depose() {
+  return (
+    <p className="mt-3 flex items-center gap-2 rounded-tuile bg-carte-2 px-4 py-3 text-courant">
+      <Lock aria-hidden className="size-5 shrink-0 stroke-2" />
+      Offre déposée : le bordereau se lit seulement.
+    </p>
+  );
+}
+
+/** « Relancer le chiffrage » sur la série retenue (relancerLeChiffrage du développeur) : son refus dit tel quel. */
+function RelancerIci({ projectId, companyId }: { projectId: string; companyId: string }) {
+  const router = useRouter();
+  const montrer = useMessage();
+  const [pending, startTransition] = useTransition();
+  return (
+    <Bouton
+      large
+      className="mt-3"
+      icone={RotateCw}
+      enCours={pending}
+      onClick={() =>
+        startTransition(async () => {
+          let r;
+          try {
+            r = await relancerLeChiffrage(projectId, companyId);
+          } catch {
+            r = { error: "Pas de réseau : le chiffrage n'a pas été relancé. Réessayez." };
+          }
+          montrer(r.error ?? r.message ?? "Le chiffrage est relancé.", r.error ? { duree: 8000 } : undefined);
+          router.refresh();
+        })
+      }
+    >
+      Relancer le chiffrage
+    </Bouton>
   );
 }
 

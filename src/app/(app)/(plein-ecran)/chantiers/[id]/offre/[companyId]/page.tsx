@@ -19,7 +19,7 @@ import { lireLettresEtOffres } from "@/lettres/lecture";
 import { deNom } from "@/lettres/mots";
 import { nomRetour, retourSur } from "@/lettres/retour";
 import { postesVus, resumeBordereau } from "@/offres/bordereau";
-import { etatDuChiffrage, texteDuChiffrage } from "@/estimates/reservation";
+import { etatDuChiffrage, lireDelaiDuChiffrage, texteDuChiffrage } from "@/estimates/reservation";
 import { DossierFiche } from "@/app/(app)/(coque)/projets/[id]/dossier-fiche";
 import { DossierUpload } from "@/app/(app)/(coque)/projets/[id]/dossier-upload";
 import { EstimateTable, type EstimateRow } from "@/app/(app)/(coque)/projets/[id]/estimate-table";
@@ -97,7 +97,7 @@ export default async function OffrePage({ params, searchParams }: Params) {
   const today = todayZurich();
   const court = nomCourt({ name: company.name, short_name: company.short_name });
   const remiseJour = project.offer_deadline ? todayZurich(new Date(project.offer_deadline)) : null;
-  const [lignes, { data: dossier }, { data: estimations }, attestationsLues, { data: references }, reglage, { data: series }] = await Promise.all([
+  const [lignes, { data: dossier }, { data: estimations }, attestationsLues, { data: references }, reglage, { data: series }, delaiLu] = await Promise.all([
     lireLettresEtOffres(supabase, [companyId]),
     supabase.from("tender_dossiers").select("*").eq("project_id", id).maybeSingle(),
     supabase.from("estimates").select("*").eq("project_id", id).eq("company_id", companyId).order("updated_at", { ascending: false }).limit(1),
@@ -106,7 +106,12 @@ export default async function OffrePage({ params, searchParams }: Params) {
     draft ? mailSettingsSummary(company.id) : null,
     // Les séries de prix gardées (dossier_series), pour « Choisir la série » : lecture de l'équipe (RLS).
     supabase.from("dossier_series").select("id, name, lisible, remplissable, raison, choisie, deposee_le").eq("project_id", id).order("deposee_le", { ascending: false }),
+    // Le délai après lequel un chiffrage « en cours » est tenu pour bloqué : celui de la base (chiffrage_delai).
+    lireDelaiDuChiffrage(supabase),
   ]);
+  // Jamais nul : sans délai, un chiffrage bloqué serait dit « en cours » pour toujours. Lecture manquée : 15 minutes, la valeur
+  // de la base (chiffrage_delai, migration 20261116220000).
+  const delaiDuChiffrage = delaiLu ?? 15 * 60_000;
   // Les passages à compléter de la lettre d'accompagnement (G9), lus par la base (draft_holes), tant que l'offre est ouverte.
   const ouverte = draft && (draft.status === "brouillon" || draft.status === "pret") && !draft.depose_le;
   const { data: trousLus } = ouverte ? await supabase.rpc("draft_holes", { p_draft: draft.id }) : { data: null };
@@ -182,8 +187,8 @@ export default async function OffrePage({ params, searchParams }: Params) {
           resume: resumeBordereau(postes, estimation.total),
           sansPrix: postes.filter((p) => p.unitPrice === null).slice(0, 30),
           lu: estimation.updated_at,
-          etat: etatDuChiffrage(estimation),
-          texte: texteDuChiffrage(estimation),
+          etat: etatDuChiffrage(estimation, delaiDuChiffrage),
+          texte: texteDuChiffrage(estimation, delaiDuChiffrage),
         }
       : null,
     series: (series ?? []).map((x) => ({ id: x.id, nom: x.name, lisible: x.lisible, remplissable: x.remplissable, raison: x.raison, choisie: x.choisie, deposeeLe: x.deposee_le, chiffree: x.id === estimation?.serie_id })),
