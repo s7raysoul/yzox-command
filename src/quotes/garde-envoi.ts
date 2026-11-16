@@ -1,6 +1,7 @@
 import { ecritsDeLaRelance, refusDesCrochets } from "@/offers/crochets";
 import { ACCEPT_LINK_MARKER } from "./email";
 import { readPositions } from "./positions";
+import { phraseDuRefus } from "./refus-de-la-base";
 
 // Gardes communes à toutes les façons de faire partir un devis (e-mail, lien à partager, remis en main propre), module pur.
 // Décisions du patron du 17.11.2026 : un devis dont un poste n'a pas de prix ne part pas (l'application propose de donner
@@ -44,11 +45,12 @@ export function estSigne(quote: { accepted_at: string | null }): boolean {
   return quote.accepted_at !== null;
 }
 
-/** Refus de la base reconnus à leur code (YZ010 devis signé, YZ012 prix manquant), avec la phrase de l'écran ; null sinon. */
+/**
+ * Refus de la base reconnus à leur code (YZ010 à YZ017, phrases de refus-de-la-base.ts) ; `signe` : la phrase du devis
+ * signé pour ce geste. null pour toute autre erreur.
+ */
 export function refusDeLaBase(error: { code?: string } | null | undefined, signe: string = DEVIS_SIGNE): string | null {
-  if (error?.code === "YZ010") return signe;
-  if (error?.code === "YZ012") return "Un poste n'a pas de prix : donnez le prix, retirez le poste ou faites-en une option avant d'envoyer le devis. Rien n'est parti.";
-  return null;
+  return phraseDuRefus(error, { YZ010: signe });
 }
 
 /**

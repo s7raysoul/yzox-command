@@ -8,6 +8,7 @@ import { LOGO_BUCKET } from "@/quotes/limits";
 import { UUID_RE } from "@/lib/validation";
 import { reporterCarteDansLettres } from "@/offers/carte-lettres";
 import { adresseApresEnregistrement, ficheAEcrire, parseCompany } from "./fiche-formulaire";
+import { phraseDuRefus } from "@/quotes/refus-de-la-base";
 import { ENTREPRISE_A_DEVIS_SIGNE, supprimerEntreprise } from "./suppression";
 
 export type CompanyFormState = { error?: string };
@@ -91,7 +92,7 @@ export async function deleteCompany(id: string): Promise<{ error?: string }> {
     },
     supprimerFiche: async (companyId) => {
       const { data, error } = await supabase.from("companies").delete().eq("id", companyId).select("id");
-      if (error) return { error: error.code === "YZ016" ? ENTREPRISE_A_DEVIS_SIGNE : "La suppression a échoué. Réessayez." };
+      if (error) return { error: phraseDuRefus(error, { YZ016: ENTREPRISE_A_DEVIS_SIGNE }) ?? "La suppression a échoué. Réessayez." };
       return { supprimees: data?.length ?? 0 };
     },
   });

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { isEmail, UUID_RE } from "@/lib/validation";
+import { phraseDuRefus } from "./refus-de-la-base";
 
 // Carnet de clients (deuxième vague du lot 5, formes-base.md section e) : un carnet pour toute l'équipe, chaque devis gardant
 // sa seule entreprise. Rien n'est rapproché d'office : un devis existant dont le client n'est qu'un texte reste tel quel,
@@ -179,7 +180,7 @@ export async function rattacherAuCarnet(supabase: Client, quoteId: string, clien
   const { data: client } = await supabase.from("clients").select("id").eq("id", clientId).maybeSingle();
   if (!client) return { error: "Client introuvable." };
   const { data, error } = await supabase.from("quotes").update({ client_id: clientId }).eq("id", quoteId).is("client_id", null).select("company_id");
-  if (error) return { error: "Enregistrement impossible. Réessayez." };
+  if (error) return { error: phraseDuRefus(error) ?? "Enregistrement impossible. Réessayez." };
   if (!data?.length) return { error: "Ce devis est déjà rattaché à un client, ou introuvable." };
   return { companyId: data[0].company_id };
 }

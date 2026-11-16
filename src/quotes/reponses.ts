@@ -7,6 +7,7 @@ import { refusDesCrochets } from "@/offers/crochets";
 import { signatureBlock } from "@/offers/emails";
 import { ENVOI_EN_COURS, etatEnvoi } from "@/offers/texte-envoi";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { phraseDuRefus } from "./refus-de-la-base";
 
 // Répondre par e-mail à la question qu'un client a posée sur la page de son devis (troisième vague). Préparée par le patron,
 // gardée dans quote_message_replies, puis envoyée seulement par son geste, par le chemin protégé des lettres et des
@@ -61,7 +62,7 @@ export async function preparerReponse(
   if (deja?.status === "envoye") return { error: deja.send_error === ENVOI_EN_COURS ? "La réponse est en cours d'envoi." : "La réponse à cette question est déjà partie." };
   if (deja) {
     const { error } = await supabase.from("quote_message_replies").update({ body: reponse, recipient_email: to }).eq("id", deja.id).eq("status", "a_valider");
-    if (error) return { error: "Enregistrement impossible. Réessayez." };
+    if (error) return { error: phraseDuRefus(error) ?? "Enregistrement impossible. Réessayez." };
     return { replyId: deja.id, companyId: m.quotes.company_id, quoteId: m.quote_id };
   }
   const { data, error } = await supabase
