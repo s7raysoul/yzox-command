@@ -135,7 +135,12 @@ export async function sendFollowUp(
     // (adresses masquées) : dans le journal et dans la réponse.
     if ((e as { moment?: unknown }).moment === "incertain") {
       const texte = masquerAdresses(message);
-      console.error("Envoi d'une relance : erreur après l'envoi possible, marque gardée", { followUpId, erreur: texte });
+      // Le journal ne garde que le code et la classe de l'erreur : son texte peut citer un nom ou un objet renvoyé par le serveur.
+      console.error("Envoi d'une relance : erreur après l'envoi possible, marque gardée", {
+        followUpId,
+        code: typeof (e as { code?: unknown }).code === "string" ? (e as { code: string }).code : null,
+        classe: (e as Error)?.name ?? null,
+      });
       return { error: `${RELANCE_INCERTAINE} Réponse du serveur : ${texte}` };
     }
     // Rien n'est parti : la réservation est relâchée (seulement la nôtre), la relance redevient à valider avec l'erreur. Un

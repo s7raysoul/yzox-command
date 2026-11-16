@@ -48,3 +48,8 @@ test("la marque [Essai] : jamais d'exception, la phrase dit que c'est une lettre
   assert.equal(refusDesCrochets(["Objet", "Texte"], "[Essai] Entreprise"), CROCHET_ESSAI);
   assert.equal(CROCHET_ESSAI, "Ce texte porte la marque [Essai] : une lettre d'essai ne part pas.");
 });
+
+test("comme la base : « [\uFEFF] » (espace insécable de largeur nulle) compte comme un passage (rel6, cr)", () => {
+  assert.deepEqual(crochetsRestants("[\uFEFF]"), ["[\uFEFF]"]);
+  assert.deepEqual(crochetsRestants("[ ]", "[\u00A0]", "[\t]"), []);
+});
