@@ -1,0 +1,155 @@
+"use client";
+
+import { Check, FileText, Printer } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { BarreActions } from "@/kit/barre-actions";
+import { Bouton, boutonClass } from "@/kit/bouton";
+import { Carte } from "@/kit/carte";
+import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
+import { EtatVide } from "@/kit/etat-vide";
+import { useMessage } from "@/kit/message";
+import { Panneau } from "@/kit/panneau";
+import { markLettersPosted, removeFromMail } from "@/app/(app)/(coque)/projets/[id]/contact/actions";
+import { retirerLettreDuCourrier } from "@/app/(app)/(coque)/tri/courrier-lettres";
+
+export type LettreAImprimer = {
+  id: string;
+  /** commune : un message commun à plusieurs entreprises ; lettre : la lettre d'une entreprise. */
+  sorte: "commune" | "lettre";
+  destinataire: string;
+  chantier: string;
+  entreprise: string | null;
+  href: string;
+  /** Pourquoi elle ne s'imprime pas (incomplète, enquête close…) ; null si elle part avec les autres. */
+  refus: string | null;
+};
+
+export function LettresAImprimer({ lettres, pour }: { lettres: LettreAImprimer[]; pour: string | null }) {
+  const router = useRouter();
+  const montrer = useMessage();
+  const [imprime, setImprime] = useState(false);
+  const [confirmer, setConfirmer] = useState(false);
+  const [retirees, setRetirees] = useState<Set<string>>(new Set());
+  const [pending, startTransition] = useTransition();
+  const visibles = lettres.filter((l) => !retirees.has(l.id));
+  const pretes = visibles.filter((l) => !l.refus);
+  const communes = pretes.filter((l) => l.sorte === "commune").map((l) => l.id);
+  const parEntreprise = pretes.filter((l) => l.sorte === "lettre").map((l) => l.id);
+  const n = pretes.length;
+  const pdf = `/api/courrier?ids=${communes.join(",")}${parEntreprise.length > 0 ? `&lettres=${parEntreprise.join(",")}` : ""}`;
+  const les = n > 1 ? `les ${n} lettres` : "la lettre";
+
+  function retirer(l: LettreAImprimer) {
+    startTransition(async () => {
+      let r;
+      try {
+        r = l.sorte === "lettre" ? await retirerLettreDuCourrier(l.id) : await removeFromMail(l.id);
+      } catch {
+        r = { error: "Pas de réseau : la lettre est restée. Réessayez." };
+      }
+      if (r?.error) {
+        montrer(r.error, { duree: 8000 });
+        return;
+      }
+      setRetirees((s) => new Set(s).add(l.id));
+      montrer("Retirée : elle attend sur son chantier.");
+      router.refresh();
+    });
+  }
+
+  function noterPostees() {
+    startTransition(async () => {
+      let r;
+      try {
+        r = await markLettersPosted(communes, parEntreprise);
+      } catch {
+        r = { error: "Pas de réseau : rien n'a été noté. Réessayez." };
+      }
+      setConfirmer(false);
+      if (r?.error) montrer(r.error, { duree: 8000 });
+      else montrer(r?.message ?? "C'est noté : le suivi démarre aujourd'hui.");
+      setImprime(false);
+      router.refresh();
+    });
+  }
+
+  return (
+    <>
+      <EnTeteSousPage retour={{ href: "/", label: "Aujourd'hui" }} titre="Lettres à imprimer" />
+      <div className="px-5 pt-2.5">
+        <h1 className="text-titre">{n > 0 ? `${n} lettre${n > 1 ? "s" : ""} à poster` : "Lettres à imprimer"}</h1>
+        <p className="mt-1.5 text-[18px] leading-[1.4] font-medium text-pretty">
+          {n === 0
+            ? "Rien à imprimer pour l'instant."
+            : imprime
+              ? "Imprimées ? Une fois à la poste, dites-le ici."
+              : `Un seul PDF pour ${n > 1 ? `les ${n}` : "elle"}, à glisser dans des enveloppes à fenêtre à droite.`}
+        </p>
+        <p className="mt-1.5 text-second text-encre-2">{pour ? `Pour ${pour}` : "Pour toutes vos entreprises"}</p>
+      </div>
+      <div className="px-3 pt-4">
+        {visibles.length === 0 ? (
+          <Carte>
+            <EtatVide icone={Printer} titre={pour ? `Aucune lettre à poster pour ${pour}` : "Aucune lettre à poster"}>
+              Une lettre par la poste arrive ici quand vous touchez « Mettre à la poste » sur son écran.
+            </EtatVide>
+          </Carte>
+        ) : (
+          <Carte className="[&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
+            {visibles.map((l) => (
+              <div key={l.id} data-ligne className="flex items-start gap-3.5 px-[18px] py-3">
+                <FileText aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-encre-2" />
+                <div className="min-w-0 flex-1 text-courant">
+                  <Link href={l.href} className="font-semibold [overflow-wrap:anywhere] hover:underline">
+                    {l.destinataire}
+                  </Link>
+                  <p className="text-second text-encre-2 [overflow-wrap:anywhere]">{[l.chantier, l.entreprise].filter(Boolean).join(" · ")}</p>
+                  {l.refus && <p className="text-second font-semibold text-erreur">{`Pas imprimée : ${l.refus}`}</p>}
+                </div>
+                <button type="button" disabled={pending} onClick={() => retirer(l)} className="inline-flex min-h-12 shrink-0 items-center px-1 text-[15px] font-bold text-action-texte hover:underline disabled:opacity-45">
+                  Pas celle-ci
+                </button>
+              </div>
+            ))}
+          </Carte>
+        )}
+      </div>
+
+      {n > 0 && (
+        <BarreActions
+          className="min-[760px]:right-[calc(50%-380px)] min-[760px]:left-[calc(50%-380px)] lg:right-[calc((100%-var(--menu-largeur)-760px)/2)] lg:left-[calc(var(--menu-largeur)+(100%-var(--menu-largeur)-760px)/2)]"
+          principal={
+            imprime ? (
+              <div className="flex flex-col gap-1">
+                <Bouton large icone={Check} onClick={() => setConfirmer(true)} enCours={pending}>
+                  C&apos;est posté
+                </Bouton>
+                <a href={pdf} target="_blank" rel="noreferrer" className="inline-flex min-h-12 items-center justify-center text-[15px] font-bold text-action-texte hover:underline">
+                  Réimprimer le PDF
+                </a>
+              </div>
+            ) : (
+              <a href={pdf} target="_blank" rel="noreferrer" onClick={() => setImprime(true)} className={boutonClass({ large: true })}>
+                <Printer aria-hidden />
+                {n > 1 ? `Imprimer les ${n} (un seul PDF)` : "Imprimer la lettre (PDF)"}
+              </a>
+            )
+          }
+        />
+      )}
+
+      <Panneau ouvert={confirmer} onFermer={() => setConfirmer(false)} verrouille={pending} titre={n > 1 ? `Les ${n} lettres sont postées ?` : "La lettre est postée ?"} intro={`Chaque chantier passe à « Contacté » ; le suivi de ${les} démarre aujourd'hui.`}>
+        <div className="flex flex-col gap-2">
+          <Bouton large icone={Check} onClick={noterPostees} enCours={pending}>
+            {n > 1 ? "Oui, postées" : "Oui, postée"}
+          </Bouton>
+          <Bouton large variante="secondaire" disabled={pending} onClick={() => setConfirmer(false)}>
+            Pas encore
+          </Bouton>
+        </div>
+      </Panneau>
+    </>
+  );
+}
