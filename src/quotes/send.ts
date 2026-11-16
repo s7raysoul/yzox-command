@@ -9,7 +9,7 @@ import { mailSettingsSummary, sendCompanyEmail } from "@/mail/send";
 import { CLOSED_OUTCOMES } from "@/offers/outcomes";
 import { acceptUrl, newAcceptToken, storeSentPdf } from "./accept";
 import { hasLiveLink, type SentChannel } from "./channel";
-import { DEVIS_SIGNE_ENVOI, refusAuDepart, refusDeLaBase, type PosteSansPrix } from "./garde-envoi";
+import { DEVIS_SIGNE_ENVOI, refusAuDepart, refusDeLaBase, refusDuMessage, type PosteSansPrix } from "./garde-envoi";
 import {
   abandonnerEnvoi,
   confirmerEnvoi,
@@ -26,7 +26,6 @@ import { buildQuotePdf } from "./pdf";
 import { storeSentPresign } from "./presign";
 import { storeAcceptToken } from "./signals";
 import { encryptSecret } from "@/lib/crypto";
-import { ecritsDeLaRelance, refusDesCrochets } from "@/offers/crochets";
 import { resolveQuoteSite } from "./site";
 
 // Envoi d'un devis sur plans au client, par e-mail, par un lien de signature que le patron partage lui-même, ou remis en
@@ -252,8 +251,8 @@ export async function sendQuote(
   if (!body) return { error: "Écrivez le message." };
   if (body.length > 10_000) return { error: "Le message est trop long (10 000 caractères au maximum)." };
   // Aucun passage à compléter « […] » dans ce qui part ; seul le repère du lien est remplacé par l'application.
-  const crochets = refusDesCrochets(ecritsDeLaRelance(subject, body, ACCEPT_LINK_MARKER));
-  if (crochets) return { error: `${crochets} Rien n'est parti.` };
+  const crochets = refusDuMessage(subject, body);
+  if (crochets) return { error: crochets };
 
   // Le PDF envoyé porte la date d'envoi, et la signature d'avance celle-ci comme date de signature.
   const now = new Date();

@@ -43,3 +43,10 @@ test("les trois façons de partir refusent un devis signé, un devis « Perdu »
   assert.deepEqual(refusAuDepart({ accepted_at: null, sent_at: null, outcome: null, positions: sansPrix })?.postesSansPrix, [{ poste: 0, designation: "Carrelage (Essai)" }]);
   assert.equal(refusAuDepart({ accepted_at: null, sent_at: null, outcome: null, positions: chiffre }), null);
 });
+
+test("e-mail du devis : un crochet « […] » resté dans l'objet ou le message est refusé ; le repère du lien est permis", async () => {
+  const { refusDuMessage } = await import("./garde-envoi");
+  assert.equal(refusDuMessage("Devis n° 2026-001", "Bonjour,\n\nPour accepter : [lien d'acceptation]\n\nSalutations"), null);
+  assert.equal(refusDuMessage("Devis n° 2026-001", "Bonjour [à compléter],"), "Il reste « [à compléter] » dans le texte : complétez-le ou retirez les crochets. Rien n'est parti.");
+  assert.match(refusDuMessage("Devis [numéro]", "Bonjour") ?? "", /\[numéro\]/);
+});

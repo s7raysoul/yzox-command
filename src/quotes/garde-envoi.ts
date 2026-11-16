@@ -1,3 +1,5 @@
+import { ecritsDeLaRelance, refusDesCrochets } from "@/offers/crochets";
+import { ACCEPT_LINK_MARKER } from "./email";
 import { readPositions } from "./positions";
 
 // Gardes communes à toutes les façons de faire partir un devis (e-mail, lien à partager, remis en main propre), module pur.
@@ -64,4 +66,10 @@ export function refusAuDepart(quote: {
     return { error: "Ce devis est classé « Perdu » dans le suivi : remettez-le à l'étape « Devis envoyé » avant de le renvoyer." };
   }
   return refusPrixManquant(quote.positions);
+}
+
+/** Refus d'un e-mail de devis qui porte encore un passage à compléter « […] » ; seul le repère du lien est permis. */
+export function refusDuMessage(subject: string, body: string): string | null {
+  const crochets = refusDesCrochets(ecritsDeLaRelance(subject, body, ACCEPT_LINK_MARKER));
+  return crochets ? `${crochets} Rien n'est parti.` : null;
 }
