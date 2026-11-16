@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireUser } from "@/lib/auth";
+import { isAdmin, requireUser } from "@/lib/auth";
 import type { TablesInsert } from "@/lib/database.types";
 import { geocodeLocality } from "@/lib/geocode";
 import { metiersAEnregistrer } from "@/companies/metiers";
@@ -10,6 +10,7 @@ import { CANTON_CODES, PROJECT_SIZE_CODES } from "@/lib/referentiels";
 import { LOGO_BUCKET } from "@/quotes/limits";
 import { UUID_RE } from "@/lib/validation";
 import { reporterCarteDansLettres } from "@/offers/carte-lettres";
+import { supprimerEntreprise } from "./suppression";
 
 export type CompanyFormState = { error?: string };
 
@@ -136,15 +137,34 @@ export async function updateCompany(
   redirect("/entreprises");
 }
 
-export async function deleteCompany(id: string) {
-  const { supabase } = await requireUser();
-  // La suppression en cascade efface les fiches du dossier administratif et le chemin du logo, pas les fichiers : on les
-  // retire d'abord.
-  const { data: documents } = await supabase.from("company_documents").select("storage_path").eq("company_id", id).limit(1000);
-  if (documents?.length) await supabase.storage.from("documents").remove(documents.map((d) => d.storage_path));
-  const { data: company } = await supabase.from("companies").select("logo_path").eq("id", id).maybeSingle();
-  if (company?.logo_path) await supabase.storage.from(LOGO_BUCKET).remove([company.logo_path]);
-  await supabase.from("companies").delete().eq("id", id);
+/**
+ * Supprime une entreprise : réservé aux administrateurs (supprimerEntreprise refuse un membre avant toute écriture). Rend
+ * { error } en mots si c'est refusé ou si la base refuse ; supprimée, retour à la liste.
+ */
+export async function deleteCompany(id: string): Promise<{ error?: string }> {
+  const { supabase, user } = await requireUser();
+  const rendu = await supprimerEntreprise(id, {
+    estAdministrateur: () => isAdmin(supabase, user.id),
+    cheminsDocuments: async (companyId) => {
+      const { data } = await supabase.from("company_documents").select("storage_path").eq("company_id", companyId).limit(1000);
+      return (data ?? []).map((d) => d.storage_path);
+    },
+    retirerDocuments: async (chemins) => {
+      await supabase.storage.from("documents").remove(chemins);
+    },
+    cheminLogo: async (companyId) => {
+      const { data } = await supabase.from("companies").select("logo_path").eq("id", companyId).maybeSingle();
+      return data?.logo_path ?? null;
+    },
+    retirerLogo: async (chemin) => {
+      await supabase.storage.from(LOGO_BUCKET).remove([chemin]);
+    },
+    supprimerFiche: async (companyId) => {
+      const { error } = await supabase.from("companies").delete().eq("id", companyId);
+      return error ? { error: "La suppression a échoué. Réessayez." } : {};
+    },
+  });
+  if (rendu.error) return { error: rendu.error };
   revalidatePath("/", "layout");
   redirect("/entreprises");
 }
