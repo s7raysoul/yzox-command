@@ -145,9 +145,13 @@ function communeLine(c: CommuneHit) {
   return communePlace(c.commune, c.canton);
 }
 
-/** Une commune : l'écran Chercher sur son nom (ses chantiers d'abord, lot 7a), à la place de l'ancienne liste de Projets. */
+/**
+ * Une commune : l'écran Chercher sur son nom (ses chantiers d'abord, lot 7a), avec son canton (Cressier NE n'est pas
+ * Cressier FR), à la place de l'ancienne liste de Projets.
+ */
 function communeHref(c: CommuneHit) {
-  return adresseChercher(c.commune);
+  // « Carouge (GE) » se cherche « Carouge » : le canton est dans l'adresse, pas dans les mots cherchés.
+  return adresseChercher(c.commune.replace(/\s*\([A-Z]{2}\)\s*$/, "") || c.commune, false, c.canton);
 }
 
 /** Texte comparable : minuscules, sans accents. */

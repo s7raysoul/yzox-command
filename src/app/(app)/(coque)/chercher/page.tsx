@@ -15,12 +15,14 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { titreAffiche } from "@/chantiers/aujourdhui";
 import { lienChantier, nomLigne, titreEtat } from "@/chantiers/chantiers";
 import { chercher, FAMILLES, lireChantier, rechercheValable, type ChantierLu, type Famille, type ResultatRecherche } from "@/chantiers/lecture";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
 import { requireUser } from "@/lib/auth";
+import { CANTON_CODES, CANTONS } from "@/lib/referentiels";
 import { BoutonLien } from "@/kit/bouton";
 import { Carte, LienCarte } from "@/kit/carte";
 import { EtatVide } from "@/kit/etat-vide";
@@ -29,6 +31,7 @@ import { LigneSuivi } from "@/kit/ligne-suivi";
 import { ChampChercher } from "./champ-chercher";
 import {
   adresseChercher,
+  cantonCherche,
   detailEnClair,
   garderPour,
   LIMITE,
@@ -85,13 +88,14 @@ type Lecture =
  * Avec une entreprise choisie, la base est lue plus loin (20 par famille) pour que le filtre des clients, lettres et devis
  * (garderPour) n'en laisse pas de côté ; seules les lignes gardées sont montrées.
  */
-async function lire(texte: string, limite: number, entreprise: string | null): Promise<Lecture> {
+async function lire(texte: string, limite: number, entreprise: string | null, canton: string | null): Promise<Lecture> {
   const { supabase } = await requireUser();
-  const lue = entreprise ? LIMITE_PLUS : limite;
+  // Un filtre fait à l'écran (entreprise, canton) lit plus loin, pour ne pas laisser de côté ce qui existe.
+  const lue = entreprise || canton ? LIMITE_PLUS : limite;
   let groupes: Record<Famille, ResultatRecherche[]>;
   let pleines: Set<Famille>;
   try {
-    ({ groupes, pleines } = garderPour(await chercher(supabase, texte, lue), entreprise, limite, lue));
+    ({ groupes, pleines } = garderPour(await chercher(supabase, texte, lue), entreprise, limite, lue, canton));
   } catch (error) {
     console.error("Chercher : recherche", error);
     return { ok: false };
@@ -116,10 +120,15 @@ async function lire(texte: string, limite: number, entreprise: string | null): P
   };
 }
 
-export default async function ChercherPage({ searchParams }: { searchParams: Promise<{ q?: string | string[]; plus?: string | string[] }> }) {
+export default async function ChercherPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string | string[]; plus?: string | string[]; canton?: string | string[] }>;
+}) {
   const recherche = await searchParams;
   const texte = texteCherche(recherche.q);
   const plus = recherche.plus === "1";
+  const canton = cantonCherche(recherche.canton, CANTON_CODES);
   const valable = rechercheValable(texte);
 
   return (
@@ -128,7 +137,7 @@ export default async function ChercherPage({ searchParams }: { searchParams: Pro
       <h1 className="px-1 pt-1 text-titre lg:pt-0">Chercher</h1>
       <ChampChercher depart={texte} className="lg:max-w-[640px]" />
       {valable ? (
-        <Resultats texte={texte} plus={plus} />
+        <Resultats texte={texte} plus={plus} canton={canton} />
       ) : (
         <>
           {texte && <p className="px-1 text-courant text-encre-2">Tapez au moins deux lettres.</p>}
@@ -146,12 +155,12 @@ export default async function ChercherPage({ searchParams }: { searchParams: Pro
   );
 }
 
-async function Resultats({ texte, plus }: { texte: string; plus: boolean }) {
+async function Resultats({ texte, plus, canton }: { texte: string; plus: boolean; canton: string | null }) {
   const limite = plus ? LIMITE_PLUS : LIMITE;
   const [choix, lecture] = await Promise.all([getChoix(), getLectureEntreprises()]);
   const noms = new Map(lecture.actives.map((e) => [e.id, nomCourt({ name: e.name, short_name: e.short_name })]));
   const entrepriseChoisie = choix ? (noms.get(choix.id) ?? null) : null;
-  const lu = await lire(texte, limite, choix?.id ?? null);
+  const lu = await lire(texte, limite, choix?.id ?? null, canton);
 
   if (!lu.ok) {
     return (
@@ -160,7 +169,7 @@ async function Resultats({ texte, plus }: { texte: string; plus: boolean }) {
           icone={SearchX}
           titre="La recherche n'a pas abouti"
           action={
-            <BoutonLien href={adresseChercher(texte, plus)} variante="secondaire">
+            <BoutonLien href={adresseChercher(texte, plus, canton)} variante="secondaire">
               Réessayer
             </BoutonLien>
           }
@@ -172,13 +181,27 @@ async function Resultats({ texte, plus }: { texte: string; plus: boolean }) {
   }
 
   const { groupes } = lu;
+  // Une commune venue de la recherche rapide garde son canton : on le dit, et on peut l'enlever.
+  const noteCanton = canton ? (
+    <p className="px-1 text-courant text-encre-2">
+      {"Chantiers du canton de "}
+      <b className="font-bold text-encre">{CANTONS.find((c) => c.code === canton)?.label ?? canton}</b>
+      {" seulement. "}
+      <Link href={adresseChercher(texte, plus)} className="font-bold text-action-texte underline">
+        Tous les cantons
+      </Link>
+    </p>
+  ) : null;
   if (rienTrouve(groupes)) {
     return (
-      <Carte className="lg:max-w-[640px]">
-        <EtatVide icone={SearchX} titre={`Rien pour « ${texte} »`}>
-          Essayez une commune, le nom d&apos;un bureau ou d&apos;un client, ou un numéro de devis.
-        </EtatVide>
-      </Carte>
+      <div className="space-y-3.5">
+        {noteCanton}
+        <Carte className="lg:max-w-[640px]">
+          <EtatVide icone={SearchX} titre={`Rien pour « ${texte} »`}>
+            Essayez une commune, le nom d&apos;un bureau ou d&apos;un client, ou un numéro de devis.
+          </EtatVide>
+        </Carte>
+      </div>
     );
   }
 
@@ -189,6 +212,7 @@ async function Resultats({ texte, plus }: { texte: string; plus: boolean }) {
     <div className="space-y-3.5 lg:space-y-5">
       {/* On sait toujours pour qui on regarde : clients, lettres et devis de l'entreprise choisie ; les chantiers de toutes, avec
           leur étape pour elle. */}
+      {noteCanton}
       {entrepriseChoisie && (
         <p className="px-1 text-courant text-encre-2">
           Clients, lettres et devis de <b className="font-bold text-encre">{entrepriseChoisie}</b>. Les chantiers sont tous là, avec leur étape pour elle.
@@ -222,7 +246,7 @@ async function Resultats({ texte, plus }: { texte: string; plus: boolean }) {
       </div>
       {!plus && lu.pleines.size > 0 && (
         <Carte className="lg:max-w-[640px]">
-          <LienCarte href={adresseChercher(texte, true)} scroll={false}>
+          <LienCarte href={adresseChercher(texte, true, canton)} scroll={false}>
             Voir plus de résultats
           </LienCarte>
         </Carte>

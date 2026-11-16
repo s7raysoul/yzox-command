@@ -14,13 +14,23 @@ export function texteCherche(valeur: string | string[] | undefined): string {
   return (brut ?? "").slice(0, 100).replace(/\s+/g, " ").trim();
 }
 
-/** L'adresse de l'écran pour un texte (vide : l'écran des outils) ; plus : la seconde lecture, plus longue. */
-export function adresseChercher(texte: string, plus = false): string {
+/**
+ * L'adresse de l'écran pour un texte (vide : l'écran des outils) ; plus : la seconde lecture, plus longue ; canton : les
+ * chantiers de ce canton seulement (une commune trouvée par la recherche rapide : Cressier NE n'est pas Cressier FR).
+ */
+export function adresseChercher(texte: string, plus = false, canton: string | null = null): string {
   const q = texte.replace(/\s+/g, " ").trim();
   if (!q) return "/chercher";
   const params = new URLSearchParams({ q });
+  if (canton) params.set("canton", canton);
   if (plus) params.set("plus", "1");
   return `/chercher?${params.toString()}`;
+}
+
+/** Le canton lu dans l'adresse : un des quatre codes connus, sinon rien (jamais deviné). */
+export function cantonCherche(valeur: string | string[] | undefined, connus: readonly string[]): string | null {
+  const brut = (Array.isArray(valeur) ? valeur[0] : valeur)?.trim().toUpperCase();
+  return brut && connus.includes(brut) ? brut : null;
 }
 
 /** Titres des familles, dans l'ordre où la base les rend. */
@@ -105,19 +115,22 @@ const FAMILLES_D_ENTREPRISE: readonly Famille[] = ["client", "lettre", "devis"];
 /**
  * Les résultats pour l'entreprise choisie, chaque famille ramenée à `limite` lignes, et les familles « pleines » (il y en a
  * peut-être d'autres). Avec une entreprise : clients, lettres et devis d'autres entreprises sont retirés (chaque entreprise à
- * part) ; les chantiers restent tous (leur étape dit « Pas pour … »). `lue` : la limite demandée à la base ; une famille qui
+ * part) ; les chantiers restent tous (leur étape dit « Pas pour … »), sauf ceux d'un autre canton quand un canton est demandé. `lue` : la limite demandée à la base ; une famille qui
  * l'a atteinte est pleine, même après le filtre (la base n'a peut-être pas tout rendu). Toutes : rien n'est retiré.
  */
-export function garderPour<R extends Pick<ResultatRecherche, "famille" | "entreprises">>(
+export function garderPour<R extends Pick<ResultatRecherche, "famille" | "entreprises" | "canton">>(
   groupes: Record<Famille, R[]>,
   entreprise: string | null,
   limite: number,
   lue: number,
+  canton: string | null = null,
 ): { groupes: Record<Famille, R[]>; pleines: Set<Famille> } {
   const pleines = new Set<Famille>();
   const sortie = {} as Record<Famille, R[]>;
   for (const f of Object.keys(groupes) as Famille[]) {
-    const lignes = entreprise && FAMILLES_D_ENTREPRISE.includes(f) ? groupes[f].filter((r) => r.entreprises.includes(entreprise)) : groupes[f];
+    let lignes = entreprise && FAMILLES_D_ENTREPRISE.includes(f) ? groupes[f].filter((r) => r.entreprises.includes(entreprise)) : groupes[f];
+    // Un canton demandé (commune de la recherche rapide) : les chantiers de ce canton seulement.
+    if (canton && f === "chantier") lignes = lignes.filter((r) => r.canton === canton);
     if (lignes.length > limite || groupes[f].length >= lue) pleines.add(f);
     sortie[f] = lignes.slice(0, limite);
   }
