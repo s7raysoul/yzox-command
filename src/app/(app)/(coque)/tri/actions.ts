@@ -13,7 +13,7 @@ import {
   annulerGesteTri,
   deciderTri,
   mettreDeCoteTri,
-  refusVuePerimee,
+  attenduDe,
   retirerDecisionTri,
   sansEcraserDe,
   texteLettresRendues,
@@ -195,9 +195,10 @@ export async function keepProject(projectId: string, companyIds: string[], optio
   const project = await readProject(supabase, projectId);
   if (!project) return { error: "Projet introuvable." };
 
-  const perimee = await refusVuePerimee(supabase, projectId, options);
-  if (perimee) return { error: perimee };
-  const d = await deciderTri(supabase, { projectId, companyIds: choix.ids, decision: "garder", sansEcraser: sansEcraserDe(options) });
+  // La vue de l'écran (entreprise choisie, « Changer ») : contrôlée par la base sous les verrous (p_attendu, YZ002).
+  const vue = attenduDe(options, choix.ids);
+  if ("error" in vue) return { error: vue.error };
+  const d = await deciderTri(supabase, { projectId, companyIds: choix.ids, decision: "garder", sansEcraser: sansEcraserDe(options), attendu: vue.attendu });
   if (!d.ok) return { error: d.error };
   if ("toutLaisse" in d) return toutLaisse(supabase, projectId, choix.ids, d.laissees);
   const r = d;
@@ -307,9 +308,10 @@ export async function discardProject(
   const choix = await entreprisesDuGeste(supabase, companyIds);
   if ("error" in choix) return { error: choix.error };
 
-  const perimee = await refusVuePerimee(supabase, projectId, options);
-  if (perimee) return { error: perimee };
-  const r = await deciderTri(supabase, { projectId, companyIds: choix.ids, decision: "ecarter", reason, note: text || null, sansEcraser: sansEcraserDe(options) });
+  // La vue de l'écran (entreprise choisie, « Changer ») : contrôlée par la base sous les verrous (p_attendu, YZ002).
+  const vue = attenduDe(options, choix.ids);
+  if ("error" in vue) return { error: vue.error };
+  const r = await deciderTri(supabase, { projectId, companyIds: choix.ids, decision: "ecarter", reason, note: text || null, sansEcraser: sansEcraserDe(options), attendu: vue.attendu });
   if (!r.ok) return { error: r.error };
   if ("toutLaisse" in r) return toutLaisse(supabase, projectId, choix.ids, r.laissees);
   const undo = undoDe(projectId, r);
@@ -338,8 +340,9 @@ export async function snoozeProject(
   const choix = await entreprisesDuGeste(supabase, companyIds);
   if ("error" in choix) return { error: choix.error };
 
-  const perimee = await refusVuePerimee(supabase, projectId, options);
-  if (perimee) return { error: perimee };
+  // La vue de l'écran (entreprise choisie, « Changer ») : contrôlée par la base sous les verrous (p_attendu, YZ002).
+  const vue = attenduDe(options, choix.ids);
+  if ("error" in vue) return { error: vue.error };
   const r = await deciderTri(supabase, {
     projectId,
     companyIds: choix.ids,
@@ -347,6 +350,7 @@ export async function snoozeProject(
     snoozeUntil: day,
     permit: permit === true,
     sansEcraser: sansEcraserDe(options),
+    attendu: vue.attendu,
   });
   if (!r.ok) return { error: r.error };
   if ("toutLaisse" in r) return toutLaisse(supabase, projectId, choix.ids, r.laissees);

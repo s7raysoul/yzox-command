@@ -167,34 +167,50 @@ test("« Toutes » avec une seule entreprise visée qui a décidé entre-temps :
   }
 });
 
-test("entreprise choisie sur une vue périmée : refusé si sa décision a changé depuis la lecture de l'écran", async () => {
-  const { refusVuePerimee, DECIDE_ENTRE_TEMPS } = await import("./gestes");
-  const lecture = (ligne: unknown, echu = false) => {
-    const appels: string[] = [];
-    return {
-      appels,
-      c: { rpc: async (nom: string) => (appels.push(nom), nom === "tri_decision_de" ? { data: ligne ? [ligne] : [], error: null } : { data: echu, error: null }) } as never,
-    };
-  };
-  // L'écran avait lu « aucune » ; elle a été gardée entre-temps : refusé.
-  assert.equal(await refusVuePerimee(lecture({ decision: "garder" }).c, P, { sansEcraser: false, vue: { entreprise: A, decision: null } }), DECIDE_ENTRE_TEMPS);
-  // Même décision qu'à la lecture : rien ne s'y oppose.
-  assert.equal(await refusVuePerimee(lecture({ decision: "garder" }).c, P, { sansEcraser: false, vue: { entreprise: A, decision: "garder" } }), null);
-  // Un « plus tard » échu vaut « aucune ».
-  assert.equal(await refusVuePerimee(lecture({ decision: "plus_tard", snooze_until: "2026-11-01" }, true).c, P, { sansEcraser: false, vue: { entreprise: A, decision: null } }), null);
-  // Sans écraser, ou sans vue : rien n'est lu.
-  const rien = lecture({ decision: "garder" });
-  assert.equal(await refusVuePerimee(rien.c, P, { vue: { entreprise: A, decision: null } }), null);
-  assert.equal(await refusVuePerimee(rien.c, P, { sansEcraser: false }), null);
-  assert.deepEqual(rien.appels, []);
-  assert.equal(await refusVuePerimee(rien.c, P, { sansEcraser: false, vue: { entreprise: "x", decision: null } }), "Entreprise introuvable.");
+test("entreprise choisie sur une vue lue : p_attendu pour la seule entreprise du geste, contrôlé par la base (280000)", async () => {
+  const { attenduDe, DECIDE_ENTRE_TEMPS } = await import("./gestes");
+  assert.deepEqual(attenduDe({ sansEcraser: false, vue: { entreprise: A, decision: null } }, [A]), { attendu: { [A]: null } });
+  assert.deepEqual(attenduDe({ sansEcraser: false, vue: { entreprise: A, decision: "garder" } }, [A]), { attendu: { [A]: "garder" } });
+  // Sans contrôle demandé : « Toutes » (sans écraser), ou pas de vue.
+  assert.deepEqual(attenduDe({ vue: { entreprise: A, decision: null } }, [A]), { attendu: null });
+  assert.deepEqual(attenduDe({ sansEcraser: false }, [A]), { attendu: null });
+  // Une vue qui ne porte pas sur la seule entreprise du geste, ou mal formée : refusée, jamais envoyée.
+  assert.deepEqual(attenduDe({ sansEcraser: false, vue: { entreprise: A, decision: null } }, [A, B]), { error: DECIDE_ENTRE_TEMPS });
+  assert.deepEqual(attenduDe({ sansEcraser: false, vue: { entreprise: B, decision: null } }, [A]), { error: DECIDE_ENTRE_TEMPS });
+  assert.deepEqual(attenduDe({ sansEcraser: false, vue: { entreprise: A, decision: "non_retenue" } }, [A]), { error: DECIDE_ENTRE_TEMPS });
+  assert.deepEqual(attenduDe({ sansEcraser: false, vue: { entreprise: "x", decision: null } }, [A]), { error: "Entreprise introuvable." });
+
+  // tri_decider reçoit p_attendu tel quel ; YZ002 (décidé entre-temps) se dit en clair, rien n'est écrit.
+  const refus = client({ error: { code: "YZ002", message: "Cette entreprise a décidé entre-temps : rechargez." } });
+  const r = await deciderTri(refus.c, { projectId: P, companyIds: [A], decision: "ecarter", reason: "trop_loin", attendu: { [A]: null } });
+  assert.deepEqual(refus.appels, [{ nom: "tri_decider", args: { p_project_id: P, p_company_ids: [A], p_decision: "ecarter", p_reason: "trop_loin", p_attendu: { [A]: null } } }]);
+  assert.deepEqual(r, { ok: false, error: DECIDE_ENTRE_TEMPS, code: "YZ002" });
+  // Sans attendu : le paramètre n'est pas envoyé.
+  const sans = client({ data: { geste: G, decided_at: "x", lignes: [] } });
+  await deciderTri(sans.c, { projectId: P, companyIds: [A], decision: "garder", attendu: null });
+  assert.equal("p_attendu" in sans.appels[0].args, false);
+});
+
+test("chaque fonction de la base appelée par les gestes du Tri existe (le nom d'un appel ne change jamais en silence)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const types = readFileSync("src/lib/database.types.ts", "utf8");
+  for (const fichier of ["src/triage/gestes.ts", "src/app/(app)/(coque)/tri/actions.ts", "src/app/(app)/_decisions/actions.ts"]) {
+    const noms = [...readFileSync(fichier, "utf8").matchAll(/\.rpc\("([a-z_]+)"/g)].map((m) => m[1]);
+    for (const nom of noms) assert.ok(types.includes(`"${nom}":`), `${fichier} appelle ${nom}, absente de la base`);
+  }
+  // Les paramètres de tri_decider envoyés par deciderTri sont ceux de la base.
+  const decider = types.slice(types.indexOf('"tri_decider":'), types.indexOf("Returns", types.indexOf('"tri_decider":')));
+  for (const p of ["p_project_id", "p_company_ids", "p_decision", "p_reason", "p_note", "p_snooze_until", "p_snooze_permit", "p_sans_ecraser", "p_attendu"]) {
+    assert.ok(decider.includes(`"${p}"`), `tri_decider n'a pas ${p}`);
+  }
 });
 
 test("les trois actions de geste prennent la protection de l'écran (sansEcraserDe), jamais le nombre d'entreprises", async () => {
   const { readFileSync } = await import("node:fs");
   const actions = readFileSync("src/app/(app)/(coque)/tri/actions.ts", "utf8");
   assert.equal(actions.match(/sansEcraser: sansEcraserDe\(options\)/g)?.length, 3);
-  assert.equal(actions.match(/await refusVuePerimee\(supabase, projectId, options\)/g)?.length, 3);
+  assert.equal(actions.match(/const vue = attenduDe\(options, choix\.ids\)/g)?.length, 3);
+  assert.equal(actions.match(/attendu: vue\.attendu/g)?.length, 3);
   assert.doesNotMatch(actions, /length > 1/);
   const decisions = readFileSync("src/app/(app)/_decisions/actions.ts", "utf8");
   assert.match(decisions, /keepProject\(projectId, ids, options\)/);

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
-import { phraseErreurTri } from "./erreurs";
+import { DECIDE_ENTRE_TEMPS, phraseErreurTri } from "./erreurs";
 
 // Les gestes du Tri passent par les fonctions de la base (migration 20261115150000) : tri_decider (garder, écarter, plus tard,
 // pour une ou plusieurs entreprises d'un chantier), tri_annuler_geste (défaire un geste entier, d'après son identifiant) et
@@ -37,7 +37,8 @@ export type Decide = {
  * (p_sans_ecraser), qui ne dépend que de l'écran, jamais du nombre d'entreprises visées : vrai en « Toutes » (aucune entreprise
  * choisie en haut), même pour une seule entreprise visée ; faux quand le patron agit sciemment pour l'entreprise choisie, ou
  * par « Changer ». Absent : vrai (le côté sûr). vue : avec sansEcraser faux, la décision que l'écran a lue pour cette
- * entreprise (null : aucune, ou un « plus tard » échu) ; si elle a changé entre-temps, le geste est refusé.
+ * entreprise (null : aucune, ou un « plus tard » revenu) ; la base la contrôle sous les verrous (p_attendu) : si elle a
+ * changé entre-temps, rien n'est écrit (YZ002, « Cette entreprise a décidé entre-temps : rechargez. »).
  */
 export type OptionsGeste = { sansEcraser?: boolean; vue?: { entreprise: string; decision: string | null } };
 
@@ -46,41 +47,25 @@ export function sansEcraserDe(options: OptionsGeste | undefined) {
   return options?.sansEcraser !== false;
 }
 
-/** Refus d'un geste fait sur une vue périmée (l'entreprise choisie a décidé entre-temps). */
-export const DECIDE_ENTRE_TEMPS = "Cette entreprise a décidé entre-temps : rechargez.";
+export { DECIDE_ENTRE_TEMPS };
+
+const DECISIONS_VUES = new Set(["garder", "ecarter", "plus_tard"]);
 
 /**
- * La décision en vigueur d'une entreprise sur un chantier (tri_decision_de) : null si aucune, ou si son « plus tard » est revenu,
- * c'est-à-dire si l'avis est de nouveau à trier pour elle (tri_a_trier : la seule règle, celle de la liste Nouveau).
- * Une lecture manquée lève.
+ * Le p_attendu de tri_decider (migration 20261115280000) : avec sansEcraser faux et la vue de l'écran, la décision qu'il a lue
+ * pour l'entreprise visée, contrôlée par la base sous les verrous (YZ002 si elle a changé, rien d'écrit). Exactement une clé par
+ * entreprise visée : la vue doit porter sur la seule entreprise du geste. Rend null sans contrôle demandé ; une vue mal formée ou
+ * qui ne correspond pas au geste est refusée (error), jamais envoyée telle quelle.
  */
-export async function decisionEnVigueur(supabase: Client, projectId: string, companyId: string): Promise<string | null> {
-  const { data, error } = await supabase.rpc("tri_decision_de", { p_project_id: projectId, p_company_id: companyId });
-  if (error) throw new Error(error.message);
-  const ligne = (Array.isArray(data) ? data[0] : data) as { decision?: string | null; snooze_until?: string | null; snooze_until_permit?: boolean | null } | undefined;
-  const decision = ligne?.decision ?? null;
-  if (decision !== "plus_tard") return decision;
-  const { data: aTrier, error: aTrierError } = await supabase.rpc("tri_a_trier", { p_project_id: projectId, p_company_id: companyId });
-  if (aTrierError) throw new Error(aTrierError.message);
-  return aTrier === true ? null : decision;
-}
-
-/**
- * Avant un geste qui remplace sciemment (sansEcraser faux) : refusé si la décision de l'entreprise n'est plus celle que l'écran
- * a lue. null : rien ne s'y oppose (ou l'écran n'a rien dit).
- */
-export async function refusVuePerimee(supabase: Client, projectId: string, options: OptionsGeste | undefined): Promise<string | null> {
+export function attenduDe(options: OptionsGeste | undefined, companyIds: readonly string[]): { attendu: Record<string, string | null> | null } | { error: string } {
   const vue = options?.vue;
-  if (sansEcraserDe(options) || !vue) return null;
-  // Venue du navigateur : relue champ par champ.
-  if (typeof vue.entreprise !== "string" || !/^[0-9a-f-]{36}$/i.test(vue.entreprise)) return "Entreprise introuvable.";
-  if (vue.decision !== null && typeof vue.decision !== "string") return DECIDE_ENTRE_TEMPS;
-  try {
-    const actuelle = await decisionEnVigueur(supabase, projectId, vue.entreprise);
-    return (actuelle ?? null) === (vue.decision ?? null) ? null : DECIDE_ENTRE_TEMPS;
-  } catch {
-    return "Lecture de la décision impossible : réessayez.";
-  }
+  if (sansEcraserDe(options) || !vue) return { attendu: null };
+  if (typeof vue.entreprise !== "string" || !/^[0-9a-f-]{36}$/i.test(vue.entreprise)) return { error: "Entreprise introuvable." };
+  const decision = vue.decision ?? null;
+  if (decision !== null && (typeof decision !== "string" || !DECISIONS_VUES.has(decision))) return { error: DECIDE_ENTRE_TEMPS };
+  const entreprise = vue.entreprise.toLowerCase();
+  if (companyIds.length !== 1 || companyIds[0].toLowerCase() !== entreprise) return { error: DECIDE_ENTRE_TEMPS };
+  return { attendu: { [companyIds[0]]: decision } };
 }
 
 /** « Plâtrerie avait déjà décidé : rien n'a changé. » (une seule entreprise visée), sinon le texte pour toutes. */
@@ -144,8 +129,10 @@ export async function deciderTri(
     note?: string | null;
     snoozeUntil?: string | null;
     permit?: boolean;
-    /** Ne pas écraser une décision prise entre-temps (geste pour plusieurs entreprises, « Toutes »). */
+    /** Ne pas écraser une décision prise entre-temps (« Toutes »). */
     sansEcraser?: boolean;
+    /** La décision lue par l'écran pour chaque entreprise visée (attenduDe), contrôlée par la base sous les verrous. */
+    attendu?: Record<string, string | null> | null;
   },
 ): Promise<Decide | ToutLaisse | Refus> {
   const { data, error } = await supabase.rpc("tri_decider", {
@@ -157,6 +144,7 @@ export async function deciderTri(
     ...(args.snoozeUntil ? { p_snooze_until: args.snoozeUntil } : {}),
     ...(args.permit ? { p_snooze_permit: true } : {}),
     ...(args.sansEcraser ? { p_sans_ecraser: true } : {}),
+    ...(args.attendu ? { p_attendu: args.attendu } : {}),
   });
   if (error) return { ok: false, error: phraseErreurTri(error, "decider"), code: error.code ?? null };
   const lu = lireDecide(data);
