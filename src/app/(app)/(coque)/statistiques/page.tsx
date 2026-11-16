@@ -20,6 +20,7 @@ import { Ligne } from "@/kit/ligne";
 import { Repli } from "@/kit/repli";
 import {
   adresseStats,
+  anneesProposees,
   gainsDe,
   ligneEntreprise,
   nomPeriode,
@@ -27,6 +28,7 @@ import {
   PERIODE_PAR_DEFAUT,
   PERIODES,
   phraseGains,
+  titreGains,
   taux,
   totalGains,
   totauxEnvoi,
@@ -78,10 +80,10 @@ function instantIlYA(jours: number) {
   return new Date(Date.now() - jours * 86_400_000).toISOString();
 }
 
-/** Les années où quelque chose a été gagné (pour les choix d'année), lues une fois. */
-async function anneesAvecGains(supabase: Supabase, annees: number[]): Promise<Set<number>> {
+/** Les entreprises de chaque affaire gagnée, année par année (won_wall), pour proposer les années qui ont des gains. */
+async function entreprisesParAnnee(supabase: Supabase, annees: number[]): Promise<Map<number, string[]>> {
   const lues = await Promise.all(annees.map((a) => supabase.rpc("won_wall", { p_year: a })));
-  return new Set(annees.filter((a, i) => (lues[i].data ?? []).length > 0));
+  return new Map(annees.map((a, i) => [a, (lues[i].data ?? []).map((r) => r.company_id)]));
 }
 
 export default async function StatistiquesPage({ searchParams }: { searchParams: Promise<{ periode?: string; annee?: string }> }) {
@@ -101,13 +103,13 @@ export default async function StatistiquesPage({ searchParams }: { searchParams:
     supabase.from("companies").select("id, name, short_name, is_active").order("name"),
   ]);
   const entreprise = choix?.id ?? null;
-  const [chiffres, gainsLus, avecGains, envoi, communes, architectes] = await Promise.all([
+  const [chiffres, gainsLus, gagneesParAnnee, envoi, communes, architectes] = await Promise.all([
     lireChiffresDuJour(supabase, { entreprises: entreprise ? [entreprise] : null }).catch((error: unknown) => {
       console.error("Statistiques : étapes", error);
       return null;
     }),
     lireGains(supabase, annee),
-    anneesAvecGains(supabase, passees),
+    entreprisesParAnnee(supabase, passees),
     supabase.rpc("outcome_stats", { p_since: depuis }),
     supabase.rpc("outcome_top", { p_since: depuis, p_dimension: "commune", p_limit: 10 }),
     supabase.rpc("outcome_top", { p_since: depuis, p_dimension: "architect", p_limit: 10 }),
@@ -119,7 +121,8 @@ export default async function StatistiquesPage({ searchParams }: { searchParams:
   const total = totalGains(gains);
   const lignesEnvoi = (envoi.data ?? []) as LigneEnvoi[];
   const t = totauxEnvoi(lignesEnvoi, entreprise);
-  const annees = [anneeEnCours, ...passees.filter((a) => avecGains.has(a) || a === annee)];
+  // Les années passées qui ont des gains pour l'entreprise choisie (toutes : n'importe laquelle), et celle de la page.
+  const annees = anneesProposees(gagneesParAnnee, entreprise, anneeEnCours, annee);
   // Les devis sur plans n'ont pas de canton : le tableau par canton le dit quand ses totaux s'en trouvent réduits.
   const parCanton = lignesEnvoi.filter((l) => l.dimension === "canton");
   const tousEnvoi = totauxEnvoi(lignesEnvoi, null);
@@ -171,7 +174,7 @@ export default async function StatistiquesPage({ searchParams }: { searchParams:
                 <Tuile nom="Préparés" valeur={t.prepares} />
                 <Tuile nom="Envoyés" valeur={t.envoyes} />
                 <Tuile nom="Réponses" valeur={t.reponses} note={t.envoyes > 0 ? `${taux(t.reponses, t.envoyes)} des envois` : "Rien n'est encore parti"} />
-                <Tuile nom="Gagnés" valeur={t.gagnes} note={t.gagnes + t.perdus > 0 ? `${taux(t.gagnes, t.gagnes + t.perdus)} des affaires conclues` : "Aucune affaire conclue"} />
+                <Tuile nom={`Gagnés en ${nomPeriode(jours)}`} valeur={t.gagnes} note={t.gagnes + t.perdus > 0 ? `${taux(t.gagnes, t.gagnes + t.perdus)} des affaires conclues` : "Aucune affaire conclue"} />
               </dl>
               <p className="px-[18px] pt-2.5 text-second text-encre-2">Lettres, offres et devis sur plans préparés sur {nomPeriode(jours, true)}, et leur suite notée dans le suivi.</p>
             </>
@@ -180,7 +183,7 @@ export default async function StatistiquesPage({ searchParams }: { searchParams:
       </div>
 
       {/* Ce qui est gagné dans l'année : une ligne par affaire (won_wall), le total en tête. */}
-      <Carte titre={`Gagné en ${annee}`} className="pb-2">
+      <Carte titre={titreGains(annee, anneeEnCours)} className="pb-2">
         {annees.length > 1 && (
           <Choix label="Choisir l'année" choix={annees.map((a) => ({ href: adresseStats(a, jours, anneeEnCours), texte: String(a), pris: a === annee }))} />
         )}

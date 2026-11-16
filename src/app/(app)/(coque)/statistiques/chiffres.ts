@@ -103,3 +103,23 @@ export function adresseStats(annee: number, jours: Periode, anneeEnCours: number
   const q = p.toString();
   return q ? `/statistiques?${q}` : "/statistiques";
 }
+
+/**
+ * Les années proposées : celle en cours, puis les passées qui ont au moins une affaire gagnée pour l'entreprise choisie (toutes :
+ * n'importe laquelle), plus celle de la page (on voit toujours où l'on est). Les plus récentes d'abord.
+ */
+export function anneesProposees(entreprisesParAnnee: ReadonlyMap<number, readonly string[]>, entreprise: string | null, anneeEnCours: number, annee: number): number[] {
+  const passees = [...entreprisesParAnnee.keys()]
+    .filter((a) => a < anneeEnCours)
+    .filter((a) => a === annee || (entreprisesParAnnee.get(a) ?? []).some((id) => !entreprise || id === entreprise))
+    .sort((a, b) => b - a);
+  return [anneeEnCours, ...passees];
+}
+
+/**
+ * Le titre de la carte des affaires gagnées, qui dit sa période (la tuile « Gagnés en 90 jours » compte une autre période) :
+ * « Gagné depuis le 1er janvier » pour l'année en cours, « Gagné en 2025 » pour une année passée.
+ */
+export function titreGains(annee: number, anneeEnCours: number): string {
+  return annee === anneeEnCours ? `Gagné depuis le 1er janvier ${annee}` : `Gagné en ${annee}`;
+}

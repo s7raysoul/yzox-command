@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { adresseStats, gainsDe, ligneEntreprise, parEntreprise, phraseGains, taux, totalGains, totauxEnvoi, type Gain, type LigneEnvoi } from "./chiffres";
+import { adresseStats, anneesProposees, titreGains, gainsDe, ligneEntreprise, parEntreprise, phraseGains, taux, totalGains, totauxEnvoi, type Gain, type LigneEnvoi } from "./chiffres";
 
 // Statistiques (lot 7a) : chaque nombre vient d'une seule lecture (outcome_stats, won_wall), filtrée pour l'entreprise choisie.
 
@@ -73,4 +73,22 @@ test("par entreprise : les actives et une inactive qui a gagné, la plus grosse 
 test("l'adresse garde l'année et la période, sans les valeurs par défaut", () => {
   assert.equal(adresseStats(2026, 90, 2026), "/statistiques");
   assert.equal(adresseStats(2025, 30, 2026), "/statistiques?annee=2025&periode=30");
+});
+
+test("les années proposées suivent l'entreprise choisie ; l'année de la page reste", () => {
+  const parAnnee = new Map([
+    [2025, ["e2"]],
+    [2024, []],
+  ]);
+  assert.deepEqual(anneesProposees(parAnnee, null, 2026, 2026), [2026, 2025]);
+  // Charpente (e1) n'a rien gagné en 2025 : l'année n'est pas proposée.
+  assert.deepEqual(anneesProposees(parAnnee, "e1", 2026, 2026), [2026]);
+  assert.deepEqual(anneesProposees(parAnnee, "e2", 2026, 2026), [2026, 2025]);
+  // Arrivé sur 2024 par l'adresse : on voit où l'on est.
+  assert.deepEqual(anneesProposees(parAnnee, "e1", 2026, 2024), [2026, 2024]);
+});
+
+test("chaque nombre « gagné » dit sa période", () => {
+  assert.equal(titreGains(2026, 2026), "Gagné depuis le 1er janvier 2026");
+  assert.equal(titreGains(2025, 2026), "Gagné en 2025");
 });
