@@ -152,12 +152,19 @@ export async function createDraft(
       // Gardée (au courrier, partie) : elle garde son destinataire ; une lettre par la poste ou par téléphone ne reçoit jamais
       // l'e-mail brut de l'architecte (recipientFor), qui la ferait partir par e-mail ou relancer par e-mail.
       const horsEmail = Boolean(existing.channel) && existing.channel !== "email";
+      // M2 : un destinataire corrigé à la main (destinataire_corrige_le) ne bouge plus : la régénération garde ses colonnes (nom,
+      // civilité, adresse, e-mail, téléphone, canal) telles quelles et ne recalcule que le texte.
+      const corrigeALaMain = Boolean(existing.destinataire_corrige_le);
+      const texteSeul: Partial<typeof ligne> = { ...ligne };
+      delete texteSeul.recipient_email;
       // Un destinataire recalculé perd la civilité saisie pour l'ancien (elle ne vaut que pour le nom corrigé à la main).
-      const ecrite = garde
-        ? horsEmail
-          ? { ...ligne, recipient_email: existing.recipient_email }
-          : ligne
-        : { ...ligne, ...destinataire, ...(kind === "prise_de_contact" ? { recipient_civilite: null } : {}) };
+      const ecrite = corrigeALaMain
+        ? texteSeul
+        : garde
+          ? horsEmail
+            ? { ...ligne, recipient_email: existing.recipient_email }
+            : ligne
+          : { ...ligne, ...destinataire, ...(kind === "prise_de_contact" ? { recipient_civilite: null } : {}) };
       // Remplacement : seulement si l'offre est encore celle lue avant la rédaction (même statut, même date d'envoi, même
       // erreur). Un envoi parti pendant la minute de rédaction (marque posée, ou envoi noté) n'est jamais écrasé.
       // Réécriture de « Garder » : plus gardé pour l'entreprise (geste annulé pendant la rédaction) : rien n'est réécrit.
