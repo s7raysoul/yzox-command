@@ -5,6 +5,17 @@ import { after } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID_RE } from "@/lib/validation";
+import {
+  chercherClients,
+  creerClient,
+  lireFicheClient,
+  modifierClient,
+  rattacherAuCarnet,
+  reprendreArchitecte,
+  type ArchitecteConnu,
+  type ClientSaisi,
+  type FicheDuCarnet,
+} from "@/quotes/carnet";
 import { copierDevis } from "@/quotes/copie";
 import { avecPrix, corrigerLesPostes, enOption, reglerLeDevis, sansLePoste } from "@/quotes/postes";
 import type { PourCeDevis } from "@/quotes/pour-ce-devis";
@@ -144,4 +155,57 @@ export async function reglerCeDevis(quoteId: string, input: { version: number } 
   const r = await reglerLeDevis(supabase, quoteId, version, reglages);
   if (!r.error) rafraichir(r.companyId, quoteId);
   return { error: r.error, message: r.message };
+}
+
+// ——— Carnet de clients (deuxième vague) ———
+
+/**
+ * Recherche pendant la frappe du nom d'un client : les fiches du carnet, puis les architectes connus pas encore repris
+ * (« reprendreUnArchitecte » en fait un client). Lecture seule.
+ */
+export async function chercherDesClients(texte: string, limite = 8): Promise<{ clients: FicheDuCarnet[]; architectes: ArchitecteConnu[] }> {
+  const { supabase } = await requireUser();
+  return chercherClients(supabase, String(texte ?? ""), limite);
+}
+
+/** Nouvelle fiche du carnet (nom obligatoire ; e-mail, téléphone, adresse, sorte, notes facultatifs). */
+export async function creerUnClient(input: ClientSaisi): Promise<ResultatDevis & { clientId?: string }> {
+  const { supabase, user } = await requireUser();
+  const r = await creerClient(supabase, user.id, input);
+  if ("error" in r) return { error: r.error };
+  revalidatePath("/clients");
+  return { message: "Client ajouté au carnet.", clientId: r.clientId };
+}
+
+/** Modifie une fiche ; une clé absente ne change rien. Les devis déjà faits gardent le client tel qu'il les a reçus. */
+export async function modifierUnClient(clientId: string, input: ClientSaisi): Promise<ResultatDevis> {
+  const { supabase } = await requireUser();
+  const r = await modifierClient(supabase, String(clientId), input);
+  if (r.error) return r;
+  revalidatePath("/clients");
+  return { message: "Fiche enregistrée." };
+}
+
+/** Fait d'un architecte connu un client du carnet (une seule fois : sinon sa fiche existante). */
+export async function reprendreUnArchitecte(architectId: string): Promise<ResultatDevis & { clientId?: string }> {
+  const { supabase, user } = await requireUser();
+  const r = await reprendreArchitecte(supabase, user.id, String(architectId));
+  if ("error" in r) return { error: r.error };
+  revalidatePath("/clients");
+  return { message: "Architecte repris dans le carnet.", clientId: r.clientId };
+}
+
+/** La fiche d'un client et ses devis (rattachés au carnet), de l'entreprise choisie (`companyId`) ou de toutes (null). */
+export async function lireUnClient(clientId: string, companyId: string | null = null) {
+  const { supabase } = await requireUser();
+  return lireFicheClient(supabase, String(clientId), companyId);
+}
+
+/** Rattache un devis existant (client en texte) à une fiche du carnet ; ce que le client a reçu ne change pas. */
+export async function rattacherLeDevis(quoteId: string, clientId: string): Promise<ResultatDevis> {
+  const { supabase } = await requireUser();
+  const r = await rattacherAuCarnet(supabase, String(quoteId), String(clientId));
+  if (r.error) return { error: r.error };
+  rafraichir(r.companyId, String(quoteId));
+  return { message: "Devis rattaché au client." };
 }
