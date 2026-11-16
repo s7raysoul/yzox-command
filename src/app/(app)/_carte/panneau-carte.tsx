@@ -95,8 +95,10 @@ export function PanneauCarte({
   const partiePoste = useRef<HTMLDetailsElement>(null);
   const ouverte = Boolean(carte);
   const rueManque = !carte?.valeurs.address?.trim();
+  // Seulement quand la partie de la poste a vraiment un manque : sinon la carte reste en haut (le signataire, par exemple).
+  const posteManque = rueManque || !carte?.valeurs.legal_name?.trim();
   useEffect(() => {
-    if (!ouverte || !poste) return;
+    if (!ouverte || !poste || !posteManque) return;
     const t = window.setTimeout(() => {
       const el = partiePoste.current;
       if (!el) return;
@@ -104,7 +106,7 @@ export function PanneauCarte({
       if (rueManque) el.querySelector<HTMLInputElement>('input[autocomplete="address-line1"]')?.focus({ preventScroll: true });
     }, 350);
     return () => window.clearTimeout(t);
-  }, [ouverte, poste, rueManque]);
+  }, [ouverte, poste, posteManque, rueManque]);
 
   function enregistrer() {
     if (!carte || !v) return;

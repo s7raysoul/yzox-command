@@ -30,6 +30,7 @@ const LETTRE_CHANGEE = "La lettre a changé entre-temps : rechargez.";
 import { ChoixRelance, PanneauAppel, PanneauDestinataire } from "./panneaux-lettre";
 import { markFollowUpSent, saveFollowUp } from "@/app/(app)/(coque)/a-valider/followup-actions";
 import { ReecriteUneFois, ReecritureEnCours } from "../../reecriture";
+import { phraseAttenteDeLaCarte } from "@/lettres/textes-attente";
 import { EnvoiNonConfirme } from "@/app/(app)/(coque)/projets/[id]/offre/envoi-non-confirme";
 import { mettreLettreAuCourrier } from "@/app/(app)/(coque)/tri/courrier-lettres";
 
@@ -75,6 +76,8 @@ export type DonneesLettre =
       copyText: string | null;
       /** Pourquoi le lien de messagerie est refusé (un crochet reste dans ce qui part…), dit tel quel. */
       messagerieRefus: string | null;
+      /** La carte de l'entreprise retient le départ (étape 10) : le refus en clair, et si c'est l'en-tête (la poste) qui manque. */
+      carteRetient: { texte: string; poste: boolean } | null;
       /** L'aide-mémoire d'un appel (aideMemoireDe) ; null : lettre écrite avant, ou pas par téléphone. */
       aideMemoire: { points: string[]; question: string } | null;
       /** La relance proposée d'une lettre partie par e-mail (relancerLettre) ; l'envoi passe par À valider. */
@@ -333,6 +336,20 @@ function EcranOuvert({ d }: { d: Lettre }) {
     });
   }
 
+  /** La carte, ouverte sur la partie « Pour les lettres par la poste » quand c'est l'en-tête qui manque. */
+  function ouvrirCarte(poste: boolean) {
+    setCartePoste(poste);
+    setCarteOuverte(true);
+  }
+
+  /** Un refus du serveur parce que la carte est incomplète (« … : remplissez la carte de l'entreprise. ») ouvre la carte. */
+  function refusDeLaCarte(erreur: string): boolean {
+    if (!/remplissez la carte de l'entreprise/.test(erreur)) return false;
+    ouvrirCarte(/l'en-tête|l'adresse|la rue|numéro postal|un téléphone ou un e-mail/.test(erreur));
+    montrer(erreur, { duree: 8000 });
+    return true;
+  }
+
   function envoyerDirect() {
     startTransition(async () => {
       let r;
@@ -345,7 +362,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
       if (r?.error) {
         // L'adresse refusée par le serveur d'envoi : la phrase reste à l'écran, avec « Modifier » et « Par la poste ».
         if (estAdresseRefusee(r.error)) setRefusee(r.error);
-        else montrer(r.error, { duree: 8000 });
+        else if (!refusDeLaCarte(r.error)) montrer(r.error, { duree: 8000 });
         router.refresh();
         return;
       }
@@ -363,7 +380,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
         r = { error: "Pas de réseau : la lettre n'a pas été mise à la poste. Réessayez." };
       }
       if (r?.error) {
-        montrer(r.error, { duree: 8000 });
+        if (!refusDeLaCarte(r.error)) montrer(r.error, { duree: 8000 });
         return;
       }
       // Le bouton du bas devient « Voir les lettres à imprimer » : le message ne double pas ce lien.
@@ -401,6 +418,19 @@ function EcranOuvert({ d }: { d: Lettre }) {
         // imprimer garde son propre compte, repliée dessous.
         // La base compte des passages, mais leur lecture (draft_holes) n'a rien rendu : on le dit, le bouton reste inerte.
         note: premierTrou ? (parEmail ? "Dans l'e-mail : touchez un passage surligné, ou ce bouton." : "Touchez un passage surligné dans la lettre, ou ce bouton.") : "Lecture impossible : rechargez la page.",
+      };
+    }
+    // La carte retient le départ (étape 10) : le bouton du bas ne propose pas « Mettre à la poste » ni « Envoyer » qui seraient
+    // refusés ; il ouvre la carte, sur la partie qui manque.
+    if (d.carteRetient && !parTel) {
+      const retient = d.carteRetient;
+      return {
+        noeud: (
+          <button type="button" onClick={() => ouvrirCarte(retient.poste)} className={RESTE}>
+            {`Compléter la carte ${deNom(d.entreprise.court)}`}
+          </button>
+        ),
+        note: retient.texte,
       };
     }
     // La signature apparaît deux fois (étape 9, N1) : l'avertissement au-dessus, et le geste principal la retire ; « Envoyer
@@ -571,6 +601,13 @@ function EcranOuvert({ d }: { d: Lettre }) {
           </span>
         </p>
       )}
+      {/* Une lettre de l'ancienne version, jamais modifiée, d'un chantier pas encore gardé : la carte ne la touche pas, elle sera
+          réécrite au « Garder » (étape 10, N1). Dit une fois, en haut ; la compléter à la main empêcherait la réécriture. */}
+      {ouverte && !d.reecriture.enCours && d.carte?.enAttente[d.draftId]?.raison === "a_reecrire_au_garder" && (
+        <p role="status" className="mx-3 mt-3 rounded-tuile bg-carte-2 px-4 py-3 text-courant lg:mx-0">
+          {d.carte.enAttente[d.draftId].texte}
+        </p>
+      )}
       {d.reecriture.enCours && <ReecritureEnCours className="mx-3 mt-3 rounded-tuile bg-carte-2 px-4 py-3 text-courant font-semibold lg:mx-0" />}
       {!d.reecriture.enCours && d.reecriture.faite && (
         <ReecriteUneFois draftId={d.draftId} le={d.reecriture.faite.le} texte={d.reecriture.faite.texte} className="mx-3 mt-3 px-1 text-second text-encre-2 lg:mx-0" />
@@ -592,7 +629,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
           </Bouton>
         </div>
       )}
-      {ouverte && d.messagerieRefus && d.aCompleter === 0 && !d.bloquee && (
+      {ouverte && d.messagerieRefus && !d.carteRetient && d.aCompleter === 0 && !d.bloquee && (
         <p role="status" className="mx-3 mt-3 rounded-tuile bg-presse-fond px-4 py-3 text-courant font-semibold text-presse lg:mx-0">
           {d.messagerieRefus}
         </p>
@@ -759,17 +796,26 @@ function EcranOuvert({ d }: { d: Lettre }) {
         lettreOuverte={d.draftId}
         poste={cartePoste || d.canal === "courrier" || d.deCarte.some((c) => ["raison_sociale", "adresse", "npa_localite", "localite"].includes(c.champ))}
         intro={`Une seule fois : les coordonnées qui signent les lettres ${deNom(d.entreprise.court)}. Elles se mettront dans cette lettre ; ceux qui la reçoivent ne voient jamais le nom de l'application.`}
-        onFermer={() => setCarteOuverte(false)}
+        onFermer={() => {
+          setCarteOuverte(false);
+          setCartePoste(false);
+        }}
         onEnregistree={(r) => {
           setCarteOuverte(false);
           // Ce que la carte a remis dans la lettre : les passages de l'entreprise qu'elle remplissait (l'enregistrement les reporte).
           const libelles = [...new Set(d.deCarte.map((c) => c.libelle))];
           // Ce que le bloc de signature porte vraiment (étape 9, N5 : jamais « e-mail » quand il ne l'a pas).
           const sous = phraseSousLaSignature(r.valeurs, d.carte?.signature ?? null) ? ` ${phraseSousLaSignature(r.valeurs, d.carte?.signature ?? null)}` : "";
-          if (r.reprisDansLaLettre && r.reprisDansLaLettre.length > 0) setRepris(`${reprisDe(d.entreprise.court, r.reprisDansLaLettre) ?? ""}${sous}`.trim());
-          else if (r.reprisDansLaLettre === undefined && r.repris > 0 && libelles.length > 0) {
-            setRepris(`${reprisDe(d.entreprise.court, libelles.map((l) => ({ libelle: l }) as Repris)) ?? ""}${sous}`.trim());
-          } else montrer(texteCarteEnregistree(deNom(d.entreprise.court), null, r.valeurs, d.carte?.signature ?? null));
+          // Les lettres jamais modifiées que la carte ne touche pas (étape 10, N1) : celle-ci le dit à sa place ; les autres, en
+          // une phrase.
+          const attente = d.carte?.enAttente ?? {};
+          const ici = attente[d.draftId] ?? null;
+          const ensuite = [ici?.texte ?? null, phraseAttenteDeLaCarte(attente, d.draftId)].filter(Boolean).join(" ");
+          const plus = ensuite ? ` ${ensuite}` : "";
+          if (!ici && r.reprisDansLaLettre && r.reprisDansLaLettre.length > 0) setRepris(`${reprisDe(d.entreprise.court, r.reprisDansLaLettre) ?? ""}${sous}${plus}`.trim());
+          else if (!ici && r.reprisDansLaLettre === undefined && r.repris > 0 && libelles.length > 0) {
+            setRepris(`${reprisDe(d.entreprise.court, libelles.map((l) => ({ libelle: l }) as Repris)) ?? ""}${sous}${plus}`.trim());
+          } else montrer(`${texteCarteEnregistree(deNom(d.entreprise.court), null, r.valeurs, d.carte?.signature ?? null)}${plus}`, ensuite ? { duree: 8000 } : undefined);
           router.refresh();
         }}
       />
