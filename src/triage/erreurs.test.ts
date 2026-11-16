@@ -43,3 +43,7 @@ test("migration 20261115260000 : YZ001 (la liste a changé) et l'effacement d'un
   assert.equal(phraseErreurTri({ code: "55000", message: "Ce chantier a des décisions prises pour une seule entreprise : annulez-les d'abord." }), COPIES);
   assert.equal(COPIES, "D'autres entreprises ont encore leur décision sur ce chantier : remettez-le à trier entreprise par entreprise.");
 });
+
+test("YZ002 (tri_decider avec p_attendu, 280000) : « Cette entreprise a décidé entre-temps : rechargez. »", () => {
+  assert.equal(phraseErreurTri({ code: "YZ002", message: "Cette entreprise a décidé entre-temps : rechargez." }), "Cette entreprise a décidé entre-temps : rechargez.");
+});

@@ -12,6 +12,7 @@ export const INTROUVABLE = "Ce chantier ou cette entreprise n'existe plus : rech
 export const ETAT = "Ce chantier ne le permet pas dans son état actuel : rechargez la page.";
 export const IMPOSSIBLE = "Ce geste n'est pas possible : rechargez la page.";
 export const ECHEC = "Enregistrement impossible : réessayez.";
+export const DECIDE_ENTRE_TEMPS = "Cette entreprise a décidé entre-temps : rechargez.";
 export const LISTE_CHANGEE = "La liste a changé : relisez le nombre avant d'écarter.";
 export const COPIES = "D'autres entreprises ont encore leur décision sur ce chantier : remettez-le à trier entreprise par entreprise.";
 export const RESTE = "Une lettre est déjà partie (ou en cours d'envoi), ou un message commun ou un devis existe : la décision reste.";
@@ -57,6 +58,8 @@ export function phraseErreurTri(erreur: { code?: string | null; message?: string
   if (code === "42501") return RESERVE;
   // tri_ecarter_sous_note (migration 20261115260000) : la liste a changé entre le compte et le geste (remplace 40001).
   if (code === "YZ001") return LISTE_CHANGEE;
+  // tri_decider avec p_attendu (migration 20261115280000) : la décision lue par l'écran a changé, rien n'est écrit.
+  if (code === "YZ002") return DECIDE_ENTRE_TEMPS;
   const connu = CONNUS.find((c) => texte.startsWith(c.debut));
   if (connu && (code === "22023" || code === "P0002" || code === "55000")) return connu.phrase;
   if (code === "P0002") return geste === "annuler" ? RIEN_A_ANNULER : INTROUVABLE;
