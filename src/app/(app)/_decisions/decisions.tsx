@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClock, Check, FileX, History, Layers, RotateCcw } from "lucide-react";
+import { CalendarClock, FileX, History, RotateCcw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Material } from "@/brand/material";
@@ -11,7 +11,6 @@ import {
   listeCourte,
   listeNoms,
   majuscule,
-  MOTS_GROUPE,
   nomClient,
   titreAffiche,
 } from "@/chantiers/aujourdhui";
@@ -23,7 +22,6 @@ import { Option, OptionCase, Panneau } from "@/kit/panneau";
 import { dismissReadyQuote, undoDismissReadyQuote } from "@/today/actions";
 import {
   discardProject,
-  decideLiasse,
   snoozeProject,
   undoDecision,
   defaireLettresGardees,
@@ -31,7 +29,7 @@ import {
   type TriageResult,
   type TriageUndo,
 } from "../(coque)/tri/actions";
-import { annulerMiseDeCote, garderChantier, lireGroupe, remettreATrier, type ChantierDuGroupe } from "./actions";
+import { garderChantier, remettreATrier } from "./actions";
 import { annulerPile, etatApresEchec, lettresANettoyer, pileApresChangement, planChangement, type Pas } from "./changer";
 import { placerLignes } from "./places";
 import { avisPortee, entreprisesDuGeste, pourMessage, pourQui } from "./regle";
@@ -46,8 +44,8 @@ import { entreprisesParNote, proposeesPourGarder, raisonDe } from "./raison";
 // copie jamais ces gestes : il pose <Decisions> et appelle useDecisions().
 //
 // Règles du kit (src/kit/message.tsx) : la décision s'écrit en base au moment du geste, par les actions du Tri (fonctions SQL
-// tri_decider, tri_mettre_de_cote) ; « Annuler » défait exactement ce geste, par son identifiant (undoDecision,
-// annulerMiseDeCote : tri_annuler_geste ; undoDismissReadyQuote) ; onFin ne sert qu'à retirer la ligne
+// tri_decider) ; « Annuler » défait exactement ce geste, par son identifiant (undoDecision : tri_annuler_geste ;
+// undoDismissReadyQuote) ; onFin ne sert qu'à retirer la ligne
 // restée en place. Comme le Tri (tri/deck.tsx, decide) : le message et « Annuler » paraissent tout de suite, avant la réponse
 // du serveur ; « Annuler » touché pendant l'enregistrement attend la réponse puis défait la décision. Chaque action rafraîchit
 // la page (revalidatePath) : la phrase et les nombres suivent ; la ligne décidée reste à sa place tant que le message est là.
@@ -57,8 +55,6 @@ import { entreprisesParNote, proposeesPourGarder, raisonDe } from "./raison";
 
 /** nom : le nom complet (« FS Sanitaire et Chauffage »), dit en tête des panneaux qui décident ; à défaut, le nom court. */
 export type EntrepriseCourte = { id: string; court: string; nom?: string; material: Material };
-/** Un groupe à mettre de côté en bloc (chiffres.groupes) : ceux que decide_liasse vise. */
-export type Groupe = { groupe: "autre_metier" | "sans_contact"; n: number };
 /**
  * Les listes à décider de l'écran : leurs places sont comptées à part. « page » : la page d'un chantier (une seule ligne) ;
  * « autres » : une liste hors des étapes (plus tard, délai encore loin…).
@@ -109,7 +105,6 @@ type Contexte = {
   reprendre: (ligne: LigneChantier, reprise: Reprise) => void;
   /** Un « Remettre à trier » est en cours pour cette ligne. */
   reprise: (cle: string) => "en_cours" | null;
-  mettreDeCote: (groupes: readonly Groupe[]) => void;
   /** « Ne pas l'envoyer » d'un devis prêt jamais envoyé (panneau, puis « Annuler »). */
   nePasEnvoyer: (ligne: LigneChantier) => void;
   /** Tous les noms (« Chauffage, Plâtrerie et Charpente ») : messages, panneaux. */
@@ -158,15 +153,6 @@ function avisDe(message: string | undefined, motsAttendus: string[]) {
   return message && !motsAttendus.some((m) => message.startsWith(m)) ? message : null;
 }
 
-type EtatGroupe = {
-  groupe: Groupe["groupe"];
-  n: number;
-  lu: { total: number; chantiers: ChantierDuGroupe[] } | null;
-  /** Chantiers décochés : laissés à trier. */
-  aPart: Set<string>;
-  erreur: string | null;
-};
-
 export function Decisions({
   jour,
   entreprises,
@@ -206,8 +192,6 @@ export function Decisions({
     coches: string[];
     avant: { entreprises: string[]; pile: Pas<TriageUndo>[]; jeton: number } | null;
   } | null>(null);
-  const [groupe, setGroupe] = useState<EtatGroupe | null>(null);
-  const [choixGroupes, setChoixGroupes] = useState<readonly Groupe[] | null>(null);
   const [devis, setDevis] = useState<LigneChantier | null>(null);
   const [enCours, setEnCours] = useState(false);
   const [reprises, setReprises] = useState<Set<string>>(new Set());
@@ -679,68 +663,6 @@ export function Decisions({
     });
   }
 
-  const ouvrirGroupe = useCallback((g: Groupe["groupe"], n: number) => {
-    setGroupe({ groupe: g, n, lu: null, aPart: new Set(), erreur: null });
-    void lireGroupe(g, idEntrepriseChoisie)
-      .catch(() => ({ error: "Lecture impossible. Vérifiez la connexion et réessayez." }) as const)
-      .then((r) => {
-        setGroupe((avant) => {
-          if (!avant || avant.groupe !== g) return avant;
-          if ("error" in r && r.error) return { ...avant, erreur: r.error };
-          const ok = r as { total: number; chantiers: ChantierDuGroupe[] };
-          return { ...avant, lu: { total: ok.total, chantiers: ok.chantiers } };
-        });
-      });
-  }, [idEntrepriseChoisie]);
-
-  const mettreDeCote = useCallback<Contexte["mettreDeCote"]>(
-    (groupes) => {
-      if (groupes.length === 1) ouvrirGroupe(groupes[0].groupe, groupes[0].n);
-      else if (groupes.length > 1) setChoixGroupes(groupes);
-    },
-    [ouvrirGroupe],
-  );
-
-  async function confirmerGroupe() {
-    if (!groupe?.lu) return;
-    const vises = groupe.lu.chantiers.filter((c) => !groupe.aPart.has(c.projectId));
-    if (vises.length === 0) return;
-    const aPart = groupe.lu.chantiers.length - vises.length;
-    setEnCours(true);
-    const g = groupe.groupe;
-    // Pour l'entreprise choisie seule, sinon pour toutes celles des chantiers encore dans ce groupe (tri_mettre_de_cote).
-    const r = await decideLiasse(g, vises.map((c) => c.projectId), idEntrepriseChoisie ? [idEntrepriseChoisie] : "tout_le_groupe").catch(
-      () => ({ error: "La réponse n'est pas arrivée : la page se relit." }) as { error: string; liasse?: string; n?: number; message?: string },
-    );
-    setEnCours(false);
-    setGroupe(null);
-    if (r.error) {
-      router.refresh();
-      return montrer(`Mise de côté : ${r.error}`);
-    }
-    const n = r.n ?? 0;
-    const liasse = r.liasse;
-    const s = n > 1 ? "s" : "";
-    const fait =
-      n === 0
-        ? "Rien n'a été mis de côté : ces chantiers ont été décidés entre-temps."
-        : `${g === "autre_metier" ? `${n} chantier${s} écarté${s}` : `${n} chantier${s} mis de côté`} ${pourMessage(entrepriseChoisie)}`;
-    const reste = aPart > 0 ? ` ; ${aPart} laissé${aPart > 1 ? "s" : ""} à trier` : "";
-    montrer(
-      `${fait}${reste}`,
-      liasse
-        ? {
-            annuler: async () => {
-              const res = await annulerMiseDeCote(liasse);
-              if (res.error) return res;
-              const k = res.n ?? 0;
-              montrer(k === 0 ? "Rien n'est revenu : ces chantiers ont été décidés depuis." : `${k} chantier${k > 1 ? "s reviennent" : " revient"} à trier.`);
-            },
-          }
-        : undefined,
-    );
-  }
-
   async function confirmerNePasEnvoyer() {
     if (!devis?.quoteId) return;
     const quoteId = devis.quoteId;
@@ -776,7 +698,6 @@ export function Decisions({
       tenues: new Set(enPlace.keys()),
       reprendre,
       reprise: (cle) => (reprises.has(cle) ? "en_cours" : null),
-      mettreDeCote,
       nePasEnvoyer: (ligne) => setDevis(ligne),
       noms,
       nomsLigne,
@@ -784,7 +705,7 @@ export function Decisions({
       idChoisie: idEntrepriseChoisie,
       erreurDe: (cle) => erreurs.get(cle) ?? null,
     }),
-    [affichees, garder, ecarter, plusTardDirect, plusTardPossible, changer, enPlace, reprendre, reprises, mettreDeCote, noms, nomsLigne, cochees, idEntrepriseChoisie, erreurs],
+    [affichees, garder, ecarter, plusTardDirect, plusTardPossible, changer, enPlace, reprendre, reprises, noms, nomsLigne, cochees, idEntrepriseChoisie, erreurs],
   );
 
   const l = aEcarter?.ligne;
@@ -889,44 +810,6 @@ export function Decisions({
       </Panneau>
 
       <Panneau
-        ouvert={Boolean(choixGroupes)}
-        onFermer={() => setChoixGroupes(null)}
-        titre="Mettre de côté"
-        intro="Ces chantiers ne demandent pas de décision un par un. Choisissez lesquels."
-      >
-        <div className="flex flex-col gap-1">
-          {choixGroupes?.map((g) => (
-            <Option
-              key={g.groupe}
-              icone={Layers}
-              titre={`${g.n} chantier${g.n > 1 ? "s" : ""}, ${MOTS_GROUPE[g.groupe].court}`}
-              detail={g.groupe === "autre_metier" ? "Écartés : pas notre métier" : "Reviendront à trier plus tard"}
-              onClick={() => {
-                setChoixGroupes(null);
-                ouvrirGroupe(g.groupe, g.n);
-              }}
-            />
-          ))}
-        </div>
-      </Panneau>
-
-      <PanneauGroupe
-        etat={groupe}
-        enCours={enCours}
-        onFermer={() => setGroupe(null)}
-        onBasculer={(id) =>
-          setGroupe((g) => {
-            if (!g) return g;
-            const aPart = new Set(g.aPart);
-            if (aPart.has(id)) aPart.delete(id);
-            else aPart.add(id);
-            return { ...g, aPart };
-          })
-        }
-        onConfirmer={() => void confirmerGroupe()}
-      />
-
-      <Panneau
         ouvert={Boolean(aReprendre)}
         onFermer={() => setAReprendre(null)}
         titre={aReprendre ? `Remettre ${nomDe(aReprendre.ligne)} à trier ?` : "Remettre à trier ?"}
@@ -968,116 +851,6 @@ export function Decisions({
   );
 }
 
-/** Ce qui arrivera aux chantiers mis de côté, vrai selon le canton (decide_liasse : le permis ne se suit que pour Vaud). */
-function retour(groupe: Groupe["groupe"], chantiers: readonly ChantierDuGroupe[]) {
-  if (groupe === "autre_metier") return "Ils seront écartés : pas notre métier.";
-  const vaud = chantiers.filter((c) => c.canton === "VD" && c.sorte === "enquete").length;
-  if (vaud === chantiers.length) return "Ils reviendront à trier quand le permis sera délivré, au plus tard 60 jours après la fin de l'enquête.";
-  if (vaud === 0) return "Ils reviendront à trier 60 jours après la fin de l'enquête.";
-  return "Ceux de Vaud reviendront à trier quand le permis sera délivré ; les autres, 60 jours après la fin de l'enquête.";
-}
-
-function PanneauGroupe({
-  etat,
-  enCours,
-  onFermer,
-  onBasculer,
-  onConfirmer,
-}: {
-  etat: EtatGroupe | null;
-  enCours: boolean;
-  onFermer: () => void;
-  onBasculer: (projectId: string) => void;
-  onConfirmer: () => void;
-}) {
-  const chantiers = etat?.lu?.chantiers ?? [];
-  // Le nombre du panneau est celui de sa lecture (le groupe a pu bouger depuis l'affichage de la page).
-  const n = etat?.lu ? chantiers.length : (etat?.n ?? 0);
-  const vises = chantiers.filter((c) => !etat?.aPart.has(c.projectId)).length;
-  const mots = etat ? MOTS_GROUPE[etat.groupe] : null;
-  const titre = etat ? `${n} chantier${n > 1 ? "s" : ""}, ${mots!.court}` : "";
-  // Une mise de côté en bloc range ses chantiers dans « Mis de côté » (rail : état mis_de_cote), quel que soit le groupe.
-  const ou = "Chantiers › Mis de côté";
-  const bouton =
-    !etat || vises === 0
-      ? "Cochez au moins un chantier"
-      : etat.groupe === "autre_metier"
-        ? vises === 1
-          ? "Écarter ce chantier"
-          : `Écarter ces ${vises}`
-        : vises === 1
-          ? "Mettre ce chantier de côté"
-          : `Mettre ces ${vises} de côté`;
-  return (
-    <Panneau
-      ouvert={Boolean(etat)}
-      onFermer={onFermer}
-      verrouille={enCours}
-      titre={titre}
-      intro={etat?.lu ? `${retour(etat.groupe, chantiers)} Les plus gros sont en tête : décochez ceux que vous voulez encore trier.` : undefined}
-      // Le bouton reste collé en bas, toujours visible, avec le nombre qui suit les cases.
-      pied={
-        <>
-          {etat?.lu && chantiers.length > 0 && <p className="mb-2 px-1 text-second text-encre-2">{`Les retrouver : ${ou}. « Annuler » juste après les remet à trier.`}</p>}
-          <Bouton large icone={Layers} enCours={enCours} disabled={!etat?.lu || vises === 0} onClick={onConfirmer}>
-            {bouton}
-          </Bouton>
-        </>
-      }
-    >
-      {etat?.erreur ? (
-        <p className="px-1 text-courant text-erreur">{etat.erreur}</p>
-      ) : !etat?.lu ? (
-        <p className="px-1 py-6 text-center text-courant text-encre-2">Lecture des chantiers…</p>
-      ) : chantiers.length === 0 ? (
-        <p className="px-1 text-courant text-encre-2">Ces chantiers ont été décidés entre-temps : il n&apos;y a plus rien à mettre de côté.</p>
-      ) : (
-        <>
-          <div role="group" aria-label="Chantiers à mettre de côté" className="flex flex-col gap-0.5">
-            {chantiers.map((c) => {
-              const coche = !etat.aPart.has(c.projectId);
-              return (
-                <button
-                  key={c.projectId}
-                  type="button"
-                  role="checkbox"
-                  aria-checked={coche}
-                  onClick={() => onBasculer(c.projectId)}
-                  className="flex min-h-14 w-full items-start gap-3 rounded-champ px-1.5 py-2 text-left hover:bg-carte-2"
-                >
-                  <span
-                    aria-hidden
-                    className={
-                      coche
-                        ? "mt-0.5 grid size-7 shrink-0 place-items-center rounded-[8px] bg-action text-sur-action [&_svg]:size-4 [&_svg]:stroke-[3]"
-                        : "mt-0.5 size-7 shrink-0 rounded-[8px] shadow-[inset_0_0_0_2px_var(--filet)]"
-                    }
-                  >
-                    {coche && <Check />}
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block text-courant font-semibold">
-                      {c.commune ?? "Sans commune"}
-                      {c.logements ? (
-                        <span className="ml-2 inline-block rounded-full bg-presse-fond px-2 text-second font-bold whitespace-nowrap text-presse">{`${c.logements} logement${c.logements > 1 ? "s" : ""}`}</span>
-                      ) : (
-                        c.taille === "grand" && <span className="ml-2 inline-block rounded-full bg-presse-fond px-2 text-second font-bold whitespace-nowrap text-presse">Gros chantier</span>
-                      )}
-                    </span>
-                    {c.titre && <span className="block text-second text-encre-2">{c.titre}</span>}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-          {etat.lu.total > chantiers.length && (
-            <p className="mt-2 px-1 text-second text-encre-2">{`${etat.lu.total - chantiers.length} de plus resteront pour une prochaine fois (300 au plus d'un coup).`}</p>
-          )}
-        </>
-      )}
-    </Panneau>
-  );
-}
 
 /** Un chantier vaudois mis à l'enquête : « Quand le permis est délivré » est possible (decide_liasse et snoozeProject). */
 function permisVaud(l: Pick<LigneChantier, "canton" | "sorte">) {

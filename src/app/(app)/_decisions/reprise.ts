@@ -279,12 +279,11 @@ export async function appliquerReprise(e: Ecritures, attendus: { messages: numbe
 export function texteApresReprise(nom: string, apres: { liste: string | null; relu: boolean }): string {
   if (!apres.relu) return `${nom} : la décision est défaite ; la page se relit pour montrer où il est.`;
   switch (apres.liste) {
+    // « reserve » et « en_bloc » n'existent plus (lot 13 : tout est dans Nouveau, trié par note).
     case "nouveau":
-      return `${nom} : de nouveau à trier, dans Nouveau`;
     case "reserve":
-      return `${nom} : remis à trier ; il arrivera dans Nouveau quand son délai approchera (Chantiers › Pas encore à trier)`;
     case "en_bloc":
-      return `${nom} : remis à trier, avec les chantiers à mettre de côté (Chantiers › Nouveau)`;
+      return `${nom} : de nouveau à trier, dans Nouveau`;
     case "hors_metier":
       return `${nom} : remis à trier ; il est dans Chantiers › Lot d'une autre entreprise`;
     case "clos":

@@ -1,9 +1,9 @@
 "use client";
 
-import { FileX, Hourglass, Layers, RotateCw } from "lucide-react";
+import { FileX, Hourglass, RotateCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Fragment, useState, useTransition } from "react";
-import { delaiCourt, ecartJours, jourMois, jourRelatif, lotsEnClair, motBlocage, MOTS_GROUPE, titreAffiche } from "@/chantiers/aujourdhui";
+import { delaiCourt, ecartJours, jourMois, jourRelatif, lotsEnClair, motBlocage, titreAffiche } from "@/chantiers/aujourdhui";
 import { lignesDevis, nomDevis } from "@/chantiers/chantiers";
 import type { LigneChantier, NoteCle } from "@/chantiers/rail";
 import { Bouton } from "@/kit/bouton";
@@ -14,12 +14,11 @@ import { LigneADecider } from "@/kit/ligne-a-decider";
 import { NoteChoisie, ResumeNotes } from "@/kit/notes";
 import { SousTitreGroupe, Tuile } from "@/kit/tuile";
 import { ICONES_A_FAIRE, titreBloquees, type AFaire } from "./cartes";
-import { useDecisions, type Groupe, type ListeDecidable } from "../../_decisions/decisions";
+import { useDecisions, type ListeDecidable } from "../../_decisions/decisions";
 
 // Parties de l'écran Aujourd'hui qui décident (✕ ✓, mise de côté, « Ne pas l'envoyer ») : les cartes du téléphone et les
 // colonnes de l'ordinateur. Les nombres viennent de chantiers_page (chiffres) ; les lignes, de la même lecture.
 
-export type { Groupe } from "../../_decisions/decisions";
 
 /** Trois lignes à décider montrées, partout (téléphone et ordinateur) : « Voir les N autres » compte la même chose. */
 export const LIGNES_MONTREES = 3;
@@ -42,21 +41,6 @@ function echeanceDe(l: LigneChantier, jour: string): { texte: string; presse: bo
     default:
       return null;
   }
-}
-
-/**
- * Une seule ligne pour les groupes à mettre de côté : « 80 autres chantiers, sans personne à qui écrire » (un groupe), ou
- * « 82 autres chantiers : 80 sans personne à qui écrire, 2 pas pour vos entreprises ». Le nombre est la somme des groupes de la
- * lecture (chiffres.groupes, soit chiffres.enBloc).
- */
-function texteEnBloc(groupes: readonly Groupe[]) {
-  const n = groupes.reduce((t, g) => t + g.n, 0);
-  const autres = `${n} autre${n > 1 ? "s" : ""} chantier${n > 1 ? "s" : ""}`;
-  return {
-    titre: groupes.length === 1 ? `${autres}, ${MOTS_GROUPE[groupes[0].groupe].court}` : `${autres}`,
-    sousTitre: groupes.length === 1 ? null : groupes.map((g) => `${g.n} ${MOTS_GROUPE[g.groupe].court}`).join(", "),
-    nom: `${n} chantier${n > 1 ? "s" : ""} à mettre de côté`,
-  };
 }
 
 function Changer({ cle, lieu }: { cle: string; lieu: string }) {
@@ -179,53 +163,32 @@ export function CarteADecider({ jour, nombre, lignes, className }: { jour: strin
   );
 }
 
-/** La ligne des chantiers à mettre de côté, avec son bouton dessous (le texte se lit en entier). */
-export function LigneEnBloc({ groupes, surTuile = false }: { groupes: Groupe[]; surTuile?: boolean }) {
-  const { mettreDeCote } = useDecisions();
-  const bloc = texteEnBloc(groupes);
-  if (groupes.length === 0) return null;
-  return (
-    <div className={surTuile ? "rounded-tuile bg-carte-2 pb-3" : "mt-1 border-t border-filet pt-1"}>
-      <Ligne pastille={surTuile ? undefined : <Layers />} titre={bloc.titre} titreSurDeuxLignes sousTitre={bloc.sousTitre ?? undefined} sousTitreEntier className={surTuile ? "px-3" : undefined} />
-      <div className={surTuile ? "px-3" : "px-[18px] pb-2 pl-[76px]"}>
-        <Bouton
-          variante="secondaire"
-          taille="compacte"
-          className={surTuile ? "bg-carte! hover:bg-fond!" : undefined}
-          onClick={() => mettreDeCote(groupes)}
-          aria-label={`Mettre de côté : ${bloc.nom}`}
-        >
-          Mettre de côté
-        </Bouton>
-      </div>
-    </div>
-  );
-}
 
 /** Carte « À trier » du téléphone (et de l'ordinateur moyen) : trois chantiers, « Voir les N autres », les chantiers à part. */
-export function CarteATrier({ jour, aTrier, lignes, groupes }: { jour: string; aTrier: number; lignes: LigneChantier[]; groupes: Groupe[] }) {
+export function CarteATrier({ jour, aTrier, lignes, detail }: { jour: string; aTrier: number; lignes: LigneChantier[]; detail: string | null }) {
   const { affichees } = useDecisions();
   const vues = affichees(lignes, LIGNES_MONTREES, "trier");
   const montrees = vues.filter((v) => !v.enPlace).length;
   const reste = Math.max(0, aTrier - montrees);
-  if (aTrier === 0 && vues.length === 0 && groupes.length === 0) return null;
+  if (aTrier === 0 && vues.length === 0) return null;
   return (
     <Carte titre="À trier" compteur={aTrier}>
+      {/* Lot 13 : les mieux notés d'abord, et combien à chaque note. */}
+      {detail && <p className="px-[18px] pb-1 text-second text-encre-2">{`Les mieux notés d'abord · ${detail}`}</p>}
       <LignesADecider jour={jour} lignes={lignes} max={LIGNES_MONTREES} liste="trier" avecDelai={false} />
       {reste > 0 && <LienCarte href="/chantiers?etape=nouveau">{reste === 1 ? "Voir l'autre" : `Voir les ${reste} autres`}</LienCarte>}
       {aTrier === 0 && vues.length === 0 && <p className="px-[18px] pt-1 pb-2 text-courant text-encre-2">Tout est trié un par un.</p>}
-      <LigneEnBloc groupes={groupes} />
     </Carte>
   );
 }
 
 /** Contenu de la colonne « Nouveaux » de l'ordinateur : trois chantiers à trier (comme au téléphone), puis les chantiers à part. */
-export function ColonneNouveaux({ jour, aTrier, detail, lignes, groupes }: { jour: string; aTrier: number; detail: string | null; lignes: LigneChantier[]; groupes: Groupe[] }) {
+export function ColonneNouveaux({ jour, aTrier, detail, lignes }: { jour: string; aTrier: number; detail: string | null; lignes: LigneChantier[] }) {
   const { affichees } = useDecisions();
   const vues = affichees(lignes, LIGNES_MONTREES, "trier");
   const montrees = vues.filter((v) => !v.enPlace).length;
   const reste = Math.max(0, aTrier - montrees);
-  if (vues.length === 0 && groupes.length === 0 && !detail) return null;
+  if (vues.length === 0 && !detail) return null;
   return (
     <>
       {detail && <p className="px-1.5 pb-1 text-second text-encre-2">{detail}</p>}
@@ -235,7 +198,6 @@ export function ColonneNouveaux({ jour, aTrier, detail, lignes, groupes }: { jou
           {reste === 1 ? "Voir l'autre" : `Voir les ${reste} autres`}
         </LienCarte>
       )}
-      <LigneEnBloc groupes={groupes} surTuile />
     </>
   );
 }

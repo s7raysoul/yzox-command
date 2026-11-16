@@ -64,14 +64,6 @@ export const AUTRES_LISTES: readonly {
     toujours: true,
   },
   {
-    code: "reserve",
-    titre: "Pas encore à trier",
-    explication: "Pas encore à trier : ils arriveront dans Nouveau quand leur délai approchera. Vous pouvez déjà les ouvrir.",
-    vide: "Aucun chantier en attente.",
-    reprendre: false,
-    toujours: false,
-  },
-  {
     code: "delai_passe",
     titre: "Délai manqué",
     explication: "Gardés, mais le délai est passé avant l'envoi.",

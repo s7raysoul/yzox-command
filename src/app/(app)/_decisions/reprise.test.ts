@@ -128,7 +128,7 @@ test("ce que la décision défaite emporte, dit avant le geste ; sans raison, no
 test("après la remise : l'écran dit la liste relue, jamais « Nouveau » d'office", () => {
   assert.equal(texteApresReprise("Bex", { liste: "nouveau", relu: true }), "Bex : de nouveau à trier, dans Nouveau");
   assert.match(texteApresReprise("Bex", { liste: "clos", relu: true }), /^Délai passé : Bex est rangé dans Chantiers › Fermés sans décision/);
-  assert.match(texteApresReprise("Bex", { liste: "reserve", relu: true }), /Pas encore à trier/);
+  assert.equal(texteApresReprise("Bex", { liste: "reserve", relu: true }), "Bex : de nouveau à trier, dans Nouveau");
   assert.match(texteApresReprise("Bex", { liste: null, relu: true }), /plus sur aucune liste/);
   assert.match(texteApresReprise("Bex", { liste: null, relu: false }), /la page se relit/);
 });

@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import {
   ajouterJours,
   detailNouveau,
+  parNoteEnClair,
   donneesPhrase,
   listeNoms,
   phraseDuMatin,
@@ -12,7 +13,7 @@ import {
   montantProvisoire,
   rangerAujourdhui,
 } from "@/chantiers/aujourdhui";
-import { lireRail } from "@/chantiers/lecture";
+import { lireAujourdhui } from "@/chantiers/lecture";
 import { collectionHealth } from "@/collectors/health";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
@@ -30,7 +31,7 @@ import { appartient } from "@/chantiers/rail";
 import { texteSigneVide } from "@/chantiers/chantiers";
 import { formatChf } from "@/offers/outcomes";
 import type { Geste } from "@/today/types";
-import { CarteADecider, CarteARelire, CarteATrier, ColonneNouveaux, LectureImpossible, TuileDevis, type Groupe } from "./_aujourdhui/a-trier";
+import { CarteADecider, CarteARelire, CarteATrier, ColonneNouveaux, LectureImpossible, TuileDevis } from "./_aujourdhui/a-trier";
 import {
   aFaire,
   AussiAFaire,
@@ -55,7 +56,7 @@ export const metadata: Metadata = { title: { absolute: `Aujourd'hui — ${NOM_AP
 /**
  * Aujourd'hui (maquette D). Téléphone, de haut en bas : la date (et la collecte si elle a plus d'un jour), la phrase du matin,
  * « À décider » (appels d'offres qui ferment), « À rendre » (offres gardées), « À relire et envoyer », « À trier » (✕ ✓ sur la
- * ligne, chantiers à mettre de côté), « Vos chantiers » (les cinq étapes), « Aussi à faire ». Ordinateur large : la phrase et
+ * ligne, les mieux notés d'abord), « Vos chantiers » (les cinq étapes), « Aussi à faire ». Ordinateur large : la phrase et
  * ses raccourcis à côté des cartes orange, puis le tableau des cinq étapes ; ordinateur moyen : les cartes sur deux colonnes.
  *
  * Deux sources, jamais mêlées. Le rail : une seule lecture de chantiers_page donne ses nombres et ses listes (la phrase, les
@@ -90,7 +91,7 @@ export default async function AujourdhuiPage() {
   }
 
   const [rail, sante, rappels, reglage] = await Promise.all([
-    lireRail(supabase, choix ? [choix.id] : null).catch((error: unknown) => {
+    lireAujourdhui(supabase, choix ? [choix.id] : null).catch((error: unknown) => {
       console.error("Aujourd'hui : lecture des chantiers", error);
       return null;
     }),
@@ -140,8 +141,8 @@ export default async function AujourdhuiPage() {
   const manques = detailBloquees(vue.enAttente);
   const prets = pretsDesChiffres(c);
   const detail = detailNouveau(c);
-  // Seuls les vrais groupes se mettent de côté en bloc (ceux que decide_liasse vise) ; ce sont ceux des lignes « en_bloc ».
-  const groupes: Groupe[] = c.groupes.flatMap((g) => (g.groupe === "autre_metier" || g.groupe === "sans_contact" ? [{ groupe: g.groupe, n: g.n }] : []));
+  // Lot 13 : Nouveau dit en notes (« 456 notés 5, 443 notés 4… ») ; sans nombres par note, l'ancien détail.
+  const enNotes = c.nouveauParNote ? parNoteEnClair(c.nouveauParNote) : null;
   // Huit lignes à trier : trois montrées (téléphone et ordinateur), et de quoi combler quand une ligne décidée part.
   const aTrier = vue.aTrier.slice(0, 8);
   const aRendre = c.offresGardeesARendre;
@@ -193,7 +194,7 @@ export default async function AujourdhuiPage() {
             <CarteARelire clients={clients} items={items} prets={prets} enAttente={c.enAttenteInfos} manques={manques} />
           </div>
           <div className="flex min-w-0 flex-col gap-3.5 lg:gap-5">
-            <CarteATrier jour={jour} aTrier={c.aTrier} lignes={aTrier} groupes={groupes} />
+            <CarteATrier jour={jour} aTrier={c.aTrier} lignes={aTrier} detail={enNotes} />
             <VosChantiers chiffres={c} detail={detail} />
             <AussiAFaire gestes={gestes} erreur={rappels === null} sansCoordonnees={sansCoordonnees} />
           </div>
@@ -206,8 +207,8 @@ export default async function AujourdhuiPage() {
             {
               nombre: c.etapes.nouveau,
               contenu:
-                c.etapes.nouveau > 0 || groupes.length > 0 ? (
-                  <ColonneNouveaux jour={jour} aTrier={c.aTrier} detail={detailNouveau(c, false)} lignes={aTrier} groupes={groupes} />
+                c.etapes.nouveau > 0 ? (
+                  <ColonneNouveaux jour={jour} aTrier={c.aTrier} detail={enNotes ?? detailNouveau(c, false)} lignes={aTrier} />
                 ) : undefined,
               vide: VIDE_COLONNE.nouveau,
             },

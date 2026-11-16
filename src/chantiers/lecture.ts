@@ -271,3 +271,19 @@ export async function lireChantier(client: Client, projectId: string, entreprise
   const toutes = await pour(null);
   return toutes ? { ...toutes, horsChoix: true } : null;
 }
+
+/**
+ * Ce qu'Aujourd'hui lit (lot 13), sans traverser tout Nouveau : « À trier » (les huit mieux notés, avec les nombres du jour),
+ * les appels d'offres qui ferment bientôt, et les étapes Gardé à Signé (qui portent tous les autres à-faire), en parallèle.
+ * Les lignes sont rendues comme une page du rail (dédoublonnées par clé) ; suite : Nouveau n'est pas lu en entier.
+ */
+export async function lireAujourdhui(client: Client, entreprises: ChoixEntreprises, aTrier = 8): Promise<PageChantiers> {
+  const [trier, decider, ...suivantes] = await Promise.all([
+    lirePage(client, { entreprises, liste: "a_trier", limite: aTrier }),
+    lireListe(client, { entreprises, liste: "offres_a_decider", limite: 100 }),
+    ...(["garde", "contacte", "devis", "signe"] as const).map((liste) => lireListe(client, { entreprises, liste, limite: LIGNES_MAX })),
+  ]);
+  const vues = new Set<string>();
+  const lignes = [...trier.lignes, ...decider.lignes, ...suivantes.flatMap((l) => l.lignes)].filter((l) => !vues.has(l.cle) && vues.add(l.cle));
+  return { ...trier, liste: null, total: lignes.length, apres: 0, lignes, suite: true };
+}
