@@ -82,17 +82,20 @@ export async function lireReecriture(supabase: SupabaseClient<Database>, draftId
 /**
  * Un export en Word compte comme une retouche (relecture du 16.11.2026, R2) : la lettre exportée a peut-être été envoyée ou
  * imprimée à la main, elle n'est plus jamais réécrite. La base garde la date du premier export (lettre_exportee, migration
- * 20261116200000), sans changer la date d'enregistrement (« mis à jour il y a… » ne bouge pas). Tant que la base n'a pas cette
- * fonction : une écriture sans changement, pour une lettre encore jamais touchée, fait reposer sa date d'enregistrement.
+ * 20261116200000), sans changer la date d'enregistrement (« mis à jour il y a… » ne bouge pas). Aucune erreur n'est avalée :
+ * son code est noté dans le journal, et la réponse dit que la note n'a pas pu être posée (l'export part quand même).
  */
-export async function noterExportWord(supabase: SupabaseClient<Database>, draftId: string): Promise<void> {
-  const { error } = await (supabase.rpc as unknown as (nom: string, args: Record<string, unknown>) => Promise<{ error: { code?: string } | null }>)("lettre_exportee", { p_draft: draftId });
-  if (!error) return;
-  // La fonction n'existe pas encore (base d'avant 20261116200000) : l'ancien chemin.
-  if (error.code !== "PGRST202" && error.code !== "42883") return;
-  const { data } = await supabase.from("offer_drafts").select("*").eq("id", draftId).maybeSingle();
-  if (!data || !jamaisTouchee(data)) return;
-  await supabase.from("offer_drafts").update({ status: data.status }).eq("id", draftId).eq("updated_at", data.updated_at);
+export async function noterExportWord(supabase: SupabaseClient<Database>, draftId: string): Promise<{ notee: true } | { notee: false; code: string }> {
+  try {
+    const { error } = await supabase.rpc("lettre_exportee", { p_draft: draftId });
+    if (!error) return { notee: true };
+    const code = error.code || "inconnu";
+    console.error("Export en Word : la note n'a pas pu être posée", { draftId, code, message: error.message });
+    return { notee: false, code };
+  } catch (e) {
+    console.error("Export en Word : la note n'a pas pu être posée", { draftId, code: "reseau", message: (e as Error).message });
+    return { notee: false, code: "reseau" };
+  }
 }
 
 /** Les entreprises dont la lettre (plan « existe ») est à regarder pour une réécriture : ni geste inchangé, ni rédaction en cours. */
