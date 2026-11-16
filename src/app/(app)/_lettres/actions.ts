@@ -1,0 +1,62 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { requireUser } from "@/lib/auth";
+import { UUID_RE } from "@/lib/validation";
+import { enregistrerCarte, etatCarte, manquesDesCartes, type CarteEnregistree, type EtatCarte, type ManquesEntreprise } from "@/companies/carte-serveur";
+import type { SaisieCarte } from "@/companies/carte";
+import { reporterCarteDansLettres, texteRepris, type Repris } from "@/offers/carte-lettres";
+
+// Les actions serveur du lot 4 (la lettre et l'offre), appelées par les écrans du designer. Chacune vérifie la session et ses
+// paramètres, appelle un module sans Next (testé avec un faux client), puis revalide. Rien n'est envoyé à un tiers ici.
+
+function revaliderLettres() {
+  for (const path of ["/", "/a-valider", "/chantiers", "/entreprises", "/tri/courrier", "/suivi"]) revalidatePath(path);
+}
+
+/**
+ * La carte de l'entreprise : enregistre les champs reçus (raison sociale, adresse, « NPA localité », téléphone, e-mail,
+ * signataire et sa fonction ; absents : inchangés ; vides : effacés), en option les mêmes signataire, fonction et téléphone pour
+ * toutes les entreprises actives, puis les reporte dans les lettres en préparation. Rend ce qui manque encore par entreprise.
+ */
+export async function enregistrerCarteEntreprise(
+  companyId: string,
+  saisie: SaisieCarte,
+  options?: { memePourToutes?: boolean },
+): Promise<CarteEnregistree> {
+  const { supabase } = await requireUser();
+  const r = await enregistrerCarte(supabase, companyId, saisie, { memePourToutes: options?.memePourToutes === true });
+  if (!r.error) revaliderLettres();
+  return r;
+}
+
+/**
+ * La carte d'une entreprise est-elle complète (au premier « Garder », et dans la lettre) ? complete : signataire, téléphone,
+ * e-mail et localité remplis (manquesFiche, la règle des compteurs) ; manques : tout ce qui manque encore à la carte.
+ */
+export async function lireEtatCarte(companyId: string): Promise<EtatCarte | { error: string }> {
+  const { supabase } = await requireUser();
+  return (await etatCarte(supabase, companyId)) ?? { error: "Entreprise introuvable." };
+}
+
+/** Ce qui manque encore à la carte de chaque entreprise active. */
+export async function lireManquesDesCartes(): Promise<{ manques: ManquesEntreprise[] } | { error: string }> {
+  const { supabase } = await requireUser();
+  const manques = await manquesDesCartes(supabase);
+  return manques ? { manques } : { error: "Lecture des cartes impossible : réessayez." };
+}
+
+/**
+ * À l'ouverture d'une lettre : la carte de l'entreprise est reportée dans son texte enregistré (seuls les trous reliés à la
+ * carte changent ; jamais une lettre partie, en cours d'envoi ou au courrier à poster). message : « 6 informations reprises de
+ * la carte de l'entreprise », ou rien.
+ */
+export async function reporterCarteDansLaLettre(draftId: string): Promise<{ error?: string; message?: string; repris: Repris[] }> {
+  if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable.", repris: [] };
+  const { supabase } = await requireUser();
+  const r = await reporterCarteDansLettres(supabase, { draftId });
+  if (r.error) return { error: r.error, repris: [] };
+  const repris = r.lettres[0]?.repris ?? [];
+  if (repris.length > 0) revaliderLettres();
+  return { message: texteRepris(repris.length) ?? undefined, repris };
+}

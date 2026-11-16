@@ -8,6 +8,8 @@ import { geocodeLocality } from "@/lib/geocode";
 import { metiersAEnregistrer } from "@/companies/metiers";
 import { CANTON_CODES, PROJECT_SIZE_CODES } from "@/lib/referentiels";
 import { LOGO_BUCKET } from "@/quotes/limits";
+import { UUID_RE } from "@/lib/validation";
+import { reporterCarteDansLettres } from "@/offers/carte-lettres";
 
 export type CompanyFormState = { error?: string };
 
@@ -124,6 +126,8 @@ export async function updateCompany(
   const position = unchanged ? {} : await basePosition(company.base_locality ?? null);
   const { error } = await supabase.from("companies").update({ ...company, ...position }).eq("id", id);
   if (error) return { error: "L'enregistrement a échoué. Réessayez." };
+  // La carte se reporte dans les lettres en préparation de l'entreprise (accord du patron du 16.11.2026).
+  if (UUID_RE.test(id)) await reporterCarteDansLettres(supabase, { companyId: id });
 
   revalidatePath("/", "layout");
   redirect("/entreprises");
