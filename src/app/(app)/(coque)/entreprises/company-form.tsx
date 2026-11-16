@@ -14,6 +14,7 @@ import { CaseLigne, CasePastille, Legende } from "@/app/(app)/_outils/champs";
 import { PetitRepli } from "@/app/(app)/_outils/petit-repli";
 import type { CompanyFormState } from "./actions";
 import { LOCALITE_A_L_OUVERTURE } from "./fiche-formulaire";
+import { useReserveBarre } from "@/app/(app)/_outils/reserve-barre";
 
 type Company = Tables<"companies">;
 
@@ -55,6 +56,8 @@ function FormulaireFiche({
   const [state, formAction, pending] = useActionState(action, {});
   // Quelque chose a changé depuis l'ouverture (ou la dernière annulation) : « Annuler les changements » devient possible.
   const [modifie, setModifie] = useState(false);
+  // La barre réserve sa hauteur : « Fiche enregistrée » et les autres messages se posent au-dessus d'elle, jamais dessus.
+  const barre = useReserveBarre<HTMLDivElement>();
   const creation = !company;
   const cantons = company?.cantons ?? CANTONS.map((c) => c.code);
   const sizes = company?.project_sizes ?? PROJECT_SIZES.map((s) => s.code);
@@ -282,7 +285,7 @@ function FormulaireFiche({
       </Repli>
 
       {/* Collée en bas de l'écran tant que la fiche défile : on enregistre d'où l'on est. */}
-      <div className="sticky bottom-0 z-10 -mx-3 mt-1 border-t border-filet bg-fond/95 px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-sm">
+      <div ref={barre} data-barre-fiche className="sticky bottom-0 z-10 -mx-3 mt-1 border-t border-filet bg-fond/95 px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-sm">
         {state.error && !pending && <Avis ton="erreur" className="mb-3">{state.error}</Avis>}
         {/* Dit dans la barre elle-même (jamais caché par un message en bas de l'écran), jusqu'au prochain changement. */}
         {annule && !modifie && (
