@@ -60,3 +60,12 @@ test("rel6 geo : le nom entier de la localité, « St- » = « Saint- », pas un
   ];
   for (const [label, saisie, attendu] of cas) assert.equal(libelleCorrespond(label, saisie), attendu, `${label} / ${saisie}`);
 });
+
+test("tour 8 : un nom bilingue avec une barre vaut pour chacun de ses noms ; un nom traduit sans barre demande le numéro postal", () => {
+  assert.equal(libelleCorrespond("2502 Biel/Bienne", "Bienne"), true);
+  assert.equal(libelleCorrespond("2502 Biel/Bienne", "Biel"), true);
+  assert.equal(libelleCorrespond("Biel/Bienne (BE)", "Bienne"), true);
+  assert.equal(libelleCorrespond("Murten (FR)", "Morat"), false, "« Morat » / « Murten » : sans barre, le numéro postal");
+  assert.equal(libelleCorrespond("3280 Murten", "3280 Morat"), true, "le numéro postal suffit");
+  assert.equal(libelleCorrespond("Biel/Bienne (BE)", "Bienne VD"), false, "pas un autre canton, quand le résultat le dit");
+});

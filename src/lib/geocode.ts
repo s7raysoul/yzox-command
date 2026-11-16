@@ -48,10 +48,13 @@ function nomDeLocalite(texte: string): { nom: string; canton: string | null } {
 export function libelleCorrespond(label: string, saisie: string): boolean {
   const npa = /(?<!\d)(\d{4})(?!\d)/.exec(saisie)?.[1];
   if (npa && ` ${comparable(label)} `.includes(` ${npa} `)) return true;
-  const a = nomDeLocalite(label);
   const b = nomDeLocalite(saisie);
-  if (!b.nom || a.nom !== b.nom) return false;
-  return !(a.canton && b.canton && a.canton !== b.canton);
+  if (!b.nom) return false;
+  // Un nom bilingue écrit avec une barre (« 2502 Biel/Bienne ») : chacun de ses noms vaut (« Bienne », « Biel »). Un nom
+  // traduit sans barre (« Murten » pour « Morat ») ne se reconnaît pas : le numéro postal reste la seule voie.
+  const tout = nomDeLocalite(label);
+  const noms = label.includes("/") ? label.split("/").map((morceau) => nomDeLocalite(morceau)) : [tout];
+  return noms.some((a) => a.nom === b.nom && !((a.canton ?? tout.canton) && b.canton && (a.canton ?? tout.canton) !== b.canton));
 }
 
 /**

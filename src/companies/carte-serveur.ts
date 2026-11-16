@@ -110,7 +110,7 @@ export async function enregistrerCarte(
     Object.assign(colonnes, { base_locality: aChercher, base_east: position?.east ?? null, base_north: position?.north ?? null, base_label: position?.label ?? null });
     zone = position
       ? `Zone centrée sur : ${position.label}.`
-      : `« ${aChercher} » n'a pas été trouvée sur la carte : la zone d'intervention n'est pas calculée (vérifiez l'orthographe de la localité).`;
+      : `« ${aChercher} » n'a pas été trouvée sur la carte : la zone d'intervention n'est pas calculée (vérifiez l'orthographe de la localité, ou saisissez le numéro postal).`;
   }
   if (Object.keys(colonnes).length > 0) {
     const { error: ecrit } = await supabase.from("companies").update(colonnes).eq("id", companyId);
