@@ -14,13 +14,18 @@ import type { BordereauRempli } from "./remplir";
  * montant de l'adjudicateur sur sa ligne (« C8*E8 », ou null).
  */
 export type PosteApercu = {
+  /** Le numéro de la ligne du poste dans la feuille (1 pour la première), même quand il n'a pas de case de prix. */
+  ligne: number;
   numero: string | null;
   designation: string;
   quantite: number;
   unite: string | null;
   case: string | null;
   formuleMontant: string | null;
-  /** Pour le premier poste d'un chapitre : le titre du chapitre (le dernier titre lu au-dessus du poste), sinon absent. */
+  /**
+   * Pour le premier poste d'un chapitre (le tout premier poste de la feuille compris, s'il a un titre au-dessus de lui) : le
+   * titre du chapitre (le dernier titre lu au-dessus du poste) ; absent pour les autres.
+   */
   chapitre?: string;
 };
 
@@ -144,6 +149,7 @@ const nombre = (n: number, un: string, plusieurs: string) => `${n} ${n > 1 ? plu
 
 function posteApercu(p: EstimatePosition): PosteApercu {
   return {
+    ligne: p.row,
     numero: p.position,
     designation: clip(p.designation, DESIGNATION_MAX),
     quantite: p.quantity,
@@ -248,6 +254,13 @@ export function apercuBordereau(lecture: LectureBordereau, postes: readonly Esti
     // colonne change le plus souvent.
     const montres = new Set([...premiers, ...derniers]);
     const chapitres = siens.filter((p, i) => i > 0 && (p.context ?? "") !== (siens[i - 1].context ?? "") && !montres.has(p)).slice(0, CHAPITRES_MAX);
+    // Un poste montré (premiers, derniers) qui ouvre un chapitre porte son titre : le premier de la feuille, s'il a un titre
+    // au-dessus de lui, et tout poste après un changement de chapitre.
+    const ouvre = (p: EstimatePosition) => {
+      const i = siens.indexOf(p);
+      return i === 0 ? Boolean(p.context?.trim()) : (p.context ?? "") !== (siens[i - 1].context ?? "");
+    };
+    const montre = (p: EstimatePosition): PosteApercu => (ouvre(p) ? { ...posteApercu(p), chapitre: titreDuChapitre(p.context) } : posteApercu(p));
     const nonLus = lecture.nonLus.filter((n) => n.feuille === f.nom && n.feuille_rang === f.rang).length;
     const c = f.colonnes;
     return {
@@ -268,9 +281,9 @@ export function apercuBordereau(lecture: LectureBordereau, postes: readonly Esti
       unite: c?.unite ?? null,
       montant: c?.montant ?? null,
       postes: siens.length,
-      premiers: premiers.map(posteApercu),
+      premiers: premiers.map(montre),
       chapitres: chapitres.map((p) => ({ ...posteApercu(p), chapitre: titreDuChapitre(p.context) })),
-      derniers: derniers.map(posteApercu),
+      derniers: derniers.map(montre),
       fautifs: siens
         .filter((p) => p.montant_hors_prix)
         .slice(0, 2)
@@ -301,7 +314,7 @@ export function apercuBordereau(lecture: LectureBordereau, postes: readonly Esti
 
 const colonneEnTexte = (c: ColonneLue | null) => (c ? `${c.lettre} « ${c.entete} »` : "—");
 const posteEnTexte = (p: PosteApercu) =>
-  `${p.numero ?? "(sans n°)"} · ${p.designation} · ${formatQuantity(p.quantite)}${p.unite ? ` ${p.unite}` : " (sans unité)"} → ${p.case ?? "aucune case"}${p.formuleMontant ? ` (montant : =${p.formuleMontant})` : ""}`;
+  `${p.chapitre ? `[${p.chapitre}] ` : ""}ligne ${p.ligne} · ${p.numero ?? "(sans n°)"} · ${p.designation} · ${formatQuantity(p.quantite)}${p.unite ? ` ${p.unite}` : " (sans unité)"} → ${p.case ?? "aucune case"}${p.formuleMontant ? ` (montant : =${p.formuleMontant})` : ""}`;
 
 /** L'aperçu en texte, tel que le patron le lit avant de confirmer. */
 export function apercuEnTexte(a: ApercuBordereau): string {
@@ -324,7 +337,7 @@ export function apercuEnTexte(a: ApercuBordereau): string {
       `  Colonnes reconnues : position ${colonneEnTexte(f.position)}, désignation ${colonneEnTexte(f.designation)}, quantité ${colonneEnTexte(f.quantite)}, unité ${colonneEnTexte(f.unite)}, montant ${colonneEnTexte(f.montant)}.`,
     );
     if (f.premiers.length > 0) lignes.push("  Premiers postes :", ...f.premiers.map((p) => `    ${posteEnTexte(p)}`));
-    if (f.chapitres.length > 0) lignes.push("  Premier poste de chaque chapitre suivant :", ...f.chapitres.flatMap((p) => [`    Chapitre « ${p.chapitre ?? "(sans titre)"} » :`, `      ${posteEnTexte(p)}`]));
+    if (f.chapitres.length > 0) lignes.push("  Premier poste de chaque chapitre suivant :", ...f.chapitres.flatMap((p) => [`    Chapitre « ${p.chapitre ?? "(sans titre)"} » :`, `      ${posteEnTexte({ ...p, chapitre: undefined })}`]));
     if (f.derniers.length > 0) lignes.push("  Derniers postes :", ...f.derniers.map((p) => `    ${posteEnTexte(p)}`));
     if (f.fautifs.length > 0) {
       lignes.push(

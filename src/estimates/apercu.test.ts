@@ -283,7 +283,31 @@ test("S1 : le premier poste de chaque chapitre est montré en plus des cinq prem
   assert.deepEqual(a.feuilles[0].chapitres.map((p) => p.case), ["E11"]);
   // Point 15 (a) : le titre du chapitre de chaque premier poste de chapitre.
   assert.deepEqual(a.feuilles[0].chapitres.map((p) => p.chapitre), ["[Essai] Chapitre 2"]);
-  assert.match(apercuEnTexte(a), /Premier poste de chaque chapitre suivant :\n {4}Chapitre « \[Essai\] Chapitre 2 » :\n {6}1\.11/);
+  assert.match(apercuEnTexte(a), /Premier poste de chaque chapitre suivant :\n {4}Chapitre « \[Essai\] Chapitre 2 » :\n {6}ligne 11 · 1\.11/);
+});
+
+test("point 15 : le titre du premier chapitre vient avec les premiers postes ; chaque poste montré a son numéro de ligne, même sans case", async () => {
+  let rows = entete() + ligne(2, texte("B2", "[Essai] Chapitre 1"));
+  for (let r = 3; r <= 5; r++) rows += poste(r);
+  rows += ligne(6, texte("B6", "[Essai] Chapitre 2"));
+  for (let r = 7; r <= 8; r++) rows += poste(r);
+  const { postes, lecture } = await lire(F(rows));
+  // Un poste sans case de prix (lecture où la case manque) : son numéro de ligne reste.
+  const sansCase = postes.map((p) => (p.row === 4 ? { ...p, case_prix: undefined } : p));
+  const a = apercuBordereau(lecture, sansCase);
+  const f = a.feuilles[0];
+  assert.deepEqual(
+    f.premiers.map((p) => [p.ligne, p.case, p.chapitre ?? null]),
+    [
+      [3, "E3", "[Essai] Chapitre 1"],
+      [4, null, null],
+      [5, "E5", null],
+      [7, "E7", "[Essai] Chapitre 2"],
+      [8, "E8", null],
+    ],
+  );
+  assert.match(apercuEnTexte(a), /\[\[Essai\] Chapitre 1\] ligne 3 · /);
+  assert.match(apercuEnTexte(a), /ligne 4 · .* → aucune case/);
 });
 
 test("S2 (rel6 t1, T2) : « Prix unitaire » fusionné sur E1:F1, « Fourniture » / « Pose » dessous → la feuille n'est pas remplie, la sous-ligne est montrée", async () => {

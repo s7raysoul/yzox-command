@@ -63,7 +63,7 @@ export async function confirmerFeuille(
  * Le compte rendu du remplissage (ce qui sera écrit, laissé vide, déjà rempli), pour l'écran, sans le fichier ; lu : la date
  * du chiffrage, à passer à la route du fichier (/api/estimations/<id>/bordereau?lu=…).
  */
-export async function lireCompteRenduDuBordereau(estimateId: string): Promise<{ error: string } | (Omit<BordereauRempli, "fichier"> & { lu: string; chiffrage: EtatDuBordereau })> {
+export async function lireCompteRenduDuBordereau(estimateId: string): Promise<{ error: string } | (Omit<BordereauRempli, "fichier"> & { lu: string; chiffrage: EtatDuBordereau; avertissement: string | null })> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(estimateId)) return { error: "Chiffrage introuvable : rechargez la page." };
   return compteRenduDuChiffrage(supabase, createAdminClient(), estimateId);

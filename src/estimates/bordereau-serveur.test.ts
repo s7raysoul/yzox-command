@@ -274,22 +274,28 @@ test("S-3 : après un échec sur une autre série choisie, l'aperçu et le compt
   assert.equal((await reponseDuBordereau({ connecte: true, supabase: client, admin: client, estimateId: ID, lu: jetonLu(estimate) })).status, 200);
   // Le patron choisit une nouvelle série ; son chiffrage échoue : l'ancien reste « terminé », avec le message de l'échec.
   (tables.dossier_series as Ligne[]).push({ id: "s2", project_id: "p1", path: "dossier-series/p1/v/nouvelle.xlsx", name: "Nouvelle (Essai).xlsx", lisible: true, choisie: true, deposee_le: "2026-11-16T11:00:00.000Z" });
-  Object.assign(estimate, { error: "Le dernier chiffrage a échoué : Erreur du service d'IA (529) : réessayez.", file_name: "Série (Essai).xlsx" });
+  Object.assign(estimate, { error: "Erreur du service d'IA (529) : réessayez.", file_name: "Série (Essai).xlsx" });
   const b = await apercuDuChiffrage(client, client, ID);
   assert.ok(!("error" in b));
   assert.equal(b.chiffrage.etat, "termine_dernier_echec");
   assert.match(b.chiffrage.dernierEchec ?? "", /^Le dernier chiffrage a échoué : Erreur du service d'IA \(529\) : réessayez\. Ce tableau est celui de « Série \(Essai\)\.xlsx », chiffré le /);
   assert.deepEqual([b.chiffrage.serieChiffree?.id, b.chiffrage.serieRetenue?.id, b.chiffrage.autreSerie], ["s1", "s2", AUTRE_SERIE]);
+  // Point 16 : un seul champ pour la phrase de tête (autre série d'abord, puis le dernier échec).
+  assert.equal(b.avertissement, AUTRE_SERIE);
+  assert.equal(a.avertissement, null);
   const cr = await compteRenduDuChiffrage(client, client, ID);
   assert.ok(!("error" in cr));
-  assert.equal(cr.chiffrage.autreSerie, AUTRE_SERIE);
+  assert.deepEqual([cr.chiffrage.autreSerie, cr.avertissement], [AUTRE_SERIE, AUTRE_SERIE]);
   const refus = await reponseDuBordereau({ connecte: true, supabase: client, admin: client, estimateId: ID, lu: cr.lu });
   assert.deepEqual([refus.status, (await refus.json()).error], [409, "Ce chiffrage est celui d'une autre série que celle que vous avez choisie : relancez le chiffrage."]);
   // Deux séries sans choix (la nouvelle arrivée, aucune choisie) : la route refuse aussi, avec la phrase du choix.
   (tables.dossier_series as Ligne[])[1].choisie = false;
   const deux = await reponseDuBordereau({ connecte: true, supabase: client, admin: client, estimateId: ID, lu: jetonLu(estimate) });
   assert.deepEqual([deux.status, (await deux.json()).error], [409, "Deux séries de prix dans le dossier : choisissez d'abord laquelle chiffrer."]);
-  // Un dépôt à part du patron, sans série choisie : c'est son choix, le fichier part.
+  // Un dépôt à part du patron, sans série choisie : c'est son choix, le fichier part ; la phrase de tête dit le dernier échec.
   Object.assign(estimate, { source: "depot" });
   assert.equal((await reponseDuBordereau({ connecte: true, supabase: client, admin: client, estimateId: ID, lu: jetonLu(estimate) })).status, 200);
+  const c = await apercuDuChiffrage(client, client, ID);
+  assert.ok(!("error" in c));
+  assert.match(c.avertissement ?? "", /^Le dernier chiffrage a échoué : Erreur du service d'IA \(529\) : réessayez\. Ce tableau est celui de /);
 });

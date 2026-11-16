@@ -101,7 +101,15 @@ export type ApercuLu = {
   prevision: PrevisionApercu;
   /** S-3 : l'état du chiffrage, le dernier échec, la série chiffrée et la retenue (autreSerie : la route refuse le fichier). */
   chiffrage: EtatDuBordereau;
+  /**
+   * La phrase à mettre en tête de l'écran, ou null : la série chiffrée n'est pas la retenue (chiffrage.autreSerie : le fichier
+   * ne sera pas rempli), sinon le dernier chiffrage a échoué (chiffrage.dernierEchec : le tableau montré est l'ancien).
+   */
+  avertissement: string | null;
 };
+
+/** La phrase de tête de l'aperçu et du compte rendu (avertissement) : d'abord une autre série, puis le dernier échec. */
+const avertissementDe = (c: EtatDuBordereau) => c.autreSerie ?? c.dernierEchec ?? null;
 
 const SERIE_PLUS_GARDEE = "La série de prix chiffrée n'est plus gardée : déposez-la à nouveau, puis relancez le chiffrage.";
 
@@ -180,6 +188,7 @@ export async function apercuDuChiffrage(supabase: Client, admin: Client, estimat
   return {
     prevision,
     chiffrage,
+    avertissement: avertissementDe(chiffrage),
     estimateId,
     apercu: e.apercu,
     texte: apercuEnTexte(e.apercu),
@@ -265,12 +274,12 @@ export async function compteRenduDuChiffrage(
   supabase: Client,
   admin: Client,
   estimateId: string,
-): Promise<{ error: string } | (Omit<BordereauRempli, "fichier"> & { lu: string; chiffrage: EtatDuBordereau })> {
+): Promise<{ error: string } | (Omit<BordereauRempli, "fichier"> & { lu: string; chiffrage: EtatDuBordereau; avertissement: string | null })> {
   const r = await remplirDuChiffrage(supabase, admin, estimateId);
   if ("error" in r) return { error: r.error };
   const compteRendu: Partial<BordereauRempli> = { ...r.rempli };
   delete compteRendu.fichier;
-  return { ...(compteRendu as Omit<BordereauRempli, "fichier">), lu: r.lu, chiffrage: r.chiffrage };
+  return { ...(compteRendu as Omit<BordereauRempli, "fichier">), lu: r.lu, chiffrage: r.chiffrage, avertissement: avertissementDe(r.chiffrage) };
 }
 
 /**
