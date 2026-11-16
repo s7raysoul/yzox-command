@@ -3,11 +3,17 @@
 import { Lock } from "lucide-react";
 import Link from "next/link";
 import { startTransition, useActionState } from "react";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/components/ui/cn";
-import { Field, FormMessage, checkClass, selectClass, textareaClass } from "@/components/ui/field";
+import { Bouton } from "@/kit/bouton";
+import { ZoneTexte } from "@/kit/champ";
+import { RetourAction } from "@/app/(app)/_outils/avis";
+import { CaseLigne, Choix } from "@/app/(app)/_outils/champs";
 import { saveDigestSettings } from "./actions";
 
+/**
+ * Réglages du récapitulatif du matin (lot 7b, allure v4) : la case qui l'envoie, les destinataires, la boîte d'envoi. Mêmes
+ * champs et même action qu'avant (saveDigestSettings, réservée aux administrateurs côté serveur). readOnly : un membre voit les
+ * réglages sans pouvoir les changer, et une phrase le dit.
+ */
 export function DigestForm({
   enabled,
   recipients,
@@ -19,7 +25,6 @@ export function DigestForm({
   recipients: string[];
   senderId: string | null;
   senders: { id: string; name: string }[];
-  /** Membre non administrateur : réglages affichés sans modification possible. */
   readOnly: boolean;
 }) {
   const [state, formAction, pending] = useActionState(saveDigestSettings, null);
@@ -33,77 +38,63 @@ export function DigestForm({
         const formData = new FormData(e.currentTarget);
         startTransition(() => formAction(formData));
       }}
-      className="space-y-5"
+      className="space-y-4 px-[18px] pt-1 pb-3"
     >
-      <fieldset disabled={readOnly} className="min-w-0 space-y-5">
+      <fieldset disabled={readOnly} className="min-w-0 space-y-4">
         <legend className="sr-only">Réglages du récapitulatif</legend>
-        <label className={cn("flex min-h-10 items-start gap-3", !readOnly && "cursor-pointer")}>
-          <input type="checkbox" name="digest_enabled" defaultChecked={enabled} className={cn(checkClass, "mt-1")} />
-          <span className="min-w-0">
-            <span className="block font-medium text-fg">Envoyer le récapitulatif chaque matin</span>
-            <span className="block text-small text-muted">
-              Décochez pour suspendre l&apos;envoi : les destinataires et la boîte d&apos;envoi restent enregistrés.
-            </span>
-          </span>
-        </label>
-
-        <div className="grid gap-5 sm:grid-cols-2">
-          <Field
-            label="Destinataires"
-            hint="Une adresse par ligne (ou séparées par des virgules), 20 au maximum. Uniquement des adresses de l'équipe : chacun voit les adresses des autres."
-          >
-            <textarea
-              name="digest_recipients"
-              rows={4}
-              defaultValue={recipients.join("\n")}
-              placeholder={"prenom.nom@entreprise.ch\ndirection@entreprise.ch"}
-              className={textareaClass}
-            />
-          </Field>
-          <Field
-            label="Boîte d'envoi"
-            hint={
+        <CaseLigne
+          name="digest_enabled"
+          defaultChecked={enabled}
+          label="Envoyer le récapitulatif chaque matin"
+          aide="Décochée, l'envoi s'arrête ; les destinataires et la boîte d'envoi restent enregistrés."
+        />
+        <ZoneTexte
+          label="Destinataires"
+          name="digest_recipients"
+          rows={4}
+          defaultValue={recipients.join("\n")}
+          placeholder={"prenom.nom@entreprise.ch\ndirection@entreprise.ch"}
+          aide="Une adresse par ligne, 20 au plus. Seulement des adresses de l'équipe : chacun voit les adresses des autres."
+        />
+        <Choix
+          label="Boîte d'envoi"
+          name="digest_sender_company_id"
+          defaultValue={senderId ?? ""}
+          aide={
+            senders.length === 0 ? (
               <>
-                L&apos;e-mail part de cette boîte, qui en garde une copie cachée.{" "}
-                {senders.length === 0 ? (
-                  <>
-                    Aucune entreprise n&apos;a encore l&apos;envoi d&apos;e-mails configuré :{" "}
-                    <Link href="/entreprises" className="font-medium text-accent hover:underline">
-                      configurez-le dans la fiche d&apos;une entreprise
-                    </Link>
-                    .
-                  </>
-                ) : (
-                  "Seules les entreprises dont l'envoi d'e-mails est configuré apparaissent."
-                )}
+                Aucune entreprise n&apos;envoie encore d&apos;e-mails :{" "}
+                <Link href="/entreprises" className="font-bold text-action-texte underline">
+                  réglez l&apos;envoi dans la page d&apos;une entreprise
+                </Link>
+                .
               </>
-            }
-          >
-            <select name="digest_sender_company_id" defaultValue={senderId ?? ""} className={selectClass}>
-              <option value="">Choisir une entreprise…</option>
-              {senders.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-        </div>
+            ) : (
+              "L'e-mail part de cette boîte, qui en garde une copie. Seules les entreprises dont l'envoi est réglé sont proposées."
+            )
+          }
+        >
+          <option value="">Choisir une entreprise</option>
+          {senders.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </Choix>
       </fieldset>
 
       {readOnly ? (
-        <p className="flex gap-1.5 border-t border-line pt-5 text-small text-muted">
-          <Lock className="mt-px size-[15px] shrink-0 text-faint" aria-hidden />
-          <span className="min-w-0">Seuls les administrateurs modifient ces réglages.</span>
+        <p className="flex items-start gap-2 px-1 text-second font-semibold text-encre-2">
+          <Lock aria-hidden className="mt-px size-4 shrink-0 stroke-2" />
+          Seul un administrateur peut changer ces réglages.
         </p>
       ) : (
-        <div className="space-y-4 border-t border-line pt-5">
-          {state?.message && !pending && <FormMessage tone="success">{state.message}</FormMessage>}
-          {state?.error && !pending && <FormMessage>{state.error}</FormMessage>}
-          <Button type="submit" variant="primary" loading={pending} className="max-sm:w-full">
-            {pending ? "Enregistrement…" : "Enregistrer les réglages"}
-          </Button>
-        </div>
+        <>
+          <RetourAction etat={state} enCours={pending} />
+          <Bouton type="submit" enCours={pending} large className="sm:w-auto">
+            {pending ? "Enregistrement…" : "Enregistrer"}
+          </Bouton>
+        </>
       )}
     </form>
   );

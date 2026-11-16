@@ -1,15 +1,18 @@
 "use client";
 
-import { Clock, Pencil, UserMinus } from "lucide-react";
+import { Pencil, ShieldCheck, User, UserMinus } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { Avatar } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/components/ui/cn";
-import { Dialog } from "@/components/ui/dialog";
-import { FormMessage, inputClass, selectClass } from "@/components/ui/field";
-import { Meta, MetaItem } from "@/components/ui/meta";
+import { Bouton } from "@/kit/bouton";
+import { Champ } from "@/kit/champ";
+import { Ligne } from "@/kit/ligne";
+import { useMessage } from "@/kit/message";
+import { Option, Panneau } from "@/kit/panneau";
+import { Pastille } from "@/kit/pastille";
 import { NAME_MAX, ROLES, type Role } from "@/team/rules";
+import { Avis } from "@/app/(app)/_outils/avis";
+import { initiales } from "@/app/(app)/_outils/textes";
+import { confirmationRole } from "./changement-role";
 import { removeMember, renameMember, updateMemberRole, type TeamState } from "./actions";
 
 export type MemberView = {
@@ -17,170 +20,141 @@ export type MemberView = {
   name: string;
   email: string | null;
   role: Role;
-  /** État du compte en mots (connexion, invitation) ; null quand la pastille « Invitation en attente » suffit. */
+  /** État du compte en mots (connexion, invitation) ; null quand la pastille « Invitation envoyée » suffit. */
   status: string | null;
   /** Invitation envoyée, pas encore acceptée. */
   pending: boolean;
 };
 
-/** Une ligne de l'équipe : rôle et retrait pour les administrateurs, nom modifiable par la personne elle-même. */
-export function MemberRow({
-  member,
-  isSelf,
-  canManage,
-}: {
-  member: MemberView;
-  isSelf: boolean;
-  /** L'utilisateur connecté est administrateur. */
-  canManage: boolean;
-}) {
-  const [pending, startTransition] = useTransition();
-  const [result, setResult] = useState<TeamState>(null);
-  const [role, setRole] = useState<Role>(member.role);
-  const [editing, setEditing] = useState(false);
-  const [confirmRemove, setConfirmRemove] = useState(false);
-  const canRename = canManage || isSelf;
+type Ecran = "choix" | "nom" | "role" | "retirer";
 
-  function run(action: () => Promise<TeamState>, onDone?: (r: TeamState) => void) {
+/**
+ * Une personne de l'équipe (lot 7b) : une ligne (initiales, nom, e-mail, rôle ou invitation en attente). Elle s'ouvre sur un
+ * panneau quand on peut y faire quelque chose : changer le nom (soi-même ou un administrateur), le rôle et retirer la personne
+ * (administrateurs, jamais soi-même). Mêmes actions qu'avant ; le serveur vérifie les droits à chaque fois.
+ */
+export function MemberRow({ member, isSelf, canManage }: { member: MemberView; isSelf: boolean; canManage: boolean }) {
+  const [ouvert, setOuvert] = useState(false);
+  const [ecran, setEcran] = useState<Ecran>("choix");
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [enCours, startTransition] = useTransition();
+  const router = useRouter();
+  const montrer = useMessage();
+  const peutRenommer = canManage || isSelf;
+  const peutOuvrir = peutRenommer;
+  const autreRole: Role = member.role === "admin" ? "membre" : "admin";
+  const confirmation = confirmationRole({ nom: member.name, vers: autreRole, soiMeme: isSelf });
+
+  function ouvrir() {
+    setEcran("choix");
+    setErreur(null);
+    setOuvert(true);
+  }
+
+  function lancer(action: () => Promise<TeamState>) {
+    setErreur(null);
     startTransition(async () => {
-      const r = await action();
-      setResult(r);
-      onDone?.(r);
+      const rendu: TeamState = await action().catch(() => ({ error: "Pas de réponse du serveur. Réessayez." }));
+      if (rendu?.error) return setErreur(rendu.error);
+      setOuvert(false);
+      if (rendu?.message) montrer(rendu.message);
+      router.refresh();
     });
   }
 
+  // Le rôle se lit sous l'e-mail, en mots : à droite, une pastille prenait la place de l'e-mail au téléphone. La pastille reste
+  // pour l'invitation en attente, qui demande un geste.
+  const etat = member.pending ? <Pastille ton="presse">Invitation envoyée</Pastille> : undefined;
+
   return (
-    <li className="px-5 py-4 lg:px-6">
-      <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:gap-4">
-        <div className="flex min-w-0 flex-1 items-start gap-3">
-          <Avatar name={member.name} className="mt-0.5" />
-          <div className="min-w-0 flex-1">
-            {editing ? (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const name = String(new FormData(e.currentTarget).get("full_name") ?? "");
-                  run(
-                    () => renameMember(member.id, name),
-                    (r) => {
-                      if (!r?.error) setEditing(false);
-                    },
-                  );
-                }}
-                className="flex flex-wrap items-center gap-2"
-              >
-                <input
-                  name="full_name"
-                  defaultValue={member.name}
-                  required
-                  maxLength={NAME_MAX}
-                  aria-label="Nom affiché"
-                  autoFocus
-                  className={cn(inputClass, "min-w-0 flex-1 basis-56")}
-                />
-                <Button type="submit" variant="primary" loading={pending}>
-                  Enregistrer
-                </Button>
-                <Button variant="ghost" onClick={() => setEditing(false)}>
-                  Annuler
-                </Button>
-              </form>
-            ) : (
-              <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span className="min-w-0 font-medium break-words text-fg">{member.name}</span>
-                {isSelf && <Badge tone="accent">Vous</Badge>}
-                {!canManage && <Badge>{ROLES[member.role]}</Badge>}
-                {member.pending && (
-                  <Badge tone="warning" dot>
-                    Invitation en attente
-                  </Badge>
-                )}
-              </p>
-            )}
-            {member.email && (
-              <Meta className="mt-1">
-                <MetaItem kind="email" title={member.email}>
-                  {member.email}
-                </MetaItem>
-              </Meta>
-            )}
-            {/* Phrase qui peut passer à la ligne (pas tronquée comme un MetaItem). */}
-            {member.status && (
-              <p className="mt-0.5 flex gap-1.5 text-small text-muted">
-                <Clock className="mt-px size-[15px] shrink-0 text-faint" aria-hidden />
-                <span className="min-w-0">{member.status}</span>
-              </p>
-            )}
-          </div>
-        </div>
-
-        {(canManage || (canRename && !editing)) && (
-          <div className="flex flex-wrap items-center gap-2 pl-11 xl:shrink-0 xl:pl-0">
-            {canManage && (
-              <div className="w-full sm:w-44">
-                <select
-                  value={role}
-                  disabled={pending}
-                  aria-label={`Rôle de ${member.name}`}
-                  onChange={(e) => {
-                    const next = e.target.value as Role;
-                    const previous = role;
-                    setRole(next);
-                    run(
-                      () => updateMemberRole(member.id, next),
-                      (r) => {
-                        if (r?.error) setRole(previous);
-                      },
-                    );
-                  }}
-                  className={selectClass}
-                >
-                  <option value="membre">{ROLES.membre}</option>
-                  <option value="admin">{ROLES.admin}</option>
-                </select>
-              </div>
-            )}
-            {canRename && !editing && (
-              <Button variant="ghost" icon={<Pencil aria-hidden />} onClick={() => setEditing(true)}>
-                Renommer
-              </Button>
-            )}
-            {canManage && !isSelf && (
-              <Button variant="ghost" icon={<UserMinus aria-hidden />} disabled={pending} onClick={() => setConfirmRemove(true)}>
-                Retirer
-              </Button>
-            )}
-          </div>
-        )}
-      </div>
-
-      {result?.error && !pending && <FormMessage className="mt-3 sm:ml-11">{result.error}</FormMessage>}
-      {result?.message && !pending && (
-        <FormMessage tone="success" className="mt-3 sm:ml-11">
-          {result.message}
-        </FormMessage>
-      )}
-
-      {canManage && !isSelf && (
-        <Dialog
-          open={confirmRemove}
-          onClose={() => setConfirmRemove(false)}
-          title={`Retirer ${member.name} de l'équipe ?`}
-          description="Son compte est supprimé : la personne ne peut plus se connecter. Ses notes et brouillons restent."
+    <>
+      <Ligne
+        pastille={initiales(member.name)}
+        titre={isSelf ? `${member.name} (vous)` : member.name}
+        sousTitre={member.email ?? member.status ?? undefined}
+        detail={
+          member.role === "admin" ? (
+            <span className="inline-flex items-center gap-1 text-action-texte">
+              <ShieldCheck aria-hidden className="size-4 shrink-0 stroke-2" />
+              {ROLES.admin}
+            </span>
+          ) : (
+            <span className="font-medium text-encre-2">{ROLES.membre}</span>
+          )
+        }
+        onClick={peutOuvrir ? ouvrir : undefined}
+        etat={etat}
+        fleche={peutOuvrir}
+      />
+      {peutOuvrir && (
+        <Panneau
+          ouvert={ouvert}
+          onFermer={() => setOuvert(false)}
+          verrouille={enCours}
+          titre={member.name}
+          intro={[member.email, member.status].filter(Boolean).join(". ") || undefined}
         >
-          <div className="flex flex-col-reverse gap-2 p-5 sm:flex-row sm:justify-end">
-            <Button onClick={() => setConfirmRemove(false)}>Annuler</Button>
-            <Button
-              variant="danger"
-              icon={<UserMinus aria-hidden />}
-              loading={pending}
-              onClick={() => run(() => removeMember(member.id), () => setConfirmRemove(false))}
+          {ecran === "choix" && (
+            <div className="flex flex-col gap-1">
+              {peutRenommer && <Option icone={Pencil} titre="Changer le nom" detail="Le nom affiché dans l'application" onClick={() => setEcran("nom")} />}
+              {canManage && (
+                <Option
+                  icone={autreRole === "admin" ? ShieldCheck : User}
+                  titre={autreRole === "admin" ? "Faire administrateur" : "Repasser en membre"}
+                  detail={autreRole === "admin" ? "Gère l'équipe et les réglages" : "Garde tout le travail de tous les jours"}
+                  disabled={enCours}
+                  onClick={() => setEcran("role")}
+                />
+              )}
+              {canManage && !isSelf && <Option icone={UserMinus} titre="Retirer de l'équipe" detail="La personne ne pourra plus se connecter" onClick={() => setEcran("retirer")} />}
+            </div>
+          )}
+          {ecran === "nom" && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const nom = String(new FormData(e.currentTarget).get("full_name") ?? "");
+                lancer(() => renameMember(member.id, nom));
+              }}
+              className="space-y-4"
             >
-              Retirer de l&apos;équipe
-            </Button>
-          </div>
-        </Dialog>
+              <Champ label="Nom affiché" name="full_name" defaultValue={member.name} required maxLength={NAME_MAX} autoComplete="off" data-autofocus />
+              <Bouton type="submit" large enCours={enCours}>
+                {enCours ? "Enregistrement…" : "Enregistrer le nom"}
+              </Bouton>
+            </form>
+          )}
+          {ecran === "role" && (
+            // Un changement de rôle se confirme toujours ; pour soi-même, la phrase dit qu'on perd ses droits tout de suite.
+            <div className="space-y-4">
+              <p className="text-courant font-bold">{confirmation.titre}</p>
+              <Avis ton={isSelf ? "attention" : "neutre"}>{confirmation.phrase}</Avis>
+              <Bouton variante={isSelf ? "encre" : "principal"} large icone={autreRole === "admin" ? ShieldCheck : User} enCours={enCours} onClick={() => lancer(() => updateMemberRole(member.id, autreRole))}>
+                {confirmation.bouton}
+              </Bouton>
+              <Bouton variante="secondaire" large disabled={enCours} onClick={() => setEcran("choix")}>
+                Garder le rôle actuel
+              </Bouton>
+            </div>
+          )}
+          {ecran === "retirer" && (
+            <div className="space-y-4">
+              <Avis ton="attention">Son compte est supprimé : la personne ne peut plus se connecter. Ses notes et ses lettres restent.</Avis>
+              <Bouton variante="encre" large icone={UserMinus} enCours={enCours} onClick={() => lancer(() => removeMember(member.id))}>
+                {`Retirer ${member.name}`}
+              </Bouton>
+              <Bouton variante="secondaire" large disabled={enCours} onClick={() => setEcran("choix")}>
+                Garder dans l&apos;équipe
+              </Bouton>
+            </div>
+          )}
+          {erreur && !enCours && (
+            <Avis ton="erreur" className="mt-3">
+              {erreur}
+            </Avis>
+          )}
+        </Panneau>
       )}
-    </li>
+    </>
   );
 }

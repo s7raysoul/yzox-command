@@ -35,8 +35,8 @@ export function ChaqueMatin({
           Alertes sur cet appareil
         </h3>
         <p className="mt-0.5 mb-3 text-second text-encre-2">
-          Une alerte arrive quand la collecte trouve de nouveaux chantiers pour vos entreprises, et quand un client consulte,
-          questionne ou accepte un devis. À activer sur chaque téléphone ou ordinateur.
+          Une alerte quand la collecte trouve des chantiers pour vous, ou quand un client ouvre, questionne ou accepte un devis. À
+          activer sur chaque téléphone et ordinateur.
         </p>
         {echecAlerte && (
           <p role="status" className="mb-3 text-second font-semibold text-erreur">
