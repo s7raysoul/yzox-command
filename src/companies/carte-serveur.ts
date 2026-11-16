@@ -98,12 +98,20 @@ export async function enregistrerCarte(
   }
 
   let repris = 0;
-  for (const id of touchees) repris += (await reporterCarteDansLettres(supabase, { companyId: id })).total;
+  let lettres = 0;
+  let reportRate = false;
+  for (const id of touchees) {
+    const r = await reporterCarteDansLettres(supabase, { companyId: id });
+    repris += r.total;
+    lettres += r.lettres.length;
+    reportRate ||= !!r.error;
+  }
   const manques = (await manquesDesCartes(supabase)) ?? [];
   const reste = manques.find((m) => m.companyId === companyId)?.manques.length ?? 0;
   const message = [
     "Carte enregistrée.",
-    repris > 0 ? `${repris} ${repris > 1 ? "informations reprises" : "information reprise"} dans les lettres en préparation.` : null,
+    repris > 0 ? `${repris} ${repris > 1 ? "informations reprises" : "information reprise"} dans ${lettres > 1 ? `${lettres} lettres` : "1 lettre"} en préparation.` : null,
+    reportRate ? "Les lettres en préparation n'ont pas pu être complétées : rouvrez une lettre pour réessayer." : null,
     reste > 0 ? `Il manque encore ${reste} ${reste > 1 ? "informations" : "information"}.` : null,
     ...recopies.map((r) => `Aussi pour ${r.nom} (vide jusque-là) : ${joinFr(r.champs)}.`),
   ]

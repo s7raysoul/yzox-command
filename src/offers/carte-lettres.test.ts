@@ -3,7 +3,18 @@ import { test } from "node:test";
 import { validerCarte, manquesCarte, decouperAdresse, type FicheCarte } from "@/companies/carte";
 import type { OfferContent } from "./draft";
 import { PLACEHOLDER_RE, type Trou, type TrouChamp } from "./holes";
-import { champCarteDuTrou, lettreACompleter, reporterCarte, reporterCarteDansLettres, texteRepris, texteReprisDe } from "./carte-lettres";
+import {
+  ajouterTrace,
+  champCarteDuTrou,
+  lettreACompleter,
+  lireReprisDeLaCarte,
+  lireTrace,
+  reporterCarte,
+  reporterCarteDansLettres,
+  texteLettresCompletees,
+  texteRepris,
+  texteReprisDe,
+} from "./carte-lettres";
 
 // La carte de l'entreprise reportée dans ses lettres en préparation (lot 4). Coordonnées inventées, marquées « [Essai] ».
 
@@ -172,4 +183,110 @@ test("la carte : validée champ par champ, l'adresse en rue et « NPA localité 
   // Un champ vidé est effacé ; un champ absent n'est pas touché.
   assert.deepEqual(validerCarte({ signatory_role: "  " }, { address: null }), { colonnes: { signatory_role: null } });
   assert.deepEqual(manquesCarte({ ...CARTE, legal_name: null, signatory_role: "" }), ["legal_name", "signatory_role"]);
+});
+
+/** Un faux client pour la trace : la colonne repris_de_la_carte peut manquer (base pas encore à jour). */
+function clientTrace(lettres: Record<string, unknown>[], { sansColonne = false } = {}) {
+  const ecrits: { id: unknown; valeurs: Record<string, unknown> }[] = [];
+  const client = {
+    rpc: async (_nom: string, args: { p_draft: string }) => ({ data: trousDe(lettres.find((l) => l.id === args.p_draft)!.content as OfferContent, CHAMPS), error: null }),
+    from(table: string) {
+      const filtres: ((l: Record<string, unknown>) => boolean)[] = [];
+      let valeurs: Record<string, unknown> | null = null;
+      let colonnes = "";
+      const absente = () => sansColonne && (colonnes.includes("repris_de_la_carte") || (valeurs !== null && "repris_de_la_carte" in valeurs));
+      const resultat = () => {
+        if (table === "companies") return { data: [{ id: "c1", ...CARTE }], error: null };
+        if (absente()) return { data: null, error: { code: "42703", message: "column offer_drafts.repris_de_la_carte does not exist" } };
+        const vises = lettres.filter((l) => filtres.every((f) => f(l)));
+        if (valeurs) {
+          for (const l of vises) {
+            ecrits.push({ id: l.id, valeurs });
+            Object.assign(l, valeurs);
+          }
+        }
+        return { data: vises.map((l) => ({ ...l })), error: null };
+      };
+      const b = {
+        select: (c?: string) => {
+          if (!valeurs) colonnes = c ?? "";
+          return b;
+        },
+        update: (v: Record<string, unknown>) => {
+          valeurs = v;
+          return b;
+        },
+        eq: (k: string, v: unknown) => (filtres.push((l) => l[k] === v), b),
+        in: (k: string, v: unknown[]) => (filtres.push((l) => v.includes(l[k])), b),
+        is: (k: string, v: unknown) => (filtres.push((l) => (l[k] ?? null) === v), b),
+        or: () => b,
+        maybeSingle: async () => {
+          const r = resultat();
+          return { data: Array.isArray(r.data) ? (r.data[0] ?? null) : null, error: r.error };
+        },
+        then: (resoudre: (r: unknown) => unknown) => Promise.resolve(resultat()).then(resoudre),
+      };
+      return b;
+    },
+  } as never;
+  return { client, ecrits };
+}
+
+const ouverte = (trace: unknown) => ({ id: "ouverte", company_id: "c1", kind: "prise_de_contact", status: "brouillon", channel: "email", sent_at: null, send_error: null, content: structuredClone(LETTRE), updated_at: "t1", repris_de_la_carte: trace });
+
+test("trace de la lettre : ce qui est repris s'ajoute à ce qui l'était, sans doublon, dans la même écriture que le texte", async () => {
+  // Déjà repris : le téléphone (même valeur, gardé avec son moment) et une ancienne raison sociale (autre valeur, gardée aussi).
+  const avant = [
+    { champ: "telephone", libelle: "téléphone", valeur: "026 000 00 00", le: "2026-11-15T07:00:00.000Z" },
+    { champ: "raison_sociale", libelle: "raison sociale", valeur: "[Essai] Ancienne SA", le: "2026-11-15T07:00:00.000Z" },
+  ];
+  const lettre = ouverte(avant);
+  const { client, ecrits } = clientTrace([lettre]);
+  const r = await reporterCarteDansLettres(client, { draftId: "ouverte" }, new Date("2026-11-16T09:00:00.000Z"));
+  assert.equal(r.total, 8);
+  assert.equal(ecrits.length, 1, "une seule écriture : le texte et la trace ensemble");
+  assert.ok("content" in ecrits[0].valeurs && "repris_de_la_carte" in ecrits[0].valeurs);
+  const trace = r.lettres[0].trace;
+  assert.deepEqual(trace.slice(0, 2), avant);
+  assert.equal(trace.filter((t) => t.champ === "telephone").length, 1, "le téléphone n'est pas noté deux fois");
+  assert.deepEqual(
+    trace.slice(2).map((t) => [t.champ, t.valeur, t.le]),
+    [
+      ["raison_sociale", "[Essai] Lettres SA", "2026-11-16T09:00:00.000Z"],
+      ["localite", "Fribourg", "2026-11-16T09:00:00.000Z"],
+      ["email", "essai@example.invalid", "2026-11-16T09:00:00.000Z"],
+      ["signataire", "[Essai] Jean Exemple", "2026-11-16T09:00:00.000Z"],
+    ],
+  );
+  assert.deepEqual(lettre.repris_de_la_carte, trace, "la trace écrite est celle rendue");
+  assert.deepEqual(await lireReprisDeLaCarte(client, "ouverte"), { trace });
+  // Un second report n'a plus rien à reprendre : la trace ne bouge pas.
+  const encore = await reporterCarteDansLettres(client, { draftId: "ouverte" });
+  assert.equal(encore.total, 0);
+  assert.equal(ecrits.length, 1);
+});
+
+test("trace : colonne pas encore dans la base, le report se fait quand même, sans la trace", async () => {
+  const lettre = ouverte(undefined);
+  const { client, ecrits } = clientTrace([lettre], { sansColonne: true });
+  const r = await reporterCarteDansLettres(client, { companyId: "c1" });
+  assert.equal(r.error, undefined);
+  assert.equal(r.total, 8);
+  assert.deepEqual(r.lettres[0].trace, []);
+  assert.deepEqual(Object.keys(ecrits[0].valeurs), ["content"]);
+  assert.deepEqual(await lireReprisDeLaCarte(client, "ouverte"), { trace: [] });
+});
+
+test("trace lue sans confiance ; sans doublon ; le message après l'enregistrement de la fiche", () => {
+  assert.deepEqual(lireTrace(null), []);
+  assert.deepEqual(lireTrace([{ champ: "inconnu", valeur: "x", le: "t" }, { champ: "email", valeur: 3, le: "t" }, "x", { champ: "email", valeur: "a@example.invalid", le: "t" }]), [
+    { champ: "email", libelle: "e-mail", valeur: "a@example.invalid", le: "t" },
+  ]);
+  const r = { champ: "email" as const, libelle: "e-mail", valeur: "a@example.invalid" };
+  assert.deepEqual(ajouterTrace([], [r, r], "t1"), [{ ...r, le: "t1" }]);
+  assert.deepEqual(ajouterTrace([{ ...r, le: "t0" }], [r], "t1"), [{ ...r, le: "t0" }]);
+  assert.deepEqual(texteLettresCompletees("6", "2"), { tone: "success", texte: "Fiche enregistrée. 6 informations reprises dans 2 lettres en préparation." });
+  assert.deepEqual(texteLettresCompletees("1", "1"), { tone: "success", texte: "Fiche enregistrée. 1 information reprise dans 1 lettre en préparation." });
+  assert.equal(texteLettresCompletees("erreur", undefined)?.tone, "warning");
+  for (const [n, k] of [[undefined, undefined], ["0", "0"], ["2", "5"], ["abc", "1"], ["-1", "1"], ["1.5", "1"]]) assert.equal(texteLettresCompletees(n, k), null);
 });

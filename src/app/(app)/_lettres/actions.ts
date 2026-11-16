@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/auth";
 import { UUID_RE } from "@/lib/validation";
 import { enregistrerCarte, etatCarte, manquesDesCartes, type CarteEnregistree, type EtatCarte, type ManquesEntreprise } from "@/companies/carte-serveur";
 import type { SaisieCarte } from "@/companies/carte";
-import { reporterCarteDansLettres, texteRepris, type Repris } from "@/offers/carte-lettres";
+import { lireReprisDeLaCarte, reporterCarteDansLettres, texteRepris, type Repris, type TraceReprise } from "@/offers/carte-lettres";
 import { noterAppel, type ResultatAppel } from "@/offers/appel";
 import { noterPostee } from "@/offers/courrier";
 import { corrigerDestinataire, type SaisieDestinataire } from "@/offers/destinataire";
@@ -53,16 +53,24 @@ export async function lireManquesDesCartes(): Promise<{ manques: ManquesEntrepri
 /**
  * À l'ouverture d'une lettre : la carte de l'entreprise est reportée dans son texte enregistré (seuls les trous reliés à la
  * carte changent ; jamais une lettre partie, en cours d'envoi ou au courrier à poster). message : « 6 informations reprises de
- * la carte de l'entreprise », ou rien.
+ * la carte de l'entreprise », ou rien. repris : ce qui vient d'être repris ; trace : tout ce qui a été repris dans cette lettre
+ * jusqu'ici (gardé avec elle ; vide si rien n'a changé à ce report : lireReprisDeLaLettre la rend toujours).
  */
-export async function reporterCarteDansLaLettre(draftId: string): Promise<{ error?: string; message?: string; repris: Repris[] }> {
+export async function reporterCarteDansLaLettre(draftId: string): Promise<{ error?: string; message?: string; repris: Repris[]; trace?: TraceReprise[] }> {
   if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable.", repris: [] };
   const { supabase } = await requireUser();
   const r = await reporterCarteDansLettres(supabase, { draftId });
   if (r.error) return { error: r.error, repris: [] };
   const repris = r.lettres[0]?.repris ?? [];
   if (repris.length > 0) revaliderLettres();
-  return { message: texteRepris(repris.length) ?? undefined, repris };
+  return { message: texteRepris(repris.length) ?? undefined, repris, trace: r.lettres[0]?.trace ?? [] };
+}
+
+/** Ce qui a été repris de la carte de l'entreprise dans cette lettre (champ, libellé, valeur écrite, moment), pour l'écran. */
+export async function lireReprisDeLaLettre(draftId: string): Promise<{ trace: TraceReprise[] } | { error: string }> {
+  if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable." };
+  const { supabase } = await requireUser();
+  return lireReprisDeLaCarte(supabase, draftId);
 }
 
 /**

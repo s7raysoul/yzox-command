@@ -6,6 +6,7 @@ import { materialFor } from "@/brand/material";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Notice } from "@/components/ui/notice";
 import { Meta, MetaItem } from "@/components/ui/meta";
 import { Panel, listClass } from "@/components/ui/panel";
 import { Sceau } from "@/components/ui/sceau";
@@ -13,6 +14,7 @@ import { Tag } from "@/components/ui/tag";
 import { requireUser } from "@/lib/auth";
 import { CFC_LABELS } from "@/lib/referentiels";
 import { companiesWithMail } from "@/mail/send";
+import { texteLettresCompletees } from "@/offers/carte-lettres";
 import { PageHeader } from "../page-header";
 import { VitrineBadge, vitrineChecklist } from "./[id]/vitrine-section";
 
@@ -24,8 +26,11 @@ const TRADES_SHOWN = 4;
 // Ligne cliquable alignée en haut (contenu sur plusieurs lignes).
 const companyRowClass = "flex min-w-0 items-start gap-4 px-5 py-4 transition-colors hover:bg-surface-2 lg:px-6";
 
-export default async function CompaniesPage() {
+export default async function CompaniesPage({ searchParams }: { searchParams: Promise<{ reprises?: string | string[]; lettres?: string | string[] }> }) {
   const { supabase } = await requireUser();
+  const params = await searchParams;
+  // Après l'enregistrement d'une fiche : combien de lettres en préparation ont repris ses coordonnées.
+  const completees = texteLettresCompletees(params.reprises, params.lettres);
   const [{ data: companies }, { data: signatures }, withMail] = await Promise.all([
     supabase
       .from("companies")
@@ -49,6 +54,12 @@ export default async function CompaniesPage() {
           </ButtonLink>
         }
       />
+
+      {completees && (
+        <Notice tone={completees.tone}>
+          {completees.texte}
+        </Notice>
+      )}
 
       <Panel flush className="pt-2">
         {companies && companies.length > 0 ? (
