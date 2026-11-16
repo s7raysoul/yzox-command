@@ -17,6 +17,7 @@ import { followUpAcceptUrl } from "@/quotes/signals";
 import { copierDevis } from "@/quotes/copie";
 import { enregistrerDevis, unitKey } from "@/quotes/enregistrer";
 import { lienDuDevis } from "@/quotes/lien-du-devis";
+import { retourApresSuppression } from "@/quotes/retour";
 import { resolveQuoteSite } from "@/quotes/site";
 import { isPlanFolder, removePlanFolder } from "@/quotes/storage";
 
@@ -297,8 +298,12 @@ export async function duplicateQuote(quoteId: string): Promise<{ error?: string 
   redirect(`/entreprises/${copie.companyId}/devis/${copie.quoteId}`);
 }
 
-/** Supprime le devis, puis les plans encore dans le stockage (lecture en cours ou interrompue). */
-export async function deleteQuote(quoteId: string): Promise<{ error?: string }> {
+/**
+ * Supprime le devis, puis les plans encore dans le stockage (lecture en cours ou interrompue). `retour` : absent, l'ancien
+ * écran (redirection vers la liste des devis de l'entreprise) ; null, aucune redirection (l'écran v4 mène lui-même où il
+ * veut, la réponse dit « Devis supprimé. ») ; une adresse de l'application, la redirection vers elle.
+ */
+export async function deleteQuote(quoteId: string, retour?: string | null): Promise<{ error?: string; message?: string }> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
   const { data: quote } = await supabase.from("quotes").select("company_id, plans_folder, project_id, accepted_at").eq("id", quoteId).maybeSingle();
@@ -318,5 +323,8 @@ export async function deleteQuote(quoteId: string): Promise<{ error?: string }> 
   revalidatePath("/suivi");
   revalidatePath("/");
   if (quote.project_id) revalidatePath(`/projets/${quote.project_id}`);
-  redirect(`/entreprises/${quote.company_id}/devis`);
+  if (quote.project_id) revalidatePath(`/chantiers/${quote.project_id}`);
+  revalidatePath("/chantiers");
+  if (retour === null) return { message: "Devis supprimé." };
+  redirect(retourApresSuppression(retour) ?? `/entreprises/${quote.company_id}/devis`);
 }
