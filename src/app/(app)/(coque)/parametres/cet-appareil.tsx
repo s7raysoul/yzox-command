@@ -46,7 +46,8 @@ export function CetAppareil() {
     <Carte titre="Cet appareil" compteur="seulement ici">
       <p className="px-[18px] pb-1 text-second text-encre-2">Ces réglages ne changent rien sur les autres téléphones et ordinateurs de l&apos;équipe.</p>
 
-      <fieldset className="pt-3.5">
+      {/* Marge et non retrait : la légende d'un <fieldset> se pose au-dessus de son retrait. */}
+      <fieldset className="mt-3">
         <legend className="px-[18px] pb-1 text-second font-bold text-encre-2">Couleurs de l&apos;écran</legend>
         {/* Ordinateur : deux colonnes, comme « Je travaille pour » plus bas. */}
         <div className="lg:grid lg:grid-cols-2">
