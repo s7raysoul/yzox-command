@@ -808,7 +808,11 @@ export function remplirBordereau({
     return { ...refus(u ? RAISONS.colonneDUnites(u.texte, u.feuille, u.case) : RAISONS.aucun), ...aussi };
   }
   // À blanc : ce qui serait écrit, sans fabriquer le fichier.
-  if (aBlanc) return { ...refus(RAISONS.aucun), raison: null, mis, ...aussi };
+  if (aBlanc) {
+    // Ce qui serait écrit, sans fabriquer le fichier ; le conseil est celui du fichier qui serait rendu.
+    const recalcul = recalculerALOuverture(strFromU8(classeur["xl/workbook.xml"])) !== null;
+    return { ...refus(RAISONS.aucun), raison: null, mis, ...aussi, recalcul, conseil: recalcul ? CONSEIL : CONSEIL_SANS_RECALCUL };
+  }
 
   // 3. Seules les feuilles retouchées et workbook.xml changent ; toutes les autres parties sont reprises telles quelles.
   const touchees = new Set(mis.map((m) => feuilles.get(m.feuille)!.chemin));

@@ -75,7 +75,7 @@ async function monde(deposee = false) {
   const tables = {
     estimates: [estimate],
     offer_drafts: [{ project_id: "p1", company_id: "c1", kind: "offre", depose_le: deposee ? "2026-11-16T09:00:00.000Z" : null }],
-    dossier_series: [{ id: "s1", project_id: "p1", path: "dossier-series/p1/u/serie.xlsx", name: "Série (Essai).xlsx", lisible: true, choisie: false, deposee_le: "2026-11-16T08:00:00.000Z" }],
+    dossier_series: [{ id: "s1", project_id: "p1", path: "dossier-series/p1/u/serie.xlsx", name: "Série (Essai).xlsx", lisible: true, deposee_le: "2026-11-16T08:00:00.000Z" }],
   };
   const client = fauxClient(tables, { "dossier-series/p1/u/serie.xlsx": fichier });
   return { client: client as never, tables, estimate, apercu: apercuBordereau(lu.lecture, positions), fichier };
@@ -233,8 +233,8 @@ test("choisirSerie (partie serveur) : une série d'un autre chantier refusée ; 
   const { clientEssai } = await import("./client-essai");
   const tables: Record<string, Ligne[]> = {
     dossier_series: [
-      { id: "s1", project_id: "p1", empreinte: "a".repeat(64), lisible: true, choisie: false, path: "x", name: "a.xlsx" },
-      { id: "s2", project_id: "p1", empreinte: "b".repeat(64), lisible: true, choisie: false, path: "y", name: "b.xlsx" },
+      { id: "s1", project_id: "p1", empreinte: "a".repeat(64), lisible: true, path: "x", name: "a.xlsx", deposee_le: "2026-11-16T08:00:00.000Z" },
+      { id: "s2", project_id: "p1", empreinte: "b".repeat(64), lisible: true, path: "y", name: "b.xlsx", deposee_le: "2026-11-16T09:00:00.000Z" },
     ],
     projects: [{ id: "p1", offer_deadline: "2099-01-01T00:00:00.000Z" }],
     offer_drafts: [{ project_id: "p1", company_id: "c1", kind: "offre", status: "brouillon", depose_le: null }],
@@ -243,15 +243,15 @@ test("choisirSerie (partie serveur) : une série d'un autre chantier refusée ; 
     jobs: [],
   };
   const c = clientEssai(tables) as never;
-  assert.deepEqual(await choisirEtChiffrer(c, c, { projectId: "p2", serieId: "s1", lancer: async () => undefined }), { error: "Série introuvable : rechargez la page." });
-  assert.deepEqual(await choisirEtChiffrer(c, c, { projectId: "p1", serieId: "s2", lancer: async () => undefined }), { message: "Série choisie : le chiffrage est lancé." });
-  assert.deepEqual(tables.dossier_series.map((s) => s.choisie), [false, true]);
+  assert.deepEqual(await choisirEtChiffrer(c, c, { projectId: "p2", serieId: "s1", companyId: "c1", lancer: async () => undefined }), { error: "Série introuvable : rechargez la page." });
+  assert.deepEqual(await choisirEtChiffrer(c, c, { projectId: "p1", serieId: "s2", companyId: "c1", lancer: async () => undefined }), { message: "Série choisie : le chiffrage est lancé." });
+  assert.deepEqual((tables.dossier_series_choix ?? []).map((x) => [x.company_id, x.serie_id]), [["c1", "s2"]]);
   const panne = async () => {
     throw new Error("file pleine");
   };
   tables.jobs = [];
   tables.estimates = [];
-  const r = await choisirEtChiffrer(c, c, { projectId: "p1", serieId: "s1", lancer: panne });
+  const r = await choisirEtChiffrer(c, c, { projectId: "p1", serieId: "s1", companyId: "c1", lancer: panne });
   assert.deepEqual(r, { error: "Série choisie, mais le chiffrage n'a pas pu partir : relancez-le depuis la page de l'offre." });
   assert.equal(tables.estimates[0].status, "error", "la réservation est rendue et dit l'échec");
 });
@@ -273,12 +273,13 @@ test("S-3 : après un échec sur une autre série choisie, l'aperçu et le compt
   });
   assert.equal((await reponseDuBordereau({ connecte: true, supabase: client, admin: client, estimateId: ID, lu: jetonLu(estimate) })).status, 200);
   // Le patron choisit une nouvelle série ; son chiffrage échoue : l'ancien reste « terminé », avec le message de l'échec.
-  (tables.dossier_series as Ligne[]).push({ id: "s2", project_id: "p1", path: "dossier-series/p1/v/nouvelle.xlsx", name: "Nouvelle (Essai).xlsx", lisible: true, choisie: true, deposee_le: "2026-11-16T11:00:00.000Z" });
+  (tables.dossier_series as Ligne[]).push({ id: "s2", project_id: "p1", path: "dossier-series/p1/v/nouvelle.xlsx", name: "Nouvelle (Essai).xlsx", lisible: true, deposee_le: "2026-11-16T11:00:00.000Z" });
+  (tables as Record<string, Ligne[]>).dossier_series_choix = [{ project_id: "p1", company_id: "c1", serie_id: "s2", choisie_le: "2026-11-16T11:05:00.000Z" }];
   Object.assign(estimate, { error: "Erreur du service d'IA (529) : réessayez.", file_name: "Série (Essai).xlsx" });
   const b = await apercuDuChiffrage(client, client, ID);
   assert.ok(!("error" in b));
   assert.equal(b.chiffrage.etat, "termine_dernier_echec");
-  assert.match(b.chiffrage.dernierEchec ?? "", /^Le dernier chiffrage a échoué : Erreur du service d'IA \(529\) : réessayez\. Ce tableau est celui de « Série \(Essai\)\.xlsx », chiffré le /);
+  assert.equal(b.chiffrage.dernierEchec, "Le dernier chiffrage a échoué : Erreur du service d'IA (529) : réessayez. Le chiffrage affiché est celui de « Série (Essai).xlsx ».");
   assert.deepEqual([b.chiffrage.serieChiffree?.id, b.chiffrage.serieRetenue?.id, b.chiffrage.autreSerie], ["s1", "s2", AUTRE_SERIE]);
   // Point 16 : un seul champ pour la phrase de tête (autre série d'abord, puis le dernier échec).
   assert.equal(b.avertissement, AUTRE_SERIE);
@@ -291,7 +292,7 @@ test("S-3 : après un échec sur une autre série choisie, l'aperçu et le compt
   // S2 : les deux phrases, l'autre série et le dernier échec (aucune n'est tue).
   assert.deepEqual(b.avertissements, [AUTRE_SERIE, b.chiffrage.dernierEchec]);
   // La nouvelle arrivée sans être choisie (aucune choisie) : plus récente que la série chiffrée, la route refuse.
-  (tables.dossier_series as Ligne[])[1].choisie = false;
+  (tables as Record<string, Ligne[]>).dossier_series_choix = [];
   const recente = await reponseDuBordereau({ connecte: true, supabase: client, admin: client, estimateId: ID, lu: jetonLu(estimate) });
   assert.deepEqual([recente.status, (await recente.json()).error], [409, SERIE_PLUS_RECENTE]);
 });
@@ -307,9 +308,9 @@ test("S1 : une série plus récente (un rectificatif) arrivée après le choix o
   };
   // 1. A choisie (à 9 h) et chiffrée, puis D arrive (à 10 h) : refus, la phrase de la base.
   const a = await pret();
-  Object.assign(a.series[0], { choisie: true, choisie_le: "2026-11-16T09:00:00.000Z" });
+  (a.tables as Record<string, Ligne[]>).dossier_series_choix = [{ project_id: "p1", company_id: "c1", serie_id: "s1", choisie_le: "2026-11-16T09:00:00.000Z" }];
   assert.equal((await a.route()).status, 200, "A seule : servie");
-  a.series.push({ id: "d", project_id: "p1", path: "x", name: "Rectificatif (Essai).xlsx", lisible: true, choisie: false, deposee_le: "2026-11-16T10:00:00.000Z" });
+  a.series.push({ id: "d", project_id: "p1", path: "x", name: "Rectificatif (Essai).xlsx", lisible: true, deposee_le: "2026-11-16T10:00:00.000Z" });
   const refusA = await a.route();
   assert.deepEqual([refusA.status, (await refusA.json()).error], [409, SERIE_PLUS_RECENTE]);
   const ap = await apercuDuChiffrage(a.client, a.client, ID);
@@ -324,7 +325,7 @@ test("S1 : une série plus récente (un rectificatif) arrivée après le choix o
   // 2. Dépôt à part (la série chiffrée, jamais choisie), puis une série du dossier plus récente : refus.
   const b = await pret();
   Object.assign(b.estimate, { source: "depot" });
-  b.series.push({ id: "dossier", project_id: "p1", path: "y", name: "Série du dossier (Essai).xlsx", lisible: true, choisie: false, deposee_le: "2026-11-16T12:00:00.000Z" });
+  b.series.push({ id: "dossier", project_id: "p1", path: "y", name: "Série du dossier (Essai).xlsx", lisible: true, deposee_le: "2026-11-16T12:00:00.000Z" });
   const refusB = await b.route();
   assert.deepEqual([refusB.status, (await refusB.json()).error], [409, SERIE_PLUS_RECENTE]);
   // Une série du dossier plus ancienne que le dépôt : le dépôt à part reste le choix du patron, servi.
@@ -334,4 +335,19 @@ test("S1 : une série plus récente (un rectificatif) arrivée après le choix o
   const c = await pret();
   Object.assign(c.estimate, { source: "depot" });
   assert.equal((await c.route()).status, 200);
+});
+
+test("point 6 : le compte rendu se fait sans fabriquer le fichier, et dit exactement ce que le fichier contiendra", async () => {
+  const { compteRenduDuChiffrage } = await import("./bordereau-serveur");
+  const { client, apercu } = await mondeRoute();
+  await confirmerUneFeuille(client, ID, { rang: 1, reponse: "oui", empreinteVue: apercu.empreinte, par: "u1" });
+  await confirmerUneFeuille(client, ID, { rang: 2, reponse: "non", empreinteVue: apercu.empreinte, par: "u1" });
+  const cr = await compteRenduDuChiffrage(client, client, ID);
+  const vrai = await remplirDuChiffrage(client, client, ID);
+  assert.ok(!("error" in cr) && "rempli" in vrai && vrai.rempli.fichier);
+  const sans = (r: Record<string, unknown>) => Object.fromEntries(Object.entries(r).filter(([k]) => !["fichier", "lu", "chiffrage", "avertissements", "avertissement"].includes(k)));
+  assert.deepEqual(sans(cr as unknown as Record<string, unknown>), sans(vrai.rempli as unknown as Record<string, unknown>));
+  // Le remplissage à blanc ne rend jamais de fichier.
+  const blanc = await remplirDuChiffrage(client, client, ID, undefined, { fabriquer: false });
+  assert.ok("rempli" in blanc && blanc.rempli.fichier === null);
 });

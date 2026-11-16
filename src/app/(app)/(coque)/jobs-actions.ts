@@ -5,6 +5,7 @@ import { after } from "next/server";
 import { PRICE_BUCKET } from "@/estimates/library";
 import { OFFRE_DEPOSEE_CHIFFRAGE, offreDeposee } from "@/estimates/run";
 import { rendreLaReservation, reserverChiffrage } from "@/estimates/reservation";
+import { garderEtChoisirLeDepot } from "@/estimates/series";
 import { ADMIN_ONLY, isAdmin, requireUser } from "@/lib/auth";
 import { copyDossierPlans } from "@/dossiers/plans";
 import { MAX_DOSSIER_FILES, isDossierUpload } from "@/dossiers/process";
@@ -96,7 +97,7 @@ export async function startDossier(projectId: string, paths: string[]) {
 
 // Série de prix déjà déposée dans le stockage par le navigateur : <projet>/chiffrage/<uuid>/<nom du fichier>.
 export async function startEstimate(projectId: string, companyId: string, path: string) {
-  await requireUser();
+  const { user } = await requireUser();
   const [folder, kind, unique, name, ...rest] = String(path ?? "").split("/");
   const validPath =
     UUID_RE.test(projectId) &&
@@ -115,11 +116,17 @@ export async function startEstimate(projectId: string, companyId: string, path: 
   if (!UUID_RE.test(companyId)) result = { error: "Entreprise introuvable." };
   else if (await offreDeposee(admin, projectId, companyId)) result = { error: OFFRE_DEPOSEE_CHIFFRAGE };
   else {
-    const r = await reserverChiffrage(admin, projectId, companyId);
-    if ("error" in r) result = { error: r.error };
+    // Le dépôt est lu, gardé et devient le choix de l'entreprise ; le chiffrage est réservé avec son empreinte (la base refuse
+    // une autre série que la choisie), puis la tâche part sur cette série.
+    const depot = await garderEtChoisirLeDepot(admin, projectId, companyId, path, user.id);
+    if ("error" in depot) result = { error: depot.error };
     else {
-      result = await start("estimate", { projectId, companyId, path, reserveLe: r.reserveLe });
-      if (result.error) await rendreLaReservation(admin, r, "Le chiffrage n'a pas pu démarrer : réessayez.");
+      const r = await reserverChiffrage(admin, projectId, companyId, depot.empreinte);
+      if ("error" in r) result = { error: r.error };
+      else {
+        result = await start("estimate", { projectId, companyId, serieId: depot.serieId, reserveLe: r.reserveLe });
+        if (result.error) await rendreLaReservation(admin, r, "Le chiffrage n'a pas pu démarrer : réessayez.");
+      }
     }
   }
   // Tâche refusée : le fichier déposé ne sera jamais lu, on le retire tout de suite.

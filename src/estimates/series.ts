@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/lib/database.types";
+import { PRICE_BUCKET } from "./library";
 import { lireBordereau, empreinteFichier, nomDuFichier } from "./lecture";
 import { RAISONS } from "./remplir";
 import { rendreLaReservation, reserverChiffrage } from "./reservation";
@@ -130,6 +131,38 @@ export async function garderSeries(admin: Admin, projectId: string, fichiers: { 
 }
 
 /**
+ * Le dépôt à part sur la page de l'offre (« Aide au chiffrage ») : le fichier déposé est lu et gardé (garderLeDepot), devient
+ * le choix de l'entreprise (serie_choisir : déposer une série est la choisir), puis le dépôt est retiré. Rend la série gardée
+ * (son identifiant et son empreinte, pour réserver le chiffrage avec elle), ou un refus en clair.
+ */
+export async function garderEtChoisirLeDepot(
+  admin: Admin,
+  projectId: string,
+  companyId: string,
+  path: string,
+  par: string | null,
+): Promise<{ serieId: string; empreinte: string } | { error: string }> {
+  const { data: blob, error } = await admin.storage.from(PRICE_BUCKET).download(path);
+  if (error || !blob) return { error: "Fichier introuvable : déposez-le à nouveau." };
+  if (blob.size > MAX_DEPOT_BYTES) return { error: "Le fichier dépasse 20 Mo." };
+  let gardee: { id: string };
+  try {
+    gardee = await garderLeDepot(admin, projectId, { name: path.split("/").pop() ?? "serie-de-prix", data: new Uint8Array(await blob.arrayBuffer()) }, par);
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+  const choix = await choisirLaSerie(admin, projectId, gardee.id, companyId);
+  if (choix.error) return { error: choix.error };
+  const { data: serie } = await admin.from("dossier_series").select("empreinte").eq("id", gardee.id).maybeSingle();
+  if (!serie) return { error: "Série de prix introuvable : déposez-la à nouveau." };
+  await admin.storage.from(PRICE_BUCKET).remove([path]);
+  return { serieId: gardee.id, empreinte: serie.empreinte };
+}
+
+/** Comme MAX_ESTIMATE_FILE_BYTES (run.ts) : un dépôt au-delà ne se lit pas. */
+const MAX_DEPOT_BYTES = 20 * 1024 * 1024;
+
+/**
  * Une série déposée à part sur la page de l'offre : le geste du patron suffit (aucune exigence sur le nom), gardée elle aussi
  * dans dossier_series. L'erreur de lecture est levée telle quelle (« Fichier Excel illisible… », « Ligne d'en-tête
  * introuvable… »).
@@ -150,9 +183,12 @@ export async function garderLeDepot(admin: Admin, projectId: string, f: { name: 
   return { id: ligne.id };
 }
 
-/** La série à chiffrer d'un projet : la choisie, sinon la seule lisible ; null s'il y en a plusieurs sans choix, ou aucune. */
-export async function serieRetenue(admin: Admin, projectId: string) {
-  const r = await lireSerieRetenue(admin, projectId);
+/**
+ * La série à chiffrer d'une entreprise sur un chantier : celle qu'elle a choisie (dossier_series_choix, 20261116250000), sinon
+ * la seule lisible ; null s'il y en a plusieurs sans choix de sa part, ou aucune.
+ */
+export async function serieRetenue(admin: Admin, projectId: string, companyId: string) {
+  const r = await lireSerieRetenue(admin, projectId, companyId);
   return "serie" in r ? r.serie : null;
 }
 
@@ -161,19 +197,38 @@ export const LECTURE_IMPOSSIBLE = "Lecture du dossier impossible : réessayez.";
 
 const enLettres = ["zéro", "une", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix"];
 
-/** La série retenue, ou ce qui manque, dit en clair : aucune série lisible, ou plusieurs sans choix du patron. */
-type SerieRetenue = { id: string; empreinte: string; path: string; name: string; lisible: boolean; choisie: boolean };
-export async function lireSerieRetenue(admin: Admin, projectId: string): Promise<{ serie: SerieRetenue } | { refus: string }> {
-  const { data, error } = await admin.from("dossier_series").select("id, empreinte, path, name, lisible, choisie").eq("project_id", projectId);
-  if (error) return { refus: LECTURE_IMPOSSIBLE };
-  const lisibles = (data ?? []).filter((s) => s.lisible);
-  const serie = lisibles.find((s) => s.choisie) ?? (lisibles.length === 1 ? lisibles[0] : null);
+/** Une série gardée du chantier, et le choix d'une entreprise (sa série, sa date). */
+export type SerieDuChantier = { id: string; empreinte: string; path: string; name: string; lisible: boolean; deposee_le: string };
+export type ChoixDeSerie = { serie_id: string; choisie_le: string };
+
+/** Les séries gardées d'un chantier et les choix de ses entreprises (par entreprise). */
+export async function lireSeriesEtChoix(admin: Admin, projectId: string): Promise<{ series: SerieDuChantier[]; choix: Map<string, ChoixDeSerie> } | null> {
+  const [{ data: series, error: e1 }, { data: choix, error: e2 }] = await Promise.all([
+    admin.from("dossier_series").select("id, empreinte, path, name, lisible, deposee_le").eq("project_id", projectId),
+    admin.from("dossier_series_choix").select("company_id, serie_id, choisie_le").eq("project_id", projectId),
+  ]);
+  if (e1 || e2) return null;
+  return { series: series ?? [], choix: new Map((choix ?? []).map((c) => [c.company_id, { serie_id: c.serie_id, choisie_le: c.choisie_le }])) };
+}
+
+/** La série retenue pour une entreprise, ou ce qui manque, dit en clair (module pur, sur lireSeriesEtChoix). */
+export function serieRetenuePour(series: readonly SerieDuChantier[], choix: ChoixDeSerie | undefined): { serie: SerieDuChantier } | { refus: string } {
+  const lisibles = series.filter((s) => s.lisible);
+  const choisie = choix ? lisibles.find((s) => s.id === choix.serie_id) : undefined;
+  const serie = choisie ?? (lisibles.length === 1 ? lisibles[0] : null);
   if (serie) return { serie };
   if (lisibles.length > 1) {
     const n = enLettres[lisibles.length] ?? String(lisibles.length);
     return { refus: `${n.charAt(0).toUpperCase()}${n.slice(1)} séries de prix dans le dossier : choisissez d'abord laquelle chiffrer.` };
   }
   return { refus: "Aucune série de prix à chiffrer dans le dossier : déposez-la sur la page de l'offre." };
+}
+
+/** La série retenue d'une entreprise sur un chantier (sa choisie, sinon la seule lisible), ou ce qui manque, dit en clair. */
+export async function lireSerieRetenue(admin: Admin, projectId: string, companyId: string): Promise<{ serie: SerieDuChantier } | { refus: string }> {
+  const lu = await lireSeriesEtChoix(admin, projectId);
+  if (!lu) return { refus: LECTURE_IMPOSSIBLE };
+  return serieRetenuePour(lu.series, lu.choix.get(companyId));
 }
 
 /** Au plus, pour une lecture de dossier ou un choix de série : au-delà, l'écran propose « Chiffrer pour <entreprise> ». */
@@ -183,11 +238,13 @@ export type Lancement = { projectId: string; companyId: string; serieId: string;
 
 /**
  * Le chiffrage tout seul, après la lecture du dossier ou le choix d'une série : pour chaque entreprise dont l'offre de ce
- * chantier est en préparation. Jamais : une offre déposée, écartée ou partie ; un délai d'offre passé ; une entreprise sans
- * bibliothèque de prix ; une série déjà chiffrée pour elle ; un chiffrage en cours ; une deuxième fois pour la même entreprise et
- * la même série (une tâche lancée toute seule l'a déjà été, réussie ou non). Le chiffrage est réservé AVANT le départ de la tâche
- * (deux lectures de dossier en même temps : une seule réservation passe). Au plus MAX_CHIFFRAGES_TOUT_SEULS d'un coup ; les
- * autres entreprises sont rendues (« à chiffrer à la main »). lancer : startJob (les tests passent un faux, aucun appel à l'IA).
+ * chantier est en préparation, sur SA série (20261116250000 : chaque entreprise choisit la sienne ; tout seul, seulement s'il
+ * n'y a qu'une série lisible, ou si elle a choisi). Jamais : une offre déposée, écartée ou partie ; un délai d'offre passé ; une
+ * entreprise sans bibliothèque de prix ; une série déjà chiffrée pour elle ; un chiffrage en cours ; une deuxième fois pour la
+ * même entreprise et la même série (une tâche lancée toute seule l'a déjà été, réussie ou non). Le chiffrage est réservé AVANT
+ * le départ de la tâche (deux lectures de dossier en même temps : une seule réservation passe). Au plus
+ * MAX_CHIFFRAGES_TOUT_SEULS d'un coup ; les autres entreprises sont rendues (« à chiffrer à la main »). lancer : startJob (les
+ * tests passent un faux, aucun appel à l'IA).
  */
 export async function chiffrerLesOffres(
   admin: Admin,
@@ -195,40 +252,56 @@ export async function chiffrerLesOffres(
   lancer: (payload: Lancement) => Promise<unknown>,
   maintenant = Date.now(),
   /**
-   * Un geste du patron : pas limité par « une fois par série ». « Choisir la série » (geste) : seul un chiffrage terminé sans
-   * échec sur cette même série n'est pas refait. « Relancer le chiffrage » (entreprise) : cette entreprise seulement, relancée
-   * pour de bon. La base refuse toujours une offre déposée, un délai d'offre passé, un chiffrage en cours.
+   * Un geste du patron : pas limité par « une fois par série ». « Choisir la série » (geste, seulement : l'entreprise qui a
+   * choisi) : seul un chiffrage terminé sans échec sur cette même série n'est pas refait. « Relancer le chiffrage »
+   * (entreprise) : cette entreprise seulement, relancée pour de bon. La base refuse toujours une offre déposée, un délai
+   * d'offre passé, un chiffrage en cours.
    */
-  { geste = false, entreprise }: { geste?: boolean; entreprise?: string } = {},
+  { geste = false, entreprise, seulement }: { geste?: boolean; entreprise?: string; seulement?: string } = {},
 ): Promise<{ lances: number; aLaMain: string[]; echecs: number; refus?: string }> {
   const vide = { lances: 0, aLaMain: [] as string[], echecs: 0 };
-  const retenue = await lireSerieRetenue(admin, projectId);
-  if (!("serie" in retenue)) return { ...vide, refus: retenue.refus };
-  const { serie } = retenue;
+  const lu = await lireSeriesEtChoix(admin, projectId);
+  if (!lu) return { ...vide, refus: LECTURE_IMPOSSIBLE };
+  const pour = entreprise ?? seulement;
+  // Une seule entreprise visée : son refus en clair d'abord (aucune série, plusieurs sans son choix).
+  if (pour) {
+    const r = serieRetenuePour(lu.series, lu.choix.get(pour));
+    if ("refus" in r) return { ...vide, refus: r.refus };
+  } else if (!lu.series.some((x) => x.lisible)) {
+    return { ...vide, refus: "Aucune série de prix à chiffrer dans le dossier : déposez-la sur la page de l'offre." };
+  }
   const { data: projet, error: erreurProjet } = await admin.from("projects").select("offer_deadline").eq("id", projectId).maybeSingle();
   if (erreurProjet) return { ...vide, refus: LECTURE_IMPOSSIBLE };
   if (projet?.offer_deadline && Date.parse(projet.offer_deadline) < maintenant) return { ...vide, refus: "Le délai d'offre est passé : le chiffrage ne se relance plus." };
   const [{ data: offres, error: e1 }, { data: chiffrages, error: e2 }, { data: taches, error: e3 }] = await Promise.all([
     admin.from("offer_drafts").select("company_id, status, depose_le").eq("project_id", projectId).eq("kind", "offre"),
     admin.from("estimates").select("company_id, source_empreinte, status, error, updated_at").eq("project_id", projectId),
-    admin.from("jobs").select("payload").eq("type", "estimate").eq("payload->>projectId", projectId).eq("payload->>serieId", serie.id),
+    admin.from("jobs").select("payload").eq("type", "estimate").eq("payload->>projectId", projectId),
   ]);
   if (e1 || e2 || e3) return { ...vide, refus: LECTURE_IMPOSSIBLE };
+  // Les entreprises déjà lancées toutes seules, par série (« entreprise/série »).
   const dejaTenteTout = new Set(
     (taches ?? []).flatMap((t) => {
-      const p = t.payload as { companyId?: unknown; auto?: unknown } | null;
-      return p?.auto === true && typeof p.companyId === "string" ? [p.companyId] : [];
+      const p = t.payload as { companyId?: unknown; serieId?: unknown; auto?: unknown } | null;
+      return p?.auto === true && typeof p.companyId === "string" && typeof p.serieId === "string" ? [`${p.companyId}/${p.serieId}`] : [];
     }),
   );
   let lances = 0;
   let echecs = 0;
   const aLaMain: string[] = [];
   let refus: string | undefined;
-  if (entreprise) geste = true;
+  if (entreprise || seulement) geste = true;
   for (const o of offres ?? []) {
-    if (entreprise && o.company_id !== entreprise) continue;
+    if (pour && o.company_id !== pour) continue;
     if (o.depose_le || o.status === "ignore" || o.status === "envoye") continue;
-    if (!geste && dejaTenteTout.has(o.company_id)) continue;
+    // Sa série : celle qu'elle a choisie, sinon la seule lisible ; plusieurs sans son choix : rien tout seul.
+    const retenue = serieRetenuePour(lu.series, lu.choix.get(o.company_id));
+    if (!("serie" in retenue)) {
+      refus = retenue.refus;
+      continue;
+    }
+    const { serie } = retenue;
+    if (!geste && dejaTenteTout.has(`${o.company_id}/${serie.id}`)) continue;
     const deja = (chiffrages ?? []).find((e) => e.company_id === o.company_id);
     // Déjà chiffrée sur cette série : rien (tout seul) ; par « Choisir la série », seulement si ce chiffrage a abouti sans
     // échec ; « Relancer le chiffrage » : toujours. Un chiffrage en cours : la base refuse la réservation.
@@ -247,7 +320,8 @@ export async function chiffrerLesOffres(
       aLaMain.push(o.company_id);
       continue;
     }
-    const r = await reserverChiffrage(admin, projectId, o.company_id);
+    // Avec l'empreinte de la série : la base refuse aussi une autre série que celle choisie par l'entreprise.
+    const r = await reserverChiffrage(admin, projectId, o.company_id, serie.empreinte);
     if ("error" in r) {
       refus = r.error;
       continue;
@@ -264,16 +338,22 @@ export async function chiffrerLesOffres(
   return { lances, aLaMain, echecs, ...(refus ? { refus } : {}) };
 }
 
-/** Choisir la série à chiffrer (serveur seulement : une seule « choisie » par projet). Rend une erreur en clair, ou rien. */
-export async function choisirLaSerie(admin: Admin, projectId: string, serieId: string): Promise<{ error?: string }> {
-  const { data: serie } = await admin.from("dossier_series").select("id, project_id, lisible").eq("id", serieId).maybeSingle();
-  if (!serie || serie.project_id !== projectId) return { error: "Série introuvable : rechargez la page." };
-  if (!serie.lisible) return { error: "Cette série ne se lit pas : elle ne peut pas être chiffrée." };
-  // D'abord retirer l'ancien choix (un seul « choisie » par projet, index unique), puis poser le nouveau.
-  const { error: retire } = await admin.from("dossier_series").update({ choisie: false }).eq("project_id", projectId).neq("id", serieId).eq("choisie", true);
-  if (retire) return { error: "Enregistrement impossible : réessayez." };
-  const { error } = await admin.from("dossier_series").update({ choisie: true }).eq("id", serieId);
-  return error ? { error: "Enregistrement impossible : réessayez." } : {};
+/**
+ * Choisir la série à chiffrer pour une entreprise (serie_choisir, 20261116250000 : un choix par chantier et par entreprise ;
+ * serieId nul : retirer son choix). Rend une erreur en clair, ou rien.
+ */
+export async function choisirLaSerie(admin: Admin, projectId: string, serieId: string | null, companyId: string): Promise<{ error?: string }> {
+  if (serieId !== null) {
+    const { data: serie } = await admin.from("dossier_series").select("id, project_id, lisible").eq("id", serieId).maybeSingle();
+    if (!serie || serie.project_id !== projectId) return { error: "Série introuvable : rechargez la page." };
+    if (!serie.lisible) return { error: "Cette série ne se lit pas : elle ne peut pas être chiffrée." };
+  }
+  const { error } = await admin.rpc("serie_choisir", { p_project: projectId, p_company: companyId, p_serie: serieId });
+  if (!error) return {};
+  if (error.code === "55000") return { error: "L'offre est déposée : son chiffrage ne se relance plus." };
+  if (error.code === "P0002") return { error: /série/.test(error.message ?? "") ? "Série introuvable : rechargez la page." : "Entreprise introuvable : rechargez la page." };
+  if (error.code === "42501") return { error: "Ce geste est réservé à l'équipe : reconnectez-vous, puis réessayez." };
+  return { error: "Enregistrement impossible : réessayez." };
 }
 
 /**

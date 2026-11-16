@@ -27,7 +27,7 @@ test("série : un .xlsx qui se lit comme un bordereau est une série remplissabl
 
 test("chiffrage tout seul : une fois par série et par entreprise dont l'offre est en préparation ; jamais une offre déposée ni une entreprise sans bibliothèque de prix", async () => {
   const tables: Record<string, Ligne[]> = {
-    dossier_series: [{ id: "s1", project_id: "p1", empreinte: "a".repeat(64), path: "x", name: "s.xlsx", lisible: true, choisie: false }],
+    dossier_series: [{ id: "s1", project_id: "p1", empreinte: "a".repeat(64), path: "x", name: "s.xlsx", lisible: true, deposee_le: "2026-11-16T08:00:00.000Z" }],
     offer_drafts: [
       { project_id: "p1", kind: "offre", company_id: "c1", status: "brouillon", depose_le: null },
       { project_id: "p1", kind: "offre", company_id: "c2", status: "pret", depose_le: "2026-11-16T08:00:00.000Z" },
@@ -49,11 +49,49 @@ test("chiffrage tout seul : une fois par série et par entreprise dont l'offre e
     "c2 déposée, c3 déjà chiffrée sur cette série, c4 sans bibliothèque",
   );
   assert.deepEqual(tables.estimates.map((e) => e.company_id).sort(), ["c1", "c3"], "rien n'est réservé pour c4");
-  // Deux séries lisibles, aucune choisie : rien n'est lancé tant que le patron n'a pas choisi.
-  tables.dossier_series.push({ id: "s2", project_id: "p1", empreinte: "b".repeat(64), path: "y", name: "t.xlsx", lisible: true, choisie: false });
+  // Deux séries lisibles, aucune choisie : rien n'est lancé tant que l'entreprise n'a pas choisi.
+  tables.dossier_series.push({ id: "s2", project_id: "p1", empreinte: "b".repeat(64), path: "y", name: "t.xlsx", lisible: true, deposee_le: "2026-11-16T09:00:00.000Z" });
+  tables.estimates = tables.estimates.filter((e) => e.company_id !== "c1");
+  tables.jobs = [];
   assert.equal((await chiffrerLesOffres(clientEssai(tables) as never, "p1", async () => undefined)).lances, 0);
-  assert.deepEqual(await choisirLaSerie(clientEssai(tables) as never, "p1", "s2"), {});
-  assert.deepEqual(tables.dossier_series.map((s) => s.choisie), [false, true]);
+  assert.deepEqual(await choisirLaSerie(clientEssai(tables) as never, "p1", "s2", "c1"), {});
+  assert.deepEqual((tables.dossier_series_choix ?? []).map((x) => [x.company_id, x.serie_id]), [["c1", "s2"]]);
+  // c1 a choisi : elle part toute seule sur SA série ; c3 (sans choix, deux séries) : non.
+  const apres: Ligne[] = [];
+  assert.equal((await chiffrerLesOffres(clientEssai(tables) as never, "p1", async (p) => void apres.push(p))).lances, 1);
+  assert.deepEqual(apres.map((l) => [l.companyId, l.serieId]), [["c1", "s2"]]);
+});
+
+test("S3 : chaque entreprise sa série — choisir pour B ne relance pas A (son dépôt à part reste le sien) ; deux lots, deux séries", async () => {
+  const { choisirEtChiffrer } = await import("./bordereau-serveur");
+  const tables: Record<string, Ligne[]> = {
+    dossier_series: [
+      { id: "depotA", project_id: "p1", empreinte: "a".repeat(64), path: "x", name: "Dépôt A (Essai).xlsx", lisible: true, deposee_le: "2026-11-16T08:00:00.000Z" },
+      { id: "lot2", project_id: "p1", empreinte: "b".repeat(64), path: "y", name: "Lot 2 (Essai).xlsx", lisible: true, deposee_le: "2026-11-16T09:00:00.000Z" },
+    ],
+    offer_drafts: [
+      { project_id: "p1", kind: "offre", company_id: "A", status: "brouillon", depose_le: null },
+      { project_id: "p1", kind: "offre", company_id: "B", status: "brouillon", depose_le: null },
+    ],
+    // A a chiffré son dépôt à part.
+    estimates: [{ id: "eA", project_id: "p1", company_id: "A", source_empreinte: "a".repeat(64), status: "done", error: null, updated_at: "t0", serie_id: "depotA", source: "depot" }],
+    price_items: [{ id: "i1", company_id: "A" }, { id: "i2", company_id: "B" }],
+    projects: [{ id: "p1", offer_deadline: "2099-01-01T00:00:00.000Z" }],
+    jobs: [],
+  };
+  const c = clientEssai(tables) as never;
+  const lances: Ligne[] = [];
+  const r = await choisirEtChiffrer(c, c, { projectId: "p1", serieId: "lot2", companyId: "B", lancer: async (p) => void lances.push(p) });
+  assert.deepEqual(r, { message: "Série choisie : le chiffrage est lancé." });
+  assert.deepEqual(lances.map((l) => [l.companyId, l.serieId]), [["B", "lot2"]], "seulement B ; A n'est pas relancée");
+  assert.deepEqual(tables.estimates.find((e) => e.company_id === "A")?.status, "done");
+  // A choisit son dépôt : deux lots, deux séries choisies.
+  assert.deepEqual(await choisirEtChiffrer(c, c, { projectId: "p1", serieId: "depotA", companyId: "A", lancer: async (p) => void lances.push(p) }), {
+    message: "Série choisie. Aucune offre en préparation n'est à chiffrer pour l'instant.",
+  }, "déjà chiffrée sans échec sur cette série : rien à refaire");
+  assert.deepEqual((tables.dossier_series_choix ?? []).map((x) => [x.company_id, x.serie_id]).sort(), [["A", "depotA"], ["B", "lot2"]]);
+  // Une offre d'une autre entreprise que celle visée : refusée.
+  assert.deepEqual(await choisirEtChiffrer(c, c, { projectId: "p1", serieId: "lot2", companyId: "Z", lancer: async () => undefined }), { error: "Offre introuvable : rechargez la page." });
 });
 
 test("« Liste des soumissionnaires » d'un dossier n'est jamais une série de prix (ni « Conditions de soumission »)", async () => {

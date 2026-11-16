@@ -219,6 +219,7 @@ export async function findArchitectEmail(admin: Admin, architectId: string, { fo
     .eq("id", architectId);
   if (updateError) throw new Error("Enregistrement de la recherche impossible.");
 
+  // Jamais une lettre au destinataire corrigé à la main (le matin comme au bouton « Chercher l'e-mail »).
   const filled = email ? await fillDraftRecipients(admin, architectId) : 0;
   return { found: email !== null, email, searches, filled, note: report.note.slice(0, 300), model, usage };
 }

@@ -82,7 +82,16 @@ export type FeuilleLue = {
   colonnes?: ColonnesLues;
   remplissable?: boolean;
   douteux?: string[];
+  /**
+   * S5 : les lignes qui ne sont pas des postes, entre l'en-tête et le dernier poste, qui portent un mot de second prix
+   * (« Fourniture », « Pose », « MO », « Main-d'œuvre », « Mat. ») dans la colonne du prix ou la suivante : leur numéro et
+   * leurs textes, montrés dans l'aperçu (trois au plus).
+   */
+  lignesDeuxPrix?: { ligne: number; textes: ColonneLue[] }[];
 };
+
+/** Un mot de second prix par poste, dans une ligne d'en-tête ou au-dessus des colonnes du prix. */
+export const MOT_DE_SECOND_PRIX = /^(pose|mo|m\.?\s?o\.?|main[\s-]*d['’]?\s*(œ|oe)uvre|fournitures?|mat\.?|mat[ée]riel|mat[ée]riaux)$/i;
 
 /**
  * La lecture d'un bordereau, gardée avec le chiffrage (dans le JSON des postes, sur le premier) : le fichier lu (nom,
@@ -550,6 +559,19 @@ export function parsePositionsDuClasseur(feuilles: Feuille[]): LectureClasseur {
       ? sous.flatMap((t, i) => (t.trim() ? [{ lettre: lettreDe(i), entete: t.trim() }] : []))
       : [];
     const deuxPrix = (prix !== null && feuille.largeurCase(header.row + 1, prix + 1) > 1) || sousLigne.length > 0;
+    // S5 : plus bas que la sous-ligne cherchée (jusqu'au dernier poste), une ligne qui n'est pas un poste et dit « Fourniture »,
+    // « Pose »… au-dessus de la colonne du prix ou de la suivante : montrée dans l'aperçu, avec son alerte.
+    const lignesDeuxPrix: { ligne: number; textes: ColonneLue[] }[] = [];
+    if (prix !== null && f.positions.length > 0) {
+      const postes = new Set(f.positions.map((p) => p.row));
+      const dernier = Math.max(...f.positions.map((p) => p.row));
+      for (let r = header.row + 1; r < dernier - 1 && lignesDeuxPrix.length < 3; r++) {
+        if (postes.has(r + 1) || r + 1 === ligneSous) continue;
+        const cases = feuille.rows[r] ?? [];
+        if (![prix, prix + 1].some((i) => MOT_DE_SECOND_PRIX.test((cases[i] ?? "").trim().replace(/\s+/g, " ")))) continue;
+        lignesDeuxPrix.push({ ligne: r + 1, textes: cases.flatMap((t, i) => ((t ?? "").trim() ? [{ lettre: lettreDe(i), entete: (t ?? "").trim() }] : [])) });
+      }
+    }
     // Le montant de l'adjudicateur doit se calculer avec la case du prix visée : sinon la colonne a peut-être changé en cours
     // de feuille (une colonne insérée sans nouvel en-tête). Dès deux postes dans ce cas, la feuille n'est pas remplie.
     const avecFormule = montant === null ? [] : f.positions.filter((p) => p.formule_total);
@@ -602,6 +624,7 @@ export function parsePositionsDuClasseur(feuilles: Feuille[]): LectureClasseur {
       colonnes,
       remplissable,
       douteux,
+      ...(lignesDeuxPrix.length > 0 ? { lignesDeuxPrix } : {}),
     });
     // Une feuille qui ne reçoit pas de prix : aucune case visée (ni pour ses postes, ni pour ses lignes non chiffrées).
     const sansCase = <T extends { case_prix?: string | null }>(x: T): T => (remplissable ? x : { ...x, case_prix: null });

@@ -134,7 +134,14 @@ export async function corrigerDestinataire(
     .from("offer_drafts")
     // Une autre façon de partir : la marque « ouverte dans la messagerie » tombe dans la même écriture (sinon une lettre
     // passée par la poste n'arriverait jamais aux « Lettres à imprimer »).
-    .update({ ...lu.colonnes, ...(enBrouillon ? { status: "brouillon" } : {}), ...(changeDeCanal || changeDAdresse ? { ouverte_messagerie_le: null } : {}) })
+    // Le destinataire corrigé à la main (20261116250000) : la marque dans la même écriture, effacement de l'e-mail compris (la
+    // base y met son heure ; elle ne se remet jamais à vide) ; le report du matin ne touche plus jamais cette lettre.
+    .update({
+      ...lu.colonnes,
+      ...(enBrouillon ? { status: "brouillon" } : {}),
+      ...(changeDeCanal || changeDAdresse ? { ouverte_messagerie_le: null } : {}),
+      destinataire_corrige_le: new Date().toISOString(),
+    })
     .eq("id", draftId)
     .eq("updated_at", d.updated_at)
     .in("status", ["brouillon", "pret"])
