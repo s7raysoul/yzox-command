@@ -96,19 +96,26 @@ export async function apercuDuChiffrage(supabase: Client, estimateId: string): P
 }
 
 /**
- * Écrit la confirmation dans le chiffrage, seulement s'il est encore celui qui a été lu (même date d'enregistrement). En
- * attendant la fonction de la base (migration 20261116200000), une écriture directe de la colonne.
+ * Écrit la réponse d'une feuille par la fonction de la base (bordereau_confirmer, migration 20261116200000 : seule voie
+ * d'écriture, sans changer la date du chiffrage ; refuse si le chiffrage n'est plus celui lu, lu). Rend la confirmation gardée.
  */
-async function ecrireConfirmation(supabase: Client, estimateId: string, confirmation: ConfirmationApercu, lu: string): Promise<{ error?: string }> {
-  const { data, error } = await supabase
-    .from("estimates")
-    .update({ confirmation } as never)
-    .eq("id", estimateId)
-    .eq("updated_at", lu)
-    .select("id");
-  if (error) return { error: error.code === "55000" ? OFFRE_DEPOSEE_CHIFFRAGE : "Enregistrement impossible : réessayez." };
-  if (!data?.length) return { error: CHIFFRAGE_CHANGE };
-  return {};
+async function ecrireConfirmation(
+  supabase: Client,
+  estimateId: string,
+  { rang, reponse, empreinte, lu }: { rang: number; reponse: ReponseFeuille; empreinte: string; lu: string },
+): Promise<{ error: string } | { confirmation: ConfirmationApercu | null }> {
+  const { data, error } = await (supabase.rpc as unknown as (nom: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { code?: string; message?: string } | null }>)(
+    "bordereau_confirmer",
+    { p_estimate: estimateId, p_feuille: rang, p_reponse: reponse, p_empreinte: empreinte, p_lu: lu },
+  );
+  if (error) {
+    if (error.code === "YZ003") return { error: CHIFFRAGE_CHANGE };
+    if (error.code === "55000") return { error: /déposée/.test(error.message ?? "") ? OFFRE_DEPOSEE_CHIFFRAGE : "Le chiffrage n'est pas prêt : relancez-le avant de confirmer la colonne." };
+    if (error.code === "42501") return { error: "Ce geste est réservé à l'équipe : reconnectez-vous, puis réessayez." };
+    if (error.code === "P0002") return { error: CHIFFRAGE_INTROUVABLE };
+    return { error: "Enregistrement impossible : réessayez." };
+  }
+  return { confirmation: confirmationLue((data as { confirmation?: unknown } | null)?.confirmation) };
 }
 
 /**
@@ -128,11 +135,11 @@ export async function confirmerUneFeuille(
   const e = etatDe(c);
   if ("error" in e) return { error: e.error! };
   if (e.apercu.empreinte !== empreinteVue) return { error: APERCU_CHANGE };
-  const suivante = avecReponse(e.confirmation, e.apercu, e.lecture, { rang, reponse, par, le });
-  if (!suivante) return { error: RIEN_A_CONFIRMER };
-  const ecrit = await ecrireConfirmation(supabase, estimateId, suivante, c.updated_at);
-  if (ecrit.error) return { error: ecrit.error };
-  return { reste: feuillesSansReponse(suivante, e.apercu, e.lecture).map((f) => f.nom) };
+  // Seule une feuille qui peut recevoir des prix se confirme (avecReponse le dit sans rien écrire).
+  if (!avecReponse(e.confirmation, e.apercu, e.lecture, { rang, reponse, par, le })) return { error: RIEN_A_CONFIRMER };
+  const ecrit = await ecrireConfirmation(supabase, estimateId, { rang, reponse, empreinte: e.apercu.empreinte, lu: c.updated_at });
+  if ("error" in ecrit) return { error: ecrit.error };
+  return { reste: feuillesSansReponse(ecrit.confirmation, e.apercu, e.lecture).map((f) => f.nom) };
 }
 
 /**

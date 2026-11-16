@@ -16,6 +16,28 @@ function fauxClient(tables: Record<string, Ligne[]>, fichiers: Record<string, Ui
   const client = {
     ecritures,
     storage: { from: () => ({ download: async (p: string) => (fichiers[p] ? { data: new Blob([fichiers[p] as BlobPart]), error: null } : { data: null, error: { message: "absent" } }) }) },
+    // bordereau_confirmer (migration 20261116200000), tel qu'il est écrit : refus pour une offre déposée, un chiffrage relu
+    // (YZ003) ou pas prêt ; une réponse par feuille, la dernière remplace ; une autre empreinte ou une autre lecture repart de
+    // zéro ; la date du chiffrage ne change pas.
+    rpc: async (nom: string, a: { p_estimate: string; p_feuille: number; p_reponse: string; p_empreinte: string; p_lu: string }) => {
+      assert.equal(nom, "bordereau_confirmer");
+      const e = (tables.estimates ?? []).find((x) => x.id === a.p_estimate);
+      if (!e) return { data: null, error: { code: "P0002", message: "chiffrage introuvable" } };
+      if ((tables.offer_drafts ?? []).some((d) => d.project_id === e.project_id && d.company_id === e.company_id && d.kind === "offre" && d.depose_le)) {
+        return { data: null, error: { code: "55000", message: "L'offre est déposée : son chiffrage ne se relance plus." } };
+      }
+      if (a.p_lu && e.updated_at !== a.p_lu) return { data: null, error: { code: "YZ003", message: "Le chiffrage a été refait entre-temps" } };
+      const lecture = e.lecture as { lue_le?: string; feuilles: { rang: number; nom: string }[] };
+      const nomFeuille = lecture.feuilles.find((f) => f.rang === a.p_feuille)?.nom;
+      if (!nomFeuille) return { data: null, error: { code: "P0002", message: "feuille introuvable" } };
+      const avant = e.confirmation as { empreinte?: string; lecture_lue_le?: string | null; feuilles?: { rang: number }[] } | null;
+      const garde = avant && avant.empreinte === a.p_empreinte && (avant.lecture_lue_le ?? null) === (lecture.lue_le ?? null) ? (avant.feuilles ?? []).filter((f) => f.rang !== a.p_feuille) : [];
+      const feuilles = [...garde, { rang: a.p_feuille, nom: nomFeuille, reponse: a.p_reponse, par: "u-session", le: "2026-11-16T10:00:00.000000+00:00" }].sort((x, y) => x.rang - y.rang);
+      const confirmation = { version: 1, empreinte: a.p_empreinte, lecture_lue_le: lecture.lue_le ?? null, feuilles };
+      e.confirmation = confirmation;
+      ecritures.push({ table: "estimates", confirmation });
+      return { data: { estimate: e.id, confirmation, updated_at: e.updated_at }, error: null };
+    },
     from(table: string) {
       const filtres: ((l: Ligne) => boolean)[] = [];
       let valeurs: Ligne | null = null;
@@ -66,7 +88,9 @@ test("S3 : la réponse est gardée avec le chiffrage (qui, quand, l'aperçu lu) 
   // Un aperçu lu avant un changement : rien n'est gardé.
   assert.deepEqual(await confirmerUneFeuille(client, "e1", { rang: 1, reponse: "oui", empreinteVue: "0".repeat(64), par: "u1" }), { error: APERCU_CHANGE });
   assert.deepEqual(await confirmerUneFeuille(client, "e1", { rang: 1, reponse: "oui", empreinteVue: apercu.empreinte, par: "u1", le: "2026-11-16T10:00:00.000Z" }), { reste: ["CFC 282"] });
-  assert.deepEqual((estimate.confirmation as unknown as { feuilles: unknown[] }).feuilles, [{ rang: 1, nom: "CFC 281", reponse: "oui", par: "u1", le: "2026-11-16T10:00:00.000Z" }]);
+  // Qui et quand : posés par la base (la session et l'heure), jamais par l'appelant.
+  assert.deepEqual((estimate.confirmation as unknown as { feuilles: unknown[] }).feuilles, [{ rang: 1, nom: "CFC 281", reponse: "oui", par: "u-session", le: "2026-11-16T10:00:00.000000+00:00" }]);
+  assert.equal(estimate.updated_at, "t1", "la date du chiffrage ne change pas");
   assert.deepEqual(await confirmerUneFeuille(client, "e1", { rang: 2, reponse: "non", empreinteVue: apercu.empreinte, par: "u2" }), { reste: [] });
   const r = await remplirDuChiffrage(client, client, "e1");
   assert.ok("rempli" in r && r.rempli.fichier);
@@ -84,4 +108,16 @@ test("S3 : un nouveau chiffrage (une autre lecture) rend la confirmation caduque
   assert.ok("error" in r && /Répondez d'abord/.test(r.error));
   const d = await monde(true);
   assert.deepEqual(await confirmerUneFeuille(d.client, "e1", { rang: 1, reponse: "oui", empreinteVue: d.apercu.empreinte, par: "u1" }), { error: OFFRE_DEPOSEE_CHIFFRAGE });
+});
+
+test("B1 : la forme de la confirmation est celle que garde la base (migration 20261116200000, si elle est dans cette branche)", async (t) => {
+  const { existsSync, readFileSync } = await import("node:fs");
+  const chemin = "supabase/migrations/20261116200000_relecture_trois.sql";
+  if (!existsSync(chemin)) return t.skip("migration 20261116200000 pas encore dans cette branche");
+  const sql = readFileSync(chemin, "utf8");
+  assert.ok(sql.includes("create function public.bordereau_confirmer(p_estimate uuid, p_feuille integer, p_reponse text, p_empreinte text, p_lu timestamptz default null)"));
+  assert.ok(sql.includes("jsonb_build_object('version', 1, 'empreinte', p_empreinte, 'lecture_lue_le', v_lue_le, 'feuilles', v_feuilles)"));
+  assert.ok(sql.includes("jsonb_build_object('rang', p_feuille, 'nom', v_nom, 'reponse', p_reponse,"));
+  assert.ok(sql.includes("'par', (select auth.uid()), 'le', now()"));
+  assert.ok(sql.includes("raise exception 'Le chiffrage a été refait entre-temps : rechargez la page.' using errcode = 'YZ003'"));
 });

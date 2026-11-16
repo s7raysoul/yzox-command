@@ -23,9 +23,15 @@ test("jamais touchée : date d'enregistrement exactement celle de la création, 
 });
 
 type Ligne = Record<string, unknown>;
-function faux(tables: Record<string, Ligne[]>) {
+function faux(tables: Record<string, Ligne[]>, { exportee = "absente" }: { exportee?: "absente" | "ok" } = {}) {
   const ecritures: Ligne[] = [];
   const client = {
+    // lettre_exportee : absente d'une base d'avant 20261116200000 (PGRST202), sinon posée par la base.
+    rpc: async (nom: string, a: { p_draft: string }) => {
+      if (exportee === "absente") return { data: null, error: { code: "PGRST202", message: `function ${nom} not found` } };
+      ecritures.push({ rpc: nom, ...a });
+      return { data: { draft: a.p_draft }, error: null };
+    },
     from(table: string) {
       const filtres: ((l: Ligne) => boolean)[] = [];
       let valeurs: Ligne | null = null;
@@ -61,7 +67,12 @@ test("D3 : une lettre postée ou au courrier à poster n'est jamais « jamais to
   assert.equal(jamaisTouchee({ ...lettre, status: "pret" }), false, "au courrier à poster (prête, par la poste)");
 });
 
-test("R2 : un export en Word compte comme une retouche (la date d'enregistrement est reposée) ; une lettre déjà touchée ne bouge pas", async () => {
+test("R2 / B13 : un export en Word compte comme une retouche : par lettre_exportee (sans changer la date) ; sans elle, la date est reposée", async () => {
+  const { noterExportWord: noter } = await import("./reecriture");
+  const avecLaBase = faux({ offer_drafts: [{ id: "d1", ...lettre }] }, { exportee: "ok" });
+  await noter(avecLaBase.client, "d1");
+  assert.deepEqual(avecLaBase.ecritures, [{ rpc: "lettre_exportee", p_draft: "d1" }]);
+  assert.equal(jamaisTouchee({ ...lettre, exportee_le: "2026-11-16T10:00:00.000Z" }), false, "une lettre exportée est touchée");
   const { noterExportWord } = await import("./reecriture");
   const f = faux({ offer_drafts: [{ id: "d1", ...lettre }] });
   await noterExportWord(f.client, "d1");

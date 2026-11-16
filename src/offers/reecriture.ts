@@ -27,6 +27,8 @@ export type LettreLue = {
   group_member?: boolean | null;
   depose_le?: string | null;
   ouverte_messagerie_le?: string | null;
+  /** La date du premier export en Word (lettre_exportee, migration 20261116200000) : une lettre exportée est touchée. */
+  exportee_le?: string | null;
   repris_de_la_carte?: unknown;
 };
 
@@ -41,7 +43,7 @@ export const REECRITE = "Réécrite avec la nouvelle mise en forme";
 export function jamaisTouchee(l: LettreLue): boolean {
   if (l.status !== "brouillon") return false;
   if (typeof l.created_at !== "string" || l.created_at === "" || l.updated_at !== l.created_at) return false;
-  const vides = [l.sent_at, l.send_error, l.outcome, l.next_action_on, l.assigned_to, l.contact_id, l.depose_le, l.ouverte_messagerie_le];
+  const vides = [l.sent_at, l.send_error, l.outcome, l.next_action_on, l.assigned_to, l.contact_id, l.depose_le, l.ouverte_messagerie_le, l.exportee_le];
   if (vides.some((v) => v !== null && v !== undefined)) return false;
   if (l.group_member === true) return false;
   if (l.repris_de_la_carte !== undefined && l.repris_de_la_carte !== null && !(Array.isArray(l.repris_de_la_carte) && l.repris_de_la_carte.length === 0)) return false;
@@ -70,11 +72,15 @@ export async function lireReecriture(supabase: SupabaseClient<Database>, draftId
 
 /**
  * Un export en Word compte comme une retouche (relecture du 16.11.2026, R2) : la lettre exportée a peut-être été envoyée ou
- * imprimée à la main, elle n'est plus jamais réécrite. L'export n'écrit rien d'autre ; en attendant une colonne de la base
- * (exportee_le), une écriture sans changement fait reposer par la base sa date d'enregistrement (elle n'est plus égale à sa
- * création). Seulement pour une lettre encore jamais touchée, à la date lue.
+ * imprimée à la main, elle n'est plus jamais réécrite. La base garde la date du premier export (lettre_exportee, migration
+ * 20261116200000), sans changer la date d'enregistrement (« mis à jour il y a… » ne bouge pas). Tant que la base n'a pas cette
+ * fonction : une écriture sans changement, pour une lettre encore jamais touchée, fait reposer sa date d'enregistrement.
  */
 export async function noterExportWord(supabase: SupabaseClient<Database>, draftId: string): Promise<void> {
+  const { error } = await (supabase.rpc as unknown as (nom: string, args: Record<string, unknown>) => Promise<{ error: { code?: string } | null }>)("lettre_exportee", { p_draft: draftId });
+  if (!error) return;
+  // La fonction n'existe pas encore (base d'avant 20261116200000) : l'ancien chemin.
+  if (error.code !== "PGRST202" && error.code !== "42883") return;
   const { data } = await supabase.from("offer_drafts").select("*").eq("id", draftId).maybeSingle();
   if (!data || !jamaisTouchee(data)) return;
   await supabase.from("offer_drafts").update({ status: data.status }).eq("id", draftId).eq("updated_at", data.updated_at);
