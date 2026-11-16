@@ -15,6 +15,7 @@ import { cn } from "@/kit/cn";
 import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
 import { useMessage } from "@/kit/message";
 import { confirmerFeuille, relancerLeChiffrage } from "@/app/(app)/_bordereau/actions";
+import { texteOui } from "@/offres/bordereau-ecran";
 
 // « Voici où iront vos prix » (lot 4, étape 11), d'après la maquette corrigée (captures 40 à 46) : une feuille à la fois, la
 // colonne qui recevra les prix, un extrait du fichier tel qu'il est (en-têtes, sous-ligne, premiers postes, premier poste de
@@ -460,9 +461,12 @@ function EcranFeuille({
   // unités. », « Vous avez répondu non : rien n'y sera écrit. » ; quand la réponse conseillée est « non », c'est lui le principal.
   const phrase = prevision?.phrase ?? null;
   const nonConseille = Boolean(phrase && /^Répondez non/.test(phrase));
+  // Une ligne « Fourniture | Pose » plus bas que l'en-tête (alertesDeuxPrix) : le oui la reprend (étape 14, B1).
+  const lignesAlerte = f.alertesDeuxPrix.length > 0 ? f.lignesDeuxPrix.map((l) => l.ligne) : [];
+  const alerte = f.alertesDeuxPrix.length > 0;
   const oui = (
     <Bouton key="oui" large variante={nonConseille ? "secondaire" : "principal"} icone={Check} onClick={() => repondre("oui")} enCours={pending && !nonConseille} disabled={pending && nonConseille}>
-      Oui, c&apos;est la bonne colonne
+      {texteOui(lignesAlerte)}
     </Bouton>
   );
   const nonBouton = (
@@ -498,6 +502,10 @@ function EcranFeuille({
         </p>
       ))}
       <p className="mx-3 mt-3 rounded-tuile bg-action-douce px-4 py-2.5 text-second text-action-texte lg:hidden">Mieux sur l&apos;ordinateur : on y voit le tableau entier. Ici, l&apos;essentiel pour décider.</p>
+      {/* Au téléphone, « À regarder avant de dire oui » vient AVANT le tableau (étape 14, B1). */}
+      <div className="mx-3 mt-3 lg:hidden">
+        <AvantDeDireOui f={f} autres={autres} />
+      </div>
       <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-3 px-3 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-5 lg:px-5">
         <section className="min-w-0 rounded-carte bg-carte py-3 shadow-carte">
           <div className="flex items-center gap-2 px-4 pb-2 text-second text-encre-2">
@@ -554,7 +562,9 @@ function EcranFeuille({
             {!d.deposee && <p className="mt-2 text-center text-second text-encre-2">Rien n&apos;est écrit avant votre oui.</p>}
             <p className="mt-2 border-t border-filet pt-2 text-second text-encre-2">{lu.prixApresLeOui}</p>
           </section>
-          <AvantDeDireOui f={f} autres={autres} />
+          <div className="hidden lg:block">
+            <AvantDeDireOui f={f} autres={autres} />
+          </div>
           <div className="px-1 lg:hidden">
             {reponse && <p className="text-second text-encre-2">{d.deposee ? texteReponse(reponse.reponse) : `Vous avez répondu ${reponse.reponse} : une nouvelle réponse remplace la précédente.`}</p>}
             {d.deposee && (
@@ -567,7 +577,10 @@ function EcranFeuille({
           </div>
         </div>
       </div>
-      {boutons && <BarreActions className="lg:hidden" principal={boutons} />}
+      {/* Une alerte de deux prix : au téléphone, le oui n'est pas collé en bas dès l'arrivée ; il vient après l'alerte et le
+          tableau, qu'il faut avoir fait défiler. Sans alerte : la barre collée en bas, comme avant. */}
+      {boutons && alerte && <div className="mx-3 mt-4 lg:hidden">{boutons}</div>}
+      {boutons && !alerte && <BarreActions className="lg:hidden" principal={boutons} />}
     </div>
   );
 }
