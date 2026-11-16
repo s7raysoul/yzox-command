@@ -10,10 +10,10 @@ import { Sceau } from "@/components/ui/sceau";
 import { SiteThumb } from "@/components/ui/site-thumb";
 import { formatAmount, formatQuantity, round2 } from "@/estimates/numbers";
 import { uniteDuClient } from "@/quotes/ecriture";
+import { ligneEscompte, lignesDesTotaux, montantEcrit } from "@/quotes/lignes-totaux";
 import { ambianceSrc } from "@/quotes/ambiance";
 import type { AcceptCompany, AcceptPosition, OpenAcceptView } from "@/quotes/accept";
 import { cfcGroup } from "@/quotes/cfc-group";
-import { VAT_RATE } from "@/quotes/positions";
 import type { QuoteSite } from "@/quotes/site";
 import { AutoHideBar } from "./action-bar";
 import { AmbianceImage } from "./ambiance-image";
@@ -490,6 +490,8 @@ export function DetailSection({ view, pdfHref }: { view: OpenView; pdfHref: stri
       action={pdfLink}
       flush
     >
+      {/* Introduction propre au devis (deuxième vague), au-dessus des postes ; sans elle, rien. */}
+      {view.intro && <p className="border-t border-line px-5 py-3.5 text-body whitespace-pre-line text-fg-2 lg:px-6">{view.intro}</p>}
       <div className="border-t border-line">
         {groups.map((group, i) => (
           <details key={group.cfc ?? `autres-${i}`} open={openAll} className="group border-b border-line last:border-b-0">
@@ -521,19 +523,19 @@ export function DetailSection({ view, pdfHref }: { view: OpenView; pdfHref: stri
         ))}
       </div>
       <dl className="space-y-1.5 border-t border-line px-5 pt-4 pb-3 lg:px-6">
-        <div className="flex items-baseline justify-between gap-4 text-fg-2">
-          <dt>Total hors TVA</dt>
-          <dd className="tabular-nums">{formatAmount(totals.net)}</dd>
-        </div>
-        <div className="flex items-baseline justify-between gap-4 text-fg-2">
-          <dt>TVA {(VAT_RATE * 100).toFixed(1)} %</dt>
-          <dd className="tabular-nums">{formatAmount(totals.vat)}</dd>
-        </div>
+        {/* « Total des travaux » et le rabais seulement s'il y en a un (lignesDesTotaux, les mêmes lignes que le PDF). */}
+        {lignesDesTotaux(totals, view.remise).map((l) => (
+          <div key={l.libelle} className="flex items-baseline justify-between gap-4 text-fg-2">
+            <dt>{l.libelle}</dt>
+            <dd className="tabular-nums">{montantEcrit(l.montant)}</dd>
+          </div>
+        ))}
         <div className="flex items-baseline justify-between gap-4 border-t border-line pt-2.5">
           <dt className="font-display text-section text-fg">{hasOptions ? "Total TTC sans option" : "Total TTC"}</dt>
           <dd className="font-display text-section whitespace-nowrap text-fg tabular-nums">CHF {formatAmount(totals.gross)}</dd>
         </div>
       </dl>
+      {ligneEscompte(totals) && <p className="px-5 pb-2 text-small text-fg-2 tabular-nums lg:px-6">{ligneEscompte(totals)}</p>}
       {totals.missing > 0 && (
         <p className="px-5 pb-2 text-small text-warning lg:px-6">
           Total sans {totals.missing === 1 ? "le poste" : `les ${totals.missing} postes`} au prix à confirmer.
@@ -545,6 +547,7 @@ export function DetailSection({ view, pdfHref }: { view: OpenView; pdfHref: stri
           {view.paymentTerms}
         </p>
       )}
+      {view.terms && <p className="px-5 pt-1 pb-3 text-small whitespace-pre-line text-fg-2 lg:px-6">{view.terms}</p>}
     </Panel>
   );
 }

@@ -6,7 +6,8 @@ import { requireUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID_RE } from "@/lib/validation";
 import { copierDevis } from "@/quotes/copie";
-import { avecPrix, corrigerLesPostes, enOption, sansLePoste } from "@/quotes/postes";
+import { avecPrix, corrigerLesPostes, enOption, reglerLeDevis, sansLePoste } from "@/quotes/postes";
+import type { PourCeDevis } from "@/quotes/pour-ce-devis";
 import { lirePrixDeLEntreprise, meilleursPrix, type PrixPropose } from "@/quotes/propositions-prix";
 import { abandonQuoteSend, confirmQuoteSent, resendQuote } from "@/quotes/send";
 import { resolveQuoteSite } from "@/quotes/site";
@@ -129,4 +130,18 @@ export async function proposerDesPrix(companyId: string, texte: string, limite =
   const { supabase } = await requireUser();
   if (!UUID_RE.test(String(companyId)) || typeof texte !== "string" || texte.trim().length < 2) return { prix: [] };
   return { prix: meilleursPrix(await lirePrixDeLEntreprise(supabase, companyId), texte.slice(0, 200), limite) };
+}
+
+/**
+ * « Pour ce devis » : rabais (pour cent ou montant), escompte (pour cent, délai en jours), introduction, conditions propres,
+ * validité en jours. Une clé absente ne change rien, `null` retire. Nouvelle version (comme toute correction de ce que voit
+ * le client), total recalculé ; refusé pour un devis signé ou pendant un envoi en suspens.
+ */
+export async function reglerCeDevis(quoteId: string, input: { version: number } & PourCeDevis): Promise<ResultatDevis> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(String(quoteId))) return { error: "Devis introuvable." };
+  const { version, ...reglages } = input ?? { version: NaN };
+  const r = await reglerLeDevis(supabase, quoteId, version, reglages);
+  if (!r.error) rafraichir(r.companyId, quoteId);
+  return { error: r.error, message: r.message };
 }
