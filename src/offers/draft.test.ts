@@ -19,6 +19,9 @@ test("consigne : pas de signature dans l'e-mail, des paragraphes, les libellés 
     assert.ok(SYSTEM_PROMPT.includes(`[à compléter : ${libelle}]`), libelle);
   }
   assert.match(SYSTEM_PROMPT, /un seul renseignement par crochet ; jamais « \[Téléphone\] », « \[Nom du signataire\] » ni « \[Nom, fonction, téléphone – à compléter\] »/);
+  // Les coordonnées « telles quelles » : seulement dans la lettre postale ; l'e-mail n'en porte aucune (aucune contradiction).
+  assert.match(SYSTEM_PROMPT, /- Dans cover_letter seulement \(la lettre postale\), où les coordonnées de l'entreprise sont attendues .* écris-la telle quelle/);
+  assert.equal(SYSTEM_PROMPT.match(/telle quelle/g)?.length, 1, "une seule fois, pour la lettre postale");
   // Le reste ne change pas : pas de prix, pas d'invention.
   assert.match(SYSTEM_PROMPT, /Ne mentionne aucun prix, rabais ni montant d'offre/);
 });
