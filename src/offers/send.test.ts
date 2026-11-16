@@ -4,7 +4,7 @@ import { contenuEnvoi } from "@/mail/send";
 import { outgoingEmail } from "./emails";
 import { addDays } from "@/documents/status";
 import { FOLLOWUP_DAYS } from "@/followups/config";
-import { confirmerEnvoi, ENVOI_EN_COURS, sendSavedDraft, type Transport } from "./send";
+import { confirmerEnvoi, ENVOI_EN_COURS, LETTRE_CHANGEE, sendSavedDraft, type Transport } from "./send";
 
 // sendSavedDraft avec un faux client (base en mémoire) et un faux transport : aucun e-mail ne part jamais d'un test. Le brouillon
 // est réservé (« envoyé », daté) avant l'e-mail ; l'e-mail ne part que si la réservation a pris ; un échec la relâche.
@@ -168,7 +168,7 @@ test("réservation : seul le statut protège (écartée ailleurs, sans date), ri
   const t = transport();
   const client = avantLaReservation(fauxClient(lignes), () => (lignes[0].status = "ignore"));
   const r = await sendSavedDraft(client, "d1", { envoyer: t.envoyer });
-  assert.deepEqual(r, { error: "Le brouillon a changé entre-temps : rechargez la page. Rien n'est parti." });
+  assert.deepEqual(r, { error: LETTRE_CHANGEE });
   assert.deepEqual(t.envois, []);
   assert.deepEqual([lignes[0].status, lignes[0].sent_at, lignes[0].send_error ?? null], ["ignore", null, null], "la ligne n'est pas touchée");
 });
@@ -178,7 +178,7 @@ test("réservation : seule la date protège (datée ailleurs, statut resté « p
   const t = transport();
   const client = avantLaReservation(fauxClient(lignes), () => (lignes[0].sent_at = "2026-11-15T09:00:00.000Z"));
   const r = await sendSavedDraft(client, "d1", { envoyer: t.envoyer });
-  assert.deepEqual(r, { error: "Le brouillon a changé entre-temps : rechargez la page. Rien n'est parti." });
+  assert.deepEqual(r, { error: LETTRE_CHANGEE });
   assert.deepEqual(t.envois, []);
   assert.deepEqual([lignes[0].status, lignes[0].sent_at], ["pret", "2026-11-15T09:00:00.000Z"]);
 });
@@ -337,9 +337,10 @@ test("« Oui, il est parti » pendant un envoi en cours : refusé ; plus tard, n
   assert.deepEqual(await confirmerEnvoi(fauxClient(lignes), "d1"), { message: "Envoi noté." });
   // Relance comptée depuis la réservation (dix jours), jamais avant demain (lot 4 : nextActionAfterSend pour toutes les lettres).
   const { todayZurich } = await import("@/lib/format");
-  const depuisReservation = addDays("2026-11-01", FOLLOWUP_DAYS);
-  const demain = addDays(todayZurich(), 1);
-  assert.deepEqual([lignes[0].sent_at, lignes[0].send_error, lignes[0].next_action_on], [RESERVEE, null, depuisReservation < demain ? demain : depuisReservation]);
+  const { relanceProposee } = await import("./relance");
+  const attendue = relanceProposee("app", PROJET as never, todayZurich(), "2026-11-01");
+  assert.ok(attendue >= addDays(todayZurich(), 1) && (addDays("2026-11-01", FOLLOWUP_DAYS) < addDays(todayZurich(), 1) || attendue >= addDays("2026-11-01", FOLLOWUP_DAYS)));
+  assert.deepEqual([lignes[0].sent_at, lignes[0].send_error, lignes[0].next_action_on], [RESERVEE, null, attendue]);
   // Une confirmation venue d'un autre écran entre-temps : la seconde est refusée.
   assert.deepEqual(await confirmerEnvoi(fauxClient(lignes), "d1"), { error: "Cette offre n'attend plus de confirmation : rechargez la page." });
 });
@@ -359,7 +360,7 @@ test("renvoi : « Oui, il est parti » noté (même date) entre la lecture et la
   const t = transport();
   // Un autre écran confirme l'envoi : la marque s'efface, la date de réservation reste la même.
   const client = fauxClient(lignes, undefined, () => Object.assign(lignes[0], { send_error: null, outcome: "en_attente" }));
-  assert.deepEqual(await sendSavedDraft(client, "d1", { resend: true, envoyer: t.envoyer }), { error: "Le brouillon a changé entre-temps : rechargez la page. Rien n'est parti." });
+  assert.deepEqual(await sendSavedDraft(client, "d1", { resend: true, envoyer: t.envoyer }), { error: LETTRE_CHANGEE });
   assert.deepEqual(t.envois, [], "l'e-mail ne repart pas");
   assert.deepEqual([lignes[0].sent_at, lignes[0].send_error], [RESERVEE, null]);
 });
@@ -471,4 +472,46 @@ test("relance : la date proposée suit la fin de l'enquête ; une date choisie �
   });
   assert.equal(envois, 0, "rien n'est parti");
   assert.equal(horsBornes[0].status, "pret");
+});
+
+test("réservation : la lettre complétée ou corrigée entre la lecture et la réservation (autre date de modification), rien ne part", async () => {
+  const lignes: Ligne[] = [{ ...brouillon(), updated_at: "2026-11-16T08:00:00.000Z" }];
+  const t = transport();
+  // Le report de la carte (ou une correction du destinataire) écrit la lettre pendant la vérification.
+  const client = avantLaReservation(fauxClient(lignes), () =>
+    Object.assign(lignes[0], { content: { email_subject: "[Essai] Objet", email_body: "[Essai] Texte complété" }, updated_at: "2026-11-16T08:00:01.000Z" }),
+  );
+  assert.deepEqual(await sendSavedDraft(client, "d1", { envoyer: t.envoyer }), { error: LETTRE_CHANGEE });
+  assert.deepEqual(t.envois, []);
+  assert.deepEqual([lignes[0].status, lignes[0].sent_at, lignes[0].send_error ?? null], ["pret", null, null], "la lettre reste à envoyer, intacte");
+  // Relancé (la page relue) : la date de modification est relue au début de l'envoi, la lettre part, telle qu'elle est.
+  assert.equal((await sendSavedDraft(fauxClient(lignes), "d1", { envoyer: t.envoyer })).error, undefined);
+  assert.equal(t.envois.length, 1);
+  assert.match(t.contenus[0].text, /Texte complété/);
+});
+
+test("réservation : la date de modification est lue par l'envoi lui-même, jamais par l'onglet — un onglet ancien n'est pas bloqué par elle", async () => {
+  // La lettre a été modifiée bien après l'ouverture de l'onglet (« Responsable », une retouche ailleurs) : l'envoi lit l'état
+  // présent et part ; seule une écriture pendant l'envoi le fait refuser.
+  const lignes: Ligne[] = [{ ...brouillon(), updated_at: "2026-11-16T10:00:00.000Z" }];
+  const t = transport();
+  assert.equal((await sendSavedDraft(fauxClient(lignes), "d1", { envoyer: t.envoyer })).error, undefined);
+  assert.equal(t.envois.length, 1);
+});
+
+test("relance choisie, envoi « incertain » puis « Oui, il est parti » : la date choisie reste", async () => {
+  const { ENVOI_INCERTAIN } = await import("./send");
+  const { todayZurich } = await import("@/lib/format");
+  const choisie = addDays(todayZurich(), 30);
+  const lignes = [brouillon()];
+  const coupe: Transport = async () => {
+    throw Object.assign(new Error("Connection closed unexpectedly"), { code: "ECONNECTION", moment: "incertain" });
+  };
+  assert.deepEqual(await sendSavedDraft(fauxClient(lignes), "d1", { envoyer: coupe, relance: choisie }), { error: ENVOI_INCERTAIN });
+  assert.equal(lignes[0].next_action_on, choisie, "gardée sur la réservation");
+  assert.equal(lignes[0].send_error, ENVOI_EN_COURS);
+  // Plus de cinq minutes après : « Oui, il est parti ».
+  lignes[0].sent_at = new Date(Date.now() - 3600_000).toISOString();
+  assert.deepEqual(await confirmerEnvoi(fauxClient(lignes), "d1"), { message: "Envoi noté." });
+  assert.deepEqual([lignes[0].status, lignes[0].send_error, lignes[0].next_action_on], ["envoye", null, choisie]);
 });

@@ -6,6 +6,7 @@ import { cn } from "@/components/ui/cn";
 import { Sheet } from "@/components/ui/dialog";
 import { markDraftSent } from "../projets/[id]/offre/actions";
 import { markFollowUpSent } from "./followup-actions";
+import { noterOuverteDansLaMessagerie } from "../../_lettres/actions";
 
 // Retour dans l'application après un brouillon ou une relance ouverts dans la messagerie : la question « L'e-mail est
 // parti ? » est posée au retour, comme au Tri, pour que l'envoi soit noté (et la prochaine action posée) sans rien ressaisir.
@@ -20,6 +21,9 @@ type Outbound = { kind: "brouillon" | "relance"; id: string; at: number; recipie
 
 /** À appeler au toucher de « Ouvrir dans ma messagerie » d'une lettre ou d'une relance (le stockage peut être bloqué). */
 export function rememberDraftOutbound(outbound: Omit<Outbound, "at">) {
+  // Une lettre ouverte dans la messagerie : « Est-elle partie ? » la montre aussi sur un autre appareil (lot 4). Sans attendre :
+  // le lien s'ouvre de toute façon ; un refus (lettre déjà partie) ne change rien ici.
+  if (outbound.kind === "brouillon") void noterOuverteDansLaMessagerie(outbound.id).catch(() => undefined);
   try {
     sessionStorage.setItem(KEY, JSON.stringify({ ...outbound, at: Date.now() }));
   } catch {

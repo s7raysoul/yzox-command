@@ -120,7 +120,7 @@ const MAX_RECIPIENT_LINES = 6;
 /** Contenu d'une lettre : en-tête de l'entreprise qui signe, destinataire, lieu et date du jour, texte et signature. */
 export function letterDocument(
   company: LetterCompany,
-  recipient: { name: string | null; address: string | null },
+  recipient: { name: string | null; address: string | null; civilite?: string | null },
   coverLetter: string,
   logo: Logo | null,
   date: Date,
@@ -140,9 +140,10 @@ export function letterDocument(
   const day = longDate.format(date).replace(/^1 /, "1er ");
 
   // Objet et paragraphes (src/contacts/mise-en-page.ts) : une lettre écrite d'un seul tenant se découpe au rendu, le texte
-  // enregistré ne change pas ; « Madame, Monsieur, » devient « Monsieur Dupont, » quand le nom du destinataire dit sa civilité.
+  // enregistré ne change pas ; « Madame, Monsieur, » devient « Monsieur Dupont, » quand la civilité (enregistrée, sinon lue dans
+  // le nom) et le nom du destinataire sont sûrs.
   const { subject, paragraphs: decoupes } = decouperLettre(coverLetter);
-  const paragraphs = appliquerFormule(decoupes, recipient.name);
+  const paragraphs = appliquerFormule(decoupes, recipient.name, recipient.civilite);
 
   return {
     logo,

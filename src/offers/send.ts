@@ -122,6 +122,9 @@ async function recordSent(
 export const ENVOI_INCERTAIN =
   "Le serveur d'envoi a répondu une erreur après avoir peut-être reçu l'e-mail : vérifiez la copie dans votre boîte, puis répondez « Oui, il est parti » ou « Renvoyer ». Rien n'est reparti.";
 
+/** La lettre a changé entre la lecture et la réservation de l'envoi (complétée, corrigée, retouchée ailleurs) : rien n'est parti. */
+export const LETTRE_CHANGEE = "La lettre a changé : relisez-la avant de l'envoyer. Rien n'est parti.";
+
 /** Le transport de l'e-mail (l'adresse de l'entreprise) ; les tests en passent un faux, jamais un envoi réel. */
 export type Transport = (companyId: string, email: { to: string; subject: string; text: string }) => Promise<unknown>;
 
@@ -148,7 +151,7 @@ export async function sendSavedDraft(
   if ("error" in choisie) return { error: choisie.error };
   const { data: draft } = await supabase
     .from("offer_drafts")
-    .select("kind, status, channel, sent_at, send_error, content, recipient_email, project_id, company_id, outcome, next_action_on, projects(*), companies(*)")
+    .select("kind, status, channel, sent_at, send_error, content, recipient_email, project_id, company_id, outcome, next_action_on, updated_at, projects(*), companies(*)")
     .eq("id", draftId)
     .maybeSingle();
   if (!draft?.projects || !draft.companies) return { error: "Brouillon introuvable." };
@@ -183,15 +186,20 @@ export async function sendSavedDraft(
     // (ou l'erreur) lues au départ. Deux renvois lancés ensemble : le second ne trouve plus l'ancienne date, rien ne part.
     // Un premier envoi garde aussi l'erreur lue (jamais la marque, refusée plus haut) : une marque posée entre-temps fait
     // refuser la réservation.
+    // Et toujours la même date de modification que celle lue ici, au début de CET envoi (pas celle d'un onglet) : ce qui part
+    // est le texte et le destinataire lus et vérifiés plus haut, jamais une lettre complétée ou corrigée entre-temps.
     const reservation = renvoi
-      ? memeErreur(memeDate(supabase.from("offer_drafts").update({ sent_at: reserveLe, send_error: ENVOI_EN_COURS }).eq("id", draftId).eq("status", "envoye")))
+      ? memeErreur(
+          memeDate(supabase.from("offer_drafts").update({ sent_at: reserveLe, send_error: ENVOI_EN_COURS }).eq("id", draftId).eq("status", "envoye").eq("updated_at", draft.updated_at)),
+        )
       : memeErreur(
           memeDate(
             supabase
               .from("offer_drafts")
               .update({ status: "envoye", sent_at: reserveLe, send_error: ENVOI_EN_COURS })
               .eq("id", draftId)
-              .in("status", ["brouillon", "pret"]),
+              .in("status", ["brouillon", "pret"])
+              .eq("updated_at", draft.updated_at),
           ),
         );
     const { data: reserve, error: reserveError } = await reservation.select("id");
@@ -201,7 +209,7 @@ export async function sendSavedDraft(
       if (!actuel) return { error: "Ce brouillon a été retiré entre-temps : rien n'est parti." };
       if (etatEnvoi(actuel) === "en_cours") return { error: "Un envoi de cette offre est déjà en cours : rien n'est reparti." };
       if (actuel.status === "envoye" && !renvoi) return { error: envoiEnSuspens(actuel) ? "Un envoi de cette offre est déjà en cours : rien n'est reparti." : "Ce brouillon est déjà parti." };
-      return { error: "Le brouillon a changé entre-temps : rechargez la page. Rien n'est parti." };
+      return { error: LETTRE_CHANGEE };
     }
   }
   try {
@@ -212,6 +220,11 @@ export async function sendSavedDraft(
     // reste (« Envoi non confirmé », avec « Oui, il est parti » ou « Renvoyer ») ; jamais un second envoi sans vérifier.
     if ((e as { moment?: unknown }).moment === "incertain") {
       console.error("Envoi d'une offre : erreur après l'envoi possible, marque gardée", { draftId });
+      // La date de relance choisie à l'envoi est gardée sur la réservation : « Oui, il est parti » la retrouve (une date déjà
+      // posée reste, recordSent). Seulement notre réservation (sa date, sa marque).
+      if (choisie.date) {
+        await supabase.from("offer_drafts").update({ next_action_on: choisie.date }).eq("id", draftId).eq("sent_at", reserveLe).eq("send_error", ENVOI_EN_COURS);
+      }
       return { error: ENVOI_INCERTAIN };
     }
     // Rien n'est parti : la réservation est relâchée (seulement la nôtre, reconnue à sa marque et à sa date). Un renvoi d'une

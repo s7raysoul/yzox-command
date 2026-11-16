@@ -5,9 +5,10 @@ import { requireUser } from "@/lib/auth";
 import { UUID_RE } from "@/lib/validation";
 import { enregistrerCarte, etatCarte, manquesDesCartes, type CarteEnregistree, type EtatCarte, type ManquesEntreprise } from "@/companies/carte-serveur";
 import type { SaisieCarte } from "@/companies/carte";
-import { reporterCarteDansLettres, texteRepris, type Repris } from "@/offers/carte-lettres";
+import { lireReprisDeLaCarte, reporterCarteDansLettres, texteRepris, type Repris, type TraceReprise } from "@/offers/carte-lettres";
 import { noterAppel, type ResultatAppel } from "@/offers/appel";
 import { noterPostee } from "@/offers/courrier";
+import { noterOuverteMessagerie } from "@/offers/messagerie";
 import { corrigerDestinataire, type SaisieDestinataire } from "@/offers/destinataire";
 import { bornesRelance, relanceProposee } from "@/offers/relance";
 
@@ -21,15 +22,17 @@ function revaliderLettres() {
 /**
  * La carte de l'entreprise : enregistre les champs reçus (raison sociale, adresse, « NPA localité », téléphone, e-mail,
  * signataire et sa fonction ; absents : inchangés ; vides : effacés), en option les mêmes signataire, fonction et téléphone pour
- * toutes les entreprises actives, puis les reporte dans les lettres en préparation. Rend ce qui manque encore par entreprise.
+ * toutes les entreprises actives, puis les reporte dans les lettres en préparation. Rend ce qui manque encore par entreprise ;
+ * avec lettreOuverte, aussi ce qui vient d'être repris dans cette lettre (reprisDansLaLettre) et toute sa trace.
  */
 export async function enregistrerCarteEntreprise(
   companyId: string,
   saisie: SaisieCarte,
-  options?: { memePourToutes?: boolean },
+  options?: { memePourToutes?: boolean; /** La lettre ouverte à l'écran : rend aussi reprisDansLaLettre et traceDeLaLettre. */ lettreOuverte?: string },
 ): Promise<CarteEnregistree> {
   const { supabase } = await requireUser();
-  const r = await enregistrerCarte(supabase, companyId, saisie, { memePourToutes: options?.memePourToutes === true });
+  const lettreOuverte = typeof options?.lettreOuverte === "string" && UUID_RE.test(options.lettreOuverte) ? options.lettreOuverte : undefined;
+  const r = await enregistrerCarte(supabase, companyId, saisie, { memePourToutes: options?.memePourToutes === true, lettreOuverte });
   if (!r.error) revaliderLettres();
   return r;
 }
@@ -53,21 +56,31 @@ export async function lireManquesDesCartes(): Promise<{ manques: ManquesEntrepri
 /**
  * À l'ouverture d'une lettre : la carte de l'entreprise est reportée dans son texte enregistré (seuls les trous reliés à la
  * carte changent ; jamais une lettre partie, en cours d'envoi ou au courrier à poster). message : « 6 informations reprises de
- * la carte de l'entreprise », ou rien.
+ * la carte de l'entreprise », ou rien. repris : ce qui vient d'être repris ; trace : tout ce qui a été repris dans cette lettre
+ * jusqu'ici (gardé avec elle ; vide si rien n'a changé à ce report : lireReprisDeLaLettre la rend toujours).
  */
-export async function reporterCarteDansLaLettre(draftId: string): Promise<{ error?: string; message?: string; repris: Repris[] }> {
+export async function reporterCarteDansLaLettre(draftId: string): Promise<{ error?: string; message?: string; repris: Repris[]; trace?: TraceReprise[] }> {
   if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable.", repris: [] };
   const { supabase } = await requireUser();
   const r = await reporterCarteDansLettres(supabase, { draftId });
   if (r.error) return { error: r.error, repris: [] };
   const repris = r.lettres[0]?.repris ?? [];
   if (repris.length > 0) revaliderLettres();
-  return { message: texteRepris(repris.length) ?? undefined, repris };
+  return { message: texteRepris(repris.length) ?? undefined, repris, trace: r.lettres[0]?.trace ?? [] };
+}
+
+/** Ce qui a été repris de la carte de l'entreprise dans cette lettre (champ, libellé, valeur écrite, moment), pour l'écran. */
+export async function lireReprisDeLaLettre(draftId: string): Promise<{ trace: TraceReprise[] } | { error: string }> {
+  if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable." };
+  const { supabase } = await requireUser();
+  return lireReprisDeLaCarte(supabase, draftId);
 }
 
 /**
- * « J'ai appelé » (lettre par téléphone) : resultat « repondu », « messagerie », « rappeler » (avec date AAAA-MM-JJ, à partir
- * d'aujourd'hui) ou « pas_interesse ». La lettre sort de « à faire », le suivi et la prochaine action suivent.
+ * « J'ai appelé » (lettre par téléphone) : resultat « repondu », « messagerie », « pas_joint » (personne n'a répondu),
+ * « rappeler » (avec date AAAA-MM-JJ, de demain à six mois) ou « pas_interesse ». La lettre sort de « à faire », le suivi et la
+ * prochaine action suivent. Avec la migration 20261116140000 (PAS_JOINT_DANS_LA_BASE), « messagerie » et « pas_joint » ne la
+ * notent plus partie : elle reste à faire, le rappel sort dans « À relancer ».
  */
 export async function noterAppelLettre(draftId: string, resultat: ResultatAppel, date?: string | null): Promise<{ error?: string; message?: string }> {
   if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable." };
@@ -82,11 +95,13 @@ export async function noterAppelLettre(draftId: string, resultat: ResultatAppel,
  * l'application ou la messagerie, poste, téléphone), et les bornes d'une date choisie (de demain à six mois). La date choisie
  * se passe ensuite à l'envoi (sendDraftFromList, markDraftSent, noterPosteeLettre).
  */
-export async function relanceProposeePour(draftId: string): Promise<{ date: string; min: string; max: string } | { error: string }> {
+export async function relanceProposeePour(draftId: string): Promise<{ date: string; min: string; max: string; dejaPrevue?: boolean } | { error: string }> {
   if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable." };
   const { supabase } = await requireUser();
-  const { data, error } = await supabase.from("offer_drafts").select("channel, projects(kind, offer_deadline, inquiry_end)").eq("id", draftId).maybeSingle();
+  const { data, error } = await supabase.from("offer_drafts").select("channel, next_action_on, projects(kind, offer_deadline, inquiry_end)").eq("id", draftId).maybeSingle();
   if (error || !data) return { error: "Lettre introuvable." };
+  // Une date déjà prévue reste à l'envoi si aucune autre n'est choisie (recordSent, noterPostee) : c'est elle qui est proposée.
+  if (data.next_action_on) return { date: data.next_action_on, ...bornesRelance(), dejaPrevue: true };
   const via = data.channel === "courrier" ? "courrier" : data.channel === "telephone" ? "telephone" : "app";
   return { date: relanceProposee(via, data.projects), ...bornesRelance() };
 }
@@ -111,4 +126,16 @@ export async function corrigerDestinataireLettre(draftId: string, saisie: Saisie
   const r = await corrigerDestinataire(supabase, draftId, saisie);
   if (!r.error) revaliderLettres();
   return r;
+}
+
+/**
+ * « Ouvrir dans ma messagerie » d'une lettre ou d'une offre : la lettre passe dans « Est-elle partie ? » (la base garde la
+ * première date) ; ouverte faux : la marque est retirée. À appeler au toucher du lien, sans attendre la réponse pour ouvrir.
+ */
+export async function noterOuverteDansLaMessagerie(draftId: string, ouverte = true): Promise<{ error?: string; ouverteLe?: string | null }> {
+  if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable." };
+  const { supabase } = await requireUser();
+  const r = await noterOuverteMessagerie(supabase, draftId, ouverte !== false);
+  if (!r.error) revaliderLettres();
+  return { error: r.error, ouverteLe: r.ouverteLe };
 }

@@ -5,7 +5,10 @@ import type { OfferContent } from "./draft";
 // nomme le trou à l'écran. Même motif et mêmes champs que la base : un test les compare à la migration.
 
 export type TrouChamp = "email_subject" | "email_body" | "cover_letter" | "approach" | "references_intro" | "documents_checklist" | "questions";
-export type ChampFiche = "signataire" | "telephone" | "email" | "localite" | "signature";
+/** Le champ de la carte de l'entreprise que la base relie au trou (content_holes.champ_fiche). */
+export type ChampFiche = "signataire" | "telephone" | "email" | "localite" | "signature" | "raison_sociale" | "adresse" | "npa_localite" | "fonction";
+/** Où est le trou (content_holes.zone) : l'objet, le corps, ou la signature (après la formule de politesse). */
+export type ZoneTrou = "objet" | "corps" | "signature";
 export type Trou = {
   champ: TrouChamp;
   indice: number | null;
@@ -15,6 +18,8 @@ export type Trou = {
   libelle: string | null;
   contexte: string;
   champ_fiche: ChampFiche | null;
+  /** null (ou absente) : la base ne l'a pas dite. */
+  zone?: ZoneTrou | null;
 };
 
 /** Même motif que content_holes (§ 3.6) : « [à compléter] », « [à compléter : effectif engagé] ». */
@@ -38,7 +43,8 @@ export const CHAMP_LABELS: Record<TrouChamp, string> = {
 };
 
 const CHAMPS = Object.keys(CHAMP_LABELS) as TrouChamp[];
-const CHAMPS_FICHE: readonly ChampFiche[] = ["signataire", "telephone", "email", "localite", "signature"];
+const CHAMPS_FICHE: readonly ChampFiche[] = ["signataire", "telephone", "email", "localite", "signature", "raison_sociale", "adresse", "npa_localite", "fonction"];
+const ZONES: readonly ZoneTrou[] = ["objet", "corps", "signature"];
 
 /** Les jetons d'un texte, dans l'ordre, avec leur position (copie du motif : un motif global garde son lastIndex). */
 function jetons(texte: string) {
@@ -71,6 +77,7 @@ export function lireTrou(row: unknown): Trou | null {
     libelle,
     contexte: typeof r.contexte === "string" ? r.contexte : "",
     champ_fiche: champFiche as ChampFiche | null,
+    zone: ZONES.find((z) => z === r.zone) ?? null,
   };
 }
 
@@ -135,12 +142,14 @@ export function valeurDeFiche(
   trou: Pick<Trou, "champ_fiche">,
   company: { signatory_name: string | null; phone: string | null; email: string | null; base_locality: string | null },
 ): string | null {
-  const valeur = {
+  // Les champs de la carte reliés depuis le lot 4 (raison sociale, adresse, numéro postal, fonction) ne se préremplissent pas
+  // ici : la carte les reporte dans la lettre (src/offers/carte-lettres.ts).
+  const valeurs: Partial<Record<ChampFiche, string | null>> = {
     signataire: company.signatory_name,
     telephone: company.phone,
     email: company.email,
     localite: company.base_locality,
-    signature: null,
-  }[trou.champ_fiche ?? "signature"];
+  };
+  const valeur = valeurs[trou.champ_fiche ?? "signature"];
   return valeur?.trim() || null;
 }

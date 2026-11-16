@@ -1,14 +1,13 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { addDays } from "@/documents/status";
-import { FOLLOWUP_DAYS } from "@/followups/config";
 import type { Database, Json } from "@/lib/database.types";
-import { todayZurich } from "@/lib/format";
 import { UUID_RE, isEmail } from "@/lib/validation";
 import { PAS_PAR_EMAIL } from "./canal";
 import type { OfferContent } from "./draft";
 import { commonMessageBlocker, confirmerEnvoi, sendSavedDraft, type Transport } from "./send";
 import { ENVOI_EN_COURS, envoiNonConfirme, etatEnvoi } from "./texte-envoi";
 import { memeInstant, type EtatLu } from "./etat-lu";
+import { relanceProposee } from "./relance";
+import { empreinteLettre } from "./empreinte";
 
 // Le cœur des actions de l'éditeur d'une offre (enregistrer, envoyer, écarter) et des deux gestes du bandeau (« Renvoyer »,
 // « Oui, il est parti »), sans Next : les actions serveur (projets/[id]/offre/actions.ts) les appellent puis revalident les
@@ -34,6 +33,8 @@ export function refusMarquee(d: { status: string; send_error: string | null; sen
 
 export const POSTEE = "Cette lettre est postée : elle ne se modifie plus.";
 const CHANGEE = "Cette offre a changé depuis l'ouverture de cette page : rechargez.";
+/** La lettre a changé depuis que l'éditeur l'a lue (complétée par la carte, destinataire corrigé, retouchée ailleurs). */
+export const LETTRE_CHANGEE_EDITEUR = "La lettre a changé entre-temps : rechargez.";
 const PARTIE = "Cette offre vient de partir : rechargez la page.";
 const DISPARUE = "Cette offre n'existe plus (le chantier a été remis à trier entre-temps) : rien n'est enregistré.";
 
@@ -68,7 +69,7 @@ export async function enregistrerBrouillon(
   if (!UUID_RE.test(draftId)) return { resultat: { error: "Brouillon introuvable." }, projectId: null };
   const { data: draft } = await supabase
     .from("offer_drafts")
-    .select("project_id, company_id, kind, channel, content, status, sent_at, send_error, outcome, next_action_on")
+    .select("project_id, company_id, kind, channel, content, status, sent_at, send_error, outcome, next_action_on, recipient_email, updated_at, projects(kind, offer_deadline, inquiry_end)")
     .eq("id", draftId)
     .maybeSingle();
   if (!draft) return { resultat: { error: DISPARUE }, projectId: null };
@@ -81,6 +82,12 @@ export async function enregistrerBrouillon(
   if (typeof statutLu !== "string" || typeof envoyeLu !== "string") return { resultat: { error: CHANGEE }, projectId: null };
   if (statutLu !== draft.status || !memeInstant(envoyeLu || null, draft.sent_at)) {
     return { resultat: { error: partieDepuis({ statut: statutLu, envoyeLe: envoyeLu || null }, draft) ? PARTIE : CHANGEE }, projectId: null };
+  }
+  // Le texte, le destinataire et la façon de partir lus par l'onglet (empreinte) : une lettre complétée par la carte ou corrigée
+  // ailleurs depuis l'ouverture n'est jamais remise à l'ancien texte. Champ absent : refusé de même.
+  const empreinteLue = formData.get("contenu_lu");
+  if (typeof empreinteLue !== "string" || empreinteLue !== empreinteLettre(draft)) {
+    return { resultat: { error: LETTRE_CHANGEE_EDITEUR }, projectId: draft.project_id };
   }
   const intent = formData.get("intent");
   const sending = intent === "send" || intent === "resend";
@@ -125,7 +132,11 @@ export async function enregistrerBrouillon(
     const blocker = await commonMessageBlocker(supabase, draft.project_id, draft.company_id);
     if (blocker) return { resultat: { error: blocker }, projectId: null };
   }
-  const nextAction = draft.next_action_on ? {} : { next_action_on: addDays(todayZurich(), FOLLOWUP_DAYS) };
+  // La même règle de relance que tous les envois (src/offers/relance.ts) : dix jours, la veille de la fin de l'enquête ou du
+  // délai d'offre quand elle tombe avant, jamais avant demain ; une date déjà prévue reste.
+  const via = draft.channel === "telephone" ? "telephone" : "messagerie";
+  const nextAction = draft.next_action_on ? {} : { next_action_on: relanceProposee(via, draft.projects) };
+  const garderEmail = courrier && !formData.has("recipient_email");
 
   const { data: ecrit, error } = await memeDate(
     supabase
@@ -134,11 +145,14 @@ export async function enregistrerBrouillon(
         content: content as unknown as NonNullable<Json>,
         status,
         // Une lettre par la poste n'a pas de champ « Destinataire » e-mail : son adresse e-mail (vide) ne change pas.
-        ...(courrier && !formData.has("recipient_email") ? {} : { recipient_email: recipient }),
+        ...(garderEmail ? {} : { recipient_email: recipient }),
         ...(markedSent ? { sent_at: now, ...(draft.outcome ? {} : { outcome: "en_attente", outcome_updated_at: now }), ...nextAction } : {}),
       })
       .eq("id", draftId)
-      .eq("status", draft.status),
+      .eq("status", draft.status)
+      // Et toujours la lettre lue ici : une écriture d'ailleurs entre la lecture et l'écriture (le report de la carte, une
+      // correction du destinataire) n'est pas écrasée.
+      .eq("updated_at", draft.updated_at),
     draft.sent_at,
   )
     // Jamais sur une offre marquée entre la lecture et l'écriture (un envoi parti d'ailleurs).
@@ -146,8 +160,13 @@ export async function enregistrerBrouillon(
     .select("id, status, sent_at");
   if (error) return { resultat: { error: "Enregistrement impossible." }, projectId: null };
   if (!ecrit?.length) return { resultat: { error: await pourquoiRien(supabase, draftId, CHANGEE) }, projectId: draft.project_id };
-  // Le nouvel état écrit par cet onglet (son statut a pu changer : Brouillon ↔ Prêt) : l'éditeur le renverra ensuite.
-  const luEcrit: EtatLu = { statut: String(ecrit[0].status), envoyeLe: (ecrit[0].sent_at as string | null) ?? null };
+  // Le nouvel état écrit par cet onglet (son statut a pu changer : Brouillon ↔ Prêt ; son texte, son destinataire) : l'éditeur
+  // le renverra ensuite.
+  const luEcrit: EtatLu = {
+    statut: String(ecrit[0].status),
+    envoyeLe: (ecrit[0].sent_at as string | null) ?? null,
+    empreinte: empreinteLettre({ content, recipient_email: garderEmail ? draft.recipient_email : recipient, channel: draft.channel }),
+  };
   if (!sending) {
     const message = sortieDuCourrier ? "Enregistré. La lettre a quitté le courrier à poster : remettez-la au courrier une fois relue." : "Enregistré.";
     return { resultat: { message, lu: luEcrit }, projectId: draft.project_id };

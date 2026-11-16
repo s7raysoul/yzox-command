@@ -28,6 +28,7 @@ export function DraftEditor({
   marquee = false,
   parCourrier = false,
   draftId,
+  empreinte,
   action,
 }: {
   kind: OfferKind;
@@ -47,12 +48,14 @@ export function DraftEditor({
   parCourrier?: boolean;
   /** La lettre de cet éditeur : « Mettre au courrier à poster » sur la même page fait suivre son état figé (événement). */
   draftId?: string;
+  /** L'empreinte du texte, du destinataire et de la façon de partir lus (src/offers/empreinte.ts), figée avec l'état lu. */
+  empreinte: string;
   action: (state: DraftActionState, formData: FormData) => Promise<DraftActionState>;
 }) {
   // L'état lu à l'ouverture (statut, date d'envoi), figé : un rafraîchissement de la page (une autre action, « Responsable »,
   // un refus) ne le remplace jamais, sinon un ancien onglet passerait la garde et remettrait « Prêt » une offre partie. Seule
   // une écriture de cet onglet le renouvelle, avec l'état que renvoie le serveur (suivreEtatLu).
-  const [lu, setLu] = useState<EtatLu>(() => ({ statut: status, envoyeLe: sentAt }));
+  const [lu, setLu] = useState<EtatLu>(() => ({ statut: status, envoyeLe: sentAt, empreinte }));
   const [state, formAction, pending] = useActionState(async (precedent: DraftActionState, formData: FormData) => {
     const resultat = await action(precedent, formData);
     setLu((courant) => suivreEtatLu(courant, resultat));
@@ -111,6 +114,8 @@ export function DraftEditor({
       {/* L'état lu à l'ouverture : un ancien onglet ne remet jamais « Prêt » une offre partie depuis (src/offers/brouillon.ts). */}
       <input type="hidden" name="statut_lu" value={lu.statut} />
       <input type="hidden" name="envoye_le" value={lu.envoyeLe ?? ""} />
+      {/* Le texte et le destinataire lus : une lettre complétée ou corrigée ailleurs depuis n'est pas écrasée. */}
+      <input type="hidden" name="contenu_lu" value={lu.empreinte ?? ""} />
       {!parCourrier && (
       <Field
         label={isOffer ? "Destinataire des questions (adjudicateur)" : "Destinataire (architecte ou maître d'ouvrage)"}

@@ -45,16 +45,97 @@ test("une lettre écrite avec des retours garde exactement le découpage d'avant
   }
 });
 
+test("objet : « Objet : Monsieur Dupont, villa… » d'une lettre bien écrite reste entier ; seul tenant sans point, coupé à « Madame, Monsieur, »", () => {
+  // Lettre bien écrite : exactement comme avant, l'objet n'est jamais coupé, même s'il commence par une civilité.
+  for (const texte of [
+    "Objet : Monsieur Dupont, villa à Bulle\n\nMadame, Monsieur,\n\nNous avons pris connaissance du projet.",
+    "Objet : Madame Dupont, transformation. Madame, Monsieur, texte sur la même ligne\n\nSuite.",
+  ]) {
+    assert.deepEqual(decouperLettre(texte), ancien(texte), texte.slice(0, 30));
+  }
+  assert.equal(decouperLettre("Objet : Monsieur Dupont, villa à Bulle\n\nMadame, Monsieur,\n\nTexte.").subject, "Objet : Monsieur Dupont, villa à Bulle");
+  // Seul tenant, l'objet sans point final : il s'arrête quand même à la formule générique.
+  const sansPoint = decouperLettre("Objet : Construction d'une villa à Bulle Madame, Monsieur, Nous avons pris connaissance du projet. Meilleures salutations");
+  assert.equal(sansPoint.subject, "Objet : Construction d'une villa à Bulle");
+  assert.deepEqual(sansPoint.paragraphs, ["Madame, Monsieur,", "Nous avons pris connaissance du projet.", "Meilleures salutations"]);
+  // Seul tenant, l'objet commence par « Monsieur Dupont, » : la coupure se fait à la formule d'après, jamais juste après « Objet : ».
+  const civilite = decouperLettre("Objet : Monsieur Dupont, villa à Bulle. Madame, Monsieur, Nous avons pris connaissance du projet.");
+  assert.equal(civilite.subject, "Objet : Monsieur Dupont, villa à Bulle.");
+  assert.deepEqual(civilite.paragraphs, ["Madame, Monsieur,", "Nous avons pris connaissance du projet."]);
+  // Seul tenant sans aucune formule : l'objet reste la ligne (rien n'est inventé).
+  assert.equal(decouperLettre("Objet : Offre pour Monsieur Dupont, architecte").subject, "Objet : Offre pour Monsieur Dupont, architecte");
+});
+
 test("formule d'appel : la civilité du nom, sinon « Madame, Monsieur, » reste", () => {
-  assert.equal(formuleDAppel("M. Jean Dupont"), "Monsieur Dupont,");
-  assert.equal(formuleDAppel("Monsieur Jean de Montmollin"), "Monsieur de Montmollin,");
-  assert.equal(formuleDAppel("Mme Anne Dupont"), "Madame Dupont,");
+  // Un seul mot après la civilité, ou un seul mot tout en majuscules.
+  assert.equal(formuleDAppel("M. Dupont"), "Monsieur Dupont,");
   assert.equal(formuleDAppel("Madame Dupont"), "Madame Dupont,");
-  for (const nom of ["[Essai] Jean Exemple", "Bureau d'architectes SA", "M. et Mme Dupont", "Monsieur & Madame Dupont", "", null]) {
+  assert.equal(formuleDAppel("Mme Dupont-Rossier"), "Madame Dupont-Rossier,");
+  assert.equal(formuleDAppel("M. Jean DUPONT"), "Monsieur DUPONT,");
+  assert.equal(formuleDAppel("M. J. DUPONT"), "Monsieur DUPONT,");
+  assert.equal(formuleDAppel("Madame Anne GÉRARD"), "Madame GÉRARD,");
+  // Dans le doute : « Madame, Monsieur, » reste.
+  for (const nom of [
+    "M. Jean Dupont",
+    "Monsieur Jean de Montmollin",
+    "M. Jean DE MONTMOLLIN",
+    "[Essai] Jean Exemple",
+    "Bureau d'architectes SA",
+    "M. Dupont SA",
+    "Monsieur Dupont Sàrl",
+    "M. et Mme Dupont",
+    "Monsieur & Madame Dupont",
+    "Monsieur Madame Dupont",
+    "M. Mme Dupont",
+    "Monsieur",
+    "M. J.",
+    "",
+    null,
+  ]) {
     assert.equal(formuleDAppel(nom), null, String(nom));
   }
-  assert.deepEqual(appliquerFormule(["Madame, Monsieur,", "Texte."], "M. Jean Dupont"), ["Monsieur Dupont,", "Texte."]);
+  // La civilité enregistrée prime : même règle pour le nom ; une civilité contraire ou inconnue : rien.
+  assert.equal(formuleDAppel("Dupont", "madame"), "Madame Dupont,");
+  assert.equal(formuleDAppel("Anne DUPONT", "Madame"), "Madame DUPONT,");
+  assert.equal(formuleDAppel("Mme Dupont", "madame"), "Madame Dupont,");
+  assert.equal(formuleDAppel("M. Dupont", "madame"), null);
+  assert.equal(formuleDAppel("Anne Dupont", "madame"), null);
+  assert.equal(formuleDAppel("Dupont", "maître"), null);
+  assert.equal(formuleDAppel("Dupont SA", "monsieur"), null);
+  assert.equal(formuleDAppel("Dupont", null), null);
+  assert.deepEqual(appliquerFormule(["Madame, Monsieur,", "Texte."], "M. Dupont"), ["Monsieur Dupont,", "Texte."]);
+  assert.deepEqual(appliquerFormule(["Madame, Monsieur,", "Texte."], "Dupont", "madame"), ["Madame Dupont,", "Texte."]);
   // Seule la formule générique change ; une autre formule et le reste du texte restent.
   assert.deepEqual(appliquerFormule(["Mesdames, Messieurs,", "Madame, Monsieur, encore."], "M. Jean Dupont"), ["Mesdames, Messieurs,", "Madame, Monsieur, encore."]);
   assert.deepEqual(appliquerFormule(["Madame, Monsieur,"], "Bureau SA"), ["Madame, Monsieur,"]);
+});
+
+// ——— Lot 4, corrections : aucun caractère perdu ni ajouté ———
+
+const sansBlancs = (t: string) => t.replace(/\s+/g, "");
+const longue = (milieu: string) =>
+  `Objet : Essai de découpage. Madame, Monsieur, ${"Nous avons pris connaissance du projet de transformation de la maison. ".repeat(4)}${milieu} ${"Nous restons volontiers à votre disposition pour une visite du chantier. ".repeat(4)}Nous vous prions d'agréer, Madame, Monsieur, nos salutations distinguées.`;
+
+test("découpage par positions : le texte recollé sans les blancs est identique, caractère pour caractère", () => {
+  const lettres = [
+    LETTRE_SEUL_TENANT,
+    longue("Voir le dossier (annexe.). Ensuite nous verrons."),
+    longue("Les travaux comprennent les sols, les murs, etc.). Puis la peinture."),
+    longue("Notre contact est M. Dupont, joignable au bureau. Il viendra."),
+    longue("La pièce mesure 5 m. Elle sera carrelée, p. ex. en grès cérame. La date est le 12. Novembre convient."),
+    longue("Voir art. 12 du règlement, ch. 3, n° 4. Le Dr Martin confirme. Mme Exemple aussi."),
+    longue("Le taux est de 3.5 %. « Cité entre guillemets. » Ensuite, la suite."),
+  ];
+  for (const t of lettres) {
+    const { subject, paragraphs } = decouperLettre(t);
+    assert.equal(sansBlancs([subject ?? "", ...paragraphs].join("")), sansBlancs(t), t.slice(80, 160));
+  }
+});
+
+test("découpage : jamais après une abréviation, une initiale ou un nombre ; seulement entre deux phrases", () => {
+  const { paragraphs } = decouperLettre(longue("Notre contact est M. Dupont et Mme Exemple, p. ex. pour la visite du 12. Novembre, art. 4, ch. 2, n° 3, etc. Le chantier suivra."));
+  for (const p of paragraphs) {
+    assert.doesNotMatch(p, /^(Dupont|Exemple|ex\.|Novembre|4,|2,|3,)/, p.slice(0, 30));
+    assert.match(p, /^[A-ZÀ-Ý«"]|^Madame/, p.slice(0, 30));
+  }
 });
