@@ -1,0 +1,59 @@
+import { FileText } from "lucide-react";
+import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { getChoix } from "@/companies/choix-serveur";
+import { requireUser } from "@/lib/auth";
+import { todayZurich } from "@/lib/format";
+import { Carte } from "@/kit/carte";
+import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
+import { EtatVide } from "@/kit/etat-vide";
+import { Ligne } from "@/kit/ligne";
+import { lireLettresEtOffres } from "@/lettres/lecture";
+import { detailFamille, detailLigne, estFamille, lienLigne, parFamille, TITRES_FAMILLE, titreLigne } from "@/lettres/vos-lettres";
+
+// La liste courte d'une famille de « Vos lettres et offres » (lot 4) : ses lignes, la plus urgente d'abord, chacune menant à sa
+// lettre ou à son offre. La même lecture que la carte de l'accueil (lettres_et_offres), pour l'entreprise choisie en haut.
+
+export const metadata: Metadata = { title: "Vos lettres et offres" };
+
+export default async function LettresEtOffresPage({ searchParams }: { searchParams: Promise<{ famille?: string | string[] }> }) {
+  const recherche = await searchParams;
+  const famille = Array.isArray(recherche.famille) ? recherche.famille[0] : recherche.famille;
+  if (!estFamille(famille)) redirect("/");
+  if (famille === "lettres_a_imprimer") redirect("/lettres-a-imprimer");
+  const [{ supabase }, choix] = await Promise.all([requireUser(), getChoix()]);
+  const lues = await lireLettresEtOffres(supabase, choix ? [choix.id] : null);
+  const jour = todayZurich();
+  const groupe = lues ? parFamille(lues).find((g) => g.famille === famille) : undefined;
+  const lignes = groupe?.lignes ?? [];
+  return (
+    <>
+      <EnTeteSousPage retour={{ href: "/", label: "Aujourd'hui" }} titre="Vos lettres et offres" />
+      <div className="px-5 pt-2.5">
+        <h1 className="text-titre">{TITRES_FAMILLE[famille]}</h1>
+        {lignes.length > 0 && <p className="mt-1.5 text-[18px] leading-[1.4] font-medium">{`${lignes.length} · ${detailFamille(famille, lignes, jour)}`}</p>}
+        <p className="mt-1.5 text-second text-encre-2">{choix ? `Pour ${choix.short}` : "Pour toutes vos entreprises"}</p>
+      </div>
+      <div className="px-3 pt-4">
+        {lues === null ? (
+          <Carte>
+            <p className="px-[18px] py-3 text-courant text-encre-2">La liste n&apos;a pas pu être lue. Rechargez la page dans un instant.</p>
+          </Carte>
+        ) : lignes.length === 0 ? (
+          <Carte>
+            <EtatVide icone={FileText} titre="Plus rien ici">
+              Tout a été fait pour cette liste. Revenez à Aujourd&apos;hui pour la suite.
+            </EtatVide>
+          </Carte>
+        ) : (
+          <Carte className="[&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
+            {lignes.map((l) => {
+              const t = titreLigne(l);
+              return <Ligne key={l.draft_id} pastille={<FileText />} titre={t.titre} titreSurDeuxLignes sousTitre={detailLigne(famille, l, jour) || undefined} sousTitreEntier href={lienLigne(l)} fleche />;
+            })}
+          </Carte>
+        )}
+      </div>
+    </>
+  );
+}

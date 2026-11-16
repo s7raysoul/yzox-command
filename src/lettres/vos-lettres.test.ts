@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { detailFamille, lienFamille, lienLigne, nombresParFamille, parFamille, phraseLettres, texteAttestation, titreFamille, type LigneLettres } from "./vos-lettres";
+
+const ligne = (famille: string, rang: number, extra: Partial<LigneLettres> = {}): LigneLettres => ({
+  famille,
+  famille_ordre: 0,
+  rang,
+  draft_id: `d${rang}`,
+  project_id: `p${rang}`,
+  company_id: "c1",
+  nom_court: "Carrelage",
+  commune: `Commune ${rang}`,
+  titre_court: null,
+  kind: famille === "offres_a_preparer" ? "offre" : "prise_de_contact",
+  canal: "email",
+  manque: [],
+  ouverte_le: null,
+  envoi_non_confirme: false,
+  remise: null,
+  prix_sans_valeur: 0,
+  pieces_manquantes: 0,
+  envoye_le: null,
+  depose_le: null,
+  relance_le: null,
+  relance_proposee: false,
+  ...extra,
+});
+
+test("le nombre d'une famille est le nombre de ses lignes ; une famille vide ne s'affiche pas", () => {
+  const lignes = [ligne("lettres_a_relire", 2), ligne("lettres_a_relire", 1), ligne("lettres_a_imprimer", 1)];
+  const n = nombresParFamille(lignes);
+  assert.equal(n.lettres_a_relire, 2);
+  assert.equal(n.offres_a_preparer, 0);
+  const g = parFamille(lignes);
+  assert.deepEqual(g.map((x) => x.famille), ["lettres_a_relire", "lettres_a_imprimer"]);
+  assert.deepEqual(g[0].lignes.map((l) => l.rang), [1, 2]);
+});
+
+test("la phrase du haut compte avec les mêmes nombres", () => {
+  const n = nombresParFamille([ligne("lettres_a_relire", 1), ligne("lettres_a_relire", 2), ligne("offres_a_preparer", 1), ligne("a_relancer", 1)]);
+  assert.deepEqual(phraseLettres(n), { fort: "2 lettres à relire", suite: ", 1 offre à préparer et 1 relance." });
+  assert.equal(phraseLettres(nombresParFamille([])), null);
+});
+
+test("une seule ligne : droit sur elle ; plusieurs : la liste courte", () => {
+  assert.equal(lienFamille("lettres_a_relire", [ligne("lettres_a_relire", 1)]), "/chantiers/p1/lettre/c1?depuis=accueil");
+  assert.equal(lienFamille("lettres_a_relire", [ligne("lettres_a_relire", 1), ligne("lettres_a_relire", 2)]), "/lettres-et-offres?famille=lettres_a_relire");
+  assert.equal(lienLigne(ligne("est_elle_partie", 1)), "/chantiers/p1/lettre/c1?depuis=accueil&partie=1");
+  assert.equal(lienLigne(ligne("offres_a_preparer", 1)), "/chantiers/p1/offre/c1?depuis=accueil");
+  assert.equal(lienFamille("lettres_a_imprimer", [ligne("lettres_a_imprimer", 1), ligne("lettres_a_imprimer", 2)]), "/lettres-a-imprimer");
+});
+
+test("ce que dit chaque famille, avec les colonnes de la lecture", () => {
+  const relire = [ligne("lettres_a_relire", 1, { manque: ["trous"] }), ligne("lettres_a_relire", 2)];
+  assert.equal(detailFamille("lettres_a_relire", relire, "2026-11-16"), "Commune 1 · Commune 2 · 1 à compléter");
+  const offre = [ligne("offres_a_preparer", 1, { remise: "2026-12-15T11:00:00Z", prix_sans_valeur: 5, pieces_manquantes: 2 })];
+  assert.equal(titreFamille("offres_a_preparer", offre), "Offre à préparer : Commune 1");
+  assert.match(detailFamille("offres_a_preparer", offre, "2026-11-16"), /^Carrelage · remise le 15 déc\.? · 5 prix à compléter · 2 pièces à fournir$/);
+});
+
+test("l'attestation qui expire, dite en une ligne", () => {
+  assert.match(texteAttestation({ libelle: "Attestation des impôts", nom_court: "Carrelage", valable_jusquau: "2026-11-30", raison: "dans_30_jours" }, "2026-11-16"), /^Attestation des impôts de Carrelage expire le 30 nov/);
+  assert.match(texteAttestation({ libelle: "Assurance RC", nom_court: "Uniform", valable_jusquau: "2026-11-01", raison: "expiree" }, "2026-11-16"), /^Assurance RC d'Uniform : expirée depuis le 1/);
+});

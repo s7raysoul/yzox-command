@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { texteManquesCarte, type ChampCarte } from "@/companies/carte";
 import { Bouton } from "@/kit/bouton";
 import { Panneau } from "@/kit/panneau";
+import { deNom } from "@/lettres/mots";
 import { enregistrerCarteEntreprise } from "@/app/(app)/_lettres/actions";
 import type { CarteLue } from "./lecture";
 
@@ -95,7 +96,7 @@ export function PanneauCarte({
       ouvert={carte !== null}
       onFermer={() => onFermer("plus_tard")}
       verrouille={pending}
-      titre={carte ? `La carte de ${carte.court}${suite ? ` (${suite})` : ""}` : "La carte"}
+      titre={carte ? `La carte ${deNom(carte.court)}${suite ? ` (${suite})` : ""}` : "La carte"}
       intro={intro ?? "Une seule fois : elle signe toutes ses lettres. Ceux qui les reçoivent voient ces coordonnées, jamais le nom de l'application."}
       pied={
         <div className="flex flex-col gap-1.5">

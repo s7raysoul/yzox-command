@@ -17,6 +17,7 @@ import { lireTrou, type Trou } from "@/offers/holes";
 import { ENVOI_EN_COURS, etatEnvoi } from "@/offers/texte-envoi";
 import { CHAMPS_REPRIS, champCarteDuTrou, LIBELLES_CHAMP_LETTRE } from "@/offers/carte-lettres";
 import { lireCarte } from "@/app/(app)/_carte/lecture";
+import { deNom } from "@/lettres/mots";
 import { EcranLettre, type DonneesLettre } from "./ecran-lettre";
 
 // « La lettre » (lot 4, maquette validée par le patron le 16.11.2026, captures 05 à 07, 10, 11, 12, 20) : un seul écran,
@@ -62,7 +63,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { id, companyId } = await params;
   const lu = await lire(id, companyId);
   if (!lu) return { title: "Page introuvable" };
-  return { title: `Lettre de ${nomCourt({ name: lu.company.name, short_name: lu.company.short_name })}` };
+  return { title: `Lettre ${deNom(nomCourt({ name: lu.company.name, short_name: lu.company.short_name }))}` };
 }
 
 /** Ce qui empêche la lettre de partir, dit en clair ; null si rien (ou s'il reste des passages à compléter : ils se disent à part). */

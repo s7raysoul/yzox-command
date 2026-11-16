@@ -1,4 +1,5 @@
 import { appartient, BLOCAGES, ETAPES, type ChiffresDuJour, type Etape, type Groupe, type LigneChantier, type Manques } from "./rail";
+import { phraseLettres, type Famille } from "@/lettres/vos-lettres";
 import type { PageChantiers } from "./lecture";
 
 // Écran Aujourd'hui (module pur) : la phrase du matin et le rangement des lignes d'une seule lecture de chantiers_page (le rail,
@@ -247,6 +248,12 @@ export type DonneesPhrase = {
   clients?: { n: number; nom: string | null } | null;
   /** Ce qui manque aux lettres bloquées, en clair (manquesDesBloquees) ; sinon « à qui écrire ou une information ». */
   manquesBloquees?: string | null;
+  /**
+   * Lot 4 : les nombres des familles de « Vos lettres et offres » (lettres_et_offres, une seule lecture). Donnés, la phrase des
+   * lettres compte avec eux (les lettres prêtes, bloquées et les relances du rail ne sont plus dites à part : deux nombres
+   * différents pour les mêmes lettres). null ou absent : la phrase d'avant.
+   */
+  lettres?: Record<Famille, number> | null;
 };
 
 /**
@@ -330,7 +337,9 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
     ]);
   }
 
-  if (c.aRelire > 0) {
+  const lettres = d.lettres ? phraseLettres(d.lettres) : null;
+  if (lettres) phrases.push([{ texte: lettres.fort, fort: true }, { texte: lettres.suite }]);
+  if (!d.lettres && c.aRelire > 0) {
     const n = c.aRelire;
     phrases.push([{ texte: majuscule(lettresEtOffres(n, d.aRelire)), fort: true }, { texte: ` ${n > 1 ? "sont prêtes" : "est prête"} à relire et envoyer.` }]);
   }
@@ -345,7 +354,7 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
     phrases.push(phrase);
   }
 
-  if (c.enAttenteInfos > 0) {
+  if (!d.lettres && c.enAttenteInfos > 0) {
     const n = c.enAttenteInfos;
     phrases.push(
       secondaire([
@@ -384,7 +393,7 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
     );
   }
 
-  if (c.relances > 0) {
+  if (!d.lettres && c.relances > 0) {
     const n = c.relances;
     phrases.push(secondaire([{ texte: `${nombreDebut(n, true)} relance${n > 1 ? "s" : ""} ${n > 1 ? "sont" : "est"} à faire.` }]));
   }
@@ -469,7 +478,7 @@ export function donneesPhrase(
   jour: string,
   chiffres: ChiffresDuJour,
   vue: VueAujourdhui,
-  autres: { entreprise?: string | null } = {},
+  autres: { entreprise?: string | null; lettres?: Record<Famille, number> | null } = {},
 ): DonneesPhrase {
   const aEnvoyer = vue.devis.filter((l) => appartient(l, "devis_a_envoyer"));
   const aCompleter = vue.devis.filter((l) => appartient(l, "devis_a_completer"));
@@ -486,6 +495,7 @@ export function donneesPhrase(
     devisACompleter: aCompleter.length === 1 ? { client: aCompleter[0].client, prix: aCompleter[0].prixManquants } : null,
     clients: chiffres.messagesClients > 0 ? { n: chiffres.messagesClients, nom: vue.clients.length === 1 ? nomClient(vue.clients[0].client) : null } : null,
     manquesBloquees: manquesDesBloquees(vue.enAttente),
+    lettres: autres.lettres ?? null,
   };
 }
 

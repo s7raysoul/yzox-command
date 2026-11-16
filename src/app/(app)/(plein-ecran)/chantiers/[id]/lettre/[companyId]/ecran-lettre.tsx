@@ -2,7 +2,7 @@
 
 import { Building2, Check, ChevronDown, Ellipsis, FileDown, Mail, MapPin, PenLine, Phone, Printer, Send, X } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useTransition } from "react";
 import { BarreActions } from "@/kit/barre-actions";
 import { Bouton, BoutonLien, boutonClass, BoutonRond } from "@/kit/bouton";
@@ -19,6 +19,8 @@ import type { CarteLue } from "@/app/(app)/_carte/lecture";
 import { PanneauCarte } from "@/app/(app)/_carte/panneau-carte";
 import { texteReprisDe, type Repris } from "@/offers/carte-lettres";
 import { todayZurich } from "@/lib/format";
+import { deNom } from "@/lettres/mots";
+import { marquerOuverteMessagerie } from "@/app/(app)/_lettre/actions";
 import { ChoixRelance, PanneauAppel, PanneauDestinataire } from "./panneaux-lettre";
 import { EnvoiNonConfirme } from "@/app/(app)/(coque)/projets/[id]/offre/envoi-non-confirme";
 import { mettreLettreAuCourrier } from "@/app/(app)/(coque)/tri/courrier-lettres";
@@ -81,6 +83,11 @@ type Lettre = Extract<DonneesLettre, { sorte: "lettre" }>;
 const RESTE =
   "inline-flex min-h-13 w-full items-center justify-center gap-2 rounded-full bg-presse-fond px-[22px] py-2 text-center text-bouton leading-tight font-bold text-presse select-none hover:bg-presse-filet disabled:cursor-not-allowed disabled:opacity-45";
 
+/** « Repris de la carte d'Uniform : … » (texteReprisDe du développeur, avec l'élision devant une voyelle). */
+function reprisDe(court: string, repris: readonly Repris[]): string | null {
+  return texteReprisDe(court, repris)?.replace(`de la carte de ${court}`, `de la carte ${deNom(court)}`) ?? null;
+}
+
 const CLE_ATTENTE = (draftId: string) => `lettre:retour:${draftId}`;
 type Attente = "messagerie" | "appel";
 
@@ -94,7 +101,7 @@ export function EcranLettre({ donnees }: { donnees: DonneesLettre }) {
         <EnTeteSousPage retour={donnees.retour} titre="La lettre" />
         <Titre d={donnees} />
         <div className="px-3 pt-4">
-          <Carte titre={`Pas encore de lettre de ${donnees.entreprise.court}`}>
+          <Carte titre={`Pas encore de lettre ${deNom(donnees.entreprise.court)}`}>
             <p className="px-[18px] pb-3 text-courant text-encre-2">
               Elle s&apos;écrit quand vous gardez le chantier pour {donnees.entreprise.court}. Revenez au chantier pour la préparer.
             </p>
@@ -183,9 +190,20 @@ function EcranOuvert({ d }: { d: Lettre }) {
     try {
       sessionStorage.setItem(CLE_ATTENTE(d.draftId), attente);
     } catch {}
+    // La lettre passe dans « Est-elle partie ? » de l'accueil si le patron ne répond pas tout de suite (trace de la base).
+    if (attente === "messagerie") void marquerOuverteMessagerie(d.draftId, true).catch(() => undefined);
     // Sur un ordinateur, la messagerie s'ouvre souvent sans cacher la page : la question vient quand même, un peu après.
     window.setTimeout(demanderSiPartie, 1500);
   }
+
+  // Venu de l'accueil (« Est-elle partie ? ») : la question est posée tout de suite, une fois.
+  const parametres = useSearchParams();
+  const partieDemandee = useRef(false);
+  useEffect(() => {
+    if (partieDemandee.current || !ouverte || parametres.get("partie") !== "1" || d.canal === "courrier" || d.canal === "telephone") return;
+    partieDemandee.current = true;
+    requestAnimationFrame(() => setPartie(true));
+  }, [d.canal, ouverte, parametres]);
 
   // Une lettre écrite avant que la carte soit remplie : à l'ouverture, la carte complète est reportée dans son texte (seuls les
   // passages de l'entreprise changent ; action du développeur), et l'écran dit ce qui a été repris.
@@ -196,7 +214,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
     void reporterCarteDansLaLettre(d.draftId)
       .then((r) => {
         if (r.error || r.repris.length === 0) return;
-        setRepris(texteReprisDe(d.entreprise.court, r.repris));
+        setRepris(reprisDe(d.entreprise.court, r.repris));
         router.refresh();
       })
       .catch(() => undefined);
@@ -400,11 +418,11 @@ function EcranOuvert({ d }: { d: Lettre }) {
       {ouverte && !d.marquee && carteIncomplete && d.deCarte.length > 0 && (
         <div className="mx-3 mt-3 rounded-tuile bg-carte-2 px-4 py-3 text-courant lg:mx-0">
           <p>
-            <b className="font-bold">{`${d.deCarte.length} ${d.deCarte.length > 1 ? "passages viennent" : "passage vient"} de ${d.entreprise.court}`}</b>
+            <b className="font-bold">{`${d.deCarte.length} ${d.deCarte.length > 1 ? "passages viennent" : "passage vient"} ${deNom(d.entreprise.court)}`}</b>
             {` (${[...new Set(d.deCarte.map((c) => c.libelle))].join(", ")}). Remplissez sa carte une seule fois : ils se mettront dans cette lettre et dans les suivantes.`}
           </p>
           <Bouton taille="compacte" className="mt-2" onClick={() => setCarteOuverte(true)}>
-            {`Remplir la carte de ${d.entreprise.court}`}
+            {`Remplir la carte ${deNom(d.entreprise.court)}`}
           </Bouton>
         </div>
       )}
@@ -512,6 +530,8 @@ function EcranOuvert({ d }: { d: Lettre }) {
             onClick={() => {
               oublierAttente();
               setPartie(false);
+              // Pas encore partie : elle revient dans « Lettres à relire » (la trace « ouverte dans la messagerie » est retirée).
+              void marquerOuverteMessagerie(d.draftId, false).catch(() => undefined);
             }}
           >
             Pas encore
@@ -521,14 +541,14 @@ function EcranOuvert({ d }: { d: Lettre }) {
 
       <PanneauCarte
         carte={carteOuverte ? d.carte : null}
-        intro={`Une seule fois : les coordonnées qui signent les lettres de ${d.entreprise.court}. Elles se mettront dans cette lettre ; ceux qui la reçoivent ne voient jamais le nom de l'application.`}
+        intro={`Une seule fois : les coordonnées qui signent les lettres ${deNom(d.entreprise.court)}. Elles se mettront dans cette lettre ; ceux qui la reçoivent ne voient jamais le nom de l'application.`}
         onFermer={() => setCarteOuverte(false)}
         onEnregistree={(r) => {
           setCarteOuverte(false);
           // Ce que la carte a remis dans la lettre : les passages de l'entreprise qu'elle remplissait (l'enregistrement les reporte).
           const libelles = [...new Set(d.deCarte.map((c) => c.libelle))];
           if (r.repris > 0 && libelles.length > 0) {
-            setRepris(texteReprisDe(d.entreprise.court, libelles.map((l) => ({ libelle: l }) as Repris)));
+            setRepris(reprisDe(d.entreprise.court, libelles.map((l) => ({ libelle: l }) as Repris)));
           } else montrer(r.message ?? "Carte enregistrée.");
           router.refresh();
         }}
