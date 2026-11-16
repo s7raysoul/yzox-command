@@ -69,7 +69,7 @@ export function etatLigneDevis(l: LigneDevis, jour: string): { texte: string; to
   if (l.etat === "a_relancer") return { texte: `Envoyé le ${le(l.envoyeLe)}, pas de réponse`, ton: "presse" };
   if (l.etat === "envoye") return l.consulte ? { texte: "Ouvert par le client", ton: "pret" } : { texte: `Envoyé le ${le(l.envoyeLe)}`, ton: "neutre" };
   if (l.etat === "signe") return { texte: `Signé le ${le(l.signeLe)}${l.signePar ? ` par ${l.signePar}` : ""}`, ton: "pret" };
-  return { texte: "Perdu", ton: "neutre" };
+  return { texte: l.perduLe ? `Perdu le ${le(l.perduLe)}` : "Perdu", ton: "neutre" };
 }
 
 
