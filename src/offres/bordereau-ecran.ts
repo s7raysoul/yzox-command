@@ -71,3 +71,23 @@ export function boutonDepot(o: { depose: boolean; bordereauARemplir: boolean; te
   if (o.depose) return { texte: "Corriger le dépôt", principal: false };
   return { texte: "J'ai déposé l'offre", principal: !(o.bordereauARemplir && !o.telecharge) };
 }
+
+/**
+ * Un seul nombre par sujet (étape 14, point 8). La prévision d'une feuille compte aussi, dans « resteront vides », les lignes
+ * que la lecture n'a pas prises pour des postes (une ligne masquée, sans quantité…) : elles sont dites à part, pour que
+ * « 31 postes · 2 recevront un prix, 29 resteront vides » fasse le compte, et « 1 autre ligne restera vide » à côté.
+ */
+export function compteFeuille(p: { postes: number; recevront: number; resterontVides: number; dejaRemplies: number }): { videsPostes: number; autresLignes: number } {
+  const autresLignes = Math.max(0, p.recevront + p.resterontVides + p.dejaRemplies - p.postes);
+  return { videsPostes: Math.max(0, p.resterontVides - autresLignes), autresLignes };
+}
+
+/**
+ * Les cases laissées vides du compte rendu : celles des postes (le même nombre que « sans prix » sur l'offre) et celles des
+ * lignes que la lecture n'a pas prises pour des postes (masquées, sans quantité, en pourcentage, sans désignation : les
+ * raisons de la lecture, src/estimates/positions.ts), dites à part.
+ */
+const HORS_POSTES = /^(Ligne masquée|Sans quantité|Poste en pourcentage|Ligne sans désignation)/;
+export function separerVides<T extends { raison: string }>(vides: readonly T[]): { postes: T[]; horsPostes: T[] } {
+  return { postes: vides.filter((v) => !HORS_POSTES.test(v.raison)), horsPostes: vides.filter((v) => HORS_POSTES.test(v.raison)) };
+}

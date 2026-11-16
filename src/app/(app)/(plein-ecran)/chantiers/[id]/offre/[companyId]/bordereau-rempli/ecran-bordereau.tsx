@@ -15,7 +15,7 @@ import { cn } from "@/kit/cn";
 import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
 import { useMessage } from "@/kit/message";
 import { confirmerFeuille, relancerLeChiffrage } from "@/app/(app)/_bordereau/actions";
-import { texteOui } from "@/offres/bordereau-ecran";
+import { compteFeuille, separerVides, texteOui } from "@/offres/bordereau-ecran";
 
 // « Voici où iront vos prix » (lot 4, étape 11), d'après la maquette corrigée (captures 40 à 46) : une feuille à la fois, la
 // colonne qui recevra les prix, un extrait du fichier tel qu'il est (en-têtes, sous-ligne, premiers postes, premier poste de
@@ -482,7 +482,19 @@ function EcranFeuille({
       {apres ? "Garder ma réponse et passer à la feuille suivante" : "Garder ma réponse et voir le compte rendu"}
     </Link>
   );
-  const compte = prevision ? [prevision.recevront === 0 ? "aucune case ne recevra de prix" : `${prevision.recevront} ${prevision.recevront > 1 ? "cases recevront" : "case recevra"} un prix`, prevision.resterontVides === 0 ? "aucune ne restera vide" : `${prevision.resterontVides} ${prevision.resterontVides > 1 ? "resteront vides" : "restera vide"}`, prevision.dejaRemplies > 0 ? `${prevision.dejaRemplies} déjà ${prevision.dejaRemplies > 1 ? "remplies restent telles quelles" : "remplie reste telle quelle"}` : null].filter(Boolean).join(", ") : null;
+  // Un seul nombre par sujet (étape 14, point 8) : les postes d'un côté, les lignes non lues (masquées…) à part.
+  const c = prevision ? compteFeuille({ postes: f.postes, recevront: prevision.recevront, resterontVides: prevision.resterontVides, dejaRemplies: prevision.dejaRemplies }) : null;
+  const compte =
+    prevision && c
+      ? [
+          prevision.recevront === 0 ? "aucune case ne recevra de prix" : `${prevision.recevront} ${prevision.recevront > 1 ? "cases recevront" : "case recevra"} un prix`,
+          c.videsPostes === 0 ? "aucune ne restera vide" : `${c.videsPostes} ${c.videsPostes > 1 ? "resteront vides" : "restera vide"}`,
+          prevision.dejaRemplies > 0 ? `${prevision.dejaRemplies} déjà ${prevision.dejaRemplies > 1 ? "remplies restent telles quelles" : "remplie reste telle quelle"}` : null,
+        ]
+          .filter(Boolean)
+          .join(", ")
+      : null;
+  const autresLignes = c && c.autresLignes > 0 ? `${c.autresLignes} autre${c.autresLignes > 1 ? "s lignes" : " ligne"} (masquée ou sans quantité) ${c.autresLignes > 1 ? "resteront vides" : "restera vide"}` : null;
   const montants = f.montants === "formules" ? "les montants se recalculent dans Excel" : f.montants === "sans_formule" ? "le fichier ne calcule pas les montants" : f.montants === "sans_colonne" ? "pas de colonne de montant" : null;
   return (
     <div className="bordereau-large pb-4">
@@ -537,6 +549,7 @@ function EcranFeuille({
                       <b className="font-bold text-encre">{compte}</b>
                     </>
                   )}
+                  {autresLignes ? ` · ${autresLignes}` : ""}
                   {montants ? ` · ${montants}` : ""}
                 </p>
               </div>
@@ -704,6 +717,8 @@ function EcranCompteRendu({ d }: { d: Extract<DonneesBordereau, { sorte: "apercu
     );
   }
   const aVerifier = cr.mis.filter((m) => m.aVerifier);
+  // Les cases vides des postes (le même nombre que « sans prix » sur l'offre), et les lignes non lues à part (point 8).
+  const vides = separerVides(cr.vides);
   const rien = cr.mis.length === 0;
   // Ce qui vaut pour tout le fichier : le dernier échec (le tableau montré est l'ancien), dit une seule fois.
   const avertissements = cr.avertissements.filter((t) => Boolean(t.trim()));
@@ -734,7 +749,7 @@ function EcranCompteRendu({ d }: { d: Extract<DonneesBordereau, { sorte: "apercu
         <div className="flex min-w-0 flex-col gap-3">
           <section className="grid grid-cols-3 gap-2 rounded-carte bg-carte p-3 shadow-carte">
             <Nombre n={cr.mis.length} t={cr.mis.length > 1 ? "prix mis" : "prix mis"} ton="action" />
-            <Nombre n={cr.vides.length} t={cr.vides.length > 1 ? "cases laissées vides" : "case laissée vide"} />
+            <Nombre n={vides.postes.length} t={vides.postes.length > 1 ? "postes laissés vides" : "poste laissé vide"} />
             <Nombre n={aVerifier.length} t="à vérifier" ton={aVerifier.length > 0 ? "presse" : "neutre"} />
           </section>
           {rien ? (
@@ -750,7 +765,8 @@ function EcranCompteRendu({ d }: { d: Extract<DonneesBordereau, { sorte: "apercu
             />
           )}
           <Liste titre="À vérifier" ton="presse" lignes={aVerifier.map((m) => ({ cle: `${m.feuille}${m.case}`, t: pos(m), s: `${m.feuille} ${m.case} · ${formatAmount(m.prix)} · ${m.aVerifier ?? ""}` }))} />
-          <Liste titre="Cases laissées vides" lignes={cr.vides.map((v, i) => ({ cle: `v${i}`, t: pos(v), s: `${v.feuille}${v.case ? ` ${v.case}` : ""} · ${v.raison}` }))} />
+          <Liste titre="Postes laissés vides" lignes={vides.postes.map((v, i) => ({ cle: `v${i}`, t: pos(v), s: `${v.feuille}${v.case ? ` ${v.case}` : ""} · ${v.raison}` }))} />
+          <Liste titre="Autres lignes laissées vides" lignes={vides.horsPostes.map((v, i) => ({ cle: `h${i}`, t: pos(v), s: `${v.feuille}${v.case ? ` ${v.case}` : ""} · ${v.raison}` }))} />
           <Liste titre="Déjà remplies par l'adjudicateur" lignes={cr.dejaRemplies.map((v, i) => ({ cle: `d${i}`, t: pos(v), s: `${v.feuille}${v.case ? ` ${v.case}` : ""} · ${v.raison} Jamais touchées.` }))} />
           <Liste titre="Lignes de total" lignes={cr.lignesDeTotal.map((v, i) => ({ cle: `t${i}`, t: pos(v), s: `${v.feuille}${v.case ? ` ${v.case}` : ""} · ${v.raison}` }))} />
           <Liste

@@ -41,3 +41,14 @@ test("étape 14 (7) : un seul bouton principal ; « J'ai déposé l'offre » sec
   assert.deepEqual(boutonDepot({ depose: false, bordereauARemplir: false, telecharge: false }), { texte: "J'ai déposé l'offre", principal: true });
   assert.deepEqual(boutonDepot({ depose: true, bordereauARemplir: true, telecharge: true }), { texte: "Corriger le dépôt", principal: false });
 });
+
+test("étape 14 (8) : « 31 postes · 2 recevront, 29 resteront vides » et la ligne masquée à part ; le compte rendu pareil", async () => {
+  const { compteFeuille, separerVides } = await import("./bordereau-ecran");
+  // Le classeur du tour 11 : feuille 1, 31 postes, 2 prix tapés, une ligne masquée (non lue) comptée dans les vides.
+  assert.deepEqual(compteFeuille({ postes: 31, recevront: 2, resterontVides: 30, dejaRemplies: 0 }), { videsPostes: 29, autresLignes: 1 });
+  assert.deepEqual(compteFeuille({ postes: 3, recevront: 0, resterontVides: 3, dejaRemplies: 0 }), { videsPostes: 3, autresLignes: 0 });
+  const v = [{ raison: "Sans prix : à chiffrer par vous." }, { raison: "Ligne masquée par l'adjudicateur : jamais remplie." }];
+  const s = separerVides(v);
+  assert.equal(s.postes.length, 1);
+  assert.equal(s.horsPostes.length, 1);
+});
