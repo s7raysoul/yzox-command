@@ -97,8 +97,8 @@ export async function processDossier(
         .eq("project_id", projectId);
       // Le chiffrage tout seul : une fois par série et par entreprise dont l'offre est en préparation (jamais déposée).
       const chiffrages = chiffrer
-        ? await chiffrerLesOffres(supabase, projectId, chiffrer).catch((e) => (console.error("Chiffrage non lancé :", (e as Error).message), { lances: 0, aLaMain: [] as string[] }))
-        : { lances: 0, aLaMain: [] as string[] };
+        ? await chiffrerLesOffres(supabase, projectId, chiffrer).catch((e) => (console.error("Chiffrage non lancé :", (e as Error).message), { lances: 0, aLaMain: [] as string[], echecs: 0 }))
+        : { lances: 0, aLaMain: [] as string[], echecs: 0 };
       return {
         files: reports.length,
         read: documents.length,

@@ -252,6 +252,9 @@ test("S1 (rel6 t1) : une colonne insérée sans nouvel en-tête à la ligne 8 (m
   assert.equal(r.fichier, null);
   assert.match(r.raison ?? "", /le montant de 6 postes ne se calcule pas avec la colonne du prix \(ligne 8 : montant vide\)/);
   assert.equal(apercu.feuilles[0].remplissable, false);
+  // L'aperçu montre un poste fautif (pas seulement les cinq premiers, qui ont l'air sains).
+  assert.deepEqual(apercu.feuilles[0].fautifs[0], { ligne: 8, numero: "281.8", designation: "[Essai] Poste 8", formuleMontant: null });
+  assert.match(apercuEnTexte(apercu), /Postes dont le montant ne se calcule pas avec le prix :\n {4}ligne 8 · 281\.8 · \[Essai\] Poste 8 · montant vide/);
   // Un seul poste dans ce cas : lui seul n'est pas rempli.
   let un = entete(1);
   for (let r = 2; r <= 5; r++) un += posteF(r, r === 4 ? formule(`F${r}`, `C${r}*G${r}`) : formule(`F${r}`, `C${r}*E${r}`));
@@ -263,9 +266,10 @@ test("S1 (rel6 t1) : une colonne insérée sans nouvel en-tête à la ligne 8 (m
   assert.match(apercuEnTexte(u.apercu), /281\.2 · \[Essai\] Poste 2 · 3 m2 → E2 \(montant : =C2\*E2\)/);
 });
 
-test("S1 : un fichier sans formule de montant le dit dans l'aperçu (« vérifiez la colonne avec soin ») ; le oui reste possible", async () => {
+test("S1 / M-5 : un fichier sans formule de montant le dit dans l'aperçu, avec la case à vérifier ; le oui reste possible", async () => {
   const { r, apercu } = await remplir(F(entete() + poste(2) + poste(3)));
-  assert.ok(apercu.feuilles[0].douteux.includes("ce fichier ne calcule pas les montants : vérifiez la colonne avec soin."));
+  // Ce qu'il faut faire, dit avec la case du dernier poste et l'en-tête retenu (M-5).
+  assert.ok(apercu.feuilles[0].douteux.includes("ce fichier ne calcule pas les montants : ouvrez le fichier et vérifiez que la case E3 est bien sous « Prix unitaire »."));
   assert.deepEqual(r.mis.map((m) => m.case), ["E2", "E3"]);
 });
 

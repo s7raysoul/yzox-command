@@ -1,10 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { compteRenduDuChiffrage, apercuDuChiffrage, confirmerUneFeuille, type ApercuLu } from "@/estimates/bordereau-serveur";
+import { apercuDuChiffrage, choisirEtChiffrer, compteRenduDuChiffrage, confirmerUneFeuille, type ApercuLu } from "@/estimates/bordereau-serveur";
 import type { ReponseFeuille } from "@/estimates/apercu";
 import type { BordereauRempli } from "@/estimates/remplir";
-import { chiffrerLesOffres, choisirLaSerie } from "@/estimates/series";
 import { startJob } from "@/jobs/run";
 import { requireUser } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -17,26 +16,9 @@ import { UUID_RE } from "@/lib/validation";
 export async function choisirSerie(projectId: string, serieId: string): Promise<{ error?: string; message?: string }> {
   const { supabase, user } = await requireUser();
   if (!UUID_RE.test(projectId) || !UUID_RE.test(serieId)) return { error: "Série introuvable : rechargez la page." };
-  // Le chantier et la série, lus avec la session : l'équipe seulement.
-  const { data: serie } = await supabase.from("dossier_series").select("id, project_id").eq("id", serieId).maybeSingle();
-  if (!serie || serie.project_id !== projectId) return { error: "Série introuvable : rechargez la page." };
-  const admin = createAdminClient();
-  const choix = await choisirLaSerie(admin, projectId, serieId);
-  if (choix.error) return { error: choix.error };
-  const lancement = await chiffrerLesOffres(admin, projectId, (p) => startJob("estimate", p, user.id)).catch(() => null);
+  const r = await choisirEtChiffrer(supabase, createAdminClient(), { projectId, serieId, lancer: (p) => startJob("estimate", p, user.id) });
   revalidatePath(`/projets/${projectId}`);
-  // « Série choisie. » seulement si ce qui devait partir est parti.
-  if (!lancement) return { error: "Série choisie, mais le chiffrage n'a pas pu partir : relancez-le depuis la page de l'offre." };
-  const { lances, aLaMain } = lancement;
-  if (lances === 0 && aLaMain.length === 0) return { message: "Série choisie. Aucune offre en préparation n'est à chiffrer pour l'instant." };
-  return {
-    message: [
-      lances > 0 ? `Série choisie : ${lances > 1 ? `${lances} chiffrages lancés` : "le chiffrage est lancé"}.` : "Série choisie.",
-      aLaMain.length > 0 ? `${aLaMain.length} ${aLaMain.length > 1 ? "autres entreprises sont" : "autre entreprise est"} à chiffrer depuis la page de l'offre.` : null,
-    ]
-      .filter(Boolean)
-      .join(" "),
-  };
+  return r;
 }
 
 /** L'aperçu du bordereau d'un chiffrage, feuille par feuille, avec ce qui est déjà confirmé. */
@@ -62,8 +44,11 @@ export async function confirmerFeuille(
   return r;
 }
 
-/** Le compte rendu du remplissage (ce qui sera écrit, laissé vide, déjà rempli), pour l'écran, sans fabriquer le fichier rendu. */
-export async function lireCompteRenduDuBordereau(estimateId: string): Promise<{ error: string } | Omit<BordereauRempli, "fichier">> {
+/**
+ * Le compte rendu du remplissage (ce qui sera écrit, laissé vide, déjà rempli), pour l'écran, sans le fichier ; lu : la date
+ * du chiffrage, à passer à la route du fichier (/api/estimations/<id>/bordereau?lu=…).
+ */
+export async function lireCompteRenduDuBordereau(estimateId: string): Promise<{ error: string } | (Omit<BordereauRempli, "fichier"> & { lu: string })> {
   const { supabase } = await requireUser();
   if (!UUID_RE.test(estimateId)) return { error: "Chiffrage introuvable : rechargez la page." };
   return compteRenduDuChiffrage(supabase, createAdminClient(), estimateId);

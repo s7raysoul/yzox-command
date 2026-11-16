@@ -121,3 +121,76 @@ test("B1 : la forme de la confirmation est celle que garde la base (migration 20
   assert.ok(sql.includes("'par', (select auth.uid()), 'le', now()"));
   assert.ok(sql.includes("raise exception 'Le chiffrage a été refait entre-temps : rechargez la page.' using errcode = 'YZ003'"));
 });
+
+// La route du fichier rempli et les actions de l'écran (B9) : leurs refus, ses en-têtes et le nom du fichier.
+const ID = "e1a2b3c4-0000-4000-8000-000000000001";
+async function mondeRoute() {
+  const m = await monde();
+  Object.assign(m.estimate, { id: ID });
+  return m;
+}
+
+test("route du bordereau : 401 sans session, 404 pour un identifiant ou un chiffrage introuvable, 400 sans la date du compte rendu", async () => {
+  const { reponseDuBordereau } = await import("./bordereau-serveur");
+  const { client } = await mondeRoute();
+  const appel = (o: Partial<Parameters<typeof reponseDuBordereau>[0]>) => reponseDuBordereau({ connecte: true, supabase: client, admin: client, estimateId: ID, lu: "t1", ...o });
+  assert.equal((await appel({ connecte: false })).status, 401);
+  assert.equal((await appel({ estimateId: "pas-un-uuid" })).status, 404);
+  assert.equal((await appel({ estimateId: "e1a2b3c4-0000-4000-8000-000000000999" })).status, 404);
+  const sansLu = await appel({ lu: null });
+  assert.equal(sansLu.status, 400);
+  assert.equal(sansLu.headers.get("cache-control"), "no-store, private");
+});
+
+test("route du bordereau : 409 tant qu'une feuille attend sa réponse, ou si les prix ont changé depuis le compte rendu ; puis le fichier", async () => {
+  const { reponseDuBordereau, compteRenduDuChiffrage, PRIX_CHANGES } = await import("./bordereau-serveur");
+  const { client, apercu, estimate } = await mondeRoute();
+  const appel = (lu: string) => reponseDuBordereau({ connecte: true, supabase: client, admin: client, estimateId: ID, lu });
+  const attente = await appel("t1");
+  assert.equal(attente.status, 409);
+  assert.match((await attente.json()).error, /Répondez d'abord pour les feuilles/);
+  await confirmerUneFeuille(client, ID, { rang: 1, reponse: "oui", empreinteVue: apercu.empreinte, par: "u1" });
+  await confirmerUneFeuille(client, ID, { rang: 2, reponse: "oui", empreinteVue: apercu.empreinte, par: "u1" });
+  const cr = await compteRenduDuChiffrage(client, client, ID);
+  assert.ok(!("error" in cr));
+  assert.equal(cr.lu, "t1", "la date à renvoyer à la route");
+  assert.equal("fichier" in cr, false, "le compte rendu ne porte pas le fichier");
+  // Les prix changent après le compte rendu (une autre date) : rien n'est fabriqué.
+  Object.assign(estimate, { updated_at: "t2" });
+  const change = await appel("t1");
+  assert.deepEqual([change.status, (await change.json()).error], [409, PRIX_CHANGES]);
+  const ok = await appel("t2");
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get("content-type"), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+  assert.equal(ok.headers.get("content-disposition"), `attachment; filename="bordereau.xlsx"; filename*=UTF-8''${encodeURIComponent("Série (Essai).xlsx")}`);
+  assert.equal(ok.headers.get("cache-control"), "no-store, private");
+  assert.ok((await ok.arrayBuffer()).byteLength > 0);
+});
+
+test("choisirSerie (partie serveur) : une série d'un autre chantier refusée ; « Série choisie » seulement quand le chiffrage est parti", async () => {
+  const { choisirEtChiffrer } = await import("./bordereau-serveur");
+  const { clientEssai } = await import("./client-essai");
+  const tables: Record<string, Ligne[]> = {
+    dossier_series: [
+      { id: "s1", project_id: "p1", empreinte: "a".repeat(64), lisible: true, choisie: false, path: "x", name: "a.xlsx" },
+      { id: "s2", project_id: "p1", empreinte: "b".repeat(64), lisible: true, choisie: false, path: "y", name: "b.xlsx" },
+    ],
+    projects: [{ id: "p1", offer_deadline: "2099-01-01T00:00:00.000Z" }],
+    offer_drafts: [{ project_id: "p1", company_id: "c1", kind: "offre", status: "brouillon", depose_le: null }],
+    estimates: [],
+    price_items: [{ id: "i1", company_id: "c1" }],
+    jobs: [],
+  };
+  const c = clientEssai(tables) as never;
+  assert.deepEqual(await choisirEtChiffrer(c, c, { projectId: "p2", serieId: "s1", lancer: async () => undefined }), { error: "Série introuvable : rechargez la page." });
+  assert.deepEqual(await choisirEtChiffrer(c, c, { projectId: "p1", serieId: "s2", lancer: async () => undefined }), { message: "Série choisie : le chiffrage est lancé." });
+  assert.deepEqual(tables.dossier_series.map((s) => s.choisie), [false, true]);
+  const panne = async () => {
+    throw new Error("file pleine");
+  };
+  tables.jobs = [];
+  tables.estimates = [];
+  const r = await choisirEtChiffrer(c, c, { projectId: "p1", serieId: "s1", lancer: panne });
+  assert.deepEqual(r, { error: "Série choisie, mais le chiffrage n'a pas pu partir : relancez-le depuis la page de l'offre." });
+  assert.equal(tables.estimates[0].status, "error", "la réservation est rendue et dit l'échec");
+});

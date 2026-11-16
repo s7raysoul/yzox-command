@@ -46,6 +46,8 @@ export type FeuilleApercu = {
   premiers: PosteApercu[];
   chapitres: PosteApercu[];
   derniers: PosteApercu[];
+  /** Deux postes au plus dont le montant ne se calcule pas avec le prix (ligne, numéro, désignation, formule ou montant vide). */
+  fautifs: { ligne: number; numero: string | null; designation: string; formuleMontant: string | null }[];
   douteux: string[];
 };
 
@@ -149,7 +151,7 @@ function posteApercu(p: EstimatePosition): PosteApercu {
 const CHAPITRES_MAX = 20;
 
 /** Ce qui est douteux sur une feuille lue, d'après ses postes et ses lignes non chiffrées. */
-function douteuxDe(postes: EstimatePosition[], nonLus: number, lecture: string[], montants: FeuilleApercu["montants"]): string[] {
+function douteuxDe(postes: EstimatePosition[], nonLus: number, lecture: string[], montants: FeuilleApercu["montants"], enteteDuPrix: string | null): string[] {
   const compte = (f: (p: EstimatePosition) => boolean) => postes.filter(f).length;
   const valide = compte((p) => p.case_validee === true);
   const verrouillees = compte((p) => p.case_verrouillee === true);
@@ -161,7 +163,15 @@ function douteuxDe(postes: EstimatePosition[], nonLus: number, lecture: string[]
   return [
     ...lecture,
     ...(montants === "sans_formule" || montants === "sans_colonne"
-      ? ["ce fichier ne calcule pas les montants : vérifiez la colonne avec soin."]
+      ? [
+          // Ce qu'il faut faire : la case du dernier poste, sous l'en-tête retenu.
+          (() => {
+            const derniere = [...postes].reverse().find((p) => p.case_prix)?.case_prix;
+            return derniere && enteteDuPrix
+              ? `ce fichier ne calcule pas les montants : ouvrez le fichier et vérifiez que la case ${derniere} est bien sous « ${enteteDuPrix} ».`
+              : "ce fichier ne calcule pas les montants : ouvrez le fichier et vérifiez la colonne du prix jusqu'au dernier poste.";
+          })(),
+        ]
       : []),
     ...(horsPrix > 0 ? [`${nombre(horsPrix, "poste dont le montant ne se calcule pas", "postes dont le montant ne se calcule pas")} avec la case du prix : jamais rempli${horsPrix > 1 ? "s" : ""}.`] : []),
     ...(valide > 0 ? ["l'adjudicateur limite les valeurs de cette colonne : un prix hors des valeurs permises n'est pas écrit."] : []),
@@ -229,7 +239,11 @@ export function apercuBordereau(lecture: LectureBordereau, postes: readonly Esti
       premiers: premiers.map(posteApercu),
       chapitres: chapitres.map(posteApercu),
       derniers: derniers.map(posteApercu),
-      douteux: f.lue ? douteuxDe(siens, nonLus, f.douteux ?? [], f.montants ?? null) : [],
+      fautifs: siens
+        .filter((p) => p.montant_hors_prix)
+        .slice(0, 2)
+        .map((p) => ({ ligne: p.row, numero: p.position, designation: clip(p.designation, DESIGNATION_MAX), formuleMontant: p.formule_total ?? null })),
+      douteux: f.lue ? douteuxDe(siens, nonLus, f.douteux ?? [], f.montants ?? null, c?.prix?.entete ?? null) : [],
     };
   });
   const douteux = [
@@ -274,6 +288,12 @@ export function apercuEnTexte(a: ApercuBordereau): string {
     if (f.premiers.length > 0) lignes.push("  Premiers postes :", ...f.premiers.map((p) => `    ${posteEnTexte(p)}`));
     if (f.chapitres.length > 0) lignes.push("  Premier poste de chaque chapitre suivant :", ...f.chapitres.map((p) => `    ${posteEnTexte(p)}`));
     if (f.derniers.length > 0) lignes.push("  Derniers postes :", ...f.derniers.map((p) => `    ${posteEnTexte(p)}`));
+    if (f.fautifs.length > 0) {
+      lignes.push(
+        "  Postes dont le montant ne se calcule pas avec le prix :",
+        ...f.fautifs.map((p) => `    ligne ${p.ligne} · ${p.numero ?? "(sans n°)"} · ${p.designation} · ${p.formuleMontant ? `montant : =${p.formuleMontant}` : "montant vide"}`),
+      );
+    }
     if (f.douteux.length > 0) lignes.push("  À vérifier :", ...f.douteux.map((d) => `    – ${d}`));
     lignes.push("");
   }

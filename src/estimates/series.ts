@@ -175,8 +175,8 @@ export async function chiffrerLesOffres(
   projectId: string,
   lancer: (payload: Lancement) => Promise<unknown>,
   maintenant = Date.now(),
-): Promise<{ lances: number; aLaMain: string[] }> {
-  const vide = { lances: 0, aLaMain: [] as string[] };
+): Promise<{ lances: number; aLaMain: string[]; echecs: number }> {
+  const vide = { lances: 0, aLaMain: [] as string[], echecs: 0 };
   const serie = await serieRetenue(admin, projectId);
   if (!serie) return vide;
   const { data: projet } = await admin.from("projects").select("offer_deadline").eq("id", projectId).maybeSingle();
@@ -193,6 +193,7 @@ export async function chiffrerLesOffres(
     }),
   );
   let lances = 0;
+  let echecs = 0;
   const aLaMain: string[] = [];
   for (const o of offres ?? []) {
     if (o.depose_le || o.status === "ignore" || o.status === "envoye") continue;
@@ -212,11 +213,12 @@ export async function chiffrerLesOffres(
       await lancer({ projectId, companyId: o.company_id, serieId: serie.id, reserveLe: r.reserveLe, auto: true });
       lances++;
     } catch (e) {
+      echecs++;
       await rendreLaReservation(admin, r, "Le chiffrage n'a pas pu démarrer : relancez-le depuis la page de l'offre.");
       console.error("Chiffrage tout seul non lancé", { projectId, companyId: o.company_id, erreur: (e as Error).message });
     }
   }
-  return { lances, aLaMain };
+  return { lances, aLaMain, echecs };
 }
 
 /** Choisir la série à chiffrer (serveur seulement : une seule « choisie » par projet). Rend une erreur en clair, ou rien. */

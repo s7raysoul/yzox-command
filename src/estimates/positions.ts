@@ -601,7 +601,13 @@ export function parsePositionsDuClasseur(feuilles: Feuille[]): LectureClasseur {
     // Une feuille qui ne reçoit pas de prix : aucune case visée (ni pour ses postes, ni pour ses lignes non chiffrées).
     const sansCase = <T extends { case_prix?: string | null }>(x: T): T => (remplissable ? x : { ...x, case_prix: null });
     const hors = new Set(horsPrix);
-    lu.positions.push(...f.positions.map((p) => (!remplissable ? sansCaseDePrix(p) : hors.has(p) ? { ...p, montant_hors_prix: true } : p)));
+    // Les postes dont le montant ne se calcule pas avec le prix sont marqués, même sur une feuille refusée (l'aperçu les montre).
+    lu.positions.push(
+      ...f.positions.map((p) => {
+        const q = hors.has(p) ? { ...p, montant_hors_prix: true } : p;
+        return remplissable ? q : sansCaseDePrix(q);
+      }),
+    );
     lu.nonLus.push(...f.nonLus.map(sansCase));
     if (lu.nonLus.length > MAX_NON_LUS) {
       lu.nonLus = lu.nonLus.slice(0, MAX_NON_LUS);

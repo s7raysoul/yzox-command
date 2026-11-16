@@ -16,7 +16,7 @@ import {
 import { lectureDuChiffrage, type EstimatePosition } from "./positions";
 import { remplirBordereau, type BordereauRempli } from "./remplir";
 import { OFFRE_DEPOSEE_CHIFFRAGE, offreDeposee } from "./run";
-import { SERIES_BUCKET } from "./series";
+import { SERIES_BUCKET, chiffrerLesOffres, choisirLaSerie, type Lancement } from "./series";
 
 // Le bordereau côté serveur (lot 4) : l'aperçu d'un chiffrage, la réponse du patron feuille par feuille, gardée avec le
 // chiffrage (estimates.confirmation), et le fichier rempli à la demande. La confirmation est TOUJOURS lue dans la base, jamais
@@ -43,6 +43,7 @@ export const CHIFFRAGE_INTROUVABLE = "Chiffrage introuvable : rechargez la page.
 export const APERCU_CHANGE = "L'aperçu a changé depuis votre lecture : relisez-le, puis répondez à nouveau.";
 export const CHIFFRAGE_CHANGE = "Le chiffrage a changé entre-temps : rechargez la page.";
 export const RIEN_A_CONFIRMER = "Cette feuille ne reçoit pas de prix : rien à confirmer.";
+export const PRIX_CHANGES = "Les prix ont changé depuis le compte rendu : relisez-le.";
 
 /** Le chiffrage, lu avec les droits de la session (l'équipe) ; son chantier et son entreprise doivent exister. */
 async function lireChiffrage(supabase: Client, estimateId: string): Promise<ChiffrageLu | null> {
@@ -150,9 +151,12 @@ export async function remplirDuChiffrage(
   supabase: Client,
   admin: Client,
   estimateId: string,
-): Promise<{ error: string; statut: number } | { rempli: BordereauRempli }> {
+  /** La date du chiffrage affiché avec le compte rendu : le fichier n'est fabriqué que si elle n'a pas changé. */
+  lu?: string,
+): Promise<{ error: string; statut: number } | { rempli: BordereauRempli; lu: string }> {
   const c = await lireChiffrage(supabase, estimateId);
   if (!c) return { error: CHIFFRAGE_INTROUVABLE, statut: 404 };
+  if (lu !== undefined && lu !== c.updated_at) return { error: PRIX_CHANGES, statut: 409 };
   const e = etatDe(c);
   if ("error" in e) return { error: e.error!, statut: 409 };
   const sans = feuillesSansReponse(e.confirmation, e.apercu, e.lecture);
@@ -165,14 +169,78 @@ export async function remplirDuChiffrage(
   const { data: blob, error } = await admin.storage.from(SERIES_BUCKET).download(serie.path);
   if (error || !blob) return { error: "La série de prix gardée est introuvable : déposez-la à nouveau.", statut: 409 };
   const rempli = remplirBordereau({ fichier: new Uint8Array(await blob.arrayBuffer()), nom: serie.name, postes: e.postes, lecture: e.lecture, confirmation: e.confirmation });
-  return { rempli };
+  return { rempli, lu: c.updated_at };
 }
 
-/** Le compte rendu du remplissage, pour l'écran (sans le fichier). */
-export async function compteRenduDuChiffrage(supabase: Client, admin: Client, estimateId: string): Promise<{ error: string } | Omit<BordereauRempli, "fichier">> {
+/** Le compte rendu du remplissage, pour l'écran (sans le fichier), avec la date du chiffrage à renvoyer à la route (lu). */
+export async function compteRenduDuChiffrage(supabase: Client, admin: Client, estimateId: string): Promise<{ error: string } | (Omit<BordereauRempli, "fichier"> & { lu: string })> {
   const r = await remplirDuChiffrage(supabase, admin, estimateId);
   if ("error" in r) return { error: r.error };
   const compteRendu: Partial<BordereauRempli> = { ...r.rempli };
   delete compteRendu.fichier;
-  return compteRendu as Omit<BordereauRempli, "fichier">;
+  return { ...(compteRendu as Omit<BordereauRempli, "fichier">), lu: r.lu };
+}
+
+/**
+ * La réponse de la route du fichier rempli (src/app/api/estimations/[estimateId]/bordereau/route.ts), sans Next : 401 sans
+ * session, 404 pour un chiffrage introuvable, 400 sans la date du compte rendu (lu), 409 si les prix ont changé depuis, si une
+ * feuille attend sa réponse ou si rien n'est rempli ; sinon le fichier, sous son nom d'origine, ni gardé ni mis en cache.
+ */
+export async function reponseDuBordereau({
+  connecte,
+  supabase,
+  admin,
+  estimateId,
+  lu,
+}: {
+  connecte: boolean;
+  supabase: Client;
+  admin: Client;
+  estimateId: string;
+  lu: string | null;
+}): Promise<Response> {
+  const pasDeCache = { "Cache-Control": "no-store, private", Pragma: "no-cache" };
+  const json = (corps: unknown, status: number) => new Response(JSON.stringify(corps), { status, headers: { ...pasDeCache, "Content-Type": "application/json" } });
+  if (!connecte) return json({ error: "Session expirée : reconnectez-vous." }, 401);
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(estimateId)) return json({ error: "Chiffrage introuvable." }, 404);
+  if (!lu) return json({ error: "Relisez le compte rendu avant de télécharger le bordereau." }, 400);
+  const r = await remplirDuChiffrage(supabase, admin, estimateId, lu);
+  if ("error" in r) return json({ error: r.error }, r.statut);
+  if (!r.rempli.fichier) return json({ error: r.rempli.raison ?? "Rien n'est rempli." }, 409);
+  const nom = r.rempli.nom.replace(/[\\/:*?"<>|\r\n]/g, "-");
+  const xlsm = nom.toLowerCase().endsWith(".xlsm");
+  return new Response(new Uint8Array(r.rempli.fichier), {
+    headers: {
+      ...pasDeCache,
+      "Content-Type": xlsm ? "application/vnd.ms-excel.sheet.macroEnabled.12" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "Content-Disposition": `attachment; filename="bordereau.${xlsm ? "xlsm" : "xlsx"}"; filename*=UTF-8''${encodeURIComponent(nom)}`,
+    },
+  });
+}
+
+/**
+ * Choisir la série à chiffrer (choisirSerie) : la série est relue avec la session (l'équipe), le choix écrit par le serveur,
+ * puis le chiffrage des offres en préparation est lancé. « Série choisie. » seulement si ce qui devait partir est parti.
+ */
+export async function choisirEtChiffrer(
+  supabase: Client,
+  admin: Client,
+  { projectId, serieId, lancer }: { projectId: string; serieId: string; lancer: (p: Lancement) => Promise<unknown> },
+): Promise<{ error?: string; message?: string }> {
+  const { data: serie } = await supabase.from("dossier_series").select("id, project_id").eq("id", serieId).maybeSingle();
+  if (!serie || serie.project_id !== projectId) return { error: "Série introuvable : rechargez la page." };
+  const choix = await choisirLaSerie(admin, projectId, serieId);
+  if (choix.error) return { error: choix.error };
+  const lancement = await chiffrerLesOffres(admin, projectId, lancer).catch(() => null);
+  if (!lancement || lancement.echecs > 0) return { error: "Série choisie, mais le chiffrage n'a pas pu partir : relancez-le depuis la page de l'offre." };
+  const { lances, aLaMain } = lancement;
+  if (lances === 0 && aLaMain.length === 0) return { message: "Série choisie. Aucune offre en préparation n'est à chiffrer pour l'instant." };
+  return {
+    message: [
+      lances > 0 ? `Série choisie : ${lances > 1 ? `${lances} chiffrages lancés` : "le chiffrage est lancé"}.` : "Série choisie.",
+      aLaMain.length > 0 ? `${aLaMain.length} ${aLaMain.length > 1 ? "autres entreprises sont" : "autre entreprise est"} à chiffrer depuis la page de l'offre.` : null,
+    ]
+      .filter(Boolean)
+      .join(" "),
+  };
 }
