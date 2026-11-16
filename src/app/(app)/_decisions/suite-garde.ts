@@ -5,6 +5,8 @@ import type { SuiteLettres } from "@/triage/lettres";
 
 export type SuiteGarde =
   | "offre"
+  | "offre_reecrite"
+  | "reecrite"
   | "lettre_architecte"
   | "lettres_architecte"
   | "sans_destinataire"
@@ -29,6 +31,10 @@ export function texteSuiteGarde(suite: SuiteGarde | null | undefined): string | 
       return "Une lettre par entreprise se prépare, chacune à son nom, mais on ne sait pas encore à qui l'envoyer : il faudra l'indiquer.";
     case "existe":
       return "La lettre existe déjà : elle n'est pas refaite.";
+    case "reecrite":
+      return "La lettre existante n'avait jamais été relue : elle est réécrite avec la nouvelle mise en forme.";
+    case "offre_reecrite":
+      return "L'offre existante n'avait jamais été relue : elle est réécrite avec la nouvelle mise en forme.";
     case "deja_ecrit":
       return "Ces entreprises ont déjà écrit pour ce chantier : aucune nouvelle lettre.";
     case "echec":

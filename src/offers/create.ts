@@ -6,6 +6,7 @@ import { resolveRecipient } from "@/contacts/resolve";
 import { decisionPour, type LigneTri } from "@/triage/decisions-lues";
 import { colonnesDestinataire } from "./canal";
 import { draftOffer, type OfferKind } from "./draft";
+import { jamaisTouchee } from "./reecriture";
 import { ENVOI_EN_COURS, etatEnvoi } from "./texte-envoi";
 
 /** Destinataire proposé : l'adjudicateur pour une offre, l'e-mail connu de l'architecte pour une prise de contact. */
@@ -28,6 +29,12 @@ type DraftOptions = {
    * rédaction, avant l'écriture et juste après (un « Annuler » pendant la rédaction l'arrête : aucune lettre ne reste après coup).
    */
   siGarde?: boolean;
+  /**
+   * Réécriture au « Garder » d'une lettre jamais relue de l'ancienne version (décision du patron du 16.11.2026) : seulement si
+   * elle existe, n'a jamais été touchée (jamaisTouchee) et porte encore la date d'enregistrement lue au geste (updatedAt) ;
+   * l'écriture elle-même ne passe que si cette date n'a pas bougé pendant la rédaction. Sinon rien (skipped).
+   */
+  reecrire?: { updatedAt: string };
 };
 
 /** Le chantier est-il gardé pour cette entreprise (sa décision, sinon celle de tout le chantier) ? Une lecture manquée : non. */
@@ -51,16 +58,18 @@ export async function createDraft(
   projectId: string,
   companyId: string,
   userId: string | null,
-  { onlyNew = false, replaceSent = false, rediger = draftOffer, siGarde = false }: DraftOptions = {},
-): Promise<{ error?: string; skipped?: boolean; id?: string }> {
+  { onlyNew = false, replaceSent = false, rediger = draftOffer, siGarde = false, reecrire }: DraftOptions = {},
+): Promise<{ error?: string; skipped?: boolean; id?: string; reecrite?: boolean }> {
   const { data: existing, error: existingError } = await supabase
     .from("offer_drafts")
-    .select("id, status, channel, recipient_email, sent_at, send_error")
+    .select("*")
     .eq("project_id", projectId)
     .eq("company_id", companyId)
     .maybeSingle();
   if (existingError) return { error: "Lecture du brouillon existant impossible." };
-  if (existing && onlyNew) return { skipped: true };
+  // Réécriture : seulement la lettre lue au geste, jamais touchée depuis ; dans le doute, rien.
+  if (reecrire && (!existing || existing.updated_at !== reecrire.updatedAt || !jamaisTouchee(existing))) return { skipped: true };
+  if (existing && onlyNew && !reecrire) return { skipped: true };
   if (siGarde && !(await gardePourEntreprise(supabase, projectId, companyId))) return { skipped: true };
   if (existing?.send_error === ENVOI_EN_COURS) {
     return { error: etatEnvoi({ ...existing, status: "envoye" }) === "en_cours" ? REFUS_EN_COURS : REFUS_NON_CONFIRME };
@@ -151,15 +160,20 @@ export async function createDraft(
         : { ...ligne, ...destinataire, ...(kind === "prise_de_contact" ? { recipient_civilite: null } : {}) };
       // Remplacement : seulement si l'offre est encore celle lue avant la rédaction (même statut, même date d'envoi, même
       // erreur). Un envoi parti pendant la minute de rédaction (marque posée, ou envoi noté) n'est jamais écrasé.
+      // Réécriture de « Garder » : plus gardé pour l'entreprise (geste annulé pendant la rédaction) : rien n'est réécrit.
+      if (reecrire && siGarde && !(await gardePourEntreprise(supabase, projectId, companyId))) return { skipped: true };
       let remplace = supabase.from("offer_drafts").update(ecrite).eq("id", existing.id).eq("status", existing.status);
+      // Réécriture : seulement si personne n'a touché la lettre pendant la rédaction (même date d'enregistrement).
+      if (reecrire) remplace = remplace.eq("updated_at", existing.updated_at);
       remplace = existing.sent_at === null ? remplace.is("sent_at", null) : remplace.eq("sent_at", existing.sent_at);
       remplace = existing.send_error === null ? remplace.is("send_error", null) : remplace.eq("send_error", existing.send_error);
       const { data: remplacee, error } = await remplace.select("id");
       if (error) return { error: "Enregistrement du brouillon impossible." };
+      if (!remplacee?.length && reecrire) return { skipped: true };
       if (!remplacee?.length) return { error: "Cette offre a changé pendant la rédaction (un envoi est peut-être parti) : rien n'est remplacé. Rechargez la page." };
       // Un brouillon régénéré n'a plus été envoyé : ses relances sont caduques.
       await supabase.from("follow_ups").delete().eq("draft_id", existing.id);
-      return {};
+      return reecrire ? { id: existing.id, reecrite: true } : {};
     }
     // Lettre de « Garder » : plus gardé pour l'entreprise (geste annulé pendant la rédaction) : rien n'est enregistré.
     if (siGarde && !(await gardePourEntreprise(supabase, projectId, companyId))) return { skipped: true };

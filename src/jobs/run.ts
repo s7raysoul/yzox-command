@@ -34,6 +34,12 @@ type Payload = {
    * chantier (jamais un remplacement), et seulement si le chantier est encore gardé pour elle quand la rédaction finit.
    */
   nouveau?: boolean;
+  /**
+   * « draft » lancée par « Garder » pour réécrire une lettre jamais relue de l'ancienne version (lu : sa date d'enregistrement
+   * au geste) : seulement si elle n'a toujours pas été touchée, et si le chantier est encore gardé pour l'entreprise.
+   */
+  reecrire?: boolean;
+  lu?: string;
   /** Collecte lancée par une tâche « daily » : la dernière du lot envoie l'alerte des nouveaux projets. */
   daily?: string;
   /**
@@ -119,6 +125,15 @@ export async function executeJob(
           if (error) throw new Error(error);
           // draftId : la lettre écrite par cette tâche ; « Annuler » ne retire que les lettres ainsi nées d'un « Garder ».
           result = { projectId: payload.projectId, companyId: payload.companyId, ...(skipped ? { skipped: true } : {}), ...(id ? { draftId: id } : {}) };
+          break;
+        }
+        // « Garder » d'une lettre jamais relue de l'ancienne version : réécrite une fois avec la consigne actuelle. Le résultat la
+        // nomme lettreReecrite (jamais draftId : « Annuler » ne retire que les lettres nées d'un « Garder », pas celle-ci).
+        if (payload.reecrire) {
+          const lu = typeof payload.lu === "string" ? payload.lu : "";
+          const { error, skipped, id } = await createDraft(supabase, payload.projectId!, payload.companyId!, job.created_by, { siGarde: true, reecrire: { updatedAt: lu } });
+          if (error) throw new Error(error);
+          result = { projectId: payload.projectId, companyId: payload.companyId, ...(skipped ? { skipped: true } : { reecrite: true, lettreReecrite: id }) };
           break;
         }
         // Bouton « Préparer » ou « Régénérer » : demande explicite, confirmée dans la page pour un message déjà envoyé.

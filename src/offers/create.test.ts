@@ -284,3 +284,74 @@ test("régénérer : le nouveau texte n'est ni « ouvert dans la messagerie », 
   assert.deepEqual(await createDraft(fauxClient(tables), P, C, null, { rediger: r.rediger }), {});
   assert.deepEqual([tables.offer_drafts[0].ouverte_messagerie_le, tables.offer_drafts[0].repris_de_la_carte], [null, []]);
 });
+
+// D3 (décision du patron du 16.11.2026) : au « Garder », une lettre jamais relue de l'ancienne version est réécrite une fois,
+// par le même chemin ; une lettre touchée ne l'est jamais. Fausse rédaction : aucun appel réel.
+const LE = "2026-11-10T06:00:00.123456+00:00";
+const ancienne = (plus: Ligne = {}): Ligne => ({
+  id: "d1",
+  project_id: P,
+  company_id: C,
+  kind: "prise_de_contact",
+  status: "brouillon",
+  sent_at: null,
+  send_error: null,
+  created_at: LE,
+  updated_at: LE,
+  content: { email_body: "[Essai] Ancienne lettre d'un seul bloc" },
+  repris_de_la_carte: [],
+  ...plus,
+});
+
+test("D3 : lettre jamais touchée de l'ancienne version, gardée → réécrite une fois avec la consigne actuelle", async () => {
+  const tables = enquete(true);
+  tables.offer_drafts.push(ancienne());
+  const r = redaction();
+  const res = await createDraft(fauxClient(tables), P, C, null, { siGarde: true, reecrire: { updatedAt: LE }, rediger: r.rediger });
+  assert.deepEqual(res, { id: "d1", reecrite: true });
+  assert.equal(r.appels, 1);
+  assert.deepEqual(tables.offer_drafts[0].content, { questions: ["[Essai] Nouvelle"] });
+});
+
+test("D3 : une lettre touchée n'est jamais réécrite (texte, statut, destinataire, carte, envoi, dépôt…), et rien n'est rédigé", async () => {
+  for (const plus of [
+    { updated_at: "2026-11-10T07:00:00.000000+00:00" },
+    { status: "pret" },
+    { status: "ignore" },
+    { sent_at: "2026-11-10T08:00:00.000Z", status: "envoye" },
+    { send_error: ENVOI_EN_COURS },
+    { depose_le: "2026-11-10T08:00:00.000Z" },
+    { assigned_to: "u1" },
+    { ouverte_messagerie_le: "2026-11-10T08:00:00.000Z" },
+    { repris_de_la_carte: [{ champ: "telephone" }] },
+    { outcome: "pas_joint" },
+    { content: { email_body: "Nouvelle", aide_memoire: { points: [], question: "" } } },
+  ] as Ligne[]) {
+    const tables = enquete(true);
+    tables.offer_drafts.push(ancienne(plus));
+    const avant = structuredClone(tables.offer_drafts);
+    const r = redaction();
+    assert.deepEqual(await createDraft(fauxClient(tables), P, C, null, { siGarde: true, reecrire: { updatedAt: LE }, rediger: r.rediger }), { skipped: true }, JSON.stringify(plus));
+    assert.equal(r.appels, 0);
+    assert.deepEqual(tables.offer_drafts, avant);
+  }
+});
+
+test("D3 : touchée pendant la rédaction (date changée), ou plus gardée : rien n'est réécrit ; aucune lettre : rien n'est créé", async () => {
+  const touchee = enquete(true);
+  touchee.offer_drafts.push(ancienne());
+  const r = redaction(() => (touchee.offer_drafts[0].updated_at = "2026-11-16T09:00:00.000000+00:00"));
+  assert.deepEqual(await createDraft(fauxClient(touchee), P, C, null, { siGarde: true, reecrire: { updatedAt: LE }, rediger: r.rediger }), { skipped: true });
+  assert.deepEqual(touchee.offer_drafts[0].content, { email_body: "[Essai] Ancienne lettre d'un seul bloc" });
+
+  const annule = enquete(true);
+  annule.offer_drafts.push(ancienne());
+  const r2 = redaction(() => (annule.project_company_triage = []));
+  assert.deepEqual(await createDraft(fauxClient(annule), P, C, null, { siGarde: true, reecrire: { updatedAt: LE }, rediger: r2.rediger }), { skipped: true });
+  assert.deepEqual(annule.offer_drafts[0].content, { email_body: "[Essai] Ancienne lettre d'un seul bloc" });
+
+  const vide = enquete(true);
+  const r3 = redaction();
+  assert.deepEqual(await createDraft(fauxClient(vide), P, C, null, { siGarde: true, reecrire: { updatedAt: LE }, rediger: r3.rediger }), { skipped: true });
+  assert.equal(vide.offer_drafts.length, 0);
+});

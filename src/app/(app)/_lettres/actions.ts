@@ -12,6 +12,7 @@ import { lienDeMessagerie, noterOuverteMessagerie } from "@/offers/messagerie";
 import { envoyerRelanceDeLaLettre, relanceDeLaLettre, type EtatRelance } from "@/offers/relancer";
 import { companiesWithMail } from "@/mail/send";
 import { empreinteLettre } from "@/offers/empreinte";
+import { REECRITE, lireReecriture } from "@/offers/reecriture";
 import type { EtatLu } from "@/offers/etat-lu";
 import { corrigerDestinataire, type SaisieDestinataire } from "@/offers/destinataire";
 import { bornesRelance, dateEncorePrevue, relanceDetaillee } from "@/offers/relance";
@@ -202,4 +203,15 @@ export async function lireEtatDeLaLettre(draftId: string): Promise<EtatLu | { er
   const { data } = await supabase.from("offer_drafts").select("status, sent_at, content, recipient_email, channel").eq("id", draftId).maybeSingle();
   if (!data) return { error: "Lettre introuvable." };
   return { statut: data.status, envoyeLe: data.sent_at, empreinte: empreinteLettre(data) };
+}
+
+/**
+ * La lettre a été réécrite au « Garder » avec la nouvelle mise en forme (décision du patron du 16.11.2026) : le texte à dire
+ * (« Réécrite avec la nouvelle mise en forme ») et quand ; null si elle ne l'a jamais été.
+ */
+export async function lireReecritureDeLaLettre(draftId: string): Promise<{ texte: string; le: string } | null | { error: string }> {
+  if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable." };
+  const { supabase } = await requireUser();
+  const r = await lireReecriture(supabase, draftId);
+  return r ? { texte: REECRITE, le: r.le } : null;
 }

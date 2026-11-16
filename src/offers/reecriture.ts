@@ -1,0 +1,69 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/lib/database.types";
+
+// Les lettres jamais relues de l'ancienne version, réécrites au moment du « Garder » (décision du patron du 16.11.2026, « La
+// réécrire à ce moment-là »), sans Next : la règle qui dit qu'une lettre n'a jamais été touchée, à coup sûr ; dans le doute,
+// elle n'est pas réécrite.
+//
+// La date d'enregistrement d'une lettre (updated_at) est reposée par la base à CHAQUE écriture de la ligne (déclencheur
+// offer_drafts_updated_at), quelle qu'elle soit : texte modifié, passage rempli, destinataire corrigé, canal, statut, envoi,
+// dépôt, attribution, carte reportée. Une lettre dont la date d'enregistrement est encore exactement celle de sa création n'a
+// donc jamais été écrite depuis sa rédaction. Le reste ne fait que confirmer (jamais partie, jamais déposée, rien de repris de
+// la carte…), et l'absence de l'aide-mémoire dit qu'elle a été écrite avec l'ancienne consigne : réécrite une fois, elle porte
+// l'aide-mémoire et une nouvelle date, elle ne l'est plus jamais.
+
+/** Ce que la règle lit d'une lettre (les colonnes absentes d'une base plus ancienne comptent comme vides). */
+export type LettreLue = {
+  status: string;
+  created_at: string;
+  updated_at: string;
+  content: unknown;
+  sent_at?: string | null;
+  send_error?: string | null;
+  outcome?: string | null;
+  next_action_on?: string | null;
+  assigned_to?: string | null;
+  contact_id?: string | null;
+  group_member?: boolean | null;
+  depose_le?: string | null;
+  ouverte_messagerie_le?: string | null;
+  repris_de_la_carte?: unknown;
+};
+
+/** Ce que l'écran dit d'une lettre réécrite. */
+export const REECRITE = "Réécrite avec la nouvelle mise en forme";
+
+/**
+ * La lettre n'a jamais été touchée par un humain, et elle est de l'ancienne version : brouillon, date d'enregistrement égale à
+ * la création (exactement, au millionième de seconde), jamais partie, réservée, postée, déposée, ouverte dans la messagerie,
+ * attribuée, liée à un message commun ni suivie, rien de repris de la carte, et écrite sans aide-mémoire (ancienne consigne).
+ */
+export function jamaisTouchee(l: LettreLue): boolean {
+  if (l.status !== "brouillon") return false;
+  if (typeof l.created_at !== "string" || l.created_at === "" || l.updated_at !== l.created_at) return false;
+  const vides = [l.sent_at, l.send_error, l.outcome, l.next_action_on, l.assigned_to, l.contact_id, l.depose_le, l.ouverte_messagerie_le];
+  if (vides.some((v) => v !== null && v !== undefined)) return false;
+  if (l.group_member === true) return false;
+  if (l.repris_de_la_carte !== undefined && l.repris_de_la_carte !== null && !(Array.isArray(l.repris_de_la_carte) && l.repris_de_la_carte.length === 0)) return false;
+  const c = l.content;
+  if (!c || typeof c !== "object" || Array.isArray(c)) return false;
+  return !Object.hasOwn(c, "aide_memoire");
+}
+
+/**
+ * La lettre a-t-elle été réécrite au « Garder » ? La tâche de rédaction qui l'a réécrite la nomme (result.lettreReecrite) :
+ * rend le moment de la dernière réécriture, ou null (jamais réécrite, ou lecture impossible : l'écran ne dit rien).
+ */
+export async function lireReecriture(supabase: SupabaseClient<Database>, draftId: string): Promise<{ le: string } | null> {
+  const { data, error } = await supabase
+    .from("jobs")
+    .select("finished_at, created_at")
+    .eq("type", "draft")
+    .eq("status", "done")
+    .eq("result->>lettreReecrite", draftId)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error || !data) return null;
+  return { le: data.finished_at ?? data.created_at };
+}
