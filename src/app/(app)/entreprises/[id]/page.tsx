@@ -21,8 +21,8 @@ import { pngDataUrl, signerMatches } from "@/quotes/presign";
 import { deleteCompany, updateCompany } from "../actions";
 import { CompanyForm } from "../company-form";
 import { DeleteCompanyButton } from "../delete-button";
+import { EnvoiPanel } from "../envoi-panel";
 import { saveMailSettings } from "../mail-actions";
-import { MailSettingsForm } from "../mail-settings-form";
 import { DocumentsSection } from "./documents-section";
 import { LogoSection } from "./logo-section";
 import { VitrineSection, vitrineChecklist, vitrineProgress } from "./vitrine-section";
@@ -229,37 +229,13 @@ export default async function EditCompanyPage({ params }: { params: Promise<{ id
 
       <LogoSection companyId={company.id} companyName={company.name} hasLogo={Boolean(company.logo_path)} previewUrl={logoUrl} />
 
-      <Panel
-        id="envoi"
-        title="Envoi des e-mails"
-        description={
-          mailSummary
-            ? <>Les offres validées partent de <span className="break-all text-fg-2">{mailSummary.smtp_user}</span> (Infomaniak), avec une copie dans votre boîte.</>
-            : "Pas encore configuré. Les e-mails validés partiront de l'adresse Infomaniak ci-dessous, avec une copie dans votre boîte."
-        }
-        action={
-          mailSummary ? (
-            mailSummary.verified_at ? (
-              <Badge tone="success" dot>
-                Connexion vérifiée
-              </Badge>
-            ) : (
-              <Badge tone="warning" dot>
-                Connexion non vérifiée
-              </Badge>
-            )
-          ) : (
-            <Badge dot>Non configuré</Badge>
-          )
-        }
-      >
-        <MailSettingsForm
-          summary={mailSummary}
-          defaultEmail={company.email}
-          defaultName={company.legal_name ?? company.name}
-          action={saveMailSettings.bind(null, company.id)}
-        />
-      </Panel>
+      <EnvoiPanel
+        admin={admin}
+        summary={mailSummary}
+        defaultEmail={company.email}
+        defaultName={company.legal_name ?? company.name}
+        action={saveMailSettings.bind(null, company.id)}
+      />
 
       <Panel
         title="Supprimer l'entreprise"
