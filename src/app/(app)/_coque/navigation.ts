@@ -40,7 +40,8 @@ export const OUTILS_MENU: readonly EntreeNav[] = [
 /** Sur ordinateur, Chercher ne garde que les outils absents du menu. */
 export const ONGLETS_MENU: readonly EntreeNav[] = ONGLETS.map((o) => (o.href === "/chercher" ? { ...o, aussi: ["/entreprises", "/equipe"] } : o));
 
-export const NOUVEAU_DEVIS = { href: "/devis/nouveau", label: "Nouveau devis", labelLong: "Nouveau devis sur plans" } as const;
+// Lot 5 : le nouveau devis v4 (feuille courte, sans plans obligatoires) ; les plans restent une aide depuis cette page.
+export const NOUVEAU_DEVIS = { href: "/chantiers/devis/nouveau", label: "Nouveau devis", labelLong: "Nouveau devis" } as const;
 
 function sous(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);

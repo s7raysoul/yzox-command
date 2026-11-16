@@ -1,7 +1,8 @@
 "use client";
 
 import { CalendarClock, CalendarDays, FileText, MessageCircle, Phone, X } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
+import { adresseNouveauDevis } from "@/quotes/etat-devis";
 import { useState, useTransition } from "react";
 import { addDays } from "@/documents/status";
 import { Bouton } from "@/kit/bouton";
@@ -60,6 +61,8 @@ export function SaReponse({
 }) {
   const router = useRouter();
   const montrer = useMessage();
+  // Le chantier de la page (/chantiers/<id>) : le nouveau devis lui sera relié.
+  const projetId = useParams<{ id: string }>().id;
   const [choix, setChoix] = useState<Choix | null>(null);
   const [dateRelance, setDateRelance] = useState<string | null>(null);
   const [date, setDate] = useState<string>("");
@@ -112,7 +115,7 @@ export function SaReponse({
     if (choix.code === "visite") {
       enregistrer({ outcome: "visite", next_action_on: date || null, outcome_note: n }, date ? `Visite notée pour le ${jourLong(date)}.` : "Visite notée.");
     } else if (choix.devis) {
-      enregistrer({ outcome: "reponse", next_action_on: null, outcome_note: n }, "Demande de devis notée : le devis sur plans se fait depuis « Nouveau devis ».", "/devis/nouveau");
+      enregistrer({ outcome: "reponse", next_action_on: null, outcome_note: n }, "Demande de devis notée : faites le devis depuis « Voir ».", adresseNouveauDevis({ projet: projetId }));
     } else {
       enregistrer({ outcome: choix.code, next_action_on: null, outcome_note: n }, choix.code === "perdu" ? `Noté : pas intéressé. ${parAppel ? "Le rappel est retiré." : "La relance est retirée."}` : `Réponse notée. ${parAppel ? "Le rappel est retiré." : "La relance est retirée."}`);
     }

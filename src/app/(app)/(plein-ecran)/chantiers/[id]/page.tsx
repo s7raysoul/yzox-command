@@ -1,4 +1,4 @@
-import { adresseDuDevis } from "@/quotes/etat-devis";
+import { adresseDuDevis, adresseNouveauDevis } from "@/quotes/etat-devis";
 import { Building2, CalendarClock, CalendarDays, ExternalLink, FilePlus2, FileText, Hammer, Mail, MapPin, Phone, Send, UserRound, Users } from "lucide-react";
 import { deNom } from "@/lettres/mots";
 import type { Metadata } from "next";
@@ -321,7 +321,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
         ? lettrePartie
           ? { sorte: "ouvrir", libelle: parAppel ? "Noter le rappel" : "Noter sa réponse", href: "#sa-reponse", icone: parAppel ? "appel" : "lettre" }
           : repondu
-            ? { sorte: "ouvrir", libelle: "Faire le devis", href: `/devis/nouveau?projet=${id}`, icone: "devis" }
+            ? { sorte: "ouvrir", libelle: "Faire le devis", href: adresseNouveauDevis({ projet: id, entreprise: suiviLettre?.company_id ?? ligne?.entreprises[0] }), icone: "devis" }
             : action
         : action;
   // La relance d'une lettre se fait sur l'écran de la lettre (étape 9, N6).
@@ -886,7 +886,7 @@ const STATUT_DEVIS = (q: { status: string; sent_at: string | null; accepted_at: 
 /** Les devis sur plans établis depuis ce chantier, et en faire un nouveau. */
 function Devis({ fiche, noms, jour, projectId }: { fiche: Fiche; noms: Map<string, string>; jour: string; projectId: string }) {
   return (
-    <Carte titre="Devis sur plans" compteur={fiche.devis.length || undefined} id="plans" className="scroll-mt-20">
+    <Carte titre="Devis" compteur={fiche.devis.length || undefined} id="plans" className="scroll-mt-20">
       {fiche.devis.map((q) => (
         <Link
           key={q.id}
@@ -901,10 +901,10 @@ function Devis({ fiche, noms, jour, projectId }: { fiche: Fiche; noms: Map<strin
           </span>
         </Link>
       ))}
-      {fiche.devis.length === 0 && <p className="px-[18px] pb-1 text-courant text-encre-2">Un devis se fait à partir des plans publiés ou reçus.</p>}
-      <LienCarte href={`/devis/nouveau?projet=${projectId}`} className="justify-start gap-2">
+      {fiche.devis.length === 0 && <p className="px-[18px] pb-1 text-courant text-encre-2">Aucun devis pour ce chantier. Vous tapez vos postes ; les plans, s&apos;il y en a, sont une aide.</p>}
+      <LienCarte href={adresseNouveauDevis({ projet: projectId })} className="justify-start gap-2">
         <FilePlus2 aria-hidden className="size-5 stroke-2" />
-        Nouveau devis sur plans
+        Nouveau devis
       </LienCarte>
     </Carte>
   );
