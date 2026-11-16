@@ -21,11 +21,14 @@ function qui(l: LigneDevis) {
   return l.client ?? l.lieu ?? l.titre;
 }
 
-/** Sous le titre : pour un seul devis, son état et d'où il est ; pour plusieurs, leurs clients. */
+/**
+ * Sous le titre : pour un seul devis, d'où il est puis ce qui le retient, dans l'ordre des lignes de Chantiers › Devis (lieu,
+ * entreprise, état ; maquette écran 1) ; pour plusieurs, leurs clients.
+ */
 function detail(lignes: readonly LigneDevis[], jour: string, noms: (ids: string[]) => string) {
   if (lignes.length === 1) {
     const l = lignes[0];
-    return [etatLigneDevis(l, jour).texte, l.lieu && l.client ? l.lieu : null, `n° ${l.number}`, noms([l.companyId])].filter(Boolean).join(" · ");
+    return [l.lieu && l.client ? l.lieu : null, noms([l.companyId]), etatLigneDevis(l, jour).texte].filter(Boolean).join(" · ");
   }
   const qui_ = [...new Set(lignes.map(qui))];
   return `${qui_.slice(0, 3).join(", ")}${qui_.length > 3 ? "…" : ""}`;
@@ -84,7 +87,6 @@ export function CarteVosDevis({ devis, jour, noms }: { devis: DevisParEtat | nul
         pastille={<Layers2 />}
         titre="Tous vos devis"
         sousTitre={`${enCours.length} en cours · ${nombres.signe} ${nombres.signe > 1 ? "signés" : "signé"} · ${nombres.perdu} ${nombres.perdu > 1 ? "perdus" : "perdu"}`}
-        chiffre={enCours.length}
         href={LISTE}
         fleche
       />
