@@ -15,7 +15,8 @@ import { Pastille } from "@/kit/pastille";
 import { deNom } from "@/lettres/mots";
 import { formatChf } from "@/offers/outcomes";
 import { FACONS_DEPOT, gesteBordereau, texteFacon, texteReste } from "@/offres/bordereau";
-import { texteAChiffrer, texteSerie } from "@/offres/bordereau-ecran";
+import { boutonDepot, texteAChiffrer, texteSerie } from "@/offres/bordereau-ecran";
+import { useBordereauTelecharge } from "@/offres/telechargement-local";
 import { formulaireCorrection } from "@/lettres/correction";
 import { shortDate } from "@/lib/format";
 import { markDraftSent, saveDraft, sendDraftFromList } from "@/app/(app)/(coque)/projets/[id]/offre/actions";
@@ -383,13 +384,21 @@ export function EcranOffre({
   );
 }
 
+/** Le bordereau de l'adjudicateur peut être rempli d'ici (« Remplir le bordereau de l'adjudicateur ») ; l'état dit par la base. */
+function bordereauARemplir(d: DonneesOffre) {
+  return d.bordereau?.statut === "done" && (d.bordereauEtat === "chiffre" || (d.bordereauEtat === "dernier_echec" && Boolean(d.bordereauRaison?.trim())));
+}
+
 function BoutonDepot({ d, onClick }: { d: DonneesOffre; onClick: () => void }) {
   const reste = d.reste ? texteReste(d.reste.prix, d.reste.pieces, d.trous.length) : null;
+  // Un seul bouton principal à la fois (étape 14, point 7) : « J'ai déposé l'offre » ne l'est qu'une fois le bordereau
+  // téléchargé (ou quand il n'y a rien à remplir) ; avant, c'est « Remplir le bordereau ».
+  const telecharge = useBordereauTelecharge(d.bordereau?.id ?? null);
+  const b = boutonDepot({ depose: Boolean(d.depot), bordereauARemplir: bordereauARemplir(d), telecharge: Boolean(telecharge) });
   return (
     <div className="flex w-full flex-col items-stretch gap-1">
-      {/* Toujours le bouton plein (D7) : il dit ce qui reste dessous, sans avoir l'air désactivé. */}
-      <Bouton large variante={d.depot ? "secondaire" : "principal"} icone={Check} onClick={onClick}>
-        {d.depot ? "Corriger le dépôt" : "Offre déposée"}
+      <Bouton large variante={b.principal ? "principal" : "secondaire"} icone={Check} onClick={onClick}>
+        {b.texte}
       </Bouton>
       {!d.depot && <p className="text-center text-second text-encre-2">{reste ? `Encore ${reste}. Quand vous l'avez remise, dites-le ici.` : "Quand vous l'avez remise, dites-le ici."}</p>}
     </div>
@@ -474,7 +483,7 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
   // qu'il s'est arrêté (ou qu'il faut le refaire sur la série retenue) ; « Choisir la série » quand il y en a plusieurs ;
   // « Remplir le bordereau de l'adjudicateur » quand il se remplit (l'écran « Voici où iront vos prix »).
   const relancer = relanceSeule || (!fige && (dernierEchec || b?.etat === "bloque" || b?.etat === "erreur"));
-  const remplir = b?.statut === "done" && (d.bordereauEtat === "chiffre" || dernierEchec);
+  const remplir = bordereauARemplir(d);
   return (
     <Carte
       id="bordereau"

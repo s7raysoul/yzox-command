@@ -33,3 +33,11 @@ test("étape 14 (5, 6) : la barre des prix tapés, et la ligne qui mène aux pos
   assert.equal(texteAChiffrer(1), "1 poste à chiffrer");
   assert.equal(texteAChiffrer(0), null);
 });
+
+test("étape 14 (7) : un seul bouton principal ; « J'ai déposé l'offre » secondaire tant que le bordereau n'est pas téléchargé", async () => {
+  const { boutonDepot } = await import("./bordereau-ecran");
+  assert.deepEqual(boutonDepot({ depose: false, bordereauARemplir: true, telecharge: false }), { texte: "J'ai déposé l'offre", principal: false });
+  assert.deepEqual(boutonDepot({ depose: false, bordereauARemplir: true, telecharge: true }), { texte: "J'ai déposé l'offre", principal: true });
+  assert.deepEqual(boutonDepot({ depose: false, bordereauARemplir: false, telecharge: false }), { texte: "J'ai déposé l'offre", principal: true });
+  assert.deepEqual(boutonDepot({ depose: true, bordereauARemplir: true, telecharge: true }), { texte: "Corriger le dépôt", principal: false });
+});

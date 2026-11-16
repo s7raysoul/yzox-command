@@ -62,3 +62,12 @@ export function texteAEnregistrer(n: number): string {
 export function texteAChiffrer(n: number): string | null {
   return n <= 0 ? null : `${n} ${n > 1 ? "postes" : "poste"} à chiffrer`;
 }
+
+/**
+ * Le bouton du dépôt de l'offre (étape 14, point 7) : un seul bouton principal à la fois. Tant que le bordereau est à remplir
+ * et pas encore téléchargé, c'est « Remplir le bordereau » le principal, et « J'ai déposé l'offre » est secondaire.
+ */
+export function boutonDepot(o: { depose: boolean; bordereauARemplir: boolean; telecharge: boolean }): { texte: string; principal: boolean } {
+  if (o.depose) return { texte: "Corriger le dépôt", principal: false };
+  return { texte: "J'ai déposé l'offre", principal: !(o.bordereauARemplir && !o.telecharge) };
+}
