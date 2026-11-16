@@ -421,3 +421,29 @@ test("carte complète et lettre au format réel de l'IA (« [Nom du signataire] 
 
 const crochetsDe = (t: string) => passagesACompleter(t).map((m) => m.jeton);
 
+
+test("rel6 : les onze phrases d'un tiers (relecture du 16.11.2026) restent à compléter avec la liste fermée", () => {
+  const t = (champ: "localite" | "email" | "telephone", avant: string) => champCarteDuTrou({ champ_fiche: champ, zone: "corps" }, avant, ["Essai Carrelages"]);
+  for (const [champ, avant] of [
+    ["localite", "Votre fournisseur actuel, établi à "],
+    ["localite", "Notre partenaire carreleur, installé à "],
+    ["localite", "Le sous-traitant retenu, basé à "],
+    ["localite", "Notre bureau d'études partenaire, situé à "],
+    ["localite", "Votre gérant, M. Favre, est basé à "],
+    ["localite", "Notre entreprise a visité votre villa à "],
+    ["email", "Pourriez-vous nous communiquer votre e-mail : "],
+    ["telephone", "Pour toute question : l'architecte au "],
+    ["telephone", "Pour toute question concernant votre dossier, votre notaire au "],
+  ] as const) {
+    assert.equal(t(champ, avant), null, avant);
+  }
+});
+
+// « nous joindre au » et « nous appeler au » sont dans la liste fermée de la base (20261116190000) : la base relie ces deux
+// phrases au téléphone, et le code la suit sans rien ajouter. Elles restent à vérifier : elles attendent la règle resserrée de
+// la base (sujet de la phrase), pas une règle de plus ici.
+test("rel6 : « Votre voisin souhaite nous joindre au », « Votre locataire peut nous appeler au » restent à compléter", { todo: "règle resserrée de la base attendue" }, () => {
+  const t = (avant: string) => champCarteDuTrou({ champ_fiche: "telephone", zone: "corps" }, avant);
+  assert.equal(t("Votre voisin souhaite nous joindre au "), null);
+  assert.equal(t("Votre locataire peut nous appeler au "), null);
+});
