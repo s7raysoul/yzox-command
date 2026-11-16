@@ -16,7 +16,7 @@ begin
     and not has_function_privilege('anon', 'public.tri_a_trier(uuid, uuid)', 'execute'), 'tri_a_trier : l''équipe';
   assert not has_table_privilege('authenticated', 'public.triage_ecarts_en_bloc', 'insert')
     and not has_table_privilege('anon', 'public.triage_ecarts_en_bloc', 'select'), 'journal : lecture de l''équipe seulement';
-  assert pg_get_functiondef('public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text)'::regprocedure)
+  assert pg_get_functiondef('public.chantiers_page(uuid[], text, integer, integer, integer, text, boolean, timestamptz, text, text[], text, text)'::regprocedure)
     !~ 'Accordé', 'chantiers_page : plus de copie de la règle';
 end;
 $$;
