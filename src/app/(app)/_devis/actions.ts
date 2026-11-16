@@ -7,6 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID_RE } from "@/lib/validation";
 import { copierDevis } from "@/quotes/copie";
 import { avecPrix, corrigerLesPostes, enOption, sansLePoste } from "@/quotes/postes";
+import { lirePrixDeLEntreprise, meilleursPrix, type PrixPropose } from "@/quotes/propositions-prix";
 import { abandonQuoteSend, confirmQuoteSent, resendQuote } from "@/quotes/send";
 import { resolveQuoteSite } from "@/quotes/site";
 import { creerDevisVide, type DevisVide } from "@/quotes/vide";
@@ -118,4 +119,14 @@ export async function creerUnDevisVide(input: DevisVide): Promise<ResultatDevis 
   rafraichir(r.companyId, r.quoteId);
   if (r.projectId) revalidatePath(`/chantiers/${r.projectId}`);
   return { message: "Devis créé : ajoutez ses postes.", quoteId: r.quoteId, companyId: r.companyId };
+}
+
+/**
+ * Prix de la bibliothèque de l'entreprise proposés pendant la frappe d'une désignation : quelques articles (8 par défaut,
+ * 20 au plus) avec désignation, unité et prix. Lecture seule : la bibliothèque n'est jamais écrite.
+ */
+export async function proposerDesPrix(companyId: string, texte: string, limite = 8): Promise<{ prix: PrixPropose[] }> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(String(companyId)) || typeof texte !== "string" || texte.trim().length < 2) return { prix: [] };
+  return { prix: meilleursPrix(await lirePrixDeLEntreprise(supabase, companyId), texte.slice(0, 200), limite) };
 }
