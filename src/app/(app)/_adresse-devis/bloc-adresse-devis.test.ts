@@ -141,3 +141,14 @@ test("page d'une entreprise, « Ce que voient vos clients » : un renvoi vers l'
   assert.match(lien, new RegExp(`href="/carte-entreprise/${ID}#adresse-des-devis"`));
   assert.ok(page.includes("Branché : vos liens partent avec devis.fs-carrelage.ch."));
 });
+
+test("« Voir comme le client » : la bande de l'équipe dit par quoi commencera le lien, l'espace du client ne change pas", async () => {
+  const { readFileSync } = await import("node:fs");
+  const page = readFileSync("src/app/apercu/devis/[quoteId]/page.tsx", "utf8");
+  assert.match(page, /const debutDuLien = await debutDesLiensClient\(companyId\);/);
+  const bande = page.slice(page.indexOf("Aperçu : votre client verra cette page"), page.indexOf("<ClientSpace"));
+  assert.ok(bande.includes("Son lien commencera par"));
+  assert.ok(bande.includes("{debutDuLien}"));
+  // L'espace du client reçoit exactement les mêmes choses qu'avant.
+  assert.match(page, /<ClientSpace view=\{view\} token=\{`apercu-\$\{quoteId\}`\} mode="apercu" pdfHref=\{`\/api\/devis\/\$\{quoteId\}\/pdf\?apercu=1`\} \/>/);
+});
