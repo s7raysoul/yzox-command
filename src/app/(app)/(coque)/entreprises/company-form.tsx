@@ -1,40 +1,74 @@
 "use client";
 
-import { Check, ChevronDown, MapPin } from "lucide-react";
+import { ChevronRight, IdCard, MapPin } from "lucide-react";
+import Link from "next/link";
 import { startTransition, useActionState, useState } from "react";
-import { Button, ButtonLink } from "@/components/ui/button";
-import { cn } from "@/components/ui/cn";
-import { Field, FormMessage, checkClass, inputClass, textareaClass } from "@/components/ui/field";
-import { Notice } from "@/components/ui/notice";
+import { Bouton } from "@/kit/bouton";
+import { Champ, ZoneTexte } from "@/kit/champ";
+import { Repli } from "@/kit/repli";
 import type { Tables } from "@/lib/database.types";
 import { AIDE_FAUX_PLAFONDS, autresMetiers, avertissementFauxPlafonds } from "@/companies/metiers";
 import { CANTONS, CFC_GROUPS, PROJECT_SIZES } from "@/lib/referentiels";
+import { Avis } from "@/app/(app)/_outils/avis";
+import { CaseLigne, CasePastille, Legende } from "@/app/(app)/_outils/champs";
+import { PetitRepli } from "@/app/(app)/_outils/petit-repli";
 import type { CompanyFormState } from "./actions";
+import { LOCALITE_A_L_OUVERTURE } from "./fiche-formulaire";
+import { useReserveBarre } from "@/app/(app)/_outils/reserve-barre";
 
 type Company = Tables<"companies">;
 
-// Case à cocher en pastille : surlignée en bleu quand elle est cochée, 40 px de haut au doigt.
-const chipClass =
-  "inline-flex min-h-10 cursor-pointer items-center gap-2.5 rounded-control border border-line-strong bg-surface px-3 py-2 text-left text-small text-fg-2 transition-colors select-none hover:border-faint hover:bg-surface-2 has-checked:border-accent has-checked:bg-accent-soft has-checked:text-fg";
-
-const legendClass = "mb-2 text-small font-medium text-fg-2";
-
-/** Fiche d'une entreprise (création et modification) : sections titrées, bouton d'enregistrement toujours visible en bas. */
-export function CompanyForm({
-  company,
-  action,
-  submitLabel,
-}: {
+/**
+ * Fiche d'une entreprise (lot 7b), création et modification : un seul formulaire (une seule action, updateCompany ou
+ * createCompany, telles quelles), rangé en blocs repliés dans l'ordre de ce qui sert le plus : métiers, zone, chantiers visés,
+ * présentation, lettres, renseignements administratifs, réglages des devis. « Enregistrer » reste collé en bas de l'écran.
+ * Les ancres (#metiers, #zone, #administratif…) ouvrent leur bloc (OuvrirAncre, posé par la page).
+ */
+type CompanyFormProps = {
   company?: Company;
   action: (state: CompanyFormState, formData: FormData) => Promise<CompanyFormState>;
   submitLabel: string;
-}) {
+  /** La carte de l'entreprise (fiche existante) : ses coordonnées se changent là, un lien y mène. */
+  carteHref?: string;
+  /** Ce qui manque à la carte, en mots (« l'adresse et le téléphone »), ou null quand elle est complète. */
+  carteManque?: string | null;
+  /** Création : « Annuler » quitte vers cette adresse (rien n'est encore enregistré). */
+  annulerHref?: string;
+};
+
+export function CompanyForm(props: CompanyFormProps) {
+  // « Annuler les changements » : le formulaire repart de zéro (nouvelle clé) avec ce qui est enregistré, cases, compteur des
+  // métiers, blocs repliés et message d'erreur compris. Rien n'est envoyé.
+  const [cle, setCle] = useState(0);
+  return <FormulaireFiche key={cle} {...props} annule={cle > 0} onAnnuler={() => setCle((k) => k + 1)} />;
+}
+
+function FormulaireFiche({
+  company,
+  action,
+  submitLabel,
+  carteHref,
+  carteManque,
+  annulerHref = "/entreprises",
+  annule,
+  onAnnuler,
+}: CompanyFormProps & { annule: boolean; onAnnuler: () => void }) {
   const [state, formAction, pending] = useActionState(action, {});
+  // Quelque chose a changé depuis l'ouverture (ou la dernière annulation) : « Annuler les changements » devient possible.
+  const [modifie, setModifie] = useState(false);
+  // La barre réserve sa hauteur : « Fiche enregistrée » et les autres messages se posent au-dessus d'elle, jamais dessus.
+  const barre = useReserveBarre<HTMLDivElement>();
+  const creation = !company;
   const cantons = company?.cantons ?? CANTONS.map((c) => c.code);
   const sizes = company?.project_sizes ?? PROJECT_SIZES.map((s) => s.code);
-  // Métiers cochés, suivis pour l'avertissement des faux-plafonds (les cases restent non contrôlées).
+  // Métiers cochés, suivis pour le nombre du bloc et l'avertissement des faux-plafonds (les cases restent non contrôlées).
   const [metiers, setMetiers] = useState<string[]>(company?.cfc_codes ?? []);
   const avertissement = avertissementFauxPlafonds(metiers);
+  const autres = autresMetiers(company?.cfc_codes);
+  const basculerMetier = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const { checked, value } = e.currentTarget;
+    setMetiers((prev) => (checked ? [...prev, value] : prev.filter((c) => c !== value)));
+  };
 
   return (
     <form
@@ -45,288 +79,261 @@ export function CompanyForm({
         const formData = new FormData(e.currentTarget);
         startTransition(() => formAction(formData));
       }}
-      className="min-w-0 divide-y divide-line rounded-panel border border-line bg-surface"
+      onChange={() => setModifie(true)}
+      className="flex min-w-0 flex-col gap-3"
     >
-      <FormSection id="identite" title="Identité" description="Le nom de l'entreprise (obligatoire) et ce qu'elle fait.">
-        <Field label="Nom de l'entreprise">
-          <input name="name" required defaultValue={company?.name} className={inputClass} />
-        </Field>
-        <Field label="Activités" hint="Décrivez ce que fait l'entreprise : l'IA s'en sert pour juger si un projet la concerne.">
-          <textarea name="activity_description" rows={3} defaultValue={company?.activity_description ?? ""} className={textareaClass} />
-        </Field>
-        <CheckRow name="is_active" defaultChecked={company?.is_active ?? true} label="Entreprise active" hint="Elle reçoit des projets." />
-      </FormSection>
+      {/* Les coordonnées (raison sociale, adresse, téléphone, e-mail, qui signe) sont sur la carte de l'entreprise : la fiche ne
+          les envoie pas, et son enregistrement ne les écrit jamais (ficheSansLaCarte). À la création, il n'y a pas encore de carte :
+          elles sont dans le bloc « Coordonnées pour les lettres ». */}
+      {creation && (
+        <Repli id="identite" titre="Nom et activité" ouvert>
+          <div className="space-y-4 px-[18px] pb-2">
+            <Champ label="Nom de l'entreprise" name="name" required autoComplete="off" />
+            <ZoneTexte label="Ce qu'elle fait" name="activity_description" rows={3} aide="L'IA s'en sert pour juger si un chantier la concerne." />
+          </div>
+        </Repli>
+      )}
 
-      <FormSection id="metiers" title="Métiers" description="Cochez les travaux que l'entreprise réalise (codes CFC). Les projets sont triés selon ces métiers.">
-        {CFC_GROUPS.map((group) => (
-          <fieldset key={group.label} className="min-w-0">
-            <legend className={legendClass}>{group.label}</legend>
-            <div className="flex flex-wrap gap-2">
-              {group.codes.map((cfc) => (
-                <label key={cfc.code} className={cn(chipClass, "group")}>
-                  <input
-                    type="checkbox"
+      <Repli id="metiers" titre="Métiers" apercu={metiers.length ? `${metiers.length} coché${metiers.length > 1 ? "s" : ""}` : "aucun"} ouvert={creation}>
+        <div className="space-y-5 px-[18px] pb-2">
+          <p className="text-second text-encre-2">Cochez les travaux que l&apos;entreprise fait : les chantiers sont triés d&apos;après eux.</p>
+          {CFC_GROUPS.map((group) => (
+            <fieldset key={group.label} className="min-w-0">
+              <Legende>{group.label}</Legende>
+              <div className="flex flex-wrap gap-2">
+                {group.codes.map((cfc) => (
+                  <CasePastille
+                    key={cfc.code}
                     name="cfc_codes"
                     value={cfc.code}
                     defaultChecked={company?.cfc_codes.includes(cfc.code)}
-                    onChange={(e) => {
-                      const { checked, value } = e.currentTarget;
-                      setMetiers((prev) => (checked ? [...prev, value] : prev.filter((c) => c !== value)));
-                    }}
-                    className={checkClass}
+                    onChange={basculerMetier}
+                    label={cfc.label}
+                    detail={cfc.code}
                   />
-                  <span>
-                    <span className="mr-1.5 text-muted tabular-nums group-has-checked:text-fg-2">{cfc.code}</span>
-                    {cfc.label}
-                  </span>
-                </label>
-              ))}
-            </div>
-            {group.codes.some((c) => c.code === "283") && (
-              <div className="mt-2 space-y-2">
-                <p className="text-small text-muted">{AIDE_FAUX_PLAFONDS}</p>
-                {avertissement && <Notice tone="warning">{avertissement}</Notice>}
+                ))}
               </div>
-            )}
-          </fieldset>
-        ))}
-        {autresMetiers(company?.cfc_codes).length > 0 && (
+              {group.codes.some((c) => c.code === "283") && (
+                <div className="mt-2.5 space-y-2">
+                  <p className="px-1 text-second text-encre-2">{AIDE_FAUX_PLAFONDS}</p>
+                  {avertissement && <Avis ton="attention">{avertissement}</Avis>}
+                </div>
+              )}
+            </fieldset>
+          ))}
+          {autres.length > 0 && (
+            <fieldset className="min-w-0">
+              <Legende>Autres métiers de la fiche</Legende>
+              <div className="flex flex-wrap gap-2">
+                {autres.map((code) => (
+                  <CasePastille key={code} name="cfc_codes" value={code} defaultChecked onChange={basculerMetier} label="Autre métier" detail={code} />
+                ))}
+              </div>
+            </fieldset>
+          )}
+        </div>
+      </Repli>
+
+      <Repli id="zone" titre="Où elle travaille" apercu={cantons.length === CANTONS.length ? "4 cantons" : cantons.join(", ")} ouvert={creation}>
+        <div className="space-y-4 px-[18px] pb-2">
           <fieldset className="min-w-0">
-            <legend className={legendClass}>Autres métiers de la fiche</legend>
+            <Legende>Cantons (au moins un)</Legende>
             <div className="flex flex-wrap gap-2">
-              {autresMetiers(company?.cfc_codes).map((code) => (
-                <label key={code} className={cn(chipClass, "group")}>
-                  <input type="checkbox" name="cfc_codes" value={code} defaultChecked className={checkClass} />
-                  <span>
-                    Autre métier : <span className="tabular-nums">{code}</span>
-                  </span>
-                </label>
+              {CANTONS.map((c) => (
+                <CasePastille key={c.code} name="cantons" value={c.code} defaultChecked={cantons.includes(c.code)} label={c.label} />
               ))}
             </div>
           </fieldset>
-        )}
-      </FormSection>
-
-      <FormSection id="zone" title="Zone d'intervention" description="Les cantons couverts (au moins un), le rayon autour de la localité de base et les communes à privilégier.">
-        <fieldset className="min-w-0">
-          <legend className={legendClass}>Cantons</legend>
-          <div className="flex flex-wrap gap-2">
-            {CANTONS.map((c) => (
-              <label key={c.code} className={chipClass}>
-                <input type="checkbox" name="cantons" value={c.code} defaultChecked={cantons.includes(c.code)} className={checkClass} />
-                {c.label}
-              </label>
-            ))}
-          </div>
-        </fieldset>
-        <div className="grid gap-5 sm:grid-cols-2">
-          <Field label="Localité de base" hint="Commune ou NPA suisse (ex. « Bulle » ou « 1630 ») : point de départ du rayon.">
-            <input name="base_locality" defaultValue={company?.base_locality ?? ""} className={inputClass} />
-          </Field>
-          <Field label="Rayon d'intervention (km)" hint="À vol d'oiseau depuis la localité de base. Laissez vide pour tout le canton.">
-            <input name="radius_km" type="number" min={1} inputMode="numeric" defaultValue={company?.radius_km ?? ""} className={inputClass} />
-          </Field>
+          {/* Repère, pas une valeur à écrire : la localité à l'ouverture. L'enregistrement ne l'écrit que si elle a changé ici
+              (une localité remplie entre-temps par la carte n'est jamais remise à vide). */}
+          {company && <input type="hidden" name={LOCALITE_A_L_OUVERTURE} value={company.base_locality ?? ""} />}
+          <Champ label="Localité de base" name="base_locality" defaultValue={company?.base_locality ?? ""} autoComplete="off" aide="Commune ou numéro postal («&#160;Bulle&#160;» ou «&#160;1630&#160;») : le rayon part d'ici." />
+          <Champ
+            label="Rayon autour de la localité (km)"
+            name="radius_km"
+            type="number"
+            min={1}
+            inputMode="numeric"
+            defaultValue={company?.radius_km ?? ""}
+            aide="À vol d'oiseau. Vide : tout le canton."
+          />
+          <BasePosition company={company} />
+          <ZoneTexte
+            label="Communes à mettre en tête"
+            name="communes"
+            rows={2}
+            defaultValue={company?.communes.join(", ") ?? ""}
+            aide="Séparées par des virgules. Leurs chantiers passent en premier."
+            className="[&_textarea]:min-h-20"
+          />
+          <PetitRepli titre="Comment la zone trie les chantiers">
+            <p className="mt-1 max-w-[68ch] px-1 text-second text-encre-2">
+              Un chantier au-delà du rayon n&apos;est pas proposé à l&apos;entreprise : ni dans les chantiers à trier, ni sur la carte, ni dans le
+              récapitulatif, ni dans les lettres préparées d&apos;avance. Un appel d&apos;offres sans position reste proposé. Les communes en tête
+              passent en premier dans les chantiers et les lettres.
+            </p>
+          </PetitRepli>
         </div>
-        <BasePosition company={company} />
-        <Field label="Communes prioritaires" optional hint="Séparées par des virgules. Leurs projets passent en tête de liste.">
-          <textarea name="communes" rows={2} defaultValue={company?.communes.join(", ") ?? ""} className={textareaClass} />
-        </Field>
-        <details className="group">
-          <summary className="inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 rounded-control text-small font-medium text-fg-2 hover:text-fg [&::-webkit-details-marker]:hidden">
-            Comment la zone filtre les projets
-            <ChevronDown className="size-4 transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden />
-          </summary>
-          <p className="mt-1 max-w-[68ch] text-small text-muted">
-            Les projets situés au-delà du rayon sont retirés des projets pertinents, de la carte, du récapitulatif et des brouillons automatiques ; les
-            projets sans position (appels d&apos;offres simap) restent proposés. Les communes prioritaires passent en premier dans la liste des projets
-            et les brouillons automatiques.
+      </Repli>
+
+      <Repli id="chantiers" titre="Chantiers qui l'intéressent">
+        <div className="space-y-3 px-[18px] pb-2">
+          <fieldset className="min-w-0">
+            <Legende>Taille des chantiers</Legende>
+            <div className="flex flex-wrap gap-2">
+              {PROJECT_SIZES.map((s) => (
+                <CasePastille key={s.code} name="project_sizes" value={s.code} defaultChecked={sizes.includes(s.code)} label={s.label} />
+              ))}
+            </div>
+          </fieldset>
+          <CaseLigne name="wants_public_tenders" defaultChecked={company?.wants_public_tenders ?? true} label="Marchés publics" aide="Les appels d'offres publiés sur simap.ch." />
+        </div>
+      </Repli>
+
+      {!creation && (
+        <Repli id="identite" titre="Nom et activité">
+          <div className="space-y-4 px-[18px] pb-2">
+            <Champ label="Nom de l'entreprise" name="name" required defaultValue={company.name} autoComplete="off" />
+            <ZoneTexte label="Ce qu'elle fait" name="activity_description" rows={3} defaultValue={company.activity_description ?? ""} aide="L'IA s'en sert pour juger si un chantier la concerne." />
+            <CaseLigne name="is_active" defaultChecked={company.is_active} label="Entreprise active" aide="Décochée, elle ne reçoit plus de chantiers." />
+          </div>
+        </Repli>
+      )}
+      {creation && <input type="hidden" name="is_active" value="on" />}
+
+      {creation && (
+        <Repli id="coordonnees" titre="Coordonnées pour les lettres">
+          <div className="space-y-4 px-[18px] pb-2">
+            <p className="text-second text-encre-2">Elles signent les lettres et les offres. Vous pourrez les compléter plus tard sur la carte de l&apos;entreprise.</p>
+            <Champ label="Raison sociale" name="legal_name" autoComplete="off" aide="Par exemple « MS Charpente et Couverture Sàrl »." />
+            <ZoneTexte label="Adresse" name="address" rows={2} autoComplete="off" aide="La rue, puis le numéro postal et la localité." className="[&_textarea]:min-h-20" />
+            <Champ label="Téléphone" name="phone" type="tel" autoComplete="off" />
+            <Champ label="E-mail" name="email" type="email" inputMode="email" autoComplete="off" />
+            <Champ label="Qui signe" name="signatory_name" autoComplete="off" />
+            <Champ label="Sa fonction" name="signatory_role" autoComplete="off" />
+          </div>
+        </Repli>
+      )}
+
+      <Repli id="lettres" titre="Ce que reprennent les lettres">
+        <div className="space-y-4 px-[18px] pb-2">
+          <ZoneTexte label="Présentation" name="presentation" rows={3} defaultValue={company?.presentation ?? ""} aide="Quelques phrases que l'IA reprend dans les lettres." />
+          <ZoneTexte label="Chantiers à citer" name="reference_projects" rows={3} defaultValue={company?.reference_projects ?? ""} aide="Des chantiers faits, cités dans les offres." />
+          <ZoneTexte label="Modèle de lettre" name="letter_template" rows={6} defaultValue={company?.letter_template ?? ""} aide="La base que l'IA adapte à chaque chantier." />
+          <ZoneTexte label="Signature écrite" name="signature" rows={3} defaultValue={company?.signature ?? ""} aide="Vide : la signature est faite du signataire de la carte, de sa fonction, de la raison sociale, du téléphone et du site." />
+        </div>
+      </Repli>
+
+      <Repli id="administratif" titre="Renseignements administratifs">
+        <div className="space-y-4 px-[18px] pb-2">
+          {/* Les liens « compléter la fiche » des autres écrans (#administratif) visent aussi ce que porte la carte : elle vient en
+              premier, avec ce qui y manque, pour qu'on la trouve tout de suite. */}
+          {carteHref && (
+            <Link
+              href={carteHref}
+              data-vers-carte
+              className="-mx-1 flex min-h-14 items-center gap-3 rounded-champ bg-carte-2 px-3.5 py-2.5 text-courant hover:bg-filet"
+            >
+              <IdCard aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
+              <span className="min-w-0 flex-1">
+                <span className="block font-bold">Carte de l&apos;entreprise</span>
+                <span className="block text-second text-encre-2">
+                  {carteManque ? `Il manque ${carteManque}.` : "La raison sociale, l'adresse, le téléphone, l'e-mail et qui signe."}
+                </span>
+              </span>
+              <ChevronRight aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
+            </Link>
+          )}
+          <p className="text-second text-encre-2">
+            {carteHref
+              ? "La raison sociale, l'adresse, le téléphone, l'e-mail et qui signe se changent sur la carte. Le reste, ici : repris dans les offres, les devis et les dossiers d'appel d'offres."
+              : "Repris dans les offres, les devis et les dossiers d'appel d'offres."}
           </p>
-        </details>
-      </FormSection>
-
-      <FormSection id="chantiers" title="Chantiers visés" description="La taille des chantiers qui intéressent l'entreprise et les marchés publics.">
-        <fieldset className="min-w-0">
-          <legend className={legendClass}>Taille des chantiers</legend>
-          <div className="flex flex-wrap gap-2">
-            {PROJECT_SIZES.map((s) => (
-              <label key={s.code} className={chipClass}>
-                <input type="checkbox" name="project_sizes" value={s.code} defaultChecked={sizes.includes(s.code)} className={checkClass} />
-                {s.label}
-              </label>
-            ))}
+          <Champ label="Numéro IDE" name="uid_number" defaultValue={company?.uid_number ?? ""} autoComplete="off" aide="Comme CHE-123.456.789." />
+          <Champ label="Site web" name="website" defaultValue={company?.website ?? ""} inputMode="url" autoComplete="off" />
+          <Champ label="Interlocuteur pour les offres" name="contact_name" defaultValue={company?.contact_name ?? ""} autoComplete="off" />
+          <Champ label="Assurance responsabilité civile" name="insurance_rc" defaultValue={company?.insurance_rc ?? ""} autoComplete="off" aide="L'assureur et le montant couvert." />
+          <div className="grid grid-cols-2 gap-3">
+            <Champ label="Personnes employées" name="employees_count" type="number" min={0} inputMode="numeric" defaultValue={company?.employees_count ?? ""} />
+            <Champ label="Fondée en" name="founded_year" type="number" min={1800} max={2100} inputMode="numeric" defaultValue={company?.founded_year ?? ""} />
           </div>
-        </fieldset>
-        <CheckRow
-          name="wants_public_tenders"
-          defaultChecked={company?.wants_public_tenders ?? true}
-          label="Intéressée par les marchés publics"
-          hint="Appels d'offres publiés sur simap.ch."
-        />
-      </FormSection>
-
-      <FormSection id="coordonnees" title="Coordonnées" description="Comment joindre l'entreprise.">
-        <div className="grid gap-5 sm:grid-cols-2">
-          <Field label="E-mail">
-            <input name="email" type="email" defaultValue={company?.email ?? ""} className={inputClass} />
-          </Field>
-          <Field label="Téléphone">
-            <input name="phone" type="tel" defaultValue={company?.phone ?? ""} className={inputClass} />
-          </Field>
-          <Field label="Site web">
-            <input name="website" defaultValue={company?.website ?? ""} className={inputClass} />
-          </Field>
-          <Field label="Adresse">
-            <input name="address" defaultValue={company?.address ?? ""} className={inputClass} />
-          </Field>
+          <ZoneTexte label="Certifications, labels, conventions, associations" name="certifications" rows={2} defaultValue={company?.certifications ?? ""} className="[&_textarea]:min-h-20" />
         </div>
-      </FormSection>
+      </Repli>
 
-      <FormSection id="administratif" title="Renseignements administratifs" description="Repris dans les offres, les devis et les dossiers d'appel d'offres.">
-        <div className="grid gap-5 sm:grid-cols-2">
-          <Field label="Raison sociale complète" hint="Ex. « MS Charpente et Couverture Sàrl ».">
-            <input name="legal_name" defaultValue={company?.legal_name ?? ""} className={inputClass} />
-          </Field>
-          <Field label="N° IDE" hint="Format CHE-123.456.789.">
-            <input name="uid_number" defaultValue={company?.uid_number ?? ""} className={cn(inputClass, "tabular-nums")} />
-          </Field>
-          <Field label="Personne habilitée à signer">
-            <input name="signatory_name" defaultValue={company?.signatory_name ?? ""} className={inputClass} />
-          </Field>
-          <Field label="Fonction du signataire">
-            <input name="signatory_role" defaultValue={company?.signatory_role ?? ""} className={inputClass} />
-          </Field>
-          <Field label="Interlocuteur pour les offres">
-            <input name="contact_name" defaultValue={company?.contact_name ?? ""} className={inputClass} />
-          </Field>
-          <Field label="Assurance RC" hint="Assureur et montant couvert.">
-            <input name="insurance_rc" defaultValue={company?.insurance_rc ?? ""} className={inputClass} />
-          </Field>
-          <Field label="Effectif">
-            <input
-              name="employees_count"
-              type="number"
-              min={0}
-              inputMode="numeric"
-              defaultValue={company?.employees_count ?? ""}
-              className={cn(inputClass, "tabular-nums")}
-            />
-          </Field>
-          <Field label="Année de fondation">
-            <input
-              name="founded_year"
-              type="number"
-              min={1800}
-              max={2100}
-              inputMode="numeric"
-              defaultValue={company?.founded_year ?? ""}
-              className={cn(inputClass, "tabular-nums")}
-            />
-          </Field>
-          <Field label="Validité des devis (jours)" hint="Date limite imprimée sur chaque devis, comptée depuis sa date.">
-            <input
-              name="quote_validity_days"
-              type="number"
-              min={1}
-              max={365}
-              inputMode="numeric"
-              defaultValue={company?.quote_validity_days ?? 30}
-              className={cn(inputClass, "tabular-nums")}
-            />
-          </Field>
-          <Field label="Conditions de paiement des devis" hint="Imprimées sous les totaux. Laissez vide pour n'en mettre aucune.">
-            <input
-              name="quote_payment_terms"
-              maxLength={500}
-              defaultValue={company ? (company.quote_payment_terms ?? "") : "Payable à 30 jours net."}
-              className={inputClass}
-            />
-          </Field>
+      {/* Réglages des devis : gardés tels quels (même champs, même sens), le temps de l'état des lieux des devis. */}
+      <Repli id="reglages-devis" titre="Réglages des devis">
+        <div className="space-y-4 px-[18px] pb-2">
+          <Champ
+            label="Validité des devis (jours)"
+            name="quote_validity_days"
+            type="number"
+            min={1}
+            max={365}
+            inputMode="numeric"
+            defaultValue={company?.quote_validity_days ?? 30}
+            aide="La date limite imprimée sur chaque devis, comptée depuis sa date."
+          />
+          <Champ
+            label="Conditions de paiement"
+            name="quote_payment_terms"
+            maxLength={500}
+            defaultValue={company ? (company.quote_payment_terms ?? "") : "Payable à 30 jours net."}
+            aide="Imprimées sous les totaux. Vide : aucune."
+          />
         </div>
-        <Field label="Certifications, labels, CCT, associations">
-          <textarea name="certifications" rows={2} defaultValue={company?.certifications ?? ""} className={textareaClass} />
-        </Field>
-        <Field label="Présentation de l'entreprise" hint="Quelques phrases que l'IA reprendra dans les lettres.">
-          <textarea name="presentation" rows={3} defaultValue={company?.presentation ?? ""} className={textareaClass} />
-        </Field>
-      </FormSection>
+      </Repli>
 
-      <FormSection id="lettres" title="Lettres d'offre" description="Ce que l'IA reprend pour rédiger chaque offre.">
-        <Field label="Références" hint="Chantiers réalisés à citer dans les offres.">
-          <textarea name="reference_projects" rows={3} defaultValue={company?.reference_projects ?? ""} className={textareaClass} />
-        </Field>
-        <Field label="Modèle de lettre" hint="Base que l'IA adaptera à chaque projet.">
-          <textarea name="letter_template" rows={6} defaultValue={company?.letter_template ?? ""} className={textareaClass} />
-        </Field>
-        <Field label="Signature">
-          <textarea name="signature" rows={3} defaultValue={company?.signature ?? ""} className={textareaClass} />
-        </Field>
-      </FormSection>
-
-      {/* Barre d'enregistrement collée en bas de l'écran tant que le formulaire défile (au-dessus de la barre d'onglets au téléphone).
-          Son filet du haut recouvre celui de la dernière section (-mt-px) : un seul trait au repos, un séparateur quand elle flotte. */}
-      <div className="sticky bottom-[calc(var(--tab-bar-height)+1px+env(safe-area-inset-bottom))] z-10 -mt-px rounded-b-[15px] border-t border-line bg-surface px-5 py-3 lg:bottom-0 lg:px-6">
-        {state.error && <FormMessage className="mb-3">{state.error}</FormMessage>}
-        <div className="flex items-center justify-end gap-3 sm:justify-between">
-          <p className="text-small text-muted max-sm:hidden">Le nom et au moins un canton sont obligatoires.</p>
-          <div className="flex items-center gap-2">
-            <ButtonLink href="/entreprises" variant="ghost">
+      {/* Collée en bas de l'écran tant que la fiche défile : on enregistre d'où l'on est. */}
+      <div ref={barre} data-barre-fiche className="sticky bottom-0 z-10 -mx-3 mt-1 border-t border-filet bg-fond/95 px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-sm">
+        {state.error && !pending && <Avis ton="erreur" className="mb-3">{state.error}</Avis>}
+        {/* Dit dans la barre elle-même (jamais caché par un message en bas de l'écran), jusqu'au prochain changement. */}
+        {annule && !modifie && (
+          <Avis ton="neutre" className="mb-3">
+            Changements annulés : la fiche est revenue à ce qui est enregistré.
+          </Avis>
+        )}
+        <div className="flex items-center gap-2.5">
+          {creation ? (
+            <Link href={annulerHref} className="flex min-h-12 shrink-0 items-center rounded-full px-4 text-courant font-bold text-action-texte hover:bg-carte-2">
               Annuler
-            </ButtonLink>
-            <Button type="submit" variant="primary" loading={pending} icon={<Check aria-hidden />}>
-              {pending ? "Enregistrement…" : submitLabel}
-            </Button>
-          </div>
+            </Link>
+          ) : (
+            // Fiche existante : on reste sur la page, la fiche revient à ce qui est enregistré (jamais un lien vers la page déjà ouverte,
+            // qui garderait la saisie).
+            <button
+              type="button"
+              data-annuler-fiche
+              disabled={!modifie || pending}
+              onClick={onAnnuler}
+              className="flex min-h-12 shrink-0 items-center rounded-full px-4 text-left text-courant leading-tight font-bold text-action-texte hover:bg-carte-2 disabled:cursor-not-allowed disabled:text-encre-3 disabled:hover:bg-transparent"
+            >
+              Annuler les changements
+            </button>
+          )}
+          <Bouton type="submit" enCours={pending} className="flex-1 sm:flex-none">
+            {pending ? "Enregistrement…" : submitLabel}
+          </Bouton>
         </div>
       </div>
     </form>
   );
 }
 
-/** Section du formulaire : titre et aide à gauche sur grand écran, champs à droite ; `id` sert d'ancre (vitrine client). */
-function FormSection({ id, title, description, children }: { id: string; title: string; description?: string; children: React.ReactNode }) {
-  return (
-    <section id={id} className="grid scroll-mt-24 gap-x-10 gap-y-5 px-5 py-6 lg:px-6 lg:py-8 xl:grid-cols-[15rem_minmax(0,1fr)]">
-      <div className="min-w-0">
-        <h2 className="font-display text-section text-fg">{title}</h2>
-        {description && <p className="mt-1 max-w-[60ch] text-small text-muted">{description}</p>}
-      </div>
-      <div className="min-w-0 space-y-6">{children}</div>
-    </section>
-  );
-}
-
-/** Case à cocher avec un libellé et une phrase d'aide. */
-function CheckRow({ name, defaultChecked, label, hint }: { name: string; defaultChecked: boolean; label: string; hint?: string }) {
-  return (
-    <label className="flex min-h-10 cursor-pointer items-start gap-3">
-      <input type="checkbox" name={name} defaultChecked={defaultChecked} className={cn(checkClass, "mt-1")} />
-      <span>
-        <span className="block font-medium text-fg">{label}</span>
-        {hint && <span className="block text-small text-muted">{hint}</span>}
-      </span>
-    </label>
-  );
-}
-
-/** Position trouvée pour la localité de base (enregistrée), ou avertissement si le rayon ne peut pas s'appliquer. */
+/** Position trouvée pour la localité de base (enregistrée), ou ce qui empêche le rayon de s'appliquer. */
 function BasePosition({ company }: { company?: Company }) {
   if (!company?.base_locality) {
-    return company?.radius_km ? <Warning>Indiquez une localité de base : sans elle, le rayon n&apos;est pas appliqué.</Warning> : null;
+    return company?.radius_km ? <Avis ton="attention">Indiquez une localité de base : sans elle, le rayon ne s&apos;applique pas.</Avis> : null;
   }
   if (company.base_east == null) {
-    return <Warning>Localité introuvable : le rayon n&apos;est pas appliqué. Vérifiez l&apos;orthographe ou indiquez le NPA.</Warning>;
+    return <Avis ton="attention">Localité introuvable : le rayon ne s&apos;applique pas. Vérifiez l&apos;orthographe ou indiquez le numéro postal.</Avis>;
   }
   return (
-    <p className="flex items-start gap-2 text-small text-muted">
-      <MapPin className="mt-px size-4 shrink-0 text-faint" aria-hidden />
+    <p className="flex items-start gap-2 px-1 text-second text-encre-2">
+      <MapPin aria-hidden className="mt-px size-4 shrink-0 stroke-2" />
       <span>
-        Position trouvée : <span className="font-medium text-fg-2">{company.base_label ?? company.base_locality}</span> (geo.admin.ch / swisstopo)
+        Position trouvée : <span className="font-semibold text-encre">{company.base_label ?? company.base_locality}</span> (swisstopo)
       </span>
     </p>
   );
-}
-
-/** Position à vérifier : cadre tireté et triangle du kit. */
-function Warning({ children }: { children: React.ReactNode }) {
-  return <Notice tone="warning">{children}</Notice>;
 }

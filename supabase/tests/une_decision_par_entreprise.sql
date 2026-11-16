@@ -84,8 +84,11 @@ $$;
 insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data) values
   ('e5a40000-0000-4000-8000-00000000a001', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'essai-tri-1@exemple.local', '{"full_name":"[Essai] Membre un"}'),
   ('e5a40000-0000-4000-8000-00000000a002', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'essai-tri-2@exemple.local', '{"full_name":"[Essai] Membre deux"}'),
-  ('e5a40000-0000-4000-8000-00000000a003', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'essai-tri-3@exemple.local', '{"full_name":"[Essai] Non membre"}');
+  ('e5a40000-0000-4000-8000-00000000a003', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'essai-tri-3@exemple.local', '{"full_name":"[Essai] Non membre"}'),
+  -- 20261117110000 : seul un administrateur supprime une entreprise (M2).
+  ('e5a40000-0000-4000-8000-00000000a006', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'essai-tri-6@exemple.local', '{"full_name":"[Essai] Administrateur"}');
 update public.profiles set role = 'membre' where id in ('e5a40000-0000-4000-8000-00000000a001', 'e5a40000-0000-4000-8000-00000000a002');
+update public.profiles set role = 'admin' where id = 'e5a40000-0000-4000-8000-00000000a006';
 delete from public.profiles where id = 'e5a40000-0000-4000-8000-00000000a003';
 
 -- Entreprises : A (9911), B (9911, 9912), C (9913).
@@ -678,10 +681,14 @@ begin
   exception when insufficient_privilege then null;
   end;
 
-  -- M2 : une entreprise supprimée par un membre (comme entreprises/actions.ts) emporte ses lignes en cascade, résumé compris
-  -- s'il ne porte qu'elle ; le chantier n'est gardé pour personne d'autre.
+  -- M2 : une entreprise supprimée par l'équipe (comme entreprises/actions.ts ; un administrateur depuis 20261117110000)
+  -- emporte ses lignes en cascade, résumé compris s'il ne porte qu'elle ; le chantier n'est gardé pour personne d'autre.
   perform public.tri_decider(q4, array[f], 'garder');
   delete from public.companies where id = f;
+  assert exists (select 1 from public.companies where id = f), 'M2 : un membre ne supprime pas l''entreprise';
+  perform set_config('request.jwt.claims', '{"sub":"e5a40000-0000-4000-8000-00000000a006","role":"authenticated"}', true);
+  delete from public.companies where id = f;
+  perform set_config('request.jwt.claims', '{"sub":"e5a40000-0000-4000-8000-00000000a001","role":"authenticated"}', true);
   assert not exists (select 1 from public.project_company_triage where company_id = f), 'M2 : lignes de F parties en cascade';
   assert pg_temp.etape(q4, array[a]) = 'nouveau', 'M2 : Q4 de nouveau à trier pour A (F n''était qu''une décision à elle)';
 
