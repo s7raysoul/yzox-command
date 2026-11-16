@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { zurichDate, zurichToUtc } from "@/agenda/time";
+import { zurichDate } from "@/agenda/time";
 import { companyMarksFrom } from "@/brand/company-marks-from";
 import { materialFor } from "@/brand/material";
 import { collectionHealth } from "@/collectors/health";
@@ -12,7 +12,7 @@ import { coupeLayers, hasCoupe } from "@/quotes/coupe";
 import { parseChosenOptions } from "@/quotes/positions";
 import { pickQuoteSite } from "@/quotes/site";
 import { TRI_BATCH } from "@/triage/config";
-import { lireGestesDuJour, type GesteDuJour } from "@/triage/gestes-du-jour";
+import { lireGestesDuJour, type GestesDuJour } from "@/triage/gestes-du-jour";
 import { triageAViser } from "@/triage/liasses";
 import { ailleursDe, buildGestures, gestureCount, messageSansTrou, triProgress, type PlanDocument, type PlanKept, type PlanReady } from "./rules";
 import {
@@ -105,21 +105,20 @@ function withBadges(counts: Record<DayCountKey, number>): DayCountsBase {
  */
 export async function computeDayCounts(client: Client, now = new Date(), entreprise: string | null = null): Promise<DayCounts> {
   const today = todayZurich(now);
-  const depuis = zurichToUtc(today, "00:00");
   const [{ data, error }, gestes, gestesToutes] = await Promise.all([
     client.rpc("day_counts", { p_today: today, p_company: entreprise ?? undefined }),
-    lireGestesDuJour(client, depuis, entreprise),
-    entreprise ? lireGestesDuJour(client, depuis, null) : Promise.resolve(null),
+    lireGestesDuJour(client, today, entreprise),
+    entreprise ? lireGestesDuJour(client, today, null) : Promise.resolve(null),
   ]);
   fail("des décomptes", error);
   const toutes = record(data).toutes;
-  // Décisions du jour : une par geste, lues dans project_company_triage (gestes-du-jour.ts), à la place du nombre de day_counts
-  // (qui compte encore l'ancien résumé, une ligne par chantier) ; la pastille, le Mètre et le compteur lisent ce même nombre.
-  const avecGestes = (c: Record<DayCountKey, number>, g: readonly GesteDuJour[]) => ({ ...c, triage_decided_cards_today: g.length });
+  // Décisions du jour : une par geste (tri_gestes_du_jour, compte exact), à la place du nombre de day_counts (qui compte encore
+  // l'ancien résumé, une ligne par chantier) ; la pastille, le Mètre et le compteur lisent ce même nombre.
+  const avecGestes = (c: Record<DayCountKey, number>, g: GestesDuJour) => ({ ...c, triage_decided_cards_today: g.total });
   return {
     ...withBadges(avecGestes(readCounts(data), gestes)),
     entreprise,
-    toutes: entreprise && toutes !== undefined ? withBadges(avecGestes(readCounts(toutes), gestesToutes ?? [])) : null,
+    toutes: entreprise && toutes !== undefined ? withBadges(avecGestes(readCounts(toutes), gestesToutes ?? gestes)) : null,
   };
 }
 
@@ -408,7 +407,7 @@ export async function computeDayPlan(
     client.rpc("day_gestures", { p_today: today, p_company }),
     client.rpc("day_stakes", { p_today: today, p_company }),
     companies ?? readPlanCompanies(client),
-    lireGestesDuJour(client, zurichToUtc(today, "00:00"), entreprise),
+    lireGestesDuJour(client, today, entreprise),
     collectionHealth(client, now.getTime()),
   ]);
   fail("des choses à faire", gestures.error);
@@ -420,7 +419,7 @@ export async function computeDayPlan(
   const readyIds = new Set(idsOf("devis", "devis_pret"));
 
   // Les gestes du jour, déjà de cette entreprise (gestes-du-jour.ts) : aucun filtre de plus.
-  const decided = decisions;
+  const decided = decisions.gestes;
 
   // Vague 2 : le détail de ce qui est à faire, seulement ce qui sert ; avec une entreprise, les chantiers décidés qui la
   // concernent (le Mètre ne sert qu'après cette vague).
