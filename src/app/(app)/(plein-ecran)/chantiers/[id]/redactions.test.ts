@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { delaiRelecture, etatRedactions } from "./redactions";
+import { delaiRelecture, etatRedactions, planRelectures } from "./redactions";
 
 const MAINTENANT = Date.parse("2026-11-16T10:00:00Z");
 const t = (companyId: string, status: string, minutes: number) => ({ payload: { projectId: "p1", companyId }, status, created_at: new Date(MAINTENANT - minutes * 60_000).toISOString(), started_at: null });
@@ -13,4 +13,11 @@ test("rédactions : la dernière tâche de chaque entreprise dit si sa lettre s'
 
 test("relectures pendant une rédaction : 5 s, 10 s, puis toutes les 30 s", () => {
   assert.deepEqual([0, 1, 2, 9].map(delaiRelecture), [5_000, 10_000, 30_000, 30_000]);
+});
+
+test("relectures : arrêtées après 20 minutes, avec une dernière juste après pour ne pas laisser « La lettre se rédige… »", () => {
+  const plan = planRelectures();
+  assert.deepEqual(plan.slice(0, 3), [5_000, 10_000, 30_000]);
+  assert.equal(plan.reduce((t, d) => t + d, 0), 20 * 60_000 + 5_000);
+  assert.ok(plan.length < 45, `${plan.length} relectures, pas 240`);
 });

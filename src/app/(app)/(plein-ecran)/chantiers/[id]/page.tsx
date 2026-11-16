@@ -54,6 +54,7 @@ import { EnvoiNonConfirme } from "@/app/(app)/(coque)/projets/[id]/offre/envoi-n
 import { OuvrirAncre } from "./ancre";
 import { lireReprises } from "@/app/(app)/_decisions/reprise-lecture";
 import { etatRedactions, type EtatRedactions } from "./redactions";
+import { commentPart } from "./destinataires";
 import { repriseDe, type Reprise } from "@/app/(app)/_decisions/reprise";
 import { decisionPour, texteDecision } from "@/app/(app)/_decisions/decision-entreprise";
 
@@ -123,7 +124,8 @@ function etatLettre(status: string, manque: string | null, connue: boolean): str
     case "preparation":
       return "En rédaction";
     case "brouillon":
-      return "En préparation";
+      // Une lettre « brouillon » est écrite (la rédaction en cours se dit « En rédaction ») : jamais « en préparation ».
+      return "Écrite, à relire";
     case "pret":
       return connue ? "Prête à relire" : "Marquée prête";
     case "a_imprimer":
@@ -316,7 +318,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
       <div className="flex flex-col gap-3.5 px-3 pt-5">
         <LeChantier ligne={ligne} fiche={fiche} noms={court} offre={offre} />
         <NotesParEntreprise ligne={ligne} />
-        <QuiContacter fiche={fiche} offre={offre} client={ligne?.devis ? nomClient(ligne.client) : null} />
+        <QuiContacter fiche={fiche} offre={offre} client={ligne?.devis ? nomClient(ligne.client) : null} entreprise={choix?.id ?? null} noms={court} />
         <PourVosEntreprises
           ligne={ligne}
           fiche={fiche}
@@ -494,8 +496,29 @@ function LeChantier({ ligne, fiche, noms, offre }: { ligne: LigneChantier | null
 }
 
 /** « Qui contacter » : l'architecte ou le pouvoir adjudicateur, et ce qu'on a pour le joindre. */
-function QuiContacter({ fiche, offre, client }: { fiche: Fiche; offre: boolean; client: string | null }) {
+function QuiContacter({
+  fiche,
+  offre,
+  client,
+  entreprise,
+  noms,
+}: {
+  fiche: Fiche;
+  offre: boolean;
+  client: string | null;
+  /** L'entreprise affichée (null : toutes) : ses lettres seulement. */
+  entreprise: string | null;
+  noms: Map<string, string>;
+}) {
   const { projet, architecte, message } = fiche;
+  // Chaque lettre de l'entreprise affichée (ou de chacune) dit comment elle part et à qui (lettres par la poste au requérant…).
+  const lettres = fiche.brouillons
+    .filter((d) => !entreprise || d.company_id === entreprise)
+    .flatMap((d) => {
+      const c = commentPart(d);
+      return c ? [{ id: d.id, entreprise: d.company_id, ...c }] : [];
+    });
+  const plusieurs = new Set(lettres.map((x) => x.entreprise)).size > 1 || !entreprise;
   const detail = (projet.raw as Raw | null)?.detail;
   const nom = offre ? projet.contracting_authority : (message?.recipient_name ?? architecte?.name ?? projet.architect);
   const email = offre ? projet.contact_email : (message?.recipient_email ?? architecte?.email ?? projet.contact_email);
@@ -512,7 +535,21 @@ function QuiContacter({ fiche, offre, client }: { fiche: Fiche; offre: boolean; 
           <p className="text-second text-encre-2">Client du devis</p>
         </Info>
       )}
-      {!nom && !email && !adresse ? (
+      {lettres.map((x) => {
+        const Icone = x.canal === "courrier" ? Send : x.canal === "telephone" ? Phone : Mail;
+        return (
+          <Info key={x.id} icone={Icone}>
+            <p className="font-semibold">{x.texte}</p>
+            {x.detail && <p>{x.detail}</p>}
+            {(plusieurs || x.qui) && (
+              <p className="text-second text-encre-2">
+                {[plusieurs ? `Lettre de ${noms.get(x.entreprise) ?? "l'entreprise"}` : null, x.qui].filter(Boolean).join(" · ")}
+              </p>
+            )}
+          </Info>
+        );
+      })}
+      {lettres.length > 0 && !nom && !email && !adresse ? null : !nom && !email && !adresse ? (
         <p className="px-[18px] pb-3 text-courant text-encre-2">
           {offre ? "L'annonce ne donne pas le pouvoir adjudicateur." : "Personne à joindre pour l'instant : l'avis ne donne ni architecte ni adresse."}
         </p>
@@ -654,7 +691,7 @@ function PourVosEntreprises({
                   {offre ? "Ouvrir l'offre" : "Ouvrir la lettre"}
                 </Link>
               ) : !d && redigees.has(cid) ? (
-                <p className="inline-flex min-h-12 items-center text-courant font-semibold text-encre-2">{offre ? "L'IA rédige l'offre…" : "L'IA rédige la lettre…"}</p>
+                <p className="inline-flex min-h-12 items-center text-courant font-semibold text-encre-2">{offre ? "L'offre se rédige…" : "La lettre se rédige…"}</p>
               ) : !ferme && !d && !(message && !offre) && ligne?.etape !== "devis" && ligne?.etape !== "signe" ? (
                 // Au devis (ou signé), plus de lettre à préparer : le chantier a dépassé ce stade.
                 <>

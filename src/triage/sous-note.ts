@@ -28,9 +28,26 @@ export type Compte = {
   empreinte: string;
 };
 
-export type Ecart = { ok: true; geste: string | null; n: number; note: number; brouillonsEcartes: number; decidedAt: string | null; parNote: Record<string, number> };
+export type Ecart = {
+  ok: true;
+  geste: string | null;
+  n: number;
+  note: number;
+  brouillonsEcartes: number;
+  decidedAt: string | null;
+  parNote: Record<string, number>;
+  /** L'écart n'a pas été confirmé par la réponse (abandonnée ou perdue), mais retrouvé dans la relecture des écarts en bloc. */
+  relu?: boolean;
+};
 
-export type Refus = { ok: false; error: string; code: string | null; listeChangee?: boolean };
+/**
+ * listeChangee : rien n'a été écrit, l'ensemble a bougé (le panneau relit le nombre). incertain : la réponse n'est pas
+ * arrivée et la relecture ne montre pas l'écart ; il a pu avoir lieu (la requête peut encore aboutir après l'abandon).
+ */
+export type Refus = { ok: false; error: string; code: string | null; listeChangee?: boolean; incertain?: boolean };
+
+/** Ce qu'on dit quand l'issue d'un écart n'est pas connue. */
+export const ECART_INCERTAIN = "L'écart a peut-être eu lieu : vérifiez Écartés avant de recommencer.";
 
 const entier = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null);
 
@@ -94,7 +111,7 @@ export async function compterSousNote(supabase: Client, entreprise: string, note
   return lu ? { ok: true, ...lu } : refus(null);
 }
 
-/** Délai au-delà duquel l'écriture est abandonnée côté application (la réponse dit alors de relire avant de recommencer). */
+/** Délai au-delà duquel l'application cesse d'attendre la réponse (la requête, elle, peut encore aboutir). */
 export const ECART_DELAI_MS = 30_000;
 
 /**
@@ -103,22 +120,52 @@ export const ECART_DELAI_MS = 30_000;
  * Garde-fou : le refus de la base porte le code 40001 (échec de sérialisation), que PostgREST relance de lui-même, sans fin,
  * tant que l'ensemble diffère (constaté en local le 16.11.2026 : une relance toutes les 1,5 s, l'écran bloqué sur « Écart en
  * cours… » ; et si l'ensemble revenait entre-temps à celui du compte, une relance réussirait). On recompte donc juste avant :
- * une empreinte différente répond tout de suite, sans appeler tri_ecarter_sous_note. Il reste une fenêtre de quelques
- * millisecondes entre ce compte et l'écriture : la base doit donner à ce refus un code que PostgREST ne relance pas.
+ * une empreinte différente répond tout de suite, sans appeler tri_ecarter_sous_note. La fenêtre entre ce compte et
+ * l'écriture n'est pas négligeable (1 242 décisions s'écrivent en 212 ms, verrous compris) : la base doit donner à ce refus un
+ * code que PostgREST ne relance pas (l'agent de la base le change).
+ *
+ * Abandon après ECART_DELAI_MS : seule l'attente s'arrête, la requête peut encore aboutir. On relit alors les écarts en bloc
+ * de l'entreprise : l'écart retrouvé est rendu (relu), sinon l'issue est dite incertaine, jamais « rien n'a été écarté ».
  */
 export async function ecarterSousNote(supabase: Client, entreprise: string, note: number, empreinte: string): Promise<Ecart | Refus> {
   const avant = await compterSousNote(supabase, entreprise, note);
   if (!avant.ok) return avant;
   if (avant.empreinte !== empreinte) return { ok: false, error: LISTE_CHANGEE, code: null, listeChangee: true };
+  const depuis = Date.now();
   const { data, error } = await supabase
     .rpc("tri_ecarter_sous_note", { p_entreprise: entreprise, p_note: note, p_empreinte: empreinte })
     .abortSignal(AbortSignal.timeout(ECART_DELAI_MS));
   if (error) {
-    if (error.code === "20" || /abort/i.test(error.message ?? "")) return { ok: false, error: "La réponse tarde : relisez le nombre avant de recommencer.", code: null, listeChangee: true };
+    if (abandon(error)) return retrouverEcart(supabase, entreprise, note, depuis);
     return refus(error);
   }
   const lu = lireEcart(data);
-  return lu ? { ok: true, ...lu } : refus(null);
+  // Réponse illisible : l'écriture a pu avoir lieu ; on relit plutôt que d'affirmer un échec.
+  return lu ? { ok: true, ...lu } : retrouverEcart(supabase, entreprise, note, depuis);
+}
+
+/** Une attente abandonnée (délai) ou une réponse perdue en route (réseau), pas un refus de la base. */
+function abandon(error: { code?: string | null; message?: string | null }): boolean {
+  return error.code === "20" || error.code === "23" || /abort|timeout|fetch failed|network/i.test(error.message ?? "");
+}
+
+/** Marge pour l'écart d'horloge entre l'application et la base. */
+const MARGE_HORLOGE_MS = 60_000;
+
+/** L'écart le plus récent de l'entreprise à ce seuil, fait depuis cet instant (marge d'horloge comprise) ; null sinon. */
+export function ecartRecent(ecarts: readonly EcartEnBloc[], entreprise: string, note: number, depuis: number): EcartEnBloc | null {
+  return ecarts.find((e) => e.entreprise === entreprise && e.note === note && Date.parse(e.le) >= depuis - MARGE_HORLOGE_MS) ?? null;
+}
+
+/**
+ * Après une réponse abandonnée ou perdue : relit les écarts en bloc de l'entreprise. Retrouvé : l'écart (relu, avec son
+ * geste pour « Annuler ») ; sinon, ou si la relecture échoue : incertain.
+ */
+export async function retrouverEcart(supabase: Client, entreprise: string, note: number, depuis: number): Promise<Ecart | Refus> {
+  const ecarts = await lireEcartsEnBloc(supabase, entreprise).catch(() => null);
+  const e = ecarts ? ecartRecent(ecarts, entreprise, note, depuis) : null;
+  if (!e) return { ok: false, error: ECART_INCERTAIN, code: null, incertain: true };
+  return { ok: true, geste: e.geste, n: e.n, note, brouillonsEcartes: 0, decidedAt: e.le, parNote: {}, relu: true };
 }
 
 export type EcartEnBloc = { geste: string; entreprise: string; note: number | null; n: number; le: string };

@@ -1,0 +1,53 @@
+// Comment part chaque lettre d'une entreprise, et à qui (module pur) : la lettre porte son canal (email, courrier,
+// téléphone) et son destinataire (architecte, requérant, propriétaire), choisis sur l'écran de la lettre. « Qui contacter »
+// le dit pour chaque lettre au lieu de « Personne à joindre ». Le nom, l'adresse et le téléphone d'un tiers ne s'affichent
+// qu'ici : jamais dans l'adresse de la page, jamais dans un journal.
+
+export type LettreDestinataire = {
+  company_id: string;
+  status: string;
+  channel: string | null;
+  recipient_kind: string | null;
+  recipient_name: string | null;
+  recipient_address: string | null;
+  recipient_phone: string | null;
+  recipient_email: string | null;
+};
+
+export type CommentPart = {
+  canal: "courrier" | "email" | "telephone" | "inconnu";
+  /** « Par courrier à Jean Dupont », « Par e-mail à bureau@exemple.ch », « Par téléphone : 021 000 00 00 ». */
+  texte: string;
+  /** Une seconde ligne : l'adresse postale (courrier), ou le nom (téléphone). */
+  detail: string | null;
+  /** « Requérant », « Architecte », « Propriétaire » ; null s'il n'est pas dit. */
+  qui: string | null;
+  /** Un tiers (requérant, propriétaire) : ni lien mailto ni tel, rien qui sorte de la page. */
+  tiers: boolean;
+};
+
+const QUI: Record<string, string> = { architecte: "Architecte", requerant: "Requérant", proprietaire: "Propriétaire" };
+
+const propre = (v: string | null) => (v ?? "").replace(/\s+/g, " ").trim() || null;
+
+/** Comment part la lettre ; null si elle est mise de côté ou n'a encore ni canal ni destinataire. */
+export function commentPart(l: LettreDestinataire): CommentPart | null {
+  if (l.status === "ignore") return null;
+  const qui = l.recipient_kind ? (QUI[l.recipient_kind] ?? null) : null;
+  const tiers = l.recipient_kind === "requerant" || l.recipient_kind === "proprietaire";
+  const nom = propre(l.recipient_name);
+  const email = propre(l.recipient_email);
+  const tel = propre(l.recipient_phone);
+  const adresse = l.recipient_address ? l.recipient_address.split(/\n+/).map((x) => x.trim()).filter(Boolean).join(", ") : null;
+  switch (l.channel) {
+    case "courrier":
+      return { canal: "courrier", texte: nom ? `Par courrier à ${nom}` : "Par courrier", detail: adresse, qui, tiers };
+    case "telephone":
+      return { canal: "telephone", texte: tel ? `Par téléphone : ${tel}` : "Par téléphone", detail: nom, qui, tiers };
+    case "email":
+      return { canal: "email", texte: email ? `Par e-mail à ${email}` : "Par e-mail", detail: nom, qui, tiers };
+    default:
+      // Lettres d'avant le canal : l'e-mail, s'il y en a un.
+      return email ? { canal: "email", texte: `Par e-mail à ${email}`, detail: nom, qui, tiers } : null;
+  }
+}

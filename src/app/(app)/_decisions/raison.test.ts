@@ -35,7 +35,7 @@ test("« Garder » avec toutes les entreprises : celles notées 4 ou 5 cochées 
 
 // Décision partielle (la base locale n'en a pas) : Carrelage a écarté un avis noté 5 pour elle, Chauffage l'a reporté ; le
 // chantier reste dans Nouveau pour Plâtrerie et Menuiserie.
-const decision = (entreprise: string | null, d: "garder" | "ecarter" | "plus_tard", plus: Partial<{ cochees: string[]; jusquAu: string; auPermis: boolean }> = {}) => ({
+const decision = (entreprise: string | null, d: "garder" | "ecarter" | "plus_tard", plus: Partial<{ cochees: string[]; jusquAu: string; auPermis: boolean; revenu: boolean }> = {}) => ({
   entreprise,
   decision: d,
   cochees: plus.cochees ?? [],
@@ -43,6 +43,7 @@ const decision = (entreprise: string | null, d: "garder" | "ecarter" | "plus_tar
   auPermis: plus.auPermis ?? false,
   decideLe: "2026-11-12T09:30:00Z",
   geste: null,
+  revenu: plus.revenu ?? false,
 });
 const partielle = {
   projectId: "p1",
@@ -74,4 +75,14 @@ test("lot 13 : la ligne pour tout le chantier vaut pour toutes si elle écarte, 
 test("hors de sa zone ou de ses choix : dit sobrement après la note", () => {
   const hors = { ...ligne, notes: [{ ...note("c2", 4, "Probable."), horsZone: true, horsChoix: true }] };
   assert.equal(raisonDe(hors, "c2").texte, "Note 4/5 : Probable. (hors de sa zone, hors de ses choix)");
+});
+
+test("« plus tard » revenu (drapeau de la base) : plus une décision, l'entreprise se coche et se résume de nouveau", () => {
+  const revenu = { ...partielle, decisions: [decision("carrelage", "ecarter"), decision("chauffage", "plus_tard", { jusquAu: "2026-11-10", revenu: true })] };
+  assert.deepEqual(proposeesPourGarder(revenu, TOUTES), ["chauffage", "platrerie"]);
+  assert.equal(raisonDe(revenu, "chauffage").bloquee, false);
+  assert.deepEqual(notesADecider(revenu).map((n) => n.entreprise), ["chauffage", "platrerie", "menuiserie"]);
+  // Pour tout le chantier aussi : un report revenu ne vaut plus pour personne.
+  const toutRevenu = { ...partielle, decisions: [decision(null, "plus_tard", { revenu: true })] };
+  assert.deepEqual(proposeesPourGarder(toutRevenu, TOUTES), ["carrelage", "chauffage", "platrerie"]);
 });

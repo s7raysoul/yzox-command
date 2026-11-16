@@ -36,6 +36,8 @@ export type LigneADeciderProps = {
   apresDecision?: React.ReactNode;
   /** Erreur de cette ligne (la décision n'a pas pu s'écrire), dite sur la ligne même, sans effacer le message d'une autre. */
   erreur?: string | null;
+  /** Aucun geste de tri possible (toutes les entreprises ont déjà décidé) : ce texte à la place de ✕ ✓. */
+  sansGeste?: string | null;
   /** Ligne posée sur une tuile grise : le rond ✕ passe en blanc. */
   surTuile?: boolean;
   className?: string;
@@ -55,6 +57,7 @@ export function LigneADecider({
   enCours = false,
   apresDecision,
   erreur,
+  sansGeste = null,
   surTuile = false,
   className,
 }: LigneADeciderProps) {
@@ -105,7 +108,9 @@ export function LigneADecider({
               </Pastille>
               {apresDecision}
             </>
-          ) : enCours ? null : (
+          ) : enCours ? null : sansGeste ? (
+            <span className="text-second font-semibold text-encre-2">{sansGeste}</span>
+          ) : (
             <>
               <BoutonRond icone={X} label={ecarter.label} variante={surTuile ? "blanc" : "doux"} onClick={(e) => deciderPuisGarderLeFocus(e, ecarter.onClick)} className="[&_svg]:stroke-[2.6]" />
               <BoutonRond icone={Check} label={garder.label} variante="principal" onClick={(e) => deciderPuisGarderLeFocus(e, garder.onClick)} className="[&_svg]:stroke-[2.6]" />

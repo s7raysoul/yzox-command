@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { IMPOSSIBLE, RESERVE } from "./erreurs";
-import { LISTE_CHANGEE, compterSousNote, ecarterSousNote, regrouperEcarts, seuilValide } from "./sous-note";
+import { ECART_INCERTAIN, LISTE_CHANGEE, compterSousNote, ecartRecent, ecarterSousNote, regrouperEcarts, seuilValide } from "./sous-note";
 
 // « Écarter sous telle note » passe par les fonctions de la base : ce qui part, ce qui revient, et les refus traduits.
 
@@ -82,4 +82,50 @@ test("garde-fou : l'ensemble a changé depuis le compte → refus tout de suite,
   const { c, appels } = client({ data: { geste: G, n: 653, note: 3, par_note: {} } }, autre);
   assert.deepEqual(await ecarterSousNote(c, E, 3, EMPREINTE), { ok: false, error: LISTE_CHANGEE, code: null, listeChangee: true });
   assert.deepEqual(appels.map((a) => a.nom), ["tri_compter_sous_note"], "aucune écriture : PostgREST relancerait le refus 40001 sans fin");
+});
+
+/** Faux client avec les écarts en bloc déjà en base (lecture de project_company_triage, par tranches). */
+function clientAvecEcarts(ecart: Reponse, lignes: { geste: string; company_id: string; note: string; decided_at: string }[]) {
+  const base = client(ecart, COMPTE);
+  // Comme supabase-js : chaque filtre rend la requête, qui s'attend comme une promesse.
+  const builder: Record<string, unknown> = {
+    select: () => builder,
+    eq: () => builder,
+    like: () => builder,
+    order: () => builder,
+    range: () => builder,
+    then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: lignes, error: null }).then(ok),
+  };
+  return { ...base, c: Object.assign(base.c as object, { from: () => builder }) as never };
+}
+
+test("abandon après 30 s : l'écart retrouvé dans la relecture est rendu (« ont été écartés », avec son geste pour Annuler)", async () => {
+  const maintenant = new Date().toISOString();
+  const { c } = clientAvecEcarts({ error: { code: "20", message: "AbortError: This operation was aborted" } }, [
+    { geste: G, company_id: E, note: "Écarté en bloc le 16.11.2026 : notes sous 3", decided_at: maintenant },
+    { geste: G, company_id: E, note: "Écarté en bloc le 16.11.2026 : notes sous 3", decided_at: maintenant },
+  ]);
+  const r = await ecarterSousNote(c, E, 3, EMPREINTE);
+  assert.equal(r.ok && r.relu, true);
+  assert.equal(r.ok && r.geste, G);
+  assert.equal(r.ok && r.n, 2);
+});
+
+test("abandon sans écart visible : l'issue est dite incertaine, jamais « rien n'a été écarté », et le nombre n'est pas relu", async () => {
+  const { c } = clientAvecEcarts({ error: { code: "20", message: "AbortError" } }, []);
+  assert.deepEqual(await ecarterSousNote(c, E, 3, EMPREINTE), { ok: false, error: ECART_INCERTAIN, code: null, incertain: true });
+  // Un écart plus ancien (avant le clic) ou à un autre seuil n'est pas celui-ci.
+  const vieux = clientAvecEcarts({ error: { code: "20", message: "AbortError" } }, [
+    { geste: G, company_id: E, note: "Écarté en bloc le 10.11.2026 : notes sous 3", decided_at: "2026-11-10T08:00:00Z" },
+  ]);
+  assert.equal(((await ecarterSousNote(vieux.c, E, 3, EMPREINTE)) as { incertain?: boolean }).incertain, true);
+});
+
+test("l'écart récent : même entreprise, même seuil, depuis le clic (une minute de marge pour les horloges)", () => {
+  const depuis = Date.parse("2026-11-16T10:00:00Z");
+  const e = (geste: string, note: number, le: string, entreprise = E) => ({ geste, entreprise, note, n: 1, le });
+  const liste = [e("a", 2, "2026-11-16T10:00:05Z"), e("b", 3, "2026-11-16T09:59:30Z"), e("c", 3, "2026-11-16T09:00:00Z")];
+  assert.equal(ecartRecent(liste, E, 3, depuis)?.geste, "b");
+  assert.equal(ecartRecent(liste, E, 4, depuis), null);
+  assert.equal(ecartRecent(liste, "autre", 3, depuis), null);
 });

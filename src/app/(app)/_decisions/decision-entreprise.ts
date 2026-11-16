@@ -16,8 +16,15 @@ export type DecisionEntreprise = {
 
 type LigneDecidee = Pick<LigneChantier, "entreprisesChantier"> & Partial<Pick<LigneChantier, "decisions">>;
 
+/** Une décision qui vaut encore : un « plus tard » revenu (drapeau de la base) n'en est plus une. Le seul endroit qui le lit. */
+export function decisionEnPlace(d: { revenu?: boolean }): boolean {
+  return d.revenu !== true;
+}
+
 export function decisionPour(ligne: LigneDecidee, id: string): DecisionEntreprise | null {
-  const decisions = ligne.decisions ?? [];
+  // Un « plus tard » revenu ne compte pas : l'entreprise a l'avis à trier (la base la remet aussi dans entreprises_chantier
+  // avec decision = null).
+  const decisions = (ligne.decisions ?? []).filter(decisionEnPlace);
   const depuis = (d: (typeof decisions)[number]): DecisionEntreprise => ({ decision: d.decision, decideLe: d.decideLe, jusquAu: d.jusquAu, auPermis: d.auPermis });
   const propre = decisions.find((d) => d.entreprise === id);
   if (propre) return depuis(propre);

@@ -254,6 +254,11 @@ export type DecisionLigne = {
   auPermis: boolean;
   decideLe: string | null;
   geste: string | null;
+  /**
+   * « Plus tard » revenu (report échu, ou permis délivré) : ce n'est plus une décision, l'entreprise a de nouveau l'avis à
+   * trier. Drapeau rendu par la base (à venir) ; absent : false.
+   */
+  revenu: boolean;
 };
 
 /** Ligne brute de chantiers_rail (les types générés disent tout non nul : la fonction rend des nuls). */
@@ -450,6 +455,7 @@ function lireDecisions(value: unknown): DecisionLigne[] {
         auPermis: d.au_permis === true,
         decideLe: typeof d.decide_le === "string" ? d.decide_le : null,
         geste: typeof d.geste === "string" ? d.geste : null,
+        revenu: d.revenu === true,
       },
     ];
   });

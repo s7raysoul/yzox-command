@@ -89,7 +89,7 @@ export function LignesADecider({
   /** D'où l'on ouvre la page du chantier (son retour y mène) : « accueil », ou la liste « chantiers:nouveau ». */
   depuis?: string;
 }) {
-  const { affichees, garder, ecarter, nomsLigne, cochees, erreurDe, idChoisie } = useDecisions();
+  const { affichees, garder, ecarter, nomsLigne, cochees, erreurDe, idChoisie, decidable } = useDecisions();
   const vues = affichees(lignes, max, liste);
   const echeances = vues.map(({ ligne }) =>
     groupes === "note" ? (surTuile ? null : titreNote(ligne.noteTri, parNote)) : avecDelai || surTuile ? null : echeanceDe(ligne, jour),
@@ -142,6 +142,8 @@ export function LignesADecider({
         enCours={enPlace?.enCours ?? false}
         apresDecision={enPlace?.decision === "garde" && enPlace.pile.length > 0 && !enPlace.enCours ? <Changer cle={ligne.cle} lieu={lieu} /> : undefined}
         erreur={erreurDe(ligne.cle)}
+        // Toutes les entreprises ont déjà décidé : pas de ✕ ✓ (jamais un écart qui remplacerait leurs décisions).
+        sansGeste={!enPlace && !decidable(ligne) ? "Toutes ont décidé" : null}
         surTuile={surTuile}
         className={surTuile ? "rounded-tuile bg-carte-2 px-3" : undefined}
       />

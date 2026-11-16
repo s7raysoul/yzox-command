@@ -175,13 +175,16 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   const decisions: Record<string, { decision: string; raison: string | null }> = {};
   // Les offres réservées mais pas confirmées : pour la liste Contacté (entreprise montrée) et pour « Changer » (chantiers dont
   // une entreprise a « déjà écrit » pour la base).
-  const contactes = autre ? [] : rangerChantiers(page).parEtape.contacte.flatMap((l) => (l.projectId ? [l.projectId] : []));
+  // « Finissent dans 7 jours » mêle des lignes Nouveau et des lignes déjà en route (Gardé…) : celles-ci se lisent comme dans
+  // leur étape (envois en suspens, entreprise de la lettre).
+  const enRoute = autre === "fin_proche" ? rangerChantiers(page).parEtape : null;
+  const contactes = (autre ? (enRoute?.contacte ?? []) : rangerChantiers(page).parEtape.contacte).flatMap((l) => (l.projectId ? [l.projectId] : []));
   const dejaEcrit = page.lignes.flatMap((l) => (l.projectId && l.entreprisesChantier.some((e) => e.nonCochee === "deja_envoye") ? [l.projectId] : []));
   const aLire = [...new Set([...contactes, ...dejaEcrit])];
   const suspens = aLire.length > 0 ? await lireEnvoisEnSuspens(supabase, aLire, idChoisi) : { parChantier: {}, parEntreprise: {} };
   const envois = suspens.parChantier;
   // Gardé : l'entreprise de la lettre de chaque ligne, pour que la bannière des coordonnées nomme la bonne fiche (B4).
-  const entreprisesDesLettres = autre ? {} : await lireEntreprisesDesLettres(supabase, rangerChantiers(page).parEtape.garde);
+  const entreprisesDesLettres = autre && !enRoute ? {} : await lireEntreprisesDesLettres(supabase, (enRoute ?? rangerChantiers(page).parEtape).garde);
   // Écartés : les écarts en bloc encore en place (lot 13, étape 2), chacun avec « Annuler ». Une lecture manquée se dit.
   const ecartsEnBloc =
     autre === "ecarte"
@@ -286,6 +289,8 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
             repriseIllisible={!lecturesReprise.lu}
             ecartsEnBloc={ecartsEnBloc}
             noms={Object.fromEntries(entreprises.map((e) => [e.id, e.court]))}
+            envois={envois}
+            entreprisesDesLettres={entreprisesDesLettres}
           />
         ) : (
           <>
@@ -494,6 +499,8 @@ function ListeAutre({
   repriseIllisible,
   ecartsEnBloc,
   noms,
+  envois,
+  entreprisesDesLettres,
 }: {
   liste: AutreListe;
   jour: string;
@@ -507,6 +514,8 @@ function ListeAutre({
   /** Écartés : les écarts en bloc encore en place (null : lecture manquée). */
   ecartsEnBloc: EcartEnBloc[] | null;
   noms: Record<string, string>;
+  envois: EtatsEnvoi;
+  entreprisesDesLettres: Record<string, string>;
 }) {
   const def = AUTRES_LISTES.find((l) => l.code === liste)!;
   const reste = Math.max(0, page.total - page.lignes.length);
@@ -526,8 +535,23 @@ function ListeAutre({
       {page.lignes.length === 0 ? (
         <p className="px-[18px] pt-1 pb-3 text-courant text-encre-2">{def.vide}</p>
       ) : liste === "fin_proche" ? (
-        // Encore à trier : ✕ ✓ sur chaque ligne, comme dans Nouveau, le délai à droite.
-        <LignesADecider jour={jour} lignes={page.lignes} max="toutes" liste="trier" avecDelai depuis="chantiers:fin_proche" />
+        // ✕ ✓ seulement sur les lignes de l'étape Nouveau ; une ligne déjà en route (Gardé, Contacté…) s'affiche comme dans
+        // son étape, avec sa suite à faire, sans geste de tri.
+        <>
+          {(() => {
+            const parEtape = rangerChantiers(page).parEtape;
+            return (
+              <>
+                <LignesADecider jour={jour} lignes={parEtape.nouveau} max="toutes" liste="trier" avecDelai depuis="chantiers:fin_proche" />
+                {(["garde", "contacte", "devis", "signe"] as const).map((etape) =>
+                  parEtape[etape].length > 0 ? (
+                    <LignesSuivies key={etape} etape={etape} jour={jour} lignes={parEtape[etape]} envois={envois} entreprisesDesLettres={entreprisesDesLettres} tenir={false} />
+                  ) : null,
+                )}
+              </>
+            );
+          })()}
+        </>
       ) : (
         <LignesAutres liste={liste} jour={jour} lignes={page.lignes} reprises={reprises} decisions={decisions} />
       )}

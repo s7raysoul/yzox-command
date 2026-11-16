@@ -14,8 +14,7 @@ import { useDecisions } from "@/app/(app)/_decisions/decisions";
 import { markLettersPosted } from "@/app/(app)/(coque)/projets/[id]/contact/actions";
 import { startDraft } from "@/app/(app)/(coque)/jobs-actions";
 import { useJob } from "@/app/(app)/(coque)/use-job";
-import { REDACTION_RECENTE_MS } from "@/triage/lettres";
-import { delaiRelecture } from "./redactions";
+import { planRelectures } from "./redactions";
 
 // Barre d'actions de la page d'un chantier (maquette D) : un seul bouton principal, en bas, qui fait l'étape suivante, et au
 // plus deux ronds à côté (« Écarter », « Plus tard », ou « Changer » après un « Garder »). Les décisions passent par le module
@@ -44,7 +43,7 @@ export function BarreChantier({
   /** Une rédaction par l'IA qui n'a pas abouti, ou son état illisible : dit au-dessus du bouton. */
   avisRedaction?: string | null;
 }) {
-  const { garder, ecarter, plusTard, plusTardPossible, changer, etatDe, cochees, noms, nomsLigne, reprendre, reprise, erreurDe } = useDecisions();
+  const { garder, ecarter, plusTard, plusTardPossible, changer, etatDe, cochees, noms, nomsLigne, reprendre, reprise, erreurDe, decidable } = useDecisions();
   const etat = etatDe(ligne.cle);
   // Un geste qui a échoué (garder, écarter, plus tard, remettre à trier) le dit juste au-dessus du bouton, jusqu'au geste suivant.
   const erreur = erreurDe(ligne.cle);
@@ -71,7 +70,7 @@ export function BarreChantier({
       : [];
   // Gardé sans décision (B1) : rien à remettre à trier, mais une sortie, « Écarter » (avec sa raison ; les brouillons sont mis
   // de côté).
-  const rondEcarter = ligne.etape === "garde" && sansDecision && !etat ? [{ icone: X, label: "Écarter", onClick: () => ecarter(ligne, 0, "page") }] : [];
+  const rondEcarter = ligne.etape === "garde" && sansDecision && !etat && decidable(ligne) ? [{ icone: X, label: "Écarter", onClick: () => ecarter(ligne, 0, "page") }] : [];
   const rondChanger = changerPossible ? [{ icone: ArrowLeftRight, label: "Changer", onClick: () => changer(ligne.cle) }] : rondRemettre.length > 0 ? rondRemettre : rondEcarter;
 
   if (!action) return changerPossible || rondEcarter.length > 0 ? <BarreActions className={COLONNE} secondaires={rondChanger} principal={avecErreur(<span />)} /> : null;
@@ -91,6 +90,8 @@ export function BarreChantier({
         />
       );
     }
+    // Toutes les entreprises ont déjà décidé : aucun geste de tri ici (la carte « Décision » dit qui a décidé quoi).
+    if (!decidable(ligne)) return null;
     const ids = cochees(ligne);
     const secondaires = [
       { icone: X, label: "Écarter", onClick: () => ecarter(ligne, 0, "page") },
@@ -175,7 +176,7 @@ function BarrePreparer({
         secondaires={secondaires}
         principal={
           <Bouton large icone={Sparkles} enCours={running} aria-label={`${action.libelle} pour ${lieu}`} onClick={() => run(() => startDraft(projectId, action.companyId))}>
-            {running ? "Rédaction par l'IA… environ une minute" : action.libelle}
+            {running ? `${action.libelle.includes("offre") ? "L'offre se rédige" : "La lettre se rédige"}… environ une minute` : action.libelle}
           </Bouton>
         }
       />
@@ -184,24 +185,22 @@ function BarrePreparer({
 }
 
 /**
- * L'IA rédige la lettre ou l'offre (après « Garder », ou lancée d'ici puis la page rechargée) : le bouton le dit, sans geste,
- * et la page se relit (de plus en plus espacé) jusqu'à ce que la lettre existe (le bouton devient alors « Relire la lettre »).
+ * La lettre ou l'offre se rédige (après « Garder », ou lancée d'ici puis la page rechargée) : le bouton le dit, sans geste, et
+ * la page se relit (de plus en plus espacé) jusqu'à ce que la lettre existe (le bouton devient alors « Relire la lettre »).
  */
 function BarreRedaction({ libelle, secondaires }: { libelle: string; secondaires: Rond[] }) {
   const router = useRouter();
-  // Relectures espacées (5 s, 10 s, puis 30 s), arrêtées après 20 minutes : la page dit ensuite ce que la base sait.
+  // Relectures espacées (5 s, 10 s, puis 30 s) pendant 20 minutes, puis une dernière : la page dit ensuite ce que la base sait.
   useEffect(() => {
+    const plan = planRelectures();
     let n = 0;
-    let ecoule = 0;
     let t: ReturnType<typeof setTimeout>;
     const suivante = () => {
-      const delai = delaiRelecture(n++);
-      ecoule += delai;
-      if (ecoule > REDACTION_RECENTE_MS) return;
+      if (n >= plan.length) return;
       t = setTimeout(() => {
         router.refresh();
         suivante();
-      }, delai);
+      }, plan[n++]);
     };
     suivante();
     return () => clearTimeout(t);

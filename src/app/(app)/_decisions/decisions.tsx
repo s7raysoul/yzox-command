@@ -32,7 +32,7 @@ import {
 import { garderChantier, remettreATrier } from "./actions";
 import { annulerPile, etatApresEchec, lettresANettoyer, pileApresChangement, planChangement, type Pas } from "./changer";
 import { placerLignes } from "./places";
-import { avisPortee, entreprisesDuGeste, pourMessage, pourQui } from "./regle";
+import { avisPortee, entreprisesDuGeste, pourMessage, pourQui, resteADecider } from "./regle";
 import { texteSuiteGarde, type SuiteGarde } from "./suite-garde";
 import { texteApresReprise, texteConfirmation, texteSuppression, type Reprise } from "./reprise";
 import { entreprisesParNote, proposeesPourGarder, raisonDe } from "./raison";
@@ -113,6 +113,8 @@ type Contexte = {
   nomsLigne: (ids: readonly string[]) => string;
   /** Les entreprises que « Garder » coche d'office pour cette ligne (celles que la base coche). */
   cochees: (ligne: LigneChantier) => string[];
+  /** Il reste une entreprise à décider sur cette ligne ; sinon, aucun geste de tri (✕ ✓ absents, gestes refusés). */
+  decidable: (ligne: LigneChantier) => boolean;
   /** L'entreprise choisie en haut de l'écran (sa note se lit sur chaque ligne) ; null : toutes. */
   idChoisie: string | null;
   /** L'erreur de la dernière décision de cette ligne (dite sur la ligne même). */
@@ -213,6 +215,7 @@ export function Decisions({
     (ligne: LigneChantier) => (!idEntrepriseChoisie && ligne.notes.length > 0 ? proposeesPourGarder(ligne, connues) : entreprisesDuGeste(ligne, connues, idEntrepriseChoisie)),
     [connues, idEntrepriseChoisie],
   );
+  const decidable = useCallback((ligne: LigneChantier) => resteADecider(ligne, connues, idEntrepriseChoisie), [connues, idEntrepriseChoisie]);
 
   const poser = useCallback((valeur: EnPlace) => setEnPlace((m) => new Map(m).set(valeur.ligne.cle, valeur)), []);
   /** Met à jour la ligne seulement si elle porte encore cette décision. */
@@ -405,7 +408,7 @@ export function Decisions({
 
   const garder = useCallback<Contexte["garder"]>(
     (ligne, index, liste) => {
-      if (!appuiPermis(ligne.cle)) return;
+      if (!appuiPermis(ligne.cle) || !decidable(ligne)) return;
       // « Toutes » (lot 13) : le panneau s'ouvre toujours, les entreprises notées 4 ou 5 cochées d'avance (aucune : rien n'est
       // coché, il demande pour qui) ; chacune y est écrite avec sa note. Une entreprise choisie : gardé pour elle seule.
       if (!idEntrepriseChoisie && ligne.notes.length > 0) {
@@ -416,25 +419,25 @@ export function Decisions({
       if (ids.length === 0) return setAChanger({ mode: "garder", ligne, index, liste, coches: [], avant: null });
       garderPour(ligne, index, liste, ids);
     },
-    [appuiPermis, cochees, garderPour, idEntrepriseChoisie],
+    [appuiPermis, cochees, garderPour, idEntrepriseChoisie, decidable],
   );
 
   const ecarter = useCallback<Contexte["ecarter"]>(
     (ligne, index, liste) => {
-      if (enPlace.has(ligne.cle)) return;
+      if (enPlace.has(ligne.cle) || !decidable(ligne)) return;
       setAEcarter({ ligne, index, liste, vue: "raisons" });
     },
-    [enPlace],
+    [enPlace, decidable],
   );
 
   const plusTardPossible = useCallback((ligne: LigneChantier) => datesPlusTard(ligne, jour).length > 0 || permisVaud(ligne), [jour]);
 
   const plusTardDirect = useCallback<Contexte["plusTard"]>(
     (ligne, index, liste) => {
-      if (enPlace.has(ligne.cle) || !plusTardPossible(ligne)) return;
+      if (enPlace.has(ligne.cle) || !plusTardPossible(ligne) || !decidable(ligne)) return;
       setAEcarter({ ligne, index, liste, vue: "plus_tard" });
     },
-    [enPlace, plusTardPossible],
+    [enPlace, plusTardPossible, decidable],
   );
 
   /**
@@ -643,6 +646,8 @@ export function Decisions({
     // L'entreprise choisie seule, sinon tout le groupe (regle.ts).
     const ids = entreprisesDuGeste(ligne, connues, idEntrepriseChoisie, "ecarter");
     setAEcarter(null);
+    // Plus personne à décider (une autre décision vient de passer) : aucun geste.
+    if (ids.length === 0) return;
     decider({
       ligne,
       liste,
@@ -662,6 +667,7 @@ export function Decisions({
     const projectId = ligne.projectId!;
     const ids = entreprisesDuGeste(ligne, connues, idEntrepriseChoisie, "plus_tard");
     setAEcarter(null);
+    if (ids.length === 0) return;
     decider({
       ligne,
       liste,
@@ -714,10 +720,11 @@ export function Decisions({
       noms,
       nomsLigne,
       cochees,
+      decidable,
       idChoisie: idEntrepriseChoisie,
       erreurDe: (cle) => erreurs.get(cle) ?? null,
     }),
-    [affichees, garder, ecarter, plusTardDirect, plusTardPossible, changer, enPlace, reprendre, reprises, noms, nomsLigne, cochees, idEntrepriseChoisie, erreurs],
+    [affichees, garder, ecarter, plusTardDirect, plusTardPossible, changer, enPlace, reprendre, reprises, noms, nomsLigne, cochees, decidable, idEntrepriseChoisie, erreurs],
   );
 
   const l = aEcarter?.ligne;

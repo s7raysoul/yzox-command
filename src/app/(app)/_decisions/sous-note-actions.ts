@@ -5,7 +5,7 @@ import { getEntreprisesActives } from "@/companies/choix-serveur";
 import { requireUser } from "@/lib/auth";
 import { UUID_RE } from "@/lib/validation";
 import { annulerGesteTri } from "@/triage/gestes";
-import { compterSousNote, ecarterSousNote, seuilValide, type Compte, type Ecart, type Refus } from "@/triage/sous-note";
+import { compterSousNote, ECART_INCERTAIN, ecarterSousNote, retrouverEcart, seuilValide, type Compte, type Ecart, type Refus } from "@/triage/sous-note";
 
 // Actions de « Écarter les avis sous telle note » (lot 13, étape 2) : compter, écarter, annuler. Une entreprise active
 // seulement (jamais « Toutes ») ; client de l'utilisateur connecté ; les fonctions de la base font la règle (src/triage/sous-note.ts).
@@ -43,6 +43,16 @@ export async function ecarterSousNoteAction(entreprise: string, note: number, em
   const r = await ecarterSousNote(supabase, id, note, empreinte);
   if (r.ok) revaliderListes();
   return r;
+}
+
+/** La réponse d'un écart n'est pas arrivée au navigateur : retrouver l'écart s'il a eu lieu (15 minutes au plus en arrière). */
+export async function verifierEcartSousNote(entreprise: string, note: number, depuis: number): Promise<Ecart | Refus> {
+  const incertain: Refus = { ok: false, error: ECART_INCERTAIN, code: null, incertain: true };
+  if (!seuilValide(note)) return incertain;
+  const [{ supabase }, id] = await Promise.all([requireUser(), entrepriseActive(entreprise)]);
+  if (!id) return incertain;
+  const borne = Date.now() - 15 * 60_000;
+  return retrouverEcart(supabase, id, note, Math.max(typeof depuis === "number" && Number.isFinite(depuis) ? depuis : borne, borne));
 }
 
 /** « Annuler » un écart en bloc : tri_annuler_geste défait le geste entier ; ses lettres mises de côté reviennent. */

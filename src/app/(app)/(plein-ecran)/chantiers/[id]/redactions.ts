@@ -29,3 +29,19 @@ export function etatRedactions(taches: readonly TacheRedaction[], maintenant: nu
 export function delaiRelecture(n: number): number {
   return n === 0 ? 5_000 : n === 1 ? 10_000 : 30_000;
 }
+
+/**
+ * Les délais successifs des relectures pendant une rédaction : 5 s, 10 s, puis 30 s, jusqu'à 20 minutes, et une dernière
+ * relecture juste après (fin + 5 s) : une rédaction restée « en cours » n'en est plus une, la page le montre au lieu de
+ * laisser « La lettre se rédige… » affiché.
+ */
+export function planRelectures(fin: number = REDACTION_RECENTE_MS): number[] {
+  const delais: number[] = [];
+  let total = 0;
+  for (let n = 0; total + delaiRelecture(n) < fin; n++) {
+    delais.push(delaiRelecture(n));
+    total += delaiRelecture(n);
+  }
+  delais.push(fin - total + 5_000);
+  return delais;
+}

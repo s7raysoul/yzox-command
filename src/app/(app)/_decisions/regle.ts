@@ -43,10 +43,21 @@ export function entreprisesDuGeste(
     return nouvelles.length > 0 ? nouvelles : cochees;
   }
   if (portee !== "entreprise") return cochees;
-  // Lot 13 : « Écarter » ou « Plus tard » en « Toutes » ne remplace pas la décision d'une entreprise qui a déjà décidé (un avis
-  // reste dans Nouveau tant qu'une seule n'a pas décidé) ; si toutes ont décidé (page d'un chantier), le geste vaut pour toutes.
-  const libres = sansDecision(ligne, [...connues]);
-  return libres.length > 0 ? libres : [...connues];
+  // Lot 13 : « Écarter » ou « Plus tard » en « Toutes » ne vaut que pour les entreprises qui n'ont pas encore décidé (un avis
+  // reste dans Nouveau tant qu'une seule n'a pas décidé). Aucune : liste vide, pas de geste de tri sur cette ligne.
+  // Place gardée : « Écarter pour tout le groupe » en remplaçant des décisions existantes ne pourra être qu'un geste explicite,
+  // avec dans son panneau la liste des décisions qu'il remplace et une confirmation ; le patron n'a pas dit s'il le veut, il
+  // n'est pas construit (jamais un repli silencieux ici).
+  return sansDecision(ligne, [...connues]);
+}
+
+/** Il reste au moins une entreprise à décider sur cette ligne (entreprise choisie : la sienne ; « Toutes » : une des connues). */
+export function resteADecider(
+  ligne: Pick<LigneChantier, "entreprisesChantier"> & Partial<Pick<LigneChantier, "decisions">>,
+  connues: ReadonlySet<string>,
+  entrepriseChoisie: string | null,
+): boolean {
+  return entreprisesDuGeste(ligne, connues, entrepriseChoisie, "ecarter").length > 0;
 }
 
 /**

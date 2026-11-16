@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { EntrepriseConcernee } from "@/chantiers/rail";
-import { avisPortee, entreprisesDuGeste, PORTEE, pourMessage, pourQui } from "./regle";
+import { avisPortee, entreprisesDuGeste, PORTEE, pourMessage, pourQui, resteADecider } from "./regle";
 
 // La règle d'une décision, écrite à un seul endroit : par entreprise (décision du patron, 15.11.2026).
 
@@ -52,11 +52,15 @@ test("la portée vraie, dite par l'écran : « Pour <nom complet> », « pour <n
 });
 
 test("lot 13 : « Écarter » ou « Plus tard » en « Toutes » laisse la décision d'une entreprise qui a déjà décidé", () => {
-  const d = (entreprise: string | null, decision: "garder" | "ecarter" | "plus_tard") => ({ entreprise, decision, cochees: [], jusquAu: null, auPermis: false, decideLe: null, geste: null });
+  const d = (entreprise: string | null, decision: "garder" | "ecarter" | "plus_tard") => ({ entreprise, decision, cochees: [], jusquAu: null, auPermis: false, decideLe: null, geste: null, revenu: false });
   const partielle = { entreprisesChantier: LIGNE.entreprisesChantier, decisions: [d("a", "garder"), d("c", "plus_tard")] };
   assert.deepEqual(entreprisesDuGeste(partielle, CONNUES, null, "ecarter"), ["b"]);
   assert.deepEqual(entreprisesDuGeste(partielle, CONNUES, null, "plus_tard"), ["b"]);
-  // Toutes ont décidé (page d'un chantier) : le geste vaut pour toutes, comme avant.
+  // Toutes ont décidé : aucun geste de tri (jamais de repli silencieux qui remplacerait leurs décisions).
   const toutes = { entreprisesChantier: LIGNE.entreprisesChantier, decisions: [d("a", "garder"), d("b", "ecarter"), d("c", "plus_tard")] };
-  assert.deepEqual(entreprisesDuGeste(toutes, CONNUES, null, "ecarter"), ["a", "b", "c"]);
+  assert.deepEqual(entreprisesDuGeste(toutes, CONNUES, null, "ecarter"), []);
+  assert.deepEqual(entreprisesDuGeste(toutes, CONNUES, null, "plus_tard"), []);
+  assert.equal(resteADecider(toutes, CONNUES, null), false);
+  assert.equal(resteADecider(partielle, CONNUES, null), true);
+  assert.equal(resteADecider(toutes, CONNUES, "b"), true, "entreprise choisie : son geste à elle");
 });

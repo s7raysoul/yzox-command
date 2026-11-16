@@ -1,14 +1,15 @@
 "use client";
 
 import { FileX } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import { Bouton } from "@/kit/bouton";
 import { cn } from "@/kit/cn";
 import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
-import type { Compte } from "@/triage/sous-note";
-import { annulerEcartSousNote, compterEcartSousNote, ecarterSousNoteAction } from "../../_decisions/sous-note-actions";
+import { ECART_INCERTAIN, type Compte, type Refus } from "@/triage/sous-note";
+import { annulerEcartSousNote, compterEcartSousNote, ecarterSousNoteAction, verifierEcartSousNote } from "../../_decisions/sous-note-actions";
 
 // « Écarter les avis notés 2 ou moins… » (lot 13, étape 2) : pour l'entreprise choisie en haut seulement. Le panneau dit
 // d'abord combien d'avis, par note, et combien de lettres en préparation seraient mises de côté ; le bouton écarte exactement
@@ -25,6 +26,9 @@ const SEUILS = [
   { note: 4, texte: "3 ou moins" },
   { note: 5, texte: "4 ou moins" },
 ] as const;
+
+/** Le seuil que le bouton annonce, et sur lequel le panneau s'ouvre toujours : « notés 2 ou moins » (sous 3). */
+export const SEUIL_ANNONCE = 3;
 
 /** « notés 2 ou moins » pour le seuil 3 ; « notés 0 » pour le seuil 1. */
 export function texteSeuil(note: number) {
@@ -44,11 +48,12 @@ export function EcarterSousNote({ choisie }: { choisie: EntrepriseDuGeste | null
   const router = useRouter();
   const montrer = useMessage();
   const [ouvert, setOuvert] = useState(false);
-  const [seuil, setSeuil] = useState(3);
+  const [seuil, setSeuil] = useState<number>(SEUIL_ANNONCE);
   const [compte, setCompte] = useState<Compte | null>(null);
   const [lecture, setLecture] = useState(false);
   const [ecriture, setEcriture] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
+  const [incertain, setIncertain] = useState(false);
 
   const compter = useCallback(
     async (note: number, avis: string | null = null) => {
@@ -64,9 +69,12 @@ export function EcarterSousNote({ choisie }: { choisie: EntrepriseDuGeste | null
     [choisie],
   );
 
+  // Le panneau se rouvre toujours sur le seuil que le bouton annonce (« notés 2 ou moins »).
   function ouvrir() {
     setOuvert(true);
-    void compter(seuil);
+    setSeuil(SEUIL_ANNONCE);
+    setIncertain(false);
+    void compter(SEUIL_ANNONCE);
   }
 
   function choisirSeuil(note: number) {
@@ -78,11 +86,21 @@ export function EcarterSousNote({ choisie }: { choisie: EntrepriseDuGeste | null
     if (!choisie || !compte) return;
     setEcriture(true);
     setErreur(null);
-    const r = await ecarterSousNoteAction(choisie.id, compte.note, compte.empreinte).catch(() => ({ ok: false as const, error: "La réponse n'est pas arrivée : rechargez la page avant de recommencer.", code: null }));
+    setIncertain(false);
+    const depuis = Date.now();
+    // Réponse perdue en route : l'écart a pu avoir lieu ; on le cherche dans les écarts en bloc avant de dire quoi que ce soit.
+    const r = await ecarterSousNoteAction(choisie.id, compte.note, compte.empreinte).catch(() =>
+      verifierEcartSousNote(choisie.id, compte.note, depuis).catch((): Refus => ({ ok: false, error: ECART_INCERTAIN, code: null, incertain: true })),
+    );
     setEcriture(false);
     if (!r.ok) {
-      // La liste a changé entre le compte et le clic : on le dit, et le panneau relit le nombre (rien n'a été écarté).
-      if ("listeChangee" in r && r.listeChangee) return void compter(compte.note, r.error);
+      // La liste a changé entre le compte et le clic : rien n'a été écrit ; on le dit et le panneau relit le nombre.
+      if (r.listeChangee) return void compter(compte.note, r.error);
+      // Issue inconnue : jamais de second bouton « Écarter » sans relecture ; on renvoie vers Écartés.
+      if (r.incertain) {
+        setCompte(null);
+        setIncertain(true);
+      }
       return setErreur(r.error);
     }
     setOuvert(false);
@@ -90,7 +108,9 @@ export function EcarterSousNote({ choisie }: { choisie: EntrepriseDuGeste | null
     router.refresh();
     if (!r.geste || r.n === 0) return montrer(`Rien à écarter pour ${choisie.court} : aucun avis ${texteSeuil(r.note)}.`);
     const geste = r.geste;
-    montrer(`${r.n} avis écarté${r.n > 1 ? "s" : ""} pour ${choisie.court}`, {
+    // Retrouvé dans la relecture (la réponse n'était pas arrivée) : « ont été écartés », le même « Annuler ».
+    const texte = r.relu ? `${r.n} avis ont été écartés pour ${choisie.court}` : `${r.n} avis écarté${r.n > 1 ? "s" : ""} pour ${choisie.court}`;
+    montrer(texte, {
       duree: 20_000,
       annuler: async () => {
         const a = await annulerEcartSousNote(geste);
@@ -104,7 +124,7 @@ export function EcarterSousNote({ choisie }: { choisie: EntrepriseDuGeste | null
   return (
     <>
       <Bouton variante="discret" taille="compacte" icone={FileX} onClick={ouvrir} className="self-start px-2">
-        Écarter les avis {texteSeuil(3)}…
+        Écarter les avis {texteSeuil(SEUIL_ANNONCE)}…
       </Bouton>
       <Panneau
         ouvert={ouvert}
@@ -158,7 +178,19 @@ export function EcarterSousNote({ choisie }: { choisie: EntrepriseDuGeste | null
                 )
               ) : null}
             </div>
-            {erreur && <p className="px-1.5 text-second font-semibold text-erreur">{erreur}</p>}
+            {erreur && (
+              <p className="px-1.5 text-second font-semibold text-erreur">
+                {erreur}
+                {incertain && (
+                  <>
+                    {" "}
+                    <Link href={lienEcartes(choisie.id)} className="inline-flex min-h-12 items-center underline underline-offset-4">
+                      Ouvrir Écartés
+                    </Link>
+                  </>
+                )}
+              </p>
+            )}
             {compte && compte.total > 0 && (
               <Bouton large variante="encre" icone={FileX} enCours={ecriture} onClick={() => void ecarter()}>
                 {ecriture ? "Écart en cours…" : `Écarter ces ${compte.total} avis`}
@@ -169,6 +201,11 @@ export function EcarterSousNote({ choisie }: { choisie: EntrepriseDuGeste | null
       </Panneau>
     </>
   );
+}
+
+/** Autres listes › Écartés, pour l'entreprise du geste. */
+export function lienEcartes(entreprise: string) {
+  return `/chantiers?liste=ecarte&entreprise=${entreprise}`;
 }
 
 export type EcartAffiche = { geste: string; entreprise: string; note: number | null; n: number; le: string };
@@ -197,7 +234,7 @@ export function EcartsEnBloc({ ecarts, noms }: { ecarts: EcartAffiche[]; noms: R
       {ecarts.map((e) => (
         <li key={e.geste} data-ligne className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-[18px] py-2.5">
           <div className="min-w-0">
-            <p className="text-courant font-semibold">{`Écartés en bloc le ${jourLong(e.le)}${e.note ? ` : notes sous ${e.note}` : ""}`}</p>
+            <p className="text-courant font-semibold">{`Écartés en bloc le ${jourLong(e.le)}${e.note ? ` : avis ${texteSeuil(e.note)}` : ""}`}</p>
             <p className="text-second text-encre-2">{`${e.n} avis${noms[e.entreprise] ? ` pour ${noms[e.entreprise]}` : ""}`}</p>
             {erreur?.geste === e.geste && <p className="text-second font-semibold text-erreur">{erreur.texte}</p>}
           </div>
