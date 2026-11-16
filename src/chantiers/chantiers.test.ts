@@ -186,7 +186,7 @@ test("page d'un chantier : un seul geste principal, celui de l'étape suivante",
 
 test("lien d'un chantier : sa page, avec d'où l'on vient ; un devis sans chantier ouvre son devis", () => {
   assert.equal(lienChantier(ligne(), "chantiers:garde"), "/chantiers/p1?depuis=chantiers:garde");
-  assert.equal(lienChantier(ligne({ projectId: null, quoteId: "q1", entreprises: ["c1"] })), "/entreprises/c1/devis/q1");
+  assert.equal(lienChantier(ligne({ projectId: null, quoteId: "q1", entreprises: ["c1"] })), "/chantiers/devis/q1");
 });
 
 test("la promesse : le nombre d'une étape est le nombre de lignes montrées, pour toutes les entreprises et pour une seule", async () => {

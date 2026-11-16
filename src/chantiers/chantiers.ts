@@ -14,6 +14,7 @@ import {
   prixACompleter,
 } from "./aujourdhui";
 import { ETAPES, HORS_RAIL, type Etape, type HorsRail, type LigneChantier } from "./rail";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 
 // Liste des chantiers par étape et page d'un chantier (module pur, lot 3) : ce que chaque ligne et chaque page disent, en
 // clair, à partir de ce que la base a mis dans la ligne (étape, état hors du rail, sous-état, blocage, lettre, devis). Rien
@@ -601,7 +602,7 @@ export function nomLigne(l: Pick<LigneChantier, "commune" | "client" | "titre" |
 /** Adresse de la page d'un chantier ; une ligne de devis sans chantier ouvre son devis. */
 export function lienChantier(l: Pick<LigneChantier, "projectId" | "quoteId" | "entreprises">, depuis?: string | null, entreprise?: string | null) {
   if (l.projectId) return avecEntreprise(`/chantiers/${l.projectId}${depuis ? `?depuis=${depuis}` : ""}`, entreprise);
-  if (l.quoteId && l.entreprises[0]) return `/entreprises/${l.entreprises[0]}/devis/${l.quoteId}`;
+  if (l.quoteId) return lienDuDevis(l.quoteId, depuis);
   return null;
 }
 

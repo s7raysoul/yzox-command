@@ -62,6 +62,7 @@ import { etatRedactions, type EtatRedactions } from "./redactions";
 import { commentPart } from "./destinataires";
 import { repriseDe, type Reprise } from "@/app/(app)/_decisions/reprise";
 import { decisionDuChantier, decisionPour, decisionsParEntreprise, texteDecision, type DecisionDuChantier } from "@/app/(app)/_decisions/decision-entreprise";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 
 // Page d'un chantier (lot 3, maquette D) : en haut, une phrase qui dit l'état en clair et la progression par étapes ; puis ce
 // qui se fait, où, pour quelles entreprises, quand ça ferme ; qui contacter ; la lettre ou l'offre de chaque entreprise ; les
@@ -247,7 +248,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   const devisLigne = ligne?.quoteId ? fiche.devis.find((q) => q.id === ligne.quoteId) : null;
   // Jamais « /entreprises/undefined/… » : sans entreprise connue pour ce devis, pas de lien.
   const entrepriseDevis = devisLigne?.company_id ?? ligne?.entreprises[0];
-  const devisHref = ligne?.quoteId && entrepriseDevis ? `/entreprises/${entrepriseDevis}/devis/${ligne.quoteId}` : null;
+  const devisHref = ligne?.quoteId && entrepriseDevis ? lienDuDevis(ligne.quoteId) : null;
   // Une entreprise dont l'IA écrit déjà la lettre n'est pas « à préparer » : le bouton du bas dit que la rédaction est en cours.
   const aPreparer =
     ligne?.etape === "garde" && !ligne.lettre && !message
@@ -889,7 +890,7 @@ function Devis({ fiche, noms, jour, projectId }: { fiche: Fiche; noms: Map<strin
       {fiche.devis.map((q) => (
         <Link
           key={q.id}
-          href={`/entreprises/${q.company_id}/devis/${q.id}`}
+          href={lienDuDevis(q.id)}
           className="flex min-h-14 items-center gap-3.5 px-[18px] py-2.5 hover:bg-carte-2/60"
         >
           <FileText aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />

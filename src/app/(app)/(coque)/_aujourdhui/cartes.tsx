@@ -32,6 +32,7 @@ import { Ligne } from "@/kit/ligne";
 import { Pastille } from "@/kit/pastille";
 import { Raccourci, Tuile } from "@/kit/tuile";
 import type { Geste } from "@/today/types";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 
 // Morceaux de l'écran Aujourd'hui rendus au serveur. Deux sources, jamais mêlées :
 // - le rail (chantiers_page, une lecture) : chaque nombre vient de chiffres, chaque liste des lignes de la même lecture, rangées
@@ -202,9 +203,10 @@ export type AFaire = {
   devis?: LigneChantier;
 };
 
+/** Le devis de la ligne (lienDuDevis), sinon son chantier, sinon l'étape Devis de Chantiers (plus l'ancien suivi). */
 function lienDevis(l: LigneChantier) {
-  if (l.quoteId && l.entreprises[0]) return `/entreprises/${l.entreprises[0]}/devis/${l.quoteId}`;
-  return l.projectId ? `/chantiers/${l.projectId}?depuis=accueil` : "/suivi";
+  if (l.quoteId) return lienDuDevis(l.quoteId, "accueil");
+  return l.projectId ? `/chantiers/${l.projectId}?depuis=accueil` : "/chantiers?etape=devis";
 }
 
 /** Lien d'une chose à faire du plan du jour : sa fiche quand elle en a une, sinon son geste (appel, e-mail, page). */
@@ -223,7 +225,6 @@ export function clientsAFaire(lignes: readonly LigneChantier[], jour: string, no
     const client = nomClient(l.client);
     const jourDepuis = jourZurich(m.depuis);
     const depuis = jourMois(jourDepuis);
-    const entreprise = l.entreprises[0];
     return [
       {
         cle: `client:${l.cle}`,
@@ -232,7 +233,7 @@ export function clientsAFaire(lignes: readonly LigneChantier[], jour: string, no
         etat: m.nombre > 1 ? `${m.nombre} messages sans réponse` : "Vous a écrit",
         sousTitre: [depuis && ecartJours(jour, jourDepuis) !== 0 ? `depuis le ${depuis}` : null, titreAffiche(l), noms(l.entreprises)].filter(Boolean).join(", "),
         presse: true,
-        href: entreprise ? `/entreprises/${entreprise}/devis/${m.devisId}` : l.projectId ? `/chantiers/${l.projectId}?depuis=accueil` : "/suivi",
+        href: m.devisId ? lienDuDevis(m.devisId, "accueil") : l.projectId ? `/chantiers/${l.projectId}?depuis=accueil` : "/chantiers?etape=devis",
       },
     ];
   });
@@ -293,7 +294,7 @@ export function aFaire(vue: { devis: LigneChantier[]; questions: LigneChantier[]
       etat: "Relance à faire",
       sousTitre: detail(l),
       presse: false,
-      href: l.quoteId ? lienDevis(l) : l.projectId ? `/chantiers/${l.projectId}?depuis=accueil` : "/suivi",
+      href: lienDevis(l),
     });
   }
   return liste;

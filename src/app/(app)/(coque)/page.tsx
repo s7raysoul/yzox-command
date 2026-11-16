@@ -56,6 +56,7 @@ import { lireAttestationsARenouveler, lireLettresEtOffres } from "@/lettres/lect
 import { nombresParFamille, texteAttestation } from "@/lettres/vos-lettres";
 import { Decisions, type EntrepriseCourte } from "../_decisions/decisions";
 import { NOUVEAU_DEVIS } from "../_coque/navigation";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 
 // Le modèle « %s — nom de l'application » de la mise en page ne s'applique pas à la page de son propre segment : titre entier.
 export const metadata: Metadata = { title: { absolute: `Aujourd'hui — ${NOM_APPLICATION}` } };
@@ -202,7 +203,7 @@ export default async function AujourdhuiPage() {
   const devisMontres = vue.parEtape.devis.slice(0, 4);
   const devisAutres = Math.max(0, c.etapes.devis - devisMontres.length);
   const lienDevis = (l: (typeof devisMontres)[number]) =>
-    l.quoteId && l.entreprises[0] ? `/entreprises/${l.entreprises[0]}/devis/${l.quoteId}` : l.projectId ? `/chantiers/${l.projectId}?depuis=accueil` : "/suivi";
+    l.quoteId ? lienDuDevis(l.quoteId, "accueil") : l.projectId ? `/chantiers/${l.projectId}?depuis=accueil` : "/chantiers?etape=devis";
 
   return (
     // L'entreprise affichée va au module des décisions : la mise de côté en bloc lit la même liste que celle comptée ici.
