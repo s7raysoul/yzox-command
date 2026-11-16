@@ -41,7 +41,12 @@ function faux(tables: Record<string, Ligne[]>) {
         maybeSingle: async () => ({ data: vises()[0] ?? null, error: null }),
         then: (r: (x: unknown) => unknown) => {
           const v = vises();
-          if (valeurs) for (const l of v) (ecritures.push({ table, ...valeurs }), Object.assign(l, valeurs, { updated_at: "touchee" }));
+          if (valeurs) {
+            for (const l of v) {
+              ecritures.push({ table, ...valeurs });
+              Object.assign(l, valeurs, { updated_at: "touchee" });
+            }
+          }
           return Promise.resolve({ data: v, error: null }).then(r);
         },
       };

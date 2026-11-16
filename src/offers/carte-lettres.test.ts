@@ -475,7 +475,12 @@ function clientGarder(lettre: Record<string, unknown>, { garde, reecriture }: { 
           or: () => b,
           then: (r: (x: unknown) => unknown) => {
             const vises = (tables[table] ?? []).filter((l) => filtres.every((f) => f(l)));
-            if (valeurs) for (const l of vises) (ecrits.push(valeurs), Object.assign(l, valeurs));
+            if (valeurs) {
+              for (const l of vises) {
+                ecrits.push(valeurs);
+                Object.assign(l, valeurs);
+              }
+            }
             return Promise.resolve({ data: vises.map((l) => ({ ...l })), error: null }).then(r);
           },
         };
