@@ -73,16 +73,16 @@ export function dateDuChiffrageReussi(e: { lue_le?: string | null; lecture?: unk
 /**
  * S-1 : un chiffrage resté « terminé » après un échec le dit en tête, dans la phrase de la base (lettres_et_offres.
  * bordereau_raison, 20261116230000), mot pour mot : « Le dernier chiffrage a échoué : <raison>. Le chiffrage affiché est celui
- * de <série>. » (série : le nom de la série chiffrée, sinon le fichier, sinon « la série d'avant »). La date du chiffrage
+ * de « <série> ». » (série : le nom de la série chiffrée, sinon le fichier, entre guillemets ; sinon « la série d'avant »). La date du chiffrage
  * réussi se dit à part (dateDuChiffrageReussi). null : pas d'échec gardé.
  */
 export function texteDuDernierEchec(e: { status: string; error?: string | null; file_name?: string | null; serie?: string | null }): string | null {
   if (e.status !== "done" || !e.error?.trim()) return null;
-  // Une ligne d'avant (le début déjà gardé dans error) : jamais deux fois. Comme la base : rtrim(btrim(error), ' .').
-  const brut = e.error.trim();
-  const raison = (brut.startsWith(DERNIER_ECHEC.trim()) ? brut.slice(DERNIER_ECHEC.trim().length).trim() : brut).replace(/[ .]+$/, "");
-  const serie = e.serie?.trim() || e.file_name?.trim() || "la série d'avant";
-  return `${DERNIER_ECHEC}${raison}. Le chiffrage affiché est celui de ${serie}.`;
+  // Comme la base (d6b7970) : le début d'une ancienne ligne ôté (sans tenir compte des majuscules), puis rtrim(…, ' .') ; le
+  // nom de la série (sinon le fichier) entre guillemets, sinon « la série d'avant ».
+  const raison = e.error.trim().replace(/^le dernier chiffrage a échoué\s*:\s*/i, "").replace(/[ .]+$/, "");
+  const nom = e.serie ?? (e.file_name?.trim() || null);
+  return `${DERNIER_ECHEC}${raison}. Le chiffrage affiché est celui de ${nom !== null ? `« ${nom} »` : "la série d'avant"}.`;
 }
 
 /** Le texte de l'écran pour un chiffrage : en cours, bloqué, ou terminé après un échec (texteDuDernierEchec) ; null sinon. */

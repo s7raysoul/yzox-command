@@ -278,7 +278,7 @@ test("S-3 : après un échec sur une autre série choisie, l'aperçu et le compt
   const b = await apercuDuChiffrage(client, client, ID);
   assert.ok(!("error" in b));
   assert.equal(b.chiffrage.etat, "termine_dernier_echec");
-  assert.equal(b.chiffrage.dernierEchec, "Le dernier chiffrage a échoué : Erreur du service d'IA (529) : réessayez. Le chiffrage affiché est celui de Série (Essai).xlsx.");
+  assert.equal(b.chiffrage.dernierEchec, "Le dernier chiffrage a échoué : Erreur du service d'IA (529) : réessayez. Le chiffrage affiché est celui de « Série (Essai).xlsx ».");
   assert.deepEqual([b.chiffrage.serieChiffree?.id, b.chiffrage.serieRetenue?.id, b.chiffrage.autreSerie], ["s1", "s2", AUTRE_SERIE]);
   // Point 16 : un seul champ pour la phrase de tête (autre série d'abord, puis le dernier échec).
   assert.equal(b.avertissement, AUTRE_SERIE);

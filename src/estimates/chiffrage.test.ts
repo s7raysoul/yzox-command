@@ -275,13 +275,14 @@ test("S-1 / point 6 : un échec après un chiffrage réussi se dit en tête, dan
   assert.notEqual(e.updated_at, avant, "la date d'enregistrement a bougé avec l'échec : ce n'est pas celle du tableau");
   assert.equal(dateDuChiffrageReussi(e), lueLe, "la date du chiffrage réussi, dite à part");
   // La phrase de la base (lettres_et_offres.bordereau_raison, 20261116230000), mot pour mot : une seule phrase pour un échec.
-  const attendu = "Le dernier chiffrage a échoué : Erreur du service d'IA (529) : réessayez. Le chiffrage affiché est celui de Série (Essai).xlsx.";
+  const attendu = "Le dernier chiffrage a échoué : Erreur du service d'IA (529) : réessayez. Le chiffrage affiché est celui de « Série (Essai).xlsx ».";
   assert.equal(texteDuDernierEchec(e), attendu);
   assert.equal(texteDuChiffrage(e, 15 * 60_000), attendu, "la même phrase pour les nouveaux écrans");
   assert.equal(attendu.split("Le dernier chiffrage a échoué").length, 2, "le début n'est jamais doublé");
   // Une ligne d'avant (le début déjà gardé dans error) : dit une seule fois aussi ; le nom de la série passe avant le fichier.
   assert.equal(texteDuDernierEchec({ ...e, error: `Le dernier chiffrage a échoué : ${e.error}` }), attendu);
-  assert.equal(texteDuDernierEchec({ ...e, serie: "Série du dossier (Essai)" }), attendu.replace("Série (Essai).xlsx.", "Série du dossier (Essai)."));
+  assert.equal(texteDuDernierEchec({ ...e, serie: "Série du dossier (Essai)" }), attendu.replace("« Série (Essai).xlsx ».", "« Série du dossier (Essai) »."));
+  assert.equal(texteDuDernierEchec({ ...e, error: `le dernier chiffrage a ÉCHOUÉ: ${e.error}` }), attendu.replace("le dernier chiffrage a ÉCHOUÉ: ", ""), "comme la base, sans tenir compte des majuscules");
   assert.equal(texteDuDernierEchec({ status: "done", error: "Bibliothèque de prix vide. " }), "Le dernier chiffrage a échoué : Bibliothèque de prix vide. Le chiffrage affiché est celui de la série d'avant.");
   // Un nouveau chiffrage réussi vide le message (lettres_et_offres éteint « dernier_echec », 20261116230000).
   await runEstimate(admin, { projectId: P, companyId: C, serieId: "s1" }, null, { rapprocher: rapprochementEssai });
