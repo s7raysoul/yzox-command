@@ -71,8 +71,8 @@ const MAX_MESSAGE_COMPANIES = 5;
 const LONG_HEADING = 80;
 
 /** Statut d'un devis sur plans dans la liste de la fiche : une lecture « en cours » depuis trop longtemps a été interrompue. */
-function quoteStatus(q: { status: string; created_at: string; sent_at: string | null; accepted_at: string | null }) {
-  const stale = q.status === "processing" && Date.now() - Date.parse(q.created_at) > QUOTE_STALE_MS;
+function quoteStatus(q: { status: string; updated_at: string; sent_at: string | null; accepted_at: string | null }) {
+  const stale = q.status === "processing" && Date.now() - Date.parse(q.updated_at) > QUOTE_STALE_MS;
   if (q.status === "error" || stale) return { label: "Échec", tone: "danger" as const };
   if (q.status === "processing") return { label: "Lecture en cours", tone: "neutral" as const, dot: true };
   if (q.accepted_at) return { label: "Accepté", tone: "success" as const };
@@ -197,7 +197,7 @@ export default async function ProjectPage({
     // Devis sur plans ouverts depuis cette fiche (bouton « Devis sur plans »), copies comprises.
     supabase
       .from("quotes")
-      .select("id, company_id, number, title, status, created_at, sent_at, accepted_at, companies(name)")
+      .select("id, company_id, number, title, status, created_at, updated_at, sent_at, accepted_at, companies(name)")
       .eq("project_id", id)
       .order("created_at", { ascending: false })
       .limit(50),

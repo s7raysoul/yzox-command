@@ -54,7 +54,7 @@ export default async function QuotesPage({ params }: { params: Promise<{ id: str
     supabase
       .from("quotes")
       .select(
-        "id, number, title, client_name, status, positions, total, version, created_at, sent_at, accepted_at, accepted_version, accepted_net, accepted_gross, outcome_amount, discount_kind, discount_value, cash_discount_percent, cash_discount_days",
+        "id, number, title, client_name, status, positions, total, version, created_at, updated_at, sent_at, accepted_at, accepted_version, accepted_net, accepted_gross, outcome_amount, discount_kind, discount_value, cash_discount_percent, cash_discount_days",
         { count: "exact" },
       )
       .eq("company_id", id)
@@ -67,7 +67,7 @@ export default async function QuotesPage({ params }: { params: Promise<{ id: str
 
   const rows = (quotes ?? []).map((q) => {
     const done = q.status === "done";
-    const failed = q.status === "error" || (q.status === "processing" && isStale(q.created_at));
+    const failed = q.status === "error" || (q.status === "processing" && isStale(q.updated_at));
     return {
       ...q,
       failed,

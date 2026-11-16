@@ -78,7 +78,7 @@ const readQuote = cache(async (id: string, quoteId: string) => {
     supabase
       .from("quotes")
       .select(
-        "id, company_id, number, title, client_name, client_address, client_email, client_phone, site_lat, site_lon, site_label, show_site, description, files, status, error, positions, total, remarks, version, created_at, sent_at, sent_version, sent_to, sent_channel, send_error, group_id, accept_token_hash, accept_until, accepted_at, accepted_name, accepted_version, accepted_net, accepted_gross, outcome, outcome_amount, outcome_updated_at, discount_kind, discount_value, cash_discount_percent, cash_discount_days, view_count, first_viewed_at, last_viewed_at, pdf_download_count, pdf_downloaded_at, views_tracked_since, projects(id, title, description, nature, lat, lon, address, commune, canton, project_analyses(summary))",
+        "id, company_id, number, title, client_name, client_address, client_email, client_phone, site_lat, site_lon, site_label, show_site, description, files, status, error, positions, total, remarks, version, created_at, updated_at, sent_at, sent_version, sent_to, sent_channel, send_error, group_id, accept_token_hash, accept_until, accepted_at, accepted_name, accepted_version, accepted_net, accepted_gross, outcome, outcome_amount, outcome_updated_at, discount_kind, discount_value, cash_discount_percent, cash_discount_days, view_count, first_viewed_at, last_viewed_at, pdf_download_count, pdf_downloaded_at, views_tracked_since, projects(id, title, description, nature, lat, lon, address, commune, canton, project_analyses(summary))",
       )
       .eq("id", quoteId)
       .maybeSingle(),
@@ -131,7 +131,7 @@ export default async function QuotePage({
       ? supabase
           .from("quotes")
           .select(
-            "id, company_id, number, status, positions, total, version, created_at, sent_at, accepted_at, accepted_version, accepted_net, accepted_gross, outcome_amount, discount_kind, discount_value, cash_discount_percent, cash_discount_days, companies(name)",
+            "id, company_id, number, status, positions, total, version, created_at, updated_at, sent_at, accepted_at, accepted_version, accepted_net, accepted_gross, outcome_amount, discount_kind, discount_value, cash_discount_percent, cash_discount_days, companies(name)",
           )
           .eq("group_id", quote.group_id)
           .neq("id", quote.id)
@@ -185,7 +185,7 @@ export default async function QuotePage({
     .map((q) => ({
       ...q,
       name: q.companies?.name ?? "",
-      failed: q.status === "error" || (q.status === "processing" && isStale(q.created_at)),
+      failed: q.status === "error" || (q.status === "processing" && isStale(q.updated_at)),
       // Un devis accepté garde ses montants acceptés, comme sur sa fiche.
       total: q.status === "done" ? quoteAmounts(q).net : null,
     }))
@@ -244,7 +244,7 @@ export default async function QuotePage({
   const depuis = typeof query.depuis === "string" ? query.depuis : null;
   const back = originHref(depuis) ?? { href: `/entreprises/${company.id}/devis`, label: "Devis sur plans" };
 
-  const stale = quote.status === "processing" && isStale(quote.created_at);
+  const stale = quote.status === "processing" && isStale(quote.updated_at);
   const failed = quote.status === "error" || stale;
   const files = (Array.isArray(quote.files) ? quote.files : []) as unknown as PlanReport[];
   // Seul ce que l'éditeur affiche part au navigateur.

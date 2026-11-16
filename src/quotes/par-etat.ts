@@ -28,6 +28,7 @@ export const MOTS_DES_ETATS: Record<EtatDuDevis, string> = {
 type Lu = {
   status: string;
   created_at: string;
+  updated_at?: string;
   version: number;
   sent_at: string | null;
   sent_version: number | null;
@@ -85,7 +86,7 @@ export type DevisParEtat = {
 };
 
 const COLONNES =
-  "id, company_id, number, title, client_name, client_address, status, created_at, version, positions, total, sent_at, sent_version, sent_channel, outcome, outcome_updated_at, outcome_amount, accepted_at, accepted_version, accepted_name, accepted_net, accepted_gross, next_action_on, first_viewed_at, discount_kind, discount_value, cash_discount_percent, cash_discount_days, projects(commune)" as const;
+  "id, company_id, number, title, client_name, client_address, status, created_at, updated_at, version, positions, total, sent_at, sent_version, sent_channel, outcome, outcome_updated_at, outcome_amount, accepted_at, accepted_version, accepted_name, accepted_net, accepted_gross, next_action_on, first_viewed_at, discount_kind, discount_value, cash_discount_percent, cash_discount_days, projects(commune)" as const;
 
 // Localité d'une adresse « Chemin des Vignes 4, 2022 Bevaix » (comme la page du client).
 const LOCALITE = /(?:^|[\s,])(?:CH-)?[1-9]\d{3}\s+([^,\n]+)$/;
@@ -145,7 +146,7 @@ export async function lireLesDevisParEtat(
     const reserveLe = reserves.get(q.id) ?? null;
     const etat = etatDuDevis(q, jour, { reserve: reserveLe !== null, relanceAValider: relances.has(q.id) });
     const manquants = q.status === "done" ? postesSansPrix(q.positions).length : 0;
-    const echoue = q.status === "error" || (q.status === "processing" && maintenant.getTime() - Date.parse(q.created_at) > QUOTE_STALE_MS);
+    const echoue = q.status === "error" || (q.status === "processing" && maintenant.getTime() - Date.parse(q.updated_at ?? q.created_at) > QUOTE_STALE_MS);
     const suspens = reserveLe ? etatReservation({ reservedAt: reserveLe }, maintenant.getTime()) : null;
     const aFinir: LigneDevis["aFinir"] =
       etat !== "a_finir"

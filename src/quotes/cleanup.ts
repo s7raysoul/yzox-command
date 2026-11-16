@@ -15,12 +15,23 @@ const ORPHAN_MS = 2 * 60 * 60_000;
  */
 export async function cleanupQuotes(admin: Admin) {
   const now = Date.now();
-  const { data: stale } = await admin
+  // Plans joints à un devis déjà là (version au-delà de 0 : il a été enregistré) : il redevient prêt, avec l'erreur, ses
+  // postes intacts ; jamais un devis perdu pour une lecture interrompue.
+  const { data: ajouts } = await admin
+    .from("quotes")
+    .update({ status: "done", error: "Lecture des plans joints interrompue (délai dépassé) : réessayez avec moins de plans." })
+    .eq("status", "processing")
+    .gt("version", 0)
+    .lt("updated_at", new Date(now - QUOTE_STALE_MS).toISOString())
+    .select("id, company_id, plans_folder");
+  const { data: nouveaux } = await admin
     .from("quotes")
     .update({ status: "error", error: "Lecture interrompue (délai dépassé) : réessayez avec moins de plans." })
     .eq("status", "processing")
-    .lt("created_at", new Date(now - QUOTE_STALE_MS).toISOString())
+    // Depuis le départ de la lecture (dernière écriture du devis) : des plans joints à un devis ancien ne sont pas « en retard ».
+    .lt("updated_at", new Date(now - QUOTE_STALE_MS).toISOString())
     .select("id, company_id, plans_folder");
+  const stale = [...(ajouts ?? []), ...(nouveaux ?? [])];
 
   const { data: active } = await admin.from("quotes").select("plans_folder").eq("status", "processing").not("plans_folder", "is", null);
   const busy = new Set((active ?? []).map((q) => q.plans_folder));
@@ -41,10 +52,10 @@ export async function cleanupQuotes(admin: Admin) {
     }
   }
   // Les devis passés en échec n'ont plus de plans à lire : leurs plans sont supprimés tout de suite.
-  for (const q of stale ?? []) {
+  for (const q of stale) {
     if (q.plans_folder && isPlanFolder(q.company_id, q.plans_folder)) await removePlanFolder(admin, q.plans_folder);
   }
-  if (stale?.length) await admin.from("quotes").update({ plans_folder: null }).in("id", stale.map((q) => q.id));
+  if (stale.length) await admin.from("quotes").update({ plans_folder: null }).in("id", stale.map((q) => q.id));
 
-  return { staleQuotes: stale?.length ?? 0, removedFolders: removed };
+  return { staleQuotes: stale.length, removedFolders: removed };
 }

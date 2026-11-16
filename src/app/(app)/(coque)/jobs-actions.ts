@@ -13,6 +13,8 @@ import { startJob, type JobType } from "@/jobs/run";
 import { gardePourEntreprise } from "@/offers/create";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { MAX_QUOTE_COMPANIES, planFolder } from "@/quotes/limits";
+import { joindrePlans } from "@/quotes/plans-joints";
+import { lienDuDevis } from "@/quotes/lien-du-devis";
 import { resolveQuoteSite } from "@/quotes/site";
 import { SITN_PLAN_UNAVAILABLE, hasPublishedPlan, storePublishedPlan } from "@/quotes/sitn-plan";
 import { isPlanFolder, listPlans, removePlanFolder } from "@/quotes/storage";
@@ -432,3 +434,22 @@ export async function getJobStatus(jobId: string): Promise<JobStatus> {
   return { status: job.status as JobStatus["status"] };
 }
 
+
+/**
+ * Joindre des plans à un devis existant et lancer leur lecture (troisième vague) : les plans sont d'abord déposés par le
+ * navigateur dans planFolder(entreprise du devis, uuid), comme pour un nouveau devis ; les postes déjà là restent, ceux des
+ * nouveaux plans s'ajoutent. `confirmeCorrection` : devis déjà chez le client (avertissement rendu avec aConfirmer).
+ */
+export async function joindreDesPlans(
+  quoteId: string,
+  input: { version: number; folder: string; description?: string; confirmeCorrection?: boolean },
+): Promise<{ error?: string; aConfirmer?: boolean; message?: string }> {
+  const { supabase } = await requireUser();
+  const r = await joindrePlans(supabase, createAdminClient(), String(quoteId), input ?? { version: NaN, folder: "" }, (id) =>
+    start("quote", { quoteId: id, ajout: true }),
+  );
+  if ("error" in r) return r;
+  revalidatePath(`/entreprises/${r.companyId}/devis/${quoteId}`);
+  revalidatePath(lienDuDevis(String(quoteId)));
+  return { message: "Plans joints : leur lecture a commencé. Les nouveaux postes s'ajouteront à ceux du devis." };
+}
