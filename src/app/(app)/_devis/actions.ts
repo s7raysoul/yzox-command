@@ -17,6 +17,7 @@ import {
   type FicheDuCarnet,
 } from "@/quotes/carnet";
 import { copierDevis } from "@/quotes/copie";
+import { lireLesDevisParEtat, type DevisParEtat } from "@/quotes/par-etat";
 import { avecPrix, corrigerLesPostes, enOption, reglerLeDevis, sansLePoste } from "@/quotes/postes";
 import type { PourCeDevis } from "@/quotes/pour-ce-devis";
 import { lirePrixDeLEntreprise, meilleursPrix, type PrixPropose } from "@/quotes/propositions-prix";
@@ -212,4 +213,14 @@ export async function rattacherLeDevis(quoteId: string, clientId: string): Promi
   if (r.error) return { error: r.error };
   rafraichir(r.companyId, String(quoteId));
   return { message: "Devis rattaché au client." };
+}
+
+/**
+ * Les devis rangés par état (À finir, À relancer, Envoyés, Signés, Perdus) et leurs nombres, d'une seule lecture : pour
+ * l'entreprise choisie (`companyId`) ou pour toutes (null). La même lecture pour l'étape Devis de Chantiers et la carte
+ * « Vos devis » de l'accueil : les mêmes nombres. Les pages serveur peuvent aussi appeler lireLesDevisParEtat directement.
+ */
+export async function lireLesDevis(companyId: string | null = null): Promise<DevisParEtat> {
+  const { supabase } = await requireUser();
+  return lireLesDevisParEtat(supabase, { companyId: companyId && UUID_RE.test(companyId) ? companyId : null });
 }
