@@ -545,3 +545,23 @@ test("M4 : « Fourniture | Pose » plus bas, dans ses formes courantes : alerte 
     assert.deepEqual(apercuBordereau(lecture, postes).feuilles[0].lignesDeuxPrix, [], nom);
   }
 });
+
+test("M8 : les alertes « deux prix par poste » ont leur champ par feuille (aussi dans douteux, même ordre) ; l'empreinte n'en dépend pas", async () => {
+  const { createHash } = await import("node:crypto");
+  const { jsonCanonique } = await import("./apercu");
+  const { postes, lecture } = await lire(classeurN2());
+  const a = apercuBordereau(lecture, postes);
+  const f = a.feuilles[0];
+  assert.deepEqual(f.alertesDeuxPrix, ["la ligne 6 dit « Fourniture » · « Pose » au-dessus de la colonne du prix : vérifiez qu'il n'y a pas deux prix par poste avant de répondre oui."]);
+  assert.deepEqual(f.douteux.slice(-f.alertesDeuxPrix.length), f.alertesDeuxPrix, "toujours dans douteux, à la fin, dans le même ordre");
+  assert.deepEqual(a.feuilles[1].alertesDeuxPrix, []);
+  // L'empreinte : celle de l'aperçu sans ce champ (il ne dit rien de plus que douteux) — la même qu'avant son ajout.
+  const { empreinte, ...sans } = a;
+  const sansChamp = { ...sans, feuilles: sans.feuilles.map((x) => Object.fromEntries(Object.entries(x).filter(([k]) => k !== "alertesDeuxPrix"))) };
+  assert.equal(empreinte, createHash("sha256").update(jsonCanonique(sansChamp)).digest("hex"));
+  // La colonne « Pose » juste après le prix : son alerte y est aussi.
+  let rows = H(1, ["Pos.", "Désignation", "Quantité", "Unité", "Prix unitaire", "Pose", "Montant"]);
+  for (let r = 2; r <= 3; r++) rows += posteF(r, formule(`G${r}`, `C${r}*E${r}`));
+  const pose = await lire(F(rows));
+  assert.deepEqual(apercuBordereau(pose.lecture, pose.postes).feuilles[0].alertesDeuxPrix, ["une colonne « Pose » suit le prix : vérifiez qu'il n'y a pas deux prix par poste."]);
+});

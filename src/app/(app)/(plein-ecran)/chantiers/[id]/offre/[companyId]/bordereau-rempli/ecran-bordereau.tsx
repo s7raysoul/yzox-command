@@ -339,7 +339,7 @@ function Extrait({ f, prevision }: { f: FeuilleApercu; prevision: PrevisionFeuil
 }
 
 function AvantDeDireOui({ f, autres }: { f: FeuilleApercu; autres: FeuilleApercu[] }) {
-  const deuxPrix = (t: string) => /deux prix par poste/.test(t);
+  const deuxPrix = (t: string) => f.alertesDeuxPrix.includes(t);
   const majuscule = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
   const items = [
     // La phrase du développeur pour une ligne « Fourniture | Pose » plus bas que l'en-tête : en tête (étape 13).
