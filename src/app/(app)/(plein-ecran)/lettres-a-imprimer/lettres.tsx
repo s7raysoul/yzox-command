@@ -12,6 +12,8 @@ import { EtatVide } from "@/kit/etat-vide";
 import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import { markLettersPosted, removeFromMail } from "@/app/(app)/(coque)/projets/[id]/contact/actions";
+import { noterPosteeLettre } from "@/app/(app)/_lettres/actions";
+import { ChoixRelance } from "../chantiers/[id]/lettre/[companyId]/panneaux-lettre";
 import { retirerLettreDuCourrier } from "@/app/(app)/(coque)/tri/courrier-lettres";
 
 export type LettreAImprimer = {
@@ -24,6 +26,8 @@ export type LettreAImprimer = {
   href: string;
   /** Pourquoi elle ne s'imprime pas (incomplète, enquête close…) ; null si elle part avec les autres. */
   refus: string | null;
+  /** Fin de l'enquête (AAAA-MM-JJ), pour dire la relance « avant la fin de l'enquête ». */
+  finEnquete: string | null;
 };
 
 export function LettresAImprimer({ lettres, pour }: { lettres: LettreAImprimer[]; pour: string | null }) {
@@ -59,17 +63,34 @@ export function LettresAImprimer({ lettres, pour }: { lettres: LettreAImprimer[]
     });
   }
 
+  // Une seule lettre d'une entreprise : sa date de relance se montre et se change (relanceProposeePour) ; plusieurs : chacune
+  // prend la sienne (la veille de la fin de son enquête quand elle tombe avant), dite dans le panneau.
+  const [relance, setRelance] = useState<string | null>(null);
+  const seule = parEntreprise.length === 1 && communes.length === 0 ? parEntreprise[0] : null;
+
   function noterPostees() {
     startTransition(async () => {
-      let r;
+      const erreurs: string[] = [];
+      let postees = 0;
       try {
-        r = await markLettersPosted(communes, parEntreprise);
+        // Les lettres d'une entreprise : « Oui, postée » avec la relance (choisie pour une seule, proposée pour chacune sinon).
+        for (const id of parEntreprise) {
+          const r = await noterPosteeLettre(id, id === seule ? relance : null);
+          if (r.error) erreurs.push(r.error);
+          else postees++;
+        }
+        // Les anciens messages communs : le chemin existant.
+        if (communes.length > 0) {
+          const r = await markLettersPosted(communes, []);
+          if (r?.error) erreurs.push(r.error);
+          else postees += communes.length;
+        }
       } catch {
-        r = { error: "Pas de réseau : rien n'a été noté. Réessayez." };
+        erreurs.push("Pas de réseau : une partie n'a peut-être pas été notée. Rechargez la page pour voir ce qui reste.");
       }
       setConfirmer(false);
-      if (r?.error) montrer(r.error, { duree: 8000 });
-      else montrer(r?.message ?? "C'est noté : le suivi démarre aujourd'hui.");
+      if (erreurs.length > 0) montrer(erreurs[0], { duree: 8000 });
+      else montrer(postees > 1 ? `${postees} lettres postées : chaque chantier passe à « Contacté ».` : "Lettre postée : le chantier passe à « Contacté ».");
       setImprime(false);
       router.refresh();
     });
@@ -142,6 +163,10 @@ export function LettresAImprimer({ lettres, pour }: { lettres: LettreAImprimer[]
 
       <Panneau ouvert={confirmer} onFermer={() => setConfirmer(false)} verrouille={pending} titre={n > 1 ? `Les ${n} lettres sont postées ?` : "La lettre est postée ?"} intro={`Chaque chantier passe à « Contacté » ; le suivi de ${les} démarre aujourd'hui.`}>
         <div className="flex flex-col gap-2">
+          {confirmer && seule && <ChoixRelance draftId={seule} finEnquete={pretes.find((l) => l.id === seule)?.finEnquete ?? null} onChoix={setRelance} />}
+          {confirmer && !seule && n > 1 && (
+            <p className="rounded-tuile bg-action-douce px-4 py-3 text-courant text-action-texte">Chacune sera relancée 13 jours après, ou la veille de la fin de son enquête si elle tombe avant.</p>
+          )}
           <Bouton large icone={Check} onClick={noterPostees} enCours={pending}>
             {n > 1 ? "Oui, postées" : "Oui, postée"}
           </Bouton>

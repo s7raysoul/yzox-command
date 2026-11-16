@@ -34,7 +34,10 @@ export function BarreChantier({
   aReprendre,
   sansDecision = false,
   avisRedaction = null,
+  relancer = null,
 }: {
+  /** Une lettre partie dont la relance est due : « Relancer » à côté de « Noter sa réponse » (le chemin existant des relances). */
+  relancer?: string | null;
   ligne: LigneChantier;
   action: ActionSuivante;
   aReprendre: Reprise | null;
@@ -136,7 +139,7 @@ export function BarreChantier({
   const Icone = ICONES[action.icone];
   return (
     <BarreActions className={COLONNE}
-      secondaires={rondChanger}
+      secondaires={relancer ? [{ icone: Repeat, label: "Relancer", href: relancer }] : rondChanger}
       principal={avecErreur(
         <BoutonLien large href={action.href} icone={Icone}>
           {action.libelle}

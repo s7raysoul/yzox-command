@@ -31,7 +31,7 @@ export default async function LettresAImprimerPage() {
     let q = supabase
       .from("offer_drafts")
       .select(
-        "id, kind, status, channel, recipient_name, recipient_address, recipient_email, sent_at, send_error, content, project_id, company_id, companies(name, short_name), projects(title, description, nature, commune, project_analyses(summary))",
+        "id, kind, status, channel, recipient_name, recipient_address, recipient_email, sent_at, send_error, content, project_id, company_id, companies(name, short_name), projects(title, description, nature, commune, inquiry_end, project_analyses(summary))",
       )
       .eq("kind", "prise_de_contact")
       .eq("channel", "courrier")
@@ -60,6 +60,7 @@ export default async function LettresAImprimerPage() {
         entreprise: l.companies ? nomCourt({ name: l.companies.name, short_name: l.companies.short_name }) : null,
         href: `/projets/${l.project_id}/contact`,
         refus: null,
+        finEnquete: null,
       };
     }),
     ...aVerifier.map((l) => {
@@ -72,6 +73,7 @@ export default async function LettresAImprimerPage() {
         entreprise: l.companies ? nomCourt({ name: l.companies.name, short_name: l.companies.short_name }) : null,
         href: `/chantiers/${l.project_id}/lettre/${l.company_id}`,
         refus: verdicts.get(l.id) ?? null,
+        finEnquete: l.projects?.inquiry_end ?? null,
       };
     }),
   ];

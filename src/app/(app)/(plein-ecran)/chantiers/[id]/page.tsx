@@ -267,6 +267,16 @@ export default async function ChantierPage({ params, searchParams }: Params) {
       })
     : null;
 
+  // Lot 4 : un chantier contacté par une lettre (pas une offre) dont on attend la réponse : « Noter sa réponse » (la carte « La
+  // lettre », en tête de page), et « Relancer » à côté quand la relance est due (le chemin existant des relances, À valider) ;
+  // plus « Ouvrir le suivi » vers l'ancien écran.
+  const lettrePartie =
+    !offre && ligne?.etape === "contacte"
+      ? fiche.brouillons.find((d) => d.kind === "prise_de_contact" && (d.status === "envoye" || d.sent_at !== null) && !envoiEnSuspens(d) && !d.group_member && (!d.outcome || d.outcome === "en_attente"))
+      : undefined;
+  const actionVue: typeof action = lettrePartie && action?.sorte === "ouvrir" ? { sorte: "ouvrir", libelle: "Noter sa réponse", href: "#sa-reponse", icone: "lettre" } : action;
+  const relancer = lettrePartie && ligne && (ligne.relanceAFaire || ligne.blocage === "relance_due") ? "/a-valider" : null;
+
   const nomsLigne = ligne ? listeNoms(ligne.entreprises) : "";
   const titre = communePropre(projet.commune) || (ligne ? titreAffiche(ligne) : null) || displayHeading(projet, { fallback: "Chantier" });
   // Ce qui a eu lieu, d'après les lectures de la fiche : gardé (décision « garder », une lettre ou une offre, un message commun),
@@ -401,7 +411,8 @@ export default async function ChantierPage({ params, searchParams }: Params) {
       {ligne && (
         <BarreChantier
           ligne={ligne}
-          action={action}
+          action={actionVue}
+          relancer={relancer}
           aReprendre={aReprendre}
           sansDecision={sansDecision}
           avisRedaction={

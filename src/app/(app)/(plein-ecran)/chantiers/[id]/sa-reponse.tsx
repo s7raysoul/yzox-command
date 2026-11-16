@@ -140,7 +140,7 @@ export function SaReponse({
               {relance ? "Changer" : "Prévoir"}
             </button>
           </div>
-          <div className="border-t border-filet px-[18px] pt-2.5 pb-3">
+          <div id="sa-reponse" className="scroll-mt-20 border-t border-filet px-[18px] pt-2.5 pb-3">
             <p className="text-courant font-bold">Sa réponse ?</p>
             <p className="text-second text-encre-2">Un appui, puis « Noter ».</p>
             <div className="mt-2 grid grid-cols-2 gap-2">
