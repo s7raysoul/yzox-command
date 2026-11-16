@@ -7,6 +7,7 @@ import { requireUser } from "@/lib/auth";
 import type { Database } from "@/lib/database.types";
 import { todayZurich } from "@/lib/format";
 import { UUID_RE, isIsoDay } from "@/lib/validation";
+import { ABANDONNE, PLUS_TARD, refusDevisAEnvoyer } from "./devis-a-envoyer";
 
 type ActionResult = { error?: string; message?: string };
 
@@ -128,4 +129,26 @@ export async function undoDismissReadyQuote(quoteId: string, avant: string | nul
   if (!data?.length) return { error: "Ce devis a changé entre-temps : rien n'a été annulé." };
   revalidatePath("/", "layout");
   return { message: "Le devis revient parmi les choses à faire." };
+}
+
+/**
+ * « Plus tard » pour un devis prêt jamais envoyé (écrans v4) : rien ne change, le devis reste parmi les choses à faire ;
+ * seulement vérifié (lisible par l'équipe, prêt, pas encore parti ni classé). L'écran le range de lui-même.
+ */
+export async function garderPourPlusTard(quoteId: string): Promise<ActionResult> {
+  const { supabase } = await requireUser();
+  if (!UUID_RE.test(quoteId)) return { error: "Devis introuvable." };
+  const { data } = await supabase.from("quotes").select("status, sent_at, outcome").eq("id", quoteId).maybeSingle();
+  const refus = refusDevisAEnvoyer(data);
+  return refus ? { error: refus } : { message: PLUS_TARD };
+}
+
+/**
+ * « Abandonner ce devis » (écrans v4) : le devis prêt jamais envoyé est classé perdu et ne revient plus parmi les choses à
+ * faire ; même écriture et même « Annuler » (undoDismissReadyQuote, avec `avant`) que « Ne pas l'envoyer ». Envoyé plus tard,
+ * il rouvre son suivi.
+ */
+export async function abandonnerCeDevis(quoteId: string): Promise<ActionResult & { avant?: { outcome: string | null; date: string | null } }> {
+  const r = await dismissReadyQuote(quoteId);
+  return r.error ? r : { ...r, message: ABANDONNE };
 }
