@@ -26,9 +26,12 @@ afterEach(() => {
   else process.env.ENCRYPTION_KEY = cleAvant;
 });
 
-/** Le domaine mène à ce site : l'appel arrive à la route de vérification, avec l'hôte de l'adresse appelée. */
-const versLeSite = (hoteVu?: string): Appeleur => async (adresse) => {
-  const reponse = await GET(new NextRequest(adresse, { headers: { host: hoteVu ?? adresse.host } }));
+/**
+ * Le domaine mène à ce site : l'appel arrive à la route de vérification, avec l'hôte de l'adresse appelée (ou les en-têtes
+ * qu'un serveur intermédiaire aurait posés).
+ */
+const versLeSite = (entetes?: Record<string, string>): Appeleur => async (adresse) => {
+  const reponse = await GET(new NextRequest(adresse, { headers: entetes ?? { host: adresse.host } }));
   return { statut: reponse.status, corps: await reponse.text() };
 };
 
@@ -49,7 +52,7 @@ test("route de vérification : signe l'hôte où elle est appelée ; défi mal f
   const defi = "x".repeat(43);
   const reponse = await GET(new NextRequest(`https://devis.exemple.ch/verification-adresse-devis?defi=${defi}`, { headers: { host: "devis.exemple.ch" } }));
   assert.equal(reponse.status, 200);
-  assert.equal(await reponse.text(), signatureDeVerification("devis.exemple.ch", defi));
+  assert.equal(await reponse.text(), `${defi}.${signatureDeVerification("devis.exemple.ch", defi)}`);
   assert.equal(reponse.headers.get("cache-control"), "private, no-store");
   assert.equal(reponse.headers.get("x-robots-tag"), "noindex, nofollow");
   for (const faux of ["", "court", "x".repeat(65), "x".repeat(42) + "!"]) {
@@ -76,7 +79,7 @@ test("vérification : juste quand le domaine mène au site et que le site y voit
   assert.equal(defis.size, 2);
   // Derrière Netlify, si le site voyait un autre hôte que celui du client, la vérification le dit : le proxy ne pourrait pas
   // reconnaître ce domaine.
-  assert.deepEqual(await verifierDomaine("devis.exemple.ch", versLeSite("erigo-app.netlify.app")), { ok: false, raison: "autre-site" });
+  assert.deepEqual(await verifierDomaine("devis.exemple.ch", versLeSite({ host: "erigo-app.netlify.app" })), { ok: false, raison: "autre-site" });
 });
 
 test("vérification : une réponse recopiée, une page d'un autre site, une redirection ou un échec ne posent rien", async () => {
@@ -134,4 +137,29 @@ test("messages d'échec : en mots simples, avec le domaine", () => {
   assert.match(messageDEchec("devis.exemple.ch", "certificat"), /cadenas/);
   assert.match(messageDEchec("devis.exemple.ch", "autre-site"), /ne mène pas à ce site/);
   assert.match(messageDEchec("devis.exemple.ch", "cle"), /clé du serveur/);
+});
+
+test("G2 : la route ne signe que pour l'hôte que toutes les valeurs désignent ; un relais qui annonce le domaine échoue", async () => {
+  const defi = "z".repeat(43);
+  const appel = (entetes: Record<string, string>) => GET(new NextRequest(`https://yzox-command.netlify.app/verification-adresse-devis?defi=${defi}`, { headers: entetes }));
+  for (const entetes of [
+    { host: "yzox-command.netlify.app", "x-forwarded-host": "devis.tiers.ch" },
+    { host: "devis.tiers.ch", "x-forwarded-host": "yzox-command.netlify.app" },
+    { host: "devis.tiers.ch", "x-forwarded-host": "devis.tiers.ch, yzox-command.netlify.app" },
+    { host: "devis.tiers.ch", "x-forwarded-host": "" },
+  ]) {
+    const reponse = await appel(entetes);
+    assert.equal(reponse.status, 404, JSON.stringify(entetes));
+    assert.equal(await reponse.text(), "", JSON.stringify(entetes));
+  }
+  // Un serveur tiers à devis.tiers.ch relaie la vérification vers le site en annonçant son domaine : refusé.
+  const relais: Appeleur = (adresse) =>
+    versLeSite({ host: "yzox-command.netlify.app", "x-forwarded-host": adresse.hostname })(new URL(adresse.href.replace(adresse.host, "yzox-command.netlify.app")));
+  assert.deepEqual(await verifierDomaine("devis.tiers.ch", relais), { ok: false, raison: "autre-site" });
+  // Ou en relayant sous le nom du site (sans annoncer le domaine) : la signature est celle du site, pas du domaine.
+  const relaisSimple: Appeleur = (adresse) => versLeSite({ host: "yzox-command.netlify.app" })(adresse);
+  assert.deepEqual(await verifierDomaine("devis.tiers.ch", relaisSimple), { ok: false, raison: "autre-site" });
+  // La réponse doit porter le défi tiré : une signature seule, ou un autre défi, ne suffit pas.
+  const sansDefi: Appeleur = async (adresse) => ({ statut: 200, corps: signatureDeVerification(adresse.hostname, adresse.searchParams.get("defi")!)! });
+  assert.deepEqual(await verifierDomaine("devis.tiers.ch", sansDefi), { ok: false, raison: "autre-site" });
 });

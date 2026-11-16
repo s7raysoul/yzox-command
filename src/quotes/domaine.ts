@@ -35,7 +35,7 @@ export function nettoyerDomaine(saisie: string): DomaineNettoye {
   if (FINS_RESERVEES.some((fin) => domaine === fin || domaine.endsWith(`.${fin}`))) {
     return { error: "Cette adresse ne mène pas à un site public : choisissez l'adresse internet de l'entreprise." };
   }
-  if (estHoteDeLApplication(domaine)) {
+  if (estHoteDeLApplication(domaine) || domaine === "netlify.app" || domaine.endsWith(".netlify.app")) {
     return { error: `C'est l'adresse de l'application : choisissez une adresse propre à l'entreprise, par exemple ${EXEMPLE_DOMAINE}.` };
   }
   return { domaine };

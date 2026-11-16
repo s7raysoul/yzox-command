@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { CHEMIN_VERIFICATION, cheminDevis, ENTETE_ESPACE_CLIENT, ICONE_D_OFFICE, LIEN_INTROUVABLE, ROBOTS_CLIENT } from "@/lib/chemins-client";
-import { espaceDeLHote, hoteDeLaRequete, nomDHote } from "@/lib/hotes";
+import { espaceDesEntetes } from "@/lib/hotes";
 
 // Chemins accessibles sans session, comparés exactement : chacun vérifie lui-même son accès (jeton du flux .ics).
 // Le manifeste et le service worker des alertes ne contiennent rien de privé ; le navigateur les charge sans cookies
@@ -32,8 +32,8 @@ export async function proxy(request: NextRequest) {
   request.headers.delete(ENTETE_ESPACE_CLIENT);
   const { pathname } = request.nextUrl;
   // Adresse des devis d'une entreprise (src/lib/hotes.ts) : le lien du devis et rien d'autre, avant toute autre règle.
-  // L'hôte est lu dans les en-têtes (comme Next pour les actions serveur) ; l'adresse de la requête ne sert qu'à défaut.
-  if (espaceDeLHote(hoteDeLaRequete(request.headers) ?? nomDHote(request.nextUrl.hostname)).type === "client") return proxyClient(request, pathname);
+  // Hôte lu dans host et dans chaque valeur de x-forwarded-host : l'application seulement si toutes le disent.
+  if (espaceDesEntetes(request.headers).type === "client") return proxyClient(request, pathname);
   if (process.env.NODE_ENV === "production" && DEV_ONLY.test(pathname)) {
     return NextResponse.rewrite(new URL("/_introuvable", request.url), { request });
   }

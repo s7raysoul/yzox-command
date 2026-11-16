@@ -35,6 +35,13 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  // Hôtes de l'application figés au build (src/lib/hotes.ts) : le proxy les connaît même s'il tourne là où les variables
+  // du site ne sont pas lues ; la valeur lue à l'exécution passe d'abord. SITE_NAME : nom Netlify du site, fourni au build.
+  env: {
+    BUILD_APP_URL: process.env.APP_URL ?? "",
+    BUILD_APP_HOSTS: process.env.APP_HOSTS ?? "",
+    BUILD_SITE_NAME: process.env.SITE_NAME ?? "",
+  },
   // Seules les photos d'ambiance de la page du client passent par l'optimiseur d'images (/_next/image, que le proxy ne voit
   // pas) : sur l'adresse des devis d'une entreprise, /_next/image?url=/icon.png ne doit pas servir l'icône de l'outil.
   images: {

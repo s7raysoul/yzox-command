@@ -160,7 +160,7 @@ async function avecVariables<T>(variables: Record<string, string | undefined>, f
   }
 }
 
-const APP = { APP_URL: "https://app.exemple.ch", APP_HOSTS: undefined };
+const APP = { APP_URL: "https://app.exemple.ch", APP_HOSTS: undefined, SITE_NAME: "yzox-command" };
 const JETON = "Ab9_-".repeat(8) + "xyz";
 /** Cookie de session Supabase envoyé par erreur sur un hôte client : il ne doit jamais être lu. */
 const COOKIE_SESSION = "sb-127-auth-token=base64-eyJhY2Nlc3NfdG9rZW4iOiJ4In0";
@@ -236,28 +236,45 @@ test("hôte client : /robots.txt interdit tout, les icônes demandées d'office 
   );
 });
 
-test("hôte lu dans x-forwarded-host (derrière un serveur), sinon dans host, en minuscules et sans port", async () => {
-  await avecVariables(APP, async () => {
-    // Le serveur voit son propre nom dans l'adresse ; le navigateur, celui de l'entreprise.
-    const derriere = await proxy(new NextRequest("http://localhost:3000/login", { headers: { host: "localhost:3000", "x-forwarded-host": "Devis.Exemple.ch:443, autre.ch" } }));
-    assert.equal(new URL(derriere.headers.get("x-middleware-rewrite")!).pathname, LIEN_INTROUVABLE);
-    const enMajuscules = await proxy(new NextRequest("http://x/login", { headers: { host: "DEVIS.EXEMPLE.CH." } }));
-    assert.equal(new URL(enMajuscules.headers.get("x-middleware-rewrite")!).pathname, LIEN_INTROUVABLE);
-  });
+test("G2 : x-forwarded-host annoncé par le visiteur sur le domaine d'une entreprise : page neutre, jamais l'application", async () => {
+  await avecVariables({ ...APP, NODE_ENV: "production" }, () =>
+    sansReseau(async () => {
+      for (const annonce of ["yzox-command.netlify.app", "foo.netlify.app", "127.0.0.1", "[::1]", "app.exemple.ch", "", "app.exemple.ch, devis.b.ch"]) {
+        for (const chemin of ["/login", "/", "/icon.png", "/manifest.webmanifest"]) {
+          const reponse = await proxy(new NextRequest(`https://devis.b.ch${chemin}`, { headers: { host: "devis.b.ch", "x-forwarded-host": annonce } }));
+          assert.equal(new URL(reponse.headers.get("x-middleware-rewrite")!).pathname, LIEN_INTROUVABLE, `${annonce} ${chemin}`);
+          assert.equal(reponse.headers.get("location"), null, `${annonce} ${chemin}`);
+        }
+      }
+      // Et l'inverse : sur l'adresse de l'application, annoncer un domaine d'entreprise ne mène qu'à la page neutre.
+      const inverse = await proxy(new NextRequest("https://yzox-command.netlify.app/login", { headers: { host: "yzox-command.netlify.app", "x-forwarded-host": "devis.b.ch" } }));
+      assert.equal(new URL(inverse.headers.get("x-middleware-rewrite")!).pathname, LIEN_INTROUVABLE);
+      // Derrière un serveur qui recopie le même hôte dans x-forwarded-host : l'hôte du client, en minuscules, sans port.
+      const derriere = await proxy(new NextRequest(`https://devis.b.ch/devis/accepter/${JETON}`, { headers: { host: "DEVIS.B.CH", "x-forwarded-host": "devis.b.ch:443" } }));
+      assert.equal(derriere.headers.get("x-middleware-rewrite"), null);
+      assert.equal(derriere.headers.get("x-robots-tag"), "noindex, nofollow");
+    }),
+  );
 });
 
-test("hôtes de l'application (APP_URL, localhost, *.netlify.app, APP_HOSTS) : tout comme avant", async () => {
-  await avecVariables({ APP_URL: "https://app.exemple.ch/", APP_HOSTS: "erigo.exemple.ch, https://autre.exemple.ch" }, async () => {
-    for (const hote of ["app.exemple.ch", "APP.exemple.ch:443", "localhost:3001", "127.0.0.1:3101", "erigo-app.netlify.app", "deploy-preview-12--erigo-app.netlify.app", "erigo.exemple.ch", "autre.exemple.ch"]) {
-      const accueil = await proxy(new NextRequest("https://app.exemple.ch/", { headers: { host: hote } }));
-      assert.equal(new URL(accueil.headers.get("location")!).pathname, "/login", hote);
-      assert.equal(accueil.headers.get("x-robots-tag"), null, hote);
-      // Images de public/ : servies comme avant, sans session ni redirection.
-      const image = await proxy(new NextRequest("https://app.exemple.ch/icon.png", { headers: { host: hote } }));
-      assert.equal(image.status, 200, hote);
-      assert.equal(image.headers.get("x-middleware-rewrite"), null, hote);
-      assert.equal(image.headers.get("location"), null, hote);
+test("hôtes de l'application (APP_URL, le site Netlify et ses aperçus, APP_HOSTS, localhost hors production) : tout comme avant", async () => {
+  await avecVariables({ APP_URL: "https://app.exemple.ch/", APP_HOSTS: "erigo.exemple.ch, https://autre.exemple.ch", SITE_NAME: "yzox-command" }, async () => {
+    for (const hote of ["app.exemple.ch", "APP.exemple.ch:443", "localhost:3001", "127.0.0.1:3101", "yzox-command.netlify.app", "deploy-preview-12--yzox-command.netlify.app", "erigo.exemple.ch", "autre.exemple.ch"]) {
+      for (const xfh of [undefined, hote]) {
+        const headers: Record<string, string> = { host: hote, ...(xfh ? { "x-forwarded-host": xfh } : {}) };
+        const accueil = await proxy(new NextRequest("https://app.exemple.ch/", { headers }));
+        assert.equal(new URL(accueil.headers.get("location")!).pathname, "/login", hote);
+        assert.equal(accueil.headers.get("x-robots-tag"), null, hote);
+        // Images de public/ : servies comme avant, sans session ni redirection.
+        const image = await proxy(new NextRequest("https://app.exemple.ch/icon.png", { headers }));
+        assert.equal(image.status, 200, hote);
+        assert.equal(image.headers.get("x-middleware-rewrite"), null, hote);
+        assert.equal(image.headers.get("location"), null, hote);
+      }
     }
+    // Une autre adresse Netlify n'est pas l'application.
+    const autre = await proxy(new NextRequest("https://foo.netlify.app/login", { headers: { host: "foo.netlify.app" } }));
+    assert.equal(new URL(autre.headers.get("x-middleware-rewrite")!).pathname, LIEN_INTROUVABLE);
   });
 });
 

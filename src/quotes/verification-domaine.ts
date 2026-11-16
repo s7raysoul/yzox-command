@@ -20,7 +20,7 @@ export const DEFI_RE = /^[A-Za-z0-9_-]{32,64}$/;
 /** Délai de l'appel, connexion et réponse comprises. */
 export const DELAI_MS = 5_000;
 
-/** Taille maximale de la réponse lue (une signature fait 64 caractères). */
+/** Taille maximale de la réponse lue (le défi et la signature font une centaine de caractères). */
 export const TAILLE_MAX = 1_024;
 
 /** Clé de la vérification, tirée d'ENCRYPTION_KEY (déjà réglée en production) ; null sans elle. */
@@ -33,6 +33,16 @@ function cle() {
 export function signatureDeVerification(hote: string, defi: string): string | null {
   const k = cle();
   return k ? createHmac("sha256", k).update(`${hote}\n${defi}`).digest("hex") : null;
+}
+
+/**
+ * Réponse de la route de vérification : le défi reçu, un point, la signature de l'hôte et du défi. null pour un défi mal
+ * formé ou un serveur sans clé.
+ */
+export function reponseDeVerification(hote: string, defi: string): string | null {
+  if (!DEFI_RE.test(defi)) return null;
+  const signature = signatureDeVerification(hote, defi);
+  return signature ? `${defi}.${signature}` : null;
 }
 
 export function nouveauDefi() {
@@ -167,7 +177,8 @@ export const appelHttps: Appeleur = (adresse) =>
 /** Vérifie que ce domaine (déjà nettoyé) mène à ce site : un appel, une réponse signée attendue. */
 export async function verifierDomaine(domaine: string, appeler: Appeleur = appelHttps): Promise<{ ok: true } | { ok: false; raison: Echec }> {
   const defi = nouveauDefi();
-  const attendue = signatureDeVerification(domaine, defi);
+  // La réponse doit porter le défi qu'on vient de tirer, et la signature de CE domaine pour ce défi.
+  const attendue = reponseDeVerification(domaine, defi);
   if (!attendue) return { ok: false, raison: "cle" };
   const adresse = new URL(`https://${domaine}${CHEMIN_VERIFICATION}`);
   adresse.searchParams.set("defi", defi);

@@ -1,5 +1,5 @@
 import { headers } from "next/headers";
-import { espaceDeLHote, hoteDeLaRequete, type EspaceDeLHote } from "@/lib/hotes";
+import { espaceDesEntetes, type EspaceDeLHote } from "@/lib/hotes";
 import { siteUrl } from "@/lib/site-url";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { adresseDesLiens, nettoyerDomaine } from "./domaine";
@@ -34,7 +34,7 @@ export async function debutDesLiensClient(companyId: string) {
 
 /** Espace de la requête en cours (hôte de l'application ou hôte client), lu dans ses en-têtes comme le proxy le lit. */
 export async function espaceDeLaRequete(): Promise<EspaceDeLHote> {
-  return espaceDeLHote(hoteDeLaRequete(await headers()));
+  return espaceDesEntetes(await headers());
 }
 
 /** Entreprise dont cet hôte est l'adresse des devis vérifiée ; null sinon (colonnes absentes ou lecture en échec comprises). */
@@ -67,5 +67,5 @@ export async function entrepriseDuDomaine(hote: string): Promise<string | null> 
 export async function devisPermisIci(companyId: string, espace?: EspaceDeLHote): Promise<boolean> {
   const ici = espace ?? (await espaceDeLaRequete());
   if (ici.type === "application") return true;
-  return (await entrepriseDuDomaine(ici.hote)) === companyId;
+  return ici.hote !== null && (await entrepriseDuDomaine(ici.hote)) === companyId;
 }
