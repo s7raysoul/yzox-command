@@ -91,3 +91,16 @@ const HORS_POSTES = /^(Ligne masquée|Sans quantité|Poste en pourcentage|Ligne 
 export function separerVides<T extends { raison: string }>(vides: readonly T[]): { postes: T[]; horsPostes: T[] } {
   return { postes: vides.filter((v) => !HORS_POSTES.test(v.raison)), horsPostes: vides.filter((v) => HORS_POSTES.test(v.raison)) };
 }
+
+/** D'où viennent les prix du chiffrage affiché (étape 14, point 9) : jamais « saisis par vous » quand aucun prix n'est là. */
+export function origineDesPrix(r: { avecPrix: number; bibliotheque: number }): string {
+  if (r.avecPrix === 0) return "Aucun prix pour l'instant";
+  if (r.bibliotheque === 0) return "Prix saisis par vous";
+  return r.bibliotheque < r.avecPrix ? "Prix de votre bibliothèque et saisis par vous" : "Prix de votre bibliothèque";
+}
+
+/** Une phrase et son point final, une seule fois (« … (fiche de l'entreprise). » et jamais « ..»). */
+export function avecPoint(t: string): string {
+  const net = t.trim().replace(/[.\s]+$/, "");
+  return /[…?!]$/.test(net) ? net : `${net}.`;
+}

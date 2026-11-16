@@ -15,7 +15,7 @@ import { Pastille } from "@/kit/pastille";
 import { deNom } from "@/lettres/mots";
 import { formatChf } from "@/offers/outcomes";
 import { FACONS_DEPOT, gesteBordereau, texteFacon, texteReste } from "@/offres/bordereau";
-import { boutonDepot, texteAChiffrer, texteSerie } from "@/offres/bordereau-ecran";
+import { avecPoint, boutonDepot, origineDesPrix, texteAChiffrer, texteSerie } from "@/offres/bordereau-ecran";
 import { useBordereauTelecharge } from "@/offres/telechargement-local";
 import { formulaireCorrection } from "@/lettres/correction";
 import { shortDate } from "@/lib/format";
@@ -500,7 +500,7 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
       )}
       {/* L'état du chiffrage (en cours, bloqué, dernier échec avec l'ancien tableau gardé), dit par le développeur. */}
       {b?.texte && !arrete && !dernierEchec && (
-        <p className={cn("mx-3.5 mb-3 rounded-tuile px-4 py-3 text-courant", b.etat === "en_cours" ? "bg-carte-2" : "bg-presse-fond font-semibold text-presse")}>{b.texte}</p>
+        <p className={cn("mx-3.5 mb-3 rounded-tuile px-4 py-3 text-courant", b.etat === "en_cours" ? "bg-carte-2" : "bg-presse-fond font-semibold text-presse")}>{avecPoint(b.texte)}</p>
       )}
       {avis}
       {relancer && <RelancerLeChiffrage projectId={d.projectId} companyId={d.companyId} />}
@@ -519,7 +519,8 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
       {(choisirDabord || fige) && (!b || b.statut !== "done") ? null : !b || b.statut !== "done" ? (
         <div className="px-[18px] pb-3">
           {b?.statut === "processing" && !arrete && b.etat !== "bloque" && <p className="pb-2 text-courant font-semibold">Rapprochement avec votre bibliothèque de prix en cours.</p>}
-          {b?.statut === "error" && <p className="pb-2 text-courant font-semibold text-erreur">{`Le chiffrage n'a pas abouti${b.erreur ? ` : ${b.erreur}` : ""}.`}</p>}
+          {/* L'échec n'est dit qu'une fois (étape 14, point 9) : la phrase de l'état du chiffrage, en tête, quand elle est là. */}
+          {b?.statut === "error" && !b.texte && <p className="pb-2 text-courant font-semibold text-erreur">{avecPoint(`Le chiffrage n'a pas abouti${b.erreur ? ` : ${b.erreur}` : ""}`)}</p>}
           <p className="pb-2 text-courant text-encre-2">
             Déposez la série de prix de l&apos;appel d&apos;offres (Excel ou CSV) : chaque poste est cherché dans votre bibliothèque de prix ({d.prixBibliotheque} prix). Aucun prix n&apos;est inventé : un poste sans équivalent reste à chiffrer.
           </p>
@@ -529,7 +530,7 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
         <>
           <p className="px-[18px] pb-2 text-second text-encre-2">
             {`${b.fichier ?? "Série de prix"}. ${
-              b.resume.bibliotheque === 0 ? "Prix saisis par vous" : b.resume.bibliotheque < b.resume.avecPrix ? "Prix de votre bibliothèque et saisis par vous" : "Prix de votre bibliothèque"
+              origineDesPrix(b.resume)
             } ; un prix changé ici ne vaut que pour cette offre : la bibliothèque ne change pas.`}
           </p>
           {b.tronque && <p className="px-[18px] pb-2 text-second font-semibold text-presse">Fichier coupé : une partie des postes n&apos;a pas été rapprochée.</p>}

@@ -52,3 +52,13 @@ test("étape 14 (8) : « 31 postes · 2 recevront, 29 resteront vides » et la l
   assert.equal(s.postes.length, 1);
   assert.equal(s.horsPostes.length, 1);
 });
+
+test("étape 14 (9) : pas « saisis par vous » sans prix, et jamais « .. »", async () => {
+  const { origineDesPrix, avecPoint } = await import("./bordereau-ecran");
+  assert.equal(origineDesPrix({ avecPrix: 0, bibliotheque: 0 }), "Aucun prix pour l'instant");
+  assert.equal(origineDesPrix({ avecPrix: 2, bibliotheque: 0 }), "Prix saisis par vous");
+  assert.equal(origineDesPrix({ avecPrix: 5, bibliotheque: 3 }), "Prix de votre bibliothèque et saisis par vous");
+  assert.equal(avecPoint("Bibliothèque de prix vide (fiche de l'entreprise)."), "Bibliothèque de prix vide (fiche de l'entreprise).");
+  assert.equal(avecPoint("Le chiffrage a échoué"), "Le chiffrage a échoué.");
+  assert.equal(avecPoint("Chiffrage en cours…"), "Chiffrage en cours…");
+});
