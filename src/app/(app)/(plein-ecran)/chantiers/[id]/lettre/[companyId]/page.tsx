@@ -189,6 +189,8 @@ export default async function LettrePage({ params, searchParams }: Params) {
     messagerieRefus: lien && "error" in lien ? lien.error : null,
     aideMemoire: canal === "telephone" ? aideMemoireDe(draft.content) : null,
     relance,
+    // Une relance réservée dont l'envoi n'est pas confirmé (relancerLettre) : « Envoi en cours… », ou « est-elle partie ? ».
+    relanceSuspens: relanceLue && "envoiEnSuspens" in relanceLue ? (relanceLue.envoiEnSuspens ?? null) : null,
     appeler: tel?.type === "tel" ? { label: tel.label, href: tel.href } : null,
     aVerifier: [...contenu.internal_notes, ...contenu.missing_info].filter((n) => n.trim()),
     wordHref: `/api/offres/${draft.id}/docx`,

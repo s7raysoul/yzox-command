@@ -14,7 +14,7 @@ import { OptionLien, Panneau } from "@/kit/panneau";
 import { decouper, decouperBloc, paragraphesEnMorceaux, texteACompleter, type Morceau } from "@/lettres/morceaux";
 import { nomDuTrou, valeurDeFiche, type Trou, type TrouChamp } from "@/offers/holes";
 import { fillHole, markDraftSent, saveDraft, sendDraftFromList } from "@/app/(app)/(coque)/projets/[id]/offre/actions";
-import { lireEtatDeLaLettre, noterOuverteDansLaMessagerie, reporterCarteDansLaLettre } from "@/app/(app)/_lettres/actions";
+import { lireEtatDeLaLettre, noterOuverteDansLaMessagerie, relancerLettre, reporterCarteDansLaLettre } from "@/app/(app)/_lettres/actions";
 import type { CarteLue } from "@/app/(app)/_carte/lecture";
 import { PanneauCarte } from "@/app/(app)/_carte/panneau-carte";
 import { texteReprisDe, type Repris } from "@/offers/carte-lettres";
@@ -77,6 +77,8 @@ export type DonneesLettre =
       aideMemoire: { points: string[]; question: string } | null;
       /** La relance proposée d'une lettre partie par e-mail (relancerLettre) ; l'envoi passe par À valider. */
       relance: { objet: string; texte: string; le: string | null } | null;
+      /** La relance réservée dont l'envoi n'est pas confirmé ; null sinon. */
+      relanceSuspens: { id: string; etat: "en_cours" | "non_confirme" } | null;
       appeler: { label: string; href: string } | null;
       aVerifier: string[];
       wordHref: string;
@@ -540,7 +542,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
           </div>
         </div>
       )}
-      {d.relance && <Relance d={d} />}
+      {d.relanceSuspens ? <RelanceEnSuspens d={d} /> : d.relance && <Relance d={d} />}
       {d.statut === "ignore" && <p className="mx-3 mt-3 rounded-tuile bg-carte-2 px-4 py-3 text-courant text-encre-2">Cette lettre a été mise de côté : elle ne part pas.</p>}
       {d.statut === "preparation" && <p className="mx-3 mt-3 rounded-tuile bg-carte-2 px-4 py-3 text-courant text-encre-2">Elle s&apos;écrit : elle apparaîtra ici d&apos;elle-même.</p>}
       {ouverte && d.bloquee && (d.aCompleter === 0 || d.canal === "telephone") && (
@@ -568,7 +570,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
               <AQui d={d} onModifier={peutModifier ? () => setModifier("actuel") : null} />
             </div>
             <h2 className="flex min-h-12 items-end px-6 pb-1 text-second font-bold text-encre-2 lg:hidden">
-              {d.canal === "telephone" ? "Pour l'appel" : "La lettre, telle qu'elle partira"}
+              {d.canal === "telephone" ? (d.envoi ? "L'appel" : "Pour l'appel") : d.envoi ? (d.envoi.poste ? "La lettre postée" : "La lettre envoyée") : "La lettre, telle qu'elle partira"}
             </h2>
             {/* Sur ordinateur, « À qui » est à droite : la lettre garde un écart sous ce qui la précède. */}
             <div className="lg:mt-3.5">
@@ -1007,6 +1009,70 @@ function PourLAppel({ d, onTrou, onChanger }: { d: Lettre; onTrou: (t: Trou) => 
         </div>
       </details>
     </>
+  );
+}
+
+/**
+ * Une relance réservée dont l'envoi n'est pas confirmé (relancerLettre) : dans les cinq premières minutes, « Envoi en cours… »
+ * sans geste ; ensuite, « La relance : est-elle partie ? » avec « Oui, elle est partie » ({ confirmer } : rien ne part) et
+ * « Renvoyer » ({ renvoyer } : elle repart, sur ce geste confirmé seulement).
+ */
+function RelanceEnSuspens({ d }: { d: Lettre }) {
+  const router = useRouter();
+  const montrer = useMessage();
+  const s = d.relanceSuspens!;
+  const [renvoi, setRenvoi] = useState(false);
+  const [pending, startTransition] = useTransition();
+
+  function geste(g: { confirmer: string } | { renvoyer: string }, apres: string) {
+    startTransition(async () => {
+      let r;
+      try {
+        r = await relancerLettre(d.draftId, g);
+      } catch {
+        r = { error: "La réponse n'est pas arrivée : regardez dans « Envoyés » de votre messagerie avant de renvoyer." };
+      }
+      setRenvoi(false);
+      if (r && "error" in r && r.error) {
+        montrer(r.error, { duree: 8000 });
+        router.refresh();
+        return;
+      }
+      montrer((r && "message" in r && r.message) || apres);
+      router.refresh();
+    });
+  }
+
+  if (s.etat === "en_cours") {
+    return (
+      <p role="status" className="mx-3 mt-3 flex items-center gap-2.5 rounded-tuile bg-carte-2 px-4 py-3 text-courant font-semibold lg:mx-0">
+        <Send aria-hidden className="size-5 shrink-0" />
+        La relance : envoi en cours…
+      </p>
+    );
+  }
+  return (
+    <Carte titre="La relance : est-elle partie ?" className="mx-3 mt-3 lg:mx-0">
+      <p className="px-[18px] text-second text-encre-2">Son envoi n&apos;a pas été confirmé. Regardez dans « Envoyés » de votre messagerie avant de la renvoyer.</p>
+      <div className="flex flex-col gap-2 px-3.5 pt-2.5 pb-3.5">
+        <Bouton icone={Check} onClick={() => geste({ confirmer: s.id }, "Relance notée partie.")} enCours={pending && !renvoi}>
+          Oui, elle est partie
+        </Bouton>
+        <Bouton variante="secondaire" icone={Send} disabled={pending} onClick={() => setRenvoi(true)}>
+          Renvoyer
+        </Bouton>
+      </div>
+      <Panneau ouvert={renvoi} onFermer={() => setRenvoi(false)} verrouille={pending} titre="Renvoyer la relance ?" intro="Elle repartira tout de suite. Si elle est déjà dans « Envoyés », elle arriverait deux fois.">
+        <div className="flex flex-col gap-2">
+          <Bouton large icone={Send} onClick={() => geste({ renvoyer: s.id }, "Relance renvoyée.")} enCours={pending}>
+            Renvoyer
+          </Bouton>
+          <Bouton large variante="secondaire" disabled={pending} onClick={() => setRenvoi(false)}>
+            Pas maintenant
+          </Bouton>
+        </div>
+      </Panneau>
+    </Carte>
   );
 }
 

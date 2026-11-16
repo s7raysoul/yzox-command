@@ -47,6 +47,6 @@ test("les jetons de la base : « [Nom du signataire] » se surligne avec son ran
   const lettre = "A [à compléter : x].\n\nAu [Téléphone] ou [E-mail].";
   const p = paragraphesEnMorceaux(lettre, lettre, ["[à compléter : x]", "[Téléphone]", "[E-mail]"]);
   assert.deepEqual(p[1].filter((x) => x.sorte === "trou").map((x) => (x.sorte === "trou" ? x.rang : 0)), [2, 3]);
-  // Sans la liste de la base : le motif « [à compléter] » seul, comme avant.
-  assert.equal(decouper(texte).filter((x) => x.sorte === "trou").length, 0);
+  // Sans la liste de la base : le motif du développeur, aligné sur la base (82a42dc), les trouve aussi.
+  assert.equal(decouper(texte).filter((x) => x.sorte === "trou").length, 3);
 });
