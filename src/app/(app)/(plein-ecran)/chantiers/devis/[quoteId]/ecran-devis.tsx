@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, Check, ChevronRight, CircleAlert, Contact, Copy, Ellipsis, Eye, FileDown, FileSpreadsheet, LoaderCircle, Lock, MapPin, Plus, Repeat, Sparkles, Trash2, UserRound } from "lucide-react";
+import { Archive, Check, ChevronRight, CircleAlert, Contact, Copy, ReceiptText, Ellipsis, Eye, FileDown, FileSpreadsheet, LoaderCircle, Lock, MapPin, Plus, Repeat, Sparkles, Trash2, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { copierLeDevis } from "@/app/(app)/_devis/actions";
@@ -308,6 +308,21 @@ export function EcranDevis({ devis, envoi, nouveau }: { devis: DevisServeur; env
               <LoaderCircle aria-hidden className="size-5 animate-spin stroke-2 motion-reduce:animate-none" />
               {devis.fichiers.join(", ") || "Les plans"} : vous pouvez quitter la page, les postes vous attendront ici.
             </p>
+          </Carte>
+        )}
+
+        {etat === "signe" && (
+          // Lot 5, maquette écran 29 : seulement sa place. Rien ne se fait encore d'ici (aucun faux bouton).
+          <Carte titre="Facture d'acompte">
+            <div className="flex items-start gap-3.5 px-[18px] pb-3">
+              <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-full bg-carte-2 text-encre-2">
+                <ReceiptText className="size-[22px] stroke-2" />
+              </span>
+              <p className="text-courant text-encre-2">
+                <b className="text-encre">Bientôt ici.</b> La facture d&apos;acompte partira de ce devis signé (CHF {formatAmount(t.gross)} TVA comprise), d&apos;après ses
+                conditions, et vous la validerez avant l&apos;envoi. Elle n&apos;est pas encore construite : pour l&apos;instant, faites-la comme d&apos;habitude.
+              </p>
+            </div>
           </Carte>
         )}
 
