@@ -135,8 +135,13 @@ begin
   assert (select accepted_net from public.quotes where id = 'e5a20000-0000-4000-8000-000000000121') = 777, 'accepted_net figé à la signature';
   update public.quotes set outcome_amount = 555 where id = 'e5a20000-0000-4000-8000-000000000121';
   assert (select accepted_net from public.quotes where id = 'e5a20000-0000-4000-8000-000000000121') = 777, 'montant du suivi changé : accepted_net inchangé';
-  -- Ré-acceptation d'une nouvelle version : le HT accepté est refigé.
-  update public.quotes set version = 1, accepted_version = 1, outcome_amount = 888 where id = 'e5a20000-0000-4000-8000-000000000121';
+  -- Ré-acceptation d'une nouvelle version : le HT accepté est refigé. 20261117200000 : un devis signé ne change plus de
+  -- version ; seul un devis signé puis renvoyé dans une nouvelle version avant elle peut être signé de nouveau : cet état
+  -- d'avant est posé sans les déclencheurs, puis la nouvelle signature passe par le verrou.
+  execute 'set local session_replication_role = replica';
+  update public.quotes set version = 1, sent_version = 1 where id = 'e5a20000-0000-4000-8000-000000000121';
+  execute 'set local session_replication_role = origin';
+  update public.quotes set accepted_version = 1, outcome_amount = 888 where id = 'e5a20000-0000-4000-8000-000000000121';
   assert (select accepted_net from public.quotes where id = 'e5a20000-0000-4000-8000-000000000121') = 888, 'nouvelle version acceptée : refigé';
 
   -- La vraie fonction d'acceptation, inchangée : le déclencheur fige p_net.
@@ -326,11 +331,15 @@ from t_ctx c;
 update public.quotes set accepted_at = now() - interval '2 days', accepted_version = 0, accepted_gross = 1081, outcome = 'gagne',
   outcome_updated_at = now() - interval '2 days'
 where id = 'e5a20000-0000-4000-8000-00000000060f';
+-- 20261117200000 : un devis signé ne se rouvre plus ; cet état d'avant (signé, rouvert, renvoyé) est posé sans les
+-- déclencheurs, comme il peut exister dans les devis d'avant la migration.
+set local session_replication_role = replica;
 update public.quotes set outcome = 'devis', outcome_updated_at = now() - interval '1 day', version = 1, total = 1200
 where id = 'e5a20000-0000-4000-8000-00000000060f';
 update public.quotes q set sent_at = now() - interval '1 hour', sent_version = 1, accept_token_hash = encode(sha256('essai-60f-v1'::bytea), 'hex'),
   accept_until = c.today + 30, outcome_amount = 1200, next_action_on = c.today
 from t_ctx c where q.id = 'e5a20000-0000-4000-8000-00000000060f';
+set local session_replication_role = origin;
 
 -- Appels d'offres gardés au Tri.
 insert into public.projects (id, source, source_ref, kind, canton, commune, title, published_on, inquiry_end, offer_deadline)
@@ -516,11 +525,14 @@ begin
   assert public.accept_quote_signed('e5a20000-0000-4000-8000-000000000931', 0, encode(sha256('essai-931-v0'::bytea), 'hex'), now() - interval '2 days',
     '[Essai] Client', '[Essai] titre', 1081, 'ok', '\x89'::bytea, 1000, '[]'::jsonb) is not null, 'signature de la version 0';
   -- Suivi (« Devis envoyé »), éditeur (version 1), renvoi par un lien (recordSent : suivi ouvert, HT envoyé).
+  -- 20261117200000 : un devis signé ne se rouvre plus ; cet état d'avant est posé sans les déclencheurs.
   update public.quotes set outcome = 'devis', outcome_updated_at = now() - interval '1 day' where id = 'e5a20000-0000-4000-8000-000000000931';
+  execute 'set local session_replication_role = replica';
   update public.quotes set version = 1, total = 1200 where id = 'e5a20000-0000-4000-8000-000000000931';
   update public.quotes set sent_at = now() - interval '1 hour', sent_version = 1, accept_token_hash = encode(sha256('essai-931-v1'::bytea), 'hex'),
     accept_until = today + 30, outcome_amount = 1200, outcome_updated_at = now() - interval '1 hour'
   where id = 'e5a20000-0000-4000-8000-000000000931';
+  execute 'set local session_replication_role = origin';
   after := public.day_stakes(today);
   assert (after -> 'to_sign' ->> 'count')::int - (before -> 'to_sign' ->> 'count')::int = 1, 'renvoyé après une signature : à signer';
   assert (after -> 'to_sign' ->> 'amount')::numeric - (before -> 'to_sign' ->> 'amount')::numeric = 1200, 'à signer : HT de la version renvoyée';
