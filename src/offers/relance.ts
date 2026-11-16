@@ -20,9 +20,33 @@ export function finDeFenetre(p: Fenetre | null | undefined): string | null {
   return p.inquiry_end ?? null;
 }
 
-/** La date de relance proposée pour un envoi fait aujourd'hui (ou le jour envoyeLe) par ce moyen. */
+/** Le jour de la semaine d'un jour AAAA-MM-JJ (0 dimanche … 6 samedi) : un jour du calendrier, le même partout. */
+export function jourDeLaSemaine(jour: string): number {
+  return new Date(`${jour}T12:00:00Z`).getUTCDay();
+}
+
+const weekEnd = (jour: string) => {
+  const j = jourDeLaSemaine(jour);
+  return j === 0 || j === 6;
+};
+
+/**
+ * La date de relance proposée pour un envoi fait aujourd'hui (à Zurich) ou le jour envoyeLe, par ce moyen. Jamais un samedi
+ * ni un dimanche : elle recule au vendredi d'avant quand c'est la fin de l'enquête (ou du délai d'offre) qui la borne, elle
+ * avance au lundi sinon ; toujours à partir de demain (demain un samedi : lundi). Une date choisie à la main reste libre.
+ */
 export function relanceProposee(via: SendVia, p: Fenetre | null | undefined, aujourdhui = todayZurich(), envoyeLe = aujourdhui): string {
-  return nextActionAfterSend({ via, sentDay: envoyeLe, windowEnd: finDeFenetre(p), today: aujourdhui });
+  const fin = finDeFenetre(p);
+  const demain = addDays(aujourdhui, 1);
+  let jour = nextActionAfterSend({ via, sentDay: envoyeLe, windowEnd: fin, today: aujourdhui });
+  const borneeParLaFin = fin !== null && jour === addDays(fin, -1);
+  if (weekEnd(jour)) {
+    const j = jourDeLaSemaine(jour);
+    jour = borneeParLaFin ? addDays(jour, j === 6 ? -1 : -2) : addDays(jour, j === 6 ? 2 : 1);
+  }
+  if (jour < demain) jour = demain;
+  if (weekEnd(jour)) jour = addDays(jour, jourDeLaSemaine(jour) === 6 ? 2 : 1);
+  return jour;
 }
 
 /** Les bornes d'une date de relance choisie : de demain à six mois. */

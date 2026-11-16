@@ -425,7 +425,9 @@ test("« Envoyé » marqué à la main : la même règle de relance que tout env
   const lignes = [offre({ projects: projet })];
   const r = await enregistrerBrouillon(fauxClient(lignes), ID, ouvert(lignes[0], { status: "envoye" }));
   assert.equal(r.resultat?.error, undefined);
-  assert.deepEqual([lignes[0].status, lignes[0].next_action_on], ["envoye", addDays(auj, 3)], "la veille de la fin de l'enquête, pas dix jours");
+  const { relanceProposee } = await import("./relance");
+  assert.deepEqual([lignes[0].status, lignes[0].next_action_on], ["envoye", relanceProposee("messagerie", projet, auj)], "la règle de toutes les relances");
+  assert.ok((lignes[0].next_action_on as string) < addDays(auj, 4), "avant la fin de l'enquête, pas dix jours");
   const prevue = [offre({ projects: projet, next_action_on: addDays(auj, 20) })];
   await enregistrerBrouillon(fauxClient(prevue), ID, ouvert(prevue[0], { status: "envoye" }));
   assert.equal(prevue[0].next_action_on, addDays(auj, 20));

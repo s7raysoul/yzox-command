@@ -337,9 +337,10 @@ test("« Oui, il est parti » pendant un envoi en cours : refusé ; plus tard, n
   assert.deepEqual(await confirmerEnvoi(fauxClient(lignes), "d1"), { message: "Envoi noté." });
   // Relance comptée depuis la réservation (dix jours), jamais avant demain (lot 4 : nextActionAfterSend pour toutes les lettres).
   const { todayZurich } = await import("@/lib/format");
-  const depuisReservation = addDays("2026-11-01", FOLLOWUP_DAYS);
-  const demain = addDays(todayZurich(), 1);
-  assert.deepEqual([lignes[0].sent_at, lignes[0].send_error, lignes[0].next_action_on], [RESERVEE, null, depuisReservation < demain ? demain : depuisReservation]);
+  const { relanceProposee } = await import("./relance");
+  const attendue = relanceProposee("app", PROJET as never, todayZurich(), "2026-11-01");
+  assert.ok(attendue >= addDays(todayZurich(), 1) && (addDays("2026-11-01", FOLLOWUP_DAYS) < addDays(todayZurich(), 1) || attendue >= addDays("2026-11-01", FOLLOWUP_DAYS)));
+  assert.deepEqual([lignes[0].sent_at, lignes[0].send_error, lignes[0].next_action_on], [RESERVEE, null, attendue]);
   // Une confirmation venue d'un autre écran entre-temps : la seconde est refusée.
   assert.deepEqual(await confirmerEnvoi(fauxClient(lignes), "d1"), { error: "Cette offre n'attend plus de confirmation : rechargez la page." });
 });
