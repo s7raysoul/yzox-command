@@ -1627,6 +1627,11 @@ isOneToOne: true
 "tri_verrouiller":
 { Args: { "p_project_ids": (string)[] }; Returns: undefined
                            },
+"tri_visas_du_jour":
+{ Args: { "p_company"?: string,"p_jour"?: string }; Returns: {
+              "chantiers": (string)[],"concernes": number,"decided_at": string,"decided_by": string,"liasse": string,"n": number,"nouveau_chemin": boolean,"regle": string,"restants": number
+            }[]
+                           },
 "triage_missed":
 { Args: { "p_company"?: string,"p_from": string,"p_to": string }; Returns: number
                            },
