@@ -15,7 +15,7 @@ import { withOrigin } from "@/lib/origins";
 import { displayHeading } from "@/lib/sentence-case";
 import { UUID_RE } from "@/lib/validation";
 import { OUTCOMES, type OutcomeCode } from "@/offers/outcomes";
-import { domaine, siteSur } from "@/app/(app)/_outils/textes";
+import { domaine, ligneEnvoi, phraseChantiersArchitecte, siteSur } from "@/app/(app)/_outils/textes";
 import { ContactForm } from "./contact-form";
 import { FindButton } from "./find-button";
 import { NotesForm } from "./notes-form";
@@ -88,8 +88,8 @@ export default async function ArchitectPage({ params }: { params: Promise<{ id: 
   const provenance = PROVENANCE[architect.email_confidence ?? ""];
   const projets = projects ?? [];
   const envois = sent ?? [];
+  // Les chantiers se comptent sous « Ses chantiers » (la liste, et ceux pour vos métiers, nommés) ; ici, ce qu'ont donné les envois.
   const chiffres: { label: string; valeur: number }[] = [
-    { label: "chantiers en 3 mois", valeur: architect.relevant_90d ?? 0 },
     { label: "réponses", valeur: architect.replies ?? 0 },
     { label: "gagnés", valeur: architect.won ?? 0 },
   ];
@@ -146,8 +146,8 @@ export default async function ArchitectPage({ params }: { params: Promise<{ id: 
           )}
         </Carte>
 
-        <Carte titre="En chiffres">
-          <dl className="grid grid-cols-3 gap-2 px-3.5 pb-2">
+        <Carte titre="Ce qu'ont donné les envois">
+          <dl className="grid grid-cols-2 gap-2 px-3.5 pb-2">
             {chiffres.map((c) => (
               // Le chiffre en gros au-dessus de son libellé ; dans le code, le libellé d'abord (ordre d'une liste de définitions).
               // justify-end : en colonne inversée, le chiffre reste en haut de chaque tuile, même quand un libellé tient sur deux lignes.
@@ -160,6 +160,9 @@ export default async function ArchitectPage({ params }: { params: Promise<{ id: 
         </Carte>
 
         <Carte titre="Ses chantiers" compteur={nbProjets || undefined}>
+          {phraseChantiersArchitecte(nbProjets ?? projets.length, architect.relevant_90d ?? 0) && (
+            <p className="px-[18px] pb-1 text-second text-encre-2">{phraseChantiersArchitecte(nbProjets ?? projets.length, architect.relevant_90d ?? 0)}</p>
+          )}
           {projets.length === 0 ? (
             <EtatVide icone={FileText} titre="Pas encore de chantier relié">
               Les avis qui citent ce bureau s&apos;ajoutent ici à chaque collecte.
@@ -198,7 +201,9 @@ export default async function ArchitectPage({ params }: { params: Promise<{ id: 
                   href={withOrigin(`/projets/${d.project_id}/offre/${d.company_id}`, "architecte", id)}
                   pastille={d.kind === "offre" ? <FileText /> : <Send />}
                   titre={displayHeading(d.projects, { fallback: "Chantier" })}
-                  sousTitre={[d.kind === "offre" ? "Offre" : "Lettre", entreprise, d.sent_at && `envoyée le ${shortDate(d.sent_at)}`].filter(Boolean).join(", ")}
+                  // L'adresse à laquelle elle est partie : l'e-mail du bureau a pu changer depuis.
+                  sousTitre={ligneEnvoi(d.kind === "offre" ? "offre" : "lettre", entreprise, d.sent_at ? shortDate(d.sent_at) : null, d.recipient_email)}
+                  sousTitreEntier
                   etat={outcome ? <Pastille ton={TON_RESULTAT[outcome.code]}>{outcome.label}</Pastille> : undefined}
                 />
               );

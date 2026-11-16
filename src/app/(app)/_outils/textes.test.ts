@@ -42,3 +42,26 @@ test("initiales : prénom et nom, une lettre seule, rien", () => {
   assert.equal(initiales("  "), "?");
   assert.equal(initiales("Jean de la Fontaine"), "JF");
 });
+
+test("phraseChantiersArchitecte : le total, puis ceux pour vos métiers, chacun nommé", async () => {
+  const { phraseChantiersArchitecte } = await import("./textes");
+  assert.equal(phraseChantiersArchitecte(5, 2), "5 chantiers, dont 2 pour vos métiers ces trois derniers mois.");
+  assert.equal(phraseChantiersArchitecte(1, 0), "1 chantier, aucun pour vos métiers ces trois derniers mois.");
+  assert.equal(phraseChantiersArchitecte(0, 0), null);
+});
+
+test("ligneEnvoi : l'adresse à laquelle la lettre est partie est dite", async () => {
+  const { ligneEnvoi } = await import("./textes");
+  assert.equal(ligneEnvoi("lettre", "Plâtrerie", "12 nov.", "info@bureau.ch"), "Lettre, Plâtrerie, envoyée le 12 nov., à info@bureau.ch");
+  assert.equal(ligneEnvoi("offre", null, null, null), "Offre");
+});
+
+test("architectes : « chantiers en 3 mois » ne se dit plus seul, le nombre dit qu'il compte ceux pour vos métiers", async () => {
+  const { readFileSync } = await import("node:fs");
+  const liste = readFileSync("src/app/(app)/(coque)/architectes/page.tsx", "utf8");
+  const fiche = readFileSync("src/app/(app)/(plein-ecran)/architectes/[id]/page.tsx", "utf8");
+  assert.ok(!liste.includes('"en 3 mois"'));
+  assert.ok(liste.includes('"pour vous en 3 mois"'));
+  assert.ok(!fiche.includes("chantiers en 3 mois"));
+  assert.match(fiche, /ligneEnvoi\(.*d\.recipient_email\)/);
+});

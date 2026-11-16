@@ -55,3 +55,20 @@ export function initiales(nom: string): string {
   const premiere = (m: string) => [...m.replace(/^[^\p{L}]+/u, "")][0]?.toUpperCase() ?? "";
   return mots.length === 1 ? premiere(mots[0]) : `${premiere(mots[0])}${premiere(mots[mots.length - 1])}`;
 }
+
+/**
+ * Sous « Ses chantiers » d'un architecte : le total (la liste) et, dit comme tel, combien étaient pour vos métiers ces trois
+ * derniers mois (architect_overview.relevant_90d) : un seul nombre par sujet, chacun nommé.
+ */
+export function phraseChantiersArchitecte(total: number, pourVosMetiers: number): string | null {
+  if (total <= 0) return null;
+  const tout = compte(total, "chantier", "chantiers");
+  if (pourVosMetiers <= 0) return `${tout}, aucun pour vos métiers ces trois derniers mois.`;
+  return `${tout}, dont ${formatCount(pourVosMetiers)} pour vos métiers ces trois derniers mois.`;
+}
+
+/** Sous une lettre ou une offre envoyée : quoi, pour quelle entreprise, quand, et à quelle adresse elle est partie. */
+export function ligneEnvoi(sorte: "offre" | "lettre", entreprise: string | null | undefined, envoyeeLe: string | null, adresse: string | null | undefined): string {
+  const quoi = sorte === "offre" ? "Offre" : "Lettre";
+  return [quoi, entreprise, envoyeeLe && `envoyée le ${envoyeeLe}`, adresse && `à ${adresse}`].filter(Boolean).join(", ");
+}

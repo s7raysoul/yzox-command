@@ -81,9 +81,10 @@ export default async function ArchitectsPage({ searchParams }: { searchParams: P
                   titre={a.name}
                   titreSurDeuxLignes
                   sousTitre={ligneArchitecte(localityOf(a.address), a.email) ?? undefined}
-                  // « 6 chantiers / en 3 mois » : le nombre dit ce qu'il compte, sans légende à chercher ailleurs.
+                  // « 6 chantiers / pour vous en 3 mois » : le nombre dit ce qu'il compte (ceux pour vos métiers, relevant_90d), pas
+                  // tous les chantiers du bureau, qui se comptent sur sa page.
                   chiffre={a.relevant_90d ? compte(a.relevant_90d, "chantier", "chantiers") : undefined}
-                  sousChiffre={a.relevant_90d ? "en 3 mois" : undefined}
+                  sousChiffre={a.relevant_90d ? "pour vous en 3 mois" : undefined}
                 />
               ))}
             </div>
