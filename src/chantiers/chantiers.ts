@@ -32,13 +32,22 @@ export function lireEtape(valeur: unknown): Etape | null {
  * renvoient : « Les retrouver : Chantiers › Mis de côté »).
  */
 export const AUTRES_LISTES: readonly {
-  code: Exclude<HorsRail, "en_bloc"> | "fin_proche";
+  code: Exclude<HorsRail, "en_bloc"> | "fin_proche" | "nouveaux_du_matin";
   titre: string;
   explication: string;
   vide: string;
   reprendre: boolean;
   toujours: boolean;
 }[] = [
+  {
+    // Lot 13 : ouverte depuis la phrase des nouveautés d'Aujourd'hui (« 37 nouveaux avis ce matin… »).
+    code: "nouveaux_du_matin",
+    titre: "Arrivés ce matin",
+    explication: "Avis entrés depuis la collecte de ce matin, les mieux notés d'abord.",
+    vide: "Aucun avis n'est arrivé depuis la collecte de ce matin.",
+    reprendre: false,
+    toujours: false,
+  },
   {
     // Lot 13 : le lien du récapitulatif du matin (« 29 finissent dans 7 jours ») ouvre cette liste, pas Nouveau.
     code: "fin_proche",
@@ -132,13 +141,13 @@ export function depuisAncienFiltre(etat: unknown): { etape: Etape } | { liste: A
 }
 
 /** Les listes proposées sous le rail : toujours les trois qui portent une décision, les autres seulement quand elles comptent. */
-export function autresProposees(c: { horsRail: Record<HorsRail, number>; finProche: number }, choisie: AutreListe | null) {
+export function autresProposees(c: { horsRail: Record<HorsRail, number>; finProche: number; nouveauxDuMatin?: number }, choisie: AutreListe | null) {
   return AUTRES_LISTES.filter((l) => l.toujours || nombreAutre(c, l.code) > 0 || l.code === choisie).map((l) => ({ ...l, nombre: nombreAutre(c, l.code) }));
 }
 
 /** Le nombre d'une liste hors des étapes : « Finissent dans 7 jours » se compte à part (chiffres.fin_proche). */
-export function nombreAutre(c: { horsRail: Record<HorsRail, number>; finProche: number }, code: AutreListe): number {
-  return code === "fin_proche" ? c.finProche : c.horsRail[code];
+export function nombreAutre(c: { horsRail: Record<HorsRail, number>; finProche: number; nouveauxDuMatin?: number }, code: AutreListe): number {
+  return code === "fin_proche" ? c.finProche : code === "nouveaux_du_matin" ? (c.nouveauxDuMatin ?? 0) : c.horsRail[code];
 }
 
 /**
@@ -331,6 +340,8 @@ export function actionGarde(l: LigneChantier, aujourdhui: string): { texte: stri
   const neutre = (texte: string): { texte: string; ton: Ton } => ({ texte, ton: presse ? "presse" : "neutre" });
   if (l.blocage === "delai_passe") return { texte: "Délai manqué", ton: "presse" };
   if (l.sousEtat === "a_poster") return { texte: "Lettre imprimée, à poster", ton: "pret" };
+  const poste = lettreParLaPoste(l);
+  if (poste) return { texte: MOTS_POSTE[poste], ton: "pret" };
   if (pretARelire(l)) return { texte: `${quoi} prête à relire`, ton: "pret" };
   const m = l.lettre?.manques;
   if (m?.destinataire) return neutre("Trouver à qui écrire");
@@ -398,6 +409,22 @@ export function pretARelire(l: Pick<LigneChantier, "aRelire" | "lettre">) {
   return l.aRelire && !(m && (m.destinataire || m.fiche > 0 || m.texte > 0));
 }
 
+/**
+ * Une lettre par la poste (canal courrier, celle qui donne son étape à la ligne) : « a_mettre » quand elle est complète et pas
+ * encore au courrier (« Mettre au courrier à poster », sur la page de la lettre), « a_poster » quand elle est dans le courrier
+ * à poster (prête). null : pas par la poste, ou il lui manque encore quelque chose (les textes d'avant le disent).
+ */
+export function lettreParLaPoste(l: Pick<LigneChantier, "lettre" | "brouillons">): "a_mettre" | "a_poster" | null {
+  const b = l.lettre ? l.brouillons.find((x) => x.id === l.lettre!.id) : undefined;
+  if (!b || b.canal !== "courrier" || b.statut === "envoye" || b.statut === "ignore") return null;
+  if (b.statut === "pret") return "a_poster";
+  const m = l.lettre?.manques;
+  return m && (m.destinataire || m.fiche > 0 || m.texte > 0) ? null : "a_mettre";
+}
+
+/** Les mots d'une lettre par la poste : jamais « Envoyer » ni « Relire » pour une lettre qui part par le courrier. */
+export const MOTS_POSTE = { a_mettre: "Mettre au courrier à poster", a_poster: "À poster" } as const;
+
 export type Ton = "pret" | "presse" | "bloque" | "neutre";
 
 /** « vendredi 20 novembre » dit court : « aujourd'hui », « demain », « après-demain », sinon « le 20 novembre ». */
@@ -443,6 +470,8 @@ export function etatGarde(l: LigneChantier, aujourdhui: string, avecDelai = true
   const ecart = offre ? ecartJours(aujourdhui, jourDelaiOffre(l)) : null;
   const pressant = ecart !== null && ecart <= 2;
   if (l.blocage === "delai_passe") return { texte: "Délai manqué", ton: "bloque" };
+  const poste = lettreParLaPoste(l);
+  if (poste) return { texte: MOTS_POSTE[poste], ton: "pret" };
   if (pretARelire(l)) return { texte: offre ? `Offre prête${rendre ? `, ${rendre}` : ""}` : "Lettre prête à relire", ton: "pret" };
   // Lettre imprimée pour la poste : elle attend d'être postée (« C'est posté »), quoi que dise son destinataire.
   if (l.sousEtat === "a_poster") return { texte: "Lettre imprimée, à poster", ton: "pret" };
@@ -729,6 +758,11 @@ export function actionSuivante(
   if (l.etape === "garde") {
     if (l.sousEtat === "a_poster" && o.aPoster) return { sorte: "poste", contactId: o.aPoster };
     const icone = offre ? "offre" : "lettre";
+    // Lettre par la poste : « Mettre au courrier à poster » se fait sur la page de la lettre ; une fois au courrier, la liste
+    // du courrier à poster (le geste « Oui, postée » est là). Jamais « Envoyer » ni « Relire ».
+    const poste = lettreParLaPoste(l);
+    if (poste === "a_poster") return { sorte: "ouvrir", libelle: "Voir le courrier à poster", href: "/tri/courrier", icone: "lettre" };
+    if (poste === "a_mettre" && o.lettre) return { sorte: "ouvrir", libelle: MOTS_POSTE.a_mettre, href: o.lettre, icone: "lettre" };
     if (pretARelire(l) && o.lettre) return { sorte: "ouvrir", libelle: offre ? "Relire l'offre" : "Relire la lettre", href: o.lettre, icone };
     if (l.lettre && o.lettre) {
       const enCours = l.blocage === "en_redaction" || l.blocage === "erreur_redaction";

@@ -242,6 +242,19 @@ export type LigneChantier = {
   notes: NoteEntreprise[];
   /** Les décisions du Tri sur ce chantier (tout le chantier d'abord, puis chaque entreprise) ; vide sans décision. */
   decisions: DecisionLigne[];
+  /** Les lettres et offres par entreprise du chantier (écartées comprises), avec leur canal ; vide sans lettre. */
+  brouillons: BrouillonLigne[];
+};
+
+/** Une lettre ou une offre d'une entreprise, telle que chantiers_page la rend (brouillons[]). */
+export type BrouillonLigne = {
+  id: string;
+  entreprise: string;
+  statut: string;
+  /** Comment elle part : e-mail, courrier, téléphone ; null pour une lettre d'avant le canal. */
+  canal: "email" | "courrier" | "telephone" | null;
+  envoiEnCours: boolean;
+  envoyeLe: string | null;
 };
 
 /** Une décision du Tri telle que chantiers_page la rend (entreprise nulle : la ligne pour tout le chantier). */
@@ -340,6 +353,7 @@ export type LigneBrute = {
   nouveau_du_matin?: boolean | null;
   notes?: unknown;
   decisions?: unknown;
+  brouillons?: unknown;
 };
 
 const CODES_ETAPES = new Set<string>(ETAPES.map((e) => e.code));
@@ -436,7 +450,28 @@ export function lireLigne(row: LigneBrute): LigneChantier {
     nouveauDuMatin: row.nouveau_du_matin === true,
     notes: lireNotes(row.notes),
     decisions: lireDecisions(row.decisions),
+    brouillons: lireBrouillons(row.brouillons),
   };
+}
+
+/** Les lettres de la ligne ; une entrée sans identifiant ou sans entreprise est ignorée (jamais devinée). */
+function lireBrouillons(value: unknown): BrouillonLigne[] {
+  if (value === null || value === undefined) return [];
+  if (!Array.isArray(value)) throw new Error("chantiers_page : brouillons abîmés");
+  return value.flatMap((b: Record<string, unknown>) => {
+    if (!b || typeof b.id !== "string" || typeof b.entreprise !== "string") return [];
+    const canal = b.canal === "email" || b.canal === "courrier" || b.canal === "telephone" ? b.canal : null;
+    return [
+      {
+        id: b.id,
+        entreprise: b.entreprise,
+        statut: typeof b.statut === "string" ? b.statut : "",
+        canal,
+        envoiEnCours: b.envoi_en_cours === true,
+        envoyeLe: typeof b.envoye_le === "string" ? b.envoye_le : null,
+      },
+    ];
+  });
 }
 
 /** Les décisions de la ligne ; une décision inconnue (« non_retenue » de l'ancien Tri) n'est pas une décision ici. */

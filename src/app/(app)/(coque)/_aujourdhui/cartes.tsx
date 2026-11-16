@@ -63,7 +63,7 @@ function insecable(texte: string): React.ReactNode {
 /** La collecte : sa dernière réussite (plus d'un jour : on le dit), ou « inconnue » quand sa lecture a échoué. */
 export type EtatCollecte = { derniere: string | null } | { inconnue: true } | null;
 
-export function PhraseDuMatin({ jour, phrases, collecte }: { jour: string; phrases: Phrase[]; collecte: EtatCollecte }) {
+export function PhraseDuMatin({ jour, phrases, collecte, nouveautes }: { jour: string; phrases: Phrase[]; collecte: EtatCollecte; nouveautes?: React.ReactNode }) {
   const principales = phrases.filter((p) => !p.secondaire);
   const suite = phrases.filter((p) => p.secondaire);
   const morceaux = (p: Phrase, fort: string) =>
@@ -83,8 +83,9 @@ export function PhraseDuMatin({ jour, phrases, collecte }: { jour: string; phras
   return (
     <header className="px-1 lg:px-0">
       <p className="text-courant font-medium text-encre-2">{majuscule(jourLong(jour) ?? "")}</p>
-      {/* Les données ont plus d'un jour (ou on ne sait pas) : on le dit tout de suite, en clair, sous la date. */}
-      {collecte && (
+      {/* La collecte de ce matin et ses nouveautés (nombres du matin) ; à défaut de ces nombres, l'âge des données. */}
+      {nouveautes}
+      {!nouveautes && collecte && (
         <Link
           href="/parametres#collecte"
           className="-mx-1 mt-0.5 flex min-h-12 items-center gap-2 rounded-tuile px-1 text-courant font-bold text-presse hover:bg-presse-fond"

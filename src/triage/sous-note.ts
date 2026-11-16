@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
-import { phraseErreurTri } from "./erreurs";
+import { LISTE_CHANGEE, phraseErreurTri } from "./erreurs";
 
 // « Écarter tout ce qui est sous telle note » pour une entreprise (lot 13, étape 2), par les fonctions de la base (migration
 // 20261115190000) : tri_compter_sous_note dit combien d'avis seraient écartés, par note, combien de lettres en préparation
@@ -11,8 +11,8 @@ import { phraseErreurTri } from "./erreurs";
 
 type Client = SupabaseClient<Database>;
 
-/** Le refus 40001 de ce geste : l'ensemble a changé entre le compte et le clic. Le panneau relit le nombre. */
-export const LISTE_CHANGEE = "La liste a changé : relisez le nombre avant d'écarter.";
+/** Le refus de ce geste (YZ001) : l'ensemble a changé entre le compte et le clic. Le panneau relit le nombre. */
+export { LISTE_CHANGEE };
 
 /** Le texte que la base écrit sur chaque décision d'un écart en bloc : « Écarté en bloc le 16.11.2026 : notes sous 3 ». */
 export const TRACE_EN_BLOC = "Écarté en bloc le ";
@@ -68,8 +68,10 @@ export function seuilValide(note: unknown): note is 1 | 2 | 3 | 4 | 5 {
 }
 
 function refus(error: { code?: string | null; message?: string | null } | null): Refus {
-  // Reconnu à son code (40001) ou à son texte (si la base lui donne un jour un autre code, voir ecarterSousNote).
-  if (error?.code === "40001" || (error?.message ?? "").startsWith("La liste a changé")) return { ok: false, error: LISTE_CHANGEE, code: error?.code ?? null, listeChangee: true };
+  // Reconnu à son code YZ001 (migration 20261115260000, phrase de erreurs.ts) ; 40001 (ancienne base) et le texte en secours.
+  if (error?.code === "YZ001" || error?.code === "40001" || (error?.message ?? "").startsWith("La liste a changé")) {
+    return { ok: false, error: error?.code === "YZ001" ? phraseErreurTri(error, "decider") : LISTE_CHANGEE, code: error?.code ?? null, listeChangee: true };
+  }
   return { ok: false, error: phraseErreurTri(error, "decider"), code: error?.code ?? null };
 }
 
@@ -117,12 +119,10 @@ export const ECART_DELAI_MS = 30_000;
 /**
  * Écarte, pour l'entreprise, exactement l'ensemble compté (empreinte) ; « La liste a changé » si l'ensemble a bougé depuis.
  *
- * Garde-fou : le refus de la base porte le code 40001 (échec de sérialisation), que PostgREST relance de lui-même, sans fin,
- * tant que l'ensemble diffère (constaté en local le 16.11.2026 : une relance toutes les 1,5 s, l'écran bloqué sur « Écart en
- * cours… » ; et si l'ensemble revenait entre-temps à celui du compte, une relance réussirait). On recompte donc juste avant :
- * une empreinte différente répond tout de suite, sans appeler tri_ecarter_sous_note. La fenêtre entre ce compte et
- * l'écriture n'est pas négligeable (1 242 décisions s'écrivent en 212 ms, verrous compris) : la base doit donner à ce refus un
- * code que PostgREST ne relance pas (l'agent de la base le change).
+ * Le refus de la base porte le code YZ001 depuis la migration 20261115260000 (avant : 40001, que PostgREST relançait sans fin,
+ * constaté en local le 16.11.2026). On recompte quand même juste avant : une empreinte différente répond tout de suite, sans
+ * écriture ni verrou ; une base encore en 40001 ne peut ainsi presque plus boucler (fenêtre d'environ 200 ms : 1 242 décisions
+ * s'écrivent en 212 ms).
  *
  * Abandon après ECART_DELAI_MS : seule l'attente s'arrête, la requête peut encore aboutir. On relit alors les écarts en bloc
  * de l'entreprise : l'écart retrouvé est rendu (relu), sinon l'issue est dite incertaine, jamais « rien n'a été écarté ».

@@ -118,8 +118,15 @@ function rawValue(raw: unknown, path: string): string | null {
  * dont la base dit qu'il ne lui manque rien (celle de la ligne) ; « marquée prête » pour une autre (on ne sait pas ce qui lui
  * manque) ; jamais de nombre (l'écran de la lettre compte autrement que la base : aucun nombre plutôt que deux différents).
  */
-function etatLettre(status: string, manque: string | null, connue: boolean): string {
+function etatLettre(status: string, manque: string | null, connue: boolean, canal: string | null = null): string {
   if (manque) return manque.replace(/^Il manque /, "À compléter : il manque ");
+  // Par la poste : « Mettre au courrier à poster » se fait sur la page de la lettre ; dans le courrier : « à poster » ; partie :
+  // « Postée » (la date suit, à part). Jamais « Envoyer » ni « Relire ».
+  if (canal === "courrier") {
+    if (status === "brouillon") return "Écrite, à mettre au courrier à poster";
+    if (status === "pret") return "Au courrier, à poster";
+    if (status === "envoye") return "Postée";
+  }
   switch (status) {
     case "preparation":
       return "En rédaction";
@@ -655,7 +662,9 @@ function PourVosEntreprises({
         const statut = d
           ? d.status === "envoye" && d.contact_id
             ? "Partie avec la lettre commune"
-            : etatLettre(d.status, connue ? manquesEnClair(ligne!.lettre!.manques) : null, connue)
+            : d.status === "envoye" && d.channel === "courrier" && d.sent_at
+              ? `Postée le ${shortDate(d.sent_at, jour)}`
+              : etatLettre(d.status, connue ? manquesEnClair(ligne!.lettre!.manques) : null, connue, d.channel)
           : null;
         return (
           <div key={cid} data-ligne className="border-b border-filet px-[18px] py-3 last:border-b-0">

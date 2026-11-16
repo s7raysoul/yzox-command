@@ -317,6 +317,7 @@ function ligne(cle: string, listes: Liste[], extra: Partial<LigneChantier> = {})
     finProche: false,
     nouveauDuMatin: false,
     decisions: [],
+    brouillons: [],
     notes: [],
     ...extra,
   };

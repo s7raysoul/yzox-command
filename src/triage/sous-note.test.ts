@@ -53,7 +53,10 @@ test("écarter : recompte d'abord, puis l'empreinte du compte part telle quelle 
 test("refus : 40001 « La liste a changé » (le panneau relit), les autres codes par erreurs.ts, jamais le texte de la base", async () => {
   const change = client({ error: { code: "40001", message: "La liste a changé : relisez le nombre avant d'écarter." } }, COMPTE);
   assert.deepEqual(await ecarterSousNote(change.c, E, 3, EMPREINTE), { ok: false, error: LISTE_CHANGEE, code: "40001", listeChangee: true });
-  // La même phrase sous un autre code (si la base change le sien) : toujours reconnue.
+  // YZ001 (la base du 16.11.2026) : reconnu par son code, la phrase vient de erreurs.ts.
+  const yz = client({ error: { code: "YZ001", message: "texte de la base" } }, COMPTE);
+  assert.deepEqual(await ecarterSousNote(yz.c, E, 3, EMPREINTE), { ok: false, error: LISTE_CHANGEE, code: "YZ001", listeChangee: true });
+  // La même phrase sous un autre code : toujours reconnue (secours).
   const autreCode = client({ error: { code: "P0001", message: "La liste a changé : relisez le nombre avant d'écarter." } }, COMPTE);
   assert.equal(((await ecarterSousNote(autreCode.c, E, 3, EMPREINTE)) as { listeChangee?: boolean }).listeChangee, true);
   const hors = client({ error: { code: "42501", message: "réservé à l'équipe" } });

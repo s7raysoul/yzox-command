@@ -26,7 +26,7 @@ import { Carte, LienCarte } from "@/kit/carte";
 import { ColonnesEtapes } from "@/kit/colonnes-etapes";
 import { EtatVide } from "@/kit/etat-vide";
 import { Lueur } from "@/kit/lueur";
-import { getRappels } from "@/today/request";
+import { getNombresDuMatin, getRappels } from "@/today/request";
 import { appartient } from "@/chantiers/rail";
 import { texteSigneVide } from "@/chantiers/chantiers";
 import { formatChf } from "@/offers/outcomes";
@@ -47,6 +47,7 @@ import {
   type Noms,
 } from "./_aujourdhui/cartes";
 import { CollecteArretee } from "./_aujourdhui/collecte-arretee";
+import { Nouveautes } from "./_aujourdhui/nouveautes";
 import { Decisions, type EntrepriseCourte } from "../_decisions/decisions";
 import { NOUVEAU_DEVIS } from "../_coque/navigation";
 
@@ -90,7 +91,7 @@ export default async function AujourdhuiPage() {
     );
   }
 
-  const [rail, sante, rappels, reglage] = await Promise.all([
+  const [rail, sante, rappels, reglage, nombres] = await Promise.all([
     lireAujourdhui(supabase, choix ? [choix.id] : null).catch((error: unknown) => {
       console.error("Aujourd'hui : lecture des chantiers", error);
       return null;
@@ -102,8 +103,13 @@ export default async function AujourdhuiPage() {
     }),
     // Réglage lu avec le client admin (table réservée au serveur) ; illisible, il compte comme « en marche ».
     lireCollecteDuMatin(createAdminClient()),
+    // Les nombres du matin et l'état de la collecte (fonctions du développeur) : la même source que l'alerte et le récapitulatif.
+    getNombresDuMatin(choix?.id ?? null).catch((error: unknown) => {
+      console.error("Aujourd'hui : nombres du matin", error);
+      return null;
+    }),
   ]);
-  const collecteArretee = !reglage.active;
+  const collecteArretee = !reglage.active || nombres?.collecte === "arretee";
 
   if (!rail) {
     return (
@@ -174,7 +180,7 @@ export default async function AujourdhuiPage() {
         {collecteArretee && <CollecteArretee />}
         <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_minmax(380px,460px)] xl:items-start xl:gap-8">
           <div>
-            <PhraseDuMatin jour={jour} phrases={phrases} collecte={collecte} />
+            <PhraseDuMatin jour={jour} phrases={phrases} collecte={collecte} nouveautes={nombres ? <Nouveautes nombres={nombres} /> : null} />
             {/* Ordinateur large : ce qui est prêt en raccourcis sous la phrase (place de « Faire le tour » en tête, lot 6). */}
             <div className="hidden xl:block">
               <Raccourcis items={[...clients, ...items]} prets={prets} enAttente={c.enAttenteInfos} manques={manques} />

@@ -74,6 +74,7 @@ function ligne(extra: Partial<LigneChantier> = {}, listes: Liste[] = ["nouveau"]
     finProche: false,
     nouveauDuMatin: false,
     decisions: [],
+    brouillons: [],
     notes: [],
     ...extra,
   };
@@ -413,4 +414,22 @@ test("page d'un chantier : le délai déjà en pastille n'est pas répété dans
   const ao = ligne({ sorte: "appel_offres", delaiOffreJour: "2026-11-16", delaiOffreHeure: "12:00" });
   assert.match(phraseEtat(ao, JOUR, ""), /ferme demain à 12/);
   assert.equal(phraseEtat(ao, JOUR, "", null, () => null, true), "Appel d'offres, pas encore décidé");
+});
+
+test("lettre par la poste : « Mettre au courrier à poster », puis « À poster » ; jamais « Relire » ni « Envoyer »", async () => {
+  const { actionGarde, lettreParLaPoste } = await import("./chantiers");
+  const b = (statut: string, canal: "courrier" | "email" | null = "courrier") => ({ id: "d1", entreprise: "c1", statut, canal, envoiEnCours: false, envoyeLe: null });
+  const garde = (statut: string, plus: Partial<LigneChantier> = {}) =>
+    ligne({ etape: "garde", aRelire: true, lettre: { id: "d1", sorte: "prise_de_contact", manques: MANQUES }, brouillons: [b(statut)], ...plus });
+  const o = { lettre: "/l", devis: null, aPoster: null, preparer: null };
+  assert.equal(lettreParLaPoste(garde("brouillon")), "a_mettre");
+  assert.equal(actionGarde(garde("brouillon"), "2026-11-16").texte, "Mettre au courrier à poster");
+  assert.deepEqual(actionSuivante(garde("brouillon"), o), { sorte: "ouvrir", libelle: "Mettre au courrier à poster", href: "/l", icone: "lettre" });
+  assert.equal(etatGarde(garde("pret"), "2026-11-16").texte, "À poster");
+  assert.deepEqual(actionSuivante(garde("pret"), o), { sorte: "ouvrir", libelle: "Voir le courrier à poster", href: "/tri/courrier", icone: "lettre" });
+  // Il lui manque l'adresse : les mots d'avant (« Trouver à qui écrire »), pas « Mettre au courrier ».
+  assert.equal(lettreParLaPoste(garde("brouillon", { lettre: { id: "d1", sorte: "prise_de_contact", manques: { ...MANQUES, destinataire: true } } })), null);
+  // Par e-mail : comme avant.
+  assert.equal(lettreParLaPoste(ligne({ etape: "garde", lettre: { id: "d1", sorte: "prise_de_contact", manques: MANQUES }, brouillons: [b("pret", "email")] })), null);
+  assert.equal((actionSuivante(ligne({ etape: "garde", aRelire: true, lettre: { id: "d1", sorte: "prise_de_contact", manques: MANQUES }, brouillons: [b("pret", "email")] }), o) as { libelle: string }).libelle, "Relire la lettre");
 });

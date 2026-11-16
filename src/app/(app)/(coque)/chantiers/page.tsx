@@ -177,7 +177,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   // une entreprise a « déjà écrit » pour la base).
   // « Finissent dans 7 jours » mêle des lignes Nouveau et des lignes déjà en route (Gardé…) : celles-ci se lisent comme dans
   // leur étape (envois en suspens, entreprise de la lettre).
-  const enRoute = autre === "fin_proche" ? rangerChantiers(page).parEtape : null;
+  const enRoute = autre === "fin_proche" || autre === "nouveaux_du_matin" ? rangerChantiers(page).parEtape : null;
   const contactes = (autre ? (enRoute?.contacte ?? []) : rangerChantiers(page).parEtape.contacte).flatMap((l) => (l.projectId ? [l.projectId] : []));
   const dejaEcrit = page.lignes.flatMap((l) => (l.projectId && l.entreprisesChantier.some((e) => e.nonCochee === "deja_envoye") ? [l.projectId] : []));
   const aLire = [...new Set([...contactes, ...dejaEcrit])];
@@ -534,7 +534,7 @@ function ListeAutre({
       )}
       {page.lignes.length === 0 ? (
         <p className="px-[18px] pt-1 pb-3 text-courant text-encre-2">{def.vide}</p>
-      ) : liste === "fin_proche" ? (
+      ) : liste === "fin_proche" || liste === "nouveaux_du_matin" ? (
         // ✕ ✓ seulement sur les lignes de l'étape Nouveau ; une ligne déjà en route (Gardé, Contacté…) s'affiche comme dans
         // son étape, avec sa suite à faire, sans geste de tri.
         <>
@@ -542,7 +542,7 @@ function ListeAutre({
             const parEtape = rangerChantiers(page).parEtape;
             return (
               <>
-                <LignesADecider jour={jour} lignes={parEtape.nouveau} max="toutes" liste="trier" avecDelai depuis="chantiers:fin_proche" />
+                <LignesADecider jour={jour} lignes={parEtape.nouveau} max="toutes" liste="trier" avecDelai depuis={`chantiers:${liste}`} />
                 {(["garde", "contacte", "devis", "signe"] as const).map((etape) =>
                   parEtape[etape].length > 0 ? (
                     <LignesSuivies key={etape} etape={etape} jour={jour} lignes={parEtape[etape]} envois={envois} entreprisesDesLettres={entreprisesDesLettres} tenir={false} />

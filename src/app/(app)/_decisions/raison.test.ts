@@ -49,7 +49,7 @@ const partielle = {
   projectId: "p1",
   entreprisesChantier: [],
   notes: [note("carrelage", 5, "Lot 281.6 Carrelages."), note("chauffage", 4), note("platrerie", 4), note("menuiserie", 2)],
-  decisions: [decision("carrelage", "ecarter"), decision("chauffage", "plus_tard", { jusquAu: "2026-12-03" })],
+  decisions: [decision("carrelage", "ecarter"), decision("chauffage", "plus_tard", { jusquAu: "2099-12-03" })],
 };
 const TOUTES = new Set(["carrelage", "chauffage", "platrerie", "menuiserie"]);
 
@@ -85,4 +85,15 @@ test("« plus tard » revenu (drapeau de la base) : plus une décision, l'entrep
   // Pour tout le chantier aussi : un report revenu ne vaut plus pour personne.
   const toutRevenu = { ...partielle, decisions: [decision(null, "plus_tard", { revenu: true })] };
   assert.deepEqual(proposeesPourGarder(toutRevenu, TOUTES), ["carrelage", "chauffage", "platrerie"]);
+});
+
+test("en attendant le drapeau de la base : un report échu, ou au permis sur un chantier revenu, n'est plus une décision", async () => {
+  const { decisionEnPlace } = await import("./decision-entreprise");
+  const report = (plus: Partial<{ jusquAu: string; auPermis: boolean }>) => ({ decision: "plus_tard", revenu: false, jusquAu: plus.jusquAu ?? null, auPermis: plus.auPermis ?? false });
+  assert.equal(decisionEnPlace(report({ jusquAu: "2026-11-10" }), {}, "2026-11-16"), false, "date passée");
+  assert.equal(decisionEnPlace(report({ jusquAu: "2026-11-16" }), {}, "2026-11-16"), false, "le jour même");
+  assert.equal(decisionEnPlace(report({ jusquAu: "2026-12-03" }), {}, "2026-11-16"), true);
+  assert.equal(decisionEnPlace(report({ auPermis: true }), { etape: "nouveau", sousEtat: "revenu" }, "2026-11-16"), false, "permis délivré : revenu");
+  assert.equal(decisionEnPlace(report({ auPermis: true }), { etape: "nouveau", sousEtat: "propose" }, "2026-11-16"), true);
+  assert.equal(decisionEnPlace({ decision: "ecarter", revenu: false, jusquAu: null, auPermis: false }, { etape: "nouveau", sousEtat: "revenu" }, "2026-11-16"), true);
 });

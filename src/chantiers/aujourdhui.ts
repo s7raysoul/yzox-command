@@ -315,8 +315,9 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
     );
   }
 
-  // Lot 13 : Nouveau se dit en notes (« 12 nouveaux avis notés 4 ou 5 ce matin, 545 en tout ») ; sans nombres par note, comme avant.
-  const enNotes = phraseNouveauEnNotes(nombresNouveau(c));
+  // Lot 13 : Nouveau se dit en notes (« Nouveau : 456 notés 5, … ») ; sans nombres par note, comme avant. Les arrivés du matin
+  // ne sont pas dits ici : la ligne sous la date les dit, avec la phrase du développeur (phraseNouveautes, une seule source).
+  const enNotes = phraseNouveauEnNotes({ ...nombresNouveau(c), matin: 0 });
   if (enNotes) phrases.push(enNotes);
   else if (c.aTrier > 0) {
     const n = c.aTrier;
