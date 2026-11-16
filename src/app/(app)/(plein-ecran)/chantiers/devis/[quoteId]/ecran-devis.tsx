@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronRight, CircleAlert, Copy, Ellipsis, Eye, FileDown, FileSpreadsheet, LoaderCircle, Lock, MapPin, Plus, Sparkles, Trash2, UserRound } from "lucide-react";
+import { Archive, Check, ChevronRight, CircleAlert, Copy, Ellipsis, Eye, FileDown, FileSpreadsheet, LoaderCircle, Lock, MapPin, Plus, Repeat, Sparkles, Trash2, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { copierLeDevis } from "@/app/(app)/_devis/actions";
@@ -9,7 +9,7 @@ import { AutoRefresh } from "@/app/(app)/(coque)/entreprises/[id]/devis/[quoteId
 import { formatAmount } from "@/estimates/numbers";
 import { longDate } from "@/lib/format";
 import { BarreActions } from "@/kit/barre-actions";
-import { Bouton, BoutonLien, BoutonRond } from "@/kit/bouton";
+import { Bouton, BoutonRond } from "@/kit/bouton";
 import { Carte } from "@/kit/carte";
 import { Champ, ZoneTexte } from "@/kit/champ";
 import { cn } from "@/kit/cn";
@@ -22,7 +22,8 @@ import { etatDuDevis, MOTS_ETAT, remarqueLisible, type EtatDevis } from "@/quote
 import { enregistrerLeDevis } from "./actions";
 import { PanneauPoste } from "./panneau-poste";
 import { aEnregistrer, depuisServeur, lu, photoInitiale, posteVide, probleme, quantiteEnClair, totalLigne, totaux, type Client, type Poste } from "./postes";
-import type { DevisServeur } from "./types";
+import { BandeauEnSuspens, CarteChezLeClient, PanneauEnvoi, PanneauPrixManquant, PanneauRelance, premierSansPrix, useAbandon } from "./envoi";
+import type { DevisServeur, EnvoiServeur } from "./types";
 
 // La page d'un devis (lot 5, maquette écrans 11, 14, 14b, 15) : de haut en bas le client, l'état, les postes, ce que l'IA a
 // compris, le client et le chantier ; le total vit dans la barre du bas, à côté de « Envoyer au client ». Plus de bouton
@@ -58,7 +59,7 @@ function RailDevis({ etat }: { etat: EtatDevis }) {
   );
 }
 
-export function EcranDevis({ devis, nouveau }: { devis: DevisServeur; nouveau: boolean }) {
+export function EcranDevis({ devis, envoi, nouveau }: { devis: DevisServeur; envoi: EnvoiServeur; nouveau: boolean }) {
   const router = useRouter();
   const montrer = useMessage();
   const jour = useMemo(() => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Zurich" }), []);
@@ -66,7 +67,8 @@ export function EcranDevis({ devis, nouveau }: { devis: DevisServeur; nouveau: b
     { sent_at: devis.sentAt, sent_version: devis.sentVersion, version: devis.version, accepted_at: devis.acceptedAt, outcome: devis.outcome, next_action_on: devis.nextActionOn },
     jour,
   );
-  const verrouille = etat === "signe" || etat === "perdu" || devis.status !== "done";
+  // Un e-mail en route ou jamais confirmé : rien ne change tant que « Est-il parti ? » n'a pas sa réponse.
+  const verrouille = etat === "signe" || etat === "perdu" || devis.status !== "done" || envoi.enSuspens !== null;
   const parti = (etat === "envoye" || etat === "a_relancer") && !modifie;
 
   const [postes, setPostes] = useState<Poste[]>(() => depuisServeur(devis.postes));
@@ -74,7 +76,8 @@ export function EcranDevis({ devis, nouveau }: { devis: DevisServeur; nouveau: b
   const [titre, setTitre] = useState(devis.titre);
   const [enregistrement, setEnregistrement] = useState<EtatEnregistrement>({ sorte: "enregistre" });
   const [ouvert, setOuvert] = useState<{ cle: string; prix: boolean } | null>(null);
-  const [panneau, setPanneau] = useState<null | "client" | "menu" | "supprimer" | "chez_le_client">(null);
+  const [panneau, setPanneau] = useState<null | "client" | "menu" | "supprimer" | "envoi" | "prix" | "relance" | "abandon">(null);
+  const abandon = useAbandon(devis);
   // Un devis parti : la première correction demande d'abord (choix 2 A du patron) ; la réponse vaut pour la page ouverte.
   const [correctionAcceptee, setCorrectionAcceptee] = useState(false);
   const [aFaireApres, setAFaireApres] = useState<null | (() => void)>(null);
@@ -185,6 +188,26 @@ export function EcranDevis({ devis, nouveau }: { devis: DevisServeur; nouveau: b
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /** Après un geste qui change le devis sur le serveur (envoi, prix, relance) : le message, puis la page relue. */
+  const apres = (message: string) => {
+    setPanneau(null);
+    montrer(message, { suivre: true });
+    router.refresh();
+  };
+
+  /** « Envoyer au client » : tout enregistré, chaque poste complet, puis le prix manquant d'abord, sinon la manière. */
+  function envoyer() {
+    const incomplet = postes.find((p) => probleme(p) !== null);
+    if (incomplet) {
+      montrer(`Le poste ${postes.indexOf(incomplet) + 1} n'est pas complet : ${probleme(incomplet)!.charAt(0).toLowerCase()}${probleme(incomplet)!.slice(1)}`);
+      setOuvert({ cle: incomplet.cle, prix: false });
+      return;
+    }
+    if (!enregistreTout) return montrer(enregistrement.sorte === "a_corriger" || enregistrement.sorte === "erreur" ? enregistrement.texte : "Un instant : le devis s'enregistre.");
+    if (postes.length === 0) return montrer("Ajoutez au moins un poste avant d'envoyer le devis.");
+    setPanneau(premierSansPrix(postes) ? "prix" : "envoi");
+  }
+
   const t = devis.signe ? { net: devis.signe.net, gross: devis.signe.gross, missing: 0 } : totaux(postes);
   const manquants = postes.filter((p) => !p.option && lu(p).prix === null).length;
   const iaPostes = postes.filter((p) => p.ia);
@@ -234,6 +257,7 @@ export function EcranDevis({ devis, nouveau }: { devis: DevisServeur; nouveau: b
       <RailDevis etat={etat} />
 
       <div className="flex flex-col gap-3.5 px-3 pt-5">
+        {envoi.enSuspens && <BandeauEnSuspens quoteId={devis.id} enSuspens={envoi.enSuspens} apres={apres} />}
         {etat === "signe" && (
           <div className="flex items-start gap-3 rounded-carte bg-action-douce px-4 py-3.5 text-courant text-action-texte">
             <Lock aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2" />
@@ -250,6 +274,8 @@ export function EcranDevis({ devis, nouveau }: { devis: DevisServeur; nouveau: b
             </p>
           </Carte>
         )}
+
+        <CarteChezLeClient devis={devis} envoi={envoi} email={client.email.trim() || devis.sentTo || ""} telephone={client.telephone} />
 
         <Carte titre="Postes" compteur={postes.length || undefined} className="[&>[data-poste]+[data-poste]]:border-t [&>[data-poste]+[data-poste]]:border-filet">
           {postes.length === 0 && devis.status === "done" && (
@@ -345,7 +371,17 @@ export function EcranDevis({ devis, nouveau }: { devis: DevisServeur; nouveau: b
                 </p>
               )}
             </div>
-            <ActionPrincipale devis={devis} etat={etat} verrouille={verrouille} enCours={enCours} copier={() => demarrer(() => copier())} />
+            <ActionPrincipale
+              etat={etat}
+              verrouille={verrouille}
+              enCours={enCours || abandon.enCours}
+              enregistrement={enregistrement.sorte === "en_cours"}
+              relance={envoi.relance !== null}
+              envoyer={envoyer}
+              relancer={() => setPanneau("relance")}
+              remettre={devis.sentAt ? abandon.remettre : null}
+              copier={() => demarrer(() => copier())}
+            />
           </div>
         }
       />
@@ -404,6 +440,9 @@ export function EcranDevis({ devis, nouveau }: { devis: DevisServeur; nouveau: b
           )}
           {devis.status === "done" && <Option icone={FileSpreadsheet} titre="Télécharger en Excel" onClick={() => window.open(`/api/devis/${devis.id}/xlsx`, "_blank")} />}
           {devis.status === "done" && <Option icone={Copy} titre="En faire une copie" detail="Un nouveau devis, nouveau numéro : pour corriger un devis signé, ou repartir de celui-ci" disabled={enCours} onClick={() => demarrer(() => copier())} />}
+          {(etat === "a_finir" || etat === "envoye" || etat === "a_relancer") && !envoi.enSuspens && (
+            <Option icone={Archive} titre="Abandonner ce devis" detail="Il sera classé perdu ; « Annuler » le remet" onClick={() => setPanneau("abandon")} />
+          )}
           {!devis.acceptedAt && <Option icone={Trash2} titre="Supprimer ce devis" detail="Il disparaît, avec son suivi" className="text-erreur" onClick={() => setPanneau("supprimer")} />}
         </div>
       </Panneau>
@@ -422,6 +461,36 @@ export function EcranDevis({ devis, nouveau }: { devis: DevisServeur; nouveau: b
             }
           >
             Oui, supprimer
+          </Bouton>
+          <Bouton large variante="secondaire" onClick={() => setPanneau(null)}>
+            Le garder
+          </Bouton>
+        </div>
+      </Panneau>
+
+      {/* L'envoi : le prix manquant d'abord, puis la manière. */}
+      <PanneauPrixManquant ouvert={panneau === "prix"} onFermer={() => setPanneau(null)} quoteId={devis.id} poste={premierSansPrix(postes)} version={() => version.current} apres={apres} />
+      <PanneauEnvoi
+        ouvert={panneau === "envoi"}
+        onFermer={() => setPanneau(null)}
+        devis={devis}
+        envoi={envoi}
+        client={{ nom: client.nom, email: client.email }}
+        total={t.gross}
+        version={() => version.current}
+        apres={apres}
+      />
+      {envoi.relance && <PanneauRelance ouvert={panneau === "relance"} onFermer={() => setPanneau(null)} relance={envoi.relance} apres={apres} />}
+      <Panneau
+        ouvert={panneau === "abandon"}
+        onFermer={() => setPanneau(null)}
+        verrouille={abandon.enCours}
+        titre="Abandonner ce devis ?"
+        intro="Il sera classé perdu et ne sera plus proposé à l'envoi ni à la relance. Vous le retrouverez dans « Perdus »."
+      >
+        <div className="flex flex-col gap-2">
+          <Bouton large enCours={abandon.enCours} className="bg-erreur text-white hover:bg-erreur" onClick={() => abandon.abandonner(() => setPanneau(null))}>
+            Abandonner : classer perdu
           </Bouton>
           <Bouton large variante="secondaire" onClick={() => setPanneau(null)}>
             Le garder
@@ -537,7 +606,27 @@ function LignePoste({ poste, rang, verrouille, onOuvrir }: { poste: Poste; rang:
 }
 
 /** Le bouton de la barre : envoyer (étape 4 : sur cette page), sinon le geste de l'état. */
-function ActionPrincipale({ devis, etat, verrouille, enCours, copier }: { devis: DevisServeur; etat: EtatDevis; verrouille: boolean; enCours: boolean; copier: () => void }) {
+function ActionPrincipale({
+  etat,
+  verrouille,
+  enCours,
+  enregistrement,
+  relance,
+  envoyer,
+  relancer,
+  remettre,
+  copier,
+}: {
+  etat: EtatDevis;
+  verrouille: boolean;
+  enCours: boolean;
+  enregistrement: boolean;
+  relance: boolean;
+  envoyer: () => void;
+  relancer: () => void;
+  remettre: (() => void) | null;
+  copier: () => void;
+}) {
   if (etat === "signe") {
     return (
       <Bouton variante="secondaire" icone={Copy} enCours={enCours} onClick={copier}>
@@ -545,11 +634,25 @@ function ActionPrincipale({ devis, etat, verrouille, enCours, copier }: { devis:
       </Bouton>
     );
   }
-  if (verrouille) return null;
-  // Étape 3 : l'envoi passe encore par l'écran d'aujourd'hui (fenêtre d'envoi), qui le fait vraiment.
-  return (
-    <BoutonLien href={`/entreprises/${devis.companyId}/devis/${devis.id}`} className="px-[18px]">
-      {etat === "a_finir" ? "Envoyer au client" : "Suivi"}
-    </BoutonLien>
-  );
+  if (etat === "perdu") {
+    return remettre ? (
+      <Bouton variante="secondaire" enCours={enCours} onClick={remettre}>
+        Le remettre en cours
+      </Bouton>
+    ) : null;
+  }
+  if (etat === "a_finir") {
+    if (verrouille) return null;
+    return (
+      <Bouton enCours={enCours || enregistrement} onClick={envoyer} className="px-[18px]">
+        Envoyer au client
+      </Bouton>
+    );
+  }
+  // Envoyé : la relance préparée le matin, quand il y en a une ; sinon le devis attend, rien à toucher.
+  return relance ? (
+    <Bouton icone={Repeat} enCours={enCours} onClick={relancer} className="px-[18px]">
+      Relancer
+    </Bouton>
+  ) : null;
 }

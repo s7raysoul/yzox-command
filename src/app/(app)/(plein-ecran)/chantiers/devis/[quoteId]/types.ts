@@ -50,3 +50,19 @@ export type DevisServeur = {
   /** Montants figés d'un devis signé (ceux de l'acceptation), sinon null : l'écran calcule. */
   signe: { net: number; gross: number } | null;
 };
+
+/** Ce qu'il faut pour envoyer et suivre (étape 4). */
+export type EnvoiServeur = {
+  /** L'adresse d'envoi réglée pour l'entreprise (null : pas d'envoi par e-mail depuis l'application). */
+  expediteur: string | null;
+  /** L'e-mail proposé (objet et message, le repère du lien compris) ; l'écran le laisse modifier. */
+  propose: { objet: string; message: string };
+  /** Signature d'avance proposée (le signataire de l'entreprise), sinon null. */
+  signatureAvance: string | null;
+  /** E-mail du devis réservé, en route ou jamais confirmé. */
+  enSuspens: { etat: "en_cours" | "non_confirme"; destinataire: string } | null;
+  /** Questions et demandes du client, les plus récentes d'abord. */
+  messages: { id: string; sorte: string; texte: string; le: string; telephone: string | null }[];
+  /** La relance préparée le matin (à valider), ou en suspens, s'il y en a une. */
+  relance: { id: string; objet: string; message: string; destinataire: string | null; enSuspens: boolean } | null;
+};

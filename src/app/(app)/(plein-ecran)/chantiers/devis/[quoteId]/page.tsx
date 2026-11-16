@@ -8,7 +8,13 @@ import { quoteAmounts, isAcceptedVersion } from "@/quotes/amounts";
 import { QUOTE_STALE_MS } from "@/quotes/limits";
 import { readPositions } from "@/quotes/positions";
 import { EcranDevis } from "./ecran-devis";
-import type { DevisServeur } from "./types";
+import type { DevisServeur, EnvoiServeur } from "./types";
+import { mailSettingsSummary } from "@/mail/send";
+import { ENVOI_EN_COURS } from "@/offers/texte-envoi";
+import { quoteEmail } from "@/quotes/email";
+import { quoteTotals } from "@/quotes/positions";
+import { signerMatches } from "@/quotes/presign";
+import { quoteSendPending } from "@/quotes/send";
 
 // La page d'un devis (lot 5, maquette écrans 11, 14 à 16) : plein écran, sous Chantiers. Lue avec la session de l'équipe (RLS).
 
@@ -18,7 +24,7 @@ const lire = cache(async (quoteId: string) => {
   const { data: quote } = await supabase
     .from("quotes")
     .select(
-      "id, company_id, number, title, client_name, client_address, client_email, client_phone, status, error, files, positions, total, remarks, version, created_at, sent_at, sent_version, sent_to, sent_channel, accept_until, accepted_at, accepted_name, accepted_version, accepted_net, accepted_gross, outcome, outcome_amount, outcome_note, next_action_on, view_count, last_viewed_at, companies(name), projects(id, title, description, nature, commune, project_analyses(summary))",
+      "id, company_id, number, title, client_name, client_address, client_email, client_phone, status, error, files, positions, total, remarks, version, created_at, sent_at, sent_version, sent_to, sent_channel, accept_until, accepted_at, accepted_name, accepted_version, accepted_net, accepted_gross, outcome, outcome_amount, outcome_note, next_action_on, view_count, last_viewed_at, companies(name, legal_name, signature, signatory_name, signatory_role, phone, website), projects(id, title, description, nature, commune, project_analyses(summary))",
     )
     .eq("id", quoteId)
     .maybeSingle();
@@ -52,7 +58,20 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
   if (!q) notFound();
   const stored = readPositions(q.positions);
   const ids = [...new Set(stored.flatMap((p) => (p.matched_item_id && UUID_RE.test(p.matched_item_id) ? [p.matched_item_id] : [])))];
-  const prix = await prixDesArticles(q.company_id, ids);
+  const { supabase } = await requireUser();
+  // Lus après le contrôle d'accès (le devis a été lu par la session) : réglage d'envoi sans mot de passe, envoi en suspens.
+  const [prix, mail, enSuspens, { data: messages }, { data: relances }, { data: signature }] = await Promise.all([
+    prixDesArticles(q.company_id, ids),
+    q.status === "done" ? mailSettingsSummary(q.company_id) : null,
+    q.status === "done" ? quoteSendPending(q.id).catch(() => null) : null,
+    q.sent_at
+      ? supabase.from("quote_messages").select("id, kind, body, phone, created_at").eq("quote_id", q.id).order("created_at", { ascending: false }).limit(10)
+      : { data: null },
+    q.sent_at
+      ? supabase.from("follow_ups").select("id, status, subject, body, recipient_email, send_error, created_at").eq("quote_id", q.id).in("status", ["a_valider", "envoye"]).order("created_at", { ascending: false }).limit(3)
+      : { data: null },
+    q.status === "done" ? supabase.from("company_signatures").select("signer_name, presign_quotes").eq("company_id", q.company_id).maybeSingle() : { data: null },
+  ]);
   const perime = q.status === "processing" && estPerime(q.created_at);
   const montants = isAcceptedVersion(q) ? quoteAmounts(q) : null;
   const projet = Array.isArray(q.projects) ? q.projects[0] : q.projects;
@@ -102,8 +121,25 @@ export default async function DevisPage({ params, searchParams }: { params: Prom
     signe: montants ? { net: montants.net, gross: montants.gross } : null,
   };
 
+  const totauxEnregistres = quoteTotals(stored);
+  const relance = (relances ?? []).find((r) => r.status === "a_valider" || (r.status === "envoye" && r.send_error === ENVOI_EN_COURS));
+  const envoi: EnvoiServeur = {
+    expediteur: mail ? (mail.smtp_user ?? mail.from_name ?? "l'adresse réglée") : null,
+    propose: (() => {
+      const e = entreprise ? quoteEmail(q, entreprise, { gross: totauxEnregistres.gross, options: stored.filter((p) => p.option).length }) : { subject: `Devis n° ${q.number}`, body: "" };
+      return { objet: e.subject, message: e.body };
+    })(),
+    signatureAvance:
+      signature?.presign_quotes && entreprise?.signatory_name && signerMatches(signature.signer_name, entreprise.signatory_name) ? entreprise.signatory_name.replace(/\s+/g, " ").trim() : null,
+    enSuspens: enSuspens ? { etat: enSuspens.etat, destinataire: enSuspens.recipient } : null,
+    messages: (messages ?? []).map((m) => ({ id: m.id, sorte: m.kind, texte: m.body ?? "", le: m.created_at, telephone: m.phone })),
+    relance: relance
+      ? { id: relance.id, objet: relance.subject ?? "", message: relance.body ?? "", destinataire: relance.recipient_email, enSuspens: relance.status === "envoye" }
+      : null,
+  };
+
   // Rechargée (après un geste qui change le devis sur le serveur : bibliothèque, envoi, copie), la page repart des données
   // lues : la clé change avec la version et les prix de la bibliothèque.
   const cle = `${q.version}:${q.sent_version ?? ""}:${q.outcome ?? ""}:${q.accepted_at ?? ""}:${devis.postes.map((p) => `${p.lie ? 1 : 0}${p.prixBibliotheque ?? ""}`).join(",")}`;
-  return <EcranDevis key={cle} devis={devis} nouveau={recherche.nouveau === "1"} />;
+  return <EcranDevis key={`${cle}:${enSuspens?.etat ?? ""}:${relance?.id ?? ""}`} devis={devis} envoi={envoi} nouveau={recherche.nouveau === "1"} />;
 }

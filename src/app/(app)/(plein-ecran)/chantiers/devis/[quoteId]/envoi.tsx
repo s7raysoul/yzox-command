@@ -1,0 +1,546 @@
+"use client";
+
+import { CalendarDays, CircleAlert, Copy, Eye, Mail, MailQuestion, MessageCircle, Phone, Printer, Repeat, Send, Share2, Trash2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { abandonnerLEnvoi, confirmerLEnvoi, donnerLePrix, faireUneOption, renvoyerLeDevis, retirerLePoste } from "@/app/(app)/_devis/actions";
+import { markQuoteSentAction, sendQuoteAction, shareQuoteAction } from "@/app/(app)/(coque)/entreprises/[id]/devis/actions";
+import { confirmFollowUpAction, ignoreFollowUp, resendFollowUpAction, sendFollowUpAction } from "@/app/(app)/(coque)/a-valider/followup-actions";
+import { updateQuoteOutcome } from "@/app/(app)/(coque)/suivi/actions";
+import { abandonnerCeDevis, undoDismissReadyQuote } from "@/today/actions";
+import { formatAmount } from "@/estimates/numbers";
+import { longDate, longDateTime } from "@/lib/format";
+import { texteRenvoi } from "@/offers/texte-envoi";
+import { Bouton, BoutonLien } from "@/kit/bouton";
+import { Carte } from "@/kit/carte";
+import { Champ, ZoneTexte } from "@/kit/champ";
+import { useMessage } from "@/kit/message";
+import { Option, OptionLien, Panneau } from "@/kit/panneau";
+import { lu, quantiteEnClair, type Poste } from "./postes";
+import type { DevisServeur, EnvoiServeur } from "./types";
+
+// L'envoi d'un devis et ce qui suit (lot 5, maquette écrans 17 à 30), branchés sur les actions d'aujourd'hui et celles du
+// développeur (devis-suretes) : jamais un envoi sans le geste du patron, un seul e-mail, « Est-il parti ? » en cas de doute.
+
+type Resultat = { error?: string; message?: string };
+
+const ESTCOURRIEL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Le prix manque : trois sorties, poste par poste (le premier qui manque d'abord). */
+export function PanneauPrixManquant({
+  ouvert,
+  onFermer,
+  quoteId,
+  poste,
+  version,
+  apres,
+}: {
+  ouvert: boolean;
+  onFermer: () => void;
+  quoteId: string;
+  poste: { rang: number; p: Poste } | null;
+  version: () => number;
+  apres: (message: string) => void;
+}) {
+  const [prix, setPrix] = useState("");
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [enCours, demarrer] = useTransition();
+  if (!poste) return null;
+  const unite = poste.p.unite.replace(/^m2$/i, "m²");
+  function faire(action: () => Promise<Resultat>) {
+    setErreur(null);
+    demarrer(async () => {
+      const r = await action();
+      if (r.error) return setErreur(r.error);
+      setPrix("");
+      apres(r.message ?? "C'est fait.");
+    });
+  }
+  const designation = poste.p.designation.trim();
+  return (
+    <Panneau
+      ouvert={ouvert}
+      onFermer={onFermer}
+      verrouille={enCours}
+      titre={`Il manque le prix du poste ${poste.rang}`}
+      intro="Le client ne peut pas signer un total incomplet. Que fait-on de ce poste ?"
+    >
+      <div className="flex flex-col gap-3">
+        <p className="rounded-tuile bg-carte-2 px-4 py-3 text-second">
+          <span className="line-clamp-3">{designation}</span>
+          <b className="mt-0.5 block">{quantiteEnClair(poste.p)}</b>
+        </p>
+        <Champ label={`Prix CHF${unite ? ` le ${unite}` : ""}`} inputMode="decimal" value={prix} onChange={(e) => setPrix(e.target.value)} placeholder="Prix" data-autofocus erreur={erreur} />
+        <Bouton large enCours={enCours} disabled={!prix.trim()} onClick={() => faire(() => donnerLePrix(quoteId, { version: version(), poste: poste.rang - 1, prix }))}>
+          Donner le prix
+        </Bouton>
+        <div className="grid grid-cols-2 gap-2">
+          <Bouton variante="secondaire" taille="compacte" icone={Trash2} disabled={enCours} onClick={() => faire(() => retirerLePoste(quoteId, { version: version(), poste: poste.rang - 1 }))}>
+            Retirer le poste
+          </Bouton>
+          <Bouton variante="secondaire" taille="compacte" disabled={enCours || !prix.trim()} onClick={() => faire(() => faireUneOption(quoteId, { version: version(), poste: poste.rang - 1, prix }))}>
+            En faire une option
+          </Bouton>
+        </div>
+        <p className="text-second text-encre-2">Une option a toujours un prix : donnez-le, elle sort du total et le client la coche s&apos;il la veut.</p>
+      </div>
+    </Panneau>
+  );
+}
+
+/** « Comment <client> reçoit le devis ? » : par e-mail, par un lien, remis en main propre. */
+export function PanneauEnvoi({
+  ouvert,
+  onFermer,
+  devis,
+  envoi,
+  client,
+  total,
+  version,
+  apres,
+}: {
+  ouvert: boolean;
+  onFermer: () => void;
+  devis: DevisServeur;
+  envoi: EnvoiServeur;
+  client: { nom: string; email: string };
+  total: number;
+  version: () => number;
+  apres: (message: string) => void;
+}) {
+  const montrer = useMessage();
+  const [vue, setVue] = useState<"maniere" | "email" | "lien" | "main_propre">("maniere");
+  const [a, setA] = useState(client.email);
+  const [objet, setObjet] = useState(envoi.propose.objet);
+  const [message, setMessage] = useState(envoi.propose.message);
+  const [avance, setAvance] = useState(Boolean(envoi.signatureAvance));
+  const [lien, setLien] = useState<string | null>(null);
+  const [remplacer, setRemplacer] = useState(false);
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [enCours, demarrer] = useTransition();
+  const qui = client.nom.trim() || "votre client";
+  const aujourdhui = longDate(new Date().toISOString());
+  const fermer = () => {
+    setVue("maniere");
+    setErreur(null);
+    setLien(null);
+    setRemplacer(false);
+    onFermer();
+  };
+  function gerer(r: Resultat & { postesSansPrix?: unknown[] }, ok: () => void) {
+    if (r.error) return setErreur(r.error);
+    ok();
+  }
+
+  const date = (
+    <p className="flex items-start gap-2 rounded-tuile bg-info-fond px-4 py-3 text-second text-info-encre">
+      <CalendarDays aria-hidden className="mt-0.5 size-4 shrink-0 stroke-2" />
+      <span>
+        Le devis sera daté du jour où il part : <b>{aujourdhui}</b>.
+      </span>
+    </p>
+  );
+
+  if (vue === "email") {
+    const valable = ESTCOURRIEL.test(a.trim());
+    return (
+      <Panneau
+        ouvert={ouvert}
+        onFermer={fermer}
+        verrouille={enCours}
+        titre="Le devis par e-mail"
+        intro={`Part de ${envoi.expediteur}, avec le PDF et un lien pour lire et signer.`}
+        pied={
+          <div className="flex flex-col gap-2">
+            {erreur && (
+              <p role="alert" className="flex items-start gap-1.5 text-second font-semibold text-erreur">
+                <CircleAlert aria-hidden className="mt-px size-4 shrink-0 stroke-2" />
+                {erreur}
+              </p>
+            )}
+            <Bouton
+              large
+              icone={Send}
+              enCours={enCours}
+              disabled={!valable || !objet.trim() || !message.trim()}
+              onClick={() =>
+                demarrer(async () => {
+                  setErreur(null);
+                  const r = await sendQuoteAction(devis.id, { to: a.trim(), subject: objet, body: message, version: version(), presign: avance });
+                  gerer(r, () => {
+                    fermer();
+                    apres(r.message ?? `Le devis est parti chez ${qui}.`);
+                  });
+                })
+              }
+            >
+              Envoyer l&apos;e-mail
+            </Bouton>
+            <p className="text-center text-second text-encre-2">Un seul e-mail part, même si vous touchez deux fois.</p>
+          </div>
+        }
+      >
+        <div className="flex flex-col gap-3.5">
+          <Champ label="À" type="email" inputMode="email" value={a} onChange={(e) => setA(e.target.value)} placeholder="L'e-mail du client" erreur={a.trim() && !valable ? "Cet e-mail n'est pas valable." : null} />
+          <Champ label="Objet" value={objet} maxLength={200} onChange={(e) => setObjet(e.target.value)} />
+          <ZoneTexte label="Message" value={message} onChange={(e) => setMessage(e.target.value)} aide="« [lien d'acceptation] » devient le lien personnel du client au moment de l'envoi." className="[&_textarea]:min-h-56" />
+          {envoi.signatureAvance && (
+            <label className="flex min-h-14 items-center gap-3 text-courant">
+              <input type="checkbox" checked={avance} onChange={(e) => setAvance(e.target.checked)} className="size-6 accent-(--action)" />
+              Signer d&apos;avance au nom de {envoi.signatureAvance}
+            </label>
+          )}
+          {date}
+        </div>
+      </Panneau>
+    );
+  }
+
+  if (vue === "lien") {
+    const texte = `Bonjour, voici notre devis n° ${devis.numero}${total ? ` (CHF ${formatAmount(total)} TVA comprise)` : ""}. Vous pouvez le lire et le signer ici : ${lien ?? ""}`;
+    return (
+      <Panneau ouvert={ouvert} onFermer={fermer} verrouille={enCours} titre={lien ? "Le lien est prêt" : "Par un lien à partager"} intro={lien ? `Envoyez-le à ${qui} comme vous voulez. Il y lira le devis, pourra poser une question et le signer au doigt.` : undefined}>
+        {lien ? (
+          <div className="flex flex-col gap-2.5">
+            <p className="overflow-hidden rounded-tuile bg-carte-2 px-4 py-3 text-second text-ellipsis whitespace-nowrap text-encre-2">{lien}</p>
+            <div className="grid grid-cols-2 gap-2">
+              <BoutonLien href={`https://wa.me/?text=${encodeURIComponent(texte)}`} target="_blank" rel="noreferrer" icone={MessageCircle} taille="compacte">
+                WhatsApp
+              </BoutonLien>
+              <BoutonLien href={`sms:?&body=${encodeURIComponent(texte)}`} icone={MessageCircle} taille="compacte">
+                SMS
+              </BoutonLien>
+            </div>
+            <Bouton
+              large
+              variante="secondaire"
+              icone={Copy}
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(lien);
+                  montrer("Lien copié.");
+                } catch {
+                  montrer("Copie impossible : touchez le lien et copiez-le à la main.");
+                }
+              }}
+            >
+              Copier le lien
+            </Bouton>
+            {typeof navigator !== "undefined" && "share" in navigator && (
+              <Bouton large variante="discret" icone={Share2} onClick={() => navigator.share({ text: texte }).catch(() => undefined)}>
+                Partager autrement
+              </Bouton>
+            )}
+            <p className="text-second text-encre-2">Le devis est noté « Envoyé » aujourd&apos;hui.</p>
+            <Bouton large onClick={fermer}>
+              C&apos;est envoyé
+            </Bouton>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3">
+            {remplacer ? (
+              <p className="rounded-tuile bg-presse-fond px-4 py-3 text-second text-presse">
+                Un lien déjà donné au client vaut encore. Un nouveau lien le remplace : l&apos;ancien ne permettra plus de signer.
+              </p>
+            ) : (
+              <p className="text-courant text-encre-2">Vous l&apos;envoyez vous-même (WhatsApp, SMS…). Le devis est noté « Envoyé » dès que le lien est créé.</p>
+            )}
+            {date}
+            {erreur && <p role="alert" className="text-second font-semibold text-erreur">{erreur}</p>}
+            <Bouton
+              large
+              icone={Share2}
+              enCours={enCours}
+              onClick={() =>
+                demarrer(async () => {
+                  setErreur(null);
+                  const r = await shareQuoteAction(devis.id, { version: version(), presign: avance, replace: remplacer });
+                  if (r.linkExists) return setRemplacer(true);
+                  gerer(r, () => setLien(r.url ?? null));
+                })
+              }
+            >
+              {remplacer ? "Remplacer le lien" : "Créer le lien"}
+            </Bouton>
+          </div>
+        )}
+      </Panneau>
+    );
+  }
+
+  if (vue === "main_propre") {
+    return (
+      <Panneau ouvert={ouvert} onFermer={fermer} verrouille={enCours} titre="Remis en main propre">
+        <div className="flex flex-col gap-3">
+          <p className="text-courant">
+            <b>1.</b> Imprimez le devis : il est daté d&apos;aujourd&apos;hui, {aujourdhui}.
+          </p>
+          <BoutonLien href={`/api/devis/${devis.id}/pdf`} target="_blank" variante="secondaire" icone={Printer} large>
+            Imprimer le PDF
+          </BoutonLien>
+          <p className="text-courant">
+            <b>2.</b> Remettez-le, puis dites-le ici : la relance se prévoit de la même façon.
+          </p>
+          {erreur && <p role="alert" className="text-second font-semibold text-erreur">{erreur}</p>}
+          <Bouton
+            large
+            enCours={enCours}
+            onClick={() =>
+              demarrer(async () => {
+                setErreur(null);
+                const r = await markQuoteSentAction(devis.id, version());
+                gerer(r, () => {
+                  fermer();
+                  apres(r.message ?? "Noté : remis en main propre.");
+                });
+              })
+            }
+          >
+            Je l&apos;ai remis
+          </Bouton>
+        </div>
+      </Panneau>
+    );
+  }
+
+  return (
+    <Panneau ouvert={ouvert} onFermer={fermer} titre={`Comment ${qui} reçoit le devis ?`}>
+      <div className="flex flex-col gap-1">
+        {envoi.expediteur ? (
+          <Option icone={Mail} titre="Par e-mail, avec un lien pour signer" detail={client.email ? `À ${client.email} · un seul e-mail part` : "Vous tapez son e-mail à l'étape suivante"} onClick={() => setVue("email")} />
+        ) : (
+          <OptionLien icone={Mail} titre="Par e-mail : pas encore réglé" detail={`L'envoi par e-mail n'est pas réglé pour ${devis.entreprise} : à faire une fois, dans sa fiche`} href={`/entreprises/${devis.companyId}`} />
+        )}
+        <Option icone={Share2} titre="Par un lien à partager" detail="WhatsApp, SMS… vous l'envoyez vous-même" onClick={() => setVue("lien")} />
+        <Option icone={Printer} titre="Remis en main propre" detail="Vous imprimez le PDF ; il signe sur le papier" onClick={() => setVue("main_propre")} />
+        <div className="mt-2">{date}</div>
+        <OptionLien icone={Eye} titre="Voir comme le client" detail="Rien n'est compté ni envoyé" href={`/apercu/devis/${devis.id}`} />
+      </div>
+    </Panneau>
+  );
+}
+
+/** « Est-il parti ? » : un e-mail réservé dont la messagerie n'a pas confirmé l'envoi (actions du développeur). */
+export function BandeauEnSuspens({ quoteId, enSuspens, apres }: { quoteId: string; enSuspens: NonNullable<EnvoiServeur["enSuspens"]>; apres: (message: string) => void }) {
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [renvoi, setRenvoi] = useState(false);
+  const [enCours, demarrer] = useTransition();
+  function faire(action: (id: string) => Promise<Resultat>) {
+    setErreur(null);
+    demarrer(async () => {
+      const r = await action(quoteId);
+      if (r.error) return setErreur(r.error);
+      apres(r.message ?? "C'est noté.");
+    });
+  }
+  if (enSuspens.etat === "en_cours") {
+    return (
+      <p className="flex items-start gap-3 rounded-carte bg-info-fond px-4 py-3.5 text-courant text-info-encre">
+        <MailQuestion aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2" />
+        Envoi en cours à {enSuspens.destinataire}… Rechargez la page dans un instant.
+      </p>
+    );
+  }
+  return (
+    <div className="rounded-carte bg-presse-fond px-4 py-3.5 text-courant text-presse">
+      <p>
+        <b>Est-il parti ?</b> La messagerie n&apos;a pas confirmé l&apos;e-mail à <span className="break-all">{enSuspens.destinataire}</span>. Regardez dans les messages
+        envoyés de l&apos;entreprise : y est-il ?
+      </p>
+      {renvoi ? (
+        <div className="mt-2.5 flex flex-col gap-2">
+          <p className="text-second">Renvoyer ? {texteRenvoi(enSuspens.destinataire)}</p>
+          <div className="grid grid-cols-2 gap-2">
+            <Bouton taille="compacte" enCours={enCours} onClick={() => faire(renvoyerLeDevis)}>
+              Oui, renvoyer
+            </Bouton>
+            <Bouton taille="compacte" variante="secondaire" onClick={() => setRenvoi(false)}>
+              Non
+            </Bouton>
+          </div>
+        </div>
+      ) : (
+        <div className="mt-2.5 flex flex-col gap-2">
+          <Bouton taille="compacte" enCours={enCours} onClick={() => faire(confirmerLEnvoi)}>
+            Oui, il est parti
+          </Bouton>
+          <div className="grid grid-cols-2 gap-2">
+            <Bouton taille="compacte" variante="secondaire" disabled={enCours} onClick={() => setRenvoi(true)}>
+              Renvoyer
+            </Bouton>
+            <Bouton taille="compacte" variante="secondaire" disabled={enCours} onClick={() => faire(abandonnerLEnvoi)}>
+              Non, pas parti
+            </Bouton>
+          </div>
+        </div>
+      )}
+      {erreur && <p role="alert" className="mt-2 text-second font-semibold text-erreur">{erreur}</p>}
+    </div>
+  );
+}
+
+const CANAUX: Record<string, string> = { email: "par e-mail", lien: "par un lien", main_propre: "en main propre" };
+
+/** « Chez le client » : parti, ouvert, ses questions, la relance. */
+export function CarteChezLeClient({ devis, envoi, email, telephone }: { devis: DevisServeur; envoi: EnvoiServeur; email: string; telephone: string }) {
+  if (!devis.sentAt) return null;
+  const questions = envoi.messages;
+  return (
+    <Carte titre="Chez le client">
+      <ol className="flex flex-col gap-2.5 px-[18px] pb-3 text-courant">
+        <li className="flex items-start gap-3">
+          <Send aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-action-texte" />
+          <span>
+            Parti {CANAUX[devis.sentChannel ?? ""] ?? ""} le {longDateTime(devis.sentAt)}
+            {devis.sentTo && devis.sentChannel === "email" && <span className="block text-second text-encre-2 break-all">À {devis.sentTo}</span>}
+          </span>
+        </li>
+        {devis.sentChannel !== "main_propre" && (
+          <li className="flex items-start gap-3">
+            <Eye aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-encre-2" />
+            <span>
+              {devis.viewCount > 0 ? `Ouvert ${devis.viewCount === 1 ? "une fois" : `${devis.viewCount} fois`}` : "Pas encore ouvert"}
+              {devis.lastViewedAt && <span className="block text-second text-encre-2">Dernière fois le {longDateTime(devis.lastViewedAt)}</span>}
+            </span>
+          </li>
+        )}
+        {devis.nextActionOn && !devis.acceptedAt && devis.outcome !== "perdu" && (
+          <li className="flex items-start gap-3">
+            <Repeat aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-encre-2" />
+            <span>Relance prévue le {longDate(devis.nextActionOn)}{envoi.relance ? " : elle est prête" : ", préparée le matin même"}</span>
+          </li>
+        )}
+      </ol>
+      {questions.length > 0 && (
+        <div className="border-t border-filet px-[18px] pt-3 pb-3">
+          <p className="text-courant font-bold">{questions.length === 1 ? "Sa question" : `Ses ${questions.length} messages`}</p>
+          {questions.slice(0, 3).map((m) => (
+            <div key={m.id} className="mt-2 rounded-tuile bg-carte-2 px-3.5 py-2.5 text-courant">
+              <p className="text-second text-encre-2">
+                {m.sorte === "nouvelle_version" ? "Demande une nouvelle version" : "Question"}, le {longDateTime(m.le)}
+              </p>
+              <p className="mt-0.5 [overflow-wrap:anywhere] whitespace-pre-line">« {m.texte} »</p>
+            </div>
+          ))}
+          <div className="mt-2.5 flex flex-wrap gap-2">
+            {email && (
+              <BoutonLien href={`mailto:${email}?subject=${encodeURIComponent(`Votre devis n° ${devis.numero}`)}`} icone={Mail} taille="compacte">
+                Répondre par e-mail
+              </BoutonLien>
+            )}
+            {(questions[0]?.telephone || telephone) && (
+              <BoutonLien href={`tel:${(questions[0]?.telephone || telephone).replace(/[^\d+]/g, "")}`} icone={Phone} variante="secondaire" taille="compacte">
+                Appeler
+              </BoutonLien>
+            )}
+          </div>
+        </div>
+      )}
+    </Carte>
+  );
+}
+
+/** La relance préparée le matin : la relire, l'envoyer (un seul e-mail), ou l'écarter ; en doute, « Est-elle partie ? ». */
+export function PanneauRelance({ ouvert, onFermer, relance, apres }: { ouvert: boolean; onFermer: () => void; relance: NonNullable<EnvoiServeur["relance"]>; apres: (message: string) => void }) {
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [enCours, demarrer] = useTransition();
+  function faire(action: (id: string) => Promise<Resultat | null>) {
+    setErreur(null);
+    demarrer(async () => {
+      const r = await action(relance.id);
+      if (r?.error) return setErreur(r.error);
+      onFermer();
+      apres(r?.message ?? "C'est fait.");
+    });
+  }
+  return (
+    <Panneau ouvert={ouvert} onFermer={onFermer} verrouille={enCours} titre={relance.enSuspens ? "La relance est-elle partie ?" : "Relancer le client"} intro={relance.destinataire ? `À ${relance.destinataire}` : undefined}>
+      <div className="flex flex-col gap-3">
+        <div className="rounded-tuile bg-carte-2 px-4 py-3 text-courant">
+          <p className="font-bold">{relance.objet}</p>
+          <p className="mt-1.5 whitespace-pre-line text-encre-2">{relance.message}</p>
+        </div>
+        {erreur && <p role="alert" className="text-second font-semibold text-erreur">{erreur}</p>}
+        {relance.enSuspens ? (
+          <>
+            <Bouton large enCours={enCours} onClick={() => faire(confirmFollowUpAction)}>
+              Oui, elle est partie
+            </Bouton>
+            <Bouton large variante="secondaire" disabled={enCours} onClick={() => faire(resendFollowUpAction)}>
+              La renvoyer
+            </Bouton>
+          </>
+        ) : (
+          <>
+            <Bouton large icone={Send} enCours={enCours} onClick={() => faire(sendFollowUpAction)}>
+              Envoyer la relance
+            </Bouton>
+            <Bouton large variante="secondaire" disabled={enCours} onClick={() => faire(ignoreFollowUp)}>
+              Ne pas relancer
+            </Bouton>
+            <p className="text-second text-encre-2">Pour changer son texte : « À valider », comme aujourd&apos;hui.</p>
+          </>
+        )}
+      </div>
+    </Panneau>
+  );
+}
+
+/** « Abandonner ce devis (il sera classé perdu) », avec « Annuler » ; et « Le remettre en cours » pour un devis perdu. */
+export function useAbandon(devis: DevisServeur) {
+  const router = useRouter();
+  const montrer = useMessage();
+  const [enCours, demarrer] = useTransition();
+  const champs = (outcome: string, prochaine: string | null) => {
+    const fd = new FormData();
+    fd.set("outcome", outcome);
+    fd.set("outcome_amount", devis.outcomeAmount != null ? String(devis.outcomeAmount) : "");
+    fd.set("outcome_note", devis.outcomeNote ?? "");
+    fd.set("next_action_on", prochaine ?? "");
+    return fd;
+  };
+  function abandonner(fini: () => void) {
+    demarrer(async () => {
+      if (!devis.sentAt) {
+        const r = await abandonnerCeDevis(devis.id);
+        if (r.error) return montrer(r.error);
+        fini();
+        router.refresh();
+        montrer(r.message ?? "Devis abandonné : classé perdu.", {
+          annuler: async () => {
+            const u = await undoDismissReadyQuote(devis.id, r.avant?.outcome ?? null, r.avant?.date ?? null);
+            router.refresh();
+            return u;
+          },
+        });
+        return;
+      }
+      const r = await updateQuoteOutcome(devis.id, null, champs("perdu", null));
+      if (r?.error) return montrer(r.error);
+      fini();
+      router.refresh();
+      montrer("Devis abandonné : classé perdu.", {
+        annuler: async () => {
+          const u = await updateQuoteOutcome(devis.id, null, champs(devis.outcome ?? "devis", devis.nextActionOn));
+          router.refresh();
+          return u ?? undefined;
+        },
+      });
+    });
+  }
+  function remettre() {
+    demarrer(async () => {
+      const r = await updateQuoteOutcome(devis.id, null, champs("devis", null));
+      if (r?.error) return montrer(r.error);
+      router.refresh();
+      montrer("Le devis est de nouveau en cours.");
+    });
+  }
+  return { abandonner, remettre, enCours };
+}
+
+/** Le premier poste sans prix (hors options), avec son rang : le blocage de l'envoi. */
+export function premierSansPrix(postes: Poste[]) {
+  const i = postes.findIndex((p) => !p.option && lu(p).prix === null);
+  return i < 0 ? null : { rang: i + 1, p: postes[i] };
+}
