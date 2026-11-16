@@ -117,19 +117,30 @@ export const SORTES: Record<AgendaEventType, { ligne: string; un: string; plusie
 const ORDRE: AgendaEventType[] = ["delai_offre", "fin_enquete", "date_cle", "action", "document", "chantier"];
 
 /**
- * « 12 offres à rendre, 4 fins d'enquête et 1 chose à faire. » : les échéances montrées (lignes et lots repliés), par sorte.
- * null sans échéance.
+ * La phrase du haut, sur ce qui reste à venir (une heure passée aujourd'hui n'y est plus) : « 12 offres à rendre, 4 fins
+ * d'enquête et 1 chose à faire. », puis les appels d'offres d'autres métiers, repliés au bas de leur jour, dits à part
+ * (« Et 9 appels d'offres pour d'autres métiers, repliés. »). null sans rien à venir.
  */
-export function phraseDelais(events: readonly AgendaEvent[]): string | null {
+export function phraseDelais(events: readonly AgendaEvent[], maintenant: string): string | null {
+  const aVenir = events.filter((e) => !estPassee(e, maintenant));
+  const enLigne = aVenir.filter((e) => !autreMetier(e));
+  const replies = aVenir.length - enLigne.length;
   const n = new Map<AgendaEventType, number>();
-  for (const e of events) n.set(e.type, (n.get(e.type) ?? 0) + 1);
+  for (const e of enLigne) n.set(e.type, (n.get(e.type) ?? 0) + 1);
   const parties = ORDRE.filter((t) => n.has(t)).map((t) => {
     const k = n.get(t)!;
     return `${k} ${k > 1 ? SORTES[t].plusieurs : SORTES[t].un}`;
   });
-  if (parties.length === 0) return null;
-  const liste = parties.length > 1 ? `${parties.slice(0, -1).join(", ")} et ${parties.at(-1)}` : parties[0];
-  return `${majuscule(liste)}.`;
+  const liste = parties.length > 1 ? `${parties.slice(0, -1).join(", ")} et ${parties.at(-1)}` : (parties[0] ?? null);
+  const autres = replies > 0 ? `${replies > 1 ? `${replies} appels d'offres pour d'autres métiers, repliés` : "1 appel d'offres pour un autre métier, replié"}.` : null;
+  if (!liste) return autres ? majuscule(autres) : null;
+  return `${majuscule(liste)}.${autres ? ` Et ${autres}` : ""}`;
+}
+
+/** « Pour d'autres entreprises » : leurs échéances encore à venir (une heure passée n'est plus comptée). */
+export function ailleursAVenir(ailleurs: readonly AgendaEvent[], maintenant: string, aujourdhui: string): { n: number; aujourdhui: number } {
+  const restent = ailleurs.filter((e) => !estPassee(e, maintenant));
+  return { n: restent.length, aujourdhui: restent.filter((e) => e.date === aujourdhui).length };
 }
 
 /** Commune et canton d'un détail « Chauffage, Charpente · Bex, VD » ; null si le détail n'en porte pas. */

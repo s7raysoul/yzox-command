@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AgendaEvent } from "@/agenda/events";
-import { lieuDuDetail, lotEnClair, semblables, periodeDe, phraseAilleurs, phraseDelais, ranger, texteAutres, titreJour, vueLigne } from "./delais";
+import { ailleursAVenir, lieuDuDetail, lotEnClair, semblables, periodeDe, phraseAilleurs, phraseDelais, ranger, texteAutres, titreJour, vueLigne } from "./delais";
 
 // Délais (lot 7a) : les jours rangés par semaine, les titres, ce que dit chaque ligne. Chaque nombre est la longueur d'une
 // liste montrée (jamais une autre lecture).
@@ -56,10 +56,22 @@ test("ranger : aujourd'hui toujours en tête ; aujourd'hui et demain sur l'orang
   assert.equal(sections[1].jours[0].presse, false);
 });
 
-test("la phrase du haut compte chaque sorte montrée, au singulier ou au pluriel", () => {
-  assert.equal(phraseDelais([]), null);
-  assert.equal(phraseDelais([e({}), e({}), e({ type: "fin_enquete" })]), "2 offres à rendre et 1 fin d'enquête.");
-  assert.equal(phraseDelais([e({ type: "action" }), e({ type: "document" }), e({})]), "1 offre à rendre, 1 chose à faire et 1 attestation à renouveler.");
+test("la phrase du haut compte ce qui reste à venir en ligne ; les lots d'autres métiers à part ; les heures passées jamais", () => {
+  assert.equal(phraseDelais([], MAINTENANT), null);
+  assert.equal(phraseDelais([e({}), e({}), e({ type: "fin_enquete" })], MAINTENANT), "2 offres à rendre et 1 fin d'enquête.");
+  assert.equal(phraseDelais([e({ type: "action" }), e({ type: "document" }), e({})], MAINTENANT), "1 offre à rendre, 1 chose à faire et 1 attestation à renouveler.");
+  const autre = { codes: [{ code: "23", label: "Électricité" }], own: false, ownCode: null, ownCompanyId: null };
+  // Deux lots d'un autre métier (dont un passé) et une offre passée : seuls ce qui reste se compte, et les repliés à part.
+  assert.equal(
+    phraseDelais([e({}), e({ lot: autre }), e({ lot: autre, start: "2026-11-16T06:00:00.000Z" }), e({ start: "2026-11-16T06:00:00.000Z" })], MAINTENANT),
+    "1 offre à rendre. Et 1 appel d'offres pour un autre métier, replié.",
+  );
+  assert.equal(phraseDelais([e({ lot: autre }), e({ lot: autre })], MAINTENANT), "2 appels d'offres pour d'autres métiers, repliés.");
+});
+
+test("« Pour d'autres entreprises » ne compte plus les heures passées", () => {
+  const r = ailleursAVenir([e({ start: "2026-11-16T06:00:00.000Z" }), e({ start: "2026-11-16T16:00:00.000Z" }), e({ date: "2026-11-18" })], MAINTENANT, LUNDI);
+  assert.deepEqual(r, { n: 2, aujourdhui: 1 });
 });
 
 test("le lieu se lit dans le détail ; sans canton, rien n'est deviné", () => {

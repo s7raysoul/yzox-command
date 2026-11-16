@@ -17,7 +17,7 @@ import { LieuEtCanton, Ligne } from "@/kit/ligne";
 import { Pastille } from "@/kit/pastille";
 import { nomsEntreprises } from "../chercher/resultats";
 import { Abonnement } from "./abonnement";
-import { estPassee, LIGNES_PAR_JOUR, semblables, phraseAilleurs, phraseDelais, ranger, texteAutres, vueLigne, type Jour } from "./delais";
+import { ailleursAVenir, estPassee, LIGNES_PAR_JOUR, semblables, phraseAilleurs, phraseDelais, ranger, texteAutres, vueLigne, type Jour } from "./delais";
 
 export const metadata: Metadata = { title: "Délais" };
 
@@ -63,8 +63,9 @@ export default async function DelaisPage() {
   const sections = ranger(events, aujourdhui);
   const maintenant = instantPresent();
   // La phrase compte ce qui reste à faire : une heure déjà passée aujourd'hui n'y est plus.
-  const phrase = phraseDelais(events.filter((e) => !estPassee(e, maintenant)));
-  const ailleursTexte = phraseAilleurs(ailleurs.length, ailleurs.filter((e) => e.date === aujourdhui).length);
+  const phrase = phraseDelais(events, maintenant);
+  const restent = ailleursAVenir(ailleurs, maintenant, aujourdhui);
+  const ailleursTexte = phraseAilleurs(restent.n, restent.aujourdhui);
 
   return (
     // Ordinateur : les jours à gauche, le calendrier du téléphone à droite (il reste en vue en descendant).
