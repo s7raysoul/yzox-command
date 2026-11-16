@@ -73,6 +73,7 @@ function ligne(extra: Partial<LigneChantier> = {}, listes: Liste[] = ["nouveau"]
     noteTri: null,
     finProche: false,
     nouveauDuMatin: false,
+    decisions: [],
     notes: [],
     ...extra,
   };
@@ -95,7 +96,7 @@ test("adresses : étapes et listes connues seulement ; anciens filtres de la lis
 test("autres listes : plus tard, mis de côté et écartés toujours proposés ; les autres seulement quand elles comptent", () => {
   const zero = { perdu: 0, delai_passe: 0, mis_de_cote: 0, ecarte: 0, plus_tard: 0, en_bloc: 80, hors_metier: 0, clos: 3, reserve: 0 } satisfies Record<HorsRail, number>;
   assert.deepEqual(
-    autresProposees(zero, null).map((l) => [l.code, l.nombre]),
+    autresProposees({ horsRail: zero, finProche: 0 }, null).map((l) => [l.code, l.nombre]),
     [
       ["plus_tard", 0],
       ["mis_de_cote", 0],
@@ -104,7 +105,10 @@ test("autres listes : plus tard, mis de côté et écartés toujours proposés ;
     ],
   );
   // La liste ouverte reste proposée, même vide.
-  assert.ok(autresProposees(zero, "perdu").some((l) => l.code === "perdu"));
+  assert.ok(autresProposees({ horsRail: zero, finProche: 0 }, "perdu").some((l) => l.code === "perdu"));
+  // Lot 13 : « Finissent dans 7 jours » (lien du récapitulatif du matin), proposée dès qu'elle compte, en tête.
+  assert.deepEqual(autresProposees({ horsRail: zero, finProche: 29 }, null)[0], { ...autresProposees({ horsRail: zero, finProche: 29 }, null)[0], code: "fin_proche", nombre: 29 });
+  assert.equal(lireAutreListe("fin_proche"), "fin_proche");
 });
 
 test("gardé : prêt, ce qui manque, ou ce qui reste à faire, en clair ; le délai n'est pas répété quand il est dit à côté", () => {

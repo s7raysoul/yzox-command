@@ -19,6 +19,7 @@ import { useDepliee } from "@/kit/memoire-liste";
 import { useDecisions } from "../../_decisions/decisions";
 import type { Reprise } from "../../_decisions/reprise";
 import { LignesADecider } from "../_aujourdhui/a-trier";
+import { fenetreSuivante, lienNouveau } from "./en-tete-nouveau";
 
 // Listes de la page Chantiers (lot 3), rendues dans le fournisseur des décisions : Nouveau (les mêmes lignes et les mêmes
 // gestes qu'Aujourd'hui), Gardé à Signé (une ligne qui dit ce qui est prêt ou ce qui bloque), et les listes hors des étapes
@@ -221,7 +222,22 @@ export function RailChantiers({
 }
 
 /** « Voir la suite » d'une liste lue par pages dans l'adresse (?n=) : le nombre qui reste, jamais un nombre inventé. */
-export type SuiteNouveau = { href: string; reste: number } | null;
+export type SuiteNouveau = { depart: number; n: number; cles: string[]; note: number | null; entreprise: string | null; reste: number } | null;
+
+/**
+ * « Voir la suite » de Nouveau : l'adresse se calcule au clic, avec les avis de la fenêtre décidés depuis la lecture
+ * (fenetreSuivante) ; au-delà de 500, aucun avis n'est sauté.
+ */
+function LienSuiteNouveau({ suite, className, texte }: { suite: NonNullable<SuiteNouveau>; className?: string; texte: string }) {
+  const { etatDe } = useDecisions();
+  const decidees = suite.cles.filter((cle) => etatDe(cle) !== null).length;
+  const f = fenetreSuivante({ depart: suite.depart, n: suite.n, lues: suite.cles.length, decidees });
+  return (
+    <LienCarte href={lienNouveau({ note: suite.note, a: f.a, n: f.n }, suite.entreprise)} replace scroll={false} className={className}>
+      {texte}
+    </LienCarte>
+  );
+}
 
 /**
  * Nouveau (lot 13 : tout montré, trié par note), au téléphone : tous les avis, les mieux notés d'abord, avec un titre par note
@@ -251,11 +267,7 @@ export function ListeNouveau({
   return (
     <Carte titre="Nouveau" compteur={compte}>
       <LignesADecider jour={jour} lignes={lignes} max="toutes" liste="trier" avecDelai={false} groupes="note" parNote={parNote} depuis="chantiers:nouveau" />
-      {suite && (
-        <LienCarte href={suite.href} replace scroll={false}>
-          {suite.reste > PAQUET_NOUVEAU ? `Voir la suite (${PAQUET_NOUVEAU} de plus sur ${suite.reste})` : texteSuite(suite.reste)}
-        </LienCarte>
-      )}
+      {suite && <LienSuiteNouveau suite={suite} texte={suite.reste > PAQUET_NOUVEAU ? `Voir la suite (${PAQUET_NOUVEAU} de plus sur ${suite.reste})` : texteSuite(suite.reste)} />}
     </Carte>
   );
 }
@@ -269,9 +281,11 @@ export function ColonneNouveau({ jour, lignes, suite }: { jour: string; lignes: 
     <>
       <LignesADecider jour={jour} lignes={lignes} max="toutes" liste="trier" avecDelai={false} surTuile groupes="note" depuis="chantiers:nouveau" />
       {suite && (
-        <LienCarte href={suite.href} replace scroll={false} className="min-h-12 justify-start px-1.5 text-[15px]">
-          {suite.reste > PAQUET_NOUVEAU ? `Voir la suite (${PAQUET_NOUVEAU} de plus)` : texteSuite(suite.reste)}
-        </LienCarte>
+        <LienSuiteNouveau
+          suite={suite}
+          className="min-h-12 justify-start px-1.5 text-[15px]"
+          texte={suite.reste > PAQUET_NOUVEAU ? `Voir la suite (${PAQUET_NOUVEAU} de plus)` : texteSuite(suite.reste)}
+        />
       )}
     </>
   );

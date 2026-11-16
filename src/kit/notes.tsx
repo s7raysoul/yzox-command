@@ -95,13 +95,24 @@ export function ResumeNotes({ notes, max = 3, forme = RESUME_PAR_DEFAUT }: { not
 /** La forme du résumé sur les lignes (deux dessins proposés au patron : « texte », ou « pastilles »). */
 export const RESUME_PAR_DEFAUT: "texte" | "pastilles" = "texte";
 
-/** La note de l'entreprise choisie, et sa raison en une ligne (telle que la base l'écrit). */
+/** La note de l'entreprise choisie, à côté de ✕ ✓ (sa raison se lit sur toute la largeur, au-dessus : couperAuMot). */
 export function NoteChoisie({ note }: { note: NoteVue | null }) {
   if (!note) return null;
-  return (
-    <span className="flex min-w-0 items-start gap-2">
-      <NoteChiffre note={note.note} className="mt-px" />
-      {note.raison && <span className="min-w-0 line-clamp-2 font-normal text-encre-2">{note.raison}</span>}
-    </span>
-  );
+  return <NoteChiffre note={note.note} />;
+}
+
+/** Longueur d'une raison sur une ligne de liste : deux lignes entières au téléphone (390 px). */
+export const RAISON_MAX = 90;
+
+/**
+ * Un texte coupé entre deux mots, jamais au milieu d'un mot (« … en pierre… », pas « … en pierre naturell… ») : au plus max
+ * caractères, ponctuation de fin ôtée avant les points de suite.
+ */
+export function couperAuMot(texte: string, max = RAISON_MAX): string {
+  const t = texte.replace(/\s+/g, " ").trim();
+  if (t.length <= max) return t;
+  const coupe = t.slice(0, max + 1);
+  const espace = coupe.lastIndexOf(" ");
+  const debut = (espace > max / 2 ? coupe.slice(0, espace) : t.slice(0, max)).replace(/[\s,;:.·-]+$/, "");
+  return `${debut}…`;
 }

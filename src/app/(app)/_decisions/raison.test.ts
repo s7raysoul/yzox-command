@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { LigneChantier } from "@/chantiers/rail";
-import { entreprisesParNote, proposeesPourGarder, raisonDe } from "./raison";
+import { entreprisesParNote, notesADecider, proposeesPourGarder, raisonDe } from "./raison";
 
 // « Changer » : ce qu'il dit d'une entreprise ; jamais « Déjà contacté par elle » à côté d'un envoi non confirmé (A3).
 
@@ -27,8 +27,51 @@ test("lot 13 : chaque entreprise dit sa note et sa raison, même absente de l'an
 });
 
 test("« Garder » avec toutes les entreprises : celles notées 4 ou 5 cochées d'avance, les mieux notées en tête", () => {
-  const l = { notes: [note("a", 3), note("b", 5), note("c", 4), note("d", 4)] };
+  const l = { entreprisesChantier: [], notes: [note("a", 3), note("b", 5), note("c", 4), note("d", 4)] };
   assert.deepEqual(proposeesPourGarder(l, new Set(["a", "b", "c"])), ["b", "c"], "seulement des entreprises connues");
-  assert.deepEqual(proposeesPourGarder({ notes: [note("a", 3)] }, new Set(["a"])), [], "aucune notée 4 ou 5 : rien n'est coché");
+  assert.deepEqual(proposeesPourGarder({ entreprisesChantier: [], notes: [note("a", 3)] }, new Set(["a"])), [], "aucune notée 4 ou 5 : rien n'est coché");
   assert.deepEqual(entreprisesParNote([{ id: "a" }, { id: "b" }, { id: "c" }, { id: "x" }], l).map((e) => e.id), ["b", "c", "a", "x"]);
+});
+
+// Décision partielle (la base locale n'en a pas) : Carrelage a écarté un avis noté 5 pour elle, Chauffage l'a reporté ; le
+// chantier reste dans Nouveau pour Plâtrerie et Menuiserie.
+const decision = (entreprise: string | null, d: "garder" | "ecarter" | "plus_tard", plus: Partial<{ cochees: string[]; jusquAu: string; auPermis: boolean }> = {}) => ({
+  entreprise,
+  decision: d,
+  cochees: plus.cochees ?? [],
+  jusquAu: plus.jusquAu ?? null,
+  auPermis: plus.auPermis ?? false,
+  decideLe: "2026-11-12T09:30:00Z",
+  geste: null,
+});
+const partielle = {
+  projectId: "p1",
+  entreprisesChantier: [],
+  notes: [note("carrelage", 5, "Lot 281.6 Carrelages."), note("chauffage", 4), note("platrerie", 4), note("menuiserie", 2)],
+  decisions: [decision("carrelage", "ecarter"), decision("chauffage", "plus_tard", { jusquAu: "2026-12-03" })],
+};
+const TOUTES = new Set(["carrelage", "chauffage", "platrerie", "menuiserie"]);
+
+test("lot 13 : « Garder » en « Toutes » ne recoche jamais une entreprise qui a écarté ou reporté ; le panneau dit sa décision", () => {
+  assert.deepEqual(proposeesPourGarder(partielle, TOUTES), ["platrerie"]);
+  assert.deepEqual(raisonDe(partielle, "carrelage"), { texte: "Écartée le 12 novembre · note 5/5", bloquee: true, decidee: true });
+  assert.deepEqual(raisonDe(partielle, "chauffage"), { texte: "Reportée au 3 décembre · note 4/5", bloquee: true, decidee: true });
+  assert.equal(raisonDe(partielle, "platrerie").bloquee, false);
+  // Le résumé de la ligne ne compte que celles encore à décider (comme note_tri).
+  assert.deepEqual(notesADecider(partielle).map((n) => n.entreprise), ["platrerie", "menuiserie"]);
+});
+
+test("lot 13 : la ligne pour tout le chantier vaut pour toutes si elle écarte, seulement pour ses cochées si elle garde", () => {
+  const ecarteTout = { ...partielle, decisions: [decision(null, "ecarter")] };
+  assert.deepEqual(proposeesPourGarder(ecarteTout, TOUTES), []);
+  const gardePourDeux = { ...partielle, decisions: [decision(null, "garder", { cochees: ["carrelage", "chauffage"] })] };
+  assert.deepEqual(proposeesPourGarder(gardePourDeux, TOUTES), ["platrerie"]);
+  assert.match(raisonDe(gardePourDeux, "carrelage").texte ?? "", /^Gardée le 12 novembre/);
+  const auPermis = { ...partielle, decisions: [decision("platrerie", "plus_tard", { auPermis: true })] };
+  assert.match(raisonDe(auPermis, "platrerie").texte ?? "", /^Reportée au permis/);
+});
+
+test("hors de sa zone ou de ses choix : dit sobrement après la note", () => {
+  const hors = { ...ligne, notes: [{ ...note("c2", 4, "Probable."), horsZone: true, horsChoix: true }] };
+  assert.equal(raisonDe(hors, "c2").texte, "Note 4/5 : Probable. (hors de sa zone, hors de ses choix)");
 });

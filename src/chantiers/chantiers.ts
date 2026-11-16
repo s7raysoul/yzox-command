@@ -32,13 +32,22 @@ export function lireEtape(valeur: unknown): Etape | null {
  * renvoient : « Les retrouver : Chantiers › Mis de côté »).
  */
 export const AUTRES_LISTES: readonly {
-  code: Exclude<HorsRail, "en_bloc">;
+  code: Exclude<HorsRail, "en_bloc"> | "fin_proche";
   titre: string;
   explication: string;
   vide: string;
   reprendre: boolean;
   toujours: boolean;
 }[] = [
+  {
+    // Lot 13 : le lien du récapitulatif du matin (« 29 finissent dans 7 jours ») ouvre cette liste, pas Nouveau.
+    code: "fin_proche",
+    titre: "Finissent dans 7 jours",
+    explication: "Appels d'offres encore à trier dont le délai tombe dans les 7 jours.",
+    vide: "Aucun appel d'offres à trier ne finit dans les 7 jours.",
+    reprendre: false,
+    toujours: false,
+  },
   {
     code: "plus_tard",
     titre: "Plus tard",
@@ -123,8 +132,13 @@ export function depuisAncienFiltre(etat: unknown): { etape: Etape } | { liste: A
 }
 
 /** Les listes proposées sous le rail : toujours les trois qui portent une décision, les autres seulement quand elles comptent. */
-export function autresProposees(horsRail: Record<HorsRail, number>, choisie: AutreListe | null) {
-  return AUTRES_LISTES.filter((l) => l.toujours || horsRail[l.code] > 0 || l.code === choisie).map((l) => ({ ...l, nombre: horsRail[l.code] }));
+export function autresProposees(c: { horsRail: Record<HorsRail, number>; finProche: number }, choisie: AutreListe | null) {
+  return AUTRES_LISTES.filter((l) => l.toujours || nombreAutre(c, l.code) > 0 || l.code === choisie).map((l) => ({ ...l, nombre: nombreAutre(c, l.code) }));
+}
+
+/** Le nombre d'une liste hors des étapes : « Finissent dans 7 jours » se compte à part (chiffres.fin_proche). */
+export function nombreAutre(c: { horsRail: Record<HorsRail, number>; finProche: number }, code: AutreListe): number {
+  return code === "fin_proche" ? c.finProche : c.horsRail[code];
 }
 
 /**

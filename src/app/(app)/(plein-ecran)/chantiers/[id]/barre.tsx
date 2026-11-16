@@ -14,6 +14,8 @@ import { useDecisions } from "@/app/(app)/_decisions/decisions";
 import { markLettersPosted } from "@/app/(app)/(coque)/projets/[id]/contact/actions";
 import { startDraft } from "@/app/(app)/(coque)/jobs-actions";
 import { useJob } from "@/app/(app)/(coque)/use-job";
+import { REDACTION_RECENTE_MS } from "@/triage/lettres";
+import { delaiRelecture } from "./redactions";
 
 // Barre d'actions de la page d'un chantier (maquette D) : un seul bouton principal, en bas, qui fait l'étape suivante, et au
 // plus deux ronds à côté (« Écarter », « Plus tard », ou « Changer » après un « Garder »). Les décisions passent par le module
@@ -32,12 +34,15 @@ export function BarreChantier({
   action,
   aReprendre,
   sansDecision = false,
+  avisRedaction = null,
 }: {
   ligne: LigneChantier;
   action: ActionSuivante;
   aReprendre: Reprise | null;
   /** « Gardé » sans aucune décision (une lettre préparée automatiquement l'y range) : « Écarter » reste proposé. */
   sansDecision?: boolean;
+  /** Une rédaction par l'IA qui n'a pas abouti, ou son état illisible : dit au-dessus du bouton. */
+  avisRedaction?: string | null;
 }) {
   const { garder, ecarter, plusTard, plusTardPossible, changer, etatDe, cochees, noms, nomsLigne, reprendre, reprise, erreurDe } = useDecisions();
   const etat = etatDe(ligne.cle);
@@ -124,7 +129,7 @@ export function BarreChantier({
   }
 
   if (action.sorte === "redaction") return <BarreRedaction libelle={action.libelle} secondaires={rondChanger} />;
-  if (action.sorte === "preparer") return <BarrePreparer projectId={ligne.projectId ?? ""} action={action} lieu={lieu} secondaires={rondChanger} />;
+  if (action.sorte === "preparer") return <BarrePreparer projectId={ligne.projectId ?? ""} action={action} lieu={lieu} secondaires={rondChanger} avis={avisRedaction} />;
   if (action.sorte === "poste") return <BarrePoste contactId={action.contactId} lieu={lieu} secondaires={rondChanger} />;
 
   const Icone = ICONES[action.icone];
@@ -143,14 +148,27 @@ export function BarreChantier({
 type Rond = { icone: typeof X; label: string; onClick: () => void };
 
 /** « Préparer l'offre » ou « Préparer la lettre » : la rédaction par l'IA part en tâche de fond, puis la lettre s'ouvre. */
-function BarrePreparer({ projectId, action, lieu, secondaires }: { projectId: string; action: Extract<ActionSuivante, { sorte: "preparer" }>; lieu: string; secondaires: Rond[] }) {
+function BarrePreparer({
+  projectId,
+  action,
+  lieu,
+  secondaires,
+  avis,
+}: {
+  projectId: string;
+  action: Extract<ActionSuivante, { sorte: "preparer" }>;
+  lieu: string;
+  secondaires: Rond[];
+  avis: string | null;
+}) {
   const router = useRouter();
   const { run, running, error } = useJob(() => router.push(action.href));
+  const message = error ?? (running ? null : avis);
   return (
     <>
-      {error && (
+      {message && (
         <p role="alert" className="mx-4 mb-2 text-second font-semibold text-erreur">
-          {error}
+          {message}
         </p>
       )}
       <BarreActions className={COLONNE}
@@ -167,13 +185,26 @@ function BarrePreparer({ projectId, action, lieu, secondaires }: { projectId: st
 
 /**
  * L'IA rédige la lettre ou l'offre (après « Garder », ou lancée d'ici puis la page rechargée) : le bouton le dit, sans geste,
- * et la page se relit toutes les cinq secondes jusqu'à ce que la lettre existe (le bouton devient alors « Relire la lettre »).
+ * et la page se relit (de plus en plus espacé) jusqu'à ce que la lettre existe (le bouton devient alors « Relire la lettre »).
  */
 function BarreRedaction({ libelle, secondaires }: { libelle: string; secondaires: Rond[] }) {
   const router = useRouter();
+  // Relectures espacées (5 s, 10 s, puis 30 s), arrêtées après 20 minutes : la page dit ensuite ce que la base sait.
   useEffect(() => {
-    const t = setInterval(() => router.refresh(), 5000);
-    return () => clearInterval(t);
+    let n = 0;
+    let ecoule = 0;
+    let t: ReturnType<typeof setTimeout>;
+    const suivante = () => {
+      const delai = delaiRelecture(n++);
+      ecoule += delai;
+      if (ecoule > REDACTION_RECENTE_MS) return;
+      t = setTimeout(() => {
+        router.refresh();
+        suivante();
+      }, delai);
+    };
+    suivante();
+    return () => clearTimeout(t);
   }, [router]);
   return (
     <BarreActions className={COLONNE}

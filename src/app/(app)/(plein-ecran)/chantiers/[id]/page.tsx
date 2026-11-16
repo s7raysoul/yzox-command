@@ -53,8 +53,9 @@ import { envoiEnSuspens, etatEnvoi, texteEnvoi } from "@/offers/texte-envoi";
 import { EnvoiNonConfirme } from "@/app/(app)/(coque)/projets/[id]/offre/envoi-non-confirme";
 import { OuvrirAncre } from "./ancre";
 import { lireReprises } from "@/app/(app)/_decisions/reprise-lecture";
-import { redactionsEnCours } from "@/triage/lettres";
+import { etatRedactions, type EtatRedactions } from "./redactions";
 import { repriseDe, type Reprise } from "@/app/(app)/_decisions/reprise";
+import { decisionPour, texteDecision } from "@/app/(app)/_decisions/decision-entreprise";
 
 // Page d'un chantier (lot 3, maquette D) : en haut, une phrase qui dit l'état en clair et la progression par étapes ; puis ce
 // qui se fait, où, pour quelles entreprises, quand ça ferme ; qui contacter ; la lettre ou l'offre de chaque entreprise ; les
@@ -138,15 +139,20 @@ function etatLettre(status: string, manque: string | null, connue: boolean): str
   }
 }
 
-/** Les entreprises dont l'IA rédige en ce moment la lettre ou l'offre de ce chantier (tâche récente, en attente ou en cours). */
-async function lireRedactions(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], id: string) {
-  const { data } = await supabase
+/**
+ * Les rédactions par l'IA de ce chantier, entreprise par entreprise (dernière tâche « draft » de chacune) : en cours, ou
+ * n'ayant pas abouti. Une lecture qui échoue lève (jamais « rien en cours » en silence).
+ */
+async function lireRedactions(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], id: string): Promise<EtatRedactions> {
+  const { data, error } = await supabase
     .from("jobs")
-    .select("payload, created_at, started_at")
+    .select("payload, status, created_at, started_at")
     .eq("type", "draft")
-    .in("status", ["queued", "running"])
-    .eq("payload->>projectId", id);
-  return redactionsEnCours(data ?? [], Date.now());
+    .eq("payload->>projectId", id)
+    .order("created_at", { ascending: false })
+    .limit(100);
+  if (error) throw new Error(`Lecture des rédactions impossible : ${error.message}`);
+  return etatRedactions(data ?? [], Date.now());
 }
 
 export default async function ChantierPage({ params, searchParams }: Params) {
@@ -155,14 +161,19 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   const depuis = (Array.isArray(recherche.depuis) ? recherche.depuis[0] : recherche.depuis) ?? null;
   const [choix, lecture] = await Promise.all([getChoix(), getLectureEntreprises()]);
   const { supabase } = await requireUser();
-  const [lu, fiche, redigees] = await Promise.all([
+  const [lu, fiche, redactions] = await Promise.all([
     lireChantier(supabase, id, choix ? [choix.id] : null).catch((error: unknown) => {
       console.error("Chantier : lecture du rail", error);
       return undefined;
     }),
     lireFiche(id),
-    lireRedactions(supabase, id),
+    lireRedactions(supabase, id).catch((error: unknown) => {
+      console.error("Chantier : lecture des rédactions", { projectId: id, erreur: (error as Error).message });
+      return "illisible" as const;
+    }),
   ]);
+  const redigees = redactions === "illisible" ? new Set<string>() : redactions.enCours;
+  const echouees = redactions === "illisible" ? new Set<string>() : redactions.echouees;
   if (!fiche) notFound();
 
   const ligne = lu?.ligne ?? null;
@@ -316,6 +327,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
           ouvert={Boolean(ligne && ligne.etape && ligne.etape !== "nouveau")}
           jour={jour}
           redigees={redigees}
+          echouees={echouees}
         />
         <Devis fiche={fiche} noms={court} jour={jour} projectId={id} />
         <LeProjet fiche={fiche} ouvert={!ligne || ligne.etape === "nouveau" || ligne.horsRail === "reserve"} />
@@ -340,7 +352,21 @@ export default async function ChantierPage({ params, searchParams }: Params) {
 
       <OuvrirAncre />
       {fiche.lieu.planifie && <LieuRefresh />}
-      {ligne && <BarreChantier ligne={ligne} action={action} aReprendre={aReprendre} sansDecision={sansDecision} />}
+      {ligne && (
+        <BarreChantier
+          ligne={ligne}
+          action={action}
+          aReprendre={aReprendre}
+          sansDecision={sansDecision}
+          avisRedaction={
+            redactions === "illisible"
+              ? "L'état de la rédaction n'a pas pu être lu : rechargez la page dans un instant."
+              : action?.sorte === "preparer" && echouees.has(action.companyId)
+                ? `La rédaction ${offre ? "de l'offre" : "de la lettre"} n'a pas abouti : vous pouvez la relancer.`
+                : null
+          }
+        />
+      )}
     </Decisions>
   );
 }
@@ -382,6 +408,12 @@ function NotesParEntreprise({ ligne }: { ligne: LigneChantier | null }) {
             </div>
             {n.raison && <p className="mt-0.5 text-second text-encre-2">{n.raison}</p>}
             {n.horsZone && <p className="mt-0.5 text-second font-semibold text-encre-2">Hors de sa zone de travail</p>}
+            {n.horsChoix && <p className="mt-0.5 text-second font-semibold text-encre-2">Hors de ses choix de chantiers</p>}
+            {(() => {
+              // Elle a déjà décidé : dit ici (la ligne de Nouveau ne montre que les entreprises encore à décider).
+              const d = decisionPour(ligne, n.entreprise);
+              return d ? <p className="mt-0.5 text-second font-bold text-encre">{texteDecision(d)}</p> : null;
+            })()}
           </li>
         ))}
       </ul>
@@ -534,6 +566,7 @@ function PourVosEntreprises({
   ouvert,
   jour,
   redigees,
+  echouees,
 }: {
   ligne: LigneChantier | null;
   fiche: Fiche;
@@ -545,6 +578,8 @@ function PourVosEntreprises({
   jour: string;
   /** Les entreprises dont l'IA rédige en ce moment la lettre ou l'offre. */
   redigees: ReadonlySet<string>;
+  /** Celles dont la dernière rédaction n'a pas abouti. */
+  echouees: ReadonlySet<string>;
 }) {
   const score = new Map(fiche.matches.map((m) => [m.company_id, m]));
   const noteDe = new Map((ligne?.notes ?? []).map((n) => [n.entreprise, n.note]));
@@ -622,7 +657,10 @@ function PourVosEntreprises({
                 <p className="inline-flex min-h-12 items-center text-courant font-semibold text-encre-2">{offre ? "L'IA rédige l'offre…" : "L'IA rédige la lettre…"}</p>
               ) : !ferme && !d && !(message && !offre) && ligne?.etape !== "devis" && ligne?.etape !== "signe" ? (
                 // Au devis (ou signé), plus de lettre à préparer : le chantier a dépassé ce stade.
-                <PreparerPour projectId={fiche.projet.id} companyId={cid} nom={noms.get(cid) ?? ""} href={lienOffre(cid)} offre={offre} />
+                <>
+                  {echouees.has(cid) && <p className="text-second font-semibold text-erreur">{`La rédaction ${offre ? "de l'offre" : "de la lettre"} n'a pas abouti.`}</p>}
+                  <PreparerPour projectId={fiche.projet.id} companyId={cid} nom={noms.get(cid) ?? ""} href={lienOffre(cid)} offre={offre} />
+                </>
               ) : null}
             </div>
           </div>
@@ -684,7 +722,7 @@ function LeProjet({ fiche, ouvert }: { fiche: Fiche; ouvert: boolean }) {
           // Repliés : un chantier en compte parfois plus de vingt.
           <details className="group/metiers mt-2">
             <summary className="flex min-h-12 cursor-pointer list-none items-center gap-1.5 text-courant font-bold text-action-texte [&::-webkit-details-marker]:hidden">
-              {a.metiers.length === 1 ? "Le métier reconnu par l'IA" : `Les ${a.metiers.length} métiers reconnus par l'IA`}
+              {a.metiers.length === 1 ? "Le métier relevé dans l'avis" : `Les ${a.metiers.length} métiers relevés dans l'avis`}
             </summary>
             <ul className="mt-1 flex flex-col gap-1.5">
               {a.metiers.map((t) => (

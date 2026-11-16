@@ -20,16 +20,41 @@ export function lienNouveau({ note, a = 0, n = PAR_PAGE }: { note: number | null
   return `/chantiers?${p.toString()}`;
 }
 
+/** Avis lus d'un coup dans Nouveau, au plus (la page s'allonge de 50 en 50 jusque-là, puis repart de la position atteinte). */
+export const NOUVEAU_MAX = 500;
+
+/**
+ * La fenêtre suivante de Nouveau (lot 13). Sous 500 lignes, la page s'allonge depuis le même départ : un avis décidé sort de
+ * la liste et le suivant entre, rien n'est sauté. Au-delà, la suite repart après les avis montrés, moins ceux que le patron
+ * vient de décider dans la fenêtre (ils ont quitté la liste, les suivants ont remonté d'autant) : aucun avis n'est jamais
+ * sauté. lues : avis de la fenêtre lus par le serveur ; decidees : ceux d'entre eux décidés depuis (0 après relecture).
+ */
+export function fenetreSuivante({ depart, n, lues, decidees }: { depart: number; n: number; lues: number; decidees: number }): { a: number; n: number } {
+  const lu = Math.min(n, NOUVEAU_MAX);
+  if (lu + PAR_PAGE <= NOUVEAU_MAX) return { a: depart, n: lu + PAR_PAGE };
+  return { a: Math.max(depart, depart + lues - decidees), n: PAR_PAGE };
+}
+
 /** Les groupes de l'en-tête, dans l'ordre de la liste : 5, 4, 3, puis tout ce qui est en dessous, puis les avis sans note. */
 export function groupesParNote(par: Record<NoteCle, number>, sansNote: number) {
   const dessous = par["2"] + par["1"] + par["0"];
+  const note = (n: number, k: number) => `noté${n > 1 ? "s" : ""} ${k}`;
   const groupes = [
-    { cle: "5", texte: notes(par["5"], 5), n: par["5"], noteMin: 5, depart: 0 },
-    { cle: "4", texte: notes(par["4"], 4), n: par["4"], noteMin: 4, depart: par["5"] },
-    { cle: "3", texte: notes(par["3"], 3), n: par["3"], noteMin: 3, depart: par["5"] + par["4"] },
-    { cle: "dessous", texte: `${dessous} en dessous`, n: dessous, noteMin: 0, depart: par["5"] + par["4"] + par["3"] },
+    { cle: "5", texte: notes(par["5"], 5), libelle: note(par["5"], 5), n: par["5"], noteMin: 5, depart: 0 },
+    { cle: "4", texte: notes(par["4"], 4), libelle: note(par["4"], 4), n: par["4"], noteMin: 4, depart: par["5"] },
+    { cle: "3", texte: notes(par["3"], 3), libelle: note(par["3"], 3), n: par["3"], noteMin: 3, depart: par["5"] + par["4"] },
+    { cle: "dessous", texte: `${dessous} en dessous`, libelle: "en dessous", n: dessous, noteMin: 0, depart: par["5"] + par["4"] + par["3"] },
   ];
-  if (sansNote > 0) groupes.push({ cle: "sans", texte: `${sansNote} pas encore noté${sansNote > 1 ? "s" : ""}`, n: sansNote, noteMin: -1, depart: par["5"] + par["4"] + par["3"] + dessous });
+  if (sansNote > 0) {
+    groupes.push({
+      cle: "sans",
+      texte: `${sansNote} pas encore noté${sansNote > 1 ? "s" : ""}`,
+      libelle: `pas noté${sansNote > 1 ? "s" : ""}`,
+      n: sansNote,
+      noteMin: -1,
+      depart: par["5"] + par["4"] + par["3"] + dessous,
+    });
+  }
   return groupes;
 }
 
@@ -52,24 +77,35 @@ export function EnTeteNouveau({ chiffres, noteMin, depart, entreprise }: { chiff
   const caches = cachesParFiltre(par, noteMin);
   return (
     <section aria-label="Nouveau par note" className="flex flex-col gap-2.5 px-1 lg:max-w-[760px] lg:px-0 xl:max-w-none">
-      {/* Les groupes passent à la ligne entre eux, jamais au milieu (aucun défilement de côté au téléphone). */}
-      <ul className="flex flex-wrap items-center gap-x-1 text-courant text-encre-2">
-        {groupes.map((g, i) => {
-          // Un groupe que le filtre cache mène à la liste entière, à sa place.
+      {/* Une rangée de cases (le nombre, puis « notés 5 ») : une seule ligne au téléphone, chaque case mène à sa part de la
+          liste ; un groupe que le filtre cache est plus pâle et mène à la liste entière, à sa place. */}
+      <ul className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${groupes.length}, minmax(0, 1fr))` }}>
+        {groupes.map((g) => {
           const visible = !noteMin || g.noteMin >= noteMin || g.noteMin === -1;
           // Avec un filtre, les avis sans note suivent directement les notes gardées.
           const a = g.cle === "sans" && noteMin ? NOTES.filter((n) => Number(n) >= noteMin).reduce((t, n) => t + par[n], 0) : g.depart;
+          const contenu = (
+            <>
+              <span className={cn("text-[17px] leading-tight font-bold tabular-nums", visible ? "text-encre" : "text-encre-2")}>{g.n}</span>
+              <span className="text-second leading-tight text-encre-2">{g.libelle}</span>
+            </>
+          );
+          const forme = "flex min-h-14 flex-col items-center justify-center rounded-tuile px-1 py-1.5 text-center";
           return (
-            <li key={g.cle} className="flex items-center gap-x-1 whitespace-nowrap">
+            <li key={g.cle} className="min-w-0">
               {g.n > 0 ? (
-                <Link href={lienNouveau({ note: visible ? noteMin : null, a }, entreprise)} className="inline-flex min-h-12 items-center px-1 font-bold text-encre underline-offset-4 hover:underline">
-                  {g.texte}
+                <Link
+                  href={lienNouveau({ note: visible ? noteMin : null, a }, entreprise)}
+                  aria-label={`${g.texte}${visible ? "" : " (cachés par le filtre)"}`}
+                  className={cn(forme, visible ? "bg-carte shadow-carte hover:bg-carte-2" : "shadow-[inset_0_0_0_1.5px_var(--filet)]")}
+                >
+                  {contenu}
                 </Link>
               ) : (
-                <span className="inline-flex min-h-12 items-center px-1 font-semibold">{g.texte}</span>
+                <span aria-label={g.texte} className={cn(forme, "shadow-[inset_0_0_0_1.5px_var(--filet)]")}>
+                  {contenu}
+                </span>
               )}
-              {/* Le point suit le groupe : au passage à la ligne, il reste en fin de ligne. */}
-              {i < groupes.length - 1 && <span aria-hidden>·</span>}
             </li>
           );
         })}

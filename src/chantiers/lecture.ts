@@ -230,11 +230,6 @@ export async function lireJusqua(
   return { ...page, lignes, suite };
 }
 
-/** Le rail entier (les cinq étapes, qui portent tous les à-faire) : Aujourd'hui et la liste des chantiers le lisent ainsi. */
-export function lireRail(client: Client, entreprises: ChoixEntreprises): Promise<PageChantiers> {
-  return lireJusqua(client, { entreprises, nombre: LIGNES_MAX * PAGES_MAX });
-}
-
 /** Ligne d'un chantier, lue dans sa liste par chantiers_page (avec ce qu'elle seule rend : titre court, lots, entreprises). */
 export type ChantierLu = {
   /** Jour de Zurich de la lecture. */
@@ -275,12 +270,13 @@ export async function lireChantier(client: Client, projectId: string, entreprise
 /**
  * Ce qu'Aujourd'hui lit (lot 13), sans traverser tout Nouveau : « À trier » (les huit mieux notés, avec les nombres du jour),
  * les appels d'offres qui ferment bientôt, et les étapes Gardé à Signé (qui portent tous les autres à-faire), en parallèle.
- * Les lignes sont rendues comme une page du rail (dédoublonnées par clé) ; suite : Nouveau n'est pas lu en entier.
+ * Les lignes sont rendues comme une page du rail (dédoublonnées par clé) ; suite : Nouveau n'est pas lu en entier. Chaque
+ * liste lit 500 lignes au plus : une carte qui en montre moins que son nombre le dit (« Et 3 autres »).
  */
 export async function lireAujourdhui(client: Client, entreprises: ChoixEntreprises, aTrier = 8): Promise<PageChantiers> {
   const [trier, decider, ...suivantes] = await Promise.all([
     lirePage(client, { entreprises, liste: "a_trier", limite: aTrier }),
-    lireListe(client, { entreprises, liste: "offres_a_decider", limite: 100 }),
+    lireListe(client, { entreprises, liste: "offres_a_decider", limite: LIGNES_MAX }),
     ...(["garde", "contacte", "devis", "signe"] as const).map((liste) => lireListe(client, { entreprises, liste, limite: LIGNES_MAX })),
   ]);
   const vues = new Set<string>();

@@ -142,7 +142,7 @@ export default async function AujourdhuiPage() {
   const prets = pretsDesChiffres(c);
   const detail = detailNouveau(c);
   // Lot 13 : Nouveau dit en notes (« 456 notés 5, 443 notés 4… ») ; sans nombres par note, l'ancien détail.
-  const enNotes = c.nouveauParNote ? parNoteEnClair(c.nouveauParNote) : null;
+  const enNotes = c.nouveauParNote ? parNoteEnClair(c.nouveauParNote, c.nouveauSansNote) || null : null;
   // Huit lignes à trier : trois montrées (téléphone et ordinateur), et de quoi combler quand une ligne décidée part.
   const aTrier = vue.aTrier.slice(0, 8);
   const aRendre = c.offresGardeesARendre;
@@ -194,7 +194,7 @@ export default async function AujourdhuiPage() {
             <CarteARelire clients={clients} items={items} prets={prets} enAttente={c.enAttenteInfos} manques={manques} />
           </div>
           <div className="flex min-w-0 flex-col gap-3.5 lg:gap-5">
-            <CarteATrier jour={jour} aTrier={c.aTrier} lignes={aTrier} />
+            <CarteATrier jour={jour} aTrier={c.aTrier} nouveau={c.etapes.nouveau} lignes={aTrier} />
             <VosChantiers chiffres={c} detail={detail} />
             <AussiAFaire gestes={gestes} erreur={rappels === null} sansCoordonnees={sansCoordonnees} />
           </div>
@@ -208,7 +208,7 @@ export default async function AujourdhuiPage() {
               nombre: c.etapes.nouveau,
               contenu:
                 c.etapes.nouveau > 0 ? (
-                  <ColonneNouveaux jour={jour} aTrier={c.aTrier} detail={enNotes ?? detailNouveau(c, false)} lignes={aTrier} />
+                  <ColonneNouveaux jour={jour} aTrier={c.aTrier} nouveau={c.etapes.nouveau} detail={enNotes ?? detailNouveau(c, false)} lignes={aTrier} />
                 ) : undefined,
               vide: VIDE_COLONNE.nouveau,
             },

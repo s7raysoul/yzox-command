@@ -34,3 +34,15 @@ test("la note se lit « 4/5 », et « pas notée » sans note", () => {
   assert.match(renderToStaticMarkup(createElement(NoteChiffre, { note: 4 })), /4\/5<span class="sr-only"> \(note sur 5\)<\/span>/);
   assert.match(renderToStaticMarkup(createElement(NoteChiffre, { note: null })), /pas notée/);
 });
+
+test("une raison se coupe entre deux mots, jamais au milieu d'un mot", async () => {
+  const { couperAuMot } = await import("./notes");
+  const longue = "Lot 281.4 Revêtements de sol en pierre naturelle et artificielle, chapes et isolations phoniques pour tout le bâtiment.";
+  const c = couperAuMot(longue);
+  assert.ok(c.length <= 91, c);
+  assert.match(c, /…$/);
+  assert.ok(longue.startsWith(c.slice(0, -1)), "le début du texte, tel quel");
+  assert.ok(/\s/.test(longue.charAt(c.length - 1)) || /[,;:.]/.test(longue.charAt(c.length - 1)), `coupé à la fin d'un mot : « ${c} »`);
+  assert.equal(couperAuMot("Lot 281.6 Carrelages : c'est votre métier."), "Lot 281.6 Carrelages : c'est votre métier.");
+  assert.equal(couperAuMot("Un deux, trois quatre", 10), "Un deux…");
+});

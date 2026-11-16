@@ -240,6 +240,20 @@ export type LigneChantier = {
   nouveauDuMatin: boolean;
   /** La note de chaque entreprise active (ordre des noms), avec sa raison en mots simples ; vide sur une ligne lue sans elle. */
   notes: NoteEntreprise[];
+  /** Les décisions du Tri sur ce chantier (tout le chantier d'abord, puis chaque entreprise) ; vide sans décision. */
+  decisions: DecisionLigne[];
+};
+
+/** Une décision du Tri telle que chantiers_page la rend (entreprise nulle : la ligne pour tout le chantier). */
+export type DecisionLigne = {
+  entreprise: string | null;
+  decision: "garder" | "ecarter" | "plus_tard";
+  /** Entreprises cochées par une décision « garder » pour tout le chantier. */
+  cochees: string[];
+  jusquAu: string | null;
+  auPermis: boolean;
+  decideLe: string | null;
+  geste: string | null;
 };
 
 /** Ligne brute de chantiers_rail (les types générés disent tout non nul : la fonction rend des nuls). */
@@ -320,6 +334,7 @@ export type LigneBrute = {
   fin_proche?: boolean | null;
   nouveau_du_matin?: boolean | null;
   notes?: unknown;
+  decisions?: unknown;
 };
 
 const CODES_ETAPES = new Set<string>(ETAPES.map((e) => e.code));
@@ -415,7 +430,29 @@ export function lireLigne(row: LigneBrute): LigneChantier {
     finProche: row.fin_proche === true,
     nouveauDuMatin: row.nouveau_du_matin === true,
     notes: lireNotes(row.notes),
+    decisions: lireDecisions(row.decisions),
   };
+}
+
+/** Les décisions de la ligne ; une décision inconnue (« non_retenue » de l'ancien Tri) n'est pas une décision ici. */
+function lireDecisions(value: unknown): DecisionLigne[] {
+  if (value === null || value === undefined) return [];
+  if (!Array.isArray(value)) throw new Error("chantiers_page : décisions abîmées");
+  return value.flatMap((d: Record<string, unknown>) => {
+    if (d === null || typeof d !== "object") throw new Error("chantiers_page : décision abîmée");
+    if (d.decision !== "garder" && d.decision !== "ecarter" && d.decision !== "plus_tard") return [];
+    return [
+      {
+        entreprise: typeof d.entreprise === "string" ? d.entreprise : null,
+        decision: d.decision,
+        cochees: Array.isArray(d.cochees) ? d.cochees.filter((c): c is string => typeof c === "string") : [],
+        jusquAu: typeof d.jusqu_au === "string" ? d.jusqu_au : null,
+        auPermis: d.au_permis === true,
+        decideLe: typeof d.decide_le === "string" ? d.decide_le : null,
+        geste: typeof d.geste === "string" ? d.geste : null,
+      },
+    ];
+  });
 }
 
 /** Une note de 0 à 5 ; null si absente ; autre chose : erreur (jamais devinée). */
@@ -574,6 +611,8 @@ export type ChiffresDuJour = {
   finProche: number;
   nouveauxDuMatin: number;
   nouveauxDuMatinParNote: Record<NoteCle, number> | null;
+  /** Arrivés du matin pas encore notés (la somme avec nouveauxDuMatinParNote fait nouveauxDuMatin). */
+  nouveauxDuMatinSansNote: number;
   /** Le filtre de note appliqué à la lecture (null : tout). */
   noteMin: number | null;
   /** Instant de la collecte complète du matin, ou null. */
@@ -645,6 +684,7 @@ export function lireChiffres(json: unknown): ChiffresDuJour {
     finProche: entierOuZero(o.fin_proche, "fin_proche"),
     nouveauxDuMatin: entierOuZero(o.nouveaux_du_matin, "nouveaux_du_matin"),
     nouveauxDuMatinParNote: parNote(o.nouveaux_du_matin_par_note, "nouveaux_du_matin_par_note"),
+    nouveauxDuMatinSansNote: entierOuZero(o.nouveaux_du_matin_sans_note, "nouveaux_du_matin_sans_note"),
     noteMin: o.note_min === null || o.note_min === undefined ? null : entier(o.note_min, "note_min"),
     derniereCollecte: instantOuNul(o.derniere_collecte, "derniere_collecte"),
   };

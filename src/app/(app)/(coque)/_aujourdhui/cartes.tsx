@@ -150,7 +150,22 @@ export function CarteARendre({ jour, nombre, lignes, noms, className }: { jour: 
           href={l.projectId ? `/chantiers/${l.projectId}?depuis=accueil` : undefined}
         />
       ))}
+      <EtAutres nombre={nombre} montres={lignes.length} href="/chantiers?etape=garde" />
     </Carte>
+  );
+}
+
+/**
+ * Une carte qui montre moins de lignes que son nombre (lecture bornée à 500 lignes par liste) le dit, avec un lien vers la
+ * liste entière : jamais une carte coupée sans le dire.
+ */
+export function EtAutres({ nombre, montres, href, className }: { nombre: number; montres: number; href: string; className?: string }) {
+  const autres = nombre - montres;
+  if (autres <= 0) return null;
+  return (
+    <LienCarte href={href} className={className}>
+      {autres === 1 ? "Et 1 autre" : `Et ${autres} autres`}
+    </LienCarte>
   );
 }
 

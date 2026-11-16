@@ -3,7 +3,7 @@
 import { FileX, Hourglass, RotateCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Fragment, useState, useTransition } from "react";
-import { delaiCourt, ecartJours, jourMois, jourRelatif, lotsEnClair, motBlocage, titreAffiche } from "@/chantiers/aujourdhui";
+import { delaiCourt, ecartJours, jourDelaiOffre, jourMois, jourRelatif, lotsEnClair, motBlocage, titreAffiche } from "@/chantiers/aujourdhui";
 import { lignesDevis, nomDevis } from "@/chantiers/chantiers";
 import type { LigneChantier, NoteCle } from "@/chantiers/rail";
 import { Bouton } from "@/kit/bouton";
@@ -11,10 +11,11 @@ import { BoutonCarte, Carte, LienCarte } from "@/kit/carte";
 import { EtatVide } from "@/kit/etat-vide";
 import { Ligne } from "@/kit/ligne";
 import { LigneADecider } from "@/kit/ligne-a-decider";
-import { NoteChoisie, ResumeNotes } from "@/kit/notes";
+import { couperAuMot, NoteChoisie, ResumeNotes } from "@/kit/notes";
 import { SousTitreGroupe, Tuile } from "@/kit/tuile";
-import { ICONES_A_FAIRE, titreBloquees, type AFaire } from "./cartes";
+import { EtAutres, ICONES_A_FAIRE, titreBloquees, type AFaire } from "./cartes";
 import { useDecisions, type ListeDecidable } from "../../_decisions/decisions";
+import { notesADecider } from "../../_decisions/raison";
 
 // Parties de l'écran Aujourd'hui qui décident (✕ ✓, mise de côté, « Ne pas l'envoyer ») : les cartes du téléphone et les
 // colonnes de l'ordinateur. Les nombres viennent de chantiers_page (chiffres) ; les lignes, de la même lecture.
@@ -41,6 +42,12 @@ function echeanceDe(l: LigneChantier, jour: string): { texte: string; presse: bo
     default:
       return null;
   }
+}
+
+/** Le délai d'offre tombe dans les 7 jours (aujourd'hui compris). */
+function delaiProche(l: LigneChantier, jour: string) {
+  const ecart = ecartJours(jour, jourDelaiOffre(l));
+  return ecart !== null && ecart <= 7;
 }
 
 function Changer({ cle, lieu }: { cle: string; lieu: string }) {
@@ -113,14 +120,20 @@ export function LignesADecider({
         objetTexte
       );
     // La note de chaque entreprise (lot 13) : celle de l'entreprise choisie et sa raison ; avec « Toutes », les mieux notées.
-    const notes =
-      ligne.notes.length === 0 ? null : idChoisie ? <NoteChoisie note={ligne.notes.find((n) => n.entreprise === idChoisie) ?? null} /> : <ResumeNotes notes={ligne.notes} />;
+    // « Toutes » : seulement les entreprises encore à décider (celles que compte la note de la ligne) ; les autres se lisent
+    // sur la page du chantier.
+    const noteChoisie = idChoisie ? (ligne.notes.find((n) => n.entreprise === idChoisie) ?? null) : null;
+    const notes = ligne.notes.length === 0 ? null : idChoisie ? <NoteChoisie note={noteChoisie} /> : <ResumeNotes notes={notesADecider(ligne)} />;
+    // La raison de la note de l'entreprise choisie : sur toute la largeur, coupée entre deux mots (deux lignes au téléphone).
+    const precision = noteChoisie?.raison && enPlace?.decision !== "garde" ? couperAuMot(noteChoisie.raison) : null;
     const corps = (
       <LigneADecider
         lieu={lieu}
         canton={ligne.canton}
-        delai={delai ? { texte: delai, presse: avecDelai } : null}
+        // L'orangé seulement pour un délai proche (7 jours au plus), pas pour tout délai.
+        delai={delai ? { texte: delai, presse: avecDelai && delaiProche(ligne, jour) } : null}
         objet={objet}
+        precision={precision}
         entreprises={enPlace?.decision === "garde" ? (qui ? `Pour ${qui}` : null) : (notes ?? (qui || null))}
         href={ligne.projectId ? `/chantiers/${ligne.projectId}?depuis=${depuis}` : undefined}
         ecarter={{ label: `Écarter ${lieu}`, onClick: () => ecarter(ligne, index, liste) }}
@@ -163,13 +176,15 @@ export function CarteADecider({ jour, nombre, lignes, className }: { jour: strin
           {deplie ? "Voir moins" : caches === 1 ? "Voir l'autre" : `Voir les ${caches} autres`}
         </BoutonCarte>
       )}
+      {/* Dépliée (ou rien à déplier) : ceux que la lecture n'a pas rendus (500 au plus) se disent, avec la liste entière. */}
+      {(deplie || caches === 0) && <EtAutres nombre={nombre} montres={toutes.filter((v) => !v.enPlace).length} href="/chantiers?etape=nouveau" className="text-presse" />}
     </Carte>
   );
 }
 
 
 /** Carte « À trier » du téléphone (et de l'ordinateur moyen) : trois chantiers, « Voir les N autres », les chantiers à part. */
-export function CarteATrier({ jour, aTrier, lignes }: { jour: string; aTrier: number; lignes: LigneChantier[] }) {
+export function CarteATrier({ jour, aTrier, nouveau, lignes }: { jour: string; aTrier: number; nouveau: number; lignes: LigneChantier[] }) {
   const { affichees } = useDecisions();
   const vues = affichees(lignes, LIGNES_MONTREES, "trier");
   const montrees = vues.filter((v) => !v.enPlace).length;
@@ -182,14 +197,22 @@ export function CarteATrier({ jour, aTrier, lignes }: { jour: string; aTrier: nu
           titres par échéance se répéteraient dans une liste triée par note). */}
       <p className="px-[18px] pb-1 text-second text-encre-2">Les mieux notés d&apos;abord</p>
       <LignesADecider jour={jour} lignes={lignes} max={LIGNES_MONTREES} liste="trier" avecDelai />
-      {reste > 0 && <LienCarte href="/chantiers?etape=nouveau">{reste === 1 ? "Voir l'autre" : `Voir les ${reste} autres`}</LienCarte>}
+      {reste > 0 && <LienCarte href="/chantiers?etape=nouveau">{texteVoirNouveau(nouveau)}</LienCarte>}
       {aTrier === 0 && vues.length === 0 && <p className="px-[18px] pt-1 pb-2 text-courant text-encre-2">Tout est trié un par un.</p>}
     </Carte>
   );
 }
 
+/**
+ * Le lien vers Nouveau dit le nombre de la liste qu'il ouvre (tout Nouveau, appels d'offres à décider compris), jamais le reste
+ * de la carte : les deux nombres ne se contredisent plus.
+ */
+function texteVoirNouveau(nouveau: number) {
+  return `Voir tout Nouveau (${nouveau} avis)`;
+}
+
 /** Contenu de la colonne « Nouveaux » de l'ordinateur : trois chantiers à trier (comme au téléphone), puis les chantiers à part. */
-export function ColonneNouveaux({ jour, aTrier, detail, lignes }: { jour: string; aTrier: number; detail: string | null; lignes: LigneChantier[] }) {
+export function ColonneNouveaux({ jour, aTrier, nouveau, detail, lignes }: { jour: string; aTrier: number; nouveau: number; detail: string | null; lignes: LigneChantier[] }) {
   const { affichees } = useDecisions();
   const vues = affichees(lignes, LIGNES_MONTREES, "trier");
   const montrees = vues.filter((v) => !v.enPlace).length;
@@ -201,7 +224,7 @@ export function ColonneNouveaux({ jour, aTrier, detail, lignes }: { jour: string
       <LignesADecider jour={jour} lignes={lignes} max={LIGNES_MONTREES} liste="trier" avecDelai={false} surTuile />
       {reste > 0 && (
         <LienCarte href="/chantiers?etape=nouveau" className="min-h-12 justify-start px-1.5 text-[15px]">
-          {reste === 1 ? "Voir l'autre" : `Voir les ${reste} autres`}
+          {texteVoirNouveau(nouveau)}
         </LienCarte>
       )}
     </>

@@ -316,7 +316,7 @@ export function phraseDuMatin(d: DonneesPhrase): Phrase[] {
   }
 
   // Lot 13 : Nouveau se dit en notes (« 12 nouveaux avis notés 4 ou 5 ce matin, 545 en tout ») ; sans nombres par note, comme avant.
-  const enNotes = phraseNouveauEnNotes(c);
+  const enNotes = phraseNouveauEnNotes(nombresNouveau(c));
   if (enNotes) phrases.push(enNotes);
   else if (c.aTrier > 0) {
     const n = c.aTrier;
@@ -441,8 +441,6 @@ export type VueAujourdhui = {
   /** Chantiers à trier, dans l'ordre de la lecture (le plus pressé d'abord). */
   aTrier: LigneChantier[];
   parEtape: Record<Etape, LigneChantier[]>;
-  /** Toutes les lignes du rail sont dans la lecture (pas de page suivante). */
-  complete: boolean;
 };
 
 /** Range les lignes d'une lecture du rail ; une ligne peut être dans plusieurs listes (questions prêtes, lettre incomplète). */
@@ -459,7 +457,6 @@ export function rangerAujourdhui(page: Pick<PageChantiers, "lignes" | "suite">):
     enAttente: dans("en_attente_infos"),
     aTrier: dans("a_trier"),
     parEtape: Object.fromEntries(ETAPES.map((e) => [e.code, page.lignes.filter((l) => l.etape === e.code)])) as Record<Etape, LigneChantier[]>,
-    complete: !page.suite,
   };
 }
 
@@ -498,30 +495,56 @@ export const ETAPE_VIDE: Record<Etape, string> = {
 };
 
 /**
- * « Nouveau 72 : 4 appels d'offres à décider et 68 à trier. » (sans le début quand le nombre de l'étape est déjà affiché à
- * côté, colonne de l'ordinateur) ; null quand il n'y a qu'une sorte de Nouveau.
+ * Les nombres de Nouveau dont parle la phrase du matin, séparés de leur source (ChiffresDuJour aujourd'hui ; les nombres du
+ * matin du récapitulatif plus tard) : la phrase se rebranche sans être réécrite.
  */
+export type NombresNouveau = {
+  total: number;
+  parNote: Record<"5" | "4" | "3" | "2" | "1" | "0", number> | null;
+  sansNote: number;
+  matin: number;
+  matinParNote: Record<"5" | "4" | "3" | "2" | "1" | "0", number> | null;
+  matinSansNote: number;
+};
+
+export function nombresNouveau(
+  c: Pick<ChiffresDuJour, "etapes" | "nouveauParNote" | "nouveauSansNote" | "nouveauxDuMatin" | "nouveauxDuMatinParNote" | "nouveauxDuMatinSansNote">,
+): NombresNouveau {
+  return {
+    total: c.etapes.nouveau,
+    parNote: c.nouveauParNote,
+    sansNote: c.nouveauSansNote,
+    matin: c.nouveauxDuMatin,
+    matinParNote: c.nouveauxDuMatinParNote,
+    matinSansNote: c.nouveauxDuMatinSansNote,
+  };
+}
+
 /**
- * La phrase du matin sur Nouveau, en notes (lot 13) : les arrivés du matin notés 4 ou 5 et le total quand la collecte du matin
- * en a apporté ; sinon la répartition de Nouveau par note. null sans nombres par note (lecture d'avant le lot 13) ou si
- * Nouveau est vide.
+ * Nouveau en notes, pour la phrase du matin (lot 13). Les arrivés du matin d'abord : « 12 nouveaux avis notés 4 ou 5 ce matin,
+ * 545 en tout. » ; jamais « aucun noté 4 ou 5 » quand ils ne sont pas encore notés (« 15 nouveaux avis ce matin, pas encore
+ * notés ; 545 en tout. »). Sinon Nouveau par note, les pas encore notés à part ; jamais « Nouveau : . ». Fonction pure.
  */
-export function phraseNouveauEnNotes(c: Pick<ChiffresDuJour, "etapes" | "nouveauParNote" | "nouveauxDuMatin" | "nouveauxDuMatinParNote">): Phrase | null {
-  const par = c.nouveauParNote;
-  const total = c.etapes.nouveau;
-  if (!par || total === 0) return null;
-  if (c.nouveauxDuMatin > 0) {
-    const forts = c.nouveauxDuMatinParNote ? c.nouveauxDuMatinParNote["4"] + c.nouveauxDuMatinParNote["5"] : null;
-    if (forts !== null && forts > 0) {
+export function phraseNouveauEnNotes(n: NombresNouveau): Phrase | null {
+  if (!n.parNote || n.total === 0) return null;
+  if (n.matin > 0) {
+    const m = n.matin;
+    const avis = `${nombreDebut(m)} nouveau${m > 1 ? "x" : ""} avis`;
+    const forts = n.matinParNote ? n.matinParNote["4"] + n.matinParNote["5"] : 0;
+    const sans = Math.min(n.matinSansNote, m);
+    const notes = m - sans;
+    const pasEncore = sans === 0 ? "" : sans === m ? "pas encore notés" : `${sans} pas encore noté${sans > 1 ? "s" : ""}`;
+    if (forts > 0) {
       return [
         { texte: `${nombreDebut(forts)} nouveau${forts > 1 ? "x" : ""} avis noté${forts > 1 ? "s" : ""} 4 ou 5`, fort: true },
-        { texte: ` ce matin, ${total} en tout.` },
+        { texte: ` ce matin${sans > 0 ? ` (et ${pasEncore})` : ""}, ${n.total} en tout.` },
       ];
     }
-    const m = c.nouveauxDuMatin;
-    return [{ texte: `${nombreDebut(m)} nouveau${m > 1 ? "x" : ""} avis`, fort: true }, { texte: ` ce matin, aucun noté 4 ou 5 ; ${total} en tout.` }];
+    if (notes === 0) return [{ texte: avis, fort: true }, { texte: ` ce matin, ${m > 1 ? "pas encore notés" : "pas encore noté"} ; ${n.total} en tout.` }];
+    return [{ texte: avis, fort: true }, { texte: ` ce matin, aucun noté 4 ou 5${sans > 0 ? `, ${pasEncore}` : ""} ; ${n.total} en tout.` }];
   }
-  return [{ texte: "Nouveau : ", fort: false }, { texte: `${parNoteEnClair(par)}.`, fort: true }];
+  const enClair = parNoteEnClair(n.parNote, n.sansNote);
+  return enClair ? [{ texte: "Nouveau : ", fort: false }, { texte: `${enClair}.`, fort: true }] : null;
 }
 
 /** « 1 noté 5 », « 456 notés 5 ». */
@@ -529,14 +552,24 @@ export function notes(n: number, note: number) {
   return `${n} noté${n > 1 ? "s" : ""} ${note}`;
 }
 
-/** « 456 notés 5, 443 notés 4, 80 notés 3, 338 en dessous » (les notes absentes ne sont pas dites). */
-export function parNoteEnClair(par: Record<"5" | "4" | "3" | "2" | "1" | "0", number>) {
+/** « 456 notés 5, 443 notés 4, 80 notés 3, 338 en dessous, 12 pas encore notés » (les nombres nuls ne sont pas dits). */
+export function parNoteEnClair(par: Record<"5" | "4" | "3" | "2" | "1" | "0", number>, sansNote = 0) {
   const dessous = par["2"] + par["1"] + par["0"];
-  return [par["5"] ? notes(par["5"], 5) : null, par["4"] ? notes(par["4"], 4) : null, par["3"] ? notes(par["3"], 3) : null, dessous ? `${dessous} en dessous` : null]
+  return [
+    par["5"] ? notes(par["5"], 5) : null,
+    par["4"] ? notes(par["4"], 4) : null,
+    par["3"] ? notes(par["3"], 3) : null,
+    dessous ? `${dessous} en dessous` : null,
+    sansNote ? `${sansNote} pas encore noté${sansNote > 1 ? "s" : ""}` : null,
+  ]
     .filter(Boolean)
     .join(", ");
 }
 
+/**
+ * « Nouveau 72 : 4 appels d'offres à décider et 68 à trier. » (sans le début quand le nombre de l'étape est déjà affiché à
+ * côté, colonne de l'ordinateur) ; null quand il n'y a qu'une sorte de Nouveau.
+ */
 export function detailNouveau(c: Pick<ChiffresDuJour, "offresADecider" | "aTrier" | "etapes">, avecEtape = true): string | null {
   if (c.offresADecider === 0 || c.aTrier === 0) return null;
   const offres = `${c.offresADecider} appel${c.offresADecider > 1 ? "s" : ""} d'offres à décider`;

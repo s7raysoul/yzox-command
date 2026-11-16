@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import {
   AUTRES_LISTES,
   autresProposees,
+  nombreAutre,
   adresseDepuisAncienFiltre,
   ecartsEtapes,
   rangerChantiers,
@@ -37,8 +38,9 @@ import { LectureImpossible } from "../_aujourdhui/a-trier";
 import { NOUVEAU_DEVIS } from "../../_coque/navigation";
 import { bilanReprise, repriseDe, type Reprise } from "../../_decisions/reprise";
 import { lireLignesReprise } from "../../_decisions/reprise-lecture";
+import { LignesADecider } from "../_aujourdhui/a-trier";
 import { AutresListesTelephone, ColonneNouveau, LignesAutres, LignesSuivies, ListeNouveau, NombreEtape, RailChantiers, type SuiteNouveau } from "./listes";
-import { EnTeteNouveau, lienNouveau } from "./en-tete-nouveau";
+import { EnTeteNouveau, NOUVEAU_MAX } from "./en-tete-nouveau";
 
 export const metadata: Metadata = { title: "Chantiers" };
 
@@ -68,8 +70,6 @@ function departDemande(valeur: string | undefined) {
   return /^\d{1,5}$/.test(valeur ?? "") ? Number(valeur) : 0;
 }
 
-/** Nouveau : 50 avis d'abord, 50 de plus à chaque « Voir la suite », 500 au plus d'un coup (la base n'en rend pas plus). */
-const NOUVEAU_MAX = 500;
 
 
 const un = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
@@ -85,8 +85,8 @@ function nombreDemande(valeur: string | undefined) {
  * dessous, et les listes hors des étapes juste sous le rail (?liste=plus_tard…). Ordinateur large : les cinq étapes en
  * colonnes qui défilent chacune, avec les mêmes lignes.
  *
- * Une seule lecture par page, qui donne à la fois les nombres et les lignes : le rail entier (lireRail, comme Aujourd'hui, donc
- * les mêmes lignes dans le même ordre) pour les étapes ; la liste demandée (lireJusqua, ?n= lignes) pour une liste hors des
+ * Une lecture par liste (lot 13) : Nouveau par pages de 50 avec les nombres du jour, chaque étape de Gardé à Signé à part
+ * (300 lignes au plus) ; la liste demandée (lireJusqua, ?n= lignes) pour une liste hors des
  * étapes. Le nombre d'une étape est chiffres.etapes[étape], et sa liste les lignes du rail à cette étape : la base compte
  * exactement ces lignes-là. Avec une entreprise choisie en haut, la lecture ne vise qu'elle : nombres et listes la suivent.
  */
@@ -205,15 +205,14 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   const nomChoisi = idChoisi ? (entreprises.find((e) => e.id === idChoisi)?.court ?? null) : null;
   const nombres = ETAPES.map((e) => c.etapes[e.code]);
   const indexEtape = ETAPES.findIndex((e) => e.code === etape);
-  const autres = autresProposees(c.horsRail, autre);
+  const autres = autresProposees(c, autre);
   // Nouveau lu par pages (lot 13) : ce qui reste après les avis montrés, et l'adresse de la page suivante (50 de plus ; au-delà de
   // 500 d'un coup, la suite repart de la position atteinte).
   const nouveauLu = autre ? [] : lignesDe(page, "nouveau");
   const resteNouveau = autre ? 0 : Math.max(0, c.etapes.nouveau - depart - nouveauLu.length);
+  // L'adresse de la suite se calcule au moment du clic (fenetreSuivante) : elle tient compte des avis décidés entre-temps.
   const suiteNouveau: SuiteNouveau =
-    resteNouveau > 0
-      ? { href: n + PAR_PAGE > NOUVEAU_MAX ? lienNouveau({ note: noteMin, a: depart + n }, lien) : lienNouveau({ note: noteMin, a: depart, n: n + PAR_PAGE }, lien), reste: resteNouveau }
-      : null;
+    resteNouveau > 0 ? { depart, n: Math.min(n, NOUVEAU_MAX), cles: nouveauLu.map((l) => l.cle), note: noteMin, entreprise: lien, reste: resteNouveau } : null;
 
   return (
     // Une autre entreprise affichée : un état neuf (aucune ligne décidée d'avant ne reste tenue ni ne compte).
@@ -256,7 +255,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
           <EnTeteNouveau chiffres={lu?.sansFiltre ?? c} noteMin={noteMin} depart={depart} entreprise={lien} />
         )}
         {autre ? (
-          <ListeAutre liste={autre} jour={jour} page={page} nombre={c.horsRail[autre]} n={n} entreprise={lien} reprises={reprises} decisions={decisions} repriseIllisible={!lecturesReprise.lu} />
+          <ListeAutre liste={autre} jour={jour} page={page} nombre={nombreAutre(c, autre)} n={n} entreprise={lien} reprises={reprises} decisions={decisions} repriseIllisible={!lecturesReprise.lu} />
         ) : (
           <>
             <div className="flex flex-col gap-3.5 lg:max-w-[760px] lg:gap-5 xl:hidden">
@@ -485,6 +484,9 @@ function ListeAutre({
       )}
       {page.lignes.length === 0 ? (
         <p className="px-[18px] pt-1 pb-3 text-courant text-encre-2">{def.vide}</p>
+      ) : liste === "fin_proche" ? (
+        // Encore à trier : ✕ ✓ sur chaque ligne, comme dans Nouveau, le délai à droite.
+        <LignesADecider jour={jour} lignes={page.lignes} max="toutes" liste="trier" avecDelai depuis="chantiers:fin_proche" />
       ) : (
         <LignesAutres liste={liste} jour={jour} lignes={page.lignes} reprises={reprises} decisions={decisions} />
       )}

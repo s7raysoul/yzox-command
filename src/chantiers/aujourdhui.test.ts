@@ -32,6 +32,7 @@ import {
   texteDe,
   titreAffiche,
   type DonneesPhrase,
+  type NombresNouveau,
 } from "./aujourdhui";
 import type { ChiffresDuJour, LigneChantier, Liste } from "./rail";
 
@@ -60,6 +61,7 @@ const ZERO: ChiffresDuJour = {
   finProche: 0,
   nouveauxDuMatin: 0,
   nouveauxDuMatinParNote: null,
+  nouveauxDuMatinSansNote: 0,
   noteMin: null,
   derniereCollecte: null,
 };
@@ -314,6 +316,7 @@ function ligne(cle: string, listes: Liste[], extra: Partial<LigneChantier> = {})
     noteTri: null,
     finProche: false,
     nouveauDuMatin: false,
+    decisions: [],
     notes: [],
     ...extra,
   };
@@ -346,7 +349,6 @@ test("rangement : chaque liste est lue dans la ligne, à décider et à rendre s
   assert.deepEqual(vue.enAttente.map((l) => l.cle), ["c"]);
   assert.deepEqual(vue.devis.map((l) => l.cle), ["d"]);
   assert.deepEqual(vue.parEtape.nouveau.map((l) => l.cle), ["a", "b", "e"]);
-  assert.equal(vue.complete, true);
   const d = donneesPhrase(JOUR, { ...ZERO, offresARendre: 2, offresADecider: 1, offresGardeesARendre: 1, devisACompleter: 1, enAttenteInfos: 1 }, vue, {
     entreprise: "Carrelage",
   });
@@ -447,14 +449,27 @@ test("préposition devant un nom court : élidée devant une voyelle ou un h, m�
   assert.equal(deNom("Uniform"), "d'Uniform");
 });
 
-test("lot 13 : la phrase du matin parle en notes (les nouveaux du matin notés 4 ou 5, sinon Nouveau par note)", async () => {
-  const { phraseNouveauEnNotes, parNoteEnClair } = await import("./aujourdhui");
+test("lot 13 : la phrase du matin parle en notes ; les avis pas encore notés se disent à part, jamais « aucun noté 4 ou 5 »", async () => {
+  const { phraseNouveauEnNotes, parNoteEnClair, nombresNouveau } = await import("./aujourdhui");
   const par = { "5": 456, "4": 443, "3": 80, "2": 8, "1": 99, "0": 231 };
-  const etapes = { ...ZERO.etapes, nouveau: 1317 };
+  const zero = { "5": 0, "4": 0, "3": 0, "2": 0, "1": 0, "0": 0 };
+  const base: NombresNouveau = { total: 1317, parNote: par, sansNote: 0, matin: 0, matinParNote: null, matinSansNote: 0 };
+  const dire = (n: Partial<NombresNouveau>) => {
+    const p = phraseNouveauEnNotes({ ...base, ...n });
+    return p ? texteDe([p]) : null;
+  };
   assert.equal(parNoteEnClair(par), "456 notés 5, 443 notés 4, 80 notés 3, 338 en dessous");
-  assert.equal(parNoteEnClair({ ...par, "5": 1, "3": 0 }), "1 noté 5, 443 notés 4, 338 en dessous");
-  assert.equal(texteDe([phraseNouveauEnNotes({ etapes, nouveauParNote: par, nouveauxDuMatin: 0, nouveauxDuMatinParNote: null })!]), "Nouveau : 456 notés 5, 443 notés 4, 80 notés 3, 338 en dessous.");
+  assert.equal(parNoteEnClair({ ...par, "5": 1, "3": 0 }, 1), "1 noté 5, 443 notés 4, 338 en dessous, 1 pas encore noté");
+  assert.equal(dire({}), "Nouveau : 456 notés 5, 443 notés 4, 80 notés 3, 338 en dessous.");
+  assert.equal(dire({ parNote: zero, sansNote: 12, total: 12 }), "Nouveau : 12 pas encore notés.", "jamais « Nouveau : . »");
   const matin = { "5": 7, "4": 5, "3": 1, "2": 0, "1": 2, "0": 0 };
-  assert.equal(texteDe([phraseNouveauEnNotes({ etapes, nouveauParNote: par, nouveauxDuMatin: 15, nouveauxDuMatinParNote: matin })!]), "12 nouveaux avis notés 4 ou 5 ce matin, 1317 en tout.");
-  assert.equal(phraseNouveauEnNotes({ etapes: ZERO.etapes, nouveauParNote: par, nouveauxDuMatin: 0, nouveauxDuMatinParNote: null }), null);
+  assert.equal(dire({ matin: 15, matinParNote: matin }), "12 nouveaux avis notés 4 ou 5 ce matin, 1317 en tout.");
+  assert.equal(dire({ matin: 18, matinParNote: matin, matinSansNote: 3 }), "12 nouveaux avis notés 4 ou 5 ce matin (et 3 pas encore notés), 1317 en tout.");
+  assert.equal(dire({ matin: 15, matinParNote: zero, matinSansNote: 15 }), "15 nouveaux avis ce matin, pas encore notés ; 1317 en tout.");
+  assert.equal(dire({ matin: 5, matinParNote: { ...zero, "1": 3 }, matinSansNote: 2 }), "5 nouveaux avis ce matin, aucun noté 4 ou 5, 2 pas encore notés ; 1317 en tout.");
+  assert.equal(dire({ total: 0 }), null);
+  // La source d'aujourd'hui (ChiffresDuJour) passe par un adaptateur : la phrase ne la lit pas directement.
+  assert.deepEqual(nombresNouveau({ ...ZERO, etapes: { ...ZERO.etapes, nouveau: 3 }, nouveauSansNote: 3, nouveauParNote: zero }), {
+    total: 3, parNote: zero, sansNote: 3, matin: 0, matinParNote: null, matinSansNote: 0,
+  });
 });

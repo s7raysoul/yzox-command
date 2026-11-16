@@ -207,7 +207,12 @@ export function Decisions({
   const noms = useCallback((ids: readonly string[]) => listeNoms(nomsDe(ids)), [nomsDe]);
   const nomsLigne = useCallback((ids: readonly string[]) => listeCourte(nomsDe(ids), entrepriseChoisie), [nomsDe, entrepriseChoisie]);
   const connues = useMemo(() => new Set(parId.keys()), [parId]);
-  const cochees = useCallback((ligne: LigneChantier) => entreprisesDuGeste(ligne, connues, idEntrepriseChoisie), [connues, idEntrepriseChoisie]);
+  // « Garder » : en « Toutes » avec des notes (lot 13), les entreprises notées 4 ou 5 qui n'ont pas encore décidé ; le bouton de
+  // la page d'un chantier et le panneau nomment ainsi les mêmes. Sinon la règle de regle.ts.
+  const cochees = useCallback(
+    (ligne: LigneChantier) => (!idEntrepriseChoisie && ligne.notes.length > 0 ? proposeesPourGarder(ligne, connues) : entreprisesDuGeste(ligne, connues, idEntrepriseChoisie)),
+    [connues, idEntrepriseChoisie],
+  );
 
   const poser = useCallback((valeur: EnPlace) => setEnPlace((m) => new Map(m).set(valeur.ligne.cle, valeur)), []);
   /** Met à jour la ligne seulement si elle porte encore cette décision. */
@@ -404,14 +409,14 @@ export function Decisions({
       // « Toutes » (lot 13) : le panneau s'ouvre toujours, les entreprises notées 4 ou 5 cochées d'avance (aucune : rien n'est
       // coché, il demande pour qui) ; chacune y est écrite avec sa note. Une entreprise choisie : gardé pour elle seule.
       if (!idEntrepriseChoisie && ligne.notes.length > 0) {
-        return setAChanger({ mode: "garder", ligne, index, liste, coches: proposeesPourGarder(ligne, connues), avant: null });
+        return setAChanger({ mode: "garder", ligne, index, liste, coches: cochees(ligne), avant: null });
       }
       const ids = cochees(ligne);
       // Personne n'est coché d'office (cas rare) : on demande pour qui.
       if (ids.length === 0) return setAChanger({ mode: "garder", ligne, index, liste, coches: [], avant: null });
       garderPour(ligne, index, liste, ids);
     },
-    [appuiPermis, cochees, connues, garderPour, idEntrepriseChoisie],
+    [appuiPermis, cochees, garderPour, idEntrepriseChoisie],
   );
 
   const ecarter = useCallback<Contexte["ecarter"]>(
@@ -623,6 +628,13 @@ export function Decisions({
     });
   }
 
+  /** « Toutes » : les entreprises qui n'ont pas encore décidé, nommées quand certaines ont déjà décidé (sinon null : tout le groupe). */
+  function libresNommees(ligne: LigneChantier | undefined): string | null {
+    if (!ligne || entrepriseChoisie) return null;
+    const ids = entreprisesDuGeste(ligne, connues, null, "ecarter");
+    return ids.length < connues.size ? noms(ids) : null;
+  }
+
   function ecarterPour(raison: TriageReason) {
     if (!aEcarter?.ligne.projectId) return;
     const { ligne, index, liste } = aEcarter;
@@ -637,7 +649,7 @@ export function Decisions({
       index,
       decision: "ecarte",
       entreprises: ids,
-      texte: `${nomDe(ligne)} écarté ${pourMessage(entrepriseChoisie)}${court ? ` : ${court}` : ""}`,
+      texte: `${nomDe(ligne)} écarté ${pourMessage(entrepriseChoisie ?? libresNommees(ligne))}${court ? ` : ${court}` : ""}`,
       ecrire: () => discardProject(projectId, raison, null, ids),
       motsAttendus: ["Écarté"],
       geste: `Écarter ${nomDe(ligne)}`,
@@ -656,7 +668,7 @@ export function Decisions({
       index,
       decision: "plus_tard",
       entreprises: ids,
-      texte: `${nomDe(ligne)} : à revoir ${quand}, ${pourMessage(entrepriseChoisie)}`,
+      texte: `${nomDe(ligne)} : à revoir ${quand}, ${pourMessage(entrepriseChoisie ?? libresNommees(ligne))}`,
       ecrire: () => snoozeProject(projectId, choix, ids),
       motsAttendus: ["Plus tard"],
       geste: `Reporter ${nomDe(ligne)}`,
@@ -716,6 +728,9 @@ export function Decisions({
   // Le nom complet de l'entreprise choisie (« FS Sanitaire et Chauffage »), à défaut son nom court.
   const nomComplet = (id: string | null) => (id ? (parId.get(id)?.nom ?? parId.get(id)?.court ?? null) : null);
   const nomChoisi = nomComplet(idEntrepriseChoisie) ?? entrepriseChoisie;
+  const libres = libresNommees(l);
+  /** Pour qui vaut l'écart ou le report : l'entreprise choisie, celles qui n'ont pas encore décidé, ou tout le groupe. */
+  const pourQuiEcart = pourQui(entrepriseChoisie ? nomChoisi : libres ? `${libres} (les autres ont déjà décidé)` : null);
   // « Pour FS Sanitaire et Chauffage » ou « Pour tout le groupe » : la portée vraie du geste, en tête du panneau ; le titre du
   // chantier suit, sur deux lignes au plus.
   const titreEcarte = l ? titreAffiche(l) : null;
@@ -736,7 +751,7 @@ export function Decisions({
         intro={
           <>
             {/* Une seule phrase vraie : pour qui vaut l'écart (l'entreprise choisie seule, sinon tout le groupe). */}
-            <span className="block font-semibold text-encre">{pourQui(entrepriseChoisie ? nomChoisi : null)}</span>
+            <span className="block font-semibold text-encre">{pourQuiEcart}</span>
             {titreEcarte && <span className="line-clamp-2 block font-semibold text-encre">{titreEcarte}</span>}
             <span className="block">{`La raison aide à mieux trier les prochains.${avisPartage}`}</span>
           </>
@@ -760,7 +775,7 @@ export function Decisions({
         ouvert={Boolean(aEcarter && aEcarter.vue === "plus_tard")}
         onFermer={() => setAEcarter(null)}
         titre={l ? `Revoir ${nomDe(l)} quand ?` : "Revoir quand ?"}
-        intro={`${pourQui(entrepriseChoisie ? nomChoisi : null)} : il revient dans « À trier » ce jour-là.${avisPartage}`}
+        intro={`${pourQuiEcart} : il revient dans « À trier » ce jour-là.${avisPartage}`}
       >
         <div className="flex flex-col gap-1">
           {dates.map((d) => (

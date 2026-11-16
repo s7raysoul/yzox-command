@@ -1,5 +1,6 @@
 import { entreprisesCochees } from "@/chantiers/aujourdhui";
 import type { LigneChantier } from "@/chantiers/rail";
+import { sansDecision } from "./decision-entreprise";
 
 // La règle d'une décision (module pur) : pour qui vaut un « Garder », un « Écarter » ou un « Plus tard », et ce que l'écran en
 // dit. Les gestes d'Aujourd'hui, de la liste des chantiers et de la page d'un chantier passent tous par le module des
@@ -8,7 +9,8 @@ import type { LigneChantier } from "@/chantiers/rail";
 // Décision du patron (15.11.2026) : une décision vaut par entreprise.
 // - Une entreprise choisie en haut de l'écran : le geste vaut pour elle seule ; le chantier reste à trier pour les autres.
 // - « Toutes » : « Garder » vaut pour les entreprises cochées (celles que la base coche d'office, ou choisies dans
-//   « Changer ») ; « Écarter » et « Plus tard » valent pour tout le groupe (toutes les entreprises actives).
+//   « Changer ») ; « Écarter » et « Plus tard » valent pour tout le groupe (toutes les entreprises actives qui n'ont pas
+//   encore décidé : lot 13).
 
 export type Portee = "chantier" | "entreprise";
 
@@ -24,7 +26,7 @@ export type Geste = "garder" | "ecarter" | "plus_tard";
  * - « Toutes », « Écarter » ou « Plus tard » : tout le groupe.
  */
 export function entreprisesDuGeste(
-  ligne: Pick<LigneChantier, "entreprisesChantier">,
+  ligne: Pick<LigneChantier, "entreprisesChantier"> & Partial<Pick<LigneChantier, "decisions">>,
   connues: ReadonlySet<string>,
   entrepriseChoisie: string | null,
   geste: Geste = "garder",
@@ -40,7 +42,11 @@ export function entreprisesDuGeste(
     const nouvelles = cochees.filter((id) => ligne.entreprisesChantier.find((e) => e.id === id)?.decision !== "garder");
     return nouvelles.length > 0 ? nouvelles : cochees;
   }
-  return portee === "entreprise" ? [...connues] : cochees;
+  if (portee !== "entreprise") return cochees;
+  // Lot 13 : « Écarter » ou « Plus tard » en « Toutes » ne remplace pas la décision d'une entreprise qui a déjà décidé (un avis
+  // reste dans Nouveau tant qu'une seule n'a pas décidé) ; si toutes ont décidé (page d'un chantier), le geste vaut pour toutes.
+  const libres = sansDecision(ligne, [...connues]);
+  return libres.length > 0 ? libres : [...connues];
 }
 
 /**

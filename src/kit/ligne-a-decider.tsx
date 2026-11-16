@@ -21,6 +21,8 @@ export type LigneADeciderProps = {
   delai?: { texte: string; presse?: boolean } | null;
   /** Ce qui se fait (deux lignes au plus). */
   objet?: React.ReactNode;
+  /** Une précision sur toute la largeur, sous l'objet (la raison de la note de l'entreprise choisie), déjà coupée entre deux mots. */
+  precision?: React.ReactNode;
   /** Pour quelles entreprises (« Chauffage et Plâtrerie », « Menuiserie + 4 autres »). */
   entreprises?: React.ReactNode;
   href?: string;
@@ -44,6 +46,7 @@ export function LigneADecider({
   canton,
   delai,
   objet,
+  precision,
   entreprises,
   href,
   ecarter,
@@ -88,6 +91,7 @@ export function LigneADecider({
       </div>
       <div id={`${id}-d`}>
         {objet && <p className="mt-0.5 line-clamp-2 text-second text-encre-2">{objet}</p>}
+        {precision && <p className="mt-1 text-second text-encre">{precision}</p>}
       </div>
       {/* Une fois décidée, les entreprises gardent une largeur lisible : faute de place (colonne étroite, « Gardé » et
           « Changer »), l'état passe à la ligne au lieu d'écraser le nom en lettres empilées. */}
