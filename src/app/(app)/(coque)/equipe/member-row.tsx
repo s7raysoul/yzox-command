@@ -12,6 +12,7 @@ import { Pastille } from "@/kit/pastille";
 import { NAME_MAX, ROLES, type Role } from "@/team/rules";
 import { Avis } from "@/app/(app)/_outils/avis";
 import { initiales } from "@/app/(app)/_outils/textes";
+import { confirmationRole } from "./changement-role";
 import { removeMember, renameMember, updateMemberRole, type TeamState } from "./actions";
 
 export type MemberView = {
@@ -25,7 +26,7 @@ export type MemberView = {
   pending: boolean;
 };
 
-type Ecran = "choix" | "nom" | "retirer";
+type Ecran = "choix" | "nom" | "role" | "retirer";
 
 /**
  * Une personne de l'équipe (lot 7b) : une ligne (initiales, nom, e-mail, rôle ou invitation en attente). Elle s'ouvre sur un
@@ -42,6 +43,7 @@ export function MemberRow({ member, isSelf, canManage }: { member: MemberView; i
   const peutRenommer = canManage || isSelf;
   const peutOuvrir = peutRenommer;
   const autreRole: Role = member.role === "admin" ? "membre" : "admin";
+  const confirmation = confirmationRole({ nom: member.name, vers: autreRole, soiMeme: isSelf });
 
   function ouvrir() {
     setEcran("choix");
@@ -101,7 +103,7 @@ export function MemberRow({ member, isSelf, canManage }: { member: MemberView; i
                   titre={autreRole === "admin" ? "Faire administrateur" : "Repasser en membre"}
                   detail={autreRole === "admin" ? "Gère l'équipe et les réglages" : "Garde tout le travail de tous les jours"}
                   disabled={enCours}
-                  onClick={() => lancer(() => updateMemberRole(member.id, autreRole))}
+                  onClick={() => setEcran("role")}
                 />
               )}
               {canManage && !isSelf && <Option icone={UserMinus} titre="Retirer de l'équipe" detail="La personne ne pourra plus se connecter" onClick={() => setEcran("retirer")} />}
@@ -121,6 +123,19 @@ export function MemberRow({ member, isSelf, canManage }: { member: MemberView; i
                 {enCours ? "Enregistrement…" : "Enregistrer le nom"}
               </Bouton>
             </form>
+          )}
+          {ecran === "role" && (
+            // Un changement de rôle se confirme toujours ; pour soi-même, la phrase dit qu'on perd ses droits tout de suite.
+            <div className="space-y-4">
+              <p className="text-courant font-bold">{confirmation.titre}</p>
+              <Avis ton={isSelf ? "attention" : "neutre"}>{confirmation.phrase}</Avis>
+              <Bouton variante={isSelf ? "encre" : "principal"} large icone={autreRole === "admin" ? ShieldCheck : User} enCours={enCours} onClick={() => lancer(() => updateMemberRole(member.id, autreRole))}>
+                {confirmation.bouton}
+              </Bouton>
+              <Bouton variante="secondaire" large disabled={enCours} onClick={() => setEcran("choix")}>
+                Garder le rôle actuel
+              </Bouton>
+            </div>
           )}
           {ecran === "retirer" && (
             <div className="space-y-4">
