@@ -13,6 +13,11 @@ import { etatAttestation } from "@/offres/bordereau";
 import { ModifierCarte } from "./modifier";
 import { AjouterReference } from "@/app/(app)/_offre/ajouter-reference";
 import { nomRetour, retourSur } from "@/lettres/retour";
+import { variablesDesHotes } from "@/lib/hotes";
+import { EXEMPLE_DOMAINE } from "@/quotes/domaine";
+import { lireAdresseDesDevis } from "@/app/(app)/_adresse-devis/actions";
+import { BlocAdresseDevis } from "@/app/(app)/_adresse-devis/bloc-adresse-devis";
+import { cibleNetlify } from "@/app/(app)/_adresse-devis/cible-netlify";
 
 // La carte de l'entreprise avec ses attestations (lot 4, capture 27) : ses coordonnées (qui signent ses lettres), ses
 // attestations déposées une fois (attestations_de à aujourd'hui : prête, à renouveler, manque ; « Déposer », « Remplacer »,
@@ -26,10 +31,12 @@ export default async function CarteEntreprisePage({ params, searchParams }: { pa
   const chemin = retourSur(recherche.retour);
   if (!UUID_RE.test(id)) notFound();
   const { supabase } = await requireUser();
-  const [carte, { data: attestations }, { data: references }] = await Promise.all([
+  const [carte, { data: attestations }, { data: references }, adresseDevis] = await Promise.all([
     lireCarte(id),
     supabase.rpc("attestations_de", { p_entreprise: id }),
     supabase.from("company_references").select("id, objet, maitre_ouvrage, lieu, annee, volume").eq("company_id", id).order("ordre").order("annee", { ascending: false }).limit(50),
+    // Lot 10 : l'adresse des devis de l'entreprise (bloc ajouté à la carte, _adresse-devis/).
+    lireAdresseDesDevis(id),
   ]);
   if ("error" in carte) notFound();
   const v = carte.valeurs;
@@ -82,6 +89,13 @@ export default async function CarteEntreprisePage({ params, searchParams }: { pa
             {`La page ${deNom(carte.court)}`}
           </Link>
         </Carte>
+        <BlocAdresseDevis
+          companyId={id}
+          adresse={adresseDevis.adresse ?? null}
+          erreurDeLecture={adresseDevis.adresse ? null : (adresseDevis.error ?? null)}
+          exemple={EXEMPLE_DOMAINE}
+          cibleNetlify={cibleNetlify(variablesDesHotes())}
+        />
       </div>
     </>
   );
