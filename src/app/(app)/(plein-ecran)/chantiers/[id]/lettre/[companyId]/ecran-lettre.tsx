@@ -162,6 +162,17 @@ function EcranOuvert({ d }: { d: Lettre }) {
   }
 
   const premierTrou = d.trous[0] ?? null;
+  // Un passage complété, il en reste : le suivant s'ouvre de lui-même dès que la page relue arrive (une réponse, puis Entrée,
+  // passage après passage).
+  const [enchainer, setEnchainer] = useState(false);
+  const [trousVus, setTrousVus] = useState(d.trous);
+  if (trousVus !== d.trous) {
+    setTrousVus(d.trous);
+    if (enchainer) {
+      setEnchainer(false);
+      if (d.trous[0]) setTrou(d.trous[0]);
+    }
+  }
 
   function noterPartie() {
     startTransition(async () => {
@@ -338,10 +349,10 @@ function EcranOuvert({ d }: { d: Lettre }) {
 
   return (
     <>
-      <EnTeteSousPage retour={d.retour} titre="La lettre" action={<BoutonRond icone={Ellipsis} label="Plus : modifier le texte, Word" variante="flottant" onClick={() => setPlus(true)} />} />
       {/* Sur ordinateur, la page sort de la colonne de lecture (760 px) : la lettre à gauche, comme une page, et à droite ce qui
           la fait partir, avec le bouton en haut. */}
       <div className="lg:relative lg:left-1/2 lg:w-[min(1180px,calc(100vw-var(--menu-largeur,0px)-56px))] lg:-translate-x-1/2">
+        <EnTeteSousPage retour={d.retour} titre="La lettre" action={<BoutonRond icone={Ellipsis} label="Plus : modifier le texte, Word" variante="flottant" onClick={() => setPlus(true)} />} />
         <Titre d={d} />
         <div className="lg:mt-4 lg:grid lg:grid-cols-[minmax(0,1fr)_400px] lg:items-start lg:gap-7 lg:px-3">
           <div className="min-w-0 lg:order-1">
@@ -388,9 +399,10 @@ function EcranOuvert({ d }: { d: Lettre }) {
         valeursFiche={d.valeursFiche}
         entreprise={d.entreprise.court}
         onFermer={() => setTrou(null)}
-        onFait={(texte) => {
+        onFait={(texte, restants) => {
           setTrou(null);
           montrer(texte);
+          setEnchainer(restants > 0);
           router.refresh();
         }}
       />
@@ -635,7 +647,7 @@ function PanneauTrou({
   valeursFiche: Lettre["valeursFiche"];
   entreprise: string;
   onFermer: () => void;
-  onFait: (texte: string) => void;
+  onFait: (texte: string, restants: number) => void;
 }) {
   const [valeur, setValeur] = useState("");
   const [erreur, setErreur] = useState<string | null>(null);
@@ -668,7 +680,8 @@ function PanneauTrou({
         setErreur(r.error);
         return;
       }
-      onFait(retirer ? "Passage retiré de la lettre." : r.restants === 0 ? "Mis dans la lettre : il ne reste rien à compléter." : "Mis dans la lettre.");
+      const restants = r.restants ?? 0;
+      onFait(retirer ? "Passage retiré de la lettre." : restants === 0 ? "Mis dans la lettre : il ne reste rien à compléter." : `Mis dans la lettre. Encore ${restants} à compléter.`, restants);
     });
   }
 
