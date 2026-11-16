@@ -63,6 +63,9 @@ const SIGNES_POSITIFS: Partial<Record<ChampLettre, RegExp[]>> = {
     // Au présent seulement (« nous étions basés à » dit une ancienne adresse).
     /(?:^|[,;:]\s*)(?:nous(?: sommes)?|notre (?:entreprise|societe|maison)(?:\s*,)?(?: est)?)\s+(?:basee?s?|etablie?s?|installee?s?)\s+a\s*$/,
     /^(?:nous sommes\s+)?\[…\]\s*,\s*(?:une |l')?entreprise\b[^,.[\]]{0,40}\s(?:basee?s?|etablie?s?|installee?s?)\s+a\s*$/,
+    // « Entreprise de carrelage basée à » en tout début de phrase, sans article ni autre nom avant (« L'entreprise générale
+    // basée à », « Votre entreprise basée à », « Une entreprise concurrente basée à » : non).
+    /^(?:entreprise|societe|pme)\b[^,.[\]]{0,40}?\s(?:basee?s?|etablie?s?|installee?s?)\s+a\s*$/,
     /(?:^|[,;:]\s*)notre (?:siege|atelier|depot)(?: est| se trouve)? a\s*$/,
     /(?:^|[,;:]\s*)nos (?:bureaux|ateliers)(?: sont| se trouvent)? a\s*$/,
   ],

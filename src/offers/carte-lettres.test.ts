@@ -409,3 +409,9 @@ test("carte complète et lettre au format réel de l'IA (« [Nom du signataire] 
 });
 
 const crochetsDe = (t: string) => [...t.matchAll(new RegExp(PLACEHOLDER_RE.source, PLACEHOLDER_RE.flags))].map((m) => m[0]);
+
+test("« Entreprise de carrelage basée à » en tête de phrase : la localité de l'entreprise ; avec un article ou un autre nom avant : non", () => {
+  const t = (avant: string) => champCarteDuTrou({ champ_fiche: "localite", zone: "corps" }, avant);
+  for (const avant of ["Madame, Monsieur,\n\nEntreprise de carrelage basée à ", "Merci. Société de construction établie à ", "PME de carrelage installée à ", "Entreprise basée à "]) assert.equal(t(avant), "localite", avant);
+  for (const avant of ["L'entreprise générale basée à ", "Votre entreprise basée à ", "Une entreprise concurrente basée à ", "La société mère, basée à ", "Merci à l'entreprise de carrelage basée à "]) assert.equal(t(avant), null, avant);
+});
