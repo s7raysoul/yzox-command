@@ -14,9 +14,9 @@ import type { Repris } from "@/offers/carte-lettres";
 // fois. L'en-tête de lettre se construit pendant qu'on tape (il reste en haut du panneau) ; « Enregistrer » écrit la carte par
 // enregistrerCarteEntreprise (qui la reporte aussi dans les lettres en préparation) ; « Plus tard » ferme sans rien perdre.
 // Jamais « les mêmes pour toutes mes entreprises » : le patron ne l'a pas demandé (option écartée, 16.11.2026).
-// Étape 4 (G4) : d'abord les quatre champs qui signent un e-mail (téléphone, e-mail, qui signe, fonction) ; la raison sociale
-// et l'adresse, qui ne servent qu'à l'en-tête d'une lettre postale, sont repliées sous « Pour les lettres par la poste »
-// (ouvertes d'office pour une lettre par la poste).
+// Étapes 4 et 5 (G4) : d'abord les cinq champs qui signent une lettre et la rendent complète (téléphone, e-mail, qui signe,
+// fonction, numéro postal et localité) ; la raison sociale et la rue, qui ne servent qu'à l'en-tête d'une lettre postale, sont
+// repliées sous « Pour les lettres par la poste » (ouvertes d'office pour une lettre par la poste).
 
 type Champ = { cle: ChampCarte; label: string; exemple: string; type?: string; aide?: string; auto?: string };
 
@@ -25,15 +25,15 @@ const CHAMPS_EMAIL: readonly Champ[] = [
   { cle: "email", label: "E-mail de l'entreprise", exemple: "contact@…", type: "email", aide: "Les réponses y arriveront.", auto: "email" },
   { cle: "signatory_name", label: "Qui signe", exemple: "Prénom Nom", auto: "name" },
   { cle: "signatory_role", label: "Fonction", exemple: "Associé-gérant", auto: "organization-title" },
+  { cle: "npa_localite", label: "Numéro postal et localité", exemple: "1700 Fribourg", aide: "D'où vous travaillez : il se dit dans les lettres.", auto: "postal-code" },
 ];
 
 const CHAMPS_POSTE: readonly Champ[] = [
   { cle: "legal_name", label: "Raison sociale", exemple: "Nom exact de l'entreprise", aide: "Le nom exact de l'entreprise, avec « Sàrl » ou « SA ».", auto: "organization" },
   { cle: "address", label: "Rue et numéro", exemple: "Rue et numéro", auto: "address-line1" },
-  { cle: "npa_localite", label: "Numéro postal et localité", exemple: "1700 Fribourg", auto: "postal-code" },
 ];
 
-/** Les champs de la carte montrés d'abord (ceux qui signent un e-mail). */
+/** Les champs de la carte montrés d'abord (ceux qui signent une lettre et la rendent complète). */
 export const CHAMPS_CARTE_EMAIL: readonly ChampCarte[] = CHAMPS_EMAIL.map((c) => c.cle);
 
 const CHAMP_CLASSE =
@@ -47,7 +47,7 @@ function EnTete({ v, nom, poste }: { v: Record<ChampCarte, string>; nom: string;
       <p className="text-courant font-bold text-encre">{v.legal_name.trim() || nom}</p>
       {/* L'adresse ne se montre que si elle est là, ou pour une lettre par la poste (où elle compte). */}
       {(poste || v.address.trim()) && <p>{v.address.trim() || vide("Rue et numéro")}</p>}
-      {(poste || v.npa_localite.trim()) && <p>{v.npa_localite.trim() || vide("Numéro postal et localité")}</p>}
+      <p>{v.npa_localite.trim() || vide("Numéro postal et localité")}</p>
       <p>{v.phone.trim() ? `Tél. ${v.phone.trim()}` : vide("Téléphone")}</p>
       <p>{v.email.trim() || vide("E-mail")}</p>
       <p className="mt-2 border-t border-filet pt-2">{[v.signatory_name.trim(), v.signatory_role.trim()].filter(Boolean).join(", ") || vide("Qui signe, et sa fonction")}</p>
@@ -154,7 +154,7 @@ export function PanneauCarte({
             <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 rounded-[14px] px-1 text-courant font-bold text-encre hover:bg-carte-2/60 [&::-webkit-details-marker]:hidden">
               <span className="min-w-0 flex-1">
                 Pour les lettres par la poste
-                <span className="block text-second font-normal text-encre-2">Raison sociale et adresse, pour l&apos;en-tête</span>
+                <span className="block text-second font-normal text-encre-2">Raison sociale et rue, pour l&apos;en-tête</span>
               </span>
               <ChevronDown aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2 transition-transform group-open/poste:rotate-180 motion-reduce:transition-none" />
             </summary>
