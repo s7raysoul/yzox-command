@@ -52,15 +52,18 @@ insert into public.offer_drafts (id, project_id, company_id, kind, status, chann
    '{"cover_letter": "[Essai]"}', null, null, null, null, now() - interval '1 day'),
   ('00000000-0000-4000-8000-0000000af133', '00000000-0000-4000-8000-00000000a133', '00000000-0000-4000-8000-00000000a1a0', 'offre', 'brouillon', null, null, null,
    '{"cover_letter": "[Essai]"}', null, null, null, null, now() - interval '1 day');
-insert into public.dossier_series (id, project_id, path, name, empreinte, taille, format, lisible, remplissable, choisie, deposee_le) values
+insert into public.dossier_series (id, project_id, path, name, empreinte, taille, format, lisible, remplissable, deposee_le) values
   ('00000000-0000-4000-8000-0000000ad131', '00000000-0000-4000-8000-00000000a131', 'dossier-series/00000000-0000-4000-8000-00000000a131/x/[Essai].xlsx',
-   '[Essai].xlsx', repeat('b', 64), 1, 'xlsx', true, true, true, now()),
+   '[Essai].xlsx', repeat('b', 64), 1, 'xlsx', true, true, now()),
   ('00000000-0000-4000-8000-0000000ad132', '00000000-0000-4000-8000-00000000a131', 'dossier-series/00000000-0000-4000-8000-00000000a131/y/[Essai] 2.xlsx',
-   '[Essai] 2.xlsx', repeat('c', 64), 1, 'xlsx', true, true, false, now()),
+   '[Essai] 2.xlsx', repeat('c', 64), 1, 'xlsx', true, true, now()),
   ('00000000-0000-4000-8000-0000000ad232', '00000000-0000-4000-8000-00000000a132', 'dossier-series/00000000-0000-4000-8000-00000000a132/x/[Essai].xlsx',
-   '[Essai].xlsx', repeat('d', 64), 1, 'xlsx', true, true, false, now() - interval '200 days'),
+   '[Essai].xlsx', repeat('d', 64), 1, 'xlsx', true, true, now() - interval '200 days'),
   ('00000000-0000-4000-8000-0000000ad233', '00000000-0000-4000-8000-00000000a133', 'dossier-series/00000000-0000-4000-8000-00000000a133/x/[Essai].xlsx',
-   '[Essai].xlsx', repeat('e', 64), 1, 'xlsx', true, true, true, now() - interval '200 days');
+   '[Essai].xlsx', repeat('e', 64), 1, 'xlsx', true, true, now() - interval '200 days');
+insert into public.dossier_series_choix (project_id, company_id, serie_id) values
+  ('00000000-0000-4000-8000-00000000a131', '00000000-0000-4000-8000-00000000a1a0', '00000000-0000-4000-8000-0000000ad131'),
+  ('00000000-0000-4000-8000-00000000a133', '00000000-0000-4000-8000-00000000a1a0', '00000000-0000-4000-8000-0000000ad233');
 insert into public.estimates (id, project_id, company_id, status, file_name, positions, serie_id, source_empreinte, lecture, source) values
   ('00000000-0000-4000-8000-0000000ae131', '00000000-0000-4000-8000-00000000a131', '00000000-0000-4000-8000-00000000a1a0', 'done', '[Essai].xlsx', '[]',
    '00000000-0000-4000-8000-0000000ad131', repeat('b', 64), '{"version": 1}', 'dossier');

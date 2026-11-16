@@ -73,7 +73,8 @@ end;
 $$;
 -- Le patron garde l'ancienne (choisie) : chiffré ; il choisit la nouvelle : à relancer.
 reset role;
-update public.dossier_series set choisie = true where id = '00000000-0000-4000-8000-0000000cd101';
+insert into public.dossier_series_choix (project_id, company_id, serie_id)
+values ('00000000-0000-4000-8000-00000000c101', '00000000-0000-4000-8000-00000000c1a0', '00000000-0000-4000-8000-0000000cd101');
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"e5ab0000-0000-4000-8000-00000000fb01","role":"authenticated"}', true) \g /dev/null
 do $$
@@ -83,8 +84,8 @@ begin
 end;
 $$;
 reset role;
-update public.dossier_series set choisie = false where id = '00000000-0000-4000-8000-0000000cd101';
-update public.dossier_series set choisie = true where id = '00000000-0000-4000-8000-0000000cd102';
+update public.dossier_series_choix set serie_id = '00000000-0000-4000-8000-0000000cd102', choisie_le = now()
+where project_id = '00000000-0000-4000-8000-00000000c101' and company_id = '00000000-0000-4000-8000-00000000c1a0';
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"e5ab0000-0000-4000-8000-00000000fb01","role":"authenticated"}', true) \g /dev/null
 do $$
