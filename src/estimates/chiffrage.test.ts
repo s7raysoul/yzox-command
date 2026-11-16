@@ -253,17 +253,40 @@ test("S4 : après un échec, « Relancer le chiffrage » (un geste du patron) re
   assert.equal((await chiffrerLesOffres(admin, P, lancer, Date.now(), { geste: true })).lances, 0);
 });
 
-test("aucune entreprise sans bibliothèque de prix n'est chiffrée, ni tout seul ni par un geste ; le refus le dit", async () => {
-  const { admin, tables } = await monde({ estimates: [] });
+test("tour 13, 1 : sans liste de prix, le chiffrage lit le fichier sans aucun appel à l'IA ; tous les postes sans prix ; l'aperçu, la confirmation et le remplissage suivent", async () => {
+  const { SANS_LISTE_DE_PRIX } = await import("./reservation");
+  const { applyPrices } = await import("./positions");
+  const { apercuBordereau, previsionDe } = await import("./apercu");
+  const { remplirBordereau } = await import("./remplir");
+  const { confirmerTout } = await import("./bordereau-essai");
+  const { client, admin, tables } = await monde({ estimates: [] });
   tables.price_items = [];
+  let appels = 0;
+  const jamais = (async () => {
+    appels++;
+    throw new Error("l'IA ne doit jamais être appelée");
+  }) as unknown as typeof matchPositions;
+  const r = await runEstimate(admin, { projectId: P, companyId: C, serieId: "s1" }, null, { rapprocher: jamais });
+  assert.equal(appels, 0, "aucun appel à l'IA");
+  assert.equal((r as { sansListeDePrix?: boolean }).sansListeDePrix, true);
+  const e = tables.estimates[0] as { status: string; error: string | null; model: string | null; positions: EstimatePosition[]; lecture: never };
+  assert.deepEqual([e.status, e.error, e.model], ["done", null, null]);
+  assert.ok(e.positions.length > 0 && e.positions.every((p) => p.unit_price === null && p.confidence === null), "tous sans prix");
+  assert.equal((tables.price_items ?? []).length, 0, "price_items jamais écrit");
+  // La phrase de l'écran.
+  assert.equal(SANS_LISTE_DE_PRIX, "Aucune liste de prix pour cette entreprise : tapez vos prix dans l'offre.");
+  // La suite : l'aperçu, puis les prix tapés par le patron, la confirmation et le remplissage, comme d'habitude.
+  const fichier = client.fichiers["dossier-series/p1/u/serie.xlsx"];
+  const apercu = apercuBordereau(e.lecture, e.positions);
+  const blanc = remplirBordereau({ fichier, nom: "s.xlsx", postes: e.positions, lecture: e.lecture, confirmation: null, aBlanc: true });
+  assert.ok(previsionDe(apercu, blanc).feuilles.every((f) => f.recevront === 0), "avant les prix tapés : rien ne sera écrit");
+  const tapes = applyPrices(e.positions, new Map(e.positions.map((_, i) => [i, 40 + i] as [number, number]))).positions;
+  const rempli = remplirBordereau({ fichier, nom: "s.xlsx", postes: tapes, lecture: e.lecture, confirmation: confirmerTout(apercuBordereau(e.lecture, tapes), e.lecture) });
+  assert.ok(rempli.fichier && rempli.mis.length > 0, "les prix tapés sont écrits dans le bordereau");
+  // Relancer le chiffrage passe aussi (aucun refus « bibliothèque vide »).
   const lances: Ligne[] = [];
-  const lancer = async (p: Ligne) => void lances.push(p);
-  assert.equal((await chiffrerLesOffres(admin, P, lancer)).lances, 0);
-  assert.equal((await chiffrerLesOffres(admin, P, lancer, Date.now(), { geste: true })).lances, 0);
-  assert.deepEqual(await relancerUnChiffrage(admin, admin, { projectId: P, companyId: C, lancer }), {
-    error: "Bibliothèque de prix vide : ajoutez d'abord les prix de l'entreprise (fiche de l'entreprise).",
-  });
-  assert.deepEqual([lances.length, tables.estimates.length], [0, 0], "rien de lancé, rien de réservé");
+  Object.assign(tables.estimates[0], { error: "Échec." });
+  assert.deepEqual(await relancerUnChiffrage(admin, admin, { projectId: P, companyId: C, lancer: async (p: Ligne) => void lances.push(p) }), { message: "Le chiffrage est relancé." });
 });
 
 test("nettoyage du matin : les fichiers de séries qu'aucune ligne ne nomme sont retirés du stockage, les autres restent", async () => {
@@ -309,20 +332,6 @@ test("M-3 : deux séries sans choix se disent ; une lecture ratée n'est jamais 
   assert.deepEqual(await relancerUnChiffrage(deux.admin, deux.admin, { projectId: P, companyId: C, lancer }), {
     error: "Deux séries de prix dans le dossier : choisissez d'abord laquelle chiffrer.",
   });
-  // La bibliothèque de prix ne se lit pas : « lecture impossible », pas « bibliothèque vide ».
-  const rate = await monde();
-  const de = rate.client.from.bind(rate.client);
-  const enPanneDe = (table: string) =>
-    Object.assign(rate.client, {
-      from: (t: string) => {
-        const b = de(t);
-        if (t !== table) return b;
-        const erreur = { data: null, count: null, error: { code: "57014", message: "délai" } };
-        return { ...b, select: () => ({ eq: () => Promise.resolve(erreur), then: (r: (x: unknown) => unknown) => Promise.resolve(erreur).then(r) }) };
-      },
-    });
-  enPanneDe("price_items");
-  assert.deepEqual(await relancerUnChiffrage(rate.admin, rate.admin, { projectId: P, companyId: C, lancer }), { error: LECTURE_IMPOSSIBLE });
   // Les offres du chantier ne se lisent pas : « lecture impossible », pas « plus en préparation ».
   const offres = await monde();
   const de2 = offres.client.from.bind(offres.client);

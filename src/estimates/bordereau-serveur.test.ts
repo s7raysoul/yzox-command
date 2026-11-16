@@ -270,6 +270,7 @@ test("S-3 : après un échec sur une autre série choisie, l'aperçu et le compt
     serieChiffree: { id: "s1", nom: "Série (Essai).xlsx", deposeeLe: "2026-11-16T08:00:00.000Z", chiffreeLe: (estimate.lecture as { lue_le: string }).lue_le },
     serieRetenue: { id: "s1", nom: "Série (Essai).xlsx" },
     autreSerie: null,
+    sansListeDePrix: null,
   });
   assert.equal((await reponseDuBordereau({ connecte: true, supabase: client, admin: client, estimateId: ID, lu: jetonLu(estimate) })).status, 200);
   // Le patron choisit une nouvelle série ; son chiffrage échoue : l'ancien reste « terminé », avec le message de l'échec.
@@ -398,4 +399,24 @@ test("point 2 : un bordereau chiffré avant la détection élargie est prévenu 
   // Le oui donné en voyant la ligne : le fichier part.
   assert.deepEqual(await confirmerUneFeuille(client, ID, { rang: 1, reponse: "oui", empreinteVue: a.apercu.empreinte, par: "u1", admin: client }), { reste: [] });
   assert.equal((await reponseDuBordereau({ connecte: true, supabase: client, admin: client, estimateId: ID, lu: jetonLu(estimate) })).status, 200);
+});
+
+test("tour 13, 1 : l'aperçu dit qu'une entreprise n'a aucune liste de prix (la phrase pour l'écran)", async () => {
+  const { SANS_LISTE_DE_PRIX } = await import("./reservation");
+  const { clientEssai } = await import("./client-essai");
+  const { estimate, fichier } = await monde();
+  const tables: Record<string, Ligne[]> = {
+    estimates: [{ ...estimate, id: ID }],
+    offer_drafts: [{ project_id: "p1", company_id: "c1", kind: "offre", depose_le: null }],
+    dossier_series: [{ id: "s1", project_id: "p1", path: "dossier-series/p1/u/serie.xlsx", name: "Série (Essai).xlsx", lisible: true, deposee_le: "2026-11-16T08:00:00.000Z" }],
+    price_items: [],
+  };
+  const c = clientEssai(tables, { "dossier-series/p1/u/serie.xlsx": fichier }) as never;
+  const a = await apercuDuChiffrage(c, c, ID);
+  assert.ok(!("error" in a));
+  assert.equal(a.chiffrage.sansListeDePrix, SANS_LISTE_DE_PRIX);
+  tables.price_items = [{ id: "i1", company_id: "c1" }];
+  const b = await apercuDuChiffrage(c, c, ID);
+  assert.ok(!("error" in b));
+  assert.equal(b.chiffrage.sansListeDePrix, null);
 });

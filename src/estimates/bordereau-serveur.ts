@@ -21,7 +21,7 @@ import { lectureDuChiffrage, type EstimatePosition, type LectureBordereau } from
 import { lireBordereau } from "./lecture";
 import { remplirBordereau, type BordereauRempli } from "./remplir";
 import { OFFRE_DEPOSEE_CHIFFRAGE, offreDeposee } from "./run";
-import { dateDuChiffrageReussi, etatDuChiffrage, lireDelaiDuChiffrage, texteDuDernierEchec, type EtatDuChiffrage } from "./reservation";
+import { SANS_LISTE_DE_PRIX, dateDuChiffrageReussi, etatDuChiffrage, lireDelaiDuChiffrage, texteDuDernierEchec, type EtatDuChiffrage } from "./reservation";
 import { LECTURE_IMPOSSIBLE, SERIES_BUCKET, chiffrerLesOffres, choisirLaSerie, lireSeriesEtChoix, serieRetenuePour, type Lancement } from "./series";
 
 // Le bordereau côté serveur (lot 4) : l'aperçu d'un chiffrage, la réponse du patron feuille par feuille, gardée avec le
@@ -138,13 +138,19 @@ export type EtatDuBordereau = {
   serieChiffree: { id: string; nom: string; deposeeLe: string | null; chiffreeLe: string | null } | null;
   serieRetenue: { id: string; nom: string } | null;
   autreSerie: string | null;
+  /** Tour 13, 1 : l'entreprise n'a aucune liste de prix (tous les postes sans prix, à taper dans l'offre) : la phrase ; sinon null. */
+  sansListeDePrix: string | null;
 };
 
 export const SERIE_PLUS_RECENTE = "Une série de prix plus récente est arrivée : choisissez laquelle chiffrer.";
 
 async function etatDuBordereau(admin: Client, c: ChiffrageLu): Promise<EtatDuBordereau> {
   // Jugé pour l'entreprise du chiffrage (20261116250000) : SA série choisie, sa date de choix.
-  const [lu, delaiMs] = await Promise.all([lireSeriesEtChoix(admin, c.project_id), lireDelaiDuChiffrage(admin)]);
+  const [lu, delaiMs, { count: prix }] = await Promise.all([
+    lireSeriesEtChoix(admin, c.project_id),
+    lireDelaiDuChiffrage(admin),
+    admin.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", c.company_id),
+  ]);
   const series = lu?.series ?? [];
   const choix = lu?.choix.get(c.company_id);
   const retenue = lu ? serieRetenuePour(series, choix) : { refus: LECTURE_IMPOSSIBLE };
@@ -174,6 +180,7 @@ async function etatDuBordereau(admin: Client, c: ChiffrageLu): Promise<EtatDuBor
     serieChiffree,
     serieRetenue,
     autreSerie,
+    sansListeDePrix: prix === 0 ? SANS_LISTE_DE_PRIX : null,
   };
 }
 

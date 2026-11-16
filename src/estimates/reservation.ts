@@ -9,6 +9,9 @@ import type { Database } from "@/lib/database.types";
 
 type Client = SupabaseClient<Database>;
 
+/** Tour 13, 1 : l'entreprise n'a pas de liste de prix ; le bordereau se remplit des prix tapés à la main. */
+export const SANS_LISTE_DE_PRIX = "Aucune liste de prix pour cette entreprise : tapez vos prix dans l'offre.";
+
 export const CHIFFRAGE_EN_COURS = "Un chiffrage est déjà en cours pour cette entreprise : attendez sa fin.";
 const OFFRE_DEPOSEE = "L'offre est déposée : son chiffrage ne se modifie plus.";
 const DELAI_PASSE = "Le délai d'offre est passé : le chiffrage ne se relance plus.";
