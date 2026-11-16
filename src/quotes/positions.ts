@@ -26,6 +26,17 @@ export type QuotePosition = {
   edited?: boolean;
   /** Poste proposé en option : hors du total du devis, le client le choisit en acceptant en ligne. Toujours chiffré. */
   option?: boolean;
+  /** Question de l'IA sur ce poste (lecture des plans, troisième vague) ; absente : rien à demander. */
+  question?: QuestionDuPoste;
+};
+
+/**
+ * Une question simple de l'IA sur un poste, et les réponses possibles : une quantité, ou un article de la bibliothèque
+ * (identifiant, désignation, unité et prix relus à la réception). Jamais montrée au client.
+ */
+export type QuestionDuPoste = {
+  texte: string;
+  choix: { libelle: string; quantite?: number; article?: { id: string; designation: string; unit: string | null; unit_price: number } }[];
 };
 
 /** Au plus 30 options par devis : au-delà, la page du client devient un catalogue. */

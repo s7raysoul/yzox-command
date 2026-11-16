@@ -33,3 +33,9 @@ test("bibliothèque : les actions v4 du devis ne l'écrivent jamais (proposerDes
   for (const texte of [v4, prix]) assert.equal(/price_items"\)\s*\.(insert|update|upsert|delete)/.test(texte), false);
   assert.equal(v4.includes("price_items"), false);
 });
+
+test("bibliothèque : l'enregistrement du devis ne fait que lire les articles choisis", () => {
+  const coeur = readFileSync(join(process.cwd(), "src/quotes/enregistrer.ts"), "utf8");
+  assert.equal(/price_items"\)\s*\.(insert|update|upsert|delete)/.test(coeur), false);
+  assert.match(coeur, /from\("price_items"\)\.select\("id, designation"\)/);
+});
