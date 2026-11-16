@@ -1265,6 +1265,44 @@ isOneToOne: true
       referencedColumns: ["project_id"]
     }
                   ]
+                },"triage_ecarts_en_bloc": {
+                  Row: {
+                    "company_id": string,"decided_at": string,"decided_by": string | null,"geste": string,"n": number,"note": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_id": string,"decided_at"?: string,"decided_by"?: string | null,"geste": string,"n": number,"note": number
+                  }
+                  Update: {
+                    "company_id"?: string,"decided_at"?: string,"decided_by"?: string | null,"geste"?: string,"n"?: number,"note"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "triage_ecarts_en_bloc_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "triage_ecarts_en_bloc_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "notes_par_entreprise"
+      referencedColumns: ["company_id"]
+    },{
+      foreignKeyName: "triage_ecarts_en_bloc_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "nouveaux_par_entreprise"
+      referencedColumns: ["company_id"]
+    },{
+      foreignKeyName: "triage_ecarts_en_bloc_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "project_matches"
+      referencedColumns: ["company_id"]
+    }
+                  ]
                 },"triage_visas": {
                   Row: {
                     "annule_at": string | null,"decided_at": string,"decided_by": string | null,"id": string,"n": number,"regle": string
@@ -1584,6 +1622,9 @@ isOneToOne: true
 "titre_court":
 { Args: { "p_commune": string,"p_resume": string }; Returns: string
                            },
+"tri_a_trier":
+{ Args: { "p_company_id": string,"p_project_id": string }; Returns: boolean
+                           },
 "tri_ancien_garde_pour":
 { Args: { "p_company_id": string,"p_project_id": string }; Returns: boolean
                            },
@@ -1599,7 +1640,7 @@ isOneToOne: true
 { Args: { "p_entreprise": string,"p_note": number }; Returns: Json
                            },
 "tri_decider":
-{ Args: { "p_company_ids": (string)[],"p_decision": string,"p_note"?: string,"p_project_id": string,"p_reason"?: string,"p_sans_ecraser"?: boolean,"p_snooze_permit"?: boolean,"p_snooze_until"?: string }; Returns: Json
+{ Args: { "p_attendu"?: Json,"p_company_ids": (string)[],"p_decision": string,"p_note"?: string,"p_project_id": string,"p_reason"?: string,"p_sans_ecraser"?: boolean,"p_snooze_permit"?: boolean,"p_snooze_until"?: string }; Returns: Json
                            },
 "tri_decision_de":
 { Args: { "p_company_id": string,"p_project_id": string }; Returns: {
@@ -1630,9 +1671,6 @@ isOneToOne: true
                            },
 "tri_recopier":
 { Args: { "p_origine": string,"r": Omit<Database["public"]['Tables']["project_triage"]['Row'], Database["public"]['Tables']["project_triage"]['ComputedFields']> }; Returns: undefined
-                           },
-"tri_report_echu":
-{ Args: { "p_au_permis": boolean,"p_decision": string,"p_project_id": string,"p_snooze_until": string }; Returns: boolean
                            },
 "tri_resumer":
 { Args: { "p_project_id": string }; Returns: undefined
