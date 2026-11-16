@@ -2,7 +2,8 @@ import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { alertTeam } from "@/push/send";
-import { acceptUrl, quoteByToken, usableQuote } from "./accept";
+import { adresseDuDevis, quoteByToken, usableQuote } from "./accept";
+import { devisPermisIci } from "./adresse-des-devis";
 
 // Signaux d'intérêt du client sur un devis envoyé (consultations de l'espace client, téléchargements du PDF) et jeton du
 // lien gardé chiffré pour les relances. Écrits avec la clé de service à partir du jeton seulement. Serveur seulement.
@@ -35,7 +36,8 @@ export async function isClientVisit(userAgent: string | null) {
 export async function recordQuoteSignal(token: string, kind: "page" | "pdf") {
   try {
     const quote = await quoteByToken(token);
-    const found = quote ? usableQuote(quote) : null;
+    // Sur l'adresse des devis d'une entreprise, seuls ses devis comptent (même règle que la page).
+    const found = quote && (await devisPermisIci(quote.company_id)) ? usableQuote(quote) : null;
     if (!found) return;
     const admin = createAdminClient();
     const { data, error } = await admin
@@ -74,7 +76,7 @@ export async function storeAcceptToken(quoteId: string, token: string, tokenHash
  * Jeton du dernier envoi, à remettre dans une relance : seulement s'il permet encore d'accepter le devis (même version,
  * ni accepté, ni échu, ni classé « Perdu ») ; sinon null.
  */
-export async function followUpToken(quoteId: string) {
+async function followUpLink(quoteId: string): Promise<{ token: string; companyId: string } | null> {
   try {
     const admin = createAdminClient();
     const [{ data: stored }, { data: quote }] = await Promise.all([
@@ -85,15 +87,15 @@ export async function followUpToken(quoteId: string) {
     const token = decryptSecret(stored.token_encrypted);
     const current = await quoteByToken(token);
     const found = current ? usableQuote(current) : null;
-    return found && !found.accepted && !found.expired ? token : null;
+    return found && !found.accepted && !found.expired ? { token, companyId: found.quote.company_id } : null;
   } catch (e) {
     console.error(`Devis ${quoteId} : lien du devis non relu pour la relance`, e);
     return null;
   }
 }
 
-/** Lien de l'espace client à remettre dans une relance (voir followUpToken), sinon null. */
+/** Lien de l'espace client à remettre dans une relance (voir followUpLink), sinon null. */
 export async function followUpAcceptUrl(quoteId: string) {
-  const token = await followUpToken(quoteId);
-  return token ? acceptUrl(token) : null;
+  const link = await followUpLink(quoteId);
+  return link ? adresseDuDevis(link.companyId, link.token) : null;
 }

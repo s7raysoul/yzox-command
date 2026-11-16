@@ -5,6 +5,7 @@ import { brandColorError, markLetters, normalizeHex } from "@/brand/mark";
 import { materialFor, type Material } from "@/brand/material";
 import { formatAmount, round2 } from "@/estimates/numbers";
 import type { Database } from "@/lib/database.types";
+import type { EspaceDeLHote } from "@/lib/hotes";
 import { formatDate, formatDateTime, todayZurich } from "@/lib/format";
 import { siteUrl } from "@/lib/site-url";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -13,6 +14,7 @@ import { mailSettingsSummary, sendCompanyEmail } from "@/mail/send";
 import { signatureBlock } from "@/offers/emails";
 import { nextQuoteMilestones } from "@/offers/outcomes";
 import { alertTeam } from "@/push/send";
+import { debutDesLiensClient, devisPermisIci } from "./adresse-des-devis";
 import { ambianceFor, type Ambiance } from "./ambiance";
 import { displayPositions, quoteAmounts } from "./amounts";
 import { hasClientLink } from "./channel";
@@ -42,9 +44,13 @@ export function newAcceptToken() {
   return { token, hash: hashAcceptToken(token) };
 }
 
-/** Lien d'acceptation : APP_URL en production, l'adresse de la requête en local (à défaut http://localhost:3000). */
-export async function acceptUrl(token: string) {
-  return `${(await siteUrl()) || "http://localhost:3000"}/devis/accepter/${token}`;
+/**
+ * Adresse du devis pour le client (e-mail du devis, lien à partager, « Copier le lien », relance et son aperçu) : sur
+ * l'adresse des devis de l'entreprise si elle est vérifiée (https://devis.son-entreprise.ch), sinon sur l'adresse de
+ * l'application (APP_URL en production, l'adresse de la requête en local). Seul endroit qui fabrique ce lien.
+ */
+export async function adresseDuDevis(companyId: string, token: string) {
+  return `${await debutDesLiensClient(companyId)}/devis/accepter/${token}`;
 }
 
 /**
@@ -86,9 +92,9 @@ function dayAfter(day: string) {
  * classé « Perdu ») ;
  * `expired` : la date de validité imprimée sur le devis est passée, il ne peut plus être accepté.
  */
-async function readByToken(token: string) {
+async function readByToken(token: string, espace?: EspaceDeLHote) {
   const quote = await quoteByToken(token);
-  return quote ? usableQuote(quote) : null;
+  return quote && (await devisPermisIci(quote.company_id, espace)) ? usableQuote(quote) : null;
 }
 
 /** Devis qui porte ce jeton, quel que soit son état (la page d'un lien périmé garde les coordonnées de l'entreprise). */
@@ -280,14 +286,18 @@ function daysUntil(day: string) {
 /**
  * Ce que la page publique affiche pour ce jeton. Un devis accepté montre le titre et le total acceptés, pas ceux d'une
  * version modifiée depuis. Un lien qui ne vaut plus garde l'entreprise du devis, pour que le client puisse la joindre.
+ * Sur l'adresse des devis d'une entreprise, seuls ses devis s'ouvrent : tout autre jeton reçoit la page neutre, sans nom
+ * d'entreprise. `espace` : celui de la requête en cours, s'il n'est pas donné.
  */
-export async function acceptView(token: string): Promise<AcceptView> {
+export async function acceptView(token: string, espace?: EspaceDeLHote): Promise<AcceptView> {
   const quote = await quoteByToken(token);
   const admin = createAdminClient();
   if (!quote) {
     const replaced = await replacedQuoteByToken(token);
-    return { state: "invalid", company: replaced ? await companyCard(admin, replaced.companies) : null, number: replaced?.number ?? null };
+    if (!replaced || !(await devisPermisIci(replaced.company_id, espace))) return { state: "invalid", company: null, number: null };
+    return { state: "invalid", company: await companyCard(admin, replaced.companies), number: replaced.number };
   }
+  if (!(await devisPermisIci(quote.company_id, espace))) return { state: "invalid", company: null, number: null };
   const found = usableQuote(quote);
   if (!found) return { state: "invalid", company: await companyCard(admin, quote.companies), number: quote.number };
   const { accepted, expired } = found;
@@ -361,9 +371,9 @@ export function acceptDetail(positions: QuotePosition[]): AcceptDetail {
   };
 }
 
-/** PDF envoyé avec ce jeton (devis encore accessible par le lien), sinon null. */
-export async function sentPdf(token: string) {
-  const found = await readByToken(token);
+/** PDF envoyé avec ce jeton (devis encore accessible par le lien, sur cet hôte), sinon null. */
+export async function sentPdf(token: string, espace?: EspaceDeLHote) {
+  const found = await readByToken(token, espace);
   return found ? storedPdf(found.quote.id, hashAcceptToken(token)) : null;
 }
 
@@ -406,8 +416,8 @@ async function acceptRefusal(token: string) {
  * passe à « Gagné » et les relances à valider du devis sont supprimées. Ensuite : e-mail à l'entreprise, confirmation au
  * client avec le PDF accepté et alerte à l'équipe ; un échec d'envoi ne remet pas l'acceptation en cause.
  */
-export async function acceptQuote(token: string, input: AcceptInput): Promise<{ error?: string; message?: string }> {
-  const found = await readByToken(token);
+export async function acceptQuote(token: string, input: AcceptInput, espace?: EspaceDeLHote): Promise<{ error?: string; message?: string }> {
+  const found = await readByToken(token, espace);
   if (!found) return { error: ACCEPT_LINK_INVALID };
   const { quote, company } = found;
   const companyName = company.legal_name ?? company.name;

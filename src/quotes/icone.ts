@@ -3,6 +3,7 @@ import type { Database } from "@/lib/database.types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { UUID_RE } from "@/lib/validation";
 import { quoteByToken, replacedQuoteByToken } from "./accept";
+import { devisPermisIci } from "./adresse-des-devis";
 import { loadLogo, type Logo } from "./logo";
 
 // Logo de l'entreprise pour l'icône des pages du client (onglet et écran d'accueil). Lu comme la page le montre : même
@@ -23,10 +24,14 @@ export function iconePossible(logo: { width: number; height: number }) {
   return logo.width > 0 && logo.height > 0 && logo.width * logo.height <= ICONE_PIXELS_MAX;
 }
 
-/** Logo de l'entreprise du devis de ce lien ; null pour un jeton inconnu ou une entreprise sans logo. */
+/**
+ * Logo de l'entreprise du devis de ce lien ; null pour un jeton inconnu, une entreprise sans logo, ou le devis d'une autre
+ * entreprise sur l'adresse des devis d'une entreprise.
+ */
 export async function logoDuLien(token: string): Promise<Logo | null> {
   const quote = (await quoteByToken(token)) ?? (await replacedQuoteByToken(token));
-  const chemin = quote?.companies?.logo_path ?? null;
+  if (!quote || !(await devisPermisIci(quote.company_id))) return null;
+  const chemin = quote.companies?.logo_path ?? null;
   return chemin ? loadLogo(createAdminClient(), chemin) : null;
 }
 
