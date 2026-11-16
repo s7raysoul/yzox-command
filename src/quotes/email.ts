@@ -1,6 +1,7 @@
 import { formatAmount } from "@/estimates/numbers";
 import type { Tables } from "@/lib/database.types";
 import { signatureBlock } from "@/offers/emails";
+import { titreDuDevis } from "./ecriture";
 
 // E-mail proposé pour l'envoi d'un devis sur plans ; l'utilisateur le relit et le modifie avant l'envoi.
 
@@ -17,15 +18,16 @@ export const ACCEPT_LINK_MARKER = "[lien d'acceptation]";
  * option), lien d'acceptation, et les options à choisir en ligne s'il y en a.
  */
 export function quoteEmail(quote: Pick<Tables<"quotes">, "number" | "title">, company: Company, totals: { gross: number; options?: number }) {
+  const title = titreDuDevis(quote.title);
   const options = totals.options ?? 0;
   const optionsLine =
     options > 0
       ? `Nous vous proposons aussi ${options === 1 ? "une option" : `${options} options`} : vous pouvez ${options === 1 ? "l'ajouter" : "choisir celles qui vous intéressent"} en ligne, le total se met à jour avant votre signature.\n\n`
       : "";
   return {
-    subject: `Devis n° ${quote.number} – ${quote.title}`.slice(0, 200),
+    subject: `Devis n° ${quote.number} – ${title}`.slice(0, 200),
     body:
-      `Bonjour,\n\nVeuillez trouver ci-joint notre devis n° ${quote.number} pour ${quote.title}, d'un montant de CHF ${formatAmount(totals.gross)} TTC` +
+      `Bonjour,\n\nVeuillez trouver ci-joint notre devis n° ${quote.number} pour ${title}, d'un montant de CHF ${formatAmount(totals.gross)} TTC` +
       `${options > 0 ? " sans option" : ""}.\n\n` +
       optionsLine +
       `Pour consulter et accepter ce devis en ligne : ${ACCEPT_LINK_MARKER}\n\n` +

@@ -6,6 +6,7 @@ import { buttonClass } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Panel } from "@/components/ui/panel";
 import { formatAmount, formatQuantity, round2 } from "@/estimates/numbers";
+import { uniteDuClient } from "@/quotes/ecriture";
 import type { AcceptPosition } from "@/quotes/accept";
 import { quoteOptions, quoteTotals } from "@/quotes/positions";
 
@@ -172,7 +173,7 @@ function OptionLine({ option, checked, editable, onToggle }: { option: AcceptPos
   const detail = (
     <>
       {formatQuantity(option.quantity)}
-      {option.unit ? ` ${option.unit}` : ""}
+      {option.unit ? ` ${uniteDuClient(option.unit)}` : ""}
       {option.unit_price !== null && ` × CHF ${formatAmount(option.unit_price)}`}
     </>
   );

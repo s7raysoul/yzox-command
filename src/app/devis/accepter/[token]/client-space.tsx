@@ -1,4 +1,5 @@
 import { TriangleAlert } from "lucide-react";
+import { nomDuClient, titreDuDevis } from "@/quotes/ecriture";
 import { cn } from "@/components/ui/cn";
 import { Notice } from "./vitrine-kit";
 import { Panel } from "@/components/ui/panel";
@@ -36,7 +37,7 @@ const LOCALITY_RE = /(?:^|[\s,])(?:CH-)?[1-9]\d{3}\s+([^,]+)$/;
 function subtitleOf(view: OpenAcceptView) {
   const lines = view.clientAddress?.split(/\r?\n/).map((line) => line.trim()).filter(Boolean) ?? [];
   const locality = lines.map((line) => LOCALITY_RE.exec(line)?.[1].trim()).findLast(Boolean);
-  const to = [view.clientName, locality].filter(Boolean).join(", ");
+  const to = [nomDuClient(view.clientName), locality].filter(Boolean).join(", ");
   return `Devis n° ${view.number}${to ? ` pour ${to}` : ""}`;
 }
 
@@ -63,7 +64,7 @@ export function ClientSpace({ view, token, mode, pdfHref }: { view: OpenAcceptVi
         <EnTete company={company} number={view.number} />
         <div className={cn(containerClass, "grid pt-4 lg:grid-cols-12 lg:gap-x-10 lg:pt-10")}>
           <div className="min-w-0 lg:col-span-8 lg:col-start-1 lg:row-start-1">
-            <TitleBlock title={view.title} subtitle={subtitleOf(view)} />
+            <TitleBlock title={titreDuDevis(view.title)} subtitle={subtitleOf(view)} />
             <Couverture company={company} site={view.site} />
           </div>
           {/* Au téléphone, le cartouche suit la couverture ; sur ordinateur, il est collé à droite sur toute la hauteur. */}

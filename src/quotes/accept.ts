@@ -14,6 +14,7 @@ import { signatureBlock } from "@/offers/emails";
 import { nextQuoteMilestones } from "@/offers/outcomes";
 import { alertTeam } from "@/push/send";
 import { ambianceFor, type Ambiance } from "./ambiance";
+import { titreDuDevis } from "./ecriture";
 import { displayPositions, quoteAmounts } from "./amounts";
 import { hasClientLink } from "./channel";
 import { hashAcceptToken, TOKEN_RE } from "./jeton";
@@ -538,7 +539,7 @@ async function confirmToClient(quote: AcceptedQuote, company: TokenQuote["compan
       to: quote.sent_to,
       subject: `Confirmation : devis n° ${quote.number} accepté`.slice(0, 200),
       text:
-        `Bonjour,\n\nNous avons bien reçu votre acceptation du devis n° ${quote.number} pour ${quote.title} ` +
+        `Bonjour,\n\nNous avons bien reçu votre acceptation du devis n° ${quote.number} pour ${titreDuDevis(quote.title)} ` +
         `(CHF ${formatAmount(quote.gross)} TTC${optionsClause(quote.options)}), signée en ligne par ${quote.name} le ${formatDateTime(quote.acceptedAt)}.\n\n` +
         `Prochaine étape : ${companyName} vous contactera pour planifier les travaux.\n\n` +
         (pdf ? "Vous trouverez ci-joint le devis accepté.\n\n" : "") +

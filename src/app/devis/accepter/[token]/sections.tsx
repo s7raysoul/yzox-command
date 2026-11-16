@@ -9,6 +9,7 @@ import { Panel, panelLinkClass } from "@/components/ui/panel";
 import { Sceau } from "@/components/ui/sceau";
 import { SiteThumb } from "@/components/ui/site-thumb";
 import { formatAmount, formatQuantity, round2 } from "@/estimates/numbers";
+import { uniteDuClient } from "@/quotes/ecriture";
 import { ambianceSrc } from "@/quotes/ambiance";
 import type { AcceptCompany, AcceptPosition, OpenAcceptView } from "@/quotes/accept";
 import { cfcGroup } from "@/quotes/cfc-group";
@@ -452,7 +453,7 @@ function PositionRow({ position }: { position: AcceptPosition }) {
       </p>
       <p className="col-span-2 text-small text-muted tabular-nums">
         {formatQuantity(position.quantity)}
-        {position.unit ? ` ${position.unit}` : ""}
+        {position.unit ? ` ${uniteDuClient(position.unit)}` : ""}
         {position.unit_price !== null && ` × CHF ${formatAmount(position.unit_price)}`}
       </p>
     </li>

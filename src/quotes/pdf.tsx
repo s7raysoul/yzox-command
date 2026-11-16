@@ -1,5 +1,6 @@
 import { Document, Font, Image, Page, StyleSheet, Text, View, renderToBuffer } from "@react-pdf/renderer";
 import { formatAmount, formatQuantity } from "@/estimates/numbers";
+import { uniteDuClient } from "./ecriture";
 import type { QuoteDocument } from "./document";
 import { CLIENT_BLOCK, PAGE_PADDING_TOP, PAGE_PADDING_X } from "./pdf-layout";
 import { VAT_RATE } from "./positions";
@@ -126,7 +127,7 @@ function QuotePdf({ doc }: { doc: QuoteDocument }) {
             <Text style={styles.cfc}>{pdfText(p.cfc ?? "")}</Text>
             <Text style={styles.designation}>{pdfText(p.designation)}</Text>
             <Text style={styles.quantity}>{formatQuantity(p.quantity)}</Text>
-            <Text style={styles.unit}>{pdfText(p.unit ?? "")}</Text>
+            <Text style={styles.unit}>{pdfText(uniteDuClient(p.unit))}</Text>
             {p.unit_price === null ? (
               <Text style={[styles.price, styles.missing]}>Prix manquant</Text>
             ) : (
@@ -169,7 +170,7 @@ function QuotePdf({ doc }: { doc: QuoteDocument }) {
                 <Text style={styles.cfc}>{pdfText(p.cfc ?? "")}</Text>
                 <Text style={styles.designation}>Option : {pdfText(p.designation)}</Text>
                 <Text style={styles.quantity}>{formatQuantity(p.quantity)}</Text>
-                <Text style={styles.unit}>{pdfText(p.unit ?? "")}</Text>
+                <Text style={styles.unit}>{pdfText(uniteDuClient(p.unit))}</Text>
                 <Text style={styles.price}>{p.unit_price === null ? "" : formatAmount(p.unit_price)}</Text>
                 <Text style={styles.total}>{p.total === null ? "" : formatAmount(p.total)}</Text>
               </View>

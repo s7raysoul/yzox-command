@@ -11,6 +11,7 @@ import { Field, FormMessage, checkClass, inputClass, textareaClass } from "@/com
 import { Notice } from "@/components/ui/notice";
 import { Panel } from "@/components/ui/panel";
 import { formatAmount, parseSwissNumber, round2 } from "@/estimates/numbers";
+import { prixEcrit } from "@/quotes/ecriture";
 import { MAX_QUOTE_POSITIONS, VAT_RATE, quoteLineTotal, quoteTotals, type QuotePosition } from "@/quotes/positions";
 import { duplicateQuote, savePriceToLibrary, saveQuote } from "../actions";
 import { SendQuoteDialog } from "./send-quote-dialog";
@@ -98,7 +99,7 @@ function rowFromPosition(p: EditorPosition, index: number): Row {
     designation: p.designation,
     quantity: String(p.quantity),
     unit: p.unit ?? "",
-    unitPrice: p.unit_price === null ? "" : String(p.unit_price),
+    unitPrice: p.unit_price === null ? "" : prixEcrit(p.unit_price),
     option: p.option,
   };
 }

@@ -1,4 +1,5 @@
 import type { Tables } from "@/lib/database.types";
+import { nomDuClient, titreDuDevis } from "./ecriture";
 import type { Logo } from "./logo";
 import { optionsNet, quoteTotals, readPositions } from "./positions";
 import type { Presign } from "./presign";
@@ -62,8 +63,8 @@ export function quoteDocument(company: CompanyFields, quote: QuoteFields, logo: 
       company.website ?? "",
       company.uid_number ? `IDE ${company.uid_number}` : "",
     ].filter(Boolean),
-    clientLines: [quote.client_name ?? "", ...(quote.client_address ?? "").split(/\r?\n/)].map((l) => l.trim()).filter(Boolean),
-    title: quote.title,
+    clientLines: [nomDuClient(quote.client_name), ...(quote.client_address ?? "").split(/\r?\n/)].map((l) => l.trim()).filter(Boolean),
+    title: titreDuDevis(quote.title),
     place: `${company.base_locality ? `${company.base_locality}, le ` : "Le "}${longDate.format(printed)}`,
     validUntil: `Valable jusqu'au ${longDate.format(validUntil)}`,
     /** Même date en AAAA-MM-JJ : dernier jour où le lien d'acceptation d'un devis envoyé est valable. */
