@@ -2,7 +2,8 @@
 --
 --   1. lettres_et_offres : un chiffrage terminé dont le dernier essai a échoué (estimates.error rempli, l'ancien chiffrage
 --      reste affiché) a son état à part, dernier_echec : « Le dernier chiffrage a échoué : <raison>. Le chiffrage affiché
---      est celui de <série>. » ; il passe avant les autres cas d'un chiffrage terminé.
+--      est celui de « <série> ». » (error porte la raison seule ; un préfixe déjà là n'est pas répété) ; il passe avant les
+--      autres cas d'un chiffrage terminé.
 --   2. lettre_exportee_remettre(p_draft, p_le) : le serveur seulement (clé de service) remet la date d'origine du premier
 --      export d'une lettre remise après un échec de « Remettre à trier » ; un membre ne l'écrit toujours pas.
 --
@@ -185,8 +186,10 @@ AS $function$
         when es.status = 'processing' then 'Le chiffrage est en cours.'
         when es.status = 'error' then coalesce(nullif(btrim(es.error), ''), 'Le chiffrage a échoué : relancez-le.')
         when es.status = 'done' and nullif(btrim(es.error), '') is not null
+          -- La raison seule (le préfixe d'une ancienne ligne n'est pas répété), le nom de la série entre guillemets.
           then format('Le dernier chiffrage a échoué : %s. Le chiffrage affiché est celui de %s.',
-            rtrim(btrim(es.error), ' .'), coalesce(se.name, nullif(btrim(es.file_name), ''), 'la série d''avant'))
+            rtrim(regexp_replace(btrim(es.error), '^le dernier chiffrage a échoué\s*:\s*', '', 'i'), ' .'),
+            coalesce('« ' || coalesce(se.name, nullif(btrim(es.file_name), '')) || ' »', 'la série d''avant'))
         when es.status = 'done' and (es.lecture is null or es.source_empreinte is null)
           then 'Chiffrage d''avant la lecture fidèle : relancez-le pour pouvoir remplir le bordereau.'
         when es.status = 'done' and se.id is null

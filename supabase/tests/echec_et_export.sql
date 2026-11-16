@@ -42,8 +42,20 @@ declare
 begin
   select * into r from public.lettres_et_offres(array[c]) x where x.project_id = '00000000-0000-4000-8000-00000000e101';
   assert r.bordereau = 'dernier_echec'
-    and r.bordereau_raison = 'Le dernier chiffrage a échoué : La série ne se lit pas. Le chiffrage affiché est celui de [Essai] s1.xlsx.'
+    and r.bordereau_raison = 'Le dernier chiffrage a échoué : La série ne se lit pas. Le chiffrage affiché est celui de « [Essai] s1.xlsx ».'
     and r.prix_postes = 2 and r.prix_sans_valeur = 1, format('échec : %s / %s', r.bordereau, r.bordereau_raison);
+end;
+$$;
+-- Une ancienne ligne qui porte déjà le préfixe : il n'est pas répété.
+reset role;
+update public.estimates set error = 'Le dernier chiffrage a échoué : La série ne se lit pas.' where id = '00000000-0000-4000-8000-0000000ee101';
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"e5ad0000-0000-4000-8000-00000000fd01","role":"authenticated"}', true) \g /dev/null
+do $$
+begin
+  assert (select x.bordereau_raison from public.lettres_et_offres(array['00000000-0000-4000-8000-00000000e1a0'::uuid]) x
+          where x.project_id = '00000000-0000-4000-8000-00000000e101')
+    = 'Le dernier chiffrage a échoué : La série ne se lit pas. Le chiffrage affiché est celui de « [Essai] s1.xlsx ».', 'préfixe pas répété';
 end;
 $$;
 -- La boucle d'avant : une série plus récente, choisie, puis l'essai échoue de nouveau : l'échec se dit d'abord.
