@@ -14,13 +14,12 @@ import { OptionLien, Panneau } from "@/kit/panneau";
 import { decouper, decouperBloc, paragraphesEnMorceaux, texteACompleter, type Morceau } from "@/lettres/morceaux";
 import { nomDuTrou, valeurDeFiche, type Trou, type TrouChamp } from "@/offers/holes";
 import { fillHole, markDraftSent, sendDraftFromList } from "@/app/(app)/(coque)/projets/[id]/offre/actions";
-import { reporterCarteDansLaLettre } from "@/app/(app)/_lettres/actions";
+import { noterOuverteDansLaMessagerie, reporterCarteDansLaLettre } from "@/app/(app)/_lettres/actions";
 import type { CarteLue } from "@/app/(app)/_carte/lecture";
 import { PanneauCarte } from "@/app/(app)/_carte/panneau-carte";
 import { texteReprisDe, type Repris } from "@/offers/carte-lettres";
 import { todayZurich } from "@/lib/format";
 import { deNom } from "@/lettres/mots";
-import { marquerOuverteMessagerie } from "@/app/(app)/_lettre/actions";
 import { ChoixRelance, PanneauAppel, PanneauDestinataire } from "./panneaux-lettre";
 import { EnvoiNonConfirme } from "@/app/(app)/(coque)/projets/[id]/offre/envoi-non-confirme";
 import { mettreLettreAuCourrier } from "@/app/(app)/(coque)/tri/courrier-lettres";
@@ -72,6 +71,8 @@ export type DonneesLettre =
       /** Les passages qui viennent de la carte de l'entreprise (ordre de draft_holes), et ce qu'ils demandent. */
       deCarte: { ordre: number; libelle: string }[];
       finEnqueteIso: string | null;
+      /** Ce que la carte a déjà rempli dans cette lettre (trace durable repris_de_la_carte). */
+      trace: { libelle: string }[];
       /** Le destinataire tel qu'enregistré, pour « Modifier ». */
       brut: { nom: string; adresse: string; telephone: string; email: string };
     });
@@ -141,7 +142,8 @@ function EcranOuvert({ d }: { d: Lettre }) {
   const [appel, setAppel] = useState(false);
   const [modifier, setModifier] = useState(false);
   const [carteOuverte, setCarteOuverte] = useState(false);
-  const [repris, setRepris] = useState<string | null>(null);
+  // « Repris de la carte de … » : la trace durable de la lettre (repris_de_la_carte), tant qu'elle n'est pas partie.
+  const [repris, setRepris] = useState<string | null>(() => (d.trace.length > 0 && (d.statut === "brouillon" || d.statut === "pret") ? reprisDe(d.entreprise.court, d.trace as Repris[]) : null));
   const [relance, setRelance] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const ouverte = d.statut === "brouillon" || d.statut === "pret";
@@ -191,7 +193,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
       sessionStorage.setItem(CLE_ATTENTE(d.draftId), attente);
     } catch {}
     // La lettre passe dans « Est-elle partie ? » de l'accueil si le patron ne répond pas tout de suite (trace de la base).
-    if (attente === "messagerie") void marquerOuverteMessagerie(d.draftId, true).catch(() => undefined);
+    if (attente === "messagerie") void noterOuverteDansLaMessagerie(d.draftId).catch(() => undefined);
     // Sur un ordinateur, la messagerie s'ouvre souvent sans cacher la page : la question vient quand même, un peu après.
     window.setTimeout(demanderSiPartie, 1500);
   }
@@ -531,7 +533,7 @@ function EcranOuvert({ d }: { d: Lettre }) {
               oublierAttente();
               setPartie(false);
               // Pas encore partie : elle revient dans « Lettres à relire » (la trace « ouverte dans la messagerie » est retirée).
-              void marquerOuverteMessagerie(d.draftId, false).catch(() => undefined);
+              void noterOuverteDansLaMessagerie(d.draftId, false).catch(() => undefined);
             }}
           >
             Pas encore
@@ -541,13 +543,15 @@ function EcranOuvert({ d }: { d: Lettre }) {
 
       <PanneauCarte
         carte={carteOuverte ? d.carte : null}
+        lettreOuverte={d.draftId}
         intro={`Une seule fois : les coordonnées qui signent les lettres ${deNom(d.entreprise.court)}. Elles se mettront dans cette lettre ; ceux qui la reçoivent ne voient jamais le nom de l'application.`}
         onFermer={() => setCarteOuverte(false)}
         onEnregistree={(r) => {
           setCarteOuverte(false);
           // Ce que la carte a remis dans la lettre : les passages de l'entreprise qu'elle remplissait (l'enregistrement les reporte).
           const libelles = [...new Set(d.deCarte.map((c) => c.libelle))];
-          if (r.repris > 0 && libelles.length > 0) {
+          if (r.reprisDansLaLettre && r.reprisDansLaLettre.length > 0) setRepris(reprisDe(d.entreprise.court, r.reprisDansLaLettre));
+          else if (r.reprisDansLaLettre === undefined && r.repris > 0 && libelles.length > 0) {
             setRepris(reprisDe(d.entreprise.court, libelles.map((l) => ({ libelle: l }) as Repris)));
           } else montrer(r.message ?? "Carte enregistrée.");
           router.refresh();
@@ -798,7 +802,17 @@ function PourLAppel({ d, onTrou }: { d: Lettre; onTrou: (t: Trou) => void }) {
 }
 
 // Un passage sans libellé que la base rattache à ce que l'on sait de l'entreprise : nommé par ce qu'il demande.
-const NOMS_FICHE = { signataire: "le signataire", telephone: "le téléphone", email: "l'e-mail de l'entreprise", localite: "la localité", signature: "la signature" } as const;
+const NOMS_FICHE = {
+  signataire: "le signataire",
+  telephone: "le téléphone",
+  email: "l'e-mail de l'entreprise",
+  localite: "la localité",
+  signature: "la signature",
+  raison_sociale: "la raison sociale",
+  adresse: "l'adresse de l'entreprise",
+  npa_localite: "le numéro postal et la localité",
+  fonction: "la fonction du signataire",
+} as const;
 
 /** Le nom d'un passage à compléter, dit simplement (« la localité », « l'effectif engagé »). */
 function nomPassage(t: Trou): string {

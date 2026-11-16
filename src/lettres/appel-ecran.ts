@@ -4,11 +4,12 @@ import type { ResultatAppel } from "@/offers/appel";
 // src/offers/appel.ts (RESULTATS_APPEL, LIBELLES_RESULTAT), repris ici pour ne pas charger ce module serveur dans le
 // navigateur. Un test vérifie que les deux listes restent identiques.
 
-export const RESULTATS_APPEL_ECRAN: readonly ResultatAppel[] = ["repondu", "messagerie", "rappeler", "pas_interesse"];
+export const RESULTATS_APPEL_ECRAN: readonly ResultatAppel[] = ["repondu", "messagerie", "pas_joint", "rappeler", "pas_interesse"];
 
 export const LIBELLES_APPEL_ECRAN: Record<ResultatAppel, string> = {
   repondu: "Il a répondu",
   messagerie: "Messagerie",
+  pas_joint: "Personne n'a répondu",
   rappeler: "Rappeler le…",
   pas_interesse: "Pas intéressé",
 };

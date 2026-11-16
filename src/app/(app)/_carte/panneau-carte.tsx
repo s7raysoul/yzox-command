@@ -7,6 +7,7 @@ import { Panneau } from "@/kit/panneau";
 import { deNom } from "@/lettres/mots";
 import { enregistrerCarteEntreprise } from "@/app/(app)/_lettres/actions";
 import type { CarteLue } from "./lecture";
+import type { Repris } from "@/offers/carte-lettres";
 
 // « La carte de … » (lot 4, capture 02 de la maquette validée) : les seules coordonnées dont une lettre a besoin, saisies une
 // fois. L'en-tête de lettre se construit pendant qu'on tape (il reste en haut du panneau) ; « Enregistrer » écrit la carte par
@@ -48,6 +49,7 @@ export function PanneauCarte({
   intro,
   suite,
   arreter = null,
+  lettreOuverte,
   onFermer,
   onEnregistree,
 }: {
@@ -58,8 +60,10 @@ export function PanneauCarte({
   suite?: string | null;
   /** Plusieurs cartes à la suite : « Plus tard pour les 2 autres » arrête là. */
   arreter?: string | null;
+  /** La lettre ouverte à l'écran : l'enregistrement rend aussi ce qui vient d'y être repris (reprisDansLaLettre). */
+  lettreOuverte?: string;
   onFermer: (raison: "plus_tard" | "arreter") => void;
-  onEnregistree: (r: { message?: string; repris: number; manquesRestants: ChampCarte[] }) => void;
+  onEnregistree: (r: { message?: string; repris: number; manquesRestants: ChampCarte[]; reprisDansLaLettre?: Repris[] }) => void;
 }) {
   const [valeurs, setValeurs] = useState<Record<ChampCarte, string> | null>(null);
   const [pour, setPour] = useState<string | null>(null);
@@ -78,7 +82,7 @@ export function PanneauCarte({
     startTransition(async () => {
       let r;
       try {
-        r = await enregistrerCarteEntreprise(carte.companyId, { ...v });
+        r = await enregistrerCarteEntreprise(carte.companyId, { ...v }, lettreOuverte ? { lettreOuverte } : undefined);
       } catch {
         r = { error: "Pas de réseau : la carte n'est pas enregistrée. Réessayez.", manques: [], repris: 0 };
       }
@@ -87,7 +91,7 @@ export function PanneauCarte({
         return;
       }
       const reste = r.manques.find((m) => m.companyId === carte.companyId)?.manques ?? [];
-      onEnregistree({ message: r.message, repris: r.repris, manquesRestants: reste });
+      onEnregistree({ message: r.message, repris: r.repris, manquesRestants: reste, reprisDansLaLettre: r.reprisDansLaLettre });
     });
   }
 

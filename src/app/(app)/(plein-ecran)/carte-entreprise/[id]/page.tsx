@@ -9,6 +9,7 @@ import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
 import { deNom } from "@/lettres/mots";
 import { lireCarte } from "@/app/(app)/_carte/lecture";
 import { Attestations, type AttestationVue } from "@/app/(app)/_offre/attestations";
+import { etatAttestation } from "@/offres/bordereau";
 import { ModifierCarte } from "./modifier";
 
 // La carte de l'entreprise avec ses attestations (lot 4, capture 27) : ses coordonnées (qui signent ses lettres), ses
@@ -31,7 +32,7 @@ export default async function CarteEntreprisePage({ params }: { params: Promise<
   const lignes: AttestationVue[] = ((attestations ?? []) as { sorte: string; libelle: string; etat: string; document_id: string | null; fichier: string | null; valable_jusquau: string | null }[]).map((a) => ({
     sorte: a.sorte,
     libelle: a.libelle,
-    etat: a.etat === "prete" || a.etat === "a_renouveler" ? a.etat : "manque",
+    etat: etatAttestation(a.etat),
     documentId: a.document_id,
     fichier: a.fichier,
     valableJusquau: a.valable_jusquau,

@@ -254,7 +254,7 @@ export function EcranOffre({
               ))}
             </div>
           </fieldset>
-          <p className="rounded-tuile bg-action-douce px-4 py-3 text-courant text-action-texte">Le chantier passe en « Devis » (offre remise). Le résultat se demande après l&apos;ouverture des offres.</p>
+          <p className="rounded-tuile bg-action-douce px-4 py-3 text-courant text-action-texte">Le chantier passe en « Devis » (offre remise) et sort de Nouveau. Le résultat se demande après l&apos;ouverture des offres. Pour l&apos;écarter ensuite, retirez d&apos;abord le dépôt.</p>
           <Bouton large icone={Check} onClick={confirmerDepot} enCours={pending}>
             {d.depot ? "Corriger le dépôt" : "Oui, elle est déposée"}
           </Bouton>

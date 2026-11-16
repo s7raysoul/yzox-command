@@ -23,6 +23,7 @@ import { DossierUpload } from "@/app/(app)/(coque)/projets/[id]/dossier-upload";
 import { EstimateTable, type EstimateRow } from "@/app/(app)/(coque)/projets/[id]/estimate-table";
 import { EstimateUpload } from "@/app/(app)/(coque)/projets/[id]/estimate-upload";
 import type { AttestationVue } from "@/app/(app)/_offre/attestations";
+import { etatAttestation } from "@/offres/bordereau";
 import { EcranOffre, type DonneesOffre } from "./ecran-offre";
 
 // « L'offre » (lot 4, captures 22 à 27 de la maquette validée ; décisions du patron du 16.11.2026) : au même endroit et avec la
@@ -151,7 +152,7 @@ export default async function OffrePage({ params, searchParams }: Params) {
         }
       : null,
     attestations: ((attestationsLues.data ?? []) as { sorte: string; libelle: string; etat: string; document_id: string | null; fichier: string | null; valable_jusquau: string | null }[]).map(
-      (a): AttestationVue => ({ sorte: a.sorte, libelle: a.libelle, etat: a.etat === "prete" || a.etat === "a_renouveler" ? a.etat : "manque", documentId: a.document_id, fichier: a.fichier, valableJusquau: a.valable_jusquau }),
+      (a): AttestationVue => ({ sorte: a.sorte, libelle: a.libelle, etat: etatAttestation(a.etat), documentId: a.document_id, fichier: a.fichier, valableJusquau: a.valable_jusquau }),
     ),
     references: (references ?? []).map((r) => ({ id: r.id, objet: r.objet, detail: [r.maitre_ouvrage, r.lieu, r.annee, r.volume].filter(Boolean).join(" · ") })),
     lettre: contenu?.cover_letter ?? "",

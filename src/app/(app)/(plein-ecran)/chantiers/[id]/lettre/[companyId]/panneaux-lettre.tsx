@@ -266,7 +266,8 @@ export function PanneauAppel({ ouvert, draftId, qui, jour, onFermer, onFait }: {
   const jours = [1, 2, 3, 7].map((n) => addDays(jour, n));
   const detail: Record<ResultatAppel, string> = {
     repondu: "Le suivi continue : nouvelle étape dans 3 jours",
-    messagerie: "Personne n'a décroché : rappel dans 2 jours",
+    messagerie: "Vous avez laissé un message : rappel dans 2 jours",
+    pas_joint: "Personne n'a décroché : rappel dans 2 jours",
     rappeler: "À la date que vous choisissez",
     pas_interesse: "Le chantier se ferme pour cette entreprise",
   };

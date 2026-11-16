@@ -23,7 +23,7 @@ const CHOIX: readonly Choix[] = [
   { code: "perdu", titre: "Pas intéressé", icone: X },
 ];
 
-const LIBELLES: Record<string, string> = { reponse: "Il a répondu", visite: "Une visite", devis: "Devis envoyé", gagne: "Gagné", perdu: "Pas intéressé" };
+const LIBELLES: Record<string, string> = { reponse: "Il a répondu", visite: "Une visite", devis: "Devis envoyé", gagne: "Gagné", perdu: "Pas intéressé", pas_joint: "Personne n'a répondu" };
 
 /** « jeu. 19 nov. » pour un jour AAAA-MM-JJ. */
 function jourCourt(jour: string) {

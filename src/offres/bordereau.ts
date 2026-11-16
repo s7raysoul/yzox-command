@@ -54,6 +54,12 @@ export function texteReste(prix: number, pieces: number): string | null {
   return parts.length === 0 ? null : parts.join(" et ");
 }
 
+/** L'état d'une attestation lu dans attestations_de : prete, a_renouveler, manque ; une date à vérifier (migration 150000). */
+export function etatAttestation(etat: string): "prete" | "a_renouveler" | "manque" | "a_verifier" {
+  if (etat === "prete" || etat === "a_renouveler" || etat === "manque") return etat;
+  return /verifier/.test(etat) ? "a_verifier" : "manque";
+}
+
 export const FACONS_DEPOT = [
   { code: "simap", texte: "Sur simap.ch" },
   { code: "poste", texte: "Par la poste" },

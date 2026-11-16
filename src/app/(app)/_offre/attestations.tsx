@@ -21,7 +21,8 @@ import { corrigerValidite } from "./actions";
 export type AttestationVue = {
   sorte: string;
   libelle: string;
-  etat: "prete" | "a_renouveler" | "manque";
+  /** a_verifier : déposée sans date de validité (migration 20261116150000, « date à vérifier »). */
+  etat: "prete" | "a_renouveler" | "manque" | "a_verifier";
   documentId: string | null;
   fichier: string | null;
   valableJusquau: string | null;
@@ -37,6 +38,7 @@ function dateLongue(jour: string) {
 
 function detail(a: AttestationVue, quand: string) {
   if (a.etat === "manque") return "Pas encore déposée";
+  if (a.etat === "a_verifier") return "Sans date de validité : vérifiez-la sur le document";
   if (!a.valableJusquau) return "Sans date de fin";
   if (a.etat === "a_renouveler") return `Expire le ${dateLongue(a.valableJusquau)}, ${quand}`;
   return `Valable jusqu'au ${dateLongue(a.valableJusquau)}`;
@@ -131,7 +133,7 @@ export function Attestations({ companyId, lignes, quand }: { companyId: string; 
                   Prête
                 </Pastille>
               ) : (
-                <Pastille ton="presse">{a.etat === "manque" ? "Manque" : "À renouveler"}</Pastille>
+                <Pastille ton="presse">{a.etat === "manque" ? "Manque" : a.etat === "a_verifier" ? "Date à vérifier" : "À renouveler"}</Pastille>
               )}
             </div>
             {/* Les gestes sous le texte : le nom de l'attestation garde toute la largeur. */}

@@ -15,7 +15,7 @@ import type { OfferContent } from "@/offers/draft";
 import { outgoingEmail, signatureBlock } from "@/offers/emails";
 import { lireTrou, type Trou } from "@/offers/holes";
 import { ENVOI_EN_COURS, etatEnvoi } from "@/offers/texte-envoi";
-import { CHAMPS_REPRIS, champCarteDuTrou, LIBELLES_CHAMP_LETTRE } from "@/offers/carte-lettres";
+import { CHAMPS_REPRIS, champCarteDuTrou, LIBELLES_CHAMP_LETTRE, lireTrace } from "@/offers/carte-lettres";
 import { lireCarte } from "@/app/(app)/_carte/lecture";
 import { deNom } from "@/lettres/mots";
 import { EcranLettre, type DonneesLettre } from "./ecran-lettre";
@@ -176,6 +176,7 @@ export default async function LettrePage({ params, searchParams }: Params) {
     carte: "error" in carteLue ? null : carteLue,
     deCarte,
     finEnqueteIso: project.inquiry_end,
+    trace: lireTrace((draft as { repris_de_la_carte?: unknown }).repris_de_la_carte).map((t) => ({ libelle: t.libelle })),
     brut: {
       nom: draft.recipient_name ?? "",
       adresse: draft.recipient_address ?? "",

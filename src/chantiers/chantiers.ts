@@ -563,6 +563,9 @@ export function etatDevis(l: LigneChantier, aujourdhui: string): { texte: string
       return { texte: quand ? `Signé ${quand}` : "Signé", ton: "pret" };
     case "perdu":
       return { texte: "Pas retenu", ton: "neutre" };
+    // Lot 4 : une offre d'appel d'offres déposée (offre_deposer) range le chantier en Devis : on attend la décision.
+    case "offre_deposee":
+      return { texte: `Offre déposée${quand ? ` ${quand}` : ""}, en attente de la décision`, ton: "neutre" };
     default:
       return { texte: motBlocage(l) ?? "Devis en cours", ton: "neutre" };
   }
