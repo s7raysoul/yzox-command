@@ -1,6 +1,7 @@
 import { ChevronLeft } from "lucide-react";
 import { RondLien } from "./bouton";
 import { cn } from "./cn";
+import { retourA } from "./retour-a";
 import { RondRetour } from "./rond-retour";
 
 // En-tête d'une sous-page (maquette D : un chantier, la lettre) : rond retour à gauche, petit titre gris centré (où l'on est),
@@ -27,7 +28,7 @@ export function EnTeteSousPage({
       {retour.arriere ? (
         <RondRetour href={retour.href} label={retour.label} marque={retour.marque} />
       ) : (
-        <RondLien href={retour.href} icone={ChevronLeft} label={`Retour à ${retour.label}`} variante="flottant" />
+        <RondLien href={retour.href} icone={ChevronLeft} label={retourA(retour.label)} variante="flottant" />
       )}
       <p className="min-w-0 truncate text-center text-courant font-bold text-encre-2">{titre}</p>
       <span className="flex justify-end">{action}</span>

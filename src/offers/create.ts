@@ -6,6 +6,7 @@ import { resolveRecipient } from "@/contacts/resolve";
 import { decisionPour, type LigneTri } from "@/triage/decisions-lues";
 import { colonnesDestinataire } from "./canal";
 import { draftOffer, type OfferKind } from "./draft";
+import { memeTexte } from "./empreinte";
 import { jamaisTouchee } from "./reecriture";
 import { ENVOI_EN_COURS, etatEnvoi } from "./texte-envoi";
 
@@ -48,6 +49,9 @@ export async function gardePourEntreprise(supabase: SupabaseClient<Database>, pr
  * Refus de régénérer une offre qui porte la marque d'envoi (le texte doit rester celui qui part, ou est peut-être parti) :
  * pendant les cinq premières minutes, attendre la fin de l'envoi ; ensuite, trancher d'abord par les gestes du bandeau.
  */
+/** « Régénérer » : le patron a retouché le texte pendant la rédaction : il n'est jamais remplacé en silence. */
+export const TEXTE_RETOUCHE = "Le texte de cette lettre a été modifié pendant la rédaction : rien n'est remplacé. Relancez « Régénérer » si vous voulez un nouveau texte.";
+
 export const REFUS_EN_COURS = "Un envoi de cette offre est en cours : attendez qu'il se termine avant de la régénérer.";
 export const REFUS_NON_CONFIRME =
   "L'envoi de cette offre n'est pas confirmé : elle ne se régénère pas. Répondez d'abord « Oui, il est parti » ou « Renvoyer » sur sa page.";
@@ -148,30 +152,56 @@ export async function createDraft(
           )
         : {};
     if (existing) {
-      const garde = existing.sent_at !== null || existing.status === "envoye" || (existing.status === "pret" && existing.channel === "courrier");
-      // Gardée (au courrier, partie) : elle garde son destinataire ; une lettre par la poste ou par téléphone ne reçoit jamais
-      // l'e-mail brut de l'architecte (recipientFor), qui la ferait partir par e-mail ou relancer par e-mail.
-      const horsEmail = Boolean(existing.channel) && existing.channel !== "email";
-      // Un destinataire recalculé perd la civilité saisie pour l'ancien (elle ne vaut que pour le nom corrigé à la main).
-      const ecrite = garde
-        ? horsEmail
-          ? { ...ligne, recipient_email: existing.recipient_email }
-          : ligne
-        : { ...ligne, ...destinataire, ...(kind === "prise_de_contact" ? { recipient_civilite: null } : {}) };
-      // Remplacement : seulement si l'offre est encore celle lue avant la rédaction (même statut, même date d'envoi, même
-      // erreur). Un envoi parti pendant la minute de rédaction (marque posée, ou envoi noté) n'est jamais écrasé.
+      // L'écriture pour la lettre telle qu'elle est lue (au départ, puis relue si elle a changé pendant la rédaction).
+      const ecritePour = (lue: typeof existing) => {
+        const garde = lue.sent_at !== null || lue.status === "envoye" || (lue.status === "pret" && lue.channel === "courrier");
+        // Gardée (au courrier, partie) : elle garde son destinataire ; une lettre par la poste ou par téléphone ne reçoit jamais
+        // l'e-mail brut de l'architecte (recipientFor), qui la ferait partir par e-mail ou relancer par e-mail.
+        const horsEmail = Boolean(lue.channel) && lue.channel !== "email";
+        // M2 : un destinataire corrigé à la main (destinataire_corrige_le) ne bouge plus : la régénération garde ses colonnes
+        // (nom, civilité, adresse, e-mail, téléphone, canal) telles quelles et ne recalcule que le texte.
+        if (lue.destinataire_corrige_le) {
+          const texteSeul: Partial<typeof ligne> = { ...ligne };
+          delete texteSeul.recipient_email;
+          return texteSeul;
+        }
+        // Un destinataire recalculé perd la civilité saisie pour l'ancien (elle ne vaut que pour le nom corrigé à la main).
+        return garde
+          ? horsEmail
+            ? { ...ligne, recipient_email: lue.recipient_email }
+            : ligne
+          : { ...ligne, ...destinataire, ...(kind === "prise_de_contact" ? { recipient_civilite: null } : {}) };
+      };
       // Réécriture de « Garder » : plus gardé pour l'entreprise (geste annulé pendant la rédaction) : rien n'est réécrit.
       if (reecrire && siGarde && !(await gardePourEntreprise(supabase, projectId, companyId))) return { skipped: true };
-      let remplace = supabase.from("offer_drafts").update(ecrite).eq("id", existing.id).eq("status", existing.status);
-      // Réécriture : seulement si personne n'a touché la lettre pendant la rédaction (même date d'enregistrement).
-      // Ni exportée en Word pendant la rédaction (la note d'export peut ne pas changer cette date) : le Word parti reste celui du texte.
-      if (reecrire) remplace = remplace.eq("updated_at", existing.updated_at).is("exportee_le", null);
-      remplace = existing.sent_at === null ? remplace.is("sent_at", null) : remplace.eq("sent_at", existing.sent_at);
-      remplace = existing.send_error === null ? remplace.is("send_error", null) : remplace.eq("send_error", existing.send_error);
-      const { data: remplacee, error } = await remplace.select("id");
+      // Remplacement : seulement si la lettre est encore celle lue (même statut, même date d'envoi, même erreur, même date
+      // d'enregistrement : rien n'y a été écrit pendant la rédaction, ni texte retouché ni destinataire corrigé), et jamais
+      // par-dessus une marque du destinataire corrigé posée entre-temps.
+      const ecrireSur = async (lue: typeof existing) => {
+        let remplace = supabase.from("offer_drafts").update(ecritePour(lue)).eq("id", lue.id).eq("status", lue.status).eq("updated_at", lue.updated_at);
+        // Ni exportée en Word pendant la rédaction (la note d'export peut ne pas changer cette date) : le Word parti reste celui du texte.
+        if (reecrire) remplace = remplace.is("exportee_le", null);
+        if (!lue.destinataire_corrige_le) remplace = remplace.is("destinataire_corrige_le", null);
+        remplace = lue.sent_at === null ? remplace.is("sent_at", null) : remplace.eq("sent_at", lue.sent_at);
+        remplace = lue.send_error === null ? remplace.is("send_error", null) : remplace.eq("send_error", lue.send_error);
+        return remplace.select("id");
+      };
+      let { data: remplacee, error } = await ecrireSur(existing);
       if (error) return { error: "Enregistrement du brouillon impossible." };
       if (!remplacee?.length && reecrire) return { skipped: true };
-      if (!remplacee?.length) return { error: "Cette offre a changé pendant la rédaction (un envoi est peut-être parti) : rien n'est remplacé. Rechargez la page." };
+      if (!remplacee?.length) {
+        // Elle a changé pendant la rédaction : relue. Son texte retouché par le patron n'est jamais remplacé en silence ; son
+        // destinataire corrigé (ou rempli d'ailleurs), seul, ne retient que le texte nouveau, écrit sur la lettre relue.
+        const { data: relue } = await supabase.from("offer_drafts").select("*").eq("id", existing.id).maybeSingle();
+        const CHANGEE = "Cette offre a changé pendant la rédaction (un envoi est peut-être parti) : rien n'est remplacé. Rechargez la page.";
+        if (!relue) return { error: "Cette offre a disparu pendant la rédaction : rien n'est écrit. Rechargez la page." };
+        // Un envoi, un statut ou une erreur d'envoi changés entre-temps : jamais écrasés (comme avant).
+        if (relue.status !== existing.status || relue.sent_at !== existing.sent_at || relue.send_error !== existing.send_error) return { error: CHANGEE };
+        if (!memeTexte(relue.content, existing.content)) return { error: TEXTE_RETOUCHE };
+        ({ data: remplacee, error } = await ecrireSur(relue));
+        if (error) return { error: "Enregistrement du brouillon impossible." };
+        if (!remplacee?.length) return { error: CHANGEE };
+      }
       // Un brouillon régénéré n'a plus été envoyé : ses relances sont caduques.
       await supabase.from("follow_ups").delete().eq("draft_id", existing.id);
       return reecrire ? { id: existing.id, reecrite: true } : {};

@@ -117,14 +117,14 @@ isOneToOne: true
                   ]
                 },"companies": {
                   Row: {
-                    "activity_description": string | null,"address": string | null,"base_east": number | null,"base_label": string | null,"base_locality": string | null,"base_north": number | null,"brand_color": string | null,"cantons": (string)[],"certifications": string | null,"cfc_codes": (string)[],"communes": (string)[],"contact_name": string | null,"created_at": string,"email": string | null,"employees_count": number | null,"founded_year": number | null,"id": string,"insurance_rc": string | null,"is_active": boolean,"legal_name": string | null,"letter_template": string | null,"logo_path": string | null,"mark_letters": string | null,"name": string,"phone": string | null,"presentation": string | null,"project_sizes": (string)[],"quote_payment_terms": string | null,"quote_validity_days": number,"radius_km": number | null,"reference_projects": string | null,"short_name": string | null,"signatory_name": string | null,"signatory_role": string | null,"signature": string | null,"uid_number": string | null,"updated_at": string,"wants_public_tenders": boolean,"website": string | null
+                    "activity_description": string | null,"address": string | null,"base_east": number | null,"base_label": string | null,"base_locality": string | null,"base_north": number | null,"brand_color": string | null,"cantons": (string)[],"certifications": string | null,"cfc_codes": (string)[],"communes": (string)[],"contact_name": string | null,"created_at": string,"email": string | null,"employees_count": number | null,"founded_year": number | null,"id": string,"insurance_rc": string | null,"is_active": boolean,"legal_name": string | null,"letter_template": string | null,"logo_path": string | null,"mark_letters": string | null,"name": string,"phone": string | null,"presentation": string | null,"project_sizes": (string)[],"quote_domain": string | null,"quote_domain_verified_at": string | null,"quote_payment_terms": string | null,"quote_validity_days": number,"radius_km": number | null,"reference_projects": string | null,"short_name": string | null,"signatory_name": string | null,"signatory_role": string | null,"signature": string | null,"uid_number": string | null,"updated_at": string,"wants_public_tenders": boolean,"website": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "activity_description"?: string | null,"address"?: string | null,"base_east"?: number | null,"base_label"?: string | null,"base_locality"?: string | null,"base_north"?: number | null,"brand_color"?: string | null,"cantons"?: (string)[],"certifications"?: string | null,"cfc_codes"?: (string)[],"communes"?: (string)[],"contact_name"?: string | null,"created_at"?: string,"email"?: string | null,"employees_count"?: number | null,"founded_year"?: number | null,"id"?: string,"insurance_rc"?: string | null,"is_active"?: boolean,"legal_name"?: string | null,"letter_template"?: string | null,"logo_path"?: string | null,"mark_letters"?: string | null,"name": string,"phone"?: string | null,"presentation"?: string | null,"project_sizes"?: (string)[],"quote_payment_terms"?: string | null,"quote_validity_days"?: number,"radius_km"?: number | null,"reference_projects"?: string | null,"short_name"?: string | null,"signatory_name"?: string | null,"signatory_role"?: string | null,"signature"?: string | null,"uid_number"?: string | null,"updated_at"?: string,"wants_public_tenders"?: boolean,"website"?: string | null
+                    "activity_description"?: string | null,"address"?: string | null,"base_east"?: number | null,"base_label"?: string | null,"base_locality"?: string | null,"base_north"?: number | null,"brand_color"?: string | null,"cantons"?: (string)[],"certifications"?: string | null,"cfc_codes"?: (string)[],"communes"?: (string)[],"contact_name"?: string | null,"created_at"?: string,"email"?: string | null,"employees_count"?: number | null,"founded_year"?: number | null,"id"?: string,"insurance_rc"?: string | null,"is_active"?: boolean,"legal_name"?: string | null,"letter_template"?: string | null,"logo_path"?: string | null,"mark_letters"?: string | null,"name": string,"phone"?: string | null,"presentation"?: string | null,"project_sizes"?: (string)[],"quote_domain"?: string | null,"quote_domain_verified_at"?: string | null,"quote_payment_terms"?: string | null,"quote_validity_days"?: number,"radius_km"?: number | null,"reference_projects"?: string | null,"short_name"?: string | null,"signatory_name"?: string | null,"signatory_role"?: string | null,"signature"?: string | null,"uid_number"?: string | null,"updated_at"?: string,"wants_public_tenders"?: boolean,"website"?: string | null
                   }
                   Update: {
-                    "activity_description"?: string | null,"address"?: string | null,"base_east"?: number | null,"base_label"?: string | null,"base_locality"?: string | null,"base_north"?: number | null,"brand_color"?: string | null,"cantons"?: (string)[],"certifications"?: string | null,"cfc_codes"?: (string)[],"communes"?: (string)[],"contact_name"?: string | null,"created_at"?: string,"email"?: string | null,"employees_count"?: number | null,"founded_year"?: number | null,"id"?: string,"insurance_rc"?: string | null,"is_active"?: boolean,"legal_name"?: string | null,"letter_template"?: string | null,"logo_path"?: string | null,"mark_letters"?: string | null,"name"?: string,"phone"?: string | null,"presentation"?: string | null,"project_sizes"?: (string)[],"quote_payment_terms"?: string | null,"quote_validity_days"?: number,"radius_km"?: number | null,"reference_projects"?: string | null,"short_name"?: string | null,"signatory_name"?: string | null,"signatory_role"?: string | null,"signature"?: string | null,"uid_number"?: string | null,"updated_at"?: string,"wants_public_tenders"?: boolean,"website"?: string | null
+                    "activity_description"?: string | null,"address"?: string | null,"base_east"?: number | null,"base_label"?: string | null,"base_locality"?: string | null,"base_north"?: number | null,"brand_color"?: string | null,"cantons"?: (string)[],"certifications"?: string | null,"cfc_codes"?: (string)[],"communes"?: (string)[],"contact_name"?: string | null,"created_at"?: string,"email"?: string | null,"employees_count"?: number | null,"founded_year"?: number | null,"id"?: string,"insurance_rc"?: string | null,"is_active"?: boolean,"legal_name"?: string | null,"letter_template"?: string | null,"logo_path"?: string | null,"mark_letters"?: string | null,"name"?: string,"phone"?: string | null,"presentation"?: string | null,"project_sizes"?: (string)[],"quote_domain"?: string | null,"quote_domain_verified_at"?: string | null,"quote_payment_terms"?: string | null,"quote_validity_days"?: number,"radius_km"?: number | null,"reference_projects"?: string | null,"short_name"?: string | null,"signatory_name"?: string | null,"signatory_role"?: string | null,"signature"?: string | null,"uid_number"?: string | null,"updated_at"?: string,"wants_public_tenders"?: boolean,"website"?: string | null
                   }
                   Relationships: [
                     
@@ -201,6 +201,44 @@ isOneToOne: true
       foreignKeyName: "company_mail_settings_company_id_fkey"
       columns: ["company_id"]
 isOneToOne: true
+      referencedRelation: "project_matches"
+      referencedColumns: ["company_id"]
+    }
+                  ]
+                },"company_quote_domains_anciens": {
+                  Row: {
+                    "company_id": string,"domaine": string,"retire_le": string,"verifie_le": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "company_id": string,"domaine": string,"retire_le"?: string,"verifie_le": string
+                  }
+                  Update: {
+                    "company_id"?: string,"domaine"?: string,"retire_le"?: string,"verifie_le"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "company_quote_domains_anciens_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "companies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "company_quote_domains_anciens_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "notes_par_entreprise"
+      referencedColumns: ["company_id"]
+    },{
+      foreignKeyName: "company_quote_domains_anciens_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
+      referencedRelation: "nouveaux_par_entreprise"
+      referencedColumns: ["company_id"]
+    },{
+      foreignKeyName: "company_quote_domains_anciens_company_id_fkey"
+      columns: ["company_id"]
+isOneToOne: false
       referencedRelation: "project_matches"
       referencedColumns: ["company_id"]
     }
@@ -1940,6 +1978,9 @@ isOneToOne: true
                            },
 "project_overview":
 { Args: { "p_canton"?: string,"p_commune"?: string,"p_company"?: string,"p_etat"?: string,"p_kind"?: string,"p_limit"?: number,"p_q"?: string,"p_registre"?: boolean,"p_today": string,"p_view"?: string }; Returns: Json
+                           },
+"quote_domain_verrou":
+{ Args: { "p_domaine": string }; Returns: undefined
                            },
 "rail_fin_suivie":
 { Args: { "p_created_at": string,"p_inquiry_end": string,"p_kind": string,"p_offer_deadline": string,"p_published_on": string }; Returns: string
