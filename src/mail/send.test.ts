@@ -4,7 +4,7 @@ import { reglagesTransport } from "./send";
 
 // Les réglages du transport, figés : les mêmes qu'avant le lot 3 (seule la connexion est bornée, à 15 s). Aucun délai de
 // silence (il couperait l'attente du « 250 OK » après le message, et un e-mail parti serait dit « impossible », puis renvoyé),
-// aucun délai d'accueil (un serveur lent à répondre ferait échouer un envoi qui passe aujourd'hui).
+// aucun délai d'accueil à part (depuis nodemailer 10.1, l'accueil du serveur tient dans les 15 s de la connexion).
 
 test("transport : les réglages d'avant le lot, connexion 15 s, ni délai d'accueil ni délai de silence ; SSL sur le port 465", () => {
   const r = reglagesTransport({ smtp_host: "smtp.example.invalid", smtp_port: 465, smtp_user: "boite@example.invalid" }, "secret-essai");
@@ -16,8 +16,18 @@ test("transport : les réglages d'avant le lot, connexion 15 s, ni délai d'accu
     connectionTimeout: 15_000,
   });
   assert.equal("socketTimeout" in r, false, "jamais de délai entre la fin du message et la réponse du serveur");
-  assert.equal("greetingTimeout" in r, false, "l'accueil du serveur attend comme avant");
+  assert.equal("greetingTimeout" in r, false, "pas de délai d'accueil à part : l'accueil tient dans les 15 s de la connexion");
   assert.equal(reglagesTransport({ smtp_host: "h", smtp_port: 587, smtp_user: "u" }, "p").secure, false);
+});
+
+test("transport : hors du port 465, STARTTLS exigé (le mot de passe ne part jamais en clair) ; rien ne change sur le 465", () => {
+  for (const port of [587, 25, 2525]) {
+    const r = reglagesTransport({ smtp_host: "smtp.example.invalid", smtp_port: port, smtp_user: "u@example.invalid" }, "p");
+    assert.equal(r.secure, false, `port ${port}`);
+    assert.equal((r as { requireTLS?: boolean }).requireTLS, true, `port ${port} : STARTTLS exigé`);
+    assert.equal("ignoreTLS" in r, false);
+  }
+  assert.equal("requireTLS" in reglagesTransport({ smtp_host: "mail.infomaniak.com", smtp_port: 465, smtp_user: "u" }, "p"), false);
 });
 
 // Adresse refusée par le serveur d'envoi (accord du patron du 16.11.2026) : jamais noté parti, jamais d'adresse dans l'erreur.

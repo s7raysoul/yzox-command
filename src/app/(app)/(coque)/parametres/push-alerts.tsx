@@ -2,8 +2,7 @@
 
 import { Bell, BellOff, Send } from "lucide-react";
 import { useEffect, useState } from "react";
-import { FormMessage } from "@/components/ui/field";
-import { Notice } from "@/components/ui/notice";
+import { Avis } from "@/app/(app)/_outils/avis";
 import { Bouton } from "@/kit/bouton";
 import { deletePushSubscription, savePushSubscription, sendTestAlert } from "./alert-actions";
 
@@ -152,19 +151,19 @@ export function PushAlerts({ publicKey, knownEndpoints }: { publicKey: string; k
         )}
       </p>
       {status === "denied" && (
-        <Notice tone="warning">
+        <Avis ton="attention">
           Les alertes sont bloquées pour ce site : autorisez les notifications dans les réglages du navigateur, puis rechargez la page.
-        </Notice>
+        </Avis>
       )}
       {status === "unsupported" && (
-        <Notice>
+        <Avis>
           Ce navigateur ne gère pas les alertes. Sur iPhone (iOS 16.4 ou plus récent), ajoutez d&apos;abord l&apos;application à
           l&apos;écran d&apos;accueil : Partager, puis « Sur l&apos;écran d&apos;accueil ». Ouvrez-la ensuite depuis son icône.
-        </Notice>
+        </Avis>
       )}
 
       {status === "off" && (
-        <Bouton icone={Bell} enCours={pending === "on"} onClick={activate}>
+        <Bouton icone={Bell} large enCours={pending === "on"} onClick={activate} className="sm:w-auto">
           {pending === "on" ? "Activation…" : "Activer les alertes"}
         </Bouton>
       )}
@@ -179,8 +178,8 @@ export function PushAlerts({ publicKey, knownEndpoints }: { publicKey: string; k
         </div>
       )}
 
-      {feedback?.error && <FormMessage>{feedback.error}</FormMessage>}
-      {feedback?.message && <FormMessage tone="success">{feedback.message}</FormMessage>}
+      {feedback?.error && <Avis ton="erreur">{feedback.error}</Avis>}
+      {feedback?.message && <Avis ton="fait">{feedback.message}</Avis>}
     </div>
   );
 }

@@ -151,9 +151,13 @@ export function trousHref(row: Pick<ReadinessRow, "project_id" | "company_id">) 
   return `/projets/${row.project_id}/offre/${row.company_id}?trous=1&depuis=a-valider`;
 }
 
-/** Fiche de l'entreprise, au tableau du soumissionnaire (« Administratif ») : les renseignements que le Word reprend. */
+/**
+ * « Compléter la fiche » d'une entreprise : /entreprises/<id>/completer regarde, au moment du clic, ce qui manque et mène à
+ * la carte de l'entreprise (raison sociale, adresse, téléphone, e-mail, qui signe), sinon au bloc « Renseignements
+ * administratifs » de sa page (les autres renseignements que le Word reprend).
+ */
 export function ficheHref(companyId: string) {
-  return `/entreprises/${companyId}?depuis=a-valider#administratif`;
+  return `/entreprises/${companyId}/completer`;
 }
 
 export const FEUILLE_HREF = "/entreprises/feuille?depuis=a-valider";
