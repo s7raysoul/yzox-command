@@ -17,12 +17,13 @@ import { formatChf } from "@/offers/outcomes";
 import { formatQuantity } from "@/estimates/numbers";
 import { FACONS_DEPOT, gesteBordereau, texteFacon, texteReste, type PosteVu } from "@/offres/bordereau";
 import { texteSerie } from "@/offres/bordereau-ecran";
+import { formulaireCorrection } from "@/lettres/correction";
 import { shortDate } from "@/lib/format";
-import { markDraftSent, sendDraftFromList } from "@/app/(app)/(coque)/projets/[id]/offre/actions";
+import { markDraftSent, saveDraft, sendDraftFromList } from "@/app/(app)/(coque)/projets/[id]/offre/actions";
 import { updateEstimatePrices } from "@/app/(app)/(coque)/projets/[id]/estimate-actions";
 import { deposerOffre, retirerDepot } from "@/app/(app)/_offre/actions";
 import { choisirSerie, relancerLeChiffrage } from "@/app/(app)/_bordereau/actions";
-import { noterOuverteDansLaMessagerie } from "@/app/(app)/_lettres/actions";
+import { lireEtatDeLaLettre, noterOuverteDansLaMessagerie } from "@/app/(app)/_lettres/actions";
 import { Attestations, type AttestationVue } from "@/app/(app)/_offre/attestations";
 import type { Trou } from "@/offers/holes";
 import type { Connu } from "@/lettres/passages";
@@ -787,9 +788,78 @@ function CartePieces({ d }: { d: DonneesOffre }) {
   );
 }
 
+/**
+ * « Corriger le texte » de la lettre d'accompagnement, sur place (étape 14, G2) : l'état de l'offre relu à l'ouverture
+ * (lireEtatDeLaLettre), le seul texte corrigé enregistré (saveDraft, intent « save » : ni statut ni destinataire). Les passages
+ * entre crochets restent à compléter : le compte vient ensuite de la base, comme partout.
+ */
+function CorrigerLettreOffre({ draftId, texte, onFermer }: { draftId: string; texte: string; onFermer: () => void }) {
+  const router = useRouter();
+  const montrer = useMessage();
+  const [valeur, setValeur] = useState(texte);
+  const [erreur, setErreur] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  function enregistrer() {
+    if (valeur.trim() === texte.trim()) {
+      onFermer();
+      return;
+    }
+    setErreur(null);
+    startTransition(async () => {
+      let r;
+      try {
+        const lu = await lireEtatDeLaLettre(draftId);
+        if ("error" in lu) {
+          setErreur(lu.error);
+          return;
+        }
+        r = await saveDraft(draftId, null, formulaireCorrection(lu, { cover_letter: valeur }));
+      } catch {
+        r = { error: "Pas de réseau : rien n'a été enregistré. Réessayez." };
+      }
+      if (r?.error) {
+        setErreur(r.error);
+        return;
+      }
+      montrer("Texte corrigé.");
+      onFermer();
+      router.refresh();
+    });
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-second text-encre-2">Corrigez directement : les passages entre crochets restent à compléter. Rien ne part en enregistrant.</p>
+      <label htmlFor="corriger-lettre-offre" className="px-1 text-second font-semibold text-encre-2">
+        La lettre d&apos;accompagnement
+      </label>
+      <textarea
+        id="corriger-lettre-offre"
+        value={valeur}
+        rows={Math.min(24, Math.max(8, valeur.split("\n").length + 2))}
+        onChange={(e) => setValeur(e.target.value)}
+        className="w-full rounded-[14px] border-[1.5px] border-filet-fort bg-carte px-3.5 py-3 text-[17px] leading-relaxed text-encre [field-sizing:content] focus:border-action focus:outline-none"
+      />
+      {erreur && (
+        <p role="alert" className="rounded-tuile bg-presse-fond px-4 py-2.5 text-courant font-semibold text-presse">
+          {erreur}
+        </p>
+      )}
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <Bouton icone={Check} onClick={enregistrer} enCours={pending}>
+          Enregistrer le texte
+        </Bouton>
+        <Bouton variante="secondaire" onClick={onFermer} disabled={pending}>
+          Annuler
+        </Bouton>
+      </div>
+    </div>
+  );
+}
+
 /** La lettre d'accompagnement et les questions à l'adjudicateur, repliées ; les questions ne partent que sur un geste confirmé. */
 function CarteLettreEtQuestions({ d, onTrou, onEnvoyer, onMessagerie }: { d: DonneesOffre; onTrou: (t: Trou) => void; onEnvoyer: () => void; onMessagerie: () => void }) {
   const n = d.trous.length;
+  const [corriger, setCorriger] = useState(false);
   return (
     <>
       {/* Ouverte d'office tant qu'un passage reste à compléter : il est surligné et se complète d'un appui (G9). */}
@@ -800,7 +870,10 @@ function CarteLettreEtQuestions({ d, onTrou, onEnvoyer, onMessagerie }: { d: Don
           <ChevronDown aria-hidden className="size-5 shrink-0 text-encre-2 transition-transform group-open/repli:rotate-180" />
         </summary>
         <div className="px-[18px] pb-3">
-          {d.lettre.trim() ? (
+          {/* Corriger le texte sur place, comme la lettre (étape 14, G2) : l'ancien éditeur reste dans « Plus ». */}
+          {corriger && d.draftId ? (
+            <CorrigerLettreOffre draftId={d.draftId} texte={d.lettre} onFermer={() => setCorriger(false)} />
+          ) : d.lettre.trim() ? (
             <div className="text-courant leading-[1.7]">
               <CarteCtx value={new Set()}>
                 <Paragraphes texte={d.lettre} champ="cover_letter" trous={d.trous} onTrou={onTrou} />
@@ -809,10 +882,11 @@ function CarteLettreEtQuestions({ d, onTrou, onEnvoyer, onMessagerie }: { d: Don
           ) : (
             <p className="text-courant text-encre-2">Pas encore écrite.</p>
           )}
-          {d.draftId && (
-            <Link href={d.ancienHref} className="inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
+          {d.draftId && !d.depot && !corriger && (
+            <button type="button" onClick={() => setCorriger(true)} className="inline-flex min-h-12 items-center gap-2 text-courant font-bold text-action-texte hover:underline">
+              <PenLine aria-hidden className="size-5" />
               Corriger le texte
-            </Link>
+            </button>
           )}
         </div>
       </details>
