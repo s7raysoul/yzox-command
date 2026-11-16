@@ -379,3 +379,11 @@ test("qui est basé (rel4, t3) : au présent, et le sujet est l'entreprise ; dan
   // Laissés vides, dans le doute (un tiers ou « votre » dans la phrase) : à compléter à la main.
   for (const avant of ["Votre architecte peut nous joindre au ", "Pour toute question sur vos travaux, vous pouvez nous joindre au "]) assert.equal(t("telephone", avant), null, avant);
 });
+
+test("report de la carte : « [Nom du signataire] » de la signature (relié par la base) est rempli après l'enregistrement de la carte", () => {
+  const content = { ...LETTRE, email_body: "Madame, Monsieur,\n\nTexte.\n\nMeilleures salutations\n[Nom du signataire]" };
+  const trous = [{ champ: "email_body" as const, indice: null, rang: 1, ordre: 1, jeton: "[Nom du signataire]", libelle: "Nom du signataire", contexte: "", champ_fiche: "signataire" as const, zone: "signature" as const }];
+  const r = reporterCarte(content, trous, CARTE);
+  assert.deepEqual(r.repris.map((x) => x.champ), ["signataire"]);
+  assert.ok(r.content.email_body.endsWith("Meilleures salutations\n[Essai] Jean Exemple"));
+});

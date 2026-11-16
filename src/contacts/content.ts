@@ -1,5 +1,6 @@
 // Contenu du message commun d'un chantier (project_contacts.content) et règles partagées par l'envoi, l'éditeur et le plateau
 // « Prêts à partir ». Module sans dépendance serveur : les composants client peuvent l'importer.
+import { PLACEHOLDER_RE as PASSAGE_RE } from "@/offers/holes";
 import type { Json, Tables } from "@/lib/database.types";
 import { signatureBlock } from "@/offers/emails";
 import type { SendVia } from "./next-action";
@@ -30,8 +31,9 @@ export function isEmptyContent(content: ContactContent) {
   return !content.email_body.trim() && !content.cover_letter.trim() && !content.call_script.trim();
 }
 
-// « [à compléter] » écrit par l'IA, quelle que soit la casse : « [À compléter : le téléphone] » compte aussi.
-const PLACEHOLDER_RE = /\[\s*[àa]\s+compl[ée]ter/gi;
+// Un passage à compléter : le même motif que la base (src/offers/holes.ts, migration 20261116160000) — tout crochet compte,
+// « [à compléter : le téléphone] » comme « [Nom du signataire] » (messages communs compris).
+const PLACEHOLDER_RE = new RegExp(PASSAGE_RE.source, PASSAGE_RE.flags);
 
 export const PLACEHOLDER_ERROR = "Remplacez d'abord les « [à compléter] » du message.";
 

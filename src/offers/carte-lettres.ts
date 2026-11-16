@@ -3,7 +3,7 @@ import { decouperAdresse, metiersEnMots, type FicheCarte } from "@/companies/car
 import { ficheVide } from "@/companies/fiche";
 import type { Database, Json } from "@/lib/database.types";
 import type { OfferContent } from "./draft";
-import { lireTrou, remplirTrou, texteAvantLeTrou, type Trou } from "./holes";
+import { PLACEHOLDER_RE, lireTrou, remplirTrou, texteAvantLeTrou, type Trou } from "./holes";
 import { ENVOI_EN_COURS } from "./texte-envoi";
 
 // Les coordonnées de l'entreprise ne sont plus des trous (lot 4) : pour chaque « [à compléter] » relié à la carte de
@@ -99,7 +99,8 @@ const TIERS = /\b(architectes?|ingenieurs?|maitre d'ouvrage|maitre de l'ouvrage|
 export function phraseAvant(avant: string): string {
   const ligne = avant.split("\n").pop() ?? "";
   const morceaux = ligne.split(/[.!?…]["»”)]*\s+/);
-  return sansAccents(morceaux[morceaux.length - 1] ?? "").replace(/\[\s*a\s+completer[^\]]*\]/g, "[…]");
+  // Les autres passages à compléter, quelle que soit leur forme (« [Téléphone] »), s'écrivent « […] ».
+  return sansAccents(morceaux[morceaux.length - 1] ?? "").replace(new RegExp(PLACEHOLDER_RE.source, PLACEHOLDER_RE.flags), "[…]");
 }
 
 /**
