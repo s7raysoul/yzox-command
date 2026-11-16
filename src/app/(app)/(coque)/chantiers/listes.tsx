@@ -163,7 +163,8 @@ function BanniereFiches({
   fiches: Record<string, string>;
   surTuile: boolean;
 }) {
-  const lien = (id: string) => fiches[id] ?? `/entreprises/${id}#administratif`;
+  // Sans adresse donnée : /completer mène à la carte quand ce qui manque s'y saisit, sinon au bloc administratif.
+  const lien = (id: string) => fiches[id] ?? `/entreprises/${id}/completer`;
   const seule = bannieres.length === 1 ? bannieres[0] : null;
   const n = bannieres.reduce((t, b) => t + b.n, 0);
   const debloque = bannieres.every((b) => b.debloque);

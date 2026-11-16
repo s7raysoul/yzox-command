@@ -1,9 +1,10 @@
-import { Check, ChevronRight, Circle } from "lucide-react";
+import { Check, ChevronRight, Circle, Globe } from "lucide-react";
 import Link from "next/link";
 import type { Material } from "@/brand/material";
 import { Sceau } from "@/components/ui/sceau";
 import { Repli } from "@/kit/repli";
 import type { Tables } from "@/lib/database.types";
+import type { AdresseDesDevis } from "@/quotes/adresse-actions";
 import { signerMatches } from "@/quotes/presign";
 import { saveCompanyMark } from "@/app/(app)/(coque)/entreprises/vitrine-actions";
 import { LogoUpload } from "./logo-upload";
@@ -69,6 +70,7 @@ export function VitrineSection({
   checklist,
   progres,
   carteHref,
+  adresseDevis = null,
   signature,
 }: {
   companyId: string;
@@ -90,6 +92,8 @@ export function VitrineSection({
   checklist: VitrineChecklist;
   progres: { done: number; total: number };
   carteHref: string;
+  /** L'adresse des liens de devis (lot 10), réglée sur la carte ; null si elle n'a pas pu être lue. */
+  adresseDevis?: AdresseDesDevis | null;
   signature: VitrineSignatureData;
 }) {
   return (
@@ -110,6 +114,20 @@ export function VitrineSection({
           )}
           <p className="max-w-full text-titre-carte font-bold [overflow-wrap:anywhere]">{displayName}</p>
         </div>
+
+        {/* L'adresse des liens que le client reçoit : réglée sur la carte de l'entreprise (bloc « Adresse des devis »). */}
+        <Link
+          href={`${carteHref}#adresse-des-devis`}
+          data-renvoi-adresse-devis
+          className="-mx-1 flex min-h-14 items-center gap-3 rounded-champ bg-carte-2 px-3.5 py-2.5 text-courant hover:bg-filet"
+        >
+          <Globe aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
+          <span className="min-w-0 flex-1">
+            <span className="block font-bold">Adresse des liens de devis</span>
+            <span className="block text-second text-encre-2 [overflow-wrap:anywhere]">{adresseDevis ? adresseDevis.phrase : "À voir sur la carte de l'entreprise."}</span>
+          </span>
+          <ChevronRight aria-hidden className="size-5 shrink-0 stroke-2 text-encre-2" />
+        </Link>
 
         <ul className="space-y-0.5" aria-label="Ce qui figure sur vos devis">
           {VITRINE_ITEMS.map((item) => {
