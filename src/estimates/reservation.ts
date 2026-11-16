@@ -138,6 +138,30 @@ export async function reserverChiffrage(
   return { estimateId: e.id, reserveLe: e.reserve_le, avant: avant ? { status: avant.status, error: avant.error } : null };
 }
 
+/** M1 : le dépôt refusé avant d'être gardé et choisi (rien n'a changé). */
+export const DEPOT_CHIFFRAGE_EN_COURS = "Un chiffrage est déjà en cours pour cette entreprise : attendez sa fin, puis déposez de nouveau la série. Rien n'a été changé.";
+
+/**
+ * Avant de garder et de choisir un dépôt à part (M1) : ce qui ferait refuser sa réservation, dit avant que le choix de
+ * l'entreprise change — un chiffrage en cours depuis moins que le délai de la base, un délai d'offre passé. null : rien ne
+ * s'y oppose (la base le revérifie sous verrou à la réservation).
+ */
+export async function refusAvantLeDepot(client: Client, projectId: string, companyId: string, maintenant = Date.now()): Promise<string | null> {
+  const [{ data: e, error }, { data: projet }, delaiMs] = await Promise.all([
+    client.from("estimates").select("status, reserve_le, updated_at").eq("project_id", projectId).eq("company_id", companyId).maybeSingle(),
+    client.from("projects").select("offer_deadline").eq("id", projectId).maybeSingle(),
+    lireDelaiDuChiffrage(client),
+  ]);
+  if (error) return "Lecture du chiffrage impossible : réessayez. Rien n'a été changé.";
+  if (projet?.offer_deadline && Date.parse(projet.offer_deadline) <= maintenant) return `${DELAI_PASSE} Rien n'a été changé.`;
+  // Le délai inconnu : un chiffrage « en cours » est tenu pour en cours (rien n'est changé dans le doute).
+  if (e?.status === "processing" && (delaiMs === null || maintenant - Date.parse(e.reserve_le ?? e.updated_at) < delaiMs)) return DEPOT_CHIFFRAGE_EN_COURS;
+  return null;
+}
+
+/** La réservation refusée après que le dépôt a été gardé et choisi (deux gestes en même temps) : c'est dit. */
+export const apresLeDepot = (refus: string) => `${refus} La série déposée est gardée et choisie pour cette entreprise : relancez le chiffrage une fois celui-ci terminé.`;
+
 /**
  * La tâche n'a pas pu partir : la réservation est rendue. Un chiffrage d'avant reprend son état ; une ligne créée par la
  * réservation dit l'échec. Seulement la nôtre (même date de réservation, encore « en cours »). Rien d'autre n'est écrit : ni la
