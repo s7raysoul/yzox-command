@@ -256,7 +256,8 @@ begin
   assert (select note from public.project_company_triage where project_id = t2 and company_id = a) = '[Essai] trop loin', 'T2 : précision';
   assert (select status from public.offer_drafts where id = '00000000-0000-4000-8000-0000000023d2') = 'ignore', 'T2 : brouillon de B mis de côté';
   assert pg_temp.etape(t2, array[a]) = 'ecarte' and pg_temp.etape(t2, array[b]) = 'ecarte' and pg_temp.etape(t2, array[a, b]) = 'ecarte', 'T2 : écarté';
-  assert (select decision = 'ecarter' and reason = 'trop_loin' from public.project_triage where project_id = t2), 'T2 : résumé écarté';
+  -- A et B ont écarté, les autres entreprises actives n'ont rien décidé : pas de résumé « écarter » (20261115260000).
+  assert not exists (select 1 from public.project_triage where project_id = t2), 'T2 : pas de résumé, à trier pour les autres';
   u := public.tri_annuler_geste((r ->> 'geste')::uuid);
   assert (u ->> 'n')::int = 2 and (u ->> 'deja')::int = 0 and (u ->> 'brouillons_rendus')::int = 1, 'T2 : tout le geste annulé';
   assert not exists (select 1 from public.project_company_triage where project_id = t2), 'T2 : plus aucune ligne';
@@ -283,7 +284,8 @@ declare
   u jsonb;
 begin
   g1 := public.tri_decider(t3, array[a, b], 'plus_tard', null, null, (now() at time zone 'Europe/Zurich')::date + 10);
-  assert (select decision = 'plus_tard' and snooze_until is not null from public.project_triage where project_id = t3), 'T3 : résumé plus tard';
+  -- A et B reportent, les autres entreprises actives n'ont rien décidé : pas de résumé (20261115260000).
+  assert not exists (select 1 from public.project_triage where project_id = t3), 'T3 : pas de résumé, à trier pour les autres';
   g2 := public.tri_decider(t3, array[b], 'garder');
   assert (g2 -> 'lignes' -> 0 -> 'avant' ->> 'decision') = 'plus_tard', 'T3 : la décision d''avant de B est rendue';
   assert pg_temp.etape(t3, array[a]) = 'plus_tard' and pg_temp.etape(t3, array[b]) = 'garde', 'T3 : A reportée, B gardée';
@@ -404,10 +406,8 @@ begin
   v2 := public.tri_mettre_de_cote('sans_contact', array[t8a, t8b, '00000000-0000-4000-8000-000000002201']);
   assert (v2 ->> 'n')::int = 2 and (v2 ->> 'lignes')::int = 3 and (v2 ->> 'ignores')::int = 1, 'T8 : pour toutes, T1 laissé';
   assert pg_temp.etape(t8b, array[a, b]) = 'mis_de_cote' and pg_temp.etape(t8a, array[a, b]) = 'mis_de_cote', 'T8 : mis de côté pour A et B';
-  assert (select decision = 'plus_tard' and liasse is null from public.project_triage where project_id = t8a),
-    'T8a : résumé sans visa (deux visas)';
-  assert (select decision = 'plus_tard' and liasse = (v2 ->> 'liasse')::uuid from public.project_triage where project_id = t8b),
-    'T8b : résumé avec son visa';
+  -- Mis de côté pour A et B seulement : à trier pour les autres entreprises actives, pas de résumé (20261115260000).
+  assert not exists (select 1 from public.project_triage where project_id in (t8a, t8b)), 'T8 : pas de résumé, à trier pour les autres';
   perform public.tri_annuler_geste((v2 ->> 'liasse')::uuid);
   assert (select annule_at is not null from public.triage_visas where id = (v2 ->> 'liasse')::uuid), 'T8 : visa annulé';
   assert pg_temp.etape(t8a, array[a]) = 'mis_de_cote' and pg_temp.etape(t8a, array[b]) = 'nouveau'
@@ -587,6 +587,12 @@ select p.id, '[Essai]', 'petit',
     else '[{"cfc": "9911", "confidence": "haute"}]'::jsonb end, '[Essai]'
 from public.projects p where p.id::text like '00000000-0000-4000-8000-0000000022a%';
 insert into public.project_triage (project_id, decision, company_ids) values ('00000000-0000-4000-8000-0000000022a3', 'garder', '{}');
+-- S3 se joue entre A et B seules : les autres entreprises actives sont désactivées le temps de ce bloc (depuis
+-- 20261115260000, le résumé ne porte le visa que si toutes les entreprises actives sont mises de côté).
+reset role;
+create temp table t_s3_actives on commit drop as
+  select id from public.companies where is_active and id not in ('00000000-0000-4000-8000-0000000021a0', '00000000-0000-4000-8000-0000000021b0');
+update public.companies set is_active = false where id in (select id from t_s3_actives);
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"e5a40000-0000-4000-8000-00000000a001","role":"authenticated"}', true);
 do $$
@@ -624,6 +630,27 @@ begin
     and pg_temp.etape(q2, array[b]) = 'nouveau', 'S3 : Q1 et Q2 de nouveau à trier';
   assert not exists (select 1 from public.project_company_triage where project_id in (q1, q2)), 'S3 : plus aucune ligne';
 
+end;
+$$;
+reset role;
+update public.companies set is_active = true where id in (select id from t_s3_actives);
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"e5a40000-0000-4000-8000-00000000a001","role":"authenticated"}', true);
+do $$
+declare
+  a constant uuid := '00000000-0000-4000-8000-0000000021a0';
+  b constant uuid := '00000000-0000-4000-8000-0000000021b0';
+  e constant uuid := '00000000-0000-4000-8000-0000000021e0';
+  f constant uuid := '00000000-0000-4000-8000-0000000021f0';
+  q1 constant uuid := '00000000-0000-4000-8000-0000000022a1';
+  q2 constant uuid := '00000000-0000-4000-8000-0000000022a2';
+  q3 constant uuid := '00000000-0000-4000-8000-0000000022a3';
+  q4 constant uuid := '00000000-0000-4000-8000-0000000022a4';
+  v jsonb;
+  u jsonb;
+  resume public.project_triage;
+  ligne jsonb;
+begin
   -- S2 : l'ancien chemin n'efface pas la ligne d'un chantier qui a des décisions par entreprise.
   perform public.tri_decider(q2, array[a], 'garder');
   begin
