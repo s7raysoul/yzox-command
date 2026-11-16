@@ -429,3 +429,20 @@ test("M-5 : l'alerte « Pose / MO » regarde aussi la sous-ligne d'en-tête (au-
     assert.ok(f.douteux.includes(`la sous-ligne d'en-tête dit « ${mot} » au-dessus du prix : vérifiez qu'il n'y a pas deux prix par poste.`), JSON.stringify(f.douteux));
   }
 });
+
+test("point 12 : un prix tapé par le patron sur un poste dont l'unité est lue est son prix : pas d'alerte ; seulement sans unité lue, ou une unité inconnue", async () => {
+  let rows = entete();
+  for (let r = 2; r <= 5; r++) rows += ligne(r, texte(`A${r}`, `1.${r}`) + texte(`B${r}`, `[Essai] Poste ${r}`) + nombre(`C${r}`, 3) + texte(`D${r}`, r === 5 ? "zorg" : "m2"));
+  // Quatre prix saisis à la main : l'article de la bibliothèque n'a pas d'unité, ou une autre (le patron a vu l'unité du bordereau).
+  const { r } = await remplir(F(rows), (p) => ({ unit_price: 20 + p.row, edited: true, item_unit: p.row === 3 ? "m" : null }));
+  assert.deepEqual(
+    r.mis.map((m) => [m.case, m.aVerifier]),
+    [
+      ["E2", null],
+      ["E3", null],
+      ["E4", null],
+      ["E5", "Prix saisi à la main : unité non contrôlée."],
+    ],
+  );
+  assert.match(r.resume, /1 à vérifier/);
+});

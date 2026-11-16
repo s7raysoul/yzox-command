@@ -56,7 +56,10 @@ export const TEXTE_ETAT: Partial<Record<EtatDuChiffrage, string>> = {
   bloque: "Chiffrage bloqué : relancez-le.",
 };
 
-/** Le début du message gardé dans error quand un chiffrage échoue après un chiffrage réussi (run.ts, setError). */
+/**
+ * Le début de la phrase d'un échec après un chiffrage réussi. estimates.error ne garde que la raison (run.ts, setError) : la base
+ * (lettres_et_offres.bordereau_raison) et l'écran (texteDuDernierEchec) ajoutent ce début, une seule fois.
+ */
 export const DERNIER_ECHEC = "Le dernier chiffrage a échoué : ";
 
 /**
@@ -74,6 +77,7 @@ export function dateDuChiffrageReussi(e: { lue_le?: string | null; lecture?: unk
  */
 export function texteDuDernierEchec(e: { status: string; error?: string | null; file_name?: string | null; lue_le?: string | null; lecture?: unknown }): string | null {
   if (e.status !== "done" || !e.error?.trim()) return null;
+  // Une ligne d'avant ce tour (le début déjà gardé dans error) : jamais deux fois.
   const brut = e.error.trim();
   const raison = (brut.startsWith(DERNIER_ECHEC.trim()) ? brut.slice(DERNIER_ECHEC.trim().length) : brut).trim().replace(/[.\s]+$/, "");
   const fichier = e.file_name?.trim() ? `« ${e.file_name.trim()} »` : "l'ancien fichier";

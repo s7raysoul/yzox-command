@@ -774,8 +774,10 @@ export function remplirBordereau({
       aVerifier:
         prix === 0
           ? CASE.zeroSaisi
-          : p.edited && !uniteSure
-            ? CASE.saisiSansUnite
+          : p.edited && !u
+            ? // Un prix tapé par le patron sur un poste dont l'unité est lue est son prix pour ce poste : pas d'alerte. Seulement
+              // sans unité lue (ou une unité que la lecture ne connaît pas).
+              CASE.saisiSansUnite
             : p.prix_repris
               ? typeof p.quantite_avant === "number" && p.quantite_avant !== p.quantity
                 ? `Repris d'un chiffrage précédent (quantité : ${formatQuantity(p.quantite_avant)} → ${formatQuantity(p.quantity)}).`

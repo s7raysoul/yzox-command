@@ -68,7 +68,8 @@ test("S-b / S4 : l'IA en panne ne fait perdre aucun prix saisi : l'ancien chiffr
   const avant = structuredClone(tables.estimates[0].positions);
   await assert.rejects(runEstimate(admin, { projectId: P, companyId: C, serieId: "s1" }, null, { rapprocher: enPanne }), /529/);
   const e = tables.estimates[0];
-  assert.deepEqual([e.status, e.error], ["done", "Le dernier chiffrage a échoué : Erreur du service d'IA (529) : réessayez."]);
+  // Point 14 : la raison seule (la base et l'écran ajoutent « Le dernier chiffrage a échoué : », une seule fois).
+  assert.deepEqual([e.status, e.error], ["done", "Erreur du service d'IA (529) : réessayez."]);
   assert.equal(etatDuChiffrage(e as { status: string; error: string; updated_at: string }, 15 * 60_000), "termine_dernier_echec");
   assert.deepEqual(e.positions, avant, "les postes et le prix saisi sont là");
   assert.deepEqual([e.total, e.source_empreinte], [5400, "ancienne"]);
@@ -277,6 +278,9 @@ test("S-1 : un échec après un chiffrage réussi se dit en tête, avec le fichi
   const attendu = `Le dernier chiffrage a échoué : Erreur du service d'IA (529) : réessayez. Ce tableau est celui de « Série (Essai).xlsx », chiffré le ${longDateTime(lueLe)}.`;
   assert.equal(texteDuDernierEchec(e), attendu);
   assert.equal(texteDuChiffrage(e, 15 * 60_000), attendu, "la même phrase pour les nouveaux écrans");
+  assert.equal(attendu.split("Le dernier chiffrage a échoué").length, 2, "le début n'est jamais doublé");
+  // Une ligne d'avant (le début déjà gardé dans error) : dit une seule fois aussi.
+  assert.equal(texteDuDernierEchec({ ...e, error: `Le dernier chiffrage a échoué : ${e.error}` }), attendu);
   // Un nouveau chiffrage réussi vide le message (lettres_et_offres éteint « dernier_echec », 20261116230000).
   await runEstimate(admin, { projectId: P, companyId: C, serieId: "s1" }, null, { rapprocher: rapprochementEssai });
   assert.deepEqual([e.status, e.error, texteDuDernierEchec(e)], ["done", null, null], "réussi → échec → réussi : plus de message");
