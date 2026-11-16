@@ -257,7 +257,7 @@ test("choisirSerie (partie serveur) : une série d'un autre chantier refusée ; 
 });
 
 test("S-3 : après un échec sur une autre série choisie, l'aperçu et le compte rendu le disent, et la route refuse le fichier", async () => {
-  const { reponseDuBordereau, compteRenduDuChiffrage, jetonLu, AUTRE_SERIE } = await import("./bordereau-serveur");
+  const { reponseDuBordereau, compteRenduDuChiffrage, jetonLu, AUTRE_SERIE, SERIE_PLUS_RECENTE } = await import("./bordereau-serveur");
   const { client, apercu, estimate, tables } = await mondeRoute();
   await confirmerUneFeuille(client, ID, { rang: 1, reponse: "oui", empreinteVue: apercu.empreinte, par: "u1" });
   await confirmerUneFeuille(client, ID, { rang: 2, reponse: "oui", empreinteVue: apercu.empreinte, par: "u1" });
@@ -288,14 +288,50 @@ test("S-3 : après un échec sur une autre série choisie, l'aperçu et le compt
   assert.deepEqual([cr.chiffrage.autreSerie, cr.avertissement], [AUTRE_SERIE, AUTRE_SERIE]);
   const refus = await reponseDuBordereau({ connecte: true, supabase: client, admin: client, estimateId: ID, lu: cr.lu });
   assert.deepEqual([refus.status, (await refus.json()).error], [409, "Ce chiffrage est celui d'une autre série que celle que vous avez choisie : relancez le chiffrage."]);
-  // Deux séries sans choix (la nouvelle arrivée, aucune choisie) : la route refuse aussi, avec la phrase du choix.
+  // S2 : les deux phrases, l'autre série et le dernier échec (aucune n'est tue).
+  assert.deepEqual(b.avertissements, [AUTRE_SERIE, b.chiffrage.dernierEchec]);
+  // La nouvelle arrivée sans être choisie (aucune choisie) : plus récente que la série chiffrée, la route refuse.
   (tables.dossier_series as Ligne[])[1].choisie = false;
-  const deux = await reponseDuBordereau({ connecte: true, supabase: client, admin: client, estimateId: ID, lu: jetonLu(estimate) });
-  assert.deepEqual([deux.status, (await deux.json()).error], [409, "Deux séries de prix dans le dossier : choisissez d'abord laquelle chiffrer."]);
-  // Un dépôt à part du patron, sans série choisie : c'est son choix, le fichier part ; la phrase de tête dit le dernier échec.
-  Object.assign(estimate, { source: "depot" });
-  assert.equal((await reponseDuBordereau({ connecte: true, supabase: client, admin: client, estimateId: ID, lu: jetonLu(estimate) })).status, 200);
-  const c = await apercuDuChiffrage(client, client, ID);
-  assert.ok(!("error" in c));
-  assert.match(c.avertissement ?? "", /^Le dernier chiffrage a échoué : Erreur du service d'IA \(529\) : réessayez\. Ce tableau est celui de /);
+  const recente = await reponseDuBordereau({ connecte: true, supabase: client, admin: client, estimateId: ID, lu: jetonLu(estimate) });
+  assert.deepEqual([recente.status, (await recente.json()).error], [409, SERIE_PLUS_RECENTE]);
+});
+
+test("S1 : une série plus récente (un rectificatif) arrivée après le choix ou le dépôt de la série chiffrée : la route refuse, même pour un dépôt à part", async () => {
+  const { reponseDuBordereau, jetonLu, SERIE_PLUS_RECENTE } = await import("./bordereau-serveur");
+  const pret = async () => {
+    const m = await mondeRoute();
+    await confirmerUneFeuille(m.client, ID, { rang: 1, reponse: "oui", empreinteVue: m.apercu.empreinte, par: "u1" });
+    await confirmerUneFeuille(m.client, ID, { rang: 2, reponse: "oui", empreinteVue: m.apercu.empreinte, par: "u1" });
+    const route = () => reponseDuBordereau({ connecte: true, supabase: m.client, admin: m.client, estimateId: ID, lu: jetonLu(m.estimate) });
+    return { ...m, series: m.tables.dossier_series as Ligne[], route };
+  };
+  // 1. A choisie (à 9 h) et chiffrée, puis D arrive (à 10 h) : refus, la phrase de la base.
+  const a = await pret();
+  Object.assign(a.series[0], { choisie: true, choisie_le: "2026-11-16T09:00:00.000Z" });
+  assert.equal((await a.route()).status, 200, "A seule : servie");
+  a.series.push({ id: "d", project_id: "p1", path: "x", name: "Rectificatif (Essai).xlsx", lisible: true, choisie: false, deposee_le: "2026-11-16T10:00:00.000Z" });
+  const refusA = await a.route();
+  assert.deepEqual([refusA.status, (await refusA.json()).error], [409, SERIE_PLUS_RECENTE]);
+  const ap = await apercuDuChiffrage(a.client, a.client, ID);
+  assert.ok(!("error" in ap));
+  assert.deepEqual(ap.avertissements, [SERIE_PLUS_RECENTE]);
+  // Une série illisible plus récente (un plan PDF pris pour une série) ne compte pas.
+  a.series[1].lisible = false;
+  assert.equal((await a.route()).status, 200);
+  // Une série plus ancienne que le choix ne compte pas non plus.
+  Object.assign(a.series[1], { lisible: true, deposee_le: "2026-11-16T08:30:00.000Z" });
+  assert.equal((await a.route()).status, 200);
+  // 2. Dépôt à part (la série chiffrée, jamais choisie), puis une série du dossier plus récente : refus.
+  const b = await pret();
+  Object.assign(b.estimate, { source: "depot" });
+  b.series.push({ id: "dossier", project_id: "p1", path: "y", name: "Série du dossier (Essai).xlsx", lisible: true, choisie: false, deposee_le: "2026-11-16T12:00:00.000Z" });
+  const refusB = await b.route();
+  assert.deepEqual([refusB.status, (await refusB.json()).error], [409, SERIE_PLUS_RECENTE]);
+  // Une série du dossier plus ancienne que le dépôt : le dépôt à part reste le choix du patron, servi.
+  b.series[1].deposee_le = "2026-11-16T07:00:00.000Z";
+  assert.equal((await b.route()).status, 200);
+  // 3. Dépôt à part seul : servi.
+  const c = await pret();
+  Object.assign(c.estimate, { source: "depot" });
+  assert.equal((await c.route()).status, 200);
 });
