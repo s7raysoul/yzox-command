@@ -18,6 +18,8 @@ import { OutilsPrix } from "./outils-prix";
 
 const PAGE = 1000;
 const MAX_ITEMS = 10_000;
+/** Au-delà de ce nombre de prix (sans recherche), la liste se range en chapitres repliés. */
+const CHAPITRES_DES = 30;
 
 /** L'entreprise, lue une fois pour le titre de l'onglet et la page (cache de React). */
 const loadCompany = cache(async (id: string) => {
@@ -87,8 +89,7 @@ export default async function PriceLibraryPage({ params, searchParams }: { param
           {search
             ? `${formatCount(nombre)} prix pour « ${search} ».`
             : nombre > 0
-              ? `${formatCount(nombre)} prix, rangés par code CFC. Ils servent à chiffrer les séries de prix et les devis sur plans.`
-              : "Vos prix servent à chiffrer les séries de prix des appels d'offres et les devis sur plans."}
+              ? `${formatCount(nombre)} prix, rangés par code CFC. Ils servent à chiffrer les séries de prix et les devis sur plans.`              : "Vos prix servent à chiffrer les séries de prix des appels d'offres et les devis sur plans."}
         </p>
       </div>
 
@@ -120,7 +121,8 @@ export default async function PriceLibraryPage({ params, searchParams }: { param
               </EtatVide>
             )
           ) : (
-            <ListePrix groupes={groupes} />
+            // Sans recherche, une longue liste se range en chapitres repliés (un par code CFC) : on ouvre celui qu'on cherche.
+            <ListePrix groupes={groupes} replie={!search && groupes.length > 1 && items.length > CHAPITRES_DES} />
           )}
           {total != null && total > items.length && (
             <p className="px-[18px] pt-2 pb-2 text-second text-encre-2">

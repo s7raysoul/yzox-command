@@ -61,7 +61,7 @@ export function IndexForm({
         onChange={(e) => setValue(e.target.value)}
         placeholder="2.5"
         autoComplete="off"
-        aide="Par exemple l'évolution de l'indice suisse des prix de la construction (OFS) pour votre région. Une baisse : « -1.5 »."
+        aide="Par exemple l'évolution de l'indice suisse des prix de la construction (OFS) pour votre région. Une baisse :&#160;«&#160;-1.5&#160;»."
         data-autofocus
       />
       <p className="px-1 text-second text-encre-2" aria-live="polite">

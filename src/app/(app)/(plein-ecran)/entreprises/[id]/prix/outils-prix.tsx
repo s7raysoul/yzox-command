@@ -46,7 +46,8 @@ export function OutilsPrix({ companyId, count, first }: { companyId: string; cou
           Ajouter un prix
         </Bouton>
         <Bouton variante="secondaire" taille="compacte" icone={Upload} onClick={() => ouvrir("importer")}>
-          Importer une liste
+          {/* « Importer » seul : « Ajouter un prix » et lui tiennent sur une ligne au téléphone ; le panneau dit le reste. */}
+          Importer
         </Bouton>
         {count > 0 && (
           <Bouton variante="secondaire" taille="compacte" icone={Percent} onClick={() => ouvrir("varier")}>

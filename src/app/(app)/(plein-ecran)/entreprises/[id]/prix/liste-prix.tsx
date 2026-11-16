@@ -1,26 +1,41 @@
 "use client";
 
-import { Pencil, Trash2 } from "lucide-react";
+import { ChevronDown, Pencil, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { startTransition, useActionState, useState, useTransition } from "react";
+import { startTransition, useActionState, useId, useState, useTransition } from "react";
 import { formatAmount } from "@/estimates/numbers";
 import { Bouton } from "@/kit/bouton";
-import { Champ } from "@/kit/champ";
+import { cn } from "@/kit/cn";
+import { Champ, ZoneTexte } from "@/kit/champ";
 import { Ligne } from "@/kit/ligne";
 import { useMessage } from "@/kit/message";
 import { Panneau } from "@/kit/panneau";
 import { SousTitreGroupe } from "@/kit/tuile";
 import { Avis } from "@/app/(app)/_outils/avis";
+import { compte } from "@/app/(app)/_outils/textes";
 import { deletePriceItem, savePriceItem } from "./actions";
 import type { GroupePrix, Prix } from "./groupes";
 
 type Retour = { error?: string; message?: string } | null;
 
-/** Champs d'un prix, communs à l'ajout et à la modification (mêmes noms qu'avant : l'action les lit tels quels). */
+/**
+ * Champs d'un prix, communs à l'ajout et à la modification (mêmes noms qu'avant : l'action les lit tels quels). La désignation
+ * est une zone de texte : elle se lit en entier (l'action ramène les retours à la ligne à des espaces). Le curseur ne s'y pose
+ * qu'à l'ajout : un prix ouvert pour être lu n'ouvre pas le clavier du téléphone par-dessus.
+ */
 export function ChampsPrix({ prix }: { prix?: Prix }) {
   return (
     <div className="space-y-4">
-      <Champ label="Désignation" name="designation" required maxLength={500} defaultValue={prix?.designation ?? ""} autoComplete="off" data-autofocus />
+      <ZoneTexte
+        label="Désignation"
+        name="designation"
+        required
+        maxLength={500}
+        rows={4}
+        defaultValue={prix?.designation ?? ""}
+        autoComplete="off"
+        data-autofocus={prix ? undefined : true}
+      />
       <div className="grid grid-cols-2 gap-3">
         <Champ label="Code CFC" name="cfc" maxLength={30} defaultValue={prix?.cfc ?? ""} placeholder="281.1" autoComplete="off" />
         <Champ label="Unité" name="unit" maxLength={20} defaultValue={prix?.unit ?? ""} placeholder="m2" autoComplete="off" />
@@ -41,8 +56,18 @@ function sousLePrix(unite: string | null) {
  * appui ouvre le prix dans un panneau, pour le modifier ou le supprimer : savePriceItem et deletePriceItem, telles quelles
  * (une confirmation avant de supprimer, comme avant). Un seul panneau pour toute la liste.
  */
-export function ListePrix({ groupes }: { groupes: GroupePrix[] }) {
+export function ListePrix({ groupes, replie = false }: { groupes: GroupePrix[]; replie?: boolean }) {
   const [ouvert, setOuvert] = useState<Prix | null>(null);
+  // Chapitres ouverts (liste repliée) : tous fermés à l'arrivée, chacun s'ouvre et se ferme d'un appui.
+  const [ouverts, setOuverts] = useState<ReadonlySet<string>>(() => new Set());
+  const idBase = useId();
+  const basculer = (cle: string) =>
+    setOuverts((prev) => {
+      const suite = new Set(prev);
+      if (suite.has(cle)) suite.delete(cle);
+      else suite.add(cle);
+      return suite;
+    });
   const [cle, setCle] = useState(0);
   const [erreurSuppression, setErreurSuppression] = useState<string | null>(null);
   const [suppression, startSuppression] = useTransition();
@@ -71,33 +96,63 @@ export function ListePrix({ groupes }: { groupes: GroupePrix[] }) {
     });
   }
 
+  const lignes = (g: GroupePrix) =>
+    g.prix.map((p) => (
+      <Ligne
+        key={p.id}
+        onClick={() => {
+          setCle((k) => k + 1);
+          setErreurSuppression(null);
+          setOuvert(p);
+        }}
+        titre={p.designation}
+        titreSurDeuxLignes
+        // Le code n'est redit que s'il précise celui du chapitre (« 227.1 » sous « 227 Peinture extérieure »).
+        sousTitre={[p.cfc && p.cfc.trim() !== g.cle && `CFC ${p.cfc}`, p.notes].filter(Boolean).join(", ") || undefined}
+        chiffre={formatAmount(Number(p.unit_price))}
+        sousChiffre={sousLePrix(p.unit)}
+      />
+    ));
+
   return (
     <>
-      {groupes.map((g) => (
-        <section key={g.cle} aria-label={g.titre}>
-          <SousTitreGroupe className="flex justify-between gap-3 pt-3">
-            <span className="min-w-0">{g.titre}</span>
-            <span className="shrink-0 font-semibold">{g.prix.length}</span>
-          </SousTitreGroupe>
-          {g.prix.map((p) => (
-            <Ligne
-              key={p.id}
-              onClick={() => {
-                setCle((k) => k + 1);
-                setErreurSuppression(null);
-                setOuvert(p);
-              }}
-              titre={p.designation}
-              titreSurDeuxLignes
-              sousTitre={[p.cfc && `CFC ${p.cfc}`, p.notes].filter(Boolean).join(", ") || undefined}
-              chiffre={formatAmount(Number(p.unit_price))}
-              sousChiffre={sousLePrix(p.unit)}
-            />
+      {replie
+        ? groupes.map((g) => {
+            const visible = ouverts.has(g.cle);
+            const idListe = `${idBase}-${g.cle || "sans-code"}`;
+            return (
+              <section key={g.cle} aria-label={g.titre} className="border-t border-filet first:border-t-0">
+                <h3>
+                  <button
+                    type="button"
+                    aria-expanded={visible}
+                    aria-controls={idListe}
+                    onClick={() => basculer(g.cle)}
+                    className="flex min-h-14 w-full items-center gap-3 px-[18px] py-2.5 text-left hover:bg-carte-2/60 focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-focus"
+                  >
+                    <span className="min-w-0 flex-1 text-courant leading-[1.3] font-semibold [overflow-wrap:anywhere]">{g.titre}</span>
+                    <span className="shrink-0 text-second font-semibold text-encre-2">{compte(g.prix.length, "prix", "prix")}</span>
+                    <ChevronDown aria-hidden className={cn("size-5 shrink-0 stroke-2 text-encre-2 transition-transform motion-reduce:transition-none", visible && "rotate-180")} />
+                  </button>
+                </h3>
+                {/* Les lignes d'un chapitre ne sont dessinées qu'ouvert : la page reste légère au téléphone. */}
+                <div id={idListe} hidden={!visible}>
+                  {visible && lignes(g)}
+                </div>
+              </section>
+            );
+          })
+        : groupes.map((g) => (
+            <section key={g.cle} aria-label={g.titre}>
+              <SousTitreGroupe className="flex justify-between gap-3 pt-3">
+                <span className="min-w-0">{g.titre}</span>
+                <span className="shrink-0 font-semibold">{g.prix.length}</span>
+              </SousTitreGroupe>
+              {lignes(g)}
+            </section>
           ))}
-        </section>
-      ))}
 
-      <Panneau ouvert={ouvert !== null} onFermer={() => setOuvert(null)} verrouille={enCours || suppression} titre="Modifier le prix" intro={ouvert ? ouvert.designation : undefined}>
+      <Panneau ouvert={ouvert !== null} onFermer={() => setOuvert(null)} verrouille={enCours || suppression} titre="Modifier le prix">
         {ouvert && (
           <form
             key={cle}
