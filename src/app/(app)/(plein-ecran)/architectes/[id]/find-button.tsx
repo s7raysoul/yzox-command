@@ -12,7 +12,7 @@ export function FindButton({ architectId, hasEmail }: { architectId: string; has
       label={hasEmail ? "Chercher à nouveau son e-mail" : "Chercher son e-mail"}
       enCoursLabel="Recherche sur le web…"
       aide="Environ 30 secondes."
-      icone={Search}
+      icone={<Search aria-hidden />}
       variante={hasEmail ? "secondaire" : "principal"}
       large
       className="sm:[&>button]:w-auto"

@@ -151,7 +151,7 @@ export async function SourcesPanel({ className, arretee = false }: { className?:
           label="Lancer la collecte"
           enCoursLabel="Collecte en cours…"
           aide="Collecte puis tri par l'IA, en arrière-plan : quelques minutes."
-          icone={RefreshCw}
+          icone={<RefreshCw aria-hidden />}
         />
       </div>
     </Carte>

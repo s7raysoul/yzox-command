@@ -1,6 +1,5 @@
 "use client";
 
-import type { LucideIcon } from "lucide-react";
 import { Bouton, type TailleBouton, type VarianteBouton } from "@/kit/bouton";
 import { cn } from "@/kit/cn";
 import type { JobStart } from "../(coque)/jobs-actions";
@@ -27,7 +26,11 @@ export function BoutonTache({
   enCoursLabel: string;
   /** Phrase montrée pendant la tâche (« En arrière-plan : quelques minutes. »). */
   aide?: string;
-  icone?: LucideIcon;
+  /**
+   * L'icône déjà dessinée (<RefreshCw />), jamais le composant lui-même : une page serveur ne peut pas passer une fonction à ce
+   * bouton, qui vit dans le navigateur.
+   */
+  icone?: React.ReactNode;
   variante?: VarianteBouton;
   taille?: TailleBouton;
   large?: boolean;
@@ -37,7 +40,8 @@ export function BoutonTache({
   const note = running ? aide : (error ?? message);
   return (
     <div className={cn("flex min-w-0 flex-col items-start gap-1.5", className)}>
-      <Bouton variante={variante} taille={taille} large={large} icone={icone} enCours={running} onClick={() => run(start)}>
+      <Bouton variante={variante} taille={taille} large={large} enCours={running} onClick={() => run(start)}>
+        {!running && icone}
         {running ? enCoursLabel : label}
       </Bouton>
       {/* Zone d'annonce toujours présente : le lecteur d'écran lit l'avancement et le résultat. */}

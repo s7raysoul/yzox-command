@@ -97,7 +97,7 @@ export default async function ArchitectsPage({ searchParams }: { searchParams: P
             L&apos;IA cherche l&apos;e-mail des bureaux à qui une lettre est prête, sur leur site ou dans un annuaire professionnel, et le vérifie sur la page
             d&apos;où il vient. Elle le fait chaque matin ; vous pouvez aussi la lancer maintenant.
           </p>
-          <BoutonTache start={startArchitects} label="Chercher les e-mails maintenant" enCoursLabel="Recherche sur le web…" aide="En arrière-plan : quelques minutes." icone={MailSearch} />
+          <BoutonTache start={startArchitects} label="Chercher les e-mails maintenant" enCoursLabel="Recherche sur le web…" aide="En arrière-plan : quelques minutes." icone={<MailSearch aria-hidden />} />
           <p className="text-second text-encre-2">Deux bureaux au même nom dans des localités différentes partagent une page : corrigez-la au besoin.</p>
         </div>
       </Carte>
