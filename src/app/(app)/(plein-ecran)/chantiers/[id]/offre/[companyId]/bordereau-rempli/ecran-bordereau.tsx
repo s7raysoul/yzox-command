@@ -505,7 +505,7 @@ function EcranFeuille({
       {d.deposee && (
         <p className="mx-3 mt-3 flex items-center gap-2 rounded-tuile bg-carte-2 px-4 py-3 text-courant lg:mx-5">
           <Lock aria-hidden className="size-5 shrink-0 stroke-2" />
-          Offre déposée : le bordereau se lit seulement. Retirez le dépôt pour changer une réponse.
+          Offre déposée : le bordereau se lit seulement. Annulez le dépôt pour changer une réponse.
         </p>
       )}
       {avertissements.map((a) => (

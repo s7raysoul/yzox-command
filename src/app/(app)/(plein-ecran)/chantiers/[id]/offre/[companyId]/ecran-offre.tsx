@@ -248,7 +248,7 @@ export function EcranOffre({
                 {`Le chantier est rangé en « Devis » pour ${d.entreprise.court}.`}
               </span>
               <button type="button" onClick={() => setRetrait(true)} disabled={pending} className="inline-flex min-h-12 items-center font-bold underline underline-offset-4 disabled:opacity-45">
-                Retirer le dépôt
+                Annuler le dépôt
               </button>
             </div>
           )}
@@ -326,11 +326,11 @@ export function EcranOffre({
         </div>
       </Panneau>
 
-      <Panneau ouvert={retrait} onFermer={() => setRetrait(false)} verrouille={pending} titre="Retirer le dépôt ?" intro={`L'offre ${deNom(d.entreprise.court)} pour ${d.lieu}.`}>
+      <Panneau ouvert={retrait} onFermer={() => setRetrait(false)} verrouille={pending} titre="Annuler le dépôt ?" intro={`L'offre ${deNom(d.entreprise.court)} pour ${d.lieu}.`}>
         <div className="flex flex-col gap-3">
           <p className="rounded-tuile bg-carte-2 px-4 py-3 text-courant">L&apos;offre redevient « à préparer » et le chantier revient à l&apos;étape où il était. Rien n&apos;est envoyé ni effacé : le bordereau, les prix et la lettre restent.</p>
           <Bouton large icone={Undo2} onClick={retirer} enCours={pending}>
-            Oui, retirer le dépôt
+            Oui, annuler le dépôt
           </Bouton>
           <Bouton large variante="secondaire" disabled={pending} onClick={() => setRetrait(false)}>
             Non, elle est déposée
@@ -420,8 +420,8 @@ function LigneDossier({ d, lu, deposer }: { d: DonneesOffre; lu: React.ReactNode
       : statut === "processing"
         ? { texte: "Dossier : lecture en cours", geste: "Voir", ton: "text-encre" }
         : statut === "error"
-          ? { texte: "Dossier : la lecture n'a pas abouti", geste: "Redéposer", ton: "text-erreur" }
-          : { texte: "Dossier : pas encore déposé", geste: "Déposer", ton: "text-encre" };
+          ? { texte: "Dossier : la lecture n'a pas abouti", geste: "Ajouter de nouveau", ton: "text-erreur" }
+          : { texte: "Dossier : pas encore ajouté", geste: "Ajouter", ton: "text-encre" };
   return (
     <details className={cn("group/dossier rounded-carte bg-carte shadow-carte", AU_MOINS_14)}>
       <summary className="flex min-h-14 cursor-pointer list-none items-center gap-3 rounded-carte px-[18px] py-2 hover:bg-carte-2/60 [&::-webkit-details-marker]:hidden">
@@ -437,7 +437,7 @@ function LigneDossier({ d, lu, deposer }: { d: DonneesOffre; lu: React.ReactNode
         {statut === null && (
           <ol className="list-decimal pb-2 pl-5 text-courant leading-normal">
             <li>Téléchargez le dossier sur simap.ch, connecté à votre compte.</li>
-            <li>Déposez-le ici (le ZIP tel quel, ou les PDF) : l&apos;analyse en tire le délai, les critères et les pièces demandées.</li>
+            <li>Ajoutez-le ici (le ZIP tel quel, ou les PDF) : l&apos;analyse en tire le délai, les critères et les pièces demandées.</li>
           </ol>
         )}
         <div className={statut === "done" ? "border-t border-filet pt-3" : ""}>{deposer}</div>
@@ -471,7 +471,7 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
   const avis = !fige && d.bordereauRaison && (geste || dernierEchec) ? (
     <div className="mx-3.5 mb-3 rounded-tuile bg-presse-fond px-4 py-3 text-courant text-presse">
       {avant ? (
-        <p className="font-semibold">Ce chiffrage date d&apos;avant : redéposez la série de prix (« Déposer », en haut) pour que l&apos;application puisse préparer le fichier à remplir.</p>
+        <p className="font-semibold">Ce chiffrage date d&apos;avant : ajoutez de nouveau la série de prix (« Ajouter », en haut) pour que l&apos;application puisse préparer le fichier à remplir.</p>
       ) : (
         <>
           <p className="font-semibold">{d.bordereauRaison}</p>
@@ -501,7 +501,7 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
       }
     >
       {fige && (
-        <p className="mx-3.5 mb-3 rounded-tuile bg-carte-2 px-4 py-3 text-courant">Offre déposée : le chiffrage ne se modifie plus. Retirez le dépôt pour le changer.</p>
+        <p className="mx-3.5 mb-3 rounded-tuile bg-carte-2 px-4 py-3 text-courant">Offre déposée : le chiffrage ne se modifie plus. Annulez le dépôt pour le changer.</p>
       )}
       {/* L'état du chiffrage (en cours, bloqué, dernier échec avec l'ancien tableau gardé), dit par le développeur. */}
       {b?.texte && !arrete && !dernierEchec && (
@@ -530,7 +530,7 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
           {/* L'échec n'est dit qu'une fois (étape 14, point 9) : la phrase de l'état du chiffrage, en tête, quand elle est là. */}
           {b?.statut === "error" && !b.texte && <p className="pb-2 text-courant font-semibold text-erreur">{avecPoint(`Le chiffrage n'a pas abouti${b.erreur ? ` : ${b.erreur}` : ""}`)}</p>}
           <p className="pb-2 text-courant text-encre-2">
-            Déposez la série de prix de l&apos;appel d&apos;offres (Excel ou CSV) : chaque poste est cherché dans votre bibliothèque de prix ({d.prixBibliotheque} prix). Aucun prix n&apos;est inventé : un poste sans équivalent reste à chiffrer.
+            Ajoutez la série de prix de l&apos;appel d&apos;offres (Excel ou CSV) : chaque poste est cherché dans votre bibliothèque de prix ({d.prixBibliotheque} prix). Aucun prix n&apos;est inventé : un poste sans équivalent reste à chiffrer.
           </p>
           {deposer}
         </div>
@@ -700,7 +700,7 @@ function CartePieces({ d }: { d: DonneesOffre }) {
   const pretes = Math.max(0, d.piecesDemandees - manquantes);
   return (
     <Carte titre="Les pièces" compteur={`${pretes} sur ${d.piecesDemandees}`} className="lg:mt-0">
-      <p className="px-[18px] pb-1 text-second text-encre-2">{`Déposées une fois pour ${d.entreprise.court}, proposées d'office dans chaque offre.`}</p>
+      <p className="px-[18px] pb-1 text-second text-encre-2">{`Ajoutées une fois pour ${d.entreprise.court}, proposées d'office dans chaque offre.`}</p>
       <Attestations companyId={d.companyId} lignes={demandees} quand="avant la remise de l'offre" />
       {autres.length > 0 && (
         <div className="border-t border-filet pt-1">

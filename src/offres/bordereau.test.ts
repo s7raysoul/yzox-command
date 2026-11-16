@@ -36,3 +36,10 @@ test("étape 9 : ce qui reste à faire dit aussi le passage de la lettre (G9)", 
   assert.equal(texteReste(5, 2), "5 prix et 2 pièces");
   assert.equal(texteReste(0, 0, 0), null);
 });
+
+test("étape 14 (11) : « ajouter » pour un fichier, « déposer » gardé pour l'offre remise", async () => {
+  const { gesteBordereau } = await import("./bordereau");
+  assert.match(gesteBordereau("aucun_fichier") ?? "", /^Ajoutez la série de prix/);
+  assert.match(gesteBordereau("a_relancer") ?? "", /^Ajoutez de nouveau/);
+  assert.doesNotMatch(gesteBordereau("non_remplissable") ?? "", /déposez/i);
+});

@@ -84,11 +84,11 @@ export function gesteBordereau(etat: string | null | undefined, chiffre = false)
     case "non_remplissable":
       return chiffre
         ? "Chiffrez avec la feuille de travail, puis reportez les prix dans le bordereau vous-même."
-        : "Si vous l'avez en Excel, déposez-la ci-dessous ; sinon, les prix se reportent à la main dans le bordereau.";
+        : "Si vous l'avez en Excel, ajoutez-la ci-dessous ; sinon, les prix se reportent à la main dans le bordereau.";
     case "aucun_fichier":
-      return "Déposez la série de prix ci-dessous (Excel ou CSV).";
+      return "Ajoutez la série de prix ci-dessous (Excel ou CSV).";
     case "a_relancer":
-      return "Déposez de nouveau la série de prix ci-dessous : le chiffrage se refait.";
+      return "Ajoutez de nouveau la série de prix ci-dessous : le chiffrage se refait.";
     default:
       return null;
   }
