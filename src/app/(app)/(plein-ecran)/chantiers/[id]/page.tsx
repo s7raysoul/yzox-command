@@ -1,4 +1,5 @@
 import { Building2, CalendarClock, CalendarDays, ExternalLink, FilePlus2, FileText, Hammer, Mail, MapPin, Phone, Send, UserRound, Users } from "lucide-react";
+import { deNom } from "@/lettres/mots";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Fragment } from "react";
@@ -297,15 +298,33 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   const repondu = suiviLettre && suiviLettre.outcome && suiviLettre.outcome !== "en_attente" && suiviLettre.outcome !== "pas_joint" && suiviLettre.outcome !== "perdu";
   // Le geste du bas : noter la réponse (un appel : noter le rappel, avec le téléphone, jamais l'enveloppe) ; une réponse notée
   // (il a répondu, une visite) : faire le devis, plutôt qu'« Ouvrir le suivi » qui doublait « Voir la lettre envoyée ».
-  const actionVue: typeof action =
-    action?.sorte === "ouvrir" && action.icone !== "relance"
-      ? lettrePartie
-        ? { sorte: "ouvrir", libelle: parAppel ? "Noter le rappel" : "Noter sa réponse", href: "#sa-reponse", icone: parAppel ? "appel" : "lettre" }
-        : repondu
-          ? { sorte: "ouvrir", libelle: "Faire le devis", href: `/devis/nouveau?projet=${id}`, icone: "devis" }
-          : action
-      : action;
-  const relancer = lettrePartie && ligne && (ligne.relanceAFaire || ligne.blocage === "relance_due") ? "/a-valider" : null;
+  // Étape 9 : une lettre par téléphone pas encore faite (N3) : « Préparer l'appel », ou, si personne n'a répondu, « Rappeler
+  // le 000… » (téléphone, jamais l'enveloppe ni « Compléter la lettre ») ; une lettre qui se réécrit (N4) : « La lettre se
+  // réécrit… », inactif.
+  const appelAFaire =
+    !offre && ligne?.etape === "garde"
+      ? fiche.brouillons.find((d) => d.kind === "prise_de_contact" && d.channel === "telephone" && (d.status === "brouillon" || d.status === "pret") && !d.group_member && (!choix || d.company_id === choix.id))
+      : undefined;
+  const enReecriture = !offre && ligne?.etape === "garde" && ligne.entreprises.some((c) => reecritures.has(c));
+  // Une offre déposée (N9) : le bas de page mène à elle (le résultat, ou retirer le dépôt).
+  const offreDeposeeVue = offre ? fiche.brouillons.find((d) => d.kind === "offre" && d.depose_le && (!choix || d.company_id === choix.id)) : undefined;
+  const actionVue: typeof action = enReecriture
+    ? { sorte: "redaction", libelle: "La lettre se réécrit…" }
+    : offreDeposeeVue && (!action || action.sorte === "ouvrir")
+      ? { sorte: "ouvrir", libelle: "Ouvrir l'offre", href: lienOffre(offreDeposeeVue.company_id), icone: "offre" }
+    : appelAFaire && action?.sorte === "ouvrir"
+      ? appelAFaire.outcome === "pas_joint" && appelAFaire.recipient_phone?.trim()
+        ? { sorte: "ouvrir", libelle: `Rappeler le ${appelAFaire.recipient_phone.trim()}`, href: `tel:${appelAFaire.recipient_phone.replace(/[^\d+]/g, "")}`, icone: "appel" }
+        : { sorte: "ouvrir", libelle: "Préparer l'appel", href: lienOffre(appelAFaire.company_id), icone: "appel" }
+      : action?.sorte === "ouvrir" && action.icone !== "relance"
+        ? lettrePartie
+          ? { sorte: "ouvrir", libelle: parAppel ? "Noter le rappel" : "Noter sa réponse", href: "#sa-reponse", icone: parAppel ? "appel" : "lettre" }
+          : repondu
+            ? { sorte: "ouvrir", libelle: "Faire le devis", href: `/devis/nouveau?projet=${id}`, icone: "devis" }
+            : action
+        : action;
+  // La relance d'une lettre se fait sur l'écran de la lettre (étape 9, N6).
+  const relancer = lettrePartie && ligne && (ligne.relanceAFaire || ligne.blocage === "relance_due") ? lienOffre(lettrePartie.company_id) : null;
 
   const nomsLigne = ligne ? listeNoms(ligne.entreprises) : "";
   const titre = communePropre(projet.commune) || (ligne ? titreAffiche(ligne) : null) || displayHeading(projet, { fallback: "Chantier" });
@@ -343,6 +362,14 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   // Lot 4 : une offre déposée (offre_deposer) range le chantier en « Devis » (sous-état offre_deposee) : la phrase le dit.
   const deposee = ligne?.sousEtat === "offre_deposee" ? fiche.brouillons.find((d) => d.kind === "offre" && d.depose_le && (!choix || d.company_id === choix.id)) : undefined;
   const phraseDepot = deposee?.depose_le ? `Offre déposée le ${longDate(deposee.depose_le)}${deposee.depose_par ? ` ${texteFacon(deposee.depose_par)}` : ""}` : null;
+  // Pendant la réécriture (N4), la phrase ne dit pas ce qui manque à l'ancienne lettre ; un appel manqué dit son rappel (N3).
+  const phraseLettre = enReecriture
+    ? `Gardé${nomsLigne ? ` pour ${nomsLigne}` : ""}, la lettre se réécrit avec la nouvelle mise en forme`
+    : appelAFaire
+      ? appelAFaire.outcome === "pas_joint"
+        ? `Gardé${nomsLigne ? ` pour ${nomsLigne}` : ""}, appel manqué${appelAFaire.next_action_on ? `, à rappeler le ${jourLongPastille(appelAFaire.next_action_on)}` : ""}`
+        : `Gardé${nomsLigne ? ` pour ${nomsLigne}` : ""}, appel à préparer`
+      : null;
   const pourquoiLa = sansDecision ? `${ligne?.sorte === "appel_offres" ? "Offre préparée" : "Lettre préparée"} automatiquement${nomsLigne ? ` pour ${nomsLigne}` : ""}, pas encore décidé` : null;
   const delai = ligne ? delaiEnClair(ligne, jour) : null;
   const choisie = choix ? (court.get(choix.id) ?? null) : null;
@@ -363,7 +390,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
       <div className="px-5 pt-2.5">
         <h1 className="text-titre [overflow-wrap:anywhere]">{titre}</h1>
         {ligne ? (
-          <p className="mt-1.5 text-[18px] leading-[1.4] font-medium text-encre text-pretty">{insecable(enSuspens ? enSuspens.replace(/…$/, "") : phraseDepot ?? pourquoiLa ?? phraseEtat(ligne, jour, nomsLigne, decision, (r) => RAISONS_ECART[r] ?? null, Boolean(delai?.presse)))}.</p>
+          <p className="mt-1.5 text-[18px] leading-[1.4] font-medium text-encre text-pretty">{insecable(enSuspens ? enSuspens.replace(/…$/, "") : phraseDepot ?? pourquoiLa ?? phraseLettre ?? phraseEtat(ligne, jour, nomsLigne, decision, (r) => RAISONS_ECART[r] ?? null, Boolean(delai?.presse)))}.</p>
         ) : (
           <p className="mt-1.5 text-courant text-encre-2">
             {lu === undefined ? "L'état de ce chantier n'a pas pu être lu : rechargez la page dans un instant." : "Ce chantier n'est sur aucune liste pour l'instant."}
@@ -423,6 +450,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
           jour={jour}
           redigees={redigees}
           echouees={echouees}
+          reecritures={reecritures}
         />
         <Devis fiche={fiche} noms={court} jour={jour} projectId={id} />
         <LeProjet fiche={fiche} ouvert={!ligne || ligne.etape === "nouveau" || ligne.horsRail === "reserve"} />
@@ -653,7 +681,7 @@ function QuiContacter({
             {x.detail && <p>{x.detail}</p>}
             {(plusieurs || x.qui) && (
               <p className="text-second text-encre-2">
-                {[plusieurs ? `Lettre de ${noms.get(x.entreprise) ?? "l'entreprise"}` : null, x.qui].filter(Boolean).join(" · ")}
+                {[plusieurs ? `Lettre ${deNom(noms.get(x.entreprise) ?? "l'entreprise")}` : null, x.qui].filter(Boolean).join(" · ")}
               </p>
             )}
           </Info>
@@ -714,6 +742,7 @@ function PourVosEntreprises({
   jour,
   redigees,
   echouees,
+  reecritures,
 }: {
   ligne: LigneChantier | null;
   fiche: Fiche;
@@ -727,6 +756,8 @@ function PourVosEntreprises({
   redigees: ReadonlySet<string>;
   /** Celles dont la dernière rédaction n'a pas abouti. */
   echouees: ReadonlySet<string>;
+  /** Celles dont la lettre se réécrit en ce moment (N4). */
+  reecritures: ReadonlySet<string>;
 }) {
   const score = new Map(fiche.matches.map((m) => [m.company_id, m]));
   const noteDe = new Map((ligne?.notes ?? []).map((n) => [n.entreprise, n.note]));
@@ -764,10 +795,20 @@ function PourVosEntreprises({
         const connue = Boolean(d && ligne?.lettre?.id === d.id);
         // Un appel n'est pas une lettre partie (étape 7) : « Appel : il a répondu » ; une offre déposée le dit avec sa date.
         const appel = Boolean(d && d.status === "envoye" && d.sent_via === "telephone");
-        const quoi = appel ? "Appel" : offre ? "Offre" : "Lettre";
+        // Un appel pas encore fait (N3) : « Appel : à préparer », ou « Appel : pas joint, à rappeler le … » ; une lettre qui se
+        // réécrit (N4) : « Lettre : se réécrit… », jamais « il manque ».
+        const appelOuvert = Boolean(d && d.channel === "telephone" && (d.status === "brouillon" || d.status === "pret"));
+        const seReecrit = Boolean(d && !offre && reecritures.has(cid) && (d.status === "brouillon" || d.status === "pret"));
+        const quoi = appel || appelOuvert ? "Appel" : offre ? "Offre" : "Lettre";
         const statut = d
           ? d.depose_le
             ? `Déposée le ${shortDate(d.depose_le, jour)}`
+            : seReecrit
+              ? "Se réécrit avec la nouvelle mise en forme…"
+            : appelOuvert
+              ? d.outcome === "pas_joint"
+                ? `Pas joint${d.next_action_on ? `, à rappeler le ${jourLongPastille(d.next_action_on)}` : ", à rappeler"}`
+                : "À préparer"
             : appel
               ? (REPONSE_APPEL[d.outcome ?? ""] ?? "à rappeler")
               : d.status === "envoye" && d.contact_id
@@ -807,7 +848,7 @@ function PourVosEntreprises({
             <div className="mt-1">
               {d && d.status !== "ignore" ? (
                 <Link href={lienOffre(cid)} className="inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
-                  {offre ? "Ouvrir l'offre" : appel ? "Voir l'appel" : "Ouvrir la lettre"}
+                  {offre ? "Ouvrir l'offre" : appel ? "Voir l'appel" : appelOuvert ? (d.outcome === "pas_joint" ? "Préparer le rappel" : "Préparer l'appel") : "Ouvrir la lettre"}
                 </Link>
               ) : !d && redigees.has(cid) ? (
                 <p className="inline-flex min-h-12 items-center text-courant font-semibold text-encre-2">{offre ? "L'offre se rédige…" : "La lettre se rédige…"}</p>

@@ -13,7 +13,9 @@ import { planRelectures } from "./redactions";
 export function ReecritureEnCours({ className }: { className?: string }) {
   const router = useRouter();
   useEffect(() => {
-    const plan = planRelectures();
+    // Une réécriture prend souvent moins d'une minute : toutes les 3 s pendant 3 minutes (étape 9, N4), puis le plan des
+    // rédactions (10 s, puis 30 s).
+    const plan = [...Array.from({ length: 60 }, () => 3_000), ...planRelectures().slice(2)];
     let n = 0;
     let t: ReturnType<typeof setTimeout>;
     const suivante = () => {

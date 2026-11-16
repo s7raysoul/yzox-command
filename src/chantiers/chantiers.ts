@@ -3,6 +3,7 @@ import {
   ecartJours,
   heureDelaiOffre,
   jourDelaiOffre,
+  jourLong,
   jourMois,
   jourRelatif,
   jourZurich,
@@ -425,14 +426,15 @@ export function lettreParLaPoste(l: Pick<LigneChantier, "lettre" | "brouillons">
 }
 
 /**
- * « À rappeler demain », « À rappeler le 20 novembre » : un appel où personne n'a répondu (sous-état a_rappeler du rail), à
+ * « À rappeler le vendredi 20 novembre » : un appel où personne n'a répondu (sous-état a_rappeler du rail), à
  * sa date de rappel (relance_on) ; orange quand elle est passée ou que c'est aujourd'hui ; sans date : « À rappeler ».
  */
 export function texteARappeler(l: Pick<LigneChantier, "relance">, aujourdhui: string): { texte: string; ton: Ton } {
-  const quand = quandCourt(l.relance, aujourdhui);
   const ecart = ecartJours(aujourdhui, l.relance);
   if (ecart !== null && ecart < 0) return { texte: "À rappeler, la date est passée", ton: "presse" };
-  return { texte: quand ? `À rappeler ${quand}` : "À rappeler", ton: ecart === 0 ? "presse" : "neutre" };
+  // Partout la même forme (étape 9, N7) : le jour et la date, jamais « demain » ici et « dans 2 jours » là.
+  const le = l.relance ? jourLong(l.relance) : null;
+  return { texte: le ? `À rappeler le ${le}` : "À rappeler", ton: ecart === 0 ? "presse" : "neutre" };
 }
 
 /** Les mots d'une lettre par la poste : jamais « Envoyer » ni « Relire » pour une lettre qui part par le courrier. */

@@ -1,6 +1,7 @@
 import { Check, Mail, MapPin, Phone, Printer } from "lucide-react";
 import Link from "next/link";
-import { manquesEnClair } from "@/chantiers/aujourdhui";
+import { jourLong, jourMois, manquesEnClair } from "@/chantiers/aujourdhui";
+import { todayZurich } from "@/lib/format";
 import type { LigneChantier } from "@/chantiers/rail";
 import { longDate } from "@/lib/format";
 import { canalDeLaLettre, departDeLaLettre } from "@/offers/canal";
@@ -154,11 +155,17 @@ function UneLettre({
       </Carte>
     );
   }
-  // Prête à relire, ou au courrier.
+  // Prête à relire, ou au courrier ; un appel (étape 9, N3) : « Appel à préparer », ou l'appel manqué et la date du rappel.
   const auCourrier = canal === "courrier" && d.status === "pret";
-  const manque = ligne.lettre?.id === d.id ? manquesEnClair(ligne.lettre.manques) : null;
+  const appel = canal === "telephone";
+  const pasJoint = appel && d.outcome === "pas_joint";
+  // Pendant la réécriture au « Garder » (N4), ce qui manque à l'ancienne lettre ne se dit pas : elle va être remplacée.
+  const manque = !reecriture && !appel && ligne.lettre?.id === d.id ? manquesEnClair(ligne.lettre.manques) : null;
+  const etatAppel = pasJoint
+    ? [`Appel${d.outcome_updated_at ? ` du ${jourMois(todayZurich(new Date(d.outcome_updated_at)))}` : ""} : pas joint.`, d.next_action_on ? `À rappeler le ${jourLong(d.next_action_on)}.` : "À rappeler."].join(" ")
+    : "Appel à préparer";
   return (
-    <Carte titre={`La lettre ${deNom(nom)}`} id="la-lettre" className="scroll-mt-20">
+    <Carte titre={appel ? `L'appel pour ${nom}` : `La lettre ${deNom(nom)}`} id="la-lettre" className="scroll-mt-20">
       {/* Réécrite au « Garder » avec la nouvelle mise en forme : pendant, puis une fois après (décision du 16.11.2026). */}
       {reecriture && <ReecritureEnCours className="px-[18px] pb-1 text-second font-semibold text-encre-2" />}
       {!reecriture && reecrite && <ReecriteUneFois draftId={d.id} le={reecrite.le} texte={reecrite.texte} className="px-[18px] pb-1 text-second text-encre-2" />}
@@ -166,7 +173,9 @@ function UneLettre({
         <Icone aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-encre-2" />
         <div className="min-w-0 text-courant [overflow-wrap:anywhere]">
           <p className="font-semibold">{depart ?? "Destinataire à trouver"}</p>
-          <p className={manque ? "text-second font-semibold text-presse" : "text-second text-encre-2"}>{auCourrier ? "Dans les lettres à imprimer" : manque ? `${manque}.` : "Prête à relire"}</p>
+          <p className={manque || pasJoint ? "text-second font-semibold text-presse" : "text-second text-encre-2"}>
+            {appel ? etatAppel : auCourrier ? "Dans les lettres à imprimer" : reecriture ? "Se réécrit : à relire ensuite" : manque ? `${manque}.` : "Prête à relire"}
+          </p>
         </div>
       </div>
       {auCourrier ? (
@@ -176,7 +185,7 @@ function UneLettre({
         </Link>
       ) : (
         <Link href={href} className="flex min-h-12 items-center px-[18px] text-courant font-bold text-action-texte hover:underline">
-          Lire la lettre
+          {appel ? (pasJoint ? "Préparer le rappel" : "Préparer l'appel") : "Lire la lettre"}
         </Link>
       )}
     </Carte>
