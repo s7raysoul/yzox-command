@@ -19,6 +19,7 @@ import { mailSettingsSummary } from "@/mail/send";
 import { LOGO_BUCKET } from "@/quotes/limits";
 import { pngDataUrl, signerMatches } from "@/quotes/presign";
 import { lireCarte } from "@/app/(app)/_carte/lecture";
+import { lireAdresseDesDevis } from "@/app/(app)/_adresse-devis/actions";
 import { MessageArrivee } from "@/app/(app)/_outils/message-arrivee";
 import { OuvrirAncre } from "@/app/(app)/_outils/ouvrir-ancre";
 import { texteLettresCompletees } from "@/offers/carte-lettres";
@@ -68,7 +69,7 @@ export default async function EditCompanyPage({
   const company = await loadCompany(id);
   if (!company) notFound();
   const { supabase, user } = await requireUser();
-  const [carte, mailSummary, { count: priceCount }, quoteCount, { data: signature }, { data: otherCompanies }, admin, logoUrl] = await Promise.all([
+  const [carte, mailSummary, { count: priceCount }, quoteCount, { data: signature }, { data: otherCompanies }, admin, logoUrl, adresseDevis] = await Promise.all([
     lireCarte(company.id),
     mailSettingsSummary(company.id),
     supabase.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", company.id),
@@ -92,6 +93,8 @@ export default async function EditCompanyPage({
           .createSignedUrl(company.logo_path, 3600)
           .then(({ data }) => data?.signedUrl ?? null)
       : null,
+    // L'adresse avec laquelle partent les liens de ses devis (lot 10) : réglée sur la carte, rappelée ici.
+    lireAdresseDesDevis(company.id),
   ]);
   // Sans « retour » : la flèche de la carte ramène d'elle-même à cette page (« Retour à l'entreprise »).
   const carteHref = `/carte-entreprise/${company.id}`;
@@ -202,6 +205,7 @@ export default async function EditCompanyPage({
           checklist={checklist}
           progres={vitrine}
           carteHref={carteHref}
+          adresseDevis={adresseDevis.adresse ?? null}
           signature={{
             companyId: company.id,
             signatory,
