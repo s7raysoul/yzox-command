@@ -13,6 +13,7 @@ import { displayHeading } from "@/lib/sentence-case";
 import { PageHeader } from "../../page-header";
 import { CourrierActions, RemoveFromMailButton } from "../courrier-actions";
 import { localityOf } from "@/app/(app)/tri/labels";
+import { verifierLettresAuCourrier, type LettreLue } from "@/offers/courrier";
 
 // Au-delà, la route PDF refuse la demande : les lettres suivantes s'impriment une fois celles-ci postées.
 const MAX_LETTERS = 100;
@@ -37,7 +38,9 @@ export default async function CourrierPage() {
   const lireLettres = (entreprise: string | null) => {
     let query = supabase
       .from("offer_drafts")
-      .select("id, project_id, company_id, recipient_name, recipient_address, companies(name), projects(title, description, nature, commune, project_analyses(summary))")
+      .select(
+        "id, kind, status, channel, recipient_name, recipient_address, recipient_email, sent_at, send_error, content, project_id, company_id, companies(name), projects(title, description, nature, commune, project_analyses(summary))",
+      )
       .eq("kind", "prise_de_contact")
       .eq("channel", "courrier")
       .eq("status", "pret")
@@ -50,9 +53,14 @@ export default async function CourrierPage() {
   const { data } = memeChoix ? { data: lues } : await lire(choix?.id ?? null);
   const { data: lettresParEntreprise } = memeChoix ? { data: lettresLues } : await lireLettres(choix?.id ?? null);
   const letters = data ?? [];
-  // Au plus MAX_LETTERS en tout (la route du PDF refuse au-delà).
-  const parEntreprise = (lettresParEntreprise ?? []).slice(0, Math.max(0, MAX_LETTERS - letters.length));
-  const n = letters.length + parEntreprise.length;
+  // Au plus MAX_LETTERS en tout (la route du PDF refuse au-delà). Chaque lettre par entreprise est vérifiée (refusDuCourrier :
+  // complète, enquête ouverte, pas de message commun pour le même chantier) : celle qui ne passe pas reste dans la liste avec
+  // sa raison, mais ne compte pas parmi les lettres prêtes et ne s'imprime pas.
+  const aVerifier = (lettresParEntreprise ?? []).slice(0, Math.max(0, MAX_LETTERS - letters.length));
+  const verdicts = await verifierLettresAuCourrier(supabase, aVerifier as unknown as LettreLue[]);
+  const parEntreprise = aVerifier.map((l) => ({ ...l, refus: verdicts.get(l.id) ?? null }));
+  const pretes = parEntreprise.filter((l) => !l.refus);
+  const n = letters.length + pretes.length;
 
   // Le squelette du Tri (tri/loading.tsx) sert aussi à cette page : elle entre en fondu pendant qu'il sort.
   return (
@@ -68,11 +76,11 @@ export default async function CourrierPage() {
                 : "1 lettre prête. Imprimez-la, glissez-la dans une enveloppe à fenêtre à droite, puis marquez-la comme postée."
               : "Les lettres ajoutées au courrier depuis le tri attendent ici d'être imprimées."
           }
-          actions={<CourrierActions ids={letters.map((l) => l.id)} lettres={parEntreprise.map((l) => l.id)} />}
+          actions={<CourrierActions ids={letters.map((l) => l.id)} lettres={pretes.map((l) => l.id)} />}
         />
 
         <Panel flush>
-          {n > 0 ? (
+          {n + parEntreprise.length > 0 ? (
             <ul className={listClass}>
               {letters.map((letter) => {
                 const lines = (letter.recipient_address ?? "").split("\n").filter(Boolean);
@@ -114,6 +122,11 @@ export default async function CourrierPage() {
                         </MetaItem>
                         <MetaItem kind="company" marks={mark ? [mark] : undefined}>{letter.companies?.name}</MetaItem>
                       </Meta>
+                      {letter.refus && (
+                        <p role="status" className="text-small font-medium text-danger">
+                          Pas imprimée : {letter.refus}
+                        </p>
+                      )}
                     </div>
                     <RemoveFromMailButton draftId={letter.id} />
                   </li>

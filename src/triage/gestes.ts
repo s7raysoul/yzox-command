@@ -143,3 +143,14 @@ export function texteLettresRendues(n: number): string | null {
   if (n <= 0) return null;
   return n === 1 ? "1 lettre remise en préparation." : `${n} lettres remises en préparation.`;
 }
+
+/**
+ * « Annuler la décision » de la fiche complète (undoSavedDecision) : retirerDecisionTri pour tout le chantier (entreprise
+ * null) ou pour l'entreprise nommée, et la phrase de l'écran. Rien à retirer : « rien à annuler » ; un refus de la base
+ * (55000 : une lettre partie, un message commun, un devis, des copies encore là) dit en clair.
+ */
+export async function annulerDecisionEnregistree(supabase: Client, projectId: string, entreprise: string | null): Promise<{ error?: string; message?: string }> {
+  const r = await retirerDecisionTri(supabase, projectId, entreprise);
+  if (!r.ok) return { error: r.code === "P0002" ? "Rien à annuler : ce chantier n'a plus de décision." : r.error };
+  return { message: ["Décision annulée : le chantier revient à trier.", texteLettresRendues(r.brouillonsRendus)].filter(Boolean).join(" ") };
+}

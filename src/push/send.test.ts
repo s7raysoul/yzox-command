@@ -345,3 +345,32 @@ test("rattrapage de 6 h 15 : une collecte à la main de la veille restée sans a
   assert.deepEqual([r.started, r.alerte_en_echec], [["c1"], ALERTE_PERDUE]);
   assert.ok(!ecrits.some((v) => "alerted_at" in v), "pas marqué alerté : les Réglages le montrent");
 });
+
+test("lot du matin, collecte en cours ou état inconnu : ni alerte, ni marque ; l'état inconnu est tracé dans le résultat du lot (point 13)", async () => {
+  const { alertNewProjects, ETAT_INCONNU } = await import("./send");
+  for (const etat of ["en_cours", "relancee"]) {
+    const ecrits: Record<string, unknown>[] = [];
+    const { admin, requetes } = fauxAdmin(
+      (_t, ops, fin) => {
+        const maj = ops.find((o) => o[0] === "update");
+        if (maj) return (ecrits.push(maj[1] as Record<string, unknown>), { data: null, error: null });
+        return fin === "un" ? { data: { created_at: "2026-11-16T04:00:00Z", payload: { matin: true }, result: { started: ["c1"] } }, error: null } : { count: 0, data: [], error: null };
+      },
+      () => ({ data: chiffres({ collecte_du_matin: etat, nouveaux_du_matin: 0 }), error: null }),
+    );
+    const avant = console.error;
+    console.error = () => {};
+    try {
+      await avecClesFactices(async () => {
+        assert.equal(await alertNewProjects(admin, "lot-matin"), null, etat);
+      });
+    } finally {
+      console.error = avant;
+    }
+    assert.ok(!ecrits.some((v) => "alerted_at" in v), `${etat} : pas de marque`);
+    assert.ok(!requetes.some((r) => r.table === "push_subscriptions"), `${etat} : personne n'est alerté`);
+    const trace = ecrits.find((v) => "result" in v)?.result as Record<string, unknown> | undefined;
+    if (etat === "relancee") assert.equal(trace?.alerte_en_echec, ETAT_INCONNU);
+    else assert.equal(trace, undefined, "en cours : rien à tracer, le rattrapage reprendra");
+  }
+});

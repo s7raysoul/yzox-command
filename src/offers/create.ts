@@ -55,7 +55,7 @@ export async function createDraft(
 ): Promise<{ error?: string; skipped?: boolean; id?: string }> {
   const { data: existing, error: existingError } = await supabase
     .from("offer_drafts")
-    .select("id, status, sent_at, send_error")
+    .select("id, status, channel, sent_at, send_error")
     .eq("project_id", projectId)
     .eq("company_id", companyId)
     .maybeSingle();
@@ -113,27 +113,12 @@ export async function createDraft(
       // Un brouillon régénéré redevient un envoi individuel, détaché d'un message commun.
       contact_id: null,
       group_member: false,
+      // Un brouillon régénéré n'est parti par aucun canal.
+      sent_via: null,
     };
-    if (existing) {
-      // Remplacement : seulement si l'offre est encore celle lue avant la rédaction (même statut, même date d'envoi, même
-      // erreur). Un envoi parti pendant la minute de rédaction (marque posée, ou envoi noté) n'est jamais écrasé.
-      let remplace = supabase.from("offer_drafts").update(ligne).eq("id", existing.id).eq("status", existing.status);
-      remplace = existing.sent_at === null ? remplace.is("sent_at", null) : remplace.eq("sent_at", existing.sent_at);
-      remplace = existing.send_error === null ? remplace.is("send_error", null) : remplace.eq("send_error", existing.send_error);
-      const { data: remplacee, error } = await remplace.select("id");
-      if (error) return { error: "Enregistrement du brouillon impossible." };
-      if (!remplacee?.length) return { error: "Cette offre a changé pendant la rédaction (un envoi est peut-être parti) : rien n'est remplacé. Rechargez la page." };
-      // Un brouillon régénéré n'a plus été envoyé : ses relances sont caduques.
-      await supabase.from("follow_ups").delete().eq("draft_id", existing.id);
-      return {};
-    }
-    // Lettre de « Garder » : plus gardé pour l'entreprise (geste annulé pendant la rédaction) : rien n'est enregistré.
-    if (siGarde && !(await gardePourEntreprise(supabase, projectId, companyId))) return { skipped: true };
-    // Aucune offre au départ : on crée, sans jamais écraser un brouillon apparu entre-temps (une autre rédaction, un autre
-    // écran, voire un envoi déjà parti de ce brouillon).
-    // Une nouvelle lettre (prise de contact) porte son destinataire, trouvé comme le faisait le message commun : e-mail de
-    // l'architecte, sinon son téléphone, sinon courrier à l'architecte, sinon au requérant ou au propriétaire. Une lettre
-    // régénérée garde celui qu'elle a (plus haut : seul son e-mail suit l'architecte, comme avant).
+    // Une lettre (prise de contact) porte son destinataire, trouvé comme le faisait le message commun : e-mail de l'architecte,
+    // sinon son téléphone, sinon courrier à l'architecte, sinon au requérant ou au propriétaire. Une lettre régénérée le
+    // recalcule, tant qu'elle n'est ni au courrier à poster ni partie (celle-là garde le sien).
     const destinataire =
       kind === "prise_de_contact"
         ? colonnesDestinataire(
@@ -147,6 +132,25 @@ export async function createDraft(
             }),
           )
         : {};
+    if (existing) {
+      const garde = existing.sent_at !== null || existing.status === "envoye" || (existing.status === "pret" && existing.channel === "courrier");
+      const ecrite = garde ? ligne : { ...ligne, ...destinataire };
+      // Remplacement : seulement si l'offre est encore celle lue avant la rédaction (même statut, même date d'envoi, même
+      // erreur). Un envoi parti pendant la minute de rédaction (marque posée, ou envoi noté) n'est jamais écrasé.
+      let remplace = supabase.from("offer_drafts").update(ecrite).eq("id", existing.id).eq("status", existing.status);
+      remplace = existing.sent_at === null ? remplace.is("sent_at", null) : remplace.eq("sent_at", existing.sent_at);
+      remplace = existing.send_error === null ? remplace.is("send_error", null) : remplace.eq("send_error", existing.send_error);
+      const { data: remplacee, error } = await remplace.select("id");
+      if (error) return { error: "Enregistrement du brouillon impossible." };
+      if (!remplacee?.length) return { error: "Cette offre a changé pendant la rédaction (un envoi est peut-être parti) : rien n'est remplacé. Rechargez la page." };
+      // Un brouillon régénéré n'a plus été envoyé : ses relances sont caduques.
+      await supabase.from("follow_ups").delete().eq("draft_id", existing.id);
+      return {};
+    }
+    // Lettre de « Garder » : plus gardé pour l'entreprise (geste annulé pendant la rédaction) : rien n'est enregistré.
+    if (siGarde && !(await gardePourEntreprise(supabase, projectId, companyId))) return { skipped: true };
+    // Aucune offre au départ : on crée, sans jamais écraser un brouillon apparu entre-temps (une autre rédaction, un autre
+    // écran, voire un envoi déjà parti de ce brouillon).
     const { data: cree, error } = await supabase
       .from("offer_drafts")
       .upsert({ ...ligne, ...destinataire }, { onConflict: "project_id,company_id", ignoreDuplicates: true })

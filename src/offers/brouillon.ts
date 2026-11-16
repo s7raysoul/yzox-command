@@ -4,6 +4,7 @@ import { FOLLOWUP_DAYS } from "@/followups/config";
 import type { Database, Json } from "@/lib/database.types";
 import { todayZurich } from "@/lib/format";
 import { UUID_RE, isEmail } from "@/lib/validation";
+import { PAS_PAR_EMAIL } from "./canal";
 import type { OfferContent } from "./draft";
 import { commonMessageBlocker, confirmerEnvoi, sendSavedDraft, type Transport } from "./send";
 import { ENVOI_EN_COURS, envoiNonConfirme, etatEnvoi } from "./texte-envoi";
@@ -66,7 +67,7 @@ export async function enregistrerBrouillon(
   if (!UUID_RE.test(draftId)) return { resultat: { error: "Brouillon introuvable." }, projectId: null };
   const { data: draft } = await supabase
     .from("offer_drafts")
-    .select("project_id, company_id, content, status, sent_at, send_error, outcome, next_action_on")
+    .select("project_id, company_id, kind, channel, content, status, sent_at, send_error, outcome, next_action_on")
     .eq("id", draftId)
     .maybeSingle();
   if (!draft) return { resultat: { error: DISPARUE }, projectId: null };
@@ -86,6 +87,10 @@ export async function enregistrerBrouillon(
   // demande « send » : rien n'est écrit (son statut rouvrirait le brouillon) et rien ne repart.
   const resend = intent === "resend" && Boolean(draft.sent_at);
   if (intent === "send" && draft.sent_at) return { resultat: { error: "Ce brouillon est déjà parti : rechargez la page pour le voir." }, projectId: null };
+  // Lettre par la poste ou par téléphone (accord du 16.11.2026) : jamais d'e-mail, rien n'est écrit avant de le dire.
+  const horsEmail = Boolean(draft.channel) && draft.channel !== "email";
+  if (sending && horsEmail) return { resultat: { error: PAS_PAR_EMAIL }, projectId: null };
+  const courrier = draft.kind === "prise_de_contact" && draft.channel === "courrier";
   const recipient = String(formData.get("recipient_email") ?? "").trim() || null;
   if (recipient && !isEmail(recipient)) return { resultat: { error: "L'adresse du destinataire n'est pas valide." }, projectId: null };
 
@@ -103,7 +108,11 @@ export async function enregistrerBrouillon(
   }
   const formStatus = String(formData.get("status") ?? "brouillon");
   // Un brouillon jamais parti qu'on envoie reste ouvert jusqu'à l'e-mail : draft_readiness le juge avant l'envoi.
-  const status = STATUSES.includes(formStatus) ? (sending && !draft.sent_at && formStatus === "envoye" ? "pret" : formStatus) : "brouillon";
+  const statusDemande = STATUSES.includes(formStatus) ? (sending && !draft.sent_at && formStatus === "envoye" ? "pret" : formStatus) : "brouillon";
+  // Une lettre par la poste n'est « prête » que par « Mettre au courrier à poster » (refusCourrier), et ne se note partie que
+  // par « Oui, postée » : l'éditeur l'enregistre toujours en brouillon. Retouchée alors qu'elle était au courrier, elle en sort.
+  const status = courrier && !draft.sent_at ? "brouillon" : statusDemande;
+  const sortieDuCourrier = courrier && draft.status === "pret" && status === "brouillon";
   // Marqué « Envoyé » à la main (messagerie personnelle, dépôt sur simap) : le suivi commercial démarre aussi, avec sa
   // prochaine action comme pour un envoi depuis l'application.
   const now = new Date().toISOString();
@@ -120,7 +129,8 @@ export async function enregistrerBrouillon(
       .update({
         content: content as unknown as NonNullable<Json>,
         status,
-        recipient_email: recipient,
+        // Une lettre par la poste n'a pas de champ « Destinataire » e-mail : son adresse e-mail (vide) ne change pas.
+        ...(courrier && !formData.has("recipient_email") ? {} : { recipient_email: recipient }),
         ...(markedSent ? { sent_at: now, ...(draft.outcome ? {} : { outcome: "en_attente", outcome_updated_at: now }), ...nextAction } : {}),
       })
       .eq("id", draftId)
@@ -134,7 +144,10 @@ export async function enregistrerBrouillon(
   if (!ecrit?.length) return { resultat: { error: await pourquoiRien(supabase, draftId, CHANGEE) }, projectId: draft.project_id };
   // Le nouvel état écrit par cet onglet (son statut a pu changer : Brouillon ↔ Prêt) : l'éditeur le renverra ensuite.
   const luEcrit: EtatLu = { statut: String(ecrit[0].status), envoyeLe: (ecrit[0].sent_at as string | null) ?? null };
-  if (!sending) return { resultat: { message: "Enregistré.", lu: luEcrit }, projectId: draft.project_id };
+  if (!sending) {
+    const message = sortieDuCourrier ? "Enregistré. La lettre a quitté le courrier à poster : remettez-la au courrier une fois relue." : "Enregistré.";
+    return { resultat: { message, lu: luEcrit }, projectId: draft.project_id };
+  }
 
   // Envoi, uniquement sur action explicite de l'utilisateur (bouton « Valider et envoyer », ou « Renvoyer » s'il est déjà parti).
   const resultat = await sendSavedDraft(supabase, draftId, { resend, ...(envoyer ? { envoyer } : {}) });

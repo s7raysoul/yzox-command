@@ -19,11 +19,13 @@ export type ApresReprise = { error: string } | { liste: Liste | null; relu: bool
  * seule, même venue d'une mise de côté en bloc ou d'une décision pour tout le chantier (les autres entreprises gardent la leur,
  * copiée) ; pour tout le groupe (null), toutes. Rien à retirer (quelqu'un a retrié entre-temps) : retrie. n : 1 si fait.
  */
-export async function defaireDecisions(supabase: Client, projectId: string, pour: string | null): Promise<{ n: number; erreur: boolean; retrie?: boolean }> {
+export async function defaireDecisions(supabase: Client, projectId: string, pour: string | null): Promise<{ n: number; erreur: boolean; retrie?: boolean; message?: string }> {
   const r = await retirerDecisionTri(supabase, projectId, pour);
   if (r.ok) return { n: 1, erreur: false };
   console.error("Remettre à trier : retrait refusé par la base", { projectId, code: r.code });
-  return { n: 0, erreur: r.code !== "P0002", retrie: r.code === "P0002" };
+  if (r.code === "P0002") return { n: 0, erreur: false, retrie: true };
+  // 55000 (une lettre partie, un message commun, un devis…) : la phrase claire de retirerDecisionTri remonte telle quelle.
+  return { n: 0, erreur: true, ...(r.code === "55000" ? { message: r.error } : {}) };
 }
 
 /** Supprime les lignes données une par une, à la date de modification relue ; rend le nombre supprimé (une erreur arrête). */

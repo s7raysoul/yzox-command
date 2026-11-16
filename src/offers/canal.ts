@@ -11,6 +11,9 @@ import { postalLines, type ResolvedRecipient } from "@/contacts/resolve";
 
 export type Canal = "email" | "courrier" | "telephone";
 
+/** Refus d'envoyer par e-mail une lettre qui part par la poste ou par téléphone (canal enregistré, différent de l'e-mail). */
+export const PAS_PAR_EMAIL = "Cette lettre ne part pas par e-mail : elle part par la poste ou par téléphone. Rien n'est parti.";
+
 export type DestinataireLettre = {
   channel?: string | null;
   recipient_kind?: string | null;
@@ -79,6 +82,16 @@ export function destinataireDuWord(d: DestinataireLettre): string[] | null {
   const adresse = lignes(d.recipient_address);
   if (!nom && adresse.length === 0) return null;
   return [...(nom ? [nom] : []), ...adresse];
+}
+
+/**
+ * Le bloc du destinataire du Word selon le canal : seulement pour une lettre par la poste (l'accord du patron du 16.11.2026
+ * ne vaut que pour elles) ; null pour l'e-mail, le téléphone ou une lettre sans canal : le Word garde exactement son bloc
+ * d'avant.
+ */
+export function destinataireDuWordSelonCanal(d: DestinataireLettre & { kind?: string | null }): string[] | null {
+  if (d.kind !== "prise_de_contact" || d.channel !== "courrier") return null;
+  return destinataireDuWord(d);
 }
 
 /**

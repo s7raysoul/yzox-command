@@ -26,9 +26,17 @@ type Client = SupabaseClient<Database>;
 /** Une note « forte » : 4 ou 5 sur 5. */
 export const NOTE_FORTE = 4;
 
-/** L'état de la collecte complète de ce matin (collecte_du_matin() de la base). */
-export type EtatCollecte = "faite" | "arretee" | "en_erreur" | "pas_encore";
-const ETATS: readonly EtatCollecte[] = ["faite", "arretee", "en_erreur", "pas_encore"];
+/**
+ * L'état de la collecte complète de ce matin (collecte_du_matin() de la base) : faite (aussi après une relance à la main
+ * réussie le même jour), arrêtée, en erreur, pas encore partie, ou en cours (des collectes par source tournent encore).
+ */
+export type EtatCollecte = "faite" | "arretee" | "en_erreur" | "pas_encore" | "en_cours";
+const ETATS: readonly EtatCollecte[] = ["faite", "arretee", "en_erreur", "pas_encore", "en_cours"];
+
+/** Un état que ce code connaît ; tout autre (null, inconnu) n'est jamais traité comme « faite ». */
+export function etatConnu(v: unknown): v is EtatCollecte {
+  return ETATS.includes(v as EtatCollecte);
+}
 
 /**
  * Depuis quand on compte les nouveaux avis : la collecte de ce matin (si elle est faite), ou un instant (p_depuis), avec ce
@@ -67,14 +75,15 @@ export function minuitAZurich(maintenant = new Date()) {
 }
 
 /**
- * Ce que l'écran, l'alerte et le récapitulatif disent d'une collecte de ce matin qui n'est pas faite ; null si elle l'est
- * (ou si l'état est inconnu).
+ * Ce que l'écran, l'alerte et le récapitulatif disent d'une collecte de ce matin qui n'est pas faite ; null seulement si elle
+ * l'est. Un état inconnu (null) n'est jamais « faite » : il se dit sobrement, comme une collecte en cours.
  */
 export function phraseCollecteDuMatin(etat: EtatCollecte | null): string | null {
+  if (etat === "faite") return null;
   if (etat === "arretee") return "Pas de collecte ce matin : la collecte automatique est arrêtée.";
   if (etat === "en_erreur") return "Pas de collecte ce matin : elle a échoué.";
   if (etat === "pas_encore") return "Pas de collecte ce matin pour l'instant : elle n'a pas encore eu lieu.";
-  return null;
+  return "Collecte de ce matin en cours : les nouveaux avis arrivent.";
 }
 
 const NOTES = ["0", "1", "2", "3", "4", "5"] as const;
@@ -117,6 +126,13 @@ const parNote = (v: unknown) => {
   return Object.fromEntries(NOTES.map((n) => [n, entier(brut[n])])) as ParNote;
 };
 
+/** L'état lu ; un état absent ou inconnu est null (jamais « faite »), et un état inconnu est écrit dans le journal du serveur. */
+function etatDeLaCollecte(v: unknown): EtatCollecte | null {
+  if (etatConnu(v)) return v;
+  if (v !== null && v !== undefined) console.error("Nombres du matin : état de la collecte inconnu :", String(v).slice(0, 40));
+  return null;
+}
+
 /** Les nombres de chantiers_page ou de chantiers_chiffres ; une réponse sans nombres lève. */
 export function lireChiffres(chiffres: unknown): Omit<NombresDuMatin, "jour"> {
   const c = chiffres as Record<string, unknown> | null | undefined;
@@ -126,7 +142,7 @@ export function lireChiffres(chiffres: unknown): Omit<NombresDuMatin, "jour"> {
   const finProche = parNote(c.fin_proche_a_decider_par_note);
   return {
     derniereCollecte: typeof c.derniere_collecte === "string" ? c.derniere_collecte : null,
-    collecte: ETATS.includes(c.collecte_du_matin as EtatCollecte) ? (c.collecte_du_matin as EtatCollecte) : null,
+    collecte: etatDeLaCollecte(c.collecte_du_matin),
     depuis: typeof c.depuis === "string" ? c.depuis : null,
     nouveau: entier(etapes.nouveau),
     nouveauxDuMatin: entier(c.nouveaux_du_matin),
@@ -227,6 +243,34 @@ export async function lireNombresDeLaPastille(client: Client, maintenant = new D
     communs = lignes.filter((l) => forte(l) && l.nouveau_du_matin === true).length;
   }
   return { nouveauxForts: n.nouveauxDuMatinForts, finProcheForts: n.finProcheADecider, finProcheFortsDuJour: communs };
+}
+
+/** Durée du cache de la pastille : la pastille se relit au plus une fois par minute (par serveur). */
+export const PASTILLE_CACHE_MS = 60_000;
+
+let pastilleEnCache: { jour: string; expire: number; valeur: Promise<NombresDeLaPastille> } | null = null;
+
+/**
+ * Les nombres de la pastille, gardés une minute (la mise en page les demande à chaque page : la lecture complète prend environ
+ * 0,2 seconde en local). Ils sont les mêmes pour toute l'équipe (toutes les entreprises) ; le cache change avec le jour à
+ * Zurich, et une lecture manquée n'est pas gardée (la suivante réessaie).
+ */
+export function lireNombresDeLaPastilleEnCache(client: Client, maintenant = new Date()): Promise<NombresDeLaPastille> {
+  const jour = todayZurich(maintenant);
+  const t = maintenant.getTime();
+  if (pastilleEnCache && pastilleEnCache.jour === jour && pastilleEnCache.expire > t) return pastilleEnCache.valeur;
+  const valeur = lireNombresDeLaPastille(client, maintenant);
+  const entree = { jour, expire: t + PASTILLE_CACHE_MS, valeur };
+  pastilleEnCache = entree;
+  valeur.catch(() => {
+    if (pastilleEnCache === entree) pastilleEnCache = null;
+  });
+  return valeur;
+}
+
+/** Vide le cache de la pastille (tests). */
+export function viderCacheDeLaPastille() {
+  pastilleEnCache = null;
 }
 
 /**

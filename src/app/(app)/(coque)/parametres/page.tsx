@@ -6,7 +6,7 @@ import { Panel } from "@/components/ui/panel";
 import { getEntreprisesActives } from "@/companies/choix-serveur";
 import { getAppSettings } from "@/digest/settings";
 import { lireCollecteDuMatin } from "@/jobs/collecte-du-matin";
-import { lireEchecsDuMatin } from "@/jobs/echecs-du-matin";
+import { lireEchecsDuMatin, texteEchecRecap } from "@/jobs/echecs-du-matin";
 import { getProfile, isAdmin, requireUser } from "@/lib/auth";
 import { relativeDateTime } from "@/lib/format";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -128,7 +128,7 @@ export default async function SettingsPage() {
               </p>
             </div>
             {echecs.recap && (
-              <FormMessage>{`Le récapitulatif de ${relativeDateTime(echecs.recap.le)} n'est pas parti : ${echecs.recap.message}`}</FormMessage>
+              <FormMessage>{texteEchecRecap(echecs.recap, (iso) => relativeDateTime(iso))}</FormMessage>
             )}
             {senderMissing && (
               <FormMessage>La boîte d&apos;envoi choisie n&apos;est plus configurée : choisissez-en une autre, sinon le récapitulatif ne part pas.</FormMessage>

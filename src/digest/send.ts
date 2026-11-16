@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { companiesWithMail, sendCompanyEmail } from "@/mail/send";
 import { buildDigest, depuisDuRecap } from "./build";
-import type { EtatCollecte } from "@/today/nombres-du-matin";
+import { etatConnu, type EtatCollecte } from "@/today/nombres-du-matin";
 import { getAppSettings } from "./settings";
 
 // Envoi du récapitulatif du matin : e-mail interne à l'équipe, seul envoi automatique de l'application.
@@ -42,12 +42,13 @@ export async function runDigest(admin: Admin, { test = false }: { test?: boolean
   }
 
   const last = settings.digest_last_sent_at ? new Date(settings.digest_last_sent_at).getTime() : null;
-  const since = new Date(
-    test || last === null ? startedAt.getTime() - DAY_MS : Math.max(last, startedAt.getTime() - MAX_LOOKBACK_MS),
-  );
-  const depuis = await lireDepuisDuRecap(admin, since, test || last === null);
+  const plafond = startedAt.getTime() - MAX_LOOKBACK_MS;
+  const since = new Date(test || last === null ? startedAt.getTime() - DAY_MS : Math.max(last, plafond));
+  // Le plafond s'applique (récapitulatif précédent plus vieux qu'une semaine) : le texte dit « depuis 7 jours ».
+  const plafonne = !test && last !== null && last < plafond;
+  const depuis = await lireDepuisDuRecap(admin, since, { sansPrecedent: test || last === null, plafonne });
   const digest = await buildDigest(admin, { appUrl: appUrl(), now: startedAt, depuis });
-  const suivi = { depuis: depuis.instant, libelle: depuis.libelle };
+  const suivi = { depuis: depuis.instant, libelle: depuis.libelle, collecte: digest.collecte };
   if (digest.isEmpty && !test) return { skipped: "rien à signaler", counts: digest.counts, ...suivi };
 
   await sendCompanyEmail(sender, {
@@ -70,11 +71,12 @@ export async function runDigest(admin: Admin, { test = false }: { test?: boolean
  * (collecte_du_matin de la base, et les lots qui ont collecté entre les deux). Une lecture manquée lève : le récapitulatif
  * passe en erreur (les Réglages le disent) plutôt que d'annoncer de faux nombres.
  */
-async function lireDepuisDuRecap(admin: Admin, since: Date, sansPrecedent: boolean) {
+async function lireDepuisDuRecap(admin: Admin, since: Date, { sansPrecedent, plafonne }: { sansPrecedent: boolean; plafonne: boolean }) {
   const { data: etat, error } = await admin.rpc("collecte_du_matin");
   if (error) throw new Error(`Lecture de la collecte du matin impossible : ${error.message}`);
   const ligne = (Array.isArray(etat) ? etat[0] : etat) as { etat?: string; debut?: string | null } | undefined;
-  const collecte = (ligne?.etat ?? null) as EtatCollecte | null;
+  // Un état inconnu n'est jamais « faite » (le récapitulatif dira « pas terminée »).
+  const collecte: EtatCollecte | null = etatConnu(ligne?.etat) ? ligne!.etat : null;
   const debutDuMatin = ligne?.debut ?? null;
   let lotsAvant = 0;
   if (collecte === "faite" && debutDuMatin && new Date(debutDuMatin) >= since) {
@@ -88,5 +90,5 @@ async function lireDepuisDuRecap(admin: Admin, since: Date, sansPrecedent: boole
     // Un lot arrêté (skipped) n'a rien collecté.
     lotsAvant = (lots ?? []).filter((l) => !(l.result && typeof l.result === "object" && !Array.isArray(l.result) && "skipped" in l.result)).length;
   }
-  return depuisDuRecap({ since, collecte, debutDuMatin, lotsAvant, sansPrecedent });
+  return depuisDuRecap({ since, collecte, debutDuMatin, lotsAvant, sansPrecedent, plafonne });
 }

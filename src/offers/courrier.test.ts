@@ -8,7 +8,10 @@ import { mettreAuCourrier, noterPostee, retirerDuCourrier } from "./courrier";
 type Ligne = Record<string, unknown>;
 type Tables = Record<string, Ligne[]>;
 
-function fauxClient(tables: Tables, readiness: Partial<Ligne> = {}) {
+let ecritures: Ligne[] = [];
+
+function fauxClient(tables: Tables, readiness: Partial<Ligne> = {}, { echecEcriture = false } = {}) {
+  ecritures = [];
   const client = {
     rpc: (nom: string) => {
       assert.equal(nom, "draft_readiness");
@@ -42,7 +45,9 @@ function fauxClient(tables: Tables, readiness: Partial<Ligne> = {}) {
           const l = lignes().find((x) => filtres.every((f) => f(x)));
           return Promise.resolve({ data: l ? { ...l } : null, error: null });
         },
-        then(resoudre: (r: { data: Ligne[]; error: null }) => unknown) {
+        then(resoudre: (r: { data: Ligne[] | null; error: { message: string } | null }) => unknown) {
+          if (valeurs) ecritures.push(valeurs);
+          if (valeurs && echecEcriture) return Promise.resolve({ data: null, error: { message: "panne" } }).then(resoudre);
           const vises = lignes().filter((l) => filtres.every((f) => f(l)));
           if (valeurs) for (const l of vises) Object.assign(l, valeurs);
           return Promise.resolve({ data: vises.map((l) => ({ ...l })), error: null }).then(resoudre);
@@ -109,7 +114,7 @@ test("« Retirer du courrier » : la lettre redevient un brouillon ; hors du cou
 test("« Oui, postée » : envoyée, suivi en attente, relance datée, partie par courrier", async () => {
   const tables = lettre({ status: "pret" });
   const r = await noterPostee(fauxClient(tables), "d1");
-  assert.match(r.message ?? "", /^Envoi noté\. Prochaine action le /);
+  assert.match(r.message ?? "", /^Postée\. Prochaine action le /);
   const d = tables.offer_drafts[0];
   assert.equal(d.status, "envoye");
   assert.equal(typeof d.sent_at, "string");
@@ -133,4 +138,32 @@ test("« Oui, postée » refusé : pas au courrier, enquête close, message comm
     error: "Un message commun est prévu pour ce chantier : envoyez-le depuis le Tri ou À valider.",
   });
   assert.equal(commun.offer_drafts[0].status, "pret");
+});
+
+test("« Oui, postée » : l'envoi et « par courrier » en une seule écriture ; une erreur est dite, rien n'est noté à moitié", async () => {
+  const tables = lettre({ status: "pret" });
+  await noterPostee(fauxClient(tables), "d1");
+  assert.equal(ecritures.length, 1, "une seule écriture");
+  assert.deepEqual([ecritures[0].status, ecritures[0].sent_via], ["envoye", "courrier"]);
+  const panne = lettre({ status: "pret" });
+  assert.deepEqual(await noterPostee(fauxClient(panne, {}, { echecEcriture: true }), "d1"), {
+    error: "Enregistrement impossible : la lettre n'est pas notée postée. Réessayez.",
+  });
+  assert.deepEqual([panne.offer_drafts[0].status, panne.offer_drafts[0].sent_via], ["pret", null]);
+});
+
+test("« Mettre au courrier à poster » refusé aussi pour une enquête close ou un message commun ouvert de la même entreprise (point 2)", async () => {
+  const close = lettre();
+  assert.deepEqual(await mettreAuCourrier(fauxClient(close, { window_closed_on: "2026-11-10" }), "d1"), { error: "L'enquête est close : cette lettre ne part plus." });
+  assert.equal(close.offer_drafts[0].status, "brouillon");
+  for (const status of ["preparation", "a_imprimer"]) {
+    const commun = lettre();
+    commun.project_contacts.push({ id: "m1", project_id: "p1", status, company_ids: ["c1"] });
+    assert.match((await mettreAuCourrier(fauxClient(commun), "d1")).error ?? "", /message commun/);
+    assert.equal(commun.offer_drafts[0].status, "brouillon");
+  }
+  // Un message commun d'une autre entreprise ne la retient pas.
+  const autre = lettre();
+  autre.project_contacts.push({ id: "m2", project_id: "p1", status: "a_imprimer", company_ids: ["c2"] });
+  assert.equal((await mettreAuCourrier(fauxClient(autre), "d1")).message, "Ajoutée au courrier à poster.");
 });

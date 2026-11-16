@@ -30,3 +30,17 @@ test("avec destinataire : son nom et son adresse ; une offre garde l'adjudicateu
   assert.deepEqual(blocDestinataire("prise_de_contact", projet, lettre), lettre);
   assert.deepEqual(blocDestinataire("offre", projet, lettre), ["[Essai] Commune", "Fribourg"]);
 });
+
+test("le Word d'une lettre qui ne part pas par la poste : exactement le bloc d'avant ce lot (point 4)", async () => {
+  const { destinataireDuWordSelonCanal } = await import("./canal");
+  const avant = blocDestinataire("prise_de_contact", projet);
+  const nomEtAdresse = { recipient_name: "[Essai] Requérant", recipient_address: "[Essai] Route 1\n1700 Fribourg" };
+  for (const channel of ["email", "telephone", null, undefined]) {
+    const d = destinataireDuWordSelonCanal({ kind: "prise_de_contact", channel, ...nomEtAdresse });
+    assert.equal(d, null, String(channel));
+    assert.deepEqual(blocDestinataire("prise_de_contact", projet, d), avant);
+  }
+  // Seule une lettre par la poste prend son nom et son adresse ; une offre jamais.
+  assert.deepEqual(destinataireDuWordSelonCanal({ kind: "prise_de_contact", channel: "courrier", ...nomEtAdresse }), ["[Essai] Requérant", "[Essai] Route 1", "1700 Fribourg"]);
+  assert.equal(destinataireDuWordSelonCanal({ kind: "offre", channel: "courrier", ...nomEtAdresse }), null);
+});

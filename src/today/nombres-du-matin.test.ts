@@ -164,3 +164,43 @@ test("pastille : depuis minuit, fin_proche_a_decider_par_note 4 et 5 ; les nouve
   assert.deepEqual(await lireNombresDeLaPastille(sansFin), { nouveauxForts: 12, finProcheForts: 0, finProcheFortsDuJour: 0 });
   assert.deepEqual(appels, [{ nom: "chantiers_chiffres" }]);
 });
+
+// ——— États de la collecte : en_cours, et un état inconnu jamais traité comme « faite » ———
+
+test("collecte en cours, et un état inconnu : jamais « faite », dit sobrement, écrit dans le journal", () => {
+  assert.equal(lireChiffres({ ...CHIFFRES, collecte_du_matin: "en_cours" }).collecte, "en_cours");
+  assert.equal(phraseCollecteDuMatin("en_cours"), "Collecte de ce matin en cours : les nouveaux avis arrivent.");
+  const journal: unknown[] = [];
+  const avant = console.error;
+  console.error = (...a: unknown[]) => void journal.push(a);
+  try {
+    const n = lireChiffres({ ...CHIFFRES, collecte_du_matin: "relancee" });
+    assert.equal(n.collecte, null);
+    assert.equal(phraseCollecteDuMatin(n.collecte), "Collecte de ce matin en cours : les nouveaux avis arrivent.");
+    assert.equal(journal.length, 1, "l'état inconnu est tracé");
+    // Absent : null aussi, sans trace.
+    assert.equal(lireChiffres({ ...CHIFFRES, collecte_du_matin: undefined }).collecte, null);
+    assert.equal(journal.length, 1);
+  } finally {
+    console.error = avant;
+  }
+});
+
+test("pastille : gardée une minute, relue après, et jamais gardée sur une lecture manquée", async () => {
+  const { lireNombresDeLaPastilleEnCache, viderCacheDeLaPastille, PASTILLE_CACHE_MS } = await import("./nombres-du-matin");
+  viderCacheDeLaPastille();
+  let lectures = 0;
+  const client = { rpc: async (nom: string) => (nom === "chantiers_chiffres" && lectures++, { data: { ...CHIFFRES, fin_proche_a_decider_par_note: {} }, error: null }) } as never;
+  const t0 = new Date("2026-11-16T10:00:00Z");
+  await lireNombresDeLaPastilleEnCache(client, t0);
+  await lireNombresDeLaPastilleEnCache(client, new Date(t0.getTime() + 30_000));
+  assert.equal(lectures, 1, "une seule lecture dans la minute");
+  await lireNombresDeLaPastilleEnCache(client, new Date(t0.getTime() + PASTILLE_CACHE_MS + 1));
+  assert.equal(lectures, 2, "relue après une minute");
+  viderCacheDeLaPastille();
+  const panne = { rpc: async () => ({ data: null, error: { message: "panne" } }) } as never;
+  await assert.rejects(lireNombresDeLaPastilleEnCache(panne, t0));
+  await lireNombresDeLaPastilleEnCache(client, new Date(t0.getTime() + 1000));
+  assert.equal(lectures, 3, "la lecture manquée n'est pas gardée");
+  viderCacheDeLaPastille();
+});

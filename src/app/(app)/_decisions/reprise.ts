@@ -2,7 +2,8 @@ import { jourMois } from "@/chantiers/aujourdhui";
 import { RAISONS_ECART } from "@/chantiers/chantiers";
 import { ENVOI_EN_COURS, etatEnvoi } from "@/offers/texte-envoi";
 
-// « Remettre à trier » (module pur, nouvelle interface seulement ; l'ancien Tri garde undoSavedDecision tel quel).
+// « Remettre à trier » (module pur, nouvelle interface ; « Annuler la décision » de la fiche complète, undoSavedDecision, passe
+// aussi par tri_retirer_decision).
 //
 // Ce que fait le geste : la décision enregistrée (gardé, écarté, plus tard, mis de côté) est défaite, et les lettres et les
 // offres jamais envoyées de ce chantier sont supprimées (sans elles, le rail le remet à trier ; avec elles, il le laisserait
@@ -47,7 +48,7 @@ export type LignesReprise = {
   /** Ce qui empêche de remettre à trier pour cette portée (une décision qui vaut aussi pour d'autres…), dit tel quel. */
   refusPortee?: string | null;
   /** send_error : la marque d'un envoi en suspens (« Envoi en cours ») se dit à part, jamais « déjà partie ». */
-  brouillons: { id: string; kind: string; status: string; sent_at: string | null; updated_at: string; send_error?: string | null }[];
+  brouillons: { id: string; kind: string; status: string; sent_at: string | null; updated_at: string; send_error?: string | null; channel?: string | null }[];
   messages: { id: string; status: string; sent_at: string | null; updated_at: string }[];
   devis: number;
   relances: number;
@@ -90,6 +91,7 @@ export type Bilan =
     }
   | { ok: false; raison: "rien" | "retrie" | "change" | "refus"; message: string };
 
+export const A_IMPRIMER = "Une lettre est imprimée pour la poste : marquez-la postée ou retirez-la du courrier avant de remettre ce chantier à trier.";
 export const RETRIE = "Ce chantier a été retrié entre-temps : rien n'a été annulé.";
 export const CHANGE = "Ce chantier a changé : rechargez la page.";
 
@@ -118,8 +120,9 @@ export function bilanReprise(l: LignesReprise, annonce: Annonce | null): Bilan {
   }
   const parti = l.brouillons.some((b) => b.sent_at !== null || b.status === "envoye") || l.messages.some((m) => m.sent_at !== null || m.status === "envoye");
   if (parti) return { ok: false, raison: "refus", message: "Une lettre ou une offre est déjà partie : ce chantier ne peut plus être remis à trier." };
-  if (l.messages.some((m) => m.status === "a_imprimer")) {
-    return { ok: false, raison: "refus", message: "Une lettre est imprimée pour la poste : marquez-la postée ou retirez-la du courrier avant de remettre ce chantier à trier." };
+  // Un message commun « à imprimer », ou une lettre par la poste dans « Courrier à poster » (prête, par courrier) : même refus.
+  if (l.messages.some((m) => m.status === "a_imprimer") || l.brouillons.some((b) => b.kind === "prise_de_contact" && b.channel === "courrier" && b.status === "pret")) {
+    return { ok: false, raison: "refus", message: A_IMPRIMER };
   }
   if (l.brouillons.some((b) => !BROUILLON_OK.has(b.status)) || l.messages.some((m) => !MESSAGE_OK.has(m.status))) {
     return { ok: false, raison: "refus", message: "Une lettre de ce chantier est dans un état inconnu : rien n'a été touché." };
@@ -244,8 +247,11 @@ export function texteConfirmation(r: Pick<Reprise, "lettres" | "offres" | "lettr
 export type Ecritures = {
   supprimerBrouillons: () => Promise<{ n: number; erreur: boolean }>;
   supprimerMessages: () => Promise<{ n: number; erreur: boolean }>;
-  /** Défait les décisions de la portée ; n : gestes défaits ; retrie : rien à défaire, quelqu'un a retrié entre-temps. */
-  defaireDecision: () => Promise<{ n: number; erreur: boolean; retrie?: boolean }>;
+  /**
+   * Défait les décisions de la portée ; n : gestes défaits ; retrie : rien à défaire, quelqu'un a retrié entre-temps ; message :
+   * le refus de la base dit en clair (55000 : une lettre partie, un message commun, un devis), à la place de « Rien n'a changé ».
+   */
+  defaireDecision: () => Promise<{ n: number; erreur: boolean; retrie?: boolean; message?: string }>;
   /** Remet les lignes de ces sortes (copies lues avant), sans écraser celles qui existent encore. */
   remettre: (quoi: { messages: boolean; brouillons: boolean }) => Promise<{ erreur: boolean }>;
 };
@@ -269,7 +275,7 @@ export async function appliquerReprise(e: Ecritures, attendus: { messages: numbe
   const lettres = { messages: attendus.messages > 0, brouillons: attendus.brouillons > 0 };
   const d = await e.defaireDecision();
   if (d.retrie && d.n === 0) return echec("decision", lettres, RETRIE);
-  if (d.erreur) return echec("decision", lettres, "Rien n'a changé : réessayez.", d.n > 0);
+  if (d.erreur) return echec("decision", lettres, d.message ?? "Rien n'a changé : réessayez.", d.n > 0);
   if (d.n === 0) return echec("decision", lettres, RETRIE);
   return { ok: true };
 }

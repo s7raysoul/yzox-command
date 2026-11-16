@@ -5,11 +5,11 @@ import { revalidatePath } from "next/cache";
 import { addDays } from "@/documents/status";
 import { startJob } from "@/jobs/run";
 import { requireUser } from "@/lib/auth";
-import type { Database, Tables } from "@/lib/database.types";
+import type { Database } from "@/lib/database.types";
 import { clockLabel, todayZurich, zurichNowTime } from "@/lib/format";
 import { UUID_RE, isIsoDay } from "@/lib/validation";
 import { phraseErreurTri } from "@/triage/erreurs";
-import { annulerGesteTri, deciderTri, mettreDeCoteTri, retirerDecisionTri, texteLettresRendues, type Decide } from "@/triage/gestes";
+import { annulerDecisionEnregistree, annulerGesteTri, deciderTri, mettreDeCoteTri, retirerDecisionTri, texteLettresRendues, type Decide } from "@/triage/gestes";
 import { messageAnnulation, messageVisa } from "@/triage/liasses";
 import { decisionPour, type LigneTri } from "@/triage/decisions-lues";
 import { depuisDeLaChaine, lettresDuGarder, planLettres, redactionsEnCours, resumeLettres, type Reprise } from "@/triage/lettres";
@@ -17,8 +17,8 @@ import { suiteDesLettres, texteSuiteGarde, type SuiteGarde } from "../../_decisi
 
 // Décisions du tri des chantiers, une par entreprise (décision du patron, 15.11.2026) : garder, écarter, plus tard, pour les
 // entreprises données, et annuler un geste. Toutes passent par les fonctions de la base (src/triage/gestes.ts : tri_decider,
-// tri_annuler_geste, tri_mettre_de_cote) : plus aucune écriture directe dans project_triage, sauf pour défaire une décision de
-// l'ancien chemin (prise avant la v4.0), que la base ne sait défaire que par lui. Chaque geste rend de quoi l'annuler (undo) :
+// tri_annuler_geste, tri_mettre_de_cote, tri_retirer_decision) : plus aucune écriture directe dans project_triage, même pour
+// une décision de l'ancien chemin (prise avant la v4.0), que tri_retirer_decision retire. Chaque geste rend de quoi l'annuler (undo) :
 // l'identifiant du geste, rendu tel quel à tri_annuler_geste, jamais une décision reconstruite depuis le navigateur.
 //
 // Une lettre par entreprise, jamais de lettre commune : garder une mise à l'enquête prépare la lettre de chaque entreprise
@@ -72,7 +72,6 @@ const REASON_LABELS: Record<TriageReason, string> = {
   delai_trop_court: "délai trop court",
   autre: "autre motif",
 };
-const DECISIONS = ["garder", "ecarter", "plus_tard"];
 // Règles des liasses qui ont une réponse proposée ; installateur n'en a pas. Jamais de « Garder » en liasse.
 const DECISION_DU_VISA: Record<string, string> = { autre_metier: "ecarter", sans_contact: "plus_tard" };
 const LIASSES_A_VISER = Object.keys(DECISION_DU_VISA);
@@ -86,12 +85,6 @@ const MAX_SNOOZE_DAYS = 180;
 const CONCURRENT_MS = 10 * 60_000;
 // Messages encore modifiables : écarter ou reporter le chantier pour toutes leurs entreprises les met de côté (« ignore »).
 const OPEN_CONTACT = ["preparation", "pret", "a_imprimer", "erreur"];
-// Message créé par l'ancien « On y va » et jamais parti : l'annulation de l'ancien chemin le supprime.
-const UNSENT_CONTACT = ["preparation", "pret", "erreur"];
-const RETRIED = "Ce chantier a été retrié entre-temps : rien n'a été annulé.";
-// Un chantier mis de côté en bloc par la v4.0 ne se défait qu'avec tout son visa (la fonction pour un seul chantier viendra).
-const REFUS_EN_BLOC =
-  "Ce chantier a été mis de côté en bloc avec d'autres : « Annuler la liasse » les remet tous à trier ; pour ce seul chantier, ce n'est pas encore possible.";
 // Un second « Annuler » sur un geste déjà défait (ou remplacé depuis).
 const DEJA_ANNULE = "Déjà annulé.";
 // Un geste qui en défait d'autres sur le même chantier (« Annuler la décision ») s'arrête là : au-delà, c'est une boucle.
@@ -468,195 +461,21 @@ export async function defaireLettresGardees(projectId: string, pile: TriageUndo[
   revalidateTriage(projectId);
   return {};
 }
-// ---------------------------------------------------------------------------------------------------------------------------
-// Décisions de l'ancien chemin (avant la v4.0) : elles se défont par lui, d'après l'annulation enregistrée avec elles.
-
-type TriageDecision = Pick<
-  Tables<"project_triage">,
-  "decision" | "company_ids" | "reason" | "note" | "snooze_until" | "snooze_until_permit" | "decided_by" | "decided_at" | "liasse" | "liasse_regle"
->;
-
-/** Annulation enregistrée par l'ancien code (v3.5) avec la décision. */
-type AncienneAnnulation = {
-  projectId: string;
-  previous: TriageDecision | null;
-  drafts: { id: string; status: "brouillon" | "pret" }[];
-  createdContactId: string | null;
-  shelvedContact: { id: string; status: string } | null;
-  writtenAt: string;
-};
-
-function decisionOf(row: TriageDecision | null): TriageDecision | null {
-  if (!row) return null;
-  const { decision, company_ids, reason, note, snooze_until, snooze_until_permit, decided_by, decided_at } = row;
-  return { decision, company_ids, reason, note, snooze_until, snooze_until_permit, decided_by, decided_at, liasse: row.liasse ?? null, liasse_regle: row.liasse_regle ?? null };
-}
-
-function validDecision(value: unknown): value is TriageDecision {
-  if (!value || typeof value !== "object") return false;
-  const d = value as Record<string, unknown>;
-  return (
-    typeof d.decision === "string" &&
-    DECISIONS.includes(d.decision) &&
-    Array.isArray(d.company_ids) &&
-    d.company_ids.length <= 50 &&
-    d.company_ids.every((id) => typeof id === "string" && UUID_RE.test(id)) &&
-    (d.reason === null || (typeof d.reason === "string" && Object.hasOwn(REASON_LABELS, d.reason))) &&
-    (d.note === null || (typeof d.note === "string" && d.note.length <= MAX_NOTE)) &&
-    (d.snooze_until === null || (typeof d.snooze_until === "string" && isIsoDay(d.snooze_until))) &&
-    typeof d.snooze_until_permit === "boolean" &&
-    (d.decided_by === null || (typeof d.decided_by === "string" && UUID_RE.test(d.decided_by))) &&
-    typeof d.decided_at === "string" &&
-    !Number.isNaN(Date.parse(d.decided_at)) &&
-    ((d.liasse == null && d.liasse_regle == null) ||
-      (typeof d.liasse === "string" &&
-        UUID_RE.test(d.liasse) &&
-        typeof d.liasse_regle === "string" &&
-        Object.hasOwn(DECISION_DU_VISA, d.liasse_regle) &&
-        DECISION_DU_VISA[d.liasse_regle] === d.decision))
-  );
-}
-
-/** L'annulation enregistrée par l'ancien code, relue champ par champ ; null si un champ n'est pas valable. */
-function lireAncienneAnnulation(value: unknown, projectId: string): AncienneAnnulation | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const u = value as Record<string, unknown>;
-  if (u.projectId !== projectId) return null;
-  if (u.previous !== null && !validDecision(u.previous)) return null;
-  if (typeof u.writtenAt !== "string" || Number.isNaN(Date.parse(u.writtenAt))) return null;
-  const drafts = u.drafts ?? [];
-  if (!Array.isArray(drafts) || drafts.length > 200) return null;
-  const steps: AncienneAnnulation["drafts"] = [];
-  for (const d of drafts as unknown[]) {
-    const { id, status } = (d ?? {}) as Record<string, unknown>;
-    if (typeof id !== "string" || !UUID_RE.test(id) || (status !== "brouillon" && status !== "pret")) return null;
-    steps.push({ id, status });
-  }
-  const createdContactId = u.createdContactId ?? null;
-  if (createdContactId !== null && (typeof createdContactId !== "string" || !UUID_RE.test(createdContactId))) return null;
-  const shelved = (u.shelvedContact ?? null) as Record<string, unknown> | null;
-  if (shelved !== null && (typeof shelved.id !== "string" || !UUID_RE.test(shelved.id) || !OPEN_CONTACT.includes(String(shelved.status)))) return null;
-  return {
-    projectId,
-    previous: decisionOf(u.previous as TriageDecision | null),
-    drafts: steps,
-    createdContactId,
-    shelvedContact: shelved ? { id: shelved.id as string, status: String(shelved.status) } : null,
-    writtenAt: u.writtenAt,
-  };
-}
-
 /**
- * Rejoue l'annulation enregistrée par l'ancien code : décision d'avant remise (elle-même de l'ancien chemin) ou retirée,
- * brouillons et message commun rendus, message créé par l'ancien « On y va » supprimé s'il n'est pas parti. La base recopie
- * chaque écriture de project_triage dans la nouvelle table.
+ * « Annuler la décision » depuis la fiche complète : le chantier revient à trier pour toutes les entreprises qui avaient décidé
+ * (entreprise null), ou pour l'entreprise nommée par l'écran, par la base seule (tri_retirer_decision, comme « Remettre à
+ * trier ») : même mis de côté en bloc avec d'autres (le visa garde ses autres chantiers), même venu de l'ancien Tri (une
+ * décision pour tout le chantier : les autres entreprises reçoivent leur copie, ou la perdent avec elle pour tout le groupe).
+ * Aucune écriture directe de project_triage : la base tient son résumé. Un refus (55000 : une lettre partie, un message commun,
+ * un devis, ou des copies encore là) est dit en clair ; « rien à annuler » aussi.
  */
-async function rejouerAncienneAnnulation(supabase: Client, row: Tables<"project_triage">, steps: AncienneAnnulation): Promise<{ error?: string; message?: string }> {
-  const { projectId } = steps;
-  const savedPrevious = (row.undo as { previousUndo?: unknown } | null)?.previousUndo ?? null;
-  const previous = steps.previous;
-  const previousUndo = previous ? lireAncienneAnnulation(savedPrevious, projectId) : null;
-  const { data, error } = previous
-    ? await supabase
-        .from("project_triage")
-        .update({ ...decisionOf(previous), undo: (previousUndo && Date.parse(previousUndo.writtenAt) === Date.parse(previous.decided_at) ? previousUndo : null) as never })
-        .eq("project_id", projectId)
-        .eq("decided_at", steps.writtenAt)
-        .select("project_id")
-    : await supabase.from("project_triage").delete().eq("project_id", projectId).eq("decided_at", steps.writtenAt).select("project_id");
-  if (error) return { error: error.code === "55000" ? phraseErreurTri(error) : "Annulation impossible : réessayez." };
-  if (!data?.length) {
-    revalidateTriage(projectId);
-    return { error: RETRIED };
-  }
-  for (const status of ["brouillon", "pret"] as const) {
-    const ids = steps.drafts.filter((d) => d.status === status).map((d) => d.id);
-    if (ids.length > 0) await supabase.from("offer_drafts").update({ status }).in("id", ids).eq("project_id", projectId).eq("status", "ignore");
-  }
-  if (steps.createdContactId) {
-    await supabase.from("project_contacts").delete().eq("id", steps.createdContactId).eq("project_id", projectId).in("status", UNSENT_CONTACT);
-    await supabase.from("project_contacts").update({ status: "ignore" }).eq("id", steps.createdContactId).eq("project_id", projectId).eq("status", "a_imprimer");
-  }
-  if (steps.shelvedContact) {
-    const back = steps.shelvedContact.status === "preparation" ? { status: "erreur", error: "Rédaction interrompue : réessayez." } : { status: steps.shelvedContact.status };
-    await supabase.from("project_contacts").update(back).eq("id", steps.shelvedContact.id).eq("project_id", projectId).eq("status", "ignore");
-  }
-  revalidateTriage(projectId);
-  return { message: "Décision annulée." };
-}
-
-/** Défait une décision de l'ancien chemin (ligne de project_triage sans décision par entreprise), comme avant la v4.0. */
-async function defaireAncienChemin(supabase: Client, projectId: string): Promise<{ error?: string; message?: string }> {
-  const { data: row } = await supabase.from("project_triage").select("*").eq("project_id", projectId).maybeSingle();
-  if (!row) {
-    revalidateTriage(projectId);
-    return { message: "Décision annulée." };
-  }
-  const saved = lireAncienneAnnulation(row.undo, projectId);
-  if (saved && Date.parse(saved.writtenAt) === Date.parse(row.decided_at)) return rejouerAncienneAnnulation(supabase, row, saved);
-  // Sans annulation valable (résumé tenu par la base, ligne d'avant la colonne undo) : défaite au plus près, à partir de la base.
-  const { data: removed, error } = await supabase.from("project_triage").delete().eq("project_id", projectId).eq("decided_at", row.decided_at).select("project_id");
-  if (error) return { error: error.code === "55000" ? phraseErreurTri(error) : "Annulation impossible : réessayez." };
-  if (!removed?.length) {
-    revalidateTriage(projectId);
-    return { error: RETRIED };
-  }
-  if (row.decision === "garder") {
-    await supabase.from("project_contacts").update({ status: "ignore" }).eq("project_id", projectId).in("status", OPEN_CONTACT);
-  } else if (row.decision === "ecarter") {
-    const since = new Date(Math.min(Date.parse(row.decided_at), Date.parse(row.updated_at))).toISOString();
-    await supabase.from("offer_drafts").update({ status: "brouillon" }).eq("project_id", projectId).eq("status", "ignore").gte("updated_at", since);
-  }
-  revalidateTriage(projectId);
-  return { message: "Décision annulée." };
-}
-
-/**
- * « Annuler la décision » depuis la fiche ou le registre, sans annulation en mémoire : le chantier revient à trier pour tout le
- * monde. Les gestes pris entreprise par entreprise sont défaits un à un, du plus récent au plus ancien (chacun par son
- * identifiant, avec ses lettres créées) ; puis une décision de l'ancien chemin restée en place se défait par lui. Refusé si le
- * chantier a été mis de côté en bloc avec d'autres (annuler ce visa toucherait aussi les autres chantiers).
- */
-export async function undoSavedDecision(projectId: string): Promise<{ error?: string; message?: string }> {
+export async function undoSavedDecision(projectId: string, entreprise: string | null = null): Promise<{ error?: string; message?: string }> {
   const { supabase } = await requireUser();
   if (typeof projectId !== "string" || !UUID_RE.test(projectId)) return { error: "Décision introuvable." };
-  // Mis de côté en bloc par la v4.0 : refusé avant de rien défaire (défaire ce visa toucherait aussi les autres chantiers).
-  const { data: visas, error: visasError } = await supabase
-    .from("project_company_triage")
-    .select("liasse")
-    .eq("project_id", projectId)
-    .eq("origine", "entreprise")
-    .not("liasse", "is", null)
-    .limit(1);
-  if (visasError) return { error: "Lecture impossible : réessayez." };
-  if ((visas ?? []).length > 0) return { error: REFUS_EN_BLOC };
-  for (let i = 0; i < MAX_GESTES; i++) {
-    const { data: lignes, error } = await supabase
-      .from("project_company_triage")
-      .select("geste, liasse, decided_at")
-      .eq("project_id", projectId)
-      .eq("origine", "entreprise")
-      .order("decided_at", { ascending: false })
-      .limit(1);
-    if (error) return { error: "Lecture impossible : réessayez." };
-    const derniere = lignes?.[0];
-    if (!derniere) return defaireAncienChemin(supabase, projectId);
-    if (derniere.liasse) {
-      // Revenue en chemin (une décision d'avant) : on s'arrête là, et on dit ce qui a été fait.
-      revalidateTriage(projectId);
-      return { error: `${REFUS_EN_BLOC}${i > 0 ? " Les décisions plus récentes ont été annulées." : ""}` };
-    }
-    const { gardees, candidates } = await lettresDuGeste(supabase, projectId, derniere.geste);
-    const r = await annulerGesteTri(supabase, derniere.geste);
-    if (!r.ok) {
-      revalidateTriage(projectId);
-      return { error: i > 0 ? `${r.error} Les décisions plus récentes ont été annulées.` : r.error };
-    }
-    // Sans annulation en mémoire : seules les lettres que la décision d'avant avait mises de côté peuvent y retourner.
-    await defaireLettresDuGeste(supabase, projectId, gardees, { candidates });
-  }
+  if (entreprise !== null && (typeof entreprise !== "string" || !UUID_RE.test(entreprise))) return { error: "Entreprise introuvable." };
+  const r = await annulerDecisionEnregistree(supabase, projectId, entreprise);
   revalidateTriage(projectId);
-  return { error: "Trop de décisions sur ce chantier : rechargez la page et recommencez." };
+  return r;
 }
 
 /**

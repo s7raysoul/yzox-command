@@ -218,8 +218,13 @@ export async function alertNewProjects(admin: Admin, dailyJobId: string) {
   let badge: number | undefined;
   try {
     nombres = await lireNombresDuMatin(admin, null, depuis);
-    // Lot du matin pas encore vu comme fini par la base (rare) : pas de marque, le rattrapage le reprendra.
-    if (matin && nombres.collecte === "pas_encore") return null;
+    // Lot du matin : la marque « alertée » seulement pour une collecte faite ou en erreur (l'alerte dit alors quelque chose
+    // de vrai). Pas encore partie ou encore en cours : pas de marque, le rattrapage le reprendra. État inconnu : jamais traité
+    // comme « faite » ; ni alerte ni marque, et c'est écrit dans le résultat du lot (les Réglages le montrent).
+    if (matin && nombres.collecte !== "faite" && nombres.collecte !== "en_erreur") {
+      if (nombres.collecte === null) await noterEchecAlerte(admin, dailyJobId, new Error(ETAT_INCONNU));
+      return null;
+    }
     const enErreur = matin && nombres.collecte === "en_erreur";
     if (nombres.nouveauxDuMatin > 0 || enErreur) {
       const [p, pastille] = await Promise.all([computeDayPlan(admin), lireNombresDeLaPastille(admin)]);
@@ -291,6 +296,9 @@ export async function alertMissedBatches(admin: Admin) {
   await noterLotsSansAlerte(admin, now);
   return results;
 }
+
+/** La trace d'une alerte retenue parce que la base a rendu un état de la collecte que ce code ne connaît pas. */
+export const ETAT_INCONNU = "état de la collecte inconnu : l'alerte attend";
 
 /** Ce que les Réglages disent d'un lot plus ancien que le rattrapage, resté sans alerte. */
 export const ALERTE_PERDUE = "la collecte s'est arrêtée en route ou l'alerte n'a pas pu partir, et elle est trop ancienne pour être reprise";

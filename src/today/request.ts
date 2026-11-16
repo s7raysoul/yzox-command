@@ -1,7 +1,7 @@
 import { cache } from "react";
 import { getChoix, getEntrepriseAppareil } from "@/companies/choix-serveur";
 import { requireUser } from "@/lib/auth";
-import { DEPUIS_LA_COLLECTE_DU_MATIN, lireNombresDeLaPastille, lireNombresDuMatin, pastilleDuJour } from "./nombres-du-matin";
+import { DEPUIS_LA_COLLECTE_DU_MATIN, lireNombresDeLaPastilleEnCache, lireNombresDuMatin, pastilleDuJour } from "./nombres-du-matin";
 import { computeDayCounts, computeRappels, readPlanCompanies } from "./plan";
 import type { DayCounts } from "./types";
 
@@ -31,10 +31,13 @@ export const getNombresDuMatin = cache(async (entreprise: string | null = null) 
   return lireNombresDuMatin(supabase, entreprise ? [entreprise] : null, DEPUIS_LA_COLLECTE_DU_MATIN);
 });
 
-/** La pastille de l'icône : toutes les entreprises, depuis minuit à Zurich, comme l'alerte (pastilleDuJour). */
+/**
+ * La pastille de l'icône : toutes les entreprises, depuis minuit à Zurich, comme l'alerte (pastilleDuJour). Les nombres des
+ * avis sont gardés une minute (lireNombresDeLaPastilleEnCache) ; les décomptes du jour sont ceux de la page.
+ */
 export const getPastille = cache(async () => {
   const { supabase } = await requireUser();
-  const [counts, nombres] = await Promise.all([getDayCounts(), lireNombresDeLaPastille(supabase)]);
+  const [counts, nombres] = await Promise.all([getDayCounts(), lireNombresDeLaPastilleEnCache(supabase)]);
   return pastilleDuJour(counts.toutes ?? counts, nombres);
 });
 

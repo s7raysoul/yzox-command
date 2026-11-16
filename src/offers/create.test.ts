@@ -216,9 +216,8 @@ test("nouvelle lettre : son destinataire est écrit (e-mail du bureau, sinon req
   );
 });
 
-test("lettre régénérée : son destinataire ne change pas", async () => {
-  const tables = enquete(false);
-  tables.offer_drafts.push({
+test("lettre régénérée : canal et destinataire recalculés tant qu'elle n'est ni au courrier ni partie ; sent_via repart à zéro", async () => {
+  const lettre = (autre: Record<string, unknown>) => ({
     id: "d1",
     project_id: P,
     company_id: C,
@@ -229,8 +228,26 @@ test("lettre régénérée : son destinataire ne change pas", async () => {
     channel: "courrier",
     recipient_name: "[Essai] Requérant",
     recipient_address: "[Essai] Route 1\n1700 Fribourg",
+    sent_via: "courrier",
+    ...autre,
   });
-  assert.deepEqual(await createDraft(fauxClient(tables), P, C, null, { rediger: redaction().rediger }), {});
-  const d = tables.offer_drafts[0];
-  assert.deepEqual([d.channel, d.recipient_name, d.recipient_address], ["courrier", "[Essai] Requérant", "[Essai] Route 1\n1700 Fribourg"]);
+  // Brouillon : l'architecte a maintenant un e-mail, la lettre part par e-mail.
+  const brouillon = enquete(false);
+  brouillon.offer_drafts.push(lettre({}));
+  assert.deepEqual(await createDraft(fauxClient(brouillon), P, C, null, { rediger: redaction().rediger }), {});
+  const d = brouillon.offer_drafts[0];
+  assert.deepEqual([d.channel, d.recipient_email, d.recipient_name, d.sent_via], ["email", "essai@example.invalid", null, null]);
+  // Au courrier à poster : il garde le sien.
+  const auCourrier = enquete(false);
+  auCourrier.offer_drafts.push(lettre({ status: "pret" }));
+  assert.deepEqual(await createDraft(fauxClient(auCourrier), P, C, null, { rediger: redaction().rediger }), {});
+  const c = auCourrier.offer_drafts[0];
+  assert.deepEqual([c.channel, c.recipient_name, c.recipient_address], ["courrier", "[Essai] Requérant", "[Essai] Route 1\n1700 Fribourg"]);
+  // Partie (régénération confirmée) : il garde le sien, et n'est plus « par courrier ».
+  const partie = enquete(false);
+  partie.offer_drafts.push(lettre({ status: "envoye", sent_at: "2026-11-10T09:00:00.000Z" }));
+  partie.follow_ups = [];
+  assert.deepEqual(await createDraft(fauxClient(partie), P, C, null, { replaceSent: true, rediger: redaction().rediger }), {});
+  const e = partie.offer_drafts[0];
+  assert.deepEqual([e.channel, e.recipient_name, e.sent_via], ["courrier", "[Essai] Requérant", null]);
 });

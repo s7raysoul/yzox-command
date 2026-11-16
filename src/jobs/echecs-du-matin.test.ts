@@ -40,10 +40,24 @@ test("alerte d'une collecte lancée à la main pas partie : dite aussi, « elle 
   assert.deepEqual([e.matin, e.debut, e.message], [false, "2026-11-15T14:00:00Z", "panne"]);
   assert.equal(
     texteEchecAlerte(e, () => "hier à 15:00"),
-    "L'alerte de la collecte lancée à la main hier à 15:00 n'est pas partie (panne) : elle ne sera pas reprise. Les nouveaux avis sont dans Nouveau.",
+    "L'alerte de la collecte lancée à la main hier à 15:00 n'est pas partie : elle ne sera pas reprise. Les nouveaux avis sont dans Nouveau.",
   );
   assert.equal(
     texteEchecAlerte({ ...e, matin: true }, () => "aujourd'hui à 06:15"),
-    "L'alerte de aujourd'hui à 06:15 n'est pas partie (panne) : elle sera reprise à 6 h 15.",
+    "L'alerte de aujourd'hui à 06:15 n'est pas partie : elle sera reprise à 6 h 15.",
   );
+});
+
+test("Réglages : jamais de texte technique de la base à l'écran ; les refus écrits pour le patron restent dits", async () => {
+  const { texteEchecRecap } = await import("./echecs-du-matin");
+  const quand = () => "aujourd'hui à 06:45";
+  const technique = texteEchecRecap({ le: "x", message: "Lecture des nombres du matin impossible : relation \"chantiers\" does not exist" }, quand);
+  assert.equal(technique, "Le récapitulatif de aujourd'hui à 06:45 n'est pas parti : une lecture ou l'envoi a échoué ; il repartira demain matin.");
+  assert.doesNotMatch(technique, /relation|does not exist/);
+  assert.equal(
+    texteEchecRecap({ le: "x", message: "Aucun destinataire pour le récapitulatif : indiquez-les dans les Réglages." }, quand),
+    "Le récapitulatif de aujourd'hui à 06:45 n'est pas parti : Aucun destinataire pour le récapitulatif : indiquez-les dans les Réglages.",
+  );
+  const alerte = texteEchecAlerte({ le: "x", debut: "x", matin: true, message: "Lecture des nombres du matin impossible : panne" }, quand);
+  assert.doesNotMatch(alerte, /panne|Lecture/);
 });

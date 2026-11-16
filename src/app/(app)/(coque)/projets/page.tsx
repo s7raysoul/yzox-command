@@ -8,6 +8,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { EmptyState } from "@/components/ui/empty-state";
 import { inputClass } from "@/components/ui/field";
+import { Notice } from "@/components/ui/notice";
 import { FilterTabs } from "@/components/ui/filter-tabs";
 import { PageCartouche, type CartoucheCell } from "@/components/ui/page-cartouche";
 import { Panel, listClass } from "@/components/ui/panel";
@@ -239,7 +240,11 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   // Les visas du jour, lus par tri_visas_du_jour : restants, exactement ce que « Annuler la liasse » défait (même après un
   // retrait) ; leurs chantiers ; avec une entreprise, ceux qui la concernent. Avec une entreprise, un visa dont aucun chantier
   // restant ne la concerne n'a pas de panneau (« Annuler la liasse » annulerait ceux des autres sans qu'on les voie).
-  const { data: visasBruts } = visaRegle ? await supabase.rpc("tri_visas_du_jour", { p_jour: today, ...(company ? { p_company: company.id } : {}) }) : { data: [] };
+  const { data: visasBruts, error: visasError } = visaRegle
+    ? await supabase.rpc("tri_visas_du_jour", { p_jour: today, ...(company ? { p_company: company.id } : {}) })
+    : { data: [], error: null };
+  // Une lecture manquée est dite : le registre ne paraît jamais vide à tort (« Annuler la liasse » existe peut-être).
+  if (visasError) console.error("Registre : visas du jour illisibles :", visasError.message);
   const visasDuJour = visaRegle ? panneauxDuRegistre(lireVisas(visasBruts), visaRegle, Boolean(company)) : [];
   const deciders = [...new Set(visasDuJour.flatMap((v) => (v.decided_by ? [v.decided_by] : [])))];
   const { data: profiles } = deciders.length ? await supabase.from("profiles").select("id, full_name").in("id", deciders) : { data: [] };
@@ -411,7 +416,10 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         </div>
       </div>
 
-      {visaRegle && <Registre key={etat} visas={visas} today={today} entreprise={company?.short ?? null} entrepriseId={company?.id ?? null} />}
+      {visaRegle && visasError && (
+        <Notice tone="warning">Les mises de côté en bloc du jour n&apos;ont pas pu être lues : rechargez la page pour les voir et les annuler.</Notice>
+      )}
+      {visaRegle && !visasError && <Registre key={etat} visas={visas} today={today} entreprise={company?.short ?? null} entrepriseId={company?.id ?? null} />}
       <MoreRowsFocus n={n} />
 
       {/* overflow-hidden : la bande des lignes extrêmes suit l'arrondi du panneau. */}

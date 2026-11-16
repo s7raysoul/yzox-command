@@ -322,3 +322,22 @@ test("portée d'une remise à trier : la base retire aussi ce qui vaut pour d'au
   assert.deepEqual(decisionsDeLaPortee([d(null, "ancien", { origine: "ancien_tri", cochees: [C2] })], C1), { vues: [], refus: null });
   assert.equal(REFUS_MESSAGE_COMMUN.includes("« Toutes »"), true);
 });
+
+test("defaireDecisions : un 55000 de tri_retirer_decision remonte avec sa phrase claire ; P0002 : retrié", async () => {
+  const { defaireDecisions } = await import("./reprise-serveur");
+  const avec = (error: { code: string; message: string }) => ({ rpc: async () => ({ data: null, error }) }) as never;
+  const erreurs: unknown[] = [];
+  const avant = console.error;
+  console.error = (...a: unknown[]) => void erreurs.push(a);
+  try {
+    assert.deepEqual(await defaireDecisions(avec({ code: "55000", message: "Ce chantier a déjà une lettre envoyée, un message commun ou un devis : ses décisions restent." }), "p1", null), {
+      n: 0,
+      erreur: true,
+      message: "Une lettre est déjà partie (ou en cours d'envoi), ou un message commun ou un devis existe : la décision reste.",
+    });
+    assert.deepEqual(await defaireDecisions(avec({ code: "P0002", message: "rien à retirer" }), "p1", null), { n: 0, erreur: false, retrie: true });
+    assert.deepEqual(await defaireDecisions(avec({ code: "40001", message: "x" }), "p1", null), { n: 0, erreur: true });
+  } finally {
+    console.error = avant;
+  }
+});

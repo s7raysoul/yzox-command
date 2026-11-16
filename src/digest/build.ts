@@ -40,13 +40,16 @@ export type DigestCounts = {
   /** Appels d'offres qui finissent dans 7 jours. */
   finProche: number;
   drafts: number;
+  /** Lettres par la poste au courrier à poster (comptées à part des brouillons à relire). */
+  courrier: number;
   followUps: number;
   deadlines: number;
   documents: number;
   actions: number;
 };
 
-export type Digest = { subject: string; text: string; html: string; isEmpty: boolean; counts: DigestCounts };
+/** collecte : l'état de la collecte de ce matin lu par la base (null : inconnu), gardé dans le résultat de la tâche. */
+export type Digest = { subject: string; text: string; html: string; isEmpty: boolean; counts: DigestCounts; collecte: EtatCollecte | null };
 
 const dayHeading = new Intl.DateTimeFormat("fr-CH", {
   weekday: "long",
@@ -250,18 +253,33 @@ async function nouveauxAvis(admin: Admin, link: Link, depuis: Depuis) {
   };
 }
 
-/** (3) Brouillons et relances qui attendent une relecture. */
+/**
+ * (3) Brouillons et relances qui attendent une relecture ; les lettres par la poste déjà au courrier à poster (prêtes, par
+ * courrier) sont comptées à part : elles attendent d'être imprimées, pas relues.
+ */
 async function toValidateSection(admin: Admin, link: Link) {
-  const [drafts, followUps] = await Promise.all([
+  const [drafts, auCourrier, followUps] = await Promise.all([
     admin.from("offer_drafts").select("id", { count: "exact", head: true }).in("status", ["brouillon", "pret"]),
+    admin
+      .from("offer_drafts")
+      .select("id", { count: "exact", head: true })
+      .eq("kind", "prise_de_contact")
+      .eq("channel", "courrier")
+      .eq("status", "pret")
+      .is("sent_at", null),
     admin.from("follow_ups").select("id", { count: "exact", head: true }).eq("status", "a_valider"),
   ]);
   fail("des brouillons", drafts.error);
+  fail("du courrier à poster", auCourrier.error);
   fail("des relances", followUps.error);
-  const counts = { drafts: drafts.count ?? 0, followUps: followUps.count ?? 0 };
+  const courrier = auCourrier.count ?? 0;
+  const counts = { drafts: Math.max(0, (drafts.count ?? 0) - courrier), courrier, followUps: followUps.count ?? 0 };
   const lines: DigestLine[] = [];
   if (counts.drafts > 0) {
     lines.push({ text: `${plural(counts.drafts, "brouillon")} à relire (e-mails et offres)`, href: link("/a-valider") });
+  }
+  if (counts.courrier > 0) {
+    lines.push({ text: `${plural(counts.courrier, "lettre")} au courrier à poster, à imprimer`, href: link("/tri/courrier") });
   }
   if (counts.followUps > 0) lines.push({ text: `${plural(counts.followUps, "relance")} à valider`, href: link("/a-valider") });
   return { counts, section: lines.length > 0 ? { title: "À valider", groups: [{ lines }] } : null };
@@ -406,8 +424,27 @@ export function sectionCollecteArretee(link: (path: string) => string | undefine
   };
 }
 
-/** La collecte de ce matin a échoué, ou n'a pas encore eu lieu : le récapitulatif le dit, en tête. null : faite ou arrêtée. */
+/**
+ * La collecte de ce matin a échoué, n'a pas encore eu lieu ou n'est pas terminée (un état inconnu se dit comme elle) : le
+ * récapitulatif le dit, en tête. null : faite ou arrêtée (qui a sa rubrique).
+ */
 export function sectionCollecteManquee(etat: EtatCollecte | null, link: (path: string) => string | undefined): DigestSection | null {
+  if (etat === "faite" || etat === "arretee") return null;
+  if (etat === "en_cours" || etat === null) {
+    return {
+      title: "La collecte de ce matin n'est pas terminée",
+      groups: [
+        {
+          lines: [
+            {
+              text: "Des sources sont encore lues : ce récapitulatif donne ce qui est déjà arrivé, la suite sera dans le prochain.",
+              href: link("/parametres#collecte-du-matin"),
+            },
+          ],
+        },
+      ],
+    };
+  }
   if (etat === "en_erreur") {
     return {
       title: "Collecte du matin en erreur",
@@ -446,6 +483,7 @@ const ETAT_DANS_L_OBJET: Partial<Record<EtatCollecte, string>> = {
   arretee: "collecte automatique arrêtée",
   en_erreur: "collecte du matin en erreur",
   pas_encore: "pas de collecte ce matin",
+  en_cours: "collecte du matin pas terminée",
 };
 
 /**
@@ -458,7 +496,7 @@ export function digestSubject({
   projects,
   forts = 0,
   sansNote = 0,
-  collecte = null,
+  collecte,
 }: {
   date: string | null;
   projects: number;
@@ -466,7 +504,7 @@ export function digestSubject({
   sansNote?: number;
   collecte?: EtatCollecte | null;
 }) {
-  const etat = collecte ? (ETAT_DANS_L_OBJET[collecte] ?? null) : null;
+  const etat = collecte === undefined ? null : collecte === null ? "collecte du matin pas terminée" : (ETAT_DANS_L_OBJET[collecte] ?? null);
   // Le groupe compte des chantiers : « pour le groupe », pour ne pas le confondre avec les nombres de chaque entreprise.
   const quoi =
     projects > 0
@@ -490,6 +528,7 @@ export function depuisDuRecap({
   debutDuMatin,
   lotsAvant,
   sansPrecedent = false,
+  plafonne = false,
 }: {
   since: Date;
   collecte: EtatCollecte | null;
@@ -498,12 +537,14 @@ export function depuisDuRecap({
   lotsAvant: number;
   /** Pas de récapitulatif précédent (le premier, ou un envoi de test) : since est 24 heures plus tôt. */
   sansPrecedent?: boolean;
+  /** Le récapitulatif précédent est plus vieux qu'une semaine : since est le plafond de 7 jours. */
+  plafonne?: boolean;
 }): Extract<Depuis, { sorte: "instant" }> {
   const seulementLeMatin = collecte === "faite" && debutDuMatin !== null && new Date(debutDuMatin) >= since && lotsAvant === 0;
   return {
     sorte: "instant",
     instant: since.toISOString(),
-    libelle: seulementLeMatin ? "ce matin" : sansPrecedent ? "depuis 24 heures" : DEPUIS_LE_DERNIER_RECAP,
+    libelle: seulementLeMatin ? "ce matin" : sansPrecedent ? "depuis 24 heures" : plafonne ? "depuis 7 jours" : DEPUIS_LE_DERNIER_RECAP,
   };
 }
 
@@ -594,6 +635,7 @@ export async function buildDigest(
     forts: avis.nombres.nouveauxDuMatinForts,
     finProche: avis.finProche.count,
     drafts: toValidate.counts.drafts,
+    courrier: toValidate.counts.courrier,
     followUps: toValidate.counts.followUps,
     deadlines: deadlines.count,
     documents: documents.count,
@@ -603,9 +645,11 @@ export async function buildDigest(
   const etatSection = collecte === "arretee" ? sectionCollecteArretee(link) : sectionCollecteManquee(collecte, link);
   // « Dont notés 4 ou 5 » est une partie des nouveaux avis : il ne fait pas, seul, un récapitulatif. Une collecte en erreur ou
   // pas encore faite, si : le patron doit le savoir.
-  const isEmpty = Object.entries(counts).every(([k, n]) => k === "forts" || n === 0) && (collecte === "faite" || collecte === "arretee" || collecte === null);
-  // Collecte pas faite et aucun nouvel avis : sa rubrique suffit (pas de « Aucun nouvel avis », qui ferait croire à une collecte).
-  const projectsSection = etatSection && counts.projects === 0 ? null : avis.section;
+  const isEmpty = Object.entries(counts).every(([k, n]) => k === "forts" || n === 0) && (collecte === "faite" || collecte === "arretee");
+  // Collecte pas faite et aucun nouvel avis : sa rubrique suffit (pas de « Aucun nouvel avis », qui ferait croire à une
+  // collecte) ; pas terminée : ce qui est déjà arrivé est dit, même rien.
+  const enCours = collecte === "en_cours" || collecte === null;
+  const projectsSection = etatSection && counts.projects === 0 && !enCours ? null : avis.section;
   const sections = [etatSection, projectsSection, avis.finProche.section, toValidate.section, deadlines.section, documents.section, actions.section].filter(
     (s): s is DigestSection => s !== null,
   );
@@ -617,5 +661,5 @@ export async function buildDigest(
     sections,
     footer: { text: `E-mail interne à l'équipe, envoyé chaque matin par ${NOM_APPLICATION}. Destinataires : écran Réglages.`, href: link("/parametres") },
   });
-  return { subject, text, html, isEmpty, counts };
+  return { subject, text, html, isEmpty, counts, collecte };
 }

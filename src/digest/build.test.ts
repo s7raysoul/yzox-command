@@ -111,3 +111,17 @@ test("l'état de la collecte de ce matin, en tête du récapitulatif et dans l'o
   // Les avis d'une collecte à la main de la veille, et la collecte de ce matin en erreur : les deux sont dits.
   assert.match(digestSubject({ date: "16.11.2026", projects: 4, forts: 1, collecte: "en_erreur" }), /dont 1 noté 4 ou 5 ; collecte du matin en erreur$/);
 });
+
+test("plafond de 7 jours : le texte dit « depuis 7 jours », pas « depuis le dernier récapitulatif » (point 14)", () => {
+  const d = depuisDuRecap({ since: recap("2026-11-09T05:45:00Z"), collecte: "faite", debutDuMatin: "2026-11-16T04:00:00Z", lotsAvant: 3, plafonne: true });
+  assert.deepEqual(d, { sorte: "instant", instant: "2026-11-09T05:45:00.000Z", libelle: "depuis 7 jours" });
+  assert.equal(depuisDuRecap({ since: recap("2026-11-09T05:45:00Z"), collecte: "arretee", debutDuMatin: null, lotsAvant: 0, plafonne: true }).libelle, "depuis 7 jours");
+});
+
+test("collecte en cours ou état inconnu : « La collecte de ce matin n'est pas terminée », jamais traité comme « faite »", () => {
+  const lien = (path: string) => `https://exemple.invalid${path}`;
+  for (const etat of ["en_cours", null] as const) {
+    assert.equal(sectionCollecteManquee(etat, lien)?.title, "La collecte de ce matin n'est pas terminée");
+    assert.match(digestSubject({ date: "16.11.2026", projects: 0, collecte: etat }), /: collecte du matin pas terminée$/);
+  }
+});

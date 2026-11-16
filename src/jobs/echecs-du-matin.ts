@@ -55,11 +55,22 @@ export async function lireEchecsDuMatin(client: Client, maintenant = Date.now())
 }
 
 /**
- * La ligne des Réglages pour une alerte pas partie : « L'alerte de ce matin à 5 h 20 n'est pas partie (…) : elle sera reprise
- * à 6 h 15. » ; après une collecte lancée à la main : « L'alerte de la collecte lancée à la main à 15 h, hier, n'est pas
- * partie (…) : elle ne sera pas reprise. » `quand` dit l'instant en mots (relativeDateTime).
+ * La ligne des Réglages pour une alerte pas partie, en mots simples (le détail technique reste dans le résultat de la tâche du
+ * lot, le journal des tâches) : « L'alerte de aujourd'hui à 05:20 n'est pas partie : elle sera reprise à 6 h 15. » ; après une
+ * collecte lancée à la main : « L'alerte de la collecte lancée à la main hier à 15:00 n'est pas partie : elle ne sera pas
+ * reprise. » `quand` dit l'instant en mots (relativeDateTime).
  */
 export function texteEchecAlerte(e: EchecAlerte, quand: (iso: string) => string): string {
-  if (e.matin) return `L'alerte de ${quand(e.le)} n'est pas partie (${e.message}) : elle sera reprise à 6 h 15.`;
-  return `L'alerte de la collecte lancée à la main ${quand(e.debut)} n'est pas partie (${e.message}) : elle ne sera pas reprise. Les nouveaux avis sont dans Nouveau.`;
+  if (e.matin) return `L'alerte de ${quand(e.le)} n'est pas partie : elle sera reprise à 6 h 15.`;
+  return `L'alerte de la collecte lancée à la main ${quand(e.debut)} n'est pas partie : elle ne sera pas reprise. Les nouveaux avis sont dans Nouveau.`;
+}
+
+// Les refus du récapitulatif écrits pour le patron (src/digest/send.ts) : dits tels quels ; tout autre message (une lecture
+// de la base, une erreur de la messagerie) est technique : une phrase simple à la place, le détail dans le journal des tâches.
+const RECAP_EN_CLAIR = [/^Aucun destinataire pour le récapitulatif/, /^Aucune boîte d'envoi choisie/, /^La boîte d'envoi du récapitulatif n'est plus configurée/];
+
+/** La ligne des Réglages pour un récapitulatif pas parti. */
+export function texteEchecRecap(e: Echec, quand: (iso: string) => string): string {
+  const clair = RECAP_EN_CLAIR.some((re) => re.test(e.message)) ? e.message : "une lecture ou l'envoi a échoué ; il repartira demain matin.";
+  return `Le récapitulatif de ${quand(e.le)} n'est pas parti : ${clair}`;
 }

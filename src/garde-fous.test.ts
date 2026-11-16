@@ -227,7 +227,7 @@ test("v3.5 n° 5 : l'icône de l'application compte toutes les entreprises", { s
   assert.ok(badges.every((b) => /count=\{(count|null)\}/.test(b)), `${badges.join(" ")} : seulement la pastille lue, ou null`);
   assert.ok(layout.includes("await getPastille()") || layout.includes("getPastille().catch"), "layout.tsx lit la pastille par getPastille");
   assert.ok(request.includes("pastilleDuJour(counts.toutes ?? counts, nombres)"), "getPastille : les décomptes de toutes");
-  assert.ok(request.includes("lireNombresDeLaPastille(supabase)"), "getPastille : les nombres de la pastille (toutes les entreprises)");
+  assert.ok(request.includes("lireNombresDeLaPastilleEnCache(supabase)"), "getPastille : les nombres de la pastille (toutes les entreprises)");
   const alerte = read("src/push/send.ts");
   assert.ok(alerte.includes("lireNombresDeLaPastille(admin)") && alerte.includes("pastilleDuJour(p.counts, pastille)"), "l'alerte : la même pastille");
 });

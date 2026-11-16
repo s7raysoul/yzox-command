@@ -1,0 +1,109 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { lettresDuPdf } from "./courrier-pdf";
+
+// Les lettres du PDF de « Courrier à poster » (route /api/courrier), avec un faux client : aucune base, aucun envoi. Noms et
+// adresses inventés, marqués « [Essai] ».
+
+type Ligne = Record<string, unknown>;
+
+function fauxClient(tables: Record<string, Ligne[]>, fermees: string[] = []) {
+  return {
+    rpc: async (_nom: string, args: { p_draft: string }) => ({
+      data: [{ draft_id: args.p_draft, kind: "prise_de_contact", missing_recipient: false, placeholders: 0, empty_text: false, window_closed_on: fermees.includes(args.p_draft) ? "2026-11-10" : null, common_message: false, sendable: false }],
+      error: null,
+    }),
+    from(table: string) {
+      const filtres: ((l: Ligne) => boolean)[] = [];
+      const b = {
+        select: () => b,
+        limit: () => b,
+        eq: (c: string, v: unknown) => (filtres.push((l) => l[c] === v), b),
+        in: (c: string, v: unknown[]) => (filtres.push((l) => v.includes(l[c])), b),
+        is: (c: string, v: unknown) => (filtres.push((l) => (l[c] ?? null) === v), b),
+        contains: (c: string, v: unknown[]) => (filtres.push((l) => v.every((x) => (l[c] as unknown[] | undefined)?.includes(x))), b),
+        maybeSingle: async () => ({ data: (tables[table] ?? []).find((l) => filtres.every((f) => f(l))) ?? null, error: null }),
+        then: (resoudre: (r: unknown) => unknown) => Promise.resolve({ data: (tables[table] ?? []).filter((l) => filtres.every((f) => f(l))), error: null }).then(resoudre),
+      };
+      return b;
+    },
+  } as never;
+}
+
+const societe = (nom: string) => ({ name: nom, legal_name: null, address: null, phone: null, email: null, base_locality: null, signatory_name: null, signatory_role: null, logo_path: null });
+const lettre = (id: string, extra: Ligne = {}): Ligne => ({
+  id,
+  kind: "prise_de_contact",
+  status: "pret",
+  channel: "courrier",
+  recipient_name: `[Essai] Destinataire ${id}`,
+  recipient_address: "[Essai] Route 1\n1700 Fribourg",
+  recipient_email: null,
+  sent_at: null,
+  send_error: null,
+  content: { cover_letter: `[Essai] Lettre ${id}` },
+  project_id: `p-${id}`,
+  company_id: "cA",
+  companies: societe("[Essai] Entreprise A"),
+  ...extra,
+});
+const commun = (id: string, extra: Ligne = {}): Ligne => ({
+  id,
+  status: "a_imprimer",
+  project_id: `p-${id}`,
+  company_ids: ["cB"],
+  recipient_name: `[Essai] Architecte ${id}`,
+  recipient_address: "[Essai] Rue 2\n1700 Fribourg",
+  content: { cover_letter: `[Essai] Message ${id}` },
+  companies: societe("[Essai] Entreprise B"),
+  ...extra,
+});
+
+test("PDF mêlé : les messages communs puis les lettres par entreprise, chacune au nom de son entreprise", async () => {
+  const tables = { project_contacts: [commun("m1")], offer_drafts: [lettre("d1"), lettre("d2", { company_id: "cC", companies: societe("[Essai] Entreprise C") })] };
+  const r = await lettresDuPdf(fauxClient(tables), ["m1"], ["d2", "d1"]);
+  assert.deepEqual(
+    r.lettres.map((l) => [l.company.name, l.name, l.texte]),
+    [
+      ["[Essai] Entreprise B", "[Essai] Architecte m1", "[Essai] Message m1"],
+      ["[Essai] Entreprise C", "[Essai] Destinataire d2", "[Essai] Lettre d2"],
+      ["[Essai] Entreprise A", "[Essai] Destinataire d1", "[Essai] Lettre d1"],
+    ],
+  );
+  assert.deepEqual(r.refusees, []);
+});
+
+test("une lettre incomplète, d'une enquête close ou par e-mail ne s'imprime pas, et la raison est rendue", async () => {
+  const tables = {
+    project_contacts: [],
+    offer_drafts: [
+      lettre("trou", { content: { cover_letter: "[Essai] Madame, [à compléter]" } }),
+      lettre("adresse", { recipient_address: "[Essai] Route 1" }),
+      lettre("close"),
+      lettre("email", { channel: "email", recipient_email: "essai@example.invalid" }),
+      lettre("bonne"),
+    ],
+  };
+  const r = await lettresDuPdf(fauxClient(tables, ["close"]), [], ["trou", "adresse", "close", "email", "bonne"]);
+  assert.deepEqual(r.lettres.map((l) => l.texte), ["[Essai] Lettre bonne"]);
+  assert.deepEqual(r.refusees, [
+    { id: "trou", raison: "Remplacez d'abord les « [à compléter] » de la lettre." },
+    { id: "adresse", raison: "Adresse incomplète : complétez-la." },
+    { id: "close", raison: "L'enquête est close : cette lettre ne part plus." },
+  ]);
+  // La lettre par e-mail n'est même pas lue comme une lettre à poster (canal courrier seulement).
+});
+
+test("jamais deux lettres au même destinataire pour le même chantier : la lettre de l'entreprise d'un message commun reste de côté", async () => {
+  // Un message commun « à imprimer » du même chantier compte l'entreprise de la lettre.
+  const meme = { project_contacts: [commun("m1", { project_id: "p-d1", company_ids: ["cA", "cB"] })], offer_drafts: [lettre("d1")] };
+  const r = await lettresDuPdf(fauxClient(meme), ["m1"], ["d1"]);
+  assert.deepEqual(r.lettres.map((l) => l.texte), ["[Essai] Message m1"]);
+  assert.equal(r.refusees.length, 1);
+  assert.match(r.refusees[0].raison, /message commun/);
+  // Un message commun déjà posté (réimpression) du même chantier, demandé dans le même PDF : la lettre reste aussi de côté.
+  const poste = { project_contacts: [commun("m2", { status: "envoye", project_id: "p-d3", company_ids: ["cA"] })], offer_drafts: [lettre("d3", { status: "envoye", sent_at: "2026-11-12T08:00:00Z" })] };
+  const r2 = await lettresDuPdf(fauxClient(poste), ["m2"], ["d3"]);
+  assert.deepEqual(r2.lettres.map((l) => l.texte), ["[Essai] Message m2"]);
+  assert.match(r2.refusees[0]?.raison ?? "", /déjà dans ce courrier/);
+});
