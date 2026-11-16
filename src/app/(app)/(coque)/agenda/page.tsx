@@ -17,7 +17,7 @@ import { LieuEtCanton, Ligne } from "@/kit/ligne";
 import { Pastille } from "@/kit/pastille";
 import { nomsEntreprises } from "../chercher/resultats";
 import { Abonnement } from "./abonnement";
-import { estPassee, LIGNES_PAR_JOUR, phraseAilleurs, phraseDelais, ranger, texteAutres, vueLigne, type Jour } from "./delais";
+import { estPassee, LIGNES_PAR_JOUR, semblables, phraseAilleurs, phraseDelais, ranger, texteAutres, vueLigne, type Jour } from "./delais";
 
 export const metadata: Metadata = { title: "Délais" };
 
@@ -123,24 +123,26 @@ function CarteJour({ jour, noms, court, maintenant }: { jour: Jour; noms: Map<st
     );
   }
   const montrees = jour.lignes.slice(0, LIGNES_PAR_JOUR);
+  // Deux lignes qui se liraient pareil montrent leur ligne grise en entier (la fin du titre les distingue).
+  const pareilles = semblables([...jour.lignes, ...jour.autres], maintenant);
   const suite = jour.lignes.slice(LIGNES_PAR_JOUR);
   return (
     // Orangé tant qu'il reste quelque chose à faire ce jour-là : une journée dont toutes les heures sont passées ne presse plus.
     <Carte titre={jour.titre} niveauTitre={3} ton={jour.presse && [...jour.lignes, ...jour.autres].some((e) => !estPassee(e, maintenant)) ? "presse" : "normal"}>
       {montrees.map((e) => (
-        <LigneDelai key={e.uid} e={e} noms={noms} court={court} maintenant={maintenant} />
+        <LigneDelai key={e.uid} e={e} noms={noms} court={court} maintenant={maintenant} entier={pareilles.has(e.uid)} />
       ))}
       {suite.length > 0 && (
         <Repliable resume={suite.length > 1 ? `Voir les ${suite.length} autres` : "Voir l'autre"}>
           {suite.map((e) => (
-            <LigneDelai key={e.uid} e={e} noms={noms} court={court} maintenant={maintenant} />
+            <LigneDelai key={e.uid} e={e} noms={noms} court={court} maintenant={maintenant} entier={pareilles.has(e.uid)} />
           ))}
         </Repliable>
       )}
       {jour.autres.length > 0 && (
         <Repliable resume={texteAutres(jour.autres.length)}>
           {jour.autres.map((e) => (
-            <LigneDelai key={e.uid} e={e} noms={noms} court={court} maintenant={maintenant} />
+            <LigneDelai key={e.uid} e={e} noms={noms} court={court} maintenant={maintenant} entier={pareilles.has(e.uid)} />
           ))}
         </Repliable>
       )}
@@ -160,7 +162,20 @@ function Repliable({ resume, children }: { resume: string; children: React.React
   );
 }
 
-function LigneDelai({ e, noms, court, maintenant }: { e: AgendaEvent; noms: Map<string, string>; court: string | null; maintenant: string }) {
+function LigneDelai({
+  e,
+  noms,
+  court,
+  maintenant,
+  entier = false,
+}: {
+  e: AgendaEvent;
+  noms: Map<string, string>;
+  court: string | null;
+  maintenant: string;
+  /** La ligne grise en entier : une autre ligne du jour se lirait pareil. */
+  entier?: boolean;
+}) {
   const v = vueLigne(e, maintenant);
   const Icone = ICONES[e.type];
   // Les entreprises du délai, sauf quand une seule est choisie : elle est déjà dite en haut.
@@ -170,8 +185,18 @@ function LigneDelai({ e, noms, court, maintenant }: { e: AgendaEvent; noms: Map<
       pastille={<Icone />}
       titre={v.canton ? <LieuEtCanton lieu={v.titre} canton={v.canton} /> : v.titre}
       sousTitre={v.sousTitre}
-      sousTitreLong
-      detail={entreprises}
+      sousTitreLong={!(v.sousTitreEntier || entier)}
+      sousTitreEntier={v.sousTitreEntier || entier}
+      // Le lot (« Lot 242, installations de chauffage : votre métier ») distingue deux offres du même chantier ; puis les
+      // entreprises.
+      detail={
+        v.lot || entreprises ? (
+          <>
+            {v.lot && <span className="block font-semibold text-encre-2">{v.lot}</span>}
+            {entreprises && <span className="block">{entreprises}</span>}
+          </>
+        ) : undefined
+      }
       chiffre={v.heure ?? undefined}
       sousChiffre={v.passe ? "passé" : undefined}
       etat={v.obligatoire ? <Pastille ton="presse">Obligatoire</Pastille> : undefined}

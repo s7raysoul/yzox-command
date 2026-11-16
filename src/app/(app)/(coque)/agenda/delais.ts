@@ -159,8 +159,12 @@ export type VueLigne = {
   /** Le lieu (commune) quand l'échéance en a un, sinon ce dont il s'agit. */
   titre: string;
   canton: string | null;
-  /** « Offre à rendre, deux villas mitoyennes » ; « Visite des lieux, … ». */
+  /** « Offre à rendre, deux villas mitoyennes » ; « Visite obligatoire. Rendez-vous devant l'entrée principale ». */
   sousTitre: string;
+  /** La ligne grise se lit en entier (une note de date de dossier : lieu du rendez-vous, inscription demandée). */
+  sousTitreEntier: boolean;
+  /** Le lot officiel d'un appel d'offres, en mots (« Lot 242, installations de chauffage : votre métier ») ; null sans lot. */
+  lot: string | null;
   /** « 17 h » quand l'heure est connue. */
   heure: string | null;
   obligatoire: boolean;
@@ -183,6 +187,8 @@ export function vueLigne(e: AgendaEvent, maintenant: string): VueLigne {
   let sorte: string = SORTES[e.type].ligne;
   let suite: string | null = lieu ? objet : null;
   if (e.type === "date_cle" && debut) sorte = debut;
+  // La note d'une date de dossier (lieu du rendez-vous, inscription demandée…) se lit en entier, après le nom de la date.
+  const note = e.type === "date_cle" ? e.detail?.trim() || null : null;
   if (e.type === "action") suite = e.detail ?? null;
   if (e.type === "chantier") suite = e.detail ?? null;
   if (e.type === "document") {
@@ -194,7 +200,9 @@ export function vueLigne(e: AgendaEvent, maintenant: string): VueLigne {
   return {
     titre,
     canton: lieu?.canton ?? null,
-    sousTitre: suite ? `${sorte}, ${minusculeDouce(suite)}` : sorte,
+    sousTitre: note ? `${sorte}. ${note}` : suite ? `${sorte}, ${minusculeDouce(suite)}` : sorte,
+    sousTitreEntier: Boolean(note),
+    lot: e.type === "delai_offre" && e.lot ? lotEnClair(e.lot) : null,
     heure: e.start ? clockLabel(zurichTime(e.start)) : null,
     obligatoire: e.mandatory,
     passe: estPassee(e, maintenant),
@@ -207,6 +215,36 @@ export function vueLigne(e: AgendaEvent, maintenant: string): VueLigne {
 function minusculeDouce(texte: string): string {
   if (/^[A-ZÀ-Ý]{2}/.test(texte) || /^[A-ZÀ-Ý]\S*\s+[A-ZÀ-Ý]/.test(texte)) return texte;
   return texte.charAt(0).toLowerCase() + texte.slice(1);
+}
+
+/**
+ * Le lot officiel d'un appel d'offres, en mots : son numéro avec son intitulé, et « votre métier » quand il l'est (le lot qui
+ * correspond à l'entreprise). « Lot 242, installations de chauffage : votre métier » ; « Lot 23, installations électriques » ;
+ * « Lots 271 et 272, plâtrerie… » ; sans intitulé, le numéro seul avec « Lot ». null sans code.
+ */
+export function lotEnClair(lot: NonNullable<AgendaEvent["lot"]>): string | null {
+  if (lot.codes.length === 0) return null;
+  const principal = (lot.own && lot.ownCode ? lot.codes.find((c) => c.code.includes(lot.ownCode!)) : null) ?? lot.codes[0];
+  const autres = lot.codes.length - 1;
+  const intitule = principal.label.trim();
+  const nom = `Lot ${principal.code}${intitule ? `, ${intitule.charAt(0).toLowerCase()}${intitule.slice(1)}` : ""}`;
+  const suite = autres > 0 ? ` (et ${autres} ${autres > 1 ? "autres lots" : "autre lot"})` : "";
+  return `${nom}${suite}${lot.own ? "\u00a0: votre métier" : ""}`;
+}
+
+/**
+ * Les échéances d'un jour qui se liraient pareil (même sorte, même lieu, même lot) : leur ligne grise se lit alors
+ * en entier, pour que la fin du titre (le lot, « … - Lot 31 Façades ») les distingue.
+ */
+export function semblables(events: readonly AgendaEvent[], maintenant: string): Set<string> {
+  const parCle = new Map<string, string[]>();
+  for (const e of events) {
+    const v = vueLigne(e, maintenant);
+    // Même lieu et même lot : coupées à deux lignes, leurs lignes grises se ressembleraient (le titre ne diffère qu'à la fin).
+    const cle = `${e.type}|${v.titre}|${v.canton}|${v.lot}`;
+    parCle.set(cle, [...(parCle.get(cle) ?? []), e.uid]);
+  }
+  return new Set([...parCle.values()].filter((uids) => uids.length > 1).flat());
 }
 
 /** « 3 appels d'offres pour d'autres métiers » : le pied repliable d'un jour. */
