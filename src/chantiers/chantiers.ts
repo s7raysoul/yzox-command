@@ -571,6 +571,11 @@ export function etatDevis(l: LigneChantier, aujourdhui: string): { texte: string
       return { texte: prixACompleter(Math.max(1, d?.prixManquants ?? l.prixManquants)), ton: "presse" };
     case "pret":
       return { texte: "Prêt, pas envoyé", ton: "presse" };
+    // Migration 20261117210000 : corrigé depuis l'envoi (le lien du client ne vaut plus), ou e-mail pas encore confirmé.
+    case "a_renvoyer":
+      return { texte: "Corrigé, à renvoyer", ton: "presse" };
+    case "envoi_en_suspens":
+      return { texte: "Envoi à confirmer", ton: "presse" };
     case "envoye":
       return { texte: quand ? `Envoyé ${quand}` : "Envoyé", ton: "neutre" };
     case "lu":
