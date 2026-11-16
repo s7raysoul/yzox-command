@@ -53,3 +53,9 @@ test("Chercher : « Clients » juste après « Architectes » (la même ligne qu
   assert.ok(architectes > 0 && clients > architectes);
   assert.equal(page.slice(architectes, clients).split("href:").length, 2);
 });
+
+test("Chercher lit les étapes de tous les chantiers trouvés d'un coup (deux lectures en tout), jamais une par chantier", () => {
+  const page = sansCommentaires("chercher/page.tsx", lire("chercher/page.tsx"));
+  assert.doesNotMatch(page, /lireChantier\(/);
+  assert.match(page, /lireChantiers\(supabase, projets,/);
+});

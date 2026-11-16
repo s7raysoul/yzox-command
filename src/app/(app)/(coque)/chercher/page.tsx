@@ -18,8 +18,8 @@ import {
 import type { Metadata } from "next";
 import { titreAffiche } from "@/chantiers/aujourdhui";
 import { lienChantier, nomLigne, titreEtat } from "@/chantiers/chantiers";
-import { FAMILLES, lireChantier, rechercheValable, type ChantierLu, type Famille } from "@/chantiers/lecture";
-import { chercherPour, type FamilleLue, type Resultat } from "@/chantiers/lecture-recherche";
+import { FAMILLES, rechercheValable, type Famille } from "@/chantiers/lecture";
+import { chercherPour, lireChantiers, type ChantierParCle, type FamilleLue, type Resultat } from "@/chantiers/lecture-recherche";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
 import { requireUser } from "@/lib/auth";
@@ -86,7 +86,8 @@ type Lecture =
       ok: true;
       groupes: Record<Famille, FamilleLue>;
       devisIllisibles: boolean;
-      chantiers: Map<string, ChantierLu | null>;
+      /** null : les étapes n'ont pas pu être lues (les chantiers restent, sans étape). */
+      chantiers: Map<string, ChantierParCle> | null;
       entrepriseDesDevis: Map<string, string>;
     }
   | { ok: false };
@@ -107,8 +108,12 @@ async function lire(texte: string, limite: number, entreprise: string | null): P
   const projets = groupes.chantier.lignes.map((r) => r.projectId ?? r.id);
   const clients = groupes.client.lignes.map((r) => r.id);
   const [lus, devis] = await Promise.all([
-    // Une ligne illisible garde le résultat tel que la recherche le rend (sans étape) : jamais une étape devinée.
-    Promise.all(projets.map((id) => lireChantier(supabase, id, entreprise ? [entreprise] : null).catch(() => null))),
+    // Deux lectures en tout (chantiers_page p_cles) : l'entreprise choisie, puis toutes pour ceux qui ne la concernent pas.
+    // Une lecture ratée garde les résultats tels que la recherche les rend (sans étape) : jamais une étape devinée.
+    lireChantiers(supabase, projets, entreprise ? [entreprise] : null).catch((error: unknown) => {
+      console.error("Chercher : étapes des chantiers", error);
+      return null;
+    }),
     clients.length > 0
       ? supabase.from("quotes").select("id, company_id").in("id", clients)
       : Promise.resolve({ data: [] as { id: string; company_id: string }[], error: null }),
@@ -118,7 +123,7 @@ async function lire(texte: string, limite: number, entreprise: string | null): P
     groupes,
     // Les devis des clients n'ont pas pu être lus : leurs lignes restent, sans lien, et la carte le dit.
     devisIllisibles: Boolean(devis.error),
-    chantiers: new Map(projets.map((id, i) => [id, lus[i]])),
+    chantiers: lus,
     entrepriseDesDevis: new Map((devis.data ?? []).map((d) => [d.id, d.company_id])),
   };
 }
@@ -217,6 +222,11 @@ async function Resultats({ texte, plus }: { texte: string; plus: boolean }) {
                   {groupes[f].lignes.map((r) => (
                     <LigneResultat key={`${f}:${r.id}`} r={r} lu={lu} noms={noms} entrepriseChoisie={entrepriseChoisie} />
                   ))}
+                  {f === "chantier" && lu.chantiers === null && (
+                    <p role="status" className="px-[18px] pt-1 pb-2 text-second font-semibold text-erreur">
+                      Les étapes de ces chantiers n&apos;ont pas pu être lues. Rechargez la page pour réessayer.
+                    </p>
+                  )}
                   {f === "client" && lu.devisIllisibles && (
                     <p role="status" className="px-[18px] pt-1 pb-2 text-second font-semibold text-erreur">
                       Les devis de ces clients n&apos;ont pas pu être ouverts. Rechargez la page pour réessayer.
@@ -254,7 +264,7 @@ function LigneResultat({
 }) {
   switch (r.famille) {
     case "chantier": {
-      const chantier = lu.chantiers.get(r.projectId ?? r.id) ?? null;
+      const chantier = lu.chantiers?.get(r.projectId ?? r.id) ?? null;
       if (chantier) {
         const l = chantier.ligne;
         const etat = chantier.horsChoix
