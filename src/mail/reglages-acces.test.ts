@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  ENTREPRISE_INTROUVABLE,
+  REGLAGES_ADMIN_SEULEMENT,
+  REGLAGES_ENVOI_ADMINISTRATEURS_SEULEMENT,
+  accesReglagesEnvoi,
+} from "./reglages-acces";
+
+// Réglages d'envoi des e-mails : l'entreprise est relue avec la session avant toute écriture par la clé de service. La règle
+// d'accès de la base décide (supabase/tests/reglages_envoi_acces.sql) ; ici, une fausse session rend ce que la base rendrait.
+// Aucun envoi, aucune connexion.
+
+const ENTREPRISE = "c51ac66c-0f8a-44ec-8bf7-7813f5e5d631";
+const MEMBRE = "e5a36000-0000-4000-8000-00000000a001";
+
+/** Fausse session : `visibles` = les entreprises que la règle d'accès laisse voir ; `roles` = le profil de chaque compte. */
+function session(visibles: string[], roles: Record<string, string> = {}, erreur = false) {
+  const lectures: string[] = [];
+  const client = {
+    from(table: string) {
+      lectures.push(table);
+      let id = "";
+      const requete = {
+        select: () => requete,
+        eq: (_colonne: string, valeur: string) => ((id = valeur), requete),
+        maybeSingle: async () => {
+          if (erreur) return { data: null, error: { message: "panne" } };
+          if (table === "companies") return { data: visibles.includes(id) ? { id } : null, error: null };
+          if (table === "profiles") return { data: roles[id] ? { role: roles[id] } : null, error: null };
+          return { data: null, error: null };
+        },
+      };
+      return requete;
+    },
+  };
+  return { client: client as unknown as Parameters<typeof accesReglagesEnvoi>[0], lectures };
+}
+
+test("réglages d'envoi : un membre de l'équipe passe (l'entreprise est lue avec sa session)", async () => {
+  const { client, lectures } = session([ENTREPRISE], { [MEMBRE]: "membre" });
+  assert.deepEqual(await accesReglagesEnvoi(client, MEMBRE, ENTREPRISE), { ok: true, companyId: ENTREPRISE });
+  assert.deepEqual(lectures, ["companies"], "le rôle n'est pas lu tant que l'interrupteur est éteint");
+});
+
+test("réglages d'envoi : un compte hors de l'équipe est refusé (la base ne lui montre pas l'entreprise)", async () => {
+  const { client } = session([]);
+  assert.deepEqual(await accesReglagesEnvoi(client, "e5a36000-0000-4000-8000-00000000a002", ENTREPRISE), { ok: false, error: ENTREPRISE_INTROUVABLE });
+});
+
+test("réglages d'envoi : un identifiant mal formé est refusé sans rien lire", async () => {
+  for (const mauvais of ["", "x", "1; drop table companies", `${ENTREPRISE}x`, null, undefined, 42, { id: ENTREPRISE }]) {
+    const { client, lectures } = session([ENTREPRISE]);
+    assert.deepEqual(await accesReglagesEnvoi(client, MEMBRE, mauvais), { ok: false, error: ENTREPRISE_INTROUVABLE }, String(mauvais));
+    assert.deepEqual(lectures, [], "aucune lecture pour un identifiant mal formé");
+  }
+});
+
+test("réglages d'envoi : une lecture en panne refuse aussi (jamais d'écriture à l'aveugle)", async () => {
+  const { client } = session([ENTREPRISE], {}, true);
+  const r = await accesReglagesEnvoi(client, MEMBRE, ENTREPRISE);
+  assert.equal(r.ok, false);
+});
+
+test("réglages d'envoi réservés aux administrateurs : interrupteur éteint, et prêt (un membre refusé, un administrateur passe)", async () => {
+  assert.equal(REGLAGES_ENVOI_ADMINISTRATEURS_SEULEMENT, false, "décision du patron, pas encore prise");
+  const ADMIN = "e5a36000-0000-4000-8000-00000000a009";
+  const { client } = session([ENTREPRISE], { [MEMBRE]: "membre", [ADMIN]: "admin" });
+  assert.deepEqual(await accesReglagesEnvoi(client, MEMBRE, ENTREPRISE, true), { ok: false, error: REGLAGES_ADMIN_SEULEMENT });
+  assert.deepEqual(await accesReglagesEnvoi(client, ADMIN, ENTREPRISE, true), { ok: true, companyId: ENTREPRISE });
+  // Hors équipe : refusé avant même la question du rôle.
+  const dehors = session([], { [ADMIN]: "admin" });
+  assert.deepEqual(await accesReglagesEnvoi(dehors.client, ADMIN, ENTREPRISE, true), { ok: false, error: ENTREPRISE_INTROUVABLE });
+});
