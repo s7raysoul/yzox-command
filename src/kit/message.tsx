@@ -25,10 +25,11 @@ import { cn } from "./cn";
 export function MessageRetour({
   texte,
   onAnnuler,
+  onReessayer,
   voir,
   className,
   ...props
-}: { texte: string; onAnnuler?: () => void; voir?: string; className?: string } & Omit<React.HTMLAttributes<HTMLDivElement>, "className">) {
+}: { texte: string; onAnnuler?: () => void; onReessayer?: () => void; voir?: string; className?: string } & Omit<React.HTMLAttributes<HTMLDivElement>, "className">) {
   return (
     <div
       className={cn("flex min-h-14 items-center justify-between gap-2 rounded-tuile bg-encre py-1 pr-2 pl-[18px] text-courant font-semibold text-fond shadow-flottante", className)}
@@ -46,6 +47,12 @@ export function MessageRetour({
           Annuler
         </button>
       )}
+      {/* « Réessayer » : un geste qui n'a pas pu s'enregistrer (pas de réseau) se relance d'un appui, sans rien retaper. */}
+      {onReessayer && (
+        <button type="button" onClick={onReessayer} className="min-h-12 shrink-0 rounded-full px-3.5 font-extrabold text-message-lien outline-fond hover:bg-fond/10">
+          Réessayer
+        </button>
+      )}
     </div>
   );
 }
@@ -60,6 +67,8 @@ type Options = {
    */
   onFin?: () => void;
   duree?: number;
+  /** « Réessayer » à côté du texte : relance le geste qui n'a pas pu s'enregistrer. */
+  reessayer?: () => void;
   /** Adresse de « Voir », à côté d'« Annuler » : là où se trouve maintenant ce dont parle le message. */
   voir?: string;
   /** Le message suit les changements de page (redirection, tour guidé) et reste le temps prévu (règle 4). */
@@ -143,7 +152,7 @@ export function MessagesProvider({ children }: { children: React.ReactNode }) {
       setMessage(nouveau);
       avant?.onFin?.();
       // 8 s avec « Annuler » : le temps de le lire et de l'atteindre au téléphone (ergonome, B2).
-      reste.current = options?.duree ?? (options?.annuler ? 8000 : 3600);
+      reste.current = options?.duree ?? (options?.annuler || options?.reessayer ? 8000 : 3600);
       enPause.current = false;
       causes.current.clear();
       lancer();
@@ -301,6 +310,15 @@ export function ZoneMessages() {
           key={message.id}
           texte={message.texte}
           onAnnuler={message.annuler ? () => void annuler(message) : undefined}
+          onReessayer={
+            message.reessayer
+              ? () => {
+                  const relancer = message.reessayer!;
+                  retirer(false);
+                  relancer();
+                }
+              : undefined
+          }
           voir={message.voir}
           onPointerEnter={() => pause(true)}
           onPointerLeave={() => pause(false)}

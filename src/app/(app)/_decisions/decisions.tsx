@@ -85,6 +85,24 @@ export type EnPlace = {
  * ecrites / laissees : rendus par les actions du Tri (tri_decider avec p_sans_ecraser, migration 270000) pour un geste qui
  * vise plusieurs entreprises ; entreprises = ecrites. Pour une seule entreprise : ecrites = elle, laissees = [].
  */
+type ArgsDecider = {
+  ligne: LigneChantier;
+  liste: ListeDecidable;
+  index: number;
+  decision: Decision;
+  entreprises: string[];
+  /** Le message de réussite par défaut (montré à la réponse du serveur). */
+  texte: string;
+  ecrire: () => Promise<Resultat>;
+  /** « Voir » dans le message : là où le chantier se trouve maintenant. */
+  voir?: string;
+  motsAttendus: string[];
+  /** « Garder Onex » : pour dire l'erreur sur la ligne. */
+  geste: string;
+  /** Le message juste une fois la réponse arrivée (ce qui s'est vraiment passé) ; null : le texte par défaut. */
+  texteApres?: (r: Resultat) => string | null;
+};
+
 type Resultat = TriageResult & { entreprises?: string[]; reseau?: boolean; suite?: SuiteGarde | null; ecrites?: string[]; laissees?: string[] };
 
 type Contexte = {
@@ -188,7 +206,9 @@ export function Decisions({
   const router = useRouter();
   const [enPlace, setEnPlace] = useState<Map<string, EnPlace>>(new Map());
   const [erreurs, setErreurs] = useState<Map<string, string>>(new Map());
-  const [aEcarter, setAEcarter] = useState<{ ligne: LigneChantier; index: number; liste: ListeDecidable; vue: "raisons" | "plus_tard" } | null>(null);
+  // coches : en « Toutes », les entreprises encore à décider pour qui l'écart ou le report vaudra (toutes cochées d'avance,
+  // décochables) ; avec une entreprise choisie, elle seule.
+  const [aEcarter, setAEcarter] = useState<{ ligne: LigneChantier; index: number; liste: ListeDecidable; vue: "raisons" | "plus_tard"; coches: string[] } | null>(null);
   /**
    * Panneau « Changer », figé à son ouverture : la décision en place (sa pile d'annulations et ses entreprises), jamais relue au
    * moment de confirmer. mode « garder » : personne n'était coché d'office, c'est un premier « Garder ».
@@ -204,9 +224,8 @@ export function Decisions({
   const [devis, setDevis] = useState<LigneChantier | null>(null);
   const [enCours, setEnCours] = useState(false);
   const [reprises, setReprises] = useState<Set<string>>(new Set());
-  // Annonce discrète, pour les lecteurs d'écran, d'une erreur qui n'a pas pris la place du message affiché (M7).
-  const [annonce, setAnnonce] = useState<{ n: number; texte: string } | null>(null);
-  const annoncer = useCallback((texte: string) => setAnnonce((a) => ({ n: (a?.n ?? 0) + 1, texte })), []);
+  // Annonce discrète pour les lecteurs d'écran (zone polie) ; les gestes disent maintenant tout par leur message, à la réponse.
+  const [annonce] = useState<{ n: number; texte: string } | null>(null);
   const [aReprendre, setAReprendre] = useState<{ ligne: LigneChantier; reprise: Reprise } | null>(null);
   const derniersAppuis = useRef(new Map<string, number>());
   const jetons = useRef(0);
@@ -311,108 +330,61 @@ export function Decisions({
    * part en même temps. Échec : la ligne revient, et l'erreur est dite sur la ligne même (le message d'une autre décision et
    * son « Annuler » restent). « Annuler » avant la réponse : on attend la réponse, puis on défait ce qui a été écrit.
    */
+  // decider se rappelle lui-même pour « Réessayer » (un geste qui n'a pas pu partir faute de réseau).
+  const deciderRef = useRef<((args: ArgsDecider) => void) | null>(null);
   const decider = useCallback(
-    (args: {
-      ligne: LigneChantier;
-      liste: ListeDecidable;
-      index: number;
-      decision: Decision;
-      entreprises: string[];
-      texte: string;
-      ecrire: () => Promise<Resultat>;
-      /** « Voir » dans le message : là où le chantier se trouve maintenant. */
-      voir?: string;
-      motsAttendus: string[];
-      /** « Garder Onex » : pour dire l'erreur sur la ligne. */
-      geste: string;
-      /** Le message juste une fois la réponse arrivée (ce qui s'est vraiment passé) ; null : le premier reste. */
-      texteApres?: (r: Resultat) => string | null;
-    }) => {
+    (args: ArgsDecider) => {
       const { ligne, liste, index, decision, texte } = args;
       const cle = ligne.cle;
       if (!prendre(cle)) return;
       const jeton = ++jetons.current;
       direErreur(cle, null);
+      // Pendant l'écriture, la ligne dit « Enregistrement… » (ni ✕ ni ✓) ; aucun message de réussite avant la réponse du
+      // serveur (ergonome, 16.11.2026 : jamais « gardé… · Annuler » pour un geste qui n'aura pas eu lieu).
       poser({ ligne, liste, decision, index, entreprises: args.entreprises, pile: [], jeton, enCours: true });
-      const promesse = args
+      void args
         .ecrire()
         .catch((): Resultat => ({ error: RESEAU, reseau: true }))
-        .finally(() => rendre(cle));
-      let annule = false;
-      // Le message de cette décision remplacé par un mot plus juste (avis du serveur) : sa fin ne retire pas la ligne.
-      let ignorerFin = false;
-      // Le message de ce geste est-il encore celui affiché ? Un autre geste a pu en montrer un entre-temps (avec son « Annuler »).
-      let affiche = true;
-      const fin = () => {
-        affiche = false;
-        if (ignorerFin) {
-          ignorerFin = false;
-          return;
-        }
-        retirerSi(cle, jeton);
-      };
-      const annuler = async () => {
-        annule = true;
-        const r = await promesse;
-        // Rien n'a été écrit : rien à défaire (la page se relit si elle était périmée ou la réponse perdue).
-        if (r.error || !r.undo) {
-          retirerSi(cle, jeton);
-          if (r.reseau || r.error === DECIDE_ENTRE_TEMPS) router.refresh();
-          return;
-        }
-        return annulerLigne({ ligne, liste, index }, [{ undo: r.undo, entreprises: r.entreprises ?? args.entreprises }], jeton);
-      };
-      montrer(texte, { annuler, onFin: fin, voir: args.voir });
-      void promesse.then((r) => {
-        if (annule) return;
-        // Geste en « Toutes » écrit sans écraser, et toutes les entreprises avaient déjà décidé : rien n'a changé, ce n'est pas
-        // une erreur ; le message le dit (sans « Annuler » : rien à défaire) et la ligne reprend sa place après relecture.
-        if (!r.error && !r.undo && r.laissees?.length && !r.ecrites?.length) {
-          retirerSi(cle, jeton);
-          if (affiche) {
-            ignorerFin = true;
-            montrer(r.message ?? TOUTES_AVAIENT_DECIDE);
-          } else annoncer(r.message ?? TOUTES_AVAIENT_DECIDE);
-          router.refresh();
-          return;
-        }
-        if (r.error || !r.undo) {
-          retirerSi(cle, jeton);
-          const erreur = r.error ?? "Enregistrement impossible : réessayez.";
-          const texteErreur = r.reseau ? erreur : `${args.geste} n'a pas pu s'enregistrer : ${erreur}`;
-          direErreur(cle, texteErreur);
-          // Le message de réussite de ce geste (« … gardé pour … », avec « Annuler ») cède la place à l'erreur ; jamais celui d'un
-          // autre geste montré depuis (son « Annuler » resterait perdu) : l'erreur est alors dite sur la ligne seulement.
-          if (affiche) {
-            ignorerFin = true;
-            montrer(texteErreur);
-          } else {
-            // Le message d'un autre geste reste (avec son « Annuler ») : l'erreur est écrite sur la ligne, et lue une fois ici.
-            annoncer(texteErreur);
+        .finally(() => rendre(cle))
+        .then((r) => {
+          // Geste en « Toutes » écrit sans écraser, et toutes les entreprises avaient déjà décidé : rien n'a changé, ce n'est
+          // pas une erreur ; le message le dit (sans « Annuler » : rien à défaire) et la page se relit.
+          if (!r.error && !r.undo && r.laissees?.length && !r.ecrites?.length) {
+            retirerSi(cle, jeton);
+            montrer(r.message ?? TOUTES_AVAIENT_DECIDE, { duree: 6000 });
+            router.refresh();
+            return;
           }
-          // Vue périmée (l'entreprise a décidé entre-temps) : la page se relit pour montrer sa décision.
-          if (r.reseau || r.error === DECIDE_ENTRE_TEMPS) router.refresh();
-          return;
-        }
-        majSi(cle, jeton, { pile: [{ undo: r.undo, entreprises: r.entreprises ?? args.entreprises }], enCours: false, entreprises: r.entreprises ?? args.entreprises });
-        const avis = avisDe(r.message, args.motsAttendus);
-        // Des entreprises avaient déjà décidé au moment de l'écriture (geste sans écraser) : le message le dit.
-        const laissees = r.laissees?.length
-          ? texteLaissees(MOT_GESTE[decision], noms(r.ecrites ?? []), noms(r.laissees), r.laissees.length > 1)
-          : null;
-        const apres = laissees ?? args.texteApres?.(r) ?? null;
-        // L'avis du serveur, sinon la suite réelle du geste ; seulement si ce message est encore celui de ce geste.
-        const juste = avis ?? (apres && apres !== texte && affiche ? apres : null);
-        if (juste) {
-          ignorerFin = true;
-          montrer(juste, { annuler, onFin: fin, voir: args.voir });
-          // L'avis est le message de ce même geste.
-          affiche = true;
-        }
-      });
+          if (r.error || !r.undo) {
+            retirerSi(cle, jeton);
+            const perimee = r.error === DECIDE_ENTRE_TEMPS;
+            // La page se relit seule dans ces deux cas : le message ne dit jamais « rechargez ».
+            const texteErreur = r.reseau
+              ? `${nomDe(ligne)} : pas enregistré (pas de réseau)`
+              : perimee
+                ? `${nomDe(ligne)} : cette entreprise a décidé entre-temps, la page se met à jour.`
+                : `${args.geste} n'a pas pu s'enregistrer : ${r.error ?? "réessayez."}`;
+            direErreur(cle, texteErreur);
+            // Un message d'erreur reste au moins 8 s ; sans réseau, « Réessayer » relance le même geste.
+            montrer(texteErreur, { duree: 8000, reessayer: r.reseau ? () => deciderRef.current?.(args) : undefined });
+            if (r.reseau || perimee) router.refresh();
+            return;
+          }
+          const undo = r.undo;
+          majSi(cle, jeton, { pile: [{ undo, entreprises: r.entreprises ?? args.entreprises }], enCours: false, entreprises: r.entreprises ?? args.entreprises });
+          const annuler = () => annulerLigne({ ligne, liste, index }, [{ undo, entreprises: r.entreprises ?? args.entreprises }], jeton);
+          const avis = avisDe(r.message, args.motsAttendus);
+          // Des entreprises avaient déjà décidé au moment de l'écriture (geste sans écraser) : le message le dit.
+          const laissees = r.laissees?.length ? texteLaissees(MOT_GESTE[decision], noms(r.ecrites ?? []), noms(r.laissees), r.laissees.length > 1) : null;
+          const juste = avis ?? (laissees ? `${nomDe(ligne)} : ${laissees}` : null) ?? args.texteApres?.(r) ?? texte;
+          montrer(juste, { annuler, onFin: () => retirerSi(cle, jeton), voir: args.voir });
+        });
     },
-    [annoncer, annulerLigne, direErreur, majSi, montrer, noms, poser, prendre, rendre, retirerSi, router],
+    [annulerLigne, direErreur, majSi, montrer, noms, poser, prendre, rendre, retirerSi, router],
   );
+  useEffect(() => {
+    deciderRef.current = decider;
+  }, [decider]);
 
   const garderPour = useCallback(
     (ligne: LigneChantier, index: number, liste: ListeDecidable, ids: string[]) => {
@@ -466,9 +438,9 @@ export function Decisions({
   const ecarter = useCallback<Contexte["ecarter"]>(
     (ligne, index, liste) => {
       if (enPlace.has(ligne.cle) || !decidable(ligne)) return;
-      setAEcarter({ ligne, index, liste, vue: "raisons" });
+      setAEcarter({ ligne, index, liste, vue: "raisons", coches: entreprisesDuGeste(ligne, connues, idEntrepriseChoisie, "ecarter") });
     },
-    [enPlace, decidable],
+    [enPlace, decidable, connues, idEntrepriseChoisie],
   );
 
   const plusTardPossible = useCallback((ligne: LigneChantier) => datesPlusTard(ligne, jour).length > 0 || permisVaud(ligne), [jour]);
@@ -476,9 +448,9 @@ export function Decisions({
   const plusTardDirect = useCallback<Contexte["plusTard"]>(
     (ligne, index, liste) => {
       if (enPlace.has(ligne.cle) || !plusTardPossible(ligne) || !decidable(ligne)) return;
-      setAEcarter({ ligne, index, liste, vue: "plus_tard" });
+      setAEcarter({ ligne, index, liste, vue: "plus_tard", coches: entreprisesDuGeste(ligne, connues, idEntrepriseChoisie, "plus_tard") });
     },
-    [enPlace, plusTardPossible, decidable],
+    [enPlace, plusTardPossible, decidable, connues, idEntrepriseChoisie],
   );
 
   /**
@@ -634,23 +606,12 @@ export function Decisions({
       }
       return annulerLigne(place, avant.pile, jeton);
     };
-    // Le message de ce changement est-il encore affiché ? Sa suite réelle (B5) ne remplace jamais le message d'un autre geste.
-    let affiche = true;
-    let remplace = false;
-    const texteAvant = texteGarde(ligne, noms(coches));
     const options = {
       annuler,
-      onFin: () => {
-        if (remplace) {
-          remplace = false;
-          return;
-        }
-        affiche = false;
-        retirerSi(cle, jeton);
-      },
+      onFin: () => retirerSi(cle, jeton),
       voir: liste === "page" ? undefined : avecEntreprise(`/chantiers/${projectId}`, lienEntreprise),
     };
-    montrer(texteAvant, options);
+    // Aucun message avant la réponse : la ligne dit « Enregistrement… » pendant l'écriture.
     void promesse.then((r) => {
       if (annule) return;
       // Toutes les entreprises cochées avaient décidé entre-temps : rien n'a été gardé à nouveau, le chantier est à trier pour
@@ -665,10 +626,7 @@ export function Decisions({
         majSi(cle, jeton, { pile: pileApresChangement(avant.pile, plan, adopte(r.undo), coches), enCours: false });
         const laissees = r.laissees?.length ? texteLaissees("Gardé", noms(r.ecrites ?? []), noms(r.laissees), r.laissees.length > 1) : null;
         const apres = laissees ? `${nomDe(ligne)} : ${laissees}` : texteGarde(ligne, noms(coches), r.suite);
-        if (affiche && apres !== texteAvant) {
-          remplace = true;
-          montrer(apres, options);
-        }
+        montrer(apres, options);
         return;
       }
       const erreur = r.error ?? "Enregistrement impossible : réessayez.";
@@ -688,20 +646,14 @@ export function Decisions({
     });
   }
 
-  /** « Toutes » : les entreprises qui n'ont pas encore décidé, nommées quand certaines ont déjà décidé (sinon null : tout le groupe). */
-  function libresNommees(ligne: LigneChantier | undefined): string | null {
-    if (!ligne || entrepriseChoisie) return null;
-    const ids = entreprisesDuGeste(ligne, connues, null, "ecarter");
-    return ids.length < connues.size ? noms(ids) : null;
-  }
-
   function ecarterPour(raison: TriageReason) {
     if (!aEcarter?.ligne.projectId) return;
     const { ligne, index, liste } = aEcarter;
     const projectId = ligne.projectId!;
     const court = raisonCourte(raison);
-    // L'entreprise choisie seule, sinon tout le groupe (regle.ts).
-    const ids = entreprisesDuGeste(ligne, connues, idEntrepriseChoisie, "ecarter");
+    // L'entreprise choisie seule, sinon les entreprises cochées dans le panneau, parmi celles encore à décider (regle.ts).
+    const libresIci = entreprisesDuGeste(ligne, connues, idEntrepriseChoisie, "ecarter");
+    const ids = aEcarter.coches.filter((id) => libresIci.includes(id));
     setAEcarter(null);
     // Plus personne à décider (une autre décision vient de passer) : aucun geste.
     if (ids.length === 0) return;
@@ -711,7 +663,7 @@ export function Decisions({
       index,
       decision: "ecarte",
       entreprises: ids,
-      texte: `${nomDe(ligne)} écarté ${pourMessage(entrepriseChoisie ?? libresNommees(ligne))}${court ? ` : ${court}` : ""}`,
+      texte: `${nomDe(ligne)} écarté ${pourMessage(entrepriseChoisie ?? (ids.length < connues.size ? noms(ids) : null))}${court ? ` : ${court}` : ""}`,
       ecrire: () => discardProject(projectId, raison, null, ids, optionsGeste(ligne, ids)),
       motsAttendus: ["Écarté"],
       geste: `Écarter ${nomDe(ligne)}`,
@@ -722,7 +674,8 @@ export function Decisions({
     if (!aEcarter?.ligne.projectId) return;
     const { ligne, index, liste } = aEcarter;
     const projectId = ligne.projectId!;
-    const ids = entreprisesDuGeste(ligne, connues, idEntrepriseChoisie, "plus_tard");
+    const libresIci = entreprisesDuGeste(ligne, connues, idEntrepriseChoisie, "plus_tard");
+    const ids = aEcarter.coches.filter((id) => libresIci.includes(id));
     setAEcarter(null);
     if (ids.length === 0) return;
     decider({
@@ -731,7 +684,7 @@ export function Decisions({
       index,
       decision: "plus_tard",
       entreprises: ids,
-      texte: `${nomDe(ligne)} : à revoir ${quand}, ${pourMessage(entrepriseChoisie ?? libresNommees(ligne))}`,
+      texte: `${nomDe(ligne)} : à revoir ${quand}, ${pourMessage(entrepriseChoisie ?? (ids.length < connues.size ? noms(ids) : null))}`,
       ecrire: () => snoozeProject(projectId, choix, ids, optionsGeste(ligne, ids)),
       motsAttendus: ["Plus tard"],
       geste: `Reporter ${nomDe(ligne)}`,
@@ -792,9 +745,11 @@ export function Decisions({
   // Le nom complet de l'entreprise choisie (« FS Sanitaire et Chauffage »), à défaut son nom court.
   const nomComplet = (id: string | null) => (id ? (parId.get(id)?.nom ?? parId.get(id)?.court ?? null) : null);
   const nomChoisi = nomComplet(idEntrepriseChoisie) ?? entrepriseChoisie;
-  const libres = libresNommees(l);
-  /** Pour qui vaut l'écart ou le report : l'entreprise choisie, celles qui n'ont pas encore décidé, ou tout le groupe. */
-  const pourQuiEcart = pourQui(entrepriseChoisie ? nomChoisi : libres ? `${libres} (les autres ont déjà décidé)` : null);
+  /**
+   * Pour qui vaut l'écart ou le report : l'entreprise choisie ; en « Toutes », les entreprises cochées dans le panneau
+   * (« Pour les 5 entreprises, dont 3 notées 4 ou 5 », ou leurs noms quand il y en a peu).
+   */
+  const pourQuiEcart = entrepriseChoisie ? pourQui(nomChoisi) : texteCochees(l, aEcarter?.coches ?? [], noms);
   // « Pour FS Sanitaire et Chauffage » ou « Pour tout le groupe » : la portée vraie du geste, en tête du panneau ; le titre du
   // chantier suit, sur deux lignes au plus.
   const titreEcarte = l ? titreAffiche(l) : null;
@@ -821,16 +776,19 @@ export function Decisions({
           </>
         }
       >
+        {/* « Toutes » : les entreprises encore à décider, avec leur note, cochées d'avance et décochables (un seul appui sur une
+            raison n'écarte jamais en silence celles notées 4 ou 5). */}
+        {!entrepriseChoisie && l && <CochesEcart ligne={l} coches={aEcarter?.coches ?? []} libres={entreprisesDuGeste(l, connues, null, "ecarter")} entreprises={entreprises} basculer={(id) => setAEcarter((a) => (a ? { ...a, coches: a.coches.includes(id) ? a.coches.filter((x) => x !== id) : [...a.coches, id] } : a))} />}
         {/* Reporter d'abord (la ligne n'a que ✕ et ✓, comme la maquette) : le choix le plus doux est le premier vu. */}
         {plusTardPossibleIci && (
-          <Bouton variante="secondaire" large icone={History} className="mb-3" onClick={() => setAEcarter((a) => (a ? { ...a, vue: "plus_tard" } : a))}>
+          <Bouton variante="secondaire" large icone={History} className="mb-3" disabled={(aEcarter?.coches.length ?? 0) === 0} onClick={() => setAEcarter((a) => (a ? { ...a, vue: "plus_tard" } : a))}>
             Plutôt le revoir plus tard
           </Bouton>
         )}
         <p className="px-1.5 pb-1 text-second font-semibold text-encre-2">{plusTardPossibleIci ? "Ou l'écarter, pour cette raison :" : "Pourquoi l'écarter ?"}</p>
         <div className="flex flex-col gap-1">
           {RAISONS.filter((r) => !r.offreSeulement || l?.sorte === "appel_offres").map((r) => (
-            <Option key={r.value} titre={r.label} onClick={() => ecarterPour(r.value)} />
+            <Option key={r.value} titre={r.label} disabled={(aEcarter?.coches.length ?? 0) === 0} onClick={() => ecarterPour(r.value)} />
           ))}
         </div>
       </Panneau>
@@ -979,3 +937,48 @@ function introGarder(a: { mode: "changer" | "garder"; ligne: LigneChantier; coch
     : `Aucune entreprise n'est notée 4 ou 5 pour ce chantier : choisissez pour qui le garder. ${lettre}`;
 }
 
+
+/** « Pour les 5 entreprises, dont 3 notées 4 ou 5 », « Pour Chauffage et Plâtrerie », « Cochez au moins une entreprise ». */
+function texteCochees(ligne: LigneChantier | undefined, coches: readonly string[], noms: (ids: readonly string[]) => string): string {
+  if (coches.length === 0) return "Cochez au moins une entreprise.";
+  if (coches.length <= 2) return `Pour ${noms(coches)}`;
+  const fortes = (ligne?.notes ?? []).filter((n) => coches.includes(n.entreprise) && (n.note ?? -1) >= 4).length;
+  return `Pour les ${coches.length} entreprises${fortes > 0 ? `, dont ${fortes} notée${fortes > 1 ? "s" : ""} 4 ou 5` : ""}`;
+}
+
+/** Les entreprises encore à décider d'un écart ou d'un report en « Toutes », avec leur note, à cocher. */
+function CochesEcart({
+  ligne,
+  coches,
+  libres,
+  entreprises,
+  basculer,
+}: {
+  ligne: LigneChantier;
+  coches: readonly string[];
+  libres: readonly string[];
+  entreprises: readonly EntrepriseCourte[];
+  basculer: (id: string) => void;
+}) {
+  if (libres.length <= 1) return null;
+  return (
+    <div className="mb-3 flex flex-col gap-1">
+      {entreprisesParNote(
+        entreprises.filter((e) => libres.includes(e.id)),
+        ligne,
+      ).map((e) => {
+        const note = ligne.notes.find((n) => n.entreprise === e.id);
+        return (
+          <OptionCase
+            key={e.id}
+            icone={iconeDuMetier(e.material)}
+            titre={e.court}
+            detail={note ? (note.note === null ? "Pas encore notée" : `Note ${note.note}/5`) : undefined}
+            coche={coches.includes(e.id)}
+            onBasculer={() => basculer(e.id)}
+          />
+        );
+      })}
+    </div>
+  );
+}

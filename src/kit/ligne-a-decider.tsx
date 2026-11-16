@@ -102,14 +102,19 @@ export function LigneADecider({
       <div className={cn("mt-1 flex min-h-12 items-center justify-between gap-x-3 gap-y-1", decision && "flex-wrap")}>
         <span className={cn("text-second font-semibold text-encre", decision ? "min-w-[9rem] flex-1 [overflow-wrap:break-word]" : "min-w-0 [overflow-wrap:break-word]")}>{entreprises}</span>
         <span className="relative z-10 flex shrink-0 items-center gap-2">
-          {decision ? (
+          {enCours ? (
+            // Pendant l'écriture : ni ✕ ni ✓, et le mot juste (le message ne vient qu'à la réponse du serveur).
+            <span className="text-second font-semibold text-encre-2" aria-live="polite">
+              Enregistrement…
+            </span>
+          ) : decision ? (
             <>
               <Pastille ton={decision === "garde" ? "action" : "neutre"} icone={decision === "garde" ? Check : decision === "plus_tard" ? History : X}>
                 {decision === "garde" ? "Gardé" : decision === "plus_tard" ? "Plus tard" : "Écarté"}
               </Pastille>
               {apresDecision}
             </>
-          ) : enCours ? null : sansGeste ? (
+          ) : sansGeste ? (
             <span className="text-second font-semibold text-encre-2">{sansGeste}</span>
           ) : (
             <>
