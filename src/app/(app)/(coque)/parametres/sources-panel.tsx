@@ -1,12 +1,14 @@
-import { ChevronRight, TriangleAlert } from "lucide-react";
+import { ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleOff, LoaderCircle, Pause, RefreshCw, TriangleAlert, type LucideIcon } from "lucide-react";
 import { STALE_MS, collectionHealth } from "@/collectors/health";
-import { cn } from "@/components/ui/cn";
-import { Panel, listClass } from "@/components/ui/panel";
 import { formatCount } from "@/estimates/numbers";
+import { Carte } from "@/kit/carte";
+import { cn } from "@/kit/cn";
+import { PastilleRonde } from "@/kit/ligne";
 import { requireUser } from "@/lib/auth";
 import { relativeDateTime, todayZurich, zurichNowTime } from "@/lib/format";
 import { SOURCE_LABELS, SOURCES } from "@/lib/referentiels";
-import { CollectButton } from "../collect-button";
+import { BoutonTache } from "@/app/(app)/_outils/bouton-tache";
+import { startCollect } from "../jobs-actions";
 
 type Supabase = Awaited<ReturnType<typeof requireUser>>["supabase"];
 
@@ -32,37 +34,19 @@ async function loadSources(supabase: Supabase) {
   return { projectsTotal: projectsTotal.count ?? 0, lastRuns: collection.lastRuns, totals: new Map<string, number>(sourceCounts) };
 }
 
-// « arrete » : pas de collecte ce matin parce que la collecte automatique est arrêtée (attendu : ton neutre, sans triangle).
+// « arrete » : pas de collecte ce matin parce que la collecte automatique est arrêtée (attendu : ton neutre, sans alerte).
 type HealthState = "ok" | "old" | "arrete" | "error" | "running" | "idle" | "off";
 
-// Texte de l'état ; son glyphe est dans HealthGlyph.
-const HEALTH: Record<HealthState, { text: string }> = {
-  ok: { text: "text-fg-2" },
-  old: { text: "text-fg-2" },
-  arrete: { text: "text-muted" },
-  error: { text: "text-danger" },
-  running: { text: "text-accent" },
-  idle: { text: "text-muted" },
-  off: { text: "text-muted" },
+// L'icône porte le sens avec la couleur (jamais la couleur seule) : ✓ faite, ⚠ pas ce matin, ! échec, roue en cours, pause.
+const ETATS: Record<HealthState, { icone: LucideIcon; ton: "neutre" | "presse" | "document"; texte: string }> = {
+  ok: { icone: CircleCheck, ton: "document", texte: "text-encre" },
+  old: { icone: TriangleAlert, ton: "presse", texte: "text-presse" },
+  arrete: { icone: Pause, ton: "neutre", texte: "text-encre-2" },
+  error: { icone: CircleAlert, ton: "presse", texte: "text-erreur" },
+  running: { icone: LoaderCircle, ton: "document", texte: "text-action-texte" },
+  idle: { icone: CircleDashed, ton: "neutre", texte: "text-encre-2" },
+  off: { icone: CircleOff, ton: "neutre", texte: "text-encre-2" },
 };
-
-/**
- * Glyphe de l'état, dans une case de 12 px : point (collectée, en cours, rien), triangle « à vérifier » (pas de collecte ce
- * matin) ou carré barré de rouge de l'erreur. La forme porte le sens, pas la couleur seule.
- */
-function HealthGlyph({ state, className }: { state: HealthState; className?: string }) {
-  return (
-    <span className={cn("flex size-3 shrink-0 items-center justify-center", className)} aria-hidden>
-      {state === "old" ? (
-        <TriangleAlert className="size-3 text-accent" />
-      ) : state === "error" ? (
-        <span className="size-2.5 rounded-[2px] barrage" />
-      ) : (
-        <span className={cn("size-2 rounded-full", state === "ok" ? "bg-success" : state === "running" ? "bg-accent" : "bg-faint")} />
-      )}
-    </span>
-  );
-}
 
 /**
  * État d'une source, en mots. La collecte tourne vers 6–7 h : après 8 h, une dernière collecte d'un jour précédent
@@ -113,9 +97,9 @@ function groupSummary(state: HealthState, count: number, of: number, latest: str
 }
 
 /**
- * Collecte (ancien panneau « Sources » de l'accueil) : quand plusieurs sources sont dans le même état, une seule ligne le
- * dit ; seules les sources différentes ont leur propre ligne. Le détail de chaque source reste dans « Voir le détail par
- * source ». « Lancer la collecte » est dans l'en-tête du panneau.
+ * Collecte des chantiers (Réglages, lot 7b) : quand plusieurs sources sont dans le même état, une seule ligne le dit ; seules
+ * les sources différentes ont leur propre ligne, et le détail de chaque source reste dans « Voir chaque source ». « Lancer la
+ * collecte » est sous la liste. Mêmes lectures qu'avant (collectionHealth, projets par source).
  */
 export async function SourcesPanel({ className, arretee = false }: { className?: string; arretee?: boolean }) {
   const { supabase } = await requireUser();
@@ -137,72 +121,75 @@ export async function SourcesPanel({ className, arretee = false }: { className?:
     .at(-1);
 
   return (
-    <Panel
-      id="collecte"
-      title="Collecte"
-      description={`${formatCount(projectsTotal)} projets au total, ${arretee ? "collecte automatique du matin arrêtée" : "collectés chaque matin"}.`}
-      flush
-      className={className}
-      action={<CollectButton size="sm" />}
-    >
-      <ul className={listClass}>
-        {mainState && grouped.length > 0 && (
-          <li className="flex min-w-0 items-center gap-2 px-5 py-3 lg:px-6">
-            <HealthGlyph state={mainState} />
-            <span className={cn("font-medium", mainState === "ok" ? "text-fg" : HEALTH[mainState].text)}>
-              {groupSummary(mainState, grouped.length, lines.length, latest, today)}
-            </span>
-          </li>
-        )}
-        {others.map((line) => (
-          <SourceRow key={line.source.code} line={line} />
-        ))}
-      </ul>
+    <Carte id="collecte" titre="Collecte des chantiers" compteur={`${formatCount(projectsTotal)} au total`} className={cn("scroll-mt-6", className)}>
+      <p className="px-[18px] pb-1 text-second text-encre-2">
+        {arretee ? "La collecte automatique du matin est arrêtée." : "Les sources sont lues chaque matin."}
+      </p>
+      {mainState && grouped.length > 0 && (
+        <div className="flex min-h-[68px] items-center gap-3.5 px-[18px] py-2.5">
+          <PastilleRonde ton={ETATS[mainState].ton}><IconeEtat etat={mainState} /></PastilleRonde>
+          <p className={cn("min-w-0 text-courant font-semibold", ETATS[mainState].texte)}>{groupSummary(mainState, grouped.length, lines.length, latest, today)}</p>
+        </div>
+      )}
+      {others.map((line) => (
+        <SourceRow key={line.source.code} line={line} />
+      ))}
       {grouped.length > 0 && (
-        <details className="group border-t border-line px-5 lg:px-6">
-          <summary className="flex h-11 cursor-pointer list-none items-center gap-1.5 text-small font-medium text-fg-2 hover:text-fg [&::-webkit-details-marker]:hidden">
-            <ChevronRight className="size-4 text-muted transition-transform group-open:rotate-90 motion-reduce:transition-none" aria-hidden />
-            Voir le détail par source
+        <details className="group/sources">
+          <summary className="flex min-h-12 cursor-pointer list-none items-center gap-1.5 px-[18px] text-courant font-bold text-action-texte hover:underline [&::-webkit-details-marker]:hidden">
+            Voir chaque source
+            <ChevronDown aria-hidden className="size-5 stroke-2 transition-transform group-open/sources:rotate-180 motion-reduce:transition-none" />
           </summary>
-          <ul className={cn(listClass, "-mx-5 border-t border-line lg:-mx-6")}>
-            {lines.map((line) => (
-              <SourceRow key={line.source.code} line={line} />
-            ))}
-          </ul>
+          {lines.map((line) => (
+            <SourceRow key={line.source.code} line={line} />
+          ))}
         </details>
       )}
-    </Panel>
+      <div className="border-t border-filet px-[18px] pt-3 pb-2">
+        <BoutonTache
+          start={startCollect}
+          label="Lancer la collecte"
+          enCoursLabel="Collecte en cours…"
+          aide="Collecte puis tri par l'IA, en arrière-plan : quelques minutes."
+          icone={RefreshCw}
+        />
+      </div>
+    </Carte>
   );
+}
+
+function IconeEtat({ etat }: { etat: HealthState }) {
+  const Icone = ETATS[etat].icone;
+  return <Icone />;
 }
 
 function SourceRow({ line }: { line: SourceLine & { health: ReturnType<typeof sourceHealth> } }) {
   const { source: s, run, health } = line;
   const total = formatCount(line.total);
   const fresh = run?.new_count ?? 0;
-  const counts =
-    run && health.state !== "off" && health.state !== "running"
-      ? `${fresh > 0 ? `${fresh} ${plural(fresh, "nouveau", "nouveaux")}` : "Aucun nouveau"}, ${total} au total`
-      : `${total} au total`;
+  const nouveaux = run && health.state !== "off" && health.state !== "running" ? (fresh > 0 ? `${fresh} ${plural(fresh, "nouveau", "nouveaux")}` : "aucun nouveau") : null;
   return (
-    <li className="min-w-0 px-5 py-3 lg:px-6">
-      {/* Téléphone : chiffres sur leur propre ligne, pour ne pas couper le nom de la source. */}
-      <div className="flex min-w-0 items-baseline justify-between gap-3">
-        <p className="flex min-w-0 items-center gap-2">
-          <HealthGlyph state={health.state} className="self-center" />
-          <span className="truncate font-medium text-fg">{SOURCE_LABELS[s.code]}</span>
+    <div className="flex min-h-[68px] items-center gap-3.5 px-[18px] py-2.5">
+      <PastilleRonde ton={ETATS[health.state].ton}>
+        <IconeEtat etat={health.state} />
+      </PastilleRonde>
+      <div className="min-w-0 flex-1">
+        <p className="text-courant leading-[1.3] font-semibold [overflow-wrap:anywhere]">{SOURCE_LABELS[s.code]}</p>
+        <p className="mt-0.5 text-second text-encre-2">
+          <span className={cn("font-semibold", ETATS[health.state].texte)}>{health.label}</span>
+          {health.when && `, ${health.when}`}
+          {nouveaux && `, ${nouveaux}`}
         </p>
-        <p className="shrink-0 text-small text-muted tabular-nums max-sm:hidden">{counts}</p>
+        {health.state === "error" && run?.error && (
+          <p title={run.error} className="mt-0.5 line-clamp-2 text-second text-erreur">
+            {run.error}
+          </p>
+        )}
       </div>
-      <p className="pl-5 text-small text-muted">
-        <span className={HEALTH[health.state].text}>{health.label}</span>
-        {health.when && `, ${health.when}`}
+      <p className="shrink-0 text-right text-courant font-bold">
+        {total}
+        <span className="mt-0.5 block text-second font-semibold text-encre-2">au total</span>
       </p>
-      <p className="pl-5 text-small text-muted tabular-nums sm:hidden">{counts}</p>
-      {health.state === "error" && run?.error && (
-        <p title={run.error} className="line-clamp-2 pl-5 text-small text-danger">
-          {run.error}
-        </p>
-      )}
-    </li>
+    </div>
   );
 }

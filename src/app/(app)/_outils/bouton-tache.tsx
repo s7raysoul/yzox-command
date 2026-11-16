@@ -1,0 +1,49 @@
+"use client";
+
+import type { LucideIcon } from "lucide-react";
+import { Bouton, type TailleBouton, type VarianteBouton } from "@/kit/bouton";
+import { cn } from "@/kit/cn";
+import type { JobStart } from "../(coque)/jobs-actions";
+import { useJob } from "../(coque)/use-job";
+
+/**
+ * Bouton v4 qui lance une tâche de fond (la collecte, la recherche des e-mails, le récapitulatif de test) et dit dessous ce
+ * qu'il se passe, puis le résultat. Même tâche et même suivi que l'ancien JobButton ((coque)/job-button.tsx, laissé tel quel
+ * pour les écrans qui l'emploient encore) : seule l'allure change.
+ */
+export function BoutonTache({
+  start,
+  label,
+  enCoursLabel,
+  aide,
+  icone,
+  variante = "secondaire",
+  taille = "compacte",
+  large = false,
+  className,
+}: {
+  start: () => Promise<JobStart>;
+  label: string;
+  enCoursLabel: string;
+  /** Phrase montrée pendant la tâche (« En arrière-plan : quelques minutes. »). */
+  aide?: string;
+  icone?: LucideIcon;
+  variante?: VarianteBouton;
+  taille?: TailleBouton;
+  large?: boolean;
+  className?: string;
+}) {
+  const { run, running, message, error } = useJob();
+  const note = running ? aide : (error ?? message);
+  return (
+    <div className={cn("flex min-w-0 flex-col items-start gap-1.5", className)}>
+      <Bouton variante={variante} taille={taille} large={large} icone={icone} enCours={running} onClick={() => run(start)}>
+        {running ? enCoursLabel : label}
+      </Bouton>
+      {/* Zone d'annonce toujours présente : le lecteur d'écran lit l'avancement et le résultat. */}
+      <p role={!running && error ? "alert" : "status"} className={cn("px-1 text-second", !note && "sr-only", running ? "text-encre-2" : error ? "font-semibold text-erreur" : "font-semibold text-action-texte")}>
+        {note}
+      </p>
+    </div>
+  );
+}
