@@ -77,7 +77,7 @@ export function validerDestinataire(saisie: SaisieDestinataire, actuel: Actuel):
 
 /**
  * Corrige le destinataire d'une lettre en préparation. Une lettre au courrier à poster dont le destinataire change en sort (de
- * nouveau « brouillon » : elle se remet au courrier une fois relue). Une offre ne change que son adresse e-mail (ses questions
+ * nouveau « brouillon » : elle se remet au courrier une fois relue), comme toute lettre dont la façon de partir change. Une offre ne change que son adresse e-mail (ses questions
  * partent par e-mail). L'écriture ne prend que si la lettre est encore telle qu'elle a été lue.
  */
 export async function corrigerDestinataire(supabase: Client, draftId: string, saisie: SaisieDestinataire): Promise<{ error?: string; message?: string }> {
@@ -96,9 +96,13 @@ export async function corrigerDestinataire(supabase: Client, draftId: string, sa
   if ("error" in lu) return { error: lu.error };
   if (Object.keys(lu.colonnes).length === 0) return { message: "Rien n'a changé." };
   const sortDuCourrier = auCourrier;
+  // Une autre façon de partir : la lettre repasse en brouillon, à relire (jamais au courrier à poster sans « Mettre à la
+  // poste », ni « prête » pour un canal qu'on n'a pas relu).
+  const changeDeCanal = "channel" in lu.colonnes && lu.colonnes.channel !== d.channel;
+  const enBrouillon = sortDuCourrier || changeDeCanal;
   const { data: ecrit, error: ecritError } = await supabase
     .from("offer_drafts")
-    .update({ ...lu.colonnes, ...(sortDuCourrier ? { status: "brouillon" } : {}) })
+    .update({ ...lu.colonnes, ...(enBrouillon ? { status: "brouillon" } : {}) })
     .eq("id", draftId)
     .eq("updated_at", d.updated_at)
     .in("status", ["brouillon", "pret"])
@@ -107,6 +111,10 @@ export async function corrigerDestinataire(supabase: Client, draftId: string, sa
   if (ecritError) return { error: "Enregistrement impossible : réessayez." };
   if (!ecrit?.length) return { error: "La lettre a changé entre-temps : rechargez la page." };
   return {
-    message: sortDuCourrier ? "Destinataire corrigé. La lettre a quitté le courrier à poster : remettez-la au courrier une fois relue." : "Destinataire corrigé.",
+    message: sortDuCourrier
+      ? "Destinataire corrigé. La lettre a quitté le courrier à poster : remettez-la au courrier une fois relue."
+      : changeDeCanal && d.status === "pret"
+        ? "Destinataire corrigé. La façon de partir a changé : la lettre est de nouveau un brouillon, relisez-la."
+        : "Destinataire corrigé.",
   };
 }
