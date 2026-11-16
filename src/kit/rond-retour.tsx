@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { rondClass } from "./bouton";
 import { quandHistorique } from "./memoire-liste";
+import { retourA } from "./retour-a";
 
 /** Clé de sessionStorage : l'adresse (chemin) de la page de l'application vue juste avant celle-ci. */
 const PRECEDENTE = "navigation:precedente";
@@ -70,8 +71,8 @@ export function RondRetour({ href, label, marque }: { href: string; label: strin
   return (
     <Link
       href={href}
-      aria-label={`Retour à ${label}`}
-      title={`Retour à ${label}`}
+      aria-label={retourA(label)}
+      title={retourA(label)}
       className={rondClass({ variante: "flottant" })}
       onClick={(event) => {
         let memeSite = false;
