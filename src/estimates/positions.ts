@@ -43,6 +43,10 @@ export type EstimatePosition = {
   case_masquee?: boolean;
   /** L'adjudicateur limite les valeurs de la case du prix (validation des données). */
   case_validee?: boolean;
+  /** La formule de la case du montant (« C8*E8 ») ; null : pas de formule (ou pas de colonne de montant). */
+  formule_total?: string | null;
+  /** La formule du montant ne cite pas la case du prix visée (colonne décalée ?) : jamais rempli. */
+  montant_hors_prix?: boolean;
   /** Poste écrit sur deux lignes (numéro et unité sur la première, quantité sur la seconde) : jamais rempli. */
   deux_lignes?: boolean;
   /** Ce que la ligne portait à la lecture (case → texte) : revérifié avant d'écrire le prix (même fichier, même ligne). */
@@ -67,7 +71,10 @@ export type FeuilleLue = {
   rang: number;
   lue: boolean;
   raison: string | null;
-  entete?: { ligne: number; textes: ColonneLue[] };
+  /** sousLigne : les textes de la ligne juste sous l'en-tête, au-dessus des colonnes du prix ou du montant (« Fourniture »). */
+  entete?: { ligne: number; textes: ColonneLue[]; sousLigne?: ColonneLue[] };
+  /** Les montants de l'adjudicateur : des formules, une colonne sans formule, ou pas de colonne de montant. */
+  montants?: "formules" | "sans_formule" | "sans_colonne";
   colonnes?: ColonnesLues;
   remplissable?: boolean;
   douteux?: string[];
@@ -88,6 +95,8 @@ export type LectureBordereau = {
   nonLusTronque?: boolean;
   /** Une feuille lue a des cases au-delà de la ligne 20 000 ou de la 60ᵉ colonne (jamais lues) : rien ne se remplit. */
   coupe?: boolean;
+  /** Quand la lecture a été faite (le chiffrage) : une confirmation de l'aperçu ne vaut que pour cette lecture-là. */
+  lue_le?: string;
 };
 
 /** Au-delà, la liste des lignes non chiffrées est coupée (et le bordereau ne se remplit pas). */
@@ -335,6 +344,7 @@ function lireFeuilleDuClasseur(feuille: Feuille, header: { row: number; columns:
             etat_case_prix: null,
             case_verrouillee: false,
             deux_lignes: true,
+            formule_total: montant === null ? null : feuille.formuleCase(r + 2, montant + 1),
             verif: [...verifDe(r + 1, row), ...verifDe(r + 2, suite)],
           });
           lastWasPosition = true;
@@ -388,6 +398,7 @@ function lireFeuilleDuClasseur(feuille: Feuille, header: { row: number; columns:
       case_verrouillee: info?.verrouillee ?? false,
       ...(info?.masquee ? { case_masquee: true } : {}),
       ...(info?.validee ? { case_validee: true } : {}),
+      formule_total: montant === null ? null : feuille.formuleCase(r + 1, montant + 1),
       verif: verifDe(r + 1, row),
     });
     lastWasPosition = true;
@@ -407,6 +418,13 @@ function enteteDeLigne(row: string[]) {
   if ("error" in h) return null;
   const { prix, montant } = colonnesDePrix(row, Object.values(h.columns));
   return { columns: h.columns, jeu: jeuDeColonnes(h.columns, prix, montant) };
+}
+
+/** La formule cite-t-elle cette case (« C8*E8 » cite E8 ; « $E$8 » aussi ; « 'Autre feuille'!E8 » non) ? */
+export function formuleCite(formule: string | null | undefined, ref: string | null | undefined): boolean {
+  if (!formule || !ref) return false;
+  for (const m of formule.toUpperCase().matchAll(/(?<![A-Z0-9_!.])\$?([A-Z]{1,3})\$?(\d{1,7})(?![\d(A-Z])/g)) if (`${m[1]}${m[2]}` === ref) return true;
+  return false;
 }
 
 /** Un poste d'une feuille qui ne reçoit pas de prix : sans case de prix ni de montant, ni état de case. */
@@ -478,6 +496,23 @@ export function parsePositionsDuClasseur(feuilles: Feuille[]): LectureClasseur {
     };
     // La colonne retenue contient déjà un nombre sur plus d'un poste sur cinq : une colonne de l'adjudicateur, pas à remplir.
     const dejaChiffres = f.positions.filter((p) => p.etat_case_prix === "nombre").length;
+    // Deux prix par poste (fourniture et pose) : l'en-tête du prix fusionné sur plusieurs colonnes, ou une sous-ligne d'en-tête
+    // qui porte des textes au-dessus des colonnes du prix ou du montant (sans quantité).
+    const sous = feuille.rows[header.row + 1] ?? [];
+    const qteSous = columns.quantity === undefined ? "" : (sous[columns.quantity] ?? "").trim();
+    const texteSur = (i: number | null) => (i === null ? "" : (sous[i] ?? "").trim());
+    // Une sous-ligne « CHF » / « Fr. » (la monnaie) n'est pas un second prix.
+    const estTexte = (t: string) => t !== "" && !/^(chf|fr\.?|sfr\.?|eur|€)$/i.test(t) && Number.isNaN(Number(t.replace(/['’\s]/g, "").replace(",", ".")));
+    const sousLigne = qteSous === "" && (estTexte(texteSur(prix)) || estTexte(texteSur(montant)) || (prix !== null && estTexte(texteSur(prix + 1))))
+      ? sous.flatMap((t, i) => (t.trim() ? [{ lettre: lettreDe(i), entete: t.trim() }] : []))
+      : [];
+    const deuxPrix = (prix !== null && feuille.largeurCase(header.row + 1, prix + 1) > 1) || sousLigne.length > 0;
+    // Le montant de l'adjudicateur doit se calculer avec la case du prix visée : sinon la colonne a peut-être changé en cours
+    // de feuille (une colonne insérée sans nouvel en-tête). Dès deux postes dans ce cas, la feuille n'est pas remplie.
+    const avecFormule = montant === null ? [] : f.positions.filter((p) => p.formule_total);
+    const montants: FeuilleLue["montants"] = montant === null ? "sans_colonne" : avecFormule.length === 0 ? "sans_formule" : "formules";
+    const horsPrix = montants === "formules" ? f.positions.filter((p) => !formuleCite(p.formule_total, p.case_prix)) : [];
+    const premierHors = horsPrix[0];
     const raison = deuxTableaux(ligneEntete)
       ? "deux tableaux côte à côte (deux colonnes « Désignation » ou « Quantité ») : seul celui de gauche est lu, rien n'est rempli sur cette feuille."
       : ambigu
@@ -486,7 +521,11 @@ export function parsePositionsDuClasseur(feuilles: Feuille[]): LectureClasseur {
           ? "colonne du prix unitaire introuvable : rien n'est rempli sur cette feuille."
           : f.colonnesDifferentes !== null
             ? `en-têtes répétés avec des colonnes différentes (ligne ${f.colonnesDifferentes}) : rien n'est rempli sur cette feuille.`
-            : dejaChiffres * 5 > f.positions.length
+            : deuxPrix
+              ? "deux prix par poste (fourniture et pose, ou un en-tête du prix sur plusieurs colonnes) : rien n'est rempli sur cette feuille."
+              : horsPrix.length >= 2
+                ? `le montant de ${horsPrix.length} postes ne se calcule pas avec la colonne du prix (ligne ${premierHors!.row} : ${premierHors!.formule_total ? `« =${premierHors!.formule_total} »` : "montant vide"}) : la colonne a peut-être changé en cours de feuille, rien n'est rempli sur cette feuille.`
+                : dejaChiffres * 5 > f.positions.length
               ? `la colonne « ${ligneEntete[prix] ?? ""} » contient déjà des prix sur ${dejaChiffres} postes sur ${f.positions.length} : ce n'est pas une colonne à remplir, rien n'est rempli sur cette feuille.`
               : feuille.coupee
                 ? "coupée : des cases au-delà de la ligne 20 000 ou de la 60ᵉ colonne ne sont pas lues, rien n'est rempli."
@@ -501,14 +540,20 @@ export function parsePositionsDuClasseur(feuilles: Feuille[]): LectureClasseur {
       rang: feuille.rang,
       lue: true,
       raison,
-      entete: { ligne: header.row + 1, textes: ligneEntete.flatMap((t, i) => (t ? [{ lettre: lettreDe(i), entete: t }] : [])) },
+      entete: {
+        ligne: header.row + 1,
+        textes: ligneEntete.flatMap((t, i) => (t ? [{ lettre: lettreDe(i), entete: t }] : [])),
+        ...(sousLigne.length > 0 ? { sousLigne } : {}),
+      },
+      montants,
       colonnes,
       remplissable,
       douteux,
     });
     // Une feuille qui ne reçoit pas de prix : aucune case visée (ni pour ses postes, ni pour ses lignes non chiffrées).
     const sansCase = <T extends { case_prix?: string | null }>(x: T): T => (remplissable ? x : { ...x, case_prix: null });
-    lu.positions.push(...f.positions.map((p) => (remplissable ? p : sansCaseDePrix(p))));
+    const hors = new Set(horsPrix);
+    lu.positions.push(...f.positions.map((p) => (!remplissable ? sansCaseDePrix(p) : hors.has(p) ? { ...p, montant_hors_prix: true } : p)));
     lu.nonLus.push(...f.nonLus.map(sansCase));
     if (lu.nonLus.length > MAX_NON_LUS) {
       lu.nonLus = lu.nonLus.slice(0, MAX_NON_LUS);

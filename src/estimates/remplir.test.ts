@@ -17,7 +17,7 @@ type Prix = Partial<EstimatePosition>;
 
 /** Comme le patron : confirme l'aperçu de cette lecture et de ces postes, puis remplit. */
 const confirme = (a: Omit<Parameters<typeof remplirBordereau>[0], "confirmation">) =>
-  remplirBordereau({ ...a, confirmation: a.lecture ? confirmerTout(apercuBordereau(a.lecture, a.postes)) : null });
+  remplirBordereau({ ...a, confirmation: a.lecture ? confirmerTout(apercuBordereau(a.lecture, a.postes), a.lecture) : null });
 
 /** Lit le classeur comme le chiffrage, puis pose des prix comme après le rapprochement (par défaut : 10, confiance haute). */
 async function chiffrer(data: Uint8Array, nom = "serie.xlsx", prix: (p: EstimatePosition) => Prix = () => ({ unit_price: 10, confidence: "haute" })) {

@@ -21,7 +21,7 @@ async function lire(data: Uint8Array, prix: (p: EstimatePosition) => Prix = parD
 async function remplir(data: Uint8Array, prix: (p: EstimatePosition) => Prix = parDefaut, nom = "serie.xlsx") {
   const { postes, lecture } = await lire(data, prix, nom);
   const apercu = apercuBordereau(lecture, postes);
-  return { apercu, r: remplirBordereau({ fichier: data, nom, postes, lecture, confirmation: confirmerTout(apercu) }) };
+  return { apercu, r: remplirBordereau({ fichier: data, nom, postes, lecture, confirmation: confirmerTout(apercu, lecture) }) };
 }
 const F = (lignes: string, nom = "CFC 271") => classeurXml([{ nom, fichier: "sheet1.xml", xml: lignes.startsWith("<?xml") ? lignes : feuilleXml(lignes) }]);
 const H = (r: number, cols: string[], depuis = 0) => ligne(r, cols.map((c, i) => texte(`${String.fromCharCode(65 + depuis + i)}${r}`, c)).join(""));
@@ -67,9 +67,9 @@ test("confirmation exigée : sans elle, ou pour un autre aperçu, rien n'est rem
   const data = F(entete() + poste(2));
   const { postes, lecture } = await lire(data);
   assert.equal(remplirBordereau({ fichier: data, nom: "x.xlsx", postes, lecture, confirmation: null }).raison, RAISONS.aConfirmer);
-  assert.equal(remplirBordereau({ fichier: data, nom: "x.xlsx", postes, lecture, confirmation: { empreinte: "0".repeat(64), feuilles: [{ rang: 1, reponse: "oui" }] } }).raison, RAISONS.apercuChange);
+  assert.equal(remplirBordereau({ fichier: data, nom: "x.xlsx", postes, lecture, confirmation: { ...confirmerTout(apercuBordereau(lecture, postes), lecture), empreinte: "0".repeat(64) } }).raison, RAISONS.apercuChange);
   // Confirmé, puis la lecture gardée change (une autre colonne de prix) : la confirmation ne vaut plus.
-  const confirmation = confirmerTout(apercuBordereau(lecture, postes));
+  const confirmation = confirmerTout(apercuBordereau(lecture, postes), lecture);
   const autres = postes.map((p) => ({ ...p, case_prix: "F2" }));
   assert.equal(remplirBordereau({ fichier: data, nom: "x.xlsx", postes: autres, lecture, confirmation }).raison, RAISONS.apercuChange);
   assert.deepEqual(remplirBordereau({ fichier: data, nom: "x.xlsx", postes, lecture, confirmation }).mis.map((m) => m.case), ["E2"]);
@@ -188,7 +188,9 @@ test("rel5 D / B5 : « Sous-total… », « Total intermédiaire » avec une qua
     F(entete() + chape(2) + ligne(3, texte("B3", "Sous-total chapitre 281") + nombre("C3", 1) + texte("D3", "fft")) + ligne(4, texte("B4", "Total intermédiaire") + nombre("C4", 1))),
   );
   assert.deepEqual(r.mis.map((m) => m.case), ["E2"]);
-  assert.deepEqual(r.vides.map((v) => [v.case, v.raison]), [
+  assert.deepEqual(r.vides, [], "les lignes de total sont dites à part des cases laissées vides");
+  assert.match(r.resume, /2 lignes de total, jamais remplies/);
+  assert.deepEqual(r.lignesDeTotal.map((v) => [v.case, v.raison]), [
     ["E3", "Ligne de total (sans numéro de position) : jamais remplie."],
     ["E4", "Ligne de total (sans numéro de position) : jamais remplie."],
   ]);
@@ -222,8 +224,8 @@ test("D1 : une réponse par feuille ; « Non, ce n'est pas ça » → cette feui
   const { postes, lecture } = await lire(deux);
   const apercu = apercuBordereau(lecture, postes);
   const avec = (reponses: ("oui" | "non" | null)[]) => ({
-    empreinte: apercu.empreinte,
-    feuilles: reponses.flatMap((reponse, i) => (reponse ? [{ rang: i + 1, reponse }] : [])),
+    ...confirmerTout(apercu, lecture),
+    feuilles: reponses.flatMap((reponse, i) => (reponse ? [{ rang: i + 1, nom: `CFC 28${i + 1}`, reponse, par: "essai", le: "2026-11-16T10:00:00.000Z" }] : [])),
   });
   const r = remplirBordereau({ fichier: deux, nom: "x.xlsx", postes, lecture, confirmation: avec(["oui", "non"]) });
   assert.deepEqual(r.mis.map((m) => [m.feuille, m.case]), [["CFC 281", "E2"]]);
@@ -236,4 +238,103 @@ test("D1 : une réponse par feuille ; « Non, ce n'est pas ça » → cette feui
   assert.equal(non.fichier, null);
   assert.equal(non.raison, RAISONS.aucun);
   assert.match(apercuEnTexte(apercu), /« Oui, c'est la bonne colonne » ou « Non, ce n'est pas ça » \?/);
+});
+
+// Tour 7 (relecture du 16.11.2026, rel6) : S1 colonne décalée sans nouvel en-tête, S2 en-tête sur deux lignes, S3 confirmation
+// gardée avec le chiffrage, M1 empreinte après jsonb, M2 prix saisi sans unité, M3 l'article de chaque prix.
+const formule = (ref: string, f: string) => `<c r="${ref}"><f>${f}</f></c>`;
+const posteF = (r: number, montant: string) => ligne(r, texte(`A${r}`, `281.${r}`) + texte(`B${r}`, `[Essai] Poste ${r}`) + nombre(`C${r}`, 3) + texte(`D${r}`, "m2") + montant);
+
+test("S1 (rel6 t1) : une colonne insérée sans nouvel en-tête à la ligne 8 (montant =C*F) → la feuille n'est pas remplie, raison dite", async () => {
+  let rows = entete(1);
+  for (let r = 2; r <= 13; r++) rows += posteF(r, r >= 8 ? formule(`G${r}`, `C${r}*F${r}`) : formule(`F${r}`, `C${r}*E${r}`));
+  const { r, apercu } = await remplir(F(rows));
+  assert.equal(r.fichier, null);
+  assert.match(r.raison ?? "", /le montant de 6 postes ne se calcule pas avec la colonne du prix \(ligne 8 : montant vide\)/);
+  assert.equal(apercu.feuilles[0].remplissable, false);
+  // Un seul poste dans ce cas : lui seul n'est pas rempli.
+  let un = entete(1);
+  for (let r = 2; r <= 5; r++) un += posteF(r, r === 4 ? formule(`F${r}`, `C${r}*G${r}`) : formule(`F${r}`, `C${r}*E${r}`));
+  const u = await remplir(F(un));
+  assert.deepEqual(u.r.mis.map((m) => m.case), ["E2", "E3", "E5"]);
+  assert.deepEqual(u.r.vides.map((v) => [v.case, v.raison]), [["E4", "Le montant de l'adjudicateur ne se calcule pas avec cette case (formule « =C4*G4 ») : à remplir par vous."]]);
+  assert.ok(u.apercu.feuilles[0].douteux.some((d) => /1 poste dont le montant ne se calcule pas avec la case du prix/.test(d)));
+  // L'aperçu montre la formule du montant à côté de chaque poste.
+  assert.match(apercuEnTexte(u.apercu), /281\.2 · \[Essai\] Poste 2 · 3 m2 → E2 \(montant : =C2\*E2\)/);
+});
+
+test("S1 : un fichier sans formule de montant le dit dans l'aperçu (« vérifiez la colonne avec soin ») ; le oui reste possible", async () => {
+  const { r, apercu } = await remplir(F(entete() + poste(2) + poste(3)));
+  assert.ok(apercu.feuilles[0].douteux.includes("ce fichier ne calcule pas les montants : vérifiez la colonne avec soin."));
+  assert.deepEqual(r.mis.map((m) => m.case), ["E2", "E3"]);
+});
+
+test("S1 : le premier poste de chaque chapitre est montré en plus des cinq premiers et des deux derniers", async () => {
+  let rows = entete();
+  for (let r = 2; r <= 9; r++) rows += poste(r);
+  rows += ligne(10, texte("B10", "[Essai] Chapitre 2"));
+  for (let r = 11; r <= 15; r++) rows += poste(r);
+  const { postes, lecture } = await lire(F(rows));
+  const a = apercuBordereau(lecture, postes);
+  assert.deepEqual(a.feuilles[0].chapitres.map((p) => p.case), ["E11"]);
+  assert.match(apercuEnTexte(a), /Premier poste de chaque chapitre suivant :\n {4}1\.11/);
+});
+
+test("S2 (rel6 t1, T2) : « Prix unitaire » fusionné sur E1:F1, « Fourniture » / « Pose » dessous → la feuille n'est pas remplie, la sous-ligne est montrée", async () => {
+  const h = ligne(1, ["Pos.", "Désignation", "Quantité", "Unité", "Prix unitaire"].map((c, i) => texte(`${String.fromCharCode(65 + i)}1`, c)).join("") + `<c r="F1"/>` + texte("G1", "Montant")) + ligne(2, texte("E2", "Fourniture") + texte("F2", "Pose"));
+  let rows = h;
+  for (let r = 3; r <= 6; r++) rows += posteF(r, formule(`G${r}`, `C${r}*(E${r}+F${r})`));
+  const { r, apercu } = await remplir(F(feuilleXml(rows, '<mergeCells count="1"><mergeCell ref="E1:F1"/></mergeCells>')));
+  assert.equal(r.fichier, null);
+  assert.match(r.raison ?? "", /deux prix par poste/);
+  assert.match(apercuEnTexte(apercu), /Sous l'en-tête, ligne 2 : E « Fourniture » · F « Pose »/);
+  // L'en-tête fusionné seul suffit ; une sous-ligne « CHF » (la monnaie) ne compte pas.
+  const fusion = await remplir(F(feuilleXml(entete().replace("Prix unitaire</t></is></c>", "Prix unitaire</t></is></c>") + poste(2), '<mergeCells count="1"><mergeCell ref="E1:F1"/></mergeCells>')));
+  assert.match(fusion.r.raison ?? "", /deux prix par poste/);
+  const chf = await remplir(F(entete() + ligne(2, texte("E2", "CHF") + texte("F2", "CHF")) + poste(3)));
+  assert.deepEqual(chf.r.mis.map((m) => m.case), ["E3"]);
+});
+
+test("M1 (rel6 t2) : l'empreinte est la même après un passage par jsonb (clés réordonnées)", async () => {
+  const { postes, lecture } = await lire(await bordereauDEssai());
+  const tri = (v: unknown): unknown =>
+    Array.isArray(v) ? v.map(tri) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort((a, b) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0)).map((k) => [k, tri((v as Record<string, unknown>)[k])])) : v;
+  const db = tri(JSON.parse(JSON.stringify({ postes, lecture }))) as { postes: EstimatePosition[]; lecture: typeof lecture };
+  assert.equal(apercuBordereau(db.lecture, db.postes).empreinte, apercuBordereau(lecture, postes).empreinte);
+});
+
+test("S3 : la confirmation gardée ne vaut que pour ce chiffrage (sa lecture) et cet aperçu ; une feuille n'a qu'une réponse", async () => {
+  const { avecReponse, confirmationLue, confirmationValable, feuillesSansReponse, PRIX_APRES_LE_OUI } = await import("./apercu");
+  const data = F(entete() + poste(2));
+  const { postes, lecture } = await lire(data);
+  const apercu = apercuBordereau(lecture, postes);
+  const c = avecReponse(null, apercu, lecture, { rang: 1, reponse: "oui", par: "u1", le: "2026-11-16T10:00:00.000Z" })!;
+  assert.deepEqual(c.feuilles, [{ rang: 1, nom: "CFC 271", reponse: "oui", par: "u1", le: "2026-11-16T10:00:00.000Z" }]);
+  assert.deepEqual(feuillesSansReponse(c, apercu, lecture), []);
+  // Relue telle que la base la rend (jsonb) : la même.
+  assert.deepEqual(confirmationLue(JSON.parse(JSON.stringify(c))), c);
+  // Un nouveau chiffrage (une autre lecture du même fichier) : la confirmation ne vaut plus, rien n'est rempli.
+  const refait = { ...lecture, lue_le: "2026-11-17T08:00:00.000Z" };
+  assert.equal(confirmationValable(c, apercuBordereau(refait, postes), refait), false);
+  assert.equal(remplirBordereau({ fichier: data, nom: "x.xlsx", postes, lecture: refait, confirmation: c }).raison, RAISONS.apercuChange);
+  // Deux réponses pour la même feuille (« non » puis « oui ») : illisible.
+  assert.equal(confirmationLue({ ...c, feuilles: [{ ...c.feuilles[0], reponse: "non" }, c.feuilles[0]] }), null);
+  assert.equal(remplirBordereau({ fichier: data, nom: "x.xlsx", postes, lecture, confirmation: { ...c, feuilles: [{ ...c.feuilles[0], reponse: "non" }, c.feuilles[0]] } }).raison, RAISONS.apercuChange);
+  // Une réponse remplacée : la dernière seulement.
+  assert.deepEqual(avecReponse(c, apercu, lecture, { rang: 1, reponse: "non", par: "u2", le: "2026-11-16T11:00:00.000Z" })!.feuilles.map((f) => [f.reponse, f.par]), [["non", "u2"]]);
+  // Les prix ne font pas partie de ce qui est confirmé : un prix changé après le oui part, et le compte rendu le liste.
+  const changes = postes.map((p) => ({ ...p, unit_price: 9999, edited: true }));
+  const r = remplirBordereau({ fichier: data, nom: "x.xlsx", postes: changes, lecture, confirmation: c });
+  assert.deepEqual(r.mis.map((m) => [m.case, m.prix]), [["E2", 9999]]);
+  assert.ok(apercuEnTexte(apercu).includes(PRIX_APRES_LE_OUI));
+});
+
+test("M2 / M3 : un prix saisi à la main sur un poste sans unité est écrit et signalé ; chaque prix mis nomme son article", async () => {
+  const { r } = await remplir(F(ligne(1, ["Pos.", "Désignation", "Quantité", "PU", "Montant"].map((c, i) => texte(`${String.fromCharCode(65 + i)}1`, c)).join("")) + ligne(2, texte("A2", "1.1") + texte("B2", "[Essai] Chape") + nombre("C2", 10)) + ligne(3, texte("A3", "1.2") + texte("B3", "[Essai] Plinthe") + nombre("C3", 4))), (p) =>
+    p.row === 2 ? { unit_price: 12, edited: true, item_unit: null } : { unit_price: 8, confidence: "haute", item_unit: "m", item_label: "[Essai] Plinthe bois" },
+  );
+  assert.deepEqual(r.mis.map((m) => [m.case, m.prix, m.article, m.aVerifier]), [["D2", 12, null, "Prix saisi à la main : unité non contrôlée."]]);
+  assert.match(r.vides[0].raison, /^Unité différente/);
+  const { r: r2 } = await remplir(F(entete() + poste(2)), (p) => ({ unit_price: 10, confidence: "haute", item_unit: p.unit, item_label: "[Essai] Chape ciment" }));
+  assert.deepEqual(r2.mis.map((m) => m.article), ["[Essai] Chape ciment"]);
 });
