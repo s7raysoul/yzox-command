@@ -344,6 +344,13 @@ test("D3 : touchée pendant la rédaction (date changée), ou plus gardée : rie
   assert.deepEqual(await createDraft(fauxClient(touchee), P, C, null, { siGarde: true, reecrire: { updatedAt: LE }, rediger: r.rediger }), { skipped: true });
   assert.deepEqual(touchee.offer_drafts[0].content, { email_body: "[Essai] Ancienne lettre d'un seul bloc" });
 
+  // Exportée en Word pendant la rédaction (la note d'export ne change pas la date d'enregistrement) : rien n'est réécrit.
+  const exportee = enquete(true);
+  exportee.offer_drafts.push(ancienne());
+  const rx = redaction(() => (exportee.offer_drafts[0].exportee_le = "2026-11-16T09:00:00.000Z"));
+  assert.deepEqual(await createDraft(fauxClient(exportee), P, C, null, { siGarde: true, reecrire: { updatedAt: LE }, rediger: rx.rediger }), { skipped: true });
+  assert.deepEqual(exportee.offer_drafts[0].content, { email_body: "[Essai] Ancienne lettre d'un seul bloc" });
+
   const annule = enquete(true);
   annule.offer_drafts.push(ancienne());
   const r2 = redaction(() => (annule.project_company_triage = []));
