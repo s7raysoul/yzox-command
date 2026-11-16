@@ -8,6 +8,7 @@ import type { SaisieCarte } from "@/companies/carte";
 import { reporterCarteDansLettres, texteRepris, type Repris } from "@/offers/carte-lettres";
 import { noterAppel, type ResultatAppel } from "@/offers/appel";
 import { noterPostee } from "@/offers/courrier";
+import { corrigerDestinataire, type SaisieDestinataire } from "@/offers/destinataire";
 import { bornesRelance, relanceProposee } from "@/offers/relance";
 
 // Les actions serveur du lot 4 (la lettre et l'offre), appelées par les écrans du designer. Chacune vérifie la session et ses
@@ -97,4 +98,17 @@ export async function noterPosteeLettre(draftId: string, relance?: string | null
   const r = await noterPostee(supabase, draftId, relance);
   if (!r.error) revaliderLettres();
   return { error: r.error, message: r.message };
+}
+
+/**
+ * Corrige le destinataire d'une lettre en préparation : nom, adresse (finissant par « NPA localité »), téléphone, e-mail
+ * (absents : inchangés ; vides : effacés) et canal (« email », « courrier », « telephone ») quand les coordonnées le permettent.
+ * Une lettre au courrier à poster en sort ; une lettre partie est refusée. Aucune valeur saisie dans un journal ni un message.
+ */
+export async function corrigerDestinataireLettre(draftId: string, saisie: SaisieDestinataire): Promise<{ error?: string; message?: string }> {
+  if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable." };
+  const { supabase } = await requireUser();
+  const r = await corrigerDestinataire(supabase, draftId, saisie);
+  if (!r.error) revaliderLettres();
+  return r;
 }

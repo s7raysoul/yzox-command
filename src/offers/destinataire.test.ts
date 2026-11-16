@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { corrigerDestinataire, validerDestinataire } from "./destinataire";
+
+// Corriger le destinataire d'une lettre (lot 4), avec un faux client. Noms et adresses inventés, marqués « [Essai] ».
+
+const ACTUEL = { channel: "courrier", recipient_name: "[Essai] Requérant", recipient_address: "[Essai] Route 1\n1700 Fribourg", recipient_phone: null, recipient_email: null };
+
+test("validation : adresse avec « NPA localité », téléphone, e-mail ; le canal doit avoir ses coordonnées ; aucun message ne répète la valeur", () => {
+  assert.deepEqual(validerDestinataire({ adresse: "[Essai] Chemin 2, 1630 Bulle" }, ACTUEL), { colonnes: { recipient_address: "[Essai] Chemin 2\n1630 Bulle" } });
+  const sansNpa = validerDestinataire({ adresse: "[Essai] Chemin 2" }, ACTUEL);
+  assert.deepEqual(sansNpa, { error: "L'adresse doit se terminer par le numéro postal et la localité (ex. « 1700 Fribourg »)." });
+  assert.doesNotMatch(JSON.stringify(sansNpa), /Chemin/);
+  assert.deepEqual(validerDestinataire({ telephone: "026 000 00 00", canal: "telephone" }, ACTUEL), { colonnes: { recipient_phone: "026 000 00 00", channel: "telephone" } });
+  assert.deepEqual(validerDestinataire({ canal: "telephone" }, ACTUEL), { error: "Pour appeler, indiquez le numéro de téléphone du destinataire." });
+  assert.deepEqual(validerDestinataire({ canal: "email" }, ACTUEL), { error: "Pour partir par e-mail, indiquez l'adresse e-mail du destinataire." });
+  assert.deepEqual(validerDestinataire({ email: "essai@example.invalid", canal: "email" }, ACTUEL), { colonnes: { recipient_email: "essai@example.invalid", channel: "email" } });
+  assert.deepEqual(validerDestinataire({ nom: "" }, ACTUEL), { error: "Pour partir par la poste, indiquez le nom et l'adresse complète du destinataire." });
+  assert.deepEqual(validerDestinataire({ email: "pas une adresse" }, ACTUEL), { error: "L'adresse e-mail du destinataire n'est pas valide." });
+  assert.deepEqual(validerDestinataire({ canal: "pigeon" }, ACTUEL), { error: "Façon de partir inconnue." });
+});
+
+function fauxClient(lettre: Record<string, unknown>) {
+  const ecrits: Record<string, unknown>[] = [];
+  const client = {
+    from() {
+      const filtres: ((l: Record<string, unknown>) => boolean)[] = [];
+      let valeurs: Record<string, unknown> | null = null;
+      const b = {
+        select: () => b,
+        update: (v: Record<string, unknown>) => ((valeurs = v), b),
+        eq: (k: string, v: unknown) => (filtres.push((l) => l[k] === v), b),
+        in: (k: string, v: unknown[]) => (filtres.push((l) => v.includes(l[k])), b),
+        is: (k: string, v: unknown) => (filtres.push((l) => (l[k] ?? null) === v), b),
+        maybeSingle: async () => ({ data: filtres.every((f) => f(lettre)) ? { ...lettre } : null, error: null }),
+        then: (resoudre: (r: unknown) => unknown) => {
+          const vise = filtres.every((f) => f(lettre));
+          if (valeurs && vise) {
+            ecrits.push(valeurs);
+            Object.assign(lettre, valeurs);
+          }
+          return Promise.resolve({ data: vise ? [{ id: lettre.id }] : [], error: null }).then(resoudre);
+        },
+      };
+      return b;
+    },
+  } as never;
+  return { client, ecrits };
+}
+
+const lettre = (extra: Record<string, unknown> = {}) => ({ id: "d1", kind: "prise_de_contact", status: "brouillon", sent_at: null, send_error: null, updated_at: "t1", ...ACTUEL, ...extra });
+
+test("correction : écrite sur une lettre en préparation ; au courrier, la lettre en sort ; partie, refusée ; une offre ne change que son e-mail", async () => {
+  const a = fauxClient(lettre());
+  assert.deepEqual(await corrigerDestinataire(a.client, "d1", { nom: "[Essai] Autre nom" }), { message: "Destinataire corrigé." });
+  assert.deepEqual(a.ecrits, [{ recipient_name: "[Essai] Autre nom" }]);
+  const c = fauxClient(lettre({ status: "pret" }));
+  const r = await corrigerDestinataire(c.client, "d1", { adresse: "[Essai] Chemin 2, 1630 Bulle" });
+  assert.match(r.message ?? "", /a quitté le courrier à poster/);
+  assert.equal(c.ecrits[0].status, "brouillon");
+  const p = fauxClient(lettre({ status: "envoye", sent_at: "2026-11-15T08:00:00Z" }));
+  assert.deepEqual(await corrigerDestinataire(p.client, "d1", { nom: "x" }), { error: "Cette lettre est partie : son destinataire ne se change plus." });
+  assert.deepEqual(p.ecrits, []);
+  const o = fauxClient(lettre({ kind: "offre", channel: null }));
+  assert.deepEqual(await corrigerDestinataire(o.client, "d1", { nom: "x" }), { error: "Pour une offre, seule l'adresse e-mail de l'adjudicateur se corrige." });
+  assert.deepEqual(await corrigerDestinataire(o.client, "d1", { email: "ao@example.invalid" }), { message: "Destinataire corrigé." });
+});
