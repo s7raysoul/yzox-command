@@ -38,18 +38,12 @@ export function ColonnesEtapes({
   return (
     // Région focalisable : au clavier, les flèches font défiler le tableau quand il dépasse.
     <div role="region" aria-label="Chantiers par étape" tabIndex={0} className={cn("-mx-1 overflow-x-auto px-1 pb-2", className)}>
-    <div
-      className={cn(
-        "grid min-h-0 gap-3.5",
-        egales
-          ? // Largeurs proches ; Nouveau (ses ronds ✕ ✓) et Gardés (ce qui manque à la lettre, deux lignes au plus) un peu plus larges.
-            "grid-cols-[minmax(246px,1.4fr)_minmax(230px,1.2fr)_repeat(3,minmax(150px,1fr))]"
-          : "grid-cols-[minmax(252px,1.55fr)_minmax(180px,1.15fr)_minmax(150px,.75fr)_minmax(170px,1fr)_minmax(150px,.75fr)]",
-      )}
-    >
+    <div className="grid min-h-0 gap-3.5" style={{ gridTemplateColumns: pistes(colonnes, egales) }}>
       {ETAPES.map((etape, i) => {
         const colonne = colonnes[i];
         const Icone = etape.icone;
+        // Lot 13 : une colonne vide se réduit à son titre et à son nombre ; la place va aux colonnes remplies (Nouveau d'abord).
+        const reduite = !colonne.contenu;
         return (
           <section
             key={etape.cle}
@@ -57,22 +51,31 @@ export function ColonnesEtapes({
             aria-current={choisie === i ? "true" : undefined}
             className={cn(
               "flex min-w-0 flex-col gap-2 rounded-carte bg-carte px-3 py-3.5 shadow-carte",
-              defile && "max-h-[calc(100dvh-15rem)] min-h-[280px] overflow-y-auto overscroll-contain pt-0",
+              defile && !reduite && "max-h-[calc(100dvh-15rem)] min-h-[280px] overflow-y-auto overscroll-contain pt-0",
               choisie === i && "shadow-[inset_0_0_0_2px_var(--encre),var(--shadow-carte)]",
+              reduite && "self-start",
             )}
           >
-            <h3 className={cn("flex items-center gap-2 px-1.5 pt-0.5 pb-1 text-courant font-bold", defile && "sticky top-0 z-20 -mx-3 bg-carte px-[18px] pt-3.5")}>
+            <h3
+              className={cn(
+                "flex gap-2 pb-1 text-courant font-bold",
+                // Réduite : l'icône au-dessus du titre, pour tenir dans la colonne étroite sans couper le mot.
+                reduite ? "flex-col items-start px-1.5 pt-0.5" : "items-center",
+                defile && !reduite ? "sticky top-0 z-20 -mx-3 bg-carte px-[18px] pt-3.5" : !reduite && "px-1.5 pt-0.5",
+              )}
+            >
               <Icone aria-hidden className="size-[18px] shrink-0 stroke-2 text-encre-2" />
-              <span className="min-w-0 truncate">{etape.pluriel}</span>
+              <span className={cn("min-w-0", !reduite && "truncate")}>{etape.pluriel}</span>
               {colonne.nombre ? <span className="ml-auto font-bold text-encre-2">{colonne.nombre}</span> : null}
             </h3>
             {colonne.contenu}
             {/* Colonne qui défile seule : sa position revient au retour par l'historique (kit/memoire-liste.ts). */}
             {defile && <RetenirDefilement nom={etape.cle} />}
-            {!colonne.contenu && colonne.vide && (
-              <p className="px-1.5 py-1.5 text-second leading-[1.45] text-encre-2">
-                <b className="mb-1 block text-[15px] text-encre">{colonne.vide.titre}</b>
-                {colonne.vide.texte}
+            {reduite && colonne.vide && (
+              // Réduite : la phrase en gras seulement ; ce qui arrivera ici est dit au survol et lu par les lecteurs d'écran.
+              <p className="px-1.5 py-1.5 text-second leading-[1.45] text-encre-2" title={colonne.vide.texte}>
+                <b className="block text-encre">{colonne.vide.titre}</b>
+                {colonne.vide.texte && <span className="sr-only">{` ${colonne.vide.texte}`}</span>}
               </p>
             )}
           </section>
@@ -81,4 +84,18 @@ export function ColonnesEtapes({
     </div>
     </div>
   );
+}
+
+/** Largeur d'une colonne vide : son icône, son titre au pluriel dessous, et sa phrase courte sur deux ou trois lignes. */
+const REDUITE = "minmax(128px,128px)";
+
+/**
+ * Les largeurs des cinq colonnes. Remplies : celles de la maquette (Nouveau et Gardés plus larges ; egales : Nouveau prend la
+ * place, les autres ont des largeurs proches, sans défiler dès 1280 px d'écran). Vides : réduites (REDUITE), et la place libérée revient aux colonnes remplies.
+ */
+export function pistes(colonnes: readonly Colonne[], egales: boolean): string {
+  const pleines = egales
+    ? ["minmax(246px,2fr)", "minmax(230px,1.2fr)", "minmax(150px,1fr)", "minmax(150px,1fr)", "minmax(150px,1fr)"]
+    : ["minmax(252px,1.55fr)", "minmax(180px,1.15fr)", "minmax(150px,.75fr)", "minmax(170px,1fr)", "minmax(150px,.75fr)"];
+  return colonnes.map((c, i) => (c.contenu ? pleines[i] : REDUITE)).join(" ");
 }

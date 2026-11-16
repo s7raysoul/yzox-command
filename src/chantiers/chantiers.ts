@@ -684,6 +684,7 @@ export type ActionSuivante =
   | { sorte: "ouvrir"; libelle: string; href: string; icone: "lettre" | "offre" | "relance" | "devis" }
   | { sorte: "preparer"; libelle: string; companyId: string; href: string }
   | { sorte: "poste"; contactId: string }
+  | { sorte: "redaction"; libelle: string }
   | { sorte: "reprendre" }
   | null;
 
@@ -702,6 +703,8 @@ export function actionSuivante(
     preparer: { companyId: string; href: string } | null;
     /** Le serveur a jugé « Remettre à trier » possible (une décision du Tri, rien de parti). */
     reprise?: boolean;
+    /** L'IA rédige la lettre ou l'offre d'une entreprise de ce chantier (tâche lancée par « Garder » ou par un appui). */
+    enRedaction?: boolean;
   },
 ): ActionSuivante {
   const offre = l.sorte === "appel_offres";
@@ -718,6 +721,8 @@ export function actionSuivante(
       return { sorte: "ouvrir", libelle: enCours ? (offre ? "Ouvrir l'offre" : "Ouvrir la lettre") : offre ? "Compléter l'offre" : "Compléter la lettre", href: o.lettre, icone };
     }
     if (o.preparer) return { sorte: "preparer", libelle: offre ? "Préparer l'offre" : "Préparer la lettre", ...o.preparer };
+    // Jamais « Préparer la lettre » pendant que l'IA l'écrit : le bouton le dit, et la page se relit jusqu'à la fin.
+    if (o.enRedaction) return { sorte: "redaction", libelle: offre ? "L'IA rédige l'offre…" : "L'IA rédige la lettre…" };
     if (o.lettre) return { sorte: "ouvrir", libelle: offre ? "Ouvrir l'offre" : "Ouvrir la lettre", href: o.lettre, icone };
     return null;
   }

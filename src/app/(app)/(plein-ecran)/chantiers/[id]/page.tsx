@@ -1,6 +1,7 @@
 import { Building2, CalendarClock, ExternalLink, FilePlus2, FileText, Hammer, Mail, MapPin, Phone, Send, UserRound, Users } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Fragment } from "react";
 import { notFound } from "next/navigation";
 import { jourMois, majuscule, manquesEnClair, montantProvisoire, nomClient, titreAffiche } from "@/chantiers/aujourdhui";
 import { formatChf } from "@/offers/outcomes";
@@ -21,7 +22,7 @@ import {
   type DecisionLue,
 } from "@/chantiers/chantiers";
 import { lireChantier } from "@/chantiers/lecture";
-import { appartient, NON_COCHEES, PERTINENCES, type LigneChantier } from "@/chantiers/rail";
+import { appartient, NON_COCHEES, type LigneChantier } from "@/chantiers/rail";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
 import { formatCount } from "@/estimates/numbers";
@@ -39,6 +40,7 @@ import { Carte, LienCarte } from "@/kit/carte";
 import { cn } from "@/kit/cn";
 import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
 import { ProgressionChantier } from "@/kit/etapes";
+import { NoteChiffre, notesTriees } from "@/kit/notes";
 import { Pastille } from "@/kit/pastille";
 import { Repli } from "@/kit/repli";
 import { Decisions, type EntrepriseCourte } from "@/app/(app)/_decisions/decisions";
@@ -51,6 +53,7 @@ import { envoiEnSuspens, etatEnvoi, texteEnvoi } from "@/offers/texte-envoi";
 import { EnvoiNonConfirme } from "@/app/(app)/(coque)/projets/[id]/offre/envoi-non-confirme";
 import { OuvrirAncre } from "./ancre";
 import { lireReprises } from "@/app/(app)/_decisions/reprise-lecture";
+import { redactionsEnCours } from "@/triage/lettres";
 import { repriseDe, type Reprise } from "@/app/(app)/_decisions/reprise";
 
 // Page d'un chantier (lot 3, maquette D) : en haut, une phrase qui dit l'état en clair et la progression par étapes ; puis ce
@@ -135,18 +138,30 @@ function etatLettre(status: string, manque: string | null, connue: boolean): str
   }
 }
 
+/** Les entreprises dont l'IA rédige en ce moment la lettre ou l'offre de ce chantier (tâche récente, en attente ou en cours). */
+async function lireRedactions(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], id: string) {
+  const { data } = await supabase
+    .from("jobs")
+    .select("payload, created_at, started_at")
+    .eq("type", "draft")
+    .in("status", ["queued", "running"])
+    .eq("payload->>projectId", id);
+  return redactionsEnCours(data ?? [], Date.now());
+}
+
 export default async function ChantierPage({ params, searchParams }: Params) {
   const [{ id }, recherche] = await Promise.all([params, searchParams]);
   if (!UUID_RE.test(id)) notFound();
   const depuis = (Array.isArray(recherche.depuis) ? recherche.depuis[0] : recherche.depuis) ?? null;
   const [choix, lecture] = await Promise.all([getChoix(), getLectureEntreprises()]);
   const { supabase } = await requireUser();
-  const [lu, fiche] = await Promise.all([
+  const [lu, fiche, redigees] = await Promise.all([
     lireChantier(supabase, id, choix ? [choix.id] : null).catch((error: unknown) => {
       console.error("Chantier : lecture du rail", error);
       return undefined;
     }),
     lireFiche(id),
+    lireRedactions(supabase, id),
   ]);
   if (!fiche) notFound();
 
@@ -183,7 +198,12 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   // Jamais « /entreprises/undefined/… » : sans entreprise connue pour ce devis, pas de lien.
   const entrepriseDevis = devisLigne?.company_id ?? ligne?.entreprises[0];
   const devisHref = ligne?.quoteId && entrepriseDevis ? `/entreprises/${entrepriseDevis}/devis/${ligne.quoteId}` : null;
-  const aPreparer = ligne?.etape === "garde" && !ligne.lettre && !message ? ligne.entreprises.find((c) => !brouillonDe.has(c) || brouillonDe.get(c)!.status === "ignore") : undefined;
+  // Une entreprise dont l'IA écrit déjà la lettre n'est pas « à préparer » : le bouton du bas dit que la rédaction est en cours.
+  const aPreparer =
+    ligne?.etape === "garde" && !ligne.lettre && !message
+      ? ligne.entreprises.find((c) => !redigees.has(c) && (!brouillonDe.has(c) || brouillonDe.get(c)!.status === "ignore"))
+      : undefined;
+  const enRedaction = ligne?.etape === "garde" && !ligne.lettre && ligne.entreprises.some((c) => redigees.has(c));
   // « Remettre à trier » : proposé seulement si le serveur le juge possible (une décision du Tri, rien de parti ni d'engagé).
   // Une lecture manquée se dit à l'écran (carte « Décision ») : le bouton ne disparaît jamais en silence.
   const lectureReprise = fiche.decision
@@ -207,6 +227,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
         devis: devisHref,
         aPoster: message?.status === "a_imprimer" ? message.id : null,
         preparer: aPreparer ? { companyId: aPreparer, href: lienOffre(aPreparer) } : null,
+        enRedaction,
       })
     : null;
 
@@ -219,14 +240,17 @@ export default async function ChantierPage({ params, searchParams }: Params) {
   // de modification bouge à chaque écriture automatique (adresse, prochaine action, lien vidé, mise de côté, régénération).
   // Une offre réservée dont l'envoi n'a jamais été confirmé ne compte pas comme partie.
   const envoye = fiche.brouillons.some((d) => (d.status === "envoye" || d.sent_at !== null) && !envoiEnSuspens(d)) || fiche.message?.status === "envoye";
+  // Lot 13 : l'étape « Gardé » ne vient que d'une décision « garder », ou d'une lettre partie sans confirmation (sous-état
+  // envoi_en_cours) ; une lettre préparée seule ne la fait jamais. Sans décision, un chantier contacté montre « Gardé » sauté.
+  const envoiEnCours = ligne?.sousEtat === "envoi_en_cours";
   const faits = {
-    garde: fiche.decision?.decision === "garder" || envoye || Boolean(fiche.message),
+    garde: fiche.decision?.decision === "garder" || envoiEnCours,
     contacte: envoye,
   };
   const prog = ligne ? progression(ligne, decision, faits) : null;
   // Contacté pour la base, mais le seul envoi n'est pas confirmé : la phrase le dit (« Envoi en cours… », puis « Envoi non
   // confirmé »), au lieu de « Questions envoyées ».
-  const suspendu = ligne?.etape === "contacte" && !envoye ? fiche.brouillons.find((d) => envoiEnSuspens(d)) : undefined;
+  const suspendu = (ligne?.etape === "contacte" || envoiEnCours) && !envoye ? fiche.brouillons.find((d) => envoiEnSuspens(d)) : undefined;
   const enSuspens = suspendu ? texteEnvoi(etatEnvoi(suspendu)) : null;
   // « Gardé » sans décision : seule une lettre ou une offre préparée automatiquement l'y range (B1). La page dit pourquoi il
   // est là ; la barre du bas propose « Écarter ».
@@ -237,7 +261,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
       return etat ? [[`${fiche.projet.id}:${d.company_id}`, etat] as const] : [];
     }),
   );
-  const sansDecision = ligne?.etape === "garde" && !fiche.decision && !envoye && !fiche.message;
+  const sansDecision = ligne?.etape === "garde" && !envoiEnCours && !fiche.decision && !envoye && !fiche.message;
   const pourquoiLa = sansDecision ? `${ligne?.sorte === "appel_offres" ? "Offre préparée" : "Lettre préparée"} automatiquement${nomsLigne ? ` pour ${nomsLigne}` : ""}, pas encore décidé` : null;
   const delai = ligne ? delaiEnClair(ligne, jour) : null;
   const choisie = choix ? (court.get(choix.id) ?? null) : null;
@@ -280,6 +304,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
 
       <div className="flex flex-col gap-3.5 px-3 pt-5">
         <LeChantier ligne={ligne} fiche={fiche} noms={court} offre={offre} />
+        <NotesParEntreprise ligne={ligne} />
         <QuiContacter fiche={fiche} offre={offre} client={ligne?.devis ? nomClient(ligne.client) : null} />
         <PourVosEntreprises
           ligne={ligne}
@@ -290,6 +315,7 @@ export default async function ChantierPage({ params, searchParams }: Params) {
           lienMessage={lienMessage}
           ouvert={Boolean(ligne && ligne.etape && ligne.etape !== "nouveau")}
           jour={jour}
+          redigees={redigees}
         />
         <Devis fiche={fiche} noms={court} jour={jour} projectId={id} />
         <LeProjet fiche={fiche} ouvert={!ligne || ligne.etape === "nouveau" || ligne.horsRail === "reserve"} />
@@ -337,6 +363,40 @@ function Info({ icone: Icone, children, className }: { icone: typeof MapPin; chi
   );
 }
 
+/**
+ * « Notes par entreprise » (lot 13) : la note sur 5 de chaque entreprise active et sa raison, telle que la base l'écrit, de la
+ * mieux notée à la moins bien notée. Rien n'est caché : c'est sur ces notes que le patron décide pour qui garder le chantier.
+ */
+const LEGENDE_NOTES = ["5 : son métier, sûr", "4 : probable", "3 : possible", "2 : un métier voisin", "1 : un autre métier", "0 : rien pour elle"];
+
+function NotesParEntreprise({ ligne }: { ligne: LigneChantier | null }) {
+  if (!ligne || ligne.notes.length === 0) return null;
+  return (
+    <Carte titre="Notes par entreprise" id="notes-entreprises" className="scroll-mt-20">
+      <ul>
+        {notesTriees(ligne.notes).map((n) => (
+          <li key={n.entreprise} data-ligne className="border-b border-filet px-[18px] py-3 last:border-b-0">
+            <div className="flex items-center justify-between gap-3">
+              <p className="min-w-0 text-courant font-semibold">{n.nomCourt}</p>
+              <NoteChiffre note={n.note} />
+            </div>
+            {n.raison && <p className="mt-0.5 text-second text-encre-2">{n.raison}</p>}
+            {n.horsZone && <p className="mt-0.5 text-second font-semibold text-encre-2">Hors de sa zone de travail</p>}
+          </li>
+        ))}
+      </ul>
+      <p className="border-t border-filet px-[18px] pt-2.5 pb-3 text-second text-encre-2">
+        {LEGENDE_NOTES.map((t, i) => (
+          <Fragment key={t}>
+            {i > 0 && " · "}
+            <span className="whitespace-nowrap">{t}</span>
+          </Fragment>
+        ))}
+      </p>
+    </Carte>
+  );
+}
+
 /** Ce qui se fait, où, pour quelles entreprises, quand ça ferme : dans cet ordre, en mots courts. */
 function LeChantier({ ligne, fiche, noms, offre }: { ligne: LigneChantier | null; fiche: Fiche; noms: Map<string, string>; offre: boolean }) {
   const { projet } = fiche;
@@ -366,13 +426,13 @@ function LeChantier({ ligne, fiche, noms, offre }: { ligne: LigneChantier | null
         {ligne?.logements ? <p className="mt-0.5 text-second text-encre-2">{`${ligne.logements} logement${ligne.logements > 1 ? "s" : ""}`}</p> : null}
       </Info>
       {ou && <Info icone={MapPin}>{ou}</Info>}
-      {concernees.length > 0 && (
-        // En mots, pas en couleurs (M1) : pour qui le chantier est gardé, ou à qui il est proposé, puis qui pourrait aussi.
+      {/* Nouveau : les notes par entreprise disent à qui il pourrait aller ; une fois gardé : pour qui. */}
+      {concernees.length > 0 && ligne?.etape && ligne.etape !== "nouveau" && (
+        // En mots, pas en couleurs (M1) : pour qui le chantier est gardé, puis qui pourrait aussi.
         <Info icone={Users}>
           {(() => {
-            const garde = Boolean(ligne?.etape && ligne.etape !== "nouveau");
-            const decide = fiche.decision?.decision === "garder" || Boolean(fiche.message) || fiche.brouillons.some((d) => d.status === "envoye" && !envoiEnSuspens(d));
-            const principales = concernees.filter((e) => (garde ? pour.has(e.id) : e.cochee));
+            const decide = fiche.decision?.decision === "garder" || ligne?.sousEtat === "envoi_en_cours" || fiche.brouillons.some((d) => d.status === "envoye" && !envoiEnSuspens(d));
+            const principales = concernees.filter((e) => pour.has(e.id));
             const aussi = concernees.filter((e) => !principales.includes(e));
             const liste = (es: typeof concernees) => es.map((e) => noms.get(e.id)!).join(", ");
             return (
@@ -381,7 +441,7 @@ function LeChantier({ ligne, fiche, noms, offre }: { ligne: LigneChantier | null
                   <p>
                     {/* « Gardé pour » seulement si quelqu'un l'a gardé (décision, envoi, lettre commune) ; une lettre préparée
                         automatiquement ne dit que pour qui elle est (B1). */}
-                    <b className="font-semibold">{!garde ? "Proposé à : " : decide ? "Gardé pour : " : "Préparé pour : "}</b>
+                    <b className="font-semibold">{decide ? "Gardé pour : " : "Préparé pour : "}</b>
                     {liste(principales)}
                   </p>
                 )}
@@ -473,6 +533,7 @@ function PourVosEntreprises({
   lienMessage,
   ouvert,
   jour,
+  redigees,
 }: {
   ligne: LigneChantier | null;
   fiche: Fiche;
@@ -482,15 +543,18 @@ function PourVosEntreprises({
   lienMessage: string;
   ouvert: boolean;
   jour: string;
+  /** Les entreprises dont l'IA rédige en ce moment la lettre ou l'offre. */
+  redigees: ReadonlySet<string>;
 }) {
   const score = new Map(fiche.matches.map((m) => [m.company_id, m]));
+  const noteDe = new Map((ligne?.notes ?? []).map((n) => [n.entreprise, n.note]));
   const actives = new Set(fiche.entreprises.filter((e) => e.is_active).map((e) => e.id));
   const brouillon = new Map(fiche.brouillons.map((d) => [d.company_id, d]));
   // Concernées : celles de l'analyse, celles qui ont une lettre ou une offre, et celles qui ont fait un devis pour ce chantier.
   const ids = [...new Set([...fiche.matches.map((m) => m.company_id), ...fiche.brouillons.map((d) => d.company_id), ...fiche.devis.map((q) => q.company_id)])]
     .filter((cid): cid is string => Boolean(cid) && actives.has(cid!))
-    .sort((a, b) => (score.get(b)?.score ?? 0) - (score.get(a)?.score ?? 0));
-  // Les plus pertinentes d'abord ; une entreprise qui n'est là que par son devis le dit.
+    .sort((a, b) => (noteDe.get(b) ?? -1) - (noteDe.get(a) ?? -1) || (score.get(b)?.score ?? 0) - (score.get(a)?.score ?? 0));
+  // Les mieux notées d'abord (la raison de la note est dans « Notes par entreprise »).
   const desactivees = fiche.matches.filter((m) => m.company_id && !actives.has(m.company_id) && fiche.entreprises.some((e) => e.id === m.company_id));
   const message = fiche.message && fiche.message.status !== "ignore" ? fiche.message : null;
   const ferme = ligne?.horsRail === "clos" || ligne?.horsRail === "delai_passe" || ligne?.horsRail === "perdu";
@@ -512,10 +576,8 @@ function PourVosEntreprises({
       )}
       {ids.length === 0 && <p className="px-[18px] pb-3 text-courant text-encre-2">Aucune de vos entreprises n&apos;est identifiée comme concernée.</p>}
       {ids.map((cid) => {
-        const m = score.get(cid);
         const d = brouillon.get(cid);
         const e = ligne?.entreprisesChantier.find((x) => x.id === cid);
-        const pertinence = m?.score ? PERTINENCES[m.score === 3 ? "tres_pertinent" : m.score === 2 ? "pertinent" : "possible"] : null;
         const pourquoi = e?.nonCochee && e.nonCochee !== "peu_pertinente" ? NON_COCHEES[e.nonCochee] : null;
         const connue = Boolean(d && ligne?.lettre?.id === d.id);
         const statut = d
@@ -527,11 +589,10 @@ function PourVosEntreprises({
           <div key={cid} data-ligne className="border-b border-filet px-[18px] py-3 last:border-b-0">
             <div className="flex items-baseline justify-between gap-3">
               <p className="text-courant font-semibold">{noms.get(cid)}</p>
-              {pertinence && <span className="shrink-0 text-second font-semibold text-encre-2">{pertinence}</span>}
+              {noteDe.has(cid) && <NoteChiffre note={noteDe.get(cid) ?? null} />}
             </div>
             {/* « Déjà contacté par elle » ne s'affiche pas à côté d'un envoi qui n'est pas confirmé. */}
             {pourquoi && !(d && envoiEnSuspens(d) && e?.nonCochee === "deja_envoye") && <p className="text-second font-semibold text-presse">{pourquoi}</p>}
-            {m?.reason && <p className="mt-0.5 line-clamp-3 text-second text-encre-2">{m.reason}</p>}
             {fiche.devis
               .filter((q) => q.company_id === cid)
               .map((q) => (
@@ -557,6 +618,8 @@ function PourVosEntreprises({
                 <Link href={lienOffre(cid)} className="inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
                   {offre ? "Ouvrir l'offre" : "Ouvrir la lettre"}
                 </Link>
+              ) : !d && redigees.has(cid) ? (
+                <p className="inline-flex min-h-12 items-center text-courant font-semibold text-encre-2">{offre ? "L'IA rédige l'offre…" : "L'IA rédige la lettre…"}</p>
               ) : !ferme && !d && !(message && !offre) && ligne?.etape !== "devis" && ligne?.etape !== "signe" ? (
                 // Au devis (ou signé), plus de lettre à préparer : le chantier a dépassé ce stade.
                 <PreparerPour projectId={fiche.projet.id} companyId={cid} nom={noms.get(cid) ?? ""} href={lienOffre(cid)} offre={offre} />

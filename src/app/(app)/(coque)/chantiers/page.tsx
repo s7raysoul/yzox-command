@@ -142,7 +142,8 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
       ...ETAPES_SUIVANTES.map((liste) => lireListe(supabase, { entreprises: entreprisesLues, liste, limite: 300 })),
     ]);
     return {
-      page: { ...nouveau, liste: null, lignes: [...nouveau.lignes, ...suivantes.flatMap((l) => l.lignes)], suite: nouveau.suite || suivantes.some((l) => l.suite) },
+      // suite : une étape de Gardé à Signé dépasse 300 lignes (Nouveau a son propre « Voir la suite »).
+      page: { ...nouveau, liste: null, lignes: [...nouveau.lignes, ...suivantes.flatMap((l) => l.lignes)], suite: suivantes.some((l) => l.suite) },
       sansFiltre,
     };
   };
@@ -164,7 +165,8 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
 
   const { jour, chiffres: c } = page;
   // La promesse de l'écran : le nombre d'une étape est le nombre de ses lignes. Un écart (base et écran désaccordés) se signale.
-  if (!autre) for (const e of ecartsEtapes(page)) console.error(`Chantiers : l'étape ${e.etape} annonce ${e.nombre} chantiers et en montre ${e.lignes}`);
+  // Nouveau se lit par pages de 50 (son nombre est celui de toute la liste) : seules les étapes de Gardé à Signé se comparent.
+  if (!autre) for (const e of ecartsEtapes(page).filter((x) => x.etape !== "nouveau")) console.error(`Chantiers : l'étape ${e.etape} annonce ${e.nombre} chantiers et en montre ${e.lignes}`);
   // Listes qui portent une décision : ce qu'un « Remettre à trier » ferait, chantier par chantier (proposé seulement si possible),
   // et la décision enregistrée (« Mis de côté » en contient d'écartés et de reportés).
   const reprises: Record<string, Reprise> = {};
@@ -324,7 +326,7 @@ function lignesDe(page: PageChantiers, etape: Etape): LigneChantier[] {
   return rangerChantiers(page).parEtape[etape];
 }
 
-/** Lecture coupée (plus de 2 500 chantiers sur le rail) : on dit qu'il en reste, on ne fait pas croire que la liste est entière. */
+/** Lecture coupée (plus de 300 chantiers à une étape de Gardé à Signé) : on dit qu'il en reste, on ne fait pas croire que la liste est entière. */
 function Coupee({ page }: { page: PageChantiers }) {
   if (!page.suite) return null;
   return <p className="px-[18px] py-2 text-second text-encre-2">La liste est très longue : seuls les premiers chantiers sont montrés ici.</p>;
@@ -415,7 +417,7 @@ function Tableau({ jour, page, suite, choisie, envois, entreprisesDesLettres }: 
     <>
       {page.suite && (
         <p className="hidden px-1 text-courant text-encre-2 xl:block">
-          Le rail compte plus de 2 500 chantiers : seuls les premiers sont montrés dans les colonnes. Choisissez une entreprise en haut pour raccourcir la liste.
+          Une étape compte plus de 300 chantiers : seuls les premiers sont montrés dans sa colonne. Choisissez une entreprise en haut pour raccourcir la liste.
         </p>
       )}
       <ColonnesEtapes

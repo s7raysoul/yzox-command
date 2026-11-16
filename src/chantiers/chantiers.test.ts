@@ -169,6 +169,10 @@ test("page d'un chantier : un seul geste principal, celui de l'étape suivante",
     href: "/o",
   });
   assert.deepEqual(actionSuivante(ligne({ etape: "garde", sousEtat: "a_poster" }), { ...o, aPoster: "m1" }), { sorte: "poste", contactId: "m1" });
+  // L'IA écrit la lettre (après « Garder ») : jamais « Préparer la lettre » pendant ce temps.
+  assert.deepEqual(actionSuivante(ligne({ etape: "garde" }), { ...o, lettre: null, enRedaction: true }), { sorte: "redaction", libelle: "L'IA rédige la lettre…" });
+  // Une autre entreprise reste à préparer : son bouton passe d'abord.
+  assert.equal(actionSuivante(ligne({ etape: "garde" }), { ...o, lettre: null, enRedaction: true, preparer: { companyId: "c2", href: "/o" } })?.sorte, "preparer");
   assert.equal((actionSuivante(ligne({ etape: "contacte", relanceAFaire: true }), o) as { libelle: string }).libelle, "Préparer la relance");
   assert.equal((actionSuivante(ligne({ etape: "devis" }), o) as { libelle: string }).libelle, "Ouvrir le devis");
 });

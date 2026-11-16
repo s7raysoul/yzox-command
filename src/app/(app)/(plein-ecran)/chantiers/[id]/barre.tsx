@@ -2,7 +2,7 @@
 
 import { ArrowLeftRight, Check, FileText, History, Mail, Mailbox, Repeat, RotateCcw, Sparkles, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ActionSuivante } from "@/chantiers/chantiers";
 import type { LigneChantier } from "@/chantiers/rail";
 import type { Reprise } from "@/app/(app)/_decisions/reprise";
@@ -123,6 +123,7 @@ export function BarreChantier({
     );
   }
 
+  if (action.sorte === "redaction") return <BarreRedaction libelle={action.libelle} secondaires={rondChanger} />;
   if (action.sorte === "preparer") return <BarrePreparer projectId={ligne.projectId ?? ""} action={action} lieu={lieu} secondaires={rondChanger} />;
   if (action.sorte === "poste") return <BarrePoste contactId={action.contactId} lieu={lieu} secondaires={rondChanger} />;
 
@@ -161,6 +162,28 @@ function BarrePreparer({ projectId, action, lieu, secondaires }: { projectId: st
         }
       />
     </>
+  );
+}
+
+/**
+ * L'IA rédige la lettre ou l'offre (après « Garder », ou lancée d'ici puis la page rechargée) : le bouton le dit, sans geste,
+ * et la page se relit toutes les cinq secondes jusqu'à ce que la lettre existe (le bouton devient alors « Relire la lettre »).
+ */
+function BarreRedaction({ libelle, secondaires }: { libelle: string; secondaires: Rond[] }) {
+  const router = useRouter();
+  useEffect(() => {
+    const t = setInterval(() => router.refresh(), 5000);
+    return () => clearInterval(t);
+  }, [router]);
+  return (
+    <BarreActions className={COLONNE}
+      secondaires={secondaires}
+      principal={
+        <Bouton large variante="secondaire" enCours icone={Sparkles} aria-live="polite">
+          {libelle}
+        </Bouton>
+      }
+    />
   );
 }
 
