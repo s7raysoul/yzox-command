@@ -113,3 +113,69 @@ test("carte refusée : rien n'est écrit ; état de la carte d'après manquesFic
   const e = await etatCarte(client, A);
   assert.deepEqual([e?.complete, e?.manquesFiche], [false, ["signataire", "telephone", "email", "localite"]]);
 });
+
+test("carte enregistrée depuis une lettre ouverte : ce qui vient d'y être repris, et toute sa trace", async () => {
+  const { client } = fauxClient([entreprise(A, "[Essai] A")]);
+  const D = "00000000-0000-4000-8000-0000000000d1";
+  const lettre = {
+    id: D,
+    company_id: A,
+    kind: "prise_de_contact",
+    status: "brouillon",
+    channel: "email",
+    sent_at: null,
+    send_error: null,
+    updated_at: "t1",
+    content: { email_subject: "[Essai] Objet", email_body: "Vous pouvez nous joindre au [à compléter : téléphone].", cover_letter: "" },
+    repris_de_la_carte: [{ champ: "email", libelle: "e-mail", valeur: "a@example.invalid", le: "2026-11-15T08:00:00.000Z" }],
+  };
+  const avecLettre = withDrafts(client, [lettre]);
+  const r = await enregistrerCarte(avecLettre, A, { phone: "026 000 00 00" }, { lettreOuverte: D });
+  assert.equal(r.error, undefined);
+  assert.deepEqual(r.reprisDansLaLettre, [{ champ: "telephone", libelle: "téléphone", valeur: "026 000 00 00" }]);
+  assert.deepEqual(
+    r.traceDeLaLettre?.map((t) => [t.champ, t.valeur]),
+    [
+      ["email", "a@example.invalid"],
+      ["telephone", "026 000 00 00"],
+    ],
+  );
+  // Sans lettre ouverte : la forme d'avant (un nombre).
+  const sans = await enregistrerCarte(withDrafts(fauxClient([entreprise(A, "[Essai] A")]).client, []), A, { phone: "026 000 00 01" });
+  assert.equal("reprisDansLaLettre" in sans, false);
+});
+
+/** Ajoute au faux client des lettres (offer_drafts) et la lecture de leurs trous (draft_holes, reliés comme la base). */
+function withDrafts(client: never, drafts: Record<string, unknown>[]) {
+  const base = client as { from: (t: string) => unknown; rpc: (n: string, a?: unknown) => Promise<unknown> };
+  return {
+    rpc: async (nom: string, args: { p_draft: string }) => {
+      if (nom !== "draft_holes") return base.rpc(nom, args);
+      const d = drafts.find((x) => x.id === args.p_draft);
+      const corps = String((d?.content as { email_body: string }).email_body);
+      return corps.includes("[à compléter : téléphone]")
+        ? { data: [{ champ: "email_body", indice: null, rang: 1, ordre: 1, jeton: "[à compléter : téléphone]", libelle: "téléphone", contexte: "Vous pouvez nous joindre au ", champ_fiche: "telephone", zone: "corps" }], error: null }
+        : { data: [], error: null };
+    },
+    from(table: string) {
+      if (table !== "offer_drafts") return base.from(table);
+      const filtres: ((l: Record<string, unknown>) => boolean)[] = [];
+      let valeurs: Record<string, unknown> | null = null;
+      const b = {
+        select: () => b,
+        update: (v: Record<string, unknown>) => ((valeurs = v), b),
+        eq: (k: string, v: unknown) => (filtres.push((l) => l[k] === v), b),
+        in: (k: string, v: unknown[]) => (filtres.push((l) => v.includes(l[k])), b),
+        is: (k: string, v: unknown) => (filtres.push((l) => (l[k] ?? null) === v), b),
+        or: () => b,
+        maybeSingle: async () => ({ data: drafts.find((l) => filtres.every((f) => f(l))) ?? null, error: null }),
+        then: (resoudre: (r: unknown) => unknown) => {
+          const vises = drafts.filter((l) => filtres.every((f) => f(l)));
+          if (valeurs) for (const l of vises) Object.assign(l, valeurs);
+          return Promise.resolve({ data: vises.map((l) => ({ ...l })), error: null }).then(resoudre);
+        },
+      };
+      return b;
+    },
+  } as never;
+}

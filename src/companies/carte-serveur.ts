@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, TablesUpdate } from "@/lib/database.types";
 import { geocodeLocality } from "@/lib/geocode";
 import { UUID_RE } from "@/lib/validation";
-import { reporterCarteDansLettres } from "@/offers/carte-lettres";
+import { lireReprisDeLaCarte, reporterCarteDansLettres, type Repris, type TraceReprise } from "@/offers/carte-lettres";
 import { CHAMPS_COMMUNS, LIBELLES_CARTE, manquesCarte, validerCarte, type ChampCarte, type FicheCarte, type SaisieCarte } from "./carte";
 import { ficheVide, manquesFiche, type ManqueFiche } from "./fiche";
 import { joinFr } from "@/app/(app)/tri/labels";
@@ -15,7 +15,15 @@ type Client = SupabaseClient<Database>;
 const COLONNES = "id, name, legal_name, address, base_locality, base_east, phone, email, signatory_name, signatory_role, signature, activity_description, cfc_codes, website";
 
 export type ManquesEntreprise = { companyId: string; nom: string; manques: ChampCarte[] };
-export type CarteEnregistree = { error?: string; message?: string; manques: ManquesEntreprise[]; repris: number };
+export type CarteEnregistree = {
+  error?: string;
+  message?: string;
+  manques: ManquesEntreprise[];
+  repris: number;
+  /** Avec lettreOuverte : ce qui vient d'être repris dans cette lettre (vide si rien), et tout ce qui y a été repris jusqu'ici. */
+  reprisDansLaLettre?: Repris[];
+  traceDeLaLettre?: TraceReprise[];
+};
 
 /** Ce qui manque encore à la carte de chaque entreprise active (pour l'écran). */
 export async function manquesDesCartes(supabase: Client): Promise<ManquesEntreprise[] | null> {
@@ -52,7 +60,11 @@ export async function enregistrerCarte(
   supabase: Client,
   companyId: string,
   saisie: SaisieCarte,
-  { memePourToutes = false, geocoder = geocodeLocality }: { memePourToutes?: boolean; geocoder?: typeof geocodeLocality } = {},
+  {
+    memePourToutes = false,
+    geocoder = geocodeLocality,
+    lettreOuverte,
+  }: { memePourToutes?: boolean; geocoder?: typeof geocodeLocality; /** La lettre ouverte à l'écran (son identifiant). */ lettreOuverte?: string } = {},
 ): Promise<CarteEnregistree> {
   const vide = { manques: [], repris: 0 };
   if (typeof companyId !== "string" || !UUID_RE.test(companyId)) return { error: "Entreprise introuvable.", ...vide };
@@ -100,12 +112,18 @@ export async function enregistrerCarte(
   let repris = 0;
   let lettres = 0;
   let reportRate = false;
+  const ouverte = typeof lettreOuverte === "string" && UUID_RE.test(lettreOuverte) ? lettreOuverte : null;
+  let reprisDansLaLettre: Repris[] = [];
   for (const id of touchees) {
     const r = await reporterCarteDansLettres(supabase, { companyId: id });
     repris += r.total;
     lettres += r.lettres.length;
     reportRate ||= !!r.error;
+    if (ouverte) reprisDansLaLettre = [...reprisDansLaLettre, ...(r.lettres.find((l) => l.draftId === ouverte)?.repris ?? [])];
   }
+  // La trace de la lettre ouverte, relue sur sa ligne (elle compte aussi ce qui avait été repris avant).
+  const trace = ouverte ? await lireReprisDeLaCarte(supabase, ouverte) : null;
+  const pourLaLettre = ouverte ? { reprisDansLaLettre, traceDeLaLettre: trace && "trace" in trace ? trace.trace : [] } : {};
   const manques = (await manquesDesCartes(supabase)) ?? [];
   const reste = manques.find((m) => m.companyId === companyId)?.manques.length ?? 0;
   const message = [
@@ -117,5 +135,5 @@ export async function enregistrerCarte(
   ]
     .filter(Boolean)
     .join(" ");
-  return { message, manques, repris };
+  return { message, manques, repris, ...pourLaLettre };
 }
