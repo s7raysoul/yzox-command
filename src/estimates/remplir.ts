@@ -1,7 +1,6 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { NOM_APPLICATION } from "@/brand/nom";
 import { empreinteFichier, nomDuFichier } from "./lecture";
-import { round2 } from "./numbers";
 import { texteComparable, type EstimatePosition, type LectureBordereau } from "./positions";
 
 // Remplir le bordereau de l'adjudicateur avec les prix de l'entreprise (lot 4, accord du patron du 16.11.2026), module pur.
@@ -52,6 +51,8 @@ export const RAISONS = {
   autreFichier: "Ce n'est pas le fichier qui a été chiffré : relancez le chiffrage sur ce fichier.",
   tronque: "Le bordereau dépasse 1 500 postes : il n'a été lu qu'en partie, rien n'est rempli. Servez-vous de la feuille de travail (Aide au chiffrage).",
   colonne: "La colonne du prix unitaire est introuvable dans le bordereau : rien n'est rempli. Servez-vous de la feuille de travail (Aide au chiffrage).",
+  nonLusTronque: "Le bordereau a trop de lignes qui ne se lisent pas comme des postes : rien n'est rempli. Servez-vous de la feuille de travail (Aide au chiffrage).",
+  colonneDUnites: "La colonne choisie pour le prix unitaire contient des unités (« m2 », « pce »…) : ce n'est pas la bonne colonne, rien n'est rempli. Servez-vous de la feuille de travail (Aide au chiffrage).",
   aucun: "Aucun prix à mettre dans le bordereau.",
   marque: "Le fichier rendu contiendrait le nom de l'application : il n'est pas rendu.",
 } as const;
@@ -71,6 +72,7 @@ const CASE = {
   remplie: "La case contient déjà une valeur de l'adjudicateur.",
   feuille: "Feuille introuvable dans le classeur.",
   doublon: "Case déjà visée par un autre poste.",
+  tropPetit: "Prix plus petit que 0,0001 : à vérifier et à remplir par vous.",
 } as const;
 const MOYENNE = "À vérifier : l'article de votre bibliothèque est proche, mais pas identique.";
 export const CONSEIL = "Ouvrez le fichier dans Excel, relisez, enregistrez, puis déposez : les totaux se recalculent à l'ouverture.";
@@ -102,6 +104,14 @@ const decoder = (s: string) =>
     .replace(/&amp;/g, "&");
 const attribut = (balise: string, nom: string) => new RegExp(`\\s${nom}="([^"]*)"`).exec(balise)?.[1] ?? null;
 const vrai = (v: string | null) => v === "1" || v === "true";
+
+/** Le prix tel que le chiffrage le montre et l'offre le compte : jusqu'à 4 décimales (0.024 reste 0.024). */
+export function prixExact(prix: number): number {
+  return Math.round(Number((prix * 10_000).toPrecision(15))) / 10_000;
+}
+
+// Une case de la colonne visée qui ne contient qu'une unité : la colonne n'est pas celle du prix (lecture à revoir).
+const TEXTE_D_UNITE = /^(m|m1|ml|m2|m²|m3|m³|mm|cm|km|pce|pces|pc|pcs|p|st|stk|kg|t|to|h|hr|j|fft|ft|gl|l|lt|u|ens|%|forfait)\.?$/i;
 
 /** « E12 » → colonne 5, ligne 12. */
 function lireReference(ref: string): { colonne: number; ligne: number } | null {
@@ -157,8 +167,13 @@ function stylesDeverrouilles(classeur: Classeur): Set<number> {
 function textesPartages(classeur: Classeur): string[] {
   const sst = classeur["xl/sharedStrings.xml"];
   if (!sst) return [];
+  // Les annotations phonétiques (rPh) ne font pas partie du texte de la case.
   return [...strFromU8(sst).matchAll(/<(?:\w+:)?si\b[^>]*?(?:\/>|>([\s\S]*?)<\/(?:\w+:)?si>)/g)].map((m) =>
-    decoder([...(m[1] ?? "").matchAll(/<(?:\w+:)?t\b[^>]*?(?:\/>|>([\s\S]*?)<\/(?:\w+:)?t>)/g)].map((t) => t[1] ?? "").join("")),
+    decoder(
+      [...(m[1] ?? "").replace(/<(?:\w+:)?rPh\b[\s\S]*?<\/(?:\w+:)?rPh>/g, "").matchAll(/<(?:\w+:)?t\b[^>]*?(?:\/>|>([\s\S]*?)<\/(?:\w+:)?t>)/g)]
+        .map((t) => t[1] ?? "")
+        .join(""),
+    ),
   );
 }
 
@@ -223,10 +238,11 @@ function texteDeCase(element: string | null, p: string, textes: string[]): strin
   return Number.isFinite(n) ? String(n) : decoder(v);
 }
 
-/** Ce que contient une case : vide (absente, sans valeur, texte vide), formule, ou valeur. */
+/** Ce que contient une case : vide (absente, sans valeur, texte vide), formule, ou valeur (une erreur « #N/A » en est une). */
 function contenuDe(element: string | null, p: string, textes: string[]): "vide" | "formule" | "valeur" {
   if (!element) return "vide";
   if (new RegExp(`<${p}f\\b`).test(element)) return "formule";
+  if (attribut(element.slice(0, element.indexOf(">") + 1), "t") === "e") return "valeur";
   return texteDeCase(element, p, textes).trim() === "" ? "vide" : "valeur";
 }
 
@@ -264,7 +280,7 @@ function ecrire(f: Retouche, ref: string, prix: number, ouverts: Set<number>, te
   const contenu = contenuDe(trouve?.[0] ?? null, p, textes);
   if (contenu === "formule") return { raison: CASE.formule, deja: true };
   if (contenu === "valeur") return { raison: CASE.remplie, deja: true };
-  const valeur = `<${p}v>${String(round2(prix))}</${p}v>`;
+  const valeur = `<${p}v>${String(prixExact(prix))}</${p}v>`;
   if (trouve && ouverture) {
     // Même balise, sans son type (le prix est un nombre), avec la valeur.
     const attributs = ouverture
@@ -433,6 +449,7 @@ export function remplirBordereau({
   if (!lecture || !postes.some((p) => p.verif)) return refus(RAISONS.relancer);
   if (empreinteFichier(fichier) !== lecture.fichier.empreinte) return refus(RAISONS.autreFichier);
   if (lecture.tronque) return refus(RAISONS.tronque);
+  if (lecture.nonLusTronque) return refus(RAISONS.nonLusTronque);
   const classeur = deplier(fichier);
   if (classeur === "trop") return refus(RAISONS.trop);
   if (!classeur) return refus(RAISONS.illisible);
@@ -482,6 +499,16 @@ export function remplirBordereau({
     if (!p.verif?.length) return refus(RAISONS.relancer);
   }
 
+  // Bon sens : sur les lignes de poste, la colonne visée ne contient que des cases vides, des nombres ou des formules ; une
+  // unité (« m2 », « pce ») y dit que ce n'est pas la colonne du prix.
+  for (const p of postes) {
+    const info = p.case_prix ? feuilles.get(p.feuille ?? "") : undefined;
+    const f = info ? retouche(info.chemin) : null;
+    if (!f || !p.case_prix) continue;
+    const texte = texteDeCase(reCase(f.p, p.case_prix).exec(f.xml)?.[0] ?? null, f.p, textes).trim();
+    if (texte && TEXTE_D_UNITE.test(texte)) return refus(RAISONS.colonneDUnites);
+  }
+
   // 2. Les prix, case par case.
   const mis: CaseMise[] = [];
   const vides: CaseVide[] = [];
@@ -490,7 +517,11 @@ export function remplirBordereau({
   for (const p of postes) {
     const feuille = p.feuille ?? "";
     const base = { feuille, position: p.position, designation: p.designation };
-    const vide = (raison: string) => vides.push({ ...base, case: p.case_prix ?? null, raison });
+    // Une case que l'adjudicateur a déjà remplie (formule, valeur) n'est jamais comptée « laissée vide ».
+    const vide = (raison: string) =>
+      p.etat_case_prix === "formule" || p.etat_case_prix === "nombre" || p.etat_case_prix === "texte"
+        ? dejaRemplies.push({ ...base, case: p.case_prix ?? null, raison: p.etat_case_prix === "formule" ? CASE.formule : CASE.remplie })
+        : vides.push({ ...base, case: p.case_prix ?? null, raison });
     if (!p.case_prix) {
       vide(CASE.sansColonne);
       continue;
@@ -503,13 +534,14 @@ export function remplirBordereau({
       vide(CASE.regie);
       continue;
     }
-    const prix = p.unit_price === null || !Number.isFinite(p.unit_price) ? null : round2(p.unit_price);
-    if (prix === null || prix < 0) {
+    // Le prix exact de l'offre (jusqu'à 4 décimales), jamais arrondi au centime ; « sans prix » seulement à 0 ou absent.
+    const prix = p.unit_price === null || !Number.isFinite(p.unit_price) ? null : prixExact(p.unit_price);
+    if (prix === null || prix < 0 || (p.unit_price === 0 && !p.edited)) {
       vide(CASE.sansPrix);
       continue;
     }
     if (prix === 0 && !p.edited) {
-      vide(CASE.sansPrix);
+      vide(CASE.tropPetit);
       continue;
     }
     if (prix > PRIX_MAX) {
@@ -566,8 +598,15 @@ export function remplirBordereau({
     }
     mis.push({ ...base, case: p.case_prix, prix, aVerifier: prix === 0 ? CASE.zeroSaisi : p.confidence === "moyenne" && !p.edited ? MOYENNE : null });
   }
-  // Les lignes de poste que la lecture n'a pas chiffrées.
-  for (const n of lecture.nonLus) vides.push({ feuille: n.feuille, case: n.case_prix, position: n.position, designation: n.designation, raison: n.raison });
+  // Les lignes de poste que la lecture n'a pas chiffrées : laissées vides, ou déjà remplies par l'adjudicateur (formule, valeur).
+  for (const n of lecture.nonLus) {
+    const info = feuilles.get(n.feuille);
+    const f = info && n.case_prix ? retouche(info.chemin) : null;
+    const contenu = f && n.case_prix ? contenuDe(reCase(f.p, n.case_prix).exec(f.xml)?.[0] ?? null, f.p, textes) : "vide";
+    const ligne = { feuille: n.feuille, case: n.case_prix, position: n.position, designation: n.designation };
+    if (contenu === "vide") vides.push({ ...ligne, raison: n.raison });
+    else dejaRemplies.push({ ...ligne, raison: contenu === "formule" ? CASE.formule : CASE.remplie });
+  }
 
   const resume = resumer(mis, vides, dejaRemplies);
   if (mis.length === 0) return { ...refus(RAISONS.aucun), vides, dejaRemplies, feuilles: feuillesDites, resume };

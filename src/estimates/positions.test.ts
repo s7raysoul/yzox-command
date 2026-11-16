@@ -59,3 +59,14 @@ test("lecture d'un tableau (CSV, bibliothèque) : comme avant, sans renseignemen
   assert.deepEqual(positions.map((p) => [p.row, p.position, p.quantity, p.context]), [[2, "1", 3, null], [4, "3", 2, "2 [Essai] Titre"]]);
   assert.deepEqual([referenceCase(12, 5), referenceCase(1, 26), referenceCase(3, 27), referenceCase(7, 53)], ["E12", "Z1", "AA3", "BA7"]);
 });
+
+test("lignes non lues bornées : au-delà de MAX_NON_LUS, la liste est coupée et la lecture le dit", async () => {
+  const { classeurXml, feuilleXml, entete, ligne, texte, nombre } = await import("./bordereau-essai");
+  const { lireBordereau } = await import("./lecture");
+  const { MAX_NON_LUS } = await import("./positions");
+  let lignes = entete() + ligne(2, texte("A2", "1.1") + texte("B2", "(Essai) Chape") + nombre("C2", 3) + texte("D2", "m2"));
+  for (let r = 3; r < MAX_NON_LUS + 5; r++) lignes += ligne(r, texte(`A${r}`, `9.${r}`) + texte(`B${r}`, "(Essai) p.m.") + texte(`D${r}`, "m"));
+  const { lecture } = await lireBordereau(classeurXml([{ nom: "D", fichier: "sheet1.xml", xml: feuilleXml(lignes) }]), "x.xlsx");
+  assert.equal(lecture.nonLus.length, MAX_NON_LUS);
+  assert.equal(lecture.nonLusTronque, true);
+});

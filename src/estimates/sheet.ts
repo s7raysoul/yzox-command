@@ -14,6 +14,12 @@ function extension(name: string) {
   return name.toLowerCase().split(".").pop() ?? "";
 }
 
+/** Le texte d'une case ; une entrée vide des textes partagés (<si/>), qu'ExcelJS rend comme {}, est une case vide. */
+function texteCase(value: unknown): string {
+  if (value && typeof value === "object" && !(value instanceof Date) && Object.keys(value).length === 0) return "";
+  return cellText(value);
+}
+
 /** Le tableau d'une feuille ; une cellule fusionnée garde son texte seulement dans sa première case. */
 function tableDe(sheet: ExcelJS.Worksheet): Table {
   const rows: Table = [];
@@ -22,7 +28,7 @@ function tableDe(sheet: ExcelJS.Worksheet): Table {
     const cells: string[] = [];
     row.eachCell({ includeEmpty: false }, (cell, column) => {
       if (column > MAX_COLUMNS) return;
-      cells[column - 1] = cell.type === ExcelJS.ValueType.Merge ? "" : cellText(cell.value).trim();
+      cells[column - 1] = cell.type === ExcelJS.ValueType.Merge ? "" : texteCase(cell.value).trim();
     });
     rows[rowNumber - 1] = Array.from(cells, (c) => c ?? "");
   });
@@ -79,7 +85,9 @@ function infoDe(sheet: ExcelJS.Worksheet, ligne: number, colonne: number): InfoC
   if (cell.type === ExcelJS.ValueType.Merge) return info("fusionnee");
   if (cell.formula || (cell.value && typeof cell.value === "object" && ("formula" in cell.value || "sharedFormula" in cell.value))) return info("formule");
   if (typeof cell.value === "number") return info("nombre");
-  return info(cellText(cell.value).trim() === "" ? "vide" : "texte");
+  // Une erreur tapée par l'adjudicateur (« #N/A ») n'est pas une case vide.
+  if (cell.value && typeof cell.value === "object" && "error" in cell.value) return info("texte");
+  return info(texteCase(cell.value).trim() === "" ? "vide" : "texte");
 }
 
 /**
