@@ -15,7 +15,8 @@ test("profil envoyé à l'IA : le corps de métier en clair, tiré des libellés
 test("consigne : pas de signature dans l'e-mail, des paragraphes, les libellés exacts des passages à compléter", () => {
   assert.match(SYSTEM_PROMPT, /Sans signature ni coordonnées de l'entreprise .* le bloc de signature est ajouté automatiquement sous l'e-mail\./);
   assert.match(SYSTEM_PROMPT, /la formule d'appel seule sur sa ligne, puis des paragraphes séparés par une ligne vide, puis la formule de politesse seule/);
-  for (const libelle of ["raison sociale", "adresse", "localité", "téléphone", "e-mail", "signataire", "fonction du signataire"]) {
+  // Des libellés que la base relie à la carte partout hors de l'objet (20261116190000) : remplis dès que la carte l'est.
+  for (const libelle of ["raison sociale", "adresse de l'entreprise", "localité de l'entreprise", "téléphone de l'entreprise", "e-mail de l'entreprise", "signataire", "fonction du signataire"]) {
     assert.ok(SYSTEM_PROMPT.includes(`[à compléter : ${libelle}]`), libelle);
   }
   assert.match(SYSTEM_PROMPT, /un seul renseignement par crochet ; jamais « \[Téléphone\] », « \[Nom du signataire\] » ni « \[Nom, fonction, téléphone – à compléter\] »/);
@@ -38,8 +39,8 @@ test("aide-mémoire pour l'appel : écrit dans la même rédaction, jamais envoy
   for (const canal of ["email", "courrier", "telephone"]) assert.ok(!textesQuiPartent("prise_de_contact", canal, content as never).some((t) => t.includes("Pourquoi ce chantier")), canal);
 });
 
-test("consigne (décision du patron du 16.11.2026) : l'IA n'affirme jamais qu'une pièce est jointe ou qu'un dossier accompagne l'offre", () => {
-  const phrase = "N'affirme jamais qu'une pièce est jointe, annexée ou remise, ni qu'un dossier accompagne l'offre : à la place, écris [à compléter : pièces jointes à l'offre].";
+test("consigne (décision du patron du 16.11.2026) : l'IA ne parle pas des pièces jointes, elle écrit seulement le trou, sur une ligne à part", () => {
+  const phrase = "Ne parle pas des pièces jointes : écris seulement, sur une ligne à part, [à compléter : pièces jointes à l'offre].";
   assert.equal(SYSTEM_PROMPT.split(phrase).length - 1, 1, "une fois, dans les règles de l'offre");
   assert.ok(SYSTEM_PROMPT.indexOf(phrase) > SYSTEM_PROMPT.indexOf("Pour une OFFRE") && SYSTEM_PROMPT.indexOf(phrase) < SYSTEM_PROMPT.indexOf("Pour une PRISE DE CONTACT"));
 });
