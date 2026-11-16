@@ -3,8 +3,9 @@ import type { Database, TablesUpdate } from "@/lib/database.types";
 import { geocodeLocality } from "@/lib/geocode";
 import { UUID_RE } from "@/lib/validation";
 import { reporterCarteDansLettres } from "@/offers/carte-lettres";
-import { CHAMPS_COMMUNS, manquesCarte, validerCarte, type ChampCarte, type FicheCarte, type SaisieCarte } from "./carte";
-import { manquesFiche, type ManqueFiche } from "./fiche";
+import { CHAMPS_COMMUNS, LIBELLES_CARTE, manquesCarte, validerCarte, type ChampCarte, type FicheCarte, type SaisieCarte } from "./carte";
+import { ficheVide, manquesFiche, type ManqueFiche } from "./fiche";
+import { joinFr } from "@/app/(app)/tri/labels";
 
 // Enregistrer la carte de l'entreprise (lot 4), sans Next : l'action serveur (src/app/(app)/_lettres/actions.ts) l'appelle puis
 // revalide ; les tests l'appellent avec un faux client. Après l'écriture, la carte est reportée dans les lettres en préparation.
@@ -41,7 +42,9 @@ export async function etatCarte(supabase: Client, companyId: string): Promise<Et
 
 /**
  * Enregistre les champs de la carte reçus (validerCarte : rien n'est écrit si un champ est refusé). memePourToutes : le
- * signataire, sa fonction et le téléphone reçus vont aussi sur la carte des autres entreprises actives. La localité de base
+ * signataire, sa fonction et le téléphone reçus, s'ils ne sont pas vides, remplissent aussi ces champs chez les autres
+ * entreprises actives où ils sont VIDES (jamais d'écrasement ; commodité pas encore accordée par le patron : l'écran ne l'offre
+ * pas). La localité de base
  * (zone d'intervention) n'est remplie par « NPA localité » que si elle est vide, et alors située (geo.admin.ch). Puis la carte
  * est reportée dans les lettres en préparation des entreprises touchées. Rend ce qui manque encore, par entreprise.
  */
@@ -70,12 +73,27 @@ export async function enregistrerCarte(
     const { error: ecrit } = await supabase.from("companies").update(colonnes).eq("id", companyId);
     if (ecrit) return { error: `L'enregistrement de ${fiche.name} a échoué. Réessayez.`, ...vide };
   }
+  // « Les mêmes pour toutes mes entreprises » : seulement des valeurs non vides, seulement dans les champs VIDES des autres
+  // entreprises actives (jamais d'écrasement : chaque entreprise garde ce qu'elle a) ; le message dit qui et quoi.
+  const recopies: { nom: string; champs: string[] }[] = [];
   if (memePourToutes) {
-    const communs: TablesUpdate<"companies"> = Object.fromEntries(CHAMPS_COMMUNS.filter((c) => c in lu.colonnes).map((c) => [c, lu.colonnes[c]]));
-    if (Object.keys(communs).length > 0) {
-      const { data: autres, error: ecritAutres } = await supabase.from("companies").update(communs).eq("is_active", true).neq("id", companyId).select("id");
-      if (ecritAutres) return { error: "La carte est enregistrée, mais pas pour les autres entreprises : réessayez.", ...vide };
-      touchees.push(...(autres ?? []).map((a) => a.id));
+    const pleins = CHAMPS_COMMUNS.filter((c) => typeof lu.colonnes[c] === "string" && lu.colonnes[c]!.trim() !== "");
+    if (pleins.length > 0) {
+      const { data: autres, error: lectureAutres } = await supabase.from("companies").select(`${COLONNES}, is_active`).eq("is_active", true).neq("id", companyId);
+      if (lectureAutres) return { error: "La carte est enregistrée, mais les autres entreprises n'ont pas pu être lues : réessayez.", ...vide };
+      for (const autre of autres ?? []) {
+        const aRemplir = pleins.filter((c) => ficheVide((autre as Record<string, unknown>)[c] as string | null));
+        if (aRemplir.length === 0) continue;
+        const valeurs: TablesUpdate<"companies"> = Object.fromEntries(aRemplir.map((c) => [c, lu.colonnes[c]]));
+        // Encore vides au moment d'écrire (une saisie faite entre-temps n'est pas écrasée).
+        let q = supabase.from("companies").update(valeurs).eq("id", autre.id);
+        for (const c of aRemplir) q = q.or(`${c}.is.null,${c}.eq.`);
+        const { data: ecrit, error: ecritAutre } = await q.select("id");
+        if (ecritAutre) return { error: `La carte est enregistrée, mais pas pour ${autre.name} : réessayez.`, ...vide };
+        if (!ecrit?.length) continue;
+        touchees.push(autre.id);
+        recopies.push({ nom: autre.name, champs: aRemplir.map((c) => LIBELLES_CARTE[c]) });
+      }
     }
   }
 
@@ -87,6 +105,7 @@ export async function enregistrerCarte(
     "Carte enregistrée.",
     repris > 0 ? `${repris} ${repris > 1 ? "informations reprises" : "information reprise"} dans les lettres en préparation.` : null,
     reste > 0 ? `Il manque encore ${reste} ${reste > 1 ? "informations" : "information"}.` : null,
+    ...recopies.map((r) => `Aussi pour ${r.nom} (vide jusque-là) : ${joinFr(r.champs)}.`),
   ]
     .filter(Boolean)
     .join(" ");
