@@ -13,7 +13,7 @@ test("étape 14 (2) : une série dit quand elle est arrivée, si elle est la plu
   const a = { id: "a", deposeeLe: "2026-11-15T10:00:00Z", lisible: true, remplissable: true, raison: null, choisie: false, chiffree: true };
   const b = { id: "b", deposeeLe: "2026-11-16T10:00:00Z", lisible: true, remplissable: false, raison: "Deux prix par poste.", choisie: false, chiffree: false };
   const jour = (iso: string) => (iso.startsWith("2026-11-16") ? "16 nov." : "15 nov.");
-  assert.deepEqual(texteSerie(a, [a, b], jour), { quand: "Reçue le 15 nov. · celle du chiffrage affiché", quoi: "Ses prix peuvent être remplis par l'application." });
+  assert.deepEqual(texteSerie(a, [a, b], jour), { quand: "Reçue le 15 nov. · vos prix actuels", quoi: "Ses prix peuvent être remplis par l'application." });
   assert.deepEqual(texteSerie(b, [a, b], jour), { quand: "Reçue le 16 nov. · la plus récente", quoi: "L'application la lit, mais ne peut pas y écrire les prix : deux prix par poste." });
 });
 
@@ -36,10 +36,12 @@ test("étape 14 (5, 6) : la barre des prix tapés, et la ligne qui mène aux pos
 
 test("étape 14 (7) : un seul bouton principal ; « J'ai déposé l'offre » secondaire tant que le bordereau n'est pas téléchargé", async () => {
   const { boutonDepot } = await import("./bordereau-ecran");
-  assert.deepEqual(boutonDepot({ depose: false, bordereauARemplir: true, telecharge: false }), { texte: "J'ai déposé l'offre", principal: false });
-  assert.deepEqual(boutonDepot({ depose: false, bordereauARemplir: true, telecharge: true }), { texte: "J'ai déposé l'offre", principal: true });
-  assert.deepEqual(boutonDepot({ depose: false, bordereauARemplir: false, telecharge: false }), { texte: "J'ai déposé l'offre", principal: true });
-  assert.deepEqual(boutonDepot({ depose: true, bordereauARemplir: true, telecharge: true }), { texte: "Corriger le dépôt", principal: false });
+  assert.deepEqual(boutonDepot({ depose: false, bordereauARemplir: true, telecharge: false, resteAFaire: true }), { texte: "J'ai déposé l'offre", principal: false });
+  assert.deepEqual(boutonDepot({ depose: false, bordereauARemplir: true, telecharge: true, resteAFaire: true }), { texte: "J'ai déposé l'offre", principal: true });
+  // Offre neuve (vu au navigateur) : rien à remplir encore, mais des choses à faire : secondaire, comme dans la maquette.
+  assert.deepEqual(boutonDepot({ depose: false, bordereauARemplir: false, telecharge: false, resteAFaire: true }), { texte: "J'ai déposé l'offre", principal: false });
+  assert.deepEqual(boutonDepot({ depose: false, bordereauARemplir: false, telecharge: false, resteAFaire: false }), { texte: "J'ai déposé l'offre", principal: true });
+  assert.deepEqual(boutonDepot({ depose: true, bordereauARemplir: true, telecharge: true, resteAFaire: false }), { texte: "Corriger le dépôt", principal: false });
 });
 
 test("étape 14 (8) : les lignes non lues dites à part, jamais avec les postes laissés vides", async () => {
@@ -81,7 +83,9 @@ test("étape 14 (9) : jamais « Relancer le chiffrage » quand la relance échou
 
 test("étape 14 : une entreprise sans liste de prix peut ajouter sa série ; la phrase le dit", async () => {
   const { texteDepotSerie } = await import("./bordereau-ecran");
-  assert.match(texteDepotSerie(0), /sans liste de prix, tous les postes sortent sans prix/);
+  // Sans liste de prix : la phrase courte ; la raison (« Aucune liste de prix… ») est dite une fois, sous le dépôt.
+  assert.match(texteDepotSerie(0), /ses postes s'affichent ici, vous tapez vos prix/);
+  assert.doesNotMatch(texteDepotSerie(0), /Aucune liste de prix/);
   assert.match(texteDepotSerie(120), /bibliothèque de prix \(120 prix\)/);
 });
 
@@ -89,4 +93,16 @@ test("étape 14 : « sans prix » (aucun prix connu) et « laissée vide » (un 
   const { motCaseVide } = await import("./bordereau-ecran");
   assert.equal(motCaseVide("Sans prix : à chiffrer par vous."), "sans prix");
   assert.equal(motCaseVide("Unité différente : m2 dans le bordereau, m dans votre bibliothèque."), "laissée vide");
+});
+
+test("étape 14 (G4) : quitter la page avec des prix tapés demande confirmation, au singulier comme au pluriel", async () => {
+  const { texteQuitter } = await import("./bordereau-ecran");
+  assert.equal(texteQuitter(1), "1 prix tapé n'est pas enregistré. Quitter la page sans l'enregistrer ?");
+  assert.equal(texteQuitter(2), "2 prix tapés ne sont pas enregistrés. Quitter la page sans les enregistrer ?");
+});
+
+test("étape 14 : une case vide dit son mot une fois, puis ce qu'il reste à faire (jamais « sans prix » deux fois)", async () => {
+  const { detailCaseVide } = await import("./bordereau-ecran");
+  assert.equal(detailCaseVide("Sans prix : à chiffrer par vous."), "À chiffrer par vous.");
+  assert.equal(detailCaseVide("Unité différente : m2 dans le bordereau."), "Unité différente : m2 dans le bordereau.");
 });

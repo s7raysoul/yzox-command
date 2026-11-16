@@ -8,7 +8,7 @@ import { BarreActions } from "@/kit/barre-actions";
 import { Bouton } from "@/kit/bouton";
 import { useMessage } from "@/kit/message";
 import type { PosteVu } from "@/offres/bordereau";
-import { texteAEnregistrer } from "@/offres/bordereau-ecran";
+import { texteAEnregistrer, texteQuitter } from "@/offres/bordereau-ecran";
 import { updateEstimatePrices } from "@/app/(app)/(coque)/projets/[id]/estimate-actions";
 
 // Les postes sans prix, chiffrés sur place (updateEstimatePrices : seuls ces prix-là sont envoyés ; le chiffrage seul change).
@@ -32,7 +32,8 @@ export function PostesSansPrix({
   const [pending, startTransition] = useTransition();
   const remplis = Object.entries(valeurs).filter(([, v]) => v.trim() !== "");
 
-  // Des prix tapés et pas enregistrés : le navigateur demande avant de fermer ou de recharger la page.
+  // Des prix tapés et pas enregistrés : le navigateur demande avant de fermer ou de recharger la page ; un lien de l'application
+  // (la flèche « l'offre », le menu) le demande aussi, car il change de page sans recharger (vu au navigateur, étape 14).
   const enAttente = remplis.length > 0;
   useEffect(() => {
     if (!enAttente) return;
@@ -40,9 +41,22 @@ export function PostesSansPrix({
       e.preventDefault();
       e.returnValue = "";
     };
+    const lien = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = (e.target as Element | null)?.closest?.("a[href]");
+      if (!a || a.getAttribute("target") === "_blank" || a.hasAttribute("download")) return;
+      if (!window.confirm(texteQuitter(remplis.length))) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
     window.addEventListener("beforeunload", avant);
-    return () => window.removeEventListener("beforeunload", avant);
-  }, [enAttente]);
+    document.addEventListener("click", lien, true);
+    return () => {
+      window.removeEventListener("beforeunload", avant);
+      document.removeEventListener("click", lien, true);
+    };
+  }, [enAttente, remplis.length]);
 
   function enregistrer() {
     const form = new FormData();
@@ -96,7 +110,9 @@ export function PostesSansPrix({
                   />
                 </label>
               </div>
-              <p className="mt-0.5 text-second text-presse">{tape ? "Pas encore enregistré." : "Rien d'équivalent dans votre bibliothèque : à chiffrer."}</p>
+              {/* Une phrase seulement quand elle apprend quelque chose : le prix tapé n'est pas encore enregistré (la raison
+                  commune à tous les postes est dite une fois, en tête de la page). */}
+              {tape && <p className="mt-0.5 text-second font-semibold text-presse">Pas encore enregistré.</p>}
             </li>
           );
         })}

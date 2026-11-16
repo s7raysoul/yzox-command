@@ -17,9 +17,12 @@ export default async function PostesAChiffrerPage({ params }: { params: Promise<
   const { id, companyId } = await params;
   if (!UUID_RE.test(id) || !UUID_RE.test(companyId)) notFound();
   const { supabase } = await requireUser();
-  const [{ data: estimation }, { data: offre }] = await Promise.all([
+  const [{ data: estimation }, { data: offre }, { count: prixBibliotheque }] = await Promise.all([
     supabase.from("estimates").select("id, status, updated_at, positions").eq("project_id", id).eq("company_id", companyId).maybeSingle(),
     supabase.from("offer_drafts").select("depose_le").eq("project_id", id).eq("company_id", companyId).eq("kind", "offre").maybeSingle(),
+    // Avec ou sans liste de prix : la phrase de tête n'est pas la même (jamais « rien d'équivalent dans votre bibliothèque »
+    // pour une entreprise qui n'en a pas).
+    supabase.from("price_items").select("id", { count: "exact", head: true }).eq("company_id", companyId),
   ]);
   const retour = { href: `/chantiers/${id}/offre/${companyId}`, label: "l'offre" };
   const sansPrix = estimation?.status === "done" ? postesVus((estimation.positions ?? []) as unknown as EstimatePosition[]).filter((p) => p.unitPrice === null) : [];
@@ -32,7 +35,9 @@ export default async function PostesAChiffrerPage({ params }: { params: Promise<
         <p className="mt-1.5 text-second text-encre-2">
           {fige
             ? "Offre déposée : le chiffrage ne se modifie plus. Annulez le dépôt pour le changer."
-            : "Rien d'équivalent dans votre bibliothèque : tapez le prix unitaire. Il ne vaut que pour cette offre ; votre bibliothèque ne change pas."}
+            : (prixBibliotheque ?? 0) === 0
+              ? "Aucune liste de prix pour cette entreprise : tapez le prix unitaire de chaque poste. Il ne vaut que pour cette offre."
+              : "Rien d'équivalent dans votre bibliothèque : tapez le prix unitaire. Il ne vaut que pour cette offre ; votre bibliothèque ne change pas."}
         </p>
       </div>
       <div className="px-3 pt-3">

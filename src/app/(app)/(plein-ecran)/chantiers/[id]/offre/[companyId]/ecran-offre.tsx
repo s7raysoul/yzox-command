@@ -400,7 +400,7 @@ function BoutonDepot({ d, onClick }: { d: DonneesOffre; onClick: () => void }) {
   // Un seul bouton principal à la fois (étape 14, point 7) : « J'ai déposé l'offre » ne l'est qu'une fois le bordereau
   // téléchargé (ou quand il n'y a rien à remplir) ; avant, c'est « Remplir le bordereau ».
   const telecharge = d.bordereau?.telechargeLe ?? null;
-  const b = boutonDepot({ depose: Boolean(d.depot), bordereauARemplir: bordereauARemplir(d), telecharge: Boolean(telecharge) });
+  const b = boutonDepot({ depose: Boolean(d.depot), bordereauARemplir: bordereauARemplir(d), telecharge: Boolean(telecharge), resteAFaire: Boolean(reste) });
   return (
     <div className="flex w-full flex-col items-stretch gap-1">
       <Bouton large variante={b.principal ? "principal" : "secondaire"} icone={Check} onClick={onClick}>
@@ -480,7 +480,8 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
         <>
           <p className="font-semibold">{d.bordereauRaison}</p>
           {/* Quand « Relancer le chiffrage » suit, pas de second geste (« déposez de nouveau ») qui le contredirait. */}
-          {!relanceSeule && geste && <p className="mt-0.5 text-second">{geste}</p>}
+          {/* « Choisissez la série » est déjà dans la phrase de la base quand il faut choisir : pas deux fois (vu au navigateur). */}
+          {!relanceSeule && geste && !choisirDabord && <p className="mt-0.5 text-second">{geste}</p>}
         </>
       )}
     </div>
@@ -548,15 +549,21 @@ function CarteBordereau({ d, deposer, tableau }: { d: DonneesOffre; deposer: Rea
           {b.tronque && <p className="px-[18px] pb-2 text-second font-semibold text-presse">Fichier coupé : une partie des postes n&apos;a pas été rapprochée.</p>}
           {/* Au téléphone, l'avancement en trois nombres ; sur ordinateur, le tableau dit les siens (une seule fois). */}
           <div className="grid grid-cols-3 gap-2 px-3.5 pb-2 lg:hidden">
-            <Chiffre grand={`${b.resume.avecPrix}`} petit={`sur ${b.resume.postes} avec un prix, dont ${b.resume.bibliotheque} de la bibliothèque`} />
+            {/* « 41 sur 46 » puis « avec un prix », comme la maquette (capture 23) ; d'où viennent les prix est dit au-dessus. */}
+            <Chiffre grand={`${b.resume.avecPrix}`} sur={`sur ${b.resume.postes}`} petit="avec un prix" />
             <Chiffre grand={`${b.resume.sansPrix}`} petit="sans prix" presse={b.resume.sansPrix > 0} />
             <Chiffre grand={`${b.resume.aVerifier}`} petit="à vérifier" />
           </div>
-          <div className="flex items-baseline justify-between gap-3 px-[18px] pb-1 lg:hidden">
-            <span className="text-courant font-semibold">Total des postes chiffrés</span>
-            <b className="text-[19px] whitespace-nowrap">{chf(b.resume.total)}</b>
-          </div>
-          <p className="px-[18px] pb-2 text-second text-encre-2 lg:hidden">Sans les postes sans prix.</p>
+          {/* Le total seulement quand un prix existe : « CHF 0 » ne dit rien. */}
+          {b.resume.avecPrix > 0 && (
+            <>
+              <div className="flex items-baseline justify-between gap-3 px-[18px] pb-1 lg:hidden">
+                <span className="text-courant font-semibold">Total des postes chiffrés</span>
+                <b className="text-[19px] whitespace-nowrap">{chf(b.resume.total)}</b>
+              </div>
+              {b.resume.sansPrix > 0 && <p className="px-[18px] pb-2 text-second text-encre-2 lg:hidden">Sans les postes sans prix.</p>}
+            </>
+          )}
           {/* Au téléphone : les postes sans prix à chiffrer sur place ; le tableau entier est sur ordinateur. */}
           <div className="lg:hidden">
             {/* Les postes à chiffrer, dans un écran à part (étape 14, G6) : l'offre garde une ligne qui y mène, avec le nombre. */}
@@ -658,6 +665,8 @@ function ChoisirLaSerie({ projectId, companyId, series, pour }: { projectId: str
               large
               variante={s.chiffree ? "secondaire" : "principal"}
               taille="compacte"
+              // Pleine largeur au téléphone ; sur ordinateur, sous le nom, à sa taille (vu au navigateur : 1 080 px de large).
+              className="lg:ml-8 lg:w-auto lg:self-start"
               enCours={pending && choix === s.id}
               disabled={pending && choix !== s.id}
               onClick={() => {
@@ -686,10 +695,13 @@ function ChoisirLaSerie({ projectId, companyId, series, pour }: { projectId: str
   );
 }
 
-function Chiffre({ grand, petit, presse = false }: { grand: string; petit: string; presse?: boolean }) {
+function Chiffre({ grand, sur, petit, presse = false }: { grand: string; sur?: string; petit: string; presse?: boolean }) {
   return (
     <div className={cn("rounded-tuile px-3 py-2.5", presse ? "bg-presse-fond text-presse" : "bg-carte-2")}>
-      <p className="text-[22px] leading-tight font-extrabold">{grand}</p>
+      <p className="text-[22px] leading-tight font-extrabold">
+        {grand}
+        {sur && <span className="text-second font-semibold whitespace-nowrap">{` ${sur}`}</span>}
+      </p>
       <p className={cn("text-second leading-tight", presse ? "" : "text-encre-2")}>{petit}</p>
     </div>
   );

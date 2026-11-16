@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Download, FileSpreadsheet, Lock, PenLine, RotateCw, X } from "lucide-react";
+import { Check, Download, FileSpreadsheet, Lock, PenLine, RotateCw, TriangleAlert, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -15,7 +15,7 @@ import { cn } from "@/kit/cn";
 import { EnTeteSousPage } from "@/kit/en-tete-sous-page";
 import { useMessage } from "@/kit/message";
 import { confirmerFeuille, relancerLeChiffrage } from "@/app/(app)/_bordereau/actions";
-import { apresTelechargement, motCaseVide, separerVides, texteAutresLignes, texteOui } from "@/offres/bordereau-ecran";
+import { apresTelechargement, detailCaseVide, motCaseVide, separerVides, texteAutresLignes, texteOui } from "@/offres/bordereau-ecran";
 import { shortDate } from "@/lib/format";
 
 // « Voici où iront vos prix » (lot 4, étape 11), d'après la maquette corrigée (captures 40 à 46) : une feuille à la fois, la
@@ -167,9 +167,20 @@ function lignesDeLExtrait(f: FeuilleApercu): Ligne[] {
     let ici = out.findIndex((l) => l.sorte === "poste" && l.ligne !== null && l.ligne > d.ligne);
     // Avant le titre de chapitre qui précède ce poste (le titre est plus bas que la ligne à deux prix).
     while (ici > 0 && out[ici - 1].sorte === "chapitre") ici--;
-    const ligne: Ligne = { sorte: "deuxPrix", ligne: d.ligne, texte: `Plus bas, ligne ${d.ligne} : ${texteDeuxPrix(d)}` };
+    const ligne: Ligne = { sorte: "deuxPrix", ligne: d.ligne, texte: `${texteDeuxPrix(d)} : deux prix possibles` };
     if (ici < 0) out.push(ligne);
     else out.splice(ici, 0, ligne);
+    // Les « … » autour d'elle disent vrai (vu au navigateur, étape 14 : « … » entre la ligne 5 et la ligne 6) : un saut
+    // seulement s'il manque des lignes entre le poste montré d'avant et elle, puis entre elle et le poste montré d'après.
+    const pos = out.indexOf(ligne);
+    const posteAvant = out.slice(0, pos).reverse().find((l) => l.sorte === "poste");
+    const avantLigne = posteAvant && posteAvant.sorte === "poste" ? posteAvant.ligne : null;
+    if (pos > 0 && out[pos - 1].sorte === "saut" && avantLigne !== null && d.ligne - avantLigne <= 1) out.splice(pos - 1, 1);
+    const apres = out.indexOf(ligne) + 1;
+    const posteApres = out.slice(apres).find((l) => l.sorte === "poste");
+    const titreEntre = out[apres]?.sorte === "chapitre" ? 1 : 0;
+    if (posteApres && posteApres.sorte === "poste" && posteApres.ligne !== null && posteApres.ligne - d.ligne > 1 + titreEntre && out[apres]?.sorte !== "saut")
+      out.splice(apres, 0, { sorte: "saut", n: null });
   }
   // Des postes non montrés après le dernier : un saut aussi.
   const montres = out.filter((l) => l.sorte === "poste").length;
@@ -197,7 +208,7 @@ function CasePrix({ c }: { c: PrevisionCase | undefined }) {
     return (
       <span className="flex flex-col items-end text-right">
         <i className="text-encre-2">{motCaseVide(c.vide)}</i>
-        <span className="text-second font-semibold text-presse">{c.vide}</span>
+        <span className="text-second font-semibold text-presse">{detailCaseVide(c.vide)}</span>
       </span>
     );
   return (
@@ -345,20 +356,26 @@ function AvantDeDireOui({ f, autres }: { f: FeuilleApercu; autres: FeuilleApercu
   const majuscule = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
   const items = [
     // La phrase du développeur pour une ligne « Fourniture | Pose » plus bas que l'en-tête : en tête (étape 13).
-    ...f.douteux.filter(deuxPrix).map((t) => ({ t: majuscule(t), s: null as string | null })),
+    // Elle est la seule qui peut faire mettre les prix dans la mauvaise colonne : elle se voit (vu au navigateur, étape 14).
+    ...f.douteux.filter(deuxPrix).map((t) => ({ t: majuscule(t), s: null as string | null, fort: true })),
     ...f.fautifs.map((p) => ({
       t: `Ligne ${p.ligne}${p.numero ? ` (${p.numero})` : ""} : le montant ne se calcule pas avec le prix`,
       s: `${p.designation} · montant : ${p.formuleMontant ? `=${p.formuleMontant}` : "vide"}. Le prix n'y sera pas mis.`,
+      fort: false,
     })),
-    ...f.douteux.filter((t) => !deuxPrix(t)).map((t) => ({ t: majuscule(t), s: null as string | null })),
-    ...autres.map((x) => ({ t: `Feuille « ${x.nom} » : ${x.raison ?? (x.lue ? "elle ne se remplit pas." : "non lue.")}`, s: "Rien n'y sera écrit." })),
+    ...f.douteux.filter((t) => !deuxPrix(t)).map((t) => ({ t: majuscule(t), s: null as string | null, fort: false })),
+    ...autres.map((x) => ({ t: `Feuille « ${x.nom} » : ${x.raison ?? (x.lue ? "elle ne se remplit pas." : "non lue.")}`, s: "Rien n'y sera écrit.", fort: false })),
   ];
   if (items.length === 0) return null;
   return (
     <Carte titre="À regarder avant de dire oui" niveauTitre={2} className="[&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
       {items.map((x, i) => (
-        <div key={i} data-ligne className="flex items-start gap-3 px-[18px] py-2.5">
-          <PenLine aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-encre-2" />
+        <div key={i} data-ligne className={cn("flex items-start gap-3 px-[18px] py-2.5", x.fort && "bg-presse-fond text-presse")}>
+          {x.fort ? (
+            <TriangleAlert aria-hidden className="mt-0.5 size-5 shrink-0 stroke-[2.4]" />
+          ) : (
+            <PenLine aria-hidden className="mt-0.5 size-5 shrink-0 stroke-2 text-encre-2" />
+          )}
           <div className="min-w-0 text-courant">
             <p className="font-semibold">{x.t}</p>
             {x.s && <p className="text-second text-encre-2">{x.s}</p>}
@@ -729,14 +746,22 @@ function EcranCompteRendu({ d }: { d: Extract<DonneesBordereau, { sorte: "apercu
   // Les feuilles dont la colonne du prix contient des unités, si le compte rendu ne les nomme pas déjà.
   const aUnites = (cr.colonnesAUnites ?? []).filter((c) => !cr.feuilles.some((t) => t.includes(`« ${c.feuille} »`)));
   const pos = (x: { position: string | null; designation: string }) => [x.position, x.designation].filter(Boolean).join(" · ");
+  // Téléchargé : le fichier se retélécharge en secondaire ; l'étape suivante (revenir à l'offre) devient le principal.
   const telechargement = rien ? null : (
     <div className="flex w-full flex-col gap-1">
-      <Bouton large icone={Download} onClick={() => telecharger(cr)} enCours={pending}>
-        Télécharger le fichier
+      <Bouton large variante={telecharge ? "secondaire" : "principal"} icone={Download} onClick={() => telecharger(cr)} enCours={pending}>
+        {telecharge ? "Télécharger de nouveau" : "Télécharger le fichier"}
       </Bouton>
       <p className="text-center text-second text-encre-2 [overflow-wrap:anywhere]">{cr.nom}</p>
     </div>
   );
+  const revenir = (
+    <Link href={d.offreHref} className={boutonClass({ large: true })}>
+      Revenir à l&apos;offre
+    </Link>
+  );
+  // « Sans prix » : la raison est le titre de la liste ; sous chaque poste, seulement où il se trouve.
+  const ou = (v: { feuille: string; case: string | null }) => `« ${v.feuille} »${v.case ? `, case ${v.case}` : ""}`;
   return (
     <div className="bordereau-large pb-4">
       <div className="px-5 pt-2.5">
@@ -749,6 +774,19 @@ function EcranCompteRendu({ d }: { d: Extract<DonneesBordereau, { sorte: "apercu
           {a}
         </p>
       ))}
+      {/* Téléchargé : l'étape suivante, en tête (vu au navigateur, étape 14 : au téléphone, elle tombait sous toutes les
+          listes, invisible) ; la barre du bas ramène à l'offre. */}
+      {telecharge && !d.deposee && (
+        <section role="status" className="mx-3 mt-3 rounded-carte bg-action-douce p-4 text-action-texte lg:mx-5">
+          <p className="flex items-center gap-2 text-courant font-bold">
+            <Check aria-hidden className="size-5 shrink-0 stroke-[2.6]" />
+            {telecharge.trace}
+          </p>
+          <p className="mt-0.5 text-courant">{telecharge.suite}</p>
+          <div className="mt-3 hidden lg:block lg:max-w-sm">{revenir}</div>
+          <div className="mt-3 lg:hidden">{telechargement}</div>
+        </section>
+      )}
       <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-3 px-3 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-5 lg:px-5">
         <div className="flex min-w-0 flex-col gap-3">
           <section className="grid grid-cols-3 gap-2 rounded-carte bg-carte p-3 shadow-carte">
@@ -770,11 +808,11 @@ function EcranCompteRendu({ d }: { d: Extract<DonneesBordereau, { sorte: "apercu
           )}
           <Liste titre="À vérifier" ton="presse" lignes={aVerifier.map((m) => ({ cle: `${m.feuille}${m.case}`, t: pos(m), s: `${m.feuille} ${m.case} · ${formatAmount(m.prix)} · ${m.aVerifier ?? ""}` }))} />
           {/* Un mot chacun (étape 14) : « sans prix » (aucun prix connu) et « laissés vides » (un prix existe, il ne va pas dans la case). */}
-          <Liste titre="Sans prix" lignes={vides.postes.filter((v) => motCaseVide(v.raison) === "sans prix").map((v, i) => ({ cle: `s${i}`, t: pos(v), s: `${v.feuille}${v.case ? ` ${v.case}` : ""} · ${v.raison}` }))} />
-          <Liste titre="Laissés vides" lignes={vides.postes.filter((v) => motCaseVide(v.raison) === "laissée vide").map((v, i) => ({ cle: `v${i}`, t: pos(v), s: `${v.feuille}${v.case ? ` ${v.case}` : ""} · ${v.raison}` }))} />
-          <Liste titre="Lignes non lues comme des postes" lignes={vides.horsPostes.map((v, i) => ({ cle: `h${i}`, t: pos(v), s: `${v.feuille}${v.case ? ` ${v.case}` : ""} · ${v.raison}` }))} />
-          <Liste titre="Déjà remplies par l'adjudicateur" lignes={cr.dejaRemplies.map((v, i) => ({ cle: `d${i}`, t: pos(v), s: `${v.feuille}${v.case ? ` ${v.case}` : ""} · ${v.raison} Jamais touchées.` }))} />
-          <Liste titre="Lignes de total" lignes={cr.lignesDeTotal.map((v, i) => ({ cle: `t${i}`, t: pos(v), s: `${v.feuille}${v.case ? ` ${v.case}` : ""} · ${v.raison}` }))} />
+          <Liste titre="Sans prix" lignes={vides.postes.filter((v) => motCaseVide(v.raison) === "sans prix").map((v, i) => ({ cle: `s${i}`, t: pos(v), s: `${ou(v)} · ${detailCaseVide(v.raison)}` }))} />
+          <Liste titre="Laissés vides" lignes={vides.postes.filter((v) => motCaseVide(v.raison) === "laissée vide").map((v, i) => ({ cle: `v${i}`, t: pos(v), s: `${ou(v)} ·${v.raison}` }))} />
+          <Liste titre="Lignes non lues comme des postes" lignes={vides.horsPostes.map((v, i) => ({ cle: `h${i}`, t: pos(v), s: `${ou(v)} ·${v.raison}` }))} />
+          <Liste titre="Déjà remplies par l'adjudicateur" lignes={cr.dejaRemplies.map((v, i) => ({ cle: `d${i}`, t: pos(v), s: `${ou(v)} ·${v.raison} Jamais touchées.` }))} />
+          <Liste titre="Lignes de total" lignes={cr.lignesDeTotal.map((v, i) => ({ cle: `t${i}`, t: pos(v), s: `${ou(v)} ·${v.raison}` }))} />
           <Liste
             titre="Feuilles non remplies"
             lignes={[
@@ -817,21 +855,11 @@ function EcranCompteRendu({ d }: { d: Extract<DonneesBordereau, { sorte: "apercu
               </button>
             </div>
           )}
-          {/* Téléchargé : l'étape suivante, et le chemin du retour à l'offre (étape 14, point 10). */}
-          {telecharge && !d.deposee && (
-            <section className="rounded-carte bg-action-douce p-4 text-action-texte">
-              <p className="text-courant font-bold">{telecharge.trace}</p>
-              <p className="mt-0.5 text-courant">{telecharge.suite}</p>
-              <Link href={d.offreHref} className={boutonClass({ large: true, className: "mt-3" })}>
-                Revenir à l&apos;offre
-              </Link>
-            </section>
-          )}
           {telechargement && <section className="hidden rounded-carte bg-carte p-4 shadow-carte lg:block">{telechargement}</section>}
           {reponses}
         </div>
       </div>
-      {telechargement && <BarreActions className="lg:hidden" principal={telechargement} />}
+      {telechargement && <BarreActions className="lg:hidden" principal={telecharge && !d.deposee ? revenir : telechargement} />}
     </div>
   );
 }
@@ -875,17 +903,30 @@ function RelancerIci({ projectId, companyId }: { projectId: string; companyId: s
   );
 }
 
-/** Une liste du compte rendu : rien quand elle est vide. */
+/** Au-delà de ce nombre de lignes, une liste du compte rendu se replie (vu au navigateur : 32 postes sans prix, 1 500 px). */
+const LIGNES_MONTREES = 5;
+
+/** Une liste du compte rendu : rien quand elle est vide ; repliée après cinq lignes, « Voir les N autres » la déplie. */
 function Liste({ titre, lignes, ton = "normal" }: { titre: string; lignes: { cle: string; t: string; s: string }[]; ton?: "normal" | "presse" }) {
+  const [toutes, setToutes] = useState(false);
   if (lignes.length === 0) return null;
+  const replie = !toutes && lignes.length > LIGNES_MONTREES + 1;
+  const montrees = replie ? lignes.slice(0, LIGNES_MONTREES) : lignes;
   return (
     <Carte titre={titre} compteur={lignes.length} className="[&>[data-ligne]+[data-ligne]]:border-t [&>[data-ligne]+[data-ligne]]:border-filet">
-      {lignes.map((l) => (
+      {montrees.map((l) => (
         <div key={l.cle} data-ligne className="px-[18px] py-2">
           <p className="text-courant font-semibold">{l.t}</p>
           <p className={cn("text-second", ton === "presse" ? "text-presse" : "text-encre-2")}>{l.s}</p>
         </div>
       ))}
+      {replie && (
+        <div data-ligne className="px-[18px]">
+          <button type="button" onClick={() => setToutes(true)} className="inline-flex min-h-12 items-center text-courant font-bold text-action-texte hover:underline">
+            {`Voir les ${lignes.length - LIGNES_MONTREES} autres`}
+          </button>
+        </div>
+      )}
     </Carte>
   );
 }

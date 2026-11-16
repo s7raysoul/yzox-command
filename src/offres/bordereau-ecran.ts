@@ -29,8 +29,9 @@ export function texteSerie(s: SerieVue, toutes: readonly SerieVue[], dateCourte:
   const quand = [
     dateCourte(s.deposeeLe) ? `Reçue le ${dateCourte(s.deposeeLe)}` : null,
     plusRecente ? "la plus récente" : null,
-    s.chiffree ? "celle du chiffrage affiché" : null,
-    s.choisie ? "choisie pour cette entreprise" : null,
+    // Des mots du patron (vu au navigateur, étape 14 : « celle du chiffrage affiché · choisie pour cette entreprise ») : la
+    // série d'où viennent les prix de l'offre, ou celle qu'il a choisie et qui n'est pas encore chiffrée.
+    s.chiffree ? "vos prix actuels" : s.choisie ? "choisie, pas encore chiffrée" : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -58,6 +59,11 @@ export function texteAEnregistrer(n: number): string {
   return `${n} prix à enregistrer · Enregistrer`;
 }
 
+/** La question posée en quittant la page avec des prix tapés et pas enregistrés (étape 14, G4). */
+export function texteQuitter(n: number): string {
+  return n > 1 ? `${n} prix tapés ne sont pas enregistrés. Quitter la page sans les enregistrer ?` : "1 prix tapé n'est pas enregistré. Quitter la page sans l'enregistrer ?";
+}
+
 /** La ligne de l'offre qui mène aux postes à chiffrer (étape 14, G6) : « 30 postes à chiffrer » ; null : aucun. */
 export function texteAChiffrer(n: number): string | null {
   return n <= 0 ? null : `${n} ${n > 1 ? "postes" : "poste"} à chiffrer`;
@@ -65,11 +71,15 @@ export function texteAChiffrer(n: number): string | null {
 
 /**
  * Le bouton du dépôt de l'offre (étape 14, point 7) : un seul bouton principal à la fois. Tant que le bordereau est à remplir
- * et pas encore téléchargé, c'est « Remplir le bordereau » le principal, et « J'ai déposé l'offre » est secondaire.
+ * et pas encore téléchargé, c'est « Remplir le bordereau » le principal, et « J'ai déposé l'offre » est secondaire. Vu au
+ * navigateur : sur une offre neuve (rien à remplir encore, des choses à faire), il était le seul vert de la page alors que rien
+ * n'était prêt ; comme dans la maquette (captures 22 et 23), il reste secondaire tant qu'il reste à faire, et devient le
+ * principal une fois le bordereau téléchargé, ou quand plus rien ne manque.
  */
-export function boutonDepot(o: { depose: boolean; bordereauARemplir: boolean; telecharge: boolean }): { texte: string; principal: boolean } {
+export function boutonDepot(o: { depose: boolean; bordereauARemplir: boolean; telecharge: boolean; resteAFaire: boolean }): { texte: string; principal: boolean } {
   if (o.depose) return { texte: "Corriger le dépôt", principal: false };
-  return { texte: "J'ai déposé l'offre", principal: !(o.bordereauARemplir && !o.telecharge) };
+  if (o.telecharge) return { texte: "J'ai déposé l'offre", principal: true };
+  return { texte: "J'ai déposé l'offre", principal: !o.bordereauARemplir && !o.resteAFaire };
 }
 
 /**
@@ -88,6 +98,16 @@ export function texteAutresLignes(n: number): string | null {
  */
 export function motCaseVide(raison: string): "sans prix" | "laissée vide" {
   return /^Sans prix/.test(raison.trim()) ? "sans prix" : "laissée vide";
+}
+
+/**
+ * Ce qui s'écrit sous le mot d'une case vide, dans l'extrait (vu au navigateur, étape 14) : la raison sans le mot qu'elle
+ * répète (« sans prix » puis « Sans prix : à chiffrer par vous. » devient « sans prix » puis « À chiffrer par vous. »).
+ */
+export function detailCaseVide(raison: string): string {
+  const net = raison.trim();
+  const reste = net.replace(/^Sans prix\s*:\s*/i, "");
+  return reste === net ? net : reste.charAt(0).toUpperCase() + reste.slice(1);
 }
 
 /** Les cases laissées vides du compte rendu : celles des postes, et les lignes non lues (nonLue) à part. */
@@ -126,6 +146,6 @@ export function proposerRelance(demande: boolean, echec: { relancable: boolean }
 /** Ce que dit l'offre au-dessus du dépôt de la série (étape 14) : avec ou sans liste de prix (jamais « cherché dans 0 prix »). */
 export function texteDepotSerie(prixBibliotheque: number): string {
   return prixBibliotheque === 0
-    ? "Ajoutez la série de prix de l'appel d'offres (Excel ou CSV) : elle se lit sans liste de prix, tous les postes sortent sans prix, à taper vous-même."
+    ? "Ajoutez la série de prix de l'appel d'offres (Excel ou CSV) : ses postes s'affichent ici, vous tapez vos prix."
     : `Ajoutez la série de prix de l'appel d'offres (Excel ou CSV) : chaque poste est cherché dans votre bibliothèque de prix (${prixBibliotheque} prix). Aucun prix n'est inventé : un poste sans équivalent reste à chiffrer.`;
 }
