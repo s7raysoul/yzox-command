@@ -387,3 +387,25 @@ test("report de la carte : « [Nom du signataire] » de la signature (relié par
   assert.deepEqual(r.repris.map((x) => x.champ), ["signataire"]);
   assert.ok(r.content.email_body.endsWith("Meilleures salutations\n[Essai] Jean Exemple"));
 });
+
+test("carte complète et lettre au format réel de l'IA (« [Nom du signataire] », « [Fonction] », « [Téléphone] » en signature) : 0 passage restant, trace à trois entrées", async () => {
+  const content = {
+    ...LETTRE,
+    email_subject: "Villa à Bulle",
+    email_body: "Madame, Monsieur,\n\nNous avons vu votre projet de villa.\n\nMeilleures salutations\n\n[Nom du signataire]\n[Fonction]\n[Téléphone]",
+    cover_letter: "Objet : Villa\n\nMadame, Monsieur,\n\nTexte.\n\nVeuillez agréer nos salutations distinguées.\n\n[Nom du signataire]\n[Fonction]\n[Téléphone]",
+  };
+  const lettre = { id: "d1", company_id: "c1", kind: "prise_de_contact", status: "brouillon", channel: "email", sent_at: null, send_error: null, content, updated_at: "t1", repris_de_la_carte: [] as unknown };
+  // Ce que la base rend pour cette lettre (content_holes, 20261116160000, relevé sur la base locale).
+  const ligneDeLaBase = (champ: "email_body" | "cover_letter", rang: number, jeton: string, champ_fiche: string) => ({ champ, indice: null, rang, ordre: rang, jeton, libelle: jeton.slice(1, -1), contexte: "", champ_fiche, zone: "signature" });
+  const trous = (["email_body", "cover_letter"] as const).flatMap((c) => [ligneDeLaBase(c, 1, "[Nom du signataire]", "signataire"), ligneDeLaBase(c, 2, "[Fonction]", "fonction"), ligneDeLaBase(c, 3, "[Téléphone]", "telephone")]);
+  const { client } = clientTrace([lettre]);
+  (client as unknown as { rpc: unknown }).rpc = async () => ({ data: trous, error: null });
+  const r = await reporterCarteDansLettres(client, { draftId: "d1" }, new Date("2026-11-16T10:00:00.000Z"));
+  assert.equal(r.total, 6);
+  const apres = lettre.content as typeof content;
+  for (const texte of [apres.email_body, apres.cover_letter]) assert.deepEqual(crochetsDe(texte), [], texte);
+  assert.deepEqual((lettre.repris_de_la_carte as { champ: string }[]).map((t) => t.champ), ["signataire", "fonction", "telephone"]);
+});
+
+const crochetsDe = (t: string) => [...t.matchAll(new RegExp(PLACEHOLDER_RE.source, PLACEHOLDER_RE.flags))].map((m) => m[0]);
