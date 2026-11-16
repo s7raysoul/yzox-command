@@ -389,3 +389,48 @@ test("M2 : « Régénérer » une lettre au destinataire corrigé à la main gar
   assert.deepEqual(destinataire(d), destinataire(avant), "le destinataire corrigé ne bouge pas (l'architecte a pourtant un e-mail)");
   assert.deepEqual(d.content, { questions: ["[Essai] Nouvelle"] }, "le texte, lui, est refait");
 });
+
+test("point 3 : « Régénérer » pendant que le patron corrige le destinataire : sa correction reste, seul le texte est refait ; texte retouché pendant la rédaction : rien n'est remplacé", async () => {
+  const { TEXTE_RETOUCHE } = await import("./create");
+  const lettre = () => ({
+    id: "d1",
+    project_id: P,
+    company_id: C,
+    kind: "prise_de_contact",
+    status: "brouillon",
+    sent_at: null,
+    send_error: null,
+    channel: "email",
+    recipient_email: null,
+    recipient_name: null,
+    updated_at: "2026-11-16T08:00:00.000000+00:00",
+    content: { email_body: "[Essai] Ancien texte" },
+  });
+  // Le destinataire corrigé à la main pendant la rédaction (la marque posée, la date d'enregistrement changée).
+  const corrige = enquete(false);
+  corrige.offer_drafts.push(lettre());
+  const r = redaction(() =>
+    Object.assign(corrige.offer_drafts[0], { channel: "courrier", recipient_name: "[Essai] Requérant choisi", recipient_address: "[Essai] Route 1\n1700 Fribourg", destinataire_corrige_le: "2026-11-16T08:00:30.000Z", updated_at: "2026-11-16T08:00:30.000000+00:00" }),
+  );
+  assert.deepEqual(await createDraft(fauxClient(corrige), P, C, null, { rediger: r.rediger }), {});
+  const d = corrige.offer_drafts[0];
+  assert.deepEqual([d.channel, d.recipient_name, d.recipient_email, d.destinataire_corrige_le], ["courrier", "[Essai] Requérant choisi", null, "2026-11-16T08:00:30.000Z"], "la correction reste (l'architecte a pourtant un e-mail)");
+  assert.deepEqual(d.content, { questions: ["[Essai] Nouvelle"] }, "le texte nouveau est écrit");
+  // Le texte retouché par le patron pendant la rédaction : jamais remplacé en silence.
+  const retouche = enquete(false);
+  retouche.offer_drafts.push(lettre());
+  const r2 = redaction(() => Object.assign(retouche.offer_drafts[0], { content: { email_body: "[Essai] Retouché par le patron" }, updated_at: "2026-11-16T08:00:40.000000+00:00" }));
+  assert.deepEqual(await createDraft(fauxClient(retouche), P, C, null, { rediger: r2.rediger }), { error: TEXTE_RETOUCHE });
+  assert.deepEqual(retouche.offer_drafts[0].content, { email_body: "[Essai] Retouché par le patron" });
+});
+
+test("point 4 : une offre dont l'e-mail a été changé à la main (marquée) le garde à « Régénérer » : l'adresse de l'adjudicateur ne revient pas", async () => {
+  const ao: Tables = base({ kind: "offre", status: "brouillon", sent_at: null, recipient_email: "choisi@example.invalid", destinataire_corrige_le: "2026-11-16T09:00:00.000Z" });
+  ao.follow_ups = [];
+  assert.deepEqual(await createDraft(fauxClient(ao), P, C, null, { rediger: redaction().rediger }), {});
+  assert.deepEqual([ao.offer_drafts[0].recipient_email, ao.offer_drafts[0].content], ["choisi@example.invalid", { questions: ["[Essai] Nouvelle"] }]);
+  // Sans marque : l'adresse de l'adjudicateur, comme avant.
+  const sans: Tables = base({ kind: "offre", status: "brouillon", sent_at: null, recipient_email: "ancien@example.invalid" });
+  assert.deepEqual(await createDraft(fauxClient(sans), P, C, null, { rediger: redaction().rediger }), {});
+  assert.equal(sans.offer_drafts[0].recipient_email, "essai@example.invalid");
+});

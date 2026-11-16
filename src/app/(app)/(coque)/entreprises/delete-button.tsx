@@ -1,40 +1,43 @@
 "use client";
 
 import { Trash2 } from "lucide-react";
-import { useState } from "react";
-import { useFormStatus } from "react-dom";
-import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
+import { useActionState, useState } from "react";
+import { Bouton } from "@/kit/bouton";
+import { Panneau } from "@/kit/panneau";
+import { Avis } from "@/app/(app)/_outils/avis";
 
-/** Suppression d'une entreprise, après confirmation dans une fenêtre. */
-export function DeleteCompanyButton({ action, name }: { action: () => Promise<void>; name: string }) {
+type Rendu = { error?: string } | null;
+
+/**
+ * Suppression d'une entreprise (deleteCompany, réservée aux administrateurs côté serveur), après confirmation dans un panneau.
+ * Supprimée, l'action ramène à la liste ; refusée, le panneau dit pourquoi.
+ */
+export function DeleteCompanyButton({ action, name }: { action: () => Promise<{ error?: string }>; name: string }) {
   const [open, setOpen] = useState(false);
+  const [rendu, formAction, pending] = useActionState<Rendu, FormData>(async () => action(), null);
 
   return (
     <>
-      <Button variant="danger" icon={<Trash2 aria-hidden />} onClick={() => setOpen(true)}>
+      <Bouton variante="secondaire" taille="compacte" icone={Trash2} onClick={() => setOpen(true)}>
         Supprimer l&apos;entreprise
-      </Button>
-      <Dialog
-        open={open}
-        onClose={() => setOpen(false)}
-        title={`Supprimer « ${name} » ?`}
-        description="Ses offres, ses documents, ses prix, ses chiffrages, ses devis et son logo sont aussi effacés. Cette action est définitive."
+      </Bouton>
+      <Panneau
+        ouvert={open}
+        onFermer={() => setOpen(false)}
+        verrouille={pending}
+        titre={`Supprimer « ${name} » ?`}
+        intro="Ses lettres et offres, ses documents, ses prix, ses chiffrages, ses devis et son logo sont aussi effacés. C'est définitif."
       >
-        <form action={action} className="flex flex-col-reverse gap-2 p-5 sm:flex-row sm:justify-end">
-          <Button onClick={() => setOpen(false)}>Annuler</Button>
-          <ConfirmButton />
+        <form action={formAction} className="flex flex-col gap-2.5">
+          {rendu?.error && !pending && <Avis ton="erreur">{rendu.error}</Avis>}
+          <Bouton type="submit" variante="encre" large icone={Trash2} enCours={pending}>
+            {pending ? "Suppression…" : "Supprimer définitivement"}
+          </Bouton>
+          <Bouton variante="secondaire" large disabled={pending} onClick={() => setOpen(false)}>
+            Garder l&apos;entreprise
+          </Bouton>
         </form>
-      </Dialog>
+      </Panneau>
     </>
-  );
-}
-
-function ConfirmButton() {
-  const { pending } = useFormStatus();
-  return (
-    <Button type="submit" variant="danger" loading={pending}>
-      {pending ? "Suppression…" : "Supprimer définitivement"}
-    </Button>
   );
 }

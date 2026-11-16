@@ -138,9 +138,10 @@ export async function enregistrerBrouillon(
   const nextAction = dateEncorePrevue(draft.next_action_on) ? {} : { next_action_on: relanceProposee(via, draft.projects) };
   // Destinataire absent du formulaire (une lettre par la poste, ou « Corriger le texte » d'un autre écran) : il ne change pas.
   const garderEmail = !formData.has("recipient_email");
-  // G1 : l'e-mail d'une prise de contact changé à la main ici (effacé compris) est un destinataire corrigé à la main
-  // (destinataire_corrige_le, 20261116250000) : le report du matin ne le remet jamais.
-  const corrigeALaMain = !garderEmail && draft.kind === "prise_de_contact" && (recipient ?? null) !== ((draft.recipient_email as string | null) ?? null);
+  // G1 : l'e-mail changé à la main ici (effacé compris) est un destinataire corrigé à la main (destinataire_corrige_le,
+  // 20261116250000), pour une prise de contact comme pour une offre (même règle que « Modifier ») : le report du matin ne le
+  // remet jamais, « Régénérer » le garde.
+  const corrigeALaMain = !garderEmail && (recipient ?? null) !== ((draft.recipient_email as string | null) ?? null);
 
   const { data: ecrit, error } = await memeDate(
     supabase

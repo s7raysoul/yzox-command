@@ -17,7 +17,8 @@ import {
   type ReponseFeuille,
   type ReponseGardee,
 } from "./apercu";
-import { lectureDuChiffrage, type EstimatePosition } from "./positions";
+import { lectureDuChiffrage, type EstimatePosition, type LectureBordereau } from "./positions";
+import { lireBordereau } from "./lecture";
 import { remplirBordereau, type BordereauRempli } from "./remplir";
 import { OFFRE_DEPOSEE_CHIFFRAGE, offreDeposee } from "./run";
 import { dateDuChiffrageReussi, etatDuChiffrage, lireDelaiDuChiffrage, texteDuDernierEchec, type EtatDuChiffrage } from "./reservation";
@@ -72,9 +73,9 @@ export function jetonLu(c: { updated_at: string; confirmation?: unknown }): stri
 }
 
 /** L'aperçu, la lecture et la confirmation gardée d'un chiffrage terminé ; une erreur en clair sinon. */
-function etatDe(c: ChiffrageLu) {
+function etatDe(c: ChiffrageLu, lectureAJour?: LectureBordereau) {
   if (c.status !== "done") return { error: "Le chiffrage n'est pas terminé." } as const;
-  const lecture = lectureDuChiffrage(c);
+  const lecture = lectureAJour ?? lectureDuChiffrage(c);
   if (!lecture) return { error: "Relancez le chiffrage de ce bordereau." } as const;
   const postes = (Array.isArray(c.positions) ? c.positions : []) as EstimatePosition[];
   const apercu = apercuBordereau(lecture, postes);
@@ -186,15 +187,43 @@ async function serieDuChiffrage(admin: Client, c: ChiffrageLu): Promise<{ error:
   return { fichier: new Uint8Array(await blob.arrayBuffer()), nom: serie.name };
 }
 
+/**
+ * La lecture gardée, ses lignes « Fourniture | Pose » plus bas recalculées depuis le fichier de la série (lireBordereau, aucun
+ * appel à l'IA) : la détection a pu s'élargir depuis le chiffrage, un bordereau déjà chiffré est prévenu lui aussi. Seulement
+ * pour le même fichier (même empreinte) ; sinon, ou sans fichier lisible, la lecture gardée telle quelle. Quand ces lignes
+ * changent, l'empreinte de l'aperçu change : une confirmation donnée sans les voir ne vaut plus (le patron répond en les voyant).
+ */
+async function lectureAJour(c: ChiffrageLu, serie: { fichier: Uint8Array; nom: string } | { error: string }): Promise<LectureBordereau | undefined> {
+  const lecture = lectureDuChiffrage(c);
+  if (!lecture || "error" in serie) return undefined;
+  try {
+    const relu = await lireBordereau(serie.fichier, serie.nom);
+    if (relu.lecture.fichier.empreinte !== lecture.fichier.empreinte) return undefined;
+    return {
+      ...lecture,
+      feuilles: lecture.feuilles.map((f) => {
+        const r = relu.lecture.feuilles.find((x) => x.rang === f.rang && x.nom === f.nom);
+        const { lignesDeuxPrix: _avant, ...sans } = f;
+        void _avant;
+        return r?.lignesDeuxPrix?.length ? { ...sans, lignesDeuxPrix: r.lignesDeuxPrix } : sans;
+      }),
+    };
+  } catch (e) {
+    console.error("Bordereau : relecture des lignes « Fourniture | Pose » impossible", { estimateId: c.id, classe: e instanceof Error ? e.constructor.name : typeof e });
+    return undefined;
+  }
+}
+
 /** L'aperçu d'un chiffrage, avec ce qui est déjà confirmé, et ce qui ira dans chaque case montrée (remplissage à blanc). */
 export async function apercuDuChiffrage(supabase: Client, admin: Client, estimateId: string): Promise<ApercuLu | { error: string }> {
   const c = await lireChiffrage(supabase, estimateId);
   if (!c) return { error: CHIFFRAGE_INTROUVABLE };
-  const e = etatDe(c);
+  if (c.status !== "done") return { error: "Le chiffrage n'est pas terminé." };
+  const [serie, chiffrage] = await Promise.all([serieDuChiffrage(admin, c), etatDuBordereau(admin, c)]);
+  const e = etatDe(c, await lectureAJour(c, serie));
   if ("error" in e) return { error: e.error! };
   const valable = confirmationValable(e.confirmation, e.apercu, e.lecture) ? e.confirmation : null;
   const sans = feuillesSansReponse(valable, e.apercu, e.lecture);
-  const [serie, chiffrage] = await Promise.all([serieDuChiffrage(admin, c), etatDuBordereau(admin, c)]);
   const prevision: PrevisionApercu =
     "error" in serie
       ? { raison: serie.error, feuilles: [] }
@@ -246,13 +275,28 @@ async function ecrireConfirmation(
 export async function confirmerUneFeuille(
   supabase: Client,
   estimateId: string,
-  { rang, reponse, empreinteVue, par, le = new Date().toISOString() }: { rang: number; reponse: ReponseFeuille; empreinteVue: string; par: string; le?: string },
+  {
+    rang,
+    reponse,
+    empreinteVue,
+    par,
+    le = new Date().toISOString(),
+    admin,
+  }: {
+    rang: number;
+    reponse: ReponseFeuille;
+    empreinteVue: string;
+    par: string;
+    le?: string;
+    /** Le client de service : l'aperçu est recalculé comme à l'écran (lectureAJour), sinon l'empreinte vue ne correspond pas. */
+    admin?: Client;
+  },
 ): Promise<{ error: string } | { reste: string[] }> {
   if (!Number.isInteger(rang) || (reponse !== "oui" && reponse !== "non") || typeof empreinteVue !== "string") return { error: "Réponse illisible : rechargez la page." };
   const c = await lireChiffrage(supabase, estimateId);
   if (!c) return { error: CHIFFRAGE_INTROUVABLE };
   if (await offreDeposee(supabase, c.project_id, c.company_id)) return { error: OFFRE_DEPOSEE_CHIFFRAGE };
-  const e = etatDe(c);
+  const e = etatDe(c, admin && c.status === "done" ? await lectureAJour(c, await serieDuChiffrage(admin, c)) : undefined);
   if ("error" in e) return { error: e.error! };
   if (e.apercu.empreinte !== empreinteVue) return { error: APERCU_CHANGE };
   // Seule une feuille qui peut recevoir des prix se confirme (avecReponse le dit sans rien écrire).
@@ -278,13 +322,15 @@ export async function remplirDuChiffrage(
   const c = await lireChiffrage(supabase, estimateId);
   if (!c) return { error: CHIFFRAGE_INTROUVABLE, statut: 404 };
   if (lu !== undefined && lu !== jetonLu(c)) return { error: PRIX_CHANGES, statut: 409 };
-  const e = etatDe(c);
+  if (c.status !== "done") return { error: "Le chiffrage n'est pas terminé.", statut: 409 };
+  const [serie, chiffrage] = await Promise.all([serieDuChiffrage(admin, c), etatDuBordereau(admin, c)]);
+  // La même lecture à jour que l'aperçu : une confirmation donnée sans voir une ligne « Fourniture | Pose » ne vaut pas.
+  const e = etatDe(c, await lectureAJour(c, serie));
   if ("error" in e) return { error: e.error!, statut: 409 };
   const sans = feuillesSansReponse(e.confirmation, e.apercu, e.lecture);
   if (e.apercu.remplissable && sans.length > 0) {
     return { error: `Répondez d'abord pour ${sans.length > 1 ? "les feuilles" : "la feuille"} ${sans.map((f) => `« ${f.nom} »`).join(", ")} : rien n'est rempli.`, statut: 409 };
   }
-  const [serie, chiffrage] = await Promise.all([serieDuChiffrage(admin, c), etatDuBordereau(admin, c)]);
   if ("error" in serie) return { error: serie.error, statut: 409 };
   // Toutes les feuilles ont leur réponse (vérifié plus haut) : le remplissage à blanc les suit, sans fabriquer le fichier.
   const rempli = remplirBordereau({ fichier: serie.fichier, nom: serie.nom, postes: e.postes, lecture: e.lecture, confirmation: e.confirmation, aBlanc: !fabriquer });

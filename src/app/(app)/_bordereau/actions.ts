@@ -59,7 +59,7 @@ export async function confirmerFeuille(
 ): Promise<{ error: string } | { reste: string[] }> {
   const { supabase, user } = await requireUser();
   if (!UUID_RE.test(estimateId)) return { error: "Chiffrage introuvable : rechargez la page." };
-  const r = await confirmerUneFeuille(supabase, estimateId, { rang: feuille, reponse, empreinteVue, par: user.id });
+  const r = await confirmerUneFeuille(supabase, estimateId, { rang: feuille, reponse, empreinteVue, par: user.id, admin: createAdminClient() });
   return r;
 }
 

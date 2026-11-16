@@ -500,8 +500,8 @@ test("G1 : l'ancien éditeur qui efface ou change l'e-mail d'une prise de contac
   const absent = [offre({ status: "brouillon" })];
   await enregistrerBrouillon(fauxClient(absent), ID, ouvert(absent[0], { intent: "save", status: "brouillon" }));
   assert.deepEqual([meme[0].destinataire_corrige_le, absent[0].destinataire_corrige_le], [undefined, undefined]);
-  // Une offre (son e-mail est celui de l'adjudicateur, jamais reporté le matin) : pas de marque.
+  // Point 4 : une offre aussi (même règle partout : le destinataire changé à la main ne bouge plus, « Régénérer » le garde).
   const ao = [offre({ kind: "offre", status: "brouillon" })];
-  await enregistrerBrouillon(fauxClient(ao), ID, ouvert(ao[0], { intent: "save", status: "brouillon", recipient_email: "" }));
-  assert.equal(ao[0].destinataire_corrige_le, undefined);
+  await enregistrerBrouillon(fauxClient(ao), ID, ouvert(ao[0], { intent: "save", status: "brouillon", recipient_email: "autre-ao@example.invalid" }));
+  assert.equal(typeof ao[0].destinataire_corrige_le, "string");
 });
