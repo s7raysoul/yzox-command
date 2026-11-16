@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NOUVEAU_MAX, cachesParFiltre, cleDemandee, departDepuisNote, groupesParNote, lienNouveau, noteDeDepart, positionValable, pourDe, suiteNouveau } from "./en-tete-nouveau";
+import { NOUVEAU_MAX, cachesParFiltre, cleDemandee, departDepuisNote, groupesParNote, lienNouveau, noteDeDepart, positionValable, pourDe, suiteNouveau, textePlage } from "./en-tete-nouveau";
 
 // En-tête de Nouveau (lot 13) : chaque nombre mène à sa part de la liste triée par note, et le filtre dit ce qu'il cache.
 
@@ -103,4 +103,18 @@ test("les liens de l'en-tête disent la place par la note : la position se recal
   assert.equal(departDepuisNote({ ...par, "5": 450 }, 4, null), 450);
   // Avec le filtre « 4 et 5 », les avis sans note suivent directement les notés 4.
   assert.equal(departDepuisNote(par, "sans", 4), 899);
+});
+
+test("après une clé, l'adresse porte la place du premier avis montré (affichage), jamais sans clé", () => {
+  const avec = new URL(lienNouveau({ note: null, apres: "Y2xlZGV0ZXN0", position: 501, pour: "toutes~0" }, null), "http://x");
+  assert.equal(avec.searchParams.get("p"), "501");
+  const sans = new URL(lienNouveau({ note: null, a: 50, position: 501, pour: "toutes~0" }, null), "http://x");
+  assert.equal(sans.searchParams.get("p"), null);
+});
+
+test("« Avis 501 à 550 sur 1 317 »", () => {
+  assert.equal(textePlage({ de: 501, a: 550, total: 1317 }).replace(/\s/g, " "), "Avis 501 à 550 sur 1 317");
+  assert.equal(textePlage({ de: 1317, a: 1317, total: 1317 }).replace(/\s/g, " "), "Avis 1 317 sur 1 317");
+  // La liste a bougé entre-temps : jamais « sur » un total plus petit que le dernier avis montré.
+  assert.equal(textePlage({ de: 501, a: 550, total: 520 }).replace(/\s/g, " "), "Avis 501 à 550 sur 550");
 });

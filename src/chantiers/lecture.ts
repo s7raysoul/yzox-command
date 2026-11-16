@@ -147,6 +147,27 @@ export async function lireChiffresDuJour(
   return lireChiffres(data);
 }
 
+/** Nouveau d'une entreprise : ses avis notés 5 et 4, et son total (chantiers_chiffres pour elle seule). */
+export type NouveauDUneEntreprise = { id: string; cinq: number; quatre: number; total: number; sousTrois: number };
+
+/**
+ * Nouveau entreprise par entreprise (« Carrelage : 8 à 5/5 · 291 à 4/5 ») : une lecture de chantiers_chiffres par entreprise,
+ * en parallèle (environ 230 ms chacune dans la base). Une lecture manquée laisse l'entreprise de côté (jamais un zéro inventé).
+ */
+export async function lireNouveauParEntreprise(client: Client, ids: readonly string[]): Promise<NouveauDUneEntreprise[]> {
+  const lues = await Promise.all(
+    ids.map((id) =>
+      lireChiffresDuJour(client, { entreprises: [id] })
+        .then((c) => {
+          const par = c.nouveauParNote;
+          return par ? { id, cinq: par["5"], quatre: par["4"], total: c.etapes.nouveau, sousTrois: par["0"] + par["1"] + par["2"] } : null;
+        })
+        .catch(() => null),
+    ),
+  );
+  return lues.filter((l): l is NouveauDUneEntreprise => l !== null);
+}
+
 /** Familles de la recherche générale, dans l'ordre où elle les rend. */
 export const FAMILLES = ["chantier", "architecte", "client", "lettre", "devis"] as const;
 

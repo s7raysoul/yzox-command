@@ -13,7 +13,7 @@ import {
   montantProvisoire,
   rangerAujourdhui,
 } from "@/chantiers/aujourdhui";
-import { lireAujourdhui } from "@/chantiers/lecture";
+import { lireAujourdhui, lireNouveauParEntreprise } from "@/chantiers/lecture";
 import { collectionHealth } from "@/collectors/health";
 import { getChoix, getLectureEntreprises } from "@/companies/choix-serveur";
 import { nomCourt } from "@/companies/nom-court";
@@ -48,6 +48,7 @@ import {
 } from "./_aujourdhui/cartes";
 import { CollecteArretee } from "./_aujourdhui/collecte-arretee";
 import { Nouveautes } from "./_aujourdhui/nouveautes";
+import { NouveauParEntreprise } from "./chantiers/par-entreprise";
 import { Decisions, type EntrepriseCourte } from "../_decisions/decisions";
 import { NOUVEAU_DEVIS } from "../_coque/navigation";
 
@@ -91,7 +92,7 @@ export default async function AujourdhuiPage() {
     );
   }
 
-  const [rail, sante, rappels, reglage, nombres] = await Promise.all([
+  const [rail, sante, rappels, reglage, nombres, parEntreprise] = await Promise.all([
     lireAujourdhui(supabase, choix ? [choix.id] : null).catch((error: unknown) => {
       console.error("Aujourd'hui : lecture des chantiers", error);
       return null;
@@ -108,6 +109,8 @@ export default async function AujourdhuiPage() {
       console.error("Aujourd'hui : nombres du matin", error);
       return null;
     }),
+    // « Toutes » : Nouveau entreprise par entreprise (un appui ouvre la liste de l'entreprise).
+    choix ? Promise.resolve([]) : lireNouveauParEntreprise(supabase, actives.map((e) => e.id)),
   ]);
   const collecteArretee = !reglage.active || nombres?.collecte === "arretee";
 
@@ -200,6 +203,12 @@ export default async function AujourdhuiPage() {
             <CarteARelire clients={clients} items={items} prets={prets} enAttente={c.enAttenteInfos} manques={manques} />
           </div>
           <div className="flex min-w-0 flex-col gap-3.5 lg:gap-5">
+            <NouveauParEntreprise
+              lignes={parEntreprise}
+              entreprises={entreprises.map((e) => ({ id: e.id, court: e.court, nom: e.nom ?? e.court }))}
+              href={(id) => `/chantiers?etape=nouveau&entreprise=${id}`}
+              className="px-1"
+            />
             <CarteATrier jour={jour} aTrier={c.aTrier} nouveau={c.etapes.nouveau} aDecider={c.offresADecider} lignes={aTrier} />
             <VosChantiers chiffres={c} detail={detail} />
             <AussiAFaire gestes={gestes} erreur={rappels === null} sansCoordonnees={sansCoordonnees} />

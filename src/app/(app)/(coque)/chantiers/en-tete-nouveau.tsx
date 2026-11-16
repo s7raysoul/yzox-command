@@ -20,21 +20,32 @@ export function lienNouveau(
     n = PAR_PAGE,
     pour = null,
     dn = null,
-  }: { note: number | null; a?: number; apres?: string | null; n?: number; pour?: string | null; dn?: NoteDeDepart | null },
+    position = null,
+  }: { note: number | null; a?: number; apres?: string | null; n?: number; pour?: string | null; dn?: NoteDeDepart | null; position?: number | null },
   entreprise: string | null,
 ) {
   const p = new URLSearchParams({ etape: "nouveau" });
   if (note) p.set("note", String(note));
   // Une clé de place (suite_cle) prime sur une position chiffrée : les deux ne vont pas ensemble. Une note de départ (dn) est
   // une place dite par la note : le serveur la change en position au moment de la lecture.
-  if (apres) p.set("apres", apres);
-  else if (dn !== null) p.set("dn", String(dn));
+  if (apres) {
+    p.set("apres", apres);
+    // Après une clé, la place du premier avis montré (« Avis 501 à 550 sur 1 317 ») : un repère d'affichage, rien de plus.
+    if (position && position > 0) p.set("p", String(position));
+  } else if (dn !== null) p.set("dn", String(dn));
   else if (a > 0) p.set("a", String(a));
   if (n > PAR_PAGE) p.set("n", String(n));
   // Une position (a, n, apres) ne vaut que pour la liste où elle a été prise : l'adresse dit laquelle (pourDe).
   if (pour && (apres || a > 0 || n > PAR_PAGE)) p.set("pour", pour);
   if (entreprise) p.set("entreprise", entreprise);
   return `/chantiers?${p.toString()}`;
+}
+
+/** « Avis 501 à 550 sur 1 317 » ; un seul avis : « Avis 501 sur 1 317 ». */
+export function textePlage({ de, a, total }: { de: number; a: number; total: number }) {
+  const nb = (x: number) => x.toLocaleString("fr-FR");
+  const fin = Math.max(a, de);
+  return fin > de ? `Avis ${nb(de)} à ${nb(fin)} sur ${nb(Math.max(total, fin))}` : `Avis ${nb(de)} sur ${nb(Math.max(total, de))}`;
 }
 
 /** Où commencer Nouveau, dit par la note : aux notés 4, 3, à ceux « en dessous » (2), ou aux avis pas encore notés. */
@@ -138,12 +149,15 @@ export function EnTeteNouveau({
   entreprise,
   choisie,
   reprise = false,
+  plage = null,
 }: {
   chiffres: ChiffresDuJour;
   noteMin: 3 | 4 | null;
   depart: number;
   /** La liste reprend après une clé de place (« Voir la suite » au-delà de 500) : sa position n'est pas un nombre. */
   reprise?: boolean;
+  /** Les avis montrés, dans la liste entière : « Avis 501 à 550 sur 1 317 » (null : la place n'est pas connue). */
+  plage?: { de: number; a: number; total: number } | null;
   entreprise: string | null;
   /** L'entreprise affichée (null : toutes) : « Écarter les avis notés 2 ou moins… » ne vaut que pour une entreprise. */
   choisie: EntrepriseDuGeste | null;
@@ -222,8 +236,9 @@ export function EnTeteNouveau({
         </p>
       )}
       {(depart > 0 || reprise) && (
-        <p className="flex flex-wrap items-center gap-x-3 text-courant text-encre-2">
-          <span>{reprise ? "Début de la liste replié" : `La liste commence au ${depart + 1}e avis`}</span>
+        // id : l'écran s'y pose après un « Voir la suite » qui replie le début (useArriveeApresRepli) ; on lit d'abord où l'on est.
+        <p id="nouveau-plage" className="flex scroll-mt-3 flex-wrap items-center gap-x-3 text-courant text-encre-2">
+          <span>{plage ? <b className="font-bold text-encre">{textePlage(plage)}</b> : reprise ? "Début de la liste replié" : `La liste commence au ${depart + 1}e avis`}</span>
           <Link href={lienNouveau({ note: noteMin }, entreprise)} className="inline-flex min-h-12 items-center font-bold text-action-texte underline-offset-4 hover:underline">
             Revenir au début
           </Link>

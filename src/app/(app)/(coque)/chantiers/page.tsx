@@ -16,7 +16,7 @@ import {
   VIDE_ETAPE,
   type AutreListe,
 } from "@/chantiers/chantiers";
-import { lireChiffresDuJour, lireJusqua, lireListe, lirePage, type PageChantiers } from "@/chantiers/lecture";
+import { lireChiffresDuJour, lireJusqua, lireListe, lireNouveauParEntreprise, lirePage, type PageChantiers } from "@/chantiers/lecture";
 import { ETAPES, type ChiffresDuJour, type Etape, type LigneChantier, type Liste } from "@/chantiers/rail";
 
 /** Les étapes après Nouveau, lues chacune à part, sans les nombres du jour. */
@@ -40,6 +40,7 @@ import { bilanReprise, repriseDe, type Reprise } from "../../_decisions/reprise"
 import { lireLignesReprise } from "../../_decisions/reprise-lecture";
 import { LignesADecider } from "../_aujourdhui/a-trier";
 import { EcartsEnBloc } from "./ecarter-sous-note";
+import { NouveauParEntreprise } from "./par-entreprise";
 import { lireEcartsEnBloc, type EcartEnBloc } from "@/triage/sous-note";
 import { AutresListesTelephone, ColonneNouveau, LignesAutres, LignesSuivies, ListeNouveau, NombreEtape, RailChantiers, type SuiteNouveau } from "./listes";
 import { cleDemandee, departDepuisNote, EnTeteNouveau, lienNouveau as lienNouveauBrut, noteDeDepart, NOUVEAU_MAX, positionValable, pourDe, suiteNouveau as suiteNouveau_ } from "./en-tete-nouveau";
@@ -53,6 +54,8 @@ const N_MAX = 2500;
 type Recherche = {
   /** Clé de place (suite_cle) après laquelle Nouveau reprend. */
   apres?: string | string[];
+  /** Après une clé : la place du premier avis montré (« Avis 501 à 550 »), affichage seulement. */
+  p?: string | string[];
   /** Pour quelle liste vaut la position de l'adresse (pourDe). */
   pour?: string | string[];
   /** Où commencer Nouveau, dit par la note (« 443 notés 4 » touché) : 4, 3, 2 (en dessous) ou « sans ». */
@@ -142,6 +145,8 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   // Après une clé de place (« Voir la suite » au-delà de 500 avis) : elle prime sur la position chiffrée.
   const apresCle = cleDemandee(un(recherche.apres));
   const departLu = apresCle ? 0 : departDemande(un(recherche.a));
+  // Après une clé : la place du premier avis montré, portée par l'adresse (affichage seulement).
+  const positionCle = apresCle ? departDemande(un(recherche.p)) || null : null;
   // Une position de Nouveau (a, n, apres) prise dans une autre liste (autre entreprise, autre filtre : pastille touchée,
   // ?entreprise= changé) ne vaut rien ici : Nouveau repart du début, sans elle.
   const pour = pourDe(idChoisi, noteMin);
@@ -160,6 +165,8 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   // Lot 13 : une lecture par liste, en parallèle, au lieu de tout le rail. Nouveau : ses 50 premiers avis (trié par note,
   // filtre et position de l'adresse) avec les nombres du jour ; Gardé à Signé sans les nombres (la base ne relit pas Nouveau).
   // Avec un filtre, les nombres sans filtre en plus (« 418 avis sous la note 3 ne sont pas affichés »).
+  // « Toutes » : Nouveau entreprise par entreprise (une lecture des nombres par entreprise, en parallèle de la page).
+  const parEntreprisePromesse = !idChoisi && surNouveau ? lireNouveauParEntreprise(supabase, actives.map((e) => e.id)) : Promise.resolve([]);
   const lirePageEtapes = async (): Promise<{ page: PageChantiers; sansFiltre: ChiffresDuJour | null; nouveauSuite?: boolean; nouveauSuiteCle?: string | null }> => {
     const [nouveau, sansFiltre, ...suivantes] = await Promise.all([
       lirePage(supabase, { entreprises: entreprisesLues, liste: "nouveau", limite: Math.min(n, NOUVEAU_MAX), apres: depart, apresCle, noteMin }),
@@ -185,6 +192,7 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   // (« Les chantiers n'ont pas pu être lus »), jamais masquée par un retour au début.
   if ("echec" in luBrut && luBrut.cleRefusee && !autre) redirect(lienNouveauBrut({ note: noteMin }, lien));
   const lu = "echec" in luBrut ? null : luBrut;
+  const parEntreprise = await parEntreprisePromesse;
   const page: PageChantiers | null = lu?.page ?? null;
   if (!page) {
     return (
@@ -258,13 +266,18 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
   const resteNouveau = autre ? 0 : apresCle ? (suiteLue.suite ? null : 0) : Math.max(0, c.etapes.nouveau - depart - nouveauLu.length);
   // La page suivante : par la clé de place de la dernière ligne lue (suite par clé), jamais par un compte d'avis décidés.
   const suivante = suiteNouveau_({ a: depart, apres: apresCle, n, lues: nouveauLu.length, suiteCle: suiteLue.cle });
+  // La place du premier avis montré (1 pour le début) : connue par la position, ou par l'adresse après une clé.
+  const debutNouveau = apresCle ? positionCle : depart + 1;
+  const nouvelleCle = Boolean(suivante.apres) && suivante.apres !== apresCle;
+  const positionSuivante = nouvelleCle ? (debutNouveau !== null ? debutNouveau + nouveauLu.length : null) : positionCle;
+  const plage = !autre && nouveauLu.length > 0 && debutNouveau !== null && (apresCle || depart > 0) ? { de: debutNouveau, a: debutNouveau + nouveauLu.length - 1, total: c.etapes.nouveau } : null;
   const suiteNouveau: SuiteNouveau =
     resteNouveau === null || resteNouveau > 0
       ? {
-          href: lienNouveauBrut({ note: noteMin, pour, ...suivante }, lien),
+          href: lienNouveauBrut({ note: noteMin, pour, ...suivante, position: positionSuivante }, lien),
           reste: resteNouveau,
           // Au-delà de 500 lignes, la suite repart d'une nouvelle clé : le début de la liste se replie (et se dit).
-          repli: Boolean(suivante.apres) && suivante.apres !== apresCle,
+          repli: nouvelleCle,
         }
       : null;
 
@@ -314,12 +327,21 @@ export default async function ChantiersPage({ searchParams }: { searchParams: Pr
         {/* « Délai manqué » en évidence seulement sur Nouveau et Gardé, là où un chantier peut laisser filer son délai. */}
         <AutresListes autres={autres} choisie={autre} entreprise={lien} montrerManque={!autre && (etape === "nouveau" || etape === "garde")} />
 
+        {parEntreprise.length > 1 && (
+          <NouveauParEntreprise
+            lignes={parEntreprise}
+            entreprises={entreprises.map((e) => ({ id: e.id, court: e.court, nom: e.nom ?? e.court }))}
+            href={(id) => lienNouveauBrut({ note: null }, id)}
+            className="px-1 lg:max-w-[760px] lg:px-0 xl:max-w-none"
+          />
+        )}
         {!autre && (etape === "nouveau" || !etapeDemandee) && (
           <EnTeteNouveau
             chiffres={lu?.sansFiltre ?? c}
             noteMin={noteMin}
             depart={depart}
             reprise={Boolean(apresCle)}
+            plage={plage}
             entreprise={lien}
             choisie={(() => {
               const e = idChoisi ? entreprises.find((x) => x.id === idChoisi) : undefined;

@@ -2,6 +2,7 @@
 
 import { ChevronRight, RotateCcw } from "lucide-react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { actionGarde, aRendre, bannieresGarde, echeanceLigne, etatContacte, besoinFiche, etatDevis, lienChantier, lignesDevis, nomDevis, nomLigne, RAISONS_ECART, type AutreListe } from "@/chantiers/chantiers";
 import { texteEnvoi } from "@/offers/texte-envoi";
@@ -253,14 +254,18 @@ function poserRepli() {
  * nouveaux avis, en haut de l'écran, au lieu d'un saut de position. Le retour par l'historique n'est pas touché.
  */
 function useArriveeApresRepli(id: string) {
+  // La liste ne se remonte pas d'une page à l'autre : l'effet suit la clé de l'adresse (chaque repli en donne une nouvelle).
+  const cle = useSearchParams().get("apres");
   useEffect(() => {
     let arrive = false;
     try {
       arrive = sessionStorage.getItem(CLE_REPLI) === "1";
       sessionStorage.removeItem(CLE_REPLI);
     } catch {}
-    if (arrive) document.getElementById(id)?.scrollIntoView({ block: "start" });
-  }, [id]);
+    if (!arrive) return;
+    // Sur « Avis 501 à 550 sur 1 317 », juste au-dessus du premier nouvel avis ; sinon sur la carte.
+    (document.getElementById("nouveau-plage") ?? document.getElementById(id))?.scrollIntoView({ block: "start" });
+  }, [id, cle]);
 }
 
 /** « Voir la suite (50 de plus sur 1 267) » ; sans nombre connu, « Voir la suite (50 de plus) ». */
