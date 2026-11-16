@@ -14,6 +14,7 @@ import { useJob } from "../../use-job";
 const MAX_BYTES = 20 * 1024 * 1024;
 const TYPES: Record<string, string> = {
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  xlsm: "application/vnd.ms-excel.sheet.macroEnabled.12",
   csv: "text/csv",
 };
 
@@ -45,7 +46,7 @@ export function EstimateUpload({ projectId, companies, selectedId }: { projectId
     if (!TYPES[extension]) {
       setFile(null);
       return setUploadError(
-        extension === "xls" ? "Ancien format Excel (.xls) : enregistrez le fichier au format .xlsx." : "Format non accepté : Excel (.xlsx) ou CSV.",
+        extension === "xls" ? "Ancien format Excel (.xls) : enregistrez le fichier au format .xlsx." : "Format non accepté : Excel (.xlsx, .xlsm) ou CSV.",
       );
     }
     if (next.size > MAX_BYTES) {
@@ -99,7 +100,7 @@ export function EstimateUpload({ projectId, companies, selectedId }: { projectId
             <input
               ref={input}
               type="file"
-              accept=".xlsx,.csv"
+              accept=".xlsx,.xlsm,.csv"
               disabled={busy}
               onChange={(e) => choose(e.target.files?.[0] ?? null)}
               className={fileClass}
@@ -124,7 +125,7 @@ export function EstimateUpload({ projectId, companies, selectedId }: { projectId
       ) : (
         <>
           <p className="text-small text-muted">
-            Excel (.xlsx) ou CSV, 20 Mo au maximum, avec les colonnes « Désignation » et « Quantité » (et si possible « Position » et « Unité »).
+            Excel (.xlsx, .xlsm) ou CSV, 20 Mo au maximum, avec les colonnes « Désignation » et « Quantité » (et si possible « Position » et « Unité »).
             Fichiers CAN/SIA 451 (.01S…) non pris en charge : exportez en Excel. Le fichier est supprimé dès qu&apos;il a été lu.
           </p>
           <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">

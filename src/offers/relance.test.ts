@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { addDays } from "@/documents/status";
-import { bornesRelance, finDeFenetre, jourDeLaSemaine, relanceChoisie, relanceProposee } from "./relance";
+import { bornesRelance, dateEncorePrevue, finDeFenetre, jourDeLaSemaine, relanceChoisie, relanceDetaillee, relanceProposee } from "./relance";
 
 // La relance avec une vraie date (lot 4) : dix jours, trois de plus pour la poste, la veille de la fin de l'enquête si elle
 // tombe avant ; jamais avant demain ; une date choisie de demain à six mois.
@@ -17,8 +17,10 @@ test("la date proposée : dix jours par e-mail, treize par la poste, la veille d
   // Fin d'enquête le jeudi 20 : la veille, le mercredi 19, avant les dix jours.
   assert.equal(relanceProposee("app", enquete("2026-11-20"), AUJ), "2026-11-19");
   assert.equal(relanceProposee("courrier", enquete("2026-11-20"), AUJ), "2026-11-19");
-  // Fin d'enquête demain : la veille serait aujourd'hui, donc dix jours (jamais avant demain).
-  assert.equal(relanceProposee("app", enquete("2026-11-17"), AUJ), "2026-11-26");
+  // Fin d'enquête demain : la veille serait aujourd'hui ; aucun jour ouvrable avant la fin, donc demain, le dernier jour utile.
+  assert.equal(relanceProposee("app", enquete("2026-11-17"), AUJ), "2026-11-17");
+  // Fin d'enquête passée (aujourd'hui) : dix jours.
+  assert.equal(relanceProposee("app", enquete("2026-11-16"), AUJ), "2026-11-26");
   // Appel d'offres : le jour du délai d'offre à Zurich.
   const ao = { kind: "appel_offres", offer_deadline: "2026-11-20T11:00:00Z", inquiry_end: null };
   assert.equal(finDeFenetre(ao), "2026-11-20");
@@ -49,8 +51,17 @@ test("jamais un samedi ni un dimanche : au vendredi d'avant quand la fin la born
   assert.equal(relanceProposee("app", { kind: "appel_offres", offer_deadline: "2026-11-23T10:00:00Z", inquiry_end: null }, AUJ), "2026-11-20");
   // Délai juste après minuit à Zurich (23 h UTC la veille) : le jour du délai est bien le lundi 23 à Zurich.
   assert.equal(relanceProposee("app", { kind: "appel_offres", offer_deadline: "2026-11-22T23:30:00Z", inquiry_end: null }, AUJ), "2026-11-20");
-  // Jamais avant demain : vendredi 20, fin le lundi 23 → la veille dimanche, le vendredi serait aujourd'hui : demain samedi → lundi 23.
-  assert.equal(relanceProposee("app", enquete("2026-11-23"), "2026-11-20"), "2026-11-23");
+  // Plus aucun jour ouvrable avant la fin : demain, même un samedi (vendredi 20, fin le lundi 23 ou le dimanche 22 → samedi 21).
+  assert.deepEqual(relanceDetaillee("app", enquete("2026-11-23"), "2026-11-20"), { date: "2026-11-21", finLe: "2026-11-23" });
+  assert.deepEqual(relanceDetaillee("app", enquete("2026-11-22"), "2026-11-20"), { date: "2026-11-21", finLe: "2026-11-22" });
+  assert.deepEqual(relanceDetaillee("courrier", enquete("2026-11-21"), "2026-11-20"), { date: "2026-11-21", finLe: "2026-11-21" });
+  // Samedi 21, fin le lundi 23 : dimanche 22.
+  assert.deepEqual(relanceDetaillee("app", enquete("2026-11-23"), "2026-11-21"), { date: "2026-11-22", finLe: "2026-11-23" });
+  // La fin borne la date : l'écran peut dire « l'enquête se termine le … » ; sans fin qui décide, rien.
+  assert.deepEqual(relanceDetaillee("app", enquete("2026-11-23"), AUJ), { date: "2026-11-20", finLe: "2026-11-23" });
+  assert.deepEqual(relanceDetaillee("app", enquete(null), AUJ), { date: "2026-11-26", finLe: null });
+  // Jours fériés ignorés (dit au patron) : enquête finie le samedi 26 décembre, relance le vendredi 25.
+  assert.equal(relanceProposee("app", enquete("2026-12-26"), "2026-12-15"), "2026-12-25");
   // Envoi le vendredi 20, fin lointaine : dix jours → lundi 30, un jour de semaine, inchangé.
   assert.equal(relanceProposee("app", enquete(null), "2026-11-20"), "2026-11-30");
   // Une date choisie à la main reste libre, même un samedi.
@@ -60,10 +71,40 @@ test("jamais un samedi ni un dimanche : au vendredi d'avant quand la fin la born
     const auj = addDays(AUJ, i);
     for (const fin of [null, addDays(auj, 1), addDays(auj, 2), addDays(auj, 3), addDays(auj, 6), addDays(auj, 9)]) {
       for (const via of ["app", "courrier", "telephone"] as const) {
-        const d = relanceProposee(via, enquete(fin), auj);
-        assert.ok(![0, 6].includes(jourDeLaSemaine(d)), `${via} ${auj} ${fin} → ${d}`);
+        const { date: d, finLe } = relanceDetaillee(via, enquete(fin), auj);
+        // Un week-end seulement quand c'est demain et que la fin ne laisse aucun jour ouvrable avant elle.
+        if ([0, 6].includes(jourDeLaSemaine(d))) assert.ok(d === addDays(auj, 1) && finLe !== null, `${via} ${auj} ${fin} → ${d}`);
         assert.ok(d > auj, `${via} ${auj} ${fin} → ${d}`);
+        if (fin && fin > auj) assert.ok(d <= fin, `jamais après la fin : ${via} ${auj} ${fin} → ${d}`);
       }
     }
   }
+});
+
+test("une date déjà prévue ne compte que si elle est à partir de demain", () => {
+  assert.equal(dateEncorePrevue("2026-11-17", AUJ), "2026-11-17");
+  assert.equal(dateEncorePrevue("2026-11-16", AUJ), null);
+  assert.equal(dateEncorePrevue("2026-11-01", AUJ), null);
+  assert.equal(dateEncorePrevue(null, AUJ), null);
+});
+
+test("balayage du relecteur : jamais avant demain, jamais après la fin, jamais le jour de la fin quand il reste un jour avant", () => {
+  // Le cas signalé : envoi le mercredi 11 novembre, fin le lundi 23 : les dix jours tombent le samedi 21 → vendredi 20.
+  assert.deepEqual(relanceDetaillee("app", enquete("2026-11-23"), "2026-11-11"), { date: "2026-11-20", finLe: "2026-11-23" });
+  const problemes: string[] = [];
+  for (let a = 0; a < 60; a++) {
+    const auj = addDays("2026-11-01", a);
+    const demain = addDays(auj, 1);
+    for (let f = -3; f < 20; f++) {
+      const fin = addDays(auj, f);
+      for (const via of ["app", "courrier", "telephone"] as const) {
+        const { date, finLe } = relanceDetaillee(via, enquete(fin), auj);
+        if (date < demain) problemes.push(`${via} ${auj} ${fin} → ${date} avant demain`);
+        if (fin >= demain && date > fin) problemes.push(`${via} ${auj} ${fin} → ${date} après la fin`);
+        if (fin > demain && date === fin) problemes.push(`${via} ${auj} ${fin} → ${date} le jour de la fin`);
+        if (finLe && finLe !== fin) problemes.push(`${via} ${auj} ${fin} → finLe ${finLe}`);
+      }
+    }
+  }
+  assert.deepEqual(problemes, []);
 });

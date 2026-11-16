@@ -8,9 +8,13 @@ import type { SaisieCarte } from "@/companies/carte";
 import { lireReprisDeLaCarte, reporterCarteDansLettres, texteRepris, type Repris, type TraceReprise } from "@/offers/carte-lettres";
 import { noterAppel, type ResultatAppel } from "@/offers/appel";
 import { noterPostee } from "@/offers/courrier";
-import { noterOuverteMessagerie } from "@/offers/messagerie";
+import { lienDeMessagerie, noterOuverteMessagerie } from "@/offers/messagerie";
+import { envoyerRelanceDeLaLettre, relanceDeLaLettre, type EtatRelance } from "@/offers/relancer";
+import { companiesWithMail } from "@/mail/send";
+import { empreinteLettre } from "@/offers/empreinte";
+import type { EtatLu } from "@/offers/etat-lu";
 import { corrigerDestinataire, type SaisieDestinataire } from "@/offers/destinataire";
-import { bornesRelance, relanceProposee } from "@/offers/relance";
+import { bornesRelance, dateEncorePrevue, relanceDetaillee } from "@/offers/relance";
 
 // Les actions serveur du lot 4 (la lettre et l'offre), appelées par les écrans du designer. Chacune vérifie la session et ses
 // paramètres, appelle un module sans Next (testé avec un faux client), puis revalide. Rien n'est envoyé à un tiers ici.
@@ -21,18 +25,18 @@ function revaliderLettres() {
 
 /**
  * La carte de l'entreprise : enregistre les champs reçus (raison sociale, adresse, « NPA localité », téléphone, e-mail,
- * signataire et sa fonction ; absents : inchangés ; vides : effacés), en option les mêmes signataire, fonction et téléphone pour
- * toutes les entreprises actives, puis les reporte dans les lettres en préparation. Rend ce qui manque encore par entreprise ;
+ * signataire et sa fonction ; absents : inchangés ; vides : effacés), pour cette entreprise seule (chaque entreprise a sa
+ * propre carte), puis les reporte dans ses lettres en préparation. Rend ce qui manque encore par entreprise ;
  * avec lettreOuverte, aussi ce qui vient d'être repris dans cette lettre (reprisDansLaLettre) et toute sa trace.
  */
 export async function enregistrerCarteEntreprise(
   companyId: string,
   saisie: SaisieCarte,
-  options?: { memePourToutes?: boolean; /** La lettre ouverte à l'écran : rend aussi reprisDansLaLettre et traceDeLaLettre. */ lettreOuverte?: string },
+  options?: { /** La lettre ouverte à l'écran : rend aussi reprisDansLaLettre et traceDeLaLettre. */ lettreOuverte?: string },
 ): Promise<CarteEnregistree> {
   const { supabase } = await requireUser();
   const lettreOuverte = typeof options?.lettreOuverte === "string" && UUID_RE.test(options.lettreOuverte) ? options.lettreOuverte : undefined;
-  const r = await enregistrerCarte(supabase, companyId, saisie, { memePourToutes: options?.memePourToutes === true, lettreOuverte });
+  const r = await enregistrerCarte(supabase, companyId, saisie, { lettreOuverte });
   if (!r.error) revaliderLettres();
   return r;
 }
@@ -79,8 +83,8 @@ export async function lireReprisDeLaLettre(draftId: string): Promise<{ trace: Tr
 /**
  * « J'ai appelé » (lettre par téléphone) : resultat « repondu », « messagerie », « pas_joint » (personne n'a répondu),
  * « rappeler » (avec date AAAA-MM-JJ, de demain à six mois) ou « pas_interesse ». La lettre sort de « à faire », le suivi et la
- * prochaine action suivent. Avec la migration 20261116140000 (PAS_JOINT_DANS_LA_BASE), « messagerie » et « pas_joint » ne la
- * notent plus partie : elle reste à faire, le rappel sort dans « À relancer ».
+ * prochaine action suivent. « messagerie » et « pas_joint » ne la notent pas partie : elle reste à faire, le rappel sort dans
+ * « À relancer » (migration 20261116140000 ; une base sans elle refuse la valeur, et l'ancienne règle vaut alors).
  */
 export async function noterAppelLettre(draftId: string, resultat: ResultatAppel, date?: string | null): Promise<{ error?: string; message?: string }> {
   if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable." };
@@ -95,15 +99,20 @@ export async function noterAppelLettre(draftId: string, resultat: ResultatAppel,
  * l'application ou la messagerie, poste, téléphone), et les bornes d'une date choisie (de demain à six mois). La date choisie
  * se passe ensuite à l'envoi (sendDraftFromList, markDraftSent, noterPosteeLettre).
  */
-export async function relanceProposeePour(draftId: string): Promise<{ date: string; min: string; max: string; dejaPrevue?: boolean } | { error: string }> {
+export async function relanceProposeePour(
+  draftId: string,
+): Promise<{ date: string; min: string; max: string; dejaPrevue?: boolean; /** « L'enquête se termine le … » : la fin qui décide la date. */ finLe?: string | null } | { error: string }> {
   if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable." };
   const { supabase } = await requireUser();
   const { data, error } = await supabase.from("offer_drafts").select("channel, next_action_on, projects(kind, offer_deadline, inquiry_end)").eq("id", draftId).maybeSingle();
   if (error || !data) return { error: "Lettre introuvable." };
-  // Une date déjà prévue reste à l'envoi si aucune autre n'est choisie (recordSent, noterPostee) : c'est elle qui est proposée.
-  if (data.next_action_on) return { date: data.next_action_on, ...bornesRelance(), dejaPrevue: true };
+  // Une date déjà prévue, à partir de demain, reste à l'envoi si aucune autre n'est choisie (recordSent, noterPostee) : c'est
+  // elle qui est proposée. Passée, elle ne compte plus.
+  const prevue = dateEncorePrevue(data.next_action_on);
+  if (prevue) return { date: prevue, ...bornesRelance(), dejaPrevue: true };
   const via = data.channel === "courrier" ? "courrier" : data.channel === "telephone" ? "telephone" : "app";
-  return { date: relanceProposee(via, data.projects), ...bornesRelance() };
+  const { date, finLe } = relanceDetaillee(via, data.projects);
+  return { date, ...bornesRelance(), finLe };
 }
 
 /** « Oui, postée » d'une lettre par la poste, avec la date de relance choisie (absente : la date proposée). */
@@ -119,8 +128,10 @@ export async function noterPosteeLettre(draftId: string, relance?: string | null
  * Corrige le destinataire d'une lettre en préparation : nom, adresse (finissant par « NPA localité »), téléphone, e-mail
  * (absents : inchangés ; vides : effacés) et canal (« email », « courrier », « telephone ») quand les coordonnées le permettent.
  * Une lettre au courrier à poster en sort ; une lettre partie est refusée. Aucune valeur saisie dans un journal ni un message.
+ * civilite : « monsieur », « madame », ou vide (un nom corrigé sans civilité l'efface). formule : la formule d'appel de la
+ * lettre imprimée après correction (« Monsieur Dupont, » ou « Madame, Monsieur, »), à montrer avant l'impression.
  */
-export async function corrigerDestinataireLettre(draftId: string, saisie: SaisieDestinataire): Promise<{ error?: string; message?: string }> {
+export async function corrigerDestinataireLettre(draftId: string, saisie: SaisieDestinataire): Promise<{ error?: string; message?: string; formule?: string }> {
   if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable." };
   const { supabase } = await requireUser();
   const r = await corrigerDestinataire(supabase, draftId, saisie);
@@ -138,4 +149,50 @@ export async function noterOuverteDansLaMessagerie(draftId: string, ouverte = tr
   const r = await noterOuverteMessagerie(supabase, draftId, ouverte !== false);
   if (!r.error) revaliderLettres();
   return { error: r.error, ouverteLe: r.ouverteLe };
+}
+
+/**
+ * Le lien « Ouvrir dans ma messagerie » d'une lettre par e-mail (ou des questions d'une offre), fabriqué côté serveur : refusé
+ * avec la raison quand la lettre ne peut pas partir, ou quand un crochet reste dans ce qui partirait (« Il reste un passage
+ * entre crochets… »). copyText : le texte à coller quand le lien ne porte que l'objet. Appeler ensuite
+ * noterOuverteDansLaMessagerie au toucher du lien.
+ */
+export async function lienDeMessagerieLettre(draftId: string): Promise<{ href: string; copyText: string | null } | { error: string }> {
+  if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable." };
+  const { supabase } = await requireUser();
+  return lienDeMessagerie(supabase, draftId);
+}
+
+/**
+ * La relance d'une lettre partie, pour l'écran de la lettre. Sans geste : la relance proposée (son objet, son texte, son
+ * destinataire, la date de relance de la lettre), si elle peut partir par e-mail (jamais pour une lettre par la poste ou par
+ * téléphone), et, quand l'envoi n'est pas réglé, le lien pour l'ouvrir dans la messagerie (puis markFollowUpSent). Avec le
+ * geste confirmé { envoyer: followUpId } : elle part par le chemin existant des relances (src/followups/send.ts).
+ */
+export async function relancerLettre(draftId: string, geste?: { envoyer: string }): Promise<EtatRelance | { error?: string; message?: string }> {
+  if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable." };
+  const { supabase } = await requireUser();
+  if (geste) {
+    if (typeof geste.envoyer !== "string" || !UUID_RE.test(geste.envoyer)) return { error: "Relance introuvable." };
+    const r = await envoyerRelanceDeLaLettre(supabase, draftId, geste.envoyer);
+    if (!r.error) revaliderLettres();
+    return r;
+  }
+  const regles = await companiesWithMail();
+  return relanceDeLaLettre(supabase, draftId, (id) => regles.has(id));
+}
+
+/**
+ * L'état lu d'une lettre, pour « Corriger le texte » : statut, date d'envoi et empreinte (texte, destinataire, façon de partir).
+ * À renvoyer tel quel à saveDraft (projets/[id]/offre/actions.ts) dans les champs statut_lu, envoye_le et contenu_lu, avec
+ * intent « save » et seulement les textes corrigés ; sans status ni recipient_email, ils ne changent pas. Une lettre complétée
+ * ou corrigée ailleurs entre-temps est refusée (« La lettre a changé entre-temps… ») ; l'état rendu par saveDraft (lu) sert
+ * au prochain enregistrement.
+ */
+export async function lireEtatDeLaLettre(draftId: string): Promise<EtatLu | { error: string }> {
+  if (typeof draftId !== "string" || !UUID_RE.test(draftId)) return { error: "Lettre introuvable." };
+  const { supabase } = await requireUser();
+  const { data } = await supabase.from("offer_drafts").select("status, sent_at, content, recipient_email, channel").eq("id", draftId).maybeSingle();
+  if (!data) return { error: "Lettre introuvable." };
+  return { statut: data.status, envoyeLe: data.sent_at, empreinte: empreinteLettre(data) };
 }

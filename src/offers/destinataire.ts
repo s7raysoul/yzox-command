@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { formuleDAppel } from "@/contacts/mise-en-page";
 import { postalLines } from "@/contacts/resolve";
 import type { Database, TablesUpdate } from "@/lib/database.types";
 import { isEmail } from "@/lib/validation";
@@ -14,12 +15,21 @@ type Client = SupabaseClient<Database>;
 export type CanalLettre = "email" | "courrier" | "telephone";
 const CANAUX: readonly CanalLettre[] = ["email", "courrier", "telephone"];
 
-export type SaisieDestinataire = { nom?: unknown; adresse?: unknown; telephone?: unknown; email?: unknown; canal?: unknown };
+export type SaisieDestinataire = { nom?: unknown; adresse?: unknown; telephone?: unknown; email?: unknown; canal?: unknown; /** « monsieur », « madame », ou vide : on ne sait pas. */ civilite?: unknown };
+
+const CIVILITES = ["monsieur", "madame"] as const;
 
 const MAX = 200;
 const TELEPHONE_RE = /^\+?[\d\s./()-]{6,25}$/;
 
-type Actuel = { channel: string | null; recipient_name: string | null; recipient_address: string | null; recipient_phone: string | null; recipient_email: string | null };
+type Actuel = {
+  channel: string | null;
+  recipient_name: string | null;
+  recipient_address: string | null;
+  recipient_phone: string | null;
+  recipient_email: string | null;
+  recipient_civilite?: string | null;
+};
 
 /**
  * Valide une correction (module pur) : seuls les champs présents changent ; vide → effacé ; l'adresse doit finir par « NPA
@@ -57,6 +67,14 @@ export function validerDestinataire(saisie: SaisieDestinataire, actuel: Actuel):
     if (email !== null && !isEmail(email as string)) return { error: "L'adresse e-mail du destinataire n'est pas valide." };
     colonnes.recipient_email = email as string | null;
   }
+  // La civilité : « monsieur », « madame », ou vide (effacée). Un nom corrigé sans civilité l'efface : elle valait pour l'ancien.
+  if (saisie.civilite !== undefined) {
+    const c = saisie.civilite === null ? "" : typeof saisie.civilite === "string" ? saisie.civilite.trim().toLowerCase() : null;
+    if (c === null || (c !== "" && !(CIVILITES as readonly string[]).includes(c))) return { error: "Civilité : « Monsieur », « Madame », ou rien." };
+    colonnes.recipient_civilite = c === "" ? null : c;
+  } else if (nom !== undefined && (nom ?? null) !== (actuel.recipient_name ?? null) && actuel.recipient_civilite) {
+    colonnes.recipient_civilite = null;
+  }
   const canal = saisie.canal === undefined ? (actuel.channel as CanalLettre | null) : saisie.canal;
   if (canal !== null && (typeof canal !== "string" || !CANAUX.includes(canal as CanalLettre))) return { error: "Façon de partir inconnue." };
   if (saisie.canal !== undefined) colonnes.channel = canal as CanalLettre | null;
@@ -80,11 +98,15 @@ export function validerDestinataire(saisie: SaisieDestinataire, actuel: Actuel):
  * nouveau « brouillon » : elle se remet au courrier une fois relue), comme toute lettre dont la façon de partir change. Une offre ne change que son adresse e-mail (ses questions
  * partent par e-mail). L'écriture ne prend que si la lettre est encore telle qu'elle a été lue.
  */
-export async function corrigerDestinataire(supabase: Client, draftId: string, saisie: SaisieDestinataire): Promise<{ error?: string; message?: string }> {
+export async function corrigerDestinataire(
+  supabase: Client,
+  draftId: string,
+  saisie: SaisieDestinataire,
+): Promise<{ error?: string; message?: string; /** La formule d'appel de la lettre imprimée après correction : « Monsieur Dupont, » ou « Madame, Monsieur, ». */ formule?: string }> {
   if (!saisie || typeof saisie !== "object" || Array.isArray(saisie)) return { error: "Rien à corriger." };
   const { data: d, error } = await supabase
     .from("offer_drafts")
-    .select("id, kind, status, channel, sent_at, send_error, updated_at, recipient_name, recipient_address, recipient_phone, recipient_email")
+    .select("id, kind, status, channel, sent_at, send_error, updated_at, recipient_name, recipient_address, recipient_phone, recipient_email, recipient_civilite, projects(commune)")
     .eq("id", draftId)
     .maybeSingle();
   if (error) return { error: "Lecture de la lettre impossible : réessayez." };
@@ -94,15 +116,25 @@ export async function corrigerDestinataire(supabase: Client, draftId: string, sa
   if (d.kind === "offre" && Object.keys(saisie).some((k) => k !== "email")) return { error: "Pour une offre, seule l'adresse e-mail de l'adjudicateur se corrige." };
   const lu = validerDestinataire(saisie, d);
   if ("error" in lu) return { error: lu.error };
-  if (Object.keys(lu.colonnes).length === 0) return { message: "Rien n'a changé." };
+  const commune = (d.projects as { commune?: string | null } | null)?.commune;
+  const formuleApres = () => {
+    const nom = "recipient_name" in lu.colonnes ? lu.colonnes.recipient_name : d.recipient_name;
+    const civ = "recipient_civilite" in lu.colonnes ? lu.colonnes.recipient_civilite : d.recipient_civilite;
+    return d.kind === "prise_de_contact" ? { formule: formuleDAppel(nom, civ, commune ? [commune] : []) ?? "Madame, Monsieur," } : {};
+  };
+  if (Object.keys(lu.colonnes).length === 0) return { message: "Rien n'a changé.", ...formuleApres() };
   const sortDuCourrier = auCourrier;
   // Une autre façon de partir : la lettre repasse en brouillon, à relire (jamais au courrier à poster sans « Mettre à la
   // poste », ni « prête » pour un canal qu'on n'a pas relu).
   const changeDeCanal = "channel" in lu.colonnes && lu.colonnes.channel !== d.channel;
+  // L'e-mail ouvert dans la messagerie partait à l'ancienne adresse : la marque tombe aussi quand seule l'adresse change.
+  const changeDAdresse = "recipient_email" in lu.colonnes && (lu.colonnes.recipient_email ?? null) !== (d.recipient_email ?? null);
   const enBrouillon = sortDuCourrier || changeDeCanal;
   const { data: ecrit, error: ecritError } = await supabase
     .from("offer_drafts")
-    .update({ ...lu.colonnes, ...(enBrouillon ? { status: "brouillon" } : {}) })
+    // Une autre façon de partir : la marque « ouverte dans la messagerie » tombe dans la même écriture (sinon une lettre
+    // passée par la poste n'arriverait jamais aux « Lettres à imprimer »).
+    .update({ ...lu.colonnes, ...(enBrouillon ? { status: "brouillon" } : {}), ...(changeDeCanal || changeDAdresse ? { ouverte_messagerie_le: null } : {}) })
     .eq("id", draftId)
     .eq("updated_at", d.updated_at)
     .in("status", ["brouillon", "pret"])
@@ -111,6 +143,7 @@ export async function corrigerDestinataire(supabase: Client, draftId: string, sa
   if (ecritError) return { error: "Enregistrement impossible : réessayez." };
   if (!ecrit?.length) return { error: "La lettre a changé entre-temps : rechargez la page." };
   return {
+    ...formuleApres(),
     message: sortDuCourrier
       ? "Destinataire corrigé. La lettre a quitté le courrier à poster : remettez-la au courrier une fois relue."
       : changeDeCanal && d.status === "pret"

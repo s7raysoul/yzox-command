@@ -117,6 +117,10 @@ export async function createDraft(
       group_member: false,
       // Un brouillon régénéré n'est parti par aucun canal.
       sent_via: null,
+      // Un nouveau texte : ni ouvert dans la messagerie (sinon une lettre passée par la poste n'arriverait jamais aux
+      // « Lettres à imprimer »), ni rien de repris de la carte (la trace suit le texte).
+      ouverte_messagerie_le: null,
+      repris_de_la_carte: [] as unknown as NonNullable<Json>,
     };
     // Une lettre (prise de contact) porte son destinataire, trouvé comme le faisait le message commun : e-mail de l'architecte,
     // sinon son téléphone, sinon courrier à l'architecte, sinon au requérant ou au propriétaire. Une lettre régénérée le
@@ -139,7 +143,12 @@ export async function createDraft(
       // Gardée (au courrier, partie) : elle garde son destinataire ; une lettre par la poste ou par téléphone ne reçoit jamais
       // l'e-mail brut de l'architecte (recipientFor), qui la ferait partir par e-mail ou relancer par e-mail.
       const horsEmail = Boolean(existing.channel) && existing.channel !== "email";
-      const ecrite = garde ? (horsEmail ? { ...ligne, recipient_email: existing.recipient_email } : ligne) : { ...ligne, ...destinataire };
+      // Un destinataire recalculé perd la civilité saisie pour l'ancien (elle ne vaut que pour le nom corrigé à la main).
+      const ecrite = garde
+        ? horsEmail
+          ? { ...ligne, recipient_email: existing.recipient_email }
+          : ligne
+        : { ...ligne, ...destinataire, ...(kind === "prise_de_contact" ? { recipient_civilite: null } : {}) };
       // Remplacement : seulement si l'offre est encore celle lue avant la rédaction (même statut, même date d'envoi, même
       // erreur). Un envoi parti pendant la minute de rédaction (marque posée, ou envoi noté) n'est jamais écrasé.
       let remplace = supabase.from("offer_drafts").update(ecrite).eq("id", existing.id).eq("status", existing.status);

@@ -2,7 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { shortDate, todayZurich } from "@/lib/format";
 import { refusCourrier } from "./canal";
-import { relanceChoisie, relanceProposee } from "./relance";
+import { CROCHET_RESTANT, crochetsRestants } from "./crochets";
+import { dateEncorePrevue, relanceChoisie, relanceProposee } from "./relance";
 import { draftBlockers, type ReadinessRow } from "./readiness";
 import { commonMessageBlocker } from "./send";
 
@@ -46,7 +47,11 @@ function refus(l: LettreLue | null): string | null {
   if (!l || l.kind !== "prise_de_contact") return "Lettre introuvable.";
   if (l.status === "envoye" || l.sent_at) return "Cette lettre est déjà partie.";
   if (l.status === "ignore") return "Cette lettre a été écartée.";
-  return refusCourrier({ ...l, cover_letter: texteDeLaLettre(l.content) });
+  const texte = texteDeLaLettre(l.content);
+  const r = refusCourrier({ ...l, cover_letter: texte });
+  if (r) return r;
+  // Refus de dernier recours : un crochet resté dans la lettre (« [Nom du signataire] »), quoi qu'en dise la base.
+  return crochetsRestants(texte).length > 0 ? CROCHET_RESTANT : null;
 }
 
 const ENQUETE_CLOSE = "L'enquête est close : cette lettre ne part plus.";
@@ -149,7 +154,8 @@ export async function noterPostee(
   const now = new Date().toISOString();
   // La relance : la date choisie, sinon celle déjà posée, sinon la règle de la poste (dix jours et trois de plus, ou la veille de
   // la fin de l'enquête : src/offers/relance.ts).
-  const nextActionOn = choisie.date ?? suivi?.next_action_on ?? relanceProposee("courrier", suivi?.projects ?? null);
+  const prevue = dateEncorePrevue(suivi?.next_action_on);
+  const nextActionOn = choisie.date ?? prevue ?? relanceProposee("courrier", suivi?.projects ?? null);
   const { data: ecrit, error } = await supabase
     .from("offer_drafts")
     .update({
@@ -158,7 +164,7 @@ export async function noterPostee(
       send_error: null,
       sent_via: "courrier",
       ...(suivi?.outcome ? {} : { outcome: "en_attente", outcome_updated_at: now }),
-      ...(suivi?.next_action_on && !choisie.date ? {} : { next_action_on: nextActionOn }),
+      ...(prevue && !choisie.date ? {} : { next_action_on: nextActionOn }),
     })
     .eq("id", draftId)
     .eq("status", "pret")

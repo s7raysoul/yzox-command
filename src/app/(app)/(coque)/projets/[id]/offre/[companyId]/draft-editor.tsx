@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/components/ui/cn";
 import { Field, FormMessage, inputClass, labelClass, selectClass, textareaClass } from "@/components/ui/field";
 import type { OfferContent, OfferKind } from "@/offers/draft";
-import { suivreEtatLu, type EtatLu } from "@/offers/etat-lu";
+import { LETTRE_CHANGEE_EDITEUR, suivreEtatLu, type EtatLu } from "@/offers/etat-lu";
 import type { DraftActionState } from "../actions";
 
 /** Événement de la page quand la lettre entre dans « Courrier à poster » (courrier-bouton.tsx). */
@@ -56,9 +56,13 @@ export function DraftEditor({
   // un refus) ne le remplace jamais, sinon un ancien onglet passerait la garde et remettrait « Prêt » une offre partie. Seule
   // une écriture de cet onglet le renouvelle, avec l'état que renvoie le serveur (suivreEtatLu).
   const [lu, setLu] = useState<EtatLu>(() => ({ statut: status, envoyeLe: sentAt, empreinte }));
+  // Le texte tapé quand la lettre a changé ailleurs : gardé tel qu'il a été envoyé, pour « Copier mon texte » (même si la page
+  // se met à jour entre-temps).
+  const [texteTape, setTexteTape] = useState("");
   const [state, formAction, pending] = useActionState(async (precedent: DraftActionState, formData: FormData) => {
     const resultat = await action(precedent, formData);
     setLu((courant) => suivreEtatLu(courant, resultat));
+    if (resultat?.error === LETTRE_CHANGEE_EDITEUR) setTexteTape(texteDuFormulaire(formData));
     return resultat;
   }, null);
   // Bouton cliqué, pour afficher la roue sur le bon bouton pendant l'action.
@@ -229,12 +233,61 @@ export function DraftEditor({
         )}
       </div>
       )}
-      {state?.error && <FormMessage>{state.error}</FormMessage>}
+      {state?.error === LETTRE_CHANGEE_EDITEUR ? (
+        <LettreChangee texte={texteTape} />
+      ) : (
+        state?.error && <FormMessage>{state.error}</FormMessage>
+      )}
       {!sendFrom && !parCourrier && (
         <p className="text-small text-muted">
           Pour envoyer directement depuis l&apos;application, configurez l&apos;envoi des e-mails dans la fiche de l&apos;entreprise.
         </p>
       )}
     </form>
+  );
+}
+
+/** Les textes de la lettre tels que le formulaire les a envoyés (objet, e-mail, lettre, démarche, questions…), dans l'ordre. */
+export function texteDuFormulaire(formData: FormData): string {
+  return ["email_subject", "email_body", "cover_letter", "approach", "references_intro", "questions", "follow_up"]
+    .map((champ) => formData.get(champ))
+    .filter((v): v is string => typeof v === "string" && v.trim() !== "")
+    .map((v) => v.trim())
+    .join("\n\n");
+}
+
+/**
+ * La lettre a changé ailleurs : rien n'est enregistré. Le texte tapé (gardé au refus) se copie avec « Copier mon texte », et
+ * « Recharger la page » n'apparaît qu'ensuite (un rechargement perdrait ce texte).
+ */
+function LettreChangee({ texte }: { texte: string }) {
+  const [copie, setCopie] = useState<"non" | "oui" | "rate">("non");
+  return (
+    <div className="space-y-2">
+      <FormMessage>{LETTRE_CHANGEE_EDITEUR}</FormMessage>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          size="sm"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(texte);
+              setCopie("oui");
+            } catch {
+              setCopie("rate");
+            }
+          }}
+        >
+          Copier mon texte
+        </Button>
+        {copie !== "non" && (
+          <Button type="button" size="sm" variant="secondary" onClick={() => window.location.reload()}>
+            Recharger la page
+          </Button>
+        )}
+        {copie === "oui" && <span className="text-small text-success">Texte copié : collez-le après le rechargement.</span>}
+        {copie === "rate" && <span className="text-small text-danger">Copie impossible : sélectionnez votre texte et copiez-le à la main avant de recharger.</span>}
+      </div>
+    </div>
   );
 }

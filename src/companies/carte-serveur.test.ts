@@ -6,7 +6,6 @@ import { enregistrerCarte, etatCarte } from "./carte-serveur";
 
 const A = "00000000-0000-4000-8000-0000000000a1";
 const B = "00000000-0000-4000-8000-0000000000b1";
-const C = "00000000-0000-4000-8000-0000000000c1";
 
 function fauxClient(companies: Record<string, unknown>[]) {
   const ecritures: { table: string; valeurs: Record<string, unknown>; ids: unknown[] }[] = [];
@@ -79,30 +78,14 @@ test("carte : les champs reçus seulement ; la localité de base vide prend « N
   assert.match(r.message ?? "", /^Carte enregistrée\. Il manque encore 3 informations\.$/);
 });
 
-test("carte : « les mêmes pour toutes mes entreprises » remplit seulement les champs vides des autres, jamais d'écrasement", async () => {
-  const c = { ...entreprise(C, "[Essai] C"), signatory_name: "[Essai] Paul Propre", phone: "021 111 11 11" };
-  const { client, ecritures } = fauxClient([entreprise(A, "[Essai] A"), entreprise(B, "[Essai] B"), c]);
-  const r = await enregistrerCarte(client, A, { signatory_name: "[Essai] Jean Exemple", signatory_role: "Directeur", phone: "", email: "a@example.invalid" }, { memePourToutes: true });
-  assert.equal(r.error, undefined);
-  // A : sa carte telle que saisie (le téléphone vide est effacé chez A seulement).
-  assert.deepEqual(ecritures[0].ids, [A]);
-  // B (tout vide) : signataire et fonction ; C : sa fonction seulement, son signataire et son téléphone restent les siens.
-  assert.deepEqual(ecritures.slice(1), [
-    { table: "companies", valeurs: { signatory_name: "[Essai] Jean Exemple", signatory_role: "Directeur" }, ids: [B] },
-    { table: "companies", valeurs: { signatory_role: "Directeur" }, ids: [C] },
-  ]);
-  assert.equal(c.signatory_name, "[Essai] Paul Propre");
-  assert.equal(c.phone, "021 111 11 11", "une saisie vide n'efface rien chez les autres");
-  assert.match(r.message ?? "", /Aussi pour \[Essai\] B \(vide jusque-là\) : le signataire et la fonction du signataire\./);
-  assert.match(r.message ?? "", /Aussi pour \[Essai\] C \(vide jusque-là\) : la fonction du signataire\./);
-});
-
-test("carte : « les mêmes pour toutes » avec seulement des valeurs vides ne touche aucune autre entreprise", async () => {
-  const b = { ...entreprise(B, "[Essai] B"), phone: "021 222 22 22" };
+test("carte : chaque entreprise a la sienne, rien n'est recopié chez les autres (décision du patron du 16.11.2026)", async () => {
+  const b = { ...entreprise(B, "[Essai] B"), phone: null, signatory_name: null };
   const { client, ecritures } = fauxClient([entreprise(A, "[Essai] A"), b]);
-  await enregistrerCarte(client, A, { phone: "", signatory_name: "" }, { memePourToutes: true });
+  const r = await enregistrerCarte(client, A, { signatory_name: "[Essai] Jean Exemple", signatory_role: "Directeur", phone: "026 000 00 00" });
+  assert.equal(r.error, undefined);
   assert.deepEqual(ecritures.map((e) => e.ids), [[A]]);
-  assert.equal(b.phone, "021 222 22 22");
+  assert.deepEqual([b.phone, b.signatory_name], [null, null]);
+  assert.doesNotMatch(r.message ?? "", /Aussi pour/);
 });
 
 test("carte refusée : rien n'est écrit ; état de la carte d'après manquesFiche", async () => {

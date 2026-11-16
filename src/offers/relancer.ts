@@ -1,0 +1,76 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { contactMailto } from "@/contacts/content";
+import { sendFollowUp } from "@/followups/send";
+import type { Database } from "@/lib/database.types";
+import { CROCHET_RESTANT, crochetsRestants } from "./crochets";
+import { signatureBlock } from "./emails";
+
+// Relancer depuis l'écran de la lettre (lot 4) : la relance proposée (follow_ups à valider, écrite par la tâche du matin), puis,
+// sur un geste confirmé, son envoi par le chemin existant des relances (src/followups/send.ts, inchangé : rien de nouveau dans
+// ce qui part). Jamais de relance par e-mail pour une lettre par la poste ou par téléphone.
+
+type Client = SupabaseClient<Database>;
+
+export type RelanceProposee = {
+  id: string;
+  objet: string;
+  texte: string;
+  destinataire: string | null;
+  /** « sans_reponse » ou « permis_delivre ». */
+  raison: string;
+  /** Proposée le (écrite par la tâche du matin). */
+  proposeeLe: string;
+};
+
+export type EtatRelance = {
+  /** La relance à valider, ou null (aucune pour l'instant). */
+  relance: RelanceProposee | null;
+  /** La date de relance de la lettre (next_action_on). */
+  relanceLe: string | null;
+  /** La relance peut partir par e-mail (lettre partie par e-mail). */
+  parEmail: boolean;
+  /** Pourquoi elle ne peut pas partir par e-mail (poste, téléphone) ; null sinon. */
+  raison: string | null;
+  /** L'envoi n'est pas réglé pour l'entreprise : le lien pour l'ouvrir dans la messagerie (puis « Oui, elle est partie »). */
+  lienMessagerie: { href: string; copyText: string | null } | null;
+};
+
+export const PAS_PAR_EMAIL_RELANCE = "Cette lettre est partie par la poste ou par téléphone : relancez par courrier ou par téléphone, pas par e-mail.";
+
+/** La relance proposée pour cette lettre, et si elle peut partir par e-mail (envoiRegle : l'envoi est réglé pour l'entreprise). */
+export async function relanceDeLaLettre(supabase: Client, draftId: string, envoiRegle: (companyId: string) => boolean): Promise<EtatRelance | { error: string }> {
+  const { data: d } = await supabase.from("offer_drafts").select("id, status, channel, sent_via, next_action_on, company_id, companies(*)").eq("id", draftId).maybeSingle();
+  if (!d) return { error: "Lettre introuvable." };
+  if (d.status !== "envoye") return { error: "Cette lettre n'est pas encore partie : rien à relancer." };
+  const parEmail = (!d.channel || d.channel === "email") && d.sent_via !== "courrier" && d.sent_via !== "telephone";
+  const { data: f, error } = await supabase
+    .from("follow_ups")
+    .select("id, subject, body, recipient_email, reason, created_at")
+    .eq("draft_id", draftId)
+    .eq("status", "a_valider")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) return { error: "Lecture de la relance impossible : réessayez." };
+  const relance = f ? { id: f.id, objet: f.subject, texte: f.body, destinataire: f.recipient_email, raison: f.reason, proposeeLe: f.created_at } : null;
+  let lienMessagerie: EtatRelance["lienMessagerie"] = null;
+  if (relance && parEmail && d.companies && !envoiRegle(d.company_id) && crochetsRestants(relance.objet, relance.texte).length === 0) {
+    // Comme sendFollowUp : le texte, puis la signature de l'entreprise.
+    const texte = `${relance.texte}\n\n${signatureBlock(d.companies)}`;
+    const lien = contactMailto(relance.destinataire, relance.objet, texte);
+    lienMessagerie = { href: lien.href, copyText: lien.full ? null : texte };
+  }
+  return { relance, relanceLe: d.next_action_on, parEmail, raison: parEmail ? null : PAS_PAR_EMAIL_RELANCE, lienMessagerie };
+}
+
+/**
+ * Envoie la relance proposée de cette lettre, sur un geste confirmé, par sendFollowUp (ses refus valent : déjà partie,
+ * écartée, caduque, lettre par la poste, sans destinataire). Refusée aussi quand la relance n'est pas celle de cette lettre ou
+ * garde un crochet.
+ */
+export async function envoyerRelanceDeLaLettre(supabase: Client, draftId: string, followUpId: string): Promise<{ error?: string; message?: string }> {
+  const { data: f } = await supabase.from("follow_ups").select("id, draft_id, subject, body, status").eq("id", followUpId).maybeSingle();
+  if (!f || f.draft_id !== draftId) return { error: "Relance introuvable." };
+  if (crochetsRestants(f.subject, f.body).length > 0) return { error: CROCHET_RESTANT };
+  return sendFollowUp(supabase, followUpId);
+}
