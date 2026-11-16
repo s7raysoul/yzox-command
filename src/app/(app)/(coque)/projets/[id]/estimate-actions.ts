@@ -1,8 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { parseSwissNumber } from "@/estimates/numbers";
 import { applyPrices, type EstimatePosition } from "@/estimates/positions";
+import { CHIFFRAGE_REFAIT, lirePrixSaisis } from "@/estimates/saisie";
 import type { Json } from "@/lib/database.types";
 import { requireUser } from "@/lib/auth";
 import { UUID_RE } from "@/lib/validation";
@@ -16,32 +16,27 @@ export async function updateEstimatePrices(estimateId: string, _prev: ActionResu
 
   const { data: estimate } = await supabase
     .from("estimates")
-    .select("project_id, status, positions")
+    .select("project_id, status, positions, updated_at")
     .eq("id", estimateId)
     .maybeSingle();
   if (!estimate) return { error: "Chiffrage introuvable." };
   if (estimate.status !== "done") return { error: "Le chiffrage n'est pas terminé." };
   const positions = (estimate.positions ?? []) as unknown as EstimatePosition[];
 
-  // Champs « price_<index> » : vide = position sans prix ; sinon un montant positif en CHF.
-  const prices = new Map<number, number | null>();
-  for (let i = 0; i < positions.length; i++) {
-    const raw = formData.get(`price_${i}`);
-    if (raw === null) continue;
-    const price = parseSwissNumber(String(raw));
-    if (price !== null && (Number.isNaN(price) || price < 0 || price > 1_000_000_000)) {
-      const label = positions[i].position ?? `ligne ${positions[i].row}`;
-      return { error: `Prix invalide pour la position ${label} : indiquez un montant en CHF, par exemple 45.50.` };
-    }
-    prices.set(i, price);
-  }
+  // Champs « price_<feuille>-<ligne> » (vide = position sans prix ; sinon un montant positif en CHF, 4 décimales au plus) et
+  // « lu », la date d'enregistrement du chiffrage affiché : s'il a été refait entre-temps, rien n'est écrit.
+  const saisie = lirePrixSaisis(positions, formData.entries(), estimate.updated_at);
+  if ("error" in saisie) return { error: saisie.error };
 
-  const updated = applyPrices(positions, prices);
-  const { error } = await supabase
+  const updated = applyPrices(positions, saisie.prices);
+  const { data: ecrit, error } = await supabase
     .from("estimates")
     .update({ positions: updated.positions as unknown as NonNullable<Json>, total: updated.total })
-    .eq("id", estimateId);
+    .eq("id", estimateId)
+    .eq("updated_at", estimate.updated_at)
+    .select("id");
   if (error) return { error: "Enregistrement impossible." };
+  if (!ecrit?.length) return { error: CHIFFRAGE_REFAIT };
 
   revalidatePath(`/projets/${estimate.project_id}`);
   return { message: "Prix enregistrés, totaux recalculés." };

@@ -13,6 +13,8 @@ import { updateEstimatePrices } from "./estimate-actions";
 
 /** Position allégée envoyée au navigateur (textes raccourcis). */
 export type EstimateRow = {
+  /** La clé stable du poste (feuille et ligne) : le prix saisi se rattache à elle, jamais au rang. */
+  cle: string;
   row: number;
   position: string | null;
   designation: string;
@@ -67,6 +69,8 @@ export function EstimateTable({
       }}
       className="min-w-0 space-y-4"
     >
+      {/* La date d'enregistrement du chiffrage affiché : s'il a été refait entre-temps, rien n'est écrit. */}
+      <input type="hidden" name="lu" value={updatedAt} />
       <dl className="grid divide-y divide-line rounded-row border border-line sm:grid-cols-3 sm:divide-x sm:divide-y-0">
         <div className="min-w-0 px-4 py-3">
           <dt className="text-small text-muted">Retrouvées dans la bibliothèque</dt>
@@ -129,10 +133,10 @@ export function EstimateTable({
           </thead>
           {/* Clé = date d'enregistrement : les champs reprennent les valeurs du serveur après chaque enregistrement. */}
           <tbody key={updatedAt} className="divide-y divide-line tabular-nums">
-            {rows.map((r, i) => {
+            {rows.map((r) => {
               const unpriced = r.unitPrice === null;
               return (
-                <tr key={i} className={cn("align-top", onlyMissing && !unpriced && "hidden")}>
+                <tr key={r.cle} className={cn("align-top", onlyMissing && !unpriced && "hidden")}>
                   {/* Ligne sans prix « à vérifier » : bande tiretée au bord et triangle (la bande est dans la cellule : une ligne de
                       tableau positionnée n'est pas lue partout). */}
                   <td className="relative py-2.5 pr-2 pl-4 whitespace-nowrap text-fg-2">
@@ -163,7 +167,7 @@ export function EstimateTable({
                   <td className="px-2 py-2.5 whitespace-nowrap text-fg-2">{r.unit ?? "—"}</td>
                   <td className="px-2 py-1.5 text-right">
                     <input
-                      name={`price_${i}`}
+                      name={`price_${r.cle}`}
                       inputMode="decimal"
                       aria-label={`Prix unitaire, position ${r.position ?? `ligne ${r.row}`}`}
                       defaultValue={r.unitPrice ?? ""}

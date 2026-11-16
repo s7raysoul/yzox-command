@@ -2,7 +2,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { NOM_APPLICATION } from "@/brand/nom";
 import { apercuBordereau, type ConfirmationApercu } from "./apercu";
 import { empreinteFichier, nomDuFichier } from "./lecture";
-import { normalizeUnit } from "./numbers";
+import { normalizeUnit, prixExact } from "./numbers";
 import { texteComparable, type EstimatePosition, type LectureBordereau } from "./positions";
 
 // Remplir le bordereau de l'adjudicateur avec les prix de l'entreprise (lot 4, accord du patron du 16.11.2026), module pur.
@@ -117,10 +117,7 @@ const decoder = (s: string) =>
 const attribut = (balise: string, nom: string) => new RegExp(`\\s${nom}="([^"]*)"`).exec(balise)?.[1] ?? null;
 const vrai = (v: string | null) => v === "1" || v === "true";
 
-/** Le prix tel que le chiffrage le montre et l'offre le compte : jusqu'à 4 décimales (0.024 reste 0.024). */
-export function prixExact(prix: number): number {
-  return Math.round(Number((prix * 10_000).toPrecision(15))) / 10_000;
-}
+export { prixExact };
 
 // Une case de la colonne visée qui ne contient qu'une unité : la colonne n'est pas celle du prix (lecture à revoir).
 const TEXTE_D_UNITE = /^(m|m1|ml|m2|m²|m3|m³|mm|cm|km|pce|pces|pc|pcs|p|st|stk|kg|t|to|h|hr|j|fft|ft|gl|l|lt|u|ens|%|forfait)\.?$/i;
