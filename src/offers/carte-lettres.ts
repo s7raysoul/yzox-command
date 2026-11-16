@@ -60,7 +60,8 @@ const SIGNES_POSITIFS: Partial<Record<ChampLettre, RegExp[]>> = {
   // Qui est basé : « nous », « notre entreprise », « notre société », ou l'entreprise (« [raison sociale], entreprise de … »),
   // collé au verbe, sans autre nom entre eux (« Notre client, basé à » reste vide). Le nom de l'entreprise : SIGNES_DU_NOM.
   localite: [
-    /(?:^|[,;:]\s*)(?:nous(?: sommes| etions)?|notre (?:entreprise|societe|maison)(?:\s*,)?(?: est| etant)?)\s+(?:basee?s?|etablie?s?|installee?s?)\s+a\s*$/,
+    // Au présent seulement (« nous étions basés à » dit une ancienne adresse).
+    /(?:^|[,;:]\s*)(?:nous(?: sommes)?|notre (?:entreprise|societe|maison)(?:\s*,)?(?: est)?)\s+(?:basee?s?|etablie?s?|installee?s?)\s+a\s*$/,
     /^(?:nous sommes\s+)?\[…\]\s*,\s*(?:une |l')?entreprise\b[^,.[\]]{0,40}\s(?:basee?s?|etablie?s?|installee?s?)\s+a\s*$/,
     /(?:^|[,;:]\s*)notre (?:siege|atelier|depot)(?: est| se trouve)? a\s*$/,
     /(?:^|[,;:]\s*)nos (?:bureaux|ateliers)(?: sont| se trouvent)? a\s*$/,

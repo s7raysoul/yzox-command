@@ -364,3 +364,18 @@ test("qui est basé, à qui est le numéro : seulement l'entreprise elle-même (
   assert.equal(t("telephone", "Pour toute question : "), "telephone");
   assert.equal(t("signataire", "Votre interlocuteur : "), "signataire");
 });
+
+test("qui est basé (rel4, t3) : au présent, et le sujet est l'entreprise ; dans le doute, le trou reste", () => {
+  const noms = ["Essai Carrelages", "Essai Carrelages Sàrl"];
+  const t = (champ: "localite" | "telephone" | "email", avant: string) => champCarteDuTrou({ champ_fiche: champ, zone: "corps" }, avant, noms);
+  for (const avant of ["Madame, Monsieur,\n\nNous sommes basés à ", "Fondée en 1990, nous sommes basés à ", "Essai Carrelages Sàrl, basée à ", "Essai Carrelages, entreprise de carrelage basée à ", "Notre fournisseur : nous sommes installés à ", "Notre atelier se trouve à "]) {
+    assert.equal(t("localite", avant), "localite", avant);
+  }
+  for (const avant of ["Notre client, basé à ", "La société mère, basée à ", "Nous travaillons avec un partenaire basé à ", "Jusqu'en 2020, nous étions basés à ", "Nous sommes, comme votre architecte, basés à ", "Nous sommes heureux de collaborer avec Essai Carrelages, basée à ", "Nous et notre sous-traitant, basé à "]) {
+    assert.equal(t("localite", avant), null, avant);
+  }
+  assert.equal(t("telephone", "Vous pouvez nous joindre au "), "telephone");
+  assert.equal(t("telephone", "N'hésitez pas à nous contacter au "), "telephone");
+  // Laissés vides, dans le doute (un tiers ou « votre » dans la phrase) : à compléter à la main.
+  for (const avant of ["Votre architecte peut nous joindre au ", "Pour toute question sur vos travaux, vous pouvez nous joindre au "]) assert.equal(t("telephone", avant), null, avant);
+});

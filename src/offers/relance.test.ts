@@ -108,3 +108,29 @@ test("balayage du relecteur : jamais avant demain, jamais après la fin, jamais 
   }
   assert.deepEqual(problemes, []);
 });
+
+test("balayage du relecteur (rel4, t4) : deux sortes, quatre façons de partir, 120 jours ; un week-end seulement quand rien d'ouvrable ne reste", () => {
+  const pb: string[] = [];
+  for (const kind of ["mise_a_l_enquete", "appel_offres"]) {
+    for (let a = 0; a < 120; a++) {
+      const auj = addDays("2026-11-01", a);
+      const demain = addDays(auj, 1);
+      for (let f = -3; f < 30; f++) {
+        const fin = addDays(auj, f);
+        const p = kind === "appel_offres" ? { kind, offer_deadline: `${fin}T10:00:00Z`, inquiry_end: null } : { kind, offer_deadline: null, inquiry_end: fin };
+        for (const via of ["app", "messagerie", "courrier", "telephone"] as const) {
+          const { date, finLe } = relanceDetaillee(via, p, auj);
+          let ouvrable = false;
+          for (let j = demain; j < fin; j = addDays(j, 1)) if (![0, 6].includes(jourDeLaSemaine(j))) ouvrable = true;
+          const cas = `${kind} ${auj} ${fin} ${via} → ${date}`;
+          if (date < demain) pb.push(`${cas} avant demain`);
+          if (fin >= demain && date > fin) pb.push(`${cas} après la fin`);
+          if (fin > demain && date === fin) pb.push(`${cas} le jour de la fin`);
+          if ([0, 6].includes(jourDeLaSemaine(date)) && (fin < demain || ouvrable)) pb.push(`${cas} un week-end`);
+          if (finLe && finLe !== fin) pb.push(`${cas} finLe ${finLe}`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(pb, []);
+});
